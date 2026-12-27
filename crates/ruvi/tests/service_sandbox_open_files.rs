@@ -15,6 +15,7 @@ mod needs;
 
 use std::collections::BTreeSet;
 
+use needs::Need;
 use service_sandbox_support::Service;
 
 /// The flag of a file that no started program gets (`O_CLOEXEC`), as in
@@ -45,6 +46,9 @@ fn inherited() -> BTreeSet<u32> {
 /// that one could get what is open for another.
 #[test]
 fn a_program_gets_no_open_file_but_its_own() {
+    if !needs::available(&[Need::NestedSandbox, Need::UnixSocket]) {
+        return;
+    }
     let from_outside = inherited();
     let services: Option<Vec<_>> = (0..SERVICES).map(|_| Service::new()).collect();
     let Some(services) = services else {

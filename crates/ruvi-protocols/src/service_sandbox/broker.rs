@@ -11,6 +11,7 @@ use rustix::fs::{FileType, OFlags, fcntl_getfl, fstat};
 use ruvi_core::sandbox::{ServiceBubblewrap, ServiceGrants, Trampoline};
 use ruvi_plugin_sdk::services::{Lines, SandboxAnswer, SandboxRequest, send_line};
 
+use super::handover::Report;
 use super::running::{Files, Running};
 
 /// Sandboxes of one service at once.
@@ -25,7 +26,7 @@ type Reason = String;
 struct Job {
     request: Box<SandboxRequest>,
     files: Files,
-    started: Sender<Result<Running, Reason>>,
+    started: Sender<Result<(Running, Report), Reason>>,
 }
 
 #[derive(Default)]
@@ -109,8 +110,8 @@ impl SandboxBroker {
         // The thread is there while a sandbox is counted.
         let result = jobs.send(job).ok().and_then(|()| result.recv().ok());
         drop(jobs);
-        let running = match result {
-            Some(Ok(running)) => running,
+        let (running, report) = match result {
+            Some(Ok(started)) => started,
             Some(Err(reason)) => return refuse(reason),
             None => return refuse("Ruvi is ending this service".to_owned()),
         };
@@ -118,7 +119,10 @@ impl SandboxBroker {
         // A service that can't be told also closed the connection.
         let code = running.wait([connection.as_fd(), self.closing.as_fd()])?;
         said?;
-        answer(&SandboxAnswer::Ended { code })
+        answer(&match report.failure()? {
+            None => SandboxAnswer::Ended { code },
+            Some(reason) => SandboxAnswer::Failed { reason },
+        })
     }
 
     /// Ends every sandbox, waits until nothing of them is left, and starts no
