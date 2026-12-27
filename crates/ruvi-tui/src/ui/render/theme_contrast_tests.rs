@@ -3,6 +3,10 @@
 
 use super::*;
 
+#[path = "theme_contrast_pairs.rs"]
+mod pairs;
+use pairs::{audited_chrome_text_pairs, audited_editor_text_pairs, audited_syntax_pairs};
+
 const WCAG_AA_TEXT: f64 = 4.5;
 const WCAG_AA_NON_TEXT: f64 = 3.0;
 const WCAG_AAA_TEXT: f64 = 7.0;
@@ -71,212 +75,63 @@ fn audited_ui_text_pairs(theme: &UiTheme) -> Vec<(&'static str, Color, Color)> {
     pairs
 }
 
-fn audited_editor_text_pairs(theme: &UiTheme) -> Vec<(&'static str, Color, Color)> {
-    let chat_panel = theme.chat_panel_bg();
-    let chat_selected = theme.chat_selected_bg();
-    vec![
-        ("fg on bg", theme.fg, theme.bg),
-        ("fg on cursorline_bg", theme.fg, theme.cursorline_bg),
-        ("fg on visual_bg", theme.fg, theme.visual_bg),
-        ("gutter_fg on bg", theme.gutter_fg, theme.bg),
-        (
-            "gutter_fg on cursorline_bg",
-            theme.gutter_fg,
-            theme.cursorline_bg,
-        ),
-        (
-            "gutter_active_fg on cursorline_bg",
-            theme.gutter_active_fg,
-            theme.cursorline_bg,
-        ),
-        ("sign_fg on bg", theme.sign_fg, theme.bg),
-        ("sign_fg on float_bg", theme.sign_fg, theme.float_bg),
-        (
-            "PluginRole::Muted on chat_panel_bg",
-            theme.plugin_fg(PluginRole::Muted),
-            chat_panel,
-        ),
-        (
-            "PluginRole::Muted on chat_selected_bg",
-            theme.plugin_fg(PluginRole::Muted),
-            chat_selected,
-        ),
-        ("foldcolumn_fg on bg", theme.foldcolumn_fg, theme.bg),
-        (
-            "foldcolumn_fg on cursorline_bg",
-            theme.foldcolumn_fg,
-            theme.cursorline_bg,
-        ),
-        (
-            "which_key_separator_fg on float_bg",
-            theme.which_key_separator_fg,
-            theme.float_bg,
-        ),
-        ("folded_fg on folded_bg", theme.folded_fg, theme.folded_bg),
-        ("search_fg on search_bg", theme.search_fg, theme.search_bg),
-        (
-            "cursearch_fg on cursearch_bg",
-            theme.cursearch_fg,
-            theme.cursearch_bg,
-        ),
-        ("yank_fg on yank_bg", theme.yank_fg, theme.yank_bg),
-    ]
-}
-
 fn audited_tabline_text_pairs(theme: &UiTheme) -> Vec<(&'static str, Color, Color)> {
+    let t = &theme.tabline;
+    let hover_fg = t.hover_fg();
     vec![
-        (
-            "tabline.fg on tabline.bg",
-            theme.tabline.fg,
-            theme.tabline.bg,
-        ),
-        (
-            "tabline.fg on tabline.hover_bg",
-            theme.tabline.fg,
-            theme.tabline.hover_bg,
-        ),
+        ("tabline.fg on tabline.bg", t.fg, t.bg),
+        ("tabline.hover_fg on tabline.hover_bg", hover_fg, t.hover_bg),
         (
             "tabline.active_fg on tabline.active_bg",
-            theme.tabline.active_fg,
-            theme.tabline.active_bg,
+            t.active_fg,
+            t.active_bg,
         ),
         (
             "tabline.count_fg on tabline.active_bg",
-            theme.tabline.count_fg,
-            theme.tabline.active_bg,
+            TablineTheme::readable_fg(t.count_fg, t.active_fg, t.active_bg),
+            t.active_bg,
+        ),
+        (
+            "tabline.count_fg on tabline.hover_bg",
+            TablineTheme::readable_fg(t.count_fg, hover_fg, t.hover_bg),
+            t.hover_bg,
+        ),
+        (
+            "tabline.count_fg on tabline.bg",
+            TablineTheme::readable_fg(t.count_fg, t.fg, t.bg),
+            t.bg,
         ),
         (
             "tabline.hidden_fg on tabline.fill_bg",
-            theme.tabline.hidden_fg,
-            theme.tabline.fill_bg,
+            t.hidden_fg,
+            t.fill_bg,
         ),
         (
             "tabline.close_fg on tabline.active_bg",
-            theme.tabline.close_fg,
-            theme.tabline.active_bg,
+            TablineTheme::readable_fg(t.close_fg, t.active_fg, t.active_bg),
+            t.active_bg,
+        ),
+        (
+            "tabline.close_fg on tabline.hover_bg",
+            TablineTheme::readable_fg(t.close_fg, hover_fg, t.hover_bg),
+            t.hover_bg,
+        ),
+        (
+            "tabline.close_fg on tabline.bg",
+            TablineTheme::readable_fg(t.close_fg, t.fg, t.bg),
+            t.bg,
+        ),
+        (
+            "tabline.preview_gray on tabline.active_bg",
+            t.preview_gray_for(t.active_fg, t.active_bg),
+            t.active_bg,
+        ),
+        (
+            "tabline.preview_gray on tabline.hover_bg",
+            t.preview_gray_for(hover_fg, t.hover_bg),
+            t.hover_bg,
         ),
     ]
-}
-
-fn audited_chrome_text_pairs(theme: &UiTheme) -> Vec<(&'static str, Color, Color)> {
-    vec![
-        (
-            "map.selected_fg on map.selected_bg",
-            theme.map.selected_fg,
-            theme.map.selected_bg,
-        ),
-        ("fg on map.node_bg", theme.fg, theme.map.node_bg),
-        ("fg on map.selected_bg", theme.fg, theme.map.selected_bg),
-        (
-            "map.group_fg on map.node_bg",
-            theme.map.group_fg,
-            theme.map.node_bg,
-        ),
-        (
-            "fg on dialog_selected_bg",
-            theme.fg,
-            theme.dialog_selected_bg,
-        ),
-        (
-            "dialog_key_fg on dialog_selected_bg",
-            theme.dialog_key_fg,
-            theme.dialog_selected_bg,
-        ),
-        (
-            "float_fg on dialog_selected_bg",
-            theme.float_fg,
-            theme.dialog_selected_bg,
-        ),
-        (
-            "statusline_fg on statusline_bg",
-            theme.statusline_fg,
-            theme.statusline_bg,
-        ),
-        (
-            "statusline_mode_fg on statusline_mode_bg",
-            theme.statusline_mode_fg,
-            theme.statusline_mode_bg,
-        ),
-        (
-            "statusline_devinfo_fg on statusline_devinfo_bg",
-            theme.statusline_devinfo_fg,
-            theme.statusline_devinfo_bg,
-        ),
-        (
-            "diagnostic_error_fg on diagnostic_error_bg",
-            theme.diagnostic_error_fg,
-            theme.diagnostic_error_bg,
-        ),
-        (
-            "diagnostic_warn_fg on diagnostic_warn_bg",
-            theme.diagnostic_warn_fg,
-            theme.diagnostic_warn_bg,
-        ),
-        (
-            "diagnostic_info_fg on diagnostic_info_bg",
-            theme.diagnostic_info_fg,
-            theme.diagnostic_info_bg,
-        ),
-        (
-            "diagnostic_hint_fg on diagnostic_hint_bg",
-            theme.diagnostic_hint_fg,
-            theme.diagnostic_hint_bg,
-        ),
-        (
-            "PluginRole::Brand on bg",
-            theme.plugin_fg(PluginRole::Brand),
-            theme.bg,
-        ),
-        (
-            "PluginRole::BrandDark on bg",
-            theme.plugin_fg(PluginRole::BrandDark),
-            theme.bg,
-        ),
-        (
-            "PluginRole::BrandDark on float_bg",
-            theme.plugin_fg(PluginRole::BrandDark),
-            theme.float_bg,
-        ),
-    ]
-}
-
-fn audited_syntax_pairs(theme: &UiTheme) -> Vec<(&'static str, Color, Color)> {
-    let surfaces = [
-        ("bg", theme.bg),
-        ("cursorline_bg", theme.cursorline_bg),
-        ("visual_bg", theme.visual_bg),
-        ("diff.add_bg", theme.diff.add_bg),
-        ("diff.delete_bg", theme.diff.delete_bg),
-        ("diff.change_bg", theme.diff.change_bg),
-        ("diff.text_bg", theme.diff.text_bg),
-    ];
-    let groups = [
-        HighlightGroup::Comment,
-        HighlightGroup::Punctuation,
-        HighlightGroup::Function,
-        HighlightGroup::Keyword,
-        HighlightGroup::Operator,
-        HighlightGroup::String,
-        HighlightGroup::Number,
-        HighlightGroup::Type,
-        HighlightGroup::Macro,
-        HighlightGroup::Constructor,
-        HighlightGroup::VariableBuiltin,
-        HighlightGroup::Parameter,
-        HighlightGroup::Property,
-    ];
-    let mut out = Vec::new();
-    for group in groups {
-        let fg = theme
-            .syntax
-            .get(group)
-            .and_then(|st| st.fg)
-            .unwrap_or(theme.fg);
-        for &(surf_name, bg) in &surfaces {
-            out.push((surf_name, fg, bg));
-        }
-    }
-    out
 }
 
 fn audited_nontext_pairs(theme: &UiTheme) -> Vec<(&'static str, Color, Color)> {
@@ -315,6 +170,11 @@ fn audited_nontext_pairs(theme: &UiTheme) -> Vec<(&'static str, Color, Color)> {
             "tabline.inactive_indicator_fg on tabline.bg",
             theme.tabline.inactive_indicator_fg,
             theme.tabline.bg,
+        ),
+        (
+            "tabline.inactive_indicator_fg on tabline.hover_bg",
+            theme.tabline.inactive_indicator_fg,
+            theme.tabline.hover_bg,
         ),
         ("float_border_fg on bg", theme.float_border_fg, theme.bg),
         (
@@ -397,6 +257,39 @@ fn catppuccin_mocha_flow_map_meets_wcag_aa_contrast() {
     assert_min_contrast(
         "catppuccin-mocha flow non-text",
         &nontext_pairs,
+        WCAG_AA_NON_TEXT,
+    );
+}
+
+#[test]
+fn catppuccin_mocha_tabline_meets_wcag_aa_contrast() {
+    let theme = UiTheme::catppuccin_mocha_transparent();
+    assert_min_contrast(
+        "catppuccin-mocha tabline text",
+        &audited_tabline_text_pairs(&theme),
+        WCAG_AA_TEXT,
+    );
+    let t = &theme.tabline;
+    let indicators = [
+        (
+            "tabline.indicator_fg on active_bg",
+            t.indicator_fg,
+            t.active_bg,
+        ),
+        (
+            "tabline.inactive_indicator_fg on bg",
+            t.inactive_indicator_fg,
+            t.bg,
+        ),
+        (
+            "tabline.inactive_indicator_fg on hover_bg",
+            t.inactive_indicator_fg,
+            t.hover_bg,
+        ),
+    ];
+    assert_min_contrast(
+        "catppuccin-mocha tabline indicators",
+        &indicators,
         WCAG_AA_NON_TEXT,
     );
 }

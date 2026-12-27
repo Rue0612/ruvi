@@ -2,7 +2,7 @@
 
 use ruvi_core::editor::TabClose;
 
-use super::{CellGrid, CellModifiers, UiTheme, write_span};
+use super::{CellGrid, CellModifiers, TablineTheme, UiTheme, write_span};
 use crate::ui::tabline::TabSpan;
 
 /// The mark before an inactive tab's label.
@@ -30,7 +30,7 @@ pub(super) fn draw_tab(grid: &mut CellGrid, span: &TabSpan, tab_close: &TabClose
         )
     } else if span.hovered {
         (
-            t.active_fg,
+            t.hover_fg(),
             t.hover_bg,
             CellModifiers::NONE,
             t.inactive_indicator_fg,
@@ -62,7 +62,7 @@ pub(super) fn draw_tab(grid: &mut CellGrid, span: &TabSpan, tab_close: &TabClose
             col,
             end,
             count,
-            t.count_fg,
+            TablineTheme::readable_fg(t.count_fg, fg, bg),
             bg,
             base | CellModifiers::BOLD,
         );
@@ -76,7 +76,7 @@ pub(super) fn draw_tab(grid: &mut CellGrid, span: &TabSpan, tab_close: &TabClose
     if !span.word.is_empty() {
         // Gray like the mark; on other tabs, the gray of their labels.
         let gray = if span.active || span.hovered {
-            t.preview_gray()
+            t.preview_gray_for(fg, bg)
         } else {
             t.fg
         };
@@ -95,7 +95,7 @@ pub(super) fn draw_tab(grid: &mut CellGrid, span: &TabSpan, tab_close: &TabClose
             close_col,
             end,
             &tab_close.icon,
-            t.close_fg,
+            TablineTheme::readable_fg(t.close_fg, fg, bg),
             bg,
             base,
         );
