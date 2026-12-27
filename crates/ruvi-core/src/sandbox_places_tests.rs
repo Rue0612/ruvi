@@ -202,15 +202,27 @@ fn the_shells_directory_tells_how_the_user_came() {
     symlink(world.at("project"), world.at("mine")).unwrap();
     std::fs::create_dir(world.at("data/real")).unwrap();
     let root = ProjectRoot::new(&world.at("project"));
-    let by_plugin = |shell: &str| {
-        let root = root.clone().opened_from(&world.at(shell));
+    let by_plugin = |shell: &str, named| {
+        let root = root.clone().opened_from(&world.at(shell), named);
         root.checked_against(&[world.at("data")]).chosen_by_plugin()
     };
     for link in ["data/away", "data/part", "data/else"] {
-        assert!(by_plugin(link), "{link}");
+        assert!(by_plugin(link, true), "{link}");
+    }
+    // The real path can come from a program that the user ran there.
+    assert!(by_plugin("data/away", false));
+    assert!(by_plugin("data/part", false));
+    assert!(!by_plugin("data/else", false));
+    // The system follows more names than Ruvi does.
+    let up = "../".repeat(300);
+    let far = format!("/{up}{}", world.at("project").to_str().unwrap());
+    symlink(far, world.at("data/far")).unwrap();
+    symlink("far/../project", world.at("data/back")).unwrap();
+    for link in ["data/far", "data/back"] {
+        assert!(by_plugin(link, true) && by_plugin(link, false), "{link}");
     }
     for fine in ["project", "mine", "data/real", "other"] {
-        assert!(!by_plugin(fine), "{fine}");
+        assert!(!by_plugin(fine, true), "{fine}");
     }
 }
 
@@ -273,4 +285,31 @@ fn only_a_short_plain_file_is_read() {
     symlink("pipe", world.at("program")).unwrap();
     let found = script_interpreters(&world.at("program"), None);
     assert_eq!(found, [] as [PathBuf; 0]);
+}
+
+/// Why: Ruvi looks at these paths before its first screen.
+#[test]
+fn a_link_to_itself_ends_soon() {
+    let world = World::new();
+    symlink(vec!["loop"; 800].join("/"), world.at("loop")).unwrap();
+    let way = follow(&world.at("loop"));
+    assert!(way.links.len() <= 41);
+    assert!(!way.ends);
+    assert!(way.real.components().count() < 10_000);
+    assert!(Place::open(&way.real, true).is_err());
+}
+
+/// Why: one exception must not open the folder around it.
+#[test]
+fn a_changeable_folder_that_holds_ruvis_is_no_exception() {
+    let world = World::new();
+    std::fs::create_dir_all(world.at("data/plugins/demo")).unwrap();
+    std::fs::create_dir_all(world.at("data/plugin-data/demo")).unwrap();
+    let mut own = OwnFiles::default();
+    own.add_folder(&world.at("data"), "data");
+    own.add_changeable(&world.at("data/plugin-data"));
+    own.add_changeable(&world.at(""));
+    let check = |name: &str| own.check(&world.at(name), &world.at(name)).is_ok();
+    assert!(check("data/plugin-data/demo"));
+    assert!(!check("data/plugins/demo"));
 }
