@@ -441,3 +441,49 @@ fn a_name_that_is_a_path_is_refused() {
     "../demo".clone_into(&mut world.spec.name);
     assert!(world.resolve("work/repo").is_err());
 }
+
+/// Ruvi's own repository, with the `ruvi` that runs built inside it: the
+/// service changes only Git's data there, which doesn't hold the program.
+#[test]
+fn the_repository_of_the_running_ruvi_has_a_service() {
+    let mut world = World::new("");
+    let release = world.at("work/repo/target/release");
+    std::fs::create_dir_all(&release).unwrap();
+    std::fs::write(release.join("ruvi"), "").unwrap();
+    let mut own_files = OwnFiles::default();
+    own_files.add_file(&release.join("ruvi"), "the ruvi program itself");
+    world.requested = vec![
+        Capability::ProjectRead,
+        Capability::Exec,
+        Capability::GitWrite,
+        Capability::ListenLocal,
+    ];
+    let prepare = |world: &World, path_var: Option<&OsStr>| {
+        world.with("work/repo", |request| {
+            let request = ServiceRequest {
+                own_files: &own_files,
+                path_var,
+                ..*request
+            };
+            ServiceAccess::resolve(&request)?.prepare(&request)
+        })
+    };
+    let allow = |world: &mut World| {
+        let service = world.spec.service.as_mut().unwrap();
+        service.allow.clone_from(&world.requested);
+    };
+    allow(&mut world);
+    for path_var in [None, Some(release.as_os_str())] {
+        let policy = prepare(&world, path_var).unwrap();
+        assert!(policy.read.contains(&world.at("work/repo")));
+        assert!(policy.write.contains(&world.at("work/repo/.git/objects")));
+        assert!(!policy.write.iter().any(|dir| release.starts_with(dir)));
+        assert_eq!(policy.execute.contains(&release), path_var.is_some());
+    }
+
+    // `project-write` could replace the program, so the service doesn't start.
+    world.requested.push(Capability::ProjectWrite);
+    allow(&mut world);
+    let refused = prepare(&world, None).unwrap_err().to_string();
+    assert!(refused.contains("the ruvi program itself"), "{refused}");
+}

@@ -163,6 +163,7 @@ There is one service for each plugin and project, and each runs in its own sandb
 - These variables say where its files are: `RUVI_SERVICE_DATA` (`projects/<key>/`), `RUVI_SERVICE_SHARED`, `RUVI_SERVICE_CONFIG` (a file like `config.toml`, with that one table) and `RUVI_SERVICE_PROJECT`. `TMPDIR` is in its own folder.
 - With `exec`, a program in `$PATH` that is a link to a folder outside `$PATH` doesn't run, such as one you linked into `~/.local/bin`.
 - Your home folder, a folder above it, and one that holds or is in Ruvi's folders have no service. Neither does a project that holds your `config.toml`, such as your dotfiles. A worktree that a service made in its own folder can be opened.
+- With `project-write`, it doesn't start in a project where a plugin would only read, such as Ruvi's own repository with the `ruvi` you are running.
 - `shared/` isn't a wall between services: one can run or trust what another left there.
 - `git-write` gives nothing in a folder that isn't a Git repository, or in a submodule. The service starts without it.
 
