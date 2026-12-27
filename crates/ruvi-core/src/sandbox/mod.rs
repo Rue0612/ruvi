@@ -40,6 +40,7 @@ mod git;
 mod places;
 mod policy;
 mod report;
+mod untrusted;
 
 #[cfg(test)]
 use std::ffi::{OsStr, OsString};

@@ -23,7 +23,7 @@
 
 use std::path::{Path, PathBuf};
 
-use super::places::read_untrusted;
+use super::untrusted::read_untrusted;
 use super::{GIT_DIR, ProjectRoot, SandboxPolicy};
 
 /// Directories of the common git directory that `git-write` makes writable:

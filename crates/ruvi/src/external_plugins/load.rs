@@ -123,6 +123,8 @@ impl Externals {
                 };
             let resolved =
                 root.map_or_else(|| spec.resolved_global(), |r| spec.resolved_for_project(r));
+            let linked = root.and_then(|r| spec.linked_override_message(r));
+            warnings.extend(linked.map(|why| format!("Plugin {} {why}", spec.name)));
             let mut grants = Grants::resolve(&manifest.permissions.request, &resolved.allow);
             let data_dir = paths.plugin_data_dir(&spec.name);
             let lost = keep_in_project(&mut grants, project.as_ref(), paths, &data_dir, &own_files);
