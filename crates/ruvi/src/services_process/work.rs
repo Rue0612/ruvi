@@ -18,6 +18,7 @@ use std::time::{Duration, Instant};
 
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::io::Errno;
+use rustix::net::{Shutdown, shutdown};
 use ruvi_core::sandbox::ServiceSockets;
 use ruvi_plugin_sdk::services::{Line, Lines, ServiceEvent, ServiceRequest, Wait, send_line};
 use ruvi_protocols::service_sandbox::{MAX_SANDBOXES, Running, SandboxBroker};
@@ -406,17 +407,16 @@ impl Work<'_> {
         else {
             return;
         };
+        self.end_by = Instant::now() + self.limits.end;
         // Before the last ones are taken: whoever connects later must find
         // nobody, and start the service again.
         self.slot.ending();
         let _ = std::fs::remove_file(&self.client);
-        loop {
-            let last = arrivals(&listener, Some(Guests::Sandboxed));
-            if last.is_empty() || last.iter().any(|window| hand_over(&by, window).is_err()) {
+        for window in last_arrivals(&listener, Guests::Sandboxed) {
+            if hand_over(&by, &window).is_err() {
                 break;
             }
         }
-        self.end_by = Instant::now() + self.limits.end;
     }
 }
 
@@ -432,16 +432,31 @@ fn hand_over(by: &Lines, window: &UnixStream) -> io::Result<()> {
     }
 }
 
-/// The connections of `guests` that wait at `listener`, some at a time. All
-/// others are closed.
+/// The connections of `guests` that wait at `listener`, and nobody else can
+/// connect from here on: whoever has a deleted socket open could go on for ever.
+fn last_arrivals(listener: &UnixListener, guests: Guests) -> Vec<UnixStream> {
+    if let Err(err) = shutdown(listener, Shutdown::Read) {
+        note(&format!("cannot close a socket: {err}"));
+        return Vec::new();
+    }
+    let accepted = std::iter::from_fn(|| listener.accept().ok());
+    accepted
+        .map(|(stream, _)| stream)
+        .filter(|stream| guests.has(stream))
+        .collect()
+}
+
+/// The connections of `guests` among the next that wait at `listener`. All
+/// others are closed, and count too: a crowd must not keep this thread here.
 fn arrivals(listener: &UnixListener, guests: Option<Guests>) -> Vec<UnixStream> {
     let mut arrived = Vec::new();
-    while arrived.len() < MAX_ARRIVALS {
+    for _ in 0..MAX_ARRIVALS {
         match listener.accept() {
-            Ok((stream, _)) if guests.is_some_and(|guests| guests.has(&stream)) => {
-                arrived.push(stream);
+            Ok((stream, _)) => {
+                if guests.is_some_and(|guests| guests.has(&stream)) {
+                    arrived.push(stream);
+                }
             }
-            Ok(_) => {}
             Err(err) => {
                 // Without this pause it would be asked again at once.
                 if !matches!(
@@ -457,3 +472,7 @@ fn arrivals(listener: &UnixListener, guests: Option<Guests>) -> Vec<UnixStream> 
     }
     arrived
 }
+
+#[cfg(test)]
+#[path = "work_tests.rs"]
+mod tests;

@@ -8,7 +8,7 @@ Accepted, 2026-12-27. Completes 0067 and 0069. Amends 0015 and 0066.
 - **Who decides:** the window finds out what a service may do, to say what is missing. The process reads `config.toml` and the manifest again, and believes no message about them. A request says only which plugin, which folder as the window opened it, and the short environment.
 - **One connection for each request** (`service/start`, `service/hold`), with one answer. Each has a thread, and a project's disk that hangs is given up after 10 seconds.
 - **One thread for each service.** It starts bubblewrap, which ends with that thread, and serves the service until everything of it is gone. Only then can the next one start, so two never work in one folder.
-- **Two sockets for each service,** each in a folder of its own where only Ruvi writes. The plugin sees the folder of `client.sock`, and the service the one of `ruvi.sock`. Ruvi takes the windows and hands the connections over.
+- **Two sockets for each service,** each in a folder of its own where only Ruvi writes. The plugin sees the folder of `client.sock`, and the service the one of `ruvi.sock`. Ruvi takes the windows and hands the connections over. At the end it closes the socket first, so a crowd can't delay it.
 - **Who connects:** Landlock doesn't stop a connection, so a plugin of a window without bubblewrap could reach the sockets of any service. Ruvi looks at where the other end runs: `client.sock` takes only programs of this user in a sandbox of bubblewrap, and `ruvi.sock` only those of that service's sandbox (their PID namespace). Plugins can't make such a namespace, because the system call filter refuses it.
 - **The windows are given once** for each start (`connections/take`). A program that the service runs has the same socket, and must not take them in its place.
 - **The end:** the service says that it takes no more windows, gets those that already connected, and has 90 seconds. A removal asks for the same, also when the newest version has no service any more, and keeps the plugin's services off until its files are gone. Without a process, the remover holds its lock instead.
@@ -22,6 +22,8 @@ Accepted, 2026-12-27. Completes 0067 and 0069. Amends 0015 and 0066.
 **Limits:**
 - When Ruvi is killed in the first moments of a sandbox, a `bwrap` process can stay that waits for ever. It has mounted nothing and runs nothing.
 - A permission taken away in `config.toml` counts from the service's next start. `updatePending` says so, and when a service can't start without it, the refusal says that the old one still runs.
+- A plugin in a window without bubblewrap can hand the open folder of any service's `client.sock` to a partner in a sandbox, which then connects to that service. Such a plugin already reaches the sockets of the user's desktop (0009), which can do more.
+- A sandbox can wait for the lock on Ruvi's copy and get it once Ruvi is killed. Another sandbox that was just starting then goes on, still confined.
 - A service's log has no size limit until its next start.
 - Services have no internet yet.
 - A `config.toml` copied from somebody else, or a plugin whose `url` changes under its section, starts that service with no question.
