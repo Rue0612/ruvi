@@ -2,7 +2,7 @@
 //!
 //! External plugins with the `ui` capability can open a tab rooted at an
 //! allowed directory (`plugin_data_dir`, `project_root`, or — when granted
-//! `git-write` or `project-read` — a verified git worktree of `project_root`).
+//! `project-read` — a verified git worktree of `project_root`).
 //! The tab's root is stored in [`TabContextMap`] so the file tree, picker,
 //! LSP sync, and `editor/open` can query it without modifying `ruvi-core`'s
 //! layout tree.
@@ -39,7 +39,7 @@ pub(crate) struct TabOpenScope<'a> {
 /// verified git worktrees of the active project.
 #[must_use]
 pub(crate) fn can_access_worktrees(granted: &[Capability]) -> bool {
-    granted.contains(&Capability::GitWrite) || granted.contains(&Capability::ProjectRead)
+    granted.contains(&Capability::ProjectRead)
 }
 
 /// Serves a plugin `tab/open` call.

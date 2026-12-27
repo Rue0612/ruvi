@@ -47,12 +47,11 @@ fn every_writable_and_protected_path_has_its_place() {
     std::fs::create_dir_all(git.join("objects")).unwrap();
     std::fs::write(git.join("HEAD"), "ref: refs/heads/main\n").unwrap();
     let root = ProjectRoot::new(&world.at("project"));
-    for granted in [Capability::ProjectWrite, Capability::GitWrite] {
-        let policy = world.policy(&root, granted).unwrap();
-        for path in policy.write.iter().chain(&policy.protected) {
-            let known = policy.places.contains_key(path) || path == Path::new("/dev/null");
-            assert!(known, "{}", path.display());
-        }
+    let writes = world.policy(&root, Capability::ProjectWrite).unwrap();
+    assert!(writes.protected.contains(&git));
+    for path in writes.write.iter().chain(&writes.protected) {
+        let known = writes.places.contains_key(path) || path == Path::new("/dev/null");
+        assert!(known, "{}", path.display());
     }
     let reads = world.policy(&root, Capability::ProjectRead).unwrap();
     assert!(reads.places.contains_key(&world.at("project")));

@@ -172,17 +172,6 @@ impl SandboxPolicy {
                 binds.insert(path.clone(), Bind::ReadOnly);
             }
         }
-        // A write path inside a protected one stays writable (`git-write`
-        // opens only some directories of a read-only `.git`).
-        for path in self.write.iter().chain(&self.listen_local) {
-            let inside_protected = self
-                .protected
-                .iter()
-                .any(|p| p != path && path.starts_with(p));
-            if inside_protected && !own_mount(path) {
-                binds.insert(path.clone(), Bind::ReadWrite);
-            }
-        }
         let mut binds: Vec<(PathBuf, Bind)> = binds.into_iter().collect();
         binds.sort_by_key(|(path, _)| path.components().count());
         for (path, bind) in binds {

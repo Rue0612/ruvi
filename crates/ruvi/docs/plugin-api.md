@@ -18,9 +18,8 @@ A plugin can do nothing by default. It gets a capability only if its manifest re
 - `project-write` — Create and change the project's files
 - `exec` — Start other programs
 - `listen-local` — Listen on a Unix socket in its data directory
-- `git-write` — Create worktrees and commits in the project's repository
 
-Ruvi checks the first eight on every call. The sandbox enforces the last five, on Linux only. No capability gives the internet: see `:help plugin-sites`.
+Ruvi checks the first eight on every call. The sandbox enforces the last four, on Linux only. None is for changing the project's `.git`. No capability gives the internet: see `:help plugin-sites`.
 
 ## `ruvi-plugin.toml`
 
@@ -212,8 +211,7 @@ On Linux, plugins run under [Landlock](https://docs.kernel.org/userspace-api/lan
 | Its data directory | read and write | |
 | Temporary files | `$TMPDIR` in its data directory; `/tmp` is closed | |
 | The project | nothing | `project-read`, `project-write` |
-| The project's `.git` | nothing | `project-read`; read-only even with `project-write` (bubblewrap) |
-| Git data (`objects`, `refs`, `logs`, `worktrees`, `reftable`) | nothing | `git-write`; the rest of `.git` stays read-only, and so do your own worktrees (bubblewrap) |
+| The project's `.git` | nothing | `project-read`; no grant lets it write there, not even `project-write` (bubblewrap) |
 | Unix sockets in its data directory | can't create | `listen-local`; programs outside the sandbox can connect |
 | Other Unix sockets (D-Bus, ssh agent, Wayland, X11) | blocked (bubblewrap) | |
 | Your home and everything else | nothing | |
@@ -229,14 +227,14 @@ It can never gain privileges, read other processes' environment or write core du
 - If the sandbox can't be set up, the plugin doesn't start. bubblewrap needs unprivileged user namespaces, which Ubuntu 24.04 blocks unless its `bwrap` profile is installed.
 - Without Landlock in the kernel, a plugin has only bubblewrap's isolation, and Ruvi warns. With neither, it doesn't start (see below). The `lsm=landlock,...` boot option turns it on.
 - `project-write` is close to running code as you: a plugin can change `build.rs`, scripts and nested repositories, which run later outside the sandbox. Without bubblewrap, it can also plant Git hooks.
-- `git-write` is for `git --git-dir=<root>/.git worktree add <dataDir>/<name>`, commits there, and `git worktree lock`, `unlock` and `remove`. It can't plant hooks or change the config, but it can create and move branches: review before you merge. It can't delete a branch or run `git gc`. Don't run Git yourself inside a plugin's worktree, because the plugin controls its config.
+- To make commits, a plugin with `exec` and `project-read` uses a repository of its own in its data directory, such as `git clone --no-hardlinks <root> <dataDir>/repo`. Set `GIT_CONFIG_GLOBAL=/dev/null`, because it can't read your `~/.gitconfig`, and give the author with `-c user.name=... -c user.email=...`. This doesn't work when the project is a linked worktree or a submodule: a plugin can't read the repository it belongs to. Don't run Git yourself inside a plugin's repository or worktree, because the plugin controls its config.
 - A shell script that calls other programs needs `exec`.
 - Your home folder, or one above it, is never the project, even with a `.git` in it.
 - In a project that holds your `config.toml`, such as your dotfiles, `project-write` only reads: a plugin that changed the file would give itself permissions. The same goes for a project that holds, or is in, the folders of Ruvi's logs and of the plugins, services, language servers and grammars it installed, and for one that holds the plugins' data directories or the `ruvi` you are running, such as Ruvi's own repository with `target/release/ruvi`.
 - A plugin gets the project's folder as it was when Ruvi opened it. If the folder is replaced by a link, the plugin doesn't start again until you restart Ruvi. You can open a project through a link of your own, but not through one in a plugin's data directory: there the plugin gets no access to the project.
 - Ruvi opens and writes files for a plugin only in the folders it got: the project, its data directory and the tabs it opened, not those of other plugins. If one is replaced by a link, a call that names a file behind the link gets `PERMISSION_DENIED`, also when the plugin opened the folder before.
 - With `exec`, a folder of your `$PATH` is left out when a link in the project or in a plugin's data directory leads to it, or when it is or holds your home folder.
-- `git-write` needs real folders inside `.git`: without them, the plugin starts without it. If `.git` itself is a link, `project-write` only reads.
+- If `.git` itself is a link, `project-write` only reads.
 - `cargo` in a plugin doesn't get your `~/.cargo/config.toml`: with bubblewrap it uses its defaults, without it it stops with "Permission denied" if the file exists. Use the project's `.cargo/config.toml`.
 
 ### Sites on the internet (`plugin-sites`)
@@ -338,7 +336,7 @@ All but the first two are notifications. A plugin that isn't running misses them
 | `editor/stream/write` | `editor-write` * | `{ "stream", "text" }` → `null` |
 | `editor/stream/close` | `editor-write` * | `{ "stream", "cancel"?: false }` → `null` |
 | `editor/open` | `ui` + `project-read` | `{ "path", "line"?, "col"?, "target"?: "current"\|"tab"\|"split", "focus"?: true }` → `{ "buffer" }`. `current` goes to the file's tab, or opens one; `tab` never takes over an empty tab; `split` does the same as `tab` in the terminal, which never splits the screen. Only in the project, the data directory or a tab the plugin opened |
-| `tab/open` | `ui` | `{ "root", "title"?, "focus"?: true, "transcript"?: false, "chat"?: false, "home"?: false, "atStart"?: false }` → `{ "tab", "buffer"? }`. `root` is in the project or the data directory, or, with `project-read` or `git-write`, one of the project's worktrees; anything else fails with `-32010`, also when it doesn't exist. A `..` counts only inside those folders: name a worktree by its full path. The tab closes when the plugin stops |
+| `tab/open` | `ui` | `{ "root", "title"?, "focus"?: true, "transcript"?: false, "chat"?: false, "home"?: false, "atStart"?: false }` → `{ "tab", "buffer"? }`. `root` is in the project or the data directory, or, with `project-read`, one of the project's worktrees; anything else fails with `-32010`, also when it doesn't exist. A `..` counts only inside those folders: name a worktree by its full path. The tab closes when the plugin stops |
 | `chat/append` | `ui` | `{ "tab", "blocks": [{ "id", "kind", "text" }] }` → `null`. All blocks or none |
 | `chat/write` | `ui` | `{ "tab", "block", "text" }` → `null`. Adds text to the end of a block |
 | `chat/update` | `ui` | `{ "tab", "block", "text" }` → `null`. Replaces a block's text |

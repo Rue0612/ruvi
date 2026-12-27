@@ -43,11 +43,14 @@ fn a_service_asks_only_for_what_a_service_can_have() {
     let file = PluginManifestFile::parse(&with("project-read"), PLUGIN).unwrap();
     let request = file.service.unwrap().request;
     assert_eq!(request, [Capability::Exec, Capability::ProjectRead]);
-    for word in ["ui", "git-write"] {
-        let refused = parse_err(&with(word));
-        assert!(refused.contains("service.request"), "{refused}");
-        assert!(refused.contains(&format!("`{word}`")), "{refused}");
-    }
+    let refused = parse_err(&with("ui"));
+    assert!(refused.contains("service.request"), "{refused}");
+    assert!(refused.contains("`ui`"), "{refused}");
+    let refused = parse_err(&with("git-write"));
+    assert!(
+        refused.contains("`git-write` no longer exists"),
+        "{refused}"
+    );
 }
 
 /// Nothing outside the declared files can run or be written.

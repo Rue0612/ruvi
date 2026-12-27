@@ -156,7 +156,7 @@ pub fn is_inside(real: &Path, root: &Path) -> bool {
 /// directory is allowed if and only if it is:
 /// - inside `plugin_data_dir`,
 /// - inside `project_root`, or
-/// - `can_access_worktrees` is `true` (the plugin holds `GitWrite` or
+/// - `can_access_worktrees` is `true` (the plugin holds
 ///   `ProjectRead`) and [`resolve_worktree_main_root`] resolves the directory
 ///   to the canonical `project_root`.
 pub fn validate_tab_root(
