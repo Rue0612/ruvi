@@ -27,7 +27,7 @@ pub mod status;
 pub mod store;
 
 use crate::treesitter::{
-    GrammarManifest, GrammarRegistry, PACKAGE_FORMAT, install_package, read_manifest,
+    GrammarManifest, GrammarRegistry, PACKAGE_FORMAT, drop_source, install_package, read_manifest,
 };
 
 /// Errors from reading catalogs, fetching or installing packages.
@@ -391,12 +391,15 @@ pub fn install_grammar_pinned(
     }
     drop(extra);
     for built_name in &built {
-        store::commit(packages_dir, built_name, &staging.path().join(built_name)).map_err(|e| {
-            PackageError::Install {
+        let staged = staging.path().join(built_name);
+        drop_source(&staged)
+            .and_then(|()| store::commit(packages_dir, built_name, &staged))
+            // A version installed before sources were dropped still has one.
+            .and_then(|()| drop_source(&store::prev_path(packages_dir, built_name)))
+            .map_err(|e| PackageError::Install {
                 name: built_name.clone(),
                 message: e.to_string(),
-            }
-        })?;
+            })?;
     }
     Ok(built)
 }

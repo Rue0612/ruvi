@@ -25,6 +25,7 @@ use super::servers::{
     ServerCatalog, current_platform, install_server_pinned, read_server_manifest, remove_server,
 };
 use super::{Catalog, PackageError, install_grammar_pinned, store};
+use crate::treesitter::drop_source;
 use crate::treesitter::{GrammarManifest, PACKAGE_FORMAT, read_manifest};
 
 /// The kinds of package Ruvi manages.
@@ -346,6 +347,7 @@ impl<'a> Manager<'a> {
                     });
                     if current {
                         let version = self.grammar_version(&m);
+                        self.prune_grammar_source(&name);
                         report.push(kind, &name, Outcome::UpToDate(version));
                     } else {
                         done.extend(self.install_grammar(&name, None, &mut report));
@@ -608,6 +610,21 @@ impl<'a> Manager<'a> {
             .filter(|spec| spec.git.rev == rev)
             .and_then(|spec| spec.git.tag.clone())
             .unwrap_or_else(|| rev.chars().take(12).collect())
+    }
+
+    /// Frees the source that a grammar installed by an earlier Ruvi still
+    /// has, in both kept versions. The package works without it, so a
+    /// failure to delete only costs disk space and is logged.
+    pub(super) fn prune_grammar_source(&self, name: &str) {
+        if self.grammars.grammar(name).is_none() {
+            return;
+        }
+        let root = &self.dirs.grammars;
+        for dir in [root.join(name), store::prev_path(root, name)] {
+            if let Err(err) = drop_source(&dir) {
+                tracing::warn!("cannot remove the source of grammar `{name}`: {err}");
+            }
+        }
     }
 
     fn outdated_grammars(&self) -> Vec<String> {
