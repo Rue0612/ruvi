@@ -13,11 +13,11 @@ use tempfile::{TempDir, tempdir};
 
 use super::PluginReviews;
 
-const BASE: &str = "one\ntwo\n";
-const MINE: &str = "one\ntwo\nmine\n";
+pub(super) const BASE: &str = "one\ntwo\n";
+pub(super) const MINE: &str = "one\ntwo\nmine\n";
 
 /// A change that puts `NEW` before the first line of `path`.
-fn change(path: &str) -> ReviewFileChange {
+pub(super) fn change(path: &str) -> ReviewFileChange {
     ReviewFileChange {
         path: Some(path.to_owned()),
         buffer: None,
@@ -32,16 +32,16 @@ fn change(path: &str) -> ReviewFileChange {
 }
 
 /// An accepted review that puts `NEW` before the first line of each file.
-struct Accepted {
+pub(super) struct Accepted {
     dir: TempDir,
-    editor: EditorState,
-    reviews: PluginReviews,
-    id: u64,
+    pub(super) editor: EditorState,
+    pub(super) reviews: PluginReviews,
+    pub(super) id: u64,
 }
 
 impl Accepted {
     /// Writes `existing` with [`BASE`], then reviews every file of `paths`.
-    fn new(existing: &[&str], paths: &[&str]) -> Self {
+    pub(super) fn new(existing: &[&str], paths: &[&str]) -> Self {
         let dir = tempdir().unwrap();
         for path in existing {
             fs::write(dir.path().join(path), BASE).unwrap();
@@ -57,7 +57,7 @@ impl Accepted {
     }
 
     /// Opens a review of `changes`, every change of it accepted.
-    fn propose(&mut self, changes: Vec<ReviewFileChange>) {
+    pub(super) fn propose(&mut self, changes: Vec<ReviewFileChange>) {
         let params = ReviewProposeParams {
             title: None,
             description: None,
@@ -78,22 +78,22 @@ impl Accepted {
         self.id = id;
     }
 
-    fn finish(&mut self) -> ReviewAppliedFile {
+    pub(super) fn finish(&mut self) -> ReviewAppliedFile {
         let done = self.reviews.finish(self.id, &mut self.editor).unwrap();
         done.params.applied[0].clone()
     }
 
-    fn path(&self, name: &str) -> PathBuf {
+    pub(super) fn path(&self, name: &str) -> PathBuf {
         self.dir.path().join(name)
     }
 
-    fn read(&self, name: &str) -> String {
+    pub(super) fn read(&self, name: &str) -> String {
         fs::read_to_string(self.path(name)).unwrap()
     }
 
     /// Finishing is refused with `why`, and the review stays open.
     #[track_caller]
-    fn refused(&mut self, why: &str) {
+    pub(super) fn refused(&mut self, why: &str) {
         let err = self.reviews.finish(self.id, &mut self.editor).unwrap_err();
         assert_eq!(err.message, why);
         assert_eq!(err.code, STALE_VERSION);
@@ -219,7 +219,7 @@ fn a_file_changed_while_finishing_is_kept_and_the_review_can_go_on() {
     let mut review = Accepted::new(&["a.rs", "b.rs"], &["a.rs", "a.rs", "b.rs"]);
     review.refused(
         "a.rs changed on disk; reject it to apply the rest; \
-         already applied: a.rs",
+         already applied: a.rs; not applied yet: b.rs",
     );
     assert_eq!(review.read("a.rs"), "NEW\none\ntwo\n");
     assert_eq!(review.read("b.rs"), BASE);
@@ -261,19 +261,6 @@ fn every_later_review_of_a_file_is_saved_too() {
         assert_eq!(review.read("a.rs"), "NEW\n".repeat(lines) + BASE);
     }
     assert!(!review.editor.any_dirty());
-}
-
-/// Once shown, the buffer is the user's: they decide when it is written.
-#[test]
-fn a_file_the_user_opened_after_a_review_is_left_unsaved() {
-    let mut review = Accepted::new(&["a.rs"], &["a.rs"]);
-    review.finish();
-    review.editor.open_file(&review.path("a.rs")).unwrap();
-    review.editor.open_text("", None);
-    review.propose(vec![change("a.rs")]);
-    review.finish();
-    assert_eq!(review.read("a.rs"), "NEW\n".to_owned() + BASE);
-    assert!(review.editor.any_dirty());
 }
 
 /// The unseen buffer can be older than the file, which is what is reviewed.

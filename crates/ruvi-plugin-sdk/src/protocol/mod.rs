@@ -27,6 +27,7 @@ mod capability;
 mod chat;
 mod editor;
 mod flow;
+mod help;
 mod home;
 mod input;
 pub mod methods;
@@ -63,6 +64,7 @@ pub use self::flow::{
     FlowStyle, FlowTarget, FlowViewMode, UiFlowActionParams, UiFlowCloseParams, UiFlowClosedParams,
     UiFlowFocusParams, UiFlowOpenParams, UiFlowOpenResult, UiFlowUpdateParams,
 };
+pub use self::help::{HelpCommand, HelpKey, HelpKeysResult, HelpTopic, HelpTopicsResult};
 pub use self::home::{
     HomeActionParams, HomeCloseParams, HomeContent, HomeItem, HomeItemKind, HomeUpdateParams,
 };
