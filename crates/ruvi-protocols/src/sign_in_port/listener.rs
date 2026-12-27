@@ -57,19 +57,20 @@ pub struct SignInPorts {
     state: Mutex<State>,
     freed: Condvar,
     closing: PipeReader,
+    refused: Option<&'static str>,
     limits: Limits,
 }
 
 impl SignInPorts {
-    /// For one service, which the user allowed to sign in somewhere.
+    /// For one service. With a reason to refuse, it opens no port and says so.
     ///
     /// # Errors
     /// When the system has no more open files to give.
-    pub fn new() -> io::Result<Self> {
-        Self::with_limits(Limits::default())
+    pub fn new(refused: Option<&'static str>) -> io::Result<Self> {
+        Self::with_limits(refused, Limits::default())
     }
 
-    fn with_limits(limits: Limits) -> io::Result<Self> {
+    fn with_limits(refused: Option<&'static str>, limits: Limits) -> io::Result<Self> {
         let (closing, open) = io::pipe()?;
         Ok(Self {
             state: Mutex::new(State {
@@ -78,6 +79,7 @@ impl SignInPorts {
             }),
             freed: Condvar::new(),
             closing,
+            refused,
             limits,
         })
     }
@@ -140,6 +142,9 @@ impl SignInPorts {
     }
 
     fn enter(&self) -> Result<Place<'_>, String> {
+        if let Some(reason) = self.refused {
+            return Err(reason.to_owned());
+        }
         let mut state = self.lock();
         if state.open.is_none() {
             return Err("Ruvi is ending this service".to_owned());

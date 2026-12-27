@@ -183,6 +183,7 @@ const TOPICS: &[HelpTopic] = &[
             "service",
             "service-sandbox",
             "service-protocol",
+            "service-sign-in",
         ],
         markdown: include_str!("../docs/plugin-api.md"),
     },

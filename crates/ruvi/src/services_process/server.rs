@@ -16,6 +16,7 @@ use rustix::net::sockopt::socket_peercred;
 use rustix::process::{Resource, Rlimit, geteuid, getrlimit, setrlimit, setsid};
 
 use super::answer::Answers;
+use super::internet::SiteWatch;
 use super::place::{Place, runtime_dir};
 use super::program::OwnCopy;
 use super::request::{MAX_LINE_BYTES, Request};
@@ -101,6 +102,7 @@ fn run_at(paths: &XdgPaths, runtime: Option<OsString>, limits: Limits) -> Result
         sockets: place.services.clone(),
         program: copy.path(),
         table,
+        sites: SiteWatch::start(paths.clone()).map_err(|err| err.to_string())?,
         limits: limits.work,
     });
     let key = new_key(place)?;

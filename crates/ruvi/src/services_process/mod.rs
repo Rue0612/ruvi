@@ -10,13 +10,15 @@
 //!
 //! [`place`] says where the sockets and the lock are, [`server`] is the
 //! process, [`answer`] does what the windows ask, [`work`] looks after one
-//! service and [`table`] knows them all. [`window`] and [`asking`] are the side
+//! service, [`internet`] is its way to its sites and [`table`] knows them all. [`window`] and [`asking`] are the side
 //! of the editor.
 
 #[cfg(target_os = "linux")]
 mod answer;
 #[cfg(target_os = "linux")]
 mod asking;
+#[cfg(target_os = "linux")]
+mod internet;
 #[cfg(target_os = "linux")]
 mod place;
 #[cfg(target_os = "linux")]

@@ -21,7 +21,9 @@ use rustix::io::Errno;
 use ruvi_core::sandbox::ServiceSockets;
 use ruvi_plugin_sdk::services::{Line, Lines, ServiceEvent, ServiceRequest, Wait, send_line};
 use ruvi_protocols::service_sandbox::{MAX_SANDBOXES, Running, SandboxBroker};
+use ruvi_protocols::sign_in_port::SignInPorts;
 
+use super::internet::Internet;
 use super::server::{is_same_user, note};
 use super::table::Slot;
 
@@ -34,6 +36,9 @@ const MAX_ARRIVALS: usize = 16;
 /// Threads for the service's requests. More than the sandboxes it may have, so
 /// that it reads why one more is refused.
 const MAX_REQUESTS: usize = MAX_SANDBOXES + 16;
+/// Threads for its sign-in ports. It may have one port, and reads why a second
+/// is refused.
+const MAX_SIGN_INS: usize = 8;
 /// How long it takes no connection after the system refused one.
 const PAUSE: Duration = Duration::from_millis(100);
 
@@ -67,6 +72,9 @@ pub(super) struct Job {
     /// Their folders are there.
     pub sockets: ServiceSockets,
     pub broker: Arc<SandboxBroker>,
+    pub sign_ins: Arc<SignInPorts>,
+    /// Its way to its sites, if it has any.
+    pub internet: Option<Internet>,
     pub slot: Slot,
     /// Closes when it has to end.
     pub ends: PipeReader,
@@ -105,6 +113,8 @@ fn run(job: Job, tell: &Sender<Result<(), Failed>>) {
         log,
         sockets,
         broker,
+        sign_ins,
+        internet,
         slot,
         ends,
         limits,
@@ -117,6 +127,7 @@ fn run(job: Job, tell: &Sender<Result<(), Failed>>) {
                 inside,
                 client: sockets.client.clone(),
                 broker: Arc::clone(&broker),
+                sign_ins: Arc::clone(&sign_ins),
                 slot: &slot,
                 tell,
                 limits,
@@ -134,6 +145,8 @@ fn run(job: Job, tell: &Sender<Result<(), Failed>>) {
     }
     // The next start must find nothing of this one.
     broker.close();
+    sign_ins.close();
+    drop(internet);
     let plugin = slot.plugin().to_owned();
     drop(slot);
     match &result {
@@ -177,6 +190,7 @@ struct Work<'a> {
     /// Where the windows connect.
     client: PathBuf,
     broker: Arc<SandboxBroker>,
+    sign_ins: Arc<SignInPorts>,
     slot: &'a Slot,
     tell: &'a Sender<Result<(), Failed>>,
     limits: WorkLimits,
@@ -350,6 +364,14 @@ impl Work<'_> {
                 let thread = std::thread::Builder::new().name("service-sandbox".to_owned());
                 // Without a thread the connection closes, which says no too.
                 let _ = thread.spawn(move || broker.serve(&lines, request, line.descriptors));
+            }
+            Ok(ServiceRequest::SignIn(asked)) if line.descriptors.is_empty() => {
+                if Arc::strong_count(&self.sign_ins) > MAX_SIGN_INS {
+                    return;
+                }
+                let ports = Arc::clone(&self.sign_ins);
+                let thread = std::thread::Builder::new().name("service-sign-in".to_owned());
+                let _ = thread.spawn(move || ports.serve(&lines, &asked));
             }
             Ok(ServiceRequest::TakeConnections) if line.descriptors.is_empty() => self.take(lines),
             _ => {}

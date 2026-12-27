@@ -19,8 +19,10 @@ use ruvi_core::sandbox::{
 use ruvi_plugin_sdk::services::SERVICES_ENV;
 use ruvi_protocols::plugin::{ServiceStartResult, ServiceState};
 use ruvi_protocols::service_sandbox::SandboxBroker;
+use ruvi_protocols::sign_in_port::SignInPorts;
 
 use super::Env;
+use super::internet::{Internet, SiteWatch};
 use super::request::{Reply, Request, StartParams, send};
 use super::server::note;
 use super::table::{Claim, Slot, Table};
@@ -33,6 +35,10 @@ const MARGIN: Duration = Duration::from_secs(5);
 /// How long a window may take to read an answer.
 const ANSWER_LIMIT: Duration = Duration::from_secs(5);
 
+/// What a service reads when it may not sign in anywhere.
+const NO_SIGN_IN: &str = "a sign-in needs `open-links` in the plugin's `allow` and a site in \
+    `sites`, in config.toml";
+
 /// What every request needs.
 #[derive(Debug)]
 pub(super) struct Answers {
@@ -42,6 +48,7 @@ pub(super) struct Answers {
     /// The copy of this program that starts every sandbox.
     pub program: PathBuf,
     pub table: Arc<Table>,
+    pub sites: Arc<SiteWatch>,
     pub limits: WorkLimits,
 }
 
@@ -137,6 +144,7 @@ impl Answers {
             sockets: self.sockets.clone(),
             program: self.program.clone(),
             logs: self.paths.state_dir.clone(),
+            sites: Arc::clone(&self.sites),
             limits: self.limits,
         };
         // If the disk hangs, the slot goes free with this thread.
@@ -181,6 +189,7 @@ struct Start {
     sockets: PathBuf,
     program: PathBuf,
     logs: PathBuf,
+    sites: Arc<SiteWatch>,
     limits: WorkLimits,
 }
 
@@ -210,6 +219,11 @@ impl Start {
         // The service's own socket, and not the one of the windows.
         policy.show(&never[1]).map_err(refused)?;
         let grants = ServiceGrants::new(&policy, &never).map_err(refused)?;
+        let internet = Internet::open(found, &never[1], &self.sites)
+            .map_err(|err| format!("cannot open the way to its sites: {err}"))?;
+        policy.site_filter = internet.as_ref().map(|way| way.socket().to_path_buf());
+        let sign_ins = SignInPorts::new((!found.access.sign_in).then_some(NO_SIGN_IN))
+            .map_err(|err| format!("cannot answer its requests: {err}"))?;
 
         let launcher = SandboxLauncher {
             trampoline: self.program.clone(),
@@ -243,6 +257,8 @@ impl Start {
             log: written,
             sockets,
             broker,
+            sign_ins: Arc::new(sign_ins),
+            internet,
             slot,
             ends,
             limits: self.limits,

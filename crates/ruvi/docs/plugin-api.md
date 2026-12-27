@@ -138,7 +138,7 @@ The service runs only with a section of its own in `config.toml`:
 allow = ["project-read", "exec"]
 ```
 
-- Its list and the plugin's `allow` are apart: neither gets what is in the other. `env` and `sites` count for both, so the service gets the variables you list there too, such as an API key.
+- Its list and the plugin's `allow` are apart: neither gets what is in the other. `env` and `sites` count for both, so the service gets the variables you list there too, such as an API key. The `sites` of a sidecar are for the service alone.
 - The words are `project-read`, `project-write`, `exec` and `listen-local`. It gets those that `request` names too. When one is missing it doesn't start, and Ruvi shows the line to write.
 - An entry of `[[plugin.<name>.projects]]` can have its own `service = { allow = [...] }`. It replaces the list there, and can't add a service that the plugin's table doesn't have. An entry with an `allow` and no `service` turns the service off there.
 
@@ -157,7 +157,7 @@ There is one service for each plugin and project, and each runs in its own sandb
 | Your home and everything else | nothing | |
 
 - It needs bubblewrap 0.12 or newer and Landlock. Without one of them it doesn't start, and no key changes that, not even `allow_unsandboxed`. Ruvi uses only a `bwrap` that nobody but root can replace, so one in your home folder doesn't count. A Ruvi that was open before you installed it must be opened again.
-- It has no internet: `sites` doesn't open any for a service yet.
+- It reaches the internet only through `HTTPS_PROXY`, and only the sites you list: the plugin's, and those of its sidecars (`:help plugin-sites`). Without any, it has no network.
 - It starts only when nothing but Ruvi's own files is open. Some terminals leave a file open in the programs they start, and a sandbox can't take that back. Then Ruvi names the file: open it in tmux or in another terminal.
 - These variables say where its files are: `RUVI_SERVICE_DATA` (`projects/<key>/`), `RUVI_SERVICE_SHARED`, `RUVI_SERVICE_CONFIG` (a file like `config.toml`, with that one table) and `RUVI_SERVICE_PROJECT`. `TMPDIR` is in its own folder.
 - With `exec`, a program in `$PATH` that is a link to a folder outside `$PATH` doesn't run, such as one you linked into `~/.local/bin`.
@@ -184,7 +184,7 @@ The plugin calls `service/start` each time it needs the service. The call has no
 - It must stay in the foreground and take the connections of its windows (`:help service-protocol`) within 10 seconds. Otherwise Ruvi ends it.
 - It gets the environment every plugin gets, and the variables in the `env` of your `config.toml`, as they count in this project. It starts in `/`, with no terminal.
 - Its errors go to `~/.local/state/ruvi/<plugin>-<key>-service.log`, emptied at each start. When a start fails, Ruvi says so in one line, and `:messages` has the last line of the log and where it is, so the plugin doesn't have to say it.
-- An update doesn't interrupt it, and neither does a change of what you give it: both count from its next start. Until then `updatePending` is `true`.
+- An update doesn't interrupt it, and neither does a change of what you give it: both count from its next start. Only a site you take away closes at once. Until then `updatePending` is `true`.
 - It should end by itself when no Ruvi uses it and its work is done. The next call starts it again. A call that comes while it ends waits, and then starts the next one.
 - Removing the plugin asks its services to end, in every project, and waits 90 seconds. What is left then is killed. The plugin's data stays.
 
@@ -200,6 +200,23 @@ The service gets those connections from Ruvi, over the Unix socket in `RUVI_SERV
   - When Ruvi closes first, the service has to end.
   - A connection that the service has no room for is closed. So read them all the time.
 - `{ "method": "sandbox/run", "params": { … } }`: runs a program in a smaller sandbox, with no more than the service has. The connection is the sandbox: when it closes, everything in it ends.
+- `{ "method": "sign-in/listen", "params": { "port", "path" } }`: opens a port of this computer for the answer of a sign-in (`:help service-sign-in`). The connection is the port: when it closes, so does the port.
+
+#### Signing in with the browser (`service-sign-in`)
+
+Some sign-ins end with the browser going to `http://localhost:<port>/<path>`. A service can't have a port of your computer, so Ruvi opens it and passes the answer on:
+
+```json
+{"method":"sign-in/listen","params":{"port":45123,"path":"/callback"}}
+{"method":"sign-in/listening","params":{}}
+{"method":"sign-in/answer","params":{"target":"/callback?code=...&state=..."}}
+```
+
+- It needs at least one site, and `open-links` in the plugin's own `allow`. Otherwise the answer is `sign-in/refused`, with the `reason`, as when the port is in use.
+- Ruvi reads the browser's request itself. The service gets only the path and query, never the browser's cookies or its connection.
+- The browser shows a page of Ruvi's that says to go back. It can't say if the sign-in worked.
+- One port at a time, 1024 or higher, only on this computer, for 10 minutes at most.
+- Any page or program can send something to the port. So there can be more than one answer, and the program that signs in must check the `state`. Never log a `target`: it holds the code.
 
 ## Running plugins
 
@@ -280,6 +297,7 @@ sites = ["api.example.com"]
 
 - A site the manifest lists and you don't allow stays blocked. Ruvi says so once, when the plugin starts, with the line to set; `:messages` shows it again.
 - Saving `config.toml` applies the list at once. A removed site also loses the connections already open to it.
+- The plugin's service reaches the same sites, and those in `sites` of each sidecar's table (`[plugin.<name>.config.<key>.<sidecar>]`), which the plugin itself doesn't. While it runs, a site you remove closes at once, and a new one counts from its next start. It can't tell Ruvi which of its programs asks, so keeping them apart is its own work.
 - Write each name in full: `example.com` doesn't include `api.example.com`. `*`, addresses, ports, paths and names on your own network are refused.
 - The plugin has no network. Its only way out is a filter that Ruvi runs, which opens HTTPS (port 443) to the allowed sites and answers `403` to the rest. Programs it starts have the same limit.
 - Ruvi gives the filter's address in `HTTPS_PROXY`. A program that ignores this variable doesn't connect. Plain HTTP, UDP, DNS and SSH never do.

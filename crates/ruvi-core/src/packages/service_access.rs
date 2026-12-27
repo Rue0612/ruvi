@@ -125,6 +125,10 @@ pub struct ServiceRequest<'a> {
     pub requested: &'a [Capability],
     /// The sites the manifest lists.
     pub sites: &'a [Site],
+    /// The key of the plugin's config with its sidecars, whose own `sites`
+    /// count for the service
+    /// ([`SidecarsDecl::config`](super::plugin_manifest::SidecarsDecl::config)).
+    pub sidecars: Option<&'a str>,
     /// Where plugins are installed.
     pub plugins_dir: &'a Path,
     /// The plugin's data directory, which exists.
@@ -152,8 +156,12 @@ pub struct ServiceAccess {
     pub folders: ServiceFolders,
     /// All that it asks for, which the user allowed.
     pub granted: Vec<Capability>,
-    /// The sites it may reach. The policy opens none: a site filter does.
+    /// The sites it may reach: the plugin's, and those listed for its
+    /// sidecars. The policy opens none: a site filter does.
     pub sites: BTreeSet<Site>,
+    /// Whether it may have a port for the browser's answer of a sign-in. It
+    /// takes a site to sign in at, and a plugin that may send the user there.
+    pub sign_in: bool,
     /// Names of the variables it gets besides the ones every plugin gets.
     pub env: Vec<String>,
     /// The file with its table, where no plugin and no service can write.
@@ -183,17 +191,19 @@ impl ServiceAccess {
 
         let resolved = spec.resolved_for_project(&project);
         let granted = grant(request, &project, &resolved)?;
+        let sites = service_sites(request, &project, &resolved)?;
         let access = Self {
             folders: ServiceFolders::new(request.data_dir, &project),
             granted,
-            sites: granted_sites(request.sites, &resolved.sites),
+            sign_in: !sites.is_empty() && resolved.allow.contains(&Capability::OpenLinks),
+            sites,
             env: resolved.env.clone(),
             config_file: PathBuf::new(),
             config: table_text(spec, resolved)?,
             project,
             git,
         };
-        access.check_folders(spec, opened)?;
+        access.check_folders(request, opened)?;
         let file = format!("{}.toml", access.folders.key());
         Ok(Self {
             config_file: service_dir(request.plugins_dir, &spec.name).join(file),
@@ -201,11 +211,34 @@ impl ServiceAccess {
         })
     }
 
-    /// Checks that every folder it reaches is given all that it has: the one
-    /// in the window, those inside the project with an entry of their own, and
-    /// the repository of a linked worktree. Otherwise it would open what the
-    /// user closed.
-    fn check_folders(&self, spec: &PluginSpec, opened: &ProjectRoot) -> Result<(), ServiceRefused> {
+    /// Checks that every folder it reaches is given all that it has. Otherwise
+    /// it would open what the user closed.
+    fn check_folders(
+        &self,
+        request: &ServiceRequest,
+        opened: &ProjectRoot,
+    ) -> Result<(), ServiceRefused> {
+        for (folder, given) in self.folders_given(request.spec, opened) {
+            let sites = service_sites(request, &folder, &given)?;
+            if let Some(word) = self.not_in(&given, &sites) {
+                return Err(ServiceRefused::FolderGivesLess {
+                    project: self.project.path().to_path_buf(),
+                    folder: folder.path().to_path_buf(),
+                    word,
+                });
+            }
+        }
+        Ok(())
+    }
+
+    /// The folders it reaches and what `spec` gives there: the one in the
+    /// window, those inside the project with an entry of their own, and the
+    /// repository of a linked worktree.
+    fn folders_given(
+        &self,
+        spec: &PluginSpec,
+        opened: &ProjectRoot,
+    ) -> Vec<(ProjectRoot, ResolvedPluginSpec)> {
         let git = self.git.as_ref();
         let common = git.map(|git| ProjectRoot::new(&git.common));
         let folders = std::iter::once(opened.clone()).chain(common);
@@ -217,26 +250,36 @@ impl ServiceAccess {
         // Its Git data has what is in every folder of the repository.
         roots.extend(git.map(GitDirs::repository));
         let inside = roots.iter().flat_map(|root| spec.resolved_inside(root));
-        for (folder, given) in given.chain(inside) {
-            if let Some(word) = self.not_in(&given) {
-                return Err(ServiceRefused::FolderGivesLess {
-                    project: self.project.path().to_path_buf(),
-                    folder: folder.path().to_path_buf(),
-                    word,
-                });
-            }
-        }
-        Ok(())
+        given.chain(inside).collect()
     }
 
-    /// The first section, capability, site or variable it has and `given`
-    /// doesn't.
-    fn not_in(&self, given: &ResolvedPluginSpec) -> Option<String> {
+    /// Which of its sites `request`, with a newer `spec`, still gives in every
+    /// folder it reaches. None when the user turned the service off or a list
+    /// is wrong.
+    #[must_use]
+    pub fn sites_left(&self, request: &ServiceRequest) -> BTreeSet<Site> {
+        let project = &self.project;
+        let own = (project.clone(), request.spec.resolved_for_project(project));
+        let mut left = self.sites.clone();
+        for (folder, given) in self
+            .folders_given(request.spec, request.opened)
+            .into_iter()
+            .chain([own])
+        {
+            let sites = service_sites(request, &folder, &given).unwrap_or_default();
+            left.retain(|site| given.service.is_some() && sites.contains(site));
+        }
+        left
+    }
+
+    /// The first section, capability, site or variable it has and `given`,
+    /// with its `sites`, doesn't.
+    fn not_in(&self, given: &ResolvedPluginSpec, sites: &BTreeSet<Site>) -> Option<String> {
         let Some(service) = &given.service else {
             return Some(SERVICE_KEY.to_owned());
         };
         let capability = self.granted.iter().find(|c| !service.allow.contains(c));
-        let site = || self.sites.iter().find(|site| !given.sites.contains(site));
+        let site = || self.sites.difference(sites).next();
         let var = || self.env.iter().find(|name| !given.env.contains(name));
         capability
             .map(ToString::to_string)
@@ -290,6 +333,20 @@ impl ServiceAccess {
             (TMP_VAR, self.folders.tmp()),
         ]
     }
+}
+
+/// The sites that a service reaches in `folder`, where the user gives the
+/// plugin what is `resolved`.
+fn service_sites(
+    request: &ServiceRequest,
+    folder: &ProjectRoot,
+    resolved: &ResolvedPluginSpec,
+) -> Result<BTreeSet<Site>, PackageError> {
+    let mut sites = granted_sites(request.sites, &resolved.sites);
+    if let Some(key) = request.sidecars {
+        sites.extend(request.spec.sidecar_sites(key, folder)?);
+    }
+    Ok(sites)
 }
 
 /// What the user gives the service in `project`, when that is all it needs.

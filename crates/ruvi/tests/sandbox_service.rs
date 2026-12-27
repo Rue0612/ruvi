@@ -118,6 +118,7 @@ impl Service {
             program: &me,
             requested,
             sites: &[],
+            sidecars: None,
             plugins_dir: &home.join("ruvi/plugins"),
             data_dir: &home.join("ruvi/plugin-data/demo"),
             private: &[&home.join(".config/ruvi/config.toml")],

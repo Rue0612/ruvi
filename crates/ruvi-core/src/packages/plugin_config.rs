@@ -7,12 +7,14 @@
 //! one project to another, because a plugin can have made it: an override that
 //! has to do with one only takes permissions away (decision 0065).
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
 use super::{PluginSpec, ServiceSpec};
 use crate::packages::PackageError;
+use crate::packages::sidecars::sidecar_sites;
 use crate::plugin_api::Capability;
 use crate::plugin_env::valid_env_name;
 use crate::sandbox::ProjectRoot;
@@ -220,6 +222,30 @@ impl PluginSpec {
                 "gets nothing extra from projects.path `{path}`: a link in a plugin's folder led here. Open the project from its real folder"
             ),
         })
+    }
+
+    /// The sites that the sidecar tables under the key `sidecars` of its
+    /// config list in `project_root`. An entry of `projects` replaces that
+    /// key as it does any other, and one that only takes away keeps only the
+    /// sites it lists too.
+    ///
+    /// # Errors
+    /// [`PackageError::Plugin`] when a list is not one of site names.
+    pub(in crate::packages) fn sidecar_sites(
+        &self,
+        sidecars: &str,
+        project_root: &ProjectRoot,
+    ) -> Result<BTreeSet<Site>, PackageError> {
+        let Overrides { plain, limits } = self.overrides(project_root);
+        let own = plain.and_then(|ov| ov.config.get(sidecars));
+        let mut sites = sidecar_sites(&self.name, own.or_else(|| self.config.get(sidecars)))?;
+        for limit in limits {
+            if let Some(tables) = limit.ov.config.get(sidecars) {
+                let listed = sidecar_sites(&self.name, Some(tables))?;
+                sites.retain(|site| listed.contains(site));
+            }
+        }
+        Ok(sites)
     }
 
     /// Whether one of the `requested` sites is listed for `project_root`, but

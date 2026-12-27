@@ -4,15 +4,17 @@
 
 use std::fmt::Write as _;
 use std::io::{BufRead as _, BufReader, ErrorKind, Read as _, Write as _, pipe};
-use std::net::Shutdown;
+use std::net::{Shutdown, TcpStream};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::Mutex;
 use std::time::Duration;
 
 use ruvi_core::sandbox::{BUBBLEWRAP_PROGRAM, ServiceBubblewrap, find_system_program};
 use ruvi_plugin_sdk::services::{
-    Files, Lines, SERVICES_ENV, Sandbox, SandboxRequest, ServiceRequest, Wait, send_line,
+    Files, Lines, SERVICES_ENV, Sandbox, SandboxRequest, ServiceRequest, SignInListen, SignInPort,
+    Wait, send_line,
 };
 
 use super::{User, WAIT_LIMIT, hi, read_line};
@@ -33,6 +35,12 @@ protocol = 1
 
 [run]
 command = ["bin/demo"]
+
+[permissions]
+sites = ["mine.invalid"]
+
+[sidecars]
+config = "agents"
 
 [service]
 command = ["demod", "probe", "--exact", "--nocapture", "does=DOES"]
@@ -313,7 +321,21 @@ fn obey(said: &str, taker: &UnixStream) -> String {
                     String::from_utf8_lossy(&out.stdout)
                 )
             }),
-        "sandbox" => sandbox(arg),
+        "sandbox" => sandbox(arg, None),
+        // A smaller sandbox that has `arg` too.
+        "show" => sandbox(&format!("ls {arg}"), Some(arg)),
+        "dial" => TcpStream::connect(arg).map(|_| "connected".to_owned()),
+        "site" => ask_proxy(arg),
+        "sign-in" => Ok(sign_in(arg)),
+        "answer" => {
+            let mut port = SIGN_IN.lock().unwrap();
+            let end = std::time::Instant::now() + WAIT_LIMIT;
+            port.as_mut().unwrap().next(Wait::Until(end))
+        }
+        "sign-out" => {
+            *SIGN_IN.lock().unwrap() = None;
+            Ok("closed".to_owned())
+        }
         // Asks for the windows once more. Ruvi must hang up.
         "take" => {
             let mut again = ask_ruvi(&ServiceRequest::TakeConnections);
@@ -346,8 +368,40 @@ fn obey(said: &str, taker: &UnixStream) -> String {
     result.unwrap_or_else(|err| format!("failed: {err}"))
 }
 
-/// Runs the shell command `script` in a smaller sandbox.
-fn sandbox(script: &str) -> std::io::Result<String> {
+/// The sign-in port that the service has open.
+static SIGN_IN: Mutex<Option<SignInPort>> = Mutex::new(None);
+
+/// Opens a sign-in port, from its number and its path.
+fn sign_in(arg: &str) -> String {
+    let ruvi = std::env::var_os(SERVICES_ENV).expect("a way to Ruvi");
+    let (port, path) = arg.split_once(' ').unwrap();
+    let asked = SignInListen {
+        port: port.parse().unwrap(),
+        path: path.to_owned(),
+    };
+    match SignInPort::open(Path::new(&ruvi), asked) {
+        Ok(port) => {
+            *SIGN_IN.lock().unwrap() = Some(port);
+            "listening".to_owned()
+        }
+        Err(err) => err.to_string(),
+    }
+}
+
+/// The status that the proxy of `HTTPS_PROXY` answers for `target`.
+fn ask_proxy(target: &str) -> std::io::Result<String> {
+    let Ok(proxy) = std::env::var("HTTPS_PROXY") else {
+        return Ok("no proxy".to_owned());
+    };
+    let mut stream = TcpStream::connect(proxy.trim_start_matches("http://"))?;
+    write!(stream, "CONNECT {target} HTTP/1.1\r\n\r\n")?;
+    let mut status = String::new();
+    BufReader::new(stream).read_line(&mut status)?;
+    Ok(status.split(' ').nth(1).unwrap_or_default().to_owned())
+}
+
+/// Runs the shell command `script` in a smaller sandbox, with `more` to read.
+fn sandbox(script: &str, more: Option<&str>) -> std::io::Result<String> {
     let ruvi = std::env::var_os(SERVICES_ENV).expect("a way to Ruvi");
     let system: Vec<PathBuf> = ["/usr", "/bin", "/lib", "/lib64"].map(PathBuf::from).into();
     let request = SandboxRequest {
@@ -355,7 +409,8 @@ fn sandbox(script: &str) -> std::io::Result<String> {
         args: vec!["-c".to_owned(), script.to_owned()],
         env: [("PATH".to_owned(), "/usr/bin:/bin".to_owned())].into(),
         working_dir: "/".into(),
-        read: system.clone(),
+        read: system.iter().cloned().chain(more.map(Into::into)).collect(),
+        loopback: true,
         execute: system,
         write: vec!["/dev/null".into()],
         ..SandboxRequest::default()

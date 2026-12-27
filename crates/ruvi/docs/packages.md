@@ -57,6 +57,7 @@ Some plugins need helper programs, listed in their config. Ruvi installs and upd
 kind    = "driver"
 url     = "https://github.com/Rue0612/ruvi-harness-claude-driver"
 version = "0.1"
+sites   = ["api.example.com"]  # what the plugin's service reaches for it
 ```
 
 ### Services

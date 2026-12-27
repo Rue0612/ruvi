@@ -9,6 +9,7 @@
 //! the asset for this platform, checked by SHA-256. Ruvi never runs a sidecar:
 //! the plugin finds it at `<data>/plugin-sidecars/<plugin>/<name>/bin/<executable>`.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -21,6 +22,7 @@ use super::plugins::release::{BinaryInstall, InstalledBinary, github_release_bas
 use super::plugins::{MANIFEST_FILE, PluginSpec, Resolved, SOURCE_DIR, valid_name};
 use super::servers::current_platform;
 use super::{GitSource, PackageError, store};
+use crate::site::Site;
 
 /// File name of the manifest at the root of a sidecar's repository.
 pub const SIDECAR_MANIFEST: &str = "ruvi-sidecar.toml";
@@ -37,6 +39,9 @@ const VERSION_KEY: &str = "version";
 /// Config key of a sidecar table that, when `false`, leaves the program that
 /// the sidecar runs to the user.
 const DOWNLOAD_KEY: &str = "download";
+/// Config key of a sidecar table with the sites that the plugin's service
+/// reaches for it.
+const SITES_KEY: &str = "sites";
 
 /// One sidecar a plugin's config asks for.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -189,6 +194,36 @@ pub fn sidecar_specs(
             })
         })
         .collect()
+}
+
+/// The sites that `tables`, a value of `decl.config`, list for the sidecars of
+/// `plugin`, all together. As in [`sidecar_specs`], a table without a `url` is
+/// no sidecar.
+///
+/// # Errors
+/// [`PackageError::Plugin`] when a `sites` is not a list of site names.
+pub(super) fn sidecar_sites(
+    plugin: &str,
+    tables: Option<&toml::Value>,
+) -> Result<BTreeSet<Site>, PackageError> {
+    let mut found = BTreeSet::new();
+    let tables = tables.and_then(toml::Value::as_table);
+    for (name, value) in tables.into_iter().flatten() {
+        let table = value.as_table().filter(|t| t.contains_key(URL_KEY));
+        let Some(sites) = table.and_then(|table| table.get(SITES_KEY)) else {
+            continue;
+        };
+        let sites: Vec<Site> =
+            sites
+                .clone()
+                .try_into()
+                .map_err(|error: toml::de::Error| PackageError::Plugin {
+                    name: format!("{plugin}/{name}"),
+                    message: format!("{SITES_KEY}: {}", error.message()),
+                })?;
+        found.extend(sites);
+    }
+    Ok(found)
 }
 
 /// Where sidecars live, given the plugins directory: its sibling

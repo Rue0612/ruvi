@@ -21,7 +21,6 @@ Accepted, 2026-12-27. Completes 0067 and 0069. Amends 0015 and 0066.
 **Limits:**
 - When Ruvi is killed in the first moments of a sandbox, a `bwrap` process can stay that waits for ever. It has mounted nothing and runs nothing.
 - A permission taken away in `config.toml` counts from the service's next start. `updatePending` says so.
-- Services have no internet yet.
 - A `config.toml` copied from somebody else, or a plugin whose `url` changes under its section, starts that service with no question.
 - A home folder on a network file system without `flock` has no services.
 

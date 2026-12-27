@@ -74,7 +74,7 @@ fn ask_for(ports: &Arc<SignInPorts>, port: u16) -> Asked {
 }
 
 fn open(limits: Limits) -> Asked {
-    let ports = Arc::new(SignInPorts::with_limits(limits).unwrap());
+    let ports = Arc::new(SignInPorts::with_limits(None, limits).unwrap());
     let mut asked = ask_for(&ports, free_port());
     assert_eq!(asked.next(), Some(SignInAnswer::Listening {}));
     asked
@@ -167,6 +167,18 @@ fn the_port_closes_with_the_service_the_limit_and_ruvi() {
 }
 
 #[test]
+fn a_service_that_may_not_sign_in_reads_why() {
+    if !can_run() {
+        return;
+    }
+    let ports = Arc::new(SignInPorts::new(Some("not you")).unwrap());
+    let mut asked = ask_for(&ports, free_port());
+    let reason = "not you".to_owned();
+    assert_eq!(asked.next(), Some(SignInAnswer::Refused { reason }));
+    assert!(asked.is_closed());
+}
+
+#[test]
 fn a_second_port_and_a_busy_one_are_refused() {
     if !can_run() {
         return;
@@ -178,7 +190,7 @@ fn a_second_port_and_a_busy_one_are_refused() {
     };
     assert!(reason.contains("already"), "{reason}");
 
-    let other = Arc::new(SignInPorts::new().unwrap());
+    let other = Arc::new(SignInPorts::new(None).unwrap());
     let mut busy = ask_for(&other, first.port);
     let Some(SignInAnswer::Refused { reason }) = busy.next() else {
         panic!("it took the port of another program");
