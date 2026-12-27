@@ -18,8 +18,5 @@ mod scrolloff_tests;
 #[cfg(test)]
 mod tab_root_tests;
 
-pub use file_tree::{
-    FileBadge, FileBadgeKind, FileBadgeProvider, FileRenameHook, FileTree, FileTreeOutcome,
-    TrashBackend,
-};
+pub use file_tree::{FileTree, FileTreeOutcome, TrashBackend};
 pub use which_key::WhichKey;

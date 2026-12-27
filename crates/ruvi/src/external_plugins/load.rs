@@ -48,6 +48,7 @@ impl Externals {
             packages,
             project_root: root.map(Path::to_path_buf),
             data_dirs: BTreeMap::new(),
+            project_readers: BTreeSet::new(),
             sites: BTreeMap::new(),
             site_tables: None,
             ui: PluginUi::default(),
@@ -128,6 +129,9 @@ impl Externals {
                 .unwrap_or_else(|_| serde_json::Value::Object(serde_json::Map::new()));
             self.data_dirs
                 .insert(spec.name.clone(), paths.plugin_data_dir(&spec.name));
+            if grants.granted.contains(&Capability::ProjectRead) {
+                self.project_readers.insert(spec.name.clone());
+            }
             self.host.register(PluginDef {
                 launch: Launch {
                     name: spec.name.clone(),

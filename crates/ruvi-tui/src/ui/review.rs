@@ -22,6 +22,8 @@ const PENDING_GLYPH: &str = "·";
 const NOTE_PREFIX: &str = "ℹ ";
 const RECOMMENDED_SUFFIX: &str = " (recommended)";
 const REASON_PREFIX: &str = ": ";
+/// Follows the path of a file that the review deletes.
+pub const DELETED_SUFFIX: &str = " (deleted)";
 const ELLIPSIS: &str = "…";
 
 /// Words for the view on screen.
@@ -71,6 +73,10 @@ pub fn render_review_bar(
         pen.put(SEPARATOR, muted, CellModifiers::NONE);
         let path = file.path.display().to_string();
         pen.put(&sanitize_text(&path), fg, CellModifiers::NONE);
+        if file.deletes {
+            let color = theme.plugin_fg(PluginRole::Error);
+            pen.put(DELETED_SUFFIX, color, CellModifiers::NONE);
+        }
         let position = format!(" ({}/{})", snapshot.active_file + 1, snapshot.files.len());
         pen.put(&position, muted, CellModifiers::NONE);
         let (accepted, rejected, pending) = file.counts;
@@ -87,9 +93,33 @@ pub fn render_review_bar(
             }
         }
     }
-    let (accepted, rejected, pending) = snapshot.files.iter().fold((0, 0, 0), |acc, f| {
+    let counts = snapshot.files.iter().fold((0, 0, 0), |acc, f| {
         (acc.0 + f.counts.0, acc.1 + f.counts.1, acc.2 + f.counts.2)
     });
+    put_counts(&mut pen, counts, theme);
+    pen.put(SEPARATOR, muted, CellModifiers::NONE);
+    pen.put(layout_words(snapshot.layout), fg, CellModifiers::NONE);
+    if snapshot.recommended {
+        pen.put(RECOMMENDED_SUFFIX, muted, CellModifiers::NONE);
+    }
+    if let Some(note) = &snapshot.note {
+        pen.put(SEPARATOR, muted, CellModifiers::NONE);
+        pen.put(
+            NOTE_PREFIX,
+            theme.plugin_fg(PluginRole::Info),
+            CellModifiers::BOLD,
+        );
+        pen.put(&sanitize_text(note), fg, CellModifiers::NONE);
+    }
+}
+
+/// Writes how many changes were accepted, rejected and not answered.
+fn put_counts(
+    pen: &mut Pen<'_>,
+    (accepted, rejected, pending): (usize, usize, usize),
+    theme: &UiTheme,
+) {
+    let muted = theme.plugin_fg(PluginRole::Muted);
     pen.put(SEPARATOR, muted, CellModifiers::NONE);
     let ok = theme.plugin_fg(PluginRole::Ok);
     pen.put(
@@ -108,41 +138,30 @@ pub fn render_review_bar(
         muted,
         CellModifiers::NONE,
     );
-    pen.put(SEPARATOR, muted, CellModifiers::NONE);
-    pen.put(layout_words(snapshot.layout), fg, CellModifiers::NONE);
-    if snapshot.recommended {
-        pen.put(RECOMMENDED_SUFFIX, muted, CellModifiers::NONE);
-    }
-    if let Some(note) = &snapshot.note {
-        pen.put(SEPARATOR, muted, CellModifiers::NONE);
-        pen.put(
-            NOTE_PREFIX,
-            theme.plugin_fg(PluginRole::Info),
-            CellModifiers::BOLD,
-        );
-        pen.put(&sanitize_text(note), fg, CellModifiers::NONE);
-    }
 }
 
 const MAP_LEAD: &str = " Map: ";
 const BROWSING_WORD: &str = "browsing";
 const EDITING_WORD: &str = "editing";
 
-/// What the bar under a code node's code in the map tab shows.
+/// What the bar under a review's map, or the code in its place, shows.
 #[derive(Clone, Copy, Debug)]
 pub struct MapCodeBar<'a> {
     /// The node's title.
     pub node: &'a str,
-    /// The node's file.
-    pub path: &'a str,
-    /// Whether the window shows the proposal to edit it, else the
-    /// read-only copy to browse the map from.
-    pub editing: bool,
+    /// The node's file while its code shows, and whether the window shows
+    /// the proposal to edit it, else the read-only copy to browse the map
+    /// from. `None` under the map itself.
+    pub file: Option<(&'a str, bool)>,
+    /// Changes of the review accepted, rejected and still to answer.
+    pub counts: (usize, usize, usize),
+    /// The keys that answer the node, and what each does.
+    pub keys: &'a [(String, &'a str)],
 }
 
-/// Draws the bar under a code node's code in the map tab (decision 0031),
-/// in the first row of `area`: the node, its file, and whether the code is
-/// browsed or edited.
+/// Draws the bar under a review's map or a node's code (decisions 0031 and
+/// 0061), in the first row of `area`: the node, its file, whether the code
+/// is browsed or edited, the answers so far and the keys of the next step.
 pub fn render_map_code_bar(bar: MapCodeBar<'_>, area: Rect, grid: &mut CellGrid, theme: &UiTheme) {
     if area.height == 0 || area.width == 0 {
         return;
@@ -155,15 +174,26 @@ pub fn render_map_code_bar(bar: MapCodeBar<'_>, area: Rect, grid: &mut CellGrid,
         CellModifiers::BOLD,
     );
     pen.put(&sanitize_text(bar.node), fg, CellModifiers::BOLD);
+    if let Some((path, editing)) = bar.file {
+        pen.put(SEPARATOR, muted, CellModifiers::NONE);
+        pen.put(&sanitize_text(path), fg, CellModifiers::NONE);
+        pen.put(SEPARATOR, muted, CellModifiers::NONE);
+        let (word, color) = if editing {
+            (EDITING_WORD, theme.plugin_fg(PluginRole::Warn))
+        } else {
+            (BROWSING_WORD, theme.plugin_fg(PluginRole::Info))
+        };
+        pen.put(word, color, CellModifiers::BOLD);
+    }
+    put_counts(&mut pen, bar.counts, theme);
+    if matches!(bar.file, Some((_, true))) {
+        return;
+    }
     pen.put(SEPARATOR, muted, CellModifiers::NONE);
-    pen.put(&sanitize_text(bar.path), fg, CellModifiers::NONE);
-    pen.put(SEPARATOR, muted, CellModifiers::NONE);
-    let (word, color) = if bar.editing {
-        (EDITING_WORD, theme.plugin_fg(PluginRole::Warn))
-    } else {
-        (BROWSING_WORD, theme.plugin_fg(PluginRole::Info))
-    };
-    pen.put(word, color, CellModifiers::BOLD);
+    for (key, does) in bar.keys {
+        pen.put(key, fg, CellModifiers::BOLD);
+        pen.put(&format!(" {does}  "), muted, CellModifiers::NONE);
+    }
 }
 
 /// Writes text left to right in one row, cutting it with `…` at the edge.
@@ -233,11 +263,13 @@ mod tests {
                     path: PathBuf::from("src/lib.rs"),
                     counts: (1, 0, 1),
                     active: true,
+                    deletes: false,
                 },
                 ReviewFileSummary {
                     path: PathBuf::from("src/main.rs"),
                     counts: (0, 1, 0),
                     active: false,
+                    deletes: false,
                 },
             ],
             active_file: 0,
@@ -304,6 +336,7 @@ mod reason_tests {
                 path: PathBuf::from("a.rs"),
                 counts: (0, 1, 0),
                 active: true,
+                deletes: false,
             }],
             active_file: 0,
             active_hunk: 0,
@@ -340,20 +373,32 @@ mod reason_tests {
         };
         let bar = MapCodeBar {
             node: "Parse the header",
-            path: "src/parse.rs",
-            editing: false,
+            file: Some(("src/parse.rs", false)),
+            counts: (1, 0, 2),
+            keys: &[("y".to_owned(), "accept")],
         };
         render_map_code_bar(bar, area, &mut grid, &UiTheme::default());
         let text = grid.row_text(0);
         assert!(
-            text.starts_with(" Map: Parse the header │ src/parse.rs │ browsing"),
+            text.starts_with(
+                " Map: Parse the header │ src/parse.rs │ browsing │ ✓1 ✗0 ·2 │ y accept"
+            ),
             "{text:?}"
         );
         let editing = MapCodeBar {
-            editing: true,
+            file: Some(("src/parse.rs", true)),
             ..bar
         };
         render_map_code_bar(editing, area, &mut grid, &UiTheme::default());
         assert!(grid.row_text(0).contains("│ editing"));
+        let map = MapCodeBar {
+            file: None,
+            keys: &[("<CR>".to_owned(), "start")],
+            ..bar
+        };
+        render_map_code_bar(map, area, &mut grid, &UiTheme::default());
+        let text = grid.row_text(0);
+        let expected = " Map: Parse the header │ ✓1 ✗0 ·2 │ <CR> start";
+        assert!(text.starts_with(expected), "{text:?}");
     }
 }

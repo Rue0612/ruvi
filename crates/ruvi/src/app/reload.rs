@@ -102,6 +102,7 @@ pub(crate) fn apply_live(config: &RuviConfig, editor: &mut EditorState, modal: &
     modal.set_search_options(config.to_search_options());
     modal.set_inccommand(config.inccommand_mode());
     modal.set_autoread(config.autoread);
+    modal.set_confirm_on_ex(config.confirm);
 }
 
 /// Copies the options that cannot change while Ruvi runs from `old` into

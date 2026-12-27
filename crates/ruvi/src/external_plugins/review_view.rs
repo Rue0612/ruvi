@@ -8,10 +8,12 @@
 //! hunks.
 
 use std::collections::BTreeSet;
+use std::path::Path;
 
 use compact_str::CompactString;
 use ruvi_core::buffer::Buffer;
 use ruvi_core::editor::{BufferId, EditorState, TabId, WindowId};
+use ruvi_core::flow::FlowLines;
 use ruvi_core::layout::SplitAxis;
 use ruvi_core::review::{
     BaseLines, DiffSide, ReviewFile, ReviewLayout, ReviewSession, ReviewSnapshot,
@@ -71,7 +73,7 @@ fn open_buffers(editor: &mut EditorState, file: &ReviewFile) -> FileBuffers {
     let base = editor.add_unsaved(&file.before_text());
     let _ = editor.set_scratch(base);
     let draft = editor.add_unsaved(&file.after_text());
-    let _ = editor.set_draft(draft);
+    protect(editor, draft, file);
     let name = CompactString::from(file.path.display().to_string());
     let _ = editor.set_unsaved_name(base, Some(name.clone()));
     let _ = editor.set_unsaved_name(draft, Some(name));
@@ -85,6 +87,16 @@ fn open_buffers(editor: &mut EditorState, file: &ReviewFile) -> FileBuffers {
         draft,
         synced: version_of(editor, draft),
     }
+}
+
+/// Lets the user edit the proposal of `file`, but not that of a file that
+/// goes: it has no text.
+fn protect(editor: &mut EditorState, draft: BufferId, file: &ReviewFile) {
+    let _ = if file.deletes() {
+        editor.set_scratch(draft)
+    } else {
+        editor.set_draft(draft)
+    };
 }
 
 fn version_of(editor: &EditorState, id: BufferId) -> BufferVersion {
@@ -156,10 +168,16 @@ impl ReviewView {
             self.drawn = None;
             self.draw_virtual_lines(editor, session);
         }
-        let _ = editor.focus_window(self.draft_win);
-        let row = hunk.and_then(|h| session.files.get(file)?.hunk_row(DiffSide::Proposed, h));
+        self.focus_text(editor, session);
+        let on_base = Some(editor.active_window().id) == self.base_win;
+        let (side, buffer) = if on_base {
+            (DiffSide::Base, buffers.base)
+        } else {
+            (DiffSide::Proposed, buffers.draft)
+        };
+        let row = hunk.and_then(|h| session.files.get(file)?.hunk_row(side, h));
         if let Some(row) = row
-            && let Some(buf) = editor.buffer(buffers.draft)
+            && let Some(buf) = editor.buffer(buffer)
         {
             let rope = buf.rope();
             let line = row.min(rope.len_lines().saturating_sub(1));
@@ -181,6 +199,7 @@ impl ReviewView {
                 .rewrite_unsaved(buffers.base, &file.before_text())
                 .and_then(|()| editor.rewrite_unsaved(buffers.draft, &file.after_text()))
                 .map_err(req_failed)?;
+            protect(editor, buffers.draft, file);
             buffers.synced = version_of(editor, buffers.draft);
         }
         for file in session.files.iter().skip(self.files.len()) {
@@ -345,6 +364,19 @@ impl PluginReviews {
         if let Some(view) = self.views.get_mut(&id).filter(|v| v.tab != tab) {
             view.came_from = tab;
         }
+    }
+
+    /// The tab review `id` was opened from.
+    pub(super) fn came_from(&self, id: u64) -> Option<TabId> {
+        self.views.get(&id).map(|view| view.came_from)
+    }
+
+    /// The first hunk of file `path` of review `id` that `lines` touch.
+    pub(super) fn hunk_on(&self, id: u64, path: &Path, lines: FlowLines) -> Option<usize> {
+        let session = self.store.sessions().iter().find(|s| s.id == id)?;
+        let file = session.files.iter().find(|f| f.path.ends_with(path))?;
+        let hunks = file.hunks_on(lines.side, lines.first, lines.last);
+        hunks.first().copied()
     }
 
     /// Closes the tab of review `id`, if it has one.

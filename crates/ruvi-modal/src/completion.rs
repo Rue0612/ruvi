@@ -113,6 +113,16 @@ pub(crate) struct CompletionState {
 }
 
 impl ModalEngine {
+    /// Opens the `:` command line holding `text`, for the user to complete or
+    /// submit.
+    pub fn open_command_line(&mut self, text: &str, editor: &mut EditorState) {
+        if self.execute_action(Action::EnterCommand, editor).is_ok() {
+            text.clone_into(&mut self.cmdline);
+            self.cmdline_cursor = self.cmdline.len();
+            self.on_cmdline_changed(editor);
+        }
+    }
+
     /// Installs the completion source and settings (`[cmdline_completion]`).
     pub fn set_cmdline_completion(
         &mut self,
