@@ -366,6 +366,7 @@ impl Session {
             granted: launch.granted.clone(),
             data_dir: launch.data_dir.clone(),
             root: launch.root.clone(),
+            service_socket: None,
             config: launch.config.clone(),
         };
         // Dropping `child` on an error below kills the process.
