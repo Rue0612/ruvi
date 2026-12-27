@@ -155,3 +155,71 @@ fn an_entry_through_a_link_only_takes_from_the_service() {
         assert!(world.resolve("work/repo").is_err(), "{entry}");
     }
 }
+
+/// Git runs what its `config` and `hooks` say, so a service never changes
+/// them, wherever they are.
+#[test]
+fn a_project_that_is_or_hides_git_data_has_no_service() {
+    let mut world = World::new("");
+    let write = Capability::ProjectWrite;
+    world.requested = vec![Capability::ProjectRead, write];
+    let service = world.spec.service.as_mut().unwrap();
+    service.allow.clone_from(&world.requested);
+    for data in ["home/.git", "work/bare.git", "work/hidden/.bare"] {
+        make_repository(&world.at(data));
+        std::fs::create_dir_all(world.at(data).join("refs")).unwrap();
+        std::fs::create_dir_all(world.at(data).join("hooks")).unwrap();
+    }
+    let hidden = world.at("work/hidden/.git");
+    std::fs::write(hidden, "gitdir: ./.bare\n").unwrap();
+    for opened in [
+        "home/.git",
+        "home/.git/hooks",
+        "work/bare.git",
+        "work/bare.git/hooks",
+        "work/hidden",
+        "work/hidden/.bare/hooks",
+    ] {
+        let refused = world.refusal(opened);
+        assert!(refused.contains("Git's own data"), "{opened}: {refused}");
+    }
+
+    // A worktree next to its repository's data is an ordinary project.
+    link(&world, "work/hidden/main", "work/hidden/.bare");
+    assert!(world.resolve("work/hidden/main").is_ok());
+
+    // One around that data keeps it read-only.
+    link(&world, "work/around", "work/around/data");
+    let policy = world.with("work/around", |request| {
+        let access = ServiceAccess::resolve(request).unwrap();
+        access.prepare(request).unwrap()
+    });
+    assert!(policy.protected.contains(&world.at("work/around/data")));
+
+    // Without `project-write` the hidden data can't change.
+    world.requested.pop();
+    assert!(world.resolve("work/hidden").is_ok());
+}
+
+/// The data of a submodule is in the repository around it.
+#[test]
+fn a_worktree_of_a_closed_submodule_has_no_service() {
+    let world = World::new(&CLOSED.replace("work/repo", "work/repo/sub"));
+    link(&world, "work/linked", "work/repo/.git/modules/sub");
+    let refused = world.refusal("work/linked");
+    assert!(refused.contains("/work/repo/sub"), "{refused}");
+}
+
+#[test]
+fn links_without_an_end_lead_to_no_project() {
+    let world = World::new("");
+    let mut last = world.at("work/repo");
+    for number in 0..45 {
+        let next = world.at(&format!("link{number}"));
+        symlink(&last, &next).unwrap();
+        last = next;
+    }
+    let refused = world.refusal("link44");
+    assert!(refused.contains("links"), "{refused}");
+    assert!(!refused.contains("write `allow"), "{refused}");
+}

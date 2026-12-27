@@ -59,6 +59,7 @@ pub use self::bwrap::{BUBBLEWRAP_ERROR_PREFIX, BUBBLEWRAP_PROGRAM, SandboxLaunch
 use self::bwrap::{
     BWRAP_BIND_TRY, BWRAP_DIE_WITH_PARENT, BWRAP_NEW_SESSION, BWRAP_RO_BIND_TRY, BWRAP_UNSHARE_ALL,
 };
+pub(crate) use self::git::is_git_data;
 pub use self::git::{GIT_WORKTREES_DIR, GIT_WRITABLE_DIRS, GitDirs, prepare_git_write};
 pub use self::own_files::OwnFiles;
 pub use self::places::{Place, ProjectRoot, Refused};
