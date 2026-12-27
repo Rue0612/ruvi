@@ -1,6 +1,6 @@
 //! A plugin's service: the program its manifest names in `[service]`, which
 //! runs outside the plugin sandbox and goes on after Ruvi closes, until its
-//! work ends (decision 0062).
+//! work ends (decision 0066).
 //!
 //! Ruvi starts only what the installed manifest names, never something the
 //! plugin sends, and only for a repository the user said yes to

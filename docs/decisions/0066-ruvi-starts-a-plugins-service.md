@@ -1,4 +1,4 @@
-# 0062. Ruvi installs and starts a plugin's service
+# 0066. Ruvi installs and starts a plugin's service
 
 Accepted, 2026-12-27. Completes 0015: the harness daemon is such a service.
 

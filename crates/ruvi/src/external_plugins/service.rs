@@ -1,5 +1,5 @@
 //! `service/start`: a plugin asks Ruvi to run the service its manifest names
-//! (decision 0062). The call has no parameters, and what a plugin sends is
+//! (decision 0066). The call has no parameters, and what a plugin sends is
 //! never read. The work waits on a worker thread; the user's question goes
 //! through the queue of the plugins' questions.
 

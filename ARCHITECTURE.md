@@ -42,7 +42,7 @@ flowchart TD
 3. **State:** `ruvi-core` owns buffers, windows, tabs and scroll. Frontends read an immutable `RenderSnapshot`.
 4. **Keys:** one `KeymapRegistry` with typed actions serves every mode, popup and key hint.
 5. **Built-in features:** use the internal `Plugin` trait and its life cycle events.
-6. **OS boundary:** private directories are `0700` and private files `0600`. Plugins start through `ruvi --sandbox-exec` (decision 0009), and a plugin's service, which has no sandbox, through `ruvi --service-exec` (decision 0062).
+6. **OS boundary:** private directories are `0700` and private files `0600`. Plugins start through `ruvi --sandbox-exec` (decision 0009), and a plugin's service, which has no sandbox, through `ruvi --service-exec` (decision 0066).
 7. **External plugins:** `:help plugin-api` is the contract.
 
 ### 3.2 Security
@@ -52,7 +52,7 @@ flowchart TD
 - Language servers start only in trusted folders (`trusted_roots.toml`), and never in a plugin's folder ([0035](./docs/decisions/0035-language-servers-and-worktrees.md)).
 - Downloads use HTTPS and a SHA-256 check.
 - A plugin gets a capability only if it asks for it and the user allows it.
-- A plugin's service runs outside the sandbox: only the program its manifest names, and only after the user said yes ([0062](./docs/decisions/0062-ruvi-starts-a-plugins-service.md)).
+- A plugin's service runs outside the sandbox: only the program its manifest names, and only after the user said yes ([0066](./docs/decisions/0066-ruvi-starts-a-plugins-service.md)).
 - `cargo deny` runs in CI.
 
 ### 3.3 Performance
