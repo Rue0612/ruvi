@@ -15,7 +15,7 @@ use ruvi_core::sandbox::{
     Trampoline, find_program, sign_of_life,
 };
 use ruvi_plugin_sdk::services::{
-    Files, Lines, Mount, Sandbox, SandboxRequest, ServiceRequest, StartError, Wait,
+    Files, Lines, Mount, Sandbox, SandboxRequest, ServiceRequest, StartError, Wait, WaitError,
 };
 use ruvi_protocols::service_sandbox::SandboxBroker;
 
@@ -39,6 +39,13 @@ pub struct Outcome {
     pub code: i32,
     pub out: String,
     pub err: String,
+}
+
+/// Why a request has no [`Outcome`].
+#[derive(Debug, PartialEq, Eq)]
+pub enum NoOutcome {
+    Refused(String),
+    NotStarted(String),
 }
 
 /// The folders of a service, its connection to Ruvi, and Ruvi's answers.
@@ -146,23 +153,31 @@ impl Service {
     }
 
     /// Runs `request` until it ends, with nothing to read.
-    pub fn try_run(&self, request: SandboxRequest) -> Result<Outcome, StartError> {
-        let (out, stdout) = pipe()?;
-        let (err, stderr) = pipe()?;
+    pub fn try_run(&self, request: SandboxRequest) -> Result<Outcome, NoOutcome> {
+        let (out, stdout) = pipe().expect("pipe");
+        let (err, stderr) = pipe().expect("pipe");
         let files = Files {
             stdin: None,
             stdout: Some(stdout.into()),
             stderr: Some(stderr.into()),
         };
-        let mut sandbox = self.start(request, &files)?;
+        let mut sandbox = match self.start(request, &files) {
+            Ok(sandbox) => sandbox,
+            Err(StartError::Refused(reason)) => return Err(NoOutcome::Refused(reason)),
+            Err(StartError::Io(error)) => panic!("{error}"),
+        };
         drop(files);
-        let out = read_all(out);
-        let err = read_all(err);
-        Ok(Outcome {
-            code: sandbox.wait()?,
-            out: out.join().expect("output"),
-            err: err.join().expect("errors"),
-        })
+        let (out, err) = (read_all(out), read_all(err));
+        let (out, err) = (out.join().expect("output"), err.join().expect("errors"));
+        match sandbox.wait() {
+            Ok(code) => Ok(Outcome { code, out, err }),
+            Err(WaitError::NotStarted(reason)) => {
+                // Nothing may be said in the program's name.
+                assert_eq!((out.as_str(), err.as_str()), ("", ""), "{reason}");
+                Err(NoOutcome::NotStarted(reason))
+            }
+            Err(WaitError::Io(error)) => panic!("{error}"),
+        }
     }
 
     pub fn run(&self, request: SandboxRequest) -> Outcome {
@@ -176,6 +191,14 @@ impl Service {
         let ended = self.run(request);
         assert_eq!(ended.code, 0, "{ended:?}");
         ended.out
+    }
+
+    /// Why the program of `request` never ran, though nothing refused it.
+    pub fn failure(&self, request: SandboxRequest) -> String {
+        match self.try_run(request) {
+            Err(NoOutcome::NotStarted(reason)) => reason,
+            other => panic!("not a failed start: {other:?}"),
+        }
     }
 
     /// Why `request` with `files` isn't run.

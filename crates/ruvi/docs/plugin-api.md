@@ -322,6 +322,7 @@ One connection is one sandbox. The first line is the request, and the answers ar
 ```
 
 - `sandbox/started`, then `sandbox/ended` with the `code`: the exit code, or 128 plus the signal. Or `sandbox/refused` with the `reason`
+- `sandbox/failed`, with the `reason`, comes instead of `sandbox/ended` when the program never ran: it doesn't exist or may not run, the sandbox couldn't be made, or it was ended before the program started. The program can't cause or hide this answer. The reason can hold text from the request, such as the program's name: remove control characters before you show it. A program that starts and then doesn't find a library did run
 - `program`, `args`, `env`, `workingDir` — What to run. `env` is everything it gets, and other programs of the user can read it: send a secret some other way
 - `read`, `write`, `execute` — What it may use, at the same path as outside. A missing path is skipped
 - `sockets` — Folders where it may create Unix sockets
@@ -336,7 +337,7 @@ A sandbox never has more than its service:
 - A mount inside a folder of `execute` needs a `source` that the service may run too, and a writable one inside a folder of `sockets` one where it may create sockets. Behind a link, or inside a folder that the service can change, this holds for every mount, whenever the request has such a list. `/dev/null` and empty folders are always fine.
 - What is read-only for the service stays read-only, such as the project's `.git`. A writable folder that holds one is refused behind a link, or inside a folder that the service can change.
 - The system's folders (`/usr`, `/lib`, `/etc`...) are always there, read-only. A read-only mount can cover something in them, but not what Ruvi's own program loads, nor through a link or inside another such mount.
-- Closing the connection, or its sending half, ends every process in the sandbox. So does the end of the service. `sandbox/ended` comes when they are all gone.
+- Closing the connection, or its sending half, ends every process in the sandbox. So does the end of the service. `sandbox/ended` or `sandbox/failed` comes when they are all gone.
 - 64 sandboxes at once, with 256 paths each.
 
 It needs Linux with Landlock, and bubblewrap 0.12 or newer, not setuid. Ruvi tries bubblewrap first and refuses one with the flaw CVE-2026-87766. No option turns this off: update bubblewrap with your system's package manager.

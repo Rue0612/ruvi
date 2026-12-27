@@ -420,5 +420,8 @@ pub fn sandbox(ruvi: &Path, script: &str, more: Option<&str>) -> std::io::Result
     };
     let mut text = String::new();
     out.read_to_string(&mut text)?;
-    Ok(format!("{} {text}", sandbox.wait()?))
+    Ok(match sandbox.wait() {
+        Ok(code) => format!("{code} {text}"),
+        Err(err) => err.to_string(),
+    })
 }
