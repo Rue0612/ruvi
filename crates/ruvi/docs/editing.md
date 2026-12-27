@@ -36,6 +36,7 @@
 - `""`, `"0`, `"1`..`"9`, `"+`, `"*`, `"_`, `"/`, `":`, `".`, `"%` — Special registers
 - `clipboard = "unnamedplus"` (default) — Yanks go to the system clipboard
 - `q{reg}` — Record a macro (`q` stops); `@{reg}` / `@@` replays it
+- After `q`, a key that names no register (`<leader>`, `]c`) does its own work
 
 ## Undo & Redo
 
