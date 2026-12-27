@@ -195,3 +195,26 @@ fn service_start_answers_match_the_documented_shape() {
         assert_eq!(back, result);
     }
 }
+
+#[test]
+fn initialize_names_the_service_socket_only_when_services_run() {
+    let mut wire = json!({
+        "protocolVersion": 1,
+        "ruviVersion": "0.1.0",
+        "name": "store",
+        "granted": ["ui"],
+        "dataDir": "/data/store",
+        "config": {},
+    });
+    let mut params: InitializeParams = serde_json::from_value(wire.clone()).unwrap();
+    assert_eq!(params.service_socket, None);
+    assert_eq!(serde_json::to_value(&params).unwrap(), wire);
+
+    params.service_socket = Some("/run/store.sock".into());
+    wire["serviceSocket"] = json!("/run/store.sock");
+    assert_eq!(serde_json::to_value(&params).unwrap(), wire);
+    assert_eq!(
+        serde_json::from_value::<InitializeParams>(wire).unwrap(),
+        params
+    );
+}
