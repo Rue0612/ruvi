@@ -144,7 +144,7 @@ impl PluginSpec {
         let path = &ov.path;
         Some(match why {
             Why::Written(real) => format!(
-                "gets no extra permissions or options here: projects.path `{path}` goes through a link to {}. If you made that link, write the real path",
+                "gets no permissions from projects.path `{path}`, only its limits, because that path goes through a link to {}. If you made that link, write the real path: the limits hold only while the link is there",
                 real.display()
             ),
             Why::Left => format!(
@@ -154,6 +154,26 @@ impl PluginSpec {
                 "gets nothing extra from projects.path `{path}`: a link in a plugin's folder led here. Open the project from its real folder"
             ),
         })
+    }
+
+    /// Whether one of the `requested` sites is listed for `project_root`, but
+    /// a link took it away, or the link of a plugin keeps the project's own
+    /// entry from counting.
+    #[must_use]
+    pub fn sites_limited(&self, project_root: &ProjectRoot, requested: &[Site]) -> bool {
+        let given = self.resolved_for_project(project_root).sites;
+        let Overrides { plain, limits } = self.overrides(project_root);
+        if project_root.chosen_by_plugin() && !limits.is_empty() {
+            return true;
+        }
+        let own = plain.and_then(|ov| ov.sites.as_ref());
+        let limits = limits.iter().filter_map(|limit| limit.ov.sites.as_ref());
+        let listed: Vec<_> = limits
+            .chain([own.unwrap_or(&self.sites)])
+            .flatten()
+            .collect();
+        let lost = |site| !given.contains(site) && listed.contains(&site);
+        requested.iter().any(lost)
     }
 
     /// The table of `config.toml` whose `sites` count in `project_root`.

@@ -3,8 +3,8 @@
 Accepted, 2026-12-27. Adds to 0009.
 
 **Decision:**
-- **One project:** Ruvi resolves the project's folder once, when it opens. Every start of a plugin gets the folder at that real path, with the permissions of that project, or the plugin doesn't start. A link in a plugin's data directory never chooses the project, also when the user's shell went through it: then plugins can't read or change the project, and its entry in `config.toml` gives nothing.
-- **Permissions of one project** (`[[plugin.<name>.projects]]`) go by the real path in `config.toml`. When that path goes through a link, other than on the way to the home folder, the entry only takes permissions away. So does the entry of a folder when a link in it leads to a project outside it. The user is told.
+- **One project:** Ruvi resolves the project's folder once, when it opens. Every start of a plugin gets the folder at that real path, with the permissions of that project, or the plugin doesn't start. A link in a plugin's data directory never chooses the project, also when the user's shell went through it to that project, or named it from there: then plugins can't read or change the project, and its entry in `config.toml` gives nothing.
+- **Permissions of one project** (`[[plugin.<name>.projects]]`) count by the path in `config.toml` and by where it leads. When that path goes through a link, other than on the way to the home folder, the entry only takes permissions away, next to a longer entry too. So does the entry of a folder when a link in it leads to a project outside it. The user is told.
 - **No links:** each path a plugin may change, or that is kept read-only inside one, is opened name by name without following links. Only the user's own links on the way to the project, to the plugin and to its data directory count.
 - **The repository** of a linked worktree is the one that names the project's real folder as its worktree. Git's pointer files are read only when they are short, plain files.
 - **Folders of `$PATH`** given with `exec` are left out when a link in the project or in a plugin's data directory leads to them, or when they hold the home folder.

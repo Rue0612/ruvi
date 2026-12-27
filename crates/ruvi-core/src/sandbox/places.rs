@@ -14,6 +14,8 @@ use std::sync::Arc;
 
 use thiserror::Error;
 
+use super::way::{Way, follow};
+
 #[cfg(target_os = "linux")]
 mod opened;
 
@@ -179,78 +181,6 @@ fn file_id(_meta: &std::fs::Metadata) -> (u64, u64) {
     (0, 0)
 }
 
-/// Where a path leads, and through which links.
-struct Way {
-    real: PathBuf,
-    /// The real path of each link itself, not of what it points to.
-    links: Vec<PathBuf>,
-}
-
-/// Follows the links of an absolute path one name at a time. What doesn't
-/// exist is kept as written.
-#[cfg(unix)]
-fn follow(path: &Path) -> Way {
-    /// As many as Linux follows. The next one stays in the path, and opening
-    /// that is refused.
-    const MAX_LINKS: usize = 40;
-    let mut way = Way {
-        real: PathBuf::new(),
-        links: Vec::new(),
-    };
-    let names = |path: &Path| -> Vec<PathBuf> {
-        let names = path.components().rev();
-        names.map(|name| PathBuf::from(name.as_os_str())).collect()
-    };
-    let mut left = names(path);
-    while let Some(name) = left.pop() {
-        match name.components().next() {
-            Some(Component::ParentDir) => {
-                way.real.pop();
-            }
-            Some(Component::Normal(_)) => {
-                let next = way.real.join(name);
-                match std::fs::read_link(&next) {
-                    Ok(target) if way.links.len() < MAX_LINKS => {
-                        way.links.push(next);
-                        left.extend(names(&target));
-                    }
-                    _ => way.real = next,
-                }
-            }
-            Some(root @ Component::RootDir) => way.real = PathBuf::from(root.as_os_str()),
-            _ => {}
-        }
-    }
-    // The disk can ignore case: this gives the names as they are on it.
-    #[cfg(target_os = "macos")]
-    if let Ok(real) = way.real.canonicalize() {
-        way.real = real;
-    }
-    way
-}
-
-/// Systems without the plugin sandbox need only the real path.
-#[cfg(not(unix))]
-fn follow(path: &Path) -> Way {
-    let lexical = || {
-        let mut real = PathBuf::new();
-        for name in path.components() {
-            match name {
-                Component::CurDir => {}
-                Component::ParentDir => {
-                    real.pop();
-                }
-                name => real.push(name),
-            }
-        }
-        real
-    };
-    Way {
-        real: path.canonicalize().unwrap_or_else(|_| lexical()),
-        links: Vec::new(),
-    }
-}
-
 /// The project's folder, resolved once, when Ruvi opened it. A plugin that is
 /// started again later gets the folder at this same real path or doesn't start.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -273,7 +203,7 @@ impl ProjectRoot {
         } else {
             std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf())
         };
-        let Way { real, links } = follow(&path);
+        let Way { real, links, .. } = follow(&path);
         let goes_up = path.components().any(|part| part == Component::ParentDir);
         Self {
             path: if goes_up { real.clone() } else { path },
@@ -285,11 +215,18 @@ impl ProjectRoot {
 
     /// Adds the links the user went through to `shell_dir`, the working
     /// directory as the shell names it: the system only knows its real path.
-    /// For a project named from there, also with `..`.
+    /// They count when the project was `named` from there, also with `..`, and
+    /// when one of the two folders holds the other: programs that the user
+    /// runs there can pass on the real path. So does a way that is too long to
+    /// tell.
     #[must_use]
-    pub fn opened_from(mut self, shell_dir: &Path) -> Self {
+    pub fn opened_from(mut self, shell_dir: &Path, named: bool) -> Self {
         if shell_dir.is_absolute() {
-            self.links.extend(follow(shell_dir).links);
+            let way = follow(shell_dir);
+            let near = self.real.starts_with(&way.real) || way.real.starts_with(&self.real);
+            if named || near || !way.ends {
+                self.links.extend(way.links);
+            }
         }
         self
     }
@@ -433,7 +370,7 @@ struct OwnFile {
 impl OwnFile {
     fn new(path: &Path, name: &'static str) -> Self {
         // It can be missing now and made later: then this is where.
-        let Way { real, links } = follow(path);
+        let Way { real, links, .. } = follow(path);
         let mut found = vec![path.to_path_buf(), real];
         found.extend(links);
         let parents = found.iter().filter_map(|path| path.parent());
@@ -474,11 +411,14 @@ impl OwnFiles {
     /// # Errors
     /// [`Refused::Own`] when it reaches one of these files.
     pub fn check(&self, place: &Path, real: &Path) -> Result<(), Refused> {
-        let allowed = self.changeable.iter().any(|dir| real.starts_with(dir));
         let reached = self.files.iter().find(|own| {
             let held = |file: &PathBuf| file.starts_with(place) || file.starts_with(real);
-            let inside = |folder: &PathBuf| real.starts_with(folder);
-            own.found.iter().any(held) || (!allowed && own.folder.as_ref().is_some_and(inside))
+            let inside = |folder: &PathBuf| {
+                // One that holds the folder itself is no exception in it.
+                let within = |dir: &PathBuf| real.starts_with(dir) && !folder.starts_with(dir);
+                real.starts_with(folder) && !self.changeable.iter().any(within)
+            };
+            own.found.iter().any(held) || own.folder.as_ref().is_some_and(inside)
         });
         reached.map_or(Ok(()), |own| {
             Err(Refused::Own {
