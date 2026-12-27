@@ -129,7 +129,8 @@ pub(crate) fn without_sites(spec: &PluginSpec) -> PluginSpec {
     for project in &mut spec.projects {
         project.sites = None;
     }
-    spec.projects
-        .retain(|p| p.allow.is_some() || p.env.is_some() || !p.config.is_empty());
+    spec.projects.retain(|p| {
+        p.allow.is_some() || p.service.is_some() || p.env.is_some() || !p.config.is_empty()
+    });
     spec
 }

@@ -1,5 +1,5 @@
-//! A plugin's service: a program of its own that runs outside the sandbox
-//! and goes on after Ruvi closes (`:help plugin-service`).
+//! A plugin's service: a program of its own that goes on after Ruvi closes, in
+//! a sandbox of its own (`:help plugin-service`).
 //!
 //! `ruvi-plugin.toml` declares at most one, with its files ([`ServiceDecl`]).
 //! They are downloaded with the plugin, from the same release and with the
@@ -32,6 +32,14 @@ pub(super) use install::{install, restore};
 
 /// Directory, next to the plugins directory, that holds every service.
 pub const SERVICES_DIR: &str = "plugin-services";
+/// What a service can ask for and be allowed. The other capabilities are calls
+/// to Ruvi, which only the plugin makes.
+pub const SERVICE_CAPABILITIES: [Capability; 4] = [
+    Capability::ProjectRead,
+    Capability::ProjectWrite,
+    Capability::Exec,
+    Capability::ListenLocal,
+];
 /// Most files one service may have.
 pub const MAX_SERVICE_FILES: usize = 16;
 
@@ -43,23 +51,21 @@ pub struct ServiceDecl {
     pub command: Vec<String>,
     /// Program and arguments that end it. The program is one of `files`.
     pub stop: Vec<String>,
-    /// File name of its Unix socket, in the plugin's data directory. Ruvi
-    /// connects to it to see whether the service runs.
+    /// File name of its Unix socket.
     pub socket: String,
+    /// What it needs, among [`SERVICE_CAPABILITIES`]. Without all of them in
+    /// the user's `[plugin.<name>.service]` section it doesn't start.
+    #[serde(default)]
+    pub request: Vec<Capability>,
     /// Its executables by file name, each with its release asset per
     /// platform, like [`Release::assets`].
     pub files: BTreeMap<String, BTreeMap<String, String>>,
 }
 
 impl ServiceDecl {
-    /// Checks every field, and that the manifest requests the capability.
-    pub(super) fn check(&self, requested: &[Capability]) -> Result<(), String> {
-        if !requested.contains(&Capability::Service) {
-            return Err(format!(
-                "[service] needs `{}` in permissions.request",
-                Capability::Service
-            ));
-        }
+    /// Checks every field.
+    pub(super) fn check(&self) -> Result<(), String> {
+        check_capabilities(&self.request).map_err(|e| format!("service.request: {e}"))?;
         if self.files.len() > MAX_SERVICE_FILES {
             return Err(format!(
                 "service.files can have at most {MAX_SERVICE_FILES} files"
@@ -93,6 +99,21 @@ impl ServiceDecl {
     }
 }
 
+/// Checks that a service can have every one of `list`.
+pub(super) fn check_capabilities(list: &[Capability]) -> Result<(), String> {
+    let Some(wrong) = list.iter().find(|cap| !SERVICE_CAPABILITIES.contains(cap)) else {
+        return Ok(());
+    };
+    let known: Vec<_> = SERVICE_CAPABILITIES
+        .iter()
+        .map(|c| format!("`{c}`"))
+        .collect();
+    Err(format!(
+        "a service can't have `{wrong}`, only {}",
+        known.join(", ")
+    ))
+}
+
 fn as_release(assets: &BTreeMap<String, String>) -> Release {
     Release {
         assets: assets.clone(),
@@ -123,8 +144,10 @@ pub struct Service {
     pub command: ServiceCommand,
     /// Ends it.
     pub stop: ServiceCommand,
-    /// File name of its socket, in the plugin's data directory.
+    /// File name of its socket.
     pub socket: String,
+    /// What it needs ([`ServiceDecl::request`]).
+    pub request: Vec<Capability>,
 }
 
 /// A program of a service and its arguments.
@@ -206,6 +229,7 @@ pub fn installed(plugins_dir: &Path, plugin: &str) -> Result<Option<Service>, Pa
         command: command(&decl.command),
         stop: command(&decl.stop),
         socket: decl.socket,
+        request: decl.request,
     }))
 }
 

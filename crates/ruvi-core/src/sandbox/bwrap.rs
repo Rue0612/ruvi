@@ -83,6 +83,18 @@ impl SandboxLauncher {
         line.push(program.as_os_str().to_owned());
         line
     }
+
+    /// [`Self::command_line`] for a plugin's service, which never runs without
+    /// bubblewrap: then it is `None`.
+    #[must_use]
+    pub fn service_command_line(
+        &self,
+        policy: &SandboxPolicy,
+        program: &Path,
+    ) -> Option<Vec<OsString>> {
+        let confined = self.bubblewrap.is_some() && policy.service;
+        confined.then(|| self.command_line(policy, program))
+    }
 }
 
 /// Whether `bwrap` accepts [`BWRAP_DISABLE_USERNS`] here, found by running it:

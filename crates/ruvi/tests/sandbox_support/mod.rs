@@ -65,6 +65,8 @@ pub fn run_probe() {
         "mkdir" => std::fs::create_dir(arg),
         "bind_unix" => UnixListener::bind(arg).map(drop),
         "connect_unix" => UnixStream::connect(arg).map(drop),
+        "connect_tcp" => std::net::TcpStream::connect(arg).map(drop),
+        "run" => Command::new(arg).status().map(drop),
         "unshare_user" => match Command::new("unshare").args(["--user", "true"]).status() {
             Ok(status) if !status.success() => Err(ErrorKind::PermissionDenied.into()),
             other => other.map(drop),
