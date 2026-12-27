@@ -4,6 +4,8 @@ use std::os::unix::fs::{PermissionsExt as _, symlink};
 
 use super::*;
 
+#[path = "service_ignore_tests.rs"]
+mod ignore;
 #[path = "service_links_tests.rs"]
 mod links;
 
@@ -45,9 +47,7 @@ impl World {
         ] {
             std::fs::create_dir_all(base.join(name)).unwrap();
         }
-        let git = base.join("work/repo/.git");
-        std::fs::create_dir_all(git.join("objects")).unwrap();
-        std::fs::write(git.join("HEAD"), "ref: refs/heads/main\n").unwrap();
+        make_repository(&base.join("work/repo/.git"));
         let text = format!("{CONFIG}{projects}").replace("{base}", base.to_str().unwrap());
         let mut spec: PluginSpec = toml::from_str(&text).unwrap();
         "demo".clone_into(&mut spec.name);
@@ -77,6 +77,7 @@ impl World {
             own_files: &own_files,
             path_var: None,
             home: Some(&self.at("home")),
+            config_home: None,
         })
     }
 
@@ -245,7 +246,9 @@ fn some_folders_are_no_project_for_a_service() {
 }
 
 fn make_repository(git: &Path) {
-    std::fs::create_dir_all(git.join("objects")).unwrap();
+    for folder in ["objects", "refs"] {
+        std::fs::create_dir_all(git.join(folder)).unwrap();
+    }
     std::fs::write(git.join("HEAD"), "ref: refs/heads/main\n").unwrap();
 }
 
@@ -401,7 +404,7 @@ fn resolving_makes_nothing_and_preparing_makes_all() {
         assert!(!policy.read.contains(&config_dir));
         // Again, for the next start.
         access.prepare(request).unwrap();
-        assert_eq!(std::fs::read_dir(&config_dir).unwrap().count(), 2);
+        assert_eq!(std::fs::read_dir(&config_dir).unwrap().count(), 3);
     });
 }
 

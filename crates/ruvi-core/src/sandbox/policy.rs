@@ -129,7 +129,7 @@ impl PluginSandbox<'_> {
     pub fn policy(&self) -> Result<SandboxPolicy, Refused> {
         Rules {
             installed: &[self.source],
-            read: None,
+            read: &[],
             writable: &[self.data_dir],
             own: self.data_dir,
             data_dir: self.data_dir,
@@ -151,7 +151,7 @@ pub(super) struct Rules<'a> {
     /// Folders Ruvi installed for it: read and run.
     pub installed: &'a [&'a Path],
     /// A file it reads besides those.
-    pub read: Option<&'a Path>,
+    pub read: &'a [&'a Path],
     /// Folders it may change. They are `data_dir` or in it.
     pub writable: &'a [&'a Path],
     /// The writable folder where it may listen.
@@ -179,7 +179,7 @@ impl Rules<'_> {
         policy.read.extend(paths(DEVICE_READ_PATHS));
         policy.read.push(PathBuf::from(PROC_SELF));
         policy.read.extend(owned(self.installed));
-        policy.read.extend(self.read.map(Path::to_path_buf));
+        policy.read.extend(owned(self.read));
         policy.write.extend(paths(DEVICE_WRITE_PATHS));
         policy.write.extend(owned(self.writable));
         if has(Capability::ListenLocal) {
@@ -200,7 +200,7 @@ impl Rules<'_> {
             .extend(script_interpreters(self.program, self.path_var));
         let known: Vec<&Path> = std::iter::once(self.data_dir)
             .chain(self.installed.iter().copied())
-            .chain(self.read.and_then(Path::parent))
+            .chain(self.read.iter().filter_map(|file| file.parent()))
             .collect();
         let places = Places::new(self.root, &known);
         find_places(&mut policy, &places, self.data_dir, self.own_files)?;

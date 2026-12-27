@@ -50,7 +50,7 @@ impl World {
         ServiceSandbox {
             program: &self.at("plugin-services/demo/1.0.0/daemon"),
             installed: &[self.at("plugin-sidecars/demo")],
-            config_file: &self.at("plugin-services/demo/key.toml"),
+            files: &[&self.at("plugin-services/demo/key.toml")],
             folders: &folders,
             root: &ProjectRoot::new(&self.at("project")),
             git: GitDirs::find(&ProjectRoot::new(&self.at("project"))).as_ref(),

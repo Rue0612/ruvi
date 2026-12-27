@@ -12,6 +12,7 @@ fn link(world: &World, folder: &str, common: &str) {
     let admin = common.join("worktrees/linked");
     std::fs::create_dir_all(&admin).unwrap();
     std::fs::create_dir_all(world.at(folder)).unwrap();
+    std::fs::write(admin.join("HEAD"), "ref: refs/heads/linked\n").unwrap();
     std::fs::write(admin.join("commondir"), "../..\n").unwrap();
     let file = world.at(folder).join(".git");
     std::fs::write(admin.join("gitdir"), format!("{}\n", file.display())).unwrap();

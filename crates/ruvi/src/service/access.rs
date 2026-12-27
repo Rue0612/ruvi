@@ -40,6 +40,7 @@ struct Parts {
     own_files: OwnFiles,
     path_var: Option<OsString>,
     home: Option<PathBuf>,
+    config_home: Option<PathBuf>,
 }
 
 impl Parts {
@@ -58,6 +59,7 @@ impl Parts {
             own_files: &self.own_files,
             path_var: self.path_var.as_deref(),
             home: self.home.as_deref(),
+            config_home: self.config_home.as_deref(),
         })
     }
 }
@@ -121,6 +123,7 @@ impl Services {
             own_files: own_files(&self.paths, names),
             path_var: path_var.map(OsStr::to_owned),
             home: std::env::var_os("HOME").map(PathBuf::from),
+            config_home: std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from),
             plugins_dir,
         };
         crate::config::ensure_secure_dir(&parts.data_dir)

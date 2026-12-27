@@ -46,6 +46,24 @@ fn it_starts_once_and_takes_every_window() {
     assert_eq!(mode(user.client().parent().unwrap()), 0o700);
 }
 
+/// Why: a service that copies the project must leave out what the user ignores
+/// everywhere, and its sandbox hides the user's own file.
+#[test]
+fn it_reads_the_users_ignore_rules() {
+    let Some(mut user) = User::with_service("works") else {
+        return;
+    };
+    let rules = user.home().join(".config/git/ignore");
+    std::fs::create_dir_all(rules.parent().unwrap()).unwrap();
+    std::fs::write(&rules, ".env").unwrap();
+    user.run_service();
+    let mut talk = user.talk();
+    let copy = talk.say("run cat \"$RUVI_SERVICE_IGNORE\"");
+    assert!(copy.contains("Some(0) .env"), "{copy}");
+    let own = talk.say(&format!("read {}", rules.display()));
+    assert!(own.starts_with("failed"), "{own}");
+}
+
 /// Why: two windows open the chat at the same time.
 #[test]
 fn windows_that_ask_at_once_get_one() {

@@ -215,8 +215,9 @@ pub struct ServiceSandbox<'a> {
     pub program: &'a Path,
     /// Other folders Ruvi installed for the plugin: read and run.
     pub installed: &'a [PathBuf],
-    /// The file with the plugin's table of `config.toml`, already written.
-    pub config_file: &'a Path,
+    /// The files Ruvi wrote for it to read, such as the one with the plugin's
+    /// table of `config.toml`.
+    pub files: &'a [&'a Path],
     /// The folders it may change, already made.
     pub folders: &'a ServiceFolders,
     /// The project ([`service_project`]), readable with `project-read`,
@@ -251,7 +252,7 @@ impl ServiceSandbox<'_> {
             .collect();
         let mut policy = Rules {
             installed: &installed,
-            read: Some(self.config_file),
+            read: self.files,
             writable: &[self.folders.own(), self.folders.shared()],
             own: self.folders.own(),
             data_dir: &self.folders.data_dir,

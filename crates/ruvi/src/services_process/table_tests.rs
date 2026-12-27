@@ -22,6 +22,7 @@ pub(in super::super) fn access() -> ServiceAccess {
         sites: std::collections::BTreeSet::new(),
         env: Vec::new(),
         config_file: PathBuf::new(),
+        ignore_file: None,
         config: String::new(),
     }
 }
