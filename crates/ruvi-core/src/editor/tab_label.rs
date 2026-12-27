@@ -1,5 +1,7 @@
 //! The name each tab shows on the tabline.
 
+use std::collections::{HashMap, HashSet};
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 use super::{EditorState, TabId, TabPage};
@@ -27,11 +29,12 @@ impl EditorState {
             .map(|tid| &self.tab_pages[tid])
             .collect();
         let paths: Vec<Option<&Path>> = tabs.iter().map(|tab| self.tab_path(tab)).collect();
+        let trie = SuffixTrie::from_paths(paths.iter().copied().flatten());
         tabs.iter()
             .zip(&paths)
             .map(|(tab, path)| match (&tab.label, path) {
                 (Some(label), _) => label.clone(),
-                (None, Some(path)) => short_name(path, paths.iter().copied().flatten()),
+                (None, Some(path)) => trie.short_name(path),
                 (None, None) => self
                     .windows
                     .get(&tab.active_window)
@@ -88,21 +91,56 @@ impl EditorState {
     }
 }
 
-/// The shortest end of `path` that no other path in `paths` also ends with.
-fn short_name<'a>(path: &Path, paths: impl Iterator<Item = &'a Path>) -> String {
-    let others: Vec<&Path> = paths.filter(|other| *other != path).collect();
-    let mut name = PathBuf::new();
-    for part in path.iter().rev() {
-        name = if name.as_os_str().is_empty() {
-            PathBuf::from(part)
-        } else {
-            Path::new(part).join(name)
-        };
-        if !others.iter().any(|other| other.ends_with(&name)) {
-            break;
+/// Reverse-component suffix trie counting how many distinct paths share each suffix.
+#[derive(Default)]
+struct SuffixTrie<'a> {
+    count: usize,
+    children: HashMap<&'a OsStr, Self>,
+}
+
+impl<'a> SuffixTrie<'a> {
+    fn from_paths(paths: impl IntoIterator<Item = &'a Path>) -> Self {
+        let mut root = Self::default();
+        let mut seen = HashSet::new();
+        for path in paths {
+            if seen.insert(path) {
+                root.insert(path);
+            }
+        }
+        root
+    }
+
+    fn insert(&mut self, path: &'a Path) {
+        let mut node = self;
+        for part in path.iter().rev() {
+            node = node.children.entry(part).or_default();
+            node.count += 1;
         }
     }
-    name.to_string_lossy().into_owned()
+
+    /// The shortest suffix of `path` that no other distinct path in the trie shares.
+    fn short_name(&self, path: &Path) -> String {
+        let mut parts = Vec::new();
+        let mut node = self;
+        for part in path.iter().rev() {
+            parts.push(part);
+            let Some(child) = node.children.get(part) else {
+                break;
+            };
+            node = child;
+            if node.count <= 1 {
+                break;
+            }
+        }
+        let mut name = PathBuf::new();
+        for part in parts.into_iter().rev() {
+            name.push(part);
+        }
+        match name.into_os_string().into_string() {
+            Ok(s) => s,
+            Err(os) => os.to_string_lossy().into_owned(),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -164,5 +202,51 @@ mod tests {
         assert!(editor.set_tab_label(tab, Some("lib.rs".to_owned())));
         editor.open_text("x", Some(PathBuf::from("core/lib.rs")));
         assert_eq!(editor.tab_labels(), ["[No Name]", "lib.rs"]);
+    }
+
+    #[test]
+    fn nested_suffix_collisions_expand_only_as_far_as_needed() {
+        assert_eq!(
+            labels(&[
+                "/work/ruvi/a/b/c/mod.rs",
+                "/work/ruvi/x/b/c/mod.rs",
+                "/work/ruvi/a/y/c/mod.rs",
+                "/work/ruvi/z/mod.rs",
+            ]),
+            ["a/b/c/mod.rs", "x/b/c/mod.rs", "y/c/mod.rs", "z/mod.rs"]
+        );
+    }
+
+    #[test]
+    fn root_prefixed_and_relative_paths_disambiguate() {
+        assert_eq!(
+            labels(&["/a/b.rs", "/work/ruvi/a/b.rs"]),
+            ["/a/b.rs", "a/b.rs"]
+        );
+    }
+
+    #[test]
+    fn empty_path_returns_empty_label() {
+        assert_eq!(labels(&["", "/work/ruvi/a.rs"]), ["", "a.rs"]);
+    }
+
+    #[test]
+    fn duplicate_file_tabs_disambiguate_against_other_files_only() {
+        let core = "/work/ruvi/core/lib.rs";
+        let tui = "/work/ruvi/tui/lib.rs";
+        assert_eq!(
+            labels(&[core, core, tui]),
+            ["core/lib.rs", "core/lib.rs", "tui/lib.rs"]
+        );
+    }
+
+    #[test]
+    fn plugin_label_does_not_collide_with_file_tab_path() {
+        let mut editor = EditorState::new();
+        editor.open_text("x", Some(PathBuf::from("core/lib.rs")));
+        let plugin_tab = editor.new_tab();
+        editor.open_text("y", Some(PathBuf::from("tui/lib.rs")));
+        assert!(editor.set_tab_label(plugin_tab, Some("Explorer".to_owned())));
+        assert_eq!(editor.tab_labels(), ["lib.rs", "Explorer"]);
     }
 }

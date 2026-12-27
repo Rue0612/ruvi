@@ -166,13 +166,14 @@ impl EditorState {
             .zip(self.tab_labels())
             .map(|(tid, label)| {
                 let tp = &self.tab_pages[tid];
-                let dirty = tp.root.window_ids().into_iter().any(|wid| {
+                let window_ids = tp.root.window_ids();
+                let dirty = window_ids.iter().any(|wid| {
                     self.windows
-                        .get(&wid)
+                        .get(wid)
                         .and_then(|w| self.buffers.get(&w.buffer_id))
                         .is_some_and(Buffer::is_dirty)
                 });
-                let preview = tp.root.window_ids().len() == 1
+                let preview = window_ids.len() == 1
                     && self
                         .windows
                         .get(&tp.active_window)
@@ -183,7 +184,7 @@ impl EditorState {
                     label,
                     active: *tid == self.active_tab,
                     dirty,
-                    window_count: tp.root.window_ids().len(),
+                    window_count: window_ids.len(),
                     hovered,
                     preview,
                     preview_word: if preview {
