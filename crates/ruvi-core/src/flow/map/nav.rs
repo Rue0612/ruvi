@@ -188,6 +188,12 @@ impl MapView {
         else {
             return false;
         };
+        self.go_to(session, &id)
+    }
+
+    /// Selects node `id` wherever it is: the map shows titles when its
+    /// group was collapsed, and leaves another group's own map.
+    pub fn go_to(&mut self, session: &mut FlowSession, id: &str) -> bool {
         let group = session
             .nodes
             .iter()
@@ -201,7 +207,7 @@ impl MapView {
         if self.level.is_some() && self.level != group {
             self.level = None;
         }
-        self.select(session, &id)
+        self.select(session, id)
     }
 
     /// Zooms one level closer. Returns whether the zoom changed.

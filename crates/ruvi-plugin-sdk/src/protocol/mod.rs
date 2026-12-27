@@ -77,7 +77,7 @@ pub use self::pending::{UiPendingItem, UiPendingOpenParams, UiPendingParams};
 pub use self::review::{
     RejectionReason, ReviewAppliedFile, ReviewDecision, ReviewFileChange, ReviewFocusParams,
     ReviewId, ReviewLayout, ReviewProposeParams, ReviewProposeResult, ReviewResolvedParams,
-    ReviewUndoneFile, ReviewUndoneParams, ReviewUpdateParams,
+    ReviewSide, ReviewUndoneFile, ReviewUndoneParams, ReviewUpdateParams,
 };
 pub use self::ui::{
     ConfirmChoice, HomeCommand, HomeShowParams, Level, MessageParams, Span, Style, UiConfirmParams,
