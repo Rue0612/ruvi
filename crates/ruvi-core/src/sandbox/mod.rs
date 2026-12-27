@@ -34,7 +34,11 @@
 //! change must be the same file for the policy and for the trampoline
 //! ([`Place`], decision 0065).
 
+mod args;
 mod bwrap;
+#[cfg(target_os = "linux")]
+mod bwrap_trial;
+mod child;
 mod folders;
 mod git;
 mod own_files;
@@ -53,18 +57,25 @@ use std::path::{Path, PathBuf};
 #[cfg(test)]
 use crate::plugin_api::Capability;
 
+pub use self::args::{ArgsError, SandboxedCommand};
 pub use self::bwrap::{BUBBLEWRAP_ERROR_PREFIX, BUBBLEWRAP_PROGRAM, SandboxLauncher};
 #[cfg(test)]
 use self::bwrap::{
     BWRAP_BIND_TRY, BWRAP_DIE_WITH_PARENT, BWRAP_NEW_SESSION, BWRAP_RO_BIND_TRY, BWRAP_UNSHARE_ALL,
+};
+#[cfg(target_os = "linux")]
+pub use self::bwrap_trial::{BubblewrapProblem, ServiceBubblewrap, follows_links};
+pub use self::child::ChildRules;
+#[cfg(target_os = "linux")]
+pub use self::child::{
+    ChildCommand, ChildSandbox, MAX_PATHS, NotGranted, ServiceGrants, Trampoline, TrampolineError,
 };
 pub use self::git::GitDirs;
 pub(crate) use self::git::is_git_data;
 pub use self::own_files::OwnFiles;
 pub use self::places::{Place, ProjectRoot, Refused};
 pub use self::policy::{
-    ArgsError, PluginSandbox, SandboxPolicy, SandboxedCommand, check_grant, find_program,
-    script_interpreters,
+    PluginSandbox, SandboxPolicy, check_grant, find_program, script_interpreters,
 };
 pub use self::report::{
     ALLOW_UNSANDBOXED_KEY, ERROR_MARK, NETWORK_MIN_LANDLOCK_ABI, REPORT_PREFIX, ReportLine,

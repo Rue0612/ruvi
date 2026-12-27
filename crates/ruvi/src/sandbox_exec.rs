@@ -33,10 +33,12 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> i32 {
         Err(reason) => return fail(&reason),
     };
     match backend::apply(&command.policy, proxy_port) {
+        // The stderr of a service's sandbox belongs to its program.
+        Ok(_) if command.policy.child.is_some() => {}
         Ok(report) => eprintln!("{}", report.to_line()),
         Err(reason) => return fail(&reason),
     }
-    let err = backend::exec(&command.program, &command.args, proxy_port);
+    let err = backend::exec(&command, proxy_port);
     // The report line was already written, so this is a second line; it
     // still reaches the plugin log.
     eprintln!(
@@ -66,7 +68,6 @@ fn fail(reason: &str) -> i32 {
 
 #[cfg(target_os = "linux")]
 mod backend {
-    use std::ffi::OsString;
     use std::fs::File;
     use std::os::fd::AsFd;
     use std::os::unix::process::CommandExt;
@@ -76,7 +77,8 @@ mod backend {
         ABI, Access, AccessFs, AccessNet, BitFlags, LandlockStatus, NetPort, PathBeneath, PathFd,
         Ruleset, RulesetAttr, RulesetCreated, RulesetCreatedAttr, Scope,
     };
-    use ruvi_core::sandbox::{SandboxPolicy, SandboxReport};
+    use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
+    use ruvi_core::sandbox::{ChildRules, SandboxPolicy, SandboxReport, SandboxedCommand};
 
     use super::site_bridge;
     pub use super::site_bridge::run as serve_sites;
@@ -110,9 +112,16 @@ mod backend {
             .handle_access(all)
             .map_err(|e| e.to_string())?
             .scope(Scope::from_all(TARGET_ABI))
-            .map_err(|e| e.to_string())?
-            .handle_access(AccessNet::from_all(TARGET_ABI))
             .map_err(|e| e.to_string())?;
+        // A sandbox with `loopback` has a network of its own that leads
+        // nowhere, made by bubblewrap.
+        let ruleset = if policy.child.as_ref().is_some_and(|child| child.loopback) {
+            ruleset
+        } else {
+            ruleset
+                .handle_access(AccessNet::from_all(TARGET_ABI))
+                .map_err(|e| e.to_string())?
+        };
         let mut created = ruleset.create().map_err(|e| e.to_string())?;
         if let Some(port) = proxy_port {
             created = created
@@ -137,6 +146,9 @@ mod backend {
                 Err(_) => {}
             }
         }
+        for path in policy.child.iter().flat_map(|child| &child.read_only) {
+            check_read_only(policy, path)?;
+        }
         let status = created.restrict_self().map_err(|e| e.to_string())?;
         if !status.no_new_privs {
             return Err("cannot set no_new_privs".to_owned());
@@ -148,6 +160,10 @@ mod backend {
         let report =
             SandboxReport { landlock_abi }.check(policy, policy.plugin.as_deref().unwrap_or(""))?;
         super::seccomp::apply()?;
+        // Last, so that a tight limit can't stop the rules above.
+        if let Some(child) = &policy.child {
+            limit(child)?;
+        }
         Ok(report)
     }
 
@@ -204,12 +220,23 @@ mod backend {
         if same { Ok(()) } else { Err(changed(path)) }
     }
 
+    /// Checks that `path` is the protected file or folder, mounted read-only.
+    fn check_read_only(policy: &SandboxPolicy, path: &Path) -> Result<(), String> {
+        let file = file_of(&PathFd::new(path).map_err(|_| changed(path))?)?;
+        check_place(policy, path, &file, true)?;
+        let mount = rustix::fs::fstatvfs(&file).map_err(|e| e.to_string())?;
+        if mount.f_flag.contains(rustix::fs::StatVfsMountFlags::RDONLY) {
+            Ok(())
+        } else {
+            Err(format!("{} is not read-only", path.display()))
+        }
+    }
+
     fn changed(path: &Path) -> String {
         format!("{} is no longer the same folder or file", path.display())
     }
 
     fn no_core_dumps() -> Result<(), String> {
-        use rustix::process::{Resource, Rlimit, setrlimit};
         let limit = Rlimit {
             current: Some(CORE_DUMP_LIMIT),
             maximum: Some(CORE_DUMP_LIMIT),
@@ -217,22 +244,46 @@ mod backend {
         setrlimit(Resource::Core, limit).map_err(|e| format!("cannot limit core dumps: {e}"))
     }
 
+    /// Applies the resource limits of a service's sandbox. They never raise
+    /// one that is already there.
+    fn limit(child: &ChildRules) -> Result<(), String> {
+        let limits = &child.limits;
+        for (resource, limit) in [
+            (Resource::Cpu, limits.cpu_seconds),
+            (Resource::Fsize, limits.file_bytes),
+            (Resource::Nofile, limits.open_files),
+            (Resource::As, limits.address_space_bytes),
+        ] {
+            let Some(limit) = limit else { continue };
+            let most = getrlimit(resource).maximum;
+            let limit = Some(most.map_or(limit, |most| most.min(limit)));
+            let both = Rlimit {
+                current: limit,
+                maximum: limit,
+            };
+            setrlimit(resource, both).map_err(|e| format!("cannot set a limit: {e}"))?;
+        }
+        Ok(())
+    }
+
     /// Replaces this process with the program. Returns only on failure.
-    pub fn exec(program: &OsString, args: &[OsString], proxy_port: Option<u16>) -> std::io::Error {
-        let mut command = std::process::Command::new(program);
+    pub fn exec(run: &SandboxedCommand, proxy_port: Option<u16>) -> std::io::Error {
+        let mut command = std::process::Command::new(&run.program);
         if let Some(port) = proxy_port {
             site_bridge::set_proxy(&mut command, port);
         }
-        command.args(args).exec()
+        if let Some(child) = &run.policy.child {
+            command.envs(&child.env);
+        }
+        command.args(&run.args).exec()
     }
 }
 
 #[cfg(not(target_os = "linux"))]
 mod backend {
-    use std::ffi::OsString;
     use std::path::Path;
 
-    use ruvi_core::sandbox::{SandboxPolicy, SandboxReport};
+    use ruvi_core::sandbox::{SandboxPolicy, SandboxReport, SandboxedCommand};
 
     const UNAVAILABLE: &str = "the sandbox is not available on this system";
 
@@ -252,7 +303,7 @@ mod backend {
         Err(UNAVAILABLE.to_owned())
     }
 
-    pub fn exec(_program: &OsString, _args: &[OsString], _port: Option<u16>) -> std::io::Error {
+    pub fn exec(_run: &SandboxedCommand, _port: Option<u16>) -> std::io::Error {
         std::io::Error::other(UNAVAILABLE)
     }
 }
