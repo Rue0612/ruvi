@@ -299,7 +299,7 @@ fn grant(
     project: &ProjectRoot,
     resolved: &ResolvedPluginSpec,
 ) -> Result<Vec<Capability>, ServiceRefused> {
-    let table = request.spec.service_table(project);
+    let table = request.spec.service_table(project, request.requested);
     let Some(service) = &resolved.service else {
         return Err(ServiceRefused::Off(table.line(request.requested)));
     };
@@ -331,7 +331,7 @@ fn check_project(
 ) -> Result<(), ServiceRefused> {
     // The plugin can put a link there, whatever it leads to.
     let plugin_data = request.data_dir.parent().unwrap_or(request.data_dir);
-    if request.opened.linked_in(plugin_data) {
+    if request.opened.chosen_by_plugin() || request.opened.linked_in(plugin_data) {
         return Err(ServiceRefused::PluginLink(project.path().to_path_buf()));
     }
     // The one thing to open in the plugin's data is what a service made, such

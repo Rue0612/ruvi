@@ -29,7 +29,7 @@ fn resolve(
     root: Option<&ProjectRoot>,
 ) -> (BTreeSet<Site>, Option<String>) {
     let resolved = root.map_or_else(|| spec.resolved_global(), |r| spec.resolved_for_project(r));
-    let table = spec.sites_table(root);
+    let table = spec.sites_table(root, requested);
     (
         granted_sites(requested, &resolved.sites),
         blocked_sites_message(&spec.name, requested, &resolved.sites, &table),

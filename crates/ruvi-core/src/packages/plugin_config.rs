@@ -3,9 +3,9 @@
 //! Global plugin settings and per-project overrides (`[[plugin.<name>.projects]]`)
 //! live exclusively in the user's trusted `~/.config/ruvi/config.toml`
 //! (decision 0013). Matching picks the override whose real path is the longest
-//! prefix of the active project root. An override whose path goes through a
-//! link only takes permissions away: a plugin can have made the link
-//! (decision 0065).
+//! prefix of the active project root. A link never brings permissions from
+//! one project to another, because a plugin can have made it: an override that
+//! has to do with one only takes permissions away (decision 0065).
 
 use std::path::{Path, PathBuf};
 
@@ -143,12 +143,12 @@ impl PluginSpec {
     /// - `env` replaces the global `env` when `Some`;
     /// - `config` keys are shallow-merged on top of the global `config` table.
     ///
-    /// An override reached through a link then only removes what it doesn't
-    /// list itself.
+    /// Overrides that a link leads to or from then only remove what they don't
+    /// list themselves.
     #[must_use]
     pub fn resolved_for_project(&self, project_root: &ProjectRoot) -> ResolvedPluginSpec {
         let mut resolved = self.resolved_global();
-        let Overrides { plain, linked } = self.overrides(project_root);
+        let Overrides { plain, limits } = self.overrides(project_root);
         if let Some(ov) = plain {
             if let Some(allow) = &ov.allow {
                 resolved.allow.clone_from(allow);
@@ -166,7 +166,7 @@ impl PluginSpec {
                 resolved.config.insert(k.clone(), v.clone());
             }
         }
-        for (ov, _) in linked {
+        for Limit { ov, .. } in limits {
             keep_listed(&mut resolved.allow, ov.allow.as_deref());
             keep_listed(&mut resolved.sites, ov.sites.as_deref());
             keep_listed(&mut resolved.env, ov.env.as_deref());
@@ -201,95 +201,178 @@ impl PluginSpec {
         })
     }
 
-    /// What to tell the user, after the plugin's name, when the override for
-    /// `project_root` is reached through a link.
+    /// What to tell the user, after the plugin's name, when a link takes
+    /// permissions away in `project_root`.
     #[must_use]
-    pub fn linked_override_message(&self, project_root: &ProjectRoot) -> Option<String> {
-        let linked = self.overrides(project_root).linked;
-        let (ov, real) = linked.first()?;
-        Some(format!(
-            "gets no extra permissions or options here: projects.path `{}` goes through a link to {}. If you made that link, write the real path",
-            ov.path,
-            real.display()
-        ))
+    pub fn limit_message(&self, project_root: &ProjectRoot) -> Option<String> {
+        let limits = self.overrides(project_root).limits;
+        let Limit { ov, why } = limits.first()?;
+        let path = &ov.path;
+        Some(match why {
+            Why::Written(real) => format!(
+                "gets no extra permissions or options here: projects.path `{path}` goes through a link to {}. If you made that link, write the real path",
+                real.display()
+            ),
+            Why::Left => format!(
+                "gets only what projects.path `{path}` allows, because a link in that folder led here. To use this project's own permissions, open it from its real folder"
+            ),
+            Why::ByPlugin => format!(
+                "gets nothing extra from projects.path `{path}`: a link in a plugin's folder led here. Open the project from its real folder"
+            ),
+        })
     }
 
-    /// The table of `config.toml` whose `sites` count in `project_root`.
+    /// The table of `config.toml` where a `requested` site is missing for
+    /// `project_root`.
     #[must_use]
-    pub fn sites_table(&self, project_root: Option<&ProjectRoot>) -> String {
+    pub fn sites_table(&self, project_root: Option<&ProjectRoot>, requested: &[Site]) -> String {
         let name = &self.name;
-        let found = project_root.map(|root| self.overrides(root));
-        let mut deciding = found.iter().flat_map(Overrides::deciding);
-        match deciding.find(|ov| ov.sites.is_some()) {
-            Some(ov) => {
-                format!("[[plugin.{name}.projects]] with path = \"{}\"", ov.path)
-            }
-            _ => format!("[plugin.{name}]"),
+        let table = |ov: &PluginProjectOverride| {
+            format!("[[plugin.{name}.projects]] with path = \"{}\"", ov.path)
+        };
+        let global = || format!("[plugin.{name}]");
+        let Some(found) = project_root.map(|root| self.overrides(root)) else {
+            return global();
+        };
+        let lacks = |sites: &[Site]| requested.iter().any(|site| !sites.contains(site));
+        let plain = found.plain.and_then(|ov| Some((ov, ov.sites.as_ref()?)));
+        let limit = || {
+            let mut limits = found.limits.iter().map(|limit| limit.ov);
+            limits.find(|ov| ov.sites.as_deref().is_some_and(lacks))
+        };
+        match plain {
+            Some((ov, sites)) if lacks(sites) => table(ov),
+            None if lacks(&self.sites) => global(),
+            _ => limit().or(found.plain).map_or_else(global, table),
         }
     }
 
-    /// Where `config.toml` says what the service gets in `project_root`: the
-    /// `projects` entry that decides there, or the plugin's own section.
+    /// Where `config.toml` doesn't give the service all that is `requested` in
+    /// `project_root`: a `projects` entry, or the plugin's own section.
     #[must_use]
-    pub fn service_table(&self, project_root: &ProjectRoot) -> ServiceTable {
+    pub fn service_table(
+        &self,
+        project_root: &ProjectRoot,
+        requested: &[Capability],
+    ) -> ServiceTable {
         let name = &self.name;
-        let found = self.overrides(project_root);
-        let mut deciding = found.deciding();
-        match deciding.find(|ov| ov.service.is_some() || ov.allow.is_some()) {
-            Some(ov) if self.service.is_some() => ServiceTable::Project(format!(
+        let own = || ServiceTable::Plugin(format!("[plugin.{name}.service]"));
+        let entry = |ov: &PluginProjectOverride| {
+            ServiceTable::Project(format!(
                 "[[plugin.{name}.projects]] with path = \"{}\"",
                 ov.path
-            )),
-            _ => ServiceTable::Plugin(format!("[plugin.{name}.service]")),
+            ))
+        };
+        let Some(service) = &self.service else {
+            return own();
+        };
+        let lacks = |service: &ServiceSpec| requested.iter().any(|c| !service.allow.contains(c));
+        let decides = |ov: &&PluginProjectOverride| ov.service.is_some() || ov.allow.is_some();
+        let found = self.overrides(project_root);
+        let mut limits = found.limits.iter().map(|limit| limit.ov).filter(decides);
+        match found.plain.filter(decides) {
+            Some(ov) if ov.service.as_ref().is_none_or(lacks) => entry(ov),
+            None if lacks(service) => own(),
+            _ => limits
+                .find(|ov| ov.service.as_ref().is_none_or(lacks))
+                .map_or_else(own, entry),
         }
     }
 
     /// The `projects` entries that count in `project_root`.
     fn overrides(&self, project_root: &ProjectRoot) -> Overrides<'_> {
-        let mut found = Overrides::default();
         if self.projects.is_empty() {
-            return found;
+            return Overrides::default();
         }
         let home = std::env::var_os("HOME").map(PathBuf::from);
-        let mut plain_len = 0;
-        for ov in &self.projects {
+        let entries = self.projects.iter().map(|ov| {
             let folder = override_folder(&ov.path, home.as_deref());
-            let real = folder.real();
-            if !project_root.real().starts_with(real) {
-                continue;
+            Entry {
+                ov,
+                real: folder.real().to_path_buf(),
+                linked: !folder.links().is_empty(),
             }
-            // All hold the project, so more names is always the longer path.
-            let len = real.components().count();
-            if folder.through_link() {
-                found.linked.push((ov, real.to_path_buf()));
-            } else if len >= plain_len {
-                plain_len = len;
-                found.plain = Some(ov);
+        });
+        let entries: Vec<_> = entries.collect();
+        let project = project_root.real();
+        let plain = Entry::longest_plain(&entries, project);
+        let mut limits = Vec::new();
+        for entry in entries.iter().filter(|entry| entry.linked) {
+            let shorter = plain.is_some_and(|plain| entry.len() < plain.len());
+            if entry.holds(project) && !shorter {
+                limits.push(entry.limit(Why::Written(entry.real.clone())));
             }
         }
-        found
-            .linked
-            .retain(|(_, real)| real.components().count() >= plain_len);
-        found
+        // Where a link is decides, too: moving a folder out of an entry and
+        // leaving a link there doesn't end what the entry forbids.
+        for link in project_root.links() {
+            let linked = entries.iter().filter(|e| e.linked && e.holds(link));
+            let left = linked.chain(Entry::longest_plain(&entries, link));
+            let left = left.filter(|entry| !entry.holds(project));
+            limits.extend(left.map(|entry| entry.limit(Why::Left)));
+        }
+        let mut plain = plain.map(|entry| entry.ov);
+        if project_root.chosen_by_plugin() {
+            limits.extend(plain.take().map(|ov| Limit {
+                ov,
+                why: Why::ByPlugin,
+            }));
+        }
+        Overrides { plain, limits }
+    }
+}
+
+/// A `projects` entry and the folder it names.
+struct Entry<'a> {
+    ov: &'a PluginProjectOverride,
+    real: PathBuf,
+    /// Whether its path goes through a link.
+    linked: bool,
+}
+
+impl<'a> Entry<'a> {
+    fn holds(&self, path: &Path) -> bool {
+        path.starts_with(&self.real)
+    }
+
+    fn len(&self) -> usize {
+        self.real.components().count()
+    }
+
+    fn limit(&self, why: Why) -> Limit<'a> {
+        Limit { ov: self.ov, why }
+    }
+
+    /// The longest one without links that holds `path`.
+    fn longest_plain<'b>(entries: &'b [Self], path: &Path) -> Option<&'b Self> {
+        let holding = entries.iter().filter(|e| !e.linked && e.holds(path));
+        holding.max_by_key(|entry| entry.len())
     }
 }
 
 /// The `projects` entries that count in one project.
 #[derive(Default)]
 struct Overrides<'a> {
-    /// The one with the longest path without links.
+    /// The one with the longest path, which replaces the global table.
     plain: Option<&'a PluginProjectOverride>,
-    /// Those whose path goes through a link and isn't shorter, and where each
-    /// leads. All count: none can hide what another one takes away.
-    linked: Vec<(&'a PluginProjectOverride, PathBuf)>,
+    /// All count: none can hide what another one takes away.
+    limits: Vec<Limit<'a>>,
 }
 
-impl<'a> Overrides<'a> {
-    /// All of them, first those that can only take away.
-    fn deciding(&self) -> impl Iterator<Item = &'a PluginProjectOverride> {
-        let linked = self.linked.iter().map(|(ov, _)| *ov);
-        linked.chain(self.plain)
-    }
+/// An entry that only takes permissions away.
+struct Limit<'a> {
+    ov: &'a PluginProjectOverride,
+    why: Why,
+}
+
+/// Why an entry is a [`Limit`].
+enum Why {
+    /// Its path goes through a link, to this folder.
+    Written(PathBuf),
+    /// A link in its folder led to the project.
+    Left,
+    /// It is the project's own, but a plugin's link led there.
+    ByPlugin,
 }
 
 /// Removes from `given` what `listed` doesn't have, if it is set.

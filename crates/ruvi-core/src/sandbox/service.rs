@@ -21,7 +21,8 @@ use thiserror::Error;
 
 use super::folders::make_folders;
 use super::git::GitDirs;
-use super::places::{OwnFiles, ProjectRoot, Refused};
+use super::own_files::OwnFiles;
+use super::places::{ProjectRoot, Refused};
 use super::policy::Rules;
 use super::{GIT_DIR, PRIVATE_TMP_DIR, SandboxPolicy};
 use crate::plugin_api::Capability;

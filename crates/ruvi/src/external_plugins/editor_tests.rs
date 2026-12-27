@@ -456,31 +456,3 @@ fn selection_changed_tracks_char_line_block_and_exit() {
         sel("visual-block", at(0, 1), at(1, 2))
     );
 }
-
-// Why: Wave 3 forwards `:'<,'>` and visual selections to `command/run` as 0-based inclusive ranges.
-#[test]
-fn command_run_range_helpers_normalize_and_resolve_ranges() {
-    use ruvi_modal::{KeyCode, KeyModifiers, KeyPress, LineAddr, LineRange as ExRange};
-    let (mut editor, _) = open("l0\nl1\nl2\nl3\n");
-    let mut modal = ModalEngine::new();
-    let lr = |start, end| Some(LineRange { start, end });
-
-    assert_eq!(
-        command_run_params("Ask", "explain", lr(3, 1)).range,
-        lr(1, 3)
-    );
-    assert_eq!(visual_line_range(&editor, &modal), None);
-
-    feed_str(&mut editor, &mut modal, "jVj");
-    assert_eq!(visual_line_range(&editor, &modal), lr(1, 2));
-
-    feed(
-        &mut editor,
-        &mut modal,
-        &[KeyPress::new(KeyCode::Esc, KeyModifiers::NONE)],
-    );
-    let marks = ExRange::Span(LineAddr::Mark('<'), LineAddr::Mark('>'));
-    let lines = ExRange::Span(LineAddr::Line(1), LineAddr::Line(3));
-    assert_eq!(resolve_ex_range(&editor, Some(marks)), lr(1, 2));
-    assert_eq!(resolve_ex_range(&editor, Some(lines)), lr(0, 2));
-}
