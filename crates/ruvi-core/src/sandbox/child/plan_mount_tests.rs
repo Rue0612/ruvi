@@ -149,3 +149,55 @@ fn parents_are_mounted_before_what_is_in_them() {
     let expected = ["data", "data/work", "data/work/sub/x"].map(|p| world.at(p));
     assert_eq!(dests, expected);
 }
+
+/// Covers come after the trampoline, so none may go through what the service
+/// controls.
+#[test]
+fn a_cover_is_never_inside_another_nor_behind_a_link_nor_writable() {
+    let world = World::new();
+    let ask = |mounts: Vec<Mount>| world.ask(|r| r.mounts = mounts);
+    let outer = world.mount("data/work", "/usr/share");
+    let inner = world.mount("data/file", "/usr/share/doc");
+    assert!(ask(vec![outer.clone()]).is_ok());
+    assert!(ask(vec![inner.clone()]).is_ok());
+    assert!(ask(vec![outer.clone(), inner.clone()]).is_err());
+    assert!(ask(vec![inner, outer.clone()]).is_err());
+    let writable = Mount {
+        write: true,
+        ..outer
+    };
+    assert!(ask(vec![writable]).is_err());
+    let links = std::fs::read_dir("/usr/bin").unwrap().flatten();
+    let mut links = links.filter(|entry| entry.path().is_symlink() && entry.path().exists());
+    let link = links.next().expect("a link in /usr/bin").path();
+    let link = world.mount("data/file", &link.display().to_string());
+    assert!(ask(vec![link]).is_err());
+}
+
+/// The service would move the folder after it is mounted and before what is
+/// protected in it is.
+#[test]
+fn a_folder_with_a_protected_one_is_not_mounted_where_it_can_be_moved() {
+    let world = World::new();
+    let grants = world.grants_of(&world.policy(&[Capability::ProjectWrite, Capability::GitWrite]));
+    let plan = |shown: Option<&str>, dest: &str| {
+        let mut request = world.request();
+        if let Some(shown) = shown {
+            request.mounts.push(world.mount(shown, "/w"));
+        }
+        request.mounts.push(Mount {
+            write: true,
+            ..world.mount("project", dest)
+        });
+        grants.plan(&request)
+    };
+    assert!(plan(None, "/w/x").is_ok());
+    assert!(plan(Some("plugin"), "/w/x").is_ok());
+    assert!(plan(Some("data/work"), "/w/x").is_err());
+    assert!(plan(Some("data/work"), "/w/sub/x").is_err());
+    assert!(plan(Some("data"), "/w/work/x").is_err());
+    // Git's data is inside a protected folder, which stays where it is.
+    let mut request = world.request();
+    request.write = vec![world.at("project"), world.at("project/.git/worktrees")];
+    assert!(grants.plan(&request).is_ok());
+}

@@ -233,7 +233,7 @@ One connection is one sandbox. The first line is the request, and the answers ar
 - `program`, `args`, `env`, `workingDir` — What to run. `env` is everything it gets, and other programs of the user can read it: send a secret some other way
 - `read`, `write`, `execute` — What it may use, at the same path as outside. A missing path is skipped
 - `sockets` — Folders where it may create Unix sockets
-- `mounts` — `{ "source", "dest", "write" }` shows something at another path. Without `source`, `dest` is an empty folder; `/dev/null` covers a file. List `dest` in `read`, `write` or `execute` too, or it can be seen but not used
+- `mounts` — `{ "source", "dest", "write" }` shows something at another path. Without `source`, `dest` is an empty folder, which hides everything there, other mounts too; `/dev/null` covers a file. List `dest` in `read`, `write` or `execute` too, or it can be seen but not used
 - `loopback` — `true` lets it use TCP with itself. It never reaches anything else
 - `limits` — `cpuSeconds`, `fileBytes`, `openFiles`, `addressSpaceBytes`
 - `stdin`, `stdout`, `stderr` — `true` for each one sent beside the line, in this order, as `SCM_RIGHTS`: only pipes and plain files. The others are `/dev/null`
@@ -241,8 +241,8 @@ One connection is one sandbox. The first line is the request, and the answers ar
 A sandbox never has more than its service:
 
 - One path that the service can't use that way itself refuses the whole request. Links count as what they lead to.
-- What is read-only for the service stays read-only, such as the project's `.git`.
-- The system's folders (`/usr`, `/lib`, `/etc`...) are always there, read-only. A mount can cover a program in them, but not what Ruvi's own program loads.
+- What is read-only for the service stays read-only, such as the project's `.git`. A writable folder that holds one is refused at a place the service could move.
+- The system's folders (`/usr`, `/lib`, `/etc`...) are always there, read-only. A read-only mount can cover something in them, but not what Ruvi's own program loads, nor through a link or inside another such mount.
 - Closing the connection, or its sending half, ends every process in the sandbox. So does the end of the service. `sandbox/ended` comes when they are all gone.
 - 64 sandboxes at once, with 256 paths each.
 

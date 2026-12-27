@@ -167,11 +167,13 @@ impl ServiceGrants {
             return false;
         };
         let changes = matches!(right, Right::Write | Right::Listen);
-        let protected = self
-            .protected
-            .iter()
-            .any(|path| real.starts_with(path) && depth(path) >= depth(&grant.real));
-        !(changes && protected) && grant.is_there()
+        !(changes && self.is_protected(real, grant)) && grant.is_there()
+    }
+
+    /// Whether `real`, in `grant`, is in something that stays read-only there.
+    fn is_protected(&self, real: &Path, grant: &Grant) -> bool {
+        let mut protected = self.protected.iter();
+        protected.any(|path| real.starts_with(path) && depth(path) >= depth(&grant.real))
     }
 
     /// What must stay read-only when the folder `real`, which the service
@@ -203,6 +205,20 @@ impl ServiceGrants {
             }
         }
         Ok(found)
+    }
+
+    /// Whether the service could move or replace something on the way from the
+    /// real folder `root` to `below` in it, while a sandbox is being made.
+    pub(super) fn can_move(&self, root: &Path, below: &Path) -> bool {
+        let mut real = root.to_path_buf();
+        below.components().any(|name| {
+            let holding = self.write.iter().filter(|g| real.starts_with(&g.real));
+            let grant = holding.max_by_key(|grant| depth(&grant.real));
+            let writable = grant.is_some_and(|grant| !self.is_protected(&real, grant));
+            real.push(name);
+            // A protected one is a mount in the service's own sandbox.
+            writable && !self.protected.contains(&real)
+        })
     }
 
     fn grants(&self, right: Right) -> &[Grant] {

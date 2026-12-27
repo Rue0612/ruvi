@@ -35,6 +35,17 @@ fn processes_with(mark: &str) -> usize {
         .count()
 }
 
+/// The bubblewrap outside a sandbox with `mark` in its arguments.
+fn bubblewrap_with(mark: &str) -> u32 {
+    let entries = std::fs::read_dir("/proc").expect("/proc").flatten();
+    let pids = entries.filter_map(|entry| entry.file_name().to_str()?.parse::<u32>().ok());
+    let marked = pids.filter(|pid| {
+        let read = |name| std::fs::read(format!("/proc/{pid}/{name}")).unwrap_or_default();
+        String::from_utf8_lossy(&read("cmdline")).contains(mark) && read("comm") == b"bwrap\n"
+    });
+    marked.min().expect("bubblewrap")
+}
+
 /// Text that only one test's processes have in their arguments.
 fn mark() -> String {
     static NEXT: AtomicU32 = AtomicU32::new(0);
@@ -113,6 +124,23 @@ fn killing_a_sandbox_ends_all_of_it_first() {
     sandbox.kill().unwrap();
     assert_eq!(sandbox.wait().unwrap(), 128 + 9);
     assert_eq!(processes_with(&mark), 0);
+}
+
+/// Such as when the machine runs out of memory.
+#[test]
+fn a_killed_bubblewrap_is_only_told_when_all_is_gone() {
+    let Some(service) = Service::new() else {
+        return;
+    };
+    for _ in 0..10 {
+        let mark = mark();
+        let mut sandbox = stubborn(&service, &mark);
+        let outside = i32::try_from(bubblewrap_with(&mark)).unwrap();
+        let outside = rustix::process::Pid::from_raw(outside).unwrap();
+        rustix::process::kill_process(outside, rustix::process::Signal::KILL).unwrap();
+        assert_eq!(sandbox.wait().unwrap(), 128 + 9);
+        assert_eq!(processes_with(&mark), 0);
+    }
 }
 
 #[test]

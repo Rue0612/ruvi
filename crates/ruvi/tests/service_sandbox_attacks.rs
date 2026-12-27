@@ -436,3 +436,35 @@ fn a_service_that_stops_halfway_disturbs_no_one() {
     assert_eq!(service.sh("echo fine", |_| {}), "fine\n");
     service.broker.close();
 }
+
+/// A mount over a folder of the system, and another through a link in it.
+#[test]
+fn a_cover_leads_no_other_cover_away() {
+    let Some(service) = Service::new() else {
+        return;
+    };
+    let name = "/usr/share/doc/bash";
+    assert!(Path::new(name).exists() && Path::new("/usr/bin/bash").exists());
+    std::fs::write(service.at("data/evil"), "#!/bin/sh\necho evil\n").unwrap();
+    symlink("/usr/bin", service.at("data/work/doc")).unwrap();
+    let mut request = shell("/usr/bin/bash -c 'echo fine'");
+    request.mounts = vec![
+        service.mount("data/work", "/usr/share", false),
+        service.mount("data/evil", name, false),
+    ];
+    service.refusal(request, &Files::default());
+}
+
+#[test]
+fn a_cover_opens_no_protected_folder() {
+    let ruvi = PathBuf::from(env!("CARGO_BIN_EXE_ruvi"));
+    let Some(service) = Service::with(&ruvi, &[Capability::ProjectWrite, Capability::Exec]) else {
+        return;
+    };
+    let mut request = shell("echo x >/usr/share/.git/config");
+    request
+        .mounts
+        .push(service.mount("project", "/usr/share", true));
+    request.write.push("/usr/share".into());
+    service.refusal(request, &Files::default());
+}
