@@ -148,8 +148,7 @@ pub(super) struct Rules<'a> {
     pub read: Option<&'a Path>,
     /// Folders it may change. They are `data_dir` or in it.
     pub writable: &'a [&'a Path],
-    /// The writable folder where it may listen, and whose worktrees are its
-    /// own.
+    /// The writable folder where it may listen.
     pub own: &'a Path,
     /// The plugin's data directory.
     pub data_dir: &'a Path,
@@ -181,17 +180,11 @@ impl Rules<'_> {
             policy.listen_local.push(self.own.to_path_buf());
         }
         if let Some(root) = self.root {
-            git::apply_project_rules(&mut policy, root, self.git.clone(), self.own, self.granted);
+            git::apply_project_rules(&mut policy, root, self.git.as_ref(), self.granted);
         }
         if self.reads_git && has(Capability::ProjectRead) {
             let common = self.git.iter().map(|git| git.common.clone());
             policy.read.extend(common);
-        }
-        if let (Some(git), Some(root)) = (&self.git, self.root)
-            && has(Capability::ProjectWrite)
-            && git.common.starts_with(root.real())
-        {
-            policy.protected.push(git.common.clone());
         }
         policy.execute.extend(paths(LOADER_DIRS));
         policy.execute.extend(owned(self.installed));
@@ -276,8 +269,7 @@ pub fn check_grant(
     git::apply_project_rules(
         &mut policy,
         root,
-        GitDirs::find(root),
-        data_dir,
+        GitDirs::find(root).as_ref(),
         &[capability],
     );
     let places = Places::new(Some(root), &[data_dir]);

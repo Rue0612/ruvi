@@ -179,7 +179,7 @@ fn a_cover_is_never_inside_another_nor_behind_a_link_nor_writable() {
 #[test]
 fn a_folder_with_a_protected_one_is_not_mounted_where_it_can_be_moved() {
     let world = World::new();
-    let grants = world.grants_of(&world.policy(&[Capability::ProjectWrite, Capability::GitWrite]));
+    let grants = world.grants_of(&world.policy(&[Capability::ProjectWrite]));
     let plan = |shown: Option<&str>, dest: &str| {
         let mut request = world.request();
         if let Some(shown) = shown {
@@ -196,10 +196,10 @@ fn a_folder_with_a_protected_one_is_not_mounted_where_it_can_be_moved() {
     assert!(plan(Some("data/work"), "/w/x").is_err());
     assert!(plan(Some("data/work"), "/w/sub/x").is_err());
     assert!(plan(Some("data"), "/w/work/x").is_err());
-    // Git's data is inside a protected folder, which stays where it is.
+    // This one is inside a protected folder, which stays where it is.
     let mut request = world.request();
     request.write = vec![world.at("project"), world.at("project/.git/worktrees")];
-    assert!(grants.plan(&request).is_ok());
+    assert!(world.nested_grants().plan(&request).is_ok());
 }
 
 /// A rule on a folder holds for everything mounted in it.
@@ -231,10 +231,10 @@ fn a_right_over_a_folder_is_needed_for_what_is_mounted_in_it() {
 
     let sockets: List = |r| &mut r.sockets;
     let data = ("data/work", "/data", true);
-    let objects = ("project/.git/objects", "/data/x", true);
+    let shared = ("shared", "/data/x", true);
     assert!(plan(sockets, "/data", &[data, ("data/empty", "/data/x", true)]).is_ok());
     assert!(plan(sockets, "/data", &[data, ("project", "/data/x", false)]).is_ok());
-    assert!(plan(sockets, "/data", &[data, objects]).is_err());
+    assert!(plan(sockets, "/data", &[data, shared]).is_err());
 
     // Also for what is shown where it is.
     let inside = world.at("plugin/inside");
