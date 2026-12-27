@@ -196,7 +196,7 @@ macro_rules! need_plugin_and_sockets {
     };
 }
 
-const SERVICE: &[Capability] = &[Capability::Ui, Capability::Service];
+const SERVICE: &[Capability] = &[Capability::Ui];
 
 #[test]
 fn the_question_says_what_starts_and_the_safe_answer_comes_first() {

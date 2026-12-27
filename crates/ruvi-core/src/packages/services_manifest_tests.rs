@@ -3,6 +3,7 @@
 use super::super::plugin_manifest::PluginManifestFile;
 use super::MAX_SERVICE_FILES;
 use super::tests::{PLUGIN, manifest};
+use crate::plugin_api::Capability;
 
 fn parse_err(text: &str) -> String {
     PluginManifestFile::parse(text, PLUGIN)
@@ -31,8 +32,20 @@ fn unknown_and_missing_service_fields_are_refused() {
     assert!(parse_err(&no_stop).contains("missing field `stop`"));
     let no_socket = manifest().replace("socket = \"daemon.sock\"\n", "");
     assert!(parse_err(&no_socket).contains("missing field `socket`"));
-    let not_asked = manifest().replace("\"service\"", "\"ui\"");
-    assert!(parse_err(&not_asked).contains("permissions.request"));
+}
+
+#[test]
+fn a_service_asks_only_for_what_a_service_can_have() {
+    let with = |request: &str| {
+        let line = format!("[service]\nrequest = [\"exec\", \"{request}\"]\n");
+        manifest().replace("[service]\n", &line)
+    };
+    let file = PluginManifestFile::parse(&with("git-write"), PLUGIN).unwrap();
+    let request = file.service.unwrap().request;
+    assert_eq!(request, [Capability::Exec, Capability::GitWrite]);
+    let refused = parse_err(&with("ui"));
+    assert!(refused.contains("service.request"), "{refused}");
+    assert!(refused.contains("`ui`"), "{refused}");
 }
 
 /// Nothing outside the declared files can run or be written.

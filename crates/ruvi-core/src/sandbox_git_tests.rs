@@ -7,7 +7,9 @@ use std::ffi::OsString;
 use super::*;
 use crate::plugin_api::Capability;
 use crate::sandbox::bwrap::{BWRAP_BIND_TRY, BWRAP_RO_BIND_TRY};
-use crate::sandbox::{GIT_CONFIG_FILE, GIT_HOOKS_DIR, PluginSandbox};
+use crate::sandbox::{
+    GIT_CONFIG_FILE, GIT_HOOKS_DIR, OwnFiles, PluginSandbox, ProjectRoot, Refused,
+};
 
 /// A temporary directory holding a project, a plugin data directory and,
 /// for linked worktrees, places outside both.
@@ -35,12 +37,17 @@ impl Fixture {
     }
 
     fn policy(&self, root: &Path, granted: &[Capability]) -> SandboxPolicy {
+        self.try_policy(root, granted).expect("a policy")
+    }
+
+    fn try_policy(&self, root: &Path, granted: &[Capability]) -> Result<SandboxPolicy, Refused> {
         let data = self.data();
         PluginSandbox {
             source: Path::new("/src"),
             data_dir: &data,
-            root: Some(root),
+            root: Some(&ProjectRoot::new(root)),
             granted,
+            own_files: &OwnFiles::default(),
             program: Path::new("/nonexistent/prog"),
             path_var: None,
             home: None,
@@ -156,7 +163,7 @@ fn git_write_follows_a_linked_worktree_to_its_repository() {
     let root = fx.path("feature");
     link_worktree(&main_git, "feature", &root);
     assert_eq!(
-        GitDirs::find(&root),
+        GitDirs::find(&ProjectRoot::new(&root)),
         Some(GitDirs {
             common: main_git.clone()
         })
@@ -176,14 +183,15 @@ fn git_write_follows_a_linked_worktree_to_its_repository() {
         format!("{GITDIR_PREFIX} ../main/.git/worktrees/feature\n"),
     )
     .expect("relative .git");
-    assert!(GitDirs::find(&root).is_some());
+    assert!(GitDirs::find(&ProjectRoot::new(&root)).is_some());
 }
 
 /// `.git` layouts that do not check out get nothing from `git-write`: a
 /// `.git` file whose target does not point back, lies outside a
 /// repository's `worktrees/` or is no git directory, a `.git` directory
 /// with its own `commondir`, a symlink and a missing `.git`. With
-/// `project-write` the `.git` entry itself stays read-only.
+/// `project-write` the `.git` entry itself stays read-only, and a link, which
+/// can't be kept read-only, refuses the grant.
 #[test]
 fn git_write_refuses_a_git_dir_that_does_not_check_out() {
     let fx = Fixture::new();
@@ -233,19 +241,36 @@ fn git_write_refuses_a_git_dir_that_does_not_check_out() {
         roots.push(linked);
     }
 
+    // The `.git` file of another worktree, by content.
+    let copied = fx.path("copied");
+    link_worktree(&main_git, "users", &fx.path("users"));
+    std::fs::create_dir_all(&copied).expect("mkdir");
+    std::fs::copy(fx.path("users").join(GIT_DIR), copied.join(GIT_DIR)).expect("copy");
+    roots.push(copied);
+
     let plain = fx.path("plain");
     std::fs::create_dir_all(&plain).expect("mkdir");
     roots.push(plain);
 
     for root in &roots {
-        assert_eq!(GitDirs::find(root), None, "{}", root.display());
+        assert_eq!(
+            GitDirs::find(&ProjectRoot::new(root)),
+            None,
+            "{}",
+            root.display()
+        );
         let alone = fx.policy(root, &[Capability::GitWrite]);
         let opened = alone
             .write
             .iter()
             .any(|w| w.starts_with(fx.path("")) && w != &fx.data());
         assert!(!opened, "{}: {:?}", root.display(), alone.write);
-        let with_project = fx.policy(root, &[Capability::ProjectWrite, Capability::GitWrite]);
+        let both = [Capability::ProjectWrite, Capability::GitWrite];
+        if root.join(GIT_DIR).is_symlink() {
+            assert!(fx.try_policy(root, &both).is_err());
+            continue;
+        }
+        let with_project = fx.policy(root, &both);
         assert!(with_project.protected.contains(&root.join(GIT_DIR)));
     }
 }
@@ -258,11 +283,11 @@ fn prepare_git_write_creates_the_worktrees_dir() {
     let fx = Fixture::new();
     let root = fx.path("project");
     fake_git_dir(&root.join(GIT_DIR));
-    prepare_git_write(&root).expect("prepare");
+    prepare_git_write(&ProjectRoot::new(&root)).expect("prepare");
     assert!(root.join(GIT_DIR).join(GIT_WORKTREES_DIR).is_dir());
 
     let plain = fx.path("plain");
     std::fs::create_dir_all(&plain).expect("mkdir");
-    prepare_git_write(&plain).expect("prepare outside a repository");
+    prepare_git_write(&ProjectRoot::new(&plain)).expect("prepare outside a repository");
     assert!(!plain.join(GIT_DIR).exists());
 }

@@ -31,12 +31,17 @@
 //! offers to the program as an HTTPS proxy on the loopback address.
 //!
 //! Paths that do not exist are skipped by the trampoline: an allow rule
-//! that cannot be added only takes access away.
+//! that cannot be added only takes access away. A path that a plugin may
+//! change must be the same file for the policy and for the trampoline
+//! ([`Place`], decision 0065).
 
 mod bwrap;
+mod folders;
 mod git;
+mod places;
 mod policy;
 mod report;
+mod service;
 
 #[cfg(test)]
 use std::ffi::{OsStr, OsString};
@@ -52,13 +57,16 @@ use self::bwrap::{
     BWRAP_BIND_TRY, BWRAP_DIE_WITH_PARENT, BWRAP_NEW_SESSION, BWRAP_RO_BIND_TRY, BWRAP_UNSHARE_ALL,
 };
 pub use self::git::{GIT_WORKTREES_DIR, GIT_WRITABLE_DIRS, GitDirs, prepare_git_write};
+pub use self::places::{OwnFiles, Place, ProjectRoot, Refused};
 pub use self::policy::{
-    ArgsError, PluginSandbox, SandboxPolicy, SandboxedCommand, find_program, script_interpreters,
+    ArgsError, PluginSandbox, SandboxPolicy, SandboxedCommand, check_grant, find_program,
+    script_interpreters,
 };
 pub use self::report::{
     ALLOW_UNSANDBOXED_KEY, ERROR_MARK, NETWORK_MIN_LANDLOCK_ABI, REPORT_PREFIX, ReportLine,
     SandboxReport, Unsandboxed, error_line, refuse_sites,
 };
+pub use self::service::{ServiceFolders, ServiceSandbox, SocketTooLong, service_project};
 
 /// First argument that turns `ruvi` into the sandbox trampoline.
 pub const SANDBOX_EXEC_FLAG: &str = "--sandbox-exec";
@@ -66,6 +74,8 @@ pub const SANDBOX_EXEC_FLAG: &str = "--sandbox-exec";
 pub const READ_FLAG: &str = "--read";
 /// Trampoline option: a path the program may read and change.
 pub const WRITE_FLAG: &str = "--write";
+/// Trampoline option: a path and which file it must be ([`Place`]).
+pub const PLACE_FLAG: &str = "--place";
 /// Trampoline option: a path whose programs may be run.
 pub const EXECUTE_FLAG: &str = "--execute";
 /// Trampoline option: a path where the program may create local Unix sockets.
@@ -78,6 +88,9 @@ pub const SITE_FILTER_FLAG: &str = "--site-filter";
 pub const SITE_BRIDGE_FLAG: &str = "--site-bridge";
 /// Trampoline option: do not run the program on a kernel without Landlock.
 pub const REQUIRE_LANDLOCK_FLAG: &str = "--require-landlock";
+/// Trampoline option: the program is a plugin's service, which never runs
+/// without Landlock.
+pub const SERVICE_FLAG: &str = "--service";
 /// Trampoline option: name of the plugin being launched (for refusal messages).
 pub const PLUGIN_FLAG: &str = "--plugin";
 /// Separates the trampoline options from the program and its arguments.

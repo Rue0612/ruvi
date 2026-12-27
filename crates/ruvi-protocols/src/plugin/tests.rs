@@ -30,7 +30,7 @@ fn only_log_is_open() {
     );
     assert_eq!(
         plugin_method_access(methods::SERVICE_START),
-        Some(Access::Needs(&[Capability::Service]))
+        Some(Access::Service)
     );
     assert_eq!(
         plugin_method_access(methods::EDITOR_EDIT),

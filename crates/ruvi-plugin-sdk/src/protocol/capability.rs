@@ -46,14 +46,11 @@ pub enum Capability {
     GitWrite,
     /// Propose file edits for the user to review and accept or reject.
     Review,
-    /// Run a program of its own outside the sandbox, which goes on after Ruvi
-    /// closes.
-    Service,
 }
 
 impl Capability {
     /// Every capability, in documentation order.
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 12] = [
         Self::Ui,
         Self::EditorRead,
         Self::EditorWrite,
@@ -66,7 +63,6 @@ impl Capability {
         Self::ListenLocal,
         Self::GitWrite,
         Self::Review,
-        Self::Service,
     ];
 
     /// The name used in TOML and JSON (`"editor-read"`).
@@ -85,7 +81,6 @@ impl Capability {
             Self::ListenLocal => "listen-local",
             Self::GitWrite => "git-write",
             Self::Review => "review",
-            Self::Service => "service",
         }
     }
 
@@ -106,9 +101,6 @@ impl Capability {
             Self::ListenLocal => "listen on a local Unix socket in its data directory",
             Self::GitWrite => "create worktrees and commits in the project's git repository",
             Self::Review => "propose file edits for you to review and accept or reject",
-            Self::Service => {
-                "run a program of its own outside the sandbox, which goes on after Ruvi closes"
-            }
         }
     }
 }

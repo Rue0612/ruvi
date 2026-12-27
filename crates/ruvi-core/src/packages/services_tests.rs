@@ -36,7 +36,6 @@ pub(super) fn manifest() -> String {
     format!(
         "[plugin]\nname = \"{PLUGIN}\"\nversion = \"1.0.0\"\nprotocol = 1\n\n\
          [run]\ncommand = [\"bin/demo\"]\n\n\
-         [permissions]\nrequest = [\"service\"]\n\n\
          [service]\ncommand = [\"demo-daemon\", \"run\"]\n\
          stop = [\"demo-daemon\", \"stop\"]\nsocket = \"daemon.sock\"\n\n\
          [service.files.demo-daemon]\n{platform} = \"demo-daemon-asset\"\n\n\
