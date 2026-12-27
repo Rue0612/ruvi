@@ -1,0 +1,196 @@
+//! `ruvi --services`: the one process of each user that manages the services
+//! of plugins, outside any sandbox (decision 0067). For now it only lives: it
+//! starts nothing and takes no request.
+//!
+//! A window of Ruvi is a connection to its socket. The first thing on it is
+//! one line of JSON each way ([`Hello`], [`Answer`]), and the process ends when
+//! the last connection has closed and no service is at work. The system closes
+//! the connection of a window that crashed too.
+//!
+//! [`place`] says where the socket and the lock are, [`server`] is the process
+//! and [`window`] the side of the editor.
+
+#[cfg(target_os = "linux")]
+mod place;
+#[cfg(target_os = "linux")]
+mod server;
+#[cfg(target_os = "linux")]
+mod window;
+
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+
+#[cfg(target_os = "linux")]
+use serde::{Deserialize, Serialize};
+
+use crate::config::XdgPaths;
+
+#[cfg(target_os = "linux")]
+pub use window::ServicesProcess;
+#[cfg(all(test, target_os = "linux"))]
+pub(crate) use window::tests;
+
+/// First argument that selects this mode.
+pub const SERVICES_FLAG: &str = "--services";
+/// Exit status when it cannot run.
+const FAILURE_EXIT: i32 = 125;
+/// What both sides speak after the hello. A change that an older side would
+/// not understand gets the next number.
+#[cfg(target_os = "linux")]
+const PROTOCOL: u32 = 1;
+/// The most a hello may be: the longest path, every byte of it escaped.
+#[cfg(target_os = "linux")]
+const MAX_HELLO_BYTES: usize = 32 * 1024;
+
+/// Major, minor and patch version, which compare in that order.
+#[cfg(target_os = "linux")]
+type Version = [u64; 3];
+
+/// What every protocol starts with. The two sides can be of different
+/// versions, so these fields never change.
+#[cfg(target_os = "linux")]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+struct Speaker {
+    protocol: u32,
+    version: Version,
+}
+
+#[cfg(target_os = "linux")]
+impl Speaker {
+    /// This Ruvi.
+    fn this() -> Self {
+        let part = |text: &str| text.parse().unwrap_or_default();
+        Self {
+            protocol: PROTOCOL,
+            version: [
+                part(env!("CARGO_PKG_VERSION_MAJOR")),
+                part(env!("CARGO_PKG_VERSION_MINOR")),
+                part(env!("CARGO_PKG_VERSION_PATCH")),
+            ],
+        }
+    }
+
+    fn is_newer_than(self, other: Self) -> bool {
+        (self.protocol, self.version) > (other.protocol, other.version)
+    }
+
+    fn version_text(self) -> String {
+        let [major, minor, patch] = self.version;
+        format!("{major}.{minor}.{patch}")
+    }
+}
+
+/// The first line of a window.
+#[cfg(target_os = "linux")]
+#[derive(Debug, Serialize, Deserialize)]
+struct Hello {
+    #[serde(flatten)]
+    speaker: Speaker,
+    /// Its config directory, which must be the one of the process too:
+    /// `config.toml` says what plugins may do.
+    config: PathBuf,
+    /// The project it has open.
+    project: Option<PathBuf>,
+}
+
+/// The first line of the process.
+#[cfg(target_os = "linux")]
+#[derive(Debug, Serialize, Deserialize)]
+struct Answer {
+    #[serde(flatten)]
+    speaker: Speaker,
+    state: State,
+    /// The config directory of the process, with [`State::OtherConfig`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    config: Option<PathBuf>,
+}
+
+/// What becomes of a window that said hello.
+#[cfg(target_os = "linux")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum State {
+    /// The process serves it while the connection is open.
+    Ready,
+    /// The process ends now, so that the newer Ruvi of the window can start
+    /// its own.
+    Retiring,
+    /// They don't speak the same protocol, and the process stays.
+    Incompatible,
+    /// The window has another config directory.
+    OtherConfig,
+}
+
+/// Runs the process until it has nothing left to do. Returns the exit code.
+///
+/// It takes no arguments: in a hostile project `ruvi *` can put file names
+/// here.
+#[must_use]
+pub fn run(mut args: impl Iterator<Item = OsString>) -> i32 {
+    let done = if args.next().is_some() {
+        Err("it takes no arguments".to_owned())
+    } else {
+        run_here()
+    };
+    match done {
+        Ok(()) => 0,
+        Err(err) => {
+            eprintln!("ruvi {SERVICES_FLAG}: {err}");
+            FAILURE_EXIT
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn run_here() -> Result<(), String> {
+    server::run()
+}
+
+#[cfg(not(target_os = "linux"))]
+fn run_here() -> Result<(), String> {
+    Err(UNSUPPORTED.to_owned())
+}
+
+/// Whether a plugin that may read `root` would find the socket there. A folder
+/// that is mounted read-only doesn't stop a program from connecting.
+#[must_use]
+pub fn is_reached_from(root: &Path, paths: &XdgPaths) -> bool {
+    #[cfg(target_os = "linux")]
+    return place::socket_dirs(paths, place::runtime_dir())
+        .iter()
+        .any(|dir| place::holds(root, dir));
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (root, paths);
+        false
+    }
+}
+
+/// Said where Ruvi has no sandbox to run a service in.
+#[cfg(not(target_os = "linux"))]
+const UNSUPPORTED: &str = "services are not available on this system";
+
+/// The window's side where there are no services.
+#[cfg(not(target_os = "linux"))]
+#[derive(Clone, Debug)]
+pub struct ServicesProcess;
+
+#[cfg(not(target_os = "linux"))]
+impl ServicesProcess {
+    /// See the Linux version.
+    #[must_use]
+    pub fn new(_paths: XdgPaths, _project: Option<PathBuf>) -> Self {
+        Self
+    }
+
+    /// Always fails.
+    ///
+    /// # Errors
+    /// That this system has no services.
+    pub fn start(&self) -> Result<(), String> {
+        Err(UNSUPPORTED.to_owned())
+    }
+
+    /// There is nothing to join.
+    pub fn join(&self) {}
+}

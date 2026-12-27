@@ -120,7 +120,7 @@ impl Services {
 
 /// Waits for `child` in the background, so that no zombie stays when it ends
 /// before Ruvi.
-fn reap(mut child: Child) {
+pub(crate) fn reap(mut child: Child) {
     std::thread::spawn(move || {
         let _ = child.wait();
     });

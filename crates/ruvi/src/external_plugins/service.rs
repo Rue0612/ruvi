@@ -16,6 +16,7 @@ use ruvi_protocols::plugin_host::HostCall;
 use super::confirm::{ConfirmQueue, ConfirmReply};
 use super::{Externals, to_value};
 use crate::service::{Question, Services, Start};
+use crate::services_process::{SERVICES_FLAG, ServicesProcess};
 
 const TITLE: &str = "Start its service?";
 const DECLINE: &str = "decline";
@@ -29,6 +30,7 @@ type News = (String, Result<Start, String>);
 /// Serves `service/start` for the plugins.
 pub(super) struct ServiceBridge {
     pub(super) services: Services,
+    pub(super) process: ServicesProcess,
     /// The variables each plugin's service gets besides the usual ones.
     env: BTreeMap<String, Vec<String>>,
     wake: Arc<dyn Fn() + Send + Sync>,
@@ -50,10 +52,15 @@ impl fmt::Debug for ServiceBridge {
 }
 
 impl ServiceBridge {
-    pub(super) fn new(services: Services, wake: Arc<dyn Fn() + Send + Sync>) -> Self {
+    pub(super) fn new(
+        services: Services,
+        process: ServicesProcess,
+        wake: Arc<dyn Fn() + Send + Sync>,
+    ) -> Self {
         let (sender, news) = mpsc::channel();
         Self {
             services,
+            process,
             env: BTreeMap::new(),
             wake,
             waiting: BTreeMap::new(),
@@ -67,6 +74,16 @@ impl ServiceBridge {
     /// table, because one service serves every project.
     pub(super) fn set_env(&mut self, plugin: &str, env: Vec<String>) {
         self.env.insert(plugin.to_owned(), env);
+    }
+
+    /// Keeps the process that manages services while this window is open, if it
+    /// runs. A window with a plugin that may use a service does this.
+    pub(super) fn join(&self) {
+        let process = self.process.clone();
+        let worker = std::thread::Builder::new().name(WORKER_THREAD.to_owned());
+        if let Err(err) = worker.spawn(move || process.join()) {
+            tracing::warn!(target: "ruvi::plugin", "ruvi {SERVICES_FLAG}: {err}");
+        }
     }
 
     /// Takes `call` when it is `service/start`; gives it back otherwise.
@@ -87,13 +104,16 @@ impl ServiceBridge {
         if calls.len() > 1 {
             return;
         }
-        let services = self.services.clone();
+        let (services, process) = (self.services.clone(), self.process.clone());
         let env = self.env.get(&plugin).cloned().unwrap_or_default();
         let (sender, wake) = (self.sender.clone(), Arc::clone(&self.wake));
         let name = plugin.clone();
         let work = move || {
             let saved = allowed.map_or(Ok(()), |url| services.allow(&name, &url));
-            let found = saved.and_then(|()| services.start(&name, &env));
+            let runs = process.start();
+            let found = saved
+                .and(runs.map_err(|err| format!("ruvi {SERVICES_FLAG}: {err}")))
+                .and_then(|()| services.start(&name, &env));
             let _ = sender.send((name, found));
             wake();
         };

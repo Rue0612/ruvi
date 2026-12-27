@@ -24,6 +24,7 @@ pub mod plugin;
 pub mod sandbox_exec;
 pub mod servers;
 pub mod service;
+pub mod services_process;
 pub mod theme;
 
 mod app;

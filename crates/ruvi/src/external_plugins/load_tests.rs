@@ -7,6 +7,8 @@ use ruvi_core::packages::plugins::{PluginProjectOverride, PluginSpec};
 use ruvi_core::sandbox::SandboxLauncher;
 use ruvi_core::site::{Site, blocked_sites_message};
 
+#[cfg(target_os = "linux")]
+use super::keep_from_services;
 #[cfg(unix)]
 use super::keep_own_files_read_only;
 use crate::config::{RuviConfig, XdgPaths};
@@ -127,6 +129,33 @@ fn a_project_that_holds_the_config_is_read_only_for_plugins() {
     // A link inside the project that points outside can be replaced too.
     assert!(!writes(&linked.join("config.toml"), tmp.path()));
     assert!(writes(&linked.join("config.toml"), &elsewhere));
+}
+
+/// Why: a program that can only read a folder can still connect to a socket in
+/// it, and the process there has the user's rights.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_project_with_the_socket_of_the_services_is_kept_from_plugins() {
+    let tmp = tempfile::tempdir().unwrap();
+    let state = tmp.path().join("state/ruvi");
+    std::fs::create_dir_all(&state).unwrap();
+    let paths = XdgPaths::from_dirs("/no-config".into(), "/no-data".into(), state.clone());
+    let left = |root: &Path| {
+        let asked = [
+            Capability::ProjectRead,
+            Capability::GitWrite,
+            Capability::Ui,
+        ];
+        let mut grants = Grants::resolve(&asked, &asked);
+        let lost = keep_from_services(&mut grants, &paths, Some(root)).is_some();
+        assert_eq!(lost, grants.granted.len() == 1, "{grants:?}");
+        assert!(grants.granted.contains(&Capability::Ui));
+        !lost
+    };
+    assert!(!left(tmp.path()));
+    assert!(!left(&state));
+    assert!(!left(Path::new("/")));
+    assert!(left(&tmp.path().join("state/other")));
 }
 
 /// Why: a plugin that writes the programs of a service, or the list of those

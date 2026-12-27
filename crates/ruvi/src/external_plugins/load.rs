@@ -18,6 +18,7 @@ use super::stream::Streams;
 use super::{Declared, Externals, PluginUi};
 use crate::config::{RuviConfig, XdgPaths};
 use crate::service::Services;
+use crate::services_process::{ServicesProcess, is_reached_from};
 
 impl Externals {
     /// Reads the manifests of the installed plugins that `config` lists.
@@ -39,7 +40,11 @@ impl Externals {
             Arc::clone(&wake),
             on_packages_changed,
         );
-        let services = ServiceBridge::new(Services::new(paths.clone()), Arc::clone(&wake));
+        let services = ServiceBridge::new(
+            Services::new(paths.clone()),
+            ServicesProcess::new(paths.clone(), root.map(Path::to_path_buf)),
+            Arc::clone(&wake),
+        );
         let host = PluginHost::new(config.plugin_host.host_options(), wake);
         let mut externals = Self {
             host,
@@ -82,6 +87,7 @@ impl Externals {
     ) -> (Vec<String>, Vec<String>) {
         let mut added = Vec::new();
         let mut warnings = Vec::new();
+        let mut has_service = false;
         let plugins_dir = paths.plugins_dir();
         for spec in &config.plugin_specs() {
             if self.declared.contains_key(&spec.name)
@@ -129,6 +135,9 @@ impl Externals {
                     spec.name
                 ));
             }
+            let lost = keep_from_services(&mut grants, paths, root);
+            warnings.extend(lost.map(|why| format!("Plugin {} {why}", spec.name)));
+            has_service |= grants.granted.contains(&Capability::Service);
             let sites = self.list_sites(spec, &manifest.permissions.sites, root);
             let config = serde_json::to_value(&resolved.config)
                 .unwrap_or_else(|_| serde_json::Value::Object(serde_json::Map::new()));
@@ -172,6 +181,9 @@ impl Externals {
                 },
             );
             added.push(spec.name.clone());
+        }
+        if has_service {
+            self.services.join();
         }
         (added, warnings)
     }
@@ -238,6 +250,27 @@ fn keep_own_files_read_only(
     grants.granted.remove(&Capability::ProjectWrite);
     grants.granted.insert(Capability::ProjectRead);
     Some(held)
+}
+
+/// Takes the project from a plugin when it could reach the process that manages
+/// services through it (decision 0067). Returns what to tell the user, after the
+/// plugin's name.
+fn keep_from_services(
+    grants: &mut Grants,
+    paths: &XdgPaths,
+    root: Option<&Path>,
+) -> Option<&'static str> {
+    const ON_PROJECT: [Capability; 3] = [
+        Capability::ProjectRead,
+        Capability::ProjectWrite,
+        Capability::GitWrite,
+    ];
+    let has_project = ON_PROJECT.iter().any(|cap| grants.granted.contains(cap));
+    if !has_project || !root.is_some_and(|root| is_reached_from(root, paths)) {
+        return None;
+    }
+    grants.granted.retain(|cap| !ON_PROJECT.contains(cap));
+    Some("can't use this project: it holds the socket of `ruvi --services`")
 }
 
 /// Whether `root` is `dir` or a folder in it.

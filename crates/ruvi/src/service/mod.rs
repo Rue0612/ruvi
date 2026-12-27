@@ -18,6 +18,9 @@ mod remove;
 mod socket;
 mod start;
 
+pub(crate) use launch::last_line;
+pub(crate) use start::reap;
+
 use std::ffi::OsString;
 use std::fs::{File, TryLockError};
 use std::path::PathBuf;

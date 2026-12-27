@@ -17,6 +17,8 @@ use crate::RuntimeServices;
 use crate::app::dialog::{draw_for_test, feed};
 use crate::service::tests::needs::{Need, available};
 use crate::service::tests::{SERVICE_TABLES, probe_services, write_program};
+#[cfg(target_os = "linux")]
+use crate::services_process::tests as process;
 
 const REV: &str = "0123456789012345678901234567890123456789";
 const WAIT_LIMIT: Duration = Duration::from_secs(15);
@@ -42,7 +44,7 @@ request = ["ui", "service"]
 "#;
 
 struct Rig {
-    _tmp: tempfile::TempDir,
+    tmp: tempfile::TempDir,
     data: PathBuf,
     editor: EditorState,
     modal: ModalEngine,
@@ -101,12 +103,17 @@ impl Rig {
         assert!(warnings.is_empty(), "{warnings:?}");
         let mut externals = loaded.expect("the plugin is installed");
         externals.services.services = probe_services(paths);
+        #[cfg(target_os = "linux")]
+        {
+            std::fs::create_dir(base.join("run")).unwrap();
+            externals.services.process = process::window(&base);
+        }
         let mut modal = ModalEngine::new();
         assert_eq!(externals.bind(&mut modal), [] as [&str; 0]);
         let mut services = RuntimeServices::bare(crate::PluginHost::new());
         services.externals = Some(externals);
         Self {
-            _tmp: tmp,
+            tmp,
             data,
             editor: EditorState::new(),
             modal,
@@ -248,6 +255,54 @@ fn a_yes_starts_what_the_manifest_names_and_is_kept() {
     rig.go();
     let answer = rig.answer();
     assert!(answer.contains("state:running"), "{answer}");
+}
+
+/// Why: the process that manages services runs for the user who has one, and
+/// for nobody else (decision 0067).
+#[cfg(target_os = "linux")]
+#[test]
+fn only_a_service_starts_the_process_that_manages_them() {
+    need_plugin_and_sockets!();
+    let mut without = Rig::new("listens", &[Capability::Ui]);
+    without.until(|rig| rig.messages.iter().any(|m| m.contains("answer")));
+    assert!(!process::runs(without.tmp.path()));
+
+    let mut rig = Rig::installed("listens", SERVICE, FIXTURE);
+    assert!(!process::runs(rig.tmp.path()));
+    rig.go();
+    rig.question();
+    assert!(process::runs(rig.tmp.path()));
+
+    // It is a condition for the service, not a side effect.
+    rig.externals().services.process = process::broken_window(rig.tmp.path());
+    rig.press(DialogInput::Next);
+    rig.press(DialogInput::Confirm);
+    let answer = rig.answer();
+    assert!(
+        answer.contains("ruvi --services: it could not start"),
+        "{answer}"
+    );
+    assert!(!rig.ran());
+}
+
+/// Why: the process must stay while a window with such a plugin is open, also
+/// when another window started it.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_window_with_such_a_plugin_joins_the_process_that_runs() {
+    need_plugin_and_sockets!();
+    let mut rig = Rig::installed("listens", SERVICE, FIXTURE);
+    let home = rig.tmp.path().to_path_buf();
+    rig.externals().services.join();
+    assert!(!process::is_connected(&rig.externals().services.process));
+    let other = process::window(&home);
+    other.start().unwrap();
+    rig.externals().services.join();
+    let mine = rig.externals().services.process.clone();
+    rig.until(|_| process::is_connected(&mine));
+    drop(other);
+    std::thread::sleep(POLL_EVERY * 10);
+    assert!(process::runs(&home));
 }
 
 #[test]
