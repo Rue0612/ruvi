@@ -709,6 +709,7 @@ impl Buffer {
         self.readonly = reloaded.readonly;
         self.file_identity = reloaded.file_identity;
         self.real_path = reloaded.real_path;
+        self.named_by_link |= reloaded.named_by_link;
         self.disk_stamp = reloaded.disk_stamp;
         self.undo_stack.clear();
         self.redo_stack.clear();

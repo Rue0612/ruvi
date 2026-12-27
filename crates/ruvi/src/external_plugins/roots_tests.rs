@@ -5,11 +5,14 @@ use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 
+use ruvi_core::coords::ByteIdx;
 use ruvi_core::editor::EditorState;
 use ruvi_core::sandbox::ProjectRoot;
+use ruvi_core::tx::{ChangeSet, Edit, Transaction, TxOrigin};
 use ruvi_protocols::jsonrpc::ResponseError;
 use ruvi_protocols::plugin::{
-    EditorOpenParams, OpenTarget, PERMISSION_DENIED, ReviewProposeParams, TabOpenParams,
+    EditorOpenParams, OpenTarget, PERMISSION_DENIED, ReviewProposeParams, STALE_VERSION,
+    TabOpenParams,
 };
 use serde_json::json;
 use tempfile::{TempDir, tempdir};
@@ -316,7 +319,15 @@ fn the_link_of_an_open_file_tells_nothing() {
         symlink("a.rs", &link).unwrap();
         let id = rig.editor.open_file(&link).unwrap().0;
         fs::remove_file(&link).unwrap();
+        let fake = rig.path("project/fake");
+        fs::create_dir(&fake).unwrap();
+        fs::write(fake.join("HEAD"), "").unwrap();
+        fs::write(fake.join("commondir"), "").unwrap();
         symlink(rig.path(name).join("../project/a.rs"), &link).unwrap();
+        // Where the open file was, a way to what looks like Git's.
+        fs::remove_file(rig.path("project/a.rs")).unwrap();
+        let way = rig.path(name).join("../project/fake");
+        symlink(way, rig.path("project/a.rs")).unwrap();
 
         let change = json!({ "buffer": id, "version": 99, "edits": [] });
         let review = rig.propose(&change).unwrap_err();
@@ -326,4 +337,23 @@ fn the_link_of_an_open_file_tells_nothing() {
     assert_eq!(answers[0].0, answers[1].0);
     assert_eq!(answers[0], answers[1]);
     assert_eq!(answers[0], answers[2]);
+}
+
+/// A folder renamed outside Ruvi, with a link left at its old name.
+#[test]
+fn unsaved_changes_under_an_old_name_keep_a_file() {
+    let mut rig = Rig::new();
+    fs::create_dir(rig.path("project/src")).unwrap();
+    fs::write(rig.path("project/src/b.rs"), TEXT).unwrap();
+    let id = rig.editor.open_file(&rig.path("project/src/b.rs")).unwrap();
+    rig.editor.go_to_buffer(id);
+    fs::rename(rig.path("project/src"), rig.path("project/lib")).unwrap();
+    symlink("lib", rig.path("project/src")).unwrap();
+    let delete = json!({ "path": rig.path("project/lib/b.rs"), "delete": true });
+    let rope = rig.editor.active_buffer().rope();
+    let mine = ChangeSet::single(Edit::new(ByteIdx(0), ByteIdx(0), "mine"), rope).unwrap();
+    let mine = Transaction::new(mine, None, None, None, TxOrigin::User);
+    rig.editor.commit_active(mine).unwrap();
+    let answer = rig.propose(&delete).unwrap_err();
+    assert_eq!(answer.code, STALE_VERSION);
 }

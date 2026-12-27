@@ -14,7 +14,7 @@ use ruvi_protocols::plugin::{PERMISSION_DENIED, ReviewFileChange};
 
 use super::super::host_ui::PluginUi;
 use super::super::invalid;
-use super::super::roots::Root;
+use super::super::roots::{Root, lead};
 use super::apply::{name, refusal};
 use super::{PluginReviews, check_version, req_failed, resolve_checked_path, stale};
 use crate::features::file_tree::{OsTrashBackend, TrashBackend as _};
@@ -58,7 +58,9 @@ pub(super) fn prepare(
     if !metadata_without_links(&path).is_ok_and(|meta| meta.is_file()) {
         return Err(invalid(format!("change {idx}: `{raw}` is not a file")));
     }
-    for id in open_at(editor, &path) {
+    // By the rules for a plugin's path: this can be asked again and again.
+    let leads = |own: &Path| Some(lead(&std::path::absolute(own).ok()?, roots)?.real);
+    for id in open_at(editor, &path, leads) {
         let Some(buf) = editor.buffer(id) else {
             continue;
         };
@@ -87,13 +89,25 @@ fn names_directly(raw: &str, resolved: &Path, roots: &[Root]) -> bool {
     })
 }
 
-/// The buffers that hold the file at `path`, a path without links.
-fn open_at(editor: &EditorState, path: &Path) -> Vec<BufferId> {
+/// The buffers that hold the file at `path`, a path without links, or whose
+/// own path `leads` there now.
+fn open_at(
+    editor: &EditorState,
+    path: &Path,
+    leads: impl Fn(&Path) -> Option<PathBuf>,
+) -> Vec<BufferId> {
     let is_it = |id: &BufferId| {
-        let own = editor.buffer(*id);
-        own.is_some_and(|buf| buf.holds_file(path) || buf.path().is_some_and(|own| own == path))
+        editor.buffer(*id).is_some_and(|buf| {
+            let named = |own: &PathBuf| own == path || leads(own).as_deref() == Some(path);
+            buf.holds_file(path) || buf.path().is_some_and(named)
+        })
     };
     editor.buffer_ids().filter(is_it).collect()
+}
+
+/// Where `path` leads, for when the user finishes the review.
+fn resolved(path: &Path) -> Option<PathBuf> {
+    fs::canonicalize(path).ok()
 }
 
 /// Why file `index` of `session`, whose deletion was accepted, has to stay.
@@ -111,7 +125,7 @@ pub(super) fn blocked(
             .buffer(*id)
             .is_some_and(ruvi_core::buffer::Buffer::is_dirty)
     };
-    if open_at(editor, &file.path).iter().any(unsaved) {
+    if open_at(editor, &file.path, resolved).iter().any(unsaved) {
         return Some(UNSAVED.to_owned());
     }
     // Two names of one file, as when only their case differs and the disk
@@ -147,7 +161,7 @@ pub(super) fn trash_accepted(
             continue;
         }
         let path = session.files[index].path.clone();
-        let open = open_at(editor, &path);
+        let open = open_at(editor, &path, resolved);
         let failed = blocked(session, index, editor).or_else(|| {
             let why = trash(&path).err()?;
             Some(format!("can't go to the trash ({why})"))

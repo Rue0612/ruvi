@@ -106,7 +106,9 @@ fn opened_as(editor: &EditorState, path: &Path) -> Option<PathBuf> {
 /// Finds an already-open buffer of the file at `canonical`, a path without
 /// links, by OS file identity or by the path it was opened from.
 fn find_open_buffer(editor: &EditorState, canonical: &Path) -> Option<BufferId> {
-    let target_identity = ruvi_core::io::file_identity(canonical).ok();
+    let target_identity = metadata_without_links(canonical)
+        .ok()
+        .map(|meta| ruvi_core::io::identity_from_metadata(&meta));
     for id in editor.buffer_ids() {
         let Some(buf) = editor.buffer(id) else {
             continue;

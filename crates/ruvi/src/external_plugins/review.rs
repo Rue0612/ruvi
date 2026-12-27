@@ -15,7 +15,7 @@ use ruvi_core::review::{
     ReviewDecision as CoreDecision, ReviewFile, ReviewLayout as CoreLayout, ReviewSession,
     ReviewStore,
 };
-use ruvi_core::sandbox::Led;
+use ruvi_core::sandbox::{Led, metadata_without_links};
 use ruvi_core::tx::{ChangeSet, Edit, Transaction, TxOrigin};
 use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
 use ruvi_protocols::plugin::{
@@ -381,7 +381,9 @@ fn refuse_git(name: &str, led: &Led) -> Result<(), ResponseError> {
 }
 
 fn find_open_buffer_by_path(editor: &EditorState, target: &Path) -> Option<BufferId> {
-    let tid = io::file_identity(target).ok();
+    let tid = metadata_without_links(target)
+        .ok()
+        .map(|meta| io::identity_from_metadata(&meta));
     editor.buffer_ids().find(|&id| {
         editor.buffer(id).is_some_and(|buf| {
             let same_id = tid.is_some() && buf.file_identity() == tid;
