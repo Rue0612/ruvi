@@ -56,7 +56,7 @@ impl PluginUi {
     }
 
     /// Gives a plugin the user's answer to its question.
-    pub(crate) fn answer(&self, reply: ConfirmReply<HostCall>) {
+    pub(super) fn answer(&self, reply: ConfirmReply<HostCall>) {
         if reply.request_id.method == methods::BROWSER_OPEN {
             answer(reply, &self.browser);
         } else {

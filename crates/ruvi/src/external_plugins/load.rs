@@ -7,14 +7,17 @@ use std::sync::Arc;
 
 use ruvi_core::packages::plugin_manifest::PluginManifestFile;
 use ruvi_core::packages::plugins;
+use ruvi_core::packages::services::services_root;
 use ruvi_core::plugin_api::{Capability, Grants};
 use ruvi_core::sandbox::{SandboxLauncher, Unsandboxed, refuse_sites};
 use ruvi_protocols::plugin_host::{Launch, PluginDef, PluginHost};
 
 use super::packages::{OnChanged, PackageBridge};
+use super::service::ServiceBridge;
 use super::stream::Streams;
 use super::{Declared, Externals, PluginUi};
 use crate::config::{RuviConfig, XdgPaths};
+use crate::service::Services;
 
 impl Externals {
     /// Reads the manifests of the installed plugins that `config` lists.
@@ -36,6 +39,7 @@ impl Externals {
             Arc::clone(&wake),
             on_packages_changed,
         );
+        let services = ServiceBridge::new(Services::new(paths.clone()), Arc::clone(&wake));
         let host = PluginHost::new(config.plugin_host.host_options(), wake);
         let mut externals = Self {
             host,
@@ -46,6 +50,7 @@ impl Externals {
             writes: Vec::new(),
             registered: BTreeSet::new(),
             packages,
+            services,
             project_root: root.map(Path::to_path_buf),
             data_dirs: BTreeMap::new(),
             project_readers: BTreeSet::new(),
@@ -118,15 +123,16 @@ impl Externals {
             let resolved =
                 root.map_or_else(|| spec.resolved_global(), |r| spec.resolved_for_project(r));
             let mut grants = Grants::resolve(&manifest.permissions.request, &resolved.allow);
-            if keep_config_read_only(&mut grants, &paths.config_file(), root) {
+            if let Some(held) = keep_own_files_read_only(&mut grants, paths, root) {
                 warnings.push(format!(
-                    "Plugin {} can only read this project: it holds config.toml, which no plugin may change",
+                    "Plugin {} can only read this project: it holds {held}, which no plugin may change",
                     spec.name
                 ));
             }
             let sites = self.list_sites(spec, &manifest.permissions.sites, root);
             let config = serde_json::to_value(&resolved.config)
                 .unwrap_or_else(|_| serde_json::Value::Object(serde_json::Map::new()));
+            self.services.set_env(&spec.name, spec.env.clone());
             self.data_dirs
                 .insert(spec.name.clone(), paths.plugin_data_dir(&spec.name));
             if grants.granted.contains(&Capability::ProjectRead) {
@@ -202,15 +208,39 @@ impl Externals {
 }
 
 /// Turns `project-write` into `project-read` when the project at `root` holds
-/// `config`: a plugin that could write it would give itself permissions and
-/// sites. Returns whether it did.
-fn keep_config_read_only(grants: &mut Grants, config: &Path, root: Option<&Path>) -> bool {
-    if !grants.granted.contains(&Capability::ProjectWrite) || !holds(root, config) {
-        return false;
+/// files that decide what plugins may do: a plugin that could write
+/// `config.toml` would give itself permissions and sites, and one that could
+/// write a service would run anything outside its sandbox. Returns what the
+/// project holds.
+fn keep_own_files_read_only(
+    grants: &mut Grants,
+    paths: &XdgPaths,
+    root: Option<&Path>,
+) -> Option<&'static str> {
+    if !grants.granted.contains(&Capability::ProjectWrite) {
+        return None;
     }
+    let plugins = paths.plugins_dir();
+    let programs = [services_root(&plugins), plugins];
+    let held = if holds(root, &paths.config_file()) {
+        "config.toml"
+    } else if programs
+        .iter()
+        .any(|dir| holds(root, dir) || is_in(root, dir))
+    {
+        "programs that Ruvi installed"
+    } else {
+        return None;
+    };
     grants.granted.remove(&Capability::ProjectWrite);
     grants.granted.insert(Capability::ProjectRead);
-    true
+    Some(held)
+}
+
+/// Whether `root` is `dir` or a folder in it.
+fn is_in(root: Option<&Path>, dir: &Path) -> bool {
+    let real = |path: &Path| path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    root.is_some_and(|root| real(root).starts_with(real(dir)))
 }
 
 /// Whether `file`, its folder or what either links to is inside `root`.

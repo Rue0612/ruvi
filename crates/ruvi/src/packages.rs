@@ -13,6 +13,7 @@ use ruvi_core::packages::{Catalog, PackageError, servers::ServerCatalog};
 
 use crate::cli::PluginCommand;
 use crate::config::{RuviConfig, XdgPaths};
+use crate::service::Services;
 
 /// A package change requested on the command line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -85,7 +86,7 @@ pub fn print_report(
     i32::from(report.failed())
 }
 
-fn capitalize(s: &str) -> String {
+pub(crate) fn capitalize(s: &str) -> String {
     let mut chars = s.chars();
     chars
         .next()
@@ -152,6 +153,7 @@ pub fn run_plugins(
         let _ = writeln!(err, "ruvi: {problem}");
     }
     let specs = plugin_specs(config);
+    let services = Services::new(paths.clone());
     let result = Manager::open(&dirs, &grammars, &servers, true).and_then(|m| {
         let m = m.with_plugins(specs.clone());
         let all = |installed: Vec<String>| -> Vec<String> {
@@ -167,12 +169,22 @@ pub fn run_plugins(
                 m.install(Kind::Plugin, &wanted)
             }
             Op::Update => m.update(Kind::Plugin, names),
-            Op::Remove => m.remove(Kind::Plugin, names),
+            Op::Remove => services.remove(&m, Kind::Plugin, names, &specs),
             Op::Rollback => m.rollback(Kind::Plugin, names),
         }
     });
     match result {
-        Ok(report) => print_report(&report, "Nothing to do", out, err),
+        Ok(report) => {
+            let code = print_report(&report, "Nothing to do", out, err);
+            for change in &report.changes {
+                if change.outcome == Outcome::Removed
+                    && let Some(kept) = services.kept_data(&change.name)
+                {
+                    let _ = writeln!(out, "{}", kept.trim_start());
+                }
+            }
+            code
+        }
         Err(e) => manager_error(&e, err),
     }
 }
@@ -385,8 +397,12 @@ rev = "main"
         assert_eq!(code, 0, "{out}");
         assert!(out.contains(&plugins::short_rev(&rev1)), "{out}");
 
-        let (code, _, _) = run(PluginCommand::Remove(vec!["harness".into()]), &config);
+        let data = paths.plugin_data_dir("harness");
+        std::fs::create_dir_all(&data).unwrap();
+        let (code, out, _) = run(PluginCommand::Remove(vec!["harness".into()]), &config);
         assert_eq!(code, 0);
+        let kept = format!("Its data stays in {}", data.display());
+        assert!(out.contains(&kept), "{out}");
         let lock = std::fs::read_to_string(paths.lock_file()).unwrap();
         assert!(!lock.contains("harness"), "{lock}");
     }

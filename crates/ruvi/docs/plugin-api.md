@@ -130,6 +130,19 @@ x86_64-linux = "my-daemon-x86_64-linux"
 - With a `rev` pin nothing is downloaded: Ruvi uses the files beside the program in `run.command`, which must be a path inside the plugin. Build them there.
 - One service per plugin, with 16 files at most. Links are refused.
 
+#### Starting it
+
+The plugin calls `service/start` each time it needs the service. The call has no parameters.
+
+- It needs two yeses: `service` in the plugin's `allow`, and the user's answer on the screen the first time on each computer. The answer is for that repository: another one asks again, an update doesn't. A no isn't saved, so the next call asks again. While the question is open, a second call is refused.
+- One service serves every window and project. If something listens on its socket, nothing is started.
+- It must stay in the foreground and listen on its socket within 10 seconds. Otherwise Ruvi ends it.
+- It gets the environment every plugin gets, and the variables in the `env` of your `config.toml`. What a project's own settings add never reaches it. It starts in `/`, with no terminal.
+- Its errors go to `~/.local/state/ruvi/<plugin>-service.log`, emptied at each start. When a start fails, Ruvi shows the last line and where the log is, so the plugin doesn't have to.
+- An update doesn't interrupt it: `updatePending` is `true` until the plugin has it restarted.
+- It should end by itself when no Ruvi uses it and its work is done. The next call starts it again.
+- Removing the plugin runs `stop` first. If that fails, nothing is deleted. The plugin's data stays.
+
 ## Running plugins
 
 - `plugin-commands` — The commands show in the `:` popup. A built-in name, or one another plugin has, in any case, is refused, and a range isn't sent yet
@@ -191,7 +204,7 @@ It can never gain privileges, read other processes' environment or write core du
 - `git-write` is for `git --git-dir=<root>/.git worktree add <dataDir>/<name>`, commits there, and `git worktree lock`, `unlock` and `remove`. It can't plant hooks or change the config, but it can create and move branches: review before you merge. It can't delete a branch or run `git gc`. Don't run Git yourself inside a plugin's worktree, because the plugin controls its config.
 - A shell script that calls other programs needs `exec`.
 - Your home folder, or one above it, is never the project, even with a `.git` in it.
-- In a project that holds your `config.toml`, such as your dotfiles, `project-write` only reads: a plugin that changed the file would give itself permissions.
+- In a project that holds your `config.toml`, such as your dotfiles, `project-write` only reads: a plugin that changed the file would give itself permissions. The same goes for a project that holds, or is in, the folders of the plugins and services Ruvi installed.
 - `cargo` in a plugin doesn't get your `~/.cargo/config.toml`: with bubblewrap it uses its defaults, without it it stops with "Permission denied" if the file exists. Use the project's `.cargo/config.toml`.
 
 ### Sites on the internet (`plugin-sites`)

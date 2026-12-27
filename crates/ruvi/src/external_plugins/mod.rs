@@ -59,6 +59,7 @@ mod review_reasons;
 pub(crate) mod review_runs;
 pub(crate) mod review_view;
 mod right_click;
+mod service;
 pub(crate) mod sites;
 pub mod stream;
 pub(crate) mod tabs;
@@ -164,6 +165,8 @@ pub struct Externals {
     registered: BTreeSet<(String, String)>,
     /// `packages/list` and `packages/run`.
     packages: PackageBridge,
+    /// `service/start`.
+    services: service::ServiceBridge,
     /// Root `editor/open`, `review/propose` and `tab/open` resolve against.
     project_root: Option<PathBuf>,
     /// The site list of each plugin that asks for sites.
@@ -387,6 +390,8 @@ impl Externals {
             }
         }
         self.flush_streams(editor);
+        let news = self.services.poll(&mut self.ui.confirms);
+        update.messages.extend(news);
         update
     }
 

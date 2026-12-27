@@ -27,8 +27,9 @@ use ruvi_protocols::lsp::progress::{ProgressEvent, ProgressKind};
 use ruvi_tui::ui::{CellGrid, MouseEvent, MouseKind, UiTheme};
 
 use crate::config::XdgPaths;
-use crate::packages::PROGRESS_GROUP;
+use crate::packages::{PROGRESS_GROUP, capitalize};
 use crate::plugin::{LoadOn, Plugin, PluginContext, PluginSpec};
+use crate::service::Services;
 
 #[path = "packages_render.rs"]
 mod render;
@@ -61,6 +62,7 @@ type Catalogs = Box<dyn Fn() -> (Catalog, ServerCatalog) + Send + Sync>;
 /// Everything a job needs, shared with worker threads.
 struct Env {
     dirs: Dirs,
+    services: Services,
     wanted: Wanted,
     catalogs: Catalogs,
     hooks: Hooks,
@@ -70,6 +72,7 @@ struct Env {
 #[must_use]
 pub fn plugin_spec(paths: XdgPaths, wanted: Wanted, hooks: Hooks) -> PluginSpec {
     let dirs = crate::packages::dirs(&paths);
+    let services = Services::new(paths.clone());
     let catalogs: Catalogs = Box::new(move || {
         let mut sink = std::io::sink();
         (
@@ -82,7 +85,7 @@ pub fn plugin_spec(paths: XdgPaths, wanted: Wanted, hooks: Hooks) -> PluginSpec 
         load_on: LoadOn::Lazy,
         events: &[],
         command_prefix: Some("packages"),
-        factory: Box::new(move || Box::new(Packages::new(dirs, wanted, catalogs, hooks))),
+        factory: Box::new(move || Box::new(Packages::new(dirs, services, wanted, catalogs, hooks))),
     }
 }
 
@@ -184,10 +187,17 @@ pub struct Packages {
 }
 
 impl Packages {
-    fn new(dirs: Dirs, wanted: Wanted, catalogs: Catalogs, hooks: Hooks) -> Self {
+    fn new(
+        dirs: Dirs,
+        services: Services,
+        wanted: Wanted,
+        catalogs: Catalogs,
+        hooks: Hooks,
+    ) -> Self {
         Self {
             env: Arc::new(Env {
                 dirs,
+                services,
                 wanted,
                 catalogs,
                 hooks,
@@ -629,7 +639,10 @@ fn run_job(env: &Env, shared: &Mutex<Shared>, job: &Job) {
         },
     );
     let entries = read_entries(env);
-    let (notice, failures, changed) = summarize(job, &result, &env.wanted);
+    let (mut notice, failures, changed) = summarize(job, &result, &env.wanted);
+    if let (Job::Remove(Kind::Plugin, name), false) = (job, notice.error) {
+        notice.text.extend(env.services.kept_data(name));
+    }
     {
         let mut s = lock(shared);
         s.entries = entries;
@@ -660,7 +673,11 @@ fn execute(env: &Env, job: &Job) -> Result<Report, PackageError> {
     match job {
         Job::Install(kind, name) => manager.install(*kind, std::slice::from_ref(name)),
         Job::Update(kind, name) => manager.update(*kind, std::slice::from_ref(name)),
-        Job::Remove(kind, name) => manager.remove(*kind, std::slice::from_ref(name)),
+        Job::Remove(kind, name) => {
+            let names = std::slice::from_ref(name);
+            env.services
+                .remove(&manager, *kind, names, &env.wanted.plugins)
+        }
         Job::Rollback(kind, name) => manager.rollback(*kind, std::slice::from_ref(name)),
         Job::UpdateOutdated(list) => {
             let mut report = Report::default();
@@ -764,14 +781,6 @@ fn listed(wanted: &Wanted, kind: Kind, name: &str) -> bool {
         Kind::Plugin => return wanted.plugins.iter().any(|p| p.name == name),
     };
     list.iter().any(|n| n == name)
-}
-
-fn capitalize(s: &str) -> String {
-    let mut chars = s.chars();
-    chars
-        .next()
-        .map(|c| c.to_uppercase().chain(chars).collect())
-        .unwrap_or_default()
 }
 
 /// Where a package that is installed but unlisted would have to be listed.
@@ -907,7 +916,10 @@ mod tests {
                     ServerCatalog::from_toml(servers_toml).unwrap(),
                 )
             });
-            let screen = Packages::new(dirs.clone(), wanted, catalogs, hooks);
+            let paths =
+                XdgPaths::from_dirs(tmp.path().into(), tmp.path().into(), tmp.path().into());
+            let services = Services::new(paths);
+            let screen = Packages::new(dirs.clone(), services, wanted, catalogs, hooks);
             Self {
                 _tmp: tmp,
                 dirs,

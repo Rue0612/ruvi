@@ -354,6 +354,13 @@ impl<R> ConfirmQueue<R> {
 }
 
 impl ConfirmQueue<HostCall> {
+    /// Whether a question that `plugin` put with `method` waits for an answer.
+    pub(super) fn asks(&self, plugin: &str, method: &str) -> bool {
+        let active = self.active.iter().map(|e| &e.request_id);
+        let mut calls = active.chain(self.pending.iter().map(|(call, _)| call));
+        calls.any(|call| call.plugin == plugin && call.method == method)
+    }
+
     /// Parses, validates, and enqueues a `ui/confirm` [`HostCall`].
     /// Invalid params or queue overflow are answered immediately.
     pub fn enqueue_host_call(&mut self, call: HostCall) -> bool {
