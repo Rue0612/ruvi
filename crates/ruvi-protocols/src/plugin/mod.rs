@@ -66,6 +66,7 @@ pub fn plugin_method_access(method: &str) -> Option<Access> {
     const REVIEW: &[Capability] = &[Capability::Review];
     const REVIEW_AND_PROJECT_READ: &[Capability] = &[Capability::Review, Capability::ProjectRead];
     const OPEN_LINKS: &[Capability] = &[Capability::OpenLinks];
+    const SERVICE: &[Capability] = &[Capability::Service];
     const PACKAGES_READ: &[Capability] = &[Capability::PackagesRead];
     const PACKAGES_WRITE: &[Capability] = &[Capability::PackagesWrite];
 
@@ -110,6 +111,7 @@ pub fn plugin_method_access(method: &str) -> Option<Access> {
         m::REVIEW_PROPOSE | m::REVIEW_UPDATE => Access::Needs(REVIEW_AND_PROJECT_READ),
         m::REVIEW_FOCUS => Access::Needs(REVIEW),
         m::BROWSER_OPEN => Access::Needs(OPEN_LINKS),
+        m::SERVICE_START => Access::Needs(SERVICE),
         m::PACKAGES_LIST => Access::Needs(PACKAGES_READ),
         m::PACKAGES_RUN => Access::Needs(PACKAGES_WRITE),
         _ => return None,
@@ -147,6 +149,7 @@ pub const PLUGIN_METHODS: &[&str] = &[
     methods::TAB_OPEN,
     methods::TAB_FOCUS,
     methods::BROWSER_OPEN,
+    methods::SERVICE_START,
     methods::CHAT_APPEND,
     methods::CHAT_WRITE,
     methods::CHAT_UPDATE,

@@ -13,13 +13,14 @@ A plugin can do nothing by default. It gets a capability only if its manifest re
 - `packages-write` — Change packages; Ruvi asks before any removal and any change to a plugin
 - `review` — Propose edits for the user to accept or reject; needs `project-read` too
 - `open-links` — Ask the user to open a web page in their browser; Ruvi shows the address and asks every time. It gives no way to a site, which is `sites` below
+- `service` — Run a program of its own outside the sandbox, which goes on after Ruvi closes (`:help plugin-service`)
 - `project-read` — Read the project's files
 - `project-write` — Create and change the project's files
 - `exec` — Start other programs
 - `listen-local` — Listen on a Unix socket in its data directory
 - `git-write` — Create worktrees and commits in the project's repository
 
-Ruvi checks the first seven on every call. The sandbox enforces the last five, on Linux only. No capability gives the internet: see `:help plugin-sites`.
+Ruvi checks the first eight on every call. The sandbox enforces the last five, on Linux only. No capability gives the internet: see `:help plugin-sites`.
 
 ## `ruvi-plugin.toml`
 
@@ -107,6 +108,22 @@ platforms = { x86_64-linux = "linux-x64" }  # the maker's names
 ```
 
 `manifest.json` gives the SHA-256 of each platform's file, and `manifest.json.sig` is its signature. Ruvi checks both, with `gpgv` from GnuPG, and installs nothing when one is wrong. It never goes back to an older version. The program is in `~/.local/share/ruvi/plugin-programs/<plugin>/<name>/`: `bin/<executable>` and `installed.toml` (`url`, `version`, `sha256`). With `download = false` in the sidecar's table, the user installs it instead.
+
+### A service (`plugin-service`)
+
+A plugin whose work must go on after Ruvi closes can bring one program of its own. It runs outside the sandbox, as you. The plugin asks for the `service` capability and declares it:
+
+```toml
+[service]
+command = ["my-daemon"]          # the first word is one of `files`
+stop    = ["my-daemon", "stop"]  # ends it; exits with 0 also when it wasn't running
+socket  = "daemon.sock"          # in the plugin's data directory; Ruvi connects to see if it runs
+
+[service.files.my-daemon]
+x86_64-linux = "my-daemon-x86_64-linux"
+```
+
+`service/start` runs `command`, and nothing the plugin chooses.
 
 ## Running plugins
 
@@ -278,6 +295,7 @@ All but the first two are notifications. A plugin that isn't running misses them
 | `ui/pending` | `ui` | `{ "items": [{ "id", "kind", "text", "place"? }] }` → `null`. What waits for the user outside your open chats, replacing the last set (up to 200). `kind` is one word of up to 12 characters, and the others one line of up to 256. List nothing that `chat/pending` already has |
 | `tab/focus` | `ui` | `{ "tab", "block"? }` → `null`. `block` also selects that block of the tab's chat. Goes to a tab the plugin opened |
 | `browser/open` | `open-links` | `{ "url" }` → `{ "opened" }`. Asks the user to open a web page in their browser, showing the site and the address. `opened` is `false` when they say no, and `true` once the browser's command started. Only `https://`, up to 1,000 characters, and the site is a plain host name: no user, port or IP in brackets |
+| `service/start` | `service` | → `{ "state": "started"\|"running"\|"declined", "updatePending" }`. Starts the plugin's service if it isn't running (`:help plugin-service`). `declined` when the user says no. `updatePending` is `true` when the version that runs isn't the installed one |
 | `home/update` | `ui` | `{ "tab", "logo"?, "status"?, "accent"?, "message"?, "menu"? }` → `null`. Replaces what a home tab shows |
 | `home/close` | `ui` | `{ "tab" }` → `null` |
 | `ui/input/open` | `ui` | `{ "tab", "prompt"?, "placeholder"?, "keys"?: [{ "key", "action", "desc"? }], "images"?: false }` → `{ "input" }`. With `images`, the user can add images (`:help images`), and `ui/input/submit` lists them. `keys` are the plugin's own keys while the user writes, one key each, and none the box uses |
