@@ -133,6 +133,27 @@ struct Way {
     real: PathBuf,
     /// The real path of each link itself, not of what it points to.
     links: Vec<PathBuf>,
+    /// The path from its first [`is_process_link`] on, not followed.
+    process: Option<PathBuf>,
+}
+
+/// Whether `path`, below `/proc`, is a link that the system doesn't follow by
+/// its text: it leads to what a process has open, and the text can name
+/// another file here. The folders of Ruvi's own process are what they say.
+fn is_process_link(path: &Path) -> bool {
+    let Ok(below) = path.strip_prefix("/proc") else {
+        return false;
+    };
+    let folder = below.parent().unwrap_or(below);
+    let own = || folder == Path::new(&std::process::id().to_string());
+    let name = below.file_name().and_then(|name| name.to_str());
+    folder.ends_with("fd") || (matches!(name, Some("root" | "cwd" | "exe")) && !own())
+}
+
+/// Whether a path from [`real_path`] goes through what a process has open, so
+/// that only the system can follow it.
+pub(crate) fn through_process(real: &Path) -> bool {
+    real.ancestors().any(is_process_link)
 }
 
 /// Follows the links of an absolute path one name at a time. What doesn't
@@ -145,6 +166,7 @@ fn follow(path: &Path) -> Way {
     let mut way = Way {
         real: PathBuf::new(),
         links: Vec::new(),
+        process: None,
     };
     let names = |path: &Path| -> Vec<PathBuf> {
         let names = path.components().rev();
@@ -160,6 +182,10 @@ fn follow(path: &Path) -> Way {
                 let next = way.real.join(name);
                 match std::fs::read_link(&next) {
                     Ok(target) if way.links.len() < MAX_LINKS => {
+                        if way.process.is_none() && is_process_link(&next) {
+                            let rest = left.iter().rev();
+                            way.process = Some(rest.fold(next.clone(), |at, name| at.join(name)));
+                        }
                         way.links.push(next);
                         left.extend(names(&target));
                     }
@@ -199,15 +225,18 @@ fn follow(path: &Path) -> Way {
     Way {
         real,
         links: Vec::new(),
+        process: None,
     }
 }
 
 /// The real path of `path`, without links. What doesn't exist is kept as
-/// written, also behind a link that leads there.
+/// written, also behind a link that leads there. So is what comes after a
+/// link to what a process has open ([`through_process`]).
 #[must_use]
 pub fn real_path(path: &Path) -> PathBuf {
     let path = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
-    on_disk(follow(&path).real)
+    let way = follow(&path);
+    way.process.unwrap_or_else(|| on_disk(way.real))
 }
 
 /// `real` with its names as the disk has them: macOS finds a file by its name
@@ -241,7 +270,7 @@ impl ProjectRoot {
         } else {
             std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf())
         };
-        let Way { real, links } = follow(&path);
+        let Way { real, links, .. } = follow(&path);
         let real = on_disk(real);
         let goes_up = path.components().any(|part| part == Component::ParentDir);
         Self {
@@ -411,7 +440,7 @@ impl OwnFiles {
 
     fn add(&mut self, path: &Path, name: &'static str, folder: bool) {
         // It can be missing now and made later: then this is where.
-        let Way { real, links } = follow(path);
+        let Way { real, links, .. } = follow(path);
         let mut found = vec![path.to_path_buf(), real.clone()];
         found.extend(links);
         let parents = found.iter().filter_map(|path| path.parent());

@@ -195,3 +195,13 @@ fn a_missing_file_outside_is_refused_like_any_other() {
     let there = rig.open(&there).map_err(answer).unwrap_err();
     assert_eq!(rig.open(&missing).map_err(answer).unwrap_err(), there);
 }
+
+/// Nor by going through a folder outside and back.
+#[test]
+fn a_way_through_a_folder_outside_says_nothing_about_it() {
+    let mut rig = Rig::new();
+    fs::write(rig.path("project/here.rs"), "").unwrap();
+    let there = rig.path("other/../project/here.rs");
+    let missing = rig.path("nowhere/../project/here.rs");
+    assert_eq!(rig.open(&there), rig.open(&missing));
+}

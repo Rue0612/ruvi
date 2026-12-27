@@ -148,17 +148,20 @@ impl DiskBase {
         file.set_line_ending(buffer.line_ending());
         let (temp, stamp) = io::write_temp(&file, path)?;
         self.check_held(path)?;
-        if self.held == DiskStamp::Absent {
+        let file = if self.held == DiskStamp::Absent {
             temp.persist_noclobber(path)
                 .map_err(|e| match e.error.kind() {
                     ErrorKind::AlreadyExists => DiskBaseError::Created,
-                    _ => IoError::from(e).into(),
-                })?;
+                    _ => IoError::Persist(e.error).into(),
+                })?
         } else {
-            temp.persist(path).map_err(IoError::from)?;
-        }
+            temp.persist(path).map_err(|e| IoError::Persist(e.error))?
+        };
         Ok(Saved {
-            identity: io::file_identity(path).ok(),
+            identity: file
+                .metadata()
+                .ok()
+                .map(|meta| io::identity_from_metadata(&meta)),
             stamp,
         })
     }

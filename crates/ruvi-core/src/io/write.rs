@@ -7,7 +7,7 @@ use std::path::Path;
 
 use tempfile::NamedTempFile;
 
-use super::{IoError, UTF8_BOM, file_identity};
+use super::{IoError, UTF8_BOM, identity_from_metadata};
 use crate::buffer::{Buffer, LineEnding};
 use crate::disk_stamp::DiskStamp;
 
@@ -85,9 +85,13 @@ fn stamp_of(mut file: &fs::File) -> io::Result<DiskStamp> {
     Ok(DiskStamp::of_bytes(&bytes))
 }
 
-/// Marks `buffer` as saved to `target`, which now holds `stamp`.
-pub(crate) fn mark_written(buffer: &mut Buffer, target: &Path, stamp: DiskStamp) -> io::Result<()> {
-    buffer.set_file_identity(Some(file_identity(target)?));
+/// Marks `buffer` as saved to the open `file`, which holds `stamp`.
+pub(crate) fn mark_written(
+    buffer: &mut Buffer,
+    file: &fs::File,
+    stamp: DiskStamp,
+) -> io::Result<()> {
+    buffer.set_file_identity(Some(identity_from_metadata(&file.metadata()?)));
     buffer.set_disk_stamp(stamp);
     buffer.mark_saved();
     Ok(())

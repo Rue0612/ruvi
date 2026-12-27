@@ -68,9 +68,11 @@ fn resolve_and_authorize(
 
     let outside = || permission_denied(format!("path `{raw_path}` is outside allowed roots"));
     let allowed = |real: &Path| allowed_roots.iter().any(|root| root.holds(real));
-    let canonical = std::fs::canonicalize(&candidate).map_err(|err| match err.kind() {
-        // Whether something is there is not for the plugin to know.
-        _ if !allowed(&real_path(&candidate)) => outside(),
+    let real = real_path(&candidate);
+    // By the real path: the one given can go through folders outside. Whether
+    // something is there is not for the plugin to know.
+    let canonical = std::fs::canonicalize(&real).map_err(|err| match err.kind() {
+        _ if !allowed(&real) => outside(),
         std::io::ErrorKind::NotFound => invalid(format!("file does not exist: {raw_path}")),
         std::io::ErrorKind::PermissionDenied => {
             permission_denied(format!("cannot access path: {raw_path}"))

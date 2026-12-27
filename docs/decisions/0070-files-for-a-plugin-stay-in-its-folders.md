@@ -8,6 +8,7 @@ Accepted, 2026-12-27. Extends 0065 from the sandbox to `editor/open`, `tab/open`
 - **Its own tabs only:** a plugin reaches the folders of the tabs it opened, not those of other plugins.
 - **No links between check and use:** the resolved path is opened name by name without following links. A review and a save write through the open folder, so replacing the folder meanwhile changes nothing.
 - **An open file stays that file:** a buffer remembers its real path. When a link leads its path elsewhere, `autoread` keeps the text and says where, and `:w` needs `!`. `:e!` reads the other file.
+- **What a process has open is read, not saved to:** only the system can follow `/proc/<pid>/root`, `cwd` or `fd/<n>`, and the text of such a link can name another file. `:w` there asks for the file's own path.
 
 **Why:** Ruvi runs outside the sandbox, so what it opens for a plugin needs the same rule as what the plugin opens itself.
 

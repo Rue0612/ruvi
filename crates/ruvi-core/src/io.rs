@@ -10,7 +10,7 @@ use thiserror::Error;
 use crate::buffer::{Buffer, FileIdentity, LineEnding};
 use crate::disk_stamp::DiskStamp;
 use crate::no_links::{self, Folder};
-use crate::sandbox::real_path;
+use crate::sandbox::{real_path, through_process};
 
 mod write;
 
@@ -56,7 +56,10 @@ pub enum IoError {
     Io(#[from] io::Error),
     /// Atomic temp-file persist error.
     #[error("atomic persist failed: {0}")]
-    Persist(#[from] tempfile::PersistError),
+    Persist(#[source] io::Error),
+    /// Save refused because the path goes through what a process has open.
+    #[error("cannot save here, it leads to what a process has open (use the file's own path): {}", .0.display())]
+    ThroughProcess(PathBuf),
     /// Normal save refused because the file on disk changed since it was read.
     #[error("file changed on disk since it was read (use force to overwrite): {}", .0.display())]
     ChangedOnDisk(PathBuf),
@@ -92,27 +95,40 @@ pub fn file_identity(path: &Path) -> io::Result<FileIdentity> {
     Ok(identity_from_metadata(&meta))
 }
 
-/// Loads a file from `path` with pre-read metadata, `[New]` file, BOM, CRLF,
-/// lossy UTF-8, NUL/binary, and 10 MiB / 10 KiB safety guards.
+/// Loads a file from `path`: `[New]` file, BOM, CRLF, lossy UTF-8, NUL/binary,
+/// and 10 MiB / 10 KiB safety guards. A link that is put in the path meanwhile
+/// is not followed.
 pub fn load_file(path: &Path) -> Result<Buffer, IoError> {
-    // Before reading: what a link put there later leads to was never opened.
     let real = real_path(path);
-    let mut buf = load_path(path)?;
-    buf.set_real_path(&real);
-    Ok(buf)
+    if through_process(&real) {
+        return load_by_name(&real, path);
+    }
+    // Looks without opening: a pipe's writer would notice.
+    match no_links::find(&real) {
+        Ok(Some((_, meta))) if !meta.is_file() && !meta.is_dir() => load_by_name(&real, path),
+        _ => load_checked(&real, path),
+    }
 }
 
-fn load_path(path: &Path) -> Result<Buffer, IoError> {
-    let meta = match fs::metadata(path) {
-        Ok(m) => m,
-        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(new_file(path)),
-        Err(e) => return Err(IoError::Io(e)),
+/// Loads what is no plain file on the disk, such as a pipe. `real` is its path
+/// from [`real_path`], and `path` the one to show.
+fn load_by_name(real: &Path, path: &Path) -> Result<Buffer, IoError> {
+    let mut buf = match File::open(real) {
+        Ok(file) => {
+            let meta = file.metadata()?;
+            if meta.is_dir() {
+                return Err(IoError::IsDirectory(path.to_path_buf()));
+            }
+            if meta.is_file() && !through_process(real) {
+                return Err(behind_link(real));
+            }
+            read_open(file, &meta, path)?
+        }
+        Err(e) if e.kind() == ErrorKind::NotFound => new_file(path),
+        Err(e) => return Err(e.into()),
     };
-
-    if meta.is_dir() {
-        return Err(IoError::IsDirectory(path.to_path_buf()));
-    }
-    read_open(File::open(path)?, &meta, path)
+    buf.set_real_path(real);
+    Ok(buf)
 }
 
 /// Loads the file at `real`, a path that Ruvi already resolved, as
@@ -122,35 +138,51 @@ fn load_path(path: &Path) -> Result<Buffer, IoError> {
 /// [`IoError::Moved`] when a link is in the path now, and those of
 /// [`load_file`].
 pub fn load_real_file(real: &Path) -> Result<Buffer, IoError> {
-    let file = match no_links::open_file(real) {
-        Ok(Some(file)) => file,
+    load_checked(real, real)
+}
+
+/// Loads the plain file at `real`. `path` is the one to show.
+fn load_checked(real: &Path, path: &Path) -> Result<Buffer, IoError> {
+    let mut buf = match no_links::open_file(real) {
+        Ok(Some(file)) => {
+            let meta = file.metadata()?;
+            if meta.is_dir() {
+                return Err(IoError::IsDirectory(path.to_path_buf()));
+            }
+            if !meta.is_file() {
+                return Err(io::Error::new(ErrorKind::InvalidInput, "not a regular file").into());
+            }
+            read_open(file, &meta, path)?
+        }
         Ok(None) => return Err(behind_link(real)),
-        Err(e) if e.kind() == ErrorKind::NotFound => {
-            let mut buf = new_file(real);
-            buf.set_real_path(real);
-            return Ok(buf);
+        Err(e) if e.kind() == ErrorKind::NotFound => new_file(path),
+        Err(e) if e.kind() == ErrorKind::IsADirectory || real.is_dir() => {
+            return Err(IoError::IsDirectory(path.to_path_buf()));
         }
         Err(e) => return Err(e.into()),
     };
-    let meta = file.metadata()?;
-    if meta.is_dir() {
-        return Err(IoError::IsDirectory(real.to_path_buf()));
-    }
-    if !meta.is_file() {
-        return Err(io::Error::new(ErrorKind::InvalidInput, "not a regular file").into());
-    }
-    let mut buf = read_open(file, &meta, real)?;
     buf.set_real_path(real);
     Ok(buf)
 }
 
-/// Why the folder of `path` can't be opened without following a link.
+/// Why `path` can't be opened without following a link.
 fn behind_link(path: &Path) -> IoError {
-    if no_links::has_links(path) {
-        IoError::Moved(path.to_path_buf(), real_path(path))
-    } else {
-        io::Error::from(ErrorKind::NotADirectory).into()
+    if !no_links::has_links(path) {
+        return io::Error::from(ErrorKind::NotADirectory).into();
     }
+    let now = real_path(path);
+    if now == path {
+        return io::Error::other("too many levels of symbolic links").into();
+    }
+    IoError::Moved(path.to_path_buf(), now)
+}
+
+/// Whether `path` is written as a folder: it ends in `/` or `/.`.
+fn names_folder(path: &Path) -> bool {
+    let name = path.as_os_str().as_encoded_bytes();
+    let name = name.strip_suffix(b".").unwrap_or(name);
+    name.last()
+        .is_some_and(|&last| std::path::is_separator(char::from(last)))
 }
 
 /// The empty buffer of a file that doesn't exist yet.
@@ -399,17 +431,27 @@ pub fn save_file(
         return Err(IoError::TruncatedBuffer(target_arg));
     }
 
+    if names_folder(&target_arg) {
+        return Err(IoError::IsDirectory(target_arg));
+    }
+    if !force && is_own_file && buffer.encoding_lossy() {
+        return Err(IoError::EncodingLossy(target_arg));
+    }
+    if !force && is_own_file && buffer.readonly() {
+        return Err(IoError::ReadOnly(target_arg));
+    }
+
     let same = if own.is_some() && is_own_file && !force {
         buffer
             .same_real_path()
-            .map(|real| real.map(Path::to_path_buf))
+            .map(|real| real.map(Path::to_path_buf))?
     } else {
-        Ok(None)
+        None
     };
-    let real = match &same {
-        Ok(Some(real)) => real.clone(),
-        _ => real_path(&target_arg),
-    };
+    let real = same.unwrap_or_else(|| real_path(&target_arg));
+    if through_process(&real) {
+        return Err(IoError::ThroughProcess(target_arg));
+    }
     let (Some(folder), Some(name)) = (real.parent(), real.file_name()) else {
         return Err(IoError::IsDirectory(target_arg));
     };
@@ -422,29 +464,24 @@ pub fn save_file(
     }
 
     // A directory is left to fail on its own when the save replaces it.
-    if !force && !is_own_file && target.exists() && !target.is_dir() {
+    let exists = target.exists() || target_arg.is_symlink();
+    if !force && !is_own_file && exists && !target.is_dir() {
         return Err(IoError::Exists(target_arg));
     }
 
-    if !force && is_own_file {
-        if buffer.encoding_lossy() {
-            return Err(IoError::EncodingLossy(target_arg));
-        }
-        if buffer.readonly() {
-            return Err(IoError::ReadOnly(target_arg));
-        }
-        same?;
-        if buffer.disk_stamp().would_lose(&target) {
-            return Err(IoError::ChangedOnDisk(target_arg));
-        }
+    if !force && is_own_file && buffer.disk_stamp().would_lose(&target) {
+        return Err(IoError::ChangedOnDisk(target_arg));
     }
 
     let (temp, stamp) = write_temp(buffer, &target)?;
-    temp.persist(&target)?;
+    // Dropping the error removes the temporary file while the folder is open.
+    let file = temp
+        .persist(&target)
+        .map_err(|err| IoError::Persist(err.error))?;
     if own.is_some() && !is_own_file {
         return Ok(target_arg);
     }
-    mark_written(buffer, &target, stamp)?;
+    mark_written(buffer, &file, stamp)?;
     if own.is_none() {
         buffer.set_path(Some(target_arg.clone()));
         // Text cut short on load (from a pipe) is whole in its new file.

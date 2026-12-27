@@ -133,3 +133,79 @@ fn a_resolved_path_is_only_a_plain_file() {
     assert!(editor.open_real_file_hidden(&base.join("folder")).is_err());
     assert_eq!(DiskStamp::read(&pipe), DiskStamp::Unknown);
 }
+
+#[test]
+fn a_link_is_an_existing_file_for_a_save_under_its_name() {
+    let (dir, _) = world();
+    let (link, target) = (dir.path().join("new.txt"), dir.path().join("target.txt"));
+    symlink(&target, &link).unwrap();
+    let mut buffer = Buffer::new();
+
+    let refused = crate::io::save_file(&mut buffer, Some(&link), false);
+    assert!(matches!(refused, Err(IoError::Exists(_))), "{refused:?}");
+    assert!(!target.exists());
+
+    crate::io::save_file(&mut buffer, Some(&link), true).unwrap();
+    assert!(target.exists() && link.is_symlink());
+}
+
+#[test]
+fn a_loop_of_links_is_called_one() {
+    let (dir, _) = world();
+    let link = dir.path().join("loop");
+    symlink(&link, &link).unwrap();
+    let mut buffer = Buffer::new();
+
+    let opened = crate::io::load_file(&link).unwrap_err().to_string();
+    let saved = crate::io::save_file(&mut buffer, Some(&link), true);
+    for message in [opened, saved.unwrap_err().to_string()] {
+        assert!(message.contains("too many levels"), "{message}");
+    }
+}
+
+/// Another process can see other files under the same names, so the text of
+/// its links says nothing here.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_folders_of_another_process_are_read_but_not_saved_to() {
+    let (dir, _) = world();
+    let file = dir.path().join("theirs.txt");
+    fs::write(&file, "theirs\n").unwrap();
+    let mut other = std::process::Command::new("sleep")
+        .arg("60")
+        .current_dir(dir.path())
+        .spawn()
+        .unwrap();
+    let path = PathBuf::from(format!("/proc/{}/cwd/theirs.txt", other.id()));
+
+    let mut buffer = crate::io::load_file(&path).unwrap();
+    let saved = crate::io::save_file(&mut buffer, None, true);
+    let real = buffer.real_path().map(Path::to_path_buf);
+    other.kill().unwrap();
+    other.wait().unwrap();
+
+    assert_eq!(buffer.rope().to_string(), "theirs\n");
+    assert!(
+        matches!(saved, Err(IoError::ThroughProcess(_))),
+        "{saved:?}"
+    );
+    // Not a path in any folder of a plugin.
+    assert_eq!(real, Some(path));
+}
+
+/// Text piped in, as in `ruvi <(command)`, has a path with no file on the disk.
+#[cfg(target_os = "linux")]
+#[test]
+fn an_open_file_without_a_name_is_read() {
+    use std::io::{Seek, Write};
+    use std::os::fd::AsRawFd;
+
+    let mut file = tempfile::tempfile().unwrap();
+    file.write_all(b"piped\n").unwrap();
+    file.rewind().unwrap();
+    let path = PathBuf::from(format!("/proc/self/fd/{}", file.as_raw_fd()));
+
+    let buffer = crate::io::load_file(&path).unwrap();
+
+    assert_eq!(buffer.rope().to_string(), "piped\n");
+}
