@@ -4,7 +4,7 @@ use std::ffi::OsString;
 use std::fs::File;
 use std::io;
 use std::os::fd::{AsRawFd, BorrowedFd};
-use std::os::unix::fs::MetadataExt;
+use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -16,7 +16,7 @@ use super::super::bwrap::{
     BWRAP_UNSHARE_ALL, BWRAP_UNSHARE_USER, DEV_DIR, PROC_DIR,
 };
 use super::super::{PROGRAM_SEPARATOR, SANDBOX_EXEC_FLAG};
-use super::plan::{ChildMount, Show, is_system, loaded_files, system_dirs};
+use super::plan::{ChildMount, Show, is_system, loaded_libraries, system_dirs};
 use super::{ChildSandbox, TRAMPOLINE, TRAMPOLINE_DIR};
 
 /// bubblewrap: mounts of an open file or folder. It checks after the mount
@@ -64,13 +64,9 @@ impl Trampoline {
     /// [`TrampolineError::Loads`] when a library of this process isn't in one
     /// of the folders that a service can't cover.
     pub fn open(program: &Path) -> Result<Self, TrampolineError> {
-        let own = std::env::current_exe()?.metadata()?;
-        for file in loaded_files() {
-            let is_own = file
-                .metadata()
-                .is_ok_and(|meta| (meta.dev(), meta.ino()) == (own.dev(), own.ino()));
+        for file in loaded_libraries()? {
             let real = file.canonicalize().unwrap_or_else(|_| file.clone());
-            if !is_own && !is_system(&real) {
+            if !is_system(&real) {
                 return Err(TrampolineError::Loads(file));
             }
         }

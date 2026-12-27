@@ -38,6 +38,11 @@ const KEY_BYTES: usize = 10;
 /// the end.
 const MAX_SOCKET_PATH: usize = 107;
 
+/// Names of the sockets, and the end of the name of the service's folder.
+const CLIENT_SOCKET: &str = "client.sock";
+const INSIDE_SOCKET: &str = "ruvi.sock";
+const INSIDE_SUFFIX: &str = "inside";
+
 /// The path of a service's socket is longer than the system allows.
 #[derive(Debug, Error, PartialEq, Eq)]
 #[error(
@@ -45,6 +50,17 @@ const MAX_SOCKET_PATH: usize = 107;
     .0.display()
 )]
 pub struct SocketTooLong(PathBuf);
+
+/// Where Ruvi listens for one service. Each socket has a folder of its own,
+/// because a sandbox gets the folder: a socket that is made again later is
+/// there too, and the other side's is not.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ServiceSockets {
+    /// For the plugin, in the windows of the project.
+    pub client: PathBuf,
+    /// For the service itself.
+    pub inside: PathBuf,
+}
 
 /// The two folders a service may change, both in the plugin's data directory.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -111,12 +127,25 @@ impl ServiceFolders {
     ///
     /// # Errors
     /// [`SocketTooLong`] when the system can't have a socket there.
-    pub fn socket(&self, runtime_dir: &Path, plugin: &str) -> Result<PathBuf, SocketTooLong> {
-        let path = runtime_dir.join(&self.key).join(format!("{plugin}.sock"));
-        if path.as_os_str().len() > MAX_SOCKET_PATH {
-            return Err(SocketTooLong(path));
+    pub fn sockets(
+        &self,
+        runtime_dir: &Path,
+        plugin: &str,
+    ) -> Result<ServiceSockets, SocketTooLong> {
+        let dir = runtime_dir.join(&self.key);
+        let sockets = ServiceSockets {
+            client: dir.join(plugin).join(CLIENT_SOCKET),
+            // No plugin has a dot in its name.
+            inside: dir
+                .join(format!("{plugin}.{INSIDE_SUFFIX}"))
+                .join(INSIDE_SOCKET),
+        };
+        for path in [&sockets.client, &sockets.inside] {
+            if path.as_os_str().len() > MAX_SOCKET_PATH {
+                return Err(SocketTooLong(path.clone()));
+            }
         }
-        Ok(path)
+        Ok(sockets)
     }
 
     /// Whether `real` is something in the folder of one project, and not that

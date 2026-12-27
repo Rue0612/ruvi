@@ -36,8 +36,7 @@ pub(super) fn manifest() -> String {
     format!(
         "[plugin]\nname = \"{PLUGIN}\"\nversion = \"1.0.0\"\nprotocol = 1\n\n\
          [run]\ncommand = [\"bin/demo\"]\n\n\
-         [service]\ncommand = [\"demo-daemon\", \"run\"]\n\
-         stop = [\"demo-daemon\", \"stop\"]\nsocket = \"daemon.sock\"\n\n\
+         [service]\ncommand = [\"demo-daemon\", \"run\"]\n\n\
          [service.files.demo-daemon]\n{platform} = \"demo-daemon-asset\"\n\n\
          [service.files.demo-helper]\n{platform} = \"demo-helper-asset\"\n"
     )
@@ -168,11 +167,8 @@ fn a_release_installs_every_file_in_a_directory_of_its_version() {
     let dir = service_dir(&world.plugins(), PLUGIN).join(&record.version);
     assert_eq!(service.version, record.version);
     assert_eq!(service.url, world.spec().url);
-    assert_eq!(service.socket, "daemon.sock");
     assert_eq!(service.command.program, dir.join("demo-daemon"));
     assert_eq!(service.command.args, ["run"]);
-    assert_eq!(service.stop.program, dir.join("demo-daemon"));
-    assert_eq!(service.stop.args, ["stop"]);
     for file in FILES {
         assert_eq!(
             std::fs::read_to_string(dir.join(file)).unwrap(),

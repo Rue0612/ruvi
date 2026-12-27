@@ -50,10 +50,6 @@ pub const MAX_SERVICE_FILES: usize = 16;
 pub struct ServiceDecl {
     /// Program and arguments that start it. The program is one of `files`.
     pub command: Vec<String>,
-    /// Program and arguments that end it. The program is one of `files`.
-    pub stop: Vec<String>,
-    /// File name of its Unix socket.
-    pub socket: String,
     /// What it needs, among [`SERVICE_CAPABILITIES`]. Without all of them in
     /// the user's `[plugin.<name>.service]` section it doesn't start.
     #[serde(default)]
@@ -79,22 +75,14 @@ impl ServiceDecl {
             let field = format!("service.files.{file}");
             check_assets(&as_release(assets), &field)?;
         }
-        for (field, argv) in [("command", &self.command), ("stop", &self.stop)] {
-            let program = argv.first().map_or("", String::as_str);
-            if !self.files.contains_key(program) {
-                return Err(format!(
-                    "service.{field} must start with one of service.files, not `{program}`"
-                ));
-            }
-            if argv.iter().any(|arg| arg.contains('\0')) {
-                return Err(format!("service.{field} must not contain NUL bytes"));
-            }
-        }
-        if !valid_file_name(&self.socket) {
+        let program = self.command.first().map_or("", String::as_str);
+        if !self.files.contains_key(program) {
             return Err(format!(
-                "service.socket `{}` is not a file name",
-                self.socket
+                "service.command must start with one of service.files, not `{program}`"
             ));
+        }
+        if self.command.iter().any(|arg| arg.contains('\0')) {
+            return Err("service.command must not contain NUL bytes".to_owned());
         }
         Ok(())
     }
@@ -143,10 +131,6 @@ pub struct Service {
     pub url: String,
     /// Starts it.
     pub command: ServiceCommand,
-    /// Ends it.
-    pub stop: ServiceCommand,
-    /// File name of its socket.
-    pub socket: String,
     /// What it needs ([`ServiceDecl::request`]).
     pub request: Vec<Capability>,
 }
@@ -226,16 +210,14 @@ pub fn installed(plugins_dir: &Path, plugin: &str) -> Result<Option<Service>, Pa
             )));
         }
     }
-    let command = |argv: &[String]| ServiceCommand {
-        program: dir.join(argv.first().map_or("", String::as_str)),
-        args: argv.iter().skip(1).cloned().collect(),
+    let command = ServiceCommand {
+        program: dir.join(decl.command.first().map_or("", String::as_str)),
+        args: decl.command.iter().skip(1).cloned().collect(),
     };
     Ok(Some(Service {
         version,
         url: record.url,
-        command: command(&decl.command),
-        stop: command(&decl.stop),
-        socket: decl.socket,
+        command,
         request: decl.request,
     }))
 }

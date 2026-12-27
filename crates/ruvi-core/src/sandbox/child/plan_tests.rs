@@ -448,8 +448,10 @@ fn nothing_the_service_controls_covers_what_the_trampoline_loads() {
     ] {
         assert!(!covers(dest), "{dest}");
     }
-    // This test program itself isn't in a folder of the system.
-    let libraries = loaded_files().into_iter().filter(|file| is_system(file));
+    let libraries = loaded_libraries().unwrap();
+    assert!(!libraries.is_empty());
+    let own = std::env::current_exe().unwrap();
+    assert!(!libraries.contains(&own), "it has a folder of its own");
     for loaded in libraries {
         assert!(!covers(&loaded.display().to_string()), "{loaded:?}");
         let parent = loaded.parent().unwrap().display().to_string();

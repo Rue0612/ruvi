@@ -45,6 +45,7 @@ mod places;
 mod policy;
 mod report;
 mod service;
+mod trusted;
 mod untrusted;
 
 #[cfg(test)]
@@ -77,7 +78,10 @@ pub use self::report::{
     ALLOW_UNSANDBOXED_KEY, ERROR_MARK, NETWORK_MIN_LANDLOCK_ABI, REPORT_PREFIX, ReportLine,
     SandboxReport, Unsandboxed, error_line, refuse_sites,
 };
-pub use self::service::{ServiceFolders, ServiceSandbox, SocketTooLong, service_project};
+pub use self::service::{
+    ServiceFolders, ServiceSandbox, ServiceSockets, SocketTooLong, service_project,
+};
+pub use self::trusted::find_system_program;
 
 /// First argument that turns `ruvi` into the sandbox trampoline.
 pub const SANDBOX_EXEC_FLAG: &str = "--sandbox-exec";

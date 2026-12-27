@@ -92,6 +92,18 @@ pub enum ArgsError {
 }
 
 impl SandboxPolicy {
+    /// Lets the program see `folder`, one of Ruvi's own that already exists,
+    /// and connect to the sockets in it. It can change nothing there.
+    ///
+    /// # Errors
+    /// [`Refused`] when it is a link or can't be opened.
+    pub fn show(&mut self, folder: &Path) -> Result<(), Refused> {
+        let place = Places::new(None, &[folder]).read_only(folder)?;
+        self.places.insert(folder.to_path_buf(), place);
+        self.read.push(folder.to_path_buf());
+        Ok(())
+    }
+
     /// Whether something was at `path` that the program can't do without: all
     /// but what it only reads, which bubblewrap can leave out.
     #[must_use]
@@ -464,7 +476,7 @@ pub fn find_program(program: &str, cwd: &Path, path_var: Option<&OsStr>) -> Opti
 }
 
 #[cfg(unix)]
-fn is_executable(path: &Path) -> bool {
+pub(super) fn is_executable(path: &Path) -> bool {
     use std::os::unix::fs::PermissionsExt;
     const ANY_EXECUTE_BITS: u32 = 0o111;
     path.metadata()
@@ -472,7 +484,7 @@ fn is_executable(path: &Path) -> bool {
 }
 
 #[cfg(not(unix))]
-fn is_executable(path: &Path) -> bool {
+pub(super) fn is_executable(path: &Path) -> bool {
     path.is_file()
 }
 
