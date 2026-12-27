@@ -96,6 +96,26 @@ fn a_linked_worktree_leads_to_its_repository() {
     assert!(GitDirs::find(&ProjectRoot::new(&root)).is_some());
 }
 
+/// A linked worktree can hold its repository. Then `project-write` keeps that
+/// too, at the path the plugin knows.
+#[cfg(unix)]
+#[test]
+fn a_repository_inside_its_worktree_is_kept() {
+    let fx = Fixture::new();
+    let root = fx.path("feature");
+    let common = root.join("bare");
+    fake_git_dir(&common);
+    link_worktree(&common, "feature", &root);
+    let link = fx.path("link");
+    std::os::unix::fs::symlink(&root, &link).expect("symlink");
+    for opened in [root, link] {
+        let policy = fx.policy(&opened, &[Capability::ProjectWrite]);
+        assert!(policy.write.contains(&opened));
+        assert!(policy.protected.contains(&opened.join(GIT_DIR)));
+        assert!(policy.protected.contains(&opened.join("bare")));
+    }
+}
+
 /// `.git` layouts that do not check out are no repository: a
 /// `.git` file whose target does not point back, lies outside a
 /// repository's `worktrees/` or is no git directory, a `.git` directory

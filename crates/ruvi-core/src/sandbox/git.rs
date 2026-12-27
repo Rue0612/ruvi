@@ -5,7 +5,8 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 use super::untrusted::read_untrusted;
-use super::{GIT_DIR, ProjectRoot};
+use super::{GIT_DIR, ProjectRoot, SandboxPolicy};
+use crate::plugin_api::Capability;
 
 /// The directory of the common git directory that holds one admin directory
 /// per linked worktree.
@@ -53,12 +54,65 @@ impl GitDirs {
     }
 
     /// The folder of the repository: the one with the `.git` directory, or the
-    /// common directory itself when it has another name.
+    /// common directory itself when it has another name. For a submodule, whose
+    /// data is in the `.git` of the repository around it, that one's folder.
     #[must_use]
     pub fn repository(&self) -> &Path {
-        let named = self.common.file_name() == Some(OsStr::new(GIT_DIR));
-        let parent = self.common.parent().filter(|_| named);
-        parent.unwrap_or(&self.common)
+        let named = |dir: &&Path| dir.file_name() == Some(OsStr::new(GIT_DIR));
+        let outermost = self.common.ancestors().filter(named).last();
+        outermost.and_then(Path::parent).unwrap_or(&self.common)
+    }
+}
+
+/// Whether `project`, whose repository is `git`, is in Git's own data, such as
+/// a bare repository or a `.git`. With `writes` also when it holds that data
+/// where only its `.git` file says: Git runs programs that it names.
+pub(crate) fn is_git_data(project: &ProjectRoot, git: Option<&GitDirs>, writes: bool) -> bool {
+    const GIT_REFS_DIR: &str = "refs";
+    let root = project.real();
+    let is_data = |dir: &Path| {
+        let has = |name: &str| dir.join(name).symlink_metadata().is_ok();
+        [GIT_HEAD_FILE, GIT_OBJECTS_DIR, GIT_REFS_DIR]
+            .into_iter()
+            .all(has)
+    };
+    if git.is_some() {
+        // A worktree can be next to its repository's data.
+        return is_data(root);
+    }
+    let holds_data = || {
+        let pointer = read_untrusted(&root.join(GIT_DIR));
+        let target = pointer.as_deref().and_then(pointed);
+        let real = target.and_then(|dir| std::fs::canonicalize(root.join(dir)).ok());
+        real.is_some_and(|dir| dir.starts_with(root))
+    };
+    root.ancestors().any(is_data) || (writes && holds_data())
+}
+
+/// Where the text of a `.git` file points.
+fn pointed(text: &str) -> Option<&str> {
+    let first = text.lines().next()?;
+    Some(first.strip_prefix(GITDIR_PREFIX)?.trim())
+}
+
+/// Applies `project-read` and `project-write` for `project`, whose repository
+/// is `git`. Its `.git` is never written, nor the repository when a linked
+/// worktree holds it.
+pub(super) fn apply_project_rules(
+    policy: &mut SandboxPolicy,
+    project: &ProjectRoot,
+    git: Option<&GitDirs>,
+    granted: &[Capability],
+) {
+    let root = project.path();
+    if granted.contains(&Capability::ProjectWrite) {
+        policy.write.push(root.to_path_buf());
+        policy.protected.push(root.join(GIT_DIR));
+        // Inside bubblewrap only the path the plugin knows exists.
+        let below = git.and_then(|git| git.common.strip_prefix(project.real()).ok());
+        policy.protected.extend(below.map(|below| root.join(below)));
+    } else if granted.contains(&Capability::ProjectRead) {
+        policy.read.push(root.to_path_buf());
     }
 }
 
@@ -66,7 +120,7 @@ impl GitDirs {
 /// `dot_git`, when its admin directory and that file point at each other.
 fn linked_common_dir(root: &Path, dot_git: &Path) -> Option<PathBuf> {
     let content = read_untrusted(dot_git)?;
-    let target = content.lines().next()?.strip_prefix(GITDIR_PREFIX)?.trim();
+    let target = pointed(&content)?;
     let admin = std::fs::canonicalize(root.join(target)).ok()?;
     let common =
         std::fs::canonicalize(admin.join(read_pointer(&admin.join(COMMONDIR_FILE))?)).ok()?;

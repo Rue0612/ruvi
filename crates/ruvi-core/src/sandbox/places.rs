@@ -275,6 +275,7 @@ impl ProjectRoot {
             real: real.to_path_buf(),
             links: self.links.clone(),
             by_plugin: self.by_plugin,
+            known: self.known,
         }
     }
 
