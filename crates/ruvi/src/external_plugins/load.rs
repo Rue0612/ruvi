@@ -49,7 +49,7 @@ impl Externals {
             writes: Vec::new(),
             registered: BTreeSet::new(),
             packages,
-            project: root.map(ProjectRoot::new),
+            project: root.map(opened_project),
             data_dirs: BTreeMap::new(),
             project_readers: BTreeSet::new(),
             sites: BTreeMap::new(),
@@ -83,7 +83,7 @@ impl Externals {
         let specs = config.plugin_specs();
         let own_files = own_files(paths, specs.iter().map(|spec| spec.name.clone()));
         let project = self.project.clone();
-        let root = project.as_ref().map(ProjectRoot::path);
+        let root = project.as_ref();
         for spec in &specs {
             if self.declared.contains_key(&spec.name)
                 || only.is_some_and(|names| !names.contains(&spec.name))
@@ -207,6 +207,17 @@ impl Externals {
     }
 }
 
+/// The project at `root`, with the way the user's shell took there.
+fn opened_project(root: &Path) -> ProjectRoot {
+    /// Set by shells: the working directory with the links the user typed.
+    const SHELL_DIR_VAR: &str = "PWD";
+    let project = ProjectRoot::new(root);
+    match std::env::var_os(SHELL_DIR_VAR) {
+        Some(dir) => project.opened_from(Path::new(&dir)),
+        None => project,
+    }
+}
+
 /// Takes from `grants` what a plugin may not have in this project, and
 /// returns what to tell the user, after the plugin's name. A project that
 /// plugins may not change stays readable.
@@ -281,7 +292,16 @@ fn own_files(paths: &XdgPaths, plugins: impl Iterator<Item = String>) -> OwnFile
     ] {
         own.add_folder(&folder, PROGRAMS);
     }
-    own.add_folder(&paths.state_dir, LOGS);
+    // Without a state directory of their own, the logs are next to the plugins'
+    // data, which stays theirs.
+    if paths.state_dir != paths.data_dir {
+        own.add_folder(&paths.state_dir, LOGS);
+    }
+    // It starts the sandbox.
+    if let Ok(ruvi) = std::env::current_exe() {
+        own.add_file(&ruvi, "the ruvi program itself");
+    }
+    own.add_changeable(&paths.plugin_data_root());
     own
 }
 

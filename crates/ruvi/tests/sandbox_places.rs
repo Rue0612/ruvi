@@ -166,6 +166,7 @@ fn nothing_runs_when_a_folder_changed_after_the_check() {
             (&[Capability::ProjectRead], ""),
             (&write, ".git"),
             (&write, "new/.git"),
+            (&write, "gone/.git"),
         ] {
             let mut world = World::new();
             if changed.starts_with("new") {
@@ -185,7 +186,9 @@ fn nothing_runs_when_a_folder_changed_after_the_check() {
             if place.exists() {
                 std::fs::rename(&place, world.outside.join("old")).unwrap();
             }
-            std::fs::create_dir(&place).unwrap();
+            if !changed.starts_with("gone") {
+                std::fs::create_dir(&place).unwrap();
+            }
             let output = command.output().unwrap();
             let told = String::from_utf8_lossy(&output.stderr);
             assert!(told.contains("no longer the same"), "{changed}: {told}");

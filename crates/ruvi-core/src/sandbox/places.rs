@@ -9,6 +9,7 @@
 //! once, when Ruvi opens the project ([`ProjectRoot`]).
 
 use std::fs::File;
+use std::io::Read as _;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
@@ -91,6 +92,10 @@ impl Place {
         Ok(self.id == Some(file_id(&file.metadata()?)))
     }
 
+    pub(super) const fn existed(&self) -> bool {
+        self.id.is_some()
+    }
+
     /// How it is written in the trampoline's arguments.
     pub(super) fn to_arg(&self) -> String {
         self.id.map_or_else(
@@ -168,16 +173,102 @@ fn file_id(_meta: &std::fs::Metadata) -> (u64, u64) {
     (0, 0)
 }
 
-fn real(path: &Path) -> PathBuf {
-    path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
+/// Where a path leads, and through which links.
+struct Way {
+    real: PathBuf,
+    /// The real path of each link itself, not of what it points to.
+    links: Vec<PathBuf>,
+}
+
+/// Follows the links of an absolute path one name at a time. What doesn't
+/// exist is kept as written.
+#[cfg(unix)]
+fn follow(path: &Path) -> Way {
+    /// As many as Linux follows. The next one stays in the path, and opening
+    /// that is refused.
+    const MAX_LINKS: usize = 40;
+    let mut way = Way {
+        real: PathBuf::new(),
+        links: Vec::new(),
+    };
+    let names = |path: &Path| -> Vec<PathBuf> {
+        let names = path.components().rev();
+        names.map(|name| PathBuf::from(name.as_os_str())).collect()
+    };
+    let mut left = names(path);
+    while let Some(name) = left.pop() {
+        match name.components().next() {
+            Some(Component::ParentDir) => {
+                way.real.pop();
+            }
+            Some(Component::Normal(_)) => {
+                let next = way.real.join(name);
+                match std::fs::read_link(&next) {
+                    Ok(target) if way.links.len() < MAX_LINKS => {
+                        way.links.push(next);
+                        left.extend(names(&target));
+                    }
+                    _ => way.real = next,
+                }
+            }
+            Some(root @ Component::RootDir) => way.real = PathBuf::from(root.as_os_str()),
+            _ => {}
+        }
+    }
+    way
+}
+
+/// Systems without the plugin sandbox need only the real path.
+#[cfg(not(unix))]
+fn follow(path: &Path) -> Way {
+    let lexical = || {
+        let mut real = PathBuf::new();
+        for name in path.components() {
+            match name {
+                Component::CurDir => {}
+                Component::ParentDir => {
+                    real.pop();
+                }
+                name => real.push(name),
+            }
+        }
+        real
+    };
+    Way {
+        real: path.canonicalize().unwrap_or_else(|_| lexical()),
+        links: Vec::new(),
+    }
+}
+
+/// Reads a short text file that a plugin or a repository may have written:
+/// never through a link, and nothing that isn't a file, which could block.
+pub(super) fn read_untrusted(path: &Path) -> Option<String> {
+    /// Longer than any path.
+    const MAX_LEN: u64 = 8 * 1024;
+    #[cfg(unix)]
+    let file = {
+        use rustix::fs::{Mode, OFlags, open};
+        let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
+        File::from(open(path, flags, Mode::empty()).ok()?)
+    };
+    #[cfg(not(unix))]
+    let file = File::open(path).ok()?;
+    if !file.metadata().ok()?.is_file() {
+        return None;
+    }
+    let mut text = String::new();
+    file.take(MAX_LEN + 1).read_to_string(&mut text).ok()?;
+    (text.len() as u64 <= MAX_LEN).then_some(text)
 }
 
 /// The project's folder, resolved once, when Ruvi opened it. A plugin that is
-/// started again later gets this folder or doesn't start.
+/// started again later gets the folder at this same real path or doesn't start.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProjectRoot {
     path: PathBuf,
     real: PathBuf,
+    /// The links that led to it.
+    links: Vec<PathBuf>,
 }
 
 impl ProjectRoot {
@@ -191,12 +282,32 @@ impl ProjectRoot {
         } else {
             std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf())
         };
+        let Way { real, links } = follow(&path);
         let goes_up = path.components().any(|part| part == Component::ParentDir);
-        let path = if goes_up { real(&path) } else { path };
         Self {
-            real: real(&path),
-            path,
+            path: if goes_up { real.clone() } else { path },
+            real,
+            links,
         }
+    }
+
+    /// Adds the links the user went through to `shell_dir`, the working
+    /// directory as the shell names it: the system only knows its real path.
+    #[must_use]
+    pub fn opened_from(mut self, shell_dir: &Path) -> Self {
+        if shell_dir.is_absolute() {
+            let way = follow(shell_dir);
+            if self.real.starts_with(&way.real) {
+                self.links.extend(way.links);
+            }
+        }
+        self
+    }
+
+    /// The project's real folder, without links.
+    #[must_use]
+    pub fn real(&self) -> &Path {
+        &self.real
     }
 
     /// The path as the user opened it, made absolute.
@@ -205,16 +316,12 @@ impl ProjectRoot {
         &self.path
     }
 
-    /// Whether the way to the project goes through `folder` and leaves it
-    /// again: a link in there, not the user, chose the project.
+    /// Whether a link in `folder` leads to this project outside it: the link,
+    /// not the user, chose the project.
     #[must_use]
     pub fn leaves(&self, folder: &Path) -> bool {
-        let folder = real(folder);
-        !self.real.starts_with(&folder)
-            && self
-                .path
-                .ancestors()
-                .any(|part| real(part).starts_with(&folder))
+        let folder = follow(folder).real;
+        !self.real.starts_with(&folder) && self.links.iter().any(|l| l.starts_with(&folder))
     }
 
     /// Checks that the folder is still the same one.
@@ -233,17 +340,20 @@ pub(super) struct Places {
 }
 
 impl Places {
-    pub fn new(root: Option<&ProjectRoot>, data_dir: &Path) -> Self {
-        let mut known = vec![(data_dir.to_path_buf(), real(data_dir))];
+    pub fn new(root: Option<&ProjectRoot>, folders: &[&Path]) -> Self {
+        let folders = folders.iter();
+        let mut known: Vec<_> = folders
+            .map(|path| (path.to_path_buf(), follow(path).real))
+            .collect();
         known.extend(root.map(|root| (root.path.clone(), root.real.clone())));
         // The longest first: the project can be in the data directory.
         known.sort_by_key(|(path, _)| std::cmp::Reverse(path.components().count()));
         Self { known }
     }
 
-    /// Opens the place `path` stands for. No link is followed below the
-    /// known folders.
-    pub fn open(&self, path: &Path, folder: bool) -> Result<Place, Refused> {
+    /// The real path `path` stands for. No link is followed below the known
+    /// folders: opening the result finds them.
+    pub fn real(&self, path: &Path) -> PathBuf {
         let real = self.known.iter().find_map(|(known, real)| {
             let below = path.strip_prefix(known).ok()?;
             // Joining nothing would add a `/`, which follows a link.
@@ -253,21 +363,63 @@ impl Places {
                 real.join(below)
             })
         });
-        Place::open(real.as_deref().unwrap_or(path), folder)
+        real.unwrap_or_else(|| path.to_path_buf())
+    }
+
+    /// A folder that a plugin may change.
+    pub fn writable(&self, path: &Path) -> Result<Place, Refused> {
+        Place::open(&self.real(path), true)
+    }
+
+    /// A file or folder that a plugin may only read. It isn't kept open,
+    /// because a repository can have thousands of worktrees.
+    pub fn read_only(&self, path: &Path) -> Result<Place, Refused> {
+        let place = Place::open(&self.real(path), false)?;
+        Ok(Place {
+            id: place.id,
+            _open: None,
+        })
+    }
+
+    /// A folder of programs from `$PATH`, or `None` when it can't be opened or
+    /// a link in a folder that plugins may change leads there. A folder that
+    /// holds `home` isn't one of programs.
+    pub fn programs(
+        &self,
+        path: &Path,
+        home: Option<&Path>,
+        own_files: &OwnFiles,
+    ) -> Option<Place> {
+        let way = follow(path);
+        let plugin_made = |link: &PathBuf| {
+            let known = self.known.iter().map(|(_, real)| real);
+            known
+                .chain(&own_files.changeable)
+                .any(|dir| link.starts_with(dir))
+        };
+        let holds_home = home.is_some_and(|home| follow(home).real.starts_with(&way.real));
+        if holds_home || way.links.iter().any(plugin_made) {
+            return None;
+        }
+        Place::open(&way.real, true).ok()
     }
 }
 
 /// Ruvi's own files that no plugin may change: they decide what plugins may
 /// do, or run outside the sandbox. Their links are resolved once, here.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct OwnFiles(Vec<OwnFile>);
+pub struct OwnFiles {
+    files: Vec<OwnFile>,
+    /// Real folders that some plugin may change.
+    changeable: Vec<PathBuf>,
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct OwnFile {
     /// What the user calls it.
     name: &'static str,
-    /// It, its folder and what both link to. Changing a folder that holds one
-    /// of these can replace it.
+    /// It, its folder, what both lead to and every link on the way. Changing a
+    /// folder that holds one of these can replace it.
     found: Vec<PathBuf>,
     /// Its real path, when nothing in it may change either.
     folder: Option<PathBuf>,
@@ -285,35 +437,35 @@ impl OwnFiles {
         self.add(path, name, true);
     }
 
+    /// Links in `folder` can be a plugin's work, so none may choose what
+    /// another path means.
+    pub fn add_changeable(&mut self, folder: &Path) {
+        self.changeable.push(follow(folder).real);
+    }
+
     fn add(&mut self, path: &Path, name: &'static str, folder: bool) {
-        let parent = path.parent().unwrap_or(path);
-        let real_parent = real(parent);
-        // It can be missing now and made later, in the real folder.
-        let real_path = path.canonicalize().unwrap_or_else(|_| {
-            path.file_name()
-                .map_or_else(|| real_parent.clone(), |file| real_parent.join(file))
-        });
-        self.0.push(OwnFile {
+        // It can be missing now and made later: then this is where.
+        let Way { real, links } = follow(path);
+        let mut found = vec![path.to_path_buf(), real.clone()];
+        found.extend(links);
+        let parents = found.iter().filter_map(|path| path.parent());
+        let parents: Vec<_> = parents.map(Path::to_path_buf).collect();
+        found.extend(parents);
+        self.files.push(OwnFile {
             name,
-            folder: folder.then(|| real_path.clone()),
-            found: vec![
-                path.to_path_buf(),
-                real_path,
-                parent.to_path_buf(),
-                real_parent,
-            ],
+            found,
+            folder: folder.then_some(real),
         });
     }
 
-    /// Checks that a plugin may change `place`.
+    /// Checks that a plugin may change `place`, whose real path is `real`.
     ///
     /// # Errors
     /// [`Refused::Own`] when it reaches one of these files.
-    pub fn check(&self, place: &Path) -> Result<(), Refused> {
-        let real_place = real(place);
-        let reached = self.0.iter().find(|own| {
-            let held = |file: &PathBuf| file.starts_with(place) || file.starts_with(&real_place);
-            let inside = |folder: &PathBuf| real_place.starts_with(folder);
+    pub fn check(&self, place: &Path, real: &Path) -> Result<(), Refused> {
+        let reached = self.files.iter().find(|own| {
+            let held = |file: &PathBuf| file.starts_with(place) || file.starts_with(real);
+            let inside = |folder: &PathBuf| real.starts_with(folder);
             own.found.iter().any(held) || own.folder.as_ref().is_some_and(inside)
         });
         reached.map_or(Ok(()), |own| {

@@ -81,7 +81,8 @@ fn the_message_names_the_table_that_decides_the_sites() {
     };
     let said = |root: Option<&str>| {
         let requested: Site = "api.example.com".parse().unwrap();
-        let root = root.map(Path::new);
+        let root = root.map(|root| ProjectRoot::new(Path::new(root)));
+        let root = root.as_ref();
         let resolved =
             root.map_or_else(|| spec.resolved_global(), |r| spec.resolved_for_project(r));
         let table = spec.sites_table(root);
@@ -213,6 +214,10 @@ fn a_link_in_a_plugins_folder_opens_no_project() {
         (grants.granted.len(), told.len())
     };
     assert_eq!(left(&own.join("away")), (0, 1));
+    // Through the user's own link, or a name taken back with `..`.
+    std::os::unix::fs::symlink(own.join("away"), tmp.path().join("chain")).unwrap();
+    assert_eq!(left(&tmp.path().join("chain")), (0, 1));
+    assert_eq!(left(&own.join("real/../away")), (0, 1));
     for fine in [own.join("near"), tmp.path().join("mine"), project] {
         assert_eq!(left(&fine), (2, 0), "{}", fine.display());
     }
@@ -247,4 +252,17 @@ fn a_repository_made_of_links_is_not_opened_for_writing() {
     assert!(!granted.contains(&Capability::ProjectWrite));
     assert!(granted.contains(&Capability::ProjectRead));
     assert!(told.contains("can only read this project: "), "{told}");
+}
+
+/// Why: the next plugin would start through whatever is there.
+#[cfg(unix)]
+#[test]
+fn a_project_with_the_running_ruvi_is_read_only() {
+    let program = std::env::current_exe().unwrap();
+    let paths = XdgPaths::from_dirs("/no-c".into(), "/no-d".into(), "/no-s".into());
+    let asked = [Capability::ProjectWrite];
+    let mut grants = Grants::resolve(&asked, &asked);
+    let told = keep(&mut grants, &paths, program.parent().unwrap()).join("");
+    assert!(told.contains("the ruvi program itself"), "{told}");
+    assert!(!grants.granted.contains(&Capability::ProjectWrite));
 }

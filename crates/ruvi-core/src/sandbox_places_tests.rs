@@ -131,6 +131,10 @@ fn a_projects_path_is_never_relative() {
     );
 }
 
+fn check(own: &OwnFiles, place: &Path) -> Result<(), Refused> {
+    own.check(place, &follow(place).real)
+}
+
 /// A file can be made after Ruvi started, behind a folder that is a link.
 #[test]
 fn own_files_are_kept_before_they_exist() {
@@ -141,9 +145,124 @@ fn own_files_are_kept_before_they_exist() {
     std::fs::create_dir_all(world.at("other/programs/demo")).unwrap();
     std::fs::create_dir_all(world.at("other/fine")).unwrap();
     for held in ["link", "other", "other/programs", "other/programs/demo"] {
-        assert!(own.check(&world.at(held)).is_err(), "{held}");
+        assert!(check(&own, &world.at(held)).is_err(), "{held}");
     }
     for fine in ["other/fine", "project"] {
-        assert!(own.check(&world.at(fine)).is_ok(), "{fine}");
+        assert!(check(&own, &world.at(fine)).is_ok(), "{fine}");
+    }
+}
+
+/// Every link on the way to one of Ruvi's files can be replaced.
+#[test]
+fn own_files_are_kept_with_the_links_that_lead_there() {
+    let world = World::new();
+    std::fs::write(world.at("other/real.toml"), "").unwrap();
+    symlink(world.at("other/real.toml"), world.at("project/mid.toml")).unwrap();
+    symlink(world.at("project/mid.toml"), world.at("data/config.toml")).unwrap();
+    let mut own = OwnFiles::default();
+    own.add_file(&world.at("data/config.toml"), "config.toml");
+    for held in ["data", "project", "other"] {
+        assert!(check(&own, &world.at(held)).is_err(), "{held}");
+    }
+}
+
+#[test]
+fn a_way_is_followed_like_the_system_does() {
+    let world = World::new();
+    std::fs::create_dir(world.at("other/in")).unwrap();
+    symlink("../other", world.at("project/up")).unwrap();
+    symlink(world.at("project/up/in"), world.at("far")).unwrap();
+    symlink("loop", world.at("loop")).unwrap();
+    for name in [
+        "project",
+        "project/up",
+        "far",
+        "far/../in",
+        "project/./up/in",
+    ] {
+        let path = world.at(name);
+        let way = follow(&path);
+        assert_eq!(way.real, path.canonicalize().unwrap(), "{name}");
+    }
+    let links = follow(&world.at("far")).links;
+    assert_eq!(links, [world.at("far"), world.at("project/up")]);
+    assert_eq!(follow(&world.at("far/new")).real, world.at("other/in/new"));
+    let round = follow(&world.at("loop")).real;
+    assert!(Place::open(&round, false).is_err());
+}
+
+/// The shell knows the links that the system forgets.
+#[test]
+fn the_shells_directory_tells_how_the_user_came() {
+    let world = World::new();
+    std::fs::create_dir(world.at("project/sub")).unwrap();
+    symlink(world.at("project"), world.at("data/away")).unwrap();
+    let data = world.at("data");
+    let root = ProjectRoot::new(&world.at("project"));
+    assert!(!root.leaves(&data));
+    assert!(
+        root.clone()
+            .opened_from(&world.at("data/away"))
+            .leaves(&data)
+    );
+    // The directory of a shell that isn't in this project says nothing.
+    symlink(world.at("other"), world.at("data/else")).unwrap();
+    assert!(!root.opened_from(&world.at("data/else")).leaves(&data));
+}
+
+/// `$PATH` can name folders of the project, but no link in there opens
+/// another folder.
+#[test]
+fn program_folders_are_not_chosen_by_links_in_the_project() {
+    let world = World::new();
+    std::fs::create_dir(world.at("project/bin")).unwrap();
+    std::fs::create_dir_all(world.at("home/me/bin")).unwrap();
+    symlink(world.at("other"), world.at("project/away")).unwrap();
+    symlink(world.at("project/away"), world.at("chain")).unwrap();
+    symlink(world.at("other"), world.at("mine")).unwrap();
+    let root = ProjectRoot::new(&world.at("project"));
+    let opened = |name: &str| {
+        let path = world.at(name);
+        let policy = PluginSandbox {
+            source: Path::new("/src"),
+            data_dir: &world.at("data"),
+            root: Some(&root),
+            granted: &[Capability::Exec],
+            own_files: &OwnFiles::default(),
+            program: Path::new("/nonexistent/prog"),
+            path_var: Some(path.as_os_str()),
+            home: Some(&world.at("home/me")),
+        }
+        .policy()
+        .unwrap();
+        assert_eq!(policy.read.contains(&path), policy.execute.contains(&path));
+        assert!(!policy.read.contains(&path) || policy.places.contains_key(&path));
+        policy.read.contains(&path)
+    };
+    assert!(opened("project/bin"));
+    assert!(opened("mine"));
+    assert!(!opened("project/away"));
+    assert!(!opened("chain"));
+    assert!(opened("home/me/bin"));
+    assert!(!opened("home/me"));
+    assert!(!opened("home"));
+}
+
+/// Why: Ruvi reads these before its first screen.
+#[test]
+fn only_a_short_plain_file_is_read() {
+    let world = World::new();
+    let read = |name: &str| read_untrusted(&world.at(name));
+    std::fs::write(world.at("plain"), "gitdir: x").unwrap();
+    std::fs::write(world.at("long"), "x".repeat(1 << 20)).unwrap();
+    symlink("plain", world.at("link")).unwrap();
+    symlink("/dev/zero", world.at("endless")).unwrap();
+    let pipe = std::process::Command::new("mkfifo")
+        .arg(world.at("pipe"))
+        .status();
+    assert!(pipe.unwrap().success());
+    assert_eq!(read("plain").as_deref(), Some("gitdir: x"));
+    for name in ["long", "link", "endless", "pipe", "project", "missing"] {
+        assert_eq!(read(name), None, "{name}");
     }
 }

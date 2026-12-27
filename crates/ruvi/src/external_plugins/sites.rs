@@ -1,13 +1,11 @@
 //! The sites of the running plugins, kept as `config.toml` lists them
 //! (decision 0057): saving the file applies them without a restart.
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
-
 use ruvi_core::packages::plugins::PluginSpec;
 use ruvi_core::sandbox::ProjectRoot;
 use ruvi_core::site::{Site, blocked_sites_message, granted_sites};
 use ruvi_protocols::site_filter::LiveSites;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::Externals;
 
@@ -28,7 +26,7 @@ pub(super) struct Listed {
 fn resolve(
     spec: &PluginSpec,
     requested: &[Site],
-    root: Option<&Path>,
+    root: Option<&ProjectRoot>,
 ) -> (BTreeSet<Site>, Option<String>) {
     let resolved = root.map_or_else(|| spec.resolved_global(), |r| spec.resolved_for_project(r));
     let table = spec.sites_table(root);
@@ -55,7 +53,7 @@ impl Externals {
         &mut self,
         spec: &PluginSpec,
         requested: &[Site],
-        root: Option<&Path>,
+        root: Option<&ProjectRoot>,
     ) -> Option<LiveSites> {
         if requested.is_empty() {
             return None;
@@ -85,7 +83,7 @@ impl Externals {
     /// Applies the `sites` of the tables just read from `config.toml` to the
     /// plugins, running or not.
     pub(crate) fn set_sites(&mut self, tables: &PluginTables) {
-        let root = self.project.as_ref().map(ProjectRoot::path);
+        let root = self.project.as_ref();
         for (name, listed) in &self.sites {
             let spec = table_of(tables, name);
             let (sites, blocked) = resolve(&spec, &listed.requested, root);

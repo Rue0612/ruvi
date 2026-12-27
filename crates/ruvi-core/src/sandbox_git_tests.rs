@@ -163,7 +163,7 @@ fn git_write_follows_a_linked_worktree_to_its_repository() {
     let root = fx.path("feature");
     link_worktree(&main_git, "feature", &root);
     assert_eq!(
-        GitDirs::find(&root),
+        GitDirs::find(&ProjectRoot::new(&root)),
         Some(GitDirs {
             common: main_git.clone()
         })
@@ -183,7 +183,7 @@ fn git_write_follows_a_linked_worktree_to_its_repository() {
         format!("{GITDIR_PREFIX} ../main/.git/worktrees/feature\n"),
     )
     .expect("relative .git");
-    assert!(GitDirs::find(&root).is_some());
+    assert!(GitDirs::find(&ProjectRoot::new(&root)).is_some());
 }
 
 /// `.git` layouts that do not check out get nothing from `git-write`: a
@@ -241,12 +241,24 @@ fn git_write_refuses_a_git_dir_that_does_not_check_out() {
         roots.push(linked);
     }
 
+    // The `.git` file of another worktree, by content.
+    let copied = fx.path("copied");
+    link_worktree(&main_git, "users", &fx.path("users"));
+    std::fs::create_dir_all(&copied).expect("mkdir");
+    std::fs::copy(fx.path("users").join(GIT_DIR), copied.join(GIT_DIR)).expect("copy");
+    roots.push(copied);
+
     let plain = fx.path("plain");
     std::fs::create_dir_all(&plain).expect("mkdir");
     roots.push(plain);
 
     for root in &roots {
-        assert_eq!(GitDirs::find(root), None, "{}", root.display());
+        assert_eq!(
+            GitDirs::find(&ProjectRoot::new(root)),
+            None,
+            "{}",
+            root.display()
+        );
         let alone = fx.policy(root, &[Capability::GitWrite]);
         let opened = alone
             .write
@@ -271,11 +283,11 @@ fn prepare_git_write_creates_the_worktrees_dir() {
     let fx = Fixture::new();
     let root = fx.path("project");
     fake_git_dir(&root.join(GIT_DIR));
-    prepare_git_write(&root).expect("prepare");
+    prepare_git_write(&ProjectRoot::new(&root)).expect("prepare");
     assert!(root.join(GIT_DIR).join(GIT_WORKTREES_DIR).is_dir());
 
     let plain = fx.path("plain");
     std::fs::create_dir_all(&plain).expect("mkdir");
-    prepare_git_write(&plain).expect("prepare outside a repository");
+    prepare_git_write(&ProjectRoot::new(&plain)).expect("prepare outside a repository");
     assert!(!plain.join(GIT_DIR).exists());
 }

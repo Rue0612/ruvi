@@ -216,7 +216,7 @@ fn spawn_command(launch: &Launch, program: &str, args: &[String]) -> Result<Spaw
         && launch.granted.contains(&Capability::GitWrite)
     {
         root.check().map_err(refused)?;
-        if let Err(err) = prepare_git_write(root.path()) {
+        if let Err(err) = prepare_git_write(root) {
             // The plugin still starts; only `git worktree add` will fail.
             tracing::warn!(target: "ruvi::plugin", "{}: git-write: {err}", launch.name);
         }

@@ -33,7 +33,7 @@
 //! Paths that do not exist are skipped by the trampoline: an allow rule
 //! that cannot be added only takes access away. A path that a plugin may
 //! change must be the same file for the policy and for the trampoline
-//! ([`Place`], decision 0063).
+//! ([`Place`], decision 0065).
 
 mod bwrap;
 mod git;

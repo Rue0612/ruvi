@@ -76,7 +76,7 @@ mod backend {
         ABI, Access, AccessFs, AccessNet, BitFlags, LandlockStatus, NetPort, PathBeneath, PathFd,
         Ruleset, RulesetAttr, RulesetCreated, RulesetCreatedAttr, Scope,
     };
-    use ruvi_core::sandbox::{DEVICE_WRITE_PATHS, SandboxPolicy, SandboxReport};
+    use ruvi_core::sandbox::{SandboxPolicy, SandboxReport};
 
     use super::site_bridge;
     pub use super::site_bridge::run as serve_sites;
@@ -130,8 +130,11 @@ mod backend {
             }
         }
         for path in policy.places.keys() {
-            if let Ok(fd) = PathFd::new(path) {
-                check_place(policy, path, &file_of(&fd)?, false)?;
+            match PathFd::new(path) {
+                Ok(fd) => check_place(policy, path, &file_of(&fd)?, false)?,
+                // Without what keeps it read-only, a path could be writable.
+                Err(_) if policy.must_exist(path) => return Err(changed(path)),
+                Err(_) => {}
             }
         }
         let status = created.restrict_self().map_err(|e| e.to_string())?;
@@ -161,8 +164,8 @@ mod backend {
             return Ok(created);
         };
         let file = file_of(&fd)?;
-        let changes = access.contains(AccessFs::WriteFile) || access.contains(AccessFs::MakeSock);
-        check_place(policy, path, &file, changes)?;
+        let opens = access.contains(AccessFs::ReadFile) || access.contains(AccessFs::MakeSock);
+        check_place(policy, path, &file, opens)?;
         // Directory-only rights on a file would make the kernel refuse the
         // rule, so a file gets only the rights files have.
         let is_dir = file.metadata().is_ok_and(|meta| meta.is_dir());
@@ -187,26 +190,22 @@ mod backend {
 
     /// Checks that the open `file` at `path` is the one Ruvi made the policy
     /// for. Inside bubblewrap this also checks what it mounted there. A path
-    /// the program may change (`changes`) must be known.
+    /// the program may read or change (`opens`) must be known.
     fn check_place(
         policy: &SandboxPolicy,
         path: &Path,
         file: &File,
-        changes: bool,
+        opens: bool,
     ) -> Result<(), String> {
-        let is_device = DEVICE_WRITE_PATHS.iter().any(|d| path == Path::new(d));
         let same = match policy.places.get(path) {
             Some(place) => place.is(file).map_err(|e| e.to_string())?,
-            None => !changes || is_device,
+            None => !opens || SandboxPolicy::is_system(path),
         };
-        if same {
-            Ok(())
-        } else {
-            Err(format!(
-                "{} is no longer the same folder or file",
-                path.display()
-            ))
-        }
+        if same { Ok(()) } else { Err(changed(path)) }
+    }
+
+    fn changed(path: &Path) -> String {
+        format!("{} is no longer the same folder or file", path.display())
     }
 
     fn no_core_dumps() -> Result<(), String> {

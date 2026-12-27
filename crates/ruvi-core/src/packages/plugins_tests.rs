@@ -2,6 +2,7 @@ use std::process::Command;
 
 use super::*;
 use crate::packages::lock::LockedPlugin;
+use crate::sandbox::ProjectRoot;
 
 fn spec(url: &str, rev: &str) -> PluginSpec {
     PluginSpec {
@@ -285,7 +286,7 @@ fn sites_are_read_strictly_and_a_project_can_replace_them() {
     )
     .unwrap();
     let names = |root: &str| -> Vec<String> {
-        let resolved = spec.resolved_for_project(Path::new(root));
+        let resolved = spec.resolved_for_project(&ProjectRoot::new(Path::new(root)));
         resolved.sites.iter().map(ToString::to_string).collect()
     };
     assert_eq!(names("/elsewhere"), ["api.example.com"]);
@@ -331,18 +332,18 @@ config = { model = "secret-model" }
     assert!(spec.validate().is_ok());
 
     // Outside any override: global values stay intact.
-    let outside = spec.resolved_for_project(Path::new("/other/repo"));
+    let outside = spec.resolved_for_project(&ProjectRoot::new(Path::new("/other/repo")));
     assert_eq!(outside.allow, [Capability::Ui, Capability::EditorRead]);
     assert_eq!(outside.env, ["BASE_KEY"]);
     assert_eq!(outside.config["model"].as_str(), Some("default-model"));
     assert_eq!(outside.config["retries"].as_integer(), Some(2));
 
     // Component boundary: `/work2` must NOT match `/work`.
-    let sibling = spec.resolved_for_project(Path::new("/work2/repo"));
+    let sibling = spec.resolved_for_project(&ProjectRoot::new(Path::new("/work2/repo")));
     assert_eq!(sibling.allow, [Capability::Ui, Capability::EditorRead]);
 
     // Matching `/work/app`: inherits global `env`, replaces `allow`, shallow-merges `config`.
-    let work_app = spec.resolved_for_project(Path::new("/work/app"));
+    let work_app = spec.resolved_for_project(&ProjectRoot::new(Path::new("/work/app")));
     assert_eq!(
         work_app.allow,
         [
@@ -361,7 +362,7 @@ config = { model = "secret-model" }
     assert!(!nested.contains_key("b"));
 
     // Longest prefix wins: `/work/secret/sub` picks `/work/secret`, not `/work`.
-    let secret = spec.resolved_for_project(Path::new("/work/secret/sub"));
+    let secret = spec.resolved_for_project(&ProjectRoot::new(Path::new("/work/secret/sub")));
     assert_eq!(
         secret.allow,
         [
@@ -400,4 +401,29 @@ fn project_overrides_validate_paths_and_env_names() {
         ..PluginProjectOverride::default()
     }];
     assert!(entry.validate().is_ok());
+}
+
+/// Why: a project keeps its own permissions while Ruvi is open.
+#[cfg(unix)]
+#[test]
+fn overrides_follow_the_project_that_was_opened() {
+    let dir = tempfile::tempdir().unwrap();
+    let (project, trusted) = (dir.path().join("project"), dir.path().join("trusted"));
+    std::fs::create_dir(&project).unwrap();
+    std::fs::create_dir(&trusted).unwrap();
+    let spec = PluginSpec {
+        name: "demo".to_owned(),
+        projects: vec![PluginProjectOverride {
+            path: trusted.to_str().unwrap().to_owned(),
+            env: Some(vec!["TOKEN".to_owned()]),
+            ..PluginProjectOverride::default()
+        }],
+        ..PluginSpec::default()
+    };
+    let opened = ProjectRoot::new(&project);
+    std::fs::remove_dir(&project).unwrap();
+    std::os::unix::fs::symlink(&trusted, &project).unwrap();
+    assert_eq!(spec.resolved_for_project(&opened).env, [] as [String; 0]);
+    let reopened = ProjectRoot::new(&project);
+    assert_eq!(spec.resolved_for_project(&reopened).env, ["TOKEN"]);
 }

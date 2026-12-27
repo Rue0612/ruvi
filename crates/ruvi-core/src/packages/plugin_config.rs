@@ -14,6 +14,7 @@ use super::PluginSpec;
 use crate::packages::PackageError;
 use crate::plugin_api::Capability;
 use crate::plugin_env::valid_env_name;
+use crate::sandbox::ProjectRoot;
 use crate::site::Site;
 
 /// Per-project override inside a `[plugin.<name>]` table (`[[plugin.<name>.projects]]`).
@@ -99,13 +100,13 @@ impl PluginSpec {
     /// Resolves `allow`, `sites`, `env` and `config` for `project_root`.
     ///
     /// Matches the `projects` override with the longest normalized/canonical
-    /// path prefix of `project_root`. If an override matches:
+    /// path prefix of the real folder of `project_root`. If an override matches:
     /// - `allow` replaces the global `allow` when `Some`;
     /// - `sites` replaces the global `sites` when `Some`;
     /// - `env` replaces the global `env` when `Some`;
     /// - `config` keys are shallow-merged on top of the global `config` table.
     #[must_use]
-    pub fn resolved_for_project(&self, project_root: &Path) -> ResolvedPluginSpec {
+    pub fn resolved_for_project(&self, project_root: &ProjectRoot) -> ResolvedPluginSpec {
         let mut resolved = self.resolved_global();
         if let Some(ov) = self.project_override(project_root) {
             if let Some(allow) = &ov.allow {
@@ -126,7 +127,7 @@ impl PluginSpec {
 
     /// The table of `config.toml` whose `sites` count in `project_root`.
     #[must_use]
-    pub fn sites_table(&self, project_root: Option<&Path>) -> String {
+    pub fn sites_table(&self, project_root: Option<&ProjectRoot>) -> String {
         let name = &self.name;
         match project_root.and_then(|root| self.project_override(root)) {
             Some(ov) if ov.sites.is_some() => {
@@ -137,12 +138,12 @@ impl PluginSpec {
     }
 
     /// The `projects` entry with the longest path prefix of `project_root`.
-    fn project_override(&self, project_root: &Path) -> Option<&PluginProjectOverride> {
+    fn project_override(&self, project_root: &ProjectRoot) -> Option<&PluginProjectOverride> {
         if self.projects.is_empty() {
             return None;
         }
         let home = std::env::var_os("HOME").map(PathBuf::from);
-        let root = normalize_path(project_root);
+        let root = project_root.real();
         self.projects
             .iter()
             .filter_map(|ov| {
