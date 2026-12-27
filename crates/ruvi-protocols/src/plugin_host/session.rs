@@ -8,8 +8,8 @@ use std::time::Duration;
 
 use ruvi_core::plugin_env::plugin_env;
 use ruvi_core::sandbox::{
-    BUBBLEWRAP_ERROR_PREFIX, PRIVATE_TMP_DIR, PluginSandbox, ReportLine, SandboxLauncher,
-    SandboxPolicy, SandboxReport, find_program, prepare_git_write,
+    BUBBLEWRAP_ERROR_PREFIX, OwnFiles, PRIVATE_TMP_DIR, PluginSandbox, ProjectRoot, Refused,
+    ReportLine, SandboxLauncher, SandboxPolicy, SandboxReport, find_program, prepare_git_write,
 };
 use serde_json::{Map, Value};
 use thiserror::Error;
@@ -38,8 +38,10 @@ pub struct Launch {
     pub cwd: PathBuf,
     /// Directory the plugin owns for its state (created before the start).
     pub data_dir: PathBuf,
-    /// Project root, when Ruvi found one.
-    pub root: Option<PathBuf>,
+    /// The project, when Ruvi found one. Every start gets this same folder.
+    pub root: Option<ProjectRoot>,
+    /// Ruvi's own files, which no plugin may change.
+    pub own_files: OwnFiles,
     /// What the plugin may do, sent in `initialize`.
     pub granted: Vec<Capability>,
     /// The sites it reaches, through a filter Ruvi runs; `None` when its
@@ -73,6 +75,7 @@ impl Default for Launch {
             cwd: PathBuf::new(),
             data_dir: PathBuf::new(),
             root: None,
+            own_files: OwnFiles::default(),
             granted: Vec::new(),
             sites: None,
             sandbox: None,
@@ -208,23 +211,28 @@ fn spawn_command(launch: &Launch, program: &str, args: &[String]) -> Result<Spaw
             source: std::io::Error::from(std::io::ErrorKind::NotFound),
         }
     })?;
-    if let Some(root) = launch.root.as_deref()
+    let refused = |refused: Refused| StartError::Sandbox(refused.to_string());
+    if let Some(root) = &launch.root
         && launch.granted.contains(&Capability::GitWrite)
-        && let Err(err) = prepare_git_write(root)
     {
-        // The plugin still starts; only `git worktree add` will fail.
-        tracing::warn!(target: "ruvi::plugin", "{}: git-write: {err}", launch.name);
+        root.check().map_err(refused)?;
+        if let Err(err) = prepare_git_write(root) {
+            // The plugin still starts; only `git worktree add` will fail.
+            tracing::warn!(target: "ruvi::plugin", "{}: git-write: {err}", launch.name);
+        }
     }
     let mut policy = PluginSandbox {
         source: &launch.cwd,
         data_dir: &launch.data_dir,
-        root: launch.root.as_deref(),
+        root: launch.root.as_ref(),
         granted: &launch.granted,
+        own_files: &launch.own_files,
         program: &resolved,
         path_var: path_var.as_deref(),
         home: home.as_deref(),
     }
-    .policy();
+    .policy()
+    .map_err(refused)?;
     policy.require_landlock = launcher.bubblewrap.is_none() && !launch.allow_unsandboxed;
     policy.plugin = Some(launch.name.clone());
     policy.site_filter = sites.as_ref().map(SiteGate::socket);
@@ -297,7 +305,7 @@ fn initialize_params(launch: &Launch) -> InitializeParams {
         name: launch.name.clone(),
         granted: launch.granted.clone(),
         data_dir: launch.data_dir.clone(),
-        root: launch.root.clone(),
+        root: launch.root.as_ref().map(|root| root.path().to_path_buf()),
         service_socket: None,
         config: launch.config.clone(),
     }

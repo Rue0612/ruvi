@@ -31,8 +31,8 @@ use std::time::Duration;
 use ruvi_core::packages::services::service_dir;
 use ruvi_core::plugin_api::Capability;
 use ruvi_core::sandbox::{
-    BUBBLEWRAP_PROGRAM, NETWORK_MIN_LANDLOCK_ABI, PluginSandbox, ReportLine, SANDBOX_EXEC_FLAG,
-    SandboxLauncher, SandboxReport, find_program,
+    BUBBLEWRAP_PROGRAM, NETWORK_MIN_LANDLOCK_ABI, OwnFiles, PluginSandbox, ProjectRoot, ReportLine,
+    SANDBOX_EXEC_FLAG, SandboxLauncher, SandboxReport, find_program,
 };
 
 #[path = "sandbox_exec/world.rs"]
@@ -453,7 +453,7 @@ fn run_sh_plugin(launcher: SandboxLauncher) -> String {
             command: vec!["sh".into(), "run.sh".into(), secret],
             cwd: source,
             data_dir: w.data.clone(),
-            root: Some(w.project.clone()),
+            root: Some(ProjectRoot::new(&w.project)),
             // A shell plugin runs `sed`, `tr` and `head`.
             granted: vec![Capability::Exec],
             sandbox: Some(launcher),

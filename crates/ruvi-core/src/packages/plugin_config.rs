@@ -2,11 +2,12 @@
 //!
 //! Global plugin settings and per-project overrides (`[[plugin.<name>.projects]]`)
 //! live exclusively in the user's trusted `~/.config/ruvi/config.toml`
-//! (decision 0013). Matching picks the override whose normalized/canonical
-//! path is the longest prefix of the active project root.
+//! (decision 0013). Matching picks the override whose real path is the longest
+//! prefix of the active project root. A link never brings permissions from
+//! one project to another, because a plugin can have made it: an override that
+//! has to do with one only takes permissions away (decision 0065).
 
-use std::ffi::OsStr;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
@@ -14,6 +15,7 @@ use super::PluginSpec;
 use crate::packages::PackageError;
 use crate::plugin_api::Capability;
 use crate::plugin_env::valid_env_name;
+use crate::sandbox::ProjectRoot;
 use crate::site::Site;
 
 /// Per-project override inside a `[plugin.<name>]` table (`[[plugin.<name>.projects]]`).
@@ -98,16 +100,26 @@ impl PluginSpec {
 
     /// Resolves `allow`, `sites`, `env` and `config` for `project_root`.
     ///
-    /// Matches the `projects` override with the longest normalized/canonical
-    /// path prefix of `project_root`. If an override matches:
+    /// Matches the `projects` override with the longest real path that is a
+    /// prefix of the real folder of `project_root`. If an override matches:
     /// - `allow` replaces the global `allow` when `Some`;
     /// - `sites` replaces the global `sites` when `Some`;
     /// - `env` replaces the global `env` when `Some`;
     /// - `config` keys are shallow-merged on top of the global `config` table.
+    ///
+    /// Overrides that a link leads to or from then only remove what they don't
+    /// list themselves.
     #[must_use]
-    pub fn resolved_for_project(&self, project_root: &Path) -> ResolvedPluginSpec {
+    pub fn resolved_for_project(&self, project_root: &ProjectRoot) -> ResolvedPluginSpec {
         let mut resolved = self.resolved_global();
-        if let Some(ov) = self.project_override(project_root) {
+        if !project_root.way_is_known() {
+            return ResolvedPluginSpec {
+                config: resolved.config,
+                ..ResolvedPluginSpec::default()
+            };
+        }
+        let Overrides { plain, limits } = self.overrides(project_root);
+        if let Some(ov) = plain {
             if let Some(allow) = &ov.allow {
                 resolved.allow.clone_from(allow);
             }
@@ -121,14 +133,63 @@ impl PluginSpec {
                 resolved.config.insert(k.clone(), v.clone());
             }
         }
+        for Limit { ov, .. } in limits {
+            keep_listed(&mut resolved.allow, ov.allow.as_deref());
+            keep_listed(&mut resolved.sites, ov.sites.as_deref());
+            keep_listed(&mut resolved.env, ov.env.as_deref());
+        }
         resolved
+    }
+
+    /// What to tell the user, after the plugin's name, when a link takes
+    /// permissions away in `project_root`.
+    #[must_use]
+    pub fn limit_message(&self, project_root: &ProjectRoot) -> Option<String> {
+        if !project_root.way_is_known() {
+            return Some("gets no permissions here: too many links lead to this project. Open it from its real folder".to_owned());
+        }
+        let limits = self.overrides(project_root).limits;
+        let Limit { ov, why } = limits.first()?;
+        let path = &ov.path;
+        Some(match why {
+            Why::Written(real) => format!(
+                "gets no permissions from projects.path `{path}`, only its limits, because that path goes through a link to {}. If you made that link, write the real path: the limits hold only while the link is there",
+                real.display()
+            ),
+            Why::Left => format!(
+                "gets only permissions that projects.path `{path}` allows, and none of its options, because a link in that folder led here. To use this project's own permissions, open it from its real folder"
+            ),
+            Why::ByPlugin => format!(
+                "gets nothing extra from projects.path `{path}`: a link in a plugin's folder led here. Open the project from its real folder"
+            ),
+        })
+    }
+
+    /// Whether one of the `requested` sites is listed for `project_root`, but
+    /// a link took it away, or the link of a plugin keeps the project's own
+    /// entry from counting.
+    #[must_use]
+    pub fn sites_limited(&self, project_root: &ProjectRoot, requested: &[Site]) -> bool {
+        let given = self.resolved_for_project(project_root).sites;
+        let Overrides { plain, limits } = self.overrides(project_root);
+        if !project_root.way_is_known() || (project_root.chosen_by_plugin() && !limits.is_empty()) {
+            return true;
+        }
+        let own = plain.and_then(|ov| ov.sites.as_ref());
+        let limits = limits.iter().filter_map(|limit| limit.ov.sites.as_ref());
+        let listed: Vec<_> = limits
+            .chain([own.unwrap_or(&self.sites)])
+            .flatten()
+            .collect();
+        let lost = |site| !given.contains(site) && listed.contains(&site);
+        requested.iter().any(lost)
     }
 
     /// The table of `config.toml` whose `sites` count in `project_root`.
     #[must_use]
-    pub fn sites_table(&self, project_root: Option<&Path>) -> String {
+    pub fn sites_table(&self, project_root: Option<&ProjectRoot>) -> String {
         let name = &self.name;
-        match project_root.and_then(|root| self.project_override(root)) {
+        match project_root.and_then(|root| self.overrides(root).plain) {
             Some(ov) if ov.sites.is_some() => {
                 format!("[[plugin.{name}.projects]] with path = \"{}\"", ov.path)
             }
@@ -136,26 +197,118 @@ impl PluginSpec {
         }
     }
 
-    /// The `projects` entry with the longest path prefix of `project_root`.
-    fn project_override(&self, project_root: &Path) -> Option<&PluginProjectOverride> {
+    /// The `projects` entries that count in `project_root`.
+    fn overrides(&self, project_root: &ProjectRoot) -> Overrides<'_> {
         if self.projects.is_empty() {
-            return None;
+            return Overrides::default();
         }
         let home = std::env::var_os("HOME").map(PathBuf::from);
-        let root = normalize_path(project_root);
-        self.projects
-            .iter()
-            .filter_map(|ov| {
-                let prefix = normalize_path(&expand_tilde(&ov.path, home.as_deref()));
-                root.starts_with(&prefix).then_some((
-                    prefix.components().count(),
-                    prefix.as_os_str().len(),
-                    ov,
-                ))
-            })
-            .max_by_key(|&(comps, len, _)| (comps, len))
-            .map(|(_, _, ov)| ov)
+        let entries = self.projects.iter().map(|ov| {
+            let folder = override_folder(&ov.path, home.as_deref());
+            Entry {
+                ov,
+                written: folder.path().to_path_buf(),
+                real: folder.real().to_path_buf(),
+                linked: !folder.links().is_empty(),
+            }
+        });
+        let entries: Vec<_> = entries.collect();
+        let project = project_root.real();
+        let plain = Entry::longest_plain(&entries, project);
+        let mut limits = Vec::new();
+        for entry in entries.iter().filter(|e| e.linked && e.holds(project)) {
+            limits.push(entry.limit(Why::Written(entry.real.clone())));
+        }
+        // The entries of the folders that the user came through count, too.
+        for link in project_root.links() {
+            let linked = entries.iter().filter(|e| e.linked && e.holds(link));
+            let left = linked.chain(Entry::longest_plain(&entries, link));
+            let left = left.filter(|entry| !entry.holds(project));
+            limits.extend(left.map(|entry| entry.limit(Why::Left)));
+        }
+        let mut plain = plain.map(|entry| entry.ov);
+        if project_root.chosen_by_plugin() {
+            limits.extend(plain.take().map(|ov| Limit {
+                ov,
+                why: Why::ByPlugin,
+            }));
+        }
+        Overrides { plain, limits }
     }
+}
+
+/// A `projects` entry and the folder it names.
+struct Entry<'a> {
+    ov: &'a PluginProjectOverride,
+    /// As `config.toml` has it, from the real home folder.
+    written: PathBuf,
+    /// Where that leads now.
+    real: PathBuf,
+    /// Whether its path goes through a link.
+    linked: bool,
+}
+
+impl<'a> Entry<'a> {
+    fn holds(&self, path: &Path) -> bool {
+        path.starts_with(&self.real) || path.starts_with(&self.written)
+    }
+
+    fn len(&self) -> usize {
+        self.real.components().count()
+    }
+
+    fn limit(&self, why: Why) -> Limit<'a> {
+        Limit { ov: self.ov, why }
+    }
+
+    /// The longest one without links that holds `path`.
+    fn longest_plain<'b>(entries: &'b [Self], path: &Path) -> Option<&'b Self> {
+        let holding = entries.iter().filter(|e| !e.linked && e.holds(path));
+        holding.max_by_key(|entry| entry.len())
+    }
+}
+
+/// The `projects` entries that count in one project.
+#[derive(Default)]
+struct Overrides<'a> {
+    /// The one with the longest path, which replaces the global table.
+    plain: Option<&'a PluginProjectOverride>,
+    /// All count: none can hide what another one takes away.
+    limits: Vec<Limit<'a>>,
+}
+
+/// An entry that only takes permissions away.
+struct Limit<'a> {
+    ov: &'a PluginProjectOverride,
+    why: Why,
+}
+
+/// Why an entry is a [`Limit`].
+enum Why {
+    /// Its path goes through a link, to this folder.
+    Written(PathBuf),
+    /// A link in its folder led to the project.
+    Left,
+    /// It is the project's own, but a plugin's link led there.
+    ByPlugin,
+}
+
+/// Removes from `given` what `listed` doesn't have, if it is set.
+fn keep_listed<T: PartialEq>(given: &mut Vec<T>, listed: Option<&[T]>) {
+    if let Some(listed) = listed {
+        given.retain(|item| listed.contains(item));
+    }
+}
+
+/// The folder that `raw` names. Links on the way to `home` don't count as
+/// links: they are the system's.
+fn override_folder(raw: &str, home: Option<&Path>) -> ProjectRoot {
+    let path = expand_tilde(raw, home);
+    let in_home = home.and_then(|home| {
+        let below = path.strip_prefix(home).ok()?;
+        Some(ProjectRoot::new(home).real().join(below))
+    });
+    ProjectRoot::new(in_home.as_deref().unwrap_or(&path))
 }
 
 /// Expands leading `~` or `~/...` against `home`.
@@ -171,27 +324,6 @@ fn expand_tilde(raw: &str, home: Option<&Path>) -> PathBuf {
     PathBuf::from(raw)
 }
 
-/// Canonicalizes `path` when it exists on disk; otherwise resolves `.` and
-/// `..` lexically so prefix comparisons work on non-existent test paths too.
-fn normalize_path(path: &Path) -> PathBuf {
-    if let Ok(canon) = std::fs::canonicalize(path) {
-        return canon;
-    }
-    let mut out = PathBuf::new();
-    for comp in path.components() {
-        match comp {
-            Component::CurDir => {}
-            Component::ParentDir => {
-                if !matches!(
-                    out.components().next_back(),
-                    None | Some(Component::RootDir | Component::Prefix(_))
-                ) {
-                    out.pop();
-                }
-            }
-            Component::Normal(seg) if seg == OsStr::new("") => {}
-            other => out.push(other.as_os_str()),
-        }
-    }
-    out
-}
+#[cfg(all(test, unix))]
+#[path = "plugin_config_tests.rs"]
+mod tests;
