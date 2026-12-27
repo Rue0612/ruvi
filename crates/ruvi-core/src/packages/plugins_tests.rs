@@ -217,7 +217,7 @@ fn resolve_picks_the_newest_match_skips_prereleases_and_follows_the_lock() {
         url: url.clone(),
         version: Some("1.0.0".into()),
         rev: revs[0].clone(),
-        binaries: BTreeMap::new(),
+        ..LockedPlugin::default()
     };
     let kept = resolve(&with("1"), Some(&lock), false).unwrap();
     assert_eq!(kept.version.as_deref(), Some("1.0.0"));

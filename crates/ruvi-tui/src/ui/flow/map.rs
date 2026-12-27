@@ -6,6 +6,7 @@
 use crate::ui::PluginRole;
 use ruvi_core::flow::FlowNodeKind;
 use ruvi_core::flow::FlowSnapshot;
+use ruvi_core::flow::FlowStyle;
 use ruvi_core::flow::map::{
     GroupTone, MapBox, MapBoxKind, MapLayout, MapLink, MapPlacement, MapView, hidden_label,
     text_width,
@@ -19,8 +20,9 @@ use crate::ui::render::UiTheme;
 use crate::ui::sanitize::sanitize_text;
 use crate::ui::selection::SELECTION_GLYPH;
 
+use super::card_more::draw_more;
 use super::kind_color;
-use super::layers::{FlowMapHit, hit_test_filter_bar, render_filter_bar};
+use super::layers::{FlowMapHit, hit_test_filter_bar, render_filter_bar, style_color};
 
 /// Rows of the tab above the map: the title and the filter pills.
 pub const MAP_HEADER_ROWS: u16 = 1;
@@ -119,6 +121,7 @@ pub fn render_map_tab(
     for b in &map.boxes {
         draw_box(b, canvas, grid, theme);
     }
+    draw_more(map, canvas, grid, theme);
 }
 
 /// Draws minimap `map` in `area` (a corner over the code): `header` on its
@@ -213,6 +216,7 @@ fn box_styles(b: &MapBox, theme: &UiTheme) -> (Style, Style, Style) {
     } else if b.dimmed {
         base_mods.insert(CellModifiers::DIM);
     }
+    // Most nodes only explain, so theirs is gray and a color means something.
     // The line keeps the kind's color when the box is selected, so a risk
     // or a proof keeps its color while it is read.
     let line_fg = match b.kind {
@@ -222,6 +226,7 @@ fn box_styles(b: &MapBox, theme: &UiTheme) -> (Style, Style, Style) {
             GroupTone::Ok => kind_color(FlowNodeKind::Tip, theme),
             GroupTone::Risk => kind_color(FlowNodeKind::Risk, theme),
         },
+        MapBoxKind::Node(FlowNodeKind::Explain) => theme.plugin_fg(PluginRole::Muted),
         MapBoxKind::Node(kind) => kind_color(kind, theme),
     };
     let title = if b.selected {
@@ -231,7 +236,13 @@ fn box_styles(b: &MapBox, theme: &UiTheme) -> (Style, Style, Style) {
             CellModifiers::BOLD | CellModifiers::MARKED,
         )
     } else {
-        (theme.fg, bg, base_mods)
+        // Bold tells the title from the line under it.
+        let bold = if b.note.is_empty() {
+            CellModifiers::NONE
+        } else {
+            CellModifiers::BOLD
+        };
+        (theme.fg, bg, base_mods | bold)
     };
     ((line_fg, bg, base_mods), title, (theme.fg, bg, base_mods))
 }
@@ -267,8 +278,23 @@ fn draw_box(b: &MapBox, canvas: Canvas, grid: &mut CellGrid, theme: &UiTheme) {
         let count = (theme.map.group_fg, line.1, count_mods);
         let _ = put_map_text(grid, canvas, (end, b.y), &hidden_label(hidden), count);
     }
+    let mut at = text_x;
+    for span in &b.note {
+        let fg = match span.style {
+            FlowStyle::Default => body.0,
+            style => style_color(style, theme),
+        };
+        at = put_map_text(
+            grid,
+            canvas,
+            (at, b.y + 1),
+            &span.text,
+            (fg, body.1, body.2),
+        );
+    }
+    let first = b.y + 1 + usize::from(!b.note.is_empty());
     for (i, text) in b.body.iter().enumerate() {
-        let _ = put_map_text(grid, canvas, (text_x, b.y + 1 + i), text, body);
+        let _ = put_map_text(grid, canvas, (text_x, first + i), text, body);
     }
 }
 

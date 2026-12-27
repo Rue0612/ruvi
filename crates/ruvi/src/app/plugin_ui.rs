@@ -42,6 +42,9 @@ pub(crate) fn key(
         editor,
         modal,
     ) {
+        if let Some(problem) = externals.plugin_ui_mut().take_image_notice() {
+            modal.set_status_message(Some(problem));
+        }
         if let Some(message) = super::pending::open_if_asked(editor, services) {
             modal.set_status_message(Some(message));
         }
@@ -300,6 +303,21 @@ pub(crate) fn render_docked(
         let theme = theme.for_plugin(&input.plugin);
         docked_status::render(&input.status, statusline, end, grid, &theme);
     }
+}
+
+/// Says that a review arrived, and takes that message back once the user is
+/// looking at the review. Returns whether the message changed.
+pub(crate) fn announce(ui: &mut PluginUi, editor: &EditorState, modal: &mut ModalEngine) -> bool {
+    let arrived = ui.take_announcement();
+    let changed = arrived.is_some();
+    if changed {
+        modal.set_status_message(arrived);
+    }
+    let seen = ui.is_seen(modal.status_message(), editor);
+    if seen {
+        modal.set_status_message(None);
+    }
+    changed || seen
 }
 
 #[cfg(test)]

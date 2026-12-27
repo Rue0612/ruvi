@@ -158,6 +158,7 @@ fn audited_chrome_text_pairs(theme: &UiTheme) -> Vec<(&'static str, Color, Color
         ),
         ("fg on map.node_bg", t.fg, t.map.node_bg),
         ("fg on map.selected_bg", t.fg, t.map.selected_bg),
+        ("indent_scope_fg on bg", t.indent_scope_fg, t.bg),
         ("map.group_fg on map.node_bg", t.map.group_fg, t.map.node_bg),
         ("fg on dialog_selected_bg", t.fg, t.dialog_selected_bg),
         (
@@ -265,15 +266,18 @@ fn audited_syntax_pairs(theme: &UiTheme) -> Vec<(&'static str, Color, Color)> {
 fn audited_nontext_pairs(theme: &UiTheme) -> Vec<(&'static str, Color, Color)> {
     let t = theme;
     let chat_selected = t.chat_selected_bg();
+    let (scope, map) = (t.indent_scope_fg, &t.map);
     vec![
         ("divider_fg on bg", t.divider_fg, t.bg),
         ("indent_guide_fg on bg", t.indent_guide_fg, t.bg),
-        ("indent_scope_fg on bg", t.indent_scope_fg, t.bg),
+        ("indent_scope_fg on bg", scope, t.bg),
+        ("indent_scope_fg on map.node_bg", scope, map.node_bg),
+        ("indent_scope_fg on map.selected_bg", scope, map.selected_bg),
         ("whitespace_fg on bg", t.whitespace_fg, t.bg),
         ("tilde_fg on bg", t.tilde_fg, t.bg),
-        ("map.link_fg on bg", t.map.link_fg, t.bg),
-        ("map.link_fg on float_bg", t.map.link_fg, t.float_bg),
-        ("map.selected_bg on bg", t.map.selected_bg, t.bg),
+        ("map.link_fg on bg", map.link_fg, t.bg),
+        ("map.link_fg on float_bg", map.link_fg, t.float_bg),
+        ("map.selected_bg on bg", map.selected_bg, t.bg),
         ("visual_bg on bg", t.visual_bg, t.bg),
         (
             "dialog_selected_bg on float_bg",
@@ -348,31 +352,23 @@ fn a_selected_state_differs_from_the_state_around_it() {
 #[test]
 fn catppuccin_mocha_flow_map_meets_wcag_aa_contrast() {
     const CATPPUCCIN_BASE: Color = Color::Rgb(30, 30, 46); // Base #1E1E2E
-    let theme = UiTheme::catppuccin_mocha_transparent();
+    let t = UiTheme::catppuccin_mocha_transparent();
+    let (scope, map, sel) = (t.indent_scope_fg, &t.map, t.dialog_selected_bg);
     let text_pairs = [
-        (
-            "map.selected_fg on map.selected_bg",
-            theme.map.selected_fg,
-            theme.map.selected_bg,
-        ),
-        ("fg on map.node_bg", theme.fg, theme.map.node_bg),
-        ("fg on map.selected_bg", theme.fg, theme.map.selected_bg),
-        (
-            "fg on dialog_selected_bg",
-            theme.fg,
-            theme.dialog_selected_bg,
-        ),
-        (
-            "dialog_key_fg on dialog_selected_bg",
-            theme.dialog_key_fg,
-            theme.dialog_selected_bg,
-        ),
+        ("map.selected_fg on sel", map.selected_fg, map.selected_bg),
+        ("fg on map.node_bg", t.fg, map.node_bg),
+        ("fg on map.selected_bg", t.fg, map.selected_bg),
+        ("indent_scope_fg on base", scope, CATPPUCCIN_BASE),
+        ("fg on dialog_selected_bg", t.fg, sel),
+        ("dialog_key_fg on dialog_selected_bg", t.dialog_key_fg, sel),
     ];
     assert_min_contrast("catppuccin-mocha flow text", &text_pairs, WCAG_AA_TEXT);
 
     let nontext_pairs = [
-        ("map.link_fg on base", theme.map.link_fg, CATPPUCCIN_BASE),
-        ("map.link_fg on float_bg", theme.map.link_fg, theme.float_bg),
+        ("map.link_fg on base", map.link_fg, CATPPUCCIN_BASE),
+        ("map.link_fg on float_bg", map.link_fg, t.float_bg),
+        ("indent_scope_fg on map.node_bg", scope, map.node_bg),
+        ("indent_scope_fg on map.selected_bg", scope, map.selected_bg),
     ];
     assert_min_contrast(
         "catppuccin-mocha flow non-text",
@@ -473,27 +469,20 @@ fn context_menu_meets_wcag_aa_contrast() {
         ),
         ("high-contrast", opaque_high_contrast(), HIGH_CONTRAST_BASE),
     ] {
+        let sel = t.dialog_selected_bg;
         let text = [
             ("float_title_fg on float_bg", t.float_title_fg, t.float_bg),
             ("float_fg on float_bg", t.float_fg, t.float_bg),
-            ("float_fg on sel", t.float_fg, t.dialog_selected_bg),
+            ("float_fg on sel", t.float_fg, sel),
             ("dialog_key_fg on float_bg", t.dialog_key_fg, t.float_bg),
-            (
-                "dialog_key_fg on sel",
-                t.dialog_key_fg,
-                t.dialog_selected_bg,
-            ),
+            ("dialog_key_fg on sel", t.dialog_key_fg, sel),
         ];
         assert_min_contrast(name, &text, WCAG_AA_TEXT);
         let nontext = [
             ("float_border_fg on float_bg", t.float_border_fg, t.float_bg),
-            (
-                "float_border_fg on sel",
-                t.float_border_fg,
-                t.dialog_selected_bg,
-            ),
+            ("float_border_fg on sel", t.float_border_fg, sel),
             ("float_border_fg on base", t.float_border_fg, base),
-            ("marker on sel", t.dialog_key_fg, t.dialog_selected_bg),
+            ("marker on sel", t.dialog_key_fg, sel),
         ];
         assert_min_contrast(name, &nontext, WCAG_AA_NON_TEXT);
     }
