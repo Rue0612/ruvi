@@ -136,7 +136,11 @@ fn a_project_that_holds_the_config_is_read_only_for_plugins() {
 fn what_ruvi_installed_is_read_only_for_plugins() {
     let tmp = tempfile::tempdir().unwrap();
     let data = tmp.path().join("share/ruvi");
-    let paths = XdgPaths::from_dirs(tmp.path().join("config"), data.clone(), "/no-state".into());
+    let paths = XdgPaths::from_dirs(
+        tmp.path().join("config"),
+        data.clone(),
+        tmp.path().join("state/ruvi"),
+    );
     let writes = |root: &Path| {
         let asked = [Capability::ProjectWrite];
         let mut grants = Grants::resolve(&asked, &asked);
@@ -150,6 +154,7 @@ fn what_ruvi_installed_is_read_only_for_plugins() {
     ] {
         std::fs::create_dir_all(data.join(inside)).unwrap();
     }
+    std::fs::create_dir_all(tmp.path().join("state/ruvi")).unwrap();
     std::os::unix::fs::symlink(data.join("plugin-services"), tmp.path().join("link")).unwrap();
 
     assert!(!writes(&tmp.path().join("share")));
@@ -159,6 +164,9 @@ fn what_ruvi_installed_is_read_only_for_plugins() {
     assert!(!writes(&data.join("plugins/demo/source")));
     assert!(!writes(&tmp.path().join("link/demo")));
     assert!(writes(&data.join("plugin-data/demo/worktrees/fix")));
+    // The logs are there: a link in their place would point Ruvi elsewhere.
+    assert!(!writes(&tmp.path().join("state")));
+    assert!(!writes(&tmp.path().join("state/ruvi")));
 
     // The data folder can be a link, and hold no service yet.
     std::fs::remove_dir_all(data.join("plugin-services")).unwrap();

@@ -88,7 +88,14 @@ impl Services {
         let end = Instant::now() + self.limits.answer;
         loop {
             let ended = child.try_wait().map_err(|err| err.to_string())?;
-            if self.answers(plugin, service)? {
+            let answers = match self.answers(plugin, service) {
+                Ok(answers) => answers,
+                Err(err) => {
+                    kill(child);
+                    return Err(err);
+                }
+            };
+            if answers {
                 // One that ended found another at work, started by hand.
                 return Ok(if ended.is_some() {
                     ServiceState::Running

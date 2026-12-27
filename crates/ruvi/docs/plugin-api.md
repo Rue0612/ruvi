@@ -141,7 +141,7 @@ The plugin calls `service/start` each time it needs the service. The call has no
 - Its errors go to `~/.local/state/ruvi/<plugin>-service.log`, emptied at each start. When a start fails, Ruvi shows the last line and where the log is, so the plugin doesn't have to.
 - An update doesn't interrupt it: `updatePending` is `true` until the plugin has it restarted.
 - It should end by itself when no Ruvi uses it and its work is done. The next call starts it again.
-- Removing the plugin runs `stop` first. If that fails, nothing is deleted. The plugin's data stays.
+- Removing the plugin runs `stop` first, if Ruvi ever started the service or it listens. It must not count on the socket, which the plugin can delete. If that fails and it still runs, nothing is deleted. The plugin's data stays.
 
 ## Running plugins
 
@@ -204,7 +204,7 @@ It can never gain privileges, read other processes' environment or write core du
 - `git-write` is for `git --git-dir=<root>/.git worktree add <dataDir>/<name>`, commits there, and `git worktree lock`, `unlock` and `remove`. It can't plant hooks or change the config, but it can create and move branches: review before you merge. It can't delete a branch or run `git gc`. Don't run Git yourself inside a plugin's worktree, because the plugin controls its config.
 - A shell script that calls other programs needs `exec`.
 - Your home folder, or one above it, is never the project, even with a `.git` in it.
-- In a project that holds your `config.toml`, such as your dotfiles, `project-write` only reads: a plugin that changed the file would give itself permissions. The same goes for a project that holds, or is in, the folders of the plugins and services Ruvi installed.
+- In a project that holds your `config.toml`, such as your dotfiles, `project-write` only reads: a plugin that changed the file would give itself permissions. The same goes for a project that holds, or is in, the folders of Ruvi's logs and of the plugins and services it installed.
 - `cargo` in a plugin doesn't get your `~/.cargo/config.toml`: with bubblewrap it uses its defaults, without it it stops with "Permission denied" if the file exists. Use the project's `.cargo/config.toml`.
 
 ### Sites on the internet (`plugin-sites`)

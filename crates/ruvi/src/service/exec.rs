@@ -5,6 +5,7 @@
 //! its own does this to keep the editor free of `unsafe` `pre_exec` hooks.
 
 use std::ffi::OsString;
+use std::path::Path;
 
 /// First argument that selects this mode.
 pub const SERVICE_EXEC_FLAG: &str = "--service-exec";
@@ -13,10 +14,17 @@ pub const SERVICE_FAILURE_EXIT: i32 = 125;
 
 /// Becomes the program that `args` name. Returns only on failure, with the
 /// exit code.
+///
+/// Only a full path runs, which is what Ruvi passes. In a hostile project
+/// `ruvi *` can put file names here, and those are never full paths.
 pub fn run(args: impl IntoIterator<Item = OsString>) -> i32 {
     let mut args = args.into_iter();
     let program = args.next().unwrap_or_default();
-    let err = become_service(&program, args);
+    let err = if Path::new(&program).is_absolute() {
+        become_service(&program, args)
+    } else {
+        std::io::Error::other("not a full path")
+    };
     eprintln!("cannot run {}: {err}", program.to_string_lossy());
     SERVICE_FAILURE_EXIT
 }

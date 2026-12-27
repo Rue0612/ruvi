@@ -88,6 +88,12 @@ fn probe() {
             std::process::exit(3);
         }
         (_, "silent") => live(dir),
+        // Nobody can tell whether something listens on such a link.
+        (_, "links") => {
+            let _ = fs::remove_file(dir.join("daemon.sock"));
+            std::os::unix::fs::symlink("daemon.sock", dir.join("daemon.sock")).unwrap();
+            live(dir);
+        }
         _ => {
             let _ = fs::remove_file(dir.join("daemon.sock"));
             let _socket = UnixListener::bind(dir.join("daemon.sock")).unwrap();
@@ -192,6 +198,14 @@ impl Rig {
             .collect()
     }
 
+    /// Whether the process that ran last is still there.
+    fn last_run_lives(&self) -> bool {
+        let runs = fs::read_to_string(self.data().join("runs")).unwrap();
+        let pid = runs.trim().split(' ').next_back().unwrap().parse().unwrap();
+        let pid = rustix::process::Pid::from_raw(pid).unwrap();
+        rustix::process::test_kill_process(pid).is_ok()
+    }
+
     fn remove(&self) -> Outcome {
         let dirs = crate::packages::dirs(&self.services.paths);
         let (grammars, servers) = (Catalog::default(), ServerCatalog::default());
@@ -220,6 +234,9 @@ macro_rules! need_sockets {
         }
     };
 }
+
+#[path = "remove_tests.rs"]
+mod removal;
 
 #[test]
 fn nothing_starts_before_the_user_said_yes() {
@@ -346,10 +363,16 @@ fn a_service_that_never_answers_is_ended() {
     rig.allow();
     let message = rig.start().unwrap_err();
     assert!(message.contains("did not answer"), "{message}");
-    let runs = fs::read_to_string(rig.data().join("runs")).unwrap();
-    let pid = runs.trim().split(' ').next_back().unwrap().parse().unwrap();
-    let pid = rustix::process::Pid::from_raw(pid).unwrap();
-    assert!(rustix::process::test_kill_process(pid).is_err(), "it lives");
+    assert!(!rig.last_run_lives());
+}
+
+#[test]
+fn a_service_whose_socket_cannot_be_reached_is_ended() {
+    let rig = Rig::new("links");
+    rig.allow();
+    let message = rig.start().unwrap_err();
+    assert!(message.contains("cannot reach"), "{message}");
+    assert!(!rig.last_run_lives());
 }
 
 #[test]
@@ -411,49 +434,4 @@ fn an_update_is_pending_until_the_new_version_runs() {
     }
     fs::remove_file(rig.data().join("quit")).unwrap();
     assert_eq!(rig.state(), (ServiceState::Started, false));
-}
-
-#[test]
-fn removing_stops_the_service_and_forgets_the_yes() {
-    need_sockets!();
-    let rig = Rig::new("listens");
-    rig.allow();
-    rig.state();
-    assert_eq!(rig.remove(), Outcome::Removed);
-    assert_eq!(rig.runs(), ["serve", "stop"]);
-    assert!(!rig.is_installed());
-    assert!(!rig.services.is_allowed(PLUGIN, URL));
-    assert!(rig.data().is_dir(), "the plugin's data stays");
-}
-
-#[test]
-fn a_stop_that_fails_keeps_everything() {
-    need_sockets!();
-    let rig = Rig::new("stuck");
-    rig.allow();
-    rig.state();
-    let Outcome::Failed(error) = rig.remove() else {
-        panic!("it must fail");
-    };
-    let message = error.to_string();
-    assert!(message.contains("two agents are busy"), "{message}");
-    assert!(rig.is_installed());
-    assert!(rig.services.is_allowed(PLUGIN, URL));
-}
-
-#[test]
-fn removing_runs_nothing_the_user_never_allowed() {
-    need_sockets!();
-    let rig = Rig::new("listens");
-    let _by_hand = UnixListener::bind(rig.data().join("daemon.sock")).unwrap();
-    assert_eq!(rig.remove(), Outcome::Removed);
-    assert_eq!(rig.runs(), [""; 0]);
-}
-
-#[test]
-fn a_service_that_does_not_run_is_not_stopped() {
-    let rig = Rig::new("stuck");
-    rig.allow();
-    assert_eq!(rig.remove(), Outcome::Removed);
-    assert_eq!(rig.runs(), [""; 0]);
 }

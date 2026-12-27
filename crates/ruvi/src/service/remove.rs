@@ -5,7 +5,7 @@ use std::time::Instant;
 use ruvi_core::packages::PackageError;
 use ruvi_core::packages::manager::{Change, Kind, Manager, Outcome, Report};
 use ruvi_core::packages::plugins::PluginSpec;
-use ruvi_core::packages::services::installed;
+use ruvi_core::packages::services::{Service, installed};
 
 use super::Services;
 use super::launch::{kill, program_name, wait};
@@ -69,17 +69,38 @@ impl Services {
             .then(|| format!(" Its data stays in {}", data.display()))
     }
 
-    /// Ends the service of `plugin`, when it runs and Ruvi may run it.
+    /// Ends the service of `plugin`, if it may run and Ruvi may end it.
     fn stop(&self, plugin: &str, env: &[String]) -> Result<(), String> {
         // Without its files there is nothing that could end it, and a broken
         // plugin must stay removable.
         let Ok(Some(service)) = installed(&self.paths.plugins_dir(), plugin) else {
             return Ok(());
         };
-        // Without a yes Ruvi never started it, and doesn't run it now.
-        if !self.is_allowed(plugin, &service.url) || !self.answers(plugin, &service)? {
+        // The socket alone doesn't tell whether it runs: the plugin can write
+        // its directory, and delete or replace it.
+        let started = self.started_file(plugin).exists();
+        if !started && self.answers(plugin, &service) != Ok(true) {
             return Ok(());
         }
+        // Nothing of a repository without a yes runs, its stop command neither.
+        if !self.is_allowed(plugin, &service.url) {
+            return if started && self.answers(plugin, &service)? {
+                Err(
+                    "it was started from another repository; end it, then remove the plugin again"
+                        .to_owned(),
+                )
+            } else {
+                Ok(())
+            };
+        }
+        match self.run_stop(plugin, &service, env) {
+            // It had ended by itself.
+            Err(_) if self.answers(plugin, &service) == Ok(false) => Ok(()),
+            result => result,
+        }
+    }
+
+    fn run_stop(&self, plugin: &str, service: &Service, env: &[String]) -> Result<(), String> {
         let mut child = self.spawn(plugin, &service.stop, env)?;
         let name = program_name(&service.stop);
         let ended = wait(&mut child, Instant::now() + self.limits.stop);

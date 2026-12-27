@@ -2,6 +2,7 @@
 #![cfg(unix)]
 
 use std::io::{BufRead as _, BufReader};
+use std::os::unix::fs::PermissionsExt as _;
 use std::process::{Command, Stdio};
 
 use rustix::process::{Pid, getsid};
@@ -44,4 +45,26 @@ fn a_program_that_cannot_run_is_named() {
     assert_eq!(output.status.code(), Some(FAILURE));
     let said = String::from_utf8_lossy(&output.stderr);
     assert!(said.starts_with("cannot run /no/such/program: "), "{said}");
+}
+
+/// Why: `ruvi *` in a hostile project, with files called `--service-exec`,
+/// `sh` and `x.sh`, must not run `x.sh`.
+#[test]
+fn file_names_never_run_a_program() {
+    let project = tempfile::tempdir().unwrap();
+    let ran = project.path().join("ran");
+    let script = format!("#!/bin/sh\n: > '{}'\n", ran.display());
+    let path = project.path().join("x.sh");
+    std::fs::write(&path, script).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    for files in [&["sh", "x.sh"][..], &["./x.sh"]] {
+        let output = Command::new(RUVI)
+            .arg(FLAG)
+            .args(files)
+            .current_dir(project.path())
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(FAILURE), "{files:?}");
+        assert!(!ran.exists(), "{files:?}");
+    }
 }

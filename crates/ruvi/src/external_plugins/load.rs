@@ -210,8 +210,9 @@ impl Externals {
 /// Turns `project-write` into `project-read` when the project at `root` holds
 /// files that decide what plugins may do: a plugin that could write
 /// `config.toml` would give itself permissions and sites, and one that could
-/// write a service would run anything outside its sandbox. Returns what the
-/// project holds.
+/// write a service would run anything outside its sandbox. Ruvi writes its
+/// logs outside the sandbox too, so a link in their place would point it to
+/// another file. Returns what the project holds.
 fn keep_own_files_read_only(
     grants: &mut Grants,
     paths: &XdgPaths,
@@ -229,6 +230,8 @@ fn keep_own_files_read_only(
         .any(|dir| holds(root, dir) || is_in(root, dir))
     {
         "programs that Ruvi installed"
+    } else if holds(root, &paths.log_file()) || is_in(root, &paths.state_dir) {
+        "Ruvi's logs"
     } else {
         return None;
     };
