@@ -40,6 +40,8 @@ pub(crate) const PENDING: &str = "chat.pending";
 pub(crate) const NEXT_PENDING: &str = "chat.next_pending";
 /// Shows the chat's card on its plugin's map.
 pub(crate) const MAP: &str = "chat.map";
+/// Goes to the map of the chat's plugin.
+pub(crate) const OPEN_MAP: &str = "chat.open_map";
 /// Scrolls one line down.
 pub(crate) const SCROLL_DOWN: &str = "chat.scroll_down";
 /// Scrolls one line up.
@@ -70,6 +72,7 @@ pub(crate) const KEYS: &[DefaultBinding] = &[
     key("p", PENDING, "What waits for you"),
     key("<C-n>", NEXT_PENDING, "Next thing that waits for you"),
     key("-", MAP, "Show the chat on the map"),
+    key("m", OPEN_MAP, "Go to the map; m there comes back"),
     key("j", NEXT_MESSAGE, "Next message"),
     key("<Down>", NEXT_MESSAGE, "Next message"),
     key("k", PREV_MESSAGE, "Previous message"),
@@ -134,6 +137,7 @@ impl PluginUi {
                 let shown = self.chats.show_on_map(editor);
                 return (!shown).then(|| NOT_ON_MAP.to_owned());
             }
+            OPEN_MAP => self.chats.ask_for_map(editor),
             _ => {}
         }
         let step = match id {
