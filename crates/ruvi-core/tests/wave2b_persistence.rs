@@ -1,9 +1,11 @@
 #![forbid(unsafe_code)]
 //! Integration and contract tests for Wave 2B `T2.3` (`ruvi_core::persistence`).
 
+#[cfg(target_os = "linux")]
 #[path = "../../test-support/needs.rs"]
 mod needs;
 
+#[cfg(target_os = "linux")]
 use needs::Need;
 use std::fs;
 use std::path::{Path, PathBuf};
