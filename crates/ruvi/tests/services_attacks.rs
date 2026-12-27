@@ -180,7 +180,7 @@ fn a_program_outside_the_sandboxes_is_not_heard() {
     assert!(heard.is_empty(), "{heard:?}");
 
     let inside = user.sockets("ruvi.sock").remove(0);
-    let said = sandbox(&inside, "echo ran");
+    let said = sandbox(&inside, "echo ran", None);
     assert!(
         !said.as_ref().is_ok_and(|said| said.contains("ran")),
         "{said:?}"

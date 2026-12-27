@@ -25,7 +25,6 @@ Accepted, 2026-12-27. Completes 0067 and 0069. Amends 0015 and 0066.
 - A plugin in a window without bubblewrap can hand the open folder of any service's `client.sock` to a partner in a sandbox, which then connects to that service. Such a plugin already reaches the sockets of the user's desktop (0009), which can do more.
 - A sandbox can wait for the lock on Ruvi's copy and get it once Ruvi is killed. Another sandbox that was just starting then goes on, still confined.
 - A service's log has no size limit until its next start.
-- Services have no internet yet.
 - A `config.toml` copied from somebody else, or a plugin whose `url` changes under its section, starts that service with no question.
 - A home folder on a network file system without `flock` has no services.
 

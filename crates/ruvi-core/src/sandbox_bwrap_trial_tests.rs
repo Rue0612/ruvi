@@ -4,12 +4,17 @@ use std::os::unix::fs::PermissionsExt;
 
 use super::*;
 
-/// A program that takes bubblewrap's place.
+/// A program that takes bubblewrap's place. Another process writes it: a
+/// program that this one has open for writing can't run, and a test that starts
+/// something at that moment passes the open file on.
 fn stand_in(script: &str) -> (tempfile::TempDir, std::path::PathBuf) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("bwrap");
-    std::fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let text = dir.path().join("script");
+    std::fs::write(&text, format!("#!/bin/sh\n{script}\n")).unwrap();
+    std::fs::set_permissions(&text, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let copied = Command::new("cp").arg(&text).arg(&path).status().unwrap();
+    assert!(copied.success());
     (dir, path)
 }
 

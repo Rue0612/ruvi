@@ -4,19 +4,20 @@
 
 use std::fmt::Write as _;
 use std::io::{BufRead as _, BufReader, ErrorKind, Read as _, Write as _, pipe};
-use std::net::Shutdown;
-use std::os::fd::{AsFd as _, OwnedFd};
+use std::net::{Shutdown, TcpStream};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
-use std::time::{Duration, Instant};
+use std::process::Command;
+use std::sync::Mutex;
+use std::time::Duration;
 
 use ruvi_core::sandbox::{BUBBLEWRAP_PROGRAM, ServiceBubblewrap, find_system_program};
 use ruvi_plugin_sdk::services::{
-    Files, Lines, SERVICES_ENV, Sandbox, SandboxRequest, ServiceEvent, ServiceRequest, Wait,
-    send_line,
+    Files, Lines, SERVICES_ENV, Sandbox, SandboxRequest, ServiceRequest, SignInListen, SignInPort,
+    Wait, send_line,
 };
 
+pub use super::talk::Talk;
 use super::{User, WAIT_LIMIT, hi, read_line};
 use crate::needs::{Need, available};
 
@@ -26,8 +27,6 @@ pub const URL: &str = "https://example.com/demo";
 const GRANTED: &str = r#""project-read", "exec", "listen-local""#;
 /// Before what the service does ([`run_probe`]), among its arguments.
 const PROBE_MARK: &str = "does=";
-/// Before the socket that a plugin connects to ([`connect_as_plugin`]).
-const PLUGIN_MARK: &str = "connects=";
 
 const MANIFEST: &str = r#"
 [plugin]
@@ -37,6 +36,12 @@ protocol = 1
 
 [run]
 command = ["bin/demo"]
+
+[permissions]
+sites = ["mine.invalid"]
+
+[sidecars]
+config = "agents"
 
 [service]
 command = ["demod", "probe", "--exact", "--nocapture", "does=DOES"]
@@ -215,83 +220,6 @@ fn bytes(text: &str) -> Vec<u8> {
     text.as_bytes().to_vec()
 }
 
-/// A connection to the service: one line each way, as often as one likes.
-pub struct Talk {
-    stream: BufReader<UnixStream>,
-    plugin: Child,
-    /// The plugin ends when it closes.
-    _held: Lines,
-}
-
-impl Talk {
-    /// Ruvi takes only plugins in bubblewrap, so one connects there and hands
-    /// the connection over ([`connect_as_plugin`]).
-    pub fn to(socket: &Path) -> Self {
-        Self::try_to(socket).expect("the plugin connects")
-    }
-
-    /// `None` when nobody listens at `socket`.
-    pub fn try_to(socket: &Path) -> Option<Self> {
-        let (ours, its) = UnixStream::pair().unwrap();
-        let plugin = Command::new(BUBBLEWRAP_PROGRAM)
-            .args(["--unshare-all", "--die-with-parent", "--bind", "/", "/"])
-            .arg(std::env::current_exe().unwrap())
-            .args(["probe", "--exact", "--nocapture"])
-            .arg(format!("{PLUGIN_MARK}{}", socket.display()))
-            .stdin(OwnedFd::from(its))
-            .stdout(Stdio::null())
-            .spawn()
-            .unwrap();
-        let mut held = Lines::new(ours.try_clone().unwrap());
-        let end = Instant::now() + WAIT_LIMIT;
-        let told = held.next(Wait::Until(end)).unwrap();
-        let connected = told.map(|mut line| UnixStream::from(line.descriptors.remove(0)));
-        // It is ended also when it could not connect.
-        let mut talk = Self {
-            stream: BufReader::new(ours),
-            plugin,
-            _held: held,
-        };
-        let stream = connected?;
-        stream.set_read_timeout(Some(WAIT_LIMIT)).unwrap();
-        talk.stream = BufReader::new(stream);
-        Some(talk)
-    }
-
-    /// What the service says about `what`: see [`obey`].
-    pub fn say(&mut self, what: &str) -> String {
-        // The answer shows it when nobody hears this.
-        let _ = writeln!(self.stream.get_mut(), "{what}");
-        self.read()
-    }
-
-    /// The next answer. Empty when the service closed the connection.
-    pub fn read(&mut self) -> String {
-        let mut line = String::new();
-        let _ = self.stream.read_line(&mut line);
-        line.trim_end().to_owned()
-    }
-}
-
-impl Drop for Talk {
-    fn drop(&mut self) {
-        let _ = self.plugin.kill();
-        let _ = self.plugin.wait();
-    }
-}
-
-/// Connects to `socket`, gives the connection to the test at stdin, and stays
-/// until the test ends it: Ruvi looks at who connected.
-fn connect_as_plugin(socket: &str) -> ! {
-    let test = std::io::stdin().as_fd().try_clone_to_owned().unwrap();
-    let test = UnixStream::from(test);
-    let stream = UnixStream::connect(socket).unwrap();
-    send_line(&test, &ServiceEvent::Connection, &[stream.as_fd()]).unwrap();
-    drop(stream);
-    let _ = (&test).read(&mut [0]);
-    std::process::exit(0);
-}
-
 /// How many processes of this machine have `mark` in their arguments.
 pub fn processes_with(mark: &str) -> usize {
     let entries = std::fs::read_dir("/proc").expect("/proc").flatten();
@@ -310,11 +238,7 @@ pub fn processes_with(mark: &str) -> usize {
 /// - `leaves`: as `works`, with a process that outlives it by a bit.
 pub fn run_probe() {
     let mut args = std::env::args();
-    if let Some(socket) =
-        std::env::args().find_map(|arg| arg.strip_prefix(PLUGIN_MARK).map(str::to_owned))
-    {
-        connect_as_plugin(&socket);
-    }
+    super::talk::connect_if_plugin();
     let Some(does) = args.find_map(|arg| arg.strip_prefix(PROBE_MARK).map(str::to_owned)) else {
         return;
     };
@@ -385,7 +309,21 @@ fn obey(said: &str) -> String {
                     String::from_utf8_lossy(&out.stdout)
                 )
             }),
-        "sandbox" => sandbox(Path::new(&std::env::var_os(SERVICES_ENV).unwrap()), arg),
+        "sandbox" => sandbox(&own_ruvi(), arg, None),
+        // A smaller sandbox that has `arg` too.
+        "show" => sandbox(&own_ruvi(), &format!("ls {arg}"), Some(arg)),
+        "dial" => TcpStream::connect(arg).map(|_| "connected".to_owned()),
+        "site" => ask_proxy(arg),
+        "sign-in" => Ok(sign_in(arg)),
+        "answer" => {
+            let mut port = SIGN_IN.lock().unwrap();
+            let end = std::time::Instant::now() + WAIT_LIMIT;
+            port.as_mut().unwrap().next(Wait::Until(end))
+        }
+        "sign-out" => {
+            *SIGN_IN.lock().unwrap() = None;
+            Ok("closed".to_owned())
+        }
         // Asks for the windows once more. Ruvi must hang up.
         "take" => {
             let mut again = ask_ruvi(&ServiceRequest::TakeConnections);
@@ -414,16 +352,56 @@ fn obey(said: &str) -> String {
     result.unwrap_or_else(|err| format!("failed: {err}"))
 }
 
-/// Runs the shell command `script` in a smaller sandbox, which Ruvi makes when
-/// asked at the socket `ruvi`.
-pub fn sandbox(ruvi: &Path, script: &str) -> std::io::Result<String> {
+/// The sign-in port that the service has open.
+static SIGN_IN: Mutex<Option<SignInPort>> = Mutex::new(None);
+
+/// Opens a sign-in port, from its number and its path.
+fn sign_in(arg: &str) -> String {
+    let ruvi = std::env::var_os(SERVICES_ENV).expect("a way to Ruvi");
+    let (port, path) = arg.split_once(' ').unwrap();
+    let asked = SignInListen {
+        port: port.parse().unwrap(),
+        path: path.to_owned(),
+    };
+    match SignInPort::open(Path::new(&ruvi), asked) {
+        Ok(port) => {
+            *SIGN_IN.lock().unwrap() = Some(port);
+            "listening".to_owned()
+        }
+        Err(err) => err.to_string(),
+    }
+}
+
+/// The status that the proxy of `HTTPS_PROXY` answers for `target`.
+fn ask_proxy(target: &str) -> std::io::Result<String> {
+    let Ok(proxy) = std::env::var("HTTPS_PROXY") else {
+        return Ok("no proxy".to_owned());
+    };
+    let mut stream = TcpStream::connect(proxy.trim_start_matches("http://"))?;
+    write!(stream, "CONNECT {target} HTTP/1.1\r\n\r\n")?;
+    let mut status = String::new();
+    BufReader::new(stream).read_line(&mut status)?;
+    Ok(status.split(' ').nth(1).unwrap_or_default().to_owned())
+}
+
+/// The socket that Ruvi gave this service.
+fn own_ruvi() -> PathBuf {
+    std::env::var_os(SERVICES_ENV)
+        .expect("a way to Ruvi")
+        .into()
+}
+
+/// Runs the shell command `script` in a smaller sandbox, with `more` to read,
+/// which Ruvi makes when asked at the socket `ruvi`.
+pub fn sandbox(ruvi: &Path, script: &str, more: Option<&str>) -> std::io::Result<String> {
     let system: Vec<PathBuf> = ["/usr", "/bin", "/lib", "/lib64"].map(PathBuf::from).into();
     let request = SandboxRequest {
         program: "/bin/sh".to_owned(),
         args: vec!["-c".to_owned(), script.to_owned()],
         env: [("PATH".to_owned(), "/usr/bin:/bin".to_owned())].into(),
         working_dir: "/".into(),
-        read: system.clone(),
+        read: system.iter().cloned().chain(more.map(Into::into)).collect(),
+        loopback: true,
         execute: system,
         write: vec!["/dev/null".into()],
         ..SandboxRequest::default()

@@ -19,8 +19,10 @@ use ruvi_core::sandbox::{
 use ruvi_plugin_sdk::services::SERVICES_ENV;
 use ruvi_protocols::plugin::{ServiceStartResult, ServiceState};
 use ruvi_protocols::service_sandbox::SandboxBroker;
+use ruvi_protocols::sign_in_port::SignInPorts;
 
 use super::Env;
+use super::internet::Internet;
 use super::request::{Reply, Request, StartParams, send};
 use super::server::note;
 use super::table::{Claim, Slot, Table};
@@ -136,7 +138,7 @@ impl Answers {
         let start = Start {
             sockets: self.sockets.clone(),
             program: self.program.clone(),
-            logs: self.paths.state_dir.clone(),
+            paths: self.paths.clone(),
             limits: self.limits,
         };
         // If the disk hangs, the slot goes free with this thread.
@@ -180,7 +182,7 @@ impl Answers {
 struct Start {
     sockets: PathBuf,
     program: PathBuf,
-    logs: PathBuf,
+    paths: XdgPaths,
     limits: WorkLimits,
 }
 
@@ -210,6 +212,12 @@ impl Start {
         // The service's own socket, and not the one of the windows.
         policy.show(&never[1]).map_err(refused)?;
         let grants = ServiceGrants::new(&policy, &never).map_err(refused)?;
+        let internet = Internet::open(found, &never[1], &self.paths)
+            .map_err(|err| format!("cannot open the way to its sites: {err}"))?;
+        policy.site_filter = internet.as_ref().map(|way| way.socket().to_path_buf());
+        let live = internet.as_ref().map(Internet::sites).unwrap_or_default();
+        let sign_ins = SignInPorts::new(found.access.sign_in, live)
+            .map_err(|err| format!("cannot answer its requests: {err}"))?;
 
         let launcher = SandboxLauncher {
             trampoline: self.program.clone(),
@@ -231,9 +239,10 @@ impl Start {
         let trampoline = Trampoline::open(&self.program).map_err(|err| err.to_string())?;
         let broker = SandboxBroker::new(bubblewrap, trampoline, grants)
             .map_err(|err| format!("cannot answer its requests: {err}"))?;
-        let log = self
-            .logs
-            .join(format!("{}-{}-service.log", slot.plugin(), folders.key()));
+        let log =
+            self.paths
+                .state_dir
+                .join(format!("{}-{}-service.log", slot.plugin(), folders.key()));
         let written = write_secure_file(&log, b"")
             .and_then(|()| File::options().append(true).open(&log))
             .map_err(|err| format!("cannot write {}: {err}", log.display()))?;
@@ -243,6 +252,8 @@ impl Start {
             log: written,
             sockets,
             broker,
+            sign_ins: Arc::new(sign_ins),
+            internet,
             slot,
             ends,
             limits: self.limits,

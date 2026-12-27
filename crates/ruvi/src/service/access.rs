@@ -1,6 +1,8 @@
 //! What a service is and may do in one project, from the user's files alone:
 //! `config.toml` and the installed manifest.
 
+#[cfg(target_os = "linux")]
+use std::collections::BTreeSet;
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
@@ -34,6 +36,7 @@ struct Parts {
     spec: PluginSpec,
     opened: ProjectRoot,
     sites: Vec<Site>,
+    sidecars: Option<String>,
     plugins_dir: PathBuf,
     data_dir: PathBuf,
     private: Vec<PathBuf>,
@@ -52,6 +55,7 @@ impl Parts {
             program: &service.command.program,
             requested: &service.request,
             sites: &self.sites,
+            sidecars: self.sidecars.as_deref(),
             plugins_dir: &self.plugins_dir,
             data_dir: &self.data_dir,
             private: &private,
@@ -73,6 +77,21 @@ impl Found {
             .parts
             .request(&self.service, |request| self.access.prepare(request));
         policy.map_err(|err| err.to_string())
+    }
+
+    /// Which of its sites `config` still gives it. It reads the project's
+    /// disk, which can hang.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn sites_left(&self, config: &RuviConfig) -> BTreeSet<Site> {
+        let mut specs = config.plugin_specs().into_iter();
+        let Some(spec) = specs.find(|spec| spec.name == self.parts.spec.name) else {
+            return BTreeSet::new();
+        };
+        let parts = Parts {
+            spec,
+            ..self.parts.clone()
+        };
+        parts.request(&self.service, |request| self.access.sites_left(request))
     }
 
     /// File name of its program, for the user.
@@ -116,6 +135,7 @@ impl Services {
             spec: spec.clone(),
             opened: opened.clone(),
             sites: manifest.permissions.sites,
+            sidecars: manifest.sidecars.map(|decl| decl.config),
             data_dir: self.paths.plugin_data_dir(plugin),
             private,
             own_files: own_files(&self.paths, names),

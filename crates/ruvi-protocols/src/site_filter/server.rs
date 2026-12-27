@@ -18,7 +18,7 @@ use super::request::{Refusal, read_connect};
 
 const HTTPS_PORT: u16 = 443;
 const SOCKET_MODE: u32 = 0o600;
-/// Connections served at once; more are closed.
+/// Connections served at once; more are told to try again.
 const MAX_CONNECTIONS: usize = 64;
 /// Time a client has to send its whole request.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
@@ -96,6 +96,9 @@ fn accept(listener: &UnixListener, stopped: &AtomicBool, rules: &Arc<Rules>) {
         };
         if open.fetch_add(1, Ordering::AcqRel) >= MAX_CONNECTIONS {
             open.fetch_sub(1, Ordering::AcqRel);
+            // Here, not in a thread of its own: this has a time limit, and
+            // a crowd must not start threads without end.
+            refuse(client, "503 Service Unavailable");
             continue;
         }
         let (rules, count) = (Arc::clone(rules), Arc::clone(&open));
@@ -114,7 +117,7 @@ fn serve(mut client: UnixStream, rules: &Rules) {
         stream: &client,
         end: Instant::now() + REQUEST_TIMEOUT,
     };
-    let request = match read_connect(&mut request, &rules.sites.allowed()) {
+    let request = match read_connect(&mut request, || rules.sites.allowed()) {
         Ok(request) => request,
         Err(Refusal::Denied) => return refuse(client, "403 Forbidden"),
         Err(Refusal::Malformed) => return refuse(client, "400 Bad Request"),
