@@ -93,10 +93,50 @@ pub(super) fn render_tabline(
     }
 }
 
+pub(super) fn render_statusline(
+    pane: &PaneView<'_>,
+    snapshot: &RenderSnapshot,
+    grid: &mut CellGrid,
+    row: u16,
+    col_start: u16,
+    col_end: u16,
+    theme: &UiTheme,
+) {
+    if snapshot.statusline.style == StatuslineStyle::Modern {
+        render_modern_statusline(
+            pane,
+            &snapshot.mode,
+            snapshot.macro_recording,
+            &snapshot.statusline,
+            grid,
+            row,
+            col_start,
+            col_end,
+            theme,
+        );
+    } else {
+        render_pane_statusline(
+            pane,
+            &snapshot.mode,
+            snapshot.macro_recording,
+            grid,
+            row,
+            col_start,
+            col_end,
+            theme,
+        );
+    }
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "statusline renderer receives pane, mode, macro state, bounds, and theme directly"
+)]
 #[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
-pub(super) fn render_pane_statusline(
+fn render_pane_statusline(
     pane: &PaneView<'_>,
     mode: &str,
+    macro_recording: Option<char>,
     grid: &mut CellGrid,
     row: u16,
     col_start: u16,
@@ -169,6 +209,20 @@ pub(super) fn render_pane_statusline(
             theme.statusline_mode_bg,
             CellModifiers::BOLD,
         );
+        if let Some(reg) = macro_recording {
+            let rec_raw = format!(" REC @{reg} ");
+            let rec_clean = sanitize_text(&rec_raw);
+            col = write_span(
+                grid,
+                row,
+                col,
+                left_limit,
+                rec_clean.as_ref(),
+                theme.statusline_mode_fg,
+                theme.statusline_replace_bg,
+                CellModifiers::BOLD,
+            );
+        }
     }
 
     let raw_name = pane.file_name.unwrap_or("[No Name]");
@@ -241,6 +295,7 @@ pub(super) fn render_pane_statusline(
 pub(super) fn render_modern_statusline(
     pane: &PaneView<'_>,
     mode: &str,
+    macro_recording: Option<char>,
     settings: &StatuslineSettings,
     grid: &mut CellGrid,
     row: u16,
@@ -303,6 +358,7 @@ pub(super) fn render_modern_statusline(
         width: col_end - col_start,
         active: pane.active,
         mode,
+        macro_recording,
         icons: settings.icons,
         git_head: settings.git_head.as_deref().filter(|_| in_repo),
         diagnostics: pane.diagnostic_counts,
@@ -337,6 +393,11 @@ pub(super) fn render_modern_statusline(
                 };
                 (theme.statusline_mode_fg, bg, CellModifiers::BOLD)
             }
+            Role::Recording => (
+                theme.statusline_mode_fg,
+                theme.statusline_replace_bg,
+                CellModifiers::BOLD,
+            ),
             Role::Devinfo | Role::Fileinfo => (
                 theme.statusline_devinfo_fg,
                 theme.statusline_devinfo_bg,
