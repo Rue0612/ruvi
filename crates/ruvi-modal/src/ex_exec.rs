@@ -394,6 +394,7 @@ impl ModalEngine {
             ExCommand::Messages(true) => Ok(self.clear_message_history_outcome()),
             ExCommand::Messages(false) => Ok(DispatchOutcome::OpenMessages),
             ExCommand::Packages => Ok(DispatchOutcome::Custom(CommandId::new("packages.open"))),
+            ExCommand::Menu => Ok(DispatchOutcome::Custom(CommandId::new("context_menu.open"))),
             ExCommand::SetOption(op) => {
                 self.apply_set_option(op, editor);
                 Ok(DispatchOutcome::Continue)

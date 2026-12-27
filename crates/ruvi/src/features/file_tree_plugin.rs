@@ -39,7 +39,12 @@ impl Plugin for FileTree {
 
     fn handle_command(&mut self, cmd: &CommandId, cx: &mut PluginContext<'_>) -> bool {
         self.follow_tab_root(cx.tab_root);
-        let outcome = Self::handle_command(self, cmd);
+        self.set_term_size(cx.term_size);
+        let outcome = if cmd.as_str() == "file_tree.menu" {
+            self.open_menu_at_selected(cx.registry)
+        } else {
+            Self::handle_command(self, cmd)
+        };
         self.sync_scroll(cx);
         self.request_outcome(outcome, cx);
         true
@@ -50,6 +55,7 @@ impl Plugin for FileTree {
     }
 
     fn handle_key(&mut self, key: KeyPress, cx: &mut PluginContext<'_>) {
+        self.set_term_size(cx.term_size);
         let outcome = if self.is_prompt_active() {
             self.handle_prompt_key(key)
         } else {
@@ -61,8 +67,9 @@ impl Plugin for FileTree {
 
     fn handle_mouse(&mut self, mouse: MouseEvent, cx: &mut PluginContext<'_>) -> bool {
         let (cols, rows) = cx.term_size;
+        self.set_term_size(cx.term_size);
         self.scrolloff = editor_scrolloff(cx.editor);
-        match Self::handle_mouse(self, mouse, cols, rows) {
+        match self.handle_mouse_with_registry(mouse, cols, rows, Some(cx.registry)) {
             Some(outcome) => {
                 self.request_outcome(outcome, cx);
                 true
@@ -72,6 +79,7 @@ impl Plugin for FileTree {
     }
 
     fn render(&self, grid: &mut CellGrid, theme: &UiTheme) {
+        self.set_term_size((grid.width(), grid.height()));
         if self.is_open() {
             self.render_into_grid(grid, theme);
             if let Some(menu) = self.menu() {

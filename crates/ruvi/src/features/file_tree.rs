@@ -7,6 +7,7 @@
 //!   `y` yank path, `H` toggle dotfiles, `/` incremental filter, `R` refresh)
 //! - Rounded floating window rendering into [`CellGrid`] with C0/C1/BiDi sanitization
 
+use std::cell::Cell;
 use std::collections::BTreeSet;
 use std::fs::{self, OpenOptions};
 use std::io::ErrorKind;
@@ -238,6 +239,7 @@ pub(crate) const KEYS_POPUP: &[DefaultBinding] = &[
     ),
     row(CONTEXT, "/", "file_tree.filter", "Filter entries"),
     row(CONTEXT, "R", "file_tree.refresh", "Refresh file tree"),
+    row(CONTEXT, "m", "file_tree.menu", "Open context menu"),
 ];
 
 /// Floating rounded directory explorer overlay (`\`).
@@ -263,8 +265,12 @@ pub struct FileTree {
     clipboard: Option<TreeClipboard>,
     status_message: Option<String>,
     status_is_error: bool,
-    /// The menu of a right click on an entry.
+    /// The menu of a right click or keyboard menu trigger on an entry.
     menu: Option<ContextMenu>,
+    /// Multi-key prefix buffered while the context menu is open.
+    menu_pending: String,
+    /// Last known terminal size `(cols, rows)` for menu placement and clamping.
+    last_term_size: Cell<(u16, u16)>,
     badge_providers: Vec<Arc<dyn FileBadgeProvider>>,
     rename_hooks: Vec<Arc<dyn FileRenameHook>>,
     trash_backend: Box<dyn TrashBackend>,
@@ -294,6 +300,8 @@ impl FileTree {
             status_message: None,
             status_is_error: false,
             menu: None,
+            menu_pending: String::new(),
+            last_term_size: Cell::new((80, 24)),
             badge_providers: Vec::new(),
             rename_hooks: Vec::new(),
             trash_backend: Box::new(OsTrashBackend),
@@ -349,6 +357,7 @@ impl FileTree {
         self.prompt = None;
         self.clear_status();
         self.menu = None;
+        self.menu_pending.clear();
     }
 
     /// Toggles the file tree open or closed.
@@ -558,7 +567,13 @@ impl FileTree {
 
         if self.pending_keys.is_empty() {
             match registry.resolve(&scopes, &[key]) {
-                KeyResolution::Exact(Action::Custom(cmd)) => self.handle_command(&cmd),
+                KeyResolution::Exact(Action::Custom(cmd)) => {
+                    if cmd.as_str() == "file_tree.menu" {
+                        self.open_menu_at_selected(registry)
+                    } else {
+                        self.handle_command(&cmd)
+                    }
+                }
                 KeyResolution::Exact(_) | KeyResolution::Unmatched => FileTreeOutcome::None,
                 KeyResolution::Pending => {
                     self.pending_keys.push(key);
@@ -571,7 +586,11 @@ impl FileTree {
             match registry.resolve(&scopes, &candidate) {
                 KeyResolution::Exact(Action::Custom(cmd)) => {
                     self.pending_keys.clear();
-                    self.handle_command(&cmd)
+                    if cmd.as_str() == "file_tree.menu" {
+                        self.open_menu_at_selected(registry)
+                    } else {
+                        self.handle_command(&cmd)
+                    }
                 }
                 KeyResolution::Exact(_) => {
                     self.pending_keys.clear();
@@ -773,6 +792,19 @@ impl FileTree {
         term_cols: u16,
         term_rows: u16,
     ) -> Option<FileTreeOutcome> {
+        self.handle_mouse_with_registry(mouse, term_cols, term_rows, None)
+    }
+
+    /// Handles a mouse event using live key hints from `registry` when opening
+    /// the context menu.
+    pub fn handle_mouse_with_registry(
+        &mut self,
+        mouse: MouseEvent,
+        term_cols: u16,
+        term_rows: u16,
+        registry: Option<&KeymapRegistry>,
+    ) -> Option<FileTreeOutcome> {
+        self.last_term_size.set((term_cols, term_rows));
         if !self.open || self.is_prompt_active() || term_cols < 4 || term_rows < 4 {
             return None;
         }
@@ -780,6 +812,7 @@ impl FileTree {
             return self.menu_mouse(mouse, (term_cols, term_rows));
         }
         self.menu = None;
+        self.menu_pending.clear();
         let geom = compute_float_geometry(term_cols, term_rows);
         let inside = mouse.column >= geom.col
             && mouse.column < geom.col.saturating_add(geom.width)
@@ -802,8 +835,7 @@ impl FileTree {
                 let idx = self.entry_at(mouse.column, mouse.row, term_cols, term_rows)?;
                 self.pending_keys.clear();
                 self.selected = idx;
-                self.open_menu((mouse.row, mouse.column));
-                Some(FileTreeOutcome::None)
+                Some(self.open_menu((mouse.row, mouse.column), (term_cols, term_rows), registry))
             }
             MouseKind::ScrollDown | MouseKind::ScrollUp if inside => {
                 if self.entries.is_empty() {

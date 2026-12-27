@@ -17,7 +17,7 @@
 - `R` — Refresh
 - `\` / `q` — Close
 - `<Esc>` — Clear the filter or the message; close when there is neither
-- A right click — A menu with these actions for that entry
+- `m` or a right click — A menu with these actions for that entry (`file_tree.menu`)
 
 ## File Picker (`<leader>sf`)
 
@@ -49,15 +49,15 @@ Every tab, chats and help included, the one used last first. The current tab is 
 - `x` — Save and close the tab
 - `/` — Search. `<Esc>` goes back to choosing
 - `q` / `<Esc>` / `<C-c>` — Close the list
-- A right click — A menu with these actions for that tab
+- `m` or a right click — A menu with these actions for that tab (`tab_list.menu`)
 
-The keys that choose can be changed under `[keymaps.tab_list]` (`:help config`, Keymaps), with the commands `tab_list.go`, `tab_list.close`, `tab_list.save_close`, `tab_list.search`, `tab_list.down`, `tab_list.up` and `tab_list.leave`.
+The keys that choose can be changed under `[keymaps.tab_list]` (`:help config`, Keymaps), with the commands `tab_list.go`, `tab_list.close`, `tab_list.save_close`, `tab_list.search`, `tab_list.menu`, `tab_list.down`, `tab_list.up` and `tab_list.leave`.
 
-## Right Click
+## Context Menus (`<leader>m`, `:menu`, Right Click)
 
-A right click opens a menu at the pointer on a file tree entry, a tab of the tabline, a row of the open tabs, the text of a window, a plugin's chat or a map. Press the key shown beside an action, click it, or move with `j` / `k` and `<CR>`. `<Esc>` or a click beside the menu leaves it.
+A right click opens a menu at the pointer on a file tree entry, a tab of the tabline, a row of the open tabs, the text of a window, a plugin's chat or a map. From the keyboard, press `<leader>m` in Normal or Visual mode, `<F10>` in Insert mode, run `:menu`, or press `m` in the file tree or open tabs list to open the menu at the active cursor or selected row. Press the key shown beside an action, click it, or move with `j` / `k` / `<Up>` / `<Down>` and `<CR>`. `<Esc>` or a click beside the menu leaves it.
 
-In a window, the cursor first goes where you clicked, unless text is selected. The actions on text type their keys: `p` pastes, `y` and `d` copy and cut a selection. A file with a language also lists `gd`, `grr`, `grn`, `gra` and `K`. In a chat, the message you click is selected and the menu lists what its keys do: open, copy and mark it, then write, show it on the map and what waits for you. On the text box or an empty part of the chat only the second group is there.
+In a window, a right click first moves the cursor where you clicked, unless text is selected. Shown key hints reflect your `[keymaps]` overrides (unbound actions stay selectable with `<CR>`). In Insert mode, the menu offers Paste and returning to Normal mode. In small terminals, the menu drops group dividers, truncates long labels, and scrolls vertically; if the terminal is too small to fit a usable menu, it refuses to open or closes automatically on resize. In a chat, the message you click is selected and the menu lists what its keys do: open, copy and mark it, then write, show it on the map and what waits for you. On the text box or an empty part of the chat only the second group is there.
 
 On a map, the card you click is selected and the menu lists its actions, under the headings the plugin gives them, then the map's own (go up, show the whole map, go back). The keys are yours from `[keymaps.chat]` and `[keymaps.map]`; a command with no key is left out.
 

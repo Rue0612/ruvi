@@ -133,6 +133,7 @@ pub const EX_COMMAND_NAMES: &[&str] = &[
     "h",
     "help",
     "packages",
+    "menu",
     "set",
     "se",
 ];

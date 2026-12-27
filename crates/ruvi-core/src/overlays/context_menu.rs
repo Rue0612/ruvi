@@ -83,6 +83,8 @@ pub struct ContextMenu {
     pub lines: Vec<MenuLine>,
     /// The highlighted item.
     pub selected: usize,
+    /// First visible item index when the menu scrolls vertically.
+    pub scroll: usize,
     /// The pointer's `(row, column)` on the screen.
     pub at: (u16, u16),
 }
@@ -113,8 +115,42 @@ impl ContextMenu {
             items,
             lines,
             selected: 0,
+            scroll: 0,
             at,
         }
+    }
+
+    /// Returns the top visible item index so `selected` stays within `visible` rows.
+    #[must_use]
+    pub fn scroll_for(&self, visible: usize) -> usize {
+        if visible == 0 || self.items.len() <= visible {
+            return 0;
+        }
+        let max_scroll = self.items.len() - visible;
+        let mut scroll = self.scroll.min(max_scroll);
+        if self.selected < scroll {
+            scroll = self.selected;
+        } else if self.selected >= scroll + visible {
+            scroll = self.selected + 1 - visible;
+        }
+        scroll
+    }
+
+    /// Updates [`Self::scroll`] so `selected` stays visible within `visible` rows.
+    pub fn sync_scroll(&mut self, visible: usize) {
+        self.scroll = self.scroll_for(visible);
+    }
+
+    /// Returns `true` when `prefix` strictly starts at least one item key and
+    /// does not already match an item key exactly.
+    #[must_use]
+    pub fn has_key_prefix(&self, prefix: &str) -> bool {
+        !prefix.is_empty()
+            && self
+                .items
+                .iter()
+                .any(|item| item.key != prefix && item.key.starts_with(prefix))
+            && !self.items.iter().any(|item| item.key == prefix)
     }
 
     /// Applies `input`.
@@ -127,7 +163,7 @@ impl ContextMenu {
                 return MenuOutcome::Chosen(self.selected);
             }
             MenuInput::Click(index) if *index < count => return MenuOutcome::Chosen(*index),
-            MenuInput::Key(key) => {
+            MenuInput::Key(key) if !key.is_empty() => {
                 if let Some(index) = self.items.iter().position(|item| item.key == *key) {
                     return MenuOutcome::Chosen(index);
                 }
@@ -195,5 +231,30 @@ mod tests {
         assert_eq!(menu.input(&MenuInput::Click(0)), MenuOutcome::Chosen(0));
         assert_eq!(menu.input(&MenuInput::Click(9)), MenuOutcome::Open);
         assert_eq!(menu.input(&MenuInput::Cancel), MenuOutcome::Closed);
+    }
+
+    #[test]
+    fn scroll_for_keeps_selected_item_in_visible_window() {
+        let items: Vec<MenuItem> = (0..8)
+            .map(|i| MenuItem::new(format!("Item {i}"), ""))
+            .collect();
+        let mut menu = ContextMenu::new(vec![MenuGroup::new(None, items)], (0, 0));
+        assert_eq!(menu.scroll_for(4), 0);
+
+        menu.selected = 5;
+        menu.sync_scroll(4);
+        assert_eq!(menu.scroll, 2);
+        assert_eq!(menu.scroll_for(4), 2);
+
+        menu.selected = 1;
+        menu.sync_scroll(4);
+        assert_eq!(menu.scroll, 1);
+
+        // Unbound items with blank keys never match an empty key input.
+        assert_eq!(
+            menu.input(&MenuInput::Key(String::new())),
+            MenuOutcome::Open
+        );
+        assert_eq!(menu.input(&MenuInput::Accept), MenuOutcome::Chosen(1));
     }
 }

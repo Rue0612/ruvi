@@ -541,6 +541,8 @@ pub enum ExCommand {
     Help(Option<String>),
     /// Open the package manager screen (`:packages`).
     Packages,
+    /// Open the context menu at the cursor (`:menu`).
+    Menu,
     /// Configure a window/buffer/search option (`:set ...`).
     SetOption(SetOptionOp),
 }

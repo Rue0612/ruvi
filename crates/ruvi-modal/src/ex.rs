@@ -660,6 +660,10 @@ pub fn parse_ex_command(input: &str) -> Result<ExCommand, ModalError> {
             no_args("packages", rest)?;
             Ok(ExCommand::Packages)
         }
+        "menu" => {
+            no_args("menu", rest)?;
+            Ok(ExCommand::Menu)
+        }
         "set" | "se" => {
             if rest.is_empty() {
                 return Err(ModalError::InvalidCommandArgs(
