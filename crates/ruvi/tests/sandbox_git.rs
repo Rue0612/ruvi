@@ -138,7 +138,7 @@ fn a_plugin_commits_in_a_repository_of_its_own() {
         let w = repo_world();
         let repo = path(&w.data.join("repo"));
         let script = format!(
-            "export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 && \
+            "export GIT_CONFIG_GLOBAL=/dev/null && \
              git clone -q --no-hardlinks '{}' '{repo}' && cd '{repo}' && \
              git -c user.name=ruvi -c user.email=ruvi@localhost -c commit.gpgsign=false \
              commit -q --allow-empty -m agent",

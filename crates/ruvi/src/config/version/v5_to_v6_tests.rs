@@ -22,7 +22,9 @@ allow = ["git-write", "exec"]
 [plugin.b]
 url = "https://example.com/b"
 version = "1"
-projects = [{ path = "/work", allow = ["git-write"] }]
+projects = [{ path = "/work", allow = ["git-write"], service = { allow = ["git-write"] } }]
+[plugin.b.service]
+allow = ["exec", "git-write"]
 "#;
     fs::write(&path, old).unwrap();
     let (config, message) = RuviConfig::load_from_path(&path);
@@ -31,6 +33,10 @@ projects = [{ path = "/work", allow = ["git-write"] }]
     assert_eq!(a.allow, [Capability::Ui]);
     assert_eq!(a.projects[0].allow, Some(vec![Capability::Exec]));
     assert_eq!(b.projects[0].allow, Some(Vec::new()));
+    let service = b.service.as_ref().unwrap();
+    assert_eq!(service.allow, [Capability::Exec]);
+    let service = b.projects[0].service.as_ref().unwrap();
+    assert_eq!(service.allow, []);
     let own = a.config["allow"].as_array().unwrap();
     assert_eq!(own.len(), 1, "the plugin's own options stay");
     let written = fs::read_to_string(&path).unwrap();
@@ -43,11 +49,11 @@ fn a_current_file_with_git_write_says_what_to_do() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("config.toml");
     let text = "config_version = 6\nnumber = false\n[plugin.a]\n\
-         url = \"https://example.com/a\"\nversion = \"1\"\nallow = [\"git-write\"]\n";
+         url = \"https://example.com/a\"\nversion = \"1\"\nallow = [\n\"ui\",\n\"git-write\"]\n";
     fs::write(&path, text).unwrap();
     let (config, message) = RuviConfig::load_from_path(&path);
     let message = message.unwrap();
-    assert!(message.starts_with("config.toml:6:"), "{message}");
+    assert!(message.starts_with("config.toml:8:"), "{message}");
     assert!(
         message.contains("`git-write` no longer exists"),
         "{message}"

@@ -4,10 +4,11 @@ use toml_edit::{DocumentMut, Item, TableLike, Value};
 
 const PLUGIN: &str = "plugin";
 const PROJECTS: &str = "projects";
+const SERVICE: &str = "service";
 const ALLOW: &str = "allow";
 
 /// Removes the capability `name` from every plugin's `allow`, and from those
-/// of its projects.
+/// of its service and its projects.
 pub(super) fn remove(doc: &mut DocumentMut, name: &str) {
     // Anything of another type is reported by the normal load.
     let Some(plugins) = doc.get_mut(PLUGIN).and_then(Item::as_table_like_mut) else {
@@ -36,5 +37,8 @@ pub(super) fn remove(doc: &mut DocumentMut, name: &str) {
 fn remove_from(table: &mut dyn TableLike, name: &str) {
     if let Some(allow) = table.get_mut(ALLOW).and_then(Item::as_array_mut) {
         allow.retain(|allowed| allowed.as_str() != Some(name));
+    }
+    if let Some(service) = table.get_mut(SERVICE).and_then(Item::as_table_like_mut) {
+        remove_from(service, name);
     }
 }

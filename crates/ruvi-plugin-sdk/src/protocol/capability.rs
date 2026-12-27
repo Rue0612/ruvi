@@ -3,7 +3,7 @@
 use std::fmt;
 use std::str::FromStr;
 
-use serde::de::Error as _;
+use serde::de::{Error, Visitor};
 use serde::{Deserialize, Deserializer, Serialize};
 
 /// Version of the plugin protocol this Ruvi speaks.
@@ -158,12 +158,27 @@ impl FromStr for Capability {
 
 impl<'de> Deserialize<'de> for Capability {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let name = String::deserialize(deserializer)?;
-        name.parse().map_err(|unknown: UnknownCapability| {
-            if REMOVED.contains(&name.as_str()) {
-                D::Error::custom(unknown)
+        deserializer.deserialize_str(NameVisitor)
+    }
+}
+
+/// Reads a [`Capability`] by name. It fails while the word is read, so the
+/// error has the word's place in the file.
+struct NameVisitor;
+
+impl Visitor<'_> for NameVisitor {
+    type Value = Capability;
+
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("the name of a capability")
+    }
+
+    fn visit_str<E: Error>(self, name: &str) -> Result<Capability, E> {
+        name.parse().map_err(|unknown| {
+            if REMOVED.contains(&name) {
+                E::custom::<UnknownCapability>(unknown)
             } else {
-                D::Error::unknown_variant(&name, &Self::NAMES)
+                E::unknown_variant(name, &Capability::NAMES)
             }
         })
     }
