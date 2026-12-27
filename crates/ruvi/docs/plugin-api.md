@@ -138,7 +138,7 @@ The plugin calls `service/start` each time it needs the service. The call has no
 - One service serves every window and project. If something listens on its socket, nothing is started.
 - It must stay in the foreground and listen on its socket within 10 seconds. Otherwise Ruvi ends it.
 - It gets the environment every plugin gets, and the variables in the `env` of your `config.toml`. What a project's own settings add never reaches it. It starts in `/`, with no terminal.
-- Its errors go to `~/.local/state/ruvi/<plugin>-service.log`, emptied at each start. When a start fails, Ruvi shows the last line and where the log is, so the plugin doesn't have to.
+- Its errors go to `~/.local/state/ruvi/<plugin>-service.log`, emptied at each start. When a start fails, Ruvi says so in one line, and `:messages` has the last line of the log and where it is, so the plugin doesn't have to say it.
 - An update doesn't interrupt it: `updatePending` is `true` until the plugin has it restarted.
 - It should end by itself when no Ruvi uses it and its work is done. The next call starts it again.
 - Removing the plugin runs `stop` first, if Ruvi ever started the service or it listens. It must not count on the socket, which the plugin can delete. If that fails and it still runs, nothing is deleted. The plugin's data stays.

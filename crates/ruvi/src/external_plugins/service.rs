@@ -123,9 +123,11 @@ impl ServiceBridge {
                     Err("Ruvi is asking the user whether it may start".to_owned())
                 }
                 Err(reason) => {
-                    messages.push(format!(
-                        "Plugin {plugin}: its service did not start: {reason}"
-                    ));
+                    let failed = format!("Plugin {plugin}: its service did not start");
+                    // Only the newest message stays on the screen, and the
+                    // reason with its paths is longer than a line.
+                    messages.push(format!("{failed}: {reason}"));
+                    messages.push(format!("{failed} (:messages says why)"));
                     Err(reason)
                 }
             };

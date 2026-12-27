@@ -275,6 +275,11 @@ fn the_user_reads_why_a_start_failed() {
     rig.press(DialogInput::Confirm);
     let said = |m: &String| m.starts_with("Plugin demo: its service did not start: demod ended");
     rig.until(|rig| rig.messages.iter().any(said));
+    // The newest message stays on the screen, and has to fit in one line.
+    let full = rig.messages.iter().position(said).unwrap();
+    let shown = &rig.messages[full + 1];
+    assert!(shown.starts_with("Plugin demo: its service did not start"));
+    assert!(shown.contains(":messages") && shown.len() < 70, "{shown}");
     rig.until(|rig| rig.messages.iter().any(|m| m.contains("answer")));
     let answer = rig.messages.iter().find(|m| m.contains("answer")).unwrap();
     assert!(answer.contains("demo-service.log"), "{answer}");
