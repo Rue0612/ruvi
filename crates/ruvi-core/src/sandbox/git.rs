@@ -14,9 +14,10 @@
 //! `worktrees/` stays read-only too. It has one record for each linked
 //! worktree, and a record can send Git to another `commondir`. The user's
 //! worktrees have theirs there, and nothing in a record proves who made it.
-//! So a plugin keeps the records of its own worktrees in its data directory,
-//! in a git directory that shares this one's data (`:help plugin-sandbox`,
-//! decision 0072).
+//! `logs/` is only read as well: the user's Git writes there. So a plugin
+//! keeps the records of its own worktrees, and its logs, in its data
+//! directory, in a git directory that shares this one's data (`:help
+//! plugin-sandbox`, decision 0072).
 //!
 //! This is what a harness needs (decision 0008): commits, and worktrees of
 //! its own. Git cannot delete a branch this way, because it rewrites
@@ -30,9 +31,10 @@ use super::{GIT_DIR, ProjectRoot, SandboxPolicy};
 use crate::plugin_api::Capability;
 
 /// Directories of the common git directory that `git-write` makes writable:
-/// the object store, the refs and their logs and, for repositories that use
-/// it, the reftable store.
-pub const GIT_WRITABLE_DIRS: &[&str] = &["objects", "refs", "logs", "reftable"];
+/// the object store, the refs and, for repositories that use it, the reftable
+/// store. No link can be made in them ([`SandboxPolicy::no_links`]): Git would
+/// follow it.
+pub const GIT_WRITABLE_DIRS: &[&str] = &["objects", "refs", "reftable"];
 /// The directory of the common git directory that holds one record for each
 /// linked worktree. `git-write` never opens it.
 pub const GIT_WORKTREES_DIR: &str = "worktrees";
@@ -135,6 +137,7 @@ fn apply_git_write_rules(
     policy.protected.push(dirs.common.clone());
     for dir in GIT_WRITABLE_DIRS {
         policy.write.push(dirs.common.join(dir));
+        policy.no_links.push(dirs.common.join(dir));
     }
 }
 
@@ -147,9 +150,14 @@ fn linked_common_dir(root: &Path, dot_git: &Path) -> Option<PathBuf> {
     let common =
         std::fs::canonicalize(admin.join(read_pointer(&admin.join(COMMONDIR_FILE))?)).ok()?;
     let back = admin.join(read_pointer(&admin.join(GITDIR_FILE))?);
+    // A git directory that borrows its data through a link is no repository:
+    // the data is another's.
+    let has_data =
+        std::fs::symlink_metadata(common.join(GIT_OBJECTS_DIR)).is_ok_and(|meta| meta.is_dir());
     // `root` is a real path, so this is about the folder, not about what its
     // `.git` is right now.
-    let agrees = admin.parent() == Some(common.join(GIT_WORKTREES_DIR).as_path())
+    let agrees = has_data
+        && admin.parent() == Some(common.join(GIT_WORKTREES_DIR).as_path())
         && back.file_name() == dot_git.file_name()
         && std::fs::canonicalize(back.parent()?).ok()? == root;
     agrees.then_some(common)

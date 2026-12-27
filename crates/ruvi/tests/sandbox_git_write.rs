@@ -36,6 +36,8 @@ const CODE_PATHS: &[&str] = &[
     "config.worktree",
     "hooks/pre-commit",
     "info/attributes",
+    "logs/HEAD",
+    "logs/refs/heads/new",
 ];
 
 /// Runs inside the sandbox when the probe variable is set; no-op otherwise.
@@ -127,6 +129,33 @@ fn git_write_keeps_code_git_runs_read_only() {
             }
             let modules = git.join("modules");
             assert!(blocked(w.probe_path(&l, granted, "mkdir", &modules)));
+        }
+    }
+}
+
+/// The Git data holds files and folders only: a plugin can't make a link there
+/// or move one in. Its data directory can have links.
+#[test]
+fn git_write_makes_no_links_in_the_git_data() {
+    if !needs::available(&[Need::NestedSandbox]) {
+        return;
+    }
+    if landlock_abi().is_none() {
+        return;
+    }
+    let granted = [Capability::Exec, Capability::GitWrite];
+    for l in launchers() {
+        let w = repo_world();
+        let git = w.project.join(GIT_DIR);
+        let own = w.data.join("link");
+        assert_eq!(w.probe_path(&l, &granted, "symlink", &own), ALLOWED);
+        for dir in ["objects", "refs/heads"] {
+            let link = git.join(dir).join("link");
+            let made = w.probe_path(&l, &granted, "symlink", &link);
+            assert!(blocked(made), "{l:?}: {dir}: {made}");
+            let moved = format!("rename:{}{GIT_PROBE_SEPARATOR}{}", path(&own), path(&link));
+            assert_ne!(w.verdict(&l, &granted, &moved), ALLOWED, "{l:?}: {dir}");
+            assert!(link.symlink_metadata().is_err());
         }
     }
 }

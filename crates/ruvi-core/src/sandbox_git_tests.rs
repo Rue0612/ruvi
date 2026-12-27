@@ -99,6 +99,7 @@ fn git_write_opens_only_the_data_directories() {
     assert!(!alone.write.contains(&root));
     for dir in GIT_WRITABLE_DIRS {
         assert!(alone.write.contains(&git.join(dir)), "{dir}");
+        assert!(alone.no_links.contains(&git.join(dir)), "{dir}");
     }
     assert!(alone.protected.contains(&git));
     assert_eq!(alone.protected_only_with_bubblewrap(), Vec::<&Path>::new());
@@ -173,6 +174,28 @@ fn git_write_follows_a_linked_worktree_to_its_repository() {
     )
     .expect("relative .git");
     assert!(GitDirs::find(&ProjectRoot::new(&root)).is_some());
+}
+
+/// A worktree that a plugin made can be opened. Its git directory shares the
+/// data of another through links, so `git-write` gives nothing there.
+#[cfg(unix)]
+#[test]
+fn a_worktree_of_a_plugins_own_git_directory_gets_no_git_data() {
+    let fx = Fixture::new();
+    let project = fx.path("project").join(GIT_DIR);
+    fake_git_dir(&project);
+    let own = fx.data().join("git");
+    std::fs::create_dir_all(&own).expect("mkdir");
+    std::fs::write(own.join(GIT_HEAD_FILE), "ref: refs/heads/none\n").expect("HEAD");
+    for dir in [GIT_OBJECTS_DIR, "refs"] {
+        std::os::unix::fs::symlink(project.join(dir), own.join(dir)).expect("symlink");
+    }
+    let root = fx.data().join("agent");
+    link_worktree(&own, "agent", &root);
+
+    assert_eq!(GitDirs::find(&ProjectRoot::new(&root)), None);
+    let policy = fx.policy(&root, &[Capability::ProjectRead, Capability::GitWrite]);
+    assert!(!policy.write.iter().any(|path| path.starts_with(&project)));
 }
 
 /// `.git` layouts that do not check out get nothing from `git-write`: a

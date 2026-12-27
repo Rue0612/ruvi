@@ -38,7 +38,7 @@ pub const ECHO_PREFIX: &[u8] = b"echo:";
 pub const CLIENT_PING: &[u8] = b"ping";
 /// Maximum probe echo buffer size in bytes.
 pub const ECHO_BUF_LEN: usize = 64;
-/// Separates the git directory from the checkout in a `git_worktree` probe.
+/// Separates the two paths of a `git_worktree` or `rename` probe.
 pub const GIT_PROBE_SEPARATOR: char = '|';
 /// Branch the `git_worktree` probe creates.
 pub const GIT_PROBE_BRANCH: &str = "agent/e2e";
@@ -63,6 +63,11 @@ pub fn run_probe() {
         "read" => std::fs::read(arg).map(drop),
         "write" => std::fs::write(arg, b"x"),
         "mkdir" => std::fs::create_dir(arg),
+        "symlink" => std::os::unix::fs::symlink("target", arg),
+        "rename" => {
+            let (from, to) = arg.split_once(GIT_PROBE_SEPARATOR).expect("from|to");
+            std::fs::rename(from, to)
+        }
         "bind_unix" => UnixListener::bind(arg).map(drop),
         "connect_unix" => UnixStream::connect(arg).map(drop),
         "connect_tcp" => std::net::TcpStream::connect(arg).map(drop),
@@ -92,6 +97,8 @@ pub fn run_probe() {
             UNREACHABLE
         }
         Err(err) if err.kind() == ErrorKind::AlreadyExists => ALREADY_EXISTS,
+        // From one mount to another.
+        Err(err) if err.kind() == ErrorKind::CrossesDevices => DENIED,
         Err(err) => {
             eprintln!("probe {action}: {err}");
             OTHER_ERROR
@@ -173,7 +180,14 @@ fn git_worktree(arg: &str) -> ! {
 /// `git-new-workdir` (`:help plugin-sandbox`).
 fn share_git_data(shared: &Path, own: &Path) -> std::io::Result<()> {
     std::fs::create_dir(own)?;
-    for name in ["objects", "refs", "logs", "packed-refs", "config", "info"] {
+    for name in [
+        "objects",
+        "refs",
+        "packed-refs",
+        "config",
+        "info",
+        "shallow",
+    ] {
         std::os::unix::fs::symlink(shared.join(name), own.join(name))?;
     }
     std::fs::write(own.join("HEAD"), "ref: refs/heads/none\n")

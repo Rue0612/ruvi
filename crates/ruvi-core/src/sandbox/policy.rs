@@ -11,9 +11,9 @@ use super::places::{Place, Places, ProjectRoot, Refused};
 use super::untrusted::{LastLink, open_plain};
 use super::{
     DEVICE_READ_PATHS, DEVICE_WRITE_PATHS, EXECUTE_FLAG, HOME_TOOLCHAIN_DIRS, LISTEN_LOCAL_FLAG,
-    LOADER_DIRS, OwnFiles, PLACE_FLAG, PLUGIN_FLAG, PROC_SELF, PROGRAM_SEPARATOR, READ_FLAG,
-    REQUIRE_LANDLOCK_FLAG, SERVICE_FLAG, SITE_FILTER_FLAG, SYSTEM_EXEC_DIRS, SYSTEM_READ_DIRS,
-    WRITE_FLAG,
+    LOADER_DIRS, NO_LINKS_FLAG, OwnFiles, PLACE_FLAG, PLUGIN_FLAG, PROC_SELF, PROGRAM_SEPARATOR,
+    READ_FLAG, REQUIRE_LANDLOCK_FLAG, SERVICE_FLAG, SITE_FILTER_FLAG, SYSTEM_EXEC_DIRS,
+    SYSTEM_READ_DIRS, WRITE_FLAG,
     git::{self, GitDirs},
 };
 use crate::plugin_api::Capability;
@@ -30,6 +30,8 @@ pub struct SandboxPolicy {
     pub read: Vec<PathBuf>,
     /// Paths the program may read and change (without creating Unix sockets).
     pub write: Vec<PathBuf>,
+    /// Those of `write` where the program can't make symbolic links.
+    pub no_links: Vec<PathBuf>,
     /// Paths whose programs may be run.
     pub execute: Vec<PathBuf>,
     /// Paths where the program may create local Unix sockets (`listen-local`,
@@ -125,6 +127,7 @@ impl SandboxPolicy {
         for (flag, paths) in [
             (READ_FLAG, &self.read),
             (WRITE_FLAG, &self.write),
+            (NO_LINKS_FLAG, &self.no_links),
             (EXECUTE_FLAG, &self.execute),
             (LISTEN_LOCAL_FLAG, &self.listen_local),
         ] {
@@ -209,6 +212,7 @@ impl SandboxPolicy {
                 }
                 Some(READ_FLAG) => &mut policy.read,
                 Some(WRITE_FLAG) => &mut policy.write,
+                Some(NO_LINKS_FLAG) => &mut policy.no_links,
                 Some(EXECUTE_FLAG) => &mut policy.execute,
                 Some(LISTEN_LOCAL_FLAG) => &mut policy.listen_local,
                 _ => return Err(ArgsError::Unknown(arg.to_string_lossy().into_owned())),
