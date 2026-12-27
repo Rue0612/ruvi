@@ -26,6 +26,10 @@ pub struct UiInputOpenParams {
     /// `<Tab>`. Not the keys that edit, send or leave.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub keys: Vec<ViewKey>,
+    /// The plugin takes images: the user can paste them or name their files,
+    /// and `ui/input/submit` lists them.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub images: bool,
 }
 
 /// `ui/input/open` result.
@@ -53,6 +57,10 @@ pub struct UiInputSubmitParams {
     /// Ids of the chat blocks the user marked to reply to, in chat order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub marked: Vec<u64>,
+    /// Paths of the images that go with the text, only for a box opened with
+    /// `images`. A pasted one is named `[image N]` in the text.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub images: Vec<String>,
 }
 
 /// `ui/input/key` notification (Ruvi → plugin): one of the box's `keys`.
