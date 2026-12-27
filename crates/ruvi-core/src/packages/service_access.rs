@@ -43,6 +43,10 @@ const SERVICE_KEY: &str = "service";
 /// Field of [`PluginSpec`] that is the name of its table.
 const NAME_KEY: &str = "name";
 
+/// Folders where programs put their sockets. The sandbox can't keep a service
+/// from connecting to a socket in its project.
+const SOCKET_DIRS: [&str; 4] = ["/tmp", "/var/tmp", "/dev/shm", "/run"];
+
 /// Why a service doesn't start in a project.
 #[derive(Debug, Error)]
 pub enum ServiceRefused {
@@ -83,6 +87,9 @@ pub enum ServiceRefused {
     /// of them.
     #[error("{} holds or is in Ruvi's own folders or files", .0.display())]
     OwnFolder(PathBuf),
+    /// The folder holds what programs outside the sandbox left for others.
+    #[error("{} has the temporary files and sockets of other programs, so no service runs on it", .0.display())]
+    Shared(PathBuf),
     /// A plugin's link chose the project.
     #[error("a link in a plugin's folder leads to {}", .0.display())]
     PluginLink(PathBuf),
@@ -123,7 +130,8 @@ pub struct ServiceRequest<'a> {
     /// The plugin's data directory, which exists.
     pub data_dir: &'a Path,
     /// Ruvi's own files and folders that it may not even read, besides those
-    /// next to `plugins_dir`: `config.toml` and the logs.
+    /// next to `plugins_dir`: `config.toml`, the logs and the folder with
+    /// Ruvi's sockets.
     pub private: &'a [&'a Path],
     /// Ruvi's own files, which it may not change.
     pub own_files: &'a OwnFiles,
@@ -138,6 +146,8 @@ pub struct ServiceRequest<'a> {
 pub struct ServiceAccess {
     /// The project it works on ([`service_project`]).
     pub project: ProjectRoot,
+    /// The project's Git repository, checked like the project.
+    pub git: Option<GitDirs>,
     /// The folders it may change.
     pub folders: ServiceFolders,
     /// All that it asks for, which the user allowed.
@@ -161,12 +171,15 @@ impl ServiceAccess {
     pub fn resolve(request: &ServiceRequest) -> Result<Self, ServiceRefused> {
         let ServiceRequest { spec, opened, .. } = *request;
         spec.validate()?;
-        let home = request.home.ok_or(ServiceRefused::NoHome)?;
+        let home = request
+            .home
+            .filter(|home| home.is_absolute() && home.is_dir());
+        let home = home.ok_or(ServiceRefused::NoHome)?;
         // From here on `opened` is only its real path, so that a link put in
         // its place since then chooses nothing.
         opened.check()?;
-        let project = service_project(opened, home);
-        check_project(request, &project, home)?;
+        let (project, git) = service_project(opened, home);
+        check_project(request, &project, git.as_ref(), home)?;
 
         let resolved = spec.resolved_for_project(&project);
         let granted = grant(request, &project, &resolved)?;
@@ -178,6 +191,7 @@ impl ServiceAccess {
             config_file: PathBuf::new(),
             config: table_text(spec, resolved)?,
             project,
+            git,
         };
         access.check_folders(spec, opened)?;
         let file = format!("{}.toml", access.folders.key());
@@ -192,13 +206,18 @@ impl ServiceAccess {
     /// the repository of a linked worktree. Otherwise it would open what the
     /// user closed.
     fn check_folders(&self, spec: &PluginSpec, opened: &ProjectRoot) -> Result<(), ServiceRefused> {
-        let git = GitDirs::find(&self.project).map(|dirs| ProjectRoot::new(&dirs.common));
-        let folders = std::iter::once(opened.clone()).chain(git);
+        let git = self.git.as_ref();
+        let common = git.map(|git| ProjectRoot::new(&git.common));
+        let folders = std::iter::once(opened.clone()).chain(common);
         let given = folders.map(|folder| {
             let given = spec.resolved_for_project(&folder);
             (folder, given)
         });
-        for (folder, given) in given.chain(spec.resolved_inside(&self.project)) {
+        let mut roots = vec![self.project.real()];
+        // Its Git data has what is in every folder of the repository.
+        roots.extend(git.map(GitDirs::repository));
+        let inside = roots.iter().flat_map(|root| spec.resolved_inside(root));
+        for (folder, given) in given.chain(inside) {
             if let Some(word) = self.not_in(&given) {
                 return Err(ServiceRefused::FolderGivesLess {
                     project: self.project.path().to_path_buf(),
@@ -248,6 +267,7 @@ impl ServiceAccess {
             config_file: &self.config_file,
             folders: &self.folders,
             root: &self.project,
+            git: self.git.as_ref(),
             granted: &self.granted,
             own_files: request.own_files,
             path_var: request.path_var,
@@ -302,32 +322,62 @@ fn grant(
 
 /// Refuses the folders where the grants on a project would open more than a
 /// project: the home folder, and what Ruvi keeps from plugins and services.
+/// `git` is part of the project, and for a linked worktree it is elsewhere.
 fn check_project(
     request: &ServiceRequest,
     project: &ProjectRoot,
+    git: Option<&GitDirs>,
     home: &Path,
 ) -> Result<(), ServiceRefused> {
-    let path = || project.path().to_path_buf();
-    if holds_home(project.real(), home) {
-        return Err(ServiceRefused::Home(path()));
-    }
     // The plugin can put a link there, whatever it leads to.
     let plugin_data = request.data_dir.parent().unwrap_or(request.data_dir);
     if request.opened.linked_in(plugin_data) {
-        return Err(ServiceRefused::PluginLink(path()));
+        return Err(ServiceRefused::PluginLink(project.path().to_path_buf()));
+    }
+    // The one thing to open in the plugin's data is what a service made, such
+    // as a worktree, and only with a repository of the same service.
+    let key = ServiceFolders::key_around(request.data_dir, project.real());
+    check_folder(request, project.real(), key.is_some(), home)?;
+    let Some(repository) = git.map(GitDirs::repository) else {
+        return Ok(());
+    };
+    let its_key = ServiceFolders::key_around(request.data_dir, repository);
+    check_folder(
+        request,
+        repository,
+        its_key.is_some() && its_key == key,
+        home,
+    )
+}
+
+/// Checks the real folder `folder`. `made_by_service` says that it may be in
+/// Ruvi's data directory.
+fn check_folder(
+    request: &ServiceRequest,
+    folder: &Path,
+    made_by_service: bool,
+    home: &Path,
+) -> Result<(), ServiceRefused> {
+    if holds_home(folder, home) {
+        return Err(ServiceRefused::Home(folder.to_path_buf()));
+    }
+    let sockets = SOCKET_DIRS.map(PathBuf::from);
+    let mut sockets = sockets.into_iter().chain([std::env::temp_dir()]);
+    if sockets.any(|dir| ProjectRoot::new(&dir).real().starts_with(folder)) {
+        return Err(ServiceRefused::Shared(folder.to_path_buf()));
     }
     let in_or_holds = |own: &Path| {
         let own = ProjectRoot::new(own);
-        own.real().starts_with(project.real()) || project.real().starts_with(own.real())
+        // A link in the folder is as good as the file: a new one replaces it.
+        let holds = own.real().starts_with(folder) || own.linked_in(folder);
+        holds || folder.starts_with(own.real())
     };
     // Ruvi's data directory, with all plugins and their data.
     let data = request.plugins_dir.parent().unwrap_or(request.plugins_dir);
-    let mut own = [data, plugin_data]
-        .into_iter()
-        .chain(request.private.iter().copied());
-    // The one thing to open there is what a service made, such as a worktree.
-    if !ServiceFolders::in_one_project(request.data_dir, project.real()) && own.any(in_or_holds) {
-        return Err(ServiceRefused::OwnFolder(path()));
+    let plugin_data = request.data_dir.parent().unwrap_or(request.data_dir);
+    let data = [data, plugin_data].into_iter().filter(|_| !made_by_service);
+    if data.chain(request.private.iter().copied()).any(in_or_holds) {
+        return Err(ServiceRefused::OwnFolder(folder.to_path_buf()));
     }
     Ok(())
 }

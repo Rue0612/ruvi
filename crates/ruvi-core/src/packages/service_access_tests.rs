@@ -4,6 +4,9 @@ use std::os::unix::fs::{PermissionsExt as _, symlink};
 
 use super::*;
 
+#[path = "service_worktree_tests.rs"]
+mod worktrees;
+
 const CONFIG: &str = r#"
 url = "https://example.com/demo"
 version = "1.0"
@@ -216,13 +219,28 @@ fn some_folders_are_no_project_for_a_service() {
         assert!(refused.contains(why), "{opened}: {refused}");
     }
     // Without a home folder it could hold it unseen.
+    for home in [None, Some(""), Some("home"), Some("/no/such/home")] {
+        world.with("work/repo", |request| {
+            let request = ServiceRequest {
+                home: home.map(Path::new),
+                ..*request
+            };
+            let refused = ServiceAccess::resolve(&request).unwrap_err();
+            assert!(matches!(refused, ServiceRefused::NoHome), "{refused}");
+        });
+    }
+    // Folders of sockets. The home folder of the tests is in `/tmp`.
     world.with("work/repo", |request| {
-        let request = ServiceRequest {
-            home: None,
-            ..*request
-        };
-        let refused = ServiceAccess::resolve(&request).unwrap_err();
-        assert!(matches!(refused, ServiceRefused::NoHome), "{refused}");
+        for shared in ["/tmp", "/run", "/var"] {
+            let opened = ProjectRoot::new(Path::new(shared));
+            let request = ServiceRequest {
+                opened: &opened,
+                home: Some(Path::new("/usr")),
+                ..*request
+            };
+            let refused = ServiceAccess::resolve(&request).unwrap_err();
+            assert!(matches!(refused, ServiceRefused::Shared(_)), "{refused}");
+        }
     });
 }
 
@@ -259,6 +277,17 @@ fn what_ruvi_keeps_from_services_is_in_no_project() {
             "{opened}: {refused}"
         );
     }
+}
+
+/// The dotfiles can have a link where `config.toml` is.
+#[test]
+fn a_link_to_ruvis_config_is_kept_from_services_too() {
+    let world = World::new("");
+    std::fs::create_dir_all(world.at("config/ruvi")).unwrap();
+    std::fs::write(world.at("real.toml"), "").unwrap();
+    symlink(world.at("real.toml"), world.at("config/ruvi/config.toml")).unwrap();
+    let refused = world.refusal("config");
+    assert!(refused.contains("Ruvi's own folders"), "{refused}");
 }
 
 /// A worktree that a service made can be opened, and nothing around it.
@@ -333,24 +362,6 @@ fn an_entry_through_a_link_only_takes_from_the_service() {
         world.requested.push(Capability::Exec);
         assert!(world.resolve("work/repo").is_err(), "{entry}");
     }
-}
-
-/// The Git data of a linked worktree is in its repository.
-#[test]
-fn a_worktree_of_a_closed_repository_has_no_service() {
-    let closed = World::new("[[projects]]\npath = \"{base}/work/repo\"\nallow = []\n");
-    let open = World::new("");
-    for world in [&closed, &open] {
-        let admin = world.at("work/repo/.git/worktrees/other");
-        std::fs::create_dir_all(&admin).unwrap();
-        std::fs::write(admin.join("commondir"), "../..\n").unwrap();
-        let file = world.at("work/other/.git");
-        std::fs::write(admin.join("gitdir"), format!("{}\n", file.display())).unwrap();
-        std::fs::write(&file, format!("gitdir: {}\n", admin.display())).unwrap();
-    }
-    assert!(open.resolve("work/other").is_ok());
-    let refused = closed.refusal("work/other");
-    assert!(refused.contains("/work/repo/.git"), "{refused}");
 }
 
 /// The file holds what counts in this project and nothing of the others.

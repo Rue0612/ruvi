@@ -22,10 +22,12 @@
 //! its own. Git cannot delete a branch this way, because it rewrites
 //! `packed-refs` in the git directory itself to do that.
 
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 use super::untrusted::read_untrusted;
 use super::{GIT_DIR, ProjectRoot, SandboxPolicy};
+use crate::plugin_api::Capability;
 
 /// Directories of the common git directory that `git-write` makes writable:
 /// the object store, the refs and their logs and, for repositories that use
@@ -75,16 +77,47 @@ impl GitDirs {
             && !common.join(COMMONDIR_FILE).exists();
         is_git_dir.then_some(Self { common })
     }
+
+    /// The folder of the repository: the one with the `.git` directory, or the
+    /// common directory itself when it has another name.
+    #[must_use]
+    pub fn repository(&self) -> &Path {
+        let named = self.common.file_name() == Some(OsStr::new(GIT_DIR));
+        let parent = self.common.parent().filter(|_| named);
+        parent.unwrap_or(&self.common)
+    }
 }
 
-/// Applies `git-write` for the project at `root`.
-pub(super) fn apply_git_write_rules(
+/// Applies `project-read`, `project-write` and `git-write` rules for `root`.
+pub(super) fn apply_project_rules(
     policy: &mut SandboxPolicy,
     project: &ProjectRoot,
+    git: Option<GitDirs>,
+    granted: &[Capability],
+) {
+    let root = project.path();
+    let project_write = granted.contains(&Capability::ProjectWrite);
+    if project_write {
+        policy.write.push(root.to_path_buf());
+    } else if granted.contains(&Capability::ProjectRead) {
+        policy.read.push(root.to_path_buf());
+    }
+    if granted.contains(&Capability::GitWrite) {
+        apply_git_write_rules(policy, project, git, project_write);
+    } else if project_write {
+        policy.protected.push(root.join(GIT_DIR));
+    }
+}
+
+/// Applies `git-write` for `project`, whose repository is `git`.
+fn apply_git_write_rules(
+    policy: &mut SandboxPolicy,
+    project: &ProjectRoot,
+    git: Option<GitDirs>,
     project_write: bool,
 ) {
     let root = project.path();
-    let Some(mut dirs) = GitDirs::find(project) else {
+    let Some(mut dirs) = git else {
         if project_write {
             policy.protected.push(root.join(GIT_DIR));
         }

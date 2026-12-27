@@ -141,13 +141,13 @@ The service runs only with a section of its own in `config.toml`:
 allow = ["project-read", "exec"]
 ```
 
-- Its list and the plugin's `allow` are apart: neither gets what is in the other.
+- Its list and the plugin's `allow` are apart: neither gets what is in the other. `env` and `sites` count for both, so the service gets the variables you list there too, such as an API key.
 - The words are `project-read`, `project-write`, `git-write`, `exec` and `listen-local`. It gets those that `request` names too. When one is missing it doesn't start, and Ruvi shows the line to write.
 - An entry of `[[plugin.<name>.projects]]` can have its own `service = { allow = [...] }`. It replaces the list there, and can't add a service that the plugin's table doesn't have. An entry with an `allow` and no `service` turns the service off there.
 
 #### Its sandbox (`service-sandbox`)
 
-There is one service for each plugin and project, and each runs in its own sandbox. The project is the Git repository around the folder you opened, or that folder when there is none or the repository belongs to another user. The settings that count are the repository's. The service reaches all of it, so it doesn't start when an entry of `projects` gives less to a folder inside, or to the repository that a linked worktree belongs to.
+There is one service for each plugin and project, and each runs in its own sandbox. The project is the Git repository around the folder you opened, or that folder when there is none, the repository belongs to another user, or it is a submodule. The settings that count are the repository's. The service reaches all of it, so it doesn't start when an entry of `projects` gives less to a folder inside, or to the repository that a linked worktree belongs to.
 
 | What | By default | With a grant |
 | --- | --- | --- |
@@ -162,9 +162,11 @@ There is one service for each plugin and project, and each runs in its own sandb
 - It needs bubblewrap and Landlock. Without one of them it doesn't start, and no key changes that, not even `allow_unsandboxed`.
 - These variables say where its files are: `RUVI_SERVICE_DATA` (`projects/<key>/`), `RUVI_SERVICE_SHARED`, `RUVI_SERVICE_CONFIG` (a file like `config.toml`, with that one table) and `RUVI_SERVICE_PROJECT`. `TMPDIR` is in its own folder.
 - With `exec`, a program in `$PATH` that is a link to a folder outside `$PATH` doesn't run, such as one you linked into `~/.local/bin`.
-- Your home folder, a folder above it, and one that holds or is in Ruvi's folders have no service. Neither does a project that holds your `config.toml`, such as your dotfiles. A worktree that a service made in its own folder can be opened.
+- Your home folder, a folder above it, and one that holds or is in Ruvi's folders have no service. Neither does a project that holds your `config.toml`, such as your dotfiles, or a linked worktree of one. `/tmp` and other folders where programs keep their sockets have none either. A worktree that a service made in its own folder can be opened.
 - With `project-write`, it doesn't start in a project where a plugin would only read, such as Ruvi's own repository with the `ruvi` you are running.
 - `shared/` isn't a wall between services: one can run or trust what another left there.
+- It can connect to a Unix socket that is inside the project.
+- Closing a linked worktree with an entry of `projects` doesn't close its commits, which are in the repository.
 - `git-write` gives nothing in a folder that isn't a Git repository, or in a submodule. The service starts without it.
 
 ## Running plugins
