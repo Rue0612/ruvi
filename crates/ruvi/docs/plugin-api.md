@@ -321,7 +321,7 @@ One connection is one sandbox. The first line is the request, and the answers ar
 ```
 
 - `sandbox/started`, then `sandbox/ended` with the `code`: the exit code, or 128 plus the signal. Or `sandbox/refused` with the `reason`
-- `sandbox/failed`, with the `reason`, comes instead of `sandbox/ended` when the program never ran: it doesn't exist or may not run, the sandbox couldn't be made, or it was ended before the program started. The program can't cause or hide this answer. A program that starts and then doesn't find a library did run
+- `sandbox/failed`, with the `reason`, comes instead of `sandbox/ended` when the program never ran: it doesn't exist or may not run, the sandbox couldn't be made, or it was ended before the program started. The program can't cause or hide this answer. The reason can hold text from the request, such as the program's name: remove control characters before you show it. A program that starts and then doesn't find a library did run
 - `program`, `args`, `env`, `workingDir` — What to run. `env` is everything it gets, and other programs of the user can read it: send a secret some other way
 - `read`, `write`, `execute` — What it may use, at the same path as outside. A missing path is skipped
 - `sockets` — Folders where it may create Unix sockets

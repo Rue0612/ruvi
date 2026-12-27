@@ -65,7 +65,8 @@ pub enum SandboxAnswer {
     /// was ended before its program started.
     #[serde(rename = "sandbox/failed")]
     Failed {
-        /// What failed. Never the program's own words.
+        /// What failed. Never the program's own words, but it can hold text
+        /// from the request: clean it before it goes to a screen.
         reason: String,
     },
 }
