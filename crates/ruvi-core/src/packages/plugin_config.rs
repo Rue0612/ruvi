@@ -181,17 +181,20 @@ impl PluginSpec {
         resolved
     }
 
-    /// What the entries of `projects` for folders inside `project_root` give.
+    /// What the entries of `projects` for folders inside the real folder
+    /// `project` give, also of those that a link moved out of it.
     pub(in crate::packages) fn resolved_inside(
         &self,
-        project_root: &ProjectRoot,
+        project: &Path,
     ) -> impl Iterator<Item = (ProjectRoot, ResolvedPluginSpec)> {
         let home = std::env::var_os("HOME").map(PathBuf::from);
         let folders = self
             .projects
             .iter()
             .map(move |ov| override_folder(&ov.path, home.as_deref()))
-            .filter(|folder| folder.real().starts_with(project_root.real()));
+            .filter(move |folder| {
+                folder.real().starts_with(project) || folder.path().starts_with(project)
+            });
         folders.map(|folder| {
             let given = self.resolved_for_project(&folder);
             (folder, given)

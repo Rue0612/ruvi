@@ -12,7 +12,7 @@
 //! - The project, its Git data and other programs follow the same rules as
 //!   for a plugin ([`PluginSandbox`](super::PluginSandbox)).
 
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
@@ -78,7 +78,7 @@ impl ServiceFolders {
     /// nothing, so a window can ask where the service's socket will be.
     #[must_use]
     pub fn of(data_dir: &Path, opened: &ProjectRoot, home: &Path) -> Self {
-        Self::new(data_dir, &service_project(opened, home))
+        Self::new(data_dir, &service_project(opened, home).0)
     }
 
     /// Names the project among those of the plugin.
@@ -119,13 +119,14 @@ impl ServiceFolders {
         Ok(path)
     }
 
-    /// Whether `real` is something in the folder of one project, and not that
-    /// folder itself or one around it.
+    /// The key of the project whose folder has `real` in it. `None` for that
+    /// folder itself and everything around it.
     #[must_use]
-    pub fn in_one_project(data_dir: &Path, real: &Path) -> bool {
+    pub fn key_around(data_dir: &Path, real: &Path) -> Option<OsString> {
         let projects = ProjectRoot::new(data_dir).real().join(PROJECTS_DIR);
-        real.strip_prefix(projects)
-            .is_ok_and(|below| below.components().count() > 1)
+        let mut below = real.strip_prefix(projects).ok()?.components();
+        let key = below.next()?.as_os_str().to_owned();
+        below.next().map(|_| key)
     }
 
     /// Makes the folders that aren't there yet. The plugin can write around
@@ -140,19 +141,26 @@ impl ServiceFolders {
     }
 }
 
-/// The project that a service works on when `opened` is open in Ruvi: the Git
-/// repository around it, so that all the windows in one repository share a
-/// service. It is `opened` itself when that repository is or holds the home
-/// folder, belongs to another user or isn't a real one: a stray `.git` must
-/// not open the folder around it. No link is followed.
+/// The project that a service works on when `opened` is open in Ruvi, and its
+/// Git repository. All later steps use this answer: a plugin can change what
+/// the project's `.git` leads to at any time.
+///
+/// It is the repository around `opened`, so that all the windows in one
+/// repository share a service. It is `opened` itself, without Git, when that
+/// repository is or holds the home folder, belongs to another user or isn't a
+/// real one: a stray `.git` must not open the folder around it. No link is
+/// followed.
 #[must_use]
-pub fn service_project(opened: &ProjectRoot, home: &Path) -> ProjectRoot {
+pub fn service_project(opened: &ProjectRoot, home: &Path) -> (ProjectRoot, Option<GitDirs>) {
     let folder = opened.real();
-    repository_root(folder)
+    let around = repository_root(folder)
         .filter(|root| !holds_home(root, home) && is_users_own(&root.join(GIT_DIR)))
-        .map(|root| opened.around(&root))
-        .filter(|root| GitDirs::find(root).is_some())
-        .unwrap_or_else(|| opened.around(folder))
+        .map(|root| opened.around(&root));
+    let git = around.as_ref().and_then(GitDirs::find);
+    match (around, git.filter(|git| is_users_own(&git.common))) {
+        (Some(root), Some(git)) => (root, Some(git)),
+        _ => (opened.around(folder), None),
+    }
 }
 
 /// Whether `path` belongs to the user who runs Ruvi. In a folder that all can
@@ -184,6 +192,8 @@ pub struct ServiceSandbox<'a> {
     /// The project ([`service_project`]), readable with `project-read`,
     /// writable with `project-write`.
     pub root: &'a ProjectRoot,
+    /// Its repository, which [`service_project`] gave too.
+    pub git: Option<&'a GitDirs>,
     /// What it was granted.
     pub granted: &'a [Capability],
     /// Ruvi's own files, which it may not change.
@@ -216,6 +226,7 @@ impl ServiceSandbox<'_> {
             own: self.folders.own(),
             data_dir: &self.folders.data_dir,
             root: Some(self.root),
+            git: self.git.cloned(),
             granted: self.granted,
             own_files: self.own_files,
             program: self.program,
