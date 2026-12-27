@@ -200,6 +200,28 @@ fn a_config_that_cant_be_read_is_read_again() {
     assert!(sign_in(&mut talk, free_port()).contains("open-links"));
 }
 
+/// Why: `config.toml` says the same, but a link in it leads elsewhere now, or
+/// a disk hid it for a moment.
+#[test]
+fn a_link_that_leads_to_the_project_later_closes_too() {
+    let Some(user) = running(SITES) else {
+        return;
+    };
+    let link = user.home().join("link");
+    let entry = format!(
+        "[[plugin.demo.projects]]\npath = \"{}\"\nallow = []\nsites = []\n",
+        link.display()
+    );
+    user.configure(&format!("{SITES}{SERVICE}{entry}"));
+    let mut talk = user.talk();
+    std::thread::sleep(std::time::Duration::from_secs(2));
+    assert_eq!(talk.say("site mine.invalid:443"), REACHED);
+    std::os::unix::fs::symlink(user.project(), link).unwrap();
+    until("the site closes", || {
+        talk.say("site mine.invalid:443") == BLOCKED
+    });
+}
+
 #[test]
 fn the_browsers_answer_reaches_the_service_through_ruvi() {
     let Some(user) = running(SITES) else {

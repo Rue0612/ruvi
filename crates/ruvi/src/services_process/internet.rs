@@ -11,7 +11,7 @@ use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use ruvi_core::site::Site;
 use ruvi_protocols::site_filter::{LiveSites, SiteFilter};
@@ -25,6 +25,9 @@ const SOCKET_NAME: &str = "sites.sock";
 /// How often `config.toml` is looked at while a service has sites. No event of
 /// the system tells every change, such as one behind a link or on a network.
 const LOOK_EVERY: Duration = Duration::from_secs(1);
+/// How often all is read again even so: a link on the way to a folder in
+/// `projects` can lead elsewhere, or a disk may have hidden it for a moment.
+const LOOK_WHOLE_EVERY: Duration = Duration::from_secs(10);
 /// How long the disk may take to tell which sites are left. After that none
 /// is, until it does.
 const DISK_LIMIT: Duration = Duration::from_secs(10);
@@ -89,6 +92,10 @@ impl Drop for Internet {
 /// Which file `config.toml` is, and when it changed. `None` without one.
 type Stamp = Option<(u64, u64, u64, [i64; 4])>;
 
+/// The sites that are left by the file with this stamp. `None` when nothing
+/// has to be looked at.
+type Look = Result<Option<(Stamp, BTreeSet<Site>)>, String>;
+
 /// Keeps the sites of one service to what `config.toml` lists.
 struct Watch {
     paths: XdgPaths,
@@ -101,22 +108,25 @@ struct Watch {
 impl Watch {
     fn run(self) {
         let mut applied = None;
+        let mut again = Instant::now();
         let mut said = String::new();
         loop {
-            // Taken first, so that a change while it is read counts again.
-            let stamp = stamp(&self.paths.config_file());
-            if applied != Some(stamp) {
-                match self.apply(DISK_LIMIT) {
-                    Ok(()) => {
-                        applied = Some(stamp);
-                        said.clear();
-                    }
-                    // As in a window, what counted before goes on. It is read
-                    // again even if it doesn't change: the disk can be at
-                    // fault.
-                    Err(why) if why == said => {}
-                    Err(why) => {
-                        note(&format!("the sites stay as they are: {why}"));
+            let known = applied.filter(|_| Instant::now() < again);
+            let (paths, found) = (self.paths.clone(), Arc::clone(&self.found));
+            match within(&self.live, DISK_LIMIT, move || look(&paths, &found, known)) {
+                Ok(None) => {}
+                Ok(Some((stamp, left))) => {
+                    self.live.set(left, None);
+                    applied = Some(stamp);
+                    again = Instant::now() + LOOK_WHOLE_EVERY;
+                    said.clear();
+                }
+                // It is read again even if it doesn't change: the disk can be
+                // at fault.
+                Err(why) => {
+                    applied = None;
+                    if why != said {
+                        note(&format!("cannot tell which sites are left: {why}"));
                         said = why;
                     }
                 }
@@ -126,39 +136,37 @@ impl Watch {
             }
         }
     }
-
-    /// Takes the sites away that aren't listed any more.
-    ///
-    /// # Errors
-    /// Why `config.toml` can't be used.
-    fn apply(&self, limit: Duration) -> Result<(), String> {
-        let (paths, found) = (self.paths.clone(), Arc::clone(&self.found));
-        take_away(&self.live, limit, move || {
-            let (config, _) = RuviConfig::load_for_reload_warnings(&paths)?;
-            Ok(found.sites_left(&config))
-        })
-    }
 }
 
-/// Leaves `live` the sites that `ask` tells. While that takes longer than
-/// `limit` there are none: the user may have taken one away.
-fn take_away(
-    live: &LiveSites,
-    limit: Duration,
-    ask: impl FnOnce() -> Result<BTreeSet<Site>, String> + Send + 'static,
-) -> Result<(), String> {
+/// Reads which sites are left, unless `config.toml` is still the one `known`.
+fn look(paths: &XdgPaths, found: &Found, known: Option<Stamp>) -> Look {
+    // Taken first, so that a change while it is read counts again.
+    let stamp = stamp(&paths.config_file());
+    if known == Some(stamp) {
+        return Ok(None);
+    }
+    let config = RuviConfig::look(paths)?;
+    Ok(Some((stamp, found.sites_left(&config))))
+}
+
+/// What `look` finds. While that takes longer than `limit`, `live` has no
+/// site: the user may have taken one away. A late answer is an old one, so it
+/// only says to look again.
+fn within(live: &LiveSites, limit: Duration, look: impl FnOnce() -> Look + Send + 'static) -> Look {
     let (tell, told) = mpsc::channel();
     let thread = std::thread::Builder::new().name("service-sites-disk".to_owned());
-    let started = thread.spawn(move || tell.send(ask()));
+    let started = thread.spawn(move || tell.send(look()));
     started.map_err(|err| err.to_string())?;
-    let left = told.recv_timeout(limit).or_else(|_| {
-        note("the disk doesn't tell which sites are left, so there are none until it does");
-        live.set(BTreeSet::new(), None);
-        told.recv()
-    });
-    let left = left.map_err(|_| "Ruvi failed to read it".to_owned())??;
-    live.set(left, None);
-    Ok(())
+    match told.recv_timeout(limit) {
+        Ok(found) => found,
+        Err(RecvTimeoutError::Disconnected) => Err("Ruvi failed to read them".to_owned()),
+        Err(RecvTimeoutError::Timeout) => {
+            live.set(BTreeSet::new(), None);
+            note("the disk doesn't tell which sites are left, so there are none until it does");
+            let _ = told.recv();
+            Err("the disk answers again".to_owned())
+        }
+    }
 }
 
 fn stamp(file: &Path) -> Stamp {
@@ -179,24 +187,25 @@ mod tests {
     /// Why: a folder on a network that hangs must not keep a site open that
     /// the user took away.
     #[test]
-    fn a_disk_that_hangs_leaves_no_site_until_it_answers() {
+    fn a_disk_that_hangs_leaves_no_site_and_a_late_answer_doesnt_count() {
         let sites = BTreeSet::from(["a.example.com".parse().unwrap()]);
         let live = LiveSites::new(sites.clone(), None);
         let (answer, disk) = mpsc::channel();
         let asked = {
             let live = live.clone();
-            let ask = move || disk.recv().unwrap();
-            std::thread::spawn(move || take_away(&live, Duration::from_millis(20), ask))
+            let look = move || disk.recv().unwrap();
+            std::thread::spawn(move || within(&live, Duration::from_millis(20), look))
         };
         while !live.allowed().is_empty() {
             std::thread::sleep(Duration::from_millis(5));
         }
-        answer.send(Ok(sites.clone())).unwrap();
-        asked.join().unwrap().unwrap();
-        assert_eq!(live.allowed(), sites);
+        // What it read before it hung may have changed since.
+        answer.send(Ok(Some((None, sites.clone())))).unwrap();
+        assert!(asked.join().unwrap().is_err());
+        assert_eq!(live.allowed(), BTreeSet::new());
 
-        let wrong = take_away(&live, DISK_LIMIT, || Err("a typo".to_owned()));
-        assert_eq!(wrong, Err("a typo".to_owned()));
-        assert_eq!(live.allowed(), sites);
+        let found = Ok(Some((None, sites)));
+        let answer = found.clone();
+        assert_eq!(within(&live, DISK_LIMIT, move || answer), found);
     }
 }

@@ -137,27 +137,27 @@ impl RuviConfig {
         paths: &XdgPaths,
     ) -> Result<(Self, Vec<String>), String> {
         let path = paths.config_file();
-        match fs::read_to_string(&path) {
-            Ok(raw) => {
-                if let Err(err) = raw.parse::<toml::Table>() {
-                    return Err(describe(&raw, &err, KEPT_PREVIOUS));
-                }
-                if let Upgrade::Refused(message) = plan(&raw) {
-                    return Err(message.replace(DROPPED_ALL, KEPT_PREVIOUS));
-                }
-            }
-            Err(err) if err.kind() == ErrorKind::NotFound => {}
-            Err(err) => {
-                return Err(format!(
-                    "failed to read {FILE_LABEL}: {err} ({KEPT_PREVIOUS})"
-                ));
-            }
-        }
+        usable(&path)?;
         let (cfg, warnings) = Self::load_from_path_warnings(&path);
         for msg in &warnings {
             tracing::warn!(path = %path.display(), "{msg}");
         }
         Ok((cfg, warnings))
+    }
+
+    /// Reads `config.toml` once and writes nothing: an older version is
+    /// migrated in memory alone. For who looks again and again, beside the
+    /// editors that keep the file.
+    ///
+    /// # Errors
+    /// Why it can't be used, as in [`load_for_reload_warnings`](Self::load_for_reload_warnings).
+    #[cfg(target_os = "linux")]
+    pub(crate) fn look(paths: &XdgPaths) -> Result<Self, String> {
+        Ok(match usable(&paths.config_file())? {
+            None => shipped::shipped_config(),
+            Some((_, Upgrade::Migrated { text, .. })) => version::parse(&text, None).0,
+            Some((raw, _)) => version::parse(&raw, None).0,
+        })
     }
 
     /// Reads `config.toml` again for a running editor. Unlike [`RuviConfig::load`], a file
@@ -169,6 +169,29 @@ impl RuviConfig {
             Ok((cfg, warnings)) => Reload::Loaded(Box::new(cfg), summarize_warnings(&warnings)),
             Err(message) => Reload::Kept(message),
         }
+    }
+}
+
+/// The text of the file at `path` and what to do with it. `None` without one.
+///
+/// # Errors
+/// Why nothing of it can be used, for a Ruvi that runs.
+fn usable(path: &Path) -> Result<Option<(String, Upgrade)>, String> {
+    let raw = match fs::read_to_string(path) {
+        Ok(raw) => raw,
+        Err(err) if err.kind() == ErrorKind::NotFound => return Ok(None),
+        Err(err) => {
+            return Err(format!(
+                "failed to read {FILE_LABEL}: {err} ({KEPT_PREVIOUS})"
+            ));
+        }
+    };
+    if let Err(err) = raw.parse::<toml::Table>() {
+        return Err(describe(&raw, &err, KEPT_PREVIOUS));
+    }
+    match plan(&raw) {
+        Upgrade::Refused(message) => Err(message.replace(DROPPED_ALL, KEPT_PREVIOUS)),
+        upgrade => Ok(Some((raw, upgrade))),
     }
 }
 

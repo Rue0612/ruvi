@@ -128,6 +128,7 @@ fn run(job: Job, tell: &Sender<Result<(), Failed>>) {
                 client: sockets.client.clone(),
                 broker: Arc::clone(&broker),
                 sign_ins: Arc::clone(&sign_ins),
+                internet,
                 slot: &slot,
                 tell,
                 limits,
@@ -138,7 +139,10 @@ fn run(job: Job, tell: &Sender<Result<(), Failed>>) {
             };
             work.run(running, &ends)
         }
-        Err(err) => Err(Failed::System(err)),
+        Err(err) => {
+            drop(internet);
+            Err(Failed::System(err))
+        }
     };
     for socket in [&sockets.client, &sockets.inside] {
         let _ = std::fs::remove_file(socket);
@@ -146,7 +150,6 @@ fn run(job: Job, tell: &Sender<Result<(), Failed>>) {
     // The next start must find nothing of this one.
     broker.close();
     sign_ins.close();
-    drop(internet);
     let plugin = slot.plugin().to_owned();
     drop(slot);
     match &result {
@@ -191,6 +194,8 @@ struct Work<'a> {
     client: PathBuf,
     broker: Arc<SandboxBroker>,
     sign_ins: Arc<SignInPorts>,
+    /// Goes with the service, before anything that can take long.
+    internet: Option<Internet>,
     slot: &'a Slot,
     tell: &'a Sender<Result<(), Failed>>,
     limits: WorkLimits,
@@ -219,12 +224,14 @@ impl Work<'_> {
             let woken = match self.wait(&running, ends) {
                 Ok(woken) => woken,
                 Err(err) => {
+                    self.internet = None;
                     let _ = running.finish(true);
                     return Err(Failed::System(err));
                 }
             };
             let was_ready = !matches!(self.windows, Windows::Untaken);
             if woken.ended {
+                self.internet = None;
                 // Its connections close only now: nothing connects to a
                 // service that is gone.
                 self.windows = Windows::Closed;
@@ -236,6 +243,7 @@ impl Work<'_> {
                 };
             }
             if self.is_late() {
+                self.internet = None;
                 let status = running.finish(true).map_err(Failed::System)?;
                 return if was_ready {
                     Ok(status)

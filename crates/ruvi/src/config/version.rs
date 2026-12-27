@@ -231,7 +231,7 @@ fn backup_path(path: &Path) -> PathBuf {
 
 /// Parses `text`, recovering the valid sections when it fails, validates
 /// unknown keys and semantic values, and collects every warning.
-fn parse(text: &str, note: Option<String>) -> (RuviConfig, Vec<String>) {
+pub(super) fn parse(text: &str, note: Option<String>) -> (RuviConfig, Vec<String>) {
     let mut warnings = Vec::new();
     if let Some(note) = note {
         warnings.push(note);
