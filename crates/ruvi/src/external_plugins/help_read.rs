@@ -1,5 +1,5 @@
 //! `help/topics` and `help/keys`: Ruvi's documentation for plugins
-//! (decision 0063).
+//! (decision 0064).
 //!
 //! `config.toml` can hold paths and secrets, so what leaves here comes only
 //! from Ruvi's own tables and from the plugins' manifests, never from text the

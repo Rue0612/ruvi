@@ -1,4 +1,4 @@
-//! Ruvi's documentation (`help/topics`, `help/keys`, decision 0063).
+//! Ruvi's documentation (`help/topics`, `help/keys`, decision 0064).
 
 use serde::{Deserialize, Serialize};
 

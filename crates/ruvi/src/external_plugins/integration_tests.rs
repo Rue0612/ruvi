@@ -330,7 +330,7 @@ fn call_from_plugin(method: &str, allow: Vec<ruvi_core::plugin_api::Capability>)
 }
 
 // Why: Ruvi's documentation has a permission of its own, which no other one
-// gives, and which gives nothing else (decision 0063).
+// gives, and which gives nothing else (decision 0064).
 #[test]
 fn a_plugin_reads_the_documentation_only_with_help_read() {
     use ruvi_core::plugin_api::Capability;
