@@ -776,6 +776,7 @@ impl FileTree {
         if !self.open || self.is_prompt_active() || term_cols < 4 || term_rows < 4 {
             return None;
         }
+        self.dismiss_unrenderable_menu((term_cols, term_rows));
         if self.menu.is_some() && mouse.kind != MouseKind::Down(MouseButton::Right) {
             return self.menu_mouse(mouse, (term_cols, term_rows));
         }
@@ -802,7 +803,7 @@ impl FileTree {
                 let idx = self.entry_at(mouse.column, mouse.row, term_cols, term_rows)?;
                 self.pending_keys.clear();
                 self.selected = idx;
-                self.open_menu((mouse.row, mouse.column));
+                self.open_menu((mouse.row, mouse.column), (term_cols, term_rows));
                 Some(FileTreeOutcome::None)
             }
             MouseKind::ScrollDown | MouseKind::ScrollUp if inside => {
