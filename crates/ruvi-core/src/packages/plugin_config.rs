@@ -157,11 +157,15 @@ impl PluginSpec {
     }
 
     /// Whether one of the `requested` sites is listed for `project_root`, but
-    /// a link took it away.
+    /// a link took it away, or the link of a plugin keeps the project's own
+    /// entry from counting.
     #[must_use]
     pub fn sites_limited(&self, project_root: &ProjectRoot, requested: &[Site]) -> bool {
         let given = self.resolved_for_project(project_root).sites;
         let Overrides { plain, limits } = self.overrides(project_root);
+        if project_root.chosen_by_plugin() && !limits.is_empty() {
+            return true;
+        }
         let own = plain.and_then(|ov| ov.sites.as_ref());
         let limits = limits.iter().filter_map(|limit| limit.ov.sites.as_ref());
         let listed: Vec<_> = limits

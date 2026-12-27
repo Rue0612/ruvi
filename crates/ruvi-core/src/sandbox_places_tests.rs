@@ -214,6 +214,14 @@ fn the_shells_directory_tells_how_the_user_came() {
     assert!(by_plugin("data/away", false));
     assert!(by_plugin("data/part", false));
     assert!(!by_plugin("data/else", false));
+    // The system follows more names than Ruvi does.
+    let up = "../".repeat(300);
+    let far = format!("/{up}{}", world.at("project").to_str().unwrap());
+    symlink(far, world.at("data/far")).unwrap();
+    symlink("far/../project", world.at("data/back")).unwrap();
+    for link in ["data/far", "data/back"] {
+        assert!(by_plugin(link, true) && by_plugin(link, false), "{link}");
+    }
     for fine in ["project", "mine", "data/real", "other"] {
         assert!(!by_plugin(fine, true), "{fine}");
     }
@@ -286,7 +294,8 @@ fn a_link_to_itself_ends_soon() {
     let world = World::new();
     symlink(vec!["loop"; 800].join("/"), world.at("loop")).unwrap();
     let way = follow(&world.at("loop"));
-    assert!(way.links.len() <= 40);
+    assert!(way.links.len() <= 41);
+    assert!(!way.ends);
     assert!(way.real.components().count() < 10_000);
     assert!(Place::open(&way.real, true).is_err());
 }

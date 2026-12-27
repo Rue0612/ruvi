@@ -323,7 +323,15 @@ fn a_site_lost_to_a_link_is_explained() {
     );
 
     // A site that no table lists still has to be written in one.
-    let other: Vec<Site> = vec!["other.example.com".parse().unwrap()];
-    let (_, said) = crate::external_plugins::sites::resolve(&spec, &other, Some(&away));
+    let linked = PluginSpec {
+        projects: vec![PluginProjectOverride {
+            path: data.join("away").to_str().unwrap().to_owned(),
+            sites: Some(Vec::new()),
+            ..PluginProjectOverride::default()
+        }],
+        ..spec
+    };
+    let own = open(&project);
+    let (_, said) = crate::external_plugins::sites::resolve(&linked, &sites, Some(&own));
     assert!(said.unwrap().contains("under [plugin.demo] in"));
 }

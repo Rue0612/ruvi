@@ -14,6 +14,8 @@ use std::sync::Arc;
 
 use thiserror::Error;
 
+use super::way::{Way, follow};
+
 /// How a [`Place`] where nothing exists is written in the arguments.
 const ABSENT: &str = "absent";
 /// Between the device and the inode in the arguments.
@@ -172,83 +174,6 @@ fn file_id(_meta: &std::fs::Metadata) -> (u64, u64) {
     (0, 0)
 }
 
-/// Where a path leads, and through which links.
-struct Way {
-    real: PathBuf,
-    /// The real path of each link itself, not of what it points to.
-    links: Vec<PathBuf>,
-}
-
-/// Follows the links of an absolute path one name at a time. What doesn't
-/// exist is kept as written.
-#[cfg(unix)]
-fn follow(path: &Path) -> Way {
-    /// As many as Linux follows. The next one stays in the path, and opening
-    /// that is refused.
-    const MAX_LINKS: usize = 40;
-    /// More names than a usual path has. Links can make endless ones.
-    const MAX_NAMES: usize = 256;
-    let mut way = Way {
-        real: PathBuf::new(),
-        links: Vec::new(),
-    };
-    let names = |path: &Path| -> Vec<PathBuf> {
-        let names = path.components().rev();
-        names.map(|name| PathBuf::from(name.as_os_str())).collect()
-    };
-    let mut left = names(path);
-    while let Some(name) = left.pop() {
-        match name.components().next() {
-            Some(Component::ParentDir) => {
-                way.real.pop();
-            }
-            Some(Component::Normal(_)) => {
-                let next = way.real.join(name);
-                let target = std::fs::read_link(&next).map(|target| names(&target));
-                match target {
-                    Ok(target)
-                        if way.links.len() < MAX_LINKS && left.len() + target.len() < MAX_NAMES =>
-                    {
-                        way.links.push(next);
-                        left.extend(target);
-                    }
-                    _ => way.real = next,
-                }
-            }
-            Some(root @ Component::RootDir) => way.real = PathBuf::from(root.as_os_str()),
-            _ => {}
-        }
-    }
-    // The disk can ignore case: this gives the names as they are on it.
-    #[cfg(target_os = "macos")]
-    if let Ok(real) = way.real.canonicalize() {
-        way.real = real;
-    }
-    way
-}
-
-/// Systems without the plugin sandbox need only the real path.
-#[cfg(not(unix))]
-fn follow(path: &Path) -> Way {
-    let lexical = || {
-        let mut real = PathBuf::new();
-        for name in path.components() {
-            match name {
-                Component::CurDir => {}
-                Component::ParentDir => {
-                    real.pop();
-                }
-                name => real.push(name),
-            }
-        }
-        real
-    };
-    Way {
-        real: path.canonicalize().unwrap_or_else(|_| lexical()),
-        links: Vec::new(),
-    }
-}
-
 /// The project's folder, resolved once, when Ruvi opened it. A plugin that is
 /// started again later gets the folder at this same real path or doesn't start.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -285,12 +210,14 @@ impl ProjectRoot {
     /// directory as the shell names it: the system only knows its real path.
     /// They count when the project was `named` from there, also with `..`, and
     /// when one of the two folders holds the other: programs that the user
-    /// runs there can pass on the real path.
+    /// runs there can pass on the real path. So does a way that is too long to
+    /// tell.
     #[must_use]
     pub fn opened_from(mut self, shell_dir: &Path, named: bool) -> Self {
         if shell_dir.is_absolute() {
             let way = follow(shell_dir);
-            if named || self.real.starts_with(&way.real) || way.real.starts_with(&self.real) {
+            let near = self.real.starts_with(&way.real) || way.real.starts_with(&self.real);
+            if named || near || !way.ends {
                 self.links.extend(way.links);
             }
         }
