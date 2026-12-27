@@ -1,23 +1,29 @@
 //! The process itself: one thread that waits for its socket and its windows.
+//! Requests and services have threads of their own (`answer`, `work`).
 
-use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::fmt::Write as _;
 use std::fs::File;
-use std::io::{ErrorKind, Read as _, Write as _};
+use std::io::{ErrorKind, PipeReader, Read as _, Write as _};
 use std::os::unix::fs::PermissionsExt as _;
 use std::os::unix::net::{UnixListener, UnixStream};
-use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::io::Errno;
 use rustix::net::sockopt::socket_peercred;
-use rustix::process::{geteuid, setsid};
+use rustix::process::{Resource, Rlimit, geteuid, getrlimit, setrlimit, setsid};
 
+use super::answer::Answers;
 use super::place::{Place, runtime_dir};
+use super::program::OwnCopy;
+use super::request::{MAX_LINE_BYTES, Request};
+use super::table::Table;
+use super::work::WorkLimits;
 use super::{Answer, Greeting, Hello, MAX_HELLO_BYTES, Speaker, State};
 use crate::config::{XdgPaths, write_secure_file};
+use crate::sandbox_exec::open_files::refuse_open_files;
 
 /// Its name in a list of processes.
 const PROCESS_NAME: &str = "ruvi-services";
@@ -45,6 +51,7 @@ struct Limits {
     hello: Duration,
     /// Until the first window, or it ends.
     first_window: Duration,
+    work: WorkLimits,
 }
 
 impl Default for Limits {
@@ -52,6 +59,7 @@ impl Default for Limits {
         Self {
             hello: Duration::from_secs(5),
             first_window: Duration::from_secs(10),
+            work: WorkLimits::default(),
         }
     }
 }
@@ -61,6 +69,8 @@ impl Default for Limits {
 /// # Errors
 /// Why it can't run.
 pub(super) fn run() -> Result<(), String> {
+    // First of all: the files that this process opens would hide them.
+    refuse_open_files()?;
     // The terminal and the project of the window must not hold it, nor it them.
     setsid().map_err(|err| format!("cannot leave the terminal: {err}"))?;
     std::env::set_current_dir("/").map_err(|err| err.to_string())?;
@@ -83,16 +93,37 @@ fn run_at(paths: &XdgPaths, runtime: Option<OsString>, limits: Limits) -> Result
         "started: ruvi {version}, process {}",
         std::process::id()
     ));
+    raise_file_limit();
+    let copy = OwnCopy::make(paths).map_err(|err| format!("cannot copy Ruvi's program: {err}"))?;
+    let (table, woken) = Table::new().map_err(|err| err.to_string())?;
+    let answers = Arc::new(Answers {
+        paths: paths.clone(),
+        sockets: place.services.clone(),
+        program: copy.path(),
+        table,
+        limits: limits.work,
+    });
     let key = new_key(place)?;
-    let config = paths.config_dir.clone();
-    let end = Server::new(listen(place)?, key, config, limits).serve()?;
+    let end = Server::new(listen(place)?, key, answers, woken, limits).serve()?;
     note(&end);
     Ok(())
 }
 
+/// Each sandbox has a few open files here, and the usual limit is low.
+fn raise_file_limit() {
+    let limit = getrlimit(Resource::Nofile);
+    let most = Rlimit {
+        current: limit.maximum,
+        ..limit
+    };
+    if let Err(err) = setrlimit(Resource::Nofile, most) {
+        note(&format!("cannot open more files at once: {err}"));
+    }
+}
+
 /// Writes a line to the log. A full disk must not end the process, as
 /// `eprintln!` would.
-fn note(line: &str) {
+pub(super) fn note(line: &str) {
     let _ = writeln!(std::io::stderr(), "{line}");
 }
 
@@ -143,28 +174,34 @@ struct Server {
     /// Until when it takes no connection, after the system refused one.
     paused_until: Option<Instant>,
     key: String,
-    /// The config directory.
-    config: PathBuf,
+    /// What the services are at, and who answers the windows.
+    answers: Arc<Answers>,
+    /// Readable when that changed.
+    woken: PipeReader,
     limits: Limits,
     started: Instant,
     guests: Vec<Guest>,
     had_window: bool,
-    /// The services at work, each by plugin and project.
-    at_work: BTreeSet<(String, PathBuf)>,
 }
 
 impl Server {
-    fn new(listener: UnixListener, key: String, config: PathBuf, limits: Limits) -> Self {
+    fn new(
+        listener: UnixListener,
+        key: String,
+        answers: Arc<Answers>,
+        woken: PipeReader,
+        limits: Limits,
+    ) -> Self {
         Self {
             listener,
             paused_until: None,
             key,
-            config,
+            answers,
+            woken,
             limits,
             started: Instant::now(),
             guests: Vec::new(),
             had_window: false,
-            at_work: BTreeSet::new(),
         }
     }
 
@@ -191,6 +228,12 @@ impl Server {
                 match self.hear(&mut guest) {
                     Heard::Retire(newer) => return Ok(Some(format!("gives way to ruvi {newer}"))),
                     Heard::HangUp => continue,
+                    Heard::Request(request) => {
+                        if let Err(err) = self.answers.spawn(guest.stream, *request) {
+                            note(&format!("cannot answer a window: {err}"));
+                        }
+                        continue;
+                    }
                     Heard::Keep => {}
                 }
             }
@@ -216,7 +259,7 @@ impl Server {
 
     fn is_done(&self) -> bool {
         let waits = !self.had_window && self.started.elapsed() < self.limits.first_window;
-        !waits && self.at_work.is_empty() && self.windows() == 0
+        !waits && self.answers.table.is_idle() && self.windows() == 0
     }
 
     /// Whether somebody wants to connect, and which guests have something to
@@ -237,7 +280,10 @@ impl Server {
         } else {
             PollFlags::IN
         };
-        let mut fds = vec![PollFd::new(&self.listener, arrivals)];
+        let mut fds = vec![
+            PollFd::new(&self.woken, PollFlags::IN),
+            PollFd::new(&self.listener, arrivals),
+        ];
         let guests = self.guests.iter();
         fds.extend(guests.map(|guest| PollFd::new(&guest.stream, PollFlags::IN)));
         match poll(&mut fds, left.as_ref()) {
@@ -245,6 +291,10 @@ impl Server {
             Err(err) => return Err(format!("cannot wait for its windows: {err}")),
         }
         let mut happened = fds.iter().map(|fd| !fd.revents().is_empty());
+        if happened.next().unwrap_or_default() {
+            // It never waits, and what is left wakes the next turn.
+            let _ = (&self.woken).read(&mut [0; READ_BYTES]);
+        }
         let arrival = happened.next().unwrap_or_default();
         Ok((arrival, happened.collect()))
     }
@@ -276,20 +326,23 @@ impl Server {
         }
     }
 
-    /// Reads what `guest` says and answers its hello.
+    /// Reads what `guest` says: its hello, and then a request at most.
     fn hear(&mut self, guest: &mut Guest) -> Heard {
         let mut bytes = [0; READ_BYTES];
         loop {
             match guest.stream.read(&mut bytes) {
                 Ok(0) => return Heard::HangUp,
-                // No window has anything to ask yet.
-                Ok(_) if guest.is_window => return Heard::HangUp,
                 Ok(count) => guest.said.extend_from_slice(&bytes[..count]),
                 Err(err) if err.kind() == ErrorKind::Interrupted => {}
                 Err(err) if err.kind() == ErrorKind::WouldBlock => break,
                 Err(_) => return Heard::HangUp,
             }
-            if guest.said.len() > MAX_HELLO_BYTES {
+            let most = if guest.is_window {
+                MAX_LINE_BYTES
+            } else {
+                MAX_HELLO_BYTES
+            };
+            if guest.said.len() > most {
                 return Heard::HangUp;
             }
         }
@@ -300,6 +353,12 @@ impl Server {
         let (line, rest) = said.split_at(end);
         if rest.len() > 1 {
             return Heard::HangUp;
+        }
+        if guest.is_window {
+            return match serde_json::from_slice(line) {
+                Ok(request) => Heard::Request(Box::new(request)),
+                Err(_) => Heard::HangUp,
+            };
         }
         let Some((speaker, state)) = self.consider(line) else {
             return Heard::HangUp;
@@ -330,11 +389,12 @@ impl Server {
             if !hello.config.is_absolute() {
                 return None;
             }
-            if hello.config != self.config {
+            if hello.config != self.answers.paths.config_dir {
                 return Some((speaker, State::OtherConfig));
             }
         }
-        let gives_way = greeting.starts && speaker.is_newer_than(this) && self.at_work.is_empty();
+        let is_idle = self.answers.table.is_idle();
+        let gives_way = greeting.starts && speaker.is_newer_than(this) && is_idle;
         let state = if gives_way {
             State::Retiring
         } else if speaker.protocol == this.protocol {
@@ -350,7 +410,7 @@ impl Server {
         let answer = Answer {
             speaker: Speaker::this(),
             state,
-            config: (state == State::OtherConfig).then(|| self.config.clone()),
+            config: (state == State::OtherConfig).then(|| self.answers.paths.config_dir.clone()),
         };
         let Ok(mut line) = serde_json::to_vec(&answer) else {
             return false;
@@ -370,6 +430,8 @@ pub(super) fn is_same_user(stream: &UnixStream) -> bool {
 enum Heard {
     Keep,
     HangUp,
+    /// Answer this, on the connection it came from.
+    Request(Box<Request>),
     /// End, for the Ruvi of this version.
     Retire(String),
 }

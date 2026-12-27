@@ -20,7 +20,7 @@ use super::stream::Streams;
 use super::{Declared, Externals, PluginUi};
 use crate::config::{RuviConfig, XdgPaths};
 use crate::service::Services;
-use crate::services_process::{ServicesProcess, is_reached_from};
+use crate::services_process::is_reached_from;
 
 impl Externals {
     /// Reads the manifests of the installed plugins that `config` lists.
@@ -44,7 +44,8 @@ impl Externals {
         );
         let services = ServiceBridge::new(
             Services::new(paths.clone()),
-            ServicesProcess::new(paths.clone()),
+            root.map(opened_project),
+            sandbox.is_some_and(|sandbox| sandbox.bubblewrap.is_some()),
             Arc::clone(&wake),
         );
         let host = PluginHost::new(config.plugin_host.host_options(), wake);
@@ -144,7 +145,9 @@ impl Externals {
             );
             let lost = keep_from_services(&mut grants, paths, root);
             warnings.extend(lost.map(|why| format!("Plugin {} {why}", spec.name)));
-            has_service |= manifest.service.is_some() && resolved.service.is_some();
+            let is_on = manifest.service.is_some() && resolved.service.is_some();
+            has_service |= is_on;
+            let service_socket = is_on.then(|| self.services.socket(&spec.name)).flatten();
             let sites = self.list_sites(spec, &manifest.permissions.sites, root);
             let config = serde_json::to_value(&resolved.config)
                 .unwrap_or_else(|_| serde_json::Value::Object(serde_json::Map::new()));
@@ -162,6 +165,7 @@ impl Externals {
                     own_files: own_files.clone(),
                     granted: grants.granted.iter().copied().collect(),
                     sites,
+                    service_socket,
                     sandbox: sandbox.cloned(),
                     env: resolved.env,
                     allow_unsandboxed: spec.allow_unsandboxed,
@@ -303,7 +307,7 @@ fn keep_in_project(
 /// permissions, are programs that run outside the sandbox or say which ones
 /// do, or are written by Ruvi itself. `plugins` are the names in
 /// `config.toml`: replacing a plugin's folder would move what it may change.
-fn own_files(paths: &XdgPaths, plugins: impl Iterator<Item = String>) -> OwnFiles {
+pub(crate) fn own_files(paths: &XdgPaths, plugins: impl Iterator<Item = String>) -> OwnFiles {
     const PROGRAMS: &str = "programs that Ruvi installed";
     const PLUGIN_DATA: &str = "the folders of your plugins";
     const LOGS: &str = "Ruvi's logs";

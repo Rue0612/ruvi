@@ -1,105 +1,70 @@
-//! A plugin's service: the program its manifest names in `[service]`, which
-//! runs outside the plugin sandbox and goes on after Ruvi closes, until its
-//! work ends (decision 0066).
+//! A plugin's service: the program its manifest names in `[service]`. It runs
+//! in a sandbox of its own, one for each project, and goes on after Ruvi
+//! closes, until its work ends (decisions 0066 and 0071).
 //!
 //! Ruvi starts only what the installed manifest names, never something the
 //! plugin sends, and only for a repository the user said yes to
-//! ([`Services::allow`]). One lock for each plugin makes the windows of the
-//! user take turns, so that they start one service.
+//! ([`Services::allow`]). `crate::services_process` runs it.
 //!
-//! [`socket`] sees whether a service runs, [`launch`] runs its programs,
-//! [`exec`] is what `ruvi --service-exec` does, and [`remove`] ends a service
-//! before its plugin is removed.
+//! [`access`] finds what a service is and may do, for a window and again for
+//! the process that starts it, [`log`] reads what it said, and [`remove`]
+//! ends it before its plugin is removed. [`start`] is the window's side.
 
+mod access;
 mod allowed;
-pub mod exec;
-mod launch;
+mod disk;
+mod log;
 mod remove;
-mod socket;
 mod start;
 
-pub(crate) use launch::last_line;
-pub(crate) use start::reap;
+#[cfg(target_os = "linux")]
+pub(crate) use access::Found;
+pub(crate) use access::Question;
+pub(crate) use disk::with_disk;
+#[cfg(target_os = "linux")]
+pub(crate) use log::explain;
+pub(crate) use start::Start;
 
-use std::ffi::OsString;
 use std::fs::{File, TryLockError};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use ruvi_core::packages::services::{service_dir, services_root};
-use ruvi_protocols::plugin::ServiceStartResult;
+use ruvi_core::packages::services::services_root;
 
 use crate::config::{XdgPaths, ensure_secure_dir};
+use crate::services_process::ServicesProcess;
 
-/// File in the plugin's service directory with the version Ruvi started last.
-const STARTED_FILE: &str = "started";
-/// How often Ruvi looks again at something it waits for.
+/// How often Ruvi looks again at a lock it waits for.
 const POLL_EVERY: Duration = Duration::from_millis(50);
+/// The most it waits for another Ruvi that changes the same file.
+const LOCK_LIMIT: Duration = Duration::from_secs(10);
 
-/// The most Ruvi waits for a service.
-#[derive(Clone, Copy, Debug)]
-struct Limits {
-    /// Until a started service answers.
-    answer: Duration,
-    /// Until `stop` ends.
-    stop: Duration,
-    /// Until another Ruvi is done with the service: more than it may take.
-    lock: Duration,
-}
-
-impl Default for Limits {
-    fn default() -> Self {
-        Self {
-            answer: Duration::from_secs(10),
-            stop: Duration::from_secs(30),
-            lock: Duration::from_secs(45),
-        }
-    }
-}
-
-/// What the user is asked before a service starts for the first time.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Question {
-    /// File name of the program.
-    pub program: String,
-    /// Repository it was installed from.
-    pub url: String,
-}
-
-/// What came of [`Services::start`].
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Start {
-    /// The service runs.
-    Ready(ServiceStartResult),
-    /// Nothing started: the user has to say yes first.
-    Ask(Question),
-}
-
-/// Starts and stops the services of this user's plugins. Its calls wait, so
-/// they belong on a worker thread.
+/// The services of this user's plugins. Its calls can wait, so they belong on
+/// a worker thread.
 #[derive(Clone, Debug)]
 pub struct Services {
     paths: XdgPaths,
-    /// What runs a service's program, before the program and its arguments.
-    launcher: Vec<OsString>,
-    limits: Limits,
+    process: ServicesProcess,
 }
 
 impl Services {
-    /// Services run through this very binary (`ruvi --service-exec`).
+    /// The services of the plugins in `paths`.
     #[must_use]
     pub fn new(paths: XdgPaths) -> Self {
-        let launcher = std::env::current_exe()
-            .map(|ruvi| vec![ruvi.into_os_string(), exec::SERVICE_EXEC_FLAG.into()]);
-        Self::with_launcher(paths, launcher.unwrap_or_default())
+        Self {
+            process: ServicesProcess::new(paths.clone()),
+            paths,
+        }
     }
 
-    fn with_launcher(paths: XdgPaths, launcher: Vec<OsString>) -> Self {
-        Self {
-            paths,
-            launcher,
-            limits: Limits::default(),
-        }
+    #[cfg(all(test, target_os = "linux"))]
+    pub(crate) fn with_process(paths: XdgPaths, process: ServicesProcess) -> Self {
+        Self { paths, process }
+    }
+
+    /// The process that runs them.
+    pub(crate) const fn process(&self) -> &ServicesProcess {
+        &self.process
     }
 
     /// The repository of each plugin whose service the user allowed.
@@ -107,18 +72,8 @@ impl Services {
         services_root(&self.paths.plugins_dir()).join("allowed.toml")
     }
 
-    fn started_file(&self, plugin: &str) -> PathBuf {
-        service_dir(&self.paths.plugins_dir(), plugin).join(STARTED_FILE)
-    }
-
-    /// Where the errors of `plugin`'s service go.
-    fn log_file(&self, plugin: &str) -> PathBuf {
-        self.paths.state_dir.join(format!("{plugin}-service.log"))
-    }
-
-    /// Takes the turn of `name` (a plugin, or the list of yeses) until
-    /// [`Turn`] is dropped. The file stays: removing it would let two Ruvis
-    /// lock different files.
+    /// Takes the turn of `name` until [`Turn`] is dropped. The file stays:
+    /// removing it would let two Ruvis lock different files.
     fn turn(&self, name: &str) -> Result<Turn, String> {
         let root = services_root(&self.paths.plugins_dir());
         let path = root.join(format!("{name}.lock"));
@@ -130,13 +85,13 @@ impl Services {
             .write(true)
             .open(&path)
             .map_err(fail)?;
-        let end = Instant::now() + self.limits.lock;
+        let end = Instant::now() + LOCK_LIMIT;
         loop {
             match file.try_lock() {
                 Ok(()) => return Ok(Turn(file)),
                 Err(TryLockError::Error(err)) => return Err(fail(err)),
                 Err(TryLockError::WouldBlock) if Instant::now() >= end => {
-                    return Err("another Ruvi is still starting or stopping it".to_owned());
+                    return Err(format!("another Ruvi keeps {} locked", path.display()));
                 }
                 Err(TryLockError::WouldBlock) => std::thread::sleep(POLL_EVERY),
             }
@@ -155,5 +110,5 @@ impl Drop for Turn {
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(all(test, target_os = "linux"))]
 pub(crate) mod tests;

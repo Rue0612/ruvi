@@ -19,8 +19,6 @@ pub fn run_as_helper(mut args: impl Iterator<Item = OsString>) -> Option<i32> {
         Some(crate::sandbox_exec::run(args))
     } else if mode == ruvi_core::sandbox::SITE_BRIDGE_FLAG {
         Some(crate::sandbox_exec::run_site_bridge(args))
-    } else if mode == crate::service::exec::SERVICE_EXEC_FLAG {
-        Some(crate::service::exec::run(args))
     } else if mode == crate::services_process::SERVICES_FLAG {
         Some(crate::services_process::run(args))
     } else {

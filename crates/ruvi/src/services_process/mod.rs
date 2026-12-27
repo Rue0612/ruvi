@@ -1,21 +1,36 @@
 //! `ruvi --services`: the one process of each user that manages the services
-//! of plugins, outside any sandbox (decision 0067). For now it only lives: it
-//! starts nothing and takes no request.
+//! of plugins, outside any sandbox (decision 0067). It starts each service in
+//! a sandbox of its own, and never in any other way (decision 0071).
 //!
 //! A window of Ruvi is a connection to its socket. The first thing on it is
 //! one line of JSON each way ([`Hello`], [`Answer`]), and the process ends when
 //! the last connection has closed and no service is at work. The system closes
-//! the connection of a window that crashed too.
+//! the connection of a window that crashed too. What a window asks goes on a
+//! connection of its own ([`request`]).
 //!
-//! [`place`] says where the socket and the lock are, [`server`] is the process
-//! and [`window`] the side of the editor.
+//! [`place`] says where the sockets and the lock are, [`server`] is the
+//! process, [`answer`] does what the windows ask, [`work`] looks after one
+//! service and [`table`] knows them all. [`window`] and [`asking`] are the side
+//! of the editor.
 
+#[cfg(target_os = "linux")]
+mod answer;
+#[cfg(target_os = "linux")]
+mod asking;
 #[cfg(target_os = "linux")]
 mod place;
 #[cfg(target_os = "linux")]
+mod program;
+#[cfg(target_os = "linux")]
+mod request;
+#[cfg(target_os = "linux")]
 mod server;
 #[cfg(target_os = "linux")]
+mod table;
+#[cfg(target_os = "linux")]
 mod window;
+#[cfg(target_os = "linux")]
+mod work;
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -23,7 +38,15 @@ use std::path::{Path, PathBuf};
 #[cfg(target_os = "linux")]
 use serde::{Deserialize, Serialize};
 
+#[cfg(not(target_os = "linux"))]
+use ruvi_core::sandbox::ProjectRoot;
+#[cfg(not(target_os = "linux"))]
+use ruvi_protocols::plugin::ServiceStartResult;
+
 use crate::config::XdgPaths;
+
+/// Names and values of variables.
+type Env = Vec<(OsString, OsString)>;
 
 #[cfg(target_os = "linux")]
 pub use window::ServicesProcess;
@@ -163,6 +186,18 @@ fn run_here() -> Result<(), String> {
     Err(UNSUPPORTED.to_owned())
 }
 
+/// The folders where the sockets of services can be.
+#[must_use]
+pub(crate) fn socket_folders(paths: &XdgPaths) -> Vec<PathBuf> {
+    #[cfg(target_os = "linux")]
+    return place::socket_dirs(paths, place::runtime_dir());
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = paths;
+        Vec::new()
+    }
+}
+
 /// Whether a plugin that may read `root` would find the socket there. A folder
 /// that is mounted read-only doesn't stop a program from connecting.
 #[must_use]
@@ -205,4 +240,31 @@ impl ServicesProcess {
 
     /// There is nothing to join.
     pub fn join(&self) {}
+
+    /// Always fails.
+    ///
+    /// # Errors
+    /// That this system has no services.
+    pub fn run(
+        &self,
+        _plugin: &str,
+        _opened: &ProjectRoot,
+        _env: Env,
+    ) -> Result<ServiceStartResult, String> {
+        Err(UNSUPPORTED.to_owned())
+    }
+
+    /// There is nothing to end.
+    ///
+    /// # Errors
+    /// Never.
+    pub fn hold(&self, _plugin: &str) -> Result<(), String> {
+        Ok(())
+    }
+
+    /// There is none.
+    #[must_use]
+    pub fn client_socket(&self, _plugin: &str, _opened: &ProjectRoot) -> Option<PathBuf> {
+        None
+    }
 }

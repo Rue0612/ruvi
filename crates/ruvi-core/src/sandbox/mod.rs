@@ -66,7 +66,8 @@ pub use self::bwrap_trial::{BubblewrapProblem, ServiceBubblewrap, follows_links}
 pub use self::child::ChildRules;
 #[cfg(target_os = "linux")]
 pub use self::child::{
-    ChildCommand, ChildSandbox, MAX_PATHS, NotGranted, ServiceGrants, Trampoline, TrampolineError,
+    BWRAP_BLOCK_FD, BWRAP_INFO_FD, ChildCommand, ChildSandbox, MAX_PATHS, NotGranted,
+    ServiceGrants, Trampoline, TrampolineError,
 };
 pub use self::git::{GIT_WORKTREES_DIR, GIT_WRITABLE_DIRS, GitDirs, prepare_git_write};
 pub use self::places::{OwnFiles, Place, ProjectRoot, Refused};

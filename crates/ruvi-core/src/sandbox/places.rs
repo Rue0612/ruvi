@@ -306,6 +306,21 @@ impl ProjectRoot {
         self
     }
 
+    /// The project that another Ruvi of the user opened: its
+    /// [`path`](Self::path), [`real`](Self::real) and [`links`](Self::links).
+    /// Nothing is resolved again. A plugin can have changed since then the link
+    /// that led to it, which must not hide that it did.
+    #[must_use]
+    pub const fn opened_elsewhere(path: PathBuf, real: PathBuf, links: Vec<PathBuf>) -> Self {
+        Self { path, real, links }
+    }
+
+    /// The real path of each link that led to it.
+    #[must_use]
+    pub fn links(&self) -> &[PathBuf] {
+        &self.links
+    }
+
     /// The project's real folder, without links.
     #[must_use]
     pub fn real(&self) -> &Path {

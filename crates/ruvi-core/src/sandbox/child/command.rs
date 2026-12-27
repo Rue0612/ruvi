@@ -35,9 +35,9 @@ const BWRAP_REMOUNT_RO: &str = "--remount-ro";
 const BWRAP_CLEARENV: &str = "--clearenv";
 const BWRAP_CHDIR: &str = "--chdir";
 /// bubblewrap: writes there which process is the first one inside.
-const BWRAP_INFO_FD: &str = "--info-fd";
+pub const BWRAP_INFO_FD: &str = "--info-fd";
 /// bubblewrap: once everything is mounted, waits for something to read there.
-const BWRAP_BLOCK_FD: &str = "--block-fd";
+pub const BWRAP_BLOCK_FD: &str = "--block-fd";
 /// Holds a system folder, and must not come from the service either.
 const NIX_DIR: &str = "/nix";
 

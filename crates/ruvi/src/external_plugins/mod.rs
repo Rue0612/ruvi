@@ -40,6 +40,7 @@ mod host_ui;
 mod key_hints;
 mod keybind;
 mod load;
+pub(crate) use load::own_files;
 mod map_actions;
 mod map_cards;
 mod map_code;

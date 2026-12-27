@@ -2,161 +2,31 @@
 //! (decision 0067). The tests speak to the real process over its socket.
 #![cfg(target_os = "linux")]
 
-use std::io::{BufRead as _, BufReader, Write as _};
+use std::io::Write as _;
 use std::os::unix::fs::PermissionsExt as _;
-use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, ExitStatus, Stdio};
-use std::time::{Duration, Instant};
+use std::process::{Command, Stdio};
+use std::time::Duration;
 
 use rustix::process::{Pid, getsid};
-use tempfile::TempDir;
+
+#[expect(
+    clippy::allow_attributes,
+    reason = "the services tests share helpers, and #[expect(dead_code)] is unfulfilled in some"
+)]
+#[allow(dead_code, reason = "each test binary uses part of the helpers")]
+mod services_support;
 
 #[path = "../../test-support/needs.rs"]
 mod needs;
 
 use needs::{Need, available};
+use services_support::{RUVI, User, hello, hi, mode, read_line, until, version};
 
-const RUVI: &str = env!("CARGO_BIN_EXE_ruvi");
-const FLAG: &str = "--services";
 /// Exit status when it cannot run.
 const FAILURE: i32 = 125;
-const WAIT_LIMIT: Duration = Duration::from_secs(8);
-const TICK: Duration = Duration::from_millis(5);
 /// Long enough to see that a process goes on.
 const A_WHILE: Duration = Duration::from_millis(200);
-
-/// A user's directories, and the processes a test started for them.
-struct User {
-    tmp: TempDir,
-    started: Vec<Child>,
-}
-
-impl User {
-    /// `None` where the machine refuses Unix sockets.
-    fn new() -> Option<Self> {
-        let user = available(&[Need::UnixSocket]).then(|| Self {
-            tmp: tempfile::tempdir().unwrap(),
-            started: Vec::new(),
-        })?;
-        std::fs::create_dir(user.runtime()).unwrap();
-        Some(user)
-    }
-
-    fn config(&self) -> String {
-        format!("{}/.config/ruvi", self.tmp.path().display())
-    }
-
-    fn runtime(&self) -> PathBuf {
-        self.tmp.path().join("run")
-    }
-
-    fn command(&self) -> Command {
-        let mut command = Command::new(RUVI);
-        command
-            .arg(FLAG)
-            .env_clear()
-            .env("HOME", self.tmp.path())
-            .env("XDG_RUNTIME_DIR", self.runtime())
-            .current_dir(self.tmp.path())
-            .stdin(Stdio::null())
-            .stderr(Stdio::null());
-        command
-    }
-
-    fn start(&mut self) -> usize {
-        let child = self.command().spawn().unwrap();
-        self.started.push(child);
-        self.started.len() - 1
-    }
-
-    fn socket(&self) -> Option<PathBuf> {
-        let entries = std::fs::read_dir(self.runtime().join("ruvi")).ok()?;
-        let mut paths = entries.map(|entry| entry.unwrap().path());
-        paths.find(|path| path.extension().is_some_and(|end| end == "sock"))
-    }
-
-    /// What a window must know to be heard.
-    fn key(&self) -> String {
-        std::fs::read_to_string(self.socket().unwrap().with_extension("key")).unwrap()
-    }
-
-    /// Connects once a process listens.
-    fn connect(&self) -> UnixStream {
-        let mut stream = None;
-        until("a process listens", || {
-            stream = self.socket().and_then(|at| UnixStream::connect(at).ok());
-            stream.is_some()
-        });
-        let stream = stream.unwrap();
-        stream.set_read_timeout(Some(WAIT_LIMIT)).unwrap();
-        stream
-    }
-
-    /// Opens a window that says `hello`. Returns it with the answer, empty
-    /// when the process hung up.
-    fn window(&self, hello: &str) -> (UnixStream, String) {
-        let mut stream = self.connect();
-        let hello = hello.replace("CONFIG", &self.config());
-        let hello = hello.replace("KEY", &self.key());
-        let _ = stream.write_all(hello.as_bytes());
-        let answer = read_line(&stream);
-        (stream, answer)
-    }
-
-    fn ended(&mut self, process: usize) -> Option<ExitStatus> {
-        self.started[process].try_wait().unwrap()
-    }
-
-    fn wait(&mut self, process: usize) -> ExitStatus {
-        until("the process ends", || self.ended(process).is_some());
-        self.ended(process).unwrap()
-    }
-}
-
-impl Drop for User {
-    fn drop(&mut self) {
-        for child in &mut self.started {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
-    }
-}
-
-fn until(what: &str, mut done: impl FnMut() -> bool) {
-    let end = Instant::now() + WAIT_LIMIT;
-    while !done() {
-        assert!(Instant::now() < end, "timed out: {what}");
-        std::thread::sleep(TICK);
-    }
-}
-
-fn read_line(stream: &UnixStream) -> String {
-    let mut line = String::new();
-    let _ = BufReader::new(stream).read_line(&mut line);
-    line
-}
-
-fn version() -> [u64; 3] {
-    let mut parts = env!("CARGO_PKG_VERSION").split(['.', '-']);
-    [(); 3].map(|()| parts.next().unwrap().parse().unwrap())
-}
-
-/// A hello. [`User::window`] puts the key and the config directory in it.
-fn hello(protocol: u32, version: [u64; 3]) -> String {
-    format!(
-        "{{\"protocol\":{protocol},\"version\":{version:?},\"key\":\"KEY\",\"starts\":true,\"config\":\"CONFIG\"}}\n"
-    )
-}
-
-/// What a window of this Ruvi says.
-fn hi() -> String {
-    hello(1, version())
-}
-
-fn mode(path: &Path) -> u32 {
-    std::fs::metadata(path).unwrap().permissions().mode() & 0o777
-}
 
 #[test]
 fn it_ends_when_the_last_window_closes() {
@@ -266,11 +136,18 @@ fn it_hangs_up_on_anything_else() {
         let start: String = said.chars().take(40).collect();
         assert_eq!(user.window(said).1, "", "{start}");
     }
-    // A window that says more than its hello loses its place too.
-    let (mut chatty, answer) = user.window(&hi());
-    assert!(answer.contains("ready"), "{answer}");
-    chatty.write_all(b"more\n").unwrap();
-    assert_eq!(read_line(&chatty), "");
+    // So does a window that asks what it doesn't know.
+    for asked in [
+        "more\n",
+        "{\"method\":\"service/run\",\"params\":{}}\n",
+        "{\"method\":\"service/hold\",\"params\":{\"plugin\":\"demo\",\"command\":\"sh\"}}\n",
+        &"x".repeat(5 * 1024 * 1024),
+    ] {
+        let (mut chatty, answer) = user.window(&hi());
+        assert!(answer.contains("ready"), "{answer}");
+        let _ = chatty.write_all(asked.as_bytes());
+        assert_eq!(read_line(&chatty), "");
+    }
 
     assert_eq!(user.ended(process), None);
     let _silent = user.connect();

@@ -30,6 +30,9 @@ pub(super) struct Place {
     /// Says what a window must send to be heard.
     pub(super) key: PathBuf,
     pub(super) log: PathBuf,
+    /// The folder of the services' sockets, which are for no other data
+    /// directory.
+    pub(super) services: PathBuf,
     lock: PathBuf,
 }
 
@@ -88,6 +91,8 @@ impl Place {
             socket: dir.join(format!("{name}.sock")),
             key: dir.join(format!("{name}.key")),
             log: paths.state_dir.join(LOG_FILE),
+            // Short, because the path of a socket can't be long.
+            services: dir.join(format!("{:x}-{:x}", data.dev(), data.ino())),
             lock: paths.data_dir.join(LOCK_FILE),
         })
     }

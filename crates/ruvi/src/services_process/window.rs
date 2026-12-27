@@ -14,17 +14,16 @@ use rustix::net::{AddressFamily, SocketAddrUnix, SocketFlags, SocketType, connec
 use ruvi_core::plugin_env::plugin_env;
 
 use super::place::{Place, RUNTIME_DIR_VAR, runtime_dir};
+use super::program::THIS_PROGRAM;
 use super::server::is_same_user;
 use super::{Answer, Greeting, Hello, MAX_HELLO_BYTES, SERVICES_FLAG, Speaker, State};
 use crate::config::XdgPaths;
-use crate::service::{last_line, reap};
+use crate::service::explain;
 
-/// This very program, also after an update replaced its file.
-const THIS_PROGRAM: &str = "/proc/self/exe";
 /// The most a window waits for the process.
-const ANSWER_LIMIT: Duration = Duration::from_secs(10);
+pub(super) const ANSWER_LIMIT: Duration = Duration::from_secs(10);
 /// How often it looks again.
-const POLL_EVERY: Duration = Duration::from_millis(20);
+pub(super) const POLL_EVERY: Duration = Duration::from_millis(20);
 /// How long after one start it tries another, when the first found that
 /// somebody else was still ending.
 const START_EVERY: Duration = Duration::from_millis(500);
@@ -34,26 +33,26 @@ const START_EVERY: Duration = Duration::from_millis(500);
 /// connection, which closes with the last of them.
 #[derive(Clone, Debug)]
 pub struct ServicesProcess {
-    paths: XdgPaths,
-    runtime: Option<OsString>,
+    pub(super) paths: XdgPaths,
+    pub(super) runtime: Option<OsString>,
     /// The program that becomes the process, and its arguments.
     launcher: Vec<OsString>,
-    limit: Duration,
+    pub(super) limit: Duration,
     connection: Arc<Mutex<Option<Connection>>>,
 }
 
 /// An open connection and who is at the other end.
 #[derive(Debug)]
-struct Connection {
-    stream: UnixStream,
+pub(super) struct Connection {
+    pub(super) stream: UnixStream,
     process: Speaker,
 }
 
 /// Said when a process runs and this window can't find its socket.
-const OUT_OF_REACH: &str = "another Ruvi runs it where this window can't reach it, maybe with another XDG_RUNTIME_DIR: close the other windows first";
+pub(super) const OUT_OF_REACH: &str = "another Ruvi runs it where this window can't reach it, maybe with another XDG_RUNTIME_DIR: close the other windows first";
 
 /// What came of one try to connect.
-enum Try {
+pub(super) enum Try {
     Connected(Connection),
     /// Nobody listens.
     Nobody,
@@ -111,7 +110,7 @@ impl ServicesProcess {
                 Ok(Try::Connected(found)) => break Ok(found),
                 Ok(Try::Nobody) if !start => return Ok(()),
                 Ok(Try::Nobody) => match ended(child.as_mut()) {
-                    Some(false) => break Err(explain(&place, "it could not start")),
+                    Some(false) => break Err(explain(&place.log, "it could not start")),
                     // The first try, or another one held the lock when it came.
                     Some(true) if Instant::now() >= next_start => {
                         another_runs = child.is_some();
@@ -127,7 +126,7 @@ impl ServicesProcess {
                 break Err(if another_runs {
                     OUT_OF_REACH.to_owned()
                 } else {
-                    explain(&place, "it did not answer")
+                    explain(&place.log, "it did not answer")
                 });
             }
             std::thread::sleep(POLL_EVERY);
@@ -139,7 +138,14 @@ impl ServicesProcess {
         Ok(())
     }
 
-    fn try_connect(&self, place: &Place, start: bool, end: Instant) -> Result<Try, String> {
+    /// Tries once to say hello. `start` offers to take the place of an older
+    /// process.
+    pub(super) fn try_connect(
+        &self,
+        place: &Place,
+        start: bool,
+        end: Instant,
+    ) -> Result<Try, String> {
         let fail = |err: std::io::Error| format!("cannot reach {}: {err}", place.socket.display());
         let mut stream = match open_socket(&place.socket) {
             Ok(stream) => stream,
@@ -251,10 +257,12 @@ fn ended(child: Option<&mut Child>) -> Option<bool> {
     }
 }
 
-/// `what`, with the last line of the log and where the log is.
-fn explain(place: &Place, what: &str) -> String {
-    let reason = last_line(&place.log).map_or_else(String::new, |line| format!(": {line}"));
-    format!("{what}{reason} (log: {})", place.log.display())
+/// Waits for `child` in the background, so that no zombie stays when it ends
+/// before Ruvi.
+fn reap(mut child: Child) {
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
 }
 
 #[cfg(test)]

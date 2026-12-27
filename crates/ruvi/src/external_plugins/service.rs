@@ -1,12 +1,15 @@
 //! `service/start`: a plugin asks Ruvi to run the service its manifest names
-//! (decision 0066). The call has no parameters, and what a plugin sends is
+//! (decision 0071). The call has no parameters, and what a plugin sends is
 //! never read. The work waits on a worker thread; the user's question goes
 //! through the queue of the plugins' questions.
 
 use std::collections::BTreeMap;
-use std::fmt;
+use std::fmt::{self, Write as _};
+use std::path::PathBuf;
 use std::sync::{Arc, mpsc};
 
+use ruvi_core::plugin_api::Capability;
+use ruvi_core::sandbox::ProjectRoot;
 use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
 use ruvi_protocols::plugin::{
     ConfirmChoice, ServiceStartResult, ServiceState, UiConfirmParams, methods,
@@ -16,7 +19,7 @@ use ruvi_protocols::plugin_host::HostCall;
 use super::confirm::{ConfirmQueue, ConfirmReply};
 use super::{Externals, to_value};
 use crate::service::{Question, Services, Start};
-use crate::services_process::{SERVICES_FLAG, ServicesProcess};
+use crate::services_process::SERVICES_FLAG;
 
 const TITLE: &str = "Start its service?";
 const DECLINE: &str = "decline";
@@ -30,9 +33,11 @@ type News = (String, Result<Start, String>);
 /// Serves `service/start` for the plugins.
 pub(super) struct ServiceBridge {
     pub(super) services: Services,
-    pub(super) process: ServicesProcess,
-    /// The variables each plugin's service gets besides the usual ones.
-    env: BTreeMap<String, Vec<String>>,
+    /// The folder open in this window.
+    project: Option<ProjectRoot>,
+    /// Whether this window runs its plugins in bubblewrap. Without it any of
+    /// them reaches the sockets of every service.
+    pub(super) is_confined: bool,
     wake: Arc<dyn Fn() + Send + Sync>,
     /// The calls that wait for a worker, by plugin. A plugin has one worker.
     waiting: BTreeMap<String, Vec<HostCall>>,
@@ -54,14 +59,15 @@ impl fmt::Debug for ServiceBridge {
 impl ServiceBridge {
     pub(super) fn new(
         services: Services,
-        process: ServicesProcess,
+        project: Option<ProjectRoot>,
+        is_confined: bool,
         wake: Arc<dyn Fn() + Send + Sync>,
     ) -> Self {
         let (sender, news) = mpsc::channel();
         Self {
             services,
-            process,
-            env: BTreeMap::new(),
+            project,
+            is_confined,
             wake,
             waiting: BTreeMap::new(),
             asked: BTreeMap::new(),
@@ -70,16 +76,30 @@ impl ServiceBridge {
         }
     }
 
-    /// Sets the variables the service of `plugin` gets: those of its own
-    /// table, because one service serves every project.
-    pub(super) fn set_env(&mut self, plugin: &str, env: Vec<String>) {
-        self.env.insert(plugin.to_owned(), env);
+    /// Where the service of `plugin` takes this window. `None` when none can
+    /// run for it.
+    pub(super) fn socket(&self, plugin: &str) -> Option<PathBuf> {
+        let project = self.project.as_ref().filter(|_| self.is_confined)?;
+        self.services.process().client_socket(plugin, project)
+    }
+
+    /// The folder a service would run for.
+    fn place(&self) -> Result<ProjectRoot, String> {
+        if !self.is_confined {
+            return Err(
+                "a service runs only when this Ruvi started with bubblewrap. \
+                 Install it with your system's package manager and open Ruvi again"
+                    .to_owned(),
+            );
+        }
+        let none = "a service works on one project, and this Ruvi has none open";
+        self.project.clone().ok_or_else(|| none.to_owned())
     }
 
     /// Keeps the process that manages services while this window is open, if it
     /// runs. A window with a plugin that may use a service does this.
     pub(super) fn join(&self) {
-        let process = self.process.clone();
+        let process = self.services.process().clone();
         let worker = std::thread::Builder::new().name(WORKER_THREAD.to_owned());
         if let Err(err) = worker.spawn(move || process.join()) {
             tracing::warn!(target: "ruvi::plugin", "ruvi {SERVICES_FLAG}: {err}");
@@ -104,16 +124,14 @@ impl ServiceBridge {
         if calls.len() > 1 {
             return;
         }
-        let (services, process) = (self.services.clone(), self.process.clone());
-        let env = self.env.get(&plugin).cloned().unwrap_or_default();
+        let (services, place) = (self.services.clone(), self.place());
         let (sender, wake) = (self.sender.clone(), Arc::clone(&self.wake));
         let name = plugin.clone();
         let work = move || {
-            let saved = allowed.map_or(Ok(()), |url| services.allow(&name, &url));
-            let runs = process.start();
-            let found = saved
-                .and(runs.map_err(|err| format!("ruvi {SERVICES_FLAG}: {err}")))
-                .and_then(|()| services.start(&name, &env));
+            let found = place.and_then(|project| {
+                allowed.map_or(Ok(()), |url| services.allow(&name, &url))?;
+                services.start(&name, &project)
+            });
             let _ = sender.send((name, found));
             wake();
         };
@@ -194,14 +212,28 @@ fn question_params(question: &Question) -> UiConfirmParams {
         label: label.to_owned(),
         shortcut: None,
     };
+    let mut rights = String::new();
+    for capability in &question.granted {
+        // Writing to a string can't fail.
+        let _ = writeln!(rights, "- {}", right(*capability));
+    }
+    if !question.env.is_empty() {
+        let names = question.env.join(", ");
+        let _ = writeln!(rights, "- read these variables of yours: {names}");
+    }
     UiConfirmParams {
         title: TITLE.to_owned(),
         message: format!(
-            "{program} runs outside the plugin sandbox: it can read and change your files, run programs and use the internet, like you.\n\
+            "{program} comes with this plugin. It runs in a sandbox, for the project {project}\n\
+             There it can:\n\
+             - keep files in a folder of its own\n\
+             {rights}\
+             It can't open your other files, and it has no internet.\n\
              It goes on after Ruvi closes, until its work ends.\n\
              Repository: {url}\n\
-             Ruvi asks this once for this repository, and not again for its updates.",
+             Ruvi asks this once for this repository. What it can do in each project is in config.toml.",
             program = question.program,
+            project = question.project.display(),
             url = question.url
         ),
         choices: vec![choice(DECLINE, "Don't start"), choice(START, "Start it")],
@@ -209,6 +241,19 @@ fn question_params(question: &Question) -> UiConfirmParams {
         default_id: None,
         approve_id: None,
         chat: None,
+    }
+}
+
+/// What `capability` lets a service do, in the user's words.
+fn right(capability: Capability) -> &'static str {
+    match capability {
+        Capability::ProjectRead => "read the project's files",
+        Capability::ProjectWrite => "change the project's files",
+        Capability::GitWrite => "add commits and branches to the project's Git repository",
+        Capability::Exec => "run the programs installed on this computer",
+        Capability::ListenLocal => "take connections from its own programs",
+        // A manifest that asks for another is refused.
+        other => other.name(),
     }
 }
 

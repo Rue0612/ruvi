@@ -366,9 +366,7 @@ fn execute(
     match params.op {
         PackageOp::Install => manager.install(kind, &params.names),
         PackageOp::Update => manager.update(kind, &params.names),
-        PackageOp::Remove => {
-            Services::new(paths.clone()).remove(&manager, kind, &params.names, &wanted.plugins)
-        }
+        PackageOp::Remove => Services::new(paths.clone()).remove(&manager, kind, &params.names),
         PackageOp::Rollback => manager.rollback(kind, &params.names),
     }
 }

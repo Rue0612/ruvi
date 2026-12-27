@@ -10,4 +10,4 @@ mod broker;
 mod running;
 
 pub use broker::{MAX_SANDBOXES, SandboxBroker};
-pub use running::spawn_with_files;
+pub use running::{Running, spawn_with_files};

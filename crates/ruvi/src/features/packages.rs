@@ -675,8 +675,7 @@ fn execute(env: &Env, job: &Job) -> Result<Report, PackageError> {
         Job::Update(kind, name) => manager.update(*kind, std::slice::from_ref(name)),
         Job::Remove(kind, name) => {
             let names = std::slice::from_ref(name);
-            env.services
-                .remove(&manager, *kind, names, &env.wanted.plugins)
+            env.services.remove(&manager, *kind, names)
         }
         Job::Rollback(kind, name) => manager.rollback(*kind, std::slice::from_ref(name)),
         Job::UpdateOutdated(list) => {

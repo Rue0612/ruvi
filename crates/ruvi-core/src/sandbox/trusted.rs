@@ -96,7 +96,10 @@ mod tests {
     #[test]
     fn a_missing_path_variable_and_relative_folders_change_nothing() {
         assert!(find_system_program("sh", None).is_some());
-        assert_eq!(find_system_program("sh", None), find_system_program("sh", Some("bin:.".as_ref())));
+        assert_eq!(
+            find_system_program("sh", None),
+            find_system_program("sh", Some("bin:.".as_ref()))
+        );
         assert_eq!(find_system_program("no-such-program", None), None);
     }
 }

@@ -1,19 +1,14 @@
-//! Removing plugins: their service ends first.
-
-use std::time::Instant;
+//! Removing plugins: their services end first.
 
 use ruvi_core::packages::PackageError;
 use ruvi_core::packages::manager::{Change, Kind, Manager, Outcome, Report};
-use ruvi_core::packages::plugins::PluginSpec;
-use ruvi_core::packages::services::{Service, installed};
+use ruvi_core::packages::services::installed;
 
 use super::Services;
-use super::launch::{kill, program_name, wait};
 
 impl Services {
-    /// Removes the packages `names` of `kind`: a plugin after its service
-    /// ended. One whose service can't be ended stays, whole. `specs` are the plugins of
-    /// `config.toml`.
+    /// Removes the packages `names` of `kind`: a plugin after its services
+    /// ended, in every project. One whose services can't be ended stays, whole.
     ///
     /// # Errors
     /// Only when `packages.lock` cannot be read or written.
@@ -22,28 +17,25 @@ impl Services {
         manager: &Manager<'_>,
         kind: Kind,
         names: &[String],
-        specs: &[PluginSpec],
     ) -> Result<Report, PackageError> {
         if kind != Kind::Plugin {
             return manager.remove(kind, names);
         }
         let mut report = Report::default();
         for name in names {
-            let spec = specs.iter().find(|spec| spec.name == *name);
-            let env = spec.map_or(&[][..], |spec| &spec.env);
-            // Held until the plugin is gone, or a window could start it again.
-            let stopped = self
-                .turn(name)
-                .and_then(|turn| self.stop(name, env).map(|()| turn));
-            let _turn = match stopped {
-                Ok(turn) => turn,
+            // Held until the plugin is gone, or a window could start one again.
+            // A plugin that is broken can still have some that run.
+            let without = matches!(installed(&self.paths.plugins_dir(), name), Ok(None));
+            let held = (!without).then(|| self.process.hold(name)).transpose();
+            let _held = match held {
+                Ok(held) => held,
                 Err(message) => {
                     report.changes.push(Change {
                         kind,
                         name: name.clone(),
                         outcome: Outcome::Failed(PackageError::Plugin {
                             name: name.clone(),
-                            message: format!("its service still runs: {message}"),
+                            message: format!("cannot end its service: {message}"),
                         }),
                     });
                     continue;
@@ -67,53 +59,5 @@ impl Services {
         let data = self.paths.plugin_data_dir(plugin);
         data.is_dir()
             .then(|| format!(" Its data stays in {}", data.display()))
-    }
-
-    /// Ends the service of `plugin`, if it may run and Ruvi may end it.
-    fn stop(&self, plugin: &str, env: &[String]) -> Result<(), String> {
-        // Without its files there is nothing that could end it, and a broken
-        // plugin must stay removable.
-        let Ok(Some(service)) = installed(&self.paths.plugins_dir(), plugin) else {
-            return Ok(());
-        };
-        // The socket alone doesn't tell whether it runs: the plugin can write
-        // its directory, and delete or replace it.
-        let started = self.started_file(plugin).exists();
-        if !started && self.answers(plugin, &service) != Ok(true) {
-            return Ok(());
-        }
-        // Nothing of a repository without a yes runs, its stop command neither.
-        if !self.is_allowed(plugin, &service.url) {
-            return if started && self.answers(plugin, &service)? {
-                Err(
-                    "it was started from another repository; end it, then remove the plugin again"
-                        .to_owned(),
-                )
-            } else {
-                Ok(())
-            };
-        }
-        match self.run_stop(plugin, &service, env) {
-            // It had ended by itself.
-            Err(_) if self.answers(plugin, &service) == Ok(false) => Ok(()),
-            result => result,
-        }
-    }
-
-    fn run_stop(&self, plugin: &str, service: &Service, env: &[String]) -> Result<(), String> {
-        let mut child = self.spawn(plugin, &service.stop, env)?;
-        let name = program_name(&service.stop);
-        let ended = wait(&mut child, Instant::now() + self.limits.stop);
-        match ended.map_err(|err| err.to_string())? {
-            Some(status) if status.success() => Ok(()),
-            Some(status) => {
-                Err(self.explain(plugin, &format!("{name} could not stop it ({status})")))
-            }
-            None => {
-                kill(child);
-                let seconds = self.limits.stop.as_secs();
-                Err(format!("{name} did not stop it in {seconds} s"))
-            }
-        }
     }
 }

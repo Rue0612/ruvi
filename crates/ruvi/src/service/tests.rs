@@ -235,9 +235,6 @@ macro_rules! need_sockets {
     };
 }
 
-#[path = "remove_tests.rs"]
-mod removal;
-
 #[test]
 fn nothing_starts_before_the_user_said_yes() {
     let rig = Rig::new("listens");

@@ -8,6 +8,8 @@
 //! `pre_exec` hooks. The rules come from `ruvi_core::sandbox`.
 
 #[cfg(target_os = "linux")]
+pub(crate) mod open_files;
+#[cfg(target_os = "linux")]
 mod seccomp;
 #[cfg(target_os = "linux")]
 mod site_bridge;
@@ -100,6 +102,10 @@ mod backend {
     /// Applies `policy` and the system call filter to this process for good.
     /// The only connection left is to `proxy_port`.
     pub fn apply(policy: &SandboxPolicy, proxy_port: Option<u16>) -> Result<SandboxReport, String> {
+        // A service lives longer than the window whose files these are.
+        if policy.service || policy.child.is_some() {
+            super::open_files::refuse_open_files()?;
+        }
         no_core_dumps()?;
         let all = AccessFs::from_all(TARGET_ABI);
         let execute: BitFlags<AccessFs> = AccessFs::Execute.into();

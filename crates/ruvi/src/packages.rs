@@ -169,7 +169,7 @@ pub fn run_plugins(
                 m.install(Kind::Plugin, &wanted)
             }
             Op::Update => m.update(Kind::Plugin, names),
-            Op::Remove => services.remove(&m, Kind::Plugin, names, &specs),
+            Op::Remove => services.remove(&m, Kind::Plugin, names),
             Op::Rollback => m.rollback(Kind::Plugin, names),
         }
     });
