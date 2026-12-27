@@ -428,7 +428,7 @@ mod tests {
         );
         fs::write(
             paths.config_file(),
-            "config_version = 5\nscroll_off = 5\ntheme = \"nonexistent\"\n",
+            "config_version = 6\nscroll_off = 5\ntheme = \"nonexistent\"\n",
         )
         .unwrap();
         let (_cfg, theme, warning) = RuviConfig::load_with_theme(&paths);

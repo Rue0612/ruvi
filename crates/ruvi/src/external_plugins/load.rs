@@ -231,11 +231,7 @@ fn keep_from_services(
     paths: &XdgPaths,
     root: Option<&ProjectRoot>,
 ) -> Option<&'static str> {
-    const ON_PROJECT: [Capability; 3] = [
-        Capability::ProjectRead,
-        Capability::ProjectWrite,
-        Capability::GitWrite,
-    ];
+    const ON_PROJECT: [Capability; 2] = [Capability::ProjectRead, Capability::ProjectWrite];
     let has_project = ON_PROJECT.iter().any(|cap| grants.granted.contains(cap));
     if !has_project || !root.is_some_and(|root| is_reached_from(root.real(), paths)) {
         return None;
@@ -266,11 +262,7 @@ fn keep_in_project(
     own_files: &OwnFiles,
 ) -> Vec<String> {
     let Some(root) = root else { return Vec::new() };
-    let on_project = [
-        Capability::GitWrite,
-        Capability::ProjectWrite,
-        Capability::ProjectRead,
-    ];
+    let on_project = [Capability::ProjectWrite, Capability::ProjectRead];
     if root.chosen_by_plugin() {
         let before = grants.granted.len();
         grants.granted.retain(|cap| !on_project.contains(cap));

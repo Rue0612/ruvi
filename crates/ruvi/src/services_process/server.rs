@@ -12,10 +12,10 @@ use std::time::{Duration, Instant};
 
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::io::Errno;
-use rustix::net::sockopt::socket_peercred;
-use rustix::process::{Resource, Rlimit, geteuid, getrlimit, setrlimit, setsid};
+use rustix::process::{Resource, Rlimit, getrlimit, setrlimit, setsid};
 
 use super::answer::Answers;
+use super::peer::is_same_user;
 use super::place::{Place, runtime_dir};
 use super::program::OwnCopy;
 use super::request::{MAX_LINE_BYTES, Request};
@@ -418,11 +418,6 @@ impl Server {
         line.push(b'\n');
         stream.write_all(&line).is_ok()
     }
-}
-
-/// Whether the program at the other end of `stream` is of this user.
-pub(super) fn is_same_user(stream: &UnixStream) -> bool {
-    socket_peercred(stream).is_ok_and(|peer| peer.uid == geteuid())
 }
 
 /// What to do with a guest after hearing it.

@@ -10,6 +10,7 @@ use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::PathBuf;
 
 use ruvi_core::packages::services::services_root;
+use ruvi_core::sandbox::sign_of_life;
 
 use crate::config::{XdgPaths, ensure_secure_dir};
 
@@ -23,7 +24,15 @@ const COPY_MODE: u32 = 0o500;
 
 /// The copy, which goes away with this value.
 #[derive(Debug)]
-pub(super) struct OwnCopy(PathBuf);
+pub(super) struct OwnCopy {
+    file: Deleted,
+    /// Tells the sandboxes that this process is there.
+    _lives: File,
+}
+
+/// A file that is deleted with this value.
+#[derive(Debug)]
+struct Deleted(PathBuf);
 
 impl OwnCopy {
     /// Makes the copy, in place of one that a crash left. Only the holder of
@@ -31,7 +40,7 @@ impl OwnCopy {
     pub(super) fn make(paths: &XdgPaths) -> io::Result<Self> {
         let dir = services_root(&paths.plugins_dir());
         ensure_secure_dir(&dir)?;
-        let new = Self(dir.join(NEW_NAME));
+        let new = Deleted(dir.join(NEW_NAME));
         match std::fs::remove_file(&new.0) {
             Err(err) if err.kind() != ErrorKind::NotFound => return Err(err),
             _ => {}
@@ -44,17 +53,20 @@ impl OwnCopy {
         io::copy(&mut File::open(THIS_PROGRAM)?, &mut file)?;
         // Closed first: a file open for writing can't be run.
         drop(file);
-        let copy = Self(dir.join(COPY_NAME));
+        let copy = Deleted(dir.join(COPY_NAME));
         std::fs::rename(&new.0, &copy.0)?;
-        Ok(copy)
+        Ok(Self {
+            _lives: sign_of_life(&copy.0)?,
+            file: copy,
+        })
     }
 
     pub(super) fn path(&self) -> PathBuf {
-        self.0.clone()
+        self.file.0.clone()
     }
 }
 
-impl Drop for OwnCopy {
+impl Drop for Deleted {
     fn drop(&mut self) {
         let _ = std::fs::remove_file(&self.0);
     }

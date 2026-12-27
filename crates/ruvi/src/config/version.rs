@@ -20,17 +20,19 @@ use super::RuviConfig;
 use super::report::{self, FILE_LABEL};
 use super::validate;
 
+mod capabilities;
 mod v1_to_v2;
 mod v2_to_v3;
 mod v3_to_v4;
 mod v4_to_v5;
+mod v5_to_v6;
 
 /// The version of a file without `config_version`: the format before
 /// decision 0026, when no release existed yet.
 pub const FIRST_CONFIG_VERSION: u32 = 1;
 
 /// The format this Ruvi writes and reads.
-pub const CURRENT_CONFIG_VERSION: u32 = 5;
+pub const CURRENT_CONFIG_VERSION: u32 = 6;
 
 /// The top-level key that holds the version.
 pub const CONFIG_VERSION_KEY: &str = "config_version";
@@ -46,6 +48,7 @@ const MIGRATORS: &[Migrator] = &[
     v2_to_v3::migrate,
     v3_to_v4::migrate,
     v4_to_v5::migrate,
+    v5_to_v6::migrate,
 ];
 
 /// Appended to the file name of `config.toml` for the copy of the old text.

@@ -40,26 +40,33 @@ const NIX_DIR: &str = "/nix";
 /// This program, run inside every sandbox of services to apply Landlock, the
 /// limits and the system call filter. Kept open, because an update replaces
 /// the file.
-///
-/// It is also the sign that Ruvi lives. bubblewrap ends with the process that
-/// started it only some moments after its start, and one that lost Ruvi before
-/// would go on for ever. So this holds a lock on the file, which the system
-/// takes back when Ruvi ends however that happens, and the program in the
-/// sandbox starts nothing without it ([`starter_lives`]).
 #[derive(Debug)]
-pub struct Trampoline {
-    program: File,
-    /// Opened apart: bubblewrap inherits the other, and would hold it too.
-    _lives: File,
+pub struct Trampoline(File);
+
+/// The sign that Ruvi lives, for as long as the returned file is open.
+/// bubblewrap ends with the process that started it only some moments after
+/// its start, and one that lost Ruvi before would go on for ever. So the
+/// process that makes sandboxes with `program` holds its lock, which the system
+/// takes back when Ruvi ends however that happens, and the program in the
+/// sandbox starts nothing without it ([`starter_lives`]). No sandbox inherits
+/// this file.
+///
+/// # Errors
+/// When it can't be locked, or another process has the lock.
+pub fn sign_of_life(program: &Path) -> io::Result<File> {
+    let file = File::open(program)?;
+    file.try_lock()?;
+    Ok(file)
 }
 
-/// Whether a [`Trampoline`] of the program that runs here is still open. For
-/// the program itself, once it is in its sandbox.
+/// Whether the [`sign_of_life`] of the program that runs here is still there.
+/// For the program itself, once it is in its sandbox. Several can look at once:
+/// they share the lock, and only Ruvi has it alone.
 ///
 /// # Errors
 /// When the system can't tell.
 pub fn starter_lives() -> io::Result<bool> {
-    match File::open(OWN_PROGRAM)?.try_lock() {
+    match File::open(OWN_PROGRAM)?.try_lock_shared() {
         Ok(()) => Ok(false),
         Err(TryLockError::WouldBlock) => Ok(true),
         Err(TryLockError::Error(error)) => Err(error),
@@ -90,12 +97,7 @@ impl Trampoline {
                 return Err(TrampolineError::Loads(file));
             }
         }
-        let lives = File::open(program)?;
-        lives.lock_shared()?;
-        Ok(Self {
-            program: File::open(program)?,
-            _lives: lives,
-        })
+        Ok(Self(File::open(program)?))
     }
 }
 
@@ -172,7 +174,7 @@ impl ChildCommand {
         // One that was deleted can't be mounted, and has to fail: a copy of it
         // would not have the lock.
         self.bind(
-            Arc::new(trampoline.program.try_clone()?),
+            Arc::new(trampoline.0.try_clone()?),
             Path::new(TRAMPOLINE),
             false,
         );
@@ -245,10 +247,7 @@ mod tests {
         let own = std::env::current_exe().unwrap();
         // Not `Trampoline::open`: another test loads a grammar from a temporary
         // folder into this process, which it rightly refuses.
-        let trampoline = Trampoline {
-            program: File::open(&own).unwrap(),
-            _lives: File::open(&own).unwrap(),
-        };
+        let trampoline = Trampoline(File::open(own).unwrap());
         let null = File::open("/dev/null").unwrap();
         let command = sandbox
             .command(&trampoline, null.as_fd(), null.as_fd())

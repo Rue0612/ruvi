@@ -24,7 +24,8 @@ use ruvi_protocols::service_sandbox::{MAX_SANDBOXES, Running, SandboxBroker};
 use ruvi_protocols::sign_in_port::SignInPorts;
 
 use super::internet::Internet;
-use super::server::{is_same_user, note};
+use super::peer::Guests;
+use super::server::note;
 use super::table::Slot;
 
 const SOCKET_MODE: u32 = 0o600;
@@ -125,6 +126,7 @@ fn run(job: Job, tell: &Sender<Result<(), Failed>>) {
         Ok((inside, running)) => {
             let work = Work {
                 inside,
+                own: running.namespace().map(Guests::Of),
                 client: sockets.client.clone(),
                 broker: Arc::clone(&broker),
                 sign_ins: Arc::clone(&sign_ins),
@@ -190,6 +192,8 @@ enum Windows {
 
 struct Work<'a> {
     inside: UnixListener,
+    /// The programs of the service. `None` when it never had one.
+    own: Option<Guests>,
     /// Where the windows connect.
     client: PathBuf,
     broker: Arc<SandboxBroker>,
@@ -225,6 +229,7 @@ impl Work<'_> {
                 Ok(woken) => woken,
                 Err(err) => {
                     self.internet = None;
+                    self.slot.ending();
                     let _ = running.finish(true);
                     return Err(Failed::System(err));
                 }
@@ -232,6 +237,8 @@ impl Work<'_> {
             let was_ready = !matches!(self.windows, Windows::Untaken);
             if woken.ended {
                 self.internet = None;
+                // Before the wait for all that it leaves.
+                self.slot.ending();
                 // Its connections close only now: nothing connects to a
                 // service that is gone.
                 self.windows = Windows::Closed;
@@ -244,6 +251,7 @@ impl Work<'_> {
             }
             if self.is_late() {
                 self.internet = None;
+                self.slot.ending();
                 let status = running.finish(true).map_err(Failed::System)?;
                 return if was_ready {
                     Ok(status)
@@ -332,7 +340,7 @@ impl Work<'_> {
     /// Takes the service's own connections.
     fn welcome_service(&mut self) {
         let until = Instant::now() + self.limits.request;
-        for stream in arrivals(&self.inside) {
+        for stream in arrivals(&self.inside, self.own) {
             self.silent.push((Lines::new(stream), until));
         }
         let too_many = self.silent.len().saturating_sub(MAX_SILENT);
@@ -413,7 +421,7 @@ impl Work<'_> {
         let Windows::Taken { by, listener } = &self.windows else {
             return;
         };
-        let handed = arrivals(listener)
+        let handed = arrivals(listener, Some(Guests::Sandboxed))
             .into_iter()
             .try_for_each(|window| hand_over(by, &window));
         if handed.is_err() {
@@ -433,7 +441,7 @@ impl Work<'_> {
         self.slot.ending();
         let _ = std::fs::remove_file(&self.client);
         loop {
-            let last = arrivals(&listener);
+            let last = arrivals(&listener, Some(Guests::Sandboxed));
             if last.is_empty() || last.iter().any(|window| hand_over(&by, window).is_err()) {
                 break;
             }
@@ -454,12 +462,15 @@ fn hand_over(by: &Lines, window: &UnixStream) -> io::Result<()> {
     }
 }
 
-/// The connections of this user that wait at `listener`, some at a time.
-fn arrivals(listener: &UnixListener) -> Vec<UnixStream> {
+/// The connections of `guests` that wait at `listener`, some at a time. All
+/// others are closed.
+fn arrivals(listener: &UnixListener, guests: Option<Guests>) -> Vec<UnixStream> {
     let mut arrived = Vec::new();
     while arrived.len() < MAX_ARRIVALS {
         match listener.accept() {
-            Ok((stream, _)) if is_same_user(&stream) => arrived.push(stream),
+            Ok((stream, _)) if guests.is_some_and(|guests| guests.has(&stream)) => {
+                arrived.push(stream);
+            }
             Ok(_) => {}
             Err(err) => {
                 // Without this pause it would be asked again at once.

@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 
 use thiserror::Error;
 
+use self::sites::service_sites;
 use super::PackageError;
 use super::plugins::{PluginSpec, ResolvedPluginSpec};
 use super::programs::programs_root;
@@ -22,9 +23,12 @@ use crate::plugin_api::{Capability, Grants};
 use crate::project::holds_home;
 use crate::sandbox::{
     GitDirs, OwnFiles, ProjectRoot, Refused, SandboxPolicy, ServiceFolders, ServiceSandbox,
-    service_project,
+    is_git_data, service_project,
 };
-use crate::site::{Site, granted_sites};
+use crate::site::Site;
+
+#[path = "service_sites.rs"]
+mod sites;
 
 /// Variable with the folder of this project's service.
 const DATA_VAR: &str = "RUVI_SERVICE_DATA";
@@ -46,6 +50,9 @@ const NAME_KEY: &str = "name";
 /// Folders where programs put their sockets. The sandbox can't keep a service
 /// from connecting to a socket in its project.
 const SOCKET_DIRS: [&str; 4] = ["/tmp", "/var/tmp", "/dev/shm", "/run"];
+
+/// The folder with one of sockets for each user who is signed in.
+const SESSION_DIR: &str = "/run/user";
 
 /// Why a service doesn't start in a project.
 #[derive(Debug, Error)]
@@ -90,12 +97,15 @@ pub enum ServiceRefused {
     /// The folder holds what programs outside the sandbox left for others.
     #[error("{} has the temporary files and sockets of other programs, so no service runs on it", .0.display())]
     Shared(PathBuf),
+    /// The folder is Git's, which runs programs that its files name.
+    #[error("{} is or holds Git's own data outside a `.git` that Ruvi can protect, so no service runs on it", .0.display())]
+    GitData(PathBuf),
+    /// The links to the folder have no end.
+    #[error("too many links lead to {}, so no service runs there. Open it from its real folder", .0.display())]
+    UnknownWay(PathBuf),
     /// A plugin's link chose the project.
     #[error("a link in a plugin's folder leads to {}", .0.display())]
     PluginLink(PathBuf),
-    /// Ruvi doesn't know the way to the project.
-    #[error("too many links lead to {}. Open it from its real folder", .0.display())]
-    LongWay(PathBuf),
     /// A folder it would use is not what it seems.
     #[error(transparent)]
     Folder(#[from] Refused),
@@ -186,6 +196,9 @@ impl ServiceAccess {
             .home
             .filter(|home| home.is_absolute() && home.is_dir());
         let home = home.ok_or(ServiceRefused::NoHome)?;
+        if !opened.way_is_known() {
+            return Err(ServiceRefused::UnknownWay(opened.path().to_path_buf()));
+        }
         // From here on `opened` is only its real path, so that a link put in
         // its place since then chooses nothing.
         opened.check()?;
@@ -235,47 +248,6 @@ impl ServiceAccess {
             }
         }
         Ok(())
-    }
-
-    /// The folders it reaches and what `spec` gives there: the one in the
-    /// window, those inside the project with an entry of their own, and the
-    /// repository of a linked worktree.
-    fn folders_given(
-        &self,
-        spec: &PluginSpec,
-        opened: &ProjectRoot,
-    ) -> Vec<(ProjectRoot, ResolvedPluginSpec)> {
-        let git = self.git.as_ref();
-        let common = git.map(|git| ProjectRoot::new(&git.common));
-        let folders = std::iter::once(opened.clone()).chain(common);
-        let given = folders.map(|folder| {
-            let given = spec.resolved_for_project(&folder);
-            (folder, given)
-        });
-        let mut roots = vec![self.project.real()];
-        // Its Git data has what is in every folder of the repository.
-        roots.extend(git.map(GitDirs::repository));
-        let inside = roots.iter().flat_map(|root| spec.resolved_inside(root));
-        given.chain(inside).collect()
-    }
-
-    /// Which of its sites `request`, with a newer `spec`, still gives in every
-    /// folder it reaches. None when the user turned the service off or a list
-    /// is wrong.
-    #[must_use]
-    pub fn sites_left(&self, request: &ServiceRequest) -> BTreeSet<Site> {
-        let project = &self.project;
-        let own = (project.clone(), request.spec.resolved_for_project(project));
-        let mut left = self.sites.clone();
-        for (folder, given) in self
-            .folders_given(request.spec, request.opened)
-            .into_iter()
-            .chain([own])
-        {
-            let sites = service_sites(request, &folder, &given).unwrap_or_default();
-            left.retain(|site| given.service.is_some() && sites.contains(site));
-        }
-        left
     }
 
     /// The first of what it has that `given`, with its `sites`, doesn't give.
@@ -340,20 +312,6 @@ impl ServiceAccess {
     }
 }
 
-/// The sites that a service reaches in `folder`, where the user gives the
-/// plugin what is `resolved`.
-fn service_sites(
-    request: &ServiceRequest,
-    folder: &ProjectRoot,
-    resolved: &ResolvedPluginSpec,
-) -> Result<BTreeSet<Site>, PackageError> {
-    let mut sites = granted_sites(request.sites, &resolved.sites);
-    if let Some(key) = request.sidecars {
-        sites.extend(request.spec.sidecar_sites(key, folder)?);
-    }
-    Ok(sites)
-}
-
 /// What the user gives the service in `project`, when that is all it needs.
 /// Nobody looks at a service, so one that lacks something would only fail
 /// later, and say less.
@@ -392,9 +350,6 @@ fn check_project(
     git: Option<&GitDirs>,
     home: &Path,
 ) -> Result<(), ServiceRefused> {
-    if !request.opened.way_is_known() {
-        return Err(ServiceRefused::LongWay(project.path().to_path_buf()));
-    }
     // The plugin can put a link there, whatever it leads to.
     let plugin_data = request.data_dir.parent().unwrap_or(request.data_dir);
     if request.opened.chosen_by_plugin() || request.opened.linked_in(plugin_data) {
@@ -404,6 +359,10 @@ fn check_project(
     // as a worktree, and only with a repository of the same service.
     let key = ServiceFolders::key_around(request.data_dir, project.real());
     check_folder(request, project.real(), key.is_some(), home)?;
+    let writes = request.requested.contains(&Capability::ProjectWrite);
+    if is_git_data(project, git, writes) {
+        return Err(ServiceRefused::GitData(project.path().to_path_buf()));
+    }
     let Some(repository) = git.map(GitDirs::repository) else {
         return Ok(());
     };
@@ -429,7 +388,8 @@ fn check_folder(
     }
     let sockets = SOCKET_DIRS.map(PathBuf::from);
     let mut sockets = sockets.into_iter().chain([std::env::temp_dir()]);
-    if sockets.any(|dir| ProjectRoot::new(&dir).real().starts_with(folder)) {
+    let held = sockets.any(|dir| ProjectRoot::new(&dir).real().starts_with(folder));
+    if held || folder.starts_with(SESSION_DIR) {
         return Err(ServiceRefused::Shared(folder.to_path_buf()));
     }
     let in_or_holds = |own: &Path| {

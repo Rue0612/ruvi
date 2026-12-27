@@ -2,7 +2,7 @@
 
 use ruvi_core::packages::PackageError;
 use ruvi_core::packages::manager::{Change, Kind, Manager, Outcome, Report};
-use ruvi_core::packages::services::installed;
+use ruvi_core::packages::services::{installed, service_dir};
 
 use super::Services;
 
@@ -24,8 +24,11 @@ impl Services {
         let mut report = Report::default();
         for name in names {
             // Held until the plugin is gone, or a window could start one again.
-            // A plugin that is broken can still have some that run.
-            let without = matches!(installed(&self.paths.plugins_dir(), name), Ok(None));
+            // A plugin that is broken can still have some that run, and so can
+            // one whose newest version has no service any more.
+            let plugins_dir = self.paths.plugins_dir();
+            let had_one = service_dir(&plugins_dir, name).exists();
+            let without = !had_one && matches!(installed(&plugins_dir, name), Ok(None));
             let held = (!without).then(|| self.process.hold(name)).transpose();
             let _held = match held {
                 Ok(held) => held,

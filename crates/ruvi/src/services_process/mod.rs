@@ -20,6 +20,8 @@ mod asking;
 #[cfg(target_os = "linux")]
 mod internet;
 #[cfg(target_os = "linux")]
+mod peer;
+#[cfg(target_os = "linux")]
 mod place;
 #[cfg(target_os = "linux")]
 mod program;

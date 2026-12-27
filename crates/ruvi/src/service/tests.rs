@@ -3,9 +3,11 @@
 use std::fs;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
+use std::time::Duration;
 
 use ruvi_core::packages::manager::{Kind, Manager, Outcome};
 use ruvi_core::packages::servers::ServerCatalog;
+use ruvi_core::packages::services::service_dir;
 use ruvi_core::packages::{Catalog, PackageError};
 use ruvi_core::sandbox::ProjectRoot;
 use ruvi_protocols::plugin::ServiceStartResult;
@@ -153,10 +155,36 @@ fn a_removal_asks_the_process_that_runs() {
         return;
     }
     let rig = Rig::new();
-    let window = process::window(rig.home());
-    window.start().unwrap();
-    assert_eq!(rig.remove(), Outcome::Removed);
-    assert!(process::is_connected(&window));
+    // Its newest version may have no service, and the old one still works.
+    for service in [SERVICE_TABLES, ""] {
+        rig.install(URL, service);
+        let had_one = rig.services.paths.plugins_dir();
+        fs::create_dir_all(service_dir(&had_one, PLUGIN)).unwrap();
+        let asked = process::stand_in(rig.home(), "\"held\"");
+        let lock = process::lock(rig.home());
+        assert_eq!(rig.remove(), Outcome::Removed);
+        let said = asked.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert!(said.contains("service/hold"), "{said}");
+        drop(lock);
+        process::forget_stand_in(rig.home());
+    }
+}
+
+/// Why: a user who takes a permission away must know that it isn't gone yet.
+#[test]
+fn a_refusal_says_that_an_older_one_still_runs() {
+    let rig = Rig::new();
+    rig.configure("allow = []");
+    let refused = rig.start().unwrap_err();
+    assert!(!refused.contains("already runs"), "{refused}");
+
+    let project = ProjectRoot::new(&rig.home().join("project"));
+    let client = rig.services.process.client_socket(PLUGIN, &project);
+    let client = client.unwrap();
+    fs::create_dir_all(client.parent().unwrap()).unwrap();
+    fs::write(&client, "").unwrap();
+    let refused = rig.start().unwrap_err();
+    assert!(refused.contains("already runs"), "{refused}");
 }
 
 /// Why: deleting the files of a service that may still run would hide it.

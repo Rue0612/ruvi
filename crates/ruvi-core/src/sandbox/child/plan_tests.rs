@@ -9,7 +9,8 @@ use crate::sandbox::{OwnFiles, PluginSandbox, ProjectRoot};
 #[path = "plan_mount_tests.rs"]
 mod mounts;
 
-/// A service with a data folder, and a project whose Git data it may write.
+/// A service with a project, a data folder, and a shared one where it may
+/// neither run programs nor create sockets.
 struct World {
     _dir: tempfile::TempDir,
     base: PathBuf,
@@ -22,9 +23,9 @@ impl World {
         for name in [
             "data/work/sub",
             "data/empty",
+            "shared",
             "project/src",
             "project/.git/objects",
-            "project/.git/refs",
             "project/.git/hooks",
             "project/.git/worktrees/users",
             "secret",
@@ -50,7 +51,7 @@ impl World {
     }
 
     fn policy(&self, granted: &[Capability]) -> SandboxPolicy {
-        PluginSandbox {
+        let mut policy = PluginSandbox {
             source: &self.at("plugin"),
             data_dir: &self.at("data"),
             root: Some(&ProjectRoot::new(&self.at("project"))),
@@ -61,7 +62,19 @@ impl World {
             home: None,
         }
         .policy()
-        .unwrap()
+        .unwrap();
+        policy.write.push(self.at("shared"));
+        policy
+    }
+
+    /// The grants with a writable folder inside a protected one, and another
+    /// protected one in it.
+    fn nested_grants(&self) -> ServiceGrants {
+        let mut policy = self.policy(&[Capability::ProjectWrite]);
+        policy.write.push(self.at("project/.git/worktrees"));
+        let users = self.at("project/.git/worktrees/users");
+        policy.protected.push(users);
+        self.grants_of(&policy)
     }
 
     fn grants_of(&self, policy: &SandboxPolicy) -> ServiceGrants {
@@ -72,7 +85,6 @@ impl World {
         self.grants_of(&self.policy(&[
             Capability::Exec,
             Capability::ProjectRead,
-            Capability::GitWrite,
             Capability::ListenLocal,
         ]))
     }
@@ -139,17 +151,14 @@ fn what_the_service_has_can_be_passed_on() {
             r.read = vec!["/usr".into(), "/dev/zero".into(), "/proc/self".into()];
             r.read.push(world.at("project"));
             r.write = vec!["/dev/null".into(), world.at("data/work")];
-            r.write.push(world.at("project/.git/objects"));
+            r.write.push(world.at("shared"));
             r.execute = vec!["/usr".into(), world.at("plugin")];
             r.sockets = vec![world.at("data/work")];
         })
         .unwrap();
     assert_eq!(writable(&plan, &world.at("project")), Some(false));
     assert_eq!(writable(&plan, &world.at("data/work")), Some(true));
-    assert_eq!(
-        writable(&plan, &world.at("project/.git/objects")),
-        Some(true)
-    );
+    assert_eq!(writable(&plan, &world.at("shared")), Some(true));
     assert_eq!(plan.policy.listen_local, [world.at("data/work")]);
     assert!(plan.policy.require_landlock);
     for path in [world.at("project"), world.at("data/work"), "/usr".into()] {
@@ -197,14 +206,16 @@ fn a_right_is_not_another_right() {
     let write = |path: PathBuf| world.ask(|r| r.write.push(path)).is_ok();
     assert!(!write(world.at("project")));
     assert!(!write(world.at("project/src")));
+    assert!(!write(world.at("project/.git/objects")));
     assert!(!write("/usr".into()));
     assert!(!write("/etc".into()));
     let run = |path: PathBuf| world.ask(|r| r.execute.push(path)).is_ok();
     assert!(!run(world.at("data")));
+    assert!(!run(world.at("shared")));
     assert!(!run(world.at("project")));
     assert!(!run("/etc".into()));
     let sockets = |path: PathBuf| world.ask(|r| r.sockets.push(path)).is_ok();
-    assert!(!sockets(world.at("project/.git/objects")));
+    assert!(!sockets(world.at("shared")));
     for source in ["project", "plugin", "project/.git"] {
         let mount = Mount {
             write: true,
@@ -365,10 +376,10 @@ fn protected_paths_stay_read_only_inside_a_writable_one() {
         assert!(grants.plan(&request).is_err(), "{inside}");
     }
 
-    // The worktrees of the user, inside the folder that `git-write` opens.
-    let plan = world
-        .ask(|r| r.write.push(world.at("project/.git/worktrees")))
-        .unwrap();
+    let mut request = world.request();
+    request.write.push(world.at("project/.git/worktrees"));
+    assert!(grants.plan(&request).is_err());
+    let plan = world.nested_grants().plan(&request).unwrap();
     let users = world.at("project/.git/worktrees/users");
     assert_eq!(writable(&plan, &users), Some(false));
 }

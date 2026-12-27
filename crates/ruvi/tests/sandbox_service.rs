@@ -17,16 +17,18 @@ mod sandbox_support;
 #[path = "../../test-support/needs.rs"]
 mod needs;
 
+use std::fs::File;
 use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::LazyLock;
 
 use needs::Need;
 use ruvi_core::packages::plugins::PluginSpec;
 use ruvi_core::packages::service_access::{ServiceAccess, ServiceRequest};
 use ruvi_core::plugin_api::Capability;
 use ruvi_core::sandbox::{
-    OwnFiles, ProjectRoot, ReportLine, SandboxLauncher, SandboxPolicy, SandboxReport, Trampoline,
+    OwnFiles, ProjectRoot, ReportLine, SandboxLauncher, SandboxPolicy, SandboxReport, sign_of_life,
 };
 use sandbox_support::{
     ALLOWED, OTHER_ERROR, PROBE_ENV, PROBE_TEST, blocked, landlock_abi, launchers, layered, path,
@@ -64,12 +66,14 @@ struct Service {
     home: PathBuf,
     access: ServiceAccess,
     policy: SandboxPolicy,
-    /// Without it a service doesn't start.
-    lives: Option<Trampoline>,
 }
 
 impl Service {
     fn new() -> Self {
+        // Without it no service starts.
+        static RUVI_LIVES: LazyLock<File> =
+            LazyLock::new(|| sign_of_life(Path::new(env!("CARGO_BIN_EXE_ruvi"))).unwrap());
+        LazyLock::force(&RUVI_LIVES);
         // Ruvi is open in a folder inside the repository.
         Self::open("code/mine/sub", &REQUESTED)
     }
@@ -133,7 +137,6 @@ impl Service {
             home,
             access,
             policy,
-            lives: Some(Trampoline::open(Path::new(env!("CARGO_BIN_EXE_ruvi"))).unwrap()),
         }
     }
 
@@ -392,12 +395,12 @@ fn it_does_not_run_once_ruvi_is_gone() {
     if !can_run() {
         return;
     }
-    // Other tests hold the lock of the file that they share.
+    // This process holds the lock of the file that they share.
     let own = tempfile::tempdir().unwrap();
     let ruvi = own.path().join("ruvi");
     std::fs::copy(env!("CARGO_BIN_EXE_ruvi"), &ruvi).unwrap();
-    let mut service = Service::new();
-    service.lives = Some(Trampoline::open(&ruvi).unwrap());
+    let service = Service::new();
+    let lives = sign_of_life(&ruvi).unwrap();
     for launcher in launchers() {
         let launcher = SandboxLauncher {
             trampoline: ruvi.clone(),
@@ -405,7 +408,10 @@ fn it_does_not_run_once_ruvi_is_gone() {
         };
         assert_eq!(service.verdict(&launcher, "noop:"), ALLOWED);
     }
-    service.lives = None;
+    drop(lives);
+    // Another sandbox that looks at the same moment is no sign of Ruvi.
+    let looks = File::open(&ruvi).unwrap();
+    looks.lock_shared().unwrap();
     let me = std::env::current_exe().unwrap();
     for launcher in launchers() {
         let launcher = SandboxLauncher {

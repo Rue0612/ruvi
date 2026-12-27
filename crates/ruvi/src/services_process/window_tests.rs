@@ -87,6 +87,11 @@ pub(crate) fn stand_in(home: &Path, reply: &'static str) -> std::sync::mpsc::Rec
     asked
 }
 
+/// Makes room for another [`stand_in`].
+pub(crate) fn forget_stand_in(home: &Path) {
+    std::fs::remove_file(place(home).socket).unwrap();
+}
+
 /// A window whose process can't start.
 pub(crate) fn broken_window(home: &Path) -> ServicesProcess {
     let script = "echo cannot do it >&2; exit 125";

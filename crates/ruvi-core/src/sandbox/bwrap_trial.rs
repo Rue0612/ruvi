@@ -5,6 +5,7 @@ use std::ffi::OsStr;
 use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use thiserror::Error;
 
@@ -113,13 +114,25 @@ fn trial(bwrap: &Path) -> Command {
     command
 }
 
+/// Held while this process starts a program, by whoever hands it open files:
+/// anything else started in that moment would inherit them too.
+pub fn one_start_at_a_time() -> MutexGuard<'static, ()> {
+    static TURN: Mutex<()> = Mutex::new(());
+    TURN.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 fn run(mut command: Command, bwrap: &Path) -> Result<(), BubblewrapProblem> {
     let program: [&OsStr; 3] = [
         PROGRAM_SEPARATOR.as_ref(),
         bwrap.as_os_str(),
         "--version".as_ref(),
     ];
-    match command.args(program).output() {
+    command.stdout(Stdio::null()).stderr(Stdio::piped());
+    let started = {
+        let _turn = one_start_at_a_time();
+        command.args(program).spawn()
+    };
+    match started.and_then(std::process::Child::wait_with_output) {
         Ok(output) if output.status.success() => Ok(()),
         Ok(output) => {
             let said = String::from_utf8_lossy(&output.stderr);
