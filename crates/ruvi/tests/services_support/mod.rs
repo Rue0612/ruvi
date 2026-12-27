@@ -1,6 +1,7 @@
 //! A user with a real `ruvi --services`, spoken to over its socket.
 
 pub mod service;
+pub mod talk;
 
 use std::io::{BufRead as _, BufReader, ErrorKind, Write as _};
 use std::os::unix::fs::PermissionsExt as _;

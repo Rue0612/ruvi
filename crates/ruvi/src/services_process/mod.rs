@@ -16,6 +16,8 @@
 #[cfg(target_os = "linux")]
 mod answer;
 #[cfg(target_os = "linux")]
+mod arrivals;
+#[cfg(target_os = "linux")]
 mod asking;
 #[cfg(target_os = "linux")]
 mod internet;
