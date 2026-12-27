@@ -149,17 +149,23 @@ fn look(paths: &XdgPaths, found: &Found, known: Option<Stamp>) -> Look {
     Ok(Some((stamp, found.sites_left(&config))))
 }
 
-/// What `look` finds. While that takes longer than `limit`, `live` has no
-/// site: the user may have taken one away. A late answer is an old one, so it
+/// What `look` finds. While that takes longer than `limit`, or when it can't
+/// be done at all, `live` has no site: the user may have taken one away. A late answer is an old one, so it
 /// only says to look again.
 fn within(live: &LiveSites, limit: Duration, look: impl FnOnce() -> Look + Send + 'static) -> Look {
     let (tell, told) = mpsc::channel();
     let thread = std::thread::Builder::new().name("service-sites-disk".to_owned());
     let started = thread.spawn(move || tell.send(look()));
-    started.map_err(|err| err.to_string())?;
+    if let Err(err) = started {
+        live.set(BTreeSet::new(), None);
+        return Err(err.to_string());
+    }
     match told.recv_timeout(limit) {
         Ok(found) => found,
-        Err(RecvTimeoutError::Disconnected) => Err("Ruvi failed to read them".to_owned()),
+        Err(RecvTimeoutError::Disconnected) => {
+            live.set(BTreeSet::new(), None);
+            Err("Ruvi failed to read them".to_owned())
+        }
         Err(RecvTimeoutError::Timeout) => {
             live.set(BTreeSet::new(), None);
             note("the disk doesn't tell which sites are left, so there are none until it does");
@@ -207,5 +213,13 @@ mod tests {
         let found = Ok(Some((None, sites)));
         let answer = found.clone();
         assert_eq!(within(&live, DISK_LIMIT, move || answer), found);
+    }
+
+    #[test]
+    fn a_look_that_fails_leaves_no_site() {
+        let sites = BTreeSet::from(["a.example.com".parse().unwrap()]);
+        let live = LiveSites::new(sites, None);
+        assert!(within(&live, DISK_LIMIT, || panic!("a look that fails")).is_err());
+        assert_eq!(live.allowed(), BTreeSet::new());
     }
 }
