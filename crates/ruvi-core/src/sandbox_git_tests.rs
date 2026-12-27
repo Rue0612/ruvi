@@ -7,7 +7,9 @@ use std::ffi::OsString;
 use super::*;
 use crate::plugin_api::Capability;
 use crate::sandbox::bwrap::{BWRAP_BIND_TRY, BWRAP_RO_BIND_TRY};
-use crate::sandbox::{GIT_CONFIG_FILE, GIT_HOOKS_DIR, PluginSandbox};
+use crate::sandbox::{
+    GIT_CONFIG_FILE, GIT_HOOKS_DIR, OwnFiles, PluginSandbox, ProjectRoot, Refused,
+};
 
 /// A temporary directory holding a project, a plugin data directory and,
 /// for linked worktrees, places outside both.
@@ -35,12 +37,17 @@ impl Fixture {
     }
 
     fn policy(&self, root: &Path, granted: &[Capability]) -> SandboxPolicy {
+        self.try_policy(root, granted).expect("a policy")
+    }
+
+    fn try_policy(&self, root: &Path, granted: &[Capability]) -> Result<SandboxPolicy, Refused> {
         let data = self.data();
         PluginSandbox {
             source: Path::new("/src"),
             data_dir: &data,
-            root: Some(root),
+            root: Some(&ProjectRoot::new(root)),
             granted,
+            own_files: &OwnFiles::default(),
             program: Path::new("/nonexistent/prog"),
             path_var: None,
             home: None,
@@ -183,7 +190,8 @@ fn git_write_follows_a_linked_worktree_to_its_repository() {
 /// `.git` file whose target does not point back, lies outside a
 /// repository's `worktrees/` or is no git directory, a `.git` directory
 /// with its own `commondir`, a symlink and a missing `.git`. With
-/// `project-write` the `.git` entry itself stays read-only.
+/// `project-write` the `.git` entry itself stays read-only, and a link, which
+/// can't be kept read-only, refuses the grant.
 #[test]
 fn git_write_refuses_a_git_dir_that_does_not_check_out() {
     let fx = Fixture::new();
@@ -245,7 +253,12 @@ fn git_write_refuses_a_git_dir_that_does_not_check_out() {
             .iter()
             .any(|w| w.starts_with(fx.path("")) && w != &fx.data());
         assert!(!opened, "{}: {:?}", root.display(), alone.write);
-        let with_project = fx.policy(root, &[Capability::ProjectWrite, Capability::GitWrite]);
+        let both = [Capability::ProjectWrite, Capability::GitWrite];
+        if root.join(GIT_DIR).is_symlink() {
+            assert!(fx.try_policy(root, &both).is_err());
+            continue;
+        }
+        let with_project = fx.policy(root, &both);
         assert!(with_project.protected.contains(&root.join(GIT_DIR)));
     }
 }

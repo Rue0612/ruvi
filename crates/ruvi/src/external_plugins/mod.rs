@@ -73,7 +73,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use ruvi_core::editor::EditorState;
-use ruvi_core::sandbox::SandboxLauncher;
+use ruvi_core::sandbox::{ProjectRoot, SandboxLauncher};
 use ruvi_core::statusline::guess_filetype;
 use ruvi_modal::keymap_spec::DefaultBinding;
 use ruvi_modal::{CommandId, CompletionItem, CompletionQuery, ModalEngine};
@@ -168,7 +168,7 @@ pub struct Externals {
     /// `service/start`.
     services: service::ServiceBridge,
     /// Root `editor/open`, `review/propose` and `tab/open` resolve against.
-    project_root: Option<PathBuf>,
+    project: Option<ProjectRoot>,
     /// The site list of each plugin that asks for sites.
     sites: BTreeMap<String, sites::Listed>,
     /// The tables of the last save, once one changed `sites`.

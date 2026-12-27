@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use ruvi_core::packages::plugins::PluginSpec;
+use ruvi_core::sandbox::ProjectRoot;
 use ruvi_core::site::{Site, blocked_sites_message, granted_sites};
 use ruvi_protocols::site_filter::LiveSites;
 
@@ -84,7 +85,7 @@ impl Externals {
     /// Applies the `sites` of the tables just read from `config.toml` to the
     /// plugins, running or not.
     pub(crate) fn set_sites(&mut self, tables: &PluginTables) {
-        let root = self.project_root.as_deref();
+        let root = self.project.as_ref().map(ProjectRoot::path);
         for (name, listed) in &self.sites {
             let spec = table_of(tables, name);
             let (sites, blocked) = resolve(&spec, &listed.requested, root);
