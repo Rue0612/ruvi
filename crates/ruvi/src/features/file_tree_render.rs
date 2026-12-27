@@ -8,8 +8,8 @@ use ruvi_tui::ui::{
 };
 
 use super::{
-    FileBadgeKind, FileTree, FileTreeEntry, FloatGeometry, badge_color, compute_float_geometry,
-    display_width, fill_row, next_grapheme, write_sanitized_graphemes,
+    FileTree, FileTreeEntry, FloatGeometry, compute_float_geometry, display_width, fill_row,
+    next_grapheme, write_sanitized_graphemes,
 };
 
 /// Overflow ellipsis for horizontally scrolled prompt input.
@@ -252,45 +252,19 @@ impl FileTree {
         };
         fill_row(grid, row, start_col, inner_cols, theme.float_fg, row_bg);
 
-        let badge = self.highest_priority_badge(&entry.path, entry.is_dir);
-        let badge_text = badge
-            .as_ref()
-            .map(|b| sanitize_text(b.symbol.as_str()).into_owned())
-            .unwrap_or_default();
-        let badge_width = display_width(&badge_text);
-        let reserved_right = if badge_width > 0 && inner_cols > badge_width + 2 {
-            badge_width + 1
-        } else {
-            0
-        };
-        let max_text_cols = inner_cols.saturating_sub(reserved_right);
-        let marker_w = draw_selection_marker(
-            grid,
-            row,
-            start_col,
-            max_text_cols,
-            is_selected,
-            row_bg,
-            theme,
-        );
+        let marker_w =
+            draw_selection_marker(grid, row, start_col, inner_cols, is_selected, row_bg, theme);
         let mut col_off = marker_w
             .saturating_add(entry.depth.saturating_mul(2))
-            .min(max_text_cols);
+            .min(inner_cols);
 
-        let ignored = badge
-            .as_ref()
-            .is_some_and(|b| b.kind == FileBadgeKind::GitIgnored);
         let icon_fg = if entry.is_dir {
             theme.statusline_mode_bg
-        } else if ignored {
-            theme.gutter_fg
         } else {
             theme.file_icons.get(file_icon(&entry.name).1)
         };
         let name_fg = if entry.is_dir {
             theme.float_title_fg
-        } else if ignored {
-            theme.gutter_fg
         } else {
             theme.float_fg
         };
@@ -306,7 +280,7 @@ impl FileTree {
             row,
             start_col,
             col_off,
-            max_text_cols,
+            inner_cols,
             &icon,
             icon_fg,
             row_bg,
@@ -317,29 +291,12 @@ impl FileTree {
             row,
             start_col,
             col_off,
-            max_text_cols,
+            inner_cols,
             &entry.name,
             name_fg,
             row_bg,
             name_mods,
         );
-
-        if reserved_right > 0
-            && let Some(ref b) = badge
-        {
-            let start_off = inner_cols.saturating_sub(badge_width);
-            let _ = write_sanitized_graphemes(
-                grid,
-                row,
-                start_col,
-                start_off,
-                inner_cols,
-                &badge_text,
-                badge_color(b.kind, theme),
-                row_bg,
-                CellModifiers::BOLD,
-            );
-        }
     }
 
     fn render_bottom_bar(
@@ -411,23 +368,6 @@ impl FileTree {
             CellModifiers::NONE,
         );
         false
-    }
-
-    pub(super) fn format_bottom_bar_for_width(&self, inner_cols: usize) -> String {
-        if let Some((prefix, input, cursor)) = self.active_text_prompt() {
-            let win = visible_prompt_window(prefix, input, cursor, inner_cols);
-            let mut out = String::from(prefix);
-            if win.has_left {
-                out.push_str(SCROLL_ELLIPSIS);
-            }
-            out.push_str(&win.visible);
-            if win.has_right {
-                out.push_str(SCROLL_ELLIPSIS);
-            }
-            out
-        } else {
-            self.format_bottom_bar_text()
-        }
     }
 }
 
