@@ -11,7 +11,7 @@ A plugin can do nothing by default. It gets a capability only if its manifest re
 - `editor-write` — Change buffers, always undoable
 - `packages-read` — List packages
 - `packages-write` — Change packages; Ruvi asks before any removal and any change to a plugin
-- `review` — Propose edits for the user to accept or reject
+- `review` — Propose edits for the user to accept or reject; needs `project-read` too
 - `open-links` — Ask the user to open a web page in their browser; Ruvi shows the address and asks every time. It gives no way to a site, which is `sites` below
 - `project-read` — Read the project's files
 - `project-write` — Create and change the project's files
@@ -289,8 +289,8 @@ All but the first two are notifications. A plugin that isn't running misses them
 | `ui/flow/update` | `ui` | `{ "flow", "title"?, "nodes"?, "edges"?, "upsertNodes"?, "upsertEdges"?, "removeNodes"?, "removeEdges"?: [{ "from", "to" }], "active"?, "mode"?, "filters"?, "activeFilter"?, "groups"?, "summary"? }` → `null` |
 | `ui/flow/focus` | `ui` | `{ "flow", "node"?, "mode"? }` → `null` |
 | `ui/flow/close` | `ui` | `{ "flow" }` → `null` |
-| `review/propose` | `review` | `{ "title"?, "description"?, "layout"?: "side_by_side"\|"inline", "changes": [{ "path"? \| "buffer"?, "version"?, "edits": [...] }] }` → `{ "review" }` |
-| `review/update` | `review` | `{ "review", "description"?, "changes": [...] }` → `null`. Proposes an open review again, against the user's files as they are now. Edits of the proposal stay, and so does the answer to each change that still does the same; the others wait again. A file left out stays, with nothing proposed |
+| `review/propose` | `review` + `project-read` | `{ "title"?, "description"?, "layout"?: "side_by_side"\|"inline", "changes": [{ "path"? \| "buffer"?, "version"?, "edits": [...] }] }` → `{ "review" }` |
+| `review/update` | `review` + `project-read` | `{ "review", "description"?, "changes": [...] }` → `null`. Proposes an open review again, against the user's files as they are now. Edits of the proposal stay, and so does the answer to each change that still does the same; the others wait again. A file left out stays, with nothing proposed |
 | `review/focus` | `review` | `{ "review", "file"?, "hunk"?, "layout"?, "note"? }` → `null` |
 | `packages/list` | `packages-read` | → `{ "packages": [{ "kind", "name", "status", "installed"?, "wanted"? }] }` |
 | `packages/run` | `packages-write` | `{ "op": "install"\|"update"\|"remove"\|"rollback", "kind": "grammar"\|"server"\|"plugin", "names": [...] }` → `{ "changes": [{ "name", "ok", "message" }] }` |

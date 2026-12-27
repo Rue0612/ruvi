@@ -20,7 +20,7 @@
 //!
 //! # Permissions
 //!
-//! Every plugin → Ruvi method needs one [`Capability`] ([`plugin_method_access`]).
+//! Every plugin → Ruvi method but `log` needs one or more [`Capability`]s ([`plugin_method_access`]).
 //! Ruvi answers a call the plugin was not granted with
 //! [`PERMISSION_DENIED`] and an unknown method with
 //! [`crate::jsonrpc::error_codes::METHOD_NOT_FOUND`].
@@ -64,6 +64,7 @@ pub fn plugin_method_access(method: &str) -> Option<Access> {
     const UI_AND_EDITOR_READ: &[Capability] = &[Capability::Ui, Capability::EditorRead];
     const EDITOR_WRITE: &[Capability] = &[Capability::EditorWrite];
     const REVIEW: &[Capability] = &[Capability::Review];
+    const REVIEW_AND_PROJECT_READ: &[Capability] = &[Capability::Review, Capability::ProjectRead];
     const OPEN_LINKS: &[Capability] = &[Capability::OpenLinks];
     const PACKAGES_READ: &[Capability] = &[Capability::PackagesRead];
     const PACKAGES_WRITE: &[Capability] = &[Capability::PackagesWrite];
@@ -105,7 +106,9 @@ pub fn plugin_method_access(method: &str) -> Option<Access> {
             all: EDITOR_WRITE,
             owned: UI,
         },
-        m::REVIEW_PROPOSE | m::REVIEW_UPDATE | m::REVIEW_FOCUS => Access::Needs(REVIEW),
+        // They load the project files they name.
+        m::REVIEW_PROPOSE | m::REVIEW_UPDATE => Access::Needs(REVIEW_AND_PROJECT_READ),
+        m::REVIEW_FOCUS => Access::Needs(REVIEW),
         m::BROWSER_OPEN => Access::Needs(OPEN_LINKS),
         m::PACKAGES_LIST => Access::Needs(PACKAGES_READ),
         m::PACKAGES_RUN => Access::Needs(PACKAGES_WRITE),
