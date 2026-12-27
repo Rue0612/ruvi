@@ -111,6 +111,12 @@ pub fn programs_root(plugins_dir: &Path) -> PathBuf {
     plugins_dir.with_file_name(PROGRAMS_DIR)
 }
 
+/// Where an installed program's executable lives on disk.
+#[must_use]
+pub fn executable_path(root: &Path, plugin: &str, name: &str, executable: &str) -> PathBuf {
+    root.join(plugin).join(name).join(BIN_DIR).join(executable)
+}
+
 /// Reads the manifest of the program of the sidecar `name` of `plugin`.
 #[must_use]
 pub fn read_installed(root: &Path, plugin: &str, name: &str) -> Option<InstalledProgram> {
@@ -209,6 +215,8 @@ pub fn install_newest(
     let latest = newest_version(decl, work).map_err(fail)?;
     if let Some(now) = read_installed(root, &spec.plugin, &spec.name)
         && now.url == decl.url
+        && now.executable == decl.executable
+        && executable_path(root, &spec.plugin, &spec.name, &decl.executable).is_file()
         && Version::parse(&now.version).is_ok_and(|now| now >= latest)
     {
         return Ok(Newest::Kept(now.version));

@@ -290,3 +290,147 @@ fn a_sync_the_user_waits_for_starts_when_the_running_one_ends() {
     let installed = Event::Plugins(vec!["alpha".into(), "beta".into()]);
     assert!(waited.iter().any(|event| event == installed));
 }
+
+fn write_installed_program(plugins_dir: &std::path::Path, program_url: &str) {
+    use ruvi_core::packages::plugins::MANIFEST_FILE;
+    use ruvi_core::packages::programs::{InstalledProgram, executable_path, programs_root};
+
+    let programs_dir = programs_root(plugins_dir);
+    let bin = executable_path(&programs_dir, "harness", "agent", "tool");
+    std::fs::create_dir_all(bin.parent().unwrap()).unwrap();
+    std::fs::write(&bin, b"#!/bin/sh\n").unwrap();
+    let installed_program = InstalledProgram {
+        format: 1,
+        plugin: "harness".to_owned(),
+        name: "agent".to_owned(),
+        url: program_url.to_owned(),
+        version: "1.0.0".to_owned(),
+        executable: "tool".to_owned(),
+        sha256: "0".repeat(64),
+    };
+    std::fs::write(
+        programs_dir
+            .join("harness")
+            .join("agent")
+            .join(MANIFEST_FILE),
+        toml::to_string(&installed_program).unwrap(),
+    )
+    .unwrap();
+}
+
+fn install_program_fixture(
+    paths: &crate::config::XdgPaths,
+    program_url: &str,
+) -> crate::config::RuviConfig {
+    use ruvi_core::packages::plugins::release::InstalledBinary;
+    use ruvi_core::packages::plugins::{MANIFEST_FILE, PluginManifest, SOURCE_DIR};
+    use ruvi_core::packages::servers::current_platform;
+    use ruvi_core::packages::sidecars::{
+        InstalledSidecar, SIDECAR_FORMAT, SIDECAR_MANIFEST, sidecars_root,
+    };
+
+    const REV: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+
+    std::fs::create_dir_all(&paths.config_dir).unwrap();
+    std::fs::write(paths.config_file(), "").unwrap();
+
+    let plugins_dir = paths.plugins_dir();
+    let plugin_dir = plugins_dir.join("harness");
+    std::fs::create_dir_all(plugin_dir.join(SOURCE_DIR)).unwrap();
+    let plugin_manifest = PluginManifest {
+        format: 1,
+        name: "harness".to_owned(),
+        url: "https://example.invalid/harness".to_owned(),
+        rev: REV.to_owned(),
+        version: None,
+        binary: None,
+    };
+    std::fs::write(
+        plugin_dir.join(MANIFEST_FILE),
+        toml::to_string(&plugin_manifest).unwrap(),
+    )
+    .unwrap();
+    std::fs::write(
+        plugin_dir.join(SOURCE_DIR).join("ruvi-plugin.toml"),
+        "[plugin]\nname = \"harness\"\nversion = \"0.1.0\"\nprotocol = 1\n\n\
+         [run]\ncommand = [\"./harness\"]\n\n[sidecars]\nconfig = \"agents\"\n",
+    )
+    .unwrap();
+
+    let sidecar_dir = sidecars_root(&plugins_dir).join("harness").join("agent");
+    std::fs::create_dir_all(sidecar_dir.join(SOURCE_DIR)).unwrap();
+    let installed_sidecar = InstalledSidecar {
+        format: SIDECAR_FORMAT,
+        plugin: "harness".to_owned(),
+        name: "agent".to_owned(),
+        url: "https://example.invalid/agent".to_owned(),
+        version: "0.1.0".to_owned(),
+        rev: REV.to_owned(),
+        executable: "agent".to_owned(),
+        binary: InstalledBinary::default(),
+    };
+    std::fs::write(
+        sidecar_dir.join(MANIFEST_FILE),
+        toml::to_string(&installed_sidecar).unwrap(),
+    )
+    .unwrap();
+    std::fs::write(
+        sidecar_dir.join(SOURCE_DIR).join(SIDECAR_MANIFEST),
+        format!(
+            "[sidecar]\nexecutable = \"agent\"\n\n\
+             [program]\nexecutable = \"tool\"\nurl = \"{program_url}\"\n\
+             key = \"maker.gpg\"\nfingerprint = \"{}\"\n\n\
+             [program.platforms]\n\"{}\" = \"theirs\"\n",
+            "a".repeat(40),
+            current_platform()
+        ),
+    )
+    .unwrap();
+
+    write_installed_program(&plugins_dir, program_url);
+
+    let mut config = crate::config::RuviConfig {
+        lsp: false,
+        ..crate::config::RuviConfig::default()
+    };
+    config.treesitter.ensure_installed.clear();
+    config.servers.ensure_installed.clear();
+    let plugin_cfg: toml::Table = toml::from_str(
+        "[agents.agent]\nurl = \"https://example.invalid/agent\"\nversion = \"0.1\"\n",
+    )
+    .unwrap();
+    config.plugin.insert(
+        "harness".into(),
+        PluginSpec {
+            name: "harness".into(),
+            url: "https://example.invalid/harness".into(),
+            rev: Some(REV.into()),
+            allow_unsandboxed: true,
+            config: plugin_cfg,
+            ..Default::default()
+        },
+    );
+    config
+}
+
+#[test]
+fn spawn_sync_skips_remote_program_check_when_installed() {
+    let tmp = tempfile::tempdir().unwrap();
+    let paths = crate::config::XdgPaths::from_dirs(
+        tmp.path().join("config"),
+        tmp.path().join("data"),
+        tmp.path().join("state"),
+    );
+    let config = install_program_fixture(&paths, "https://127.0.0.1:1/unreachable-program");
+
+    let (tx, rx) = std::sync::mpsc::sync_channel(32);
+    let start = std::time::Instant::now();
+    super::spawn_sync(paths, &config, WhenBusy::Skip, tx, events());
+    let received: Vec<Event> = rx.iter().collect();
+    let elapsed = start.elapsed();
+    assert_eq!(received, [], "expected no progress or error events");
+    assert!(
+        elapsed < std::time::Duration::from_secs(5),
+        "warm startup sync took too long: {elapsed:?}"
+    );
+}

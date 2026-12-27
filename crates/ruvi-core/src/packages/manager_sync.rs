@@ -7,6 +7,19 @@ use super::super::servers::{ServerLocation, locate_server, read_server_manifest}
 use super::{Kind, Manager, Outcome, Report, Wanted, dedup};
 use crate::treesitter::PACKAGE_FORMAT;
 
+/// Whether sync checks the maker's site for a newer version of an already
+/// installed sidecar program (decision 0058).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProgramRefresh {
+    /// Only install a program when it is missing on disk or its declaration
+    /// changed. Used by background startup sync so warm starts stay fast and
+    /// offline.
+    IfMissing,
+    /// Always check the maker for the newest signed version, even when one is
+    /// already installed. Used by explicit `ruvi --sync` and plugin updates.
+    Newest,
+}
+
 impl Manager<'_> {
     /// Installs what `wanted` and `packages.lock` list but is missing or at
     /// another version than the locked one, then updates the lockfile.
@@ -18,11 +31,15 @@ impl Manager<'_> {
     /// Only when `packages.lock` cannot be read or written; package failures
     /// are in the report.
     pub fn sync(&self, wanted: &Wanted) -> Result<Report, PackageError> {
-        self.sync_with_progress(wanted, |_, _| {})
+        self.sync_with_progress(wanted, ProgramRefresh::Newest, |_, _| {})
     }
 
     /// Like [`Manager::sync`], calling `on_progress` before each package it
     /// installs or updates. Already up-to-date packages do not trigger it.
+    ///
+    /// `refresh` controls whether already-installed sidecar programs check the
+    /// maker's site for newer versions ([`ProgramRefresh::Newest`]) or stay at
+    /// their installed version when valid on disk ([`ProgramRefresh::IfMissing`]).
     ///
     /// # Errors
     /// Only when `packages.lock` cannot be read or written; package failures
@@ -30,6 +47,7 @@ impl Manager<'_> {
     pub fn sync_with_progress(
         &self,
         wanted: &Wanted,
+        refresh: ProgramRefresh,
         mut on_progress: impl FnMut(Kind, &str),
     ) -> Result<Report, PackageError> {
         let lock = Lockfile::read(&self.dirs.lock_file)?;
@@ -102,6 +120,7 @@ impl Manager<'_> {
                     &spec,
                     &lock,
                     false,
+                    refresh,
                     &mut report,
                     &mut on_progress,
                 );

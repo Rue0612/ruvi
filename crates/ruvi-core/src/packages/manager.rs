@@ -515,7 +515,14 @@ impl<'a> Manager<'a> {
             .or_else(|| lock.plugin(name).map(LockedPlugin::as_spec));
         match spec {
             Some(spec) => {
-                self.install_plugin_and_sidecars(&spec, lock, newest, report, &mut |_, _| {});
+                self.install_plugin_and_sidecars(
+                    &spec,
+                    lock,
+                    newest,
+                    ProgramRefresh::Newest,
+                    report,
+                    &mut |_, _| {},
+                );
             }
             None => report.push(
                 Kind::Plugin,
@@ -724,6 +731,7 @@ mod sidecars;
 
 #[path = "manager_sync.rs"]
 mod sync;
+pub use sync::ProgramRefresh;
 
 #[cfg(test)]
 #[path = "manager_tests.rs"]

@@ -3,7 +3,7 @@
 use std::sync::mpsc;
 
 use ruvi_core::packages::PackageError;
-use ruvi_core::packages::manager::{Kind, Manager, Outcome, Report, Wanted};
+use ruvi_core::packages::manager::{Kind, Manager, Outcome, ProgramRefresh, Report, Wanted};
 use ruvi_core::sandbox::Unsandboxed;
 use ruvi_protocols::lsp::progress::{ProgressEvent, ProgressKind};
 
@@ -72,27 +72,29 @@ pub fn spawn_sync<E, P, M, G>(
             let mut started = false;
             let wait = when_busy == WhenBusy::Wait;
             let report = match Manager::open(&dirs, &grammars, &servers, wait) {
-                Ok(manager) => manager.sync_with_progress(&wanted, |kind, name| {
-                    let message = Some(format!("installing {kind} {name}"));
-                    let kind = if started {
-                        ProgressKind::Report {
-                            message,
-                            percentage: None,
-                        }
-                    } else {
-                        started = true;
-                        ProgressKind::Begin {
-                            title: SYNC_TOKEN.to_owned(),
-                            message,
-                            percentage: None,
-                        }
-                    };
-                    let _ = tx.send((events.progress)(ProgressEvent {
-                        server: PROGRESS_GROUP.to_owned(),
-                        token: SYNC_TOKEN.to_owned(),
-                        kind,
-                    }));
-                }),
+                Ok(manager) => {
+                    manager.sync_with_progress(&wanted, ProgramRefresh::IfMissing, |kind, name| {
+                        let message = Some(format!("installing {kind} {name}"));
+                        let kind = if started {
+                            ProgressKind::Report {
+                                message,
+                                percentage: None,
+                            }
+                        } else {
+                            started = true;
+                            ProgressKind::Begin {
+                                title: SYNC_TOKEN.to_owned(),
+                                message,
+                                percentage: None,
+                            }
+                        };
+                        let _ = tx.send((events.progress)(ProgressEvent {
+                            server: PROGRESS_GROUP.to_owned(),
+                            token: SYNC_TOKEN.to_owned(),
+                            kind,
+                        }));
+                    })
+                }
                 Err(PackageError::Busy) => return,
                 Err(e) => Err(e),
             };
