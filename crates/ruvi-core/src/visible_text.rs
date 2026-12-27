@@ -82,6 +82,30 @@ pub fn visible_grapheme(grapheme: &str) -> Cow<'_, str> {
     }
 }
 
+/// `text`, one line, cut into rows of at most `cols` columns as the screen
+/// shows it, so that none of it is past the edge. A tab may take `tabstop`.
+#[must_use]
+pub fn cut_text(text: &str, cols: usize, tabstop: usize) -> Vec<String> {
+    let mut rows = vec![String::new()];
+    let mut used = 0;
+    for grapheme in text.graphemes(true) {
+        let width = if grapheme == "\t" {
+            tabstop.max(1)
+        } else {
+            visible_grapheme(grapheme).width()
+        };
+        if used > 0 && used + width > cols {
+            rows.push(String::new());
+            used = 0;
+        }
+        if let Some(row) = rows.last_mut() {
+            row.push_str(grapheme);
+        }
+        used += width;
+    }
+    rows
+}
+
 /// `text`, one line, as the screen shows it; a tab becomes a space.
 #[must_use]
 pub fn visible_text(text: &str) -> Cow<'_, str> {

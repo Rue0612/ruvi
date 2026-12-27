@@ -13,9 +13,10 @@ use ruvi_protocols::plugin::{
 
 use serde_json::Value;
 
-use super::host_ui::{PluginUi, take_params};
+use super::host_ui::PluginUi;
 use super::map_tab::{self, MapTab};
 use super::review::PluginReviews;
+use super::take_params;
 use super::to_value;
 
 /// Told when the review on screen changed because the user's files did.
@@ -61,6 +62,7 @@ impl PluginUi {
         self.announce = title
             .map(|title| format!("Review ready in another tab: {title}"))
             .next();
+        self.arrived = self.announce.clone().map(|said| (result.review.0, said));
         Ok(result)
     }
 
@@ -82,8 +84,8 @@ impl PluginUi {
     }
 
     /// Serves `review/focus`, which a plugin calls when the user opens the
-    /// review. Finishing it comes back to where they were. The first time,
-    /// a walkthrough that opens as a map shows its map.
+    /// review. Finishing it comes back to where they were. A walkthrough
+    /// that opens as a map shows its map.
     pub(super) fn focus_review(
         &mut self,
         plugin: &str,
@@ -99,7 +101,7 @@ impl PluginUi {
         }
         if params.file.is_none()
             && params.hunk.is_none()
-            && let Some(map) = self.maps.take_waiting(id)
+            && let Some(map) = self.maps.opened_by(id)
         {
             let _ = editor.switch_tab(map);
         }
@@ -114,6 +116,14 @@ impl PluginUi {
         let mut flows = self.flows.sessions().iter();
         self.reviews.tab_of(id) == Some(here)
             || flows.any(|s| Some(s.id) == flow && review_of(s) == Some(id))
+    }
+
+    /// Whether `shown`, the message on screen, says that a review is ready in
+    /// another tab while the user is looking at that review.
+    pub(crate) fn is_seen(&self, shown: Option<&str>, editor: &EditorState) -> bool {
+        let arrived = self.arrived.as_ref();
+        arrived
+            .is_some_and(|(id, said)| shown == Some(said.as_str()) && self.is_viewing(*id, editor))
     }
 
     /// The message about what arrived, once.
@@ -144,12 +154,9 @@ pub(super) fn open_map(
 }
 
 impl map_tab::MapTabs {
-    /// The map tab of review `review` that the user was not taken to yet,
-    /// once.
-    fn take_waiting(&mut self, review: u64) -> Option<TabId> {
-        let mut tabs = self.tabs.iter_mut();
-        let tab = tabs.find(|t| t.waiting == Some(review))?;
-        tab.waiting = None;
-        Some(tab.tab)
+    /// The map tab that opening review `review` shows.
+    fn opened_by(&self, review: u64) -> Option<TabId> {
+        let mut tabs = self.tabs.iter();
+        tabs.find(|t| t.opens == Some(review)).map(|t| t.tab)
     }
 }

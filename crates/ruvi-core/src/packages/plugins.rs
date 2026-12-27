@@ -23,6 +23,8 @@ use semver::{Version, VersionReq};
 use serde::{Deserialize, Serialize};
 
 use super::git::git;
+use super::plugin_manifest::{MANIFEST_NAME, PluginManifestFile};
+use super::services::{self, InstalledService};
 use super::{GitSource, PackageError, store};
 use crate::plugin_api::Capability;
 use crate::plugin_env::valid_env_name;
@@ -111,6 +113,9 @@ pub struct PluginManifest {
     /// ships one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub binary: Option<InstalledBinary>,
+    /// The files of its service downloaded from the release, if it has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub service: Option<InstalledService>,
 }
 
 /// The release and commit a [`PluginSpec`] resolved to.
@@ -366,7 +371,8 @@ pub fn source_dir(root: &Path, name: &str) -> PathBuf {
 
 /// Fetches the commit `resolved` for `spec` into a staging directory, adds
 /// the release executable for this platform when the plugin ships one, and
-/// swaps the result into `<root>/<name>`. Runs no code from the plugin.
+/// swaps the result into `<root>/<name>`. The files of its service go in
+/// place just before ([`services`]). Runs no code from the plugin.
 ///
 /// `locked` is the plugin's `packages.lock` entry: its hash for this
 /// platform, when it pins the same commit, is the one the download must have.
@@ -391,7 +397,7 @@ pub fn install_plugin(
 
 /// [`install_plugin`] with the release download base given (tests use a
 /// local directory).
-fn install_plugin_from(
+pub(super) fn install_plugin_from(
     root: &Path,
     spec: &PluginSpec,
     resolved: &Resolved,
@@ -412,14 +418,22 @@ fn install_plugin_from(
         tag: None,
     }
     .fetch(&source)?;
-    let binary = release::fetch_binary(
-        spec,
-        resolved,
-        locked,
-        release_base,
-        &source,
-        staging.path(),
-    )?;
+    // A plugin without the file is installed as is: Ruvi reports it when it
+    // loads plugins.
+    let (mut binary, mut service) = (None, None);
+    if source.join(MANIFEST_NAME).exists() {
+        let file = PluginManifestFile::load(&source, &spec.name)?;
+        binary = release::fetch_binary(
+            spec,
+            &file,
+            resolved,
+            locked,
+            release_base,
+            &source,
+            staging.path(),
+        )?;
+        service = services::install(root, spec, &file, resolved, locked, release_base)?;
+    }
     let manifest = PluginManifest {
         format: PLUGIN_FORMAT,
         name: spec.name.clone(),
@@ -427,6 +441,7 @@ fn install_plugin_from(
         rev: resolved.rev.clone(),
         version: resolved.version.clone(),
         binary,
+        service,
     };
     let text = toml::to_string(&manifest).map_err(|e| PackageError::Install {
         name: spec.name.clone(),

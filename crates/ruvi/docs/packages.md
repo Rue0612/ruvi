@@ -58,6 +58,12 @@ url     = "https://github.com/Rue0612/ruvi-harness-claude-driver"
 version = "0.1"
 ```
 
+### Services
+
+A plugin may bring one program that goes on after Ruvi closes, such as the daemon that runs AI agents. It runs outside the sandbox, as you, only if you put `service` in the plugin's `allow`.
+
+Ruvi installs its files with the plugin, checked and locked the same way. `ruvi --sync` puts back one that is gone, and removing the plugin deletes them. More in `:help plugin-service`.
+
 ## The `:packages` screen
 
 It lists every grammar, server and plugin, with one of these states:
@@ -95,9 +101,10 @@ The others are in `:help cli`.
 ## Files
 
 - `~/.config/ruvi/packages.lock` — Locked versions
-- `~/.local/share/ruvi/grammars/<lang>/` — Grammars
+- `~/.local/share/ruvi/grammars/<lang>/` — Grammars: the compiled parser and its queries. The C source is removed once it compiles; `ruvi --update-grammar all` also removes it from grammars installed by an earlier Ruvi
 - `~/.local/share/ruvi/servers/<name>/` — Servers
 - `~/.local/share/ruvi/plugins/<name>/` — Plugins
 - `~/.local/share/ruvi/plugin-sidecars/<plugin>/<name>/` — Sidecars
 - `~/.local/share/ruvi/plugin-programs/<plugin>/<name>/` — The programs that sidecars run
-- `.prev/<name>/` — The previous version, inside each of these folders
+- `~/.local/share/ruvi/plugin-services/<plugin>/<version>/` — The files of a plugin's service
+- `.prev/<name>/` — The previous version, inside each of these folders, except `plugin-services`
