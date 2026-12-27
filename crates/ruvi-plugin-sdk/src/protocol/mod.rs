@@ -138,6 +138,10 @@ pub struct InitializeParams {
     /// Project root, when Ruvi found one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub root: Option<PathBuf>,
+    /// Where the plugin's service for this project answers. Nobody listens
+    /// there while the service is off. `None` when Ruvi doesn't run it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub service_socket: Option<PathBuf>,
     /// Merged global and per-project plugin configuration (`{}` when empty).
     #[serde(default = "default_config")]
     pub config: Value,

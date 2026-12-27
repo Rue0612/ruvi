@@ -112,6 +112,12 @@ impl PluginSpec {
     #[must_use]
     pub fn resolved_for_project(&self, project_root: &ProjectRoot) -> ResolvedPluginSpec {
         let mut resolved = self.resolved_global();
+        if !project_root.way_is_known() {
+            return ResolvedPluginSpec {
+                config: resolved.config,
+                ..ResolvedPluginSpec::default()
+            };
+        }
         let Overrides { plain, limits } = self.overrides(project_root);
         if let Some(ov) = plain {
             if let Some(allow) = &ov.allow {
@@ -139,16 +145,19 @@ impl PluginSpec {
     /// permissions away in `project_root`.
     #[must_use]
     pub fn limit_message(&self, project_root: &ProjectRoot) -> Option<String> {
+        if !project_root.way_is_known() {
+            return Some("gets no permissions here: too many links lead to this project. Open it from its real folder".to_owned());
+        }
         let limits = self.overrides(project_root).limits;
         let Limit { ov, why } = limits.first()?;
         let path = &ov.path;
         Some(match why {
             Why::Written(real) => format!(
-                "gets no extra permissions or options here: projects.path `{path}` goes through a link to {}. If you made that link, write the real path",
+                "gets no permissions from projects.path `{path}`, only its limits, because that path goes through a link to {}. If you made that link, write the real path: the limits hold only while the link is there",
                 real.display()
             ),
             Why::Left => format!(
-                "gets only what projects.path `{path}` allows, because a link in that folder led here. To use this project's own permissions, open it from its real folder"
+                "gets only permissions that projects.path `{path}` allows, and none of its options, because a link in that folder led here. To use this project's own permissions, open it from its real folder"
             ),
             Why::ByPlugin => format!(
                 "gets nothing extra from projects.path `{path}`: a link in a plugin's folder led here. Open the project from its real folder"
@@ -156,28 +165,35 @@ impl PluginSpec {
         })
     }
 
-    /// The table of `config.toml` where a `requested` site is missing for
-    /// `project_root`.
+    /// Whether one of the `requested` sites is listed for `project_root`, but
+    /// a link took it away, or the link of a plugin keeps the project's own
+    /// entry from counting.
     #[must_use]
-    pub fn sites_table(&self, project_root: Option<&ProjectRoot>, requested: &[Site]) -> String {
+    pub fn sites_limited(&self, project_root: &ProjectRoot, requested: &[Site]) -> bool {
+        let given = self.resolved_for_project(project_root).sites;
+        let Overrides { plain, limits } = self.overrides(project_root);
+        if !project_root.way_is_known() || (project_root.chosen_by_plugin() && !limits.is_empty()) {
+            return true;
+        }
+        let own = plain.and_then(|ov| ov.sites.as_ref());
+        let limits = limits.iter().filter_map(|limit| limit.ov.sites.as_ref());
+        let listed: Vec<_> = limits
+            .chain([own.unwrap_or(&self.sites)])
+            .flatten()
+            .collect();
+        let lost = |site| !given.contains(site) && listed.contains(&site);
+        requested.iter().any(lost)
+    }
+
+    /// The table of `config.toml` whose `sites` count in `project_root`.
+    #[must_use]
+    pub fn sites_table(&self, project_root: Option<&ProjectRoot>) -> String {
         let name = &self.name;
-        let table = |ov: &PluginProjectOverride| {
-            format!("[[plugin.{name}.projects]] with path = \"{}\"", ov.path)
-        };
-        let global = || format!("[plugin.{name}]");
-        let Some(found) = project_root.map(|root| self.overrides(root)) else {
-            return global();
-        };
-        let lacks = |sites: &[Site]| requested.iter().any(|site| !sites.contains(site));
-        let plain = found.plain.and_then(|ov| Some((ov, ov.sites.as_ref()?)));
-        let limit = || {
-            let mut limits = found.limits.iter().map(|limit| limit.ov);
-            limits.find(|ov| ov.sites.as_deref().is_some_and(lacks))
-        };
-        match plain {
-            Some((ov, sites)) if lacks(sites) => table(ov),
-            None if lacks(&self.sites) => global(),
-            _ => limit().or(found.plain).map_or_else(global, table),
+        match project_root.and_then(|root| self.overrides(root).plain) {
+            Some(ov) if ov.sites.is_some() => {
+                format!("[[plugin.{name}.projects]] with path = \"{}\"", ov.path)
+            }
+            _ => format!("[plugin.{name}]"),
         }
     }
 
@@ -191,6 +207,7 @@ impl PluginSpec {
             let folder = override_folder(&ov.path, home.as_deref());
             Entry {
                 ov,
+                written: folder.path().to_path_buf(),
                 real: folder.real().to_path_buf(),
                 linked: !folder.links().is_empty(),
             }
@@ -199,14 +216,10 @@ impl PluginSpec {
         let project = project_root.real();
         let plain = Entry::longest_plain(&entries, project);
         let mut limits = Vec::new();
-        for entry in entries.iter().filter(|entry| entry.linked) {
-            let shorter = plain.is_some_and(|plain| entry.len() < plain.len());
-            if entry.holds(project) && !shorter {
-                limits.push(entry.limit(Why::Written(entry.real.clone())));
-            }
+        for entry in entries.iter().filter(|e| e.linked && e.holds(project)) {
+            limits.push(entry.limit(Why::Written(entry.real.clone())));
         }
-        // Where a link is decides, too: moving a folder out of an entry and
-        // leaving a link there doesn't end what the entry forbids.
+        // The entries of the folders that the user came through count, too.
         for link in project_root.links() {
             let linked = entries.iter().filter(|e| e.linked && e.holds(link));
             let left = linked.chain(Entry::longest_plain(&entries, link));
@@ -227,6 +240,9 @@ impl PluginSpec {
 /// A `projects` entry and the folder it names.
 struct Entry<'a> {
     ov: &'a PluginProjectOverride,
+    /// As `config.toml` has it, from the real home folder.
+    written: PathBuf,
+    /// Where that leads now.
     real: PathBuf,
     /// Whether its path goes through a link.
     linked: bool,
@@ -234,7 +250,7 @@ struct Entry<'a> {
 
 impl<'a> Entry<'a> {
     fn holds(&self, path: &Path) -> bool {
-        path.starts_with(&self.real)
+        path.starts_with(&self.real) || path.starts_with(&self.written)
     }
 
     fn len(&self) -> usize {

@@ -85,7 +85,7 @@ fn the_message_names_the_table_that_decides_the_sites() {
         let root = root.as_ref();
         let resolved =
             root.map_or_else(|| spec.resolved_global(), |r| spec.resolved_for_project(r));
-        let table = spec.sites_table(root, &requested);
+        let table = spec.sites_table(root);
         blocked_sites_message("demo", &requested, &resolved.sites, &table).unwrap()
     };
 
@@ -287,4 +287,51 @@ fn a_project_with_the_running_ruvi_is_read_only() {
     let told = keep(&mut grants, &paths, program.parent().unwrap()).join("");
     assert!(told.contains("the ruvi program itself"), "{told}");
     assert!(!grants.granted.contains(&Capability::ProjectWrite));
+}
+
+/// Why: writing a site where it already is, or for every project, is not what
+/// helps when a link took it away.
+#[cfg(unix)]
+#[test]
+fn a_site_lost_to_a_link_is_explained() {
+    let tmp = tempfile::tempdir().unwrap();
+    let base = tmp.path().canonicalize().unwrap();
+    let (project, data) = (base.join("project"), base.join("data"));
+    std::fs::create_dir(&project).unwrap();
+    std::fs::create_dir(&data).unwrap();
+    std::os::unix::fs::symlink(&project, data.join("away")).unwrap();
+    let sites: Vec<Site> = vec!["api.example.com".parse().unwrap()];
+    let spec = PluginSpec {
+        name: "demo".to_owned(),
+        projects: vec![PluginProjectOverride {
+            path: project.to_str().unwrap().to_owned(),
+            sites: Some(sites.clone()),
+            ..PluginProjectOverride::default()
+        }],
+        ..PluginSpec::default()
+    };
+    let open = |path: &Path| ProjectRoot::new(path).checked_against(std::slice::from_ref(&data));
+    let given = crate::external_plugins::sites::resolve(&spec, &sites, Some(&open(&project)));
+    assert_eq!((given.0.len(), given.1), (1, None));
+    let away = open(&data.join("away"));
+    let (given, said) = crate::external_plugins::sites::resolve(&spec, &sites, Some(&away));
+    assert!(given.is_empty());
+    let said = said.unwrap();
+    assert!(
+        said.contains("a link in a plugin's folder led here"),
+        "{said}"
+    );
+
+    // A site that no table lists still has to be written in one.
+    let linked = PluginSpec {
+        projects: vec![PluginProjectOverride {
+            path: data.join("away").to_str().unwrap().to_owned(),
+            sites: Some(Vec::new()),
+            ..PluginProjectOverride::default()
+        }],
+        ..spec
+    };
+    let own = open(&project);
+    let (_, said) = crate::external_plugins::sites::resolve(&linked, &sites, Some(&own));
+    assert!(said.unwrap().contains("under [plugin.demo] in"));
 }

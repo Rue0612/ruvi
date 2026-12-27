@@ -138,6 +138,8 @@ pub struct ProjectRoot {
     /// The links that led to it.
     links: Vec<PathBuf>,
     by_plugin: bool,
+    /// Whether all of the way to it is known ([`Way::ends`]).
+    known: bool,
 }
 
 impl ProjectRoot {
@@ -151,24 +153,34 @@ impl ProjectRoot {
         } else {
             std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf())
         };
-        let Way { real, links, .. } = follow(&path);
-        let real = on_disk(real);
+        let way = follow(&path);
+        let (links, ends) = (way.links, way.ends);
+        let real = on_disk(way.real);
         let goes_up = path.components().any(|part| part == Component::ParentDir);
         Self {
             path: if goes_up { real.clone() } else { path },
             real,
             links,
             by_plugin: false,
+            known: ends,
         }
     }
 
     /// Adds the links the user went through to `shell_dir`, the working
     /// directory as the shell names it: the system only knows its real path.
-    /// They count for every project, since `..` starts from there too.
+    /// They count when the project was `named` from there, also with `..`, and
+    /// when one of the two folders holds the other: programs that the user
+    /// runs there can pass on the real path. So does a way that is too long to
+    /// tell.
     #[must_use]
-    pub fn opened_from(mut self, shell_dir: &Path) -> Self {
+    pub fn opened_from(mut self, shell_dir: &Path, named: bool) -> Self {
         if shell_dir.is_absolute() {
-            self.links.extend(follow(shell_dir).links);
+            let way = follow(shell_dir);
+            let near = self.real.starts_with(&way.real) || way.real.starts_with(&self.real);
+            self.known &= way.ends;
+            if named || near || !way.ends {
+                self.links.extend(way.links);
+            }
         }
         self
     }
@@ -189,6 +201,13 @@ impl ProjectRoot {
     #[must_use]
     pub const fn chosen_by_plugin(&self) -> bool {
         self.by_plugin
+    }
+
+    /// Whether Ruvi knows each link on the way to it. If not, the system may
+    /// have opened another folder, and plugins get no permissions.
+    #[must_use]
+    pub const fn way_is_known(&self) -> bool {
+        self.known
     }
 
     /// The project's real folder, without links.
@@ -307,8 +326,6 @@ struct OwnFile {
     found: Vec<PathBuf>,
     /// Its real path, when nothing in it may change either.
     folder: Option<PathBuf>,
-    /// The real folder inside it that may.
-    except: Option<PathBuf>,
 }
 
 impl OwnFile {
@@ -324,7 +341,6 @@ impl OwnFile {
             name,
             found,
             folder: None,
-            except: None,
         }
     }
 }
@@ -336,7 +352,8 @@ impl OwnFiles {
         self.files.push(OwnFile::new(path, name));
     }
 
-    /// Protects `path` and everything in it.
+    /// Protects `path` and everything in it, except what
+    /// [`Self::add_changeable`] adds.
     pub fn add_folder(&mut self, path: &Path, name: &'static str) {
         self.files.push(OwnFile {
             folder: Some(follow(path).real),
@@ -344,17 +361,8 @@ impl OwnFiles {
         });
     }
 
-    /// Protects `path` and everything in it but the folder `except`.
-    pub fn add_folder_except(&mut self, path: &Path, name: &'static str, except: &Path) {
-        self.files.push(OwnFile {
-            folder: Some(follow(path).real),
-            except: Some(follow(except).real),
-            ..OwnFile::new(path, name)
-        });
-    }
-
-    /// Links in `folder` can be a plugin's work, so none may choose what
-    /// another path means.
+    /// Plugins may change `folder`. Links in it can be their work, so none may
+    /// choose what another path means.
     pub fn add_changeable(&mut self, folder: &Path) {
         self.changeable.push(follow(folder).real);
     }
@@ -366,9 +374,12 @@ impl OwnFiles {
     pub fn check(&self, place: &Path, real: &Path) -> Result<(), Refused> {
         let reached = self.files.iter().find(|own| {
             let held = |file: &PathBuf| file.starts_with(place) || file.starts_with(real);
-            let inside = |folder: &PathBuf| real.starts_with(folder);
-            let allowed = own.except.as_ref().is_some_and(inside);
-            own.found.iter().any(held) || (!allowed && own.folder.as_ref().is_some_and(inside))
+            let inside = |folder: &PathBuf| {
+                // One that holds the folder itself is no exception in it.
+                let within = |dir: &PathBuf| real.starts_with(dir) && !folder.starts_with(dir);
+                real.starts_with(folder) && !self.changeable.iter().any(within)
+            };
+            own.found.iter().any(held) || own.folder.as_ref().is_some_and(inside)
         });
         reached.map_or(Ok(()), |own| {
             Err(Refused::Own {

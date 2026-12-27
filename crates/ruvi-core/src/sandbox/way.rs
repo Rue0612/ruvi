@@ -7,6 +7,9 @@ pub(super) struct Way {
     pub(super) real: PathBuf,
     /// The real path of each link itself, not of what it points to.
     pub(super) links: Vec<PathBuf>,
+    /// Whether every link was followed. If not, `real` ends with the first one
+    /// that wasn't, so that opening it is refused.
+    pub(super) ends: bool,
     /// The path from its first [`is_process_link`] on, not followed.
     process: Option<PathBuf>,
     /// Whether the last name of the path was itself a link.
@@ -37,12 +40,14 @@ pub fn through_process(real: &Path) -> bool {
 /// exist is kept as written.
 #[cfg(unix)]
 pub(super) fn follow(path: &Path) -> Way {
-    /// As many as Linux follows. The next one stays in the path, and opening
-    /// that is refused.
+    /// As many as Linux follows.
     const MAX_LINKS: usize = 40;
+    /// More names than a usual path has. Links can make endless ones.
+    const MAX_NAMES: usize = 256;
     let mut way = Way {
         real: PathBuf::new(),
         links: Vec::new(),
+        ends: true,
         process: None,
         last: false,
     };
@@ -58,18 +63,23 @@ pub(super) fn follow(path: &Path) -> Way {
             }
             Some(Component::Normal(_)) => {
                 let next = way.real.join(name);
-                match std::fs::read_link(&next) {
-                    Ok(target) if way.links.len() < MAX_LINKS => {
-                        if way.process.is_none() && is_process_link(&next) {
-                            let rest = left.iter().rev();
-                            way.process = Some(rest.fold(next.clone(), |at, name| at.join(name)));
-                        }
-                        way.last |= left.is_empty();
-                        way.links.push(next);
-                        left.extend(names(&target));
-                    }
-                    _ => way.real = next,
+                let Ok(target) = std::fs::read_link(&next) else {
+                    way.real = next;
+                    continue;
+                };
+                if way.process.is_none() && is_process_link(&next) {
+                    let rest = left.iter().rev();
+                    way.process = Some(rest.fold(next.clone(), |at, name| at.join(name)));
                 }
+                way.last |= left.is_empty();
+                way.links.push(next.clone());
+                let target = names(&target);
+                if way.links.len() > MAX_LINKS || left.len() + target.len() >= MAX_NAMES {
+                    way.real = next;
+                    way.ends = false;
+                    return way;
+                }
+                left.extend(target);
             }
             Some(root @ Component::RootDir) => way.real = PathBuf::from(root.as_os_str()),
             _ => {}
@@ -104,6 +114,7 @@ pub(super) fn follow(path: &Path) -> Way {
     Way {
         real,
         links: Vec::new(),
+        ends: true,
         process: None,
         last: path.is_symlink(),
     }

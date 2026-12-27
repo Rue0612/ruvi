@@ -53,13 +53,12 @@ fn an_override_through_a_link_only_takes_permissions_away() {
     ]);
     assert_eq!(hidden.resolved_for_project(&root).allow, [Ui]);
 
-    // A longer override with a real path decides alone.
+    // Not even a longer override with a real path adds to it.
     let longer = spec(vec![
-        entry(&link, &[]),
-        entry(&project.join("part"), &[ProjectWrite]),
+        entry(&link, &[Ui]),
+        entry(&project.join("part"), &[Ui, ProjectWrite]),
     ]);
-    assert_eq!(longer.resolved_for_project(&root).allow, [ProjectWrite]);
-    assert_eq!(longer.limit_message(&root), None);
+    assert_eq!(longer.resolved_for_project(&root).allow, [Ui]);
 }
 
 /// Why: some systems keep the home folder behind a link.
@@ -80,8 +79,7 @@ fn a_link_to_the_home_folder_is_not_one_of_a_plugin() {
     assert_eq!(override_folder("~/mine", Some(&home)).links().len(), 1);
 }
 
-/// Why: what an entry forbids stays forbidden when a folder in it becomes a
-/// link.
+/// Why: the limits of a folder hold for all that is opened from it.
 #[test]
 fn a_link_in_a_folder_keeps_the_limits_of_that_folder() {
     use Capability::{Exec, ProjectRead, Ui};
@@ -137,27 +135,61 @@ fn a_plugins_link_brings_nothing_of_the_projects_entry() {
     assert!(borrowed.env.is_empty() && borrowed.config.is_empty());
 }
 
-/// Why: a site added where it is already listed changes nothing.
+/// Why: the limits of an entry count for the folder it names in
+/// `config.toml`, wherever that leads.
 #[test]
-fn the_sites_table_is_one_where_the_site_is_missing() {
+fn an_entry_counts_by_its_written_path_too() {
+    use Capability::{Exec, Ui};
     let dir = tempfile::tempdir().unwrap();
     let base = dir.path().canonicalize().unwrap();
-    symlink(&base, base.join("link")).unwrap();
-    let sites: Vec<Site> = vec!["api.example.com".parse().unwrap()];
-    let linked = |sites| PluginProjectOverride {
-        path: base.join("link").to_str().unwrap().to_owned(),
-        sites: Some(sites),
-        ..PluginProjectOverride::default()
+    let (narrow, wide) = (base.join("narrow"), base.join("wide"));
+    fs::create_dir_all(narrow.join("app")).unwrap();
+    fs::create_dir_all(wide.join("app")).unwrap();
+    let spec = PluginSpec {
+        name: "demo".to_owned(),
+        allow: vec![Ui, Exec],
+        projects: vec![entry(&narrow, &[Ui]), entry(&wide.join("app"), &[Ui, Exec])],
+        ..PluginSpec::default()
     };
-    let table = |global: &[Site], project| {
-        let spec = PluginSpec {
-            name: "demo".to_owned(),
-            sites: global.to_vec(),
-            projects: vec![linked(project)],
-            ..PluginSpec::default()
-        };
-        spec.sites_table(Some(&ProjectRoot::new(&base)), &sites)
+    let opened = ProjectRoot::new(&narrow.join("app"));
+    fs::rename(&narrow, base.join("old")).unwrap();
+    symlink(&wide, &narrow).unwrap();
+    // Saving `config.toml` looks at the entries again.
+    assert_eq!(spec.resolved_for_project(&opened).allow, [Ui]);
+    let reopened = ProjectRoot::new(&narrow.join("app"));
+    assert_eq!(spec.resolved_for_project(&reopened).allow, [Ui]);
+    let own = ProjectRoot::new(&wide.join("app"));
+    assert_eq!(spec.resolved_for_project(&own).allow, [Ui]);
+}
+
+/// Why: the system follows links that Ruvi doesn't, so the project could be
+/// any other.
+#[test]
+fn a_way_that_is_too_long_gives_nothing() {
+    use Capability::Ui;
+    let dir = tempfile::tempdir().unwrap();
+    let base = dir.path().canonicalize().unwrap();
+    let project = base.join("project");
+    fs::create_dir(&project).unwrap();
+    let far = format!("/{}{}", "../".repeat(300), project.to_str().unwrap());
+    symlink(far, base.join("far")).unwrap();
+    symlink("far/../project", base.join("back")).unwrap();
+    let spec = PluginSpec {
+        name: "demo".to_owned(),
+        allow: vec![Ui],
+        env: vec!["TOKEN".to_owned()],
+        sites: vec!["api.example.com".parse().unwrap()],
+        ..PluginSpec::default()
     };
-    assert_eq!(table(&[], sites.clone()), "[plugin.demo]");
-    assert!(table(&sites, Vec::new()).starts_with("[[plugin.demo.projects]]"));
+    let shell = |link| ProjectRoot::new(&project).opened_from(&base.join(link), false);
+    for link in ["far", "back"] {
+        for root in [ProjectRoot::new(&base.join(link)), shell(link)] {
+            let resolved = spec.resolved_for_project(&root);
+            assert_eq!(resolved, ResolvedPluginSpec::default(), "{link}");
+            assert!(spec.sites_limited(&root, &spec.sites));
+            assert!(spec.limit_message(&root).unwrap().contains("too many"));
+        }
+    }
+    let own = spec.resolved_for_project(&ProjectRoot::new(&project));
+    assert_eq!(own.env, ["TOKEN"]);
 }
