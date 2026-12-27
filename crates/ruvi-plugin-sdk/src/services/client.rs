@@ -12,7 +12,7 @@ use super::{Lines, SandboxAnswer, SandboxRequest, ServiceRequest, Wait, send_lin
 /// How long Ruvi may take to say whether it starts a sandbox.
 const START_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// Why there is no sandbox.
+/// Why Ruvi didn't do what the service asked for.
 #[derive(Debug)]
 pub enum StartError {
     /// Ruvi refused, with its reason.
@@ -24,8 +24,8 @@ pub enum StartError {
 impl std::fmt::Display for StartError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Refused(reason) => write!(f, "Ruvi refused the sandbox: {reason}"),
-            Self::Io(error) => write!(f, "cannot ask Ruvi for a sandbox: {error}"),
+            Self::Refused(reason) => write!(f, "Ruvi refused: {reason}"),
+            Self::Io(error) => write!(f, "cannot ask Ruvi: {error}"),
         }
     }
 }

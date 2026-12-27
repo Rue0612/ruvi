@@ -5,6 +5,8 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
+use super::SignInListen;
+
 /// First line of a connection from a service.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "method", content = "params", deny_unknown_fields)]
@@ -14,6 +16,10 @@ pub enum ServiceRequest {
     /// in the sandbox ends.
     #[serde(rename = "sandbox/run")]
     Run(Box<SandboxRequest>),
+    /// Open a port of the computer for the browser's answer of a sign-in.
+    /// The connection stands for the port: closing it closes the port.
+    #[serde(rename = "sign-in/listen")]
+    SignIn(SignInListen),
     /// Hand over every connection of the plugin's windows, each beside a
     /// [`ServiceEvent::Connection`]. It also says that the service is ready.
     ///

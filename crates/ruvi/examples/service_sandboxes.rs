@@ -74,6 +74,7 @@ mod linux {
         match serde_json::from_slice(&line.text)? {
             ServiceRequest::Run(request) => broker.serve(&lines, request, line.descriptors)?,
             ServiceRequest::TakeConnections => return Err("it has no windows to give".into()),
+            ServiceRequest::SignIn(_) => return Err("it opens no port".into()),
         }
         Ok(())
     }
