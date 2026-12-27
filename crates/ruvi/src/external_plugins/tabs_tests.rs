@@ -84,8 +84,8 @@ fn tab_open_focus_true_and_false_preserve_or_switch_active_tab() {
     let initial_tab = editor.active_tab_id();
     let scope = TabOpenScope {
         plugin: "explorer",
-        project_root: &project,
-        plugin_data_dir: &data_dir,
+        project_root: &Root::resolve(&project),
+        plugin_data_dir: &Root::resolve(&data_dir),
         can_access_worktrees: false,
     };
 
@@ -167,8 +167,8 @@ fn tab_open_allows_plugin_data_dir_and_blocks_outside_dirs() {
     let mut tabs = TabContextMap::new();
     let scope = TabOpenScope {
         plugin: "my-plugin",
-        project_root: &project,
-        plugin_data_dir: &data_dir,
+        project_root: &Root::resolve(&project),
+        plugin_data_dir: &Root::resolve(&data_dir),
         can_access_worktrees: can_access_worktrees(&[Capability::Ui]),
     };
 
@@ -271,8 +271,8 @@ fn tab_open_real_git_worktree_requires_capability_and_rejects_spoof() {
     assert!(!can_access_worktrees(&[Capability::Ui]));
     let ui_only = TabOpenScope {
         plugin: "ui-only",
-        project_root: &main_repo,
-        plugin_data_dir: &data_dir,
+        project_root: &Root::resolve(&main_repo),
+        plugin_data_dir: &Root::resolve(&data_dir),
         can_access_worktrees: can_access_worktrees(&[Capability::Ui]),
     };
     let err = open(
@@ -300,8 +300,8 @@ fn tab_open_real_git_worktree_requires_capability_and_rejects_spoof() {
     ]));
     let agent_scope = TabOpenScope {
         plugin: "agent",
-        project_root: &main_repo,
-        plugin_data_dir: &data_dir,
+        project_root: &Root::resolve(&main_repo),
+        plugin_data_dir: &Root::resolve(&data_dir),
         can_access_worktrees: can_access_worktrees(&[Capability::Ui, Capability::GitWrite]),
     };
     let opened = open(
@@ -367,14 +367,14 @@ fn tab_roots_prune_closed_tabs_and_drop_plugin_tabs() {
     let mut tabs = TabContextMap::new();
     let scope_alpha = TabOpenScope {
         plugin: "alpha",
-        project_root: &project,
-        plugin_data_dir: &data_dir,
+        project_root: &Root::resolve(&project),
+        plugin_data_dir: &Root::resolve(&data_dir),
         can_access_worktrees: false,
     };
     let scope_beta = TabOpenScope {
         plugin: "beta",
-        project_root: &project,
-        plugin_data_dir: &data_dir,
+        project_root: &Root::resolve(&project),
+        plugin_data_dir: &Root::resolve(&data_dir),
         can_access_worktrees: false,
     };
 
@@ -469,8 +469,8 @@ fn tab_focus_reaches_only_open_tabs_of_the_plugin() {
     let first = editor.active_tab_id();
     let scope = TabOpenScope {
         plugin: "harness",
-        project_root: project.path(),
-        plugin_data_dir: project.path(),
+        project_root: &Root::resolve(project.path()),
+        plugin_data_dir: &Root::resolve(project.path()),
         can_access_worktrees: false,
     };
     let params = TabOpenParams {

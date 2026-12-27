@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use thiserror::Error;
 
 use crate::editor::TabId;
-use crate::sandbox::{metadata_without_links, real_path_for_plugin};
+use crate::sandbox::{lead_plugin, metadata_without_links};
 
 /// Maximum number of bytes read from a `.git` file or worktree `gitdir` pointer.
 const MAX_GITFILE_BYTES: u64 = 4096;
@@ -181,7 +181,8 @@ pub fn validate_tab_root(
         can_access_worktrees && resolve_worktree_main_root(real).as_deref() == Some(project_root)
     };
     // The answer names only what the plugin gave, not where that leads.
-    let real = real_path_for_plugin(&resolved, &inside)
+    let real = lead_plugin(&resolved, &inside)
+        .map(|led| led.real)
         .filter(|real| inside(real) || worktree(real))
         .ok_or_else(|| TabRootError::PermissionDenied(candidate.to_path_buf()))?;
     if !metadata_without_links(&real).is_ok_and(|meta| meta.is_dir()) {

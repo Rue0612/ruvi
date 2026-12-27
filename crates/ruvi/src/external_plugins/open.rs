@@ -69,7 +69,10 @@ fn resolve_and_authorize(
     let outside = || permission_denied(format!("path `{raw_path}` is outside allowed roots"));
     let allowed = |real: &Path| allowed_roots.iter().any(|root| root.holds(real));
     // Whether something is there is not for the plugin to know.
-    let real = lead(&candidate, allowed_roots).ok_or_else(outside)?;
+    let real = lead(&candidate, allowed_roots)
+        .map(|led| led.real)
+        .or_else(|| opened_as(editor, &candidate))
+        .ok_or_else(outside)?;
     let existing = find_open_buffer(editor, &real);
     if existing.is_none() && !allowed(&real) {
         return Err(outside());
@@ -90,6 +93,13 @@ fn resolve_and_authorize(
     }
 
     Ok((real, existing))
+}
+
+/// The file of the buffer that the user opened by this very `path`.
+fn opened_as(editor: &EditorState, path: &Path) -> Option<PathBuf> {
+    let mut buffers = editor.buffer_ids().filter_map(|id| editor.buffer(id));
+    let buffer = buffers.find(|buf| buf.path().is_some_and(|own| own == path))?;
+    Some(buffer.same_real_path().ok()??.to_path_buf())
 }
 
 /// Finds an already-open buffer matching `canonical` by OS file identity or

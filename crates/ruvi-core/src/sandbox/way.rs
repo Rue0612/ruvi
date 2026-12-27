@@ -14,6 +14,8 @@ pub(super) struct Way {
     process: Option<PathBuf>,
     /// Whether the last name of the path was itself a link.
     last: bool,
+    /// Whether a link on the way leads to nothing.
+    nowhere: bool,
 }
 
 /// Whether `path`, below `/proc`, is a link that the system doesn't follow by
@@ -55,13 +57,17 @@ fn follow_from(path: &Path, inside: &dyn Fn(&Path) -> bool) -> Way {
         ends: true,
         process: None,
         last: false,
+        nowhere: false,
     };
+    // How many names were left when the names of a link's target came.
+    let mut after_link: Option<usize> = None;
     let names = |path: &Path| -> Vec<PathBuf> {
         let names = path.components().rev();
         names.map(|name| PathBuf::from(name.as_os_str())).collect()
     };
     let mut left = names(path);
     while let Some(name) = left.pop() {
+        after_link = after_link.filter(|&after| left.len() >= after);
         match name.components().next() {
             Some(Component::ParentDir) => {
                 if !inside(&way.real) {
@@ -72,9 +78,15 @@ fn follow_from(path: &Path, inside: &dyn Fn(&Path) -> bool) -> Way {
             }
             Some(Component::Normal(_)) => {
                 let next = way.real.join(name);
-                let Ok(target) = std::fs::read_link(&next) else {
-                    way.real = next;
-                    continue;
+                let target = match std::fs::read_link(&next) {
+                    Ok(target) => target,
+                    Err(err) => {
+                        // What exists and is no link is `InvalidInput`.
+                        let missing = err.kind() != std::io::ErrorKind::InvalidInput;
+                        way.nowhere |= missing && after_link.is_some();
+                        way.real = next;
+                        continue;
+                    }
                 };
                 if way.process.is_none() && is_process_link(&next) {
                     let rest = left.iter().rev();
@@ -88,6 +100,7 @@ fn follow_from(path: &Path, inside: &dyn Fn(&Path) -> bool) -> Way {
                     way.ends = false;
                     return way;
                 }
+                after_link.get_or_insert(left.len());
                 left.extend(target);
             }
             Some(root @ Component::RootDir) => way.real = PathBuf::from(root.as_os_str()),
@@ -107,6 +120,7 @@ fn follow_from(path: &Path, inside: &dyn Fn(&Path) -> bool) -> Way {
 fn follow_from(path: &Path, inside: &dyn Fn(&Path) -> bool) -> Way {
     let mut real = PathBuf::new();
     let mut ends = true;
+    let mut nowhere = false;
     for name in path.components() {
         match name {
             Component::CurDir => {}
@@ -116,7 +130,10 @@ fn follow_from(path: &Path, inside: &dyn Fn(&Path) -> bool) -> Way {
             }
             Component::Normal(name) => {
                 real.push(name);
-                real = real.canonicalize().unwrap_or(real);
+                match real.canonicalize() {
+                    Ok(found) => real = found,
+                    Err(_) => nowhere |= real.is_symlink(),
+                }
             }
             // A drive alone is not a folder: `S:` is where the user is in it.
             root => real.push(root),
@@ -128,12 +145,13 @@ fn follow_from(path: &Path, inside: &dyn Fn(&Path) -> bool) -> Way {
         ends,
         process: None,
         last: path.is_symlink(),
+        nowhere,
     }
 }
 
 /// The real path of `path`, without links. What doesn't exist is kept as
 /// written, also behind a link that leads there. So is what comes after a
-/// link to what a process has open ([`through_process`]).
+/// link to what a process has open, which only the system can follow.
 #[must_use]
 pub fn real_path(path: &Path) -> PathBuf {
     real_path_and_link(path).0
@@ -148,14 +166,27 @@ pub(crate) fn real_path_and_link(path: &Path) -> (PathBuf, bool) {
     (real, way.last)
 }
 
-/// The real path of an absolute `path` that a plugin gave, which it may reach
-/// where `inside` says so. `None` when its links don't end, when it goes
+/// Where a path leads, all from one look at it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Led {
+    /// The path without links.
+    pub real: PathBuf,
+    /// Whether a link on the way leads to nothing, so that saving there makes
+    /// what it names.
+    pub nowhere: bool,
+}
+
+/// Where an absolute `path` that a plugin gave leads, when it may reach what
+/// is `inside`. `None` when its links don't end, when it goes
 /// through what a process has open, and when a `..` is in a folder that isn't
 /// `inside`: where that leads tells what the folder really is.
 #[must_use]
-pub fn real_path_for_plugin(path: &Path, inside: &dyn Fn(&Path) -> bool) -> Option<PathBuf> {
+pub fn lead_plugin(path: &Path, inside: &dyn Fn(&Path) -> bool) -> Option<Led> {
     let way = follow_from(path, inside);
-    (way.ends && way.process.is_none()).then(|| on_disk(way.real))
+    (way.ends && way.process.is_none()).then(|| Led {
+        real: on_disk(way.real),
+        nowhere: way.nowhere,
+    })
 }
 
 /// What is at `real`, a path without links. Nothing is found behind a link.

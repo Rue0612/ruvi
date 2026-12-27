@@ -69,7 +69,7 @@ pub use self::report::{
 pub(crate) use self::untrusted::{LastLink, open_plain};
 pub(crate) use self::way::real_path_and_link;
 pub(crate) use self::way::through_process;
-pub use self::way::{metadata_without_links, real_path, real_path_for_plugin};
+pub use self::way::{Led, lead_plugin, metadata_without_links, real_path};
 
 /// First argument that turns `ruvi` into the sandbox trampoline.
 pub const SANDBOX_EXEC_FLAG: &str = "--sandbox-exec";

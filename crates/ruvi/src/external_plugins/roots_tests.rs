@@ -62,8 +62,8 @@ impl Rig {
     fn try_tab(&mut self, plugin: &str, root: &Path) -> Result<(), ResponseError> {
         let scope = tabs::TabOpenScope {
             plugin,
-            project_root: self.scope.project_root.real(),
-            plugin_data_dir: self.scope.data_dir.real(),
+            project_root: &self.scope.project_root,
+            plugin_data_dir: &self.scope.data_dir,
             can_access_worktrees: false,
         };
         let params: TabOpenParams = serde_json::from_value(json!({ "root": root })).unwrap();
@@ -286,4 +286,22 @@ fn a_way_up_inside_the_project_works() {
     rig.open(&rig.path("project/src/../a.rs")).unwrap();
     symlink("../a.rs", rig.path("project/src/up.rs")).unwrap();
     rig.open(&rig.path("project/src/up.rs")).unwrap();
+}
+
+/// The user's links with `..` in them work where the plugin has the folder.
+#[test]
+fn a_relative_link_of_the_user_to_the_project_works() {
+    let mut rig = Rig::new();
+    fs::create_dir(rig.path("home")).unwrap();
+    symlink("../project", rig.path("home/link")).unwrap();
+    symlink("../other/a.rs", rig.path("home/open.rs")).unwrap();
+    let named = rig.path("home/link");
+    rig.scope.project_root = Root::from(&ProjectRoot::new(&named));
+
+    rig.open_tab(PLUGIN, &named);
+    rig.open(&named.join("a.rs")).unwrap();
+    // A file outside that the user has open, by the name they gave.
+    rig.refuses(&rig.path("home/open.rs"));
+    rig.editor.open_file(&rig.path("home/open.rs")).unwrap();
+    rig.open(&rig.path("home/open.rs")).unwrap();
 }

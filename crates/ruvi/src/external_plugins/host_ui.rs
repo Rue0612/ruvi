@@ -171,8 +171,8 @@ impl PluginUi {
                     let granted: Vec<_> = call.granted.iter().copied().collect();
                     let tab_scope = tabs::TabOpenScope {
                         plugin: &plugin,
-                        project_root: scope.project_root.real(),
-                        plugin_data_dir: scope.data_dir.real(),
+                        project_root: &scope.project_root,
+                        plugin_data_dir: &scope.data_dir,
                         can_access_worktrees: tabs::can_access_worktrees(&granted),
                     };
                     self.open_tab(editor, tab_scope, &p)

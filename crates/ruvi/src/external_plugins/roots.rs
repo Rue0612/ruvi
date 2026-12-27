@@ -5,7 +5,7 @@
 
 use std::path::{Path, PathBuf};
 
-use ruvi_core::sandbox::{ProjectRoot, real_path, real_path_for_plugin};
+use ruvi_core::sandbox::{Led, ProjectRoot, lead_plugin, real_path};
 use ruvi_core::tab_context::is_inside;
 
 /// A folder a plugin may reach.
@@ -52,7 +52,7 @@ impl Root {
 }
 
 /// `path`, starting at the real path of the one of `roots` that it names.
-pub(crate) fn from_real(path: &Path, roots: &[Root]) -> PathBuf {
+pub(crate) fn from_real<'r>(path: &Path, roots: impl IntoIterator<Item = &'r Root>) -> PathBuf {
     let below = |root: &Root| {
         // The name can lead elsewhere by now: then it isn't this folder's.
         let named = is_inside(path, &root.real) || real_path(&root.named) == root.real;
@@ -60,17 +60,16 @@ pub(crate) fn from_real(path: &Path, roots: &[Root]) -> PathBuf {
         Some(root.real.join(below))
     };
     roots
-        .iter()
+        .into_iter()
         .find_map(below)
         .unwrap_or_else(|| path.to_path_buf())
 }
 
-/// The real path that `path`, given by a plugin that may reach `roots`, leads
-/// to. It can be outside `roots`; the plugin is told no more than that.
+/// Where `path`, given by a plugin that may reach `roots`, leads. It can be outside `roots`; the plugin is told no more than that.
 /// `None` is outside too.
-pub(crate) fn lead(path: &Path, roots: &[Root]) -> Option<PathBuf> {
+pub(crate) fn lead(path: &Path, roots: &[Root]) -> Option<Led> {
     let inside = |real: &Path| roots.iter().any(|root| root.holds(real));
-    real_path_for_plugin(&from_real(path, roots), &inside)
+    lead_plugin(&from_real(path, roots), &inside)
 }
 
 impl From<&ProjectRoot> for Root {

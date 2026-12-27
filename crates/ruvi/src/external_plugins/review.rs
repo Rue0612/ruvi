@@ -16,7 +16,7 @@ use ruvi_core::review::{
     ReviewDecision as CoreDecision, ReviewFile, ReviewLayout as CoreLayout, ReviewSession,
     ReviewStore,
 };
-use ruvi_core::sandbox::real_path;
+use ruvi_core::sandbox::{Led, lead_plugin};
 use ruvi_core::tx::{ChangeSet, Edit, Transaction, TxOrigin};
 use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
 use ruvi_protocols::plugin::{
@@ -28,7 +28,7 @@ use ruvi_protocols::plugin::{
 use super::editor::{MAX_EDITS_PER_CALL, byte_at};
 use super::invalid;
 use super::review_view::ReviewView;
-use super::roots::{Root, from_real, lead};
+use super::roots::{Root, lead};
 
 /// Default title when a plugin omits `title` in `review/propose`.
 const DEFAULT_REVIEW_TITLE: &str = "Review";
@@ -271,8 +271,18 @@ fn prepare_review_file(
         None => find_open_buffer_by_path(editor, checked.as_deref().expect("checked")),
     };
     // The buffer is what changes, whatever path came with it.
-    if let Some(path) = open_id.and_then(|id| editor.buffer(id)?.path()) {
-        refuse_git(&path.display().to_string(), path, &real_path(path))?;
+    if let Some((path, real)) = open_id.and_then(|id| {
+        let buf = editor.buffer(id)?;
+        buf.path().zip(buf.real_path())
+    }) {
+        // What the path leads to by now only counts if it is still that file.
+        let led = lead_plugin(path, &|_| true).filter(|led| led.real == real);
+        let real = real.to_path_buf();
+        let led = led.unwrap_or(Led {
+            real,
+            nowhere: false,
+        });
+        refuse_git(&path.display().to_string(), &led)?;
     }
     if let Some(bid) = open_id {
         check_version(bid, editor.buffer(bid).expect("validated"), change.version)?;
@@ -354,25 +364,22 @@ fn resolve_checked_path(raw: &str, allowed_roots: &[Root]) -> Result<PathBuf, Re
         .first()
         .ok_or_else(|| ResponseError::new(PERMISSION_DENIED, "no allowed workspace root"))?;
     let p = Path::new(raw);
-    let named = from_real(&first.real().join(p), allowed_roots);
-    let resolved = lead(&named, allowed_roots)
-        .filter(|real| allowed_roots.iter().any(|root| root.holds(real)))
+    let led = lead(&first.real().join(p), allowed_roots)
+        .filter(|led| allowed_roots.iter().any(|root| root.holds(&led.real)))
         .ok_or_else(|| {
             let msg = format!("path `{raw}` is outside the allowed workspace roots");
             ResponseError::new(PERMISSION_DENIED, msg)
         })?;
-    refuse_git(raw, &named, &resolved)?;
-    Ok(resolved)
+    refuse_git(raw, &led)?;
+    Ok(led.real)
 }
 
 /// Refuses Git's own files, whose settings and hooks name programs that Git
-/// runs (decision 0040). `resolved` is `path` with its links followed. A link
-/// that leads nowhere would create a file elsewhere.
-fn refuse_git(name: &str, path: &Path, resolved: &Path) -> Result<(), ResponseError> {
-    let nowhere = |path: &Path| path.is_symlink() && !path.exists();
-    let why = if path.ancestors().any(nowhere) {
+/// runs (decision 0040). A link that leads nowhere would create a file elsewhere.
+fn refuse_git(name: &str, led: &Led) -> Result<(), ResponseError> {
+    let why = if led.nowhere {
         "is behind a link that leads nowhere"
-    } else if is_git_internal(resolved) {
+    } else if is_git_internal(&led.real) {
         "belongs to Git"
     } else {
         return Ok(());
