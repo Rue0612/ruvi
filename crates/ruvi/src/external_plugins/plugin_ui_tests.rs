@@ -416,3 +416,43 @@ fn editor_open_refuses_a_file_outside_the_project() {
     );
     assert_eq!(rig.editor.buffer_ids().count(), buffers);
 }
+
+/// A tour whose cards point at `lib.rs`: the first one when it `opens`, the
+/// second one always.
+fn tour(opens: bool) -> String {
+    let target = r#""target":{"kind":"buffer","path":"{file}","line":1}"#;
+    let first = if opens { target } else { r#""tags":[]"# };
+    format!(
+        r#"{{"jsonrpc":"2.0","id":7,"method":"ui/flow/open","params":{{"nodes":[{{"id":"a","title":"A","body":"","kind":"explain",{first}}},{{"id":"b","title":"B","body":"","kind":"explain",{target}}}],"edges":[{{"from":"a","to":"b"}}],"mode":"step"}}}}"#
+    )
+}
+
+/// The file on screen and the message to the user after a plugin with
+/// `allow` opened [`tour`] and, unless it `opens` at once, the user moved on.
+fn file_of_tour(opens: bool, allow: &[Capability]) -> (Option<PathBuf>, Option<String>) {
+    let (message, mut rig) = Rig::start_allowing(&tour(opens), false, allow).answer();
+    assert!(message.contains("flow:1"), "the cards show: {message}");
+    if !opens {
+        assert_eq!(rig.editor.active_buffer().path(), None);
+        rig.key('n');
+    }
+    let said = rig.externals.plugin_ui_mut().take_announcement();
+    (rig.editor.active_buffer().path().cloned(), said)
+}
+
+// Why: a card opens files under the rules of `editor/open`, whether the
+// plugin or the user moves to it (decision 0013).
+#[test]
+fn a_card_opens_a_file_with_the_permissions_of_editor_open() {
+    for opens in [true, false] {
+        let both = [Capability::Ui, Capability::ProjectRead];
+        let (file, said) = file_of_tour(opens, &both);
+        assert!(file.is_some_and(|f| f.ends_with(SOURCE_FILE)), "{opens}");
+        assert_eq!(said, None);
+
+        let (file, said) = file_of_tour(opens, &[Capability::Ui]);
+        assert_eq!(file, None, "{opens}");
+        let said = said.expect("the user is told why nothing opened");
+        assert!(said.contains("Plugin ui") && said.contains("`project-read`"));
+    }
+}

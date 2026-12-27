@@ -168,6 +168,8 @@ pub struct Externals {
     site_tables: Option<sites::PluginTables>,
     /// Private data directory of each plugin.
     data_dirs: BTreeMap<String, PathBuf>,
+    /// The plugins with `project-read`.
+    project_readers: BTreeSet<String>,
     /// Dialogs, flows, reviews and tabs the plugins opened.
     ui: PluginUi,
     /// Last editor area `(cols, rows)` known for `home/show`.
