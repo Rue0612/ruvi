@@ -47,6 +47,10 @@ The same window over a list, matching names first and then what they do:
 - `<leader>sk` lists the keys in effect, Normal mode first; keys that only work inside their own window are left out. `<CR>` runs a Normal mode key that runs a command, and for any other names the keys to press.
 - `<leader>sc` lists the `:` commands, plugin commands included; `<CR>` puts the command on the command line, where another `<CR>` runs it.
 
+## Config Files (`<leader>sr`)
+
+The file picker over Ruvi's config folder (`~/.config/ruvi` on Linux), where `config.toml` and your themes are. With no `config.toml` yet, it opens a new one instead.
+
 ## Recent Files (`<leader>s.`)
 
 The same window and keys, over the files used lately, the latest first. It needs `[history.files]`, which is off by default (below). It leaves out the file being edited and files that no longer exist. A file inside the project is shown from the project's root. It keeps at most 200 files.

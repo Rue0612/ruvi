@@ -19,7 +19,7 @@
 //! `<leader><leader>` lists the open tabs, given by the host
 //! ([`Picker::open_tabs`]). It opens ready to choose; `/` searches.
 //!
-//! `<leader>sw` searches the word under the cursor, and `<leader>sh`,
+//! `<leader>sr` lists the files of Ruvi's config folder, `<leader>sw` searches the word under the cursor, and `<leader>sh`,
 //! `<leader>sk` and `<leader>sc` list the help tags, the keys and the commands,
 //! all given by the host.
 //!
@@ -86,6 +86,8 @@ pub struct Picker {
     /// What is being searched; `None` while the picker is closed.
     source: Option<Box<dyn PickerSource>>,
     root: PathBuf,
+    /// The project's root, while another folder is being listed.
+    project_root: Option<PathBuf>,
     /// Switches `root` to the active tab's root.
     tab_root: TabRootFollower,
     have_nerd_font: bool,
@@ -116,6 +118,7 @@ impl Picker {
             source: None,
             tab_root: TabRootFollower::new(root.clone()),
             root,
+            project_root: None,
             have_nerd_font,
             query: String::new(),
             selected: 0,
@@ -133,6 +136,11 @@ impl Picker {
     #[must_use]
     pub fn is_open(&self) -> bool {
         self.source.is_some()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn root(&self) -> &Path {
+        &self.root
     }
 
     /// The text typed so far.
@@ -154,7 +162,7 @@ impl Picker {
     }
 
     /// Number of rows in the list.
-    fn len(&self) -> usize {
+    pub(crate) fn len(&self) -> usize {
         self.source.as_ref().map_or(0, |s| s.len())
     }
 
@@ -178,6 +186,12 @@ impl Picker {
         self.poll();
         let (index, scanning) = self.prepare_index();
         self.show(FilesSource::new(index, scanning, self.have_nerd_font));
+    }
+
+    /// Shows the file picker over `dir` instead of the project, until closed.
+    pub(crate) fn open_in(&mut self, dir: PathBuf) {
+        self.project_root = Some(std::mem::replace(&mut self.root, dir));
+        self.open();
     }
 
     /// Shows live text search immediately, scanning the project in the background if needed.
@@ -227,6 +241,9 @@ impl Picker {
     /// Hides the picker and cancels any in-flight scan or grep while keeping completed caches.
     pub fn close(&mut self) {
         self.source = None;
+        if let Some(root) = self.project_root.take() {
+            self.root = root;
+        }
         self.worker.cancel_grep();
         if self.scanning_root.take().is_some() {
             self.worker.cancel_scan();

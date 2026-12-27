@@ -1,3 +1,5 @@
+use std::path::{Path, PathBuf};
+
 use ruvi_modal::CommandId;
 
 use super::*;
@@ -76,4 +78,16 @@ fn the_word_search_matches_whole_words_until_edited() {
     let index = crate::file_index::FileIndex::scan(dir.path(), false);
     let hits = crate::grep::search(&index, &needle, None).hits;
     assert_eq!(hits.len(), 1);
+}
+
+#[test]
+fn the_config_list_shows_the_config_folder_and_closing_goes_back() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("config.toml"), "").unwrap();
+    let mut picker = Picker::new(PathBuf::from("/nowhere"), false, picker::Hooks::default());
+    picker.open_in(dir.path().to_path_buf());
+    picker.wait_for_idle();
+    assert_eq!(picker.len(), 1);
+    picker.close();
+    assert_eq!(picker.root(), Path::new("/nowhere"));
 }

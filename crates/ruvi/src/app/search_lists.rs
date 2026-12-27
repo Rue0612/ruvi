@@ -1,6 +1,7 @@
 //! The picker's lists that need the editor or the modal engine: the word under
 //! the cursor (`<leader>sw`), help (`<leader>sh`), keys (`<leader>sk`) and
-//! commands (`<leader>sc`), and what choosing from them does.
+//! commands (`<leader>sc`), and what choosing from them does. Also the files of
+//! Ruvi's config folder (`<leader>sr`), as the host knows where it is.
 
 use std::path::Path;
 
@@ -16,20 +17,25 @@ const WORD: &str = "picker.word";
 const HELP: &str = "picker.help";
 const KEYMAPS: &str = "picker.keymaps";
 const COMMANDS: &str = "picker.commands";
+const CONFIG: &str = "picker.config";
 
+/// Said when the system names no folder for the config.
+const NO_CONFIG_DIR: &str = "No config folder on this system";
 /// Said when there is no word to search for.
 const NO_WORD: &str = "No word under the cursor";
 
 /// Whether `id` is a list this module opens.
 pub(crate) fn is_command(id: &str) -> bool {
-    [WORD, HELP, KEYMAPS, COMMANDS].contains(&id)
+    [WORD, HELP, KEYMAPS, COMMANDS, CONFIG].contains(&id)
 }
 
 /// Opens the list `id` names.
 pub(crate) fn open(
     id: &str,
-    editor: &EditorState,
+    editor: &mut EditorState,
     modal: &mut ModalEngine,
+    config: &RuviConfig,
+    grid: &mut CellGrid,
     services: &mut RuntimeServices,
 ) {
     let tab_root = services
@@ -37,6 +43,24 @@ pub(crate) fn open(
         .as_ref()
         .and_then(|ext| ext.active_tab_root(editor))
         .map(Path::to_path_buf);
+    if id == CONFIG {
+        let Some(paths) = services.xdg_paths.clone() else {
+            modal.set_status_message(Some(NO_CONFIG_DIR.to_owned()));
+            return;
+        };
+        // With no file yet there is nothing to list: start one.
+        let file = paths.config_file();
+        if !file.exists() {
+            let open = vec![HostRequest::OpenFile(file)];
+            super::actions::apply_host_requests(open, editor, modal, config, grid, services);
+            return;
+        }
+        services.plugins.load(picker::PLUGIN_NAME);
+        if let Some(picker) = services.plugins.get_mut::<Picker>() {
+            picker.open_in(paths.config_dir);
+        }
+        return;
+    }
     services.plugins.load(picker::PLUGIN_NAME);
     let Some(picker) = services.plugins.get_mut::<Picker>() else {
         return;

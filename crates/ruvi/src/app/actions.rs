@@ -251,7 +251,8 @@ pub(crate) fn execute_single_action(
                 DispatchOutcome::Custom(cmd_id)
                     if super::search_lists::is_command(cmd_id.as_str()) =>
                 {
-                    super::search_lists::open(cmd_id.as_str(), editor, modal, services);
+                    let id = cmd_id.as_str();
+                    super::search_lists::open(id, editor, modal, config, grid, services);
                 }
                 DispatchOutcome::Custom(cmd_id)
                     if super::open_list::is_command(cmd_id.as_str()) =>
