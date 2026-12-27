@@ -171,6 +171,7 @@ Theme keys: `which_key_group_fg`, `which_key_desc_fg`, `which_key_separator_fg`.
 | --- | --- |
 | `picker.files` / `picker.grep` | Find files / text |
 | `file_tree.toggle` | Open or close the file tree |
+| `context_menu.open` | Open the context menu at the cursor (`<leader>m` in Normal/Visual, `<F10>` in Insert, or `:menu`) |
 | `external_term.open` | Open a terminal |
 | `lsp.hover` / `lsp.signature_help` / `lsp.definition` / `lsp.declaration` / `lsp.implementation` / `lsp.type_definition` / `lsp.references` / `lsp.rename` / `lsp.code_action` / `lsp.format` | Language server requests |
 | `diagnostics.to_loclist` / `diagnostics.float` | Diagnostics in the location list / in a float |
@@ -190,7 +191,7 @@ Theme keys: `which_key_group_fg`, `which_key_desc_fg`, `which_key_separator_fg`.
 | `cmdline.complete_next` / `complete_prev` | Next / previous `:` candidate |
 | `cmdline.complete_next_or_history` / `complete_prev_or_history` | The same, or history with no popup |
 | `cmdline.complete_dismiss` | Close the `:` popup |
-| `file_tree.close` / `down` / `up` / `top` / `bottom` / `activate` / `collapse_or_parent` / `create` / `rename` / `delete` / `copy` / `cut` / `paste` / `yank_path` / `toggle_hidden` / `filter` / `refresh` / `dismiss` | File tree keys |
+| `file_tree.close` / `down` / `up` / `top` / `bottom` / `activate` / `collapse_or_parent` / `create` / `rename` / `delete` / `copy` / `cut` / `paste` / `yank_path` / `toggle_hidden` / `filter` / `refresh` / `dismiss` / `menu` | File tree keys |
 | `review.accept_hunk` / `reject_hunk` / `accept_file` / `reject_file` / `finish` / `quit` / `toggle_view` / `toggle_map` | Plugin review |
 | `map.select_left` / `select_down` / `select_up` / `select_right` / `pan_left` / `pan_down` / `pan_up` / `pan_right` / `zoom_in` / `zoom_out` / `whole` / `frame` / `next_node` / `prev_node` / `enter` / `next_filter` / `prev_filter` | Map tab |
 | `none` | Nothing |

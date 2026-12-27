@@ -189,6 +189,7 @@ const COMMANDS: &[Command] = &[
         Args::None,
     ),
     cmd("packages", &[], "Manage packages", Args::None),
+    cmd("menu", &[], "Open the context menu", Args::None),
     cmd("set", &["se"], "Set an option", Args::Option),
 ];
 

@@ -14,7 +14,7 @@ use ruvi_modal::keymap_spec::{
     BUILTIN_DEFAULTS, BindEnv, Binding, DefaultBinding, bind, name_of_action, register_defaults,
     register_groups,
 };
-use ruvi_modal::{KeyScope, KeymapRegistry, Mode};
+use ruvi_modal::{Action, KeyScope, KeySequence, KeymapRegistry, Mode};
 
 use crate::config::{
     APPROVE_ACTION, DIALOG_CONTEXT, KeymapValue, KeymapsConfig, approve_letter, is_approve,
@@ -92,7 +92,7 @@ const PICKER: &[DefaultBinding] = &[
 ];
 
 /// Hover and "go to" keys.
-const LSP: &[DefaultBinding] = &[
+pub(crate) const LSP: &[DefaultBinding] = &[
     row("normal", "K", "lsp.hover", "LSP: Hover documentation"),
     row(
         "normal",
@@ -148,6 +148,23 @@ const LSP: &[DefaultBinding] = &[
     ),
 ];
 
+/// Keyboard triggers for the editor context menu.
+pub(crate) const CONTEXT_MENU: &[DefaultBinding] = &[
+    row(
+        "normal",
+        "<leader>m",
+        "context_menu.open",
+        "Open context [M]enu",
+    ),
+    row(
+        "visual",
+        "<leader>m",
+        "context_menu.open",
+        "Open context [M]enu",
+    ),
+    row("insert", "<F10>", "context_menu.open", "Open context menu"),
+];
+
 /// Which features are on, so that only their keys exist.
 #[derive(Clone, Copy, Debug)]
 pub struct Features {
@@ -168,6 +185,7 @@ fn all_tables() -> Vec<&'static [DefaultBinding]> {
         PICKER,
         LSP,
         KEYS_TAB_LIST,
+        CONTEXT_MENU,
     ];
     own.into_iter().chain(KEY_TABLES).collect()
 }
@@ -336,6 +354,85 @@ pub fn describe(registry: &KeymapRegistry, tree: Option<FloatId>) -> String {
         out.push('\n');
     }
     out
+}
+
+/// Resolves the live key hint for a custom command `command_id` across `scopes`.
+///
+/// Prefers `preferred_default` when still bound, then any bound entry from
+/// `defaults`, then the most recently bound user key, or `""` if unbound.
+#[must_use]
+pub(crate) fn key_hint_for_command(
+    registry: &KeymapRegistry,
+    scopes: &[KeyScope],
+    defaults: &[DefaultBinding],
+    preferred_default: Option<&str>,
+    command_id: &str,
+) -> String {
+    let mut bound: Vec<String> = Vec::new();
+    for scope in scopes {
+        for entry in registry.entries_for_scope(scope) {
+            if matches!(&entry.action, Action::Custom(c) if c.as_str() == command_id)
+                && registry.resolve_exact(scopes, &entry.sequence.0).as_ref() == Some(&entry.action)
+            {
+                let notation = entry.sequence.to_notation();
+                if !bound.contains(&notation) {
+                    bound.push(notation);
+                }
+            }
+        }
+    }
+    if let Some(pref) = preferred_default
+        && bound.iter().any(|b| b == pref)
+    {
+        return pref.to_owned();
+    }
+    if let Some(def) = defaults
+        .iter()
+        .filter(|d| d.action == command_id)
+        .find(|d| bound.iter().any(|b| b == d.keys))
+    {
+        return def.keys.to_owned();
+    }
+    bound.pop().unwrap_or_default()
+}
+
+/// Resolves the live key hint for a built-in modal grammar action (such as
+/// Visual `y`/`d` or Normal/Visual `p`).
+///
+/// Returns an explicit binding from `registry` when present, otherwise
+/// `default_key` if it has not been unmapped or remapped in `scopes`, or `""`
+/// when unbound.
+#[must_use]
+pub(crate) fn key_hint_for_grammar_action(
+    registry: &KeymapRegistry,
+    scopes: &[KeyScope],
+    action: &Action,
+    default_key: &str,
+) -> String {
+    let mut bound: Vec<String> = Vec::new();
+    for scope in scopes {
+        for entry in registry.entries_for_scope(scope) {
+            if entry.action == *action
+                && registry.resolve_exact(scopes, &entry.sequence.0).as_ref() == Some(action)
+            {
+                let notation = entry.sequence.to_notation();
+                if !bound.contains(&notation) {
+                    bound.push(notation);
+                }
+            }
+        }
+    }
+    if let Some(key) = bound.pop() {
+        return key;
+    }
+    if let Ok(seq) = KeySequence::parse_with(default_key, registry.leaders()) {
+        match registry.resolve_exact(scopes, &seq.0) {
+            None => return default_key.to_owned(),
+            Some(resolved) if resolved == *action => return default_key.to_owned(),
+            Some(_) => return String::new(),
+        }
+    }
+    String::new()
 }
 
 #[cfg(test)]

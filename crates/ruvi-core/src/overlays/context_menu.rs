@@ -117,6 +117,18 @@ impl ContextMenu {
         }
     }
 
+    /// Returns `true` when `prefix` strictly starts at least one item key and
+    /// does not already match an item key exactly.
+    #[must_use]
+    pub fn has_key_prefix(&self, prefix: &str) -> bool {
+        !prefix.is_empty()
+            && self
+                .items
+                .iter()
+                .any(|item| item.key != prefix && item.key.starts_with(prefix))
+            && !self.items.iter().any(|item| item.key == prefix)
+    }
+
     /// Applies `input`.
     pub fn input(&mut self, input: &MenuInput) -> MenuOutcome {
         let count = self.items.len();
@@ -127,7 +139,7 @@ impl ContextMenu {
                 return MenuOutcome::Chosen(self.selected);
             }
             MenuInput::Click(index) if *index < count => return MenuOutcome::Chosen(*index),
-            MenuInput::Key(key) => {
+            MenuInput::Key(key) if !key.is_empty() => {
                 if let Some(index) = self.items.iter().position(|item| item.key == *key) {
                     return MenuOutcome::Chosen(index);
                 }
@@ -195,5 +207,15 @@ mod tests {
         assert_eq!(menu.input(&MenuInput::Click(0)), MenuOutcome::Chosen(0));
         assert_eq!(menu.input(&MenuInput::Click(9)), MenuOutcome::Open);
         assert_eq!(menu.input(&MenuInput::Cancel), MenuOutcome::Closed);
+    }
+
+    #[test]
+    fn an_unbound_item_never_matches_an_empty_key() {
+        let items = vec![MenuItem::new("Paste", "")];
+        let mut menu = ContextMenu::new(vec![MenuGroup::new(None, items)], (0, 0));
+        assert_eq!(
+            menu.input(&MenuInput::Key(String::new())),
+            MenuOutcome::Open
+        );
     }
 }

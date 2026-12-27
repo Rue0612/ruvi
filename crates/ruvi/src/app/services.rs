@@ -118,7 +118,7 @@ pub(crate) fn background_event(
     }
 }
 
-/// Applies a terminal resize to the grid, editor viewport, home plugin, and frontend.
+/// Applies a terminal resize to the grid, editor viewport, plugins, and frontend.
 pub(crate) fn apply_resize<F: Frontend>(
     editor: &mut EditorState,
     grid: &mut CellGrid,
@@ -133,16 +133,16 @@ pub(crate) fn apply_resize<F: Frontend>(
     frontend.invalidate_all();
 }
 
-/// Updates the terminal size for late-installed and active home plugins.
+/// Updates terminal size for plugins and closes context menus that no longer fit.
 pub(crate) fn notify_resize(services: &mut RuntimeServices, cols: u16, rows: u16) {
     services.late_plugins.set_term_size(cols, rows);
     if let Some(ext) = services.externals.as_mut() {
         ext.resize_home(cols, rows);
     }
+    super::context_menu::on_resize(services, cols, rows);
 }
 
-/// Shows what the external plugins reported and serves their calls. Returns
-/// `true` when the screen needs a redraw.
+/// Shows external plugin updates and serves their calls. Returns `true` to redraw.
 pub(crate) fn externals_tick(
     editor: &mut EditorState,
     modal: &mut ModalEngine,

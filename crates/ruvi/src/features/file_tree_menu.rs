@@ -6,9 +6,43 @@ use ruvi_modal::{Action, KeymapRegistry};
 use ruvi_modal::{CommandId, KeyCode, KeyPress, KeyResolution, KeyScope, KeySequence};
 use ruvi_tui::ui::{MouseButton, MouseEvent, MouseKind, context_menu_area, context_menu_item_at};
 
-use super::{FileTree, FileTreeOutcome};
+use super::{FileTree, FileTreeOutcome, KEYS_POPUP, compute_float_geometry};
 
-/// A group's name and actions: label, key shown, command.
+fn key_hint(
+    registry: &KeymapRegistry,
+    scopes: &[KeyScope],
+    fallback: &str,
+    command: &str,
+) -> String {
+    let mut bound: Vec<String> = Vec::new();
+    for scope in scopes {
+        for entry in registry.entries_for_scope(scope) {
+            if matches!(&entry.action, Action::Custom(c) if c.as_str() == command)
+                && registry.resolve_exact(scopes, &entry.sequence.0).as_ref() == Some(&entry.action)
+            {
+                let notation = entry.sequence.to_notation();
+                if !bound.contains(&notation) {
+                    bound.push(notation);
+                }
+            }
+        }
+    }
+    if bound.iter().any(|b| b == fallback) {
+        return fallback.to_owned();
+    }
+    if let Some(def) = KEYS_POPUP
+        .iter()
+        .filter(|d| d.action == command)
+        .find(|d| bound.iter().any(|b| b == d.keys))
+    {
+        return def.keys.to_owned();
+    }
+    bound.pop().unwrap_or_default()
+}
+
+const TOO_SMALL_MSG: &str = "Terminal too small for context menu";
+
+/// A group's name and actions: label, default fallback key, command.
 type Group = (
     Option<&'static str>,
     &'static [(&'static str, &'static str, &'static str)],
@@ -37,32 +71,85 @@ const MENU: [Group; 4] = [
 ];
 
 impl FileTree {
-    /// Opens the menu of the selected entry at the pointer's `(row, col)` if
-    /// the terminal is large enough to render it.
-    pub(super) fn open_menu(&mut self, at: (u16, u16), screen: (u16, u16)) {
-        let groups = MENU
-            .iter()
+    /// Records the latest terminal dimensions for menu viewport checks.
+    pub(super) fn set_term_size(&self, size: (u16, u16)) {
+        if size.0 > 0 && size.1 > 0 {
+            self.last_term_size.set(size);
+        }
+    }
+
+    fn menu_groups(&self, registry: Option<&KeymapRegistry>) -> Vec<MenuGroup> {
+        let scopes = [KeyScope::Popup(self.float_id())];
+        MENU.iter()
             .map(|&(name, items)| {
                 let items = items
                     .iter()
-                    .map(|&(label, key, _)| MenuItem::new(label, key))
+                    .map(|&(label, fallback, command)| {
+                        let key = match registry {
+                            Some(reg) => key_hint(reg, &scopes, fallback, command),
+                            None => fallback.to_owned(),
+                        };
+                        MenuItem::new(label, key)
+                    })
                     .collect();
                 MenuGroup::new(name, items)
             })
-            .collect();
-        let menu = ContextMenu::new(groups, at);
-        self.menu = context_menu_area(&menu, screen.0, screen.1).map(|_| menu);
+            .collect()
     }
 
-    /// Closes an open context menu if the terminal has shrunk below its
-    /// minimum renderable size.
-    pub(super) fn dismiss_unrenderable_menu(&mut self, screen: (u16, u16)) {
-        if self
-            .menu
-            .as_ref()
-            .is_some_and(|menu| context_menu_area(menu, screen.0, screen.1).is_none())
-        {
+    /// Opens the menu of the selected entry at `at` if it fits `screen`.
+    pub(super) fn open_menu(
+        &mut self,
+        at: (u16, u16),
+        screen: (u16, u16),
+        registry: Option<&KeymapRegistry>,
+    ) -> FileTreeOutcome {
+        self.set_term_size(screen);
+        self.menu_pending.clear();
+        let menu = ContextMenu::new(self.menu_groups(registry), at);
+        if context_menu_area(&menu, screen.0, screen.1).is_none() {
             self.menu = None;
+            let msg = TOO_SMALL_MSG.to_owned();
+            self.set_notice(msg.clone());
+            return FileTreeOutcome::Message(msg);
+        }
+        self.menu = Some(menu);
+        FileTreeOutcome::None
+    }
+
+    /// Opens the context menu anchored at the currently selected entry row.
+    pub fn open_menu_at_selected(&mut self, registry: &KeymapRegistry) -> FileTreeOutcome {
+        if !self.open || self.entries.is_empty() {
+            return FileTreeOutcome::None;
+        }
+        let (cols, rows) = self.last_term_size.get();
+        let geom = compute_float_geometry(cols, rows);
+        let first_row = geom.row.saturating_add(1);
+        let list_rows = self.list_rows(cols, rows);
+        let scroll = self.scroll_for(list_rows);
+        let rel = self
+            .selected
+            .saturating_sub(scroll)
+            .min(list_rows.saturating_sub(1));
+        let row = first_row.saturating_add(u16::try_from(rel).unwrap_or(0));
+        let col = geom.col.saturating_add(2).min(cols.saturating_sub(1));
+        self.open_menu((row, col), (cols, rows), Some(registry))
+    }
+
+    /// Closes an open context menu if it no longer fits `(cols, rows)`.
+    /// Returns `true` when an open menu was closed.
+    pub fn clamp_menu_to_viewport(&mut self, cols: u16, rows: u16) -> bool {
+        self.set_term_size((cols, rows));
+        let Some(menu) = self.menu.as_mut() else {
+            return false;
+        };
+        if context_menu_area(menu, cols, rows).is_some() {
+            false
+        } else {
+            self.menu = None;
+            self.menu_pending.clear();
+            self.set_notice("Context menu closed: terminal too small".to_owned());
+            true
         }
     }
 
@@ -80,10 +167,12 @@ impl FileTree {
             MenuOutcome::Open => FileTreeOutcome::None,
             MenuOutcome::Closed => {
                 self.menu = None;
+                self.menu_pending.clear();
                 FileTreeOutcome::None
             }
             MenuOutcome::Chosen(index) => {
                 self.menu = None;
+                self.menu_pending.clear();
                 MENU.iter()
                     .flat_map(|(_, items)| items.iter())
                     .nth(index)
@@ -96,10 +185,29 @@ impl FileTree {
 
     /// A key while the menu is open: the tree's own keys move and leave it.
     pub(super) fn menu_key(&mut self, key: KeyPress, registry: &KeymapRegistry) -> FileTreeOutcome {
+        let (cols, rows) = self.last_term_size.get();
+        if self.clamp_menu_to_viewport(cols, rows) {
+            return FileTreeOutcome::Message("Context menu closed: terminal too small".to_owned());
+        }
         let key = key.normalized();
-        let command = match registry.resolve(&[KeyScope::Popup(self.float_id())], &[key]) {
-            KeyResolution::Exact(Action::Custom(command)) => Some(command),
-            _ => None,
+        let started = !self.menu_pending.is_empty();
+        self.menu_pending
+            .push_str(&KeySequence(vec![key]).to_notation());
+        if self
+            .menu
+            .as_ref()
+            .is_some_and(|menu| menu.has_key_prefix(&self.menu_pending))
+        {
+            return FileTreeOutcome::None;
+        }
+        let typed = std::mem::take(&mut self.menu_pending);
+        let command = if started {
+            None
+        } else {
+            match registry.resolve(&[KeyScope::Popup(self.float_id())], &[key]) {
+                KeyResolution::Exact(Action::Custom(command)) => Some(command),
+                _ => None,
+            }
         };
         let input = match command.as_ref().map(CommandId::as_str) {
             Some("file_tree.down") => MenuInput::Down,
@@ -107,7 +215,9 @@ impl FileTree {
             Some("file_tree.close") => MenuInput::Cancel,
             _ if key.code == KeyCode::Esc => MenuInput::Cancel,
             _ if key.code == KeyCode::Enter => MenuInput::Accept,
-            _ => MenuInput::Key(KeySequence(vec![key]).to_notation()),
+            _ if key.code == KeyCode::Down => MenuInput::Down,
+            _ if key.code == KeyCode::Up => MenuInput::Up,
+            _ => MenuInput::Key(typed),
         };
         self.menu_input(&input)
     }
@@ -191,20 +301,89 @@ mod tests {
     }
 
     #[test]
-    fn degenerate_viewport_declines_and_clears_file_tree_menu() {
+    fn keyboard_trigger_viewport_guards_and_custom_keymaps_work() {
+        use ruvi_modal::keymap_spec::{BindEnv, Binding, bind};
+
         let dir = tempfile::tempdir().unwrap();
         fs::write(dir.path().join("alpha.rs"), "").unwrap();
-        let mut tree = FileTree::new(dir.path().to_path_buf(), FloatId(1), false);
+        let float_id = FloatId(1);
+        let mut tree = FileTree::new(dir.path().to_path_buf(), float_id, false);
         tree.open(None);
 
-        // Declines to open on a sub-minimum viewport.
-        tree.open_menu((0, 0), (4, 10));
+        let mut registry = KeymapRegistry::new();
+        let popup = |name: &str| (name == "file_tree").then_some(float_id);
+        let env = BindEnv {
+            popup: &popup,
+            is_command: None,
+        };
+        for row in KEYS_POPUP {
+            let _ = bind(
+                &mut registry,
+                row.context,
+                row.keys,
+                Binding::To {
+                    action: row.action,
+                    desc: Some(row.desc),
+                },
+                &env,
+            );
+        }
+
+        // Remap file_tree.rename -> R and unbind file_tree.copy.
+        bind(&mut registry, "file_tree", "r", Binding::Unmap, &env).unwrap();
+        bind(
+            &mut registry,
+            "file_tree",
+            "R",
+            Binding::To {
+                action: "file_tree.rename",
+                desc: None,
+            },
+            &env,
+        )
+        .unwrap();
+        bind(&mut registry, "file_tree", "c", Binding::Unmap, &env).unwrap();
+
+        // Tiny viewport (5x10) refuses to open and reports a notice.
+        tree.set_term_size((5, 10));
+        let outcome = tree.open_menu_at_selected(&registry);
+        assert!(matches!(outcome, FileTreeOutcome::Message(_)));
         assert!(tree.menu().is_none());
 
-        // Opens on a normal viewport, then clears when viewport shrinks.
-        tree.open_menu((0, 0), (80, 24));
-        assert!(tree.menu().is_some());
-        tree.dismiss_unrenderable_menu((5, 0));
+        // Compact 30x6 viewport fits and opens with live hints.
+        tree.set_term_size((30, 6));
+        let _ = tree.open_menu_at_selected(&registry);
+        let menu = tree.menu().expect("compact menu opens");
+        let rename = menu.items.iter().find(|i| i.label == "Rename").unwrap();
+        let copy = menu.items.iter().find(|i| i.label == "Copy").unwrap();
+        assert_eq!(rename.key, "R");
+        assert_eq!(copy.key, "");
+
+        // Shrinking below the minimum width auto-closes the menu.
+        assert!(tree.clamp_menu_to_viewport(5, 10));
         assert!(tree.menu().is_none());
+
+        // Re-open at 80x24 and trigger unbound "Copy" via navigation + Enter.
+        tree.set_term_size((80, 24));
+        let _ = tree.open_menu_at_selected(&registry);
+        let copy_idx = tree
+            .menu()
+            .unwrap()
+            .items
+            .iter()
+            .position(|i| i.label == "Copy")
+            .unwrap();
+        for _ in 0..copy_idx {
+            let _ = tree.menu_key(
+                KeyPress::new(KeyCode::Down, ruvi_modal::KeyModifiers::NONE),
+                &registry,
+            );
+        }
+        let chosen = tree.menu_key(
+            KeyPress::new(KeyCode::Enter, ruvi_modal::KeyModifiers::NONE),
+            &registry,
+        );
+        assert!(tree.menu().is_none());
+        assert!(matches!(chosen, FileTreeOutcome::Message(_)));
     }
 }

@@ -22,7 +22,9 @@
 use compact_str::CompactString;
 use ruvi_core::editor::FloatId;
 
-use crate::actions::{Action, Direction, ExCommand, Mode, VisualKind};
+use crate::actions::{
+    Action, Direction, ExCommand, Mode, OperatorKind, OperatorTarget, VisualKind,
+};
 use crate::scopes::{KeyScope, KeySequence, KeymapRegistry};
 
 /// The context of the keys of a flow's map tab (decision 0031).
@@ -242,6 +244,40 @@ pub fn action_names() -> Vec<(&'static str, Action)> {
         ("cmdline.complete_dismiss", Action::CommandCompleteDismiss),
         ("mode.visual", Action::EnterVisual(VisualKind::Char)),
         ("mode.visual_line", Action::EnterVisual(VisualKind::Line)),
+    ]
+    .into_iter()
+    .chain(edit_action_names())
+    .collect()
+}
+
+fn edit_action_names() -> [(&'static str, Action); 3] {
+    [
+        (
+            "edit.yank",
+            Action::ApplyOperator {
+                op: OperatorKind::Yank,
+                register: None,
+                count: 1,
+                target: OperatorTarget::VisualSelection,
+            },
+        ),
+        (
+            "edit.cut",
+            Action::ApplyOperator {
+                op: OperatorKind::Delete,
+                register: None,
+                count: 1,
+                target: OperatorTarget::VisualSelection,
+            },
+        ),
+        (
+            "edit.paste",
+            Action::Paste {
+                register: None,
+                after: true,
+                count: 1,
+            },
+        ),
     ]
 }
 

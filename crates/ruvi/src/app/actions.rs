@@ -259,6 +259,11 @@ pub(crate) fn execute_single_action(
                 {
                     super::open_list::open(editor, services);
                 }
+                DispatchOutcome::Custom(cmd_id)
+                    if cmd_id.as_str() == super::context_menu::OPEN_COMMAND =>
+                {
+                    super::context_menu::open_keyboard(editor, modal, grid, services);
+                }
                 DispatchOutcome::Custom(cmd_id) => {
                     let term = (grid.width(), grid.height());
                     sync_tab_root(editor, services);
