@@ -16,7 +16,7 @@ use thiserror::Error;
 
 use super::service_access::ServiceRequest;
 use crate::no_links;
-use crate::sandbox::{GitDirs, ProjectRoot, find_program, find_system_program};
+use crate::sandbox::{GIT_DIR, GitDirs, ProjectRoot, find_program, find_system_program};
 
 const GIT: &str = "git";
 /// The setting with the path of the file.
@@ -81,13 +81,12 @@ pub(super) fn users_rules(
             let asked = Asked {
                 program,
                 project: project.real(),
+                named: named(request.opened, project.real()),
                 home,
                 config_dir: &config_dir,
                 deadline: Instant::now() + ANSWER_LIMIT,
             };
-            if let Some(git) = git {
-                asked.uses(git)?;
-            }
+            asked.check_repository(git)?;
             asked.setting()?
         }
         None => None,
@@ -109,6 +108,15 @@ pub(super) fn users_rules(
         return Err(IgnoreRefused::Link(path));
     }
     read(way.real()).map_err(|reason| IgnoreRefused::Read { path, reason })
+}
+
+/// The path of `project` on the way that the user took to `opened`, which is
+/// the project or in it.
+fn named<'a>(opened: &'a ProjectRoot, project: &Path) -> &'a Path {
+    let inside = opened.real().strip_prefix(project);
+    let depth = inside.map_or(0, |inside| inside.components().count());
+    let path = opened.path();
+    path.ancestors().nth(depth).unwrap_or(path)
 }
 
 /// The Git to ask. `None` when there is none and nobody set anything for it.
@@ -152,6 +160,8 @@ pub(super) fn without_git(home: &Path, config_dir: &Path) -> Result<(), IgnoreRe
 struct Asked<'a> {
     program: PathBuf,
     project: &'a Path,
+    /// The project's path as the user opened it.
+    named: &'a Path,
     home: &'a Path,
     config_dir: &'a Path,
     /// When all its answers must be there.
@@ -159,17 +169,24 @@ struct Asked<'a> {
 }
 
 impl Asked<'_> {
-    /// Checks that Git takes the project's repository for the one Ruvi found.
-    /// If it refuses it, it goes on without the parts of the user's config for
-    /// that folder (`includeIf`), and only warns.
-    fn uses(&self, git: &GitDirs) -> Result<(), IgnoreRefused> {
-        let answer = self.ask(&["rev-parse", "--git-common-dir"])?;
-        let common = answer.map(|said| {
+    /// Checks that Git takes the project's repository, and for the one Ruvi
+    /// found, if it did. When Git refuses it, it goes on without the parts of
+    /// the user's config for that folder (`includeIf`), and only warns.
+    fn check_repository(&self, git: Option<&GitDirs>) -> Result<(), IgnoreRefused> {
+        // Ruvi doesn't follow every kind that Git does.
+        let has_one = |dir: &Path| dir.join(GIT_DIR).symlink_metadata().is_ok();
+        if git.is_none() && !self.project.ancestors().any(has_one) {
+            return Ok(());
+        }
+        let said = self.ask(&["rev-parse", "--git-common-dir"])?;
+        let Some(git) = git else {
+            return Ok(());
+        };
+        let common = said.and_then(|said| {
             let path = said.strip_suffix(b"\n").unwrap_or(&said);
-            self.project.join(path_of(path))
+            // What Ruvi found is a real path.
+            self.project.join(path_of(path)).canonicalize().ok()
         });
-        // What Ruvi found is a real path.
-        let common = common.and_then(|common| common.canonicalize().ok());
         if common.as_ref() == Some(&git.common) {
             return Ok(());
         }
@@ -207,6 +224,9 @@ impl Asked<'_> {
             .env_clear()
             .env("HOME", self.home)
             .env("XDG_CONFIG_HOME", self.config_dir)
+            // As the user wrote it, for a part of their config that names it so.
+            // Git takes it only when it is the same folder.
+            .env("PWD", self.named)
             .current_dir(self.project)
             .args(args);
         let project = self.project.display();
@@ -265,8 +285,7 @@ fn wait_until(child: &mut Child, deadline: Instant) -> std::io::Result<Option<Ex
     }
 }
 
-/// The file at `real`, a path without links. Empty when there is none, as for
-/// Git.
+/// The file at `real`, a path without links. Empty when there is none.
 fn read(real: &Path) -> Result<Vec<u8>, String> {
     let found = match no_links::find(real) {
         Ok(found) => found,

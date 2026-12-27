@@ -20,7 +20,11 @@ impl World {
 
     /// The rules that the service of `work/repo` gets.
     fn rules(&self) -> Result<String, String> {
-        self.with("work/repo", |request| {
+        self.rules_of("work/repo")
+    }
+
+    fn rules_of(&self, opened: &str) -> Result<String, String> {
+        self.with(opened, |request| {
             let access = ServiceAccess::resolve(request).unwrap();
             let policy = access.prepare(request).map_err(|err| err.to_string())?;
             let file = access.ignore_file.as_ref().unwrap();
@@ -150,31 +154,72 @@ fn a_project_that_holds_git_does_not_hold_the_start() {
     assert!(refused.contains("didn't answer"), "{refused}");
 }
 
+impl World {
+    /// Makes `.env` a rule for `folder` alone, in the way Git reads it.
+    fn choose_for(&self, folder: &str) {
+        let part = format!("[includeIf \"gitdir:{folder}/\"]\n\tpath = work\n");
+        self.write(SETTINGS, &part);
+        self.write("home/work", "[core]\n\texcludesFile = ~/work-ignore\n");
+        self.write("home/work-ignore", ".env\n");
+    }
+}
+
+/// Makes data in a folder the repository of `work/repo`.
+type Join = fn(&World);
+
 /// Why: Git goes on without a repository that it refuses, and then without
 /// the parts of the user's config for that folder. It only warns.
 #[test]
 fn a_repository_that_git_refuses_does_not_hide_rules() {
-    let world = World::new("");
-    let repo = world.at("work/repo");
-    let part = format!(
-        "[includeIf \"gitdir:{}/\"]\n\tpath = work\n",
-        repo.display()
-    );
-    world.write(SETTINGS, &part);
-    world.write("home/work", "[core]\n\texcludesFile = ~/work-ignore\n");
-    world.write("home/work-ignore", ".env\n");
-    assert_eq!(world.rules().unwrap(), ".env\n");
-    let unknown = "[core]\n\trepositoryformatversion = 1\n[extensions]\n\tnobodyKnows = 1\n";
-    world.write("work/repo/.git/config", unknown);
-    let refused = world.rules().unwrap_err();
-    assert!(refused.contains("cannot ask Git"), "{refused}");
+    const GOOD: &str = "[core]\n\trepositoryformatversion = 0\n";
+    const UNKNOWN: &str =
+        "[core]\n\trepositoryformatversion = 1\n[extensions]\n\tnobodyKnows = 1\n";
+    // Where the data is, and what makes it the project's. Ruvi knows only the
+    // first one.
+    let nothing = |_: &World| {};
+    let file = |world: &World| world.write("work/repo/.git", "gitdir: data\n");
+    let link = |world: &World| symlink("data", world.at("work/repo/.git")).unwrap();
+    let shared = |world: &World| world.write("work/repo/.git/commondir", ".\n");
+    let kinds: [(&str, Join); 4] = [
+        (".git", nothing),
+        ("data", file),
+        ("data", link),
+        (".git", shared),
+    ];
+    for (number, (data, join)) in kinds.into_iter().enumerate() {
+        let world = World::new("");
+        world.choose_for(world.at("work").to_str().unwrap());
+        std::fs::remove_dir_all(world.at("work/repo/.git")).unwrap();
+        let data = format!("work/repo/{data}");
+        make_repository(&world.at(&data));
+        join(&world);
+        world.write(&format!("{data}/config"), GOOD);
+        assert_eq!(world.rules().as_deref(), Ok(".env\n"), "{number}");
+        world.write(&format!("{data}/config"), UNKNOWN);
+        let refused = world.rules().expect_err(&number.to_string());
+        assert!(refused.contains("cannot ask Git"), "{refused}");
+    }
+}
 
-    // One around it, which Git would find then, isn't its repository.
-    world.write("work/repo/.git/config", "");
+/// Why: Git would find the repository around it, with other rules.
+#[test]
+fn a_broken_repository_is_not_the_one_around_it() {
+    let world = World::new("");
     make_repository(&world.at("work/.git"));
     std::fs::remove_dir_all(world.at("work/repo/.git/refs")).unwrap();
     let refused = world.rules().unwrap_err();
     assert!(refused.contains("another repository"), "{refused}");
+}
+
+/// Why: the user's config names the folder as the user does, which can be
+/// through a link of theirs.
+#[test]
+fn rules_for_a_folder_behind_a_link_count() {
+    let world = World::new("");
+    symlink(world.at("work"), world.at("home/w")).unwrap();
+    world.choose_for("~/w");
+    assert_eq!(world.rules_of("home/w/repo").as_deref(), Ok(".env\n"));
+    assert_eq!(world.rules_of("home/w/repo/sub").as_deref(), Ok(".env\n"));
 }
 
 /// Why: a Git that Ruvi doesn't find, such as one only in the user's folders,

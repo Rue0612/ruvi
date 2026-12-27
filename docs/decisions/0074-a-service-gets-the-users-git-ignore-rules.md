@@ -14,14 +14,14 @@ Accepted, 2026-12-27. Adds to 0069.
 - The project's own Git config doesn't count: a repository from somebody else could name any file of the user there. Neither does a path relative to the project.
 - A link in the project or in a plugin's data on the way to the file stops the start. Links of the user elsewhere are followed.
 - Ruvi runs only a `git` that nobody but root can replace. It has 4 seconds, because it reads the project's config too, which can name a file that never ends. Then Ruvi ends it, and the service doesn't start.
-- Git must take the project's repository for the one Ruvi found. It skips the `includeIf` parts for a repository that it refuses, and only warns, so the service doesn't start then.
+- When the project or a folder around it has a `.git`, Git must accept that repository, and it must be the one Ruvi found, if it found one. Git skips the `includeIf` parts for a repository that it refuses, and only warns, so the service doesn't start then.
 - Without such a `git`, a Git config of the user or the system stops the start.
 
 **Limits:**
 - The service sees the rules, so also the names in them.
 - A change of the rules counts from the service's next start.
 - `GIT_CONFIG_GLOBAL` and the other variables of Git don't count.
-- As for Git, a config that the user can't open counts as none.
+- As for Git, a `~/.gitconfig` that the user can't open counts as none.
 - Who can change the folder with the user's ignore file chooses the rules. A plugin with `project-write` in the user's dotfiles can put a link to another file there, and a service of another project gets a copy of that file. Ruvi can't tell this link from one of the user's.
 
 **Rejected:**
