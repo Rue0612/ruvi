@@ -48,6 +48,9 @@ pub struct Launch {
     /// manifest lists none. With `Some`, even an empty one, it starts only in
     /// bubblewrap (`:help plugin-sites`).
     pub sites: Option<LiveSites>,
+    /// Where the plugin's service answers, in a folder of its own that the
+    /// plugin sees. `None` when it can't have one.
+    pub service_socket: Option<PathBuf>,
     /// How to start the plugin in its sandbox: `ruvi --sandbox-exec <rules>
     /// -- <command>`, inside bubblewrap when installed (`:help
     /// plugin-sandbox`). `None` runs the plugin directly, without a sandbox.
@@ -78,6 +81,7 @@ impl Default for Launch {
             own_files: OwnFiles::default(),
             granted: Vec::new(),
             sites: None,
+            service_socket: None,
             sandbox: None,
             env: Vec::new(),
             allow_unsandboxed: false,
@@ -236,6 +240,11 @@ fn spawn_command(launch: &Launch, program: &str, args: &[String]) -> Result<Spaw
     policy.require_landlock = launcher.bubblewrap.is_none() && !launch.allow_unsandboxed;
     policy.plugin = Some(launch.name.clone());
     policy.site_filter = sites.as_ref().map(SiteGate::socket);
+    // The folder, because each start of the service makes a new socket in it.
+    if let Some(folder) = launch.service_socket.as_deref().and_then(Path::parent) {
+        ensure_data_dir(folder)?;
+        policy.show(folder).map_err(refused)?;
+    }
     let tmp = launch.data_dir.join(PRIVATE_TMP_DIR);
     std::fs::create_dir_all(&tmp).map_err(|source| StartError::DataDir {
         path: tmp.clone(),
@@ -295,6 +304,19 @@ fn resolve_program(program: &str, cwd: &Path) -> PathBuf {
         cwd.join(path)
     } else {
         path.to_path_buf()
+    }
+}
+
+fn initialize_params(launch: &Launch) -> InitializeParams {
+    InitializeParams {
+        protocol_version: PROTOCOL_VERSION,
+        ruvi_version: env!("CARGO_PKG_VERSION").to_owned(),
+        name: launch.name.clone(),
+        granted: launch.granted.clone(),
+        data_dir: launch.data_dir.clone(),
+        root: launch.root.as_ref().map(|root| root.path().to_path_buf()),
+        service_socket: launch.service_socket.clone(),
+        config: launch.config.clone(),
     }
 }
 
@@ -367,15 +389,7 @@ impl Session {
                 label: "plugin",
             },
         );
-        let params = InitializeParams {
-            protocol_version: PROTOCOL_VERSION,
-            ruvi_version: env!("CARGO_PKG_VERSION").to_owned(),
-            name: launch.name.clone(),
-            granted: launch.granted.clone(),
-            data_dir: launch.data_dir.clone(),
-            root: launch.root.as_ref().map(|root| root.path().to_path_buf()),
-            config: launch.config.clone(),
-        };
+        let params = initialize_params(launch);
         // Dropping `child` on an error below kills the process.
         let value = tokio::time::timeout(
             options.startup_timeout,
