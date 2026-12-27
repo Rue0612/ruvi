@@ -142,7 +142,7 @@ allow = ["project-read", "exec"]
 ```
 
 - Its list and the plugin's `allow` are apart: neither gets what is in the other. `env` and `sites` count for both, so the service gets the variables you list there too, such as an API key.
-- The words are `project-read`, `project-write`, `git-write`, `exec` and `listen-local`. It gets those that `request` names too. When one is missing it doesn't start, and Ruvi shows the line to write.
+- The words are `project-read`, `project-write`, `exec` and `listen-local`. It gets those that `request` names too. When one is missing it doesn't start, and Ruvi shows the line to write.
 - An entry of `[[plugin.<name>.projects]]` can have its own `service = { allow = [...] }`. It replaces the list there, and can't add a service that the plugin's table doesn't have. An entry with an `allow` and no `service` turns the service off there.
 
 #### Its sandbox (`service-sandbox`)
@@ -167,7 +167,7 @@ There is one service for each plugin and project, and each runs in its own sandb
 - `shared/` isn't a wall between services: one can run or trust what another left there.
 - It can connect to a Unix socket that is inside the project.
 - Closing a linked worktree with an entry of `projects` doesn't close its commits, which are in the repository.
-- `git-write` gives nothing in a folder that isn't a Git repository, or in a submodule. The service starts without it.
+- It never changes the project's `.git`, which `project-read` lets it read. For commits of its own, it can keep a repository in its folder.
 
 ## Running plugins
 

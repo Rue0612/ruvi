@@ -113,8 +113,8 @@ fn the_repository_that_was_checked_is_the_one_it_gets() {
             let closed = world.at("work/closed");
             let mut paths = policy.write.iter().chain(&policy.read);
             assert!(!paths.any(|path| path.starts_with(&closed)), "{first:?}");
-            let open = world.at("work/repo/.git/objects");
-            assert_eq!(policy.write.contains(&open), first.is_some());
+            let open = world.at("work/repo/.git");
+            assert_eq!(policy.read.contains(&open), first.is_some());
         });
     }
 }
@@ -136,7 +136,7 @@ fn an_entry_through_a_link_only_takes_from_the_service() {
         ("service = { allow = [\"project-read\"] }", false),
         ("allow = [\"ui\"]", false),
         (
-            "service = { allow = [\"project-read\", \"git-write\", \"exec\"] }",
+            "service = { allow = [\"project-read\", \"listen-local\", \"exec\"] }",
             true,
         ),
     ] {

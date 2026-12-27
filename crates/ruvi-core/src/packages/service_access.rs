@@ -244,9 +244,9 @@ impl ServiceAccess {
             .or_else(|| var().cloned())
     }
 
-    /// Makes the service's folders, its file with the plugin's table and, for
-    /// `git-write`, the repository's `worktrees`, and gives the policy of its
-    /// sandbox. `request` is the one it was resolved from.
+    /// Makes the service's folders and its file with the plugin's table, and
+    /// gives the policy of its sandbox. `request` is the one it was resolved
+    /// from.
     ///
     /// # Errors
     /// [`ServiceRefused`] when one can't be made or is not what it seems.
@@ -257,13 +257,6 @@ impl ServiceAccess {
             reason: err.to_string(),
         })?;
         self.project.check()?;
-        if self.granted.contains(&Capability::GitWrite)
-            && let Some(git) = &self.git
-            && let Err(err) = git.prepare_write()
-        {
-            // It still starts; only `git worktree add` will fail.
-            tracing::warn!(target: "ruvi::plugin", "{}: git-write: {err}", request.spec.name);
-        }
         let installed = [
             sidecars_root(request.plugins_dir),
             programs_root(request.plugins_dir),
