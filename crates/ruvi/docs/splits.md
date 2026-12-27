@@ -46,9 +46,9 @@ A file keeps its tab once you edit it or pin it with `<leader>k`, `:pin` or a do
 - `gt` / `:tabn` / `:bn` — Next tab
 - `gT` / `:tabp` / `:bp` — Previous tab
 
-With `mouse = true`, click a tab to open it, or the `X` in the last column to close the current one. The tab under the mouse shows a close icon (`tab_close_button`). Closing a tab closes its files (`:help open-files`).
+With `mouse = true`, click a tab to open it. The tab under the mouse shows a close icon (`tab_close_button`), and clicking it closes that tab. Closing a tab closes its files (`:help open-files`).
 
-` 2+ main.rs ` means two windows (`2`), unsaved changes (`+`) and the file name. Files with the same name also show the folders that tell them apart: `core/lib.rs`, `tui/lib.rs`. Plugin tabs show the plugin's title. A mark starts each tab: a blue `▸` on the current one, a gray `┃` on the others. The preview tab (`:help preview-tab`) has a gray dotted mark `┋` and an italic name. When the tabs don't fit, the bar shows the group with the current tab, and `‹3` and `5›` count the hidden ones on each side: click a count to go there. `showtabline`: `0` never, `1` with two or more tabs (default), `2` always. Theme keys: `tabline_fg`, `tabline_bg`, `tabline_active_fg`, `tabline_active_bg`, `tabline_indicator_fg`, `tabline_inactive_indicator_fg`, `tabline_fill_bg`, `tabline_count_fg`, `tabline_hidden_fg`, `tabline_hover_bg`, `tabline_close_fg`, `tabline_preview_fg`.
+` 2+ main.rs ` means two windows (`2`), unsaved changes (`+`) and the file name. Files with the same name also show the folders that tell them apart: `core/lib.rs`, `tui/lib.rs`. Plugin tabs show the plugin's title. A mark starts each tab: a blue `┃` on the current one, a gray one on the others. The preview tab (`:help preview-tab`) has a gray dotted mark `┋` and an italic name. When the tabs don't fit, the bar shows the group with the current tab, and `‹3` and `5›` count the hidden ones on each side: click a count to go there. `showtabline`: `0` never, `1` with two or more tabs (default), `2` always. Theme keys: `tabline_fg`, `tabline_bg`, `tabline_active_fg`, `tabline_active_bg`, `tabline_indicator_fg`, `tabline_inactive_indicator_fg`, `tabline_fill_bg`, `tabline_count_fg`, `tabline_hidden_fg`, `tabline_hover_bg`, `tabline_close_fg`, `tabline_preview_fg`.
 
 ## Quickfix & Location Lists
 

@@ -66,7 +66,7 @@ use ruvi_tui::tui::{CrosstermFrontend, poll_crossterm_event, send_sigtstp};
 use ruvi_tui::ui::{
     CellGrid, Frontend, InputEvent, KeyCode as UiKeyCode, KeyEvent as UiKeyEvent, KeyEventKind,
     KeyModifiers as UiKeyModifiers, MouseButton, MouseEvent, MouseKind, UiError, UiTheme,
-    fold_marker_offset, gutter_width, render_snapshot_to_grid, tabline_close_hit, tabline_hit_test,
+    fold_marker_offset, gutter_width, render_snapshot_to_grid, tabline_hit_test,
     tabline_tab_close_hit,
 };
 

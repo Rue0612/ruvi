@@ -10,6 +10,7 @@ Accepted, 2026-12-26
 - The screen is not divided by default (0004). `:split file` goes to the file's tab, and `:split` alone only says that the file is already open. `:diffsplit` still splits, and so does everything when `[windows]` asks for it.
 - A tab shows only the file name. Files with the same name also show the folders that tell them apart.
 - Tabs that don't fit are split into pages. The bar shows the current tab's page and counts the hidden tabs at each end.
+- Nothing sits in the last column. Neovim puts an `X` there to close the current tab; on this bar it looked loose, and each tab already has its own close icon.
 
 The tabline already shows from the second tab on (`showtabline = 1`), so it stays as it is.
 
