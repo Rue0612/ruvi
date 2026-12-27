@@ -30,6 +30,7 @@ use super::docked::Docked;
 use super::flow::{FlowJumpTarget, FlowOutgoing, PluginFlows};
 use super::home::{HOME_VIEW, HomeScreen};
 use super::home_tab::HomeTabs;
+use super::map_review::leave_ended_map;
 use super::map_tab::MapTabs;
 use super::review::{PluginReviews, ResolvedReview};
 use super::{open, tabs, to_value};
@@ -265,15 +266,14 @@ impl PluginUi {
                 review,
                 file,
                 hunk,
+                lines,
                 layout,
             }) => {
-                let owner = self
-                    .reviews
-                    .store()
-                    .sessions()
-                    .iter()
-                    .find(|s| s.id == review.0)
-                    .map(|s| s.plugin.clone());
+                let hunk =
+                    hunk.or_else(|| self.reviews.hunk_on(review.0, file.as_deref()?, lines?));
+                let mut sessions = self.reviews.store().sessions().iter();
+                let owner = sessions.find(|s| s.id == review.0);
+                let owner = owner.map(|s| s.plugin.clone());
                 if let Some(plugin) = owner {
                     let params = ReviewFocusParams {
                         review,
@@ -320,24 +320,25 @@ impl PluginUi {
         active(&self.flows) != before
     }
 
-    /// Finishes the review in the active tab: applies the accepted hunks
-    /// and queues `review/resolved`. Returns the message to show when it
-    /// cannot apply.
+    /// Finishes review `id`: applies the accepted hunks and queues
+    /// `review/resolved`. Returns the message to show when it cannot apply.
     pub(crate) fn finish_review(&mut self, id: u64, editor: &mut EditorState) -> Option<String> {
+        let back = self.back_from_map(id, editor);
         match self.reviews.finish(id, editor) {
             Ok(resolved) => {
                 self.resolved.push(resolved);
+                leave_ended_map(back, editor);
                 None
             }
             Err(err) => Some(not_applied(&err)),
         }
     }
 
-    /// Cancels the review in the active tab: nothing is applied.
-    pub(crate) fn cancel_review(&mut self, editor: &mut EditorState) {
-        if let Some(id) = self.reviews.in_tab(editor.active_tab_id()) {
-            self.resolved.extend(self.reviews.cancel(id, editor));
-        }
+    /// Cancels review `id`: nothing is applied.
+    pub(crate) fn cancel_review(&mut self, id: u64, editor: &mut EditorState) {
+        let back = self.back_from_map(id, editor);
+        self.resolved.extend(self.reviews.cancel(id, editor));
+        leave_ended_map(back, editor);
     }
 
     /// Copies the user's edits and cursor into the open reviews, makes the

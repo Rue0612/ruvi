@@ -108,6 +108,8 @@ After `<leader>`, a panel shows the next keys (`:help which-key`). Groups: `<lea
 
 A review opens in its own tab, behind the current one (a message says it waits): the old text on the left, read-only, and the proposal on the right. The inline view shows the proposal alone, with deleted lines above. You can edit the proposal. Your files change only when you finish.
 
+When the review comes with a map, opening it shows the map, and you can answer from there with `y` and `n` (`:help map-review`). The keys below are for the review's own tab.
+
 - `]c` / `[c` — Next / previous change, then the next file
 - `<leader>hah` — Accept the change
 - `<leader>hrh` — Reject it; asks for a reason, which goes to the agent with your next message (a blank one rejects nothing)
@@ -167,7 +169,8 @@ A plugin's walkthrough has its own tab: a tree drawn left to right, with a box p
 - `zi` / `zo` — Zoom in (nodes grow to fit their text) / out (groups collapse into a count)
 - `gg` — The whole map
 - `zz` — Frame the node and its neighbors
-- `<CR>` — Open the node: a group's own map, or the node's code
+- `<CR>` — Open the node: a group's own map, or the node's code. On the first box of a review's map, start with the first change that waits for you
+- `y` / `n` — Accept / reject the changes on screen (`:help map-review`)
 - `-` — Back from a group to the whole map
 - `q` — Back to the review
 - `<Tab>` / `<S-Tab>` — Next / previous filter
@@ -191,9 +194,22 @@ Some plugins send a map with a project in the middle and its cards around it, su
 
 A card can have keys of its own. The last line shows every key that works on the selected card, or only `a` when they don't fit. Filters do nothing here. When cards are off the screen, each side says how many (`3 more ▸`).
 
+### Reviewing on the map (`map-review`)
+
+Each node of a review's map asks about its own changes. The bar at the bottom shows how many you accepted (`✓`) and rejected (`✗`) and how many wait (`·`), with the keys.
+
+- `<CR>` on the first box — Start: shows the code of the first change that waits
+- `y` — Accept what this node is about, and go to the next node that waits
+- `n` — Reject it; asks for a reason, as `<leader>hrh` does, and goes to the next
+- After the last answer, Ruvi asks whether to apply. `<leader>hf` finishes earlier and `<leader>hq` quits, applying nothing
+
+`y` counts only once the whole change was on the screen, for `question_delay` (`:help options`). If part of it is further down, `y` scrolls there instead, and you answer when you have read it. When the text of a change is different from what you read, you have to see it again.
+
+Changes that the plugin's map doesn't explain are in the group `Not on the map`, which Ruvi makes itself. When two nodes are about the same change, it is accepted after a yes on both.
+
 ### Code in the map tab (`map-code`)
 
-`<CR>` on a node with code shows its file full screen, with the changes marked and the node's explanation in a note above the first one. The bar below says whether you are browsing or editing.
+`<CR>` on a node with code shows its file full screen, with the changes marked and the node's explanation in a note above its own lines. The bar below says whether you are browsing or editing.
 
 - **Browsing:** the code is read-only, and the map's keys still work. Moving to another node shows its code. `zj` / `zk` scroll, `zz` goes back to the change, and `zo` or `gg` show the map again.
 - **Editing:** `<leader>htm` or `m` switches to the proposal itself, with Vim's keys, and back. The review's tab shows the same text.
@@ -204,6 +220,7 @@ A card can have keys of its own. The last line shows every key that works on the
 Over that code, the bottom-right corner shows a small map with the current node selected and its place in the order (`2/5`). It takes up to a third of the window each way.
 
 - `<leader>hto` switches between this level and the whole map. So does `o` while browsing; while editing, `o` opens a line.
+- It goes while it would cover code.
 - `default_minimap` picks the first one. `max_minimaps = 2` shows both inside a group, and `0` shows none.
 
 The chat of an agent on a plugin's map shows the same minimap, with the same key and options. It goes while it would cover text, so nothing you read or allow is hidden.

@@ -41,9 +41,13 @@ mod load;
 mod map_actions;
 mod map_cards;
 mod map_code;
+mod map_marks;
 mod map_menu;
 mod map_minimap;
+mod map_owners;
 mod map_pointer;
+mod map_read;
+mod map_review;
 mod map_tab;
 mod map_typing;
 pub(crate) mod open;
@@ -86,7 +90,7 @@ pub use self::keybind::{COMMAND_PREFIX, command_id, split_command_id};
 pub(crate) use self::map_actions::is_map_command;
 use self::packages::PackageBridge;
 pub(crate) use self::review_actions::{
-    GROUPS as REVIEW_GROUPS, ReviewAt, ReviewCommand, is_review_command,
+    GROUPS as REVIEW_GROUPS, ReviewAt, ReviewCommand, Tally, is_review_command,
 };
 pub(crate) use self::review_reasons::register_review_commands;
 pub(crate) use self::right_click::{MenuRun, Offer};
@@ -99,10 +103,11 @@ use crate::config::XdgPaths;
 use crate::plugin::PluginEvent;
 
 /// The default keys of what plugins show.
-pub(crate) const KEY_TABLES: [&[DefaultBinding]; 5] = [
+pub(crate) const KEY_TABLES: [&[DefaultBinding]; 6] = [
     review_actions::KEYS,
     map_actions::TOGGLE_KEYS,
     map_actions::KEYS,
+    map_review::KEYS,
     chat_actions::KEYS,
     home_actions::KEYS,
 ];
