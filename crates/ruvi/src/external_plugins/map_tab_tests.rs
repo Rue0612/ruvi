@@ -103,10 +103,11 @@ fn a_walkthrough_never_moves_the_user() {
     let scope = CallScope {
         project_root: Path::new("/work"),
         data_dir: Path::new("/data"),
+        reads_project: false,
     };
     let jump = ui.flows.handle_open("agent", params).unwrap().1;
     assert!(jump.is_some());
-    let _ = ui.jump(&mut editor, jump, scope);
+    let _ = ui.jump(&mut editor, "agent", jump, scope);
     assert_eq!(editor.active_tab_id(), here);
 
     let _ = ui.reviews.cancel(review, &mut editor);

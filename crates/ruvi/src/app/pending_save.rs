@@ -136,6 +136,14 @@ pub(crate) fn run_action(
     mut frontend: Option<&mut CrosstermFrontend>,
     services: &mut RuntimeServices,
 ) -> Result<Step, UiError> {
+    // Enter on a command line that covered a failed save only shows the error:
+    // the command was typed without seeing it.
+    if modal.cmdline_snapshot().is_none() {
+        modal.set_message_unread(false);
+    } else if action == Action::SubmitCommand && modal.take_unread_message() {
+        let _ = modal.execute_action(Action::CancelCommand, editor);
+        return Ok(Step::Stop);
+    }
     if services.pending_save.is_some() && conflicts(&action) {
         let front = frontend.as_deref_mut();
         let step = flush(editor, modal, config, grid, front, services)?;
@@ -297,6 +305,9 @@ pub(crate) fn tick(
     let step = complete(pending, editor, modal, config, grid, frontend, services)?;
     if let Step::Exit(code) = step {
         return Ok(Some(code));
+    }
+    if step == Step::Stop && modal.cmdline_snapshot().is_some() {
+        modal.set_message_unread(true);
     }
     flush_plugin_events(editor, modal, config, grid, services);
     Ok(None)

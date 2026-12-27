@@ -4,6 +4,7 @@
 //! `]c` / `[c` going on to the next or previous file.
 
 use std::fmt::Write as _;
+use std::path::Path;
 
 use ruvi_core::overlays::{DialogChoice, DialogSnapshot};
 
@@ -22,6 +23,8 @@ const KEEP_REVIEWING: usize = 1;
 const FINISH_TITLE: &str = "Finish review";
 /// Index of "Apply" among the answers; the other is [`KEEP_REVIEWING`].
 const APPLY: usize = 0;
+/// Files the message after a review names before it counts the rest.
+const MAX_NAMED: usize = 3;
 /// Told when a question can't open because another one is on the screen.
 const OTHER_QUESTION: &str = "Answer the open question first";
 
@@ -38,6 +41,7 @@ pub(crate) fn run_command(
     editor: &mut EditorState,
     modal: &mut ModalEngine,
     services: &mut RuntimeServices,
+    config: &RuviConfig,
 ) {
     let Some(externals) = services.externals.as_mut() else {
         return;
@@ -73,10 +77,12 @@ pub(crate) fn run_command(
         ReviewCommand::ConfirmFinish {
             review,
             files,
+            going,
+            unsaved,
             after_last,
         } => {
             let owner = DialogOwner::ReviewFinish(review);
-            let dialog = finish_dialog(&files, after_last);
+            let dialog = finish_dialog(&files, &going, &unsaved, after_last);
             if services.dialog.is_open() {
                 modal.set_status_message(Some(OTHER_QUESTION.to_owned()));
                 return;
@@ -90,6 +96,51 @@ pub(crate) fn run_command(
             }
         }
     }
+    note_saved(editor, services, config);
+    tell_trashed(modal, services);
+}
+
+/// Tells the services about each file a finished review wrote, as after `:w`:
+/// the watcher must not take it for someone else's change.
+fn note_saved(editor: &EditorState, services: &mut RuntimeServices, config: &RuviConfig) {
+    let Some(externals) = services.externals.as_mut() else {
+        return;
+    };
+    for id in externals.plugin_ui_mut().take_saved() {
+        super::buffers::on_buffer_saved(id, editor, services, config);
+    }
+}
+
+/// Says which files a finished review moved to the trash, where the user
+/// finds them.
+fn tell_trashed(modal: &mut ModalEngine, services: &mut RuntimeServices) {
+    let Some(externals) = services.externals.as_mut() else {
+        return;
+    };
+    let trashed = externals.plugin_ui_mut().take_trashed();
+    if trashed.is_empty() {
+        return;
+    }
+    let paths: Vec<&Path> = trashed.iter().map(PathBuf::as_path).collect();
+    if let Some(watcher) = &mut services.watcher {
+        for path in &paths {
+            let _ = watcher.unwatch_buffer_file(path);
+        }
+    }
+    super::buffers::invalidate_picker_paths(services, &paths);
+    // Why a review stays open matters more.
+    if modal.status_message().is_none() {
+        modal.set_status_message(Some(trashed_message(&paths)));
+    }
+}
+
+fn trashed_message(paths: &[&Path]) -> String {
+    let name = |path: &&Path| path.file_name().map(|n| n.to_string_lossy().into_owned());
+    let mut names: Vec<String> = paths.iter().filter_map(name).take(MAX_NAMED).collect();
+    if paths.len() > names.len() {
+        names.push(format!("{} more", paths.len() - names.len()));
+    }
+    format!("Moved to the trash: {}", names.join(", "))
 }
 
 /// The question before accepting every change of `path`, of which
@@ -121,8 +172,15 @@ fn answers(tally: Tally) -> String {
 }
 
 /// The question before applying a review that writes `files`, which can run
-/// on their own. After the last answer it says what was answered.
-fn finish_dialog(files: &[RunningFile], after_last: Option<Tally>) -> DialogSnapshot {
+/// on their own, moves the ones `going` to the trash and saves the user's own
+/// changes of the ones `unsaved`. After the last answer it says what was
+/// answered.
+fn finish_dialog(
+    files: &[RunningFile],
+    going: &[String],
+    unsaved: &[String],
+    after_last: Option<Tally>,
+) -> DialogSnapshot {
     let mut body = Vec::from_iter(after_last.map(answers));
     match files.len() {
         0 => {}
@@ -130,6 +188,16 @@ fn finish_dialog(files: &[RunningFile], after_last: Option<Tally>) -> DialogSnap
         _ => body.push("These files can run without you calling them:".to_owned()),
     }
     body.extend(files.iter().map(|f| format!("{} ({})", f.path, f.when)));
+    match going.len() {
+        0 => {}
+        1 => body.push("This file goes to the trash, where you can get it back:".to_owned()),
+        _ => body.push("These files go to the trash, where you can get them back:".to_owned()),
+    }
+    body.extend(going.iter().cloned());
+    if !unsaved.is_empty() {
+        body.push("This also saves your own unsaved changes in:".to_owned());
+    }
+    body.extend(unsaved.iter().cloned());
     body.push("Apply the review?".to_owned());
     DialogSnapshot::new(
         FINISH_TITLE,
@@ -150,6 +218,7 @@ pub(crate) fn answer_finish(
     editor: &mut EditorState,
     modal: &mut ModalEngine,
     services: &mut RuntimeServices,
+    config: &RuviConfig,
 ) {
     if resolution == DialogResolution::Chosen(APPLY)
         && let Some(externals) = services.externals.as_mut()
@@ -157,6 +226,8 @@ pub(crate) fn answer_finish(
     {
         modal.set_status_message(Some(refused));
     }
+    note_saved(editor, services, config);
+    tell_trashed(modal, services);
 }
 
 /// Carries out the answer to the "accept file" question.
@@ -205,7 +276,12 @@ mod tests {
             path: path.to_owned(),
             when: "runs at the next build",
         };
-        let dialog = finish_dialog(&[file("build.rs"), file("macros/src/lib.rs")], None);
+        let dialog = finish_dialog(
+            &[file("build.rs"), file("macros/src/lib.rs")],
+            &[],
+            &[],
+            None,
+        );
         assert_eq!(dialog.body[1], "build.rs (runs at the next build)");
         assert_eq!(dialog.body[2], "macros/src/lib.rs (runs at the next build)");
         assert_eq!(dialog.selected, KEEP_REVIEWING);
@@ -226,11 +302,46 @@ mod tests {
             path: "build.rs".to_owned(),
             when: "runs at the next build",
         };
-        let dialog = finish_dialog(&[build], Some(tally));
+        let dialog = finish_dialog(&[build], &[], &[], Some(tally));
         assert_eq!(dialog.body[0], "2 accepted, 1 rejected.");
         assert_eq!(dialog.body[2], "build.rs (runs at the next build)");
         assert_eq!(dialog.selected, KEEP_REVIEWING);
-        let plain = finish_dialog(&[], Some(tally));
+        let plain = finish_dialog(&[], &[], &[], Some(tally));
         assert_eq!(plain.body, ["2 accepted, 1 rejected.", "Apply the review?"]);
+    }
+
+    /// Changes the user has not saved are named before they are.
+    #[test]
+    fn the_finish_question_names_the_unsaved_changes_it_saves() {
+        let files = ["src/a.rs", "src/b.rs"].map(str::to_owned);
+        let one = finish_dialog(&[], &[], &files[..1], None);
+        let body = [
+            "This also saves your own unsaved changes in:",
+            "src/a.rs",
+            "Apply the review?",
+        ];
+        assert_eq!(one.body, body);
+        assert_eq!(one.selected, KEEP_REVIEWING);
+        let two = finish_dialog(&[], &[], &files, None);
+        assert_eq!(two.body[1..3], files);
+    }
+
+    /// Files that go are named, with where to get them back.
+    #[test]
+    fn the_finish_question_names_what_goes_to_the_trash() {
+        let dialog = finish_dialog(&[], &["src/old.rs".to_owned()], &[], None);
+        let body = [
+            "This file goes to the trash, where you can get it back:",
+            "src/old.rs",
+            "Apply the review?",
+        ];
+        assert_eq!(dialog.body, body);
+        assert_eq!(dialog.selected, KEEP_REVIEWING);
+        let paths = ["a/1", "2", "3", "4", "5"].map(Path::new);
+        assert_eq!(trashed_message(&paths[..1]), "Moved to the trash: 1");
+        assert_eq!(
+            trashed_message(&paths),
+            "Moved to the trash: 1, 2, 3, 2 more"
+        );
     }
 }

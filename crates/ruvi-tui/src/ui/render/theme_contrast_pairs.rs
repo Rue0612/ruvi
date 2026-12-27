@@ -64,6 +64,7 @@ pub(super) fn audited_chrome_text_pairs(t: &UiTheme) -> Vec<(&'static str, Color
         ),
         ("fg on map.node_bg", t.fg, t.map.node_bg),
         ("fg on map.selected_bg", t.fg, t.map.selected_bg),
+        ("indent_scope_fg on bg", t.indent_scope_fg, t.bg),
         ("map.group_fg on map.node_bg", t.map.group_fg, t.map.node_bg),
         ("fg on dialog_selected_bg", t.fg, t.dialog_selected_bg),
         (

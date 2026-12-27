@@ -202,7 +202,7 @@ pub(crate) fn execute_single_action(
                 DispatchOutcome::Custom(cmd_id)
                     if external_plugins::is_review_command(cmd_id.as_str()) =>
                 {
-                    super::review::run_command(cmd_id.as_str(), editor, modal, services);
+                    super::review::run_command(cmd_id.as_str(), editor, modal, services, config);
                 }
                 DispatchOutcome::Custom(cmd_id)
                     if external_plugins::split_command_id(cmd_id.as_str()).is_some() =>

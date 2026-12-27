@@ -305,6 +305,21 @@ pub(crate) fn render_docked(
     }
 }
 
+/// Says that a review arrived, and takes that message back once the user is
+/// looking at the review. Returns whether the message changed.
+pub(crate) fn announce(ui: &mut PluginUi, editor: &EditorState, modal: &mut ModalEngine) -> bool {
+    let arrived = ui.take_announcement();
+    let changed = arrived.is_some();
+    if changed {
+        modal.set_status_message(arrived);
+    }
+    let seen = ui.is_seen(modal.status_message(), editor);
+    if seen {
+        modal.set_status_message(None);
+    }
+    changed || seen
+}
+
 #[cfg(test)]
 #[path = "plugin_ui_tests.rs"]
 mod tests;

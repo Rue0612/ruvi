@@ -7,10 +7,12 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use ruvi_core::flow::{
-    FlowLines, FlowNodeKind, FlowNodeState, FlowSession, FlowTarget, HOST_NODE_PREFIX,
-    MAX_NODE_TITLE_CHARS,
+    FlowCardState, FlowLines, FlowNodeKind, FlowNodeState, FlowSession, FlowSpan, FlowStyle,
+    FlowTarget, HOST_NODE_PREFIX, MAX_NODE_TITLE_CHARS,
 };
 use ruvi_core::review::{HunkDecision, ReviewFile, ReviewSession};
+
+use super::map_marks::own_rows;
 
 /// Group of the nodes Ruvi adds.
 const REST_GROUP: &str = "Not on the map";
@@ -23,6 +25,8 @@ const REST_BODY: &str = "Nothing on this map explains these changes.";
 pub(super) struct HunkKey {
     file: usize,
     base: (usize, usize),
+    /// Whether the file goes; `new` is the text that goes with it then.
+    deletes: bool,
     new: String,
 }
 
@@ -30,14 +34,26 @@ impl HunkKey {
     /// The key of hunk `hunk` of `file`, the review's file `index`.
     pub(super) fn of(index: usize, file: &ReviewFile, hunk: usize) -> Self {
         let d = file.hunks[hunk].diff;
-        let new = file.after_lines.iter().skip(d.new_start).take(d.new_count);
+        let deletes = file.deletes();
+        let new = if deletes {
+            &file.before_lines
+        } else {
+            &file.after_lines
+        };
+        let rows = own_rows(file, d);
+        let new = new.iter().skip(rows.start).take(rows.len());
         Self {
             file: index,
             base: (d.old_start, d.old_count),
+            deletes,
             new: new.flat_map(|line| [line.as_str(), "\n"]).collect(),
         }
     }
 }
+
+/// What the card of a file that goes says, beside its [`REMOVED_ICON`].
+const REMOVED: &str = "removed file";
+const REMOVED_ICON: &str = "−";
 
 /// The nodes that already said yes to a hunk.
 pub(super) type Answered = BTreeSet<(String, HunkKey)>;
@@ -188,16 +204,22 @@ pub(super) fn first_hunk(
 /// `flow` owns, one per file.
 pub(super) fn rest_nodes(flow: &FlowSession, review: &ReviewSession) -> Vec<FlowNodeState> {
     let from_plugin = |n: &&FlowNodeState| !n.id.starts_with(HOST_NODE_PREFIX);
-    let is_left = |index: &usize| {
+    let left = |index: usize| {
         let nodes = flow.nodes.iter().filter(from_plugin);
-        owners(nodes, review, *index).iter().any(Vec::is_empty)
+        let owners = owners(nodes, review, index);
+        owners.iter().filter(|nodes| nodes.is_empty()).count()
     };
-    let left = (0..review.files.len()).filter(is_left);
-    left.map(|index| rest_node(review, index)).collect()
+    let files = (0..review.files.len()).map(|index| (index, left(index)));
+    let files = files.filter(|(_, left)| *left > 0);
+    files
+        .map(|(index, left)| rest_node(review, index, left))
+        .collect()
 }
 
-fn rest_node(review: &ReviewSession, index: usize) -> FlowNodeState {
-    let path = &review.files[index].path;
+/// The node for the `left` changes of file `index` that no other explains.
+fn rest_node(review: &ReviewSession, index: usize, left: usize) -> FlowNodeState {
+    let file = &review.files[index];
+    let path = &file.path;
     let shown = path.strip_prefix(&review.root).unwrap_or(path);
     let title = shown.display().to_string();
     FlowNodeState {
@@ -215,7 +237,22 @@ fn rest_node(review: &ReviewSession, index: usize) -> FlowNodeState {
         actions: Vec::new(),
         group: Some(REST_GROUP.to_owned()),
         tags: Vec::new(),
-        card: None,
+        card: Some(FlowCardState {
+            lines: vec![vec![if file.deletes() {
+                FlowSpan {
+                    text: format!("{REMOVED_ICON} {REMOVED}"),
+                    style: FlowStyle::Risk,
+                    ..FlowSpan::default()
+                }
+            } else {
+                FlowSpan {
+                    text: format!("{left} change{}", if left == 1 { "" } else { "s" }),
+                    style: FlowStyle::Muted,
+                    ..FlowSpan::default()
+                }
+            }]],
+            ..FlowCardState::default()
+        }),
     }
 }
 

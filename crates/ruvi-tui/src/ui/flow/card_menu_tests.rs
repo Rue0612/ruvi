@@ -14,6 +14,7 @@ fn map(x: usize, y: usize) -> MapLayout {
     let card = MapBox {
         id: "a".to_owned(),
         title: "claude-6".to_owned(),
+        note: Vec::new(),
         body: Vec::new(),
         kind: MapBoxKind::Node(FlowNodeKind::Explain),
         x,

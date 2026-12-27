@@ -15,6 +15,10 @@
 )]
 mod sandbox_support;
 
+#[path = "../../test-support/needs.rs"]
+mod needs;
+
+use needs::Need;
 use std::net::{TcpListener, UdpSocket};
 use std::path::PathBuf;
 use std::process::Command;
@@ -135,6 +139,9 @@ fn run(launcher: SandboxLauncher, with_site: bool, script: &str) -> String {
 /// Also from a program the plugin starts, which inherits the proxy.
 #[test]
 fn only_a_listed_site_gets_through_the_filter() {
+    if !needs::available(&[Need::UnixSocket, Need::NestedSandbox]) {
+        return;
+    }
     let Some(launcher) = launcher() else { return };
     let script = format!(
         "import subprocess\n\
@@ -150,6 +157,9 @@ fn only_a_listed_site_gets_through_the_filter() {
 /// Why: a program that ignores the proxy must find no other way out.
 #[test]
 fn nothing_goes_around_the_filter() {
+    if !needs::available(&[Need::LocalTcp, Need::UnixSocket, Need::NestedSandbox]) {
+        return;
+    }
     let Some(launcher) = launcher() else { return };
     let tcp = TcpListener::bind("127.0.0.1:0").unwrap();
     let udp = UdpSocket::bind("127.0.0.1:0").unwrap();
@@ -179,6 +189,9 @@ fn nothing_goes_around_the_filter() {
 
 #[test]
 fn without_sites_there_is_no_proxy() {
+    if !needs::available(&[Need::NestedSandbox]) {
+        return;
+    }
     let Some(launcher) = launcher() else { return };
     let printed = run(launcher, false, "print(os.environ.get('HTTPS_PROXY'))");
     assert_eq!(printed.trim(), "None");

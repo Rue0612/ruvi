@@ -17,6 +17,7 @@ pub mod editor;
 pub mod extmarks;
 pub mod flow;
 pub mod foldtext;
+pub mod git_ignored;
 pub mod git_internals;
 pub mod git_signs;
 pub mod guess_indent;
@@ -52,3 +53,7 @@ pub mod tx;
 pub mod visible_text;
 pub mod watcher;
 pub mod window_mru;
+
+#[cfg(test)]
+#[path = "../../test-support/needs.rs"]
+mod needs;
