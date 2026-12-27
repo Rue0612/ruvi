@@ -7,11 +7,12 @@ use std::path::Path;
 
 use sha2::{Digest as _, Sha256};
 
-use crate::io::MAX_NORMAL_FILE_BYTES;
 use crate::sandbox::{LastLink, open_plain};
 
 /// Bytes read at a time while comparing a file.
 const CHUNK_BYTES: usize = 64 * 1024;
+/// The most of a file of any length that is read for its stamp.
+const MAX_READ_BYTES: u64 = 256 * 1024 * 1024;
 
 /// The bytes a path held at one moment. The date is left out on purpose: a
 /// file written again with the same text is no change.
@@ -36,15 +37,15 @@ impl DiskStamp {
         }
     }
 
-    /// What `path` holds now. `Unknown` when it can't be read, or is larger
-    /// than the files Ruvi loads whole.
+    /// What `path` holds now. `Unknown` when it can't be read, or is far
+    /// larger than what Ruvi edits.
     #[must_use]
     pub fn read(path: &Path) -> Self {
         match fs::metadata(path) {
             Err(e) if e.kind() == ErrorKind::NotFound => Self::Absent,
             Ok(_) => open_plain(path, LastLink::Follow)
                 .ok()
-                .and_then(|file| Self::hash(file, MAX_NORMAL_FILE_BYTES).ok())
+                .and_then(|file| Self::hash(file, MAX_READ_BYTES).ok())
                 .unwrap_or_default(),
             Err(_) => Self::Unknown,
         }

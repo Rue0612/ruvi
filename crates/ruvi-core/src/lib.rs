@@ -14,6 +14,7 @@ pub mod disk_base;
 pub mod disk_stamp;
 pub mod display_map;
 pub mod editor;
+mod editorconfig_glob;
 pub mod extmarks;
 pub mod flow;
 pub mod foldtext;

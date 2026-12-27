@@ -80,20 +80,24 @@ fn a_git_that_never_answers_is_ended() {
 }
 
 #[test]
-fn an_editorconfig_that_takes_too_long_to_match_counts_as_none() {
-    let deep = 200_000;
-    for section in [
-        format!("[{}b{}]", "{a,".repeat(deep), "}".repeat(deep)),
+fn no_pattern_of_an_editorconfig_takes_long() {
+    let deep = 100_000;
+    let nested = format!("[{}b{}]", "{a,".repeat(deep), "}".repeat(deep));
+    for sections in [
+        nested.clone(),
+        // `ec4rs` takes this space for one, and Rust's ASCII functions don't.
+        format!("\u{a0}{nested}"),
         format!("[b{}.rs]", "{a,aa}".repeat(40)),
-        format!("[b{}]", "**?".repeat(60)),
-        "[{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}]\n".repeat(20_000),
+        format!("[b{}]", "**?".repeat(100_000)),
+        format!("[{}]", "[\u{1}-\u{10ffff}]".repeat(50_000)),
+        "[{1..9}*]\n".repeat(50_000),
     ] {
         let dir = tempdir().unwrap();
-        let rules = format!("root = true\n{section}\n[*]\nindent_size = 3\n");
+        let rules = format!("root = true\n[*]\nindent_size = 3\n{sections}\ntab_width = 7\n");
         std::fs::write(dir.path().join(".editorconfig"), rules).unwrap();
-        let file = dir.path().join(format!("{}.rs", "a".repeat(60)));
+        let file = dir.path().join(format!("{}.rs", "a".repeat(200)));
         let options = in_time(move || resolve_editorconfig(&file)).unwrap();
-        assert_eq!(options.indent_size, None);
+        assert_eq!(options.indent_size, Some(3), "the other sections count");
     }
 }
 

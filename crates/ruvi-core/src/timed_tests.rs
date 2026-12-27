@@ -19,31 +19,36 @@ fn shell(script: &str) -> Command {
 /// Why: `git` can be a script that starts the real one.
 #[test]
 fn what_a_program_started_ends_with_it() {
-    let dir = tempfile::tempdir().unwrap();
-    let id = dir.path().join("id");
-    let script = format!("sleep 60 & echo $! > '{}'; wait", id.display());
-    let end = Instant::now() + Duration::from_secs(1);
-    assert!(run_until(shell(&script), 10, end).is_err());
-    let id = std::fs::read_to_string(id).unwrap();
-    let limit = Instant::now() + Duration::from_secs(10);
-    while runs(id.trim()) {
-        assert!(Instant::now() < limit, "it still runs");
-        std::thread::sleep(Duration::from_millis(10));
+    for then in ["wait", "exit 0"] {
+        let dir = tempfile::tempdir().unwrap();
+        let id = dir.path().join("id");
+        let script = format!("sleep 60 >&- & echo $! > '{}'; {then}", id.display());
+        let end = Instant::now() + Duration::from_secs(3);
+        let ended = run_until(shell(&script), 10, end);
+        assert_eq!(ended.is_ok(), then == "exit 0", "{then}: {ended:?}");
+        let id = std::fs::read_to_string(id).unwrap();
+        let limit = Instant::now() + Duration::from_secs(10);
+        while runs(id.trim()) {
+            assert!(Instant::now() < limit, "{then}: it still runs");
+            std::thread::sleep(Duration::from_millis(10));
+        }
     }
 }
 
+/// Why: what is left would keep the answer from ending.
 #[test]
 fn a_program_left_behind_does_not_hold_the_answer() {
-    let started = Instant::now();
-    let end = started + Duration::from_secs(1);
-    assert!(run_until(shell("sleep 30 & echo x"), 10, end).is_err());
-    assert!(started.elapsed() < Duration::from_secs(20));
+    let end = Instant::now() + Duration::from_secs(20);
+    let (status, said) = run_until(shell("sleep 60 & echo x"), 10, end).unwrap();
+    assert!(status.success());
+    assert_eq!(said, b"x\n");
+    assert!(Instant::now() < end);
 }
 
 #[test]
-fn a_program_can_not_fill_the_memory() {
+fn a_program_has_a_limit_of_memory() {
     let end = Instant::now() + Duration::from_secs(20);
-    let endless = shell("exec tail -c 3000000000 /dev/zero");
-    let (status, _) = run_until(endless, 1, end).unwrap();
-    assert!(!status.success());
+    // The limit comes right after the start. `ulimit` counts in KiB.
+    let (_, said) = run_until(shell("sleep 1; ulimit -d"), 100, end).unwrap();
+    assert_eq!(said, format!("{}\n", super::MOST_MEMORY / 1024).as_bytes());
 }

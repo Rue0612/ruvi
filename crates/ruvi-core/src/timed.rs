@@ -37,7 +37,8 @@ pub fn end_all() {
     let mut running = running();
     running.closed = true;
     for (_, mut child) in std::mem::take(&mut running.children) {
-        end(&mut child);
+        // Nobody asks any more.
+        let _ = end(&mut child);
     }
 }
 
@@ -111,16 +112,32 @@ fn limit_memory(child: &Child) {
     let _ = prlimit(Some(Pid::from_child(child)), Resource::Data, most);
 }
 
-/// Kills `child` and every program of its group, and waits for it.
-fn end(child: &mut Child) {
+/// Whether `child` has ended. It is not waited for yet, so that its number
+/// stays its own.
+#[cfg(unix)]
+fn has_ended(child: &Child) -> bool {
+    use rustix::process::{Pid, WaitId, WaitIdOptions, waitid};
+    let look = WaitIdOptions::EXITED | WaitIdOptions::NOHANG | WaitIdOptions::NOWAIT;
+    // It fails only when there is no such child.
+    !matches!(waitid(WaitId::Pid(Pid::from_child(child)), look), Ok(None))
+}
+
+#[cfg(not(unix))]
+fn has_ended(child: &mut Child) -> bool {
+    !matches!(child.try_wait(), Ok(None))
+}
+
+/// Kills every program of the group of `child` that still runs, and says how
+/// `child` ended.
+fn end(child: &mut Child) -> io::Result<ExitStatus> {
     #[cfg(unix)]
     let _ = rustix::process::kill_process_group(
         rustix::process::Pid::from_child(child),
         rustix::process::Signal::KILL,
     );
-    // Both fail only for one that has ended.
+    // It fails only for one that has ended.
     let _ = child.kill();
-    let _ = child.wait();
+    child.wait()
 }
 
 /// How the program `id` ended. At `deadline` it is killed.
@@ -129,14 +146,11 @@ fn wait_until(id: u32, deadline: Instant) -> io::Result<ExitStatus> {
         {
             let mut running = running();
             let child = running.children.get_mut(&id).ok_or_else(late)?;
-            let ended = child.try_wait();
-            let in_time = Instant::now() < deadline;
-            if !matches!(ended, Ok(None)) || !in_time {
-                let child = running.children.remove(&id);
-                if let (Ok(None) | Err(_), Some(mut child)) = (&ended, child) {
-                    end(&mut child);
-                }
-                return ended?.ok_or_else(late);
+            let ended = has_ended(child);
+            if ended || Instant::now() >= deadline {
+                let mut child = running.children.remove(&id).ok_or_else(late)?;
+                let status = end(&mut child)?;
+                return if ended { Ok(status) } else { Err(late()) };
             }
         }
         std::thread::sleep(PAUSE);
