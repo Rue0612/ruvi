@@ -240,6 +240,14 @@ impl Talk {
     }
 }
 
+/// How many processes of this machine have `mark` in their arguments.
+pub fn processes_with(mark: &str) -> usize {
+    let entries = std::fs::read_dir("/proc").expect("/proc").flatten();
+    let args = entries.filter_map(|entry| std::fs::read(entry.path().join("cmdline")).ok());
+    args.filter(|args| String::from_utf8_lossy(args).contains(mark))
+        .count()
+}
+
 /// Makes this process the service when its arguments say so, for a test named
 /// `probe`. What it does:
 ///
@@ -319,6 +327,15 @@ fn obey(said: &str, taker: &UnixStream) -> String {
                 Ok(None) => Ok("refused".to_owned()),
                 other => Ok(format!("{other:?}")),
             }
+        }
+        // Connections to Ruvi that say nothing.
+        "crowd" => {
+            let ruvi = std::env::var_os(SERVICES_ENV).expect("a way to Ruvi");
+            let crowd = (0..200).map(|_| UnixStream::connect(&ruvi));
+            crowd.collect::<Result<Vec<_>, _>>().map(|crowd| {
+                std::mem::forget(crowd);
+                "crowded".to_owned()
+            })
         }
         // Stops taking windows, as a service whose work ended does.
         "end" => taker

@@ -349,3 +349,29 @@ fn it_runs_what_it_builds_in_its_own_folder_only() {
         service.assert_blocked(launcher, "run", &[&shared, &project]);
     }
 }
+
+/// Why: a sandbox doesn't take away what is open already, and the terminal
+/// can leave a file open in all that it starts.
+#[test]
+fn it_does_not_run_with_a_file_that_somebody_left_open() {
+    if !can_run() {
+        return;
+    }
+    let service = Service::new();
+    let me = std::env::current_exe().unwrap();
+    for launcher in &launchers() {
+        let line = launcher
+            .service_command_line(&service.policy, &me)
+            .unwrap_or_else(|| launcher.command_line(&service.policy, &me));
+        let out = Command::new("/bin/sh")
+            .args(["-c", "exec 7<\"$0\"; exec \"$@\""])
+            .arg(service.home.join(".ssh/id_ed25519"))
+            .args(line)
+            .args([PROBE_TEST, "--exact", "--nocapture"])
+            .env(PROBE_ENV, "read:/proc/self/fd/7")
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success() && said.contains("file 7"), "{said}");
+    }
+}

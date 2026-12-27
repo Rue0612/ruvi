@@ -123,7 +123,9 @@ jobs:
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q meson pkg-config libcap-dev
-          sudo ./scripts/install-bubblewrap.sh /usr/local
+          # Not /usr/local: others can write to its bin on these runners,
+          # and Ruvi runs services only in a bubblewrap nobody can replace.
+          sudo ./scripts/install-bubblewrap.sh /usr
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           bwrap --version
       # One pass covers the whole workspace: with RUVI_VIM_ORACLE=1, the

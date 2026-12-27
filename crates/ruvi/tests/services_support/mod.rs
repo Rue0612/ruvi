@@ -22,6 +22,8 @@ const TICK: Duration = Duration::from_millis(5);
 pub struct User {
     pub tmp: TempDir,
     pub started: Vec<Child>,
+    /// The Ruvi that runs.
+    pub program: PathBuf,
 }
 
 impl User {
@@ -30,6 +32,7 @@ impl User {
         let user = available(&[Need::UnixSocket]).then(|| Self {
             tmp: tempfile::tempdir().unwrap(),
             started: Vec::new(),
+            program: RUVI.into(),
         })?;
         std::fs::create_dir(user.runtime()).unwrap();
         Some(user)
@@ -44,7 +47,7 @@ impl User {
     }
 
     pub fn command(&self) -> Command {
-        let mut command = Command::new(RUVI);
+        let mut command = Command::new(&self.program);
         command
             .arg(FLAG)
             .env_clear()
