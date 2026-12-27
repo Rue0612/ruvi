@@ -290,11 +290,7 @@ fn tab_open_real_git_worktree_requires_capability_and_rejects_spoof() {
     .unwrap_err();
     assert_eq!(err.code, PERMISSION_DENIED);
 
-    // Plugin with GitWrite or ProjectRead CAN open verified worktrees of `main_repo`.
-    assert!(can_access_worktrees(&[
-        Capability::Ui,
-        Capability::GitWrite
-    ]));
+    // Plugin with ProjectRead CAN open verified worktrees of `main_repo`.
     assert!(can_access_worktrees(&[
         Capability::Ui,
         Capability::ProjectRead
@@ -303,7 +299,7 @@ fn tab_open_real_git_worktree_requires_capability_and_rejects_spoof() {
         plugin: "agent",
         project_root: &main_repo,
         plugin_data_dir: &data_dir,
-        can_access_worktrees: can_access_worktrees(&[Capability::Ui, Capability::GitWrite]),
+        can_access_worktrees: can_access_worktrees(&[Capability::Ui, Capability::ProjectRead]),
     };
     let opened = open(
         &mut editor,
@@ -322,7 +318,7 @@ fn tab_open_real_git_worktree_requires_capability_and_rejects_spoof() {
         fs::canonicalize(&project_wt).unwrap()
     );
 
-    // Even with GitWrite, a worktree of a DIFFERENT repo is rejected.
+    // Even with ProjectRead, a worktree of a DIFFERENT repo is rejected.
     let err_other = open(
         &mut editor,
         &mut tabs,

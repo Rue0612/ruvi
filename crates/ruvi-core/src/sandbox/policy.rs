@@ -10,11 +10,10 @@ use thiserror::Error;
 use super::places::{Place, Places, ProjectRoot, Refused};
 use super::untrusted::{LastLink, open_plain};
 use super::{
-    DEVICE_READ_PATHS, DEVICE_WRITE_PATHS, EXECUTE_FLAG, HOME_TOOLCHAIN_DIRS, LISTEN_LOCAL_FLAG,
-    LOADER_DIRS, OwnFiles, PLACE_FLAG, PLUGIN_FLAG, PROC_SELF, PROGRAM_SEPARATOR, READ_FLAG,
-    REQUIRE_LANDLOCK_FLAG, SERVICE_FLAG, SITE_FILTER_FLAG, SYSTEM_EXEC_DIRS, SYSTEM_READ_DIRS,
-    WRITE_FLAG,
-    git::{self, GitDirs},
+    DEVICE_READ_PATHS, DEVICE_WRITE_PATHS, EXECUTE_FLAG, GIT_DIR, HOME_TOOLCHAIN_DIRS,
+    LISTEN_LOCAL_FLAG, LOADER_DIRS, OwnFiles, PLACE_FLAG, PLUGIN_FLAG, PROC_SELF,
+    PROGRAM_SEPARATOR, READ_FLAG, REQUIRE_LANDLOCK_FLAG, SERVICE_FLAG, SITE_FILTER_FLAG,
+    SYSTEM_EXEC_DIRS, SYSTEM_READ_DIRS, WRITE_FLAG, git::GitDirs,
 };
 use crate::plugin_api::Capability;
 
@@ -261,8 +260,7 @@ impl PluginSandbox<'_> {
             own: self.data_dir,
             data_dir: self.data_dir,
             root: self.root,
-            git: self.root.and_then(GitDirs::find),
-            reads_git: false,
+            git: None,
             granted: self.granted,
             own_files: self.own_files,
             program: self.program,
@@ -281,17 +279,15 @@ pub(super) struct Rules<'a> {
     pub read: Option<&'a Path>,
     /// Folders it may change. They are `data_dir` or in it.
     pub writable: &'a [&'a Path],
-    /// The writable folder where it may listen, and whose worktrees are its
-    /// own.
+    /// The writable folder where it may listen.
     pub own: &'a Path,
     /// The plugin's data directory.
     pub data_dir: &'a Path,
     pub root: Option<&'a ProjectRoot>,
-    /// The repository of `root`.
+    /// The repository of `root`, which `project-read` reads too, also when it
+    /// is outside, as a linked worktree's is. Only for one that was checked
+    /// like the project.
     pub git: Option<GitDirs>,
-    /// Whether `project-read` reads `git` too when it is outside `root`, as a
-    /// linked worktree's is. Only for one that was checked like the project.
-    pub reads_git: bool,
     pub granted: &'a [Capability],
     pub own_files: &'a OwnFiles,
     pub program: &'a Path,
@@ -314,9 +310,9 @@ impl Rules<'_> {
             policy.listen_local.push(self.own.to_path_buf());
         }
         if let Some(root) = self.root {
-            git::apply_project_rules(&mut policy, root, self.git.clone(), self.own, self.granted);
+            apply_project_rules(&mut policy, root, self.granted);
         }
-        if self.reads_git && has(Capability::ProjectRead) {
+        if has(Capability::ProjectRead) {
             let common = self.git.iter().map(|git| git.common.clone());
             policy.read.extend(common);
         }
@@ -363,6 +359,18 @@ impl Rules<'_> {
     }
 }
 
+/// Applies `project-read` and `project-write` for `project`, whose `.git` is
+/// never written.
+fn apply_project_rules(policy: &mut SandboxPolicy, project: &ProjectRoot, granted: &[Capability]) {
+    let root = project.path();
+    if granted.contains(&Capability::ProjectWrite) {
+        policy.write.push(root.to_path_buf());
+        policy.protected.push(root.join(GIT_DIR));
+    } else if granted.contains(&Capability::ProjectRead) {
+        policy.read.push(root.to_path_buf());
+    }
+}
+
 /// Finds the file behind every path of `policy` that isn't the system's.
 fn find_places(
     policy: &mut SandboxPolicy,
@@ -400,13 +408,7 @@ pub fn check_grant(
     own_files: &OwnFiles,
 ) -> Result<(), Refused> {
     let mut policy = SandboxPolicy::default();
-    git::apply_project_rules(
-        &mut policy,
-        root,
-        GitDirs::find(root),
-        data_dir,
-        &[capability],
-    );
+    apply_project_rules(&mut policy, root, &[capability]);
     let places = Places::new(Some(root), &[data_dir]);
     find_places(&mut policy, &places, data_dir, own_files)
 }

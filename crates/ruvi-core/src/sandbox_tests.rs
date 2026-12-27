@@ -95,29 +95,14 @@ fn report_lines() {
 }
 
 /// The user hears about a missing sandbox. Without bubblewrap they also
-/// hear what stays open: Unix sockets, UDP and (on old kernels) TCP, `.git` when it may write the project,
-/// and the other worktrees' admin files with `git-write`. With bubblewrap
+/// hear what stays open: Unix sockets, UDP and (on old kernels) TCP, and `.git` when it may write the project.
+/// With bubblewrap
 /// and Landlock nothing is left to say.
 #[test]
 fn report_warnings() {
     let closed = SandboxPolicy::default();
     let writes_project = SandboxPolicy {
         write: vec![PathBuf::from("/work/project")],
-        protected: vec![PathBuf::from("/work/project/.git")],
-        ..SandboxPolicy::default()
-    };
-    let writes_git = SandboxPolicy {
-        write: vec![PathBuf::from("/work/project/.git/worktrees")],
-        protected: vec![
-            PathBuf::from("/work/project/.git"),
-            PathBuf::from("/work/project/.git/worktrees/mine"),
-        ],
-        ..SandboxPolicy::default()
-    };
-    // `git-write` in a repository without other linked worktrees: Landlock
-    // alone keeps everything but the data directories read-only.
-    let writes_git_alone = SandboxPolicy {
-        write: vec![PathBuf::from("/work/project/.git/worktrees")],
         protected: vec![PathBuf::from("/work/project/.git")],
         ..SandboxPolicy::default()
     };
@@ -139,11 +124,7 @@ fn report_warnings() {
     assert!(text(new, &closed, false).contains("Unix sockets"));
     assert!(text(new, &writes_project, false).contains(".git"));
     assert!(!text(new, &closed, false).contains(".git"));
-    let git_warn = text(new, &writes_git, false);
-    assert!(git_warn.contains(".git/worktrees"), "{git_warn}");
-    assert!(git_warn.contains("Landlock"), "{git_warn}");
-    assert!(!text(new, &writes_git_alone, false).contains(".git"));
-    for policy in [&closed, &writes_project, &writes_git] {
+    for policy in [&closed, &writes_project] {
         assert_eq!(old.warning(policy, true), None);
         assert_eq!(new.warning(policy, true), None);
     }

@@ -11,7 +11,7 @@ Accepted, 2026-12-27. Adds to 0009.
 - **Same file at the end:** the policy says which file each path is (device and inode). `ruvi --sandbox-exec` compares it with what it opens for Landlock, and with what bubblewrap mounted. It runs nothing when one differs, or when it gets a path without that, other than the fixed system paths.
 - **Ruvi's own files** are all it keeps in its data and state folders, except the plugins' data directories, so a new folder is protected without being listed.
 - **These files,** the running `ruvi` and every link that leads to them are checked against every path a plugin may change, on every start, and not only against the project.
-- **A grant that can't be kept is not given:** the plugin starts without `git-write`, or with `project-read` in place of `project-write`, and the user is told why.
+- **A grant that can't be kept is not given:** the plugin starts with `project-read` in place of `project-write`, and the user is told why.
 
 **Why:** a path is only a name, and what it leads to can change between two starts, or between the check and the use. The open file can't.
 

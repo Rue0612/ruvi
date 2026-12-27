@@ -230,11 +230,7 @@ fn keep_in_project(
     own_files: &OwnFiles,
 ) -> Vec<String> {
     let Some(root) = root else { return Vec::new() };
-    let on_project = [
-        Capability::GitWrite,
-        Capability::ProjectWrite,
-        Capability::ProjectRead,
-    ];
+    let on_project = [Capability::ProjectWrite, Capability::ProjectRead];
     if root.chosen_by_plugin() {
         let before = grants.granted.len();
         grants.granted.retain(|cap| !on_project.contains(cap));

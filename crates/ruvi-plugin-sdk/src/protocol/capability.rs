@@ -3,7 +3,8 @@
 use std::fmt;
 use std::str::FromStr;
 
-use serde::{Deserialize, Serialize};
+use serde::de::Error as _;
+use serde::{Deserialize, Deserializer, Serialize};
 
 /// Version of the plugin protocol this Ruvi speaks.
 ///
@@ -12,11 +13,14 @@ use serde::{Deserialize, Serialize};
 /// a plugin written for another version.
 pub const PROTOCOL_VERSION: u32 = 1;
 
+/// The capabilities that older versions had.
+const REMOVED: [&str; 1] = ["git-write"];
+
 /// A permission a plugin can ask for.
 ///
 /// Serialized in kebab-case (`"editor-read"`), which is also how it is written
 /// in `ruvi-plugin.toml` and in `allow = [...]` in `config.toml`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Capability {
     /// Open floating windows and panels, show messages, and add commands and
@@ -43,16 +47,13 @@ pub enum Capability {
     /// Listen on a local Unix socket in the plugin's own data directory
     /// (enforced by the sandbox).
     ListenLocal,
-    /// Create worktrees and commits in the project's `.git` directory
-    /// (hooks and config stay protected under bubblewrap).
-    GitWrite,
     /// Propose file edits for the user to review and accept or reject.
     Review,
 }
 
 impl Capability {
     /// Every capability, in documentation order.
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 12] = [
         Self::Ui,
         Self::EditorRead,
         Self::HelpRead,
@@ -64,9 +65,19 @@ impl Capability {
         Self::ProjectWrite,
         Self::Exec,
         Self::ListenLocal,
-        Self::GitWrite,
         Self::Review,
     ];
+
+    /// The names of [`Self::ALL`], in the same order.
+    const NAMES: [&str; Self::ALL.len()] = {
+        let mut names = [""; Self::ALL.len()];
+        let mut i = 0;
+        while i < names.len() {
+            names[i] = Self::ALL[i].name();
+            i += 1;
+        }
+        names
+    };
 
     /// The name used in TOML and JSON (`"editor-read"`).
     #[must_use]
@@ -83,7 +94,6 @@ impl Capability {
             Self::ProjectWrite => "project-write",
             Self::Exec => "exec",
             Self::ListenLocal => "listen-local",
-            Self::GitWrite => "git-write",
             Self::Review => "review",
         }
     }
@@ -104,7 +114,6 @@ impl Capability {
             Self::ProjectWrite => "create and change files in the project",
             Self::Exec => "start other programs",
             Self::ListenLocal => "listen on a local Unix socket in its data directory",
-            Self::GitWrite => "create worktrees and commits in the project's git repository",
             Self::Review => "propose file edits for you to review and accept or reject",
         }
     }
@@ -122,7 +131,15 @@ pub struct UnknownCapability(pub String);
 
 impl fmt::Display for UnknownCapability {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "unknown capability `{}`", self.0)
+        let name = &self.0;
+        if REMOVED.contains(&name.as_str()) {
+            return write!(
+                f,
+                "`{name}` no longer exists. Take it out of the list, and use a newer \
+                 version of a plugin that asks for it (`:help plugin-sandbox`)"
+            );
+        }
+        write!(f, "unknown capability `{name}`")
     }
 }
 
@@ -136,6 +153,19 @@ impl FromStr for Capability {
             .into_iter()
             .find(|c| c.name() == s)
             .ok_or_else(|| UnknownCapability(s.to_owned()))
+    }
+}
+
+impl<'de> Deserialize<'de> for Capability {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let name = String::deserialize(deserializer)?;
+        name.parse().map_err(|unknown: UnknownCapability| {
+            if REMOVED.contains(&name.as_str()) {
+                D::Error::custom(unknown)
+            } else {
+                D::Error::unknown_variant(&name, &Self::NAMES)
+            }
+        })
     }
 }
 
