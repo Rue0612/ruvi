@@ -110,23 +110,32 @@ Theme keys: `todo_fix_fg`, `todo_todo_fg`, `todo_hack_fg`, `todo_warn_fg`, `todo
 
 In a chat that takes them, such as an agent's, you can send images with your message (PNG, JPEG, GIF or WebP, checked by content; not SVG).
 
-- `<C-v>` pastes the copied image, such as a screenshot. The text gets `[image 1]`; delete it to drop the image.
+- `<C-v>` pastes the copied image, such as a screenshot (PNG, JPEG, GIF or WebP). The text gets `[image 1]`; delete it to drop the image.
 - A file path in the text (`/home/you/shot.png`, `~/shot.png` or `file://…`) goes as an image too.
 
 An agent's image shows as a card in the chat: its name, format, size in pixels and in bytes. `<CR>` or a click opens it in your viewer.
 
-Under the text, one line for each image says what will be sent. Up to 8 go with one message.
+Under the text, one line for each image says what will be sent. Up to 8 go with one message. If an image is skipped — for example because it exceeds `max_bytes`, uses an unsupported format such as SVG, has a mismatched extension, or goes past the 8-image limit — a warning line appears under the input explaining why.
 
 ```toml
 [images]
 paste_key = "<C-v>"
-# Writes the copied image as PNG. `wl-paste` on Wayland, `xclip` otherwise.
+# Writes the copied image (PNG, JPEG, GIF or WebP) to stdout.
+# Defaults: built-in `osascript` on macOS, `wl-paste` on Wayland, `xclip` on X11.
+# Set `paste = []` to turn image pasting off.
 paste = ["wl-paste", "--type", "image/png"]
 open = ["xdg-open", "{path}"]
 max_bytes = 5242880
 ```
 
-Ruvi installs neither program: get `wl-clipboard` or `xclip` from your system's package manager. A pasted image is kept in a private folder that goes when Ruvi closes.
+On macOS, image pasting works out of the box using the built-in `osascript` command. If you prefer [`pngpaste`](https://github.com/jcsalterego/pngpaste) on macOS, override `paste`:
+
+```toml
+[images]
+paste = ["pngpaste", "-"]
+```
+
+On Linux, Ruvi installs neither clipboard tool: get `wl-clipboard` or `xclip` from your system's package manager. A pasted image is kept in a private folder that goes when Ruvi closes.
 
 ## External terminal
 

@@ -29,6 +29,8 @@ pub struct DockedInputView<'a> {
     pub focused: bool,
     /// Lines under the text, such as the images it carries.
     pub notes: &'a [String],
+    /// Warning lines under the notes, such as skipped image attachments.
+    pub warnings: &'a [String],
 }
 
 /// Display width of the prompt, leaving at least one column for text.
@@ -44,10 +46,11 @@ pub fn docked_input_rows(view: &DockedInputView<'_>, width: u16) -> u16 {
     let prompt = sanitize_text(view.prompt);
     let text_width = width.saturating_sub(prompt_width(&prompt, width)).max(1);
     let rows = view.input.layout(usize::from(text_width)).rows.len();
+    let extra = view.notes.len().saturating_add(view.warnings.len());
     u16::try_from(rows)
         .unwrap_or(u16::MAX)
         .clamp(1, INPUT_MAX_ROWS)
-        .saturating_add(u16::try_from(view.notes.len()).unwrap_or(u16::MAX))
+        .saturating_add(u16::try_from(extra).unwrap_or(u16::MAX))
 }
 
 /// Writes `text` from `(row, col)` up to column `end`, invisible characters
@@ -109,12 +112,22 @@ pub fn render_docked_input(
         (theme.plugin_fg(PluginRole::Accent), bg),
         theme,
     );
-    let notes = u16::try_from(view.notes.len()).unwrap_or(u16::MAX);
-    let height = area.height.saturating_sub(notes).max(1);
-    for (row, note) in (area.row + height..area.row + area.height).zip(view.notes) {
-        let colors = (theme.plugin_fg(PluginRole::Muted), bg);
-        let note = sanitize_text(note);
-        let _ = put(grid, (row, text_col), end, &note, colors, theme);
+    let extra =
+        u16::try_from(view.notes.len().saturating_add(view.warnings.len())).unwrap_or(u16::MAX);
+    let height = area.height.saturating_sub(extra).max(1);
+    let note_lines = view
+        .notes
+        .iter()
+        .map(|line| (line.as_str(), PluginRole::Muted))
+        .chain(
+            view.warnings
+                .iter()
+                .map(|line| (line.as_str(), PluginRole::Warn)),
+        );
+    for (row, (line, role)) in (area.row + height..area.row + area.height).zip(note_lines) {
+        let colors = (theme.plugin_fg(role), bg);
+        let line = sanitize_text(line);
+        let _ = put(grid, (row, text_col), end, &line, colors, theme);
     }
     let layout = view.input.layout(usize::from(end - text_col));
     let text = view.input.text();

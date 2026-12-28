@@ -3,10 +3,10 @@
 
 use std::path::{Path, PathBuf};
 
-use super::info::{self, Info};
+use super::info::{self, Info, InspectError, shown_size};
 
 /// Most images one message takes.
-const MAX_IMAGES: usize = 8;
+pub const MAX_IMAGES: usize = 8;
 const FILE_SCHEME: &str = "file://";
 const QUOTES: [char; 2] = ['\'', '"'];
 
@@ -18,6 +18,7 @@ pub struct Attachments {
     pasted: Vec<PathBuf>,
     found: Vec<PathBuf>,
     notes: Vec<String>,
+    warnings: Vec<String>,
 }
 
 impl Attachments {
@@ -27,27 +28,49 @@ impl Attachments {
         mark(self.pasted.len())
     }
 
+    /// Whether the box already carries [`MAX_IMAGES`] attachments.
+    #[must_use]
+    pub fn is_full(&self) -> bool {
+        self.found.len() >= MAX_IMAGES
+    }
+
     /// Looks again at which images `text` carries.
     pub fn refresh(&mut self, text: &str, home: Option<&Path>, max_bytes: u64) {
         self.found.clear();
         self.notes.clear();
+        self.warnings.clear();
         let marked = self.pasted.iter().enumerate().filter_map(|(i, path)| {
             let label = format!("image {}", i + 1);
-            text.contains(&mark(i + 1)).then(|| (label, path.clone()))
+            text.contains(&mark(i + 1))
+                .then(|| (label, path.clone(), true))
         });
         let named = named_paths(text, home).map(|path| {
             let name = path.file_name().unwrap_or_default();
-            (name.to_string_lossy().into_owned(), path)
+            (name.to_string_lossy().into_owned(), path, false)
         });
-        for (label, path) in marked.chain(named).collect::<Vec<_>>() {
-            if self.found.len() == MAX_IMAGES || self.found.contains(&path) {
+        let mut seen = Vec::new();
+        for (label, path, is_marked) in marked.chain(named).collect::<Vec<_>>() {
+            if seen.contains(&path) {
                 continue;
             }
-            let Some(found) = info::inspect(&path, max_bytes) else {
-                continue;
-            };
-            self.note(&label, &found);
-            self.found.push(path);
+            seen.push(path.clone());
+            match info::inspect(&path, max_bytes) {
+                Ok(found) => {
+                    if self.found.len() >= MAX_IMAGES {
+                        self.warnings.push(format!(
+                            "{label} · skipped: at most {MAX_IMAGES} images per message"
+                        ));
+                        continue;
+                    }
+                    self.note(&label, &found);
+                    self.found.push(path);
+                }
+                Err(err) => {
+                    if let Some(reason) = warning_reason(&path, err, is_marked) {
+                        self.warnings.push(format!("{label} · skipped: {reason}"));
+                    }
+                }
+            }
         }
     }
 
@@ -61,11 +84,48 @@ impl Attachments {
         &self.notes
     }
 
+    /// One warning line for each skipped image, shown under the notes.
+    #[must_use]
+    pub fn warnings(&self) -> &[String] {
+        &self.warnings
+    }
+
     /// The files to send, leaving the box without any.
     pub fn take(&mut self) -> Vec<String> {
         self.notes.clear();
+        self.warnings.clear();
         let found = std::mem::take(&mut self.found);
         found.iter().map(|p| p.display().to_string()).collect()
+    }
+}
+
+fn warning_reason(path: &Path, err: InspectError, is_marked: bool) -> Option<String> {
+    let image_ext = info::has_image_extension(path);
+    match err {
+        InspectError::NotFound => is_marked.then(|| "file could not be read".to_owned()),
+        InspectError::Unreadable => {
+            (is_marked || image_ext).then(|| "file could not be read".to_owned())
+        }
+        InspectError::TooLarge { bytes, max_bytes } => (is_marked || image_ext).then(|| {
+            format!(
+                "too large ({} > {})",
+                shown_size(bytes),
+                shown_size(max_bytes)
+            )
+        }),
+        InspectError::ExtensionMismatch { kind } => Some(format!(
+            "{} image does not match file extension",
+            kind.name()
+        )),
+        InspectError::UnsupportedFormat => {
+            if info::is_svg_extension(path) {
+                Some("SVG is not supported".to_owned())
+            } else if is_marked || image_ext {
+                Some("unsupported image format (PNG, JPEG, GIF or WebP only)".to_owned())
+            } else {
+                None
+            }
+        }
     }
 }
 

@@ -4,12 +4,14 @@ use ruvi_core::layout::Rect;
 use ruvi_core::text_input::TextInput;
 
 use super::{DockedInputView, INPUT_MAX_ROWS, docked_input_rows, render_docked_input};
+use crate::ui::PluginRole;
 use crate::ui::grid::CellGrid;
 use crate::ui::render::UiTheme;
 
 fn view<'a>(input: &'a TextInput, prompt: &'a str) -> DockedInputView<'a> {
     DockedInputView {
         notes: &[],
+        warnings: &[],
         prompt,
         placeholder: "Ask",
         input,
@@ -82,4 +84,45 @@ fn invisible_characters_show_their_code() {
     let (rows, cursor) = draw(&typed("a\u{200B}b"), "> ", 20);
     assert_eq!(rows[0], "> a<U+200B>b");
     assert_eq!(cursor, Some((0, 12)));
+}
+
+#[test]
+fn notes_and_warnings_render_below_input_with_distinct_roles() {
+    let input = typed("[image 1] /tmp/diagram.svg");
+    let notes = vec!["image 1 · PNG · 1280×720 · 84 KB".to_owned()];
+    let warnings = vec!["diagram.svg · skipped: SVG is not supported".to_owned()];
+    let v = DockedInputView {
+        prompt: "> ",
+        placeholder: "Ask",
+        input: &input,
+        focused: true,
+        notes: &notes,
+        warnings: &warnings,
+    };
+    let width = 60;
+    let height = docked_input_rows(&v, width);
+    assert_eq!(height, 3);
+    let mut grid = CellGrid::new(width, height);
+    let area = Rect {
+        row: 0,
+        col: 0,
+        width,
+        height,
+    };
+    let theme = UiTheme::default();
+    let _ = render_docked_input(&v, area, &mut grid, &theme);
+    assert_eq!(grid.row_text(0), "> [image 1] /tmp/diagram.svg");
+    assert_eq!(grid.row_text(1), "  image 1 · PNG · 1280×720 · 84 KB");
+    assert_eq!(
+        grid.row_text(2),
+        "  diagram.svg · skipped: SVG is not supported"
+    );
+    assert_eq!(
+        grid.get(1, 2).unwrap().fg,
+        theme.plugin_fg(PluginRole::Muted)
+    );
+    assert_eq!(
+        grid.get(2, 2).unwrap().fg,
+        theme.plugin_fg(PluginRole::Warn)
+    );
 }

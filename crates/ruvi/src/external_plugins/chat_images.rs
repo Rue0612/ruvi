@@ -21,7 +21,7 @@ pub(super) fn card(path: &str, options: &ImagesConfig) -> (String, Option<PathBu
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     let found = path
         .is_absolute()
-        .then(|| info::inspect(path, options.max_bytes))
+        .then(|| info::inspect(path, options.max_bytes).ok())
         .flatten();
     match found {
         Some(found) => {
@@ -36,7 +36,7 @@ pub(super) fn card(path: &str, options: &ImagesConfig) -> (String, Option<PathBu
 /// not.
 pub(super) fn open(path: &Path, options: &ImagesConfig) -> Option<String> {
     // Looked at again: the file may have changed since the card was drawn.
-    if info::inspect(path, options.max_bytes).is_none() {
+    if info::inspect(path, options.max_bytes).is_err() {
         return Some(format!("WARN {NOT_AN_IMAGE}"));
     }
     let filled = (PATH_PLACEHOLDER, &*path.to_string_lossy());

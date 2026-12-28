@@ -150,6 +150,13 @@ impl Docked {
         let Some(images) = input.images.as_mut() else {
             return;
         };
+        if images.is_full() {
+            self.notice = Some(format!(
+                "WARN image: at most {} images per message",
+                crate::images::attach::MAX_IMAGES
+            ));
+            return;
+        }
         let options = &self.image_options;
         match self.pasted.save(&options.paste, options.max_bytes) {
             Ok(path) => input.text.insert(&images.add_pasted(path)),

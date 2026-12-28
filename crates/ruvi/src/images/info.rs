@@ -1,6 +1,6 @@
 //! What an image file is, read from its bytes and never from its name alone.
 
-use std::io::Read as _;
+use std::io::{self, Read as _};
 use std::path::Path;
 
 use ruvi_core::sandbox::{LastLink, open_plain};
@@ -8,6 +8,10 @@ use ruvi_core::sandbox::{LastLink, open_plain};
 /// Bytes read to find the size: a JPEG may carry a large profile before it.
 const HEADER_BYTES: u64 = 256 * 1024;
 const PNG_MAGIC: &[u8] = b"\x89PNG\r\n\x1a\n";
+const SUPPORTED_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "gif", "webp"];
+const UNSUPPORTED_IMAGE_EXTENSIONS: &[&str] = &[
+    "svg", "bmp", "ico", "tif", "tiff", "heic", "heif", "avif", "jxl", "psd", "tga",
+];
 
 /// The formats Ruvi takes. SVG is left out: it can carry scripts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -19,12 +23,25 @@ pub enum Kind {
 }
 
 impl Kind {
-    const fn name(self) -> &'static str {
+    /// Human-readable format name.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
         match self {
             Self::Png => "PNG",
             Self::Jpeg => "JPEG",
             Self::Gif => "GIF",
             Self::Webp => "WebP",
+        }
+    }
+
+    /// Canonical file extension for this format.
+    #[must_use]
+    pub const fn extension(self) -> &'static str {
+        match self {
+            Self::Png => "png",
+            Self::Jpeg => "jpg",
+            Self::Gif => "gif",
+            Self::Webp => "webp",
         }
     }
 
@@ -42,6 +59,41 @@ impl Kind {
         };
         names.iter().any(|n| extension.eq_ignore_ascii_case(n))
     }
+}
+
+/// Why a file could not be attached as an image.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InspectError {
+    /// No file exists at the path.
+    NotFound,
+    /// The path could not be opened or read as a regular file.
+    Unreadable,
+    /// The file exceeds the configured `[images] max_bytes` limit.
+    TooLarge { bytes: u64, max_bytes: u64 },
+    /// The file's bytes are not a supported image format (PNG, JPEG, GIF, or WebP).
+    UnsupportedFormat,
+    /// The file's bytes are a supported image, but its extension does not match.
+    ExtensionMismatch { kind: Kind },
+}
+
+/// Whether `path` has a known image file extension (supported or unsupported).
+#[must_use]
+pub fn has_image_extension(path: &Path) -> bool {
+    let Some(ext) = path.extension().and_then(|e| e.to_str()) else {
+        return false;
+    };
+    SUPPORTED_EXTENSIONS
+        .iter()
+        .chain(UNSUPPORTED_IMAGE_EXTENSIONS)
+        .any(|known| ext.eq_ignore_ascii_case(known))
+}
+
+/// Whether `path` has an `.svg` extension.
+#[must_use]
+pub fn is_svg_extension(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("svg"))
 }
 
 /// One image on disk.
@@ -67,7 +119,7 @@ impl Info {
     }
 }
 
-fn shown_size(bytes: u64) -> String {
+pub(crate) fn shown_size(bytes: u64) -> String {
     const KB: u64 = 1024;
     const MB: u64 = KB * KB;
     if bytes < MB {
@@ -79,23 +131,39 @@ fn shown_size(bytes: u64) -> String {
 
 /// The image at `path`, when it is a regular file of at most `max_bytes`
 /// whose bytes and name say the same format.
-#[must_use]
-pub fn inspect(path: &Path, max_bytes: u64) -> Option<Info> {
-    let file = open_plain(path, LastLink::Follow).ok()?;
-    let meta = file.metadata().ok()?;
+///
+/// # Errors
+///
+/// Returns [`InspectError`] describing why `path` was not accepted.
+pub fn inspect(path: &Path, max_bytes: u64) -> Result<Info, InspectError> {
+    let file = open_plain(path, LastLink::Follow).map_err(|err| {
+        if err.kind() == io::ErrorKind::NotFound {
+            InspectError::NotFound
+        } else {
+            InspectError::Unreadable
+        }
+    })?;
+    let meta = file.metadata().map_err(|_| InspectError::Unreadable)?;
     if meta.len() > max_bytes {
-        return None;
+        return Err(InspectError::TooLarge {
+            bytes: meta.len(),
+            max_bytes,
+        });
     }
     let mut head = Vec::new();
-    file.take(HEADER_BYTES).read_to_end(&mut head).ok()?;
-    let (kind, width, height) = parse(&head)?;
-    let info = Info {
+    file.take(HEADER_BYTES)
+        .read_to_end(&mut head)
+        .map_err(|_| InspectError::Unreadable)?;
+    let (kind, width, height) = parse(&head).ok_or(InspectError::UnsupportedFormat)?;
+    if !kind.is_named(path) {
+        return Err(InspectError::ExtensionMismatch { kind });
+    }
+    Ok(Info {
         kind,
         width,
         height,
         bytes: meta.len(),
-    };
-    kind.is_named(path).then_some(info)
+    })
 }
 
 /// The format and size that the first bytes of a file declare.

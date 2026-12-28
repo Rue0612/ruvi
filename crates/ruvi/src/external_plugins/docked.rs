@@ -59,6 +59,7 @@ impl DockedInput {
             input: &self.text,
             focused: self.focused,
             notes: self.images.as_ref().map_or(&[], Attachments::notes),
+            warnings: self.images.as_ref().map_or(&[], Attachments::warnings),
         }
     }
 }

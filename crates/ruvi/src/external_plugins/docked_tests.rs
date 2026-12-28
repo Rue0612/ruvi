@@ -364,3 +364,42 @@ fn a_box_with_images_sends_what_was_pasted() {
     );
     assert_eq!(rig.docked.notice, None);
 }
+
+#[test]
+fn pasting_a_ninth_image_sets_warning_notice_without_inserting_token() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("copied");
+    let mut png = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec();
+    png.extend_from_slice(&[0, 0, 0, 2, 0, 0, 0, 3]);
+    std::fs::write(&source, png).unwrap();
+    let mut rig = rig(dir.path());
+    rig.docked.image_options.paste = vec!["cat".into(), source.display().to_string()];
+    let params = UiInputOpenParams {
+        images: true,
+        tab: ruvi_protocols::plugin::TabRef(rig.tab.0),
+        prompt: None,
+        placeholder: None,
+        keys: Vec::new(),
+    };
+    rig.docked.open(PLUGIN, params, &rig.tabs).unwrap();
+    let paste = KeyPress::new(KeyCode::Char('v'), KeyModifiers::CTRL);
+    for _ in 0..crate::images::attach::MAX_IMAGES {
+        assert!(
+            rig.docked
+                .key(paste, &mut rig.editor, true, &mut Vec::new())
+        );
+    }
+    assert_eq!(rig.docked.notice, None);
+
+    // The 9th paste must be rejected before inserting `[image 9]`.
+    assert!(
+        rig.docked
+            .key(paste, &mut rig.editor, true, &mut Vec::new())
+    );
+    let text = rig.docked.inputs[&rig.tab].text.text();
+    assert!(!text.contains("[image 9]"), "unexpected token in: {text}");
+    assert!(text.contains("[image 8]"));
+    let notice = rig.docked.notice.as_deref().unwrap_or("");
+    assert!(notice.contains("WARN"), "expected warning notice: {notice}");
+    assert!(notice.contains('8'), "expected limit in notice: {notice}");
+}
