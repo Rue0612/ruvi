@@ -10,8 +10,8 @@ use serde_json::Value;
 use tokio::sync::{mpsc as async_mpsc, oneshot};
 
 use super::actor::{Msg, actor_main};
+use super::launch::Launch;
 use super::options::HostOptions;
-use super::session::Launch;
 use crate::jsonrpc::ResponseError;
 use crate::plugin::{Capability, CommandArg, CommandCompleteParams, CommandRunParams};
 
@@ -459,7 +459,7 @@ impl PluginHost {
             if wait.recv_timeout(limit).is_ok() {
                 let _ = thread.join();
             } else {
-                tracing::warn!(target: "ruvi::plugin", "plugins did not stop in time");
+                log::warn!(target: "ruvi::plugin", "plugins did not stop in time");
             }
         }
     }

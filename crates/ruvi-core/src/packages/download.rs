@@ -159,7 +159,7 @@ pub(super) fn verify_sha256(file: &Path, expected: &str) -> Result<(), String> {
 pub(super) fn make_executable(path: &Path) -> std::io::Result<()> {
     use std::os::unix::fs::PermissionsExt;
     let mut perms = std::fs::metadata(path)?.permissions();
-    perms.set_mode(perms.mode() | 0o755);
+    perms.set_mode((perms.mode() & !0o022) | 0o755);
     std::fs::set_permissions(path, perms)
 }
 

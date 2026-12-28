@@ -32,7 +32,8 @@ use crate::site::Site;
 
 #[path = "plugin_config.rs"]
 mod project_config;
-pub use project_config::{PluginProjectOverride, ResolvedPluginSpec};
+pub(super) use project_config::expand_tilde;
+pub use project_config::{PluginProjectOverride, ResolvedPluginSpec, ServiceTable};
 #[path = "plugin_release.rs"]
 pub mod release;
 pub use release::{InstalledBinary, ReleaseTag};
@@ -79,6 +80,11 @@ pub struct PluginSpec {
     /// (`:help plugin-env`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub env: Vec<String>,
+    /// Lets the plugin's service run, with what it is given
+    /// (`[plugin.<name>.service]`, `:help plugin-service`). Without it the
+    /// service never starts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub service: Option<ServiceSpec>,
     /// Lets the plugin run where Ruvi cannot sandbox it: macOS, native
     /// Windows, and Linux with neither Landlock nor bubblewrap. It does not
     /// start there without this. `false` by default (decision 0006, `:help
@@ -93,6 +99,27 @@ pub struct PluginSpec {
     /// (`[[plugin.<name>.projects]]`, decision 0013).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub projects: Vec<PluginProjectOverride>,
+}
+
+/// `[plugin.<name>.service]`: what the user gives the plugin's service. It is
+/// apart from what the plugin itself gets: neither has the other's.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct ServiceSpec {
+    /// Capabilities the service gets, among
+    /// [`services::SERVICE_CAPABILITIES`] and only those that its
+    /// `ruvi-plugin.toml` requests.
+    #[serde(default)]
+    pub allow: Vec<Capability>,
+}
+
+impl ServiceSpec {
+    fn validate(&self, plugin: &str, table: &str) -> Result<(), PackageError> {
+        services::check_capabilities(&self.allow).map_err(|e| PackageError::Plugin {
+            name: plugin.to_owned(),
+            message: format!("{table}.allow: {e}"),
+        })
+    }
 }
 
 /// What an installed plugin records about itself.
@@ -160,6 +187,9 @@ impl PluginSpec {
             return Err(bad(&format!(
                 "env: `{name}` is not a variable name (ASCII letters, digits and `_`, not starting with a digit)"
             )));
+        }
+        if let Some(service) = &self.service {
+            service.validate(&self.name, "service")?;
         }
         for project in &self.projects {
             project.validate(&self.name)?;

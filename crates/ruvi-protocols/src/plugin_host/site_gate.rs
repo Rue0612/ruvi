@@ -7,7 +7,8 @@ use std::path::{Path, PathBuf};
 use ruvi_core::sandbox::{ProjectRoot, Unsandboxed, refuse_sites};
 use tempfile::TempDir;
 
-use super::session::{DATA_DIR_MODE, Launch, StartError};
+use super::launch::Launch;
+use super::session::{DATA_DIR_MODE, StartError};
 use crate::site_filter::SiteFilter;
 
 /// Where the user's private sockets live, when the system has such a place.

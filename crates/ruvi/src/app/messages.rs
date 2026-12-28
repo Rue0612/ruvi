@@ -54,6 +54,11 @@ pub(crate) fn key(
     let top = editor.message_pager().top_for(&message);
     let action = match layout.view(top, screen_rows).prompt {
         MessagePrompt::None => return PromptOutcome::NoPrompt,
+        // A first `<leader>` starts a shortcut: were it used up, the letters
+        // after it would edit the file. After paging it only closes.
+        MessagePrompt::HitEnter if top == 0 && key == modal.registry().leaders().leader => {
+            PromptKey::DismissAndRun
+        }
         MessagePrompt::HitEnter => hit_enter_key(key),
         MessagePrompt::More => more_key(key),
     };
@@ -78,7 +83,7 @@ pub(crate) fn key(
 }
 
 /// `<CR>`, `<Space>`, `<Esc>` and `<C-c>` close the message; any other key
-/// closes it and runs as a command.
+/// closes it and runs as a command. [`key`] runs `<leader>` too.
 fn hit_enter_key(key: KeyPress) -> PromptKey {
     let mods = key.modifiers;
     match key.code {
@@ -125,10 +130,10 @@ pub(crate) struct StartupEnv {
     pub(crate) theme_warning: Option<String>,
 }
 
-/// Resolves XDG paths, tracing, config, theme, and trusted roots at startup.
+/// Resolves XDG paths, logging, config, theme, and trusted roots at startup.
 pub(crate) fn load_startup_env() -> StartupEnv {
     if let Ok(paths) = XdgPaths::resolve() {
-        let _ = init_tracing(&paths);
+        let _ = init_logging(&paths);
         let (config, config_problems) = RuviConfig::load_reporting_all(&paths);
         let (ui_theme, theme_warning) = load_theme_or_default(
             &config.theme,

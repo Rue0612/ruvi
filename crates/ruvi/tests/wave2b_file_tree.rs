@@ -1,12 +1,6 @@
 #![forbid(unsafe_code)]
 //! Integration tests for `T2.6` floating rounded File Tree explorer (`crates/ruvi/src/features/file_tree.rs`).
 
-#[cfg(target_os = "linux")]
-#[path = "../../test-support/needs.rs"]
-mod needs;
-
-#[cfg(target_os = "linux")]
-use needs::Need;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -490,9 +484,6 @@ fn delete_uses_mock_trash_backend_and_handles_cancel_and_errors() {
 #[cfg(target_os = "linux")]
 #[test]
 fn os_trash_backend_deletes_into_isolated_xdg_trash() {
-    if !needs::available(&[Need::MountList]) {
-        return;
-    }
     if let (Some(target), Some(xdg)) = (
         std::env::var_os("RUVI_OS_TRASH_TARGET"),
         std::env::var_os("RUVI_OS_TRASH_XDG"),

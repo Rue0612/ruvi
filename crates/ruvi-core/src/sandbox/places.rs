@@ -14,7 +14,12 @@ use std::sync::Arc;
 
 use thiserror::Error;
 
-use super::way::{Way, follow};
+use super::own_files::OwnFiles;
+use super::way::{follow, on_disk};
+use crate::no_links;
+
+#[cfg(target_os = "linux")]
+mod opened;
 
 /// How a [`Place`] where nothing exists is written in the arguments.
 const ABSENT: &str = "absent";
@@ -35,6 +40,10 @@ pub enum Refused {
         /// What the system said.
         source: std::io::Error,
     },
+    /// The project is in Git's data, or holds it or a part of the way to it
+    /// where a plugin could change it, or that isn't clear.
+    #[error("a plugin could change where Git finds its data here, or Ruvi can't tell")]
+    GitData,
     /// Files that decide what plugins may do are there ([`OwnFiles`]).
     #[error("{} holds or is in {name}, which no plugin may change", .place.display())]
     Own {
@@ -51,7 +60,11 @@ pub struct Place {
     /// Device and inode, or `None` when nothing was there.
     id: Option<(u64, u64)>,
     /// Kept open, so that the system gives the inode to no other file.
-    _open: Option<Arc<File>>,
+    #[cfg_attr(
+        not(target_os = "linux"),
+        expect(dead_code, reason = "only a service's sandboxes read it")
+    )]
+    open: Option<Arc<File>>,
 }
 
 impl PartialEq for Place {
@@ -65,16 +78,16 @@ impl Eq for Place {}
 impl Place {
     const NOTHING: Self = Self {
         id: None,
-        _open: None,
+        open: None,
     };
 
     /// Opens `real` without following any link in it.
-    fn open(real: &Path, folder: bool) -> Result<Self, Refused> {
-        match open_without_links(real) {
+    pub(super) fn open(real: &Path, folder: bool) -> Result<Self, Refused> {
+        match no_links::find(real) {
             Ok(None) => Err(Refused::Link(real.to_path_buf())),
             Ok(Some((file, meta))) if meta.is_dir() || !folder => Ok(Self {
                 id: Some(file_id(&meta)),
-                _open: file.map(Arc::new),
+                open: file.map(Arc::new),
             }),
             Ok(Some(_)) => Err(Refused::Link(real.to_path_buf())),
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(Self::NOTHING),
@@ -112,55 +125,9 @@ impl Place {
         let (device, inode) = arg.split_once(ID_SEPARATOR)?;
         Some(Self {
             id: Some((device.parse().ok()?, inode.parse().ok()?)),
-            _open: None,
+            open: None,
         })
     }
-}
-
-/// The open file, where the sandbox needs it, and what it is.
-type Opened = (Option<File>, std::fs::Metadata);
-
-/// Opens an absolute path one name at a time. `None` when a link is in it.
-#[cfg(target_os = "linux")]
-fn open_without_links(real: &Path) -> std::io::Result<Option<Opened>> {
-    use rustix::fs::{CWD, Mode, OFlags, openat};
-    use rustix::io::Errno;
-
-    let flags = OFlags::PATH | OFlags::NOFOLLOW | OFlags::CLOEXEC;
-    let mut names = real.components().peekable();
-    if names.next() != Some(Component::RootDir) {
-        return Err(std::io::ErrorKind::InvalidInput.into());
-    }
-    let mut at = openat(CWD, "/", flags | OFlags::DIRECTORY, Mode::empty())?;
-    while let Some(name) = names.next() {
-        let Component::Normal(name) = name else {
-            return Err(std::io::ErrorKind::InvalidInput.into());
-        };
-        // Without `DIRECTORY`, the last name can be a file, or the link itself.
-        let kind = if names.peek().is_some() {
-            OFlags::DIRECTORY
-        } else {
-            OFlags::empty()
-        };
-        at = match openat(&at, name, flags | kind, Mode::empty()) {
-            Ok(next) => next,
-            Err(Errno::NOTDIR | Errno::LOOP) => return Ok(None),
-            Err(err) => return Err(err.into()),
-        };
-    }
-    let file = File::from(at);
-    let meta = file.metadata()?;
-    Ok((!meta.is_symlink()).then_some((Some(file), meta)))
-}
-
-/// Systems without the plugin sandbox: nothing runs with this policy.
-#[cfg(not(target_os = "linux"))]
-fn open_without_links(real: &Path) -> std::io::Result<Option<Opened>> {
-    let meta = std::fs::symlink_metadata(real)?;
-    if meta.is_symlink() || std::fs::canonicalize(real)? != real {
-        return Ok(None);
-    }
-    Ok(Some((None, meta)))
 }
 
 #[cfg(unix)]
@@ -183,7 +150,7 @@ pub struct ProjectRoot {
     /// The links that led to it.
     links: Vec<PathBuf>,
     by_plugin: bool,
-    /// Whether all of the way to it is known ([`Way::ends`]).
+    /// Whether all of the way to it is known ([`super::way::Way::ends`]).
     known: bool,
 }
 
@@ -198,7 +165,9 @@ impl ProjectRoot {
         } else {
             std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf())
         };
-        let Way { real, links, ends } = follow(&path);
+        let way = follow(&path);
+        let (links, ends) = (way.links, way.ends);
+        let real = on_disk(way.real);
         let goes_up = path.components().any(|part| part == Component::ParentDir);
         Self {
             path: if goes_up { real.clone() } else { path },
@@ -226,6 +195,29 @@ impl ProjectRoot {
             }
         }
         self
+    }
+
+    /// The project that another Ruvi of the user opened, with its answers to
+    /// [`path`](Self::path), [`real`](Self::real), [`links`](Self::links),
+    /// [`chosen_by_plugin`](Self::chosen_by_plugin) and
+    /// [`way_is_known`](Self::way_is_known). Nothing is resolved again: a
+    /// plugin can have changed since then the link that led to it, which must
+    /// not hide that it did.
+    #[must_use]
+    pub const fn opened_elsewhere(
+        path: PathBuf,
+        real: PathBuf,
+        links: Vec<PathBuf>,
+        by_plugin: bool,
+        known: bool,
+    ) -> Self {
+        Self {
+            path,
+            real,
+            links,
+            by_plugin,
+            known,
+        }
     }
 
     /// Notes whether a link in one of `folders`, each the data of a plugin,
@@ -265,8 +257,29 @@ impl ProjectRoot {
         &self.path
     }
 
+    /// The project at `real`, a folder around this one or this one. No link is
+    /// followed: one that is there now wasn't when the project was opened.
+    #[must_use]
+    pub(super) fn around(&self, real: &Path) -> Self {
+        Self {
+            path: real.to_path_buf(),
+            real: real.to_path_buf(),
+            links: self.links.clone(),
+            by_plugin: self.by_plugin,
+            known: self.known,
+        }
+    }
+
+    /// Whether a link in `folder` was on the way to this project.
+    #[must_use]
+    pub fn linked_in(&self, folder: &Path) -> bool {
+        let folder = follow(folder).real;
+        self.links.iter().any(|link| link.starts_with(&folder))
+    }
+
     /// The links on the way to it, each by its own real path.
-    pub(crate) fn links(&self) -> &[PathBuf] {
+    #[must_use]
+    pub fn links(&self) -> &[PathBuf] {
         &self.links
     }
 
@@ -323,7 +336,7 @@ impl Places {
         let place = Place::open(&self.real(path), false)?;
         Ok(Place {
             id: place.id,
-            _open: None,
+            open: None,
         })
     }
 
@@ -348,88 +361,6 @@ impl Places {
             return None;
         }
         Place::open(&way.real, true).ok()
-    }
-}
-
-/// Ruvi's own files that no plugin may change: they decide what plugins may
-/// do, or run outside the sandbox. Their links are resolved once, here.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct OwnFiles {
-    files: Vec<OwnFile>,
-    /// Real folders that some plugin may change.
-    changeable: Vec<PathBuf>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct OwnFile {
-    /// What the user calls it.
-    name: &'static str,
-    /// It, its folder, what both lead to and every link on the way. Changing a
-    /// folder that holds one of these can replace it.
-    found: Vec<PathBuf>,
-    /// Its real path, when nothing in it may change either.
-    folder: Option<PathBuf>,
-}
-
-impl OwnFile {
-    fn new(path: &Path, name: &'static str) -> Self {
-        // It can be missing now and made later: then this is where.
-        let Way { real, links, .. } = follow(path);
-        let mut found = vec![path.to_path_buf(), real];
-        found.extend(links);
-        let parents = found.iter().filter_map(|path| path.parent());
-        let parents: Vec<_> = parents.map(Path::to_path_buf).collect();
-        found.extend(parents);
-        Self {
-            name,
-            found,
-            folder: None,
-        }
-    }
-}
-
-impl OwnFiles {
-    /// Protects `path` from plugins that may change a folder that holds it.
-    /// `name` is what the user calls it.
-    pub fn add_file(&mut self, path: &Path, name: &'static str) {
-        self.files.push(OwnFile::new(path, name));
-    }
-
-    /// Protects `path` and everything in it, except what
-    /// [`Self::add_changeable`] adds.
-    pub fn add_folder(&mut self, path: &Path, name: &'static str) {
-        self.files.push(OwnFile {
-            folder: Some(follow(path).real),
-            ..OwnFile::new(path, name)
-        });
-    }
-
-    /// Plugins may change `folder`. Links in it can be their work, so none may
-    /// choose what another path means.
-    pub fn add_changeable(&mut self, folder: &Path) {
-        self.changeable.push(follow(folder).real);
-    }
-
-    /// Checks that a plugin may change `place`, whose real path is `real`.
-    ///
-    /// # Errors
-    /// [`Refused::Own`] when it reaches one of these files.
-    pub fn check(&self, place: &Path, real: &Path) -> Result<(), Refused> {
-        let reached = self.files.iter().find(|own| {
-            let held = |file: &PathBuf| file.starts_with(place) || file.starts_with(real);
-            let inside = |folder: &PathBuf| {
-                // One that holds the folder itself is no exception in it.
-                let within = |dir: &PathBuf| real.starts_with(dir) && !folder.starts_with(dir);
-                real.starts_with(folder) && !self.changeable.iter().any(within)
-            };
-            own.found.iter().any(held) || own.folder.as_ref().is_some_and(inside)
-        });
-        reached.map_or(Ok(()), |own| {
-            Err(Refused::Own {
-                place: place.to_path_buf(),
-                name: own.name,
-            })
-        })
     }
 }
 

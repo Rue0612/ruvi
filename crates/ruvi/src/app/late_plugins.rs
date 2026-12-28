@@ -192,7 +192,7 @@ pub(crate) fn plugins_installed(
         services.late_plugins.waiting_home = None;
     }
     if !warnings.is_empty() {
-        tracing::warn!("{}", warnings.join("; "));
+        log::warn!("{}", warnings.join("; "));
         for warning in warnings {
             modal.push_status_message(warning, ruvi_modal::MessageSeverity::Warn);
         }

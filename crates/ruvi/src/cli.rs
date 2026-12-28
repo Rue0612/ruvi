@@ -10,6 +10,22 @@ use std::path::{Path, PathBuf};
 
 use clap::Parser;
 
+/// Runs one of the modes in which Ruvi starts a program for itself, when the
+/// first of `args` asks for one. Returns its exit code; `None` starts the editor.
+#[must_use]
+pub fn run_as_helper(mut args: impl Iterator<Item = OsString>) -> Option<i32> {
+    let mode = args.next()?;
+    if mode == ruvi_core::sandbox::SANDBOX_EXEC_FLAG {
+        Some(crate::sandbox_exec::run(args))
+    } else if mode == ruvi_core::sandbox::SITE_BRIDGE_FLAG {
+        Some(crate::sandbox_exec::run_site_bridge(args))
+    } else if mode == crate::services_process::SERVICES_FLAG {
+        Some(crate::services_process::run(args))
+    } else {
+        None
+    }
+}
+
 /// Raw CLI arguments parsed by `clap` before TTY checks.
 #[derive(Parser, Debug, Clone, PartialEq, Eq)]
 #[command(

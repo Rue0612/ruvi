@@ -10,10 +10,17 @@ Add it to `config.toml` and run `ruvi --sync`:
 [plugin.ruvi-harness]
 url     = "https://github.com/Rue0612/ruvi-harness"
 version = "0.1"
-allow   = ["ui", "review", "editor-read", "project-read", "listen-local"]
+allow   = ["ui", "review", "editor-read", "project-read", "listen-local", "open-links", "help-read"]
+
+[plugin.ruvi-harness.service]
+allow = ["project-read", "exec", "listen-local"]
 ```
 
-Its daemon must be running: start `ruvi-harnessd` first.
+The agents run in a service of the plugin, `ruvi-harnessd`, so they go on when you close Ruvi and end when their work does. You don't start it: `:harness` does. Each project has its own, in a sandbox (`:help plugin-service`). If it doesn't start, `:messages` says why and where its log is.
+
+With `help-read`, you can ask any agent how to use Ruvi. It answers from this help and from your keys, and what it reads goes to its AI provider. Leave it out if you don't want that.
+
+On WSL, agents stop when you close the last terminal.
 
 ## Commands
 

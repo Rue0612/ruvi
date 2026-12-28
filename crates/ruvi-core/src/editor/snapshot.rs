@@ -270,9 +270,15 @@ impl EditorState {
                         lines.before.clone()
                     });
                 // A message stays next to the line above it.
-                for (row, messages) in w.diagnostic_lines.iter() {
-                    let at: &mut Vec<_> = virtual_lines.entry(*row).or_default();
-                    at.splice(0..0, messages.iter().cloned());
+                if !w.diagnostic_lines.is_empty() {
+                    let vis = visible_buffer_rows(w, wr.rect.height);
+                    for (row, messages) in w
+                        .diagnostic_lines
+                        .range(BufferRow(vis.start)..BufferRow(vis.end))
+                    {
+                        let at: &mut Vec<_> = virtual_lines.entry(*row).or_default();
+                        at.splice(0..0, messages.iter().cloned());
+                    }
                 }
 
                 let is_active_win = wr.window_id == self.active_window;

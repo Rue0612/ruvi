@@ -117,7 +117,7 @@ fn bubblewrap() -> Option<PathBuf> {
         std::env::var_os("PATH").as_deref(),
     );
     assert!(
-        found.is_some() || std::env::var_os("GITHUB_ACTIONS").is_none(),
+        found.is_some() || !needs::require_all(),
         "the CI must install bubblewrap"
     );
     found
@@ -158,10 +158,7 @@ fn landlock_abi() -> Option<u32> {
     if abi > 0 {
         return Some(abi);
     }
-    assert!(
-        std::env::var_os("GITHUB_ACTIONS").is_none(),
-        "the CI kernel must have Landlock"
-    );
+    assert!(!needs::require_all(), "the CI kernel must have Landlock");
     eprintln!("skipped: this kernel has no Landlock");
     None
 }
@@ -279,7 +276,7 @@ fn verdict_outside(action: &str) -> Option<i32> {
 /// bubblewrap's network namespace always does.
 #[test]
 fn tcp_is_blocked() {
-    if !needs::available(&[Need::LocalTcp]) {
+    if !needs::available(&[Need::LocalTcp, Need::NestedSandbox]) {
         return;
     }
     let Some(abi) = landlock_abi() else { return };
@@ -303,7 +300,7 @@ fn tcp_is_blocked() {
 /// data directory still works, which shows the probe itself is sound.
 #[test]
 fn unix_sockets_outside_are_unreachable() {
-    if !needs::available(&[Need::UnixSocket]) {
+    if !needs::available(&[Need::UnixSocket, Need::NestedSandbox]) {
         return;
     }
     if landlock_abi().is_none() {

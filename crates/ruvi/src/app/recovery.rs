@@ -177,7 +177,7 @@ impl Recovery {
     ) -> Option<String> {
         let dir = self.dir.as_ref()?;
         let copies = recovery_copies_of(dir, path).unwrap_or_else(|err| {
-            tracing::warn!("cannot look for recovery copies: {err}");
+            log::warn!("cannot look for recovery copies: {err}");
             Vec::new()
         });
         let mut other_ruvi = None;
@@ -189,7 +189,7 @@ impl Recovery {
             let (record, liveness) = match read_recovery_record(&copy) {
                 Ok(read) => read,
                 Err(err) => {
-                    tracing::warn!(copy = %copy.display(), "cannot read a recovery copy: {err}");
+                    log::warn!("cannot read the recovery copy {}: {err}", copy.display());
                     continue;
                 }
             };

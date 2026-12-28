@@ -85,14 +85,14 @@ pub(crate) fn answer(
     match crate::config::shipped::enable_unsandboxed_home(&config_path, os) {
         Ok(true) => {}
         Ok(false) => {
-            tracing::info!(
-                path = %config_path.display(),
-                "kept existing user-authored config.toml unchanged"
+            log::info!(
+                "kept existing user-authored {} unchanged",
+                config_path.display()
             );
             return;
         }
         Err(err) => {
-            tracing::warn!(path = %config_path.display(), "cannot write config.toml: {err}");
+            log::warn!("cannot write {}: {err}", config_path.display());
             modal.set_status_message(Some(format!("cannot update config.toml: {err}")));
             return;
         }

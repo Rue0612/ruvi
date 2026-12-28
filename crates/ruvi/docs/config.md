@@ -9,14 +9,14 @@ Every option is in `:help options`. This page explains the ones that need more t
 - Extra servers and grammars: `~/.config/ruvi/servers.toml`, `~/.config/ruvi/grammars.toml`
 - Package lockfile: `~/.config/ruvi/packages.lock`
 - Data (undo history, recovery copies, session, trusted folders, packages): `~/.local/share/ruvi/`
-- Log (`ruvi.log`): `~/.local/state/ruvi/`
+- Log (`ruvi.log`, see `:help cli`): `~/.local/state/ruvi/`
 
 ## The shipped `config.toml`
 
 With no `config.toml`, Ruvi writes this one after the first screen:
 
 ```toml
-config_version = 5
+config_version = 6
 home = "ruvi-home"
 
 [plugin.ruvi-home]
@@ -52,7 +52,7 @@ It says which format the file uses. With no key, it is version 1. When a new Ruv
 - A newer or invalid version is not read: the defaults apply. Update Ruvi or restore the backup.
 - Options in `[plugin.<name>.config]` belong to the plugin and are copied as they are.
 
-Step 1 to 2 turned `[[plugin]]` and `[plugins.<name>]` into `[plugin.<name>]`, and moved the settings of `[plugins]` to `[plugin_host]`. Step 4 to 5 removed `"network"` from `allow`: list the `sites` instead (`:help plugin-sites`).
+Step 1 to 2 turned `[[plugin]]` and `[plugins.<name>]` into `[plugin.<name>]`, and moved the settings of `[plugins]` to `[plugin_host]`. Step 4 to 5 removed `"network"` from `allow`: list the `sites` instead (`:help plugin-sites`). Step 5 to 6 removed `"git-write"`: no permission is for changing a project's `.git` (`:help plugin-sandbox`).
 
 ## Folds (`folds`)
 
@@ -75,6 +75,19 @@ The sign shares the column of the fold marker, which wins. With no fold column i
 
 - `]c` / `[c` — Next / previous change, from the last to the first too. In a diff, the next / previous diff hunk
 - `git.next_change` / `git.prev_change` — The same, to bind other keys in `[keymaps]`
+
+Work with the change under the cursor. In brackets, the action for `[keymaps]`:
+
+- `<leader>gs` — Stage it: put it in the index for the next commit. In Visual mode, only the selected lines (`git.stage_hunk`)
+- `<leader>gS` — Stage every change of the file, or a file new to Git (`git.stage_buffer`)
+- `<leader>gu` — Undo the last stage of this file, until you commit or close it (`git.undo_stage`)
+- `<leader>gr` — Reset it: put back the lines of the index. In Visual mode, only the selected lines (`git.reset_hunk`)
+- `<leader>gR` — Reset every change of the file (`git.reset_buffer`)
+- `<leader>gp` — Preview it: the lines of the index, then yours (`git.preview_hunk`)
+
+Staging takes the text on screen, saved or not, and never writes your file. Resetting only edits the text: `u` brings it back, and nothing is saved until you save.
+
+If the index changed since the signs were drawn, nothing is staged and the signs are updated: look again and repeat. Some files need `git add`: those a filter rewrites (Git LFS), those with an `ident` or `working-tree-encoding` attribute and those that are not UTF-8. Nothing is staged either where Git has a `post-index-change` hook in its configuration, since it would run a program.
 
 Ruvi reads the index with `git`, in the background, when you open or save a file, when the index changes and when the terminal gets the focus back. Nothing a repository configures runs for it: no filters, hooks or file system monitor, and nothing is fetched. So a file that a filter rewrites (Git LFS, for one) shows as changed.
 
@@ -114,6 +127,8 @@ In a chat that takes them, such as an agent's, you can send images with your mes
 - A file path in the text (`/home/you/shot.png`, `~/shot.png` or `file://…`) goes as an image too.
 
 An agent's image shows as a card in the chat: its name, format, size in pixels and in bytes. `<CR>` or a click opens it in your viewer.
+
+Ruvi shows an agent's image only from the project, the plugin's data folder, the folders of the tabs the plugin opened, and the images you sent to it. A file anywhere else, or behind a link that leads out of them, is shown as outside those folders.
 
 Under the text, one line for each image says what will be sent. Up to 8 go with one message.
 
@@ -274,6 +289,10 @@ One result jumps there (`<C-o>` goes back). Several open the quickfix list. An a
 - `gra` — Lists the code actions, also for a selection; `<CR>` or a digit runs one
 
 A change applies to all files or to none, as one undo step per file. Files that weren't open get a tab at the end of the bar, unsaved: `:wa` writes them. Ruvi refuses changes that create, rename or delete files, and edits a server sends later with `workspace/applyEdit`.
+
+### Inlay hints
+
+`<leader>uh` shows or hides, in this buffer, the types and parameter names the server infers, such as `let total`**`: u32`** `= add(`**`a:`** `1, 2)`. They aren't part of the file: the cursor skips them, and they are never saved or copied. To have them on from the start, set `inlay_hints = true`. They update when you leave Insert mode.
 
 ### Format
 

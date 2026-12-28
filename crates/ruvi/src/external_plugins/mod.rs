@@ -40,6 +40,7 @@ mod host_ui;
 mod key_hints;
 mod keybind;
 mod load;
+pub(crate) use load::own_files;
 mod map_actions;
 mod map_cards;
 mod map_code;
@@ -60,6 +61,8 @@ mod review_reasons;
 pub(crate) mod review_runs;
 pub(crate) mod review_view;
 mod right_click;
+mod roots;
+mod service;
 pub(crate) mod sites;
 pub mod stream;
 pub(crate) mod tabs;
@@ -70,7 +73,7 @@ mod views_draw;
 mod watch;
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use ruvi_core::editor::EditorState;
 use ruvi_core::message_pager::StatusMessage;
@@ -79,7 +82,7 @@ use ruvi_core::statusline::guess_filetype;
 use ruvi_modal::keymap_spec::DefaultBinding;
 use ruvi_modal::{CommandId, CompletionItem, CompletionQuery, ModalEngine};
 use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
-use ruvi_protocols::plugin::{CommandRunParams, StreamRef, methods};
+use ruvi_protocols::plugin::{CommandRunParams, StreamRef};
 use ruvi_protocols::plugin_host::{HostCall, HostEvent, PluginHost, PluginState, PluginStatus};
 use serde::Serialize;
 use serde_json::Value;
@@ -166,6 +169,8 @@ pub struct Externals {
     registered: BTreeSet<(String, String)>,
     /// `packages/list` and `packages/run`.
     packages: PackageBridge,
+    /// `service/start`.
+    services: service::ServiceBridge,
     /// Root `editor/open`, `review/propose` and `tab/open` resolve against.
     project: Option<ProjectRoot>,
     /// The site list of each plugin that asks for sites.
@@ -173,13 +178,13 @@ pub struct Externals {
     /// The tables of the last save, once one changed `sites`.
     site_tables: Option<sites::PluginTables>,
     /// Private data directory of each plugin.
-    data_dirs: BTreeMap<String, PathBuf>,
+    data_dirs: BTreeMap<String, roots::Root>,
     /// The plugins with `project-read`.
     project_readers: BTreeSet<String>,
     /// Dialogs, flows, reviews and tabs the plugins opened.
     ui: PluginUi,
-    /// Last editor area `(cols, rows)` known for `home/show`.
-    home_viewport: Option<(u16, u16)>,
+    /// The terminal's size, for the home's area and the room of the views.
+    screen: Option<(u16, u16)>,
 }
 
 /// How plugins are started in their sandbox: through this very binary
@@ -267,9 +272,7 @@ impl Externals {
     /// Starts the plugins that ask for it (`startup = true`). Call after the
     /// first frame.
     pub fn start_startup_plugins(&mut self, home: Option<&str>, term_size: Option<(u16, u16)>) {
-        if let Some((cols, rows)) = term_size {
-            self.home_viewport = Some(home::editor_area(cols, rows));
-        }
+        self.screen = term_size.or(self.screen);
         let names: Vec<String> = self
             .declared
             .iter()
@@ -282,39 +285,6 @@ impl Externals {
         if let Some(home) = home {
             self.show_home(home);
         }
-    }
-
-    /// Starts the plugin `home` names and asks it to show the home screen
-    /// (`home/show`). Ruvi already drew Frame 1, so the home never delays
-    /// it. A plugin that is not declared and installed is skipped.
-    fn show_home(&mut self, plugin: &str) {
-        if !self.declared.contains_key(plugin) {
-            tracing::warn!(target: "ruvi::plugin", "home plugin `{plugin}` is not installed");
-            return;
-        }
-        self.ui.home.expect(plugin);
-        self.host.activate(plugin);
-        let commands = self.declared.values().flat_map(|d| d.commands.iter());
-        let params = serde_json::to_value(home::show_params(commands, self.home_viewport))
-            .unwrap_or_default();
-        self.host.notify(plugin, methods::HOME_SHOW, params);
-    }
-
-    /// Updates the known terminal size and re-notifies the active home plugin
-    /// when the available editor area changes while the home stays open.
-    pub fn resize_home(&mut self, term_cols: u16, term_rows: u16) {
-        let area = home::editor_area(term_cols, term_rows);
-        if self.home_viewport == Some(area) {
-            return;
-        }
-        self.home_viewport = Some(area);
-        let Some(plugin) = self.ui.home.pending_owner().map(str::to_owned) else {
-            return;
-        };
-        let commands = self.declared.values().flat_map(|d| d.commands.iter());
-        let params =
-            serde_json::to_value(home::show_params(commands, Some(area))).unwrap_or_default();
-        self.host.notify(&plugin, methods::HOME_SHOW, params);
     }
 
     /// Runs the plugin command `id` (`plugin.<name>.<Command>`). Returns
@@ -391,6 +361,10 @@ impl Externals {
             }
         }
         self.flush_streams(editor);
+        let news = self.services.poll();
+        update
+            .messages
+            .extend(news.into_iter().map(StatusMessage::error));
         update
     }
 

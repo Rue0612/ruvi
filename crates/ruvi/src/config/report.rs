@@ -81,7 +81,7 @@ impl RuviConfig {
         let path = paths.config_file();
         let (cfg, warnings) = Self::load_from_path_warnings(&path);
         for msg in &warnings {
-            tracing::warn!(path = %path.display(), "{msg}");
+            log::warn!("{}: {msg}", path.display());
         }
         (cfg, warnings)
     }
@@ -137,27 +137,27 @@ impl RuviConfig {
         paths: &XdgPaths,
     ) -> Result<(Self, Vec<String>), String> {
         let path = paths.config_file();
-        match fs::read_to_string(&path) {
-            Ok(raw) => {
-                if let Err(err) = raw.parse::<toml::Table>() {
-                    return Err(describe(&raw, &err, KEPT_PREVIOUS));
-                }
-                if let Upgrade::Refused(message) = plan(&raw) {
-                    return Err(message.replace(DROPPED_ALL, KEPT_PREVIOUS));
-                }
-            }
-            Err(err) if err.kind() == ErrorKind::NotFound => {}
-            Err(err) => {
-                return Err(format!(
-                    "failed to read {FILE_LABEL}: {err} ({KEPT_PREVIOUS})"
-                ));
-            }
-        }
+        usable(&path)?;
         let (cfg, warnings) = Self::load_from_path_warnings(&path);
         for msg in &warnings {
-            tracing::warn!(path = %path.display(), "{msg}");
+            log::warn!("{}: {msg}", path.display());
         }
         Ok((cfg, warnings))
+    }
+
+    /// Reads `config.toml` once and writes nothing: an older version is
+    /// migrated in memory alone. For who looks again and again, beside the
+    /// editors that keep the file.
+    ///
+    /// # Errors
+    /// Why it can't be used, as in [`load_for_reload_warnings`](Self::load_for_reload_warnings).
+    #[cfg(target_os = "linux")]
+    pub(crate) fn look(paths: &XdgPaths) -> Result<Self, String> {
+        Ok(match usable(&paths.config_file())? {
+            None => shipped::shipped_config(),
+            Some((_, Upgrade::Migrated { text, .. })) => version::parse(&text, None).0,
+            Some((raw, _)) => version::parse(&raw, None).0,
+        })
     }
 
     /// Reads `config.toml` again for a running editor. Unlike [`RuviConfig::load`], a file
@@ -169,6 +169,29 @@ impl RuviConfig {
             Ok((cfg, warnings)) => Reload::Loaded(Box::new(cfg), summarize_warnings(&warnings)),
             Err(message) => Reload::Kept(message),
         }
+    }
+}
+
+/// The text of the file at `path` and what to do with it. `None` without one.
+///
+/// # Errors
+/// Why nothing of it can be used, for a Ruvi that runs.
+fn usable(path: &Path) -> Result<Option<(String, Upgrade)>, String> {
+    let raw = match fs::read_to_string(path) {
+        Ok(raw) => raw,
+        Err(err) if err.kind() == ErrorKind::NotFound => return Ok(None),
+        Err(err) => {
+            return Err(format!(
+                "failed to read {FILE_LABEL}: {err} ({KEPT_PREVIOUS})"
+            ));
+        }
+    };
+    if let Err(err) = raw.parse::<toml::Table>() {
+        return Err(describe(&raw, &err, KEPT_PREVIOUS));
+    }
+    match plan(&raw) {
+        Upgrade::Refused(message) => Err(message.replace(DROPPED_ALL, KEPT_PREVIOUS)),
+        upgrade => Ok(Some((raw, upgrade))),
     }
 }
 
@@ -208,10 +231,19 @@ const DROPPED_ALL: &str = "using defaults";
 /// What the message says when a reload kept the running config.
 const KEPT_PREVIOUS: &str = "kept the previous config";
 
+/// How the error starts for `service` in a plugin's `allow`, which it was
+/// before it got its own section (decision 0069).
+const SERVICE_WORD: &str = "unknown variant `service`";
+/// What to write instead.
+const SERVICE_HINT: &str = "`service` is not a word of `allow`: use a [plugin.<name>.service] section with its own `allow`";
+
 /// One line for the message bar: `config.toml:LINE:COL: reason (outcome)`.
 fn describe(raw: &str, err: &toml::de::Error, outcome: &str) -> String {
     let position = err.span().map(|span| line_col(raw, span.start));
-    let reason = err.message().lines().next().unwrap_or_default();
+    let mut reason = err.message().lines().next().unwrap_or_default();
+    if reason.starts_with(SERVICE_WORD) {
+        reason = SERVICE_HINT;
+    }
     match position {
         Some((line, col)) => format!("{FILE_LABEL}:{line}:{col}: {reason} ({outcome})"),
         None => format!("{FILE_LABEL}: {reason} ({outcome})"),
@@ -247,6 +279,15 @@ mod tests {
         let raw = "number = true\n\nscrolloff = \"many\"\n";
         let err = toml::from_str::<RuviConfig>(raw).unwrap_err();
         assert!(recover(raw, &err).1.starts_with("config.toml:3:"));
+    }
+
+    #[test]
+    fn service_in_allow_points_at_its_section() {
+        let raw = "[plugin.demo]\nurl = \"/x\"\nallow = [\"service\"]\n";
+        let err = toml::from_str::<RuviConfig>(raw).unwrap_err();
+        let text = recover(raw, &err).1;
+        assert!(text.starts_with("config.toml:3:"), "{text}");
+        assert!(text.contains("[plugin.<name>.service]"), "{text}");
     }
 
     /// Loading a file with invalid syntax returns the defaults and the one-line reason the editor shows.
@@ -387,7 +428,7 @@ mod tests {
         );
         fs::write(
             paths.config_file(),
-            "config_version = 5\nscroll_off = 5\ntheme = \"nonexistent\"\n",
+            "config_version = 6\nscroll_off = 5\ntheme = \"nonexistent\"\n",
         )
         .unwrap();
         let (_cfg, theme, warning) = RuviConfig::load_with_theme(&paths);

@@ -8,7 +8,7 @@
 //! per-plugin ownership checks.
 
 use std::collections::BTreeSet;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use ruvi_core::editor::EditorState;
 use ruvi_core::tab_context::TabContextMap;
@@ -32,6 +32,7 @@ use super::home_tab::HomeTabs;
 use super::map_review::leave_ended_map;
 use super::map_tab::MapTabs;
 use super::review::{PluginReviews, ResolvedReview};
+use super::roots::Root;
 use super::{open, tabs, take_params, to_value};
 
 /// Whether [`PluginUi::serve`] answers `method`.
@@ -66,12 +67,12 @@ pub(super) fn handles(method: &str) -> bool {
 }
 
 /// Where the plugin that made a call may reach on disk.
-#[derive(Clone, Copy, Debug)]
-pub(super) struct CallScope<'a> {
+#[derive(Clone, Debug)]
+pub(super) struct CallScope {
     /// The project root (the plugin's data directory without a project).
-    pub(super) project_root: &'a Path,
+    pub(super) project_root: Root,
     /// The calling plugin's private data directory.
-    pub(super) data_dir: &'a Path,
+    pub(super) data_dir: Root,
     /// Whether the plugin has `project-read`, which opening a file needs.
     pub(super) reads_project: bool,
 }
@@ -125,20 +126,18 @@ pub(super) fn not_applied(err: &ResponseError) -> String {
 }
 
 impl PluginUi {
-    /// The roots `editor/open` and `review/propose` may reach for a plugin:
-    /// the project root, its data directory and every plugin tab root.
-    fn allowed_roots(&self, scope: CallScope<'_>) -> Vec<PathBuf> {
-        let mut roots = vec![
-            scope.project_root.to_path_buf(),
-            scope.data_dir.to_path_buf(),
-        ];
-        roots.extend(tabs::all_tab_roots(&self.tabs));
+    /// The roots `editor/open`, `review/propose` and `chat/append` may reach for
+    /// a plugin: the project root, its data directory and the roots of the tabs
+    /// it opened.
+    pub(super) fn allowed_roots(&self, plugin: &str, scope: &CallScope) -> Vec<Root> {
+        let mut roots = vec![scope.project_root.clone(), scope.data_dir.clone()];
+        roots.extend(tabs::tab_roots(&self.tabs, plugin).map(Root::at_real));
         roots
     }
 
     /// Answers `call` (one of the methods [`handles`] accepts). `ui/confirm`
     /// and `browser/open` are answered later, when the user picks a choice.
-    pub(super) fn serve(&mut self, call: HostCall, editor: &mut EditorState, scope: CallScope<'_>) {
+    pub(super) fn serve(&mut self, call: HostCall, editor: &mut EditorState, scope: &CallScope) {
         self.dirty = true;
         let Some(mut call) = self.ask_user(editor, call) else {
             return;
@@ -165,7 +164,7 @@ impl PluginUi {
                 .and_then(|p| self.flows.handle_close(&plugin, p))
                 .map(|()| Value::Null),
             methods::REVIEW_PROPOSE | methods::REVIEW_UPDATE | methods::REVIEW_FOCUS => {
-                let roots = self.allowed_roots(scope);
+                let roots = self.allowed_roots(&plugin, scope);
                 self.serve_review(&plugin, &call.method, params, editor, &roots)
             }
             methods::TAB_OPEN => take_params::<TabOpenParams>(params)
@@ -173,8 +172,8 @@ impl PluginUi {
                     let granted: Vec<_> = call.granted.iter().copied().collect();
                     let tab_scope = tabs::TabOpenScope {
                         plugin: &plugin,
-                        project_root: scope.project_root,
-                        plugin_data_dir: scope.data_dir,
+                        project_root: &scope.project_root,
+                        plugin_data_dir: &scope.data_dir,
                         can_access_worktrees: tabs::can_access_worktrees(&granted),
                     };
                     self.open_tab(editor, tab_scope, &p)
@@ -199,7 +198,7 @@ impl PluginUi {
                 .and_then(|p| self.docked.set_status(&plugin, p))
                 .map(|()| Value::Null),
             methods::CHAT_APPEND => take_params::<ChatAppendParams>(params)
-                .and_then(|p| self.chats.append(editor, &plugin, p))
+                .and_then(|p| self.append_chat(editor, &plugin, p, scope))
                 .map(|()| Value::Null),
             methods::CHAT_WRITE => take_params::<ChatWriteParams>(params)
                 .and_then(|p| self.chats.write(editor, &plugin, &p))
@@ -221,8 +220,8 @@ impl PluginUi {
                 .map(|()| Value::Null),
             methods::EDITOR_OPEN => take_params::<EditorOpenParams>(params)
                 .and_then(|p| {
-                    let roots = self.allowed_roots(scope);
-                    open::handle_editor_open(editor, &p, Some(scope.project_root), &roots)
+                    let roots = self.allowed_roots(&plugin, scope);
+                    open::handle_editor_open(editor, &p, Some(scope.project_root.real()), &roots)
                 })
                 .map(|result| to_value(&result)),
             other => Err(ResponseError::new(
@@ -242,7 +241,7 @@ impl PluginUi {
         editor: &mut EditorState,
         plugin: &str,
         jump: Option<FlowJumpTarget>,
-        scope: CallScope<'_>,
+        scope: &CallScope,
     ) -> Value {
         match jump {
             Some(FlowJumpTarget::Buffer { .. }) if !scope.reads_project => {
@@ -256,11 +255,14 @@ impl PluginUi {
                     target: OpenTarget::Current,
                     focus: true,
                 };
-                let roots = self.allowed_roots(scope);
-                if let Err(err) =
-                    open::handle_editor_open(editor, &params, Some(scope.project_root), &roots)
-                {
-                    tracing::debug!(target: "ruvi::plugin", "flow jump refused: {}", err.message);
+                let roots = self.allowed_roots(plugin, scope);
+                if let Err(err) = open::handle_editor_open(
+                    editor,
+                    &params,
+                    Some(scope.project_root.real()),
+                    &roots,
+                ) {
+                    log::debug!(target: "ruvi::plugin", "flow jump refused: {}", err.message);
                 }
                 self.anchor_probe = line.map(|l| (path, l));
             }
@@ -492,3 +494,7 @@ impl PluginUi {
 #[cfg(test)]
 #[path = "host_ui_tests.rs"]
 mod tests;
+
+#[cfg(all(test, unix))]
+#[path = "roots_tests.rs"]
+mod roots_tests;

@@ -6,16 +6,18 @@ use std::process::Stdio;
 use std::sync::Arc;
 use std::time::Duration;
 
+use ruvi_core::persistence::create_private_dir;
 use ruvi_core::plugin_env::plugin_env;
 use ruvi_core::sandbox::{
-    BUBBLEWRAP_ERROR_PREFIX, OwnFiles, PRIVATE_TMP_DIR, PluginSandbox, ProjectRoot, Refused,
-    ReportLine, SandboxLauncher, SandboxPolicy, SandboxReport, find_program, prepare_git_write,
+    BUBBLEWRAP_ERROR_PREFIX, PRIVATE_TMP_DIR, PluginSandbox, Refused, ReportLine, SandboxPolicy,
+    SandboxReport, find_program,
 };
-use serde_json::{Map, Value};
+use serde_json::Value;
 use thiserror::Error;
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::{Child, ChildStderr, Command};
 
+use super::launch::Launch;
 use super::options::HostOptions;
 use super::site_gate::SiteGate;
 use crate::lsp::connection::{Connection, ConnectionOptions, RequestError};
@@ -23,69 +25,6 @@ use crate::lsp::mailbox::IncomingReceiver;
 use crate::plugin::{
     Capability, EVENT_NAMES, InitializeParams, InitializeResult, PROTOCOL_VERSION, methods,
 };
-use crate::site_filter::LiveSites;
-
-/// Everything needed to start a plugin process.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Launch {
-    /// Plugin name (the `[plugin.<name>]` name; also the data directory name).
-    pub name: String,
-    /// Program and arguments from `[run] command` in `ruvi-plugin.toml`. The
-    /// program is run directly, never through a shell. A relative path that
-    /// contains a `/` is resolved against `cwd`.
-    pub command: Vec<String>,
-    /// Working directory: the plugin's source directory.
-    pub cwd: PathBuf,
-    /// Directory the plugin owns for its state (created before the start).
-    pub data_dir: PathBuf,
-    /// The project, when Ruvi found one. Every start gets this same folder.
-    pub root: Option<ProjectRoot>,
-    /// Ruvi's own files, which no plugin may change.
-    pub own_files: OwnFiles,
-    /// What the plugin may do, sent in `initialize`.
-    pub granted: Vec<Capability>,
-    /// The sites it reaches, through a filter Ruvi runs; `None` when its
-    /// manifest lists none. With `Some`, even an empty one, it starts only in
-    /// bubblewrap (`:help plugin-sites`).
-    pub sites: Option<LiveSites>,
-    /// How to start the plugin in its sandbox: `ruvi --sandbox-exec <rules>
-    /// -- <command>`, inside bubblewrap when installed (`:help
-    /// plugin-sandbox`). `None` runs the plugin directly, without a sandbox.
-    pub sandbox: Option<SandboxLauncher>,
-    /// Environment variables passed on top of
-    /// [`ruvi_core::plugin_env::BASE_VARS`] (`[plugin.<name>] env`). Everything
-    /// else in Ruvi's environment is withheld (`:help plugin-env`).
-    pub env: Vec<String>,
-    /// The user lets the plugin run without any sandbox
-    /// (`allow_unsandboxed`, `:help plugin-sandbox`).
-    pub allow_unsandboxed: bool,
-    /// What to tell the user (once) when `sandbox` is `None` because the
-    /// system has no plugin sandbox (`:help plugin-sandbox`).
-    pub unsandboxed_warning: Option<String>,
-    /// Merged global and per-project plugin configuration (`{}` when empty),
-    /// sent in `initialize`.
-    pub config: Value,
-}
-
-impl Default for Launch {
-    fn default() -> Self {
-        Self {
-            name: String::new(),
-            command: Vec::new(),
-            cwd: PathBuf::new(),
-            data_dir: PathBuf::new(),
-            root: None,
-            own_files: OwnFiles::default(),
-            granted: Vec::new(),
-            sites: None,
-            sandbox: None,
-            env: Vec::new(),
-            allow_unsandboxed: false,
-            unsandboxed_warning: None,
-            config: Value::Object(Map::new()),
-        }
-    }
-}
 
 /// Permissions of every plugin's private directories on Unix: owner
 /// only (`0o700`), so local Unix sockets (`listen-local`) and plugin state
@@ -95,7 +34,7 @@ pub const DATA_DIR_MODE: u32 = 0o700;
 
 /// Creates `path` if missing and tightens its mode to [`DATA_DIR_MODE`] on Unix.
 fn ensure_data_dir(path: &Path) -> Result<(), StartError> {
-    std::fs::create_dir_all(path).map_err(|source| StartError::DataDir {
+    create_private_dir(path).map_err(|source| StartError::DataDir {
         path: path.to_path_buf(),
         source,
     })?;
@@ -212,15 +151,6 @@ fn spawn_command(launch: &Launch, program: &str, args: &[String]) -> Result<Spaw
         }
     })?;
     let refused = |refused: Refused| StartError::Sandbox(refused.to_string());
-    if let Some(root) = &launch.root
-        && launch.granted.contains(&Capability::GitWrite)
-    {
-        root.check().map_err(refused)?;
-        if let Err(err) = prepare_git_write(root) {
-            // The plugin still starts; only `git worktree add` will fail.
-            tracing::warn!(target: "ruvi::plugin", "{}: git-write: {err}", launch.name);
-        }
-    }
     let mut policy = PluginSandbox {
         source: &launch.cwd,
         data_dir: &launch.data_dir,
@@ -236,8 +166,13 @@ fn spawn_command(launch: &Launch, program: &str, args: &[String]) -> Result<Spaw
     policy.require_landlock = launcher.bubblewrap.is_none() && !launch.allow_unsandboxed;
     policy.plugin = Some(launch.name.clone());
     policy.site_filter = sites.as_ref().map(SiteGate::socket);
+    // The folder, because each start of the service makes a new socket in it.
+    if let Some(folder) = launch.service_socket.as_deref().and_then(Path::parent) {
+        ensure_data_dir(folder)?;
+        policy.show(folder).map_err(refused)?;
+    }
     let tmp = launch.data_dir.join(PRIVATE_TMP_DIR);
-    std::fs::create_dir_all(&tmp).map_err(|source| StartError::DataDir {
+    create_private_dir(&tmp).map_err(|source| StartError::DataDir {
         path: tmp.clone(),
         source,
     })?;
@@ -306,7 +241,7 @@ fn initialize_params(launch: &Launch) -> InitializeParams {
         granted: launch.granted.clone(),
         data_dir: launch.data_dir.clone(),
         root: launch.root.as_ref().map(|root| root.path().to_path_buf()),
-        service_socket: None,
+        service_socket: launch.service_socket.clone(),
         config: launch.config.clone(),
     }
 }
@@ -368,7 +303,7 @@ impl Session {
             tokio::spawn(async move {
                 let mut lines = stderr.lines();
                 while let Ok(Some(line)) = lines.next_line().await {
-                    tracing::info!(target: "ruvi::plugin", "{name}: {line}");
+                    log::info!(target: "ruvi::plugin", "{name}: {line}");
                 }
             });
         }
@@ -404,9 +339,12 @@ impl Session {
         let mut subscribed = BTreeSet::new();
         for event in result.subscribe {
             if !EVENT_NAMES.contains(&event.as_str()) {
-                tracing::warn!(plugin = %launch.name, %event, "unknown event in `subscribe`");
+                log::warn!("{}: unknown event `{event}` in `subscribe`", launch.name);
             } else if !may_subscribe {
-                tracing::warn!(plugin = %launch.name, %event, "`subscribe` needs editor-read");
+                log::warn!(
+                    "{}: `subscribe` to `{event}` needs editor-read",
+                    launch.name
+                );
             } else {
                 subscribed.insert(event);
             }
@@ -427,14 +365,14 @@ impl Session {
         let polite =
             tokio::time::timeout(timeout, self.conn.request(methods::SHUTDOWN, None)).await;
         if !matches!(polite, Ok(Ok(_))) {
-            tracing::debug!(target: "ruvi::plugin", "shutdown not acknowledged");
+            log::debug!(target: "ruvi::plugin", "shutdown not acknowledged");
         }
         let _ = self.conn.notify(methods::EXIT, None);
         if tokio::time::timeout(timeout, self.child.wait())
             .await
             .is_err()
         {
-            tracing::warn!(target: "ruvi::plugin", "plugin did not exit, killing it");
+            log::warn!(target: "ruvi::plugin", "plugin did not exit, killing it");
             let _ = self.child.kill().await;
         }
     }
@@ -449,7 +387,7 @@ impl Session {
 mod tests {
     use std::os::unix::fs::PermissionsExt;
 
-    use ruvi_core::sandbox::REQUIRE_LANDLOCK_FLAG;
+    use ruvi_core::sandbox::{REQUIRE_LANDLOCK_FLAG, SandboxLauncher};
 
     use super::*;
 

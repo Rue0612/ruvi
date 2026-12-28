@@ -15,6 +15,7 @@
 //! - **One at a time:** a [`Manager`] holds an exclusive file lock, so two
 //!   Ruvi instances never change packages at once.
 
+use crate::persistence::create_private_dir;
 use std::fmt;
 use std::fs::File;
 use std::path::PathBuf;
@@ -257,7 +258,7 @@ impl<'a> Manager<'a> {
         let lock_err =
             |e: std::io::Error| PackageError::Lock(format!("{}: {e}", dirs.guard.display()));
         if let Some(parent) = dirs.guard.parent() {
-            std::fs::create_dir_all(parent).map_err(lock_err)?;
+            create_private_dir(parent).map_err(lock_err)?;
         }
         let guard = File::options()
             .create(true)
@@ -612,7 +613,7 @@ impl<'a> Manager<'a> {
         let root = &self.dirs.grammars;
         for dir in [root.join(name), store::prev_path(root, name)] {
             if let Err(err) = drop_source(&dir) {
-                tracing::warn!("cannot remove the source of grammar `{name}`: {err}");
+                log::warn!("cannot remove the source of grammar `{name}`: {err}");
             }
         }
     }

@@ -216,6 +216,10 @@ pub struct UiTheme {
     pub diagnostic_info_bg: Color,
     /// Hint virtual text background.
     pub diagnostic_hint_bg: Color,
+    /// Text of inlay hints (types and parameter names inside lines).
+    pub inlay_hint_fg: Color,
+    /// Background of inlay hints.
+    pub inlay_hint_bg: Color,
     /// Statusline text foreground color.
     pub statusline_fg: Color,
     /// Statusline bar background color.
@@ -377,6 +381,8 @@ impl UiTheme {
             diagnostic_warn_bg: Color::Rgb(51, 49, 58),
             diagnostic_info_bg: Color::Rgb(40, 48, 64),
             diagnostic_hint_bg: Color::Rgb(41, 49, 62),
+            inlay_hint_fg: Color::Rgb(127, 132, 156),
+            inlay_hint_bg: Color::Rgb(42, 43, 60),
             statusline_fg: Color::Rgb(205, 214, 244), // Text #CDD6F4
             statusline_bg: Color::Rgb(24, 24, 37),    // Mantle #181825
             statusline_mode_fg: Color::Rgb(24, 24, 37), // Mantle #181825

@@ -47,12 +47,11 @@ fn every_writable_and_protected_path_has_its_place() {
     std::fs::create_dir_all(git.join("objects")).unwrap();
     std::fs::write(git.join("HEAD"), "ref: refs/heads/main\n").unwrap();
     let root = ProjectRoot::new(&world.at("project"));
-    for granted in [Capability::ProjectWrite, Capability::GitWrite] {
-        let policy = world.policy(&root, granted).unwrap();
-        for path in policy.write.iter().chain(&policy.protected) {
-            let known = policy.places.contains_key(path) || path == Path::new("/dev/null");
-            assert!(known, "{}", path.display());
-        }
+    let writes = world.policy(&root, Capability::ProjectWrite).unwrap();
+    assert!(writes.protected.contains(&git));
+    for path in writes.write.iter().chain(&writes.protected) {
+        let known = writes.places.contains_key(path) || path == Path::new("/dev/null");
+        assert!(known, "{}", path.display());
     }
     let reads = world.policy(&root, Capability::ProjectRead).unwrap();
     assert!(reads.places.contains_key(&world.at("project")));
@@ -313,4 +312,28 @@ fn a_changeable_folder_that_holds_ruvis_is_no_exception() {
     let check = |name: &str| own.check(&world.at(name), &world.at(name)).is_ok();
     assert!(check("data/plugin-data/demo"));
     assert!(!check("data/plugins/demo"));
+}
+
+#[test]
+fn one_look_tells_whether_a_link_leads_nowhere() {
+    use super::super::way::lead_plugin;
+
+    let dir = tempfile::tempdir().unwrap();
+    let base = dir.path().canonicalize().unwrap();
+    std::fs::create_dir(base.join("there")).unwrap();
+    for (link, target) in [("ok", "there"), ("gone", "missing/x"), ("twice", "gone")] {
+        std::os::unix::fs::symlink(target, base.join(link)).unwrap();
+    }
+    for (path, nowhere) in [
+        ("there/new", false),
+        ("new", false),
+        ("ok/new", false),
+        ("ok", false),
+        ("gone", true),
+        ("gone/new", true),
+        ("twice", true),
+    ] {
+        let led = lead_plugin(&base.join(path), &|_| true).unwrap();
+        assert_eq!(led.nowhere, nowhere, "{path}");
+    }
 }

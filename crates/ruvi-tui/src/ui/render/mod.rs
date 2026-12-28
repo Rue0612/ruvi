@@ -3,7 +3,9 @@
 mod bars;
 mod cmdline;
 mod cursor_float;
+mod diagnostic_draw;
 mod gutter;
+mod inlay_draw;
 pub(crate) mod message;
 mod pane;
 mod pane_ranges;

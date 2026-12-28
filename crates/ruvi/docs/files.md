@@ -9,7 +9,7 @@
 - `h` / `<BS>` — Close the folder, or go to its parent
 - `a` — Create a file (a folder when the name ends with `/`)
 - `r` — Rename; open buffers follow
-- `d` — Move to the trash (`y` confirms, `<CR>` cancels)
+- `d` — Move to the trash (`y` confirms, `<CR>` cancels). A file that can't go there stays where it is, and a message says why: Ruvi never deletes it for good. Only Linux for now
 - `c` / `x` / `p` — Copy / cut / paste
 - `y` — Copy the full path
 - `H` — Show or hide dotfiles
@@ -134,6 +134,7 @@ If a file's text on disk is no longer what Ruvi last read or wrote, `:w`, `:wq`,
 ## File Watcher & `.editorconfig`
 
 - **Watcher:** follows open files, `.git` and your themes, never whole folders such as `target/` or `node_modules/`.
-- **`autoread = true`:** reloads a file changed on disk; with unsaved changes it only warns.
-- **`.editorconfig`:** `indent_style`, `indent_size`, `tab_width`, `end_of_line`, `charset`, `trim_trailing_whitespace` and `insert_final_newline`.
+- **`autoread = true`:** reloads a file changed on disk; with unsaved changes it only warns. When a link now leads its path to another file, Ruvi says which one and keeps your text: `:e!` reads the other file.
+- **`:w` asks for `!`** when a link now leads the path to another file than the one you opened, and says which one.
+- **`.editorconfig`:** `indent_style`, `indent_size`, `tab_width`, `end_of_line`, `charset`, `trim_trailing_whitespace` and `insert_final_newline`. Those around one file count up to 256 KiB together, the nearest first.
 - **Guess indent** (`guess_indent = true`, the default): reads the first 1028 lines to pick tabs or spaces and their width. It sets `expandtab`, `shiftwidth` and `tabstop`. `.editorconfig` wins, and nothing changes without a clear majority.

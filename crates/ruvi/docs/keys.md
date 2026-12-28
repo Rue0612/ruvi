@@ -22,10 +22,13 @@ Every default key by mode. `<leader>` is Space. Any key here can be changed or d
 - `K` — Documentation (`:help lsp`)
 - `grd` / `gd` / `grD` / `grt` / `gri` / `grr` — Definition / definition / declaration / type / implementation / references (`:help lsp`)
 - `grn` — Rename the symbol (`:help lsp`)
+- `<leader>uh` — Toggle inlay hints (`:help lsp`)
 - `gra` — Code actions, also in Visual mode (`:help lsp`)
 - `]d` / `[d` — Next / previous diagnostic (`:help lsp`)
 - `<C-w>d` — Diagnostics of this line (`:help lsp`)
 - `]c` / `[c` — Next / previous Git change, or diff hunk in a diff (`:help git-signs`)
+- `<leader>gs` / `<leader>gr` / `<leader>gp` — Stage / reset / preview a Git change; the first two also in Visual mode (`:help git-signs`)
+- `<leader>gS` / `<leader>gR` / `<leader>gu` — Stage / reset every change of the file, undo the last stage
 - `<Esc>` — Clear the search highlight
 - `/` / `?` / `n` / `N` / `*` / `#` — Search (`:help search`)
 - `:` — Command line (`:help ex`)
@@ -82,8 +85,8 @@ Completion keys: `:help cmdline-completion`.
 
 A message that doesn't fit wraps over the rows above:
 
-- `<CR>` / `<Space>` / `<Esc>` / `<C-c>` — Close
-- Any other key — Close and run the key
+- `<CR>` / `<Esc>` / `<C-c>` — Close
+- Any other key, `<leader>` too — Close and run the key
 
 One taller than the screen shows pages, with `-- More --`:
 
@@ -102,7 +105,7 @@ Theme key: `more_msg_fg`.
 
 ## Key hints
 
-After `<leader>`, a panel shows the next keys (`:help which-key`). Groups: `<leader>s` Search, `<leader>t` Terminal, `<leader>o` Opencode, `<leader>a` Antigravity, `<leader>u` UI toggle, `<leader>h` Harness, `gr` LSP.
+After `<leader>`, a panel shows the next keys (`:help which-key`). Groups: `<leader>s` Search, `<leader>t` Terminal, `<leader>o` Opencode, `<leader>a` Antigravity, `<leader>u` UI toggle, `<leader>g` Git, `<leader>h` Harness, `gr` LSP.
 
 ## Plugin review
 

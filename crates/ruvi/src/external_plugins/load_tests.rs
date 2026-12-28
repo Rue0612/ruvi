@@ -7,6 +7,9 @@ use ruvi_core::packages::plugins::{PluginProjectOverride, PluginSpec};
 use ruvi_core::sandbox::{ProjectRoot, SandboxLauncher};
 use ruvi_core::site::{Site, blocked_sites_message};
 
+#[cfg(target_os = "linux")]
+use super::keep_from_services;
+use super::resolve;
 #[cfg(unix)]
 use super::{data_folders, keep_in_project, own_files};
 use crate::config::{RuviConfig, XdgPaths};
@@ -139,6 +142,29 @@ fn a_project_that_holds_the_config_is_read_only_for_plugins() {
     assert!(writes(&linked.join("config.toml"), &elsewhere));
 }
 
+/// Why: a program that can only read a folder can still connect to a socket in
+/// it, and the process there has the user's rights.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_project_with_the_socket_of_the_services_is_kept_from_plugins() {
+    let tmp = tempfile::tempdir().unwrap();
+    let state = tmp.path().join("state/ruvi");
+    std::fs::create_dir_all(&state).unwrap();
+    let paths = XdgPaths::from_dirs("/no-config".into(), "/no-data".into(), state.clone());
+    let left = |root: &Path| {
+        let asked = [Capability::ProjectRead, Capability::Ui];
+        let mut grants = Grants::resolve(&asked, &asked);
+        let lost = keep_from_services(&mut grants, &paths, Some(&ProjectRoot::new(root))).is_some();
+        assert_eq!(lost, grants.granted.len() == 1, "{grants:?}");
+        assert!(grants.granted.contains(&Capability::Ui));
+        !lost
+    };
+    assert!(!left(tmp.path()));
+    assert!(!left(&state));
+    assert!(!left(Path::new("/")));
+    assert!(left(&tmp.path().join("state/other")));
+}
+
 /// Why: a plugin that writes the programs of a service, or the list of those
 /// the user allowed, would run anything outside its sandbox.
 #[cfg(unix)]
@@ -222,7 +248,7 @@ fn a_link_in_a_plugins_folder_opens_no_project() {
     std::os::unix::fs::symlink(&project, own.join("away")).unwrap();
     std::os::unix::fs::symlink("real", own.join("near")).unwrap();
     std::os::unix::fs::symlink(&project, tmp.path().join("mine")).unwrap();
-    let asked = [Capability::ProjectWrite, Capability::GitWrite];
+    let asked = [Capability::ProjectRead, Capability::ProjectWrite];
     let left = |root: &Path| {
         let mut grants = Grants::resolve(&asked, &asked);
         let told = keep(&mut grants, &paths, root);
@@ -245,17 +271,16 @@ fn a_link_in_a_plugins_folder_opens_no_project() {
     assert_eq!(left(&moved.join("away")), (0, 1));
 }
 
-/// A repository whose Git folders are links is one a plugin may not change.
+/// A link can't be kept from changing, so the project is only read.
 #[cfg(unix)]
 #[test]
-fn a_repository_made_of_links_is_not_opened_for_writing() {
+fn a_project_whose_git_folder_is_a_link_is_read_only() {
     let tmp = tempfile::tempdir().unwrap();
     let paths = XdgPaths::from_dirs("/no-c".into(), "/no-d".into(), "/no-s".into());
     let root = tmp.path().join("project");
     let git = root.join(".git");
-    std::fs::create_dir_all(git.join("objects")).unwrap();
-    std::fs::write(git.join("HEAD"), "ref: refs/heads/main\n").unwrap();
-    let asked = [Capability::ProjectWrite, Capability::GitWrite];
+    std::fs::create_dir_all(&git).unwrap();
+    let asked = [Capability::ProjectWrite];
     let left = || {
         let mut grants = Grants::resolve(&asked, &asked);
         let told = keep(&mut grants, &paths, &root).join("; ");
@@ -263,16 +288,10 @@ fn a_repository_made_of_links_is_not_opened_for_writing() {
     };
     assert_eq!(left(), (asked.to_vec(), String::new()));
 
-    std::os::unix::fs::symlink(tmp.path(), git.join("refs")).unwrap();
-    let (granted, told) = left();
-    assert_eq!(granted, [Capability::ProjectWrite]);
-    assert!(told.starts_with("starts without git-write: "), "{told}");
-
     std::fs::rename(&git, tmp.path().join("git")).unwrap();
     std::os::unix::fs::symlink(tmp.path().join("git"), &git).unwrap();
     let (granted, told) = left();
-    assert!(!granted.contains(&Capability::ProjectWrite));
-    assert!(granted.contains(&Capability::ProjectRead));
+    assert_eq!(granted, [Capability::ProjectRead]);
     assert!(told.contains("can only read this project: "), "{told}");
 }
 
@@ -334,4 +353,29 @@ fn a_site_lost_to_a_link_is_explained() {
     let own = open(&project);
     let (_, said) = crate::external_plugins::sites::resolve(&linked, &sites, Some(&own));
     assert!(said.unwrap().contains("under [plugin.demo] in"));
+}
+
+/// Why: a plugin without the text would work as if the user wrote nothing.
+#[test]
+fn a_plugin_whose_file_is_missing_is_not_started() {
+    let tmp = tempfile::tempdir().unwrap();
+    let paths = XdgPaths {
+        config_dir: tmp.path().join("config"),
+        data_dir: tmp.path().join("data"),
+        state_dir: tmp.path().join("state"),
+    };
+    let file = tmp.path().join("rules.md");
+    let mut named = toml::Table::new();
+    named.insert("file".to_owned(), file.display().to_string().into());
+    let mut spec = PluginSpec {
+        name: "demo".to_owned(),
+        ..PluginSpec::default()
+    };
+    spec.config.insert("rules".to_owned(), named.into());
+    let refused = resolve(&spec, &paths, None).unwrap_err().to_string();
+    assert!(refused.contains("no such file"), "{refused}");
+
+    std::fs::write(&file, "Test it.").unwrap();
+    let resolved = resolve(&spec, &paths, None).unwrap();
+    assert_eq!(resolved.config["rules"].as_str(), Some("Test it."));
 }

@@ -155,6 +155,8 @@ impl UiTheme {
             diagnostic_warn_bg: Color::Rgb(58, 44, 0),
             diagnostic_info_bg: Color::Rgb(0, 42, 58),
             diagnostic_hint_bg: Color::Rgb(0, 48, 36),
+            inlay_hint_fg: Color::Rgb(208, 208, 208),
+            inlay_hint_bg: Color::Rgb(32, 32, 32),
             statusline_fg: Color::Rgb(255, 255, 255), // #FFFFFF
             statusline_bg: Color::Rgb(0, 0, 0),       // #000000
             statusline_mode_fg: Color::Rgb(0, 0, 0),  // #000000

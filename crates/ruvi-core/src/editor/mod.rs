@@ -10,7 +10,9 @@ mod diff;
 #[cfg(test)]
 mod diff_tests;
 mod folds;
+mod git_changes;
 mod git_signs;
+mod inlay_hints;
 mod marks;
 mod message_area;
 mod open_files;
@@ -275,16 +277,27 @@ pub struct FloatSnapshot {
     pub height: u16,
 }
 
+/// What colors a line of a [`CursorFloatSnapshot`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FloatInk {
+    /// The float's own color.
+    Plain,
+    /// The color of a diagnostic.
+    Severity(crate::diagnostics::DiagnosticSeverity),
+    /// A line a change adds.
+    Added,
+    /// A line a change removes.
+    Removed,
+}
+
 /// A float anchored below (or above) the cursor, such as the diagnostics
 /// float that `]d` opens. The renderer places it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CursorFloatSnapshot {
     /// Border title.
     pub title: String,
-    /// Lines, each with the severity that colors it.
-    pub lines: Vec<(crate::diagnostics::DiagnosticSeverity, String)>,
-    /// Plain text (hover): drawn in the theme's float color, not by severity.
-    pub plain: bool,
+    /// Lines, each with what colors it.
+    pub lines: Vec<(FloatInk, String)>,
     /// The line drawn as selected (the completion menu's choice).
     pub selected: Option<usize>,
 }
@@ -497,6 +510,9 @@ pub struct WindowState {
     virtual_lines: Option<Arc<WindowVirtualLines>>,
     /// The messages of plugin diagnostics, by the row they are drawn above.
     diagnostic_lines: Arc<BTreeMap<BufferRow, Vec<VirtualLine>>>,
+    /// Cache key for [`Self::diagnostic_lines`]:
+    /// `(buffer_id, buffer_version, plugin_generation, viewport_cols, tabstop)`.
+    diagnostic_lines_cache: Option<(BufferId, BufferVersion, u64, u16, u8)>,
     /// A filetype whose keys this window uses on top of its buffer's.
     key_layer: Option<CompactString>,
     /// Set by [`EditorState::hide_window_gutter`]: the next buffer brings it back.
@@ -513,7 +529,7 @@ pub struct WindowState {
     folds_buffer_version: BufferVersion,
     cached_buffer_id: BufferId,
     cached_version: BufferVersion,
-    cached_params: (u16, bool, bool, u8, u64),
+    cached_params: (u16, bool, bool, u8, u64, u64),
 }
 
 impl WindowState {
@@ -540,6 +556,7 @@ impl WindowState {
             qf_origin_window: None,
             virtual_lines: None,
             diagnostic_lines: Arc::default(),
+            diagnostic_lines_cache: None,
             key_layer: None,
             gutter_hidden: false,
             viewport,
@@ -549,7 +566,7 @@ impl WindowState {
             folds_buffer_version: BufferVersion(0),
             cached_buffer_id: BufferId(0),
             cached_version: BufferVersion(u64::MAX),
-            cached_params: (0, false, false, 0, 0),
+            cached_params: (0, false, false, 0, 0, 0),
         }
     }
 
@@ -650,6 +667,10 @@ pub struct EditorState {
     /// Cursor before the user command that is in progress, used as the undo
     /// cursor of its changes. See [`EditorState::set_undo_origin`].
     undo_origin: Option<(BufferId, CharIdx)>,
+    /// Whether buffers show inlay hints unless toggled (`inlay_hints`).
+    inlay_hints_default: bool,
+    /// Buffers toggled with `<leader>uh`.
+    inlay_hint_toggles: BTreeMap<BufferId, bool>,
 }
 
 impl Default for EditorState {
@@ -692,6 +713,8 @@ impl EditorState {
             buffers,
             windows,
             tabs,
+            inlay_hints_default: false,
+            inlay_hint_toggles: BTreeMap::new(),
             tab_pages,
             tab_order: vec![tab_id],
             active_window: win_id,

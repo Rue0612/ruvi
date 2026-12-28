@@ -47,7 +47,7 @@ pub(crate) fn lsp_tick(
         redraw = true;
     }
     redraw |= services.progress.update(editor, now);
-    redraw |= services.git_signs.sync(editor, config.git_signs.enabled);
+    redraw |= super::git_changes::sync(config, editor, modal, &mut services.git_signs);
     redraw
 }
 
@@ -314,14 +314,14 @@ pub(crate) fn init_post_frame1_services(
         external_warnings.extend(loaded.bind(modal));
     }
     for warning in &keymap_warnings {
-        tracing::warn!("{warning}");
+        log::warn!("{warning}");
         modal.push_status_message(
             format!("config.toml: {warning}"),
             ruvi_modal::MessageSeverity::Warn,
         );
     }
     if !external_warnings.is_empty() {
-        tracing::warn!("{}", external_warnings.join("; "));
+        log::warn!("{}", external_warnings.join("; "));
         for warning in external_warnings {
             modal.push_status_message(warning, ruvi_modal::MessageSeverity::Warn);
         }

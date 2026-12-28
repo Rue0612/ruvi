@@ -3,10 +3,12 @@
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
-use super::{PROGRAM_SEPARATOR, SANDBOX_EXEC_FLAG, SandboxPolicy, find_program};
+use super::{
+    PROGRAM_SEPARATOR, SANDBOX_EXEC_FLAG, SandboxPolicy, find_program, find_system_program,
+};
 
-/// Program name of bubblewrap, looked up on `$PATH`. Ruvi never installs
-/// it (`:help plugin-sandbox`).
+/// Program name of bubblewrap. Ruvi never installs it (`:help
+/// plugin-sandbox`).
 pub const BUBBLEWRAP_PROGRAM: &str = "bwrap";
 /// Prefix of the error lines bubblewrap writes on stderr when it cannot set
 /// up the namespaces.
@@ -16,27 +18,27 @@ pub const BUBBLEWRAP_ERROR_PREFIX: &str = "bwrap: ";
 pub(super) const BWRAP_UNSHARE_ALL: &str = "--unshare-all";
 /// bubblewrap: insist on a new user namespace, which
 /// [`BWRAP_DISABLE_USERNS`] needs.
-const BWRAP_UNSHARE_USER: &str = "--unshare-user";
+pub(super) const BWRAP_UNSHARE_USER: &str = "--unshare-user";
 /// bubblewrap 0.8+: no further user namespaces inside, a frequent way into
 /// kernel bugs.
-const BWRAP_DISABLE_USERNS: &str = "--disable-userns";
+pub(super) const BWRAP_DISABLE_USERNS: &str = "--disable-userns";
 /// bubblewrap: kill the sandbox when Ruvi dies.
 pub(super) const BWRAP_DIE_WITH_PARENT: &str = "--die-with-parent";
 /// bubblewrap: new session, so the plugin cannot inject input into a
 /// terminal (`TIOCSTI`).
 pub(super) const BWRAP_NEW_SESSION: &str = "--new-session";
 /// bubblewrap: a minimal `/dev` (`null`, `zero`, `random`, `urandom`...).
-const BWRAP_DEV: &str = "--dev";
+pub(super) const BWRAP_DEV: &str = "--dev";
 /// bubblewrap: a `/proc` for the new PID namespace.
-const BWRAP_PROC: &str = "--proc";
+pub(super) const BWRAP_PROC: &str = "--proc";
 /// bubblewrap: read-only bind of a path, skipped when it does not exist.
 pub(super) const BWRAP_RO_BIND_TRY: &str = "--ro-bind-try";
 /// bubblewrap: read-write bind of a path, skipped when it does not exist.
 pub(super) const BWRAP_BIND_TRY: &str = "--bind-try";
 /// Where bubblewrap mounts its own `/dev`.
-const DEV_DIR: &str = "/dev";
+pub(super) const DEV_DIR: &str = "/dev";
 /// Where bubblewrap mounts its own `/proc`.
-const PROC_DIR: &str = "/proc";
+pub(super) const PROC_DIR: &str = "/proc";
 
 /// How a sandboxed program is started: through the `ruvi` trampoline, and
 /// inside bubblewrap when it is installed.
@@ -51,11 +53,13 @@ pub struct SandboxLauncher {
 }
 
 impl SandboxLauncher {
-    /// A launcher for `trampoline` that uses bubblewrap when `path_var`
-    /// has it.
+    /// A launcher for `trampoline` that uses bubblewrap when the system has
+    /// it, the same one as services do ([`find_system_program`]), or else when
+    /// `path_var` has it.
     #[must_use]
     pub fn new(trampoline: PathBuf, path_var: Option<&OsStr>) -> Self {
-        let bubblewrap = find_program(BUBBLEWRAP_PROGRAM, Path::new("/"), path_var);
+        let bubblewrap = find_system_program(BUBBLEWRAP_PROGRAM, path_var)
+            .or_else(|| find_program(BUBBLEWRAP_PROGRAM, Path::new("/"), path_var));
         let blocks_userns = bubblewrap.as_deref().is_some_and(can_block_userns);
         Self {
             trampoline,
@@ -82,6 +86,18 @@ impl SandboxLauncher {
         line.extend(policy.to_args());
         line.push(program.as_os_str().to_owned());
         line
+    }
+
+    /// [`Self::command_line`] for a plugin's service, which never runs without
+    /// bubblewrap: then it is `None`.
+    #[must_use]
+    pub fn service_command_line(
+        &self,
+        policy: &SandboxPolicy,
+        program: &Path,
+    ) -> Option<Vec<OsString>> {
+        let confined = self.bubblewrap.is_some() && policy.service;
+        confined.then(|| self.command_line(policy, program))
     }
 }
 
@@ -158,17 +174,6 @@ impl SandboxPolicy {
         for path in &self.protected {
             if !own_mount(path) {
                 binds.insert(path.clone(), Bind::ReadOnly);
-            }
-        }
-        // A write path inside a protected one stays writable (`git-write`
-        // opens only some directories of a read-only `.git`).
-        for path in self.write.iter().chain(&self.listen_local) {
-            let inside_protected = self
-                .protected
-                .iter()
-                .any(|p| p != path && path.starts_with(p));
-            if inside_protected && !own_mount(path) {
-                binds.insert(path.clone(), Bind::ReadWrite);
             }
         }
         let mut binds: Vec<(PathBuf, Bind)> = binds.into_iter().collect();

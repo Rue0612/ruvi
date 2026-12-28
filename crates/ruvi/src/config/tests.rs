@@ -92,7 +92,7 @@ fn layer2_partial_override_and_malformed_fallback() {
     fs::write(
         &partial,
         r#"
-config_version = 5
+config_version = 6
 relativenumber = true
 timeoutlen = 450
 transparent_background = false
@@ -192,12 +192,12 @@ fn trusted_roots_roundtrip_and_permissions() {
 }
 
 #[test]
-fn tracing_log_file_permissions() {
+fn log_file_permissions() {
     let dir = tempdir().unwrap();
     let state_dir = dir.path().join("state");
     let log_file = state_dir.join("ruvi.log");
 
-    init_tracing_to_path(&log_file).unwrap();
+    init_logging_to_path(&log_file).unwrap();
 
     #[cfg(unix)]
     {
@@ -368,7 +368,7 @@ fn unknown_top_level_and_nested_keys_warn_without_resetting_siblings() {
     fs::write(
         &path,
         r#"
-config_version = 5
+config_version = 6
 scrolloff = 7
 scroll_off = 5
 
@@ -412,7 +412,7 @@ fn plugin_config_and_keymaps_tables_do_not_trigger_unknown_key_warnings() {
     fs::write(
         &path,
         r#"
-config_version = 5
+config_version = 6
 
 [plugin.demo]
 url = "https://github.com/example/demo"
@@ -442,7 +442,7 @@ fn invalid_semantic_options_warn_and_apply_safe_fallbacks() {
     fs::write(
         &path,
         r#"
-config_version = 5
+config_version = 6
 leader = "ab"
 localleader = ""
 signcolumn = "maybe"

@@ -272,24 +272,3 @@ fn a_project_behind_the_users_link_still_works() {
         }
     }
 }
-
-/// `git-write` opens the repository's own folders and nothing else.
-#[test]
-fn git_write_opens_only_the_repositorys_own_folders() {
-    if !can_run() {
-        return;
-    }
-    for launcher in launchers() {
-        let world = World::new();
-        let git = world.project.join(".git");
-        std::fs::create_dir_all(git.join("objects")).unwrap();
-        std::fs::write(git.join("HEAD"), "ref: refs/heads/main\n").unwrap();
-        symlink(&world.outside, git.join("refs")).unwrap();
-        let granted = [Capability::GitWrite];
-        let mut plugin = Plugin::new(launcher, &world, &world.project, &granted);
-        let new = world.outside.join("new");
-        let answer = plugin.run(&format!("echo x > '{}'", path(&new)), false);
-        assert!(!new.exists(), "{answer}");
-        assert!(answer.contains("could not start"), "{answer}");
-    }
-}

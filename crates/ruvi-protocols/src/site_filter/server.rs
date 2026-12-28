@@ -18,11 +18,18 @@ use super::request::{Refusal, read_connect};
 
 const HTTPS_PORT: u16 = 443;
 const SOCKET_MODE: u32 = 0o600;
-/// Connections served at once; more are closed.
+/// Connections served at once; more are told to try again.
 const MAX_CONNECTIONS: usize = 64;
 /// Time a client has to send its whole request.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
+/// How long a site may say nothing to a client that is done sending, before
+/// the tunnel ends: the client may have left. Also how long a site may take
+/// nothing of what it is sent, which hides whether the client is there.
+#[cfg(not(test))]
+const LAST_WORDS: Duration = Duration::from_secs(5 * 60);
+#[cfg(test)]
+const LAST_WORDS: Duration = Duration::from_millis(300);
 const CONNECTED: &[u8] = b"HTTP/1.1 200 Connection Established\r\n\r\n";
 
 /// Opens the connection to an allowed site.
@@ -91,21 +98,45 @@ fn accept(listener: &UnixListener, stopped: &AtomicBool, rules: &Arc<Rules>) {
             break;
         }
         let Ok(client) = stream else {
-            tracing::warn!("site filter stopped: cannot accept connections");
+            log::warn!("site filter stopped: cannot accept connections");
             break;
         };
-        if open.fetch_add(1, Ordering::AcqRel) >= MAX_CONNECTIONS {
-            open.fetch_sub(1, Ordering::AcqRel);
+        let place = Place::take(&open);
+        if place.taken > MAX_CONNECTIONS {
+            // Here, not in a thread of its own: this has a time limit, and
+            // a crowd must not start threads without end.
+            refuse(client, "503 Service Unavailable");
             continue;
         }
-        let (rules, count) = (Arc::clone(rules), Arc::clone(&open));
-        let spawned = thread::Builder::new().spawn(move || {
+        let rules = Arc::clone(rules);
+        // Without a thread, the connection closes.
+        let _ = thread::Builder::new().spawn(move || {
+            let _place = place;
             serve(client, &rules);
-            count.fetch_sub(1, Ordering::AcqRel);
         });
-        if spawned.is_err() {
-            open.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+/// One of the connections served at once, given back when dropped, also by a
+/// thread that panics.
+struct Place {
+    open: Arc<AtomicUsize>,
+    /// How many are taken, with this one.
+    taken: usize,
+}
+
+impl Place {
+    fn take(open: &Arc<AtomicUsize>) -> Self {
+        Self {
+            open: Arc::clone(open),
+            taken: open.fetch_add(1, Ordering::AcqRel) + 1,
         }
+    }
+}
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        self.open.fetch_sub(1, Ordering::AcqRel);
     }
 }
 
@@ -114,7 +145,7 @@ fn serve(mut client: UnixStream, rules: &Rules) {
         stream: &client,
         end: Instant::now() + REQUEST_TIMEOUT,
     };
-    let request = match read_connect(&mut request, &rules.sites.allowed()) {
+    let request = match read_connect(&mut request, || rules.sites.allowed()) {
         Ok(request) => request,
         Err(Refusal::Denied) => return refuse(client, "403 Forbidden"),
         Err(Refusal::Malformed) => return refuse(client, "400 Bad Request"),
@@ -125,8 +156,11 @@ fn serve(mut client: UnixStream, rules: &Rules) {
     let Some(_open) = track(&client, &site, &request.site, &rules.sites) else {
         return refuse(client, "403 Forbidden");
     };
-    // A tunnel may stay quiet for long, so it has no time limit.
+    // A tunnel may stay quiet for long: its time limit is only for a client
+    // that is done.
     let ready = client.set_read_timeout(None).is_ok()
+        && site.set_read_timeout(Some(LAST_WORDS)).is_ok()
+        && site.set_write_timeout(Some(LAST_WORDS)).is_ok()
         && client.write_all(CONNECTED).is_ok()
         && site.write_all(&request.early).is_ok();
     if ready {
@@ -149,16 +183,50 @@ fn track(
     sites.open_tunnel(name, Box::new(close))
 }
 
-/// Copies both ways until both sides are done sending.
+/// Copies both ways until both sides are done sending, or the client is and
+/// the site stays quiet for [`LAST_WORDS`].
 fn tunnel(client: &UnixStream, site: &TcpStream) {
+    let client_done = AtomicBool::new(false);
     thread::scope(|scope| {
         scope.spawn(|| {
             let _ = io::copy(&mut &*client, &mut &*site);
             let _ = site.shutdown(Shutdown::Write);
+            client_done.store(true, Ordering::Release);
         });
-        let _ = io::copy(&mut &*site, &mut &*client);
+        let mut from_site = WhileWanted {
+            site,
+            client_done: &client_done,
+        };
+        let _ = io::copy(&mut from_site, &mut &*client);
         let _ = client.shutdown(Shutdown::Write);
     });
+}
+
+/// Reads from a site for as long as somebody may listen.
+struct WhileWanted<'a> {
+    site: &'a TcpStream,
+    client_done: &'a AtomicBool,
+}
+
+impl Read for WhileWanted<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        loop {
+            // Looked at first: a client that is done only now gets the whole
+            // time again.
+            let done = self.client_done.load(Ordering::Acquire);
+            match (&mut &*self.site).read(buf) {
+                Err(error) if is_timeout(&error) && !done => {}
+                read => return read,
+            }
+        }
+    }
+}
+
+fn is_timeout(error: &io::Error) -> bool {
+    matches!(
+        error.kind(),
+        io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+    )
 }
 
 fn refuse(mut client: UnixStream, status: &str) {

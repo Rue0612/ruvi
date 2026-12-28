@@ -40,7 +40,7 @@ pub(super) async fn pump(mut incoming: IncomingReceiver, conn: Arc<Connection>, 
                 if note.method == methods::LOG {
                     log_line(&ctx.name, note.params.as_ref());
                 } else {
-                    tracing::debug!(
+                    log::debug!(
                         target: "ruvi::plugin",
                         "{}: ignoring notification `{}`",
                         ctx.name,
@@ -61,10 +61,10 @@ fn log_line(plugin: &str, params: Option<&Value>) {
     // Plugin text, so show control characters escaped.
     let message = message.escape_debug();
     match field("level") {
-        Some("error") => tracing::error!(target: "ruvi::plugin", "{plugin}: {message}"),
-        Some("warn") => tracing::warn!(target: "ruvi::plugin", "{plugin}: {message}"),
-        Some("debug" | "trace") => tracing::debug!(target: "ruvi::plugin", "{plugin}: {message}"),
-        _ => tracing::info!(target: "ruvi::plugin", "{plugin}: {message}"),
+        Some("error") => log::error!(target: "ruvi::plugin", "{plugin}: {message}"),
+        Some("warn") => log::warn!(target: "ruvi::plugin", "{plugin}: {message}"),
+        Some("debug" | "trace") => log::debug!(target: "ruvi::plugin", "{plugin}: {message}"),
+        _ => log::info!(target: "ruvi::plugin", "{plugin}: {message}"),
     }
 }
 
@@ -95,17 +95,18 @@ fn missing_capabilities_error(
 
 /// Checks a plugin → Ruvi request and hands it to the editor thread.
 fn route_call(conn: &Arc<Connection>, ctx: &Pump, id: RequestId, method: String, params: Value) {
-    let refuse = |code: i64, message: String| {
-        let _ = conn.respond(id.clone(), Err(ResponseError::new(code, message)));
+    let refuse = |id: &RequestId, code: i64, message: String| {
+        let _ = conn.respond(id, Err(&ResponseError::new(code, message)));
     };
     match plugin_method_access(&method) {
         None => refuse(
+            &id,
             error_codes::METHOD_NOT_FOUND,
             format!("unknown method `{method}`"),
         ),
         Some(Access::Needs(capabilities)) => {
             if let Some(message) = missing_capabilities_error(&method, capabilities, &ctx.granted) {
-                refuse(PERMISSION_DENIED, message);
+                refuse(&id, PERMISSION_DENIED, message);
                 return;
             }
             dispatch_call(conn, ctx, id, method, params);
@@ -116,6 +117,7 @@ fn route_call(conn: &Arc<Connection>, ctx: &Pump, id: RequestId, method: String,
                 && missing_capabilities_error(&method, owned, &ctx.granted).is_some()
             {
                 refuse(
+                    &id,
                     PERMISSION_DENIED,
                     format!("{message}, or `ui` for a transcript buffer the plugin owns"),
                 );
@@ -125,9 +127,11 @@ fn route_call(conn: &Arc<Connection>, ctx: &Pump, id: RequestId, method: String,
         }
         Some(Access::Open) if method == methods::LOG => {
             // `log` is a notification; as a request it is just acknowledged.
-            let _ = conn.respond(id, Ok(Value::Null));
+            let _ = conn.respond(&id, Ok(&Value::Null));
         }
-        Some(Access::Open) => dispatch_call(conn, ctx, id, method, params),
+        // The host finds out itself whether the plugin has a service, and
+        // tells the user what is missing.
+        Some(Access::Service | Access::Open) => dispatch_call(conn, ctx, id, method, params),
     }
 }
 
@@ -158,7 +162,7 @@ fn dispatch_call(conn: &Arc<Connection>, ctx: &Pump, id: RequestId, method: Stri
                 "Ruvi did not answer in time",
             )),
         };
-        let _ = conn.respond(id, result);
+        let _ = conn.respond(&id, result.as_ref());
     });
 }
 

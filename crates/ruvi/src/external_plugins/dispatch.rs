@@ -106,7 +106,13 @@ impl Externals {
                         views.open(&plugin, view)
                     };
                     let id = id.map_err(invalid)?;
-                    Ok(to_value(&UiOpenResult { view: id }))
+                    views.set_screen(self.screen);
+                    let room = (id != HOME_VIEW).then(|| views.tell_room(id)).flatten();
+                    Ok(to_value(&UiOpenResult {
+                        view: id,
+                        cols: room.map(|(cols, _)| cols),
+                        rows: room.map(|(_, rows)| rows),
+                    }))
                 }),
                 methods::UI_UPDATE => parse::<UiUpdateParams>(&call.params).and_then(|p| {
                     if p.view == HOME_VIEW {
@@ -183,7 +189,8 @@ impl Externals {
     /// Answers a call from a plugin. The host already checked that the method
     /// exists and that the plugin has the permission it needs.
     pub(super) fn serve(&mut self, call: HostCall, editor: &mut EditorState, modal: &ModalEngine) {
-        let Some(mut call) = self.packages.serve(call) else {
+        let call = self.packages.serve(call);
+        let Some(mut call) = call.and_then(|call| self.services.serve(call)) else {
             return;
         };
         // Every other call sees the text the queued stream writes produce,
@@ -295,7 +302,7 @@ fn notify_message(
 ) -> Option<StatusMessage> {
     let severity = match params.level {
         Level::Debug => {
-            tracing::debug!(plugin = %plugin, "{}", params.message);
+            log::debug!("{plugin}: {}", params.message);
             return None;
         }
         Level::Info => MessageSeverity::Info,

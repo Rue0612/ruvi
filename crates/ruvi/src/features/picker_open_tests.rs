@@ -150,6 +150,38 @@ fn the_menu_takes_the_keys_and_escape_closes_only_it() {
 }
 
 #[test]
+fn degenerate_viewport_clears_picker_menu_instead_of_trapping_keys() {
+    let mut rig = Rig::new();
+    let (row, column) = rig.find("main.rs");
+
+    // Declines to open on a sub-minimum viewport.
+    let mouse = MouseEvent {
+        kind: MouseKind::Down(MouseButton::Right),
+        row,
+        column,
+        modifiers: UiModifiers::NONE,
+    };
+    rig.host
+        .handle_mouse(mouse, &EditorState::new(), &rig.registry, (4, 10));
+    assert!(!rig.screen().contains("Save and close"));
+
+    // Opens normally, then clears automatically if viewport shrinks before a key.
+    rig.click(MouseButton::Right, row, column);
+    assert!(rig.screen().contains("Save and close"));
+    let reqs = rig
+        .host
+        .handle_key(
+            KeyPress::new(KeyCode::Char('d'), KeyModifiers::NONE),
+            &EditorState::new(),
+            &rig.registry,
+            (4, 0),
+        )
+        .expect("picker still has focus");
+    assert_eq!(reqs, [close(1, false)]);
+    assert!(!rig.screen().contains("Save and close"));
+}
+
+#[test]
 fn a_search_left_without_matches_gives_way_to_the_whole_list() {
     let mut rig = Rig::new();
     rig.press(KeyCode::Char('/'));
