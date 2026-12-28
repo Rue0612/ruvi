@@ -1,4 +1,4 @@
-# 0084. A tray icon shows that the services run
+# 0087. A tray icon shows that the services run
 
 Accepted, 2026-12-28. Adds to 0067.
 
