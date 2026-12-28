@@ -361,6 +361,21 @@ A plugin doesn't inherit Ruvi's environment. API keys, tokens and the D-Bus and 
 
 `env = ["ANTHROPIC_API_KEY"]` in its table passes more, by name. A site you allow can receive it.
 
+## Text from a file (`plugin-config-file`)
+
+A long text for an option can be in a file of yours:
+
+```toml
+[plugin.my-plugin.config]
+rules = { file = "~/rules.md" }
+```
+
+- It works for any option directly in `config`, also in an entry of `projects`. A table with another key beside `file` is the plugin's own option.
+- Ruvi reads the file when it starts the plugin or its service, and they get only the text. A change counts from the next start.
+- Write a full path or one with `~/`, to a UTF-8 file of at most 32 KiB. A link of your own is fine, but not one in the project or in a plugin's data.
+- When it can't be read, the plugin or service doesn't start, and the message names the option and the file.
+- A plugin that may change the folder with the file, such as your dotfiles, can change the text. Keep it outside your projects.
+
 ## Protocol
 
 - Each message is `Content-Length: <bytes>\r\n\r\n<json>`. No batches.

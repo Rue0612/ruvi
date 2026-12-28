@@ -1,4 +1,4 @@
-//! XDG path resolution, 2-layer configuration, `trusted_roots.toml`, and `tracing` setup.
+//! XDG path resolution, 2-layer configuration, `trusted_roots.toml`, and the log file.
 //!
 //! - **Layer 1:** Baked-in defaults matching Rue's Neovim configuration.
 //! - **Layer 2:** Optional TOML overrides from `~/.config/ruvi/config.toml`.
@@ -9,7 +9,6 @@ use std::collections::BTreeMap;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Component, Path, PathBuf};
-use std::sync::Mutex;
 use std::time::Duration;
 
 use compact_str::CompactString;
@@ -21,7 +20,6 @@ use ruvi_core::placement::WindowPlacement;
 use ruvi_protocols::plugin_host::{HostOptions, RestartPolicy};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
-use tracing_subscriber::EnvFilter;
 
 /// Errors returned while resolving paths, reading/writing trusted roots, or initializing logs.
 #[derive(Debug, Error)]
@@ -674,6 +672,8 @@ pub struct RuviConfig {
     pub file_tree: bool,
     /// Tell installed language servers about the open files (`true`).
     pub lsp: bool,
+    /// Show types and parameter names inside lines; `<leader>uh` flips one buffer (`false`).
+    pub inlay_hints: bool,
     /// Command for `<leader>tt`; `{dir}` is the current file's directory (empty turns the key off).
     pub external_terminal: Vec<String>,
     /// Command that opens a web page; `{url}` is its address (`xdg-open`, or `open` on macOS).
@@ -806,6 +806,7 @@ impl Default for RuviConfig {
             guess_indent: true,
             file_tree: true,
             lsp: true,
+            inlay_hints: false,
             external_terminal: vec![
                 "alacritty".to_owned(),
                 "--working-directory={dir}".to_owned(),
@@ -948,7 +949,7 @@ impl RuviConfig {
             {
                 Ok(keys) if keys.len() == 1 => keys[0],
                 _ => {
-                    tracing::warn!(%notation, "leader must be one key; using the default");
+                    log::warn!("leader must be one key, not `{notation}`; using the default");
                     fallback
                 }
             };
@@ -1032,49 +1033,6 @@ pub fn write_secure_file(path: &Path, bytes: &[u8]) -> Result<(), std::io::Error
     Ok(())
 }
 
-/// Initializes `tracing` logging to `paths.log_file()` (`~/.local/state/ruvi/ruvi.log`).
-///
-/// Logs never write to `stderr` so the active TUI terminal surface is never corrupted.
-pub fn init_tracing(paths: &XdgPaths) -> Result<(), ConfigError> {
-    init_tracing_to_path(&paths.log_file())
-}
-
-/// Initializes `tracing` logging to a specific `log_path` (`0o700` dir, `0o600` file).
-///
-/// Controlled by `RUVI_LOG` (defaulting to `warn`). Safe to call repeatedly: if a global
-/// subscriber is already installed, returns `Ok(())`.
-pub fn init_tracing_to_path(log_path: &Path) -> Result<(), ConfigError> {
-    if let Some(parent) = log_path.parent()
-        && !parent.as_os_str().is_empty()
-    {
-        ensure_secure_dir(parent)?;
-    }
-
-    let mut opts = OpenOptions::new();
-    opts.create(true).append(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.mode(0o600);
-    }
-    let file = opts.open(log_path)?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        file.set_permissions(fs::Permissions::from_mode(0o600))?;
-    }
-
-    let filter = EnvFilter::try_from_env("RUVI_LOG").unwrap_or_else(|_| EnvFilter::new("warn"));
-
-    let _ = tracing_subscriber::fmt()
-        .with_writer(Mutex::new(file))
-        .with_ansi(false)
-        .with_env_filter(filter)
-        .try_init();
-
-    Ok(())
-}
-
 fn normalize_trust_path(path: &Path) -> PathBuf {
     if let Ok(canon) = fs::canonicalize(path) {
         return canon;
@@ -1103,9 +1061,11 @@ pub mod history;
 pub mod report;
 pub mod shipped;
 pub use self::git_signs::GitSignsConfig;
+mod log_file;
 mod lsp_progress;
 mod tab_close;
 mod trusted_roots;
+pub use self::log_file::{init_logging, init_logging_to_path};
 pub use self::lsp_progress::LspProgressConfig;
 pub use self::tab_close::TabCloseButtonName;
 pub use self::trusted_roots::TrustedRoots;

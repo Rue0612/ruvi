@@ -192,7 +192,7 @@ pub(crate) fn plugins_installed(
         services.late_plugins.waiting_home = None;
     }
     if let Some(first) = warnings.first() {
-        tracing::warn!("{}", warnings.join("; "));
+        log::warn!("{}", warnings.join("; "));
         modal.set_status_message(Some(first.clone()));
     }
     true

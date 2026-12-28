@@ -89,7 +89,7 @@ impl Writer {
                 .spawn(move || work(&queue, &events))
             {
                 Ok(handle) => self.thread = Some((jobs, handle)),
-                Err(err) => tracing::warn!("cannot start the recovery thread: {err}"),
+                Err(err) => log::warn!("cannot start the recovery thread: {err}"),
             }
         }
         if let Some((jobs, _)) = &self.thread {
@@ -118,7 +118,7 @@ fn work(queue: &Receiver<Job>, events: &SyncSender<AppEvent>) {
                 continue;
             }
             let Err(err) = job.run() else { continue };
-            tracing::warn!("recovery copy: {err}");
+            log::warn!("recovery copy: {err}");
             if !reported {
                 reported = true;
                 let message = format!("Unsaved changes have no recovery copy: {err}");

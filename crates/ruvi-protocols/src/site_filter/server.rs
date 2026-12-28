@@ -98,7 +98,7 @@ fn accept(listener: &UnixListener, stopped: &AtomicBool, rules: &Arc<Rules>) {
             break;
         }
         let Ok(client) = stream else {
-            tracing::warn!("site filter stopped: cannot accept connections");
+            log::warn!("site filter stopped: cannot accept connections");
             break;
         };
         let place = Place::take(&open);

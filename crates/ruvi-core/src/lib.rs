@@ -26,6 +26,9 @@ pub mod highlight;
 #[cfg(all(test, target_os = "linux"))]
 mod hostile_files_tests;
 pub mod indent_guides;
+pub mod inlay;
+#[cfg(test)]
+mod inlay_tests;
 pub mod io;
 pub mod layout;
 pub mod list_scroll;

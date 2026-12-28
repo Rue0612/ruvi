@@ -272,7 +272,7 @@ impl super::Externals {
     /// it. A plugin that is not declared and installed is skipped.
     pub(super) fn show_home(&mut self, plugin: &str) {
         if !self.declared.contains_key(plugin) {
-            tracing::warn!(target: "ruvi::plugin", "home plugin `{plugin}` is not installed");
+            log::warn!(target: "ruvi::plugin", "home plugin `{plugin}` is not installed");
             return;
         }
         self.ui.home.expect(plugin);

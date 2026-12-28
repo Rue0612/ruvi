@@ -262,7 +262,7 @@ impl PluginUi {
                     Some(scope.project_root.real()),
                     &roots,
                 ) {
-                    tracing::debug!(target: "ruvi::plugin", "flow jump refused: {}", err.message);
+                    log::debug!(target: "ruvi::plugin", "flow jump refused: {}", err.message);
                 }
                 self.anchor_probe = line.map(|l| (path, l));
             }
