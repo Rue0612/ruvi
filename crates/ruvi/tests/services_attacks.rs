@@ -289,31 +289,36 @@ fn a_bubblewrap_that_others_can_replace_is_not_used() {
     assert!(!mark.exists());
 }
 
-/// Why: a terminal can leave files open in every program it starts, and a
-/// sandbox doesn't take away what is open already.
+/// Why: Alacritty 0.17 leaves files of the graphics card open in every program
+/// it starts, and a sandbox doesn't take away what is open already. No service
+/// started there.
 #[test]
-fn nothing_starts_with_a_file_that_somebody_left_open() {
-    let Some(user) = User::with_service("works") else {
+fn a_file_that_somebody_left_open_reaches_nothing() {
+    let Some(mut user) = User::with_service("works") else {
         return;
     };
     let key = user.home().join("key");
-    let mut command = user.command();
-    let script = format!("exec 7<{}; exec {RUVI} --services", key.display());
     let mut shell = Command::new("/bin/sh");
-    shell.args(["-c", &script]).env_clear();
+    let script = "exec 3</dev/null 7<\"$0\" 9>>\"$0\"; exec \"$@\"";
+    shell
+        .args(["-c", script])
+        .arg(&key)
+        .args([RUVI, "--services"]);
+    let command = user.command();
+    shell.env_clear();
     shell.envs(command.get_envs().filter_map(|(k, v)| Some((k, v?))));
-    let output = shell.stdin(Stdio::null()).output().unwrap();
-    assert_eq!(output.status.code(), Some(125));
-    let said = String::from_utf8_lossy(&output.stderr);
-    assert!(said.contains("file 7") && said.contains("tmux"), "{said}");
-    assert_eq!(user.socket(), None);
+    user.started
+        .push(shell.stdin(Stdio::null()).spawn().unwrap());
 
-    // Its own three files are no reason.
-    let mut child = command.stderr(Stdio::piped()).spawn().unwrap();
-    let (window, answer) = user.window(&hi());
-    assert!(answer.contains("ready"), "{answer}");
-    drop(window);
-    assert!(child.wait().unwrap().success());
+    // The service's own sandbox refuses to start with a file it doesn't know.
+    let answer = user.ask();
+    assert!(answer.contains(STARTED), "{answer}{}", user.said());
+    let open = format!("/proc/{}/fd", user.started[0].id());
+    let open = std::fs::read_dir(open).unwrap().flatten();
+    let open: Vec<_> = open
+        .filter_map(|file| std::fs::read_link(file.path()).ok())
+        .collect();
+    assert!(!open.is_empty() && !open.contains(&key), "{open:?}");
 }
 
 /// Why: nobody would watch what goes on after the process is gone.
