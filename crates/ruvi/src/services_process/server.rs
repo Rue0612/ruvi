@@ -23,7 +23,7 @@ use super::table::Table;
 use super::work::WorkLimits;
 use super::{Answer, Greeting, Hello, MAX_HELLO_BYTES, Speaker, State};
 use crate::config::{XdgPaths, write_secure_file};
-use crate::sandbox_exec::open_files::refuse_open_files;
+use crate::sandbox_exec::open_files::close_open_files;
 
 /// Its name in a list of processes.
 const PROCESS_NAME: &str = "ruvi-services";
@@ -69,8 +69,8 @@ impl Default for Limits {
 /// # Errors
 /// Why it can't run.
 pub(super) fn run() -> Result<(), String> {
-    // First of all: the files that this process opens would hide them.
-    refuse_open_files()?;
+    // First of all: later it would close the files that this process opens.
+    close_open_files()?;
     // The terminal and the project of the window must not hold it, nor it them.
     setsid().map_err(|err| format!("cannot leave the terminal: {err}"))?;
     std::env::set_current_dir("/").map_err(|err| err.to_string())?;

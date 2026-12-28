@@ -29,6 +29,7 @@ trash = { workspace = true }
 [target.'cfg(target_os = "linux")'.dependencies]
 landlock = { workspace = true }
 libc = { workspace = true }
+nix = { workspace = true }
 ruvi-plugin-sdk = { workspace = true, features = ["services"] }
 seccompiler = { workspace = true }
 
