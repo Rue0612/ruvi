@@ -1,5 +1,5 @@
 //! A file of a review that starts from the text of a pull request and not
-//! from the user's file (decision 0081). Nothing of it is read from the
+//! from the user's file (decision 0082). Nothing of it is read from the
 //! folder or written there.
 
 use ruvi_core::buffer::Buffer;

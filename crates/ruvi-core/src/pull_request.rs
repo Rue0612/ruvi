@@ -1,4 +1,4 @@
-//! Sends accepted code to GitHub, on a branch of its own (decision 0081).
+//! Sends accepted code to GitHub, on a branch of its own (decision 0082).
 //!
 //! The project's repository is only read, and none of its objects. The commit
 //! is made in a repository that lasts as long as the sending, gets what it
