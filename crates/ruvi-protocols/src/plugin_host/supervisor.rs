@@ -459,7 +459,7 @@ impl PluginHost {
             if wait.recv_timeout(limit).is_ok() {
                 let _ = thread.join();
             } else {
-                tracing::warn!(target: "ruvi::plugin", "plugins did not stop in time");
+                log::warn!(target: "ruvi::plugin", "plugins did not stop in time");
             }
         }
     }

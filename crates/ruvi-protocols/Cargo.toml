@@ -15,7 +15,7 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true }
-tracing = { workspace = true }
+log = { workspace = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 ruvi-plugin-sdk = { workspace = true, features = ["services"] }

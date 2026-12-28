@@ -81,7 +81,7 @@ impl RuviConfig {
         let path = paths.config_file();
         let (cfg, warnings) = Self::load_from_path_warnings(&path);
         for msg in &warnings {
-            tracing::warn!(path = %path.display(), "{msg}");
+            log::warn!("{}: {msg}", path.display());
         }
         (cfg, warnings)
     }
@@ -140,7 +140,7 @@ impl RuviConfig {
         usable(&path)?;
         let (cfg, warnings) = Self::load_from_path_warnings(&path);
         for msg in &warnings {
-            tracing::warn!(path = %path.display(), "{msg}");
+            log::warn!("{}: {msg}", path.display());
         }
         Ok((cfg, warnings))
     }

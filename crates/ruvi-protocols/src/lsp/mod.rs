@@ -15,6 +15,7 @@
 //! - [`edits`]: `TextEdit` application, format-on-save.
 //! - [`diagnostics`]: published diagnostics per file and server.
 //! - [`hover`]: hover contents as Markdown.
+//! - [`inlay`]: inlay hints of a file.
 //! - [`complete`]: the completion request sent while typing.
 //! - [`completion`]: menu entries, accepting items, snippet text.
 //! - [`encoding`]: `positionEncoding` negotiation and column conversion.
@@ -34,6 +35,7 @@ pub mod encoding;
 mod fanout;
 pub mod format;
 pub mod hover;
+pub mod inlay;
 pub mod mailbox;
 pub mod manager;
 mod manager_roots;

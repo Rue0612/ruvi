@@ -63,6 +63,7 @@ rust = "#fab387"
 - `diagnostic_warn_bg` — Warning message background
 - `diagnostic_info_bg` — Info message background
 - `diagnostic_hint_bg` — Hint message background
+- `inlay_hint_fg`, `inlay_hint_bg` — Types and parameter names inside lines (`:help lsp`)
 - `tabline_fill_bg` — Tabline between and after the tabs
 - `tabline_count_fg` — Window count in a tab
 - `tabline_hidden_fg` — Counts of the tabs that don't fit (`‹3`, `5›`)
