@@ -1,4 +1,4 @@
-# 0078. The terminal goes through termina
+# 0079. The terminal goes through termina
 
 Accepted, 2026-12-28.
 
