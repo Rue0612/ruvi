@@ -1,77 +1,86 @@
 #![forbid(unsafe_code)]
-//! Black-box tests for `map_crossterm_event` (Mouse, Kitty key transitions,
+//! Black-box tests for `map_terminal_event` (Mouse, Kitty key transitions,
 //! Bracketed Paste, Focus, Resize) and `FrameSerializer` (DEC 2026, `Color::Reset`,
 //! colored undercurls, `invalidate_all()`, and steady-state diffing).
 
-use crossterm::event::{
-    Event as CtEvent, KeyCode as CtKeyCode, KeyEvent as CtKeyEvent, KeyEventKind as CtKeyEventKind,
-    KeyEventState as CtKeyEventState, KeyModifiers as CtKeyModifiers, MediaKeyCode,
-    ModifierKeyCode, MouseButton as CtMouseButton, MouseEvent as CtMouseEvent,
-    MouseEventKind as CtMouseEventKind,
-};
-use ruvi_tui::tui::{FrameSerializer, map_crossterm_event};
+use ruvi_tui::tui::{FrameSerializer, map_terminal_event};
 use ruvi_tui::ui::{
     CellGrid, CellModifiers, Color, CursorShape, InputEvent, KeyCode, KeyEvent, KeyEventKind,
     KeyModifiers, MouseButton, MouseEvent, MouseKind,
 };
+use termina::event::{
+    Event as TermEvent, KeyCode as TermKeyCode, KeyEvent as TermKeyEvent,
+    KeyEventKind as TermKeyEventKind, KeyEventState as TermKeyEventState, MediaKeyCode,
+    ModifierKeyCode, Modifiers as TermModifiers, MouseButton as TermMouseButton,
+    MouseEvent as TermMouseEvent, MouseEventKind as TermMouseEventKind,
+};
+
+const fn window(cols: u16, rows: u16) -> termina::WindowSize {
+    termina::WindowSize {
+        cols,
+        rows,
+        pixel_width: None,
+        pixel_height: None,
+    }
+}
 
 #[test]
-fn map_crossterm_event_covers_all_mouse_kinds_and_modifiers() {
+fn map_terminal_event_covers_all_mouse_kinds_and_modifiers() {
     let cases = [
         (
-            CtMouseEventKind::Down(CtMouseButton::Left),
+            TermMouseEventKind::Down(TermMouseButton::Left),
             MouseKind::Down(MouseButton::Left),
         ),
         (
-            CtMouseEventKind::Down(CtMouseButton::Right),
+            TermMouseEventKind::Down(TermMouseButton::Right),
             MouseKind::Down(MouseButton::Right),
         ),
         (
-            CtMouseEventKind::Down(CtMouseButton::Middle),
+            TermMouseEventKind::Down(TermMouseButton::Middle),
             MouseKind::Down(MouseButton::Middle),
         ),
         (
-            CtMouseEventKind::Up(CtMouseButton::Left),
+            TermMouseEventKind::Up(TermMouseButton::Left),
             MouseKind::Up(MouseButton::Left),
         ),
         (
-            CtMouseEventKind::Up(CtMouseButton::Right),
+            TermMouseEventKind::Up(TermMouseButton::Right),
             MouseKind::Up(MouseButton::Right),
         ),
         (
-            CtMouseEventKind::Up(CtMouseButton::Middle),
+            TermMouseEventKind::Up(TermMouseButton::Middle),
             MouseKind::Up(MouseButton::Middle),
         ),
         (
-            CtMouseEventKind::Drag(CtMouseButton::Left),
+            TermMouseEventKind::Drag(TermMouseButton::Left),
             MouseKind::Drag(MouseButton::Left),
         ),
         (
-            CtMouseEventKind::Drag(CtMouseButton::Right),
+            TermMouseEventKind::Drag(TermMouseButton::Right),
             MouseKind::Drag(MouseButton::Right),
         ),
         (
-            CtMouseEventKind::Drag(CtMouseButton::Middle),
+            TermMouseEventKind::Drag(TermMouseButton::Middle),
             MouseKind::Drag(MouseButton::Middle),
         ),
-        (CtMouseEventKind::Moved, MouseKind::Moved),
-        (CtMouseEventKind::ScrollDown, MouseKind::ScrollDown),
-        (CtMouseEventKind::ScrollUp, MouseKind::ScrollUp),
-        (CtMouseEventKind::ScrollLeft, MouseKind::ScrollLeft),
-        (CtMouseEventKind::ScrollRight, MouseKind::ScrollRight),
+        (TermMouseEventKind::Moved, MouseKind::Moved),
+        (TermMouseEventKind::ScrollDown, MouseKind::ScrollDown),
+        (TermMouseEventKind::ScrollUp, MouseKind::ScrollUp),
+        (TermMouseEventKind::ScrollLeft, MouseKind::ScrollLeft),
+        (TermMouseEventKind::ScrollRight, MouseKind::ScrollRight),
     ];
 
-    for (idx, (ct_kind, expected_kind)) in cases.into_iter().enumerate() {
+    for (idx, (term_kind, expected_kind)) in cases.into_iter().enumerate() {
         let col = u16::try_from(idx * 3).unwrap();
         let row = u16::try_from(idx + 1).unwrap();
-        let ct_ev = CtEvent::Mouse(CtMouseEvent {
-            kind: ct_kind,
+        let term_ev = TermEvent::Mouse(TermMouseEvent {
+            kind: term_kind,
             column: col,
             row,
-            modifiers: CtKeyModifiers::CONTROL | CtKeyModifiers::ALT | CtKeyModifiers::SHIFT,
+            modifiers: TermModifiers::CONTROL | TermModifiers::ALT | TermModifiers::SHIFT,
         });
         assert_eq!(
-            map_crossterm_event(ct_ev),
+            map_terminal_event(term_ev),
             Some(InputEvent::Mouse(MouseEvent {
                 kind: expected_kind,
                 column: col,
@@ -83,22 +92,22 @@ fn map_crossterm_event_covers_all_mouse_kinds_and_modifiers() {
 }
 
 #[test]
-fn map_crossterm_event_covers_kitty_press_repeat_release_and_special_keys() {
+fn map_terminal_event_covers_kitty_press_repeat_release_and_special_keys() {
     let kinds = [
-        (CtKeyEventKind::Press, KeyEventKind::Press),
-        (CtKeyEventKind::Repeat, KeyEventKind::Repeat),
-        (CtKeyEventKind::Release, KeyEventKind::Release),
+        (TermKeyEventKind::Press, KeyEventKind::Press),
+        (TermKeyEventKind::Repeat, KeyEventKind::Repeat),
+        (TermKeyEventKind::Release, KeyEventKind::Release),
     ];
 
-    for (ct_kind, expected_kind) in kinds {
-        let ct_ev = CtEvent::Key(CtKeyEvent {
-            code: CtKeyCode::Char('k'),
-            modifiers: CtKeyModifiers::SUPER | CtKeyModifiers::HYPER | CtKeyModifiers::META,
-            kind: ct_kind,
-            state: CtKeyEventState::NONE,
+    for (term_kind, expected_kind) in kinds {
+        let term_ev = TermEvent::Key(TermKeyEvent {
+            code: TermKeyCode::Char('k'),
+            modifiers: TermModifiers::SUPER | TermModifiers::HYPER | TermModifiers::META,
+            kind: term_kind,
+            state: TermKeyEventState::NONE,
         });
         assert_eq!(
-            map_crossterm_event(ct_ev),
+            map_terminal_event(term_ev),
             Some(InputEvent::Key(KeyEvent {
                 code: KeyCode::Char('k'),
                 modifiers: KeyModifiers::SUPER | KeyModifiers::HYPER | KeyModifiers::META,
@@ -108,36 +117,36 @@ fn map_crossterm_event_covers_kitty_press_repeat_release_and_special_keys() {
     }
 
     let key_pairs = [
-        (CtKeyCode::Backspace, KeyCode::Backspace),
-        (CtKeyCode::Enter, KeyCode::Enter),
-        (CtKeyCode::Left, KeyCode::Left),
-        (CtKeyCode::Right, KeyCode::Right),
-        (CtKeyCode::Up, KeyCode::Up),
-        (CtKeyCode::Down, KeyCode::Down),
-        (CtKeyCode::Home, KeyCode::Home),
-        (CtKeyCode::End, KeyCode::End),
-        (CtKeyCode::PageUp, KeyCode::PageUp),
-        (CtKeyCode::PageDown, KeyCode::PageDown),
-        (CtKeyCode::Tab, KeyCode::Tab),
-        (CtKeyCode::BackTab, KeyCode::BackTab),
-        (CtKeyCode::Delete, KeyCode::Delete),
-        (CtKeyCode::Insert, KeyCode::Insert),
-        (CtKeyCode::F(12), KeyCode::F(12)),
-        (CtKeyCode::Null, KeyCode::Null),
-        (CtKeyCode::Esc, KeyCode::Esc),
-        (CtKeyCode::CapsLock, KeyCode::CapsLock),
-        (CtKeyCode::ScrollLock, KeyCode::ScrollLock),
-        (CtKeyCode::NumLock, KeyCode::NumLock),
-        (CtKeyCode::PrintScreen, KeyCode::PrintScreen),
-        (CtKeyCode::Pause, KeyCode::Pause),
-        (CtKeyCode::Menu, KeyCode::Menu),
-        (CtKeyCode::KeypadBegin, KeyCode::KeypadBegin),
+        (TermKeyCode::Backspace, KeyCode::Backspace),
+        (TermKeyCode::Enter, KeyCode::Enter),
+        (TermKeyCode::Left, KeyCode::Left),
+        (TermKeyCode::Right, KeyCode::Right),
+        (TermKeyCode::Up, KeyCode::Up),
+        (TermKeyCode::Down, KeyCode::Down),
+        (TermKeyCode::Home, KeyCode::Home),
+        (TermKeyCode::End, KeyCode::End),
+        (TermKeyCode::PageUp, KeyCode::PageUp),
+        (TermKeyCode::PageDown, KeyCode::PageDown),
+        (TermKeyCode::Tab, KeyCode::Tab),
+        (TermKeyCode::BackTab, KeyCode::BackTab),
+        (TermKeyCode::Delete, KeyCode::Delete),
+        (TermKeyCode::Insert, KeyCode::Insert),
+        (TermKeyCode::Function(12), KeyCode::F(12)),
+        (TermKeyCode::Null, KeyCode::Null),
+        (TermKeyCode::Escape, KeyCode::Esc),
+        (TermKeyCode::CapsLock, KeyCode::CapsLock),
+        (TermKeyCode::ScrollLock, KeyCode::ScrollLock),
+        (TermKeyCode::NumLock, KeyCode::NumLock),
+        (TermKeyCode::PrintScreen, KeyCode::PrintScreen),
+        (TermKeyCode::Pause, KeyCode::Pause),
+        (TermKeyCode::Menu, KeyCode::Menu),
+        (TermKeyCode::KeypadBegin, KeyCode::KeypadBegin),
     ];
 
-    for (ct_code, expected_code) in key_pairs {
-        let ev = CtEvent::Key(CtKeyEvent::new(ct_code, CtKeyModifiers::NONE));
+    for (term_code, expected_code) in key_pairs {
+        let ev = TermEvent::Key(TermKeyEvent::new(term_code, TermModifiers::NONE));
         assert_eq!(
-            map_crossterm_event(ev),
+            map_terminal_event(ev),
             Some(InputEvent::Key(KeyEvent::new(
                 expected_code,
                 KeyModifiers::NONE
@@ -147,25 +156,25 @@ fn map_crossterm_event_covers_kitty_press_repeat_release_and_special_keys() {
 
     // Standalone modifier and media events are intentionally ignored (None)
     assert_eq!(
-        map_crossterm_event(CtEvent::Key(CtKeyEvent::new(
-            CtKeyCode::Modifier(ModifierKeyCode::LeftShift),
-            CtKeyModifiers::SHIFT,
+        map_terminal_event(TermEvent::Key(TermKeyEvent::new(
+            TermKeyCode::Modifier(ModifierKeyCode::LeftShift),
+            TermModifiers::SHIFT,
         ))),
         None
     );
     assert_eq!(
-        map_crossterm_event(CtEvent::Key(CtKeyEvent::new(
-            CtKeyCode::Media(MediaKeyCode::PlayPause),
-            CtKeyModifiers::NONE,
+        map_terminal_event(TermEvent::Key(TermKeyEvent::new(
+            TermKeyCode::Media(MediaKeyCode::PlayPause),
+            TermModifiers::NONE,
         ))),
         None
     );
 }
 
 #[test]
-fn map_crossterm_event_covers_paste_focus_and_resize() {
+fn map_terminal_event_covers_paste_focus_and_resize() {
     assert_eq!(
-        map_crossterm_event(CtEvent::Paste(
+        map_terminal_event(TermEvent::Paste(
             "fn main() {\n    println!(\"hi\");\n}".to_owned()
         )),
         Some(InputEvent::Paste(
@@ -173,15 +182,15 @@ fn map_crossterm_event_covers_paste_focus_and_resize() {
         ))
     );
     assert_eq!(
-        map_crossterm_event(CtEvent::FocusGained),
+        map_terminal_event(TermEvent::FocusIn),
         Some(InputEvent::FocusGained)
     );
     assert_eq!(
-        map_crossterm_event(CtEvent::FocusLost),
+        map_terminal_event(TermEvent::FocusOut),
         Some(InputEvent::FocusLost)
     );
     assert_eq!(
-        map_crossterm_event(CtEvent::Resize(132, 43)),
+        map_terminal_event(TermEvent::WindowResized(window(132, 43))),
         Some(InputEvent::Resize {
             cols: 132,
             rows: 43
@@ -281,7 +290,7 @@ fn frame_serializer_dec2026_reset_bg_colored_undercurl_invalidate_and_diffing() 
 }
 
 #[test]
-fn map_crossterm_event_ignores_all_modifier_and_media_codes_while_preserving_super_hyper() {
+fn map_terminal_event_ignores_all_modifier_and_media_codes_while_preserving_super_hyper() {
     for mod_code in [
         ModifierKeyCode::LeftShift,
         ModifierKeyCode::RightShift,
@@ -295,9 +304,9 @@ fn map_crossterm_event_ignores_all_modifier_and_media_codes_while_preserving_sup
         ModifierKeyCode::RightHyper,
     ] {
         assert_eq!(
-            map_crossterm_event(CtEvent::Key(CtKeyEvent::new(
-                CtKeyCode::Modifier(mod_code),
-                CtKeyModifiers::NONE,
+            map_terminal_event(TermEvent::Key(TermKeyEvent::new(
+                TermKeyCode::Modifier(mod_code),
+                TermModifiers::NONE,
             ))),
             None
         );
@@ -311,17 +320,17 @@ fn map_crossterm_event_ignores_all_modifier_and_media_codes_while_preserving_sup
         MediaKeyCode::TrackPrevious,
     ] {
         assert_eq!(
-            map_crossterm_event(CtEvent::Key(CtKeyEvent::new(
-                CtKeyCode::Media(media_code),
-                CtKeyModifiers::NONE,
+            map_terminal_event(TermEvent::Key(TermKeyEvent::new(
+                TermKeyCode::Media(media_code),
+                TermModifiers::NONE,
             ))),
             None
         );
     }
 
-    let super_ev = map_crossterm_event(CtEvent::Key(CtKeyEvent::new(
-        CtKeyCode::Char('x'),
-        CtKeyModifiers::SUPER,
+    let super_ev = map_terminal_event(TermEvent::Key(TermKeyEvent::new(
+        TermKeyCode::Char('x'),
+        TermModifiers::SUPER,
     )));
     assert_eq!(
         super_ev,
@@ -331,9 +340,9 @@ fn map_crossterm_event_ignores_all_modifier_and_media_codes_while_preserving_sup
         )))
     );
 
-    let hyper_ev = map_crossterm_event(CtEvent::Key(CtKeyEvent::new(
-        CtKeyCode::Char('y'),
-        CtKeyModifiers::HYPER,
+    let hyper_ev = map_terminal_event(TermEvent::Key(TermKeyEvent::new(
+        TermKeyCode::Char('y'),
+        TermModifiers::HYPER,
     )));
     assert_eq!(
         hyper_ev,
