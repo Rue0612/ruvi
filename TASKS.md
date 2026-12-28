@@ -19,6 +19,21 @@ Every task follows `AGENTS.md` and updates `:help` in the same PR. Code cites th
 - `T4.2a` LSP in the editor. Done: hover, go to, references, rename, code actions, diagnostics, trust dialog. Missing: symbols, inlay hints, semantic tokens in folds, diagnostics and LSP renames in the file tree, `:CheckHealth`.
 - `T4.2b` Completion and format. Done: completion menu, format, format on save, work progress window. Missing: snippets, buffer and path sources, signature help, `markdownlint`.
 
+## Now
+
+Approved after the list below was written.
+
+| Task | What |
+| :--- | :--- |
+| `T7.7` | Grammars that come already compiled, brought forward from v1: Tree-sitter parsers that we build, sign and host in the `ruvi-grammars` repository, downloaded by the package manager, the most used languages first. Linux first (decision 0080). Compiling on the user's machine stays as the fallback (decision 0062). |
+| `T8.1` | Accepting a review can end in a pull request on GitHub: Ruvi shows what leaves and, after your yes, commits only the accepted code and pushes it to a new branch with your own SSH key. It never merges. |
+| `T8.2` | A GitHub plugin, `ruvi-github`, in its own repository and sandbox: it signs in and opens that pull request, so no click is left on GitHub. Ruvi holds no GitHub token. Needs `T8.1`. |
+| `T8.3` | "Just make the pull request": one question, without reading the review first. Files that can run by themselves still need the normal review. Off until you list a plugin for it. Needs `T8.1`. |
+| `T8.4` | Fewer and better kept libraries, one PR each. Every new library is researched before it is approved. |
+| `T8.5` | A page for every screen and each choice on it in `docs/screens/`, to help build a graphical Ruvi later. A PR that changes a screen updates its page and pictures. |
+| `T8.6` | A tray icon while services run in the background: each project working or idle, and "Quit…". The library it needs is not approved yet. |
+| `T8.7` | A plugin setting in `config.toml` can name a file that holds a text, first for your own rules for agents. |
+
 ## Beta 0.2
 
 | Task | What | Keys |
@@ -37,7 +52,6 @@ Every task follows `AGENTS.md` and updates `:help` in the same PR. Code cites th
 - `T7.4` User config written in Rust (`~/.config/ruvi/src/main.rs`), run as a local plugin.
 - `T7.5` More grammars, the full Mason registry, and a first `ruvi-gui`, where splits come back as an option (decision 0051).
 - `T7.6` Official AI plugins, in their own repositories: `ruvi-mcp` and `ruvi-harness` (`docs/harness-architecture.md`).
-- `T7.7` Grammars that come already compiled, once Ruvi is ready to use: Tree-sitter parsers that we build, sign and host for the 5 release platforms, downloaded by the package manager, the most used languages first. Compiling on the user's machine stays as the fallback (decision 0062).
 
 ## Later, not scheduled
 
