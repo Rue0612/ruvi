@@ -245,7 +245,7 @@ proptest! {
         };
         let (mut fast, mut slow) = (Vec::new(), Vec::new());
         DisplayMap::layout_printable_ascii(&line, 3, layout, &mut fast);
-        DisplayMap::layout_graphemes(&line, 3, layout, &mut slow);
+        DisplayMap::layout_graphemes(&line, 3, layout, (0, &[]), &mut slow);
         prop_assert_eq!(fast, slow);
     }
 }

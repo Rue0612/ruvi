@@ -4,9 +4,9 @@ use lsp_types::{
     ClientCapabilities, CodeActionCapabilityResolveSupport, CodeActionClientCapabilities,
     CodeActionKindLiteralSupport, CodeActionLiteralSupport, CompletionClientCapabilities,
     CompletionItemCapability, GeneralClientCapabilities, GotoCapability, HoverClientCapabilities,
-    MarkupKind, ParameterInformationSettings, PublishDiagnosticsClientCapabilities,
-    ReferenceClientCapabilities, RenameClientCapabilities, SignatureHelpClientCapabilities,
-    SignatureInformationSettings, TextDocumentClientCapabilities,
+    InlayHintClientCapabilities, MarkupKind, ParameterInformationSettings,
+    PublishDiagnosticsClientCapabilities, ReferenceClientCapabilities, RenameClientCapabilities,
+    SignatureHelpClientCapabilities, SignatureInformationSettings, TextDocumentClientCapabilities,
     TextDocumentSyncClientCapabilities, WindowClientCapabilities, WorkspaceClientCapabilities,
     WorkspaceEditClientCapabilities,
 };
@@ -62,6 +62,7 @@ pub fn client_capabilities() -> ClientCapabilities {
                 context_support: Some(true),
                 ..CompletionClientCapabilities::default()
             }),
+            inlay_hint: Some(InlayHintClientCapabilities::default()),
             definition: Some(goto()),
             declaration: Some(goto()),
             type_definition: Some(goto()),

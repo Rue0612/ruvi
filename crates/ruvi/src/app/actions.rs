@@ -159,6 +159,21 @@ pub(crate) fn execute_single_action(
                     }
                 }
                 DispatchOutcome::Custom(cmd_id)
+                    if cmd_id.as_str() == lsp::hints::TOGGLE_COMMAND =>
+                {
+                    let message = if services.lsp.is_none() {
+                        "Language servers are turned off (lsp = false)"
+                    } else if editor.toggle_inlay_hints() {
+                        "Inlay hints on"
+                    } else {
+                        "Inlay hints off"
+                    };
+                    modal.set_status_message(Some(message.to_owned()));
+                    if let Some(lsp) = services.lsp.as_mut() {
+                        lsp.sync(editor, false);
+                    }
+                }
+                DispatchOutcome::Custom(cmd_id)
                     if cmd_id.as_str() == lsp::format::FORMAT_COMMAND =>
                 {
                     let message = match services.lsp.as_mut() {
