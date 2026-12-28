@@ -19,7 +19,7 @@ Accepted, 2026-12-23
 
 0009 rejected seccomp as a replacement for bubblewrap. This is an extra layer under it.
 
-It doesn't replace kernel updates, and a deny list lets new calls through: check it when Linux gains a risky one.
+It doesn't replace kernel updates, and a deny list lets new calls through: check it when Linux gains a risky one. (2026-12-28: `open_tree_attr` of Linux 6.15 joined the mounts.)
 
 **Rejected:**
 - An allow list: stricter, but plugins run any program, and it breaks when a C library starts to use a new call.
