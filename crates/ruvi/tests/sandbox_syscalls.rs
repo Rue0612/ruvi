@@ -13,11 +13,15 @@
 )]
 mod sandbox_support;
 
+#[path = "../../test-support/needs.rs"]
+mod needs;
+
+use needs::Need;
 use std::path::Path;
 use std::process::Command;
 
 use ruvi_core::plugin_api::Capability;
-use ruvi_core::sandbox::{PluginSandbox, SandboxLauncher, find_program};
+use ruvi_core::sandbox::{OwnFiles, PluginSandbox, SandboxLauncher, find_program};
 use sandbox_support::{World, launchers};
 
 const PYTHON: &str = "python3";
@@ -46,8 +50,7 @@ fn can_run() -> bool {
         .args(["-c", "import ctypes"])
         .output()
         .is_ok_and(|output| output.status.success());
-    let in_ci = std::env::var_os("GITHUB_ACTIONS").is_some();
-    assert!(ready || !in_ci, "Python must work in CI");
+    assert!(ready || !needs::require_all(), "Python must work in CI");
     ready
 }
 
@@ -63,11 +66,13 @@ fn run_with(launcher: &SandboxLauncher, script: &str) -> Vec<String> {
         data_dir: &world.data,
         root: None,
         granted: &[Capability::Exec],
+        own_files: &OwnFiles::default(),
         program: &python,
         path_var: path_var.as_deref(),
         home: None,
     }
-    .policy();
+    .policy()
+    .unwrap();
     let line = launcher.command_line(&policy, &python);
     let output = Command::new(&line[0])
         .args(&line[1..])
@@ -104,6 +109,9 @@ fn expect_all(script: &str, error: &str, count: usize) {
 
 #[test]
 fn rarely_used_kernel_features_look_absent() {
+    if !needs::available(&[Need::NestedSandbox]) {
+        return;
+    }
     if !can_run() {
         return;
     }
@@ -132,6 +140,9 @@ fn rarely_used_kernel_features_look_absent() {
 
 #[test]
 fn namespaces_and_mounts_are_refused() {
+    if !needs::available(&[Need::NestedSandbox]) {
+        return;
+    }
     if !can_run() {
         return;
     }
@@ -157,6 +168,9 @@ fn namespaces_and_mounts_are_refused() {
 
 #[test]
 fn only_common_socket_families_exist() {
+    if !needs::available(&[Need::NestedSandbox]) {
+        return;
+    }
     if !can_run() {
         return;
     }
@@ -180,6 +194,9 @@ fn only_common_socket_families_exist() {
 
 #[test]
 fn kernel_tls_cannot_be_turned_on() {
+    if !needs::available(&[Need::NestedSandbox]) {
+        return;
+    }
     if !can_run() {
         return;
     }
@@ -195,6 +212,9 @@ fn kernel_tls_cannot_be_turned_on() {
 /// What ordinary programs need still works.
 #[test]
 fn ordinary_programs_still_work() {
+    if !needs::available(&[Need::NestedSandbox]) {
+        return;
+    }
     if !can_run() {
         return;
     }

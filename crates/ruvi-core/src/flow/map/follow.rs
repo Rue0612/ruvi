@@ -6,7 +6,7 @@ use std::collections::{BTreeSet, VecDeque};
 
 use super::super::card::FlowLayout;
 use super::super::session::FlowSession;
-use super::{MapSizes, MapStep, MapView, around, placed};
+use super::{MapSizes, MapStep, MapView, MapZoom, around, placed};
 
 /// The cards to open, one after the other, to get from the outer map to map
 /// `name`. Empty when no cards lead there.
@@ -38,12 +38,18 @@ fn way_to(session: &FlowSession, name: &str) -> Vec<MapStep> {
 
 impl MapView {
     /// The view a map of `session` opens with. A map of cards starts on the
-    /// flow's active node, and leaves it only for [`Self::follow`].
+    /// flow's active node, and leaves it only for [`Self::follow`]; a tree
+    /// says what each node is about.
     #[must_use]
     pub fn opening(session: &FlowSession) -> Self {
         let cards = session.layout == FlowLayout::Around;
         Self {
             selected: cards.then(|| session.active_node.clone()),
+            zoom: if cards {
+                MapZoom::default()
+            } else {
+                MapZoom::Part
+            },
             ..Self::default()
         }
     }

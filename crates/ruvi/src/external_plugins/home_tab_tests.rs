@@ -1,3 +1,4 @@
+use crate::external_plugins::roots::Root;
 use std::path::Path;
 
 use ruvi_core::editor::{EditorState, TabId};
@@ -25,8 +26,8 @@ fn open(
 ) -> Result<TabOpenResult, ResponseError> {
     let scope = TabOpenScope {
         plugin: PLUGIN,
-        project_root: root,
-        plugin_data_dir: root,
+        project_root: &Root::resolve(root),
+        plugin_data_dir: &Root::resolve(root),
         can_access_worktrees: false,
     };
     let params = TabOpenParams {
@@ -69,6 +70,7 @@ fn input_params(tab: TabRef, keys: &[&str]) -> UiInputOpenParams {
         desc: String::new(),
     };
     UiInputOpenParams {
+        images: false,
         tab,
         prompt: None,
         placeholder: None,
@@ -265,6 +267,7 @@ fn a_box_refuses_keys_it_uses_itself() {
     r.ui.docked.inputs.clear();
     for key in ["<CR>", "<Esc>", "<C-w>", "x", "<C-x><C-y>"] {
         let params = UiInputOpenParams {
+            images: false,
             keys: input_params(r.tab, &[key]).keys,
             ..params.clone()
         };

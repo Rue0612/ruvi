@@ -6,16 +6,12 @@
 # whole workflow run even when no code is broken (and cannot be caught by
 # `continue-on-error`).
 #
-# Ruvi has no `#[cfg(target_os = "macos")]` branches: Linux exercises
-# `#[cfg(unix)]` and Windows exercises `#[cfg(not(target_os = "linux"))]`.
-# Running daily at 06:00 UTC (off-peak) plus on demand keeps macOS
-# portability covered without poisoning `main` CI or Linux releases.
+# Runs only by hand (Actions, macOS Compile, Run workflow), because only Linux
+# is checked for now (decision 0080).
 
 name: macOS Compile
 
 on:
-  schedule:
-    - cron: "0 6 * * *"
   workflow_dispatch:
 
 permissions:
@@ -45,7 +41,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - name: Check all targets
-        run: cargo check --workspace --all-targets --locked
-      - name: Check ruvi-plugin-sdk (--all-features)
-        run: cargo check -p ruvi-plugin-sdk --all-targets --all-features --locked
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Clippy (ruvi-plugin-sdk --all-features)
+        run: cargo clippy -p ruvi-plugin-sdk --all-targets --all-features --locked -- -D warnings

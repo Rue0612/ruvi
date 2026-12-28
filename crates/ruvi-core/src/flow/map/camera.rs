@@ -85,12 +85,19 @@ impl MapView {
         let to = map.middle.unwrap_or(from);
         let moved = |scroll: usize, from: usize, to: usize| (scroll + to).saturating_sub(from);
         let middle = map.middle.unwrap_or((map.width / 2, map.height / 2));
-        let axis = |size: usize, view: usize, scroll: usize, middle: usize| {
+        // Until the user moves it, a map larger than the view shows the part
+        // around the selected box, from its start when it is larger still.
+        let around = map.selected().filter(|_| self.scrolled.is_none());
+        let around = around.map(|b| ((b.x, b.width), (b.y, b.height)));
+        let axis = |size: usize, view: usize, scroll: usize, (middle, around)| {
             let half = view / 2;
             if size <= view {
                 (half.saturating_sub(middle).min(view - size), 0)
             } else if centered {
                 (half.saturating_sub(middle), middle.saturating_sub(half))
+            } else if let Some((start, length)) = around {
+                let scroll = usize::saturating_sub(start + length / 2, half);
+                (0, scroll.min(start).min(size - view))
             } else {
                 (0, scroll.min(size - view))
             }
@@ -99,13 +106,13 @@ impl MapView {
             map.width,
             cols,
             moved(self.scroll.0, from.0, to.0),
-            middle.0,
+            (middle.0, around.map(|at| at.0)),
         );
         let (pad_rows, scroll_y) = axis(
             map.height,
             rows,
             moved(self.scroll.1, from.1, to.1),
-            middle.1,
+            (middle.1, around.map(|at| at.1)),
         );
         MapPlacement {
             pad_cols,

@@ -18,3 +18,9 @@ Accepted, 2026-12-26. Extends [0032](./0032-harness-chat-blocks-modes-pending.md
 - A box over the map: the same request, without the conversation that explains it.
 - From the list to the map and then to the chat: one more key for each request.
 - `]p` and `[p`: 0032 rejected them. `n` is the search's.
+
+## One key between the chat and the map (2026-12-27)
+
+`m` in a chat sends `chat/map`, also when the chat has no place, so the plugin shows its map. `m` on a map of cards goes to the chat of that plugin used last. A review's map keeps `m` for its code. No new message: a plugin that only handles chats with a place ignores the rest.
+
+**Rejected:** a key that works in every tab, which would take Vim's set mark from the code.

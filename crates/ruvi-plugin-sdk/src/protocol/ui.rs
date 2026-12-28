@@ -124,6 +124,27 @@ pub struct ViewId(pub u64);
 pub struct UiOpenResult {
     /// The new view.
     pub view: ViewId,
+    /// Columns a line has before it wraps. A list view's cursor mark is
+    /// already taken off. Omitted: the screen is too small to draw the view,
+    /// the view is a `home`, or this Ruvi does not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cols: Option<u16>,
+    /// Rows of content shown at once, above the key legend. Omitted as
+    /// `cols` is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rows: Option<u16>,
+}
+
+/// `ui/resized` notification: the room of an open view changed, because the
+/// terminal or the view itself did. See [`UiOpenResult`] for the fields.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UiResizedParams {
+    /// The view.
+    pub view: ViewId,
+    /// Columns a line has before it wraps.
+    pub cols: u16,
+    /// Rows of content shown at once.
+    pub rows: u16,
 }
 
 /// `ui/update` parameters.
@@ -239,6 +260,10 @@ pub struct UiConfirmParams {
     /// Choice id selected initially; `None` selects the cancel choice.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_id: Option<String>,
+    /// Choice id that says yes: the user's approve key picks it, and Ruvi
+    /// shows the key on it. Never the cancel choice.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approve_id: Option<String>,
     /// Ask in this block of the plugin's chat instead of in a dialog.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chat: Option<ChatBlockRef>,

@@ -27,12 +27,14 @@ mod capability;
 mod chat;
 mod editor;
 mod flow;
+mod help;
 mod home;
 mod input;
 pub mod methods;
 mod packages;
 mod pending;
 mod review;
+mod service;
 mod ui;
 
 use std::path::PathBuf;
@@ -62,6 +64,7 @@ pub use self::flow::{
     FlowStyle, FlowTarget, FlowViewMode, UiFlowActionParams, UiFlowCloseParams, UiFlowClosedParams,
     UiFlowFocusParams, UiFlowOpenParams, UiFlowOpenResult, UiFlowUpdateParams,
 };
+pub use self::help::{HelpCommand, HelpKey, HelpKeysResult, HelpTopic, HelpTopicsResult};
 pub use self::home::{
     HomeActionParams, HomeCloseParams, HomeContent, HomeItem, HomeItemKind, HomeUpdateParams,
 };
@@ -77,12 +80,13 @@ pub use self::pending::{UiPendingItem, UiPendingOpenParams, UiPendingParams};
 pub use self::review::{
     RejectionReason, ReviewAppliedFile, ReviewDecision, ReviewFileChange, ReviewFocusParams,
     ReviewId, ReviewLayout, ReviewProposeParams, ReviewProposeResult, ReviewResolvedParams,
-    ReviewUndoneFile, ReviewUndoneParams, ReviewUpdateParams,
+    ReviewSide, ReviewUndoneFile, ReviewUndoneParams, ReviewUpdateParams,
 };
+pub use self::service::{ServiceStartResult, ServiceState};
 pub use self::ui::{
     ConfirmChoice, HomeCommand, HomeShowParams, Level, MessageParams, Span, Style, UiConfirmParams,
-    UiConfirmResult, UiKeyParams, UiOpenResult, UiUpdateParams, View, ViewId, ViewKey, ViewKind,
-    ViewRef,
+    UiConfirmResult, UiKeyParams, UiOpenResult, UiResizedParams, UiUpdateParams, View, ViewId,
+    ViewKey, ViewKind, ViewRef,
 };
 
 /// JSON-RPC error code: invalid JSON was received.
@@ -134,6 +138,10 @@ pub struct InitializeParams {
     /// Project root, when Ruvi found one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub root: Option<PathBuf>,
+    /// Where the plugin's service for this project answers. Nobody listens
+    /// there while the service is off. `None` when Ruvi doesn't run it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub service_socket: Option<PathBuf>,
     /// Merged global and per-project plugin configuration (`{}` when empty).
     #[serde(default = "default_config")]
     pub config: Value,

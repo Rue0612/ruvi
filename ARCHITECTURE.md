@@ -3,7 +3,7 @@
 ## 1. Platforms, paths and stack
 
 - Rust 2024, MIT or Apache-2.0, no `unsafe`, no Lua, no Vimscript.
-- Linux is the main target; macOS and Windows also build. OS-specific code sits behind `#[cfg]`, with a safe fallback.
+- Only Linux is checked and released for now (decision 0080); macOS and Windows come later. OS-specific code sits behind `#[cfg]`, with a safe fallback.
 - Config: `~/.config/ruvi/`. Data: `~/.local/share/ruvi/`. State and logs: `~/.local/state/ruvi/`. Full list: `:help xdg`.
 - Tree-sitter grammars are packages, not part of the binary. A C compiler builds each one once, on install.
 - Dependencies: `[workspace.dependencies]` in `Cargo.toml`.
@@ -21,6 +21,8 @@ flowchart TD
     MODAL --> CORE
     TUI --> CORE
     PROTO --> CORE
+    CORE --> SDK["ruvi-plugin-sdk"]
+    PROTO --> SDK
 ```
 
 | Crate | Holds |
@@ -28,7 +30,7 @@ flowchart TD
 | `ruvi-core` | Text, transactions, extmarks, display map, editor state, Tree-sitter, diff, persistence, file watcher, packages, review and flow state, sandbox policy |
 | `ruvi-modal` | Vim grammar, keymaps, search, Ex commands, Neovim oracle tests |
 | `ruvi-tui` | `ui`: frontend-agnostic cell grid and widgets. `tui`: the terminal. No `tokio` |
-| `ruvi-protocols` | `Content-Length` codec, LSP client, plugin protocol, plugin host and the plugins' site filter |
+| `ruvi-protocols` | `Content-Length` codec, LSP client, debug adapter client, plugin protocol, plugin host, the plugins' site filter and the sandboxes of their services |
 | `ruvi` | Startup, CLI, config, clipboard, `:help`, built-in features, LSP and plugin wiring |
 
 **Terminal first, GUI later.** Design every interface for the terminal, in a full window and in a split. A GUI only draws the same UI state.
@@ -42,7 +44,7 @@ flowchart TD
 3. **State:** `ruvi-core` owns buffers, windows, tabs and scroll. Frontends read an immutable `RenderSnapshot`.
 4. **Keys:** one `KeymapRegistry` with typed actions serves every mode, popup and key hint.
 5. **Built-in features:** use the internal `Plugin` trait and its life cycle events.
-6. **OS boundary:** private directories are `0700` and private files `0600`. Plugins start through `ruvi --sandbox-exec` (decision 0009).
+6. **OS boundary:** private directories are `0700` and private files `0600`. Plugins start through `ruvi --sandbox-exec` (decision 0009), and so does a plugin's service, always in bubblewrap too. One `ruvi --services` for each user starts the services and the smaller sandboxes they ask for (decisions 0067 and 0071). It also runs the site filter of each service, and the port for the answer of a sign-in (decision 0073).
 7. **External plugins:** `:help plugin-api` is the contract.
 
 ### 3.2 Security
@@ -52,6 +54,8 @@ flowchart TD
 - Language servers start only in trusted folders (`trusted_roots.toml`), and never in a plugin's folder ([0035](./docs/decisions/0035-language-servers-and-worktrees.md)).
 - Downloads use HTTPS and a SHA-256 check.
 - A plugin gets a capability only if it asks for it and the user allows it.
+- A plugin's service has its own list of capabilities and its own sandbox, one for each project ([0069](./docs/decisions/0069-the-sandbox-of-a-plugins-service.md)).
+- A sandbox that a plugin's service asks for never has more than the service ([0068](./docs/decisions/0068-a-service-asks-for-smaller-sandboxes.md)).
 - `cargo deny` runs in CI.
 
 ### 3.3 Performance

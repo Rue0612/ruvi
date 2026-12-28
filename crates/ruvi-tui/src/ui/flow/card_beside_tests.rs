@@ -11,6 +11,7 @@ fn crowded() -> (MapLayout, [(usize, [usize; 2]); 6]) {
     let card = |id: usize, (x, y, height)| MapBox {
         id: id.to_string(),
         title: String::new(),
+        note: Vec::new(),
         body: Vec::new(),
         kind: MapBoxKind::Node(FlowNodeKind::Explain),
         x,

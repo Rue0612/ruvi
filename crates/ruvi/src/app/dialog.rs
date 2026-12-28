@@ -2,9 +2,9 @@
 //! ([`ruvi_core::overlays::DialogSnapshot`]).
 //!
 //! The keys are the ones the code action menu reads: `j` / `k`, the arrows,
-//! `<C-n>` / `<C-p>` and `<Tab>` / `<S-Tab>` move, `<CR>` chooses, a number
-//! picks that answer, an answer's shortcut letter picks it, and `<Esc>`,
-//! `q` or `<C-c>` cancel. The mouse wheel moves and a click on an answer
+//! `<C-n>` / `<C-p>` and `<Tab>` / `<S-Tab>` move, `<CR>` chooses, an
+//! answer's shortcut letter picks it (the yes has the approve key), and
+//! `<Esc>`, `q` or `<C-c>` cancel. Numbers pick nothing. The mouse wheel moves and a click on an answer
 //! picks it. A question longer than the screen is read line by line with the
 //! keys that move, and only cancelling answers it before its last line.
 
@@ -17,9 +17,6 @@ use crate::external_plugins::confirm::{
     ActivePluginConfirm, ConfirmQueue, ConfirmReply, ConfirmToken, DroppedConfirms,
 };
 use crate::*;
-
-/// Decimal radix for single-digit choice keys (`'1'..='9'`).
-const CHOICE_DIGIT_RADIX: u32 = 10;
 
 /// Marker identifying an active language server workspace trust prompt.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -55,8 +52,8 @@ pub(crate) enum DialogOwner {
 /// How the user answered a dialog.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum DialogResolution {
-    /// The user explicitly picked choice `index` (Enter, shortcut, number, or
-    /// mouse click).
+    /// The user explicitly picked choice `index` (Enter, shortcut, or mouse
+    /// click).
     Chosen(usize),
     /// The user cancelled (`<Esc>`, `q`, or `<C-c>`). `fallback_choice` is the
     /// dialog snapshot's cancel index for owners that map cancel to a choice
@@ -88,19 +85,28 @@ pub(crate) enum DialogAction {
 }
 
 /// Tracks ownership of the editor's single modal choice dialog.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct DialogState {
     owner: Option<DialogOwner>,
+    /// The key that says yes (`[keymaps.dialog]`).
+    pub(crate) approve_key: char,
     /// An answer the event loop still has to run.
     pub(crate) answered: Option<Action>,
+}
+
+impl Default for DialogState {
+    fn default() -> Self {
+        Self::new(crate::config::DEFAULT_APPROVE_KEY)
+    }
 }
 
 impl DialogState {
     /// Creates an empty dialog state (no open dialog).
     #[must_use]
-    pub(crate) const fn new() -> Self {
+    pub(crate) const fn new(approve_key: char) -> Self {
         Self {
             owner: None,
+            approve_key,
             answered: None,
         }
     }
@@ -134,12 +140,7 @@ impl DialogState {
         active: ActivePluginConfirm,
         dialog: DialogSnapshot,
     ) -> bool {
-        if self.is_open() || editor.dialog().is_some() {
-            return false;
-        }
-        self.owner = Some(DialogOwner::PluginConfirm(active));
-        editor.set_dialog(Some(dialog));
-        true
+        self.open_host_question(editor, DialogOwner::PluginConfirm(active), dialog)
     }
 
     /// Opens a package confirmation dialog if no dialog is currently open.
@@ -148,12 +149,7 @@ impl DialogState {
         editor: &mut EditorState,
         dialog: DialogSnapshot,
     ) -> bool {
-        if self.is_open() || editor.dialog().is_some() {
-            return false;
-        }
-        self.owner = Some(DialogOwner::PackageConfirm);
-        editor.set_dialog(Some(dialog));
-        true
+        self.open_host_question(editor, DialogOwner::PackageConfirm, dialog)
     }
 
     /// Whether the open dialog is a package confirmation.
@@ -167,11 +163,12 @@ impl DialogState {
         &mut self,
         editor: &mut EditorState,
         owner: DialogOwner,
-        dialog: DialogSnapshot,
+        mut dialog: DialogSnapshot,
     ) -> bool {
         if self.is_open() || editor.dialog().is_some() {
             return false;
         }
+        dialog.bind_approve(self.approve_key);
         self.owner = Some(owner);
         editor.set_dialog(Some(dialog));
         true
@@ -374,10 +371,6 @@ pub(crate) fn input_for_key(key: KeyPress) -> Option<DialogInput> {
         KeyCode::Char('j') if plain => DialogInput::Next,
         KeyCode::Char('k') if plain => DialogInput::Prev,
         KeyCode::Char('q') if plain => DialogInput::Cancel,
-        KeyCode::Char(digit @ '1'..='9') if plain => {
-            let number = digit.to_digit(CHOICE_DIGIT_RADIX)? as usize;
-            DialogInput::Pick(number - 1)
-        }
         KeyCode::Char(letter) if plain => DialogInput::Shortcut(letter),
         _ => return None,
     })
@@ -420,7 +413,9 @@ pub(crate) fn feed(
                         super::review::answer_accept_file(target, resolution, modal, services);
                     }
                     DialogOwner::ReviewFinish(review) => {
-                        super::review::answer_finish(review, resolution, editor, modal, services);
+                        super::review::answer_finish(
+                            review, resolution, editor, modal, services, config,
+                        );
                     }
                     DialogOwner::Recovery => {
                         super::recovery::answer(resolution, editor, modal, services);

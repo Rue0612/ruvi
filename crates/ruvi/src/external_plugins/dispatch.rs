@@ -19,7 +19,7 @@ use serde_json::Value;
 
 use super::home::HOME_VIEW;
 use super::views::PluginViews;
-use super::{Externals, diagnostics_set, editor, host_ui, invalid, to_value};
+use super::{Externals, diagnostics_set, editor, help_read, host_ui, invalid, to_value};
 use crate::plugin::PluginEvent;
 
 /// Whether `method` is served by [`Externals::serve_ui`].
@@ -105,7 +105,13 @@ impl Externals {
                         views.open(&plugin, view)
                     };
                     let id = id.map_err(invalid)?;
-                    Ok(to_value(&UiOpenResult { view: id }))
+                    views.set_screen(self.screen);
+                    let room = (id != HOME_VIEW).then(|| views.tell_room(id)).flatten();
+                    Ok(to_value(&UiOpenResult {
+                        view: id,
+                        cols: room.map(|(cols, _)| cols),
+                        rows: room.map(|(_, rows)| rows),
+                    }))
                 }),
                 methods::UI_UPDATE => parse::<UiUpdateParams>(&call.params).and_then(|p| {
                     if p.view == HOME_VIEW {
@@ -175,7 +181,8 @@ impl Externals {
     /// Answers a call from a plugin. The host already checked that the method
     /// exists and that the plugin has the permission it needs.
     pub(super) fn serve(&mut self, call: HostCall, editor: &mut EditorState, modal: &ModalEngine) {
-        let Some(mut call) = self.packages.serve(call) else {
+        let call = self.packages.serve(call);
+        let Some(mut call) = call.and_then(|call| self.services.serve(call)) else {
             return;
         };
         // Every other call sees the text the queued stream writes produce,
@@ -213,6 +220,10 @@ impl Externals {
             methods::EDITOR_TEXT => take_params(params)
                 .and_then(|p| editor::text(editor, &p))
                 .and_then(to_result),
+            methods::HELP_TOPICS => to_result(help_read::topics()),
+            methods::HELP_KEYS => {
+                to_result(help_read::keys(modal, self.ui.chats.options.approve_key))
+            }
             methods::EDITOR_EDIT => take_params(params)
                 .and_then(|p| editor::edit(editor, &p))
                 .and_then(to_result),

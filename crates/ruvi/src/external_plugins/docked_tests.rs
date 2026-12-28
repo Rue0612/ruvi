@@ -1,6 +1,7 @@
 //! Transcript buffers and docked inputs (decision 0022): who may stream
 //! where, and the life of an input from open to submit and close.
 
+use crate::external_plugins::roots::Root;
 use std::collections::BTreeSet;
 use std::path::Path;
 
@@ -32,8 +33,8 @@ fn rig(root: &Path) -> Rig {
     let mut tabs = TabContextMap::default();
     let scope = TabOpenScope {
         plugin: PLUGIN,
-        project_root: root,
-        plugin_data_dir: root,
+        project_root: &Root::resolve(root),
+        plugin_data_dir: &Root::resolve(root),
         can_access_worktrees: false,
     };
     let params = TabOpenParams {
@@ -71,6 +72,7 @@ fn key(code: KeyCode) -> KeyPress {
 
 fn open_input(rig: &mut Rig) -> InputRef {
     let params = UiInputOpenParams {
+        images: false,
         tab: ruvi_protocols::plugin::TabRef(rig.tab.0),
         prompt: Some("> ".into()),
         placeholder: Some("Ask\nanything".into()),
@@ -169,6 +171,7 @@ fn an_input_needs_an_own_tab_and_is_one_per_tab() {
     let dir = tempfile::tempdir().unwrap();
     let mut rig = rig(dir.path());
     let params = |tab: u64| UiInputOpenParams {
+        images: false,
         tab: ruvi_protocols::plugin::TabRef(tab),
         prompt: None,
         placeholder: None,
@@ -323,4 +326,41 @@ fn only_the_owner_sets_the_status() {
     rig.docked.set_status(PLUGIN, says("Plan")).unwrap();
     assert!(rig.docked.set_status("spy", says("Build")).is_err());
     assert_eq!(rig.docked.inputs[&rig.tab].status[0].text, "Plan");
+}
+
+/// A box that asked for images takes the pasted one and a named file, and
+/// sends both; deleting nothing else changes the text.
+#[test]
+fn a_box_with_images_sends_what_was_pasted() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("copied");
+    let mut png = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec();
+    png.extend_from_slice(&[0, 0, 0, 2, 0, 0, 0, 3]);
+    std::fs::write(&source, png).unwrap();
+    let mut rig = rig(dir.path());
+    rig.docked.image_options.paste = vec!["cat".into(), source.display().to_string()];
+    let params = UiInputOpenParams {
+        images: true,
+        tab: ruvi_protocols::plugin::TabRef(rig.tab.0),
+        prompt: None,
+        placeholder: None,
+        keys: Vec::new(),
+    };
+    rig.docked.open(PLUGIN, params, &rig.tabs).unwrap();
+    let paste = KeyPress::new(KeyCode::Char('v'), KeyModifiers::CTRL);
+    for press in [paste, key(KeyCode::Enter)] {
+        assert!(
+            rig.docked
+                .key(press, &mut rig.editor, true, &mut Vec::new())
+        );
+    }
+    let sent = rig.docked.take_outgoing().pop().unwrap().params;
+    assert_eq!(sent["text"], "[image 1]");
+    assert!(
+        sent["images"][0]
+            .as_str()
+            .unwrap()
+            .ends_with("pasted-1.png")
+    );
+    assert_eq!(rig.docked.notice, None);
 }

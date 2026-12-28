@@ -8,6 +8,7 @@
 //! shell, not in the open folder), checks out the exact pinned commit, and
 //! verifies it.
 
+use crate::persistence::create_private_dir;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -22,12 +23,15 @@ pub mod plugin_manifest;
 pub mod plugins;
 pub mod programs;
 pub mod servers;
+pub mod service_access;
+pub mod service_ignore;
+pub mod services;
 pub mod sidecars;
 pub mod status;
 pub mod store;
 
 use crate::treesitter::{
-    GrammarManifest, GrammarRegistry, PACKAGE_FORMAT, install_package, read_manifest,
+    GrammarManifest, GrammarRegistry, PACKAGE_FORMAT, drop_source, install_package, read_manifest,
 };
 
 /// Errors from reading catalogs, fetching or installing packages.
@@ -391,12 +395,15 @@ pub fn install_grammar_pinned(
     }
     drop(extra);
     for built_name in &built {
-        store::commit(packages_dir, built_name, &staging.path().join(built_name)).map_err(|e| {
-            PackageError::Install {
+        let staged = staging.path().join(built_name);
+        drop_source(&staged)
+            .and_then(|()| store::commit(packages_dir, built_name, &staged))
+            // A version installed before sources were dropped still has one.
+            .and_then(|()| drop_source(&store::prev_path(packages_dir, built_name)))
+            .map_err(|e| PackageError::Install {
                 name: built_name.clone(),
                 message: e.to_string(),
-            }
-        })?;
+            })?;
     }
     Ok(built)
 }
@@ -497,7 +504,7 @@ fn install_one(spec: &GrammarSpec, packages_dir: &Path) -> Result<PathBuf, Packa
         name: spec.name.clone(),
         message,
     };
-    std::fs::create_dir_all(packages_dir).map_err(|e| install_err(e.to_string()))?;
+    create_private_dir(packages_dir).map_err(|e| install_err(e.to_string()))?;
     // Fetch next to the destination so the final copy never crosses filesystems.
     let checkout = tempfile::Builder::new()
         .prefix(".fetch-")

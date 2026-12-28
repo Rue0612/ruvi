@@ -1,6 +1,7 @@
 //! Carrying out what the modal engine and the built-in features ask for:
 //! actions, help topics, host requests and plugin events.
 
+use super::pending_save::Step;
 use super::read_only_view::{open_help_topic, open_messages};
 use super::services::finish_open_file;
 use crate::*;
@@ -11,39 +12,17 @@ pub(crate) fn execute_actions(
     modal: &mut ModalEngine,
     config: &RuviConfig,
     grid: &mut CellGrid,
-    frontend: &mut CrosstermFrontend,
+    frontend: &mut TerminalFrontend,
     services: &mut RuntimeServices,
 ) -> Result<Option<i32>, UiError> {
     for action in actions {
-        if services.pending_save.is_some()
-            && super::pending_save::conflicts(&action)
-            && let Some(code) = super::pending_save::flush(
-                editor,
-                modal,
-                config,
-                grid,
-                Some(&mut *frontend),
-                services,
-            )?
-        {
-            return Ok(Some(code));
-        }
-
-        let Some(action) = super::pending_save::try_defer(action, editor, modal, config, services)
-        else {
-            continue;
-        };
-
-        if let Some(code) = execute_single_action(
-            action,
-            editor,
-            modal,
-            config,
-            grid,
-            Some(&mut *frontend),
-            services,
+        let frontend = Some(&mut *frontend);
+        match super::pending_save::run_action(
+            action, editor, modal, config, grid, frontend, services,
         )? {
-            return Ok(Some(code));
+            Step::Next => {}
+            Step::Stop => break,
+            Step::Exit(code) => return Ok(Some(code)),
         }
     }
     Ok(None)
@@ -56,7 +35,7 @@ pub(crate) fn execute_single_action(
     modal: &mut ModalEngine,
     config: &RuviConfig,
     grid: &mut CellGrid,
-    frontend: Option<&mut CrosstermFrontend>,
+    frontend: Option<&mut TerminalFrontend>,
     services: &mut RuntimeServices,
 ) -> Result<Option<i32>, UiError> {
     let could_save = matches!(
@@ -223,7 +202,7 @@ pub(crate) fn execute_single_action(
                 DispatchOutcome::Custom(cmd_id)
                     if external_plugins::is_review_command(cmd_id.as_str()) =>
                 {
-                    super::review::run_command(cmd_id.as_str(), editor, modal, services);
+                    super::review::run_command(cmd_id.as_str(), editor, modal, services, config);
                 }
                 DispatchOutcome::Custom(cmd_id)
                     if external_plugins::split_command_id(cmd_id.as_str()).is_some() =>
@@ -258,6 +237,12 @@ pub(crate) fn execute_single_action(
                         modal,
                         &services.git_signs,
                     );
+                }
+                DispatchOutcome::Custom(cmd_id)
+                    if super::search_lists::is_command(cmd_id.as_str()) =>
+                {
+                    let id = cmd_id.as_str();
+                    super::search_lists::open(id, editor, modal, config, grid, services);
                 }
                 DispatchOutcome::Custom(cmd_id)
                     if super::open_list::is_command(cmd_id.as_str()) =>
@@ -357,6 +342,9 @@ pub(crate) fn apply_host_requests(
                 let _ = editor.take_yank_event();
             }
             HostRequest::Message(msg) => modal.set_status_message(Some(msg)),
+            chosen @ (HostRequest::Help(_) | HostRequest::CommandLine(_) | HostRequest::Run(_)) => {
+                super::search_lists::accept(chosen, editor, modal, config, grid, services);
+            }
             HostRequest::PathRenamed { old_path, new_path } => {
                 editor.rename_open_buffer_path(&old_path, &new_path);
                 if let Some(ref mut w) = services.watcher {

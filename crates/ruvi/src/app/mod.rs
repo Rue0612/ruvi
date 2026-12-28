@@ -28,5 +28,6 @@ pub(crate) mod reload;
 pub(crate) mod render;
 pub(crate) mod review;
 pub(crate) mod save_question;
+pub(crate) mod search_lists;
 pub(crate) mod services;
 pub(crate) mod unsandboxed_home;

@@ -21,6 +21,7 @@ const NOT_UTF8: &str = "This file is not UTF-8: stage it with git add";
 const NOT_IN_GIT: &str = "Git ignores this file, or it has a conflict";
 /// The hook `git` runs after it writes the index.
 const INDEX_HOOK: &str = "post-index-change";
+const NO_CONFIG: &str = "Not staged: Git can't read its configuration here";
 /// Attributes that make the index hold something else than the file.
 const REWRITING: [&str; 3] = ["filter", "ident", "working-tree-encoding"];
 const NEW_FILE_MODE: &str = "100644";
@@ -86,10 +87,10 @@ impl<'a> File<'a> {
     fn check(&self) -> Result<(), String> {
         // `core.hooksPath` stops the hooks of the hooks folder, but not
         // those the configuration of a newer `git` names.
-        let args = ["config", "-z", "--get-regexp", r"^hook\..*\.event$"];
-        let hooks = git::read(self.dir, &args).unwrap_or_default();
-        let mut events = hooks.split(|b| matches!(b, 0 | b'\n'));
-        if events.any(|event| event == INDEX_HOOK.as_bytes()) {
+        let config = git::read(self.dir, &["config", "--list", "-z"]).ok_or(NO_CONFIG)?;
+        let config = String::from_utf8_lossy(&config);
+        let mut settings = config.split('\0');
+        if settings.any(|line| line.starts_with("hook.") && line.contains(INDEX_HOOK)) {
             return Err(format!(
                 "Not staged: Git is set to run a program here ({INDEX_HOOK} hook)"
             ));
@@ -124,7 +125,7 @@ impl<'a> File<'a> {
     fn swap(&self, before: Option<&Entry>, after: Option<&Entry>) -> Result<(), String> {
         let patch = patch(&self.full_name()?, before, after);
         let args = ["apply", "--cached", "--whitespace=nowarn", "-"];
-        let applied = git::write(self.dir, &args, &patch);
+        let applied = git::write(self.dir, &args, patch);
         applied
             .map(drop)
             .map_err(|why| format!("Git did not change its index: {why}"))
@@ -163,6 +164,17 @@ fn patch(name: &[u8], before: Option<&Entry>, after: Option<&Entry>) -> Vec<u8> 
     }
     out.push_str("\nBinary files a and b differ\n");
     out.into_bytes()
+}
+
+/// The object `hash-object` made, after any warning it `said`.
+fn object_name(said: &[u8]) -> Result<String, String> {
+    let said = String::from_utf8_lossy(said);
+    let name = said.lines().last().unwrap_or_default();
+    let is_name = !name.is_empty() && name.bytes().all(|b| b.is_ascii_hexdigit());
+    is_name.then(|| name.to_owned()).ok_or_else(|| {
+        let first = said.lines().next().unwrap_or_default();
+        format!("Git did not store the text: {first}")
+    })
 }
 
 /// The mode a file new to Git gets.
@@ -231,12 +243,12 @@ pub(super) fn stage(
     let staged = edited(indexed, edits(indexed, text, eol, sides));
     let head = file.head();
     let args = ["hash-object", "-w", "--stdin"];
-    let object = git::write(file.dir, &args, staged.as_bytes())?;
+    let said = git::write(file.dir, &args, staged.into_bytes())?;
     let after = Entry {
         mode: before
             .as_ref()
             .map_or_else(|| new_mode(path).to_owned(), |entry| entry.mode.clone()),
-        object: String::from_utf8_lossy(&object).trim().to_owned(),
+        object: object_name(&said)?,
     };
     file.swap(before.as_ref(), Some(&after))?;
     Ok(Staged {

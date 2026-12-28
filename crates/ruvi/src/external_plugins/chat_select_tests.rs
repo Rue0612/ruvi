@@ -33,7 +33,9 @@ fn chat() -> (PluginUi, EditorState, TabId) {
         tab: TabRef(tab.0),
         blocks,
     };
-    ui.chats.append(&mut editor, "harness", params).unwrap();
+    ui.chats
+        .append(&mut editor, "harness", params, &[])
+        .unwrap();
     assert!(ui.chats.step(&mut editor, ChatStep::First));
     (ui, editor, tab)
 }
@@ -57,6 +59,7 @@ const ENTER: KeyPress = KeyPress {
 /// Docks the text box of `tab`, focused.
 fn open_input(ui: &mut PluginUi, tab: TabId) {
     let params = wire::UiInputOpenParams {
+        images: false,
         tab: TabRef(tab.0),
         prompt: None,
         placeholder: None,
@@ -83,7 +86,7 @@ fn answer(ui: &mut PluginUi, editor: &mut EditorState, tab: TabId, id: u64, text
             text: text.to_owned(),
         }],
     };
-    ui.chats.append(editor, "harness", params).unwrap();
+    ui.chats.append(editor, "harness", params, &[]).unwrap();
 }
 
 /// The screen row of the chat that shows block `index`.

@@ -18,6 +18,10 @@ mod index;
 mod style;
 mod worker;
 
+#[cfg(all(test, target_os = "linux"))]
+pub(crate) use base::{Base, read as read_base};
+pub(crate) use git::safe_git;
+
 pub use hunks::GitPick;
 pub use style::{GitCell, GitSignChars, GitSignStyle};
 pub use worker::GitSignsWorker;

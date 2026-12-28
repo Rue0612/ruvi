@@ -11,16 +11,16 @@ const FILE_MODES: [&str; 2] = ["100644", "100755"];
 
 /// A file's entry in the index.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct Entry {
+pub(crate) struct Entry {
     /// One of [`FILE_MODES`].
-    pub(super) mode: String,
+    pub(crate) mode: String,
     /// The name of the object with its text.
-    pub(super) object: String,
+    pub(crate) object: String,
 }
 
 /// What a buffer is compared with.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) enum Base {
+pub(crate) enum Base {
     /// The file is in the index.
     Indexed {
         /// Its text there. Bytes that are not UTF-8 are replaced.
@@ -36,7 +36,7 @@ pub(super) enum Base {
 }
 
 /// What the index holds for the file at `path`.
-pub(super) fn read(path: &Path) -> Base {
+pub(crate) fn read(path: &Path) -> Base {
     // A link into a repository is compared as the file it leads to.
     let resolved = path.canonicalize();
     let path = resolved.as_deref().unwrap_or(path);

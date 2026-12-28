@@ -6,7 +6,7 @@ use ruvi_protocols::plugin::{
 };
 use ruvi_tui::ui::{CellGrid, UiTheme};
 
-use super::super::super::chat_actions::MAP;
+use super::super::super::chat_actions::{MAP, OPEN_MAP};
 use super::super::super::host_ui::PluginUi;
 use super::super::super::map_actions::TOGGLE_OVERVIEW;
 use super::super::super::map_minimap::MinimapOptions;
@@ -39,7 +39,9 @@ impl Rig {
             tab: TabRef(tab.0),
             blocks,
         };
-        ui.chats.append(&mut editor, "harness", params).unwrap();
+        ui.chats
+            .append(&mut editor, "harness", params, &[])
+            .unwrap();
         ui.chats.place_keys = vec![
             ("-".to_owned(), "map".to_owned()),
             ("<C-n>".to_owned(), "next pending".to_owned()),
@@ -154,7 +156,9 @@ fn a_chat_has_the_minimap_of_the_map_tab() {
         blocks: vec![block],
     };
     let chats = &mut rig.ui.chats;
-    chats.append(&mut rig.editor, "harness", params).unwrap();
+    chats
+        .append(&mut rig.editor, "harness", params, &[])
+        .unwrap();
     chats.render(&rig.editor, &mut long, &theme, false);
     let before = long.snapshot_text();
     let shown = chats.map_here(&rig.editor).unwrap();
@@ -232,4 +236,13 @@ fn a_plugin_goes_to_a_block_of_its_chat() {
     assert!(rig.ui.chats.take_outgoing().is_empty(), "nothing is opened");
     let refused = rig.ui.focus_tab(&mut rig.editor, "other", focus);
     assert!(refused.is_err());
+}
+
+#[test]
+fn m_asks_for_the_map_also_from_a_chat_with_no_place() {
+    let mut rig = Rig::new();
+    assert_eq!(rig.ui.chat_command(OPEN_MAP, &mut rig.editor), None);
+    let asked = rig.ui.chats.take_outgoing();
+    assert_eq!(asked.len(), 1);
+    assert_eq!(asked[0].method, methods::CHAT_MAP);
 }

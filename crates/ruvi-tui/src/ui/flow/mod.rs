@@ -19,11 +19,12 @@ mod place;
 
 use crate::ui::PluginRole;
 use ruvi_core::flow::{FlowNodeKind, FlowSnapshot};
-use unicode_segmentation::UnicodeSegmentation;
-use unicode_width::UnicodeWidthStr;
 
 use crate::ui::grid::{CellGrid, CellModifiers, Color};
+pub(super) use crate::ui::overlays::ELLIPSIS;
+use crate::ui::overlays::{Span, put_spans};
 use crate::ui::render::{UiTheme, draw_rounded_box};
+use crate::ui::responsive::wrap_text;
 use crate::ui::sanitize::sanitize_text;
 
 pub use self::card_menu::{CardMenuHit, hit_test_card_menu, render_card_menu};
@@ -48,9 +49,6 @@ const STEP_MIN_WIDTH: u16 = 28;
 const STEP_RIGHT_MARGIN: u16 = 1;
 const MAX_BODY_LINES: usize = 6;
 const MAX_BRANCH_LINES: usize = 4;
-const ELLIPSIS: &str = "…";
-
-pub(super) type Span = (String, Color, CellModifiers);
 
 pub(crate) const fn kind_color(kind: FlowNodeKind, theme: &UiTheme) -> Color {
     match kind {
@@ -212,78 +210,6 @@ fn build_action_bar(snapshot: &FlowSnapshot, theme: &UiTheme) -> Vec<Span> {
         bar.push(plain(desc, theme.plugin_fg(PluginRole::Muted)));
     }
     bar
-}
-
-pub(super) fn put_spans(
-    grid: &mut CellGrid,
-    row: u16,
-    col: u16,
-    spans: &[Span],
-    max: usize,
-    bg: Color,
-) {
-    let total: usize = spans
-        .iter()
-        .map(|(t, ..)| UnicodeWidthStr::width(sanitize_text(t).as_ref()))
-        .sum();
-    let limit = if total > max {
-        max.saturating_sub(UnicodeWidthStr::width(ELLIPSIS))
-    } else {
-        max
-    };
-    let (mut used, mut last_fg) = (0usize, None);
-    'outer: for (text, fg, mods) in spans {
-        for g in sanitize_text(text).graphemes(true) {
-            let gw = UnicodeWidthStr::width(g);
-            if gw == 0 {
-                continue;
-            }
-            if used + gw > limit {
-                break 'outer;
-            }
-            let c = col.saturating_add(u16::try_from(used).unwrap_or(u16::MAX));
-            grid.set_cell(row, c, g, *fg, bg, None, *mods);
-            if gw == 2 {
-                grid.set_continuation(row, c + 1, *fg, bg, None, *mods);
-            }
-            used += gw;
-            last_fg = Some(*fg);
-        }
-    }
-    if total > max
-        && let Some(fg) = last_fg
-    {
-        let c = col.saturating_add(u16::try_from(used).unwrap_or(u16::MAX));
-        grid.set_cell(row, c, ELLIPSIS, fg, bg, None, CellModifiers::NONE);
-    }
-}
-
-fn wrap_text(text: &str, max: usize) -> Vec<String> {
-    let mut lines = Vec::new();
-    let mut line = String::new();
-    for word in text.split(' ') {
-        let sep = usize::from(!line.is_empty());
-        if !line.is_empty()
-            && UnicodeWidthStr::width(line.as_str()) + sep + UnicodeWidthStr::width(word) > max
-        {
-            lines.push(std::mem::take(&mut line));
-        }
-        if !line.is_empty() {
-            line.push(' ');
-        }
-        for g in word.graphemes(true) {
-            if !line.is_empty()
-                && UnicodeWidthStr::width(line.as_str()) + UnicodeWidthStr::width(g) > max
-            {
-                lines.push(std::mem::take(&mut line));
-            }
-            line.push_str(g);
-        }
-    }
-    if !line.is_empty() || lines.is_empty() {
-        lines.push(line);
-    }
-    lines
 }
 
 #[cfg(test)]

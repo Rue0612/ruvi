@@ -6,16 +6,24 @@
 //! the I/O edge on `tokio`; the editing core stays synchronous.
 //!
 //! - [`codec`]: the shared `Content-Length` byte framing used by LSP stdio,
-//!   DAP over TCP and the JSON-RPC control socket.
+//!   DAP stdio and the JSON-RPC control socket.
+//! - [`dap`]: the debug adapter client.
 //! - [`jsonrpc`]: JSON-RPC 2.0 message types carried inside those frames.
 //! - [`lsp`]: the built-in language server client.
 //! - [`plugin`]: the external plugin protocol (`:help plugin-api`).
 
 pub mod codec;
+pub mod dap;
+#[cfg(unix)]
+mod http_head;
 pub mod jsonrpc;
 pub mod lsp;
 pub mod plugin;
 pub mod plugin_host;
+#[cfg(target_os = "linux")]
+pub mod service_sandbox;
+#[cfg(target_os = "linux")]
+pub mod sign_in_port;
 pub mod site_filter;
 
 /// Returns the crate version string for `ruvi-protocols`.
@@ -23,3 +31,7 @@ pub mod site_filter;
 pub const fn protocols_version() -> &'static str {
     env!("CARGO_PKG_VERSION")
 }
+
+#[cfg(test)]
+#[path = "../../test-support/needs.rs"]
+mod needs;

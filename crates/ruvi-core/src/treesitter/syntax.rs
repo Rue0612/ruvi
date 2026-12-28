@@ -2,6 +2,7 @@
 
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
+use std::ops::ControlFlow;
 use std::ops::Range;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -169,7 +170,13 @@ impl Syntax {
             &chunk.as_bytes()[byte - chunk_start..]
         };
         let start = Instant::now();
-        let mut timed_out = |_: &tree_sitter::ParseState| start.elapsed() > budget;
+        let mut timed_out = |_: &tree_sitter::ParseState| {
+            if start.elapsed() > budget {
+                ControlFlow::Break(())
+            } else {
+                ControlFlow::Continue(())
+            }
+        };
         let options = ParseOptions::new().progress_callback(&mut timed_out);
         let parsed = self
             .parser
@@ -215,7 +222,13 @@ impl Syntax {
                 .map(str::as_bytes)
         };
         let start = Instant::now();
-        let mut timed_out = |_: &tree_sitter::QueryCursorState| start.elapsed() > budget;
+        let mut timed_out = |_: &tree_sitter::QueryCursorState| {
+            if start.elapsed() > budget {
+                ControlFlow::Break(())
+            } else {
+                ControlFlow::Continue(())
+            }
+        };
         let options = QueryCursorOptions::new().progress_callback(&mut timed_out);
         let mut captures = cursor.captures_with_options(query, tree.root_node(), text, options);
 

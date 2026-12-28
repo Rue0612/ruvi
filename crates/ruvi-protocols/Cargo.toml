@@ -17,6 +17,10 @@ thiserror = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+ruvi-plugin-sdk = { workspace = true, features = ["services"] }
+rustix = { workspace = true, features = ["event", "fs"] }
+
 [target.'cfg(unix)'.dependencies]
 tempfile = { workspace = true }
 

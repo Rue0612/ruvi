@@ -102,6 +102,7 @@ pub(crate) fn apply_live(config: &RuviConfig, editor: &mut EditorState, modal: &
     modal.set_search_options(config.to_search_options());
     modal.set_inccommand(config.inccommand_mode());
     modal.set_autoread(config.autoread);
+    modal.set_confirm_on_ex(config.confirm);
 }
 
 /// Copies the options that cannot change while Ruvi runs from `old` into
@@ -237,7 +238,7 @@ pub(crate) fn reload_config(
     config: &mut RuviConfig,
     editor: &mut EditorState,
     modal: &mut ModalEngine,
-    frontend: &mut CrosstermFrontend,
+    frontend: &mut TerminalFrontend,
     services: &mut RuntimeServices,
 ) -> bool {
     reload_config_with(config, editor, modal, services, || {
@@ -303,6 +304,7 @@ fn apply_changes(
 ) -> Option<String> {
     apply_live(new, editor, modal);
     services.questions.set_delay(new.question_delay());
+    services.dialog.approve_key = new.approve_key();
     let config_file = services.xdg_paths.as_ref().map(XdgPaths::config_file);
     services.history.configure(
         &new.history,

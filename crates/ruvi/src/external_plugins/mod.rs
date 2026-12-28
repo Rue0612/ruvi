@@ -18,6 +18,7 @@
 mod arrivals;
 mod browser;
 mod chat_actions;
+mod chat_images;
 mod chat_mirror;
 mod chat_tab;
 mod commit;
@@ -30,6 +31,7 @@ mod docked_keys;
 pub(crate) mod docked_status;
 pub mod editor;
 pub(crate) mod flow;
+mod help_read;
 pub(crate) mod home;
 mod home_actions;
 mod home_draw;
@@ -38,12 +40,17 @@ mod host_ui;
 mod key_hints;
 mod keybind;
 mod load;
+pub(crate) use load::own_files;
 mod map_actions;
 mod map_cards;
 mod map_code;
+mod map_marks;
 mod map_menu;
 mod map_minimap;
+mod map_owners;
 mod map_pointer;
+mod map_read;
+mod map_review;
 mod map_tab;
 mod map_typing;
 pub(crate) mod open;
@@ -54,6 +61,8 @@ mod review_reasons;
 pub(crate) mod review_runs;
 pub(crate) mod review_view;
 mod right_click;
+mod roots;
+mod service;
 pub(crate) mod sites;
 pub mod stream;
 pub(crate) mod tabs;
@@ -64,15 +73,15 @@ mod views_draw;
 mod watch;
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use ruvi_core::editor::EditorState;
-use ruvi_core::sandbox::SandboxLauncher;
+use ruvi_core::sandbox::{ProjectRoot, SandboxLauncher};
 use ruvi_core::statusline::guess_filetype;
 use ruvi_modal::keymap_spec::DefaultBinding;
 use ruvi_modal::{CommandId, CompletionItem, CompletionQuery, ModalEngine};
 use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
-use ruvi_protocols::plugin::{CommandRunParams, StreamRef, methods};
+use ruvi_protocols::plugin::{CommandRunParams, StreamRef};
 use ruvi_protocols::plugin_host::{HostCall, HostEvent, PluginHost, PluginState, PluginStatus};
 use serde::Serialize;
 use serde_json::Value;
@@ -86,7 +95,7 @@ pub use self::keybind::{COMMAND_PREFIX, command_id, split_command_id};
 pub(crate) use self::map_actions::is_map_command;
 use self::packages::PackageBridge;
 pub(crate) use self::review_actions::{
-    GROUPS as REVIEW_GROUPS, ReviewAt, ReviewCommand, is_review_command,
+    GROUPS as REVIEW_GROUPS, ReviewAt, ReviewCommand, Tally, is_review_command,
 };
 pub(crate) use self::review_reasons::register_review_commands;
 pub(crate) use self::right_click::{MenuRun, Offer};
@@ -99,16 +108,21 @@ use crate::config::XdgPaths;
 use crate::plugin::PluginEvent;
 
 /// The default keys of what plugins show.
-pub(crate) const KEY_TABLES: [&[DefaultBinding]; 5] = [
+pub(crate) const KEY_TABLES: [&[DefaultBinding]; 6] = [
     review_actions::KEYS,
     map_actions::TOGGLE_KEYS,
     map_actions::KEYS,
+    map_review::KEYS,
     chat_actions::KEYS,
     home_actions::KEYS,
 ];
 
 fn invalid(message: impl Into<String>) -> ResponseError {
     ResponseError::new(error_codes::INVALID_PARAMS, message)
+}
+
+fn take_params<T: serde::de::DeserializeOwned>(params: Value) -> Result<T, ResponseError> {
+    serde_json::from_value(params).map_err(|err| invalid(format!("bad params: {err}")))
 }
 
 fn to_value<T: Serialize>(value: &T) -> Value {
@@ -154,18 +168,22 @@ pub struct Externals {
     registered: BTreeSet<(String, String)>,
     /// `packages/list` and `packages/run`.
     packages: PackageBridge,
+    /// `service/start`.
+    services: service::ServiceBridge,
     /// Root `editor/open`, `review/propose` and `tab/open` resolve against.
-    project_root: Option<PathBuf>,
+    project: Option<ProjectRoot>,
     /// The site list of each plugin that asks for sites.
     sites: BTreeMap<String, sites::Listed>,
     /// The tables of the last save, once one changed `sites`.
     site_tables: Option<sites::PluginTables>,
     /// Private data directory of each plugin.
-    data_dirs: BTreeMap<String, PathBuf>,
+    data_dirs: BTreeMap<String, roots::Root>,
+    /// The plugins with `project-read`.
+    project_readers: BTreeSet<String>,
     /// Dialogs, flows, reviews and tabs the plugins opened.
     ui: PluginUi,
-    /// Last editor area `(cols, rows)` known for `home/show`.
-    home_viewport: Option<(u16, u16)>,
+    /// The terminal's size, for the home's area and the room of the views.
+    screen: Option<(u16, u16)>,
 }
 
 /// How plugins are started in their sandbox: through this very binary
@@ -195,6 +213,8 @@ impl Externals {
         self.ui.maps.set_minimap_options(options);
         self.ui.maps.set_motion_options(config);
         self.ui.browser.clone_from(&config.browser);
+        self.ui.docked.image_options.clone_from(&config.images);
+        self.ui.chats.set_image_options(&config.images);
         self.ui.chats.options = chat_tab::ChatOptions::of(config);
     }
 
@@ -251,9 +271,7 @@ impl Externals {
     /// Starts the plugins that ask for it (`startup = true`). Call after the
     /// first frame.
     pub fn start_startup_plugins(&mut self, home: Option<&str>, term_size: Option<(u16, u16)>) {
-        if let Some((cols, rows)) = term_size {
-            self.home_viewport = Some(home::editor_area(cols, rows));
-        }
+        self.screen = term_size.or(self.screen);
         let names: Vec<String> = self
             .declared
             .iter()
@@ -266,39 +284,6 @@ impl Externals {
         if let Some(home) = home {
             self.show_home(home);
         }
-    }
-
-    /// Starts the plugin `home` names and asks it to show the home screen
-    /// (`home/show`). Ruvi already drew Frame 1, so the home never delays
-    /// it. A plugin that is not declared and installed is skipped.
-    fn show_home(&mut self, plugin: &str) {
-        if !self.declared.contains_key(plugin) {
-            tracing::warn!(target: "ruvi::plugin", "home plugin `{plugin}` is not installed");
-            return;
-        }
-        self.ui.home.expect(plugin);
-        self.host.activate(plugin);
-        let commands = self.declared.values().flat_map(|d| d.commands.iter());
-        let params = serde_json::to_value(home::show_params(commands, self.home_viewport))
-            .unwrap_or_default();
-        self.host.notify(plugin, methods::HOME_SHOW, params);
-    }
-
-    /// Updates the known terminal size and re-notifies the active home plugin
-    /// when the available editor area changes while the home stays open.
-    pub fn resize_home(&mut self, term_cols: u16, term_rows: u16) {
-        let area = home::editor_area(term_cols, term_rows);
-        if self.home_viewport == Some(area) {
-            return;
-        }
-        self.home_viewport = Some(area);
-        let Some(plugin) = self.ui.home.pending_owner().map(str::to_owned) else {
-            return;
-        };
-        let commands = self.declared.values().flat_map(|d| d.commands.iter());
-        let params =
-            serde_json::to_value(home::show_params(commands, Some(area))).unwrap_or_default();
-        self.host.notify(&plugin, methods::HOME_SHOW, params);
     }
 
     /// Runs the plugin command `id` (`plugin.<name>.<Command>`). Returns
@@ -373,6 +358,8 @@ impl Externals {
             }
         }
         self.flush_streams(editor);
+        let news = self.services.poll();
+        update.messages.extend(news);
         update
     }
 

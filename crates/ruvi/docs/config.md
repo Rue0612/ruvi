@@ -16,7 +16,7 @@ Every option is in `:help options`. This page explains the ones that need more t
 With no `config.toml`, Ruvi writes this one after the first screen:
 
 ```toml
-config_version = 5
+config_version = 6
 home = "ruvi-home"
 
 [plugin.ruvi-home]
@@ -52,7 +52,7 @@ It says which format the file uses. With no key, it is version 1. When a new Ruv
 - A newer or invalid version is not read: the defaults apply. Update Ruvi or restore the backup.
 - Options in `[plugin.<name>.config]` belong to the plugin and are copied as they are.
 
-Step 1 to 2 turned `[[plugin]]` and `[plugins.<name>]` into `[plugin.<name>]`, and moved the settings of `[plugins]` to `[plugin_host]`. Step 4 to 5 removed `"network"` from `allow`: list the `sites` instead (`:help plugin-sites`).
+Step 1 to 2 turned `[[plugin]]` and `[plugins.<name>]` into `[plugin.<name>]`, and moved the settings of `[plugins]` to `[plugin_host]`. Step 4 to 5 removed `"network"` from `allow`: list the `sites` instead (`:help plugin-sites`). Step 5 to 6 removed `"git-write"`: no permission is for changing a project's `.git` (`:help plugin-sandbox`).
 
 ## Folds (`folds`)
 
@@ -119,6 +119,30 @@ Uppercase keywords: `FIX` (`FIXME`, `BUG`, `FIXIT`, `ISSUE`), `TODO`, `HACK`, `W
 
 Theme keys: `todo_fix_fg`, `todo_todo_fg`, `todo_hack_fg`, `todo_warn_fg`, `todo_perf_fg`, `todo_test_fg`, `todo_note_fg`, `todo_keyword_fg`.
 
+## Images
+
+In a chat that takes them, such as an agent's, you can send images with your message (PNG, JPEG, GIF or WebP, checked by content; not SVG).
+
+- `<C-v>` pastes the copied image, such as a screenshot. The text gets `[image 1]`; delete it to drop the image.
+- A file path in the text (`/home/you/shot.png`, `~/shot.png` or `file://…`) goes as an image too.
+
+An agent's image shows as a card in the chat: its name, format, size in pixels and in bytes. `<CR>` or a click opens it in your viewer.
+
+Ruvi shows an agent's image only from the project, the plugin's data folder, the folders of the tabs the plugin opened, and the images you sent to it. A file anywhere else, or behind a link that leads out of them, is shown as outside those folders.
+
+Under the text, one line for each image says what will be sent. Up to 8 go with one message.
+
+```toml
+[images]
+paste_key = "<C-v>"
+# Writes the copied image as PNG. `wl-paste` on Wayland, `xclip` otherwise.
+paste = ["wl-paste", "--type", "image/png"]
+open = ["xdg-open", "{path}"]
+max_bytes = 5242880
+```
+
+Ruvi installs neither program: get `wl-clipboard` or `xclip` from your system's package manager. A pasted image is kept in a private folder that goes when Ruvi closes.
+
 ## External terminal
 
 `<leader>tt` opens a separate terminal window in the file's folder. It stays open when Ruvi quits. The command is `external_terminal`:
@@ -166,13 +190,17 @@ Theme keys: `which_key_group_fg`, `which_key_desc_fg`, `which_key_separator_fg`.
 
 [keymaps.filetype.rust.normal]                      # only in Rust files
 "<leader>x" = "lsp.hover"
+
+[keymaps.dialog]                                    # in questions
+"A" = "dialog.approve"                              # say yes with `A`, not `y`
 ```
 
-- **Tables:** `normal`, `insert`, `visual`, `command`, `operator_pending`, `select`, `file_tree`, `map` (`:help map-tab`), `map_edit` (`:help map-code`), `chat` (`:help harness-chat`), `home` (a plugin's home tab, `:help plugin-api`) and `filetype.<filetype>.<mode>`.
+- **Tables:** `normal`, `insert`, `visual`, `command`, `operator_pending`, `select`, `file_tree`, `map` (`:help map-tab`), `map_edit` (`:help map-code`), `chat` (`:help harness-chat`), `home` (a plugin's home tab, `:help plugin-api`), `dialog` (questions) and `filetype.<filetype>.<mode>`.
 - **Keys:** Vim notation: `<leader>sf`, `<C-Left>`, `<CR>`, `gd`, `<Bslash>`.
 - **Actions:** a name below, `":command"`, or a plugin's command (`plugin.<name>.<Command>`).
 - **Priority:** popup, then filetype, then mode, then the built-in Vim keys. Yours win over the defaults.
 - `false` removes a key, and stops a built-in one such as `x` from doing anything (in a filetype table, only there). `"none"` binds a key to nothing.
+- `dialog` has one action, `dialog.approve` (default `y`): one letter, not `j`, `k` or `q`. It is the yes of every question, in dialogs and in a chat: allow once, trust, apply. A yes that deletes, such as removing a package, has no key. It never means "always". Its case counts, so `Y` says nothing. In a chat it says yes only while the open question is selected, and copies everywhere else.
 - A mistake is skipped and shown once. The other keys still apply.
 - Not configurable yet: the Vim grammar itself (only disable or replace a key), and keys inside the picker, the package screen, prompts and key hints.
 
@@ -234,7 +262,8 @@ Every dialog in Ruvi uses the same keys. Others are ignored while it is open:
 | --- | --- |
 | `j` `k`, `<Down>` `<Up>`, `<C-n>` `<C-p>`, `<Tab>` `<S-Tab>`, wheel | Move |
 | `<CR>`, click | Choose |
-| `1` to `9`, or the letter shown (`y`, `n`) | Choose that answer |
+| The letter shown (`s`, `n`) | Choose that answer |
+| `y` | Say yes: the answer that shows it |
 | `<Esc>`, `q`, `<C-c>` | Cancel |
 
 A question longer than the window shows which lines you see (`Lines 1-9 of 20`). The keys that move read on, and `k` on the first answer goes back up. The answers stay dimmed until you reach the last line; only cancelling works before. If the window is too small for the question, enlarge it to answer.

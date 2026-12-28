@@ -3,6 +3,7 @@
 
 use crate::*;
 use ruvi_core::git_signs::GitSignsWorker;
+use ruvi_core::io::IoError;
 
 pub(crate) fn sync_buffer_services(
     editor: &mut EditorState,
@@ -239,7 +240,7 @@ pub(crate) fn process_watcher_events(
     editor: &mut EditorState,
     modal: &mut ModalEngine,
     config: &mut RuviConfig,
-    frontend: &mut CrosstermFrontend,
+    frontend: &mut TerminalFrontend,
     services: &mut RuntimeServices,
 ) -> bool {
     let Some(ref mut watcher) = services.watcher else {
@@ -281,8 +282,8 @@ pub(crate) fn process_watcher_events(
                     .filter(|&bid| {
                         editor
                             .buffer(bid)
-                            .and_then(|b| b.path())
-                            .is_some_and(|p| normalize_watch_path(p) == changed_path)
+                            .and_then(|b| b.real_path())
+                            .is_some_and(|p| p == changed_path)
                     })
                     .collect();
 
@@ -300,13 +301,13 @@ pub(crate) fn process_watcher_events(
                     ) {
                         FileChangeDecision::IgnoreSelfSave => {}
                         FileChangeDecision::Reload => {
-                            if editor.reload_buffer_from_disk(bid).is_ok() {
-                                modal.set_status_message(Some(format!(
-                                    "Reloaded {}",
-                                    changed_path.display()
-                                )));
-                                changed = true;
-                            }
+                            let shown = match editor.reload_same_file(bid) {
+                                Ok(_) => format!("Reloaded {}", changed_path.display()),
+                                Err(err @ IoError::Moved(..)) => format!("WARN: {err}"),
+                                Err(_) => continue,
+                            };
+                            modal.set_status_message(Some(shown));
+                            changed = true;
                         }
                         FileChangeDecision::WarnDirty(msg) => {
                             modal.set_status_message(Some(msg));
@@ -319,8 +320,8 @@ pub(crate) fn process_watcher_events(
                 let has_open = editor.buffer_ids().any(|bid| {
                     editor
                         .buffer(bid)
-                        .and_then(|b| b.path())
-                        .is_some_and(|p| normalize_watch_path(p) == removed_path)
+                        .and_then(|b| b.real_path())
+                        .is_some_and(|p| p == removed_path)
                 });
                 if has_open {
                     modal.set_status_message(Some(format!(

@@ -84,7 +84,7 @@ impl EditorState {
         Ok(())
     }
 
-    /// Reloads buffer `id` from its bound disk path (`:e!` / `autoread`).
+    /// Reloads buffer `id` from its bound disk path (`:e!`).
     ///
     /// Returns `Ok(false)` if `id` does not exist or has no bound path.
     pub fn reload_buffer_from_disk(&mut self, id: BufferId) -> Result<bool, IoError> {
@@ -92,17 +92,39 @@ impl EditorState {
             return Ok(false);
         };
         let reloaded = io::load_file(&path)?;
+        self.take_reloaded(id, reloaded);
+        Ok(true)
+    }
+
+    /// Reloads buffer `id` from the file it was read from, without the user
+    /// asking (`autoread`, a finished review).
+    ///
+    /// # Errors
+    /// [`IoError::Moved`] when the path leads to another file now, or when
+    /// the file cannot be read. The buffer stays as it is.
+    pub fn reload_same_file(&mut self, id: BufferId) -> Result<bool, IoError> {
+        let Some(buf) = self.buffers.get(&id) else {
+            return Ok(false);
+        };
+        let Some(real) = buf.same_real_path()? else {
+            return Ok(false);
+        };
+        let reloaded = io::load_real_file(real)?;
+        self.take_reloaded(id, reloaded);
+        Ok(true)
+    }
+
+    fn take_reloaded(&mut self, id: BufferId, reloaded: Buffer) {
         if let Some(buf) = self.buffers.get_mut(&id) {
             buf.replace_from_disk(reloaded);
         }
         self.sync_windows_for_buffer(id, BufferEdits::Reset);
         self.invalidate_diff_cache_for_buffer(id);
-        Ok(true)
     }
 
     /// Updates open buffer path and file identity when a file is renamed on disk.
     pub fn rename_open_buffer_path(&mut self, old_path: &Path, new_path: &Path) {
-        let new_identity = io::file_identity(new_path).ok();
+        let new_identity = io::file_identity(new_path);
         for buf in self.buffers.values_mut() {
             if buf.path().is_some_and(|p| p == old_path) {
                 buf.set_path(Some(new_path.to_path_buf()));
@@ -382,3 +404,7 @@ impl EditorState {
         }
     }
 }
+
+#[cfg(all(test, unix))]
+#[path = "same_file_tests.rs"]
+mod same_file_tests;

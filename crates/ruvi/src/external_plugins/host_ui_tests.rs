@@ -105,11 +105,17 @@ fn a_stopped_plugin_loses_its_flows_and_reviews() {
             path: Some(path.display().to_string()),
             buffer: None,
             version: None,
+            delete: false,
             edits: Vec::new(),
         }],
     };
     ui.reviews
-        .propose("gone", &review, &mut editor, &[dir.path().to_path_buf()])
+        .propose(
+            "gone",
+            &review,
+            &mut editor,
+            &[Root::at_real(dir.path().to_path_buf())],
+        )
         .unwrap();
     assert!(ui.flows.has_open());
     assert_eq!(

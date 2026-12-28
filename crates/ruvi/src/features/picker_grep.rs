@@ -38,6 +38,9 @@ pub(crate) struct GrepSource {
     active_gen: u64,
     pending_search: Option<PendingGrep>,
     needs_cancel: bool,
+    /// The word under the cursor, when the search started from it: while the
+    /// query is that word, only whole words match.
+    word: Option<String>,
 }
 
 impl GrepSource {
@@ -52,7 +55,14 @@ impl GrepSource {
             active_gen: 0,
             pending_search: None,
             needs_cancel: false,
+            word: None,
         }
+    }
+
+    /// Searches for `word` as a whole word until the query is edited.
+    pub(crate) fn of_word(mut self, word: String) -> Self {
+        self.word = Some(word);
+        self
     }
 
     /// Installs a completed background scan and queues a grep if a query is typed.
@@ -208,6 +218,11 @@ impl PickerSource for GrepSource {
             self.pending_search = None;
             self.needs_cancel = true;
             return;
+        };
+        let needle = if self.word.as_deref() == Some(query) {
+            needle.whole_word()
+        } else {
+            needle
         };
         let Some(index) = self.index.as_ref() else {
             self.searching = false;

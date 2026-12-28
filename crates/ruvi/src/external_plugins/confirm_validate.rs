@@ -19,7 +19,6 @@ const DEFAULT_CONFIRM_TITLE: &str = "Confirm";
 const UNKNOWN_PLUGIN_NAME: &str = "unknown";
 /// Keys hard-wired to navigation/cancel in every dialog (`j`, `k`, `q`).
 const RESERVED_SHORTCUTS: [char; 3] = ['j', 'k', 'q'];
-const DECIMAL_RADIX: u32 = 10;
 
 /// Validates and sanitizes a `ui/confirm` request into an anti-spoofed
 /// [`DialogSnapshot`].
@@ -34,7 +33,7 @@ pub fn validate_confirm(
             "`choices` must have {MIN_CONFIRM_CHOICES}..={MAX_CONFIRM_CHOICES} items"
         )));
     }
-    let (choices, choice_ids) = validate_choices(&params.choices)?;
+    let (mut choices, choice_ids) = validate_choices(&params.choices)?;
     let cancel_id = params
         .cancel_id
         .as_deref()
@@ -44,6 +43,21 @@ pub fn validate_confirm(
         .as_deref()
         .and_then(|id| choice_ids.iter().position(|cid| cid == id))
         .unwrap_or_else(|| choice_ids.len().saturating_sub(1));
+    if let Some(approve_id) = params.approve_id.as_deref() {
+        validate_identifier(approve_id, "approve_id")?;
+        let at = choice_ids.iter().position(|cid| cid == approve_id);
+        match at.and_then(|at| choices.get_mut(at).map(|choice| (at, choice))) {
+            // Cancelling must never say yes.
+            Some((at, choice)) if at != cancel_index => {
+                *choice = DialogChoice::approve(std::mem::take(&mut choice.label));
+            }
+            _ => {
+                return Err(invalid(format!(
+                    "`approve_id` `{approve_id}` must name a choice other than the cancel one"
+                )));
+            }
+        }
+    }
     let mut snapshot = DialogSnapshot::new(
         build_prefixed_title(plugin, &params.title),
         sanitize_message(&params.message),
@@ -100,7 +114,7 @@ fn validate_choices(
     let mut dialog_choices = Vec::with_capacity(raw_choices.len());
     let mut choice_ids = Vec::with_capacity(raw_choices.len());
 
-    for (idx, choice) in raw_choices.iter().enumerate() {
+    for choice in raw_choices {
         validate_identifier(&choice.id, "choice.id")?;
         if !seen_ids.insert(choice.id.as_str()) {
             return Err(invalid(format!("duplicate choice id `{}`", choice.id)));
@@ -110,32 +124,29 @@ fn validate_choices(
         if draws_nothing(&choice.label) {
             return Err(invalid(format!("choice `{}` label is empty", choice.id)));
         }
-        let shortcut = resolve_shortcut(choice.shortcut, idx, &mut used_shortcuts)?;
+        let shortcut = resolve_shortcut(choice.shortcut, &mut used_shortcuts)?;
         dialog_choices.push(DialogChoice::new(clean_label, shortcut));
         choice_ids.push(choice.id.clone());
     }
     Ok((dialog_choices, choice_ids))
 }
 
+/// The letter an answer asked for, unless it moves, cancels, is a number or
+/// is another answer's.
 fn resolve_shortcut(
     requested: Option<char>,
-    index: usize,
     used_shortcuts: &mut BTreeSet<char>,
 ) -> Result<Option<char>, ResponseError> {
-    let default_digit = u32::try_from(index + 1)
-        .ok()
-        .and_then(|n| char::from_digit(n, DECIMAL_RADIX));
     let Some(ch) = requested else {
-        return Ok(default_digit);
+        return Ok(None);
     };
     if is_unsafe_control(ch) || ch.is_whitespace() {
         return Err(invalid("choice shortcut must be printable non-whitespace"));
     }
     let lower = ch.to_ascii_lowercase();
-    let blocked = RESERVED_SHORTCUTS.contains(&lower)
-        || (ch.is_ascii_digit() && Some(ch) != default_digit)
-        || !used_shortcuts.insert(lower);
-    Ok(if blocked { default_digit } else { Some(ch) })
+    let blocked =
+        RESERVED_SHORTCUTS.contains(&lower) || ch.is_ascii_digit() || !used_shortcuts.insert(lower);
+    Ok((!blocked).then_some(ch))
 }
 
 fn check_max_chars(text: &str, max: usize, field: &str) -> Result<(), ResponseError> {
@@ -198,6 +209,7 @@ mod tests {
             choices: vec![choice("allow", "Allow"), choice("deny", "Deny")],
             cancel_id: Some("deny".to_owned()),
             default_id: None,
+            approve_id: None,
             chat: None,
         };
         let validated = validate_confirm("demo", &params).unwrap();
@@ -205,6 +217,7 @@ mod tests {
 
         let explicit = UiConfirmParams {
             default_id: Some("allow".to_owned()),
+            approve_id: None,
             ..params.clone()
         };
         let validated = validate_confirm("demo", &explicit).unwrap();
@@ -212,6 +225,7 @@ mod tests {
 
         let unknown = UiConfirmParams {
             default_id: Some("missing".to_owned()),
+            approve_id: None,
             ..params.clone()
         };
         assert_eq!(
@@ -221,6 +235,7 @@ mod tests {
 
         let bad = UiConfirmParams {
             default_id: Some("bad\x1b".to_owned()),
+            approve_id: None,
             ..params
         };
         assert_eq!(
@@ -236,5 +251,32 @@ mod tests {
             sanitize_message("a\r\nb\u{202E}c"),
             ["a", "b<U+202E>c"].map(str::to_owned)
         );
+    }
+
+    #[test]
+    fn the_approve_choice_gets_the_key_and_is_never_the_cancel_one() {
+        let choice = |id: &str, shortcut| ConfirmChoice {
+            id: id.to_owned(),
+            label: id.to_owned(),
+            shortcut,
+        };
+        let params = |approve: &str| UiConfirmParams {
+            title: "T".to_owned(),
+            message: "M".to_owned(),
+            choices: vec![choice("no", Some('y')), choice("yes", None)],
+            cancel_id: Some("no".to_owned()),
+            default_id: None,
+            approve_id: Some(approve.to_owned()),
+            chat: None,
+        };
+        let validated = validate_confirm("demo", &params("yes")).unwrap();
+        let mut snapshot = validated.snapshot().clone();
+        snapshot.bind_approve('Y');
+        let keys: Vec<_> = snapshot.choices.iter().map(|c| c.shortcut).collect();
+        assert_eq!(keys, [None, Some('Y')]);
+        for bad in ["no", "missing"] {
+            let err = validate_confirm("demo", &params(bad)).unwrap_err();
+            assert_eq!(err.code, error_codes::INVALID_PARAMS, "{bad}");
+        }
     }
 }
