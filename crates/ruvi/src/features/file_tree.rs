@@ -7,10 +7,12 @@
 //!   `y` yank path, `H` toggle dotfiles, `/` incremental filter, `R` refresh)
 //! - Rounded floating window rendering into [`CellGrid`] with C0/C1/BiDi sanitization
 
+use ruvi_core::git_signs::status::GitStatus;
 use std::collections::BTreeSet;
 use std::fs::{self, OpenOptions};
 use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
+use std::sync::Arc;
 
 use crate::plugin::{LoadOn, PluginContext, PluginSpec};
 use ruvi_core::display_map::{char_display_width, grapheme_display_width};
@@ -190,6 +192,10 @@ pub(crate) const KEYS_POPUP: &[DefaultBinding] = &[
 /// Floating rounded directory explorer overlay (`\`).
 pub struct FileTree {
     root: PathBuf,
+    /// Which files differ from Git.
+    git: Arc<GitStatus>,
+    /// How often the folder was listed, so that the marks are read again.
+    listing: u64,
     /// Switches `root` to the active tab's root.
     tab_root: crate::plugin::TabRootFollower,
     float_id: FloatId,
@@ -222,6 +228,8 @@ impl FileTree {
         Self {
             tab_root: crate::plugin::TabRootFollower::new(root.clone()),
             root,
+            git: Arc::default(),
+            listing: 0,
             float_id,
             have_nerd_font,
             open: false,
@@ -247,6 +255,19 @@ impl FileTree {
     #[must_use]
     pub const fn is_open(&self) -> bool {
         self.open
+    }
+
+    /// A number that changes each time the folder is listed.
+    #[must_use]
+    pub const fn listing(&self) -> u64 {
+        self.listing
+    }
+
+    /// Sets which files differ from Git. Returns `true` when that changed.
+    pub fn set_git_status(&mut self, git: Arc<GitStatus>) -> bool {
+        let changed = self.git != git;
+        self.git = git;
+        changed
     }
 
     /// Opens the file tree (optionally switching root directory) and refreshes entries.
@@ -812,6 +833,7 @@ impl FileTree {
     }
 
     fn refresh(&mut self) {
+        self.listing = self.listing.wrapping_add(1);
         let prev_selected = self.entries.get(self.selected).map(|e| e.path.clone());
         let mut rebuilt = Vec::new();
         let mut visited = BTreeSet::new();

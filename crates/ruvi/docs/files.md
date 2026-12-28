@@ -4,6 +4,8 @@
 
 `\` or `ruvi <dir>` opens it. `file_tree = false` turns it off.
 
+Files that differ from Git are marked (`:help git-signs`).
+
 - `j` / `k`, `gg` / `G` — Move
 - `<CR>` / `l` / `o` — Open a file or folder
 - `h` / `<BS>` — Close the folder, or go to its parent

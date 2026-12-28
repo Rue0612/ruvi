@@ -250,7 +250,7 @@ pub(crate) fn execute_single_action(
                         config.git_signs.enabled,
                         editor,
                         modal,
-                        &services.git_signs,
+                        &mut services.git_signs,
                     );
                 }
                 DispatchOutcome::Custom(cmd_id)

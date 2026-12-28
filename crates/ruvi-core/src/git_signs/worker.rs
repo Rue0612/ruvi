@@ -2,54 +2,31 @@
 //! changes, so that typing never waits for `git` or for a diff. It sleeps
 //! until a buffer changes.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
-use std::path::PathBuf;
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::mpsc::Receiver;
+use std::sync::mpsc::Sender;
 
-use ropey::Rope;
-
-use super::base::{self, Base};
-use super::index::{self, Staged};
-use super::{GitMarks, GitPick, NO_CHANGE, compare, untracked};
-use crate::buffer::LineEnding;
+use super::status::{GitStatus, TreeStatus};
+use super::{GitMarks, GitPick};
 use crate::editor::{BufferId, EditorState};
 use crate::tx::BufferVersion;
+
+mod thread;
+
+use thread::{Done, Job, start};
 
 /// Wakes the event loop when marks are ready.
 type Wake = Arc<dyn Fn() + Send + Sync>;
 
-enum Job {
-    Compare {
-        buffer: BufferId,
-        path: PathBuf,
-        text: Rope,
-        /// Read the index again, not only compare.
-        reload: bool,
-    },
-    Stage {
-        buffer: BufferId,
-        path: PathBuf,
-        text: Rope,
-        ending: LineEnding,
-        pick: GitPick,
-    },
-    UndoStage {
-        buffer: BufferId,
-        path: PathBuf,
-        text: Rope,
-    },
-    Forget(BufferId),
-}
-
-enum Done {
-    Marks {
-        buffer: BufferId,
-        path: PathBuf,
-        marks: GitMarks,
-    },
-    /// What a command did, or why it did nothing.
-    Message(String),
+/// Which earlier text of a file a diff compares with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DiffBase {
+    /// The staged text.
+    Index,
+    /// The text of the last commit.
+    Head,
 }
 
 struct Thread {
@@ -68,6 +45,12 @@ pub struct GitSignsWorker {
     stale: HashSet<BufferId>,
     /// What the last command did, until it is shown.
     message: Option<String>,
+    /// Whether the user turned the blame of the line over from its setting.
+    line_blame_toggled: bool,
+    /// Whether the marks were last asked to carry the blame.
+    line_blame: bool,
+    /// What the file tree shows.
+    tree: TreeStatus,
 }
 
 /// Told when a buffer is not a file `git` could have.
@@ -85,6 +68,9 @@ impl GitSignsWorker {
             sent: HashMap::new(),
             stale: HashSet::new(),
             message: None,
+            line_blame_toggled: false,
+            line_blame: false,
+            tree: TreeStatus::default(),
         }
     }
 
@@ -119,6 +105,35 @@ impl GitSignsWorker {
         self.command(buffer, |path| Job::UndoStage { buffer, path, text })
     }
 
+    /// Shows who last changed the line under the cursor in a float. Returns
+    /// why it can't.
+    pub fn blame_line(&self, editor: &EditorState) -> Option<String> {
+        let buffer = editor.active_buffer_id();
+        let row = editor.cursor_row_byte_col().0.0;
+        let text = editor.active_buffer().rope().clone();
+        self.command(buffer, |path| Job::Blame {
+            buffer,
+            path,
+            text,
+            row,
+        })
+    }
+
+    /// Opens the diff of the active buffer against `base`. Returns why it
+    /// can't.
+    pub fn diff(&self, editor: &EditorState, base: DiffBase) -> Option<String> {
+        let buffer = editor.active_buffer_id();
+        self.command(buffer, |path| Job::Diff { buffer, path, base })
+    }
+
+    /// Turns the blame at the end of the cursor's line on or off. Returns the
+    /// message to show.
+    pub fn toggle_line_blame(&mut self) -> String {
+        self.line_blame_toggled = !self.line_blame_toggled;
+        let state = if self.line_blame { "off" } else { "on" };
+        format!("Line blame {state}")
+    }
+
     /// Sends the job of a command on `buffer`.
     fn command(&self, buffer: BufferId, job: impl FnOnce(PathBuf) -> Job) -> Option<String> {
         let known = self.thread.as_ref().zip(self.sent.get(&buffer));
@@ -132,24 +147,41 @@ impl GitSignsWorker {
     /// The index may have changed (a commit, a `git add`): read it again.
     pub fn refresh_all(&mut self) {
         self.stale.extend(self.sent.keys().copied());
+        self.tree.forget();
+    }
+
+    /// The files under `root` that differ from Git, for the file tree. They
+    /// are read again when `root` or `listing` changes, after a save and when
+    /// the index may have changed.
+    pub fn tree_status(&mut self, root: &Path, listing: u64) -> Arc<GitStatus> {
+        self.tree.of(root, listing, &self.wake)
     }
 
     /// `buffer` was saved: its file may be new to Git, or ignored by it.
     pub fn refresh(&mut self, buffer: BufferId) {
         self.stale.insert(buffer);
+        self.tree.forget();
     }
 
     /// Applies the marks that are ready and sends the buffers that changed.
-    /// With `enabled` off, removes every mark. Returns `true` when the
-    /// screen needs a redraw.
-    pub fn sync(&mut self, editor: &mut EditorState, enabled: bool) -> bool {
+    /// With `enabled` off, removes every mark. `line_blame` is the setting of
+    /// the blame at the end of the line. Returns `true` when the screen needs
+    /// a redraw.
+    pub fn sync(&mut self, editor: &mut EditorState, enabled: bool, line_blame: bool) -> bool {
         if !enabled {
             self.thread = None;
             self.sent.clear();
             self.stale.clear();
-            return editor.clear_git_marks();
+            let closed = editor.close_git_diff();
+            return editor.clear_git_marks() | closed;
         }
-        let mut redraw = self.apply(editor);
+        let line_blame = line_blame != self.line_blame_toggled;
+        if line_blame != self.line_blame {
+            self.line_blame = line_blame;
+            self.stale.extend(self.sent.keys().copied());
+        }
+        let mut redraw = editor.tidy_git_diff();
+        redraw |= self.apply(editor);
         redraw |= self.send(editor);
         redraw
     }
@@ -175,6 +207,19 @@ impl GitSignsWorker {
                     self.message = Some(message);
                     redraw = true;
                 }
+                // Too late once the user has moved on.
+                Done::Blame { buffer, row, told }
+                    if buffer == editor.active_buffer_id()
+                        && row == editor.cursor_row_byte_col().0.0 =>
+                {
+                    editor.open_blame_float(told.as_ref());
+                    redraw = true;
+                }
+                Done::View { buffer, base, text } if buffer == editor.active_buffer_id() => {
+                    editor.open_git_diff(base, &text);
+                    redraw = true;
+                }
+                Done::Blame { .. } | Done::View { .. } => {}
             }
         }
         redraw
@@ -206,6 +251,7 @@ impl GitSignsWorker {
                 path: path.clone(),
                 text: buf.rope().clone(),
                 reload,
+                blame: self.line_blame,
             };
             self.sent.insert(id, (buf.version(), path.clone()));
             let thread = self.thread.get_or_insert_with(|| start(self.wake.clone()));
@@ -225,139 +271,5 @@ impl GitSignsWorker {
             redraw |= editor.set_git_marks(id, GitMarks::default());
         }
         redraw
-    }
-}
-
-fn start(wake: Wake) -> Thread {
-    let (jobs, job_rx) = mpsc::channel();
-    let (done_tx, done) = mpsc::channel();
-    // Without a thread the jobs go nowhere and no signs show.
-    let spawned = std::thread::Builder::new()
-        .name("git-signs".to_owned())
-        .spawn(move || work(&job_rx, &done_tx, &wake));
-    if let Err(error) = spawned {
-        log::warn!("git signs are off: {error}");
-    }
-    Thread { jobs, done }
-}
-
-/// What the thread knows about a buffer.
-struct Known {
-    path: PathBuf,
-    base: Base,
-    marks: GitMarks,
-    /// What was staged from it, the last one at the end.
-    staged: Vec<Staged>,
-}
-
-/// The newest text of each buffer that waits to be compared, and whether to
-/// read the index again for it.
-type Waiting = BTreeMap<BufferId, (PathBuf, Rope, bool)>;
-
-/// The thread's side of the worker.
-struct Work<'a> {
-    known: HashMap<BufferId, Known>,
-    done: &'a Sender<Done>,
-    wake: &'a Wake,
-}
-
-impl Work<'_> {
-    fn send(&self, done: Done) {
-        let _ = self.done.send(done);
-        (self.wake)();
-    }
-
-    /// Runs a command on `buffer` and tells what it did.
-    fn run(&mut self, buffer: BufferId, run: impl FnOnce(&mut Known) -> Result<String, String>) {
-        let told = match self.known.get_mut(&buffer) {
-            Some(known) => run(known).unwrap_or_else(|why| why),
-            None => NO_CHANGE.to_owned(),
-        };
-        self.send(Done::Message(told));
-    }
-
-    /// Compares what waits with the index and sends the marks that changed.
-    fn compare_all(&mut self, waiting: &mut Waiting) {
-        for (buffer, (path, text, reload)) in std::mem::take(waiting) {
-            let old = self.known.remove(&buffer).filter(|k| k.path == path);
-            let (base, last, staged) = match old {
-                Some(k) if !reload => (k.base, Some(k.marks), k.staged),
-                Some(k) => (base::read(&path), Some(k.marks), k.staged),
-                None => (base::read(&path), None, Vec::new()),
-            };
-            let marks = match &base {
-                Base::Indexed { text: indexed, .. } => GitMarks {
-                    indexed: Some(indexed.clone()),
-                    ..compare(indexed, &text.to_string())
-                },
-                Base::Untracked => untracked(&text.to_string()),
-                Base::Nothing => GitMarks::default(),
-            };
-            if last.as_ref() != Some(&marks) {
-                self.send(Done::Marks {
-                    buffer,
-                    path: path.clone(),
-                    marks: marks.clone(),
-                });
-            }
-            let known = Known {
-                path,
-                base,
-                marks,
-                staged,
-            };
-            self.known.insert(buffer, known);
-        }
-    }
-}
-
-fn work(jobs: &Receiver<Job>, done: &Sender<Done>, wake: &Wake) {
-    let mut work = Work {
-        known: HashMap::new(),
-        done,
-        wake,
-    };
-    while let Ok(first) = jobs.recv() {
-        let mut waiting = Waiting::new();
-        for job in std::iter::once(first).chain(jobs.try_iter()) {
-            match job {
-                Job::Compare {
-                    buffer,
-                    path,
-                    text,
-                    reload,
-                } => {
-                    let reload = reload || waiting.get(&buffer).is_some_and(|w| w.2);
-                    waiting.insert(buffer, (path, text, reload));
-                }
-                Job::Stage {
-                    buffer,
-                    path,
-                    text,
-                    ending,
-                    pick,
-                } => {
-                    work.compare_all(&mut waiting);
-                    let text = text.to_string();
-                    work.run(buffer, |known| {
-                        let staged = index::stage(&path, &known.base, (&text, ending), pick)?;
-                        let message = staged.message();
-                        known.staged.push(staged);
-                        Ok(message)
-                    });
-                    waiting.insert(buffer, (path, Rope::from(text), true));
-                }
-                Job::UndoStage { buffer, path, text } => {
-                    work.compare_all(&mut waiting);
-                    work.run(buffer, |known| index::undo(&path, &mut known.staged));
-                    waiting.insert(buffer, (path, text, true));
-                }
-                Job::Forget(buffer) => {
-                    work.known.remove(&buffer);
-                    waiting.remove(&buffer);
-                }
-            }
-        }
-        work.compare_all(&mut waiting);
     }
 }

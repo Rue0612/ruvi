@@ -5,17 +5,23 @@
 //! the binary: every language is an installable grammar package, see
 //! [`GrammarRegistry`].
 
+mod indent;
 mod language;
 mod library;
+mod manifest;
+mod queries;
 mod syntax;
 
+pub(crate) use language::copy_dir;
 pub use language::{
-    GrammarError, GrammarManifest, GrammarRegistry, LanguageConfig, PACKAGE_FORMAT,
-    install_package, read_manifest, remove_package,
+    GrammarError, GrammarRegistry, LanguageConfig, install_package, remove_package,
 };
 pub use library::drop_source;
+pub use manifest::{GrammarDownload, GrammarManifest, PACKAGE_FORMAT, read_manifest};
 pub use syntax::{FoldRange, HighlightSpan, Syntax, SyntaxError};
 
+#[cfg(test)]
+mod indent_tests;
 #[cfg(test)]
 mod library_tests;
 #[cfg(test)]

@@ -12,6 +12,8 @@ mod diff_tests;
 mod folds;
 mod git_changes;
 mod git_signs;
+mod git_views;
+mod indent;
 mod inlay_hints;
 mod marks;
 mod message_area;
@@ -40,6 +42,7 @@ pub use self::substitute_preview::{
 
 use self::diff::map_diff_row;
 use self::folds::{BufferEdits, live_closed_folds, outermost_closed_fold, shift_closed_folds};
+pub use self::indent::IndentWidths;
 pub use self::tab_close::{
     TAB_CLOSE_DEFAULT_PADDING, TAB_CLOSE_ICON_NERD, TAB_CLOSE_ICON_PLAIN, TabClose, TabCloseButton,
 };
@@ -646,9 +649,12 @@ pub struct EditorState {
     diff_compute_count: Cell<usize>,
     /// Lines that differ from the Git index, per buffer.
     git_marks: BTreeMap<BufferId, crate::git_signs::GitMarks>,
+    /// The earlier text shown beside a file (`git_views`).
+    git_diff: Option<git_views::GitDiff>,
     default_options: WindowOptions,
     #[cfg(feature = "treesitter")]
     syntax_map: crate::syntax_map::SyntaxMap,
+    syntax_indent: bool,
     syntax_pending: bool,
     statusline: crate::statusline::StatuslineSettings,
     showtabline: u8,
@@ -755,9 +761,11 @@ impl EditorState {
             #[cfg(test)]
             diff_compute_count: Cell::new(0),
             git_marks: BTreeMap::new(),
+            git_diff: None,
             default_options: options,
             #[cfg(feature = "treesitter")]
             syntax_map: crate::syntax_map::SyntaxMap::default(),
+            syntax_indent: true,
             syntax_pending: false,
             statusline: crate::statusline::StatuslineSettings::default(),
             showtabline: 1,
