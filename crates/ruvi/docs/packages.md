@@ -20,6 +20,14 @@ After the first screen, Ruvi installs what `ensure_installed`, the `[plugin.<nam
 
 Versions change only when you ask: `ruvi --update-grammar all`, `ruvi --update-server all`, `ruvi --update-plugin all`, or `u` in `:packages`.
 
+## Compiled grammars
+
+A grammar is code that runs inside Ruvi. For each one in Ruvi's catalog there can be a compiled version, from https://github.com/Rue0612/ruvi-grammars:
+
+- Ruvi has the SHA-256 of each file inside it. If a download doesn't match, nothing is installed, and Ruvi doesn't compile it instead.
+- `packages.lock` keeps the address and the hash with the version.
+- With no compiled version for your platform, for the locked commit, or for an entry of your own in `grammars.toml`, Ruvi fetches the source with `git` and compiles it. That needs a C compiler.
+
 ## External plugins
 
 ```toml
@@ -108,7 +116,7 @@ The others are in `:help cli`.
 ## Files
 
 - `~/.config/ruvi/packages.lock` — Locked versions
-- `~/.local/share/ruvi/grammars/<lang>/` — Grammars: the compiled parser and its queries. The C source is removed once it compiles; `ruvi --update-grammar all` also removes it from grammars installed by an earlier Ruvi
+- `~/.local/share/ruvi/grammars/<lang>/` — Grammars: the compiled parser and its queries. When Ruvi compiles one, the C source is removed after; `ruvi --update-grammar all` also removes it from grammars installed by an earlier Ruvi
 - `~/.local/share/ruvi/servers/<name>/` — Servers
 - `~/.local/share/ruvi/plugins/<name>/` — Plugins
 - `~/.local/share/ruvi/plugin-sidecars/<plugin>/<name>/` — Sidecars

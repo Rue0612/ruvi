@@ -45,7 +45,7 @@ fn copy_dir(src: &Path, dst: &Path) {
 
 /// A local git repository holding the JSON grammar under `grammars/json`.
 /// Returns `(tempdir, repo path, commit hash)`.
-fn grammar_repo() -> (tempfile::TempDir, PathBuf, String) {
+pub(super) fn grammar_repo() -> (tempfile::TempDir, PathBuf, String) {
     let tmp = tempfile::tempdir().unwrap();
     let repo = tmp.path().join("repo");
     copy_dir(&fixture(), &repo.join("grammars/json"));
@@ -56,7 +56,7 @@ fn grammar_repo() -> (tempfile::TempDir, PathBuf, String) {
     (tmp, repo, rev)
 }
 
-fn spec(name: &str, repo: &Path, rev: &str) -> GrammarSpec {
+pub(super) fn spec(name: &str, repo: &Path, rev: &str) -> GrammarSpec {
     GrammarSpec {
         name: name.into(),
         git: GitSource {
@@ -70,7 +70,7 @@ fn spec(name: &str, repo: &Path, rev: &str) -> GrammarSpec {
     }
 }
 
-fn catalog_of(specs: Vec<GrammarSpec>) -> Catalog {
+pub(super) fn catalog_of(specs: Vec<GrammarSpec>) -> Catalog {
     let mut catalog = Catalog::default();
     for s in specs {
         catalog.grammars.insert(s.name.clone(), s);
