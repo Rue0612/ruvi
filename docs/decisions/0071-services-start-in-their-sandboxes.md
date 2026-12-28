@@ -14,7 +14,7 @@ Accepted, 2026-12-27. Completes 0067 and 0069. Amends 0015 and 0066.
 - **The end:** the service says that it takes no more windows, gets those that already connected, and has 90 seconds. A removal asks for the same, also when the newest version has no service any more, and keeps the plugin's services off until its files are gone. Without a process, the remover holds its lock instead.
 - **A copy of Ruvi's program** makes the sandboxes, in a folder no plugin changes. An update or a build of Ruvi doesn't change what a running service starts.
 - **No sandbox outlives Ruvi.** The process alone holds a lock on that copy, and in a service's sandbox `ruvi --sandbox-exec` starts nothing when the lock is free. A sandbox that Ruvi can't watch ends before its program starts. bubblewrap's `--die-with-parent` alone leaves a sandbox running when Ruvi is killed just as it starts.
-- **Files left open:** the process and every sandbox of a service refuse to start with an open file that they don't know. A sandbox can't take it back.
+- **Files left open:** a sandbox can't take back a file that is open already. So the process closes all but its three standard files, before it opens any of its own, and refuses to start if one stays open. Every sandbox of a service refuses to start with an open file that it doesn't know. (Changed 2026-12-28: at first the process only refused, and Alacritty 0.17 leaves files of the graphics card open in every program it starts.)
 - **A window without bubblewrap** starts no service: its plugins couldn't connect to it.
 
 **Why:** a service works when nobody looks, so the part outside the sandboxes must be small, hear little, and leave nothing behind. The question of 0066 was for a service with all of the user's rights. In a sandbox, the user already wrote what it can do, and asking again adds nothing.
@@ -30,6 +30,7 @@ Accepted, 2026-12-27. Completes 0067 and 0069. Amends 0015 and 0066.
 
 **Rejected:**
 - The service listening on its own socket: another program in its sandbox could replace it.
-- Closing the unknown open files: it needs `unsafe`, and the rule has no exception.
+- Closing the files with `unsafe` of our own, or through `rustix`, whose `close` is `unsafe`: the rule has no exception. `nix`, a new library for Linux alone, closes a file by its number in safe code. `filedescriptor` does too, but it is a small library that only `crossterm` brings, so it would leave with it.
+- Closing them through a shell: only some shells close files with a number above 9.
 - Starting through the path of the installed `ruvi`: a build puts another program there, and it can be inside the project that the service works on.
 - Killing a service at once at a removal: an agent's work would be lost.

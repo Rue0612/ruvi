@@ -535,16 +535,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "gix-imara-diff"
-version = "0.3.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "23347fa4a29a440eebf045d0bc21da465c0dc70434c2a4bcdfcc658f16c9e27e"
-dependencies = [
- "bstr",
- "hashbrown 0.17.2",
-]
-
-[[package]]
 name = "globset"
 version = "0.4.22"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -571,9 +561,6 @@ name = "hashbrown"
 version = "0.17.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "735eaa21a6a5ffb2e84362faaeb90c05ba8e19797ca30428478cb6ea3a4921bc"
-dependencies = [
- "foldhash 0.2.0",
-]
 
 [[package]]
 name = "heck"
@@ -817,6 +804,18 @@ dependencies = [
  "log",
  "wasi",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "nix"
+version = "0.32.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "77730ed34f01f4990cb2ea67fec715ecebc6fab9a6396cf83c5529b13f581bdc"
+dependencies = [
+ "bitflags 2.13.2",
+ "cfg-if",
+ "cfg_aliases",
+ "libc",
 ]
 
 [[package]]
@@ -1239,7 +1238,7 @@ dependencies = [
 
 [[package]]
 name = "ruvi"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "arboard",
  "clap",
@@ -1248,6 +1247,7 @@ dependencies = [
  "ignore",
  "landlock",
  "libc",
+ "nix",
  "ropey",
  "rustix 1.1.6",
  "ruvi-core",
@@ -1269,11 +1269,10 @@ dependencies = [
 
 [[package]]
 name = "ruvi-core"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "compact_str",
  "ec4rs",
- "gix-imara-diff",
  "lz4_flex",
  "notify",
  "postcard",
@@ -1285,6 +1284,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "similar",
  "tempfile",
  "thiserror 2.0.21",
  "toml",
@@ -1297,7 +1297,7 @@ dependencies = [
 
 [[package]]
 name = "ruvi-modal"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "compact_str",
  "regex",
@@ -1308,7 +1308,7 @@ dependencies = [
 
 [[package]]
 name = "ruvi-plugin-sdk"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "rustix 1.1.6",
  "serde",
@@ -1319,7 +1319,7 @@ dependencies = [
 
 [[package]]
 name = "ruvi-protocols"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "lsp-types",
  "ropey",
@@ -1336,7 +1336,7 @@ dependencies = [
 
 [[package]]
 name = "ruvi-tui"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "compact_str",
  "crossterm",
@@ -1502,6 +1502,15 @@ checksum = "e8688983a5d291cd2220e0f2823aa7b29a2c221ae7066b5815408ea3a3808a34"
 dependencies = [
  "errno",
  "libc",
+]
+
+[[package]]
+name = "similar"
+version = "3.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2bfe70f49889649adf3570fc2c89c7c8a858f05539d5b5befe3707c66483f24e"
+dependencies = [
+ "bstr",
 ]
 
 [[package]]

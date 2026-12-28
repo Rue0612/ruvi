@@ -21,7 +21,7 @@ Accepted, 2026-12-27. Adds to 0066. 0071 adds how it starts services and what it
 - Linux only, like the sandbox.
 - The user and the key don't tell a window from another program of that user outside a sandbox. Such a program can already do all that the user can.
 - Windows with another `$XDG_RUNTIME_DIR` can't reach the process, nor can new ones if the system removes that directory while a service works, as some do after the last logout. They say so until it ends.
-- When Ruvi's own parent left a file open for it, such as a terminal, the process refuses to start and names it. Closing it needs `unsafe` code, which the rules forbid.
+- When Ruvi's own parent left a file open for it, such as a terminal, the process closes it first of all (0071).
 
 **Rejected:**
 - A binary of its own: it could be of another version than Ruvi, and must be installed too.
