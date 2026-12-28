@@ -7,7 +7,7 @@ Every task follows `AGENTS.md` and updates `:help` in the same PR. Code cites th
 - `T1.1` to `T1.5`: workspace, text core, terminal, keymaps, startup and config
 - `T2.1` to `T2.6`: Vim grammar, splits, persistence, search, Ex commands, watcher, file tree
 - `T3.5`: Git signs, staging, blame, diffs against the index and the last commit, marks in the file tree
-- `T3.2a`, `T3.2b`: key hints, statusline, tabline, sign column, editing kit, external terminal
+- `T3.1`, `T3.2a`, `T3.2b`: Tree-sitter grammars, folds and indentation, key hints, statusline, tabline, sign column, editing kit, external terminal
 - `T3.6`: `:help` reference, checked by tests
 - `T4.1`: LSP client
 - `T7.1`: external plugin API v1
@@ -18,7 +18,6 @@ Every task follows `AGENTS.md` and updates `:help` in the same PR. Code cites th
 
 ## Partly done
 
-- `T3.1` Tree-sitter. Done: grammars as packages, colors and folds. Missing: indentation from the syntax tree (the query files are installed, nothing reads them).
 - `T3.3` Pickers. Done: files, text search and recent files, open tabs, word, help, keymaps and commands. Missing: diagnostics, Git status and themes with live preview.
 - `T4.2a` LSP in the editor. Done: hover, go to, references, rename, code actions, diagnostics, trust dialog, inlay hints. Missing: symbols, semantic tokens in folds, diagnostics and LSP renames in the file tree, `:CheckHealth`.
 - `T4.2b` Completion and format. Done: completion menu, format, format on save, work progress window. Missing: snippets, buffer and path sources, signature help, `markdownlint`.

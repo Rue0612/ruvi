@@ -7,12 +7,14 @@ use unicode_segmentation::UnicodeSegmentation;
 
 use super::*;
 
+mod syntax;
+
 /// The options that shape indentation in the active window's buffer.
 #[derive(Clone, Copy)]
 pub(crate) struct IndentOptions {
     expandtab: bool,
-    tabstop: usize,
-    shiftwidth: usize,
+    pub(super) tabstop: usize,
+    pub(super) shiftwidth: usize,
 }
 
 impl IndentOptions {
