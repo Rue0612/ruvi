@@ -889,7 +889,9 @@ mod tests {
 
         pub(super) fn with_catalogs(wanted: Wanted, servers_toml: &'static str) -> Self {
             let tmp = tempfile::tempdir().unwrap();
-            let dirs = dirs(tmp.path());
+            let home = tmp.path().join("home");
+            ruvi_core::persistence::create_private_dir(&home).unwrap();
+            let dirs = dirs(&home);
             let wakes = Arc::new(AtomicUsize::new(0));
             let changed = Arc::new(Mutex::new(Vec::new()));
             let progress = Arc::new(Mutex::new(Vec::new()));
@@ -915,9 +917,7 @@ mod tests {
                     ServerCatalog::from_toml(servers_toml).unwrap(),
                 )
             });
-            let paths =
-                XdgPaths::from_dirs(tmp.path().into(), tmp.path().into(), tmp.path().into());
-            let services = Services::new(paths);
+            let services = Services::new(XdgPaths::from_dirs(home.clone(), home.clone(), home));
             let screen = Packages::new(dirs.clone(), services, wanted, catalogs, hooks);
             Self {
                 _tmp: tmp,

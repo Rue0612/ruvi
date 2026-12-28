@@ -60,6 +60,7 @@ mod tests {
     use std::os::unix::fs::{PermissionsExt as _, symlink};
 
     use super::*;
+    use crate::needs::{Need, available};
 
     fn write_program(dir: &Path, name: &str) -> PathBuf {
         let path = dir.join(name);
@@ -72,6 +73,9 @@ mod tests {
     /// there must not be what confines it.
     #[test]
     fn a_program_others_could_replace_is_not_found() {
+        if !available(&[Need::RootOwner]) {
+            return;
+        }
         let dir = tempfile::tempdir().unwrap();
         let open = dir.path().join("open");
         std::fs::create_dir(&open).unwrap();
@@ -86,6 +90,9 @@ mod tests {
 
     #[test]
     fn a_link_counts_as_where_it_leads() {
+        if !available(&[Need::RootOwner]) {
+            return;
+        }
         let dir = tempfile::tempdir().unwrap();
         let shell = Path::new("/bin/sh").canonicalize().unwrap();
         symlink("/bin/sh", dir.path().join("linked")).unwrap();
@@ -95,6 +102,9 @@ mod tests {
 
     #[test]
     fn a_missing_path_variable_and_relative_folders_change_nothing() {
+        if !available(&[Need::RootOwner]) {
+            return;
+        }
         assert!(find_system_program("sh", None).is_some());
         assert_eq!(
             find_system_program("sh", None),
