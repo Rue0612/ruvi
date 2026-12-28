@@ -2,7 +2,7 @@ use std::path::Path;
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use super::run_until;
+use super::{run_until, run_writer_until};
 
 /// Whether the process `id` still runs. One that nobody waited for doesn't.
 fn runs(id: &str) -> bool {
@@ -51,4 +51,38 @@ fn a_program_has_a_limit_of_memory() {
     // The limit comes right after the start. `ulimit` counts in KiB.
     let (_, said) = run_until(shell("sleep 1; ulimit -d"), 100, end).unwrap();
     assert_eq!(said, format!("{}\n", super::MOST_MEMORY / 1024).as_bytes());
+}
+
+#[test]
+fn a_writer_gets_its_input_and_tells_its_errors() {
+    let end = Instant::now() + Duration::from_secs(20);
+    // More than a pipe holds, both ways.
+    let input = vec![b'x'; 1 << 20];
+    let script = shell("cat; echo why >&2; exit 3");
+    let (status, said) = run_writer_until(script, input.clone(), 1 << 21, end).unwrap();
+    assert_eq!(status.code(), Some(3));
+    assert_eq!(said, [&*input, b"why\n"].concat());
+    // One that never reads it still ends.
+    let (status, _) = run_writer_until(shell("exit 0"), input, 10, end).unwrap();
+    assert!(status.success());
+}
+
+/// Why: a lock that `git` leaves stops every other `git` in the project.
+#[test]
+fn a_writer_that_takes_too_long_removes_its_lock() {
+    let dir = tempfile::tempdir().unwrap();
+    let lock = dir.path().join("lock");
+    let script = format!(
+        "trap \"rm '{0}'; exit 1\" TERM; touch '{0}'; while :; do sleep 0.01; done",
+        lock.display()
+    );
+    let end = Instant::now() + Duration::from_secs(1);
+    assert!(run_writer_until(shell(&script), Vec::new(), 10, end).is_err());
+    assert!(!lock.exists());
+
+    // One that ignores the request is killed.
+    let end = Instant::now() + Duration::from_millis(200);
+    let stubborn = shell("trap '' TERM; while :; do sleep 0.01; done");
+    assert!(run_writer_until(stubborn, Vec::new(), 10, end).is_err());
+    assert!(Instant::now() < end + Duration::from_secs(5));
 }
