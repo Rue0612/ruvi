@@ -10,6 +10,7 @@ use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
+use crate::needs;
 use ruvi_core::plugin_api::Capability;
 use ruvi_core::sandbox::{
     BUBBLEWRAP_PROGRAM, OwnFiles, PluginSandbox, ProjectRoot, ReportLine, SandboxLauncher,
@@ -128,7 +129,7 @@ pub fn bubblewrap() -> Option<PathBuf> {
         std::env::var_os("PATH").as_deref(),
     );
     assert!(
-        found.is_some() || std::env::var_os("GITHUB_ACTIONS").is_none(),
+        found.is_some() || !needs::require_all(),
         "the CI must install bubblewrap"
     );
     found
@@ -260,10 +261,7 @@ pub fn landlock_abi() -> Option<u32> {
     if abi > 0 {
         return Some(abi);
     }
-    assert!(
-        std::env::var_os("GITHUB_ACTIONS").is_none(),
-        "the CI kernel must have Landlock"
-    );
+    assert!(!needs::require_all(), "the CI kernel must have Landlock");
     eprintln!("skipped: this kernel has no Landlock");
     None
 }
