@@ -10,14 +10,16 @@ use crate::http_head::{HEAD_END, MAX_HEAD_LEN, find_end, parse_header};
 const CHUNK_LEN: usize = 1024;
 /// Only HTTPS goes through: the target must end in this.
 const HTTPS_SUFFIX: &str = ":443";
+/// Longest sanitized target kept for logs and notices (`<253-char host>:65535`).
+const MAX_TARGET_LEN: usize = 259;
 
 /// Why a request is turned away.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Refusal {
     /// Not a well-formed `CONNECT` request.
     Malformed,
-    /// A site or a port the user did not allow.
-    Denied,
+    /// A site or a port the user did not allow, with the sanitized target.
+    Denied(String),
 }
 
 /// An accepted request.
@@ -46,7 +48,8 @@ pub(super) fn read_connect(
         if name.eq_ignore_ascii_case("host") {
             // A second or different `Host` is how parsers are made to disagree.
             if named || allowed_site(value, allowed).as_ref() != Ok(&site) {
-                return Err(Refusal::Denied);
+                let target = value.strip_suffix(HTTPS_SUFFIX).unwrap_or(value);
+                return Err(Refusal::Denied(sanitize_target(target)));
             }
             named = true;
         }
@@ -90,12 +93,38 @@ fn parse_request_line(line: &str) -> Result<&str, Refusal> {
 
 /// The site of `name:443`, when the user allowed it.
 fn allowed_site(target: &str, allowed: &BTreeSet<Site>) -> Result<Site, Refusal> {
-    let name = target.strip_suffix(HTTPS_SUFFIX).ok_or(Refusal::Denied)?;
-    let site: Site = name.parse().map_err(|_| Refusal::Denied)?;
+    let Some(name) = target.strip_suffix(HTTPS_SUFFIX) else {
+        return Err(Refusal::Denied(sanitize_target(target)));
+    };
+    let Ok(site) = name.parse::<Site>() else {
+        return Err(Refusal::Denied(sanitize_target(name)));
+    };
     if allowed.contains(&site) {
         Ok(site)
     } else {
-        Err(Refusal::Denied)
+        Err(Refusal::Denied(site.to_string()))
+    }
+}
+
+/// Strips control, whitespace and non-ASCII characters from an untrusted
+/// target string and bounds its length so it is safe to log or display.
+pub(super) fn sanitize_target(raw: &str) -> String {
+    let mut out = String::new();
+    for ch in raw.chars() {
+        if !ch.is_ascii_graphic() {
+            continue;
+        }
+        if out.len() >= MAX_TARGET_LEN {
+            out.truncate(MAX_TARGET_LEN.saturating_sub(3));
+            out.push_str("...");
+            break;
+        }
+        out.push(ch);
+    }
+    if out.is_empty() {
+        "<invalid>".to_owned()
+    } else {
+        out
     }
 }
 

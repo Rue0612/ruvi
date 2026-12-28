@@ -7,13 +7,14 @@ use ruvi_core::sandbox::{Unsandboxed, refuse_sites};
 
 use super::launch::Launch;
 use super::session::StartError;
+use crate::site_filter::OnDenied;
 
 /// Never built here.
 #[derive(Debug)]
 pub(super) enum SiteGate {}
 
 impl SiteGate {
-    pub fn open(launch: &Launch) -> Result<Option<Self>, StartError> {
+    pub fn open(launch: &Launch, _on_denied: Option<OnDenied>) -> Result<Option<Self>, StartError> {
         if launch.sites.is_none() {
             return Ok(None);
         }

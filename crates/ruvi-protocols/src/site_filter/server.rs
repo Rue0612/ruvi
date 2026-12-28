@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 
 use ruvi_core::site::Site;
 
+use super::OnDenied;
 use super::address::is_public;
 use super::live::{LiveSites, OpenTunnel};
 use super::request::{Refusal, read_connect};
@@ -38,6 +39,16 @@ pub(super) type Dial = Arc<dyn Fn(&Site) -> io::Result<TcpStream> + Send + Sync>
 struct Rules {
     sites: LiveSites,
     dial: Dial,
+    on_denied: Option<OnDenied>,
+}
+
+impl Rules {
+    fn denied(&self, target: &str) {
+        tracing::warn!(target: "ruvi::site_filter", host = %target, "blocked site");
+        if let Some(on_denied) = &self.on_denied {
+            on_denied(target);
+        }
+    }
 }
 
 /// A running filter. Dropping it stops listening and removes the socket;
@@ -52,15 +63,34 @@ impl SiteFilter {
     /// Listens on `socket`, in a directory only the user can enter, for the
     /// `sites` the user allowed, which may change while it runs.
     pub fn start(socket: &Path, sites: LiveSites) -> io::Result<Self> {
-        Self::with_dialer(socket, sites, Arc::new(dial_public))
+        Self::start_with_denial(socket, sites, None)
     }
 
-    pub(super) fn with_dialer(socket: &Path, sites: LiveSites, dial: Dial) -> io::Result<Self> {
+    /// Like [`SiteFilter::start`], also invoking `on_denied` with the
+    /// sanitized target whenever a request or tunnel is refused.
+    pub fn start_with_denial(
+        socket: &Path,
+        sites: LiveSites,
+        on_denied: Option<OnDenied>,
+    ) -> io::Result<Self> {
+        Self::with_dialer(socket, sites, Arc::new(dial_public), on_denied)
+    }
+
+    pub(super) fn with_dialer(
+        socket: &Path,
+        sites: LiveSites,
+        dial: Dial,
+        on_denied: Option<OnDenied>,
+    ) -> io::Result<Self> {
         remove_socket(socket)?;
         let listener = UnixListener::bind(socket)?;
         std::fs::set_permissions(socket, std::fs::Permissions::from_mode(SOCKET_MODE))?;
         let stopped = Arc::new(AtomicBool::new(false));
-        let rules = Arc::new(Rules { sites, dial });
+        let rules = Arc::new(Rules {
+            sites,
+            dial,
+            on_denied,
+        });
         let stop = Arc::clone(&stopped);
         thread::Builder::new()
             .name("site-filter".to_owned())
@@ -147,13 +177,17 @@ fn serve(mut client: UnixStream, rules: &Rules) {
     };
     let request = match read_connect(&mut request, || rules.sites.allowed()) {
         Ok(request) => request,
-        Err(Refusal::Denied) => return refuse(client, "403 Forbidden"),
+        Err(Refusal::Denied(target)) => {
+            rules.denied(&target);
+            return refuse(client, "403 Forbidden");
+        }
         Err(Refusal::Malformed) => return refuse(client, "400 Bad Request"),
     };
     let Ok(mut site) = (rules.dial)(&request.site) else {
         return refuse(client, "502 Bad Gateway");
     };
     let Some(_open) = track(&client, &site, &request.site, &rules.sites) else {
+        rules.denied(request.site.as_str());
         return refuse(client, "403 Forbidden");
     };
     // A tunnel may stay quiet for long: its time limit is only for a client

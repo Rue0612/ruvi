@@ -23,29 +23,65 @@ fn an_allowed_site_on_443_is_accepted_with_what_came_early() {
 
 #[test]
 fn other_sites_and_ports_are_denied() {
-    for target in [
-        "evil.example.com:443",
-        "sub.api.example.com:443",
-        "api.example.com:80",
-        "api.example.com:22",
-        "127.0.0.1:443",
-        "[::1]:443",
+    for (target, expected) in [
+        ("evil.example.com:443", "evil.example.com"),
+        ("sub.api.example.com:443", "sub.api.example.com"),
+        ("api.example.com:80", "api.example.com:80"),
+        ("api.example.com:22", "api.example.com:22"),
+        ("127.0.0.1:443", "127.0.0.1"),
+        ("[::1]:443", "[::1]"),
     ] {
         let raw = format!("CONNECT {target} HTTP/1.1\r\n\r\n");
-        assert_eq!(ask(raw.as_bytes()), Err(Refusal::Denied), "{target}");
+        assert_eq!(
+            ask(raw.as_bytes()),
+            Err(Refusal::Denied(expected.to_owned())),
+            "{target}"
+        );
     }
 }
 
 #[test]
 fn a_host_header_naming_another_site_is_denied() {
-    for headers in [
-        "Host: evil.com\r\n",
-        "Host: api.example.com:80\r\n",
-        "Host: api.example.com\r\nhost: evil.com\r\n",
+    for (headers, expected) in [
+        ("Host: evil.com\r\n", "evil.com"),
+        ("Host: api.example.com:80\r\n", "api.example.com:80"),
+        (
+            "Host: api.example.com\r\nhost: evil.com\r\n",
+            "api.example.com",
+        ),
+        (
+            "Host: api.example.com:443\r\nhost: evil.com:443\r\n",
+            "evil.com",
+        ),
     ] {
         let raw = format!("CONNECT api.example.com:443 HTTP/1.1\r\n{headers}\r\n");
-        assert_eq!(ask(raw.as_bytes()), Err(Refusal::Denied), "{headers:?}");
+        assert_eq!(
+            ask(raw.as_bytes()),
+            Err(Refusal::Denied(expected.to_owned())),
+            "{headers:?}"
+        );
     }
+}
+
+#[test]
+fn denied_target_is_sanitized_and_bounded() {
+    let raw = "CONNECT \x1b[31mevil.example.com\t:443 HTTP/1.1\r\n\r\n";
+    let Err(Refusal::Denied(target)) = ask(raw.as_bytes()) else {
+        panic!("expected denied");
+    };
+    assert!(!target.contains('\x1b'), "{target:?}");
+    assert!(!target.contains('\t'), "{target:?}");
+    assert!(target.contains("evil.example.com"), "{target:?}");
+
+    let huge = format!(
+        "CONNECT {}.example.com:443 HTTP/1.1\r\n\r\n",
+        "a".repeat(400)
+    );
+    let Err(Refusal::Denied(truncated)) = ask(huge.as_bytes()) else {
+        panic!("expected denied");
+    };
+    assert!(truncated.len() <= super::MAX_TARGET_LEN, "{truncated}");
+    assert!(truncated.ends_with("..."), "{truncated}");
 }
 
 #[test]

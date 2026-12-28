@@ -25,6 +25,9 @@ const RELOADED_MESSAGE: &str = "config.toml reloaded";
 /// Introduces the options that need a restart in the message.
 const RESTART_NOTE: &str = "restart to apply";
 
+/// Appended when a plugin with a configured service gained new sites on reload.
+const SERVICE_SITES_NOTE: &str = "running services apply added sites on restart";
+
 /// What the reload needs to remember from startup.
 pub(crate) struct ConfigReload {
     /// The keys before the user's `[keymaps]` were applied, so a reload can
@@ -45,15 +48,57 @@ impl ConfigReload {
     }
 
     /// Remembers `loaded` when it allows other sites than the last save (at
-    /// first, `running`). Returns whether it does.
-    fn note_sites(&mut self, running: &PluginTables, loaded: &PluginTables) -> bool {
+    /// first, `running`). Returns `(sites_changed, service_sites_added)`.
+    fn note_sites(&mut self, running: &PluginTables, loaded: &PluginTables) -> (bool, bool) {
         let known = self.latest_sites.as_ref().unwrap_or(running);
         let changed = !same_sites(known, loaded);
+        let service_sites_added = changed && has_added_service_sites(known, loaded);
         if changed {
             self.latest_sites = Some(loaded.clone());
         }
-        changed
+        (changed, service_sites_added)
     }
+}
+
+fn has_configured_service(spec: &PluginSpec) -> bool {
+    spec.service.is_some() || spec.projects.iter().any(|p| p.service.is_some())
+}
+
+fn spec_added_sites(previous: &PluginSpec, loaded: &PluginSpec) -> bool {
+    if loaded
+        .sites
+        .iter()
+        .any(|site| !previous.sites.contains(site))
+    {
+        return true;
+    }
+    for project in &loaded.projects {
+        let Some(new_sites) = &project.sites else {
+            continue;
+        };
+        let prev_sites = previous
+            .projects
+            .iter()
+            .find(|p| p.path == project.path)
+            .and_then(|p| p.sites.as_ref())
+            .unwrap_or(&previous.sites);
+        if new_sites.iter().any(|site| !prev_sites.contains(site)) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Whether any plugin with a configured service gained new sites in `loaded`
+/// compared to `previous`.
+fn has_added_service_sites(previous: &PluginTables, loaded: &PluginTables) -> bool {
+    loaded.iter().any(|(name, new_spec)| {
+        let Some(old_spec) = previous.get(name) else {
+            return false;
+        };
+        (has_configured_service(old_spec) || has_configured_service(new_spec))
+            && spec_added_sites(old_spec, new_spec)
+    })
 }
 
 /// Gives the plugins the sites of the last save.
@@ -265,7 +310,7 @@ fn reload_config_with(
         }
         Ok(loaded) => loaded,
     };
-    let sites_changed = services
+    let (sites_changed, service_sites_added) = services
         .config_reload
         .note_sites(&config.plugin, &new.plugin);
     apply_sites(services);
@@ -288,7 +333,12 @@ fn reload_config_with(
         services.externals.as_ref(),
     ));
     let problem = crate::config::report::summarize_warnings(&warnings);
-    modal.set_status_message(Some(message(problem, None, &pinned)));
+    modal.set_status_message(Some(reload_message(
+        problem,
+        None,
+        &pinned,
+        service_sites_added,
+    )));
     true
 }
 
@@ -379,14 +429,32 @@ fn reapply_keymaps(
 
 /// The one line shown after a reload: the first problem, or that it worked,
 /// and the options that wait for a restart.
-fn message(problem: Option<String>, keymap_problem: Option<String>, pinned: &[&str]) -> String {
-    let mut line = problem
+fn reload_message(
+    problem: Option<String>,
+    keymap_problem: Option<String>,
+    pinned: &[&str],
+    service_sites_added: bool,
+) -> String {
+    let mut notes = Vec::new();
+    if !pinned.is_empty() {
+        notes.push(format!("{RESTART_NOTE}: {}", pinned.join(", ")));
+    }
+    if service_sites_added {
+        notes.push(SERVICE_SITES_NOTE.to_owned());
+    }
+    let line = problem
         .or(keymap_problem)
         .unwrap_or_else(|| RELOADED_MESSAGE.to_owned());
-    if !pinned.is_empty() {
-        line = format!("{line} ({RESTART_NOTE}: {})", pinned.join(", "));
+    if notes.is_empty() {
+        line
+    } else {
+        format!("{line} ({})", notes.join("; "))
     }
-    line
+}
+
+#[cfg(test)]
+fn message(problem: Option<String>, keymap_problem: Option<String>, pinned: &[&str]) -> String {
+    reload_message(problem, keymap_problem, pinned, false)
 }
 
 #[cfg(test)]

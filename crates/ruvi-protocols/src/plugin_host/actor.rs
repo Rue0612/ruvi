@@ -11,6 +11,7 @@ use super::health::{Gate, Health, Verdict};
 use super::options::HostOptions;
 use super::pump::{Pump, pump};
 use super::session::Session;
+use super::site_denial::DenialLimiter;
 use super::supervisor::{HostEvent, Out, PluginDef, PluginState};
 use crate::lsp::connection::Connection;
 use crate::plugin::{
@@ -39,6 +40,7 @@ pub(super) enum Msg {
         params: Value,
     },
     Subscribe(BTreeSet<String>),
+    SitesUpdated,
     Reset,
     Ended {
         generation: u64,
@@ -83,8 +85,10 @@ struct Actor {
     health: Health,
     live: Option<Live>,
     generation: u64,
-    told_missing: bool,
+    told_missing_caps: bool,
+    last_blocked_sites: Option<String>,
     told_sandbox: bool,
+    denials: DenialLimiter,
     inbox: async_mpsc::UnboundedSender<Msg>,
     out: Out,
 }
@@ -116,7 +120,8 @@ impl Actor {
         }
         let name = self.name().to_owned();
         self.out.update(&name, |s| s.state = PluginState::Starting);
-        match Session::start(&self.def.launch, &self.options).await {
+        let on_denied = self.denials.callback(name.clone(), self.out.clone());
+        match Session::start_with_denial(&self.def.launch, &self.options, Some(on_denied)).await {
             Ok((session, incoming)) => {
                 self.generation += 1;
                 let conn = Arc::clone(&session.conn);
@@ -153,13 +158,27 @@ impl Actor {
         }
     }
 
-    /// What the plugin asked for and was not given, the first time only.
+    /// What the plugin asked for and was not given: capabilities once, and
+    /// blocked sites whenever the blocked-site message changes.
     fn take_missing(&mut self) -> Option<String> {
-        if std::mem::replace(&mut self.told_missing, true) {
+        let sites = self.take_blocked_sites();
+        let caps = if std::mem::replace(&mut self.told_missing_caps, true) {
+            &[][..]
+        } else {
+            &self.def.missing
+        };
+        missing_message(self.name(), caps, sites.as_deref())
+    }
+
+    /// Returns the current blocked-site message when it changed to a new
+    /// non-empty value since the last check.
+    fn take_blocked_sites(&mut self) -> Option<String> {
+        let current = self.def.launch.sites.as_ref().and_then(LiveSites::blocked);
+        if current == self.last_blocked_sites {
             return None;
         }
-        let sites = self.def.launch.sites.as_ref().and_then(LiveSites::blocked);
-        missing_message(self.name(), &self.def.missing, sites.as_deref())
+        self.last_blocked_sites.clone_from(&current);
+        current
     }
 
     /// Starts the plugin for something that has no answer to show, then says
@@ -241,6 +260,13 @@ impl Actor {
             Msg::Subscribe(events) => {
                 let name = self.name().to_owned();
                 self.out.update(&name, |s| s.subscribed = events);
+            }
+            Msg::SitesUpdated => {
+                if self.live.is_some()
+                    && let Some(message) = self.take_blocked_sites()
+                {
+                    self.out.notice(self.name(), message);
+                }
             }
             Msg::Reset => {
                 self.health.reset();
@@ -404,8 +430,10 @@ pub(super) async fn actor_main(
         options,
         live: None,
         generation: 0,
-        told_missing: false,
+        told_missing_caps: false,
+        last_blocked_sites: None,
         told_sandbox: false,
+        denials: DenialLimiter::default(),
         inbox,
         out,
     };
@@ -419,19 +447,5 @@ pub(super) async fn actor_main(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    // Why: two messages at once would leave only the last on the screen.
-    #[test]
-    fn missing_permissions_and_blocked_sites_are_one_message() {
-        let both = missing_message("a", &[Capability::Ui], Some("sites text")).unwrap();
-        assert!(both.contains("\"ui\""), "{both}");
-        assert!(both.ends_with("\nsites text"), "{both}");
-        assert_eq!(
-            missing_message("a", &[], Some("sites text")).as_deref(),
-            Some("sites text")
-        );
-        assert_eq!(missing_message("a", &[], None), None);
-    }
-}
+#[path = "actor_tests.rs"]
+mod tests;

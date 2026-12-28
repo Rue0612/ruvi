@@ -4,6 +4,8 @@
 //! to the sites the user allowed, and nothing else. It never reads the TLS
 //! inside a tunnel.
 
+use std::sync::Arc;
+
 #[cfg(unix)]
 mod address;
 mod live;
@@ -11,6 +13,10 @@ mod live;
 mod request;
 #[cfg(unix)]
 mod server;
+
+/// Called when [`SiteFilter`] denies a connection or revokes a tunnel, with
+/// the sanitized target host.
+pub type OnDenied = Arc<dyn Fn(&str) + Send + Sync>;
 
 pub use live::LiveSites;
 #[cfg(unix)]

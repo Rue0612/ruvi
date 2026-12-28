@@ -94,8 +94,13 @@ impl Externals {
         let root = self.project.as_ref();
         for (name, listed) in &self.sites {
             let spec = table_of(tables, name);
+            let prev_blocked = listed.live.blocked();
             let (sites, blocked) = resolve(&spec, &listed.requested, root);
+            let blocked_changed = blocked != prev_blocked;
             listed.live.set(sites, blocked);
+            if blocked_changed {
+                self.host.notify_sites_updated(name);
+            }
         }
         self.site_tables = Some(tables.clone());
     }

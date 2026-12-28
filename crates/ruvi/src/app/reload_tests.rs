@@ -362,3 +362,76 @@ fn the_confirm_option_applies_at_startup_and_on_reload() {
     reload_config_with(&mut cfg, &mut editor, &mut modal, &mut services, || {});
     assert!(!quit_asks(&mut modal, &mut editor), "turned off");
 }
+
+/// Adding a site to a plugin with a configured service warns that running
+/// services apply added sites only on restart (decision 0073), while removing
+/// a site applies immediately without that warning.
+#[test]
+fn adding_sites_to_plugin_with_service_warns_about_service_restart() {
+    let rev = "0123456789012345678901234567890123456789";
+    let with_sites = |extra: &str, sites: &str| {
+        format!(
+            "config_version = 6\n{extra}[plugin.demo]\nurl = \"https://example.com/demo\"\n\
+             rev = \"{rev}\"\n{sites}[plugin.demo.service]\nallow = [\"project-read\"]\n"
+        )
+    };
+    let (_tmp, mut cfg, mut editor, mut modal, mut services) =
+        reload_harness(&with_sites("", "sites = [\"a.example.com\"]\n"));
+    let config_file = services.xdg_paths.as_ref().unwrap().config_file();
+
+    // Adding a site warns that running services need a restart.
+    std::fs::write(
+        &config_file,
+        with_sites("", "sites = [\"a.example.com\", \"b.example.com\"]\n"),
+    )
+    .unwrap();
+    assert!(reload_config_with(
+        &mut cfg,
+        &mut editor,
+        &mut modal,
+        &mut services,
+        || {}
+    ));
+    assert_eq!(
+        modal.status_message(),
+        Some("config.toml reloaded (running services apply added sites on restart)")
+    );
+
+    // Removing a site applies immediately with no restart warning.
+    std::fs::write(
+        &config_file,
+        with_sites("", "sites = [\"a.example.com\"]\n"),
+    )
+    .unwrap();
+    assert!(reload_config_with(
+        &mut cfg,
+        &mut editor,
+        &mut modal,
+        &mut services,
+        || {}
+    ));
+    assert_eq!(modal.status_message(), Some("config.toml reloaded"));
+
+    // Adding a site alongside a pinned option combines both notes.
+    std::fs::write(
+        &config_file,
+        with_sites(
+            "lsp = false\n",
+            "sites = [\"a.example.com\", \"c.example.com\"]\n",
+        ),
+    )
+    .unwrap();
+    assert!(reload_config_with(
+        &mut cfg,
+        &mut editor,
+        &mut modal,
+        &mut services,
+        || {}
+    ));
+    assert_eq!(
+        modal.status_message(),
+        Some(
+            "config.toml reloaded (restart to apply: lsp; running services apply added sites on restart)"
+        )
+    );
+}

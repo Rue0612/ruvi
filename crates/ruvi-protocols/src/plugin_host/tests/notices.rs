@@ -36,3 +36,59 @@ fn missing_permissions_are_reported_once() {
     assert!(!notices[0].contains("[plugin.<name>]"), "{}", notices[0]);
     host.shutdown();
 }
+
+#[test]
+fn runtime_site_denial_emits_single_rate_limited_notice() {
+    use std::io::{Read, Write};
+    use std::os::unix::net::UnixStream;
+    use std::sync::mpsc;
+
+    use super::site_denial::DenialLimiter;
+    use super::site_gate::SiteGate;
+    use super::supervisor::Out;
+    use crate::site_filter::LiveSites;
+
+    if !needs::available(&[Need::UnixSocket]) {
+        return;
+    }
+    let (tx, rx) = mpsc::channel();
+    let out = Out::for_test(tx);
+    let limiter = DenialLimiter::default();
+    let on_denied = limiter.callback("demo".to_owned(), out);
+    let launch = Launch {
+        name: "demo".to_owned(),
+        sites: Some(LiveSites::new(
+            ["api.example.com".parse().unwrap()].into(),
+            None,
+        )),
+        sandbox: Some(SandboxLauncher {
+            bubblewrap: Some(std::path::PathBuf::from("/usr/bin/bwrap")),
+            ..SandboxLauncher::default()
+        }),
+        ..Launch::default()
+    };
+    let gate = SiteGate::open(&launch, Some(on_denied)).unwrap().unwrap();
+    for _ in 0..3 {
+        let mut stream = UnixStream::connect(gate.socket()).unwrap();
+        stream
+            .write_all(b"CONNECT evil.example.com:443 HTTP/1.1\r\n\r\n")
+            .unwrap();
+        let mut reply = String::new();
+        stream.read_to_string(&mut reply).unwrap();
+        assert!(reply.starts_with("HTTP/1.1 403 Forbidden\r\n"), "{reply}");
+    }
+    let first = rx.recv_timeout(Duration::from_secs(2)).unwrap();
+    match first {
+        HostEvent::Notice { plugin, message } => {
+            assert_eq!(plugin, "demo");
+            assert!(message.contains("demo"), "{message}");
+            assert!(message.contains("evil.example.com"), "{message}");
+            assert!(message.contains("[plugin.demo]"), "{message}");
+        }
+        other => panic!("expected notice, got {other:?}"),
+    }
+    assert!(
+        rx.try_recv().is_err(),
+        "repeated denials within cooldown must be deduplicated"
+    );
+}

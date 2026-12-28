@@ -9,7 +9,7 @@ use tempfile::TempDir;
 
 use super::launch::Launch;
 use super::session::{DATA_DIR_MODE, StartError};
-use crate::site_filter::SiteFilter;
+use crate::site_filter::{OnDenied, SiteFilter};
 
 /// Where the user's private sockets live, when the system has such a place.
 const RUNTIME_DIR_VAR: &str = "XDG_RUNTIME_DIR";
@@ -30,7 +30,7 @@ impl SiteGate {
     ///
     /// # Errors
     /// [`StartError::Sandbox`] when nothing would keep the plugin to them.
-    pub fn open(launch: &Launch) -> Result<Option<Self>, StartError> {
+    pub fn open(launch: &Launch, on_denied: Option<OnDenied>) -> Result<Option<Self>, StartError> {
         let Some(sites) = &launch.sites else {
             return Ok(None);
         };
@@ -50,7 +50,8 @@ impl SiteGate {
             )));
         }
         let filter =
-            SiteFilter::start(&dir.path().join(SOCKET_NAME), sites.clone()).map_err(failed)?;
+            SiteFilter::start_with_denial(&dir.path().join(SOCKET_NAME), sites.clone(), on_denied)
+                .map_err(failed)?;
         Ok(Some(Self {
             _filter: filter,
             dir,
@@ -100,7 +101,7 @@ mod tests {
         if !needs::available(&[Need::UnixSocket]) {
             return;
         }
-        let gate = SiteGate::open(&launch(None, true)).unwrap().unwrap();
+        let gate = SiteGate::open(&launch(None, true), None).unwrap().unwrap();
         let socket = gate.socket();
         let dir = socket.parent().unwrap();
         let mode = std::fs::metadata(dir).unwrap().permissions().mode() & 0o777;
@@ -112,15 +113,15 @@ mod tests {
 
     #[test]
     fn sites_need_bubblewrap_and_no_sites_need_nothing() {
-        let refused = SiteGate::open(&launch(None, false)).unwrap_err();
+        let refused = SiteGate::open(&launch(None, false), None).unwrap_err();
         assert!(refused.to_string().contains("bubblewrap"), "{refused}");
-        assert!(SiteGate::open(&Launch::default()).unwrap().is_none());
+        assert!(SiteGate::open(&Launch::default(), None).unwrap().is_none());
     }
 
     // Why: another plugin that may read the project would reach these sites.
     #[test]
     fn a_project_that_holds_the_socket_is_refused() {
-        let refused = SiteGate::open(&launch(Some(&base_dir()), true)).unwrap_err();
+        let refused = SiteGate::open(&launch(Some(&base_dir()), true), None).unwrap_err();
         assert!(refused.to_string().contains("other plugins"), "{refused}");
     }
 }

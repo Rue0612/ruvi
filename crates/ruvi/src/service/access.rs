@@ -14,6 +14,8 @@ use ruvi_core::packages::services::{Service, installed};
 use ruvi_core::sandbox::SandboxPolicy;
 use ruvi_core::sandbox::{OwnFiles, ProjectRoot};
 use ruvi_core::site::Site;
+#[cfg(target_os = "linux")]
+use ruvi_core::site::blocked_sites_message;
 
 use super::Services;
 use crate::config::RuviConfig;
@@ -94,6 +96,38 @@ impl Found {
             ..self.parts.clone()
         };
         parts.request(&self.service, |request| self.access.sites_left(request))
+    }
+
+    /// Plugin name of this service.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn plugin(&self) -> &str {
+        &self.parts.spec.name
+    }
+
+    /// What to log about sites the service asked for (or started with) that
+    /// are not in `allowed`.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn blocked_sites(
+        &self,
+        config: Option<&RuviConfig>,
+        allowed: &BTreeSet<Site>,
+    ) -> Option<String> {
+        let spec = config
+            .and_then(|cfg| {
+                cfg.plugin_specs()
+                    .into_iter()
+                    .find(|spec| spec.name == self.parts.spec.name)
+            })
+            .unwrap_or_else(|| self.parts.spec.clone());
+        let mut requested = self.parts.sites.clone();
+        for site in &self.access.sites {
+            if !requested.contains(site) {
+                requested.push(site.clone());
+            }
+        }
+        let allowed: Vec<Site> = allowed.iter().cloned().collect();
+        let table = spec.sites_table(Some(&self.access.project));
+        blocked_sites_message(&spec.name, &requested, &allowed, &table)
     }
 
     /// File name of its program, for the user.

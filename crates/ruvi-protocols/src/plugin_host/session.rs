@@ -25,6 +25,7 @@ use crate::lsp::mailbox::IncomingReceiver;
 use crate::plugin::{
     Capability, EVENT_NAMES, InitializeParams, InitializeResult, PROTOCOL_VERSION, methods,
 };
+use crate::site_filter::OnDenied;
 
 /// Permissions of every plugin's private directories on Unix: owner
 /// only (`0o700`), so local Unix sockets (`listen-local`) and plugin state
@@ -130,8 +131,13 @@ fn set_env(command: &mut Command, launch: &Launch) {
 
 /// Builds the command for `launch`: the program itself, or the sandbox
 /// trampoline that runs it.
-fn spawn_command(launch: &Launch, program: &str, args: &[String]) -> Result<Spawn, StartError> {
-    let sites = SiteGate::open(launch)?;
+fn spawn_command(
+    launch: &Launch,
+    program: &str,
+    args: &[String],
+    on_denied: Option<OnDenied>,
+) -> Result<Spawn, StartError> {
+    let sites = SiteGate::open(launch, on_denied)?;
     let Some(launcher) = &launch.sandbox else {
         let mut command = Command::new(resolve_program(program, &launch.cwd));
         command.args(args);
@@ -261,6 +267,14 @@ impl Session {
         launch: &Launch,
         options: &HostOptions,
     ) -> Result<(Self, IncomingReceiver), StartError> {
+        Self::start_with_denial(launch, options, None).await
+    }
+
+    pub(super) async fn start_with_denial(
+        launch: &Launch,
+        options: &HostOptions,
+        on_denied: Option<OnDenied>,
+    ) -> Result<(Self, IncomingReceiver), StartError> {
         let Some((program, args)) = launch.command.split_first() else {
             return Err(StartError::NoCommand);
         };
@@ -269,7 +283,7 @@ impl Session {
             mut command,
             sandbox,
             sites,
-        } = spawn_command(launch, program, args)?;
+        } = spawn_command(launch, program, args, on_denied)?;
         let mut child = command
             .current_dir(&launch.cwd)
             .stdin(Stdio::piped())
@@ -421,7 +435,7 @@ mod tests {
                 allow_unsandboxed,
                 ..Launch::default()
             };
-            let spawn = spawn_command(&launch, "/bin/sh", &[]).expect("a command");
+            let spawn = spawn_command(&launch, "/bin/sh", &[], None).expect("a command");
             let mut args = spawn.command.as_std().get_args();
             args.any(|arg| arg == REQUIRE_LANDLOCK_FLAG)
         };

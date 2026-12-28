@@ -14,7 +14,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
 use ruvi_core::site::Site;
-use ruvi_protocols::site_filter::{LiveSites, SiteFilter};
+use ruvi_protocols::site_filter::{LiveSites, OnDenied, SiteFilter};
 
 use super::server::note;
 use crate::config::{RuviConfig, XdgPaths};
@@ -48,15 +48,20 @@ impl Internet {
     /// `folder`. `None` when it has no site: then it has no network.
     pub(super) fn open(found: &Found, folder: &Path, paths: &XdgPaths) -> io::Result<Option<Self>> {
         let sites = found.access.sites.clone();
+        let blocked = found.blocked_sites(None, &sites);
+        if let Some(ref message) = blocked {
+            note_blocked(found.plugin(), message);
+        }
         if sites.is_empty() {
             return Ok(None);
         }
-        let live = LiveSites::new(sites, None);
+        let live = LiveSites::new(sites, blocked.clone());
         let (runs, ends) = mpsc::channel();
         let watch = Watch {
             paths: paths.clone(),
             found: Arc::new(found.clone()),
             live: live.clone(),
+            last_blocked: blocked,
             ends,
         };
         // One for each service: the disk of one can hang.
@@ -64,8 +69,12 @@ impl Internet {
             .name("service-sites".to_owned())
             .spawn(move || watch.run())?;
         let socket = folder.join(SOCKET_NAME);
+        let plugin = found.plugin().to_owned();
+        let on_denied: OnDenied = Arc::new(move |host| {
+            note(&format!("{plugin}: blocked site {host}"));
+        });
         Ok(Some(Self {
-            _filter: SiteFilter::start(&socket, live.clone())?,
+            _filter: SiteFilter::start_with_denial(&socket, live.clone(), Some(on_denied))?,
             _runs: runs,
             live,
             socket,
@@ -92,15 +101,17 @@ impl Drop for Internet {
 /// Which file `config.toml` is, and when it changed. `None` without one.
 type Stamp = Option<(u64, u64, u64, [i64; 4])>;
 
-/// The sites that are left by the file with this stamp. `None` when nothing
-/// has to be looked at.
-type Look = Result<Option<(Stamp, BTreeSet<Site>)>, String>;
+/// The sites that are left by the file with this stamp, and any blocked-site
+/// notice. `None` when nothing has to be looked at.
+type Look = Result<Option<(Stamp, BTreeSet<Site>, Option<String>)>, String>;
 
 /// Keeps the sites of one service to what `config.toml` lists.
 struct Watch {
     paths: XdgPaths,
     found: Arc<Found>,
     live: LiveSites,
+    /// Last blocked-site message logged for this service.
+    last_blocked: Option<String>,
     /// Closes with the service.
     ends: Receiver<()>,
 }
@@ -110,13 +121,20 @@ impl Watch {
         let mut applied = None;
         let mut again = Instant::now();
         let mut said = String::new();
+        let mut last_blocked = self.last_blocked;
         loop {
             let known = applied.filter(|_| Instant::now() < again);
             let (paths, found) = (self.paths.clone(), Arc::clone(&self.found));
             match within(&self.live, DISK_LIMIT, move || look(&paths, &found, known)) {
                 Ok(None) => {}
-                Ok(Some((stamp, left))) => {
-                    self.live.set(left, None);
+                Ok(Some((stamp, left, blocked))) => {
+                    self.live.set(left, blocked.clone());
+                    if blocked != last_blocked {
+                        if let Some(ref message) = blocked {
+                            note_blocked(self.found.plugin(), message);
+                        }
+                        last_blocked = blocked;
+                    }
                     applied = Some(stamp);
                     again = Instant::now() + LOOK_WHOLE_EVERY;
                     said.clear();
@@ -146,7 +164,14 @@ fn look(paths: &XdgPaths, found: &Found, known: Option<Stamp>) -> Look {
         return Ok(None);
     }
     let config = RuviConfig::look(paths)?;
-    Ok(Some((stamp, found.sites_left(&config))))
+    let left = found.sites_left(&config);
+    let blocked = found.blocked_sites(Some(&config), &left);
+    Ok(Some((stamp, left, blocked)))
+}
+
+fn note_blocked(plugin: &str, message: &str) {
+    let line = message.lines().collect::<Vec<_>>().join(" ");
+    note(&format!("{plugin}: {line}"));
 }
 
 /// What `look` finds. While that takes longer than `limit`, or when it can't
@@ -206,11 +231,11 @@ mod tests {
             std::thread::sleep(Duration::from_millis(5));
         }
         // What it read before it hung may have changed since.
-        answer.send(Ok(Some((None, sites.clone())))).unwrap();
+        answer.send(Ok(Some((None, sites.clone(), None)))).unwrap();
         assert!(asked.join().unwrap().is_err());
         assert_eq!(live.allowed(), BTreeSet::new());
 
-        let found = Ok(Some((None, sites)));
+        let found = Ok(Some((None, sites, None)));
         let answer = found.clone();
         assert_eq!(within(&live, DISK_LIMIT, move || answer), found);
     }
@@ -221,5 +246,78 @@ mod tests {
         let live = LiveSites::new(sites, None);
         assert!(within(&live, DISK_LIMIT, || panic!("a look that fails")).is_err());
         assert_eq!(live.allowed(), BTreeSet::new());
+    }
+
+    #[test]
+    fn blocked_sites_computed_on_start_and_reload() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        use ruvi_core::sandbox::ProjectRoot;
+
+        use crate::service::Services;
+        use crate::service::tests::SERVICE_TABLES;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let paths = XdgPaths::from_dirs(
+            tmp.path().join("config"),
+            tmp.path().join("data"),
+            tmp.path().join("state"),
+        );
+        let project = tmp.path().join("project");
+        std::fs::create_dir_all(&project).unwrap();
+        std::fs::create_dir_all(&paths.config_dir).unwrap();
+
+        let rev = "0123456789012345678901234567890123456789";
+        let pkg = paths.plugins_dir().join("demo");
+        let bin = pkg.join("source/bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let program = bin.join("demod");
+        std::fs::write(&program, "#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::write(
+            pkg.join("installed.toml"),
+            format!(
+                "format = 1\nname = \"demo\"\nurl = \"https://example.com/demo\"\nrev = \"{rev}\"\n"
+            ),
+        )
+        .unwrap();
+        std::fs::write(
+            pkg.join("source/ruvi-plugin.toml"),
+            format!(
+                "[plugin]\nname = \"demo\"\nversion = \"0.1.0\"\nprotocol = 1\n\
+                 [run]\ncommand = [\"bin/run.sh\"]\n\
+                 [permissions]\nsites = [\"a.example.com\", \"b.example.com\"]\n\
+                 {SERVICE_TABLES}"
+            ),
+        )
+        .unwrap();
+        let write_cfg = |sites: &str| {
+            std::fs::write(
+                paths.config_file(),
+                format!(
+                    "config_version = 6\n[plugin.demo]\nurl = \"https://example.com/demo\"\n\
+                     rev = \"{rev}\"\nsites = [{sites}]\n\
+                     [plugin.demo.service]\nallow = [\"project-read\", \"exec\"]\n"
+                ),
+            )
+            .unwrap();
+        };
+        write_cfg("\"a.example.com\"");
+
+        let found = Services::new(paths.clone())
+            .find("demo", &ProjectRoot::new(&project), None)
+            .unwrap();
+        // At startup, `b.example.com` is requested by the manifest but not allowed.
+        let initial = found.blocked_sites(None, &found.access.sites).unwrap();
+        assert!(initial.contains("b.example.com"), "{initial}");
+        assert!(!initial.contains("a.example.com.\n"), "{initial}");
+
+        // On reload, revoking `a.example.com` reports both sites as blocked.
+        write_cfg("");
+        let (_, left, blocked) = look(&paths, &found, None).unwrap().unwrap();
+        assert!(left.is_empty());
+        let blocked = blocked.expect("revoked sites produce a blocked message");
+        assert!(blocked.contains("a.example.com"), "{blocked}");
+        assert!(blocked.contains("b.example.com"), "{blocked}");
     }
 }

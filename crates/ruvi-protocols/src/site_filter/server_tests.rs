@@ -3,13 +3,13 @@ use std::io::{self, Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
 use ruvi_core::site::Site;
 
-use super::{LAST_WORDS, LiveSites, MAX_CONNECTIONS, Place, SiteFilter};
+use super::{LAST_WORDS, LiveSites, MAX_CONNECTIONS, OnDenied, Place, SiteFilter};
 
 const ASK: &str = "CONNECT api.example.com:443 HTTP/1.1\r\n\r\n";
 const CONNECTED: &str = "HTTP/1.1 200 Connection Established\r\n\r\n";
@@ -33,7 +33,7 @@ fn start_with(socket: &Path, sites: LiveSites) -> SiteFilter {
         }
     });
     let dial = Arc::new(move |_: &Site| TcpStream::connect(address));
-    SiteFilter::with_dialer(socket, sites, dial).unwrap()
+    SiteFilter::with_dialer(socket, sites, dial, None).unwrap()
 }
 
 /// Sends `bytes`, closes the sending side and returns all that comes back.
@@ -81,7 +81,7 @@ fn a_site_that_cannot_be_reached_is_a_bad_gateway() {
     let socket = dir.path().join("filter.sock");
     let sites = listed();
     let dial = Arc::new(|_: &Site| Err(io::Error::from(io::ErrorKind::NotFound)));
-    let _filter = SiteFilter::with_dialer(&socket, sites, dial).unwrap();
+    let _filter = SiteFilter::with_dialer(&socket, sites, dial, None).unwrap();
     assert!(exchange(&socket, ASK).starts_with("HTTP/1.1 502 "));
 }
 
@@ -206,7 +206,7 @@ fn tunnel_to_a_site(dir: &Path) -> (SiteFilter, UnixStream, TcpStream) {
     let server = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = server.local_addr().unwrap();
     let dial = Arc::new(move |_: &Site| TcpStream::connect(address));
-    let filter = SiteFilter::with_dialer(&socket, listed(), dial).unwrap();
+    let filter = SiteFilter::with_dialer(&socket, listed(), dial, None).unwrap();
     let mut client = UnixStream::connect(&socket).unwrap();
     client.write_all(ASK.as_bytes()).unwrap();
     let (site, _) = server.accept().unwrap();
@@ -269,4 +269,42 @@ fn a_thread_that_panics_gives_its_place_back() {
     });
     assert!(ended.join().is_err());
     assert_eq!(Place::take(&open).taken, 1);
+}
+
+#[test]
+fn denied_request_and_revoked_tunnel_invoke_callback_with_empty_403() {
+    if !needs::available(&[Need::UnixSocket]) {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let socket = dir.path().join("filter.sock");
+    let server = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = server.local_addr().unwrap();
+    let sites = listed();
+    let seen: Arc<Mutex<Vec<String>>> = Arc::default();
+    let record = Arc::clone(&seen);
+    let on_denied: OnDenied = Arc::new(move |host| {
+        record.lock().unwrap().push(host.to_owned());
+    });
+    // Revoke the site while dialing so `track()` rejects the tunnel.
+    let revoke = sites.clone();
+    let dial = Arc::new(move |_: &Site| {
+        revoke.set([].into(), None);
+        TcpStream::connect(address)
+    });
+    let _filter = SiteFilter::with_dialer(&socket, sites, dial, Some(on_denied)).unwrap();
+
+    let denied = exchange(&socket, "CONNECT evil.example.com:443 HTTP/1.1\r\n\r\n");
+    assert!(denied.starts_with("HTTP/1.1 403 Forbidden\r\n"), "{denied}");
+    assert!(denied.contains("Content-Length: 0\r\n"), "{denied}");
+
+    let revoked = exchange(&socket, ASK);
+    assert!(
+        revoked.starts_with("HTTP/1.1 403 Forbidden\r\n"),
+        "{revoked}"
+    );
+    assert!(revoked.contains("Content-Length: 0\r\n"), "{revoked}");
+
+    let recorded = seen.lock().unwrap().clone();
+    assert_eq!(recorded, vec!["evil.example.com", "api.example.com"]);
 }

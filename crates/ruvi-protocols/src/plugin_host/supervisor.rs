@@ -177,6 +177,15 @@ impl Out {
             .entry(plugin.to_owned())
             .or_insert_with(PluginStatus::idle));
     }
+
+    #[cfg(test)]
+    pub(super) fn for_test(events: Sender<HostEvent>) -> Self {
+        Self {
+            events,
+            wake: Arc::new(|| {}),
+            status: Arc::default(),
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -402,6 +411,18 @@ impl PluginHost {
             plugin: plugin.to_owned(),
             msg: Msg::Subscribe(events),
         });
+    }
+
+    /// Tells a running plugin's actor that its [`crate::site_filter::LiveSites`]
+    /// list was updated so any new blocked-site notice is surfaced. Never starts
+    /// an idle plugin or the supervisor thread.
+    pub fn notify_sites_updated(&self, plugin: &str) {
+        if let Some(running) = &self.running {
+            let _ = running.cmds.send(Cmd::To {
+                plugin: plugin.to_owned(),
+                msg: Msg::SitesUpdated,
+            });
+        }
     }
 
     /// Stops the plugin if it runs and forgets its crashes, so that a
