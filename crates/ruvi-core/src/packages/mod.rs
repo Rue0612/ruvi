@@ -22,6 +22,7 @@ pub mod manager;
 pub mod plugin_manifest;
 pub mod plugins;
 pub mod programs;
+mod programs_pinned;
 pub mod servers;
 pub mod service_access;
 pub mod service_ignore;
