@@ -410,7 +410,17 @@ fn run_watcher(shared: &Arc<Shared>) {
                 said.clear();
                 shared.publish(Ok(config));
             }
-            WorkerReply::Ok(Err(why)) | WorkerReply::Failed(why) => {
+            // It is read again even if it doesn't change: the disk can be at
+            // fault. Keep existing sites while `config.toml` is unreadable or
+            // invalid, matching `KEPT_PREVIOUS` semantics.
+            WorkerReply::Ok(Err(why)) => {
+                applied = None;
+                if why != said {
+                    note(&format!("cannot tell which sites are left: {why}"));
+                    said.clone_from(&why);
+                }
+            }
+            WorkerReply::Failed(why) => {
                 applied = None;
                 if why != said {
                     note(&format!("cannot tell which sites are left: {why}"));

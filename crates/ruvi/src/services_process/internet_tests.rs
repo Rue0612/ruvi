@@ -285,3 +285,76 @@ fn hanging_config_revokes_sites_for_all_services_and_recovers() {
     let _ = stop2.send(Wake::Stop);
     assert!(wait_until(Duration::from_secs(1), || !config.is_running()));
 }
+
+/// An unreadable `config.toml` (such as a directory in its place) keeps the
+/// previously allowed sites until the file can be read again, then applies the
+/// updated config on the next tick.
+#[test]
+fn unreadable_config_keeps_sites_and_retries_until_readable() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = XdgPaths::from_dirs(
+        dir.path().to_path_buf(),
+        dir.path().join("data"),
+        dir.path().join("state"),
+    );
+    let initial_cfg = "\
+config_version = 6
+
+[plugin.demo]
+url = \"/tmp/demo\"
+sites = [\"a.example.com\"]
+";
+    std::fs::write(paths.config_file(), initial_cfg).unwrap();
+
+    let timing = WatchTiming {
+        look_every: Duration::from_millis(20),
+        look_whole_every: Duration::from_secs(30),
+        disk_limit: Duration::from_secs(2),
+    };
+    let config = ConfigWatch::with_timing(paths.clone(), timing);
+
+    let allowed = BTreeSet::from([site("a.example.com")]);
+    let live = LiveSites::new(allowed.clone(), None);
+    let spawns = Arc::new(AtomicUsize::new(0));
+    let stop = start_watch(&config, live.clone(), Arc::clone(&spawns), |cfg| {
+        cfg.plugin_specs()
+            .into_iter()
+            .find(|spec| spec.name == "demo")
+            .map(|spec| spec.sites.into_iter().collect())
+            .unwrap_or_default()
+    })
+    .unwrap();
+
+    assert!(wait_until(Duration::from_secs(1), || {
+        spawns.load(Ordering::Relaxed) == 1
+    }));
+
+    // Replace config.toml with a directory so reading fails with EISDIR.
+    let file = paths.config_file();
+    std::fs::remove_file(&file).unwrap();
+    std::fs::create_dir(&file).unwrap();
+    std::thread::sleep(Duration::from_millis(120));
+    assert_eq!(
+        live.allowed(),
+        allowed,
+        "unreadable config.toml must keep existing sites"
+    );
+
+    // Restore a readable config.toml that revokes the site.
+    std::fs::remove_dir(&file).unwrap();
+    let revoked_cfg = "\
+config_version = 6
+
+[plugin.demo]
+url = \"/tmp/demo\"
+sites = []
+";
+    std::fs::write(&file, revoked_cfg).unwrap();
+    assert!(
+        wait_until(Duration::from_secs(1), || live.allowed().is_empty()),
+        "revoked site must close once config.toml becomes readable again"
+    );
+
+    let _ = stop.send(Wake::Stop);
+    assert!(wait_until(Duration::from_secs(1), || !config.is_running()));
+}
