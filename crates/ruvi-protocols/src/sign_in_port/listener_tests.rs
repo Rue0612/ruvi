@@ -6,6 +6,7 @@ use ruvi_plugin_sdk::services::Wait;
 
 use super::*;
 use crate::needs::{self, Need};
+use crate::port::{first_given, own_port};
 
 const LONG: Duration = Duration::from_secs(20);
 
@@ -50,11 +51,6 @@ impl Asked {
     }
 }
 
-fn free_port() -> u16 {
-    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
-    listener.local_addr().unwrap().port()
-}
-
 fn ask_for(ports: &Arc<SignInPorts>, port: u16) -> Asked {
     let (service, ruvi) = UnixStream::pair().unwrap();
     let served = {
@@ -79,13 +75,24 @@ fn sites() -> LiveSites {
 
 fn open(limits: Limits) -> Asked {
     let ports = Arc::new(SignInPorts::with_limits(true, sites(), limits).unwrap());
-    let mut asked = ask_for(&ports, free_port());
+    let mut asked = ask_for(&ports, own_port());
     assert_eq!(asked.next(), Some(SignInAnswer::Listening {}));
     asked
 }
 
 fn can_run() -> bool {
     needs::available(&[Need::UnixSocket, Need::LocalTcp])
+}
+
+/// Why: the system gave a port that a test had let go to another test.
+#[test]
+fn a_tests_port_is_its_own() {
+    if !can_run() {
+        return;
+    }
+    let (one, other) = (own_port(), own_port());
+    assert_ne!(one, other);
+    assert!(one < first_given() && other < first_given());
 }
 
 #[test]
@@ -178,7 +185,7 @@ fn a_service_that_may_not_sign_in_reads_why() {
     }
     for (may_open, sites) in [(false, sites()), (true, LiveSites::default())] {
         let ports = Arc::new(SignInPorts::new(may_open, sites).unwrap());
-        let mut asked = ask_for(&ports, free_port());
+        let mut asked = ask_for(&ports, own_port());
         let reason = MAY_NOT.to_owned();
         assert_eq!(asked.next(), Some(SignInAnswer::Refused { reason }));
         assert!(asked.is_closed());
@@ -234,7 +241,7 @@ fn a_second_port_and_a_busy_one_are_refused() {
         return;
     }
     let first = open(Limits::default());
-    let mut second = ask_for(&first.ports, free_port());
+    let mut second = ask_for(&first.ports, own_port());
     let Some(SignInAnswer::Refused { reason }) = second.next() else {
         panic!("it has two ports");
     };
@@ -247,6 +254,6 @@ fn a_second_port_and_a_busy_one_are_refused() {
     };
     assert!(reason.contains(&first.port.to_string()), "{reason}");
     // It has none now, so it may ask again.
-    let mut again = ask_for(&other, free_port());
+    let mut again = ask_for(&other, own_port());
     assert_eq!(again.next(), Some(SignInAnswer::Listening {}));
 }
