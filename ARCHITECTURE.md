@@ -3,7 +3,7 @@
 ## 1. Platforms, paths and stack
 
 - Rust 2024, MIT or Apache-2.0, no `unsafe`, no Lua, no Vimscript.
-- Linux is the main target; macOS and Windows also build. OS-specific code sits behind `#[cfg]`, with a safe fallback.
+- Only Linux is checked and released for now (decision 0080); macOS and Windows come later. OS-specific code sits behind `#[cfg]`, with a safe fallback.
 - Config: `~/.config/ruvi/`. Data: `~/.local/share/ruvi/`. State and logs: `~/.local/state/ruvi/`. Full list: `:help xdg`.
 - Tree-sitter grammars are packages, not part of the binary. A C compiler builds each one once, on install.
 - Dependencies: `[workspace.dependencies]` in `Cargo.toml`.
