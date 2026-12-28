@@ -1,5 +1,5 @@
 //! Accepted code that goes to a pull request instead of the user's files
-//! (decision 0082): what is sent, what the question about it needs, and the
+//! (decision 0086): what is sent, what the question about it needs, and the
 //! end of a review that was sent.
 
 use std::path::Path;
@@ -255,8 +255,8 @@ pub(super) struct Earlier {
     sent: Continued,
 }
 
-/// Whether each text that `files` were given is what the user accepted last
-/// in `sent`.
+/// Whether each text that `files` were given is one the user accepted, by
+/// the ticket of `sent`.
 fn starts_from(files: &[ReviewFile], to: &Destination, sent: &Continued) -> bool {
     let mut given = files.iter().filter(|file| file.given_base);
     given.all(|file| {
@@ -280,7 +280,7 @@ pub(super) fn check_bases(
         }
         Some(Earlier { to, sent }) if !starts_from(files, to, sent) => Err(ResponseError::new(
             PULL_REQUEST_REFUSED,
-            "a `base` is not the text that was accepted last",
+            "a `base` is not the text that was accepted",
         )),
         _ => Ok(()),
     }

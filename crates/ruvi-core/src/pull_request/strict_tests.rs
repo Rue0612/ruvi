@@ -174,10 +174,21 @@ fn a_project_with_its_files_elsewhere_has_no_destination() {
     assert_eq!(found.repository, "me/r");
     assert_eq!(found.gets_from.as_deref(), Some("o/r"));
 
+    git(&[
+        "remote",
+        "set-url",
+        "origin",
+        "https://me:secret@example.com/r",
+    ]);
+    let found = Destination::find(&project).unwrap();
+    assert_eq!(found.gets_from.as_deref(), Some("outside GitHub"));
+
     // A name that doesn't read as it is.
     point("ma\u{200b}in");
     assert_eq!(Destination::find(&project), None);
     point("main");
-    git(&["config", "core.worktree", above.to_str().unwrap()]);
-    assert_eq!(Destination::find(&project), None);
+    for elsewhere in [&above, &project.join("in")] {
+        git(&["config", "core.worktree", elsewhere.to_str().unwrap()]);
+        assert_eq!(Destination::find(&project), None);
+    }
 }

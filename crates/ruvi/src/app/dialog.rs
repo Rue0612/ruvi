@@ -35,7 +35,7 @@ pub(crate) enum DialogOwner {
     /// never opened (decision 0031).
     ReviewAcceptFile(super::review::AcceptFileTarget),
     /// How a review ends: applied, sent as a pull request, or not yet
-    /// (decisions 0038 and 0082).
+    /// (decisions 0038 and 0086).
     ReviewFinish(super::review_pull::FinishTarget),
     /// A recovery copy an earlier session left (decision 0043).
     Recovery,

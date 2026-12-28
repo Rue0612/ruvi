@@ -1,4 +1,4 @@
-# 0082. An accepted review becomes a pull request
+# 0086. An accepted review becomes a pull request
 
 Accepted, 2026-12-28
 
@@ -25,7 +25,7 @@ Accepted, 2026-12-28
 - A file that is only on the user's own branch can't be sent.
 - The checks of a repository can run the code at the push, before the pull request exists.
 - A sending has three minutes, and nothing but closing Ruvi stops it earlier.
-- With `$HOME` open as a project, a plugin with `project-read` reads the key, like everything else there. It could then name another `ruvi/` branch in a later project, and the question still shows which one.
+- With `$HOME` open as a project, a plugin with `project-read` reads the key, like everything else there. With it, a plugin could make tickets of its own: both the branch and the earlier text that a later review starts from would be its word alone. The question still shows the branch, and GitHub the real change.
 - Git hooks such as `pre-push` don't run. The checks on GitHub do.
 
 **Rejected:**

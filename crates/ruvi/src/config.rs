@@ -153,7 +153,7 @@ impl XdgPaths {
         self.config_dir.join("servers.toml")
     }
 
-    /// The key of the branches Ruvi made (decision 0082).
+    /// The key of the branches Ruvi made (decision 0086).
     #[must_use]
     pub fn pull_request_key(&self) -> PathBuf {
         self.state_dir.join("pull-request.key")

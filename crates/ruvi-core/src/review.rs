@@ -61,7 +61,7 @@ pub struct ReviewFile {
     /// Set when the change deletes the file (decision 0029).
     pub deletion: Option<Deletion>,
     /// Whether it starts from a text of a pull request, not from the user's
-    /// file, which then never gets it (decision 0082).
+    /// file, which then never gets it (decision 0086).
     pub given_base: bool,
 }
 

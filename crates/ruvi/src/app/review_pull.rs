@@ -1,4 +1,4 @@
-//! A finished review that becomes a pull request (decision 0082): the
+//! A finished review that becomes a pull request (decision 0086): the
 //! question that shows all that leaves the computer, and sending it without
 //! stopping the editor.
 
@@ -195,14 +195,11 @@ pub(crate) fn ended(
                 ("Sent to", "Create the pull request in your browser")
             };
             // The review didn't show that code.
-            let joined = match &*sent.joined {
-                [] => String::new(),
-                [file] => format!(" {} had newer code there: read it again.", short(file)),
-                [file, more @ ..] => format!(
-                    " {} and {} more had newer code there: read them again.",
-                    short(file),
-                    more.len()
-                ),
+            let joined = if sent.joined.is_empty() {
+                String::new()
+            } else {
+                let files: Vec<_> = sent.joined.iter().map(|file| sanitize_line(file)).collect();
+                format!(" Read again, newer code was there: {}.", files.join(", "))
             };
             match open_page(&page, &config.browser) {
                 Ok(()) => format!("{done} {branch}.{joined} {next}"),

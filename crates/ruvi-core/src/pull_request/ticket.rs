@@ -31,7 +31,7 @@ pub struct Continued {
     pub branch: String,
     /// The last commit that was sent there.
     pub commit: String,
-    /// The hash of each text that was accepted last, by its path in the
+    /// The hash of each text that was accepted, by its path in the
     /// repository.
     texts: BTreeMap<String, String>,
 }

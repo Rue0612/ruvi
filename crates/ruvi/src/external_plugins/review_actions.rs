@@ -124,7 +124,7 @@ pub(crate) enum ReviewCommand {
         /// after the last answer (decision 0061).
         after_last: Option<Tally>,
         /// What the review can become instead of a change of the user's
-        /// files (decision 0082). It leaves the computer, so this is always
+        /// files (decision 0086). It leaves the computer, so this is always
         /// asked about.
         pull: Option<Box<PullRequest>>,
     },

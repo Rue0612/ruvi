@@ -1,4 +1,4 @@
-//! Sends accepted code to GitHub, on a branch of its own (decision 0082).
+//! Sends accepted code to GitHub, on a branch of its own (decision 0086).
 //!
 //! The project's repository is only read, and none of its objects. The commit
 //! is made in a repository that lasts as long as the sending, gets what it
@@ -69,7 +69,7 @@ pub struct Destination {
     pub repository: String,
     /// The branch the pull request is for.
     pub base: String,
-    /// The repository that the project gets its code from, when it is another.
+    /// Where the project gets its code from, when it is not `repository`.
     pub gets_from: Option<String>,
     /// Who the project says that the user is.
     pub identity: Option<String>,
@@ -108,7 +108,9 @@ impl Destination {
         let address = ask(&["remote", "get-url", "--push", REMOTE])?;
         let repository = on_github(&address)?.to_owned();
         let source = ask(&["remote", "get-url", REMOTE])?;
-        let gets_from = on_github(&source).filter(|source| *source != repository);
+        // An address elsewhere can hold a password, so it isn't shown.
+        let source = on_github(&source).unwrap_or("outside GitHub");
+        let gets_from = (source != repository).then(|| source.to_owned());
         let tracked = format!("refs/remotes/{REMOTE}/");
         let head = ask(&["symbolic-ref", "--quiet", &format!("{tracked}HEAD")]);
         let known = head.and_then(|head| head.strip_prefix(&tracked).map(str::to_owned));
@@ -121,8 +123,8 @@ impl Destination {
         })?;
         // It says why when the user sends.
         let settings = Settings::read(&root, deadline).unwrap_or_default();
-        is_plain(&base).then(|| Self {
-            gets_from: gets_from.map(str::to_owned),
+        is_plain(&base).then_some(Self {
+            gets_from,
             identity: settings.identity,
             root,
             address,
@@ -304,8 +306,8 @@ fn root_of(folder: &Path, deadline: Instant) -> Option<PathBuf> {
         deadline,
     )?);
     let root = root.canonicalize().ok()?;
-    let same = root == folder.canonicalize().ok()? || git_dir(&root)? == git_dir(folder)?;
-    same.then_some(root)
+    let beside = root.join(".git").exists() && git_dir(&root)? == git_dir(folder)?;
+    beside.then_some(root)
 }
 
 /// The first name after `title` that no branch of the remote has.
