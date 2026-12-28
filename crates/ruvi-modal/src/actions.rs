@@ -1,11 +1,9 @@
-//! Typed modal editing modes, actions, Ex commands, errors, and extensible operator hooks.
+//! Typed modal editing modes, actions, Ex commands, and errors.
 
 use crate::ex::SubstituteSpec;
 use crate::scopes::KeyPress;
 use crate::search::SearchDirection;
 use compact_str::CompactString;
-use ruvi_core::coords::CharIdx;
-use ruvi_core::editor::{BufferId, EditorState};
 use ruvi_core::io::IoError;
 use ruvi_core::layout::{LayoutError, SplitAxis};
 use ruvi_core::registers::RegisterName;
@@ -39,9 +37,6 @@ pub enum ModalError {
     /// Underlying file I/O error (e.g. `:w` failure).
     #[error("I/O error: {0}")]
     Io(#[from] IoError),
-    /// Error returned by a custom [`OperatorHook`].
-    #[error("operator hook error: {0}")]
-    HookError(String),
     /// Invalid register name (`E354`).
     #[error("E354: Invalid register name: '{0}'")]
     InvalidRegister(char),
@@ -138,24 +133,6 @@ impl CommandId {
     }
 }
 
-/// Identifier for an extensible [`OperatorHook`].
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct OperatorHookId(pub CompactString);
-
-impl OperatorHookId {
-    /// Creates a new [`OperatorHookId`].
-    #[must_use]
-    pub fn new(id: impl Into<CompactString>) -> Self {
-        Self(id.into())
-    }
-
-    /// Returns the operator hook identifier as a string slice.
-    #[must_use]
-    pub fn as_str(&self) -> &str {
-        self.0.as_str()
-    }
-}
-
 /// Target insertion placement when entering Insert mode from Normal mode.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum InsertPos {
@@ -199,8 +176,8 @@ pub enum FindCharKind {
     TillBackward,
 }
 
-/// Built-in or extensible operator kind (`d`, `c`, `y`, `>`, `<`, or hook).
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+/// Built-in operator kind (`d`, `c`, `y`, `>`, `<`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum OperatorKind {
     /// Delete (`d`).
     Delete,
@@ -212,8 +189,6 @@ pub enum OperatorKind {
     Indent,
     /// Shift left (`<`).
     Dedent,
-    /// Host/plugin-defined [`OperatorHook`].
-    Hook(OperatorHookId),
 }
 
 /// Text object family (`w`, `W`, `p`, `s`, delimiters, quotes).
@@ -896,30 +871,4 @@ pub enum Action {
     // --- Extensibility ---
     /// Plugin- or host-defined command identifier.
     Custom(CommandId),
-    /// Plugin- or host-defined operator hook identifier.
-    OperatorHook(OperatorHookId),
-}
-
-/// Execution context passed to an [`OperatorHook`].
-pub struct OperatorContext<'a> {
-    /// Mutable handle to the headless editor state.
-    pub editor: &'a mut EditorState,
-    /// Target buffer identifier.
-    pub buffer_id: BufferId,
-    /// Optional inclusive-start, exclusive-end character range `[start, end)` to operate on.
-    pub range: Option<(CharIdx, CharIdx)>,
-    /// Numeric count prefix supplied by the user (defaults to `1`).
-    pub count: usize,
-    /// Optional named register prefix (`"a`..`"z`).
-    pub register: Option<char>,
-}
-
-/// Extensible operator hook interface for plugins such as `mini.surround` (`sa`/`sd`/`sr`)
-/// or AI diff operators (`go`/`goo`).
-pub trait OperatorHook: Send + Sync {
-    /// Returns the unique [`OperatorHookId`] identifying this hook.
-    fn id(&self) -> &OperatorHookId;
-
-    /// Executes the operator against the supplied [`OperatorContext`].
-    fn execute(&self, ctx: &mut OperatorContext<'_>) -> Result<(), ModalError>;
 }

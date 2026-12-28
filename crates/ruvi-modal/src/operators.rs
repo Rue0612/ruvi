@@ -29,7 +29,7 @@ impl ModalEngine {
                 Some(linewise_range(editor.active_buffer(), row, end))
             }
             OperatorTarget::Motion { motion, count: mc } => {
-                resolve_motion_range(*motion, *mc, &op, editor, &mut self.motion_state)
+                resolve_motion_range(*motion, *mc, op, editor, &mut self.motion_state)
             }
             OperatorTarget::TextObject { spec, count: tc } => {
                 let n_lines = self.ai_n_lines();
@@ -69,40 +69,18 @@ impl ModalEngine {
         };
         let range = motions::extend_range_over_folds(editor, range);
 
-        self.apply_resolved_range_operator(editor, &op, register, count, Some(target), range)
+        self.apply_resolved_range_operator(editor, op, register, count, Some(target), range)
     }
 
     pub(crate) fn apply_resolved_range_operator(
         &mut self,
         editor: &mut EditorState,
-        op: &OperatorKind,
+        op: OperatorKind,
         register: Option<RegisterName>,
         count: usize,
         target: Option<OperatorTarget>,
         range: ResolvedRange,
     ) -> Result<(), ModalError> {
-        if let OperatorKind::Hook(hook_id) = &op {
-            let Some(hook) = self.operator_hooks.get(hook_id).cloned() else {
-                return Err(ModalError::HookError(format!(
-                    "unregistered operator hook: {}",
-                    hook_id.as_str()
-                )));
-            };
-            let reg_char = register.and_then(|r| match r {
-                RegisterName::Named(c) => Some(c),
-                _ => None,
-            });
-            let mut ctx = OperatorContext {
-                buffer_id: editor.active_buffer_id(),
-                editor,
-                range: Some((range.start, range.end)),
-                count,
-                register: reg_char,
-            };
-            hook.execute(&mut ctx)?;
-            return Ok(());
-        }
-
         match op {
             OperatorKind::Yank => {
                 self.yank_resolved_range(editor, register, range);
@@ -164,7 +142,6 @@ impl ModalEngine {
                     });
                 }
             }
-            OperatorKind::Hook(_) => unreachable!(),
         }
         Ok(())
     }
@@ -184,7 +161,6 @@ impl ModalEngine {
         }
     }
 
-    #[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
     pub(crate) fn execute_visual_operator(
         &mut self,
         editor: &mut EditorState,
@@ -278,22 +254,6 @@ impl ModalEngine {
                     });
                 }
             }
-            OperatorKind::Hook(hook_id) => {
-                let Some(hook) = self.operator_hooks.get(&hook_id).cloned() else {
-                    return Err(ModalError::HookError(format!(
-                        "unregistered operator hook: {}",
-                        hook_id.as_str()
-                    )));
-                };
-                let mut ctx = OperatorContext {
-                    buffer_id: editor.active_buffer_id(),
-                    editor,
-                    range: Some((range.start, range.end)),
-                    count,
-                    register: None,
-                };
-                hook.execute(&mut ctx)?;
-            }
         }
         Ok(())
     }
@@ -380,22 +340,6 @@ impl ModalEngine {
             }
             OperatorKind::Dedent => {
                 self.shift_lines(editor, geom.min_row, geom.max_row, false, count)?;
-            }
-            OperatorKind::Hook(hook_id) => {
-                let Some(hook) = self.operator_hooks.get(&hook_id).cloned() else {
-                    return Err(ModalError::HookError(format!(
-                        "unregistered operator hook: {}",
-                        hook_id.as_str()
-                    )));
-                };
-                let mut ctx = OperatorContext {
-                    buffer_id: editor.active_buffer_id(),
-                    editor,
-                    range: Some((anchor.min(cursor), anchor.max(cursor))),
-                    count,
-                    register: None,
-                };
-                hook.execute(&mut ctx)?;
             }
         }
         Ok(())

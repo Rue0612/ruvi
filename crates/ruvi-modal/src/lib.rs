@@ -45,7 +45,7 @@ mod set_options;
 mod user_commands;
 mod visual;
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -64,9 +64,8 @@ use ruvi_core::tx::{ChangeSet, Edit, Transaction, TxOrigin, UndoGroupId};
 
 pub use actions::{
     Action, AiSearch, BoolOption, CommandId, Direction, ExCommand, FindCharKind, IncCommandMode,
-    InsertPos, ModalError, Mode, MotionKind, NumberOption, OperatorContext, OperatorHook,
-    OperatorHookId, OperatorKind, OperatorTarget, SetOptionOp, TextObjectKind, TextObjectSpec,
-    VisualKind,
+    InsertPos, ModalError, Mode, MotionKind, NumberOption, OperatorKind, OperatorTarget,
+    SetOptionOp, TextObjectKind, TextObjectSpec, VisualKind,
 };
 pub use completion::{
     CmdlineCompleter, CmdlineCompletionSettings, CompletionContext, CompletionItem,
@@ -98,10 +97,10 @@ pub use search::{
 pub use user_commands::{UserCommand, UserCommands, find_user_command};
 
 use grammar::{
-    BlockInsertSession, GrammarState, LastVisualState, RepeatableEdit, VisualRepeatOp, VisualState,
-    apply_count_to_action, builtin_multi_key_sequence, builtin_normal_single_key_or_substate,
-    count_digit_for, is_builtin_prefix, longest_exact_prefix, resolve_literal_arg,
-    resolve_registry_step,
+    BlockInsertSession, GrammarState, LastVisualState, PendingOperator, RepeatableEdit,
+    VisualRepeatOp, VisualState, apply_count_to_action, builtin_multi_key_sequence,
+    builtin_normal_single_key_or_substate, count_digit_for, is_builtin_prefix,
+    longest_exact_prefix, resolve_literal_arg, resolve_registry_step,
 };
 use keys::normalize_paste_newlines;
 use macros::MacroRecorder;
@@ -283,7 +282,6 @@ pub struct ModalEngine {
     /// Nesting depth of [`ModalEngine::execute_action`] calls.
     action_depth: u32,
     registry: KeymapRegistry,
-    operator_hooks: HashMap<OperatorHookId, Arc<dyn OperatorHook>>,
     /// Ex commands added at run time (plugins).
     user_commands: UserCommands,
     /// What was typed after the user command that produced the last
@@ -370,7 +368,6 @@ impl ModalEngine {
             pending_autoindent_row: None,
             action_depth: 0,
             registry,
-            operator_hooks: HashMap::new(),
             user_commands: UserCommands::new(),
             custom_args: None,
             last_scope_ctx: None,
@@ -630,19 +627,6 @@ impl ModalEngine {
     /// [`DispatchOutcome::Custom`] it just produced (empty if none).
     pub fn take_custom_args(&mut self) -> String {
         self.custom_args.take().unwrap_or_default()
-    }
-
-    /// Registers an extensible [`OperatorHook`] keyed by its [`OperatorHookId`].
-    pub fn register_operator_hook(&mut self, hook: Arc<dyn OperatorHook>) {
-        self.operator_hooks.insert(hook.id().clone(), hook);
-    }
-
-    /// Unregisters an [`OperatorHook`] by ID, returning it if it was present.
-    pub fn unregister_operator_hook(
-        &mut self,
-        id: &OperatorHookId,
-    ) -> Option<Arc<dyn OperatorHook>> {
-        self.operator_hooks.remove(id)
     }
 
     /// Returns an immutable [`CmdlineSnapshot`] when [`Mode::Command`] is active.

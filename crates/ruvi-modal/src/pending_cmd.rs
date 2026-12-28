@@ -6,7 +6,7 @@ use ruvi_core::registers::RegisterName;
 
 use crate::ModalEngine;
 use crate::actions::{AiSearch, FindCharKind, Mode, OperatorKind};
-use crate::grammar::{GrammarState, LiteralArg, SURROUND_ADD_HOOK};
+use crate::grammar::{GrammarState, LiteralArg, PendingOperator};
 use crate::scopes::KeySequence;
 
 impl ModalEngine {
@@ -44,7 +44,7 @@ fn format_pending_command(
     } else if let Some(surround_count) = grammar.surround_count {
         let _ = write!(out, "{surround_count}");
     }
-    if let Some(ref op) = grammar.pending_op {
+    if let Some(op) = grammar.pending_op {
         out.push_str(operator_notation(op));
     }
     if let Some(n) = count {
@@ -76,15 +76,14 @@ const fn register_char(reg: RegisterName) -> char {
     }
 }
 
-fn operator_notation(op: &OperatorKind) -> &str {
+const fn operator_notation(op: PendingOperator) -> &'static str {
     match op {
-        OperatorKind::Delete => "d",
-        OperatorKind::Change => "c",
-        OperatorKind::Yank => "y",
-        OperatorKind::Indent => ">",
-        OperatorKind::Dedent => "<",
-        OperatorKind::Hook(id) if id.as_str() == SURROUND_ADD_HOOK => "sa",
-        OperatorKind::Hook(id) => id.as_str(),
+        PendingOperator::Builtin(OperatorKind::Delete) => "d",
+        PendingOperator::Builtin(OperatorKind::Change) => "c",
+        PendingOperator::Builtin(OperatorKind::Yank) => "y",
+        PendingOperator::Builtin(OperatorKind::Indent) => ">",
+        PendingOperator::Builtin(OperatorKind::Dedent) => "<",
+        PendingOperator::SurroundAdd => "sa",
     }
 }
 

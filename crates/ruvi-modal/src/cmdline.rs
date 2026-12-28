@@ -377,31 +377,33 @@ impl ModalEngine {
         jump: SearchJump,
         dir: SearchDirection,
     ) -> Result<DispatchOutcome, ModalError> {
-        if let Some(op) = self.grammar.pending_op.take() {
+        if let Some(pending) = self.grammar.pending_op.take() {
             let op_c = self.grammar.op_count.take().unwrap_or(1);
             let reg = self.grammar.pending_register.take();
             self.grammar.clear();
             self.saved_visual_for_search = None;
             self.mode = Mode::Normal;
 
-            let target = jump.match_info.start_char;
-            let (start, end) = if target >= orig_cursor {
-                (orig_cursor, target)
-            } else {
-                (target, orig_cursor)
-            };
-            if start < end {
-                let buf = editor.active_buffer();
-                let (start_row, _) = char_idx_to_row_char_col(buf, start);
-                let (end_row, _) = char_idx_to_row_char_col(buf, end);
-                let range = ResolvedRange {
-                    start,
-                    end,
-                    start_row,
-                    end_row,
-                    shape: RangeShape::Charwise,
+            if let PendingOperator::Builtin(op) = pending {
+                let target = jump.match_info.start_char;
+                let (start, end) = if target >= orig_cursor {
+                    (orig_cursor, target)
+                } else {
+                    (target, orig_cursor)
                 };
-                self.apply_resolved_range_operator(editor, &op, reg, op_c, None, range)?;
+                if start < end {
+                    let buf = editor.active_buffer();
+                    let (start_row, _) = char_idx_to_row_char_col(buf, start);
+                    let (end_row, _) = char_idx_to_row_char_col(buf, end);
+                    let range = ResolvedRange {
+                        start,
+                        end,
+                        start_row,
+                        end_row,
+                        shape: RangeShape::Charwise,
+                    };
+                    self.apply_resolved_range_operator(editor, op, reg, op_c, None, range)?;
+                }
             }
             self.sync_search_highlights(editor, None);
             return Ok(DispatchOutcome::Continue);

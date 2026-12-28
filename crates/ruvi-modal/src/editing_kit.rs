@@ -54,26 +54,6 @@ impl ModalEngine {
             .unwrap_or(motions::DEFAULT_AI_N_LINES)
     }
 
-    /// `sa{motion}`: the operator resolved its target; now wait for the
-    /// surrounding char instead of applying it.
-    pub(crate) fn take_surround_add_target(&mut self, actions: Vec<Action>) -> Vec<Action> {
-        let mut out = Vec::with_capacity(actions.len());
-        for action in actions {
-            match action {
-                Action::ApplyOperator {
-                    op: OperatorKind::Hook(ref id),
-                    target,
-                    ..
-                } if id.as_str() == grammar::SURROUND_ADD_HOOK => {
-                    self.grammar.surround_add = Some(target);
-                    self.grammar.literal_arg = Some(grammar::LiteralArg::SurroundAddChar);
-                }
-                other => out.push(other),
-            }
-        }
-        out
-    }
-
     /// `s` waits for `a`/`d`/`r` when `mini.surround` keys are on.
     pub(crate) fn is_surround_prefix(&self, key: KeyPress) -> bool {
         self.grammar.surround
@@ -325,7 +305,7 @@ impl ModalEngine {
                 let Some(range) = resolve_motion_range(
                     *motion,
                     *mc,
-                    &OperatorKind::Yank,
+                    OperatorKind::Yank,
                     editor,
                     &mut self.motion_state,
                 ) else {

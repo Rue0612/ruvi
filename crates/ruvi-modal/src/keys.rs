@@ -122,7 +122,6 @@ impl ModalEngine {
             Mode::Insert | Mode::Select => self.handle_insert_key(key, ctx),
             Mode::Command => self.handle_command_key(key, ctx),
         };
-        let actions = self.take_surround_add_target(actions);
 
         let is_stop_macro = actions.contains(&Action::StopMacroRecord);
         if self.macro_recorder.is_recording() && !is_stop_macro && !self.feeding_keys {

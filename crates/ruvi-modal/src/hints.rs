@@ -8,7 +8,7 @@
 
 use compact_str::CompactString;
 
-use crate::grammar::LiteralArg;
+use crate::grammar::{LiteralArg, PendingOperator};
 use crate::scopes::{
     KeyCode, KeyContinuation, KeyModifiers, KeyPress, ScopeContext, hint_key_order,
 };
@@ -215,13 +215,13 @@ impl ModalEngine {
         if self.mode != Mode::OperatorPending {
             return String::new();
         }
-        match self.grammar.pending_op.as_ref() {
-            Some(OperatorKind::Delete) => "d",
-            Some(OperatorKind::Change) => "c",
-            Some(OperatorKind::Yank) => "y",
-            Some(OperatorKind::Indent) => ">",
-            Some(OperatorKind::Dedent) => "<lt>",
-            Some(OperatorKind::Hook(_)) | None => "",
+        match self.grammar.pending_op {
+            Some(PendingOperator::Builtin(OperatorKind::Delete)) => "d",
+            Some(PendingOperator::Builtin(OperatorKind::Change)) => "c",
+            Some(PendingOperator::Builtin(OperatorKind::Yank)) => "y",
+            Some(PendingOperator::Builtin(OperatorKind::Indent)) => ">",
+            Some(PendingOperator::Builtin(OperatorKind::Dedent)) => "<lt>",
+            Some(PendingOperator::SurroundAdd) | None => "",
         }
         .to_owned()
     }
