@@ -10,13 +10,15 @@ The scripts download the executable for your platform, check its SHA-256 and ins
 | macOS Intel | `ruvi-x86_64-macos.gz` | only in v0.3.0 |
 | Windows x86_64 | `ruvi-x86_64-windows.exe.gz` | only in v0.3.0 |
 
-Releases are only for Linux for now. On macOS and Windows, ask the script for v0.3.0, which is less tested, or build Ruvi from a clone. Windows on Arm is not supported.
+Releases are only for Linux for now. On macOS and Windows, pass the script the version `v0.3.0`, which is less tested, or build Ruvi from a clone. Windows on Arm is not supported.
 
 ## Linux and macOS
 
 ```sh
 curl -fsSL https://github.com/Rue0612/ruvi/releases/latest/download/install.sh | sh
 ```
+
+On macOS, end it with `| sh -s -- --version v0.3.0`.
 
 To read it first:
 

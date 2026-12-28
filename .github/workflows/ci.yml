@@ -12,8 +12,8 @@ on:
     branches: [main]
   pull_request:
   # Merge queue: each queued PR is tested on top of the latest main before it
-  # lands, so PRs never need a manual "Update branch". Every job, including
-  # `ci-success`, runs here, which is what the queue waits for.
+  # lands, so PRs never need a manual "Update branch". Every Linux
+  # job, including `ci-success`, runs here, which is what the queue waits for.
   merge_group:
   # Weekly run: catches new RustSec advisories and new lints from the latest
   # stable toolchain even when nobody pushes.
