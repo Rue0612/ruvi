@@ -3,7 +3,7 @@
 //! test target includes this file with `#[path]`.
 //!
 //! A need counts as missing only when the system answers "permission denied"
-//! to a probe that runs no Ruvi code. Any other answer lets the test run, so a
+//! to a probe that runs no Ruvi code, or states the limit itself. Any other answer lets the test run, so a
 //! real failure is never read as "cannot run here". CI must run every test, so
 //! there a missing need fails instead.
 
@@ -39,6 +39,9 @@ pub enum Need {
     MountList,
     /// Make a file of any size. Over the limit, the system ends the program.
     LargeFiles,
+    /// See which files belong to root. In a sandbox without root, they seem to
+    /// belong to nobody, and Ruvi rightly trusts none of them.
+    RootOwner,
 }
 
 impl Need {
@@ -52,6 +55,7 @@ impl Need {
             Need::OtherProcesses => "reading other processes in /proc",
             Need::MountList => "the list of mounts",
             Need::LargeFiles => "large files",
+            Need::RootOwner => "files that belong to root",
         }
     }
 
@@ -69,6 +73,7 @@ impl Need {
             Need::OtherProcesses => File::open("/proc/1/comm").map(drop),
             Need::MountList => File::open("/proc/mounts").map(drop),
             Need::LargeFiles => large_files(),
+            Need::RootOwner => root_owner(),
         }
     }
 }
@@ -119,6 +124,20 @@ fn large_files() -> io::Result<()> {
     reason = "the same signature as on Linux"
 )]
 fn large_files() -> io::Result<()> {
+    Ok(())
+}
+
+#[cfg(unix)]
+fn root_owner() -> io::Result<()> {
+    use std::os::unix::fs::MetadataExt as _;
+    match std::fs::metadata("/usr")?.uid() {
+        0 => Ok(()),
+        _ => Err(ErrorKind::PermissionDenied.into()),
+    }
+}
+
+#[cfg(not(unix))]
+fn root_owner() -> io::Result<()> {
     Ok(())
 }
 
