@@ -1,6 +1,6 @@
 # Key hints
 
-A panel that lists the keys that can come next, in the style of [which-key.nvim](https://github.com/folke/which-key.nvim). `which_key = false` turns it off. Pictures: Ruvi at `ede6406`, default theme, 100×28 cells, without a Nerd Font, in a terminal window frame.
+A panel that lists the keys that can come next, in the style of [which-key.nvim](https://github.com/folke/which-key.nvim). `which_key = false` turns it off. Pictures: Ruvi at `ede6406`, except motions at `fd81e1e`, default theme, 100×28 cells, without a Nerd Font, in a terminal window frame.
 
 ## What it is for
 
@@ -31,14 +31,14 @@ Registers, after `"`:
 
 ![Registers](https://raw.githubusercontent.com/Rue0612/ruvi-media/244a311a5dc9d7a13ad4ad19aac0954594448027/ruvi/screens-hints-menu/registers.png)
 
-Motions, after `d`. Here the panel moved to the top and covers the cursor, which is the gap at the end of this page:
+Motions, after `d`:
 
-![Motions after d, with the panel at the top](https://raw.githubusercontent.com/Rue0612/ruvi-media/244a311a5dc9d7a13ad4ad19aac0954594448027/ruvi/screens-hints-menu/motions.png)
+![Motions after d](https://raw.githubusercontent.com/Rue0612/ruvi-media/6e0e020828ccd3bf5502aafdb040de1d4ae49b18/ruvi/screens-hints-menu-2/motions.png)
 
 ## Layout
 
 - Full width, at the bottom, right above the command line.
-- It is meant to move to the top only when it would cover the cursor (see Not built yet).
+- It moves to the top when it would cover the cursor.
 - Entries are `key ➜ description`, in columns, filled top to bottom and then left to right. Keys are aligned on the right so the arrows line up.
 - Order: letters and digits (lowercase before uppercase of the same letter), then other characters, then special keys. **Groups come last,** as `key ➜ +Name`. A group without a name says how many shortcuts it holds.
 - 4 to 25 rows, and never over the command line. A description that doesn't fit ends in `…`.
@@ -89,5 +89,4 @@ The layout and behaviour follow the which-key setup Ruvi's author used in Neovim
 
 ## Not built yet
 
-- **A bug:** to decide whether it would cover the cursor, it reads the cursor's column where it means its line. A tall panel moves to the top when it didn't need to, and can cover the cursor; a short one can stay over it.
 - No mouse: a click on an entry does nothing.
