@@ -40,7 +40,7 @@ pub(super) async fn pump(mut incoming: IncomingReceiver, conn: Arc<Connection>, 
                 if note.method == methods::LOG {
                     log_line(&ctx.name, note.params.as_ref());
                 } else {
-                    tracing::debug!(
+                    log::debug!(
                         target: "ruvi::plugin",
                         "{}: ignoring notification `{}`",
                         ctx.name,
@@ -61,10 +61,10 @@ fn log_line(plugin: &str, params: Option<&Value>) {
     // Plugin text, so show control characters escaped.
     let message = message.escape_debug();
     match field("level") {
-        Some("error") => tracing::error!(target: "ruvi::plugin", "{plugin}: {message}"),
-        Some("warn") => tracing::warn!(target: "ruvi::plugin", "{plugin}: {message}"),
-        Some("debug" | "trace") => tracing::debug!(target: "ruvi::plugin", "{plugin}: {message}"),
-        _ => tracing::info!(target: "ruvi::plugin", "{plugin}: {message}"),
+        Some("error") => log::error!(target: "ruvi::plugin", "{plugin}: {message}"),
+        Some("warn") => log::warn!(target: "ruvi::plugin", "{plugin}: {message}"),
+        Some("debug" | "trace") => log::debug!(target: "ruvi::plugin", "{plugin}: {message}"),
+        _ => log::info!(target: "ruvi::plugin", "{plugin}: {message}"),
     }
 }
 

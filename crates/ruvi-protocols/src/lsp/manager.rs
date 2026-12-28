@@ -307,7 +307,7 @@ impl LspManager {
             }
             Err(err) => {
                 let reason = err.to_string();
-                tracing::warn!(
+                log::warn!(
                     target: "ruvi::lsp",
                     "{} in {}: {reason}",
                     finished.key.name,

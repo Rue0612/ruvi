@@ -9,7 +9,7 @@ Every option is in `:help options`. This page explains the ones that need more t
 - Extra servers and grammars: `~/.config/ruvi/servers.toml`, `~/.config/ruvi/grammars.toml`
 - Package lockfile: `~/.config/ruvi/packages.lock`
 - Data (undo history, recovery copies, session, trusted folders, packages): `~/.local/share/ruvi/`
-- Log (`ruvi.log`): `~/.local/state/ruvi/`
+- Log (`ruvi.log`, see `:help cli`): `~/.local/state/ruvi/`
 
 ## The shipped `config.toml`
 

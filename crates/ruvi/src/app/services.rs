@@ -314,7 +314,7 @@ pub(crate) fn init_post_frame1_services(
         external_warnings.extend(loaded.bind(modal));
     }
     for warning in &keymap_warnings {
-        tracing::warn!("{warning}");
+        log::warn!("{warning}");
     }
     if let Some(first) = keymap_warnings.first() {
         modal.set_status_message(Some(format!(
@@ -327,7 +327,7 @@ pub(crate) fn init_post_frame1_services(
         )));
     }
     if let Some(first) = external_warnings.first() {
-        tracing::warn!("{}", external_warnings.join("; "));
+        log::warn!("{}", external_warnings.join("; "));
         modal.set_status_message(Some(first.clone()));
     }
     if externals.is_some() {

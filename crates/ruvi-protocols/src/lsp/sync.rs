@@ -173,7 +173,7 @@ fn run(
         .enable_all()
         .build()
     else {
-        tracing::warn!(target: "ruvi::lsp", "cannot start the async runtime");
+        log::warn!(target: "ruvi::lsp", "cannot start the async runtime");
         return;
     };
     runtime.block_on(async move {
@@ -240,7 +240,7 @@ fn run(
                         }
                     }
                     Incoming::Request(req) => {
-                        tracing::debug!(target: "ruvi::lsp", "{}: unhandled request {}", key.name, req.method);
+                        log::debug!(target: "ruvi::lsp", "{}: unhandled request {}", key.name, req.method);
                     }
                     Incoming::Notification(_) => {}
                 },
