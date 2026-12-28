@@ -4,6 +4,7 @@
 
 use std::fs;
 use std::path::{Component, Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use ruvi_core::editor::{BufferId, EditorState};
 use ruvi_core::git_internals::is_git_internal;
@@ -22,6 +23,9 @@ use crate::features::file_tree::{OsTrashBackend, TrashBackend as _};
 
 /// Follows the name of a file with changes that are only in a buffer.
 const UNSAVED: &str = "has unsaved changes";
+
+/// How long Git may take for all the files of a review. The user waits.
+pub(super) const LIMIT: Duration = Duration::from_secs(10);
 
 /// How a file goes to the trash.
 #[derive(Clone, Copy, Debug)]
@@ -112,10 +116,12 @@ fn resolved(path: &Path) -> Option<PathBuf> {
 }
 
 /// Why file `index` of `session`, whose deletion was accepted, has to stay.
+/// Git is not waited for after `deadline`.
 pub(super) fn blocked(
     session: &ReviewSession,
     index: usize,
     editor: &EditorState,
+    deadline: Instant,
 ) -> Option<String> {
     let file = &session.files[index];
     if !file.is_going() {
@@ -143,7 +149,9 @@ pub(super) fn blocked(
     if let Some((_, twin)) = twin {
         return Some(format!("is the same file as {}", name(session, &twin.path)));
     }
-    let held = file.deletion.map(|deletion| deletion.check(&file.path));
+    let held = file
+        .deletion
+        .map(|deletion| deletion.check(&file.path, deadline));
     held?.err().map(|why| why.to_string())
 }
 
@@ -161,13 +169,14 @@ pub(super) fn trash_accepted(
     trashed: &mut Vec<PathBuf>,
 ) -> Result<(), ResponseError> {
     let mut gone = Vec::new();
+    let deadline = Instant::now() + LIMIT;
     for index in 0..session.files.len() {
         if !session.files[index].is_going() {
             continue;
         }
         let path = session.files[index].path.clone();
         let open = open_at(editor, &path, resolved);
-        let failed = blocked(session, index, editor).or_else(|| {
+        let failed = blocked(session, index, editor, deadline).or_else(|| {
             let why = trash(&path).err()?;
             Some(format!("can't go to the trash ({why})"))
         });

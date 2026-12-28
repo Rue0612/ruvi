@@ -11,6 +11,8 @@ use crate::diff::{compute_hunks, diff_line_count};
 
 mod base;
 pub(crate) use base::safe_git;
+#[cfg(all(test, target_os = "linux"))]
+pub(crate) use base::{Base, read as read_base};
 mod style;
 mod worker;
 

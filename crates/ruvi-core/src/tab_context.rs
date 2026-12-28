@@ -8,14 +8,13 @@
 
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
-use std::fs::{self, File};
-use std::io::Read;
+use std::fs;
 use std::path::{Path, PathBuf};
 
 use thiserror::Error;
 
 use crate::editor::TabId;
-use crate::sandbox::{lead_plugin, metadata_without_links};
+use crate::sandbox::{lead_plugin, metadata_without_links, read_small};
 
 /// Maximum number of bytes read from a `.git` file or worktree `gitdir` pointer.
 const MAX_GITFILE_BYTES: u64 = 4096;
@@ -285,15 +284,11 @@ fn find_nearest_worktree_root(canon_dir: &Path) -> Option<PathBuf> {
 /// non-empty line and no NUL bytes.
 fn read_single_line_regular_file(path: &Path) -> Option<String> {
     let meta = fs::symlink_metadata(path).ok()?;
-    if !meta.file_type().is_file() || meta.len() > MAX_GITFILE_BYTES {
+    if !meta.file_type().is_file() {
         return None;
     }
-    let file = File::open(path).ok()?;
-    let mut bytes = Vec::new();
-    file.take(MAX_GITFILE_BYTES + 1)
-        .read_to_end(&mut bytes)
-        .ok()?;
-    if u64::try_from(bytes.len()).ok()? > MAX_GITFILE_BYTES || bytes.contains(&0) {
+    let bytes = read_small(path, MAX_GITFILE_BYTES).ok()?;
+    if bytes.contains(&0) {
         return None;
     }
     let text = String::from_utf8(bytes).ok()?;

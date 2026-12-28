@@ -116,7 +116,7 @@ impl DiskBase {
             }
             Ok(_) => {}
         }
-        if self.held != DiskStamp::Unknown && DiskStamp::read(path) == self.held {
+        if self.held != DiskStamp::Unknown && self.held.is_at(path) {
             Ok(())
         } else {
             Err(DiskBaseError::Changed)
