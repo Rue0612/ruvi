@@ -7,6 +7,7 @@ A page doesn't repeat what [`docs/decisions/`](../decisions/README.md) and `:hel
 | Screen | Page |
 | --- | --- |
 | Review of an agent's work | [review.md](review.md) |
+| Reading a pull request | [read-pull-request.md](read-pull-request.md) |
 
 ## What a page holds
 
