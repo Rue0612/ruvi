@@ -1,8 +1,9 @@
 //! What an image file is, read from its bytes and never from its name alone.
 
-use std::fs::File;
-use std::io::{self, Read};
+use std::io::Read as _;
 use std::path::Path;
+
+use ruvi_core::sandbox::{LastLink, open_plain};
 
 /// Bytes read to find the size: a JPEG may carry a large profile before it.
 const HEADER_BYTES: u64 = 256 * 1024;
@@ -80,12 +81,13 @@ fn shown_size(bytes: u64) -> String {
 /// whose bytes and name say the same format.
 #[must_use]
 pub fn inspect(path: &Path, max_bytes: u64) -> Option<Info> {
-    // Checked before opening: opening a pipe would block the editor.
-    let meta = std::fs::metadata(path).ok()?;
-    if !meta.is_file() || meta.len() > max_bytes {
+    let file = open_plain(path, LastLink::Follow).ok()?;
+    let meta = file.metadata().ok()?;
+    if meta.len() > max_bytes {
         return None;
     }
-    let head = read_head(path).ok()?;
+    let mut head = Vec::new();
+    file.take(HEADER_BYTES).read_to_end(&mut head).ok()?;
     let (kind, width, height) = parse(&head)?;
     let info = Info {
         kind,
@@ -94,14 +96,6 @@ pub fn inspect(path: &Path, max_bytes: u64) -> Option<Info> {
         bytes: meta.len(),
     };
     kind.is_named(path).then_some(info)
-}
-
-fn read_head(path: &Path) -> io::Result<Vec<u8>> {
-    let mut head = Vec::new();
-    File::open(path)?
-        .take(HEADER_BYTES)
-        .read_to_end(&mut head)?;
-    Ok(head)
 }
 
 /// The format and size that the first bytes of a file declare.

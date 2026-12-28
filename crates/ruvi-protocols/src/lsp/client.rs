@@ -335,8 +335,8 @@ impl LspClient {
     /// [`RequestError::Closed`] if the connection is gone.
     pub fn respond(
         &self,
-        id: RequestId,
-        result: Result<Value, ResponseError>,
+        id: &RequestId,
+        result: Result<&Value, &ResponseError>,
     ) -> Result<(), RequestError> {
         self.conn.respond(id, result)
     }

@@ -175,7 +175,8 @@ impl Externals {
     /// Answers a call from a plugin. The host already checked that the method
     /// exists and that the plugin has the permission it needs.
     pub(super) fn serve(&mut self, call: HostCall, editor: &mut EditorState, modal: &ModalEngine) {
-        let Some(mut call) = self.packages.serve(call) else {
+        let call = self.packages.serve(call);
+        let Some(mut call) = call.and_then(|call| self.services.serve(call)) else {
             return;
         };
         // Every other call sees the text the queued stream writes produce,

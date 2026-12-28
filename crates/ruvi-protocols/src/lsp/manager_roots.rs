@@ -4,6 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use ruvi_core::sandbox::read_small;
 use serde_json::Value;
 use tokio::task::{AbortHandle, JoinSet};
 
@@ -190,8 +191,11 @@ fn repository_of(path: &Path) -> Option<&Path> {
 }
 
 fn is_cargo_workspace(dir: &Path) -> bool {
-    std::fs::read_to_string(dir.join("Cargo.toml"))
-        .is_ok_and(|text| text.lines().any(|l| l.trim() == "[workspace]"))
+    /// Longer than any such file.
+    const MAX_BYTES: u64 = 1024 * 1024;
+    let text = read_small(&dir.join("Cargo.toml"), MAX_BYTES);
+    let text = text.ok().and_then(|text| String::from_utf8(text).ok());
+    text.is_some_and(|text| text.lines().any(|l| l.trim() == "[workspace]"))
 }
 
 /// Answers for server-to-client requests that need no UI.

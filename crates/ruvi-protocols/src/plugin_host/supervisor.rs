@@ -10,8 +10,8 @@ use serde_json::Value;
 use tokio::sync::{mpsc as async_mpsc, oneshot};
 
 use super::actor::{Msg, actor_main};
+use super::launch::Launch;
 use super::options::HostOptions;
-use super::session::Launch;
 use crate::jsonrpc::ResponseError;
 use crate::plugin::{Capability, CommandArg, CommandCompleteParams, CommandRunParams};
 

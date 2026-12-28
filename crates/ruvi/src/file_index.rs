@@ -9,12 +9,15 @@ use std::path::{Path, PathBuf};
 
 use ignore::WalkBuilder;
 
+use crate::ignore_rules::has_endless_rules;
+
 /// Most files an index keeps; a scan of a bigger tree is cut here.
 pub const MAX_FILES: usize = 100_000;
 
 /// Walker that lists a project the way every file UI should: honors
 /// `.gitignore`, `.ignore` and global git excludes, never follows symlinks,
-/// and skips dotfiles unless `show_hidden` is set.
+/// and skips dotfiles unless `show_hidden` is set. A folder whose rules never
+/// end is left out. When they are in `root` or around it, none count.
 #[must_use]
 pub fn walker(root: &Path, show_hidden: bool) -> WalkBuilder {
     let mut builder = WalkBuilder::new(root);
@@ -24,7 +27,18 @@ pub fn walker(root: &Path, show_hidden: bool) -> WalkBuilder {
         // Honor `.gitignore` even when `root` is not inside a git repository.
         .require_git(false)
         // `.git` is never useful to browse, even with hidden files shown.
-        .filter_entry(|entry| entry.file_name() != ".git");
+        .filter_entry(|entry| {
+            let is_dir = entry.file_type().is_some_and(|kind| kind.is_dir());
+            entry.file_name() != ".git"
+                && !(is_dir && entry.depth() > 0 && has_endless_rules(entry.path()))
+        });
+    // The crate reads the rules of the folders around it too, and nothing else
+    // keeps it from that.
+    let real = root.canonicalize();
+    let real = real.as_deref().unwrap_or(root);
+    if real.ancestors().any(has_endless_rules) {
+        builder.ignore(false).git_ignore(false).git_exclude(false);
+    }
     builder
 }
 

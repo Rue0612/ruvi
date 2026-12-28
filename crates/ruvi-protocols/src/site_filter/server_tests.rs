@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use ruvi_core::site::Site;
 
-use super::{LiveSites, SiteFilter};
+use super::{LAST_WORDS, LiveSites, MAX_CONNECTIONS, Place, SiteFilter};
 
 const ASK: &str = "CONNECT api.example.com:443 HTTP/1.1\r\n\r\n";
 const CONNECTED: &str = "HTTP/1.1 200 Connection Established\r\n\r\n";
@@ -105,6 +105,30 @@ fn a_file_in_the_way_is_left_alone() {
     assert_eq!(std::fs::read_to_string(&socket).unwrap(), "keep");
 }
 
+/// Why: a program can keep a connection, begun or not, and use it after the
+/// list changed or what it was for ended.
+#[test]
+fn a_request_counts_when_it_is_whole() {
+    if !needs::available(&[Need::UnixSocket]) {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let socket = dir.path().join("filter.sock");
+    let sites = listed();
+    let _filter = start_with(&socket, sites.clone());
+    let mut kept = UnixStream::connect(&socket).unwrap();
+    let (begin, rest) = ASK.split_at(10);
+    kept.write_all(begin.as_bytes()).unwrap();
+    // The filter answers this one after it took the first.
+    assert!(exchange(&socket, ASK).starts_with(CONNECTED));
+    sites.close();
+    sites.set(listed().allowed(), None);
+    kept.write_all(rest.as_bytes()).unwrap();
+    let mut reply = String::new();
+    kept.read_to_string(&mut reply).unwrap();
+    assert!(reply.starts_with("HTTP/1.1 403 "), "{reply}");
+}
+
 /// Why: saving `config.toml` must apply without a restart.
 #[test]
 fn a_change_of_the_list_applies_to_new_connections() {
@@ -147,4 +171,102 @@ fn removing_a_site_closes_its_open_tunnels() {
     assert_eq!(&echoed, b"still");
     sites.set([].into(), None);
     assert_eq!(stream.read(&mut echoed).unwrap(), 0);
+}
+
+#[test]
+fn a_connection_too_many_is_told_so_and_works_once_one_ends() {
+    if !needs::available(&[Need::UnixSocket]) {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let socket = dir.path().join("filter.sock");
+    let _filter = start(&socket);
+    let open = || {
+        let mut stream = UnixStream::connect(&socket).unwrap();
+        stream.write_all(ASK.as_bytes()).unwrap();
+        let mut reply = [0; CONNECTED.len()];
+        stream.read_exact(&mut reply).unwrap();
+        stream
+    };
+    let mut crowd: Vec<_> = (0..MAX_CONNECTIONS).map(|_| open()).collect();
+    let refused = exchange(&socket, ASK);
+    assert!(refused.starts_with("HTTP/1.1 503 "), "{refused}");
+
+    crowd.pop();
+    let again = std::iter::repeat_with(|| {
+        thread::sleep(Duration::from_millis(20));
+        exchange(&socket, ASK)
+    });
+    assert!(again.take(100).any(|reply| reply == CONNECTED));
+}
+
+/// A tunnel through a filter in `dir`, and both its ends.
+fn tunnel_to_a_site(dir: &Path) -> (SiteFilter, UnixStream, TcpStream) {
+    let socket = dir.join("filter.sock");
+    let server = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = server.local_addr().unwrap();
+    let dial = Arc::new(move |_: &Site| TcpStream::connect(address));
+    let filter = SiteFilter::with_dialer(&socket, listed(), dial).unwrap();
+    let mut client = UnixStream::connect(&socket).unwrap();
+    client.write_all(ASK.as_bytes()).unwrap();
+    let (site, _) = server.accept().unwrap();
+    let mut reply = [0; CONNECTED.len()];
+    client.read_exact(&mut reply).unwrap();
+    (filter, client, site)
+}
+
+/// Why: agents share the places of one filter, and one that left must not
+/// keep its place because a site doesn't hang up.
+#[test]
+fn a_tunnel_ends_when_the_client_left_and_the_site_stays() {
+    if !needs::available(&[Need::UnixSocket]) {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let (_filter, mut client, mut site) = tunnel_to_a_site(dir.path());
+
+    // While the client is there, silence ends nothing.
+    thread::sleep(LAST_WORDS * 3);
+    site.write_all(b"late").unwrap();
+    let mut late = [0; 4];
+    client.read_exact(&mut late).unwrap();
+
+    client.shutdown(Shutdown::Write).unwrap();
+    client
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    assert_eq!(client.read(&mut late).unwrap(), 0);
+}
+
+#[test]
+fn a_tunnel_ends_when_the_site_takes_nothing() {
+    if !needs::available(&[Need::UnixSocket]) {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let (_filter, mut client, _site) = tunnel_to_a_site(dir.path());
+    client
+        .set_write_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    // Until every buffer on the way is full, and then the tunnel is gone.
+    let bytes = vec![0; 64 * 1024];
+    let ended = std::iter::repeat_with(|| client.write_all(&bytes))
+        .find_map(Result::err)
+        .unwrap();
+    // The second when it closes with bytes that it hasn't read.
+    let gone = [io::ErrorKind::BrokenPipe, io::ErrorKind::ConnectionReset];
+    assert!(gone.contains(&ended.kind()), "{ended}");
+}
+
+#[test]
+fn a_thread_that_panics_gives_its_place_back() {
+    let open = Arc::default();
+    let place = Place::take(&open);
+    assert_eq!(place.taken, 1);
+    let ended = thread::spawn(move || {
+        let _place = place;
+        panic!("a tunnel without a thread");
+    });
+    assert!(ended.join().is_err());
+    assert_eq!(Place::take(&open).taken, 1);
 }

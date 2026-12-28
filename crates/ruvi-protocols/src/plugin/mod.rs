@@ -38,6 +38,9 @@ pub use ruvi_plugin_sdk::protocol::*;
 pub enum Access {
     /// Every plugin may call it.
     Open,
+    /// Only a plugin that has a service and a `[plugin.<name>.service]`
+    /// section in the user's `config.toml`, which the host checks.
+    Service,
     /// Only a plugin granted every capability in this slice.
     Needs(&'static [Capability]),
     /// A plugin granted every capability in `all` may call it on anything;
@@ -67,7 +70,6 @@ pub fn plugin_method_access(method: &str) -> Option<Access> {
     const REVIEW: &[Capability] = &[Capability::Review];
     const REVIEW_AND_PROJECT_READ: &[Capability] = &[Capability::Review, Capability::ProjectRead];
     const OPEN_LINKS: &[Capability] = &[Capability::OpenLinks];
-    const SERVICE: &[Capability] = &[Capability::Service];
     const PACKAGES_READ: &[Capability] = &[Capability::PackagesRead];
     const PACKAGES_WRITE: &[Capability] = &[Capability::PackagesWrite];
 
@@ -113,7 +115,7 @@ pub fn plugin_method_access(method: &str) -> Option<Access> {
         m::REVIEW_PROPOSE | m::REVIEW_UPDATE => Access::Needs(REVIEW_AND_PROJECT_READ),
         m::REVIEW_FOCUS => Access::Needs(REVIEW),
         m::BROWSER_OPEN => Access::Needs(OPEN_LINKS),
-        m::SERVICE_START => Access::Needs(SERVICE),
+        m::SERVICE_START => Access::Service,
         m::PACKAGES_LIST => Access::Needs(PACKAGES_READ),
         m::PACKAGES_RUN => Access::Needs(PACKAGES_WRITE),
         _ => return None,

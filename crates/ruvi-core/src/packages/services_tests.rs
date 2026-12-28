@@ -36,9 +36,7 @@ pub(super) fn manifest() -> String {
     format!(
         "[plugin]\nname = \"{PLUGIN}\"\nversion = \"1.0.0\"\nprotocol = 1\n\n\
          [run]\ncommand = [\"bin/demo\"]\n\n\
-         [permissions]\nrequest = [\"service\"]\n\n\
-         [service]\ncommand = [\"demo-daemon\", \"run\"]\n\
-         stop = [\"demo-daemon\", \"stop\"]\nsocket = \"daemon.sock\"\n\n\
+         [service]\ncommand = [\"demo-daemon\", \"run\"]\n\n\
          [service.files.demo-daemon]\n{platform} = \"demo-daemon-asset\"\n\n\
          [service.files.demo-helper]\n{platform} = \"demo-helper-asset\"\n"
     )
@@ -169,11 +167,8 @@ fn a_release_installs_every_file_in_a_directory_of_its_version() {
     let dir = service_dir(&world.plugins(), PLUGIN).join(&record.version);
     assert_eq!(service.version, record.version);
     assert_eq!(service.url, world.spec().url);
-    assert_eq!(service.socket, "daemon.sock");
     assert_eq!(service.command.program, dir.join("demo-daemon"));
     assert_eq!(service.command.args, ["run"]);
-    assert_eq!(service.stop.program, dir.join("demo-daemon"));
-    assert_eq!(service.stop.args, ["stop"]);
     for file in FILES {
         assert_eq!(
             std::fs::read_to_string(dir.join(file)).unwrap(),
@@ -385,6 +380,23 @@ fn a_rev_pin_uses_the_files_built_in_the_source() {
         std::os::unix::fs::symlink(&real, &bin).unwrap();
         let err = world.service().unwrap_err().to_string();
         assert!(err.contains("link"), "{err}");
+    }
+}
+
+/// A linked checkout can be a project that plugins may change.
+#[cfg(unix)]
+#[test]
+fn a_linked_plugin_or_source_has_no_service() {
+    for linked in [PLUGIN.to_owned(), format!("{PLUGIN}/{SOURCE_DIR}")] {
+        let world = World::new();
+        world.install(&world.publish("1.0.0", "one"), None).unwrap();
+        assert!(world.service().unwrap().is_some());
+        let folder = world.plugins().join(&linked);
+        let checkout = world.tmp.path().join("checkout");
+        std::fs::rename(&folder, &checkout).unwrap();
+        std::os::unix::fs::symlink(&checkout, &folder).unwrap();
+        let err = world.service().unwrap_err().to_string();
+        assert!(err.contains("is a link"), "{linked}: {err}");
     }
 }
 

@@ -20,6 +20,7 @@ use tempfile::{TempDir, tempdir};
 
 use super::super::PluginReviews;
 use super::{Trash, going_files};
+use crate::external_plugins::roots::Root;
 
 const TEXT: &str = "one\ntwo\n";
 const TRASHED: &str = "trashed";
@@ -76,7 +77,7 @@ impl Rig {
     }
 
     fn propose(&mut self, changes: &Value) -> Result<u64, ResponseError> {
-        let roots = [self.dir.path().to_path_buf()];
+        let roots = [Root::at_real(self.dir.path().to_path_buf())];
         let (params, editor) = (params(changes), &mut self.editor);
         let opened = self.reviews.propose("agent", &params, editor, &roots)?;
         Ok(opened.review.0)
@@ -256,7 +257,7 @@ fn finishing_again_goes_on_after_the_trash_refused() {
         description: None,
         changes,
     };
-    let roots = [rig.dir.path().to_path_buf()];
+    let roots = [Root::at_real(rig.dir.path().to_path_buf())];
     let updated = rig
         .reviews
         .update("agent", &update, &mut rig.editor, &roots);
@@ -266,4 +267,18 @@ fn finishing_again_goes_on_after_the_trash_refused() {
     assert!(done.applied.iter().all(|file| file.deleted), "{done:?}");
     assert_eq!(done.applied.len(), 2);
     assert_eq!(done.decision, ReviewDecision::Accepted);
+}
+
+/// A plugin can put a Git directory in the folder's place after proposing.
+#[test]
+fn a_folder_that_became_gits_is_not_changed() {
+    for change in [write("store/x.rs"), delete("store/x.rs")] {
+        let mut rig = Rig::new(&["store/x.rs"]);
+        let id = rig.answered(&json!([change]), HunkDecision::Accepted);
+        for name in ["store/HEAD", "store/commondir"] {
+            fs::write(rig.path(name), "").unwrap();
+        }
+        rig.refused(id, "store/x.rs belongs to Git: a review can't change it");
+        assert_eq!(fs::read_to_string(rig.path("store/x.rs")).unwrap(), TEXT);
+    }
 }

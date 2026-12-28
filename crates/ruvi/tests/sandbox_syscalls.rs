@@ -21,7 +21,7 @@ use std::path::Path;
 use std::process::Command;
 
 use ruvi_core::plugin_api::Capability;
-use ruvi_core::sandbox::{PluginSandbox, SandboxLauncher, find_program};
+use ruvi_core::sandbox::{OwnFiles, PluginSandbox, SandboxLauncher, find_program};
 use sandbox_support::{World, launchers};
 
 const PYTHON: &str = "python3";
@@ -50,8 +50,7 @@ fn can_run() -> bool {
         .args(["-c", "import ctypes"])
         .output()
         .is_ok_and(|output| output.status.success());
-    let in_ci = std::env::var_os("GITHUB_ACTIONS").is_some();
-    assert!(ready || !in_ci, "Python must work in CI");
+    assert!(ready || !needs::require_all(), "Python must work in CI");
     ready
 }
 
@@ -67,11 +66,13 @@ fn run_with(launcher: &SandboxLauncher, script: &str) -> Vec<String> {
         data_dir: &world.data,
         root: None,
         granted: &[Capability::Exec],
+        own_files: &OwnFiles::default(),
         program: &python,
         path_var: path_var.as_deref(),
         home: None,
     }
-    .policy();
+    .policy()
+    .unwrap();
     let line = launcher.command_line(&policy, &python);
     let output = Command::new(&line[0])
         .args(&line[1..])
