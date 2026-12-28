@@ -117,7 +117,7 @@ fn bubblewrap() -> Option<PathBuf> {
         std::env::var_os("PATH").as_deref(),
     );
     assert!(
-        found.is_some() || std::env::var_os("GITHUB_ACTIONS").is_none(),
+        found.is_some() || !needs::require_all(),
         "the CI must install bubblewrap"
     );
     found
@@ -158,10 +158,7 @@ fn landlock_abi() -> Option<u32> {
     if abi > 0 {
         return Some(abi);
     }
-    assert!(
-        std::env::var_os("GITHUB_ACTIONS").is_none(),
-        "the CI kernel must have Landlock"
-    );
+    assert!(!needs::require_all(), "the CI kernel must have Landlock");
     eprintln!("skipped: this kernel has no Landlock");
     None
 }
