@@ -118,7 +118,7 @@ fn the_map_code_bar_names_the_node_the_file_and_the_mode() {
     };
     let bar = MapCodeBar {
         node: "Parse the header",
-        file: Some(("src/parse.rs", false)),
+        file: Some(("src/parse.rs", CodeMode::Browsing)),
         counts: (1, 0, 2),
         keys: &[("y".to_owned(), "accept")],
     };
@@ -129,7 +129,7 @@ fn the_map_code_bar_names_the_node_the_file_and_the_mode() {
         "{text:?}"
     );
     let editing = MapCodeBar {
-        file: Some(("src/parse.rs", true)),
+        file: Some(("src/parse.rs", CodeMode::Editing)),
         ..bar
     };
     render_map_code_bar(editing, area, &mut grid, &UiTheme::default());
@@ -243,7 +243,7 @@ fn map_code_bar_preserves_mode_counts_and_keys_across_40_60_80_and_120_cols() {
     let keys = [("y".to_owned(), "accept"), ("n".to_owned(), "reject")];
     let bar = MapCodeBar {
         node: "Parse the header",
-        file: Some(("crates/ruvi-tui/src/ui/review.rs", false)),
+        file: Some(("crates/ruvi-tui/src/ui/review.rs", CodeMode::Browsing)),
         counts: (1, 0, 2),
         keys: &keys,
     };
@@ -283,7 +283,7 @@ fn map_code_bar_uses_key_only_fallback_below_compact_max_cols() {
     let long_keys = [("<CR>".to_owned(), "accept"), ("<BS>".to_owned(), "reject")];
     let bar = MapCodeBar {
         node: "Parse the header",
-        file: Some(("crates/ruvi-tui/src/ui/review.rs", false)),
+        file: Some(("crates/ruvi-tui/src/ui/review.rs", CodeMode::Browsing)),
         counts: (12, 3, 45),
         keys: &long_keys,
     };
@@ -301,7 +301,7 @@ fn map_code_bar_handles_editing_empty_keys_and_no_file() {
     let empty_keys: &[(String, &str)] = &[];
     let editing = MapCodeBar {
         node: "Long walkthrough node title here",
-        file: Some(("crates/ruvi-tui/src/ui/review.rs", true)),
+        file: Some(("crates/ruvi-tui/src/ui/review.rs", CodeMode::Editing)),
         counts: (2, 1, 0),
         keys: &[("y".to_owned(), "accept")],
     };
@@ -340,7 +340,7 @@ fn bars_handle_cjk_graphemes_and_ultra_narrow_widths_without_panicking() {
     let keys = [("y".to_owned(), "accept"), ("n".to_owned(), "reject")];
     let map = MapCodeBar {
         node: "日本語ノードの説明文",
-        file: Some(("日本語/長いパス/review.rs", false)),
+        file: Some(("日本語/長いパス/review.rs", CodeMode::Browsing)),
         counts: (1, 0, 2),
         keys: &keys,
     };
@@ -367,7 +367,7 @@ fn narrow_bars_remain_readable_under_no_color() {
     let map_grid = render_map_row(
         MapCodeBar {
             node: "Parse the header",
-            file: Some(("crates/ruvi-tui/src/ui/review.rs", false)),
+            file: Some(("crates/ruvi-tui/src/ui/review.rs", CodeMode::Browsing)),
             counts: (1, 0, 2),
             keys: &keys,
         },

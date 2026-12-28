@@ -42,6 +42,7 @@ const ELLIPSIS: &str = "…";
 
 const MAP_LEAD: &str = " Map: ";
 const BROWSING_WORD: &str = "browsing";
+const READING_WORD: &str = "reading";
 const EDITING_WORD: &str = "editing";
 
 /// Words for the view on screen.
@@ -207,15 +208,25 @@ fn put_counts(
     );
 }
 
+/// What the user can do with the code that a map shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CodeMode {
+    /// Answer it, from a read-only copy of the proposal.
+    Browsing,
+    /// Say what they think of it: the change isn't theirs.
+    Reading,
+    /// Edit the proposal itself.
+    Editing,
+}
+
 /// What the bar under a review's map, or the code in its place, shows.
 #[derive(Clone, Copy, Debug)]
 pub struct MapCodeBar<'a> {
     /// The node's title.
     pub node: &'a str,
-    /// The node's file while its code shows, and whether the window shows
-    /// the proposal to edit it, else the read-only copy to browse the map
-    /// from. `None` under the map itself.
-    pub file: Option<(&'a str, bool)>,
+    /// The node's file while its code shows, and what the user can do there.
+    /// `None` under the map itself.
+    pub file: Option<(&'a str, CodeMode)>,
     /// Changes of the review accepted, rejected and still to answer.
     pub counts: (usize, usize, usize),
     /// The keys that answer the node, and what each does.
@@ -250,11 +261,13 @@ pub fn render_map_code_bar(bar: MapCodeBar<'_>, area: Rect, grid: &mut CellGrid,
     let node = sanitize_text(bar.node).into_owned();
     let file = bar
         .file
-        .map(|(p, editing)| (sanitize_text(p).into_owned(), editing));
-    let editing = file.as_ref().is_some_and(|(_, e)| *e);
-    let mode_word = file
-        .as_ref()
-        .map(|(_, e)| if *e { EDITING_WORD } else { BROWSING_WORD });
+        .map(|(p, mode)| (sanitize_text(p).into_owned(), mode));
+    let editing = file.as_ref().is_some_and(|(_, m)| *m == CodeMode::Editing);
+    let mode_word = file.as_ref().map(|(_, mode)| match mode {
+        CodeMode::Browsing => BROWSING_WORD,
+        CodeMode::Reading => READING_WORD,
+        CodeMode::Editing => EDITING_WORD,
+    });
     let keys: Vec<(String, String)> = if editing {
         Vec::new()
     } else {

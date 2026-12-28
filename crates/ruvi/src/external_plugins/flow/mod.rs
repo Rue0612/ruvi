@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 
 use ruvi_core::flow::{
     FlowActionEvent, FlowLines, FlowOpenSpec, FlowSession, FlowSnapshot, FlowStore, FlowUpdateSpec,
+    HOST_OWNER,
 };
 use ruvi_modal::{KeyCode, KeyPress};
 use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
@@ -130,6 +131,16 @@ impl PluginFlows {
             .open(plugin, open_spec(params))
             .map_err(|e| flow_err_to_rpc(&e))?;
         Ok((UiFlowOpenResult { flow: FlowId(id) }, self.jump_of(id)))
+    }
+
+    /// Opens a map of Ruvi's own.
+    ///
+    /// # Errors
+    /// Why it can't open, for the user.
+    pub(super) fn open_own(&mut self, spec: FlowOpenSpec) -> Result<u64, String> {
+        self.store
+            .open(HOST_OWNER, spec)
+            .map_err(|err| err.to_string())
     }
 
     /// Handles `ui/flow/update` from `plugin` (full replace or incremental patch).
@@ -323,7 +334,8 @@ impl PluginFlows {
         let Some(plugin) = self.store.get(id).map(|s| s.plugin.clone()) else {
             return;
         };
-        if self.store.close(&plugin, id).is_ok() {
+        // Nobody is told about one of Ruvi's own.
+        if self.store.close(&plugin, id).is_ok() && plugin != HOST_OWNER {
             self.outbox.push(FlowOutgoing::Closed {
                 plugin,
                 params: UiFlowClosedParams { flow: FlowId(id) },

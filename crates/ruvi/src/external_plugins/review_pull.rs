@@ -303,7 +303,7 @@ impl PluginUi {
             .store()
             .sessions()
             .iter()
-            .find(|s| s.id == id)?;
+            .find(|s| s.id == id && !s.read_only)?;
         let planned = self.reviews.plans.get(&id).cloned().unwrap_or_default();
         if !planned.offer {
             return None;

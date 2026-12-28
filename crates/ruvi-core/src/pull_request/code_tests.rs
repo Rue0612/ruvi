@@ -128,6 +128,7 @@ fn what_lines_do_not_show_is_said() {
         fs::write(folder.join("latin.txt"), b"caf\xe9\n").unwrap();
         world.write("empty", "");
         world.write("crlf.txt", "one\r\n");
+        world.write("return.txt", "one\rhidden\n");
         world.write("large.txt", &"line\n".repeat(300_000));
         let pointer = "version https://git-lfs.github.com/spec/v1\noid sha256:1\nsize 1\n";
         world.write("kept.bin", pointer);
@@ -157,6 +158,7 @@ fn what_lines_do_not_show_is_said() {
         file(&code, "mode.sh").notes,
         ["It can now be run as a program."]
     );
+    assert_eq!(file(&code, "return.txt").after, "one␍hidden\n");
     assert!(file(&code, "kept.bin").notes[0].starts_with("Git LFS"));
     assert!(file(&code, "crlf.txt").notes[0].starts_with("Its line ends"));
 }

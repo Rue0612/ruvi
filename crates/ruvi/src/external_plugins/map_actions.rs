@@ -16,6 +16,7 @@ use ruvi_protocols::plugin::{ReviewFocusParams, ReviewId};
 use super::host_ui::PluginUi;
 use super::map_cards::is_cards;
 use super::map_tab::{canvas_size, layout_here, map_area, sizes};
+use super::pull_read::ONLY_READ;
 
 /// Selects the nearest box to the left (toward the root).
 pub(crate) const SELECT_LEFT: &str = "map.select_left";
@@ -298,6 +299,12 @@ impl PluginUi {
         if self.start_review(&selected, editor) {
             return None;
         }
+        if let Some(read) = self
+            .review_of_map(editor)
+            .and_then(|id| self.nothing_waits(id))
+        {
+            return Some(read);
+        }
         let (_, session, _) = layout_here(&mut self.maps, &mut self.flows, editor)?;
         let node = session.nodes.iter().find(|n| n.id == selected)?;
         let FlowTarget::Review {
@@ -335,6 +342,10 @@ impl PluginUi {
         if self.maps.hide_code(editor) {
             return None;
         }
+        let read = self.review_of_map(editor);
+        if let Some(read) = read.filter(|id| self.reviews.is_read_only(*id)) {
+            return self.quit_reading(read, editor);
+        }
         self.toggle_map(editor)
     }
 
@@ -344,6 +355,10 @@ impl PluginUi {
     /// to the map of the flow that points into that review.
     fn toggle_map(&mut self, editor: &mut EditorState) -> Option<String> {
         let code = self.maps.code_in(editor.active_tab_id());
+        let here = self.review_of_map(editor);
+        if here.is_some_and(|id| self.reviews.is_read_only(id)) {
+            return Some(ONLY_READ.to_owned());
+        }
         if code.is_some_and(|code| self.reviews.deletes(code.review, code.file)) {
             return Some(NOTHING_TO_EDIT.to_owned());
         }

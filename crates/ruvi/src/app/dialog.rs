@@ -16,6 +16,7 @@ use ruvi_tui::ui::{MouseButton, MouseEvent, MouseKind, dialog_hit_test};
 use crate::external_plugins::confirm::{
     ActivePluginConfirm, ConfirmQueue, ConfirmReply, ConfirmToken, DroppedConfirms,
 };
+use crate::external_plugins::pull_read::ReadingEnd;
 use crate::*;
 
 /// Marker identifying an active language server workspace trust prompt.
@@ -37,6 +38,8 @@ pub(crate) enum DialogOwner {
     /// How a review ends: applied, sent as a pull request, or not yet
     /// (decisions 0038 and 0086).
     ReviewFinish(super::review_pull::FinishTarget),
+    /// What the user thinks of a pull request they read (decision 0090).
+    ReadingEnd(Box<ReadingEnd>),
     /// A recovery copy an earlier session left (decision 0043).
     Recovery,
     /// Writing over a file that changed on disk since it was read.
@@ -210,6 +213,7 @@ impl DialogState {
             Some(
                 DialogOwner::ReviewAcceptFile(_)
                     | DialogOwner::ReviewFinish(_)
+                    | DialogOwner::ReadingEnd(_)
                     | DialogOwner::Recovery
                     | DialogOwner::Overwrite
                     | DialogOwner::SaveChanges { .. }
@@ -347,6 +351,7 @@ pub(crate) fn feed_with_state<R>(
             DialogOwner::PackageConfirm
             | DialogOwner::ReviewAcceptFile(_)
             | DialogOwner::ReviewFinish(_)
+            | DialogOwner::ReadingEnd(_)
             | DialogOwner::Recovery
             | DialogOwner::Overwrite
             | DialogOwner::SaveChanges { .. }
@@ -416,6 +421,9 @@ pub(crate) fn feed(
                         super::review::answer_finish(
                             target, resolution, editor, modal, services, config,
                         );
+                    }
+                    DialogOwner::ReadingEnd(end) => {
+                        super::pull_read::answer_end(&end, resolution, editor, modal, config);
                     }
                     DialogOwner::Recovery => {
                         super::recovery::answer(resolution, editor, modal, services);

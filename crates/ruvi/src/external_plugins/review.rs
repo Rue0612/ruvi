@@ -27,6 +27,7 @@ use ruvi_protocols::plugin::{
 
 use super::editor::{MAX_EDITS_PER_CALL, byte_at};
 use super::invalid;
+use super::pull_read::PullReadings;
 use super::review_pull::check_bases;
 use super::review_view::ReviewView;
 use super::roots::{Root, lead};
@@ -63,6 +64,8 @@ pub(crate) struct PluginReviews {
     pub(super) sending: BTreeMap<u64, ResolvedReview>,
     /// What the user called the pull requests, by review id.
     pub(super) titles: BTreeMap<u64, String>,
+    /// The pull requests that are read here.
+    pub(super) readings: PullReadings,
 }
 
 impl PluginReviews {
@@ -180,6 +183,9 @@ impl PluginReviews {
     }
     /// Cancels session `id` with zero buffer mutation and returns `Rejected`.
     pub(crate) fn cancel(&mut self, id: u64, editor: &mut EditorState) -> Option<ResolvedReview> {
+        if self.close_reading(id) {
+            return None;
+        }
         let session = self.store.remove(id)?;
         self.close_view(editor, id);
         let applied = session

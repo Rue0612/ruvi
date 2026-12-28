@@ -17,6 +17,7 @@ use ruvi_protocols::jsonrpc::ResponseError;
 use ruvi_protocols::plugin::{BufferRef, RejectionReason, ReviewAppliedFile};
 
 use super::super::editor::commit;
+use super::super::pull_read::ONLY_READ;
 use super::{check_version, delete, find_open_buffer_by_path, req_failed, stale};
 
 /// Told when a review that continues a pull request can't be sent.
@@ -44,6 +45,9 @@ pub(super) fn plan_apply(
     session: &ReviewSession,
     editor: &EditorState,
 ) -> Result<Vec<FileApplyPlan>, ResponseError> {
+    if session.read_only {
+        return Err(req_failed(ONLY_READ));
+    }
     if session
         .files
         .iter()

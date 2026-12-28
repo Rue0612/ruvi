@@ -132,6 +132,8 @@ pub enum AppEvent {
     StatusMessage(String),
     /// A review was sent to GitHub, or it wasn't.
     ReviewSent(Box<external_plugins::review_pull::SendEnd>),
+    /// The code of a pull request arrived, or it didn't.
+    PullRequest(Arc<app::pull_read::Fetched>),
     /// Progress update for the shared bottom-right progress overlay.
     Progress(ruvi_protocols::lsp::progress::ProgressEvent),
 }
@@ -584,6 +586,7 @@ fn event_loop(
                     | AppEvent::PluginsInstalled(_)
                     | AppEvent::StatusMessage(_)
                     | AppEvent::ReviewSent(_)
+                    | AppEvent::PullRequest(_)
                     | AppEvent::Progress(_) => {
                         needs_redraw |= background_event(event, editor, modal, config, services);
                     }

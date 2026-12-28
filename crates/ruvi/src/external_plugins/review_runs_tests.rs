@@ -133,3 +133,21 @@ fn a_deleted_file_runs_nothing() {
     }
     assert_eq!(paths(&session), ["src/lib.rs"]);
 }
+
+/// A pull request has no files on disk: what is around them comes with it
+/// (decision 0090).
+#[test]
+fn a_pull_request_brings_the_manifests_around_its_files() {
+    let manifests = [
+        ("m/Cargo.toml".to_owned(), MACRO.to_owned()),
+        (
+            "x/Cargo.toml".to_owned(),
+            "[package]\nname = \"x\"\n".to_owned(),
+        ),
+    ];
+    let manifests = manifests.into_iter().collect();
+    assert_eq!(when_in("m/src/lib.rs", &manifests), Some(BUILD_CODE));
+    assert_eq!(when_in("x/src/lib.rs", &manifests), None);
+    assert_eq!(when_in("x/build.rs", &manifests), Some(BUILD_CODE));
+    assert_eq!(when_in(".github/workflows/ci.yml", &manifests), Some(CI));
+}

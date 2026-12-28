@@ -432,7 +432,7 @@ All but the first two are notifications. A plugin that isn't running misses them
 | `ui/close` | `ui` | `{ "view" }` → `null` |
 | `command/register` | `ui` | `{ "name", "desc", "args"?, "complete"? }` → `null`. Adds `:Name` while the plugin runs |
 | `editor/state` | `editor-read` | → `{ "cwd", "mode", "active", "cursor", "selection"?, "buffers": [{ "buffer", "path"?, "filetype"?, "version", "modified" }] }` |
-| `editor/text` | `editor-read` | `{ "buffer", "lines"?: { "start", "end" } }` → `{ "text", "version" }` |
+| `editor/text` | `editor-read` | `{ "buffer", "lines"?: { "start", "end" } }` → `{ "text", "version" }`. Refused for the code of a pull request that the user reads (`:help read-pull-request`) |
 | `editor/subscribe` | `editor-read` | `{ "events": [...] }` → `null` |
 | `editor/diagnostics` | `editor-read` | `{ "buffer"? }` → `{ "diagnostics": [{ "buffer", "path"?, "line", "col", "endLine", "endCol", "severity": "error"\|"warning"\|"info"\|"hint", "source"?, "code"?, "message" }] }`. Without `buffer`, every open buffer |
 | `editor/diagnostics/set` | `ui` + `editor-read` | `{ "buffer", "version"?, "diagnostics": [{ "line", "col"?, "endLine"?, "endCol"?, "severity", "code"?, "message" }] }` → `null`. What you mark as wrong in the buffer (`:help plugin-diagnostics`) |

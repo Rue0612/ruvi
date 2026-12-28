@@ -50,6 +50,9 @@ pub const MAX_COUNT_LABEL_CHARS: usize = 24;
 /// What the id of a node Ruvi itself added to a plugin's flow starts with.
 /// No plugin may use it.
 pub const HOST_NODE_PREFIX: &str = "ruvi:";
+/// Who owns the flows and reviews that Ruvi opens itself. The name of a
+/// plugin has no `:`.
+pub const HOST_OWNER: &str = "ruvi:";
 /// Anti-spoofing prefix prepended to every plugin flow title.
 pub const FLOW_TITLE_PREFIX: &str = "Plugin ";
 

@@ -51,6 +51,16 @@ Approved after the list below was written.
 | `T6.3` | Animations that any key interrupts: smooth scroll, cursor, yank, jump, floats, tabs. No CPU use when idle. | |
 | `T6.4` | `:WhySlow`, `:FlightRecorder`, and benchmarks: cold start under 15 ms, key to frame under 4 ms at p99. Needs `T5.3`, `T6.1` and `T6.3`. | |
 
+### Pull requests in Ruvi
+
+Read the pull requests of GitHub on the review's map, without a way to approve or merge there (decision 0090). One pull request each, in this order:
+
+- `T6.5` `:pullrequest {number} [base]`: gets the code, shows it by folder, `y` and `n` to read, notes at the end. No login, no plugin, no AI. **In progress.**
+- `T6.6` The list of open pull requests, with their title, text and base. Needs the `ruvi-github` plugin, which signs in.
+- `T6.7` Explanations that the author's agent wrote in the pull request's text, one step after the other along the path of the code, also where it splits and joins. Measure what they cost. A real screen with a split and a join is approved before its pull request.
+- `T6.8` The same order in the reviews of `ruvi-harness`, in its own repository. Needs `T6.7`.
+- `T6.9` Send the notes as one comment, after a question that shows the whole text. It never approves. In `ruvi-github`.
+
 ## v1
 
 - `T7.4` User config written in Rust (`~/.config/ruvi/src/main.rs`), run as a local plugin.

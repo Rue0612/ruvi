@@ -33,6 +33,10 @@ const MODULE: &str = "160000";
 
 const IS_LFS: &str = "Git LFS keeps this file elsewhere: only its address is here.";
 const LINE_ENDS: &str = "Its line ends change, which the lines don't show.";
+const RETURNS: &str = "It has carriage returns inside its lines, shown as ␍.";
+/// Stands for a carriage return that ends no line. The editor would start a
+/// new row there, and the changes would be marked on the wrong ones.
+const RETURN: char = '␍';
 const RUNS: &str = "It can now be run as a program.";
 const RUNS_NO_MORE: &str = "It can no longer be run as a program.";
 const NEW_PROGRAM: &str = "It can be run as a program.";
@@ -310,6 +314,12 @@ fn file_of(raw: &Raw, held: &Held) -> Result<CodeFile, String> {
     if change == CodeChange::Changed && before.contains("\r\n") != after.contains("\r\n") {
         notes.push(LINE_ENDS.to_owned());
     }
+    if is_text {
+        let marked = [&mut before, &mut after].map(mark_returns);
+        if marked.contains(&true) {
+            notes.push(RETURNS.to_owned());
+        }
+    }
     if before == after {
         // Without lines that differ nobody would be asked about it.
         is_text = false;
@@ -332,6 +342,21 @@ fn file_of(raw: &Raw, held: &Held) -> Result<CodeFile, String> {
         is_text,
         notes,
     })
+}
+
+/// Shows the carriage returns of `text` that end no line. Returns whether
+/// there were any.
+fn mark_returns(text: &mut String) -> bool {
+    let ends = text.matches("\r\n").count();
+    if text.matches('\r').count() == ends {
+        return false;
+    }
+    let lines = text.split("\r\n");
+    let lines: Vec<_> = lines
+        .map(|line| line.replace('\r', RETURN.encode_utf8(&mut [0; 4])))
+        .collect();
+    *text = lines.join("\r\n");
+    true
 }
 
 /// `bytes` as a path inside the repository.

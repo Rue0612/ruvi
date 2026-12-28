@@ -7,6 +7,7 @@ use ruvi_core::review::{HunkDecision, ReviewFile, ReviewSession};
 use ruvi_modal::keymap_spec::DefaultBinding;
 
 use super::host_ui::{PluginUi, not_applied};
+use super::pull_read::ReadingEnd;
 use super::review::{going_files, unsaved_files};
 use super::review_pull::PullRequest;
 use super::review_runs::{RunningFile, running_files};
@@ -128,6 +129,9 @@ pub(crate) enum ReviewCommand {
         /// asked about.
         pull: Option<Box<PullRequest>>,
     },
+    /// The user is done with a pull request that is only read (decision
+    /// 0090): show what they think of it.
+    EndReading(Box<ReadingEnd>),
 }
 
 /// How many changes of a review were accepted, rejected, and not answered.
@@ -141,6 +145,9 @@ pub(crate) struct Tally {
 impl Tally {
     /// The answers of `session` so far.
     pub(super) fn of(session: &ReviewSession) -> Self {
+        if session.read_only {
+            return Self::of_files(session);
+        }
         let counts = session.files.iter().map(ReviewFile::hunk_counts);
         counts.fold(Self::default(), |sum, (accepted, rejected, pending)| Self {
             accepted: sum.accepted + accepted,
@@ -225,6 +232,9 @@ impl PluginUi {
         editor: &mut EditorState,
         after_last: bool,
     ) -> ReviewCommand {
+        if let Some(end) = self.end_of_reading(review, after_last) {
+            return ReviewCommand::EndReading(Box::new(end));
+        }
         // The user's last edits count too.
         let _ = self.sync_reviews(editor);
         let pull = self.pull_request(review).map(Box::new);

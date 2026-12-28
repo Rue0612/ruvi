@@ -21,7 +21,7 @@ use ruvi_core::flow::{FlowSession, FlowViewMode};
 use ruvi_core::layout::Rect;
 use ruvi_modal::keymap_spec::MAP_FILETYPE;
 use ruvi_tui::ui::flow::{cards_canvas, map_canvas, render_map_tab};
-use ruvi_tui::ui::review::{MapCodeBar, render_map_code_bar};
+use ruvi_tui::ui::review::{CodeMode, MapCodeBar, render_map_code_bar};
 use ruvi_tui::ui::{CellGrid, UiTheme};
 
 use super::arrivals::review_of;
@@ -46,7 +46,7 @@ pub(super) struct MapTab {
     pub(super) tab: TabId,
     /// The tab's one window.
     pub(super) win: WindowId,
-    buffer: BufferId,
+    pub(super) buffer: BufferId,
     pub(super) view: MapView,
     /// The code shown in place of the map, if any.
     pub(super) code: Option<MapCode>,
@@ -376,18 +376,25 @@ pub(super) fn bar_area(editor: &EditorState) -> Rect {
 /// Draws the bar under the code shown in place of the map.
 fn render_code_bar(
     code: &MapCode,
-    (session, keys): (&FlowSession, &[(String, &str)]),
+    (session, keys): (&FlowSession, &[(String, &'static str)]),
     reviews: &PluginReviews,
     editor: &EditorState,
     grid: &mut CellGrid,
     theme: &UiTheme,
 ) {
     let (path, node) = map_code::bar_text(code, session, reviews);
+    let is_read = reviews.is_read_only(code.review);
+    let mode = match (code.editing, is_read) {
+        (true, _) => CodeMode::Editing,
+        (_, true) => CodeMode::Reading,
+        _ => CodeMode::Browsing,
+    };
+    let reading = is_read.then(|| map_review::reading_keys(keys));
     let bar = MapCodeBar {
         node: &node,
-        file: Some((&path, code.editing)),
+        file: Some((&path, mode)),
         counts: map_code::tally(code.review, reviews),
-        keys,
+        keys: reading.as_deref().unwrap_or(keys),
     };
     render_map_code_bar(bar, bar_area(editor), grid, theme);
 }

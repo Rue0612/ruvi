@@ -80,7 +80,13 @@ pub(crate) fn running_files(session: &ReviewSession, root: &Path) -> Vec<Running
                 .iter()
                 .any(|h| h.decision == HunkDecision::Accepted)
     };
-    let mut manifests = Manifests::new(session, root);
+    let mut manifests = Manifests::new(root, |path: &Path| {
+        match session.files.iter().find(|file| file.path == path) {
+            Some(file) if file.is_going() => None,
+            Some(file) => Some(file.reconstruct_final_text()),
+            None => read_manifest(path),
+        }
+    });
     session
         .files
         .iter()
@@ -95,6 +101,15 @@ pub(crate) fn running_files(session: &ReviewSession, root: &Path) -> Vec<Running
             })
         })
         .collect()
+}
+
+/// When file `path` of a pull request runs on its own, if so. `manifests` are
+/// the ones around its files, as they are in it, by path from its root.
+pub(super) fn when_in(path: &str, manifests: &BTreeMap<String, String>) -> Option<&'static str> {
+    let path = Path::new(path);
+    let text = |path: &Path| manifests.get(path.to_str()?).cloned();
+    let builds = || Manifests::new(Path::new(""), text).build_runs(path);
+    when_by_path(path).or_else(|| builds().then_some(BUILD_CODE))
 }
 
 /// What `path`, from the project's root, alone says about when it runs.
@@ -116,17 +131,18 @@ fn when_by_path(path: &Path) -> Option<&'static str> {
 }
 
 /// The manifests around the reviewed files, as they will be once applied.
-struct Manifests<'a> {
-    session: &'a ReviewSession,
+struct Manifests<'a, F> {
+    /// The text of the manifest at a path, if there is one.
+    text: F,
     root: &'a Path,
     /// By folder; `None` where there is no manifest that can be read.
     read: BTreeMap<PathBuf, Option<Table>>,
 }
 
-impl<'a> Manifests<'a> {
-    const fn new(session: &'a ReviewSession, root: &'a Path) -> Self {
+impl<'a, F: Fn(&Path) -> Option<String>> Manifests<'a, F> {
+    const fn new(root: &'a Path, text: F) -> Self {
         Self {
-            session,
+            text,
             root,
             read: BTreeMap::new(),
         }
@@ -151,19 +167,10 @@ impl<'a> Manifests<'a> {
     }
 
     fn in_folder(&mut self, folder: &Path) -> Option<&Table> {
-        let session = self.session;
+        let text = &self.text;
         self.read
             .entry(folder.to_path_buf())
-            .or_insert_with(|| {
-                let path = folder.join(MANIFEST_NAME);
-                let reviewed = session.files.iter().find(|file| file.path == path);
-                let text = match reviewed {
-                    Some(file) if file.is_going() => return None,
-                    Some(file) => file.reconstruct_final_text(),
-                    None => read_manifest(&path)?,
-                };
-                text.parse().ok()
-            })
+            .or_insert_with(|| text(&folder.join(MANIFEST_NAME))?.parse().ok())
             .as_ref()
     }
 }
