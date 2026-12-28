@@ -666,6 +666,9 @@ pub struct RuviConfig {
     pub tab_preview_hold: u64,
     /// Enable the built-in file tree (`\` key and `ruvi <dir>`) (`true`).
     pub file_tree: bool,
+    /// While the services of plugins run, show an icon in the system's tray
+    /// (`true`). Linux only.
+    pub tray_icon: bool,
     /// Tell installed language servers about the open files (`true`).
     pub lsp: bool,
     /// Command for `<leader>tt`; `{dir}` is the current file's directory (empty turns the key off).
@@ -797,6 +800,7 @@ impl Default for RuviConfig {
             autopairs: true,
             guess_indent: true,
             file_tree: true,
+            tray_icon: true,
             lsp: true,
             external_terminal: vec![
                 "alacritty".to_owned(),

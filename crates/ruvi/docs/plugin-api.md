@@ -202,7 +202,14 @@ The service gets those connections from Ruvi, over the Unix socket in `RUVI_SERV
   - When Ruvi closes first, the service has to end.
   - A connection that the service has no room for is closed. So read them all the time.
 - `{ "method": "sandbox/run", "params": { … } }`: runs a program in a smaller sandbox, with no more than the service has. The connection is the sandbox: when it closes, everything in it ends.
+- `{ "method": "service/work", "params": {} }`: the service is at work, for as long as this connection is open. Keep one while there is work. The tray icon shows it (`:help tray-icon`). A service that never says shows as running.
 - `{ "method": "sign-in/listen", "params": { "port", "path" } }`: opens a port of this computer for the answer of a sign-in (`:help service-sign-in`). The connection is the port: when it closes, so does the port.
+
+#### The tray icon (`tray-icon`)
+
+While a service runs, Ruvi shows its icon in the system's tray. The menu has one row for each project with a service, which says `working`, `idle` or `running`, and `Quit`. With something still running, `Quit…` asks once more: it ends every service, and what they were doing stops.
+
+It needs a bar that shows `StatusNotifierItem` icons, such as those of KDE Plasma or Noctalia. GNOME needs the AppIndicator extension. `tray_icon = false` turns it off. Linux only.
 
 #### Signing in with the browser (`service-sign-in`)
 

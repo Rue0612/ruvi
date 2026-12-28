@@ -78,6 +78,7 @@ Every key, with its type, default and use. Keys in a `[table]` are written `tabl
 - `guess_indent` — Bool, `true`. Detect the indent when a file opens
 - `which_key` — Bool, `true`. Key hints panel (`:help which-key`)
 - `file_tree` — Bool, `true`. The `\` file tree
+- `tray_icon` — Bool, `true`. An icon in the system's tray while the services of plugins run (`:help tray-icon`). Linux only
 
 ## Tables
 
