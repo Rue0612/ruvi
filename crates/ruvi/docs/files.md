@@ -9,7 +9,7 @@
 - `h` / `<BS>` — Close the folder, or go to its parent
 - `a` — Create a file (a folder when the name ends with `/`)
 - `r` — Rename; open buffers follow
-- `d` — Move to the trash (`y` confirms, `<CR>` cancels)
+- `d` — Move to the trash (`y` confirms, `<CR>` cancels). A file that can't go there stays where it is, and a message says why: Ruvi never deletes it for good
 - `c` / `x` / `p` — Copy / cut / paste
 - `y` — Copy the full path
 - `H` — Show or hide dotfiles
