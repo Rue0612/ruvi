@@ -1,21 +1,30 @@
 //! The `git` programs that make the commit and push it.
 
+use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
-use tempfile::TempDir;
-
+use super::Change;
+use super::folder;
 use super::join::{Outcome, join};
-use super::settings::Settings;
-use super::{Change, SEND_LIMIT};
+use super::project::no_filter;
+use super::settings::{Settings, env};
 use crate::git_internals::REPOSITORY_ENV;
-use crate::git_signs::safe_git;
-use crate::timed::{run_until, run_with_errors};
+use crate::timed::run_with_files;
 
 /// Most that a `git` may print, and the largest file that can be joined.
-const MAX_BYTES: u64 = 10 * 1024 * 1024;
+pub(super) const MAX_BYTES: u64 = 10 * 1024 * 1024;
+/// The largest file that a `git` may write: the folder can be in memory.
+const LARGEST_FILE: u64 = 512 * 1024 * 1024;
+/// What a fetch leaves out until it is needed: the texts of the files.
+const NO_TEXTS: &str = "--filter=blob:none";
+/// The remote of the temporary repository. A user has no settings for it.
+const REMOTE: &str = "ruvi-pull-request";
+/// How long looking whether a push arrived may take, after it failed.
+const LOOK_LIMIT: Duration = Duration::from_secs(15);
+const ATTRIBUTES: &str = ".gitattributes";
 /// Mode of a new file.
 const NEW_FILE: &str = "100644";
 const FILE_MODES: [&str; 2] = [NEW_FILE, "100755"];
@@ -30,73 +39,54 @@ const KEY_HINT: &str = " (if your key is locked, unlock it with `ssh-add`)";
 /// places that don't fit.
 const MERGE_FAILED: i32 = 128;
 
-/// What `git <args>` prints in the project at `dir`, without the last line
-/// break. It only reads. `None` when it fails.
-pub(super) fn project_git(dir: &Path, args: &[&str], deadline: Instant) -> Option<String> {
-    let mut command = safe_git(dir);
-    command.args(args);
-    let (status, said) = run_until(command, MAX_BYTES, deadline).ok()?;
-    let said = String::from_utf8(said).ok()?;
-    let said = said.strip_suffix('\n').unwrap_or(&said);
-    (status.success() && !said.is_empty()).then(|| said.to_owned())
+/// What a commit has at a path.
+#[derive(Debug)]
+pub(super) struct Entry {
+    mode: String,
+    kind: String,
+    object: String,
 }
 
-/// Whether the project at `root` keeps `path` out of its commits.
-pub(super) fn is_ignored(root: &Path, path: &str, deadline: Instant) -> Result<bool, String> {
-    let mut command = safe_git(root);
-    // `./` keeps a name that begins with `:` from meaning something else.
-    let path = format!("./{path}");
-    command.args(["check-ignore", "--quiet", "--", &path]);
-    let status = run_until(command, MAX_BYTES, deadline).map(|(status, _)| status.code());
-    match status {
-        Ok(Some(0)) => Ok(true),
-        Ok(Some(1)) => Ok(false),
-        _ => Err("can't be checked against .gitignore".to_owned()),
-    }
-}
-
-/// A repository for one commit, deleted at the end.
+/// A repository for one commit, deleted at the end. All that is in it comes
+/// from the remote, where Git checks each hash, or from the review.
 #[derive(Debug)]
 pub(super) struct Scratch {
-    dir: TempDir,
+    dir: folder::Folder,
     env: Vec<(String, String)>,
-    /// Whether it borrows the project's objects.
-    borrows: bool,
+    /// When everything has to be done.
+    deadline: Instant,
     history: bool,
 }
 
 impl Scratch {
-    /// An empty repository that has the objects of the project at `root` and
-    /// `settings`. With `history` it gets old commits too, to compare them.
-    pub(super) fn new(root: &Path, settings: &Settings, history: bool) -> Result<Self, String> {
-        let failed = |err: std::io::Error| format!("no folder for the commit: {err}");
-        let deadline = Instant::now() + SEND_LIMIT;
-        let shallow = project_git(root, &["rev-parse", "--is-shallow-repository"], deadline);
+    /// An empty repository with `settings` that gets its commits from
+    /// `address`. With `history` it gets old ones too, to compare them.
+    pub(super) fn new(
+        address: &str,
+        settings: &Settings,
+        history: bool,
+        deadline: Instant,
+    ) -> Result<Self, String> {
+        let mut pairs = settings.pairs.clone();
+        // Git gets a text that is missing from there, when it needs it.
+        for (name, value) in [
+            ("url", address),
+            ("promisor", "true"),
+            ("partialclonefilter", "blob:none"),
+        ] {
+            pairs.push((format!("remote.{REMOTE}.{name}"), value.to_owned()));
+        }
         let scratch = Self {
-            dir: tempfile::Builder::new()
-                .prefix("ruvi-pull-request-")
-                .tempdir()
-                .map_err(failed)?,
-            env: settings.env(),
-            // Objects that the project lacks would be missing here too.
-            borrows: !settings.partial && shallow.as_deref() == Some("false"),
+            dir: folder::Folder::new().map_err(|err| format!("no folder for the commit: {err}"))?,
+            env: env(&pairs),
+            deadline,
             history,
         };
-        let repository = scratch.repository();
         let mut init = scratch.command();
         // No template: the user's could bring hooks.
         init.args(["init", "--quiet", "--bare", "--template="])
-            .arg(&repository);
+            .arg(scratch.repository());
         scratch.run(init)?;
-        if scratch.borrows {
-            let objects = project_git(root, &["rev-parse", "--git-path", "objects"], deadline)
-                .ok_or("the project's repository can't be read")?;
-            let info = repository.join("objects/info");
-            fs::create_dir_all(&info).map_err(failed)?;
-            let mut line = root.join(objects).into_os_string();
-            line.push("\n");
-            fs::write(info.join("alternates"), line.as_encoded_bytes()).map_err(failed)?;
-        }
         Ok(scratch)
     }
 
@@ -114,6 +104,8 @@ impl Scratch {
         command
             .args(["-c", "core.hooksPath=/dev/null", "-c", "gc.auto=0"])
             .args(["-c", "maintenance.auto=false"])
+            // Nothing above it is its repository.
+            .env("GIT_CEILING_DIRECTORIES", self.dir.above())
             .env("GIT_ALLOW_PROTOCOL", protocols())
             .env("GIT_TERMINAL_PROMPT", "0")
             .env("GIT_NO_REPLACE_OBJECTS", "1")
@@ -139,11 +131,18 @@ impl Scratch {
 
     /// What `command` prints and its status.
     fn output(&self, command: Command) -> Result<(Option<i32>, Vec<u8>, String), String> {
+        self.output_by(command, self.deadline)
+    }
+
+    fn output_by(
+        &self,
+        command: Command,
+        deadline: Instant,
+    ) -> Result<(Option<i32>, Vec<u8>, String), String> {
         let not_run = |err: std::io::Error| format!("git: {err}");
         let errors = self.dir.path().join("errors");
-        let file = File::create(&errors).map_err(not_run)?;
-        let deadline = Instant::now() + SEND_LIMIT;
-        let (status, said) = run_with_errors(command, Stdio::from(file), MAX_BYTES + 1, deadline)
+        let file = Stdio::from(File::create(&errors).map_err(not_run)?);
+        let (status, said) = run_with_files(command, file, LARGEST_FILE, MAX_BYTES + 1, deadline)
             .map_err(not_run)?;
         if said.len() as u64 > MAX_BYTES {
             return Err("is too large".to_owned());
@@ -163,16 +162,71 @@ impl Scratch {
         Ok(said.strip_suffix('\n').unwrap_or(&said).to_owned())
     }
 
-    /// Gets `what`, a branch or a commit, from `address`: its commit.
-    pub(super) fn fetch(&self, address: &str, what: &str) -> Result<String, String> {
+    /// Gets `what`, a branch or a commit, from the remote: its commit.
+    pub(super) fn fetch(&self, what: &str) -> Result<String, String> {
         let wanted = format!("+{what}:refs/got");
         let mut args = vec!["fetch", "--quiet", "--no-tags", "--no-write-fetch-head"];
-        if !self.borrows && !self.history {
+        args.push(NO_TEXTS);
+        if !self.history {
             args.push("--depth=1");
         }
-        args.extend(["--", address, &wanted]);
+        args.extend(["--", REMOTE, &wanted]);
         self.run(self.git(&args))?;
         self.run(self.git(&["rev-parse", "--verify", "refs/got^{commit}"]))
+    }
+
+    /// What `commit` has at each of `paths`, whose texts it gets at once.
+    /// Checks that no filter is for them there.
+    pub(super) fn entries(
+        &self,
+        commit: &str,
+        paths: &[&str],
+    ) -> Result<BTreeMap<String, Entry>, String> {
+        let mut asked: Vec<String> = paths.iter().map(|&path| path.to_owned()).collect();
+        for path in paths {
+            let folders = Path::new(path).ancestors().skip(1);
+            asked.extend(folders.filter_map(|f| f.join(ATTRIBUTES).to_str().map(str::to_owned)));
+        }
+        asked.sort();
+        asked.dedup();
+        let mut list = self.git(&["--literal-pathspecs", "ls-tree", "-z", "--full-tree"]);
+        list.args([commit, "--"]).args(&asked);
+        let mut found = BTreeMap::new();
+        for line in self.run(list)?.split_terminator('\0') {
+            // `<mode> <type> <object>\t<name>`
+            let (what, name) = line.split_once('\t').ok_or("can't be read there")?;
+            let mut fields = what.split(' ').map(str::to_owned);
+            let (Some(mode), Some(kind), Some(object)) =
+                (fields.next(), fields.next(), fields.next())
+            else {
+                return Err("the files there can't be read".to_owned());
+            };
+            found.insert(name.to_owned(), Entry { mode, kind, object });
+        }
+        let texts = found.values().filter(|entry| entry.kind == "blob");
+        let texts: Vec<_> = texts.map(|entry| entry.object.as_str()).collect();
+        if !texts.is_empty() {
+            // All of them are asked for: having none makes it one question.
+            let mut get = self.git(&["-c", "fetch.negotiationAlgorithm=noop", "fetch"]);
+            get.args(["--quiet", "--no-tags", "--no-write-fetch-head", NO_TEXTS])
+                .args(["--", REMOTE])
+                .args(texts);
+            self.run(get)?;
+        }
+        self.check_filters(commit, paths)?;
+        Ok(found)
+    }
+
+    /// Checks that `files`, a commit or a tree, keeps `paths` as they are.
+    pub(super) fn check_filters(&self, files: &str, paths: &[&str]) -> Result<(), String> {
+        let source = format!("--source={files}");
+        let mut attributes = self.git(&["check-attr", &source, "-z", "filter", "--"]);
+        attributes.args(paths);
+        let (status, said, errors) = self.output(attributes)?;
+        if status != Some(0) {
+            return Err(explain(&errors));
+        }
+        no_filter(&said)
     }
 
     /// The next commit starts from the files of `commit`.
@@ -214,35 +268,30 @@ impl Scratch {
         }
     }
 
-    /// Joins `change` into the file `path` of the commit `base`.
-    pub(super) fn add(&self, base: &str, path: &str, change: &Change) -> Result<(), String> {
-        let entry = self.run(self.git(&[
-            "--literal-pathspecs",
-            "ls-tree",
-            "-z",
-            "--full-tree",
-            base,
-            "--",
-            path,
-        ]))?;
-        // `<mode> <type> <object>\t<name>`, or nothing.
-        let mut fields = entry.split_ascii_whitespace();
-        let there = match (fields.next(), fields.next(), fields.next()) {
-            (Some(mode), Some("blob"), Some(object)) if FILE_MODES.contains(&mode) => {
+    /// Joins `change` into the file `path`, which is `there` in the commit it
+    /// starts from. Returns whether it was joined with other code.
+    pub(super) fn add(
+        &self,
+        there: Option<&Entry>,
+        path: &str,
+        change: &Change,
+    ) -> Result<bool, String> {
+        let text = match there {
+            Some(entry) if entry.kind == "blob" && FILE_MODES.contains(&&*entry.mode) => {
                 let (status, text, errors) =
-                    self.output(self.git(&["cat-file", "blob", object]))?;
+                    self.output(self.git(&["cat-file", "blob", &entry.object]))?;
                 if status != Some(0) {
                     return Err(explain(&errors));
                 }
-                let text = String::from_utf8(text).map_err(|_| "is not text there")?;
-                Some((mode, text))
+                Some(String::from_utf8(text).map_err(|_| "is not text there")?)
             }
-            (Some(_), _, _) => return Err("is not a file there".to_owned()),
-            _ => None,
+            Some(_) => return Err("is not a file there".to_owned()),
+            None => None,
         };
-        let theirs = there.as_ref().map(|(_, text)| text.as_str());
-        let mode = there.as_ref().map_or(NEW_FILE, |(mode, _)| mode);
-        match join(theirs, change, |a, b, c| self.merge(a, b, c))? {
+        let mode = there.map_or(NEW_FILE, |entry| &entry.mode);
+        let outcome = join(text.as_deref(), change, |a, b, c| self.merge(a, b, c))?;
+        let joined = matches!(outcome, Outcome::Joined(_));
+        match outcome {
             Outcome::Same => {}
             Outcome::Delete => {
                 // Git wants a folder of files for this, but reads nothing there.
@@ -250,7 +299,7 @@ impl Scratch {
                 remove.args(["update-index", "--force-remove", "--", path]);
                 self.run(remove)?;
             }
-            Outcome::Text(text) => {
+            Outcome::Text(text) | Outcome::Joined(text) => {
                 let file = self.write("text", &text)?;
                 let mut hash = self.git(&["hash-object", "-w", "--no-filters", "--"]);
                 hash.arg(file);
@@ -259,7 +308,7 @@ impl Scratch {
                 self.run(self.git(&args))?;
             }
         }
-        Ok(())
+        Ok(joined)
     }
 
     fn write(&self, name: &str, text: &str) -> Result<PathBuf, String> {
@@ -272,8 +321,7 @@ impl Scratch {
     /// changed the same lines.
     fn merge(&self, theirs: &str, before: &str, ours: &str) -> Result<Option<String>, String> {
         let files = [("theirs", theirs), ("before", before), ("ours", ours)];
-        let mut command = self.command();
-        command.args(["merge-file", "-p", "--quiet"]);
+        let mut command = self.git(&["merge-file", "-p", "--quiet"]);
         for (name, text) in files {
             command.arg(self.write(name, text)?);
         }
@@ -288,15 +336,27 @@ impl Scratch {
         }
     }
 
-    /// Commits the files on `base` as `title`, signed when the user `signs`.
-    pub(super) fn commit(&self, base: &str, title: &str, signs: bool) -> Result<String, String> {
-        let tree = self.run(self.git(&["write-tree"]))?;
+    /// The files of the next commit, which is made on `base`.
+    pub(super) fn tree(&self, base: &str) -> Result<String, String> {
+        // The texts of the other files are only on the remote.
+        let tree = self.run(self.git(&["write-tree", "--missing-ok"]))?;
         let was = self.run(self.git(&["rev-parse", &format!("{base}^{{tree}}")]))?;
         if tree == was {
             return Err("the newest code there has all of it already".to_owned());
         }
+        Ok(tree)
+    }
+
+    /// Commits `tree` on `base` as `title`, signed when the user `signs`.
+    pub(super) fn commit(
+        &self,
+        base: &str,
+        tree: &str,
+        title: &str,
+        signs: bool,
+    ) -> Result<String, String> {
         let message = self.write("message", &format!("{title}\n"))?;
-        let mut commit = self.git(&["commit-tree", &tree, "-p", base]);
+        let mut commit = self.git(&["commit-tree", tree, "-p", base]);
         // It signs only when it is told to.
         if signs {
             commit.arg("-S");
@@ -305,40 +365,49 @@ impl Scratch {
         self.run(commit)
     }
 
-    /// The branches at `address` that match `pattern`.
-    pub(super) fn branches(&self, address: &str, pattern: &str) -> Result<Vec<String>, String> {
-        let pattern = format!("refs/heads/{pattern}");
-        let listed = self.run(self.git(&["ls-remote", "--", address, &pattern]))?;
-        let name = |line: &str| {
-            line.split_once("\trefs/heads/")
-                .map(|(_, name)| name.to_owned())
-        };
-        Ok(listed.lines().filter_map(name).collect())
+    /// The branches of the remote that match `pattern`, with their commits.
+    pub(super) fn branches(&self, pattern: &str) -> Result<BTreeMap<String, String>, String> {
+        self.branches_by(pattern, self.deadline)
     }
 
-    /// Pushes `commit` to `address` as branch `branch`, which is at `was`, a
-    /// commit before it, or not there when that is empty.
-    pub(super) fn push(
+    fn branches_by(
         &self,
-        address: &str,
-        commit: &str,
-        branch: &str,
-        was: &str,
-    ) -> Result<(), String> {
+        pattern: &str,
+        deadline: Instant,
+    ) -> Result<BTreeMap<String, String>, String> {
+        let pattern = format!("refs/heads/{pattern}");
+        let list = self.git(&["ls-remote", "--", REMOTE, &pattern]);
+        let (status, listed, errors) = self.output_by(list, deadline)?;
+        if status != Some(0) {
+            return Err(explain(&errors));
+        }
+        let listed = String::from_utf8_lossy(&listed);
+        let branch = |line: &str| {
+            let (commit, name) = line.split_once("\trefs/heads/")?;
+            Some((name.to_owned(), commit.to_owned()))
+        };
+        Ok(listed.lines().filter_map(branch).collect())
+    }
+
+    /// Pushes `commit` as branch `branch`, which is at `was`, a commit before
+    /// it, or not there when that is empty.
+    pub(super) fn push(&self, commit: &str, branch: &str, was: &str) -> Result<(), String> {
         let to = format!("refs/heads/{branch}");
         // Only while it is so: nobody's work is replaced.
         let only = format!("--force-with-lease={to}:{was}");
         let what = format!("{commit}:{to}");
-        let args = [
-            "push",
-            "--quiet",
-            "--no-verify",
-            &only,
-            "--",
-            address,
-            &what,
-        ];
-        self.run(self.git(&args)).map(|_| ())
+        let args = ["push", "--quiet", "--no-verify", &only, "--", REMOTE, &what];
+        let Err(why) = self.run(self.git(&args)) else {
+            return Ok(());
+        };
+        // The answer can be lost after the code arrived.
+        match self.branches_by(branch, Instant::now() + LOOK_LIMIT) {
+            Ok(there) if there.get(branch).is_some_and(|at| at == commit) => Ok(()),
+            Ok(_) => Err(why),
+            Err(_) => Err(format!(
+                "{why}. It may have arrived: look for the branch {branch} on GitHub"
+            )),
+        }
     }
 }
 

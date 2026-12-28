@@ -1,7 +1,9 @@
-//! Proof that Ruvi made a branch for a plugin. A plugin that continues a pull
-//! request names its branch, and Ruvi pushes there with the user's login. The
-//! ticket keeps it to the branches it got, and Ruvi needs no list of them.
+//! Proof of what Ruvi sent for a plugin. A plugin that continues a pull
+//! request names its branch and the texts that were accepted there, and Ruvi
+//! pushes with the user's login. The ticket holds what really was, so Ruvi
+//! needs no list.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::io::{self, Read as _, Write as _};
 use std::path::{Path, PathBuf};
@@ -18,8 +20,92 @@ const KEY_BYTES: usize = 32;
 const BLOCK_BYTES: usize = 64;
 const INNER: u8 = 0x36;
 const OUTER: u8 = 0x5c;
+/// Between the parts of a ticket. A path that has one is left out of it.
+const BREAK: char = '\n';
 
-/// Makes and checks tickets, with a key in a file that only the user reads.
+/// A pull request that gets more changes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Continued {
+    /// `owner/name` on GitHub.
+    pub repository: String,
+    pub branch: String,
+    /// The last commit that was sent there.
+    pub commit: String,
+    /// The hash of each text that was accepted last, by its path in the
+    /// repository.
+    texts: BTreeMap<String, String>,
+}
+
+impl Continued {
+    /// The branch `branch` of `repository`, at `commit`, without any text yet.
+    #[must_use]
+    pub const fn new(repository: String, branch: String, commit: String) -> Self {
+        Self {
+            repository,
+            branch,
+            commit,
+            texts: BTreeMap::new(),
+        }
+    }
+
+    /// The same texts on `branch`, at `commit`.
+    #[must_use]
+    pub fn moved(self, branch: String, commit: String) -> Self {
+        Self {
+            branch,
+            commit,
+            ..self
+        }
+    }
+
+    /// Remembers that `path` was accepted with `text`, or without a file.
+    pub fn accept(&mut self, path: String, text: Option<&str>) {
+        match text {
+            Some(text) if !path.contains(BREAK) => {
+                self.texts.insert(path, hex(&Sha256::digest(text)));
+            }
+            _ => {
+                self.texts.remove(&path);
+            }
+        }
+    }
+
+    /// Whether the user accepted `path` with `text`. No text is nobody's word:
+    /// it only fits where there is no file or an empty one.
+    #[must_use]
+    pub fn accepted(&self, path: &str, text: &str) -> bool {
+        text.is_empty() || self.texts.get(path) == Some(&hex(&Sha256::digest(text)))
+    }
+
+    /// Its lines: where it is, and then a hash and a path for each text.
+    fn write(&self) -> String {
+        let mut out = [&*self.repository, &self.branch, &self.commit].join("\n");
+        for (path, hash) in &self.texts {
+            out.extend([BREAK]);
+            out.push_str(hash);
+            out.push(' ');
+            out.push_str(path);
+        }
+        out
+    }
+
+    fn read(written: &str) -> Option<Self> {
+        let mut lines = written.split(BREAK).map(str::to_owned);
+        let (repository, branch, commit) = (lines.next()?, lines.next()?, lines.next()?);
+        let text = |line: String| {
+            let (hash, path) = line.split_once(' ')?;
+            Some((path.to_owned(), hash.to_owned()))
+        };
+        Some(Self {
+            repository,
+            branch,
+            commit,
+            texts: lines.map(text).collect::<Option<_>>()?,
+        })
+    }
+}
+
+/// Makes and opens tickets, with a key in a file that only the user reads.
 #[derive(Clone, Debug, Default)]
 pub struct Tickets {
     key_file: PathBuf,
@@ -32,27 +118,40 @@ impl Tickets {
         Self { key_file }
     }
 
-    /// The ticket of `plugin` for `branch` of `repository`.
+    /// Whether the key is in `folder`, where plugins may read it.
+    #[must_use]
+    pub fn key_is_in(&self, folder: &Path) -> bool {
+        // It can be missing now and made later.
+        let real = self
+            .key_file
+            .ancestors()
+            .find_map(|p| p.canonicalize().ok());
+        self.key_file.starts_with(folder) || real.is_none_or(|real| real.starts_with(folder))
+    }
+
+    /// The ticket of `plugin` for `sent`.
     ///
     /// # Errors
     /// When the key can't be read or made.
-    pub fn issue(&self, plugin: &str, repository: &str, branch: &str) -> io::Result<String> {
+    pub fn issue(&self, plugin: &str, sent: &Continued) -> io::Result<String> {
         let key = match read_key(&self.key_file) {
             Err(err) if err.kind() == io::ErrorKind::NotFound => make_key(&self.key_file)?,
             read => read?,
         };
-        Ok(ticket(&key, plugin, repository, branch))
+        let written = sent.write();
+        Ok(format!("{}{BREAK}{written}", seal(&key, plugin, &written)))
     }
 
-    /// Whether `ticket` is the one of `plugin` for `branch` of `repository`.
+    /// What Ruvi sent for `plugin` when it made `ticket`. `None` when it
+    /// didn't make it.
     #[must_use]
-    pub fn check(&self, ticket: &str, plugin: &str, repository: &str, branch: &str) -> bool {
-        read_key(&self.key_file).is_ok_and(|key| {
-            let right = self::ticket(&key, plugin, repository, branch);
-            // Every byte is looked at, so the time says nothing.
-            let differ = right.bytes().zip(ticket.bytes());
-            right.len() == ticket.len() && differ.fold(0, |all, (a, b)| all | (a ^ b)) == 0
-        })
+    pub fn open(&self, plugin: &str, ticket: &str) -> Option<Continued> {
+        let (seal, written) = ticket.split_once(BREAK)?;
+        let right = self::seal(&read_key(&self.key_file).ok()?, plugin, written);
+        // Every byte is looked at, so the time says nothing.
+        let differ = right.bytes().zip(seal.bytes());
+        let same = right.len() == seal.len() && differ.fold(0, |all, (a, b)| all | (a ^ b)) == 0;
+        same.then(|| Continued::read(written)).flatten()
     }
 }
 
@@ -79,13 +178,13 @@ fn make_key(file: &Path) -> io::Result<[u8; KEY_BYTES]> {
     }
 }
 
-fn ticket(key: &[u8], plugin: &str, repository: &str, branch: &str) -> String {
-    // Only the last one comes from the plugin and could hold a NUL.
-    let what = [plugin, repository, branch].join("\0");
-    hmac(key, what.as_bytes())
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
+fn seal(key: &[u8], plugin: &str, written: &str) -> String {
+    // The name of a plugin has no NUL.
+    hex(&hmac(key, [plugin, written].join("\0").as_bytes()))
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 /// HMAC-SHA-256 of `text` with `key`, no longer than a block.
@@ -107,37 +206,50 @@ mod tests {
     /// Test cases 1 and 2 of RFC 4231.
     #[test]
     fn it_is_the_known_hmac() {
-        let hex = |bytes: [u8; 32]| bytes.map(|byte| format!("{byte:02x}")).concat();
         assert_eq!(
-            hex(hmac(&[0x0b; 20], b"Hi There")),
+            hex(&hmac(&[0x0b; 20], b"Hi There")),
             "b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7"
         );
         assert_eq!(
-            hex(hmac(b"Jefe", b"what do ya want for nothing?")),
+            hex(&hmac(b"Jefe", b"what do ya want for nothing?")),
             "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843"
         );
     }
 
     #[test]
-    fn a_ticket_is_for_one_plugin_repository_and_branch() {
+    fn a_ticket_holds_what_was_sent_for_one_plugin() {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("state/key");
         let tickets = Tickets::new(file.clone());
-        assert!(!tickets.check("", "a", "o/r", "ruvi/x"), "no key yet");
-        let ticket = tickets.issue("a", "o/r", "ruvi/x").unwrap();
+        let mut sent = Continued::new("o/r".to_owned(), "ruvi/x".to_owned(), "abc".to_owned());
+        sent.accept("a file".to_owned(), Some("one\n"));
+        sent.accept("gone".to_owned(), Some("old\n"));
+        sent.accept("gone".to_owned(), None);
+        sent.accept("odd\nname".to_owned(), Some("x"));
+        assert_eq!(tickets.open("a", "\n"), None, "no key yet");
+        let ticket = tickets.issue("a", &sent).unwrap();
         // Another Ruvi has the same key.
-        let other = Tickets::new(file.clone());
-        assert!(other.check(&ticket, "a", "o/r", "ruvi/x"));
-        for (plugin, repository, branch) in [
-            ("b", "o/r", "ruvi/x"),
-            ("a", "o/other", "ruvi/x"),
-            ("a", "o/r", "ruvi/y"),
-            ("a", "o/r", "main"),
-        ] {
-            assert!(!tickets.check(&ticket, plugin, repository, branch));
+        let opened = Tickets::new(file.clone()).open("a", &ticket).unwrap();
+        assert_eq!(opened, sent);
+        assert!(opened.accepted("a file", "one\n") && opened.accepted("new", ""));
+        for (path, text) in [("a file", "two\n"), ("b", "one\n"), ("gone", "old\n")] {
+            assert!(!opened.accepted(path, text), "{path}");
         }
-        assert!(!tickets.check(&ticket[1..], "a", "o/r", "ruvi/x"));
-        assert!(!tickets.check("", "a", "o/r", "ruvi/x"));
+
+        assert_eq!(tickets.open("b", &ticket), None);
+        for (from, to) in [
+            ("o/r", "o/s"),
+            ("/x", "/y"),
+            ("abc", "abd"),
+            ("a file", "b"),
+        ] {
+            let other = ticket.replace(from, to);
+            assert!(
+                other != ticket && tickets.open("a", &other).is_none(),
+                "{to}"
+            );
+        }
+        assert_eq!(tickets.open("a", &ticket[1..]), None);
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -145,6 +257,15 @@ mod tests {
             assert_eq!(mode & 0o777, 0o600);
         }
         fs::write(&file, "short").unwrap();
-        assert!(tickets.issue("a", "o/r", "ruvi/x").is_err());
+        assert!(tickets.issue("a", &sent).is_err());
+    }
+
+    #[test]
+    fn a_folder_that_holds_the_key_is_known_before_there_is_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().canonicalize().unwrap();
+        let tickets = Tickets::new(home.join("state/ruvi/key"));
+        assert!(tickets.key_is_in(&home));
+        assert!(!tickets.key_is_in(&home.join("project")));
     }
 }

@@ -79,14 +79,14 @@ impl PluginReviews {
         if params.changes.is_empty() {
             return Err(invalid("review/propose requires at least one file change"));
         }
-        self.check_plan(plugin, allowed_roots, params.pull_request.as_ref())?;
+        let earlier = self.earlier(plugin, allowed_roots, params.pull_request.as_ref())?;
         let files = params
             .changes
             .iter()
             .enumerate()
             .map(|(i, c)| prepare_review_file(i, c, &*editor, allowed_roots))
             .collect::<Result<Vec<_>, _>>()?;
-        check_bases(&files, params.pull_request.as_ref())?;
+        check_bases(&files, earlier.as_ref())?;
         let title = params
             .title
             .as_deref()

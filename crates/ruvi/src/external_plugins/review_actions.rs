@@ -124,7 +124,7 @@ pub(crate) enum ReviewCommand {
         /// after the last answer (decision 0061).
         after_last: Option<Tally>,
         /// What the review can become instead of a change of the user's
-        /// files (decision 0078). It leaves the computer, so this is always
+        /// files (decision 0081). It leaves the computer, so this is always
         /// asked about.
         pull: Option<Box<PullRequest>>,
     },
@@ -235,7 +235,15 @@ impl PluginUi {
         let asked = self.reviews.store.get_mut(review).map(|s| {
             let tally = after_last.then(|| Tally::of(s));
             let unsaved = unsaved_files(s, editor);
-            (at(s), running_files(s), going_files(s), unsaved, tally)
+            // On GitHub the whole project counts.
+            let root = pull.as_ref().map_or(&*s.root, |pull| pull.to.root());
+            (
+                at(s),
+                running_files(s, root),
+                going_files(s),
+                unsaved,
+                tally,
+            )
         });
         match asked {
             Some((review, files, going, unsaved, after_last))

@@ -188,7 +188,12 @@ fn finish_dialog(
     pull: Option<&PullRequest>,
 ) -> DialogSnapshot {
     let mut body = Vec::from_iter(after_last.map(answers));
-    body.extend(pull.into_iter().flat_map(review_pull::describe));
+    let mut list = 0..0;
+    if let Some(pull) = pull {
+        let (lines, files) = review_pull::describe(pull);
+        list = body.len() + files.start..body.len() + files.end;
+        body.extend(lines);
+    }
     match files.len() {
         0 => {}
         1 => body.push("This file can run without you calling it:".to_owned()),
@@ -212,7 +217,9 @@ fn finish_dialog(
         let choices = review_pull::choices(pull);
         // The last one keeps reviewing: a stray `<CR>` sends nothing.
         let keep = choices.len() - 1;
-        return DialogSnapshot::new(FINISH_TITLE, body, choices, keep).select(keep);
+        return DialogSnapshot::new(FINISH_TITLE, body, choices, keep)
+            .with_list(list)
+            .select(keep);
     }
     body.push("Apply the review?".to_owned());
     DialogSnapshot::new(
@@ -245,7 +252,7 @@ pub(crate) fn answer_finish(
     };
     match wanted {
         Finish::Nothing => return,
-        Finish::Send(pull) => return review_pull::send(review, pull, modal, services),
+        Finish::Send(pull) => return review_pull::send(review, *pull, modal, services),
         Finish::Retitle(title) => {
             return modal.open_command_line(&format!("{SET_TITLE_PREFILL}{title}"), editor);
         }

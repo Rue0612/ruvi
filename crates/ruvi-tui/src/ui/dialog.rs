@@ -86,11 +86,20 @@ fn plain(paragraph: &str) -> String {
     words.join(" ")
 }
 
+/// Before every row of a list, so that none looks like a paragraph.
+const LIST_INDENT: &str = "  ";
+
 /// The lines of the question, wrapped at `text_width`; an empty string
-/// separates two paragraphs.
+/// separates two paragraphs, and a list has none.
 fn question(dialog: &DialogSnapshot, text_width: usize) -> Vec<String> {
     let mut lines = Vec::new();
-    for paragraph in &dialog.body {
+    for (at, paragraph) in dialog.body.iter().enumerate() {
+        if dialog.list.contains(&at) {
+            let room = text_width.saturating_sub(width(LIST_INDENT)).max(1);
+            let rows = wrap(&plain(paragraph), room).into_iter();
+            lines.extend(rows.map(|row| format!("{LIST_INDENT}{row}")));
+            continue;
+        }
         if !lines.is_empty() {
             lines.push(String::new());
         }
@@ -186,7 +195,7 @@ fn dialog_layout(dialog: &DialogSnapshot, cols: u16, rows: u16) -> Option<Dialog
     let longest = dialog
         .body
         .iter()
-        .map(|p| width(&plain(p)))
+        .map(|p| width(LIST_INDENT) + width(&plain(p)))
         .chain(dialog.choices.iter().map(choice_width))
         .chain([
             width(DIALOG_HINT),

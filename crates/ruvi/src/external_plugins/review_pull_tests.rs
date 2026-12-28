@@ -18,6 +18,8 @@ const AFTER: &str = "ONE\ntwo\nthree\nfour\nFIVE\n";
 
 struct Rig {
     dir: tempfile::TempDir,
+    /// What makes the tickets, outside the project.
+    key: tempfile::TempDir,
     ui: PluginUi,
     editor: EditorState,
     review: u64,
@@ -54,7 +56,8 @@ fn rig(remote: &str) -> Rig {
     editor.open_text("mine\n", None);
     let mut ui = PluginUi::default();
     ui.reviews.pull_requests = true;
-    ui.reviews.tickets = Tickets::new(dir.path().join(".key/key"));
+    let key = tempfile::tempdir().unwrap();
+    ui.reviews.tickets = Tickets::new(key.path().join("state/key"));
     let review = ui.reviews.store.insert(ReviewSession {
         plugin: "agent".to_owned(),
         title: "Review".to_owned(),
@@ -66,6 +69,7 @@ fn rig(remote: &str) -> Rig {
     ui.reviews.show(&mut editor, review, 0, Some(0));
     Rig {
         dir,
+        key,
         ui,
         editor,
         review,
@@ -136,6 +140,7 @@ fn a_review_that_arrived_ends_and_leaves_the_files_alone() {
     let sent = Sent {
         branch: "ruvi/review".to_owned(),
         commit: "abc".to_owned(),
+        joined: Vec::new(),
     };
     rig.end(sending, Ok(sent));
     assert!(!rig.is_open());
@@ -258,11 +263,17 @@ impl Rig {
         let sent = Sent {
             branch: "ruvi/review".to_owned(),
             commit: "abc".to_owned(),
+            joined: Vec::new(),
         };
         self.end(sending, Ok(sent));
         let params = &self.ui.resolved[0].params;
         let pull = params.pull_request.as_ref().unwrap();
-        json!({ "branch": pull.branch, "commit": pull.commit, "ticket": pull.ticket })
+        // As if one before it had brought a second file.
+        let tickets = &self.ui.reviews.tickets;
+        let mut all = tickets.open("agent", &pull.ticket).unwrap();
+        all.accept("gone.txt".to_owned(), Some("old\n"));
+        let ticket = tickets.issue("agent", &all).unwrap();
+        json!({ "branch": pull.branch, "commit": pull.commit, "ticket": ticket })
     }
 }
 
@@ -315,6 +326,7 @@ fn a_second_review_starts_from_the_pull_request() {
     let sent = Sent {
         branch: "ruvi/review".to_owned(),
         commit: "def".to_owned(),
+        joined: Vec::new(),
     };
     rig.end(sending, Ok(sent));
     let applied = &rig.ui.resolved[1].params.applied;
@@ -349,9 +361,13 @@ fn only_the_branches_of_the_same_plugin_go_on() {
         code(rig.propose("other", second(&continues))),
         PULL_REQUEST_REFUSED
     );
-    for branch in ["main", "ruvi/theirs"] {
+    for (key, value) in [
+        ("branch", "main"),
+        ("branch", "ruvi/theirs"),
+        ("commit", "abcd"),
+    ] {
         let mut other = continues.clone();
-        other["branch"] = json!(branch);
+        other[key] = json!(value);
         assert_eq!(
             code(rig.propose("agent", second(&other))),
             PULL_REQUEST_REFUSED
@@ -373,6 +389,19 @@ fn only_the_branches_of_the_same_plugin_go_on() {
         PULL_REQUEST_REFUSED
     );
     rig.ui.reviews.pull_requests = true;
+
+    // A text that the user never accepted, in a new review or an open one.
+    let mut other = second(&continues);
+    other["changes"][0]["base"]["text"] = json!(BEFORE);
+    assert_eq!(
+        code(rig.propose("agent", other.clone())),
+        PULL_REQUEST_REFUSED
+    );
+    let id = rig.propose("agent", second(&continues)).unwrap();
+    let changes = other["changes"].take();
+    let refused = rig.update(json!({ "review": id, "changes": changes }));
+    assert_eq!(refused.unwrap_err().code, PULL_REQUEST_REFUSED);
+    rig.ui.reviews.store.remove(id);
 
     // A text to start from needs a pull request that has it.
     let mut alone = second(&continues);
@@ -409,4 +438,60 @@ fn an_update_can_bring_only_the_pull_request() {
     assert!(rig.ui.pull_request(id).is_none());
     assert_eq!(rig.command(FINISH, ""), ReviewCommand::Done(None));
     assert_eq!(rig.on_disk(), BEFORE.replace("one", "ONE"));
+}
+
+/// Each ticket stands for all that was accepted, not only in the last review.
+#[test]
+fn a_third_review_starts_from_what_the_first_one_brought() {
+    let mut rig = rig(GITHUB);
+    let continues = rig.first();
+    let mut only_new = second(&continues);
+    only_new["changes"].as_array_mut().unwrap().remove(0);
+    rig.propose("agent", only_new).unwrap();
+    rig.accept_all();
+    let sending = rig.sending();
+    let sent = Sent {
+        branch: "ruvi/review-2".to_owned(),
+        commit: "def".to_owned(),
+        joined: Vec::new(),
+    };
+    rig.end(sending, Ok(sent));
+    let pull = rig.ui.resolved[1].params.pull_request.as_ref().unwrap();
+    let all = rig.ui.reviews.tickets.open("agent", &pull.ticket).unwrap();
+    assert_eq!((&*all.branch, &*all.commit), ("ruvi/review-2", "def"));
+    assert!(all.accepted("a.txt", &BEFORE.replace("one", "ONE")));
+    assert!(all.accepted("new.txt", "new\n") && !all.accepted("gone.txt", "old\n"));
+}
+
+/// Plugins can read the project that Ruvi keeps its own files in.
+#[test]
+fn a_project_that_holds_the_key_has_no_pull_requests() {
+    let mut rig = rig(GITHUB);
+    let continues = rig.first();
+    let inside = rig.dir.path().join("state/key");
+    fs::create_dir(rig.dir.path().join("state")).unwrap();
+    fs::copy(rig.key.path().join("state/key"), &inside).unwrap();
+    rig.ui.reviews.tickets = Tickets::new(inside);
+    let refused = rig.propose("agent", second(&continues)).unwrap_err();
+    assert_eq!(refused.code, PULL_REQUEST_REFUSED);
+}
+
+/// With Ruvi opened in a folder of the project, its files are still named and
+/// judged from the root, as they are on GitHub.
+#[test]
+fn files_are_named_from_the_root_of_the_project() {
+    let mut rig = rig(GITHUB);
+    let root = rig.dir.path().canonicalize().unwrap();
+    let folder = root.join(".github/workflows");
+    fs::create_dir_all(&folder).unwrap();
+    let session = rig.ui.reviews.store.get_mut(rig.review).unwrap();
+    session.root = root.join(".github");
+    session.files[0].path = folder.join("x.yml");
+    fs::rename(root.join("a.txt"), folder.join("x.yml")).unwrap();
+    let asked = rig.command(FINISH, "");
+    let ReviewCommand::ConfirmFinish { files, pull, .. } = asked else {
+        panic!("{asked:?}");
+    };
+    assert_eq!(pull.unwrap().files, [".github/workflows/x.yml"]);
+    assert_eq!(files[0].path, ".github/workflows/x.yml");
 }

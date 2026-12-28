@@ -1,22 +1,27 @@
-//! Sends accepted code to GitHub, on a branch of its own (decision 0078).
+//! Sends accepted code to GitHub, on a branch of its own (decision 0081).
 //!
-//! The project's repository is only read. The commit is made in a repository
-//! that lasts as long as the sending, borrows the project's objects and has
-//! nothing of its configuration: no hook, filter or program that the project
-//! names can run. The user's own configuration counts, so their key signs the
-//! commit and their login pushes it.
+//! The project's repository is only read, and none of its objects. The commit
+//! is made in a repository that lasts as long as the sending, gets what it
+//! needs from GitHub and has nothing of the project's configuration but the
+//! user's name: no hook, filter or program that the project names can run. The
+//! user's own configuration counts, so their key signs the commit and their
+//! login pushes it.
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+mod folder;
 mod git;
 mod join;
+mod project;
 mod settings;
 mod ticket;
 
-use git::{Scratch, is_ignored, project_git};
+pub use folder::discard_all;
+use git::Scratch;
+use project::{check_filters, is_ignored, project_git};
 use settings::Settings;
-pub use ticket::Tickets;
+pub use ticket::{Continued, Tickets};
 
 /// The remote that gets the branch.
 const REMOTE: &str = "origin";
@@ -35,8 +40,10 @@ pub const MAX_TITLE_CHARS: usize = 256;
 const MAX_NAMES: usize = 50;
 /// How long finding out where a change goes may take: the user waits for it.
 const FIND_LIMIT: Duration = Duration::from_secs(1);
-/// How long each step with the network may take, with a key to touch.
-const SEND_LIMIT: Duration = Duration::from_secs(120);
+/// How long reading what a sending needs of the project may take.
+const READ_LIMIT: Duration = Duration::from_secs(10);
+/// How long all of a sending may take, with a key to touch.
+const SEND_LIMIT: Duration = Duration::from_secs(180);
 /// Longest part of an owner's or repository's name.
 const MAX_REPOSITORY_CHARS: usize = 100;
 /// Longest address of a page; GitHub refuses much longer ones.
@@ -62,6 +69,10 @@ pub struct Destination {
     pub repository: String,
     /// The branch the pull request is for.
     pub base: String,
+    /// The repository that the project gets its code from, when it is another.
+    pub gets_from: Option<String>,
+    /// Who the project says that the user is.
+    pub identity: Option<String>,
 }
 
 /// One accepted file.
@@ -75,32 +86,29 @@ pub struct Change {
     pub after: Option<String>,
 }
 
-/// A pull request that gets more changes.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Continued {
-    pub branch: String,
-    /// The last commit that was sent there.
-    pub commit: String,
-}
-
 /// What was sent.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Sent {
     pub branch: String,
     pub commit: String,
+    /// The files that newer code there was joined into, by their path in the
+    /// repository. The review didn't show that code.
+    pub joined: Vec<String>,
 }
 
 impl Destination {
     /// Where the changes of the project in `folder` go. `None` when it has no
-    /// remote on GitHub.
+    /// remote on GitHub, or says that its files are somewhere else.
     #[must_use]
     pub fn find(folder: &Path) -> Option<Self> {
         let deadline = Instant::now() + FIND_LIMIT;
         let ask = |args: &[&str]| project_git(folder, args, deadline);
-        let root = PathBuf::from(ask(&["rev-parse", "--show-toplevel"])?);
+        let root = root_of(folder, deadline)?;
         // Where the user pushes, which can be written in another way.
         let address = ask(&["remote", "get-url", "--push", REMOTE])?;
         let repository = on_github(&address)?.to_owned();
+        let source = ask(&["remote", "get-url", REMOTE])?;
+        let gets_from = on_github(&source).filter(|source| *source != repository);
         let tracked = format!("refs/remotes/{REMOTE}/");
         let head = ask(&["symbolic-ref", "--quiet", &format!("{tracked}HEAD")]);
         let known = head.and_then(|head| head.strip_prefix(&tracked).map(str::to_owned));
@@ -111,8 +119,12 @@ impl Destination {
             };
             USUAL_BASES.into_iter().find(there).map(str::to_owned)
         })?;
-        Some(Self {
-            root: root.canonicalize().ok()?,
+        // It says why when the user sends.
+        let settings = Settings::read(&root, deadline).unwrap_or_default();
+        is_plain(&base).then(|| Self {
+            gets_from: gets_from.map(str::to_owned),
+            identity: settings.identity,
+            root,
             address,
             repository,
             base,
@@ -125,8 +137,17 @@ impl Destination {
         self.inside(path).is_ok()
     }
 
+    /// The folder of the whole project.
+    #[must_use]
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
     /// `path` from the project's root, as Git writes it.
-    fn inside(&self, path: &Path) -> Result<String, String> {
+    ///
+    /// # Errors
+    /// When it is not in the project.
+    pub fn inside(&self, path: &Path) -> Result<String, String> {
         let inside = path.strip_prefix(&self.root).ok().and_then(Path::to_str);
         inside
             .map(|inside| inside.replace(std::path::MAIN_SEPARATOR, "/"))
@@ -145,80 +166,99 @@ impl Destination {
         changes: &[Change],
         continued: Option<&Continued>,
     ) -> Result<Sent, String> {
+        let (settings, paths) = self.read_project(changes)?;
+        let paths: Vec<_> = paths.iter().map(String::as_str).collect();
         let deadline = Instant::now() + SEND_LIMIT;
+        let scratch = Scratch::new(&self.address, &settings, continued.is_some(), deadline)?;
+        let newest = scratch.fetch(&format!("refs/heads/{}", self.base))?;
+        let open = continued
+            .map(|earlier| self.still_open(&scratch, earlier, &newest))
+            .transpose()?
+            .flatten();
+        let start = open.as_ref().map_or(&newest, |(_, tip)| tip);
+        let there = scratch.entries(start, &paths)?;
+        scratch.start_from(start)?;
+        let mut joined = Vec::new();
+        for (change, &path) in changes.iter().zip(&paths) {
+            let added = scratch.add(there.get(path), path, change);
+            if added.map_err(|why| format!("{path} {why}"))? {
+                joined.push(path.to_owned());
+            }
+        }
+        let tree = scratch.tree(start)?;
+        // The changes can bring attributes too.
+        scratch.check_filters(&tree, &paths)?;
+        let commit = scratch.commit(start, &tree, title, settings.signs())?;
+        let (branch, was) = match open {
+            Some((branch, tip)) => (branch, tip),
+            None => (free_name(&scratch, title)?, String::new()),
+        };
+        scratch.push(&commit, &branch, &was)?;
+        Ok(Sent {
+            branch,
+            commit,
+            joined,
+        })
+    }
+
+    /// The settings that count, and the paths of `changes` for Git, when all
+    /// of them may leave.
+    fn read_project(&self, changes: &[Change]) -> Result<(Settings, Vec<String>), String> {
+        let deadline = Instant::now() + READ_LIMIT;
         let settings = Settings::read(&self.root, deadline)?;
+        if settings.identity != self.identity {
+            return Err("the project changed who commits since the question".to_owned());
+        }
         let mut paths = Vec::with_capacity(changes.len());
         for change in changes {
             let path = self.inside(&change.path)?;
-            let ignored = is_ignored(&self.root, &path, deadline);
+            let ignored = is_ignored(&self.root, &path, &settings, deadline);
             // As `git add` does: it is often where secrets are.
             if ignored.map_err(|why| format!("{path} {why}"))? {
                 return Err(format!("{path} is ignored by Git, so it stays here"));
             }
             paths.push(path);
         }
-        let scratch = Scratch::new(&self.root, &settings, continued.is_some())?;
-        let newest = scratch.fetch(&self.address, &format!("refs/heads/{}", self.base))?;
-        let open = continued
-            .map(|earlier| self.still_open(&scratch, earlier, &newest))
-            .transpose()?
-            .flatten();
-        let start = open.as_ref().map_or(&newest, |(_, tip)| tip);
-        scratch.start_from(start)?;
-        for (change, path) in changes.iter().zip(&paths) {
-            scratch
-                .add(start, path, change)
-                .map_err(|why| format!("{path} {why}"))?;
-        }
-        let commit = scratch.commit(start, title, settings.signs())?;
-        let (branch, was) = match open {
-            Some((branch, tip)) => (branch, tip),
-            None => (self.free_name(&scratch, title)?, String::new()),
-        };
-        scratch.push(&self.address, &commit, &branch, &was)?;
-        Ok(Sent { branch, commit })
+        let all: Vec<_> = paths.iter().map(String::as_str).collect();
+        check_filters(&self.root, &all, deadline)?;
+        Ok((settings, paths))
     }
 
     /// The branch of `earlier` and its newest commit. `None` when `newest`,
-    /// of the base branch, has its code: then a new one starts there.
+    /// of the base branch, has its code: then a new one starts there, whatever
+    /// has the old name now.
     fn still_open(
         &self,
         scratch: &Scratch,
         earlier: &Continued,
         newest: &str,
     ) -> Result<Option<(String, String)>, String> {
-        let Continued { branch, commit } = earlier;
-        // The plugin says which commit it was: nothing else may get to Git.
+        let Continued { branch, commit, .. } = earlier;
+        // Nothing but a commit may get to Git.
         if !commit.bytes().all(|byte| byte.is_ascii_hexdigit()) || commit.is_empty() {
             return Err("the last commit of the pull request is not known".to_owned());
         }
-        let there = scratch.branches(&self.address, branch)?.contains(branch);
-        if !there {
-            // GitHub keeps the commits of a pull request.
-            let tip = scratch.fetch(&self.address, commit).ok();
-            let merged = tip.is_some_and(|tip| scratch.has_all_of(newest, &tip) == Ok(true));
-            return merged.then_some(None).ok_or_else(|| {
-                let base = &self.base;
-                format!("the branch {branch} is gone, and its code is not in {base}")
-            });
+        let there = scratch.branches(branch)?.contains_key(branch);
+        let tip = there
+            .then(|| scratch.fetch(&format!("refs/heads/{branch}")))
+            .transpose()?;
+        let is_there = match &tip {
+            Some(tip) => scratch.is_in(commit, tip)?,
+            None => false,
+        };
+        // GitHub keeps the commits of a pull request.
+        let known = is_there || scratch.fetch(commit).is_ok();
+        if known && scratch.has_all_of(newest, commit)? {
+            return Ok(None);
         }
-        let tip = scratch.fetch(&self.address, &format!("refs/heads/{branch}"))?;
-        if !scratch.is_in(commit, &tip)? {
-            return Err(format!("somebody replaced the branch {branch}"));
+        match tip {
+            Some(tip) if is_there => Ok(Some((branch.clone(), tip))),
+            Some(_) => Err(format!("somebody replaced the branch {branch}")),
+            None => Err(format!(
+                "the branch {branch} is gone, and its code is not in {}",
+                self.base
+            )),
         }
-        let merged = scratch.has_all_of(newest, &tip)?;
-        Ok((!merged).then(|| (branch.clone(), tip)))
-    }
-
-    /// The first name after `title` that no branch of the remote has.
-    fn free_name(&self, scratch: &Scratch, title: &str) -> Result<String, String> {
-        let wanted = branch_for(title);
-        let taken = scratch.branches(&self.address, &format!("{wanted}*"))?;
-        let later = (2..=MAX_NAMES).map(|n| format!("{wanted}-{n}"));
-        std::iter::once(wanted.clone())
-            .chain(later)
-            .find(|name| !taken.contains(name))
-            .ok_or_else(|| format!("too many branches are named {wanted}"))
     }
 
     /// GitHub's page that creates the pull request of `branch`, filled in, or
@@ -251,6 +291,38 @@ impl Destination {
         }
         page + &end
     }
+}
+
+/// The root of the project that `folder` is in, without links. `None` when its
+/// configuration puts the files anywhere but beside its repository: the paths
+/// in the commit would not be those that the user knows.
+fn root_of(folder: &Path, deadline: Instant) -> Option<PathBuf> {
+    let git_dir = |dir: &Path| project_git(dir, &["rev-parse", "--absolute-git-dir"], deadline);
+    let root = PathBuf::from(project_git(
+        folder,
+        &["rev-parse", "--show-toplevel"],
+        deadline,
+    )?);
+    let root = root.canonicalize().ok()?;
+    let same = root == folder.canonicalize().ok()? || git_dir(&root)? == git_dir(folder)?;
+    same.then_some(root)
+}
+
+/// The first name after `title` that no branch of the remote has.
+fn free_name(scratch: &Scratch, title: &str) -> Result<String, String> {
+    let wanted = branch_for(title);
+    let taken = scratch.branches(&format!("{wanted}*"))?;
+    let later = (2..=MAX_NAMES).map(|n| format!("{wanted}-{n}"));
+    std::iter::once(wanted.clone())
+        .chain(later)
+        .find(|name| !taken.contains_key(name))
+        .ok_or_else(|| format!("too many branches are named {wanted}"))
+}
+
+/// Whether the name of a branch reads as it is.
+fn is_plain(branch: &str) -> bool {
+    let plain = |c: char| c.is_ascii_alphanumeric() || "-_./".contains(c);
+    branch.chars().all(plain)
 }
 
 /// `owner/name` of the repository at `address`, when it is on GitHub.

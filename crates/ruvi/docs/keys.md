@@ -214,7 +214,7 @@ Changes that the plugin's map doesn't explain are in the group `Not on the map`,
 
 ### Sending a review to GitHub (`review-pull-request`)
 
-When the project's `origin` is on GitHub, finishing a review offers to open a pull request with what you accepted. The question shows the title, the new branch, the repository and the files:
+When the project's `origin` is on GitHub, finishing a review offers to open a pull request with what you accepted. The question shows the repository, the new branch, every file and the title:
 
 - `y` — Send it: Ruvi makes the branch (`ruvi/<title>`), the commit and the push, and opens GitHub's page with the pull request filled in. Create it there
 - `e` — Change its title first (`:reviewtitle`)
@@ -223,18 +223,26 @@ When the project's `origin` is on GitHub, finishing a review offers to open a pu
 
 **Your files and your branch stay as they are.** The code is in the pull request, and `git pull` brings it after the merge. The commit starts from the newest code of the default branch and holds only what you accepted.
 
-The commit is signed when your Git signs (`commit.gpgsign`), and the push uses your own login. Ruvi asks for no password, so unlock your SSH key first with `ssh-add`. The project's own Git hooks don't run.
+The code leaves with the push, before the pull request exists. If the repository runs checks on every push, they run it then.
+
+The commit is signed when your Git signs (`commit.gpgsign`), and the push uses your own login. When the project sets your name or address (`user.name`, `user.email`), the question shows them. Ruvi asks for no password, so unlock your SSH key first with `ssh-add`. The project's own Git hooks don't run.
 
 **A later review of the same chat** can go to the same pull request, when its plugin supports it. The question then says `Adds to:` with the branch, and shows only what is new. If that pull request was merged, a new one starts. Such a review can't be written to your files, because they don't have the first part.
 
-The plugin can write the title and the description. Read them on GitHub's page before you create the pull request. A very long description is cut there.
+The plugin can write the title and the description. Read them on GitHub's page before you create the pull request. A very long description is cut there. When newer code on GitHub was in a file that you reviewed, Ruvi joins your change to it, and the message names the file: read it again on GitHub.
 
 If something fails, nothing is sent, the message says why, and the review stays open to try again. That happens when:
 
 - the change doesn't fit on the newest code, such as two reviews of the same lines
 - the branch of the pull request was deleted or replaced before it was merged
 - a file is only on your own branch, or Git ignores it
-- the project's own Git configuration names a program for signing or for the login: move that setting to yours with `git config --global`
+- a file goes through a Git filter, such as Git LFS or one that encrypts: commit it yourself
+- the project's own Git configuration chooses the key or a program for signing, or one for the login: move that setting to yours with `git config --global`
+- it takes more than three minutes
+
+If the connection ends during the push, the message says that the code may have arrived, and names the branch to look for.
+
+Ruvi offers no pull request when its own files are in the project, as when you open your home folder, because plugins could read them there.
 
 `review_pull_request = false` turns this off (`:help options`). `browser` is the command that opens the page.
 

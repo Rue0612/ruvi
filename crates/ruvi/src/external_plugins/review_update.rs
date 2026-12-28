@@ -30,18 +30,19 @@ impl PluginReviews {
         if params.changes.is_empty() && plan.is_none() {
             return Err(invalid("review/update requires at least one file change"));
         }
-        self.check_plan(plugin, allowed_roots, plan)?;
+        let id = params.review.0;
+        let unknown = || invalid(format!("no review {id} owned by plugin `{plugin}`"));
+        let mut sessions = self.store.sessions().iter();
+        if !sessions.any(|s| s.id == id && s.plugin == plugin) {
+            return Err(unknown());
+        }
+        let plan = plan.or(self.plans.get(&id)).cloned();
+        let earlier = self.earlier(plugin, allowed_roots, plan.as_ref())?;
         // The user's last edits count too.
         let _ = self.sync(editor);
-        let id = params.review.0;
-        let session = self
-            .store
-            .get_mut(id)
-            .filter(|s| s.plugin == plugin)
-            .ok_or_else(|| invalid(format!("no review {id} owned by plugin `{plugin}`")))?;
-        let plan = plan.or(self.plans.get(&id)).cloned();
+        let session = self.store.get_mut(id).ok_or_else(unknown)?;
         if params.changes.is_empty() {
-            check_bases(&session.files, plan.as_ref())?;
+            check_bases(&session.files, earlier.as_ref())?;
             // A question on screen may show what it was.
             session.revision += 1;
             self.plan(id, plan.as_ref());
@@ -64,7 +65,7 @@ impl PluginReviews {
             files.push(file);
         }
         files.append(&mut fresh);
-        check_bases(&files, plan.as_ref())?;
+        check_bases(&files, earlier.as_ref())?;
         session.files = files;
         session.revision += 1;
         if params.description.is_some() {

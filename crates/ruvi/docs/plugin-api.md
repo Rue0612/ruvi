@@ -607,8 +607,8 @@ In a project on GitHub, the user can send what they accepted as a pull request (
 - **All of it is optional.** `offer: false` never offers one, so the accepted code always goes to the user's files. Without `title` it is the review's, and the user can change it.
 - **`body`:** parts in Markdown, with an empty line between them. A part whose `target` meets no accepted change is left out.
 - **In `review/update`** it replaces what was said before, and `changes` can then be left out: files and answers stay.
-- **`continues`:** adds this review to an earlier pull request. Send back the `branch`, `commit` and `ticket` of its `review/resolved`; a ticket works only for the plugin, repository and branch it was made for. Ruvi may still start a new branch, when that one was merged: keep what the next `review/resolved` says.
-- **`base` of a change:** the user's files don't have the earlier code, so give the text the change starts from: the `text` of the last `review/resolved` for that file, as `"base": { "text": "…" }`. `"base": {}` means that there is no such file. It goes only by `path`, only with `continues`, and `edits` count in it. The review shows only what is new, and can't be written to the user's files.
+- **`continues`:** adds this review to an earlier pull request. Send back the `branch`, `commit` and `ticket` of its last `review/resolved`. A ticket works only for the plugin, repository, branch and commit it was made for, and holds which text of each file was accepted, in all the reviews of the pull request. It grows with the number of files. Ruvi may still start a new branch, when that one was merged: keep what the next `review/resolved` says.
+- **`base` of a change:** the user's files don't have the earlier code, so give the text the change starts from: the `text` of the last `review/resolved` for that file, as `"base": { "text": "…" }`. Any other text is refused with `-32012`. `"base": {}` means that there is no such file. It goes only by `path`, only with `continues`, and `edits` count in it. The review shows only what is new, and can't be written to the user's files.
 
 ### Editor access
 

@@ -446,3 +446,18 @@ fn blanks_and_unseen_characters_do_not_make_rows() {
         "{text}"
     );
 }
+
+#[test]
+fn a_list_has_no_empty_rows_and_every_row_of_it_is_indented() {
+    let mut d = dialog();
+    let long = "x".repeat(70);
+    d.body = vec!["2 files:".into(), long, "b.rs".into(), "The end.".into()];
+    let mut grid = CellGrid::new(100, 30);
+    render_dialog(&d.with_list(1..3), &mut grid, &UiTheme::default());
+    let text = screen(&grid);
+    let first = text.iter().position(|l| l.contains("2 files:")).unwrap();
+    let row = |n: usize| text[first + n].split('│').nth(1).unwrap().trim_end();
+    assert_eq!(row(1), format!("   {}", "x".repeat(62)));
+    assert_eq!(row(2), format!("   {}", "x".repeat(8)));
+    assert_eq!((row(3), row(4), row(5)), ("   b.rs", "", " The end."));
+}

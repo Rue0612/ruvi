@@ -246,11 +246,17 @@ fn main() {
             1
         }
     };
-    ruvi_core::timed::end_all();
+    leave_nothing();
 
     if code != 0 {
         std::process::exit(code);
     }
+}
+
+/// Ends the programs that still run, and deletes what they worked on.
+fn leave_nothing() {
+    ruvi_core::timed::end_all();
+    ruvi_core::pull_request::discard_all();
 }
 
 struct RuntimeServices {

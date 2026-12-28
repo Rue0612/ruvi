@@ -1,5 +1,5 @@
 //! Accepted code that goes to a pull request instead of the user's files
-//! (decision 0078): what is sent, what the question about it needs, and the
+//! (decision 0081): what is sent, what the question about it needs, and the
 //! end of a review that was sent.
 
 use std::path::Path;
@@ -34,7 +34,7 @@ const NEEDS_TITLE: &str = "A pull request needs a title: type it after the comma
 pub(crate) struct PullRequest {
     pub(crate) to: Destination,
     pub(crate) title: String,
-    /// The accepted files, from the project's root.
+    /// The accepted files, from the project's root, as Git writes them.
     pub(crate) files: Vec<String>,
     /// Its description, in Markdown.
     pub(crate) body: String,
@@ -124,21 +124,15 @@ fn pull_of(
     if !accepted(session).all(sendable) {
         return None;
     }
-    let name = |file: &ReviewFile| {
-        let inside = file.path.strip_prefix(&session.root);
-        inside.unwrap_or(&file.path).display().to_string()
-    };
-    let files: Vec<_> = accepted(session).map(name).collect();
+    let name = |file: &ReviewFile| to.inside(&file.path).ok();
+    let files: Vec<_> = accepted(session).filter_map(name).collect();
     let title = title.or(plan.title.as_ref()).unwrap_or(&session.title);
     let title = one_line(title);
     Some(PullRequest {
         title: title.or_else(|| one_line(&format!("Update {}", files.first()?)))?,
         files,
         body: body_of(session, &plan.body),
-        continued: plan.continues.as_ref().map(|earlier| Continued {
-            branch: earlier.branch.clone(),
-            commit: earlier.commit.clone(),
-        }),
+        continued: None,
         waiting: session.files.iter().map(|file| file.hunk_counts().2).sum(),
         to,
     })
@@ -208,50 +202,88 @@ impl PluginReviews {
         }
     }
 
-    /// Whether Ruvi made the branch of `earlier` for `plugin`, in the
-    /// repository of `to`.
-    fn made(&self, plugin: &str, to: &Destination, earlier: &ReviewContinues) -> bool {
-        let ReviewContinues { branch, ticket, .. } = earlier;
-        is_own_branch(branch) && self.tickets.check(ticket, plugin, &to.repository, branch)
+    /// What Ruvi sent to the pull request `earlier` for `plugin`. `None` when
+    /// it didn't, or not last.
+    fn sent(&self, plugin: &str, earlier: &ReviewContinues) -> Option<Continued> {
+        let sent = self.tickets.open(plugin, &earlier.ticket)?;
+        let same = sent.branch == earlier.branch && sent.commit == earlier.commit;
+        (same && is_own_branch(&sent.branch)).then_some(sent)
     }
 
-    /// Checks the pull request that `plugin` plans for a review in `roots`.
+    /// The pull request that `plugin` continues with a review in `roots`.
     ///
     /// # Errors
     /// `PULL_REQUEST_REFUSED` when it continues one that it can't.
-    pub(super) fn check_plan(
+    pub(super) fn earlier(
         &self,
         plugin: &str,
         roots: &[Root],
         plan: Option<&ReviewPullRequestPlan>,
-    ) -> Result<(), ResponseError> {
-        let Some(earlier) = plan.and_then(|plan| plan.continues.as_ref()) else {
-            return Ok(());
+    ) -> Result<Option<Earlier>, ResponseError> {
+        let planned = plan.filter(|plan| plan.offer);
+        let Some(earlier) = planned.and_then(|plan| plan.continues.as_ref()) else {
+            return Ok(None);
         };
         let refused = |why: &str| Err(ResponseError::new(PULL_REQUEST_REFUSED, why));
         if !self.pull_requests {
             return refused("the user turned pull requests off");
         }
+        // Before Git runs: a plugin can ask this as often as it likes.
+        let Some(sent) = self.sent(plugin, earlier) else {
+            return refused("Ruvi didn't send this commit for this plugin");
+        };
         let project = roots.first().map(Root::real);
         match project.and_then(Destination::find) {
-            None => refused("the project has no place on GitHub"),
-            Some(to) if self.made(plugin, &to, earlier) => Ok(()),
-            Some(_) => refused("Ruvi didn't make this branch for this plugin"),
+            Some(to) if self.serves(&to) && to.repository == sent.repository => {
+                Ok(Some(Earlier { to, sent }))
+            }
+            _ => refused("the project is not where the pull request is"),
         }
+    }
+
+    /// Whether reviews of the project of `to` may become pull requests: not
+    /// where plugins can read what Ruvi makes its tickets with.
+    fn serves(&self, to: &Destination) -> bool {
+        self.pull_requests && !self.tickets.key_is_in(to.root())
     }
 }
 
+/// The pull request that a review continues.
+#[derive(Debug)]
+pub(super) struct Earlier {
+    to: Destination,
+    sent: Continued,
+}
+
+/// Whether each text that `files` were given is what the user accepted last
+/// in `sent`.
+fn starts_from(files: &[ReviewFile], to: &Destination, sent: &Continued) -> bool {
+    let mut given = files.iter().filter(|file| file.given_base);
+    given.all(|file| {
+        let path = to.inside(&file.path);
+        path.is_ok_and(|path| sent.accepted(&path, &file.before_text()))
+    })
+}
+
 /// Checks that only a review that continues a pull request has `files` that
-/// start from one.
+/// start from one, and from what the user accepted there.
+///
+/// # Errors
+/// `PULL_REQUEST_REFUSED` when it is another text.
 pub(super) fn check_bases(
     files: &[ReviewFile],
-    plan: Option<&ReviewPullRequestPlan>,
+    earlier: Option<&Earlier>,
 ) -> Result<(), ResponseError> {
-    let continues = plan.is_some_and(|plan| plan.offer && plan.continues.is_some());
-    if !continues && files.iter().any(|file| file.given_base) {
-        return Err(invalid("`base` needs a `pullRequest` that `continues`"));
+    match earlier {
+        None if files.iter().any(|file| file.given_base) => {
+            Err(invalid("`base` needs a `pullRequest` that `continues`"))
+        }
+        Some(Earlier { to, sent }) if !starts_from(files, to, sent) => Err(ResponseError::new(
+            PULL_REQUEST_REFUSED,
+            "a `base` is not the text that was accepted last",
+        )),
+        _ => Ok(()),
     }
-    Ok(())
 }
 
 impl PluginUi {
@@ -276,10 +308,20 @@ impl PluginUi {
         if !planned.offer {
             return None;
         }
-        let pull = pull_of(session, self.reviews.titles.get(&id), &planned)?;
-        // The project can have another `origin` by now.
-        let made = |earlier| self.reviews.made(&session.plugin, &pull.to, earlier);
-        planned.continues.as_ref().is_none_or(made).then_some(pull)
+        let mut pull = pull_of(session, self.reviews.titles.get(&id), &planned)?;
+        if !self.reviews.serves(&pull.to) {
+            return None;
+        }
+        if let Some(earlier) = &planned.continues {
+            let sent = self.reviews.sent(&session.plugin, earlier)?;
+            // The project can have another `origin` by now.
+            let same = sent.repository == pull.to.repository;
+            if !same || !starts_from(&session.files, &pull.to, &sent) {
+                return None;
+            }
+            pull.continued = Some(sent);
+        }
+        Some(pull)
     }
 
     /// `:reviewtitle {title}`: what the pull request of `review` is called.
@@ -340,14 +382,27 @@ impl PluginUi {
             return;
         }
         self.reviews.close_view(editor, end.review);
-        let repository = &end.pull.to.repository;
-        let tickets = &self.reviews.tickets;
-        let ticket = tickets.issue(&resolved.plugin, repository, &sent.branch);
+        let to = &end.pull.to;
+        let (repository, branch) = (to.repository.clone(), sent.branch.clone());
+        let mut all = match end.pull.continued.clone() {
+            // What was accepted before still is.
+            Some(earlier) => earlier.moved(branch, sent.commit.clone()),
+            None => Continued::new(repository, branch, sent.commit.clone()),
+        };
+        for file in &resolved.params.applied {
+            let path = file.path.as_deref().map(Path::new);
+            if (file.deleted || file.text.is_some())
+                && let Some(Ok(path)) = path.map(|path| to.inside(path))
+            {
+                all.accept(path, file.text.as_deref());
+            }
+        }
+        let ticket = self.reviews.tickets.issue(&resolved.plugin, &all);
         resolved.params.pull_request = Some(ReviewPullRequest {
-            repository: end.pull.to.repository.clone(),
-            base: end.pull.to.base.clone(),
-            branch: sent.branch.clone(),
-            commit: sent.commit.clone(),
+            repository: all.repository,
+            base: to.base.clone(),
+            branch: all.branch,
+            commit: all.commit,
             // Without one the next review starts a pull request of its own.
             ticket: ticket.unwrap_or_default(),
         });

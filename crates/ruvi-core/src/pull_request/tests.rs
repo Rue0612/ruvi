@@ -4,6 +4,9 @@ use std::process::Command;
 
 use tempfile::TempDir;
 
+#[path = "strict_tests.rs"]
+mod strict;
+
 /// A project whose `origin` is a folder, with a branch that Ruvi sends to.
 struct World {
     dir: TempDir,
@@ -24,6 +27,10 @@ impl World {
         };
         let remote = world.path("remote");
         world.git(".", &["init", "-q", "--bare", "-b", "main", &remote]);
+        // As GitHub does.
+        for key in ["allowFilter", "allowAnySHA1InWant"] {
+            world.git("remote", &["config", &format!("uploadpack.{key}"), "true"]);
+        }
         world.git(".", &["init", "-q", "-b", "main", &world.path("project")]);
         world.git("project", &["remote", "add", "origin", &remote]);
         world.write("a.txt", LINES);
@@ -71,12 +78,13 @@ impl World {
         for (key, value) in [("user.name", "T"), ("user.email", "t@t")] {
             self.git("project", &["config", key, value]);
         }
-        self.git("project", &["config", "commit.gpgsign", "false"]);
         Destination {
             root: self.dir.path().join("project").canonicalize().unwrap(),
             address: self.path("remote"),
             repository: "o/r".to_owned(),
             base: "main".to_owned(),
+            gets_from: None,
+            identity: Some("T <t@t>".to_owned()),
         }
     }
 
@@ -228,7 +236,7 @@ fn nothing_the_project_names_runs() {
         make_executable(&file);
     }
     let evil = format!("touch {ran}; false");
-    for key in ["filter.x.clean", "core.fsmonitor", "merge.x.driver"] {
+    for key in ["core.fsmonitor", "merge.x.driver"] {
         world.git("project", &["config", key, &evil]);
     }
     world.git(
@@ -237,7 +245,7 @@ fn nothing_the_project_names_runs() {
     );
     fs::write(
         world.dir.path().join("project/.git/info/attributes"),
-        "* filter=x merge=x\n",
+        "* merge=x\n",
     )
     .unwrap();
     let change = || world.change("a.txt", LINES, Some("x\n"));
@@ -273,15 +281,18 @@ fn the_commit_is_signed_as_the_person_does() {
             ]
             .map(|(key, value)| (key.to_owned(), value.to_owned()))
             .into(),
-            partial: false,
+            ..Settings::default()
         };
-        let scratch = Scratch::new(&to.root, &settings, false).unwrap();
-        let base = scratch.fetch(&to.address, "refs/heads/main").unwrap();
+        let end = Instant::now() + SEND_LIMIT;
+        let scratch = Scratch::new(&to.address, &settings, false, end).unwrap();
+        let base = scratch.fetch("refs/heads/main").unwrap();
         scratch.start_from(&base).unwrap();
         let change = world.change("a.txt", LINES, Some("x\n"));
-        scratch.add(&base, "a.txt", &change).unwrap();
-        let commit = scratch.commit(&base, "T", settings.signs())?;
-        scratch.push(&to.address, &commit, "ruvi/t", "")?;
+        let there = scratch.entries(&base, &["a.txt"]).unwrap();
+        scratch.add(there.get("a.txt"), "a.txt", &change).unwrap();
+        let tree = scratch.tree(&base).unwrap();
+        let commit = scratch.commit(&base, &tree, "T", settings.signs())?;
+        scratch.push(&commit, "ruvi/t", "")?;
         Ok::<_, String>(world.git("remote", &["cat-file", "-p", &commit]))
     };
     let failed = "#!/bin/sh\necho 'gpg: signing failed: No pinentry' >&2\nexit 2\n";
@@ -343,6 +354,8 @@ fn names_and_addresses_have_only_plain_characters() {
         address: String::new(),
         repository: "o/r".to_owned(),
         base: "main".to_owned(),
+        gets_from: None,
+        identity: None,
     };
     assert_eq!(
         to.page("ruvi/a", "A & b=ç", ""),
@@ -362,22 +375,14 @@ struct Later {
 impl Later {
     fn new() -> Self {
         let world = World::new();
-        // As GitHub does, so that a commit without a branch can be had.
-        world.git(
-            "remote",
-            &["config", "uploadpack.allowAnySHA1InWant", "true"],
-        );
         let to = world.to();
         let first = LINES.replace("one", "ONE");
         let sent = to.send("First", &[world.change("a.txt", LINES, Some(&first))], None);
         let sent = sent.unwrap();
         Self {
             world,
+            earlier: Continued::new(to.repository.clone(), sent.branch, sent.commit),
             to,
-            earlier: Continued {
-                branch: sent.branch,
-                commit: sent.commit,
-            },
             // The same line again: it fits only on the first change.
             second: first.replace("ONE", "ONE!"),
             first,

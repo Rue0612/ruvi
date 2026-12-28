@@ -3,46 +3,48 @@
 use std::path::Path;
 use std::time::Instant;
 
-use super::git::project_git;
+use super::project::project_git;
 
-/// Who the user is, and whether they sign. A project may say it.
-const IDENTITY: [&str; 5] = [
-    "commit.gpgsign",
-    "gpg.format",
-    "user.email",
-    "user.name",
-    "user.signingkey",
-];
+/// Who the user is. A project may say it, and the question shows it then.
+const NAME: &str = "user.name";
+const EMAIL: &str = "user.email";
 const SIGN: &str = "commit.gpgsign";
-/// Settings of a repository that has not all of its objects.
-const PARTIAL: [&str; 2] = ["extensions.partialclone", ".promisor"];
+/// The user's own list of files that stay out of every commit.
+const IGNORES: &str = "core.excludesfile";
 /// What Git calls the configuration of one repository.
 const OF_THE_PROJECT: [&str; 2] = ["local", "worktree"];
 
-/// Whether `key` names a program that a commit or a push runs.
-fn names_program(key: &str) -> bool {
-    key == "core.sshcommand"
-        || key == "core.askpass"
+/// Whether `key` chooses what signs a commit, or names a program that a
+/// commit or a push runs. Only the user may say it.
+fn is_the_users(key: &str) -> bool {
+    [SIGN, "user.signingkey", "core.sshcommand", "core.askpass"].contains(&key)
         || key.starts_with("credential.")
-        || (key.starts_with("gpg.") && key != "gpg.format")
+        || key.starts_with("gpg.")
 }
 
 /// Settings read in the project, for a repository without any.
 #[derive(Debug, Default)]
 pub(super) struct Settings {
     pub(super) pairs: Vec<(String, String)>,
-    /// Whether the project has only a part of its objects.
-    pub(super) partial: bool,
+    /// The name and address that the project gives to the user's commits.
+    pub(super) identity: Option<String>,
+    /// The user's own [`IGNORES`], when the project puts another in its place.
+    pub(super) hidden_ignores: Option<String>,
 }
 
 impl Settings {
     /// Reads what counts in the project at `root`.
     ///
     /// # Errors
-    /// When the project's own configuration names a program: Ruvi doesn't run
-    /// it, and without it the push could use another login.
+    /// When the project's own configuration chooses a program or the key that
+    /// signs: Ruvi doesn't follow it, and without it the commit or the push
+    /// could be another one than the user expects.
     pub(super) fn read(root: &Path, deadline: Instant) -> Result<Self, String> {
-        let args = ["config", "--list", "--show-scope", "-z"];
+        let mut args = vec!["config", "--list", "--show-scope", "-z"];
+        if cfg!(test) {
+            // Not those of whoever runs the tests.
+            args.extend(["--local", "--includes"]);
+        }
         let listed =
             project_git(root, &args, deadline).ok_or("Git's configuration can't be read")?;
         Self::parse(&listed)
@@ -52,48 +54,82 @@ impl Settings {
     /// own, each ended by a NUL.
     fn parse(listed: &str) -> Result<Self, String> {
         let mut settings = Self::default();
+        let (mut named, mut ignores, mut hidden) = (false, None, false);
         let mut fields = listed.split('\0');
         while let (Some(scope), Some(entry)) = (fields.next(), fields.next()) {
             // Git takes a key without a value for a yes.
             let (key, value) = entry.split_once('\n').unwrap_or((entry, "true"));
             let project = OF_THE_PROJECT.contains(&scope);
-            if names_program(key) {
+            if is_the_users(key) {
                 if project {
                     return Err(format!(
-                        "this project's Git configuration sets `{key}`, which Ruvi doesn't run: \
-                         move it to your own (`git config --global`)"
+                        "this project's Git configuration sets `{key}`, which Ruvi takes only \
+                         from your own: move it there (`git config --global`)"
                     ));
                 }
-            } else if PARTIAL.iter().any(|end| key.ends_with(end)) {
-                settings.partial = true;
+            } else if key == IGNORES {
+                if project {
+                    hidden = true;
+                } else {
+                    ignores = Some(value.to_owned());
+                }
                 continue;
-            } else if !IDENTITY.contains(&key) {
+            } else if [NAME, EMAIL].contains(&key) {
+                named |= project;
+            } else {
                 continue;
             }
             settings.pairs.push((key.to_owned(), value.to_owned()));
         }
+        if named {
+            let (name, email) = (settings.last(NAME), settings.last(EMAIL));
+            settings.identity = Some(format!(
+                "{} <{}>",
+                name.unwrap_or_default(),
+                email.unwrap_or_default()
+            ));
+        }
+        settings.hidden_ignores = hidden.then(|| ignores.unwrap_or_else(usual_ignores));
         Ok(settings)
+    }
+
+    /// The value of `key` that counts.
+    fn last(&self, key: &str) -> Option<&str> {
+        let mut found = self.pairs.iter().rev();
+        found
+            .find(|(name, _)| name == key)
+            .map(|(_, value)| value.as_str())
     }
 
     /// Whether the user signs their commits.
     pub(super) fn signs(&self) -> bool {
-        let last = self.pairs.iter().rev().find(|(key, _)| key == SIGN);
-        last.is_some_and(|(_, value)| {
+        self.last(SIGN).is_some_and(|value| {
             let value = value.to_ascii_lowercase();
             !matches!(value.as_str(), "" | "false" | "no" | "off" | "0")
         })
     }
+}
 
-    /// The settings as Git takes them from its environment, where other users
-    /// of the computer can't read them.
-    pub(super) fn env(&self) -> Vec<(String, String)> {
-        let mut env = vec![("GIT_CONFIG_COUNT".to_owned(), self.pairs.len().to_string())];
-        for (n, (key, value)) in self.pairs.iter().enumerate() {
-            env.push((format!("GIT_CONFIG_KEY_{n}"), key.clone()));
-            env.push((format!("GIT_CONFIG_VALUE_{n}"), value.clone()));
-        }
-        env
+/// Where Git looks for the user's list when they name none.
+fn usual_ignores() -> String {
+    std::env::var("XDG_CONFIG_HOME")
+        .ok()
+        .filter(|dir| !dir.is_empty())
+        .map_or_else(
+            || "~/.config/git/ignore".to_owned(),
+            |dir| format!("{dir}/git/ignore"),
+        )
+}
+
+/// `pairs` as Git takes them from its environment, where other users of the
+/// computer can't read them.
+pub(super) fn env(pairs: &[(String, String)]) -> Vec<(String, String)> {
+    let mut env = vec![("GIT_CONFIG_COUNT".to_owned(), pairs.len().to_string())];
+    for (n, (key, value)) in pairs.iter().enumerate() {
+        env.push((format!("GIT_CONFIG_KEY_{n}"), key.clone()));
+        env.push((format!("GIT_CONFIG_VALUE_{n}"), value.clone()));
     }
+    env
 }
 
 #[cfg(test)]
@@ -109,6 +145,9 @@ mod tests {
         let keys: Vec<_> = settings.pairs.iter().map(|(key, _)| key.as_str()).collect();
         assert_eq!(keys, ["core.sshcommand", "user.email", "commit.gpgsign"]);
         for key in [
+            "commit.gpgsign",
+            "user.signingkey",
+            "gpg.format",
             "core.sshcommand",
             "core.askpass",
             "credential.helper",
@@ -125,8 +164,14 @@ mod tests {
     }
 
     #[test]
-    fn a_project_can_turn_signing_off() {
-        let listed = "global\0commit.gpgsign\ntrue\0local\0commit.gpgsign\nfalse\0";
-        assert!(!Settings::parse(listed).unwrap().signs());
+    fn what_the_project_says_of_the_user_is_told() {
+        let mine = "global\0user.name\nMe\0global\0user.email\nme@here\0\
+                    global\0core.excludesfile\n~/mine\0";
+        let settings = Settings::parse(mine).unwrap();
+        assert_eq!((settings.identity, settings.hidden_ignores), (None, None));
+        let theirs = format!("{mine}local\0user.email\nme@work\0local\0core.excludesfile\n/x\0");
+        let settings = Settings::parse(&theirs).unwrap();
+        assert_eq!(settings.identity.as_deref(), Some("Me <me@work>"));
+        assert_eq!(settings.hidden_ignores.as_deref(), Some("~/mine"));
     }
 }

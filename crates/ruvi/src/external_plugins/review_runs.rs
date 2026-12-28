@@ -70,8 +70,8 @@ pub(crate) struct RunningFile {
 }
 
 /// The files of `session` with an accepted change that can run on their
-/// own.
-pub(crate) fn running_files(session: &ReviewSession) -> Vec<RunningFile> {
+/// own, in the project at `root`, which can be above the review's folder.
+pub(crate) fn running_files(session: &ReviewSession, root: &Path) -> Vec<RunningFile> {
     // A deleted file runs no more.
     let accepted = |file: &&ReviewFile| {
         !file.deletes()
@@ -80,13 +80,13 @@ pub(crate) fn running_files(session: &ReviewSession) -> Vec<RunningFile> {
                 .iter()
                 .any(|h| h.decision == HunkDecision::Accepted)
     };
-    let mut manifests = Manifests::new(session);
+    let mut manifests = Manifests::new(session, root);
     session
         .files
         .iter()
         .filter(accepted)
         .filter_map(|file| {
-            let inside = file.path.strip_prefix(&session.root).unwrap_or(&file.path);
+            let inside = file.path.strip_prefix(root).unwrap_or(&file.path);
             let when = when_by_path(inside)
                 .or_else(|| manifests.build_runs(&file.path).then_some(BUILD_CODE))?;
             Some(RunningFile {
@@ -118,14 +118,16 @@ fn when_by_path(path: &Path) -> Option<&'static str> {
 /// The manifests around the reviewed files, as they will be once applied.
 struct Manifests<'a> {
     session: &'a ReviewSession,
+    root: &'a Path,
     /// By folder; `None` where there is no manifest that can be read.
     read: BTreeMap<PathBuf, Option<Table>>,
 }
 
 impl<'a> Manifests<'a> {
-    const fn new(session: &'a ReviewSession) -> Self {
+    const fn new(session: &'a ReviewSession, root: &'a Path) -> Self {
         Self {
             session,
+            root,
             read: BTreeMap::new(),
         }
     }
@@ -133,9 +135,9 @@ impl<'a> Manifests<'a> {
     /// Whether cargo runs `path` while it builds: it is a build script the
     /// manifest names, or a source of a procedural macro.
     fn build_runs(&mut self, path: &Path) -> bool {
-        let root = self.session.root.clone();
+        let root = self.root;
         let folders = path.ancestors().skip(1);
-        for folder in folders.take_while(|folder| folder.starts_with(&root)) {
+        for folder in folders.take_while(|folder| folder.starts_with(root)) {
             let Some(manifest) = self.in_folder(folder) else {
                 continue;
             };

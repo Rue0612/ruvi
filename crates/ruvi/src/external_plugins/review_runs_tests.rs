@@ -25,7 +25,10 @@ fn review(root: &Path, files: &[(&str, &str, bool)]) -> ReviewSession {
 }
 
 fn paths(session: &ReviewSession) -> Vec<String> {
-    running_files(session).into_iter().map(|f| f.path).collect()
+    running_files(session, &session.root)
+        .into_iter()
+        .map(|f| f.path)
+        .collect()
 }
 
 #[test]
@@ -64,7 +67,7 @@ fn only_accepted_files_inside_the_project_are_named() {
         ],
     );
     assert_eq!(
-        running_files(&session),
+        running_files(&session, &session.root),
         [RunningFile {
             path: "build.rs".to_owned(),
             when: BUILD_CODE,

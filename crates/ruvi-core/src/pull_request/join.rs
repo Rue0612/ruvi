@@ -8,6 +8,8 @@ pub(super) enum Outcome {
     /// It holds the change already.
     Same,
     Text(String),
+    /// The change with other code that its review didn't show.
+    Joined(String),
     Delete,
 }
 
@@ -45,17 +47,18 @@ pub(super) fn join(
         (None, Some(_)) => Err("is not there yet: commit and merge it first".to_owned()),
         (Some(text), Some(after)) if text == after => Ok(Outcome::Same),
         (Some(text), Some(after)) => {
-            let joined = if text == before {
-                Some(after.to_owned())
-            } else {
-                merge(text, before, after)?
+            let ends = |text: String| {
+                if crlf {
+                    text.replace('\n', "\r\n")
+                } else {
+                    text
+                }
             };
-            let joined = joined.ok_or(OTHER_CODE)?;
-            Ok(Outcome::Text(if crlf {
-                joined.replace('\n', "\r\n")
-            } else {
-                joined
-            }))
+            if text == before {
+                return Ok(Outcome::Text(ends(after.to_owned())));
+            }
+            let joined = merge(text, before, after)?.ok_or(OTHER_CODE)?;
+            Ok(Outcome::Joined(ends(joined)))
         }
     }
 }

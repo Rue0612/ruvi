@@ -53,13 +53,25 @@ pub(crate) fn run_until(
     most: u64,
     deadline: Instant,
 ) -> io::Result<(ExitStatus, Vec<u8>)> {
-    run_with_errors(command, Stdio::null(), most, deadline)
+    run(command, Stdio::null(), None, most, deadline)
 }
 
-/// As [`run_until`]; `errors` gets what it writes to its standard error.
-pub(crate) fn run_with_errors(
+/// As [`run_until`]; `errors` gets what it writes to its standard error, and
+/// no file that it writes may have more than `largest` bytes.
+pub(crate) fn run_with_files(
+    command: Command,
+    errors: Stdio,
+    largest: u64,
+    most: u64,
+    deadline: Instant,
+) -> io::Result<(ExitStatus, Vec<u8>)> {
+    run(command, errors, Some(largest), most, deadline)
+}
+
+fn run(
     mut command: Command,
     errors: Stdio,
+    largest: Option<u64>,
     most: u64,
     deadline: Instant,
 ) -> io::Result<(ExitStatus, Vec<u8>)> {
@@ -68,7 +80,7 @@ pub(crate) fn run_with_errors(
     // A group of its own, to end what it starts with it.
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut command, 0);
-    let id = start(&mut command)?;
+    let id = start(&mut command, largest)?;
     // It has the other end of the pipe.
     drop(command);
     let (say, said) = mpsc::channel();
@@ -89,7 +101,7 @@ fn late() -> io::Error {
     io::Error::other("it didn't answer")
 }
 
-fn start(command: &mut Command) -> io::Result<u32> {
+fn start(command: &mut Command, largest: Option<u64>) -> io::Result<u32> {
     let mut running = running();
     if running.closed {
         return Err(io::Error::other("Ruvi is closing"));
@@ -101,7 +113,9 @@ fn start(command: &mut Command) -> io::Result<u32> {
         command.spawn()?
     };
     #[cfg(target_os = "linux")]
-    limit_memory(&child);
+    limit(&child, largest);
+    #[cfg(not(target_os = "linux"))]
+    let _ = largest;
     let id = child.id();
     running.children.insert(id, child);
     Ok(id)
@@ -109,14 +123,20 @@ fn start(command: &mut Command) -> io::Result<u32> {
 
 /// Files that it only maps don't count, so a large repository still fits.
 #[cfg(target_os = "linux")]
-fn limit_memory(child: &Child) {
+fn limit(child: &Child, largest: Option<u64>) {
     use rustix::process::{Pid, Resource, Rlimit, prlimit};
-    let most = Rlimit {
-        current: Some(MOST_MEMORY),
-        maximum: Some(MOST_MEMORY),
+    let set = |what: Resource, most: u64| {
+        let most = Rlimit {
+            current: Some(most),
+            maximum: Some(most),
+        };
+        // It fails only for one that has ended.
+        let _ = prlimit(Some(Pid::from_child(child)), what, most);
     };
-    // It fails only for one that has ended.
-    let _ = prlimit(Some(Pid::from_child(child)), Resource::Data, most);
+    set(Resource::Data, MOST_MEMORY);
+    if let Some(largest) = largest {
+        set(Resource::Fsize, largest);
+    }
 }
 
 /// Whether `child` has ended. It is not waited for yet, so that its number
