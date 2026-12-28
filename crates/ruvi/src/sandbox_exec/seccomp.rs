@@ -28,8 +28,11 @@ const ABSENT: [c_long; 10] = [
     libc::SYS_bpf,
     libc::SYS_clone3,
 ];
+/// `open_tree` and `mount_setattr` in one call, since Linux 6.15. `libc` does
+/// not name it yet. The number is the same on every processor of the sandbox.
+const OPEN_TREE_ATTR: c_long = 467;
 /// Refused whatever their arguments, as not permitted.
-const FORBIDDEN: [c_long; 11] = [
+const FORBIDDEN: [c_long; 12] = [
     libc::SYS_setns,
     libc::SYS_mount,
     libc::SYS_umount2,
@@ -41,6 +44,7 @@ const FORBIDDEN: [c_long; 11] = [
     libc::SYS_fsmount,
     libc::SYS_fspick,
     libc::SYS_mount_setattr,
+    OPEN_TREE_ATTR,
 ];
 /// The only socket families a plugin has. Netlink lists network interfaces.
 const SOCKET_FAMILIES: [libc::c_int; 4] = [
