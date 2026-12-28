@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::plugin_api::Capability;
-use crate::sandbox::{OwnFiles, PluginSandbox, Refused, SandboxPolicy};
+use crate::sandbox::{OwnFiles, PluginSandbox, Refused, SandboxPolicy, check_grant};
 
 /// A temporary directory holding a project, a plugin data directory and,
 /// for linked worktrees, places outside both.
@@ -116,6 +116,147 @@ fn a_repository_inside_its_worktree_is_kept() {
     }
 }
 
+/// Why: only the first level of a writable folder can't be moved while
+/// something in it is kept read-only. Deeper, the folder above the repository
+/// could be renamed, and another one made in its place.
+#[test]
+fn a_repository_deep_inside_its_worktree_refuses_the_grant() {
+    let fx = Fixture::new();
+    let root = fx.path("feature");
+    let common = root.join("deep/bare");
+    fake_git_dir(&common);
+    link_worktree(&common, "feature", &root);
+    let refused = fx.try_policy(&root, &[Capability::ProjectWrite]);
+    let refused = refused.unwrap_err();
+    assert!(matches!(&refused, Refused::GitData), "{refused}");
+    let project = ProjectRoot::new(&root);
+    let own_files = OwnFiles::default();
+    let check = |capability| check_grant(capability, &project, &fx.data(), &own_files);
+    assert!(check(Capability::ProjectWrite).is_err());
+
+    assert!(check(Capability::ProjectRead).is_ok());
+    let policy = fx.policy(&root, &[Capability::ProjectRead]);
+    assert!(policy.read.contains(&root) && !policy.write.contains(&root));
+}
+
+/// Why: the user's Git goes where a `.git` file says, and runs programs that
+/// the data there names. Only `.git` itself would be kept.
+#[cfg(unix)]
+#[test]
+fn a_plugin_only_reads_a_project_that_holds_git_data_or_is_in_it() {
+    let fx = Fixture::new();
+    let project = |name: &str, target: &str| {
+        let root = fx.path(name);
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join(GIT_DIR), format!("{GITDIR_PREFIX} {target}\n")).unwrap();
+        root
+    };
+    let hub = project("hub", "./.bare");
+    fake_git_dir(&hub.join(".bare"));
+    // A plugin could make it.
+    let gone = project("gone", "not/there");
+    let link = |from: &Path, to: &Path| std::os::unix::fs::symlink(to, from).unwrap();
+    // Git goes through a link that the plugin could replace.
+    let common = fx.path("main").join(GIT_DIR);
+    fake_git_dir(&common);
+    let linked = fx.path("linked");
+    link_worktree(&common, "linked", &linked);
+    link(&linked.join("lk"), &fx.path("main"));
+    project("linked", "lk/.git/worktrees/linked");
+    let around = project("around", "lk/../.git/worktrees/x");
+    link(&around.join("lk"), &fx.path("main/.git"));
+    let bare = fx.path("bare.git");
+    fake_git_dir(&bare);
+    std::fs::create_dir_all(bare.join("refs")).unwrap();
+    std::fs::create_dir_all(bare.join("worktrees/x")).unwrap();
+    // A folder on the way that the plugin could replace with a link.
+    let through = project("through", "sub/../../main/.git");
+    std::fs::create_dir_all(through.join("sub")).unwrap();
+    // Git's data can lead on, too.
+    let shared = fx.path("shared");
+    fake_git_dir(&shared.join(GIT_DIR));
+    std::fs::write(shared.join(".git/commondir"), "../data").unwrap();
+    let config = fx.path("config");
+    fake_git_dir(&config.join(GIT_DIR));
+    std::fs::write(config.join("cfg"), "").unwrap();
+    link(&config.join(".git/config"), Path::new("../cfg"));
+    // The same through links that are not in the project, or that go on.
+    let outside = project("outside", "../out/cur/.git");
+    std::fs::create_dir_all(fx.path("out")).unwrap();
+    link(&fx.path("out/cur"), Path::new("../outside/cur"));
+    link(&outside.join("cur"), Path::new("../main"));
+    let folder = project("folder", "../out/main/.git");
+    std::fs::create_dir_all(folder.join("sub")).unwrap();
+    link(&fx.path("out/main"), Path::new("../folder/sub/../../main"));
+    let on = fx.path("on");
+    fake_git_dir(&on.join(GIT_DIR));
+    std::fs::create_dir_all(on.join("sub")).unwrap();
+    std::fs::write(fx.path("cfg"), "").unwrap();
+    link(&on.join(".git/config"), Path::new("../sub/../../cfg"));
+    let endless = project("endless", "../out/loop");
+    link(&fx.path("out/loop"), Path::new("loop"));
+    // Another process has another folder there.
+    let process = project("process", "/proc/self/cwd/data");
+    // A worktree where its repository's data is.
+    let hooks = fx.path("bare.git/Hooks/x");
+    link_worktree(&bare, "hooks", &hooks);
+    let admin = project("admin", "../adm");
+    fake_git_dir(&fx.path("adm"));
+    std::fs::write(fx.path("adm/commondir"), "../admin/x").unwrap();
+    // Git reads these in its own way.
+    let spaces = project("spaces", " ../main/.git");
+    let lines = project("lines", "../main/.git\nx");
+    let long = project("long", &format!("../main/.git{}", "\n".repeat(9000)));
+    let bytes = project("bytes", "");
+    std::fs::write(bytes.join(GIT_DIR), b"gitdir: \xff").unwrap();
+    for root in [
+        hub,
+        gone,
+        linked,
+        around,
+        bare.join("worktrees/x"),
+        bare,
+        through,
+        shared,
+        config,
+        outside,
+        folder,
+        on,
+        endless,
+        process,
+        hooks,
+        admin,
+        spaces,
+        lines,
+        long,
+        bytes,
+    ] {
+        let refused = fx.try_policy(&root, &[Capability::ProjectWrite]);
+        assert!(
+            matches!(refused, Err(Refused::GitData)),
+            "{}",
+            root.display()
+        );
+        let policy = fx.policy(&root, &[Capability::ProjectRead]);
+        assert!(policy.read.contains(&root) && !policy.write.contains(&root));
+    }
+
+    // Data somewhere else is not the plugin's to change: a submodule, and a
+    // worktree in the folder of its bare repository.
+    fake_git_dir(&common.join("modules/sub"));
+    let submodule = project("main/sub", "../.git/modules/sub");
+    let beside = fx.path("bare.git/wt");
+    link_worktree(&fx.path("bare.git"), "wt", &beside);
+    // Links between other folders, and to data that isn't there.
+    let work = project("work", "../main/.git");
+    link(&common.join("config"), &fx.path("cfg"));
+    let nowhere = project("nowhere", "../not/there");
+    for root in [submodule, beside, work, nowhere] {
+        let policy = fx.policy(&root, &[Capability::ProjectWrite]);
+        assert!(policy.write.contains(&root), "{}", root.display());
+    }
+}
+
 /// `.git` layouts that do not check out are no repository: a
 /// `.git` file whose target does not point back, lies outside a
 /// repository's `worktrees/` or is no git directory, a `.git` directory
@@ -155,12 +296,16 @@ fn a_git_dir_that_does_not_check_out_is_no_repository() {
 
     let not_git = fx.path("not-git");
     std::fs::create_dir_all(&not_git).expect("mkdir");
-    std::fs::write(not_git.join(GIT_DIR), format!("{GITDIR_PREFIX} /etc\n")).expect("w");
+    std::fs::write(not_git.join(GIT_DIR), format!("{GITDIR_PREFIX} ../data\n")).expect("w");
     roots.push(not_git);
 
     let redirected = fx.path("redirected");
     fake_git_dir(&redirected.join(GIT_DIR));
-    std::fs::write(redirected.join(GIT_DIR).join(COMMONDIR_FILE), b"/tmp\n").expect("w");
+    std::fs::write(
+        redirected.join(GIT_DIR).join(COMMONDIR_FILE),
+        b"../../data\n",
+    )
+    .expect("w");
     roots.push(redirected);
 
     #[cfg(unix)]

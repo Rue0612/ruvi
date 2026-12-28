@@ -291,12 +291,8 @@ impl Connection {
     /// # Errors
     ///
     /// [`RequestError::Closed`] if the connection is gone.
-    #[expect(
-        clippy::needless_pass_by_value,
-        reason = "keep public Connection signature backward-compatible"
-    )]
-    pub fn notify(&self, method: &str, params: Option<Value>) -> Result<(), RequestError> {
-        self.notify_typed(method, params.as_ref())
+    pub fn notify(&self, method: &str, params: Option<&Value>) -> Result<(), RequestError> {
+        self.notify_typed(method, params)
     }
 
     /// Sends a notification with typed parameters encoded directly to JSON.
@@ -329,19 +325,15 @@ impl Connection {
     /// # Errors
     ///
     /// [`RequestError::Closed`] if the connection is gone.
-    #[expect(
-        clippy::needless_pass_by_value,
-        reason = "keep public Connection signature backward-compatible"
-    )]
     pub fn respond(
         &self,
-        id: RequestId,
-        result: Result<Value, ResponseError>,
+        id: &RequestId,
+        result: Result<&Value, &ResponseError>,
     ) -> Result<(), RequestError> {
         if self.is_closed() {
             return Err(RequestError::Closed);
         }
-        self.send_frame(Arc::from(encode_response(Some(&id), result.as_ref())))
+        self.send_frame(Arc::from(encode_response(Some(id), result)))
     }
 
     /// Queues `frame` for the writer, unless the connection is closed.
