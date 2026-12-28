@@ -92,6 +92,8 @@ fn an_unmerged_file_is_a_conflict() {
     git(root, &["commit", "-qam", "c"]);
     let merge = std::process::Command::new("git")
         .current_dir(root)
+        // With no name to merge as, Git stops before the conflict.
+        .args(["-c", "user.name=t", "-c", "user.email=t@t"])
         .args(["merge", "-q", "other"])
         .output()
         .unwrap();
