@@ -74,7 +74,7 @@ impl Rig {
         };
         self.ui
             .chats
-            .append(&mut self.editor, PLUGIN, params)
+            .append(&mut self.editor, PLUGIN, params, &[])
             .unwrap();
     }
 
