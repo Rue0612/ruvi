@@ -9,7 +9,8 @@ use ruvi_core::overlays::{ContextMenu, MenuGroup, MenuInput, MenuItem, MenuOutco
 use ruvi_modal::keymap_spec::DefaultBinding;
 use ruvi_modal::{Action, KeyCode, KeyPress, KeyScope, KeySequence};
 use ruvi_tui::ui::{
-    CellGrid, MouseButton, MouseEvent, MouseKind, UiTheme, context_menu_item_at, draw_context_menu,
+    CellGrid, MouseButton, MouseEvent, MouseKind, UiTheme, context_menu_area, context_menu_item_at,
+    draw_context_menu,
 };
 
 use super::Picker;
@@ -106,9 +107,21 @@ impl Picker {
             .is_some_and(PickerSource::opens_choosing)
     }
 
+    fn dismiss_unrenderable_menu(&mut self, screen: (u16, u16)) {
+        if self
+            .choosing
+            .menu
+            .as_ref()
+            .is_some_and(|menu| context_menu_area(menu, screen.0, screen.1).is_none())
+        {
+            self.choosing.menu = None;
+        }
+    }
+
     /// Handles `key` for a list that opens ready to choose. `false` leaves it
     /// to the search.
     pub(super) fn choosing_key(&mut self, key: KeyPress, cx: &mut PluginContext<'_>) -> bool {
+        self.dismiss_unrenderable_menu(cx.term_size);
         let key = key.normalized();
         if self.choosing.searching {
             if key.code == KeyCode::Esc {
@@ -190,6 +203,7 @@ impl Picker {
     /// A click: the left one goes to a row or picks from the menu, the right
     /// one opens the menu of a row. `false` leaves the event to the wheel.
     pub(super) fn choosing_mouse(&mut self, mouse: MouseEvent, cx: &mut PluginContext<'_>) -> bool {
+        self.dismiss_unrenderable_menu(cx.term_size);
         let at = (mouse.row, mouse.column);
         match mouse.kind {
             MouseKind::Down(MouseButton::Left) => {
@@ -210,7 +224,10 @@ impl Picker {
                 if let Some(index) = self.row_at(mouse) {
                     self.selected = index;
                     self.choosing.searching = false;
-                    self.choosing.menu = Some(ContextMenu::new(menu_groups(), at));
+                    let menu = ContextMenu::new(menu_groups(), at);
+                    if context_menu_area(&menu, cx.term_size.0, cx.term_size.1).is_some() {
+                        self.choosing.menu = Some(menu);
+                    }
                 }
                 true
             }

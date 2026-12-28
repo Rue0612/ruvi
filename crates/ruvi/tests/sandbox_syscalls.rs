@@ -50,8 +50,7 @@ fn can_run() -> bool {
         .args(["-c", "import ctypes"])
         .output()
         .is_ok_and(|output| output.status.success());
-    let in_ci = std::env::var_os("GITHUB_ACTIONS").is_some();
-    assert!(ready || !in_ci, "Python must work in CI");
+    assert!(ready || !needs::require_all(), "Python must work in CI");
     ready
 }
 
