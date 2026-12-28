@@ -85,8 +85,8 @@ Completion keys: `:help cmdline-completion`.
 
 A message that doesn't fit wraps over the rows above:
 
-- `<CR>` / `<Space>` / `<Esc>` / `<C-c>` — Close
-- Any other key — Close and run the key
+- `<CR>` / `<Esc>` / `<C-c>` — Close
+- Any other key, `<leader>` too — Close and run the key
 
 One taller than the screen shows pages, with `-- More --`:
 
