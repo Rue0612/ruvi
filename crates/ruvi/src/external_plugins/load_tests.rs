@@ -9,6 +9,7 @@ use ruvi_core::site::{Site, blocked_sites_message};
 
 #[cfg(target_os = "linux")]
 use super::keep_from_services;
+use super::resolve;
 #[cfg(unix)]
 use super::{data_folders, keep_in_project, own_files};
 use crate::config::{RuviConfig, XdgPaths};
@@ -352,4 +353,29 @@ fn a_site_lost_to_a_link_is_explained() {
     let own = open(&project);
     let (_, said) = crate::external_plugins::sites::resolve(&linked, &sites, Some(&own));
     assert!(said.unwrap().contains("under [plugin.demo] in"));
+}
+
+/// Why: a plugin without the text would work as if the user wrote nothing.
+#[test]
+fn a_plugin_whose_file_is_missing_is_not_started() {
+    let tmp = tempfile::tempdir().unwrap();
+    let paths = XdgPaths {
+        config_dir: tmp.path().join("config"),
+        data_dir: tmp.path().join("data"),
+        state_dir: tmp.path().join("state"),
+    };
+    let file = tmp.path().join("rules.md");
+    let mut named = toml::Table::new();
+    named.insert("file".to_owned(), file.display().to_string().into());
+    let mut spec = PluginSpec {
+        name: "demo".to_owned(),
+        ..PluginSpec::default()
+    };
+    spec.config.insert("rules".to_owned(), named.into());
+    let refused = resolve(&spec, &paths, None).unwrap_err().to_string();
+    assert!(refused.contains("no such file"), "{refused}");
+
+    std::fs::write(&file, "Test it.").unwrap();
+    let resolved = resolve(&spec, &paths, None).unwrap();
+    assert_eq!(resolved.config["rules"].as_str(), Some("Test it."));
 }
