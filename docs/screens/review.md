@@ -20,67 +20,67 @@ A review has three places:
 
 The review opens in tabs behind the one you're in, so it never takes your typing. A message and the `N pending` count say it waits. The harness's card in the chat says how many files, and whether the agent is still explaining or what the explanation cost.
 
-![Chat with the review card](https://raw.githubusercontent.com/Rue0612/ruvi-media/211c7876df01317f6045c2a3e5c8916aed5a1846/ruvi/screens-review/01-chat-card.png)
+![Chat with the review card](https://raw.githubusercontent.com/Rue0612/ruvi-media/e8f34a7a4710790ba39896cb38d47b8a6005865d/ruvi/screens-review-framed/01-chat-card.png)
 
 ### 2. Map
 
 A tree from left to right: the whole change, its groups, then each change. A box has a title and one line that says what kind of change it is, with warnings (`can run`, `no test`). Only the selected box grows, to show the explanation. Text from the agent comes first and says whose it is; facts that were checked follow under `Checked, not from the agent`. Sides with hidden boxes say how many (`▾ 2 more`). On top: filters. At the bottom: the node, accepted `✓`, rejected `✗`, waiting `·`, and the next key.
 
-![Map](https://raw.githubusercontent.com/Rue0612/ruvi-media/211c7876df01317f6045c2a3e5c8916aed5a1846/ruvi/screens-review/02-map.png)
+![Map](https://raw.githubusercontent.com/Rue0612/ruvi-media/e8f34a7a4710790ba39896cb38d47b8a6005865d/ruvi/screens-review-framed/02-map.png)
 
 The group `Not on the map` is made by Ruvi, for changes that the plugin's map leaves out. They need an answer too.
 
 Zoomed all the way out, only titles stay:
 
-![Whole map](https://raw.githubusercontent.com/Rue0612/ruvi-media/211c7876df01317f6045c2a3e5c8916aed5a1846/ruvi/screens-review/03-whole-map.png)
+![Whole map](https://raw.githubusercontent.com/Rue0612/ruvi-media/e8f34a7a4710790ba39896cb38d47b8a6005865d/ruvi/screens-review-framed/03-whole-map.png)
 
 ### 3. One change
 
 The whole file, with the changes marked and the note above its own lines. The corner map marks where you are and the place in the order (`2/14`). The bar says `browsing` (read-only) or `editing`.
 
-![Code of a change](https://raw.githubusercontent.com/Rue0612/ruvi-media/211c7876df01317f6045c2a3e5c8916aed5a1846/ruvi/screens-review/04-change.png)
+![Code of a change](https://raw.githubusercontent.com/Rue0612/ruvi-media/e8f34a7a4710790ba39896cb38d47b8a6005865d/ruvi/screens-review-framed/04-change.png)
 
 A change in a file that can run by itself has a red bar on its note, and the note says when it runs:
 
-![A build script](https://raw.githubusercontent.com/Rue0612/ruvi-media/211c7876df01317f6045c2a3e5c8916aed5a1846/ruvi/screens-review/05-file-that-runs.png)
+![A build script](https://raw.githubusercontent.com/Rue0612/ruvi-media/e8f34a7a4710790ba39896cb38d47b8a6005865d/ruvi/screens-review-framed/05-file-that-runs.png)
 
 ### 4. More to read
 
 A yes counts only for code that was drawn on the screen. If part of the change is further down, `y` scrolls there and says so.
 
-![Scrolled, asking to read on](https://raw.githubusercontent.com/Rue0612/ruvi-media/211c7876df01317f6045c2a3e5c8916aed5a1846/ruvi/screens-review/06-more-to-read.png)
+![Scrolled, asking to read on](https://raw.githubusercontent.com/Rue0612/ruvi-media/e8f34a7a4710790ba39896cb38d47b8a6005865d/ruvi/screens-review-framed/06-more-to-read.png)
 
 ### 5. Rejecting
 
 A reason is asked first, on the command line. A blank one rejects nothing.
 
-![Asking for the reason](https://raw.githubusercontent.com/Rue0612/ruvi-media/211c7876df01317f6045c2a3e5c8916aed5a1846/ruvi/screens-review/07-reject-reason.png)
+![Asking for the reason](https://raw.githubusercontent.com/Rue0612/ruvi-media/e8f34a7a4710790ba39896cb38d47b8a6005865d/ruvi/screens-review-framed/07-reject-reason.png)
 
 ### 6. Review tab
 
 A step card over the code explains the current node; `n` and `p` step, `m` shows the map, `q` closes.
 
-![Step card](https://raw.githubusercontent.com/Rue0612/ruvi-media/211c7876df01317f6045c2a3e5c8916aed5a1846/ruvi/screens-review/08-step-card.png)
+![Step card](https://raw.githubusercontent.com/Rue0612/ruvi-media/e8f34a7a4710790ba39896cb38d47b8a6005865d/ruvi/screens-review-framed/08-step-card.png)
 
 The bar says which file and change, whether it is accepted, rejected or pending, the totals and the view.
 
-![Side by side](https://raw.githubusercontent.com/Rue0612/ruvi-media/211c7876df01317f6045c2a3e5c8916aed5a1846/ruvi/screens-review/09-side-by-side.png)
+![Side by side](https://raw.githubusercontent.com/Rue0612/ruvi-media/e8f34a7a4710790ba39896cb38d47b8a6005865d/ruvi/screens-review-framed/09-side-by-side.png)
 
-![Inline](https://raw.githubusercontent.com/Rue0612/ruvi-media/211c7876df01317f6045c2a3e5c8916aed5a1846/ruvi/screens-review/10-inline.png)
+![Inline](https://raw.githubusercontent.com/Rue0612/ruvi-media/e8f34a7a4710790ba39896cb38d47b8a6005865d/ruvi/screens-review-framed/10-inline.png)
 
 ### 7. Finish
 
 After the last answer, or on `review.finish`, Ruvi may ask a question before it writes. **This question is being changed by [#419](https://github.com/Rue0612/ruvi/pull/419), so its picture comes after that merges.** Then the review's tabs close, and the chat keeps what happened:
 
-![Ended review](https://raw.githubusercontent.com/Rue0612/ruvi-media/211c7876df01317f6045c2a3e5c8916aed5a1846/ruvi/screens-review/11-ended.png)
+![Ended review](https://raw.githubusercontent.com/Rue0612/ruvi-media/e8f34a7a4710790ba39896cb38d47b8a6005865d/ruvi/screens-review-framed/11-ended.png)
 
 ### 8. Narrow window
 
 At 70 cells the map keeps the selected box and says what is hidden to the side (`10 more ▸`). The bars drop words and cut titles before they drop the counts or keys.
 
-![Narrow map](https://raw.githubusercontent.com/Rue0612/ruvi-media/211c7876df01317f6045c2a3e5c8916aed5a1846/ruvi/screens-review/12-narrow-map.png)
+![Narrow map](https://raw.githubusercontent.com/Rue0612/ruvi-media/e8f34a7a4710790ba39896cb38d47b8a6005865d/ruvi/screens-review-framed/12-narrow-map.png)
 
-![Narrow code](https://raw.githubusercontent.com/Rue0612/ruvi-media/211c7876df01317f6045c2a3e5c8916aed5a1846/ruvi/screens-review/13-narrow-code.png)
+![Narrow code](https://raw.githubusercontent.com/Rue0612/ruvi-media/e8f34a7a4710790ba39896cb38d47b8a6005865d/ruvi/screens-review-framed/13-narrow-code.png)
 
 ### When something is wrong
 
