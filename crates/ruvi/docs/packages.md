@@ -20,6 +20,14 @@ After the first screen, Ruvi installs what `ensure_installed`, the `[plugin.<nam
 
 Versions change only when you ask: `ruvi --update-grammar all`, `ruvi --update-server all`, `ruvi --update-plugin all`, or `u` in `:packages`.
 
+## Compiled grammars
+
+A grammar is code that runs inside Ruvi. For each one in Ruvi's catalog there can be a compiled version, from https://github.com/Rue0612/ruvi-grammars:
+
+- Ruvi has the SHA-256 of each file inside it. If a download doesn't match, nothing is installed, and Ruvi doesn't compile it instead.
+- `packages.lock` keeps the address and the hash with the version.
+- With no compiled version for your platform, for the locked commit, or for an entry of your own in `grammars.toml`, Ruvi fetches the source with `git` and compiles it. That needs a C compiler.
+
 ## External plugins
 
 ```toml
@@ -38,7 +46,7 @@ allow   = ["ui"]
 - `env` — Environment variables to pass; none of your API keys by default (`:help plugin-env`)
 - `allow_unsandboxed` — `true` lets it run where Ruvi has no sandbox, such as macOS and Windows. Without it, the plugin doesn't start there (`:help allow_unsandboxed`)
 - `[plugin.<name>.service]` — Lets the plugin's service run, with its own `allow` (`:help plugin-service`)
-- `[plugin.<name>.config.*]` — The plugin's own options
+- `[plugin.<name>.config.*]` — The plugin's own options. The text of one can be in a file: `rules = { file = "~/rules.md" }` (`:help plugin-config-file`)
 - `[[plugin.<name>.projects]]` — Overrides for one folder: `path` (absolute or `~/...`), and its own `allow`, `sites`, `env`, `config` and `service`. The longest matching path wins. Write the real path: through a link, except on the way to your home folder, it only takes permissions away. A project you open through a link in such a folder keeps the limits of that folder, and a link in a plugin's own folder brings no permissions
 
 How they install:
@@ -108,7 +116,7 @@ The others are in `:help cli`.
 ## Files
 
 - `~/.config/ruvi/packages.lock` — Locked versions
-- `~/.local/share/ruvi/grammars/<lang>/` — Grammars: the compiled parser and its queries. The C source is removed once it compiles; `ruvi --update-grammar all` also removes it from grammars installed by an earlier Ruvi
+- `~/.local/share/ruvi/grammars/<lang>/` — Grammars: the compiled parser, its queries and their licenses. When Ruvi compiles one, the C source is removed after; `ruvi --update-grammar all` also removes it from grammars installed by an earlier Ruvi
 - `~/.local/share/ruvi/servers/<name>/` — Servers
 - `~/.local/share/ruvi/plugins/<name>/` — Plugins
 - `~/.local/share/ruvi/plugin-sidecars/<plugin>/<name>/` — Sidecars

@@ -109,3 +109,16 @@ fn the_wire_format() {
         assert!(serde_json::from_str::<ServiceRequest>(unknown).is_err());
     }
 }
+
+#[test]
+fn work_is_said_for_as_long_as_it_is_kept() {
+    let folder = tempfile::tempdir().unwrap();
+    let socket = folder.path().join("services.sock");
+    let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+    let at_work = AtWork::start(&socket).unwrap();
+    let mut lines = Lines::new(listener.accept().unwrap().0);
+    let line = lines.next(Wait::Forever).unwrap().unwrap();
+    assert_eq!(line.text, br#"{"method":"service/work","params":{}}"#);
+    drop(at_work);
+    assert!(lines.next(Wait::Forever).unwrap().is_none());
+}

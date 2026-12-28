@@ -93,6 +93,8 @@ pub struct ThemeFile {
     pub diagnostic_info_bg: Option<String>,
     /// Hint virtual text background.
     pub diagnostic_hint_bg: Option<String>,
+    pub inlay_hint_fg: Option<String>,
+    pub inlay_hint_bg: Option<String>,
     /// Tabline background after the last tab.
     pub tabline_fill_bg: Option<String>,
     /// Tabline window-count color.

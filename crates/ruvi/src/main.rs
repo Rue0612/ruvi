@@ -88,7 +88,7 @@ use crate::app::render::render_frame_with_tree;
 use crate::app::services::{background_event, grammar_registry, init_post_frame1_services};
 use crate::cli::ParsedCli;
 use crate::clipboard::OsClipboard;
-use crate::config::{RuviConfig, TrustedRoots, XdgPaths, init_tracing};
+use crate::config::{RuviConfig, TrustedRoots, XdgPaths, init_logging};
 use crate::external_plugins::views::{self as plugin_views, PluginViews};
 use crate::features::{FileTree, WhichKey, file_tree, which_key};
 use crate::plugin::{EventKind, HostRequest, PluginEvent, PluginHost};
@@ -296,7 +296,7 @@ struct RuntimeServices {
 fn run(parsed_cli: &ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiError> {
     let (xdg_paths, mut config, ui_theme, trusted_roots, config_error) =
         if let Ok(paths) = XdgPaths::resolve() {
-            let _ = init_tracing(&paths);
+            let _ = init_logging(&paths);
             let (cfg, theme, error) = RuviConfig::load_with_theme(&paths);
             let trust = TrustedRoots::load_or_default(&paths);
             (Some(paths), cfg, theme, trust, error)
