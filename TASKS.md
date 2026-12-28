@@ -29,13 +29,13 @@ Approved after the list below was written.
 
 | Task | What |
 | :--- | :--- |
-| `T7.7` | Grammars that come already compiled, brought forward from v1: Tree-sitter parsers that we build, sign and host in the `ruvi-grammars` repository, downloaded by the package manager, the most used languages first. Linux first (decision 0080). Compiling on the user's machine stays as the fallback (decision 0062). |
+| `T7.7` | Grammars that come already compiled, brought forward from v1: Tree-sitter parsers that we build, sign and host in the `ruvi-grammars` repository, downloaded by the package manager, the most used languages first. Linux first (decision 0080). Compiling on the user's machine stays as the fallback (decision 0062). Done: installing a compiled grammar (decision 0083). Missing: the first release of `ruvi-grammars`, so the list is still empty. |
 | `T8.1` | Accepting a review can end in a pull request on GitHub: Ruvi shows what leaves and, after your yes, commits only the accepted code and pushes it to a new branch with your own SSH key. It never merges. |
 | `T8.2` | A GitHub plugin, `ruvi-github`, in its own repository and sandbox: it signs in and opens that pull request, so no click is left on GitHub. Ruvi holds no GitHub token. Needs `T8.1`. |
 | `T8.3` | "Just make the pull request": one question, without reading the review first. Files that can run by themselves still need the normal review. Off until you list a plugin for it. Needs `T8.1`. |
 | `T8.4` | Fewer and better kept libraries, one PR each. Every new library is researched before it is approved. |
-| `T8.5` | A page for every screen and each choice on it in `docs/screens/`, to help build a graphical Ruvi later. A PR that changes a screen updates its page and pictures. Done: the template and the review screen. |
-| `T8.6` | A tray icon while services run in the background: each project working or idle, and "Quit…". The library it needs is not approved yet. |
+| `T8.5` | A page for every screen and each choice on it in `docs/screens/`, to help build a graphical Ruvi later. A PR that changes a screen updates its page and pictures. Done: the template, the review screen, the key hints and the right-click menu. |
+| `T8.6` | A tray icon while services run in the background: each project working or idle, and "Quit…". Done: the icon and its menu (decision 0087). Missing: `ruvi-harness` saying when it works, so a project only shows as running. |
 | `T8.8` | One shared, better looking design for every card, dialog and popup, chosen from drawings before any code. The harness's windows follow the same look. |
 
 ## Beta 0.2
