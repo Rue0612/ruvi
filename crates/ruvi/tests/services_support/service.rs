@@ -19,7 +19,7 @@ use ruvi_plugin_sdk::services::{
 
 pub use super::talk::Talk;
 use super::{User, WAIT_LIMIT, hi, read_line};
-use crate::needs::{Need, available};
+use crate::needs::{self, Need, available};
 
 pub const PLUGIN: &str = "demo";
 pub const URL: &str = "https://example.com/demo";
@@ -65,10 +65,7 @@ impl User {
         let found = find_system_program(BUBBLEWRAP_PROGRAM, path_var.as_deref());
         let fit = found.is_some_and(|path| ServiceBubblewrap::check(&path).is_ok());
         if !fit {
-            assert!(
-                std::env::var_os("GITHUB_ACTIONS").is_none(),
-                "no bubblewrap"
-            );
+            assert!(!needs::require_all(), "no bubblewrap");
             eprintln!("skipped: no bubblewrap fit for a service");
             return None;
         }

@@ -1,9 +1,10 @@
 //! What an image file is, read from its bytes and never from its name alone.
 
+use std::fs::File;
 use std::io::{self, Read as _};
 use std::path::Path;
 
-use ruvi_core::sandbox::{LastLink, open_plain};
+use ruvi_core::sandbox::{LastLink, open_plain, open_without_links};
 
 /// Bytes read to find the size: a JPEG may carry a large profile before it.
 const HEADER_BYTES: u64 = 256 * 1024;
@@ -136,13 +137,30 @@ pub(crate) fn shown_size(bytes: u64) -> String {
 ///
 /// Returns [`InspectError`] describing why `path` was not accepted.
 pub fn inspect(path: &Path, max_bytes: u64) -> Result<Info, InspectError> {
-    let file = open_plain(path, LastLink::Follow).map_err(|err| {
-        if err.kind() == io::ErrorKind::NotFound {
-            InspectError::NotFound
-        } else {
-            InspectError::Unreadable
-        }
-    })?;
+    let file = open_plain(path, LastLink::Follow).map_err(|err| open_error(&err))?;
+    inspect_file(file, path, max_bytes)
+}
+
+/// Like [`inspect`], for a resolved path without links. Nothing is read behind
+/// a link.
+///
+/// # Errors
+///
+/// Returns [`InspectError`] describing why `real` was not accepted.
+pub fn inspect_without_links(real: &Path, max_bytes: u64) -> Result<Info, InspectError> {
+    let file = open_without_links(real).map_err(|err| open_error(&err))?;
+    inspect_file(file, real, max_bytes)
+}
+
+fn open_error(err: &io::Error) -> InspectError {
+    if err.kind() == io::ErrorKind::NotFound {
+        InspectError::NotFound
+    } else {
+        InspectError::Unreadable
+    }
+}
+
+fn inspect_file(file: File, path: &Path, max_bytes: u64) -> Result<Info, InspectError> {
     let meta = file.metadata().map_err(|_| InspectError::Unreadable)?;
     if meta.len() > max_bytes {
         return Err(InspectError::TooLarge {

@@ -115,6 +115,8 @@ In a chat that takes them, such as an agent's, you can send images with your mes
 
 An agent's image shows as a card in the chat: its name, format, size in pixels and in bytes. `<CR>` or a click opens it in your viewer.
 
+Ruvi shows an agent's image only from the project, the plugin's data folder, the folders of the tabs the plugin opened, and the images you sent to it. A file anywhere else, or behind a link that leads out of them, is shown as outside those folders.
+
 Under the text, one line for each image says what will be sent. Up to 8 go with one message. If an image is skipped — for example because it exceeds `max_bytes`, uses an unsupported format such as SVG, has a mismatched extension, or goes past the 8-image limit — a warning line appears under the input explaining why.
 
 ```toml
