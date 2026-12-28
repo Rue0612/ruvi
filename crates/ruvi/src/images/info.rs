@@ -1,9 +1,10 @@
 //! What an image file is, read from its bytes and never from its name alone.
 
+use std::fs::File;
 use std::io::Read as _;
 use std::path::Path;
 
-use ruvi_core::sandbox::{LastLink, open_plain};
+use ruvi_core::sandbox::{LastLink, open_plain, open_without_links};
 
 /// Bytes read to find the size: a JPEG may carry a large profile before it.
 const HEADER_BYTES: u64 = 256 * 1024;
@@ -86,7 +87,24 @@ pub fn inspect(path: &Path, max_bytes: u64) -> Option<Info> {
     let expected = Kind::from_path(path)?;
     #[cfg(test)]
     OPEN_COUNT.with(|count| count.set(count.get() + 1));
-    let file = open_plain(path, LastLink::Follow).ok()?;
+    inspect_file(
+        open_plain(path, LastLink::Follow).ok()?,
+        expected,
+        max_bytes,
+    )
+}
+
+/// Like [`inspect`], for a resolved path without links. Nothing is read behind
+/// a link.
+#[must_use]
+pub fn inspect_without_links(real: &Path, max_bytes: u64) -> Option<Info> {
+    let expected = Kind::from_path(real)?;
+    #[cfg(test)]
+    OPEN_COUNT.with(|count| count.set(count.get() + 1));
+    inspect_file(open_without_links(real).ok()?, expected, max_bytes)
+}
+
+fn inspect_file(file: File, expected: Kind, max_bytes: u64) -> Option<Info> {
     let meta = file.metadata().ok()?;
     if meta.len() > max_bytes {
         return None;

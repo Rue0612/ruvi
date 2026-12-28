@@ -33,7 +33,7 @@ fn chat(ui: &mut PluginUi, editor: &mut EditorState, title: &str) -> TabId {
         tab: TabRef(tab.0),
         blocks,
     };
-    ui.chats.append(editor, "harness", params).unwrap();
+    ui.chats.append(editor, "harness", params, &[]).unwrap();
     tab
 }
 

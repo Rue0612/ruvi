@@ -4,7 +4,7 @@
 use ruvi_core::overlays::{ContextMenu, MenuGroup, MenuInput, MenuItem, MenuOutcome};
 use ruvi_modal::{Action, KeymapRegistry};
 use ruvi_modal::{CommandId, KeyCode, KeyPress, KeyResolution, KeyScope, KeySequence};
-use ruvi_tui::ui::{MouseButton, MouseEvent, MouseKind, context_menu_item_at};
+use ruvi_tui::ui::{MouseButton, MouseEvent, MouseKind, context_menu_area, context_menu_item_at};
 
 use super::{FileTree, FileTreeOutcome};
 
@@ -37,8 +37,9 @@ const MENU: [Group; 4] = [
 ];
 
 impl FileTree {
-    /// Opens the menu of the selected entry at the pointer's `(row, col)`.
-    pub(super) fn open_menu(&mut self, at: (u16, u16)) {
+    /// Opens the menu of the selected entry at the pointer's `(row, col)` if
+    /// the terminal is large enough to render it.
+    pub(super) fn open_menu(&mut self, at: (u16, u16), screen: (u16, u16)) {
         let groups = MENU
             .iter()
             .map(|&(name, items)| {
@@ -49,7 +50,20 @@ impl FileTree {
                 MenuGroup::new(name, items)
             })
             .collect();
-        self.menu = Some(ContextMenu::new(groups, at));
+        let menu = ContextMenu::new(groups, at);
+        self.menu = context_menu_area(&menu, screen.0, screen.1).map(|_| menu);
+    }
+
+    /// Closes an open context menu if the terminal has shrunk below its
+    /// minimum renderable size.
+    pub(super) fn dismiss_unrenderable_menu(&mut self, screen: (u16, u16)) {
+        if self
+            .menu
+            .as_ref()
+            .is_some_and(|menu| context_menu_area(menu, screen.0, screen.1).is_none())
+        {
+            self.menu = None;
+        }
     }
 
     /// Whether the menu is open.
@@ -174,5 +188,23 @@ mod tests {
         let outside = tree.handle_mouse(mouse(MouseKind::Down(MouseButton::Left), 2, 1), 80, 24);
         assert_eq!(outside, Some(FileTreeOutcome::Close));
         assert!(!tree.is_open());
+    }
+
+    #[test]
+    fn degenerate_viewport_declines_and_clears_file_tree_menu() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("alpha.rs"), "").unwrap();
+        let mut tree = FileTree::new(dir.path().to_path_buf(), FloatId(1), false);
+        tree.open(None);
+
+        // Declines to open on a sub-minimum viewport.
+        tree.open_menu((0, 0), (4, 10));
+        assert!(tree.menu().is_none());
+
+        // Opens on a normal viewport, then clears when viewport shrinks.
+        tree.open_menu((0, 0), (80, 24));
+        assert!(tree.menu().is_some());
+        tree.dismiss_unrenderable_menu((5, 0));
+        assert!(tree.menu().is_none());
     }
 }
