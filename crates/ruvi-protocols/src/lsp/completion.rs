@@ -8,8 +8,8 @@
 //! first tabstop, and applies `additionalTextEdits` such as auto-imports.
 
 use lsp_types::{
-    CompletionItem, CompletionItemKind, CompletionResponse, CompletionTextEdit, InsertTextFormat,
-    TextEdit,
+    CompletionItem, CompletionItemKind, CompletionItemTextEdit, CompletionResponse,
+    InsertTextFormat, TextEdit,
 };
 
 use ropey::Rope;
@@ -39,11 +39,12 @@ pub struct CompletionEntry {
 /// Turns a completion response into menu entries in the server's order.
 /// Returns the entries and whether the list is incomplete (ask again as
 /// the user keeps typing).
+#[expect(deprecated, reason = "servers still send `deprecated` beside `tags`")]
 #[must_use]
 pub fn entries(response: CompletionResponse) -> (Vec<CompletionEntry>, bool) {
     let (items, incomplete) = match response {
-        CompletionResponse::Array(items) => (items, false),
-        CompletionResponse::List(list) => (list.items, list.is_incomplete),
+        CompletionResponse::CompletionItemList(items) => (items, false),
+        CompletionResponse::CompletionList(list) => (list.items, list.is_incomplete),
     };
     let mut out: Vec<CompletionEntry> = items
         .into_iter()
@@ -52,7 +53,7 @@ pub fn entries(response: CompletionResponse) -> (Vec<CompletionEntry>, bool) {
                 || item
                     .tags
                     .as_ref()
-                    .is_some_and(|t| t.contains(&lsp_types::CompletionItemTag::DEPRECATED));
+                    .is_some_and(|t| t.contains(&lsp_types::CompletionItemTag::Deprecated));
             CompletionEntry {
                 label: item.label.clone(),
                 kind: item.kind,
@@ -106,10 +107,10 @@ pub fn accept(
 ) -> Result<Accept, EditError> {
     // Clamp to the text, then back to a character boundary.
     let cursor = text.char_to_byte(text.byte_to_char(cursor.min(text.len_bytes())));
-    let snippet = item.insert_text_format == Some(InsertTextFormat::SNIPPET);
+    let snippet = item.insert_text_format == Some(InsertTextFormat::Snippet);
     let (range, raw) = match &item.text_edit {
-        Some(CompletionTextEdit::Edit(edit)) => (Some(edit.range), edit.new_text.clone()),
-        Some(CompletionTextEdit::InsertAndReplace(edit)) => {
+        Some(CompletionItemTextEdit::TextEdit(edit)) => (Some(edit.range), edit.new_text.clone()),
+        Some(CompletionItemTextEdit::InsertReplaceEdit(edit)) => {
             (Some(edit.insert), edit.new_text.clone())
         }
         None => (
@@ -288,8 +289,10 @@ mod tests {
         b.sort_text = Some("0".into());
         b.detail = Some("fn beta()".into());
         let mut a = item("alpha");
-        a.tags = Some(vec![lsp_types::CompletionItemTag::DEPRECATED]);
-        let (list, incomplete) = entries(CompletionResponse::List(CompletionList {
+        a.tags = Some(vec![lsp_types::CompletionItemTag::Deprecated]);
+        let (list, incomplete) = entries(CompletionResponse::CompletionList(CompletionList {
+            item_defaults: None,
+            apply_kind: None,
             is_incomplete: true,
             items: vec![a, b],
         }));
@@ -298,7 +301,7 @@ mod tests {
         assert_eq!(list[0].detail.as_deref(), Some("fn beta()"));
         assert!(list[1].deprecated);
         assert_eq!(list[1].filter_text, "alpha");
-        let (list, incomplete) = entries(CompletionResponse::Array(vec![item("x")]));
+        let (list, incomplete) = entries(CompletionResponse::CompletionItemList(vec![item("x")]));
         assert!(!incomplete && list.len() == 1);
     }
 
@@ -331,8 +334,8 @@ mod tests {
         // rust-analyzer: `HashMap` with an auto-import and a snippet edit.
         let text = "fn main() {\n    let m = Hash\n}\n";
         let mut it = item("HashMap");
-        it.insert_text_format = Some(InsertTextFormat::SNIPPET);
-        it.text_edit = Some(CompletionTextEdit::Edit(TextEdit {
+        it.insert_text_format = Some(InsertTextFormat::Snippet);
+        it.text_edit = Some(CompletionItemTextEdit::TextEdit(TextEdit {
             range: Range::new(Position::new(1, 12), Position::new(1, 16)),
             new_text: "HashMap::new($1)$0".into(),
         }));
@@ -354,11 +357,13 @@ mod tests {
         // insert/replace edits use the insert range.
         let text = "foo.barbaz";
         let mut it = item("bar_x");
-        it.text_edit = Some(CompletionTextEdit::InsertAndReplace(InsertReplaceEdit {
-            new_text: "bar_x".into(),
-            insert: Range::new(Position::new(0, 4), Position::new(0, 7)),
-            replace: Range::new(Position::new(0, 4), Position::new(0, 10)),
-        }));
+        it.text_edit = Some(CompletionItemTextEdit::InsertReplaceEdit(
+            InsertReplaceEdit {
+                new_text: "bar_x".into(),
+                insert: Range::new(Position::new(0, 4), Position::new(0, 7)),
+                replace: Range::new(Position::new(0, 4), Position::new(0, 10)),
+            },
+        ));
         let accepted = accept(&it, &Rope::from_str(text), 7, PositionEncoding::Utf16).unwrap();
         assert_eq!(apply(text, &accepted), "foo.bar_xbaz");
     }

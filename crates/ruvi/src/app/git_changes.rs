@@ -2,11 +2,13 @@
 
 use ruvi_core::editor::diagnostics::FloatMode;
 use ruvi_core::editor::{EditorState, VisualSelectionSnapshot};
-use ruvi_core::git_signs::{GitPick, GitSignsWorker};
+use ruvi_core::git_signs::{DiffBase, GitPick, GitSignsWorker};
 use ruvi_modal::keymap_spec::DefaultBinding;
 use ruvi_modal::{Action, ModalEngine};
 
-use crate::config::RuviConfig;
+use crate::RuntimeServices;
+use crate::config::{GitSignsConfig, RuviConfig};
+use crate::features::FileTree;
 
 const STAGE_HUNK: &str = "git.stage_hunk";
 const STAGE_BUFFER: &str = "git.stage_buffer";
@@ -14,6 +16,10 @@ const UNDO_STAGE: &str = "git.undo_stage";
 const RESET_HUNK: &str = "git.reset_hunk";
 const RESET_BUFFER: &str = "git.reset_buffer";
 const PREVIEW_HUNK: &str = "git.preview_hunk";
+const BLAME_LINE: &str = "git.blame_line";
+const TOGGLE_LINE_BLAME: &str = "git.toggle_line_blame";
+const DIFF_INDEX: &str = "git.diff_index";
+const DIFF_HEAD: &str = "git.diff_head";
 
 const fn key(
     context: &'static str,
@@ -39,6 +45,25 @@ pub(crate) const KEYS: &[DefaultBinding] = &[
     key("visual", "<leader>gr", RESET_HUNK, "[G]it [R]eset lines"),
     key("normal", "<leader>gR", RESET_BUFFER, "[G]it [R]eset buffer"),
     key("normal", "<leader>gp", PREVIEW_HUNK, "[G]it [P]review hunk"),
+    key("normal", "<leader>gb", BLAME_LINE, "[G]it [B]lame line"),
+    key(
+        "normal",
+        "<leader>ub",
+        TOGGLE_LINE_BLAME,
+        "[U]I toggle line [B]lame",
+    ),
+    key(
+        "normal",
+        "<leader>gd",
+        DIFF_INDEX,
+        "[G]it [D]iff against index",
+    ),
+    key(
+        "normal",
+        "<leader>gD",
+        DIFF_HEAD,
+        "[G]it [D]iff against last commit",
+    ),
 ];
 /// Which-key name of the keys.
 pub(crate) const GROUPS: &[(&str, &str)] = &[("<leader>g", "[G]it")];
@@ -60,15 +85,33 @@ pub(crate) fn sync(
     config: &RuviConfig,
     editor: &mut EditorState,
     modal: &mut ModalEngine,
-    worker: &mut GitSignsWorker,
+    services: &mut RuntimeServices,
 ) -> bool {
-    let redraw = worker.sync(editor, config.git_signs.enabled);
+    let signs = &config.git_signs;
+    let worker = &mut services.git_signs;
+    let redraw = worker.sync(editor, signs.enabled, signs.blame_line);
     let message = worker.take_message();
     let told = message.is_some();
     if told {
         modal.set_status_message(message);
     }
-    redraw || told
+    let tree = services.plugins.get_mut::<FileTree>();
+    let marked = tree.is_some_and(|tree| mark_tree(signs, tree, worker));
+    redraw || told || marked
+}
+
+/// Gives the open file tree the Git state of its folder. Returns `true` when
+/// its marks changed.
+fn mark_tree(signs: &GitSignsConfig, tree: &mut FileTree, worker: &mut GitSignsWorker) -> bool {
+    let wanted = signs.enabled && signs.file_tree && tree.is_open();
+    let status = if wanted {
+        worker.tree_status(tree.root(), tree.listing())
+    } else if signs.enabled && signs.file_tree {
+        return false;
+    } else {
+        std::sync::Arc::default()
+    };
+    tree.set_git_status(status)
 }
 
 /// The rows `selection` covers, or the change on the cursor's row.
@@ -89,7 +132,7 @@ pub(crate) fn run_command(
     enabled: bool,
     editor: &mut EditorState,
     modal: &mut ModalEngine,
-    worker: &GitSignsWorker,
+    worker: &mut GitSignsWorker,
 ) {
     // A preview would show a change that is no longer there.
     editor.close_cursor_float(FloatMode::Normal);
@@ -98,8 +141,12 @@ pub(crate) fn run_command(
     if selection.is_some() {
         let _ = modal.execute_action(Action::ExitVisual, editor);
     }
+    let diff = matches!(id, DIFF_INDEX | DIFF_HEAD);
     let message = if !enabled {
         Some(SIGNS_OFF.to_owned())
+    } else if diff && editor.close_git_diff() {
+        // The same keys close what they opened.
+        None
     } else if editor.in_diff_or_review() {
         Some(NOT_HERE.to_owned())
     } else {
@@ -109,6 +156,10 @@ pub(crate) fn run_command(
             UNDO_STAGE => worker.undo_stage(editor),
             RESET_HUNK => Some(editor.reset_git_changes(pick)),
             RESET_BUFFER => Some(editor.reset_git_changes(GitPick::All)),
+            BLAME_LINE => worker.blame_line(editor),
+            TOGGLE_LINE_BLAME => Some(worker.toggle_line_blame()),
+            DIFF_INDEX => worker.diff(editor, DiffBase::Index),
+            DIFF_HEAD => worker.diff(editor, DiffBase::Head),
             _ => editor.preview_git_change(),
         }
     };

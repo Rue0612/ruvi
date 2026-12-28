@@ -20,21 +20,21 @@ const TITLE: &str = "Completion";
 /// What the menu shows for an entry of `kind`: three characters.
 fn kind_tag(kind: Option<CompletionItemKind>) -> &'static str {
     match kind {
-        Some(CompletionItemKind::METHOD | CompletionItemKind::FUNCTION) => "fn ",
-        Some(CompletionItemKind::CONSTRUCTOR) => "new",
-        Some(CompletionItemKind::FIELD | CompletionItemKind::PROPERTY) => "fld",
-        Some(CompletionItemKind::VARIABLE) => "var",
-        Some(CompletionItemKind::CLASS) => "cls",
-        Some(CompletionItemKind::INTERFACE) => "ifc",
-        Some(CompletionItemKind::STRUCT) => "str",
-        Some(CompletionItemKind::ENUM) => "enm",
-        Some(CompletionItemKind::ENUM_MEMBER) => "var",
-        Some(CompletionItemKind::MODULE) => "mod",
-        Some(CompletionItemKind::KEYWORD) => "kw ",
-        Some(CompletionItemKind::SNIPPET) => "snp",
-        Some(CompletionItemKind::CONSTANT) => "cst",
-        Some(CompletionItemKind::FILE | CompletionItemKind::FOLDER) => "fil",
-        Some(CompletionItemKind::TYPE_PARAMETER) => "typ",
+        Some(CompletionItemKind::Method | CompletionItemKind::Function) => "fn ",
+        Some(CompletionItemKind::Constructor) => "new",
+        Some(CompletionItemKind::Field | CompletionItemKind::Property) => "fld",
+        Some(CompletionItemKind::Variable) => "var",
+        Some(CompletionItemKind::Class) => "cls",
+        Some(CompletionItemKind::Interface) => "ifc",
+        Some(CompletionItemKind::Struct) => "str",
+        Some(CompletionItemKind::Enum) => "enm",
+        Some(CompletionItemKind::EnumMember) => "var",
+        Some(CompletionItemKind::Module) => "mod",
+        Some(CompletionItemKind::Keyword) => "kw ",
+        Some(CompletionItemKind::Snippet) => "snp",
+        Some(CompletionItemKind::Constant) => "cst",
+        Some(CompletionItemKind::File | CompletionItemKind::Folder) => "fil",
+        Some(CompletionItemKind::TypeParameter) => "typ",
         _ => "   ",
     }
 }
@@ -207,7 +207,7 @@ mod tests {
                 ..CompletionItem::default()
             })
             .collect();
-        let (found, incomplete) = entries(CompletionResponse::Array(items));
+        let (found, incomplete) = entries(CompletionResponse::CompletionItemList(items));
         CompletionMenu::new(
             found,
             PositionEncoding::Utf8,
@@ -283,7 +283,7 @@ mod tests {
             detail: Some(format!("fn(\n{})", "x".repeat(200))),
             ..CompletionItem::default()
         };
-        let (found, _) = entries(CompletionResponse::Array(vec![item]));
+        let (found, _) = entries(CompletionResponse::CompletionItemList(vec![item]));
         let text = line(&found[0]);
         assert_eq!(text.chars().count(), LINE_CHARS);
         assert!(text.ends_with('…') && !text.contains('\n'));

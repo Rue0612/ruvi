@@ -362,6 +362,7 @@ pub(super) fn render_modern_statusline(
         icons: settings.icons,
         git_head: settings.git_head.as_deref().filter(|_| in_repo),
         diagnostics: pane.diagnostic_counts,
+        git_counts: pane.git_counts,
         full_path: full_clean.as_deref(),
         relative_path: relative_clean.as_deref(),
         view: pane.view,

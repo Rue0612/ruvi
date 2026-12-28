@@ -5,7 +5,8 @@
 //! and of the signature itself.
 
 use lsp_types::{
-    Documentation, ParameterInformation, ParameterLabel, SignatureHelp, SignatureInformation,
+    ActiveParameter, Documentation, ParameterInformation, ParameterInformationLabel, SignatureHelp,
+    SignatureInformation,
 };
 
 /// Marks the active parameter in the text below the label.
@@ -23,8 +24,8 @@ fn documentation_text(doc: &Documentation) -> String {
 /// Offsets are UTF-16 code units into `label`, as the protocol says.
 fn parameter_name(label: &str, parameter: &ParameterInformation) -> Option<String> {
     match &parameter.label {
-        ParameterLabel::Simple(name) => Some(name.clone()),
-        ParameterLabel::LabelOffsets([start, end]) => {
+        ParameterInformationLabel::String(name) => Some(name.clone()),
+        ParameterInformationLabel::Tuple((start, end)) => {
             let units: Vec<u16> = label.encode_utf16().collect();
             let slice = units.get(usize::try_from(*start).ok()?..usize::try_from(*end).ok()?)?;
             String::from_utf16(slice).ok()
@@ -36,7 +37,11 @@ fn active_parameter<'a>(
     help: &SignatureHelp,
     signature: &'a SignatureInformation,
 ) -> Option<&'a ParameterInformation> {
-    let index = signature.active_parameter.or(help.active_parameter)?;
+    let number = |active: &Option<ActiveParameter>| match active {
+        Some(ActiveParameter::Int(index)) => Some(*index),
+        Some(ActiveParameter::Null) | None => None,
+    };
+    let index = number(&signature.active_parameter).or_else(|| number(&help.active_parameter))?;
     signature
         .parameters
         .as_ref()?
@@ -93,7 +98,7 @@ mod tests {
         }
     }
 
-    fn param(label: ParameterLabel, doc: Option<&str>) -> ParameterInformation {
+    fn param(label: ParameterInformationLabel, doc: Option<&str>) -> ParameterInformation {
         ParameterInformation {
             label,
             documentation: doc.map(|d| Documentation::String(d.into())),
@@ -106,12 +111,12 @@ mod tests {
         let label = "fn add(a: i32, b: i32)";
         for (first, second) in [
             (
-                ParameterLabel::LabelOffsets([7, 13]),
-                ParameterLabel::LabelOffsets([15, 21]),
+                ParameterInformationLabel::Tuple((7, 13)),
+                ParameterInformationLabel::Tuple((15, 21)),
             ),
             (
-                ParameterLabel::Simple("a: i32".into()),
-                ParameterLabel::Simple("b: i32".into()),
+                ParameterInformationLabel::String("a: i32".into()),
+                ParameterInformationLabel::String("b: i32".into()),
             ),
         ] {
             let help = SignatureHelp {
@@ -120,7 +125,7 @@ mod tests {
                     vec![param(first, None), param(second, Some("The right side."))],
                 )],
                 active_signature: None,
-                active_parameter: Some(1),
+                active_parameter: Some(ActiveParameter::Int(1)),
             };
             assert_eq!(
                 signature_markdown(&help).unwrap(),
@@ -161,7 +166,7 @@ mod tests {
         let out_of_range = SignatureHelp {
             signatures: vec![signature("f()", vec![])],
             active_signature: Some(9),
-            active_parameter: Some(5),
+            active_parameter: Some(ActiveParameter::Int(5)),
         };
         assert_eq!(signature_markdown(&out_of_range).unwrap(), "```\nf()\n```");
     }

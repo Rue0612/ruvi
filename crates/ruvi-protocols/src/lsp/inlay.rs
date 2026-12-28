@@ -4,11 +4,11 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use lsp_types::request::{InlayHintRequest, Request};
 use lsp_types::{
-    InlayHint, InlayHintLabel, InlayHintParams, Position, Range, TextDocumentIdentifier,
+    InlayHint, InlayHintParams, InlayHintProvider, Label, Position, Range, TextDocumentIdentifier,
     WorkDoneProgressParams,
 };
+use lsp_types::{InlayHintRequest, Request};
 use ropey::Rope;
 use ruvi_core::tx::BufferVersion;
 
@@ -58,8 +58,8 @@ fn supports(client: &LspClient) -> bool {
         .capabilities()
         .inlay_hint_provider
         .as_ref()
-        .is_some_and(|p| !matches!(p, lsp_types::OneOf::Left(false)));
-    provided || client.is_registered(InlayHintRequest::METHOD)
+        .is_some_and(|p| !matches!(p, InlayHintProvider::Bool(false)));
+    provided || client.is_registered(InlayHintRequest::METHOD.as_str())
 }
 
 /// Asks `clients` for the hints; the first server with any wins.
@@ -135,8 +135,8 @@ fn convert(found: Vec<InlayHint>, text: &Rope, encoding: PositionEncoding) -> Ve
 /// The label as drawn, or `None` when there is nothing to see.
 fn shown(hint: &InlayHint) -> Option<String> {
     let label = match &hint.label {
-        InlayHintLabel::String(label) => label.clone(),
-        InlayHintLabel::LabelParts(parts) => parts.iter().map(|p| p.value.as_str()).collect(),
+        Label::String(label) => label.clone(),
+        Label::InlayHintLabelPartList(parts) => parts.iter().map(|p| p.value.as_str()).collect(),
     };
     let mut chars = label.chars().filter(|c| !c.is_control());
     let mut out: String = chars.by_ref().take(MAX_HINT_CHARS).collect();

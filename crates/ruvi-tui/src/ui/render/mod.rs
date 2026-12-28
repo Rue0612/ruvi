@@ -6,6 +6,7 @@ mod cursor_float;
 mod diagnostic_draw;
 mod gutter;
 mod inlay_draw;
+mod line_blame;
 pub(crate) mod message;
 mod pane;
 mod pane_ranges;
@@ -43,7 +44,7 @@ use ruvi_core::editor::{
     RenderSnapshot, TabClose, TabSnapshot, VirtualLine, VisualSelectionKind,
     VisualSelectionSnapshot, WindowOptions, tabline_visible,
 };
-use ruvi_core::git_signs::GitCell;
+use ruvi_core::git_signs::{GitCell, GitCounts};
 use ruvi_core::highlight::{HighlightGroup, RowHighlights};
 use ruvi_core::indent_guides::{GuideColor, GuideRow};
 use ruvi_core::layout::Rect;
@@ -185,6 +186,8 @@ pub fn render_snapshot_to_grid(snapshot: &RenderSnapshot, grid: &mut CellGrid, t
             todo_comments: win0.map(|w| &w.todo_comments),
             diagnostics: win0.map(|w| &w.diagnostics),
             diagnostic_counts: win0.map_or([0; 4], |w| w.diagnostic_counts),
+            git_counts: win0.map_or_else(GitCounts::default, |w| w.git_counts),
+            line_blame: win0.and_then(|w| w.line_blame.as_ref()),
             filetype: win0.and_then(|w| w.filetype.as_deref()),
             line_ending: win0.map_or(LineEnding::Lf, |w| w.line_ending),
         };
@@ -235,6 +238,8 @@ pub fn render_snapshot_to_grid(snapshot: &RenderSnapshot, grid: &mut CellGrid, t
                 todo_comments: None,
                 diagnostics: None,
                 diagnostic_counts: [0; 4],
+                git_counts: GitCounts::default(),
+                line_blame: None,
                 filetype: None,
                 line_ending: LineEnding::Lf,
             };
@@ -273,6 +278,8 @@ pub fn render_snapshot_to_grid(snapshot: &RenderSnapshot, grid: &mut CellGrid, t
                     todo_comments: Some(&win.todo_comments),
                     diagnostics: Some(&win.diagnostics),
                     diagnostic_counts: win.diagnostic_counts,
+                    git_counts: win.git_counts,
+                    line_blame: win.line_blame.as_ref(),
                     filetype: win.filetype.as_deref(),
                     line_ending: win.line_ending,
                 };
@@ -433,6 +440,9 @@ struct PaneView<'a> {
     todo_comments: Option<&'a BTreeMap<BufferRow, TodoRow>>,
     diagnostics: Option<&'a BTreeMap<BufferRow, DiagnosticRow>>,
     diagnostic_counts: [usize; 4],
+    git_counts: GitCounts,
+    /// Who last changed the cursor's row, shown after its text.
+    line_blame: Option<&'a (BufferRow, String)>,
     filetype: Option<&'a str>,
     line_ending: LineEnding,
 }

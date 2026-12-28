@@ -2,8 +2,9 @@
 //! scrolling for [`FileTree`].
 
 use ruvi_core::display_map::grapheme_display_width;
+use ruvi_core::git_signs::status::FileState;
 use ruvi_tui::ui::{
-    CellGrid, CellModifiers, CursorShape, UiTheme, draw_rounded_box, draw_selection_marker,
+    CellGrid, CellModifiers, Color, CursorShape, UiTheme, draw_rounded_box, draw_selection_marker,
     file_icon, sanitize_text,
 };
 
@@ -14,6 +15,32 @@ use super::{
 
 /// Overflow ellipsis for horizontally scrolled prompt input.
 const SCROLL_ELLIPSIS: &str = "…";
+/// The columns a Git mark takes at the right: a space, the mark, a space.
+const MARK_COLS: usize = 3;
+
+/// The color of a file that differs from Git.
+fn state_color(theme: &UiTheme, state: FileState) -> Color {
+    match state {
+        FileState::Staged | FileState::Added | FileState::Untracked => theme.git.added,
+        FileState::Modified => theme.git.changed,
+        FileState::Deleted | FileState::Conflict => theme.git.deleted,
+    }
+}
+
+/// The mark of a file that differs from Git: neo-tree's symbols with a Nerd
+/// Font, letters without.
+const fn state_mark(state: FileState, nerd_font: bool) -> &'static str {
+    let (symbol, letter) = match state {
+        FileState::Staged => ("\u{f046}", "S"),
+        FileState::Added => ("\u{271a}", "A"),
+        FileState::Untracked => ("\u{f128}", "?"),
+        FileState::Modified => ("\u{f0131}", "M"),
+        FileState::Deleted => ("\u{2716}", "D"),
+        FileState::Conflict => ("\u{e727}", "!"),
+    };
+    if nerd_font { symbol } else { letter }
+}
+
 /// Left indentation for empty-state placeholders in the list area.
 const EMPTY_STATE_INDENT: usize = 2;
 
@@ -286,17 +313,44 @@ impl FileTree {
             row_bg,
             CellModifiers::NONE,
         );
+        let state = self.git_state(entry);
+        // The mark has its own place at the right, clear of the name.
+        let name_cols = inner_cols.saturating_sub(state.map_or(0, |_| MARK_COLS));
+        let name_fg = state.map_or(name_fg, |state| state_color(theme, state));
         let _ = write_sanitized_graphemes(
             grid,
             row,
             start_col,
             col_off,
-            inner_cols,
+            name_cols,
             &entry.name,
             name_fg,
             row_bg,
             name_mods,
         );
+        if let Some(state) = state {
+            let _ = write_sanitized_graphemes(
+                grid,
+                row,
+                start_col,
+                inner_cols.saturating_sub(MARK_COLS - 1),
+                inner_cols,
+                state_mark(state, self.have_nerd_font),
+                state_color(theme, state),
+                row_bg,
+                CellModifiers::NONE,
+            );
+        }
+    }
+
+    /// How `entry` differs from Git: for a folder, its most telling file.
+    fn git_state(&self, entry: &FileTreeEntry) -> Option<FileState> {
+        let path = entry.path.strip_prefix(&self.root).ok()?;
+        if entry.is_dir {
+            self.git.folder(path)
+        } else {
+            self.git.file(path)
+        }
     }
 
     fn render_bottom_bar(
