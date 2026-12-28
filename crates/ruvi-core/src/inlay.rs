@@ -25,7 +25,7 @@ impl Inlays {
         &self.spans
     }
 
-    /// Changes whenever [`Self::replace`] changes the set.
+    /// Changes whenever the set is replaced by a different one.
     #[must_use]
     pub const fn generation(&self) -> u64 {
         self.generation
