@@ -12,7 +12,7 @@ pub(crate) fn execute_actions(
     modal: &mut ModalEngine,
     config: &RuviConfig,
     grid: &mut CellGrid,
-    frontend: &mut CrosstermFrontend,
+    frontend: &mut TerminalFrontend,
     services: &mut RuntimeServices,
 ) -> Result<Option<i32>, UiError> {
     for action in actions {
@@ -35,7 +35,7 @@ pub(crate) fn execute_single_action(
     modal: &mut ModalEngine,
     config: &RuviConfig,
     grid: &mut CellGrid,
-    frontend: Option<&mut CrosstermFrontend>,
+    frontend: Option<&mut TerminalFrontend>,
     services: &mut RuntimeServices,
 ) -> Result<Option<i32>, UiError> {
     let could_save = matches!(

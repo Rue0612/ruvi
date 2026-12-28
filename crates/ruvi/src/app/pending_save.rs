@@ -133,7 +133,7 @@ pub(crate) fn run_action(
     modal: &mut ModalEngine,
     config: &RuviConfig,
     grid: &mut CellGrid,
-    mut frontend: Option<&mut CrosstermFrontend>,
+    mut frontend: Option<&mut TerminalFrontend>,
     services: &mut RuntimeServices,
 ) -> Result<Step, UiError> {
     // Enter on a command line that covered a failed save only shows the error:
@@ -231,7 +231,7 @@ pub(crate) fn flush(
     modal: &mut ModalEngine,
     config: &RuviConfig,
     grid: &mut CellGrid,
-    frontend: Option<&mut CrosstermFrontend>,
+    frontend: Option<&mut TerminalFrontend>,
     services: &mut RuntimeServices,
 ) -> Result<Step, UiError> {
     let Some(pending) = services.pending_save.take() else {
@@ -268,7 +268,7 @@ pub(crate) fn tick(
     modal: &mut ModalEngine,
     config: &RuviConfig,
     grid: &mut CellGrid,
-    frontend: Option<&mut CrosstermFrontend>,
+    frontend: Option<&mut TerminalFrontend>,
     services: &mut RuntimeServices,
     needs_redraw: &mut bool,
 ) -> Result<Option<i32>, UiError> {
@@ -320,7 +320,7 @@ pub(crate) fn tick_with_lsp(
     modal: &mut ModalEngine,
     config: &RuviConfig,
     grid: &mut CellGrid,
-    frontend: Option<&mut CrosstermFrontend>,
+    frontend: Option<&mut TerminalFrontend>,
     services: &mut RuntimeServices,
     needs_redraw: &mut bool,
 ) -> Result<Option<i32>, UiError> {
@@ -348,7 +348,7 @@ fn complete(
     modal: &mut ModalEngine,
     config: &RuviConfig,
     grid: &mut CellGrid,
-    frontend: Option<&mut CrosstermFrontend>,
+    frontend: Option<&mut TerminalFrontend>,
     services: &mut RuntimeServices,
 ) -> Result<Step, UiError> {
     if editor.buffer(pending.buffer_id).is_none() {

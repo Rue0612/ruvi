@@ -2,7 +2,7 @@
 //! Terminal UI renderer and frontend abstraction for Ruvi.
 //!
 //! This crate intentionally carries zero `tokio` dependency and separates
-//! pure cell-grid rendering (`ui`) from `crossterm` terminal I/O (`tui`).
+//! pure cell-grid rendering (`ui`) from terminal I/O (`tui`).
 
 pub mod tui;
 pub mod ui;
