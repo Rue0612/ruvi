@@ -62,7 +62,7 @@ fn optional_query(language: &Language, name: &str, file: &str, source: &str) -> 
         return None;
     }
     Query::new(language, source)
-        .map_err(|err| tracing::warn!("ignoring {file} for `{name}`: {err}"))
+        .map_err(|err| log::warn!("ignoring {file} for `{name}`: {err}"))
         .ok()
 }
 

@@ -436,7 +436,7 @@ fn override_folder(raw: &str, home: Option<&Path>) -> ProjectRoot {
 }
 
 /// Expands leading `~` or `~/...` against `home`.
-fn expand_tilde(raw: &str, home: Option<&Path>) -> PathBuf {
+pub(in crate::packages) fn expand_tilde(raw: &str, home: Option<&Path>) -> PathBuf {
     if let Some(home) = home {
         if raw == "~" {
             return home.to_path_buf();

@@ -173,7 +173,7 @@ fn run(
         .enable_all()
         .build()
     else {
-        tracing::warn!(target: "ruvi::lsp", "cannot start the async runtime");
+        log::warn!(target: "ruvi::lsp", "cannot start the async runtime");
         return;
     };
     runtime.block_on(async move {
@@ -187,6 +187,9 @@ fn run(
                 msg = rx.recv() => match msg {
                     Some(Msg::Doc(SyncCommand::Nav(request))) => {
                         docs.ask(Question::Nav(request, notices.clone()));
+                    }
+                    Some(Msg::Doc(SyncCommand::InlayHints(request))) => {
+                        docs.ask(Question::InlayHints(request, notices.clone()));
                     }
                     Some(Msg::Doc(SyncCommand::Completion(request))) => {
                         docs.ask(Question::Completion(request, notices.clone()));
@@ -240,7 +243,7 @@ fn run(
                         }
                     }
                     Incoming::Request(req) => {
-                        tracing::debug!(target: "ruvi::lsp", "{}: unhandled request {}", key.name, req.method);
+                        log::debug!(target: "ruvi::lsp", "{}: unhandled request {}", key.name, req.method);
                     }
                     Incoming::Notification(_) => {}
                 },
