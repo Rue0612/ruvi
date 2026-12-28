@@ -15,6 +15,7 @@ use rustix::io::Errno;
 use rustix::process::{Resource, Rlimit, getrlimit, setrlimit, setsid};
 
 use super::answer::Answers;
+use super::config_watch::ConfigWatch;
 use super::peer::is_same_user;
 use super::place::{Place, runtime_dir};
 use super::program::OwnCopy;
@@ -101,6 +102,7 @@ fn run_at(paths: &XdgPaths, runtime: Option<OsString>, limits: Limits) -> Result
         sockets: place.services.clone(),
         program: copy.path(),
         table,
+        config: ConfigWatch::new(paths.clone()),
         limits: limits.work,
     });
     let key = new_key(place)?;

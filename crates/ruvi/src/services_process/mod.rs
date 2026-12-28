@@ -20,6 +20,8 @@ mod arrivals;
 #[cfg(target_os = "linux")]
 mod asking;
 #[cfg(target_os = "linux")]
+mod config_watch;
+#[cfg(target_os = "linux")]
 mod internet;
 #[cfg(target_os = "linux")]
 mod peer;

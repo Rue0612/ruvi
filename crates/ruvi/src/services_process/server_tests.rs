@@ -22,6 +22,7 @@ fn server(dir: &Path, limits: Limits) -> Option<Server> {
     paths.config_dir = "/config".into();
     let (table, woken) = Table::new().unwrap();
     let answers = Arc::new(Answers {
+        config: ConfigWatch::new(paths.clone()),
         paths,
         sockets: dir.join("services"),
         program: "/proc/self/exe".into(),

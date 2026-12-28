@@ -153,10 +153,24 @@ impl RuviConfig {
     /// Why it can't be used, as in [`load_for_reload_warnings`](Self::load_for_reload_warnings).
     #[cfg(target_os = "linux")]
     pub(crate) fn look(paths: &XdgPaths) -> Result<Self, String> {
-        Ok(match usable(&paths.config_file())? {
-            None => shipped::shipped_config(),
-            Some((_, Upgrade::Migrated { text, .. })) => version::parse(&text, None).0,
-            Some((raw, _)) => version::parse(&raw, None).0,
+        let raw = match fs::read_to_string(paths.config_file()) {
+            Ok(raw) => raw,
+            Err(err) if err.kind() == ErrorKind::NotFound => return Ok(shipped::shipped_config()),
+            Err(err) => {
+                return Err(format!(
+                    "failed to read {FILE_LABEL}: {err} ({KEPT_PREVIOUS})"
+                ));
+            }
+        };
+        // Fast path: a valid current-version file parses in a single pass.
+        if let Ok(cfg) = toml::from_str::<Self>(&raw)
+            && cfg.config_version == version::CURRENT_CONFIG_VERSION
+        {
+            return Ok(cfg);
+        }
+        Ok(match usable_raw(&raw)? {
+            Upgrade::Migrated { text, .. } => version::parse(&text, None).0,
+            Upgrade::AsIs | Upgrade::Stuck(_) | Upgrade::Refused(_) => version::parse(&raw, None).0,
         })
     }
 
@@ -186,12 +200,19 @@ fn usable(path: &Path) -> Result<Option<(String, Upgrade)>, String> {
             ));
         }
     };
+    let upgrade = usable_raw(&raw)?;
+    Ok(Some((raw, upgrade)))
+}
+
+/// Validates TOML syntax and config version for `raw`, returning the upgrade
+/// plan or a one-line refusal message.
+fn usable_raw(raw: &str) -> Result<Upgrade, String> {
     if let Err(err) = raw.parse::<toml::Table>() {
-        return Err(describe(&raw, &err, KEPT_PREVIOUS));
+        return Err(describe(raw, &err, KEPT_PREVIOUS));
     }
-    match plan(&raw) {
+    match plan(raw) {
         Upgrade::Refused(message) => Err(message.replace(DROPPED_ALL, KEPT_PREVIOUS)),
-        upgrade => Ok(Some((raw, upgrade))),
+        upgrade => Ok(upgrade),
     }
 }
 
@@ -437,5 +458,40 @@ mod tests {
         assert!(warning.contains("scroll_off"), "{warning}");
         assert!(warning.contains("(+1 more, see the log)"), "{warning}");
         assert!(!warning.contains('\n'), "{warning}");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn look_reads_current_version_and_handles_missing_and_errors() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = XdgPaths::from_dirs(
+            dir.path().to_path_buf(),
+            dir.path().join("data"),
+            dir.path().join("state"),
+        );
+        // Missing file yields shipped config.
+        assert_eq!(RuviConfig::look(&paths).unwrap(), shipped::shipped_config());
+
+        // Valid current-version file takes the single-pass fast path.
+        let current = version::CURRENT_CONFIG_VERSION;
+        fs::write(
+            paths.config_file(),
+            format!("config_version = {current}\nscrolloff = 9\n"),
+        )
+        .unwrap();
+        assert_eq!(RuviConfig::look(&paths).unwrap().scrolloff, 9);
+
+        // Syntax error and newer version are refused.
+        fs::write(paths.config_file(), "scrolloff = [broken\n").unwrap();
+        assert!(RuviConfig::look(&paths).is_err());
+
+        fs::write(paths.config_file(), "config_version = 99999\n").unwrap();
+        assert!(RuviConfig::look(&paths).is_err());
+
+        // Older version migrates in memory without touching the file on disk.
+        let old_text = "scrolloff = 7\n";
+        fs::write(paths.config_file(), old_text).unwrap();
+        assert_eq!(RuviConfig::look(&paths).unwrap().scrolloff, 7);
+        assert_eq!(fs::read_to_string(paths.config_file()).unwrap(), old_text);
     }
 }

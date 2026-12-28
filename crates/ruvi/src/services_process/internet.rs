@@ -2,35 +2,28 @@
 //! lists, through a filter of Ruvi's, and nothing else (decision 0057).
 //!
 //! While a service runs it never gets a site that it didn't start with. A
-//! [`Watch`] reads `config.toml` again when it changes, also when no window is
-//! open, and closes what the user took away.
+//! process-wide [`ConfigWatch`] reads `config.toml` when it changes, also when
+//! no window is open, and each service's [`Watch`] re-evaluates its project
+//! sites on a persistent worker thread and closes what the user took away.
 
 use std::collections::BTreeSet;
 use std::io;
-use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
-use std::time::{Duration, Instant};
+use std::sync::atomic::AtomicUsize;
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
+use std::time::Instant;
 
 use ruvi_core::site::Site;
 use ruvi_protocols::site_filter::{LiveSites, SiteFilter};
 
+use super::config_watch::{ConfigSub, ConfigWatch, TimedWorker, Wake, WatchTiming, WorkerReply};
 use super::server::note;
-use crate::config::{RuviConfig, XdgPaths};
+use crate::config::RuviConfig;
 use crate::service::Found;
 
 /// File name of the filter's socket, beside the one of the service.
 const SOCKET_NAME: &str = "sites.sock";
-/// How often `config.toml` is looked at while a service has sites. No event of
-/// the system tells every change, such as one behind a link or on a network.
-const LOOK_EVERY: Duration = Duration::from_secs(1);
-/// How often all is read again even so: a link on the way to a folder in
-/// `projects` can lead elsewhere, or a disk may have hidden it for a moment.
-const LOOK_WHOLE_EVERY: Duration = Duration::from_secs(10);
-/// How long the disk may take to tell which sites are left. After that none
-/// is, until it does.
-const DISK_LIMIT: Duration = Duration::from_secs(10);
 
 /// The way of one service to its sites. Dropping it closes the way, also for
 /// whoever got a connection to it from the service.
@@ -38,7 +31,7 @@ const DISK_LIMIT: Duration = Duration::from_secs(10);
 pub(super) struct Internet {
     _filter: SiteFilter,
     /// Ends the thread of the [`Watch`] when dropped.
-    _runs: Sender<()>,
+    stop: Sender<Wake>,
     live: LiveSites,
     socket: PathBuf,
 }
@@ -46,27 +39,27 @@ pub(super) struct Internet {
 impl Internet {
     /// Opens the way to the sites of `found`, whose sandbox alone sees
     /// `folder`. `None` when it has no site: then it has no network.
-    pub(super) fn open(found: &Found, folder: &Path, paths: &XdgPaths) -> io::Result<Option<Self>> {
+    pub(super) fn open(
+        found: &Found,
+        folder: &Path,
+        config: &ConfigWatch,
+    ) -> io::Result<Option<Self>> {
         let sites = found.access.sites.clone();
         if sites.is_empty() {
             return Ok(None);
         }
         let live = LiveSites::new(sites, None);
-        let (runs, ends) = mpsc::channel();
-        let watch = Watch {
-            paths: paths.clone(),
-            found: Arc::new(found.clone()),
-            live: live.clone(),
-            ends,
-        };
-        // One for each service: the disk of one can hang.
-        std::thread::Builder::new()
-            .name("service-sites".to_owned())
-            .spawn(move || watch.run())?;
+        let found = Arc::new(found.clone());
+        let stop = start_watch(
+            config,
+            live.clone(),
+            Arc::new(AtomicUsize::new(0)),
+            move |cfg: Arc<RuviConfig>| found.sites_left(&cfg),
+        )?;
         let socket = folder.join(SOCKET_NAME);
         Ok(Some(Self {
             _filter: SiteFilter::start(&socket, live.clone())?,
-            _runs: runs,
+            stop,
             live,
             socket,
         }))
@@ -86,140 +79,139 @@ impl Internet {
 impl Drop for Internet {
     fn drop(&mut self) {
         self.live.close();
+        let _ = self.stop.send(Wake::Stop);
     }
 }
 
-/// Which file `config.toml` is, and when it changed. `None` without one.
-type Stamp = Option<(u64, u64, u64, [i64; 4])>;
-
-/// The sites that are left by the file with this stamp. `None` when nothing
-/// has to be looked at.
-type Look = Result<Option<(Stamp, BTreeSet<Site>)>, String>;
+/// Starts a per-service [`Watch`] subscribed to `config` with a persistent
+/// worker thread evaluating `sites_left`.
+pub(super) fn start_watch(
+    config: &ConfigWatch,
+    live: LiveSites,
+    worker_spawns: Arc<AtomicUsize>,
+    sites_left: impl Fn(Arc<RuviConfig>) -> BTreeSet<Site> + Send + Sync + 'static,
+) -> io::Result<Sender<Wake>> {
+    let (wake_tx, wake_rx) = mpsc::channel();
+    let sub = config.subscribe(&wake_tx)?;
+    let watch = Watch {
+        sub,
+        live,
+        rx: wake_rx,
+        timing: config.timing(),
+        worker: TimedWorker::with_counter("service-sites-worker", worker_spawns, sites_left),
+    };
+    // One for each service: the project disk of one can hang without
+    // stalling the shared config watcher or other services.
+    std::thread::Builder::new()
+        .name("service-sites".to_owned())
+        .spawn(move || watch.run())?;
+    Ok(wake_tx)
+}
 
 /// Keeps the sites of one service to what `config.toml` lists.
 struct Watch {
-    paths: XdgPaths,
-    found: Arc<Found>,
+    sub: ConfigSub,
     live: LiveSites,
-    /// Closes with the service.
-    ends: Receiver<()>,
+    /// Wakes on new config generations or when the service closes.
+    rx: Receiver<Wake>,
+    timing: WatchTiming,
+    worker: TimedWorker<Arc<RuviConfig>, BTreeSet<Site>>,
 }
 
 impl Watch {
-    fn run(self) {
-        let mut applied = None;
+    fn run(mut self) {
+        let mut applied_gen = None;
         let mut again = Instant::now();
         let mut said = String::new();
+        let mut stopped = false;
+
         loop {
-            let known = applied.filter(|_| Instant::now() < again);
-            let (paths, found) = (self.paths.clone(), Arc::clone(&self.found));
-            match within(&self.live, DISK_LIMIT, move || look(&paths, &found, known)) {
-                Ok(None) => {}
-                Ok(Some((stamp, left))) => {
-                    self.live.set(left, None);
-                    applied = Some(stamp);
-                    again = Instant::now() + LOOK_WHOLE_EVERY;
-                    said.clear();
-                }
-                // It is read again even if it doesn't change: the disk can be
-                // at fault.
-                Err(why) => {
-                    applied = None;
-                    if why != said {
-                        note(&format!("cannot tell which sites are left: {why}"));
-                        said = why;
-                    }
-                }
-            }
-            if self.ends.recv_timeout(LOOK_EVERY) != Err(RecvTimeoutError::Timeout) {
+            if drain_stop(&self.rx) {
                 return;
             }
+            if let Some(snapshot) = self.sub.latest() {
+                let is_new = applied_gen != Some(snapshot.generation);
+                let refresh_due = Instant::now() >= again;
+                match snapshot.outcome {
+                    Err(_) => {
+                        if is_new {
+                            self.live.set(BTreeSet::new(), None);
+                            applied_gen = Some(snapshot.generation);
+                            again = Instant::now() + self.timing.look_whole_every;
+                        }
+                    }
+                    Ok(config) if is_new || refresh_due => {
+                        let live = self.live.clone();
+                        let reply = self.worker.call(
+                            config,
+                            self.timing.disk_limit,
+                            move || {
+                                live.set(BTreeSet::new(), None);
+                                note(
+                                    "the disk doesn't tell which sites are left, so there are none until it does",
+                                );
+                            },
+                            || {
+                                if drain_stop(&self.rx) {
+                                    stopped = true;
+                                }
+                                stopped
+                            },
+                        );
+                        match reply {
+                            WorkerReply::Ok(left) => {
+                                self.live.set(left, None);
+                                applied_gen = Some(snapshot.generation);
+                                again = Instant::now() + self.timing.look_whole_every;
+                                said.clear();
+                            }
+                            WorkerReply::Failed(why) => {
+                                self.live.set(BTreeSet::new(), None);
+                                applied_gen = None;
+                                again = Instant::now() + self.timing.look_every;
+                                if why != said {
+                                    note(&format!("cannot tell which sites are left: {why}"));
+                                    said = why;
+                                }
+                            }
+                            WorkerReply::TimedOut => {
+                                applied_gen = None;
+                                again = Instant::now() + self.timing.look_every;
+                                "the disk answers again".clone_into(&mut said);
+                                if stopped {
+                                    return;
+                                }
+                            }
+                        }
+                    }
+                    Ok(_) => {}
+                }
+            }
+            let wait_for = again.saturating_duration_since(Instant::now());
+            let wait_for = if applied_gen.is_none() && self.sub.latest().is_none() {
+                self.timing.look_whole_every
+            } else {
+                wait_for
+            };
+            match self.rx.recv_timeout(wait_for) {
+                Ok(Wake::Stop) | Err(RecvTimeoutError::Disconnected) => return,
+                Ok(Wake::Config) | Err(RecvTimeoutError::Timeout) => {}
+            }
         }
     }
 }
 
-/// Reads which sites are left, unless `config.toml` is still the one `known`.
-fn look(paths: &XdgPaths, found: &Found, known: Option<Stamp>) -> Look {
-    // Taken first, so that a change while it is read counts again.
-    let stamp = stamp(&paths.config_file());
-    if known == Some(stamp) {
-        return Ok(None);
-    }
-    let config = RuviConfig::look(paths)?;
-    Ok(Some((stamp, found.sites_left(&config))))
-}
-
-/// What `look` finds. While that takes longer than `limit`, or when it can't
-/// be done at all, `live` has no site: the user may have taken one away. A late answer is an old one, so it
-/// only says to look again.
-fn within(live: &LiveSites, limit: Duration, look: impl FnOnce() -> Look + Send + 'static) -> Look {
-    let (tell, told) = mpsc::channel();
-    let thread = std::thread::Builder::new().name("service-sites-disk".to_owned());
-    let started = thread.spawn(move || tell.send(look()));
-    if let Err(err) = started {
-        live.set(BTreeSet::new(), None);
-        return Err(err.to_string());
-    }
-    match told.recv_timeout(limit) {
-        Ok(found) => found,
-        Err(RecvTimeoutError::Disconnected) => {
-            live.set(BTreeSet::new(), None);
-            Err("Ruvi failed to read them".to_owned())
-        }
-        Err(RecvTimeoutError::Timeout) => {
-            live.set(BTreeSet::new(), None);
-            note("the disk doesn't tell which sites are left, so there are none until it does");
-            let _ = told.recv();
-            Err("the disk answers again".to_owned())
+/// Drains queued wake messages, returning `true` if the watcher must stop.
+fn drain_stop(rx: &Receiver<Wake>) -> bool {
+    loop {
+        match rx.try_recv() {
+            Ok(Wake::Config) => {}
+            Ok(Wake::Stop) | Err(TryRecvError::Disconnected) => return true,
+            Err(TryRecvError::Empty) => return false,
         }
     }
-}
-
-fn stamp(file: &Path) -> Stamp {
-    let meta = std::fs::metadata(file).ok()?;
-    let times = [
-        meta.mtime(),
-        meta.mtime_nsec(),
-        meta.ctime(),
-        meta.ctime_nsec(),
-    ];
-    Some((meta.dev(), meta.ino(), meta.size(), times))
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Why: a folder on a network that hangs must not keep a site open that
-    /// the user took away.
-    #[test]
-    fn a_disk_that_hangs_leaves_no_site_and_a_late_answer_doesnt_count() {
-        let sites = BTreeSet::from(["a.example.com".parse().unwrap()]);
-        let live = LiveSites::new(sites.clone(), None);
-        let (answer, disk) = mpsc::channel();
-        let asked = {
-            let live = live.clone();
-            let look = move || disk.recv().unwrap();
-            std::thread::spawn(move || within(&live, Duration::from_millis(20), look))
-        };
-        while !live.allowed().is_empty() {
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        // What it read before it hung may have changed since.
-        answer.send(Ok(Some((None, sites.clone())))).unwrap();
-        assert!(asked.join().unwrap().is_err());
-        assert_eq!(live.allowed(), BTreeSet::new());
-
-        let found = Ok(Some((None, sites)));
-        let answer = found.clone();
-        assert_eq!(within(&live, DISK_LIMIT, move || answer), found);
-    }
-
-    #[test]
-    fn a_look_that_fails_leaves_no_site() {
-        let sites = BTreeSet::from(["a.example.com".parse().unwrap()]);
-        let live = LiveSites::new(sites, None);
-        assert!(within(&live, DISK_LIMIT, || panic!("a look that fails")).is_err());
-        assert_eq!(live.allowed(), BTreeSet::new());
-    }
-}
+#[path = "internet_tests.rs"]
+mod tests;

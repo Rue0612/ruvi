@@ -22,6 +22,7 @@ use ruvi_protocols::service_sandbox::SandboxBroker;
 use ruvi_protocols::sign_in_port::SignInPorts;
 
 use super::Env;
+use super::config_watch::ConfigWatch;
 use super::internet::Internet;
 use super::request::{Reply, Request, StartParams, send};
 use super::server::note;
@@ -44,6 +45,7 @@ pub(super) struct Answers {
     /// The copy of this program that starts every sandbox.
     pub program: PathBuf,
     pub table: Arc<Table>,
+    pub config: ConfigWatch,
     pub limits: WorkLimits,
 }
 
@@ -139,6 +141,7 @@ impl Answers {
             sockets: self.sockets.clone(),
             program: self.program.clone(),
             paths: self.paths.clone(),
+            config: self.config.clone(),
             limits: self.limits,
         };
         // If the disk hangs, the slot goes free with this thread.
@@ -183,6 +186,7 @@ struct Start {
     sockets: PathBuf,
     program: PathBuf,
     paths: XdgPaths,
+    config: ConfigWatch,
     limits: WorkLimits,
 }
 
@@ -212,7 +216,7 @@ impl Start {
         // The service's own socket, and not the one of the windows.
         policy.show(&never[1]).map_err(refused)?;
         let grants = ServiceGrants::new(&policy, &never).map_err(refused)?;
-        let internet = Internet::open(found, &never[1], &self.paths)
+        let internet = Internet::open(found, &never[1], &self.config)
             .map_err(|err| format!("cannot open the way to its sites: {err}"))?;
         policy.site_filter = internet.as_ref().map(|way| way.socket().to_path_buf());
         let live = internet.as_ref().map(Internet::sites).unwrap_or_default();
