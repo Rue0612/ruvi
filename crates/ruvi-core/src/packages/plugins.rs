@@ -32,6 +32,7 @@ use crate::site::Site;
 
 #[path = "plugin_config.rs"]
 mod project_config;
+pub(super) use project_config::expand_tilde;
 pub use project_config::{PluginProjectOverride, ResolvedPluginSpec, ServiceTable};
 #[path = "plugin_release.rs"]
 pub mod release;

@@ -10,14 +10,12 @@ use ruvi_core::tx::BufferVersion;
 use tokio::sync::mpsc as async_mpsc;
 
 use super::LspClient;
-use super::complete::{self, CompletionRequest};
 use super::manager::{
     AttachState, LspManager, ServerDefinition, ServerKey, StartComplete, StartFinished,
 };
-use super::navigate::{self, NavRequest};
 use super::refactor::{self, RefactorRequest};
 use super::sync::Notifier;
-use super::sync_pending::{PendingDoc, Question};
+use super::sync_pending::{PendingDoc, Question, spawn_completion, spawn_inlay_hints, spawn_nav};
 use super::sync_status::LspStatus;
 use super::sync_types::{
     DiagnosticsUpdate, DocUpdate, SyncCommand, SyncNotice, absolute, content_changes,
@@ -99,6 +97,7 @@ impl Documents {
             // Handled by `run`, which needs the notice channel.
             SyncCommand::Nav(_)
             | SyncCommand::Completion(_)
+            | SyncCommand::InlayHints(_)
             | SyncCommand::Refactor(_)
             | SyncCommand::Reload(_)
             | SyncCommand::Restart(_) => {}
@@ -205,6 +204,9 @@ impl Documents {
             match question {
                 Question::Nav(request, notices) => {
                     spawn_nav(clients.to_vec(), request, &notices);
+                }
+                Question::InlayHints(request, notices) => {
+                    spawn_inlay_hints(clients.to_vec(), request, &notices);
                 }
                 Question::Completion(request, notices) => {
                     spawn_completion(clients.to_vec(), request, &notices);
@@ -479,20 +481,4 @@ impl Documents {
             }
         }
     }
-}
-
-fn spawn_nav(clients: Vec<Arc<LspClient>>, request: NavRequest, notices: &Notifier) {
-    let notices = notices.clone();
-    tokio::spawn(async move {
-        let reply = navigate::run(clients, request).await;
-        notices.send(SyncNotice::Nav(reply));
-    });
-}
-
-fn spawn_completion(clients: Vec<Arc<LspClient>>, request: CompletionRequest, notices: &Notifier) {
-    let notices = notices.clone();
-    tokio::spawn(async move {
-        let reply = complete::run(clients, request).await;
-        notices.send(SyncNotice::Completion(reply));
-    });
 }
