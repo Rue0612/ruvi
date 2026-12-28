@@ -14,18 +14,23 @@ pub mod disk_base;
 pub mod disk_stamp;
 pub mod display_map;
 pub mod editor;
+mod editorconfig_glob;
 pub mod extmarks;
 pub mod flow;
 pub mod foldtext;
+pub mod git_ignored;
 pub mod git_internals;
 pub mod git_signs;
 pub mod guess_indent;
 pub mod highlight;
+#[cfg(all(test, target_os = "linux"))]
+mod hostile_files_tests;
 pub mod indent_guides;
 pub mod io;
 pub mod layout;
 pub mod list_scroll;
 pub mod message_pager;
+pub(crate) mod no_links;
 pub mod overlays;
 #[cfg(feature = "treesitter")]
 pub mod packages;
@@ -45,6 +50,7 @@ pub mod statusline;
 pub mod syntax_map;
 pub mod tab_context;
 pub mod text_input;
+pub mod timed;
 pub mod todo_comments;
 #[cfg(feature = "treesitter")]
 pub mod treesitter;
@@ -52,3 +58,7 @@ pub mod tx;
 pub mod visible_text;
 pub mod watcher;
 pub mod window_mru;
+
+#[cfg(test)]
+#[path = "../../test-support/needs.rs"]
+mod needs;

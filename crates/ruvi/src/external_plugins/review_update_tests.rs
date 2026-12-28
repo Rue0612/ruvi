@@ -1,7 +1,7 @@
 //! `review/update` on real files: the review changes in its own tab and the
 //! user's work on it stays.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use ruvi_core::coords::ByteIdx;
 use ruvi_core::coords::CharIdx;
@@ -29,6 +29,7 @@ fn change(path: &Path, old: &str, new: &str) -> ReviewFileChange {
         path: Some(path.display().to_string()),
         buffer: None,
         version: None,
+        delete: false,
         edits: vec![TextEdit {
             start: Position { line: 0, col: 0 },
             end,
@@ -71,7 +72,7 @@ impl Fixture {
             layout: ruvi_protocols::plugin::ReviewLayout::SideBySide,
             changes: vec![change(&fx.file("x.rs"), BEFORE, AFTER)],
         };
-        let roots = [fx.root.clone()];
+        let roots = [Root::at_real(fx.root.clone())];
         fx.ui
             .propose_review("agent", &params, &mut fx.editor, &roots)
             .unwrap();
@@ -90,7 +91,7 @@ impl Fixture {
     }
 
     fn update(&mut self, changes: Vec<ReviewFileChange>) -> Result<(), ResponseError> {
-        let roots = [self.root.clone()];
+        let roots = [Root::at_real(self.root.clone())];
         self.ui
             .update_review("agent", &update(changes), &mut self.editor, &roots)
     }
@@ -229,7 +230,7 @@ fn a_file_left_out_stays_and_a_refused_update_changes_nothing() {
 fn another_plugin_cannot_update_the_review() {
     let mut fx = Fixture::new();
     let params = update(vec![change(&fx.file("x.rs"), BEFORE, "evil\n")]);
-    let roots = [fx.root.clone()];
+    let roots = [Root::at_real(fx.root.clone())];
     let done = fx
         .ui
         .update_review("other", &params, &mut fx.editor, &roots);

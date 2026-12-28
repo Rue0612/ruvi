@@ -6,14 +6,18 @@
 //! [`GrammarRegistry`].
 
 mod language;
+mod library;
 mod syntax;
 
 pub use language::{
     GrammarError, GrammarManifest, GrammarRegistry, LanguageConfig, PACKAGE_FORMAT,
     install_package, read_manifest, remove_package,
 };
+pub use library::drop_source;
 pub use syntax::{FoldRange, HighlightSpan, Syntax, SyntaxError};
 
+#[cfg(test)]
+mod library_tests;
 #[cfg(test)]
 mod overlap_tests;
 #[cfg(test)]

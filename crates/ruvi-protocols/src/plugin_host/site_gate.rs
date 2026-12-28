@@ -4,10 +4,11 @@ use std::fs::Permissions;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
-use ruvi_core::sandbox::{Unsandboxed, refuse_sites};
+use ruvi_core::sandbox::{ProjectRoot, Unsandboxed, refuse_sites};
 use tempfile::TempDir;
 
-use super::session::{DATA_DIR_MODE, Launch, StartError};
+use super::launch::Launch;
+use super::session::{DATA_DIR_MODE, StartError};
 use crate::site_filter::SiteFilter;
 
 /// Where the user's private sockets live, when the system has such a place.
@@ -42,7 +43,7 @@ impl SiteGate {
             .permissions(Permissions::from_mode(DATA_DIR_MODE))
             .tempdir_in(base_dir())
             .map_err(failed)?;
-        if shares_a_project(dir.path(), launch.root.as_deref()) {
+        if shares_a_project(dir.path(), launch.root.as_ref().map(ProjectRoot::path)) {
             return Err(StartError::Sandbox(format!(
                 "the project holds {}, where other plugins could use its sites",
                 base_dir().display()
@@ -79,12 +80,13 @@ mod tests {
     use ruvi_core::sandbox::SandboxLauncher;
 
     use super::*;
+    use crate::needs::{self, Need};
     use crate::site_filter::LiveSites;
 
-    fn launch(root: Option<PathBuf>, bubblewrap: bool) -> Launch {
+    fn launch(root: Option<&Path>, bubblewrap: bool) -> Launch {
         Launch {
             sites: Some(LiveSites::default()),
-            root,
+            root: root.map(ProjectRoot::new),
             sandbox: Some(SandboxLauncher {
                 bubblewrap: bubblewrap.then(|| PathBuf::from("/usr/bin/bwrap")),
                 ..SandboxLauncher::default()
@@ -95,6 +97,9 @@ mod tests {
 
     #[test]
     fn the_socket_is_the_users_alone_and_goes_away_with_the_gate() {
+        if !needs::available(&[Need::UnixSocket]) {
+            return;
+        }
         let gate = SiteGate::open(&launch(None, true)).unwrap().unwrap();
         let socket = gate.socket();
         let dir = socket.parent().unwrap();
@@ -115,7 +120,7 @@ mod tests {
     // Why: another plugin that may read the project would reach these sites.
     #[test]
     fn a_project_that_holds_the_socket_is_refused() {
-        let refused = SiteGate::open(&launch(Some(base_dir()), true)).unwrap_err();
+        let refused = SiteGate::open(&launch(Some(&base_dir()), true)).unwrap_err();
         assert!(refused.to_string().contains("other plugins"), "{refused}");
     }
 }

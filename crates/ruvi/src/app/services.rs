@@ -190,13 +190,8 @@ pub(crate) fn externals_tick(
         redraw |= externals.flush_views(views);
     }
     redraw |= app::plugin_ui::tick(editor, modal, services);
-    if let Some(message) = services
-        .externals
-        .as_mut()
-        .and_then(|ext| ext.plugin_ui_mut().take_announcement())
-    {
-        modal.set_status_message(Some(message));
-        redraw = true;
+    if let Some(externals) = services.externals.as_mut() {
+        redraw |= app::plugin_ui::announce(externals.plugin_ui_mut(), editor, modal);
     }
     // Every message enters `:messages`; the newest stays on the command line.
     for message in std::mem::take(&mut update.messages) {
@@ -296,6 +291,9 @@ pub(crate) fn init_post_frame1_services(
     );
     external_plugins::register_review_commands(modal);
     let mut late_plugins = app::late_plugins::PluginLoader::new(project_root.clone(), &wake_tx);
+    if parsed_cli.starts_in_shell_dir() {
+        late_plugins.named_from_shell_dir();
+    }
     late_plugins.set_term_size(term_size.0, term_size.1);
     let (mut externals, mut external_warnings) = match xdg_paths.as_ref() {
         Some(paths) if crate::packages::declares_plugins(config) => {

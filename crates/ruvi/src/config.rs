@@ -6,7 +6,7 @@
 //!   files (`trusted_roots.toml`, `ruvi.log`) written with `0o600`.
 
 use std::collections::BTreeMap;
-use std::fs::{self, DirBuilder, OpenOptions};
+use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Mutex;
@@ -672,6 +672,8 @@ pub struct RuviConfig {
     pub external_terminal: Vec<String>,
     /// Command that opens a web page; `{url}` is its address (`xdg-open`, or `open` on macOS).
     pub browser: Vec<String>,
+    /// Images passed to a chat (`:help images`).
+    pub images: crate::images::config::ImagesConfig,
     /// Idle update delay in milliseconds (`250`).
     pub updatetime: u64,
     /// Mapped key-sequence timeout in milliseconds (`300`).
@@ -801,6 +803,7 @@ impl Default for RuviConfig {
                 "--working-directory={dir}".to_owned(),
             ],
             browser: vec![BROWSER_OPENER.to_owned(), "{url}".to_owned()],
+            images: crate::images::config::ImagesConfig::default(),
             showtabline: 1,
             tab_close_button: TabCloseButtonName::Hover,
             tab_close_icon: String::new(),
@@ -990,14 +993,7 @@ impl RuviConfig {
 
 /// Creates `dir` and any missing parent directories with `0o700` permissions on Unix.
 pub fn ensure_secure_dir(dir: &Path) -> Result<(), std::io::Error> {
-    let mut builder = DirBuilder::new();
-    builder.recursive(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::DirBuilderExt;
-        builder.mode(0o700);
-    }
-    builder.create(dir)
+    ruvi_core::persistence::create_private_dir(dir)
 }
 
 /// Writes `bytes` to `path`, creating parent dirs (`0o700`) and file mode (`0o600`).

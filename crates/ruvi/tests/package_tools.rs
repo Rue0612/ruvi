@@ -3,6 +3,10 @@
 //! editor, must not change what they do.
 #![cfg(unix)]
 
+#[path = "../../test-support/needs.rs"]
+mod needs;
+
+use needs::Need;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -129,6 +133,9 @@ fn installing_from_a_git_commit_editor_leaves_that_repository_alone() {
 /// rustup's `cargo` obeys the `rust-toolchain.toml` of the folder it starts in.
 #[test]
 fn cargo_does_not_start_in_the_open_folder() {
+    if !needs::available(&[Need::RunFromTemp]) {
+        return;
+    }
     let world = World::new();
     world.write(
         "config/ruvi/servers.toml",

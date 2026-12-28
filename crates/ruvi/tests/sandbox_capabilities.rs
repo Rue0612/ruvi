@@ -1,6 +1,6 @@
 //! End-to-end Linux tests for `listen-local` sandbox enforcement
-//! (`ruvi --sandbox-exec` + `bwrap`). The `git-write` ones are in
-//! `sandbox_git_write.rs`.
+//! (`ruvi --sandbox-exec` + `bwrap`). The ones of Git data are in
+//! `sandbox_git.rs`.
 #![cfg(target_os = "linux")]
 
 #[expect(
@@ -13,6 +13,10 @@
 )]
 mod sandbox_support;
 
+#[path = "../../test-support/needs.rs"]
+mod needs;
+
+use needs::Need;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::process::Stdio;
@@ -34,6 +38,9 @@ fn probe() {
 /// project root).
 #[test]
 fn listen_local_controls_unix_socket_creation() {
+    if !needs::available(&[Need::UnixSocket]) {
+        return;
+    }
     if landlock_abi().is_none() {
         return;
     }
@@ -63,6 +70,9 @@ fn listen_local_controls_unix_socket_creation() {
 /// outside `data_dir` remain invisible to the plugin.
 #[test]
 fn listen_local_allows_host_clients_while_hiding_host_sockets() {
+    if !needs::available(&[Need::UnixSocket]) {
+        return;
+    }
     if landlock_abi().is_none() {
         return;
     }
@@ -123,6 +133,9 @@ fn listen_local_allows_host_clients_while_hiding_host_sockets() {
 /// even with `exec`.
 #[test]
 fn no_user_namespaces_inside_bubblewrap() {
+    if !needs::available(&[Need::NestedSandbox]) {
+        return;
+    }
     let Some(l) = layered().filter(|_| landlock_abi().is_some()) else {
         return;
     };

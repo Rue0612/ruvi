@@ -37,6 +37,9 @@ env:
   CARGO_INCREMENTAL: 0
   CARGO_NET_RETRY: 10
   RUST_BACKTRACE: short
+  # Tests skip themselves where the machine refuses what they need (see
+  # crates/test-support/needs.rs). CI must run every one of them.
+  RUVI_REQUIRE_ALL_TESTS: "1"
   # The oracle compares against real Neovim behavior, so the version is pinned
   # and bumped on purpose. Baselines follow 0.13 (undo returns the cursor to
   # where the command started); ruvi keeps Vim's fixed-size Visual dot-repeat,
@@ -112,13 +115,17 @@ jobs:
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       # The sandbox tests also run plugins inside bubblewrap (decision
-      # 0009) and fail on GitHub Actions when it is missing. Ubuntu 24.04
+      # 0009) and fail on GitHub Actions when it is missing, or older than
+      # what a service's sandboxes need (decision 0068). Ubuntu 24.04
       # forbids unprivileged user namespaces through AppArmor, which
       # bubblewrap needs, so the runner allows them.
       - name: Install bubblewrap
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q bubblewrap
+          sudo apt-get install -y -q meson pkg-config libcap-dev
+          # Not /usr/local: others can write to its bin on these runners,
+          # and Ruvi runs services only in a bubblewrap nobody can replace.
+          sudo ./scripts/install-bubblewrap.sh /usr
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           bwrap --version
       # One pass covers the whole workspace: with RUVI_VIM_ORACLE=1, the
@@ -127,7 +134,7 @@ jobs:
       - name: Test workspace
         env:
           RUVI_VIM_ORACLE: "1"
-        run: cargo test --workspace --locked
+        run: ./scripts/only-standard-files.sh cargo test --workspace --locked
       - name: Test ruvi-plugin-sdk (--all-features)
         run: cargo test -p ruvi-plugin-sdk --all-features --locked
 

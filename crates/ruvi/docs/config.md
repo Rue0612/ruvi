@@ -16,7 +16,7 @@ Every option is in `:help options`. This page explains the ones that need more t
 With no `config.toml`, Ruvi writes this one after the first screen:
 
 ```toml
-config_version = 5
+config_version = 6
 home = "ruvi-home"
 
 [plugin.ruvi-home]
@@ -52,7 +52,7 @@ It says which format the file uses. With no key, it is version 1. When a new Ruv
 - A newer or invalid version is not read: the defaults apply. Update Ruvi or restore the backup.
 - Options in `[plugin.<name>.config]` belong to the plugin and are copied as they are.
 
-Step 1 to 2 turned `[[plugin]]` and `[plugins.<name>]` into `[plugin.<name>]`, and moved the settings of `[plugins]` to `[plugin_host]`. Step 4 to 5 removed `"network"` from `allow`: list the `sites` instead (`:help plugin-sites`).
+Step 1 to 2 turned `[[plugin]]` and `[plugins.<name>]` into `[plugin.<name>]`, and moved the settings of `[plugins]` to `[plugin_host]`. Step 4 to 5 removed `"network"` from `allow`: list the `sites` instead (`:help plugin-sites`). Step 5 to 6 removed `"git-write"`: no permission is for changing a project's `.git` (`:help plugin-sandbox`).
 
 ## Folds (`folds`)
 
@@ -105,6 +105,28 @@ Works like todo-comments.nvim. A keyword with a colon inside a comment gets a ba
 Uppercase keywords: `FIX` (`FIXME`, `BUG`, `FIXIT`, `ISSUE`), `TODO`, `HACK`, `WARN` (`WARNING`, `XXX`), `PERF` (`OPTIM`, `PERFORMANCE`, `OPTIMIZE`), `NOTE` (`INFO`), `TEST` (`TESTING`, `PASSED`, `FAILED`).
 
 Theme keys: `todo_fix_fg`, `todo_todo_fg`, `todo_hack_fg`, `todo_warn_fg`, `todo_perf_fg`, `todo_test_fg`, `todo_note_fg`, `todo_keyword_fg`.
+
+## Images
+
+In a chat that takes them, such as an agent's, you can send images with your message (PNG, JPEG, GIF or WebP, checked by content; not SVG).
+
+- `<C-v>` pastes the copied image, such as a screenshot. The text gets `[image 1]`; delete it to drop the image.
+- A file path in the text (`/home/you/shot.png`, `~/shot.png` or `file://…`) goes as an image too.
+
+An agent's image shows as a card in the chat: its name, format, size in pixels and in bytes. `<CR>` or a click opens it in your viewer.
+
+Under the text, one line for each image says what will be sent. Up to 8 go with one message.
+
+```toml
+[images]
+paste_key = "<C-v>"
+# Writes the copied image as PNG. `wl-paste` on Wayland, `xclip` otherwise.
+paste = ["wl-paste", "--type", "image/png"]
+open = ["xdg-open", "{path}"]
+max_bytes = 5242880
+```
+
+Ruvi installs neither program: get `wl-clipboard` or `xclip` from your system's package manager. A pasted image is kept in a private folder that goes when Ruvi closes.
 
 ## External terminal
 

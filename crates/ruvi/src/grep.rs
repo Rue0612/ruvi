@@ -6,8 +6,7 @@
 //! over [`MAX_FILE_BYTES`], files that look binary and files that are not UTF-8
 //! are skipped, and the result list stops at [`MAX_HITS`].
 
-use std::fs;
-use std::io::Read;
+use ruvi_core::sandbox::read_small;
 
 use crate::file_index::FileIndex;
 
@@ -26,6 +25,8 @@ const BINARY_PROBE: usize = 8192;
 pub struct Needle {
     text: String,
     sensitive: bool,
+    /// Matches only where the text is a whole word.
+    word: bool,
 }
 
 impl Needle {
@@ -41,19 +42,44 @@ impl Needle {
         } else {
             query.to_ascii_lowercase()
         };
-        Some(Self { text, sensitive })
+        Some(Self {
+            text,
+            sensitive,
+            word: false,
+        })
+    }
+
+    /// The same needle, matching whole words only.
+    #[must_use]
+    pub fn whole_word(mut self) -> Self {
+        self.word = true;
+        self
     }
 
     /// `true` when `longer` can only match lines that `self` also matches, so a
     /// search for `longer` may be limited to the files `self` found.
     #[must_use]
     pub fn narrows_to(&self, longer: &Self) -> bool {
-        self.sensitive == longer.sensitive && longer.text.contains(&self.text)
+        !self.word && self.sensitive == longer.sensitive && longer.text.contains(&self.text)
     }
 
     /// Byte offset of the first match in `line`.
     #[must_use]
     pub fn find(&self, line: &str) -> Option<usize> {
+        if !self.word {
+            return self.find_text(line);
+        }
+        let mut from = 0;
+        while let Some(at) = self.find_text(&line[from..]).map(|at| from + at) {
+            if is_whole_word(line, at, self.text.len()) {
+                return Some(at);
+            }
+            from = at + line[at..].chars().next().map_or(1, char::len_utf8);
+        }
+        None
+    }
+
+    fn find_text(&self, line: &str) -> Option<usize> {
         if self.sensitive {
             line.find(&self.text)
         } else {
@@ -73,6 +99,13 @@ impl Needle {
     pub fn is_empty(&self) -> bool {
         self.text.is_empty()
     }
+}
+
+/// Whether the `len` bytes at `at` have no word character on either side.
+fn is_whole_word(line: &str, at: usize, len: usize) -> bool {
+    let is_word = |c: char| c.is_alphanumeric() || c == '_';
+    !line[..at].chars().next_back().is_some_and(is_word)
+        && !line[at + len..].chars().next().is_some_and(is_word)
 }
 
 /// Zero-allocation ASCII case-insensitive substring search returning the first
@@ -128,16 +161,8 @@ pub struct GrepResults {
 }
 
 fn read_text(path: &std::path::Path) -> Option<String> {
-    let mut file = fs::File::open(path).ok()?;
-    if file.metadata().ok()?.len() > MAX_FILE_BYTES {
-        return None;
-    }
-    let mut bytes = Vec::new();
-    file.by_ref()
-        .take(MAX_FILE_BYTES + 1)
-        .read_to_end(&mut bytes)
-        .ok()?;
-    if bytes.len() as u64 > MAX_FILE_BYTES || bytes[..bytes.len().min(BINARY_PROBE)].contains(&0) {
+    let bytes = read_small(path, MAX_FILE_BYTES).ok()?;
+    if bytes[..bytes.len().min(BINARY_PROBE)].contains(&0) {
         return None;
     }
     String::from_utf8(bytes).ok()
@@ -219,6 +244,8 @@ pub fn search_cancellable(
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use super::*;
 
     fn project() -> (tempfile::TempDir, FileIndex) {

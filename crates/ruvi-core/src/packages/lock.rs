@@ -6,6 +6,7 @@
 //! `config.toml`, it travels with the user's dotfiles: `ruvi --sync` on
 //! another machine installs exactly the same commits and releases.
 
+use crate::persistence::create_private_dir;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -77,6 +78,9 @@ pub struct LockedPlugin {
     /// adds the platform it installed.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub binaries: std::collections::BTreeMap<String, String>,
+    /// SHA-256 per platform of each file of its service.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub service: std::collections::BTreeMap<String, std::collections::BTreeMap<String, String>>,
 }
 
 impl LockedPlugin {
@@ -124,6 +128,7 @@ impl LockedSidecar {
             version: Some(self.version.clone()),
             rev: self.rev.clone(),
             binaries: self.binaries.clone(),
+            ..LockedPlugin::default()
         }
     }
 }
@@ -206,7 +211,7 @@ impl Lockfile {
         }
         let dir = path.parent().unwrap_or_else(|| Path::new("."));
         let io = |e: std::io::Error| lock_err(path, &e.to_string());
-        std::fs::create_dir_all(dir).map_err(io)?;
+        create_private_dir(dir).map_err(io)?;
         let mut tmp = tempfile::NamedTempFile::new_in(dir).map_err(io)?;
         std::io::Write::write_all(&mut tmp, text.as_bytes()).map_err(io)?;
         tmp.as_file().sync_all().map_err(io)?;
@@ -303,6 +308,13 @@ impl Lockfile {
                         .binaries
                         .entry(platform.clone())
                         .or_insert_with(|| sha.clone());
+                }
+                for (file, hashes) in &mut plugin.service {
+                    for (platform, sha) in old.service.get(file).into_iter().flatten() {
+                        hashes
+                            .entry(platform.clone())
+                            .or_insert_with(|| sha.clone());
+                    }
                 }
             }
         }
@@ -418,6 +430,12 @@ fn installed_plugins(plugins_dir: &Path) -> Vec<LockedPlugin> {
                 .binary
                 .into_iter()
                 .map(|b| (b.platform, b.sha256))
+                .collect(),
+            service: m
+                .service
+                .into_iter()
+                .flat_map(|s| s.files)
+                .map(|(file, b)| (file, [(b.platform, b.sha256)].into()))
                 .collect(),
             name: m.name,
             url: m.url,

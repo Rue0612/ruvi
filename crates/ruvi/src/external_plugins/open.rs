@@ -2,7 +2,8 @@
 //! enforcement, target window placement, and safe cursor positioning.
 //!
 //! Capabilities (`[Ui, ProjectRead]`) are enforced by the plugin host before
-//! the call reaches this module. Here we additionally enforce the filesystem
+//! the call reaches this module, and by `PluginUi::jump` for a flow card, whose
+//! own call needs only `Ui`. Here we additionally enforce the filesystem
 //! path boundary so a plugin cannot open arbitrary files outside its allowed
 //! roots unless the user already has that file open in a buffer.
 
@@ -13,15 +14,24 @@ use ruvi_core::coords::CharIdx;
 use ruvi_core::editor::{BufferId, EditorState};
 use ruvi_core::layout::SplitAxis;
 use ruvi_core::placement::{WindowKind, WindowOpen};
+use ruvi_core::plugin_api::Capability;
+use ruvi_core::sandbox::metadata_without_links;
 use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
 use ruvi_protocols::plugin::{
     BufferRef, EditorOpenParams, EditorOpenResult, OpenTarget, PERMISSION_DENIED,
 };
 
 use super::invalid;
+use super::roots::{Root, lead};
 
 fn permission_denied(message: impl Into<String>) -> ResponseError {
     ResponseError::new(PERMISSION_DENIED, message)
+}
+
+/// What the user reads when a flow card of `plugin` may not open its file.
+pub(super) fn card_refused(plugin: &str) -> String {
+    let needed = Capability::ProjectRead;
+    format!("Plugin {plugin} can't open the file of this card: it needs the `{needed}` permission")
 }
 
 fn io_failed(err: impl std::fmt::Display) -> ResponseError {
@@ -36,7 +46,7 @@ fn resolve_and_authorize(
     editor: &EditorState,
     raw_path: &str,
     project_root: Option<&Path>,
-    allowed_roots: &[PathBuf],
+    allowed_roots: &[Root],
 ) -> Result<(PathBuf, Option<BufferId>), ResponseError> {
     if raw_path.is_empty() {
         return Err(invalid("path must not be empty"));
@@ -56,22 +66,25 @@ fn resolve_and_authorize(
         base.join(raw)
     };
 
-    let canonical = std::fs::canonicalize(&candidate).map_err(|err| match err.kind() {
+    let outside = || permission_denied(format!("path `{raw_path}` is outside allowed roots"));
+    let allowed = |real: &Path| allowed_roots.iter().any(|root| root.holds(real));
+    // Whether something is there is not for the plugin to know.
+    let real = lead(&candidate, allowed_roots)
+        .map(|led| led.real)
+        .or_else(|| opened_as(editor, &candidate))
+        .ok_or_else(outside)?;
+    let existing = find_open_buffer(editor, &real);
+    if existing.is_none() && !allowed(&real) {
+        return Err(outside());
+    }
+
+    let meta = metadata_without_links(&real).map_err(|err| match err.kind() {
         std::io::ErrorKind::NotFound => invalid(format!("file does not exist: {raw_path}")),
         std::io::ErrorKind::PermissionDenied => {
             permission_denied(format!("cannot access path: {raw_path}"))
         }
         _ => invalid(format!("invalid path `{raw_path}`: {err}")),
     })?;
-
-    let existing = find_open_buffer(editor, &canonical);
-    if existing.is_none() && !is_within_allowed_roots(&canonical, allowed_roots) {
-        return Err(permission_denied(format!(
-            "path `{raw_path}` is outside allowed roots"
-        )));
-    }
-
-    let meta = std::fs::metadata(&canonical).map_err(io_failed)?;
     if meta.is_dir() {
         return Err(invalid(format!("cannot open a directory: {raw_path}")));
     }
@@ -79,34 +92,21 @@ fn resolve_and_authorize(
         return Err(invalid(format!("path is not a regular file: {raw_path}")));
     }
 
-    Ok((canonical, existing))
+    Ok((real, existing))
 }
 
-/// Whether `canonical` resides within any canonicalized root in `allowed_roots`.
-fn is_within_allowed_roots(canonical: &Path, allowed_roots: &[PathBuf]) -> bool {
-    allowed_roots.iter().any(|root| {
-        std::fs::canonicalize(root).is_ok_and(|canon_root| canonical.starts_with(&canon_root))
-    })
+/// The file of the buffer that the user opened by this very `path`.
+fn opened_as(editor: &EditorState, path: &Path) -> Option<PathBuf> {
+    let mut buffers = editor.buffer_ids().filter_map(|id| editor.buffer(id));
+    let named = |own: &PathBuf| std::path::absolute(own).is_ok_and(|own| own == path);
+    let buffer = buffers.find(|buf| buf.path().is_some_and(named))?;
+    buffer.real_path().map(Path::to_path_buf)
 }
 
-/// Finds an already-open buffer matching `canonical` by OS file identity or
-/// canonicalized path.
-fn find_open_buffer(editor: &EditorState, canonical: &Path) -> Option<BufferId> {
-    let target_identity = ruvi_core::io::file_identity(canonical).ok();
-    for id in editor.buffer_ids() {
-        let Some(buf) = editor.buffer(id) else {
-            continue;
-        };
-        if target_identity.is_some() && buf.file_identity() == target_identity {
-            return Some(id);
-        }
-        if let Some(path) = buf.path()
-            && std::fs::canonicalize(path).ok().as_deref() == Some(canonical)
-        {
-            return Some(id);
-        }
-    }
-    None
+/// Finds an already-open buffer of the file at `real`, a path without links.
+fn find_open_buffer(editor: &EditorState, real: &Path) -> Option<BufferId> {
+    let is_it = |id: &BufferId| editor.buffer(*id).is_some_and(|buf| buf.is_same_file(real));
+    editor.buffer_ids().find(is_it)
 }
 
 /// Character length of `line_idx` excluding its trailing line break.
@@ -177,7 +177,7 @@ pub fn handle_editor_open(
     editor: &mut EditorState,
     params: &EditorOpenParams,
     project_root: Option<&Path>,
-    allowed_roots: &[PathBuf],
+    allowed_roots: &[Root],
 ) -> Result<EditorOpenResult, ResponseError> {
     let (canonical, existing) =
         resolve_and_authorize(editor, &params.path, project_root, allowed_roots)?;
@@ -188,23 +188,22 @@ pub fn handle_editor_open(
         OpenTarget::Split if !splits => OpenTarget::Tab,
         target => target,
     };
+    // By the resolved path, whatever it leads to by now.
+    let opened = |editor: &mut EditorState| match existing {
+        Some(id) => Ok(id),
+        None => editor
+            .open_real_file_hidden(&canonical)
+            .map_err(|err| io_failed(err.for_plugin())),
+    };
     let buf_id = match target {
         OpenTarget::Current => {
-            let id = match existing {
-                Some(id) => {
-                    editor.go_to_buffer(id);
-                    id
-                }
-                None => editor.open_file(&canonical).map_err(io_failed)?,
-            };
+            let id = opened(editor)?;
+            editor.go_to_buffer(id);
             apply_cursor_position(editor, id, params.line, params.col);
             id
         }
         OpenTarget::Tab => {
-            let id = match existing {
-                Some(id) => id,
-                None => editor.open_file_hidden(&canonical).map_err(io_failed)?,
-            };
+            let id = opened(editor)?;
             let orig_window = editor.active_window_id();
             editor.go_to_tab_of(id);
             apply_cursor_position(editor, id, params.line, params.col);
@@ -214,10 +213,7 @@ pub fn handle_editor_open(
             id
         }
         OpenTarget::Split => {
-            let id = match existing {
-                Some(id) => id,
-                None => editor.open_file_hidden(&canonical).map_err(io_failed)?,
-            };
+            let id = opened(editor)?;
             let orig_window = editor.active_window_id();
             let _ = editor.split_active(SplitAxis::Vertical, editor.splitright());
             editor.switch_buffer(id);

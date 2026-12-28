@@ -6,14 +6,17 @@
 //! system monitor, no hooks and no transport that would fetch a missing
 //! object of a partial clone.
 
-use std::io::Read;
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Command;
+use std::time::{Duration, Instant};
 
 use crate::git_internals::{REPOSITORY_ENV, is_git_internal};
+use crate::timed::run_until;
 
 /// The largest indexed file signs are computed for.
 const MAX_INDEXED_BYTES: u64 = 10 * 1024 * 1024;
+/// How long each call may take. Nobody waits for it but the signs.
+const LIMIT: Duration = Duration::from_secs(10);
 /// Settings that win over every config file.
 const SAFE_CONFIG: [&str; 4] = [
     "-c",
@@ -36,7 +39,7 @@ const FILE_MODES: [&str; 2] = ["100644", "100755"];
 
 /// What a buffer is compared with.
 #[derive(Debug, PartialEq, Eq)]
-pub(super) enum Base {
+pub(crate) enum Base {
     /// The indexed text of the file.
     Indexed(String),
     /// A file of a repository that Git doesn't track and doesn't ignore.
@@ -45,40 +48,29 @@ pub(super) enum Base {
     Nothing,
 }
 
-/// Runs `git <args>` in `dir` and returns what it printed, or `None` when it
-/// failed or printed more than [`MAX_INDEXED_BYTES`].
-fn git(dir: &Path, args: &[&str]) -> Option<Vec<u8>> {
+/// A `git` in `dir` that only reads. The config of the repository can make it
+/// wait for ever, so it needs a limit ([`run_until`]).
+pub fn safe_git(dir: &Path) -> Command {
     let mut command = Command::new("git");
-    command
-        .arg("-C")
-        .arg(dir)
-        .arg("--literal-pathspecs")
-        .args(SAFE_CONFIG)
-        .args(args)
-        .envs(SAFE_ENV)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
+    command.arg("-C").arg(dir).args(SAFE_CONFIG).envs(SAFE_ENV);
     for name in REPOSITORY_ENV {
         command.env_remove(name);
     }
-    let mut child = command.spawn().ok()?;
-    let mut output = Vec::new();
-    let read = child
-        .stdout
-        .take()?
-        .take(MAX_INDEXED_BYTES + 1)
-        .read_to_end(&mut output);
-    if read.is_err() || output.len() as u64 > MAX_INDEXED_BYTES {
-        let _ = child.kill();
-        let _ = child.wait();
-        return None;
-    }
-    child.wait().ok()?.success().then_some(output)
+    command
+}
+
+/// Runs `git <args>` in `dir` and returns what it printed, or `None` when it
+/// failed, took too long or printed more than [`MAX_INDEXED_BYTES`].
+fn git(dir: &Path, args: &[&str]) -> Option<Vec<u8>> {
+    let mut command = safe_git(dir);
+    command.arg("--literal-pathspecs").args(args);
+    let end = Instant::now() + LIMIT;
+    let (status, output) = run_until(command, MAX_INDEXED_BYTES + 1, end).ok()?;
+    (status.success() && output.len() as u64 <= MAX_INDEXED_BYTES).then_some(output)
 }
 
 /// What the index holds for the file at `path`.
-pub(super) fn read(path: &Path) -> Base {
+pub(crate) fn read(path: &Path) -> Base {
     // A link into a repository is compared as the file it leads to.
     let resolved = path.canonicalize();
     let path = resolved.as_deref().unwrap_or(path);

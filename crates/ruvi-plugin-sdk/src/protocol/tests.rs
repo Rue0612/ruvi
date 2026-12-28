@@ -18,6 +18,21 @@ fn capability_names_round_trip_and_unknown_formats_as_error() {
 }
 
 #[test]
+fn a_removed_capability_says_what_to_do() {
+    let err = serde_json::from_value::<Capability>(json!("git-write")).unwrap_err();
+    for text in [
+        err.to_string(),
+        "git-write".parse::<Capability>().unwrap_err().to_string(),
+    ] {
+        assert!(text.contains("`git-write` no longer exists"), "{text}");
+        assert!(text.contains("Take it out of the list"), "{text}");
+        assert!(text.contains("`:help plugin-sandbox`"), "{text}");
+    }
+    let err = serde_json::from_value::<Capability>(json!("root")).unwrap_err();
+    assert!(err.to_string().contains("expected one of `ui`"), "{err}");
+}
+
+#[test]
 fn confirm_choice_and_ui_confirm_params_round_trip() {
     let choice_with_shortcut = ConfirmChoice {
         id: "once".to_owned(),
@@ -176,4 +191,44 @@ fn json_rpc_error_codes_match_spec() {
     assert_eq!(PERMISSION_DENIED, -32010);
     assert_eq!(STALE_VERSION, -32011);
     assert_eq!(PROTOCOL_VERSION, 1);
+}
+
+#[test]
+fn service_start_answers_match_the_documented_shape() {
+    for (state, wire_name) in [
+        (ServiceState::Started, "started"),
+        (ServiceState::Running, "running"),
+    ] {
+        let result = ServiceStartResult {
+            state,
+            update_pending: true,
+        };
+        let wire = serde_json::to_value(result).unwrap();
+        assert_eq!(wire, json!({ "state": wire_name, "updatePending": true }));
+        let back: ServiceStartResult = serde_json::from_value(wire).unwrap();
+        assert_eq!(back, result);
+    }
+}
+
+#[test]
+fn initialize_names_the_service_socket_only_when_services_run() {
+    let mut wire = json!({
+        "protocolVersion": 1,
+        "ruviVersion": "0.1.0",
+        "name": "store",
+        "granted": ["ui"],
+        "dataDir": "/data/store",
+        "config": {},
+    });
+    let mut params: InitializeParams = serde_json::from_value(wire.clone()).unwrap();
+    assert_eq!(params.service_socket, None);
+    assert_eq!(serde_json::to_value(&params).unwrap(), wire);
+
+    params.service_socket = Some("/run/store.sock".into());
+    wire["serviceSocket"] = json!("/run/store.sock");
+    assert_eq!(serde_json::to_value(&params).unwrap(), wire);
+    assert_eq!(
+        serde_json::from_value::<InitializeParams>(wire).unwrap(),
+        params
+    );
 }

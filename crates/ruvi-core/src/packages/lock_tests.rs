@@ -23,6 +23,7 @@ fn round_trips_and_rejects_newer_formats() {
             version: Some("1.2.3".into()),
             rev: "b".repeat(40),
             binaries: [("x86_64-linux".to_owned(), "c".repeat(64))].into(),
+            ..LockedPlugin::default()
         }],
         sidecars: vec![LockedSidecar {
             plugin: "harness".into(),
@@ -59,6 +60,7 @@ fn plugin_binary_hashes_of_other_platforms_survive_a_refresh() {
                 asset: "store-x86_64-linux".into(),
                 sha256: "1".repeat(64),
             }),
+            service: None,
         };
         std::fs::create_dir_all(plugins_dir.join("store")).unwrap();
         std::fs::write(
@@ -74,6 +76,7 @@ fn plugin_binary_hashes_of_other_platforms_survive_a_refresh() {
             version: Some("1.0.0".into()),
             rev: "a".repeat(40),
             binaries: [("aarch64-macos".to_owned(), "2".repeat(64))].into(),
+            ..LockedPlugin::default()
         }],
         ..Lockfile::default()
     };

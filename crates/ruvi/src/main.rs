@@ -16,12 +16,16 @@ pub mod file_index;
 pub mod grammars;
 pub mod grep;
 pub mod help;
+mod ignore_rules;
+pub mod images;
 pub mod keymaps;
 pub mod lsp;
 pub mod packages;
 pub mod plugin;
 pub mod sandbox_exec;
 pub mod servers;
+pub mod service;
+pub mod services_process;
 pub mod theme;
 
 mod app;
@@ -65,7 +69,7 @@ use ruvi_tui::tui::{CrosstermFrontend, poll_crossterm_event, send_sigtstp};
 use ruvi_tui::ui::{
     CellGrid, Frontend, InputEvent, KeyCode as UiKeyCode, KeyEvent as UiKeyEvent, KeyEventKind,
     KeyModifiers as UiKeyModifiers, MouseButton, MouseEvent, MouseKind, UiError, UiTheme,
-    fold_marker_offset, gutter_width, render_snapshot_to_grid, tabline_close_hit, tabline_hit_test,
+    fold_marker_offset, gutter_width, render_snapshot_to_grid, tabline_hit_test,
     tabline_tab_close_hit,
 };
 
@@ -128,18 +132,12 @@ pub enum AppEvent {
     Progress(ruvi_protocols::lsp::progress::ProgressEvent),
 }
 
-#[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
 fn main() {
-    // The sandbox trampoline runs before anything else: it must not parse
-    // the program's arguments, read config or touch the terminal.
-    let mut args = std::env::args_os().skip(1);
-    if let Some(first) = args.next() {
-        if first == ruvi_core::sandbox::SANDBOX_EXEC_FLAG {
-            std::process::exit(sandbox_exec::run(args));
-        }
-        if first == ruvi_core::sandbox::SITE_BRIDGE_FLAG {
-            std::process::exit(sandbox_exec::run_site_bridge(args));
-        }
+    // A helper mode, such as the sandbox trampoline, runs before anything
+    // else: it must not parse the program's arguments, read config or touch
+    // the terminal.
+    if let Some(code) = cli::run_as_helper(std::env::args_os().skip(1)) {
+        std::process::exit(code);
     }
 
     // Parse CLI flags (--help / --version) BEFORE checking stdout TTY so
@@ -244,6 +242,7 @@ fn main() {
             1
         }
     };
+    ruvi_core::timed::end_all();
 
     if code != 0 {
         std::process::exit(code);
@@ -458,12 +457,13 @@ fn run(parsed_cli: &ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiEr
         &mut services,
         &event_rx,
         &permit_tx,
-    )?;
+    );
+    app::pending_save::finish(&mut editor, &mut modal, &config, &mut grid, &mut services);
 
     tty_stop.store(true, Ordering::SeqCst);
     drop(permit_tx);
     drop(frontend);
-    Ok(exit_code)
+    exit_code
 }
 
 #[expect(clippy::too_many_arguments, reason = "borrows runtime subsystems")]

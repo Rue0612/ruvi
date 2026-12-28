@@ -8,7 +8,7 @@
 //! per-plugin ownership checks.
 
 use std::collections::BTreeSet;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use ruvi_core::editor::EditorState;
 use ruvi_core::tab_context::TabContextMap;
@@ -21,7 +21,6 @@ use ruvi_protocols::plugin::{
     UiInputStatusParams, UiPendingParams, ViewRef, methods,
 };
 use ruvi_protocols::plugin_host::HostCall;
-use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 use super::chat_tab::ChatTabs;
@@ -30,9 +29,11 @@ use super::docked::Docked;
 use super::flow::{FlowJumpTarget, FlowOutgoing, PluginFlows};
 use super::home::{HOME_VIEW, HomeScreen};
 use super::home_tab::HomeTabs;
+use super::map_review::leave_ended_map;
 use super::map_tab::MapTabs;
 use super::review::{PluginReviews, ResolvedReview};
-use super::{open, tabs, to_value};
+use super::roots::Root;
+use super::{open, tabs, take_params, to_value};
 
 /// Whether [`PluginUi::serve`] answers `method`.
 pub(super) fn handles(method: &str) -> bool {
@@ -66,12 +67,14 @@ pub(super) fn handles(method: &str) -> bool {
 }
 
 /// Where the plugin that made a call may reach on disk.
-#[derive(Clone, Copy, Debug)]
-pub(super) struct CallScope<'a> {
+#[derive(Clone, Debug)]
+pub(super) struct CallScope {
     /// The project root (the plugin's data directory without a project).
-    pub(super) project_root: &'a Path,
+    pub(super) project_root: Root,
     /// The calling plugin's private data directory.
-    pub(super) data_dir: &'a Path,
+    pub(super) data_dir: Root,
+    /// Whether the plugin has `project-read`, which opening a file needs.
+    pub(super) reads_project: bool,
 }
 
 /// A notification for one plugin.
@@ -111,14 +114,10 @@ pub struct PluginUi {
     anchor_probe: Option<(PathBuf, usize)>,
     /// A served call changed what is on screen.
     dirty: bool,
-    /// The message about a review that arrived, not yet shown.
+    /// A message about a review that arrived or a refused card, not yet shown.
     pub(super) announce: Option<String>,
-}
-
-pub(super) fn take_params<T: DeserializeOwned>(params: Value) -> Result<T, ResponseError> {
-    serde_json::from_value(params).map_err(|err| {
-        ResponseError::new(error_codes::INVALID_PARAMS, format!("bad params: {err}"))
-    })
+    /// The last review that arrived, and what was said of it.
+    pub(super) arrived: Option<(u64, String)>,
 }
 
 /// What the user reads when a review stays open instead of being applied.
@@ -128,19 +127,16 @@ pub(super) fn not_applied(err: &ResponseError) -> String {
 
 impl PluginUi {
     /// The roots `editor/open` and `review/propose` may reach for a plugin:
-    /// the project root, its data directory and every plugin tab root.
-    fn allowed_roots(&self, scope: CallScope<'_>) -> Vec<PathBuf> {
-        let mut roots = vec![
-            scope.project_root.to_path_buf(),
-            scope.data_dir.to_path_buf(),
-        ];
-        roots.extend(tabs::all_tab_roots(&self.tabs));
+    /// the project root, its data directory and the roots of the tabs it opened.
+    fn allowed_roots(&self, plugin: &str, scope: &CallScope) -> Vec<Root> {
+        let mut roots = vec![scope.project_root.clone(), scope.data_dir.clone()];
+        roots.extend(tabs::tab_roots(&self.tabs, plugin).map(Root::at_real));
         roots
     }
 
     /// Answers `call` (one of the methods [`handles`] accepts). `ui/confirm`
     /// and `browser/open` are answered later, when the user picks a choice.
-    pub(super) fn serve(&mut self, call: HostCall, editor: &mut EditorState, scope: CallScope<'_>) {
+    pub(super) fn serve(&mut self, call: HostCall, editor: &mut EditorState, scope: &CallScope) {
         self.dirty = true;
         let Some(mut call) = self.ask_user(editor, call) else {
             return;
@@ -151,23 +147,23 @@ impl PluginUi {
             methods::UI_FLOW_OPEN => take_params::<UiFlowOpenParams>(params)
                 .and_then(|p| self.flows.handle_open(&plugin, p))
                 .map(|(result, jump)| {
-                    self.jump(editor, jump, scope);
+                    self.jump(editor, &plugin, jump, scope);
                     to_value(&result)
                 }),
             methods::UI_FLOW_UPDATE => take_params::<UiFlowUpdateParams>(params)
                 .and_then(|p| self.flows.handle_update(&plugin, p))
-                .map(|jump| self.jump(editor, jump, scope)),
+                .map(|jump| self.jump(editor, &plugin, jump, scope)),
             methods::UI_FLOW_FOCUS => take_params::<UiFlowFocusParams>(params)
                 .and_then(|p| Ok((p.flow.0, self.flows.handle_focus(&plugin, &p)?)))
                 .map(|(flow, jump)| {
                     self.maps.show_cards(flow, &self.flows, editor);
-                    self.jump(editor, jump, scope)
+                    self.jump(editor, &plugin, jump, scope)
                 }),
             methods::UI_FLOW_CLOSE => take_params::<UiFlowCloseParams>(params)
                 .and_then(|p| self.flows.handle_close(&plugin, p))
                 .map(|()| Value::Null),
             methods::REVIEW_PROPOSE | methods::REVIEW_UPDATE | methods::REVIEW_FOCUS => {
-                let roots = self.allowed_roots(scope);
+                let roots = self.allowed_roots(&plugin, scope);
                 self.serve_review(&plugin, &call.method, params, editor, &roots)
             }
             methods::TAB_OPEN => take_params::<TabOpenParams>(params)
@@ -175,8 +171,8 @@ impl PluginUi {
                     let granted: Vec<_> = call.granted.iter().copied().collect();
                     let tab_scope = tabs::TabOpenScope {
                         plugin: &plugin,
-                        project_root: scope.project_root,
-                        plugin_data_dir: scope.data_dir,
+                        project_root: &scope.project_root,
+                        plugin_data_dir: &scope.data_dir,
                         can_access_worktrees: tabs::can_access_worktrees(&granted),
                     };
                     self.open_tab(editor, tab_scope, &p)
@@ -223,8 +219,8 @@ impl PluginUi {
                 .map(|()| Value::Null),
             methods::EDITOR_OPEN => take_params::<EditorOpenParams>(params)
                 .and_then(|p| {
-                    let roots = self.allowed_roots(scope);
-                    open::handle_editor_open(editor, &p, Some(scope.project_root), &roots)
+                    let roots = self.allowed_roots(&plugin, scope);
+                    open::handle_editor_open(editor, &p, Some(scope.project_root.real()), &roots)
                 })
                 .map(|result| to_value(&result)),
             other => Err(ResponseError::new(
@@ -235,16 +231,21 @@ impl PluginUi {
         call.respond(result);
     }
 
-    /// Moves the editor to where a flow node points. Buffer targets go
-    /// through the same path checks as `editor/open`; review targets focus
-    /// that review. Returns `null` for the call that caused it.
+    /// Moves the editor to where a flow node of `plugin` points. Buffer
+    /// targets need the permissions and pass the path checks of
+    /// `editor/open` (decision 0013); review targets focus that review.
+    /// Returns `null` for the call that caused it.
     pub(super) fn jump(
         &mut self,
         editor: &mut EditorState,
+        plugin: &str,
         jump: Option<FlowJumpTarget>,
-        scope: CallScope<'_>,
+        scope: &CallScope,
     ) -> Value {
         match jump {
+            Some(FlowJumpTarget::Buffer { .. }) if !scope.reads_project => {
+                self.announce = Some(open::card_refused(plugin));
+            }
             Some(FlowJumpTarget::Buffer { path, line, .. }) => {
                 let params = EditorOpenParams {
                     path: path.to_string_lossy().into_owned(),
@@ -253,10 +254,13 @@ impl PluginUi {
                     target: OpenTarget::Current,
                     focus: true,
                 };
-                let roots = self.allowed_roots(scope);
-                if let Err(err) =
-                    open::handle_editor_open(editor, &params, Some(scope.project_root), &roots)
-                {
+                let roots = self.allowed_roots(plugin, scope);
+                if let Err(err) = open::handle_editor_open(
+                    editor,
+                    &params,
+                    Some(scope.project_root.real()),
+                    &roots,
+                ) {
                     tracing::debug!(target: "ruvi::plugin", "flow jump refused: {}", err.message);
                 }
                 self.anchor_probe = line.map(|l| (path, l));
@@ -265,15 +269,14 @@ impl PluginUi {
                 review,
                 file,
                 hunk,
+                lines,
                 layout,
             }) => {
-                let owner = self
-                    .reviews
-                    .store()
-                    .sessions()
-                    .iter()
-                    .find(|s| s.id == review.0)
-                    .map(|s| s.plugin.clone());
+                let hunk =
+                    hunk.or_else(|| self.reviews.hunk_on(review.0, file.as_deref()?, lines?));
+                let mut sessions = self.reviews.store().sessions().iter();
+                let owner = sessions.find(|s| s.id == review.0);
+                let owner = owner.map(|s| s.plugin.clone());
                 if let Some(plugin) = owner {
                     let params = ReviewFocusParams {
                         review,
@@ -320,24 +323,25 @@ impl PluginUi {
         active(&self.flows) != before
     }
 
-    /// Finishes the review in the active tab: applies the accepted hunks
-    /// and queues `review/resolved`. Returns the message to show when it
-    /// cannot apply.
+    /// Finishes review `id`: applies the accepted hunks and queues
+    /// `review/resolved`. Returns the message to show when it cannot apply.
     pub(crate) fn finish_review(&mut self, id: u64, editor: &mut EditorState) -> Option<String> {
+        let back = self.back_from_map(id, editor);
         match self.reviews.finish(id, editor) {
             Ok(resolved) => {
                 self.resolved.push(resolved);
+                leave_ended_map(back, editor);
                 None
             }
             Err(err) => Some(not_applied(&err)),
         }
     }
 
-    /// Cancels the review in the active tab: nothing is applied.
-    pub(crate) fn cancel_review(&mut self, editor: &mut EditorState) {
-        if let Some(id) = self.reviews.in_tab(editor.active_tab_id()) {
-            self.resolved.extend(self.reviews.cancel(id, editor));
-        }
+    /// Cancels review `id`: nothing is applied.
+    pub(crate) fn cancel_review(&mut self, id: u64, editor: &mut EditorState) {
+        let back = self.back_from_map(id, editor);
+        self.resolved.extend(self.reviews.cancel(id, editor));
+        leave_ended_map(back, editor);
     }
 
     /// Copies the user's edits and cursor into the open reviews, makes the
@@ -489,3 +493,7 @@ impl PluginUi {
 #[cfg(test)]
 #[path = "host_ui_tests.rs"]
 mod tests;
+
+#[cfg(all(test, unix))]
+#[path = "roots_tests.rs"]
+mod roots_tests;
