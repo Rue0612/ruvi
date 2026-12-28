@@ -20,7 +20,7 @@ use std::cell::RefCell;
 use std::collections::BTreeSet;
 
 use ruvi_modal::{KeyCode, KeyPress, KeySequence};
-use ruvi_protocols::plugin::{UiKeyParams, View, ViewId, ViewKind};
+use ruvi_protocols::plugin::{UiKeyParams, UiResizedParams, View, ViewId, ViewKind};
 use ruvi_tui::ui::{CellGrid, MouseEvent, MouseKind, UiTheme};
 
 use super::views_draw::{
@@ -95,6 +95,11 @@ pub enum Outgoing {
         /// The view.
         view: ViewId,
     },
+    /// `ui/resized` for `plugin`.
+    Resized {
+        plugin: String,
+        params: UiResizedParams,
+    },
 }
 
 /// Lifecycle spec: created on the first `ui/open`.
@@ -119,6 +124,8 @@ struct OpenView {
     scroll: usize,
     /// How `view.lines` wrap, filled when first needed.
     wrapped: RefCell<Option<RowIndex>>,
+    /// The room the plugin was last told, as `(cols, rows)`.
+    told: Option<(u16, u16)>,
 }
 
 /// Where a view is drawn, in screen cells.
@@ -136,6 +143,8 @@ pub struct PluginViews {
     /// Bottom to top; the last one has the keyboard.
     views: Vec<OpenView>,
     next_id: u64,
+    /// The terminal's size, once known.
+    screen: Option<(u16, u16)>,
     outbox: Vec<Outgoing>,
 }
 
@@ -159,6 +168,7 @@ impl PluginViews {
             sizes,
             views: Vec::new(),
             next_id: 1,
+            screen: None,
             outbox: Vec::new(),
         }
     }
@@ -212,6 +222,7 @@ impl PluginViews {
             keys,
             scroll: 0,
             wrapped: RefCell::default(),
+            told: None,
         });
         Ok(id)
     }
@@ -461,6 +472,9 @@ impl Plugin for PluginViews {
         }
     }
 }
+
+#[path = "views_size.rs"]
+mod size;
 
 #[cfg(test)]
 #[path = "views_unit_tests.rs"]
