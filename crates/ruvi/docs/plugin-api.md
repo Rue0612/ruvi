@@ -14,14 +14,12 @@ A plugin can do nothing by default. It gets a capability only if its manifest re
 - `packages-write` — Change packages; Ruvi asks before any removal and any change to a plugin
 - `review` — Propose edits for the user to accept or reject; needs `project-read` too
 - `open-links` — Ask the user to open a web page in their browser; Ruvi shows the address and asks every time. It gives no way to a site, which is `sites` below
-- `service` — Run a program of its own outside the sandbox, which goes on after Ruvi closes (`:help plugin-service`)
 - `project-read` — Read the project's files
 - `project-write` — Create and change the project's files
 - `exec` — Start other programs
 - `listen-local` — Listen on a Unix socket in its data directory
-- `git-write` — Create worktrees and commits in the project's repository
 
-Ruvi checks the first nine on every call. The sandbox enforces the last five, on Linux only. No capability gives the internet: see `:help plugin-sites`.
+Ruvi checks the first eight on every call. The sandbox enforces the last four, on Linux only. None is for changing the project's `.git`. No capability gives the internet: see `:help plugin-sites`.
 
 ## `ruvi-plugin.toml`
 
@@ -112,13 +110,12 @@ platforms = { x86_64-linux = "linux-x64" }  # the maker's names
 
 ### A service (`plugin-service`)
 
-A plugin whose work must go on after Ruvi closes can bring one program of its own. It runs outside the sandbox, as you. The plugin asks for the `service` capability and declares it:
+A plugin whose work must go on after Ruvi closes can bring one program of its own. The plugin declares it:
 
 ```toml
 [service]
 command = ["my-daemon"]          # the first word is one of `files`
-stop    = ["my-daemon", "stop"]  # ends it; exits with 0 also when it wasn't running
-socket  = "daemon.sock"          # in the plugin's data directory; Ruvi connects to see if it runs
+request = ["project-read", "exec"]  # what it needs
 
 [service.files.my-daemon]
 x86_64-linux = "my-daemon-x86_64-linux"
@@ -128,8 +125,100 @@ x86_64-linux = "my-daemon-x86_64-linux"
 - Ruvi downloads the files with the plugin, from the same release and with the same SHA-256 check and lock. One that is missing for the platform or wrong fails the install, and the old version stays.
 - They go to `~/.local/share/ruvi/plugin-services/<plugin>/<version>-<commit>/`, which no plugin can write to. The commit is there because a tag can move. A version may be running, so its files are never replaced. Old versions are deleted later, except the previous one, kept for a rollback.
 - `ruvi --sync` puts back a file that is gone. Removing the plugin deletes them all, and a rollback after that downloads them again.
-- With a `rev` pin nothing is downloaded: Ruvi uses the files beside the program in `run.command`, which must be a path inside the plugin. Build them there.
+- With a `rev` pin nothing is downloaded: Ruvi uses the files beside the program in `run.command`, which must be a path inside the plugin. Build them there. A plugin's folder that is a link to your checkout has no service: set `url` to the checkout and pin a `rev`.
 - One service per plugin, with 16 files at most. Links are refused.
+
+#### What you give it
+
+The service runs only with a section of its own in `config.toml`:
+
+```toml
+[plugin.my-plugin.service]
+allow = ["project-read", "exec"]
+```
+
+- Its list and the plugin's `allow` are apart: neither gets what is in the other. `env` and `sites` count for both, so the service gets the variables you list there too, such as an API key. The `sites` of a sidecar are for the service alone.
+- The words are `project-read`, `project-write`, `exec` and `listen-local`. It gets those that `request` names too. When one is missing it doesn't start, and Ruvi shows the line to write.
+- An entry of `[[plugin.<name>.projects]]` can have its own `service = { allow = [...] }`. It replaces the list there, and can't add a service that the plugin's table doesn't have. An entry with an `allow` and no `service` turns the service off there.
+
+#### Its sandbox (`service-sandbox`)
+
+There is one service for each plugin and project, and each runs in its own sandbox. The project is the Git repository around the folder you opened, or that folder when there is none, the repository belongs to another user, or it is a submodule. The settings that count are the repository's. The service reaches all of it, so it doesn't start when an entry of `projects` gives less to a folder inside, or to the repository that a linked worktree belongs to.
+
+| What | By default | With a grant |
+| --- | --- | --- |
+| System files, and the files Ruvi installed for the service, its sidecars and their programs | read and run (system programs need `exec`) | |
+| `projects/<key>/` in the plugin's data directory | read and write | run, with `exec`; Unix sockets, with `listen-local` |
+| `shared/` in the plugin's data directory, for all its services | read and write | |
+| The rest of the plugin's data, with the folders of other projects | nothing | |
+| `config.toml` | only the plugin's table, as it counts in this project | |
+| The project, its Git data, other programs | nothing | `project-read`, `project-write` and `exec` as for a plugin (`:help plugin-sandbox`). `.git` is always read-only. In a linked worktree, `project-read` also reads the main repository's `.git` |
+| Your home and everything else | nothing | |
+
+- It needs bubblewrap 0.12 or newer and Landlock. Without one of them it doesn't start, and no key changes that, not even `allow_unsandboxed`. Ruvi uses only a `bwrap` that nobody but root can replace, so one in your home folder doesn't count. A Ruvi that was open before you installed it must be opened again.
+- It reaches the internet only through `HTTPS_PROXY`, and only the sites you list: the plugin's, and those of its sidecars (`:help plugin-sites`). Without any, it has no network.
+- It starts only when nothing but Ruvi's own files is open. Some terminals leave a file open in the programs they start, and a sandbox can't take that back. Then Ruvi names the file: open it in tmux or in another terminal.
+- These variables say where its files are: `RUVI_SERVICE_DATA` (`projects/<key>/`), `RUVI_SERVICE_SHARED`, `RUVI_SERVICE_CONFIG` (a file like `config.toml`, with that one table) and `RUVI_SERVICE_PROJECT`. `TMPDIR` is in its own folder.
+- With `project-read` or `project-write`, `RUVI_SERVICE_IGNORE` is a file with the rules of your global Git ignore file (`core.excludesFile`, or `~/.config/git/ignore`), so that a service that copies the project can leave out what you ignore everywhere. It is empty when you have none, and written again at each start. When Ruvi can't read your rules, the service doesn't start and the message says why. Only your own Git config counts, never the project's or `GIT_CONFIG_GLOBAL`, and the service doesn't see `~/.gitconfig`. A plugin that may change the folder with your ignore file, such as your dotfiles, can choose what is copied.
+- With `exec`, a program in `$PATH` that is a link to a folder outside `$PATH` doesn't run, such as one you linked into `~/.local/bin`.
+- Your home folder, a folder above it, and one that holds or is in Ruvi's folders have no service. Neither does a project that holds your `config.toml`, such as your dotfiles, or a linked worktree of one. `/tmp` and other folders where programs keep their sockets have none either. A worktree that a service made in its own folder can be opened.
+- With `project-write`, it doesn't start in a project where a plugin would only read, such as Ruvi's own repository with the `ruvi` you are running.
+- `shared/` isn't a wall between services: one can run or trust what another left there.
+- It can connect to a Unix socket that is inside the project or, in a linked worktree, in the main repository's `.git`.
+- With `project-write`, it can change repositories nested in the project, their hooks too, and create a `.git` in a folder that has none. Look before you run Git there.
+- A bare repository, or a folder inside a `.git`, has no service.
+- Closing a linked worktree with an entry of `projects` doesn't close its commits, which are in the repository.
+- It never changes the project's own `.git`, which `project-read` lets it read. For commits of its own, it can keep a repository in its folder.
+
+#### Starting it
+
+The plugin calls `service/start` each time it needs the service. The call has no parameters.
+
+- The plugin's `service` section in `config.toml` is the yes: Ruvi asks nothing on the screen. Without it nothing starts, and Ruvi shows what to write. The section stays when you change the plugin's `url`, and then counts for the new one.
+- Ruvi must be open in a project.
+- One process of Ruvi's own for each user, `ruvi --services` (`ruvi-services` in a list of processes), runs all services. It reads what they may do from your files, not from the window that asks. Ruvi starts it at the first `service/start` that `config.toml` allows, so without a plugin that has a service it never runs. It ends when no window uses it any more and no service is left. It needs Linux.
+  - After an update, the next `service/start` replaces it when no service is at work. If the new Ruvi can't use the old one until then, it says so.
+  - Windows that share a data directory must also share the config directory and `$XDG_RUNTIME_DIR`.
+  - Its errors go to `~/.local/state/ruvi/services.log`, emptied at each start.
+  - It makes every sandbox with a copy of the `ruvi` that started it, `~/.local/share/ruvi/plugin-services/ruvi.running`, so you can update or build Ruvi meanwhile. The copy is deleted when it ends.
+  - When it is killed, the services and their sandboxes end with it.
+- One service serves every window of its project.
+- It must stay in the foreground and take the connections of its windows (`:help service-protocol`) within 10 seconds. Otherwise Ruvi ends it.
+- It gets the environment every plugin gets, and the variables in the `env` of your `config.toml`, as they count in this project. It starts in `/`, with no terminal.
+- Its errors go to `~/.local/state/ruvi/<plugin>-<key>-service.log`, emptied at each start. When a start fails, Ruvi says so in one line, and `:messages` has the last line of the log and where it is, so the plugin doesn't have to say it. The log has no size limit, so write little there.
+- An update doesn't interrupt it, and neither does a change of what you give it: both count from its next start. Only a site you take away closes at once. Until then `updatePending` is `true`. When what you took away keeps a new one from starting, `service/start` fails and says that the old one still runs. It ends with its work, or when you remove the plugin.
+- It should end by itself when no Ruvi uses it and its work is done. The next call starts it again. A call that comes while it ends waits, and then starts the next one.
+- Removing the plugin asks its services to end, in every project, and waits 90 seconds. What is left then is killed. The plugin's data stays.
+
+#### How it talks to Ruvi and to its windows (`service-protocol`)
+
+The plugin connects to the Unix socket in `serviceSocket`, a field of `initialize`. It isn't there without a service that can run. Ruvi takes only connections from a plugin's sandbox in bubblewrap, and hangs up on any other program. The socket exists while the service takes connections. What they say to each other is up to them: Ruvi doesn't read it.
+
+The service gets those connections from Ruvi, over the Unix socket in `RUVI_SERVICES`. Each connection to it starts with one line of JSON that says what it is for. The Rust SDK (`ruvi_plugin_sdk::services`, feature `services`) has the types and the calls.
+
+- `{ "method": "connections/take" }`: Ruvi then sends `{ "method": "connection" }` for each window, with the open connection beside the line (`SCM_RIGHTS`). This also says that the service is ready.
+  - It works once for each start. Ruvi hangs up on a second one, which could come from a program that the service runs.
+  - To end, the service closes its writing half. No window can connect any more. Ruvi sends the ones that already did, and closes. Then the service has 90 seconds.
+  - When Ruvi closes first, the service has to end.
+  - A connection that the service has no room for is closed. So read them all the time.
+- `{ "method": "sandbox/run", "params": { … } }`: runs a program in a smaller sandbox, with no more than the service has. The connection is the sandbox: when it closes, everything in it ends.
+- `{ "method": "sign-in/listen", "params": { "port", "path" } }`: opens a port of this computer for the answer of a sign-in (`:help service-sign-in`). The connection is the port: when it closes, so does the port.
+
+#### Signing in with the browser (`service-sign-in`)
+
+Some sign-ins end with the browser going to `http://localhost:<port>/<path>`. A service can't have a port of your computer, so Ruvi opens it and passes the answer on:
+
+```json
+{"method":"sign-in/listen","params":{"port":45123,"path":"/callback"}}
+{"method":"sign-in/listening","params":{}}
+{"method":"sign-in/answer","params":{"target":"/callback?code=...&state=..."}}
+```
+
+- It needs at least one site, and `open-links` in the plugin's own `allow`, in every folder that the service reaches. Otherwise the answer is `sign-in/refused`, with the `reason`, as when the port is in use.
+- Ruvi reads the browser's request itself. The service gets only the path and query, never the browser's cookies or its connection.
+- The browser shows a page of Ruvi's that says to go back. It can't say if the sign-in worked.
+- One port at a time, 1024 or higher, only on this computer, for 10 minutes at most, and while the service has a site.
+- Any page or program can send something to the port. So there can be more than one answer, and the program that signs in must check the `state`. Never log a `target`: it holds the code.
 
 ## Running plugins
 
@@ -172,8 +261,7 @@ On Linux, plugins run under [Landlock](https://docs.kernel.org/userspace-api/lan
 | Its data directory | read and write | |
 | Temporary files | `$TMPDIR` in its data directory; `/tmp` is closed | |
 | The project | nothing | `project-read`, `project-write` |
-| The project's `.git` | nothing | `project-read`; read-only even with `project-write` (bubblewrap) |
-| Git data (`objects`, `refs`, `logs`, `worktrees`, `reftable`) | nothing | `git-write`; the rest of `.git` stays read-only, and so do your own worktrees (bubblewrap) |
+| The project's `.git` | nothing | `project-read`; no grant lets it write there, not even `project-write` (bubblewrap) |
 | Unix sockets in its data directory | can't create | `listen-local`; programs outside the sandbox can connect |
 | Other Unix sockets (D-Bus, ssh agent, Wayland, X11) | blocked (bubblewrap) | |
 | Your home and everything else | nothing | |
@@ -189,10 +277,15 @@ It can never gain privileges, read other processes' environment or write core du
 - If the sandbox can't be set up, the plugin doesn't start. bubblewrap needs unprivileged user namespaces, which Ubuntu 24.04 blocks unless its `bwrap` profile is installed.
 - Without Landlock in the kernel, a plugin has only bubblewrap's isolation, and Ruvi warns. With neither, it doesn't start (see below). The `lsm=landlock,...` boot option turns it on.
 - `project-write` is close to running code as you: a plugin can change `build.rs`, scripts and nested repositories, which run later outside the sandbox. Without bubblewrap, it can also plant Git hooks.
-- `git-write` is for `git --git-dir=<root>/.git worktree add <dataDir>/<name>`, commits there, and `git worktree lock`, `unlock` and `remove`. It can't plant hooks or change the config, but it can create and move branches: review before you merge. It can't delete a branch or run `git gc`. Don't run Git yourself inside a plugin's worktree, because the plugin controls its config.
+- To make commits, a plugin with `exec` and `project-read` uses a repository of its own in its data directory, such as `git clone --no-hardlinks <root> <dataDir>/repo`. Set `GIT_CONFIG_GLOBAL=/dev/null`, because it can't read your `~/.gitconfig`, and give the author with `-c user.name=... -c user.email=...`. This doesn't work when the project is a linked worktree or a submodule: a plugin can't read the repository it belongs to. Don't run Git yourself inside a plugin's repository or worktree, because the plugin controls its config.
 - A shell script that calls other programs needs `exec`.
 - Your home folder, or one above it, is never the project, even with a `.git` in it.
-- In a project that holds your `config.toml`, such as your dotfiles, `project-write` only reads: a plugin that changed the file would give itself permissions.
+- In a project that holds the socket of `ruvi --services`, plugins get no access to the project. The socket is in `$XDG_RUNTIME_DIR/ruvi/`, in `/run/user/<your id>/ruvi/` when the variable is missing, or in `~/.local/state/ruvi/` when neither is a private directory of yours.
+- In a project that holds your `config.toml`, such as your dotfiles, `project-write` only reads: a plugin that changed the file would give itself permissions. The same goes for a project that holds, or is in, the folders of Ruvi's logs and of the plugins, services, language servers and grammars it installed, and for one that holds the plugins' data directories or the `ruvi` you are running, such as Ruvi's own repository with `target/release/ruvi`.
+- A plugin gets the project's folder as it was when Ruvi opened it. If the folder is replaced by a link, the plugin doesn't start again until you restart Ruvi. You can open a project through a link of your own, but not through one in a plugin's data directory: there the plugin gets no access to the project.
+- Ruvi opens and writes files for a plugin only in the folders it got: the project, its data directory and the tabs it opened, not those of other plugins. If one is replaced by a link, a call that names a file behind the link gets `PERMISSION_DENIED`, also when the plugin opened the folder before.
+- With `exec`, a folder of your `$PATH` is left out when a link in the project or in a plugin's data directory leads to it, or when it is or holds your home folder.
+- If `.git` itself is a link, `project-write` only reads. So it does in a project that is in Git's own data, such as a bare repository, or that holds this data, or a part of the way to it, outside `.git` (`gitdir: ./.bare`, or a link), or whose `.git` file Ruvi can't read clearly. A linked worktree may hold its repository in its first level.
 - `cargo` in a plugin doesn't get your `~/.cargo/config.toml`: with bubblewrap it uses its defaults, without it it stops with "Permission denied" if the file exists. Use the project's `.cargo/config.toml`.
 
 ### Sites on the internet (`plugin-sites`)
@@ -206,11 +299,50 @@ sites = ["api.example.com"]
 
 - A site the manifest lists and you don't allow stays blocked. Ruvi says so once, when the plugin starts, with the line to set; `:messages` shows it again.
 - Saving `config.toml` applies the list at once. A removed site also loses the connections already open to it.
+- The plugin's service reaches the same sites, and those in `sites` of each sidecar's table (`[plugin.<name>.config.<key>.<sidecar>]`, with or without a `url`), which the plugin itself doesn't. While it runs, a site you remove closes at once, and a new one counts from its next start. An entry in `projects` with `sites = []` closes only the plugin's own: to close those of the sidecars in a folder, give the entry its own `config.<key>` too. It can't tell Ruvi which of its programs asks, so keeping them apart is its own work.
 - Write each name in full: `example.com` doesn't include `api.example.com`. `*`, addresses, ports, paths and names on your own network are refused.
 - The plugin has no network. Its only way out is a filter that Ruvi runs, which opens HTTPS (port 443) to the allowed sites and answers `403` to the rest. Programs it starts have the same limit.
 - Ruvi gives the filter's address in `HTTPS_PROXY`. A program that ignores this variable doesn't connect. Plain HTTP, UDP, DNS and SSH never do.
 - The filter doesn't read what is sent, so an allowed site can receive anything the plugin can read.
 - It needs bubblewrap. Without it, and on macOS and Windows, a plugin that lists sites doesn't start, even with `allow_unsandboxed`.
+
+### Smaller sandboxes for a service (`plugin-service-sandboxes`)
+
+A sandboxed program can't make another sandbox. A service that needs one for each thing it runs, such as an agent, asks Ruvi over the Unix socket in `$RUVI_SERVICES`. In Rust, `ruvi-plugin-sdk` does it with the feature `services`:
+
+```rust
+let mut sandbox = Sandbox::start(&socket, request, &files)?;
+let code = sandbox.wait()?;
+```
+
+One connection is one sandbox. The first line is the request, and the answers are lines of JSON too:
+
+```json
+{"method":"sandbox/run","params":{"program":"/bin/sh","args":["-c","make"],"workingDir":"/data/work","read":["/usr","/lib","/lib64"],"write":["/data/work"],"execute":["/usr","/bin","/lib","/lib64"]}}
+```
+
+- `sandbox/started`, then `sandbox/ended` with the `code`: the exit code, or 128 plus the signal. Or `sandbox/refused` with the `reason`
+- `sandbox/failed`, with the `reason`, comes instead of `sandbox/ended` when the program never ran: it doesn't exist or may not run, the sandbox couldn't be made, or it was ended before the program started. The program can't cause or hide this answer. The reason can hold text from the request, such as the program's name: remove control characters before you show it. A program that starts and then doesn't find a library did run
+- `program`, `args`, `env`, `workingDir` — What to run. `env` is everything it gets, and other programs of the user can read it: send a secret some other way
+- `read`, `write`, `execute` — What it may use, at the same path as outside. A missing path is skipped
+- `sockets` — Folders where it may create Unix sockets
+- `mounts` — `{ "source", "dest", "write" }` shows something at another path. Without `source`, `dest` is an empty folder, which hides everything there, other mounts too; `/dev/null` covers a file. List `dest` in `read`, `write` or `execute` too, or it can be seen but not used
+- `loopback` — `true` lets it use TCP with itself. It never reaches anything else
+- `limits` — `cpuSeconds`, `fileBytes`, `openFiles`, `addressSpaceBytes`
+- `stdin`, `stdout`, `stderr` — `true` for each one sent beside the line, in this order, as `SCM_RIGHTS`: only pipes and plain files. The others are `/dev/null`
+
+A sandbox never has more than its service:
+
+- One path that the service can't use that way itself refuses the whole request. Links count as what they lead to.
+- A mount inside a folder of `execute` needs a `source` that the service may run too, and a writable one inside a folder of `sockets` one where it may create sockets. Behind a link, or inside a folder that the service can change, this holds for every mount, whenever the request has such a list. `/dev/null` and empty folders are always fine.
+- What is read-only for the service stays read-only, such as the project's `.git`. A writable folder that holds one is refused behind a link, or inside a folder that the service can change.
+- The system's folders (`/usr`, `/lib`, `/etc`...) are always there, read-only. A read-only mount can cover something in them, but not what Ruvi's own program loads, nor through a link or inside another such mount.
+- Closing the connection, or its sending half, ends every process in the sandbox. So does the end of the service. `sandbox/ended` or `sandbox/failed` comes when they are all gone.
+- 64 sandboxes at once, with 256 paths each.
+
+It needs Linux with Landlock, and bubblewrap 0.12 or newer, not setuid. Ruvi tries bubblewrap first and refuses one with the flaw CVE-2026-87766. No option turns this off: update bubblewrap with your system's package manager.
+
+To test a service without Ruvi around it, build the example `service_sandboxes` from Ruvi's repository: it answers these requests, and those for a sign-in port, with the same code.
 
 ### Without a sandbox: `allow_unsandboxed`
 
@@ -238,7 +370,7 @@ A plugin doesn't inherit Ruvi's environment. API keys, tokens and the D-Bus and 
 
 ### Life cycle
 
-1. `initialize` (request): `{ "protocolVersion": 1, "ruviVersion", "name", "granted": [...], "dataDir", "root"?, "config" }`. `config` is the plugin's own table, with project overrides applied. Answer `{ "protocolVersion": 1, "subscribe": ["BufWritePost"] }`; another version stops the plugin.
+1. `initialize` (request): `{ "protocolVersion": 1, "ruviVersion", "name", "granted": [...], "dataDir", "root"?, "serviceSocket"?, "config" }`. `config` is the plugin's own table, with project overrides applied. `serviceSocket` is where its service takes connections (`:help service-protocol`). Answer `{ "protocolVersion": 1, "subscribe": ["BufWritePost"] }`; another version stops the plugin.
 2. `initialized` (notification): the plugin may now call Ruvi.
 3. `shutdown` (request), then `exit` (notification).
 
@@ -294,7 +426,7 @@ All but the first two are notifications. A plugin that isn't running misses them
 | `editor/stream/write` | `editor-write` * | `{ "stream", "text" }` → `null` |
 | `editor/stream/close` | `editor-write` * | `{ "stream", "cancel"?: false }` → `null` |
 | `editor/open` | `ui` + `project-read` | `{ "path", "line"?, "col"?, "target"?: "current"\|"tab"\|"split", "focus"?: true }` → `{ "buffer" }`. `current` goes to the file's tab, or opens one; `tab` never takes over an empty tab; `split` does the same as `tab` in the terminal, which never splits the screen. Only in the project, the data directory or a tab the plugin opened |
-| `tab/open` | `ui` | `{ "root", "title"?, "focus"?: true, "transcript"?: false, "chat"?: false, "home"?: false, "atStart"?: false }` → `{ "tab", "buffer"? }`. `root` is in the project or the data directory, or, with `project-read` or `git-write`, one of the project's worktrees. The tab closes when the plugin stops |
+| `tab/open` | `ui` | `{ "root", "title"?, "focus"?: true, "transcript"?: false, "chat"?: false, "home"?: false, "atStart"?: false }` → `{ "tab", "buffer"? }`. `root` is in the project or the data directory, or, with `project-read`, one of the project's worktrees; anything else fails with `-32010`, also when it doesn't exist. A `..` counts only inside those folders: name a worktree by its full path. The tab closes when the plugin stops |
 | `chat/append` | `ui` | `{ "tab", "blocks": [{ "id", "kind", "text" }] }` → `null`. All blocks or none |
 | `chat/write` | `ui` | `{ "tab", "block", "text" }` → `null`. Adds text to the end of a block |
 | `chat/update` | `ui` | `{ "tab", "block", "text" }` → `null`. Replaces a block's text |
@@ -303,7 +435,7 @@ All but the first two are notifications. A plugin that isn't running misses them
 | `ui/pending` | `ui` | `{ "items": [{ "id", "kind", "text", "place"? }] }` → `null`. What waits for the user outside your open chats, replacing the last set (up to 200). `kind` is one word of up to 12 characters, and the others one line of up to 256. List nothing that `chat/pending` already has |
 | `tab/focus` | `ui` | `{ "tab", "block"? }` → `null`. `block` also selects that block of the tab's chat. Goes to a tab the plugin opened |
 | `browser/open` | `open-links` | `{ "url" }` → `{ "opened" }`. Asks the user to open a web page in their browser, showing the site and the address. `opened` is `false` when they say no, and `true` once the browser's command started. Only `https://`, up to 1,000 characters, and the site is a plain host name: no user, port or IP in brackets |
-| `service/start` | `service` | → `{ "state": "started"\|"running"\|"declined", "updatePending" }`. Starts the plugin's service if it isn't running (`:help plugin-service`). `declined` when the user says no. `updatePending` is `true` when the version that runs isn't the installed one |
+| `service/start` | a `[plugin.<name>.service]` section | → `{ "state": "started"\|"running", "updatePending" }`. Starts the plugin's service if it isn't running (`:help plugin-service`). `updatePending` is `true` when the one that runs has another version or other permissions than a new one would |
 | `home/update` | `ui` | `{ "tab", "logo"?, "status"?, "accent"?, "message"?, "menu"? }` → `null`. Replaces what a home tab shows |
 | `home/close` | `ui` | `{ "tab" }` → `null` |
 | `ui/input/open` | `ui` | `{ "tab", "prompt"?, "placeholder"?, "keys"?: [{ "key", "action", "desc"? }], "images"?: false }` → `{ "input" }`. With `images`, the user can add images (`:help images`), and `ui/input/submit` lists them. `keys` are the plugin's own keys while the user writes, one key each, and none the box uses |

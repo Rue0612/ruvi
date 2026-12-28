@@ -16,6 +16,7 @@ pub mod file_index;
 pub mod grammars;
 pub mod grep;
 pub mod help;
+mod ignore_rules;
 pub mod images;
 pub mod keymaps;
 pub mod lsp;
@@ -23,6 +24,8 @@ pub mod packages;
 pub mod plugin;
 pub mod sandbox_exec;
 pub mod servers;
+pub mod service;
+pub mod services_process;
 pub mod theme;
 
 mod app;
@@ -129,18 +132,12 @@ pub enum AppEvent {
     Progress(ruvi_protocols::lsp::progress::ProgressEvent),
 }
 
-#[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
 fn main() {
-    // The sandbox trampoline runs before anything else: it must not parse
-    // the program's arguments, read config or touch the terminal.
-    let mut args = std::env::args_os().skip(1);
-    if let Some(first) = args.next() {
-        if first == ruvi_core::sandbox::SANDBOX_EXEC_FLAG {
-            std::process::exit(sandbox_exec::run(args));
-        }
-        if first == ruvi_core::sandbox::SITE_BRIDGE_FLAG {
-            std::process::exit(sandbox_exec::run_site_bridge(args));
-        }
+    // A helper mode, such as the sandbox trampoline, runs before anything
+    // else: it must not parse the program's arguments, read config or touch
+    // the terminal.
+    if let Some(code) = cli::run_as_helper(std::env::args_os().skip(1)) {
+        std::process::exit(code);
     }
 
     // Parse CLI flags (--help / --version) BEFORE checking stdout TTY so
@@ -245,6 +242,7 @@ fn main() {
             1
         }
     };
+    ruvi_core::timed::end_all();
 
     if code != 0 {
         std::process::exit(code);

@@ -278,7 +278,7 @@ impl PluginManifestFile {
             check_release(release, &self.run.command).map_err(bad)?;
         }
         if let Some(service) = &self.service {
-            service.check(&self.permissions.request).map_err(bad)?;
+            service.check().map_err(bad)?;
         }
         if let Some(sidecars) = &self.sidecars
             && !valid_name(&sidecars.config)

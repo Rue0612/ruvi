@@ -1,12 +1,11 @@
 //! The sites of the running plugins, kept as `config.toml` lists them
 //! (decision 0057): saving the file applies them without a restart.
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
-
 use ruvi_core::packages::plugins::PluginSpec;
+use ruvi_core::sandbox::ProjectRoot;
 use ruvi_core::site::{Site, blocked_sites_message, granted_sites};
 use ruvi_protocols::site_filter::LiveSites;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::Externals;
 
@@ -24,17 +23,25 @@ pub(super) struct Listed {
 
 /// What `spec` gives of the `requested` sites in the project at `root`, and
 /// what to say about the rest.
-fn resolve(
+pub(super) fn resolve(
     spec: &PluginSpec,
     requested: &[Site],
-    root: Option<&Path>,
+    root: Option<&ProjectRoot>,
 ) -> (BTreeSet<Site>, Option<String>) {
     let resolved = root.map_or_else(|| spec.resolved_global(), |r| spec.resolved_for_project(r));
     let table = spec.sites_table(root);
-    (
-        granted_sites(requested, &resolved.sites),
-        blocked_sites_message(&spec.name, requested, &resolved.sites, &table),
-    )
+    let blocked = blocked_sites_message(&spec.name, requested, &resolved.sites, &table);
+    // The site is listed already, so writing it again is not what helps.
+    let limited = || {
+        let root = root.filter(|root| spec.sites_limited(root, requested))?;
+        Some(format!(
+            "Plugin {} {}",
+            spec.name,
+            spec.limit_message(root)?
+        ))
+    };
+    let blocked = blocked.map(|message| limited().unwrap_or(message));
+    (granted_sites(requested, &resolved.sites), blocked)
 }
 
 /// The table of `name`; an empty one, which allows nothing, when `tables` has
@@ -54,7 +61,7 @@ impl Externals {
         &mut self,
         spec: &PluginSpec,
         requested: &[Site],
-        root: Option<&Path>,
+        root: Option<&ProjectRoot>,
     ) -> Option<LiveSites> {
         if requested.is_empty() {
             return None;
@@ -84,7 +91,7 @@ impl Externals {
     /// Applies the `sites` of the tables just read from `config.toml` to the
     /// plugins, running or not.
     pub(crate) fn set_sites(&mut self, tables: &PluginTables) {
-        let root = self.project_root.as_deref();
+        let root = self.project.as_ref();
         for (name, listed) in &self.sites {
             let spec = table_of(tables, name);
             let (sites, blocked) = resolve(&spec, &listed.requested, root);
@@ -103,11 +110,13 @@ pub(crate) fn same_sites(a: &PluginTables, b: &PluginTables) -> bool {
                 let projects: Vec<_> = spec
                     .projects
                     .iter()
-                    .filter_map(|p| Some((p.path.clone(), p.sites.clone()?)))
+                    .map(|p| (p.path.clone(), p.sites.clone()))
                     .collect();
                 (name.clone(), spec.sites.clone(), projects)
             })
-            .filter(|(_, sites, projects)| !sites.is_empty() || !projects.is_empty())
+            .filter(|(_, sites, projects)| {
+                !sites.is_empty() || projects.iter().any(|(_, sites)| sites.is_some())
+            })
             .collect::<Vec<_>>()
     };
     listed(a) == listed(b)
@@ -120,7 +129,8 @@ pub(crate) fn without_sites(spec: &PluginSpec) -> PluginSpec {
     for project in &mut spec.projects {
         project.sites = None;
     }
-    spec.projects
-        .retain(|p| p.allow.is_some() || p.env.is_some() || !p.config.is_empty());
+    spec.projects.retain(|p| {
+        p.allow.is_some() || p.service.is_some() || p.env.is_some() || !p.config.is_empty()
+    });
     spec
 }

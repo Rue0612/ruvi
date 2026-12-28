@@ -1,5 +1,6 @@
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use tempfile::{TempDir, tempdir};
 
@@ -19,7 +20,9 @@ fn deletion(bytes: &[u8]) -> (TempDir, PathBuf, ReviewFile) {
 }
 
 fn check(file: &ReviewFile, path: &Path) -> Result<(), DeletionError> {
-    file.deletion.unwrap().check(path)
+    file.deletion
+        .unwrap()
+        .check(path, Instant::now() + Duration::from_secs(20))
 }
 
 /// A line too long to edit is no reason to keep a file.

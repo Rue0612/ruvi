@@ -4,7 +4,7 @@ Every key, with its type, default and use. Keys in a `[table]` are written `tabl
 
 ## General
 
-- `config_version` — Integer, `5`. Format of the file; Ruvi manages it (`:help config`)
+- `config_version` — Integer, `6`. Format of the file; Ruvi manages it (`:help config`)
 - `leader` — String, `" "`. The key `<leader>` stands for; anything that isn't one key means Space
 - `localleader` — String, `" "`. The same for `<localleader>`
 - `[keymaps]` — Tables. Change, add or disable any key (`:help config`, Keymaps)

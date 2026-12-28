@@ -1,14 +1,13 @@
 //! `review/update`: an open review proposed again, because the user's files
 //! changed under it (decision 0050).
 
-use std::path::PathBuf;
-
 use ruvi_core::editor::EditorState;
 use ruvi_core::review::ReviewFile;
 use ruvi_protocols::jsonrpc::ResponseError;
 use ruvi_protocols::plugin::{ReviewFileChange, ReviewUpdateParams};
 
 use super::super::invalid;
+use super::super::roots::Root;
 use super::{PluginReviews, prepare_review_file};
 
 impl PluginReviews {
@@ -24,7 +23,7 @@ impl PluginReviews {
         plugin: &str,
         params: &ReviewUpdateParams,
         editor: &mut EditorState,
-        allowed_roots: &[PathBuf],
+        allowed_roots: &[Root],
     ) -> Result<(), ResponseError> {
         if params.changes.is_empty() {
             return Err(invalid("review/update requires at least one file change"));

@@ -3,6 +3,7 @@
 //! plugin going through the real host: permission checks, dispatch, the
 //! user's keys and the notifications back.
 
+use crate::external_plugins::roots::Root;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -24,7 +25,7 @@ use ruvi_core::tab_context::TabContextMap;
 /// reads the answer, reads one more message (a notification) when the file
 /// `wait` exists and the answer is not an error, and reports both, without double quotes, as a command
 /// error so the test reads them on the command line.
-const FIXTURE: &str = r#"
+pub(super) const FIXTURE: &str = r#"
 send() { printf 'Content-Length: %d\r\n\r\n%s' "${#1}" "$1"; }
 read_msg() {
   len=0
@@ -144,7 +145,7 @@ impl Rig {
         let (loaded, warnings) = Externals::load(
             &config,
             &paths,
-            Some(&root),
+            Some(ruvi_core::sandbox::ProjectRoot::new(&root)),
             None,
             Arc::new(|| {}),
             Arc::new(|_| {}),
@@ -188,8 +189,8 @@ impl Rig {
         let mut tabs = TabContextMap::default();
         let scope = tabs::TabOpenScope {
             plugin: "ui",
-            project_root: &self.root,
-            plugin_data_dir: &self.root,
+            project_root: &Root::resolve(&self.root),
+            plugin_data_dir: &Root::resolve(&self.root),
             can_access_worktrees: false,
         };
         let params = serde_json::json!({ "root": self.root });
