@@ -250,7 +250,7 @@ fn a_program_without_the_key_is_not_heard() {
         .output()
         .unwrap();
     let said = String::from_utf8_lossy(&output.stderr);
-    if said.contains("Landlock") && std::env::var_os("GITHUB_ACTIONS").is_none() {
+    if said.contains("Landlock") && !needs::require_all() {
         eprintln!("skipping the sandbox: {said}");
         return;
     }
