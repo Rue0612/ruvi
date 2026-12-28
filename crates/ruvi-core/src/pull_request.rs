@@ -10,6 +10,7 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+mod code;
 mod folder;
 mod git;
 mod join;
@@ -17,6 +18,7 @@ mod project;
 mod settings;
 mod ticket;
 
+pub use code::{CodeChange, CodeFile, PullRequestCode};
 pub use folder::discard_all;
 use git::Scratch;
 use project::{check_filters, is_ignored, project_git};

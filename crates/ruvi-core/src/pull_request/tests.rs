@@ -4,6 +4,8 @@ use std::process::Command;
 
 use tempfile::TempDir;
 
+#[path = "code_tests.rs"]
+mod code;
 #[path = "strict_tests.rs"]
 mod strict;
 

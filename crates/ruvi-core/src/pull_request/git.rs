@@ -14,6 +14,8 @@ use super::settings::{Settings, env};
 use crate::git_internals::REPOSITORY_ENV;
 use crate::timed::run_with_files;
 
+pub(super) mod code;
+
 /// Most that a `git` may print, and the largest file that can be joined.
 pub(super) const MAX_BYTES: u64 = 10 * 1024 * 1024;
 /// The largest file that a `git` may write: the folder can be in memory.
@@ -132,19 +134,26 @@ impl Scratch {
 
     /// What `command` prints and its status.
     fn output(&self, command: Command) -> Result<(Option<i32>, Vec<u8>, String), String> {
-        self.output_by(command, self.deadline)
+        self.output_by(command, Stdio::null(), self.deadline)
     }
 
     fn output_by(
         &self,
         command: Command,
+        input: Stdio,
         deadline: Instant,
     ) -> Result<(Option<i32>, Vec<u8>, String), String> {
         let not_run = |err: std::io::Error| format!("git: {err}");
         let errors = self.dir.path().join("errors");
         let file = Stdio::from(File::create(&errors).map_err(not_run)?);
-        let (status, said) = run_with_files(command, file, LARGEST_FILE, MAX_BYTES + 1, deadline)
-            .map_err(not_run)?;
+        let (status, said) = run_with_files(
+            command,
+            (input, file),
+            LARGEST_FILE,
+            MAX_BYTES + 1,
+            deadline,
+        )
+        .map_err(not_run)?;
         if said.len() as u64 > MAX_BYTES {
             return Err("is too large".to_owned());
         }
@@ -378,7 +387,7 @@ impl Scratch {
     ) -> Result<BTreeMap<String, String>, String> {
         let pattern = format!("refs/heads/{pattern}");
         let list = self.git(&["ls-remote", "--", REMOTE, &pattern]);
-        let (status, listed, errors) = self.output_by(list, deadline)?;
+        let (status, listed, errors) = self.output_by(list, Stdio::null(), deadline)?;
         if status != Some(0) {
             return Err(explain(&errors));
         }
