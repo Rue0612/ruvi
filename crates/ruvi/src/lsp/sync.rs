@@ -340,7 +340,7 @@ impl LspSync {
         match saved {
             Ok(()) => format!("Trusted {}", root.display()),
             Err(err) => {
-                tracing::warn!(target: "ruvi::lsp", "cannot save trusted_roots.toml: {err}");
+                log::warn!(target: "ruvi::lsp", "cannot save trusted_roots.toml: {err}");
                 format!("Trusted {} for this session only: {err}", root.display())
             }
         }

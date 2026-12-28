@@ -331,12 +331,12 @@ impl Documents {
                     }
                 }
                 AttachState::Untrusted(key) => {
-                    tracing::info!(target: "ruvi::lsp", "{} not started: {} is not trusted", key.name, key.root.display());
+                    log::info!(target: "ruvi::lsp", "{} not started: {} is not trusted", key.name, key.root.display());
                     self.seen_untrusted.insert(key.clone());
                     self.untrusted.push(key);
                 }
                 AttachState::OffLimits(key) => {
-                    tracing::info!(target: "ruvi::lsp", "{} not started: {} is off limits", key.name, key.root.display());
+                    log::info!(target: "ruvi::lsp", "{} not started: {} is off limits", key.name, key.root.display());
                     self.seen_off_limits.insert(key.clone());
                     self.off_limits.push(key);
                 }
@@ -403,7 +403,7 @@ impl Documents {
                 without_text.get_or_insert_with(|| encode_did_save(&uri, None))
             };
             if let Err(err) = client.connection().notify_raw(Arc::clone(frame)) {
-                tracing::debug!(target: "ruvi::lsp", "{}: {err}", key.name);
+                log::debug!(target: "ruvi::lsp", "{}: {err}", key.name);
             }
         }
     }
@@ -456,7 +456,7 @@ impl Documents {
                 }
             };
             if let Err(err) = result {
-                tracing::debug!(target: "ruvi::lsp", "{}: {err}", key.name);
+                log::debug!(target: "ruvi::lsp", "{}: {err}", key.name);
             }
         }
     }
@@ -477,7 +477,7 @@ impl Documents {
             if let Some(client) = self.manager.client(key)
                 && let Err(err) = f(client, uri.clone())
             {
-                tracing::debug!(target: "ruvi::lsp", "{}: {err}", key.name);
+                log::debug!(target: "ruvi::lsp", "{}: {err}", key.name);
             }
         }
     }

@@ -356,7 +356,7 @@ fn reapply_keymaps_warnings(
     // Plugin keys come after `[keymaps]`, so they never replace the user's keys.
     let plugin_warnings = externals.map(|ext| ext.bind(modal)).unwrap_or_default();
     for warning in user_warnings.iter().chain(&plugin_warnings) {
-        tracing::warn!("{warning}");
+        log::warn!("{warning}");
     }
     user_warnings
         .into_iter()

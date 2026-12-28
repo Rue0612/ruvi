@@ -107,10 +107,10 @@ impl History {
             .disk
             .keeping(state, &self.used, &self.keep, unix_now_secs());
         if let Err(err) = next.write(paths, &self.disk) {
-            tracing::warn!("history not written: {err}");
+            log::warn!("history not written: {err}");
         }
         if let Err(err) = prune_undo_files(&paths.undo_dir, self.keep.undo, SystemTime::now()) {
-            tracing::warn!("old undo history not erased: {err}");
+            log::warn!("old undo history not erased: {err}");
         }
         self.disk = next;
     }

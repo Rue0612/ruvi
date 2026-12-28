@@ -192,12 +192,12 @@ fn trusted_roots_roundtrip_and_permissions() {
 }
 
 #[test]
-fn tracing_log_file_permissions() {
+fn log_file_permissions() {
     let dir = tempdir().unwrap();
     let state_dir = dir.path().join("state");
     let log_file = state_dir.join("ruvi.log");
 
-    init_tracing_to_path(&log_file).unwrap();
+    init_logging_to_path(&log_file).unwrap();
 
     #[cfg(unix)]
     {

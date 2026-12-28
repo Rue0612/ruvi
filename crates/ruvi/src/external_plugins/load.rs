@@ -116,7 +116,7 @@ impl Externals {
                 continue;
             }
             if plugins::read_manifest(&plugins_dir, &spec.name).is_none() {
-                tracing::debug!(plugin = %spec.name, "plugin is not installed; run `ruvi --sync`");
+                log::debug!("{}: plugin is not installed; run `ruvi --sync`", spec.name);
                 continue;
             }
             let source = plugins::source_dir(&plugins_dir, &spec.name);
