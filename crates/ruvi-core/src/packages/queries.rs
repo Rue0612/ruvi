@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use super::licenses;
 use super::{GitSource, PackageError, QuerySource};
 
 /// Lazily fetched [`QuerySource`] checkouts (one per commit), shared by
@@ -22,7 +23,8 @@ impl<'a> ExtraQueries<'a> {
         }
     }
 
-    /// Copies the source's query files for `grammar` into `queries_dir`
+    /// Copies the source's query files for `grammar` into its
+    /// `package`, with their license,
     /// unless the grammar repository already shipped them. `rev` overrides
     /// the source's pinned commit (from a lockfile).
     ///
@@ -30,12 +32,13 @@ impl<'a> ExtraQueries<'a> {
     pub(super) fn add_missing(
         &mut self,
         grammar: &str,
-        queries_dir: &Path,
+        package: &Path,
         rev: Option<&str>,
     ) -> Result<Option<String>, PackageError> {
         let Some(source) = self.source else {
             return Ok(None);
         };
+        let queries_dir = &package.join("queries");
         let missing: Vec<&String> = source
             .files
             .iter()
@@ -82,6 +85,8 @@ impl<'a> ExtraQueries<'a> {
                     .map_err(|e| install_err(e.to_string()))?;
             }
         }
+        licenses::keep(checkout.path(), &git.url, package)
+            .map_err(|e| install_err(e.to_string()))?;
         Ok(Some(git.rev))
     }
 }

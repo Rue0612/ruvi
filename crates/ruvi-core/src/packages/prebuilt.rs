@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use super::download::{check, fetch, start_error, verify_sha256};
+use super::licenses::{self, LICENSES_DIR};
 use super::limits::{self, PACKAGE_LIMITS};
 use super::lock::{LockedGrammar, Lockfile};
 use super::{Catalog, GrammarSpec, PackageError};
@@ -107,9 +108,11 @@ pub(super) fn install(
     let package = staging.join(&spec.name);
     std::fs::create_dir_all(package.join(LIB_DIR)).map_err(io)?;
     std::fs::copy(files.join(&parser), package.join(&parser)).map_err(io)?;
-    let queries = files.join(QUERIES_DIR);
-    if std::fs::symlink_metadata(&queries).is_ok_and(|m| m.is_dir()) {
-        copy_dir(&queries, &package.join(QUERIES_DIR)).map_err(io)?;
+    for dir in [QUERIES_DIR, LICENSES_DIR] {
+        let from = files.join(dir);
+        if std::fs::symlink_metadata(&from).is_ok_and(|m| m.is_dir()) {
+            copy_dir(&from, &package.join(dir)).map_err(io)?;
+        }
     }
     Ok(package)
 }
@@ -118,8 +121,12 @@ pub(super) fn install(
 /// files always give the same bytes. Needs GNU tar.
 ///
 /// # Errors
-/// Fails when `tar` is missing or can't write the archive.
-pub fn pack(package: &Path, archive: &Path) -> Result<(), String> {
+/// Fails when the package lacks the license of one of `repositories`, the
+/// addresses it was made from, or when `tar` can't write the archive.
+pub fn pack(package: &Path, repositories: &[&str], archive: &Path) -> Result<(), String> {
+    if let Some(url) = repositories.iter().find(|url| !licenses::has(package, url)) {
+        return Err(format!("{url} has no license file"));
+    }
     let program = "tar";
     let mut command = Command::new(program);
     command
@@ -130,7 +137,7 @@ pub fn pack(package: &Path, archive: &Path) -> Result<(), String> {
         .arg("-C")
         .arg(package)
         .arg("--")
-        .arg(LIB_DIR);
+        .args([LIB_DIR, LICENSES_DIR]);
     if package.join(QUERIES_DIR).is_dir() {
         command.arg(QUERIES_DIR);
     }

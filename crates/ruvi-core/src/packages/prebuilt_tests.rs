@@ -23,7 +23,12 @@ impl World {
         let built = tmp.path().join("built");
         install_grammar(&catalog, &built, "json").unwrap();
         let archive = tmp.path().join("json.tar.gz");
-        pack(&built.join("json"), &archive).unwrap();
+        pack(
+            &built.join("json"),
+            &[&repo.display().to_string()],
+            &archive,
+        )
+        .unwrap();
         std::fs::remove_dir_all(&repo).unwrap();
         let entry = LockedGrammar {
             name: "json".into(),
@@ -58,6 +63,7 @@ fn a_compiled_grammar_installs_without_its_repository() {
     install_grammar(&world.catalog, &world.packages(), "json").unwrap();
     let dir = world.packages().join("json");
     assert!(dir.join("queries/highlights.scm").is_file());
+    assert!(dir.join("licenses/repo-LICENSE").is_file());
     assert!(!dir.join("src").exists());
     let manifest = read_manifest(&dir).unwrap();
     assert_eq!(manifest.rev.as_deref(), Some(world.entry.rev.as_str()));
@@ -83,7 +89,8 @@ fn an_archive_with_a_link_for_a_parser_is_refused() {
     std::fs::write(package.join("lib/other.so"), "").unwrap();
     std::os::unix::fs::symlink("other.so", package.join("lib/json.so")).unwrap();
     let archive = world.tmp.path().join("linked.tar.gz");
-    pack(&package, &archive).unwrap();
+    std::fs::create_dir(package.join("licenses")).unwrap();
+    pack(&package, &[], &archive).unwrap();
     let mut entry = world.entry.clone();
     entry.download = [(current_platform(), download(&archive))].into();
     let catalog = world.catalog.clone().with_prebuilt(vec![entry]);
@@ -144,9 +151,21 @@ fn the_same_package_packs_to_the_same_bytes() {
     let world = World::new();
     install_grammar(&world.catalog, &world.packages(), "json").unwrap();
     let again = world.tmp.path().join("again.tar.gz");
-    pack(&world.packages().join("json"), &again).unwrap();
+    pack(&world.packages().join("json"), &[&world.entry.url], &again).unwrap();
     let first = &world.entry.download[&current_platform()].sha256;
     assert_eq!(&sha256_file(&again).unwrap(), first);
+}
+
+#[test]
+fn a_package_without_every_license_is_not_packed() {
+    let world = World::new();
+    install_grammar(&world.catalog, &world.packages(), "json").unwrap();
+    let archive = world.tmp.path().join("unlicensed.tar.gz");
+    let queries = "https://example.com/queries";
+    let sources = [world.entry.url.as_str(), queries];
+    let err = pack(&world.packages().join("json"), &sources, &archive).unwrap_err();
+    assert_eq!(err, format!("{queries} has no license file"));
+    assert!(!archive.exists());
 }
 
 /// `builtin` falls back to an empty list, which would hide a broken file.

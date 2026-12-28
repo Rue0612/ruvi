@@ -49,6 +49,7 @@ pub(super) fn grammar_repo() -> (tempfile::TempDir, PathBuf, String) {
     let tmp = tempfile::tempdir().unwrap();
     let repo = tmp.path().join("repo");
     copy_dir(&fixture(), &repo.join("grammars/json"));
+    std::fs::write(repo.join("LICENSE"), "MIT").unwrap();
     git(&repo, &["init", "--quiet"]);
     git(&repo, &["add", "."]);
     git(&repo, &["commit", "--quiet", "-m", "grammar"]);

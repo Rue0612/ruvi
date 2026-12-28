@@ -42,9 +42,13 @@ fn main() -> Result<(), Box<dyn Error>> {
             install_grammar(&catalog, packages.path(), name)?;
         }
         let file = format!("{name}-{platform}.tar.gz");
-        prebuilt::pack(&package, &out.join(&file))?;
-        let sha256 = sha256_file(&out.join(&file))?;
         let manifest = read_manifest(&package)?;
+        let mut repositories: Vec<&str> = manifest.url.as_deref().into_iter().collect();
+        if manifest.queries_rev.is_some() {
+            repositories.extend(catalog.query_source().map(|q| q.git.url.as_str()));
+        }
+        prebuilt::pack(&package, &repositories, &out.join(&file))?;
+        let sha256 = sha256_file(&out.join(&file))?;
         let url = format!("{url}/{file}");
         list.grammars.push(LockedGrammar {
             name: name.to_owned(),

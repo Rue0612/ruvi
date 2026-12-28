@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 
 mod download;
 mod git;
+mod licenses;
 mod limits;
 pub mod lock;
 pub mod manager;
@@ -402,7 +403,7 @@ pub fn install_grammar_pinned(
         } else {
             let dir = install_one(&spec, staging.path())?;
             let rev = locked.and_then(|l| l.queries_rev.as_deref());
-            let queries_rev = extra.add_missing(&spec.name, &dir.join("queries"), rev)?;
+            let queries_rev = extra.add_missing(&spec.name, &dir, rev)?;
             (dir, queries_rev)
         };
         stamp_current_format(&spec, &dir, queries_rev, download)?;
@@ -559,8 +560,11 @@ fn install_one(spec: &GrammarSpec, packages_dir: &Path) -> Result<PathBuf, Packa
     };
     let source = inside(spec.path.as_deref(), checkout.path())?;
     let queries = inside(spec.queries.as_deref(), &source.join("queries"))?;
-    install_package(packages_dir, &source, Some(&queries), &spec.manifest())
-        .map_err(|e| install_err(e.to_string()))
+    let package = install_package(packages_dir, &source, Some(&queries), &spec.manifest())
+        .map_err(|e| install_err(e.to_string()))?;
+    licenses::keep(checkout.path(), &spec.git.url, &package)
+        .map_err(|e| install_err(e.to_string()))?;
+    Ok(package)
 }
 
 #[cfg(test)]
