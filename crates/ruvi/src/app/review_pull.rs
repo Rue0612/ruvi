@@ -43,13 +43,19 @@ pub(super) fn describe(pull: &PullRequest) -> Vec<String> {
     if pull.files.len() > files.len() {
         files.push(format!("{} more", pull.files.len() - files.len()));
     }
-    vec![
+    let mut lines = vec![
         format!("Pull request: {}", pull.title),
         format!("Branch: {} into {}", branch_for(&pull.title), pull.to.base),
         format!("To: github.com/{}", pull.to.repository),
         format!("Files: {}", files.join(", ")),
-        "A pull request leaves your files and your branch as they are.".to_owned(),
-    ]
+    ];
+    match pull.waiting {
+        0 => {}
+        1 => lines.push("Left out: 1 change without an answer".to_owned()),
+        n => lines.push(format!("Left out: {n} changes without an answer")),
+    }
+    lines.push("A pull request leaves your files and your branch as they are.".to_owned());
+    lines
 }
 
 pub(super) fn choices() -> Vec<DialogChoice> {

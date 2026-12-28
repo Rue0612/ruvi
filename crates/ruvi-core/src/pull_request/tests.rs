@@ -302,6 +302,13 @@ fn a_destination_needs_a_remote_on_github() {
     assert_eq!(found.base, "main");
     assert!(found.holds(&project.canonicalize().unwrap().join("a.txt")));
     assert!(!found.holds(world.dir.path()));
+    // The address that the user pushes to is the one with their login.
+    let theirs = "ssh://git@ssh.github.com:443/Rue0612/ruvi.git";
+    world.git(
+        "project",
+        &["remote", "set-url", "--push", "origin", theirs],
+    );
+    assert_eq!(Destination::find(&project).unwrap().address, theirs);
 
     for (address, name) in [
         ("https://github.com/a/b", Some("a/b")),

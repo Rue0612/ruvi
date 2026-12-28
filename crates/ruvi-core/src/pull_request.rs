@@ -84,7 +84,8 @@ impl Destination {
         let deadline = Instant::now() + FIND_LIMIT;
         let ask = |args: &[&str]| project_git(folder, args, deadline);
         let root = PathBuf::from(ask(&["rev-parse", "--show-toplevel"])?);
-        let address = ask(&["ls-remote", "--get-url", REMOTE])?;
+        // Where the user pushes, which can be written in another way.
+        let address = ask(&["remote", "get-url", "--push", REMOTE])?;
         let repository = on_github(&address)?.to_owned();
         let tracked = format!("refs/remotes/{REMOTE}/");
         let head = ask(&["symbolic-ref", "--quiet", &format!("{tracked}HEAD")]);

@@ -116,6 +116,7 @@ fn a_review_that_arrived_ends_and_leaves_the_files_alone() {
     assert_eq!(sending.pull.to.base, "main");
     assert_eq!(sending.pull.files, ["a.txt"]);
     // Only what was accepted leaves.
+    assert_eq!(sending.pull.waiting, 1);
     assert_eq!(sending.changes.len(), 1);
     assert_eq!(sending.changes[0].before, BEFORE);
     let after = BEFORE.replace("one", "ONE");

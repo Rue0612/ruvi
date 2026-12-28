@@ -27,6 +27,8 @@ pub(crate) struct PullRequest {
     pub(crate) title: String,
     /// The accepted files, from the project's root.
     pub(crate) files: Vec<String>,
+    /// Changes without an answer, which are left out.
+    pub(crate) waiting: usize,
 }
 
 /// A review on its way to GitHub.
@@ -81,6 +83,7 @@ fn pull_of(session: &ReviewSession, title: Option<&String>) -> Option<PullReques
     Some(PullRequest {
         title: title.or_else(|| one_line(&format!("Update {}", files.first()?)))?,
         files,
+        waiting: session.files.iter().map(|file| file.hunk_counts().2).sum(),
         to,
     })
 }
