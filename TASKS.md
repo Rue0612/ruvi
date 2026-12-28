@@ -13,6 +13,7 @@ Every task follows `AGENTS.md` and updates `:help` in the same PR. Code cites th
 - `T7.2`: plugin supervisor and Linux sandbox
 - `T7.3`: package manager with prebuilt plugin releases, and `:packages`
 - `T7.6`: the official AI plugins `ruvi-mcp` and `ruvi-harness`, released in their own repositories. What is left of the harness is in its own `TASKS.md`
+- `T8.7`: a plugin setting in `config.toml` can take its text from a file, such as your own rules for agents (decision 0082)
 
 ## Partly done
 
@@ -34,9 +35,8 @@ Approved after the list below was written.
 | `T8.2` | A GitHub plugin, `ruvi-github`, in its own repository and sandbox: it signs in and opens that pull request, so no click is left on GitHub. Ruvi holds no GitHub token. Needs `T8.1`. |
 | `T8.3` | "Just make the pull request": one question, without reading the review first. Files that can run by themselves still need the normal review. Off until you list a plugin for it. Needs `T8.1`. |
 | `T8.4` | Fewer and better kept libraries, one PR each. Every new library is researched before it is approved. |
-| `T8.5` | A page for every screen and each choice on it in `docs/screens/`, to help build a graphical Ruvi later. A PR that changes a screen updates its page and pictures. |
+| `T8.5` | A page for every screen and each choice on it in `docs/screens/`, to help build a graphical Ruvi later. A PR that changes a screen updates its page and pictures. Done: the template and the review screen. |
 | `T8.6` | A tray icon while services run in the background: each project working or idle, and "Quit…". The library it needs is not approved yet. |
-| `T8.7` | A plugin setting in `config.toml` can name a file that holds a text, first for your own rules for agents. |
 
 ## Beta 0.2
 
