@@ -154,6 +154,19 @@ impl FileTree {
         }
     }
 
+    /// Closes an open context menu if the terminal has shrunk below its
+    /// minimum renderable size.
+    pub(super) fn dismiss_unrenderable_menu(&mut self, screen: (u16, u16)) {
+        if self
+            .menu
+            .as_ref()
+            .is_some_and(|menu| context_menu_area(menu, screen.0, screen.1).is_none())
+        {
+            self.menu = None;
+            self.menu_pending.clear();
+        }
+    }
+
     /// Whether the menu is open.
     #[must_use]
     pub const fn menu(&self) -> Option<&ContextMenu> {
@@ -351,8 +364,8 @@ mod tests {
         .unwrap();
         bind(&mut registry, "file_tree", "c", Binding::Unmap, &env).unwrap();
 
-        // Tiny viewport (30x2) refuses to open and reports a notice.
-        tree.set_term_size((30, 2));
+        // Sub-minimum viewport (5x10) refuses to open and reports a notice.
+        tree.set_term_size((5, 10));
         let outcome = tree.open_menu_at_selected(&registry);
         assert!(matches!(outcome, FileTreeOutcome::Message(_)));
         assert!(tree.menu().is_none());
@@ -366,8 +379,8 @@ mod tests {
         assert_eq!(rename.key, "R");
         assert_eq!(copy.key, "");
 
-        // Shrinking below minimum height auto-closes the menu.
-        assert!(tree.clamp_menu_to_viewport(30, 2));
+        // Shrinking below minimum width auto-closes the menu.
+        assert!(tree.clamp_menu_to_viewport(5, 10));
         assert!(tree.menu().is_none());
 
         // Re-open at 80x24 and trigger unbound "Copy" via navigation + Enter.
@@ -392,5 +405,23 @@ mod tests {
         );
         assert!(tree.menu().is_none());
         assert!(matches!(chosen, FileTreeOutcome::Message(_)));
+    }
+
+    #[test]
+    fn degenerate_viewport_declines_and_clears_file_tree_menu() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("alpha.rs"), "").unwrap();
+        let mut tree = FileTree::new(dir.path().to_path_buf(), FloatId(1), false);
+        tree.open(None);
+
+        // Declines to open on a sub-minimum viewport.
+        let _ = tree.open_menu((0, 0), (4, 10), None);
+        assert!(tree.menu().is_none());
+
+        // Opens on a normal viewport, then clears when viewport shrinks.
+        let _ = tree.open_menu((0, 0), (80, 24), None);
+        assert!(tree.menu().is_some());
+        tree.dismiss_unrenderable_menu((5, 0));
+        assert!(tree.menu().is_none());
     }
 }

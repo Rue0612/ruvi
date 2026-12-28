@@ -38,8 +38,10 @@ pub(crate) struct EditorMenu {
     notice: Option<&'static str>,
     /// Keys so far of an item whose key is longer than one.
     pending: String,
-    /// The screen's size at the last draw or check, which places the menu.
-    screen: Cell<(u16, u16)>,
+    /// The screen's size at the last draw or open, which places the menu.
+    screen: Cell<Option<(u16, u16)>>,
+    /// Set during render if the viewport shrank below the minimum menu size.
+    dismissed: Cell<bool>,
 }
 
 impl EditorMenu {
@@ -50,8 +52,9 @@ impl EditorMenu {
         at: (u16, u16),
         screen: (u16, u16),
     ) -> bool {
-        self.screen.set(screen);
+        self.screen.set(Some(screen));
         self.pending.clear();
+        self.dismissed.set(false);
         let menu = ContextMenu::new(groups, at);
         if context_menu_area(&menu, screen.0, screen.1).is_none() {
             self.menu = None;
@@ -61,6 +64,23 @@ impl EditorMenu {
         self.actions = actions;
         self.menu = Some(menu);
         true
+    }
+
+    fn sync_viewport(&mut self, screen: (u16, u16)) -> bool {
+        self.screen.set(Some(screen));
+        if self.dismissed.get()
+            || self
+                .menu
+                .as_ref()
+                .is_some_and(|menu| context_menu_area(menu, screen.0, screen.1).is_none())
+        {
+            let closed = self.menu.take().is_some();
+            self.actions.clear();
+            self.pending.clear();
+            self.dismissed.set(false);
+            return closed;
+        }
+        false
     }
 
     /// Opens the menu of a chat or a map.
@@ -89,19 +109,15 @@ impl EditorMenu {
     /// Closes an open menu if it no longer fits `(cols, rows)`.
     /// Returns `true` when an open menu was closed.
     pub(crate) fn clamp_to_viewport(&mut self, cols: u16, rows: u16) -> bool {
-        self.screen.set((cols, rows));
-        let Some(menu) = self.menu.as_mut() else {
-            return false;
-        };
-        if let Some(area) = context_menu_area(menu, cols, rows) {
-            menu.sync_scroll(area.visible_items());
-            false
-        } else {
-            self.menu = None;
-            self.actions.clear();
-            self.pending.clear();
-            true
+        if self.sync_viewport((cols, rows)) {
+            return true;
         }
+        if let Some(menu) = self.menu.as_mut()
+            && let Some(area) = context_menu_area(menu, cols, rows)
+        {
+            menu.sync_scroll(area.visible_items());
+        }
+        false
     }
 
     #[cfg(test)]
@@ -111,10 +127,10 @@ impl EditorMenu {
 
     fn input(&mut self, input: &MenuInput, cx: &mut PluginContext<'_>) {
         let screen = if cx.term_size.0 > 0 && cx.term_size.1 > 0 {
-            self.screen.set(cx.term_size);
+            self.screen.set(Some(cx.term_size));
             cx.term_size
         } else {
-            self.screen.get()
+            self.screen.get().unwrap_or(cx.term_size)
         };
         let Some(menu) = self.menu.as_mut() else {
             return;
@@ -178,15 +194,20 @@ impl Plugin for EditorMenu {
     }
 
     fn has_focus(&self) -> bool {
-        self.menu.is_some()
+        !self.dismissed.get()
+            && self.menu.as_ref().is_some_and(|menu| {
+                self.screen
+                    .get()
+                    .is_none_or(|(cols, rows)| context_menu_area(menu, cols, rows).is_some())
+            })
     }
 
     fn handle_key(&mut self, key: KeyPress, cx: &mut PluginContext<'_>) {
-        if cx.term_size.0 > 0
-            && cx.term_size.1 > 0
-            && self.clamp_to_viewport(cx.term_size.0, cx.term_size.1)
-        {
+        if self.sync_viewport(cx.term_size) {
             cx.request(HostRequest::Message(CLOSED_ON_RESIZE_MSG.to_owned()));
+            return;
+        }
+        if self.menu.is_none() {
             return;
         }
         if let Some(input) = self.read(key) {
@@ -195,15 +216,14 @@ impl Plugin for EditorMenu {
     }
 
     fn handle_mouse(&mut self, mouse: MouseEvent, cx: &mut PluginContext<'_>) -> bool {
+        self.sync_viewport(cx.term_size);
         let at = (mouse.row, mouse.column);
-        let screen = if cx.term_size.0 > 0 && cx.term_size.1 > 0 {
-            self.screen.set(cx.term_size);
-            cx.term_size
-        } else {
-            self.screen.get()
-        };
         match mouse.kind {
             MouseKind::Down(MouseButton::Left) => {
+                if self.menu.is_none() {
+                    return false;
+                }
+                let screen = self.screen.get().unwrap_or(cx.term_size);
                 // A click beside the menu only leaves it.
                 let input = self
                     .menu
@@ -216,6 +236,7 @@ impl Plugin for EditorMenu {
             MouseKind::Down(MouseButton::Right) => {
                 self.menu = None;
                 self.actions.clear();
+                self.dismissed.set(false);
                 self.asked = Some(at);
                 true
             }
@@ -224,9 +245,17 @@ impl Plugin for EditorMenu {
     }
 
     fn render(&self, grid: &mut CellGrid, theme: &UiTheme) {
-        self.screen.set((grid.width(), grid.height()));
+        let size = (grid.width(), grid.height());
+        self.screen.set(Some(size));
+        if self.dismissed.get() {
+            return;
+        }
         if let Some(menu) = &self.menu {
-            draw_context_menu(grid, theme, menu);
+            if context_menu_area(menu, size.0, size.1).is_some() {
+                draw_context_menu(grid, theme, menu);
+            } else {
+                self.dismissed.set(true);
+            }
         }
     }
 }
@@ -317,6 +346,8 @@ pub(crate) fn run(
     let Some(plugin) = services.plugins.get_mut::<EditorMenu>() else {
         return Ok(None);
     };
+    let screen = (grid.width(), grid.height());
+    plugin.sync_viewport(screen);
     let asked = plugin.asked.take();
     let pending_action = plugin.pending_action.take();
     if let Some(notice) = plugin.notice.take() {

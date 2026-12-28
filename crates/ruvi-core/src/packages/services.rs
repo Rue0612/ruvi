@@ -1,5 +1,5 @@
-//! A plugin's service: a program of its own that runs outside the sandbox
-//! and goes on after Ruvi closes (`:help plugin-service`).
+//! A plugin's service: a program of its own that goes on after Ruvi closes, in
+//! a sandbox of its own (`:help plugin-service`).
 //!
 //! `ruvi-plugin.toml` declares at most one, with its files ([`ServiceDecl`]).
 //! They are downloaded with the plugin, from the same release and with the
@@ -32,6 +32,14 @@ pub(super) use install::{install, restore};
 
 /// Directory, next to the plugins directory, that holds every service.
 pub const SERVICES_DIR: &str = "plugin-services";
+/// What a service can ask for and be allowed. The other capabilities are calls
+/// to Ruvi, which only the plugin makes.
+pub const SERVICE_CAPABILITIES: [Capability; 4] = [
+    Capability::ProjectRead,
+    Capability::ProjectWrite,
+    Capability::Exec,
+    Capability::ListenLocal,
+];
 /// Most files one service may have.
 pub const MAX_SERVICE_FILES: usize = 16;
 
@@ -41,25 +49,19 @@ pub const MAX_SERVICE_FILES: usize = 16;
 pub struct ServiceDecl {
     /// Program and arguments that start it. The program is one of `files`.
     pub command: Vec<String>,
-    /// Program and arguments that end it. The program is one of `files`.
-    pub stop: Vec<String>,
-    /// File name of its Unix socket, in the plugin's data directory. Ruvi
-    /// connects to it to see whether the service runs.
-    pub socket: String,
+    /// What it needs, among [`SERVICE_CAPABILITIES`]. Without all of them in
+    /// the user's `[plugin.<name>.service]` section it doesn't start.
+    #[serde(default)]
+    pub request: Vec<Capability>,
     /// Its executables by file name, each with its release asset per
     /// platform, like [`Release::assets`].
     pub files: BTreeMap<String, BTreeMap<String, String>>,
 }
 
 impl ServiceDecl {
-    /// Checks every field, and that the manifest requests the capability.
-    pub(super) fn check(&self, requested: &[Capability]) -> Result<(), String> {
-        if !requested.contains(&Capability::Service) {
-            return Err(format!(
-                "[service] needs `{}` in permissions.request",
-                Capability::Service
-            ));
-        }
+    /// Checks every field.
+    pub(super) fn check(&self) -> Result<(), String> {
+        check_capabilities(&self.request).map_err(|e| format!("service.request: {e}"))?;
         if self.files.len() > MAX_SERVICE_FILES {
             return Err(format!(
                 "service.files can have at most {MAX_SERVICE_FILES} files"
@@ -72,25 +74,32 @@ impl ServiceDecl {
             let field = format!("service.files.{file}");
             check_assets(&as_release(assets), &field)?;
         }
-        for (field, argv) in [("command", &self.command), ("stop", &self.stop)] {
-            let program = argv.first().map_or("", String::as_str);
-            if !self.files.contains_key(program) {
-                return Err(format!(
-                    "service.{field} must start with one of service.files, not `{program}`"
-                ));
-            }
-            if argv.iter().any(|arg| arg.contains('\0')) {
-                return Err(format!("service.{field} must not contain NUL bytes"));
-            }
-        }
-        if !valid_file_name(&self.socket) {
+        let program = self.command.first().map_or("", String::as_str);
+        if !self.files.contains_key(program) {
             return Err(format!(
-                "service.socket `{}` is not a file name",
-                self.socket
+                "service.command must start with one of service.files, not `{program}`"
             ));
+        }
+        if self.command.iter().any(|arg| arg.contains('\0')) {
+            return Err("service.command must not contain NUL bytes".to_owned());
         }
         Ok(())
     }
+}
+
+/// Checks that a service can have every one of `list`.
+pub(super) fn check_capabilities(list: &[Capability]) -> Result<(), String> {
+    let Some(wrong) = list.iter().find(|cap| !SERVICE_CAPABILITIES.contains(cap)) else {
+        return Ok(());
+    };
+    let known: Vec<_> = SERVICE_CAPABILITIES
+        .iter()
+        .map(|c| format!("`{c}`"))
+        .collect();
+    Err(format!(
+        "a service can't have `{wrong}`, only {}",
+        known.join(", ")
+    ))
 }
 
 fn as_release(assets: &BTreeMap<String, String>) -> Release {
@@ -121,10 +130,8 @@ pub struct Service {
     pub url: String,
     /// Starts it.
     pub command: ServiceCommand,
-    /// Ends it.
-    pub stop: ServiceCommand,
-    /// File name of its socket, in the plugin's data directory.
-    pub socket: String,
+    /// What it needs ([`ServiceDecl::request`]).
+    pub request: Vec<Capability>,
 }
 
 /// A program of a service and its arguments.
@@ -160,7 +167,8 @@ pub fn service_dir(plugins_dir: &Path, plugin: &str) -> PathBuf {
 pub fn installed(plugins_dir: &Path, plugin: &str) -> Result<Option<Service>, PackageError> {
     let record = read_manifest(plugins_dir, plugin)
         .ok_or_else(|| PackageError::NotInstalled(plugin.to_owned()))?;
-    let source = plugins_dir.join(plugin).join(SOURCE_DIR);
+    let package = plugins_dir.join(plugin);
+    let source = package.join(SOURCE_DIR);
     let file = PluginManifestFile::load(&source, plugin)?;
     let Some(decl) = file.service else {
         return Ok(None);
@@ -169,6 +177,11 @@ pub fn installed(plugins_dir: &Path, plugin: &str) -> Result<Option<Service>, Pa
         name: plugin.to_owned(),
         message,
     };
+    // A checkout that a link leads to can be a project that plugins change,
+    // and they would decide what runs.
+    for dir in [&package, &source] {
+        check_directory(dir).map_err(bad)?;
+    }
     let sync = "run `ruvi --sync` to install it again";
     let (version, dir, fix) = match (record.service, record.version) {
         (Some(service), _) => {
@@ -196,16 +209,15 @@ pub fn installed(plugins_dir: &Path, plugin: &str) -> Result<Option<Service>, Pa
             )));
         }
     }
-    let command = |argv: &[String]| ServiceCommand {
-        program: dir.join(argv.first().map_or("", String::as_str)),
-        args: argv.iter().skip(1).cloned().collect(),
+    let command = ServiceCommand {
+        program: dir.join(decl.command.first().map_or("", String::as_str)),
+        args: decl.command.iter().skip(1).cloned().collect(),
     };
     Ok(Some(Service {
         version,
         url: record.url,
-        command: command(&decl.command),
-        stop: command(&decl.stop),
-        socket: decl.socket,
+        command,
+        request: decl.request,
     }))
 }
 

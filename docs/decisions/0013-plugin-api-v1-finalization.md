@@ -9,7 +9,7 @@ Accepted, 2026-12-13. Settles the `tab/open` question of 0008. Where language se
 - **`ui/flow/*`** needs `ui`. One primitive covers tutorials (`step`) and maps (`map`), with cards that point at code and text answers.
 - **`ui/confirm`** needs `ui`, with 1 to 9 choices. The title always starts with `Plugin <name>: `, so it can't pose as Ruvi.
 - **`listen-local`** is the only way to create a Unix socket, and only in the data directory (`0700`).
-- **`git-write`** opens only the data directories of `.git`. Hooks and config stay read-only.
+- **`git-write`** opened the data directories of `.git`. Removed by [0072](./0072-plugins-never-change-git-data.md).
 - **Project overrides** (`[[plugin.<name>.projects]]`) live only in the user's `config.toml`. A file in the repository can't grant anything.
 - **Login files:** v1 passes only the variables named in `env`. Mounting a CLI's login directory needs its own decision.
 

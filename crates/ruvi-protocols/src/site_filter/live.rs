@@ -13,10 +13,26 @@ type Close = Box<dyn Fn() + Send>;
 struct State {
     sites: BTreeSet<Site>,
     blocked: Option<String>,
+    /// No site comes back ([`LiveSites::close`]).
+    closed: bool,
     tunnels: BTreeMap<u64, (Site, Close)>,
     /// Only the filter, which is Unix, opens tunnels.
     #[cfg(unix)]
     next: u64,
+}
+
+impl State {
+    fn replace(&mut self, sites: BTreeSet<Site>, blocked: Option<String>) {
+        self.tunnels.retain(|_, (site, close)| {
+            let kept = sites.contains(site);
+            if !kept {
+                close();
+            }
+            kept
+        });
+        self.sites = sites;
+        self.blocked = blocked;
+    }
 }
 
 /// The sites a plugin reaches, shared by Ruvi and the plugin's filter, so
@@ -36,17 +52,20 @@ impl LiveSites {
     }
 
     /// Replaces the list. Open tunnels to a site no longer on it are closed.
+    /// After [`close`](Self::close) it does nothing.
     pub fn set(&self, sites: BTreeSet<Site>, blocked: Option<String>) {
         let mut state = self.lock();
-        state.tunnels.retain(|_, (site, close)| {
-            let kept = sites.contains(site);
-            if !kept {
-                close();
-            }
-            kept
-        });
-        state.sites = sites;
-        state.blocked = blocked;
+        if !state.closed {
+            state.replace(sites, blocked);
+        }
+    }
+
+    /// Takes every site away for good, with the open tunnels. A connection to
+    /// the filter can outlive the program it was for.
+    pub fn close(&self) {
+        let mut state = self.lock();
+        state.replace(BTreeSet::new(), None);
+        state.closed = true;
     }
 
     #[must_use]

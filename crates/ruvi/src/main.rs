@@ -16,6 +16,7 @@ pub mod file_index;
 pub mod grammars;
 pub mod grep;
 pub mod help;
+mod ignore_rules;
 pub mod images;
 pub mod keymaps;
 pub mod lsp;
@@ -23,6 +24,8 @@ pub mod packages;
 pub mod plugin;
 pub mod sandbox_exec;
 pub mod servers;
+pub mod service;
+pub mod services_process;
 pub mod theme;
 
 mod app;
@@ -129,18 +132,12 @@ pub enum AppEvent {
     Progress(ruvi_protocols::lsp::progress::ProgressEvent),
 }
 
-#[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
 fn main() {
-    // The sandbox trampoline runs before anything else: it must not parse
-    // the program's arguments, read config or touch the terminal.
-    let mut args = std::env::args_os().skip(1);
-    if let Some(first) = args.next() {
-        if first == ruvi_core::sandbox::SANDBOX_EXEC_FLAG {
-            std::process::exit(sandbox_exec::run(args));
-        }
-        if first == ruvi_core::sandbox::SITE_BRIDGE_FLAG {
-            std::process::exit(sandbox_exec::run_site_bridge(args));
-        }
+    // A helper mode, such as the sandbox trampoline, runs before anything
+    // else: it must not parse the program's arguments, read config or touch
+    // the terminal.
+    if let Some(code) = cli::run_as_helper(std::env::args_os().skip(1)) {
+        std::process::exit(code);
     }
 
     // Parse CLI flags (--help / --version) BEFORE checking stdout TTY so
@@ -245,6 +242,7 @@ fn main() {
             1
         }
     };
+    ruvi_core::timed::end_all();
 
     if code != 0 {
         std::process::exit(code);
@@ -553,6 +551,144 @@ fn event_loop(
                     Err(_) => break,
                 }
             }
+
+            coalesce_events(&raw_burst, &mut coalesced);
+
+            for event in coalesced.drain(..) {
+                match event {
+                    AppEvent::Resize { cols, rows } => {
+                        app::services::apply_resize(editor, grid, frontend, services, cols, rows);
+                        needs_redraw = true;
+                    }
+                    AppEvent::Redraw | AppEvent::Tick => {
+                        needs_redraw = true;
+                    }
+                    AppEvent::WatcherWake => {
+                        if process_watcher_events(editor, modal, config, frontend, services) {
+                            needs_redraw = true;
+                        }
+                    }
+                    AppEvent::GrammarsChanged
+                    | AppEvent::ServersChanged
+                    | AppEvent::PluginsInstalled(_)
+                    | AppEvent::StatusMessage(_)
+                    | AppEvent::Progress(_) => {
+                        needs_redraw |= background_event(event, editor, modal, config, services);
+                    }
+                    AppEvent::Input(input) => match input {
+                        InputEvent::Key(key_ev) => {
+                            if let Some(kp) = map_ui_key_event(key_ev) {
+                                let asked = editor.dialog().is_some();
+                                let answer = services.questions.answer(kp, asked);
+                                cursor_hold_fired = false;
+                                editor.skip_preview_word();
+                                let term = (grid.width(), grid.height());
+                                let prompt = app::messages::key(kp, editor, modal, term);
+                                needs_redraw |= prompt != PromptOutcome::NoPrompt;
+                                if prompt == PromptOutcome::Took {
+                                    // The prompt under a long message took the key.
+                                } else if let Some(redraw) = services
+                                    .lsp
+                                    .as_mut()
+                                    .and_then(|lsp| lsp.menu_key(editor, kp))
+                                {
+                                    needs_redraw |= redraw;
+                                } else if asked {
+                                    // The dialog blocks the editor: it takes every key.
+                                    if let Some(input) = answer {
+                                        needs_redraw |= app::dialog::feed(
+                                            input, editor, modal, config, services,
+                                        );
+                                    }
+                                } else if let Some(redraw) =
+                                    app::plugin_ui::key(kp, editor, modal, services)
+                                {
+                                    needs_redraw |= redraw;
+                                } else if services
+                                    .plugins
+                                    .get_mut::<WhichKey>()
+                                    .is_some_and(|wk| wk.scroll_key(kp, term))
+                                {
+                                    needs_redraw = true;
+                                } else if let Some(requests) =
+                                    services
+                                        .plugins
+                                        .handle_key(kp, editor, modal.registry(), term)
+                                {
+                                    apply_host_requests(
+                                        requests, editor, modal, config, grid, services,
+                                    );
+                                    needs_redraw = true;
+                                } else {
+                                    let ctx = build_scope_context(editor);
+                                    let actions = modal.handle_key(kp, &ctx);
+                                    if let Some(exit_code) = execute_actions(
+                                        actions, editor, modal, config, grid, frontend, services,
+                                    )? {
+                                        return Ok(exit_code);
+                                    }
+                                    needs_redraw = true;
+                                }
+                            }
+                        }
+                        InputEvent::Paste(text) => {
+                            if app::plugin_ui::editor_takes_paste(&text, editor, services) {
+                                let actions = modal.handle_paste(text);
+                                if let Some(exit_code) = execute_actions(
+                                    actions, editor, modal, config, grid, frontend, services,
+                                )? {
+                                    return Ok(exit_code);
+                                }
+                                needs_redraw = true;
+                            }
+                        }
+                        InputEvent::Mouse(mouse) => {
+                            if !config.mouse {
+                                // `mouse` disabled: ignore all mouse input.
+                            } else if let Some(dialog) = editor.dialog() {
+                                // The dialog blocks the editor: it takes every click.
+                                let (cols, rows) = (grid.width(), grid.height());
+                                let input = app::dialog::input_for_mouse(dialog, mouse, cols, rows);
+                                if let Some(input) = services.questions.click(input) {
+                                    needs_redraw |=
+                                        app::dialog::feed(input, editor, modal, config, services);
+                                }
+                            } else if app::plugin_ui::mouse(mouse, editor, grid, services) {
+                                needs_redraw = true;
+                            } else if services.plugins.has_focus() {
+                                let term = (grid.width(), grid.height());
+                                if let Some((changed, requests)) = services.plugins.handle_mouse(
+                                    mouse,
+                                    editor,
+                                    modal.registry(),
+                                    term,
+                                ) {
+                                    apply_host_requests(
+                                        requests, editor, modal, config, grid, services,
+                                    );
+                                    needs_redraw |= changed;
+                                }
+                            } else if handle_mouse_event(mouse, editor, modal, grid) {
+                                needs_redraw = true;
+                            }
+                        }
+                        InputEvent::Resize { cols, rows } => {
+                            app::services::apply_resize(
+                                editor, grid, frontend, services, cols, rows,
+                            );
+                            needs_redraw = true;
+                        }
+                        InputEvent::FocusGained | InputEvent::FocusLost => services.focus_changed(),
+                    },
+                }
+            }
+
+            if let Some(code) =
+                app::overwrite::run_answer(editor, modal, config, grid, frontend, services)?
+            {
+                return Ok(code);
+            }
+            needs_redraw |= process_watcher_events(editor, modal, config, frontend, services);
         } else {
             if modal.pending_timeout().is_some_and(|d| d.is_zero()) {
                 let actions = modal.on_timeout();
@@ -570,170 +706,7 @@ fn event_loop(
                 cursor_hold_fired = true;
                 services.plugin_events.push(PluginEvent::CursorHold);
             }
-            note_key_hints(last_mode, modal, services);
-            note_mode_change(&mut last_mode, modal, services);
-            needs_redraw |= flush_plugin_events(editor, modal, config, grid, services);
-            needs_redraw |= app::recovery::tick(editor, modal, config, services);
-            if let Some(code) = app::pending_save::tick_with_lsp(
-                editor,
-                modal,
-                config,
-                grid,
-                Some(&mut *frontend),
-                services,
-                &mut needs_redraw,
-            )? {
-                return Ok(code);
-            }
-            if needs_redraw {
-                render_frame_with_tree(
-                    editor,
-                    modal,
-                    &services.theme,
-                    grid,
-                    frontend,
-                    Some(&*services),
-                )?;
-            }
-            if !tty_permit_held && permit_tx.try_send(()).is_ok() {
-                tty_permit_held = true;
-            }
-            continue;
         }
-
-        coalesce_events(&raw_burst, &mut coalesced);
-
-        for event in coalesced.drain(..) {
-            match event {
-                AppEvent::Resize { cols, rows } => {
-                    app::services::apply_resize(editor, grid, frontend, services, cols, rows);
-                    needs_redraw = true;
-                }
-                AppEvent::Redraw | AppEvent::Tick => {
-                    needs_redraw = true;
-                }
-                AppEvent::WatcherWake => {
-                    if process_watcher_events(editor, modal, config, frontend, services) {
-                        needs_redraw = true;
-                    }
-                }
-                AppEvent::GrammarsChanged
-                | AppEvent::ServersChanged
-                | AppEvent::PluginsInstalled(_)
-                | AppEvent::StatusMessage(_)
-                | AppEvent::Progress(_) => {
-                    needs_redraw |= background_event(event, editor, modal, config, services);
-                }
-                AppEvent::Input(input) => match input {
-                    InputEvent::Key(key_ev) => {
-                        if let Some(kp) = map_ui_key_event(key_ev) {
-                            let asked = editor.dialog().is_some();
-                            let answer = services.questions.answer(kp, asked);
-                            cursor_hold_fired = false;
-                            editor.skip_preview_word();
-                            let term = (grid.width(), grid.height());
-                            let prompt = app::messages::key(kp, editor, modal, term);
-                            needs_redraw |= prompt != PromptOutcome::NoPrompt;
-                            if prompt == PromptOutcome::Took {
-                                // The prompt under a long message took the key.
-                            } else if let Some(redraw) = services
-                                .lsp
-                                .as_mut()
-                                .and_then(|lsp| lsp.menu_key(editor, kp))
-                            {
-                                needs_redraw |= redraw;
-                            } else if asked {
-                                // The dialog blocks the editor: it takes every key.
-                                if let Some(input) = answer {
-                                    needs_redraw |=
-                                        app::dialog::feed(input, editor, modal, config, services);
-                                }
-                            } else if let Some(redraw) =
-                                app::plugin_ui::key(kp, editor, modal, services)
-                            {
-                                needs_redraw |= redraw;
-                            } else if services
-                                .plugins
-                                .get_mut::<WhichKey>()
-                                .is_some_and(|wk| wk.scroll_key(kp, term))
-                            {
-                                needs_redraw = true;
-                            } else if let Some(requests) =
-                                services
-                                    .plugins
-                                    .handle_key(kp, editor, modal.registry(), term)
-                            {
-                                apply_host_requests(
-                                    requests, editor, modal, config, grid, services,
-                                );
-                                needs_redraw = true;
-                            } else {
-                                let ctx = build_scope_context(editor);
-                                let actions = modal.handle_key(kp, &ctx);
-                                if let Some(exit_code) = execute_actions(
-                                    actions, editor, modal, config, grid, frontend, services,
-                                )? {
-                                    return Ok(exit_code);
-                                }
-                                needs_redraw = true;
-                            }
-                        }
-                    }
-                    InputEvent::Paste(text) => {
-                        if app::plugin_ui::editor_takes_paste(&text, editor, services) {
-                            let actions = modal.handle_paste(text);
-                            if let Some(exit_code) = execute_actions(
-                                actions, editor, modal, config, grid, frontend, services,
-                            )? {
-                                return Ok(exit_code);
-                            }
-                            needs_redraw = true;
-                        }
-                    }
-                    InputEvent::Mouse(mouse) => {
-                        if !config.mouse {
-                            // `mouse` disabled: ignore all mouse input.
-                        } else if let Some(dialog) = editor.dialog() {
-                            // The dialog blocks the editor: it takes every click.
-                            let (cols, rows) = (grid.width(), grid.height());
-                            let input = app::dialog::input_for_mouse(dialog, mouse, cols, rows);
-                            if let Some(input) = services.questions.click(input) {
-                                needs_redraw |=
-                                    app::dialog::feed(input, editor, modal, config, services);
-                            }
-                        } else if app::plugin_ui::mouse(mouse, editor, grid, services) {
-                            needs_redraw = true;
-                        } else if services.plugins.has_focus() {
-                            let term = (grid.width(), grid.height());
-                            if let Some((changed, requests)) =
-                                services
-                                    .plugins
-                                    .handle_mouse(mouse, editor, modal.registry(), term)
-                            {
-                                apply_host_requests(
-                                    requests, editor, modal, config, grid, services,
-                                );
-                                needs_redraw |= changed;
-                            }
-                        } else if handle_mouse_event(mouse, editor, modal, grid) {
-                            needs_redraw = true;
-                        }
-                    }
-                    InputEvent::Resize { cols, rows } => {
-                        app::services::apply_resize(editor, grid, frontend, services, cols, rows);
-                        needs_redraw = true;
-                    }
-                    InputEvent::FocusGained | InputEvent::FocusLost => services.focus_changed(),
-                },
-            }
-        }
-
-        if let Some(code) =
-            app::overwrite::run_answer(editor, modal, config, grid, frontend, services)?
-        {
-            return Ok(code);
-        }
-        needs_redraw |= process_watcher_events(editor, modal, config, frontend, services);
         note_key_hints(last_mode, modal, services);
         note_mode_change(&mut last_mode, modal, services);
         needs_redraw |= flush_plugin_events(editor, modal, config, grid, services);

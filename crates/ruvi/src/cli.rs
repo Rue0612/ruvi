@@ -10,6 +10,22 @@ use std::path::{Path, PathBuf};
 
 use clap::Parser;
 
+/// Runs one of the modes in which Ruvi starts a program for itself, when the
+/// first of `args` asks for one. Returns its exit code; `None` starts the editor.
+#[must_use]
+pub fn run_as_helper(mut args: impl Iterator<Item = OsString>) -> Option<i32> {
+    let mode = args.next()?;
+    if mode == ruvi_core::sandbox::SANDBOX_EXEC_FLAG {
+        Some(crate::sandbox_exec::run(args))
+    } else if mode == ruvi_core::sandbox::SITE_BRIDGE_FLAG {
+        Some(crate::sandbox_exec::run_site_bridge(args))
+    } else if mode == crate::services_process::SERVICES_FLAG {
+        Some(crate::services_process::run(args))
+    } else {
+        None
+    }
+}
+
 /// Raw CLI arguments parsed by `clap` before TTY checks.
 #[derive(Parser, Debug, Clone, PartialEq, Eq)]
 #[command(
@@ -182,6 +198,17 @@ where
     Ok(resolve_cli_args(&parsed))
 }
 
+impl ParsedCli {
+    /// Whether the project is found from the shell's working directory: it is
+    /// that directory, or a path that starts there.
+    #[must_use]
+    pub fn starts_in_shell_dir(&self) -> bool {
+        let first = || self.files.first().map(|file| &file.path);
+        let named = self.pending_tree_dir.as_ref().or_else(first);
+        named.is_none_or(|path| path.is_relative())
+    }
+}
+
 /// Converts raw [`CliArgs`] into a [`ParsedCli`].
 #[must_use]
 pub fn resolve_cli_args(args: &CliArgs) -> ParsedCli {
@@ -333,6 +360,21 @@ mod tests {
     use tempfile::tempdir;
 
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn the_shells_directory_counts_unless_a_whole_path_is_named() {
+        let starts = |args: &[&str]| {
+            let args = ["ruvi"].iter().chain(args).copied();
+            parse_cli_from(args).unwrap().starts_in_shell_dir()
+        };
+        for from_shell in [&[][..], &["."], &["../x.rs"], &["src/x.rs", "/x.rs"]] {
+            assert!(starts(from_shell), "{from_shell:?}");
+        }
+        for named in [&["/"][..], &["/work/x.rs"]] {
+            assert!(!starts(named), "{named:?}");
+        }
+    }
 
     #[test]
     fn parses_plain_file_and_plus_line() {

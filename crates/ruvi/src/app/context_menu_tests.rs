@@ -57,14 +57,14 @@ fn small_viewport_refuses_focus_and_resize_auto_closes() {
     let mut modal = ModalEngine::new();
     let mut menu = EditorMenu::default();
 
-    // 30x2 is below minimum usable menu height: refuses focus and sets notice.
+    // 5x10 is below minimum usable menu width: refuses focus and sets notice.
     assert!(!open_for_window(
         &mut menu,
         (0, 2),
         false,
         &mut editor,
         &mut modal,
-        (30, 2),
+        (5, 10),
         false,
     ));
     assert!(!menu.has_focus());
@@ -83,8 +83,34 @@ fn small_viewport_refuses_focus_and_resize_auto_closes() {
     ));
     assert!(menu.has_focus());
 
-    // Shrinking below minimum height auto-closes without leaving a focus trap.
-    assert!(menu.clamp_to_viewport(30, 2));
+    // Shrinking below minimum width auto-closes without leaving a focus trap.
+    assert!(menu.clamp_to_viewport(5, 10));
+    assert!(!menu.has_focus());
+}
+
+#[test]
+fn degenerate_viewport_declines_and_clears_focus() {
+    let editor = EditorState::new();
+    let modal = ModalEngine::new();
+    let (groups, actions) = build_text_menu(&editor, modal.registry(), Mode::Normal, true);
+    let mut menu = EditorMenu::default();
+    let theme = UiTheme::default();
+
+    // Refuses to open on a sub-minimum viewport.
+    assert!(!menu.open(groups.clone(), actions.clone(), (0, 0), (4, 10)));
+    assert!(!menu.has_focus());
+
+    // Opens normally on a usable viewport, then clears focus when shrunk on render.
+    assert!(menu.open(groups, actions, (0, 0), (80, 24)));
+    assert!(menu.has_focus());
+
+    let mut tiny = CellGrid::new(5, 10);
+    menu.render(&mut tiny, &theme);
+    assert!(!menu.has_focus());
+
+    // Stays dismissed even if the terminal later grows back.
+    let mut normal = CellGrid::new(80, 24);
+    menu.render(&mut normal, &theme);
     assert!(!menu.has_focus());
 }
 

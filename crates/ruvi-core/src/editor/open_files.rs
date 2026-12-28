@@ -45,16 +45,41 @@ impl EditorState {
             return Ok(id);
         }
         let buf = io::load_file(path)?;
+        Ok(self.insert_unseen(buf))
+    }
+
+    /// [`Self::open_file_hidden`] for `real`, a path that Ruvi already
+    /// resolved and checked: a link put there since then is not followed.
+    ///
+    /// # Errors
+    /// [`IoError::Moved`] when a link is in the path now, or when the file
+    /// cannot be read.
+    pub fn open_real_file_hidden(&mut self, real: &Path) -> Result<BufferId, IoError> {
+        let buf = io::load_real_file(real)?;
+        // By the file that was opened, not by what the path leads to now.
+        let identity = buf.file_identity();
+        let mut open = self.buffers.iter();
+        let same = open.find(|(_, b)| match identity {
+            Some(_) => b.file_identity() == identity,
+            None => b.holds_file(real) || b.path().is_some_and(|path| path == real),
+        });
+        if let Some((&id, _)) = same {
+            return Ok(id);
+        }
+        Ok(self.insert_unseen(buf))
+    }
+
+    fn insert_unseen(&mut self, buf: Buffer) -> BufferId {
         let id = self.insert_buffer(buf);
         self.unsaved.unseen.insert(id);
-        Ok(id)
+        id
     }
 
     /// The buffer that holds the file at `path`, under this or another name
     /// of it (a link, a relative path), also when it is not on disk yet.
     #[must_use]
     pub fn buffer_of_file(&self, path: &Path) -> Option<BufferId> {
-        let identity = io::file_identity(path).ok();
+        let identity = io::file_identity(path);
         self.buffers
             .iter()
             .find(|(_, b)| identity.is_some() && b.file_identity() == identity)

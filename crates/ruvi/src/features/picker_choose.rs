@@ -172,9 +172,22 @@ impl Picker {
         }
     }
 
+    fn dismiss_unrenderable_menu(&mut self, screen: (u16, u16)) {
+        if self
+            .choosing
+            .menu
+            .as_ref()
+            .is_some_and(|menu| context_menu_area(menu, screen.0, screen.1).is_none())
+        {
+            self.choosing.menu = None;
+            self.choosing.menu_pending.clear();
+        }
+    }
+
     /// Handles `key` for a list that opens ready to choose. `false` leaves it
     /// to the search.
     pub(super) fn choosing_key(&mut self, key: KeyPress, cx: &mut PluginContext<'_>) -> bool {
+        self.dismiss_unrenderable_menu(cx.term_size);
         let key = key.normalized();
         if self.choosing.searching {
             if key.code == KeyCode::Esc {
@@ -297,6 +310,7 @@ impl Picker {
     /// A click: the left one goes to a row or picks from the menu, the right
     /// one opens the menu of a row. `false` leaves the event to the wheel.
     pub(super) fn choosing_mouse(&mut self, mouse: MouseEvent, cx: &mut PluginContext<'_>) -> bool {
+        self.dismiss_unrenderable_menu(cx.term_size);
         let at = (mouse.row, mouse.column);
         match mouse.kind {
             MouseKind::Down(MouseButton::Left) => {
@@ -395,8 +409,8 @@ mod tests {
         let editor = EditorState::new();
         let m = KeyPress::new(KeyCode::Char('m'), KeyModifiers::NONE);
 
-        // Tiny viewport (30x2) refuses to open and emits a message.
-        let reqs = host.handle_key(m, &editor, &registry, (30, 2)).unwrap();
+        // Sub-minimum viewport (5x10) refuses to open and emits a message.
+        let reqs = host.handle_key(m, &editor, &registry, (5, 10)).unwrap();
         assert!(host.get::<Picker>().unwrap().choosing.menu.is_none());
         assert!(reqs.iter().any(|r| matches!(r, HostRequest::Message(_))));
 
@@ -414,11 +428,11 @@ mod tests {
             "X"
         );
 
-        // Shrinking below minimum height auto-closes the menu.
+        // Shrinking below minimum width auto-closes the menu.
         assert!(
             host.get_mut::<Picker>()
                 .unwrap()
-                .clamp_menu_to_viewport(30, 2)
+                .clamp_menu_to_viewport(5, 10)
         );
         assert!(host.get::<Picker>().unwrap().choosing.menu.is_none());
 

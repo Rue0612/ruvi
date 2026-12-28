@@ -56,6 +56,7 @@ impl Plugin for FileTree {
 
     fn handle_key(&mut self, key: KeyPress, cx: &mut PluginContext<'_>) {
         self.set_term_size(cx.term_size);
+        self.dismiss_unrenderable_menu(cx.term_size);
         let outcome = if self.is_prompt_active() {
             self.handle_prompt_key(key)
         } else {

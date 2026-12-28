@@ -16,7 +16,7 @@ Every option is in `:help options`. This page explains the ones that need more t
 With no `config.toml`, Ruvi writes this one after the first screen:
 
 ```toml
-config_version = 5
+config_version = 6
 home = "ruvi-home"
 
 [plugin.ruvi-home]
@@ -52,7 +52,7 @@ It says which format the file uses. With no key, it is version 1. When a new Ruv
 - A newer or invalid version is not read: the defaults apply. Update Ruvi or restore the backup.
 - Options in `[plugin.<name>.config]` belong to the plugin and are copied as they are.
 
-Step 1 to 2 turned `[[plugin]]` and `[plugins.<name>]` into `[plugin.<name>]`, and moved the settings of `[plugins]` to `[plugin_host]`. Step 4 to 5 removed `"network"` from `allow`: list the `sites` instead (`:help plugin-sites`).
+Step 1 to 2 turned `[[plugin]]` and `[plugins.<name>]` into `[plugin.<name>]`, and moved the settings of `[plugins]` to `[plugin_host]`. Step 4 to 5 removed `"network"` from `allow`: list the `sites` instead (`:help plugin-sites`). Step 5 to 6 removed `"git-write"`: no permission is for changing a project's `.git` (`:help plugin-sandbox`).
 
 ## Folds (`folds`)
 

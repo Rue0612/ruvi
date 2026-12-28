@@ -7,6 +7,7 @@
 //! step can always be undone with [`restore_previous`]. A failure at any point
 //! leaves the installed package as it was.
 
+use crate::persistence::create_private_dir;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -30,7 +31,7 @@ pub fn has_previous(root: &Path, name: &str) -> bool {
 /// # Errors
 /// Fails when `root` cannot be created or written.
 pub fn staging_dir(root: &Path) -> io::Result<tempfile::TempDir> {
-    std::fs::create_dir_all(root)?;
+    create_private_dir(root)?;
     tempfile::Builder::new()
         .prefix(".staging-")
         .tempdir_in(root)
@@ -49,7 +50,7 @@ pub fn commit(root: &Path, name: &str, staged: &Path) -> io::Result<()> {
     let prev = prev_path(root, name);
     let had_old = dest.exists();
     if had_old {
-        std::fs::create_dir_all(root.join(PREV_DIR))?;
+        create_private_dir(&root.join(PREV_DIR))?;
         if prev.exists() {
             std::fs::remove_dir_all(&prev)?;
         }
@@ -74,7 +75,7 @@ pub fn remove(root: &Path, name: &str) -> io::Result<bool> {
     if !dest.exists() {
         return Ok(false);
     }
-    std::fs::create_dir_all(root.join(PREV_DIR))?;
+    create_private_dir(&root.join(PREV_DIR))?;
     let prev = prev_path(root, name);
     if prev.exists() {
         std::fs::remove_dir_all(&prev)?;

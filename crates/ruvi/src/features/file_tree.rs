@@ -730,6 +730,7 @@ impl FileTree {
         if !self.open || self.is_prompt_active() || term_cols < 4 || term_rows < 4 {
             return None;
         }
+        self.dismiss_unrenderable_menu((term_cols, term_rows));
         if self.menu.is_some() && mouse.kind != MouseKind::Down(MouseButton::Right) {
             return self.menu_mouse(mouse, (term_cols, term_rows));
         }

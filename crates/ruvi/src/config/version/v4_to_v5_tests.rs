@@ -26,7 +26,7 @@ projects = [{ path = "/work", allow = ["network"] }]
 "#;
     fs::write(&path, old).unwrap();
     let (config, message) = RuviConfig::load_from_path(&path);
-    assert!(message.unwrap().contains("migrated to config_version 5"));
+    assert!(message.unwrap().contains("migrated to config_version 6"));
     let (a, b) = (&config.plugin["a"], &config.plugin["b"]);
     assert_eq!(a.allow, [Capability::Ui]);
     assert_eq!(a.sites, [], "the user lists them");

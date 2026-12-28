@@ -21,6 +21,8 @@ use lsp_types::{
     TextDocumentPositionParams, WorkDoneProgressParams,
 };
 use ropey::Rope;
+use ruvi_core::io::MAX_NORMAL_FILE_BYTES;
+use ruvi_core::sandbox::read_small;
 use ruvi_core::tx::BufferVersion;
 use serde::Serialize;
 
@@ -360,9 +362,8 @@ fn convert(
         };
         let path = std::path::absolute(&path).unwrap_or(path);
         let text = texts.entry(path.clone()).or_insert_with(|| {
-            std::fs::read_to_string(&path)
-                .ok()
-                .map(|s| Rope::from_str(&s))
+            let text = read_small(&path, MAX_NORMAL_FILE_BYTES).ok()?;
+            Some(Rope::from_str(std::str::from_utf8(&text).ok()?))
         });
         let Some(text) = text else { continue };
         let byte = position_to_byte(text, location.range.start, encoding);
