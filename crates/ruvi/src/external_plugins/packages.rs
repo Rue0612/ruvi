@@ -38,6 +38,7 @@ use serde_json::Value;
 use super::confirm::{build_prefixed_title, sanitize_line};
 use super::{invalid, to_value};
 use crate::config::XdgPaths;
+use crate::service::Services;
 
 /// Index of "Deny" in the package confirmation dialog; cancelling picks it.
 pub const DENY_CHOICE: usize = 0;
@@ -365,7 +366,7 @@ fn execute(
     match params.op {
         PackageOp::Install => manager.install(kind, &params.names),
         PackageOp::Update => manager.update(kind, &params.names),
-        PackageOp::Remove => manager.remove(kind, &params.names),
+        PackageOp::Remove => Services::new(paths.clone()).remove(&manager, kind, &params.names),
         PackageOp::Rollback => manager.rollback(kind, &params.names),
     }
 }

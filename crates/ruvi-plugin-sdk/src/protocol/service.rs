@@ -1,5 +1,5 @@
-//! A plugin's service: a program of its own that runs outside the sandbox and
-//! goes on after Ruvi closes (`service/start`).
+//! A plugin's service: a program of its own that goes on after Ruvi closes, in
+//! a sandbox of its own (`service/start`).
 
 use serde::{Deserialize, Serialize};
 
@@ -24,6 +24,4 @@ pub enum ServiceState {
     Started,
     /// It was already running.
     Running,
-    /// The user said no, so it isn't running.
-    Declined,
 }

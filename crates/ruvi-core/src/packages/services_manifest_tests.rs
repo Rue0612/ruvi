@@ -3,6 +3,7 @@
 use super::super::plugin_manifest::PluginManifestFile;
 use super::MAX_SERVICE_FILES;
 use super::tests::{PLUGIN, manifest};
+use crate::plugin_api::Capability;
 
 fn parse_err(text: &str) -> String {
     PluginManifestFile::parse(text, PLUGIN)
@@ -25,14 +26,34 @@ fn the_manifest_declares_one_service() {
 
 #[test]
 fn unknown_and_missing_service_fields_are_refused() {
-    let unknown = manifest().replace("[service]\n", "[service]\nshell = true\n");
-    assert!(parse_err(&unknown).contains("unknown field `shell`"));
-    let no_stop = manifest().replace("stop = [\"demo-daemon\", \"stop\"]\n", "");
-    assert!(parse_err(&no_stop).contains("missing field `stop`"));
-    let no_socket = manifest().replace("socket = \"daemon.sock\"\n", "");
-    assert!(parse_err(&no_socket).contains("missing field `socket`"));
-    let not_asked = manifest().replace("\"service\"", "\"ui\"");
-    assert!(parse_err(&not_asked).contains("permissions.request"));
+    // Ruvi ends a service and makes its sockets, so it names neither.
+    for (field, value) in [("shell", "true"), ("stop", "[]"), ("socket", "\"x\"")] {
+        let line = format!("[service]\n{field} = {value}\n");
+        let unknown = parse_err(&manifest().replace("[service]\n", &line));
+        let expected = format!("unknown field `{field}`");
+        assert!(unknown.contains(&expected), "{unknown}");
+    }
+    let no_command = manifest().replace("command = [\"demo-daemon\", \"run\"]\n", "");
+    assert!(parse_err(&no_command).contains("missing field `command`"));
+}
+
+#[test]
+fn a_service_asks_only_for_what_a_service_can_have() {
+    let with = |request: &str| {
+        let line = format!("[service]\nrequest = [\"exec\", \"{request}\"]\n");
+        manifest().replace("[service]\n", &line)
+    };
+    let file = PluginManifestFile::parse(&with("project-read"), PLUGIN).unwrap();
+    let request = file.service.unwrap().request;
+    assert_eq!(request, [Capability::Exec, Capability::ProjectRead]);
+    let refused = parse_err(&with("ui"));
+    assert!(refused.contains("service.request"), "{refused}");
+    assert!(refused.contains("`ui`"), "{refused}");
+    let refused = parse_err(&with("git-write"));
+    assert!(
+        refused.contains("`git-write` no longer exists"),
+        "{refused}"
+    );
 }
 
 /// Nothing outside the declared files can run or be written.
@@ -43,12 +64,8 @@ fn service_names_never_leave_their_directory() {
     ] {
         let command = manifest().replace("[\"demo-daemon\", \"run\"]", &format!("[\"{bad}\"]"));
         assert!(parse_err(&command).contains("service.command"), "{bad}");
-        let stop = manifest().replace("[\"demo-daemon\", \"stop\"]", &format!("[\"{bad}\"]"));
-        assert!(parse_err(&stop).contains("service.stop"), "{bad}");
     }
     for bad in ["../x", "/tmp/x", "a/b", ".x", "..", ""] {
-        let socket = manifest().replace("daemon.sock", bad);
-        assert!(parse_err(&socket).contains("service.socket"), "{bad}");
         let file = manifest().replace("files.demo-helper", &format!("files.\"{bad}\""));
         assert!(parse_err(&file).contains("service.files"), "{bad}");
         let asset = manifest().replace("demo-helper-asset", bad);

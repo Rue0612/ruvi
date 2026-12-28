@@ -102,13 +102,13 @@ if [ "$(uname -s)" = "Linux" ] && ! command -v bwrap >/dev/null 2>&1; then
   note_missing_tool "bwrap" "Install bubblewrap; without it the sandbox tests are skipped"
 fi
 if nvim --version 2>/dev/null | head -n 1 | grep -qxF "NVIM v$nvim_version"; then
-  RUVI_VIM_ORACLE=1 cargo test --workspace --locked
+  RUVI_VIM_ORACLE=1 ./scripts/only-standard-files.sh cargo test --workspace --locked
 else
   note_missing_tool \
     "nvim $nvim_version" \
     "Download it from https://github.com/neovim/neovim/releases/tag/v$nvim_version and add it to PATH"
   printf 'Running workspace tests without the Neovim oracle...\n'
-  cargo test --workspace --locked
+  ./scripts/only-standard-files.sh cargo test --workspace --locked
 fi
 
 step "ruvi-plugin-sdk tests (--all-features)"

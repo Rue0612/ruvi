@@ -21,7 +21,7 @@ fn saves_over_an_unchanged_file_and_creates_a_missing_one() {
         saved.mark(&mut buffer);
         assert_eq!(fs::read_to_string(path).unwrap(), "b\n");
         assert!(!buffer.is_dirty());
-        assert_eq!(buffer.file_identity(), io::file_identity(path).ok());
+        assert_eq!(buffer.file_identity(), io::file_identity(path));
     }
 }
 

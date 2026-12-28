@@ -3,8 +3,9 @@
 //! The host fills [`StatuslineSettings`] (style, icons, git branch) on the
 //! [`crate::editor::EditorState`], and every render snapshot carries a copy.
 
-use std::fs;
 use std::path::{Path, PathBuf};
+
+use crate::sandbox::read_small;
 
 /// How the per-window statusline is drawn.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -39,8 +40,10 @@ pub struct StatuslineSettings {
 /// commit when `HEAD` is detached.
 #[must_use]
 pub fn read_git_head(git_dir: &Path) -> Option<String> {
-    let head = fs::read_to_string(git_dir.join("HEAD")).ok()?;
-    let head = head.trim();
+    /// Longer than the longest name of a branch.
+    const MAX_BYTES: u64 = 8 * 1024;
+    let head = read_small(&git_dir.join("HEAD"), MAX_BYTES).ok()?;
+    let head = std::str::from_utf8(&head).ok()?.trim();
     if let Some(reference) = head.strip_prefix("ref:") {
         let reference = reference.trim();
         let name = reference.strip_prefix("refs/heads/").unwrap_or(reference);
@@ -91,6 +94,8 @@ pub fn guess_filetype(path: &Path) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use super::*;
 
     #[test]

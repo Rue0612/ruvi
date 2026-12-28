@@ -12,6 +12,7 @@ use ruvi_protocols::plugin::{
 use tempfile::{TempDir, tempdir};
 
 use super::PluginReviews;
+use crate::external_plugins::roots::Root;
 
 pub(super) const BASE: &str = "one\ntwo\n";
 pub(super) const MINE: &str = "one\ntwo\nmine\n";
@@ -64,7 +65,7 @@ impl Accepted {
             layout: ReviewLayout::SideBySide,
             changes,
         };
-        let roots = [self.dir.path().to_path_buf()];
+        let roots = [Root::at_real(self.dir.path().to_path_buf())];
         let ReviewId(id) = self
             .reviews
             .propose("agent", &params, &mut self.editor, &roots)

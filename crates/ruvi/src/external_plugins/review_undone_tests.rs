@@ -7,6 +7,7 @@ use ruvi_core::tx::{ChangeSet, Edit, Transaction, TxOrigin};
 use ruvi_protocols::plugin::{Position, ReviewFileChange, ReviewProposeParams, TextEdit};
 
 use super::*;
+use crate::external_plugins::roots::Root;
 
 const BEFORE: &str = "a\n";
 const AFTER: &str = "A\n";
@@ -49,7 +50,7 @@ impl Fixture {
                 edits: vec![edit],
             }],
         };
-        let review = reviews.propose("demo", &params, &mut editor, &[root]);
+        let review = reviews.propose("demo", &params, &mut editor, &[Root::at_real(root)]);
         let review = review.unwrap().review.0;
         reviews.store_mut().get_mut(review).unwrap().accept_hunk();
         reviews.finish(review, &mut editor).unwrap();

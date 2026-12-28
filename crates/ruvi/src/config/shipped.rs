@@ -12,7 +12,7 @@ use std::path::Path;
 
 use ruvi_core::sandbox::Unsandboxed;
 
-use super::RuviConfig;
+use super::{RuviConfig, ensure_secure_dir};
 
 /// The text of the shipped `config.toml` on Linux (where the plugin sandbox
 /// is available).
@@ -27,7 +27,7 @@ const SHIPPED_CONFIG_WINDOWS: &str = "\
 # Every option and its default: `:help options`. Plugins: `:help packages`.
 
 # Format of this file. Ruvi updates it when it migrates the file (`:help config_version`).
-config_version = 5
+config_version = 6
 
 # The home screen Ruvi shows when it starts without a file. On Windows, Ruvi
 # has no native plugin sandbox (run Ruvi under WSL for the Linux sandbox), so
@@ -52,7 +52,7 @@ const SHIPPED_CONFIG_OTHER: &str = "\
 # Every option and its default: `:help options`. Plugins: `:help packages`.
 
 # Format of this file. Ruvi updates it when it migrates the file (`:help config_version`).
-config_version = 5
+config_version = 6
 
 # The home screen Ruvi shows when it starts without a file. Ruvi has no plugin
 # sandbox on this system yet, so plugins stay off until you explicitly opt in
@@ -78,7 +78,7 @@ const OPTED_IN_CONFIG_WINDOWS: &str = "\
 # Every option and its default: `:help options`. Plugins: `:help packages`.
 
 # Format of this file. Ruvi updates it when it migrates the file (`:help config_version`).
-config_version = 5
+config_version = 6
 
 # The home screen Ruvi shows when it starts without a file. Set `home = \"\"`
 # to start on an empty buffer, or name another plugin that draws a home.
@@ -104,7 +104,7 @@ const OPTED_IN_CONFIG_OTHER: &str = "\
 # Every option and its default: `:help options`. Plugins: `:help packages`.
 
 # Format of this file. Ruvi updates it when it migrates the file (`:help config_version`).
-config_version = 5
+config_version = 6
 
 # The home screen Ruvi shows when it starts without a file. Set `home = \"\"`
 # to start on an empty buffer, or name another plugin that draws a home.
@@ -169,7 +169,7 @@ pub fn write_if_missing(path: &Path) -> io::Result<bool> {
 
 fn write_text_if_missing(path: &Path, text: &str) -> io::Result<bool> {
     if let Some(dir) = path.parent() {
-        fs::create_dir_all(dir)?;
+        ensure_secure_dir(dir)?;
     }
     let mut file = match OpenOptions::new().write(true).create_new(true).open(path) {
         Ok(file) => file,
@@ -190,7 +190,7 @@ fn write_text_if_missing(path: &Path, text: &str) -> io::Result<bool> {
 /// When the directory cannot be created or the file cannot be read or written.
 pub fn enable_unsandboxed_home(path: &Path, unsandboxed: Unsandboxed) -> io::Result<bool> {
     if let Some(dir) = path.parent() {
-        fs::create_dir_all(dir)?;
+        ensure_secure_dir(dir)?;
     }
     let opted_in = unsandboxed_home_config_text(unsandboxed);
     match fs::read_to_string(path) {

@@ -37,8 +37,9 @@ allow   = ["ui"]
 - `sites` — Sites it may reach on the internet, such as `["api.example.com"]`; none by default (`:help plugin-sites`)
 - `env` — Environment variables to pass; none of your API keys by default (`:help plugin-env`)
 - `allow_unsandboxed` — `true` lets it run where Ruvi has no sandbox, such as macOS and Windows. Without it, the plugin doesn't start there (`:help allow_unsandboxed`)
+- `[plugin.<name>.service]` — Lets the plugin's service run, with its own `allow` (`:help plugin-service`)
 - `[plugin.<name>.config.*]` — The plugin's own options
-- `[[plugin.<name>.projects]]` — Overrides for one folder: `path` (absolute or `~/...`), and its own `allow`, `sites`, `env` and `config`. The longest matching path wins
+- `[[plugin.<name>.projects]]` — Overrides for one folder: `path` (absolute or `~/...`), and its own `allow`, `sites`, `env`, `config` and `service`. The longest matching path wins. Write the real path: through a link, except on the way to your home folder, it only takes permissions away. A project you open through a link in such a folder keeps the limits of that folder, and a link in a plugin's own folder brings no permissions
 
 How they install:
 
@@ -56,11 +57,17 @@ Some plugins need helper programs, listed in their config. Ruvi installs and upd
 kind    = "driver"
 url     = "https://github.com/Rue0612/ruvi-harness-claude-driver"
 version = "0.1"
+sites   = ["api.example.com"]  # what the plugin's service reaches for it
 ```
 
 ### Services
 
-A plugin may bring one program that goes on after Ruvi closes, such as the daemon that runs AI agents. It runs outside the sandbox, as you, only if you put `service` in the plugin's `allow`.
+A plugin may bring one program that goes on after Ruvi closes, such as the daemon that runs AI agents. It runs in a sandbox of its own, and only if you give it a section:
+
+```toml
+[plugin.my-plugin.service]
+allow = ["project-read", "exec", "listen-local"]
+```
 
 Ruvi installs its files with the plugin, checked and locked the same way. `ruvi --sync` puts back one that is gone, and removing the plugin deletes them. More in `:help plugin-service`.
 

@@ -7,8 +7,8 @@ use std::thread::JoinHandle;
 
 use ropey::Rope;
 use ruvi_core::persistence::{
-    PersistenceError, RecoveryRecord, current_hostname, remove_recovery_copy, rope_sha256,
-    unix_now_secs, write_recovery_record,
+    PersistenceError, RecoveryRecord, RopeText, current_hostname, remove_recovery_copy,
+    rope_sha256, unix_now_secs, write_recovery_record,
 };
 
 use crate::AppEvent;
@@ -57,7 +57,7 @@ impl Job {
             timestamp_unix_secs: unix_now_secs(),
             base_sha256: snapshot.saved.as_ref().map(rope_sha256).unwrap_or_default(),
             modified: true,
-            content: snapshot.text.to_string(),
+            content: RopeText(snapshot.text),
             cursor_char: snapshot.cursor,
         };
         write_recovery_record(&snapshot.copy, &record)

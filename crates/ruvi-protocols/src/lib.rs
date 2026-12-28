@@ -14,10 +14,16 @@
 
 pub mod codec;
 pub mod dap;
+#[cfg(unix)]
+mod http_head;
 pub mod jsonrpc;
 pub mod lsp;
 pub mod plugin;
 pub mod plugin_host;
+#[cfg(target_os = "linux")]
+pub mod service_sandbox;
+#[cfg(target_os = "linux")]
+pub mod sign_in_port;
 pub mod site_filter;
 
 /// Returns the crate version string for `ruvi-protocols`.

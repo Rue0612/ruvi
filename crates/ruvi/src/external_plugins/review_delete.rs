@@ -4,21 +4,28 @@
 
 use std::fs;
 use std::path::{Component, Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use ruvi_core::editor::{BufferId, EditorState};
+use ruvi_core::git_internals::is_git_internal;
 use ruvi_core::io;
 use ruvi_core::review::{ReviewFile, ReviewSession};
+use ruvi_core::sandbox::metadata_without_links;
 use ruvi_protocols::jsonrpc::ResponseError;
 use ruvi_protocols::plugin::{PERMISSION_DENIED, ReviewFileChange};
 
 use super::super::host_ui::PluginUi;
 use super::super::invalid;
+use super::super::roots::{Root, lead};
 use super::apply::{name, refusal};
-use super::{PluginReviews, check_version, req_failed, resolve_checked_path, resolve_path, stale};
+use super::{PluginReviews, check_version, req_failed, resolve_checked_path, stale};
 use crate::features::file_tree::{OsTrashBackend, TrashBackend as _};
 
 /// Follows the name of a file with changes that are only in a buffer.
 const UNSAVED: &str = "has unsaved changes";
+
+/// How long Git may take for all the files of a review. The user waits.
+pub(super) const LIMIT: Duration = Duration::from_secs(10);
 
 /// How a file goes to the trash.
 #[derive(Clone, Copy, Debug)]
@@ -40,7 +47,7 @@ pub(super) fn prepare(
     idx: usize,
     change: &ReviewFileChange,
     editor: &EditorState,
-    roots: &[PathBuf],
+    roots: &[Root],
 ) -> Result<ReviewFile, ResponseError> {
     let plain = change.edits.is_empty() && change.buffer.is_none();
     let Some(raw) = change.path.as_deref().filter(|_| plain) else {
@@ -53,10 +60,12 @@ pub(super) fn prepare(
         let msg = format!("`{raw}` goes through a link or `..`: a review can't delete it");
         return Err(ResponseError::new(PERMISSION_DENIED, msg));
     }
-    if !fs::symlink_metadata(&path).is_ok_and(|meta| meta.is_file()) {
+    if !metadata_without_links(&path).is_ok_and(|meta| meta.is_file()) {
         return Err(invalid(format!("change {idx}: `{raw}` is not a file")));
     }
-    for id in open_at(editor, &path) {
+    // By the rules for a plugin's path: this can be asked again and again.
+    let leads = |own: &Path| Some(lead(&std::path::absolute(own).ok()?, roots)?.real);
+    for id in open_at(editor, &path, leads) {
         let Some(buf) = editor.buffer(id) else {
             continue;
         };
@@ -65,43 +74,54 @@ pub(super) fn prepare(
         }
         check_version(id, buf, change.version)?;
     }
-    let on_disk = io::load_file(&path).map_err(req_failed)?;
+    let on_disk = io::load_real_file(&path).map_err(|err| req_failed(err.for_plugin()))?;
     Ok(ReviewFile::deletion_of(path, &on_disk))
 }
 
 /// Whether `raw`, which leads to `resolved`, has no link under its root. What
 /// a link leads to is not what the plugin named.
-fn names_directly(raw: &str, resolved: &Path, roots: &[PathBuf]) -> bool {
+fn names_directly(raw: &str, resolved: &Path, roots: &[Root]) -> bool {
     let Some(first) = roots.first() else {
         return false;
     };
-    let named = first.join(raw);
+    let named = first.real().join(raw);
     roots.iter().any(|root| {
-        let real = fs::canonicalize(root).unwrap_or_else(|_| resolve_path(root));
-        let inside = named
-            .strip_prefix(root)
-            .or_else(|_| named.strip_prefix(&real));
-        inside.is_ok_and(|inside| {
+        root.strip(&named).is_some_and(|inside| {
             let mut parts = inside.components();
-            parts.all(|part| matches!(part, Component::Normal(_))) && real.join(inside) == resolved
+            parts.all(|part| matches!(part, Component::Normal(_)))
+                && root.real().join(inside) == resolved
         })
     })
 }
 
-/// The buffers that hold the file at `path`, a path without links.
-fn open_at(editor: &EditorState, path: &Path) -> Vec<BufferId> {
+/// The buffers that hold the file at `path`, a path without links, or whose
+/// own path `leads` there now.
+fn open_at(
+    editor: &EditorState,
+    path: &Path,
+    leads: impl Fn(&Path) -> Option<PathBuf>,
+) -> Vec<BufferId> {
     let is_it = |id: &BufferId| {
-        let own = editor.buffer(*id).and_then(|buf| buf.path());
-        own.is_some_and(|own| own == path || fs::canonicalize(own).is_ok_and(|own| own == path))
+        editor.buffer(*id).is_some_and(|buf| {
+            let named = |own: &PathBuf| own == path || leads(own).as_deref() == Some(path);
+            buf.holds_file(path) || buf.path().is_some_and(named)
+        })
     };
     editor.buffer_ids().filter(is_it).collect()
 }
 
+/// Where `path` leads, for when the user finishes the review.
+fn resolved(path: &Path) -> Option<PathBuf> {
+    fs::canonicalize(path).ok()
+}
+
 /// Why file `index` of `session`, whose deletion was accepted, has to stay.
+/// Git is not waited for after `deadline`.
 pub(super) fn blocked(
     session: &ReviewSession,
     index: usize,
     editor: &EditorState,
+    deadline: Instant,
 ) -> Option<String> {
     let file = &session.files[index];
     if !file.is_going() {
@@ -112,8 +132,12 @@ pub(super) fn blocked(
             .buffer(*id)
             .is_some_and(ruvi_core::buffer::Buffer::is_dirty)
     };
-    if open_at(editor, &file.path).iter().any(unsaved) {
+    if open_at(editor, &file.path, resolved).iter().any(unsaved) {
         return Some(UNSAVED.to_owned());
+    }
+    // Checked when it was proposed, but its folder can be another one now.
+    if is_git_internal(&file.path) {
+        return Some("belongs to Git: a review can't change it".to_owned());
     }
     // Two names of one file, as when only their case differs and the disk
     // ignores it: deleting one would delete the other's text.
@@ -125,7 +149,9 @@ pub(super) fn blocked(
     if let Some((_, twin)) = twin {
         return Some(format!("is the same file as {}", name(session, &twin.path)));
     }
-    let held = file.deletion.map(|deletion| deletion.check(&file.path));
+    let held = file
+        .deletion
+        .map(|deletion| deletion.check(&file.path, deadline));
     held?.err().map(|why| why.to_string())
 }
 
@@ -143,13 +169,14 @@ pub(super) fn trash_accepted(
     trashed: &mut Vec<PathBuf>,
 ) -> Result<(), ResponseError> {
     let mut gone = Vec::new();
+    let deadline = Instant::now() + LIMIT;
     for index in 0..session.files.len() {
         if !session.files[index].is_going() {
             continue;
         }
         let path = session.files[index].path.clone();
-        let open = open_at(editor, &path);
-        let failed = blocked(session, index, editor).or_else(|| {
+        let open = open_at(editor, &path, resolved);
+        let failed = blocked(session, index, editor, deadline).or_else(|| {
             let why = trash(&path).err()?;
             Some(format!("can't go to the trash ({why})"))
         });
