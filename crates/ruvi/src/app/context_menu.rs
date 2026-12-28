@@ -6,7 +6,7 @@ use std::cell::Cell;
 use ruvi_core::editor::TabId;
 use ruvi_core::overlays::{ContextMenu, MenuGroup, MenuInput, MenuItem, MenuOutcome};
 use ruvi_modal::KeySequence;
-use ruvi_tui::ui::{context_menu_item_at, draw_context_menu};
+use ruvi_tui::ui::{context_menu_area, context_menu_item_at, draw_context_menu};
 
 use crate::external_plugins::{MenuRun, Offer};
 use crate::plugin::{HostRequest, LoadOn, Plugin, PluginContext, PluginSpec};
@@ -76,15 +76,36 @@ pub(crate) struct EditorMenu {
     chosen: Option<(TabId, MenuRun)>,
     /// Keys so far of an item whose key is longer than one.
     pending: String,
-    /// The screen's size at the last draw, which places the menu.
-    screen: Cell<(u16, u16)>,
+    /// The screen's size at the last draw or open, which places the menu.
+    screen: Cell<Option<(u16, u16)>>,
+    /// Set during render if the viewport shrank below the minimum menu size.
+    dismissed: Cell<bool>,
 }
 
 impl EditorMenu {
     fn open(&mut self, target: Target, groups: Vec<MenuGroup>, at: (u16, u16)) {
         self.target = target;
         self.pending.clear();
-        self.menu = Some(ContextMenu::new(groups, at));
+        self.dismissed.set(false);
+        let menu = ContextMenu::new(groups, at);
+        let fits = self
+            .screen
+            .get()
+            .is_none_or(|(cols, rows)| context_menu_area(&menu, cols, rows).is_some());
+        self.menu = fits.then_some(menu);
+    }
+
+    fn sync_viewport(&mut self, screen: (u16, u16)) {
+        self.screen.set(Some(screen));
+        if self.dismissed.get()
+            || self
+                .menu
+                .as_ref()
+                .is_some_and(|menu| context_menu_area(menu, screen.0, screen.1).is_none())
+        {
+            self.menu = None;
+            self.dismissed.set(false);
+        }
     }
 
     /// Opens the menu of a chat or a map.
@@ -161,24 +182,38 @@ impl Plugin for EditorMenu {
     }
 
     fn has_focus(&self) -> bool {
-        self.menu.is_some()
+        !self.dismissed.get()
+            && self.menu.as_ref().is_some_and(|menu| {
+                self.screen
+                    .get()
+                    .is_none_or(|(cols, rows)| context_menu_area(menu, cols, rows).is_some())
+            })
     }
 
     fn handle_key(&mut self, key: KeyPress, cx: &mut PluginContext<'_>) {
+        self.sync_viewport(cx.term_size);
+        if self.menu.is_none() {
+            return;
+        }
         if let Some(input) = self.read(key) {
             self.input(&input, cx);
         }
     }
 
     fn handle_mouse(&mut self, mouse: MouseEvent, cx: &mut PluginContext<'_>) -> bool {
+        self.sync_viewport(cx.term_size);
         let at = (mouse.row, mouse.column);
         match mouse.kind {
             MouseKind::Down(MouseButton::Left) => {
+                if self.menu.is_none() {
+                    return false;
+                }
+                let screen = self.screen.get().unwrap_or(cx.term_size);
                 // A click beside the menu only leaves it.
                 let input = self
                     .menu
                     .as_ref()
-                    .and_then(|menu| context_menu_item_at(menu, self.screen.get(), at))
+                    .and_then(|menu| context_menu_item_at(menu, screen, at))
                     .map_or(MenuInput::Cancel, MenuInput::Click);
                 self.input(&input, cx);
                 true
@@ -193,9 +228,17 @@ impl Plugin for EditorMenu {
     }
 
     fn render(&self, grid: &mut CellGrid, theme: &UiTheme) {
-        self.screen.set((grid.width(), grid.height()));
+        let size = (grid.width(), grid.height());
+        self.screen.set(Some(size));
+        if self.dismissed.get() {
+            return;
+        }
         if let Some(menu) = &self.menu {
-            draw_context_menu(grid, theme, menu);
+            if context_menu_area(menu, size.0, size.1).is_some() {
+                draw_context_menu(grid, theme, menu);
+            } else {
+                self.dismissed.set(true);
+            }
         }
     }
 }
@@ -237,6 +280,8 @@ pub(crate) fn run(
     let Some(plugin) = services.plugins.get_mut::<EditorMenu>() else {
         return Ok(None);
     };
+    let screen = (grid.width(), grid.height());
+    plugin.sync_viewport(screen);
     let asked = plugin.asked.take();
     let chosen = plugin.chosen.take();
     if let Some((tab, run)) = chosen
@@ -386,5 +431,30 @@ mod tests {
         assert_eq!(typed(&mut menu, 'j'), Some(MenuInput::Down));
         assert_eq!(typed(&mut menu, 'k'), Some(MenuInput::Up));
         assert_eq!(typed(&mut menu, 'K'), Some(MenuInput::Key("K".to_owned())));
+    }
+
+    #[test]
+    fn degenerate_viewport_declines_and_clears_focus() {
+        let mut menu = EditorMenu::default();
+        let theme = UiTheme::default();
+
+        // Refuses to open on a sub-minimum viewport.
+        menu.sync_viewport((4, 10));
+        menu.open(Target::Text, groups(CODE), (0, 0));
+        assert!(!menu.has_focus());
+
+        // Opens normally on a usable viewport, then clears focus when shrunk.
+        menu.sync_viewport((80, 24));
+        menu.open(Target::Text, groups(CODE), (0, 0));
+        assert!(menu.has_focus());
+
+        let mut tiny = CellGrid::new(5, 10);
+        menu.render(&mut tiny, &theme);
+        assert!(!menu.has_focus());
+
+        // Stays dismissed even if the terminal later grows back.
+        let mut normal = CellGrid::new(80, 24);
+        menu.render(&mut normal, &theme);
+        assert!(!menu.has_focus());
     }
 }

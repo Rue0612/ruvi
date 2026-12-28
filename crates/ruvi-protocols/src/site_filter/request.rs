@@ -5,10 +5,9 @@ use std::io::Read;
 
 use ruvi_core::site::Site;
 
-/// Largest request head read before giving up.
-pub(super) const MAX_HEAD_LEN: usize = 8 * 1024;
+use crate::http_head::{HEAD_END, MAX_HEAD_LEN, find_end, parse_header};
+
 const CHUNK_LEN: usize = 1024;
-const HEAD_END: &[u8] = b"\r\n\r\n";
 /// Only HTTPS goes through: the target must end in this.
 const HTTPS_SUFFIX: &str = ":443";
 
@@ -29,19 +28,21 @@ pub(super) struct Connect {
     pub early: Vec<u8>,
 }
 
-/// Reads one request and checks it against the `allowed` sites.
+/// Reads one request and checks it against the sites `allowed` once it is
+/// whole: a client may take long to send it.
 pub(super) fn read_connect(
     from: &mut impl Read,
-    allowed: &BTreeSet<Site>,
+    allowed: impl FnOnce() -> BTreeSet<Site>,
 ) -> Result<Connect, Refusal> {
     let (head, early) = read_head(from)?;
+    let allowed = &allowed();
     let head = std::str::from_utf8(&head).map_err(|_| Refusal::Malformed)?;
     let mut lines = head.split("\r\n");
     let target = parse_request_line(lines.next().unwrap_or_default())?;
     let site = allowed_site(target, allowed)?;
     let mut named = false;
     for line in lines {
-        let (name, value) = parse_header(line)?;
+        let (name, value) = parse_header(line).ok_or(Refusal::Malformed)?;
         if name.eq_ignore_ascii_case("host") {
             // A second or different `Host` is how parsers are made to disagree.
             if named || allowed_site(value, allowed).as_ref() != Ok(&site) {
@@ -58,7 +59,7 @@ fn read_head(from: &mut impl Read) -> Result<(Vec<u8>, Vec<u8>), Refusal> {
     let mut read = Vec::new();
     let mut chunk = [0; CHUNK_LEN];
     loop {
-        if let Some(end) = read.windows(HEAD_END.len()).position(|w| w == HEAD_END) {
+        if let Some(end) = find_end(&read) {
             if end > MAX_HEAD_LEN {
                 return Err(Refusal::Malformed);
             }
@@ -85,14 +86,6 @@ fn parse_request_line(line: &str) -> Result<&str, Refusal> {
         }
         _ => Err(Refusal::Malformed),
     }
-}
-
-fn parse_header(line: &str) -> Result<(&str, &str), Refusal> {
-    if line.starts_with([' ', '\t']) || line.contains(['\r', '\n', '\0']) {
-        return Err(Refusal::Malformed);
-    }
-    let (name, value) = line.split_once(':').ok_or(Refusal::Malformed)?;
-    Ok((name, value.trim()))
 }
 
 /// The site of `name:443`, when the user allowed it.

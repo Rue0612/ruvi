@@ -144,3 +144,57 @@ fn path_resolves_against_root() {
         .unwrap();
     assert_eq!(index.path(idx), Some(dir.path().join("src/lib.rs")));
 }
+
+/// Why: a project can hold rules that never end, such as a pipe or a link to
+/// a device. The scan would wait for ever, or fill the memory.
+#[cfg(target_os = "linux")]
+#[test]
+fn rules_that_never_end_do_not_hold_the_scan() {
+    for (rules, listed) in [
+        (".gitignore", &["a.rs", "sub/b.rs"][..]),
+        (".ignore", &["a.rs", "sub/b.rs"]),
+        (".git/info/exclude", &["a.rs", "sub/b.rs"]),
+        ("sub/.gitignore", &["a.rs"]),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        for folder in ["sub", ".git/info"] {
+            fs::create_dir_all(dir.path().join(folder)).unwrap();
+        }
+        for file in ["a.rs", "sub/b.rs"] {
+            fs::write(dir.path().join(file), "x").unwrap();
+        }
+        let made = std::process::Command::new("mkfifo")
+            .arg(dir.path().join(rules))
+            .status();
+        assert!(made.unwrap().success());
+        let (done, result) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            for root in [dir.path().to_path_buf(), dir.path().join("sub")] {
+                // The test may be over.
+                let _ = done.send(FileIndex::scan(&root, false).files);
+            }
+        });
+        let next = || {
+            let limit = std::time::Duration::from_secs(10);
+            result
+                .recv_timeout(limit)
+                .unwrap_or_else(|_| panic!("held by {rules}"))
+        };
+        assert_eq!(next(), listed, "{rules}");
+        assert_eq!(next(), ["b.rs"], "{rules}, from the folder inside");
+    }
+}
+
+/// Why: some people turn rules off with a link to `/dev/null`, and a folder
+/// can have any name.
+#[cfg(unix)]
+#[test]
+fn rules_that_say_nothing_hide_nothing() {
+    let dir = project();
+    let root = dir.path();
+    std::os::unix::fs::symlink("/dev/null", root.join("src/.gitignore")).unwrap();
+    fs::create_dir(root.join("src/deep/.ignore")).unwrap();
+    fs::create_dir(root.join(".ignore")).unwrap();
+    let listed = ["README.md", "src/deep/mod.rs", "src/lib.rs", "src/main.rs"];
+    assert_eq!(FileIndex::scan(root, false).files, listed);
+}

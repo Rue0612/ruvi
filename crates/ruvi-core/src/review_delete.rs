@@ -5,6 +5,7 @@
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
+use std::time::Instant;
 
 use thiserror::Error;
 
@@ -13,6 +14,7 @@ use crate::buffer::Buffer;
 use crate::diff::{DiffHunk, DiffHunkKind};
 use crate::disk_stamp::DiskStamp;
 use crate::git_ignored::is_ignored;
+use crate::no_links;
 
 /// The deletion of a file, as it was when it was proposed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -46,15 +48,18 @@ pub enum DeletionError {
 
 impl Deletion {
     /// Checks that `path`, which had no links in it, still holds what the
-    /// review showed, and that Git doesn't ignore it.
+    /// review showed, and that Git doesn't ignore it. Git is not waited for
+    /// after `deadline`.
     ///
     /// # Errors
     /// Why the file has to stay.
-    pub fn check(&self, path: &Path) -> Result<(), DeletionError> {
+    pub fn check(&self, path: &Path, deadline: Instant) -> Result<(), DeletionError> {
         if !self.whole {
             return Err(DeletionError::Partial);
         }
-        if path.ancestors().any(Path::is_symlink) {
+        // Git can take a while, so the file itself is looked at after it.
+        let ignored = is_ignored(path, deadline);
+        if no_links::has_links(path) {
             return Err(DeletionError::Linked);
         }
         match fs::symlink_metadata(path) {
@@ -62,10 +67,10 @@ impl Deletion {
             Ok(meta) if !meta.is_file() => return Err(DeletionError::NotAFile),
             _ => {}
         }
-        if self.held == DiskStamp::Unknown || DiskStamp::read(path) != self.held {
+        if self.held == DiskStamp::Unknown || !self.held.is_at(path) {
             return Err(DeletionError::Changed);
         }
-        match is_ignored(path) {
+        match ignored {
             Some(false) => Ok(()),
             Some(true) => Err(DeletionError::Ignored),
             None => Err(DeletionError::UnknownToGit),

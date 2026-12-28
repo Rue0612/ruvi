@@ -31,8 +31,8 @@ use std::time::Duration;
 use ruvi_core::packages::services::service_dir;
 use ruvi_core::plugin_api::Capability;
 use ruvi_core::sandbox::{
-    BUBBLEWRAP_PROGRAM, NETWORK_MIN_LANDLOCK_ABI, PluginSandbox, ReportLine, SANDBOX_EXEC_FLAG,
-    SandboxLauncher, SandboxReport, find_program,
+    BUBBLEWRAP_PROGRAM, NETWORK_MIN_LANDLOCK_ABI, OwnFiles, PluginSandbox, ProjectRoot, ReportLine,
+    SANDBOX_EXEC_FLAG, SandboxLauncher, SandboxReport, find_program,
 };
 
 #[path = "sandbox_exec/world.rs"]
@@ -117,7 +117,7 @@ fn bubblewrap() -> Option<PathBuf> {
         std::env::var_os("PATH").as_deref(),
     );
     assert!(
-        found.is_some() || std::env::var_os("GITHUB_ACTIONS").is_none(),
+        found.is_some() || !needs::require_all(),
         "the CI must install bubblewrap"
     );
     found
@@ -158,10 +158,7 @@ fn landlock_abi() -> Option<u32> {
     if abi > 0 {
         return Some(abi);
     }
-    assert!(
-        std::env::var_os("GITHUB_ACTIONS").is_none(),
-        "the CI kernel must have Landlock"
-    );
+    assert!(!needs::require_all(), "the CI kernel must have Landlock");
     eprintln!("skipped: this kernel has no Landlock");
     None
 }
@@ -453,7 +450,7 @@ fn run_sh_plugin(launcher: SandboxLauncher) -> String {
             command: vec!["sh".into(), "run.sh".into(), secret],
             cwd: source,
             data_dir: w.data.clone(),
-            root: Some(w.project.clone()),
+            root: Some(ProjectRoot::new(&w.project)),
             // A shell plugin runs `sed`, `tr` and `head`.
             granted: vec![Capability::Exec],
             sandbox: Some(launcher),
