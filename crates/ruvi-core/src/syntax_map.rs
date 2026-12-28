@@ -15,7 +15,7 @@ use ropey::Rope;
 
 use crate::buffer::{Buffer, SyntaxEdits};
 use crate::coords::BufferRow;
-use crate::editor::BufferId;
+use crate::editor::{BufferId, IndentWidths};
 use crate::highlight::{HighlightGroup, RowHighlights};
 use crate::treesitter::{FoldRange, GrammarRegistry, Syntax, SyntaxError};
 
@@ -268,6 +268,22 @@ impl SyntaxMap {
         None
     }
 
+    /// [`Syntax::indent_columns`] for row `row` of buffer `id`.
+    #[must_use]
+    pub fn indent_columns(
+        &self,
+        id: BufferId,
+        rope: &Rope,
+        row: usize,
+        widths: IndentWidths,
+    ) -> Option<usize> {
+        self.entries
+            .get(&id)?
+            .syntax
+            .as_ref()?
+            .indent_columns(rope, row, widths)
+    }
+
     /// Grammar name attached to buffer `id`, if any.
     #[must_use]
     pub fn language(&self, id: BufferId) -> Option<&str> {
@@ -305,7 +321,7 @@ fn new_entry(registry: &GrammarRegistry, path: Option<PathBuf>, filetype: Option
         .and_then(|name| match registry.load(&name) {
             Ok(config) => Some(config),
             Err(err) => {
-                tracing::warn!("syntax highlighting off: {err}");
+                log::warn!("syntax highlighting off: {err}");
                 None
             }
         })

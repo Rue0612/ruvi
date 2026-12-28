@@ -52,6 +52,16 @@ A character that draws nothing, or reorders the text around it, shows its code i
 - Emoji stay whole: `👨‍👩‍👧`, `❤️`, `1️⃣`.
 - Accents and right-to-left letters show as usual. Only the characters that change the direction, or join letters, show their code.
 
+## Indentation (`syntax_indent = true`, the default)
+
+With a grammar that has `indents.scm` (see `:help treesitter`), a new line is indented by the code around it, as nvim-treesitter does it:
+
+- `o`, `O`, `<CR>` and `cc` start the line at the right level.
+- Typing `}`, `)` or `]` as the first character of a line moves it back. Each language adds its own: `else` in Lua and Python, `end` in Lua, `:` in Python.
+- A line left with only its indent is emptied when you leave Insert mode.
+
+Without such a grammar, or with `syntax_indent = false`, a new line copies the indent of the line it came from.
+
 ## Auto Pairs (`autopairs = true`, the default)
 
 Works like nvim-autopairs, in Insert mode:

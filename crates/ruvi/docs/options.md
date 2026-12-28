@@ -18,7 +18,7 @@ Every key, with its type, default and use. Keys in a `[table]` are written `tabl
 - `confirm` — Bool, `true`. Ask what to do when quitting, or `:e` with no file, would lose unsaved changes; `false` makes them fail (`E37`). Closing one file always asks (`:help confirm`)
 - `autoread` — Bool, `true`. Reload files changed on disk when they have no unsaved changes
 - `updatetime` — Integer ms, `250`. Idle time before plugins get `CursorHold`
-- `timeoutlen` — Integer ms, `300`. Wait for the next key of a mapping, and before key hints show
+- `timeoutlen` — Integer ms, `300`. Wait for the next key of a mapping. Key hints show at once
 - `question_delay` — Integer ms, `500`. A question that opens by itself (from a plugin, a package change, a language server or a recovery copy) waits until you stopped typing for this long, and takes its first key or click only after the same time. `0` turns both off
 - `theme` — String, `"catppuccin-mocha"`. Theme name (`:help theme`). Built-in themes are `"catppuccin-mocha"` and `"high-contrast"`. Setting the `NO_COLOR` environment variable to a non-empty value suppresses all ANSI color codes while keeping bold, underline, undercurl, and reverse-video modifiers
 - `transparent_background` — Bool, `true`. Use the terminal's background
@@ -76,6 +76,7 @@ Every key, with its type, default and use. Keys in a `[table]` are written `tabl
 - `yank_highlight` — Integer ms, `150`. Flash yanked text; `0` turns it off
 - `autopairs` — Bool, `true`. Close brackets and quotes (`:help autopairs`)
 - `guess_indent` — Bool, `true`. Detect the indent when a file opens
+- `syntax_indent` — Bool, `true`. Indent new lines by the grammar's syntax tree
 - `which_key` — Bool, `true`. Key hints panel (`:help which-key`)
 - `file_tree` — Bool, `true`. The `\` file tree
 - `tray_icon` — Bool, `true`. An icon in the system's tray while the services of plugins run (`:help tray-icon`). Linux only
@@ -97,6 +98,7 @@ Every key, with its type, default and use. Keys in a `[table]` are written `tabl
 - `completion.max_items` — Integer, `10`. Rows shown at once
 - `completion.min_chars` — Integer, `1`. Letters typed before it opens (`0` counts as `1`); `.`, `::`, `->` and `<C-space>` always open it
 - `lsp` — Bool, `true`. Use language servers (`:help lsp`)
+- `inlay_hints` — Bool, `false`. Types and parameter names inside lines (`:help lsp`)
 - `lsp_progress.enabled` — Bool, `true`. Window with what a server or a package install is doing
 - `lsp_progress.linger_ms` — Integer, `3000`. How long finished work stays
 - `statuscolumn.marks` — Bool, `true`. Show marks in the sign column
