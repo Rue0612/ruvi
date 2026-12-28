@@ -70,7 +70,23 @@ The bar says which file and change, whether it is accepted, rejected or pending,
 
 ### 7. Finish
 
-After the last answer, or on `review.finish`, Ruvi may ask a question before it writes. **This question is being changed by [#419](https://github.com/Rue0612/ruvi/pull/419), so its picture comes after that merges.** Then the review's tabs close, and the chat keeps what happened:
+After the last answer, or on `review.finish`, Ruvi may ask a question before it writes. In a project on GitHub it offers a pull request, and shows all that would leave the computer: where it goes, the branch, every file, what stays out, and the title last, because others may have written it. It starts on `Keep reviewing`.
+
+![The question at the end](https://raw.githubusercontent.com/Rue0612/ruvi-media/d206ef2a09436e9a9a9d455e6a4c466b9d8c72e1/ruvi/review-to-pull-request/1-question.png)
+
+Sent, a message names the branch, and your files are as they were:
+
+![After sending](https://raw.githubusercontent.com/Rue0612/ruvi-media/d206ef2a09436e9a9a9d455e6a4c466b9d8c72e1/ruvi/review-to-pull-request/2-sent.png)
+
+If it can't be sent, nothing is, and the review stays open with the reason:
+
+![The review stays open](https://raw.githubusercontent.com/Rue0612/ruvi-media/d206ef2a09436e9a9a9d455e6a4c466b9d8c72e1/ruvi/review-to-pull-request/3-refused.png)
+
+A later review from the same chat goes to the same pull request, and the question says so:
+
+![The question of a second review](https://raw.githubusercontent.com/Rue0612/ruvi-media/d206ef2a09436e9a9a9d455e6a4c466b9d8c72e1/ruvi/review-to-pull-request/4-same.png)
+
+Then the review's tabs close, and the chat keeps what happened:
 
 ![Ended review](https://raw.githubusercontent.com/Rue0612/ruvi-media/211c7876df01317f6045c2a3e5c8916aed5a1846/ruvi/screens-review/11-ended.png)
 
@@ -112,7 +128,7 @@ Names are for `[keymaps]`; `:help keymaps` lists the keys in effect.
 
 The mouse selects a box, filters, and drags the map.
 
-Options (`:help options`): `textwidth`, `default_minimap`, `max_minimaps`, `map_smooth_scroll`, `map_smooth_scroll_duration`, `question_delay`. The harness has `explain_reviews`.
+Options (`:help options`): `textwidth`, `default_minimap`, `max_minimaps`, `map_smooth_scroll`, `map_smooth_scroll_duration`, `question_delay`, `review_pull_request`. The harness has `explain_reviews`.
 
 ## Colors
 
@@ -159,6 +175,7 @@ Options (`:help options`): `textwidth`, `default_minimap`, `max_minimaps`, `map_
 | Never overwrite a changed file; never change Git's files | [0039](../decisions/0039-a-review-never-overwrites-a-changed-file.md), [0040](../decisions/0040-a-review-never-changes-git-files.md) |
 | Open behind; follow your files | [0047](../decisions/0047-reviews-open-behind.md), [0050](../decisions/0050-an-open-review-follows-your-files.md) |
 | Save open files too | [0063](../decisions/0063-a-review-saves-open-files-too.md) |
+| Accepted code can go to a pull request, and only there | [0086](../decisions/0086-an-accepted-review-becomes-a-pull-request.md) |
 | Deleted files | [0029](../decisions/0029-review-file-deletion.md) |
 | The agent explains the review | [harness 0068](https://github.com/Rue0612/ruvi-harness/blob/main/docs/decisions/0068-the-agent-explains-its-review.md) |
 
