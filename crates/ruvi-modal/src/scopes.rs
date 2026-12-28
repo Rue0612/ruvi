@@ -9,6 +9,8 @@ use ruvi_core::editor::{BufferId, FloatId};
 
 use crate::actions::{Action, ModalError, Mode};
 
+mod entries;
+
 /// Modifier keys held during a [`KeyPress`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct KeyModifiers {
@@ -59,7 +61,7 @@ impl KeyModifiers {
     }
 }
 
-/// Logical key identity decoupled from terminal backend crates such as `crossterm`.
+/// Logical key identity decoupled from terminal backend crates such as `termina`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum KeyCode {
     /// Printable Unicode scalar character (including `' '` for space).
@@ -842,28 +844,6 @@ impl KeymapRegistry {
                 description: desc.clone(),
             })
             .collect()
-    }
-
-    /// Returns all entries across all scopes for picker introspection (`<leader>sk`).
-    #[must_use]
-    pub fn all_entries(&self) -> Vec<(KeyScope, KeymapEntry)> {
-        let mut out = Vec::new();
-        for (scope, map) in &self.bindings {
-            for (seq, (action, desc)) in map {
-                if *action == Action::NoOp {
-                    continue;
-                }
-                out.push((
-                    scope.clone(),
-                    KeymapEntry {
-                        sequence: seq.clone(),
-                        action: action.clone(),
-                        description: desc.clone(),
-                    },
-                ));
-            }
-        }
-        out
     }
 
     /// Resolves `seq` across `scopes_in_order` (expected highest precedence first).

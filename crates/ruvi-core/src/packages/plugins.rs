@@ -23,6 +23,8 @@ use semver::{Version, VersionReq};
 use serde::{Deserialize, Serialize};
 
 use super::git::git;
+use super::plugin_manifest::{MANIFEST_NAME, PluginManifestFile};
+use super::services::{self, InstalledService};
 use super::{GitSource, PackageError, store};
 use crate::plugin_api::Capability;
 use crate::plugin_env::valid_env_name;
@@ -30,7 +32,7 @@ use crate::site::Site;
 
 #[path = "plugin_config.rs"]
 mod project_config;
-pub use project_config::{PluginProjectOverride, ResolvedPluginSpec};
+pub use project_config::{PluginProjectOverride, ResolvedPluginSpec, ServiceTable};
 #[path = "plugin_release.rs"]
 pub mod release;
 pub use release::{InstalledBinary, ReleaseTag};
@@ -77,6 +79,11 @@ pub struct PluginSpec {
     /// (`:help plugin-env`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub env: Vec<String>,
+    /// Lets the plugin's service run, with what it is given
+    /// (`[plugin.<name>.service]`, `:help plugin-service`). Without it the
+    /// service never starts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub service: Option<ServiceSpec>,
     /// Lets the plugin run where Ruvi cannot sandbox it: macOS, native
     /// Windows, and Linux with neither Landlock nor bubblewrap. It does not
     /// start there without this. `false` by default (decision 0006, `:help
@@ -91,6 +98,27 @@ pub struct PluginSpec {
     /// (`[[plugin.<name>.projects]]`, decision 0013).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub projects: Vec<PluginProjectOverride>,
+}
+
+/// `[plugin.<name>.service]`: what the user gives the plugin's service. It is
+/// apart from what the plugin itself gets: neither has the other's.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct ServiceSpec {
+    /// Capabilities the service gets, among
+    /// [`services::SERVICE_CAPABILITIES`] and only those that its
+    /// `ruvi-plugin.toml` requests.
+    #[serde(default)]
+    pub allow: Vec<Capability>,
+}
+
+impl ServiceSpec {
+    fn validate(&self, plugin: &str, table: &str) -> Result<(), PackageError> {
+        services::check_capabilities(&self.allow).map_err(|e| PackageError::Plugin {
+            name: plugin.to_owned(),
+            message: format!("{table}.allow: {e}"),
+        })
+    }
 }
 
 /// What an installed plugin records about itself.
@@ -111,6 +139,9 @@ pub struct PluginManifest {
     /// ships one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub binary: Option<InstalledBinary>,
+    /// The files of its service downloaded from the release, if it has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub service: Option<InstalledService>,
 }
 
 /// The release and commit a [`PluginSpec`] resolved to.
@@ -155,6 +186,9 @@ impl PluginSpec {
             return Err(bad(&format!(
                 "env: `{name}` is not a variable name (ASCII letters, digits and `_`, not starting with a digit)"
             )));
+        }
+        if let Some(service) = &self.service {
+            service.validate(&self.name, "service")?;
         }
         for project in &self.projects {
             project.validate(&self.name)?;
@@ -366,7 +400,8 @@ pub fn source_dir(root: &Path, name: &str) -> PathBuf {
 
 /// Fetches the commit `resolved` for `spec` into a staging directory, adds
 /// the release executable for this platform when the plugin ships one, and
-/// swaps the result into `<root>/<name>`. Runs no code from the plugin.
+/// swaps the result into `<root>/<name>`. The files of its service go in
+/// place just before ([`services`]). Runs no code from the plugin.
 ///
 /// `locked` is the plugin's `packages.lock` entry: its hash for this
 /// platform, when it pins the same commit, is the one the download must have.
@@ -391,7 +426,7 @@ pub fn install_plugin(
 
 /// [`install_plugin`] with the release download base given (tests use a
 /// local directory).
-fn install_plugin_from(
+pub(super) fn install_plugin_from(
     root: &Path,
     spec: &PluginSpec,
     resolved: &Resolved,
@@ -412,14 +447,22 @@ fn install_plugin_from(
         tag: None,
     }
     .fetch(&source)?;
-    let binary = release::fetch_binary(
-        spec,
-        resolved,
-        locked,
-        release_base,
-        &source,
-        staging.path(),
-    )?;
+    // A plugin without the file is installed as is: Ruvi reports it when it
+    // loads plugins.
+    let (mut binary, mut service) = (None, None);
+    if source.join(MANIFEST_NAME).exists() {
+        let file = PluginManifestFile::load(&source, &spec.name)?;
+        binary = release::fetch_binary(
+            spec,
+            &file,
+            resolved,
+            locked,
+            release_base,
+            &source,
+            staging.path(),
+        )?;
+        service = services::install(root, spec, &file, resolved, locked, release_base)?;
+    }
     let manifest = PluginManifest {
         format: PLUGIN_FORMAT,
         name: spec.name.clone(),
@@ -427,6 +470,7 @@ fn install_plugin_from(
         rev: resolved.rev.clone(),
         version: resolved.version.clone(),
         binary,
+        service,
     };
     let text = toml::to_string(&manifest).map_err(|e| PackageError::Install {
         name: spec.name.clone(),

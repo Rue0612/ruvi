@@ -3,8 +3,7 @@
 //! ([`super::review_view`]).
 
 use std::collections::BTreeMap;
-use std::fs;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
 use ruvi_core::buffer::Buffer;
 use ruvi_core::coords::ByteIdx;
@@ -16,6 +15,7 @@ use ruvi_core::review::{
     ReviewDecision as CoreDecision, ReviewFile, ReviewLayout as CoreLayout, ReviewSession,
     ReviewStore,
 };
+use ruvi_core::sandbox::Led;
 use ruvi_core::tx::{ChangeSet, Edit, Transaction, TxOrigin};
 use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
 use ruvi_protocols::plugin::{
@@ -27,6 +27,7 @@ use ruvi_protocols::plugin::{
 use super::editor::{MAX_EDITS_PER_CALL, byte_at};
 use super::invalid;
 use super::review_view::ReviewView;
+use super::roots::{Root, lead};
 
 /// Default title when a plugin omits `title` in `review/propose`.
 const DEFAULT_REVIEW_TITLE: &str = "Review";
@@ -46,6 +47,11 @@ pub(crate) struct PluginReviews {
     pub(super) views: BTreeMap<u64, ReviewView>,
     /// The code of finished reviews that is in open files.
     accepted: Vec<AcceptedFile>,
+    trash: Trash,
+    /// Files moved to the trash, until the event loop takes them.
+    trashed: Vec<PathBuf>,
+    /// Buffers whose file a review wrote, until the event loop takes them.
+    saved: Vec<BufferId>,
 }
 
 impl PluginReviews {
@@ -57,7 +63,7 @@ impl PluginReviews {
         plugin: &str,
         params: &ReviewProposeParams,
         editor: &mut EditorState,
-        allowed_roots: &[PathBuf],
+        allowed_roots: &[Root],
     ) -> Result<ReviewProposeResult, ResponseError> {
         if params.changes.is_empty() {
             return Err(invalid("review/propose requires at least one file change"));
@@ -79,7 +85,7 @@ impl PluginReviews {
             description: params.description.clone(),
             root: allowed_roots
                 .first()
-                .map(|root| fs::canonicalize(root).unwrap_or_else(|_| resolve_path(root)))
+                .map(|root| root.real().to_path_buf())
                 .unwrap_or_default(),
             layout: from_proto_layout(params.layout),
             files,
@@ -122,9 +128,9 @@ impl PluginReviews {
         plan_apply(self.store.get_mut(id)?, editor).err()
     }
     /// Finishes session `id`: checks that no file changed since it was
-    /// proposed, saves the accepted hunks of unopened files, then applies
-    /// those of open ones as one undoable [`Transaction`] per file. When a
-    /// file can't be saved, the review stays open (decision 0039).
+    /// proposed, then applies the accepted hunks as one undoable
+    /// [`Transaction`] per file and saves each file, open or not (decision
+    /// 0063). When a file can't be saved, the review stays open.
     pub(crate) fn finish(
         &mut self,
         id: u64,
@@ -136,7 +142,9 @@ impl PluginReviews {
             .get_mut(id)
             .ok_or_else(|| invalid(format!("no review {id}")))?;
         let mut plans = plan_apply(session, editor)?;
-        save_unopened(&mut plans, session, editor)?;
+        save_accepted(&mut plans, session, editor, &mut self.saved)?;
+        // Last, so that code that moved is in its new file first.
+        trash_accepted(session, self.trash, editor, &mut self.trashed)?;
         let session = self.store.remove(id).expect("session just validated");
         self.close_view(editor, id);
         let decision = match session.summary_decision() {
@@ -146,7 +154,8 @@ impl PluginReviews {
         };
         let applied = plans
             .iter()
-            .map(|p| execute_apply(p, editor))
+            .zip(&session.files)
+            .map(|(p, file)| execute_apply(p, file, editor))
             .collect::<Result<Vec<_>, _>>()?;
         self.follow_accepted(&session.plugin, id, &applied, editor);
         Ok(ResolvedReview {
@@ -169,6 +178,7 @@ impl PluginReviews {
                 path: Some(f.path.display().to_string()),
                 buffer: f.buffer.map(|b| BufferRef(b.0)),
                 version: f.base_version,
+                deleted: f.deletion.is_some_and(|deletion| deletion.done),
                 accepted_hunks: 0,
                 rejected_hunks: f.hunks.len(),
                 rejection_reasons: Vec::new(),
@@ -207,6 +217,10 @@ impl PluginReviews {
         }
         !gone.is_empty()
     }
+    /// The buffers whose file reviews wrote since the last call.
+    pub(crate) fn take_saved(&mut self) -> Vec<BufferId> {
+        std::mem::take(&mut self.saved)
+    }
     #[must_use]
     pub(crate) fn store(&self) -> &ReviewStore {
         &self.store
@@ -225,8 +239,11 @@ fn prepare_review_file(
     idx: usize,
     change: &ReviewFileChange,
     editor: &EditorState,
-    allowed_roots: &[PathBuf],
+    allowed_roots: &[Root],
 ) -> Result<ReviewFile, ResponseError> {
+    if change.delete {
+        return delete::prepare(idx, change, editor, allowed_roots);
+    }
     if change.path.is_none() && change.buffer.is_none() {
         return Err(invalid(format!(
             "change {idx}: requires `path` or `buffer`"
@@ -253,8 +270,11 @@ fn prepare_review_file(
         None => find_open_buffer_by_path(editor, checked.as_deref().expect("checked")),
     };
     // The buffer is what changes, whatever path came with it.
-    if let Some(path) = open_id.and_then(|id| editor.buffer(id)?.path()) {
-        refuse_git(&path.display().to_string(), &resolve_path(path))?;
+    if let Some((path, led)) = open_id.and_then(|id| {
+        let buf = editor.buffer(id)?;
+        buf.path().zip(buf.led())
+    }) {
+        refuse_git(&path.display().to_string(), &led)?;
     }
     if let Some(bid) = open_id {
         check_version(bid, editor.buffer(bid).expect("validated"), change.version)?;
@@ -262,35 +282,46 @@ fn prepare_review_file(
     // A buffer nobody has seen is no reason to leave the file unsaved (such
     // as the one a finished review saved through): review the file itself.
     let unseen = open_id.filter(|&id| editor.is_untouched(id));
-    let own = unseen.and_then(|id| {
-        let path = editor.buffer(id)?.path()?.to_str()?;
-        resolve_checked_path(path, allowed_roots).ok()
-    });
-    let open_id = open_id.filter(|_| own.is_none());
-    let checked = own.clone().or(checked);
-    let (path, buffer, before_buf) = if let Some(bid) = open_id {
+    // The file the end of the review writes, when it may.
+    let own = open_id.and_then(|id| own_file(editor, id, allowed_roots));
+    let open_id = open_id.filter(|_| unseen.is_none() || own.is_none());
+    let writes = open_id.is_none() || own.is_some();
+    let checked = own.or(checked);
+    let (path, buffer, before_buf, disk) = if let Some(bid) = open_id {
         let buf = editor.buffer(bid).expect("validated buffer");
         let path = checked
             .or_else(|| buf.path().cloned())
             .unwrap_or_else(|| PathBuf::from(format!("[buffer {}]", bid.0)));
         let open = Some((bid, buf.version().0));
-        (path, open, Buffer::from_rope(buf.rope().clone()))
+        let before = Buffer::from_rope(buf.rope().clone());
+        (path, open, before, DiskBase::of(buf))
     } else {
         let resolved = checked.expect("validated path");
-        let on_disk = io::load_file(&resolved).map_err(req_failed)?;
+        let on_disk = io::load_real_file(&resolved).map_err(|err| req_failed(err.for_plugin()))?;
         // The edits of a change by buffer count in that buffer's text.
         let asked = unseen.filter(|_| change.buffer.is_some());
         if asked.is_some_and(|id| editor.buffer(id).map(Buffer::rope) != Some(on_disk.rope())) {
             return Err(stale(format!("change {idx}: the file changed on disk")));
         }
-        (resolved, None, on_disk)
+        let disk = DiskBase::of(&on_disk);
+        (resolved, None, on_disk, disk)
     };
     let before = before_buf.rope().to_string();
     let after = apply_edits_in_memory(idx, &before_buf, &change.edits)?;
     let (buffer, version) = buffer.unzip();
     let mut file = ReviewFile::from_texts(path, buffer, version, &before, &after);
-    file.disk = buffer.is_none().then(|| DiskBase::of(&before_buf));
+    file.disk = writes.then_some(disk);
     Ok(file)
+}
+
+/// The file `:w` writes for buffer `id`, without links, when it is in
+/// `roots` and none of Git's own.
+fn own_file(editor: &EditorState, id: BufferId, roots: &[Root]) -> Option<PathBuf> {
+    if editor.is_scratch(id) || editor.is_draft(id) {
+        return None;
+    }
+    let path = std::path::absolute(editor.buffer(id)?.path()?).ok()?;
+    resolve_checked_path(path.to_str()?, roots).ok()
 }
 
 fn apply_edits_in_memory(
@@ -317,7 +348,7 @@ fn apply_edits_in_memory(
     Ok(rope.to_string())
 }
 
-fn resolve_checked_path(raw: &str, allowed_roots: &[PathBuf]) -> Result<PathBuf, ResponseError> {
+fn resolve_checked_path(raw: &str, allowed_roots: &[Root]) -> Result<PathBuf, ResponseError> {
     if raw.is_empty() || raw.contains('\0') {
         return Err(invalid("path must be non-empty and contain no NUL bytes"));
     }
@@ -325,30 +356,23 @@ fn resolve_checked_path(raw: &str, allowed_roots: &[PathBuf]) -> Result<PathBuf,
         .first()
         .ok_or_else(|| ResponseError::new(PERMISSION_DENIED, "no allowed workspace root"))?;
     let p = Path::new(raw);
-    let resolved = resolve_path(&if p.is_absolute() {
-        p.to_path_buf()
-    } else {
-        first.join(p)
-    });
-    let ok = allowed_roots
-        .iter()
-        .any(|r| resolved.starts_with(fs::canonicalize(r).unwrap_or_else(|_| resolve_path(r))));
-    if !ok {
-        let msg = format!("path `{raw}` is outside the allowed workspace roots");
-        return Err(ResponseError::new(PERMISSION_DENIED, msg));
-    }
-    refuse_git(raw, &resolved)?;
-    Ok(resolved)
+    let led = lead(&first.real().join(p), allowed_roots)
+        .filter(|led| allowed_roots.iter().any(|root| root.holds(&led.real)))
+        .ok_or_else(|| {
+            let msg = format!("path `{raw}` is outside the allowed workspace roots");
+            ResponseError::new(PERMISSION_DENIED, msg)
+        })?;
+    refuse_git(raw, &led)?;
+    Ok(led.real)
 }
 
 /// Refuses Git's own files, whose settings and hooks name programs that Git
-/// runs (decision 0040). `resolved` is `name` with its links followed: one
-/// still in it leads nowhere, so what it would create is unknown.
-fn refuse_git(name: &str, resolved: &Path) -> Result<(), ResponseError> {
-    let why = if is_git_internal(resolved) {
-        "belongs to Git"
-    } else if resolved.ancestors().any(Path::is_symlink) {
+/// runs (decision 0040). A link that leads nowhere would create a file elsewhere.
+fn refuse_git(name: &str, led: &Led) -> Result<(), ResponseError> {
+    let why = if led.nowhere {
         "is behind a link that leads nowhere"
+    } else if is_git_internal(&led.real) {
+        "belongs to Git"
     } else {
         return Ok(());
     };
@@ -356,35 +380,10 @@ fn refuse_git(name: &str, resolved: &Path) -> Result<(), ResponseError> {
     Err(ResponseError::new(PERMISSION_DENIED, msg))
 }
 
-fn resolve_path(path: &Path) -> PathBuf {
-    let mut cur = PathBuf::new();
-    for comp in path.components() {
-        match comp {
-            Component::Prefix(_) | Component::RootDir => cur.push(comp.as_os_str()),
-            Component::CurDir => {}
-            Component::ParentDir => {
-                cur.pop();
-            }
-            Component::Normal(seg) => {
-                cur.push(seg);
-                if let Ok(canon) = fs::canonicalize(&cur) {
-                    cur = canon;
-                }
-            }
-        }
-    }
-    cur
-}
-
 fn find_open_buffer_by_path(editor: &EditorState, target: &Path) -> Option<BufferId> {
-    let tid = io::file_identity(target).ok();
     editor.buffer_ids().find(|&id| {
         editor.buffer(id).is_some_and(|buf| {
-            let same_id = tid.is_some() && buf.file_identity() == tid;
-            same_id
-                || buf.path().is_some_and(|p| {
-                    p == target || fs::canonicalize(p).ok().as_deref() == Some(target)
-                })
+            buf.is_same_file(target) || buf.path().is_some_and(|path| path == target)
         })
     })
 }
@@ -424,7 +423,13 @@ use undone::AcceptedFile;
 
 #[path = "review_apply.rs"]
 mod apply;
-use apply::{execute_apply, plan_apply, save_unopened};
+pub(super) use apply::unsaved_files;
+use apply::{execute_apply, plan_apply, save_accepted};
+
+#[path = "review_delete.rs"]
+mod delete;
+pub(super) use delete::going_files;
+use delete::{Trash, trash_accepted};
 
 #[cfg(test)]
 #[path = "review_disk_tests.rs"]
@@ -432,6 +437,9 @@ mod disk_tests;
 #[cfg(test)]
 #[path = "review_git_tests.rs"]
 mod git_tests;
+#[cfg(test)]
+#[path = "review_open_tests.rs"]
+mod open_tests;
 #[cfg(test)]
 #[path = "review_tests.rs"]
 mod tests;

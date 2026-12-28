@@ -1,14 +1,13 @@
 //! `review/update`: an open review proposed again, because the user's files
 //! changed under it (decision 0050).
 
-use std::path::PathBuf;
-
 use ruvi_core::editor::EditorState;
 use ruvi_core::review::ReviewFile;
 use ruvi_protocols::jsonrpc::ResponseError;
 use ruvi_protocols::plugin::{ReviewFileChange, ReviewUpdateParams};
 
 use super::super::invalid;
+use super::super::roots::Root;
 use super::{PluginReviews, prepare_review_file};
 
 impl PluginReviews {
@@ -24,7 +23,7 @@ impl PluginReviews {
         plugin: &str,
         params: &ReviewUpdateParams,
         editor: &mut EditorState,
-        allowed_roots: &[PathBuf],
+        allowed_roots: &[Root],
     ) -> Result<(), ResponseError> {
         if params.changes.is_empty() {
             return Err(invalid("review/update requires at least one file change"));
@@ -43,8 +42,11 @@ impl PluginReviews {
             .collect::<Result<Vec<ReviewFile>, _>>()?;
         let (mut files, mut same) = (Vec::new(), Vec::new());
         for old in &session.files {
-            let mut file = match fresh.iter().position(|f| f.path == old.path) {
-                Some(at) => fresh.remove(at),
+            let again = fresh.iter().position(|f| f.path == old.path);
+            let mut file = match again.map(|at| fresh.remove(at)) {
+                // An earlier try to finish deleted it.
+                _ if old.deletion.is_some_and(|deletion| deletion.done) => old.clone(),
+                Some(file) => file,
                 None => prepare_review_file(files.len(), &nothing(old), editor, allowed_roots)?,
             };
             same.push(file.take_over(old));
@@ -71,6 +73,7 @@ fn nothing(old: &ReviewFile) -> ReviewFileChange {
         buffer: None,
         version: None,
         edits: Vec::new(),
+        delete: false,
     }
 }
 

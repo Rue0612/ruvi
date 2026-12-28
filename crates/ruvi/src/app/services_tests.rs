@@ -27,7 +27,7 @@ impl RuntimeServices {
                 Instant::now(),
             ),
             tree_float: None,
-            dialog: app::dialog::DialogState::new(),
+            dialog: app::dialog::DialogState::default(),
             questions: app::questions::Questions::new(
                 RuviConfig::default().question_delay(),
                 Instant::now(),

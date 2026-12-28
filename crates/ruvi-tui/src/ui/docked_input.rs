@@ -27,6 +27,8 @@ pub struct DockedInputView<'a> {
     pub input: &'a TextInput,
     /// Whether keys go to the box (the cursor is drawn in it).
     pub focused: bool,
+    /// Lines under the text, such as the images it carries.
+    pub notes: &'a [String],
 }
 
 /// Display width of the prompt, leaving at least one column for text.
@@ -45,6 +47,7 @@ pub fn docked_input_rows(view: &DockedInputView<'_>, width: u16) -> u16 {
     u16::try_from(rows)
         .unwrap_or(u16::MAX)
         .clamp(1, INPUT_MAX_ROWS)
+        .saturating_add(u16::try_from(view.notes.len()).unwrap_or(u16::MAX))
 }
 
 /// Writes `text` from `(row, col)` up to column `end`, invisible characters
@@ -106,6 +109,13 @@ pub fn render_docked_input(
         (theme.plugin_fg(PluginRole::Accent), bg),
         theme,
     );
+    let notes = u16::try_from(view.notes.len()).unwrap_or(u16::MAX);
+    let height = area.height.saturating_sub(notes).max(1);
+    for (row, note) in (area.row + height..area.row + area.height).zip(view.notes) {
+        let colors = (theme.plugin_fg(PluginRole::Muted), bg);
+        let note = sanitize_text(note);
+        let _ = put(grid, (row, text_col), end, &note, colors, theme);
+    }
     let layout = view.input.layout(usize::from(end - text_col));
     let text = view.input.text();
     if text.is_empty() {
@@ -119,12 +129,12 @@ pub fn render_docked_input(
             theme,
         );
     }
-    let first = layout.cursor.0.saturating_sub(usize::from(area.height) - 1);
+    let first = layout.cursor.0.saturating_sub(usize::from(height) - 1);
     for (offset, range) in layout.rows.iter().skip(first).enumerate() {
         let Ok(offset) = u16::try_from(offset) else {
             break;
         };
-        if offset >= area.height {
+        if offset >= height {
             break;
         }
         let _ = put(

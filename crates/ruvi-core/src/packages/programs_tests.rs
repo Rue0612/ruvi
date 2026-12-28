@@ -3,6 +3,7 @@
 //! tests need `gpg` and `gpgv` but no network.
 
 use super::*;
+use crate::needs::{self, Need};
 
 const PROGRAM: &[u8] = b"#!/bin/sh\necho program\n";
 
@@ -110,6 +111,9 @@ fn spec() -> SidecarSpec {
 #[test]
 fn the_newest_signed_version_is_installed_and_never_an_older_one() {
     use std::os::unix::fs::PermissionsExt;
+    if !needs::available(&[Need::UnixSocket]) {
+        return;
+    }
     let maker = Maker::new();
     let decl = maker.decl("maker.gpg", &maker.key("maker"));
     maker.publish("1.9.0", "1.9.0", "maker");
@@ -129,6 +133,9 @@ fn the_newest_signed_version_is_installed_and_never_an_older_one() {
 
 #[test]
 fn only_the_makers_key_counts() {
+    if !needs::available(&[Need::UnixSocket]) {
+        return;
+    }
     let maker = Maker::new();
     let (good, other) = (maker.key("maker"), maker.key("other"));
     maker.publish("1.0.0", "1.0.0", "other");
@@ -144,6 +151,9 @@ fn only_the_makers_key_counts() {
 
 #[test]
 fn a_changed_file_is_refused_and_the_installed_one_stays() {
+    if !needs::available(&[Need::UnixSocket]) {
+        return;
+    }
     let maker = Maker::new();
     let decl = maker.decl("maker.gpg", &maker.key("maker"));
     maker.publish("1.0.0", "1.0.0", "maker");
@@ -167,6 +177,9 @@ fn a_changed_file_is_refused_and_the_installed_one_stays() {
 /// An old list has a good signature, so it must not pass for a new version.
 #[test]
 fn the_list_of_another_version_is_refused() {
+    if !needs::available(&[Need::UnixSocket]) {
+        return;
+    }
     let maker = Maker::new();
     let decl = maker.decl("maker.gpg", &maker.key("maker"));
     maker.publish("3.0.0", "1.0.0", "maker");

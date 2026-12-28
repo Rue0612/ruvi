@@ -3,11 +3,10 @@
 //! is applied doesn't depend on what a plugin says.
 
 use std::collections::BTreeMap;
-use std::fs::File;
-use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 
 use ruvi_core::review::{HunkDecision, ReviewFile, ReviewSession};
+use ruvi_core::sandbox::read_small;
 use toml::{Table, Value};
 
 /// File name of a crate's manifest.
@@ -73,10 +72,13 @@ pub(crate) struct RunningFile {
 /// The files of `session` with an accepted change that can run on their
 /// own.
 pub(crate) fn running_files(session: &ReviewSession) -> Vec<RunningFile> {
+    // A deleted file runs no more.
     let accepted = |file: &&ReviewFile| {
-        file.hunks
-            .iter()
-            .any(|h| h.decision == HunkDecision::Accepted)
+        !file.deletes()
+            && file
+                .hunks
+                .iter()
+                .any(|h| h.decision == HunkDecision::Accepted)
     };
     let mut manifests = Manifests::new(session);
     session
@@ -154,8 +156,9 @@ impl<'a> Manifests<'a> {
                 let path = folder.join(MANIFEST_NAME);
                 let reviewed = session.files.iter().find(|file| file.path == path);
                 let text = match reviewed {
+                    Some(file) if file.is_going() => return None,
                     Some(file) => file.reconstruct_final_text(),
-                    None => read_small(&path)?,
+                    None => read_manifest(&path)?,
                 };
                 text.parse().ok()
             })
@@ -164,15 +167,8 @@ impl<'a> Manifests<'a> {
 }
 
 /// The text of a regular file of at most [`MAX_MANIFEST_BYTES`].
-fn read_small(path: &Path) -> Option<String> {
-    // A pipe would block the read.
-    if !path.metadata().ok()?.is_file() {
-        return None;
-    }
-    let mut text = String::new();
-    let mut file = File::open(path).ok()?.take(MAX_MANIFEST_BYTES + 1);
-    let read = file.read_to_string(&mut text).ok()?;
-    (read as u64 <= MAX_MANIFEST_BYTES).then_some(text)
+fn read_manifest(path: &Path) -> Option<String> {
+    String::from_utf8(read_small(path, MAX_MANIFEST_BYTES).ok()?).ok()
 }
 
 /// Whether the crate of `manifest` is a procedural macro.

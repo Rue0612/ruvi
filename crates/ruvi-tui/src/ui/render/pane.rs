@@ -483,15 +483,6 @@ pub(super) fn render_pane(
                 grid.set_cell_with_char(abs_row, c, ch, fg, back, None, CellModifiers::NONE);
             }
         }
-        let right = RightColumn {
-            row: entry.buffer_row,
-            continuation: entry.is_continuation,
-            screen_row: abs_row,
-            col_start,
-            bg: back,
-        };
-        draw_right_column(grid, pane, theme, &right, (sign_cols, num_cols, fold_cols));
-
         if num_cols > 0 && !entry.is_continuation {
             let line_num =
                 compute_display_line_number(entry.buffer_row.0, pane.cursor.0.0, pane.options);
@@ -505,6 +496,14 @@ pub(super) fn render_pane(
                 back,
             );
         }
+        let right = RightColumn {
+            row: entry.buffer_row,
+            continuation: entry.is_continuation,
+            screen_row: abs_row,
+            col_start,
+            bg: back,
+        };
+        draw_right_column(grid, pane, theme, &right, (sign_cols, num_cols, fold_cols));
 
         if !entry.is_continuation
             && col_start < text_start_col
@@ -1034,28 +1033,7 @@ pub(super) fn render_pane(
         };
         let span = (col_start, col_end);
         let col_end = draw_pending_badge(pending, grid, status_row, span, theme);
-        if snapshot.statusline.style == StatuslineStyle::Modern {
-            render_modern_statusline(
-                pane,
-                &snapshot.mode,
-                &snapshot.statusline,
-                grid,
-                status_row,
-                col_start,
-                col_end,
-                theme,
-            );
-        } else {
-            render_pane_statusline(
-                pane,
-                &snapshot.mode,
-                grid,
-                status_row,
-                col_start,
-                col_end,
-                theme,
-            );
-        }
+        render_statusline(pane, snapshot, grid, status_row, col_start, col_end, theme);
     }
 
     if pane.active

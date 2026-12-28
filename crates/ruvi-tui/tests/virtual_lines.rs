@@ -411,6 +411,87 @@ fn a_plugin_message_is_drawn_under_its_line() {
     render_snapshot_to_grid(&snapshot, &mut grid, &UiTheme::default());
     let rows: Vec<String> = (0..4).map(|r| grid.row_text(r)).collect();
     assert!(rows[1].ends_with("two"), "{rows:?}");
-    assert!(rows[2].ends_with("  ╰─ wrong"), "{rows:?}");
+    assert!(rows[2].ends_with("  ╰─ E: wrong"), "{rows:?}");
     assert!(rows[3].ends_with("six"), "{rows:?}");
+}
+
+#[test]
+fn plugin_diagnostics_wrap_in_narrow_splits_and_stay_readable_under_no_color() {
+    let mut editor = EditorState::new();
+    let opts = WindowOptions {
+        number: false,
+        signcolumn: false,
+        cursorline: false,
+        list: false,
+        ..WindowOptions::default()
+    };
+    editor.set_window_options(opts);
+    let buf = editor.open_text("a\nb\n", None);
+    editor.sync_visible_viewports(14, 10, gutter_width);
+    let mk = |range, severity, msg: &str| Diagnostic {
+        range,
+        severity,
+        message: msg.to_owned(),
+        source: None,
+        code: None,
+        server: "plugin:demo".to_owned(),
+    };
+    let diags = vec![
+        mk(0..1, DiagnosticSeverity::Warn, "alpha beta gamma"),
+        mk(2..3, DiagnosticSeverity::Info, "hint"),
+    ];
+    assert!(editor.publish_diagnostics(buf, "plugin:demo", BufferVersion(0), diags));
+    editor.sync_diagnostic_lines();
+    let snap = editor.render_snapshot("NORMAL", None, None);
+    let mut grid = CellGrid::new(14, 10);
+    render_snapshot_to_grid(&snap, &mut grid, &UiTheme::default());
+    let rows: Vec<_> = (1..=5).map(|r| grid.row_text(r)).collect();
+    assert_eq!(rows[0].trim_end(), "╰─ W: alpha");
+    assert_eq!(rows[1].trim_end(), "      beta");
+    assert_eq!(rows[2].trim_end(), "      gamma");
+    assert_eq!(rows[4].trim_end(), "╰─ I: hint");
+    let mut ser = FrameSerializer::with_no_color(true);
+    let out = std::str::from_utf8(ser.serialize(&grid)).expect("valid UTF-8");
+    assert!(out.contains("W: alpha") && out.contains("gamma") && out.contains("I: hint"));
+    assert_no_color_sgr(out);
+}
+
+#[test]
+fn gutter_git_signs_coexist_with_folds_and_fall_back_on_narrow_gutters() {
+    use ruvi_core::git_signs::{GitSign, GitSignStyle};
+    let theme = UiTheme::default();
+    let git_add = GitSignStyle::default().cell(GitSign::Add);
+    let mut editor = EditorState::new();
+    let mut opts = WindowOptions::default();
+    (opts.foldcolumn, opts.cursorline, opts.list) = (true, false, false);
+    editor.set_window_options(opts);
+    editor.open_text("fn a() {}\n", None);
+    let mut snap = editor.render_snapshot("NORMAL", None, None);
+    snap.windows[0].fold_markers.insert(BufferRow(0), false);
+    snap.windows[0].git_signs.insert(BufferRow(0), git_add);
+    let at = |g: &CellGrid, c| {
+        g.resolve_grapheme(&g.get(0, c).unwrap().grapheme)
+            .to_owned()
+    };
+    let mut grid = CellGrid::new(20, 4);
+    render_snapshot_to_grid(&snap, &mut grid, &theme);
+    assert_eq!((at(&grid, 6), at(&grid, 7)), ("▾".into(), "+".into()));
+    snap.options.number = false;
+    let mut tight = CellGrid::new(4, 4);
+    render_snapshot_to_grid(&snap, &mut tight, &theme);
+    assert_eq!((at(&tight, 1), at(&tight, 2)), ("+".into(), "▾".into()));
+    (
+        snap.options.foldcolumn,
+        snap.options.signcolumn,
+        snap.options.number,
+    ) = (false, false, true);
+    render_snapshot_to_grid(&snap, &mut grid, &theme);
+    assert_eq!(at(&grid, 3), "+");
+    (snap.options.signcolumn, snap.options.number) = (true, false);
+    let mut narrow = CellGrid::new(2, 4);
+    render_snapshot_to_grid(&snap, &mut narrow, &theme);
+    assert_eq!(at(&narrow, 0), "+");
+    snap.options.signcolumn = false;
+    render_snapshot_to_grid(&snap, &mut narrow, &theme);
+    assert_eq!(at(&narrow, 0), "f");
 }

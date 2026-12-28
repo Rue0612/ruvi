@@ -204,9 +204,9 @@ fn reload_harness(
 #[test]
 fn pinned_only_hot_reload_displays_restart_notice() {
     let (_tmp, mut cfg, mut editor, mut modal, mut services) =
-        reload_harness("config_version = 5\nlsp = true\n");
+        reload_harness("config_version = 6\nlsp = true\n");
     let config_file = services.xdg_paths.as_ref().unwrap().config_file();
-    std::fs::write(&config_file, "config_version = 5\nlsp = false\n").unwrap();
+    std::fs::write(&config_file, "config_version = 6\nlsp = false\n").unwrap();
 
     let changed = reload_config_with(&mut cfg, &mut editor, &mut modal, &mut services, || {});
     assert!(changed, "pinned-only edit must redraw and show notice");
@@ -222,11 +222,11 @@ fn pinned_only_hot_reload_displays_restart_notice() {
 #[test]
 fn nonexistent_theme_on_hot_reload_shows_fallback_warning() {
     let (_tmp, mut cfg, mut editor, mut modal, mut services) =
-        reload_harness("config_version = 5\ntheme = \"catppuccin-mocha\"\n");
+        reload_harness("config_version = 6\ntheme = \"catppuccin-mocha\"\n");
     let config_file = services.xdg_paths.as_ref().unwrap().config_file();
     std::fs::write(
         &config_file,
-        "config_version = 5\ntheme = \"nonexistent\"\n",
+        "config_version = 6\ntheme = \"nonexistent\"\n",
     )
     .unwrap();
 
@@ -247,11 +247,11 @@ fn nonexistent_theme_on_hot_reload_shows_fallback_warning() {
 #[test]
 fn multiple_warnings_on_hot_reload_combine_with_count() {
     let (_tmp, mut cfg, mut editor, mut modal, mut services) =
-        reload_harness("config_version = 5\nscrolloff = 10\n");
+        reload_harness("config_version = 6\nscrolloff = 10\n");
     let config_file = services.xdg_paths.as_ref().unwrap().config_file();
     std::fs::write(
         &config_file,
-        "config_version = 5\nscrolloff = 5\nscroll_off = 9\ntheme = \"nonexistent\"\n",
+        "config_version = 6\nscrolloff = 5\nscroll_off = 9\ntheme = \"nonexistent\"\n",
     )
     .unwrap();
 
@@ -275,7 +275,7 @@ fn saving_the_sites_applies_them_without_a_restart() {
     let rev = "0123456789012345678901234567890123456789";
     let table = |sites: &str| {
         format!(
-            "config_version = 5\n[plugin.demo]\nurl = \"https://example.com/demo\"\n\
+            "config_version = 6\n[plugin.demo]\nurl = \"https://example.com/demo\"\n\
              rev = \"{rev}\"\n{sites}"
         )
     };
@@ -328,7 +328,37 @@ fn saving_the_sites_applies_them_without_a_restart() {
     // Back to what Ruvi started with.
     assert_eq!(save(table(""), &mut services), (Vec::new(), said));
     save(allowed, &mut services);
-    let (reached, message) = save("config_version = 5\n".to_owned(), &mut services);
+    let (reached, message) = save("config_version = 6\n".to_owned(), &mut services);
     assert!(reached.is_empty(), "a removed table allows nothing");
     assert!(message.unwrap().contains("restart to apply: plugin"));
+}
+
+fn quit_asks(modal: &mut ModalEngine, editor: &mut EditorState) -> bool {
+    let quit = Action::RunEx(ruvi_modal::ExCommand::Quit);
+    let _ = modal.execute_action(quit, editor);
+    let asked = modal.save_question().is_some();
+    if asked {
+        let cancel = ruvi_modal::ExCommand::AnswerConfirm(ruvi_modal::ConfirmChoice::Cancel);
+        let _ = modal.execute_action(Action::RunEx(cancel), editor);
+    }
+    asked
+}
+
+#[test]
+fn the_confirm_option_applies_at_startup_and_on_reload() {
+    let (_tmp, mut cfg, mut editor, mut modal, mut services) =
+        reload_harness("config_version = 6\n");
+    apply_live(&cfg, &mut editor, &mut modal);
+    let _ = modal.execute_action(
+        Action::EnterInsert(ruvi_modal::InsertPos::Before),
+        &mut editor,
+    );
+    let _ = modal.execute_action(Action::InsertChar('x'), &mut editor);
+    let _ = modal.execute_action(Action::ExitInsert, &mut editor);
+    assert!(quit_asks(&mut modal, &mut editor), "on by default");
+
+    let config_file = services.xdg_paths.as_ref().unwrap().config_file();
+    std::fs::write(&config_file, "config_version = 6\nconfirm = false\n").unwrap();
+    reload_config_with(&mut cfg, &mut editor, &mut modal, &mut services, || {});
+    assert!(!quit_asks(&mut modal, &mut editor), "turned off");
 }

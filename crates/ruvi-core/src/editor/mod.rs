@@ -453,6 +453,10 @@ pub struct RenderSnapshot {
     pub dock_rows: u16,
     /// Close button after each tab's label.
     pub tab_close: TabClose,
+    /// Active macro recording register (`q{reg}`), if recording.
+    pub macro_recording: Option<char>,
+    /// Pending Normal/Visual/Operator-Pending keystrokes (`showcmd`), if any.
+    pub pending_cmd: Option<String>,
 }
 
 /// Per-window state including cursor, scroll offset, options, and cached [`DisplayMap`].
@@ -490,6 +494,9 @@ pub struct WindowState {
     virtual_lines: Option<Arc<WindowVirtualLines>>,
     /// The messages of plugin diagnostics, by the row they are drawn above.
     diagnostic_lines: Arc<BTreeMap<BufferRow, Vec<VirtualLine>>>,
+    /// Cache key for [`Self::diagnostic_lines`]:
+    /// `(buffer_id, buffer_version, plugin_generation, viewport_cols, tabstop)`.
+    diagnostic_lines_cache: Option<(BufferId, BufferVersion, u64, u16, u8)>,
     /// A filetype whose keys this window uses on top of its buffer's.
     key_layer: Option<CompactString>,
     /// Set by [`EditorState::hide_window_gutter`]: the next buffer brings it back.
@@ -533,6 +540,7 @@ impl WindowState {
             qf_origin_window: None,
             virtual_lines: None,
             diagnostic_lines: Arc::default(),
+            diagnostic_lines_cache: None,
             key_layer: None,
             gutter_hidden: false,
             viewport,

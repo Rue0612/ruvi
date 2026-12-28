@@ -6,10 +6,11 @@ use ruvi_core::flow::{FlowSnapshot, FlowStyle};
 use unicode_width::UnicodeWidthStr;
 
 use crate::ui::grid::{CellGrid, CellModifiers, Color};
+use crate::ui::overlays::put_spans;
 use crate::ui::render::UiTheme;
 use crate::ui::selection::{SELECTION_GLYPH, SELECTION_MARKER_WIDTH};
 
-use super::{put_spans, styled};
+use super::styled;
 
 /// Label of the implicit "show everything" pill in the map filter bar.
 pub(super) const ALL_FILTER_LABEL: &str = "All";

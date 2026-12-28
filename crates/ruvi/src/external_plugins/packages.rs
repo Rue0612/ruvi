@@ -38,6 +38,7 @@ use serde_json::Value;
 use super::confirm::{build_prefixed_title, sanitize_line};
 use super::{invalid, to_value};
 use crate::config::XdgPaths;
+use crate::service::Services;
 
 /// Index of "Deny" in the package confirmation dialog; cancelling picks it.
 pub const DENY_CHOICE: usize = 0;
@@ -286,7 +287,12 @@ fn confirm_dialog(plugin: &str, params: &PackagesRunParams) -> DialogSnapshot {
         vec![header, names],
         vec![
             DialogChoice::new("Deny", Some('n')),
-            DialogChoice::new("Allow", Some('y')),
+            // No key says yes to a removal: it takes `j` and `<CR>`.
+            if matches!(params.op, PackageOp::Remove) {
+                DialogChoice::new("Allow", None)
+            } else {
+                DialogChoice::approve("Allow")
+            },
         ],
         DENY_CHOICE,
     )
@@ -360,7 +366,7 @@ fn execute(
     match params.op {
         PackageOp::Install => manager.install(kind, &params.names),
         PackageOp::Update => manager.update(kind, &params.names),
-        PackageOp::Remove => manager.remove(kind, &params.names),
+        PackageOp::Remove => Services::new(paths.clone()).remove(&manager, kind, &params.names),
         PackageOp::Rollback => manager.rollback(kind, &params.names),
     }
 }

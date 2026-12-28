@@ -1,7 +1,7 @@
 //! Floating rounded file tree explorer (`T2.6`).
 //!
 //! Provides a synchronous, cross-platform floating file explorer (`\`) with:
-//! - Extensible [`FileBadgeProvider`], [`FileRenameHook`], and [`TrashBackend`] seams
+//! - Extensible [`TrashBackend`] seam for safe trash deletion
 //! - Scoped [`KeyScope::Popup`] keymap resolution isolated from [`ruvi_modal::ModalEngine`]
 //! - Safe filesystem CRUD (`a` create, `r` rename, `d` trash delete, `c`/`x`/`p` copy/cut/paste,
 //!   `y` yank path, `H` toggle dotfiles, `/` incremental filter, `R` refresh)
@@ -11,29 +11,26 @@ use std::collections::BTreeSet;
 use std::fs::{self, OpenOptions};
 use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
-use std::sync::Arc;
-
-#[path = "file_tree_render.rs"]
-mod render;
 
 use crate::plugin::{LoadOn, PluginContext, PluginSpec};
-use compact_str::CompactString;
 use ruvi_core::display_map::{char_display_width, grapheme_display_width};
-use ruvi_core::editor::{FloatId, FloatSnapshot};
+use ruvi_core::editor::FloatId;
 use ruvi_core::list_scroll::{default_scrolloff, editor_scrolloff, list_scroll};
 use ruvi_core::overlays::ContextMenu;
-use ruvi_modal::keymap_spec::{BindEnv, DefaultBinding, register_defaults};
+use ruvi_modal::keymap_spec::DefaultBinding;
 use ruvi_modal::{Action, CommandId, KeyCode, KeyPress, KeyResolution, KeyScope, KeymapRegistry};
 /// Re-exported: the statusline uses the same file icons.
 pub use ruvi_tui::ui::file_icon;
 use ruvi_tui::ui::{
-    CellGrid, CellModifiers, Color, MouseButton, MouseEvent, MouseKind, UiTheme, sanitize_text,
+    CellGrid, CellModifiers, Color, MouseButton, MouseEvent, MouseKind, sanitize_text,
 };
 
 #[path = "file_tree_menu.rs"]
 mod menu;
 #[path = "file_tree_plugin.rs"]
 mod plugin;
+#[path = "file_tree_render.rs"]
+mod render;
 
 const MAX_RENDER_WIDTH: u16 = 64;
 const MIN_RENDER_WIDTH: u16 = 30;
@@ -41,69 +38,19 @@ const MIN_RENDER_HEIGHT: u16 = 10;
 /// Entries moved per mouse wheel notch inside the tree.
 const MOUSE_WHEEL_ENTRIES: usize = 3;
 
-/// Semantic kind for a [`FileBadge`] displayed next to a tree entry.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum FileBadgeKind {
-    /// File is untracked in version control.
-    GitUntracked,
-    /// File has unstaged modifications.
-    GitModified,
-    /// File has staged modifications.
-    GitStaged,
-    /// File has merge conflicts.
-    GitConflict,
-    /// File is ignored by version control.
-    GitIgnored,
-    /// LSP hint diagnostic.
-    DiagHint,
-    /// LSP info diagnostic.
-    DiagInfo,
-    /// LSP warning diagnostic.
-    DiagWarn,
-    /// LSP error diagnostic.
-    DiagError,
-    /// Custom plugin-defined badge.
-    Custom,
-}
-
-/// Visual badge indicator attached to a file or directory in [`FileTree`].
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct FileBadge {
-    /// Short badge symbol rendered right-aligned (e.g. `"M"`, `"E"`, `"?"`).
-    pub symbol: CompactString,
-    /// Semantic badge category used for theme coloring.
-    pub kind: FileBadgeKind,
-    /// Display priority; higher values win when multiple providers return a badge.
-    pub priority: u8,
-}
-
-/// Extensible provider supplying Git, diagnostic, or custom badges per tree path.
-pub trait FileBadgeProvider: Send + Sync {
-    /// Returns an optional [`FileBadge`] for `path`.
-    fn badge_for(&self, path: &Path, is_dir: bool) -> Option<FileBadge>;
-}
-
-/// Extensible hook notified before and after [`FileTree`] renames or moves a path.
-pub trait FileRenameHook: Send + Sync {
-    /// Called prior to renaming `old_path` to `new_path`. Returning `Err` aborts the rename.
-    fn will_rename(&self, old_path: &Path, new_path: &Path) -> Result<(), String>;
-    /// Called immediately after `old_path` has been renamed to `new_path` on disk.
-    fn did_rename(&self, old_path: &Path, new_path: &Path);
-}
-
 /// Abstraction over OS trash deletion so unit tests can inject deterministic mocks.
 pub trait TrashBackend: Send + Sync {
     /// Moves `path` to the OS trash/recycle bin.
     fn trash(&self, path: &Path) -> Result<(), String>;
 }
 
-/// Default [`TrashBackend`] delegating to [`trash::delete`].
+/// Default [`TrashBackend`]: the user's own trash ([`ruvi_core::trash`]).
 #[derive(Clone, Copy, Debug, Default)]
 pub struct OsTrashBackend;
 
 impl TrashBackend for OsTrashBackend {
     fn trash(&self, path: &Path) -> Result<(), String> {
-        trash::delete(path).map_err(|err| err.to_string())
+        ruvi_core::trash::move_to_trash(path).map_err(|err| err.to_string())
     }
 }
 
@@ -265,8 +212,6 @@ pub struct FileTree {
     status_is_error: bool,
     /// The menu of a right click on an entry.
     menu: Option<ContextMenu>,
-    badge_providers: Vec<Arc<dyn FileBadgeProvider>>,
-    rename_hooks: Vec<Arc<dyn FileRenameHook>>,
     trash_backend: Box<dyn TrashBackend>,
 }
 
@@ -294,21 +239,8 @@ impl FileTree {
             status_message: None,
             status_is_error: false,
             menu: None,
-            badge_providers: Vec::new(),
-            rename_hooks: Vec::new(),
             trash_backend: Box::new(OsTrashBackend),
         }
-    }
-
-    /// Registers the default keys (`KEYS_GLOBAL`, `KEYS_POPUP`) with the tree's popup id.
-    pub fn register_keymaps(registry: &mut KeymapRegistry, float_id: FloatId) {
-        let popup = |name: &str| (name == CONTEXT).then_some(float_id);
-        let env = BindEnv {
-            popup: &popup,
-            is_command: None,
-        };
-        register_defaults(registry, KEYS_GLOBAL, &env);
-        register_defaults(registry, KEYS_POPUP, &env);
     }
 
     /// Returns `true` when the file tree popup is open.
@@ -420,16 +352,6 @@ impl FileTree {
     #[must_use]
     pub const fn is_prompt_active(&self) -> bool {
         self.prompt.is_some()
-    }
-
-    /// Registers a [`FileBadgeProvider`] queried during rendering.
-    pub fn register_badge_provider(&mut self, provider: Arc<dyn FileBadgeProvider>) {
-        self.badge_providers.push(provider);
-    }
-
-    /// Registers a [`FileRenameHook`] invoked around rename/cut-paste operations.
-    pub fn register_rename_hook(&mut self, hook: Arc<dyn FileRenameHook>) {
-        self.rename_hooks.push(hook);
     }
 
     /// Replaces the [`TrashBackend`] used by `d` delete confirmation.
@@ -776,6 +698,7 @@ impl FileTree {
         if !self.open || self.is_prompt_active() || term_cols < 4 || term_rows < 4 {
             return None;
         }
+        self.dismiss_unrenderable_menu((term_cols, term_rows));
         if self.menu.is_some() && mouse.kind != MouseKind::Down(MouseButton::Right) {
             return self.menu_mouse(mouse, (term_cols, term_rows));
         }
@@ -802,7 +725,8 @@ impl FileTree {
                 let idx = self.entry_at(mouse.column, mouse.row, term_cols, term_rows)?;
                 self.pending_keys.clear();
                 self.selected = idx;
-                self.open_menu((mouse.row, mouse.column));
+                self.clear_status();
+                self.open_menu((mouse.row, mouse.column), (term_cols, term_rows));
                 Some(FileTreeOutcome::None)
             }
             MouseKind::ScrollDown | MouseKind::ScrollUp if inside => {
@@ -875,71 +799,6 @@ impl FileTree {
         self.scroll_offset = scroll;
         self.pinned = true;
         Some(idx)
-    }
-
-    /// Computes a [`FloatSnapshot`] compatible with `EditorState::set_floats` and
-    /// `render_snapshot_to_grid`.
-    #[must_use]
-    pub fn to_float_snapshot(&self, term_cols: u16, term_rows: u16) -> FloatSnapshot {
-        let geom = compute_float_geometry(term_cols, term_rows);
-        let inner_rows = usize::from(geom.height.saturating_sub(2));
-        let inner_cols = usize::from(geom.width.saturating_sub(2));
-        let bar_rows = self.bottom_bar_rows(inner_rows);
-        let list_rows = inner_rows.saturating_sub(bar_rows);
-
-        let scroll = self.scroll_for(list_rows);
-        let mut lines = Vec::with_capacity(inner_rows);
-
-        if self.entries.is_empty() && list_rows > 0 {
-            lines.push(format!("  {}", self.empty_state_message()));
-        } else {
-            for entry in self.entries.iter().skip(scroll).take(list_rows) {
-                let mut line = String::new();
-                for _ in 0..entry.depth {
-                    line.push_str("  ");
-                }
-                line.push_str(&self.entry_icon(entry));
-                line.push_str(&sanitize_text(&entry.name));
-
-                if let Some(badge) = self.highest_priority_badge(&entry.path, entry.is_dir) {
-                    let clean_badge = sanitize_text(badge.symbol.as_str());
-                    let badge_width = display_width(clean_badge.as_ref());
-                    let line_width = display_width(&line);
-                    if inner_cols > badge_width + 1 && line_width + 1 + badge_width <= inner_cols {
-                        for _ in 0..(inner_cols - line_width - badge_width) {
-                            line.push(' ');
-                        }
-                        line.push_str(clean_badge.as_ref());
-                    } else if !clean_badge.is_empty() {
-                        line.push(' ');
-                        line.push_str(clean_badge.as_ref());
-                    }
-                }
-                lines.push(line);
-            }
-        }
-
-        if bar_rows > 0 {
-            while lines.len() < list_rows {
-                lines.push(String::new());
-            }
-            if bar_rows == 2
-                && let Some(err) = self.prompt_error()
-            {
-                lines.push(sanitize_text(err).into_owned());
-            }
-            lines.push(self.format_bottom_bar_for_width(inner_cols));
-        }
-
-        FloatSnapshot {
-            id: self.float_id,
-            title: Some(self.box_title()),
-            lines,
-            row: geom.row,
-            col: geom.col,
-            width: geom.width,
-            height: geom.height,
-        }
     }
 
     fn set_root_internal(&mut self, new_root: PathBuf) {
@@ -1153,15 +1012,9 @@ impl FileTree {
         if new_path.symlink_metadata().is_ok() {
             return Err(format!("Target already exists: {}", new_path.display()));
         }
-        for hook in &self.rename_hooks {
-            hook.will_rename(&old_path, &new_path)?;
-        }
         fs::rename(&old_path, &new_path).map_err(|err| format!("Rename failed: {err}"))?;
 
         self.remap_tracked_paths(&old_path, &new_path);
-        for hook in &self.rename_hooks {
-            hook.did_rename(&old_path, &new_path);
-        }
         self.refresh();
         self.select_path(&new_path);
         self.set_notice(format!("Renamed to {new_name}"));
@@ -1213,11 +1066,6 @@ impl FileTree {
         }
 
         if is_cut {
-            for hook in &self.rename_hooks {
-                if let Err(reason) = hook.will_rename(&src, &dest) {
-                    return self.set_error(reason);
-                }
-            }
             if let Err(err) = fs::rename(&src, &dest) {
                 if err.kind() == ErrorKind::CrossesDevices {
                     if let Err(copy_err) = copy_entry_safely(&src, &dest, src_meta.is_dir()) {
@@ -1237,9 +1085,6 @@ impl FileTree {
             }
             self.clipboard = None;
             self.remap_tracked_paths(&src, &dest);
-            for hook in &self.rename_hooks {
-                hook.did_rename(&src, &dest);
-            }
             self.expand_ancestors(&dest);
             self.refresh();
             self.select_path(&dest);
@@ -1314,20 +1159,6 @@ impl FileTree {
                 self.clipboard = None;
             }
         }
-    }
-
-    fn highest_priority_badge(&self, path: &Path, is_dir: bool) -> Option<FileBadge> {
-        let mut best: Option<FileBadge> = None;
-        for provider in &self.badge_providers {
-            if let Some(candidate) = provider.badge_for(path, is_dir)
-                && best
-                    .as_ref()
-                    .is_none_or(|b| candidate.priority > b.priority)
-            {
-                best = Some(candidate);
-            }
-        }
-        best
     }
 
     /// Arrow column + icon (+ trailing space) drawn before an entry's name.
@@ -1488,17 +1319,6 @@ fn fill_row(grid: &mut CellGrid, row: u16, start_col: u16, cols: usize, fg: Colo
             break;
         }
         grid.set_cell_with_char(row, c, ' ', fg, bg, None, CellModifiers::NONE);
-    }
-}
-
-const fn badge_color(kind: FileBadgeKind, theme: &UiTheme) -> Color {
-    match kind {
-        FileBadgeKind::DiagError | FileBadgeKind::GitConflict => theme.undercurl_error,
-        FileBadgeKind::DiagWarn | FileBadgeKind::GitModified => theme.undercurl_warn,
-        FileBadgeKind::DiagInfo | FileBadgeKind::GitUntracked => theme.undercurl_info,
-        FileBadgeKind::DiagHint | FileBadgeKind::GitStaged => theme.undercurl_hint,
-        FileBadgeKind::GitIgnored => theme.gutter_fg,
-        FileBadgeKind::Custom => theme.float_title_fg,
     }
 }
 

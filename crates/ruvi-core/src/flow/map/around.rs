@@ -342,6 +342,7 @@ pub(super) fn card_box(
     MapBox {
         id: state.id.clone(),
         title: state.title.clone(),
+        note: Vec::new(),
         body: Vec::new(),
         kind: MapBoxKind::Node(state.kind),
         x,

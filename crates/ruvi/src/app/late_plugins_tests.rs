@@ -173,7 +173,7 @@ mod with_a_real_plugin {
         assert!(loaded.is_none(), "nothing listed, nothing loaded");
         let (mut externals, _) = services.late_plugins.load(&config, &paths);
         let ext = externals.as_mut().unwrap();
-        let (again, _) = ext.add_installed(&config, &paths, None, None, Some(&["home".to_owned()]));
+        let (again, _) = ext.add_installed(&config, &paths, None, Some(&["home".to_owned()]));
         assert_eq!(
             again,
             [] as [String; 0],

@@ -15,10 +15,7 @@ mod tab_draw;
 mod theme;
 mod virtual_rows;
 
-use self::bars::{
-    format_usize_to_buf, render_dividers, render_modern_statusline, render_pane_statusline,
-    render_tabline,
-};
+use self::bars::{format_usize_to_buf, render_dividers, render_statusline, render_tabline};
 use self::cmdline::{cmdline_top_row, render_cmdline};
 use self::cursor_float::render_cursor_float;
 use self::message::render_messages;

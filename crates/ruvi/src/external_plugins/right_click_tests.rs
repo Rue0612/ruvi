@@ -57,7 +57,9 @@ fn chat_tab() -> (PluginUi, EditorState) {
         tab: TabRef(tab.0),
         blocks: vec![block(10, "first"), block(11, "second")],
     };
-    ui.chats.append(&mut editor, "harness", params).unwrap();
+    ui.chats
+        .append(&mut editor, "harness", params, &[])
+        .unwrap();
     (ui, editor)
 }
 

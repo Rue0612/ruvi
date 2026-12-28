@@ -22,10 +22,13 @@ use ruvi_protocols::plugin::{self as wire, PERMISSION_DENIED};
 use ruvi_tui::ui::chat::{ChatFrame, render_chat};
 use ruvi_tui::ui::{CellGrid, UiTheme};
 
+use super::chat_images::{self, ChatImage};
 use super::chat_mirror::ChatMirror;
 use super::host_ui::Notice;
 use super::map_tab::map_area;
+use super::roots::Root;
 use crate::config::{ChatMoveName, RuviConfig};
+use crate::images::config::ImagesConfig;
 
 /// One plugin's chat in one tab.
 #[derive(Debug)]
@@ -42,6 +45,8 @@ struct ChatTab {
     pending: Vec<u64>,
     /// The questions asked in the chat.
     cards: Vec<Card>,
+    /// The file of each image card.
+    pub(super) images: Vec<ChatImage>,
     /// The chat's name, as its tab shows it.
     title: String,
     /// The way to the chat on its plugin's map, when it has one.
@@ -138,6 +143,8 @@ pub(crate) struct ChatOptions {
     pub(crate) max_height: f64,
     /// `question_delay`.
     pub(crate) question_delay: Duration,
+    /// The key that says yes (`[keymaps.dialog]`).
+    pub(crate) approve_key: char,
 }
 
 impl Default for ChatOptions {
@@ -148,7 +155,7 @@ impl Default for ChatOptions {
 
 impl ChatOptions {
     /// The chat settings of `config`.
-    pub(crate) const fn of(config: &RuviConfig) -> Self {
+    pub(crate) fn of(config: &RuviConfig) -> Self {
         Self {
             how: match config.chat_move {
                 ChatMoveName::Mixed => ChatMove::Mixed,
@@ -157,6 +164,7 @@ impl ChatOptions {
             },
             max_height: config.chat_block_max_height,
             question_delay: config.question_delay(),
+            approve_key: config.approve_key(),
         }
     }
 }
@@ -166,6 +174,7 @@ impl ChatOptions {
 pub(crate) struct ChatTabs {
     tabs: Vec<ChatTab>,
     pub(crate) options: ChatOptions,
+    pub(super) images: ImagesConfig,
     outgoing: Vec<Notice>,
     /// What waits for the user outside the open chats, by plugin.
     items: BTreeMap<String, Vec<wire::UiPendingItem>>,
@@ -210,6 +219,7 @@ const fn kind(kind: wire::ChatBlockKind) -> ChatBlockKind {
         wire::ChatBlockKind::Permission => ChatBlockKind::Permission,
         wire::ChatBlockKind::Notice => ChatBlockKind::Notice,
         wire::ChatBlockKind::Warning => ChatBlockKind::Warning,
+        wire::ChatBlockKind::Image => ChatBlockKind::Image,
     }
 }
 
@@ -247,6 +257,7 @@ impl ChatTabs {
             marked: Vec::new(),
             pending: Vec::new(),
             cards: Vec::new(),
+            images: Vec::new(),
             title: title.unwrap_or(CHAT_FILETYPE).to_owned(),
             trail: Vec::new(),
             name: String::new(),
@@ -267,14 +278,27 @@ impl ChatTabs {
         editor: &mut EditorState,
         plugin: &str,
         p: wire::ChatAppendParams,
+        allowed_roots: &[Root],
     ) -> Result<(), ResponseError> {
+        let options = self.images.clone();
         let chat = self.own(plugin, p.tab)?;
         chat.take_search(editor);
         let prev_version = chat.log.version();
-        let delta = chat
-            .log
-            .append_batch(p.blocks.into_iter().map(|b| (b.id, kind(b.kind), b.text)))
-            .map_err(|err| bad(&err))?;
+        let mut images = Vec::new();
+        let blocks = p.blocks.into_iter().map(|mut b| {
+            if b.kind == wire::ChatBlockKind::Image {
+                let (text, found) = chat_images::card(&b.text, allowed_roots, &options);
+                images.extend(found.map(|(path, root)| ChatImage {
+                    block: b.id,
+                    path,
+                    root,
+                }));
+                b.text = text;
+            }
+            (b.id, kind(b.kind), b.text)
+        });
+        let delta = chat.log.append_batch(blocks).map_err(|err| bad(&err))?;
+        chat.images.extend(images);
         Self::changed(chat, editor, prev_version, delta)
     }
 
@@ -293,6 +317,7 @@ impl ChatTabs {
             chat.marked.retain(|id| log.has(*id));
             chat.pending.retain(|id| log.has(*id));
             chat.cards.retain(|card| log.has(card.block));
+            chat.images.retain(|img| log.has(img.block));
         }
         let width = chat_area(editor).width;
         chat.update_layout_for_delta(width, prev_version, delta);
@@ -314,6 +339,8 @@ impl ChatTabs {
         let chat = self.own(plugin, p.tab)?;
         chat.take_search(editor);
         chat.end_question(p.block, editor);
+        // Other text: no longer the card of that file.
+        chat.images.retain(|img| img.block != p.block);
         let prev_version = chat.log.version();
         let delta = chat.log.write(p.block, &p.text).map_err(|err| bad(&err))?;
         Self::changed(chat, editor, prev_version, delta)
@@ -329,6 +356,8 @@ impl ChatTabs {
         let chat = self.own(plugin, p.tab)?;
         chat.take_search(editor);
         chat.end_question(p.block, editor);
+        // Other text: no longer the card of that file.
+        chat.images.retain(|img| img.block != p.block);
         let prev_version = chat.log.version();
         let delta = chat.log.update(p.block, &p.text).map_err(|err| bad(&err))?;
         Self::changed(chat, editor, prev_version, delta)

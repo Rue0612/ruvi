@@ -8,13 +8,13 @@
 
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
-use std::fs::{self, File};
-use std::io::Read;
+use std::fs;
 use std::path::{Path, PathBuf};
 
 use thiserror::Error;
 
 use crate::editor::TabId;
+use crate::sandbox::{lead_plugin, metadata_without_links, read_small};
 
 /// Maximum number of bytes read from a `.git` file or worktree `gitdir` pointer.
 const MAX_GITFILE_BYTES: u64 = 4096;
@@ -114,19 +114,6 @@ impl TabContextMap {
         self.entries.get(&tab)?.title.as_deref()
     }
 
-    /// Returns every distinct tab root currently recorded, in deterministic
-    /// `TabId` order.
-    #[must_use]
-    pub fn all_roots(&self) -> Vec<PathBuf> {
-        let mut roots = Vec::new();
-        for ctx in self.entries.values() {
-            if !roots.iter().any(|existing| existing == &ctx.root) {
-                roots.push(ctx.root.clone());
-            }
-        }
-        roots
-    }
-
     /// Removes all contexts owned by `plugin` and returns their [`TabId`]s.
     pub fn remove_by_owner(&mut self, plugin: &str) -> Vec<TabId> {
         let mut removed = Vec::new();
@@ -147,18 +134,28 @@ pub enum TabRootError {
     /// The candidate path is empty, does not exist, or is not a directory.
     #[error("tab root does not exist or is not a directory: {0}")]
     NotADirectory(PathBuf),
-    /// The candidate directory is outside the plugin's allowed root boundaries.
+    /// The candidate directory is outside the plugin's allowed root boundaries,
+    /// whether it exists or not.
     #[error("tab root is outside allowed boundaries: {0}")]
     PermissionDenied(PathBuf),
 }
 
-/// Validates a candidate directory for `tab/open` and returns its canonical path.
+/// Whether the resolved path `real` is `root` or in it. `root` is resolved
+/// too; an empty one holds nothing.
+#[must_use]
+pub fn is_inside(real: &Path, root: &Path) -> bool {
+    root.is_absolute() && real.starts_with(root)
+}
+
+/// Validates a candidate directory for `tab/open` and returns its real path.
 ///
-/// Relative paths are resolved against `project_root`. The canonicalized
+/// `project_root` and `plugin_data_dir` are real paths, resolved once and
+/// never again here: what they lead to now doesn't count (decision 0070).
+/// Relative paths are resolved against `project_root`. The real
 /// directory is allowed if and only if it is:
 /// - inside `plugin_data_dir`,
 /// - inside `project_root`, or
-/// - `can_access_worktrees` is `true` (the plugin holds `GitWrite` or
+/// - `can_access_worktrees` is `true` (the plugin holds
 ///   `ProjectRead`) and [`resolve_worktree_main_root`] resolves the directory
 ///   to the canonical `project_root`.
 pub fn validate_tab_root(
@@ -175,31 +172,22 @@ pub fn validate_tab_root(
     } else {
         candidate.to_path_buf()
     };
-    let canon_candidate = fs::canonicalize(&resolved)
-        .map_err(|_| TabRootError::NotADirectory(candidate.to_path_buf()))?;
-    if !canon_candidate.is_dir() {
+    let inside = |real: &Path| {
+        let roots = [plugin_data_dir, project_root];
+        roots.iter().any(|root| is_inside(real, root))
+    };
+    let worktree = |real: &Path| {
+        can_access_worktrees && resolve_worktree_main_root(real).as_deref() == Some(project_root)
+    };
+    // The answer names only what the plugin gave, not where that leads.
+    let real = lead_plugin(&resolved, &inside)
+        .map(|led| led.real)
+        .filter(|real| inside(real) || worktree(real))
+        .ok_or_else(|| TabRootError::PermissionDenied(candidate.to_path_buf()))?;
+    if !metadata_without_links(&real).is_ok_and(|meta| meta.is_dir()) {
         return Err(TabRootError::NotADirectory(candidate.to_path_buf()));
     }
-
-    if let Ok(canon_data) = fs::canonicalize(plugin_data_dir)
-        && canon_candidate.starts_with(&canon_data)
-    {
-        return Ok(canon_candidate);
-    }
-
-    if let Ok(canon_project) = fs::canonicalize(project_root) {
-        if canon_candidate.starts_with(&canon_project) {
-            return Ok(canon_candidate);
-        }
-        if can_access_worktrees
-            && resolve_worktree_main_root(&canon_candidate).as_deref()
-                == Some(canon_project.as_path())
-        {
-            return Ok(canon_candidate);
-        }
-    }
-
-    Err(TabRootError::PermissionDenied(canon_candidate))
+    Ok(real)
 }
 
 /// Resolves the canonical main repository root for a verified git worktree `dir`.
@@ -296,15 +284,11 @@ fn find_nearest_worktree_root(canon_dir: &Path) -> Option<PathBuf> {
 /// non-empty line and no NUL bytes.
 fn read_single_line_regular_file(path: &Path) -> Option<String> {
     let meta = fs::symlink_metadata(path).ok()?;
-    if !meta.file_type().is_file() || meta.len() > MAX_GITFILE_BYTES {
+    if !meta.file_type().is_file() {
         return None;
     }
-    let file = File::open(path).ok()?;
-    let mut bytes = Vec::new();
-    file.take(MAX_GITFILE_BYTES + 1)
-        .read_to_end(&mut bytes)
-        .ok()?;
-    if u64::try_from(bytes.len()).ok()? > MAX_GITFILE_BYTES || bytes.contains(&0) {
+    let bytes = read_small(path, MAX_GITFILE_BYTES).ok()?;
+    if bytes.contains(&0) {
         return None;
     }
     let text = String::from_utf8(bytes).ok()?;
@@ -461,6 +445,7 @@ mod tests {
             (&other_wt, true),
             (&outside, true),
             (&sibling, true),
+            (&tmp.path().join("missing"), true),
         ] {
             assert!(matches!(
                 ok(cand, allow_wt),
@@ -470,7 +455,7 @@ mod tests {
 
         let file = p.join("file.rs");
         fs::write(&file, "fn main() {}\n").unwrap();
-        for bad in [Path::new(""), &tmp.path().join("missing"), &file] {
+        for bad in [Path::new(""), &p.join("missing"), &file] {
             assert!(matches!(ok(bad, true), Err(TabRootError::NotADirectory(_))));
         }
     }
@@ -489,7 +474,6 @@ mod tests {
         map.insert(TabId(3), ctx("/wt/a", None, "other"));
         assert_eq!(map.effective_root(TabId(2), default), Path::new("/wt/a"));
         assert_eq!(map.title(TabId(2)), Some("Agent A"));
-        assert_eq!(map.all_roots(), vec![PathBuf::from("/wt/a")]);
         assert_eq!(map.remove_by_owner("agent"), vec![TabId(2)]);
         assert!(!map.contains(TabId(2)) && map.contains(TabId(3)));
     }

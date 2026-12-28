@@ -23,6 +23,7 @@ fn with_status(
     let mut b = MapBox {
         id: "a".to_owned(),
         title: title.to_owned(),
+        note: Vec::new(),
         body: Vec::new(),
         kind: MapBoxKind::Node(FlowNodeKind::Explain),
         x: 0,

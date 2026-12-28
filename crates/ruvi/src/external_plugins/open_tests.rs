@@ -34,7 +34,7 @@ fn opens_relative_and_absolute_paths_inside_project_root() {
     fs::write(&file, "fn alpha() {}\n").unwrap();
 
     let mut editor = EditorState::new();
-    let roots = vec![project.path().to_path_buf()];
+    let roots = [Root::at_real(project.path().to_path_buf())];
 
     let rel = handle_editor_open(
         &mut editor,
@@ -69,10 +69,10 @@ fn opens_files_in_data_dir_and_extra_tab_root() {
     fs::write(&tab_file, "fn wt() {}\n").unwrap();
 
     let mut editor = EditorState::new();
-    let roots = vec![
-        project.path().to_path_buf(),
-        data_dir.path().to_path_buf(),
-        tab_root.path().to_path_buf(),
+    let roots = [
+        Root::at_real(project.path().to_path_buf()),
+        Root::at_real(data_dir.path().to_path_buf()),
+        Root::at_real(tab_root.path().to_path_buf()),
     ];
 
     let r1 = handle_editor_open(
@@ -106,7 +106,7 @@ fn rejects_paths_outside_allowed_roots_and_traversal_with_permission_denied() {
     fs::write(&secret, "top secret\n").unwrap();
 
     let mut editor = EditorState::new();
-    let roots = vec![project.clone()];
+    let roots = [Root::at_real(project.clone())];
 
     // Absolute outside path.
     let err = handle_editor_open(
@@ -158,7 +158,7 @@ fn rejects_symlink_escape_with_permission_denied() {
     symlink(&target, &link).unwrap();
 
     let mut editor = EditorState::new();
-    let roots = vec![project.clone()];
+    let roots = [Root::at_real(project.clone())];
 
     let err = handle_editor_open(
         &mut editor,
@@ -180,7 +180,7 @@ fn allows_path_outside_roots_if_already_open_in_editor() {
 
     let mut editor = EditorState::new();
     let existing = editor.open_file(&file).unwrap();
-    let roots = vec![project.path().to_path_buf()];
+    let roots = [Root::at_real(project.path().to_path_buf())];
 
     let res = handle_editor_open(
         &mut editor,
@@ -208,7 +208,7 @@ fn rejects_missing_empty_nul_and_directory_targets_with_invalid_params() {
     fs::create_dir_all(&subdir).unwrap();
 
     let mut editor = EditorState::new();
-    let roots = vec![project.path().to_path_buf()];
+    let roots = [Root::at_real(project.path().to_path_buf())];
 
     for bad in ["", "bad\0name", "does-not-exist.rs", "sub"] {
         let err = handle_editor_open(&mut editor, &open_params(bad), Some(project.path()), &roots)
@@ -225,7 +225,7 @@ fn positions_cursor_in_chars_and_clamps_out_of_bounds() {
     fs::write(&file, "héllo\n🦀rust\n").unwrap();
 
     let mut editor = EditorState::new();
-    let roots = vec![project.path().to_path_buf()];
+    let roots = [Root::at_real(project.path().to_path_buf())];
 
     // Exact multi-byte char column on line 1 (`'r'` is char col 1 after `'🦀'`).
     handle_editor_open(
@@ -273,7 +273,7 @@ fn supports_tab_and_split_targets_with_focus_true_and_false() {
     fs::write(&f3, "c0\nc1\n").unwrap();
 
     let mut editor = EditorState::new();
-    let roots = vec![project.path().to_path_buf()];
+    let roots = [Root::at_real(project.path().to_path_buf())];
     let b1 = editor.open_file(&f1).unwrap();
     let orig_tab = editor.active_tab_id();
     let orig_win = editor.active_window_id();
@@ -357,7 +357,7 @@ fn supports_tab_and_split_targets_with_focus_true_and_false() {
 fn a_file_opened_from_a_plugin_tab_follows_its_root() {
     use ruvi_core::tab_context::{TabContext, TabContextMap};
 
-    use crate::external_plugins::tabs::{all_tab_roots, follow_opened_files};
+    use crate::external_plugins::tabs::{follow_opened_files, tab_roots};
 
     let root = tempdir().unwrap();
     let outside = tempdir().unwrap();
@@ -388,7 +388,7 @@ fn a_file_opened_from_a_plugin_tab_follows_its_root() {
     assert_eq!((&followed.title, &followed.owner_plugin), (&None, &None));
     assert!(!tabs.contains(editor.active_tab_id()));
     let _ = tabs.remove(plugin_tab);
-    assert_eq!(all_tab_roots(&tabs), [] as [std::path::PathBuf; 0]);
+    assert_eq!(tab_roots(&tabs, "harness").count(), 0);
 }
 
 /// By default the screen is not divided, also when a plugin asks for it.
@@ -406,7 +406,7 @@ fn a_plugin_split_is_a_tab_unless_the_user_turned_splits_on() {
         target: OpenTarget::Split,
         focus: true,
     };
-    let roots = [project.path().canonicalize().unwrap()];
+    let roots = [Root::at_real(project.path().canonicalize().unwrap())];
     for _ in 0..2 {
         handle_editor_open(&mut editor, &params, Some(project.path()), &roots).unwrap();
         assert_eq!(editor.active_tab_window_count(), 1);
