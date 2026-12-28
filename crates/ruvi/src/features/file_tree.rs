@@ -45,13 +45,13 @@ pub trait TrashBackend: Send + Sync {
     fn trash(&self, path: &Path) -> Result<(), String>;
 }
 
-/// Default [`TrashBackend`] delegating to [`trash::delete`].
+/// Default [`TrashBackend`]: the user's own trash ([`ruvi_core::trash`]).
 #[derive(Clone, Copy, Debug, Default)]
 pub struct OsTrashBackend;
 
 impl TrashBackend for OsTrashBackend {
     fn trash(&self, path: &Path) -> Result<(), String> {
-        trash::delete(path).map_err(|err| err.to_string())
+        ruvi_core::trash::move_to_trash(path).map_err(|err| err.to_string())
     }
 }
 

@@ -20,6 +20,9 @@ pub const EDITOR_EVENT: &str = "editor/event";
 pub const UI_KEY: &str = "ui/key";
 /// Ruvi → plugin notification: the user closed a plugin view.
 pub const UI_CLOSED: &str = "ui/closed";
+/// Ruvi → plugin notification: the room of an open view changed.
+/// Params: [`UiResizedParams`](super::UiResizedParams).
+pub const UI_RESIZED: &str = "ui/resized";
 /// Ruvi → plugin notification: `config.toml`'s `home` names this plugin
 /// and Ruvi started without a file, so it may open a `home` view now.
 /// Params: [`HomeShowParams`](super::HomeShowParams).

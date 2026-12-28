@@ -8,7 +8,7 @@ fn paths(home: &Path) -> XdgPaths {
 
 fn runtime(home: &Path) -> OsString {
     let dir = home.join("run");
-    std::fs::create_dir_all(&dir).unwrap();
+    ruvi_core::persistence::create_private_dir(&dir).unwrap();
     dir.into_os_string()
 }
 

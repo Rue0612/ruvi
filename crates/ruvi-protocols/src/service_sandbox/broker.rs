@@ -48,10 +48,10 @@ impl SandboxBroker {
     /// A broker for the service that has `grants`.
     ///
     /// Every sandbox inherits the files that this process got from whoever
-    /// started it, and nothing here can close them. So the process must check
-    /// that there are none before it makes a broker: `refuse_open_files` in
-    /// `ruvi` does, once at the start of `ruvi --services` and again in each
-    /// sandbox.
+    /// started it, and nothing here can close them. So the process must have
+    /// none before it makes a broker: `ruvi --services` closes them first of
+    /// all (`close_open_files`), and each sandbox refuses to start with one
+    /// (`refuse_open_files`).
     ///
     /// # Errors
     /// When its thread can't be started.

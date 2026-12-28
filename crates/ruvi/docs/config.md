@@ -76,6 +76,19 @@ The sign shares the column of the fold marker, which wins. With no fold column i
 - `]c` / `[c` — Next / previous change, from the last to the first too. In a diff, the next / previous diff hunk
 - `git.next_change` / `git.prev_change` — The same, to bind other keys in `[keymaps]`
 
+Work with the change under the cursor. In brackets, the action for `[keymaps]`:
+
+- `<leader>gs` — Stage it: put it in the index for the next commit. In Visual mode, only the selected lines (`git.stage_hunk`)
+- `<leader>gS` — Stage every change of the file, or a file new to Git (`git.stage_buffer`)
+- `<leader>gu` — Undo the last stage of this file, until you commit or close it (`git.undo_stage`)
+- `<leader>gr` — Reset it: put back the lines of the index. In Visual mode, only the selected lines (`git.reset_hunk`)
+- `<leader>gR` — Reset every change of the file (`git.reset_buffer`)
+- `<leader>gp` — Preview it: the lines of the index, then yours (`git.preview_hunk`)
+
+Staging takes the text on screen, saved or not, and never writes your file. Resetting only edits the text: `u` brings it back, and nothing is saved until you save.
+
+If the index changed since the signs were drawn, nothing is staged and the signs are updated: look again and repeat. Some files need `git add`: those a filter rewrites (Git LFS), those with an `ident` or `working-tree-encoding` attribute and those that are not UTF-8. Nothing is staged either where Git has a `post-index-change` hook in its configuration, since it would run a program.
+
 Ruvi reads the index with `git`, in the background, when you open or save a file, when the index changes and when the terminal gets the focus back. Nothing a repository configures runs for it: no filters, hooks or file system monitor, and nothing is fetched. So a file that a filter rewrites (Git LFS, for one) shows as changed.
 
 Choose what a changed line shows, or turn it all off with `enabled = false`:
@@ -114,6 +127,8 @@ In a chat that takes them, such as an agent's, you can send images with your mes
 - A file path in the text (`/home/you/shot.png`, `~/shot.png` or `file://…`) goes as an image too.
 
 An agent's image shows as a card in the chat: its name, format, size in pixels and in bytes. `<CR>` or a click opens it in your viewer.
+
+Ruvi shows an agent's image only from the project, the plugin's data folder, the folders of the tabs the plugin opened, and the images you sent to it. A file anywhere else, or behind a link that leads out of them, is shown as outside those folders.
 
 Under the text, one line for each image says what will be sent. Up to 8 go with one message.
 

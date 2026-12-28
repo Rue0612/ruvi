@@ -52,7 +52,15 @@ fn an_untracked_file_is_one_change() {
     assert_eq!(untracked(""), GitMarks::default());
 }
 
-fn git(dir: &Path, args: &[&str]) {
+/// What the index holds for the file at `path`, if it holds it.
+fn indexed(path: &Path) -> Option<String> {
+    match base::read(path) {
+        Base::Indexed { text, .. } => Some(text.to_string()),
+        _ => None,
+    }
+}
+
+pub(super) fn git(dir: &Path, args: &[&str]) {
     let out = Command::new("git")
         .current_dir(dir)
         .args(["-c", "user.name=t", "-c", "user.email=t@t"])
@@ -75,7 +83,7 @@ fn git(dir: &Path, args: &[&str]) {
 }
 
 /// A repository with `file` committed.
-fn repository(file: &str, text: &str) -> TempDir {
+pub(super) fn repository(file: &str, text: &str) -> TempDir {
     let dir = tempdir().unwrap();
     git(dir.path(), &["init", "-q"]);
     std::fs::write(dir.path().join(file), text).unwrap();
@@ -92,18 +100,12 @@ fn the_base_is_what_the_index_holds() {
     std::fs::write(path("new"), "x\n").unwrap();
     std::fs::write(path("skipped"), "x\n").unwrap();
     std::fs::write(path("a*.txt"), "one\ntwo\n").unwrap();
-    assert_eq!(
-        base::read(&path("a*.txt")),
-        Base::Indexed("one\n".to_owned())
-    );
+    assert_eq!(indexed(&path("a*.txt")).as_deref(), Some("one\n"));
     assert_eq!(base::read(&path("new")), Base::Untracked);
     assert_eq!(base::read(&path("skipped")), Base::Nothing);
     assert_eq!(base::read(&path(".git/config")), Base::Nothing);
     git(dir.path(), &["add", "--", "a*.txt"]);
-    assert_eq!(
-        base::read(&path("a*.txt")),
-        Base::Indexed("one\ntwo\n".to_owned())
-    );
+    assert_eq!(indexed(&path("a*.txt")).as_deref(), Some("one\ntwo\n"));
     let outside = tempdir().unwrap();
     std::fs::write(outside.path().join("f"), "x\n").unwrap();
     assert_eq!(base::read(&outside.path().join("f")), Base::Nothing);
@@ -141,10 +143,7 @@ fn a_hostile_repository_runs_nothing() {
     std::fs::write(path(".gitattributes"), "* filter=evil diff=evil\n").unwrap();
     std::fs::write(path("f.txt"), "two\n").unwrap();
     std::fs::write(path("new"), "x\n").unwrap();
-    assert_eq!(
-        base::read(&path("f.txt")),
-        Base::Indexed("one\n".to_owned())
-    );
+    assert_eq!(indexed(&path("f.txt")).as_deref(), Some("one\n"));
     assert_eq!(base::read(&path("new")), Base::Untracked);
     assert!(!ran.exists(), "the repository ran a program");
 
@@ -179,14 +178,14 @@ fn a_hostile_repository_runs_nothing() {
     assert!(!ran.exists(), "a missing object was fetched");
 }
 
-struct Rig {
-    editor: EditorState,
-    worker: GitSignsWorker,
+pub(super) struct Rig {
+    pub(super) editor: EditorState,
+    pub(super) worker: GitSignsWorker,
     woken: Receiver<()>,
 }
 
 impl Rig {
-    fn open(path: &Path) -> Self {
+    pub(super) fn open(path: &Path) -> Self {
         let (wake, woken) = mpsc::channel();
         let mut editor = EditorState::new();
         editor.open_file(path).unwrap();
@@ -208,16 +207,16 @@ impl Rig {
         self.marks()
     }
 
-    fn marks(&mut self) -> GitMarks {
+    pub(super) fn marks(&mut self) -> GitMarks {
         let snapshot = self.editor.render_snapshot("NORMAL", None, None);
         let signs = snapshot.windows[0].git_signs.iter();
         GitMarks {
             signs: signs.map(|(row, cell)| (row.0, cell.sign)).collect(),
-            changes: Vec::new(),
+            ..GitMarks::default()
         }
     }
 
-    fn rows(&mut self) -> Vec<(usize, GitSign)> {
+    pub(super) fn rows(&mut self) -> Vec<(usize, GitSign)> {
         self.settle().signs.into_iter().collect()
     }
 }

@@ -157,7 +157,7 @@ There is one service for each plugin and project, and each runs in its own sandb
 
 - It needs bubblewrap 0.12 or newer and Landlock. Without one of them it doesn't start, and no key changes that, not even `allow_unsandboxed`. Ruvi uses only a `bwrap` that nobody but root can replace, so one in your home folder doesn't count. A Ruvi that was open before you installed it must be opened again.
 - It reaches the internet only through `HTTPS_PROXY`, and only the sites you list: the plugin's, and those of its sidecars (`:help plugin-sites`). Without any, it has no network.
-- It starts only when nothing but Ruvi's own files is open. Some terminals leave a file open in the programs they start, and a sandbox can't take that back. Then Ruvi names the file: open it in tmux or in another terminal.
+- It gets no file that somebody left open. Some terminals leave files open in the programs they start, and a sandbox can't take that back, so Ruvi closes them before it starts any service.
 - These variables say where its files are: `RUVI_SERVICE_DATA` (`projects/<key>/`), `RUVI_SERVICE_SHARED`, `RUVI_SERVICE_CONFIG` (a file like `config.toml`, with that one table) and `RUVI_SERVICE_PROJECT`. `TMPDIR` is in its own folder.
 - With `project-read` or `project-write`, `RUVI_SERVICE_IGNORE` is a file with the rules of your global Git ignore file (`core.excludesFile`, or `~/.config/git/ignore`), so that a service that copies the project can leave out what you ignore everywhere. It is empty when you have none, and written again at each start. When Ruvi can't read your rules, the service doesn't start and the message says why. Only your own Git config counts, never the project's or `GIT_CONFIG_GLOBAL`, and the service doesn't see `~/.gitconfig`. A plugin that may change the folder with your ignore file, such as your dotfiles, can choose what is copied.
 - With `exec`, a program in `$PATH` that is a link to a folder outside `$PATH` doesn't run, such as one you linked into `~/.local/bin`.
@@ -389,6 +389,7 @@ A plugin doesn't inherit Ruvi's environment. API keys, tokens and the D-Bus and 
 - `editor/event` — `{ "event", "buffer"?, "path"?, "oldPath"?, "version"?, "cursor"?, "mode"?, "selection"? }`
 - `ui/key` — `{ "view", "action", "line"? }`. A key of the view was pressed; `line` only in a `list`
 - `ui/closed` — `{ "view" }`. The user closed the view
+- `ui/resized` — `{ "view", "cols", "rows" }`. The room of an open view changed, because the terminal or the view did. Sent once for each new size, and not while the screen is too small to draw the view
 - `home/show` — `{ "commands": [{ "name", "desc" }], "cols"?, "rows"? }`. The plugin may open the home; lists every command the user can type and the available editor area (`cols`, `rows`), and is sent again if the terminal resizes while the home is open
 - `ui/flow/action` — `{ "flow", "node", "action", "text"? }`. An action was chosen; `text` only with `input: true`
 - `ui/flow/closed` — `{ "flow" }`. The user closed the flow
@@ -410,7 +411,7 @@ All but the first two are notifications. A plugin that isn't running misses them
 | :--- | :--- | :--- |
 | `log` (notification) | — | `{ "message", "level": "debug"\|"info"\|"warn"\|"error" }` |
 | `ui/notify` | `ui` | `{ "message", "level": "info"\|"warn"\|"error" }` → `null` |
-| `ui/open` | `ui` | a view → `{ "view" }` |
+| `ui/open` | `ui` | a view → `{ "view", "cols"?, "rows"? }` |
 | `ui/update` | `ui` | `{ "view", ...view }` → `null` |
 | `ui/close` | `ui` | `{ "view" }` → `null` |
 | `command/register` | `ui` | `{ "name", "desc", "args"?, "complete"? }` → `null`. Adds `:Name` while the plugin runs |
@@ -480,6 +481,8 @@ A view is a window Ruvi draws for the plugin, in the theme's colors:
 - `cursor` — Line to move the cursor line to, from 0. Without it, a new view starts on the first line and an update keeps the line
 - `keys` — One key each, such as `i`, `<CR>` or `<C-r>`; no sequences
 
+`cols` is how many columns a line has before it wraps (a list view's cursor mark is already taken off) and `rows` how many rows of content show at once, above the keys. Lay lines out for them; without them, as from an older Ruvi, don't assume a size. A column is a terminal cell: a wide character, such as `漢`, takes two.
+
 Ruvi scrolls (`j`/`k`, arrows, `<C-d>`/`<C-u>`, `g`/`G`, wheel), closes with `q`/`<Esc>`, and lists the keys at the bottom. Panels cover the editor. The newest view has the keyboard. `ui/update` replaces everything. Control and invisible characters show their code (`:help invisible`). Limits: 8 views per plugin and 10,000 lines per view.
 
 ### Home screen
@@ -515,7 +518,7 @@ To be the first screen, the plugin `home` names answers `home/show` with `"atSta
 ### Chat screens
 
 1. `tab/open` with `"transcript": true` opens a buffer the plugin owns. The user can move, search and copy in it, not edit it. It isn't saved or listed, and goes away with the tab. The plugin writes it with `editor/stream/*`, and no other plugin can.
-2. `tab/open` with `"chat": true` opens a chat that Ruvi draws (`:help harness-chat`). The plugin sends typed blocks of plain text, then only what changed, with `chat/*`. `kind` is `user`, `agent`, `tool`, `turn_meta`, `review`, `review_ended`, `question`, `permission`, `notice` or `warning` (drawn in the theme's warning color) or `image` (`text` is an absolute path; Ruvi draws a card and opens the file in the user's viewer), and `id` is unique in the chat. Control characters but newlines are dropped, a block holds up to 65536 characters, and the chat keeps its last 2000. No other plugin can change it.
+2. `tab/open` with `"chat": true` opens a chat that Ruvi draws (`:help harness-chat`). The plugin sends typed blocks of plain text, then only what changed, with `chat/*`. `kind` is `user`, `agent`, `tool`, `turn_meta`, `review`, `review_ended`, `question`, `permission`, `notice` or `warning` (drawn in the theme's warning color) or `image` (`text` is an absolute path; Ruvi draws a card and opens the file in the user's viewer; the file must be in the project, your data folder, the root of a tab you opened, or be an image the user sent you), and `id` is unique in the chat. Control characters but newlines are dropped, a block holds up to 65536 characters, and the chat keeps its last 2000. No other plugin can change it.
 3. `ui/input/open` docks a text box at the bottom of that tab, one per tab. It grows up to 8 rows. When the plugin stops, the box goes and the transcript or chat stays.
 
 | Key | Does |

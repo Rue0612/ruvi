@@ -238,7 +238,7 @@ pub(crate) fn reload_config(
     config: &mut RuviConfig,
     editor: &mut EditorState,
     modal: &mut ModalEngine,
-    frontend: &mut CrosstermFrontend,
+    frontend: &mut TerminalFrontend,
     services: &mut RuntimeServices,
 ) -> bool {
     reload_config_with(config, editor, modal, services, || {
