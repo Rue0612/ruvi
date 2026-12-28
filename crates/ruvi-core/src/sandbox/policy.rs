@@ -186,7 +186,7 @@ impl Rules<'_> {
             policy.listen_local.push(self.own.to_path_buf());
         }
         if let Some(root) = self.root {
-            git::apply_project_rules(&mut policy, root, self.git.as_ref(), self.granted);
+            git::apply_project_rules(&mut policy, root, self.git.as_ref(), self.granted)?;
         }
         if self.reads_git && has(Capability::ProjectRead) {
             let common = self.git.iter().map(|git| git.common.clone());
@@ -277,7 +277,7 @@ pub fn check_grant(
         root,
         GitDirs::find(root).as_ref(),
         &[capability],
-    );
+    )?;
     let places = Places::new(Some(root), &[data_dir]);
     find_places(&mut policy, &places, data_dir, own_files)
 }

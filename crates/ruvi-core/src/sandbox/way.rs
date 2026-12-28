@@ -7,6 +7,8 @@ pub(super) struct Way {
     pub(super) real: PathBuf,
     /// The real path of each link itself, not of what it points to.
     pub(super) links: Vec<PathBuf>,
+    /// The real path of each name that was looked up, links included.
+    pub(super) steps: Vec<PathBuf>,
     /// Whether every link was followed. If not, `real` ends with the first one
     /// that wasn't, so that opening it is refused.
     pub(super) ends: bool,
@@ -54,6 +56,7 @@ fn follow_from(path: &Path, inside: &dyn Fn(&Path) -> bool) -> Way {
     let mut way = Way {
         real: PathBuf::new(),
         links: Vec::new(),
+        steps: Vec::new(),
         ends: true,
         process: None,
         last: false,
@@ -78,6 +81,7 @@ fn follow_from(path: &Path, inside: &dyn Fn(&Path) -> bool) -> Way {
             }
             Some(Component::Normal(_)) => {
                 let next = way.real.join(name);
+                way.steps.push(next.clone());
                 let target = match std::fs::read_link(&next) {
                     Ok(target) => target,
                     Err(err) => {
@@ -142,6 +146,7 @@ fn follow_from(path: &Path, inside: &dyn Fn(&Path) -> bool) -> Way {
     Way {
         real,
         links: Vec::new(),
+        steps: Vec::new(),
         ends,
         process: None,
         last: path.is_symlink(),

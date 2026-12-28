@@ -40,6 +40,10 @@ pub enum Refused {
         /// What the system said.
         source: std::io::Error,
     },
+    /// The project is in Git's data, or holds it or a part of the way to it
+    /// where a plugin could change it, or that isn't clear.
+    #[error("a plugin could change where Git finds its data here, or Ruvi can't tell")]
+    GitData,
     /// Files that decide what plugins may do are there ([`OwnFiles`]).
     #[error("{} holds or is in {name}, which no plugin may change", .place.display())]
     Own {
