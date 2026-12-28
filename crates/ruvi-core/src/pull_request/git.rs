@@ -62,12 +62,13 @@ pub(super) struct Scratch {
     env: Vec<(String, String)>,
     /// Whether it borrows the project's objects.
     borrows: bool,
+    history: bool,
 }
 
 impl Scratch {
     /// An empty repository that has the objects of the project at `root` and
-    /// `settings`.
-    pub(super) fn new(root: &Path, settings: &Settings) -> Result<Self, String> {
+    /// `settings`. With `history` it gets old commits too, to compare them.
+    pub(super) fn new(root: &Path, settings: &Settings, history: bool) -> Result<Self, String> {
         let failed = |err: std::io::Error| format!("no folder for the commit: {err}");
         let deadline = Instant::now() + SEND_LIMIT;
         let shallow = project_git(root, &["rev-parse", "--is-shallow-repository"], deadline);
@@ -79,6 +80,7 @@ impl Scratch {
             env: settings.env(),
             // Objects that the project lacks would be missing here too.
             borrows: !settings.partial && shallow.as_deref() == Some("false"),
+            history,
         };
         let repository = scratch.repository();
         let mut init = scratch.command();
@@ -161,18 +163,55 @@ impl Scratch {
         Ok(said.strip_suffix('\n').unwrap_or(&said).to_owned())
     }
 
-    /// Gets the newest commit of branch `base` at `address`, and starts from
-    /// its files.
-    pub(super) fn fetch(&self, address: &str, base: &str) -> Result<String, String> {
-        let wanted = format!("+refs/heads/{base}:refs/base");
+    /// Gets `what`, a branch or a commit, from `address`: its commit.
+    pub(super) fn fetch(&self, address: &str, what: &str) -> Result<String, String> {
+        let wanted = format!("+{what}:refs/got");
         let mut args = vec!["fetch", "--quiet", "--no-tags", "--no-write-fetch-head"];
-        if !self.borrows {
+        if !self.borrows && !self.history {
             args.push("--depth=1");
         }
         args.extend(["--", address, &wanted]);
         self.run(self.git(&args))?;
-        self.run(self.git(&["read-tree", "refs/base"]))?;
-        self.run(self.git(&["rev-parse", "--verify", "refs/base^{commit}"]))
+        self.run(self.git(&["rev-parse", "--verify", "refs/got^{commit}"]))
+    }
+
+    /// The next commit starts from the files of `commit`.
+    pub(super) fn start_from(&self, commit: &str) -> Result<(), String> {
+        self.run(self.git(&["read-tree", commit])).map(|_| ())
+    }
+
+    /// Whether `commit` is `tip` or one of those before it.
+    pub(super) fn is_in(&self, commit: &str, tip: &str) -> Result<bool, String> {
+        // One that was never fetched is not before anything here.
+        let known = format!("{commit}^{{commit}}");
+        if self.output(self.git(&["cat-file", "-e", &known]))?.0 != Some(0) {
+            return Ok(false);
+        }
+        let command = self.git(&["merge-base", "--is-ancestor", commit, tip]);
+        match self.output(command)? {
+            (Some(0), ..) => Ok(true),
+            (Some(1), ..) => Ok(false),
+            (.., errors) => Err(explain(&errors)),
+        }
+    }
+
+    /// Whether merging `branch` into `base` would change nothing, as after a
+    /// merge of any kind.
+    pub(super) fn has_all_of(&self, base: &str, branch: &str) -> Result<bool, String> {
+        if self.is_in(branch, base)? {
+            return Ok(true);
+        }
+        let merge = self.git(&["merge-tree", "--write-tree", base, branch]);
+        let (status, tree, errors) = self.output(merge)?;
+        match status {
+            Some(0) => {
+                let was = self.run(self.git(&["rev-parse", &format!("{base}^{{tree}}")]))?;
+                Ok(String::from_utf8_lossy(&tree).trim_end() == was)
+            }
+            // They changed the same lines.
+            Some(1) => Ok(false),
+            _ => Err(explain(&errors)),
+        }
     }
 
     /// Joins `change` into the file `path` of the commit `base`.
@@ -277,13 +316,28 @@ impl Scratch {
         Ok(listed.lines().filter_map(name).collect())
     }
 
-    /// Pushes `commit` to `address` as the new branch `branch`.
-    pub(super) fn push(&self, address: &str, commit: &str, branch: &str) -> Result<(), String> {
+    /// Pushes `commit` to `address` as branch `branch`, which is at `was`, a
+    /// commit before it, or not there when that is empty.
+    pub(super) fn push(
+        &self,
+        address: &str,
+        commit: &str,
+        branch: &str,
+        was: &str,
+    ) -> Result<(), String> {
         let to = format!("refs/heads/{branch}");
-        // Only while there is no such branch: nobody's work is replaced.
-        let new = format!("--force-with-lease={to}:");
+        // Only while it is so: nobody's work is replaced.
+        let only = format!("--force-with-lease={to}:{was}");
         let what = format!("{commit}:{to}");
-        let args = ["push", "--quiet", "--no-verify", &new, "--", address, &what];
+        let args = [
+            "push",
+            "--quiet",
+            "--no-verify",
+            &only,
+            "--",
+            address,
+            &what,
+        ];
         self.run(self.git(&args)).map(|_| ())
     }
 }

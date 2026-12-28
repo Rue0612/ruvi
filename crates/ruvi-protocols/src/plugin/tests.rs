@@ -259,6 +259,7 @@ fn confirm_review_and_flow_round_trip() {
                 base_lines: 2,
                 reason: "keeps the old error".into(),
             }],
+            text: None,
         }],
         pull_request: None,
     };

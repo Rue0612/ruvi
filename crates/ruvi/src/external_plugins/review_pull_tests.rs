@@ -3,8 +3,12 @@ use std::path::Path;
 use std::process::Command;
 
 use ruvi_core::disk_base::DiskBase;
+use ruvi_core::pull_request::Tickets;
 use ruvi_core::review::HunkDecision;
-use ruvi_protocols::plugin::ReviewDecision;
+use ruvi_protocols::plugin::{
+    ReviewDecision, ReviewProposeParams, ReviewUpdateParams, STALE_VERSION,
+};
+use serde_json::{Value, json};
 
 use super::super::review_actions::{ACCEPT_HUNK, FINISH, QUIT, SET_TITLE};
 use super::*;
@@ -50,6 +54,7 @@ fn rig(remote: &str) -> Rig {
     editor.open_text("mine\n", None);
     let mut ui = PluginUi::default();
     ui.reviews.pull_requests = true;
+    ui.reviews.tickets = Tickets::new(dir.path().join(".key/key"));
     let review = ui.reviews.store.insert(ReviewSession {
         plugin: "agent".to_owned(),
         title: "Review".to_owned(),
@@ -139,6 +144,7 @@ fn a_review_that_arrived_ends_and_leaves_the_files_alone() {
     assert_eq!(params.decision, ReviewDecision::Partial);
     let file = &params.applied[0];
     assert_eq!((file.accepted_hunks, file.rejected_hunks), (1, 1));
+    assert_eq!(file.text.as_deref(), Some(&*after));
     let pull = params.pull_request.as_ref().unwrap();
     assert_eq!((&*pull.branch, &*pull.base), ("ruvi/review", "main"));
 }
@@ -205,4 +211,202 @@ fn other_reviews_only_change_the_files() {
     let session = none.ui.reviews.store.get_mut(none.review).unwrap();
     session.files[0].hunks[0].decision = HunkDecision::Rejected;
     assert_eq!(none.command(FINISH, ""), ReviewCommand::Done(None));
+}
+
+/// The pull request of a finished review.
+pub(crate) fn a_pull_request() -> PullRequest {
+    rig(GITHUB).asked(FINISH, "").1
+}
+
+impl Rig {
+    fn roots(&self) -> Vec<Root> {
+        vec![Root::at_real(self.dir.path().canonicalize().unwrap())]
+    }
+
+    fn propose(&mut self, plugin: &str, params: Value) -> Result<u64, ResponseError> {
+        let params: ReviewProposeParams = serde_json::from_value(params).unwrap();
+        let roots = self.roots();
+        let result = self
+            .ui
+            .propose_review(plugin, &params, &mut self.editor, &roots)?;
+        self.review = result.review.0;
+        Ok(self.review)
+    }
+
+    fn update(&mut self, params: Value) -> Result<(), ResponseError> {
+        let params: ReviewUpdateParams = serde_json::from_value(params).unwrap();
+        let roots = self.roots();
+        self.ui
+            .update_review("agent", &params, &mut self.editor, &roots)
+    }
+
+    /// Accepts all of the last review and shows it.
+    fn accept_all(&mut self) {
+        let session = self.ui.reviews.store.get_mut(self.review).unwrap();
+        for file in &mut session.files {
+            for hunk in &mut file.hunks {
+                hunk.decision = HunkDecision::Accepted;
+            }
+        }
+        let review = self.review;
+        self.ui.reviews.show(&mut self.editor, review, 0, Some(0));
+    }
+
+    /// Sends the first review; what `continues` takes then.
+    fn first(&mut self) -> Value {
+        let sending = self.sending();
+        let sent = Sent {
+            branch: "ruvi/review".to_owned(),
+            commit: "abc".to_owned(),
+        };
+        self.end(sending, Ok(sent));
+        let params = &self.ui.resolved[0].params;
+        let pull = params.pull_request.as_ref().unwrap();
+        json!({ "branch": pull.branch, "commit": pull.commit, "ticket": pull.ticket })
+    }
+}
+
+/// The first line of `a.txt` once more, on what the first review accepted.
+fn second(continues: &Value) -> Value {
+    let base = BEFORE.replace("one", "ONE");
+    json!({
+        "title": "Tab",
+        "pullRequest": { "continues": continues, "title": "More" },
+        "changes": [
+            { "path": "a.txt", "base": { "text": base }, "edits": [{
+                "start": { "line": 0, "col": 3 }, "end": { "line": 0, "col": 3 },
+                "text": "!" }] },
+            { "path": "gone.txt", "base": { "text": "old\n" }, "delete": true },
+            { "path": "new.txt", "base": {}, "edits": [{
+                "start": { "line": 0, "col": 0 }, "end": { "line": 0, "col": 0 },
+                "text": "new\n" }] },
+        ]
+    })
+}
+
+#[test]
+fn a_second_review_starts_from_the_pull_request() {
+    let mut rig = rig(GITHUB);
+    let continues = rig.first();
+    // What the user has there meanwhile doesn't count.
+    fs::write(rig.dir.path().join("a.txt"), "mine\n").unwrap();
+    rig.propose("agent", second(&continues)).unwrap();
+    rig.accept_all();
+    let sending = rig.sending();
+    assert_eq!(sending.pull.title, "More");
+    assert_eq!(
+        sending.pull.continued.as_ref().unwrap().branch,
+        "ruvi/review"
+    );
+    let texts = sending.changes.iter();
+    let texts: Vec<_> = texts
+        .map(|change| (&*change.before, change.after.as_deref()))
+        .collect();
+    let base = BEFORE.replace("one", "ONE");
+    let after = BEFORE.replace("one", "ONE!");
+    assert_eq!(
+        texts,
+        [
+            (&*base, Some(&*after)),
+            ("old\n", None),
+            ("", Some("new\n"))
+        ]
+    );
+    let sent = Sent {
+        branch: "ruvi/review".to_owned(),
+        commit: "def".to_owned(),
+    };
+    rig.end(sending, Ok(sent));
+    let applied = &rig.ui.resolved[1].params.applied;
+    assert_eq!(applied[0].text.as_deref(), Some(&*after));
+    assert!(applied[1].deleted && applied[1].text.is_none());
+    assert_eq!(rig.on_disk(), "mine\n");
+}
+
+/// Its changes are made on code that the folder doesn't have.
+#[test]
+fn a_second_review_never_changes_the_files() {
+    let mut rig = rig(GITHUB);
+    let continues = rig.first();
+    rig.propose("agent", second(&continues)).unwrap();
+    rig.accept_all();
+    rig.ui.reviews.pull_requests = false;
+    let ReviewCommand::Done(Some(why)) = rig.command(FINISH, "") else {
+        panic!("it finished");
+    };
+    assert!(why.contains("continues a pull request"), "{why}");
+    assert!(rig.is_open());
+    assert_eq!(rig.on_disk(), BEFORE);
+}
+
+#[test]
+fn only_the_branches_of_the_same_plugin_go_on() {
+    let mut rig = rig(GITHUB);
+    let continues = rig.first();
+    let code = |result: Result<u64, ResponseError>| result.unwrap_err().code;
+    // Another plugin's, or a name that Ruvi didn't give.
+    assert_eq!(
+        code(rig.propose("other", second(&continues))),
+        PULL_REQUEST_REFUSED
+    );
+    for branch in ["main", "ruvi/theirs"] {
+        let mut other = continues.clone();
+        other["branch"] = json!(branch);
+        assert_eq!(
+            code(rig.propose("agent", second(&other))),
+            PULL_REQUEST_REFUSED
+        );
+    }
+    // Another repository, no repository, or turned off.
+    let root = rig.dir.path().to_owned();
+    for remote in ["git@github.com:o/other.git", "git@example.com:o/r.git"] {
+        git(&root, &["remote", "set-url", "origin", remote]);
+        assert_eq!(
+            code(rig.propose("agent", second(&continues))),
+            PULL_REQUEST_REFUSED
+        );
+    }
+    git(&root, &["remote", "set-url", "origin", GITHUB]);
+    rig.ui.reviews.pull_requests = false;
+    assert_eq!(
+        code(rig.propose("agent", second(&continues))),
+        PULL_REQUEST_REFUSED
+    );
+    rig.ui.reviews.pull_requests = true;
+
+    // A text to start from needs a pull request that has it.
+    let mut alone = second(&continues);
+    alone["pullRequest"] = json!({});
+    let refused = code(rig.propose("agent", alone));
+    assert!(refused != PULL_REQUEST_REFUSED && refused != STALE_VERSION);
+    assert!(!rig.is_open());
+}
+
+/// The agent writes what it did after its review opened.
+#[test]
+fn an_update_can_bring_only_the_pull_request() {
+    let mut rig = rig(GITHUB);
+    let id = rig.review;
+    let part = |line: usize| {
+        json!({ "text": format!("Line {line}."),
+        "target": { "file": "a.txt", "line": line } })
+    };
+    let plan = json!({ "title": "Better lines",
+        "body": [{ "text": "All of it." }, part(0), part(4)] });
+    rig.update(json!({ "review": id, "pullRequest": plan }))
+        .unwrap();
+    // The answers stay, and what was rejected is not told.
+    let (_, pull) = rig.asked(FINISH, "");
+    assert_eq!(pull.title, "Better lines");
+    assert_eq!(pull.body, "All of it.\n\nLine 0.");
+    // The user's title wins.
+    assert_eq!(rig.asked(SET_TITLE, "Mine").1.title, "Mine");
+    assert!(rig.update(json!({ "review": id })).is_err());
+
+    let plan = json!({ "offer": false });
+    rig.update(json!({ "review": id, "pullRequest": plan }))
+        .unwrap();
+    assert!(rig.ui.pull_request(id).is_none());
+    assert_eq!(rig.command(FINISH, ""), ReviewCommand::Done(None));
+    assert_eq!(rig.on_disk(), BEFORE.replace("one", "ONE"));
 }

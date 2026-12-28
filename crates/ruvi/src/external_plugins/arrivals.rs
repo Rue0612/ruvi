@@ -76,7 +76,7 @@ impl PluginUi {
     ) -> Result<(), ResponseError> {
         let reviews = &mut self.reviews;
         editor.in_background(|e| reviews.update(plugin, params, e, roots))?;
-        if self.is_viewing(params.review.0, editor) {
+        if !params.changes.is_empty() && self.is_viewing(params.review.0, editor) {
             self.announce = Some(UPDATED.to_owned());
         }
         Ok(())

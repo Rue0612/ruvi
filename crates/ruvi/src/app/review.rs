@@ -208,10 +208,11 @@ fn finish_dialog(
         body.push("This also saves your own unsaved changes in:".to_owned());
     }
     body.extend(unsaved.iter().cloned());
-    if pull.is_some() {
-        // A stray `<CR>` sends nothing.
-        let keep = review_pull::KEEP_REVIEWING;
-        return DialogSnapshot::new(FINISH_TITLE, body, review_pull::choices(), keep).select(keep);
+    if let Some(pull) = pull {
+        let choices = review_pull::choices(pull);
+        // The last one keeps reviewing: a stray `<CR>` sends nothing.
+        let keep = choices.len() - 1;
+        return DialogSnapshot::new(FINISH_TITLE, body, choices, keep).select(keep);
     }
     body.push("Apply the review?".to_owned());
     DialogSnapshot::new(

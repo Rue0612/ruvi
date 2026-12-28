@@ -256,6 +256,7 @@ fn finishing_again_goes_on_after_the_trash_refused() {
         review: ReviewId(id),
         description: None,
         changes,
+        pull_request: None,
     };
     let roots = [Root::at_real(rig.dir.path().to_path_buf())];
     let updated = rig

@@ -12,9 +12,11 @@ use std::time::{Duration, Instant};
 mod git;
 mod join;
 mod settings;
+mod ticket;
 
 use git::{Scratch, is_ignored, project_git};
 use settings::Settings;
+pub use ticket::Tickets;
 
 /// The remote that gets the branch.
 const REMOTE: &str = "origin";
@@ -37,6 +39,10 @@ const FIND_LIMIT: Duration = Duration::from_secs(1);
 const SEND_LIMIT: Duration = Duration::from_secs(120);
 /// Longest part of an owner's or repository's name.
 const MAX_REPOSITORY_CHARS: usize = 100;
+/// Longest address of a page; GitHub refuses much longer ones.
+const MAX_PAGE_BYTES: usize = 6000;
+/// Last line of a description that was too long for the page's address.
+const CUT: &str = "_The rest of this description was too long to fill in._";
 /// How the addresses of repositories on GitHub begin.
 const GITHUB: [&str; 4] = [
     "https://github.com/",
@@ -67,6 +73,14 @@ pub struct Change {
     pub before: String,
     /// What it holds with the accepted changes; `None` when it is deleted.
     pub after: Option<String>,
+}
+
+/// A pull request that gets more changes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Continued {
+    pub branch: String,
+    /// The last commit that was sent there.
+    pub commit: String,
 }
 
 /// What was sent.
@@ -120,11 +134,17 @@ impl Destination {
     }
 
     /// Commits `changes` on the newest [`Self::base`] and pushes them to a new
-    /// branch named after `title`. Takes as long as the network does.
+    /// branch named after `title`, or adds them to the branch of `continued`
+    /// while that is not merged. Takes as long as the network does.
     ///
     /// # Errors
     /// Why nothing was sent, for the user.
-    pub fn send(&self, title: &str, changes: &[Change]) -> Result<Sent, String> {
+    pub fn send(
+        &self,
+        title: &str,
+        changes: &[Change],
+        continued: Option<&Continued>,
+    ) -> Result<Sent, String> {
         let deadline = Instant::now() + SEND_LIMIT;
         let settings = Settings::read(&self.root, deadline)?;
         let mut paths = Vec::with_capacity(changes.len());
@@ -137,17 +157,57 @@ impl Destination {
             }
             paths.push(path);
         }
-        let scratch = Scratch::new(&self.root, &settings)?;
-        let base = scratch.fetch(&self.address, &self.base)?;
+        let scratch = Scratch::new(&self.root, &settings, continued.is_some())?;
+        let newest = scratch.fetch(&self.address, &format!("refs/heads/{}", self.base))?;
+        let open = continued
+            .map(|earlier| self.still_open(&scratch, earlier, &newest))
+            .transpose()?
+            .flatten();
+        let start = open.as_ref().map_or(&newest, |(_, tip)| tip);
+        scratch.start_from(start)?;
         for (change, path) in changes.iter().zip(&paths) {
             scratch
-                .add(&base, path, change)
+                .add(start, path, change)
                 .map_err(|why| format!("{path} {why}"))?;
         }
-        let commit = scratch.commit(&base, title, settings.signs())?;
-        let branch = self.free_name(&scratch, title)?;
-        scratch.push(&self.address, &commit, &branch)?;
+        let commit = scratch.commit(start, title, settings.signs())?;
+        let (branch, was) = match open {
+            Some((branch, tip)) => (branch, tip),
+            None => (self.free_name(&scratch, title)?, String::new()),
+        };
+        scratch.push(&self.address, &commit, &branch, &was)?;
         Ok(Sent { branch, commit })
+    }
+
+    /// The branch of `earlier` and its newest commit. `None` when `newest`,
+    /// of the base branch, has its code: then a new one starts there.
+    fn still_open(
+        &self,
+        scratch: &Scratch,
+        earlier: &Continued,
+        newest: &str,
+    ) -> Result<Option<(String, String)>, String> {
+        let Continued { branch, commit } = earlier;
+        // The plugin says which commit it was: nothing else may get to Git.
+        if !commit.bytes().all(|byte| byte.is_ascii_hexdigit()) || commit.is_empty() {
+            return Err("the last commit of the pull request is not known".to_owned());
+        }
+        let there = scratch.branches(&self.address, branch)?.contains(branch);
+        if !there {
+            // GitHub keeps the commits of a pull request.
+            let tip = scratch.fetch(&self.address, commit).ok();
+            let merged = tip.is_some_and(|tip| scratch.has_all_of(newest, &tip) == Ok(true));
+            return merged.then_some(None).ok_or_else(|| {
+                let base = &self.base;
+                format!("the branch {branch} is gone, and its code is not in {base}")
+            });
+        }
+        let tip = scratch.fetch(&self.address, &format!("refs/heads/{branch}"))?;
+        if !scratch.is_in(commit, &tip)? {
+            return Err(format!("somebody replaced the branch {branch}"));
+        }
+        let merged = scratch.has_all_of(newest, &tip)?;
+        Ok((!merged).then(|| (branch.clone(), tip)))
     }
 
     /// The first name after `title` that no branch of the remote has.
@@ -161,16 +221,35 @@ impl Destination {
             .ok_or_else(|| format!("too many branches are named {wanted}"))
     }
 
-    /// GitHub's page that creates the pull request of `branch`, filled in.
+    /// GitHub's page that creates the pull request of `branch`, filled in, or
+    /// that leads to it once there is one. A `body` that is too long is cut at
+    /// the end of a line, and says so.
     #[must_use]
-    pub fn page(&self, branch: &str, title: &str) -> String {
-        format!(
+    pub fn page(&self, branch: &str, title: &str, body: &str) -> String {
+        let mut page = format!(
             "https://github.com/{}/compare/{}...{}?quick_pull=1&title={}",
             self.repository,
             encode(&self.base),
             encode(branch),
             encode(title)
-        )
+        );
+        if body.is_empty() {
+            return page;
+        }
+        page.push_str("&body=");
+        let whole = encode(body);
+        if page.len() + whole.len() <= MAX_PAGE_BYTES {
+            return page + &whole;
+        }
+        let end = encode(&format!("\n{CUT}"));
+        for line in body.split_inclusive('\n') {
+            let line = encode(line);
+            if page.len() + line.len() + end.len() > MAX_PAGE_BYTES {
+                break;
+            }
+            page.push_str(&line);
+        }
+        page + &end
     }
 }
 
@@ -208,6 +287,14 @@ pub fn branch_for(title: &str) -> String {
         "{BRANCH_PREFIX}{}",
         if name.is_empty() { NO_NAME } else { name }
     )
+}
+
+/// Whether `branch` is named as one that Ruvi makes.
+#[must_use]
+pub fn is_own_branch(branch: &str) -> bool {
+    let name = branch.strip_prefix(BRANCH_PREFIX).unwrap_or_default();
+    let plain = |byte: u8| byte.is_ascii_alphanumeric() || byte == b'-';
+    !name.is_empty() && name.bytes().all(plain)
 }
 
 /// `text` for an address. `/` stays: GitHub takes it in a branch's name.

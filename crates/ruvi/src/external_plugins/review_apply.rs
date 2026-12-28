@@ -19,6 +19,10 @@ use ruvi_protocols::plugin::{BufferRef, RejectionReason, ReviewAppliedFile};
 use super::super::editor::commit;
 use super::{check_version, delete, find_open_buffer_by_path, req_failed, stale};
 
+/// Told when a review that continues a pull request can't be sent.
+const ONLY_PULL_REQUEST: &str = "it continues a pull request, so it can only go there \
+                                 (`:help review-pull-request`)";
+
 pub(super) struct FileApplyPlan {
     path: PathBuf,
     buffer: Option<BufferId>,
@@ -40,6 +44,14 @@ pub(super) fn plan_apply(
     session: &ReviewSession,
     editor: &EditorState,
 ) -> Result<Vec<FileApplyPlan>, ResponseError> {
+    if session
+        .files
+        .iter()
+        .any(|f| f.given_base && f.hunk_counts().0 > 0)
+    {
+        // The user's folder lacks what these changes are made on.
+        return Err(req_failed(ONLY_PULL_REQUEST));
+    }
     let mut plans = Vec::with_capacity(session.files.len());
     let mut changed = Vec::new();
     let deadline = Instant::now() + delete::LIMIT;
@@ -284,6 +296,7 @@ pub(super) fn execute_apply(
         accepted_hunks: plan.accepted_hunks,
         rejected_hunks: plan.rejected_hunks,
         rejection_reasons: plan.reasons.clone(),
+        text: None,
     })
 }
 

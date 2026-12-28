@@ -11,11 +11,30 @@ use crate::external_plugins::browser::open_page;
 use crate::external_plugins::review_pull::{PullRequest, SendEnd};
 use crate::*;
 
-/// Index of each answer, when the review can become a pull request.
-pub(super) const SEND: usize = 0;
-const RETITLE: usize = 1;
-const ONLY_FILES: usize = 2;
-pub(super) const KEEP_REVIEWING: usize = 3;
+/// An answer to the question about a review that can become a pull request.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Answer {
+    Send,
+    Retitle,
+    OnlyFiles,
+    KeepReviewing,
+}
+
+/// The answers in order. A review that continues a pull request can't change
+/// the user's files, which lack what it is made on.
+const fn answers(pull: &PullRequest) -> &'static [Answer] {
+    if pull.continued.is_some() {
+        &[Answer::Send, Answer::Retitle, Answer::KeepReviewing]
+    } else {
+        &[
+            Answer::Send,
+            Answer::Retitle,
+            Answer::OnlyFiles,
+            Answer::KeepReviewing,
+        ]
+    }
+}
+
 /// Files that the question names before it counts the rest.
 const MAX_FILES: usize = 6;
 
@@ -43,9 +62,16 @@ pub(super) fn describe(pull: &PullRequest) -> Vec<String> {
     if pull.files.len() > files.len() {
         files.push(format!("{} more", pull.files.len() - files.len()));
     }
+    let base = &pull.to.base;
     let mut lines = vec![
         format!("Pull request: {}", pull.title),
-        format!("Branch: {} into {}", branch_for(&pull.title), pull.to.base),
+        match &pull.continued {
+            None => format!("Branch: {} into {}", branch_for(&pull.title), base),
+            Some(earlier) => format!(
+                "Adds to: {} into {base} (a new branch if that was merged)",
+                earlier.branch
+            ),
+        },
         format!("To: github.com/{}", pull.to.repository),
         format!("Files: {}", files.join(", ")),
     ];
@@ -58,22 +84,29 @@ pub(super) fn describe(pull: &PullRequest) -> Vec<String> {
     lines
 }
 
-pub(super) fn choices() -> Vec<DialogChoice> {
-    vec![
-        DialogChoice::approve("Open a pull request"),
-        DialogChoice::new("Change its title first", Some('e')),
-        DialogChoice::new("Only change my files", Some('f')),
-        DialogChoice::new("Keep reviewing", Some('r')),
-    ]
+pub(super) fn choices(pull: &PullRequest) -> Vec<DialogChoice> {
+    let choice = |answer: &Answer| match answer {
+        Answer::Send if pull.continued.is_some() => {
+            DialogChoice::approve("Add to the pull request")
+        }
+        Answer::Send => DialogChoice::approve("Open a pull request"),
+        Answer::Retitle => DialogChoice::new("Change its title first", Some('e')),
+        Answer::OnlyFiles => DialogChoice::new("Only change my files", Some('f')),
+        Answer::KeepReviewing => DialogChoice::new("Keep reviewing", Some('r')),
+    };
+    answers(pull).iter().map(choice).collect()
 }
 
 /// What `resolution` asks for `pull`.
 pub(super) fn answer(pull: PullRequest, resolution: DialogResolution) -> Finish {
-    match resolution {
-        DialogResolution::Chosen(SEND) => Finish::Send(pull),
-        DialogResolution::Chosen(RETITLE) => Finish::Retitle(pull.title),
-        DialogResolution::Chosen(ONLY_FILES) => Finish::Files,
-        _ => Finish::Nothing,
+    let DialogResolution::Chosen(chosen) = resolution else {
+        return Finish::Nothing;
+    };
+    match answers(&pull).get(chosen) {
+        Some(Answer::Send) => Finish::Send(pull),
+        Some(Answer::Retitle) => Finish::Retitle(pull.title),
+        Some(Answer::OnlyFiles) => Finish::Files,
+        Some(Answer::KeepReviewing) | None => Finish::Nothing,
     }
 }
 
@@ -118,13 +151,17 @@ pub(crate) fn ended(
     let message = match &end.result {
         Err(why) => format!("Not sent, the review stays open: {why}"),
         Ok(sent) => {
-            let page = end.pull.to.page(&sent.branch, &end.pull.title);
+            let branch = &sent.branch;
+            let page = end.pull.to.page(branch, &end.pull.title, &end.pull.body);
+            let earlier = end.pull.continued.as_ref();
+            let (done, next) = if earlier.is_some_and(|earlier| earlier.branch == *branch) {
+                ("Added to", "Its page is in your browser")
+            } else {
+                ("Sent to", "Create the pull request in your browser")
+            };
             match open_page(&page, &config.browser) {
-                Ok(()) => format!(
-                    "Sent to {}. Create the pull request in your browser",
-                    sent.branch
-                ),
-                Err(why) => format!("Sent to {}, but {why}: {page}", sent.branch),
+                Ok(()) => format!("{done} {branch}. {next}"),
+                Err(why) => format!("{done} {branch}, but {why}: {page}"),
             }
         }
     };
@@ -133,17 +170,5 @@ pub(crate) fn ended(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn each_answer_does_what_it_says() {
-        // The numbers above are places in the list.
-        let labels: Vec<_> = choices().into_iter().map(|c| c.label).collect();
-        assert_eq!(labels[SEND], "Open a pull request");
-        assert_eq!(labels[RETITLE], "Change its title first");
-        assert_eq!(labels[ONLY_FILES], "Only change my files");
-        assert_eq!(labels[KEEP_REVIEWING], "Keep reviewing");
-        assert!(choices()[SEND].approve);
-    }
-}
+#[path = "review_pull_tests.rs"]
+mod tests;

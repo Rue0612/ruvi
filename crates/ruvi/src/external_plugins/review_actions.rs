@@ -227,10 +227,11 @@ impl PluginUi {
     ) -> ReviewCommand {
         // The user's last edits count too.
         let _ = self.sync_reviews(editor);
-        if let Some(why) = self.reviews.blocked(review, editor) {
+        let pull = self.pull_request(review).map(Box::new);
+        let only_there = pull.as_ref().is_some_and(|pull| pull.continued.is_some());
+        if !only_there && let Some(why) = self.reviews.blocked(review, editor) {
             return ReviewCommand::Done(Some(not_applied(&why)));
         }
-        let pull = self.pull_request(review).map(Box::new);
         let asked = self.reviews.store.get_mut(review).map(|s| {
             let tally = after_last.then(|| Tally::of(s));
             let unsaved = unsaved_files(s, editor);

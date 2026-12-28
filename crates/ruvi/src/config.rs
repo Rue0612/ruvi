@@ -153,6 +153,12 @@ impl XdgPaths {
         self.config_dir.join("servers.toml")
     }
 
+    /// The key of the branches Ruvi made (decision 0078).
+    #[must_use]
+    pub fn pull_request_key(&self) -> PathBuf {
+        self.state_dir.join("pull-request.key")
+    }
+
     /// Path to `~/.local/state/ruvi/ruvi.log`.
     #[must_use]
     pub fn log_file(&self) -> PathBuf {

@@ -11,6 +11,7 @@ use ruvi_core::disk_base::DiskBase;
 use ruvi_core::editor::{BufferId, EditorState};
 use ruvi_core::git_internals::is_git_internal;
 use ruvi_core::io;
+use ruvi_core::pull_request::Tickets;
 use ruvi_core::review::{
     ReviewDecision as CoreDecision, ReviewFile, ReviewLayout as CoreLayout, ReviewSession,
     ReviewStore,
@@ -21,11 +22,12 @@ use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
 use ruvi_protocols::plugin::{
     BufferRef, PERMISSION_DENIED, ReviewAppliedFile, ReviewDecision, ReviewFileChange,
     ReviewFocusParams, ReviewId, ReviewLayout, ReviewProposeParams, ReviewProposeResult,
-    ReviewResolvedParams, STALE_VERSION, TextEdit,
+    ReviewPullRequestPlan, ReviewResolvedParams, STALE_VERSION, TextEdit,
 };
 
 use super::editor::{MAX_EDITS_PER_CALL, byte_at};
 use super::invalid;
+use super::review_pull::check_bases;
 use super::review_view::ReviewView;
 use super::roots::{Root, lead};
 
@@ -54,6 +56,9 @@ pub(crate) struct PluginReviews {
     saved: Vec<BufferId>,
     /// `review_pull_request` in `config.toml`.
     pub(super) pull_requests: bool,
+    pub(super) tickets: Tickets,
+    /// What the plugins said of the pull requests, by review id.
+    pub(super) plans: BTreeMap<u64, ReviewPullRequestPlan>,
     /// What each review on its way to GitHub will be, by review id.
     pub(super) sending: BTreeMap<u64, ResolvedReview>,
     /// What the user called the pull requests, by review id.
@@ -74,12 +79,14 @@ impl PluginReviews {
         if params.changes.is_empty() {
             return Err(invalid("review/propose requires at least one file change"));
         }
+        self.check_plan(plugin, allowed_roots, params.pull_request.as_ref())?;
         let files = params
             .changes
             .iter()
             .enumerate()
             .map(|(i, c)| prepare_review_file(i, c, &*editor, allowed_roots))
             .collect::<Result<Vec<_>, _>>()?;
+        check_bases(&files, params.pull_request.as_ref())?;
         let title = params
             .title
             .as_deref()
@@ -97,6 +104,7 @@ impl PluginReviews {
             files,
             ..ReviewSession::default()
         });
+        self.plan(id, params.pull_request.as_ref());
         self.open_view(editor, id);
         Ok(ReviewProposeResult {
             review: ReviewId(id),
@@ -185,6 +193,7 @@ impl PluginReviews {
                 accepted_hunks: 0,
                 rejected_hunks: f.hunks.len(),
                 rejection_reasons: Vec::new(),
+                text: None,
             })
             .collect();
         Some(ResolvedReview {
@@ -245,6 +254,9 @@ fn prepare_review_file(
     editor: &EditorState,
     allowed_roots: &[Root],
 ) -> Result<ReviewFile, ResponseError> {
+    if let Some(base) = &change.base {
+        return base::prepare(idx, change, base, allowed_roots);
+    }
     if change.delete {
         return delete::prepare(idx, change, editor, allowed_roots);
     }
@@ -439,6 +451,8 @@ mod apply;
 use apply::{execute_apply, plan_apply, save_accepted};
 pub(super) use apply::{rejection_reasons, unsaved_files};
 
+#[path = "review_base.rs"]
+mod base;
 #[path = "review_delete.rs"]
 mod delete;
 pub(super) use delete::going_files;

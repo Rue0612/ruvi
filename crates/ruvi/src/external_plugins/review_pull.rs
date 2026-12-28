@@ -2,18 +2,27 @@
 //! (decision 0078): what is sent, what the question about it needs, and the
 //! end of a review that was sent.
 
+use std::path::Path;
+
 use ruvi_core::editor::EditorState;
-use ruvi_core::pull_request::{Change, Destination, MAX_TITLE_CHARS, Sent};
-use ruvi_core::review::{ReviewFile, ReviewSession};
+use ruvi_core::pull_request::{
+    Change, Continued, Destination, MAX_TITLE_CHARS, Sent, is_own_branch,
+};
+use ruvi_core::review::{DiffSide, HunkDecision, ReviewFile, ReviewSession};
+use ruvi_protocols::jsonrpc::ResponseError;
 use ruvi_protocols::plugin::{
-    ReviewAppliedFile, ReviewId, ReviewPullRequest, ReviewResolvedParams,
+    PULL_REQUEST_REFUSED, ReviewAppliedFile, ReviewBodyPart, ReviewContinues, ReviewId,
+    ReviewPullRequest, ReviewPullRequestPlan, ReviewResolvedParams, ReviewSide,
 };
 
 use super::confirm::sanitize_line;
 use super::host_ui::PluginUi;
+use super::invalid;
+use super::map_owners::names;
 use super::map_review::leave_ended_map;
 use super::review::{PluginReviews, ResolvedReview, decision_of, rejection_reasons};
 use super::review_actions::{NO_REVIEW, REVIEW_CHANGED, ReviewAt, ReviewCommand};
+use super::roots::Root;
 
 /// Told when a review that is on its way is asked for something.
 const IS_BEING_SENT: &str = "This review is being sent to GitHub";
@@ -27,6 +36,10 @@ pub(crate) struct PullRequest {
     pub(crate) title: String,
     /// The accepted files, from the project's root.
     pub(crate) files: Vec<String>,
+    /// Its description, in Markdown.
+    pub(crate) body: String,
+    /// The earlier one that gets this review.
+    pub(crate) continued: Option<Continued>,
     /// Changes without an answer, which are left out.
     pub(crate) waiting: usize,
 }
@@ -50,7 +63,13 @@ pub struct SendEnd {
 impl Sending {
     /// Sends it, which takes as long as the network does.
     pub(crate) fn run(self) -> SendEnd {
-        let result = self.pull.to.send(&self.pull.title, &self.changes);
+        let PullRequest {
+            to,
+            title,
+            continued,
+            ..
+        } = &self.pull;
+        let result = to.send(title, &self.changes, continued.as_ref());
         SendEnd {
             review: self.review,
             pull: self.pull,
@@ -63,14 +82,45 @@ fn accepted(session: &ReviewSession) -> impl Iterator<Item = &ReviewFile> {
     session.files.iter().filter(|file| file.hunk_counts().0 > 0)
 }
 
-/// The pull request that `session` can become, called `title`. `None` when
-/// nothing was accepted, or some of it isn't in a project on GitHub.
-fn pull_of(session: &ReviewSession, title: Option<&String>) -> Option<PullRequest> {
+/// The parts of a description that are about something the user accepted.
+fn body_of(session: &ReviewSession, parts: &[ReviewBodyPart]) -> String {
+    let stays = |part: &&ReviewBodyPart| {
+        let Some(target) = &part.target else {
+            return true;
+        };
+        let named = |file: &&ReviewFile| names(Path::new(&target.file), &file.path);
+        accepted(session).find(named).is_some_and(|file| {
+            let Some(first) = target.line else {
+                return true;
+            };
+            let side = match target.side {
+                ReviewSide::New => DiffSide::Proposed,
+                ReviewSide::Old => DiffSide::Base,
+            };
+            let last = target.end_line.unwrap_or(first).max(first);
+            let hunks = file.hunks_on(side, first, last);
+            let mut hunks = hunks.into_iter().map(|hunk| file.hunks[hunk].decision);
+            hunks.any(|decision| decision == HunkDecision::Accepted)
+        })
+    };
+    let parts = parts.iter().filter(stays).map(|part| part.text.trim());
+    parts.collect::<Vec<_>>().join("\n\n")
+}
+
+/// The pull request that `session` can become, called `title`, as its plugin
+/// planned it. `None` when nothing was accepted, or some of it isn't in a
+/// project on GitHub.
+fn pull_of(
+    session: &ReviewSession,
+    title: Option<&String>,
+    plan: &ReviewPullRequestPlan,
+) -> Option<PullRequest> {
     accepted(session).next()?;
     let to = Destination::find(&session.root)?;
     // Text without a file of the project has no place in a commit.
-    let sendable =
-        |file: &ReviewFile| (file.disk.is_some() || file.deletes()) && to.holds(&file.path);
+    let sendable = |file: &ReviewFile| {
+        (file.disk.is_some() || file.deletes() || file.given_base) && to.holds(&file.path)
+    };
     if !accepted(session).all(sendable) {
         return None;
     }
@@ -79,10 +129,16 @@ fn pull_of(session: &ReviewSession, title: Option<&String>) -> Option<PullReques
         inside.unwrap_or(&file.path).display().to_string()
     };
     let files: Vec<_> = accepted(session).map(name).collect();
-    let title = one_line(title.unwrap_or(&session.title));
+    let title = title.or(plan.title.as_ref()).unwrap_or(&session.title);
+    let title = one_line(title);
     Some(PullRequest {
         title: title.or_else(|| one_line(&format!("Update {}", files.first()?)))?,
         files,
+        body: body_of(session, &plan.body),
+        continued: plan.continues.as_ref().map(|earlier| Continued {
+            branch: earlier.branch.clone(),
+            commit: earlier.commit.clone(),
+        }),
         waiting: session.files.iter().map(|file| file.hunk_counts().2).sum(),
         to,
     })
@@ -113,10 +169,11 @@ fn resolved(session: &ReviewSession) -> ResolvedReview {
             path: Some(file.path.display().to_string()),
             buffer: None,
             version: None,
-            deleted: false,
+            deleted: file.deletes() && accepted > 0,
             accepted_hunks: accepted,
             rejected_hunks: rejected + pending,
             rejection_reasons: rejection_reasons(file),
+            text: (!file.deletes() && accepted > 0).then(|| file.reconstruct_final_text()),
         }
     };
     ResolvedReview {
@@ -140,7 +197,61 @@ impl PluginReviews {
     fn forget_ended(&mut self) {
         let open = |id: &u64| self.store.sessions().iter().any(|s| s.id == *id);
         self.titles.retain(|id, _| open(id));
+        self.plans.retain(|id, _| open(id));
     }
+
+    /// Keeps what its plugin said of the pull request of review `id`.
+    pub(super) fn plan(&mut self, id: u64, plan: Option<&ReviewPullRequestPlan>) {
+        self.forget_ended();
+        if let Some(plan) = plan {
+            self.plans.insert(id, plan.clone());
+        }
+    }
+
+    /// Whether Ruvi made the branch of `earlier` for `plugin`, in the
+    /// repository of `to`.
+    fn made(&self, plugin: &str, to: &Destination, earlier: &ReviewContinues) -> bool {
+        let ReviewContinues { branch, ticket, .. } = earlier;
+        is_own_branch(branch) && self.tickets.check(ticket, plugin, &to.repository, branch)
+    }
+
+    /// Checks the pull request that `plugin` plans for a review in `roots`.
+    ///
+    /// # Errors
+    /// `PULL_REQUEST_REFUSED` when it continues one that it can't.
+    pub(super) fn check_plan(
+        &self,
+        plugin: &str,
+        roots: &[Root],
+        plan: Option<&ReviewPullRequestPlan>,
+    ) -> Result<(), ResponseError> {
+        let Some(earlier) = plan.and_then(|plan| plan.continues.as_ref()) else {
+            return Ok(());
+        };
+        let refused = |why: &str| Err(ResponseError::new(PULL_REQUEST_REFUSED, why));
+        if !self.pull_requests {
+            return refused("the user turned pull requests off");
+        }
+        let project = roots.first().map(Root::real);
+        match project.and_then(Destination::find) {
+            None => refused("the project has no place on GitHub"),
+            Some(to) if self.made(plugin, &to, earlier) => Ok(()),
+            Some(_) => refused("Ruvi didn't make this branch for this plugin"),
+        }
+    }
+}
+
+/// Checks that only a review that continues a pull request has `files` that
+/// start from one.
+pub(super) fn check_bases(
+    files: &[ReviewFile],
+    plan: Option<&ReviewPullRequestPlan>,
+) -> Result<(), ResponseError> {
+    let continues = plan.is_some_and(|plan| plan.offer && plan.continues.is_some());
+    if !continues && files.iter().any(|file| file.given_base) {
+        return Err(invalid("`base` needs a `pullRequest` that `continues`"));
+    }
+    Ok(())
 }
 
 impl PluginUi {
@@ -161,7 +272,14 @@ impl PluginUi {
             .sessions()
             .iter()
             .find(|s| s.id == id)?;
-        pull_of(session, self.reviews.titles.get(&id))
+        let planned = self.reviews.plans.get(&id).cloned().unwrap_or_default();
+        if !planned.offer {
+            return None;
+        }
+        let pull = pull_of(session, self.reviews.titles.get(&id), &planned)?;
+        // The project can have another `origin` by now.
+        let made = |earlier| self.reviews.made(&session.plugin, &pull.to, earlier);
+        planned.continues.as_ref().is_none_or(made).then_some(pull)
     }
 
     /// `:reviewtitle {title}`: what the pull request of `review` is called.
@@ -222,11 +340,16 @@ impl PluginUi {
             return;
         }
         self.reviews.close_view(editor, end.review);
+        let repository = &end.pull.to.repository;
+        let tickets = &self.reviews.tickets;
+        let ticket = tickets.issue(&resolved.plugin, repository, &sent.branch);
         resolved.params.pull_request = Some(ReviewPullRequest {
             repository: end.pull.to.repository.clone(),
             base: end.pull.to.base.clone(),
             branch: sent.branch.clone(),
             commit: sent.commit.clone(),
+            // Without one the next review starts a pull request of its own.
+            ticket: ticket.unwrap_or_default(),
         });
         self.resolved.push(resolved);
         leave_ended_map(back, editor);
@@ -235,4 +358,4 @@ impl PluginUi {
 
 #[cfg(test)]
 #[path = "review_pull_tests.rs"]
-mod tests;
+pub(crate) mod tests;

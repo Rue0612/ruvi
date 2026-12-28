@@ -126,7 +126,7 @@ fn accepted_code_goes_to_a_new_branch_and_the_project_stays() {
         world.change("new/b.txt", "", Some("new\n")),
         world.change("run.sh", "true\n", Some("false\n")),
     ];
-    let sent = to.send("Count: the lines!", &changes).unwrap();
+    let sent = to.send("Count: the lines!", &changes, None).unwrap();
     assert_eq!(sent.branch, "ruvi/count-the-lines");
     // Only the accepted change: the person's own line stays at home.
     assert_eq!(
@@ -142,7 +142,7 @@ fn accepted_code_goes_to_a_new_branch_and_the_project_stays() {
 
     // The name is taken now, and what is there stays.
     let changes = [world.change("run.sh", "true\n", None)];
-    let again = to.send("Count the lines", &changes).unwrap();
+    let again = to.send("Count the lines", &changes, None).unwrap();
     assert_eq!(again.branch, "ruvi/count-the-lines-2");
     let files = world.git("remote", &["ls-tree", "--name-only", &again.branch]);
     assert_eq!(files, "a.txt\n");
@@ -156,7 +156,7 @@ fn a_file_that_git_ignores_stays() {
     let to = world.to();
     world.write(".gitignore", ".env\n");
     let secret = world.change(".env", "", Some("TOKEN=1\n"));
-    let why = to.send("T", &[secret]).unwrap_err();
+    let why = to.send("T", &[secret], None).unwrap_err();
     assert!(why.contains(".env is ignored"), "{why}");
     assert_eq!(world.git("remote", &["branch", "--list", "ruvi/*"]), "");
 }
@@ -174,7 +174,7 @@ fn it_starts_from_the_newest_code_of_the_remote() {
 
     let ours = LINES.replace("one", "ONE");
     let sent = to
-        .send("T", &[world.change("a.txt", LINES, Some(&ours))])
+        .send("T", &[world.change("a.txt", LINES, Some(&ours))], None)
         .unwrap();
     assert_eq!(
         world.on(&sent.branch, "a.txt"),
@@ -183,13 +183,13 @@ fn it_starts_from_the_newest_code_of_the_remote() {
 
     // The same lines: nothing leaves.
     let ours = LINES.replace("seven", "7");
-    let refused = to.send("U", &[world.change("a.txt", LINES, Some(&ours))]);
+    let refused = to.send("U", &[world.change("a.txt", LINES, Some(&ours))], None);
     assert_eq!(
         refused,
         Err("a.txt doesn't fit on the newest code there".to_owned())
     );
     // What is there already makes no commit.
-    let same = to.send("V", &[world.change("a.txt", LINES, Some(&theirs))]);
+    let same = to.send("V", &[world.change("a.txt", LINES, Some(&theirs))], None);
     assert!(same.unwrap_err().contains("already"));
     let branches = world.git("remote", &["branch", "--format=%(refname:short)"]);
     assert_eq!(branches, format!("main\n{}\n", sent.branch));
@@ -205,7 +205,7 @@ fn a_shallow_project_sends_too() {
     fs::rename(world.path("project"), world.path("old")).unwrap();
     fs::rename(world.path("shallow"), world.path("project")).unwrap();
     let change = world.change("a.txt", "newer\n", Some("newest\n"));
-    let sent = world.to().send("T", &[change]).unwrap();
+    let sent = world.to().send("T", &[change], None).unwrap();
     assert_eq!(world.on(&sent.branch, "a.txt"), "newest\n");
 }
 
@@ -241,12 +241,12 @@ fn nothing_the_project_names_runs() {
     )
     .unwrap();
     let change = || world.change("a.txt", LINES, Some("x\n"));
-    to.send("T", &[change()]).unwrap();
+    to.send("T", &[change()], None).unwrap();
     assert!(!Path::new(&ran).exists());
 
     // One that the push would need is refused by name.
     world.git("project", &["config", "core.sshCommand", &evil]);
-    let why = to.send("U", &[change()]).unwrap_err();
+    let why = to.send("U", &[change()], None).unwrap_err();
     assert!(why.contains("core.sshcommand"), "{why}");
     assert!(!Path::new(&ran).exists());
 }
@@ -275,12 +275,13 @@ fn the_commit_is_signed_as_the_person_does() {
             .into(),
             partial: false,
         };
-        let scratch = Scratch::new(&to.root, &settings).unwrap();
-        let base = scratch.fetch(&to.address, "main").unwrap();
+        let scratch = Scratch::new(&to.root, &settings, false).unwrap();
+        let base = scratch.fetch(&to.address, "refs/heads/main").unwrap();
+        scratch.start_from(&base).unwrap();
         let change = world.change("a.txt", LINES, Some("x\n"));
         scratch.add(&base, "a.txt", &change).unwrap();
         let commit = scratch.commit(&base, "T", settings.signs())?;
-        scratch.push(&to.address, &commit, "ruvi/t")?;
+        scratch.push(&to.address, &commit, "ruvi/t", "")?;
         Ok::<_, String>(world.git("remote", &["cat-file", "-p", &commit]))
     };
     let failed = "#!/bin/sh\necho 'gpg: signing failed: No pinentry' >&2\nexit 2\n";
@@ -329,6 +330,10 @@ fn a_destination_needs_a_remote_on_github() {
 #[test]
 fn names_and_addresses_have_only_plain_characters() {
     assert_eq!(branch_for("Count the lines"), "ruvi/count-the-lines");
+    assert!(is_own_branch("ruvi/count-the-lines-2"));
+    for other in ["main", "ruvi/", "ruvi/a/b", "ruvi/*", "ruvi/a b", ""] {
+        assert!(!is_own_branch(other), "{other}");
+    }
     assert_eq!(branch_for("  --upload-pack=x ..~^:"), "ruvi/upload-pack-x");
     assert_eq!(branch_for("ação"), "ruvi/a-o");
     assert_eq!(branch_for("日本"), "ruvi/change");
@@ -340,7 +345,143 @@ fn names_and_addresses_have_only_plain_characters() {
         base: "main".to_owned(),
     };
     assert_eq!(
-        to.page("ruvi/a", "A & b=ç"),
+        to.page("ruvi/a", "A & b=ç", ""),
         "https://github.com/o/r/compare/main...ruvi/a?quick_pull=1&title=A%20%26%20b%3D%C3%A7"
     );
+}
+
+/// A project with a first pull request, and the change that comes after it.
+struct Later {
+    world: World,
+    to: Destination,
+    earlier: Continued,
+    first: String,
+    second: String,
+}
+
+impl Later {
+    fn new() -> Self {
+        let world = World::new();
+        // As GitHub does, so that a commit without a branch can be had.
+        world.git(
+            "remote",
+            &["config", "uploadpack.allowAnySHA1InWant", "true"],
+        );
+        let to = world.to();
+        let first = LINES.replace("one", "ONE");
+        let sent = to.send("First", &[world.change("a.txt", LINES, Some(&first))], None);
+        let sent = sent.unwrap();
+        Self {
+            world,
+            to,
+            earlier: Continued {
+                branch: sent.branch,
+                commit: sent.commit,
+            },
+            // The same line again: it fits only on the first change.
+            second: first.replace("ONE", "ONE!"),
+            first,
+        }
+    }
+
+    fn send(&self) -> Result<Sent, String> {
+        let change = self.world.change("a.txt", &self.first, Some(&self.second));
+        self.to.send("Second", &[change], Some(&self.earlier))
+    }
+
+    /// Somebody's own work on `branch` of the remote.
+    fn elsewhere(&self, branch: &str, work: &[&[&str]]) {
+        let remote = self.world.path("remote");
+        self.world.git(".", &["clone", "-q", &remote, "other"]);
+        self.world.git("other", &["checkout", "-q", branch]);
+        for args in work {
+            self.world.git("other", args);
+        }
+    }
+
+    fn head(&self, branch: &str) -> String {
+        let head = self.world.git("remote", &["rev-parse", branch]);
+        head.trim_end().to_owned()
+    }
+}
+
+#[test]
+fn a_second_change_goes_on_the_same_branch() {
+    let second = Later::new();
+    let branch = &second.earlier.branch;
+    // Somebody pushed a fix there meanwhile.
+    second.elsewhere(
+        branch,
+        &[
+            &["rm", "-q", "run.sh"],
+            &["commit", "-qm", "theirs"],
+            &["push", "-q"],
+        ],
+    );
+    let theirs = second.head(branch);
+    let sent = second.send().unwrap();
+    assert_eq!(&sent.branch, branch);
+    assert_eq!(second.head(branch), sent.commit);
+    assert_eq!(second.head(&format!("{branch}^")), theirs);
+    assert_eq!(second.world.on(branch, "a.txt"), second.second);
+    let branches = second.world.git("remote", &["branch", "--list", "ruvi/*"]);
+    assert_eq!(branches.lines().count(), 1);
+}
+
+#[test]
+fn after_a_merge_a_second_change_gets_a_new_branch() {
+    for (squash, delete) in [(false, false), (true, false), (true, true)] {
+        let second = Later::new();
+        let branch = second.earlier.branch.clone();
+        let theirs = format!("origin/{branch}");
+        let merge: &[&str] = if squash {
+            &["merge", "-q", "--squash", &theirs]
+        } else {
+            &["merge", "-q", "--no-ff", "-m", "merged", &theirs]
+        };
+        second.elsewhere("main", &[merge]);
+        if squash {
+            second.world.git("other", &["commit", "-qm", "squashed"]);
+        }
+        second.world.git("other", &["push", "-q"]);
+        if delete {
+            second.world.git("remote", &["branch", "-qD", &branch]);
+        }
+        let sent = second.send().unwrap();
+        assert_eq!(sent.branch, "ruvi/second", "{squash} {delete}");
+        assert_eq!(second.world.on(&sent.branch, "a.txt"), second.second);
+        assert_eq!(second.head("ruvi/second^"), second.head("main"));
+    }
+}
+
+#[test]
+fn a_branch_that_is_not_as_it_was_gets_nothing() {
+    let gone = Later::new();
+    let branch = gone.earlier.branch.clone();
+    gone.world.git("remote", &["branch", "-qD", &branch]);
+    let why = gone.send().unwrap_err();
+    assert!(why.contains("is gone"), "{why}");
+
+    let replaced = Later::new();
+    let branch = replaced.earlier.branch.clone();
+    replaced
+        .world
+        .git("remote", &["branch", "-qf", &branch, "main"]);
+    let why = replaced.send().unwrap_err();
+    assert!(why.contains("somebody replaced"), "{why}");
+    assert_eq!(replaced.head(&branch), replaced.head("main"));
+
+    let mut unknown = Later::new();
+    unknown.earlier.commit = "--upload-pack=evil".to_owned();
+    assert!(unknown.send().is_err());
+}
+
+#[test]
+fn a_long_description_is_cut_at_a_line() {
+    let to = World::new().to();
+    let page = to.page("ruvi/a", "A", "One & two\n");
+    assert!(page.ends_with("&title=A&body=One%20%26%20two%0A"), "{page}");
+    let page = to.page("ruvi/a", "A", &"a long line\n".repeat(1000));
+    assert!(page.len() <= MAX_PAGE_BYTES);
+    assert!(page.ends_with(&format!("a%20long%20line%0A%0A{}", encode(CUT))));
 }

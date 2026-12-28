@@ -84,7 +84,32 @@ impl ReviewFile {
     /// is asked about.
     #[must_use]
     pub fn deletion_of(path: PathBuf, buffer: &Buffer) -> Self {
-        let mut file = Self::from_texts(path, None, None, &buffer.rope().to_string(), "");
+        let mut file = Self::whole_deletion(path, &buffer.rope().to_string());
+        file.deletion = Some(Deletion {
+            held: buffer.disk_stamp(),
+            whole: !(buffer.truncated() || buffer.encoding_lossy() || buffer.binary_guard()),
+            done: false,
+        });
+        file
+    }
+
+    /// The deletion of a file that holds `text` in a pull request, and that
+    /// the user's folder may not have.
+    #[must_use]
+    pub fn deletion_from(path: PathBuf, text: &str) -> Self {
+        let mut file = Self::whole_deletion(path, text);
+        file.deletion = Some(Deletion {
+            // No file is this one, so none can be deleted for it.
+            held: DiskStamp::Unknown,
+            whole: true,
+            done: false,
+        });
+        file.given_base = true;
+        file
+    }
+
+    fn whole_deletion(path: PathBuf, text: &str) -> Self {
+        let mut file = Self::from_texts(path, None, None, text, "");
         file.hunks = vec![ReviewHunk {
             diff: DiffHunk {
                 old_start: 0,
@@ -95,11 +120,6 @@ impl ReviewFile {
             },
             decision: HunkDecision::Pending,
         }];
-        file.deletion = Some(Deletion {
-            held: buffer.disk_stamp(),
-            whole: !(buffer.truncated() || buffer.encoding_lossy() || buffer.binary_guard()),
-            done: false,
-        });
         file
     }
 
@@ -109,10 +129,12 @@ impl ReviewFile {
         self.deletion.is_some()
     }
 
-    /// Whether the user accepted that this file goes, and it is still there.
+    /// Whether the user accepted that this file goes from their folder, and it
+    /// is still there.
     #[must_use]
     pub fn is_going(&self) -> bool {
-        self.deletion.is_some_and(|deletion| !deletion.done) && self.hunk_counts().0 > 0
+        let there = self.deletion.is_some_and(|deletion| !deletion.done);
+        there && !self.given_base && self.hunk_counts().0 > 0
     }
 }
 

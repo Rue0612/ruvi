@@ -29,6 +29,7 @@ pub(super) fn change(path: &str) -> ReviewFileChange {
             end: Position { line: 0, col: 0 },
             text: "NEW\n".to_owned(),
         }],
+        base: None,
     }
 }
 
@@ -64,6 +65,7 @@ impl Accepted {
             description: None,
             layout: ReviewLayout::SideBySide,
             changes,
+            pull_request: None,
         };
         let roots = [Root::at_real(self.dir.path().to_path_buf())];
         let ReviewId(id) = self

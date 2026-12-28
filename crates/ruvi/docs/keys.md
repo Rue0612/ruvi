@@ -225,9 +225,14 @@ When the project's `origin` is on GitHub, finishing a review offers to open a pu
 
 The commit is signed when your Git signs (`commit.gpgsign`), and the push uses your own login. Ruvi asks for no password, so unlock your SSH key first with `ssh-add`. The project's own Git hooks don't run.
 
+**A later review of the same chat** can go to the same pull request, when its plugin supports it. The question then says `Adds to:` with the branch, and shows only what is new. If that pull request was merged, a new one starts. Such a review can't be written to your files, because they don't have the first part.
+
+The plugin can write the title and the description. Read them on GitHub's page before you create the pull request. A very long description is cut there.
+
 If something fails, nothing is sent, the message says why, and the review stays open to try again. That happens when:
 
 - the change doesn't fit on the newest code, such as two reviews of the same lines
+- the branch of the pull request was deleted or replaced before it was merged
 - a file is only on your own branch, or Git ignores it
 - the project's own Git configuration names a program for signing or for the login: move that setting to yours with `git config --global`
 

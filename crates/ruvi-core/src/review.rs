@@ -60,6 +60,9 @@ pub struct ReviewFile {
     trailing_nl: (bool, bool),
     /// Set when the change deletes the file (decision 0029).
     pub deletion: Option<Deletion>,
+    /// Whether it starts from a text of a pull request, not from the user's
+    /// file, which then never gets it (decision 0078).
+    pub given_base: bool,
 }
 
 impl ReviewFile {
@@ -87,6 +90,7 @@ impl ReviewFile {
             proposed: String::new(),
             trailing_nl: (before.ends_with('\n'), after.ends_with('\n')),
             deletion: None,
+            given_base: false,
         };
         file.proposed = file.after_text();
         file

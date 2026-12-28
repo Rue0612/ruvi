@@ -78,8 +78,9 @@ pub use self::packages::{
 };
 pub use self::pending::{UiPendingItem, UiPendingOpenParams, UiPendingParams};
 pub use self::review::{
-    RejectionReason, ReviewAppliedFile, ReviewDecision, ReviewFileChange, ReviewFocusParams,
-    ReviewId, ReviewLayout, ReviewProposeParams, ReviewProposeResult, ReviewPullRequest,
+    RejectionReason, ReviewAppliedFile, ReviewBase, ReviewBodyPart, ReviewBodyTarget,
+    ReviewContinues, ReviewDecision, ReviewFileChange, ReviewFocusParams, ReviewId, ReviewLayout,
+    ReviewProposeParams, ReviewProposeResult, ReviewPullRequest, ReviewPullRequestPlan,
     ReviewResolvedParams, ReviewSide, ReviewUndoneFile, ReviewUndoneParams, ReviewUpdateParams,
 };
 pub use self::service::{ServiceStartResult, ServiceState};
@@ -110,6 +111,10 @@ pub const PERMISSION_DENIED: i64 = -32010;
 
 /// JSON-RPC error code for an edit whose `version` is no longer the buffer's.
 pub const STALE_VERSION: i64 = -32011;
+
+/// JSON-RPC error code for a review that can't continue the pull request it
+/// names: propose it against the user's files then.
+pub const PULL_REQUEST_REFUSED: i64 = -32012;
 
 /// Default largest message (frame body) Ruvi accepts from a plugin.
 pub const DEFAULT_MAX_MESSAGE_LEN: usize = 8 * 1024 * 1024;
