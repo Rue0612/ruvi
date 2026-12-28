@@ -30,3 +30,16 @@ fn a_failing_program_reports_its_own_error() {
     let err = run_to_file("no-such-program-ruvi", &[], &dest).unwrap_err();
     assert!(err.contains("is not installed"), "{err}");
 }
+
+/// Why: with the umask of Ubuntu and Fedora the user's group could write in a
+/// downloaded program.
+#[test]
+fn only_the_user_can_change_a_downloaded_program() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let program = tempfile::NamedTempFile::new().unwrap();
+    let mode = |mode| std::fs::Permissions::from_mode(mode);
+    std::fs::set_permissions(program.path(), mode(0o666)).unwrap();
+    make_executable(program.path()).unwrap();
+    let made = std::fs::metadata(program.path()).unwrap().permissions();
+    assert_eq!(made.mode() & 0o777, 0o755);
+}
