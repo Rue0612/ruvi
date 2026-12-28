@@ -256,7 +256,7 @@ fn bubblewrap() -> Option<ServiceBubblewrap> {
     match checked {
         Ok(bubblewrap) => Some(bubblewrap),
         Err(why) => {
-            assert!(std::env::var_os("GITHUB_ACTIONS").is_none(), "in CI: {why}");
+            assert!(!needs::require_all(), "in CI: {why}");
             eprintln!("skipped: {why}");
             None
         }

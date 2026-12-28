@@ -78,10 +78,22 @@ impl Need {
     }
 }
 
+/// Whether tests that depend on machine capabilities must fail instead of
+/// skipping.
+#[must_use]
+#[allow(
+    dead_code,
+    clippy::allow_attributes,
+    reason = "each test target uses only some helpers"
+)]
+pub fn require_all() -> bool {
+    std::env::var_os(REQUIRE_ALL).is_some() || std::env::var_os(GITHUB_ACTIONS).is_some()
+}
+
 /// `false`, after saying why, when this machine refuses one of `needs`.
 ///
 /// # Panics
-/// In CI, instead of returning `false`.
+/// In CI or strict test runs, instead of returning `false`.
 #[must_use]
 pub fn available(needs: &[Need]) -> bool {
     let Some(need) = needs.iter().copied().find(|need| refused(*need)) else {
@@ -91,7 +103,7 @@ pub fn available(needs: &[Need]) -> bool {
     let test = test.name().unwrap_or("a test");
     let why = need.describe();
     assert!(
-        std::env::var_os(REQUIRE_ALL).is_none() && std::env::var_os(GITHUB_ACTIONS).is_none(),
+        !require_all(),
         "CI must run every test, but {test} cannot get {why}"
     );
     // Written to the stream itself: libtest hides what `eprintln!` prints in a

@@ -8,6 +8,7 @@ Accepted, 2026-12-27.
 - **Ruvi reads the clipboard with the user's program** (`[images] paste`), which writes PNG.
 - **Content decides what an image is.** PNG, JPEG, GIF and WebP, with a name that agrees. No SVG: it can carry scripts.
 - **An agent's image is a chat block** of kind `image` naming the file. Ruvi reads what it is and opens it, with `[images] open`, only on the user's `<CR>` or click.
+- **An agent's image comes only from folders the plugin reaches:** the project, the plugin's data folder, the folders of the tabs it opened, and the images the user sent to that plugin. Links that lead out of them are refused, and the card says the file is outside.
 
 **Why:** a screenshot is usually only copied, and a saved file is easiest by its path. Showing each image before it goes keeps the user in charge of what a plugin gets.
 
