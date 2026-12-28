@@ -300,7 +300,7 @@ impl RegisterStore {
             self.clipboard_star = Some(effective.clone());
             self.last_local_clipboard_text = Some(effective.text.clone());
             if let Err(ClipboardError::Failed(msg)) = clipboard.set_text(&effective.text) {
-                tracing::debug!(error = %msg, op = op_name, "clipboard write failed");
+                log::debug!("clipboard write failed in {op_name}: {msg}");
             }
         }
     }

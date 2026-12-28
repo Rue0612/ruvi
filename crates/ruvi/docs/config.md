@@ -9,7 +9,7 @@ Every option is in `:help options`. This page explains the ones that need more t
 - Extra servers and grammars: `~/.config/ruvi/servers.toml`, `~/.config/ruvi/grammars.toml`
 - Package lockfile: `~/.config/ruvi/packages.lock`
 - Data (undo history, recovery copies, session, trusted folders, packages): `~/.local/share/ruvi/`
-- Log (`ruvi.log`): `~/.local/state/ruvi/`
+- Log (`ruvi.log`, see `:help cli`): `~/.local/state/ruvi/`
 
 ## The shipped `config.toml`
 
@@ -304,6 +304,10 @@ One result jumps there (`<C-o>` goes back). Several open the quickfix list. An a
 - `gra` — Lists the code actions, also for a selection; `<CR>` or a digit runs one
 
 A change applies to all files or to none, as one undo step per file. Files that weren't open get a tab at the end of the bar, unsaved: `:wa` writes them. Ruvi refuses changes that create, rename or delete files, and edits a server sends later with `workspace/applyEdit`.
+
+### Inlay hints
+
+`<leader>uh` shows or hides, in this buffer, the types and parameter names the server infers, such as `let total`**`: u32`** `= add(`**`a:`** `1, 2)`. They aren't part of the file: the cursor skips them, and they are never saved or copied. To have them on from the start, set `inlay_hints = true`. They update when you leave Insert mode.
 
 ### Format
 

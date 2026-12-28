@@ -7,7 +7,6 @@
 //! rules alone.
 
 use std::ffi::OsStr;
-use std::io::{ErrorKind, Read as _};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
@@ -106,7 +105,9 @@ pub(super) fn users_rules(
     {
         return Err(IgnoreRefused::Link(path));
     }
-    read(way.real()).map_err(|reason| IgnoreRefused::Read { path, reason })
+    let rules = no_links::read_plain(way.real(), MAX_BYTES);
+    let rules = rules.map_err(|reason| IgnoreRefused::Read { path, reason })?;
+    Ok(rules.unwrap_or_default())
 }
 
 /// The path of `project` on the way that the user took to `opened`, which is
@@ -240,27 +241,6 @@ impl Asked<'_> {
             Err(err) => Err(IgnoreRefused::Git(format!("{err}, in {project}"))),
         }
     }
-}
-
-/// The file at `real`, a path without links. Empty when there is none.
-fn read(real: &Path) -> Result<Vec<u8>, String> {
-    let found = match no_links::find(real) {
-        Ok(found) => found,
-        Err(err) if err.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(err) => return Err(err.to_string()),
-    };
-    let (file, meta) = found.ok_or("a link or a file is where a folder should be")?;
-    if !meta.is_file() {
-        return Err("it is not a file".to_owned());
-    }
-    let file = no_links::reopen(file, real).map_err(|err| err.to_string())?;
-    let mut rules = Vec::new();
-    let read = file.take(MAX_BYTES + 1).read_to_end(&mut rules);
-    read.map_err(|err| err.to_string())?;
-    if rules.len() as u64 > MAX_BYTES {
-        return Err(format!("it is larger than {} MiB", MAX_BYTES >> 20));
-    }
-    Ok(rules)
 }
 
 #[cfg(unix)]

@@ -84,7 +84,7 @@ pub(super) fn start(wake: Wake) -> Thread {
         .name("git-signs".to_owned())
         .spawn(move || work(&job_rx, &done_tx, &wake));
     if let Err(error) = spawned {
-        tracing::warn!("git signs are off: {error}");
+        log::warn!("git signs are off: {error}");
     }
     Thread { jobs, done }
 }

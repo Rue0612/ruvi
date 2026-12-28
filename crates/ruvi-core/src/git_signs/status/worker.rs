@@ -83,7 +83,7 @@ fn start(wake: Wake) -> Thread {
             }
         });
     if let Err(error) = spawned {
-        tracing::warn!("git marks of the file tree are off: {error}");
+        log::warn!("git marks of the file tree are off: {error}");
     }
     Thread { folders, done }
 }

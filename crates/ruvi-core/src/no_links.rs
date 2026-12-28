@@ -6,7 +6,7 @@
 //! on (decision 0070).
 
 use std::fs::File;
-use std::io;
+use std::io::{self, Read as _};
 #[cfg(target_os = "linux")]
 use std::path::Component;
 use std::path::{Path, PathBuf};
@@ -51,6 +51,31 @@ pub(crate) fn reopen(found: Option<File>, real: &Path) -> io::Result<File> {
 #[cfg(not(target_os = "linux"))]
 pub(crate) fn reopen(_found: Option<File>, real: &Path) -> io::Result<File> {
     File::open(real)
+}
+
+/// Reads the plain file at `real`, of at most `most` bytes. `None` when there
+/// is nothing.
+///
+/// # Errors
+/// Why it can't be read, for the user.
+pub(crate) fn read_plain(real: &Path, most: u64) -> Result<Option<Vec<u8>>, String> {
+    let found = match find(real) {
+        Ok(found) => found,
+        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(err) => return Err(err.to_string()),
+    };
+    let (file, meta) = found.ok_or("a link or a file is where a folder should be")?;
+    if !meta.is_file() {
+        return Err("it is not a file".to_owned());
+    }
+    let file = reopen(file, real).map_err(|err| err.to_string())?;
+    let mut bytes = Vec::new();
+    let read = file.take(most + 1).read_to_end(&mut bytes);
+    read.map_err(|err| err.to_string())?;
+    if bytes.len() as u64 > most {
+        return Err(format!("it is larger than {} KiB", most >> 10));
+    }
+    Ok(Some(bytes))
 }
 
 /// What the last name of a path has to be.

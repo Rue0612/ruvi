@@ -177,7 +177,7 @@ impl Actor {
     /// enforce the whole sandbox.
     fn tell_sandbox(&mut self, warning: Option<String>) {
         let Some(warning) = warning else { return };
-        tracing::warn!(target: "ruvi::plugin", plugin = %self.name(), "{warning}");
+        log::warn!(target: "ruvi::plugin", "{}: {warning}", self.name());
         if self.told_sandbox {
             return;
         }
@@ -205,7 +205,7 @@ impl Actor {
                 ),
             ),
         };
-        tracing::warn!(target: "ruvi::plugin", "{message}");
+        log::warn!(target: "ruvi::plugin", "{message}");
         let reason = why.to_owned();
         self.out.update(&name, |s| {
             s.state = state;

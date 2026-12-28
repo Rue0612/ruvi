@@ -51,6 +51,11 @@ pub(crate) fn key(
     let top = editor.message_pager().top_for(&message);
     let action = match layout.view(top, screen_rows).prompt {
         MessagePrompt::None => return PromptOutcome::NoPrompt,
+        // A first `<leader>` starts a shortcut: were it used up, the letters
+        // after it would edit the file. After paging it only closes.
+        MessagePrompt::HitEnter if top == 0 && key == modal.registry().leaders().leader => {
+            PromptKey::DismissAndRun
+        }
         MessagePrompt::HitEnter => hit_enter_key(key),
         MessagePrompt::More => more_key(key),
     };
@@ -75,7 +80,7 @@ pub(crate) fn key(
 }
 
 /// `<CR>`, `<Space>`, `<Esc>` and `<C-c>` close the message; any other key
-/// closes it and runs as a command.
+/// closes it and runs as a command. [`key`] runs `<leader>` too.
 fn hit_enter_key(key: KeyPress) -> PromptKey {
     let mods = key.modifiers;
     match key.code {
