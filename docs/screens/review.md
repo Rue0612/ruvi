@@ -72,7 +72,7 @@ The bar says which file and change, whether it is accepted, rejected or pending,
 
 After the last answer, or on `review.finish`, Ruvi may ask a question before it writes. **This question is being changed by [#419](https://github.com/Rue0612/ruvi/pull/419), so its picture comes after that merges.** Then the review's tabs close, and the chat keeps what happened:
 
-![Ended review](https://raw.githubusercontent.com/Rue0612/ruvi-media/e8f34a7a4710790ba39896cb38d47b8a6005865d/ruvi/screens-review-framed/11-ended.png)
+![Ended review](https://raw.githubusercontent.com/Rue0612/ruvi-media/9961092f54cb71b058de71f2b92fa247a09eae8c/ruvi/screens-review-framed/11-ended-whole.png)
 
 ### 8. Narrow window
 
