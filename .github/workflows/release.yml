@@ -240,7 +240,7 @@ jobs:
           "$dir/ruvi" --version
           sh dist/install.sh --dir "$dir"
           cp -R dist "$RUNNER_TEMP/bad"
-          sed -i.orig 's/^./0/' "$RUNNER_TEMP/bad/SHA256SUMS"
+          sed -i.orig -e 's/^0/1/' -e 't' -e 's/^./0/' "$RUNNER_TEMP/bad/SHA256SUMS"
           if RUVI_INSTALL_BASE_URL="file://$RUNNER_TEMP/bad" sh dist/install.sh --dir "$RUNNER_TEMP/bad-bin"; then
             echo "::error::a bad checksum was accepted"; exit 1
           fi
@@ -267,7 +267,7 @@ jobs:
           $bad = Join-Path $env:RUNNER_TEMP 'bad'
           Copy-Item -Recurse dist $bad
           $sums = Join-Path $bad 'SHA256SUMS'
-          (Get-Content $sums) -replace '^.', '0' | Set-Content $sums
+          (Get-Content $sums) -replace '^.', { if ($_.Value -eq '0') { '1' } else { '0' } } | Set-Content $sums
           $env:RUVI_INSTALL_BASE_URL = $bad
           $refused = $false
           try { ./dist/install.ps1 -Dir (Join-Path $env:RUNNER_TEMP 'bad-bin') } catch { $refused = $true }
