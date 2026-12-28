@@ -16,7 +16,7 @@ use tempfile::tempdir;
 #[path = "cli_and_pty/pty.rs"]
 mod pty;
 
-use pty::run_ruvi_in_pty;
+use pty::{run_ruvi_in_pty, run_ruvi_in_sized_pty};
 
 const RUVI_BIN: &str = env!("CARGO_BIN_EXE_ruvi");
 
@@ -313,4 +313,39 @@ fn pty_kitty_alternate_keys_super_rejection_and_modifier_non_timeout() {
 
     let saved = fs::read_to_string(&f).unwrap();
     assert_eq!(saved, "A:line1\nline2\nline3\n");
+}
+
+/// A serial line, for example, reports no size.
+#[test]
+fn pty_without_a_size_still_opens() {
+    if !needs::available(&[Need::Terminal]) {
+        return;
+    }
+    let xdg = tempdir().unwrap();
+    let res = run_ruvi_in_sized_pty((0, 0), &[], xdg.path(), None, &[(b"NORMAL", b":q\r")]);
+    assert_eq!(res.exit_code, 0);
+}
+
+/// Regression: a late reply to a color query was typed into the open file.
+#[test]
+fn pty_reply_of_the_terminal_is_not_typed() {
+    if !needs::available(&[Need::Terminal]) {
+        return;
+    }
+    let xdg = tempdir().unwrap();
+    let work = tempdir().unwrap();
+    let f = work.path().join("reply.txt");
+    fs::write(&f, "line1\n").unwrap();
+    let res = run_ruvi_in_pty(
+        &[f.to_str().unwrap()],
+        xdg.path(),
+        None,
+        &[
+            (b"\x1b[?2026l", b"i"),
+            (b"INSERT", b"\x1b]11;rgb:1e1e/1e1e/2e2e\x07X\x1b"),
+            (b"NORMAL", b":wq\r"),
+        ],
+    );
+    assert_eq!(res.exit_code, 0);
+    assert_eq!(fs::read_to_string(&f).unwrap(), "Xline1\n");
 }
