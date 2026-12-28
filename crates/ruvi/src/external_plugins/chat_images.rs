@@ -20,6 +20,7 @@ const PATH_PLACEHOLDER: &str = "{path}";
 const START_DIR: &str = "/";
 const HINT: &str = "Enter: open in your viewer";
 const NOT_AN_IMAGE: &str = "Cannot show this file: it is not a PNG, JPEG, GIF or WebP image";
+const OUTSIDE: &str = "Cannot show this file: it is outside the folders Ruvi shows images from";
 
 /// An authorized image card in a chat, with its canonical path and the root
 /// that authorized it so opening it can re-verify confinement.
@@ -50,12 +51,12 @@ pub(super) fn card(
 ) -> (String, Option<(PathBuf, Root)>) {
     let path = Path::new(path);
     let name = path.file_name().unwrap_or_default().to_string_lossy();
-    let found = confined(path, allowed_roots).and_then(|(real, root)| {
-        let info = info::inspect_without_links(&real, options.max_bytes)?;
-        Some((info, real, root))
-    });
-    match found {
-        Some((found, real, root)) => {
+    // Said without looking at the file: the same whether it exists or not.
+    let Some((real, root)) = confined(path, allowed_roots) else {
+        return (format!("{name}\n{OUTSIDE}"), None);
+    };
+    match info::inspect_without_links(&real, options.max_bytes) {
+        Some(found) => {
             let text = format!("{name} · {}\n{HINT}", found.summary());
             (text, Some((real, root)))
         }
@@ -68,7 +69,7 @@ pub(super) fn card(
 pub(super) fn open(path: &Path, allowed_roots: &[Root], options: &ImagesConfig) -> Option<String> {
     // Looked at again: the file or a link on its way may have changed since the card was drawn.
     let Some((real, _)) = confined(path, allowed_roots) else {
-        return Some(format!("WARN {NOT_AN_IMAGE}"));
+        return Some(format!("WARN {OUTSIDE}"));
     };
     if info::inspect_without_links(&real, options.max_bytes).is_none() {
         return Some(format!("WARN {NOT_AN_IMAGE}"));

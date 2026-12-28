@@ -52,17 +52,19 @@ fn card_rejects_outside_paths_without_leaking_existence() {
 
     assert_eq!(existing_found, None);
     assert_eq!(missing_found, None);
-    assert_eq!(existing_text, format!("canary.png\n{NOT_AN_IMAGE}"));
+    assert_eq!(existing_text, format!("canary.png\n{OUTSIDE}"));
     assert_eq!(
         existing_text.replace("canary.png", "missing.png"),
         missing_text
     );
     assert!(!existing_text.contains("1280×720"));
-    assert!(
-        open(&existing, &roots, &options)
-            .unwrap()
-            .contains("not a PNG")
-    );
+    assert!(open(&existing, &roots, &options).unwrap().contains(OUTSIDE));
+
+    // In an allowed folder, a file that is no image is still called that.
+    let fake = project.path().join("fake.png");
+    std::fs::write(&fake, "#!/bin/sh").unwrap();
+    let (fake_text, _) = card(&fake.display().to_string(), &roots, &options);
+    assert_eq!(fake_text, format!("fake.png\n{NOT_AN_IMAGE}"));
 }
 
 #[cfg(unix)]
@@ -86,16 +88,16 @@ fn card_and_open_reject_symlinks_escaping_allowed_roots() {
 
     let (link_text, link_found) = card(&file_link.display().to_string(), &roots, &options);
     assert_eq!(link_found, None);
-    assert_eq!(link_text, format!("escape_link.png\n{NOT_AN_IMAGE}"));
+    assert_eq!(link_text, format!("escape_link.png\n{OUTSIDE}"));
     assert!(!link_text.contains("canary.png"));
     assert!(!link_text.contains("1280×720"));
 
     let via_dir = dir_link.join("canary.png");
     let (dir_text, dir_found) = card(&via_dir.display().to_string(), &roots, &options);
     assert_eq!(dir_found, None);
-    assert_eq!(dir_text, format!("canary.png\n{NOT_AN_IMAGE}"));
+    assert_eq!(dir_text, format!("canary.png\n{OUTSIDE}"));
 
-    // TOCTOU: a legitimate in-root PNG replaced by an escaping symlink before open.
+    // A legitimate in-root PNG replaced by an escaping symlink before open.
     let swapped = project.path().join("swapped.png");
     std::fs::write(&swapped, png_bytes(640, 480)).unwrap();
     let (_, found) = card(&swapped.display().to_string(), &roots, &options);
@@ -104,7 +106,7 @@ fn card_and_open_reject_symlinks_escaping_allowed_roots() {
     symlink(&secret, &swapped).unwrap();
 
     let err = open(&stored_path, &[stored_root], &options).unwrap();
-    assert!(err.contains("not a PNG"), "unexpected error: {err}");
+    assert!(err.contains(OUTSIDE), "unexpected error: {err}");
 }
 
 #[test]
