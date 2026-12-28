@@ -27,6 +27,8 @@ Every default key by mode. `<leader>` is Space. Any key here can be changed or d
 - `]d` / `[d` — Next / previous diagnostic (`:help lsp`)
 - `<C-w>d` — Diagnostics of this line (`:help lsp`)
 - `]c` / `[c` — Next / previous Git change, or diff hunk in a diff (`:help git-signs`)
+- `<leader>gs` / `<leader>gr` / `<leader>gp` — Stage / reset / preview a Git change; the first two also in Visual mode (`:help git-signs`)
+- `<leader>gS` / `<leader>gR` / `<leader>gu` — Stage / reset every change of the file, undo the last stage
 - `<Esc>` — Clear the search highlight
 - `/` / `?` / `n` / `N` / `*` / `#` — Search (`:help search`)
 - `:` — Command line (`:help ex`)
@@ -103,7 +105,7 @@ Theme key: `more_msg_fg`.
 
 ## Key hints
 
-After `<leader>`, a panel shows the next keys (`:help which-key`). Groups: `<leader>s` Search, `<leader>t` Terminal, `<leader>o` Opencode, `<leader>a` Antigravity, `<leader>u` UI toggle, `<leader>h` Harness, `gr` LSP.
+After `<leader>`, a panel shows the next keys (`:help which-key`). Groups: `<leader>s` Search, `<leader>t` Terminal, `<leader>o` Opencode, `<leader>a` Antigravity, `<leader>u` UI toggle, `<leader>g` Git, `<leader>h` Harness, `gr` LSP.
 
 ## Plugin review
 

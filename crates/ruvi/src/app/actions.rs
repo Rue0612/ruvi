@@ -243,6 +243,17 @@ pub(crate) fn execute_single_action(
                     }
                 }
                 DispatchOutcome::Custom(cmd_id)
+                    if super::git_changes::is_command(cmd_id.as_str()) =>
+                {
+                    super::git_changes::run_command(
+                        cmd_id.as_str(),
+                        config.git_signs.enabled,
+                        editor,
+                        modal,
+                        &services.git_signs,
+                    );
+                }
+                DispatchOutcome::Custom(cmd_id)
                     if super::search_lists::is_command(cmd_id.as_str()) =>
                 {
                     let id = cmd_id.as_str();

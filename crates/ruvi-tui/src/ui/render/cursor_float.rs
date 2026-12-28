@@ -3,8 +3,7 @@
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
-use ruvi_core::diagnostics::DiagnosticSeverity;
-use ruvi_core::editor::CursorFloatSnapshot;
+use ruvi_core::editor::{CursorFloatSnapshot, FloatInk};
 
 use super::UiTheme;
 use super::draw_rounded_box;
@@ -35,10 +34,10 @@ pub(super) fn render_cursor_float(
     } else {
         0
     };
-    let sanitized: Vec<(DiagnosticSeverity, String)> = float
+    let sanitized: Vec<(FloatInk, String)> = float
         .lines
         .iter()
-        .map(|(severity, l)| (*severity, sanitize_text(l).into_owned()))
+        .map(|(ink, l)| (*ink, sanitize_text(l).into_owned()))
         .collect();
     let max_text_width = MAX_WIDTH.min(usize::from(cols).saturating_sub(2));
     let text_width = sanitized
@@ -50,15 +49,15 @@ pub(super) fn render_cursor_float(
         .max()
         .unwrap_or(0)
         .min(max_text_width);
-    let display_lines: Vec<(DiagnosticSeverity, String)> = if selectable {
+    let display_lines: Vec<(FloatInk, String)> = if selectable {
         sanitized
     } else {
         sanitized
             .into_iter()
-            .flat_map(|(severity, line)| {
+            .flat_map(|(ink, line)| {
                 wrap_line(&line, text_width)
                     .into_iter()
-                    .map(move |segment| (severity, segment))
+                    .map(move |segment| (ink, segment))
             })
             .collect()
     };
@@ -90,17 +89,12 @@ pub(super) fn render_cursor_float(
     let max_lines = usize::from(height - 2);
     let total = display_lines.len();
     let window_start = scroll_window_start(float.selected, total, max_lines);
-    for (row_idx, (severity, line)) in display_lines
+    for (row_idx, (ink, line)) in display_lines
         .iter()
         .skip(window_start)
         .take(max_lines)
         .enumerate()
     {
-        let fg = if float.plain {
-            theme.float_fg
-        } else {
-            diagnostic_fg(*severity, theme)
-        };
         let r = top
             .saturating_add(1)
             .saturating_add(u16::try_from(row_idx).unwrap_or(0));
@@ -110,7 +104,7 @@ pub(super) fn render_cursor_float(
             (r, col.saturating_add(1)),
             text_width,
             line,
-            (fg, selectable, float.selected == Some(item_idx)),
+            (*ink, selectable, float.selected == Some(item_idx)),
             theme,
         );
     }
@@ -229,15 +223,19 @@ fn draw_float_line(
     (r, start_col): (u16, u16),
     text_width: usize,
     line: &str,
-    (fg, selectable, is_selected): (Color, bool, bool),
+    (ink, selectable, is_selected): (FloatInk, bool, bool),
     theme: &UiTheme,
 ) {
-    let bg = if is_selected {
-        fill_row(grid, r, start_col, text_width, theme.dialog_selected_bg);
-        theme.dialog_selected_bg
-    } else {
-        theme.float_bg
+    let (fg, bg) = match ink {
+        _ if is_selected => (theme.float_fg, theme.dialog_selected_bg),
+        FloatInk::Plain => (theme.float_fg, theme.float_bg),
+        FloatInk::Severity(severity) => (diagnostic_fg(severity, theme), theme.float_bg),
+        FloatInk::Added => (theme.float_fg, theme.diff.add_bg),
+        FloatInk::Removed => (theme.float_fg, theme.diff.delete_bg),
     };
+    if bg != theme.float_bg {
+        fill_row(grid, r, start_col, text_width, bg);
+    }
     let marker_end = if selectable {
         draw_selection_marker(grid, r, start_col, text_width, is_selected, bg, theme)
     } else {
@@ -296,10 +294,9 @@ mod tests {
         CursorFloatSnapshot {
             title: "Completion".into(),
             lines: vec![
-                (DiagnosticSeverity::Hint, "alpha".into()),
-                (DiagnosticSeverity::Hint, "beta".into()),
+                (FloatInk::Plain, "alpha".into()),
+                (FloatInk::Plain, "beta".into()),
             ],
-            plain: true,
             selected,
         }
     }
@@ -349,6 +346,22 @@ mod tests {
     }
 
     #[test]
+    fn the_lines_of_a_change_have_the_colors_of_a_diff() {
+        let theme = UiTheme::default();
+        let mut float = completion_float(None);
+        float.lines[0] = (FloatInk::Removed, "-old".into());
+        float.lines[1] = (FloatInk::Added, "+new".into());
+        let mut grid = CellGrid::new(40, 12);
+        render_cursor_float(&float, (1, 2), &mut grid, &theme);
+        assert!(grid.row_text(3).contains("│-old "));
+        // The whole row, past the end of the text too.
+        for col in [3, 10] {
+            assert_eq!(grid.get(3, col).unwrap().bg, theme.diff.delete_bg);
+            assert_eq!(grid.get(4, col).unwrap().bg, theme.diff.add_bg);
+        }
+    }
+
+    #[test]
     fn narrow_terminals_do_not_panic() {
         let theme = UiTheme::default();
         for (w, h) in [(5, 5), (8, 6), (12, 8), (19, 10)] {
@@ -368,9 +381,8 @@ mod tests {
         CursorFloatSnapshot {
             title: "Completion".into(),
             lines: (0..10)
-                .map(|i| (DiagnosticSeverity::Info, format!("item_{i}")))
+                .map(|i| (FloatInk::Plain, format!("item_{i}")))
                 .collect(),
-            plain: true,
             selected,
         }
     }
@@ -411,10 +423,9 @@ mod tests {
         let float = CursorFloatSnapshot {
             title: "Hover".into(),
             lines: vec![(
-                DiagnosticSeverity::Warn,
+                FloatInk::Severity(DiagnosticSeverity::Warn),
                 "abcdefghijklmnopqrstuvwxyz".into(),
             )],
-            plain: false,
             selected: None,
         };
         let mut grid = CellGrid::new(12, 10);
@@ -425,8 +436,10 @@ mod tests {
 
         let tall = CursorFloatSnapshot {
             title: "Diagnostics".into(),
-            lines: vec![(DiagnosticSeverity::Error, "a".repeat(120))],
-            plain: false,
+            lines: vec![(
+                FloatInk::Severity(DiagnosticSeverity::Error),
+                "a".repeat(120),
+            )],
             selected: None,
         };
         let mut short_grid = CellGrid::new(14, 10);
@@ -442,10 +455,9 @@ mod tests {
         let wide_float = CursorFloatSnapshot {
             title: "Completion".into(),
             lines: vec![
-                (DiagnosticSeverity::Info, "very_long_completion_item".into()),
-                (DiagnosticSeverity::Info, "漢漢漢漢漢".into()),
+                (FloatInk::Plain, "very_long_completion_item".into()),
+                (FloatInk::Plain, "漢漢漢漢漢".into()),
             ],
-            plain: true,
             selected: Some(0),
         };
         let mut grid = CellGrid::new(12, 10);
@@ -470,7 +482,7 @@ mod tests {
             (0, 0),
             SELECTION_MARKER_WIDTH,
             "alpha",
-            (theme.float_fg, true, true),
+            (FloatInk::Plain, true, true),
             &theme,
         );
         assert_eq!(

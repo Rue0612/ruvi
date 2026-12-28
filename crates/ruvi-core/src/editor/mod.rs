@@ -10,6 +10,7 @@ mod diff;
 #[cfg(test)]
 mod diff_tests;
 mod folds;
+mod git_changes;
 mod git_signs;
 mod inlay_hints;
 mod marks;
@@ -276,16 +277,27 @@ pub struct FloatSnapshot {
     pub height: u16,
 }
 
+/// What colors a line of a [`CursorFloatSnapshot`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FloatInk {
+    /// The float's own color.
+    Plain,
+    /// The color of a diagnostic.
+    Severity(crate::diagnostics::DiagnosticSeverity),
+    /// A line a change adds.
+    Added,
+    /// A line a change removes.
+    Removed,
+}
+
 /// A float anchored below (or above) the cursor, such as the diagnostics
 /// float that `]d` opens. The renderer places it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CursorFloatSnapshot {
     /// Border title.
     pub title: String,
-    /// Lines, each with the severity that colors it.
-    pub lines: Vec<(crate::diagnostics::DiagnosticSeverity, String)>,
-    /// Plain text (hover): drawn in the theme's float color, not by severity.
-    pub plain: bool,
+    /// Lines, each with what colors it.
+    pub lines: Vec<(FloatInk, String)>,
     /// The line drawn as selected (the completion menu's choice).
     pub selected: Option<usize>,
 }
