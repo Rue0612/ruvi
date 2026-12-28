@@ -29,6 +29,7 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 
 use needs::Need;
+use ruvi_core::persistence::create_private_dir;
 use ruvi_core::sandbox::{OwnFiles, PluginSandbox, ProjectRoot, SandboxLauncher};
 use sandbox_support::{ALLOWED, PROBE_ENV, PROBE_TEST, blocked, layered};
 use services_support::service::{Talk, processes_with, run_probe, sandbox};
@@ -198,7 +199,7 @@ fn plugin(
 ) -> i32 {
     let me = std::env::current_exe().unwrap();
     let data = user.home().join("plugin-data");
-    std::fs::create_dir_all(&data).unwrap();
+    create_private_dir(&data).unwrap();
     let mut policy = PluginSandbox {
         source: me.parent().unwrap(),
         data_dir: &data,

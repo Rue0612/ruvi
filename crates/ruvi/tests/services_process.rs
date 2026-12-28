@@ -49,7 +49,7 @@ fn it_ends_when_the_last_window_closes() {
 #[test]
 fn it_runs_in_the_directories_that_ruvi_makes_with_any_umask() {
     let Some(mut user) = User::new() else { return };
-    std::fs::create_dir_all(user.config()).unwrap();
+    ruvi_core::persistence::create_private_dir(user.config().as_ref()).unwrap();
     // Nothing to download.
     let config = "[servers]\nensure_installed = []\n[treesitter]\nensure_installed = []\n";
     std::fs::write(format!("{}/config.toml", user.config()), config).unwrap();

@@ -9,6 +9,7 @@ use ruvi_core::packages::manager::{Kind, Manager, Outcome};
 use ruvi_core::packages::servers::ServerCatalog;
 use ruvi_core::packages::services::service_dir;
 use ruvi_core::packages::{Catalog, PackageError};
+use ruvi_core::persistence::create_private_dir;
 use ruvi_core::sandbox::ProjectRoot;
 use ruvi_protocols::plugin::ServiceStartResult;
 use tempfile::TempDir;
@@ -59,7 +60,7 @@ impl Rig {
     fn new() -> Self {
         let tmp = tempfile::tempdir().unwrap();
         for dir in ["run", "project", "config"] {
-            fs::create_dir(tmp.path().join(dir)).unwrap();
+            create_private_dir(&tmp.path().join(dir)).unwrap();
         }
         let process = process::window(tmp.path());
         let services = Services::with_process(process::paths(tmp.path()), process);
@@ -72,7 +73,7 @@ impl Rig {
     fn install(&self, url: &str, service: &str) {
         let package = self.services.paths.plugins_dir().join(PLUGIN);
         let bin = package.join("source/bin");
-        fs::create_dir_all(&bin).unwrap();
+        create_private_dir(&bin).unwrap();
         let program = bin.join("demod");
         fs::write(&program, "#!/bin/sh\n").unwrap();
         fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
@@ -142,7 +143,7 @@ fn what_config_toml_does_not_give_starts_nothing() {
 fn a_removal_keeps_the_data() {
     let rig = Rig::new();
     let data = rig.services.paths.plugin_data_dir(PLUGIN);
-    fs::create_dir_all(&data).unwrap();
+    create_private_dir(&data).unwrap();
     assert_eq!(rig.remove(), Outcome::Removed);
     assert!(!rig.is_installed());
     assert!(data.is_dir());
@@ -159,7 +160,7 @@ fn a_removal_asks_the_process_that_runs() {
     for service in [SERVICE_TABLES, ""] {
         rig.install(URL, service);
         let had_one = rig.services.paths.plugins_dir();
-        fs::create_dir_all(service_dir(&had_one, PLUGIN)).unwrap();
+        create_private_dir(&service_dir(&had_one, PLUGIN)).unwrap();
         let asked = process::stand_in(rig.home(), "\"held\"");
         let lock = process::lock(rig.home());
         assert_eq!(rig.remove(), Outcome::Removed);
@@ -181,7 +182,7 @@ fn a_refusal_says_that_an_older_one_still_runs() {
     let project = ProjectRoot::new(&rig.home().join("project"));
     let client = rig.services.process.client_socket(PLUGIN, &project);
     let client = client.unwrap();
-    fs::create_dir_all(client.parent().unwrap()).unwrap();
+    create_private_dir(client.parent().unwrap()).unwrap();
     fs::write(&client, "").unwrap();
     let refused = rig.start().unwrap_err();
     assert!(refused.contains("already runs"), "{refused}");
