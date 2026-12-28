@@ -290,6 +290,10 @@ One result jumps there (`<C-o>` goes back). Several open the quickfix list. An a
 
 A change applies to all files or to none, as one undo step per file. Files that weren't open get a tab at the end of the bar, unsaved: `:wa` writes them. Ruvi refuses changes that create, rename or delete files, and edits a server sends later with `workspace/applyEdit`.
 
+### Inlay hints
+
+`<leader>uh` shows or hides, in this buffer, the types and parameter names the server infers, such as `let total`**`: u32`** `= add(`**`a:`** `1, 2)`. They aren't part of the file: the cursor skips them, and they are never saved or copied. To have them on from the start, set `inlay_hints = true`. They update when you leave Insert mode.
+
 ### Format
 
 `<leader>f` formats the whole buffer, as one undo step. `:w`, `:wq` and `:x` also format the active buffer first; if the server is slow or fails, the file is saved as it is. `:wa` and `:wqa` don't format the other buffers. Only language servers format. Options: `[format]`.

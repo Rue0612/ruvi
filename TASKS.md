@@ -18,7 +18,7 @@ Every task follows `AGENTS.md` and updates `:help` in the same PR. Code cites th
 
 - `T3.1` Tree-sitter. Done: grammars as packages, colors and folds. Missing: indentation from the syntax tree (the query files are installed, nothing reads them).
 - `T3.3` Pickers. Done: files, text search and recent files, open tabs, word, help, keymaps and commands. Missing: diagnostics, Git status and themes with live preview.
-- `T4.2a` LSP in the editor. Done: hover, go to, references, rename, code actions, diagnostics, trust dialog. Missing: symbols, inlay hints, semantic tokens in folds, diagnostics and LSP renames in the file tree, `:CheckHealth`.
+- `T4.2a` LSP in the editor. Done: hover, go to, references, rename, code actions, diagnostics, trust dialog, inlay hints. Missing: symbols, semantic tokens in folds, diagnostics and LSP renames in the file tree, `:CheckHealth`.
 - `T4.2b` Completion and format. Done: completion menu, format, format on save, work progress window. Missing: snippets, buffer and path sources, signature help, `markdownlint`.
 - `T3.5` Git signs. Done: signs in the sign column, `]c` `[c`, and stage, undo, reset and preview of hunks. What is left is in its row under Beta 0.2.
 - `T5.1` Debug protocol. Done: the client code. Missing: nothing uses it yet; what is left is in its row under Beta 0.2.
