@@ -5,8 +5,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use ruvi_core::packages::config_files::{FileRefused, read_files};
 use ruvi_core::packages::plugin_manifest::PluginManifestFile;
-use ruvi_core::packages::plugins;
+use ruvi_core::packages::plugins::{self, PluginSpec, ResolvedPluginSpec};
 use ruvi_core::plugin_api::{Capability, Grants};
 use ruvi_core::sandbox::{
     OwnFiles, ProjectRoot, SandboxLauncher, Unsandboxed, check_grant, refuse_sites,
@@ -145,8 +146,13 @@ impl Externals {
                         continue;
                     }
                 };
-            let resolved =
-                root.map_or_else(|| spec.resolved_global(), |r| spec.resolved_for_project(r));
+            let resolved = match resolve(spec, paths, root) {
+                Ok(resolved) => resolved,
+                Err(err) => {
+                    warnings.push(format!("Plugin {}: {err}", spec.name));
+                    continue;
+                }
+            };
             let limited = root.and_then(|r| spec.limit_message(r));
             let mut grants = Grants::resolve(&manifest.permissions.request, &resolved.allow);
             let data_dir = paths.plugin_data_dir(&spec.name);
@@ -226,6 +232,23 @@ impl Externals {
         self.show_home(plugin);
         true
     }
+}
+
+/// What `config.toml` gives `spec` in the project, with the text of the files
+/// that its options name (decision 0082).
+fn resolve(
+    spec: &PluginSpec,
+    paths: &XdgPaths,
+    root: Option<&ProjectRoot>,
+) -> Result<ResolvedPluginSpec, FileRefused> {
+    let mut resolved =
+        root.map_or_else(|| spec.resolved_global(), |r| spec.resolved_for_project(r));
+    let plugin_data = paths.plugin_data_root();
+    let writable = [Some(plugin_data.as_path()), root.map(ProjectRoot::real)];
+    let writable: Vec<_> = writable.into_iter().flatten().collect();
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    read_files(&mut resolved.config, home.as_deref(), &writable)?;
+    Ok(resolved)
 }
 
 /// Takes the project from a plugin when it could reach the process that manages

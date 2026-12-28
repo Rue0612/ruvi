@@ -16,6 +16,7 @@ use thiserror::Error;
 
 use self::sites::service_sites;
 use super::PackageError;
+use super::config_files::{FileRefused, read_files};
 use super::plugins::{PluginSpec, ResolvedPluginSpec};
 use super::programs::programs_root;
 use super::service_ignore::{IgnoreRefused, users_rules};
@@ -122,6 +123,9 @@ pub enum ServiceRefused {
     /// The user's Git ignore rules can't be read.
     #[error("cannot tell which files your Git ignores: {0}")]
     Ignore(#[from] IgnoreRefused),
+    /// A file that its table names can't be read.
+    #[error(transparent)]
+    File(#[from] FileRefused),
     /// A file for the service could not be written.
     #[error("cannot write {}: {reason}", .path.display())]
     Config {
@@ -220,7 +224,10 @@ impl ServiceAccess {
         let (project, git) = service_project(opened, home);
         check_project(request, &project, git.as_ref(), home)?;
 
-        let resolved = spec.resolved_for_project(&project);
+        let mut resolved = spec.resolved_for_project(&project);
+        let plugin_data = request.data_dir.parent().unwrap_or(request.data_dir);
+        let writable = [project.real(), plugin_data];
+        read_files(&mut resolved.config, Some(home), &writable)?;
         let granted = grant(request, &project, &resolved)?;
         let sites = service_sites(request, &project, &resolved)?;
         let access = Self {

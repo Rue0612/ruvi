@@ -10,7 +10,9 @@ use crate::coords::{
     BufferPoint, BufferRow, ByteIdx, CharIdx, Utf16Col, byte_to_utf16_col, utf16_col_to_byte,
 };
 use crate::disk_stamp::DiskStamp;
+use crate::display_map::InlaySpan;
 use crate::extmarks::{ExtmarkSnapshot, ExtmarkStore};
+use crate::inlay::Inlays;
 use crate::io::{IoError, identity_from_metadata};
 use crate::layout::ChangeList;
 use crate::sandbox::{Led, metadata_without_links, real_path, real_path_and_link};
@@ -178,6 +180,7 @@ pub struct Buffer {
     next_undo_group: u64,
     syntax_journal: SyntaxJournal,
     change_history: ChangeHistory,
+    inlays: Inlays,
 }
 
 /// Number of [`BufferChange`]s a [`Buffer`] keeps for [`Buffer::changes_since`].
@@ -335,6 +338,7 @@ impl Buffer {
             next_undo_group: 1,
             syntax_journal: SyntaxJournal::default(),
             change_history: ChangeHistory::default(),
+            inlays: Inlays::default(),
         }
     }
 
@@ -357,6 +361,7 @@ impl Buffer {
     /// Records undo/redo steps, each with the text it applied to, under the current version.
     fn record_steps(&mut self, steps: Vec<(Rope, ChangeSet)>) {
         for (pre_image, changes) in steps {
+            self.inlays.apply(&changes);
             self.change_history.record(BufferChange {
                 version: self.version,
                 pre_image,
@@ -730,6 +735,19 @@ impl Buffer {
         self.saved_state_id = Some(self.current_state_id);
         self.version = self.version.next();
         self.change_history.reset(self.version);
+        self.inlays.replace(Vec::new());
+    }
+
+    /// The inlay hints at the current text.
+    #[must_use]
+    pub const fn inlays(&self) -> &Inlays {
+        &self.inlays
+    }
+
+    /// Replaces the inlay hints, given for the current text. Returns whether
+    /// they differ.
+    pub(crate) fn set_inlays(&mut self, spans: Vec<InlaySpan>) -> bool {
+        self.inlays.replace(spans)
     }
 
     /// Drops the undo and redo history; the text stays.
@@ -1021,6 +1039,7 @@ impl Buffer {
             });
         }
 
+        self.inlays.apply(&tx.changes);
         self.change_history.record(BufferChange {
             version: self.version,
             pre_image,
