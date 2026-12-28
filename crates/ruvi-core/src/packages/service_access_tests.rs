@@ -453,6 +453,37 @@ fn it_is_told_where_its_folders_are() {
     assert_eq!(vars["TMPDIR"], access.folders.tmp());
 }
 
+/// Why: the sandbox doesn't show the file, so the service gets its text, and
+/// one that started with another text is no longer the same.
+#[test]
+fn an_option_with_a_file_reaches_it_as_text() {
+    let mut world = World::new("");
+    let named: toml::Table = toml::from_str("file = \"~/rules.md\"").unwrap();
+    world.spec.config.insert("rules".to_owned(), named.into());
+    let refused = world.refusal("work/repo");
+    assert!(refused.contains("no such file"), "{refused}");
+
+    std::fs::write(world.at("home/rules.md"), "Test it.\n").unwrap();
+    let access = world.resolve("work/repo").unwrap();
+    let config: toml::Table = access.config.parse().unwrap();
+    let options = &config["plugin"]["demo"]["config"];
+    assert_eq!(options["rules"].as_str(), Some("Test it.\n"));
+    assert_eq!(options["color"].as_str(), Some("red"));
+
+    std::fs::write(world.at("home/rules.md"), "Test it twice.\n").unwrap();
+    assert_ne!(world.resolve("work/repo").unwrap().config, access.config);
+
+    // A link in the project could be one that the plugin made.
+    symlink(world.at("home/rules.md"), world.at("work/repo/link.md")).unwrap();
+    let link = world.at("work/repo/link.md").display().to_string();
+    world.spec.config["rules"]["file"] = link.into();
+    let refused = world.refusal("work/repo");
+    assert!(
+        refused.contains("a link that a plugin can change"),
+        "{refused}"
+    );
+}
+
 #[test]
 fn a_name_that_is_a_path_is_refused() {
     let mut world = World::new("");

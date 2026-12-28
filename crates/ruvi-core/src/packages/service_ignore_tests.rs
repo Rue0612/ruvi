@@ -137,7 +137,7 @@ fn rules_that_cannot_be_read_stop_the_start() {
     }
     let world = World::new("");
     world.write("home/large", &"x".repeat(1024 * 1024 + 1));
-    for (file, says) in [("~/large", "larger than 1 MiB"), ("~/", "not a file")] {
+    for (file, says) in [("~/large", "larger than 1024 KiB"), ("~/", "not a file")] {
         world.choose(file);
         let refused = world.rules().unwrap_err();
         assert!(refused.contains(says), "{refused}");
