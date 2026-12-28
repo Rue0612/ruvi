@@ -104,10 +104,11 @@ jobs:
         run: |
           rustup toolchain install --no-self-update
           rustup target add ${{ matrix.target }}
+      # Restore any warm cache without writing isolated per-PR release caches.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: release-${{ matrix.target }}
-          save-if: ${{ github.event_name == 'pull_request' }}
+          save-if: false
       - name: Build
         run: cargo build --release --locked -p ruvi --target ${{ matrix.target }}
       - name: Smoke test
