@@ -240,7 +240,7 @@ pub(crate) fn process_watcher_events(
     editor: &mut EditorState,
     modal: &mut ModalEngine,
     config: &mut RuviConfig,
-    frontend: &mut CrosstermFrontend,
+    frontend: &mut TerminalFrontend,
     services: &mut RuntimeServices,
 ) -> bool {
     let Some(ref mut watcher) = services.watcher else {

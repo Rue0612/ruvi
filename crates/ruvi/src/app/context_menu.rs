@@ -273,7 +273,7 @@ pub(crate) fn run(
     modal: &mut ModalEngine,
     config: &RuviConfig,
     grid: &mut CellGrid,
-    frontend: &mut CrosstermFrontend,
+    frontend: &mut TerminalFrontend,
     services: &mut RuntimeServices,
 ) -> Result<Option<i32>, UiError> {
     let code = services.lsp.is_some();

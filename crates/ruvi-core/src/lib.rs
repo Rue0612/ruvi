@@ -52,6 +52,7 @@ pub mod tab_context;
 pub mod text_input;
 pub mod timed;
 pub mod todo_comments;
+pub mod trash;
 #[cfg(feature = "treesitter")]
 pub mod treesitter;
 pub mod tx;
