@@ -256,7 +256,7 @@ pub(crate) fn finish(
     services: &mut RuntimeServices,
 ) {
     if let Err(err) = flush(editor, modal, config, grid, None, services) {
-        tracing::error!(error = %err, "the waiting save failed");
+        log::error!("the waiting save failed: {err}");
     }
 }
 
@@ -370,12 +370,12 @@ fn complete(
         editor.go_to_buffer(pending.buffer_id);
         without_quit(pending.action)
     };
-    tracing::debug!(
+    log::debug!(
         target: "ruvi::lsp",
-        buffer = ?pending.buffer_id,
-        started_version = ?pending.version,
-        current_version = ?editor.active_buffer().version(),
-        "completing deferred format-on-save write"
+        "completing deferred format-on-save write of {:?}, started at {:?}, now {:?}",
+        pending.buffer_id,
+        pending.version,
+        editor.active_buffer().version()
     );
     let buffer = pending.buffer_id;
     if let Some(code) =
