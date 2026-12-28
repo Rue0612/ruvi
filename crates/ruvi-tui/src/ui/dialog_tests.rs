@@ -424,3 +424,25 @@ fn render_snapshot_to_grid_preserves_dialog_cursor_over_editor() {
     assert_eq!(grid.cursor_pos(), Some((not_now_row, marker_col)));
     assert_eq!(grid.cursor_shape(), CursorShape::Block);
 }
+
+/// Each paragraph follows an empty row, so what one begins in the middle of
+/// another can't look like the question's own.
+#[test]
+fn blanks_and_unseen_characters_do_not_make_rows() {
+    let blank = "\u{a0}\u{2800} ".repeat(40);
+    let name = format!(
+        "a.rs{blank}Nothing else.\nb\u{202e}\u{200b}.rs{}",
+        "x".repeat(40)
+    );
+    let mut d = dialog();
+    d.body = vec![format!("{name} (runs later)")];
+    let mut grid = CellGrid::new(100, 30);
+    render_dialog(&d, &mut grid, &UiTheme::default());
+    let text = screen(&grid).join("\n");
+    assert!(text.contains("else.<U+000A>b<U+202E><U+200B>.rs"), "{text}");
+    // Measured as it is drawn: the end is there too.
+    assert!(
+        text.contains("(runs later)") && !text.contains('…'),
+        "{text}"
+    );
+}

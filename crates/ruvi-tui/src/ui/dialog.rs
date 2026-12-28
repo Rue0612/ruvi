@@ -7,6 +7,7 @@ use crate::ui::grid::{CellGrid, CellModifiers, CursorShape};
 use crate::ui::overlays::{BORDER, put_spans, render_compact_fallback, width};
 use crate::ui::render::{PluginRole, UiTheme, draw_rounded_box};
 use crate::ui::responsive::wrap_text as wrap;
+use crate::ui::sanitize::sanitize_text;
 use crate::ui::selection::{SELECTION_MARKER, SELECTION_MARKER_WIDTH, SELECTION_PADDING};
 
 /// Spaces between the dialog's border and its text.
@@ -72,6 +73,19 @@ fn choice_width(choice: &DialogChoice) -> usize {
     SELECTION_MARKER_WIDTH + width(&choice.label) + shortcut
 }
 
+/// Draws as a space and isn't one: the braille pattern without dots.
+const BLANK_PATTERN: char = '\u{2800}';
+
+/// `paragraph` as it is drawn: a character that can't be seen is its code,
+/// and any run of blanks is one space. Its width is the one on the screen, and
+/// it begins a new row only where the last one is full.
+fn plain(paragraph: &str) -> String {
+    let shown = sanitize_text(paragraph);
+    let words = shown.split(|c: char| c.is_whitespace() || c == BLANK_PATTERN);
+    let words: Vec<_> = words.filter(|word| !word.is_empty()).collect();
+    words.join(" ")
+}
+
 /// The lines of the question, wrapped at `text_width`; an empty string
 /// separates two paragraphs.
 fn question(dialog: &DialogSnapshot, text_width: usize) -> Vec<String> {
@@ -80,7 +94,7 @@ fn question(dialog: &DialogSnapshot, text_width: usize) -> Vec<String> {
         if !lines.is_empty() {
             lines.push(String::new());
         }
-        lines.extend(wrap(paragraph, text_width));
+        lines.extend(wrap(&plain(paragraph), text_width));
     }
     lines
 }
@@ -172,7 +186,7 @@ fn dialog_layout(dialog: &DialogSnapshot, cols: u16, rows: u16) -> Option<Dialog
     let longest = dialog
         .body
         .iter()
-        .map(|p| width(p))
+        .map(|p| width(&plain(p)))
         .chain(dialog.choices.iter().map(choice_width))
         .chain([
             width(DIALOG_HINT),
