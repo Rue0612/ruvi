@@ -1,4 +1,4 @@
-# 0082. Git never reads a work file to blame or to mark it
+# 0088. Git never reads a work file to blame or to mark it
 
 Accepted, 2026-12-28
 
