@@ -1,7 +1,7 @@
 //! Text buffer wrapping `ropey::Rope` with versioning, undo/redo coalescing, and safety flags.
 
 use std::collections::{BTreeMap, VecDeque, vec_deque};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use compact_str::CompactString;
 use ropey::{Rope, RopeSlice};
@@ -11,7 +11,9 @@ use crate::coords::{
 };
 use crate::disk_stamp::DiskStamp;
 use crate::extmarks::{ExtmarkSnapshot, ExtmarkStore};
+use crate::io::{IoError, identity_from_metadata};
 use crate::layout::ChangeList;
+use crate::sandbox::{Led, metadata_without_links, real_path, real_path_and_link};
 use crate::tx::{
     BufferVersion, ChangeSet, Edit, InputEdit, Transaction, TxError, TxOrigin, UndoGroupId,
     apply_changeset_unchecked,
@@ -135,6 +137,13 @@ struct UndoEntry {
     state_after: u64,
 }
 
+/// `real` in the form the user and the watcher have it.
+fn shown_path(real: &Path) -> PathBuf {
+    #[cfg(windows)]
+    let real = &crate::path_util::strip_windows_verbatim(real);
+    real.to_path_buf()
+}
+
 /// A text buffer backed by [`ropey::Rope`], carrying versioning, extmarks,
 /// undo/redo history, and file/safety metadata.
 #[derive(Clone, Debug)]
@@ -146,6 +155,10 @@ pub struct Buffer {
     special_marks: BTreeMap<char, ByteIdx>,
     changelist: ChangeList,
     path: Option<PathBuf>,
+    /// The file `path` led to when it was set or last read or written.
+    real_path: Option<PathBuf>,
+    /// Whether the last name of `path` was a link when it was bound.
+    named_by_link: bool,
     line_ending: LineEnding,
     encoding_lossy: bool,
     has_bom: bool,
@@ -301,6 +314,8 @@ impl Buffer {
             special_marks: BTreeMap::new(),
             changelist: ChangeList::new(),
             path: None,
+            real_path: None,
+            named_by_link: false,
             line_ending: LineEnding::Lf,
             encoding_lossy: false,
             has_bom: false,
@@ -470,7 +485,73 @@ impl Buffer {
 
     /// Sets the bound file path.
     pub fn set_path(&mut self, path: Option<PathBuf>) {
+        let led = path.as_deref().map(real_path_and_link);
         self.path = path;
+        self.real_path = None;
+        self.named_by_link = false;
+        if let Some((real, link)) = led {
+            self.set_real_path(&real);
+            self.named_by_link = link;
+        }
+    }
+
+    /// Says that the buffer was read from or written to `real`, a path
+    /// without links, and not to what the bound path leads to by now.
+    pub(crate) fn set_real_path(&mut self, real: &Path) {
+        self.real_path = Some(shown_path(real));
+    }
+
+    /// The file the buffer was read from or written to, without links.
+    #[must_use]
+    pub fn real_path(&self) -> Option<&Path> {
+        self.real_path.as_deref()
+    }
+
+    /// [`Self::real_path`], and whether the bound path was a link that led to
+    /// nothing. This is what Ruvi saw when it opened the file: the path isn't
+    /// followed again, because a plugin can ask as often as it likes and
+    /// choose what its links go through (decision 0070).
+    #[must_use]
+    pub fn led(&self) -> Option<Led> {
+        Some(Led {
+            real: self.real_path.clone()?,
+            nowhere: self.named_by_link && self.disk_stamp == DiskStamp::Absent,
+        })
+    }
+
+    /// Whether the buffer was read from or written to `real`, a path without
+    /// links.
+    #[must_use]
+    pub fn holds_file(&self, real: &Path) -> bool {
+        self.real_path.as_ref() == Some(&shown_path(real))
+    }
+
+    /// [`Self::holds_file`], also under another name of the same file, as the
+    /// system tells it.
+    #[must_use]
+    pub fn is_same_file(&self, real: &Path) -> bool {
+        let identity = || {
+            let meta = metadata_without_links(real).ok()?;
+            identity_from_metadata(&meta)
+        };
+        self.holds_file(real) || (self.file_identity.is_some() && self.file_identity == identity())
+    }
+
+    /// [`Self::real_path`], when the bound path still leads there.
+    ///
+    /// # Errors
+    /// [`IoError::Moved`] when a link leads it to another file, which the
+    /// user did not open.
+    pub fn same_real_path(&self) -> Result<Option<&Path>, IoError> {
+        let (Some(path), Some(real)) = (&self.path, &self.real_path) else {
+            return Ok(None);
+        };
+        let now = shown_path(&real_path(path));
+        if now == *real {
+            Ok(Some(real))
+        } else {
+            Err(IoError::Moved(path.clone(), now))
+        }
     }
 
     /// Returns the detected or configured [`LineEnding`].
@@ -638,6 +719,8 @@ impl Buffer {
         self.binary_guard = reloaded.binary_guard;
         self.readonly = reloaded.readonly;
         self.file_identity = reloaded.file_identity;
+        self.real_path = reloaded.real_path;
+        self.named_by_link = reloaded.named_by_link;
         self.disk_stamp = reloaded.disk_stamp;
         self.undo_stack.clear();
         self.redo_stack.clear();

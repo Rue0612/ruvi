@@ -33,7 +33,7 @@ unicode-segmentation = { workspace = true }
 unicode-width = { workspace = true }
 
 [target.'cfg(unix)'.dependencies]
-rustix = { workspace = true }
+rustix = { workspace = true, features = ["fs"] }
 
 [dev-dependencies]
 proptest = { workspace = true }
@@ -56,4 +56,8 @@ harness = false
 
 [[bench]]
 name = "diagnostics_snapshot"
+harness = false
+
+[[bench]]
+name = "diagnostic_lines"
 harness = false

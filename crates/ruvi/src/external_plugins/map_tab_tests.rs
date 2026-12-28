@@ -2,7 +2,7 @@
 //! with its flow next to the review's tab, follows the flow's mode, closes
 //! with the flow, and its keys move around the map.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use ruvi_core::editor::EditorState;
 use ruvi_core::flow::FlowViewMode;
@@ -13,6 +13,7 @@ use serde_json::json;
 use super::super::flow::FlowOutgoing;
 use super::super::host_ui::{CallScope, PluginUi};
 use super::super::map_actions::{NEXT_NODE, SELECT_RIGHT, TOGGLE_MAP};
+use super::super::roots::Root;
 
 /// A plugin UI with one review open in its tab, from a buffer tab.
 fn with_review() -> (PluginUi, EditorState, u64) {
@@ -101,13 +102,13 @@ fn a_walkthrough_never_moves_the_user() {
     }))
     .unwrap();
     let scope = CallScope {
-        project_root: Path::new("/work"),
-        data_dir: Path::new("/data"),
+        project_root: Root::at_real("/work".into()),
+        data_dir: Root::at_real("/data".into()),
         reads_project: false,
     };
     let jump = ui.flows.handle_open("agent", params).unwrap().1;
     assert!(jump.is_some());
-    let _ = ui.jump(&mut editor, "agent", jump, scope);
+    let _ = ui.jump(&mut editor, "agent", jump, &scope);
     assert_eq!(editor.active_tab_id(), here);
 
     let _ = ui.reviews.cancel(review, &mut editor);

@@ -30,7 +30,7 @@ fn only_log_is_open() {
     );
     assert_eq!(
         plugin_method_access(methods::SERVICE_START),
-        Some(Access::Needs(&[Capability::Service]))
+        Some(Access::Service)
     );
     for help in [methods::HELP_TOPICS, methods::HELP_KEYS] {
         assert!(PLUGIN_METHODS.contains(&help), "{help}");

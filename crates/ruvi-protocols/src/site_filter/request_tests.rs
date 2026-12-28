@@ -2,11 +2,12 @@ use std::collections::BTreeSet;
 
 use ruvi_core::site::Site;
 
-use super::{Connect, MAX_HEAD_LEN, Refusal, read_connect};
+use super::{Connect, Refusal, read_connect};
+use crate::http_head::MAX_HEAD_LEN;
 
 fn ask(raw: &[u8]) -> Result<Connect, Refusal> {
     let allowed: BTreeSet<Site> = ["api.example.com".parse().unwrap()].into();
-    read_connect(&mut &raw[..], &allowed)
+    read_connect(&mut &raw[..], || allowed)
 }
 
 #[test]

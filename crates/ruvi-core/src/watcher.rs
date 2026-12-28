@@ -297,6 +297,16 @@ impl FileWatcher {
             .collect()
     }
 
+    /// The name `path` of an event has here. A watched file keeps its own,
+    /// also when it is now a link to another file.
+    fn event_path(&self, path: &Path) -> PathBuf {
+        if self.watched_files.contains_key(path) {
+            path.to_path_buf()
+        } else {
+            normalize_watch_path(path)
+        }
+    }
+
     fn ingest_raw_event(&mut self, event: &notify::Event, now: Instant) {
         if matches!(event.kind, EventKind::Access(_)) {
             return;
@@ -304,30 +314,30 @@ impl FileWatcher {
 
         match event.kind {
             EventKind::Modify(ModifyKind::Name(RenameMode::Both)) if event.paths.len() >= 2 => {
-                let from_norm = normalize_watch_path(&event.paths[0]);
+                let from_norm = self.event_path(&event.paths[0]);
                 if !from_norm.exists() {
                     self.classify_and_push(from_norm, true, now);
                 }
-                let to_norm = normalize_watch_path(&event.paths[1]);
+                let to_norm = self.event_path(&event.paths[1]);
                 self.classify_and_push(to_norm, false, now);
             }
             EventKind::Modify(ModifyKind::Name(RenameMode::From)) => {
                 for path in &event.paths {
-                    let norm = normalize_watch_path(path);
+                    let norm = self.event_path(path);
                     let removed = !norm.exists();
                     self.classify_and_push(norm, removed, now);
                 }
             }
             EventKind::Remove(_) => {
                 for path in &event.paths {
-                    let norm = normalize_watch_path(path);
+                    let norm = self.event_path(path);
                     let removed = !norm.exists();
                     self.classify_and_push(norm, removed, now);
                 }
             }
             EventKind::Create(_) | EventKind::Modify(_) | EventKind::Any | EventKind::Other => {
                 for path in &event.paths {
-                    let norm = normalize_watch_path(path);
+                    let norm = self.event_path(path);
                     let removed = !norm.exists();
                     self.classify_and_push(norm, removed, now);
                 }

@@ -8,6 +8,8 @@
 //! `pre_exec` hooks. The rules come from `ruvi_core::sandbox`.
 
 #[cfg(target_os = "linux")]
+pub(crate) mod open_files;
+#[cfg(target_os = "linux")]
 mod seccomp;
 #[cfg(target_os = "linux")]
 mod site_bridge;
@@ -27,16 +29,27 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> i32 {
         Ok(command) => command,
         Err(err) => return fail(&err.to_string()),
     };
+    let files = match backend::program_files(&command.policy) {
+        Ok(files) => files,
+        Err(reason) => return fail(&reason),
+    };
     // Before the rules, which forbid opening a port and starting programs.
     let proxy_port = match backend::open_sites(&command.policy) {
         Ok(port) => port,
         Err(reason) => return fail(&reason),
     };
     match backend::apply(&command.policy, proxy_port) {
+        // Nobody reads it for a service's sandbox.
+        Ok(_) if files.is_some() => {}
         Ok(report) => eprintln!("{}", report.to_line()),
         Err(reason) => return fail(&reason),
     }
-    let err = backend::exec(&command.program, &command.args, proxy_port);
+    let for_a_service = files.is_some();
+    let err = backend::exec(&command, proxy_port, files);
+    if for_a_service {
+        // It is in the report, and stderr can be the program's by now.
+        return SANDBOX_FAILURE_EXIT;
+    }
     // The report line was already written, so this is a second line; it
     // still reaches the plugin log.
     eprintln!(
@@ -66,7 +79,8 @@ fn fail(reason: &str) -> i32 {
 
 #[cfg(target_os = "linux")]
 mod backend {
-    use std::ffi::OsString;
+    use std::fs::File;
+    use std::os::fd::AsFd;
     use std::os::unix::process::CommandExt;
     use std::path::Path;
 
@@ -74,7 +88,11 @@ mod backend {
         ABI, Access, AccessFs, AccessNet, BitFlags, LandlockStatus, NetPort, PathBeneath, PathFd,
         Ruleset, RulesetAttr, RulesetCreated, RulesetCreatedAttr, Scope,
     };
-    use ruvi_core::sandbox::{SandboxPolicy, SandboxReport};
+    use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
+    use ruvi_core::sandbox::{
+        ChildRules, SandboxPolicy, SandboxReport, SandboxedCommand, starter_lives,
+    };
+    use ruvi_protocols::service_sandbox::ProgramFiles;
 
     use super::site_bridge;
     pub use super::site_bridge::run as serve_sites;
@@ -86,6 +104,14 @@ mod backend {
     /// No core dumps: a crashing plugin must not write its memory to disk.
     const CORE_DUMP_LIMIT: u64 = 0;
 
+    /// The files of the program in a sandbox that a service asked for.
+    pub fn program_files(policy: &SandboxPolicy) -> Result<Option<ProgramFiles>, String> {
+        let files = policy.child.is_some().then(ProgramFiles::receive);
+        files
+            .transpose()
+            .map_err(|e| format!("cannot get the program's files: {e}"))
+    }
+
     /// Starts the way to the policy's sites, if any, and returns its port.
     pub fn open_sites(policy: &SandboxPolicy) -> Result<Option<u16>, String> {
         let port = policy.site_filter.as_deref().map(site_bridge::start);
@@ -96,6 +122,15 @@ mod backend {
     /// Applies `policy` and the system call filter to this process for good.
     /// The only connection left is to `proxy_port`.
     pub fn apply(policy: &SandboxPolicy, proxy_port: Option<u16>) -> Result<SandboxReport, String> {
+        // A service lives longer than the window whose files these are.
+        if policy.service || policy.child.is_some() {
+            super::open_files::refuse_open_files()?;
+            match starter_lives() {
+                Ok(true) => {}
+                Ok(false) => return Err("the Ruvi that started this is gone".to_owned()),
+                Err(err) => return Err(format!("cannot tell whether Ruvi still runs: {err}")),
+            }
+        }
         no_core_dumps()?;
         let all = AccessFs::from_all(TARGET_ABI);
         let execute: BitFlags<AccessFs> = AccessFs::Execute.into();
@@ -108,9 +143,16 @@ mod backend {
             .handle_access(all)
             .map_err(|e| e.to_string())?
             .scope(Scope::from_all(TARGET_ABI))
-            .map_err(|e| e.to_string())?
-            .handle_access(AccessNet::from_all(TARGET_ABI))
             .map_err(|e| e.to_string())?;
+        // A sandbox with `loopback` has a network of its own that leads
+        // nowhere, made by bubblewrap.
+        let ruleset = if policy.child.as_ref().is_some_and(|child| child.loopback) {
+            ruleset
+        } else {
+            ruleset
+                .handle_access(AccessNet::from_all(TARGET_ABI))
+                .map_err(|e| e.to_string())?
+        };
         let mut created = ruleset.create().map_err(|e| e.to_string())?;
         if let Some(port) = proxy_port {
             created = created
@@ -124,8 +166,19 @@ mod backend {
             (&policy.listen_local, make_sock),
         ] {
             for path in paths {
-                created = allow(created, path, access)?;
+                created = allow(created, policy, path, access)?;
             }
+        }
+        for path in policy.places.keys() {
+            match PathFd::new(path) {
+                Ok(fd) => check_place(policy, path, &file_of(&fd)?, false)?,
+                // Without what keeps it read-only, a path could be writable.
+                Err(_) if policy.must_exist(path) => return Err(changed(path)),
+                Err(_) => {}
+            }
+        }
+        for path in policy.child.iter().flat_map(|child| &child.read_only) {
+            check_read_only(policy, path)?;
         }
         let status = created.restrict_self().map_err(|e| e.to_string())?;
         if !status.no_new_privs {
@@ -138,23 +191,32 @@ mod backend {
         let report =
             SandboxReport { landlock_abi }.check(policy, policy.plugin.as_deref().unwrap_or(""))?;
         super::seccomp::apply()?;
+        // Last, so that a tight limit can't stop the rules above.
+        if let Some(child) = &policy.child {
+            limit(child)?;
+        }
         Ok(report)
     }
 
     /// Adds one allow rule. A path that cannot be opened (missing, no
     /// permission) is skipped: leaving out an allow rule only takes access
-    /// away.
+    /// away. One that isn't the file the policy was made for ends the start.
     fn allow(
         created: RulesetCreated,
+        policy: &SandboxPolicy,
         path: &Path,
         access: BitFlags<AccessFs>,
     ) -> Result<RulesetCreated, String> {
         let Ok(fd) = PathFd::new(path) else {
             return Ok(created);
         };
+        let file = file_of(&fd)?;
+        let opens = access.contains(AccessFs::ReadFile) || access.contains(AccessFs::MakeSock);
+        check_place(policy, path, &file, opens)?;
         // Directory-only rights on a file would make the kernel refuse the
         // rule, so a file gets only the rights files have.
-        let access = if path.is_dir() {
+        let is_dir = file.metadata().is_ok_and(|meta| meta.is_dir());
+        let access = if is_dir {
             access
         } else {
             access & AccessFs::from_file(TARGET_ABI)
@@ -167,8 +229,45 @@ mod backend {
             .map_err(|e| format!("{}: {e}", path.display()))
     }
 
+    /// The same open file, for what the standard library knows about it.
+    fn file_of(fd: &PathFd) -> Result<File, String> {
+        let copy = fd.as_fd().try_clone_to_owned();
+        copy.map(File::from).map_err(|e| e.to_string())
+    }
+
+    /// Checks that the open `file` at `path` is the one Ruvi made the policy
+    /// for. Inside bubblewrap this also checks what it mounted there. A path
+    /// the program may read or change (`opens`) must be known.
+    fn check_place(
+        policy: &SandboxPolicy,
+        path: &Path,
+        file: &File,
+        opens: bool,
+    ) -> Result<(), String> {
+        let same = match policy.places.get(path) {
+            Some(place) => place.is(file).map_err(|e| e.to_string())?,
+            None => !opens || SandboxPolicy::is_system(path),
+        };
+        if same { Ok(()) } else { Err(changed(path)) }
+    }
+
+    /// Checks that `path` is the protected file or folder, mounted read-only.
+    fn check_read_only(policy: &SandboxPolicy, path: &Path) -> Result<(), String> {
+        let file = file_of(&PathFd::new(path).map_err(|_| changed(path))?)?;
+        check_place(policy, path, &file, true)?;
+        let mount = rustix::fs::fstatvfs(&file).map_err(|e| e.to_string())?;
+        if mount.f_flag.contains(rustix::fs::StatVfsMountFlags::RDONLY) {
+            Ok(())
+        } else {
+            Err(format!("{} is not read-only", path.display()))
+        }
+    }
+
+    fn changed(path: &Path) -> String {
+        format!("{} is no longer the same folder or file", path.display())
+    }
+
     fn no_core_dumps() -> Result<(), String> {
-        use rustix::process::{Resource, Rlimit, setrlimit};
         let limit = Rlimit {
             current: Some(CORE_DUMP_LIMIT),
             maximum: Some(CORE_DUMP_LIMIT),
@@ -176,22 +275,55 @@ mod backend {
         setrlimit(Resource::Core, limit).map_err(|e| format!("cannot limit core dumps: {e}"))
     }
 
+    /// Applies the resource limits of a service's sandbox. They never raise
+    /// one that is already there.
+    fn limit(child: &ChildRules) -> Result<(), String> {
+        let limits = &child.limits;
+        for (resource, limit) in [
+            (Resource::Cpu, limits.cpu_seconds),
+            (Resource::Fsize, limits.file_bytes),
+            (Resource::Nofile, limits.open_files),
+            (Resource::As, limits.address_space_bytes),
+        ] {
+            let Some(limit) = limit else { continue };
+            let most = getrlimit(resource).maximum;
+            let limit = Some(most.map_or(limit, |most| most.min(limit)));
+            let both = Rlimit {
+                current: limit,
+                maximum: limit,
+            };
+            setrlimit(resource, both).map_err(|e| format!("cannot set a limit: {e}"))?;
+        }
+        Ok(())
+    }
+
     /// Replaces this process with the program. Returns only on failure.
-    pub fn exec(program: &OsString, args: &[OsString], proxy_port: Option<u16>) -> std::io::Error {
-        let mut command = std::process::Command::new(program);
+    pub fn exec(
+        run: &SandboxedCommand,
+        proxy_port: Option<u16>,
+        files: Option<ProgramFiles>,
+    ) -> std::io::Error {
+        let mut command = std::process::Command::new(&run.program);
         if let Some(port) = proxy_port {
             site_bridge::set_proxy(&mut command, port);
         }
-        command.args(args).exec()
+        if let Some(child) = &run.policy.child {
+            command.envs(&child.env);
+        }
+        command.args(&run.args);
+        match files {
+            Some(files) => files.exec(&mut command),
+            None => command.exec(),
+        }
     }
 }
 
 #[cfg(not(target_os = "linux"))]
 mod backend {
-    use std::ffi::OsString;
+    use std::convert::Infallible;
     use std::path::Path;
 
-    use ruvi_core::sandbox::{SandboxPolicy, SandboxReport};
+    use ruvi_core::sandbox::{SandboxPolicy, SandboxReport, SandboxedCommand};
 
     const UNAVAILABLE: &str = "the sandbox is not available on this system";
 
@@ -199,6 +331,12 @@ mod backend {
     /// Windows the sandbox is WSL, decision 0006).
     pub fn apply(_policy: &SandboxPolicy, _port: Option<u16>) -> Result<SandboxReport, String> {
         Err(UNAVAILABLE.to_owned())
+    }
+
+    /// `apply` refuses to go on.
+    #[expect(clippy::unnecessary_wraps, reason = "the Linux backend can fail")]
+    pub fn program_files(_policy: &SandboxPolicy) -> Result<Option<Infallible>, String> {
+        Ok(None)
     }
 
     /// `apply` refuses to go on.
@@ -211,7 +349,11 @@ mod backend {
         Err(UNAVAILABLE.to_owned())
     }
 
-    pub fn exec(_program: &OsString, _args: &[OsString], _port: Option<u16>) -> std::io::Error {
+    pub fn exec(
+        _run: &SandboxedCommand,
+        _port: Option<u16>,
+        _files: Option<Infallible>,
+    ) -> std::io::Error {
         std::io::Error::other(UNAVAILABLE)
     }
 }

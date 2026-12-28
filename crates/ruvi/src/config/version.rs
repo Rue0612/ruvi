@@ -9,9 +9,10 @@
 //! `toml_edit`, so comments and the order of keys survive, and they touch
 //! only Ruvi's own keys: `[plugin.<name>.config]` belongs to each plugin.
 
-use std::fs;
-use std::io;
+use std::fs::{self, File};
+use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use toml_edit::{DocumentMut, Item, Value};
 
@@ -19,17 +20,19 @@ use super::RuviConfig;
 use super::report::{self, FILE_LABEL};
 use super::validate;
 
+mod capabilities;
 mod v1_to_v2;
 mod v2_to_v3;
 mod v3_to_v4;
 mod v4_to_v5;
+mod v5_to_v6;
 
 /// The version of a file without `config_version`: the format before
 /// decision 0026, when no release existed yet.
 pub const FIRST_CONFIG_VERSION: u32 = 1;
 
 /// The format this Ruvi writes and reads.
-pub const CURRENT_CONFIG_VERSION: u32 = 5;
+pub const CURRENT_CONFIG_VERSION: u32 = 6;
 
 /// The top-level key that holds the version.
 pub const CONFIG_VERSION_KEY: &str = "config_version";
@@ -45,10 +48,13 @@ const MIGRATORS: &[Migrator] = &[
     v2_to_v3::migrate,
     v3_to_v4::migrate,
     v4_to_v5::migrate,
+    v5_to_v6::migrate,
 ];
 
 /// Appended to the file name of `config.toml` for the copy of the old text.
 const BACKUP_SUFFIX: &str = ".bak";
+/// End of the name of the file that takes the place of `config.toml`.
+const NEW_SUFFIX: &str = ".new";
 
 /// See-also pointer at the end of every message from this module.
 const SEE_HELP: &str = ":help config_version";
@@ -190,10 +196,33 @@ fn write_back(path: &Path, old: &str, new: &str, from: u32) -> String {
 }
 
 /// Writes the backup first, so the old text is safe before the file changes.
-/// `fs::write` follows a symlinked `config.toml` and keeps its permissions.
 fn save(path: &Path, backup: &Path, old: &str, new: &str) -> io::Result<()> {
     super::write_secure_file(backup, old.as_bytes())?;
-    fs::write(path, new)
+    replace(path, new)
+}
+
+/// Puts `text` in the place of the file at `path` in one step: another Ruvi
+/// reads the old text or the new one, never a part. A link stays and what it
+/// leads to changes, with the same permissions.
+fn replace(path: &Path, text: &str) -> io::Result<()> {
+    /// Two threads of one Ruvi never write the same file.
+    static WRITES: AtomicU32 = AtomicU32::new(0);
+    let real = path.canonicalize()?;
+    let write = WRITES.fetch_add(1, Ordering::Relaxed);
+    let mut name = real.as_os_str().to_owned();
+    name.push(format!(".{}-{write}{NEW_SUFFIX}", std::process::id()));
+    let new = PathBuf::from(name);
+    let replaced = File::create_new(&new)
+        .and_then(|mut file| {
+            file.set_permissions(fs::metadata(&real)?.permissions())?;
+            file.write_all(text.as_bytes())?;
+            file.sync_all()
+        })
+        .and_then(|()| fs::rename(&new, &real));
+    if replaced.is_err() {
+        let _ = fs::remove_file(&new);
+    }
+    replaced
 }
 
 /// `config.toml.bak`, next to `config.toml`.
@@ -205,7 +234,7 @@ fn backup_path(path: &Path) -> PathBuf {
 
 /// Parses `text`, recovering the valid sections when it fails, validates
 /// unknown keys and semantic values, and collects every warning.
-fn parse(text: &str, note: Option<String>) -> (RuviConfig, Vec<String>) {
+pub(super) fn parse(text: &str, note: Option<String>) -> (RuviConfig, Vec<String>) {
     let mut warnings = Vec::new();
     if let Some(note) = note {
         warnings.push(note);

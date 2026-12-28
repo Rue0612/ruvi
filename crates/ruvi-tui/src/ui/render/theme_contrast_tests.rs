@@ -135,57 +135,54 @@ fn audited_tabline_text_pairs(theme: &UiTheme) -> Vec<(&'static str, Color, Colo
 }
 
 fn audited_nontext_pairs(theme: &UiTheme) -> Vec<(&'static str, Color, Color)> {
-    let chat_selected = theme.chat_selected_bg();
-    let (scope, map) = (theme.indent_scope_fg, &theme.map);
+    let t = theme;
+    let chat_selected = t.chat_selected_bg();
+    let (scope, map) = (t.indent_scope_fg, &t.map);
     vec![
-        ("divider_fg on bg", theme.divider_fg, theme.bg),
-        ("indent_guide_fg on bg", theme.indent_guide_fg, theme.bg),
-        ("indent_scope_fg on bg", scope, theme.bg),
+        ("divider_fg on bg", t.divider_fg, t.bg),
+        ("indent_guide_fg on bg", t.indent_guide_fg, t.bg),
+        ("indent_scope_fg on bg", scope, t.bg),
         ("indent_scope_fg on map.node_bg", scope, map.node_bg),
         ("indent_scope_fg on map.selected_bg", scope, map.selected_bg),
-        ("whitespace_fg on bg", theme.whitespace_fg, theme.bg),
-        ("tilde_fg on bg", theme.tilde_fg, theme.bg),
-        ("map.link_fg on bg", map.link_fg, theme.bg),
-        ("map.link_fg on float_bg", map.link_fg, theme.float_bg),
-        ("map.selected_bg on bg", map.selected_bg, theme.bg),
-        ("visual_bg on bg", theme.visual_bg, theme.bg),
+        ("whitespace_fg on bg", t.whitespace_fg, t.bg),
+        ("tilde_fg on bg", t.tilde_fg, t.bg),
+        ("map.link_fg on bg", map.link_fg, t.bg),
+        ("map.link_fg on float_bg", map.link_fg, t.float_bg),
+        ("map.selected_bg on bg", map.selected_bg, t.bg),
+        ("visual_bg on bg", t.visual_bg, t.bg),
         (
             "dialog_selected_bg on float_bg",
-            theme.dialog_selected_bg,
-            theme.float_bg,
+            t.dialog_selected_bg,
+            t.float_bg,
         ),
         (
             "tabline.active_bg on tabline.bg",
-            theme.tabline.active_bg,
-            theme.tabline.bg,
+            t.tabline.active_bg,
+            t.tabline.bg,
         ),
         (
             "tabline.hover_bg on tabline.bg",
-            theme.tabline.hover_bg,
-            theme.tabline.bg,
+            t.tabline.hover_bg,
+            t.tabline.bg,
         ),
         (
             "tabline.indicator_fg on tabline.active_bg",
-            theme.tabline.indicator_fg,
-            theme.tabline.active_bg,
+            t.tabline.indicator_fg,
+            t.tabline.active_bg,
         ),
         (
             "tabline.inactive_indicator_fg on tabline.bg",
-            theme.tabline.inactive_indicator_fg,
-            theme.tabline.bg,
+            t.tabline.inactive_indicator_fg,
+            t.tabline.bg,
         ),
         (
             "tabline.inactive_indicator_fg on tabline.hover_bg",
-            theme.tabline.inactive_indicator_fg,
-            theme.tabline.hover_bg,
+            t.tabline.inactive_indicator_fg,
+            t.tabline.hover_bg,
         ),
-        ("float_border_fg on bg", theme.float_border_fg, theme.bg),
-        (
-            "chat_selected_bg on float_bg",
-            chat_selected,
-            theme.float_bg,
-        ),
-        ("chat_selected_bg on bg", chat_selected, theme.bg),
+        ("float_border_fg on bg", t.float_border_fg, t.bg),
+        ("chat_selected_bg on float_bg", chat_selected, t.float_bg),
+        ("chat_selected_bg on bg", chat_selected, t.bg),
     ]
 }
 
@@ -231,33 +228,21 @@ fn a_selected_state_differs_from_the_state_around_it() {
 #[test]
 fn catppuccin_mocha_flow_map_meets_wcag_aa_contrast() {
     const CATPPUCCIN_BASE: Color = Color::Rgb(30, 30, 46); // Base #1E1E2E
-    let theme = UiTheme::catppuccin_mocha_transparent();
-    let (scope, map) = (theme.indent_scope_fg, &theme.map);
+    let t = UiTheme::catppuccin_mocha_transparent();
+    let (scope, map, sel) = (t.indent_scope_fg, &t.map, t.dialog_selected_bg);
     let text_pairs = [
-        (
-            "map.selected_fg on selected_bg",
-            map.selected_fg,
-            map.selected_bg,
-        ),
-        ("fg on map.node_bg", theme.fg, map.node_bg),
-        ("fg on map.selected_bg", theme.fg, map.selected_bg),
+        ("map.selected_fg on sel", map.selected_fg, map.selected_bg),
+        ("fg on map.node_bg", t.fg, map.node_bg),
+        ("fg on map.selected_bg", t.fg, map.selected_bg),
         ("indent_scope_fg on base", scope, CATPPUCCIN_BASE),
-        (
-            "fg on dialog_selected_bg",
-            theme.fg,
-            theme.dialog_selected_bg,
-        ),
-        (
-            "dialog_key_fg on dialog_selected_bg",
-            theme.dialog_key_fg,
-            theme.dialog_selected_bg,
-        ),
+        ("fg on dialog_selected_bg", t.fg, sel),
+        ("dialog_key_fg on dialog_selected_bg", t.dialog_key_fg, sel),
     ];
     assert_min_contrast("catppuccin-mocha flow text", &text_pairs, WCAG_AA_TEXT);
 
     let nontext_pairs = [
         ("map.link_fg on base", map.link_fg, CATPPUCCIN_BASE),
-        ("map.link_fg on float_bg", map.link_fg, theme.float_bg),
+        ("map.link_fg on float_bg", map.link_fg, t.float_bg),
         ("indent_scope_fg on map.node_bg", scope, map.node_bg),
         ("indent_scope_fg on map.selected_bg", scope, map.selected_bg),
     ];
@@ -303,88 +288,111 @@ fn catppuccin_mocha_tabline_meets_wcag_aa_contrast() {
 
 #[test]
 fn high_contrast_meets_wcag_aa_and_aaa_targets() {
-    let theme = opaque_high_contrast();
+    let t = opaque_high_contrast();
+    let tl = &t.tabline;
     assert_min_contrast(
         "high-contrast UI text",
-        &audited_ui_text_pairs(&theme),
+        &audited_ui_text_pairs(&t),
         WCAG_AA_TEXT,
     );
     assert_min_contrast(
         "high-contrast syntax",
-        &audited_syntax_pairs(&theme),
+        &audited_syntax_pairs(&t),
         WCAG_AA_TEXT,
     );
     assert_min_contrast(
         "high-contrast non-text",
-        &audited_nontext_pairs(&theme),
+        &audited_nontext_pairs(&t),
         WCAG_AA_NON_TEXT,
     );
 
     let primary_aaa = [
-        ("fg on bg", theme.fg, theme.bg),
-        ("gutter_fg on bg", theme.gutter_fg, theme.bg),
-        ("sign_fg on bg", theme.sign_fg, theme.bg),
-        ("foldcolumn_fg on bg", theme.foldcolumn_fg, theme.bg),
-        ("folded_fg on folded_bg", theme.folded_fg, theme.folded_bg),
+        ("fg on bg", t.fg, t.bg),
+        ("gutter_fg on bg", t.gutter_fg, t.bg),
+        ("sign_fg on bg", t.sign_fg, t.bg),
+        ("foldcolumn_fg on bg", t.foldcolumn_fg, t.bg),
+        ("folded_fg on folded_bg", t.folded_fg, t.folded_bg),
         (
             "statusline_fg on statusline_bg",
-            theme.statusline_fg,
-            theme.statusline_bg,
+            t.statusline_fg,
+            t.statusline_bg,
         ),
         (
             "statusline_mode_fg on statusline_mode_bg",
-            theme.statusline_mode_fg,
-            theme.statusline_mode_bg,
+            t.statusline_mode_fg,
+            t.statusline_mode_bg,
         ),
         (
             "tabline.active_fg on tabline.active_bg",
-            theme.tabline.active_fg,
-            theme.tabline.active_bg,
+            tl.active_fg,
+            tl.active_bg,
         ),
         (
             "tabline.count_fg on tabline.active_bg",
-            theme.tabline.count_fg,
-            theme.tabline.active_bg,
+            tl.count_fg,
+            tl.active_bg,
         ),
-        ("search_fg on search_bg", theme.search_fg, theme.search_bg),
+        ("search_fg on search_bg", t.search_fg, t.search_bg),
         (
             "cursearch_fg on cursearch_bg",
-            theme.cursearch_fg,
-            theme.cursearch_bg,
+            t.cursearch_fg,
+            t.cursearch_bg,
         ),
-        ("yank_fg on yank_bg", theme.yank_fg, theme.yank_bg),
-        ("Brand on bg", theme.plugin_fg(PluginRole::Brand), theme.bg),
-        (
-            "BrandDark on bg",
-            theme.plugin_fg(PluginRole::BrandDark),
-            theme.bg,
-        ),
+        ("yank_fg on yank_bg", t.yank_fg, t.yank_bg),
+        ("Brand on bg", t.plugin_fg(PluginRole::Brand), t.bg),
+        ("BrandDark on bg", t.plugin_fg(PluginRole::BrandDark), t.bg),
     ];
     assert_min_contrast("high-contrast primary AAA", &primary_aaa, WCAG_AAA_TEXT);
 
     let hc_boundaries = [
-        ("divider_fg on bg", theme.divider_fg, theme.bg),
-        ("indent_guide_fg on bg", theme.indent_guide_fg, theme.bg),
-        ("indent_scope_fg on bg", theme.indent_scope_fg, theme.bg),
-        ("whitespace_fg on bg", theme.whitespace_fg, theme.bg),
-        ("tilde_fg on bg", theme.tilde_fg, theme.bg),
-        ("map.link_fg on bg", theme.map.link_fg, theme.bg),
-        ("float_border_fg on bg", theme.float_border_fg, theme.bg),
-        (
-            "tabline.active_bg on tabline.bg",
-            theme.tabline.active_bg,
-            theme.tabline.bg,
-        ),
+        ("divider_fg on bg", t.divider_fg, t.bg),
+        ("indent_guide_fg on bg", t.indent_guide_fg, t.bg),
+        ("indent_scope_fg on bg", t.indent_scope_fg, t.bg),
+        ("whitespace_fg on bg", t.whitespace_fg, t.bg),
+        ("tilde_fg on bg", t.tilde_fg, t.bg),
+        ("map.link_fg on bg", t.map.link_fg, t.bg),
+        ("float_border_fg on bg", t.float_border_fg, t.bg),
+        ("tabline.active_bg on tabline.bg", tl.active_bg, tl.bg),
         (
             "tabline.indicator_fg on tabline.active_bg",
-            theme.tabline.indicator_fg,
-            theme.tabline.active_bg,
+            tl.indicator_fg,
+            tl.active_bg,
         ),
         (
             "tabline.inactive_indicator_fg on tabline.bg",
-            theme.tabline.inactive_indicator_fg,
-            theme.tabline.bg,
+            tl.inactive_indicator_fg,
+            tl.bg,
         ),
     ];
     assert_min_contrast("high-contrast boundaries", &hc_boundaries, WCAG_HC_BOUNDARY);
+}
+
+#[test]
+fn context_menu_meets_wcag_aa_contrast() {
+    const CATPPUCCIN_BASE: Color = Color::Rgb(30, 30, 46);
+    for (name, t, base) in [
+        (
+            "catppuccin-mocha",
+            UiTheme::catppuccin_mocha_transparent(),
+            CATPPUCCIN_BASE,
+        ),
+        ("high-contrast", opaque_high_contrast(), HIGH_CONTRAST_BASE),
+    ] {
+        let sel = t.dialog_selected_bg;
+        let text = [
+            ("float_title_fg on float_bg", t.float_title_fg, t.float_bg),
+            ("float_fg on float_bg", t.float_fg, t.float_bg),
+            ("float_fg on sel", t.float_fg, sel),
+            ("dialog_key_fg on float_bg", t.dialog_key_fg, t.float_bg),
+            ("dialog_key_fg on sel", t.dialog_key_fg, sel),
+        ];
+        assert_min_contrast(name, &text, WCAG_AA_TEXT);
+        let nontext = [
+            ("float_border_fg on float_bg", t.float_border_fg, t.float_bg),
+            ("float_border_fg on sel", t.float_border_fg, sel),
+            ("float_border_fg on base", t.float_border_fg, base),
+            ("marker on sel", t.dialog_key_fg, sel),
+        ];
+        assert_min_contrast(name, &nontext, WCAG_AA_NON_TEXT);
+    }
 }
