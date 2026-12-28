@@ -22,6 +22,8 @@ use crate::treesitter::{GrammarDownload, copy_dir};
 const LIB_DIR: &str = "lib";
 /// Directory of the queries in a package.
 const QUERIES_DIR: &str = "queries";
+/// The queries that every grammar needs for its colors.
+const HIGHLIGHTS: &str = "queries/highlights.scm";
 /// Makes `tar` write the same bytes for the same files.
 const SAME_BYTES: [&str; 6] = [
     "--sort=name",
@@ -121,11 +123,15 @@ pub(super) fn install(
 /// files always give the same bytes. Needs GNU tar.
 ///
 /// # Errors
-/// Fails when the package lacks the license of one of `repositories`, the
+/// Fails when the package has no highlights, which means that the catalog
+/// looks for them in the wrong folder, when it lacks the license of one of `repositories`, the
 /// addresses it was made from, or when `tar` can't write the archive.
 pub fn pack(package: &Path, repositories: &[&str], archive: &Path) -> Result<(), String> {
     if let Some(url) = repositories.iter().find(|url| !licenses::has(package, url)) {
         return Err(format!("{url} has no license file"));
+    }
+    if !package.join(HIGHLIGHTS).is_file() {
+        return Err(format!("the package has no {HIGHLIGHTS}"));
     }
     let program = "tar";
     let mut command = Command::new(program);
@@ -137,10 +143,7 @@ pub fn pack(package: &Path, repositories: &[&str], archive: &Path) -> Result<(),
         .arg("-C")
         .arg(package)
         .arg("--")
-        .args([LIB_DIR, LICENSES_DIR]);
-    if package.join(QUERIES_DIR).is_dir() {
-        command.arg(QUERIES_DIR);
-    }
+        .args([LIB_DIR, LICENSES_DIR, QUERIES_DIR]);
     let output = command.output().map_err(|e| start_error(program, &e))?;
     check(program, &output)
 }

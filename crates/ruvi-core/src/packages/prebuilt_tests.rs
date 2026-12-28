@@ -89,7 +89,10 @@ fn an_archive_with_a_link_for_a_parser_is_refused() {
     std::fs::write(package.join("lib/other.so"), "").unwrap();
     std::os::unix::fs::symlink("other.so", package.join("lib/json.so")).unwrap();
     let archive = world.tmp.path().join("linked.tar.gz");
-    std::fs::create_dir(package.join("licenses")).unwrap();
+    for dir in ["licenses", "queries"] {
+        std::fs::create_dir(package.join(dir)).unwrap();
+    }
+    std::fs::write(package.join("queries/highlights.scm"), "").unwrap();
     pack(&package, &[], &archive).unwrap();
     let mut entry = world.entry.clone();
     entry.download = [(current_platform(), download(&archive))].into();
@@ -166,6 +169,21 @@ fn a_package_without_every_license_is_not_packed() {
     let err = pack(&world.packages().join("json"), &sources, &archive).unwrap_err();
     assert_eq!(err, format!("{queries} has no license file"));
     assert!(!archive.exists());
+}
+
+/// As the `query` grammar was, with its queries in `queries/query/`.
+#[test]
+fn a_package_without_highlights_is_not_packed() {
+    let world = World::new();
+    install_grammar(&world.catalog, &world.packages(), "json").unwrap();
+    let package = world.packages().join("json");
+    let queries = package.join("queries");
+    std::fs::create_dir(queries.join("json")).unwrap();
+    let from = queries.join("highlights.scm");
+    std::fs::rename(from, queries.join("json/highlights.scm")).unwrap();
+    let archive = world.tmp.path().join("plain.tar.gz");
+    let err = pack(&package, &[&world.entry.url], &archive).unwrap_err();
+    assert_eq!(err, "the package has no queries/highlights.scm");
 }
 
 /// `builtin` falls back to an empty list, which would hide a broken file.
