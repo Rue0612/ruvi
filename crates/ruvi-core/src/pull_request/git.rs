@@ -103,7 +103,8 @@ impl Scratch {
         }
         command
             .args(["-c", "core.hooksPath=/dev/null", "-c", "gc.auto=0"])
-            .args(["-c", "maintenance.auto=false"])
+            // The older ones may refuse to send a text alone.
+            .args(["-c", "maintenance.auto=false", "-c", "protocol.version=2"])
             // Nothing above it is its repository.
             .env("GIT_CEILING_DIRECTORIES", self.dir.above())
             .env("GIT_ALLOW_PROTOCOL", protocols())
