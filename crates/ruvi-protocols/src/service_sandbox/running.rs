@@ -9,7 +9,7 @@ use std::os::unix::fs::MetadataExt;
 use std::os::unix::process::ExitStatusExt;
 use std::process::{Child, Command, ExitStatus, Stdio};
 
-use rustix::event::{PollFd, PollFlags, poll};
+use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::io::{Errno, FdFlags, fcntl_setfd};
 use rustix::process::{Pid, PidfdFlags, Signal, kill_process, pidfd_open, pidfd_send_signal};
 use ruvi_core::sandbox::{
@@ -35,7 +35,8 @@ pub struct Running {
     child: Child,
     outside: OwnedFd,
     /// The first process inside: when it ends, the kernel ends all others
-    /// first. `None` when bubblewrap failed before there was one.
+    /// first. `None` when there never was one, or it ended before Ruvi could
+    /// watch it. Nothing runs inside then, now or later.
     first: Option<First>,
 }
 
@@ -62,6 +63,29 @@ pub fn namespace_of(pid: u32) -> io::Result<Namespace> {
 struct First {
     process: OwnedFd,
     namespace: Namespace,
+}
+
+impl First {
+    /// The process `pid`, as bubblewrap told it. `None` when it is gone:
+    /// bubblewrap tells it before it makes the mounts, and that can fail.
+    fn of(pid: u32) -> io::Result<Option<Self>> {
+        match pidfd(pid) {
+            Ok(process) => Self::watched(process, pid),
+            Err(error) if error.raw_os_error() == Some(Errno::SRCH.raw_os_error()) => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+
+    /// The same, for the `process` that had the number `pid`.
+    fn watched(process: OwnedFd, pid: u32) -> io::Result<Option<Self>> {
+        let namespace = namespace_of(pid);
+        // Only now: until it ends, the number is its own.
+        if has_ended(&process)? {
+            return Ok(None);
+        }
+        let namespace = namespace?;
+        Ok(Some(Self { process, namespace }))
+    }
 }
 
 /// Starts `command`, which inherits `files` beside its standard ones. While
@@ -143,15 +167,10 @@ impl Running {
 
     /// Finds the processes of bubblewrap, and lets the program start.
     fn watch(child: Child, info: io::PipeReader, go: io::PipeWriter) -> io::Result<Self> {
-        // Nothing runs inside yet, so these can't be about another process
-        // that got the same number.
         let told = first_process(info);
         let opened = pidfd(child.id()).and_then(|outside| {
             let first = match &told {
-                Ok(Some(pid)) => Some(First {
-                    process: pidfd(*pid)?,
-                    namespace: namespace_of(*pid)?,
-                }),
+                Ok(Some(pid)) => First::of(*pid)?,
                 Ok(None) => None,
                 Err(error) => return Err(io::Error::new(error.kind(), error.to_string())),
             };
@@ -172,7 +191,7 @@ impl Running {
         })
     }
 
-    /// Where its programs run. `None` when there never was one.
+    /// Where its programs run. `None` when nothing runs there.
     #[must_use]
     pub fn namespace(&self) -> Option<Namespace> {
         self.first.as_ref().map(|first| first.namespace)
@@ -245,6 +264,11 @@ fn give_up(mut child: Child, inside: &io::Result<Option<u32>>, go: io::PipeWrite
 fn exit_code(status: ExitStatus) -> i32 {
     let signal = status.signal().map(|signal| SIGNAL_CODE_BASE + signal);
     status.code().or(signal).unwrap_or(SIGNAL_CODE_BASE)
+}
+
+fn has_ended(process: &OwnedFd) -> io::Result<bool> {
+    let now = Timespec::default();
+    Ok(poll(&mut [PollFd::new(process, PollFlags::IN)], Some(&now))? > 0)
 }
 
 /// Blocks until something happens on one of `watched`.
@@ -326,6 +350,38 @@ mod tests {
         give_up(sleeping(), &Ok(Some(inside.id())), go);
         assert_eq!(inside.wait().unwrap().signal(), Some(9));
         assert!(!file.exists());
+    }
+
+    /// Why: bubblewrap says which process is the first inside before it makes
+    /// the mounts, so one that can't be made ends that process early. That is
+    /// a program that never ran, not one that Ruvi refused.
+    #[test]
+    fn a_sandbox_that_ends_before_it_is_watched_is_a_failed_one() {
+        let mut inside = Command::new("/bin/true").spawn().unwrap();
+        let number = inside.id();
+        let tell = || {
+            let (info, mut says) = io::pipe().unwrap();
+            write!(says, "{{\"child-pid\": {number}}}").unwrap();
+            info
+        };
+        let bubblewrap = || {
+            let mut command = Command::new("/bin/sh");
+            command.args(["-c", "exit 1"]).spawn().unwrap()
+        };
+        let ends = |info| {
+            let running = Running::watch(bubblewrap(), info, io::pipe().unwrap().1).unwrap();
+            assert_eq!(running.finish(false).unwrap().code(), Some(1));
+        };
+
+        // It ended, and bubblewrap hasn't asked how yet.
+        let process = pidfd(number).unwrap();
+        wait_for(&mut [PollFd::new(&process, PollFlags::IN)]).unwrap();
+        ends(tell());
+
+        // Nothing is left of it, since a moment ago or for longer.
+        inside.wait().unwrap();
+        assert!(First::watched(process, number).unwrap().is_none());
+        ends(tell());
     }
 
     /// Why: somebody can kill bubblewrap alone, and Ruvi would wait for ever.
