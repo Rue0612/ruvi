@@ -305,7 +305,7 @@ fn new_entry(registry: &GrammarRegistry, path: Option<PathBuf>, filetype: Option
         .and_then(|name| match registry.load(&name) {
             Ok(config) => Some(config),
             Err(err) => {
-                tracing::warn!("syntax highlighting off: {err}");
+                log::warn!("syntax highlighting off: {err}");
                 None
             }
         })

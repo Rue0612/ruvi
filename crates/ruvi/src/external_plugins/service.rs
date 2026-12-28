@@ -92,7 +92,7 @@ impl ServiceBridge {
         let process = self.services.process().clone();
         let worker = std::thread::Builder::new().name(WORKER_THREAD.to_owned());
         if let Err(err) = worker.spawn(move || process.join()) {
-            tracing::warn!(target: "ruvi::plugin", "ruvi {SERVICES_FLAG}: {err}");
+            log::warn!(target: "ruvi::plugin", "ruvi {SERVICES_FLAG}: {err}");
         }
     }
 

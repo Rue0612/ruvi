@@ -613,7 +613,7 @@ impl<'a> Manager<'a> {
         let root = &self.dirs.grammars;
         for dir in [root.join(name), store::prev_path(root, name)] {
             if let Err(err) = drop_source(&dir) {
-                tracing::warn!("cannot remove the source of grammar `{name}`: {err}");
+                log::warn!("cannot remove the source of grammar `{name}`: {err}");
             }
         }
     }

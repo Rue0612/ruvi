@@ -228,7 +228,7 @@ impl Slot {
                 unreachable!()
             };
             self.state = SlotState::Loaded(factory());
-            tracing::debug!(plugin = self.name, "plugin loaded");
+            log::debug!("{}: plugin loaded", self.name);
         }
         match &mut self.state {
             SlotState::Loaded(p) => p.as_mut(),
@@ -371,11 +371,7 @@ impl PluginHost {
             requests: &mut requests,
         };
         if !slot.load().handle_command(cmd, &mut cx) {
-            tracing::debug!(
-                plugin = slot.name,
-                cmd = cmd.as_str(),
-                "unknown plugin command"
-            );
+            log::debug!("{}: unknown plugin command `{}`", slot.name, cmd.as_str());
         }
         Some(requests)
     }
