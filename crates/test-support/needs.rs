@@ -37,6 +37,8 @@ pub enum Need {
     OtherProcesses,
     /// Read the list of mounted file systems, as the trash does.
     MountList,
+    /// Make a file of any size. Over the limit, the system ends the program.
+    LargeFiles,
 }
 
 impl Need {
@@ -49,6 +51,7 @@ impl Need {
             Need::RunFromTemp => "running programs from the temporary folder",
             Need::OtherProcesses => "reading other processes in /proc",
             Need::MountList => "the list of mounts",
+            Need::LargeFiles => "large files",
         }
     }
 
@@ -65,6 +68,7 @@ impl Need {
             Need::RunFromTemp => run_from_temp(),
             Need::OtherProcesses => File::open("/proc/1/comm").map(drop),
             Need::MountList => File::open("/proc/mounts").map(drop),
+            Need::LargeFiles => large_files(),
         }
     }
 }
@@ -93,6 +97,29 @@ pub fn available(needs: &[Need]) -> bool {
 
 fn refused(need: Need) -> bool {
     matches!(need.probe(), Err(e) if e.kind() == ErrorKind::PermissionDenied)
+}
+
+/// Reads the limit instead of trying it: going over it ends the test program.
+#[cfg(target_os = "linux")]
+fn large_files() -> io::Result<()> {
+    let limits = std::fs::read_to_string("/proc/self/limits")?;
+    let limit = limits
+        .lines()
+        .find_map(|line| line.strip_prefix("Max file size"));
+    match limit.and_then(|line| line.split_whitespace().next()) {
+        None | Some("unlimited") => Ok(()),
+        Some(_) => Err(ErrorKind::PermissionDenied.into()),
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+#[allow(
+    clippy::unnecessary_wraps,
+    clippy::allow_attributes,
+    reason = "the same signature as on Linux"
+)]
+fn large_files() -> io::Result<()> {
+    Ok(())
 }
 
 /// Binds a socket with a short name in the current folder: a path in the
