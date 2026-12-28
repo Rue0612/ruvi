@@ -35,8 +35,8 @@ pub enum Need {
     RunFromTemp,
     /// Read what `/proc` says about another process.
     OtherProcesses,
-    /// Read the list of mounted file systems, as the trash does.
-    MountList,
+    /// Write to `/dev/shm`, which Linux keeps apart from the disks.
+    OtherDisk,
     /// Make a file of any size. Over the limit, the system ends the program.
     LargeFiles,
     /// See which files belong to root. In a sandbox without root, they seem to
@@ -53,7 +53,7 @@ impl Need {
             Need::LocalTcp => "TCP on localhost",
             Need::RunFromTemp => "running programs from the temporary folder",
             Need::OtherProcesses => "reading other processes in /proc",
-            Need::MountList => "the list of mounts",
+            Need::OtherDisk => "a second file system",
             Need::LargeFiles => "large files",
             Need::RootOwner => "files that belong to root",
         }
@@ -71,7 +71,7 @@ impl Need {
             Need::LocalTcp => std::net::TcpListener::bind("127.0.0.1:0").map(drop),
             Need::RunFromTemp => run_from_temp(),
             Need::OtherProcesses => File::open("/proc/1/comm").map(drop),
-            Need::MountList => File::open("/proc/mounts").map(drop),
+            Need::OtherDisk => other_disk(),
             Need::LargeFiles => large_files(),
             Need::RootOwner => root_owner(),
         }
@@ -150,6 +150,23 @@ fn root_owner() -> io::Result<()> {
 
 #[cfg(not(unix))]
 fn root_owner() -> io::Result<()> {
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn other_disk() -> io::Result<()> {
+    let path = std::path::Path::new("/dev/shm").join(probe_name("disk"));
+    File::create_new(&path)?;
+    std::fs::remove_file(&path)
+}
+
+#[cfg(not(target_os = "linux"))]
+#[allow(
+    clippy::unnecessary_wraps,
+    clippy::allow_attributes,
+    reason = "the same signature as on Linux"
+)]
+fn other_disk() -> io::Result<()> {
     Ok(())
 }
 
