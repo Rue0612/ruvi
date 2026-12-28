@@ -6,6 +6,7 @@ Every task follows `AGENTS.md` and updates `:help` in the same PR. Code cites th
 
 - `T1.1` to `T1.5`: workspace, text core, terminal, keymaps, startup and config
 - `T2.1` to `T2.6`: Vim grammar, splits, persistence, search, Ex commands, watcher, file tree
+- `T3.5`: Git signs, staging, blame, diffs against the index and the last commit, marks in the file tree
 - `T3.1`, `T3.2a`, `T3.2b`: Tree-sitter grammars and folds, key hints, statusline, tabline, sign column, editing kit, external terminal
 - `T3.6`: `:help` reference, checked by tests
 - `T4.1`: LSP client
@@ -24,11 +25,10 @@ Every task follows `AGENTS.md` and updates `:help` in the same PR. Code cites th
 | Task | What | Keys |
 | :--- | :--- | :--- |
 | `T3.7` | **Next.** Every open file is a tab, with a preview tab (decision 0048), and a picker for the open files. Options to save automatically and to close old files automatically, never one with unsaved changes. Screens approved before the code. | |
-| `T3.5` | Git signs: blame hunks, diff against the index or the last commit, Git badges in the file tree. Checked on a temporary repository. | under `<leader>g`, `]c` `[c` |
 | `T5.1` | Debug protocol client for `codelldb`: breakpoints, logpoints, stepping. Only in trusted folders; `eval` asks first. | |
 | `T5.2` | Debugger UI: finds Cargo targets, runs the last one again, inline values, variable tree, saved breakpoints. Needs `T5.1`. | `<F5>`, `<F1>` to `<F3>`, `<F7>`, `<leader>d`, `<leader>b` |
 | `T5.3` | Local socket for other programs: `0700` directory, same user only, 8 MB messages, `debug.*` refused until approved. Needs `T5.2`. | `<leader>dp` |
-| `T6.1` | Inspect other branches and worktrees without touching the working tree. | `<leader>gb`, `<leader>gw` |
+| `T6.1` | Inspect other branches and worktrees without touching the working tree. | `<leader>gB`, `<leader>gw` |
 | `T6.3` | Animations that any key interrupts: smooth scroll, cursor, yank, jump, floats, tabs. No CPU use when idle. | |
 | `T6.4` | `:WhySlow`, `:FlightRecorder`, and benchmarks: cold start under 15 ms, key to frame under 4 ms at p99. Needs `T5.3`, `T6.1` and `T6.3`. | |
 

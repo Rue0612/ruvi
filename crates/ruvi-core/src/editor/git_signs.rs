@@ -6,7 +6,8 @@ use std::collections::BTreeMap;
 use super::virtual_lines::shown_virtual_lines;
 use super::{BufferId, BufferRow, EditorState, WindowId, WindowState, visible_buffer_rows};
 use crate::coords::CharIdx;
-use crate::git_signs::{GitCell, GitMarks};
+use crate::git_signs::blame::{NOT_COMMITTED, ago};
+use crate::git_signs::{GitCell, GitCounts, GitMarks};
 
 /// Whether `win` shows a diff or a review.
 pub(super) fn draws_own_changes(win: &WindowState) -> bool {
@@ -14,16 +15,22 @@ pub(super) fn draws_own_changes(win: &WindowState) -> bool {
 }
 
 impl EditorState {
-    /// Replaces the marks of `buffer`. Returns `true` when its signs changed.
+    /// Replaces the marks of `buffer`. Returns `true` when what they draw changed.
     pub fn set_git_marks(&mut self, buffer: BufferId, marks: GitMarks) -> bool {
         let none = GitMarks::default();
-        let same = marks.same_signs(self.git_marks.get(&buffer).unwrap_or(&none));
+        let same = marks.same_look(self.git_marks.get(&buffer).unwrap_or(&none));
         if marks == none {
             self.git_marks.remove(&buffer);
         } else {
             self.git_marks.insert(buffer, marks);
         }
         !same
+    }
+
+    /// The marks of `buffer`.
+    #[cfg(test)]
+    pub(crate) fn git_marks_of(&self, buffer: BufferId) -> GitMarks {
+        self.git_marks.get(&buffer).cloned().unwrap_or_default()
     }
 
     /// Removes every mark. Returns `true` when there was one.
@@ -37,6 +44,28 @@ impl EditorState {
     pub(super) fn shown_git_marks(&self, win: &WindowState) -> Option<&GitMarks> {
         let marks = self.git_marks.get(&win.buffer_id);
         marks.filter(|_| !draws_own_changes(win))
+    }
+
+    /// The counts of the file `win` shows.
+    pub(super) fn git_counts(&self, win: &WindowState) -> GitCounts {
+        let marks = self.git_marks.get(&win.buffer_id);
+        marks.map(|marks| marks.counts).unwrap_or_default()
+    }
+
+    /// Who last changed the row of the cursor of `win`, when that is asked
+    /// for.
+    pub(super) fn line_blame(&self, win: &WindowState) -> Option<(BufferRow, String)> {
+        let blame = self.shown_git_marks(win)?.blame.as_deref()?;
+        let rope = self.buffers.get(&win.buffer_id)?.rope();
+        let row = rope.char_to_line(win.cursor.0.min(rope.len_chars()));
+        let text = match blame.commit(row) {
+            Some(commit) => {
+                let age = ago(commit.time);
+                format!("{}, {age} - {}", commit.author, commit.summary)
+            }
+            None => NOT_COMMITTED.to_owned(),
+        };
+        Some((BufferRow(row), text))
     }
 
     /// The signs of the rows `win` shows.

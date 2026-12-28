@@ -47,7 +47,7 @@ pub(crate) fn lsp_tick(
         redraw = true;
     }
     redraw |= services.progress.update(editor, now);
-    redraw |= super::git_changes::sync(config, editor, modal, &mut services.git_signs);
+    redraw |= super::git_changes::sync(config, editor, modal, services);
     redraw
 }
 

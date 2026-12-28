@@ -113,6 +113,8 @@ const TOPICS: &[HelpTopic] = &[
             "ibl",
             "git-signs",
             "git_signs",
+            "git_signs.blame_line",
+            "git_signs.file_tree",
             "todo_comments",
             "todo-comments",
             "todo",

@@ -17,6 +17,10 @@ pub struct GitSignsConfig {
     pub line: bool,
     /// Color the background of their numbers and signs (`false`).
     pub backline: bool,
+    /// Say who last changed the cursor's line, at its end (`false`).
+    pub blame_line: bool,
+    /// Mark the files that differ from Git in the file tree (`true`).
+    pub file_tree: bool,
     /// The characters of the signs (`[git_signs.chars]`).
     pub chars: GitSignCharsConfig,
 }
@@ -30,6 +34,8 @@ impl Default for GitSignsConfig {
             number: style.number,
             line: style.line,
             backline: style.backline,
+            blame_line: false,
+            file_tree: true,
             chars: GitSignCharsConfig::default(),
         }
     }
