@@ -315,7 +315,7 @@ async fn server_requests_and_notifications_reach_the_incoming_mailbox() {
     };
     assert_eq!(req.method, "workspace/configuration");
 
-    client.respond(req.id, Ok(json!([]))).unwrap();
+    client.respond(&req.id, Ok(&json!([]))).unwrap();
     assert_eq!(
         server.recv().await,
         Message::response_ok(RequestId::String("cfg-1".into()), json!([]))

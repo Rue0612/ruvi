@@ -419,7 +419,7 @@ impl LspManager {
                         .or_else(|| default_response(req, settings.as_ref()));
                     if let Some(answer) = answer {
                         if let Some(client) = client {
-                            let _ = client.respond(req.id.clone(), answer);
+                            let _ = client.respond(&req.id, answer.as_ref());
                         }
                         continue;
                     }
