@@ -78,7 +78,7 @@ impl Externals {
             sites: BTreeMap::new(),
             site_tables: None,
             ui: PluginUi::default(),
-            home_viewport: None,
+            screen: None,
         };
         externals.apply_config(config);
         let (_, warnings) = externals.add_installed(config, paths, sandbox, None);
@@ -222,9 +222,7 @@ impl Externals {
         if !self.declares(plugin) {
             return false;
         }
-        if let Some((cols, rows)) = term_size {
-            self.home_viewport = Some(super::home::editor_area(cols, rows));
-        }
+        self.screen = term_size.or(self.screen);
         self.show_home(plugin);
         true
     }
