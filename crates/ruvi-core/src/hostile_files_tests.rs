@@ -12,6 +12,7 @@ use tempfile::{TempDir, tempdir};
 use crate::disk_stamp::DiskStamp;
 use crate::git_ignored::is_ignored;
 use crate::git_signs::{Base, read_base};
+use crate::needs::{Need, available};
 use crate::project::resolve_editorconfig;
 use crate::statusline::read_git_head;
 
@@ -121,6 +122,9 @@ fn an_ordinary_editorconfig_still_counts() {
 
 #[test]
 fn a_huge_file_is_not_read_to_compare_it() {
+    if !available(&[Need::LargeFiles]) {
+        return;
+    }
     let dir = tempdir().unwrap();
     let path = dir.path().join("a.rs");
     std::fs::write(&path, "x").unwrap();

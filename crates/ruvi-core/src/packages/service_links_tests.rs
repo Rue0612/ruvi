@@ -43,6 +43,9 @@ fn a_worktree_of_a_closed_repository_has_no_service() {
 /// Reading the project is reading its commits, which are in the repository.
 #[test]
 fn reading_a_worktree_reads_its_repository_and_changes_nothing() {
+    if !available(&[Need::RootOwner]) {
+        return;
+    }
     let mut world = World::new("");
     let own = "data/plugin-data/demo/projects/k/work";
     let common = world.at("work/repo/.git");
@@ -99,6 +102,9 @@ fn the_repository_of_a_worktree_is_checked_like_a_project() {
 /// The plugin changes what the worktree belongs to after it was checked.
 #[test]
 fn the_repository_that_was_checked_is_the_one_it_gets() {
+    if !available(&[Need::RootOwner]) {
+        return;
+    }
     let world = World::new(&CLOSED.replace("work/repo", "work/closed"));
     let own = "data/plugin-data/demo/projects/k/work";
     std::fs::create_dir_all(world.at(own)).unwrap();
@@ -166,6 +172,9 @@ fn an_entry_through_a_link_only_takes_from_the_service() {
 /// them, wherever they are.
 #[test]
 fn a_project_that_is_or_hides_git_data_has_no_service() {
+    if !available(&[Need::RootOwner]) {
+        return;
+    }
     let mut world = World::new("");
     let write = Capability::ProjectWrite;
     world.requested = vec![Capability::ProjectRead, write];
@@ -228,4 +237,51 @@ fn links_without_an_end_lead_to_no_project() {
     let refused = world.refusal("link44");
     assert!(refused.contains("links"), "{refused}");
     assert!(!refused.contains("write `allow"), "{refused}");
+}
+
+/// Ruvi's own repository, with the `ruvi` that runs built inside it: the
+/// service changes nothing there.
+#[test]
+fn the_repository_of_the_running_ruvi_has_a_service() {
+    if !available(&[Need::RootOwner]) {
+        return;
+    }
+    let mut world = World::new("");
+    let release = world.at("work/repo/target/release");
+    std::fs::create_dir_all(&release).unwrap();
+    std::fs::write(release.join("ruvi"), "").unwrap();
+    let mut own_files = OwnFiles::default();
+    own_files.add_file(&release.join("ruvi"), "the ruvi program itself");
+    world.requested = vec![
+        Capability::ProjectRead,
+        Capability::Exec,
+        Capability::ListenLocal,
+    ];
+    let prepare = |world: &World, path_var: Option<&OsStr>| {
+        world.with("work/repo", |request| {
+            let request = ServiceRequest {
+                own_files: &own_files,
+                path_var,
+                ..*request
+            };
+            ServiceAccess::resolve(&request)?.prepare(&request)
+        })
+    };
+    let allow = |world: &mut World| {
+        let service = world.spec.service.as_mut().unwrap();
+        service.allow.clone_from(&world.requested);
+    };
+    allow(&mut world);
+    for path_var in [None, Some(release.as_os_str())] {
+        let policy = prepare(&world, path_var).unwrap();
+        assert!(policy.read.contains(&world.at("work/repo")));
+        assert!(!policy.write.iter().any(|dir| release.starts_with(dir)));
+        assert_eq!(policy.execute.contains(&release), path_var.is_some());
+    }
+
+    // `project-write` could replace the program, so the service doesn't start.
+    world.requested.push(Capability::ProjectWrite);
+    allow(&mut world);
+    let refused = prepare(&world, None).unwrap_err().to_string();
+    assert!(refused.contains("the ruvi program itself"), "{refused}");
 }
