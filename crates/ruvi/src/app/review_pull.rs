@@ -68,7 +68,7 @@ pub(super) fn describe(pull: &PullRequest) -> Vec<String> {
         match &pull.continued {
             None => format!("Branch: {} into {}", branch_for(&pull.title), base),
             Some(earlier) => format!(
-                "Adds to: {} into {base} (a new branch if that was merged)",
+                "Adds to: {} into {base} (if merged: a new branch)",
                 earlier.branch
             ),
         },
