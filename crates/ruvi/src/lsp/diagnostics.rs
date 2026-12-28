@@ -12,8 +12,8 @@ use std::path::Path;
 use ruvi_core::buffer::Buffer;
 use ruvi_core::diagnostics::Diagnostic;
 use ruvi_core::editor::{BufferId, EditorState};
-use ruvi_protocols::lsp::diagnostics::severity_from_lsp;
-use ruvi_protocols::lsp::lsp_types::NumberOrString;
+use ruvi_protocols::lsp::diagnostics::{message_text, severity_from_lsp};
+use ruvi_protocols::lsp::lsp_types::Code;
 use ruvi_protocols::lsp::position::range_to_bytes;
 use ruvi_protocols::lsp::sync::DiagnosticsUpdate;
 
@@ -57,11 +57,11 @@ fn convert(buf: &Buffer, update: &DiagnosticsUpdate) -> Option<Vec<Diagnostic>> 
             .map(|d| Diagnostic {
                 range: range_to_bytes(&text, d.range, update.encoding),
                 severity: severity_from_lsp(d.severity),
-                message: d.message.clone(),
+                message: message_text(&d.message),
                 source: d.source.clone(),
                 code: d.code.as_ref().map(|c| match c {
-                    NumberOrString::Number(n) => n.to_string(),
-                    NumberOrString::String(s) => s.clone(),
+                    Code::Int(n) => n.to_string(),
+                    Code::String(s) => s.clone(),
                 }),
                 server: update.server.clone(),
             })
@@ -87,7 +87,7 @@ mod tests {
         lsp_types::Diagnostic {
             range: Range::new(Position::new(line, c0), Position::new(line, c1)),
             severity: Some(severity),
-            message: msg.to_owned(),
+            message: msg.to_owned().into(),
             ..lsp_types::Diagnostic::default()
         }
     }
@@ -114,7 +114,7 @@ mod tests {
             version: seen,
             encoding: PositionEncoding::Utf16,
             // `héllo` on line 1 (UTF-16 columns 4..9).
-            items: vec![lsp_diag(1, 4, 9, Lsp::WARNING, "unused")],
+            items: vec![lsp_diag(1, 4, 9, Lsp::Warning, "unused")],
         };
         assert!(apply(&mut ed, &update));
         let diags = ed.active_diagnostics();
@@ -138,7 +138,7 @@ mod tests {
             server: "ls".to_owned(),
             version: ed.buffer(id).unwrap().version(),
             encoding: PositionEncoding::Utf8,
-            items: vec![lsp_diag(0, 0, 1, Lsp::ERROR, "e")],
+            items: vec![lsp_diag(0, 0, 1, Lsp::Error, "e")],
         };
         assert!(!apply(&mut ed, &update));
         update.path = PathBuf::from("/work/a.rs");
@@ -160,8 +160,8 @@ mod tests {
             version: ed.buffer(id).unwrap().version(),
             encoding: PositionEncoding::Utf8,
             items: vec![
-                lsp_diag(0, 4, 5, Lsp::WARNING, "unused a"),
-                lsp_diag(1, 4, 5, Lsp::ERROR, "bad b\nsecond line"),
+                lsp_diag(0, 4, 5, Lsp::Warning, "unused a"),
+                lsp_diag(1, 4, 5, Lsp::Error, "bad b\nsecond line"),
             ],
         };
         assert!(apply(&mut ed, &update));

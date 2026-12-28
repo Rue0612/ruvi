@@ -102,7 +102,9 @@ tokio = { version = "1.53", features = ["rt", "macros", "io-util", "process", "s
 tree-sitter = "0.26"
 # Highlight and tags are on only because the loader does not compile without them.
 tree-sitter-loader = { version = "0.26", default-features = false, features = ["tree-sitter-highlight", "tree-sitter-tags"] }
-lsp-types = "0.97"
+# Generated from the official protocol description. No feature: `Uri` is the
+# text as sent, and `lsp::uri` reads it (decision 0089).
+lsp-types = { package = "gen-lsp-types", version = "0.11", default-features = false }
 landlock = "0.4"
 # System call filter of the plugin sandbox (decision 0034); `libc` only names
 # the calls.
