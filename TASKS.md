@@ -37,6 +37,7 @@ Approved after the list below was written.
 | `T8.4` | Fewer and better kept libraries, one PR each. Every new library is researched before it is approved. |
 | `T8.5` | A page for every screen and each choice on it in `docs/screens/`, to help build a graphical Ruvi later. A PR that changes a screen updates its page and pictures. Done: the template and the review screen. |
 | `T8.6` | A tray icon while services run in the background: each project working or idle, and "Quit…". The library it needs is not approved yet. |
+| `T8.8` | One shared, better looking design for every card, dialog and popup, chosen from drawings before any code. The harness's windows follow the same look. |
 
 ## Beta 0.2
 
