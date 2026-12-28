@@ -44,7 +44,7 @@ pub(super) fn open_parser(
 /// generated `parser.c` is most of a package's size, and only a rebuild reads
 /// it. A package without a compiled library keeps its source.
 ///
-/// The source goes away in one step, so [`open_parser`] never sees half of it.
+/// The source goes away in one step, so a load never sees half of it.
 ///
 /// # Errors
 /// Fails when the source exists and cannot be removed.
