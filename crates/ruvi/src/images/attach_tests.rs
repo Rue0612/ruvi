@@ -42,3 +42,20 @@ fn deleting_the_mark_drops_the_image_and_home_paths_open() {
     images.refresh("'~/a.png'", Some(dir.path()), 1024);
     assert_eq!(images.notes().len(), 1);
 }
+
+#[test]
+fn restored_images_appear_without_pasted_history_and_clear_on_take() {
+    let dir = tempfile::tempdir().unwrap();
+    let shot = dir.path().join("shot.png");
+    fs::write(&shot, png_bytes(2, 3)).unwrap();
+    let mut images = Attachments::default();
+    assert!(images.is_empty());
+    images.restore(&[shot.display().to_string()]);
+    assert!(!images.is_empty());
+    images.refresh("", None, 1024);
+    assert_eq!(images.notes(), ["shot.png · PNG · 2×3 · 1 KB"]);
+    assert_eq!(images.take(), [shot.display().to_string()]);
+    assert!(images.is_empty());
+    images.refresh("", None, 1024);
+    assert_eq!(images.notes(), [] as [String; 0]);
+}

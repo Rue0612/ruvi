@@ -284,6 +284,7 @@ fn a_text_comes_back_unless_the_user_wrote_another() {
     let give = |text: &str| UiInputRestoreParams {
         input: r.input,
         text: text.into(),
+        images: Vec::new(),
     };
     assert!(r.ui.docked.restore("other", &give("first")).is_err());
     r.ui.docked.restore(PLUGIN, &give("first")).unwrap();

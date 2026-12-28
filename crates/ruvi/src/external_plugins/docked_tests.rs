@@ -11,7 +11,7 @@ use ruvi_core::tab_context::TabContextMap;
 use ruvi_modal::{KeyCode, KeyModifiers, KeyPress};
 use ruvi_protocols::plugin::{
     InputRef, PERMISSION_DENIED, Position, Span, StreamOpenParams, StreamWriteParams, Style,
-    TabOpenParams, UiInputOpenParams, UiInputStatusParams, methods,
+    TabOpenParams, UiInputOpenParams, UiInputRestoreParams, UiInputStatusParams, methods,
 };
 use serde_json::json;
 
@@ -363,4 +363,51 @@ fn a_box_with_images_sends_what_was_pasted() {
             .ends_with("pasted-1.png")
     );
     assert_eq!(rig.docked.notice, None);
+}
+
+/// `ui/input/restore` restores explicit image paths even when `Attachments.pasted`
+/// is empty, and does not overwrite an input that already holds restored images.
+#[test]
+fn restore_recovers_explicit_images_without_pasted_entries() {
+    let dir = tempfile::tempdir().unwrap();
+    let shot = dir.path().join("shot.png");
+    let other = dir.path().join("other.png");
+    let mut png = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec();
+    png.extend_from_slice(&[0, 0, 0, 2, 0, 0, 0, 3]);
+    std::fs::write(&shot, &png).unwrap();
+    std::fs::write(&other, &png).unwrap();
+    let mut rig = rig(dir.path());
+    let params = UiInputOpenParams {
+        images: true,
+        tab: ruvi_protocols::plugin::TabRef(rig.tab.0),
+        prompt: None,
+        placeholder: None,
+        keys: Vec::new(),
+    };
+    let input = rig.docked.open(PLUGIN, params, &rig.tabs).unwrap().input;
+    let first = UiInputRestoreParams {
+        input,
+        text: String::new(),
+        images: vec![shot.display().to_string()],
+    };
+    rig.docked.restore(PLUGIN, &first).unwrap();
+    assert!(rig.docked.is_writing(rig.tab));
+    assert_eq!(
+        rig.docked.inputs[&rig.tab].view().notes,
+        ["shot.png · PNG · 2×3 · 1 KB"]
+    );
+    // A second restore while images are already present does not overwrite them.
+    let second = UiInputRestoreParams {
+        input,
+        text: "later".into(),
+        images: vec![other.display().to_string()],
+    };
+    rig.docked.restore(PLUGIN, &second).unwrap();
+    assert!(
+        rig.docked
+            .key(key(KeyCode::Enter), &mut rig.editor, true, &mut Vec::new())
+    );
+    let sent = rig.docked.take_outgoing().pop().unwrap().params;
+    assert_eq!(sent["text"], "");
+    assert_eq!(sent["images"], json!([shot.display().to_string()]));
 }

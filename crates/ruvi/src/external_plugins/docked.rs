@@ -235,16 +235,21 @@ impl Docked {
         Ok(())
     }
 
-    /// `ui/input/restore`: gives a text back to one of `plugin`'s inputs,
-    /// unless the user already wrote another.
+    /// `ui/input/restore`: gives a text and its images back to one of
+    /// `plugin`'s inputs, unless the user already wrote another.
     pub(crate) fn restore(
         &mut self,
         plugin: &str,
         p: &UiInputRestoreParams,
     ) -> Result<(), ResponseError> {
         let input = self.own(plugin, p.input)?;
-        if input.text.text().is_empty() {
+        let empty =
+            input.text.text().is_empty() && input.images.as_ref().is_none_or(Attachments::is_empty);
+        if empty {
             input.text.insert(&p.text);
+            if let Some(images) = input.images.as_mut() {
+                images.restore(&p.images);
+            }
         }
         self.refresh_images();
         Ok(())
@@ -328,11 +333,14 @@ impl Docked {
         self.inputs.get(&tab).is_some_and(|i| i.focused)
     }
 
-    /// Whether the user has a half-written text in the input of `tab`.
+    /// Whether the user has a half-written text or attached images in the
+    /// input of `tab`.
     pub(crate) fn is_writing(&self, tab: TabId) -> bool {
-        self.inputs
-            .get(&tab)
-            .is_some_and(|i| i.focused && !i.text.text().is_empty())
+        self.inputs.get(&tab).is_some_and(|i| {
+            i.focused
+                && (!i.text.text().is_empty()
+                    || i.images.as_ref().is_some_and(|img| !img.is_empty()))
+        })
     }
 
     /// The notifications queued since the last call.

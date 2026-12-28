@@ -80,6 +80,10 @@ pub struct UiInputRestoreParams {
     pub input: InputRef,
     /// The text to put back.
     pub text: String,
+    /// Paths of the images to put back with the text, when the box takes
+    /// images.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub images: Vec<String>,
 }
 
 /// `ui/input/status` parameters (plugin → Ruvi): what the statusline shows

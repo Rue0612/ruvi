@@ -16,6 +16,8 @@ pub struct Attachments {
     /// Every image pasted into the box; `[image N]` is the `N`th. Kept after
     /// sending, so a text that comes back still finds them.
     pasted: Vec<PathBuf>,
+    /// Explicit image paths put back by `ui/input/restore`.
+    restored: Vec<PathBuf>,
     found: Vec<PathBuf>,
     notes: Vec<String>,
 }
@@ -25,6 +27,17 @@ impl Attachments {
     pub fn add_pasted(&mut self, path: PathBuf) -> String {
         self.pasted.push(path);
         mark(self.pasted.len())
+    }
+
+    /// Puts back explicit image paths from `ui/input/restore`.
+    pub fn restore(&mut self, paths: &[String]) {
+        self.restored = paths.iter().map(PathBuf::from).collect();
+    }
+
+    /// Whether the box currently holds no attached or restored images.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.found.is_empty() && self.restored.is_empty()
     }
 
     /// Looks again at which images `text` carries.
@@ -39,7 +52,11 @@ impl Attachments {
             let name = path.file_name().unwrap_or_default();
             (name.to_string_lossy().into_owned(), path)
         });
-        for (label, path) in marked.chain(named).collect::<Vec<_>>() {
+        let restored = self.restored.iter().map(|path| {
+            let name = path.file_name().unwrap_or_default();
+            (name.to_string_lossy().into_owned(), path.clone())
+        });
+        for (label, path) in marked.chain(named).chain(restored).collect::<Vec<_>>() {
             if self.found.len() == MAX_IMAGES || self.found.contains(&path) {
                 continue;
             }
@@ -64,6 +81,7 @@ impl Attachments {
     /// The files to send, leaving the box without any.
     pub fn take(&mut self) -> Vec<String> {
         self.notes.clear();
+        self.restored.clear();
         let found = std::mem::take(&mut self.found);
         found.iter().map(|p| p.display().to_string()).collect()
     }
