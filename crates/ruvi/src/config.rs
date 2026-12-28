@@ -652,6 +652,8 @@ pub struct RuviConfig {
     pub autopairs: bool,
     /// Detect tabs vs spaces and the indent width on open, like guess-indent.nvim (`true`).
     pub guess_indent: bool,
+    /// Indent new lines by the grammar's syntax tree (`true`).
+    pub syntax_indent: bool,
     /// Tabline: `0` never, `1` only with 2+ tabs, `2` always (`1`, like Vim).
     pub showtabline: u8,
     /// Which tabs show a close button after the label (`"hover"`).
@@ -796,6 +798,7 @@ impl Default for RuviConfig {
             yank_highlight: 150,
             autopairs: true,
             guess_indent: true,
+            syntax_indent: true,
             file_tree: true,
             lsp: true,
             external_terminal: vec![

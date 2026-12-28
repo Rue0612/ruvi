@@ -1156,6 +1156,7 @@ dependencies = [
  "compact_str",
  "regex",
  "ruvi-core",
+ "tempfile",
  "thiserror",
  "unicode-segmentation",
 ]

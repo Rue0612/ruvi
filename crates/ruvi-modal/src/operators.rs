@@ -673,6 +673,7 @@ impl ModalEngine {
             } else {
                 Some(range.start_row)
             };
+            self.indent_new_line(range.start_row, editor)?;
         } else {
             let (entry, sb, eb, new_cur, is_multi) = {
                 let buf = editor.active_buffer();
