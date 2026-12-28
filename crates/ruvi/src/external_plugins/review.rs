@@ -52,6 +52,12 @@ pub(crate) struct PluginReviews {
     trashed: Vec<PathBuf>,
     /// Buffers whose file a review wrote, until the event loop takes them.
     saved: Vec<BufferId>,
+    /// `review_pull_request` in `config.toml`.
+    pub(super) pull_requests: bool,
+    /// What each review on its way to GitHub will be, by review id.
+    pub(super) sending: BTreeMap<u64, ResolvedReview>,
+    /// What the user called the pull requests, by review id.
+    pub(super) titles: BTreeMap<u64, String>,
 }
 
 impl PluginReviews {
@@ -147,11 +153,7 @@ impl PluginReviews {
         trash_accepted(session, self.trash, editor, &mut self.trashed)?;
         let session = self.store.remove(id).expect("session just validated");
         self.close_view(editor, id);
-        let decision = match session.summary_decision() {
-            CoreDecision::Accepted => ReviewDecision::Accepted,
-            CoreDecision::Partial => ReviewDecision::Partial,
-            CoreDecision::Rejected => ReviewDecision::Rejected,
-        };
+        let decision = decision_of(&session);
         let applied = plans
             .iter()
             .zip(&session.files)
@@ -164,6 +166,7 @@ impl PluginReviews {
                 review: ReviewId(session.id),
                 decision,
                 applied,
+                pull_request: None,
             },
         })
     }
@@ -190,6 +193,7 @@ impl PluginReviews {
                 review: ReviewId(session.id),
                 decision: ReviewDecision::Rejected,
                 applied,
+                pull_request: None,
             },
         })
     }
@@ -408,6 +412,15 @@ const fn from_proto_layout(layout: ReviewLayout) -> CoreLayout {
     }
 }
 
+/// The decision on the whole of `session`, as `review/resolved` says it.
+pub(super) fn decision_of(session: &ReviewSession) -> ReviewDecision {
+    match session.summary_decision() {
+        CoreDecision::Accepted => ReviewDecision::Accepted,
+        CoreDecision::Partial => ReviewDecision::Partial,
+        CoreDecision::Rejected => ReviewDecision::Rejected,
+    }
+}
+
 fn stale(msg: impl Into<String>) -> ResponseError {
     ResponseError::new(STALE_VERSION, msg)
 }
@@ -423,8 +436,8 @@ use undone::AcceptedFile;
 
 #[path = "review_apply.rs"]
 mod apply;
-pub(super) use apply::unsaved_files;
 use apply::{execute_apply, plan_apply, save_accepted};
+pub(super) use apply::{rejection_reasons, unsaved_files};
 
 #[path = "review_delete.rs"]
 mod delete;

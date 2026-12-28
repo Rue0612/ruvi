@@ -128,12 +128,17 @@ fn answer(reply: ConfirmReply<HostCall>, command: &[String]) {
 
 fn open(params: &Value, command: &[String]) -> Result<(), ResponseError> {
     let url = take_params::<BrowserOpenParams>(params.clone())?.url;
-    spawn_detached(command, (URL_PLACEHOLDER, &url), Path::new(START_DIR)).map_err(|err| {
+    open_page(&url, command).map_err(|why| ResponseError::new(error_codes::REQUEST_FAILED, why))
+}
+
+/// Opens `url` with `command`, once the user said yes.
+///
+/// # Errors
+/// Why the browser didn't start.
+pub(crate) fn open_page(url: &str, command: &[String]) -> Result<(), String> {
+    spawn_detached(command, (URL_PLACEHOLDER, url), Path::new(START_DIR)).map_err(|err| {
         let program = command.first().map_or("browser", String::as_str);
-        ResponseError::new(
-            error_codes::REQUEST_FAILED,
-            format!("could not start `{program}`: {err}"),
-        )
+        format!("could not start `{program}`: {err}")
     })
 }
 

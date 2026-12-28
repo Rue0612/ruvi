@@ -317,7 +317,7 @@ fn build_single_changeset(buf: &Buffer, final_text: &str) -> Result<ChangeSet, R
 
 /// The reasons of the rejected hunks of `file` that have one, in file
 /// order, with 1-based base lines.
-fn rejection_reasons(file: &ReviewFile) -> Vec<RejectionReason> {
+pub(crate) fn rejection_reasons(file: &ReviewFile) -> Vec<RejectionReason> {
     file.hunks
         .iter()
         .filter(|h| h.decision == HunkDecision::Rejected)

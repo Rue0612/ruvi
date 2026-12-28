@@ -181,6 +181,25 @@ pub struct ReviewResolvedParams {
     /// Per-file breakdown of accepted and rejected hunks.
     #[serde(default)]
     pub applied: Vec<ReviewAppliedFile>,
+    /// Where the accepted code went, when it didn't go to the user's files:
+    /// those are as they were.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pull_request: Option<ReviewPullRequest>,
+}
+
+/// The branch on GitHub that holds a review's accepted code, for a pull
+/// request.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReviewPullRequest {
+    /// `owner/name` on GitHub.
+    pub repository: String,
+    /// The branch the pull request is for.
+    pub base: String,
+    /// The new branch.
+    pub branch: String,
+    /// Its commit.
+    pub commit: String,
 }
 
 /// `review/undone` notification (Ruvi → Plugin): the user undid code they

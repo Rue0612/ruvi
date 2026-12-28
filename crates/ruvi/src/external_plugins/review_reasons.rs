@@ -11,12 +11,15 @@ use ruvi_modal::{CommandId, ModalEngine, UserCommand};
 use super::host_ui::PluginUi;
 use super::review_actions::{
     NO_HUNK, NO_REVIEW, REJECT_FILE, REJECT_FILE_BECAUSE, REJECT_HUNK_BECAUSE, ReviewCommand,
+    SET_TITLE,
 };
 
 /// Ex command that rejects the hunk under the cursor with a reason.
 const REJECT_HUNK_EX: &str = "reviewrejecthunk";
 /// Ex command that rejects the file on screen with a reason.
 const REJECT_FILE_EX: &str = "reviewrejectfile";
+/// Ex command that names the pull request of the review.
+const SET_TITLE_EX: &str = "reviewtitle";
 /// What the command line starts with for each, ready for the reason.
 pub(super) const REJECT_HUNK_PREFILL: &str = "reviewrejecthunk ";
 const REJECT_FILE_PREFILL: &str = "reviewrejectfile ";
@@ -25,7 +28,8 @@ pub(super) const NEEDS_REASON: &str = "A rejection needs a reason: type it after
 /// Told when the file on screen has nothing to reject.
 const NO_CHANGES: &str = "This file has no change to reject";
 
-/// Adds `:reviewrejecthunk {reason}` and `:reviewrejectfile {reason}`.
+/// Adds `:reviewrejecthunk {reason}`, `:reviewrejectfile {reason}` and
+/// `:reviewtitle {title}`.
 /// Called before the plugins add theirs, so no plugin can take the names.
 pub(crate) fn register_review_commands(modal: &mut ModalEngine) {
     let commands = [
@@ -38,6 +42,11 @@ pub(crate) fn register_review_commands(modal: &mut ModalEngine) {
             REJECT_FILE_EX,
             REJECT_FILE_BECAUSE,
             "Reject every change of the file, with a reason",
+        ),
+        (
+            SET_TITLE_EX,
+            SET_TITLE,
+            "Name the pull request of the review, and finish it",
         ),
     ];
     for (name, id, desc) in commands {

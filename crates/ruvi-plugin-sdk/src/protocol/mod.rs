@@ -79,8 +79,8 @@ pub use self::packages::{
 pub use self::pending::{UiPendingItem, UiPendingOpenParams, UiPendingParams};
 pub use self::review::{
     RejectionReason, ReviewAppliedFile, ReviewDecision, ReviewFileChange, ReviewFocusParams,
-    ReviewId, ReviewLayout, ReviewProposeParams, ReviewProposeResult, ReviewResolvedParams,
-    ReviewSide, ReviewUndoneFile, ReviewUndoneParams, ReviewUpdateParams,
+    ReviewId, ReviewLayout, ReviewProposeParams, ReviewProposeResult, ReviewPullRequest,
+    ReviewResolvedParams, ReviewSide, ReviewUndoneFile, ReviewUndoneParams, ReviewUpdateParams,
 };
 pub use self::service::{ServiceStartResult, ServiceState};
 pub use self::ui::{

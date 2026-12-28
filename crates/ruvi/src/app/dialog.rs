@@ -34,9 +34,9 @@ pub(crate) enum DialogOwner {
     /// "Accept file" in a plugin review, before accepting changes the user
     /// never opened (decision 0031).
     ReviewAcceptFile(super::review::AcceptFileTarget),
-    /// Applying the review with this id, when a file it writes can run on
-    /// its own (decision 0038).
-    ReviewFinish(crate::external_plugins::ReviewAt),
+    /// How a review ends: applied, sent as a pull request, or not yet
+    /// (decisions 0038 and 0078).
+    ReviewFinish(super::review_pull::FinishTarget),
     /// A recovery copy an earlier session left (decision 0043).
     Recovery,
     /// Writing over a file that changed on disk since it was read.
@@ -412,9 +412,9 @@ pub(crate) fn feed(
                     DialogOwner::ReviewAcceptFile(target) => {
                         super::review::answer_accept_file(target, resolution, modal, services);
                     }
-                    DialogOwner::ReviewFinish(review) => {
+                    DialogOwner::ReviewFinish(target) => {
                         super::review::answer_finish(
-                            review, resolution, editor, modal, services, config,
+                            target, resolution, editor, modal, services, config,
                         );
                     }
                     DialogOwner::Recovery => {

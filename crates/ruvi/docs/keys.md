@@ -119,7 +119,7 @@ When the review comes with a map, opening it shows the map, and you can answer f
 - `<leader>htv` — Next view: side by side, inline, recommended
 - `<leader>htm` — Switch between the map and the code; in the map tab's code, between browsing and editing (`:help map-code`)
 - `<leader>hto` — Switch the minimap between this level and the whole map (`:help map-minimap`)
-- `<leader>hf` — Finish: apply what you accepted. Asks first, naming the files, when one can run without you calling it: build scripts, macros and settings, git hooks, editor and AI agent settings, CI jobs. Also asks when files go to the trash, and names them. Every file you accepted changes in is saved, also the ones you have open. If one has unsaved changes of yours, they are saved too, and the question names the file first. Undo takes the change back in the file you have open: save to write that. Nothing is applied when a file changed on disk or is read-only
+- `<leader>hf` — Finish. In a project on GitHub, offers to open a pull request with what you accepted (`:help review-pull-request`). Otherwise applies it to your files. Asks first, naming the files, when one can run without you calling it: build scripts, macros and settings, git hooks, editor and AI agent settings, CI jobs. Also asks when files go to the trash, and names them. Every file you accepted changes in is saved, also the ones you have open. If one has unsaved changes of yours, they are saved too, and the question names the file first. Undo takes the change back in the file you have open: save to write that. Nothing is applied when a file changed on disk or is read-only
   - If a file with accepted changes is no longer what the review showed (changed, deleted, created, or now behind a link), nothing is applied and the review stays open. Reject that file to apply the rest
   - A deleted file also stays when it has unsaved changes, when Git ignores it (so has no copy of it), or when it can't be shown whole (binary or too large)
 - A plugin can update an open review when your files change, such as after you accept another one. Your answers stay on the changes that are still the same, and so do your edits. Any other change waits for you again
@@ -206,11 +206,32 @@ Each node of a review's map asks about its own changes. The bar at the bottom sh
 - `<CR>` on the first box — Start: shows the code of the first change that waits
 - `y` — Accept what this node is about, and go to the next node that waits
 - `n` — Reject it; asks for a reason, as `<leader>hrh` does, and goes to the next
-- After the last answer, Ruvi asks whether to apply. `<leader>hf` finishes earlier and `<leader>hq` quits, applying nothing
+- After the last answer, Ruvi asks whether to open a pull request or change your files. `<leader>hf` finishes earlier and `<leader>hq` quits, applying nothing
 
 `y` counts only once the whole change was on the screen, for `question_delay` (`:help options`). If part of it is further down, `y` scrolls there instead, and you answer when you have read it. When the text of a change is different from what you read, you have to see it again.
 
 Changes that the plugin's map doesn't explain are in the group `Not on the map`, which Ruvi makes itself. When two nodes are about the same change, it is accepted after a yes on both.
+
+### Sending a review to GitHub (`review-pull-request`)
+
+When the project's `origin` is on GitHub, finishing a review offers to open a pull request with what you accepted. The question shows the title, the new branch, the repository and the files:
+
+- `y` — Send it: Ruvi makes the branch (`ruvi/<title>`), the commit and the push, and opens GitHub's page with the pull request filled in. Create it there
+- `e` — Change its title first (`:reviewtitle`)
+- `f` — Write the changes to your files instead
+- `r` — Keep reviewing
+
+**Your files and your branch stay as they are.** The code is in the pull request, and `git pull` brings it after the merge. The commit starts from the newest code of the default branch and holds only what you accepted.
+
+The commit is signed when your Git signs (`commit.gpgsign`), and the push uses your own login. Ruvi asks for no password, so unlock your SSH key first with `ssh-add`. The project's own Git hooks don't run.
+
+If something fails, nothing is sent, the message says why, and the review stays open to try again. That happens when:
+
+- the change doesn't fit on the newest code, such as two reviews of the same lines
+- a file is only on your own branch, or Git ignores it
+- the project's own Git configuration names a program for signing or for the login: move that setting to yours with `git config --global`
+
+`review_pull_request = false` turns this off (`:help options`). `browser` is the command that opens the page.
 
 ### Code in the map tab (`map-code`)
 

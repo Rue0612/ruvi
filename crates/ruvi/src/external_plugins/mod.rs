@@ -16,7 +16,7 @@
 //! (`ui/confirm`, `ui/flow/*`, `review/*`, `tab/open`, `editor/open`).
 
 mod arrivals;
-mod browser;
+pub(crate) mod browser;
 mod chat_actions;
 mod chat_images;
 mod chat_mirror;
@@ -56,7 +56,8 @@ mod map_typing;
 pub(crate) mod open;
 pub mod packages;
 pub(crate) mod review;
-mod review_actions;
+pub(crate) mod review_actions;
+pub(crate) mod review_pull;
 mod review_reasons;
 pub(crate) mod review_runs;
 pub(crate) mod review_view;
@@ -213,6 +214,7 @@ impl Externals {
         self.ui.maps.set_minimap_options(options);
         self.ui.maps.set_motion_options(config);
         self.ui.browser.clone_from(&config.browser);
+        self.ui.reviews.pull_requests = config.review_pull_request;
         self.ui.docked.image_options.clone_from(&config.images);
         self.ui.chats.set_image_options(&config.images);
         self.ui.chats.options = chat_tab::ChatOptions::of(config);

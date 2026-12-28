@@ -140,7 +140,7 @@ external_terminal = ["kitty", "--directory", "{dir}"]
 
 ## Web browser
 
-When a plugin wants to open a web page, such as a sign-in, Ruvi shows the site and the whole address, and opens it only if you say yes. The command is `browser`:
+When a plugin wants to open a web page, such as a sign-in, Ruvi shows the site and the whole address, and opens it only if you say yes. It also opens GitHub's page when you send a review there (`:help review-pull-request`). The command is `browser`:
 
 ```toml
 browser = ["firefox", "{url}"]

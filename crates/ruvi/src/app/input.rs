@@ -60,6 +60,7 @@ pub fn coalesce_events(raw: &[AppEvent], out: &mut Vec<AppEvent>) {
             }
             AppEvent::Input(_)
             | AppEvent::StatusMessage(_)
+            | AppEvent::ReviewSent(_)
             | AppEvent::PluginsInstalled(_)
             | AppEvent::Progress(_) => {
                 out.push(ev.clone());

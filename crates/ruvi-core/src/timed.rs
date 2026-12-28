@@ -49,15 +49,22 @@ pub fn end_all() {
 /// # Errors
 /// What the system says, or that it didn't end in time.
 pub(crate) fn run_until(
+    command: Command,
+    most: u64,
+    deadline: Instant,
+) -> io::Result<(ExitStatus, Vec<u8>)> {
+    run_with_errors(command, Stdio::null(), most, deadline)
+}
+
+/// As [`run_until`]; `errors` gets what it writes to its standard error.
+pub(crate) fn run_with_errors(
     mut command: Command,
+    errors: Stdio,
     most: u64,
     deadline: Instant,
 ) -> io::Result<(ExitStatus, Vec<u8>)> {
     let (told, stdout) = io::pipe()?;
-    command
-        .stdin(Stdio::null())
-        .stdout(stdout)
-        .stderr(Stdio::null());
+    command.stdin(Stdio::null()).stdout(stdout).stderr(errors);
     // A group of its own, to end what it starts with it.
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut command, 0);
