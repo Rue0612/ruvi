@@ -7,7 +7,7 @@ Accepted, 2026-12-28.
 - A file on another disk goes to the trash folder of that disk. If the user can't have one there, it stays, as in GNOME.
 - Of a link, the link goes and its target stays.
 - The date comes from the `date` program: it has to be in the user's time zone, which Rust's standard library does not know.
-- Windows: not supported yet. The file stays, and a message says so.
+- macOS and Windows: not supported yet. The file stays, and a message says so.
 
 **Why:** `trash` 5.4.2 is its last release, and its author plans no more fixes, not even for security. The rename has no moment in which the file could be lost.
 
@@ -16,3 +16,5 @@ Accepted, 2026-12-28.
 - `gio trash` or another program: not every system has one.
 - Copying to the home trash and deleting the original when the disk has no trash: a failure in the middle can lose part of a folder.
 - Windows' usual calls (`IFileOperation`, `SHFileOperation`, PowerShell): they can delete for good a file on a network share, or one too large for the Recycle Bin. The one that never does, `ITransferSource::RecycleItem`, needs `unsafe` code.
+
+**To come back to:** macOS can use Apple's own call, `NSFileManager.trashItemAtURL`, which `objc2-foundation` offers without `unsafe`. Windows needs a safe way to `RecycleItem`.
