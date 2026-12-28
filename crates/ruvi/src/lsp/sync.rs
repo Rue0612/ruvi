@@ -31,6 +31,7 @@ use ruvi_protocols::lsp::{ServerCommand, lsp_types};
 
 use super::diagnostics;
 pub use super::doc_tracker::DocTracker;
+use super::hints::HintRequests;
 use super::sync_actions::{OpenMenu, PendingNav, PendingRefactor};
 use super::sync_completion::CompletionState;
 use super::trust::{ServerGate, TrustAnswer, TrustPrompts};
@@ -68,6 +69,8 @@ pub struct LspSync {
     pub(super) menu: Option<OpenMenu>,
     /// The completion menu and its question in flight.
     pub(super) completion: CompletionState,
+    /// Which inlay hints were asked for.
+    pub(super) hints: HintRequests,
     /// A message for the command line, taken by [`take_message`](Self::take_message).
     pub(super) message: Option<String>,
     /// `$/progress` notifications received since the last [`drain_progress`](Self::drain_progress).
@@ -106,6 +109,7 @@ impl LspSync {
             next_refactor_id: 0,
             menu: None,
             completion: CompletionState::default(),
+            hints: HintRequests::default(),
             message: None,
             pending_progress: Vec::new(),
         })
@@ -137,6 +141,7 @@ impl LspSync {
             next_refactor_id: 0,
             menu: None,
             completion: CompletionState::default(),
+            hints: HintRequests::default(),
             message: None,
             pending_progress: Vec::new(),
         }
@@ -166,15 +171,21 @@ impl LspSync {
                 SyncNotice::Nav(reply) => changed |= self.finish_nav(editor, reply),
                 SyncNotice::Refactor(reply) => changed |= self.finish_refactor(editor, reply),
                 SyncNotice::Completion(reply) => changed |= self.finish_completion(editor, reply),
+                SyncNotice::InlayHints(reply) => {
+                    changed |= self.finish_inlay_hints(editor, reply);
+                }
                 SyncNotice::Reloaded => {
                     self.tracker.forget_all();
                     self.completion.forget_unsupported();
+                    self.hints.forget();
                 }
                 SyncNotice::Progress(event) => {
+                    self.hints.on_progress(&event);
                     self.pending_progress.push(event);
                 }
             }
         }
+        changed |= self.request_inlay_hints(editor, typing);
         if !typing {
             for update in std::mem::take(&mut self.pending_diagnostics) {
                 diagnostics::apply(editor, &update);
@@ -310,6 +321,7 @@ impl LspSync {
             .send(SyncCommand::Restart(server.map(str::to_owned)));
         self.tracker.forget_all();
         self.completion.forget_unsupported();
+        self.hints.forget();
         match server {
             Some(name) => format!("Restarting language server {name}"),
             None => "Restarting language servers".to_owned(),
@@ -324,6 +336,7 @@ impl LspSync {
         }
         self.tracker.forget_under(root);
         self.completion.forget_unsupported();
+        self.hints.forget();
         match saved {
             Ok(()) => format!("Trusted {}", root.display()),
             Err(err) => {
