@@ -12,6 +12,7 @@ mod diff_tests;
 mod folds;
 mod git_changes;
 mod git_signs;
+mod inlay_hints;
 mod marks;
 mod message_area;
 mod open_files;
@@ -524,7 +525,7 @@ pub struct WindowState {
     folds_buffer_version: BufferVersion,
     cached_buffer_id: BufferId,
     cached_version: BufferVersion,
-    cached_params: (u16, bool, bool, u8, u64),
+    cached_params: (u16, bool, bool, u8, u64, u64),
 }
 
 impl WindowState {
@@ -561,7 +562,7 @@ impl WindowState {
             folds_buffer_version: BufferVersion(0),
             cached_buffer_id: BufferId(0),
             cached_version: BufferVersion(u64::MAX),
-            cached_params: (0, false, false, 0, 0),
+            cached_params: (0, false, false, 0, 0, 0),
         }
     }
 
@@ -662,6 +663,10 @@ pub struct EditorState {
     /// Cursor before the user command that is in progress, used as the undo
     /// cursor of its changes. See [`EditorState::set_undo_origin`].
     undo_origin: Option<(BufferId, CharIdx)>,
+    /// Whether buffers show inlay hints unless toggled (`inlay_hints`).
+    inlay_hints_default: bool,
+    /// Buffers toggled with `<leader>uh`.
+    inlay_hint_toggles: BTreeMap<BufferId, bool>,
 }
 
 impl Default for EditorState {
@@ -704,6 +709,8 @@ impl EditorState {
             buffers,
             windows,
             tabs,
+            inlay_hints_default: false,
+            inlay_hint_toggles: BTreeMap::new(),
             tab_pages,
             tab_order: vec![tab_id],
             active_window: win_id,

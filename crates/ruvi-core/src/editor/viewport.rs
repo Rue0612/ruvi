@@ -28,6 +28,7 @@ pub(super) fn rebuild_window_display_map_with_edits(
         win.options.breakindent,
         win.options.tabstop,
         win.fold_version,
+        buf.inlays().generation(),
     );
     if same_buffer && win.cached_version == buf.version() && win.cached_params == params {
         return;
@@ -46,6 +47,13 @@ pub(super) fn rebuild_window_display_map_with_edits(
     // while a snapshot is still alive, which keeps that snapshot unchanged.
     let dm = Arc::make_mut(&mut win.display_map);
     dm.set_folds(folds);
+    // Rows keep their layout only while the same hints stay on the same text.
+    let hints = buf.inlays();
+    let replaced = !same_buffer || win.cached_params.5 != hints.generation();
+    if replaced && !(dm.inlays().is_empty() && hints.spans().is_empty()) {
+        dm.clear_built_cache();
+    }
+    dm.set_inlays(Arc::clone(hints.spans()));
     if let Some(BufferEdits::Incremental(input_edits)) = edits
         && same_buffer
     {

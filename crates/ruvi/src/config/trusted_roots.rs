@@ -36,7 +36,7 @@ impl TrustedRoots {
         match Self::load_from_path(&path) {
             Ok(roots) => roots,
             Err(err) => {
-                tracing::warn!(path = %path.display(), "failed to load trusted_roots.toml: {err}");
+                log::warn!("failed to load {}: {err}", path.display());
                 Self::default()
             }
         }

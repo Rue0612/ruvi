@@ -110,14 +110,14 @@ impl Shared {
 
     fn answer(&self, response: Response) {
         let Some(waiter) = self.lock().waiters.remove(&response.request_seq) else {
-            tracing::debug!("dap: nobody waits for response {}", response.request_seq);
+            log::debug!("dap: nobody waits for response {}", response.request_seq);
             return;
         };
         let _ = waiter.send(result_of(response));
     }
 
     fn refuse(&self, request: &ReverseRequest) {
-        tracing::warn!("dap: refused `{}` from the adapter", request.command);
+        log::warn!("dap: refused `{}` from the adapter", request.command);
         let mut state = self.lock();
         let seq = state.last_seq + 1;
         if let Ok(frame) = message::encode_refusal(seq, request, "Ruvi does not allow this")
@@ -257,7 +257,7 @@ async fn read<R: AsyncRead + Unpin>(
             Ok(Some(body)) => body,
             Ok(None) => break,
             Err(err) => {
-                tracing::warn!("dap: read failed: {err}");
+                log::warn!("dap: read failed: {err}");
                 break;
             }
         };
@@ -268,7 +268,7 @@ async fn read<R: AsyncRead + Unpin>(
                 let _ = events.send(delivery(&event), event);
             }
             Ok(Message::Request(request)) => shared.refuse(&request),
-            Err(err) => tracing::warn!("dap: bad message from the adapter: {err}"),
+            Err(err) => log::warn!("dap: bad message from the adapter: {err}"),
         }
     }
     shared.close();
@@ -283,7 +283,7 @@ async fn write<W: AsyncWrite + Unpin>(
     let mut writer = FrameWriter::new(writer);
     while let Some(frame) = frames.recv().await {
         if let Err(err) = writer.write_frame(&frame).await {
-            tracing::warn!("dap: write failed: {err}");
+            log::warn!("dap: write failed: {err}");
             // The adapter can't hear us, so nothing it says can complete.
             shared.close();
             reader.abort();
