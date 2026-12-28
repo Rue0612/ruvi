@@ -178,6 +178,22 @@ fn the_port_closes_with_the_service_the_limit_and_ruvi() {
     assert!(asked.is_closed());
 }
 
+/// Why: a program that another thread starts holds a copy of each listener
+/// for an instant, and the port must be closed all the same.
+#[test]
+fn a_closed_port_answers_nobody_while_a_copy_is_held() {
+    if !can_run() {
+        return;
+    }
+    let port = own_port();
+    let listeners = listen(port).unwrap();
+    let copies: Vec<_> = listeners.0.iter().map(TcpListener::try_clone).collect();
+    drop(listeners);
+    assert!(TcpStream::connect((Ipv4Addr::LOCALHOST, port)).is_err());
+    assert!(TcpStream::connect((Ipv6Addr::LOCALHOST, port)).is_err());
+    drop(copies);
+}
+
 #[test]
 fn a_service_that_may_not_sign_in_reads_why() {
     if !can_run() {
