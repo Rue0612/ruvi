@@ -69,11 +69,16 @@ impl Externals {
         for owner in gone {
             views.close_all_of(&owner);
         }
+        views.set_screen(self.screen);
         for outgoing in views.take_outgoing() {
             match outgoing {
                 Outgoing::Key { plugin, params } => {
                     self.host
                         .notify(&plugin, methods::UI_KEY, super::to_value(&params));
+                }
+                Outgoing::Resized { plugin, params } => {
+                    self.host
+                        .notify(&plugin, methods::UI_RESIZED, super::to_value(&params));
                 }
                 Outgoing::Closed { plugin, view } => {
                     self.host.notify(

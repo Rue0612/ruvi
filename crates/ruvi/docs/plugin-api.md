@@ -389,6 +389,7 @@ A plugin doesn't inherit Ruvi's environment. API keys, tokens and the D-Bus and 
 - `editor/event` — `{ "event", "buffer"?, "path"?, "oldPath"?, "version"?, "cursor"?, "mode"?, "selection"? }`
 - `ui/key` — `{ "view", "action", "line"? }`. A key of the view was pressed; `line` only in a `list`
 - `ui/closed` — `{ "view" }`. The user closed the view
+- `ui/resized` — `{ "view", "cols", "rows" }`. The room of an open view changed, because the terminal or the view did. Sent once for each new size, and not while the screen is too small to draw the view
 - `home/show` — `{ "commands": [{ "name", "desc" }], "cols"?, "rows"? }`. The plugin may open the home; lists every command the user can type and the available editor area (`cols`, `rows`), and is sent again if the terminal resizes while the home is open
 - `ui/flow/action` — `{ "flow", "node", "action", "text"? }`. An action was chosen; `text` only with `input: true`
 - `ui/flow/closed` — `{ "flow" }`. The user closed the flow
@@ -410,7 +411,7 @@ All but the first two are notifications. A plugin that isn't running misses them
 | :--- | :--- | :--- |
 | `log` (notification) | — | `{ "message", "level": "debug"\|"info"\|"warn"\|"error" }` |
 | `ui/notify` | `ui` | `{ "message", "level": "info"\|"warn"\|"error" }` → `null` |
-| `ui/open` | `ui` | a view → `{ "view" }` |
+| `ui/open` | `ui` | a view → `{ "view", "cols"?, "rows"? }` |
 | `ui/update` | `ui` | `{ "view", ...view }` → `null` |
 | `ui/close` | `ui` | `{ "view" }` → `null` |
 | `command/register` | `ui` | `{ "name", "desc", "args"?, "complete"? }` → `null`. Adds `:Name` while the plugin runs |
@@ -479,6 +480,8 @@ A view is a window Ruvi draws for the plugin, in the theme's colors:
 - `list` — `true` adds a cursor line, sent as `line` in `ui/key`
 - `cursor` — Line to move the cursor line to, from 0. Without it, a new view starts on the first line and an update keeps the line
 - `keys` — One key each, such as `i`, `<CR>` or `<C-r>`; no sequences
+
+`cols` is how many columns a line has before it wraps (a list view's cursor mark is already taken off) and `rows` how many rows of content show at once, above the keys. Lay lines out for them; without them, as from an older Ruvi, don't assume a size. A column is a terminal cell: a wide character, such as `漢`, takes two.
 
 Ruvi scrolls (`j`/`k`, arrows, `<C-d>`/`<C-u>`, `g`/`G`, wheel), closes with `q`/`<Esc>`, and lists the keys at the bottom. Panels cover the editor. The newest view has the keyboard. `ui/update` replaces everything. Control and invisible characters show their code (`:help invisible`). Limits: 8 views per plugin and 10,000 lines per view.
 
