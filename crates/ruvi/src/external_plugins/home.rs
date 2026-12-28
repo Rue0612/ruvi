@@ -12,7 +12,9 @@
 
 use ruvi_core::display_map::char_display_width;
 use ruvi_core::packages::plugin_manifest::CommandDecl;
-use ruvi_protocols::plugin::{HomeCommand, HomeShowParams, Span, Style, View, ViewId, ViewKind};
+use ruvi_protocols::plugin::{
+    HomeCommand, HomeShowParams, Span, Style, View, ViewId, ViewKind, methods,
+};
 use ruvi_tui::ui::{CellGrid, CellModifiers, Color, UiTheme, sanitize_text};
 
 use super::view_style::{span_cell, style_color};
@@ -261,6 +263,47 @@ pub(super) const fn home_color(style: Style, theme: &UiTheme) -> Color {
     match style {
         Style::Normal => theme.fg,
         other => style_color(other, theme),
+    }
+}
+
+impl super::Externals {
+    /// Starts the plugin `home` names and asks it to show the home screen
+    /// (`home/show`). Ruvi already drew Frame 1, so the home never delays
+    /// it. A plugin that is not declared and installed is skipped.
+    pub(super) fn show_home(&mut self, plugin: &str) {
+        if !self.declared.contains_key(plugin) {
+            tracing::warn!(target: "ruvi::plugin", "home plugin `{plugin}` is not installed");
+            return;
+        }
+        self.ui.home.expect(plugin);
+        self.host.activate(plugin);
+        let commands = self.declared.values().flat_map(|d| d.commands.iter());
+        let params =
+            serde_json::to_value(show_params(commands, self.home_area())).unwrap_or_default();
+        self.host.notify(plugin, methods::HOME_SHOW, params);
+    }
+
+    /// The editor area of the known terminal size.
+    fn home_area(&self) -> Option<(u16, u16)> {
+        let (cols, rows) = self.screen?;
+        Some(editor_area(cols, rows))
+    }
+
+    /// Updates the known terminal size and re-notifies the active home plugin
+    /// when the available editor area changes while the home stays open.
+    pub fn resize_home(&mut self, term_cols: u16, term_rows: u16) {
+        let area = editor_area(term_cols, term_rows);
+        let before = self.home_area();
+        self.screen = Some((term_cols, term_rows));
+        if before == Some(area) {
+            return;
+        }
+        let Some(plugin) = self.ui.home.pending_owner().map(str::to_owned) else {
+            return;
+        };
+        let commands = self.declared.values().flat_map(|d| d.commands.iter());
+        let params = serde_json::to_value(show_params(commands, Some(area))).unwrap_or_default();
+        self.host.notify(&plugin, methods::HOME_SHOW, params);
     }
 }
 
