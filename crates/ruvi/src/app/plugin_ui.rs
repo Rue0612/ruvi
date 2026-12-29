@@ -89,13 +89,16 @@ pub(crate) fn tab_key(
 
 /// Whether the editor takes a paste: not when the docked input or the map's
 /// text box of the active tab has the focus (it takes the text) or a plugin
-/// view does.
+/// view does, whose field takes it unless a question is over the view.
 pub(crate) fn editor_takes_paste(
     text: &str,
     editor: &mut EditorState,
     services: &mut RuntimeServices,
 ) -> bool {
     if services.plugins.has_focus() {
+        if editor.dialog().is_none() && super::questions::window_takes_paste(services) {
+            services.plugins.handle_paste(text);
+        }
         return false;
     }
     let taken = services.externals.as_mut().is_some_and(|ext| {
@@ -181,7 +184,8 @@ pub(crate) fn tick(
     externals
         .plugin_ui_mut()
         .sync_card_keys(editor, modal.registry());
-    redraw | ask_next(editor, modal, services)
+    redraw |= ask_next(editor, modal, services);
+    redraw | super::questions::show_windows(editor, modal, services)
 }
 
 /// Shows the next queued `ui/confirm` when it may open
