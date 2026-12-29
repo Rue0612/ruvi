@@ -170,16 +170,16 @@ impl Page<'_> {
     fn card(&mut self, card: &PullCard<'_>, row: u16, text: u16, is_selected: bool) {
         let theme = self.theme;
         let width_all = self.area.width;
-        let (bg, line_fg) = if is_selected {
-            (theme.map.selected_bg, theme.map.selected_fg)
+        let bg = if is_selected {
+            theme.map.selected_bg
         } else {
-            (theme.map.node_bg, theme.plugin_fg(PluginRole::Accent))
+            theme.map.node_bg
         };
         let blank = " ".repeat(usize::from(width_all));
         for row in row..row + CARD_ROWS {
             let blank = [span(blank.clone(), theme.fg)];
             self.put(row, (0, width_all), &blank, bg);
-            self.put(row, (0, 1), &[span(CARD_LINE, line_fg)], bg);
+            self.put(row, (0, 1), &[span(CARD_LINE, theme.map.selected_fg)], bg);
         }
         if is_selected {
             let marked = CellModifiers::BOLD | CellModifiers::MARKED;

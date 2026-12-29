@@ -185,7 +185,8 @@ impl PluginUi {
         Some(list.view(&self.reviews, room(editor), SystemTime::now()))
     }
 
-    /// Draws the list of the active tab over its window, and its keys.
+    /// Draws the list of the active tab over its window, and its keys,
+    /// and hides the editor's cursor.
     pub(crate) fn render_pull_list(
         &self,
         editor: &EditorState,
@@ -193,6 +194,7 @@ impl PluginUi {
         theme: &UiTheme,
     ) {
         if let Some(view) = self.pull_list_view(editor) {
+            grid.set_cursor(None, grid.cursor_shape());
             render_pull_list(&view, chat_area(editor), grid, theme);
             render_key_bar(&self.pulls.hints, bar_area(editor), grid, theme);
         }

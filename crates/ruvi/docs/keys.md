@@ -249,9 +249,26 @@ Ruvi offers no pull request when its own files are in the project, as when you o
 
 `review_pull_request = false` turns this off (`:help options`). `browser` is the command that opens the page.
 
+### The list of pull requests (`pull-requests`)
+
+`:github pulls` lists the open pull requests of the project's repository on GitHub, the last changed first, and `<CR>` reads one on a map (`:help read-pull-request`). It needs the plugin [ruvi-github](https://github.com/Rue0612/ruvi-github), with `"pull-requests"` in its `allow`. The project's `origin` says which repository.
+
+- `j` / `k`, `gg` / `G` — Next and previous, first and last. The wheel moves too
+- `<CR>` — Read it: Ruvi gets its code and compares it with the branch it goes into, so you don't type the base. A click only selects
+- `o` — Open its page in your browser
+- `<Tab>` / `<S-Tab>` — Next and previous filter: `Ready`, `Drafts`, `Bots` (opened by a program) and `All`
+- `r` — Ask GitHub again. The list never does it by itself
+- `q` — Close the list
+
+Each one shows its number and title, who opened it and into which branch, when it last changed, and how much of it you read since Ruvi opened: `✓` looks good, `✗` needs a change, `·` waits. `explained` says that its author explains it, and in how many steps (`:help pull-request-explanations`). After new commits it says so. A branch that is not the default one is in the color of a warning.
+
+The keys are in `[keymaps.pull_requests]`, with the actions `pull_requests.next`, `prev`, `first`, `last`, `review`, `open_page`, `refresh`, `next_filter`, `prev_filter` and `close`.
+
+**The plugin only lists.** It learns the name of the repository, and gives titles, texts and branches. Ruvi gets the code from GitHub by itself, only from that repository, and no plugin sees it. The list works without a sign-in when the repository is public. It shows 100 at most, and says when there are more.
+
 ### Reading a pull request (`read-pull-request`)
 
-`:pullrequest 426` gets pull request 426 from GitHub and shows it on a map in its own tab: each file it changes, grouped by folder. The project's `origin` says which repository. The code is compared with the default branch. When the pull request goes into another branch, type it too: `:pullrequest 426 dev`.
+`:pullrequest 426` gets pull request 426 from GitHub and shows it on a map in its own tab: each file it changes, grouped by folder, or its author's explanation (below). The project's `origin` says which repository. The code is compared with the default branch. When the pull request goes into another branch, type it too: `:pullrequest 426 dev`.
 
 - `<CR>` on the first box — Start: shows the first file that waits. On another box, shows that file
 - `y` — It looks good. Goes to the next file that waits, once the whole change was on the screen
@@ -264,7 +281,50 @@ Ruvi offers no pull request when its own files are in the project, as when you o
 
 **Nothing in it runs.** Ruvi gets the code into a temporary repository of its own, which it deletes at once: your folder, your branches and your `.git` stay as they are. It runs no hook, filter or build, and no language server or plugin gets the code. Files that run without you calling them, such as build scripts and CI jobs, have a red mark that says when, and the `Risks` filter shows only those. What the lines don't show is said in words: a link, a submodule, a file that is no text, a file that can now be run as a program.
 
+**With an explanation** (`:help pull-request-explanations`), the map follows the code instead, when you open it from the list (`:help pull-requests`), which brings the text. Each path starts where something happens, such as a key you press, and beside the selected one are its steps in the order the code runs. `y` and `n` then answer a whole step.
+
+- `▼` — The step leads to the one below, and the words say how. `also when …` names another path that arrives there
+- `├` — Another way leaves here. Its steps are one level to the right, up to `ends here` or the step where it goes on
+- `▲` — It goes back to an earlier step
+- `┆` — The name that should link the two steps is not in the code of both. Read this part with care
+
+`The pull request says:` comes before the author's words, and `Checked by Ruvi:` before what Ruvi found by itself. The changes that no step explains are in `Not on the map`, so an explanation can't hide one. If it can't be read, the first box says why, and the files are grouped by folder.
+
 Ruvi uses no login for this, so a private repository can't be read yet. It gives up after a minute, and on a pull request of more than 500 files. A file of more than 1 MiB is named but not shown, and so is what comes after the first 32 MiB.
+
+### Explaining a pull request (`pull-request-explanations`)
+
+Whoever opens a pull request, usually an agent, can explain it for the map with one fenced block in its text, best inside a closed `<details>`. After the three backticks comes `ruvi-review`, then the JSON:
+
+```json
+{
+  "version": 1,
+  "commit": "<full hash of the newest commit>",
+  "paths": [{ "start": "You press x", "steps": ["key", "off", "ask"] }],
+  "tests": ["tests"],
+  "steps": [
+    {
+      "id": "key", "title": "Read the key", "text": "Why it is so.",
+      "code": [{ "path": "src/keys.rs", "lines": [10, 24] }],
+      "next": [
+        { "to": "ask", "how": "calls", "name": "ask_server" },
+        { "to": "off", "how": "calls", "name": "clear", "if": "turned off" }
+      ]
+    },
+    { "id": "off", "title": "Clear it", "code": [{ "path": "src/view.rs" }] },
+    { "id": "ask", "title": "Ask the server", "code": [{ "path": "src/ask.rs" }] },
+    { "id": "tests", "title": "Tests", "code": [{ "path": "tests/keys.rs" }] }
+  ]
+}
+```
+
+- `paths` — Each one starts where something happens and lists its steps in the order the code runs. List each step once: a path that joins another ends with a `next` to the step where they join
+- `next` — Where a step leads. The first is the main way, and the others are branches, with `if` saying when. Put the steps of a branch in the path too, right after the step where it leaves. `name` is a name that the code of both steps has: Ruvi looks it up
+- `code` — The files of a step. `lines` are the first and the last line in the new file, `old` the same in the old one, for lines that go. Without them, it is the whole file
+- `moved`, `tests` — Steps that only move code, and tests and help
+- `other` — `[{ "title", "steps" }]`, for changes with no path, such as a rename
+
+A title has 26 characters at most, a text 600, the words of a link 24 and its name 80. There are at most 64 steps, 256 places in the code, 8 links from a step and 16 paths and groups. Ruvi shows it only as text, and never does what it says.
 
 ### Code in the map tab (`map-code`)
 

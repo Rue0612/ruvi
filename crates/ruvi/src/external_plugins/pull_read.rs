@@ -60,7 +60,7 @@ pub(super) struct PullReading {
     /// One for each file of the review, in its order.
     pub(super) files: Vec<FileFacts>,
     /// What its author says about it.
-    text: Option<PullRequestText>,
+    pub(super) text: Option<PullRequestText>,
     /// The first of that.
     pub(super) introduction: Option<String>,
     /// Its steps, when its author's agent explained it (decision 0093).

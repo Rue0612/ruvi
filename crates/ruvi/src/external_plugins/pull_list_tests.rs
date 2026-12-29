@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use ruvi_modal::KeymapRegistry;
 use ruvi_modal::keymap_spec::{BindEnv, register_defaults};
+use ruvi_tui::ui::{CellGrid, UiTheme};
 use serde_json::{Value, json};
 
 use super::super::PluginUi;
@@ -348,4 +349,15 @@ fn the_bar_names_the_keys_the_user_has() {
     rig.ui.sync_pull_hints(&rig.editor, &registry);
     let hints: Vec<_> = rig.ui.pulls.hints.iter().map(|(k, _)| &**k).collect();
     assert_eq!(hints, ["<CR>", "o", "r", "<Tab>", "q"]);
+}
+
+/// The list has a selected card; a cursor on its first word means nothing.
+#[test]
+fn the_list_shows_no_cursor() {
+    let rig = Rig::listed();
+    let mut grid = CellGrid::new(COLS, ROWS);
+    grid.set_cursor(Some((0, 1)), grid.cursor_shape());
+    let theme = UiTheme::default();
+    rig.ui.render_pull_list(&rig.editor, &mut grid, &theme);
+    assert_eq!(grid.cursor_pos(), None);
 }

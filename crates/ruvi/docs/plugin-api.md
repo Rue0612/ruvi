@@ -14,12 +14,13 @@ A plugin can do nothing by default. It gets a capability only if its manifest re
 - `packages-write` — Change packages; Ruvi asks before any removal and any change to a plugin
 - `review` — Propose edits for the user to accept or reject; needs `project-read` too
 - `open-links` — Ask the user to open a web page in their browser; Ruvi shows the address and asks every time. It gives no way to a site, which is `sites` below
+- `pull-requests` — Answer Ruvi's list of the project's open pull requests (`:help pull-requests`). It learns the name of the repository, never its code
 - `project-read` — Read the project's files
 - `project-write` — Create and change the project's files
 - `exec` — Start other programs
 - `listen-local` — Listen on a Unix socket in its data directory
 
-Ruvi checks the first eight on every call. The sandbox enforces the last four, on Linux only. None is for changing the project's `.git`. No capability gives the internet: see `:help plugin-sites`.
+Ruvi checks the first nine on every call. The sandbox enforces the last four, on Linux only. None is for changing the project's `.git`. No capability gives the internet: see `:help plugin-sites`.
 
 ## `ruvi-plugin.toml`
 
@@ -417,9 +418,10 @@ rules = { file = "~/rules.md" }
 - `home/action` — `{ "tab", "action" }`. The user chose a menu line of a home tab
 - `ui/input/closed` — `{ "input" }`. Its tab closed
 - `review/resolved` — `{ "review", "decision": "accepted"|"partial"|"rejected", "applied": [{ "path"?, "buffer"?, "version"?, "deleted"?, "acceptedHunks", "rejectedHunks", "rejectionReasons"?: [{ "baseLine", "baseLines", "reason" }], "text"? }], "pullRequest"?: { "repository", "base", "branch", "commit", "ticket" } }`. `baseLine` is the hunk's first line before the change (starting at 1), `baseLines` how many it replaces, and `reason` the user's words (1000 characters at most). `deleted: true` means the file went to the trash. With `pullRequest`, the accepted changes are in `commit`, on the new branch `branch` of `repository` (`owner/name`), and **not** in the user's files. `text` is then what the review accepted of each file, whole and with `\n` line ends, and `deleted: true` a deletion in the pull request (`Pull requests of a review` below)
+- `pull-request/list` (request) — `{ "repository" }`, as `owner/name`: the user looks at the list you asked for with `pull-request/browse`, or refreshes it. Answer within a minute `{ "pulls": [{ "number", "title", "body"?, "author", "bot"?, "base", "commit", "draft"?, "updatedAt"? }], "signedIn"?, "more"? }`: the open ones, the last changed first, 100 at most. `body` is its text in Markdown, `base` the branch it goes into, `commit` its newest one, and `updatedAt` seconds since 1970. `more` says that there are others. The message of an error is shown in the list. Needs `pull-requests`
 - `review/undone` — `{ "review", "files": [{ "path", "buffer"?, "undone" }] }`. After `review/resolved`, accepted code left the user's files (`undone: true`: they undid it, or closed or reloaded the file unsaved) or came back (`false`: they redid it). Without `buffer` the file is closed
 
-All but the first two are notifications. A plugin that isn't running misses them.
+All but the first two and `pull-request/list` are notifications. A plugin that isn't running misses them.
 
 ### Plugin → Ruvi
 
@@ -452,6 +454,7 @@ All but the first two are notifications. A plugin that isn't running misses them
 | `ui/pending` | `ui` | `{ "items": [{ "id", "kind", "text", "place"? }] }` → `null`. What waits for the user outside your open chats, replacing the last set (up to 200). `kind` is one word of up to 12 characters, and the others one line of up to 256. List nothing that `chat/pending` already has |
 | `tab/focus` | `ui` | `{ "tab", "block"? }` → `null`. `block` also selects that block of the tab's chat. Goes to a tab the plugin opened |
 | `browser/open` | `open-links` | `{ "url" }` → `{ "opened" }`. Asks the user to open a web page in their browser, showing the site and the address. `opened` is `false` when they say no, and `true` once the browser's command started. Only `https://`, up to 1,000 characters, and the site is a plain host name: no user, port or IP in brackets |
+| `pull-request/browse` | `pull-requests` | → `null`. Shows the open pull requests of the project in a tab that Ruvi draws, with its own keys, and asks you for them with `pull-request/list` |
 | `service/start` | a `[plugin.<name>.service]` section | → `{ "state": "started"\|"running", "updatePending" }`. Starts the plugin's service if it isn't running (`:help plugin-service`). `updatePending` is `true` when the one that runs has another version or other permissions than a new one would |
 | `home/update` | `ui` | `{ "tab", "logo"?, "status"?, "accent"?, "message"?, "menu"? }` → `null`. Replaces what a home tab shows |
 | `home/close` | `ui` | `{ "tab" }` → `null` |

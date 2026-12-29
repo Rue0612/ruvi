@@ -169,3 +169,16 @@ fn a_tiny_room_draws_nothing_outside_it() {
         }
     }
 }
+
+#[test]
+fn every_card_has_the_same_line() {
+    let theme = UiTheme::default();
+    let mut grid = CellGrid::new(80, 24);
+    render_pull_list(&view(), AREA, &mut grid, &theme);
+    let rows = AREA.row..AREA.row + AREA.height;
+    let lines = rows.filter(|&row| text_at(&grid, row, AREA.col) == CARD_LINE);
+    let colors: Vec<_> = lines
+        .map(|row| grid.get(row, AREA.col).unwrap().fg)
+        .collect();
+    assert_eq!(colors, [theme.map.selected_fg; 2 * CARD_ROWS as usize]);
+}

@@ -150,3 +150,16 @@ fn the_introduction_is_the_first_thing_the_author_says() {
     );
     assert_eq!(introduction("```ruvi-review\nx\n```\n"), None);
 }
+
+/// An agent copies it.
+#[test]
+fn the_example_of_the_help_can_be_read() {
+    let help = include_str!("../../docs/keys.md");
+    let (_, section) = help.split_once("(`pull-request-explanations`)").unwrap();
+    let (_, example) = section.split_once("```json\n").unwrap();
+    let (example, _) = example.split_once("```").unwrap();
+    let example = read(&serde_json::from_str(example).unwrap()).unwrap();
+    assert_eq!((example.steps.len(), example.lost), (4, 0));
+    let paths: Vec<_> = example.paths.iter().map(|path| path.steps.len()).collect();
+    assert_eq!(paths, [3, 1], "every step is in a path");
+}

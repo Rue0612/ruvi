@@ -36,6 +36,8 @@ const REMOVED: &str = "removed";
 pub(super) const RISKS: &str = "risks";
 
 const NO_EXPLANATIONS: &str = "This pull request has no explanations. Grouped by folder.";
+/// Without the text, nobody knows whether it has any.
+const NO_TEXT: &str = "Its text comes only with the list. Grouped by folder.";
 const ONLY_READING: &str = "Reading only: nothing here changes your files or merges.";
 const OTHER_BASE: &str = "Compared with a branch that is not the usual one.";
 
@@ -255,6 +257,7 @@ fn about(reading: &PullReading) -> Vec<String> {
         (None, Some(why)) => lines.push(format!(
             "Its explanations can't be read: {why}. Grouped by folder."
         )),
+        (None, None) if reading.text.is_none() => lines.push(NO_TEXT.to_owned()),
         (None, None) => lines.push(NO_EXPLANATIONS.to_owned()),
     }
     lines
