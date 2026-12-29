@@ -4,10 +4,12 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
+use std::time::Duration;
 
 use serde_json::Value;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::sync::oneshot;
+use tokio::time::Instant;
 
 use super::connection::RequestError;
 use super::evaluate::ApprovedExpression;
@@ -16,6 +18,10 @@ use super::session::{FileBreakpoints, Session, SessionEvents, Started, Step};
 use super::types::{Breakpoint, Evaluated, Launch, Scope, StackFrame, Variable};
 use crate::lsp::WorkspaceTrust;
 use crate::lsp::sync::Waker;
+
+/// A step that takes longer than this is told as running. A shorter one goes
+/// from a stop to the next, so the screen doesn't blink.
+const QUIET_STEP: Duration = Duration::from_millis(150);
 
 /// Most calls read of a stopped thread. A deep recursion has thousands.
 const MAX_FRAMES: u32 = 200;
@@ -232,6 +238,7 @@ async fn serve(
         tell,
         thread: None,
         frames: Vec::new(),
+        quiet_until: None,
     };
     // An expression can run for ever, so closing doesn't wait its turn.
     tokio::select! {
@@ -249,6 +256,8 @@ struct Follow<'a> {
     /// The thread that stopped, or that runs since.
     thread: Option<i64>,
     frames: Vec<StackFrame>,
+    /// When to tell that the program runs since a step.
+    quiet_until: Option<Instant>,
 }
 
 impl Follow<'_> {
@@ -259,8 +268,27 @@ impl Follow<'_> {
         code: &mut Option<i64>,
     ) {
         self.tell.tell(News::Running);
+        for event in events.take_early() {
+            // What the debugger says about itself while it starts.
+            if event.name == "output" {
+                log::debug!("codelldb: {}", event.body);
+            } else if self.event(event, code).await.is_break() {
+                return;
+            }
+        }
         loop {
+            let quiet_until = self.quiet_until;
+            let quiet = async {
+                match quiet_until {
+                    Some(at) => tokio::time::sleep_until(at).await,
+                    None => std::future::pending().await,
+                }
+            };
             tokio::select! {
+                () = quiet => {
+                    self.quiet_until = None;
+                    self.tell.tell(News::Running);
+                }
                 event = events.recv() => match event {
                     None => return,
                     Some(event) => if self.event(event, code).await.is_break() {
@@ -281,6 +309,7 @@ impl Follow<'_> {
         let text = |name: &str| event.body.get(name).and_then(Value::as_str);
         match event.name.as_str() {
             "stopped" => {
+                self.quiet_until = None;
                 self.thread = event.body.get("threadId").and_then(Value::as_i64);
                 let reason = text("reason").unwrap_or_default().to_owned();
                 let description = text("description").or_else(|| text("text"));
@@ -347,7 +376,7 @@ impl Follow<'_> {
         match order {
             Order::Step(step) => {
                 self.session.step(self.thread().await?, step).await?;
-                self.tell.tell(News::Running);
+                self.quiet_until = Some(Instant::now() + QUIET_STEP);
             }
             Order::Pause => self.session.pause(self.thread().await?).await?,
             Order::SetBreakpoints(file) => {

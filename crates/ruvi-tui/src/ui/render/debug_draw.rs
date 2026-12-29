@@ -118,9 +118,8 @@ fn draw_output(view: &DebugView, area: Rect, grid: &mut CellGrid, theme: &UiThem
     );
 
     let rows = usize::from(area.height - 1);
-    let last = view.output.len().saturating_sub(view.output_up);
-    let first = last.saturating_sub(rows);
-    for (row, line) in (area.row + 1..).zip(&view.output[first..last]) {
+    let first = view.output.len().saturating_sub(rows);
+    for (row, line) in (area.row + 1..).zip(&view.output[first..]) {
         let fg = match line.kind {
             OutputKind::Program => theme.fg,
             OutputKind::Error => theme.diagnostic_error_fg,

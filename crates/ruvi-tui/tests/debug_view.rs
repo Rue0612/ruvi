@@ -2,7 +2,6 @@
 //! The debugger's screen (`:help debug`).
 
 use std::path::PathBuf;
-use std::sync::Arc;
 
 use ruvi_core::breakpoints::Breakpoint;
 use ruvi_core::debug_view::{DebugInk, DebugLine, DebugStop, DebugView, OutputKind, OutputLine};
@@ -41,14 +40,12 @@ fn stopped() -> EditorState {
     ];
     editor.set_debug_view(Some(DebugView {
         panel: Some(vec![value, call]),
-        output: Arc::new(
-            output
-                .map(|(kind, text)| OutputLine {
-                    kind,
-                    text: text.to_owned(),
-                })
-                .into(),
-        ),
+        output: output
+            .map(|(kind, text)| OutputLine {
+                kind,
+                text: text.to_owned(),
+            })
+            .into(),
         stop: Some(DebugStop {
             path,
             row: 1,

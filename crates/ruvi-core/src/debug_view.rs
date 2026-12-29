@@ -6,7 +6,6 @@
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::sync::Arc;
 
 use crate::layout::Rect;
 
@@ -21,7 +20,7 @@ const OUTPUT_MIN_ROWS: u16 = 14;
 /// The output takes one row of this many.
 const OUTPUT_SHARE: u16 = 3;
 /// Most rows of the output, its title included.
-const OUTPUT_MAX_ROWS: u16 = 14;
+pub const OUTPUT_MAX_ROWS: u16 = 14;
 
 /// How a piece of the panel is drawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -93,10 +92,9 @@ pub struct DebugView {
     pub panel_top: usize,
     /// The selected line, while the panel has the keys.
     pub selected: Option<usize>,
-    /// The output, oldest first.
-    pub output: Arc<Vec<OutputLine>>,
-    /// How many lines the output is scrolled up from its end.
-    pub output_up: usize,
+    /// The lines of the output to show, oldest first. The last ones win when
+    /// they don't all fit; [`OUTPUT_MAX_ROWS`] are always enough.
+    pub output: Vec<OutputLine>,
     /// Where the program stopped; `None` while it runs.
     pub stop: Option<DebugStop>,
     /// What the debugger is doing, for the statusline.

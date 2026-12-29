@@ -345,7 +345,7 @@ pub(crate) fn init_post_frame1_services(
         ));
     }
     plugins.register(app::context_menu::plugin_spec());
-    plugins.register(debugger::form::plugin_spec());
+    debugger::register(&mut plugins, xdg_paths.clone(), wake_tx.clone());
     if config.which_key {
         plugins.register(which_key::plugin_spec(config.have_nerd_font));
     }

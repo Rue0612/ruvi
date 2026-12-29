@@ -32,6 +32,12 @@ impl EditorState {
         changed
     }
 
+    /// Where the debugger's parts are on the screen.
+    #[must_use]
+    pub const fn shown_debug_areas(&self) -> DebugAreas {
+        self.last_debug_areas
+    }
+
     /// The debugger's screen, where it shows: next to files, not next to a
     /// view that Ruvi draws, such as a plugin's chat.
     pub(super) fn shown_debug_view(&self) -> Option<&DebugView> {

@@ -1,15 +1,42 @@
 //! The debugger's keys and screens (`:help debug`, decision 0059).
 
+mod cargo;
+mod choose;
+mod evaluate;
 pub mod form;
+mod output;
+mod panel;
+mod run;
+mod screen;
+mod view;
 
-use ruvi_core::editor::EditorState;
-use ruvi_modal::ModalEngine;
+use std::sync::Arc;
+
+use ruvi_core::debug_view::OutputKind;
+use ruvi_core::visible_text::visible_text;
 use ruvi_modal::keymap_spec::DefaultBinding;
+use ruvi_modal::{KeyScope, KeymapRegistry, ModalEngine, Mode};
+use ruvi_protocols::dap::worker::Order;
+use ruvi_tui::ui::{CellGrid, MouseEvent};
 
+use self::screen::DebugScreen;
+use crate::app::actions::apply_host_requests;
+use crate::app::dialog::DialogResolution;
 use crate::plugin::PluginHost;
+use crate::{AppEvent, EditorState, RuntimeServices, RuviConfig, XdgPaths};
 
 const TOGGLE_BREAKPOINT: &str = "debug.toggle_breakpoint";
 const EDIT_BREAKPOINT: &str = "debug.edit_breakpoint";
+const CONTINUE: &str = "debug.continue";
+const STEP_OVER: &str = "debug.step_over";
+const STEP_INTO: &str = "debug.step_into";
+const STEP_OUT: &str = "debug.step_out";
+const TOGGLE_PANEL: &str = "debug.toggle_panel";
+const FOCUS_PANEL: &str = "debug.focus_panel";
+const CHOOSE: &str = "debug.choose";
+const PAUSE: &str = "debug.pause";
+const STOP: &str = "debug.stop";
+const EVALUATE: &str = "debug.evaluate";
 
 const fn key(keys: &'static str, action: &'static str, desc: &'static str) -> DefaultBinding {
     DefaultBinding {
@@ -20,7 +47,8 @@ const fn key(keys: &'static str, action: &'static str, desc: &'static str) -> De
     }
 }
 
-/// Default keys. Rue's Neovim has them under `<leader>b` and `<leader>B`.
+/// Default keys. Rue's Neovim has the same function keys, and the
+/// breakpoints under `<leader>b` and `<leader>B`.
 pub(crate) const KEYS: &[DefaultBinding] = &[
     key(
         "<leader>db",
@@ -32,16 +60,47 @@ pub(crate) const KEYS: &[DefaultBinding] = &[
         EDIT_BREAKPOINT,
         "[D]ebug: [B]reakpoint with a condition or message",
     ),
+    key("<F5>", CONTINUE, "Debug: start, or go on"),
+    key("<F1>", STEP_INTO, "Debug: step into the call"),
+    key("<F2>", STEP_OVER, "Debug: step over the call"),
+    key("<F3>", STEP_OUT, "Debug: step out of the function"),
+    key("<F7>", TOGGLE_PANEL, "Debug: show or hide the panel"),
+    key("<leader>dn", CHOOSE, "[D]ebug a [N]ew program or test"),
+    key("<leader>dp", PAUSE, "[D]ebug: [P]ause the program"),
+    key("<leader>dq", STOP, "[D]ebug: [Q]uit the program"),
+    key("<leader>df", FOCUS_PANEL, "[D]ebug: [F]ocus the panel"),
+    key("<leader>de", EVALUATE, "[D]ebug: [E]valuate an expression"),
 ];
 /// Which-key name of the keys.
 pub(crate) const GROUPS: &[(&str, &str)] = &[("<leader>d", "[D]ebug")];
 
 const NO_FILE: &str = "Save this text to a file to set a breakpoint";
 
+/// Adds the debugger to `plugins`. `wake` gets an event for each of its news.
+pub(crate) fn register(
+    plugins: &mut PluginHost,
+    paths: Option<XdgPaths>,
+    wake: std::sync::mpsc::SyncSender<AppEvent>,
+) {
+    plugins.register(form::plugin_spec());
+    plugins.register(screen::plugin_spec(run::Hooks {
+        paths,
+        wake: Arc::new(move || {
+            let _ = wake.try_send(AppEvent::Tick);
+        }),
+    }));
+}
+
 /// Whether `id` is one of the commands of [`KEYS`].
 #[must_use]
 pub(crate) fn is_command(id: &str) -> bool {
     KEYS.iter().any(|key| key.action == id)
+}
+
+/// The key of the command `id` in Normal mode, as the user set it.
+fn key_of(id: &str, registry: &KeymapRegistry) -> Option<String> {
+    let scope = KeyScope::Global(Mode::Normal);
+    crate::external_plugins::keys_in(registry, &scope, KEYS, &[id]).pop()
 }
 
 /// Runs command `id`.
@@ -51,7 +110,13 @@ pub(crate) fn run_command(
     modal: &mut ModalEngine,
     plugins: &mut PluginHost,
 ) {
-    if !editor.takes_breakpoints(editor.active_buffer_id()) {
+    if !matches!(id, TOGGLE_BREAKPOINT | EDIT_BREAKPOINT) {
+        if plugins.load(screen::PLUGIN_NAME)
+            && let Some(screen) = plugins.get_mut::<DebugScreen>()
+        {
+            screen.command(id, editor);
+        }
+    } else if !editor.takes_breakpoints(editor.active_buffer_id()) {
         modal.set_status_message(Some(NO_FILE.to_owned()));
     } else if id == TOGGLE_BREAKPOINT {
         editor.toggle_breakpoint();
@@ -59,6 +124,83 @@ pub(crate) fn run_command(
         && let Some(form) = plugins.get_mut::<form::BreakpointForm>()
     {
         form.open(editor);
+    }
+}
+
+/// Reads the debugger's news and shows them. Returns whether the screen
+/// changed.
+pub(crate) fn tick(
+    editor: &mut EditorState,
+    modal: &mut ModalEngine,
+    config: &RuviConfig,
+    grid: &mut CellGrid,
+    services: &mut RuntimeServices,
+) -> bool {
+    let Some(screen) = services.plugins.get_mut::<DebugScreen>() else {
+        return false;
+    };
+    screen.run.read(editor);
+    let message = screen.run.message.take();
+    let requests = std::mem::take(&mut screen.run.requests);
+    let mut changed = message.is_some() || !requests.is_empty();
+    if message.is_some() {
+        modal.set_status_message(message);
+    }
+    // The file of the stop opens first, so its values show with it.
+    apply_host_requests(requests, editor, modal, config, grid, services);
+    changed |= show(editor, modal.registry(), &mut services.plugins);
+    changed | evaluate::ask(editor, services)
+}
+
+fn show(editor: &mut EditorState, registry: &KeymapRegistry, plugins: &mut PluginHost) -> bool {
+    let screen = plugins.get_mut::<DebugScreen>();
+    let view = screen.and_then(|screen| screen.view(editor, registry));
+    editor.set_debug_view(view)
+}
+
+/// Gives a click over the panel or the output to the debugger. Returns
+/// whether it took it.
+pub(crate) fn mouse(
+    mouse: MouseEvent,
+    editor: &mut EditorState,
+    modal: &mut ModalEngine,
+    config: &RuviConfig,
+    grid: &mut CellGrid,
+    services: &mut RuntimeServices,
+) -> bool {
+    // A window over the panel takes the mouse.
+    let free = matches!(services.plugins.focused(), None | Some(screen::PLUGIN_NAME));
+    if editor.debug_view().is_none() || !free {
+        return false;
+    }
+    let term = (grid.width(), grid.height());
+    let answer = services.plugins.handle_mouse_of(
+        screen::PLUGIN_NAME,
+        mouse,
+        editor,
+        modal.registry(),
+        term,
+    );
+    let Some((taken, requests)) = answer else {
+        return false;
+    };
+    apply_host_requests(requests, editor, modal, config, grid, services);
+    taken
+}
+
+/// Runs the expression the user was asked about, if they said yes to it.
+pub(crate) fn answer_expression(resolution: DialogResolution, plugins: &mut PluginHost) {
+    let Some(screen) = plugins.get_mut::<DebugScreen>() else {
+        return;
+    };
+    let run = &mut screen.run;
+    let Some(question) = run.question.take() else {
+        return;
+    };
+    if resolution == DialogResolution::Chosen(evaluate::RUN) {
+        let text = visible_text(question.text());
+        run.output.line(OutputKind::Debugger, &text);
+        run.order(Order::Evaluate(question.approve()));
     }
 }
 

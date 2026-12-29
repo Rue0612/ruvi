@@ -1,0 +1,331 @@
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use ruvi_protocols::dap::types::{Scope, Source, StackFrame, Variable};
+use ruvi_protocols::dap::worker::{FrameView, News, Stop};
+
+use super::super::cargo::{Kind, Target};
+use super::super::run::by_file;
+use super::*;
+use crate::plugin::PluginHost;
+
+const TERM: (u16, u16) = (100, 28);
+const CODE: &str = "fn add(a: i32, b: i32) -> i32 {\n    let sum = a + b;\n    sum\n}\n";
+
+struct Rig {
+    host: PluginHost,
+    editor: EditorState,
+    registry: KeymapRegistry,
+    file: PathBuf,
+    _dir: tempfile::TempDir,
+}
+
+impl Rig {
+    fn new() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("main.rs");
+        std::fs::write(&file, CODE).unwrap();
+        let mut editor = EditorState::new();
+        editor.open_file(&file).unwrap();
+        let mut host = PluginHost::new();
+        host.register(plugin_spec(Hooks {
+            paths: None,
+            wake: Arc::new(|| {}),
+        }));
+        host.load(PLUGIN_NAME);
+        let mut registry = KeymapRegistry::new();
+        ruvi_modal::keymap_spec::register_defaults(
+            &mut registry,
+            KEYS,
+            &ruvi_modal::keymap_spec::BindEnv {
+                popup: &|_| None,
+                is_command: None,
+            },
+        );
+        Self {
+            host,
+            editor,
+            registry,
+            file,
+            _dir: dir,
+        }
+    }
+
+    /// Stopped in `add`, called by `main` and by a library, with the panel
+    /// open.
+    fn stopped() -> Self {
+        let mut rig = Self::new();
+        rig.stop();
+        rig
+    }
+
+    fn stop(&mut self) {
+        let own = self.file.clone();
+        let frame = |id: i64, name: &str, path: PathBuf, line| StackFrame {
+            id,
+            name: name.to_owned(),
+            source: Some(Source {
+                name: None,
+                path: Some(path),
+            }),
+            line,
+            column: 1,
+        };
+        let variable = |name: &str, value: &str, reference| Variable {
+            name: name.to_owned(),
+            value: value.to_owned(),
+            kind: None,
+            variables_reference: reference,
+        };
+        let stop = Stop {
+            reason: "breakpoint".to_owned(),
+            description: None,
+            frames: vec![
+                frame(7, "demo::add", own, 3),
+                frame(8, "std::rt::start", "/rustc/rt.rs".into(), 5),
+            ],
+            view: FrameView {
+                index: 0,
+                scopes: vec![Scope {
+                    name: "Local".to_owned(),
+                    variables_reference: 1,
+                    expensive: false,
+                }],
+                locals: vec![variable("a", "3", 0), variable("sum", "{x:6}", 4)],
+            },
+        };
+        let root = own_root(&self.file);
+        let screen = self.screen();
+        screen.run.last = Some((root, Target::for_test("demo", Kind::Program)));
+        screen.run.shown = Some(true);
+        screen.run.hear(News::Stopped(Box::new(stop)));
+        self.show();
+    }
+
+    fn screen(&mut self) -> &mut DebugScreen {
+        self.host.get_mut().unwrap()
+    }
+
+    /// Shows the view, twice because the first one gives the panel its room.
+    fn show(&mut self) {
+        for _ in 0..2 {
+            let screen = self.host.get_mut::<DebugScreen>().unwrap();
+            let view = screen.view(&self.editor, &self.registry);
+            self.editor.set_debug_view(view);
+            self.editor.sync_visible_viewports(TERM.0, TERM.1, |_, _| 0);
+        }
+    }
+
+    fn command(&mut self, id: &str) {
+        let screen = self.host.get_mut::<DebugScreen>().unwrap();
+        screen.command(id, &self.editor);
+        self.show();
+    }
+
+    fn key(&mut self, code: KeyCode) -> Vec<HostRequest> {
+        let key = KeyPress::new(code, KeyModifiers::NONE);
+        let requests = self
+            .host
+            .handle_key(key, &self.editor, &self.registry, TERM)
+            .expect("the debugger has the keys");
+        self.show();
+        requests
+    }
+
+    fn type_text(&mut self, text: &str) {
+        for ch in text.chars() {
+            self.key(KeyCode::Char(ch));
+        }
+    }
+
+    fn selected(&mut self) -> Entry {
+        let screen = self.screen();
+        screen.entries[screen.selected].clone()
+    }
+}
+
+fn own_root(file: &Path) -> PathBuf {
+    file.parent().unwrap().to_owned()
+}
+
+fn variable(path: &[&str]) -> Entry {
+    Entry::Variable(path.iter().map(|&name| name.to_owned()).collect())
+}
+
+#[test]
+fn a_stop_goes_to_its_line_and_shows_the_values() {
+    let mut rig = Rig::stopped();
+    let expected = HostRequest::OpenFileAt {
+        path: rig.file.clone(),
+        row: 2,
+        col: 0,
+    };
+    assert_eq!(rig.screen().run.requests, [expected]);
+    let view = rig.editor.debug_view().unwrap();
+    assert_eq!(view.status, "Stopped at line 3");
+    let stop = view.stop.as_ref().unwrap();
+    assert_eq!((&stop.path, stop.row), (&rig.file, 2));
+    assert_eq!(stop.values[&0], "a = 3");
+    assert_eq!(stop.values[&1], "sum = {x:6}");
+    let hints = "F5 go on · F2 over · F1 into · F3 out · F7 hide panel · ";
+    assert!(view.hints.starts_with(hints), "{}", view.hints);
+    assert!(view.hints.ends_with("d more"), "{}", view.hints);
+}
+
+#[test]
+fn the_keys_open_variables_and_calls_in_the_panel() {
+    let mut rig = Rig::stopped();
+    rig.command(FOCUS_PANEL);
+    assert_eq!(rig.selected(), variable(&["Local"]));
+    rig.key(KeyCode::Char('j'));
+    // `a` has no parts, so there is nothing to open in it.
+    let sum = variable(&["Local", "sum"]);
+    assert_eq!(rig.selected(), sum);
+    rig.key(KeyCode::Char('l'));
+    assert!(
+        rig.screen()
+            .run
+            .panel
+            .is_open(&vec!["Local".to_owned(), "sum".to_owned()])
+    );
+    rig.key(KeyCode::Char('h'));
+    rig.key(KeyCode::Char('h'));
+    assert_eq!(rig.selected(), variable(&["Local"]));
+    rig.key(KeyCode::Char('G'));
+    assert_eq!(rig.selected(), Entry::Others);
+    rig.key(KeyCode::Enter);
+    rig.key(KeyCode::Char('k'));
+    rig.key(KeyCode::Char('j'));
+    assert_eq!(rig.selected(), Entry::Call(1));
+    let told = rig.key(KeyCode::Enter);
+    assert_eq!(told, [HostRequest::Message(NO_SOURCE.to_owned())]);
+    let step = Action::Custom(CommandId::new(STEP_OVER));
+    assert_eq!(rig.key(KeyCode::F(2)), [HostRequest::Run(step)]);
+    rig.key(KeyCode::Esc);
+    assert!(!rig.host.has_focus());
+}
+
+#[test]
+fn a_click_takes_the_panel_and_one_outside_gives_the_keys_back() {
+    let mut rig = Rig::stopped();
+    let mut click = |column, row| {
+        let mouse = MouseEvent {
+            kind: MouseKind::Down(MouseButton::Left),
+            column,
+            row,
+            modifiers: ruvi_tui::ui::KeyModifiers::NONE,
+        };
+        let answer = rig
+            .host
+            .handle_mouse_of(PLUGIN_NAME, mouse, &rig.editor, &rig.registry, TERM);
+        (answer.unwrap().0, rig.host.has_focus())
+    };
+    let panel = rig.editor.shown_debug_areas().panel.unwrap();
+    assert_eq!(click(2, panel.row), (true, false), "a title does nothing");
+    assert_eq!(click(2, panel.row + 3), (true, true));
+    assert_eq!(click(panel.width + 5, panel.row), (false, false));
+}
+
+#[test]
+fn an_expression_waits_for_a_yes_to_its_whole_text() {
+    let mut rig = Rig::stopped();
+    rig.command(EVALUATE);
+    rig.type_text("add(1, 2)");
+    assert!(rig.screen().run.question.is_none());
+    rig.key(KeyCode::Enter);
+    let run = &rig.screen().run;
+    let (question, stopped) = (
+        run.question.as_ref().unwrap(),
+        run.stopped.as_ref().unwrap(),
+    );
+    let dialog = evaluate::dialog(question, stopped);
+    assert_eq!(dialog.body[0], "add(1, 2)");
+    assert!(dialog.body[1].starts_with("In add, main.rs:3. "));
+    assert_ne!(dialog.selected, evaluate::RUN);
+    assert_ne!(dialog.cancel, evaluate::RUN);
+    // The program went on: the question was about a stop that is over.
+    rig.screen().run.hear(News::Running);
+    assert!(rig.screen().run.question.is_none());
+}
+
+#[test]
+fn an_expression_shows_the_characters_that_hide() {
+    let mut rig = Rig::stopped();
+    rig.command(EVALUATE);
+    assert!(rig.host.handle_paste("a \u{202e}+ b\nc"));
+    rig.key(KeyCode::Enter);
+    let run = &rig.screen().run;
+    let (question, stopped) = (
+        run.question.as_ref().unwrap(),
+        run.stopped.as_ref().unwrap(),
+    );
+    let shown = &evaluate::dialog(question, stopped).body[0];
+    assert!(shown.contains("202E") || shown.contains("202e"), "{shown}");
+    assert!(shown.ends_with("b c"), "{shown}");
+}
+
+#[test]
+fn the_end_leaves_the_output_until_the_panel_hides() {
+    let mut rig = Rig::stopped();
+    let output = News::Output {
+        category: "stdout".to_owned(),
+        text: "total 3\n".to_owned(),
+    };
+    rig.screen().run.hear(output);
+    rig.screen().run.hear(News::Ended(Some(0)));
+    rig.show();
+    let view = rig.editor.debug_view().unwrap();
+    assert_eq!(view.output[0].text, "total 3");
+    assert!(view.stop.is_none());
+    assert_eq!(view.status, "demo ended with code 0");
+    rig.command(TOGGLE_PANEL);
+    assert_eq!(rig.editor.debug_view(), None);
+    rig.command(TOGGLE_PANEL);
+    assert!(rig.editor.debug_view().is_some());
+}
+
+#[test]
+fn nothing_runs_in_a_folder_without_trust() {
+    let mut rig = Rig::new();
+    std::fs::write(rig.file.with_file_name("Cargo.toml"), "").unwrap();
+    rig.command(CONTINUE);
+    let message = rig.screen().run.message.take().unwrap();
+    assert!(message.contains(":trust"), "{message}");
+    assert!(!rig.screen().run.is_on());
+}
+
+#[test]
+fn commands_with_nothing_to_act_on_say_so() {
+    let mut rig = Rig::new();
+    for id in [
+        STEP_OVER,
+        STEP_INTO,
+        STEP_OUT,
+        PAUSE,
+        STOP,
+        TOGGLE_PANEL,
+        FOCUS_PANEL,
+        EVALUATE,
+    ] {
+        rig.command(id);
+        assert!(rig.screen().run.message.take().is_some(), "{id}");
+        assert!(!rig.host.has_focus(), "{id}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_file_opened_by_a_link_shows_its_stop_and_breakpoints() {
+    let mut rig = Rig::new();
+    let link = rig.file.with_file_name("link.rs");
+    std::os::unix::fs::symlink(&rig.file, &link).unwrap();
+    rig.editor = EditorState::new();
+    rig.editor.open_file(&link).unwrap();
+    rig.editor.toggle_breakpoint();
+    let sent = by_file(&rig.editor.breakpoints());
+    let real = std::fs::canonicalize(&rig.file).unwrap();
+    assert_eq!(sent.keys().collect::<Vec<_>>(), [&real]);
+    rig.stop();
+    let view = rig.editor.debug_view().unwrap();
+    assert_eq!(view.stop.as_ref().unwrap().path, link);
+}

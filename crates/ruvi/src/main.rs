@@ -607,7 +607,9 @@ fn event_loop(
                                 app::side_panel::mouse(mouse, editor, modal, config, grid, services)
                             {
                                 needs_redraw |= redraw;
-                            } else if app::plugin_ui::mouse(mouse, editor, grid, services) {
+                            } else if app::plugin_ui::mouse(mouse, editor, grid, services)
+                                || debugger::mouse(mouse, editor, modal, config, grid, services)
+                            {
                                 needs_redraw = true;
                             } else if services.plugins.has_focus() {
                                 let term = (grid.width(), grid.height());
@@ -665,6 +667,7 @@ fn event_loop(
         note_key_hints(last_mode, modal, services);
         note_mode_change(&mut last_mode, modal, services);
         needs_redraw |= flush_plugin_events(editor, modal, config, grid, services);
+        needs_redraw |= debugger::tick(editor, modal, config, grid, services);
         needs_redraw |= app::recovery::tick(editor, modal, config, services);
         if let Some(code) = app::pending_save::tick_with_lsp(
             editor,
