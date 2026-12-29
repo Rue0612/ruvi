@@ -32,31 +32,31 @@ The code behind is dimmed. On a small screen the empty rows go first, then the k
 
 Files:
 
-![The file search](https://raw.githubusercontent.com/Rue0612/ruvi-media/d5ee762185825041f9869c1bbd250d8035957c59/ruvi/search-palette/files.png)
+![The file search](https://raw.githubusercontent.com/Rue0612/ruvi-media/16a9136825be923c4b7ab92b19684e792dca221f/ruvi/search-palette-2/files.png)
 
 Text:
 
-![Searching text](https://raw.githubusercontent.com/Rue0612/ruvi-media/d5ee762185825041f9869c1bbd250d8035957c59/ruvi/search-palette/grep.png)
+![Searching text](https://raw.githubusercontent.com/Rue0612/ruvi-media/16a9136825be923c4b7ab92b19684e792dca221f/ruvi/search-palette-2/grep.png)
 
 Help:
 
-![The help search](https://raw.githubusercontent.com/Rue0612/ruvi-media/d5ee762185825041f9869c1bbd250d8035957c59/ruvi/search-palette/help.png)
+![The help search](https://raw.githubusercontent.com/Rue0612/ruvi-media/16a9136825be923c4b7ab92b19684e792dca221f/ruvi/search-palette-2/help.png)
 
 Commands:
 
-![The commands search](https://raw.githubusercontent.com/Rue0612/ruvi-media/d5ee762185825041f9869c1bbd250d8035957c59/ruvi/search-palette/commands.png)
+![The commands search](https://raw.githubusercontent.com/Rue0612/ruvi-media/16a9136825be923c4b7ab92b19684e792dca221f/ruvi/search-palette-2/commands.png)
 
 A list longer than the room:
 
-![A longer list](https://raw.githubusercontent.com/Rue0612/ruvi-media/d5ee762185825041f9869c1bbd250d8035957c59/ruvi/search-palette/long.png)
+![A longer list](https://raw.githubusercontent.com/Rue0612/ruvi-media/16a9136825be923c4b7ab92b19684e792dca221f/ruvi/search-palette-2/long.png)
 
 Open tabs, which opens ready to choose, so keys act on the selected row until `/`:
 
-![The open tabs](https://raw.githubusercontent.com/Rue0612/ruvi-media/d5ee762185825041f9869c1bbd250d8035957c59/ruvi/search-palette/tabs.png)
+![The open tabs](https://raw.githubusercontent.com/Rue0612/ruvi-media/16a9136825be923c4b7ab92b19684e792dca221f/ruvi/search-palette-2/tabs.png)
 
 Nothing found:
 
-![No matches](https://raw.githubusercontent.com/Rue0612/ruvi-media/d5ee762185825041f9869c1bbd250d8035957c59/ruvi/search-palette/nomatch.png)
+![No matches](https://raw.githubusercontent.com/Rue0612/ruvi-media/16a9136825be923c4b7ab92b19684e792dca221f/ruvi/search-palette-2/nomatch.png)
 
 While the files are being listed or searched, the count says `scanning...` or `searching...`.
 

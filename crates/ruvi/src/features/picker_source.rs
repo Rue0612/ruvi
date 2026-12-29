@@ -106,10 +106,11 @@ impl<'a> Span<'a> {
         }
     }
 
-    /// The icon of the file `name` and the blank after it.
+    /// The icon of the file `name` and the blanks after it: two, because many
+    /// fonts draw the icon wider than its cell.
     pub(crate) fn file_icon(name: &str) -> Self {
         let (glyph, kind) = file_icon(name);
-        Self::new(format!("{glyph} "), Role::Icon(kind))
+        Self::new(format!("{glyph}  "), Role::Icon(kind))
     }
 }
 
