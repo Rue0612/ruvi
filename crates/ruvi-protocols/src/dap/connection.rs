@@ -44,6 +44,9 @@ pub enum RequestError {
     /// The arguments have no JSON form.
     #[error("could not encode the request: {0}")]
     Encode(String),
+    /// The answer did not have the expected shape.
+    #[error("unexpected answer from the debugger: {0}")]
+    Decode(String),
 }
 
 /// The events of one connection, in order. Ends when the connection closes.
@@ -203,6 +206,12 @@ impl Connection {
             seq,
             answer,
         })
+    }
+
+    /// Ends the adapter's input once everything queued is written, and fails
+    /// what still waits.
+    pub(super) fn close(&self) {
+        self.shared.close();
     }
 
     /// Whether the adapter's output ended or a write to it failed.

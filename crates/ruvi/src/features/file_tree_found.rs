@@ -125,11 +125,16 @@ impl FileTree {
             tree.insert(steps(relative, entry.is_dir), entry);
         }
         let mut found = tree.values().filter(|entry| entry.direct_match).count();
+        // A folder whose own name matched, with its `/`: the list is sorted,
+        // so the files in it come next.
+        let mut shown: Option<&str> = None;
         for file in files {
             if found >= MOST_FOUND {
                 break;
             }
-            if !file.to_lowercase().contains(query) {
+            // Only a deeper name adds anything to a folder that is shown.
+            let rest = shown.and_then(|folder| file.strip_prefix(folder));
+            if !rest.unwrap_or(file).to_lowercase().contains(query) {
                 continue;
             }
             let names: Vec<&str> = file.split('/').collect();
@@ -140,6 +145,10 @@ impl FileTree {
             // The list may be older than a removal.
             if self.root.join(file).symlink_metadata().is_err() {
                 continue;
+            }
+            if deepest + 1 < names.len() {
+                let bytes: usize = names[..=deepest].iter().map(|name| name.len() + 1).sum();
+                shown = file.get(..bytes);
             }
             let mut key = Vec::new();
             let mut path = self.root.clone();
@@ -233,5 +242,26 @@ mod tests {
             tree.selected_path(),
             Some(&*dir.path().join("docs/images/map.png"))
         );
+    }
+
+    #[test]
+    fn a_matching_folder_is_shown_once_with_the_deeper_matches() {
+        let dir = tempfile::tempdir().expect("a folder");
+        std::fs::create_dir(dir.path().join("source")).expect("a folder");
+        let names = ["source/a", "source/b", "source/c_source"];
+        for name in names {
+            std::fs::write(dir.path().join(name), "").expect("a file");
+        }
+        let mut tree = FileTree::new(dir.path().to_path_buf(), FloatId(1), false);
+        tree.search.files = Some((
+            (dir.path().to_path_buf(), false),
+            names.map(str::to_owned).to_vec(),
+        ));
+        tree.filter_query = "source".to_owned();
+
+        tree.add_found("source");
+
+        let shown: Vec<_> = tree.entries.iter().map(|e| e.name.as_str()).collect();
+        assert_eq!(shown, ["source", "c_source"]);
     }
 }
