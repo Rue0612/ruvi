@@ -7,7 +7,9 @@ mod context_menu;
 mod dialog;
 
 pub use context_menu::{ContextMenu, MenuGroup, MenuInput, MenuItem, MenuLine, MenuOutcome};
-pub use dialog::{DialogChoice, DialogInput, DialogOutcome, DialogSnapshot, DialogWindow};
+pub use dialog::{
+    DialogChoice, DialogInput, DialogKind, DialogOutcome, DialogSnapshot, DialogWindow,
+};
 
 /// The progress window: one group per source (a language server), oldest
 /// first. Empty groups are never sent; no window is `None`.
