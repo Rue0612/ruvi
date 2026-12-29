@@ -2,6 +2,7 @@
 
 use crate::tui::FrameSerializer;
 use crate::ui::PluginRole;
+use crate::ui::grid::CellGrid;
 use ruvi_core::flow::map::{MapLayout, MapPlacement, MapSizes, MapView};
 use ruvi_core::flow::{
     FlowActionState, FlowEdgeState, FlowFilterState, FlowNodeKind, FlowNodeState, FlowOpenSpec,
@@ -10,6 +11,9 @@ use ruvi_core::flow::{
 use ruvi_core::layout::Rect;
 
 use super::*;
+
+#[path = "flow/step_card_tests.rs"]
+mod step_card_tests;
 
 fn sample_store() -> FlowStore {
     let mut store = FlowStore::new();
@@ -89,30 +93,6 @@ fn grid_text(grid: &CellGrid) -> String {
         .map(|r| grid.row_text(r))
         .collect::<Vec<_>>()
         .join("\n")
-}
-
-#[test]
-fn step_mode_renders_card_with_branches_actions_and_inline_input() {
-    let mut store = sample_store();
-    let session = store.active_mut().unwrap();
-    session.trigger_action_key('r');
-    for ch in ['w', 'h', 'y', '?'] {
-        session.input_insert_char(ch);
-    }
-    let snap = store.active_snapshot().unwrap();
-    let theme = UiTheme::default();
-    let mut grid = CellGrid::new(90, 24);
-    render_flow(&snap, &mut grid, &theme);
-    let text = grid_text(&grid);
-    assert!(text.contains("Plugin codeguide: Auth Flow"), "{text}");
-    assert!(text.contains("[explain]"), "{text}");
-    assert!(text.contains("Verify Auth"), "{text}");
-    assert!(text.contains("1: invalid"), "{text}");
-    assert!(text.contains("2: valid"), "{text}");
-    assert!(text.contains("> why?"), "{text}");
-    assert!(text.contains("[r] Reply"), "{text}");
-    assert!(text.contains("[m] Map"), "{text}");
-    assert!(text.contains("[q] Close"), "{text}");
 }
 
 /// Sizes for map layouts in these tests.

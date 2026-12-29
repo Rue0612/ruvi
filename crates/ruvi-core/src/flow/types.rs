@@ -327,6 +327,13 @@ impl FlowSnapshot {
     pub fn display_title(&self) -> String {
         super::validate::format_flow_title(&self.plugin, &self.title)
     }
+
+    /// Who shows the flow (`Plugin <name>`), for a box that writes it beside
+    /// the title.
+    #[must_use]
+    pub fn asker(&self) -> String {
+        super::validate::format_flow_title(&self.plugin, "")
+    }
 }
 
 /// Parameters for opening a new flow session.
