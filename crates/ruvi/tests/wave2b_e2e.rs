@@ -13,16 +13,52 @@ mod needs;
 use needs::Need;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use tempfile::tempdir;
 
-#[path = "wave2b_e2e/pty.rs"]
-mod pty;
+#[expect(
+    dead_code,
+    reason = "each PTY test binary uses a subset of pty_support"
+)]
+mod pty_support;
 
-use pty::{PtyStep, run_ruvi_pty, run_ruvi_pty_steps};
+use pty_support::{E2E_V6_CONFIG, PtyOptions, PtyStep, SettleMode, run_pty_pairs, run_pty_steps};
 
-const RUVI_BIN: &str = env!("CARGO_BIN_EXE_ruvi");
+fn run_ruvi_pty_steps(
+    args: &[&str],
+    xdg_root: &Path,
+    rows: u16,
+    cols: u16,
+    steps: &[PtyStep<'_>],
+) -> (i32, Vec<u8>) {
+    let options = PtyOptions {
+        rows,
+        cols,
+        default_config: E2E_V6_CONFIG,
+        stdin_pipe: None,
+        settle: SettleMode::DrainQuiet,
+    };
+    let output = run_pty_steps(args, xdg_root, &options, steps);
+    (output.exit_code, output.pty_bytes)
+}
+
+fn run_ruvi_pty(
+    args: &[&str],
+    xdg_root: &Path,
+    rows: u16,
+    cols: u16,
+    steps: &[(&[u8], &[u8])],
+) -> (i32, Vec<u8>) {
+    let options = PtyOptions {
+        rows,
+        cols,
+        default_config: E2E_V6_CONFIG,
+        stdin_pipe: None,
+        settle: SettleMode::DrainQuiet,
+    };
+    let output = run_pty_pairs(args, xdg_root, &options, steps);
+    (output.exit_code, output.pty_bytes)
+}
 
 #[test]
 fn pty_file_tree_dir_launch_toggle_and_open_file() {
