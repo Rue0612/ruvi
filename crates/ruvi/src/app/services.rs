@@ -338,10 +338,7 @@ pub(crate) fn init_post_frame1_services(
             &config.plugin_host,
         )));
     }
-    if config.file_tree {
-        let wake = redraw_wake(wake_tx.clone());
-        app::side_panel::register_tree(config, &project_root, tree_float_id, wake, &mut plugins);
-    }
+    app::tree::register(&mut plugins, config, &project_root, tree_float_id, &wake_tx);
     if !config.external_terminal.is_empty() {
         plugins.register(features::external_term::plugin_spec(
             config.external_terminal.clone(),
