@@ -220,7 +220,7 @@ fn ui_confirm_answers_with_the_choice_the_user_picked() {
     rig.until(|rig| rig.externals.plugin_ui().confirms.pending_len() == 1);
     let mut dialog = DialogState::default();
     let confirms = &mut rig.externals.plugin_ui_mut().confirms;
-    assert!(dialog.try_present_confirm(&mut rig.editor, confirms));
+    assert!(dialog.try_present_confirm(&mut rig.editor, confirms, None));
     let title = rig.editor.dialog().unwrap().title.clone();
     assert!(title.starts_with("Plugin ui: "), "{title}");
     draw_for_test(&mut rig.editor);
@@ -264,7 +264,7 @@ fn ask_for_a_page(url: &str, inputs: &[DialogInput]) -> (String, Rig) {
     assert!(
         services
             .dialog
-            .try_present_confirm(&mut rig.editor, confirms)
+            .try_present_confirm(&mut rig.editor, confirms, None)
     );
     for input in inputs {
         draw_for_test(&mut rig.editor);
@@ -316,32 +316,6 @@ fn a_page_needs_its_own_permission() {
         "{message}"
     );
     assert_eq!(rig.externals.plugin_ui().confirms.pending_len(), 0);
-}
-
-// Why: a question must not interrupt a half-written message (decision 0044).
-#[test]
-fn ui_confirm_waits_until_the_text_box_is_not_being_written_in() {
-    let mut rig = Rig::start(
-        r#"{"jsonrpc":"2.0","id":7,"method":"ui/confirm","params":{"title":"Run?","message":"Run the tests?","choices":[{"id":"yes","label":"Yes"},{"id":"no","label":"No"}]}}"#,
-        false,
-    );
-    rig.until(|rig| rig.externals.plugin_ui().confirms.pending_len() == 1);
-    rig.open_text_box();
-    let press = |externals: &mut Externals, code, editor: &mut EditorState| {
-        let key = KeyPress::new(code, KeyModifiers::default());
-        assert!(externals.plugin_ui_mut().input_key(key, editor, true));
-    };
-    press(&mut rig.externals, KeyCode::Char('2'), &mut rig.editor);
-    let mut services = RuntimeServices::bare(crate::PluginHost::new());
-    services.questions.set_delay(Duration::ZERO);
-    services.externals = Some(rig.externals);
-    let _ = crate::app::plugin_ui::tick(&mut rig.editor, &rig.modal, &mut services);
-    assert!(rig.editor.dialog().is_none(), "the box holds a text");
-
-    let externals = services.externals.as_mut().unwrap();
-    press(externals, KeyCode::Backspace, &mut rig.editor);
-    let _ = crate::app::plugin_ui::tick(&mut rig.editor, &rig.modal, &mut services);
-    assert!(rig.editor.dialog().is_some(), "the box is empty");
 }
 
 // Why: an action key on a flow node must reach the plugin as
@@ -495,3 +469,6 @@ fn a_card_opens_a_file_with_the_permissions_of_editor_open() {
 
 #[path = "plugin_ui_save_tests.rs"]
 mod save_tests;
+
+#[path = "confirm_writing_tests.rs"]
+mod confirm_writing_tests;
