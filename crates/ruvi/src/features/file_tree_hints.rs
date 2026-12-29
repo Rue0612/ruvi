@@ -63,6 +63,9 @@ impl FileTree {
     /// The keys of what is being done now.
     pub(super) fn key_line(&self) -> Vec<(&str, &str)> {
         match &self.prompt {
+            Some(PromptState::Filter { .. }) if self.side.is_docked() => {
+                vec![("Enter", "done"), ("Esc", "clear")]
+            }
             Some(PromptState::Filter { .. }) => {
                 vec![("Enter", "done"), ("Ctrl-n/p", "move"), ("Esc", "clear")]
             }
