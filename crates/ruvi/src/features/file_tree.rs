@@ -25,12 +25,15 @@ use ruvi_tui::ui::{
     CellGrid, CellModifiers, Color, MouseButton, MouseEvent, MouseKind, sanitize_text,
 };
 
+#[path = "file_tree_marks.rs"]
+mod marks;
 #[path = "file_tree_menu.rs"]
 mod menu;
 #[path = "file_tree_plugin.rs"]
 mod plugin;
 #[path = "file_tree_render.rs"]
 mod render;
+pub use marks::Wake;
 
 const MAX_RENDER_WIDTH: u16 = 64;
 const MIN_RENDER_WIDTH: u16 = 30;
@@ -213,6 +216,8 @@ pub struct FileTree {
     /// The menu of a right click on an entry.
     menu: Option<ContextMenu>,
     trash_backend: Box<dyn TrashBackend>,
+    /// The Git mark of each file shown.
+    marks: marks::Marks,
 }
 
 impl FileTree {
@@ -240,7 +245,13 @@ impl FileTree {
             status_is_error: false,
             menu: None,
             trash_backend: Box::new(OsTrashBackend),
+            marks: marks::Marks::default(),
         }
+    }
+
+    /// Shows Git marks, and calls `wake` when new ones are ready.
+    pub fn set_wake(&mut self, wake: Wake) {
+        self.marks.set_wake(wake);
     }
 
     /// Returns `true` when the file tree popup is open.
@@ -822,6 +833,9 @@ impl FileTree {
         let query_lower = self.filter_query.to_lowercase();
         self.collect_dir_entries(&self.root, 0, &query_lower, &mut visited, &mut rebuilt);
         self.entries = rebuilt;
+        let files = self.entries.iter().filter(|e| !e.is_dir);
+        self.marks
+            .request(&self.root, files.map(|e| e.path.clone()).collect());
 
         if let Some(prev) = prev_selected
             && let Some(idx) = self.entries.iter().position(|e| e.path == prev)
@@ -1426,13 +1440,22 @@ fn is_grapheme_extend(ch: char) -> bool {
 
 /// Lifecycle spec for the file tree: loaded on its first `file_tree.*` command.
 #[must_use]
-pub fn plugin_spec(root: PathBuf, float_id: FloatId, have_nerd_font: bool) -> PluginSpec {
+pub fn plugin_spec(
+    root: PathBuf,
+    float_id: FloatId,
+    have_nerd_font: bool,
+    wake: Wake,
+) -> PluginSpec {
     PluginSpec {
         name: PLUGIN_NAME,
         load_on: LoadOn::Lazy,
         events: &[],
         command_prefix: Some("file_tree"),
-        factory: Box::new(move || Box::new(FileTree::new(root, float_id, have_nerd_font))),
+        factory: Box::new(move || {
+            let mut tree = FileTree::new(root, float_id, have_nerd_font);
+            tree.set_wake(wake);
+            Box::new(tree)
+        }),
     }
 }
 

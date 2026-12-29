@@ -48,7 +48,10 @@ fn a_file_in_a_folder_is_named_from_the_root() {
 
     let states = file_states(root, &paths(&["sub/new"]));
 
-    assert_eq!(states.get(&PathBuf::from("sub/new")), Some(&FileState::Untracked));
+    assert_eq!(
+        states.get(&PathBuf::from("sub/new")),
+        Some(&FileState::Untracked)
+    );
 }
 
 #[test]
@@ -63,7 +66,10 @@ fn a_clean_filter_of_the_repository_never_runs() {
 
     let states = file_states(root, &paths(&["file"]));
 
-    assert_eq!(states.get(&PathBuf::from("file")), Some(&FileState::Modified));
+    assert_eq!(
+        states.get(&PathBuf::from("file")),
+        Some(&FileState::Modified)
+    );
     assert!(!ran.exists());
 }
 

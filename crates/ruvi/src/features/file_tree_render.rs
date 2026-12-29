@@ -2,6 +2,7 @@
 //! scrolling for [`FileTree`].
 
 use ruvi_core::display_map::grapheme_display_width;
+use ruvi_core::git_signs::FileState;
 use ruvi_tui::ui::{
     CellGrid, CellModifiers, CursorShape, UiTheme, draw_rounded_box, draw_selection_marker,
     file_icon, sanitize_text,
@@ -16,6 +17,8 @@ use super::{
 const SCROLL_ELLIPSIS: &str = "…";
 /// Left indentation for empty-state placeholders in the list area.
 const EMPTY_STATE_INDENT: usize = 2;
+/// Columns of a row's Git mark, with the blanks around it.
+const MARK_COLS: usize = 3;
 
 struct PromptWindow {
     visible: String,
@@ -263,11 +266,18 @@ impl FileTree {
         } else {
             theme.file_icons.get(file_icon(&entry.name).1)
         };
+        let mark = self.marks.of(&entry.path).map(|state| match state {
+            FileState::Modified => ("M", theme.git.changed),
+            FileState::Added => ("A", theme.git.added),
+            FileState::Untracked => ("?", theme.git.added),
+        });
         let name_fg = if entry.is_dir {
             theme.float_title_fg
         } else {
-            theme.float_fg
+            mark.map_or(theme.float_fg, |(_, color)| color)
         };
+        // The mark keeps the right end of the row, with a blank at each side.
+        let name_cols = inner_cols.saturating_sub(mark.map_or(0, |_| MARK_COLS));
         let name_mods = if is_selected || entry.is_dir {
             CellModifiers::BOLD
         } else {
@@ -291,12 +301,25 @@ impl FileTree {
             row,
             start_col,
             col_off,
-            inner_cols,
+            name_cols,
             &entry.name,
             name_fg,
             row_bg,
             name_mods,
         );
+        if let Some((letter, color)) = mark {
+            let _ = write_sanitized_graphemes(
+                grid,
+                row,
+                start_col,
+                inner_cols.saturating_sub(MARK_COLS - 1),
+                inner_cols,
+                letter,
+                color,
+                row_bg,
+                CellModifiers::BOLD,
+            );
+        }
     }
 
     fn render_bottom_bar(

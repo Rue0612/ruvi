@@ -336,10 +336,14 @@ pub(crate) fn init_post_frame1_services(
         )));
     }
     if config.file_tree {
+        let tree_wake = wake_tx.clone();
         plugins.register(file_tree::plugin_spec(
             project_root.clone(),
             tree_float_id,
             config.have_nerd_font,
+            Arc::new(move || {
+                let _ = tree_wake.try_send(AppEvent::Redraw);
+            }),
         ));
     }
     if !config.external_terminal.is_empty() {

@@ -88,7 +88,12 @@ fn file_tree_keeps_scrolloff_rows_below_the_selection() {
     let (editor, registry) = (EditorState::new(), KeymapRegistry::new());
     let mut host = PluginHost::new();
     let root = dir.path().to_path_buf();
-    host.register(file_tree::plugin_spec(root, FloatId(1), false));
+    host.register(file_tree::plugin_spec(
+        root,
+        FloatId(1),
+        false,
+        std::sync::Arc::new(|| {}),
+    ));
     let cmd = |name: &str| CommandId::new(name);
     host.dispatch_command(&cmd("file_tree.toggle"), &editor, &registry, TERM);
     for _ in 0..25 {
