@@ -238,10 +238,7 @@ impl Actor {
                     let _ = conn.notify(method, Some(&params));
                 }
             }
-            Msg::Subscribe(events) => {
-                let name = self.name().to_owned();
-                self.out.update(&name, |s| s.subscribed = events);
-            }
+            Msg::Subscribe(events) => self.subscribe(events),
             Msg::Reset => {
                 self.health.reset();
                 let name = self.name().to_owned();
@@ -273,6 +270,15 @@ impl Actor {
             }
         }
         true
+    }
+
+    /// Replaces what the running plugin subscribed to. One that ended meanwhile
+    /// subscribes again when it starts.
+    fn subscribe(&mut self, events: BTreeSet<String>) {
+        let Some(live) = &mut self.live else { return };
+        live.session.subscribed.clone_from(&events);
+        self.out
+            .update(&self.def.launch.name, |s| s.subscribed = events);
     }
 
     async fn run_command(&mut self, params: CommandRunParams) {
