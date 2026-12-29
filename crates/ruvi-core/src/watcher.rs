@@ -125,7 +125,7 @@ impl FileWatcher {
 
     /// Registers an open buffer file for ignore-safe parent-directory watching.
     ///
-    /// Watches the file's parent directory with [`RecursiveMode::NonRecursive`]
+    /// Watches the file's parent directory with [`RecursiveMode::NonRecursive`](notify::RecursiveMode)
     /// using reference counting so multiple open files in the same directory share
     /// a single OS watch. A parent that is not there, or is removed or moved away
     /// later, is watched once it is there again.
