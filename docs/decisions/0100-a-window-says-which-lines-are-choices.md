@@ -1,4 +1,4 @@
-# 0099. A window says which lines are choices
+# 0100. A window says which lines are choices
 
 Accepted, 2026-12-29
 
