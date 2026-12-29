@@ -61,7 +61,7 @@ Without colors (`NO_COLOR`) the severity is written: `E`, `W`, `I` or `H` beside
 
 ## Choices
 
-- The box is the shared one of [decision 0099](../decisions/README.md), with no title and no keys.
+- The box is the shared one of [decision 0099](../decisions/0099-one-look-for-every-box.md), with no title and no keys.
 - `•` and not `●`, so that an error doesn't look like a breakpoint.
 - The message's code (`E0308`) and source are left out of the box. The command line says the code after `]d`.
 
