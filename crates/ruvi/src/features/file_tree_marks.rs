@@ -72,6 +72,11 @@ impl Marks {
         let _ = jobs.send(job);
     }
 
+    /// Makes the next request read all its files, which may have changed.
+    pub(super) fn forget(&mut self) {
+        self.asked.clear();
+    }
+
     pub(super) fn of(&self, path: &Path) -> Option<FileState> {
         lock(&self.states).get(path).copied()
     }

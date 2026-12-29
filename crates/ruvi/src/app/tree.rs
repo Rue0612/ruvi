@@ -20,5 +20,6 @@ pub(crate) fn register(
             redraw_wake(wake_tx.clone()),
             Arc::new(crate::file_index::list_files),
         ));
+        super::side_panel::configure(config, plugins);
     }
 }

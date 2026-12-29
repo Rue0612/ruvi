@@ -4,6 +4,15 @@
 
 `\` or `ruvi <dir>` opens it. `file_tree = false` turns it off. It is a box over the dimmed editor, with the keys at its foot.
 
+`file_tree_layout = "sidebar"` puts it at the left instead, with the code in sight. It stays open while you edit and after a file is opened.
+
+- `\` opens it, or gives it the keys; inside it, `\` or `q` closes it
+- `<C-Left>` or `<C-w>h` from the leftmost window goes to it; `<C-Right>`, `<C-w>l`, `<C-w>w` or `<Esc>` go back to the code
+- A click on it or on the code moves the keys there; the wheel scrolls what is under the pointer
+- Drag its last column to make it wider or narrower (`file_tree_width` sets where it starts)
+
+On a screen under 60 columns, and in a plugin's view, `\` shows the box.
+
 A file that differs from the last commit has a mark at the right, and its name the same color: `M` changed, `A` staged and new, `?` not tracked by Git. The marks never run the repository's filters, so a file whose line endings Git converts may show `M`.
 
 - `j` / `k`, `gg` / `G` — Move
@@ -18,7 +27,7 @@ A file that differs from the last commit has a mark at the right, and its name t
 - `/` — Show the filter field and filter as you type (`<C-n>` / `<C-p>` move, `<CR>` keeps it, `<Esc>` clears it). It also finds files in closed folders, and shows them open, up to 500 matches. Ignored files are found only in folders that are open
 - `R` — Refresh
 - `\` / `q` — Close
-- `<Esc>` — Clear the filter or the message; close when there is neither
+- `<Esc>` — Clear the filter or the message; with neither, leave the sidebar or close the box
 - A right click — A menu with these actions for that entry
 
 ## File Picker (`<leader>sf`)

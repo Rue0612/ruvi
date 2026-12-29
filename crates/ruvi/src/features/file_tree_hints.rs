@@ -15,6 +15,9 @@ const BROWSING: [(&str, &str, &str); 6] = [
     ("file_tree.close", "<Bslash>", "close"),
 ];
 
+/// What the narrow key line of a sidebar keeps.
+const SIDEBAR: [&str; 3] = ["open", "filter", "close"];
+
 /// Keys of the browsing line, as they are written.
 pub(super) type Hints = Vec<(String, &'static str)>;
 
@@ -60,6 +63,9 @@ impl FileTree {
     /// The keys of what is being done now.
     pub(super) fn key_line(&self) -> Vec<(&str, &str)> {
         match &self.prompt {
+            Some(PromptState::Filter { .. }) if self.side.is_docked() => {
+                vec![("Enter", "done"), ("Esc", "clear")]
+            }
             Some(PromptState::Filter { .. }) => {
                 vec![("Enter", "done"), ("Ctrl-n/p", "move"), ("Esc", "clear")]
             }
@@ -70,6 +76,8 @@ impl FileTree {
             None => self
                 .hints
                 .iter()
+                // A sidebar is narrow: the rest is in the right-click menu.
+                .filter(|(_, does)| !self.side.is_docked() || SIDEBAR.contains(does))
                 .map(|(key, does)| (key.as_str(), *does))
                 .collect(),
         }

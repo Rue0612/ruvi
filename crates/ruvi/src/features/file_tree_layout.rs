@@ -37,6 +37,9 @@ pub(super) struct Layout {
 impl FileTree {
     /// The box on a screen of `cols` x `rows`.
     pub(super) fn layout(&self, cols: u16, rows: u16) -> Layout {
+        if let Some(panel) = self.side.dock() {
+            return self.parts(panel, panel.height >= AIRY_ROWS);
+        }
         let airy = rows >= AIRY_ROWS;
         let scaled = u16::try_from(u32::from(cols) * WIDTH_PERCENT / 100).unwrap_or(MAX_WIDTH);
         let width = scaled.clamp(MIN_WIDTH.min(cols), MAX_WIDTH.min(cols));
@@ -45,27 +48,52 @@ impl FileTree {
             .max(SCREEN_MARGIN)
             .min(rows);
 
-        let filter_rows = if self.shows_filter() { FILTER_ROWS } else { 0 };
-        let notes = self.note_rows();
-        let entries = u16::try_from(self.entries.len()).unwrap_or(u16::MAX).max(1);
-        // A blank row sets a prompt or message apart from the entries.
-        let gap = u16::from(airy && notes > 0);
-        let content = entries.saturating_add(filter_rows + gap + notes);
+        let content = self.content_rows(airy, width);
 
-        let keys: &[KeyHint] = &[("", "")];
-        let block = Block {
-            title: " ",
-            keys,
-            airy,
-            ..Block::default()
-        };
-        let height = block.size(0, usize::from(content)).1.min(max_height);
+        let height = Self::block(airy).size(0, content).1.min(max_height);
         let area = Rect {
             row: rows.saturating_sub(max_height) / 2,
             col: cols.saturating_sub(width) / 2,
             width,
             height,
         };
+        self.parts(area, airy)
+    }
+
+    /// Rows of the filter field, the gap before the messages, and the
+    /// messages, in a block `width` columns wide.
+    fn extra(&self, airy: bool, width: u16) -> (u16, u16, u16) {
+        let filter_rows = if self.shows_filter() { FILTER_ROWS } else { 0 };
+        let shape = Rect {
+            width,
+            ..Rect::default()
+        };
+        let notes = self.note_rows(Self::block(airy).content(shape).width);
+        // A blank row sets a prompt or message apart from the entries.
+        (filter_rows, u16::from(airy && notes > 0), notes)
+    }
+
+    fn content_rows(&self, airy: bool, width: u16) -> usize {
+        let (filter_rows, gap, notes) = self.extra(airy, width);
+        let entries = u16::try_from(self.entries.len()).unwrap_or(u16::MAX).max(1);
+        usize::from(entries.saturating_add(filter_rows + gap + notes))
+    }
+
+    /// A block with a title and keys, for its measures.
+    fn block(airy: bool) -> Block<'static> {
+        const KEYS: &[KeyHint<'static>] = &[("", "")];
+        Block {
+            title: " ",
+            keys: KEYS,
+            airy,
+            ..Block::default()
+        }
+    }
+
+    /// The parts of a box or sidebar that fills `area`.
+    fn parts(&self, area: Rect, airy: bool) -> Layout {
+        let (filter_rows, gap, notes) = self.extra(airy, area.width);
+        let block = Self::block(airy);
         let inner = block.content(area);
         let note_rows = notes.min(inner.height);
         let filter_rows = filter_rows.min(inner.height.saturating_sub(note_rows));

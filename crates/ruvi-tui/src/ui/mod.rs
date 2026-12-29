@@ -43,7 +43,7 @@ pub use render::message::message_layout;
 pub use render::{
     ChatColors, FileIconKind, FileIconPalette, PluginColors, PluginRole, SyntaxPalette,
     SyntaxStyle, TablineTheme, UiTheme, draw_rounded_box, fold_marker_offset, gutter_parts,
-    gutter_width, render_snapshot_to_grid, viewport_text_size,
+    gutter_width, render_snapshot_to_grid, render_snapshot_with_panel, viewport_text_size,
 };
 pub use sanitize::{is_unsafe_control, sanitize_char, sanitize_grapheme, sanitize_text};
 pub use selection::{

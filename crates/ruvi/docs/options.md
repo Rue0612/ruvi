@@ -80,6 +80,8 @@ Every key, with its type, default and use. Keys in a `[table]` are written `tabl
 - `which_key_position` — `"bottom"` or `"corner"`, `"bottom"`. Where the key hints panel sits
 - `which_key_rows` — Number, `0`. Rows of keys in the panel; `0` is 4 at the bottom and 12 in the corner
 - `file_tree` — Bool, `true`. The `\` file tree
+- `file_tree_layout` — Text, `"float"`. `"float"` is a box over the editor, `"sidebar"` a column at the left (`:help file_tree`)
+- `file_tree_width` — Number, `35`. Columns of the sidebar; at least 16, at most half the screen
 - `picker_layout` — String, `"palette"`. Where a search shows the text of the selected file: `"palette"` nowhere, `"side"` at the right, or `"stacked"` under the list (`:help search-preview`)
 
 ## Tables

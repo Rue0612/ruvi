@@ -13,7 +13,7 @@ use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
-use crate::plugin::{LoadOn, PluginContext, PluginSpec};
+use crate::plugin::{EventKind, LoadOn, PluginContext, PluginSpec};
 use ruvi_core::display_map::{char_display_width, grapheme_display_width};
 use ruvi_core::editor::FloatId;
 use ruvi_core::list_scroll::{default_scrolloff, editor_scrolloff, list_scroll};
@@ -22,6 +22,7 @@ use ruvi_modal::keymap_spec::DefaultBinding;
 use ruvi_modal::{Action, CommandId, KeyCode, KeyPress, KeyResolution, KeyScope, KeymapRegistry};
 /// Re-exported: the statusline uses the same file icons.
 pub use ruvi_tui::ui::file_icon;
+use ruvi_tui::ui::responsive::wrap_text;
 use ruvi_tui::ui::{
     CellGrid, CellModifiers, Color, MouseButton, MouseEvent, MouseKind, sanitize_text,
 };
@@ -42,6 +43,8 @@ mod menu;
 mod plugin;
 #[path = "file_tree_render.rs"]
 mod render;
+#[path = "file_tree_sidebar.rs"]
+pub mod sidebar;
 pub use found::Lister;
 pub use marks::Wake;
 
@@ -148,6 +151,7 @@ const fn row(
 const TREE_OPEN: &str = "Open file or toggle folder";
 const TREE_PARENT: &str = "Collapse folder or go to parent";
 const TREE_CLOSE: &str = "Close file tree";
+const TREE_LEAVE: &str = "Go from the sidebar to the code";
 const TREE_DOWN: &str = "Move down";
 const TREE_UP: &str = "Move up";
 
@@ -163,11 +167,14 @@ pub(crate) const KEYS_GLOBAL: &[DefaultBinding] = &[row(
 pub(crate) const KEYS_POPUP: &[DefaultBinding] = &[
     row(CONTEXT, "<Bslash>", "file_tree.close", TREE_CLOSE),
     row(CONTEXT, "q", "file_tree.close", TREE_CLOSE),
+    row(CONTEXT, "<C-Right>", "file_tree.leave", TREE_LEAVE),
+    row(CONTEXT, "<C-w>l", "file_tree.leave", TREE_LEAVE),
+    row(CONTEXT, "<C-w>w", "file_tree.leave", TREE_LEAVE),
     row(
         CONTEXT,
         "<Esc>",
         "file_tree.dismiss",
-        "Clear filter or close file tree",
+        "Clear filter, then leave the sidebar or close",
     ),
     row(CONTEXT, "j", "file_tree.down", TREE_DOWN),
     row(CONTEXT, "<Down>", "file_tree.down", TREE_DOWN),
@@ -229,6 +236,8 @@ pub struct FileTree {
     hints: hints::Hints,
     /// Entries shown before the filter narrowed them.
     unfiltered: usize,
+    /// The tree as a sidebar (`file_tree_layout`).
+    side: sidebar::Side,
     /// The files of closed folders, for the filter.
     search: found::Search,
 }
@@ -261,6 +270,7 @@ impl FileTree {
             marks: marks::Marks::default(),
             hints: hints::default_hints(),
             unfiltered: 0,
+            side: sidebar::Side::default(),
             search: found::Search::default(),
         }
     }
@@ -288,6 +298,7 @@ impl FileTree {
             self.set_root_internal(new_root);
         }
         self.open = true;
+        self.side.focused = true;
         self.pending_keys.clear();
         self.prompt = None;
         self.clear_status();
@@ -318,7 +329,9 @@ impl FileTree {
 
     /// Toggles the file tree open or closed.
     pub fn toggle(&mut self, root: Option<PathBuf>) {
-        if self.open {
+        if self.open && !self.side.has_keys() {
+            self.focus();
+        } else if self.open {
             if let Some(new_root) = root
                 && new_root != self.root
             {
@@ -332,11 +345,17 @@ impl FileTree {
         }
     }
 
-    /// Re-roots the tree when the active tab's root changed.
-    pub fn follow_tab_root(&mut self, tab_root: Option<&Path>) {
-        if let Some(root) = self.tab_root.follow(tab_root) {
-            self.set_root_internal(root);
+    /// Re-roots the tree when the active tab's root changed, and says whether
+    /// it did.
+    pub fn follow_tab_root(&mut self, tab_root: Option<&Path>) -> bool {
+        let Some(root) = self.tab_root.follow(tab_root) else {
+            return false;
+        };
+        self.set_root_internal(root);
+        if self.open {
+            self.refresh();
         }
+        true
     }
 
     /// Returns the [`FloatId`] associated with this file tree popup.
@@ -581,10 +600,19 @@ impl FileTree {
                 } else if self.status_message.is_some() {
                     self.clear_status();
                     FileTreeOutcome::None
+                } else if self.side.is_docked() {
+                    self.leave();
+                    FileTreeOutcome::None
                 } else {
                     self.close();
                     FileTreeOutcome::Close
                 }
+            }
+            "file_tree.leave" => {
+                if self.side.is_docked() {
+                    self.leave();
+                }
+                FileTreeOutcome::None
             }
             "file_tree.down" => {
                 self.clear_status();
@@ -716,7 +744,7 @@ impl FileTree {
                 if !self.filter_query.is_empty() {
                     self.search.list(&self.root, self.show_hidden);
                 }
-                self.refresh();
+                self.reread();
                 FileTreeOutcome::None
             }
             _ => FileTreeOutcome::None,
@@ -753,7 +781,7 @@ impl FileTree {
             && mouse.row < area.row.saturating_add(area.height);
 
         match mouse.kind {
-            MouseKind::Down(MouseButton::Left) if !inside => {
+            MouseKind::Down(MouseButton::Left) if !inside && !self.side.is_docked() => {
                 self.close();
                 Some(FileTreeOutcome::Close)
             }
@@ -850,7 +878,14 @@ impl FileTree {
         }
     }
 
-    fn refresh(&mut self) {
+    /// Reads the open folders and the marks again, since files may have changed.
+    pub fn reread(&mut self) {
+        self.marks.forget();
+        self.refresh();
+    }
+
+    /// Reads the open folders again.
+    pub fn refresh(&mut self) {
         let prev_selected = self.entries.get(self.selected).map(|e| e.path.clone());
         let mut rebuilt = Vec::new();
         let mut visited = BTreeSet::new();
@@ -1298,14 +1333,23 @@ impl FileTree {
         format!("{found}{more} of {total}{listing}")
     }
 
-    /// Rows under the entries: a prompt or a message, and its error.
-    fn note_rows(&self) -> u16 {
-        match &self.prompt {
+    /// Rows under the entries, `width` columns wide: a prompt or a message,
+    /// and its error.
+    fn note_rows(&self, width: u16) -> u16 {
+        let rows = match &self.prompt {
             Some(PromptState::Filter { .. }) => 0,
             Some(_) if self.prompt_error().is_some() => 2,
+            Some(PromptState::DeleteConfirm { .. }) => self.note_lines(width).len(),
             Some(_) => 1,
-            None => u16::from(self.status_message.is_some()),
-        }
+            None if self.status_message.is_some() => self.note_lines(width).len(),
+            None => 0,
+        };
+        u16::try_from(rows).unwrap_or(u16::MAX)
+    }
+
+    /// The message, wrapped: a name about to be trashed is never cut off.
+    fn note_lines(&self, width: u16) -> Vec<String> {
+        wrap_text(&sanitize_text(&self.note_text()), usize::from(width.max(1)))
     }
 
     fn note_text(&self) -> String {
@@ -1456,7 +1500,7 @@ pub fn plugin_spec(
     PluginSpec {
         name: PLUGIN_NAME,
         load_on: LoadOn::Lazy,
-        events: &[],
+        events: &[EventKind::BufWritePost],
         command_prefix: Some("file_tree"),
         factory: Box::new(move || {
             let mut tree = FileTree::new(root, float_id, have_nerd_font);

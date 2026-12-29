@@ -30,6 +30,18 @@ The field appears after `/` and is gone once it is cleared. It says how many ent
 
 ![Asking before the trash](https://raw.githubusercontent.com/Rue0612/ruvi-media/a3443a08bc9164e4bb8ca35748a69671a5dcf397/ruvi/file-tree-box-2/trash.png)
 
+### 5. In the sidebar
+
+With `file_tree_layout = "sidebar"` the tree is at the left, over the whole height, and nothing is dimmed. It stays while files are edited. Its keys show at the foot only while it has them, and then the cursor is in it.
+
+![The sidebar](https://raw.githubusercontent.com/Rue0612/ruvi-media/f7ff8ef946763f98a1ccb8f300923161007ac28d/ruvi/file-tree-sidebar/tree.png)
+
+![Filtering in the sidebar](https://raw.githubusercontent.com/Rue0612/ruvi-media/f7ff8ef946763f98a1ccb8f300923161007ac28d/ruvi/file-tree-sidebar/filter.png)
+
+After a file is opened, the code has the keys:
+
+![Code beside the sidebar](https://raw.githubusercontent.com/Rue0612/ruvi-media/f7ff8ef946763f98a1ccb8f300923161007ac28d/ruvi/file-tree-sidebar/code.png)
+
 ## Actions
 
 | `config.toml` name | Key | What it does |
@@ -38,9 +50,10 @@ The field appears after `/` and is gone once it is cleared. It says how many ent
 | `file_tree.activate` | `<CR>` | Open the file or folder |
 | `file_tree.create` / `rename` / `delete` | `a` / `r` / `d` | New, rename, move to the trash |
 | `file_tree.filter` | `/` | Filter |
+| `file_tree.leave` | `<C-Right>`, `<C-w>l` | From the sidebar to the code |
 | `file_tree.close` | `q` | Close |
 
-A click opens an entry, a right click opens its menu, and a click beside the box closes it.
+A click opens an entry, a right click opens its menu, and a click beside the box closes it. Beside the sidebar, a click moves the keys to the code; the wheel scrolls what is under the pointer, and dragging the sidebar's last column changes its width.
 
 ## Colors
 
@@ -63,6 +76,12 @@ Any front end keeps the box, the order, the marks and the field that is only the
 - Rue picked this box (2026-12-29) over one whose filter field is always there.
 - The marks don't come from `git status`, which runs the clean filters a repository configures. Ruvi hashes each file shown with `hash-object --no-filters`. So a file whose line endings Git converts may show `M`.
 
+- Rue picked the sidebar as an option beside the box, which is the default.
+- `<C-Left>` and `<C-w>h` enter the sidebar as if it were a window, and `<Esc>` leaves it without closing it.
+- It starts 35 columns wide, never takes more than half the screen, and under 60 columns the box shows instead.
+- It is not drawn beside a plugin's view, such as a chat. The debugger's panel uses the same columns (`ruvi_core::side_panel`).
+- It reads the folders again when a file is saved, when Git or an open file changes, and when the terminal gets the focus back. Any other change made outside Ruvi shows after `R`.
+
 ## Not built yet
 
-A sidebar layout and a preview of the selected file.
+A preview of the selected file.
