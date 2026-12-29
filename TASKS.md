@@ -36,11 +36,11 @@ Approved after the list below was written.
 | `T8.4` | Fewer and better kept libraries, one PR each. Every new library is researched before it is approved. |
 | `T8.5` | A page for every screen and each choice on it in `docs/screens/`, to help build a graphical Ruvi later. A PR that changes a screen updates its page and pictures. Done: the template, the review screen, the key hints and the right-click menu. |
 | `T8.6` | A tray icon while services run in the background: each project working or idle, and "Quit…". Done: the icon and its menu (decision 0087). Missing: `ruvi-harness` saying when it works, so a project only shows as running. |
-| `T8.8` | One shared, better looking design for every card, dialog and popup, chosen from drawings before any code. The harness's windows follow the same look. The chosen look is direction A. **In progress:** the shared box first, then one pull request each for the key hints, the search screens with a file preview, diagnostics and lists, and the file tree. The file tree's side bar and the file preview they share are being built. The harness's chat cards in the new look are approved (#484). |
-| `T8.10` | A text field in plugin windows, used for a second way to sign in to Antigravity: paste the code. **In progress.** |
-| `T8.11` | Dialogs take the mouse, and their cursor stops only on choices. **In progress.** |
+| `T8.8` | One shared, better looking design for every card, dialog and popup, chosen from drawings before any code. The harness's windows follow the same look. The chosen look is direction A. **In progress.** Merged: the shared box, the key hints, the searches and the diagnostics box. Still to come: the file preview in the searches, the lists and bottom panel, the file tree and its side bar, and the harness's chat cards, which are approved (#484). |
+| `T8.10` | A text field in plugin windows, used for a second way to sign in to Antigravity: paste the code. Done in Ruvi. |
+| `T8.11` | Dialogs take the mouse, and their cursor stops only on choices. Done in Ruvi. |
 | `T8.12` | `:s` marks in the file what it would replace, while you type. **In progress.** |
-| `T8.13` | The package screen shows only what is installed. **In progress.** A store to find more is a separate plugin, only drawn for now. |
+| `T8.13` | The package screen shows only what is installed. Done. A store to find more is a separate plugin, only drawn for now. |
 | `T8.14` | Plugin windows get "Copy the address": Ruvi copies a visible text when you press that choice. **In progress.** |
 | `T8.15` | Two plugin permissions, off by default: copying on its own, and reading the clipboard. After `T8.14`. |
 | `T8.16` | Claude's sign-in also offers "Paste a code instead". **In progress.** |
@@ -48,7 +48,7 @@ Approved after the list below was written.
 | `T8.18` | The extra empty last line of a file. After `T8.17`. |
 | `T8.19` | Later: snippet jumps, file paths and automatic signature help in completion, the missing search keys (`<leader>/`, `ss`, `sd`, `gO`, `gW`, resume), the word under the cursor highlighted, `markdownlint`, `:CheckHealth` and a built-in terminal. |
 | `T8.20` | A columns layout for the map, to show a board (kanban): the same cards, actions and mouse, open to any plugin. Approved. |
-| `T8.21` | Ruvi's part of the harness's tool plugins, the terminal one first: two pull requests, after its screens are approved. |
+| `T8.21` | Ruvi's part of the harness's tool plugins, the terminal one first: two pull requests. Approved to start; the first is being built. The screens are being redrawn: watching the agent opens a new terminal window. |
 
 ## Beta 0.2
 
@@ -75,4 +75,5 @@ Approved after the list below was written.
 - `T9.4` Tabs in a side bar, as in the Arc browser.
 - `T9.5` A hidden tab bar that shows when the mouse reaches the edge of the screen, or in the center with a key.
 - `T9.6` A tab dragged out of Ruvi moves to a Ruvi in another terminal: its unsaved text, cursor and undo go along, and the original closes only after the new one confirms, so a file keeps one owner. `ruvi --services` could carry it. To check: whether a terminal reports the mouse released outside its window; a key or the right-click menu otherwise.
+- `T9.7` In the graphical Ruvi only: a live picture-in-picture, inside Ruvi, of what an agent does in a program it is testing.
 - `T8.9` Much later: a plugin that changes how every screen looks.
