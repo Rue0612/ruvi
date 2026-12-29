@@ -10,6 +10,7 @@ pub mod cli;
 pub mod clipboard;
 pub mod cmdline_completion;
 pub mod config;
+mod debuggers;
 pub mod external_plugins;
 pub mod features;
 pub mod file_index;
@@ -20,6 +21,7 @@ mod ignore_rules;
 pub mod images;
 pub mod keymaps;
 pub mod lsp;
+mod package_commands;
 pub mod packages;
 pub mod plugin;
 pub mod sandbox_exec;
@@ -146,78 +148,7 @@ fn main() {
     // `ruvi --help | cat` and `ruvi --version | cat` succeed cleanly.
     let parsed_cli = cli::parse_cli();
 
-    if let Some(command) = &parsed_cli.grammar_command {
-        let code = match XdgPaths::resolve() {
-            Ok(paths) => {
-                let config = RuviConfig::load_for_cli(&paths);
-                grammars::run(
-                    command,
-                    &paths,
-                    &config,
-                    &mut std::io::stdout(),
-                    &mut std::io::stderr(),
-                )
-            }
-            Err(err) => {
-                eprintln!("ruvi: {err}");
-                1
-            }
-        };
-        std::process::exit(code);
-    }
-
-    if parsed_cli.sync_packages {
-        let code = match XdgPaths::resolve() {
-            Ok(paths) => {
-                let config = RuviConfig::load_for_cli(&paths);
-                packages::run_sync(
-                    &paths,
-                    &config,
-                    &mut std::io::stdout(),
-                    &mut std::io::stderr(),
-                )
-            }
-            Err(err) => {
-                eprintln!("ruvi: {err}");
-                1
-            }
-        };
-        std::process::exit(code);
-    }
-
-    if let Some(command) = &parsed_cli.plugin_command {
-        let code = match XdgPaths::resolve() {
-            Ok(paths) => {
-                let config = RuviConfig::load_for_cli(&paths);
-                packages::run_plugins(
-                    command,
-                    &paths,
-                    &config,
-                    &mut std::io::stdout(),
-                    &mut std::io::stderr(),
-                )
-            }
-            Err(err) => {
-                eprintln!("ruvi: {err}");
-                1
-            }
-        };
-        std::process::exit(code);
-    }
-
-    if let Some(command) = &parsed_cli.server_command {
-        let code = match XdgPaths::resolve() {
-            Ok(paths) => servers::run(
-                command,
-                &paths,
-                &mut std::io::stdout(),
-                &mut std::io::stderr(),
-            ),
-            Err(err) => {
-                eprintln!("ruvi: {err}");
-                1
-            }
-        };
+    if let Some(code) = package_commands::run(&parsed_cli) {
         std::process::exit(code);
     }
 
@@ -284,6 +215,8 @@ struct RuntimeServices {
     dialog: app::dialog::DialogState,
     /// Keeps typing from answering a question that opens by itself.
     questions: app::questions::Questions,
+    /// Copies what the user chose to copy in a window.
+    copier: app::copy::Copier,
     /// Loads the plugins the background sync installs after startup.
     late_plugins: app::late_plugins::PluginLoader,
     /// What a `config.toml` reload needs from startup.
@@ -401,7 +334,7 @@ fn run(parsed_cli: &ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiEr
             &config,
             packages::WhenBusy::Skip,
             event_tx.clone(),
-            app::services::sync_events(),
+            app::package_events::sync_events(),
         );
     }
 
@@ -610,9 +543,11 @@ fn event_loop(
                                 } else if services
                                     .plugins
                                     .get_mut::<WhichKey>()
-                                    .is_some_and(|wk| wk.scroll_key(kp, term))
+                                    .is_some_and(|wk| wk.scroll_key(kp, key_hints_screen(grid)))
                                 {
                                     needs_redraw = true;
+                                } else if !app::questions::window_takes_input(services) {
+                                    // Likely typed for something else.
                                 } else if let Some(requests) =
                                     services
                                         .plugins
@@ -642,8 +577,8 @@ fn event_loop(
                                 )? {
                                     return Ok(exit_code);
                                 }
-                                needs_redraw = true;
                             }
+                            needs_redraw = true;
                         }
                         InputEvent::Mouse(mouse) => {
                             if !config.mouse {
@@ -656,7 +591,12 @@ fn event_loop(
                                     needs_redraw |=
                                         app::dialog::feed(input, editor, modal, config, services);
                                 }
-                            } else if app::plugin_ui::mouse(mouse, editor, grid, services) {
+                            } else if services
+                                .plugins
+                                .get_mut::<WhichKey>()
+                                .is_some_and(|wk| wk.wheel(mouse, key_hints_screen(grid)))
+                                || app::plugin_ui::mouse(mouse, editor, grid, services)
+                            {
                                 needs_redraw = true;
                             } else if services.plugins.has_focus() {
                                 let term = (grid.width(), grid.height());
@@ -726,6 +666,9 @@ fn event_loop(
             return Ok(code);
         }
 
+        if let Some(text) = services.copier.take_for_terminal() {
+            frontend.copy(&text)?;
+        }
         if needs_redraw {
             render_frame_with_tree(
                 editor,
@@ -773,6 +716,15 @@ fn viewports_need_sync(editor: &EditorState, term_cols: u16, term_rows: u16) -> 
 const SYNTAX_FRAME_BUDGET: Duration = Duration::from_millis(8);
 /// Delay before resuming an unfinished parse when no input arrives.
 const SYNTAX_RETRY_DELAY: Duration = Duration::from_millis(1);
+
+/// The screen as the key hints panel sees it.
+fn key_hints_screen(grid: &CellGrid) -> which_key::Screen {
+    which_key::Screen {
+        cols: grid.width(),
+        rows: grid.height(),
+        cursor: grid.cursor_pos(),
+    }
+}
 
 fn sync_viewport(editor: &mut EditorState, term_cols: u16, term_rows: u16) {
     editor.sync_visible_viewports(term_cols, term_rows, gutter_width);
