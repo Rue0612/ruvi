@@ -50,7 +50,7 @@ A click opens an entry, a right click opens its menu, and a click beside the box
 | Selected row | `dialog_selected_bg` |
 | Filter field | `float_bg` |
 | Folder names and icons | `float_title_fg`, `statusline_mode_bg` |
-| File icons | `file_icon_*` |
+| File icons | the `[file_icons]` table |
 | Changed, new | `git_change_fg`, `git_add_fg` |
 | Lines and count | `gutter_fg` |
 
