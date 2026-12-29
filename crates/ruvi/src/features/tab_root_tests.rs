@@ -43,6 +43,7 @@ fn file_tree_and_picker_follow_the_active_tab_root() {
     host.register(picker::plugin_spec(
         project.clone(),
         false,
+        crate::config::PickerLayout::default(),
         picker::Hooks::default(),
     ));
 

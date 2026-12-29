@@ -10,6 +10,7 @@ use std::ops::Range;
 use ruvi_core::editor::TabId;
 use ruvi_tui::ui::{FileIconKind, KeyHint, file_icon};
 
+use crate::features::file_preview::Subject;
 use crate::plugin::HostRequest;
 
 /// What the list area shows when there are no rows to draw.
@@ -63,6 +64,16 @@ pub(crate) trait PickerSource: Any {
     /// The tab the match at `index` stands for, which its keys and its menu
     /// act on.
     fn tab(&self, _index: usize) -> Option<TabId> {
+        None
+    }
+
+    /// Whether the list is of things with a text to show beside it.
+    fn previews(&self) -> bool {
+        false
+    }
+
+    /// Whose text to show while the match at `index` is selected.
+    fn preview(&self, _index: usize) -> Option<Subject> {
         None
     }
 

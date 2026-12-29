@@ -41,10 +41,14 @@ impl Plugin for Picker {
         if self.chooses() && self.choosing_mouse(mouse, cx) {
             return true;
         }
-        match mouse.kind {
-            MouseKind::ScrollDown => self.move_selection(WHEEL_ROWS.cast_signed()),
-            MouseKind::ScrollUp => self.move_selection(-WHEEL_ROWS.cast_signed()),
+        let rows = match mouse.kind {
+            MouseKind::ScrollDown => WHEEL_ROWS.cast_signed(),
+            MouseKind::ScrollUp => -WHEEL_ROWS.cast_signed(),
             _ => return false,
+        };
+        // Over the text, the wheel moves the text.
+        if !self.preview.wheel(mouse, rows) {
+            self.move_selection(rows);
         }
         self.scrolloff = editor_scrolloff(cx.editor);
         true
