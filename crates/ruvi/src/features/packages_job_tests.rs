@@ -1,7 +1,10 @@
 //! What `:packages` jobs report while they run and after they end.
 
+use super::jobs::{Op, execute};
 use super::tests::Rig;
 use super::*;
+use ruvi_core::packages::manager::Manager;
+use ruvi_protocols::lsp::progress::ProgressKind;
 
 /// The screen can be closed while a job runs, and its result is often only
 /// read later: opening the screen must not throw it away.
@@ -28,10 +31,13 @@ fn a_job_that_failed_while_the_screen_was_closed_still_says_why() {
 #[test]
 fn updating_all_counts_only_finished_packages_as_done() {
     let rig = Rig::new(Wanted::default());
-    let job = Job::UpdateOutdated(vec![
-        (Kind::Server, "none-a".into()),
-        (Kind::Server, "none-b".into()),
-    ]);
+    let job = Job {
+        op: Op::Update,
+        targets: vec![
+            (Kind::Server, "none-a".into()),
+            (Kind::Server, "none-b".into()),
+        ],
+    };
     execute(&rig.screen.env, &job).unwrap();
     let percentages: Vec<Option<u32>> = rig
         .progress
