@@ -9,6 +9,7 @@ pub mod breakpoints;
 pub mod buffer;
 pub mod chat;
 pub mod coords;
+pub mod debug_view;
 pub mod diagnostics;
 pub mod diff;
 pub mod disk_base;

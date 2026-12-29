@@ -41,17 +41,6 @@ fn breakpoints() -> Vec<FileBreakpoints> {
     }]
 }
 
-impl Adapter {
-    /// Receives `command`, answers it, and returns its arguments.
-    async fn answer(&mut self, command: &str, body: Value) -> Value {
-        let mut request = self.receive().await;
-        assert_eq!(request["command"], command);
-        self.send(success(request["seq"].as_i64().unwrap(), &body))
-            .await;
-        request["arguments"].take()
-    }
-}
-
 /// A session after its start, without breakpoints.
 async fn started() -> (Session, SessionEvents, Adapter) {
     let (reader, writer, mut adapter) = pipes();
@@ -81,7 +70,8 @@ async fn breakpoints_are_set_before_the_program_runs() {
             request["arguments"],
             json!({
                 "program": "/build/app", "args": ["--fast"], "env": {"RUST_LOG": "debug"},
-                "cwd": "/project/data", "relativePathBase": "/project", "terminal": "console"
+                "cwd": "/project/data", "relativePathBase": "/project", "terminal": "console",
+                "sourceLanguages": ["rust"]
             })
         );
         adapter.event("output", json!({"output": "early"})).await;
