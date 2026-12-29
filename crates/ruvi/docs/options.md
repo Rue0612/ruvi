@@ -62,7 +62,7 @@ Every key, with its type, default and use. Keys in a `[table]` are written `tabl
 - `tab_preview_hold` — Integer, `2000`. Milliseconds the typed word stays before it is erased
 - `windows.open` — String, `"tab"`. Where new windows open. `"tab"` is the only value: the terminal never splits the screen (`:help window-placement`)
 - `windows.help` — String, follows `windows.open`. The same for `:help`
-- `windows.lists` — String, follows `windows.open`. The same for quickfix, location and LSP lists
+- `windows.lists` — String, `"panel"`. Quickfix, location and LSP lists open in a panel under the code, or in a tab with `"tab"` (`:help window-placement`)
 - `windows.split` — String, follows `windows.open`. The same for `:split`, `:vsplit`, `<C-w>s`, `<C-w>v` and plugins, which go to the file's tab
 - `windows.diff` — String, `"split"`. `:diffsplit` shows both files side by side; `"tab"` puts the second one in a tab
 

@@ -59,6 +59,7 @@ impl ModalEngine {
         &mut self,
         editor: &mut EditorState,
     ) -> Result<DispatchOutcome, ModalError> {
+        editor.close_panels_left_alone();
         if !is_last_window(editor) {
             return self.close_or_ask(ExCommand::Quit, editor, EditorState::close_active_window);
         }
@@ -78,6 +79,7 @@ impl ModalEngine {
         &mut self,
         editor: &mut EditorState,
     ) -> Result<DispatchOutcome, ModalError> {
+        editor.close_panels_left_alone();
         if is_last_window(editor) {
             return Ok(DispatchOutcome::Quit);
         }

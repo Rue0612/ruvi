@@ -6,6 +6,7 @@ mod cursor_float;
 mod diagnostic_draw;
 mod gutter;
 mod inlay_draw;
+mod list_draw;
 pub(crate) mod message;
 mod pane;
 mod pane_ranges;
@@ -182,10 +183,12 @@ pub fn render_snapshot_with_panel(
             encoding_lossy: snapshot.encoding_lossy,
             file_name: snapshot.file_name.as_deref(),
             view: snapshot.view,
+            list: win0.and_then(|w| w.list.as_deref()),
             active: true,
             diff_highlights: win0.map(|w| w.diff_highlights.as_ref()),
             diff_inline: win0.map(|w| &w.diff_inline),
             between: win0.map_or(Between::NONE, Between::of),
+            statusline_below: None,
             search_highlights: win0.map(|w| &w.search_highlights),
             search_match_count: win0.and_then(|w| w.search_match_count),
             yank_highlights: win0.map(|w| &w.yank_highlights),
@@ -233,10 +236,12 @@ pub fn render_snapshot_with_panel(
                 encoding_lossy: snapshot.encoding_lossy,
                 file_name: snapshot.file_name.as_deref(),
                 view: snapshot.view,
+                list: None,
                 active: true,
                 diff_highlights: None,
                 diff_inline: None,
                 between: Between::NONE,
+                statusline_below: None,
                 search_highlights: None,
                 search_match_count: None,
                 yank_highlights: None,
@@ -272,10 +277,12 @@ pub fn render_snapshot_with_panel(
                     encoding_lossy: win.encoding_lossy,
                     file_name: win.file_name.as_deref(),
                     view: win.view,
+                    list: win.list.as_deref(),
                     active: win.active,
                     diff_highlights: Some(&win.diff_highlights),
                     diff_inline: Some(&win.diff_inline),
                     between: Between::of(win),
+                    statusline_below: win.statusline_below,
                     search_highlights: Some(&win.search_highlights),
                     search_match_count: win.search_match_count,
                     yank_highlights: Some(&win.yank_highlights),
@@ -419,6 +426,9 @@ pub fn render_snapshot_with_panel(
 }
 
 struct PaneView<'a> {
+    list: Option<&'a ruvi_core::list_panel::ListPanel>,
+    /// Where its statusline is when that is not the pane's last row.
+    statusline_below: Option<u16>,
     rect: Rect,
     rope: &'a ropey::Rope,
     display_map: &'a DisplayMap,

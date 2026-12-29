@@ -32,6 +32,8 @@ pub mod inlay;
 mod inlay_tests;
 pub mod io;
 pub mod layout;
+mod layout_neighbor;
+pub mod list_panel;
 pub mod list_scroll;
 pub mod message_pager;
 pub(crate) mod no_links;

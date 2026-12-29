@@ -713,11 +713,7 @@ fn viewports_need_sync(editor: &EditorState, term_cols: u16, term_rows: u16) -> 
         };
         let gutter = gutter_width(buf.len_lines(), &win.options);
         let text_cols = wr.rect.width.saturating_sub(gutter).max(1);
-        let text_rows = if wr.rect.height >= 2 {
-            wr.rect.height - 1
-        } else {
-            1
-        };
+        let text_rows = win.text_rows(wr.rect.height);
         if win.viewport() != (text_cols, text_rows) {
             return true;
         }

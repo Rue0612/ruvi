@@ -114,7 +114,11 @@ Theme key: `more_msg_fg`.
 
 ## Lists
 
+A quickfix or location list is a panel under the code (`:help window-placement`).
+
+- `j` / `k` — Move down and up the entries
 - `<CR>` — Go to the entry under the cursor
+- `<Esc>` — Close the list
 
 ## Key hints
 

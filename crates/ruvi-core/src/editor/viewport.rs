@@ -101,13 +101,16 @@ pub(super) fn ensure_cursor_visible_in_window(win: &mut WindowState, buf: &Buffe
     let view_rows = usize::from(win.viewport.1).max(1);
     let scrolloff = usize::from(win.options.scrolloff).min(view_rows.saturating_sub(1) / 2);
 
+    // As in Neovim, `scrolloff` asks for no rows below the last line.
+    let below = scrolloff.min(total_vrows.saturating_sub(vis.row.0 + 1));
+
     let mut top = win.top_visual_row.0.min(total_vrows.saturating_sub(1));
     if vis.row.0 < top + scrolloff {
         top = vis.row.0.saturating_sub(scrolloff);
-    } else if vis.row.0 >= top + view_rows - scrolloff {
-        top = (vis.row.0 + scrolloff + 1).saturating_sub(view_rows);
+    } else if vis.row.0 >= top + view_rows - below {
+        top = (vis.row.0 + below + 1).saturating_sub(view_rows);
     }
-    while top < vis.row.0 && screen_rows(win, top, vis.row.0) + scrolloff > view_rows {
+    while top < vis.row.0 && screen_rows(win, top, vis.row.0) + below > view_rows {
         top += 1;
     }
     win.top_visual_row = VisualRow(top.min(total_vrows.saturating_sub(1)));

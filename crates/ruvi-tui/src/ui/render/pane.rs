@@ -8,6 +8,7 @@ pub(super) use super::diagnostic_draw::diagnostic_fg;
 use super::diagnostic_draw::{DiagnosticLayout, render_diagnostics};
 use super::gutter::{RightColumn, draw_right_column, git_line_bg, gutter_bg, number_fg, row_signs};
 use super::inlay_draw::RowHints;
+use super::list_draw::render_list;
 use super::pane_ranges::RowHighlightCache;
 use super::virtual_rows::{RowCols, render_diff_filler_row, render_virtual_line};
 use super::*;
@@ -296,8 +297,13 @@ pub(super) fn render_pane(
 
     let pane_width = col_end - col_start;
     let pane_height = row_end - row_start;
-    let has_statusline = pane.rect.height >= 2 && pane_height >= 2;
-    let text_rows = if has_statusline {
+    if let Some(list) = pane.list {
+        return render_list(pane, list, (pane_width, pane_height), grid, theme);
+    }
+    let own_statusline =
+        pane.statusline_below.is_none() && pane.rect.height >= 2 && pane_height >= 2;
+    let has_statusline = own_statusline || pane.statusline_below.is_some();
+    let text_rows = if own_statusline {
         pane_height - 1
     } else {
         pane_height
@@ -1013,18 +1019,27 @@ pub(super) fn render_pane(
     }
 
     if has_statusline {
-        let status_row = row_start + pane_height - 1;
-        let pending = if pane.active {
+        let status_row = pane.statusline_below.unwrap_or(row_start + pane_height - 1);
+        // Under a panel it is the screen's statusline, whatever has the focus.
+        let shown_active = pane.active || pane.statusline_below.is_some();
+        let pending = if shown_active {
             snapshot.statusline.pending
         } else {
             0
         };
         // Beside a panel, a single window's statusline still spans the screen.
-        let alone = snapshot.side_panel && snapshot.windows.len() == 1;
+        let alone =
+            snapshot.side_panel && (snapshot.windows.len() == 1 || pane.statusline_below.is_some());
         let col_start = if alone { 0 } else { col_start };
         let span = (col_start, col_end);
         let col_end = draw_pending_badge(pending, grid, status_row, span, theme);
-        render_statusline(pane, snapshot, grid, status_row, col_start, col_end, theme);
+        let footer = PaneView {
+            active: shown_active,
+            ..*pane
+        };
+        render_statusline(
+            &footer, snapshot, grid, status_row, col_start, col_end, theme,
+        );
     }
 
     if pane.active
