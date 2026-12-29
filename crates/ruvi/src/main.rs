@@ -601,12 +601,6 @@ fn event_loop(
                                 needs_redraw |= prompt != PromptOutcome::NoPrompt;
                                 if prompt == PromptOutcome::Took {
                                     // The prompt under a long message took the key.
-                                } else if let Some(redraw) = services
-                                    .lsp
-                                    .as_mut()
-                                    .and_then(|lsp| lsp.menu_key(editor, kp))
-                                {
-                                    needs_redraw |= redraw;
                                 } else if asked {
                                     // The dialog blocks the editor: it takes every key.
                                     if let Some(input) = answer {
@@ -614,6 +608,12 @@ fn event_loop(
                                             input, editor, modal, config, services,
                                         );
                                     }
+                                } else if let Some(redraw) = services
+                                    .lsp
+                                    .as_mut()
+                                    .and_then(|lsp| lsp.menu_key(editor, kp))
+                                {
+                                    needs_redraw |= redraw;
                                 } else if let Some(redraw) =
                                     app::plugin_ui::key(kp, editor, modal, services)
                                 {

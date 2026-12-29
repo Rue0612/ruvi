@@ -72,7 +72,7 @@ Every key, with its type, default and use. Keys in a `[table]` are written `tabl
 - `smartcase` — Bool, `true`. An uppercase letter makes the search case-sensitive
 - `hlsearch` — Bool, `true`. Highlight all matches
 - `wrapscan` — Bool, `true`. Search wraps around the file
-- `inccommand` — String, `"split"`. Preview `:s` in a split; `"nosplit"` turns the preview off
+- `inccommand` — String, `"split"`. Preview `:s` in a split and highlight what it replaces; `"nosplit"` turns the preview off
 - `yank_highlight` — Integer ms, `150`. Flash yanked text; `0` turns it off
 - `autopairs` — Bool, `true`. Close brackets and quotes (`:help autopairs`)
 - `guess_indent` — Bool, `true`. Detect the indent when a file opens
@@ -128,7 +128,7 @@ How Ruvi runs plugins (`:help plugin-api`). Times are in milliseconds, view size
 - `plugin_host.startup_timeout_ms` — Integer, `10000`. Time to answer `initialize`
 - `plugin_host.shutdown_timeout_ms` — Integer, `2000`. Time to exit before it is killed
 - `plugin_host.request_timeout_ms` — Integer, `30000`. Time to finish a command or answer a call
-- `plugin_host.long_request_timeout_ms` — Integer, `600000`. The same for `packages/run`, which waits for you
+- `plugin_host.long_request_timeout_ms` — Integer, `600000`. The same for `ui/confirm`, `browser/open` and `packages/run`, which wait for you
 - `plugin_host.max_message_len` — Integer, `8388608`. Largest message in bytes; a bigger one ends the connection
 - `plugin_host.view_float_width` — Integer, `60`. Width of a float that doesn't set its own
 - `plugin_host.view_float_height` — Integer, `70`. Its height
