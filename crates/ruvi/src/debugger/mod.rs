@@ -18,7 +18,7 @@ use ruvi_core::visible_text::visible_text;
 use ruvi_modal::keymap_spec::DefaultBinding;
 use ruvi_modal::{KeyScope, KeymapRegistry, ModalEngine, Mode};
 use ruvi_protocols::dap::worker::Order;
-use ruvi_tui::ui::{CellGrid, MouseEvent};
+use ruvi_tui::ui::{CellGrid, MouseButton, MouseEvent, MouseKind};
 
 use self::screen::DebugScreen;
 use crate::app::actions::apply_host_requests;
@@ -108,6 +108,36 @@ fn key_of(id: &str, registry: &KeymapRegistry) -> Option<String> {
     crate::external_plugins::keys_in(registry, &scope, KEYS, &[id]).pop()
 }
 
+/// An action of the menu of a line.
+pub(crate) struct Offered {
+    pub(crate) label: &'static str,
+    /// Its key, empty when the user took it away.
+    pub(crate) key: String,
+    pub(crate) command: &'static str,
+}
+
+/// What a right click on the number or the signs of the cursor's line offers.
+pub(crate) fn line_menu(editor: &EditorState, registry: &KeymapRegistry) -> Vec<Offered> {
+    let toggle = if editor.breakpoint_at_cursor().is_some() {
+        "Remove the breakpoint"
+    } else {
+        "Add a breakpoint"
+    };
+    let mut offered = vec![
+        (toggle, TOGGLE_BREAKPOINT),
+        ("Condition or message", EDIT_BREAKPOINT),
+    ];
+    if editor.debug_view().is_some_and(|view| view.stop.is_some()) {
+        offered.push(("Run to this line", RUN_TO_CURSOR));
+    }
+    let offered = offered.into_iter().map(|(label, command)| Offered {
+        label,
+        key: key_of(command, registry).unwrap_or_default(),
+        command,
+    });
+    offered.collect()
+}
+
 /// Runs command `id`.
 pub(crate) fn run_command(
     id: &str,
@@ -163,6 +193,24 @@ fn show(editor: &mut EditorState, registry: &KeymapRegistry, plugins: &mut Plugi
     editor.set_debug_view(view)
 }
 
+/// The command whose hint is under a click, in the row of the messages.
+fn hint_at(
+    mouse: MouseEvent,
+    editor: &EditorState,
+    modal: &ModalEngine,
+    (_, rows): (u16, u16),
+) -> Option<&'static str> {
+    let click = mouse.kind == MouseKind::Down(MouseButton::Left);
+    let free = modal.mode() == Mode::Normal
+        && modal.status_message().is_none()
+        && modal.pending_keys().is_empty();
+    if !click || !free || mouse.row + 1 != rows {
+        return None;
+    }
+    let hints = &editor.debug_view()?.hints;
+    view::hint_at(hints, mouse.column.into(), modal.registry())
+}
+
 /// Gives a click over the panel or the output to the debugger. Returns
 /// whether it took it.
 pub(crate) fn mouse(
@@ -173,6 +221,10 @@ pub(crate) fn mouse(
     grid: &mut CellGrid,
     services: &mut RuntimeServices,
 ) -> bool {
+    if let Some(id) = hint_at(mouse, editor, modal, (grid.width(), grid.height())) {
+        run_command(id, editor, modal, &mut services.plugins);
+        return true;
+    }
     // A window over the panel takes the mouse.
     let free = matches!(services.plugins.focused(), None | Some(screen::PLUGIN_NAME));
     if editor.debug_view().is_none() || !free {

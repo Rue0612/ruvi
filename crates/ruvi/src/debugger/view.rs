@@ -19,6 +19,19 @@ const SEPARATOR: &str = " · ";
 /// How far over the stop a function's first line is looked for.
 const FUNCTION_ROWS: usize = 2000;
 
+/// A command and its name in the hints.
+type Hint = (&'static str, &'static str);
+const HIDE: Hint = (TOGGLE_PANEL, "hide panel");
+const SHOW: Hint = (TOGGLE_PANEL, "show panel");
+const STOPPED: [Hint; 4] = [
+    (CONTINUE, "go on"),
+    (STEP_OVER, "over"),
+    (STEP_INTO, "into"),
+    (STEP_OUT, "out"),
+];
+const RUNNING: [Hint; 2] = [(PAUSE, "pause"), (STOP, "stop")];
+const ENDED: [Hint; 1] = [(CONTINUE, "run again")];
+
 /// How the key of `action` shows: `F5` for `<F5>`.
 fn key(action: &str, registry: &KeymapRegistry) -> Option<String> {
     let key = key_of(action, registry)?;
@@ -29,21 +42,23 @@ fn key(action: &str, registry: &KeymapRegistry) -> Option<String> {
     }
 }
 
-/// The keys of `actions`, as the user set them.
-fn hints(actions: &[(&str, &str)], registry: &KeymapRegistry) -> String {
-    let hint = |&(action, name): &(&str, &str)| {
-        let key = key(action, registry)?;
-        Some(format!("{key} {name}"))
-    };
-    let mut hints: Vec<String> = actions.iter().filter_map(hint).collect();
-    // What comes before the last letter opens the list of the other keys.
-    if let Some(mut more) = key(TOGGLE_BREAKPOINT, registry)
-        && more.pop().is_some_and(char::is_alphabetic)
-        && !more.is_empty()
-    {
-        hints.push(format!("{more} more"));
-    }
-    hints.join(SEPARATOR)
+fn hint((action, name): Hint, registry: &KeymapRegistry) -> Option<String> {
+    Some(format!("{} {name}", key(action, registry)?))
+}
+
+/// The command whose hint is at column `col` of `hints`.
+pub(super) fn hint_at(hints: &str, col: usize, registry: &KeymapRegistry) -> Option<&'static str> {
+    let mut start = 0;
+    let shown = hints.split(SEPARATOR).find(|shown| {
+        let end = start + shown.chars().count();
+        let inside = (start..end).contains(&col);
+        start = end + SEPARATOR.chars().count();
+        inside
+    })?;
+    let hide = [HIDE, SHOW];
+    let mut all = STOPPED.iter().chain(&RUNNING).chain(&ENDED).chain(&hide);
+    let found = all.find(|&&known| hint(known, registry).as_deref() == Some(shown));
+    found.map(|&(action, _)| action)
 }
 
 /// The values next to the code of the current call.
@@ -74,30 +89,26 @@ fn values(stopped: &Stopped, function: &str, rope: &Rope, row: usize) -> BTreeMa
 }
 
 impl Run {
-    /// The keys that make sense now.
+    /// The keys that make sense now, as the user set them.
     fn hints(&self, registry: &KeymapRegistry) -> String {
-        let hide = (
-            TOGGLE_PANEL,
-            if self.shown == Some(true) {
-                "hide panel"
-            } else {
-                "show panel"
-            },
-        );
-        let actions: &[(&str, &str)] = if self.stopped.is_some() {
-            &[
-                (CONTINUE, "go on"),
-                (STEP_OVER, "over"),
-                (STEP_INTO, "into"),
-                (STEP_OUT, "out"),
-                hide,
-            ]
+        let actions: &[Hint] = if self.stopped.is_some() {
+            &STOPPED
         } else if self.is_on() {
-            &[(PAUSE, "pause"), (STOP, "stop"), hide]
+            &RUNNING
         } else {
-            &[(CONTINUE, "run again"), hide]
+            &ENDED
         };
-        hints(actions, registry)
+        let hide = if self.shown == Some(true) { HIDE } else { SHOW };
+        let actions = actions.iter().copied().chain([hide]);
+        let mut hints: Vec<String> = actions.filter_map(|known| hint(known, registry)).collect();
+        // What comes before the last letter opens the list of the other keys.
+        if let Some(mut more) = key(TOGGLE_BREAKPOINT, registry)
+            && more.pop().is_some_and(char::is_alphabetic)
+            && !more.is_empty()
+        {
+            hints.push(format!("{more} more"));
+        }
+        hints.join(SEPARATOR)
     }
 
     /// The screen, and what each line of its panel does. `None` before the

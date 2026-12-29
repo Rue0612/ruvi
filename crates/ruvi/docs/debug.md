@@ -25,7 +25,7 @@ While the program is stopped, `▶` marks the line that runs next, and the value
 - `<F7>` — Show or hide the panel and the output (`debug.toggle_panel`)
 - `<leader>df` — Go to the panel (`debug.focus_panel`)
 
-In the panel, `j` and `k` move, `<CR>` opens what is selected and `<Esc>` goes back to the code. `l` and `h` open and close a variable. A click and the wheel work too.
+In the panel, `j` and `k` move, `<CR>` opens what is selected and `<Esc>` goes back to the code. `l` and `h` open and close a variable. A click and the wheel work too, and a click on a key in the last line (`F2 over`) does the same as the key.
 
 - **Variables** — Those of the selected call. `▸` has parts inside
 - **Stack** — The calls, the innermost first. `<CR>` on one shows its line and its variables
@@ -46,7 +46,7 @@ A breakpoint is a line where the debugger stops the program. Its sign is left of
 - `<leader>db` — Put a breakpoint on this line, or take it away (`debug.toggle_breakpoint`)
 - `<leader>dB` — Say when it stops, or what it prints (`debug.edit_breakpoint`)
 
-A click where the sign goes, or on the line's number, does the same as `<leader>db`.
+A click where the sign goes, or on the line's number, does the same as `<leader>db`. A right click there also offers the condition or message and, while the program is stopped, to run to that line.
 
 The signs: `●` stops every time, `◆` stops when a condition is met, `◇` prints a message and goes on.
 

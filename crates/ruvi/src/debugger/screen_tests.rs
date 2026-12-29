@@ -352,3 +352,34 @@ fn running_to_the_cursor_is_a_breakpoint_until_the_next_stop() {
     rig.stop();
     assert_eq!(line(&mut rig), [1]);
 }
+
+#[test]
+fn a_click_on_a_hint_runs_it() {
+    let rig = Rig::stopped();
+    let hints = &rig.editor.debug_view().unwrap().hints;
+    let at = |col| super::super::view::hint_at(hints, col, &rig.registry);
+    assert_eq!(at(0), Some(CONTINUE));
+    let over = hints.split("F2").next().unwrap().chars().count();
+    assert_eq!(at(over), Some(STEP_OVER));
+    assert_eq!(at(over - 1), None, "between two hints");
+    assert_eq!(at(hints.chars().count()), None);
+}
+
+#[test]
+fn a_line_offers_what_it_can_do() {
+    let mut rig = Rig::new();
+    let menu = |rig: &Rig| {
+        let offered = super::super::line_menu(&rig.editor, &rig.registry);
+        assert!(offered.iter().all(|offered| !offered.key.is_empty()));
+        offered.into_iter().map(|o| o.label).collect::<Vec<_>>()
+    };
+    assert_eq!(menu(&rig), ["Add a breakpoint", "Condition or message"]);
+    rig.stop();
+    rig.editor.toggle_breakpoint();
+    let stopped = [
+        "Remove the breakpoint",
+        "Condition or message",
+        "Run to this line",
+    ];
+    assert_eq!(menu(&rig), stopped);
+}
