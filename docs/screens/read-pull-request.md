@@ -1,6 +1,6 @@
 # Reading a pull request
 
-`:pullrequest {number} [base]` shows a pull request from GitHub on the map of a [review](review.md). This page says only what is different there. Keys and limits: `:help read-pull-request`. Pictures: default theme, 100×28 cells, with real pull requests.
+`:pullrequest {number} [base]`, or a card of the [list](list-pull-requests.md), shows a pull request from GitHub on the map of a [review](review.md). This page says only what is different there. Keys and limits: `:help read-pull-request`. Pictures: default theme, 100×28 cells, with real pull requests.
 
 ## What it is for
 
@@ -14,7 +14,7 @@ A message says that Ruvi is asking GitHub, and you go on working. If you moved t
 
 ### 2. Map
 
-The first box has the subject of the first commit, how much changes and the base. A base that is not the default branch is in the color of a warning, and a sentence says so. Then come the folders, and a box for each file: new, changed or removed, with its lines. Ruvi makes this map, with nothing from the author but the names.
+The first box has the title of the pull request when it was opened from the [list](list-pull-requests.md), or the subject of its first commit, then how much changes and the base. A base that is not the default branch is in the color of a warning, and a sentence says so. Then come the folders, and a box for each file: new, changed or removed, with its lines. Ruvi makes this map, with nothing from the author but the names.
 
 ![Map by folder](https://raw.githubusercontent.com/Rue0612/ruvi-media/54a5aeb121fe43410e40b83cc752fe0c3a62a462/ruvi/read-pull-request/1-map.png)
 
@@ -82,6 +82,5 @@ Those of a review. On the boxes:
 
 ## Not built yet
 
-- The list of open pull requests, with title and text (`T6.6`).
 - Explanations along the path of the code (`T6.7`).
 - Sending the notes as a comment (`T6.9`).
