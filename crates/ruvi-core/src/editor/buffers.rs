@@ -144,7 +144,19 @@ impl EditorState {
 
     /// Saves the active buffer atomically to `path` (or its bound path if `None`).
     pub fn save_active(&mut self, path: Option<&Path>, force: bool) -> Result<PathBuf, IoError> {
-        let bid = self.active_buffer_id();
+        self.save_buffer(self.active_buffer_id(), path, force)
+    }
+
+    /// Saves buffer `bid` atomically to `path` (or its bound path if `None`).
+    ///
+    /// # Errors
+    /// Why it was not saved; nothing changed then.
+    pub fn save_buffer(
+        &mut self,
+        bid: BufferId,
+        path: Option<&Path>,
+        force: bool,
+    ) -> Result<PathBuf, IoError> {
         if self.unsaved.scratch.contains(&bid) {
             return Err(IoError::Io(std::io::Error::other(
                 "E382: Cannot write, this is a scratch buffer",
@@ -156,11 +168,13 @@ impl EditorState {
         if let Some(path) = path.filter(|path| self.open_elsewhere(bid, path)) {
             return Err(IoError::OpenElsewhere(path.to_path_buf()));
         }
-        let buf = self
-            .buffers
-            .get_mut(&bid)
-            .expect("active buffer must exist");
-        io::save_file(buf, path, force)
+        let buf = self.buffers.get_mut(&bid).ok_or(IoError::NoFileName)?;
+        let (path, edits) = io::save_and_complete(buf, path, force)?;
+        if !edits.is_empty() {
+            self.sync_windows_for_buffer(bid, BufferEdits::Incremental(&edits));
+            self.invalidate_diff_cache_for_buffer(bid);
+        }
+        Ok(path)
     }
 
     /// Whether `path` is the file of a buffer other than `bid`, and not also

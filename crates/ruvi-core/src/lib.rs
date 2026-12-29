@@ -32,6 +32,7 @@ pub mod inlay;
 #[cfg(test)]
 mod inlay_tests;
 pub mod io;
+mod last_break;
 pub mod layout;
 pub mod list_scroll;
 pub mod message_pager;

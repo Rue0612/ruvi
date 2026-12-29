@@ -103,7 +103,8 @@ pub struct BufferOptions {
     pub tab_width: Option<u8>,
     /// Strip trailing whitespace before saving (`false`).
     pub trim_trailing_whitespace: bool,
-    /// Ensure a final newline on save (`false`).
+    /// End the last line with a line break on save (`false` here; `fixendofline`
+    /// in config.toml sets it for each new buffer).
     pub insert_final_newline: bool,
 }
 
@@ -1058,7 +1059,7 @@ impl Buffer {
 
         if can_coalesce && let Some(top) = self.undo_stack.last_mut() {
             top.inverses.push(inverse);
-            top.cursor_after = tx.cursor_after;
+            top.cursor_after = tx.cursor_after.or(top.cursor_after);
             top.state_after = state_after;
         } else {
             self.undo_stack.push(UndoEntry {
