@@ -48,8 +48,5 @@ pub use render::{
     gutter_width, render_snapshot_to_grid, render_snapshot_with_panel, viewport_text_size,
 };
 pub use sanitize::{is_unsafe_control, sanitize_char, sanitize_grapheme, sanitize_text};
-pub use selection::{
-    SELECTION_GLYPH, SELECTION_MARKER, SELECTION_MARKER_WIDTH, SELECTION_PADDING,
-    draw_selection_marker,
-};
+pub use selection::SELECTION_GLYPH;
 pub use tabline::{tabline_hit_test, tabline_tab_close_hit};

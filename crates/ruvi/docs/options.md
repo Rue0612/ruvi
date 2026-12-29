@@ -137,7 +137,7 @@ How Ruvi runs plugins (`:help plugin-api`). Times are in milliseconds, view size
 - `plugin_host.long_request_timeout_ms` — Integer, `600000`. The same for `ui/confirm`, `browser/open` and `packages/run`, which wait for you
 - `plugin_host.max_message_len` — Integer, `8388608`. Largest message in bytes; a bigger one ends the connection
 - `plugin_host.view_float_width` — Integer, `60`. Width of a float that doesn't set its own
-- `plugin_host.view_float_height` — Integer, `70`. Its height
+- `plugin_host.view_float_height` — Integer, `70`. The most it takes in height; a float is only as tall as its lines need
 - `plugin_host.view_panel_width` — Integer, `40`. Width of a right panel
 - `plugin_host.view_panel_height` — Integer, `40`. Height of a bottom panel
 

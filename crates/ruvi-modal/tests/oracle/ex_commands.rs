@@ -124,6 +124,11 @@ fn oracle_global() {
 }
 
 #[test]
+fn oracle_programs() {
+    check(include_str!("ex_cases/programs.txt"));
+}
+
+#[test]
 fn oracle_closed_folds() {
     let text = "one\n  two\nthree\n\tfour\nfive";
     let folds = &[(1, 2)];

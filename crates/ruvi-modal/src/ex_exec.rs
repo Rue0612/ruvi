@@ -342,7 +342,8 @@ impl ModalEngine {
             | ExCommand::LspInfo
             | ExCommand::LspRestart(_)
             | ExCommand::Plugins
-            | ExCommand::PluginRestart(_)) => Ok(DispatchOutcome::Custom(
+            | ExCommand::PluginRestart(_)
+            | ExCommand::WorkingDir(_)) => Ok(DispatchOutcome::Custom(
                 ex::lifecycle_command_id(&cmd).unwrap_or_else(|| CommandId::new("")),
             )),
             ExCommand::WriteQuitAll => {
@@ -369,9 +370,10 @@ impl ModalEngine {
                         let marker = if bid == active_id { "%a" } else { "  " };
                         let dirty = if buf.is_dirty() { "+" } else { " " };
                         let ro = if buf.readonly() { "RO" } else { "  " };
-                        let name = buf
-                            .path()
-                            .map_or_else(|| "[No Name]".to_owned(), |p| p.display().to_string());
+                        let name = buf.path().map_or_else(
+                            || "[No Name]".to_owned(),
+                            |p| ruvi_core::project::shown_from_cwd(p).display().to_string(),
+                        );
                         entries.push(format!("{} {marker}{dirty}{ro} \"{name}\"", bid.0));
                     }
                 }
@@ -395,7 +397,10 @@ impl ModalEngine {
             ExCommand::Messages(false) => Ok(DispatchOutcome::OpenMessages),
             ExCommand::Packages => Ok(DispatchOutcome::Custom(CommandId::new("packages.open"))),
             ExCommand::Lines(command) => self.run_line_command(*command, editor),
-            ExCommand::Sequence { first, rest } => self.run_sequence(*first, rest, editor),
+            ExCommand::Program(program) => self.run_program(*program, editor),
+            ExCommand::Sequence { first, rest, typed } => {
+                self.run_sequence(*first, rest, typed, editor)
+            }
             ExCommand::SetOption(op) => {
                 self.apply_set_option(op, editor);
                 Ok(DispatchOutcome::Continue)
