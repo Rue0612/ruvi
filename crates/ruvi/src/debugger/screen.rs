@@ -62,6 +62,10 @@ pub(crate) struct DebugScreen {
     pub(super) hover: Hover,
     /// Whether that window has to be drawn again.
     pub(super) value_changed: bool,
+    /// The command that waits for the answer about the saved breakpoints.
+    pub(super) after_saved: Option<String>,
+    /// Whether that was asked: once is enough.
+    asked_saved: bool,
     /// The expression being typed.
     expression: Option<TextInput>,
 }
@@ -90,6 +94,8 @@ impl DebugScreen {
             value: None,
             hover: Hover::default(),
             value_changed: false,
+            after_saved: None,
+            asked_saved: false,
             expression: None,
         }
     }
@@ -97,6 +103,12 @@ impl DebugScreen {
     /// Runs the command `id`.
     pub(super) fn command(&mut self, id: &str, editor: &EditorState) {
         self.close_value();
+        let starts = matches!(id, CONTINUE | CHOOSE) && !self.run.is_on();
+        if starts && !self.asked_saved && editor.has_waiting_breakpoints() {
+            self.asked_saved = true;
+            self.after_saved = Some(id.to_owned());
+            return;
+        }
         match id {
             CONTINUE => self.run.go(editor),
             CHOOSE => self.run.ask(editor),

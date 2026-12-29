@@ -74,6 +74,7 @@ fn enter_saves_what_was_typed_in_each_field() {
         condition: Some("b == 3".to_owned()),
         hits: Some(">= 5".to_owned()),
         message: Some("b={b}".to_owned()),
+        waiting: false,
     };
     assert_eq!(saved(&requests), &expected);
     assert!(!rig.host.has_focus());

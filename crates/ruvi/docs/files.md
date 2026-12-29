@@ -123,6 +123,7 @@ keep_days = 90
 | `[history.marks]` | Marks `A`-`Z` and `0`-`9` |
 | `[history.cursors]` | Where the cursor was in each file |
 | `[history.undo]` | Undo history of each file, which holds text of the file. Used only if the file on disk hasn't changed since |
+| `[history.breakpoints]` | Breakpoints of each project (`:help breakpoints`). Its days count from the last time Ruvi closed in that project |
 
 Within one session they all work whether on or off. What is off is not written, and what was saved before is erased: at once in a running Ruvi, otherwise the next time it starts. What expired is erased when Ruvi starts or quits. While `config.toml` cannot be understood, nothing saved is read, written or erased.
 

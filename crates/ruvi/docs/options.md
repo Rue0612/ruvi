@@ -12,8 +12,8 @@ Every key, with its type, default and use. Keys in a `[table]` are written `tabl
 - `mouse` — Bool, `true`. Click and scroll with the mouse
 - `showmode` — Bool, `false`. No effect; the statusline always shows the mode
 - `clipboard` — String, `"unnamedplus"`. Share yanks with the system clipboard; any other value doesn't
-- `history.commands.enabled`, `history.search.enabled`, `history.files.enabled`, `history.marks.enabled`, `history.cursors.enabled`, `history.undo.enabled` — Bool, `false`. Remember that history between sessions (`:help persistence`)
-- `history.commands.keep_days`, `history.search.keep_days`, `history.files.keep_days`, `history.marks.keep_days`, `history.cursors.keep_days`, `history.undo.keep_days` — Integer, `30`. Days an entry stays after its last use
+- `history.commands.enabled`, `history.search.enabled`, `history.files.enabled`, `history.marks.enabled`, `history.cursors.enabled`, `history.undo.enabled`, `history.breakpoints.enabled` — Bool, `false`. Remember that history between sessions (`:help persistence`)
+- `history.commands.keep_days`, `history.search.keep_days`, `history.files.keep_days`, `history.marks.keep_days`, `history.cursors.keep_days`, `history.undo.keep_days`, `history.breakpoints.keep_days` — Integer, `30`. Days an entry stays after its last use
 - `swapfile` — Bool, `true`. Keep a copy of unsaved changes, to recover them after a crash (`:help recovery`)
 - `confirm` — Bool, `true`. Ask what to do when quitting, or `:e` with no file, would lose unsaved changes; `false` makes them fail (`E37`). Closing one file always asks (`:help confirm`)
 - `autoread` — Bool, `true`. Reload files changed on disk when they have no unsaved changes

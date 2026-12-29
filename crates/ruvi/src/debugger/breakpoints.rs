@@ -22,7 +22,8 @@ fn line_of(row: usize) -> u32 {
 /// `breakpoints` as the debugger takes them, by the real path of the file.
 pub(super) fn by_file(breakpoints: &[PlacedBreakpoint<'_>]) -> SentBreakpoints {
     let mut files: SentBreakpoints = BTreeMap::new();
-    for placed in breakpoints {
+    // One that waits for the user's yes never reaches the debugger.
+    for placed in breakpoints.iter().filter(|p| !p.breakpoint.waiting) {
         let point = placed.breakpoint.clone();
         let file = files.entry(real_path(placed.path)).or_default();
         file.push(SourceBreakpoint {

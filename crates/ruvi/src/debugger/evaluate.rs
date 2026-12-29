@@ -101,5 +101,5 @@ pub(super) fn ask(
     let dialog = dialog(question, stopped);
     services
         .dialog
-        .open_host_question(editor, crate::app::dialog::DialogOwner::Expression, dialog)
+        .open_host_question(editor, crate::app::dialog::DialogOwner::Debugger, dialog)
 }
