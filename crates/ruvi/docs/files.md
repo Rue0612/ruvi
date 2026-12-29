@@ -15,7 +15,7 @@ A file that differs from the last commit has a mark at the right, and its name t
 - `c` / `x` / `p` — Copy / cut / paste
 - `y` — Copy the full path
 - `H` — Show or hide dotfiles
-- `/` — Show the filter field and filter as you type (`<C-n>` / `<C-p>` move, `<CR>` keeps it, `<Esc>` clears it). It searches the folders that are open
+- `/` — Show the filter field and filter as you type (`<C-n>` / `<C-p>` move, `<CR>` keeps it, `<Esc>` clears it). It also finds files in closed folders, and shows them open, up to 500 matches. Ignored files are found only in folders that are open
 - `R` — Refresh
 - `\` / `q` — Close
 - `<Esc>` — Clear the filter or the message; close when there is neither

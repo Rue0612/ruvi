@@ -16,9 +16,9 @@ A box over the dimmed editor, titled with the folder's name. Folders come first.
 
 ### 2. Filtering
 
-The field appears after `/` and is gone once it is cleared. It says how many entries were found, out of the ones shown before. The found letters are colored. Only open folders are searched.
+The field appears after `/` and is gone once it is cleared. It says how many entries were found, out of the project's files. The found letters are colored. It also finds what is in closed folders and shows them open; ignored files are found only in open ones.
 
-![Filtering](https://raw.githubusercontent.com/Rue0612/ruvi-media/a3443a08bc9164e4bb8ca35748a69671a5dcf397/ruvi/file-tree-box-2/filter.png)
+![Filtering](https://raw.githubusercontent.com/Rue0612/ruvi-media/9d68cebd60eaa7776ec5c339ecfffddea29b210f/ruvi/file-tree-box-3/filter.png)
 
 ### 3. Writing a name
 

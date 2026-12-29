@@ -151,6 +151,10 @@ pub(crate) fn externals_tick(
         .plugins
         .get_mut::<crate::features::picker::Picker>()
         .is_some_and(crate::features::picker::Picker::poll);
+    redraw |= services
+        .plugins
+        .get_mut::<FileTree>()
+        .is_some_and(FileTree::poll);
     // Files changed in the background, by a rename or a plugin.
     redraw |= editor.show_hidden_changes();
     // The next letter of the preview tab's word, when it is due.
@@ -340,6 +344,7 @@ pub(crate) fn init_post_frame1_services(
             tree_float_id,
             config.have_nerd_font,
             redraw_wake(wake_tx.clone()),
+            Arc::new(crate::file_index::list_files),
         ));
     }
     if !config.external_terminal.is_empty() {
