@@ -3,15 +3,17 @@
 //! interrupts the user's writing (decision 0044).
 //!
 //! It opens once the keyboard was still for `question_delay`, never while the
-//! user writes in a file or in a text box that holds a text, and takes its first key or click only after the
-//! same time. A question the user asked for (finishing a review) takes keys at once.
+//! user writes in a file or in a text box that holds a text, and takes its
+//! first key or click only after the same time. Over a plugin's window that
+//! plugin's question opens even so ([`may_open_over_window`]). A question the
+//! user asked for (finishing a review) takes keys at once.
 
 use std::time::{Duration, Instant};
 
 use ruvi_core::overlays::DialogInput;
 use ruvi_modal::KeyPress;
 
-use crate::external_plugins::views;
+use crate::external_plugins::views::{self, PluginViews};
 use crate::*;
 
 /// The keyboard, as the questions see it.
@@ -92,22 +94,60 @@ impl Questions {
 
 /// Whether a question may open by itself: nobody writes, no key is pending, no
 /// other question is open and the keyboard is still.
-///
-/// A plugin's window takes every key and has no place to type, so with one in
-/// front nobody writes, whatever the mode and the text box under it.
 pub(crate) fn may_open(
     editor: &EditorState,
     modal: &ModalEngine,
     services: &RuntimeServices,
 ) -> bool {
-    let writing = services.externals.as_ref().is_some_and(|ext| {
-        let docked = &ext.plugin_ui().docked;
-        docked.is_writing(editor.active_tab_id())
-    });
-    let in_window = services.plugins.focused() == Some(views::PLUGIN_NAME);
-    (in_window || (modal.mode() == Mode::Normal && !writing))
-        && modal.pending_keys().is_empty()
-        && modal.count().is_none()
+    !is_writing(editor, modal, services) && is_free(editor, modal, services)
+}
+
+/// The plugin whose own question may open though a text waits under its
+/// window: the window has every key and no place to type, so nobody writes.
+/// The questions of others go on waiting.
+pub(crate) fn may_open_over_window(
+    editor: &EditorState,
+    modal: &ModalEngine,
+    services: &RuntimeServices,
+) -> Option<String> {
+    window_owner(services)
+        .filter(|_| is_free(editor, modal, services))
+        .map(str::to_owned)
+}
+
+/// Whether the question of `plugin` on the screen would now cut a text in two,
+/// because the window it opened over is gone.
+pub(crate) fn lost_its_window(
+    plugin: &str,
+    editor: &EditorState,
+    modal: &ModalEngine,
+    services: &RuntimeServices,
+) -> bool {
+    is_writing(editor, modal, services) && window_owner(services) != Some(plugin)
+}
+
+/// The plugin whose window has the keyboard.
+fn window_owner(services: &RuntimeServices) -> Option<&str> {
+    let plugins = &services.plugins;
+    let in_window = plugins.focused() == Some(views::PLUGIN_NAME);
+    let views = plugins.get::<PluginViews>().filter(|_| in_window)?;
+    views.front_owner()
+}
+
+/// Whether the user is in the middle of something they write: any mode but
+/// Normal, or a text in the focused text box.
+fn is_writing(editor: &EditorState, modal: &ModalEngine, services: &RuntimeServices) -> bool {
+    modal.mode() != Mode::Normal
+        || services.externals.as_ref().is_some_and(|ext| {
+            let docked = &ext.plugin_ui().docked;
+            docked.is_writing(editor.active_tab_id())
+        })
+}
+
+/// Whether no key is pending, no other question is open and the keyboard is
+/// still.
+fn is_free(editor: &EditorState, modal: &ModalEngine, services: &RuntimeServices) -> bool {
+    !modal.waits_for_key()
         && !modal.has_pending_confirm()
         && !services.dialog.is_open()
         && editor.dialog().is_none()
@@ -116,4 +156,4 @@ pub(crate) fn may_open(
 
 #[cfg(test)]
 #[path = "questions_tests.rs"]
-mod tests;
+pub(crate) mod tests;

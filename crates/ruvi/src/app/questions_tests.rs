@@ -87,40 +87,39 @@ fn a_question_waits_for_normal_mode_and_a_still_keyboard() {
     };
     assert!(!typed("2"), "a count is half a command");
     assert!(!typed("d"), "an operator too");
+    assert!(!typed("\""), "and a key that waits for a register");
     let mut inserting = ModalEngine::new();
     let insert = Action::EnterInsert(ruvi_modal::InsertPos::Before);
     let _ = inserting.execute_action(insert, &mut EditorState::new());
     assert!(!may_open(&editor, &inserting, &services));
 }
 
-/// A plugin's window has the keys and no place to type, so what is under it
-/// can't be written meanwhile.
+/// Only the plugin of the window may ask over it, so that no plugin can open
+/// one to bring up another question while the user writes.
 #[test]
-fn a_question_opens_over_a_plugins_window_whatever_is_under_it() {
+fn over_a_window_only_its_plugin_may_ask_while_a_text_waits_under_it() {
     let mut editor = EditorState::new();
     let mut modal = ModalEngine::new();
     let insert = Action::EnterInsert(ruvi_modal::InsertPos::Before);
     let _ = modal.execute_action(insert, &mut editor);
+    let mut services = RuntimeServices::bare(with_views());
+    services.questions.set_delay(Duration::ZERO);
+    assert_eq!(may_open_over_window(&editor, &modal, &services), None);
+
+    let views = services.plugins.get_mut::<PluginViews>().unwrap();
+    views.open("tools", View::default()).unwrap();
+    let asks = |services: &RuntimeServices| may_open_over_window(&editor, &modal, services);
+    assert_eq!(asks(&services).as_deref(), Some("tools"));
+    assert!(!may_open(&editor, &modal, &services), "nobody else");
+    services.questions.set_delay(DELAY);
+    assert_eq!(asks(&services), None, "a key just now");
+}
+
+/// A host with the windows of plugins, none open.
+pub(crate) fn with_views() -> PluginHost {
     let mut host = PluginHost::new();
     let sizes = ViewSizes::from(&RuviConfig::default().plugin_host);
     host.register(plugin_spec(sizes));
     assert!(host.load(PLUGIN_NAME));
-    let mut services = RuntimeServices::bare(host);
-    services.questions.set_delay(Duration::ZERO);
-    assert!(!may_open(&editor, &modal, &services));
-
-    let view = View {
-        lines: vec![vec![]],
-        ..View::default()
-    };
-    let views = services.plugins.get_mut::<PluginViews>().unwrap();
-    let id = views.open("tools", view).unwrap();
-    assert!(may_open(&editor, &modal, &services));
-    services.questions.set_delay(DELAY);
-    assert!(!may_open(&editor, &modal, &services), "a key just now");
-    services.questions.set_delay(Duration::ZERO);
-
-    let views = services.plugins.get_mut::<PluginViews>().unwrap();
-    views.close("tools", id).unwrap();
-    assert!(!may_open(&editor, &modal, &services), "writing again");
+    host
 }
