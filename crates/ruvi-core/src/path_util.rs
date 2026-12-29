@@ -1,4 +1,4 @@
-//! Shared crate-private path normalization helpers for `ruvi-core`.
+//! Shared path normalization helpers for `ruvi-core` and downstream crates.
 
 use std::borrow::Cow;
 use std::path::{Component, Path, PathBuf};
@@ -6,7 +6,8 @@ use std::path::{Component, Path, PathBuf};
 /// Lexically normalizes `path` by removing `.` segments and clamping `..` at
 /// root, prefix, or empty boundaries. Returns `"."` when the normalized path
 /// would otherwise be empty.
-pub(crate) fn lexical_normalize(path: &Path) -> PathBuf {
+#[must_use]
+pub fn lexical_normalize(path: &Path) -> PathBuf {
     let mut out = PathBuf::new();
     for comp in path.components() {
         match comp {

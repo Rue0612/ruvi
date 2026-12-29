@@ -465,3 +465,16 @@ inccommand = "bogus"
     assert!(summary.contains("(+3 more, see the log)"), "{summary}");
     assert!(!summary.contains('\n'), "{summary}");
 }
+
+#[test]
+fn normalize_trust_path_clamps_root_parent_traversal() {
+    assert_eq!(normalize_trust_path(Path::new("/..")), PathBuf::from("/"));
+    assert_eq!(
+        normalize_trust_path(Path::new("/nonexistent_ruvi_root/../..")),
+        PathBuf::from("/")
+    );
+    assert_eq!(
+        normalize_trust_path(Path::new("/../nonexistent_ruvi_dir")),
+        PathBuf::from("/nonexistent_ruvi_dir")
+    );
+}

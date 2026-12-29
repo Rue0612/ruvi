@@ -1580,25 +1580,9 @@ fn is_self_or_descendant(src_dir: &Path, dest_dir: &Path) -> bool {
     {
         return true;
     }
-    let norm_src = lexical_normalize(src_dir);
-    let norm_dest = lexical_normalize(dest_dir);
+    let norm_src = ruvi_core::path_util::lexical_normalize(src_dir);
+    let norm_dest = ruvi_core::path_util::lexical_normalize(dest_dir);
     norm_dest == norm_src || norm_dest.starts_with(&norm_src)
-}
-
-fn lexical_normalize(path: &Path) -> PathBuf {
-    let mut out = PathBuf::new();
-    for comp in path.components() {
-        match comp {
-            Component::CurDir => {}
-            Component::ParentDir => {
-                if !out.pop() {
-                    out.push(comp.as_os_str());
-                }
-            }
-            other => out.push(other.as_os_str()),
-        }
-    }
-    out
 }
 
 fn copy_entry_safely(src: &Path, dest: &Path, is_dir: bool) -> std::io::Result<()> {
@@ -1623,4 +1607,31 @@ fn copy_entry_safely(src: &Path, dest: &Path, is_dir: bool) -> std::io::Result<(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use super::is_self_or_descendant;
+
+    #[test]
+    fn is_self_or_descendant_clamps_root_parent_traversal() {
+        assert!(is_self_or_descendant(
+            Path::new("/nonexistent_ruvi_src"),
+            Path::new("/../nonexistent_ruvi_src/child"),
+        ));
+        assert!(is_self_or_descendant(
+            Path::new("/nonexistent_ruvi_src/../.."),
+            Path::new("/nonexistent_ruvi_other"),
+        ));
+        assert!(is_self_or_descendant(
+            Path::new("/.."),
+            Path::new("/nonexistent_ruvi_other"),
+        ));
+        assert!(!is_self_or_descendant(
+            Path::new("/../nonexistent_ruvi_a"),
+            Path::new("/../nonexistent_ruvi_b"),
+        ));
+    }
 }

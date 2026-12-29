@@ -8,7 +8,7 @@ pub mod undofile;
 use std::fmt::Write as _;
 use std::fs;
 use std::io::{self, Write};
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
 use ropey::Rope;
 use sha2::{Digest, Sha256};
@@ -183,23 +183,7 @@ fn canonicalize_with_tail(resolved: &Path) -> PathBuf {
         }
         if let Ok(canon_ancestor) = fs::canonicalize(ancestor) {
             let tail = resolved.strip_prefix(ancestor).unwrap_or(Path::new(""));
-            let mut out = canon_ancestor;
-            for comp in tail.components() {
-                match comp {
-                    Component::Normal(seg) => out.push(seg),
-                    Component::CurDir => {}
-                    Component::ParentDir => {
-                        if !matches!(
-                            out.components().next_back(),
-                            Some(Component::RootDir | Component::Prefix(_)) | None
-                        ) {
-                            out.pop();
-                        }
-                    }
-                    Component::RootDir | Component::Prefix(_) => {}
-                }
-            }
-            return out;
+            return lexical_normalize(&canon_ancestor.join(tail));
         }
     }
 

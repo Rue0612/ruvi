@@ -37,7 +37,7 @@ pub(crate) mod no_links;
 pub mod overlays;
 #[cfg(feature = "treesitter")]
 pub mod packages;
-pub(crate) mod path_util;
+pub mod path_util;
 pub mod persistence;
 pub mod placement;
 pub mod plugin_api;
