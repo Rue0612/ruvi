@@ -21,6 +21,7 @@ mod ignore_rules;
 pub mod images;
 pub mod keymaps;
 pub mod lsp;
+mod package_commands;
 pub mod packages;
 pub mod plugin;
 pub mod sandbox_exec;
@@ -135,87 +136,6 @@ pub enum AppEvent {
     Progress(ruvi_protocols::lsp::progress::ProgressEvent),
 }
 
-/// Runs the package command that `cli` asks for instead of the editor, if any.
-/// Returns its exit code.
-fn run_package_command(cli: &cli::ParsedCli) -> Option<i32> {
-    if let Some(command) = &cli.grammar_command {
-        return Some(match XdgPaths::resolve() {
-            Ok(paths) => {
-                let config = RuviConfig::load_for_cli(&paths);
-                grammars::run(
-                    command,
-                    &paths,
-                    &config,
-                    &mut std::io::stdout(),
-                    &mut std::io::stderr(),
-                )
-            }
-            Err(err) => {
-                eprintln!("ruvi: {err}");
-                1
-            }
-        });
-    }
-
-    if cli.sync_packages {
-        return Some(match XdgPaths::resolve() {
-            Ok(paths) => {
-                let config = RuviConfig::load_for_cli(&paths);
-                packages::run_sync(
-                    &paths,
-                    &config,
-                    &mut std::io::stdout(),
-                    &mut std::io::stderr(),
-                )
-            }
-            Err(err) => {
-                eprintln!("ruvi: {err}");
-                1
-            }
-        });
-    }
-
-    if let Some(command) = &cli.plugin_command {
-        return Some(match XdgPaths::resolve() {
-            Ok(paths) => {
-                let config = RuviConfig::load_for_cli(&paths);
-                packages::run_plugins(
-                    command,
-                    &paths,
-                    &config,
-                    &mut std::io::stdout(),
-                    &mut std::io::stderr(),
-                )
-            }
-            Err(err) => {
-                eprintln!("ruvi: {err}");
-                1
-            }
-        });
-    }
-
-    if let Some(command) = &cli.server_command {
-        return Some(match XdgPaths::resolve() {
-            Ok(paths) => servers::run(
-                command,
-                &paths,
-                &mut std::io::stdout(),
-                &mut std::io::stderr(),
-            ),
-            Err(err) => {
-                eprintln!("ruvi: {err}");
-                1
-            }
-        });
-    }
-
-    if let Some(command) = &cli.debugger_command {
-        return Some(debuggers::run_command(command));
-    }
-
-    None
-}
-
 fn main() {
     // A helper mode, such as the sandbox trampoline, runs before anything
     // else: it must not parse the program's arguments, read config or touch
@@ -228,7 +148,7 @@ fn main() {
     // `ruvi --help | cat` and `ruvi --version | cat` succeed cleanly.
     let parsed_cli = cli::parse_cli();
 
-    if let Some(code) = run_package_command(&parsed_cli) {
+    if let Some(code) = package_commands::run(&parsed_cli) {
         std::process::exit(code);
     }
 
