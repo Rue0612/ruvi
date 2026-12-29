@@ -72,7 +72,7 @@ impl FileTree {
     pub fn focus(&mut self) {
         if self.open {
             self.side.focused = true;
-            self.refresh();
+            self.reread();
         }
     }
 

@@ -744,7 +744,7 @@ impl FileTree {
                 if !self.filter_query.is_empty() {
                     self.search.list(&self.root, self.show_hidden);
                 }
-                self.refresh();
+                self.reread();
                 FileTreeOutcome::None
             }
             _ => FileTreeOutcome::None,
@@ -876,6 +876,12 @@ impl FileTree {
             self.selected = 0;
             self.scroll_offset = 0;
         }
+    }
+
+    /// Reads the open folders and the marks again, since files may have changed.
+    pub fn reread(&mut self) {
+        self.marks.forget();
+        self.refresh();
     }
 
     /// Reads the open folders again.

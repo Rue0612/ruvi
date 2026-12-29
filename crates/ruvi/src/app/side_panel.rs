@@ -43,7 +43,7 @@ pub(crate) fn reload(plugins: &mut PluginHost) {
     if let Some(tree) = plugins.get_mut::<FileTree>()
         && tree.sidebar_width().is_some()
     {
-        tree.refresh();
+        tree.reread();
     }
 }
 

@@ -146,3 +146,43 @@ fn the_name_to_trash_is_written_in_full() {
         .collect();
     assert!(shown.contains(name), "{shown}");
 }
+
+#[test]
+fn a_file_saved_beside_a_filtered_sidebar_gets_its_mark() {
+    use std::sync::{Arc, mpsc};
+    use std::time::Duration;
+
+    let (dir, mut tree) = sidebar(&["alpha.rs"]);
+    let git = |args: &[&str]| {
+        let status = std::process::Command::new("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
+            .args(["-c", "commit.gpgsign=false"])
+            .args(args)
+            .current_dir(dir.path())
+            .status();
+        assert!(status.expect("git runs").success());
+    };
+    git(&["init", "-q"]);
+    git(&["add", "."]);
+    git(&["commit", "-qm", "one"]);
+    let (woke, waiting) = mpsc::channel();
+    tree.marks.set_wake(Arc::new(move || {
+        let _ = woke.send(());
+    }));
+    let read = || {
+        waiting
+            .recv_timeout(Duration::from_secs(10))
+            .expect("marks are ready");
+    };
+    let file = dir.path().join("alpha.rs");
+    tree.filter_query = "alpha".to_owned();
+    tree.refresh();
+    read();
+    assert_eq!(tree.marks.of(&file), None);
+
+    fs::write(&file, "changed\n").unwrap();
+    tree.reread();
+
+    read();
+    assert!(tree.marks.of(&file).is_some());
+}

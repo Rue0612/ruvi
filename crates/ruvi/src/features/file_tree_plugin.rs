@@ -53,7 +53,7 @@ impl Plugin for FileTree {
     fn on_event(&mut self, _event: &PluginEvent, _cx: &mut PluginContext<'_>) {
         // A sidebar stays open while files are written.
         if self.is_open() {
-            self.refresh();
+            self.reread();
         }
     }
 
