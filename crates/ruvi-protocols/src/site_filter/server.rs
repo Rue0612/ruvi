@@ -27,7 +27,7 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 /// the tunnel ends: the client may have left. Also how long a site may take
 /// nothing of what it is sent, which hides whether the client is there.
 #[cfg(not(test))]
-const LAST_WORDS: Duration = Duration::from_mins(5);
+const LAST_WORDS: Duration = Duration::from_secs(5 * 60);
 #[cfg(test)]
 const LAST_WORDS: Duration = Duration::from_millis(300);
 const CONNECTED: &[u8] = b"HTTP/1.1 200 Connection Established\r\n\r\n";

@@ -29,7 +29,7 @@ pub(super) const PACKAGE_LIMITS: Limits = Limits {
     total_bytes: 2 * MAX_FILE_BYTES,
     entries: 100_000,
     file_bytes: MAX_FILE_BYTES,
-    time: Duration::from_hours(1),
+    time: Duration::from_secs(60 * 60),
 };
 
 /// Largest text a tool may print; the longest is a repository's list of tags.

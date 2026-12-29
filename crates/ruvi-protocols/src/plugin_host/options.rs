@@ -24,7 +24,7 @@ pub const DEFAULT_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(2);
 pub const DEFAULT_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 /// Default time Ruvi takes to answer a call that waits for the user or for a
 /// long job (`packages/run`).
-pub const DEFAULT_LONG_REQUEST_TIMEOUT: Duration = Duration::from_mins(10);
+pub const DEFAULT_LONG_REQUEST_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 
 /// When a crashing plugin is restarted and when it is given up on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
