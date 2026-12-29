@@ -5,6 +5,7 @@
 
 pub(crate) mod actions;
 pub(crate) mod buffers;
+mod change_dir;
 pub(crate) mod context_menu;
 pub(crate) mod copy;
 pub(crate) mod dialog;
@@ -22,6 +23,7 @@ pub(crate) mod package_events;
 pub(crate) mod pending;
 pub(crate) mod pending_save;
 pub(crate) mod plugin_ui;
+pub(crate) mod programs;
 pub(crate) mod questions;
 pub(crate) mod read_only_view;
 pub(crate) mod recent;

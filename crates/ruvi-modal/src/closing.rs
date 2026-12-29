@@ -6,6 +6,7 @@ use ruvi_core::buffer::Buffer;
 use ruvi_core::editor::{BufferId, EditorState};
 use ruvi_core::layout::{LayoutError, SplitAxis};
 use ruvi_core::placement::{WindowKind, WindowOpen};
+use ruvi_core::project::shown_from_cwd;
 
 use crate::{
     ConfirmChoice, ConfirmPrompt, DispatchOutcome, ExCommand, KeyPress, ModalEngine, ModalError,
@@ -169,7 +170,7 @@ impl ModalEngine {
         };
         let name = buffer
             .and_then(Buffer::path)
-            .map(|p| p.display().to_string());
+            .map(|p| shown_from_cwd(p).display().to_string());
         let mut prompt = ConfirmPrompt::for_dirty_command(pending, name.as_deref());
         prompt.closing = closing;
         let several = files_at_stake(&prompt.pending, closing, editor).len();

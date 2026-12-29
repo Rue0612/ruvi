@@ -76,14 +76,14 @@ Platforms: `x86_64-linux`, `aarch64-linux`, `x86_64-macos`, `aarch64-macos`, `x8
 
 ### Sidecars (`plugin-sidecars`)
 
-Helper programs that users list in the plugin's config. The manifest names the key that holds them:
+Helper programs that users list in the plugin's config. The manifest names the key that holds them, or a list of keys (`config = ["agents", "tools"]`):
 
 ```toml
 [sidecars]
 config = "agents"
 ```
 
-Every table in `[plugin.<name>.config.agents]` with a `url` is then a sidecar, and needs a `version`. A `rev` is refused, and project overrides never add one. Its repository has a `ruvi-sidecar.toml`, where other tables are the plugin's own:
+Every table in `[plugin.<name>.config.agents]` with a `url` is then a sidecar, and needs a `version`. Its name can be under only one of the keys. A `rev` is refused, and project overrides never add one. Its repository has a `ruvi-sidecar.toml`, where other tables are the plugin's own:
 
 ```toml
 [sidecar]
