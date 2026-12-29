@@ -46,11 +46,15 @@ pub(crate) fn reload(plugins: &mut PluginHost) {
     }
 }
 
-/// Focuses the sidebar when a window move to the left ran into it.
+/// Focuses the sidebar, or the debugger's panel in its place, when a window
+/// move to the left ran into it.
 pub(crate) fn enter(editor: &mut EditorState, services: &mut RuntimeServices) {
-    if editor.take_side_panel_entry()
-        && let Some(tree) = services.plugins.get_mut::<FileTree>()
-    {
+    if !editor.take_side_panel_entry() {
+        return;
+    }
+    if editor.shown_debug_areas().panel.is_some() {
+        debugger::focus_panel(&mut services.plugins);
+    } else if let Some(tree) = services.plugins.get_mut::<FileTree>() {
         tree.focus();
     }
 }

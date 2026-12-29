@@ -251,8 +251,9 @@ fn golden_dirty_readonly_insert_and_cmdline_modes() {
             .contains(" wrap      Soft-wrap")
     );
     assert!(grid.row_text(term_rows - 2).contains(" wrapscan"));
-    assert_eq!(grid.get(term_rows - 2, 5).unwrap().bg, theme.cursorline_bg);
-    assert_eq!(grid.get(term_rows - 3, 5).unwrap().bg, theme.float_bg);
+    let bg = |row| grid.get(row, 5).unwrap().bg;
+    assert_eq!(bg(term_rows - 2), theme.dialog_selected_bg);
+    assert_eq!(bg(term_rows - 3), theme.block_bg());
 }
 
 #[test]

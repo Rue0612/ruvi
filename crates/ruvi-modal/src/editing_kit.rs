@@ -1,6 +1,7 @@
 //! Glue for the editing kit: `mini.ai` Visual selection, `mini.surround` and autopairs.
 
 use super::*;
+use ruvi_core::file_lines::text_end;
 
 impl ModalEngine {
     /// `mini.ai` in Visual mode: the selection is the reference region, so
@@ -209,7 +210,7 @@ impl ModalEngine {
         let cursor = editor.cursor();
         let rope = editor.active_buffer().rope();
         let start = cursor.0.saturating_sub(before);
-        let end = (cursor.0 + after).min(rope.len_chars());
+        let end = (cursor.0 + after).min(text_end(rope).0);
         let cs = ChangeSet::single(
             Edit::new(
                 ByteIdx(rope.char_to_byte(start)),

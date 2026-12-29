@@ -436,7 +436,24 @@ impl PluginHost {
         registry: &KeymapRegistry,
         term_size: (u16, u16),
     ) -> Option<(bool, Vec<HostRequest>)> {
-        let idx = self.focused_index()?;
+        let name = self.focused()?;
+        self.handle_mouse_of(name, mouse, editor, registry, term_size)
+    }
+
+    /// Sends `mouse` to the plugin `name`, focused or not. Returns `None`
+    /// when it is not loaded.
+    pub fn handle_mouse_of(
+        &mut self,
+        name: &str,
+        mouse: MouseEvent,
+        editor: &EditorState,
+        registry: &KeymapRegistry,
+        term_size: (u16, u16),
+    ) -> Option<(bool, Vec<HostRequest>)> {
+        let slots = self.slots.iter_mut();
+        let slot = slots
+            .filter(|s| s.plugin().is_some())
+            .find(|s| s.name == name)?;
         let mut requests = Vec::new();
         let mut cx = PluginContext {
             editor,
@@ -445,7 +462,7 @@ impl PluginHost {
             tab_root: self.tab_root.as_deref(),
             requests: &mut requests,
         };
-        let changed = self.slots[idx].load().handle_mouse(mouse, &mut cx);
+        let changed = slot.load().handle_mouse(mouse, &mut cx);
         Some((changed || !requests.is_empty(), requests))
     }
 

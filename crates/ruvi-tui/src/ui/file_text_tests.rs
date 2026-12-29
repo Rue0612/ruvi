@@ -43,9 +43,6 @@ fn starts_at_the_top_line_and_ends_with_the_text() {
     let grid = draw("a\nb\nc\n", |file| file.top = 2);
     assert_eq!(grid.row_text(1).trim_end(), "    3  c");
     assert_eq!(grid.row_text(2).trim(), "");
-    assert_eq!(file_text_lines(&Rope::from_str("a\nb\n")), 2);
-    assert_eq!(file_text_lines(&Rope::from_str("a\nb")), 2);
-    assert_eq!(file_text_lines(&Rope::from_str("")), 1);
 }
 
 #[test]

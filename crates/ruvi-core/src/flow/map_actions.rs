@@ -4,8 +4,9 @@
 use std::collections::BTreeSet;
 
 use super::card::FlowLayout;
+use super::error::FlowError;
 use super::session::FlowSession;
-use super::types::{FlowError, MAX_ACTION_LABEL_CHARS, MAX_FLOW_ACTIONS};
+use super::types::{MAX_ACTION_LABEL_CHARS, MAX_FLOW_ACTIONS};
 use super::validate::{sanitize_checked_single, sanitize_single_line};
 
 /// One action of a whole map.

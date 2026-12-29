@@ -440,7 +440,7 @@ impl ModalEngine {
             }
             Action::ReselectVisual => {
                 if let Some(last) = self.last_visual {
-                    let max_char = editor.active_buffer().len_chars();
+                    let max_char = editor.active_buffer().text_end().0;
                     let anchor = CharIdx(last.anchor.0.min(max_char));
                     let cursor = CharIdx(last.cursor.0.min(max_char));
                     editor.set_cursor(cursor);

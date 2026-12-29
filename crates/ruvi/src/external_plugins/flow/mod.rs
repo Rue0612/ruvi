@@ -10,6 +10,7 @@ mod convert;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
+use crate::external_plugins::confirm::without_asker;
 use ruvi_core::flow::{
     FlowActionEvent, FlowLayout, FlowLines, FlowOpenSpec, FlowSession, FlowSnapshot, FlowStore,
     FlowUpdateSpec,
@@ -145,7 +146,7 @@ impl PluginFlows {
             .get(params.flow.0)
             .map(|s| (s.active_node.clone(), s.active_target().clone()));
         let spec = FlowUpdateSpec {
-            title: params.title,
+            title: params.title.as_deref().map(without_asker),
             nodes: params.nodes.map(map_nodes),
             edges: params.edges.map(map_edges),
             upsert_nodes: map_nodes(params.upsert_nodes),
@@ -467,7 +468,7 @@ pub(super) fn session_of(
 
 fn open_spec(params: UiFlowOpenParams) -> FlowOpenSpec {
     FlowOpenSpec {
-        title: params.title,
+        title: params.title.as_deref().map(without_asker),
         nodes: map_nodes(params.nodes),
         edges: map_edges(params.edges),
         active: params.active,
