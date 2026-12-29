@@ -80,14 +80,14 @@ fn rows_show_the_kind_the_text_and_the_chat() {
     let mut grid = CellGrid::new(100, 30);
     host.render(&mut grid, &UiTheme::default());
     let screen: String = (0..30).map(|r| grid.row_text(r) + "\n").collect();
-    assert!(screen.contains(" Pending "), "{screen}");
+    assert!(screen.contains("Pending  "), "{screen}");
     assert!(
         screen.contains("review        2 files to review"),
         "{screen}"
     );
     assert!(screen.contains("demo-1"), "{screen}");
     assert!(
-        screen.contains("Enter open · Ctrl-t map · Ctrl-n/p move · Ctrl-u/w clear · Esc close"),
+        screen.contains("Enter open   Ctrl-t map   Ctrl-n/p move   Esc close"),
         "{screen}"
     );
 }

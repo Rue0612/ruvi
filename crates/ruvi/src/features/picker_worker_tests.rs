@@ -9,6 +9,7 @@ use ruvi_tui::ui::{CellGrid, UiTheme};
 
 use super::*;
 use crate::plugin::PluginHost;
+use ruvi_tui::ui::PluginRole;
 
 struct AsyncRig {
     _dir: tempfile::TempDir,
@@ -160,7 +161,10 @@ fn files_zero_matches_renders_muted_message() {
         .unwrap();
     let row_text = grid.row_text(msg_row);
     let col = u16::try_from(row_text.chars().position(|c| c == 'N').unwrap()).unwrap();
-    assert_eq!(grid.get(msg_row, col).unwrap().fg, theme.gutter_fg);
+    assert_eq!(
+        grid.get(msg_row, col).unwrap().fg,
+        theme.plugin_fg(PluginRole::Muted)
+    );
 }
 
 #[test]
@@ -172,37 +176,23 @@ fn long_query_scrolls_horizontally_with_ellipsis_and_never_overlaps_count() {
     let long_query = "abcdefghijklmnopqrstuvwxyz0123456789_very_long_tail";
     rig.type_raw(long_query);
 
-    // On a 40x12 terminal, float width is 32 (inner_cols = 30), much shorter than long_query.
+    // On a 40x12 terminal the field is much shorter than long_query.
     let (grid, screen) = rig.render_screen(40, 12);
     let input_row = (0..12)
-        .find(|&r| grid.row_text(r).contains("> …"))
+        .find(|&r| grid.row_text(r).contains('…'))
         .unwrap_or_else(|| panic!("expected scrolled input with ellipsis:\n{screen}"));
     let row_text = grid.row_text(input_row);
     assert!(row_text.contains("long_tail"), "{row_text}");
-    assert!(row_text.contains("0/2"), "{row_text}");
+    assert!(row_text.contains("Files  0 of 2"), "{row_text}");
 
-    // Verify cursor stays strictly inside the float and before the right-aligned count.
+    // The cursor stays in the field, before the list's name.
     let (cur_row, cur_col) = grid.cursor_pos().expect("picker sets cursor");
     assert_eq!(cur_row, input_row);
-    let count_col = u16::try_from(
-        row_text
-            .find("0/2")
-            .map_or(0, |b| row_text[..b].chars().count()),
-    )
-    .unwrap();
-    let right_border_col = u16::try_from(
-        row_text
-            .rfind('│')
-            .map_or(0, |b| row_text[..b].chars().count()),
-    )
-    .unwrap();
+    let name_byte = row_text.find("Files").unwrap();
+    let name_col = u16::try_from(row_text[..name_byte].chars().count()).unwrap();
     assert!(
-        cur_col < count_col,
-        "cursor {cur_col} overlapped count at {count_col}"
-    );
-    assert!(
-        cur_col < right_border_col,
-        "cursor {cur_col} outside border {right_border_col}"
+        cur_col < name_col,
+        "cursor {cur_col} overlapped the name at {name_col}"
     );
 }
 
@@ -214,16 +204,16 @@ fn footer_shows_hints_on_normal_terminals_and_hides_on_tiny_heights() {
 
     let theme = UiTheme::default();
     let (grid, screen) = rig.render_screen(100, 30);
-    let expected = "Enter open · Ctrl-n/p move · Ctrl-t tree · Ctrl-u/w clear · Esc close";
+    let expected = "Enter open   Ctrl-n/p move   Ctrl-t tree   Esc close";
     assert!(screen.contains(expected), "{screen}");
     let footer_row = (0..30)
         .find(|&r| grid.row_text(r).contains(expected))
         .unwrap();
     let footer_text = grid.row_text(footer_row);
     let col = u16::try_from(footer_text.chars().position(|c| c == 'E').unwrap()).unwrap();
-    assert_eq!(grid.get(footer_row, col).unwrap().fg, theme.gutter_fg);
+    assert_eq!(grid.get(footer_row, col).unwrap().fg, theme.dialog_key_fg);
 
-    // Tiny terminals: height 4 leaves only 2 inner rows, so footer hides gracefully.
+    // Tiny terminals: the keys give way to the list.
     for (w, h) in [(8, 4), (20, 6), (9, 30)] {
         let (_, tiny_screen) = rig.render_screen(w, h);
         if h == 4 {
@@ -275,7 +265,7 @@ fn old_grep_results_stay_muted_and_closed_to_enter_until_the_new_ones_arrive() {
 
     rig.picker().set_worker_paused(true);
     rig.type_raw("h");
-    let muted = UiTheme::default().gutter_fg;
+    let muted = UiTheme::default().plugin_fg(PluginRole::Muted);
     let colors = |rig: &AsyncRig| {
         let (grid, screen) = rig.render_screen(100, 30);
         let row = (0..30)

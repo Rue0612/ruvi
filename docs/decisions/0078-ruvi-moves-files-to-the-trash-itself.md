@@ -6,7 +6,7 @@ Accepted, 2026-12-28.
 - Linux follows the [Freedesktop.org Trash specification](https://specifications.freedesktop.org/trash/1.0), so file managers list and restore what Ruvi moved.
 - A file on another disk goes to the trash folder of that disk. If the user can't have one there, it stays, as in GNOME.
 - Of a link, the link goes and its target stays.
-- The date comes from the `date` program: it has to be in the user's time zone, which Rust's standard library does not know.
+- The date comes from the `date` program: it has to be in the user's time zone, which Rust's standard library does not know. It has 3 seconds; without a date, the file stays.
 - macOS and Windows: not supported yet. The file stays, and a message says so.
 
 **Why:** `trash` 5.4.2 is its last release, and its author plans no more fixes, not even for security. The rename has no moment in which the file could be lost.

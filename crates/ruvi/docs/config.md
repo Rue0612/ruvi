@@ -39,7 +39,7 @@ A bad top-level key or table uses its default and the rest applies. So one mista
 
 ## Reloading `config.toml`
 
-Saving the file applies it. These wait for a restart, and the message names them: `leader`, `localleader`, `have_nerd_font`, `file_tree`, `external_terminal`, `lsp`, `[lsp_progress]`, `[servers]`, `[treesitter]`, `[plugin.<name>]` (except `sites`, which applies at once), `[plugin_host]` and `home`.
+Saving the file applies it. These wait for a restart, and the message names them: `leader`, `localleader`, `have_nerd_font`, `file_tree`, `external_terminal`, `lsp`, `[lsp_progress]`, `[servers]`, `[treesitter]`, `[packages]`, `[plugin.<name>]` (except `sites`, which applies at once), `[plugin_host]` and `home`.
 
 If the new file can't be used, Ruvi keeps the running config and says why.
 
@@ -170,10 +170,17 @@ Theme keys: `statusline_mode_fg`, `statusline_mode_bg`, `statusline_insert_bg`, 
 A panel shows the keys that can come next, after `<leader>`, `g`, `z`, `[`, `]`, `<C-w>`, `"` (registers), `'` / `` ` `` (marks), an operator such as `d`, and charwise `v`. While it is open, the keys don't time out.
 
 - `<BS>` — Go back one key
-- `<C-d>` / `<C-u>` — Scroll
+- `<C-d>` / `<C-u>`, or the mouse wheel over the panel — Next / previous screenful
 - `<Esc>` — Close
 
-Theme keys: `which_key_group_fg`, `which_key_desc_fg`, `which_key_separator_fg`.
+The title row shows the keys typed so far and, when the list doesn't fit, how much of it is shown (`1–12 of 24`).
+
+- `which_key_position = "bottom"` — A low band across the screen (default); `"corner"` is a box at the bottom right, above the status line
+- `which_key_rows = 0` — Rows of keys; `0` is 4 at the bottom and 12 in the corner
+
+The panel takes at most half of the screen's height, and moves to the top or gets shorter so it never covers the cursor.
+
+Theme keys: `which_key_group_fg` (groups), `which_key_desc_fg`, `which_key_separator_fg` (register and mark contents). The box, its keys and its title use the colors of every dialog (`:help theme`).
 
 ## Keymaps
 

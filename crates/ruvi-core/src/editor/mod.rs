@@ -13,6 +13,7 @@ mod folds;
 mod git_changes;
 mod git_signs;
 mod inlay_hints;
+mod key_hints;
 mod marks;
 mod message_area;
 mod open_files;
@@ -40,6 +41,7 @@ pub use self::substitute_preview::{
 
 use self::diff::map_diff_row;
 use self::folds::{BufferEdits, live_closed_folds, outermost_closed_fold, shift_closed_folds};
+pub use self::key_hints::{KeyHintsPanel, KeyHintsPosition};
 pub use self::tab_close::{
     TAB_CLOSE_DEFAULT_PADDING, TAB_CLOSE_ICON_NERD, TAB_CLOSE_ICON_PLAIN, TabClose, TabCloseButton,
 };
@@ -660,6 +662,7 @@ pub struct EditorState {
     syntax_pending: bool,
     statusline: crate::statusline::StatuslineSettings,
     showtabline: u8,
+    key_hints_panel: KeyHintsPanel,
     tab_close: TabClose,
     preview_word: preview_word::PreviewWord,
     hovered_tab: Option<TabId>,
@@ -770,6 +773,7 @@ impl EditorState {
             statusline: crate::statusline::StatuslineSettings::default(),
             showtabline: 1,
             tab_close: TabClose::hidden(),
+            key_hints_panel: KeyHintsPanel::default(),
             preview_word: preview_word::PreviewWord::default(),
             hovered_tab: None,
             clicked_tab: None,

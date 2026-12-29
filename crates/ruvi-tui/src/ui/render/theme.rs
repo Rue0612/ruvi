@@ -442,7 +442,7 @@ impl UiTheme {
             folded_fg: Color::Rgb(137, 180, 250),    // Blue #89B4FA
             folded_bg: Color::Reset,                 // Transparent terminal bg
             which_key_group_fg: Color::Rgb(137, 180, 250), // Blue #89B4FA
-            which_key_desc_fg: Color::Rgb(245, 194, 231), // Pink #F5C2E7
+            which_key_desc_fg: Color::Rgb(205, 214, 244), // Text #CDD6F4
             which_key_separator_fg: Color::Rgb(108, 112, 134), // Overlay0 #6C7086
             progress_title_fg: Color::Rgb(137, 180, 250), // Blue #89B4FA (Title)
             progress_icon_fg: Color::Rgb(137, 180, 250), // Blue #89B4FA (Question)
