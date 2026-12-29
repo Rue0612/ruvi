@@ -366,6 +366,7 @@ pub(crate) fn init_post_frame1_services(
         plugins.register(features::packages::plugin_spec(
             paths,
             packages::wanted(config),
+            config.packages.details,
             features::packages::Hooks {
                 wake: Arc::new(move || {
                     let _ = wake_tx.try_send(AppEvent::Redraw);

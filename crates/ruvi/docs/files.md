@@ -31,7 +31,9 @@ A fuzzy finder over the project's files. It follows `.gitignore`, `.ignore` and 
 - `<C-u>` / `<C-w>` — Clear the text / delete a word
 - `<Esc>` / `<C-c>` — Close
 
-Theme keys: `float_*`, `cursorline_bg`, `gutter_fg`, `statusline_mode_bg`.
+Every search on this page opens in the same window: a palette near the top of the screen, only as tall as its results. The first row is the search field, with the list's name and count at its right; a longer list says which part is shown (`1–8 of 12`), and the last row says what the keys do. The code behind is dimmed.
+
+Theme keys: `float_bg` mixed toward `fg` for the window, `float_bg` for the search field, `dialog_selected_bg` and `float_border_fg` for the selected row and its bar, `dialog_key_fg` for the keys, `plugin_muted_fg` for the count, folders and what the keys do, `gutter_fg` for the window's bar, `statusline_mode_bg` for the matched letters.
 
 ## Project Text Search (`<leader>sg`)
 
