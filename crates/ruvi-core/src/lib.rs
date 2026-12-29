@@ -60,6 +60,7 @@ pub mod trash;
 #[cfg(feature = "treesitter")]
 pub mod treesitter;
 pub mod tx;
+mod undo_block;
 pub mod visible_text;
 pub mod watcher;
 pub mod window_mru;

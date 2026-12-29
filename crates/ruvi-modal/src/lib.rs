@@ -22,6 +22,7 @@ mod editing_kit;
 mod edits;
 pub mod ex;
 mod ex_exec;
+mod ex_run;
 pub mod grammar;
 mod hint_tables;
 pub mod hints;
@@ -93,6 +94,7 @@ pub use ex::{
     compute_substitute_preview_at, execute_substitute, parse_ex_command, parse_live_substitute,
     parse_set_option, parse_substitute, resolve_line_range, translate_vim_replacement,
 };
+pub use ex_run::InterruptSource;
 pub use hints::{KeyHintKind, KeyHints, is_hint_trigger};
 use indent::IndentOptions;
 pub use insert_keys::{InsertKey, InsertPrefix};
@@ -292,6 +294,7 @@ pub struct ModalEngine {
     confirm_on_ex: bool,
     overwrite: overwrite::Overwrite,
     autoread: bool,
+    ex_run: ex_run::ExRun,
     pending_confirm: Option<ConfirmPrompt>,
     pending_sub_confirm: Option<ConfirmSubstituteSession>,
     insert_undo_group: Option<UndoGroupId>,
@@ -382,6 +385,7 @@ impl ModalEngine {
             confirm_on_ex: false,
             overwrite: overwrite::Overwrite::default(),
             autoread: true,
+            ex_run: ex_run::ExRun::default(),
             pending_confirm: None,
             pending_sub_confirm: None,
             insert_undo_group: None,

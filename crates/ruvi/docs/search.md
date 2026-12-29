@@ -22,14 +22,21 @@ Patterns use Rust's `regex` syntax. `^` and `$` match at every line.
 
 `:[range]s/pattern/replacement/[flags]`
 
-- **Ranges:** `%` (whole buffer), `.` (this line), `$` (last line), `1,5`, `'<,'>` (selection)
-- **Delimiters:** any character that isn't a letter or digit (`/`, `#`, `|`, `:`); escape it with `\`, as in `\/`
+- **Ranges:** `%` (whole buffer), `1,5`, `'<,'>` (selection) and the others in `:help ex`
+- **Delimiters:** any character that isn't a letter, a digit, `"`, `|`, `&` or `\` (`/`, `#`, `:`); escape it with `\`, as in `\/`
 - **Replacement:** `&` and `\0` (whole match), `\1`..`\9` (groups), `\&`, `\\`, `\n`, `\t`
 - **Flags:**
   - `g` — Every match on the line
   - `i` / `I` — Ignore / match case
   - `c` — Ask each time (`y` yes, `n` no, `a` all, `q`/`<Esc>` quit, `l` last)
   - `n` — Only count
+
+To do the last one again, on this line or a range:
+
+- `:s` or `:&` — Without its flags; add new ones after it (`:&g`)
+- `:&&` or `&` — With its flags. `3&` takes three lines
+- `:~` — Without its flags, looking for the last search instead
+- `g&` — On the whole file, with its flags, looking for the last search
 
 ## Live Preview (`inccommand=split`)
 

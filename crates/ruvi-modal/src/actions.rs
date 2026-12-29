@@ -69,6 +69,9 @@ pub enum ModalError {
     /// No fold under the cursor (`E490`).
     #[error("E490: No fold found")]
     NoFoldFound,
+    /// The user stopped a long command with `<C-c>`.
+    #[error("Interrupted")]
+    Interrupted,
 }
 
 /// Visual selection sub-mode.
@@ -566,6 +569,15 @@ pub enum ExCommand {
     Packages,
     /// Configure a window/buffer/search option (`:set ...`).
     SetOption(SetOptionOp),
+    /// A command on lines (`:d`, `:m`, `:g`, `:12`).
+    Lines(Box<crate::ex::LineCommand>),
+    /// Commands with `|` between them. The rest is parsed after the first ran.
+    Sequence {
+        /// The command that runs first.
+        first: Box<ExCommand>,
+        /// The text after the `|`.
+        rest: String,
+    },
 }
 
 /// Typed editor actions dispatched by [`crate::ModalEngine`] and [`crate::scopes::KeymapRegistry`].

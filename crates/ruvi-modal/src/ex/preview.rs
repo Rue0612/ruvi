@@ -126,7 +126,8 @@ pub(crate) fn live_substitute(
     marked_rows: &[Range<usize>],
 ) -> Option<LiveSubstitute> {
     let (_, regex) = compile_substitute_regex(spec, last_search, opts).ok()?;
-    let (start_row, end_row) = resolve_line_range(buf, spec.range, cursor_row).ok()?;
+    let (start_row, end_row) =
+        resolve_line_range(buf, spec.range.as_ref(), cursor_row, last_search, opts).ok()?;
     let rust_repl = translate_vim_replacement(&spec.replacement);
     let per_line = if spec.flags.global { usize::MAX } else { 1 };
 

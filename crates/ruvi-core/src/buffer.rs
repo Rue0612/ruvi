@@ -20,6 +20,7 @@ use crate::tx::{
     BufferVersion, ChangeSet, Edit, InputEdit, Transaction, TxError, TxOrigin, UndoGroupId,
     apply_changeset_unchecked,
 };
+use crate::undo_block::UndoBlock;
 
 /// Line ending style detected on load and preserved on save.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -181,6 +182,7 @@ pub struct Buffer {
     syntax_journal: SyntaxJournal,
     change_history: ChangeHistory,
     inlays: Inlays,
+    undo_block: Option<UndoBlock>,
 }
 
 /// Number of [`BufferChange`]s a [`Buffer`] keeps for [`Buffer::changes_since`].
@@ -339,6 +341,7 @@ impl Buffer {
             syntax_journal: SyntaxJournal::default(),
             change_history: ChangeHistory::default(),
             inlays: Inlays::default(),
+            undo_block: None,
         }
     }
 
@@ -458,6 +461,10 @@ impl Buffer {
     /// Returns a mutable reference to the buffer's [`ChangeList`].
     pub const fn changelist_mut(&mut self) -> &mut ChangeList {
         &mut self.changelist
+    }
+
+    pub(crate) const fn undo_block_mut(&mut self) -> &mut Option<UndoBlock> {
+        &mut self.undo_block
     }
 
     fn buffer_point_to_byte(&self, point: BufferPoint) -> ByteIdx {
@@ -985,11 +992,16 @@ impl Buffer {
         self.next_state_id = self.next_state_id.saturating_add(1);
         self.current_state_id = state_after;
 
-        let can_coalesce = tx.origin == TxOrigin::InsertGroup
-            && tx.group_id.is_some()
-            && self.undo_stack.last().is_some_and(|top| {
-                top.origin == TxOrigin::InsertGroup && top.group_id == tx.group_id
-            });
+        let can_coalesce = self.undo_stack.last().is_some_and(|top| {
+            let same_insert = tx.origin == TxOrigin::InsertGroup
+                && tx.group_id.is_some()
+                && top.origin == TxOrigin::InsertGroup
+                && top.group_id == tx.group_id;
+            same_insert || UndoBlock::joins(self.undo_block.as_ref(), top.state_after)
+        });
+        if let Some(block) = self.undo_block.as_mut() {
+            block.note(state_after, &input_edits);
+        }
 
         if matches!(tx.origin, TxOrigin::User | TxOrigin::InsertGroup)
             && let (Some(first_edit), Some(last_edit)) = (input_edits.first(), input_edits.last())
@@ -1108,6 +1120,9 @@ impl Buffer {
         });
 
         self.syntax_journal.record(&all_edits);
+        if let Some(block) = self.undo_block.as_mut() {
+            block.journal(&all_edits);
+        }
         Ok(Some(UndoOutcome {
             input_edits: all_edits,
             cursor: entry.cursor_before,
@@ -1157,6 +1172,9 @@ impl Buffer {
         });
 
         self.syntax_journal.record(&all_edits);
+        if let Some(block) = self.undo_block.as_mut() {
+            block.journal(&all_edits);
+        }
         Ok(Some(UndoOutcome {
             input_edits: all_edits,
             cursor: entry.cursor_before,

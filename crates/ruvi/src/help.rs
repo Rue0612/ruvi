@@ -60,7 +60,8 @@ const TOPICS: &[HelpTopic] = &[
         name: "ex",
         title: "Ex Commands, :confirm, :cq & :set",
         aliases: &[
-            "ex", "commands", "confirm", "cq", "cquit", "set", "bn", "bp", "bd",
+            "ex", "commands", "confirm", "cq", "cquit", "set", "bn", "bp", "bd", "global", "g",
+            "normal", "norm", "sort", "ranges",
         ],
         markdown: include_str!("../docs/ex.md"),
     },
