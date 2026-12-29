@@ -44,7 +44,7 @@ struct Limits {
 impl Default for Limits {
     fn default() -> Self {
         Self {
-            open: Duration::from_secs(10 * 60),
+            open: Duration::from_mins(10),
             request: Duration::from_secs(10),
         }
     }
