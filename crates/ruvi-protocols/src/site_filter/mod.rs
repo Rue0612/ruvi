@@ -6,6 +6,8 @@
 
 #[cfg(unix)]
 mod address;
+#[cfg(unix)]
+mod dial;
 mod live;
 #[cfg(unix)]
 mod request;
