@@ -37,7 +37,7 @@ Approved after the list below was written.
 | `T8.5` | A page for every screen and each choice on it in `docs/screens/`, to help build a graphical Ruvi later. A PR that changes a screen updates its page and pictures. Done: the template, the review screen, the key hints and the right-click menu. |
 | `T8.6` | A tray icon while services run in the background: each project working or idle, and "Quit…". Done: the icon and its menu (decision 0087). Missing: `ruvi-harness` saying when it works, so a project only shows as running. |
 | `T8.8` | One shared, better looking design for every card, dialog and popup, chosen from drawings before any code. The harness's windows follow the same look. The chosen look is direction A. **In progress:** the shared box first, then one pull request each for the key hints, the search screens with a file preview, diagnostics and lists, and the file tree. The package and similar windows wait for a yes to their drawing. |
-| `T8.9` | UI plugins that change the screens: a study first, before any code. |
+| `T8.9` | A look pack: a data file, like a theme, that changes the borders, places and layouts of every screen of Ruvi, while Ruvi still draws them. Permission questions stay drawn by Ruvi. Its format is approved before any code. **In progress:** the format. |
 | `T8.10` | A text field in plugin windows, used for a second way to sign in to Antigravity: paste the code. **In progress.** |
 | `T8.11` | Dialogs take the mouse, and their cursor stops only on choices. **In progress.** |
 | `T8.12` | `:s` marks in the file what it would replace, while you type. **In progress.** |
