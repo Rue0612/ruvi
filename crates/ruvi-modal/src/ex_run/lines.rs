@@ -13,7 +13,7 @@ fn register_or_unnamed(register: Option<RegisterName>) -> RegisterName {
 }
 
 /// The text of `rows`, without the last newline.
-fn text_of((start, end): Rows, buf: &Buffer) -> String {
+pub(super) fn text_of((start, end): Rows, buf: &Buffer) -> String {
     let rope = buf.rope();
     let from = rope.line_to_char(start);
     let to = rope.line_to_char(end) + line_content_char_len(buf, end);
@@ -21,7 +21,7 @@ fn text_of((start, end): Rows, buf: &Buffer) -> String {
 }
 
 /// The edit that puts `text` above `row`, which may be one past the last.
-fn insert_lines(text: &str, row: usize, buf: &Buffer) -> Edit {
+pub(super) fn insert_lines(text: &str, row: usize, buf: &Buffer) -> Edit {
     let rope = buf.rope();
     if row < buf.len_lines() {
         let at = ByteIdx(rope.line_to_byte(row));
@@ -33,7 +33,7 @@ fn insert_lines(text: &str, row: usize, buf: &Buffer) -> Edit {
 }
 
 /// The edit that takes `rows` out.
-fn remove_lines((start, end): Rows, buf: &Buffer) -> Edit {
+pub(super) fn remove_lines((start, end): Rows, buf: &Buffer) -> Edit {
     let rope = buf.rope();
     let (from, to) = if end + 1 < buf.len_lines() {
         (rope.line_to_byte(start), rope.line_to_byte(end + 1))
@@ -46,7 +46,15 @@ fn remove_lines((start, end): Rows, buf: &Buffer) -> Edit {
     Edit::new(ByteIdx(from), ByteIdx(to), "")
 }
 
-fn commit(edits: Vec<Edit>, editor: &mut EditorState) -> Result<(), ModalError> {
+/// The edit that puts `text` in the place of `rows`.
+pub(super) fn replace_lines(text: &str, (start, end): Rows, buf: &Buffer) -> Edit {
+    let rope = buf.rope();
+    let to = rope.line_to_char(end) + line_content_char_len(buf, end);
+    let (from, to) = (rope.line_to_byte(start), rope.char_to_byte(to));
+    Edit::new(ByteIdx(from), ByteIdx(to), text)
+}
+
+pub(super) fn commit(edits: Vec<Edit>, editor: &mut EditorState) -> Result<(), ModalError> {
     let changes = ChangeSet::from_edits(edits, editor.active_buffer().rope())?;
     let cursor = editor.cursor();
     let tx = Transaction::new(changes, Some(cursor), Some(cursor), None, TxOrigin::User);
@@ -189,11 +197,27 @@ impl ModalEngine {
 
     /// The row that lines put after `addr` get; line 0 is above the first.
     fn destination(&self, addr: &LineAddr, editor: &EditorState) -> Result<usize, ModalError> {
-        let line = self.addresses(editor).line(addr)?;
+        Self::checked_destination(self.addresses(editor).line(addr)?, editor)
+    }
+
+    fn checked_destination(line: isize, editor: &EditorState) -> Result<usize, ModalError> {
         usize::try_from(line)
             .ok()
             .filter(|&row| row <= last_text_row(editor.active_buffer()) + 1)
             .ok_or_else(|| ModalError::InvalidCommandArgs("E16: Invalid range".to_owned()))
+    }
+
+    /// The row below the last line of `range`, or below the cursor's.
+    pub(super) fn row_below(
+        &self,
+        range: Option<&LineRange>,
+        editor: &EditorState,
+    ) -> Result<usize, ModalError> {
+        let Some(range) = range else {
+            return Ok(self.rows_and_folds(None, editor)?.1 + 1);
+        };
+        let last = self.addresses(editor).ends(range)?.1;
+        Self::checked_destination(last, editor)
     }
 
     /// Puts the cursor in the screen column `want` of `row`.
