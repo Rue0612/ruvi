@@ -90,3 +90,40 @@ fn layout_counts_the_codes_of_invisible_characters() {
     let input = typed("a\u{200B}b");
     assert_eq!(input.layout(40).cursor, (0, 10));
 }
+
+#[test]
+fn a_box_of_one_line_keeps_line_breaks_out_and_has_a_limit() {
+    let mut input = TextInput::default();
+    input.insert_line("4/0Af\r\nJoh\n", 9);
+    assert_eq!(input.text(), "4/0Af Joh");
+    input.insert_line("x", 9);
+    assert_eq!(input.text(), "4/0Af Joh");
+}
+
+#[test]
+fn a_text_that_was_taken_is_nowhere_in_the_box() {
+    let mut input = TextInput::default();
+    input.insert_line("secret", 9);
+    assert_eq!(input.take(), "secret");
+    input.older();
+    assert_eq!(input, TextInput::default());
+}
+
+#[test]
+fn one_line_follows_the_cursor_and_hides_what_is_not_readable() {
+    let mut input = TextInput::default();
+    input.insert("abcdef");
+    assert_eq!(input.one_line(10, |_| 2), ("ab••••".to_owned(), 6));
+    assert_eq!(input.one_line(10, |all| all), ("abcdef".to_owned(), 6));
+    assert_eq!(input.one_line(4, |all| all), ("def".to_owned(), 3));
+    input.home();
+    assert_eq!(input.one_line(4, |_| 0), ("••••••".to_owned(), 0));
+    let mut hidden = TextInput::default();
+    hidden.insert("a\u{200B}漢");
+    let (text, cursor) = hidden.one_line(40, |all| all);
+    assert_eq!(
+        cursor,
+        crate::visible_text::visible_width("a\u{200B}漢"),
+        "{text}"
+    );
+}

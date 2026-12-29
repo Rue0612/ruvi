@@ -23,6 +23,7 @@ Every task follows `AGENTS.md` and updates `:help` in the same PR. Code cites th
 - `T4.2b` Completion and format. Done: completion menu, format, format on save, work progress window. Missing: snippets, buffer and path sources, signature help, `markdownlint`.
 - `T3.5` Git signs. Done: signs in the sign column, `]c` `[c`, and stage, undo, reset and preview of hunks. What is left is in its row under Beta 0.2.
 - `T5.1` Debug protocol. Done: the client code. Missing: nothing uses it yet; what is left is in its row under Beta 0.2.
+- `T5.2` Debugger UI. Done: breakpoints in the editor, with a condition, hits or a message. What is left is in its row under Beta 0.2.
 
 ## Now
 

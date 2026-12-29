@@ -203,7 +203,8 @@ fn removing_waits_for_the_user_and_enter_or_deny_declines_it() {
     let mut rig = rig(BOTH, BOTH_ALLOWED.to_vec());
     let (dialog, answer) = rig.run("remove", Some(DialogInput::Confirm));
     let dialog = dialog.expect("expected package confirmation dialog");
-    assert_eq!(dialog.title, "Plugin demo: Allow package change?");
+    assert_eq!(dialog.asker.as_deref(), Some("Plugin demo"));
+    assert_eq!(dialog.title, "Allow package change?");
     assert_eq!(dialog.body[0], "Plugin demo wants to remove server:");
     assert_eq!(dialog.body[1], "taplo");
     assert_eq!(dialog.selected, packages::DENY_CHOICE);

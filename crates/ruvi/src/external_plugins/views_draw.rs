@@ -11,9 +11,15 @@ use ruvi_tui::ui::{
 #[path = "views_rows.rs"]
 mod rows;
 pub(super) use rows::{RowIndex, row_index};
+#[path = "views_legend.rs"]
+mod legend;
+pub(in crate::external_plugins) use legend::legend_rows;
+use legend::{draw_legend, layout_legend};
 
 use super::view_style::{selected_span_cell, span_cell, style_color};
-use super::views::{CLOSE_DESC, CLOSE_KEY, LEGEND_GAP, RESERVED_BOTTOM_ROWS, Rect, TEXT_PADDING};
+use super::views::copy;
+use super::views::field::{FIELD_ROWS, Field, is_choice, line_width, lines_above};
+use super::views::{RESERVED_BOTTOM_ROWS, Rect, TEXT_PADDING, can_stop};
 use crate::features::file_tree::{display_width, write_sanitized_graphemes};
 
 /// Full notice shown when the terminal is too small for the normal plugin view.
@@ -30,63 +36,32 @@ pub(super) fn text_width(inner_cols: usize, is_list: bool) -> usize {
     inner_cols.saturating_sub(2 * TEXT_PADDING + gutter).max(1)
 }
 
-/// Packs legend entries (`view.keys` plus `q close`) into rows that fit within
-/// `inner_cols`, capped to leave at least one content row while prioritizing
-/// `q close` when vertical space is tight.
-pub(super) fn layout_legend(
-    view: &View,
-    inner_cols: usize,
-    inner_rows: usize,
-) -> Vec<Vec<(&str, &str)>> {
-    let budget = inner_cols.saturating_sub(2 * TEXT_PADDING).max(1);
-    let gap_w = LEGEND_GAP.len();
-    let entries = view
-        .keys
-        .iter()
-        .map(|k| (k.key.as_str(), k.desc.as_str()))
-        .chain(std::iter::once((CLOSE_KEY, CLOSE_DESC)));
+/// What [`draw_view`] shows of an open view.
+#[derive(Clone, Copy)]
+pub(super) struct Shown<'a> {
+    pub(super) view: &'a View,
+    /// The text of the view's field.
+    pub(super) field: Option<&'a Field>,
+    pub(super) cursor: usize,
+    /// The view's text to copy shows as selected.
+    pub(super) copied: bool,
+    pub(super) scroll: usize,
+}
 
-    let mut rows: Vec<Vec<(&str, &str)>> = Vec::new();
-    let mut current: Vec<(&str, &str)> = Vec::new();
-    let mut current_w = 0usize;
-
-    for (key, desc) in entries {
-        let entry_w = display_width(key) + 1 + display_width(desc);
-        let needed = if current.is_empty() {
-            entry_w
-        } else {
-            gap_w + entry_w
-        };
-        if !current.is_empty() && current_w.saturating_add(needed) > budget {
-            rows.push(std::mem::take(&mut current));
-            current_w = 0;
-        }
-        current_w = current_w.saturating_add(if current.is_empty() {
-            entry_w
-        } else {
-            gap_w + entry_w
-        });
-        current.push((key, desc));
+impl Shown<'_> {
+    /// Whether the keys go to the field.
+    fn in_field(&self) -> bool {
+        self.field.is_some_and(Field::has_keys)
     }
-    if !current.is_empty() {
-        rows.push(current);
-    }
-
-    let max_legend_rows = inner_rows.saturating_sub(1).max(1);
-    if rows.len() > max_legend_rows {
-        let close_row = rows.pop().unwrap_or_else(|| vec![(CLOSE_KEY, CLOSE_DESC)]);
-        rows.truncate(max_legend_rows.saturating_sub(1));
-        rows.push(close_row);
-    }
-    rows
 }
 
 /// Number of inner rows available for content above the wrapped key legend.
 pub(super) fn content_rows(view: &View, rect: Rect) -> usize {
     let inner_cols = usize::from(rect.width.saturating_sub(2));
     let inner_rows = usize::from(rect.height.saturating_sub(2));
-    let legend_count = layout_legend(view, inner_cols, inner_rows).len();
-    inner_rows.saturating_sub(legend_count).max(1)
+    inner_rows
+        .saturating_sub(legend_rows(view, inner_cols, inner_rows))
+        .max(1)
 }
 
 type SpanStyle = (Style, Option<Style>);
@@ -133,17 +108,34 @@ pub(super) const fn scroll_for_span(
     }
 }
 
+/// The first display row on screen, in a window of `rows` content rows: the
+/// stored `scroll`, moved so the field with the keyboard, or else the cursor
+/// line of a list, stays visible.
+pub(super) fn shown_scroll(
+    shown: Shown<'_>,
+    index: &RowIndex,
+    scroll: usize,
+    rows: usize,
+) -> usize {
+    let total = index.total();
+    let in_field = index.field().filter(|_| shown.in_field());
+    let on_cursor = || can_stop(shown.view, shown.cursor).then(|| index.span(shown.cursor));
+    match in_field.or_else(on_cursor) {
+        Some((start, height)) => scroll_for_span(scroll, start, height, total, rows),
+        None => scroll.min(total.saturating_sub(rows)),
+    }
+}
+
 /// Draws a full plugin view inside `rect` with soft-wrapped content, selection
 /// markers for list views, and a multi-row key legend.
 pub(super) fn draw_view(
-    view: &View,
-    cursor: usize,
-    scroll: usize,
+    shown: Shown<'_>,
     cache: &mut Option<RowIndex>,
     rect: Rect,
     grid: &mut CellGrid,
     theme: &UiTheme,
 ) {
+    let Shown { view, scroll, .. } = shown;
     draw_rounded_box(
         grid,
         rect.top,
@@ -157,31 +149,50 @@ pub(super) fn draw_view(
     let inner_cols = usize::from(rect.width.saturating_sub(2));
     let inner_rows = usize::from(rect.height.saturating_sub(2));
     let base_col = rect.left + 1;
-    let legend = layout_legend(view, inner_cols, inner_rows);
-    let rows = inner_rows.saturating_sub(legend.len());
-    let width = text_width(inner_cols, view.list);
+    let legend = layout_legend(view, shown.in_field(), inner_cols, inner_rows);
+    let rows = inner_rows.saturating_sub(legend_rows(view, inner_cols, inner_rows));
 
-    let index = row_index(cache, &view.lines, width);
-    let (item_start, item_height) = index.span(cursor);
-    let total_rows = index.total();
-    let display_scroll = if view.list {
-        scroll_for_span(scroll, item_start, item_height, total_rows, rows)
-    } else {
-        scroll.min(total_rows.saturating_sub(rows))
-    };
+    let index = row_index(cache, view, inner_cols);
+    let display_scroll = shown_scroll(shown, index, scroll, rows);
 
-    draw_content(view, index, cursor, display_scroll, rect, rows, grid, theme);
+    draw_content(shown, index, display_scroll, rect, rows, grid, theme);
+    draw_field(shown, index, display_scroll, rect, rows, grid, theme);
     draw_legend(&legend, rect, base_col, inner_cols, grid, theme);
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "content painter receives view layout geometry, scroll state, and render target"
-)]
-fn draw_content(
-    view: &View,
+/// Draws the rows of the view's field that are on the screen.
+fn draw_field(
+    shown: Shown<'_>,
     index: &RowIndex,
-    cursor: usize,
+    display_scroll: usize,
+    rect: Rect,
+    rows: usize,
+    grid: &mut CellGrid,
+    theme: &UiTheme,
+) {
+    let Some(((state, field), (start, _))) = shown
+        .field
+        .zip(shown.view.field.as_ref())
+        .zip(index.field())
+    else {
+        return;
+    };
+    let inner_cols = usize::from(rect.width.saturating_sub(2));
+    for row in 0..FIELD_ROWS {
+        let Some(painted) = (start + row).checked_sub(display_scroll) else {
+            continue;
+        };
+        if painted < rows {
+            let screen_row = rect.top + 1 + u16::try_from(painted).unwrap_or(0);
+            let at = (screen_row, rect.left + 1);
+            state.draw_row(field, row, at, inner_cols, grid, theme);
+        }
+    }
+}
+
+fn draw_content(
+    shown: Shown<'_>,
+    index: &RowIndex,
     display_scroll: usize,
     rect: Rect,
     rows: usize,
@@ -190,17 +201,24 @@ fn draw_content(
 ) {
     let inner_cols = usize::from(rect.width.saturating_sub(2));
     let base_col = rect.left + 1;
+    let Shown { view, cursor, .. } = shown;
     let first = index.line_at(display_scroll);
-    let mut display_row = index.span(first).0;
-    let mut painted = 0usize;
+    let end = display_scroll + rows;
 
     for (line_idx, line) in view.lines.iter().enumerate().skip(first) {
-        if painted >= rows {
+        let line_start = index.span(line_idx).0;
+        if line_start >= end {
             break;
         }
-        let count = index.span(line_idx).1;
-        let wrapped = wrap_line(line, index.width);
-        let is_selected = view.list && line_idx == cursor;
+        let wrapped = wrap_line(line, line_width(view, line_idx, inner_cols));
+        let is_list = is_choice(view, line_idx);
+        let is_selected = line_idx == cursor && !shown.in_field() && can_stop(view, line_idx);
+        let look = match (copy::is_text(view, line_idx), shown.copied) {
+            (true, true) => Look::Copied,
+            (true, false) => Look::Copyable,
+            _ if is_selected => Look::Selected,
+            _ => Look::Plain,
+        };
         let row_bg = if is_selected {
             theme.cursorline_bg
         } else {
@@ -208,17 +226,18 @@ fn draw_content(
         };
 
         for (sub_idx, segments) in wrapped.into_iter().enumerate() {
-            let abs_row = display_row + sub_idx;
+            let abs_row = line_start + sub_idx;
             if abs_row < display_scroll {
                 continue;
             }
-            if painted >= rows {
+            if abs_row >= end {
                 break;
             }
+            let painted = abs_row - display_scroll;
             let screen_row = rect.top + 1 + u16::try_from(painted).unwrap_or(0);
             fill_row(grid, screen_row, base_col, inner_cols, row_bg, theme);
             let mut off = TEXT_PADDING;
-            if view.list {
+            if is_list {
                 let marker_col = base_col.saturating_add(u16::try_from(off).unwrap_or(0));
                 let marker_budget = inner_cols.saturating_sub(off);
                 off += draw_selection_marker(
@@ -242,80 +261,9 @@ fn draw_content(
                     write_limit,
                     &span,
                     row_bg,
-                    is_selected,
+                    look,
                     theme,
                 );
-            }
-            painted += 1;
-        }
-        display_row = display_row.saturating_add(count);
-    }
-}
-
-fn draw_legend(
-    legend: &[Vec<(&str, &str)>],
-    rect: Rect,
-    base_col: u16,
-    inner_cols: usize,
-    grid: &mut CellGrid,
-    theme: &UiTheme,
-) {
-    let legend_count = u16::try_from(legend.len()).unwrap_or(0);
-    let legend_top = rect.top + rect.height - 1 - legend_count;
-    let limit = inner_cols.saturating_sub(TEXT_PADDING);
-    let key_fg = style_color(Style::Key, theme);
-    let muted_fg = style_color(Style::Muted, theme);
-
-    for (i, row_entries) in legend.iter().enumerate() {
-        let legend_row = legend_top + u16::try_from(i).unwrap_or(0);
-        fill_row(
-            grid,
-            legend_row,
-            base_col,
-            inner_cols,
-            theme.float_bg,
-            theme,
-        );
-        let mut off = TEXT_PADDING;
-        for (idx, &(key, desc)) in row_entries.iter().enumerate() {
-            if idx > 0 {
-                off = write_sanitized_graphemes(
-                    grid,
-                    legend_row,
-                    base_col,
-                    off,
-                    limit,
-                    LEGEND_GAP,
-                    muted_fg,
-                    theme.float_bg,
-                    CellModifiers::NONE,
-                );
-            }
-            off = write_sanitized_graphemes(
-                grid,
-                legend_row,
-                base_col,
-                off,
-                limit,
-                key,
-                key_fg,
-                theme.float_bg,
-                CellModifiers::BOLD,
-            );
-            let desc_text = format!(" {desc}");
-            off = write_sanitized_graphemes(
-                grid,
-                legend_row,
-                base_col,
-                off,
-                limit,
-                &desc_text,
-                muted_fg,
-                theme.float_bg,
-                CellModifiers::NONE,
-            );
-            if off >= limit {
-                break;
             }
         }
     }
@@ -414,7 +362,14 @@ pub(super) fn draw_too_small(title: Option<&str>, grid: &mut CellGrid, theme: &U
     }
 }
 
-fn fill_row(grid: &mut CellGrid, row: u16, base_col: u16, cols: usize, bg: Color, theme: &UiTheme) {
+pub(super) fn fill_row(
+    grid: &mut CellGrid,
+    row: u16,
+    base_col: u16,
+    cols: usize,
+    bg: Color,
+    theme: &UiTheme,
+) {
     if row >= grid.height() {
         return;
     }
@@ -426,6 +381,20 @@ fn fill_row(grid: &mut CellGrid, row: u16, base_col: u16, cols: usize, bg: Color
         }
         grid.set_cell_with_char(row, col, ' ', theme.float_fg, bg, None, CellModifiers::NONE);
     }
+}
+
+/// How the text of a line is drawn.
+#[derive(Clone, Copy)]
+enum Look {
+    /// In the plugin's styles.
+    Plain,
+    /// The same, on the cursor's line.
+    Selected,
+    /// The text to copy: always in Ruvi's own style, so that the plugin can't
+    /// hide what the user copies.
+    Copyable,
+    /// The text to copy, just copied.
+    Copied,
 }
 
 #[expect(
@@ -440,13 +409,14 @@ fn put_span(
     max_cols: usize,
     span: &Span,
     bg: Color,
-    selected: bool,
+    look: Look,
     theme: &UiTheme,
 ) -> usize {
-    let (fg, bg, modifiers) = if selected {
-        selected_span_cell(span, bg, theme)
-    } else {
-        span_cell(span, bg, theme, style_color)
+    let (fg, bg, modifiers) = match look {
+        Look::Plain => span_cell(span, bg, theme, style_color),
+        Look::Selected => selected_span_cell(span, bg, theme),
+        Look::Copyable => (style_color(Style::Accent, theme), bg, CellModifiers::NONE),
+        Look::Copied => (theme.float_fg, theme.visual_bg, CellModifiers::MARKED),
     };
     write_sanitized_graphemes(
         grid, row, base_col, off, max_cols, &span.text, fg, bg, modifiers,

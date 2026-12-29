@@ -62,6 +62,40 @@ pub struct Download {
     pub bin: String,
 }
 
+impl Download {
+    /// Checks the checksum, the path and the URL.
+    pub(super) fn validate(&self) -> Result<(), String> {
+        if self.sha256.len() != 64 || !self.sha256.chars().all(|c| c.is_ascii_hexdigit()) {
+            return Err("sha256 must be 64 hex digits".into());
+        }
+        if !contained(&self.bin) {
+            return Err(format!("bin `{}` escapes the package", self.bin));
+        }
+        if !(self.url.starts_with("https://") || self.url.starts_with("file://")) {
+            return Err("url must be https:// or file://".into());
+        }
+        Ok(())
+    }
+
+    /// Downloads into `work`, checks and unpacks into `pkg`.
+    pub(super) fn install_into(&self, work: &Path, pkg: &Path) -> Result<(), String> {
+        let file = work.join("download");
+        fetch(&self.url, &file)?;
+        verify_sha256(&file, &self.sha256)?;
+        unpack(self, &file, pkg)?;
+        finish_bin(pkg, &self.bin)
+    }
+}
+
+/// Makes `bin` in `pkg` executable. It must be there.
+fn finish_bin(pkg: &Path, bin: &str) -> Result<(), String> {
+    let path = pkg.join(bin);
+    if !path.is_file() {
+        return Err(format!("`{bin}` is missing from the package"));
+    }
+    make_executable(&path).map_err(|e| e.to_string())
+}
+
 /// A server distributed as a crate on crates.io, built with
 /// `cargo install --locked` (needs `cargo`).
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -206,7 +240,7 @@ fn system_install_command(manager: &str, package: &str) -> Option<String> {
 }
 
 /// A relative path that stays inside its base directory.
-fn contained(rel: &str) -> bool {
+pub(super) fn contained(rel: &str) -> bool {
     let path = Path::new(rel);
     !rel.is_empty()
         && path
@@ -235,19 +269,8 @@ impl ServerSpec {
             return bad("empty command".into());
         }
         for (platform, download) in &spec.download {
-            let is_hash = download.sha256.len() == 64
-                && download.sha256.chars().all(|c| c.is_ascii_hexdigit());
-            if !is_hash {
-                return bad(format!("{platform}: sha256 must be 64 hex digits"));
-            }
-            if !contained(&download.bin) {
-                return bad(format!(
-                    "{platform}: bin `{}` escapes the package",
-                    download.bin
-                ));
-            }
-            if !(download.url.starts_with("https://") || download.url.starts_with("file://")) {
-                return bad(format!("{platform}: url must be https:// or file://"));
+            if let Err(what) = download.validate() {
+                return bad(format!("{platform}: {what}"));
             }
         }
         if let Some(cargo) = &spec.cargo {
@@ -527,15 +550,14 @@ pub fn install_server_pinned(
     std::fs::create_dir_all(&pkg).map_err(|e| err(e.to_string()))?;
 
     let bin = if let Some(download) = spec.download.get(platform) {
-        let file = work.path().join("download");
-        fetch(&download.url, &file).map_err(err)?;
-        verify_sha256(&file, &download.sha256).map_err(err)?;
-        unpack(download, &file, &pkg).map_err(err)?;
+        download.install_into(work.path(), &pkg).map_err(err)?;
         download.bin.clone()
     } else if let Some(cargo) = &spec.cargo {
         cargo_install(cargo, &pkg).map_err(err)?;
         let ext = if cfg!(windows) { ".exe" } else { "" };
-        format!("bin/{}{ext}", spec.program())
+        let bin = format!("bin/{}{ext}", spec.program());
+        finish_bin(&pkg, &bin).map_err(err)?;
+        bin
     } else {
         return Err(PackageError::NotInstallable {
             name: name.to_owned(),
@@ -543,11 +565,6 @@ pub fn install_server_pinned(
         });
     };
 
-    let bin_path = pkg.join(&bin);
-    if !bin_path.is_file() {
-        return Err(err(format!("`{bin}` is missing from the package")));
-    }
-    make_executable(&bin_path).map_err(|e| err(e.to_string()))?;
     let manifest = ServerManifest {
         name: name.to_owned(),
         version: spec.version.clone(),

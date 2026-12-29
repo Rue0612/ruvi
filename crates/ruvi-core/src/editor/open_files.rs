@@ -198,9 +198,10 @@ impl EditorState {
     }
 
     /// Adds `buf` to the open buffers.
-    pub(super) fn insert_buffer(&mut self, buf: Buffer) -> BufferId {
+    pub(super) fn insert_buffer(&mut self, mut buf: Buffer) -> BufferId {
         let id = BufferId(self.next_buffer_id);
         self.next_buffer_id = self.next_buffer_id.saturating_add(1);
+        self.restore_breakpoints(&mut buf);
         self.buffers.insert(id, buf);
         id
     }

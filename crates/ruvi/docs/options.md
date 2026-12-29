@@ -18,8 +18,8 @@ Every key, with its type, default and use. Keys in a `[table]` are written `tabl
 - `confirm` — Bool, `true`. Ask what to do when quitting, or `:e` with no file, would lose unsaved changes; `false` makes them fail (`E37`). Closing one file always asks (`:help confirm`)
 - `autoread` — Bool, `true`. Reload files changed on disk when they have no unsaved changes
 - `updatetime` — Integer ms, `250`. Idle time before plugins get `CursorHold`
-- `timeoutlen` — Integer ms, `300`. Wait for the next key of a mapping, and before key hints show
-- `question_delay` — Integer ms, `500`. A question that opens by itself (from a plugin, a package change, a language server or a recovery copy) waits until you stopped typing for this long, and takes its first key or click only after the same time. `0` turns both off
+- `timeoutlen` — Integer ms, `300`. Wait for the next key of a mapping, and before key hints show. Vim's own prefixes (`g`, `z`, `Z`, `[`, `]`, `<C-w>`) wait with no limit
+- `question_delay` — Integer ms, `500`. A question that opens by itself (from a plugin, a package change, a language server or a recovery copy) waits until you stopped typing for this long, and takes its first key or click only after the same time. A window of a plugin with a text field waits the same way. `0` turns this off
 - `theme` — String, `"catppuccin-mocha"`. Theme name (`:help theme`). Built-in themes are `"catppuccin-mocha"` and `"high-contrast"`. Setting the `NO_COLOR` environment variable to a non-empty value suppresses all ANSI color codes while keeping bold, underline, undercurl, and reverse-video modifiers
 - `transparent_background` — Bool, `true`. Use the terminal's background
 - `home` — String, `""` (none). Plugin that draws the home screen when Ruvi starts with no file. It must also be listed as `[plugin.<name>]` with `allow = ["ui"]`. The `config.toml` Ruvi writes on the first start uses `"ruvi-home"`
@@ -72,15 +72,21 @@ Every key, with its type, default and use. Keys in a `[table]` are written `tabl
 - `smartcase` — Bool, `true`. An uppercase letter makes the search case-sensitive
 - `hlsearch` — Bool, `true`. Highlight all matches
 - `wrapscan` — Bool, `true`. Search wraps around the file
-- `inccommand` — String, `"split"`. Preview `:s` in a split; `"nosplit"` turns the preview off
+- `inccommand` — String, `"split"`. Preview `:s` in a split and highlight what it replaces; `"nosplit"` turns the preview off
 - `yank_highlight` — Integer ms, `150`. Flash yanked text; `0` turns it off
 - `autopairs` — Bool, `true`. Close brackets and quotes (`:help autopairs`)
 - `guess_indent` — Bool, `true`. Detect the indent when a file opens
 - `which_key` — Bool, `true`. Key hints panel (`:help which-key`)
+- `which_key_position` — `"bottom"` or `"corner"`, `"bottom"`. Where the key hints panel sits
+- `which_key_rows` — Number, `0`. Rows of keys in the panel; `0` is 4 at the bottom and 12 in the corner
 - `file_tree` — Bool, `true`. The `\` file tree
+- `file_tree_layout` — Text, `"float"`. `"float"` is a box over the editor, `"sidebar"` a column at the left (`:help file_tree`)
+- `file_tree_width` — Number, `35`. Columns of the sidebar; at least 16, at most half the screen
+- `picker_layout` — String, `"palette"`. Where a search shows the text of the selected file: `"palette"` nowhere, `"side"` at the right, or `"stacked"` under the list (`:help search-preview`)
 
 ## Tables
 
+- `packages.details` — Bool, `true`. `:packages` opens with the details of the selected row (`<Tab>` hides and shows them)
 - `treesitter.ensure_installed` — Array of strings, `["rust"]`. Grammars installed when missing
 - `treesitter.disabled` — Array of strings, `[]`. Installed grammars to turn off
 - `servers.ensure_installed` — Array of strings, `["rust_analyzer", "taplo"]`. Servers installed when missing, unless already in `$PATH`

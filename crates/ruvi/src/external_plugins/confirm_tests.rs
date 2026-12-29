@@ -92,9 +92,7 @@ fn mcp_connect_params(cancel_id: Option<&str>) -> UiConfirmParams {
             choice("no", "Deny", Some('n')),
         ],
         cancel_id: cancel_id.map(str::to_owned),
-        default_id: None,
-        approve_id: None,
-        chat: None,
+        ..UiConfirmParams::default()
     }
 }
 
@@ -103,10 +101,7 @@ fn simple_params(title: &str) -> UiConfirmParams {
         title: title.to_owned(),
         message: "Proceed?".to_owned(),
         choices: vec![choice("yes", "Yes", None), choice("no", "No", None)],
-        cancel_id: None,
-        default_id: None,
-        approve_id: None,
-        chat: None,
+        ..UiConfirmParams::default()
     }
 }
 
@@ -191,12 +186,9 @@ fn multi_choice_selection_via_mouse_click_and_rendered_dialog() {
 
     assert!(
         rows.iter()
-            .any(|r| r.contains("Plugin ruvi-mcp: Allow MCP client?"))
+            .any(|r| r.contains("Allow MCP client?") && r.contains("Plugin ruvi-mcp"))
     );
-    assert!(
-        rows.iter()
-            .any(|r| r.contains("j/k move · Enter choose · Esc cancel"))
-    );
+    assert!(rows.iter().any(|r| r.contains("Enter choose   Esc cancel")));
 
     let always_row = rows
         .iter()
@@ -265,24 +257,25 @@ fn cancel_via_esc_q_and_ctrl_c_returns_none_or_cancel_id() {
     assert_eq!(reply.unwrap().result.choice.as_deref(), Some("dismissed"));
 }
 
+/// Who asks the open question, and its title.
+fn asked(h: &Harness) -> (&str, &str) {
+    let dialog = h.editor.dialog().unwrap();
+    (dialog.asker.as_deref().unwrap(), &dialog.title)
+}
+
 #[test]
-fn anti_spoofing_prefix_and_control_bidi_sanitization() {
+fn anti_spoofing_asker_and_control_bidi_sanitization() {
     let params = UiConfirmParams {
         title: "\x1b[31mTrust this folder?\u{202E}\x07\nFake".to_owned(),
         message: "Line 1\x1b]0;pwn\x07\r\nLine 2\u{2066}bidi\u{009B}2J\n\n\tIndented".to_owned(),
         choices: vec![choice("ok", "\x1b[1mAllow\u{202E}\x7f", None)],
-        cancel_id: None,
-        default_id: None,
-        approve_id: None,
-        chat: None,
+        ..UiConfirmParams::default()
     };
     let validated = validate_confirm("evil\n\u{202E}plugin", &params).unwrap();
     let snap = validated.snapshot();
 
-    assert!(
-        snap.title
-            .starts_with("Plugin evil<U+000A><U+202E>plugin: ")
-    );
+    let asker = snap.asker.as_deref().unwrap();
+    assert_eq!(asker, "Plugin evil<U+000A><U+202E>plugin");
     assert!(!snap.title.chars().any(is_unsafe_control));
     assert_eq!(snap.body.len(), 3, "safe newlines become paragraphs");
     assert!(snap.body.iter().all(|p| !p.chars().any(is_unsafe_control)));
@@ -297,7 +290,7 @@ fn anti_spoofing_prefix_and_control_bidi_sanitization() {
     };
     assert_eq!(
         validate_confirm("mcp", &empty_title).unwrap().title(),
-        "Plugin mcp: Confirm"
+        "Confirm"
     );
 }
 
@@ -414,13 +407,13 @@ fn fifo_queue_waits_for_lsp_trust_and_other_plugin_confirms() {
 
     // Alpha activates first (FIFO); neither LSP trust nor beta can clobber it.
     assert!(h.present());
-    assert_eq!(h.editor.dialog().unwrap().title, "Plugin alpha: First");
+    assert_eq!(asked(&h), ("Plugin alpha", "First"));
     assert!(!h.dialog.open_lsp_trust(&mut h.editor, lsp_trust_dialog()));
     assert!(!h.present());
 
     assert_eq!(h.feed(DialogInput::Confirm).1.unwrap().request_id, 101);
     assert!(h.present());
-    assert_eq!(h.editor.dialog().unwrap().title, "Plugin beta: Second");
+    assert_eq!(asked(&h), ("Plugin beta", "Second"));
     let reply = h.feed(DialogInput::Pick(1)).1.unwrap();
     assert_eq!(reply.plugin, "beta");
     assert_eq!(reply.request_id, 102);
@@ -475,7 +468,7 @@ fn drop_plugin_cancels_active_and_queued_only_for_that_plugin() {
     assert_eq!(h.queue.owners(), BTreeSet::from(["healthy"]));
 
     assert!(h.present());
-    assert_eq!(h.editor.dialog().unwrap().title, "Plugin healthy: Keep me");
+    assert_eq!(asked(&h), ("Plugin healthy", "Keep me"));
     let none = h.dialog.drop_plugin(&mut h.editor, &mut h.queue, "unknown");
     assert!(none.is_empty() && h.dialog.is_open());
 }

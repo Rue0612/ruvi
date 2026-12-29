@@ -55,6 +55,35 @@ Ranges and `:s/…/…/` show no popup.
 
 Options: `:help cmdline_completion.enabled`, then `max_items`, `visible_rows` and `min_chars`. Theme keys: `float_bg`, `cursorline_bg`, `which_key_group_fg`, `which_key_separator_fg`.
 
+## Commands on Lines (`:g`, `:norm`, `:sort`)
+
+They work as in Neovim, on the lines of a range or on the cursor's line. `u` undoes a whole command line at once. `<C-c>` stops a long `:g` or `:norm`; what it did so far stays, and `u` takes it back.
+
+- `:d [reg] [count]` / `:y [reg] [count]` — Delete / yank
+- `:m {line}` / `:t {line}` (`:co`) — Move / copy below that line (`:m0` is the top, `:m$` the end)
+- `:>` / `:<` — Indent / dedent; `:>>` goes two levels
+- `:j[!] [count]` — Join lines; `!` leaves the blanks alone
+- `:pu[!] [reg]` — Put a register below the line, or above with `!`
+- `:norm[!] {keys}` — Type Normal mode keys, on each line when there is a range (`:%norm A;`). `!` leaves out your own shortcuts
+- `:sort[!] [i][u][n][f][x][o][b] [/pattern/ [r]]` — Sort lines, all of them without a range. `!` reverses, `i` ignores case, `u` drops repeated lines, `n` sorts by number, `f` by decimal, `x` / `o` / `b` by hexadecimal, octal or binary. It skips what the pattern matches, or sorts by it with `r`
+- `:g/pattern/command` — Run a command on every line that matches (`:g/TODO/d`)
+- `:v/pattern/command` or `:g!` — On every line that doesn't
+
+A command in `:g` works on the text: it can't open screens or run plugin commands.
+
+### Ranges
+
+`:12` goes to line 12. One address or two before a command choose its lines:
+
+- `5`, `.` (this line), `$` (last line), `%` (all), `'a` (mark), `'<,'>` or `*` (selection)
+- `/pattern/` / `?pattern?` — The next / previous line that matches
+- `+2` / `-2` after an address, or alone from the cursor
+- `2,5` — From one to the other. With `;` the second counts from the first (`/fn/;+3`)
+
+### Several commands (`|`)
+
+`:g/a/d | w` and `:1d | $d` run one command after the other, up to the first error. In `:g` and `:norm` the `|` belongs to them, as it does in a plugin's command. Write `\|` for a `|` in an argument.
+
 ## `:confirm` Interactive Prompt
 
 A command that would lose unsaved changes asks first:
@@ -87,7 +116,8 @@ When a save that was waiting for the formatter fails while you type a command, `
 - `:mes` (`:messages`) — `:help :messages`
 - `:conf` (`:confirm`) — Ask about unsaved changes
 - `:noh` (`:nohlsearch`) — Clear the search highlight
-- `:s` (`:substitute`) — `:help search`; takes a range
+- `:s` (`:substitute`), `:&`, `:&&`, `:~` — `:help search`; they take a range
+- `:d` (`:delete`), `:y` (`:yank`), `:m` (`:move`), `:t` (`:co`, `:copy`), `:>`, `:<`, `:j` (`:join`), `:pu` (`:put`), `:norm` (`:normal`), `:sor` (`:sort`), `:g` (`:global`), `:v` (`:vglobal`) — They take a range
 - `:sp` (`:split`), `:vs` (`:vsplit`), `:clo` (`:close`), `:on` (`:only`)
 - `:tabnew` (`:tabe`, `:tabedit`), `:tabc` (`:tabclose`), `:tabn` (`:tabnext`), `:tabp` (`:tabprev`, `:tabprevious`, `:tabN`)
 - `:cn` (`:cnext`), `:cp` (`:cprev`, `:cprevious`), `:cfir` (`:cfirst`), `:cla` (`:clast`), `:cc`, `:cope` (`:copen`), `:ccl` (`:cclose`)

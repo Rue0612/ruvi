@@ -1,6 +1,7 @@
 //! Editor state management, window options, clipboard abstraction, and immutable render snapshots.
 
 mod background;
+mod breakpoints;
 mod buffers;
 mod close;
 mod decorations;
@@ -13,6 +14,8 @@ mod folds;
 mod git_changes;
 mod git_signs;
 mod inlay_hints;
+mod key_hints;
+mod layout_hold;
 mod marks;
 mod message_area;
 mod open_files;
@@ -22,6 +25,7 @@ mod preview_word;
 mod quickfix;
 mod registers;
 mod scratch;
+mod side_panel;
 mod snapshot;
 mod substitute_preview;
 mod tab_close;
@@ -31,6 +35,7 @@ mod viewport;
 mod virtual_lines;
 mod windows;
 
+pub use self::breakpoints::PlacedBreakpoint;
 pub use self::preview_word::PREVIEW_WORD;
 pub use self::scratch::SearchRows;
 pub use self::substitute_preview::{
@@ -40,6 +45,7 @@ pub use self::substitute_preview::{
 
 use self::diff::map_diff_row;
 use self::folds::{BufferEdits, live_closed_folds, outermost_closed_fold, shift_closed_folds};
+pub use self::key_hints::{KeyHintsPanel, KeyHintsPosition};
 pub use self::tab_close::{
     TAB_CLOSE_DEFAULT_PADDING, TAB_CLOSE_ICON_NERD, TAB_CLOSE_ICON_PLAIN, TabClose, TabCloseButton,
 };
@@ -58,6 +64,7 @@ use std::sync::Arc;
 use compact_str::CompactString;
 use thiserror::Error;
 
+use crate::breakpoints::Breakpoints;
 use crate::buffer::{Buffer, UndoOutcome};
 use crate::coords::{BufferPoint, BufferRow, CharIdx, DisplayCol, VisualPoint, VisualRow};
 use crate::diff::{
@@ -282,8 +289,16 @@ pub struct FloatSnapshot {
 pub enum FloatInk {
     /// The float's own color.
     Plain,
-    /// The color of a diagnostic.
-    Severity(crate::diagnostics::DiagnosticSeverity),
+    /// A line of a diagnostic, which colors the bar beside it. The lines of
+    /// the message's first one are its `head`, written in that color too.
+    Diagnostic {
+        /// Of the diagnostic.
+        severity: crate::diagnostics::DiagnosticSeverity,
+        /// Whether it is part of the message's first line.
+        head: bool,
+    },
+    /// The empty row between two diagnostics.
+    Gap,
     /// A line a change adds.
     Added,
     /// A line a change removes.
@@ -463,6 +478,8 @@ pub struct RenderSnapshot {
     pub showtabline: u8,
     /// Rows kept free under the windows for a docked box.
     pub dock_rows: u16,
+    /// Whether a panel at the left takes columns from the windows.
+    pub side_panel: bool,
     /// Close button after each tab's label.
     pub tab_close: TabClose,
     /// Active macro recording register (`q{reg}`), if recording.
@@ -526,6 +543,7 @@ pub struct WindowState {
     cached_buffer_id: BufferId,
     cached_version: BufferVersion,
     cached_params: (u16, bool, bool, u8, u64, u64),
+    held_layout: Option<layout_hold::HeldLayout>,
 }
 
 impl WindowState {
@@ -563,6 +581,7 @@ impl WindowState {
             cached_buffer_id: BufferId(0),
             cached_version: BufferVersion(u64::MAX),
             cached_params: (0, false, false, 0, 0, 0),
+            held_layout: None,
         }
     }
 
@@ -640,18 +659,22 @@ pub struct EditorState {
     last_layout_area: Rect,
     unsaved: scratch::Unsaved,
     dock_rows: BTreeMap<TabId, u16>,
+    side_panel: side_panel::SidePanelState,
     diff_cache: RefCell<Option<Arc<DiffPairCache>>>,
     diff_dirty: Cell<bool>,
     #[cfg(test)]
     diff_compute_count: Cell<usize>,
     /// Lines that differ from the Git index, per buffer.
     git_marks: BTreeMap<BufferId, crate::git_signs::GitMarks>,
+    /// Breakpoints of files that are not open.
+    closed_breakpoints: BTreeMap<PathBuf, Breakpoints>,
     default_options: WindowOptions,
     #[cfg(feature = "treesitter")]
     syntax_map: crate::syntax_map::SyntaxMap,
     syntax_pending: bool,
     statusline: crate::statusline::StatuslineSettings,
     showtabline: u8,
+    key_hints_panel: KeyHintsPanel,
     tab_close: TabClose,
     preview_word: preview_word::PreviewWord,
     hovered_tab: Option<TabId>,
@@ -750,11 +773,13 @@ impl EditorState {
             },
             unsaved: scratch::Unsaved::default(),
             dock_rows: BTreeMap::new(),
+            side_panel: side_panel::SidePanelState::default(),
             diff_cache: RefCell::new(None),
             diff_dirty: Cell::new(false),
             #[cfg(test)]
             diff_compute_count: Cell::new(0),
             git_marks: BTreeMap::new(),
+            closed_breakpoints: BTreeMap::new(),
             default_options: options,
             #[cfg(feature = "treesitter")]
             syntax_map: crate::syntax_map::SyntaxMap::default(),
@@ -762,6 +787,7 @@ impl EditorState {
             statusline: crate::statusline::StatuslineSettings::default(),
             showtabline: 1,
             tab_close: TabClose::hidden(),
+            key_hints_panel: KeyHintsPanel::default(),
             preview_word: preview_word::PreviewWord::default(),
             hovered_tab: None,
             clicked_tab: None,
@@ -775,6 +801,13 @@ impl EditorState {
     #[cfg(feature = "treesitter")]
     pub fn set_grammar_registry(&mut self, registry: Arc<crate::treesitter::GrammarRegistry>) {
         self.syntax_map.set_registry(registry);
+    }
+
+    /// The grammars that color the buffers.
+    #[cfg(feature = "treesitter")]
+    #[must_use]
+    pub const fn grammar_registry(&self) -> Option<&Arc<crate::treesitter::GrammarRegistry>> {
+        self.syntax_map.registry()
     }
 
     /// Grammar name highlighting buffer `id`, if any.
@@ -1235,7 +1268,6 @@ fn visible_buffer_rows(win: &WindowState, height: u16) -> std::ops::Range<usize>
 
 /// Coalesced visible buffer row ranges shown by `win`, excluding hidden rows
 /// inside closed folds (while keeping each closed fold's visible header row).
-#[cfg(feature = "treesitter")]
 fn visible_highlight_row_ranges(win: &WindowState, height: u16) -> Vec<std::ops::Range<usize>> {
     let dm = &win.display_map;
     let start_vrow = win.top_visual_row.0;

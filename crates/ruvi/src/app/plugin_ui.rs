@@ -10,18 +10,21 @@ use ruvi_tui::ui::{
 
 use super::dialog::DialogOwner;
 use crate::external_plugins::{Externals, PluginUi, dock_area, docked_status};
+use crate::features::picker::Picker;
 use crate::plugin::PluginHost;
 use crate::*;
 
-/// The time until the next frame of an animation: the preview tab's word or
-/// the map's glide.
+/// The time until the next frame of an animation (the preview tab's word or the
+/// map's glide), or until a list's preview says that a file is late.
 pub(crate) fn animation_wait(
     editor: &EditorState,
     services: &RuntimeServices,
     now: Instant,
 ) -> Option<std::time::Duration> {
     let glide = services.externals.as_ref().and_then(Externals::glide_wait);
-    [editor.animation_wait(now), glide]
+    let picker = services.plugins.get::<Picker>();
+    let preview = picker.and_then(|picker| picker.preview_wait(now));
+    [editor.animation_wait(now), glide, preview]
         .into_iter()
         .flatten()
         .min()
@@ -89,13 +92,16 @@ pub(crate) fn tab_key(
 
 /// Whether the editor takes a paste: not when the docked input or the map's
 /// text box of the active tab has the focus (it takes the text) or a plugin
-/// view does.
+/// view does, whose field takes it unless a question is over the view.
 pub(crate) fn editor_takes_paste(
     text: &str,
     editor: &mut EditorState,
     services: &mut RuntimeServices,
 ) -> bool {
     if services.plugins.has_focus() {
+        if editor.dialog().is_none() && super::questions::window_takes_paste(services) {
+            services.plugins.handle_paste(text);
+        }
         return false;
     }
     let taken = services.externals.as_mut().is_some_and(|ext| {
@@ -116,9 +122,11 @@ pub(crate) fn mouse(
     if super::context_menu::right_click(mouse, services) {
         return true;
     }
-    // A window over the tab, such as a menu, takes the mouse.
+    // A window over the tab, such as a menu, takes the mouse. A click that
+    // came before the window was seen goes nowhere.
     if services.plugins.has_focus() {
-        return false;
+        let click = matches!(mouse.kind, MouseKind::Down(_));
+        return click && !super::questions::window_takes_click(services);
     }
     let Some(externals) = services.externals.as_mut() else {
         return false;
@@ -181,7 +189,8 @@ pub(crate) fn tick(
     externals
         .plugin_ui_mut()
         .sync_card_keys(editor, modal.registry());
-    redraw | ask_next(editor, modal, services)
+    redraw |= ask_next(editor, modal, services);
+    redraw | super::questions::show_windows(editor, modal, services)
 }
 
 /// Shows the next queued `ui/confirm` when it may open

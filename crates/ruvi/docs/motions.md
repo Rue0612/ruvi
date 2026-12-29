@@ -35,6 +35,7 @@ A motion takes a count: `[count]<motion>`. A text object follows an operator: `<
 
 `i` is inner, `a` is around.
 
+- `gn` / `gN` — The next / previous search match (`cgn`, then `.` changes the one after). In Normal mode it selects the match
 - `iw` / `aw`, `iW` / `aW` — Word
 - `ip` / `ap`, `is` / `as` — Paragraph, sentence
 - `i(` / `a(` (`ib`/`ab`), `i[` / `a[`, `i{` / `a{` (`iB`/`aB`), `i<` / `a<` — Brackets

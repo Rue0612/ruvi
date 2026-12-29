@@ -13,6 +13,8 @@ use super::super::ArgsError;
 pub(in crate::sandbox) const CHILD_FLAG: &str = "--child";
 /// Trampoline option: TCP stays open, in a network that has nothing else.
 const LOOPBACK_FLAG: &str = "--loopback";
+/// Trampoline option: the sandbox's own terminals are open.
+const TERMINALS_FLAG: &str = "--terminals";
 /// Trampoline option: a variable of the program, `NAME=value`.
 const ENV_FLAG: &str = "--env";
 /// Trampoline option: a path that must be there and be read-only.
@@ -32,6 +34,9 @@ pub struct ChildRules {
     /// Whether TCP is open. Only safe inside bubblewrap, whose network
     /// namespace leads nowhere.
     pub loopback: bool,
+    /// Whether the program may open terminals. Only safe inside bubblewrap,
+    /// whose `/dev/pts` has none of the computer's.
+    pub terminals: bool,
     /// Variables for the program. They go through the arguments because the
     /// trampoline itself must not see them: `LD_PRELOAD` would run in it.
     pub env: BTreeMap<String, String>,
@@ -45,6 +50,9 @@ impl ChildRules {
         let mut args = vec![OsString::from(CHILD_FLAG)];
         if self.loopback {
             args.push(LOOPBACK_FLAG.into());
+        }
+        if self.terminals {
+            args.push(TERMINALS_FLAG.into());
         }
         let limits = &self.limits;
         for (flag, limit) in [
@@ -75,6 +83,10 @@ impl ChildRules {
     ) -> Result<bool, ArgsError> {
         if flag == LOOPBACK_FLAG {
             self.loopback = true;
+            return Ok(true);
+        }
+        if flag == TERMINALS_FLAG {
+            self.terminals = true;
             return Ok(true);
         }
         if flag == READ_ONLY_FLAG {
@@ -128,6 +140,7 @@ mod tests {
                 address_space_bytes: Some(4),
             },
             loopback: true,
+            terminals: true,
             env: env.map(|(k, v)| (k.to_owned(), v.to_owned())).into(),
             read_only: vec!["/a b/.git".into()],
         };
