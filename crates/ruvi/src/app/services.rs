@@ -125,7 +125,7 @@ pub(crate) fn externals_tick(
     redraw |= services
         .plugins
         .get_mut::<FileTree>()
-        .is_some_and(FileTree::poll);
+        .is_some_and(|tree| tree.tick(editor, Instant::now()));
     // Files changed in the background, by a rename or a plugin.
     redraw |= editor.show_hidden_changes();
     // The next letter of the preview tab's word, when it is due.
