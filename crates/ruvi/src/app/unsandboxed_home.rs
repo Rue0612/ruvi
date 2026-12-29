@@ -8,7 +8,7 @@
 //! `allow_unsandboxed = true` and `home = "ruvi-home"` to `config.toml`,
 //! syncs `ruvi-home`, and displays the home screen without restarting Ruvi.
 
-use ruvi_core::overlays::{DialogChoice, DialogSnapshot};
+use ruvi_core::overlays::{DialogChoice, DialogKind, DialogSnapshot};
 use ruvi_core::packages::plugins;
 use ruvi_core::sandbox::Unsandboxed;
 
@@ -64,6 +64,7 @@ pub(crate) fn dialog(os: Unsandboxed) -> DialogSnapshot {
         KEEP_OFF_CHOICE,
     )
     .select(KEEP_OFF_CHOICE)
+    .of_kind(DialogKind::Caution)
 }
 
 /// Handles the user's answer to the first-run unsandboxed home dialog.
