@@ -57,6 +57,7 @@ pub fn builtin_theme(name: &str, transparent_background: bool) -> Option<UiTheme
 /// Resolves a built-in theme by name, falling back to `catppuccin-mocha`.
 #[must_use]
 pub fn builtin_theme_or_default(name: &str, transparent_background: bool) -> UiTheme {
-    builtin_theme(name, transparent_background)
-        .unwrap_or_else(|| builtin_catppuccin_mocha(transparent_background))
+    let theme = builtin_theme(name, transparent_background)
+        .unwrap_or_else(|| builtin_catppuccin_mocha(transparent_background));
+    super::theme_load::for_this_terminal(theme)
 }

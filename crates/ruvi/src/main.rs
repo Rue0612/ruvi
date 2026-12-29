@@ -611,9 +611,11 @@ fn event_loop(
                                 } else if services
                                     .plugins
                                     .get_mut::<WhichKey>()
-                                    .is_some_and(|wk| wk.scroll_key(kp, term))
+                                    .is_some_and(|wk| wk.scroll_key(kp, key_hints_screen(grid)))
                                 {
                                     needs_redraw = true;
+                                } else if !app::questions::window_takes_input(services) {
+                                    // Likely typed for something else.
                                 } else if let Some(requests) =
                                     services
                                         .plugins
@@ -657,7 +659,12 @@ fn event_loop(
                                     needs_redraw |=
                                         app::dialog::feed(input, editor, modal, config, services);
                                 }
-                            } else if app::plugin_ui::mouse(mouse, editor, grid, services) {
+                            } else if services
+                                .plugins
+                                .get_mut::<WhichKey>()
+                                .is_some_and(|wk| wk.wheel(mouse, key_hints_screen(grid)))
+                                || app::plugin_ui::mouse(mouse, editor, grid, services)
+                            {
                                 needs_redraw = true;
                             } else if services.plugins.has_focus() {
                                 let term = (grid.width(), grid.height());
@@ -774,6 +781,15 @@ fn viewports_need_sync(editor: &EditorState, term_cols: u16, term_rows: u16) -> 
 const SYNTAX_FRAME_BUDGET: Duration = Duration::from_millis(8);
 /// Delay before resuming an unfinished parse when no input arrives.
 const SYNTAX_RETRY_DELAY: Duration = Duration::from_millis(1);
+
+/// The screen as the key hints panel sees it.
+fn key_hints_screen(grid: &CellGrid) -> which_key::Screen {
+    which_key::Screen {
+        cols: grid.width(),
+        rows: grid.height(),
+        cursor: grid.cursor_pos(),
+    }
+}
 
 fn sync_viewport(editor: &mut EditorState, term_cols: u16, term_rows: u16) {
     editor.sync_visible_viewports(term_cols, term_rows, gutter_width);

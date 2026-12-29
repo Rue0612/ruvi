@@ -6,7 +6,7 @@ use std::ops::Range;
 use ruvi_core::coords::BufferRow;
 use ruvi_core::git_signs::{GitCell, GitSign};
 
-use super::diagnostic_draw::diagnostic_fg;
+use super::diagnostic_draw::{diagnostic_fg, diagnostic_sign};
 use super::{CellGrid, CellModifiers, Color, PaneView, UiTheme};
 
 /// Where one line's gutter is drawn.
@@ -31,7 +31,12 @@ pub(super) fn row_signs(
     let mark = pane.mark_signs.and_then(|m| m.get(&row));
     [
         breakpoint.map(|&kind| (kind.sign(), theme.debug.sign_fg(kind))),
-        diagnostic.map(|severity| (severity.sign(), diagnostic_fg(severity, theme))),
+        diagnostic.map(|severity| {
+            (
+                diagnostic_sign(severity, theme),
+                diagnostic_fg(severity, theme),
+            )
+        }),
         mark.map(|&name| (name, theme.mark_sign_fg)),
     ]
 }
