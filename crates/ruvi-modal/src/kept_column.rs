@@ -64,6 +64,8 @@ impl ModalEngine {
         if keeps_column && range.shape == RangeShape::Linewise {
             let (row, _) = cursor_row_char_col(editor);
             self.go_to_kept_column(editor, row, want);
+            // On a shorter line, `j` goes on from where the cursor is.
+            self.motion_state.curswant = Some(current_display_col(editor));
         }
         Ok(())
     }
