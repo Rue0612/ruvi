@@ -10,6 +10,7 @@ A page doesn't repeat what [`docs/decisions/`](../decisions/README.md) and `:hel
 | Review of an agent's work | [review.md](review.md) |
 | Key hints | [key-hints.md](key-hints.md) |
 | Packages (`:packages`) | [packages.md](packages.md) |
+| Search | [pickers.md](pickers.md) |
 
 ## What a page holds
 

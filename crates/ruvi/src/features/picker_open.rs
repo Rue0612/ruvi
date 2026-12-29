@@ -8,11 +8,18 @@ use ruvi_core::editor::{OpenTab, TabId};
 use super::Picker;
 use super::files::path_spans;
 use super::recent::shown_path;
-use super::source::{DisplayState, PickerSource, Role, Row, Span};
+use super::source::{DisplayState, PickerSource, Role, Row, Span, count_of};
 use crate::file_index::Ranker;
 use crate::plugin::HostRequest;
+use ruvi_tui::ui::KeyHint;
 
-const OPEN_FOOTER: &str = "Enter go · d close · x save and close · / search · Esc leave";
+const OPEN_KEYS: &[KeyHint] = &[
+    ("Enter", "go"),
+    ("d", "close"),
+    ("x", "save and close"),
+    ("/", "search"),
+    ("Esc", "leave"),
+];
 
 impl Picker {
     /// The tab to show behind the list: the one selected in it.
@@ -97,11 +104,11 @@ impl OpenSource {
 
 impl PickerSource for OpenSource {
     fn title(&self) -> &'static str {
-        " Open Tabs "
+        "Open tabs"
     }
 
     fn count(&self) -> String {
-        format!("{}/{}", self.hits.len(), self.tabs.len())
+        count_of(self.hits.len(), self.tabs.len())
     }
 
     fn len(&self) -> usize {
@@ -112,8 +119,8 @@ impl PickerSource for OpenSource {
         DisplayState::Ready
     }
 
-    fn footer(&self) -> &'static str {
-        OPEN_FOOTER
+    fn keys(&self) -> &'static [KeyHint<'static>] {
+        OPEN_KEYS
     }
 
     fn filter(&mut self, query: &str) {
@@ -163,10 +170,6 @@ impl PickerSource for OpenSource {
 
     fn tab(&self, index: usize) -> Option<TabId> {
         self.entry(index).map(|(tab, _)| tab.id)
-    }
-
-    fn fitted_rows(&self) -> Option<usize> {
-        Some(self.tabs.len())
     }
 
     fn reveal(&self, index: usize) -> Option<HostRequest> {
