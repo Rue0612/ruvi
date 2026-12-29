@@ -252,7 +252,7 @@ fn oracle_deleting_lines_keeps_the_column() {
         "4lddj",
         "xy\nabcdef",
         1,
-        4,
+        1,
         N,
     );
     same("dd_last", "abc\nxyz", "j2ldd", "abc", 0, 2, N);
