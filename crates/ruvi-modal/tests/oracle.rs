@@ -5,6 +5,8 @@
 mod autopairs;
 #[path = "oracle/editing_and_ex.rs"]
 mod editing_and_ex;
+#[path = "oracle/ex_commands.rs"]
+mod ex_commands;
 #[path = "oracle/folds.rs"]
 mod folds;
 #[path = "oracle/grammar_and_visual.rs"]

@@ -1,0 +1,73 @@
+# {keys} => {text after} @{row},{column} {error}; `text` starts the ones below it.
+
+text one\n  two\nthree\n\tfour\nfive
+:1d|2d<CR> =>   two\n\tfour\nfive @1,1
+:d | d<CR> => three\n\tfour\nfive @0,0
+:s/o/0/|d<CR> =>   two\nthree\n\tfour\nfive @0,2
+
+
+text ab
+:s/a/|/<CR> => |b @0,0
+
+text one\n  two\nthree\n\tfour\nfive
+:1d|1d|1d<CR> => \tfour\nfive @0,1
+:d|foo|d<CR> =>   two\nthree\n\tfour\nfive @0,2 E492
+:2|d<CR> => one\nthree\n\tfour\nfive @1,0
+
+text b\na
+:sort|1d<CR> => b @0,0
+
+text a
+:set sw=2<CR>:set et<CR>:set sw=2|><CR> =>   a @0,2
+
+text ab
+:noh|d<CR> =>  @0,0
+
+text one\n  two\nthree\n\tfour\nfive
+:d|<CR> =>   two\nthree\n\tfour\nfive @0,2
+:.,+2s/$/;/<CR> => one;\n  two;\nthree;\n\tfour\nfive @2,0
+:/two/s/two/2/<CR> => one\n  2\nthree\n\tfour\nfive @1,2
+
+
+text aa\naa
+:s/a/b/<CR>j:s<CR> => ba\nba @1,0
+:s/a/b/g<CR>j:&&<CR> => bb\nbb @1,0
+:s/a/b/g<CR>j:&<CR> => bb\nba @1,0
+:s/a/b/<CR>j:s g<CR> => ba\nbb @1,0
+:s/a/b/<CR>j:sg<CR> => ba\nbb @1,0
+:s/a/b/<CR>j& => ba\nba @1,0
+
+text aa\naac\nc
+:s/a/b/g<CR>/c<CR>g& => bb\naab\nb @2,0
+
+text aa\nac
+:s/a/b/<CR>/c<CR>:s<CR> => ba\nbc @1,0
+
+text aa\naa\naa
+:s/a/b/<CR>:2,3s<CR> => ba\nba\nba @2,0
+
+text aa
+:s<CR>x => a @0,0
+
+text aa\naa\naa
+:s/a/b/g<CR>:%&&<CR> => bb\nbb\nbb @2,0
+
+text aa\nac
+:s/a/b/<CR>/c<CR>:~<CR> => ba\nab @1,0
+
+text one\n  two\nthree\n\tfour\nfive
+
+text aa\naa
+:s/a/b/g<CR>j& => bb\nbb @1,0
+
+text aa\naa\naa\naa
+:s/a/b/g<CR>j2& => bb\nbb\nbb\naa @2,0
+
+text aa\naa\naa
+:s/a/b/<CR>g&u => ba\naa\naa @0,0
+
+text aa\nza
+:s/z/b/<CR>j:s<CR> => aa\nba @1,0
+
+text a\nb\na
+:g/a/s/a/x/|d<CR> => b @0,0

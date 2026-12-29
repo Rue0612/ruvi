@@ -136,8 +136,15 @@ impl ModalEngine {
         if !matches!(cmd, ExCommand::AnswerOverwrite(_)) {
             self.overwrite = Overwrite::default();
         }
-        let result = self.run_ex_command(cmd.clone(), editor);
-        self.note_changed(&result, Retry::Command(cmd), editor);
+        // The commands of a sequence each note their own file.
+        let retry = (!matches!(cmd, ExCommand::Sequence { .. })).then(|| cmd.clone());
+        let result = self.run_ex_command(cmd, editor);
+        if let Some(retry) = retry {
+            self.note_changed(&result, Retry::Command(retry), editor);
+        }
+        if result.is_err() {
+            self.drop_queued_ex();
+        }
         result
     }
 
@@ -166,6 +173,21 @@ impl ModalEngine {
         };
         self.note_changed(&result, retry, editor);
         result
+    }
+
+    /// Goes on with `rest` once the question about writing `command` is
+    /// answered.
+    pub(crate) fn retry_with_rest(&mut self, command: &ExCommand, rest: &str) {
+        if let Some(question) = &mut self.overwrite.question
+            && let Retry::Command(retried) = &mut question.retry
+            && retried == command
+            && !rest.is_empty()
+        {
+            *retried = ExCommand::Sequence {
+                first: Box::new(command.clone()),
+                rest: rest.to_owned(),
+            };
+        }
     }
 
     fn note_changed(
@@ -199,6 +221,7 @@ impl ModalEngine {
         };
         if answer == OverwriteAnswer::Cancel {
             self.overwrite = Overwrite::default();
+            self.drop_queued_ex();
             self.status_message.show("Not written".to_owned());
             return Ok(DispatchOutcome::Continue);
         }

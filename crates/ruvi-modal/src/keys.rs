@@ -179,6 +179,9 @@ impl ModalEngine {
                         self.pending_started_at = Some(Instant::now());
                         return Vec::new();
                     }
+                    if let Some(actions) = self.repeat_substitute_keys(&[key]) {
+                        return actions;
+                    }
                     return builtin_normal_single_key_or_substate(
                         key,
                         &mut self.mode,
@@ -219,6 +222,11 @@ impl ModalEngine {
                 Vec::new()
             }
             KeyResolution::Unmatched => {
+                if let Some(actions) = self.repeat_substitute_keys(candidate.as_slice()) {
+                    self.pending_keys.clear();
+                    self.pending_started_at = None;
+                    return actions;
+                }
                 if let Some(actions) = builtin_multi_key_sequence(
                     candidate.as_slice(),
                     &mut self.mode,

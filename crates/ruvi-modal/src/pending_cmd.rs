@@ -59,7 +59,7 @@ fn format_pending_command(
     if out.is_empty() { None } else { Some(out) }
 }
 
-const fn register_char(reg: RegisterName) -> char {
+pub(crate) const fn register_char(reg: RegisterName) -> char {
     match reg {
         RegisterName::Unnamed => '"',
         RegisterName::Numbered(n) => (b'0' + n) as char,

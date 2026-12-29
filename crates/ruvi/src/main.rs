@@ -82,6 +82,7 @@ use crate::app::buffers::{
 use crate::app::input::{
     build_scope_context, coalesce_events, input_to_app_event, map_ui_key_event,
 };
+use crate::app::input_permits::InputPermits;
 use crate::app::messages::PromptOutcome;
 use crate::app::mouse::{handle_mouse_event, rect_contains, window_click_to_char_idx};
 use crate::app::render::render_frame_with_tree;
@@ -361,7 +362,8 @@ fn run(parsed_cli: &ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiEr
     }
 
     let (event_tx, event_rx) = mpsc::sync_channel::<AppEvent>(512);
-    let (permit_tx, permit_rx) = mpsc::sync_channel::<()>(1);
+    let (permits, permit_rx) = InputPermits::new();
+    modal.set_interrupt_source(Arc::clone(&permits) as _);
     let tty_stop = Arc::new(AtomicBool::new(false));
 
     let mut services = init_post_frame1_services(
@@ -423,6 +425,7 @@ fn run(parsed_cli: &ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiEr
     let input = frontend.input_reader();
     let tty_tx = event_tx;
     let tty_stop_flag = Arc::clone(&tty_stop);
+    let tty_permits = Arc::clone(&permits);
     let _tty_handle = std::thread::Builder::new()
         .name("ruvi-tty-input".to_owned())
         .spawn(move || {
@@ -436,6 +439,7 @@ fn run(parsed_cli: &ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiEr
                     }
                     match input.poll(IDLE_POLL_TIMEOUT) {
                         Ok(Some(ev)) => {
+                            tty_permits.note_read(&ev);
                             let app_ev = input_to_app_event(ev);
                             if tty_tx.try_send(app_ev.clone()).is_err()
                                 && tty_tx.send(app_ev).is_err()
@@ -459,12 +463,12 @@ fn run(parsed_cli: &ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiEr
         &mut frontend,
         &mut services,
         &event_rx,
-        &permit_tx,
+        &permits,
     );
     app::pending_save::finish(&mut editor, &mut modal, &config, &mut grid, &mut services);
 
     tty_stop.store(true, Ordering::SeqCst);
-    drop(permit_tx);
+    permits.close();
     drop(frontend);
     exit_code
 }
@@ -479,11 +483,12 @@ fn event_loop(
     frontend: &mut TerminalFrontend,
     services: &mut RuntimeServices,
     event_rx: &mpsc::Receiver<AppEvent>,
-    permit_tx: &mpsc::SyncSender<()>,
+    permits: &InputPermits,
 ) -> Result<i32, UiError> {
     let mut raw_burst: Vec<AppEvent> = Vec::with_capacity(32);
     let mut coalesced: Vec<AppEvent> = Vec::with_capacity(32);
-    let mut tty_permit_held = permit_tx.try_send(()).is_ok();
+    permits.grant();
+    let mut tty_permit_held = true;
     let mut cursor_hold_fired = false;
     let mut last_mode = modal.mode();
 
@@ -737,7 +742,8 @@ fn event_loop(
             )?;
         }
 
-        if !tty_permit_held && permit_tx.try_send(()).is_ok() {
+        if !tty_permit_held {
+            permits.grant();
             tty_permit_held = true;
         }
     }

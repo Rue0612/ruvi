@@ -10,6 +10,7 @@ pub(crate) mod dialog;
 pub(crate) mod git_changes;
 pub(crate) mod history;
 pub(crate) mod input;
+pub(crate) mod input_permits;
 pub(crate) mod late_plugins;
 pub(crate) mod lifecycle;
 pub(crate) mod messages;

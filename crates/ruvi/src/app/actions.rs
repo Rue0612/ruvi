@@ -1,7 +1,7 @@
 //! Carrying out what the modal engine and the built-in features ask for:
 //! actions, help topics, host requests and plugin events.
 
-use super::pending_save::Step;
+use super::pending_save::{Step, run_action, run_queued};
 use super::read_only_view::{open_help_topic, open_messages};
 use super::services::finish_open_file;
 use crate::*;
@@ -16,10 +16,13 @@ pub(crate) fn execute_actions(
     services: &mut RuntimeServices,
 ) -> Result<Option<i32>, UiError> {
     for action in actions {
-        let frontend = Some(&mut *frontend);
-        match super::pending_save::run_action(
-            action, editor, modal, config, grid, frontend, services,
-        )? {
+        let front = Some(&mut *frontend);
+        let mut step = run_action(action, editor, modal, config, grid, front, services)?;
+        if step == Step::Next {
+            let front = Some(&mut *frontend);
+            step = run_queued(editor, modal, config, grid, front, services)?.unwrap_or(step);
+        }
+        match step {
             Step::Next => {}
             Step::Stop => break,
             Step::Exit(code) => return Ok(Some(code)),

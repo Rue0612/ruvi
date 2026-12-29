@@ -414,6 +414,7 @@ const G_NORMAL: &[(&str, &str)] = &[
     ("t", "Next tab"),
     ("T", "Previous tab"),
     ("J", "Join lines without spaces"),
+    ("&", "Last :s again on the file"),
     ("v", "Last visual selection"),
     (";", "Older change"),
     (",", "Newer change"),

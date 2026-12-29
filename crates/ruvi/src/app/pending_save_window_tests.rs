@@ -85,3 +85,62 @@ fn a_late_write_quit_closes_nothing_once_its_window_shows_another_file() {
     assert_eq!(exit_code, None);
     assert!(editor.window(origin).is_some());
 }
+
+/// Types `line`, runs it and what waits behind its `|`, and gives the file.
+fn run_line(line: &str) -> Option<(EditorState, String)> {
+    let dir = tempfile::tempdir().unwrap();
+    let (lsp, wake_rx) = spawn_fake_lsp(dir.path(), 50)?;
+    let (mut editor, path) = setup_editor_with_file(dir.path(), "a.rs", UNFORMATTED);
+    let mut modal = ModalEngine::new();
+    let mut config = RuviConfig::default();
+    config.format.timeout_ms = 5_000;
+    let mut grid = CellGrid::new(80, 24);
+    let mut services = RuntimeServices::bare(PluginHost::new());
+    services.lsp = Some(lsp);
+    lsp_tick(&mut editor, &mut modal, &config, &mut services);
+
+    type_ex_command(&mut modal, &mut editor, line);
+    let step = run_action(
+        Action::SubmitCommand,
+        &mut editor,
+        &mut modal,
+        &config,
+        &mut grid,
+        None,
+        &mut services,
+    );
+    assert_eq!(step.unwrap(), Step::Next);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let mut redraw = false;
+    loop {
+        let exit = tick_with_lsp(
+            &mut editor,
+            &mut modal,
+            &config,
+            &mut grid,
+            None,
+            &mut services,
+            &mut redraw,
+        );
+        assert_eq!(exit.unwrap(), None);
+        if services.pending_save.is_none() {
+            break;
+        }
+        assert!(Instant::now() < deadline, "formatter did not reply in time");
+        let _ = wake_rx.recv_timeout(Duration::from_millis(200));
+    }
+    Some((editor, std::fs::read_to_string(&path).unwrap()))
+}
+
+#[test]
+fn a_write_among_other_commands_is_formatted_and_the_rest_waits_for_it() {
+    for line in ["w|1d", "t.|2d|w|1d"] {
+        let Some((editor, written)) = run_line(line) else {
+            return;
+        };
+        assert_eq!(written, FORMATTED, ":{line}");
+        let text = editor.active_buffer().rope().to_string();
+        assert_eq!(text, "", ":{line}: the last command runs after the write");
+        assert!(editor.active_buffer().is_dirty());
+    }
+}

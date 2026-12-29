@@ -13,6 +13,7 @@ mod folds;
 mod git_changes;
 mod git_signs;
 mod inlay_hints;
+mod layout_hold;
 mod marks;
 mod message_area;
 mod open_files;
@@ -526,6 +527,7 @@ pub struct WindowState {
     cached_buffer_id: BufferId,
     cached_version: BufferVersion,
     cached_params: (u16, bool, bool, u8, u64, u64),
+    held_layout: Option<layout_hold::HeldLayout>,
 }
 
 impl WindowState {
@@ -563,6 +565,7 @@ impl WindowState {
             cached_buffer_id: BufferId(0),
             cached_version: BufferVersion(u64::MAX),
             cached_params: (0, false, false, 0, 0, 0),
+            held_layout: None,
         }
     }
 
