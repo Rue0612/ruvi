@@ -3,10 +3,10 @@
 
 use std::collections::BTreeSet;
 
-use ruvi_core::overlays::{DialogChoice, DialogSnapshot};
+use ruvi_core::overlays::{DialogChoice, DialogKind, DialogSnapshot};
 use ruvi_core::visible_text::is_invisible;
 use ruvi_protocols::jsonrpc::ResponseError;
-use ruvi_protocols::plugin::{ConfirmChoice, UiConfirmParams};
+use ruvi_protocols::plugin::{ConfirmChoice, ConfirmKind, UiConfirmParams};
 use ruvi_tui::ui::{is_unsafe_control, sanitize_text};
 
 use super::{
@@ -63,7 +63,8 @@ pub fn validate_confirm(
         choices,
         cancel_index,
     )
-    .asked_by(asker(plugin));
+    .asked_by(asker(plugin))
+    .of_kind(dialog_kind(params.kind));
     if let Some(default_id) = params.default_id.as_deref() {
         validate_identifier(default_id, "default_id")?;
         let Some(default_index) = choice_ids.iter().position(|cid| cid == default_id) else {
@@ -167,6 +168,14 @@ fn validate_identifier(id: &str, field: &str) -> Result<(), ResponseError> {
     Ok(())
 }
 
+const fn dialog_kind(kind: ConfirmKind) -> DialogKind {
+    match kind {
+        ConfirmKind::Plain => DialogKind::Plain,
+        ConfirmKind::Caution => DialogKind::Caution,
+        ConfirmKind::Danger => DialogKind::Danger,
+    }
+}
+
 /// The title as the dialog shows it.
 fn clean_title(raw_title: &str) -> String {
     if draws_nothing(raw_title) {
@@ -207,9 +216,7 @@ mod tests {
             message: "Allow action?".to_owned(),
             choices: vec![choice("allow", "Allow"), choice("deny", "Deny")],
             cancel_id: Some("deny".to_owned()),
-            default_id: None,
-            approve_id: None,
-            chat: None,
+            ..UiConfirmParams::default()
         };
         let validated = validate_confirm("demo", &params).unwrap();
         assert_eq!(validated.snapshot().selected, 1);
@@ -264,9 +271,8 @@ mod tests {
             message: "M".to_owned(),
             choices: vec![choice("no", Some('y')), choice("yes", None)],
             cancel_id: Some("no".to_owned()),
-            default_id: None,
             approve_id: Some(approve.to_owned()),
-            chat: None,
+            ..UiConfirmParams::default()
         };
         let validated = validate_confirm("demo", &params("yes")).unwrap();
         let mut snapshot = validated.snapshot().clone();
@@ -276,6 +282,25 @@ mod tests {
         for bad in ["no", "missing"] {
             let err = validate_confirm("demo", &params(bad)).unwrap_err();
             assert_eq!(err.code, error_codes::INVALID_PARAMS, "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_question_of_any_kind_still_names_its_plugin() {
+        for (kind, shown) in [
+            (ConfirmKind::Plain, DialogKind::Plain),
+            (ConfirmKind::Caution, DialogKind::Caution),
+            (ConfirmKind::Danger, DialogKind::Danger),
+        ] {
+            let params = UiConfirmParams {
+                title: "Delete the chat?".to_owned(),
+                choices: vec![choice("yes", "Delete"), choice("no", "Keep it")],
+                kind,
+                ..UiConfirmParams::default()
+            };
+            let valid = validate_confirm("demo", &params).unwrap();
+            assert_eq!(valid.snapshot().kind, shown);
+            assert_eq!(valid.snapshot().asker.as_deref(), Some("Plugin demo"));
         }
     }
 }

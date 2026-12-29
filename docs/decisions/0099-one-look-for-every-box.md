@@ -12,7 +12,7 @@ Accepted, 2026-12-29.
 
 **Why:** boxes had grown apart: some with a border and some without, letters on either side, keys named or not. One look is learned once, and another front end builds it once. Without a border, a box takes less room and text never touches an edge.
 
-**Limits:** which kind a question is, is information and not a guard: Ruvi's own code sets it, and a plugin's question is always ordinary for now. A theme whose text and float background are close has a faint block.
+**Limits:** which kind a question is, is information and not a guard: a plugin says it for its own questions with `kind` in `ui/confirm`, and one that doesn't gets an ordinary box. The plugin's name is there in every kind. A theme whose text and float background are close has a faint block.
 
 **Rejected:**
 - A rounded border: the look of before, two more columns and rows for lines.

@@ -84,8 +84,8 @@ pub use self::review::{
 };
 pub use self::service::{ServiceStartResult, ServiceState};
 pub use self::ui::{
-    ConfirmChoice, FieldMask, HomeCommand, HomeShowParams, Level, MessageParams, Span, Style,
-    UiConfirmParams, UiConfirmResult, UiFieldSubmitParams, UiKeyParams, UiOpenResult,
+    ConfirmChoice, ConfirmKind, FieldMask, HomeCommand, HomeShowParams, Level, MessageParams, Span,
+    Style, UiConfirmParams, UiConfirmResult, UiFieldSubmitParams, UiKeyParams, UiOpenResult,
     UiResizedParams, UiUpdateParams, View, ViewField, ViewId, ViewKey, ViewKind, ViewRef,
 };
 
