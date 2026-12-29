@@ -401,3 +401,10 @@ impl RuntimeServices {
         self.git_signs.refresh_all();
     }
 }
+
+/// A call that asks the event loop to draw again, for work done elsewhere.
+pub(crate) fn redraw_wake(wake_tx: mpsc::SyncSender<AppEvent>) -> Arc<dyn Fn() + Send + Sync> {
+    Arc::new(move || {
+        let _ = wake_tx.try_send(AppEvent::Redraw);
+    })
+}

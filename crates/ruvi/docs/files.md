@@ -2,7 +2,9 @@
 
 ## Floating File Tree Explorer (`\`)
 
-`\` or `ruvi <dir>` opens it. `file_tree = false` turns it off.
+`\` or `ruvi <dir>` opens it. `file_tree = false` turns it off. It is a box over the dimmed editor, with the keys at its foot.
+
+A file that differs from the last commit has a mark at the right, and its name the same color: `M` changed, `A` staged and new, `?` not tracked by Git. The marks never run the repository's filters, so a file whose line endings Git converts may show `M`.
 
 - `j` / `k`, `gg` / `G` — Move
 - `<CR>` / `l` / `o` — Open a file or folder
@@ -13,7 +15,7 @@
 - `c` / `x` / `p` — Copy / cut / paste
 - `y` — Copy the full path
 - `H` — Show or hide dotfiles
-- `/` — Filter as you type (`<CR>` keeps it, `<Esc>` clears it)
+- `/` — Show the filter field and filter as you type (`<C-n>` / `<C-p>` move, `<CR>` keeps it, `<Esc>` clears it). It searches the folders that are open
 - `R` — Refresh
 - `\` / `q` — Close
 - `<Esc>` — Clear the filter or the message; close when there is neither

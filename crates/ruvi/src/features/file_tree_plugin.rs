@@ -40,6 +40,7 @@ impl Plugin for FileTree {
     fn handle_command(&mut self, cmd: &CommandId, cx: &mut PluginContext<'_>) -> bool {
         self.follow_tab_root(cx.tab_root);
         let outcome = Self::handle_command(self, cmd);
+        self.read_hints(cx.registry);
         self.sync_scroll(cx);
         self.request_outcome(outcome, cx);
         true
@@ -56,6 +57,7 @@ impl Plugin for FileTree {
         } else {
             self.handle_popup_key(key, cx.registry)
         };
+        self.read_hints(cx.registry);
         self.sync_scroll(cx);
         self.request_outcome(outcome, cx);
     }

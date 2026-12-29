@@ -1,9 +1,8 @@
 //! Services that start after the first frame (LSP, external plugins,
 //! package sync, ...) and the ticks the event loop gives them.
 
-use crate::app::buffers::git_signs_worker;
+use crate::app::buffers::{git_signs_worker, redraw_wake};
 use crate::*;
-
 pub(crate) fn grammar_registry(paths: &XdgPaths, config: &RuviConfig) -> Arc<GrammarRegistry> {
     Arc::new(
         GrammarRegistry::new(Some(paths.grammars_dir()))
@@ -336,14 +335,11 @@ pub(crate) fn init_post_frame1_services(
         )));
     }
     if config.file_tree {
-        let tree_wake = wake_tx.clone();
         plugins.register(file_tree::plugin_spec(
             project_root.clone(),
             tree_float_id,
             config.have_nerd_font,
-            Arc::new(move || {
-                let _ = tree_wake.try_send(AppEvent::Redraw);
-            }),
+            redraw_wake(wake_tx.clone()),
         ));
     }
     if !config.external_terminal.is_empty() {
@@ -352,14 +348,11 @@ pub(crate) fn init_post_frame1_services(
         ));
     }
     {
-        let picker_wake = wake_tx.clone();
         plugins.register(features::picker::plugin_spec(
             project_root.clone(),
             config.have_nerd_font,
             features::picker::Hooks {
-                wake: Arc::new(move || {
-                    let _ = picker_wake.try_send(AppEvent::Redraw);
-                }),
+                wake: redraw_wake(wake_tx.clone()),
             },
         ));
     }
