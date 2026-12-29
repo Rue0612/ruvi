@@ -69,7 +69,7 @@ use ruvi_tui::tui::{TerminalFrontend, send_sigtstp};
 use ruvi_tui::ui::{
     CellGrid, Frontend, InputEvent, KeyCode as UiKeyCode, KeyEvent as UiKeyEvent, KeyEventKind,
     KeyModifiers as UiKeyModifiers, MouseButton, MouseEvent, MouseKind, UiError, UiTheme,
-    fold_marker_offset, gutter_width, render_snapshot_to_grid, tabline_hit_test,
+    fold_marker_offset, gutter_width, render_snapshot_with_panel, tabline_hit_test,
     tabline_tab_close_hit,
 };
 
@@ -656,6 +656,10 @@ fn event_loop(
                                     needs_redraw |=
                                         app::dialog::feed(input, editor, modal, config, services);
                                 }
+                            } else if let Some(redraw) =
+                                app::side_panel::mouse(mouse, editor, modal, config, grid, services)
+                            {
+                                needs_redraw |= redraw;
                             } else if app::plugin_ui::mouse(mouse, editor, grid, services) {
                                 needs_redraw = true;
                             } else if services.plugins.has_focus() {
@@ -710,6 +714,7 @@ fn event_loop(
                 services.plugin_events.push(PluginEvent::CursorHold);
             }
         }
+        needs_redraw |= app::side_panel::follow_tab(editor, services);
         note_key_hints(last_mode, modal, services);
         note_mode_change(&mut last_mode, modal, services);
         needs_redraw |= flush_plugin_events(editor, modal, config, grid, services);

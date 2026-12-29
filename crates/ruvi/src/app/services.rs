@@ -341,6 +341,7 @@ pub(crate) fn init_post_frame1_services(
             config.have_nerd_font,
             redraw_wake(wake_tx.clone()),
         ));
+        app::side_panel::configure(config, &mut plugins);
     }
     if !config.external_terminal.is_empty() {
         plugins.register(features::external_term::plugin_spec(

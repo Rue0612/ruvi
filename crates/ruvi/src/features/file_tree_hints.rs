@@ -15,6 +15,9 @@ const BROWSING: [(&str, &str, &str); 6] = [
     ("file_tree.close", "<Bslash>", "close"),
 ];
 
+/// What the narrow key line of a sidebar keeps.
+const SIDEBAR: [&str; 3] = ["open", "filter", "close"];
+
 /// Keys of the browsing line, as they are written.
 pub(super) type Hints = Vec<(String, &'static str)>;
 
@@ -70,6 +73,8 @@ impl FileTree {
             None => self
                 .hints
                 .iter()
+                // A sidebar is narrow: the rest is in the right-click menu.
+                .filter(|(_, does)| !self.side.is_docked() || SIDEBAR.contains(does))
                 .map(|(key, does)| (key.as_str(), *does))
                 .collect(),
         }

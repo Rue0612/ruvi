@@ -22,6 +22,7 @@ mod preview_word;
 mod quickfix;
 mod registers;
 mod scratch;
+mod side_panel;
 mod snapshot;
 mod substitute_preview;
 mod tab_close;
@@ -463,6 +464,8 @@ pub struct RenderSnapshot {
     pub showtabline: u8,
     /// Rows kept free under the windows for a docked box.
     pub dock_rows: u16,
+    /// Whether a panel at the left takes columns from the windows.
+    pub side_panel: bool,
     /// Close button after each tab's label.
     pub tab_close: TabClose,
     /// Active macro recording register (`q{reg}`), if recording.
@@ -640,6 +643,7 @@ pub struct EditorState {
     last_layout_area: Rect,
     unsaved: scratch::Unsaved,
     dock_rows: BTreeMap<TabId, u16>,
+    side_panel: side_panel::SidePanelState,
     diff_cache: RefCell<Option<Arc<DiffPairCache>>>,
     diff_dirty: Cell<bool>,
     #[cfg(test)]
@@ -750,6 +754,7 @@ impl EditorState {
             },
             unsaved: scratch::Unsaved::default(),
             dock_rows: BTreeMap::new(),
+            side_panel: side_panel::SidePanelState::default(),
             diff_cache: RefCell::new(None),
             diff_dirty: Cell::new(false),
             #[cfg(test)]

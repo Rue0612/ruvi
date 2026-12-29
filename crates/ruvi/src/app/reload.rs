@@ -306,6 +306,7 @@ fn apply_changes(
     apply_live(new, editor, modal);
     services.questions.set_delay(new.question_delay());
     services.dialog.approve_key = new.approve_key();
+    super::side_panel::configure(new, &mut services.plugins);
     let config_file = services.xdg_paths.as_ref().map(XdgPaths::config_file);
     services.history.configure(
         &new.history,

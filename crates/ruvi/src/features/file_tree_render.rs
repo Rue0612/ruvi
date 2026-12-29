@@ -20,7 +20,7 @@ impl FileTree {
     /// The terminal cursor is on the selected row, or a bar in the field
     /// that is being written.
     pub fn render_into_grid(&self, grid: &mut CellGrid, theme: &UiTheme) {
-        if !self.open {
+        if !self.open || !(self.side.is_docked() || self.side.has_keys()) {
             return;
         }
         let (cols, rows) = (grid.width(), grid.height());
@@ -29,15 +29,22 @@ impl FileTree {
             return;
         }
         let layout = self.layout(cols, rows);
+        let docked = self.side.is_docked();
         let title = self.box_title();
-        let keys = self.key_line();
+        let keys = if docked && !self.side.focused {
+            Vec::new()
+        } else {
+            self.key_line()
+        };
         let block = Block {
             title: &title,
             keys: &keys,
             airy: layout.airy,
             ..Block::default()
         };
-        grid.dim();
+        if !docked {
+            grid.dim();
+        }
         draw_block(grid, layout.area, &block, theme);
         self.render_filter(grid, theme, &layout);
         self.render_entries(grid, theme, &layout);
@@ -64,7 +71,7 @@ impl FileTree {
             let selected = index == self.selected;
             let bg = if selected {
                 let bg = select_block_row(grid, row, layout.area, theme);
-                if self.prompt.is_none() {
+                if self.prompt.is_none() && self.side.has_keys() {
                     grid.set_cursor(Some((row, list.col)), CursorShape::Block);
                 }
                 bg

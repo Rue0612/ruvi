@@ -281,6 +281,7 @@ pub(crate) fn execute_single_action(
                 DispatchOutcome::Continue
                 | DispatchOutcome::ToggleWrap(_)
                 | DispatchOutcome::FocusWindow(_) => {
+                    super::side_panel::enter(editor, services);
                     if viewports_need_sync(editor, grid.width(), grid.height()) {
                         sync_viewport(editor, grid.width(), grid.height());
                     }

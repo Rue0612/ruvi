@@ -252,6 +252,7 @@ pub(crate) fn process_watcher_events(
         return false;
     }
 
+    crate::app::side_panel::reload(&mut services.plugins);
     let mut changed = false;
     for ev in events {
         invalidate_picker_for_watch_event(services, &ev);
@@ -399,6 +400,7 @@ impl RuntimeServices {
     /// The terminal gained or lost the focus: Git may run meanwhile, or has.
     pub(crate) fn focus_changed(&mut self) {
         self.git_signs.refresh_all();
+        crate::app::side_panel::reload(&mut self.plugins);
     }
 }
 

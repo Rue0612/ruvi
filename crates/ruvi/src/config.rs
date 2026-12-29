@@ -215,26 +215,6 @@ impl Default for ServersConfig {
     }
 }
 
-/// Statusline layout name (`style` in `[statusline]`).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum StatuslineStyleName {
-    /// Like `mini.statusline`: mode, git, file name, file info, search count, `LINE:COL`.
-    #[default]
-    Modern,
-    /// One bar with the mode, file name and `row:col`.
-    Classic,
-}
-
-impl From<StatuslineStyleName> for ruvi_core::statusline::StatuslineStyle {
-    fn from(name: StatuslineStyleName) -> Self {
-        match name {
-            StatuslineStyleName::Modern => Self::Modern,
-            StatuslineStyleName::Classic => Self::Classic,
-        }
-    }
-}
-
 /// The minimap full-screen code in the map tab starts with
 /// (`default_minimap`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -664,6 +644,10 @@ pub struct RuviConfig {
     pub tab_preview_hold: u64,
     /// Enable the built-in file tree (`\` key and `ruvi <dir>`) (`true`).
     pub file_tree: bool,
+    /// The file tree as a box or a sidebar (`"float"`).
+    pub file_tree_layout: FileTreeLayout,
+    /// Columns of the file tree's sidebar (`35`).
+    pub file_tree_width: u16,
     /// Tell installed language servers about the open files (`true`).
     pub lsp: bool,
     /// Show types and parameter names inside lines; `<leader>uh` flips one buffer (`false`).
@@ -797,6 +781,8 @@ impl Default for RuviConfig {
             autopairs: true,
             guess_indent: true,
             file_tree: true,
+            file_tree_layout: FileTreeLayout::Float,
+            file_tree_width: FILE_TREE_WIDTH,
             lsp: true,
             inlay_hints: false,
             external_terminal: vec![
@@ -1044,6 +1030,8 @@ fn normalize_trust_path(path: &Path) -> PathBuf {
 }
 
 mod approve;
+mod file_tree;
+mod statusline;
 pub use approve::{
     APPROVE_ACTION, DEFAULT_APPROVE_KEY, DIALOG_CONTEXT, approve_letter, is_approve,
 };
@@ -1051,7 +1039,9 @@ mod git_signs;
 pub mod history;
 pub mod report;
 pub mod shipped;
+pub use self::file_tree::{FILE_TREE_WIDTH, FileTreeLayout};
 pub use self::git_signs::GitSignsConfig;
+pub use self::statusline::StatuslineStyleName;
 mod log_file;
 mod lsp_progress;
 mod tab_close;

@@ -30,4 +30,5 @@ pub(crate) mod review;
 pub(crate) mod save_question;
 pub(crate) mod search_lists;
 pub(crate) mod services;
+pub(crate) mod side_panel;
 pub(crate) mod unsandboxed_home;
