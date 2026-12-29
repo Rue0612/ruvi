@@ -34,6 +34,8 @@ pub const REVIEW_RESOLVED: &str = "review/resolved";
 pub const REVIEW_UNDONE: &str = "review/undone";
 /// Ruvi → plugin notification: the user triggered an action in a flow overlay.
 pub const UI_FLOW_ACTION: &str = "ui/flow/action";
+/// Ruvi → plugin notification: the user sent the text of a view's field.
+pub const UI_FIELD_SUBMIT: &str = "ui/field/submit";
 /// Ruvi → plugin notification: the user closed a flow overlay.
 pub const UI_FLOW_CLOSED: &str = "ui/flow/closed";
 /// Ruvi → plugin notification: the user sent the text of a docked input.

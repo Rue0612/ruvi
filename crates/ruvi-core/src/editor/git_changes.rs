@@ -86,7 +86,7 @@ impl EditorState {
             .contents(change.buffer)
             .map(|line| (FloatInk::Added, format!("+{line}")))
             .collect::<Vec<_>>();
-        self.open_float(title, [removed, added].concat(), FloatMode::Normal);
+        self.open_float(title, [removed, added].concat(), None, FloatMode::Normal);
         None
     }
 }

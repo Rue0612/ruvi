@@ -1,6 +1,7 @@
 //! Persistence helpers for undo history, crash recovery, and editor state (`T2.3`).
 
 pub mod history;
+mod limits;
 pub mod recovery;
 pub mod state;
 pub mod undofile;
@@ -20,6 +21,8 @@ use crate::path_util::strip_windows_verbatim;
 use crate::path_util::{lexical_normalize, resolve_against_cwd};
 
 pub use crate::path_util::strip_windows_verbatim_str;
+
+use limits::Limits;
 
 pub use history::{Keep, Stored, prune_undo_files};
 pub use recovery::{
@@ -247,7 +250,7 @@ pub(crate) fn decode_standard_framed<T: serde::de::DeserializeOwned>(
     bytes: &[u8],
     expected_magic: &'static [u8; 8],
     expected_version: u32,
-    max_uncompressed_bytes: usize,
+    limits: Limits,
 ) -> Result<T, PersistenceError> {
     const HEADER_LEN: usize = 8 + 4 + 4;
     if bytes.len() < HEADER_LEN || &bytes[..8] != expected_magic {
@@ -261,19 +264,20 @@ pub(crate) fn decode_standard_framed<T: serde::de::DeserializeOwned>(
 
     let uncompressed_len =
         u32::from_le_bytes([bytes[12], bytes[13], bytes[14], bytes[15]]) as usize;
-    if uncompressed_len > max_uncompressed_bytes {
+    if uncompressed_len > limits.payload {
         return Err(PersistenceError::PayloadTooLarge {
             size: uncompressed_len,
-            limit: max_uncompressed_bytes,
+            limit: limits.payload,
         });
     }
 
-    decompress_and_deserialize(&bytes[HEADER_LEN..], uncompressed_len)
+    decompress_and_deserialize(&bytes[HEADER_LEN..], uncompressed_len, limits)
 }
 
 pub(crate) fn decompress_and_deserialize<T: serde::de::DeserializeOwned>(
     compressed: &[u8],
     uncompressed_len: usize,
+    limits: Limits,
 ) -> Result<T, PersistenceError> {
     let raw = lz4_flex::block::decompress(compressed, uncompressed_len)
         .map_err(|e| PersistenceError::Compression(e.to_string()))?;
@@ -283,5 +287,6 @@ pub(crate) fn decompress_and_deserialize<T: serde::de::DeserializeOwned>(
             raw.len()
         )));
     }
-    postcard::from_bytes(&raw).map_err(|e| PersistenceError::Deserialize(e.to_string()))
+    limits::from_bytes(&raw, limits.structure)
+        .map_err(|e| PersistenceError::Deserialize(e.to_string()))
 }

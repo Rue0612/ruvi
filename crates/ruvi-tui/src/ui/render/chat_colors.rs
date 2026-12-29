@@ -52,6 +52,13 @@ pub const fn mix(a: Color, b: Color, permille: u16) -> Color {
 }
 
 impl UiTheme {
+    /// A block's background: `float_bg` moved toward the text, so that the
+    /// block stands out from the text behind it without a border.
+    #[must_use]
+    pub const fn block_bg(&self) -> Color {
+        mix(self.float_bg, self.fg, SELECTED_MIX_PERMILLE)
+    }
+
     /// A chat panel's background: `transcript_panel_bg`, or mixed.
     #[must_use]
     pub const fn chat_panel_bg(&self) -> Color {

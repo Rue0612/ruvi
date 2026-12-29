@@ -1,13 +1,16 @@
 //! What `:packages` jobs report while they run and after they end.
 
-use super::tests::Rig;
+use super::jobs::{Op, execute};
+use super::tests::{Rig, both_wanted};
 use super::*;
+use ruvi_core::packages::manager::Manager;
+use ruvi_protocols::lsp::progress::ProgressKind;
 
 /// The screen can be closed while a job runs, and its result is often only
 /// read later: opening the screen must not throw it away.
 #[test]
 fn a_job_that_failed_while_the_screen_was_closed_still_says_why() {
-    let mut rig = Rig::new(Wanted::default());
+    let mut rig = Rig::new(both_wanted());
     rig.open();
     let (dirs, (grammars, servers)) = (rig.dirs.clone(), (rig.screen.env.catalogs)());
     let other = Manager::open(&dirs, &grammars, &servers, false).unwrap();
@@ -27,11 +30,14 @@ fn a_job_that_failed_while_the_screen_was_closed_still_says_why() {
 
 #[test]
 fn updating_all_counts_only_finished_packages_as_done() {
-    let rig = Rig::new(Wanted::default());
-    let job = Job::UpdateOutdated(vec![
-        (Kind::Server, "none-a".into()),
-        (Kind::Server, "none-b".into()),
-    ]);
+    let rig = Rig::new(both_wanted());
+    let job = Job {
+        op: Op::Update,
+        targets: vec![
+            (Kind::Server, "none-a".into()),
+            (Kind::Server, "none-b".into()),
+        ],
+    };
     execute(&rig.screen.env, &job).unwrap();
     let percentages: Vec<Option<u32>> = rig
         .progress

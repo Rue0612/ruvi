@@ -491,3 +491,6 @@ fn small_viewports_draw_close_notice_while_focused_and_close_on_esc_or_q() {
     views.handle_key_inner(KeyPress::char('q'), (18, 6));
     assert!(!views.has_focus(), "q closes view below 20x7");
 }
+
+#[path = "views_pointer_tests.rs"]
+mod pointer;
