@@ -120,7 +120,6 @@ Options (`:help options`): `textwidth`, `default_minimap`, `max_minimaps`, `map_
 | --- | --- |
 | Map: box, selected box, its line and title | `map_node_bg`, `map_selected_bg`, `map_selected_fg` |
 | Map: groups, links | `map_group_fg`, `map_link_fg` |
-| Selection mark `❯` | `dialog_key_fg` |
 | Explanation-only and dimmed boxes, separators, hints | `plugin_muted_fg` |
 | Accepted; rejected or risk; pending or editing; browsing | `plugin_ok_fg`, `plugin_error_fg`, `plugin_warn_fg`, `plugin_info_fg` |
 | `Review:` and `Map:` | `plugin_accent_fg` |

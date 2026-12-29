@@ -2,7 +2,6 @@
 
 use crate::tui::FrameSerializer;
 use crate::ui::PluginRole;
-use crate::ui::selection::SELECTION_GLYPH;
 use ruvi_core::flow::map::{MapLayout, MapPlacement, MapSizes, MapView};
 use ruvi_core::flow::{
     FlowActionState, FlowEdgeState, FlowFilterState, FlowNodeKind, FlowNodeState, FlowOpenSpec,
@@ -326,13 +325,10 @@ fn selected_box_emits_selection_glyph_and_marked_modifier() {
     );
 
     let (col, row) = find(&grid, "Checks").unwrap();
-    let marker = grid.get(row, col - 2).unwrap();
-    assert_eq!(grid.resolve_grapheme(&marker.grapheme), SELECTION_GLYPH);
-    assert_eq!(marker.fg, theme.dialog_key_fg);
-    assert!(marker.modifiers.contains(CellModifiers::BOLD));
-    assert!(marker.modifiers.contains(CellModifiers::MARKED));
-    let gap = grid.get(row, col - 1).unwrap();
-    assert_eq!(grid.resolve_grapheme(&gap.grapheme), " ", "room after it");
+    let before = grid.get(row, col - 2).unwrap();
+    assert_eq!(grid.resolve_grapheme(&before.grapheme), " ", "no mark");
+    assert_eq!(before.bg, theme.map.selected_bg);
+    assert!(before.modifiers.contains(CellModifiers::MARKED));
 
     let border = grid.get(row, col - 3).unwrap();
     assert!(border.modifiers.contains(CellModifiers::MARKED));
@@ -375,14 +371,11 @@ fn dimmed_nodes_and_links_use_dim_modifier_dashed_border_and_readable_fg() {
     assert_eq!(title.fg, theme.fg);
     assert!(title.modifiers.contains(CellModifiers::DIM));
 
-    // Selected + dimmed node: keeps focus marker and MARKED | BOLD visible.
+    // Selected + dimmed node: keeps MARKED | BOLD visible.
     let (sel_col, sel_row) = find(&grid, "Verify Auth").unwrap();
     let sel_border = grid.get(sel_row, sel_col - 3).unwrap();
     assert_eq!(grid.resolve_grapheme(&sel_border.grapheme), "┆");
     assert!(sel_border.modifiers.contains(CellModifiers::MARKED));
-    let sel_marker = grid.get(sel_row, sel_col - 2).unwrap();
-    assert_eq!(grid.resolve_grapheme(&sel_marker.grapheme), SELECTION_GLYPH);
-    assert!(sel_marker.modifiers.contains(CellModifiers::MARKED));
     let sel_title = grid.get(sel_row, sel_col).unwrap();
     assert!(sel_title.modifiers.contains(CellModifiers::BOLD));
     assert!(sel_title.modifiers.contains(CellModifiers::MARKED));
@@ -395,7 +388,7 @@ fn dimmed_nodes_and_links_use_dim_modifier_dashed_border_and_readable_fg() {
 }
 
 #[test]
-fn active_filter_pill_renders_marker_and_aligns_hit_testing() {
+fn active_filter_pill_stands_out_and_aligns_hit_testing() {
     let mut store = sample_store();
     let session = store.active_mut().unwrap();
     session.filters = vec![FlowFilterState {
@@ -408,18 +401,11 @@ fn active_filter_pill_renders_marker_and_aligns_hit_testing() {
 
     let theme = UiTheme::default();
     let (grid, map, placement, area) = draw_map(&store, (90, 20));
-    let pill_text = "[❯ Tier 0]";
-    let (col, row) = find(&grid, pill_text).expect("active pill rendered with marker");
+    let pill_text = "[Tier 0]";
+    let (col, row) = find(&grid, pill_text).expect("active pill rendered");
     assert_eq!(row, 0);
 
-    let glyph = grid.get(row, col + 1).unwrap();
-    assert_eq!(grid.resolve_grapheme(&glyph.grapheme), SELECTION_GLYPH);
-    assert_eq!(glyph.fg, theme.dialog_key_fg);
-    assert_eq!(glyph.bg, theme.dialog_selected_bg);
-    assert!(glyph.modifiers.contains(CellModifiers::BOLD));
-    assert!(glyph.modifiers.contains(CellModifiers::MARKED));
-
-    let label = grid.get(row, col + 3).unwrap();
+    let label = grid.get(row, col + 1).unwrap();
     assert_eq!(label.fg, theme.fg);
     assert_eq!(label.bg, theme.dialog_selected_bg);
     assert!(label.modifiers.contains(CellModifiers::BOLD));
@@ -466,7 +452,7 @@ fn no_color_serializer_distinguishes_selected_and_dimmed_map_states() {
 
     assert!(raw.contains("\x1b[7m"), "selected cells emit reverse video");
     assert!(raw.contains("\x1b[2m"), "dimmed cells emit SGR dim");
-    assert!(raw.contains(SELECTION_GLYPH), "selection glyph preserved");
+    assert!(!raw.contains('❯'), "no mark");
     assert!(raw.contains('┆'), "dashed dimmed border preserved");
     assert!(!raw.contains("\x1b[38;"), "no foreground color escapes");
     assert!(!raw.contains("\x1b[48;"), "no background color escapes");
