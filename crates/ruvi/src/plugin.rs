@@ -382,6 +382,12 @@ impl PluginHost {
         self.focused_index().is_some()
     }
 
+    /// The name of the plugin that [`Self::handle_key`] gives the keys to.
+    #[must_use]
+    pub fn focused(&self) -> Option<&'static str> {
+        self.slots[self.focused_index()?].plugin().map(Plugin::name)
+    }
+
     fn focused_index(&self) -> Option<usize> {
         self.slots
             .iter()

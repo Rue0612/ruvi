@@ -1,4 +1,7 @@
+use ruvi_protocols::plugin::View;
+
 use super::*;
+use crate::external_plugins::views::{PLUGIN_NAME, PluginViews, ViewSizes, plugin_spec};
 
 const DELAY: Duration = Duration::from_millis(500);
 const MOMENT: Duration = Duration::from_millis(40);
@@ -88,4 +91,36 @@ fn a_question_waits_for_normal_mode_and_a_still_keyboard() {
     let insert = Action::EnterInsert(ruvi_modal::InsertPos::Before);
     let _ = inserting.execute_action(insert, &mut EditorState::new());
     assert!(!may_open(&editor, &inserting, &services));
+}
+
+/// A plugin's window has the keys and no place to type, so what is under it
+/// can't be written meanwhile.
+#[test]
+fn a_question_opens_over_a_plugins_window_whatever_is_under_it() {
+    let mut editor = EditorState::new();
+    let mut modal = ModalEngine::new();
+    let insert = Action::EnterInsert(ruvi_modal::InsertPos::Before);
+    let _ = modal.execute_action(insert, &mut editor);
+    let mut host = PluginHost::new();
+    let sizes = ViewSizes::from(&RuviConfig::default().plugin_host);
+    host.register(plugin_spec(sizes));
+    assert!(host.load(PLUGIN_NAME));
+    let mut services = RuntimeServices::bare(host);
+    services.questions.set_delay(Duration::ZERO);
+    assert!(!may_open(&editor, &modal, &services));
+
+    let view = View {
+        lines: vec![vec![]],
+        ..View::default()
+    };
+    let views = services.plugins.get_mut::<PluginViews>().unwrap();
+    let id = views.open("tools", view).unwrap();
+    assert!(may_open(&editor, &modal, &services));
+    services.questions.set_delay(DELAY);
+    assert!(!may_open(&editor, &modal, &services), "a key just now");
+    services.questions.set_delay(Duration::ZERO);
+
+    let views = services.plugins.get_mut::<PluginViews>().unwrap();
+    views.close("tools", id).unwrap();
+    assert!(!may_open(&editor, &modal, &services), "writing again");
 }

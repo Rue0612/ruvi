@@ -2,8 +2,8 @@
 //! folder trust or a recovery copy) may open and be answered: it never
 //! interrupts the user's writing (decision 0044).
 //!
-//! It opens once the keyboard was still for `question_delay`, never over a
-//! text box that holds a text, and takes its first key or click only after the
+//! It opens once the keyboard was still for `question_delay`, never while the
+//! user writes in a file or in a text box that holds a text, and takes its first key or click only after the
 //! same time. A question the user asked for (finishing a review) takes keys at once.
 
 use std::time::{Duration, Instant};
@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 use ruvi_core::overlays::DialogInput;
 use ruvi_modal::KeyPress;
 
+use crate::external_plugins::views;
 use crate::*;
 
 /// The keyboard, as the questions see it.
@@ -89,9 +90,11 @@ impl Questions {
     }
 }
 
-/// Whether a question may open by itself: Normal mode with no key pending,
-/// nothing half-written in the text box, no other question, and a keyboard
-/// that is still.
+/// Whether a question may open by itself: nobody writes, no key is pending, no
+/// other question is open and the keyboard is still.
+///
+/// A plugin's window takes every key and has no place to type, so with one in
+/// front nobody writes, whatever the mode and the text box under it.
 pub(crate) fn may_open(
     editor: &EditorState,
     modal: &ModalEngine,
@@ -101,13 +104,13 @@ pub(crate) fn may_open(
         let docked = &ext.plugin_ui().docked;
         docked.is_writing(editor.active_tab_id())
     });
-    modal.mode() == Mode::Normal
+    let in_window = services.plugins.focused() == Some(views::PLUGIN_NAME);
+    (in_window || (modal.mode() == Mode::Normal && !writing))
         && modal.pending_keys().is_empty()
         && modal.count().is_none()
         && !modal.has_pending_confirm()
         && !services.dialog.is_open()
         && editor.dialog().is_none()
-        && !writing
         && services.questions.is_idle(services.questions.delay)
 }
 
