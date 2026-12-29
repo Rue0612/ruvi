@@ -6,8 +6,9 @@ use std::os::unix::fs::{MetadataExt as _, OpenOptionsExt as _};
 use std::path::{Path, PathBuf};
 
 use rustix::process::geteuid;
+use ruvi_core::persistence::create_private_dir;
 
-use crate::config::{XdgPaths, ensure_secure_dir};
+use crate::config::XdgPaths;
 
 /// Where the system keeps the sockets of the user.
 pub(super) const RUNTIME_DIR_VAR: &str = "XDG_RUNTIME_DIR";
@@ -81,7 +82,7 @@ impl Place {
         let mut dirs = socket_dirs(paths, runtime);
         let dir = dirs.swap_remove(0);
         for dir in [&paths.data_dir, &paths.state_dir, &dir] {
-            ensure_secure_dir(dir).map_err(|err| fail(dir, &err))?;
+            create_private_dir(dir).map_err(|err| fail(dir, &err))?;
             check_private(dir).map_err(|err| fail(dir, &err))?;
         }
         // Each data directory has its own plugins, so its own process.

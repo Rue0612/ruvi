@@ -197,7 +197,7 @@ fn write_back(path: &Path, old: &str, new: &str, from: u32) -> String {
 
 /// Writes the backup first, so the old text is safe before the file changes.
 fn save(path: &Path, backup: &Path, old: &str, new: &str) -> io::Result<()> {
-    super::write_secure_file(backup, old.as_bytes())?;
+    ruvi_core::persistence::write_secure_atomic(backup, old.as_bytes())?;
     replace(path, new)
 }
 
