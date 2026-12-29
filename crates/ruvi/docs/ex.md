@@ -30,7 +30,7 @@ Every open file has a tab (`:help open-files`).
 - `:bp` / `:bprev` — Previous tab
 - `:bd` — Close the file and its windows; asks first with unsaved changes
 - `:bd!` — Close it and drop the changes
-- `:ls` / `:buffers` — List the open files
+- `:ls` / `:buffers` — List the open files, one on each row
 
 ## Message History (`:messages`)
 

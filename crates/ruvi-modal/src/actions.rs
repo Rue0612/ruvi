@@ -40,7 +40,7 @@ pub enum ModalError {
     #[error("transaction failed: {0}")]
     Tx(#[from] TxError),
     /// Underlying file I/O error (e.g. `:w` failure).
-    #[error("I/O error: {0}")]
+    #[error(transparent)]
     Io(#[from] IoError),
     /// Error returned by a custom [`OperatorHook`].
     #[error("operator hook error: {0}")]
