@@ -200,9 +200,22 @@ Some plugins send a map with a project in the middle and its cards around it, su
 - `-` on the outer map — Close a map that was opened from another one (the last line then shows `- out`)
 - `zo` / `zi` — See the map from afar, with narrower cards that say less, or close again. Only on a map that plugins divide into inner maps
 - `m` — Go to the chat of that plugin you were in last (`m` in a chat comes back to the map)
+- `b` — Show the same cards as a board, when the plugin has one (`:help map-board`)
 - `q` — Close the map
 
 A card can have keys of its own. The last line shows every key that works on the selected card, or only `a` when they don't fit. Filters do nothing here. When cards are off the screen, each side says how many (`3 more ▸`).
+
+### A board (`map-board`)
+
+A map of cards can have a board too: the same cards in columns, such as what waits, what is being done and what is done. The first line then names both views, `m Map` and `b Board`, with the one on screen marked. A click there changes the view as well. The selected card stays the same.
+
+- `b` — From the map to its board
+- `m` — From the board to its map; with no map, to the chat of that plugin
+- `j` / `k` — The next or previous card of the column
+- `h` / `l` — The nearest card of the next column that has one
+- `gg` — The first card. `]n` and `[n` go through the cards, column by column
+
+`<CR>`, `a`, `q`, the keys of a card and the mouse work as on a map of cards. Each heading has the number of its cards and stays on screen while they scroll; `▴ 2 ▾ 3` under it are those above and below the screen. A column that doesn't fit is named on the first line, with its number (`Done 4 ▸`).
 
 ### Reviewing on the map (`map-review`)
 

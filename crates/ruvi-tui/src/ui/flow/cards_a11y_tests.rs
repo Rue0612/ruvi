@@ -99,6 +99,7 @@ fn draw_with_theme(
     let placement = view.placement(&map, size);
     let mut grid = CellGrid::new(area.width, area.row + area.height);
     let frame = CardsFrame {
+        views: None,
         gliding: &[],
         title: &session.title,
         summary: &session.summary,
