@@ -19,6 +19,8 @@ use crate::config::PickerLayout;
 const LABEL_COLS: usize = 14;
 /// Blank columns between a row's text and what sits at its right.
 const RIGHT_GAP: usize = 2;
+/// The fewest columns worth giving to what follows a row's name.
+const MIN_ABOUT_COLS: usize = 6;
 /// Blank columns between the list's name and its count.
 const COUNT_GAP: &str = "  ";
 /// Leading ellipsis shown when the input query scrolls off the left edge.
@@ -42,6 +44,20 @@ impl Text {
     fn push(&mut self, text: &str, fg: Color, modifiers: CellModifiers) {
         self.width += display_width(text);
         self.cells.push((text.to_owned(), fg, modifiers));
+    }
+
+    /// Leaves out what comes after the last gap when `room` would cut it to
+    /// almost nothing, such as a lone ellipsis.
+    fn drop_squeezed(&mut self, room: usize) {
+        let [.., (gap, ..), (about, ..)] = self.cells.as_slice() else {
+            return;
+        };
+        let start = self.width - display_width(about);
+        let is_gap = !gap.is_empty() && gap.chars().all(|c| c == ' ');
+        if is_gap && self.width > room && start + MIN_ABOUT_COLS > room {
+            self.width = start - display_width(gap);
+            self.cells.truncate(self.cells.len() - 2);
+        }
     }
 }
 
@@ -263,9 +279,10 @@ impl Picker {
             } else {
                 theme.block_bg()
             };
-            let (text, right) = row_texts(row, theme, selected);
+            let (mut text, right) = row_texts(row, theme, selected);
             let right_at = right.as_ref().map(|r| cols.saturating_sub(r.width));
             let limit = right_at.map_or(cols, |at| at.saturating_sub(RIGHT_GAP));
+            text.drop_squeezed(limit);
             put_spans(grid, y, list.col, &text.cells, limit, bg);
             if let (Some(right), Some(at)) = (right, right_at) {
                 let col = list.col + u16::try_from(at).unwrap_or(0);

@@ -144,3 +144,20 @@ fn a_recent_file_outside_the_project_is_not_read() {
     assert!(!rig.drawn().contains("secret text"));
     assert!(rig.drawn().contains("outside the project"));
 }
+
+#[test]
+fn what_an_entry_does_is_left_out_when_only_an_ellipsis_would_fit() {
+    let item = |name: &str| ListItem {
+        name: name.to_owned(),
+        about: "what it does".to_owned(),
+        request: HostRequest::Help("scrolloff".to_owned()),
+    };
+    let mut rig = Rig::new(PickerLayout::Side);
+    let items = vec![item("scrolloff"), item(&"n".repeat(32))];
+    rig.picker().open_list("Help", items);
+    rig.settle();
+    let drawn = rig.drawn();
+    let row = drawn.lines().find(|line| line.contains("nnnn")).unwrap();
+    assert!(!row.contains("wha"), "{row}");
+    assert!(!row.contains("n  …"), "{row}");
+}
