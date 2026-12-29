@@ -642,8 +642,8 @@ fn event_loop(
                                 )? {
                                     return Ok(exit_code);
                                 }
-                                needs_redraw = true;
                             }
+                            needs_redraw = true;
                         }
                         InputEvent::Mouse(mouse) => {
                             if !config.mouse {
