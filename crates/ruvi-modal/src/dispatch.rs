@@ -55,6 +55,7 @@ impl ModalEngine {
         action: Action,
         editor: &mut EditorState,
     ) -> Result<DispatchOutcome, ModalError> {
+        Self::check_typing_allowed(&action, editor)?;
         let vkind = match self.mode {
             Mode::Visual(k) => Some(k),
             _ => None,
