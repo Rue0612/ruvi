@@ -868,8 +868,10 @@ impl FileTree {
             self.add_found(&query_lower);
         }
         let files = self.entries.iter().filter(|e| !e.is_dir);
+        let files = files.map(|e| e.path.clone()).collect();
+        // While the filter is typed, what was read is still good.
         self.marks
-            .request(&self.root, files.map(|e| e.path.clone()).collect());
+            .request(&self.root, files, self.filter_query.is_empty());
 
         if let Some(prev) = prev_selected
             && let Some(idx) = self.entries.iter().position(|e| e.path == prev)
