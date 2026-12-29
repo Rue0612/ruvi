@@ -847,12 +847,9 @@ fn diagnostics_draw_signs_undercurls_and_end_of_line_messages() {
     // [sign 2][number 4]text, then 4 spaces, then `E:/W:/I:/H: message`.
     assert_eq!(
         grid.row_text(0).trim_end(),
-        "Eq  1 let x = 1;    E: unused `x`"
+        "•q  1 let x = 1;    unused `x`"
     );
-    assert_eq!(
-        grid.row_text(1).trim_end(),
-        "H   2 let y = 2;    H: hint here"
-    );
+    assert_eq!(grid.row_text(1).trim_end(), "•   2 let y = 2;    hint here");
     assert_eq!(grid.get(0, 0).unwrap().fg, theme.diagnostic_error_fg);
     assert_eq!(grid.get(1, 0).unwrap().fg, theme.diagnostic_hint_fg);
     // The error range `x` (column 10) is curled in the error color; the hint is not.
@@ -873,10 +870,10 @@ fn diagnostics_draw_signs_undercurls_and_end_of_line_messages() {
             .modifiers
             .contains(CellModifiers::UNDERCURL)
     );
-    // The message uses the severity's virtual text colors.
+    // The message has the severity's color and no fill of its own.
     let msg = grid.get(0, 26).unwrap();
     assert_eq!(
         (msg.fg, msg.bg),
-        (theme.diagnostic_error_fg, theme.diagnostic_error_bg)
+        (theme.diagnostic_error_fg, grid.get(0, 25).unwrap().bg)
     );
 }

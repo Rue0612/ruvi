@@ -167,6 +167,7 @@ fn the_packages_screen_hides_the_progress_window() {
     plugins.register(packages::plugin_spec(
         paths,
         Wanted::default(),
+        true,
         packages::Hooks {
             wake: Arc::new(|| {}),
             on_changed: Arc::new(|_| {}),

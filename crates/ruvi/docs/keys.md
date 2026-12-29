@@ -117,7 +117,7 @@ Theme key: `more_msg_fg`.
 
 ## Key hints
 
-After `<leader>`, a panel shows the next keys (`:help which-key`). Groups: `<leader>s` Search, `<leader>t` Terminal, `<leader>o` Opencode, `<leader>a` Antigravity, `<leader>u` UI toggle, `<leader>g` Git, `<leader>h` Harness, `gr` LSP.
+After `<leader>`, a panel shows the next keys; `<C-d>` / `<C-u>` or the mouse wheel scroll it (`:help which-key`). Groups: `<leader>s` Search, `<leader>t` Terminal, `<leader>o` Opencode, `<leader>a` Antigravity, `<leader>u` UI toggle, `<leader>g` Git, `<leader>h` Harness, `gr` LSP.
 
 ## Plugin review
 
