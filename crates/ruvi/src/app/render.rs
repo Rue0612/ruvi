@@ -62,7 +62,7 @@ fn draw_frame<F: Frontend>(
         .and_then(|ext| ext.plugin_ui().chat_mode_label(editor))
         .filter(|_| modal.mode() == Mode::Normal);
     let mut snapshot = editor.render_snapshot(
-        chat_label.unwrap_or_else(|| modal.mode().label()),
+        chat_label.unwrap_or_else(|| modal.mode_label()),
         modal.cmdline_snapshot(),
         modal.status_message(),
     );

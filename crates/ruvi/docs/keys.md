@@ -43,10 +43,14 @@ Every default key by mode. `<leader>` is Space. Any key here can be changed or d
 - `q{reg}` / `@{reg}` / `@@` — Record / replay a macro
 - `p` / `P` — Paste after / before
 - `sa` / `sd` / `sr` — Surround: add / delete / replace (`:help surround`)
+- `gc` / `gcc` — Comment or uncomment (`:help operators`)
+- `ZZ` / `ZQ` — Save and close / close without saving
 - `zz` / `zt` / `zb` — Put the line at the center / top / bottom
 - `<C-d>` / `<C-u>` / `<C-f>` / `<C-b>` — Scroll half / a full page
 - `<C-e>` / `<C-y>` — Scroll one line down / up
 - `<C-z>` — Suspend Ruvi
+
+Keys that are no command (`gy`, or `<leader>` and a key it doesn't have) do nothing, all of them, and the message line says so.
 
 More: `:help motions`, `:help editing`.
 
@@ -60,6 +64,14 @@ More: `:help motions`, `:help editing`.
 - `<C-e>` — Hide the menu until you type
 - `<C-space>` — Open the menu
 - `<C-k>` — Signature of the call you are typing; again closes it (`:help lsp`)
+- `<C-w>` / `<C-u>` / `<C-h>` / `<Del>` — Delete the word before / the text before / the character before / the character under the cursor. The first two stop once where you began to type
+- `<C-r>{reg}` — Insert a register, as it is (`:help registers`)
+- `<C-o>` — Run one Normal command, then go on typing
+- `<C-t>` / `<C-d>` — Indent the line one level more / less
+- `<C-v>` — Type the next key as it is, or a character by its code: `<C-v>u00e9`, `<C-v>233`
+- `<C-a>` — Insert again what you last typed
+- `<C-g>u` — Start a new undo step
+- `<Home>` / `<End>` / `<C-Left>` / `<C-Right>` — Start / end of the line, a word back / forward
 
 Pairs: `:help autopairs`.
 
