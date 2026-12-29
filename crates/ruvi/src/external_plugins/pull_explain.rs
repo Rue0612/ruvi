@@ -223,11 +223,7 @@ pub(crate) fn written_for(body: &str) -> Option<String> {
 }
 
 /// How many steps the explanations in `body` have, if any can be read.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "for the list of pull requests (T6.6)")
-)]
-pub(crate) fn explained_steps(body: &str) -> Option<usize> {
+pub(super) fn explained_steps(body: &str) -> Option<usize> {
     let explained = explanations(body)?.ok()?;
     Some(explained.steps.len())
 }

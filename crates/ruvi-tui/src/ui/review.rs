@@ -29,9 +29,9 @@ use self::budget::{
 const LEAD: &str = " Review: ";
 const SEPARATOR: &str = " │ ";
 const SEP_WIDTH: usize = 3;
-const ACCEPTED_GLYPH: &str = "✓";
-const REJECTED_GLYPH: &str = "✗";
-const PENDING_GLYPH: &str = "·";
+pub(super) const ACCEPTED_GLYPH: &str = "✓";
+pub(super) const REJECTED_GLYPH: &str = "✗";
+pub(super) const PENDING_GLYPH: &str = "·";
 const NOTE_PREFIX: &str = "ℹ ";
 const NOTE_PREFIX_WIDTH: usize = 2;
 const RECOMMENDED_SUFFIX: &str = " (recommended)";
@@ -336,6 +336,20 @@ pub fn render_map_code_bar(bar: MapCodeBar<'_>, area: Rect, grid: &mut CellGrid,
         pen.put(SEPARATOR, muted, CellModifiers::NONE);
         put_keys(&mut pen, &keys, plan.keys_mode, theme);
     }
+}
+
+/// Draws the keys of a tab, and what each does, in the first row of `area`.
+pub fn render_key_bar(keys: &[(String, &str)], area: Rect, grid: &mut CellGrid, theme: &UiTheme) {
+    if area.height == 0 || area.width == 0 {
+        return;
+    }
+    let mut pen = Pen::new(grid, area, theme.statusline_bg);
+    pen.put(" ", theme.statusline_fg, CellModifiers::NONE);
+    let owned = keys
+        .iter()
+        .map(|(key, does)| (key.clone(), (*does).to_owned()));
+    let owned: Vec<_> = owned.collect();
+    put_keys(&mut pen, &owned, KeysMode::DoubleSpace, theme);
 }
 
 /// Writes text left to right in one row, cutting it with `…` at the edge.

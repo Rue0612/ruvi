@@ -13,8 +13,8 @@ mod card_more;
 mod card_route;
 mod card_typing;
 mod cards;
-mod layers;
-mod map;
+pub(super) mod layers;
+pub(super) mod map;
 mod path_joints;
 mod place;
 

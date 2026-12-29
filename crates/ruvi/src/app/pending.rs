@@ -5,11 +5,12 @@ use ruvi_tui::ui::pending_badge_width;
 
 use crate::external_plugins::{
     Externals, NOTHING_PENDING, PENDING, PendingTarget, is_chat_command, is_home_command,
+    is_pull_list_command,
 };
 use crate::features::picker::{self, Picker};
 use crate::*;
 
-/// Runs chat, home or map command `id`, or opens the pending list. Returns the
+/// Runs chat, home, map or pull request list command `id`, or opens the pending list. Returns the
 /// message to show, if any.
 pub(crate) fn command(
     id: &str,
@@ -18,6 +19,9 @@ pub(crate) fn command(
 ) -> Option<String> {
     if id == PENDING {
         return open(editor, services);
+    }
+    if is_pull_list_command(id) {
+        return super::pull_list::command(id, editor, services);
     }
     let ui = services.externals.as_mut()?.plugin_ui_mut();
     if is_chat_command(id) {

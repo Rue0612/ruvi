@@ -81,8 +81,8 @@ impl PullReading {
 pub(super) struct PullReadings {
     /// By review id.
     open: BTreeMap<u64, PullReading>,
-    /// By repository and number.
-    closed: BTreeMap<(String, u32), Vec<ReviewFile>>,
+    /// By repository and number, with the commit that was read.
+    closed: BTreeMap<(String, u32), (String, Tally, Vec<ReviewFile>)>,
 }
 
 /// What the user thinks of a pull request.
@@ -208,12 +208,27 @@ impl PluginReviews {
         if !self.is_read_only(id) {
             return false;
         }
+        let tally = self.tally(id);
         let session = self.store.remove(id);
         if let Some((session, reading)) = session.zip(self.readings.open.remove(&id)) {
             let key = (reading.repository, reading.number);
-            self.readings.closed.insert(key, session.files);
+            self.readings
+                .closed
+                .insert(key, (reading.commit, tally, session.files));
         }
         true
+    }
+
+    /// The commit of pull request `number` of `repository` that the user read
+    /// last, and their answers. `None` when they opened none since Ruvi
+    /// started.
+    pub(super) fn progress(&self, repository: &str, number: u32) -> Option<(&str, Tally)> {
+        if let Some(id) = self.reads(repository, number) {
+            return Some((&self.reading(id)?.commit, self.tally(id)));
+        }
+        let key = (repository.to_owned(), number);
+        let (commit, tally, _) = self.readings.closed.get(&key)?;
+        Some((commit, *tally))
     }
 
     /// The review that reads pull request `number` of `repository`.
@@ -284,7 +299,8 @@ impl PluginUi {
         let root = shown_root(&code);
         let mut files: Vec<_> = code.files.iter().map(|f| review_file(&root, f)).collect();
         let key = (code.repository.clone(), code.number);
-        for old in self.reviews.readings.closed.get(&key).into_iter().flatten() {
+        let closed = self.reviews.readings.closed.get(&key);
+        for old in closed.into_iter().flat_map(|(.., files)| files) {
             if let Some(file) = files.iter_mut().find(|file| file.path == old.path) {
                 file.take_over(old);
             }
@@ -444,8 +460,8 @@ impl PluginUi {
 
 impl Tally {
     /// The answers about the files of a pull request.
-    pub(super) fn of_files(session: &ReviewSession) -> Self {
-        Self::of_answers(session.files.iter().map(answer_of))
+    pub(super) fn of_files(files: &[ReviewFile]) -> Self {
+        Self::of_answers(files.iter().map(answer_of))
     }
 
     fn of_answers(answers: impl IntoIterator<Item = HunkDecision>) -> Self {

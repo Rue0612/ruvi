@@ -96,31 +96,42 @@ pub(crate) fn test_views() -> PluginViews {
 /// Installs the `home` test plugin under `paths`, as a sync would, and
 /// returns a config that lists it and names it as the home.
 pub(crate) fn install_home_fixture(paths: &XdgPaths) -> RuviConfig {
-    let package = paths.plugins_dir().join("home");
+    RuviConfig {
+        home: "home".to_owned(),
+        ..install_fixture(paths, "home", FIXTURE, Capability::Ui)
+    }
+}
+
+/// Installs the `sh` program `script` as plugin `name`, and returns a config
+/// that lists it with the permission `needs`.
+pub(crate) fn install_fixture(
+    paths: &XdgPaths,
+    name: &str,
+    script: &str,
+    needs: Capability,
+) -> RuviConfig {
+    let package = paths.plugins_dir().join(name);
     let source = package.join("source");
+    let url = format!("https://example.com/{name}");
     std::fs::create_dir_all(&source).unwrap();
     std::fs::write(
         package.join("installed.toml"),
+        format!("format = 1\nname = \"{name}\"\nurl = \"{url}\"\nrev = \"{REV}\"\n"),
+    )
+    .unwrap();
+    std::fs::write(source.join("run.sh"), script).unwrap();
+    std::fs::write(
+        source.join("ruvi-plugin.toml"),
         format!(
-            "format = 1\nname = \"home\"\nurl = \"https://example.com/home\"\nrev = \"{REV}\"\n"
+            "[plugin]\nname = \"{name}\"\nversion = \"0.1.0\"\nprotocol = 1\n\n[run]\ncommand = [\"sh\", \"run.sh\"]\n\n[permissions]\nrequest = [\"{needs}\"]\n"
         ),
     )
     .unwrap();
-    std::fs::write(source.join("run.sh"), FIXTURE).unwrap();
-    std::fs::write(
-        source.join("ruvi-plugin.toml"),
-        "[plugin]\nname = \"home\"\nversion = \"0.1.0\"\nprotocol = 1\n\n[run]\ncommand = [\"sh\", \"run.sh\"]\n\n[permissions]\nrequest = [\"ui\"]\n",
-    )
-    .unwrap();
-    RuviConfig {
-        home: "home".to_owned(),
-        ..RuviConfig::default()
-    }
-    .with_plugins(vec![PluginSpec {
-        name: "home".to_owned(),
-        url: "https://example.com/home".to_owned(),
+    RuviConfig::default().with_plugins(vec![PluginSpec {
+        name: name.to_owned(),
+        url,
         rev: Some(REV.to_owned()),
-        allow: vec![Capability::Ui],
+        allow: vec![needs],
         ..PluginSpec::default()
     }])
 }

@@ -84,7 +84,7 @@ impl Canvas {
 }
 
 /// Blanks `area`.
-pub(super) fn clear(grid: &mut CellGrid, area: Rect, theme: &UiTheme) {
+pub(in crate::ui) fn clear(grid: &mut CellGrid, area: Rect, theme: &UiTheme) {
     for row in area.row..area.row + area.height {
         for col in area.col..area.col + area.width {
             grid.set_cell(row, col, " ", theme.fg, theme.bg, None, CellModifiers::NONE);

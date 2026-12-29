@@ -345,7 +345,7 @@ fn question(copy: &LeftCopy, buffer: &Buffer, now_secs: u64) -> DialogSnapshot {
 }
 
 /// How long ago, in the largest whole unit.
-fn age(secs: u64) -> String {
+pub(crate) fn age(secs: u64) -> String {
     const MINUTE: u64 = 60;
     const HOUR: u64 = 60 * MINUTE;
     const DAY: u64 = 24 * HOUR;

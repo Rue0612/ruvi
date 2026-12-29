@@ -60,13 +60,7 @@ pub(super) fn build_filter_pills(snapshot: &FlowSnapshot, max_width: usize) -> V
     let mut col = 0usize;
 
     let all_selected = snapshot.active_filter.is_none();
-    let all_w = UnicodeWidthStr::width(ALL_FILTER_LABEL)
-        + PILL_FRAME_WIDTH
-        + if all_selected {
-            SELECTION_MARKER_WIDTH
-        } else {
-            0
-        };
+    let all_w = pill_width(ALL_FILTER_LABEL, all_selected);
     if all_w <= max_width {
         pills.push(FilterPill {
             id: None,
@@ -80,9 +74,7 @@ pub(super) fn build_filter_pills(snapshot: &FlowSnapshot, max_width: usize) -> V
 
     for filter in &snapshot.filters {
         let selected = snapshot.active_filter.as_deref() == Some(filter.id.as_str());
-        let w = UnicodeWidthStr::width(filter.label.as_str())
-            + PILL_FRAME_WIDTH
-            + if selected { SELECTION_MARKER_WIDTH } else { 0 };
+        let w = pill_width(&filter.label, selected);
         if col + w > max_width {
             break;
         }
@@ -109,23 +101,41 @@ pub(super) fn render_filter_bar(
 ) {
     for pill in build_filter_pills(snapshot, max_width) {
         let x = col.saturating_add(u16::try_from(pill.start).unwrap_or(0));
-        let width = pill.end - pill.start;
-        if pill.selected {
-            let mods = CellModifiers::BOLD | CellModifiers::MARKED;
-            let spans = [
-                styled("[", theme.fg, mods),
-                styled(SELECTION_GLYPH, theme.dialog_key_fg, mods),
-                styled(format!(" {}]", pill.label), theme.fg, mods),
-            ];
-            put_spans(grid, row, x, &spans, width, theme.dialog_selected_bg);
-        } else {
-            let span = [styled(
-                format!("[{}]", pill.label),
-                theme.plugin_fg(PluginRole::Muted),
-                CellModifiers::NONE,
-            )];
-            put_spans(grid, row, x, &span, width, theme.float_bg);
-        }
+        render_pill(grid, (row, x), pill.label, pill.selected, theme);
+    }
+}
+
+/// Columns that a pill takes.
+pub(in crate::ui) fn pill_width(label: &str, is_selected: bool) -> usize {
+    let marker = if is_selected {
+        SELECTION_MARKER_WIDTH
+    } else {
+        0
+    };
+    UnicodeWidthStr::width(label) + PILL_FRAME_WIDTH + marker
+}
+
+/// Draws one pill, whole, from `(row, col)`.
+pub(in crate::ui) fn render_pill(
+    grid: &mut CellGrid,
+    (row, col): (u16, u16),
+    label: &str,
+    is_selected: bool,
+    theme: &UiTheme,
+) {
+    let width = pill_width(label, is_selected);
+    if is_selected {
+        let mods = CellModifiers::BOLD | CellModifiers::MARKED;
+        let spans = [
+            styled("[", theme.fg, mods),
+            styled(SELECTION_GLYPH, theme.dialog_key_fg, mods),
+            styled(format!(" {label}]"), theme.fg, mods),
+        ];
+        put_spans(grid, row, col, &spans, width, theme.dialog_selected_bg);
+    } else {
+        let muted = theme.plugin_fg(PluginRole::Muted);
+        let span = [styled(format!("[{label}]"), muted, CellModifiers::NONE)];
+        put_spans(grid, row, col, &span, width, theme.float_bg);
     }
 }
 
