@@ -311,13 +311,13 @@ Only language servers give candidates for now: no buffer words, paths or snippet
 
 ### Diagnostics
 
-Each line shows a sign (`E`, `W`, `I`, `H`), an underline for errors and warnings, and `E: message` (`W:`, `I:`, `H:`) after the text. New ones wait until you leave Insert mode. The statusline counts them.
+Each line shows a `•` beside the code in the color of its worst diagnostic, an underline for errors and warnings, and the message after the text, in the same color. New ones wait until you leave Insert mode. The statusline counts them.
 
 - `]d` / `[d` — Next / previous, with a float
 - `<C-w>d` — All of this line in a float
 - `<leader>q` — All of the buffer in the location list
 
-Theme keys: `diagnostic_error_fg`, `diagnostic_warn_fg`, `diagnostic_info_fg`, `diagnostic_hint_fg`, `diagnostic_error_bg`, `diagnostic_warn_bg`, `diagnostic_info_bg`, `diagnostic_hint_bg`.
+Theme keys: `diagnostic_error_fg`, `diagnostic_warn_fg`, `diagnostic_info_fg`, `diagnostic_hint_fg`.
 
 ### Add a server
 

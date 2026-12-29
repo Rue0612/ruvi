@@ -37,17 +37,6 @@ impl DiagnosticSeverity {
         matches!(self, Self::Error | Self::Warn)
     }
 
-    /// The sign-column letter (Neovim's defaults: `E`, `W`, `I`, `H`).
-    #[must_use]
-    pub const fn sign(self) -> char {
-        match self {
-            Self::Error => 'E',
-            Self::Warn => 'W',
-            Self::Info => 'I',
-            Self::Hint => 'H',
-        }
-    }
-
     /// Short non-color prefix for inline virtual text and floats
     /// (`E:`, `W:`, `I:`, `H:`).
     #[must_use]

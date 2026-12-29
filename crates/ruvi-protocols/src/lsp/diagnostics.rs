@@ -373,7 +373,6 @@ mod tests {
         assert_eq!(float_lines(&two, 1), ["clippy: bad", "rustc: unused"]);
         assert!(Severity::Warn.underlined() && Severity::Error.underlined());
         assert!(!Severity::Info.underlined() && !Severity::Hint.underlined());
-        assert_eq!(Severity::Warn.sign(), 'W');
     }
 
     #[test]
