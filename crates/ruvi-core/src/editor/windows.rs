@@ -97,7 +97,10 @@ impl EditorState {
     /// Moves focus to the nearest neighbor window in `dir` within `area`.
     pub fn focus_window_direction(&mut self, dir: NavDirection, area: Rect) -> Option<WindowId> {
         let tab = &self.tab_pages[&self.active_tab];
-        let target = tab.root.navigate(self.active_window, dir, area)?;
+        let Some(target) = tab.root.navigate(self.active_window, dir, area) else {
+            self.enter_side_panel(dir);
+            return None;
+        };
         self.focus_window(target);
         Some(target)
     }

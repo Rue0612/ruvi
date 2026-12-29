@@ -122,7 +122,7 @@ pub(crate) fn answer(
             config,
             packages::WhenBusy::Wait,
             services.event_tx.clone(),
-            app::services::sync_events(),
+            app::package_events::sync_events(),
         );
     }
 }

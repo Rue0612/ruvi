@@ -40,6 +40,9 @@ fn draw_frame<F: Frontend>(
     if term_cols != grid.width() || term_rows != grid.height() {
         grid.resize(term_cols, term_rows);
     }
+    if let Some(services) = overlay {
+        crate::app::side_panel::place(editor, services, (term_cols, term_rows));
+    }
     if viewports_need_sync(editor, term_cols, term_rows) {
         sync_viewport(editor, term_cols, term_rows);
     }
@@ -78,7 +81,11 @@ fn draw_frame<F: Frontend>(
     }) {
         snapshot.progress = None;
     }
-    render_snapshot_to_grid(&snapshot, grid, theme);
+    render_snapshot_with_panel(&snapshot, grid, theme, |grid| {
+        if let Some(services) = overlay {
+            crate::app::side_panel::draw(services, grid, theme);
+        }
+    });
     if let Some(services) = overlay {
         app::plugin_ui::render(services, editor, grid, theme);
     }

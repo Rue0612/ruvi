@@ -1033,6 +1033,9 @@ pub(super) fn render_pane(
         } else {
             0
         };
+        // Beside a panel, a single window's statusline still spans the screen.
+        let alone = snapshot.side_panel && snapshot.windows.len() == 1;
+        let col_start = if alone { 0 } else { col_start };
         let span = (col_start, col_end);
         let col_end = draw_pending_badge(pending, grid, status_row, span, theme);
         render_statusline(pane, snapshot, grid, status_row, col_start, col_end, theme);

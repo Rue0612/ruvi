@@ -209,6 +209,19 @@ pub fn put_keys(
     room: usize,
     theme: &UiTheme,
 ) {
+    put_keys_on(grid, (row, col), keys, room, theme.block_bg(), theme);
+}
+
+/// [`put_keys`] on a box that has a background of its own, such as a card
+/// of the chat.
+pub(super) fn put_keys_on(
+    grid: &mut CellGrid,
+    (row, col): (u16, u16),
+    keys: &[KeyHint],
+    room: usize,
+    bg: Color,
+    theme: &UiTheme,
+) {
     let words = keys_width(keys) <= room;
     let muted = theme.plugin_fg(PluginRole::Muted);
     let mut spans: Vec<Span> = Vec::new();
@@ -222,7 +235,7 @@ pub fn put_keys(
             spans.push((format!(" {does}"), muted, CellModifiers::NONE));
         }
     }
-    put_spans(grid, row, col, &spans, room, theme.block_bg());
+    put_spans(grid, row, col, &spans, room, bg);
 }
 
 impl CellGrid {
