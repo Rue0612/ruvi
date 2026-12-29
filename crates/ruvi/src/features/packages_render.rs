@@ -3,22 +3,20 @@
 
 use std::fmt::Write as _;
 
+use ruvi_core::layout::Rect;
 use ruvi_core::packages::status::{Entry, State};
 use ruvi_tui::ui::{
-    CellGrid, CellModifiers, Color, CursorShape, UiTheme, render_compact_fallback, sanitize_text,
+    Block, CellGrid, CellModifiers, Color, CursorShape, UiTheme, draw_block, put_keys,
+    render_compact_fallback, sanitize_text,
 };
 
 use super::super::file_tree::{display_width, write_sanitized_graphemes};
 use super::details::{self, Panel};
-use super::layout::{
-    BAR, Content, Layout, MIN_COLS, MIN_ROWS, PAD, Rect, layout, side_width, wrap,
-};
+use super::layout::{Content, Layout, MIN_COLS, MIN_ROWS, block, layout, side_width, wrap};
 use super::list::{EMPTY, lines, list_width};
 use super::rows::{Row, key};
 use super::{Packages, Shared, lock};
 
-/// The bar at the left of the window.
-const BAR_GLYPH: &str = "▌";
 /// Columns between the keys of the key line.
 const KEY_GAP: usize = 3;
 /// Most lines a message at the bottom may take.
@@ -49,8 +47,8 @@ pub(super) fn put(
 }
 
 pub(super) fn fill(grid: &mut CellGrid, area: Rect, fg: Color, bg: Color) {
-    for row in area.top..area.top.saturating_add(area.height).min(grid.height()) {
-        for col in area.left..area.left.saturating_add(area.width).min(grid.width()) {
+    for row in area.row..area.row.saturating_add(area.height).min(grid.height()) {
+        for col in area.col..area.col.saturating_add(area.width).min(grid.width()) {
             grid.set_cell_with_char(row, col, ' ', fg, bg, None, CellModifiers::NONE);
         }
     }
@@ -138,6 +136,11 @@ impl Packages {
                 theme.float_fg,
             );
         }
+        if let Some(busy) = &shared.busy
+            && shared.notice.is_none()
+        {
+            return message(&format!("Working: {busy}"), theme.packages_busy_fg);
+        }
         if let Some(n) = &shared.notice {
             let color = if n.error {
                 theme.packages_failed_fg
@@ -185,19 +188,22 @@ impl Packages {
         };
         let details_width = side_width(cols, super::layout::inner_width(cols, width))
             .unwrap_or_else(|| super::layout::inner_width(cols, width));
-        let panel = current
-            .filter(|_| self.details)
-            .map(|row| details::panel(row, shared, usize::from(details_width)));
+        let panel = |row| details::panel(row, shared, usize::from(details_width));
+        // The window keeps the height of the longest details, so it does not
+        // jump as the selection moves.
+        let details_rows = visible.iter().map(|row| panel(row).rows()).max();
+        let details_rows = details_rows.filter(|_| self.details);
+        let panel = current.filter(|_| self.details).map(panel);
         let mut content = Content {
             list_width: width,
             list_rows: u16::try_from(list_rows).unwrap_or(u16::MAX),
-            details_rows: panel.as_ref().map(Panel::rows),
+            details_rows,
             footer_rows: 1,
         };
         // The keys that fit depend on the width, and whether the panel is
         // there to show some of them depends on the keys' height.
         let first = layout(cols, rows, content);
-        let inner = usize::from(first.window.width.saturating_sub(BAR + 2 * PAD));
+        let inner = usize::from(block().content(first.window).width);
         let footer = self.footer(shared, current, inner, first.details.is_some(), theme);
         content.footer_rows = footer.rows();
         Frame {
@@ -221,23 +227,13 @@ impl Packages {
         }
         let shared = lock(&self.shared);
         let frame = self.frame(&shared, cols, rows, theme);
-        let window = frame.layout.window;
-        fill(grid, window, theme.float_fg, theme.cursorline_bg);
-        for row in window.top..window.top + window.height {
-            put(
-                grid,
-                row,
-                window.left,
-                window.left + BAR,
-                BAR_GLYPH,
-                (
-                    theme.dialog_key_fg,
-                    theme.cursorline_bg,
-                    CellModifiers::NONE,
-                ),
-            );
-        }
-        self.render_title(grid, &frame, &shared, theme);
+        grid.dim();
+        let beside = self.beside(&frame, &shared);
+        let title = Block {
+            beside: &beside,
+            ..block()
+        };
+        draw_block(grid, frame.layout.window, &title, theme);
         let selected_row = self.render_list(grid, &frame, &shared, theme);
         if let (Some(area), Some(panel)) = (frame.layout.details, &frame.panel) {
             panel.render(grid, area, theme);
@@ -245,46 +241,32 @@ impl Packages {
         self.render_footer(grid, &frame, theme, selected_row);
     }
 
-    fn render_title(&self, grid: &mut CellGrid, frame: &Frame, shared: &Shared, theme: &UiTheme) {
-        let bg = theme.cursorline_bg;
-        let (row, col) = (frame.layout.title_row, frame.layout.list.left);
-        let end = col + frame.layout.list.width;
-        put(
-            grid,
-            row,
-            col,
-            end,
-            "Packages",
-            (theme.float_title_fg, bg, CellModifiers::BOLD),
-        );
-        let installed = shared.entries.iter().filter(|e| e.is_installed()).count();
+    /// What stands at the right of the title: the counts, the filter and how
+    /// much of a long list shows.
+    fn beside(&self, frame: &Frame, shared: &Shared) -> String {
+        if !shared.loaded {
+            return "Reading packages...".to_owned();
+        }
+        // What the list counts is what it shows: languages and plugins.
+        let installed = self
+            .listed(shared)
+            .filter(|r| r.parts().iter().any(|e| e.is_installed()))
+            .count();
         let updates = shared
             .entries
             .iter()
             .filter(|e| e.state == State::Outdated)
             .count();
-        let (mut text, color) = match &shared.busy {
-            Some(busy) => (format!("Working: {busy}"), theme.packages_busy_fg),
-            None if !shared.loaded => ("Reading packages...".to_owned(), theme.gutter_fg),
-            None => {
-                let plural = if updates == 1 { "" } else { "s" };
-                let text = format!("{installed} installed, {updates} update{plural}");
-                (text, theme.gutter_fg)
-            }
-        };
-        if !self.filter.is_empty() && shared.loaded {
+        let plural = if updates == 1 { "" } else { "s" };
+        let mut text = format!("{installed} installed, {updates} update{plural}");
+        if !self.filter.is_empty() {
             let total = self.listed_count(shared);
             let _ = write!(text, "  [/{}: {}/{total}]", self.filter, frame.rows.len());
         }
-        let after = col.saturating_add(10);
-        put(
-            grid,
-            row,
-            after,
-            end,
-            &text,
-            (color, bg, CellModifiers::NONE),
-        );
+        if let Some((first, last, of)) = self.list.shown() {
+            let _ = write!(text, "  {first}–{last} of {of}");
+        }
+        text
     }
 
     fn render_footer(
@@ -294,11 +276,11 @@ impl Packages {
         theme: &UiTheme,
         selected_row: Option<u16>,
     ) {
-        let bg = theme.cursorline_bg;
-        let window = frame.layout.window;
-        let (left, end) = (frame.layout.list.left, window.left + window.width - PAD);
+        let bg = theme.block_bg();
+        let inner = block().content(frame.layout.window);
+        let (left, end) = (inner.col, inner.col + inner.width);
         let top = frame.layout.footer_row;
-        let bottom = window.top + window.height;
+        let bottom = frame.layout.window.row + frame.layout.window.height;
         match &frame.footer {
             Footer::Message(lines, color) => {
                 for (line, row) in lines.iter().zip(top..bottom) {
@@ -314,27 +296,7 @@ impl Packages {
             }
             Footer::Keys(lines) => {
                 for (line, row) in lines.iter().zip(top..bottom) {
-                    let mut col = left;
-                    for &(k, label) in line {
-                        put(
-                            grid,
-                            row,
-                            col,
-                            end,
-                            k,
-                            (theme.dialog_key_fg, bg, CellModifiers::BOLD),
-                        );
-                        col += u16::try_from(display_width(k) + 1).unwrap_or(0);
-                        put(
-                            grid,
-                            row,
-                            col,
-                            end,
-                            label,
-                            (theme.gutter_fg, bg, CellModifiers::NONE),
-                        );
-                        col += u16::try_from(display_width(label) + KEY_GAP).unwrap_or(0);
-                    }
+                    put_keys(grid, (row, left), line, usize::from(inner.width), theme);
                 }
             }
         }
@@ -350,8 +312,10 @@ impl Packages {
         } else if self.confirm.is_some() {
             grid.set_cursor(Some((top, left)), CursorShape::Block);
         } else {
-            let row = selected_row.unwrap_or(frame.layout.title_row);
-            grid.set_cursor(Some((row, left)), CursorShape::Block);
+            let row = selected_row.unwrap_or(frame.layout.list.row);
+            // On the first cell of the row's text, after its blank.
+            let col = left.saturating_add(u16::from(selected_row.is_some()));
+            grid.set_cursor(Some((row, col)), CursorShape::Block);
         }
     }
 }

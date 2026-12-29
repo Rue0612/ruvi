@@ -1,7 +1,7 @@
 //! What `:packages` jobs report while they run and after they end.
 
 use super::jobs::{Op, execute};
-use super::tests::Rig;
+use super::tests::{Rig, both_wanted};
 use super::*;
 use ruvi_core::packages::manager::Manager;
 use ruvi_protocols::lsp::progress::ProgressKind;
@@ -10,7 +10,7 @@ use ruvi_protocols::lsp::progress::ProgressKind;
 /// read later: opening the screen must not throw it away.
 #[test]
 fn a_job_that_failed_while_the_screen_was_closed_still_says_why() {
-    let mut rig = Rig::new(Wanted::default());
+    let mut rig = Rig::new(both_wanted());
     rig.open();
     let (dirs, (grammars, servers)) = (rig.dirs.clone(), (rig.screen.env.catalogs)());
     let other = Manager::open(&dirs, &grammars, &servers, false).unwrap();
@@ -30,7 +30,7 @@ fn a_job_that_failed_while_the_screen_was_closed_still_says_why() {
 
 #[test]
 fn updating_all_counts_only_finished_packages_as_done() {
-    let rig = Rig::new(Wanted::default());
+    let rig = Rig::new(both_wanted());
     let job = Job {
         op: Op::Update,
         targets: vec![

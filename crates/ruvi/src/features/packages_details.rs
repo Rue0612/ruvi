@@ -1,5 +1,6 @@
 //! The panel with the details of the selected row.
 
+use ruvi_core::layout::Rect;
 use ruvi_core::packages::manager::Kind;
 use ruvi_core::packages::status::{Entry, State};
 use ruvi_tui::ui::{CellGrid, CellModifiers, Color, UiTheme};
@@ -7,7 +8,7 @@ use ruvi_tui::ui::{CellGrid, CellModifiers, Color, UiTheme};
 use super::super::file_tree::display_width;
 use super::Shared;
 use super::info::Info;
-use super::layout::{Rect, wrap};
+use super::layout::wrap;
 use super::list::version_text;
 use super::render::{fill, put};
 use super::rows::{Row, key};
@@ -51,15 +52,15 @@ impl Panel {
     }
 
     pub(super) fn render(&self, grid: &mut CellGrid, area: Rect, theme: &UiTheme) {
-        let bg = theme.bg;
+        let bg = theme.float_bg;
         fill(grid, area, theme.float_fg, bg);
-        let left = area.left + MARGIN;
-        let end = area.left + area.width.saturating_sub(MARGIN);
+        let left = area.col + MARGIN;
+        let end = area.col + area.width.saturating_sub(MARGIN);
         let width = usize::from(end.saturating_sub(left));
         let muted = (theme.gutter_fg, bg, CellModifiers::NONE);
-        let bottom = area.top + area.height;
+        let bottom = area.row + area.height;
         // The last two rows are a blank line and the keys.
-        let rows = area.top + 1..bottom.saturating_sub(2);
+        let rows = area.row + 1..bottom.saturating_sub(2);
         for (piece, row) in self.pieces.iter().zip(rows) {
             match piece {
                 Piece::Blank => {}
@@ -74,7 +75,8 @@ impl Panel {
                     put(grid, row, left, end, label, muted);
                     let at = left + u16::try_from(LABEL_WIDTH).unwrap_or(0);
                     let style = (theme.float_fg, bg, CellModifiers::NONE);
-                    put(grid, row, at, end, value, style);
+                    let value = cut(value, usize::from(end.saturating_sub(at)));
+                    put(grid, row, at, end, &value, style);
                 }
                 Piece::Text(text, style) => {
                     let (color, mods): (Color, CellModifiers) = match style {
@@ -97,6 +99,23 @@ impl Panel {
             put(grid, row, left + 13, end, "go back a version", muted);
         }
     }
+}
+
+/// `text` in at most `width` columns, with `…` where it was cut.
+fn cut(text: &str, width: usize) -> String {
+    if display_width(text) <= width {
+        return text.to_owned();
+    }
+    let mut out = String::new();
+    for c in text.chars() {
+        out.push(c);
+        if display_width(&out) >= width {
+            out.pop();
+            break;
+        }
+    }
+    out.push('…');
+    out
 }
 
 /// The one line that sums up the row.
@@ -150,7 +169,7 @@ impl Builder<'_> {
 
     fn version(&mut self, e: &Entry) {
         let version = version_text(e);
-        if !version.is_empty() {
+        if !version.is_empty() && e.state != State::Available {
             self.pieces.push(Piece::Field("Version", version));
         }
     }

@@ -3,10 +3,10 @@
 
 use std::cell::{Cell, RefCell};
 
+use ruvi_core::layout::Rect;
 use ruvi_tui::ui::{MouseButton, MouseEvent, MouseKind};
 
 use super::Packages;
-use super::layout::Rect;
 
 /// Rows moved per mouse wheel notch.
 const WHEEL_ROWS: usize = 3;
@@ -17,11 +17,21 @@ const WHEEL_ROWS: usize = 3;
 pub(super) struct ListArea {
     pub(super) scroll: Cell<usize>,
     hits: RefCell<Vec<(Rect, usize)>>,
+    /// First and last line shown, and how many there are.
+    span: Cell<(usize, usize, usize)>,
 }
 
 impl ListArea {
-    pub(super) fn clear(&self) {
+    pub(super) fn clear(&self, scroll: usize, height: usize, lines: usize) {
         self.hits.borrow_mut().clear();
+        self.span
+            .set((scroll + 1, lines.min(scroll + height), lines));
+    }
+
+    /// `1–10 of 24` for a list that does not fit.
+    pub(super) fn shown(&self) -> Option<(usize, usize, usize)> {
+        let (first, last, of) = self.span.get();
+        (last.saturating_sub(first) + 1 < of).then_some((first, last, of))
     }
 
     pub(super) fn push(&self, area: Rect, index: usize) {
@@ -32,7 +42,7 @@ impl ListArea {
         self.hits
             .borrow()
             .iter()
-            .find(|(area, _)| area.contains(row, col))
+            .find(|(area, _)| row == area.row && col >= area.col && col - area.col < area.width)
             .map(|(_, index)| *index)
     }
 }

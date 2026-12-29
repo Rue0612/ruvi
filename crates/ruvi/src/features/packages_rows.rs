@@ -2,6 +2,7 @@
 //! and its server, then one for each plugin.
 
 use std::collections::HashSet;
+use std::fmt::Write as _;
 
 use ruvi_core::packages::manager::{Kind, Wanted};
 use ruvi_core::packages::status::{Entry, State};
@@ -88,7 +89,7 @@ impl Row {
             } else {
                 e.status_label()
             };
-            words.push_str(&format!(" {} {} {state}", e.name.to_lowercase(), e.kind));
+            let _ = write!(words, " {} {} {state}", e.name.to_lowercase(), e.kind);
         }
         query
             .split_whitespace()
@@ -117,6 +118,8 @@ fn display_name(language: &str) -> String {
         "javascript" => "JavaScript",
         "luadoc" => "LuaDoc",
         "markdown_inline" => "Markdown inline",
+        // A server of no known language stands for itself.
+        name if name.contains('_') => return name.to_owned(),
         "query" => "Tree-sitter query",
         other => {
             let mut chars = other.chars();

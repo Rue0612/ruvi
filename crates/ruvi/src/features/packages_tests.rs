@@ -1,7 +1,13 @@
+use super::jobs::{Job, Op, summarize};
 use super::*;
 use crate::plugin::PluginHost;
 use ruvi_core::editor::EditorState;
+use ruvi_core::packages::PackageError;
+use ruvi_core::packages::manager::{Manager, Outcome, Report};
+use ruvi_core::packages::status::State;
+use ruvi_modal::KeyCode;
 use ruvi_modal::{KeyModifiers, KeymapRegistry};
+use ruvi_protocols::lsp::progress::ProgressEvent;
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
@@ -20,6 +26,14 @@ const CATALOG: &str = r#"
     command = ["ruvi-test-no-such-omega"]
     version = "1.0.0"
 "#;
+
+/// Neither is installed: they are listed because `config.toml` asks for them.
+pub(super) fn both_wanted() -> Wanted {
+    Wanted {
+        servers: vec!["alpha".to_owned(), "omega".to_owned()],
+        ..Wanted::default()
+    }
+}
 
 pub(super) struct Rig {
     _tmp: tempfile::TempDir,
@@ -160,7 +174,7 @@ fn nothing_is_loaded_or_read_until_packages_is_opened() {
         on_progress: Arc::new(|_| {}),
     };
     let mut host = PluginHost::new();
-    host.register(plugin_spec(paths, Wanted::default(), hooks));
+    host.register(plugin_spec(paths, Wanted::default(), true, hooks));
     assert!(!host.is_loaded(PLUGIN_NAME));
     assert!(!host.has_focus());
     assert!(std::fs::read_dir(tmp.path()).unwrap().next().is_none());
@@ -180,28 +194,36 @@ fn nothing_is_loaded_or_read_until_packages_is_opened() {
 }
 
 #[test]
-fn lists_every_known_package_with_its_state() {
-    let mut rig = Rig::new(Wanted::default());
+fn lists_what_is_installed_or_asked_for_with_its_state() {
+    let mut rig = Rig::new(both_wanted());
     install_alpha(&rig.dirs);
     rig.open();
     assert_eq!(rig.names(), ["alpha", "omega"]);
     assert_eq!(rig.state_of("alpha"), State::Installed);
     assert_eq!(rig.state_of("omega"), State::Unsupported);
     let text = rig.text();
-    assert!(text.contains("Packages"), "{text}");
-    assert!(text.contains("alpha"), "{text}");
-    assert!(text.contains("installed"), "{text}");
-    assert!(text.contains("no build for this platform"), "{text}");
-    assert!(
-        text.contains("1 installed, 0 with updates, 2 known"),
-        "{text}"
-    );
-    assert!(text.contains("i install"), "{text}");
+    for want in [
+        "Packages",
+        "✓ alpha",
+        "no build here",
+        "1 installed, 0 updates",
+    ] {
+        assert!(text.contains(want), "{want}: {text}");
+    }
+}
+
+#[test]
+fn what_is_neither_installed_nor_asked_for_is_not_listed() {
+    let mut rig = Rig::new(Wanted::default());
+    rig.open();
+    let text = rig.text();
+    assert!(!text.contains("Alpha") && !text.contains("Omega"), "{text}");
+    assert!(text.contains("--install-server"), "{text}");
 }
 
 #[test]
 fn remove_then_rollback_run_in_the_background() {
-    let mut rig = Rig::new(Wanted::default());
+    let mut rig = Rig::new(both_wanted());
     install_alpha(&rig.dirs);
     rig.open();
 
@@ -240,7 +262,7 @@ fn removing_a_package_from_ensure_installed_says_it_comes_back() {
 
 #[test]
 fn a_failed_change_shows_a_clear_error_on_its_row() {
-    let mut rig = Rig::new(Wanted::default());
+    let mut rig = Rig::new(both_wanted());
     rig.open();
     let report = Report {
         changes: vec![ruvi_core::packages::manager::Change {
@@ -252,7 +274,10 @@ fn a_failed_change_shows_a_clear_error_on_its_row() {
             }),
         }],
     };
-    let job = Job::Install(Kind::Server, "alpha".to_owned());
+    let job = Job {
+        op: Op::Install,
+        targets: vec![(Kind::Server, "alpha".to_owned())],
+    };
     let (notice, failures, changed) = summarize(&job, &Ok(report), &Wanted::default());
     assert!(notice.error);
     assert!(
@@ -275,7 +300,10 @@ fn a_failed_change_shows_a_clear_error_on_its_row() {
 #[test]
 fn a_job_that_cannot_start_reports_the_error() {
     let (notice, failures, changed) = summarize(
-        &Job::Update(Kind::Grammar, "rust".to_owned()),
+        &Job {
+            op: Op::Update,
+            targets: vec![(Kind::Grammar, "rust".to_owned())],
+        },
         &Err(PackageError::Lock("denied".to_owned())),
         &Wanted::default(),
     );
@@ -289,7 +317,7 @@ fn a_job_that_cannot_start_reports_the_error() {
 
 #[test]
 fn jobs_wait_for_another_ruvi_instead_of_blocking() {
-    let mut rig = Rig::new(Wanted::default());
+    let mut rig = Rig::new(both_wanted());
     install_alpha(&rig.dirs);
     rig.open();
     let (grammars, servers) = (
@@ -313,20 +341,20 @@ fn jobs_wait_for_another_ruvi_instead_of_blocking() {
 
 #[test]
 fn a_second_job_is_refused_while_one_runs() {
-    let mut rig = Rig::new(Wanted::default());
+    let mut rig = Rig::new(both_wanted());
     install_alpha(&rig.dirs);
     rig.open();
     lock(&rig.screen.shared).busy = Some("installing x...".to_owned());
+    assert!(rig.text().contains("Working: installing x..."));
     rig.press('X');
     let notice = rig.screen.notice().unwrap();
     assert!(notice.starts_with("Busy"), "{notice}");
     assert_eq!(rig.state_of("alpha"), State::Installed);
-    assert!(rig.text().contains("Working: installing x..."));
 }
 
 #[test]
 fn keys_that_do_not_apply_explain_why() {
-    let mut rig = Rig::new(Wanted::default());
+    let mut rig = Rig::new(both_wanted());
     install_alpha(&rig.dirs);
     rig.open();
     let cases = [
@@ -356,7 +384,7 @@ fn keys_that_do_not_apply_explain_why() {
 
 #[test]
 fn moves_closes_and_survives_tiny_terminals() {
-    let mut rig = Rig::new(Wanted::default());
+    let mut rig = Rig::new(both_wanted());
     rig.open();
     rig.press('G');
     assert_eq!(rig.screen.selected(), 1);
@@ -413,7 +441,7 @@ fn plugins_install_update_remove_and_roll_back_like_other_packages() {
     assert_eq!(rig.names(), ["alpha", "omega", "toy"]);
     assert_eq!(rig.state_of("toy"), State::Available);
     let text = rig.text();
-    assert!(text.contains("plugin"), "{text}");
+    assert!(text.contains("Plugins"), "{text}");
 
     rig.press('G');
     rig.press('i');

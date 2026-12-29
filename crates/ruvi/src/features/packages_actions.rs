@@ -1,5 +1,7 @@
 //! What `i`, `u`, `U`, `X` and `r` do with the selected row.
 
+use std::fmt::Write as _;
+
 use ruvi_core::packages::manager::Kind;
 use ruvi_core::packages::status::{Entry, State};
 
@@ -214,7 +216,7 @@ impl Packages {
         }
         let mut question = format!("Roll back {}?", named(&targets));
         if !kept.is_empty() {
-            question.push_str(&format!(" No previous version of {}.", named(&kept)));
+            let _ = write!(question, " No previous version of {}.", named(&kept));
         }
         self.ask(job, question);
     }

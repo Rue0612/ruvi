@@ -1,14 +1,15 @@
 //! The list of the `:packages` window: a line for each language, then one for
 //! each plugin.
 
+use ruvi_core::layout::Rect;
 use ruvi_core::list_scroll::list_scroll;
 use ruvi_core::packages::manager::Kind;
 use ruvi_core::packages::status::{Entry, State};
-use ruvi_tui::ui::{CellGrid, CellModifiers, UiTheme};
+use ruvi_tui::ui::{CellGrid, CellModifiers, Color, UiTheme, select_block_row};
 
 use super::super::file_tree::display_width;
-use super::layout::{Rect, wrap};
-use super::render::{Frame, fill, mark, put};
+use super::layout::wrap;
+use super::render::{Frame, mark, put};
 use super::rows::{Language, Row, key};
 use super::{Packages, Shared};
 
@@ -113,7 +114,7 @@ impl Packages {
         theme: &UiTheme,
     ) -> Option<u16> {
         let area = frame.layout.list;
-        let muted = (theme.gutter_fg, theme.cursorline_bg, CellModifiers::NONE);
+        let muted = (theme.gutter_fg, theme.block_bg(), CellModifiers::NONE);
         if frame.rows.is_empty() {
             let text = if !shared.loaded {
                 return None;
@@ -124,9 +125,9 @@ impl Packages {
             };
             for (line, row) in wrap(text, usize::from(area.width))
                 .iter()
-                .zip(area.top..area.top + area.height)
+                .zip(area.row..area.row + area.height)
             {
-                put(grid, row, area.left, area.left + area.width, line, muted);
+                put(grid, row, area.col, area.col + area.width, line, muted);
             }
             return None;
         }
@@ -138,28 +139,28 @@ impl Packages {
             .unwrap_or(0);
         let scroll = list_scroll(self.list.scroll.get(), at, lines.len(), height, 0);
         self.list.scroll.set(scroll);
-        self.list.clear();
+        self.list.clear(scroll, height, lines.len());
         let names = name_width(&frame.rows);
-        let end = area.left + area.width;
+        let end = area.col + area.width;
         let mut selected_row = None;
         for (line, row) in lines
             .iter()
             .skip(scroll)
-            .zip(area.top..area.top + area.height)
+            .zip(area.row..area.row + area.height)
         {
             match line {
                 Line::Blank => {}
                 Line::Columns => {
-                    let syntax = area.left + u16::try_from(names).unwrap_or(0) + 1;
-                    put(grid, row, area.left + 1, end, "Languages", muted);
+                    let syntax = area.col + u16::try_from(names).unwrap_or(0) + 1;
+                    put(grid, row, area.col + 1, end, "Languages", muted);
                     put(grid, row, syntax, end, "Syntax", muted);
                     let server = syntax + u16::try_from(SYNTAX_WIDTH).unwrap_or(0);
                     put(grid, row, server, end, "Server", muted);
                 }
                 Line::Plugins => {
                     let rule = "─".repeat(usize::from(area.width).saturating_sub(10));
-                    put(grid, row, area.left + 1, end, "Plugins", muted);
-                    put(grid, row, area.left + 9, end, &rule, muted);
+                    put(grid, row, area.col + 1, end, "Plugins", muted);
+                    put(grid, row, area.col + 9, end, &rule, muted);
                 }
                 Line::Row(i) => {
                     let selected = *i == frame.selected;
@@ -168,20 +169,32 @@ impl Packages {
                     }
                     self.list.push(
                         Rect {
-                            top: row,
-                            left: area.left,
+                            row,
+                            col: area.col,
                             width: area.width,
                             height: 1,
                         },
                         *i,
                     );
                     let area = Rect {
-                        top: row,
+                        row,
                         height: 1,
                         ..area
                     };
                     if let Some(entry) = frame.rows.get(*i) {
-                        render_row(grid, area, entry, names, selected, shared, theme);
+                        let bg = if selected {
+                            // The bar and the fill stop where the list does,
+                            // so the details keep their own color.
+                            let window = frame.layout.window;
+                            let part = Rect {
+                                width: (area.col + area.width + 1).saturating_sub(window.col),
+                                ..window
+                            };
+                            select_block_row(grid, row, part, theme)
+                        } else {
+                            theme.block_bg()
+                        };
+                        render_row(grid, area, entry, names, (selected, bg), shared, theme);
                     }
                 }
             }
@@ -195,19 +208,13 @@ fn render_row(
     area: Rect,
     row: &Row,
     names: usize,
-    selected: bool,
+    (selected, bg): (bool, Color),
     shared: &Shared,
     theme: &UiTheme,
 ) {
-    let bg = if selected {
-        theme.dialog_selected_bg
-    } else {
-        theme.cursorline_bg
-    };
-    fill(grid, area, theme.float_fg, bg);
-    let (y, col, end) = (area.top, area.left + 1, area.left + area.width);
+    let (y, col, end) = (area.row, area.col + 1, area.col + area.width);
     let mods = if selected {
-        CellModifiers::BOLD
+        CellModifiers::BOLD | CellModifiers::MARKED
     } else {
         CellModifiers::NONE
     };
