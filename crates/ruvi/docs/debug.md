@@ -31,6 +31,8 @@ In the panel, `j` and `k` move, `<CR>` opens what is selected and `<Esc>` goes b
 - **Stack** — The calls, the innermost first. `<CR>` on one shows its line and its variables
 - **Breakpoints** — `<CR>` on one goes to its line
 
+While the panel is open, the file tree opens in its box, not in the sidebar.
+
 The output, under the code, shows what Cargo, the program and the debugger print. The wheel scrolls it.
 
 ## Evaluate an expression (`evaluate`)
