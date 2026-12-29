@@ -138,6 +138,13 @@ pub(crate) fn line_menu(editor: &EditorState, registry: &KeymapRegistry) -> Vec<
     offered.collect()
 }
 
+/// Gives the keys to the open panel.
+pub(crate) fn focus_panel(plugins: &mut PluginHost) {
+    if let Some(screen) = plugins.get_mut::<DebugScreen>() {
+        screen.focus_panel();
+    }
+}
+
 /// Runs command `id`.
 pub(crate) fn run_command(
     id: &str,

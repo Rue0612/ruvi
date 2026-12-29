@@ -109,7 +109,7 @@ impl DebugScreen {
         self.focused = false;
     }
 
-    fn focus_panel(&mut self) {
+    pub(super) fn focus_panel(&mut self) {
         if self.run.shown.is_none() {
             self.run.message = Some(NO_PANEL.to_owned());
             return;

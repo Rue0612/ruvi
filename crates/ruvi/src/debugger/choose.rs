@@ -4,30 +4,27 @@ use ruvi_core::layout::Rect;
 use ruvi_core::list_scroll::list_scroll;
 use ruvi_modal::{KeyCode, KeyModifiers, KeyPress};
 use ruvi_tui::ui::{
-    CellGrid, CellModifiers, Color, MouseButton, MouseEvent, MouseKind, UiTheme, draw_rounded_box,
-    render_compact_fallback,
+    Block, CellGrid, CellModifiers, Color, CursorShape, KeyHint, MouseButton, MouseEvent,
+    MouseKind, UiTheme, draw_block, put_spans, render_compact_fallback, select_block_row,
 };
 
 use super::cargo::Target;
-use crate::features::file_tree::write_sanitized_graphemes;
 
 const TITLE: &str = "Debug";
 const QUESTION: &str = "What do you want to run?";
 const NOTE: &str = "Cargo builds it first, then it starts under the debugger.";
-const HINTS: &str = "j/k move · Enter choose · Esc cancel";
+const HINTS: &str = "Enter choose · Esc cancel";
+const KEYS: &[KeyHint<'static>] = &[("j/k", "move"), ("Enter", "choose"), ("Esc", "cancel")];
 
-const WIDTH: u16 = 63;
-/// Rows of the window that are not targets.
-const FRAME_ROWS: u16 = 9;
-/// Rows from the window's top to the question and to the first target.
-const QUESTION_ROW: u16 = 2;
-const FIRST_ROW: u16 = 4;
-/// Columns from the window's edge to the text and to the names.
-const TEXT_COL: u16 = 2;
-const NAME_COL: u16 = 4;
+/// Columns of what the window holds.
+const COLS: usize = 60;
+/// Rows from the question to the first target, and from the last one to the
+/// end of the note.
+const FIRST_ROW: u16 = 2;
+const NOTE_ROWS: u16 = 2;
 /// Columns kept at the right for the kind and the number of a target.
-const KIND_COLS: u16 = 16;
-const NUMBER_COLS: u16 = 5;
+const KIND_COLS: u16 = 14;
+const NUMBER_COLS: u16 = 1;
 /// The targets a digit chooses.
 const NUMBERED: usize = 9;
 
@@ -57,21 +54,31 @@ impl Chooser {
         }
     }
 
-    fn area(&self, (cols, rows): (u16, u16)) -> Option<Rect> {
-        let targets = u16::try_from(self.targets.len()).unwrap_or(u16::MAX);
-        let height = targets.saturating_add(FRAME_ROWS).min(rows);
+    /// The window's place, and that of the targets that show in it.
+    fn area(&self, (cols, rows): (u16, u16)) -> Option<(Rect, Rect)> {
+        let around = usize::from(FIRST_ROW + NOTE_ROWS);
+        let block = block("");
+        let (width, height) = block.size(COLS, self.targets.len() + around);
+        let height = height.min(rows);
         let area = Rect {
             row: (rows - height) / 2,
-            col: cols.checked_sub(WIDTH)? / 2,
-            width: WIDTH,
+            col: cols.checked_sub(width)? / 2,
+            width,
             height,
         };
-        (height > FRAME_ROWS).then_some(area)
+        let inner = block.content(area);
+        let shown = inner.height.checked_sub(FIRST_ROW + NOTE_ROWS)?;
+        let targets = Rect {
+            row: inner.row + FIRST_ROW,
+            height: shown,
+            ..inner
+        };
+        (shown > 0).then_some((area, targets))
     }
 
     fn move_to(&mut self, selected: usize, term: (u16, u16)) {
         self.selected = selected.min(self.targets.len().saturating_sub(1));
-        let rows = self.area(term).map_or(0, |area| area.height - FRAME_ROWS);
+        let rows = self.area(term).map_or(0, |(_, targets)| targets.height);
         let total = self.targets.len();
         self.top = list_scroll(self.top, self.selected, total, rows.into(), 0);
     }
@@ -106,14 +113,13 @@ impl Chooser {
             MouseKind::ScrollDown => self.move_to(self.selected + 1, term),
             MouseKind::ScrollUp => self.move_to(self.selected.saturating_sub(1), term),
             MouseKind::Down(MouseButton::Left) => {
-                let Some(area) = self.area(term) else {
+                let Some((area, targets)) = self.area(term) else {
                     return Choice::Open;
                 };
-                let first = area.row + FIRST_ROW;
-                let rows = first..first + area.height - FRAME_ROWS;
+                let rows = targets.row..targets.row + targets.height;
                 let inside = (area.col..area.col + area.width).contains(&mouse.column);
                 if inside && rows.contains(&mouse.row) {
-                    return Choice::Chosen(self.top + usize::from(mouse.row - first));
+                    return Choice::Chosen(self.top + usize::from(mouse.row - targets.row));
                 }
             }
             _ => {}
@@ -122,86 +128,77 @@ impl Chooser {
     }
 
     pub(super) fn draw(&self, grid: &mut CellGrid, theme: &UiTheme) {
-        let Some(area) = self.area((grid.width(), grid.height())) else {
+        let Some((area, targets)) = self.area((grid.width(), grid.height())) else {
             return render_compact_fallback(grid, TITLE, HINTS, theme);
         };
-        let title = Some(TITLE);
-        let (fg, bg) = (theme.float_border_fg, theme.float_bg);
-        draw_rounded_box(
-            grid,
-            area.row,
-            area.col,
-            area.width,
-            area.height,
-            title,
-            fg,
-            bg,
-        );
-        let inner = area.width - 2 * TEXT_COL;
-        let mut text = |row: u16, text: &str, fg: Color, style| {
-            let (row, col) = (area.row + row, area.col + TEXT_COL);
-            write_sanitized_graphemes(grid, row, col, 0, inner.into(), text, fg, bg, style);
+        let total = self.targets.len();
+        let end = self.top + usize::from(targets.height);
+        let beside = if total > targets.height.into() {
+            format!("{}\u{2013}{} of {total}", self.top + 1, end.min(total))
+        } else {
+            String::new()
         };
-        text(QUESTION_ROW, QUESTION, theme.float_fg, CellModifiers::BOLD);
-        let end = area.height;
-        text(end - 4, NOTE, theme.gutter_fg, CellModifiers::NONE);
-        text(end - 2, HINTS, theme.gutter_fg, CellModifiers::NONE);
+        grid.dim();
+        draw_block(grid, area, &block(&beside), theme);
+        let mut text = |row: u16, text: &str, fg: Color, style| {
+            let spans = [(text.to_owned(), fg, style)];
+            let (width, bg) = (targets.width.into(), theme.block_bg());
+            put_spans(grid, row, targets.col, &spans, width, bg);
+        };
+        let question = targets.row - FIRST_ROW;
+        text(question, QUESTION, theme.float_fg, CellModifiers::BOLD);
+        let note = targets.row + targets.height + NOTE_ROWS - 1;
+        text(note, NOTE, theme.gutter_fg, CellModifiers::NONE);
 
         let shown = self.targets.iter().enumerate().skip(self.top);
-        let rows = area.row + FIRST_ROW..area.row + area.height + FIRST_ROW - FRAME_ROWS;
+        let rows = targets.row..targets.row + targets.height;
         for (row, (index, target)) in rows.zip(shown) {
-            self.draw_target(index, target, Rect { row, ..area }, grid, theme);
+            let place = Rect { row, ..targets };
+            self.draw_target((index, target), area, place, grid, theme);
         }
-        grid.set_cursor(None, ruvi_tui::ui::CursorShape::Block);
+        let selected = u16::try_from(self.selected - self.top).unwrap_or(0);
+        let cursor = Some((targets.row + selected, targets.col));
+        grid.set_cursor(cursor, CursorShape::Block);
     }
 
     fn draw_target(
         &self,
-        index: usize,
-        target: &Target,
-        area: Rect,
+        (index, target): (usize, &Target),
+        window: Rect,
+        place: Rect,
         grid: &mut CellGrid,
         theme: &UiTheme,
     ) {
         let (bg, style) = if index == self.selected {
-            (theme.cursorline_bg, CellModifiers::BOLD)
+            let bg = select_block_row(grid, place.row, window, theme);
+            (bg, CellModifiers::BOLD | CellModifiers::MARKED)
         } else {
-            (theme.float_bg, CellModifiers::NONE)
+            (theme.block_bg(), CellModifiers::NONE)
         };
-        let none = CellModifiers::NONE;
-        for col in area.col + 1..area.col + area.width - 1 {
-            grid.set_cell_with_char(area.row, col, ' ', theme.float_fg, bg, None, none);
-        }
-        let mut put = |col: u16, width: u16, text: &str, fg: Color, style| {
-            let col = area.col + col;
-            write_sanitized_graphemes(grid, area.row, col, 0, width.into(), text, fg, bg, style);
+        let mut put = |col: u16, width: u16, text: String, fg: Color| {
+            let spans = [(text, fg, style)];
+            put_spans(grid, place.row, place.col + col, &spans, width.into(), bg);
         };
-        let kind = area.width - KIND_COLS;
-        put(
-            NAME_COL,
-            kind - NAME_COL - 1,
-            &target.name,
-            theme.float_fg,
-            style,
-        );
-        put(
-            kind,
-            KIND_COLS - NUMBER_COLS,
-            target.kind.label(),
-            theme.gutter_fg,
-            none,
-        );
+        let kind = place.width - KIND_COLS;
+        put(0, kind - 1, target.name.clone(), theme.float_fg);
+        let label = target.kind.label().to_owned();
+        put(kind, KIND_COLS - NUMBER_COLS - 1, label, theme.gutter_fg);
         if index < NUMBERED {
             let number = (index + 1).to_string();
-            let fg = theme.dialog_key_fg;
-            put(
-                area.width - NUMBER_COLS,
-                NUMBER_COLS - 1,
-                &number,
-                fg,
-                CellModifiers::BOLD,
-            );
+            let at = place.width - NUMBER_COLS;
+            put(at, NUMBER_COLS, number, theme.dialog_key_fg);
         }
+    }
+}
+
+/// The window, with what part of the list shows `beside` its title.
+const fn block(beside: &str) -> Block<'_> {
+    Block {
+        role: None,
+        title: TITLE,
+        beside,
+        keys: KEYS,
+        airy: true,
     }
 }
 

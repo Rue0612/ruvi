@@ -37,15 +37,15 @@ fn a_long_list_scrolls_and_takes_clicks() {
     let mut open = chooser(40);
     press(&mut open, KeyCode::Char('G'));
     let shown = screen(&open, TERM);
-    assert!(shown.contains("program40") && !shown.contains("program2 "));
-    let area = open.area(TERM).unwrap();
+    assert!(shown.contains("program40") && shown.contains("of 40") && !shown.contains("program2 "));
+    let (area, targets) = open.area(TERM).unwrap();
     let click = |row| MouseEvent {
         kind: MouseKind::Down(MouseButton::Left),
-        column: area.col + NAME_COL,
+        column: area.col,
         row,
         modifiers: ruvi_tui::ui::KeyModifiers::NONE,
     };
-    let last = area.row + FIRST_ROW + area.height - FRAME_ROWS - 1;
+    let last = targets.row + targets.height - 1;
     assert_eq!(open.mouse(click(last), TERM), Choice::Chosen(39));
     assert_eq!(open.mouse(click(last + 1), TERM), Choice::Open);
 }

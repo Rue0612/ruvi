@@ -6,15 +6,22 @@ use ruvi_core::overlays::{DialogChoice, DialogSnapshot};
 use ruvi_core::text_input::TextInput;
 use ruvi_core::visible_text::visible_text;
 use ruvi_protocols::dap::ExpressionQuestion;
-use ruvi_tui::ui::docked_input::{DockedInputView, render_input_box};
-use ruvi_tui::ui::{CellGrid, CursorShape, UiTheme, draw_rounded_box, render_compact_fallback};
+use ruvi_tui::ui::docked_input::DockedInputView;
+use ruvi_tui::ui::{Block, CellGrid, CursorShape, UiTheme, draw_block, render_compact_fallback};
 
+use super::form::draw::draw_field;
 use super::panel::{Stopped, place, short_name};
 
 const FIELD_TITLE: &str = "Evaluate an expression";
-const PLACEHOLDER: &str = "total + 1   Enter shows the question · Esc cancels";
-const FIELD_WIDTH: u16 = 72;
-const FIELD_HEIGHT: u16 = 3;
+const PLACEHOLDER: &str = "total + 1";
+const FIELD_COLS: usize = 68;
+const FIELD_BLOCK: Block<'static> = Block {
+    role: None,
+    title: FIELD_TITLE,
+    beside: "",
+    keys: &[("Enter", "show the question"), ("Esc", "cancel")],
+    airy: true,
+};
 
 const TITLE: &str = "Run this expression?";
 /// The answer that runs it.
@@ -23,17 +30,21 @@ const CANCEL: usize = 1;
 
 /// Draws the field.
 pub(super) fn draw(field: &TextInput, grid: &mut CellGrid, theme: &UiTheme) {
-    let (cols, rows) = (grid.width(), grid.height());
+    let (width, height) = FIELD_BLOCK.size(FIELD_COLS, 1);
     let (Some(cols), Some(rows)) = (
-        cols.checked_sub(FIELD_WIDTH),
-        rows.checked_sub(FIELD_HEIGHT),
+        grid.width().checked_sub(width),
+        grid.height().checked_sub(height),
     ) else {
         return render_compact_fallback(grid, FIELD_TITLE, field.text(), theme);
     };
-    let (row, col) = (rows / 2, cols / 2);
-    let title = Some(FIELD_TITLE);
-    let (fg, bg) = (theme.float_border_fg, theme.float_bg);
-    draw_rounded_box(grid, row, col, FIELD_WIDTH, FIELD_HEIGHT, title, fg, bg);
+    let area = Rect {
+        row: rows / 2,
+        col: cols / 2,
+        width,
+        height,
+    };
+    grid.dim();
+    let inner = draw_block(grid, area, &FIELD_BLOCK, theme);
     let view = DockedInputView {
         prompt: "",
         placeholder: PLACEHOLDER,
@@ -41,13 +52,7 @@ pub(super) fn draw(field: &TextInput, grid: &mut CellGrid, theme: &UiTheme) {
         focused: true,
         notes: &[],
     };
-    let text = Rect {
-        row: row + 1,
-        col: col + 2,
-        width: FIELD_WIDTH - 4,
-        height: 1,
-    };
-    let cursor = render_input_box(&view, text, bg, grid, theme);
+    let cursor = draw_field(&view, inner, grid, theme);
     grid.set_cursor(cursor, CursorShape::Bar);
 }
 
