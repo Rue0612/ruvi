@@ -81,7 +81,7 @@ use ruvi_core::statusline::guess_filetype;
 use ruvi_modal::keymap_spec::DefaultBinding;
 use ruvi_modal::{CommandId, CompletionItem, CompletionQuery, ModalEngine};
 use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
-use ruvi_protocols::plugin::{CommandRunParams, StreamRef, methods};
+use ruvi_protocols::plugin::{CommandRunParams, StreamRef};
 use ruvi_protocols::plugin_host::{HostCall, HostEvent, PluginHost, PluginState, PluginStatus};
 use serde::Serialize;
 use serde_json::Value;
@@ -89,6 +89,7 @@ use serde_json::Value;
 pub(crate) use self::chat_actions::{CLEAR_MARKS, NOTHING_PENDING, PENDING, is_chat_command};
 pub(crate) use self::chat_tab::{PendingItem, PendingTarget};
 pub(crate) use self::docked::dock_area;
+pub(crate) use self::docked_keys::{InputKey, input_key};
 pub(crate) use self::home_actions::is_home_command;
 pub use self::host_ui::PluginUi;
 pub use self::keybind::{COMMAND_PREFIX, command_id, split_command_id};
@@ -182,8 +183,8 @@ pub struct Externals {
     project_readers: BTreeSet<String>,
     /// Dialogs, flows, reviews and tabs the plugins opened.
     ui: PluginUi,
-    /// Last editor area `(cols, rows)` known for `home/show`.
-    home_viewport: Option<(u16, u16)>,
+    /// The terminal's size, for the home's area and the room of the views.
+    screen: Option<(u16, u16)>,
 }
 
 /// How plugins are started in their sandbox: through this very binary
@@ -271,9 +272,7 @@ impl Externals {
     /// Starts the plugins that ask for it (`startup = true`). Call after the
     /// first frame.
     pub fn start_startup_plugins(&mut self, home: Option<&str>, term_size: Option<(u16, u16)>) {
-        if let Some((cols, rows)) = term_size {
-            self.home_viewport = Some(home::editor_area(cols, rows));
-        }
+        self.screen = term_size.or(self.screen);
         let names: Vec<String> = self
             .declared
             .iter()
@@ -286,39 +285,6 @@ impl Externals {
         if let Some(home) = home {
             self.show_home(home);
         }
-    }
-
-    /// Starts the plugin `home` names and asks it to show the home screen
-    /// (`home/show`). Ruvi already drew Frame 1, so the home never delays
-    /// it. A plugin that is not declared and installed is skipped.
-    fn show_home(&mut self, plugin: &str) {
-        if !self.declared.contains_key(plugin) {
-            tracing::warn!(target: "ruvi::plugin", "home plugin `{plugin}` is not installed");
-            return;
-        }
-        self.ui.home.expect(plugin);
-        self.host.activate(plugin);
-        let commands = self.declared.values().flat_map(|d| d.commands.iter());
-        let params = serde_json::to_value(home::show_params(commands, self.home_viewport))
-            .unwrap_or_default();
-        self.host.notify(plugin, methods::HOME_SHOW, params);
-    }
-
-    /// Updates the known terminal size and re-notifies the active home plugin
-    /// when the available editor area changes while the home stays open.
-    pub fn resize_home(&mut self, term_cols: u16, term_rows: u16) {
-        let area = home::editor_area(term_cols, term_rows);
-        if self.home_viewport == Some(area) {
-            return;
-        }
-        self.home_viewport = Some(area);
-        let Some(plugin) = self.ui.home.pending_owner().map(str::to_owned) else {
-            return;
-        };
-        let commands = self.declared.values().flat_map(|d| d.commands.iter());
-        let params =
-            serde_json::to_value(home::show_params(commands, Some(area))).unwrap_or_default();
-        self.host.notify(&plugin, methods::HOME_SHOW, params);
     }
 
     /// Runs the plugin command `id` (`plugin.<name>.<Command>`). Returns

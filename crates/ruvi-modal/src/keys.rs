@@ -2,13 +2,19 @@
 //! and resolves pending keys when `timeoutlen` runs out.
 
 use super::*;
+use crate::insert_keys::insert_key;
+use crate::more_keys::{multi_key, single_key, waits_for_more};
 
 impl ModalEngine {
     /// Returns the remaining duration until the pending key sequence times out,
     /// or `None` if no key sequence is pending (allowing the event loop to stay idle at 0% CPU).
     #[must_use]
     pub fn pending_timeout(&self) -> Option<Duration> {
-        if self.pending_keys.is_empty() || self.holds_pending_prefix() || self.doubled() {
+        if self.pending_keys.is_empty()
+            || self.holds_pending_prefix()
+            || self.doubled()
+            || self.waits_like_vim()
+        {
             return None;
         }
         let started = self.pending_started_at?;
@@ -39,15 +45,9 @@ impl ModalEngine {
 
         match self.mode {
             Mode::Normal | Mode::Visual(_) | Mode::OperatorPending => {
-                if seq.len() == 1
-                    && !is_builtin_prefix(
-                        seq.as_slice()[0],
-                        self.mode,
-                        self.grammar.pending_op.is_some(),
-                    )
-                {
+                if seq.len() == 1 && !is_builtin_prefix(seq.as_slice()[0], self.mode) {
                     let mut c = count;
-                    return builtin_normal_single_key_or_substate(
+                    return single_key(
                         seq.as_slice()[0],
                         &mut self.mode,
                         &mut c,
@@ -61,48 +61,18 @@ impl ModalEngine {
                 }
                 Vec::new()
             }
-            Mode::Insert | Mode::Select => {
-                let mut actions = Vec::new();
-                if let Some((prefix_len, exact_action)) =
-                    longest_exact_prefix(&self.registry, &scopes, seq.as_slice())
-                {
-                    actions.push(exact_action);
-                    for &rem in &seq.as_slice()[prefix_len..] {
-                        actions.extend(self.handle_insert_key(rem, &ctx));
-                    }
-                    return actions;
-                }
-                if let Some((&first, rest)) = seq.as_slice().split_first() {
-                    if let Some(fallback) = builtin_insert_single_key(first) {
-                        actions.push(fallback);
-                    }
-                    for &rem in rest {
-                        actions.extend(self.handle_insert_key(rem, &ctx));
-                    }
-                }
-                actions
-            }
-            Mode::Command => {
-                let mut actions = Vec::new();
-                if let Some((prefix_len, exact_action)) =
-                    longest_exact_prefix(&self.registry, &scopes, seq.as_slice())
-                {
-                    actions.push(exact_action);
-                    for &rem in &seq.as_slice()[prefix_len..] {
-                        actions.extend(self.handle_command_key(rem, &ctx));
-                    }
-                    return actions;
-                }
-                if let Some((&first, rest)) = seq.as_slice().split_first() {
-                    if let Some(fallback) = builtin_command_single_key(first) {
-                        actions.push(fallback);
-                    }
-                    for &rem in rest {
-                        actions.extend(self.handle_command_key(rem, &ctx));
-                    }
-                }
-                actions
-            }
+            Mode::Insert | Mode::Select => self.flush_pending_simple_keys(
+                seq.as_slice(),
+                &scopes,
+                &ctx,
+                builtin_insert_single_key,
+            ),
+            Mode::Command => self.flush_pending_simple_keys(
+                seq.as_slice(),
+                &scopes,
+                &ctx,
+                builtin_command_single_key,
+            ),
         }
     }
 
@@ -115,13 +85,16 @@ impl ModalEngine {
             self.active_insert_keys.push(key);
         }
 
-        let actions = match self.mode {
+        let mut actions = match self.mode {
             Mode::Normal | Mode::Visual(_) | Mode::OperatorPending => {
                 self.handle_normal_key(key, ctx)
             }
-            Mode::Insert | Mode::Select => self.handle_insert_key(key, ctx),
-            Mode::Command => self.handle_command_key(key, ctx),
+            Mode::Insert | Mode::Select => self.insert_mode_key(key, ctx),
+            Mode::Command => self.handle_simple_mode_key(key, ctx, builtin_command_single_key),
         };
+        if self.typing.normal_once.is_some() && !self.replaying_dot && !self.feeding_keys {
+            actions.push(Action::InsertKey(InsertKey::Resume));
+        }
 
         let is_stop_macro = actions.contains(&Action::StopMacroRecord);
         if self.macro_recorder.is_recording() && !is_stop_macro && !self.feeding_keys {
@@ -199,14 +172,15 @@ impl ModalEngine {
                     return Vec::new();
                 }
                 KeyResolution::Unmatched => {
-                    if is_builtin_prefix(key, self.mode, self.grammar.pending_op.is_some())
-                        || self.is_surround_prefix(key)
-                    {
+                    if is_builtin_prefix(key, self.mode) || self.is_surround_prefix(key) {
                         self.pending_keys.push(key);
                         self.pending_started_at = Some(Instant::now());
                         return Vec::new();
                     }
-                    return builtin_normal_single_key_or_substate(
+                    if let Some(actions) = self.repeat_substitute_keys(&[key]) {
+                        return actions;
+                    }
+                    return single_key(
                         key,
                         &mut self.mode,
                         &mut self.count,
@@ -246,7 +220,12 @@ impl ModalEngine {
                 Vec::new()
             }
             KeyResolution::Unmatched => {
-                if let Some(actions) = builtin_multi_key_sequence(
+                if let Some(actions) = self.repeat_substitute_keys(candidate.as_slice()) {
+                    self.pending_keys.clear();
+                    self.pending_started_at = None;
+                    return actions;
+                }
+                if let Some(actions) = multi_key(
                     candidate.as_slice(),
                     &mut self.mode,
                     &mut self.count,
@@ -255,6 +234,11 @@ impl ModalEngine {
                     self.pending_keys.clear();
                     self.pending_started_at = None;
                     return actions;
+                }
+
+                if waits_for_more(candidate.as_slice()) {
+                    self.pending_keys = candidate;
+                    return Vec::new();
                 }
 
                 // Flush an exact prefix from the prior pending buffer if one exists,
@@ -275,12 +259,13 @@ impl ModalEngine {
                     return actions;
                 }
 
-                let has_op = self.grammar.pending_op.is_some();
-                if prev.len() == 1 && !is_builtin_prefix(prev.as_slice()[0], self.mode, has_op) {
-                    let surround_s = self.is_surround_prefix(prev.as_slice()[0]);
+                let leader = self.registry.leaders().leader;
+                let first = prev.as_slice()[0];
+                if prev.len() == 1 && first != leader && !is_builtin_prefix(first, self.mode) {
+                    let surround_s = self.is_surround_prefix(first);
                     let mut c = count;
-                    actions.extend(builtin_normal_single_key_or_substate(
-                        prev.as_slice()[0],
+                    actions.extend(single_key(
+                        first,
                         &mut self.mode,
                         &mut c,
                         &mut self.grammar,
@@ -304,22 +289,27 @@ impl ModalEngine {
                     return Vec::new();
                 }
 
-                // Discard unmatched multi-key sequences (e.g. `<leader>u` + `j`) and
-                // re-process `key`, while keeping Vim's built-in prefix + unbound aborting both.
-                if !(prev.len() == 1 && is_builtin_prefix(prev.as_slice()[0], self.mode, has_op)) {
-                    return self.handle_normal_key(key, ctx);
-                }
-
-                if self.mode == Mode::OperatorPending {
-                    self.grammar.clear();
-                    self.mode = Mode::Normal;
-                }
+                self.drop_unknown_keys(&candidate);
                 Vec::new()
             }
         }
     }
 
-    pub(crate) fn handle_insert_key(&mut self, key: KeyPress, ctx: &ScopeContext) -> Vec<Action> {
+    /// A key in Insert mode: what a `<C-r>` or `<C-v>` before it waits for, or
+    /// a key of its own.
+    pub(crate) fn insert_mode_key(&mut self, key: KeyPress, ctx: &ScopeContext) -> Vec<Action> {
+        match self.typing.prefix.take() {
+            Some(prefix) => self.complete_insert_prefix(prefix, key, ctx),
+            None => self.handle_simple_mode_key(key, ctx, builtin_insert_single_key),
+        }
+    }
+
+    fn handle_simple_mode_key(
+        &mut self,
+        key: KeyPress,
+        ctx: &ScopeContext,
+        fallback: fn(KeyPress) -> Option<Action>,
+    ) -> Vec<Action> {
         let scopes = ctx.scopes_in_order(self.mode);
 
         if self.pending_keys.is_empty() {
@@ -331,7 +321,7 @@ impl ModalEngine {
                     return Vec::new();
                 }
                 KeyResolution::Unmatched => {
-                    return builtin_insert_single_key(key).into_iter().collect();
+                    return fallback(key).into_iter().collect();
                 }
             }
         }
@@ -354,91 +344,41 @@ impl ModalEngine {
                 let prev = std::mem::take(&mut self.pending_keys);
                 self.pending_started_at = None;
 
-                let mut actions = Vec::new();
-                if let Some((prefix_len, exact_action)) =
-                    longest_exact_prefix(&self.registry, &scopes, prev.as_slice())
-                {
-                    actions.push(exact_action);
-                    for &rem in &prev.as_slice()[prefix_len..] {
-                        actions.extend(self.handle_insert_key(rem, ctx));
-                    }
-                    actions.extend(self.handle_insert_key(key, ctx));
-                    return actions;
-                }
-
-                if let Some((&first, rest)) = prev.as_slice().split_first() {
-                    if let Some(fallback) = builtin_insert_single_key(first) {
-                        actions.push(fallback);
-                    }
-                    for &rem in rest {
-                        actions.extend(self.handle_insert_key(rem, ctx));
-                    }
-                }
-                actions.extend(self.handle_insert_key(key, ctx));
+                let mut actions =
+                    self.flush_pending_simple_keys(prev.as_slice(), &scopes, ctx, fallback);
+                actions.extend(self.handle_simple_mode_key(key, ctx, fallback));
                 actions
             }
         }
     }
 
-    pub(crate) fn handle_command_key(&mut self, key: KeyPress, ctx: &ScopeContext) -> Vec<Action> {
-        let scopes = ctx.scopes_in_order(self.mode);
-
-        if self.pending_keys.is_empty() {
-            match self.registry.resolve(&scopes, &[key]) {
-                KeyResolution::Exact(action) => return vec![action],
-                KeyResolution::Pending => {
-                    self.pending_keys.push(key);
-                    self.pending_started_at = Some(Instant::now());
-                    return Vec::new();
-                }
-                KeyResolution::Unmatched => {
-                    return builtin_command_single_key(key).into_iter().collect();
-                }
+    fn flush_pending_simple_keys(
+        &mut self,
+        pending: &[KeyPress],
+        scopes: &[KeyScope],
+        ctx: &ScopeContext,
+        fallback: fn(KeyPress) -> Option<Action>,
+    ) -> Vec<Action> {
+        let mut actions = Vec::new();
+        if let Some((prefix_len, exact_action)) =
+            longest_exact_prefix(&self.registry, scopes, pending)
+        {
+            actions.push(exact_action);
+            for &rem in &pending[prefix_len..] {
+                actions.extend(self.handle_simple_mode_key(rem, ctx, fallback));
             }
+            return actions;
         }
 
-        let mut candidate = self.pending_keys.clone();
-        candidate.push(key);
-
-        match self.registry.resolve(&scopes, candidate.as_slice()) {
-            KeyResolution::Exact(action) => {
-                self.pending_keys.clear();
-                self.pending_started_at = None;
-                vec![action]
+        if let Some((&first, rest)) = pending.split_first() {
+            if let Some(action) = fallback(first) {
+                actions.push(action);
             }
-            KeyResolution::Pending => {
-                self.pending_keys = candidate;
-                self.pending_started_at = Some(Instant::now());
-                Vec::new()
-            }
-            KeyResolution::Unmatched => {
-                let prev = std::mem::take(&mut self.pending_keys);
-                self.pending_started_at = None;
-
-                let mut actions = Vec::new();
-                if let Some((prefix_len, exact_action)) =
-                    longest_exact_prefix(&self.registry, &scopes, prev.as_slice())
-                {
-                    actions.push(exact_action);
-                    for &rem in &prev.as_slice()[prefix_len..] {
-                        actions.extend(self.handle_command_key(rem, ctx));
-                    }
-                    actions.extend(self.handle_command_key(key, ctx));
-                    return actions;
-                }
-
-                if let Some((&first, rest)) = prev.as_slice().split_first() {
-                    if let Some(fallback) = builtin_command_single_key(first) {
-                        actions.push(fallback);
-                    }
-                    for &rem in rest {
-                        actions.extend(self.handle_command_key(rem, ctx));
-                    }
-                }
-                actions.extend(self.handle_command_key(key, ctx));
-                actions
+            for &rem in rest {
+                actions.extend(self.handle_simple_mode_key(rem, ctx, fallback));
             }
         }
+        actions
     }
 }
 
@@ -456,7 +396,7 @@ pub(crate) fn builtin_insert_single_key(key: KeyPress) -> Option<Action> {
         KeyCode::Char(ch) if !key.modifiers.ctrl && !key.modifiers.alt && !ch.is_control() => {
             Some(Action::InsertChar(ch))
         }
-        _ => None,
+        _ => insert_key(key),
     }
 }
 
@@ -523,3 +463,7 @@ pub(crate) fn normalize_paste_newlines(text: &str) -> String {
     }
     out
 }
+
+#[cfg(test)]
+#[path = "keys_tests.rs"]
+mod tests;

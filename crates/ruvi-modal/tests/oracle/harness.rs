@@ -141,7 +141,7 @@ vim.api.nvim_buf_set_lines(0, 0, -1, false, init_lines)
 vim.api.nvim_win_set_cursor(0, {{1, 0}})
 vim.o.foldmethod = "manual"
 {fold_cmds}
-local termcodes = vim.api.nvim_replace_termcodes(keys_raw, true, false, true)
+local termcodes = vim.api.nvim_replace_termcodes(keys_raw, true, true, true)
 vim.api.nvim_feedkeys(termcodes, "tx", false)
 
 local out_lines = vim.api.nvim_buf_get_lines(0, 0, -1, false)

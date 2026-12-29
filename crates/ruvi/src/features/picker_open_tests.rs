@@ -8,6 +8,7 @@ use ruvi_tui::ui::{
 
 use super::super::{Hooks, PLUGIN_NAME, plugin_spec};
 use super::*;
+use crate::config::PickerLayout;
 use crate::keymaps::{Features, register_feature_defaults};
 use crate::plugin::PluginHost;
 
@@ -28,7 +29,12 @@ struct Rig {
 impl Rig {
     fn new() -> Self {
         let mut host = PluginHost::new();
-        host.register(plugin_spec(std::env::temp_dir(), false, Hooks::default()));
+        host.register(plugin_spec(
+            std::env::temp_dir(),
+            false,
+            PickerLayout::default(),
+            Hooks::default(),
+        ));
         assert!(host.load(PLUGIN_NAME));
         let picker = host.get_mut::<Picker>().unwrap();
         picker.open_tabs(vec![
@@ -147,6 +153,38 @@ fn the_menu_takes_the_keys_and_escape_closes_only_it() {
     let (row, column) = rig.find("main.rs");
     rig.click(MouseButton::Right, row, column);
     assert_eq!(rig.press(KeyCode::Char('x')), [close(1, true)]);
+}
+
+#[test]
+fn degenerate_viewport_clears_picker_menu_instead_of_trapping_keys() {
+    let mut rig = Rig::new();
+    let (row, column) = rig.find("main.rs");
+
+    // Declines to open on a sub-minimum viewport.
+    let mouse = MouseEvent {
+        kind: MouseKind::Down(MouseButton::Right),
+        row,
+        column,
+        modifiers: UiModifiers::NONE,
+    };
+    rig.host
+        .handle_mouse(mouse, &EditorState::new(), &rig.registry, (4, 10));
+    assert!(!rig.screen().contains("Save and close"));
+
+    // Opens normally, then clears automatically if viewport shrinks before a key.
+    rig.click(MouseButton::Right, row, column);
+    assert!(rig.screen().contains("Save and close"));
+    let reqs = rig
+        .host
+        .handle_key(
+            KeyPress::new(KeyCode::Char('d'), KeyModifiers::NONE),
+            &EditorState::new(),
+            &rig.registry,
+            (4, 0),
+        )
+        .expect("picker still has focus");
+    assert_eq!(reqs, [close(1, false)]);
+    assert!(!rig.screen().contains("Save and close"));
 }
 
 #[test]

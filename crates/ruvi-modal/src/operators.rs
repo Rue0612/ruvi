@@ -61,6 +61,8 @@ impl ModalEngine {
                 }
                 range
             }
+            OperatorTarget::CommentLines => Self::comment_lines_range(editor),
+            OperatorTarget::SearchMatch { forward } => self.search_match_range(editor, *forward)?,
             OperatorTarget::VisualSelection => unreachable!(),
         };
 
@@ -96,7 +98,12 @@ impl ModalEngine {
                 }
             }
             OperatorKind::Delete => {
-                Self::delete_resolved_range(editor, register, range)?;
+                // `d}` from a line's start takes whole lines too, but goes to the text.
+                let keeps_column = !matches!(
+                    target,
+                    Some(OperatorTarget::Motion { motion, .. }) if !motion.is_linewise()
+                );
+                self.delete_and_place_cursor(editor, register, range, keeps_column)?;
                 if !self.replaying_dot
                     && let Some(t) = target
                 {
@@ -116,31 +123,23 @@ impl ModalEngine {
                     self.enter_insert_after_change(editor);
                 }
             }
-            OperatorKind::Indent => {
-                self.shift_lines(editor, range.start_row, range.end_row, true, 1)?;
+            OperatorKind::Indent | OperatorKind::Dedent => {
+                let deeper = op == OperatorKind::Indent;
+                self.shift_lines(editor, range.start_row, range.end_row, deeper, 1)?;
                 if !self.replaying_dot
                     && let Some(t) = target
                 {
                     self.last_change = Some(RepeatableEdit::NormalOperator {
-                        op: OperatorKind::Indent,
+                        op,
                         register,
                         count,
                         target: t,
                     });
                 }
             }
-            OperatorKind::Dedent => {
-                self.shift_lines(editor, range.start_row, range.end_row, false, 1)?;
-                if !self.replaying_dot
-                    && let Some(t) = target
-                {
-                    self.last_change = Some(RepeatableEdit::NormalOperator {
-                        op: OperatorKind::Dedent,
-                        register,
-                        count,
-                        target: t,
-                    });
-                }
+            OperatorKind::Case(_) | OperatorKind::Comment | OperatorKind::Missing(_) => {
+                let target = target.unwrap_or(OperatorTarget::Linewise);
+                self.apply_text_operator(editor, op, count, target, range)?;
             }
         }
         Ok(())
@@ -168,18 +167,12 @@ impl ModalEngine {
         register: Option<RegisterName>,
         count: usize,
     ) -> Result<(), ModalError> {
-        let Some(vis) = self.visual.take() else {
+        if op.rewrites_text() {
+            return self.apply_visual_text_operator(editor, op);
+        }
+        let Some((vis, cur)) = self.take_visual_selection(editor, Mode::Normal) else {
             return Ok(());
         };
-        let cur = editor.cursor();
-        self.last_visual = Some(LastVisualState {
-            kind: vis.kind,
-            anchor: vis.anchor,
-            cursor: cur,
-            block_want_eol: vis.block_want_eol,
-        });
-        record_visual_marks(editor, vis.anchor, cur);
-        self.mode = Mode::Normal;
 
         if vis.kind == VisualKind::Block {
             return self.execute_block_visual_operator(
@@ -210,7 +203,7 @@ impl ModalEngine {
                 }
             }
             OperatorKind::Delete => {
-                Self::delete_resolved_range(editor, register, range)?;
+                self.delete_and_place_cursor(editor, register, range, true)?;
                 if !self.replaying_dot {
                     self.last_change = Some(RepeatableEdit::VisualEdit {
                         kind: vis.kind,
@@ -232,27 +225,24 @@ impl ModalEngine {
                     self.active_insert_text.clear();
                 }
             }
-            OperatorKind::Indent => {
-                self.shift_lines(editor, range.start_row, range.end_row, true, count)?;
+            OperatorKind::Indent | OperatorKind::Dedent => {
+                let deeper = op == OperatorKind::Indent;
+                self.shift_lines(editor, range.start_row, range.end_row, deeper, count)?;
                 if !self.replaying_dot {
                     self.last_change = Some(RepeatableEdit::VisualEdit {
                         kind: vis.kind,
                         row_span,
                         col_span,
-                        op: VisualRepeatOp::Indent(count),
+                        op: if deeper {
+                            VisualRepeatOp::Indent(count)
+                        } else {
+                            VisualRepeatOp::Dedent(count)
+                        },
                     });
                 }
             }
-            OperatorKind::Dedent => {
-                self.shift_lines(editor, range.start_row, range.end_row, false, count)?;
-                if !self.replaying_dot {
-                    self.last_change = Some(RepeatableEdit::VisualEdit {
-                        kind: vis.kind,
-                        row_span,
-                        col_span,
-                        op: VisualRepeatOp::Dedent(count),
-                    });
-                }
+            OperatorKind::Case(_) | OperatorKind::Comment | OperatorKind::Missing(_) => {
+                unreachable!("text operators returned above")
             }
         }
         Ok(())
@@ -340,6 +330,9 @@ impl ModalEngine {
             }
             OperatorKind::Dedent => {
                 self.shift_lines(editor, geom.min_row, geom.max_row, false, count)?;
+            }
+            OperatorKind::Case(_) | OperatorKind::Comment | OperatorKind::Missing(_) => {
+                unreachable!("`execute_visual_operator` ran them")
             }
         }
         Ok(())

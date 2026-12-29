@@ -144,7 +144,7 @@ impl LspClient {
             tokio::spawn(async move {
                 let mut lines = BufReader::new(stderr).lines();
                 while let Ok(Some(line)) = lines.next_line().await {
-                    tracing::debug!(target: "ruvi::lsp", "{name} stderr: {line}");
+                    log::debug!(target: "ruvi::lsp", "{name} stderr: {line}");
                 }
             });
         }
@@ -204,7 +204,7 @@ impl LspClient {
 
         let encoding =
             PositionEncoding::from_server(result.capabilities.position_encoding.as_ref());
-        tracing::info!(
+        log::info!(
             target: "ruvi::lsp",
             "{} initialized ({:?}, position encoding {encoding:?})",
             options.server_name,
@@ -335,8 +335,8 @@ impl LspClient {
     /// [`RequestError::Closed`] if the connection is gone.
     pub fn respond(
         &self,
-        id: RequestId,
-        result: Result<Value, ResponseError>,
+        id: &RequestId,
+        result: Result<&Value, &ResponseError>,
     ) -> Result<(), RequestError> {
         self.conn.respond(id, result)
     }
@@ -445,7 +445,7 @@ impl LspClient {
     pub async fn shutdown(mut self) {
         let polite = tokio::time::timeout(SHUTDOWN_TIMEOUT, self.request::<Shutdown>(())).await;
         if !matches!(polite, Ok(Ok(()))) {
-            tracing::debug!(target: "ruvi::lsp", "{}: shutdown not acknowledged", self.name);
+            log::debug!(target: "ruvi::lsp", "{}: shutdown not acknowledged", self.name);
         }
         let _ = self.notify::<Exit>(&());
         if let Some(mut child) = self.child.take()
@@ -453,7 +453,7 @@ impl LspClient {
                 .await
                 .is_err()
         {
-            tracing::warn!(target: "ruvi::lsp", "{}: did not exit, killing it", self.name);
+            log::warn!(target: "ruvi::lsp", "{}: did not exit, killing it", self.name);
             let _ = child.kill().await;
         }
     }

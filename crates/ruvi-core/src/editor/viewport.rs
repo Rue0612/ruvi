@@ -16,6 +16,9 @@ pub(super) fn rebuild_window_display_map_with_edits(
     buf: &Buffer,
     edits: Option<BufferEdits<'_>>,
 ) {
+    if win.holds_layout(edits) {
+        return;
+    }
     let same_buffer = win.cached_buffer_id == win.buffer_id;
     if !same_buffer && !win.closed_folds.is_empty() {
         // Folds belong to the buffer the window showed before.
@@ -28,6 +31,7 @@ pub(super) fn rebuild_window_display_map_with_edits(
         win.options.breakindent,
         win.options.tabstop,
         win.fold_version,
+        buf.inlays().generation(),
     );
     if same_buffer && win.cached_version == buf.version() && win.cached_params == params {
         return;
@@ -46,6 +50,13 @@ pub(super) fn rebuild_window_display_map_with_edits(
     // while a snapshot is still alive, which keeps that snapshot unchanged.
     let dm = Arc::make_mut(&mut win.display_map);
     dm.set_folds(folds);
+    // Rows keep their layout only while the same hints stay on the same text.
+    let hints = buf.inlays();
+    let replaced = !same_buffer || win.cached_params.5 != hints.generation();
+    if replaced && !(dm.inlays().is_empty() && hints.spans().is_empty()) {
+        dm.clear_built_cache();
+    }
+    dm.set_inlays(Arc::clone(hints.spans()));
     if let Some(BufferEdits::Incremental(input_edits)) = edits
         && same_buffer
     {
@@ -78,6 +89,9 @@ pub(super) fn rebuild_window_display_map_with_edits(
 /// it. Virtual lines (decision 0031) take screen rows between buffer lines,
 /// so they count when the cursor is near the bottom.
 pub(super) fn ensure_cursor_visible_in_window(win: &mut WindowState, buf: &Buffer) {
+    if win.held_layout.is_some() {
+        return;
+    }
     let (buf_row, byte_col) = cursor_row_byte_col_for(win.cursor, buf);
     let vis = win
         .display_map

@@ -4,12 +4,14 @@
 //! branches, action bar, and inline reply prompt) and the map tab (decision
 //! 0031) using exclusively [`UiTheme`] keys.
 
+mod board;
 mod card_beside;
 mod card_folder;
 mod card_joints;
 mod card_links;
 mod card_menu;
 mod card_more;
+mod card_pen;
 mod card_route;
 mod card_typing;
 mod cards;
@@ -27,6 +29,7 @@ use crate::ui::render::{UiTheme, draw_rounded_box};
 use crate::ui::responsive::wrap_text;
 use crate::ui::sanitize::sanitize_text;
 
+pub use self::board::{ViewKeys, hit_test_views};
 pub use self::card_menu::{CardMenuHit, hit_test_card_menu, render_card_menu};
 pub use self::card_typing::render_card_typing;
 pub use self::cards::{

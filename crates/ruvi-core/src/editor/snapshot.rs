@@ -3,6 +3,7 @@
 
 use std::sync::OnceLock;
 
+use super::breakpoints::window_breakpoints;
 use super::virtual_lines::shown_virtual_lines;
 use super::*;
 
@@ -81,6 +82,8 @@ pub struct WindowRenderSnapshot {
     pub fold_markers: BTreeMap<BufferRow, bool>,
     /// Visible rows holding a mark (`a`-`z`, `A`-`Z`) when `mark_signs` is on.
     pub mark_signs: BTreeMap<BufferRow, char>,
+    /// Visible rows with a breakpoint (`:help debug`).
+    pub breakpoints: BTreeMap<BufferRow, crate::breakpoints::BreakpointKind>,
     /// Visible rows that differ from the Git index (`git_signs`).
     pub git_signs: BTreeMap<BufferRow, crate::git_signs::GitCell>,
     /// Indent guide cells per visible row (`indent_guides`), drawn over the
@@ -99,6 +102,21 @@ pub struct WindowRenderSnapshot {
 }
 
 impl EditorState {
+    /// The screen between the tabline and the command line, without what is
+    /// kept free for a docked box.
+    pub(super) fn screen_content(&self, term_cols: u16, term_rows: u16) -> Rect {
+        let cmdline_rows: u16 = u16::from(term_rows >= 2);
+        let tabline_rows: u16 = u16::from(self.tabline_shown(term_rows));
+        Rect {
+            row: tabline_rows,
+            col: 0,
+            width: term_cols,
+            height: term_rows
+                .saturating_sub(tabline_rows + cmdline_rows)
+                .saturating_sub(self.tab_dock_rows(self.active_tab)),
+        }
+    }
+
     /// Computes window rectangles, dividers, and the content rectangle for the active tabpage.
     #[must_use]
     pub fn compute_tab_layout(
@@ -106,16 +124,8 @@ impl EditorState {
         term_cols: u16,
         term_rows: u16,
     ) -> (Vec<WindowRect>, Vec<Divider>, Rect) {
-        let cmdline_rows: u16 = u16::from(term_rows >= 2);
-        let tabline_rows: u16 = u16::from(self.tabline_shown(term_rows));
-        let content_area = Rect {
-            row: tabline_rows,
-            col: 0,
-            width: term_cols,
-            height: term_rows
-                .saturating_sub(tabline_rows + cmdline_rows)
-                .saturating_sub(self.tab_dock_rows(self.active_tab)),
-        };
+        let content = self.screen_content(term_cols, term_rows);
+        let content_area = self.split_side_panel(content).0;
         let active_tab = &self.tab_pages[&self.active_tab];
         let (rects, dividers) = active_tab
             .root
@@ -270,9 +280,15 @@ impl EditorState {
                         lines.before.clone()
                     });
                 // A message stays next to the line above it.
-                for (row, messages) in w.diagnostic_lines.iter() {
-                    let at: &mut Vec<_> = virtual_lines.entry(*row).or_default();
-                    at.splice(0..0, messages.iter().cloned());
+                if !w.diagnostic_lines.is_empty() {
+                    let vis = visible_buffer_rows(w, wr.rect.height);
+                    for (row, messages) in w
+                        .diagnostic_lines
+                        .range(BufferRow(vis.start)..BufferRow(vis.end))
+                    {
+                        let at: &mut Vec<_> = virtual_lines.entry(*row).or_default();
+                        at.splice(0..0, messages.iter().cloned());
+                    }
                 }
 
                 let is_active_win = wr.window_id == self.active_window;
@@ -297,6 +313,7 @@ impl EditorState {
                     self.window_syntax_highlights(w, b, wr.rect.height);
                 let fold_markers = self.window_fold_markers(w, b, wr.rect.height);
                 let mark_signs = self.window_mark_signs(w, b, wr.rect.height);
+                let breakpoints = window_breakpoints(w, b, wr.rect.height);
                 let git_signs = self.window_git_signs(w, wr.rect.height);
                 let indent_guides = self.window_indent_guides(w, b, wr.rect.height);
                 let todo_comments = self.window_todo_comments(
@@ -345,6 +362,7 @@ impl EditorState {
                     syntax_highlights,
                     fold_markers,
                     mark_signs,
+                    breakpoints,
                     git_signs,
                     indent_guides,
                     todo_comments,
@@ -394,6 +412,7 @@ impl EditorState {
             statusline: self.statusline.clone(),
             showtabline: self.showtabline,
             dock_rows: self.tab_dock_rows(self.active_tab),
+            side_panel: self.side_panel_shown(),
             tab_close: self.tab_close.clone(),
             macro_recording: None,
             pending_cmd: None,

@@ -14,20 +14,22 @@
 //! `q`/`<Esc>` close it, then the keys the plugin declared, then `j`/`k`,
 //! `<Down>`/`<Up>`, `<C-n>`/`<C-p>`, `<C-d>`/`<C-u>`, `<PageDown>`/`<PageUp>`,
 //! `g`/`G` and the mouse wheel move the cursor line (a `list` view) or scroll
-//! the text.
+//! the text. The cursor stops only on the lines the view says are choices, and
+//! a left click on one takes it. In a view with a field ([`field`]), the field
+//! has the keys first. The line a view lets the user copy is in [`copy`].
 
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 
 use ruvi_modal::{KeyCode, KeyPress, KeySequence};
-use ruvi_protocols::plugin::{UiKeyParams, View, ViewId, ViewKind};
-use ruvi_tui::ui::{CellGrid, MouseEvent, MouseKind, UiTheme};
-
-use super::views_draw::{
-    RowIndex, content_rows, draw_too_small, draw_view, row_index, scroll_for_span, text_width,
+use ruvi_protocols::plugin::{
+    UiFieldSubmitParams, UiKeyParams, UiResizedParams, View, ViewId, ViewKind,
 };
+use ruvi_tui::ui::{CellGrid, MouseButton, MouseEvent, MouseKind, UiTheme};
+
+use super::views_draw::{RowIndex, Shown, content_rows, draw_too_small, draw_view};
 use crate::config::PluginHostConfig;
-use crate::plugin::{LoadOn, Plugin, PluginContext, PluginSpec};
+use crate::plugin::{HostRequest, LoadOn, Plugin, PluginContext, PluginSpec};
 
 /// Name of the plugin in the [`crate::plugin::PluginHost`].
 pub const PLUGIN_NAME: &str = "plugin_views";
@@ -88,12 +90,24 @@ pub enum Outgoing {
         /// Body of the notification.
         params: UiKeyParams,
     },
+    /// `ui/field/submit`.
+    Field {
+        /// Plugin that owns the view.
+        plugin: String,
+        /// Body of the notification.
+        params: UiFieldSubmitParams,
+    },
     /// `ui/closed`: the user closed the view.
     Closed {
         /// Plugin that owns the view.
         plugin: String,
         /// The view.
         view: ViewId,
+    },
+    /// `ui/resized` for `plugin`.
+    Resized {
+        plugin: String,
+        params: UiResizedParams,
     },
 }
 
@@ -116,9 +130,15 @@ struct OpenView {
     /// The keys of `view.keys`, parsed: `(key, index into view.keys)`.
     keys: Vec<(KeyPress, usize)>,
     cursor: usize,
+    /// The text of `view.field`.
+    field: Option<Field>,
+    /// The line of `view.copy` was just copied, and shows as selected.
+    copied: bool,
     scroll: usize,
     /// How `view.lines` wrap, filled when first needed.
     wrapped: RefCell<Option<RowIndex>>,
+    /// The room the plugin was last told, as `(cols, rows)`.
+    told: Option<(u16, u16)>,
 }
 
 /// Where a view is drawn, in screen cells.
@@ -135,20 +155,14 @@ pub struct PluginViews {
     sizes: ViewSizes,
     /// Bottom to top; the last one has the keyboard.
     views: Vec<OpenView>,
+    /// Views with a field that the user hasn't seen yet ([`waiting`]).
+    waiting: Vec<OpenView>,
     next_id: u64,
+    /// The terminal's size, once known.
+    screen: Option<(u16, u16)>,
     outbox: Vec<Outgoing>,
-}
-
-/// `part` percent of `total`, at least `min` and at most `total`.
-fn percent_of(total: u16, part: u8, min: u16) -> u16 {
-    let value = u32::from(total) * u32::from(part.clamp(1, FULL)) / u32::from(FULL);
-    u16::try_from(value).unwrap_or(total).max(min).min(total)
-}
-
-/// The cursor line that `view` asks for, or else `now`, among its lines.
-fn line_in(view: &View, now: usize) -> usize {
-    let last = view.lines.len().saturating_sub(1);
-    view.cursor.unwrap_or(now).min(last)
+    /// What the user asked to copy, or why it can't be.
+    to_copy: Option<HostRequest>,
 }
 
 impl PluginViews {
@@ -158,8 +172,11 @@ impl PluginViews {
         Self {
             sizes,
             views: Vec::new(),
+            waiting: Vec::new(),
             next_id: 1,
+            screen: None,
             outbox: Vec::new(),
+            to_copy: None,
         }
     }
 
@@ -179,47 +196,61 @@ impl PluginViews {
                 return Err(format!("`{name}` is a percentage from 1 to {FULL}"));
             }
         }
+        field::check(view)?;
+        copy::check(view)?;
         let mut keys = Vec::with_capacity(view.keys.len());
         for (index, key) in view.keys.iter().enumerate() {
             let press = match KeySequence::parse(&key.key) {
                 Ok(KeySequence(presses)) if presses.len() == 1 => presses[0],
                 _ => return Err(format!("`{}` is not a single key", key.key)),
             };
+            if view.field.is_some() && field::is_move_key(press) {
+                return Err(format!("the view's field already uses `{}`", key.key));
+            }
+            if view.copy.is_some() && copy::is_copy_key(press) {
+                return Err(format!("the view's copy already uses `{}`", key.key));
+            }
             keys.push((press, index));
         }
         Ok(keys)
     }
 
-    /// Opens a view for `owner` on top of the others.
+    /// Opens a view for `owner` on top of the others, or under the field of
+    /// another plugin that has the keyboard.
     ///
     /// # Errors
     /// A message for the plugin when the view is invalid or the plugin has
     /// too many views open.
     pub fn open(&mut self, owner: &str, view: View) -> Result<ViewId, String> {
         let keys = Self::prepare(&view)?;
-        if self.views.iter().filter(|v| v.owner == owner).count() >= MAX_VIEWS_PER_PLUGIN {
+        let all = self.views.iter().chain(&self.waiting);
+        if all.filter(|v| v.owner == owner).count() >= MAX_VIEWS_PER_PLUGIN {
             return Err(format!(
                 "at most {MAX_VIEWS_PER_PLUGIN} views may be open at once; close one first"
             ));
         }
         let id = ViewId(self.next_id);
         self.next_id += 1;
-        self.views.push(OpenView {
+        let open = OpenView {
             id,
             owner: owner.to_owned(),
             cursor: line_in(&view, 0),
+            field: view.field.as_ref().map(|_| Field::default()),
             view,
             keys,
+            copied: false,
             scroll: 0,
             wrapped: RefCell::default(),
-        });
+            told: None,
+        };
+        self.views.insert(self.place_for(owner), open);
         Ok(id)
     }
 
-    fn index_of(&self, owner: &str, id: ViewId) -> Result<usize, String> {
-        self.views
-            .iter()
-            .position(|v| v.id == id && v.owner == owner)
+    fn find(&mut self, owner: &str, id: ViewId) -> Result<&mut OpenView, String> {
+        let all = self.views.iter_mut().chain(&mut self.waiting);
+        all.into_iter()
+            .find(|v| v.id == id && v.owner == owner)
             .ok_or_else(|| format!("view {} is not open", id.0))
     }
 
@@ -230,10 +261,11 @@ impl PluginViews {
     /// A message for the plugin when the view is not open (or not its own)
     /// or the new content is invalid.
     pub fn update(&mut self, owner: &str, id: ViewId, view: View) -> Result<(), String> {
-        let index = self.index_of(owner, id)?;
         let keys = Self::prepare(&view)?;
-        let open = &mut self.views[index];
+        let open = self.find(owner, id)?;
         open.cursor = line_in(&view, open.cursor);
+        open.field = field::updated(open.field.take(), &open.view, &view);
+        open.copied &= copy::text(&open.view) == copy::text(&view);
         if view.lines.is_empty() {
             open.scroll = 0;
         }
@@ -248,14 +280,16 @@ impl PluginViews {
     /// # Errors
     /// A message for the plugin when the view is not open (or not its own).
     pub fn close(&mut self, owner: &str, id: ViewId) -> Result<(), String> {
-        let index = self.index_of(owner, id)?;
-        self.views.remove(index);
+        self.find(owner, id)?;
+        self.views.retain(|v| v.id != id);
+        self.waiting.retain(|v| v.id != id);
         Ok(())
     }
 
     /// Closes every view of a plugin that is no longer running.
     pub fn close_all_of(&mut self, owner: &str) {
         self.views.retain(|v| v.owner != owner);
+        self.waiting.retain(|v| v.owner != owner);
     }
 
     /// Whether any view is open.
@@ -264,69 +298,22 @@ impl PluginViews {
         !self.views.is_empty()
     }
 
+    /// The plugin whose view has the keyboard.
+    #[must_use]
+    pub fn front_owner(&self) -> Option<&str> {
+        self.views.last().map(|v| v.owner.as_str())
+    }
+
     /// The plugins that have views open.
     #[must_use]
     pub fn owners(&self) -> BTreeSet<&str> {
-        self.views.iter().map(|v| v.owner.as_str()).collect()
+        let all = self.views.iter().chain(&self.waiting);
+        all.map(|v| v.owner.as_str()).collect()
     }
 
     /// The messages the plugins are waiting for, oldest first.
     pub fn take_outgoing(&mut self) -> Vec<Outgoing> {
         std::mem::take(&mut self.outbox)
-    }
-
-    /// Where `view` is drawn on a screen of `cols` x `rows`, or `None` when
-    /// the screen is too small.
-    fn rect_of(&self, view: &View, cols: u16, rows: u16) -> Option<Rect> {
-        let usable = rows.saturating_sub(RESERVED_BOTTOM_ROWS);
-        if cols < MIN_COLS || usable < MIN_ROWS {
-            return None;
-        }
-        let rect = match view.kind {
-            ViewKind::Float => {
-                let width =
-                    percent_of(cols, view.width.unwrap_or(self.sizes.float_width), MIN_COLS);
-                let height = percent_of(
-                    usable,
-                    view.height.unwrap_or(self.sizes.float_height),
-                    MIN_ROWS,
-                );
-                Rect {
-                    top: (usable - height) / 2,
-                    left: (cols - width) / 2,
-                    width,
-                    height,
-                }
-            }
-            ViewKind::PanelRight => {
-                let width =
-                    percent_of(cols, view.width.unwrap_or(self.sizes.panel_width), MIN_COLS);
-                let height = percent_of(usable, view.height.unwrap_or(FULL), MIN_ROWS);
-                Rect {
-                    top: 0,
-                    left: cols - width,
-                    width,
-                    height,
-                }
-            }
-            // Drawn by `super::home`, never as a window.
-            ViewKind::Home => return None,
-            ViewKind::PanelBottom => {
-                let width = percent_of(cols, view.width.unwrap_or(FULL), MIN_COLS);
-                let height = percent_of(
-                    usable,
-                    view.height.unwrap_or(self.sizes.panel_height),
-                    MIN_ROWS,
-                );
-                Rect {
-                    top: usable - height,
-                    left: cols - width,
-                    width,
-                    height,
-                }
-            }
-        };
-        Some(rect)
     }
 
     fn close_top(&mut self) {
@@ -338,40 +325,16 @@ impl PluginViews {
         }
     }
 
-    /// Moves the cursor line (a `list` view) or scrolls wrapped display rows,
-    /// keeping the selected item's wrapped rows on screen.
-    fn move_by(&mut self, delta: isize, term: (u16, u16)) {
-        let rect = self
-            .views
-            .last()
-            .and_then(|v| self.rect_of(&v.view, term.0, term.1));
-        let Some(open) = self.views.last_mut() else {
-            return;
-        };
-        let rows = rect.map_or(1, |r| content_rows(&open.view, r));
-        let inner_cols = rect.map_or(usize::from(MIN_COLS - 2), |r| {
-            usize::from(r.width.saturating_sub(2))
-        });
-        let width = text_width(inner_cols, open.view.list);
-        let last = open.view.lines.len().saturating_sub(1);
-        if open.view.list {
-            open.cursor = open.cursor.saturating_add_signed(delta).min(last);
-            let cache = open.wrapped.get_mut();
-            let index = row_index(cache, &open.view.lines, width);
-            let (item_start, item_height) = index.span(open.cursor);
-            let total_rows = index.total();
-            open.scroll = scroll_for_span(open.scroll, item_start, item_height, total_rows, rows);
-        } else {
-            let cache = open.wrapped.get_mut();
-            let total_rows = row_index(cache, &open.view.lines, width).total();
-            let max_scroll = total_rows.saturating_sub(rows);
-            open.scroll = open.scroll.saturating_add_signed(delta).min(max_scroll);
-        }
-    }
-
     /// Handles a key for the topmost view.
     pub(crate) fn handle_key_inner(&mut self, key: KeyPress, term: (u16, u16)) {
         let key = key.normalized();
+        // What is typed never goes into a field that isn't on the screen.
+        if self.is_drawn(Some(term)) && self.field_key(key) {
+            return;
+        }
+        if self.copy_key(key, term) {
+            return;
+        }
         let Some(top) = self.views.last() else {
             return;
         };
@@ -384,7 +347,7 @@ impl PluginViews {
             let params = UiKeyParams {
                 view: top.id,
                 action: top.view.keys[index].action.clone(),
-                line: top.view.list.then_some(top.cursor),
+                line: can_stop(&top.view, top.cursor).then_some(top.cursor),
             };
             self.outbox.push(Outgoing::Key {
                 plugin: top.owner.clone(),
@@ -430,12 +393,22 @@ impl Plugin for PluginViews {
 
     fn handle_key(&mut self, key: KeyPress, cx: &mut PluginContext<'_>) {
         self.handle_key_inner(key, cx.term_size);
+        self.request_copy(cx);
+    }
+
+    fn handle_paste(&mut self, text: &str) -> bool {
+        self.field_paste(text)
     }
 
     fn handle_mouse(&mut self, mouse: MouseEvent, cx: &mut PluginContext<'_>) -> bool {
         match mouse.kind {
             MouseKind::ScrollDown => self.move_by(WHEEL_ROWS, cx.term_size),
             MouseKind::ScrollUp => self.move_by(-WHEEL_ROWS, cx.term_size),
+            MouseKind::Down(MouseButton::Left) => {
+                let taken = self.click(mouse, cx.term_size);
+                self.request_copy(cx);
+                return taken;
+            }
             _ => return false,
         }
         true
@@ -444,12 +417,18 @@ impl Plugin for PluginViews {
     fn render(&self, grid: &mut CellGrid, theme: &UiTheme) {
         let (cols, rows) = (grid.width(), grid.height());
         for open in &self.views {
+            // Only the view on top, with the keyboard, may show a cursor.
+            grid.set_cursor(None, grid.cursor_shape());
             let plugin_theme = theme.for_plugin(&open.owner);
             if let Some(rect) = self.rect_of(&open.view, cols, rows) {
                 draw_view(
-                    &open.view,
-                    open.cursor,
-                    open.scroll,
+                    Shown {
+                        view: &open.view,
+                        field: open.field.as_ref(),
+                        cursor: open.cursor,
+                        copied: open.copied,
+                        scroll: open.scroll,
+                    },
                     &mut open.wrapped.borrow_mut(),
                     rect,
                     grid,
@@ -461,6 +440,21 @@ impl Plugin for PluginViews {
         }
     }
 }
+
+#[path = "views_cursor.rs"]
+mod cursor;
+pub(super) use cursor::can_stop;
+use cursor::line_in;
+
+#[path = "views_copy.rs"]
+pub(super) mod copy;
+#[path = "views_field.rs"]
+pub(super) mod field;
+use field::Field;
+#[path = "views_size.rs"]
+mod size;
+#[path = "views_waiting.rs"]
+mod waiting;
 
 #[cfg(test)]
 #[path = "views_unit_tests.rs"]

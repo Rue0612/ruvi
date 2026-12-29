@@ -17,7 +17,7 @@ const SO: usize = 10;
 /// Files in the test project: more than either list shows at once.
 const TOTAL: usize = 60;
 /// Tall enough that both lists show more than `2 * SO + 1` rows.
-const TERM: (u16, u16) = (100, 40);
+const TERM: (u16, u16) = (100, 45);
 
 fn project(dir: &Path) {
     for i in 0..TOTAL {
@@ -57,6 +57,7 @@ fn picker_keeps_scrolloff_rows_below_the_selection() {
     host.register(picker::plugin_spec(
         dir.path().to_path_buf(),
         false,
+        crate::config::PickerLayout::default(),
         picker::Hooks::default(),
     ));
     let open = CommandId::new(picker::FILES_COMMAND);
@@ -88,7 +89,13 @@ fn file_tree_keeps_scrolloff_rows_below_the_selection() {
     let (editor, registry) = (EditorState::new(), KeymapRegistry::new());
     let mut host = PluginHost::new();
     let root = dir.path().to_path_buf();
-    host.register(file_tree::plugin_spec(root, FloatId(1), false));
+    host.register(file_tree::plugin_spec(
+        root,
+        FloatId(1),
+        false,
+        std::sync::Arc::new(|| {}),
+        std::sync::Arc::new(|_: &std::path::Path, _| Vec::new()),
+    ));
     let cmd = |name: &str| CommandId::new(name);
     host.dispatch_command(&cmd("file_tree.toggle"), &editor, &registry, TERM);
     for _ in 0..25 {

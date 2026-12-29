@@ -41,6 +41,7 @@ mod bwrap_trial;
 mod child;
 mod folders;
 mod git;
+mod inside;
 mod own_files;
 mod places;
 mod policy;
@@ -77,6 +78,7 @@ pub use self::child::{
 };
 pub use self::git::GitDirs;
 pub(crate) use self::git::is_git_data;
+pub use self::inside::{NotRead, read_inside};
 pub use self::own_files::OwnFiles;
 pub use self::places::{Place, ProjectRoot, Refused};
 pub use self::policy::{PluginSandbox, SandboxPolicy, check_grant};
@@ -92,7 +94,7 @@ pub use self::trusted::find_system_program;
 pub use self::untrusted::{LastLink, open_plain, read_small};
 pub(crate) use self::way::real_path_and_link;
 pub(crate) use self::way::through_process;
-pub use self::way::{Led, lead_plugin, metadata_without_links, real_path};
+pub use self::way::{Led, lead_plugin, metadata_without_links, open_without_links, real_path};
 
 /// First argument that turns `ruvi` into the sandbox trampoline.
 pub const SANDBOX_EXEC_FLAG: &str = "--sandbox-exec";

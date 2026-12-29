@@ -1,7 +1,7 @@
 //! The question before a write replaces a file that changed on disk, and
 //! what the app does about the buffers a command saved.
 
-use ruvi_core::overlays::{DialogChoice, DialogSnapshot};
+use ruvi_core::overlays::{DialogChoice, DialogKind, DialogSnapshot};
 use ruvi_modal::{ExCommand, OverwriteAnswer};
 
 use super::dialog::{DialogOwner, DialogResolution};
@@ -32,6 +32,7 @@ fn dialog(file: &str, more: bool) -> DialogSnapshot {
         cancel,
     )
     .select(cancel)
+    .of_kind(DialogKind::Danger)
 }
 
 /// Opens the question the last command stopped at, if there is one. It takes
@@ -75,7 +76,7 @@ pub(crate) fn run_answer(
     modal: &mut ModalEngine,
     config: &RuviConfig,
     grid: &mut CellGrid,
-    frontend: &mut CrosstermFrontend,
+    frontend: &mut TerminalFrontend,
     services: &mut RuntimeServices,
 ) -> Result<Option<i32>, UiError> {
     // An answer already given (by a key of the open tabs) is not asked for.

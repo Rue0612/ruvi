@@ -87,18 +87,9 @@ impl ModalEngine {
         count: usize,
     ) -> Result<(), ModalError> {
         if let Mode::Visual(vkind) = self.mode {
-            let Some(vis) = self.visual.take() else {
+            let Some((vis, cur)) = self.take_visual_selection(editor, Mode::Normal) else {
                 return Ok(());
             };
-            let cur = editor.cursor();
-            self.last_visual = Some(LastVisualState {
-                kind: vis.kind,
-                anchor: vis.anchor,
-                cursor: cur,
-                block_want_eol: vis.block_want_eol,
-            });
-            record_visual_marks(editor, vis.anchor, cur);
-            self.mode = Mode::Normal;
             if vkind == VisualKind::Block {
                 let tabstop = editor.active_window().options.tabstop;
                 let geom = compute_block_geometry(
@@ -363,12 +354,7 @@ impl ModalEngine {
         count: usize,
     ) -> Result<(), ModalError> {
         let reg_name = register.unwrap_or(RegisterName::Unnamed);
-        let entry = editor.read_register_with(
-            reg_name,
-            self.last_search.as_deref(),
-            self.last_ex.as_deref(),
-            self.last_inserted.as_deref(),
-        );
+        let entry = self.read_register(editor, reg_name);
         let Some(entry) = entry else {
             if self.mode.is_visual() {
                 self.finish_visual_to_normal(editor);
@@ -378,18 +364,9 @@ impl ModalEngine {
 
         // Visual-mode paste replaces selection with register contents (saving replaced text to "")
         if let Mode::Visual(vkind) = self.mode {
-            let Some(vis) = self.visual.take() else {
+            let Some((vis, cur)) = self.take_visual_selection(editor, Mode::Normal) else {
                 return Ok(());
             };
-            let cur = editor.cursor();
-            self.last_visual = Some(LastVisualState {
-                kind: vis.kind,
-                anchor: vis.anchor,
-                cursor: cur,
-                block_want_eol: vis.block_want_eol,
-            });
-            record_visual_marks(editor, vis.anchor, cur);
-            self.mode = Mode::Normal;
             if vkind == VisualKind::Block {
                 let tabstop = editor.active_window().options.tabstop;
                 let geom = compute_block_geometry(
@@ -656,16 +633,10 @@ impl ModalEngine {
             TxOrigin::User,
         );
         editor.commit_active(tx)?;
-        let lg = LineGraphemes::for_line(editor.active_buffer(), start_row);
-        let tabstop = editor.active_window().options.tabstop;
-        let g = lg.display_col_to_grapheme(want, tabstop);
-        let c = lg.grapheme_to_char_col(g.min(lg.max_normal_grapheme()), false);
-        set_cursor_row_char_col(editor, start_row, c);
-        self.motion_state.curswant = Some(want);
+        self.go_to_kept_column(editor, start_row, want);
         Ok(())
     }
 
-    #[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
     pub(crate) fn execute_join_lines(
         &mut self,
         editor: &mut EditorState,
@@ -673,18 +644,9 @@ impl ModalEngine {
         preserve_spaces: bool,
     ) -> Result<(), ModalError> {
         let (start_row, end_row, is_visual) = if let Mode::Visual(vkind) = self.mode {
-            let Some(vis) = self.visual.take() else {
+            let Some((vis, cur)) = self.take_visual_selection(editor, Mode::Normal) else {
                 return Ok(());
             };
-            let cur = editor.cursor();
-            self.last_visual = Some(LastVisualState {
-                kind: vis.kind,
-                anchor: vis.anchor,
-                cursor: cur,
-                block_want_eol: vis.block_want_eol,
-            });
-            record_visual_marks(editor, vis.anchor, cur);
-            self.mode = Mode::Normal;
             let range = visual_linear_range(editor.active_buffer(), vkind, vis.anchor, cur);
             let end_r = if range.start_row == range.end_row {
                 (range.start_row + 1).min(editor.active_buffer().len_lines().saturating_sub(1))
@@ -789,87 +751,14 @@ impl ModalEngine {
         Ok(())
     }
 
-    #[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
     pub(crate) fn execute_toggle_case(
         &mut self,
         editor: &mut EditorState,
         count: usize,
     ) -> Result<(), ModalError> {
-        if let Mode::Visual(vkind) = self.mode {
-            let Some(vis) = self.visual.take() else {
-                return Ok(());
-            };
-            let cur = editor.cursor();
-            self.last_visual = Some(LastVisualState {
-                kind: vis.kind,
-                anchor: vis.anchor,
-                cursor: cur,
-                block_want_eol: vis.block_want_eol,
-            });
-            record_visual_marks(editor, vis.anchor, cur);
-            self.mode = Mode::Normal;
-            if vkind == VisualKind::Block {
-                let tabstop = editor.active_window().options.tabstop;
-                let geom = compute_block_geometry(
-                    editor.active_buffer(),
-                    vis.anchor,
-                    cur,
-                    vis.block_want_eol,
-                    tabstop,
-                );
-                let buf = editor.active_buffer();
-                let rope = buf.rope();
-                let mut edits = Vec::new();
-                for row in geom.min_row..=geom.max_row {
-                    let lg = LineGraphemes::for_line(buf, row);
-                    if let Some((sb, eb)) =
-                        block_row_byte_span(&lg, geom.min_dcol, geom.max_dcol, tabstop)
-                    {
-                        let line_b = rope.line_to_byte(row);
-                        let orig_str = &lg.line_text[sb..eb];
-                        let toggled = toggle_case_str(orig_str);
-                        edits.push(Edit::new(
-                            ByteIdx(line_b + sb),
-                            ByteIdx(line_b + eb),
-                            toggled,
-                        ));
-                    }
-                }
-                if !edits.is_empty() {
-                    let cs = ChangeSet::from_edits(edits, rope)?;
-                    let tx = Transaction::new(cs, Some(cur), Some(cur), None, TxOrigin::User);
-                    editor.commit_active(tx)?;
-                }
-                let lg = LineGraphemes::for_line(editor.active_buffer(), geom.min_row);
-                let g = lg.display_col_to_grapheme(geom.min_dcol, tabstop);
-                set_cursor_row_char_col(editor, geom.min_row, lg.grapheme_to_char_col(g, false));
-                return Ok(());
-            }
-            let range = visual_linear_range(editor.active_buffer(), vkind, vis.anchor, cur);
-            let buf = editor.active_buffer();
-            let rope = buf.rope();
-            let s_char = range.start.0.min(rope.len_chars());
-            let e_char = range.end.0.min(rope.len_chars());
-            if s_char < e_char {
-                let sb = rope.char_to_byte(s_char);
-                let eb = rope.char_to_byte(e_char);
-                let orig = rope.slice(s_char..e_char).to_string();
-                let toggled = toggle_case_str(&orig);
-                let cs = ChangeSet::single(Edit::new(ByteIdx(sb), ByteIdx(eb), toggled), rope)?;
-                let tx =
-                    Transaction::new(cs, Some(cur), Some(CharIdx(s_char)), None, TxOrigin::User);
-                editor.commit_active(tx)?;
-                clamp_cursor_to_normal_grapheme(editor);
-            }
-            if !self.replaying_dot {
-                self.last_change = Some(RepeatableEdit::VisualEdit {
-                    kind: vkind,
-                    row_span: range.end_row.saturating_sub(range.start_row),
-                    col_span: range.end.0.saturating_sub(range.start.0),
-                    op: VisualRepeatOp::ToggleCase,
-                });
-            }
-            return Ok(());
+        if self.mode.is_visual() {
+            let op = OperatorKind::Case(CaseChange::Toggle);
+            return self.apply_visual_text_operator(editor, op);
         }
 
         let (row, char_col) = cursor_row_char_col(editor);
@@ -889,7 +778,7 @@ impl ModalEngine {
         let line_start_char = rope.line_to_char(row);
         let (sb, _) = lg.grapheme_byte_range(g);
         let (_, eb) = lg.grapheme_byte_range(g + n - 1);
-        let toggled = toggle_case_str(&lg.line_text[sb..eb]);
+        let toggled = CaseChange::Toggle.apply(&lg.line_text[sb..eb]);
         let end_g = (g + n).min(lg.max_normal_grapheme());
         let new_cursor = CharIdx(line_start_char + lg.grapheme_to_char_col(end_g, false));
         let cs = ChangeSet::single(

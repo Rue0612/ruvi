@@ -9,9 +9,9 @@ use std::os::unix::fs::MetadataExt;
 use std::os::unix::process::ExitStatusExt;
 use std::process::{Child, Command, ExitStatus, Stdio};
 
-use rustix::event::{PollFd, PollFlags, poll};
+use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::io::{Errno, FdFlags, fcntl_setfd};
-use rustix::process::{Pid, PidfdFlags, Signal, kill_process, pidfd_open, pidfd_send_signal};
+use rustix::process::{Pid, PidfdFlags, Signal, pidfd_open, pidfd_send_signal};
 use ruvi_core::sandbox::{
     BWRAP_BLOCK_FD, BWRAP_INFO_FD, ChildSandbox, ServiceBubblewrap, Trampoline, one_start_at_a_time,
 };
@@ -22,6 +22,8 @@ use super::handover::{Report, hand_over};
 const MAX_INFO_LEN: u64 = 4096;
 /// Its field with the process number.
 const INFO_CHILD_PID: &str = "child-pid";
+/// Its field with the inode of that process's PID namespace.
+const INFO_PID_NAMESPACE: &str = "pid-namespace";
 /// What a shell adds to the signal that ended a program.
 const SIGNAL_CODE_BASE: i32 = 128;
 
@@ -35,7 +37,8 @@ pub struct Running {
     child: Child,
     outside: OwnedFd,
     /// The first process inside: when it ends, the kernel ends all others
-    /// first. `None` when bubblewrap failed before there was one.
+    /// first. `None` when there never was one, or it ended before Ruvi could
+    /// watch it. Nothing runs inside then, now or later.
     first: Option<First>,
 }
 
@@ -62,6 +65,38 @@ pub fn namespace_of(pid: u32) -> io::Result<Namespace> {
 struct First {
     process: OwnedFd,
     namespace: Namespace,
+}
+
+/// What bubblewrap tells about its first process.
+#[derive(Clone, Copy, Debug)]
+struct Told {
+    pid: u32,
+    /// The inode of its PID namespace, which nothing outside it has.
+    namespace: u64,
+}
+
+impl First {
+    /// The process that bubblewrap `told`. `None` when it is gone: bubblewrap
+    /// tells it before it makes the mounts, and that can fail.
+    fn of(told: Told) -> io::Result<Option<Self>> {
+        match pidfd(told.pid) {
+            Ok(process) => Self::watched(process, told),
+            Err(error) if error.raw_os_error() == Some(Errno::SRCH.raw_os_error()) => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+
+    /// The same, for the `process` that had the number when it was opened.
+    fn watched(process: OwnedFd, told: Told) -> io::Result<Option<Self>> {
+        let namespace = namespace_of(told.pid);
+        // Only now: until it ends, the number is its own.
+        if has_ended(&process)? {
+            return Ok(None);
+        }
+        let namespace = namespace?;
+        let is_told = namespace.inode == told.namespace;
+        Ok(is_told.then_some(Self { process, namespace }))
+    }
 }
 
 /// Starts `command`, which inherits `files` beside its standard ones. While
@@ -143,15 +178,10 @@ impl Running {
 
     /// Finds the processes of bubblewrap, and lets the program start.
     fn watch(child: Child, info: io::PipeReader, go: io::PipeWriter) -> io::Result<Self> {
-        // Nothing runs inside yet, so these can't be about another process
-        // that got the same number.
         let told = first_process(info);
         let opened = pidfd(child.id()).and_then(|outside| {
             let first = match &told {
-                Ok(Some(pid)) => Some(First {
-                    process: pidfd(*pid)?,
-                    namespace: namespace_of(*pid)?,
-                }),
+                Ok(Some(told)) => First::of(*told)?,
                 Ok(None) => None,
                 Err(error) => return Err(io::Error::new(error.kind(), error.to_string())),
             };
@@ -172,7 +202,7 @@ impl Running {
         })
     }
 
-    /// Where its programs run. `None` when there never was one.
+    /// Where its programs run. `None` when nothing runs there.
     #[must_use]
     pub fn namespace(&self) -> Option<Namespace> {
         self.first.as_ref().map(|first| first.namespace)
@@ -223,17 +253,17 @@ fn kill_inside(process: &OwnedFd) -> io::Result<()> {
 
 /// Ends a sandbox that can't be watched. What is inside starts once `go`
 /// closes, also without bubblewrap around it, so it ends first.
-fn give_up(mut child: Child, inside: &io::Result<Option<u32>>, go: io::PipeWriter) {
-    let known = match inside {
-        Ok(Some(pid)) => {
-            let pid = i32::try_from(*pid).ok().and_then(Pid::from_raw);
-            // It waits for `go`, so the number is still its own.
-            pid.is_some_and(|pid| kill_process(pid, Signal::KILL).is_ok())
-        }
+fn give_up(mut child: Child, told: &io::Result<Option<Told>>, go: io::PipeWriter) {
+    let is_over = match told {
+        Ok(Some(told)) => match First::of(*told) {
+            Ok(Some(first)) => kill_inside(&first.process).is_ok(),
+            Ok(None) => true,
+            Err(_) => false,
+        },
         Ok(None) => true,
         Err(_) => false,
     };
-    if !known {
+    if !is_over {
         // It waits for ever and does nothing.
         std::mem::forget(go);
     }
@@ -247,6 +277,11 @@ fn exit_code(status: ExitStatus) -> i32 {
     status.code().or(signal).unwrap_or(SIGNAL_CODE_BASE)
 }
 
+fn has_ended(process: &OwnedFd) -> io::Result<bool> {
+    let now = Timespec::default();
+    Ok(poll(&mut [PollFd::new(process, PollFlags::IN)], Some(&now))? > 0)
+}
+
 /// Blocks until something happens on one of `watched`.
 fn wait_for(watched: &mut [PollFd<'_>]) -> io::Result<()> {
     loop {
@@ -258,7 +293,7 @@ fn wait_for(watched: &mut [PollFd<'_>]) -> io::Result<()> {
 }
 
 /// The first process inside, as bubblewrap tells it.
-fn first_process(info: io::PipeReader) -> io::Result<Option<u32>> {
+fn first_process(info: io::PipeReader) -> io::Result<Option<Told>> {
     let mut text = String::new();
     File::from(OwnedFd::from(info))
         .take(MAX_INFO_LEN)
@@ -269,7 +304,9 @@ fn first_process(info: io::PipeReader) -> io::Result<Option<u32>> {
     let info: serde_json::Value = serde_json::from_str(&text)?;
     let pid = info[INFO_CHILD_PID].as_u64();
     let pid = pid.and_then(|pid| u32::try_from(pid).ok());
-    Ok(Some(pid.ok_or(io::ErrorKind::InvalidData)?))
+    let told = pid.zip(info[INFO_PID_NAMESPACE].as_u64());
+    let (pid, namespace) = told.ok_or(io::ErrorKind::InvalidData)?;
+    Ok(Some(Told { pid, namespace }))
 }
 
 fn pidfd(pid: u32) -> io::Result<OwnedFd> {
@@ -303,6 +340,20 @@ mod tests {
         Command::new("/bin/sleep").arg("30").spawn().unwrap()
     }
 
+    fn told(pid: u32) -> Told {
+        let namespace = namespace_of(pid).unwrap().inode;
+        Told { pid, namespace }
+    }
+
+    /// `told` in the words of bubblewrap.
+    fn info(told: Told) -> io::PipeReader {
+        let (info, mut says) = io::pipe().unwrap();
+        let Told { pid, namespace } = told;
+        let fields = format!("\"child-pid\": {pid}, \"pid-namespace\": {namespace}");
+        write!(says, "{{{fields}}}").unwrap();
+        info
+    }
+
     /// Why: what waits inside starts when the gate closes, and bubblewrap may
     /// not have tied it to itself yet.
     #[test]
@@ -323,9 +374,64 @@ mod tests {
 
         // It did, and the rest failed.
         let (mut inside, go) = waiting(&file);
-        give_up(sleeping(), &Ok(Some(inside.id())), go);
+        give_up(sleeping(), &Ok(Some(told(inside.id()))), go);
         assert_eq!(inside.wait().unwrap().signal(), Some(9));
         assert!(!file.exists());
+    }
+
+    /// Why: bubblewrap says which process is the first inside before it makes
+    /// the mounts, so one that can't be made ends that process early. That is
+    /// a program that never ran, not one that Ruvi refused.
+    #[test]
+    fn a_sandbox_that_ends_before_it_is_watched_is_a_failed_one() {
+        let mut inside = sleeping();
+        let told = told(inside.id());
+        let ends = || {
+            let bubblewrap = Command::new("/bin/false").spawn().unwrap();
+            let go = io::pipe().unwrap().1;
+            let running = Running::watch(bubblewrap, info(told), go).unwrap();
+            assert_eq!(running.namespace(), None);
+            assert_eq!(running.finish(false).unwrap().code(), Some(1));
+        };
+
+        // It ended, and bubblewrap hasn't asked how yet.
+        let process = pidfd(told.pid).unwrap();
+        inside.kill().unwrap();
+        wait_for(&mut [PollFd::new(&process, PollFlags::IN)]).unwrap();
+        ends();
+
+        // Nothing is left of it, since a moment ago or for longer.
+        inside.wait().unwrap();
+        assert!(First::watched(process, told).unwrap().is_none());
+        ends();
+    }
+
+    /// Why: only a process of the sandbox may be watched or ended with it.
+    #[test]
+    fn a_process_of_another_namespace_is_left_alone() {
+        let mut other = sleeping();
+        let mut told = told(other.id());
+        told.namespace += 1;
+        let go = || io::pipe().unwrap().1;
+
+        let running = Running::watch(sleeping(), info(told), go()).unwrap();
+        assert_eq!(running.namespace(), None);
+        running.finish(true).unwrap();
+        give_up(sleeping(), &Ok(Some(told)), go());
+
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(other.try_wait().unwrap().is_none());
+        other.kill().unwrap();
+        other.wait().unwrap();
+    }
+
+    /// Why: without the namespace, nothing says whose number it is.
+    #[test]
+    fn a_first_process_without_a_namespace_is_an_error() {
+        let (info, mut says) = io::pipe().unwrap();
+        says.write_all(b"{\"child-pid\": 1}").unwrap();
+        drop(says);
+        assert!(first_process(info).is_err());
     }
 
     /// Why: somebody can kill bubblewrap alone, and Ruvi would wait for ever.

@@ -212,9 +212,9 @@ pub fn enable_unsandboxed_home(path: &Path, unsandboxed: Unsandboxed) -> io::Res
 pub fn write_on_first_start(paths: &super::XdgPaths) {
     let path = paths.config_file();
     match write_if_missing(&path) {
-        Ok(true) => tracing::info!(path = %path.display(), "wrote the shipped config.toml"),
+        Ok(true) => log::info!("wrote the shipped {}", path.display()),
         Ok(false) => {}
-        Err(err) => tracing::warn!(path = %path.display(), "cannot write config.toml: {err}"),
+        Err(err) => log::warn!("cannot write {}: {err}", path.display()),
     }
 }
 

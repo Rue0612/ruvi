@@ -96,7 +96,8 @@ pub struct Session {
     /// The JSON-RPC connection to the plugin.
     pub conn: Arc<Connection>,
     child: Child,
-    /// Editor events the plugin asked for in `initialize`.
+    /// Editor events the plugin asked for, in `initialize` or, later, with
+    /// `editor/subscribe`.
     pub subscribed: BTreeSet<String>,
     /// What the user should know about the sandbox (none, or weaker than
     /// asked), when the kernel could not enforce all of it.
@@ -303,7 +304,7 @@ impl Session {
             tokio::spawn(async move {
                 let mut lines = stderr.lines();
                 while let Ok(Some(line)) = lines.next_line().await {
-                    tracing::info!(target: "ruvi::plugin", "{name}: {line}");
+                    log::info!(target: "ruvi::plugin", "{name}: {line}");
                 }
             });
         }
@@ -339,9 +340,12 @@ impl Session {
         let mut subscribed = BTreeSet::new();
         for event in result.subscribe {
             if !EVENT_NAMES.contains(&event.as_str()) {
-                tracing::warn!(plugin = %launch.name, %event, "unknown event in `subscribe`");
+                log::warn!("{}: unknown event `{event}` in `subscribe`", launch.name);
             } else if !may_subscribe {
-                tracing::warn!(plugin = %launch.name, %event, "`subscribe` needs editor-read");
+                log::warn!(
+                    "{}: `subscribe` to `{event}` needs editor-read",
+                    launch.name
+                );
             } else {
                 subscribed.insert(event);
             }
@@ -362,14 +366,14 @@ impl Session {
         let polite =
             tokio::time::timeout(timeout, self.conn.request(methods::SHUTDOWN, None)).await;
         if !matches!(polite, Ok(Ok(_))) {
-            tracing::debug!(target: "ruvi::plugin", "shutdown not acknowledged");
+            log::debug!(target: "ruvi::plugin", "shutdown not acknowledged");
         }
         let _ = self.conn.notify(methods::EXIT, None);
         if tokio::time::timeout(timeout, self.child.wait())
             .await
             .is_err()
         {
-            tracing::warn!(target: "ruvi::plugin", "plugin did not exit, killing it");
+            log::warn!(target: "ruvi::plugin", "plugin did not exit, killing it");
             let _ = self.child.kill().await;
         }
     }

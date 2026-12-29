@@ -40,6 +40,9 @@ impl World {
 
 #[test]
 fn the_rules_are_the_ones_git_uses() {
+    if !available(&[Need::RootOwner]) {
+        return;
+    }
     let world = World::new("");
     assert_eq!(world.rules().unwrap(), "", "there are none");
     world.write(DEFAULT, "default\n");
@@ -75,6 +78,9 @@ fn the_rules_are_the_ones_git_uses() {
 /// user, and Ruvi would copy it into the sandbox.
 #[test]
 fn the_project_does_not_choose_the_file() {
+    if !available(&[Need::RootOwner]) {
+        return;
+    }
     let world = World::new("");
     world.write("home/key", "secret");
     let key = world.at("home/key");
@@ -100,6 +106,9 @@ fn the_project_does_not_choose_the_file() {
 /// to a private file where the user keeps the rules.
 #[test]
 fn a_link_of_a_plugin_leads_nowhere() {
+    if !available(&[Need::RootOwner]) {
+        return;
+    }
     let world = World::new("");
     world.write("home/key", "secret");
     for folder in ["work/repo", "data/plugin-data/demo"] {
@@ -123,9 +132,12 @@ fn a_link_of_a_plugin_leads_nowhere() {
 /// Why: without the rules, a service would copy private files and say nothing.
 #[test]
 fn rules_that_cannot_be_read_stop_the_start() {
+    if !available(&[Need::RootOwner]) {
+        return;
+    }
     let world = World::new("");
     world.write("home/large", &"x".repeat(1024 * 1024 + 1));
-    for (file, says) in [("~/large", "larger than 1 MiB"), ("~/", "not a file")] {
+    for (file, says) in [("~/large", "larger than 1024 KiB"), ("~/", "not a file")] {
         world.choose(file);
         let refused = world.rules().unwrap_err();
         assert!(refused.contains(says), "{refused}");
@@ -140,6 +152,9 @@ fn rules_that_cannot_be_read_stop_the_start() {
 /// starts after it, for ever.
 #[test]
 fn a_project_that_holds_git_does_not_hold_the_start() {
+    if !available(&[Need::RootOwner]) {
+        return;
+    }
     let world = World::new("");
     // It is Git's own answer, which nobody else writes.
     let endless = "[include]\n\tpath = /proc/self/fd/1\n";
@@ -174,6 +189,9 @@ fn a_repository_that_git_refuses_does_not_hide_rules() {
     const GOOD: &str = "[core]\n\trepositoryformatversion = 0\n";
     const UNKNOWN: &str =
         "[core]\n\trepositoryformatversion = 1\n[extensions]\n\tnobodyKnows = 1\n";
+    if !available(&[Need::RootOwner]) {
+        return;
+    }
     // Where the data is, and what makes it the project's. Ruvi knows only the
     // first one.
     let nothing = |_: &World| {};
@@ -204,6 +222,9 @@ fn a_repository_that_git_refuses_does_not_hide_rules() {
 /// Why: Git would find the repository around it, with other rules.
 #[test]
 fn a_broken_repository_is_not_the_one_around_it() {
+    if !available(&[Need::RootOwner]) {
+        return;
+    }
     let world = World::new("");
     make_repository(&world.at("work/.git"));
     std::fs::remove_dir_all(world.at("work/repo/.git/refs")).unwrap();
@@ -215,6 +236,9 @@ fn a_broken_repository_is_not_the_one_around_it() {
 /// through a link of theirs.
 #[test]
 fn rules_for_a_folder_behind_a_link_count() {
+    if !available(&[Need::RootOwner]) {
+        return;
+    }
     let world = World::new("");
     symlink(world.at("work"), world.at("home/w")).unwrap();
     world.choose_for("~/w");

@@ -1,7 +1,7 @@
 //! Carrying out what the modal engine and the built-in features ask for:
 //! actions, help topics, host requests and plugin events.
 
-use super::pending_save::Step;
+use super::pending_save::{Step, run_action, run_queued};
 use super::read_only_view::{open_help_topic, open_messages};
 use super::services::finish_open_file;
 use crate::*;
@@ -12,14 +12,17 @@ pub(crate) fn execute_actions(
     modal: &mut ModalEngine,
     config: &RuviConfig,
     grid: &mut CellGrid,
-    frontend: &mut CrosstermFrontend,
+    frontend: &mut TerminalFrontend,
     services: &mut RuntimeServices,
 ) -> Result<Option<i32>, UiError> {
     for action in actions {
-        let frontend = Some(&mut *frontend);
-        match super::pending_save::run_action(
-            action, editor, modal, config, grid, frontend, services,
-        )? {
+        let front = Some(&mut *frontend);
+        let mut step = run_action(action, editor, modal, config, grid, front, services)?;
+        if step == Step::Next {
+            let front = Some(&mut *frontend);
+            step = run_queued(editor, modal, config, grid, front, services)?.unwrap_or(step);
+        }
+        match step {
             Step::Next => {}
             Step::Stop => break,
             Step::Exit(code) => return Ok(Some(code)),
@@ -35,7 +38,7 @@ pub(crate) fn execute_single_action(
     modal: &mut ModalEngine,
     config: &RuviConfig,
     grid: &mut CellGrid,
-    frontend: Option<&mut CrosstermFrontend>,
+    frontend: Option<&mut TerminalFrontend>,
     services: &mut RuntimeServices,
 ) -> Result<Option<i32>, UiError> {
     let could_save = matches!(
@@ -159,6 +162,21 @@ pub(crate) fn execute_single_action(
                     }
                 }
                 DispatchOutcome::Custom(cmd_id)
+                    if cmd_id.as_str() == lsp::hints::TOGGLE_COMMAND =>
+                {
+                    let message = if services.lsp.is_none() {
+                        "Language servers are turned off (lsp = false)"
+                    } else if editor.toggle_inlay_hints() {
+                        "Inlay hints on"
+                    } else {
+                        "Inlay hints off"
+                    };
+                    modal.set_status_message(Some(message.to_owned()));
+                    if let Some(lsp) = services.lsp.as_mut() {
+                        lsp.sync(editor, false);
+                    }
+                }
+                DispatchOutcome::Custom(cmd_id)
                     if cmd_id.as_str() == lsp::format::FORMAT_COMMAND =>
                 {
                     let message = match services.lsp.as_mut() {
@@ -228,6 +246,20 @@ pub(crate) fn execute_single_action(
                     }
                 }
                 DispatchOutcome::Custom(cmd_id)
+                    if super::git_changes::is_command(cmd_id.as_str()) =>
+                {
+                    super::git_changes::run_command(
+                        cmd_id.as_str(),
+                        config.git_signs.enabled,
+                        editor,
+                        modal,
+                        &services.git_signs,
+                    );
+                }
+                DispatchOutcome::Custom(cmd_id) if debugger::is_command(cmd_id.as_str()) => {
+                    debugger::run_command(cmd_id.as_str(), editor, modal, &mut services.plugins);
+                }
+                DispatchOutcome::Custom(cmd_id)
                     if super::search_lists::is_command(cmd_id.as_str()) =>
                 {
                     let id = cmd_id.as_str();
@@ -255,6 +287,7 @@ pub(crate) fn execute_single_action(
                 DispatchOutcome::Continue
                 | DispatchOutcome::ToggleWrap(_)
                 | DispatchOutcome::FocusWindow(_) => {
+                    super::side_panel::enter(editor, services);
                     if viewports_need_sync(editor, grid.width(), grid.height()) {
                         sync_viewport(editor, grid.width(), grid.height());
                     }
@@ -263,7 +296,7 @@ pub(crate) fn execute_single_action(
         }
         Err(err) => {
             // ModalEngine records the error message on its status_message field.
-            tracing::debug!(error = %err, "action returned modal error");
+            log::debug!("action returned modal error: {err}");
         }
     }
     Ok(None)
@@ -329,6 +362,15 @@ pub(crate) fn apply_host_requests(
                 );
                 // A path yanked by a plugin is not a `TextYankPost`.
                 let _ = editor.take_yank_event();
+            }
+            HostRequest::SetBreakpoint {
+                buffer,
+                row,
+                breakpoint,
+            } => editor.set_breakpoint(buffer, row, Some(breakpoint)),
+            HostRequest::Copy(text) => {
+                let done = services.copier.copy(text);
+                modal.set_status_message(Some(done));
             }
             HostRequest::Message(msg) => modal.set_status_message(Some(msg)),
             chosen @ (HostRequest::Help(_) | HostRequest::CommandLine(_) | HostRequest::Run(_)) => {
@@ -422,7 +464,7 @@ pub(crate) fn flush_plugin_events(
             apply_host_requests(requests, editor, modal, config, grid, services);
         }
     }
-    tracing::warn!("plugin events kept cascading; dropping the rest");
+    log::warn!("plugin events kept cascading; dropping the rest");
     services.plugin_events.clear();
     had_events
 }
