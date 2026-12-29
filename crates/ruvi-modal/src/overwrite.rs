@@ -10,6 +10,7 @@ use ruvi_core::disk_stamp::DiskStamp;
 use ruvi_core::editor::{BufferId, EditorState};
 use ruvi_core::io::IoError;
 
+use crate::ex::Typed;
 use crate::{DispatchOutcome, ExCommand, ModalEngine, ModalError};
 
 /// The user's answer about a file that changed on disk.
@@ -175,7 +176,7 @@ impl ModalEngine {
 
     /// Goes on with `rest` once the question about writing `command` is
     /// answered.
-    pub(crate) fn retry_with_rest(&mut self, command: &ExCommand, rest: &str) {
+    pub(crate) fn retry_with_rest(&mut self, command: &ExCommand, rest: &str, typed: Typed) {
         if let Some(question) = &mut self.overwrite.question
             && let Retry::Command(retried) = &mut question.retry
             && retried == command
@@ -184,6 +185,7 @@ impl ModalEngine {
             *retried = ExCommand::Sequence {
                 first: Box::new(command.clone()),
                 rest: rest.to_owned(),
+                typed,
             };
         }
     }

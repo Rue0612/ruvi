@@ -179,13 +179,20 @@ const fn dialog_kind(kind: ConfirmKind) -> DialogKind {
 /// The title as the dialog shows it. A start that reads as Ruvi's own words
 /// for who asks (`Plugin <name>:`) is left out: only [`asker`] says that.
 fn clean_title(raw_title: &str) -> String {
+    let title = without_asker(raw_title);
+    if draws_nothing(raw_title) || title.is_empty() {
+        return DEFAULT_CONFIRM_TITLE.to_owned();
+    }
+    title
+}
+
+/// `raw_title` as Ruvi shows it, without a start that reads as its own words
+/// for who asks.
+pub(in crate::external_plugins) fn without_asker(raw_title: &str) -> String {
     let clean = sanitize_line(raw_title);
     let mut title = clean.trim();
     while let Some(rest) = after_asker(title) {
         title = rest;
-    }
-    if draws_nothing(raw_title) || title.is_empty() {
-        return DEFAULT_CONFIRM_TITLE.to_owned();
     }
     title.to_owned()
 }

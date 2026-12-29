@@ -95,6 +95,9 @@ fn file_tree_keeps_scrolloff_rows_below_the_selection() {
         false,
         std::sync::Arc::new(|| {}),
         std::sync::Arc::new(|_: &std::path::Path, _| Vec::new()),
+        Box::new(crate::features::file_preview::FilePreview::new(
+            std::sync::Arc::new(|| {}),
+        )),
     ));
     let cmd = |name: &str| CommandId::new(name);
     host.dispatch_command(&cmd("file_tree.toggle"), &editor, &registry, TERM);

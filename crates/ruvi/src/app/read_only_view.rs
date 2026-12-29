@@ -9,6 +9,8 @@ pub(crate) const MESSAGES_FILETYPE: &str = "messages";
 pub(crate) const LSP_INFO_FILETYPE: &str = "lspinfo";
 /// Filetype of the `:plugins` view; reopening `:plugins` reuses its window.
 pub(crate) const PLUGINS_FILETYPE: &str = "plugins";
+/// Filetype of what `:!` printed; the next one reuses its window.
+pub(crate) const PROGRAM_FILETYPE: &str = "program";
 
 /// Shows `text` in a reusable read-only `filetype` split window and syncs the
 /// viewport. `name` stands where a file name goes (the tab, the statusline).

@@ -1,6 +1,8 @@
 //! Drawing of the bars around the windows: dividers, the tabline, the
 //! statuslines, and the message line.
 
+use std::path::Path;
+
 use super::*;
 use ruvi_core::file_lines::line_count;
 
@@ -120,6 +122,7 @@ pub(super) fn render_statusline(
             pane,
             &snapshot.mode,
             snapshot.macro_recording,
+            snapshot.statusline.cwd.as_deref(),
             grid,
             row,
             col_start,
@@ -138,6 +141,7 @@ fn render_pane_statusline(
     pane: &PaneView<'_>,
     mode: &str,
     macro_recording: Option<char>,
+    cwd: Option<&Path>,
     grid: &mut CellGrid,
     row: u16,
     col_start: u16,
@@ -226,7 +230,10 @@ fn render_pane_statusline(
         }
     }
 
-    let raw_name = pane.file_name.unwrap_or("[No Name]");
+    let raw_name = pane.file_name.map_or("[No Name]", |name| {
+        cwd.and_then(|cwd| Path::new(name).strip_prefix(cwd).ok()?.to_str())
+            .unwrap_or(name)
+    });
     let clean_name = sanitize_text(raw_name);
     col = write_span(grid, row, col, left_limit, " ", fg, bg, CellModifiers::NONE);
     col = write_span(
@@ -308,7 +315,7 @@ pub(super) fn render_modern_statusline(
         return;
     }
     let full_path = pane.file_name.map(|name| {
-        let path = std::path::Path::new(name);
+        let path = Path::new(name);
         match settings.cwd.as_deref() {
             Some(cwd) if path.is_relative() && !pane.view => cwd.join(path),
             _ => path.to_path_buf(),

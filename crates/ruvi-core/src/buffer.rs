@@ -512,10 +512,11 @@ impl Buffer {
         self.path.as_ref()
     }
 
-    /// Sets the bound file path.
+    /// Sets the bound file path. It is kept whole, so that it names the same
+    /// file after `:cd`.
     pub fn set_path(&mut self, path: Option<PathBuf>) {
         let led = path.as_deref().map(real_path_and_link);
-        self.path = path;
+        self.path = path.map(|path| std::path::absolute(&path).unwrap_or(path));
         self.real_path = None;
         self.named_by_link = false;
         if let Some((real, link)) = led {

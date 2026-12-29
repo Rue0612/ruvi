@@ -81,7 +81,7 @@ Every key, with its type, default and use. Keys in a `[table]` are written `tabl
 - `which_key_position` — `"bottom"` or `"corner"`, `"bottom"`. Where the key hints panel sits
 - `which_key_rows` — Number, `0`. Rows of keys in the panel; `0` is 4 at the bottom and 12 in the corner
 - `file_tree` — Bool, `true`. The `\` file tree
-- `file_tree_layout` — Text, `"float"`. `"float"` is a box over the editor, `"sidebar"` a column at the left (`:help file_tree`)
+- `file_tree_layout` — Text, `"float"`. `"float"` is a box over the editor, `"preview"` a wider box with the selected file's text beside the list, `"sidebar"` a column at the left (`:help file_tree`)
 - `file_tree_width` — Number, `35`. Columns of the sidebar; at least 16, at most half the screen
 - `picker_layout` — String, `"palette"`. Where a search shows the text of the selected file: `"palette"` nowhere, `"side"` at the right, or `"stacked"` under the list (`:help search-preview`)
 
@@ -138,7 +138,7 @@ How Ruvi runs plugins (`:help plugin-api`). Times are in milliseconds, view size
 - `plugin_host.long_request_timeout_ms` — Integer, `600000`. The same for `ui/confirm`, `browser/open` and `packages/run`, which wait for you
 - `plugin_host.max_message_len` — Integer, `8388608`. Largest message in bytes; a bigger one ends the connection
 - `plugin_host.view_float_width` — Integer, `60`. Width of a float that doesn't set its own
-- `plugin_host.view_float_height` — Integer, `70`. Its height
+- `plugin_host.view_float_height` — Integer, `70`. The most it takes in height; a float is only as tall as its lines need
 - `plugin_host.view_panel_width` — Integer, `40`. Width of a right panel
 - `plugin_host.view_panel_height` — Integer, `40`. Height of a bottom panel
 

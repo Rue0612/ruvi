@@ -22,7 +22,7 @@ mod editing_kit;
 mod edits;
 pub mod ex;
 mod ex_exec;
-mod ex_run;
+pub mod ex_run;
 pub mod grammar;
 mod hint_tables;
 pub mod hints;

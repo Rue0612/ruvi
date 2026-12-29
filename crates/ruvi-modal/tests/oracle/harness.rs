@@ -1,9 +1,11 @@
 use std::fs;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use ruvi_core::editor::{BufferId, EditorState};
+use ruvi_modal::ex_run::{ProgramEnd, ProgramOutput, ProgramRunner};
 use ruvi_modal::{DispatchOutcome, KeySequence, ModalEngine, ModalError, ScopeContext};
 
 /// RAII temporary directory isolated from the repository root.
@@ -107,6 +109,7 @@ pub fn run_ruvi_prepared(
 ) {
     let mut results = files_with_lines(initial_text).into_iter().map(|file| {
         let mut engine = ModalEngine::new();
+        engine.set_program_runner(Box::new(Sh));
         let mut editor = EditorState::new();
         editor.open_text(&file, None);
         prepare(&mut engine, &mut editor);
@@ -144,6 +147,29 @@ pub fn run_ruvi_prepared(
 /// isolated in a temporary directory so no `nvim.log` or state ever touches the repo.
 pub fn run_nvim(initial_text: &str, keys: &str) -> EditorOutcomeSnapshot {
     run_nvim_with_folds(initial_text, &[], keys)
+}
+
+/// Runs programs as the Neovim of the oracle does, with `sh`.
+struct Sh;
+
+impl ProgramRunner for Sh {
+    fn run(&self, command: &str, input: Option<String>) -> Result<ProgramOutput, String> {
+        let mut child = Command::new("sh")
+            .args(["-c", command])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .map_err(|err| err.to_string())?;
+        // A program such as `true` ends without reading.
+        let mut stdin = child.stdin.take().expect("piped");
+        let _ = stdin.write_all(input.unwrap_or_default().as_bytes());
+        drop(stdin);
+        let output = child.wait_with_output().map_err(|err| err.to_string())?;
+        Ok(ProgramOutput {
+            printed: output.stdout,
+            ended: ProgramEnd::Code(output.status.code().unwrap_or(-1)),
+        })
+    }
 }
 
 /// Like [`run_nvim`], with closed manual folds `(start_row, end_row)` (0-based)
@@ -219,6 +245,7 @@ out_f:close()
         .arg("qa!")
         .current_dir(dir.path())
         .env("NVIM_LOG_FILE", &log_path)
+        .env("SHELL", "/bin/sh")
         .env("XDG_STATE_HOME", dir.path())
         .env("XDG_DATA_HOME", dir.path())
         .env("XDG_CONFIG_HOME", dir.path())

@@ -1,5 +1,6 @@
 //! Terminal-agnostic UI primitives, cell grid, sanitizer, and viewport renderer.
 
+mod beside;
 mod block;
 mod cell_modifiers;
 pub mod chat;
@@ -23,6 +24,7 @@ mod shown_text;
 mod statusline;
 mod tabline;
 
+pub use beside::{Beside, beside_area, split_beside};
 pub use block::{Block, KeyHint, draw_block, put_keys, select_block_row};
 pub use context_menu::{MenuArea, context_menu_area, context_menu_item_at, draw_context_menu};
 pub use dialog::{dialog_hit_test, dialog_window, render_dialog};
@@ -46,8 +48,5 @@ pub use render::{
     gutter_width, render_snapshot_to_grid, render_snapshot_with_panel, viewport_text_size,
 };
 pub use sanitize::{is_unsafe_control, sanitize_char, sanitize_grapheme, sanitize_text};
-pub use selection::{
-    SELECTION_GLYPH, SELECTION_MARKER, SELECTION_MARKER_WIDTH, SELECTION_PADDING,
-    draw_selection_marker,
-};
+pub use selection::SELECTION_GLYPH;
 pub use tabline::{tabline_hit_test, tabline_tab_close_hit};
