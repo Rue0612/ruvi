@@ -11,6 +11,7 @@ A page doesn't repeat what [`docs/decisions/`](../decisions/README.md) and `:hel
 | Diagnostics, documentation, signature and completion | [diagnostics.md](diagnostics.md) |
 | Key hints | [key-hints.md](key-hints.md) |
 | Packages (`:packages`) | [packages.md](packages.md) |
+| Board: a map of cards in columns | [board.md](board.md) |
 | Search | [pickers.md](pickers.md) |
 
 ## What a page holds
