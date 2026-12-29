@@ -18,6 +18,7 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
+use std::time::{Duration, Instant};
 
 use ruvi_core::editor::{BufferId, EditorState};
 use ruvi_core::overlays::DialogSnapshot;
@@ -185,7 +186,7 @@ impl LspSync {
                 }
             }
         }
-        changed |= self.request_inlay_hints(editor, typing);
+        changed |= self.request_inlay_hints(editor, typing, Instant::now());
         if !typing {
             for update in std::mem::take(&mut self.pending_diagnostics) {
                 diagnostics::apply(editor, &update);
@@ -193,6 +194,13 @@ impl LspSync {
         }
         editor.rebase_diagnostics();
         changed
+    }
+
+    /// Time until the next debounced scroll or coalesced progress inlay hint
+    /// refresh is due, or `None` when none is scheduled.
+    #[must_use]
+    pub fn next_hint_wait(&self, typing: bool, now: Instant) -> Option<Duration> {
+        self.hints.next_wait(typing, now)
     }
 
     /// A server was installed, updated, removed or rolled back: reads the
