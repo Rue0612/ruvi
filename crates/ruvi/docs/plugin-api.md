@@ -269,7 +269,7 @@ On Linux, plugins run under [Landlock](https://docs.kernel.org/userspace-api/lan
 | TCP | blocked | only to `sites` (`:help plugin-sites`) |
 | UDP and DNS | blocked (bubblewrap) | |
 | Signals to other processes | blocked | |
-| `io_uring`, kernel keyrings, `perf_event_open`, `userfaultfd`, `bpf`, mounts, user namespaces, kernel TLS, and sockets other than Unix, IP and netlink | blocked | |
+| `io_uring`, kernel keyrings, `perf_event_open`, `userfaultfd`, `bpf`, mounts, user namespaces, kernel TLS, another line discipline for a terminal (`TIOCSETD`), and sockets other than Unix, IP and netlink | blocked | |
 
 It can never gain privileges, read other processes' environment or write core dumps. With bubblewrap it can't see them at all, and it dies with Ruvi. Programs that need a blocked kernel feature don't work in a plugin: `perf`, 32-bit programs, and those with their own sandbox (another `bwrap`, Chromium).
 
@@ -328,6 +328,7 @@ One connection is one sandbox. The first line is the request, and the answers ar
 - `sockets` — Folders where it may create Unix sockets
 - `mounts` — `{ "source", "dest", "write" }` shows something at another path. Without `source`, `dest` is an empty folder, which hides everything there, other mounts too; `/dev/null` covers a file. List `dest` in `read`, `write` or `execute` too, or it can be seen but not used
 - `loopback` — `true` lets it use TCP with itself. It never reaches anything else
+- `terminals` — `true` lets it open terminals (`/dev/ptmx`), to run a program that needs one and read its screen. They are the sandbox's own: it never sees yours, and they end with it
 - `limits` — `cpuSeconds`, `fileBytes`, `openFiles`, `addressSpaceBytes`
 - `stdin`, `stdout`, `stderr` — `true` for each one sent beside the line, in this order, as `SCM_RIGHTS`: only pipes and plain files. The others are `/dev/null`
 

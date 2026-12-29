@@ -13,6 +13,8 @@ pub(crate) mod open_files;
 mod seccomp;
 #[cfg(target_os = "linux")]
 mod site_bridge;
+#[cfg(target_os = "linux")]
+mod terminals;
 
 use std::ffi::OsString;
 use std::path::Path;
@@ -168,6 +170,9 @@ mod backend {
             for path in paths {
                 created = allow(created, policy, path, access)?;
             }
+        }
+        if policy.child.as_ref().is_some_and(|child| child.terminals) {
+            created = super::terminals::allow(created)?;
         }
         for path in policy.places.keys() {
             match PathFd::new(path) {
