@@ -7,8 +7,8 @@ use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
 
+use notify::EventKind;
 use notify::event::{ModifyKind, RenameMode};
-use notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher as _};
 use thiserror::Error;
 
 /// Default debounce window for coalescing filesystem notifications (`250 ms`).
@@ -60,21 +60,22 @@ pub enum WatchEvent {
 }
 
 mod debounce;
+mod dirs;
 mod path;
 mod policy;
 
 pub use debounce::DebounceQueue;
+use dirs::DirWatches;
 pub use path::normalize_watch_path;
 pub use policy::{FileChangeDecision, evaluate_external_change};
 
 /// Ignore-safe, non-recursive filesystem watcher with reference-counted directory
 /// watches, deterministic debouncing, and self-save suppression.
 pub struct FileWatcher {
-    watcher: RecommendedWatcher,
+    dirs: DirWatches,
     raw_rx: Receiver<notify::Result<notify::Event>>,
     debounce: DebounceQueue,
-    dir_refcounts: BTreeMap<PathBuf, usize>,
-    watched_files: BTreeMap<PathBuf, Option<PathBuf>>,
+    watched_files: BTreeMap<PathBuf, PathBuf>,
     watched_git_dirs: BTreeSet<PathBuf>,
     watched_themes_dirs: BTreeSet<PathBuf>,
     watched_config_files: BTreeSet<PathBuf>,
@@ -84,7 +85,7 @@ pub struct FileWatcher {
 impl std::fmt::Debug for FileWatcher {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("FileWatcher")
-            .field("dir_refcounts", &self.dir_refcounts)
+            .field("watched_dirs", &self.dirs.paths().collect::<Vec<_>>())
             .field("watched_files_count", &self.watched_files.len())
             .field("watched_git_dirs", &self.watched_git_dirs)
             .field("watched_themes_dirs", &self.watched_themes_dirs)
@@ -111,10 +112,9 @@ impl FileWatcher {
         })?;
 
         Ok(Self {
-            watcher,
+            dirs: DirWatches::new(watcher),
             raw_rx,
             debounce: DebounceQueue::new(debounce),
-            dir_refcounts: BTreeMap::new(),
             watched_files: BTreeMap::new(),
             watched_git_dirs: BTreeSet::new(),
             watched_themes_dirs: BTreeSet::new(),
@@ -123,37 +123,12 @@ impl FileWatcher {
         })
     }
 
-    fn acquire_dir_watch(&mut self, norm_dir: &Path) -> Result<(), WatcherError> {
-        let count = self.dir_refcounts.get(norm_dir).copied().unwrap_or(0);
-        if count == 0 {
-            self.watcher.watch(norm_dir, RecursiveMode::NonRecursive)?;
-        }
-        self.dir_refcounts.insert(norm_dir.to_path_buf(), count + 1);
-        Ok(())
-    }
-
-    fn release_dir_watch(&mut self, norm_dir: &Path) -> Result<(), WatcherError> {
-        let Some(count) = self.dir_refcounts.get(norm_dir).copied() else {
-            return Ok(());
-        };
-        if count <= 1 {
-            self.dir_refcounts.remove(norm_dir);
-            if let Err(err) = self.watcher.unwatch(norm_dir)
-                && !matches!(err.kind, notify::ErrorKind::WatchNotFound)
-            {
-                return Err(WatcherError::Notify(err));
-            }
-        } else {
-            self.dir_refcounts.insert(norm_dir.to_path_buf(), count - 1);
-        }
-        Ok(())
-    }
-
     /// Registers an open buffer file for ignore-safe parent-directory watching.
     ///
     /// Watches the file's parent directory with [`RecursiveMode::NonRecursive`]
     /// using reference counting so multiple open files in the same directory share
-    /// a single OS watch.
+    /// a single OS watch. A parent that is not there, or is removed or moved away
+    /// later, is watched once it is there again.
     pub fn watch_buffer_file(&mut self, path: &Path) -> Result<(), WatcherError> {
         let norm = normalize_watch_path(path);
         if self.watched_files.contains_key(&norm) {
@@ -166,25 +141,16 @@ impl FileWatcher {
             .ok_or_else(|| WatcherError::MissingParent(norm.clone()))?
             .to_path_buf();
 
-        let watched_parent = if parent.is_dir() {
-            self.acquire_dir_watch(&parent)?;
-            Some(parent)
-        } else {
-            None
-        };
-
-        self.watched_files.insert(norm, watched_parent);
+        self.dirs.acquire(&parent)?;
+        self.watched_files.insert(norm, parent);
         Ok(())
     }
 
     /// Unregisters an open buffer file and decrements its parent directory watch refcount.
     pub fn unwatch_buffer_file(&mut self, path: &Path) -> Result<(), WatcherError> {
         let norm = normalize_watch_path(path);
-        let Some(maybe_parent) = self.watched_files.remove(&norm) else {
-            return Ok(());
-        };
-        if let Some(parent) = maybe_parent {
-            self.release_dir_watch(&parent)?;
+        if let Some(parent) = self.watched_files.remove(&norm) {
+            self.dirs.release(&parent)?;
         }
         Ok(())
     }
@@ -200,7 +166,7 @@ impl FileWatcher {
         if self.watched_git_dirs.contains(&norm) {
             return Ok(());
         }
-        self.acquire_dir_watch(&norm)?;
+        self.dirs.acquire(&norm)?;
         self.watched_git_dirs.insert(norm);
         Ok(())
     }
@@ -216,7 +182,7 @@ impl FileWatcher {
         if self.watched_themes_dirs.contains(&norm) {
             return Ok(());
         }
-        self.acquire_dir_watch(&norm)?;
+        self.dirs.acquire(&norm)?;
         self.watched_themes_dirs.insert(norm);
         Ok(())
     }
@@ -234,7 +200,7 @@ impl FileWatcher {
         if self.watched_config_files.contains(&norm) {
             return Ok(());
         }
-        self.acquire_dir_watch(&parent)?;
+        self.dirs.acquire(&parent)?;
         self.watched_config_files.insert(norm);
         Ok(())
     }
@@ -266,7 +232,7 @@ impl FileWatcher {
     /// Returns the number of OS directory watches currently active (useful for diagnostics/tests).
     #[must_use]
     pub fn active_dir_watch_count(&self) -> usize {
-        self.dir_refcounts.len()
+        self.dirs.len()
     }
 
     /// Returns the next debounce deadline, or `None` when no events are queued.
@@ -312,6 +278,8 @@ impl FileWatcher {
             return;
         }
 
+        self.follow_dirs(event, now);
+
         match event.kind {
             EventKind::Modify(ModifyKind::Name(RenameMode::Both)) if event.paths.len() >= 2 => {
                 let from_norm = self.event_path(&event.paths[0]);
@@ -343,6 +311,54 @@ impl FileWatcher {
                 }
             }
             EventKind::Access(_) => {}
+        }
+    }
+
+    /// Keeps watching directories by name when one is removed, moved or made.
+    fn follow_dirs(&mut self, event: &notify::Event, now: Instant) {
+        let came = match event.kind {
+            // The `From` and `To` events that come first already say it all.
+            EventKind::Modify(ModifyKind::Name(RenameMode::Both)) => return,
+            EventKind::Remove(_) | EventKind::Modify(ModifyKind::Name(RenameMode::From)) => false,
+            EventKind::Create(_) | EventKind::Modify(ModifyKind::Name(RenameMode::To)) => true,
+            _ => return,
+        };
+        for path in &event.paths {
+            let dirs = match came {
+                false => self.dirs.gone(path),
+                true if path.is_dir() => self.dirs.appeared(path),
+                true => continue,
+            };
+            for dir in dirs {
+                self.report_dir(&dir, now);
+            }
+        }
+    }
+
+    /// Reports the watched files of a directory that was lost or is back, since
+    /// nothing told what happened to them in between.
+    fn report_dir(&mut self, dir: &Path, now: Instant) {
+        let back = self.dirs.is_watched(dir);
+        let mut paths: Vec<PathBuf> = self
+            .watched_files
+            .keys()
+            .chain(&self.watched_config_files)
+            .filter(|path| path.parent() == Some(dir))
+            .cloned()
+            .collect();
+        if self.watched_git_dirs.contains(dir) {
+            paths.extend([dir.join("HEAD"), dir.join("index")]);
+        }
+        if back && self.watched_themes_dirs.contains(dir) {
+            let themes = std::fs::read_dir(dir).into_iter().flatten().flatten();
+            paths.extend(themes.map(|entry| entry.path()));
+        }
+        for path in paths {
+            let removed = !path.exists();
+            // A file of a directory that is back and is not there was reported before.
+            if !(back && removed) {
+                self.classify_and_push(path, removed, now);
+            }
         }
     }
 
