@@ -39,13 +39,13 @@ Approved after the list below was written.
 | `T8.8` | One shared, better looking design for every card, dialog and popup, chosen from drawings before any code. The harness's windows follow the same look. The chosen look is direction A. **In progress.** Merged: the shared box, the key hints, the searches and the diagnostics box. Still to come: the file preview in the searches, the lists and bottom panel, the file tree and its side bar, and the harness's chat cards, which are approved (#484). |
 | `T8.10` | A text field in plugin windows, used for a second way to sign in to Antigravity: paste the code. Done in Ruvi. |
 | `T8.11` | Dialogs take the mouse, and their cursor stops only on choices. Done in Ruvi. |
-| `T8.12` | `:s` marks in the file what it would replace, while you type. **In progress.** |
+| `T8.12` | `:s` marks in the file what it would replace, while you type. Done. |
 | `T8.13` | The package screen shows only what is installed. Done. A store to find more is a separate plugin, only drawn for now. |
 | `T8.14` | Plugin windows get "Copy the address": Ruvi copies a visible text when you press that choice. **In progress.** |
 | `T8.15` | Two plugin permissions, off by default: copying on its own, and reading the clipboard. After `T8.14`. |
 | `T8.16` | Claude's sign-in also offers "Paste a code instead". **In progress.** |
 | `T8.17` | Everyday keys that are missing compared with Neovim, such as `<C-w>`, `<C-u>` and `<C-r>` in Insert mode, `gcc`, `gU` and `<C-a>`, and `:` commands such as `:d`, `:g`, `:norm`, `:sort` and `:!`. **In progress.** |
-| `T8.18` | The extra empty last line of a file. After `T8.17`. |
+| `T8.18` | The end of a file behaves as in Vim, with no extra empty last line. Approved: three pull requests, after `T8.17`. |
 | `T8.19` | Later: snippet jumps, file paths and automatic signature help in completion, the missing search keys (`<leader>/`, `ss`, `sd`, `gO`, `gW`, resume), the word under the cursor highlighted, `markdownlint`, `:CheckHealth` and a built-in terminal. |
 | `T8.20` | A columns layout for the map, to show a board (kanban): the same cards, actions and mouse, open to any plugin. Approved. |
 | `T8.21` | Ruvi's part of the harness's tool plugins, the terminal one first: two pull requests. Approved to start; the first is being built. The screens are being redrawn: watching the agent opens a new terminal window. Testing a program together with the agent, in a shared terminal, comes after the terminal tool. |
