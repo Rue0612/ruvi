@@ -45,6 +45,9 @@ fn file_tree_and_picker_follow_the_active_tab_root() {
         false,
         std::sync::Arc::new(|| {}),
         std::sync::Arc::new(|_: &std::path::Path, _| Vec::new()),
+        Box::new(crate::features::file_preview::FilePreview::new(
+            std::sync::Arc::new(|| {}),
+        )),
     ));
     host.register(picker::plugin_spec(
         project.clone(),

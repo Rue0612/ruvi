@@ -1,6 +1,9 @@
 //! Command-line editing, history, incsearch and search jumps.
 
+use ruvi_core::project::shown_from_cwd;
+
 use super::*;
+use crate::ex::Typed;
 
 impl ModalEngine {
     pub(crate) fn on_cmdline_changed(&mut self, editor: &mut EditorState) {
@@ -157,7 +160,8 @@ impl ModalEngine {
         if self.user_command(&self.cmdline).is_some() {
             return None;
         }
-        let cmd = ExCommand::parse(&self.cmdline).ok()?;
+        let typed = Typed::new(self.host_follows());
+        let cmd = ExCommand::parse(&self.cmdline).ok()?.typed(typed);
         let raw = std::mem::take(&mut self.cmdline);
         self.cmdline_cursor = 0;
         self.history_cursor = None;
@@ -437,7 +441,7 @@ impl ModalEngine {
                 let bytes = buf.len_bytes();
                 self.status_message.show(format!(
                     "\"{}\" {}L, {}B written",
-                    saved_path.display(),
+                    shown_from_cwd(&saved_path).display(),
                     lines,
                     bytes
                 ));
