@@ -10,6 +10,7 @@ pub mod cli;
 pub mod clipboard;
 pub mod cmdline_completion;
 pub mod config;
+pub mod debugger;
 pub mod external_plugins;
 pub mod features;
 pub mod file_index;
@@ -642,8 +643,8 @@ fn event_loop(
                                 )? {
                                     return Ok(exit_code);
                                 }
-                                needs_redraw = true;
                             }
+                            needs_redraw = true;
                         }
                         InputEvent::Mouse(mouse) => {
                             if !config.mouse {

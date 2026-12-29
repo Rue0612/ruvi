@@ -34,6 +34,7 @@ use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 use ropey::RopeSlice;
+use ruvi_core::breakpoints::BreakpointKind;
 use ruvi_core::buffer::LineEnding;
 use ruvi_core::coords::{BufferRow, CharIdx, DisplayCol, VisualPoint, VisualRow};
 use ruvi_core::diagnostics::{DiagnosticRow, DiagnosticSeverity};
@@ -180,6 +181,7 @@ pub fn render_snapshot_to_grid(snapshot: &RenderSnapshot, grid: &mut CellGrid, t
             syntax_highlights: win0.map(|w| &w.syntax_highlights),
             fold_markers: win0.map(|w| &w.fold_markers),
             mark_signs: win0.map(|w| &w.mark_signs),
+            breakpoints: win0.map(|w| &w.breakpoints),
             git_signs: win0.map(|w| &w.git_signs),
             indent_guides: win0.map(|w| &w.indent_guides),
             todo_comments: win0.map(|w| &w.todo_comments),
@@ -230,6 +232,7 @@ pub fn render_snapshot_to_grid(snapshot: &RenderSnapshot, grid: &mut CellGrid, t
                 syntax_highlights: None,
                 fold_markers: None,
                 mark_signs: None,
+                breakpoints: None,
                 git_signs: None,
                 indent_guides: None,
                 todo_comments: None,
@@ -268,6 +271,7 @@ pub fn render_snapshot_to_grid(snapshot: &RenderSnapshot, grid: &mut CellGrid, t
                     syntax_highlights: Some(&win.syntax_highlights),
                     fold_markers: Some(&win.fold_markers),
                     mark_signs: Some(&win.mark_signs),
+                    breakpoints: Some(&win.breakpoints),
                     git_signs: Some(&win.git_signs),
                     indent_guides: Some(&win.indent_guides),
                     todo_comments: Some(&win.todo_comments),
@@ -428,6 +432,7 @@ struct PaneView<'a> {
     syntax_highlights: Option<&'a BTreeMap<BufferRow, RowHighlights>>,
     fold_markers: Option<&'a BTreeMap<BufferRow, bool>>,
     mark_signs: Option<&'a BTreeMap<BufferRow, char>>,
+    breakpoints: Option<&'a BTreeMap<BufferRow, BreakpointKind>>,
     git_signs: Option<&'a BTreeMap<BufferRow, GitCell>>,
     indent_guides: Option<&'a BTreeMap<BufferRow, GuideRow>>,
     todo_comments: Option<&'a BTreeMap<BufferRow, TodoRow>>,

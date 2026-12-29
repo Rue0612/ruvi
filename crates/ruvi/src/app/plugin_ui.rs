@@ -89,13 +89,14 @@ pub(crate) fn tab_key(
 
 /// Whether the editor takes a paste: not when the docked input or the map's
 /// text box of the active tab has the focus (it takes the text) or a plugin
-/// view does.
+/// view does, which gets the text if it has a use for it.
 pub(crate) fn editor_takes_paste(
     text: &str,
     editor: &mut EditorState,
     services: &mut RuntimeServices,
 ) -> bool {
     if services.plugins.has_focus() {
+        services.plugins.handle_paste(text);
         return false;
     }
     let taken = services.externals.as_mut().is_some_and(|ext| {

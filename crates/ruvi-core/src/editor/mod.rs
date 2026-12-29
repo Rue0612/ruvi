@@ -1,6 +1,7 @@
 //! Editor state management, window options, clipboard abstraction, and immutable render snapshots.
 
 mod background;
+mod breakpoints;
 mod buffers;
 mod close;
 mod decorations;
@@ -31,6 +32,7 @@ mod viewport;
 mod virtual_lines;
 mod windows;
 
+pub use self::breakpoints::PlacedBreakpoint;
 pub use self::preview_word::PREVIEW_WORD;
 pub use self::scratch::SearchRows;
 pub use self::substitute_preview::{
@@ -58,6 +60,7 @@ use std::sync::Arc;
 use compact_str::CompactString;
 use thiserror::Error;
 
+use crate::breakpoints::Breakpoints;
 use crate::buffer::{Buffer, UndoOutcome};
 use crate::coords::{BufferPoint, BufferRow, CharIdx, DisplayCol, VisualPoint, VisualRow};
 use crate::diff::{
@@ -646,6 +649,8 @@ pub struct EditorState {
     diff_compute_count: Cell<usize>,
     /// Lines that differ from the Git index, per buffer.
     git_marks: BTreeMap<BufferId, crate::git_signs::GitMarks>,
+    /// Breakpoints of files that are not open.
+    closed_breakpoints: BTreeMap<PathBuf, Breakpoints>,
     default_options: WindowOptions,
     #[cfg(feature = "treesitter")]
     syntax_map: crate::syntax_map::SyntaxMap,
@@ -755,6 +760,7 @@ impl EditorState {
             #[cfg(test)]
             diff_compute_count: Cell::new(0),
             git_marks: BTreeMap::new(),
+            closed_breakpoints: BTreeMap::new(),
             default_options: options,
             #[cfg(feature = "treesitter")]
             syntax_map: crate::syntax_map::SyntaxMap::default(),

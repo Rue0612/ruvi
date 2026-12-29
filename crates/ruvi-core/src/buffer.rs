@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use compact_str::CompactString;
 use ropey::{Rope, RopeSlice};
 
+use crate::breakpoints::Breakpoints;
 use crate::coords::{
     BufferPoint, BufferRow, ByteIdx, CharIdx, Utf16Col, byte_to_utf16_col, utf16_col_to_byte,
 };
@@ -180,6 +181,7 @@ pub struct Buffer {
     next_undo_group: u64,
     syntax_journal: SyntaxJournal,
     change_history: ChangeHistory,
+    breakpoints: Breakpoints,
     inlays: Inlays,
 }
 
@@ -338,6 +340,7 @@ impl Buffer {
             next_undo_group: 1,
             syntax_journal: SyntaxJournal::default(),
             change_history: ChangeHistory::default(),
+            breakpoints: Breakpoints::default(),
             inlays: Inlays::default(),
         }
     }
@@ -362,6 +365,7 @@ impl Buffer {
     fn record_steps(&mut self, steps: Vec<(Rope, ChangeSet)>) {
         for (pre_image, changes) in steps {
             self.inlays.apply(&changes);
+            self.breakpoints.follow(&changes, &pre_image);
             self.change_history.record(BufferChange {
                 version: self.version,
                 pre_image,
@@ -401,6 +405,17 @@ impl Buffer {
     #[must_use]
     pub const fn extmarks(&self) -> &ExtmarkStore {
         &self.extmarks
+    }
+
+    /// Where the debugger stops in this file.
+    #[must_use]
+    pub const fn breakpoints(&self) -> &Breakpoints {
+        &self.breakpoints
+    }
+
+    /// The breakpoints, to change them.
+    pub const fn breakpoints_mut(&mut self) -> &mut Breakpoints {
+        &mut self.breakpoints
     }
 
     /// Returns a mutable reference to the buffer's [`ExtmarkStore`].
@@ -736,6 +751,7 @@ impl Buffer {
         self.version = self.version.next();
         self.change_history.reset(self.version);
         self.inlays.replace(Vec::new());
+        self.breakpoints.clamp(self.rope.len_lines());
     }
 
     /// The inlay hints at the current text.
@@ -1040,6 +1056,7 @@ impl Buffer {
         }
 
         self.inlays.apply(&tx.changes);
+        self.breakpoints.follow(&tx.changes, &pre_image);
         self.change_history.record(BufferChange {
             version: self.version,
             pre_image,

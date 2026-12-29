@@ -253,6 +253,9 @@ pub(crate) fn execute_single_action(
                         &services.git_signs,
                     );
                 }
+                DispatchOutcome::Custom(cmd_id) if debugger::is_command(cmd_id.as_str()) => {
+                    debugger::run_command(cmd_id.as_str(), editor, modal, &mut services.plugins);
+                }
                 DispatchOutcome::Custom(cmd_id)
                     if super::search_lists::is_command(cmd_id.as_str()) =>
                 {
@@ -356,6 +359,11 @@ pub(crate) fn apply_host_requests(
                 // A path yanked by a plugin is not a `TextYankPost`.
                 let _ = editor.take_yank_event();
             }
+            HostRequest::SetBreakpoint {
+                buffer,
+                row,
+                breakpoint,
+            } => editor.set_breakpoint(buffer, row, Some(breakpoint)),
             HostRequest::Message(msg) => modal.set_status_message(Some(msg)),
             chosen @ (HostRequest::Help(_) | HostRequest::CommandLine(_) | HostRequest::Run(_)) => {
                 super::search_lists::accept(chosen, editor, modal, config, grid, services);

@@ -146,6 +146,12 @@ pub trait Plugin: Any {
     /// Handles a key while the plugin has focus.
     fn handle_key(&mut self, _key: KeyPress, _cx: &mut PluginContext<'_>) {}
 
+    /// Takes pasted text while the plugin has focus. Returns `false` when it
+    /// has no use for it.
+    fn handle_paste(&mut self, _text: &str) -> bool {
+        false
+    }
+
     /// Handles mouse input while the plugin has focus. Returns `true` when
     /// something changed and the screen needs a redraw.
     fn handle_mouse(&mut self, _mouse: MouseEvent, _cx: &mut PluginContext<'_>) -> bool {
@@ -413,6 +419,14 @@ impl PluginHost {
         };
         self.slots[idx].load().handle_key(key, &mut cx);
         Some(requests)
+    }
+
+    /// Pastes `text` into the focused plugin. Returns `false` when none took it.
+    pub fn handle_paste(&mut self, text: &str) -> bool {
+        let Some(idx) = self.focused_index() else {
+            return false;
+        };
+        self.slots[idx].load().handle_paste(text)
     }
 
     /// Sends `mouse` to the focused plugin. Returns `None` when none has

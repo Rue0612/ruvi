@@ -22,12 +22,15 @@ pub use self::theme_file::ThemeFile;
 mod theme_color;
 use self::theme_color::apply_color;
 pub use self::theme_color::parse_color;
+#[path = "theme_debug.rs"]
+mod theme_debug;
 #[path = "theme_diff.rs"]
 mod theme_diff;
 #[path = "theme_git.rs"]
 mod theme_git;
 #[path = "theme_inlay.rs"]
 mod theme_inlay;
+use self::theme_debug::apply_debug;
 use self::theme_diff::apply_diff;
 use self::theme_git::apply_git;
 use self::theme_inlay::apply_inlay;
@@ -182,6 +185,7 @@ fn apply_theme_file(theme: &mut UiTheme, file: &ThemeFile) -> Result<(), ThemeEr
     apply_tabline(theme, file)?;
     apply_diff(theme, file)?;
     apply_git(theme, file)?;
+    apply_debug(theme, file)?;
     apply_inlay(theme, file)?;
     apply_color(&mut theme.fg, file.fg.as_deref(), "fg")?;
     apply_color(&mut theme.bg, file.bg.as_deref(), "bg")?;
