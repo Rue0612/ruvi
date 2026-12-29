@@ -36,7 +36,11 @@ Approved after the list below was written.
 | `T8.4` | Fewer and better kept libraries, one PR each. Every new library is researched before it is approved. |
 | `T8.5` | A page for every screen and each choice on it in `docs/screens/`, to help build a graphical Ruvi later. A PR that changes a screen updates its page and pictures. Done: the template, the review screen, the key hints and the right-click menu. |
 | `T8.6` | A tray icon while services run in the background: each project working or idle, and "Quit…". Done: the icon and its menu (decision 0087). Missing: `ruvi-harness` saying when it works, so a project only shows as running. |
-| `T8.8` | One shared, better looking design for every card, dialog and popup, chosen from drawings before any code. The harness's windows follow the same look. |
+| `T8.8` | One shared, better looking design for every card, dialog and popup, chosen from drawings before any code. The harness's windows follow the same look. The chosen look is direction A. **In progress:** the shared box first, then one pull request each for the key hints, the search screens with a file preview, diagnostics and lists, and the file tree. The package and similar windows wait for a yes to their drawing. |
+| `T8.9` | UI plugins that change the screens: a study first, before any code. |
+| `T8.10` | A text field in plugin windows, used for a second way to sign in to Antigravity: paste the code. **In progress.** |
+| `T8.11` | Dialogs take the mouse, and their cursor stops only on choices. **In progress.** |
+| `T8.12` | `:s` marks in the file what it would replace, while you type. **In progress.** |
 
 ## Beta 0.2
 
@@ -44,7 +48,7 @@ Approved after the list below was written.
 | :--- | :--- | :--- |
 | `T3.7` | Options to save automatically and to close old files automatically, never one with unsaved changes. The rest is done: every open file is a tab, with a preview tab (decision 0048), and a picker for the open ones. | |
 | `T5.1` | Debug protocol client for `codelldb`: breakpoints, logpoints, stepping. Only in trusted folders; `eval` asks first. | |
-| `T5.2` | Debugger UI: finds Cargo targets, runs the last one again, inline values, variable tree, saved breakpoints. Needs `T5.1`. | `<F5>`, `<F1>` to `<F3>`, `<F7>`, `<leader>d`, `<leader>b` |
+| `T5.2` | Debugger UI: finds Cargo targets, runs the last one again, inline values, variable tree, saved breakpoints. Needs `T5.1`. Screens approved, with Visual Studio and JetBrains as the model. **In progress.** | `<F5>`, `<F1>` to `<F3>`, `<F7>`, `<leader>d`, `<leader>b` |
 | `T5.3` | Local socket for other programs: `0700` directory, same user only, 8 MB messages, `debug.*` refused until approved. Needs `T5.2`. | `<leader>dp` |
 | `T6.1` | Inspect other branches and worktrees without touching the working tree. | `<leader>gB`, `<leader>gw` |
 | `T6.3` | Animations that any key interrupts: smooth scroll, cursor, yank, jump, floats, tabs. No CPU use when idle. | |
