@@ -1,5 +1,6 @@
 //! The debugger's keys and screens (`:help debug`, decision 0059).
 
+mod breakpoints;
 mod cargo;
 mod choose;
 mod evaluate;
@@ -34,6 +35,8 @@ const STEP_OUT: &str = "debug.step_out";
 const TOGGLE_PANEL: &str = "debug.toggle_panel";
 const FOCUS_PANEL: &str = "debug.focus_panel";
 const CHOOSE: &str = "debug.choose";
+const RUN_TO_CURSOR: &str = "debug.run_to_cursor";
+const RESTART: &str = "debug.restart";
 const PAUSE: &str = "debug.pause";
 const STOP: &str = "debug.stop";
 const EVALUATE: &str = "debug.evaluate";
@@ -65,6 +68,8 @@ pub(crate) const KEYS: &[DefaultBinding] = &[
     key("<F2>", STEP_OVER, "Debug: step over the call"),
     key("<F3>", STEP_OUT, "Debug: step out of the function"),
     key("<F7>", TOGGLE_PANEL, "Debug: show or hide the panel"),
+    key("<leader>dc", RUN_TO_CURSOR, "[D]ebug: run to the [C]ursor"),
+    key("<leader>dr", RESTART, "[D]ebug: [R]estart the program"),
     key("<leader>dn", CHOOSE, "[D]ebug a [N]ew program or test"),
     key("<leader>dp", PAUSE, "[D]ebug: [P]ause the program"),
     key("<leader>dq", STOP, "[D]ebug: [Q]uit the program"),

@@ -14,8 +14,8 @@ use super::choose::Choice;
 use super::panel::{Entry, Stopped};
 use super::run::{Hooks, Run};
 use super::{
-    CHOOSE, CONTINUE, EVALUATE, FOCUS_PANEL, KEYS, PAUSE, STEP_INTO, STEP_OUT, STEP_OVER, STOP,
-    TOGGLE_PANEL, evaluate, key_of,
+    CHOOSE, CONTINUE, EVALUATE, FOCUS_PANEL, KEYS, PAUSE, RESTART, RUN_TO_CURSOR, STEP_INTO,
+    STEP_OUT, STEP_OVER, STOP, TOGGLE_PANEL, evaluate, key_of,
 };
 use crate::external_plugins::{InputKey, input_key};
 use crate::plugin::{HostRequest, LoadOn, Plugin, PluginContext, PluginSpec};
@@ -87,6 +87,8 @@ impl DebugScreen {
             STEP_OVER => self.run.step(Step::Over),
             STEP_INTO => self.run.step(Step::Into),
             STEP_OUT => self.run.step(Step::Out),
+            RUN_TO_CURSOR => self.run.run_to_cursor(editor),
+            RESTART => self.run.restart(editor),
             PAUSE => self.run.pause(),
             STOP => self.run.stop(),
             TOGGLE_PANEL => self.toggle_panel(),

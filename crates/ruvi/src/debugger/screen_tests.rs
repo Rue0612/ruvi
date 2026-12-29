@@ -4,8 +4,8 @@ use std::sync::Arc;
 use ruvi_protocols::dap::types::{Scope, Source, StackFrame, Variable};
 use ruvi_protocols::dap::worker::{FrameView, News, Stop};
 
+use super::super::breakpoints::by_file;
 use super::super::cargo::{Kind, Target};
-use super::super::run::by_file;
 use super::*;
 use crate::plugin::PluginHost;
 
@@ -301,6 +301,7 @@ fn commands_with_nothing_to_act_on_say_so() {
         STEP_OVER,
         STEP_INTO,
         STEP_OUT,
+        RUN_TO_CURSOR,
         PAUSE,
         STOP,
         TOGGLE_PANEL,
@@ -328,4 +329,26 @@ fn a_file_opened_by_a_link_shows_its_stop_and_breakpoints() {
     rig.stop();
     let view = rig.editor.debug_view().unwrap();
     assert_eq!(view.stop.as_ref().unwrap().path, link);
+}
+
+#[test]
+fn running_to_the_cursor_is_a_breakpoint_until_the_next_stop() {
+    let mut rig = Rig::stopped();
+    rig.editor.toggle_breakpoint();
+    rig.command(RUN_TO_CURSOR);
+    let real = std::fs::canonicalize(&rig.file).unwrap();
+    let line = |rig: &mut Rig| {
+        let points = rig.host.get::<DebugScreen>().unwrap();
+        points.run.wanted_breakpoints(&rig.editor)[&real]
+            .iter()
+            .map(|point| point.line)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(line(&mut rig), [1], "the user's own is not sent twice");
+    rig.editor
+        .set_cursor(ruvi_core::coords::CharIdx(CODE.find("sum\n").unwrap()));
+    rig.command(RUN_TO_CURSOR);
+    assert_eq!(line(&mut rig), [1, 3]);
+    rig.stop();
+    assert_eq!(line(&mut rig), [1]);
 }

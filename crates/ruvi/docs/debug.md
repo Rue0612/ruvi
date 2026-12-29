@@ -8,6 +8,8 @@ Ruvi runs a Rust program or its tests under `codelldb`. Install it once with `ru
 - `<F2>` — Run this line and stop at the next one (`debug.step_over`)
 - `<F1>` — Go into the function that this line calls (`debug.step_into`)
 - `<F3>` — Finish this function and stop in the one that called it (`debug.step_out`)
+- `<leader>dc` — Go on until the cursor's line, or a breakpoint before it (`debug.run_to_cursor`)
+- `<leader>dr` — End the program and run it again (`debug.restart`)
 - `<leader>dp` — Pause a program that is running (`debug.pause`)
 - `<leader>dq` — End the program (`debug.stop`)
 - `<leader>dn` — Choose another program or test (`debug.choose`)

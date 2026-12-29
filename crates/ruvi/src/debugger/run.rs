@@ -5,14 +5,15 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use ruvi_core::debug_view::OutputKind;
-use ruvi_core::editor::{EditorState, PlacedBreakpoint};
+use ruvi_core::editor::EditorState;
 use ruvi_core::packages::debuggers;
-use ruvi_protocols::dap::types::{Launch, SourceBreakpoint};
+use ruvi_protocols::dap::types::Launch;
 use ruvi_protocols::dap::worker::{Debugger, News, Order, Start};
 use ruvi_protocols::dap::{ExpressionQuestion, FileBreakpoints, Step};
 use ruvi_protocols::lsp::WorkspaceTrust;
 use ruvi_protocols::lsp::sync::Waker;
 
+use super::breakpoints::{SentBreakpoints, by_file};
 use super::cargo::{Job, JobNews, Kind, Project, Target, package_dir};
 use super::choose::Chooser;
 use super::output::Output;
@@ -31,7 +32,7 @@ const OFF_LIMITS: &str =
     "No debugging here: plugins and agents write this folder without your review";
 const NO_CARGO_PROJECT: &str = "No Cargo.toml here or in a folder above";
 const NOTHING_TO_RUN: &str = "This project has no program, test or example to run";
-const NOT_STOPPED: &str = "The program is not stopped";
+pub(super) const NOT_STOPPED: &str = "The program is not stopped";
 const NOT_RUNNING: &str = "Nothing is being debugged";
 /// Tests run one at a time, or a step could jump from one to another, and
 /// print as they go.
@@ -47,7 +48,7 @@ pub(crate) struct Hooks {
     pub(crate) wake: Waker,
 }
 
-enum Phase {
+pub(super) enum Phase {
     /// Nothing runs.
     Off,
     /// Cargo lists what can run.
@@ -61,7 +62,7 @@ enum Phase {
 /// The current run, or the last one.
 pub(crate) struct Run {
     hooks: Hooks,
-    phase: Phase,
+    pub(super) phase: Phase,
     /// The project's folder and what ran last in it, for the next time.
     pub(super) last: Option<(PathBuf, Target)>,
     /// The workspace's folder of the open question.
@@ -70,7 +71,9 @@ pub(crate) struct Run {
     /// Parts of variables already asked for.
     asked: BTreeSet<i64>,
     /// The breakpoints the debugger has.
-    sent: BTreeMap<PathBuf, Vec<SourceBreakpoint>>,
+    pub(super) sent: SentBreakpoints,
+    /// The line to run to, which is a breakpoint until the next stop.
+    pub(super) until: Option<(PathBuf, u32)>,
     pub(super) output: Output,
     pub(super) panel: Panel,
     /// Whether the panel shows (`None` before the first run).
@@ -81,24 +84,6 @@ pub(crate) struct Run {
     /// For the command line.
     pub(super) message: Option<String>,
     pub(super) requests: Vec<HostRequest>,
-}
-
-/// `breakpoints` as the debugger takes them, by the real path of the file.
-pub(super) fn by_file(
-    breakpoints: &[PlacedBreakpoint<'_>],
-) -> BTreeMap<PathBuf, Vec<SourceBreakpoint>> {
-    let mut files: BTreeMap<PathBuf, Vec<SourceBreakpoint>> = BTreeMap::new();
-    for placed in breakpoints {
-        let point = placed.breakpoint.clone();
-        let file = files.entry(real_path(placed.path)).or_default();
-        file.push(SourceBreakpoint {
-            line: u32::try_from(placed.row + 1).unwrap_or(u32::MAX),
-            condition: point.condition,
-            hit_condition: point.hits,
-            log_message: point.message,
-        });
-    }
-    files
 }
 
 /// The files under `root` with changes that are not saved.
@@ -120,6 +105,7 @@ impl Run {
             stopped: None,
             asked: BTreeSet::new(),
             sent: BTreeMap::new(),
+            until: None,
             output: Output::default(),
             panel: Panel::default(),
             shown: None,
@@ -135,7 +121,7 @@ impl Run {
         !matches!(self.phase, Phase::Off)
     }
 
-    fn say(&mut self, message: impl Into<String>) {
+    pub(super) fn say(&mut self, message: impl Into<String>) {
         self.message = Some(message.into());
     }
 
@@ -288,6 +274,13 @@ impl Run {
         }
     }
 
+    /// Ends the program and runs it again.
+    pub(super) fn restart(&mut self, editor: &EditorState) {
+        self.phase = Phase::Off;
+        self.stopped = None;
+        self.go(editor);
+    }
+
     pub(super) fn pause(&mut self) {
         match &self.phase {
             Phase::On(debugger) if self.stopped.is_none() => debugger.order(Order::Pause),
@@ -373,6 +366,9 @@ impl Run {
         ) {
             // It was about a call that is over.
             self.question = None;
+        }
+        if matches!(news, News::Stopped(_) | News::Ended(_) | News::Failed(_)) {
+            self.until = None;
         }
         match news {
             News::Running => {
@@ -472,23 +468,5 @@ impl Run {
                 col: 0,
             });
         }
-    }
-
-    /// Sends the breakpoints that changed since the last time.
-    fn send_breakpoints(&mut self, editor: &EditorState) {
-        if !matches!(self.phase, Phase::On(_)) {
-            return;
-        }
-        let now = by_file(&editor.breakpoints());
-        let files: BTreeSet<&PathBuf> = now.keys().chain(self.sent.keys()).collect();
-        for path in files {
-            if now.get(path) != self.sent.get(path) {
-                self.order(Order::SetBreakpoints(FileBreakpoints {
-                    path: path.clone(),
-                    breakpoints: now.get(path).cloned().unwrap_or_default(),
-                }));
-            }
-        }
-        self.sent = now;
     }
 }
