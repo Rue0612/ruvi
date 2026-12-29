@@ -60,6 +60,26 @@ impl IndentOptions {
         };
         self.blanks(0, target)
     }
+
+    /// The indent moved to the next multiple of `shiftwidth`.
+    pub(crate) fn rounded(self, indent: &str, deeper: bool) -> String {
+        let cols = self.columns(indent);
+        let stop = if deeper {
+            cols / self.shiftwidth + 1
+        } else {
+            cols.saturating_sub(1) / self.shiftwidth
+        };
+        self.blanks(0, stop * self.shiftwidth)
+    }
+
+    /// What `<Tab>` types after the text `before`.
+    pub(crate) fn tab_after(self, before: &str) -> String {
+        if !self.expandtab {
+            return "\t".to_owned();
+        }
+        let col = self.columns(before);
+        " ".repeat(self.tabstop - col % self.tabstop)
+    }
 }
 
 fn is_blank(ch: char) -> bool {
@@ -67,7 +87,7 @@ fn is_blank(ch: char) -> bool {
 }
 
 /// The cursor line up to the cursor.
-fn text_before_cursor(editor: &EditorState) -> String {
+pub(crate) fn text_before_cursor(editor: &EditorState) -> String {
     let (row, col) = cursor_row_char_col(editor);
     editor
         .active_buffer()

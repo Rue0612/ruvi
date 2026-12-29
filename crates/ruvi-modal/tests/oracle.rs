@@ -15,6 +15,8 @@ mod harness;
 mod indent;
 #[path = "oracle/mini_nvim.rs"]
 mod mini_nvim;
+#[path = "oracle/more_keys.rs"]
+mod more_keys;
 #[path = "oracle/motions.rs"]
 mod motions;
 #[path = "oracle/scopes_and_bindings.rs"]
