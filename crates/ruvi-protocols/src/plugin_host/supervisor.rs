@@ -21,7 +21,8 @@ pub struct PluginDef {
     /// How to start it (and what it is granted).
     pub launch: Launch,
     /// Events that start the plugin when it is not running (`[activation]
-    /// events` in its manifest). They are delivered without `subscribe`.
+    /// events` in its manifest). With `editor-read` they are also delivered,
+    /// without `subscribe`; without it they only start the plugin.
     pub activation_events: BTreeSet<String>,
     /// Capabilities the manifest asked for that `config.toml` does not
     /// allow. The user is told once, when the plugin first starts.
@@ -424,8 +425,8 @@ impl PluginHost {
     }
 
     /// Sends an `editor/event` (`params` is its body) to every plugin that
-    /// activates on or subscribed to `event`. Does nothing when
-    /// [`PluginHost::wants_event`] is false.
+    /// activates on or subscribed to `event`. A plugin without `editor-read`
+    /// only starts. Does nothing when [`PluginHost::wants_event`] is false.
     pub fn emit(&mut self, event: &str, params: Value) {
         if self.wants_event(event) {
             self.send(Cmd::Event {

@@ -353,6 +353,8 @@ impl Actor {
         });
     }
 
+    /// Starts the plugin if `event` activates it, and sends it the event if
+    /// it may read the editor. Every `editor/event` goes through here.
     async fn deliver_event(&mut self, event: &str, params: &Value) {
         let activates = self.def.activation_events.contains(event);
         let conn = if activates {
@@ -364,7 +366,9 @@ impl Actor {
                 .is_some_and(|l| l.session.subscribed.contains(event));
             if subscribed { self.running() } else { None }
         };
-        if let Some(conn) = conn {
+        if let Some(conn) = conn
+            && self.granted.contains(&Capability::EditorRead)
+        {
             let _ = conn.notify(methods::EDITOR_EVENT, Some(params));
         }
     }
