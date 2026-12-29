@@ -1,10 +1,11 @@
 //! Where a view is drawn, and how much room their views have (`ui/open`, `ui/resized`),
 //! so that they can lay their lines out for it.
 
-use super::super::views_draw::text_width;
+use ruvi_core::layout::Rect;
+
 use super::{
-    FULL, MIN_COLS, MIN_ROWS, Outgoing, PluginViews, RESERVED_BOTTOM_ROWS, Rect, UiResizedParams,
-    View, ViewId, ViewKind, content_rows,
+    FULL, Layout, MIN_COLS, MIN_ROWS, OpenView, Outgoing, PluginViews, RESERVED_BOTTOM_ROWS,
+    UiResizedParams, View, ViewId, ViewKind, row_index,
 };
 
 /// `part` percent of `total`, at least `min` and at most `total`.
@@ -14,8 +15,8 @@ fn percent_of(total: u16, part: u8, min: u16) -> u16 {
 }
 
 impl PluginViews {
-    /// Where `view` is drawn on a screen of `cols` x `rows`, or `None` when
-    /// the screen is too small.
+    /// The most room `view` takes on a screen of `cols` x `rows`, or `None`
+    /// when the screen is too small.
     pub(super) fn rect_of(&self, view: &View, cols: u16, rows: u16) -> Option<Rect> {
         let usable = rows.saturating_sub(RESERVED_BOTTOM_ROWS);
         if cols < MIN_COLS || usable < MIN_ROWS {
@@ -31,8 +32,8 @@ impl PluginViews {
                     MIN_ROWS,
                 );
                 Rect {
-                    top: (usable - height) / 2,
-                    left: (cols - width) / 2,
+                    row: (usable - height) / 2,
+                    col: (cols - width) / 2,
                     width,
                     height,
                 }
@@ -42,8 +43,8 @@ impl PluginViews {
                     percent_of(cols, view.width.unwrap_or(self.sizes.panel_width), MIN_COLS);
                 let height = percent_of(usable, view.height.unwrap_or(FULL), MIN_ROWS);
                 Rect {
-                    top: 0,
-                    left: cols - width,
+                    row: 0,
+                    col: cols - width,
                     width,
                     height,
                 }
@@ -58,8 +59,8 @@ impl PluginViews {
                     MIN_ROWS,
                 );
                 Rect {
-                    top: usable - height,
-                    left: cols - width,
+                    row: usable - height,
+                    col: cols - width,
                     width,
                     height,
                 }
@@ -68,22 +69,31 @@ impl PluginViews {
         Some(rect)
     }
 
-    /// The columns and rows of content of `view` on the screen, as it is
-    /// drawn. `None` while the screen is unknown or too small for the view.
-    fn room_of(&self, view: &View) -> Option<(u16, u16)> {
+    /// The parts of `open` as they are drawn on a screen of size `term`. A
+    /// floating window is only as tall as its text needs.
+    pub(super) fn layout_of(&self, open: &OpenView, term: (u16, u16)) -> Option<Layout> {
+        let area = self.rect_of(&open.view, term.0, term.1)?;
+        let layout = Layout::new(&open.view, &open.asker, area);
+        if open.view.kind != ViewKind::Float {
+            return Some(layout);
+        }
+        let mut wrapped = open.wrapped.borrow_mut();
+        Some(layout.fit(row_index(&mut wrapped, &open.view, layout.cols()).total()))
+    }
+
+    /// The columns and rows of content `open` may fill on the screen. `None`
+    /// while the screen is unknown or too small for the view.
+    fn room_of(&self, open: &OpenView) -> Option<(u16, u16)> {
         let (cols, rows) = self.screen?;
-        let rect = self.rect_of(view, cols, rows)?;
-        debug_assert!(rect.width >= MIN_COLS);
-        let inner = usize::from(rect.width.saturating_sub(2));
-        let width = u16::try_from(text_width(inner, view.list)).unwrap_or(u16::MAX);
-        let height = u16::try_from(content_rows(view, rect)).unwrap_or(u16::MAX);
-        Some((width, height))
+        let area = self.rect_of(&open.view, cols, rows)?;
+        let text = Layout::new(&open.view, &open.asker, area).text;
+        Some((text.width, text.height))
     }
 
     /// The room of the view `id`, which the caller tells its plugin.
     pub(crate) fn tell_room(&mut self, id: ViewId) -> Option<(u16, u16)> {
         let mut all = self.views.iter().chain(&self.waiting);
-        let room = self.room_of(&all.find(|v| v.id == id)?.view);
+        let room = self.room_of(all.find(|v| v.id == id)?);
         let mut all = self.views.iter_mut().chain(&mut self.waiting);
         all.find(|v| v.id == id)?.told = room;
         room
@@ -95,7 +105,7 @@ impl PluginViews {
         self.screen = screen.or(self.screen);
         for index in 0..self.views.len() {
             let open = &self.views[index];
-            let Some(room) = self.room_of(&open.view) else {
+            let Some(room) = self.room_of(open) else {
                 continue;
             };
             if open.told == Some(room) {
