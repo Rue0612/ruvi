@@ -50,7 +50,7 @@ rust = "#fab387"
 - `progress_icon_fg` — Spinner and `✔` in the progress window
 - `progress_running_fg` — Running job in the progress window
 - `progress_done_fg` — Finished job in the progress window
-- `dialog_key_fg` — Shortcut letters and `❯` in a dialog
+- `dialog_key_fg` — Shortcut letters and keys in a dialog or menu
 - `more_msg_fg` — Prompts under a long message or question
 - `dialog_selected_bg` — Selected answer in a dialog
 - `mark_sign_fg` — Marks in the sign column
