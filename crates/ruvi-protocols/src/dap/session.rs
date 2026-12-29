@@ -427,6 +427,9 @@ fn launch_arguments(launch: &Launch) -> Result<Value, RequestError> {
         "relativePathBase": utf8(&launch.root)?,
         // The program's output comes as events; it gets no terminal.
         "terminal": "console",
+        // Shows a `String` or a `Vec` as Rust does. The adapter reads how
+        // from the user's Rust, which `rustc` finds.
+        "sourceLanguages": ["rust"],
     }))
 }
 
