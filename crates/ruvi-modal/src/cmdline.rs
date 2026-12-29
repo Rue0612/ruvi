@@ -5,26 +5,9 @@ use super::*;
 impl ModalEngine {
     pub(crate) fn on_cmdline_changed(&mut self, editor: &mut EditorState) {
         match self.cmdline_kind {
-            CmdlineKind::Ex => {
-                if self.inccommand == IncCommandMode::Split
-                    && let Some(spec) = ex::parse_live_substitute(&self.cmdline)
-                {
-                    let (cur_row, _) = editor.cursor_row_byte_col();
-                    let preview = ex::compute_substitute_preview_at(
-                        editor.active_buffer(),
-                        cur_row.0,
-                        &spec,
-                        self.search_engine.last_pattern(),
-                        self.search_engine.options(),
-                        32,
-                    );
-                    editor.set_substitute_preview(preview.map(|p| p.to_snapshot()));
-                } else {
-                    editor.set_substitute_preview(None);
-                }
-            }
+            CmdlineKind::Ex => self.update_substitute_preview(editor),
             CmdlineKind::SearchForward | CmdlineKind::SearchBackward => {
-                editor.set_substitute_preview(None);
+                self.end_substitute_preview(editor);
                 let dir = match self.cmdline_kind {
                     CmdlineKind::SearchForward => SearchDirection::Forward,
                     CmdlineKind::SearchBackward => SearchDirection::Backward,
@@ -125,7 +108,7 @@ impl ModalEngine {
         self.cmdline_cursor = 0;
         self.history_cursor = None;
         self.history_draft.clear();
-        editor.set_substitute_preview(None);
+        self.end_substitute_preview(editor);
 
         if self.cmdline_kind == CmdlineKind::Ex {
             self.mode = Mode::Normal;
@@ -171,11 +154,7 @@ impl ModalEngine {
         if self.mode != Mode::Command || self.cmdline_kind != CmdlineKind::Ex {
             return None;
         }
-        let body = self.cmdline.trim().trim_start_matches(':').trim_start();
-        let (name, _) = body
-            .split_once(char::is_whitespace)
-            .map_or((body, ""), |(n, a)| (n, a.trim()));
-        if self.user_commands.contains_key(name) {
+        if self.user_command(&self.cmdline).is_some() {
             return None;
         }
         let cmd = ExCommand::parse(&self.cmdline).ok()?;
@@ -183,7 +162,7 @@ impl ModalEngine {
         self.cmdline_cursor = 0;
         self.history_cursor = None;
         self.history_draft.clear();
-        editor.set_substitute_preview(None);
+        self.end_substitute_preview(editor);
         self.cmdline_kind = CmdlineKind::Ex;
         self.grammar.search_count = None;
         self.mode = Mode::Normal;
@@ -199,7 +178,7 @@ impl ModalEngine {
         self.cmdline_cursor = 0;
         self.history_cursor = None;
         self.history_draft.clear();
-        editor.set_substitute_preview(None);
+        self.end_substitute_preview(editor);
 
         let kind = self.cmdline_kind;
         self.cmdline_kind = CmdlineKind::Ex;
@@ -208,18 +187,7 @@ impl ModalEngine {
         if kind == CmdlineKind::Ex {
             self.mode = Mode::Normal;
             self.record_ex_history(&raw);
-            let body = raw.trim().trim_start_matches(':').trim_start();
-            let (name, args) = body
-                .split_once(char::is_whitespace)
-                .map_or((body, ""), |(n, a)| (n, a.trim()));
-            if let Some((_, command)) = find_user_command(&self.user_commands, name) {
-                self.custom_args = Some(args.to_owned());
-                return Ok(DispatchOutcome::Custom(command.id.clone()));
-            }
-            return match ExCommand::parse(&raw) {
-                Ok(cmd) => self.execute_ex_command(cmd, editor),
-                Err(err) => Err(err),
-            };
+            return self.run_ex_line(&raw, editor);
         }
 
         let dir = match kind {
@@ -433,6 +401,7 @@ impl ModalEngine {
     /// Highlights the search in the file the user went to, if the matches on
     /// record are another file's. Call before drawing.
     pub fn follow_active_buffer(&mut self, editor: &mut EditorState) {
+        self.follow_substitute_marks(editor);
         if editor.search_buffer() != editor.active_buffer_id() {
             self.sync_search_highlights(editor, None);
         }

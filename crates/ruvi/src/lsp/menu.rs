@@ -4,8 +4,7 @@
 
 use ruvi_core::buffer::Buffer;
 use ruvi_core::coords::CharIdx;
-use ruvi_core::diagnostics::DiagnosticSeverity;
-use ruvi_core::editor::{BufferId, CursorFloatSnapshot};
+use ruvi_core::editor::{BufferId, CursorFloatSnapshot, FloatInk};
 use ruvi_protocols::lsp::PositionEncoding;
 use ruvi_protocols::lsp::completion::CompletionEntry;
 use ruvi_protocols::lsp::lsp_types::CompletionItemKind;
@@ -14,9 +13,6 @@ use crate::file_index::Ranker;
 
 /// Longest menu line, in characters (the label, then the detail).
 const LINE_CHARS: usize = 60;
-
-/// Title of the menu's border.
-const TITLE: &str = "Completion";
 
 /// What the menu shows for an entry of `kind`: three characters.
 fn kind_tag(kind: Option<CompletionItemKind>) -> &'static str {
@@ -145,12 +141,11 @@ impl CompletionMenu {
             .skip(top)
             .take(rows)
             .filter_map(|&i| self.entries.get(i))
-            .map(|e| (DiagnosticSeverity::Info, line(e)))
+            .map(|e| (FloatInk::Plain, line(e)))
             .collect();
         CursorFloatSnapshot {
-            title: TITLE.to_owned(),
+            title: String::new(),
             lines,
-            plain: true,
             selected: Some(self.selected - top),
         }
     }

@@ -93,9 +93,10 @@ impl ChatTabs {
             .and_then(|i| chat.log.blocks().get(i))
             .map(|b| b.id);
         let id = id?;
-        if let Some((_, path)) = chat.images.iter().find(|(block, _)| *block == id) {
-            let path = path.clone();
-            return chat_images::open(&path, &self.images);
+        if let Some(image) = chat.images.iter().find(|img| img.block == id) {
+            let path = image.path.clone();
+            let root = image.root.clone();
+            return chat_images::open(&path, std::slice::from_ref(&root), &self.images);
         }
         let notice = chat.open_notice(id);
         self.outgoing.push(notice);

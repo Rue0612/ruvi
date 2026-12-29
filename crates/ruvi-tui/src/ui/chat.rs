@@ -3,7 +3,7 @@
 //! background. Every color comes from the theme; plugin text is drawn as
 //! plain text.
 
-use ruvi_core::chat::layout_cols::{LEAD_COLS, text_col};
+use ruvi_core::chat::layout_cols::{CARE_COLS, LEAD_COLS, text_col, title_end};
 use std::collections::{BTreeMap, BTreeSet};
 
 use ruvi_core::chat::{ChatBlock, ChatBlockKind, ChatLayout, ChatMatch, ChatRowKind, ChatView};
@@ -11,9 +11,10 @@ use ruvi_core::layout::Rect;
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
+use crate::ui::block::CARE_MARK;
 use crate::ui::chat_card::{ChatCard, ChatCardState, render_card_row};
 use crate::ui::grid::{CellGrid, CellModifiers};
-use crate::ui::selection::SELECTION_GLYPH;
+use crate::ui::overlays::put_spans;
 use crate::ui::shown_text::{cells, shown_cells};
 use crate::ui::{Color, PluginRole, UiTheme};
 
@@ -41,15 +42,20 @@ const fn accent_role(kind: ChatBlockKind) -> PluginRole {
     }
 }
 
+/// The color of the bar of a panel of `kind`: an ordinary question has the
+/// gray of an ordinary box (decision 0099).
+fn panel_bar(kind: ChatBlockKind, theme: &UiTheme) -> Color {
+    match kind {
+        ChatBlockKind::Question => theme.gutter_fg,
+        _ => theme.plugin_fg(accent_role(kind)),
+    }
+}
+
 /// The color and modifiers of a text row of a block of `kind`.
 fn text_style(kind: ChatBlockKind, first: bool, theme: &UiTheme) -> (Color, CellModifiers) {
     match kind {
-        ChatBlockKind::Review
-        | ChatBlockKind::ReviewEnded
-        | ChatBlockKind::Question
-        | ChatBlockKind::Permission
-            if first =>
-        {
+        ChatBlockKind::Question if first => (theme.fg, CellModifiers::BOLD),
+        ChatBlockKind::Review | ChatBlockKind::ReviewEnded | ChatBlockKind::Permission if first => {
             (theme.plugin_fg(accent_role(kind)), CellModifiers::BOLD)
         }
         ChatBlockKind::Warning => (theme.plugin_fg(PluginRole::Warn), CellModifiers::NONE),
@@ -112,36 +118,30 @@ pub fn render_chat(grid: &mut CellGrid, area: Rect, frame: &ChatFrame<'_>, theme
         let accent = theme.plugin_fg(accent_role(block.kind));
         let bar = if marked.contains(&line.block) {
             Some((MARK_BAR, theme.plugin_fg(PluginRole::Warn)))
+        } else if block.kind.is_panel() {
+            Some((PANEL_BAR, panel_bar(block.kind, theme)))
         } else {
-            block.kind.is_panel().then_some((PANEL_BAR, accent))
+            // A plain block shows its selection as a selected row of a box.
+            is_selected.then_some((PANEL_BAR, theme.float_border_fg))
         };
         if let Some((bar, color)) = bar
             && area.width > 0
         {
-            grid.set_cell(row, area.col, bar, color, bg, None, CellModifiers::NONE);
+            // Without colors a selected panel's bar is in reverse video.
+            let mods = if is_selected {
+                CellModifiers::MARKED
+            } else {
+                CellModifiers::NONE
+            };
+            grid.set_cell(row, area.col, bar, color, bg, None, mods);
         }
-        if let Some(card) = cards.get(&line.block) {
+        let card = cards.get(&line.block);
+        if let Some(card) = card {
             render_card_row(grid, (row, area), line.kind, card, bg, theme);
         }
         if let ChatRowKind::Text { first, start, end } = line.kind {
-            if is_selected && first {
-                let marker_col = if bar.is_some() {
-                    area.col.saturating_add(1)
-                } else {
-                    area.col
-                };
-                if marker_col < area.col.saturating_add(area.width) {
-                    grid.set_cell(
-                        row,
-                        marker_col,
-                        SELECTION_GLYPH,
-                        theme.dialog_key_fg,
-                        bg,
-                        None,
-                        CellModifiers::BOLD,
-                    );
-                }
-            }
+            let title = card.is_some() && start < title_end(&block.text);
+            let care = title && block.kind == ChatBlockKind::Permission;
             let mark = match block.kind {
                 ChatBlockKind::Tool => Some((TOOL_MARK, CellModifiers::NONE)),
                 ChatBlockKind::TurnMeta => Some((TURN_MARK, CellModifiers::NONE)),
@@ -161,17 +161,24 @@ pub fn render_chat(grid: &mut CellGrid, area: Rect, frame: &ChatFrame<'_>, theme
                     mark_mods,
                 );
             }
-            let (fg, mut mods) = text_style(block.kind, first, theme);
+            let (fg, mut mods) = text_style(block.kind, first || title, theme);
             if is_selected && first {
                 mods |= CellModifiers::BOLD;
             }
-            let col = area.col.saturating_add(text_col(block.kind));
+            let mut lead = text_col(block.kind);
+            if care {
+                if first {
+                    put_care_mark(grid, (row, area), lead, (fg, bg));
+                }
+                lead += CARE_COLS;
+            }
+            let col = area.col.saturating_add(lead);
             let found = matches.get(&line.block).map_or(&[][..], Vec::as_slice);
             put_text(
                 grid,
                 (row, col),
                 (&block.text, start..end, found),
-                area.width.saturating_sub(text_col(block.kind)),
+                area.width.saturating_sub(lead),
                 (fg, bg, mods),
                 theme,
             );
@@ -232,6 +239,14 @@ pub fn chat_cursor(area: Rect, frame: &ChatFrame<'_>) -> Option<(u16, u16)> {
     let max_col = area.col.saturating_add(area.width.saturating_sub(1));
     let cursor_col = area.col.saturating_add(LEAD_COLS).min(max_col);
     Some((screen_row, cursor_col))
+}
+
+/// The `▲` before the title of a permission that waits, so that the colour
+/// is not its only sign.
+fn put_care_mark(grid: &mut CellGrid, (row, area): (u16, Rect), at: u16, (fg, bg): (Color, Color)) {
+    let mark = [(CARE_MARK.to_owned(), fg, CellModifiers::BOLD)];
+    let room = usize::from(area.width.saturating_sub(at));
+    put_spans(grid, row, area.col.saturating_add(at), &mark, room, bg);
 }
 
 fn fill(grid: &mut CellGrid, row: u16, area: Rect, bg: Color) {

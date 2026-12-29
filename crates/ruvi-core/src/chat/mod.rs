@@ -10,7 +10,9 @@ use crate::overlays::DialogChoice;
 
 /// Cells before a block's text, for frontends that draw the chat.
 pub mod layout_cols {
-    pub use super::layout::{GAP_ROWS, LEAD_COLS, MARK_COLS, answer_row_width, text_col};
+    pub use super::layout::{
+        CARE_COLS, GAP_ROWS, LEAD_COLS, MARK_COLS, answer_key_gap, text_col, title_end,
+    };
 }
 
 pub use self::layout::{ChatLayout, ChatRow, ChatRowKind};

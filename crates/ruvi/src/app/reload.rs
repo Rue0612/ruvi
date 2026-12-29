@@ -17,6 +17,7 @@ use ruvi_core::packages::plugins::{self, PluginSpec};
 use ruvi_modal::KeymapRegistry;
 
 use crate::external_plugins::sites::{PluginTables, same_sites, without_sites};
+use crate::features::picker::{self, Picker};
 use crate::*;
 
 /// Shown after a reload that changed something and had no problem to report.
@@ -92,9 +93,11 @@ pub(crate) fn apply_live(config: &RuviConfig, editor: &mut EditorState, modal: &
     );
     editor.set_showtabline(config.showtabline);
     editor.set_tab_close(config.tab_close());
+    editor.set_key_hints_panel(config.key_hints_panel());
     let hold = Duration::from_millis(config.tab_preview_hold);
     editor.set_preview_word(config.tab_preview_animation, hold);
     editor.set_window_placement(config.windows);
+    editor.set_inlay_hints_default(config.inlay_hints);
     let mut statusline = editor.statusline_settings().clone();
     statusline.style = config.statusline.style.into();
     statusline.icons = config.have_nerd_font;
@@ -123,8 +126,8 @@ fn pin_running(new: &mut RuviConfig, old: &RuviConfig) -> (Vec<&'static str>, Ve
     // `leader` and `localleader`: the built-in keys were written with them.
     // `file_tree`, `external_terminal`, `have_nerd_font`: built into the
     // plugins and keys registered at startup. `lsp`, `lsp_progress`, `servers`,
-    // `treesitter`, `plugin_host`, `home`: processes, installs and startup
-    // settings that run once.
+    // `treesitter`, `packages`, `plugin_host`, `home`: processes, installs and
+    // startup settings that run once.
     pin!(
         leader,
         localleader,
@@ -135,6 +138,7 @@ fn pin_running(new: &mut RuviConfig, old: &RuviConfig) -> (Vec<&'static str>, Ve
         lsp_progress,
         servers,
         treesitter,
+        packages,
     );
     let (newly_allowed, plugin_pinned) = pin_plugins(&mut new.plugin, &old.plugin);
     if plugin_pinned {
@@ -228,7 +232,7 @@ fn activate_newly_allowed(
             config,
             packages::WhenBusy::Wait,
             services.event_tx.clone(),
-            app::services::sync_events(),
+            app::package_events::sync_events(),
         );
     }
 }
@@ -238,7 +242,7 @@ pub(crate) fn reload_config(
     config: &mut RuviConfig,
     editor: &mut EditorState,
     modal: &mut ModalEngine,
-    frontend: &mut CrosstermFrontend,
+    frontend: &mut TerminalFrontend,
     services: &mut RuntimeServices,
 ) -> bool {
     reload_config_with(config, editor, modal, services, || {
@@ -305,6 +309,7 @@ fn apply_changes(
     apply_live(new, editor, modal);
     services.questions.set_delay(new.question_delay());
     services.dialog.approve_key = new.approve_key();
+    super::side_panel::configure(new, &mut services.plugins);
     let config_file = services.xdg_paths.as_ref().map(XdgPaths::config_file);
     services.history.configure(
         &new.history,
@@ -313,6 +318,13 @@ fn apply_changes(
     );
     if let Some(ext) = services.externals.as_mut() {
         ext.apply_config(new);
+    }
+    if old.picker_layout != new.picker_layout {
+        // One that isn't loaded yet would start with the layout of the start.
+        services.plugins.load(picker::PLUGIN_NAME);
+        if let Some(picker) = services.plugins.get_mut::<Picker>() {
+            picker.set_layout(new.picker_layout);
+        }
     }
     editor.apply_options_to_all_windows(old.tabstop, &new.to_window_options());
     if old.clipboard != new.clipboard {
@@ -355,7 +367,7 @@ fn reapply_keymaps_warnings(
     // Plugin keys come after `[keymaps]`, so they never replace the user's keys.
     let plugin_warnings = externals.map(|ext| ext.bind(modal)).unwrap_or_default();
     for warning in user_warnings.iter().chain(&plugin_warnings) {
-        tracing::warn!("{warning}");
+        log::warn!("{warning}");
     }
     user_warnings
         .into_iter()

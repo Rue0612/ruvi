@@ -276,7 +276,7 @@ fn verdict_outside(action: &str) -> Option<i32> {
 /// bubblewrap's network namespace always does.
 #[test]
 fn tcp_is_blocked() {
-    if !needs::available(&[Need::LocalTcp]) {
+    if !needs::available(&[Need::LocalTcp, Need::NestedSandbox]) {
         return;
     }
     let Some(abi) = landlock_abi() else { return };
@@ -300,7 +300,7 @@ fn tcp_is_blocked() {
 /// data directory still works, which shows the probe itself is sound.
 #[test]
 fn unix_sockets_outside_are_unreachable() {
-    if !needs::available(&[Need::UnixSocket]) {
+    if !needs::available(&[Need::UnixSocket, Need::NestedSandbox]) {
         return;
     }
     if landlock_abi().is_none() {

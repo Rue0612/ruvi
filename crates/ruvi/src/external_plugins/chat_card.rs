@@ -16,7 +16,7 @@ use ruvi_modal::{KeyPress, KeymapRegistry};
 use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
 use ruvi_protocols::plugin::{ChatBlockRef, UiConfirmParams};
 use ruvi_protocols::plugin_host::HostCall;
-use ruvi_tui::ui::chat_card::{ChatCard, ChatCardState, chat_card_hit};
+use ruvi_tui::ui::chat_card::{ChatCard, ChatCardState};
 use serde_json::Value;
 
 use super::{ChatTab, ChatTabs, bad, chat_area};
@@ -343,12 +343,12 @@ impl ChatTabs {
         true
     }
 
-    /// A click at screen cell `at` on an answer picks it. Returns whether
-    /// there is one.
+    /// A click anywhere on the row of an answer picks it, as in a dialog.
+    /// Returns whether there is one.
     pub(crate) fn click_answer(
         &mut self,
         editor: &mut EditorState,
-        (col, row): (u16, u16),
+        (_, row): (u16, u16),
         now: Instant,
     ) -> bool {
         let delay = self.options.question_delay;
@@ -374,13 +374,6 @@ impl ChatTabs {
         let Some(card) = chat.cards.iter().find(|c| c.block == block) else {
             return false;
         };
-        if !chat_card_hit(
-            card.question.choices(),
-            area.width,
-            col.saturating_sub(area.col),
-        ) {
-            return false;
-        }
         if card.takes_answer(now, delay) {
             chat.answer(block, choice, editor);
         }

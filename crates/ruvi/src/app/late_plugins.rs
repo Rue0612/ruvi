@@ -55,7 +55,7 @@ impl PluginLoader {
         });
         let changed_tx = wake_tx.clone();
         let on_packages_changed: external_plugins::packages::OnChanged = Arc::new(move |kind| {
-            let _ = changed_tx.try_send(app::services::packages_changed_event(kind));
+            let _ = changed_tx.try_send(app::package_events::packages_changed_event(kind));
         });
         Self {
             root: plugin_root(root, etcetera::home_dir().ok().as_deref()),
@@ -192,7 +192,7 @@ pub(crate) fn plugins_installed(
         services.late_plugins.waiting_home = None;
     }
     if let Some(first) = warnings.first() {
-        tracing::warn!("{}", warnings.join("; "));
+        log::warn!("{}", warnings.join("; "));
         modal.set_status_message(Some(first.clone()));
     }
     true

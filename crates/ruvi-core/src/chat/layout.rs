@@ -13,16 +13,15 @@ pub const LEAD_COLS: u16 = 2;
 /// Extra cells before the text of a block with a mark on its first row
 /// (a tool, the end of a turn, a warning): the mark and a space.
 pub const MARK_COLS: u16 = 2;
+/// Extra cells before the title of a permission that waits: its `▲` and a
+/// space.
+pub const CARE_COLS: u16 = 2;
 /// Rows between two blocks.
 pub const GAP_ROWS: usize = 1;
-/// Cells reserved for the selection marker (`❯ ` or `  `) on an answer row.
-const ANSWER_MARKER_COLS: usize = 2;
-/// Preferred cells between an answer label and its shortcut key when wide.
-const ANSWER_KEY_GAP_WIDE: usize = 4;
-/// Minimum cells between an answer label and its shortcut key before wrapping.
+/// Preferred cells between a shortcut key and its answer label when wide.
+const ANSWER_KEY_GAP_WIDE: usize = 2;
+/// Minimum cells between a shortcut key and its answer label before wrapping.
 const ANSWER_KEY_GAP_MIN: usize = 1;
-/// Trailing cell after the shortcut key on an answer row.
-const ANSWER_END_PAD: usize = 1;
 
 /// What one row of the chat holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -86,8 +85,8 @@ pub const fn text_col(kind: ChatBlockKind) -> u16 {
     }
 }
 
-/// Computes `(row_width, label_cols)` for `choices` inside a chat pane `width`
-/// cells wide. Reduces the gap between label and shortcut from 4 down to 1 cell
+/// Computes `(key_gap, label_cols)` for `choices` inside a chat pane `width`
+/// cells wide. Reduces the gap between key and label from 2 down to 1 cell
 /// before wrapping choice labels across continuation rows.
 fn answer_geometry(choices: &[DialogChoice], width: u16) -> (usize, usize) {
     let room = usize::from(width.saturating_sub(LEAD_COLS));
@@ -104,29 +103,22 @@ fn answer_geometry(choices: &[DialogChoice], width: u16) -> (usize, usize) {
         .map(|c| c.shortcut.map_or(0, |s| visible_width(&s.to_string())))
         .max()
         .unwrap_or(0);
-    let (wide_right, min_right) = if max_key > 0 {
-        (
-            ANSWER_KEY_GAP_WIDE + max_key + ANSWER_END_PAD,
-            ANSWER_KEY_GAP_MIN + max_key + ANSWER_END_PAD,
-        )
-    } else {
-        (ANSWER_END_PAD, ANSWER_END_PAD)
-    };
-    let wide = ANSWER_MARKER_COLS + max_label + wide_right;
-    if wide <= room {
-        return (wide, max_label.max(1));
+    if max_key == 0 {
+        return (0, room.max(1));
     }
-    let compact = ANSWER_MARKER_COLS + max_label + min_right;
-    if compact <= room {
-        return (room, max_label.max(1));
+    if max_key + ANSWER_KEY_GAP_WIDE + max_label <= room {
+        return (ANSWER_KEY_GAP_WIDE, max_label.max(1));
     }
-    let label_cols = room.saturating_sub(ANSWER_MARKER_COLS + min_right).max(1);
-    (room, label_cols)
+    if max_key + ANSWER_KEY_GAP_MIN + max_label <= room {
+        return (ANSWER_KEY_GAP_MIN, max_label.max(1));
+    }
+    let label_cols = room.saturating_sub(max_key + ANSWER_KEY_GAP_MIN).max(1);
+    (ANSWER_KEY_GAP_MIN, label_cols)
 }
 
-/// Rendered width in cells of an answer row for `choices` at pane width `cols`.
+/// Cells between the key column and the label column for `choices` at pane width `cols`.
 #[must_use]
-pub fn answer_row_width(choices: &[DialogChoice], cols: u16) -> usize {
+pub fn answer_key_gap(choices: &[DialogChoice], cols: u16) -> usize {
     answer_geometry(choices, cols).0
 }
 
@@ -277,6 +269,65 @@ impl ChatLayout {
     }
 }
 
+/// The end byte of the title of `text`, its first line after the blank ones
+/// before it: what a waiting question shows apart from the rest.
+#[must_use]
+pub fn title_end(text: &str) -> usize {
+    let start = text.len() - text.trim_start_matches('\n').len();
+    text[start..]
+        .find('\n')
+        .map_or_else(|| text.trim_end_matches('\n').len(), |at| start + at)
+}
+
+/// Appends the wrapped text rows of `block` at `index`, `cells` wide. A
+/// question that waits has its title, then an empty row, then the rest.
+fn layout_text(block: &ChatBlock, index: usize, cells: usize, out: &mut Vec<ChatRow>) {
+    // Blank lines around the text are the plugin's spacing; the
+    // layout spaces blocks itself.
+    let shown = block.text.trim_matches('\n');
+    let skipped = block.text.len() - block.text.trim_start_matches('\n').len();
+    let waits = !block.answers.is_empty();
+    let title = if waits {
+        title_end(&block.text)
+            .saturating_sub(skipped)
+            .min(shown.len())
+    } else {
+        shown.len()
+    };
+    let care = waits && block.kind == ChatBlockKind::Permission;
+    let mark = if care { usize::from(CARE_COLS) } else { 0 };
+    let mut first = true;
+    let mut push = |(start, end): (usize, usize), from: usize| {
+        let (start, end) = (start + from, end + from);
+        out.push(ChatRow {
+            block: index,
+            kind: ChatRowKind::Text { first, start, end },
+        });
+        first = false;
+    };
+    for range in wrap(&shown[..title], cells.saturating_sub(mark).max(1)) {
+        push(range, skipped);
+    }
+    let body = shown[title..].trim_start_matches('\n');
+    if !body.is_empty() {
+        out.push(ChatRow {
+            block: index,
+            kind: ChatRowKind::Pad,
+        });
+        let at = skipped + shown.len() - body.len();
+        for (start, end) in wrap(body, cells) {
+            out.push(ChatRow {
+                block: index,
+                kind: ChatRowKind::Text {
+                    first: false,
+                    start: start + at,
+                    end: end + at,
+                },
+            });
+        }
+    }
+}
+
 /// Appends the wrapped rows (including panel padding, excluding leading gap)
 /// for `block` at `index` and `width`.
 fn layout_block(block: &ChatBlock, index: usize, width: u16, out: &mut Vec<ChatRow>) {
@@ -288,19 +339,7 @@ fn layout_block(block: &ChatBlock, index: usize, width: u16, out: &mut Vec<ChatR
         });
     }
     let cells = usize::from(width.saturating_sub(text_col(block.kind)).max(1));
-    // Blank lines around the text are the plugin's spacing; the
-    // layout spaces blocks itself.
-    let shown = block.text.trim_matches('\n');
-    let skipped = block.text.len() - block.text.trim_start_matches('\n').len();
-    let mut first = true;
-    for (start, end) in wrap(shown, cells) {
-        let (start, end) = (start + skipped, end + skipped);
-        out.push(ChatRow {
-            block: index,
-            kind: ChatRowKind::Text { first, start, end },
-        });
-        first = false;
-    }
+    layout_text(block, index, cells, out);
     if !block.answers.is_empty() {
         let row = |kind| ChatRow { block: index, kind };
         let (_, label_cols) = answer_geometry(&block.answers, width);

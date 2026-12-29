@@ -54,6 +54,11 @@ impl std::fmt::Debug for SyntaxMap {
 }
 
 impl SyntaxMap {
+    /// Where the grammars come from.
+    pub(crate) const fn registry(&self) -> Option<&Arc<GrammarRegistry>> {
+        self.registry.as_ref()
+    }
+
     /// Uses `registry` to find grammars; all buffers are re-detected.
     pub fn set_registry(&mut self, registry: Arc<GrammarRegistry>) {
         self.registry = Some(registry);
@@ -305,19 +310,12 @@ fn new_entry(registry: &GrammarRegistry, path: Option<PathBuf>, filetype: Option
         .and_then(|name| match registry.load(&name) {
             Ok(config) => Some(config),
             Err(err) => {
-                tracing::warn!("syntax highlighting off: {err}");
+                log::warn!("syntax highlighting off: {err}");
                 None
             }
         })
         .and_then(|config| Syntax::new(config).ok());
-    let groups = syntax.as_ref().map_or_else(Vec::new, |s| {
-        s.config()
-            .highlights()
-            .capture_names()
-            .iter()
-            .map(|name| HighlightGroup::from_capture(name))
-            .collect()
-    });
+    let groups = syntax.as_ref().map_or_else(Vec::new, Syntax::groups);
     Entry {
         path,
         filetype,

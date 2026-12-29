@@ -188,18 +188,20 @@ fn answer_choices_shrink_gap_before_wrapping_at_narrow_widths() {
         DialogChoice::new("Allow once", Some('y')),
     ];
     chat.set_answers(1, short_choices.clone()).unwrap();
-    // max_label = 10, max_key = 1: min single-line room = 2 + 10 + 1 + 1 + 1 = 15 => width 17.
-    let compact = ChatLayout::new(chat.blocks(), 17);
+    // max_key = 1, max_label = 10:
+    // wide (gap 2) needs room 13 => width 15; compact (gap 1) needs room 12 => width 14.
+    assert_eq!(layout_cols::answer_key_gap(&short_choices, 15), 2);
+    let compact = ChatLayout::new(chat.blocks(), 14);
     let compact_answers: Vec<_> = compact
         .rows
         .iter()
         .filter(|r| matches!(r.kind, ChatRowKind::Answer { .. }))
         .collect();
     assert_eq!(compact_answers.len(), 2, "fits single-line with 1-cell gap");
-    assert_eq!(layout_cols::answer_row_width(&short_choices, 17), 15);
+    assert_eq!(layout_cols::answer_key_gap(&short_choices, 14), 1);
 
-    // At width 16 (room = 14), "Allow once" wraps across two rows.
-    let wrapped = ChatLayout::new(chat.blocks(), 16);
+    // At width 13 (room = 11), "Allow once" wraps across two rows.
+    let wrapped = ChatLayout::new(chat.blocks(), 13);
     let allow_rows: Vec<_> = wrapped
         .rows
         .iter()

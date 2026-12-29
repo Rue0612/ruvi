@@ -100,7 +100,7 @@ impl LanguageConfig {
         }
         match Query::new(&self.language, folds) {
             Ok(query) => self.folds = Some(query),
-            Err(err) => tracing::warn!("ignoring folds.scm for `{}`: {err}", self.name),
+            Err(err) => log::warn!("ignoring folds.scm for `{}`: {err}", self.name),
         }
         self
     }
@@ -179,12 +179,12 @@ const fn is_zero(n: &u32) -> bool {
 }
 
 #[derive(Debug)]
-struct Package {
-    dir: PathBuf,
-    manifest: GrammarManifest,
+pub(super) struct Package {
+    pub(super) dir: PathBuf,
+    pub(super) manifest: GrammarManifest,
 }
 
-type LoadResult = Result<Arc<LanguageConfig>, GrammarError>;
+pub(super) type LoadResult = Result<Arc<LanguageConfig>, GrammarError>;
 
 /// Finds and lazily loads grammars by name or file path.
 ///
@@ -193,9 +193,9 @@ type LoadResult = Result<Arc<LanguageConfig>, GrammarError>;
 #[derive(Debug, Default)]
 pub struct GrammarRegistry {
     packages_dir: Option<PathBuf>,
-    disabled: HashSet<String>,
+    pub(super) disabled: HashSet<String>,
     packages: OnceLock<Vec<Package>>,
-    loaded: Mutex<HashMap<String, LoadResult>>,
+    pub(super) loaded: Mutex<HashMap<String, LoadResult>>,
 }
 
 impl GrammarRegistry {
@@ -302,7 +302,7 @@ impl GrammarRegistry {
     }
 
     /// Scans the packages directory once. Unreadable manifests are skipped with a warning.
-    fn packages(&self) -> &[Package] {
+    pub(super) fn packages(&self) -> &[Package] {
         self.packages.get_or_init(|| {
             let Some(dir) = self.packages_dir.as_deref() else {
                 return Vec::new();
@@ -317,7 +317,7 @@ impl GrammarRegistry {
                 .filter_map(|dir| match read_manifest(&dir) {
                     Ok(manifest) => Some(Package { dir, manifest }),
                     Err(err) => {
-                        tracing::warn!("skipping grammar package: {err}");
+                        log::warn!("skipping grammar package: {err}");
                         None
                     }
                 })
@@ -490,7 +490,7 @@ fn load_package(package: &Package) -> Result<LanguageConfig, GrammarError> {
                 highlights.push_str(&text);
             }
             Err(_) => {
-                tracing::warn!("grammar `{name}` inherits `{parent}`, which is not installed");
+                log::warn!("grammar `{name}` inherits `{parent}`, which is not installed");
             }
         }
     }

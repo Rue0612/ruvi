@@ -7,10 +7,13 @@ use std::ops::Range;
 
 use unicode_segmentation::UnicodeSegmentation;
 
-use crate::visible_text::visible_width;
+use crate::visible_text::{visible_grapheme, visible_width};
 
 /// Most earlier entries one input remembers for `<Up>` / `<Down>`.
 pub const INPUT_HISTORY_LEN: usize = 100;
+
+/// Drawn for a character that is hidden, as in a password.
+const HIDDEN: &str = "•";
 
 /// The text, cursor and history of one text box.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -62,6 +65,19 @@ impl TextInput {
         self.text.insert_str(self.cursor, &clean);
         self.cursor += clean.len();
         self.recall = None;
+    }
+
+    /// Inserts `text` in a box of one line, as far as `max_chars` in all
+    /// allow. Line breaks at its end are dropped, the others become spaces.
+    pub fn insert_line(&mut self, text: &str, max_chars: usize) {
+        let room = max_chars.saturating_sub(self.text.chars().count());
+        let one_line = if text.contains(['\n', '\r']) {
+            text.trim_end().lines().collect::<Vec<_>>().join(" ")
+        } else {
+            text.to_owned()
+        };
+        let fits: String = one_line.chars().take(room).collect();
+        self.insert(&fits.replace('\r', " "));
     }
 
     fn prev_boundary(&self) -> Option<usize> {
@@ -141,6 +157,11 @@ impl TextInput {
             .map_or(self.text.len(), |i| self.cursor + i);
     }
 
+    /// Takes the text and leaves nothing of it here, not in the history either.
+    pub fn take(&mut self) -> String {
+        std::mem::take(self).text
+    }
+
     /// Takes the text to send: clears the box and remembers a non-empty
     /// entry for [`Self::older`].
     pub fn submit(&mut self) -> String {
@@ -189,6 +210,36 @@ impl TextInput {
         self.text = self.history[index].clone();
         self.cursor = self.text.len();
         self.recall = Some((index, draft));
+    }
+
+    /// The part around the cursor that fits in `cols` columns of a box of one
+    /// line, as the screen shows it, and the cursor's column in it. Only the
+    /// first `readable(characters)` characters are shown; the others are dots.
+    #[must_use]
+    pub fn one_line(&self, cols: usize, readable: impl FnOnce(usize) -> usize) -> (String, usize) {
+        let readable = readable(self.text.graphemes(true).count());
+        let shown = |(i, g)| {
+            if i < readable {
+                visible_grapheme(g)
+            } else {
+                HIDDEN.into()
+            }
+        };
+        let shown: Vec<_> = self.text.graphemes(true).enumerate().map(shown).collect();
+        // A cursor inside a cluster shows at the start of it.
+        let clusters = self.text.grapheme_indices(true);
+        let cursor = clusters
+            .take_while(|(i, g)| i + g.len() <= self.cursor)
+            .count();
+        let (mut first, mut col) = (cursor, 0);
+        while let Some(before) = first.checked_sub(1) {
+            let width = visible_width(&shown[before]);
+            if col + width >= cols {
+                break;
+            }
+            (first, col) = (before, col + width);
+        }
+        (shown[first..].concat(), col)
     }
 
     /// Wraps the text into rows of at most `width` display columns. Every

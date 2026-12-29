@@ -12,6 +12,7 @@
 
 mod access;
 mod disk;
+#[cfg(target_os = "linux")]
 mod log;
 mod remove;
 mod start;

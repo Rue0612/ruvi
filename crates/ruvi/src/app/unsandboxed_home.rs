@@ -8,7 +8,7 @@
 //! `allow_unsandboxed = true` and `home = "ruvi-home"` to `config.toml`,
 //! syncs `ruvi-home`, and displays the home screen without restarting Ruvi.
 
-use ruvi_core::overlays::{DialogChoice, DialogSnapshot};
+use ruvi_core::overlays::{DialogChoice, DialogKind, DialogSnapshot};
 use ruvi_core::packages::plugins;
 use ruvi_core::sandbox::Unsandboxed;
 
@@ -64,6 +64,7 @@ pub(crate) fn dialog(os: Unsandboxed) -> DialogSnapshot {
         KEEP_OFF_CHOICE,
     )
     .select(KEEP_OFF_CHOICE)
+    .of_kind(DialogKind::Caution)
 }
 
 /// Handles the user's answer to the first-run unsandboxed home dialog.
@@ -85,14 +86,14 @@ pub(crate) fn answer(
     match crate::config::shipped::enable_unsandboxed_home(&config_path, os) {
         Ok(true) => {}
         Ok(false) => {
-            tracing::info!(
-                path = %config_path.display(),
-                "kept existing user-authored config.toml unchanged"
+            log::info!(
+                "kept existing user-authored {} unchanged",
+                config_path.display()
             );
             return;
         }
         Err(err) => {
-            tracing::warn!(path = %config_path.display(), "cannot write config.toml: {err}");
+            log::warn!("cannot write {}: {err}", config_path.display());
             modal.set_status_message(Some(format!("cannot update config.toml: {err}")));
             return;
         }
@@ -121,7 +122,7 @@ pub(crate) fn answer(
             config,
             packages::WhenBusy::Wait,
             services.event_tx.clone(),
-            app::services::sync_events(),
+            app::package_events::sync_events(),
         );
     }
 }

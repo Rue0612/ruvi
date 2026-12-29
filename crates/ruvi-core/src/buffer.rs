@@ -6,11 +6,14 @@ use std::path::{Path, PathBuf};
 use compact_str::CompactString;
 use ropey::{Rope, RopeSlice};
 
+use crate::breakpoints::Breakpoints;
 use crate::coords::{
     BufferPoint, BufferRow, ByteIdx, CharIdx, Utf16Col, byte_to_utf16_col, utf16_col_to_byte,
 };
 use crate::disk_stamp::DiskStamp;
+use crate::display_map::InlaySpan;
 use crate::extmarks::{ExtmarkSnapshot, ExtmarkStore};
+use crate::inlay::Inlays;
 use crate::io::{IoError, identity_from_metadata};
 use crate::layout::ChangeList;
 use crate::sandbox::{Led, metadata_without_links, real_path, real_path_and_link};
@@ -18,6 +21,7 @@ use crate::tx::{
     BufferVersion, ChangeSet, Edit, InputEdit, Transaction, TxError, TxOrigin, UndoGroupId,
     apply_changeset_unchecked,
 };
+use crate::undo_block::UndoBlock;
 
 /// Line ending style detected on load and preserved on save.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -178,6 +182,9 @@ pub struct Buffer {
     next_undo_group: u64,
     syntax_journal: SyntaxJournal,
     change_history: ChangeHistory,
+    breakpoints: Breakpoints,
+    inlays: Inlays,
+    undo_block: Option<UndoBlock>,
 }
 
 /// Number of [`BufferChange`]s a [`Buffer`] keeps for [`Buffer::changes_since`].
@@ -335,6 +342,9 @@ impl Buffer {
             next_undo_group: 1,
             syntax_journal: SyntaxJournal::default(),
             change_history: ChangeHistory::default(),
+            breakpoints: Breakpoints::default(),
+            inlays: Inlays::default(),
+            undo_block: None,
         }
     }
 
@@ -357,6 +367,8 @@ impl Buffer {
     /// Records undo/redo steps, each with the text it applied to, under the current version.
     fn record_steps(&mut self, steps: Vec<(Rope, ChangeSet)>) {
         for (pre_image, changes) in steps {
+            self.inlays.apply(&changes);
+            self.breakpoints.follow(&changes, &pre_image);
             self.change_history.record(BufferChange {
                 version: self.version,
                 pre_image,
@@ -398,12 +410,23 @@ impl Buffer {
         &self.extmarks
     }
 
+    /// Where the debugger stops in this file.
+    #[must_use]
+    pub const fn breakpoints(&self) -> &Breakpoints {
+        &self.breakpoints
+    }
+
+    /// The breakpoints, to change them.
+    pub const fn breakpoints_mut(&mut self) -> &mut Breakpoints {
+        &mut self.breakpoints
+    }
+
     /// Returns a mutable reference to the buffer's [`ExtmarkStore`].
     pub const fn extmarks_mut(&mut self) -> &mut ExtmarkStore {
         &mut self.extmarks
     }
 
-    /// Sets a local (`'a'..='z'`) or special (`'`, `` ` ``, `.`, `[`, `]`, `<`, `>`) mark.
+    /// Sets a local (`'a'..='z'`) or special (`'`, `` ` ``, `.`, `[`, `]`, `<`, `>`, `^`) mark.
     ///
     /// Returns `false` if `name` is not a valid buffer mark name.
     pub fn set_mark(&mut self, name: char, point: BufferPoint) -> bool {
@@ -453,6 +476,10 @@ impl Buffer {
     /// Returns a mutable reference to the buffer's [`ChangeList`].
     pub const fn changelist_mut(&mut self) -> &mut ChangeList {
         &mut self.changelist
+    }
+
+    pub(crate) const fn undo_block_mut(&mut self) -> &mut Option<UndoBlock> {
+        &mut self.undo_block
     }
 
     fn buffer_point_to_byte(&self, point: BufferPoint) -> ByteIdx {
@@ -730,6 +757,20 @@ impl Buffer {
         self.saved_state_id = Some(self.current_state_id);
         self.version = self.version.next();
         self.change_history.reset(self.version);
+        self.inlays.replace(Vec::new());
+        self.breakpoints.clamp(self.rope.len_lines());
+    }
+
+    /// The inlay hints at the current text.
+    #[must_use]
+    pub const fn inlays(&self) -> &Inlays {
+        &self.inlays
+    }
+
+    /// Replaces the inlay hints, given for the current text. Returns whether
+    /// they differ.
+    pub(crate) fn set_inlays(&mut self, spans: Vec<InlaySpan>) -> bool {
+        self.inlays.replace(spans)
     }
 
     /// Drops the undo and redo history; the text stays.
@@ -967,11 +1008,16 @@ impl Buffer {
         self.next_state_id = self.next_state_id.saturating_add(1);
         self.current_state_id = state_after;
 
-        let can_coalesce = tx.origin == TxOrigin::InsertGroup
-            && tx.group_id.is_some()
-            && self.undo_stack.last().is_some_and(|top| {
-                top.origin == TxOrigin::InsertGroup && top.group_id == tx.group_id
-            });
+        let can_coalesce = self.undo_stack.last().is_some_and(|top| {
+            let same_insert = tx.origin == TxOrigin::InsertGroup
+                && tx.group_id.is_some()
+                && top.origin == TxOrigin::InsertGroup
+                && top.group_id == tx.group_id;
+            same_insert || UndoBlock::joins(self.undo_block.as_ref(), top.state_after)
+        });
+        if let Some(block) = self.undo_block.as_mut() {
+            block.note(state_after, &input_edits);
+        }
 
         if matches!(tx.origin, TxOrigin::User | TxOrigin::InsertGroup)
             && let (Some(first_edit), Some(last_edit)) = (input_edits.first(), input_edits.last())
@@ -1021,6 +1067,8 @@ impl Buffer {
             });
         }
 
+        self.inlays.apply(&tx.changes);
+        self.breakpoints.follow(&tx.changes, &pre_image);
         self.change_history.record(BufferChange {
             version: self.version,
             pre_image,
@@ -1089,6 +1137,9 @@ impl Buffer {
         });
 
         self.syntax_journal.record(&all_edits);
+        if let Some(block) = self.undo_block.as_mut() {
+            block.journal(&all_edits);
+        }
         Ok(Some(UndoOutcome {
             input_edits: all_edits,
             cursor: entry.cursor_before,
@@ -1138,6 +1189,9 @@ impl Buffer {
         });
 
         self.syntax_journal.record(&all_edits);
+        if let Some(block) = self.undo_block.as_mut() {
+            block.journal(&all_edits);
+        }
         Ok(Some(UndoOutcome {
             input_edits: all_edits,
             cursor: entry.cursor_before,
@@ -1161,7 +1215,7 @@ impl Buffer {
 }
 
 const fn is_valid_buffer_mark(name: char) -> bool {
-    name.is_ascii_lowercase() || matches!(name, '\'' | '`' | '.' | '[' | ']' | '<' | '>')
+    name.is_ascii_lowercase() || matches!(name, '\'' | '`' | '.' | '[' | ']' | '<' | '>' | '^')
 }
 
 fn shift_byte_left(pos: usize, edit: &Edit) -> usize {

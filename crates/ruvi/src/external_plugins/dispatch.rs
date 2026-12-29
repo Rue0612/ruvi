@@ -102,10 +102,16 @@ impl Externals {
                     let id = if view.kind == ViewKind::Home {
                         self.ui.home.open(&plugin, view)
                     } else {
-                        views.open(&plugin, view)
+                        views.ask(&plugin, view)
                     };
                     let id = id.map_err(invalid)?;
-                    Ok(to_value(&UiOpenResult { view: id }))
+                    views.set_screen(self.screen);
+                    let room = (id != HOME_VIEW).then(|| views.tell_room(id)).flatten();
+                    Ok(to_value(&UiOpenResult {
+                        view: id,
+                        cols: room.map(|(cols, _)| cols),
+                        rows: room.map(|(_, rows)| rows),
+                    }))
                 }),
                 methods::UI_UPDATE => parse::<UiUpdateParams>(&call.params).and_then(|p| {
                     if p.view == HOME_VIEW {

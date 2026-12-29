@@ -26,7 +26,10 @@ pub(super) struct Pump {
 
 /// Calls that answer when a job ends or the user decided, not at once.
 fn method_is_long(method: &str) -> bool {
-    matches!(method, methods::PACKAGES_RUN | methods::UI_CONFIRM)
+    matches!(
+        method,
+        methods::PACKAGES_RUN | methods::UI_CONFIRM | methods::BROWSER_OPEN
+    )
 }
 
 pub(super) async fn pump(mut incoming: IncomingReceiver, conn: Arc<Connection>, ctx: Pump) {
@@ -40,7 +43,7 @@ pub(super) async fn pump(mut incoming: IncomingReceiver, conn: Arc<Connection>, 
                 if note.method == methods::LOG {
                     log_line(&ctx.name, note.params.as_ref());
                 } else {
-                    tracing::debug!(
+                    log::debug!(
                         target: "ruvi::plugin",
                         "{}: ignoring notification `{}`",
                         ctx.name,
@@ -61,10 +64,10 @@ fn log_line(plugin: &str, params: Option<&Value>) {
     // Plugin text, so show control characters escaped.
     let message = message.escape_debug();
     match field("level") {
-        Some("error") => tracing::error!(target: "ruvi::plugin", "{plugin}: {message}"),
-        Some("warn") => tracing::warn!(target: "ruvi::plugin", "{plugin}: {message}"),
-        Some("debug" | "trace") => tracing::debug!(target: "ruvi::plugin", "{plugin}: {message}"),
-        _ => tracing::info!(target: "ruvi::plugin", "{plugin}: {message}"),
+        Some("error") => log::error!(target: "ruvi::plugin", "{plugin}: {message}"),
+        Some("warn") => log::warn!(target: "ruvi::plugin", "{plugin}: {message}"),
+        Some("debug" | "trace") => log::debug!(target: "ruvi::plugin", "{plugin}: {message}"),
+        _ => log::info!(target: "ruvi::plugin", "{plugin}: {message}"),
     }
 }
 
@@ -174,6 +177,7 @@ mod long_call_tests {
     fn only_calls_that_wait_for_the_user_get_the_long_timeout() {
         assert!(method_is_long(methods::PACKAGES_RUN));
         assert!(method_is_long(methods::UI_CONFIRM));
+        assert!(method_is_long(methods::BROWSER_OPEN));
         for m in [
             methods::PACKAGES_LIST,
             methods::EDITOR_EDIT,

@@ -10,8 +10,8 @@ administrator rights. Re-running updates. It never edits PATH or the
 registry and never writes config.toml (Ruvi writes its shipped config on
 first start). See `:help install`.
 
-  irm https://github.com/Rue0612/ruvi/releases/latest/download/install.ps1 | iex
-  & ([scriptblock]::Create((irm https://github.com/Rue0612/ruvi/releases/latest/download/install.ps1))) -Version v0.1.0
+Only v0.3.0 has a Windows executable for now (decision 0080), so ask for it:
+  & ([scriptblock]::Create((irm https://github.com/Rue0612/ruvi/releases/latest/download/install.ps1))) -Version v0.3.0
 
 .PARAMETER Version
 Install this release, such as v0.1.0 (default: the latest).

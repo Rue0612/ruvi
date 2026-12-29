@@ -181,24 +181,33 @@ impl EditorState {
             self.cursor_float = None;
             return false;
         }
-        self.cursor_float = Some(CursorFloatState {
-            buffer: self.active_buffer_id(),
-            cursor: self.cursor(),
-            version: buf.version(),
-            mode: FloatMode::Normal,
-            float: CursorFloatSnapshot {
-                title: "Diagnostics".to_owned(),
-                lines: crate::diagnostics::float_lines(&shown),
-                plain: false,
-                selected: None,
-            },
-        });
+        let lines = crate::diagnostics::float_lines(&shown);
+        self.open_float(String::new(), lines, None, FloatMode::Normal);
         true
     }
 
     /// Opens a plain text float at the cursor, such as the LSP hover on `K`. It
     /// closes when the cursor or the text changes or `mode` ends.
-    pub fn open_text_float(&mut self, title: &str, lines: Vec<String>, mode: FloatMode) {
+    pub fn open_text_float(&mut self, lines: Vec<String>, mode: FloatMode) {
+        let lines = lines.into_iter().map(|l| (FloatInk::Plain, l)).collect();
+        self.open_float(String::new(), lines, None, mode);
+    }
+
+    /// Opens a menu at the cursor, such as the code actions, with the row
+    /// `selected` marked. It closes as [`Self::open_text_float`] does.
+    pub fn open_menu_float(&mut self, title: &str, lines: Vec<String>, selected: usize) {
+        let lines = lines.into_iter().map(|l| (FloatInk::Plain, l)).collect();
+        self.open_float(title.to_owned(), lines, Some(selected), FloatMode::Normal);
+    }
+
+    /// Opens a float at the cursor, as [`Self::open_text_float`] does.
+    pub(super) fn open_float(
+        &mut self,
+        title: String,
+        lines: Vec<(FloatInk, String)>,
+        selected: Option<usize>,
+        mode: FloatMode,
+    ) {
         let buf = self.active_buffer();
         self.cursor_float = Some(CursorFloatState {
             buffer: self.active_buffer_id(),
@@ -206,13 +215,9 @@ impl EditorState {
             version: buf.version(),
             mode,
             float: CursorFloatSnapshot {
-                title: title.to_owned(),
-                lines: lines
-                    .into_iter()
-                    .map(|l| (crate::diagnostics::DiagnosticSeverity::Info, l))
-                    .collect(),
-                plain: true,
-                selected: None,
+                title,
+                lines,
+                selected,
             },
         });
     }

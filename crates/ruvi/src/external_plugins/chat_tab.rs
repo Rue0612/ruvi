@@ -6,7 +6,6 @@
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
-use std::path::PathBuf;
 use std::time::Duration;
 
 use compact_str::CompactString;
@@ -23,10 +22,11 @@ use ruvi_protocols::plugin::{self as wire, PERMISSION_DENIED};
 use ruvi_tui::ui::chat::{ChatFrame, chat_cursor, render_chat};
 use ruvi_tui::ui::{CellGrid, CursorShape, UiTheme};
 
-use super::chat_images;
+use super::chat_images::{self, ChatImage};
 use super::chat_mirror::ChatMirror;
 use super::host_ui::Notice;
 use super::map_tab::map_area;
+use super::roots::Root;
 use crate::config::{ChatMoveName, RuviConfig};
 use crate::images::config::ImagesConfig;
 
@@ -46,7 +46,7 @@ struct ChatTab {
     /// The questions asked in the chat.
     cards: Vec<Card>,
     /// The file of each image card.
-    pub(super) images: Vec<(u64, PathBuf)>,
+    pub(super) images: Vec<ChatImage>,
     /// The chat's name, as its tab shows it.
     title: String,
     /// The way to the chat on its plugin's map, when it has one.
@@ -278,6 +278,7 @@ impl ChatTabs {
         editor: &mut EditorState,
         plugin: &str,
         p: wire::ChatAppendParams,
+        allowed_roots: &[Root],
     ) -> Result<(), ResponseError> {
         let options = self.images.clone();
         let chat = self.own(plugin, p.tab)?;
@@ -286,8 +287,12 @@ impl ChatTabs {
         let mut images = Vec::new();
         let blocks = p.blocks.into_iter().map(|mut b| {
             if b.kind == wire::ChatBlockKind::Image {
-                let (text, path) = chat_images::card(&b.text, &options);
-                images.extend(path.map(|path| (b.id, path)));
+                let (text, found) = chat_images::card(&b.text, allowed_roots, &options);
+                images.extend(found.map(|(path, root)| ChatImage {
+                    block: b.id,
+                    path,
+                    root,
+                }));
                 b.text = text;
             }
             (b.id, kind(b.kind), b.text)
@@ -312,7 +317,7 @@ impl ChatTabs {
             chat.marked.retain(|id| log.has(*id));
             chat.pending.retain(|id| log.has(*id));
             chat.cards.retain(|card| log.has(card.block));
-            chat.images.retain(|(id, _)| log.has(*id));
+            chat.images.retain(|img| log.has(img.block));
         }
         let width = chat_area(editor).width;
         chat.update_layout_for_delta(width, prev_version, delta);
@@ -335,7 +340,7 @@ impl ChatTabs {
         chat.take_search(editor);
         chat.end_question(p.block, editor);
         // Other text: no longer the card of that file.
-        chat.images.retain(|(id, _)| *id != p.block);
+        chat.images.retain(|img| img.block != p.block);
         let prev_version = chat.log.version();
         let delta = chat.log.write(p.block, &p.text).map_err(|err| bad(&err))?;
         Self::changed(chat, editor, prev_version, delta)
@@ -352,7 +357,7 @@ impl ChatTabs {
         chat.take_search(editor);
         chat.end_question(p.block, editor);
         // Other text: no longer the card of that file.
-        chat.images.retain(|(id, _)| *id != p.block);
+        chat.images.retain(|img| img.block != p.block);
         let prev_version = chat.log.version();
         let delta = chat.log.update(p.block, &p.text).map_err(|err| bad(&err))?;
         Self::changed(chat, editor, prev_version, delta)
