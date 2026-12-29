@@ -12,7 +12,6 @@ treesitter = ["dep:tree-sitter", "dep:tree-sitter-loader", "dep:toml", "dep:semv
 
 [dependencies]
 compact_str = { workspace = true }
-ec4rs = { workspace = true }
 lz4_flex = { workspace = true }
 notify = { workspace = true }
 postcard = { workspace = true }
