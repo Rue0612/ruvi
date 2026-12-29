@@ -4,6 +4,7 @@ use std::path::PathBuf;
 
 use super::*;
 use crate::coords::{BufferRow, CharIdx};
+use crate::debug_view::DebugView;
 use crate::quickfix::{DiagSeverity, QuickfixEntry};
 
 fn with_list(entries: usize) -> EditorState {
@@ -115,4 +116,25 @@ fn scrolloff_keeps_every_entry_of_a_short_list_on_screen() {
     win.cursor = CharIdx(last);
     editor.sync_visible_viewports(100, 40, |_, _| 0);
     assert_eq!(editor.active_window().top_visual_row.0, 0);
+}
+
+#[test]
+fn the_panel_fits_between_the_code_and_the_debugger() {
+    let mut editor = with_list(2);
+    editor.set_debug_view(Some(DebugView {
+        panel: Some(Vec::new()),
+        ..DebugView::default()
+    }));
+    editor.sync_visible_viewports(100, 40, |_, _| 0);
+    let snapshot = editor.render_snapshot("NORMAL", None, None);
+    let (_, areas) = snapshot.debug.as_ref().expect("the debugger shows");
+    let (Some(output), Some(statusline)) = (areas.output, areas.statusline) else {
+        panic!("{areas:?}");
+    };
+    let [code, panel] = snapshot.windows.as_slice() else {
+        panic!("two windows");
+    };
+    assert_eq!(panel.rect.row, code.rect.row + code.rect.height);
+    assert_eq!(panel.rect.row + panel.rect.height, output.row);
+    assert_eq!(code.statusline_below, Some(statusline.row));
 }

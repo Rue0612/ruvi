@@ -36,7 +36,9 @@ impl EditorState {
 
     pub(super) fn split_side_panel(&self, content: Rect) -> (Rect, Option<Rect>) {
         match self.side_panel.wanted {
-            Some(wanted) if !self.is_view_buffer(self.active_buffer_id()) => {
+            Some(wanted)
+                if !self.is_view_buffer(self.active_buffer_id()) && !self.debug_panel_open() =>
+            {
                 crate::side_panel::split(content, wanted)
             }
             _ => (content, None),

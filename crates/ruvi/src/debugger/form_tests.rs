@@ -127,11 +127,12 @@ fn a_paste_goes_to_the_field_on_one_line() {
 #[test]
 fn a_click_chooses_the_field() {
     let mut rig = Rig::open(None);
-    let area = area(TERM).unwrap();
+    let block = block("Breakpoint at main.rs:3");
+    let area = block.content(area(&block, TERM).unwrap());
     let click = MouseEvent {
         kind: MouseKind::Down(MouseButton::Left),
         column: area.col + 30,
-        row: area.row + FIRST_FIELD + 2 * FIELD_STEP,
+        row: area.row + 2 * FIELD_STEP,
         modifiers: ruvi_tui::ui::KeyModifiers::default(),
     };
     rig.host

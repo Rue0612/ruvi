@@ -18,8 +18,12 @@ impl EditorState {
         ids.into_iter().find(|id| !panels.contains(id))
     }
 
-    /// The last row of the windows' area.
+    /// The row of the screen's statusline: the last of the windows' area, or
+    /// the one the debugger moved it to.
     pub(super) const fn statusline_row(&self) -> u16 {
+        if let Some(area) = self.last_debug_areas.statusline {
+            return area.row;
+        }
         let area = self.last_layout_area;
         (area.row + area.height).saturating_sub(1)
     }
@@ -71,7 +75,7 @@ impl EditorState {
     }
 
     /// The windows of `ids` that are panels.
-    fn panels_among(&self, ids: &[WindowId]) -> Vec<WindowId> {
+    pub(super) fn panels_among(&self, ids: &[WindowId]) -> Vec<WindowId> {
         if self.window_placement.mode_for(WindowKind::List) != WindowOpen::Panel {
             return Vec::new();
         }

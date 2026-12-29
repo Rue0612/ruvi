@@ -54,7 +54,7 @@ impl DebuggerArgs {
 }
 
 /// Where Ruvi installs debuggers.
-fn debuggers_dir(paths: &XdgPaths) -> PathBuf {
+pub(crate) fn debuggers_dir(paths: &XdgPaths) -> PathBuf {
     paths.data_dir.join("debuggers")
 }
 

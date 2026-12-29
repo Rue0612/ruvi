@@ -4,6 +4,7 @@ mod background;
 mod breakpoints;
 mod buffers;
 mod close;
+mod debug_view;
 mod decorations;
 mod diagnostic_lines;
 pub mod diagnostics;
@@ -37,6 +38,7 @@ mod virtual_lines;
 mod windows;
 
 pub use self::breakpoints::PlacedBreakpoint;
+pub use self::debug_view::WindowStop;
 pub use self::preview_word::PREVIEW_WORD;
 pub use self::scratch::SearchRows;
 pub use self::substitute_preview::{
@@ -481,6 +483,8 @@ pub struct RenderSnapshot {
     pub dock_rows: u16,
     /// Whether a panel at the left takes columns from the windows.
     pub side_panel: bool,
+    /// The debugger's screen and where its parts go, while it shows.
+    pub debug: Option<(crate::debug_view::DebugView, crate::debug_view::DebugAreas)>,
     /// Close button after each tab's label.
     pub tab_close: TabClose,
     /// Active macro recording register (`q{reg}`), if recording.
@@ -665,6 +669,8 @@ pub struct EditorState {
     unsaved: scratch::Unsaved,
     dock_rows: BTreeMap<TabId, u16>,
     side_panel: side_panel::SidePanelState,
+    debug_view: Option<crate::debug_view::DebugView>,
+    last_debug_areas: crate::debug_view::DebugAreas,
     diff_cache: RefCell<Option<Arc<DiffPairCache>>>,
     diff_dirty: Cell<bool>,
     #[cfg(test)]
@@ -779,6 +785,8 @@ impl EditorState {
             unsaved: scratch::Unsaved::default(),
             dock_rows: BTreeMap::new(),
             side_panel: side_panel::SidePanelState::default(),
+            debug_view: None,
+            last_debug_areas: crate::debug_view::DebugAreas::default(),
             diff_cache: RefCell::new(None),
             diff_dirty: Cell::new(false),
             #[cfg(test)]

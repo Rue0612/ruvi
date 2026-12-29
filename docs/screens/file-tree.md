@@ -87,6 +87,6 @@ Any front end keeps the box, the order, the marks and the field that is only the
 - Rue picked the sidebar as an option beside the box, which is the default.
 - `<C-Left>` and `<C-w>h` enter the sidebar as if it were a window, and `<Esc>` leaves it without closing it.
 - It starts 35 columns wide, never takes more than half the screen, and under 60 columns the box shows instead.
-- It is not drawn beside a plugin's view, such as a chat. The debugger's panel uses the same columns (`ruvi_core::side_panel`).
+- It is not drawn beside a plugin's view, such as a chat. The debugger's panel takes its place while it is open, and the tree then opens in the box.
 - The preview is the one of the searches: the same shape of box, the same reading and limits (decision 0103).
 - It reads the folders again when a file is saved, when Git or an open file changes, and when the terminal gets the focus back. Any other change made outside Ruvi shows after `R`.
