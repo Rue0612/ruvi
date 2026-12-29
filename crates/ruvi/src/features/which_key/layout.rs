@@ -17,10 +17,8 @@ const MIN_COL_WIDTH: usize = 14;
 pub(super) const COL_SPACING: usize = 3;
 /// Blank cells between a key and its description.
 pub(super) const KEY_GAP: usize = 2;
-/// Cells left of the keys: the bar and its padding.
-pub(super) const PAD_LEFT: usize = 3;
-/// Cells right of the keys.
-pub(super) const PAD_RIGHT: usize = 2;
+/// Cells of the box beside the content: the bar, a blank and the right padding.
+pub(super) const PAD_X: usize = 4;
 /// Narrowest corner box, so its title row fits.
 const CORNER_MIN_WIDTH: usize = 44;
 /// Rows around the keys: padding, title, gap, padding.
@@ -35,7 +33,9 @@ pub struct Screen {
     pub cols: u16,
     /// Rows, the command line included.
     pub rows: u16,
-    /// The cursor, as `(column, row)`.
+    /// The cursor, as `(row, column)`, like [`CellGrid::cursor_pos`].
+    ///
+    /// [`CellGrid::cursor_pos`]: ruvi_tui::ui::CellGrid::cursor_pos
     pub cursor: Option<(u16, u16)>,
 }
 
@@ -49,7 +49,6 @@ pub(super) struct Panel {
     pub(super) padded: bool,
     pub(super) key_rows: usize,
     pub(super) cols: usize,
-    pub(super) key_width: usize,
 }
 
 impl Panel {
@@ -82,34 +81,46 @@ fn fit(room: u16, want: u16) -> (u16, u16, bool) {
     (rows + chrome, rows, padded)
 }
 
-/// Cells each column of `page` takes: its widest entry, at least
-/// [`MIN_COL_WIDTH`] and never more than `avail`.
-pub(super) fn column_widths(
-    page: &[Entry],
-    key_rows: usize,
-    key_width: usize,
-    avail: usize,
-) -> Vec<usize> {
+/// One column of a screenful.
+pub(super) struct Column<'a> {
+    pub(super) entries: &'a [Entry],
+    /// Cells its widest key takes, so its descriptions line up.
+    pub(super) key_width: usize,
+    /// Its widest entry, at least [`MIN_COL_WIDTH`] and never more than the
+    /// room there is.
+    pub(super) width: usize,
+}
+
+/// The columns of `page`, `key_rows` entries each.
+pub(super) fn split(page: &[Entry], key_rows: usize, avail: usize) -> Vec<Column<'_>> {
     page.chunks(key_rows.max(1))
-        .map(|column| {
-            let widest = column
-                .iter()
-                .map(|e| text_width(&e.desc))
-                .max()
-                .unwrap_or(0);
-            (key_width + KEY_GAP + widest).max(MIN_COL_WIDTH).min(avail)
+        .map(|entries| {
+            let widest = |text: fn(&Entry) -> &str| {
+                entries
+                    .iter()
+                    .map(|e| text_width(text(e)))
+                    .max()
+                    .unwrap_or(0)
+            };
+            let key_width = widest(|e| &e.key);
+            let item = key_width + KEY_GAP + widest(|e| &e.desc);
+            Column {
+                entries,
+                key_width,
+                width: item.max(MIN_COL_WIDTH).min(avail),
+            }
         })
         .collect()
 }
 
-fn total_width(widths: &[usize]) -> usize {
-    widths.iter().sum::<usize>() + COL_SPACING * widths.len().saturating_sub(1)
+fn total_width(columns: &[Column<'_>]) -> usize {
+    let cells: usize = columns.iter().map(|c| c.width).sum();
+    cells + COL_SPACING * columns.len().saturating_sub(1)
 }
 
 /// What the columns are chosen from.
 struct Columns<'a> {
     entries: &'a [Entry],
-    key_width: usize,
     /// Cells for the columns.
     avail: usize,
     rows_wanted: usize,
@@ -126,7 +137,7 @@ impl Columns<'_> {
         let rows = self.rows(cols, rows);
         self.entries
             .chunks(rows * cols)
-            .map(|page| total_width(&column_widths(page, rows, self.key_width, self.avail)))
+            .map(|page| total_width(&split(page, rows, self.avail)))
             .max()
             .unwrap_or(0)
     }
@@ -146,7 +157,6 @@ pub(super) fn place(entries: &[Entry], screen: Screen, settings: KeyHintsPanel) 
     if entries.is_empty() || screen.rows < 3 {
         return None;
     }
-    let key_width = entries.iter().map(|e| text_width(&e.key)).max()?;
     let screen_width = usize::from(screen.cols);
     let corner = settings.position == KeyHintsPosition::Corner;
     let default_rows = if corner { CORNER_ROWS } else { BAND_ROWS };
@@ -163,8 +173,7 @@ pub(super) fn place(entries: &[Entry], screen: Screen, settings: KeyHintsPanel) 
     };
     let columns = Columns {
         entries,
-        key_width,
-        avail: room.saturating_sub(PAD_LEFT + PAD_RIGHT).max(1),
+        avail: room.saturating_sub(PAD_X).max(1),
         rows_wanted: usize::from(rows_wanted),
     };
     let most = if !corner {
@@ -177,7 +186,7 @@ pub(super) fn place(entries: &[Entry], screen: Screen, settings: KeyHintsPanel) 
     let cols = columns.fitting(columns.rows_wanted, most);
     let want = u16::try_from(columns.rows(cols, columns.rows_wanted)).unwrap_or(rows_wanted);
     let width = if corner {
-        (columns.width(cols, columns.rows_wanted) + PAD_LEFT + PAD_RIGHT)
+        (columns.width(cols, columns.rows_wanted) + PAD_X)
             .max(CORNER_MIN_WIDTH)
             .min(screen_width)
     } else {
@@ -190,7 +199,7 @@ pub(super) fn place(entries: &[Entry], screen: Screen, settings: KeyHintsPanel) 
     let cap = (screen.rows / 2).max(2).min(limit);
     let (mut height, mut key_rows, mut padded) = fit(cap, want);
     let mut top = limit - height;
-    if let Some((col, row)) = screen.cursor
+    if let Some((row, col)) = screen.cursor
         && col >= left
         && row >= top
         && row < limit
@@ -203,8 +212,7 @@ pub(super) fn place(entries: &[Entry], screen: Screen, settings: KeyHintsPanel) 
     // Fewer rows than wanted may take another number of columns.
     let cols = if key_rows < want {
         let shown = columns.fitting(usize::from(key_rows), most);
-        if columns.width(shown, usize::from(key_rows)) + PAD_LEFT + PAD_RIGHT <= usize::from(width)
-        {
+        if columns.width(shown, usize::from(key_rows)) + PAD_X <= usize::from(width) {
             shown
         } else {
             cols
@@ -220,6 +228,5 @@ pub(super) fn place(entries: &[Entry], screen: Screen, settings: KeyHintsPanel) 
         padded,
         key_rows: usize::from(key_rows),
         cols,
-        key_width,
     })
 }

@@ -51,10 +51,10 @@ fn wheel(kind: MouseKind, column: u16, row: u16) -> MouseEvent {
 #[test]
 fn band_has_four_rows_of_keys_above_the_command_line() {
     let wk = hints("di", KeyHintsPanel::default());
-    let panel = wk.place(screen(140, 24, None)).unwrap();
-    assert_eq!((panel.left, panel.width), (0, 140));
+    let panel = wk.place(screen(104, 24, None)).unwrap();
+    assert_eq!((panel.left, panel.width), (0, 104));
     assert_eq!((panel.key_rows, panel.top + panel.height), (4, 23));
-    let lines = drawn(&wk, 140, 24);
+    let lines = drawn(&wk, 104, 24);
     let title = &lines[usize::from(panel.top) + 1];
     assert!(title.contains("di  Delete inside  "), "{lines:#?}");
     assert!(title.ends_with("Bksp back   Esc close"), "{lines:#?}");
@@ -159,7 +159,7 @@ fn the_panel_never_covers_the_cursor_row() {
         let wk = hints("di", settings);
         for rows in 8..=30 {
             for row in 0..rows - 1 {
-                let panel = wk.place(screen(100, rows, Some((99, row)))).unwrap();
+                let panel = wk.place(screen(100, rows, Some((row, 99)))).unwrap();
                 assert!(
                     !panel.contains(99, row),
                     "{rows} rows, cursor {row}: {panel:?}"
@@ -194,4 +194,14 @@ fn text_is_cut_and_never_passes_the_edges() {
     let wk = hints("<leader>", KeyHintsPanel::default());
     let lines = drawn(&wk, 24, 20);
     assert!(lines.iter().any(|l| l.contains('…')), "{lines:#?}");
+}
+
+#[test]
+fn the_grids_cursor_is_left_uncovered() {
+    let wk = hints("di", KeyHintsPanel::default());
+    let mut grid = CellGrid::new(100, 28);
+    grid.set_cursor(Some((4, 80)), ruvi_tui::ui::CursorShape::Block);
+    wk.render(&mut grid, &UiTheme::default());
+    assert_eq!(grid.row_text(4).trim(), "", "line 5 was covered");
+    assert_ne!(grid.row_text(21).trim(), "", "the band left the bottom");
 }

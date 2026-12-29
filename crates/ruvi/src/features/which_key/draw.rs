@@ -1,15 +1,16 @@
 //! Draws the placed key hints panel.
 
 use ruvi_core::display_map::char_display_width;
-use ruvi_tui::ui::{CellGrid, CellModifiers, Color, UiTheme};
+use ruvi_core::layout::Rect;
+use ruvi_tui::ui::{
+    Block, CellGrid, CellModifiers, Color, PluginRole, UiTheme, draw_block, put_keys,
+};
 
 use super::entries::Entry;
-use super::layout::{COL_SPACING, KEY_GAP, PAD_LEFT, PAD_RIGHT, Panel, column_widths};
+use super::layout::{COL_SPACING, KEY_GAP, Panel, split};
 use super::text_width;
 
 const ELLIPSIS: char = '…';
-/// The thin bar on the panel's left edge.
-const BAR: char = '▎';
 /// Blank cells between the parts of the title row.
 const PART_GAP: usize = 2;
 const HELP_GAP: usize = 3;
@@ -58,27 +59,20 @@ pub(super) fn panel(
     entries: &[Entry],
     first: usize,
 ) {
-    let bg = theme.cursorline_bg;
-    let left = usize::from(panel.left);
-    let right = left + usize::from(panel.width);
-    for row in panel.top..panel.top + panel.height {
-        for col in panel.left..panel.left + panel.width {
-            grid.set_cell_with_char(row, col, ' ', theme.fg, bg, None, CellModifiers::NONE);
-        }
-        let style = CellModifiers::NONE;
-        grid.set_cell_with_char(
-            row,
-            panel.left,
-            BAR,
-            theme.which_key_group_fg,
-            bg,
-            None,
-            style,
-        );
-    }
-    let text = left + PAD_LEFT;
-    let end = right.saturating_sub(PAD_RIGHT);
-    let title_row = panel.top + u16::from(panel.padded);
+    let frame = Block {
+        airy: panel.padded,
+        ..Block::default()
+    };
+    let area = Rect {
+        row: panel.top,
+        col: panel.left,
+        width: panel.width,
+        height: panel.height,
+    };
+    let inner = draw_block(grid, area, &frame, theme);
+    let text = usize::from(inner.col);
+    let end = text + usize::from(inner.width);
+    let title_row = inner.row;
     let shown = entries.len().saturating_sub(first).min(panel.per_page());
     draw_header(
         grid,
@@ -89,20 +83,14 @@ pub(super) fn panel(
     );
     let first_key_row = title_row + if panel.padded { 2 } else { 1 };
     let page = &entries[first.min(entries.len())..][..shown];
-    let widths = column_widths(
-        page,
-        panel.key_rows,
-        panel.key_width,
-        end.saturating_sub(text),
-    );
     let mut x = text;
     // Entries flow down each column, then on to the next.
-    for (column, width) in page.chunks(panel.key_rows).zip(widths) {
-        for (entry, y) in column.iter().zip(first_key_row..) {
-            let span = (y, x, (x + width).min(end));
-            draw_entry(grid, theme, span, panel.key_width, entry);
+    for column in split(page, panel.key_rows, end.saturating_sub(text)) {
+        let right = (x + column.width).min(end);
+        for (entry, y) in column.entries.iter().zip(first_key_row..) {
+            draw_entry(grid, theme, (y, x, right), column.key_width, entry);
         }
-        x += width + COL_SPACING;
+        x += column.width + COL_SPACING;
     }
 }
 
@@ -113,7 +101,7 @@ fn draw_header(
     header: &Header<'_>,
     (first, shown, total): (usize, usize, usize),
 ) {
-    let bg = theme.cursorline_bg;
+    let bg = theme.block_bg();
     let count = count(first, shown, total);
     let mut title = header.title;
     let mut help = help(first, shown, total);
@@ -159,7 +147,7 @@ fn draw_header(
             bold,
         );
     }
-    let dim = theme.which_key_separator_fg;
+    let dim = theme.plugin_fg(PluginRole::Muted);
     put(
         grid,
         (row, x + PART_GAP, end),
@@ -168,11 +156,14 @@ fn draw_header(
         bg,
         CellModifiers::NONE,
     );
-    let mut x = end.saturating_sub(help_width(&help));
-    for (key, what) in help {
-        x = put(grid, (row, x, end), key, theme.which_key_group_fg, bg, bold);
-        x = put(grid, (row, x + 1, end), what, dim, bg, CellModifiers::NONE) + HELP_GAP;
-    }
+    let at = end.saturating_sub(help_width(&help));
+    put_keys(
+        grid,
+        (row, column(at)),
+        &help,
+        end.saturating_sub(at),
+        theme,
+    );
 }
 
 fn draw_entry(
@@ -182,8 +173,8 @@ fn draw_entry(
     key_width: usize,
     entry: &Entry,
 ) {
-    let bg = theme.cursorline_bg;
-    let key_fg = theme.which_key_group_fg;
+    let bg = theme.block_bg();
+    let key_fg = theme.dialog_key_fg;
     put(
         grid,
         (row, x, end),
@@ -219,7 +210,7 @@ fn put(
         if cx + w > end {
             break;
         }
-        let col = u16::try_from(cx).unwrap_or(u16::MAX);
+        let col = column(cx);
         grid.set_cell_with_char(row, col, ch, fg, bg, None, style);
         if w == 2 {
             grid.set_continuation(row, col + 1, fg, bg, None, style);
@@ -227,6 +218,10 @@ fn put(
         cx += w;
     }
     cx
+}
+
+fn column(x: usize) -> u16 {
+    u16::try_from(x).unwrap_or(u16::MAX)
 }
 
 /// Cuts `text` to `width` cells, ending in `…` when it was longer.

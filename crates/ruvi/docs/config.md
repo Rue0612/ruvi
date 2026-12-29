@@ -180,7 +180,7 @@ The title row shows the keys typed so far and, when the list doesn't fit, how mu
 
 The panel takes at most half of the screen's height, and moves to the top or gets shorter so it never covers the cursor.
 
-Theme keys: `which_key_group_fg`, `which_key_desc_fg`, `which_key_separator_fg`, `float_fg`, `cursorline_bg`.
+Theme keys: `which_key_group_fg` (groups), `which_key_desc_fg`, `which_key_separator_fg` (register and mark contents). The box, its keys and its title use the colors of every dialog (`:help theme`).
 
 ## Keymaps
 

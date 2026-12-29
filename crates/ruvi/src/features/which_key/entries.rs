@@ -67,6 +67,10 @@ pub(super) fn typed_keys(prefix: &str, leader: KeyPress) -> String {
 /// How a key is drawn in the panel. With a Nerd Font, special keys become
 /// glyphs like which-key's `icons.keys` (`<Space>` → `󱁐`, `<C-w>` → `󰘴 w`).
 pub(super) fn key_label(key: KeyPress, have_nerd_font: bool) -> String {
+    // `<` is one key, not the name Vim's notation gives it.
+    if key == KeyPress::char('<') {
+        return "<".to_owned();
+    }
     if !have_nerd_font {
         return key.to_notation();
     }
