@@ -48,6 +48,7 @@ Approved after the list below was written.
 | `T8.18` | The extra empty last line of a file. After `T8.17`. |
 | `T8.19` | Later: snippet jumps, file paths and automatic signature help in completion, the missing search keys (`<leader>/`, `ss`, `sd`, `gO`, `gW`, resume), the word under the cursor highlighted, `markdownlint`, `:CheckHealth` and a built-in terminal. |
 | `T8.20` | A columns layout for the map, to show a board (kanban): the same cards, actions and mouse, open to any plugin. Approved. |
+| `T8.21` | Ruvi's part of the harness's tool plugins, the terminal one first: two pull requests, after its screens are approved. |
 
 ## Beta 0.2
 
