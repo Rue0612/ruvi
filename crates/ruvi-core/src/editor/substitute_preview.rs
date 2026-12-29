@@ -42,6 +42,8 @@ pub struct SubstitutePreviewSnapshot {
     pub total_matches: usize,
     /// Total number of lines modified by the substitution.
     pub affected_lines: usize,
+    /// The range goes on past what was counted, so both totals are minimums.
+    pub more: bool,
 }
 
 /// Projects sorted, disjoint Tree-sitter syntax spans from a row's original
@@ -126,6 +128,7 @@ impl EditorState {
             lines,
             total_matches: preview.total_matches,
             affected_lines: preview.affected_lines,
+            more: preview.more,
         })
     }
 

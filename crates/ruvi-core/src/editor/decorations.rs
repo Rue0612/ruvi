@@ -325,6 +325,17 @@ impl EditorState {
         None
     }
 
+    /// The buffer rows the active window shows, without those hidden in a
+    /// closed fold.
+    #[must_use]
+    pub fn active_visible_rows(&self) -> Vec<std::ops::Range<usize>> {
+        self.windows
+            .get(&self.active_window)
+            .map_or_else(Vec::new, |win| {
+                visible_highlight_row_ranges(win, win.viewport.1)
+            })
+    }
+
     /// Sets search match highlights and the focused match projected into [`RenderSnapshot`].
     pub fn set_search_highlights(
         &mut self,

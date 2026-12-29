@@ -1254,7 +1254,6 @@ fn visible_buffer_rows(win: &WindowState, height: u16) -> std::ops::Range<usize>
 
 /// Coalesced visible buffer row ranges shown by `win`, excluding hidden rows
 /// inside closed folds (while keeping each closed fold's visible header row).
-#[cfg(feature = "treesitter")]
 fn visible_highlight_row_ranges(win: &WindowState, height: u16) -> Vec<std::ops::Range<usize>> {
     let dm = &win.display_map;
     let start_vrow = win.top_visual_row.0;
