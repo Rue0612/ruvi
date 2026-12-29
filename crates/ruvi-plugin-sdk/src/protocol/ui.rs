@@ -110,9 +110,26 @@ pub struct View {
     /// Ruvi ignores it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cursor: Option<usize>,
+    /// Lines of a list the cursor may stop on, counted from 0, in rising
+    /// order: the choices, not the headings, notes or empty lines. Omitted:
+    /// every line. An older Ruvi ignores it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub selectable: Option<Vec<usize>>,
     /// Keys the view reacts to.
     #[serde(default)]
     pub keys: Vec<ViewKey>,
+}
+
+impl View {
+    /// Whether the cursor of a list may stop on line `line`.
+    #[must_use]
+    pub fn can_select(&self, line: usize) -> bool {
+        line < self.lines.len()
+            && self
+                .selectable
+                .as_ref()
+                .is_none_or(|choices| choices.binary_search(&line).is_ok())
+    }
 }
 
 /// `ui/open` result and the `window` of other `ui/*` calls.

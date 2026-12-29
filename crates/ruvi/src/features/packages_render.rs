@@ -77,6 +77,7 @@ impl Packages {
             return;
         }
         let (cols, rows) = (grid.width(), grid.height());
+        self.list.at.set((0, 0, 0, 0));
         if cols < 20 || rows < 8 {
             render_compact_fallback(grid, "Packages", "Esc/q", theme);
             return;
@@ -255,7 +256,11 @@ impl Packages {
             .map(|e| display_width(&e.name))
             .max()
             .unwrap_or(0);
-        let scroll = list_scroll(self.scroll, selected, visible.len(), list_rows, 0);
+        let before = self.list.scroll.get();
+        let scroll = list_scroll(before, selected, visible.len(), list_rows, 0);
+        self.list.scroll.set(scroll);
+        let area = (start_row, ctx.base_col, ctx.inner_cols, list_rows);
+        self.list.at.set(area);
         let mut selected_row = None;
         for (vis, &idx) in visible.iter().skip(scroll).take(list_rows).enumerate() {
             let Some(entry) = shared.entries.get(idx) else {

@@ -133,6 +133,24 @@ pub(super) const fn scroll_for_span(
     }
 }
 
+/// The first display row on screen, in a window of `rows` content rows: the
+/// stored `scroll`, moved so the cursor line of a list stays visible.
+pub(super) fn shown_scroll(
+    view: &View,
+    index: &RowIndex,
+    cursor: usize,
+    scroll: usize,
+    rows: usize,
+) -> usize {
+    let total = index.total();
+    if view.list && view.can_select(cursor) {
+        let (start, height) = index.span(cursor);
+        scroll_for_span(scroll, start, height, total, rows)
+    } else {
+        scroll.min(total.saturating_sub(rows))
+    }
+}
+
 /// Draws a full plugin view inside `rect` with soft-wrapped content, selection
 /// markers for list views, and a multi-row key legend.
 pub(super) fn draw_view(
@@ -162,13 +180,7 @@ pub(super) fn draw_view(
     let width = text_width(inner_cols, view.list);
 
     let index = row_index(cache, &view.lines, width);
-    let (item_start, item_height) = index.span(cursor);
-    let total_rows = index.total();
-    let display_scroll = if view.list {
-        scroll_for_span(scroll, item_start, item_height, total_rows, rows)
-    } else {
-        scroll.min(total_rows.saturating_sub(rows))
-    };
+    let display_scroll = shown_scroll(view, index, cursor, scroll, rows);
 
     draw_content(view, index, cursor, display_scroll, rect, rows, grid, theme);
     draw_legend(&legend, rect, base_col, inner_cols, grid, theme);
@@ -200,7 +212,7 @@ fn draw_content(
         }
         let count = index.span(line_idx).1;
         let wrapped = wrap_line(line, index.width);
-        let is_selected = view.list && line_idx == cursor;
+        let is_selected = view.list && line_idx == cursor && view.can_select(line_idx);
         let row_bg = if is_selected {
             theme.cursorline_bg
         } else {

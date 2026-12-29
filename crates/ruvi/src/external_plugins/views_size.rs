@@ -1,9 +1,8 @@
 //! Tells plugins how much room their views have (`ui/open`, `ui/resized`),
 //! so that they can lay their lines out for it.
 
-use super::{
-    MIN_COLS, Outgoing, PluginViews, UiResizedParams, View, ViewId, content_rows, text_width,
-};
+use super::super::views_draw::text_width;
+use super::{MIN_COLS, Outgoing, PluginViews, UiResizedParams, View, ViewId, content_rows};
 
 impl PluginViews {
     /// The columns and rows of content of `view` on the screen, as it is

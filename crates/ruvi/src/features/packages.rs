@@ -24,13 +24,15 @@ use ruvi_core::packages::status::{self, Entry, State};
 use ruvi_core::packages::{Catalog, PackageError, servers::ServerCatalog};
 use ruvi_modal::{CommandId, KeyCode, KeyPress};
 use ruvi_protocols::lsp::progress::{ProgressEvent, ProgressKind};
-use ruvi_tui::ui::{CellGrid, MouseEvent, MouseKind, UiTheme};
+use ruvi_tui::ui::{CellGrid, MouseButton, MouseEvent, MouseKind, UiTheme};
 
 use crate::config::XdgPaths;
 use crate::packages::{PROGRESS_GROUP, capitalize};
 use crate::plugin::{LoadOn, Plugin, PluginContext, PluginSpec};
 use crate::service::Services;
 
+#[path = "packages_mouse.rs"]
+mod mouse;
 #[path = "packages_render.rs"]
 mod render;
 
@@ -177,7 +179,7 @@ pub struct Packages {
     shared: Arc<Mutex<Shared>>,
     open: bool,
     selected: usize,
-    scroll: usize,
+    list: mouse::ListArea,
     /// Pending inline confirmation for `X` removal.
     confirm_remove: Option<(Kind, String)>,
     /// Active `/` filter query.
@@ -205,7 +207,7 @@ impl Packages {
             shared: Arc::new(Mutex::new(Shared::default())),
             open: false,
             selected: 0,
-            scroll: 0,
+            list: mouse::ListArea::default(),
             confirm_remove: None,
             filter: String::new(),
             filtering: false,
@@ -246,7 +248,7 @@ impl Packages {
     pub fn open(&mut self) {
         self.open = true;
         self.selected = 0;
-        self.scroll = 0;
+        self.list.scroll.set(0);
         self.confirm_remove = None;
         self.filter.clear();
         self.filtering = false;
@@ -336,7 +338,7 @@ impl Packages {
         let len = self.visible_len();
         if len == 0 {
             self.selected = 0;
-            self.scroll = 0;
+            self.list.scroll.set(0);
         } else {
             self.selected = self.selected.min(len - 1);
         }
@@ -816,6 +818,7 @@ impl Plugin for Packages {
         match mouse.kind {
             MouseKind::ScrollDown => self.move_selection(WHEEL_ROWS.cast_signed()),
             MouseKind::ScrollUp => self.move_selection(-WHEEL_ROWS.cast_signed()),
+            MouseKind::Down(MouseButton::Left) => return self.click(mouse),
             _ => return false,
         }
         true

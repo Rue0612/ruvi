@@ -1,0 +1,147 @@
+//! Where the cursor of a plugin window goes: keys and the wheel move it, a
+//! click puts it on a line.
+
+use ruvi_modal::{KeyCode, KeyModifiers, KeyPress};
+use ruvi_protocols::plugin::{UiKeyParams, View};
+use ruvi_tui::ui::MouseEvent;
+
+use super::super::views_draw::{
+    content_rows, layout_legend, row_index, scroll_for_span, shown_scroll, text_width,
+};
+use super::{MIN_COLS, OpenView, Outgoing, PluginViews, Rect};
+
+/// The line `view` asks for, or else `now`, among its lines: the nearest one
+/// the cursor may stop on, looking down first.
+pub(super) fn line_in(view: &View, now: usize) -> usize {
+    let last = view.lines.len().saturating_sub(1);
+    let wanted = view.cursor.unwrap_or(now).min(last);
+    (wanted..=last)
+        .chain((0..wanted).rev())
+        .find(|&line| view.can_select(line))
+        .unwrap_or(wanted)
+}
+
+/// The line `delta` choices away from `from`, or as far as they go, and the
+/// steps there was no choice for.
+fn step(view: &View, from: usize, delta: isize) -> (usize, usize) {
+    let mut at = from;
+    let mut left = delta.unsigned_abs();
+    while left > 0 {
+        let wanted = |&line: &usize| view.can_select(line);
+        let next = if delta < 0 {
+            (0..at).rev().find(wanted)
+        } else {
+            (at + 1..view.lines.len()).find(wanted)
+        };
+        let Some(next) = next else {
+            break;
+        };
+        at = next;
+        left -= 1;
+    }
+    (at, left)
+}
+
+impl OpenView {
+    /// Moves the cursor `delta` choices in a window drawn at `rect`. Past the
+    /// first and the last one the text scrolls, with the cursor still on
+    /// screen.
+    fn move_cursor(&mut self, delta: isize, rect: Option<Rect>) {
+        let rows = rect.map_or(1, |r| content_rows(&self.view, r));
+        let inner_cols = rect.map_or(usize::from(MIN_COLS - 2), |r| {
+            usize::from(r.width.saturating_sub(2))
+        });
+        let width = text_width(inner_cols, self.view.list);
+        let index = row_index(self.wrapped.get_mut(), &self.view.lines, width);
+        let total = index.total();
+        let max_scroll = total.saturating_sub(rows);
+        if !(self.view.list && self.view.can_select(self.cursor)) {
+            self.scroll = self.scroll.saturating_add_signed(delta).min(max_scroll);
+            return;
+        }
+        let (cursor, left) = step(&self.view, self.cursor, delta);
+        self.cursor = cursor;
+        let (start, height) = index.span(cursor);
+        let scroll = scroll_for_span(self.scroll, start, height, total, rows);
+        let beyond = if delta < 0 {
+            // Up, no further than the cursor's last row at the bottom.
+            let lowest = (start + height).saturating_sub(rows).min(start);
+            scroll.saturating_sub(left).max(lowest)
+        } else {
+            scroll.saturating_add(left).min(start).min(max_scroll)
+        };
+        self.scroll = if left > 0 { beyond } else { scroll };
+    }
+
+    /// The line drawn at screen cell (`column`, `row`) of a window at `rect`.
+    fn line_at(&mut self, rect: Rect, column: u16, row: u16) -> Option<usize> {
+        if column <= rect.left || column + 1 >= rect.left + rect.width {
+            return None;
+        }
+        let inner_cols = usize::from(rect.width.saturating_sub(2));
+        let inner_rows = usize::from(rect.height.saturating_sub(2));
+        let legend = layout_legend(&self.view, inner_cols, inner_rows).len();
+        let rows = inner_rows.saturating_sub(legend);
+        let below = usize::from(row.checked_sub(rect.top + 1)?);
+        if below >= rows {
+            return None;
+        }
+        let width = text_width(inner_cols, self.view.list);
+        let index = row_index(self.wrapped.get_mut(), &self.view.lines, width);
+        let first = shown_scroll(&self.view, index, self.cursor, self.scroll, rows);
+        let at = first + below;
+        if at >= index.total() {
+            return None;
+        }
+        let line = index.line_at(at);
+        // Keep what is on screen where it is.
+        self.scroll = first;
+        Some(line)
+    }
+}
+
+impl PluginViews {
+    /// Moves the cursor line (a `list` view) or scrolls the topmost view.
+    pub(super) fn move_by(&mut self, delta: isize, term: (u16, u16)) {
+        let rect = self
+            .views
+            .last()
+            .and_then(|v| self.rect_of(&v.view, term.0, term.1));
+        if let Some(open) = self.views.last_mut() {
+            open.move_cursor(delta, rect);
+        }
+    }
+
+    /// A left click: the cursor goes to the choice under it, and the view's
+    /// `<CR>` key, if it has one, is pressed there. Returns whether the click
+    /// was on a choice.
+    pub(crate) fn click(&mut self, mouse: MouseEvent, term: (u16, u16)) -> bool {
+        let rect = self
+            .views
+            .last()
+            .and_then(|v| self.rect_of(&v.view, term.0, term.1));
+        let Some((open, rect)) = self.views.last_mut().zip(rect) else {
+            return false;
+        };
+        let Some(line) = open
+            .line_at(rect, mouse.column, mouse.row)
+            .filter(|&line| open.view.list && open.view.can_select(line))
+        else {
+            return false;
+        };
+        open.cursor = line;
+        let enter = KeyPress::new(KeyCode::Enter, KeyModifiers::NONE);
+        if let Some(&(_, index)) = open.keys.iter().find(|(press, _)| *press == enter) {
+            let params = UiKeyParams {
+                view: open.id,
+                action: open.view.keys[index].action.clone(),
+                line: Some(line),
+            };
+            self.outbox.push(Outgoing::Key {
+                plugin: open.owner.clone(),
+                params,
+            });
+        }
+        true
+    }
+}
