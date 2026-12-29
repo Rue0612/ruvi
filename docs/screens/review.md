@@ -28,6 +28,12 @@ A tree from left to right: the whole change, its groups, then each change. A box
 
 ![Map](https://raw.githubusercontent.com/Rue0612/ruvi-media/211c7876df01317f6045c2a3e5c8916aed5a1846/ruvi/screens-review/02-map.png)
 
+A plugin can add actions for the whole map ([0111](../decisions/0111-a-plugin-can-act-on-a-whole-map.md)). They are at the end of the bar and in the right-click menu, and their keys work from any box. The harness has one, `t` for "Test the tests"; its words in the bar change while it runs:
+
+![Map with an action of its own](https://raw.githubusercontent.com/Rue0612/ruvi-media/0a4d619f22542be74fbe046e1da6a30cedde523e/ruvi/map-actions/map-running.png)
+
+![The action in the right-click menu](https://raw.githubusercontent.com/Rue0612/ruvi-media/0a4d619f22542be74fbe046e1da6a30cedde523e/ruvi/map-actions/map-menu.png)
+
 The group `Not on the map` is made by Ruvi, for changes that the plugin's map leaves out. They need an answer too.
 
 Zoomed all the way out, only titles stay:
@@ -109,6 +115,7 @@ Names are for `[keymaps]`; `:help keymaps` lists the keys in effect.
 | Map | `map.next_node`, `map.prev_node` | `]n`, `[n` |
 | Map | `map.enter`, `map.up`, `map.back` | `<CR>`, `-`, `q` |
 | Map | `map.next_filter`, `map.prev_filter` | `<Tab>`, `<S-Tab>` |
+| Map | A plugin's action for the whole map | The plugin asks for it; a key of `[keymaps.map]` wins |
 
 The mouse selects a box, filters, and drags the map.
 

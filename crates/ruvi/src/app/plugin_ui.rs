@@ -88,6 +88,10 @@ pub(crate) fn tab_key(
         || ui.menu_key(kp, editor)
         || ui.typing_key(kp, editor)
         || (normal && ui.card_key(kp, editor, modal.registry()))
+        // After `f` or `"`, the next key is the one they wait for.
+        || (normal
+            && !modal.waits_for_key()
+            && ui.whole_map_key(kp, editor, modal.registry()))
 }
 
 /// Whether the editor takes a paste: not when the docked input or the map's

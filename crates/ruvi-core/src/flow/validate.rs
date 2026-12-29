@@ -4,6 +4,7 @@ use std::collections::BTreeSet;
 use std::path::{Component, Path};
 
 use super::card::{FlowColumnState, FlowLayout, validate_card, validate_line};
+use super::map_actions::validate_map_actions;
 use super::session::FlowSession;
 use super::types::{
     FLOW_TITLE_PREFIX, FlowActionState, FlowEdgeState, FlowError, FlowFilterState,
@@ -374,6 +375,9 @@ pub(super) fn apply_update(
     }
     if let Some(summary) = spec.summary {
         session.summary = validate_line(summary, "summary")?;
+    }
+    if let Some(actions) = spec.map_actions {
+        session.map_actions = validate_map_actions(actions, session.layout)?;
     }
     Ok(())
 }

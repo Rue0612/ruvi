@@ -7,6 +7,7 @@
 mod card;
 mod host_nodes;
 pub mod map;
+mod map_actions;
 mod menu;
 mod session;
 mod types;
@@ -21,6 +22,7 @@ pub use self::card::{
     MAX_CARD_LABEL_CHARS, MAX_CARD_LINES, MAX_LINE_SPANS, MAX_MAP_NAME_CHARS, MAX_PLACE,
     MAX_SPAN_CHARS,
 };
+pub use self::map_actions::FlowMapActionState;
 pub use self::menu::{CardMenu, CardMenuLine, CardMenuRow};
 pub use self::session::FlowSession;
 pub use self::types::{
@@ -36,6 +38,7 @@ pub use self::types::{
 pub use self::validate::format_flow_title;
 
 use self::card::validate_line;
+use self::map_actions::validate_map_actions;
 use self::validate::{
     apply_update, sanitize_checked_single, sanitize_single_line, validate_active_filter,
     validate_columns, validate_edges, validate_filters, validate_groups, validate_nodes,
@@ -97,6 +100,7 @@ impl FlowStore {
             }
             None => nodes[0].id.clone(),
         };
+        let map_actions = validate_map_actions(spec.map_actions, spec.layout)?;
         let id = self.next_id.max(1);
         self.next_id = id + 1;
         self.sessions.push(FlowSession {
@@ -120,6 +124,7 @@ impl FlowStore {
             summary,
             revision: 1,
             back: spec.back,
+            map_actions,
         });
         Ok(id)
     }

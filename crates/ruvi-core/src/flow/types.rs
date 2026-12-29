@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use thiserror::Error;
 
 use super::card::{FlowCardState, FlowColumnState, FlowLayout, FlowSpan};
+use super::map_actions::FlowMapActionState;
 use crate::review::DiffSide;
 
 /// Most concurrent flows one plugin may keep open at once.
@@ -356,6 +357,8 @@ pub struct FlowOpenSpec {
     pub summary: Vec<FlowSpan>,
     /// Going out of the outer map of an [`FlowLayout::Around`] flow closes it.
     pub back: bool,
+    /// What can be done with the whole map.
+    pub map_actions: Vec<FlowMapActionState>,
 }
 
 /// Parameters for updating an existing flow session (full or incremental).
@@ -389,6 +392,8 @@ pub struct FlowUpdateSpec {
     pub columns: Option<Vec<FlowColumnState>>,
     /// Replace the line over an [`FlowLayout::Around`] map when `Some`.
     pub summary: Option<Vec<FlowSpan>>,
+    /// Replace the actions of the whole map when `Some`.
+    pub map_actions: Option<Vec<FlowMapActionState>>,
 }
 
 /// What the box of the group `label` counts: its nodes that are not
@@ -447,6 +452,12 @@ pub enum FlowError {
     /// Action count on a node exceeded what the layout allows.
     #[error("node `{0}` may have at most {1} actions")]
     TooManyActions(String, usize),
+    /// More actions of a whole map than [`MAX_FLOW_ACTIONS`].
+    #[error("a map may have at most {MAX_FLOW_ACTIONS} actions")]
+    TooManyMapActions,
+    /// Actions of a whole map on one of cards, whose actions its cards have.
+    #[error("only a `tree` map has `actions`: give them to the cards")]
+    MapActionsOnCards,
     /// Duplicate or empty identifier.
     #[error("invalid or duplicate id `{0}`")]
     InvalidId(String),
