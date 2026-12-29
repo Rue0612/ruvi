@@ -119,9 +119,6 @@ const TOPICS: &[HelpTopic] = &[
             "lsp",
             "servers",
             "install-server",
-            "debuggers",
-            "install-debugger",
-            "codelldb",
         ],
         markdown: include_str!("../docs/config.md"),
     },
@@ -200,7 +197,15 @@ const TOPICS: &[HelpTopic] = &[
     HelpTopic {
         name: "cli",
         title: "Command Line",
-        aliases: &["command-line", "flags", "install-grammar", "grammars"],
+        aliases: &[
+            "command-line",
+            "flags",
+            "install-grammar",
+            "grammars",
+            "debuggers",
+            "install-debugger",
+            "codelldb",
+        ],
         markdown: include_str!("../docs/cli.md"),
     },
     HelpTopic {
