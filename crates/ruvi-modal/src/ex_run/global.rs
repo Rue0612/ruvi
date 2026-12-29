@@ -95,7 +95,7 @@ impl ModalEngine {
         if row_matches(row, regex, editor.active_buffer()) == invert {
             return Ok(DispatchOutcome::Continue);
         }
-        self.run_ex_text(command, editor)
+        self.run_ex_text(command, Typed::default(), editor)
     }
 
     /// Runs `command` on each row. An error on one doesn't keep it from the
@@ -114,7 +114,7 @@ impl ModalEngine {
             self.ex_run.check_interrupt()?;
             set_cursor_row_char_col(editor, row, 0);
             self.motion_state.curswant = None;
-            match self.run_ex_text(command, editor) {
+            match self.run_ex_text(command, Typed::default(), editor) {
                 Ok(outcome) if leaves(&outcome) => return Ok(outcome),
                 // The answer to a question comes after this command.
                 Ok(_) if self.asks_something() => return Ok(DispatchOutcome::Continue),

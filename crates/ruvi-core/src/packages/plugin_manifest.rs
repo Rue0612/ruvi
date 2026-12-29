@@ -30,7 +30,7 @@
 use std::collections::BTreeMap;
 use std::path::{Component, Path};
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
 use super::PackageError;
 use super::plugins::valid_name;
@@ -77,9 +77,42 @@ pub struct PluginManifestFile {
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct SidecarsDecl {
-    /// Key of the plugin's config whose tables with a `url` are sidecars
-    /// (`"agents"` for `[plugin.<name>.config.agents.<id>]`).
-    pub config: String,
+    /// Keys of the plugin's config whose tables with a `url` are sidecars
+    /// (`"agents"` for `[plugin.<name>.config.agents.<id>]`). The manifest
+    /// writes one key as text, and several as a list.
+    #[serde(deserialize_with = "one_or_more")]
+    pub config: Vec<String>,
+}
+
+impl SidecarsDecl {
+    fn check(&self) -> Result<(), String> {
+        if self.config.is_empty() {
+            return Err("sidecars.config names no config key".to_owned());
+        }
+        for (at, key) in self.config.iter().enumerate() {
+            if !valid_name(key) {
+                return Err(format!("sidecars.config `{key}` is not a config key"));
+            }
+            if self.config[..at].contains(key) {
+                return Err(format!("sidecars.config names `{key}` twice"));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Reads a text, or a list of them.
+fn one_or_more<'de, D: Deserializer<'de>>(from: D) -> Result<Vec<String>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged, expecting = "expected a config key, or a list of them")]
+    enum Keys {
+        One(String),
+        More(Vec<String>),
+    }
+    Ok(match Keys::deserialize(from)? {
+        Keys::One(key) => vec![key],
+        Keys::More(keys) => keys,
+    })
 }
 
 /// `[plugin]`.
@@ -281,13 +314,8 @@ impl PluginManifestFile {
         if let Some(service) = &self.service {
             service.check().map_err(bad)?;
         }
-        if let Some(sidecars) = &self.sidecars
-            && !valid_name(&sidecars.config)
-        {
-            return Err(bad(format!(
-                "sidecars.config `{}` is not a config key",
-                sidecars.config
-            )));
+        if let Some(sidecars) = &self.sidecars {
+            sidecars.check().map_err(bad)?;
         }
 
         let a = &self.activation;

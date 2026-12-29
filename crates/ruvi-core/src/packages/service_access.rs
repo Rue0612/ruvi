@@ -152,10 +152,10 @@ pub struct ServiceRequest<'a> {
     pub requested: &'a [Capability],
     /// The sites the manifest lists.
     pub sites: &'a [Site],
-    /// The key of the plugin's config with its sidecars, whose own `sites`
+    /// The keys of the plugin's config with its sidecars, whose own `sites`
     /// count for the service
     /// ([`SidecarsDecl::config`](super::plugin_manifest::SidecarsDecl::config)).
-    pub sidecars: Option<&'a str>,
+    pub sidecars: &'a [String],
     /// Where plugins are installed.
     pub plugins_dir: &'a Path,
     /// The plugin's data directory, which exists.
