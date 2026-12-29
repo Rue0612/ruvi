@@ -38,7 +38,7 @@ fn finish(job: &Job) -> (Vec<String>, JobNews) {
 }
 
 fn look(dir: &Path) -> Project {
-    let (lines, news) = finish(&Job::look(dir, Arc::new(|| {})).unwrap());
+    let (lines, news) = finish(&Job::look(dir, None, None, Arc::new(|| {})).unwrap());
     match news {
         JobNews::Found(project) => project,
         other => panic!("{other:?} {lines:?}"),
@@ -106,4 +106,28 @@ fn the_nearest_package_holds_a_file() {
     let main = dir.path().join("src/main.rs");
     assert_eq!(package_dir(&main), Some(dir.path()));
     assert_eq!(package_dir(Path::new("/")), None);
+}
+
+#[test]
+fn the_test_at_the_cursor_comes_first_and_runs_alone() {
+    let dir = project("at_cursor", "fn main() {}\n");
+    let root = std::fs::canonicalize(dir.path()).unwrap();
+    let code = "#[test]\nfn works() {}\n";
+    let find = |file: &str| {
+        let file = root.join(file);
+        let test = TestAt::find(file.clone(), code, 1);
+        assert!(test.is_some());
+        let job = Job::look(dir.path(), Some(file), test, Arc::new(|| {}));
+        let (_, JobNews::Found(project)) = finish(&job.unwrap()) else {
+            panic!("no project");
+        };
+        project.targets[0].clone()
+    };
+    let found = find("tests/whole.rs");
+    assert_eq!((found.name.as_str(), found.label()), ("works", "this test"));
+    assert_eq!(found.choice, ["--test", "whole"]);
+    let arguments = ["works", "--exact", "--include-ignored"];
+    assert_eq!(found.arguments()[..3], arguments);
+    std::fs::write(root.join("src/apart.rs"), code).unwrap();
+    assert_eq!(find("src/apart.rs").test, None, "no target has it");
 }

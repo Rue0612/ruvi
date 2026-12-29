@@ -14,7 +14,7 @@ Ruvi runs a Rust program or its tests under `codelldb`. Install it once with `ru
 - `<leader>dq` — End the program (`debug.stop`)
 - `<leader>dn` — Choose another program or test (`debug.choose`)
 
-The first `<F5>` asks what to run: the programs, tests and examples of the Cargo project of the open file. The next ones run the same again. Cargo builds it first, from the saved files: the output says when a file has changes that are not saved.
+The first `<F5>` asks what to run: the programs, tests and examples of the Cargo project of the open file. With the cursor in a test, that test alone is the first choice. The next ones run the same again: `<leader>dn` asks again. Cargo builds it first, from the saved files: the output says when a file has changes that are not saved.
 
 Debugging runs the project's code, `build.rs` included, so it works only in a folder you trust (`:trust`). It never works in the folders where plugins and agents write.
 
