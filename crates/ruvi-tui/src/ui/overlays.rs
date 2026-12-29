@@ -28,7 +28,7 @@ pub(super) const BORDER: u16 = 2;
 pub(super) const ELLIPSIS: &str = "…";
 
 /// One colored piece of a line.
-pub(super) type Span = (String, Color, CellModifiers);
+pub type Span = (String, Color, CellModifiers);
 
 pub(super) fn width(text: &str) -> usize {
     UnicodeWidthStr::width(text)
@@ -43,14 +43,7 @@ fn spans_width(spans: &[Span]) -> usize {
 
 /// Writes `spans` from `col` on `row`, cut at `max` columns (with an
 /// ellipsis when something was cut).
-pub(super) fn put_spans(
-    grid: &mut CellGrid,
-    row: u16,
-    col: u16,
-    spans: &[Span],
-    max: usize,
-    bg: Color,
-) {
+pub fn put_spans(grid: &mut CellGrid, row: u16, col: u16, spans: &[Span], max: usize, bg: Color) {
     let total = spans_width(spans);
     let limit = if total > max {
         max.saturating_sub(width(ELLIPSIS))
