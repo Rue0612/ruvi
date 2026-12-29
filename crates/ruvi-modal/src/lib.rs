@@ -42,6 +42,7 @@ pub mod scopes;
 pub mod search;
 mod search_cache;
 mod set_options;
+mod substitute_live;
 mod user_commands;
 mod visual;
 
@@ -273,6 +274,8 @@ pub struct ModalEngine {
     history_cursor: Option<usize>,
     history_draft: String,
     inccommand: IncCommandMode,
+    /// The search highlight is showing what a `:s` being typed would replace.
+    substitute_marked: bool,
     confirm_on_ex: bool,
     overwrite: overwrite::Overwrite,
     autoread: bool,
@@ -361,6 +364,7 @@ impl ModalEngine {
             history_cursor: None,
             history_draft: String::new(),
             inccommand: IncCommandMode::Split,
+            substitute_marked: false,
             confirm_on_ex: false,
             overwrite: overwrite::Overwrite::default(),
             autoread: true,
