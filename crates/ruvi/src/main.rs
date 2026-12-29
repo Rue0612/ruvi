@@ -10,6 +10,7 @@ pub mod cli;
 pub mod clipboard;
 pub mod cmdline_completion;
 pub mod config;
+mod debuggers;
 pub mod external_plugins;
 pub mod features;
 pub mod file_index;
@@ -134,20 +135,11 @@ pub enum AppEvent {
     Progress(ruvi_protocols::lsp::progress::ProgressEvent),
 }
 
-fn main() {
-    // A helper mode, such as the sandbox trampoline, runs before anything
-    // else: it must not parse the program's arguments, read config or touch
-    // the terminal.
-    if let Some(code) = cli::run_as_helper(std::env::args_os().skip(1)) {
-        std::process::exit(code);
-    }
-
-    // Parse CLI flags (--help / --version) BEFORE checking stdout TTY so
-    // `ruvi --help | cat` and `ruvi --version | cat` succeed cleanly.
-    let parsed_cli = cli::parse_cli();
-
-    if let Some(command) = &parsed_cli.grammar_command {
-        let code = match XdgPaths::resolve() {
+/// Runs the package command that `cli` asks for instead of the editor, if any.
+/// Returns its exit code.
+fn run_package_command(cli: &cli::ParsedCli) -> Option<i32> {
+    if let Some(command) = &cli.grammar_command {
+        return Some(match XdgPaths::resolve() {
             Ok(paths) => {
                 let config = RuviConfig::load_for_cli(&paths);
                 grammars::run(
@@ -162,12 +154,11 @@ fn main() {
                 eprintln!("ruvi: {err}");
                 1
             }
-        };
-        std::process::exit(code);
+        });
     }
 
-    if parsed_cli.sync_packages {
-        let code = match XdgPaths::resolve() {
+    if cli.sync_packages {
+        return Some(match XdgPaths::resolve() {
             Ok(paths) => {
                 let config = RuviConfig::load_for_cli(&paths);
                 packages::run_sync(
@@ -181,12 +172,11 @@ fn main() {
                 eprintln!("ruvi: {err}");
                 1
             }
-        };
-        std::process::exit(code);
+        });
     }
 
-    if let Some(command) = &parsed_cli.plugin_command {
-        let code = match XdgPaths::resolve() {
+    if let Some(command) = &cli.plugin_command {
+        return Some(match XdgPaths::resolve() {
             Ok(paths) => {
                 let config = RuviConfig::load_for_cli(&paths);
                 packages::run_plugins(
@@ -201,12 +191,11 @@ fn main() {
                 eprintln!("ruvi: {err}");
                 1
             }
-        };
-        std::process::exit(code);
+        });
     }
 
-    if let Some(command) = &parsed_cli.server_command {
-        let code = match XdgPaths::resolve() {
+    if let Some(command) = &cli.server_command {
+        return Some(match XdgPaths::resolve() {
             Ok(paths) => servers::run(
                 command,
                 &paths,
@@ -217,7 +206,29 @@ fn main() {
                 eprintln!("ruvi: {err}");
                 1
             }
-        };
+        });
+    }
+
+    if let Some(command) = &cli.debugger_command {
+        return Some(debuggers::run_command(command));
+    }
+
+    None
+}
+
+fn main() {
+    // A helper mode, such as the sandbox trampoline, runs before anything
+    // else: it must not parse the program's arguments, read config or touch
+    // the terminal.
+    if let Some(code) = cli::run_as_helper(std::env::args_os().skip(1)) {
+        std::process::exit(code);
+    }
+
+    // Parse CLI flags (--help / --version) BEFORE checking stdout TTY so
+    // `ruvi --help | cat` and `ruvi --version | cat` succeed cleanly.
+    let parsed_cli = cli::parse_cli();
+
+    if let Some(code) = run_package_command(&parsed_cli) {
         std::process::exit(code);
     }
 
