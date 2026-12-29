@@ -49,11 +49,14 @@ pub enum Capability {
     ListenLocal,
     /// Propose file edits for the user to review and accept or reject.
     Review,
+    /// Show and open pull requests on GitHub. The plugin gets the name of the
+    /// repository, never its code.
+    PullRequests,
 }
 
 impl Capability {
     /// Every capability, in documentation order.
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 13] = [
         Self::Ui,
         Self::EditorRead,
         Self::HelpRead,
@@ -66,6 +69,7 @@ impl Capability {
         Self::Exec,
         Self::ListenLocal,
         Self::Review,
+        Self::PullRequests,
     ];
 
     /// The names of [`Self::ALL`], in the same order.
@@ -95,6 +99,7 @@ impl Capability {
             Self::Exec => "exec",
             Self::ListenLocal => "listen-local",
             Self::Review => "review",
+            Self::PullRequests => "pull-requests",
         }
     }
 
@@ -115,6 +120,9 @@ impl Capability {
             Self::Exec => "start other programs",
             Self::ListenLocal => "listen on a local Unix socket in its data directory",
             Self::Review => "propose file edits for you to review and accept or reject",
+            Self::PullRequests => {
+                "show and open pull requests on GitHub; it gets the repository's name, never the code"
+            }
         }
     }
 }
