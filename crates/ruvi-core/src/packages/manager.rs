@@ -25,7 +25,7 @@ use super::plugins::{self, PluginSpec};
 use super::servers::{
     ServerCatalog, current_platform, install_server_pinned, read_server_manifest, remove_server,
 };
-use super::{Catalog, PackageError, install_grammar_pinned, store};
+use super::{Catalog, PackageError, install_grammar_pinned, store, valid_name};
 use crate::treesitter::drop_source;
 use crate::treesitter::{GrammarManifest, PACKAGE_FORMAT, read_manifest};
 
@@ -720,13 +720,6 @@ fn dedup(names: Vec<String>) -> Vec<String> {
     out
 }
 
-fn valid_name(s: &str) -> bool {
-    !s.is_empty()
-        && !s.starts_with('.')
-        && s.chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
-}
-
 #[path = "manager_services.rs"]
 mod services;
 
@@ -735,6 +728,10 @@ mod sidecars;
 
 #[path = "manager_sync.rs"]
 mod sync;
+
+#[cfg(test)]
+#[path = "manager_name_tests.rs"]
+mod name_tests;
 
 #[cfg(test)]
 #[path = "manager_tests.rs"]

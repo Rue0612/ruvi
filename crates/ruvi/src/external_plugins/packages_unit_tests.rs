@@ -15,6 +15,11 @@ fn names_are_checked_before_anything_runs() {
     assert!(parse_run_params(&params("install", "server", &["taplo", "rust_analyzer"])).is_ok());
     for bad in [
         "",
+        ".",
+        "..",
+        "...",
+        "a.b",
+        "-flag",
         "../x",
         "a b",
         "a/b",
@@ -23,6 +28,13 @@ fn names_are_checked_before_anything_runs() {
     ] {
         let err = parse_run_params(&params("install", "server", &[bad])).unwrap_err();
         assert_eq!(err.code, error_codes::INVALID_PARAMS, "{bad:?}");
+        assert!(
+            err.message.contains("not a package name"),
+            "{bad:?}: {}",
+            err.message
+        );
+        let (_, rule) = err.message.split_once("not a package name").unwrap();
+        assert!(!rule.contains("`.`"), "{bad:?}: {}", err.message);
     }
     assert!(parse_run_params(&params("install", "server", &[])).is_err());
     let many = vec!["a"; MAX_NAMES_PER_RUN + 1];

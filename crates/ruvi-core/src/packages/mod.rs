@@ -35,6 +35,16 @@ use crate::treesitter::{
     GrammarManifest, GrammarRegistry, PACKAGE_FORMAT, drop_source, install_package, read_manifest,
 };
 
+/// Package names are used as directory names, so they are restricted to
+/// non-empty ASCII `[A-Za-z0-9_-]` without a leading `.` or `-`.
+#[must_use]
+pub fn valid_name(s: &str) -> bool {
+    !s.is_empty()
+        && !s.starts_with(['.', '-'])
+        && s.chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+}
+
 /// Errors from reading catalogs, fetching or installing packages.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum PackageError {
@@ -251,12 +261,7 @@ impl Catalog {
             ..Self::default()
         };
         for spec in file.grammar {
-            let valid = |s: &str| {
-                !s.is_empty()
-                    && s.chars()
-                        .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
-            };
-            if !valid(&spec.name) {
+            if !valid_name(&spec.name) {
                 return Err(PackageError::Catalog(format!(
                     "invalid name `{}`",
                     spec.name

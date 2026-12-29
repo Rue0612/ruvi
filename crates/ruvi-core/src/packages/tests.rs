@@ -3,7 +3,7 @@ use std::process::Command;
 
 use super::{
     Catalog, GitSource, GrammarSpec, PackageError, QuerySource, install_grammar, outdated_grammars,
-    store, update_grammars,
+    plugins, store, update_grammars, valid_name,
 };
 use crate::treesitter::{GrammarRegistry, PACKAGE_FORMAT, install_package, read_manifest};
 
@@ -126,9 +126,22 @@ file_types = ["rs"]
         catalog.grammar("rust").unwrap().git.url,
         "https://example.invalid/rust"
     );
-    assert!(
-        Catalog::from_toml("[[grammar]]\nname = \"../x\"\nurl = \"u\"\nrev = \"r\"\n").is_err()
-    );
+    for bad_name in [
+        "", ".", "..", "...", "a.b", "-foo", "../x", "a b", "a/b", "né",
+    ] {
+        assert!(!valid_name(bad_name), "valid_name({bad_name:?})");
+        assert!(
+            !plugins::valid_name(bad_name),
+            "plugins::valid_name({bad_name:?})"
+        );
+        let toml = format!("[[grammar]]\nname = \"{bad_name}\"\nurl = \"u\"\nrev = \"r\"\n");
+        assert!(
+            matches!(Catalog::from_toml(&toml), Err(PackageError::Catalog(_))),
+            "Catalog::from_toml({bad_name:?})"
+        );
+    }
+    assert!(valid_name("rust_analyzer"));
+    assert!(plugins::valid_name("lua-ls"));
     assert!(Catalog::from_toml("[[grammar]]\nname = \"x\"\nbogus = 1\n").is_err());
 }
 

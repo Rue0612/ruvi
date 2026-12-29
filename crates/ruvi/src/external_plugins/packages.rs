@@ -246,21 +246,17 @@ fn parse_run_params(params: &Value) -> Result<PackagesRunParams, ResponseError> 
             "`names` has more than {MAX_NAMES_PER_RUN} entries"
         )));
     }
-    if let Some(bad) = params.names.iter().find(|n| !valid_name(n)) {
+    if let Some(bad) = params
+        .names
+        .iter()
+        .find(|n| n.len() > MAX_NAME_LEN || !ruvi_core::packages::valid_name(n))
+    {
         return Err(invalid(format!(
-            "`{}` is not a package name (letters, digits, `.`, `_` and `-`, at most {MAX_NAME_LEN} bytes)",
+            "`{}` is not a package name (ASCII letters, digits, `_` and `-`, not starting with `-`, at most {MAX_NAME_LEN} bytes)",
             bad.escape_debug()
         )));
     }
     Ok(params)
-}
-
-fn valid_name(name: &str) -> bool {
-    !name.is_empty()
-        && name.len() <= MAX_NAME_LEN
-        && name
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
 }
 
 /// Removing anything, and any change to a plugin (which is code that runs),
