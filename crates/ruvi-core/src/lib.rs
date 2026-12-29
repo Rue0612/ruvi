@@ -18,6 +18,7 @@ pub mod display_map;
 pub mod editor;
 mod editorconfig_glob;
 pub mod extmarks;
+pub mod file_lines;
 pub mod flow;
 pub mod foldtext;
 pub mod git_ignored;
@@ -32,6 +33,7 @@ pub mod inlay;
 #[cfg(test)]
 mod inlay_tests;
 pub mod io;
+mod last_break;
 pub mod layout;
 mod layout_neighbor;
 pub mod list_panel;

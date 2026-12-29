@@ -4,6 +4,7 @@
 use super::*;
 use crate::ex::sort::SortSpec;
 use crate::ex::{Addresses, LineCommand, LineOp, RepeatSubstitute, last_text_row};
+use ruvi_core::file_lines::text_end_byte;
 
 /// Rows a command works on, first and last.
 type Rows = (usize, usize);
@@ -27,7 +28,7 @@ pub(super) fn insert_lines(text: &str, row: usize, buf: &Buffer) -> Edit {
         let at = ByteIdx(rope.line_to_byte(row));
         Edit::new(at, at, format!("{text}\n"))
     } else {
-        let at = ByteIdx(rope.len_bytes());
+        let at = ByteIdx(text_end_byte(rope).0);
         Edit::new(at, at, format!("\n{text}"))
     }
 }
@@ -39,7 +40,7 @@ pub(super) fn remove_lines((start, end): Rows, buf: &Buffer) -> Edit {
         (rope.line_to_byte(start), rope.line_to_byte(end + 1))
     } else if start > 0 {
         let above = rope.line_to_char(start - 1) + line_content_char_len(buf, start - 1);
-        (rope.char_to_byte(above), rope.len_bytes())
+        (rope.char_to_byte(above), text_end_byte(rope).0)
     } else {
         (0, rope.len_bytes())
     };

@@ -46,9 +46,7 @@ impl Reading {
         let mut vrow = window.top_visual_row.0;
         while left > 0 {
             let entry = map.visual_row(VisualRow(vrow));
-            let row = entry.map_or(editor.active_buffer().rope().len_lines(), |e| {
-                e.buffer_row.0
-            });
+            let row = entry.map_or(editor.active_buffer().len_lines(), |e| e.buffer_row.0);
             if entry.is_none_or(|e| !e.is_continuation) {
                 let above = code.above(BufferRow(row));
                 for (hunk, piece) in above.iter().take(left).flatten() {

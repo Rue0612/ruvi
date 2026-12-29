@@ -1110,7 +1110,7 @@ impl EditorState {
     /// Sets the active window's cursor (clamped to `buffer.len_chars()`) and ensures visibility.
     pub fn set_cursor(&mut self, pos: CharIdx) {
         let bid = self.active_buffer_id();
-        let max_char = self.buffers[&bid].len_chars();
+        let max_char = self.buffers[&bid].text_end().0;
         let clamped = CharIdx(pos.0.min(max_char));
         let win = self.windows.get_mut(&self.active_window).unwrap();
         let old_top = win.top_visual_row;
@@ -1248,7 +1248,7 @@ impl EditorState {
 
 fn cursor_row_byte_col_for(cursor: CharIdx, buf: &Buffer) -> (BufferRow, usize) {
     let rope = buf.rope();
-    let clamped_char = cursor.0.min(rope.len_chars());
+    let clamped_char = cursor.0.min(buf.text_end().0);
     let row = rope.char_to_line(clamped_char);
     let line_start_byte = rope.line_to_byte(row);
     let cursor_byte = rope.char_to_byte(clamped_char);

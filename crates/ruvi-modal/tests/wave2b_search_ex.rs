@@ -78,7 +78,7 @@ fn multiline_anchors_and_zero_width_matches_are_safe() {
 
     let re_start = compile_search_regex("^", opts, false).unwrap();
     let start_matches = find_all_matches(&buf, &re_start);
-    assert_eq!(start_matches.len(), 4);
+    assert_eq!(start_matches.len(), 3);
     assert_eq!(start_matches[0].row, BufferRow(0));
     assert_eq!(start_matches[1].row, BufferRow(1));
     assert_eq!(start_matches[2].row, BufferRow(2));
