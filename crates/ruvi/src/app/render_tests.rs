@@ -29,6 +29,10 @@ impl Frontend for FixedSize {
         Ok(())
     }
     fn invalidate_all(&mut self) {}
+
+    fn copy(&mut self, _text: &str) -> Result<(), UiError> {
+        Ok(())
+    }
     fn suspend_prepare(&mut self) -> Result<(), UiError> {
         Ok(())
     }
