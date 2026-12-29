@@ -994,9 +994,9 @@ pub(super) fn render_pane(
             values: pane
                 .stop
                 .and_then(|stop| stop.values.get(&entry.buffer_row))
-                .map(String::as_str),
+                .map_or(&[], Vec::as_slice),
         };
-        if (notes.diagnostics.is_some() || notes.values.is_some())
+        if (notes.diagnostics.is_some() || !notes.values.is_empty())
             && entry.fold_end.is_none()
             && entry.buffer_row.0 < pane.rope.len_lines()
         {

@@ -129,6 +129,9 @@ impl EditorMenu {
 
     /// Opens the menu of a line's signs and number.
     fn open_debug(&mut self, offered: Vec<debugger::Offered>, at: (u16, u16)) {
+        if offered.is_empty() {
+            return;
+        }
         self.commands = offered.iter().map(|offered| offered.command).collect();
         let items = offered.into_iter();
         let items = items.map(|offered| MenuItem::new(offered.label, offered.key));
@@ -321,8 +324,10 @@ pub(crate) fn run(
             let ui = externals.plugin_ui_mut();
             ui.right_click_offer(editor, modal.registry(), at)
         });
+        let debug = debugger::panel_menu(at, editor, &mut services.plugins);
         if let Some(plugin) = services.plugins.get_mut::<EditorMenu>() {
             match offer {
+                _ if debug.is_some() => plugin.open_debug(debug.unwrap_or_default(), at),
                 Some(offer) => plugin.offer(offer, at),
                 None => open_at(plugin, at, editor, modal, screen, code),
             }

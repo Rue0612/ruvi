@@ -35,6 +35,8 @@ pub enum DebugInk {
     Faint,
     /// The value of a variable.
     Value,
+    /// The value of a variable that changed since the last stop.
+    Changed,
     /// A breakpoint's sign.
     Breakpoint(crate::breakpoints::BreakpointKind),
 }
@@ -79,8 +81,8 @@ pub struct DebugStop {
     pub path: PathBuf,
     /// 0-based row.
     pub row: usize,
-    /// Text to show after the end of a row.
-    pub values: BTreeMap<usize, String>,
+    /// Pieces of text to show after the end of a row.
+    pub values: BTreeMap<usize, Vec<(DebugInk, String)>>,
 }
 
 /// Everything the debugger shows.
