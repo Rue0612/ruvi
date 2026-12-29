@@ -241,6 +241,7 @@ fn a_list_of_pull_requests_has_these_names() {
             "number": 426,
             "title": "Show inlay hints inside lines",
             "body": "Text",
+            "bodyCut": true,
             "author": "Rue0612",
             "bot": false,
             "base": "main",
@@ -270,6 +271,6 @@ fn what_a_pull_request_leaves_out_has_a_default() {
     let pull = json!({ "number": 1, "title": "T", "author": "a", "base": "main", "commit": "0" });
     let read: PullRequestListResult = serde_json::from_value(json!({ "pulls": [pull] })).unwrap();
     let pull = &read.pulls[0];
-    assert!(!pull.bot && !pull.draft && pull.body.is_empty());
+    assert!(!pull.bot && !pull.draft && !pull.body_cut && pull.body.is_empty());
     assert_eq!(pull.updated_at, 0);
 }

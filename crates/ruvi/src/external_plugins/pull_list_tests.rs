@@ -26,6 +26,7 @@ fn pull(number: u32, title: &str) -> PullRequestInfo {
         number,
         title: title.to_owned(),
         body: String::new(),
+        body_cut: false,
         author: "ann".to_owned(),
         bot: false,
         base: "main".to_owned(),
@@ -269,7 +270,22 @@ fn a_hostile_list_is_cut_and_shown_with_its_hidden_characters() {
     assert!(card.title.contains("U+202E"), "{}", card.title);
     assert!(!card.title.contains('\n'));
     assert!(card.base.contains("U+200B") && !card.is_usual_base);
-    assert!(card.author.chars().count() <= MAX_NAME_CHARS);
+    assert!(card.author.chars().count() <= MAX_NAME_CHARS + 1);
+}
+
+/// A branch may have exactly the name that is left after a cut, and the code
+/// would be compared with that one.
+#[test]
+fn a_cut_base_is_no_name_of_a_branch() {
+    let mut rig = Rig::asked();
+    rig.find();
+    let mut list = answer();
+    list.pulls[0].base = "x".repeat(MAX_NAME_CHARS);
+    list.pulls[3].base = "x".repeat(MAX_NAME_CHARS + 1);
+    rig.answer(Ok(list));
+    let view = rig.view();
+    assert_eq!(view.cards[0].base, "x".repeat(MAX_NAME_CHARS));
+    assert!(view.cards[1].base.ends_with('…'));
 }
 
 #[test]

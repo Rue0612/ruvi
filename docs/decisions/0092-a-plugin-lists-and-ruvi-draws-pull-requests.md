@@ -10,7 +10,7 @@ Accepted, 2026-12-29
 - **Titles, names and texts are a stranger's.** Hidden characters show as their codes, and each field has a longest length.
 - **Nothing is asked without the user:** the list is read when it opens and on `r`.
 - **Nothing is kept on disk.** How far each one was read is in memory, as in 0090.
-- **100 at most,** in one answer.
+- **100 at most,** in one answer. A text that was cut to fit says so, so that it never looks like one the author left empty.
 
 **Why:** the token and the network stay in the plugin's sandbox, and the code stays out of it. Drawn by Ruvi, the list has the same keys and look in every front end, and knows what was already read.
 
