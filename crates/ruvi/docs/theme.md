@@ -37,7 +37,7 @@ rust = "#fab387"
 - `float_border_fg` — Float border
 - `float_title_fg` — Float title
 - `float_fg` — Float text
-- `float_bg` — Float background
+- `float_bg` — Float background. Dialogs and menus mix a little of `fg` into it
 - `whitespace_fg` — Visible whitespace (`listchars`)
 - `tilde_fg` — `~` after the end of the file
 - `foldcolumn_fg` — Fold markers
