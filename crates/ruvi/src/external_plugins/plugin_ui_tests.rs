@@ -221,8 +221,8 @@ fn ui_confirm_answers_with_the_choice_the_user_picked() {
     let mut dialog = DialogState::default();
     let confirms = &mut rig.externals.plugin_ui_mut().confirms;
     assert!(dialog.try_present_confirm(&mut rig.editor, confirms, None));
-    let title = rig.editor.dialog().unwrap().title.clone();
-    assert!(title.starts_with("Plugin ui: "), "{title}");
+    let asker = rig.editor.dialog().unwrap().asker.clone();
+    assert_eq!(asker.as_deref(), Some("Plugin ui"));
     draw_for_test(&mut rig.editor);
     let (_, reply) = feed_with_state(
         DialogInput::Confirm,

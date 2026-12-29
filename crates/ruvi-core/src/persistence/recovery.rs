@@ -12,6 +12,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use ropey::Rope;
 use serde::{Deserialize, Serialize, Serializer};
 
+use super::limits::{Limits, read_saved};
 use super::{
     PersistenceError, decode_standard_framed, encode_framed, path_hash_hex, write_secure_atomic,
 };
@@ -24,6 +25,12 @@ pub const RECOVERY_FORMAT_VERSION: u32 = 1;
 
 /// Maximum permitted uncompressed payload size for a recovery snapshot (`64 MiB`).
 pub const MAX_RECOVERY_UNCOMPRESSED_BYTES: usize = 64 * 1024 * 1024;
+
+/// What may be read from a recovery snapshot, which is nearly all text.
+const LIMITS: Limits = Limits {
+    payload: MAX_RECOVERY_UNCOMPRESSED_BYTES,
+    structure: 1024,
+};
 
 /// Persisted crash-recovery record for an open buffer.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -193,13 +200,9 @@ pub fn write_recovery_record<T: Serialize>(
 pub fn read_recovery_record(
     copy_path: &Path,
 ) -> Result<(RecoveryRecord, RecoveryLiveness), PersistenceError> {
-    let bytes = fs::read(copy_path)?;
-    let record: RecoveryRecord = decode_standard_framed(
-        &bytes,
-        &RECOVERY_MAGIC,
-        RECOVERY_FORMAT_VERSION,
-        MAX_RECOVERY_UNCOMPRESSED_BYTES,
-    )?;
+    let bytes = read_saved(copy_path, LIMITS)?;
+    let record: RecoveryRecord =
+        decode_standard_framed(&bytes, &RECOVERY_MAGIC, RECOVERY_FORMAT_VERSION, LIMITS)?;
     let liveness = check_record_liveness(record.pid, &record.hostname);
     Ok((record, liveness))
 }
