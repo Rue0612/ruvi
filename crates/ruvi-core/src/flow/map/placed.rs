@@ -7,28 +7,16 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::super::card::{FlowCardState, FlowLayout, FlowPlace};
 use super::super::session::FlowSession;
-use super::around::{
-    CARD_COLUMN_GAP, MAX_CARD_WIDTH, MIN_CARD_WIDTH, ROWS, around_slot, behind, card_box,
-    card_rows, row_step,
-};
+use super::around::{ROWS, around_slot, behind, card_box, card_rows, row_step};
+use super::columns::Columns;
 use super::{MapBox, MapLayout, MapLink, MapSizes, MapStep, MapView, MapZoom, afar};
 use crate::flow::FlowStyle;
 
 /// The middle of a map.
 const MIDDLE: FlowPlace = FlowPlace { column: 0, row: 0 };
-/// Columns of cards that share the view: the middle and one on each side.
-const COLUMNS: usize = 3;
-/// Width of a further column whose cards link to no more than the cards
-/// before them, such as the other team of a goal.
-const BEYOND_WIDTH: usize = 13;
-/// The least width that fits an agent's name beside what it is doing.
-const COMFORTABLE_WIDTH: usize = 24;
-/// The gaps between columns, and beside a narrow one, when room is short.
-const TIGHT_GAP: usize = 2;
 /// Free columns and rows round the outer map, where a line can go round its
 /// cards.
 const LANE: usize = 4;
-const BEYOND_GAP: usize = 1;
 
 fn card(session: &FlowSession, node: usize) -> Option<&FlowCardState> {
     session.nodes[node].card.as_ref()
@@ -99,146 +87,6 @@ pub(super) fn first_to_see(session: &FlowSession, name: Option<&str>) -> Option<
     let middle = || cards.iter().find(|(_, at)| *at == MIDDLE);
     let first = around.or_else(middle).or_else(|| cards.first());
     first.map(|(n, _)| session.nodes[*n].id.clone())
-}
-
-/// How wide the columns of a map and the gaps between them are.
-struct Widths {
-    middle: usize,
-    card: usize,
-    gap: usize,
-    beyond_gap: usize,
-}
-
-impl Widths {
-    /// For a map seen from afar, whose columns are all alike.
-    fn from_afar(view: usize) -> Self {
-        let room = view.saturating_sub(afar::COLUMN_GAP * (afar::COLUMNS - 1));
-        let card = (room / afar::COLUMNS).clamp(afar::WIDTHS.0, afar::WIDTHS.1);
-        Self {
-            middle: card,
-            card,
-            gap: afar::COLUMN_GAP,
-            beyond_gap: afar::COLUMN_GAP,
-        }
-    }
-
-    /// For `beyond` narrow columns around the three that share the view.
-    /// When those would get too thin for what an agent's card says, the gaps
-    /// and the middle give their room to the cards.
-    fn new(beyond: usize, view: usize) -> Self {
-        let taken = CARD_COLUMN_GAP * (COLUMNS - 1) + beyond * (BEYOND_WIDTH + CARD_COLUMN_GAP);
-        let card = view.saturating_sub(taken) / COLUMNS;
-        if beyond == 0 || card >= COMFORTABLE_WIDTH {
-            let card = card.clamp(MIN_CARD_WIDTH, MAX_CARD_WIDTH);
-            return Self {
-                middle: card,
-                card,
-                gap: CARD_COLUMN_GAP,
-                beyond_gap: CARD_COLUMN_GAP,
-            };
-        }
-        let sides = COLUMNS - 1;
-        let taken = MIN_CARD_WIDTH + TIGHT_GAP * sides + beyond * (BEYOND_WIDTH + BEYOND_GAP);
-        let card = view.saturating_sub(taken) / sides;
-        Self {
-            middle: MIN_CARD_WIDTH,
-            card: card.clamp(MIN_CARD_WIDTH, MAX_CARD_WIDTH),
-            gap: TIGHT_GAP,
-            beyond_gap: BEYOND_GAP,
-        }
-    }
-}
-
-/// Where each column of a map starts and how wide it is.
-struct Columns {
-    first: i16,
-    /// Free columns and rows round the cards.
-    lane: usize,
-    /// Start and width, from the leftmost column.
-    at: Vec<(usize, usize)>,
-}
-
-impl Columns {
-    fn new(
-        cards: &[(usize, FlowPlace)],
-        beyond: &BTreeSet<usize>,
-        view: usize,
-        from_afar: bool,
-        lane: usize,
-    ) -> Self {
-        let columns = || cards.iter().map(|(_, at)| at.column);
-        let first = columns().min().unwrap_or(0).min(-1);
-        let last = columns().max().unwrap_or(0).max(1);
-        let narrow = |column: i16| {
-            let mut here = cards
-                .iter()
-                .filter(|(_, at)| at.column == column)
-                .peekable();
-            !from_afar
-                && column.abs() > 1
-                && here.peek().is_some()
-                && here.all(|(n, _)| beyond.contains(n))
-        };
-        let narrowed = (first..=last).filter(|c| narrow(*c)).count();
-        // Narrow columns beyond the three may leave no room for a lane.
-        let with_lane = Widths::new(narrowed, view.saturating_sub(2 * lane));
-        let lane = if narrowed == 0 || with_lane.gap == CARD_COLUMN_GAP {
-            lane
-        } else {
-            0
-        };
-        let view = view.saturating_sub(2 * lane);
-        let widths = if from_afar {
-            Widths::from_afar(view)
-        } else {
-            Widths::new(narrowed, view)
-        };
-        let mut x = lane;
-        let mut before = None;
-        let at = (first..=last).map(|column| {
-            let beyond = narrow(column);
-            if let Some(before) = before.replace(beyond) {
-                x += if before || beyond {
-                    widths.beyond_gap
-                } else {
-                    widths.gap
-                };
-            }
-            let start = x;
-            let width = match column {
-                _ if beyond => BEYOND_WIDTH,
-                0 => widths.middle,
-                _ => widths.card,
-            };
-            x += width;
-            (start, width)
-        });
-        Self {
-            first,
-            lane,
-            at: at.collect(),
-        }
-    }
-
-    /// The middle of the columns that show together: the middle one, one on
-    /// each side, and the narrow ones next to those.
-    fn view_middle(&self) -> usize {
-        let is_narrow = |column: i16| self.of(column).1 == BEYOND_WIDTH;
-        let first = if is_narrow(-2) { -2 } else { -1 };
-        let last = if is_narrow(2) { 2 } else { 1 };
-        let (start, _) = self.of(first);
-        let (end, width) = self.of(last);
-        usize::midpoint(start, end + width)
-    }
-
-    fn of(&self, column: i16) -> (usize, usize) {
-        let index = usize::try_from(column - self.first).unwrap_or(0);
-        self.at.get(index).copied().unwrap_or_default()
-    }
-
-    fn width(&self) -> usize {
-        self.at.last().map_or(0, |(start, width)| start + width)
-    }
 }
 
 /// The boxes and links of map `name`, with nothing selected, and the index of
