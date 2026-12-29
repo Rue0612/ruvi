@@ -39,6 +39,8 @@ pub(super) const RISKS: &str = "risks";
 const NO_EXPLANATIONS: &str = "This pull request has no explanations. Grouped by folder.";
 /// Without the text, nobody knows whether it has any.
 const NO_TEXT: &str = "Its text comes only with the list. Grouped by folder.";
+const CUT_TEXT: &str =
+    "Its text is too long to get whole, so any explanations are missing. Grouped by folder.";
 const ONLY_READING: &str = "Reading only: nothing here changes your files or merges.";
 const OTHER_BASE: &str = "Compared with a branch that is not the usual one.";
 
@@ -250,6 +252,7 @@ fn about(reading: &PullReading) -> Vec<(From, String)> {
             }
             found("");
         }
+        _ if reading.text.as_ref().is_some_and(|text| text.is_cut) => found(CUT_TEXT),
         (None, Some(why)) => found(&format!(
             "Its explanations can't be read: {why}. Grouped by folder."
         )),

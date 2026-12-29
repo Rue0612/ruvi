@@ -339,6 +339,15 @@ fn explanations_that_can_not_be_used_leave_the_folders() {
             "{body}"
         );
     }
+    // Nobody can tell what the rest of it had.
+    let mut cut = code();
+    let text = PullRequestText::new("t", "```ruvi-review\n{\n");
+    cut.text = Some(PullRequestText {
+        is_cut: true,
+        ..text
+    });
+    let rig = Explaining::new(&cut);
+    assert!(rig.root().body.contains("too long to get whole"));
 }
 
 #[test]

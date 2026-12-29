@@ -228,7 +228,9 @@ fn the_text_of_a_pull_request_has_a_limit() {
     let text = PullRequestText::new(&long, &long);
     assert_eq!(text.title.chars().count(), MAX_TITLE_CHARS);
     assert_eq!(text.body.chars().count(), MAX_BODY_CHARS);
+    assert!(text.is_cut);
     let short = PullRequestText::new("A title", "Why\n\nHow");
+    assert!(!short.is_cut);
     assert_eq!((&*short.title, &*short.body), ("A title", "Why\n\nHow"));
 }
 

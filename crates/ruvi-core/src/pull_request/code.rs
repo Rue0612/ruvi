@@ -74,6 +74,8 @@ pub struct PullRequestText {
     pub title: String,
     /// Markdown.
     pub body: String,
+    /// Whether it is only the start of it.
+    pub is_cut: bool,
     /// The commit that the explanations in it are about, as they say.
     pub written_for: Option<String>,
 }
@@ -85,6 +87,7 @@ impl PullRequestText {
         Self {
             title: title.chars().take(MAX_TITLE_CHARS).collect(),
             body: body.chars().take(MAX_BODY_CHARS).collect(),
+            is_cut: body.chars().nth(MAX_BODY_CHARS).is_some(),
             written_for: None,
         }
     }
