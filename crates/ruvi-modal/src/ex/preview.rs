@@ -1,6 +1,8 @@
 //! Live `:substitute` preview calculation (`inccommand=split`) with exact
 //! replacement byte spans for highlighting and syntax-span projection.
 
+use std::collections::BTreeMap;
+
 use ruvi_core::buffer::Buffer;
 use ruvi_core::coords::BufferRow;
 use ruvi_core::editor::{
@@ -84,11 +86,32 @@ pub fn compute_substitute_preview_at(
     opts: SearchOptions,
     max_preview_lines: usize,
 ) -> Option<SubstitutePreview> {
+    live_substitute(buf, cursor_row, spec, last_search, opts, max_preview_lines)?.preview
+}
+
+/// Everything shown while a `:s` command is typed.
+pub(crate) struct LiveSubstitute {
+    /// The preview pane's content; `None` when nothing matches.
+    pub(crate) preview: Option<SubstitutePreview>,
+    /// Byte ranges to be replaced, per line, over the whole range.
+    pub(crate) matches: BTreeMap<BufferRow, Vec<(usize, usize)>>,
+}
+
+/// Scans the range of `spec`. `None` when the pattern or the range is not valid yet.
+pub(crate) fn live_substitute(
+    buf: &Buffer,
+    cursor_row: usize,
+    spec: &SubstituteSpec,
+    last_search: Option<&str>,
+    opts: SearchOptions,
+    max_preview_lines: usize,
+) -> Option<LiveSubstitute> {
     let (_, regex) = compile_substitute_regex(spec, last_search, opts).ok()?;
     let (start_row, end_row) = resolve_line_range(buf, spec.range, cursor_row).ok()?;
     let rust_repl = translate_vim_replacement(&spec.replacement);
 
     let mut lines = Vec::new();
+    let mut matches = BTreeMap::new();
     let mut total_matches = 0usize;
     let mut affected_lines = 0usize;
 
@@ -129,6 +152,11 @@ pub fn compute_substitute_preview_at(
             after.push_str(&before[last_end..]);
             total_matches += line_matches;
             affected_lines += 1;
+            let ranges = replacements
+                .iter()
+                .map(|span| (span.before_start, span.before_end))
+                .collect();
+            matches.insert(BufferRow(row), ranges);
             if lines.len() < max_preview_lines {
                 lines.push(SubstitutePreviewLine {
                     row: BufferRow(row),
@@ -140,15 +168,12 @@ pub fn compute_substitute_preview_at(
         }
     }
 
-    if total_matches == 0 {
-        return None;
-    }
-
-    Some(SubstitutePreview {
+    let preview = (total_matches > 0).then_some(SubstitutePreview {
         lines,
         total_matches,
         affected_lines,
-    })
+    });
+    Some(LiveSubstitute { preview, matches })
 }
 
 #[cfg(test)]

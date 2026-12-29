@@ -1,3 +1,5 @@
+use super::super::around::{CARD_COLUMN_GAP, MAX_CARD_WIDTH};
+use super::super::columns::{BEYOND_WIDTH, COMFORTABLE_WIDTH};
 use super::*;
 use crate::flow::{
     FlowBorder, FlowEdgeState, FlowError, FlowNodeKind, FlowNodeState, FlowOpenSpec, FlowStore,
@@ -291,6 +293,33 @@ fn a_goal_between_two_teams_fits_a_hundred_columns() {
     assert_eq!(map.width, SIZES.view.0);
     for side in ["left", "right"] {
         assert_eq!(map.find(side).unwrap().width, COMFORTABLE_WIDTH);
+    }
+}
+
+#[test]
+fn a_far_card_is_as_wide_as_the_others_when_all_fit() {
+    let places = [("hub", 0), ("first", 1), ("second", 2), ("third", 3)];
+    let nodes = places.map(|(id, column)| node(id, "", Some((column, 0)), ""));
+    let edges = [("hub", "first"), ("first", "second"), ("second", "third")];
+    let mut store = open(nodes.to_vec(), edges.map(|(a, b)| edge(a, b)).to_vec()).unwrap();
+    // Three columns share the view, with the empty one on the left, and two are further.
+    let gaps = 4 * CARD_COLUMN_GAP + 2 * LANE;
+    let enough = 5 * COMFORTABLE_WIDTH + gaps;
+    for (cols, far, near) in [
+        (enough, COMFORTABLE_WIDTH, COMFORTABLE_WIDTH),
+        (enough - 1, BEYOND_WIDTH, MAX_CARD_WIDTH),
+        (
+            5 * MAX_CARD_WIDTH + gaps + 40,
+            MAX_CARD_WIDTH,
+            MAX_CARD_WIDTH,
+        ),
+    ] {
+        let view = (cols, SIZES.view.1);
+        let map = MapView::default().layout(session(&mut store), MapSizes { view, ..SIZES });
+        let width = |id| map.find(id).unwrap().width;
+        assert_eq!((width("second"), width("third")), (far, far), "{cols}");
+        assert_eq!((width("hub"), width("first")), (near, near), "{cols}");
+        assert!(map.width <= cols);
     }
 }
 
