@@ -11,6 +11,7 @@ use std::time::{Duration, SystemTime};
 
 use serde::{Deserialize, Serialize};
 
+use super::limits::{Limits, read_saved};
 use super::{
     PersistencePaths, PersistentState, decode_standard_framed, encode_framed, write_secure_atomic,
 };
@@ -21,6 +22,11 @@ const AGES_MAGIC: [u8; 8] = *b"RUVIHIST";
 const AGES_FORMAT_VERSION: u32 = 1;
 /// Maximum permitted uncompressed payload size (`16 MiB`).
 const MAX_AGES_BYTES: usize = 16 * 1024 * 1024;
+/// What may be read from `history.bin`, whose lists are all short.
+const LIMITS: Limits = Limits {
+    payload: MAX_AGES_BYTES,
+    structure: 1024 * 1024,
+};
 /// Extension of the files of the undo folder.
 const UNDO_EXTENSION: &str = "undo";
 
@@ -63,11 +69,10 @@ impl Stored {
     /// Reads what is on disk. A file that is absent or unreadable is empty.
     #[must_use]
     pub fn read(paths: &PersistencePaths) -> Self {
-        let ages = fs::read(&paths.ages_file)
+        let ages = read_saved(&paths.ages_file, LIMITS)
             .ok()
             .and_then(|bytes| {
-                decode_standard_framed(&bytes, &AGES_MAGIC, AGES_FORMAT_VERSION, MAX_AGES_BYTES)
-                    .ok()
+                decode_standard_framed(&bytes, &AGES_MAGIC, AGES_FORMAT_VERSION, LIMITS).ok()
             })
             .unwrap_or_default();
         Self {

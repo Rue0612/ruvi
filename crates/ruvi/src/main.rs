@@ -613,6 +613,8 @@ fn event_loop(
                                     .is_some_and(|wk| wk.scroll_key(kp, key_hints_screen(grid)))
                                 {
                                     needs_redraw = true;
+                                } else if !app::questions::window_takes_input(services) {
+                                    // Likely typed for something else.
                                 } else if let Some(requests) =
                                     services
                                         .plugins
@@ -642,8 +644,8 @@ fn event_loop(
                                 )? {
                                     return Ok(exit_code);
                                 }
-                                needs_redraw = true;
                             }
+                            needs_redraw = true;
                         }
                         InputEvent::Mouse(mouse) => {
                             if !config.mouse {
