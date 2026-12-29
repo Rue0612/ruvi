@@ -66,4 +66,5 @@ Approved after the list below was written.
 - `T9.3` A tab bar that scrolls, as an option next to the pages of decision 0048.
 - `T9.4` Tabs in a side bar, as in the Arc browser.
 - `T9.5` A hidden tab bar that shows when the mouse reaches the edge of the screen, or in the center with a key.
+- `T9.6` A tab dragged out of Ruvi closes there and opens in a Ruvi in another terminal. It likely needs terminals to share one session, so that unsaved changes move with the tab.
 - `T8.9` Much later: a plugin that changes how every screen looks.
