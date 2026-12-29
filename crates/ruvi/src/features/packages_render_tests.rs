@@ -86,7 +86,7 @@ fn selected_package_renders_marker_bold_name_and_aligned_columns() {
     );
 }
 
-pub(super) fn install_server(dirs: &Dirs, name: &str, version: &str) {
+fn install_server(dirs: &Dirs, name: &str, version: &str) {
     let pkg = dirs.servers.join(name);
     std::fs::create_dir_all(&pkg).unwrap();
     std::fs::write(pkg.join(name), "").unwrap();
