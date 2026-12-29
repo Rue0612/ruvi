@@ -72,7 +72,7 @@ Every key, with its type, default and use. Keys in a `[table]` are written `tabl
 - `smartcase` — Bool, `true`. An uppercase letter makes the search case-sensitive
 - `hlsearch` — Bool, `true`. Highlight all matches
 - `wrapscan` — Bool, `true`. Search wraps around the file
-- `inccommand` — String, `"split"`. Preview `:s` in a split; `"nosplit"` turns the preview off
+- `inccommand` — String, `"split"`. Preview `:s` in a split and highlight what it replaces; `"nosplit"` turns the preview off
 - `yank_highlight` — Integer ms, `150`. Flash yanked text; `0` turns it off
 - `autopairs` — Bool, `true`. Close brackets and quotes (`:help autopairs`)
 - `guess_indent` — Bool, `true`. Detect the indent when a file opens
