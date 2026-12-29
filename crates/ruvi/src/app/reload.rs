@@ -92,6 +92,7 @@ pub(crate) fn apply_live(config: &RuviConfig, editor: &mut EditorState, modal: &
     );
     editor.set_showtabline(config.showtabline);
     editor.set_tab_close(config.tab_close());
+    editor.set_key_hints_panel(config.key_hints_panel());
     let hold = Duration::from_millis(config.tab_preview_hold);
     editor.set_preview_word(config.tab_preview_animation, hold);
     editor.set_window_placement(config.windows);

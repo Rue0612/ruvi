@@ -77,6 +77,8 @@ Every key, with its type, default and use. Keys in a `[table]` are written `tabl
 - `autopairs` — Bool, `true`. Close brackets and quotes (`:help autopairs`)
 - `guess_indent` — Bool, `true`. Detect the indent when a file opens
 - `which_key` — Bool, `true`. Key hints panel (`:help which-key`)
+- `which_key_position` — `"bottom"` or `"corner"`, `"bottom"`. Where the key hints panel sits
+- `which_key_rows` — Number, `0`. Rows of keys in the panel; `0` is 4 at the bottom and 12 in the corner
 - `file_tree` — Bool, `true`. The `\` file tree
 
 ## Tables
