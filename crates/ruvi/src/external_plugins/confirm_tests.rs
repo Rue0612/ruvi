@@ -37,7 +37,7 @@ impl Harness {
     fn present(&mut self) -> bool {
         let presented = self
             .dialog
-            .try_present_confirm(&mut self.editor, &mut self.queue);
+            .try_present_confirm(&mut self.editor, &mut self.queue, None);
         if presented {
             draw_for_test(&mut self.editor);
         }

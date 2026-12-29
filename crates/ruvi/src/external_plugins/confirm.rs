@@ -247,12 +247,18 @@ impl<R> ConfirmQueue<R> {
         Ok(())
     }
 
-    /// Pops the oldest queued confirmation and marks it active when idle.
-    pub fn activate_next(&mut self) -> Option<(ActivePluginConfirm, DialogSnapshot)> {
+    /// Takes the oldest queued confirmation, of the plugin `of` when given,
+    /// and marks it active when idle.
+    pub fn activate_next(
+        &mut self,
+        of: Option<&str>,
+    ) -> Option<(ActivePluginConfirm, DialogSnapshot)> {
         if self.active.is_some() {
             return None;
         }
-        let (request_id, validated) = self.pending.pop_front()?;
+        let mut waiting = self.pending.iter();
+        let next = waiting.position(|(_, asked)| of.is_none_or(|of| asked.plugin == of))?;
+        let (request_id, validated) = self.pending.remove(next)?;
         let token = ConfirmToken(self.next_token);
         self.next_token = self.next_token.wrapping_add(1).max(1);
         let snapshot = validated.snapshot.clone();
@@ -262,6 +268,14 @@ impl<R> ConfirmQueue<R> {
             validated,
         });
         Some((entry.metadata(), snapshot))
+    }
+
+    /// Puts the active confirmation back at the front of the queue, to be
+    /// asked again later.
+    pub fn put_back(&mut self) {
+        if let Some(entry) = self.active.take() {
+            self.pending.push_front((entry.request_id, entry.validated));
+        }
     }
 
     /// Completes the active confirmation matching `token` with `choice_index`.

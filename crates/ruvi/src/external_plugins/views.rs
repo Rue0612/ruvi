@@ -275,6 +275,12 @@ impl PluginViews {
         !self.views.is_empty()
     }
 
+    /// The plugin whose view has the keyboard.
+    #[must_use]
+    pub fn front_owner(&self) -> Option<&str> {
+        self.views.last().map(|v| v.owner.as_str())
+    }
+
     /// The plugins that have views open.
     #[must_use]
     pub fn owners(&self) -> BTreeSet<&str> {
