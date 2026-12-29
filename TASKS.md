@@ -44,6 +44,9 @@ Approved after the list below was written.
 | `T8.14` | Plugin windows get "Copy the address": Ruvi copies a visible text when you press that choice. **In progress.** |
 | `T8.15` | Two plugin permissions, off by default: copying on its own, and reading the clipboard. After `T8.14`. |
 | `T8.16` | Claude's sign-in also offers "Paste a code instead". **In progress.** |
+| `T8.17` | Everyday keys that are missing compared with Neovim, such as `<C-w>`, `<C-u>` and `<C-r>` in Insert mode, `gcc`, `gU` and `<C-a>`, and `:` commands such as `:d`, `:g`, `:norm`, `:sort` and `:!`. **In progress.** |
+| `T8.18` | The extra empty last line of a file. After `T8.17`. |
+| `T8.19` | Later: snippet jumps, file paths and automatic signature help in completion, the missing search keys (`<leader>/`, `ss`, `sd`, `gO`, `gW`, resume), the word under the cursor highlighted, `markdownlint`, `:CheckHealth` and a built-in terminal. |
 
 ## Beta 0.2
 
