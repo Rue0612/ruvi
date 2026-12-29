@@ -181,19 +181,23 @@ impl EditorState {
             self.cursor_float = None;
             return false;
         }
-        let lines = crate::diagnostics::float_lines(&shown)
-            .into_iter()
-            .map(|(severity, line)| (FloatInk::Severity(severity), line))
-            .collect();
-        self.open_float("Diagnostics".to_owned(), lines, FloatMode::Normal);
+        let lines = crate::diagnostics::float_lines(&shown);
+        self.open_float(String::new(), lines, None, FloatMode::Normal);
         true
     }
 
     /// Opens a plain text float at the cursor, such as the LSP hover on `K`. It
     /// closes when the cursor or the text changes or `mode` ends.
-    pub fn open_text_float(&mut self, title: &str, lines: Vec<String>, mode: FloatMode) {
+    pub fn open_text_float(&mut self, lines: Vec<String>, mode: FloatMode) {
         let lines = lines.into_iter().map(|l| (FloatInk::Plain, l)).collect();
-        self.open_float(title.to_owned(), lines, mode);
+        self.open_float(String::new(), lines, None, mode);
+    }
+
+    /// Opens a menu at the cursor, such as the code actions, with the row
+    /// `selected` marked. It closes as [`Self::open_text_float`] does.
+    pub fn open_menu_float(&mut self, title: &str, lines: Vec<String>, selected: usize) {
+        let lines = lines.into_iter().map(|l| (FloatInk::Plain, l)).collect();
+        self.open_float(title.to_owned(), lines, Some(selected), FloatMode::Normal);
     }
 
     /// Opens a float at the cursor, as [`Self::open_text_float`] does.
@@ -201,6 +205,7 @@ impl EditorState {
         &mut self,
         title: String,
         lines: Vec<(FloatInk, String)>,
+        selected: Option<usize>,
         mode: FloatMode,
     ) {
         let buf = self.active_buffer();
@@ -212,7 +217,7 @@ impl EditorState {
             float: CursorFloatSnapshot {
                 title,
                 lines,
-                selected: None,
+                selected,
                 scroll_offset: 0,
             },
         });
@@ -335,7 +340,7 @@ mod tests {
         let mut editor = EditorState::new();
         editor.open_text("hello world\n", None);
         let lines: Vec<String> = (0..12).map(|i| format!("line {i}")).collect();
-        editor.open_text_float("Hover", lines, FloatMode::Normal);
+        editor.open_text_float(lines, FloatMode::Normal);
 
         assert_eq!(
             editor

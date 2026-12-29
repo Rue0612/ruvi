@@ -37,7 +37,7 @@ impl DiagnosticSeverity {
         matches!(self, Self::Error | Self::Warn)
     }
 
-    /// The sign-column letter (Neovim's defaults: `E`, `W`, `I`, `H`).
+    /// The sign-column letter where there are no colors to tell the severity.
     #[must_use]
     pub const fn sign(self) -> char {
         match self {

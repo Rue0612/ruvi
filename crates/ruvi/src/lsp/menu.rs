@@ -14,9 +14,6 @@ use crate::file_index::Ranker;
 /// Longest menu line, in characters (the label, then the detail).
 const LINE_CHARS: usize = 60;
 
-/// Title of the menu's border.
-const TITLE: &str = "Completion";
-
 /// What the menu shows for an entry of `kind`: three characters.
 fn kind_tag(kind: Option<CompletionItemKind>) -> &'static str {
     match kind {
@@ -147,7 +144,7 @@ impl CompletionMenu {
             .map(|e| (FloatInk::Plain, line(e)))
             .collect();
         CursorFloatSnapshot {
-            title: TITLE.to_owned(),
+            title: String::new(),
             lines,
             selected: Some(self.selected - top),
             scroll_offset: 0,

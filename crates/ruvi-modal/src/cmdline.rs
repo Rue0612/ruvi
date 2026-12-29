@@ -5,26 +5,9 @@ use super::*;
 impl ModalEngine {
     pub(crate) fn on_cmdline_changed(&mut self, editor: &mut EditorState) {
         match self.cmdline_kind {
-            CmdlineKind::Ex => {
-                if self.inccommand == IncCommandMode::Split
-                    && let Some(spec) = ex::parse_live_substitute(&self.cmdline)
-                {
-                    let (cur_row, _) = editor.cursor_row_byte_col();
-                    let preview = ex::compute_substitute_preview_at(
-                        editor.active_buffer(),
-                        cur_row.0,
-                        &spec,
-                        self.search_engine.last_pattern(),
-                        self.search_engine.options(),
-                        32,
-                    );
-                    editor.set_substitute_preview(preview.map(|p| p.to_snapshot()));
-                } else {
-                    editor.set_substitute_preview(None);
-                }
-            }
+            CmdlineKind::Ex => self.update_substitute_preview(editor),
             CmdlineKind::SearchForward | CmdlineKind::SearchBackward => {
-                editor.set_substitute_preview(None);
+                self.end_substitute_preview(editor);
                 let dir = match self.cmdline_kind {
                     CmdlineKind::SearchForward => SearchDirection::Forward,
                     CmdlineKind::SearchBackward => SearchDirection::Backward,
@@ -125,7 +108,7 @@ impl ModalEngine {
         self.cmdline_cursor = 0;
         self.history_cursor = None;
         self.history_draft.clear();
-        editor.set_substitute_preview(None);
+        self.end_substitute_preview(editor);
 
         if self.cmdline_kind == CmdlineKind::Ex {
             self.mode = Mode::Normal;
@@ -183,7 +166,7 @@ impl ModalEngine {
         self.cmdline_cursor = 0;
         self.history_cursor = None;
         self.history_draft.clear();
-        editor.set_substitute_preview(None);
+        self.end_substitute_preview(editor);
         self.cmdline_kind = CmdlineKind::Ex;
         self.grammar.search_count = None;
         self.mode = Mode::Normal;
@@ -199,7 +182,7 @@ impl ModalEngine {
         self.cmdline_cursor = 0;
         self.history_cursor = None;
         self.history_draft.clear();
-        editor.set_substitute_preview(None);
+        self.end_substitute_preview(editor);
 
         let kind = self.cmdline_kind;
         self.cmdline_kind = CmdlineKind::Ex;

@@ -10,7 +10,7 @@ fn setup_editor_with_float(
     let mut editor = EditorState::new();
     editor.open_text("line1\nline2\nline3\n", None);
     let lines: Vec<String> = (0..line_count).map(|i| format!("float line {i}")).collect();
-    editor.open_text_float("Hover", lines, mode);
+    editor.open_text_float(lines, mode);
 
     let mut modal = ModalEngine::new();
     if mode == FloatMode::Insert {
@@ -33,14 +33,14 @@ fn ctrl_d_u_and_page_keys_scroll_overflowing_float_and_keep_cursor_unchanged() {
     let (mut editor, modal, grid) = setup_editor_with_float(20, FloatMode::Normal, (60, 12));
     let cursor_before = editor.cursor();
 
-    // Below cursor row 0 on 60x12: below = 9 -> max_lines = 7 -> half-page step = 3.
+    // Below cursor row 0 on 60x12: below = 9 -> 8 visible + 1 indicator -> half-page step = 4.
     assert!(handle_key(KeyPress::ctrl('d'), &mut editor, &modal, &grid));
     assert_eq!(
         editor
             .cursor_float_for(FloatMode::Normal)
             .unwrap()
             .scroll_offset,
-        3
+        4
     );
     assert_eq!(editor.cursor(), cursor_before);
 
@@ -55,7 +55,7 @@ fn ctrl_d_u_and_page_keys_scroll_overflowing_float_and_keep_cursor_unchanged() {
             .cursor_float_for(FloatMode::Normal)
             .unwrap()
             .scroll_offset,
-        6
+        8
     );
 
     assert!(handle_key(
@@ -69,7 +69,7 @@ fn ctrl_d_u_and_page_keys_scroll_overflowing_float_and_keep_cursor_unchanged() {
             .cursor_float_for(FloatMode::Normal)
             .unwrap()
             .scroll_offset,
-        3
+        4
     );
 
     assert!(handle_key(KeyPress::ctrl('u'), &mut editor, &modal, &grid));
