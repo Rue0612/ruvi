@@ -260,8 +260,8 @@ fn about(reading: &PullReading) -> Vec<(From, String)> {
         (None, None) => found(NO_EXPLANATIONS),
     }
     if let Some(introduction) = &reading.introduction {
-        let says = format!("\n{THEY_SAY}\n{introduction}\n");
-        lines.insert(0, (From::Author, says));
+        let says = format!("\n{THEY_SAY}\n{introduction}");
+        lines.splice(0..0, [(From::Author, says), (From::Ruvi, String::new())]);
     }
     lines
 }

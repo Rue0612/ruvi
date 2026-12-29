@@ -319,6 +319,21 @@ fn a_selected_path_opens_at_its_first_step() {
     assert_eq!(rig.shown(), "5 Tests");
 }
 
+/// The step comes first: a long condition is cut.
+#[test]
+fn a_way_to_a_later_step_says_which() {
+    let mut said = explanation();
+    let skips =
+        json!({"to": "draw", "how": "calls", "name": "sync", "if": "nothing has changed yet"});
+    said["steps"][0]["next"].as_array_mut().unwrap().push(skips);
+    let mut code = code();
+    code.text = Some(PullRequestText::new("Show hints", &body(&said)));
+    let rig = Explaining::new(&code);
+    let before = &rig.paths().paths[0].steps[1].before;
+    let skips = (FlowMark::Fork, "to 3 if nothing has changed y…");
+    assert_eq!(texts(before)[0], skips);
+}
+
 /// Without a use for the explanations, the map is by folder and says why.
 #[test]
 fn explanations_that_can_not_be_used_leave_the_folders() {

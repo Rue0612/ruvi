@@ -23,7 +23,7 @@ At the top, the plugin, the repository and the filters, each with how many it ha
 
 Below the cards: how many more there are, how old the list is, and whether it was read with a sign-in.
 
-![The list](https://raw.githubusercontent.com/Rue0612/ruvi-media/48eaf175bfe007dccb689040cc49485afc114957/ruvi/explain-pull-request/1-list.png)
+![The list](https://raw.githubusercontent.com/Rue0612/ruvi-media/8523dcf9109e1fa82c6a5580fd15ec2198f3e4f3/ruvi/explain-pull-request-2/1-list.png)
 
 ### 3. Opened
 

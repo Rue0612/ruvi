@@ -26,15 +26,15 @@ A file that can run by itself has a red bar and says when it runs:
 
 When the text of the pull request has an explanation, the map has three columns: the first box, the paths, and the steps of the selected path. The first box has what the author says, then what Ruvi checked, each after a line that says whose it is. A path says how many steps it has and where it goes on. `Not on the map`, always last, has the files that no step explains.
 
-![Paths and steps](https://raw.githubusercontent.com/Rue0612/ruvi-media/48eaf175bfe007dccb689040cc49485afc114957/ruvi/explain-pull-request/2-split-and-join.png)
+![Paths and steps](https://raw.githubusercontent.com/Rue0612/ruvi-media/8523dcf9109e1fa82c6a5580fd15ec2198f3e4f3/ruvi/explain-pull-request-2/2-split-and-join.png)
 
 Between two steps, `▼` and words say how one leads to the next. Where the path splits, `├` says when, and the branch is one level to the right. Where another path joins, the line says `also when …`. A dashed line, `┆`, is a link that Ruvi did not find in the code. A second path has only its own steps, then the step where it joins the first:
 
-![A path that joins another](https://raw.githubusercontent.com/Rue0612/ruvi-media/48eaf175bfe007dccb689040cc49485afc114957/ruvi/explain-pull-request/3-second-path.png)
+![A path that joins another](https://raw.githubusercontent.com/Rue0612/ruvi-media/8523dcf9109e1fa82c6a5580fd15ec2198f3e4f3/ruvi/explain-pull-request-2/3-second-path.png)
 
 The note over the code of a step says where it comes from, the author's words, where it goes on, and what Ruvi found:
 
-![One step](https://raw.githubusercontent.com/Rue0612/ruvi-media/48eaf175bfe007dccb689040cc49485afc114957/ruvi/explain-pull-request/4-one-step.png)
+![One step](https://raw.githubusercontent.com/Rue0612/ruvi-media/8523dcf9109e1fa82c6a5580fd15ec2198f3e4f3/ruvi/explain-pull-request-2/4-one-step.png)
 
 ### 4. One file
 

@@ -59,7 +59,7 @@ impl Map<'_> {
         let links = links.filter(|link| !(path.steps.contains(&link.to) && steps[link.to].is_side));
         let line = |link: &Link| FlowJoint {
             mark: FlowMark::Fork,
-            text: format!("{}: to {}", condition(link), steps[link.to].number),
+            text: format!("to {} {}", steps[link.to].number, condition(link)),
         };
         links.map(line).collect()
     }

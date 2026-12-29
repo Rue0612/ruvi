@@ -31,7 +31,7 @@ const WORD_CHARS: usize = 24;
 /// The longest name that is looked up in the code.
 const NAME_CHARS: usize = 80;
 /// Characters of an author's introduction that the first box shows.
-const INTRO_CHARS: usize = 200;
+const INTRO_CHARS: usize = 140;
 
 const MOVED: &str = "Moved, does the same";
 const TESTS: &str = "Tests and help";
