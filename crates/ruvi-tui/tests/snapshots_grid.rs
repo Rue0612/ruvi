@@ -12,9 +12,18 @@ use ruvi_tui::ui::{
     gutter_width, render_snapshot_to_grid, viewport_text_size,
 };
 
+/// An editor that names files from the working directory, as Ruvi does.
+fn editor_in_cwd() -> EditorState {
+    let mut editor = EditorState::new();
+    let mut statusline = editor.statusline_settings().clone();
+    statusline.cwd = std::env::current_dir().ok();
+    editor.set_statusline_settings(statusline);
+    editor
+}
+
 #[test]
 fn golden_gutter_cursorline_listchars_tilde_and_statusline() {
-    let mut editor = EditorState::new();
+    let mut editor = editor_in_cwd();
     let opts = WindowOptions {
         number: true,
         relativenumber: true,
@@ -98,7 +107,7 @@ fn golden_gutter_cursorline_listchars_tilde_and_statusline() {
 
 #[test]
 fn golden_relativenumber_only_shows_zero_on_cursor_line() {
-    let mut editor = EditorState::new();
+    let mut editor = editor_in_cwd();
     let opts = WindowOptions {
         number: false,
         relativenumber: true,
@@ -124,7 +133,7 @@ fn golden_relativenumber_only_shows_zero_on_cursor_line() {
 
 #[test]
 fn golden_soft_wrap_and_breakindent_continuation_rows() {
-    let mut editor = EditorState::new();
+    let mut editor = editor_in_cwd();
     let opts = WindowOptions {
         number: true,
         relativenumber: false,
@@ -160,7 +169,7 @@ fn golden_soft_wrap_and_breakindent_continuation_rows() {
 
 #[test]
 fn golden_dirty_readonly_insert_and_cmdline_modes() {
-    let mut editor = EditorState::new();
+    let mut editor = editor_in_cwd();
     let opts = WindowOptions::default();
     let bid = editor.open_text("hello", Some(PathBuf::from("notes.txt")));
 
@@ -248,7 +257,7 @@ fn golden_dirty_readonly_insert_and_cmdline_modes() {
 
 #[test]
 fn golden_floating_window_overlay_and_draw_rounded_box() {
-    let mut editor = EditorState::new();
+    let mut editor = editor_in_cwd();
     editor.open_text("line one\nline two\nline three", None);
     let opts = WindowOptions::default();
     let (vcols, vrows) = viewport_text_size(30, 10, 3, &opts);
@@ -312,7 +321,7 @@ fn golden_floating_window_overlay_and_draw_rounded_box() {
 
 #[test]
 fn wide_graphemes_continuations_and_rare_grapheme_interning() {
-    let mut editor = EditorState::new();
+    let mut editor = editor_in_cwd();
     let opts = WindowOptions {
         number: false,
         signcolumn: false,
@@ -400,7 +409,7 @@ fn wide_graphemes_continuations_and_rare_grapheme_interning() {
 
 #[test]
 fn wrapped_exact_text_cols_eol_insert_keeps_bar_cursor_visible() {
-    let mut editor = EditorState::new();
+    let mut editor = editor_in_cwd();
     let opts = WindowOptions {
         number: true,
         signcolumn: true,
@@ -436,7 +445,7 @@ fn wrapped_exact_text_cols_eol_insert_keeps_bar_cursor_visible() {
 fn a_docked_box_leaves_the_statusline_of_a_single_window() {
     const ROWS: u16 = 10;
     const DOCKED: u16 = 2;
-    let mut editor = EditorState::new();
+    let mut editor = editor_in_cwd();
     let mut grid = CellGrid::new(40, ROWS);
     let theme = UiTheme::default();
     for docked in [0, DOCKED] {

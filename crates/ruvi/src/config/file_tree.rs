@@ -16,6 +16,8 @@ pub enum FileTreeLayout {
     Float,
     /// A column at the left, with the code in sight.
     Sidebar,
+    /// The box, wider, with the selected file's text beside the list.
+    Preview,
 }
 
 impl RuviConfig {
@@ -44,5 +46,7 @@ mod tests {
             ..RuviConfig::default()
         };
         assert_eq!(config.file_tree_sidebar(), Some(40));
+        let wrap: Wrap = toml::from_str("layout = \"preview\"").unwrap();
+        assert_eq!(wrap.layout, FileTreeLayout::Preview);
     }
 }

@@ -3,7 +3,7 @@
 //! the screen and stays as it is, whatever the results.
 
 use ruvi_core::layout::Rect;
-use ruvi_tui::ui::{Block, KeyHint};
+use ruvi_tui::ui::{Block, KeyHint, beside_area, split_beside};
 
 use crate::config::PickerLayout;
 
@@ -13,17 +13,6 @@ const PALETTE_COLS: (u16, u16) = (64, 100);
 const TOP_SHARE: u16 = 10;
 /// The palette never ends lower than these fifths of the screen.
 const BOTTOM_FIFTHS: u16 = 4;
-
-/// The smallest screen with the text beside the list, in columns and rows.
-const SIDE_MIN: (u16, u16) = (90, 16);
-/// Tenths of the screen's columns that box takes, and the most it takes.
-const SIDE_COLS: (u16, u16) = (9, 180);
-/// Rows left under that box.
-const SIDE_BELOW: u16 = 3;
-/// Fifths of that box's columns the list takes.
-const LIST_FIFTHS: u16 = 2;
-/// Blank columns between the list and the text.
-const SIDE_GAP: u16 = 3;
 
 /// The smallest screen with the text under the list, in columns and rows.
 const STACKED_MIN: (u16, u16) = (50, 20);
@@ -63,48 +52,30 @@ pub(super) fn places<'a>(
         airy: true,
         ..Block::default()
     };
+    let beside = (layout == PickerLayout::Side)
+        .then(|| beside_area(size.0, size.1))
+        .flatten();
+    if let Some(area) = beside {
+        return side(area, block);
+    }
     match layout {
-        PickerLayout::Side if fits(SIDE_MIN) => side(size, block),
         PickerLayout::Side | PickerLayout::Stacked if fits(STACKED_MIN) => stacked(size, block),
         _ => palette(size, len, Block { title: "", ..block }),
     }
 }
 
 /// The list at the left and the text at the right, from the title down.
-fn side((cols, rows): (u16, u16), block: Block<'_>) -> Places<'_> {
-    let width = (cols / 10 * SIDE_COLS.0).min(SIDE_COLS.1);
-    let top = rows / TOP_SHARE;
-    let area = Rect {
-        row: top,
-        col: (cols - width) / 2,
-        width,
-        height: rows - top - SIDE_BELOW,
-    };
-    let inner = block.content(area);
-    let list_cols = inner.width / 5 * LIST_FIFTHS;
-    let text_at = list_cols + SIDE_GAP;
-    // The first row of the box is empty, and the title is on the second.
-    let text_top = area.row + 1;
-    let (field, list) = under_field(Rect {
-        width: list_cols,
-        ..inner
-    });
+fn side(area: Rect, block: Block<'_>) -> Places<'_> {
+    let parts = split_beside(area, &block);
+    let (field, list) = under_field(parts.list);
     Places {
         area,
         block,
         field,
         list,
-        row: Rect {
-            width: list.col + list_cols + 1 - area.col,
-            ..area
-        },
+        row: parts.row,
         more: false,
-        preview: Some(Rect {
-            row: text_top,
-            col: inner.col + text_at,
-            width: inner.width - text_at,
-            height: inner.row + inner.height - text_top,
-        }),
+        preview: Some(parts.text),
     }
 }
 
