@@ -334,7 +334,7 @@ fn run(parsed_cli: &ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiEr
             &config,
             packages::WhenBusy::Skip,
             event_tx.clone(),
-            app::services::sync_events(),
+            app::package_events::sync_events(),
         );
     }
 

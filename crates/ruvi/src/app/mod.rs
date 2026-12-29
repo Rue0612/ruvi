@@ -17,6 +17,7 @@ pub(crate) mod messages;
 pub(crate) mod mouse;
 pub(crate) mod open_list;
 pub(crate) mod overwrite;
+pub(crate) mod package_events;
 pub(crate) mod pending;
 pub(crate) mod pending_save;
 pub(crate) mod plugin_ui;

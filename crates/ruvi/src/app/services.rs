@@ -51,35 +51,6 @@ pub(crate) fn lsp_tick(
     redraw
 }
 
-/// Event mapping table used by [`packages::spawn_sync`].
-pub(crate) type AppSyncEvents = packages::SyncEvents<
-    AppEvent,
-    fn(Vec<String>) -> AppEvent,
-    fn(String) -> AppEvent,
-    fn(ruvi_protocols::lsp::progress::ProgressEvent) -> AppEvent,
->;
-
-/// The event mappings [`packages::spawn_sync`] uses for the main event loop.
-pub(crate) fn sync_events() -> AppSyncEvents {
-    packages::SyncEvents {
-        grammars: AppEvent::GrammarsChanged,
-        servers: AppEvent::ServersChanged,
-        plugins: AppEvent::PluginsInstalled,
-        message: AppEvent::StatusMessage,
-        progress: AppEvent::Progress,
-    }
-}
-
-/// What the editor does after packages of `kind` changed on disk.
-pub(crate) fn packages_changed_event(kind: ruvi_core::packages::manager::Kind) -> AppEvent {
-    use ruvi_core::packages::manager::Kind;
-    match kind {
-        Kind::Grammar => AppEvent::GrammarsChanged,
-        Kind::Server => AppEvent::ServersChanged,
-        Kind::Plugin => AppEvent::Redraw,
-    }
-}
-
 /// What a background job reported: packages changed on disk, or a message.
 /// Returns `true` when the screen needs a redraw.
 pub(crate) fn background_event(
@@ -151,7 +122,7 @@ pub(crate) fn externals_tick(
     let mut redraw = services
         .plugins
         .get_mut::<crate::features::picker::Picker>()
-        .is_some_and(crate::features::picker::Picker::poll);
+        .is_some_and(|picker| picker.tick(editor, Instant::now()));
     // Files changed in the background, by a rename or a plugin.
     redraw |= editor.show_hidden_changes();
     // The next letter of the preview tab's word, when it is due.
@@ -352,6 +323,7 @@ pub(crate) fn init_post_frame1_services(
         plugins.register(features::picker::plugin_spec(
             project_root.clone(),
             config.have_nerd_font,
+            config.picker_layout,
             features::picker::Hooks {
                 wake: Arc::new(move || {
                     let _ = picker_wake.try_send(AppEvent::Redraw);
@@ -370,7 +342,7 @@ pub(crate) fn init_post_frame1_services(
                     let _ = wake_tx.try_send(AppEvent::Redraw);
                 }),
                 on_changed: Arc::new(move |kind| {
-                    let _ = change_tx.try_send(packages_changed_event(kind));
+                    let _ = change_tx.try_send(app::package_events::packages_changed_event(kind));
                 }),
                 on_progress: Arc::new(move |event| {
                     let _ = progress_tx.send(AppEvent::Progress(event));

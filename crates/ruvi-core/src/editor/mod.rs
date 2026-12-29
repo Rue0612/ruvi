@@ -789,6 +789,13 @@ impl EditorState {
         self.syntax_map.set_registry(registry);
     }
 
+    /// The grammars that color the buffers.
+    #[cfg(feature = "treesitter")]
+    #[must_use]
+    pub const fn grammar_registry(&self) -> Option<&Arc<crate::treesitter::GrammarRegistry>> {
+        self.syntax_map.registry()
+    }
+
     /// Grammar name highlighting buffer `id`, if any.
     #[cfg(feature = "treesitter")]
     #[must_use]
