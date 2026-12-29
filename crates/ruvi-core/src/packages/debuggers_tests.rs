@@ -112,7 +112,8 @@ fn a_manifest_that_points_outside_is_not_an_installed_debugger() {
     assert_eq!(installed(tmp.path(), "../dbg"), None);
 }
 
-/// Downloads the real thing: `cargo test -p ruvi-core -- --ignored codelldb`.
+/// Downloads the real thing:
+/// `cargo test -p ruvi-core --features treesitter --lib -- --ignored codelldb`.
 #[test]
 #[ignore = "downloads 56 MB"]
 fn the_real_codelldb_installs_and_runs() {
