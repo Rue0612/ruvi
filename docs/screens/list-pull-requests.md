@@ -34,7 +34,7 @@ Below the cards: how many more there are, how old the list is, and whether it wa
 
 When a refresh fails, the cards stay and the line below them says why. The first time, the reason takes the place of the cards.
 
-![A refresh that failed](https://raw.githubusercontent.com/Rue0612/ruvi-media/fc9603eb498a741e1200b726818e18976f6a260e/ruvi/list-pull-requests/3-limit.png)
+![A refresh that failed](https://raw.githubusercontent.com/Rue0612/ruvi-media/59865633d8ef23497198f854a9bf0880ba3ba92c/ruvi/list-pull-requests/4-limit.png)
 
 ### 5. Empty
 
