@@ -273,9 +273,11 @@ Every dialog in Ruvi uses the same keys. Others are ignored while it is open:
 | `y` | Say yes: the answer that shows it |
 | `<Esc>`, `q`, `<C-c>` | Cancel |
 
-A question longer than the window shows which lines you see (`Lines 1-9 of 20`). The keys that move read on, and `k` on the first answer goes back up. The answers stay dimmed until you reach the last line; only cancelling works before. If the window is too small for the question, enlarge it to answer.
+A question longer than the window shows which lines you see (`Lines 1-10 of 20`). The keys that move read on, and `k` on the first answer goes back up. The answers stay dimmed until you reach the last line; only cancelling works before. If the window is too small for the question, enlarge it to answer.
 
-Theme keys: `float_fg`, `float_bg`, `float_border_fg`, `dialog_selected_bg`, `dialog_key_fg`, `more_msg_fg`, `plugin_muted_fg`.
+Theme keys: `float_fg`, `float_bg`, `float_border_fg`, `dialog_selected_bg`, `dialog_key_fg`, `more_msg_fg`, `gutter_fg`, `plugin_muted_fg`, `plugin_warn_fg`, `plugin_error_fg`.
+
+A question that asks for a permission is in the warning color, with `▲`. One that can't be undone is in the error color and says so. `Plugin <name>` beside the title says which plugin asks.
 
 ### Work progress
 
