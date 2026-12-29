@@ -64,16 +64,13 @@ fn draw_layers_places_hardware_cursor_on_dialog_choice_over_focused_plugin() {
 
     let mut grid = CellGrid::new(80, 24);
     draw_layers(None, &plugins, &editor, &mut grid, &UiTheme::default());
+    let deny = "\u{258e} n  Deny";
     let deny_row = (0..24)
-        .find(|&r| grid.row_text(r).contains("❯ Deny"))
+        .find(|&r| grid.row_text(r).contains(deny))
         .expect("Deny choice visible");
-    let marker_col = u16::try_from(
-        grid.row_text(deny_row)
-            .chars()
-            .position(|c| c == '❯')
-            .unwrap(),
-    )
-    .unwrap();
-    assert_eq!(grid.cursor_pos(), Some((deny_row, marker_col)));
+    let deny_text = grid.row_text(deny_row);
+    let bar_col = deny_text.chars().position(|c| c == '\u{258e}').unwrap();
+    let key_col = u16::try_from(bar_col + 2).unwrap();
+    assert_eq!(grid.cursor_pos(), Some((deny_row, key_col)));
     assert_eq!(grid.cursor_shape(), CursorShape::Block);
 }
