@@ -622,6 +622,8 @@ fn event_loop(
                                         requests, editor, modal, config, grid, services,
                                     );
                                     needs_redraw = true;
+                                } else if app::cursor_float::handle_key(kp, editor, modal, grid) {
+                                    needs_redraw = true;
                                 } else {
                                     let ctx = build_scope_context(editor);
                                     let actions = modal.handle_key(kp, &ctx);

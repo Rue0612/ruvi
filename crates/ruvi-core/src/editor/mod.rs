@@ -300,6 +300,8 @@ pub struct CursorFloatSnapshot {
     pub lines: Vec<(FloatInk, String)>,
     /// The line drawn as selected (the completion menu's choice).
     pub selected: Option<usize>,
+    /// First visible wrapped line index for non-selectable floats.
+    pub scroll_offset: usize,
 }
 
 /// Visual selection shape rendered for the active window.

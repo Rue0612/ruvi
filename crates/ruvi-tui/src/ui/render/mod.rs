@@ -18,6 +18,7 @@ mod virtual_rows;
 use self::bars::{format_usize_to_buf, render_dividers, render_statusline, render_tabline};
 use self::cmdline::{cmdline_top_row, render_cmdline};
 use self::cursor_float::render_cursor_float;
+pub use self::cursor_float::{CursorFloatLayout, cursor_float_layout};
 use self::message::render_messages;
 pub(crate) use self::pane::invisible_colors;
 use self::pane::{display_width_prefix, render_pane};

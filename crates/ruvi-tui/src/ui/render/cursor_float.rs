@@ -15,18 +15,67 @@ use crate::ui::selection::{SELECTION_MARKER_WIDTH, draw_selection_marker};
 /// Marks selectable completion rows cut to fit inside the float width.
 const ELLIPSIS: &str = "…";
 
-/// Draws the float anchored at the cursor: below it when it fits there,
-/// above it otherwise, and shifted left to stay on screen.
-pub(super) fn render_cursor_float(
+/// Computed screen geometry and scroll metrics for a cursor float.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CursorFloatLayout {
+    /// Outer top-left row on the terminal grid.
+    pub top: u16,
+    /// Outer top-left column on the terminal grid.
+    pub col: u16,
+    /// Outer width in terminal cells (including borders).
+    pub width: u16,
+    /// Outer height in terminal cells (including borders).
+    pub height: u16,
+    /// Inner text width in terminal cells.
+    pub text_width: usize,
+    /// Total number of wrapped (or raw, if selectable) display lines.
+    pub total_lines: usize,
+    /// Maximum visible content rows inside the float (`height - 2`).
+    pub max_lines: usize,
+}
+
+impl CursorFloatLayout {
+    /// Returns `true` when the float has more display lines than visible rows.
+    #[must_use]
+    pub const fn overflows(&self) -> bool {
+        self.total_lines > self.max_lines
+    }
+
+    /// Maximum valid `scroll_offset` that keeps the float filled without blank rows.
+    #[must_use]
+    pub const fn max_scroll_offset(&self) -> usize {
+        self.total_lines.saturating_sub(self.max_lines)
+    }
+
+    /// Returns `true` when terminal cell `(col, row)` lies inside the float's outer box.
+    #[must_use]
+    pub const fn contains(&self, col: u16, row: u16) -> bool {
+        col >= self.col
+            && col < self.col.saturating_add(self.width)
+            && row >= self.top
+            && row < self.top.saturating_add(self.height)
+    }
+}
+
+/// Computes the rendered screen geometry and wrapped line metrics for `float`
+/// anchored at `(cursor_row, cursor_col)` on a terminal of `(cols, rows)`.
+#[must_use]
+pub fn cursor_float_layout(
+    float: &CursorFloatSnapshot,
+    anchor: (u16, u16),
+    term_size: (u16, u16),
+) -> Option<CursorFloatLayout> {
+    prepare_cursor_float(float, anchor, term_size).map(|(layout, _)| layout)
+}
+
+fn prepare_cursor_float(
     float: &CursorFloatSnapshot,
     (cursor_row, cursor_col): (u16, u16),
-    grid: &mut CellGrid,
-    theme: &UiTheme,
-) {
+    (cols, rows): (u16, u16),
+) -> Option<(CursorFloatLayout, Vec<(FloatInk, String)>)> {
     const MAX_WIDTH: usize = 80;
-    let (cols, rows) = (grid.width(), grid.height());
     if cols < 5 || rows < 5 {
-        return;
+        return None;
     }
     let selectable = float.selected.is_some();
     let marker_w = if selectable {
@@ -73,77 +122,133 @@ pub(super) fn render_cursor_float(
         (cursor_row - h, h)
     };
     if height < 3 {
-        return;
+        return None;
     }
     let col = cursor_col.min(cols.saturating_sub(width));
-    draw_rounded_box(
-        grid,
+    let max_lines = usize::from(height - 2);
+    let total_lines = display_lines.len();
+    let layout = CursorFloatLayout {
         top,
         col,
         width,
         height,
+        text_width,
+        total_lines,
+        max_lines,
+    };
+    Some((layout, display_lines))
+}
+
+/// Draws the float anchored at the cursor: below it when it fits there,
+/// above it otherwise, and shifted left to stay on screen.
+pub(super) fn render_cursor_float(
+    float: &CursorFloatSnapshot,
+    anchor: (u16, u16),
+    grid: &mut CellGrid,
+    theme: &UiTheme,
+) {
+    let Some((layout, display_lines)) =
+        prepare_cursor_float(float, anchor, (grid.width(), grid.height()))
+    else {
+        return;
+    };
+    let selectable = float.selected.is_some();
+    draw_rounded_box(
+        grid,
+        layout.top,
+        layout.col,
+        layout.width,
+        layout.height,
         Some(&float.title),
         theme.float_border_fg,
         theme.float_bg,
     );
-    let max_lines = usize::from(height - 2);
-    let total = display_lines.len();
-    let window_start = scroll_window_start(float.selected, total, max_lines);
+    let window_start = scroll_window_start(
+        float.selected,
+        float.scroll_offset,
+        layout.total_lines,
+        layout.max_lines,
+    );
     for (row_idx, (ink, line)) in display_lines
         .iter()
         .skip(window_start)
-        .take(max_lines)
+        .take(layout.max_lines)
         .enumerate()
     {
-        let r = top
+        let r = layout
+            .top
             .saturating_add(1)
             .saturating_add(u16::try_from(row_idx).unwrap_or(0));
         let item_idx = window_start.saturating_add(row_idx);
         draw_float_line(
             grid,
-            (r, col.saturating_add(1)),
-            text_width,
+            (r, layout.col.saturating_add(1)),
+            layout.text_width,
             line,
             (*ink, selectable, float.selected == Some(item_idx)),
             theme,
         );
     }
-    if total > max_lines {
-        let indicator = format_scroll_indicator(float.selected, window_start, max_lines, total);
-        let bottom = top.saturating_add(height - 1);
-        draw_scroll_indicator(grid, bottom, col, width, &indicator, theme);
+    if layout.overflows() {
+        let inner_width = usize::from(layout.width.saturating_sub(2));
+        let indicator = format_scroll_indicator(
+            float.selected,
+            window_start,
+            layout.max_lines,
+            layout.total_lines,
+            inner_width,
+        );
+        let bottom = layout.top.saturating_add(layout.height - 1);
+        draw_scroll_indicator(grid, bottom, layout.col, layout.width, &indicator, theme);
     }
 }
 
-/// Computes the first visible row index so `selected` stays inside the
-/// `max_lines` viewport, clamping out-of-bounds selections to the last window.
-fn scroll_window_start(selected: Option<usize>, total: usize, max_lines: usize) -> usize {
+/// Computes the first visible row index for the cursor float viewport.
+///
+/// For selectable floats, keeps `selected` inside the `max_lines` window; for
+/// non-selectable floats, uses `scroll_offset` clamped to `total.saturating_sub(max_lines)`.
+fn scroll_window_start(
+    selected: Option<usize>,
+    scroll_offset: usize,
+    total: usize,
+    max_lines: usize,
+) -> usize {
     let max_start = total.saturating_sub(max_lines);
     match selected {
         Some(sel) => sel
             .saturating_add(1)
             .saturating_sub(max_lines)
             .min(max_start),
-        None => 0,
+        None => scroll_offset.min(max_start),
     }
 }
 
 /// Formats a compact overflow position label for the bottom border.
+///
+/// For non-selectable floats, includes a compact scroll key hint when width
+/// permits and falls back to `start-end/total` on narrow floats.
 fn format_scroll_indicator(
     selected: Option<usize>,
     window_start: usize,
     max_lines: usize,
     total: usize,
+    inner_width: usize,
 ) -> String {
     if let Some(sel) = selected
         && sel < total
     {
-        format!("{}/{total}", sel + 1)
-    } else {
-        let start = window_start + 1;
-        let end = window_start.saturating_add(max_lines).min(total);
-        format!("{start}-{end}/{total}")
+        return format!("{}/{total}", sel + 1);
     }
+    let start = window_start + 1;
+    let end = window_start.saturating_add(max_lines).min(total);
+    let range = format!("{start}-{end}/{total}");
+    if selected.is_none() {
+        let with_hint = format!("{range} · C-d/C-u");
+        if UnicodeWidthStr::width(with_hint.as_str()).saturating_add(2) <= inner_width {
+            return with_hint;
+        }
+    }
+    range
 }
 
 /// Draws a right-aligned scroll position indicator on the float's bottom border
@@ -285,213 +390,5 @@ fn fill_row(grid: &mut CellGrid, r: u16, col: u16, width: usize, bg: Color) {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::ui::selection::SELECTION_GLYPH;
-    use ruvi_core::diagnostics::DiagnosticSeverity;
-
-    fn completion_float(selected: Option<usize>) -> CursorFloatSnapshot {
-        CursorFloatSnapshot {
-            title: "Completion".into(),
-            lines: vec![
-                (FloatInk::Plain, "alpha".into()),
-                (FloatInk::Plain, "beta".into()),
-            ],
-            selected,
-        }
-    }
-
-    #[test]
-    fn selectable_completion_menu_renders_marker_and_bold_text() {
-        let theme = UiTheme::default();
-        let mut grid = CellGrid::new(40, 12);
-        render_cursor_float(&completion_float(Some(1)), (1, 2), &mut grid, &theme);
-
-        // Row 2 is box top border, row 3 is "alpha" (unselected), row 4 is "beta" (selected).
-        let row_unsel = grid.row_text(3);
-        let row_sel = grid.row_text(4);
-        assert!(row_unsel.contains("│  alpha"), "{row_unsel:?}");
-        assert!(row_sel.contains("│❯ beta"), "{row_sel:?}");
-
-        let marker_cell = grid.get(4, 3).unwrap();
-        assert_eq!(
-            grid.resolve_grapheme(&marker_cell.grapheme),
-            SELECTION_GLYPH
-        );
-        assert_eq!(marker_cell.fg, theme.dialog_key_fg);
-        assert_eq!(marker_cell.bg, theme.dialog_selected_bg);
-        assert!(marker_cell.modifiers.contains(CellModifiers::BOLD));
-
-        let text_cell = grid.get(4, 5).unwrap();
-        assert_eq!(grid.resolve_grapheme(&text_cell.grapheme), "b");
-        assert!(text_cell.modifiers.contains(CellModifiers::BOLD));
-
-        let unsel_text = grid.get(3, 5).unwrap();
-        assert_eq!(grid.resolve_grapheme(&unsel_text.grapheme), "a");
-        assert_eq!(unsel_text.modifiers, CellModifiers::NONE);
-    }
-
-    #[test]
-    fn non_selectable_hover_float_omits_marker_gutter() {
-        let theme = UiTheme::default();
-        let mut grid = CellGrid::new(40, 12);
-        render_cursor_float(&completion_float(None), (1, 2), &mut grid, &theme);
-
-        let row0 = grid.row_text(3);
-        let row1 = grid.row_text(4);
-        assert!(row0.contains("│alpha"), "{row0:?}");
-        assert!(row1.contains("│beta"), "{row1:?}");
-        assert!(!row0.contains(SELECTION_GLYPH));
-        assert!(!row1.contains(SELECTION_GLYPH));
-    }
-
-    #[test]
-    fn the_lines_of_a_change_have_the_colors_of_a_diff() {
-        let theme = UiTheme::default();
-        let mut float = completion_float(None);
-        float.lines[0] = (FloatInk::Removed, "-old".into());
-        float.lines[1] = (FloatInk::Added, "+new".into());
-        let mut grid = CellGrid::new(40, 12);
-        render_cursor_float(&float, (1, 2), &mut grid, &theme);
-        assert!(grid.row_text(3).contains("│-old "));
-        // The whole row, past the end of the text too.
-        for col in [3, 10] {
-            assert_eq!(grid.get(3, col).unwrap().bg, theme.diff.delete_bg);
-            assert_eq!(grid.get(4, col).unwrap().bg, theme.diff.add_bg);
-        }
-    }
-
-    #[test]
-    fn narrow_terminals_do_not_panic() {
-        let theme = UiTheme::default();
-        for (w, h) in [(5, 5), (8, 6), (12, 8), (19, 10)] {
-            let mut grid = CellGrid::new(w, h);
-            render_cursor_float(&completion_float(Some(0)), (1, 0), &mut grid, &theme);
-        }
-    }
-
-    fn grid_text(grid: &CellGrid) -> String {
-        (0..grid.height())
-            .map(|r| grid.row_text(r))
-            .collect::<Vec<_>>()
-            .join("\n")
-    }
-
-    fn ten_item_completion(selected: Option<usize>) -> CursorFloatSnapshot {
-        CursorFloatSnapshot {
-            title: "Completion".into(),
-            lines: (0..10)
-                .map(|i| (FloatInk::Plain, format!("item_{i}")))
-                .collect(),
-            selected,
-        }
-    }
-
-    #[test]
-    fn scrolls_selected_item_into_view_on_80x24_at_cursor_row_10_and_11() {
-        let theme = UiTheme::default();
-        for cursor_row in [10u16, 11u16] {
-            let mut grid = CellGrid::new(80, 24);
-            render_cursor_float(
-                &ten_item_completion(Some(9)),
-                (cursor_row, 4),
-                &mut grid,
-                &theme,
-            );
-            let joined = grid_text(&grid);
-            assert!(joined.contains("│❯ item_9"), "row={cursor_row}:\n{joined}");
-            assert!(!joined.contains("item_0"), "row={cursor_row}:\n{joined}");
-            assert!(joined.contains("10/10"), "row={cursor_row}:\n{joined}");
-            assert_eq!(grid.row_text(22).trim(), "");
-            assert_eq!(grid.row_text(23).trim(), "");
-        }
-    }
-
-    #[test]
-    fn out_of_bounds_selection_clamps_window_without_emptying_float() {
-        let theme = UiTheme::default();
-        let mut grid = CellGrid::new(80, 24);
-        render_cursor_float(&ten_item_completion(Some(99)), (10, 4), &mut grid, &theme);
-        let joined = grid_text(&grid);
-        assert!(joined.contains("item_9"), "{joined}");
-        assert!(joined.contains("2-10/10"), "{joined}");
-    }
-
-    #[test]
-    fn wraps_non_selectable_float_and_caps_above_status_bar() {
-        let theme = UiTheme::default();
-        let float = CursorFloatSnapshot {
-            title: "Hover".into(),
-            lines: vec![(
-                FloatInk::Severity(DiagnosticSeverity::Warn),
-                "abcdefghijklmnopqrstuvwxyz".into(),
-            )],
-            selected: None,
-        };
-        let mut grid = CellGrid::new(12, 10);
-        render_cursor_float(&float, (1, 0), &mut grid, &theme);
-        assert!(grid.row_text(3).contains("│abcdefghij│"));
-        assert!(grid.row_text(4).contains("│klmnopqrst│"));
-        assert!(grid.row_text(5).contains("│uvwxyz"));
-
-        let tall = CursorFloatSnapshot {
-            title: "Diagnostics".into(),
-            lines: vec![(
-                FloatInk::Severity(DiagnosticSeverity::Error),
-                "a".repeat(120),
-            )],
-            selected: None,
-        };
-        let mut short_grid = CellGrid::new(14, 10);
-        render_cursor_float(&tall, (1, 0), &mut short_grid, &theme);
-        assert_eq!(short_grid.row_text(8).trim(), "");
-        assert_eq!(short_grid.row_text(9).trim(), "");
-        assert!(short_grid.row_text(7).contains("1-4/10"));
-    }
-
-    #[test]
-    fn selectable_truncation_draws_ellipsis_and_preserves_marker_and_wide_chars() {
-        let theme = UiTheme::default();
-        let wide_float = CursorFloatSnapshot {
-            title: "Completion".into(),
-            lines: vec![
-                (FloatInk::Plain, "very_long_completion_item".into()),
-                (FloatInk::Plain, "漢漢漢漢漢".into()),
-            ],
-            selected: Some(0),
-        };
-        let mut grid = CellGrid::new(12, 10);
-        render_cursor_float(&wide_float, (1, 0), &mut grid, &theme);
-        assert!(grid.row_text(3).contains("│❯ very_lo…│"));
-        assert!(grid.row_text(4).contains("│  漢漢漢…"));
-
-        let mut narrow = CellGrid::new(5, 8);
-        render_cursor_float(&wide_float, (1, 0), &mut narrow, &theme);
-        assert_eq!(
-            narrow.resolve_grapheme(&narrow.get(3, 1).unwrap().grapheme),
-            SELECTION_GLYPH
-        );
-        assert_eq!(
-            narrow.resolve_grapheme(&narrow.get(3, 3).unwrap().grapheme),
-            ELLIPSIS
-        );
-
-        let mut tiny = CellGrid::new(5, 5);
-        draw_float_line(
-            &mut tiny,
-            (0, 0),
-            SELECTION_MARKER_WIDTH,
-            "alpha",
-            (FloatInk::Plain, true, true),
-            &theme,
-        );
-        assert_eq!(
-            tiny.resolve_grapheme(&tiny.get(0, 0).unwrap().grapheme),
-            SELECTION_GLYPH
-        );
-        assert_eq!(
-            tiny.resolve_grapheme(&tiny.get(0, 1).unwrap().grapheme),
-            " "
-        );
-    }
-}
+#[path = "cursor_float_tests.rs"]
+mod tests;

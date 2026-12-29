@@ -150,6 +150,7 @@ impl CompletionMenu {
             title: TITLE.to_owned(),
             lines,
             selected: Some(self.selected - top),
+            scroll_offset: 0,
         }
     }
 }
