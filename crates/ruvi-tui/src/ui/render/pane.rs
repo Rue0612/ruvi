@@ -5,8 +5,8 @@ use ruvi_core::display_map::grapheme_display_width;
 use ruvi_core::visible_text::visible_grapheme;
 
 pub(super) use super::diagnostic_draw::diagnostic_fg;
-use super::diagnostic_draw::{DiagnosticLayout, diagnostic_sign, render_diagnostics};
-use super::gutter::{RightColumn, draw_right_column, git_line_bg, gutter_bg, number_fg};
+use super::diagnostic_draw::{DiagnosticLayout, render_diagnostics};
+use super::gutter::{RightColumn, draw_right_column, git_line_bg, gutter_bg, number_fg, row_signs};
 use super::inlay_draw::RowHints;
 use super::pane_ranges::RowHighlightCache;
 use super::virtual_rows::{RowCols, render_diff_filler_row, render_virtual_line};
@@ -462,26 +462,12 @@ pub(super) fn render_pane(
 
         // Render gutter like snacks.nvim's statuscolumn: signs/marks, line number, fold marker
         if sign_cols > 0 {
-            let mark = pane
-                .mark_signs
-                .and_then(|m| m.get(&entry.buffer_row))
-                .filter(|_| !entry.is_continuation)
-                .copied();
-            let diag_sign = pane
-                .diagnostics
-                .and_then(|m| m.get(&entry.buffer_row))
-                .filter(|_| !entry.is_continuation)
-                .and_then(|row| row.sign);
+            let mut signs = row_signs(pane, entry.buffer_row, theme)
+                .into_iter()
+                .flatten()
+                .filter(|_| !entry.is_continuation);
             for c in col_start..(col_start + sign_cols) {
-                // A diagnostic takes the first cell; a mark on the same row moves right.
-                let (ch, fg) = match (diag_sign, mark) {
-                    (Some(sev), _) if c == col_start => {
-                        (diagnostic_sign(sev, theme), diagnostic_fg(sev, theme))
-                    }
-                    (Some(_), Some(name)) if c == col_start + 1 => (name, theme.mark_sign_fg),
-                    (None, Some(name)) if c == col_start => (name, theme.mark_sign_fg),
-                    _ => (' ', theme.sign_fg),
-                };
+                let (ch, fg) = signs.next().unwrap_or((' ', theme.sign_fg));
                 grid.set_cell_with_char(abs_row, c, ch, fg, back, None, CellModifiers::NONE);
             }
         }
@@ -1033,6 +1019,9 @@ pub(super) fn render_pane(
         } else {
             0
         };
+        // Beside a panel, a single window's statusline still spans the screen.
+        let alone = snapshot.side_panel && snapshot.windows.len() == 1;
+        let col_start = if alone { 0 } else { col_start };
         let span = (col_start, col_end);
         let col_end = draw_pending_badge(pending, grid, status_row, span, theme);
         render_statusline(pane, snapshot, grid, status_row, col_start, col_end, theme);

@@ -22,6 +22,7 @@ fn cli_no_files() -> ParsedCli {
         sync_packages: false,
         plugin_command: None,
         server_command: None,
+        debugger_command: None,
     }
 }
 

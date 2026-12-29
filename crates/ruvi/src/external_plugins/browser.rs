@@ -7,7 +7,7 @@ use ruvi_core::editor::{ClipboardError, EditorState};
 use ruvi_core::registers::{RegisterEntry, RegisterKind};
 use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
 use ruvi_protocols::plugin::{
-    BrowserOpenParams, BrowserOpenResult, ConfirmChoice, UiConfirmParams, methods,
+    BrowserOpenParams, BrowserOpenResult, ConfirmChoice, ConfirmKind, UiConfirmParams, methods,
 };
 use ruvi_protocols::plugin_host::HostCall;
 use ruvi_tui::ui::Frontend;
@@ -93,10 +93,10 @@ fn question(params: Value) -> Result<UiConfirmParams, ResponseError> {
             choice(CANCEL, "Don't open"),
             choice(COPY, "Copy URL"),
         ],
+        kind: ConfirmKind::Caution,
         cancel_id: Some(CANCEL.to_owned()),
-        default_id: None,
         approve_id: Some(OPEN.to_owned()),
-        chat: None,
+        ..UiConfirmParams::default()
     })
 }
 

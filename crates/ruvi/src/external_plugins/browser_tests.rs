@@ -46,6 +46,10 @@ impl Frontend for Osc52MockFrontend {
 
     fn invalidate_all(&mut self) {}
 
+    fn copy(&mut self, _text: &str) -> Result<(), UiError> {
+        Ok(())
+    }
+
     fn suspend_prepare(&mut self) -> Result<(), UiError> {
         Ok(())
     }

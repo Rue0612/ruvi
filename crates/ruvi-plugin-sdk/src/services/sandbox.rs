@@ -110,6 +110,11 @@ pub struct SandboxRequest {
     /// network.
     #[serde(default)]
     pub loopback: bool,
+    /// It may open terminals: those of its own sandbox, which nobody outside
+    /// sees, and never one of the computer. A Ruvi from before this option
+    /// only accepts requests without it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub terminals: bool,
     /// Resource limits of each of its processes.
     #[serde(default)]
     pub limits: Limits,

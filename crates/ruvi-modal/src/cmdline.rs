@@ -154,11 +154,7 @@ impl ModalEngine {
         if self.mode != Mode::Command || self.cmdline_kind != CmdlineKind::Ex {
             return None;
         }
-        let body = self.cmdline.trim().trim_start_matches(':').trim_start();
-        let (name, _) = body
-            .split_once(char::is_whitespace)
-            .map_or((body, ""), |(n, a)| (n, a.trim()));
-        if self.user_commands.contains_key(name) {
+        if self.user_command(&self.cmdline).is_some() {
             return None;
         }
         let cmd = ExCommand::parse(&self.cmdline).ok()?;
@@ -191,18 +187,7 @@ impl ModalEngine {
         if kind == CmdlineKind::Ex {
             self.mode = Mode::Normal;
             self.record_ex_history(&raw);
-            let body = raw.trim().trim_start_matches(':').trim_start();
-            let (name, args) = body
-                .split_once(char::is_whitespace)
-                .map_or((body, ""), |(n, a)| (n, a.trim()));
-            if let Some((_, command)) = find_user_command(&self.user_commands, name) {
-                self.custom_args = Some(args.to_owned());
-                return Ok(DispatchOutcome::Custom(command.id.clone()));
-            }
-            return match ExCommand::parse(&raw) {
-                Ok(cmd) => self.execute_ex_command(cmd, editor),
-                Err(err) => Err(err),
-            };
+            return self.run_ex_line(&raw, editor);
         }
 
         let dir = match kind {
@@ -416,6 +401,7 @@ impl ModalEngine {
     /// Highlights the search in the file the user went to, if the matches on
     /// record are another file's. Call before drawing.
     pub fn follow_active_buffer(&mut self, editor: &mut EditorState) {
+        self.follow_substitute_marks(editor);
         if editor.search_buffer() != editor.active_buffer_id() {
             self.sync_search_highlights(editor, None);
         }

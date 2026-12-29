@@ -234,7 +234,7 @@ fn substitute_parsing_translation_and_atomic_single_u_undo() {
     assert_eq!(spec2.pattern, r"a\\");
     assert_eq!(spec2.replacement, "b");
 
-    let spec3 = parse_substitute(r":'<,'>s|old|new|cn").unwrap();
+    let spec3 = parse_substitute(r":'<,'>s#old#new#cn").unwrap();
     assert_eq!(
         spec3.range,
         Some(LineRange::Span(LineAddr::Mark('<'), LineAddr::Mark('>')))

@@ -2,6 +2,8 @@
 
 use std::time::Instant;
 
+use ruvi_core::breakpoints::Breakpoint;
+
 use crate::*;
 
 /// Routes a mouse event to the active dialog, returning whether the screen changed.
@@ -74,6 +76,9 @@ pub(crate) fn handle_mouse_event(
             if let Some(row) = fold_marker_hit(editor, wr.rect, mouse.column, mouse.row)
                 && editor.toggle_fold_starting_at(row)
             {
+                return true;
+            }
+            if click_breakpoint(editor, wr.rect, mouse.column, mouse.row) {
                 return true;
             }
 
@@ -221,7 +226,43 @@ pub(crate) fn fold_marker_hit(
     let line_count = editor.buffer(win.buffer_id)?.len_lines();
     let offset = fold_marker_offset(line_count, &win.options)?;
     let gutter = gutter_width(line_count, &win.options).min(rect.width.saturating_sub(1));
-    if win.diff_mode || offset >= gutter || col != rect.col + offset || row < rect.row {
+    if offset >= gutter || col != rect.col + offset {
+        return None;
+    }
+    gutter_row(win, rect, row)
+}
+
+/// The line whose signs or number are at `(col, row)`, in the active window
+/// at `rect`, when it can have a breakpoint.
+pub(crate) fn breakpoint_row_at(
+    editor: &EditorState,
+    rect: Rect,
+    col: u16,
+    row: u16,
+) -> Option<usize> {
+    let win = editor.active_window();
+    let lines = editor.active_buffer().len_lines();
+    let (signs, number, _) = gutter_parts(lines, &win.options);
+    let inside = (rect.col..rect.col + (signs + number).min(rect.width)).contains(&col);
+    let can = win.options.signcolumn && editor.takes_breakpoints(win.buffer_id);
+    (inside && can).then(|| gutter_row(win, rect, row))?
+}
+
+/// Puts or takes away the breakpoint of the line whose signs or number are
+/// at `(col, row)`. Returns whether there is such a line.
+fn click_breakpoint(editor: &mut EditorState, rect: Rect, col: u16, row: u16) -> bool {
+    let id = editor.active_buffer_id();
+    let Some(row) = breakpoint_row_at(editor, rect, col, row) else {
+        return false;
+    };
+    let new = editor.active_buffer().breakpoints().get(row).is_none();
+    editor.set_breakpoint(id, row, new.then(Breakpoint::default));
+    true
+}
+
+/// The line that starts at the screen's `row` in the window at `rect`.
+fn gutter_row(win: &WindowState, rect: Rect, row: u16) -> Option<usize> {
+    if win.diff_mode || row < rect.row {
         return None;
     }
     let rel_row = usize::from(row - rect.row);

@@ -27,6 +27,18 @@ pub enum FlowLayout {
     /// Each hub (a node no edge reaches) in the middle, with its nodes
     /// around it. The flow has no step cards.
     Around,
+    /// A board: the nodes of each column in cards one under the other. The
+    /// flow has no step cards.
+    Columns,
+}
+
+/// A column of a flow's board.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FlowColumnState {
+    /// Its heading, and the group of the nodes in it.
+    pub label: String,
+    /// Theme role of the heading.
+    pub style: FlowStyle,
 }
 
 /// The border of a card.
