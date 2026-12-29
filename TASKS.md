@@ -36,19 +36,19 @@ Approved after the list below was written.
 | `T8.4` | Fewer and better kept libraries, one PR each. Every new library is researched before it is approved. |
 | `T8.5` | A page for every screen and each choice on it in `docs/screens/`, to help build a graphical Ruvi later. A PR that changes a screen updates its page and pictures. Done: the template, the review screen, the key hints and the right-click menu. |
 | `T8.6` | A tray icon while services run in the background: each project working or idle, and "Quit…". Done: the icon and its menu (decision 0087). Missing: `ruvi-harness` saying when it works, so a project only shows as running. |
-| `T8.8` | One shared, better looking design for every card, dialog and popup, chosen from drawings before any code. The harness's windows follow the same look. The chosen look is direction A. **In progress.** Merged: the shared box, the key hints, the searches and the diagnostics box. Still to come: the file preview in the searches, the lists and bottom panel, the file tree and its side bar, and the harness's chat cards, which are approved (#484). |
+| `T8.8` | One shared, better looking design for every card, dialog and popup, chosen from drawings before any code. The harness's windows follow the same look. The chosen look is direction A. **In progress.** Merged: the shared box, the key hints, the searches with their file preview, the diagnostics box, the file tree and its side bar, and the chat's cards. Still to come: the lists and bottom panel, and the preview in the file tree. |
 | `T8.10` | A text field in plugin windows, used for a second way to sign in to Antigravity: paste the code. Done in Ruvi. |
 | `T8.11` | Dialogs take the mouse, and their cursor stops only on choices. Done in Ruvi. |
 | `T8.12` | `:s` marks in the file what it would replace, while you type. Done. |
 | `T8.13` | The package screen shows only what is installed. Done. A store to find more is a separate plugin, only drawn for now. |
-| `T8.14` | Plugin windows get "Copy the address": Ruvi copies a visible text when you press that choice. **In progress.** |
+| `T8.14` | Plugin windows get "Copy the address": Ruvi copies a visible text when you press that choice. Done. |
 | `T8.15` | Two plugin permissions, off by default: copying on its own, and reading the clipboard. After `T8.14`. |
 | `T8.16` | Claude's sign-in also offers "Paste a code instead". **In progress.** |
-| `T8.17` | Everyday keys that are missing compared with Neovim, such as `<C-w>`, `<C-u>` and `<C-r>` in Insert mode, `gcc`, `gU` and `<C-a>`, and `:` commands such as `:d`, `:g`, `:norm`, `:sort` and `:!`. **In progress.** |
+| `T8.17` | Everyday keys that are missing compared with Neovim, such as `<C-w>`, `<C-u>` and `<C-r>` in Insert mode, `gcc`, `gU` and `<C-a>`, and `:` commands such as `:d`, `:g`, `:norm`, `:sort` and `:!`. **In progress.** Done: the missing keys and the `:` commands that edit text. Left: `:!` and the others that run programs. |
 | `T8.18` | The end of a file behaves as in Vim, with no extra empty last line. Approved: three pull requests, after `T8.17`. |
 | `T8.19` | Later: snippet jumps, file paths and automatic signature help in completion, the missing search keys (`<leader>/`, `ss`, `sd`, `gO`, `gW`, resume), the word under the cursor highlighted, `markdownlint`, `:CheckHealth` and a built-in terminal. |
-| `T8.20` | A columns layout for the map, to show a board (kanban): the same cards, actions and mouse, open to any plugin. Approved. |
-| `T8.21` | Ruvi's part of the harness's tool plugins, the terminal one first: two pull requests. Approved to start; the first is being built. The screens are being redrawn: watching the agent opens a new terminal window. Testing a program together with the agent, in a shared terminal, comes after the terminal tool. |
+| `T8.20` | A columns layout for the map, to show a board (kanban): the same cards, actions and mouse, open to any plugin. Done. |
+| `T8.21` | Ruvi's part of the harness's tool plugins, the terminal one first: two pull requests. Approved; the first is merged. The screens are being redrawn: watching the agent opens a new terminal window. Testing a program together with the agent, in a shared terminal, comes after the terminal tool. |
 
 ## Beta 0.2
 
@@ -56,7 +56,7 @@ Approved after the list below was written.
 | :--- | :--- | :--- |
 | `T3.7` | Options to save automatically and to close old files automatically, never one with unsaved changes. The rest is done: every open file is a tab, with a preview tab (decision 0048), and a picker for the open ones. | |
 | `T5.1` | Debug protocol client for `codelldb`: breakpoints, logpoints, stepping. Only in trusted folders; `eval` asks first. | |
-| `T5.2` | Debugger UI: finds Cargo targets, runs the last one again, inline values, variable tree, saved breakpoints. Needs `T5.1`. Screens approved, with Visual Studio and JetBrains as the model. A click in the left margin sets a breakpoint. **In progress.** After the screens work, four more parts: changed values and Watch (only reads values, never runs code), stopping on a panic, the value at the cursor, and debugging the test at the cursor. | `<F5>`, `<F1>` to `<F3>`, `<F7>`, `<leader>d`, `<leader>b` |
+| `T5.2` | Debugger UI: finds Cargo targets, runs the last one again, inline values, variable tree, saved breakpoints. Needs `T5.1`. Screens approved, with Visual Studio and JetBrains as the model. A click in the left margin sets a breakpoint. **In progress.** After the screens work, four more parts: changed values and Watch (only reads values, never runs code), stopping on a panic, the value at the cursor, and debugging the test at the cursor. Done: breakpoints in the editor, with a condition, hits or a message. | `<F5>`, `<F1>` to `<F3>`, `<F7>`, `<leader>d`, `<leader>b` |
 | `T5.3` | Local socket for other programs: `0700` directory, same user only, 8 MB messages, `debug.*` refused until approved. Needs `T5.2`. | `<leader>dp` |
 | `T6.1` | Inspect other branches and worktrees without touching the working tree. | `<leader>gB`, `<leader>gw` |
 | `T6.3` | Animations that any key interrupts: smooth scroll, cursor, yank, jump, floats, tabs. No CPU use when idle. | |
