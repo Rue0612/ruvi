@@ -12,6 +12,7 @@ mod around;
 mod board;
 mod build;
 mod camera;
+mod columns;
 mod follow;
 mod nav;
 mod place;

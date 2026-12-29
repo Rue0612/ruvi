@@ -418,6 +418,7 @@ pub(crate) fn init_post_frame1_services(
         recovery: app::recovery::Recovery::new(recovery_dir, event_tx.clone()),
         tree_float: config.file_tree.then_some(tree_float_id),
         dialog: app::dialog::DialogState::new(config.approve_key()),
+        copier: app::copy::Copier::default(),
         questions: app::questions::Questions::new(config.question_delay(), Instant::now()),
         xdg_paths,
         persistence,

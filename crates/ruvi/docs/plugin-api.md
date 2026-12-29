@@ -55,7 +55,7 @@ sites   = ["api.example.com"]
 - `release.assets` — Prebuilt executable per platform, placed at the path in `run.command`. A script needs none
 - `activation.commands` — Ex commands: an uppercase letter, then letters and digits. Ruvi shows them in lower case and runs them typed in any case. `args` and `complete` are in `:help plugin-completion`
 - `activation.keys` — `mode` is `n`, `x` or `i`; `command` is one of the plugin's
-- `activation.filetypes` / `activation.events` — Also start the plugin
+- `activation.filetypes` / `activation.events` — Also start the plugin. What an event in `events` says reaches the plugin only with `editor-read`, and then it needs no `editor/subscribe`
 - `activation.startup` — `true` starts it right after the first screen
 - `permissions.sites` — The sites it needs (`:help plugin-sites`)
 
@@ -401,8 +401,9 @@ rules = { file = "~/rules.md" }
 
 - `command/run` (request) — `{ "name", "args", "range"? }`. Answer `null`; an error is shown to the user
 - `command/complete` (request) — `{ "name", "args" }`, where `args` is the text up to the cursor. The argument to complete comes after the last space. Answer `{ "items": [{ "name", "desc" }] }` with all its values; Ruvi filters them and keeps 1000
-- `editor/event` — `{ "event", "buffer"?, "path"?, "oldPath"?, "version"?, "cursor"?, "mode"?, "selection"? }`
+- `editor/event` (needs `editor-read`) — `{ "event", "buffer"?, "path"?, "oldPath"?, "version"?, "cursor"?, "mode"?, "selection"? }`
 - `ui/key` — `{ "view", "action", "line"? }`. A key of the view was pressed; `line` only in a `list`
+- `ui/field/submit` — `{ "view", "text" }`. The user pressed `<CR>` in the view's field. It may be a secret: don't log it
 - `ui/closed` — `{ "view" }`. The user closed the view
 - `ui/resized` — `{ "view", "cols", "rows" }`. The room of an open view changed, because the terminal or the view did. Sent once for each new size, and not while the screen is too small to draw the view
 - `home/show` — `{ "commands": [{ "name", "desc" }], "cols"?, "rows"? }`. The plugin may open the home; lists every command the user can type and the available editor area (`cols`, `rows`), and is sent again if the terminal resizes while the home is open
@@ -494,11 +495,59 @@ A view is a window Ruvi draws for the plugin, in the theme's colors:
 - `style` / `bg` — Text and background: `normal`, `title`, `muted`, `accent`, `key`, `ok`, `warn`, `error`, `info`, `brand`, `brand-dark` or `background` (the screen's, for text on a color). Colors are refused
 - `list` — `true` adds a cursor line, sent as `line` in `ui/key`
 - `cursor` — Line to move the cursor line to, from 0. Without it, a new view starts on the first line and an update keeps the line
+- `selectable` — Lines of a list the cursor may stop on, from 0, in rising order: the choices. Headings, notes and empty lines stay out; the view still scrolls to show them. Without it, every line. An older Ruvi ignores it
 - `keys` — One key each, such as `i`, `<CR>` or `<C-r>`; no sequences
+- `field` — A box for one line of text (`:help plugin-field`)
+- `copy` — A line the user can copy whole (`:help plugin-copy`)
 
 `cols` is how many columns a line has before it wraps (a list view's cursor mark is already taken off) and `rows` how many rows of content show at once, above the keys. Lay lines out for them; without them, as from an older Ruvi, don't assume a size. A column is a terminal cell: a wide character, such as `漢`, takes two.
 
-Ruvi scrolls (`j`/`k`, arrows, `<C-d>`/`<C-u>`, `g`/`G`, wheel), closes with `q`/`<Esc>`, and lists the keys at the bottom. Panels cover the editor. The newest view has the keyboard. `ui/update` replaces everything. Control and invisible characters show their code (`:help invisible`). Limits: 8 views per plugin and 10,000 lines per view.
+Ruvi scrolls (`j`/`k`, arrows, `<C-d>`/`<C-u>`, `g`/`G`, wheel), closes with `q`/`<Esc>`, and lists the keys at the bottom. A left click on a line of a list that the cursor may stop on moves it there, and presses the view's `<CR>` key if it declares one. Panels cover the editor. The newest view has the keyboard. `ui/update` replaces everything. Control and invisible characters show their code (`:help invisible`). Limits: 8 views per plugin and 10,000 lines per view.
+
+#### A text field (`plugin-field`)
+
+A view can ask for one line of text, such as a code to sign in with:
+
+```json
+"field": { "label": "Code", "mask": "all-but-start", "at": 4 }
+```
+
+- `label` — What to write, up to 80 characters, shown over the field
+- `mask` — `all` shows a dot for each character. `all-but-start` keeps the first ones readable, at most 10 and never over a third of the text. Without it, the text shows
+- `at` — How many of the view's lines go above the field. Without it, all of them. In a `list`, the lines above are plain text and the ones below are the choices; `line` still counts from the first line of the view
+
+The field has the keyboard first:
+
+| Key | Does |
+| :--- | :--- |
+| `<CR>` | Send the text as `ui/field/submit`, and empty the field. An empty one sends nothing |
+| `<Tab>`, `<S-Tab>`, `<Down>` | Go to the choices; `<Tab>`, or `<Up>` on the first one, comes back |
+| `<Left>`, `<Right>`, `<Home>`, `<End>`, `<C-b>`, `<C-e>` | Move |
+| `<BS>`, `<C-h>`, `<Del>`, `<C-w>`, `<C-u>` | Delete, as on the command line |
+| `<Esc>`, `<C-[>`, `<C-c>` | Close the view |
+
+A window with a field opens as a question does: once the user stopped typing for `question_delay`, and not while they write in a file or a chat. Over a window of your own it only waits for the pause. `ui/open` answers at once even so. The field takes its first key or paste after another pause, once it was on the screen for `question_delay`. So does a field that `ui/update` adds or whose `label` or `mask` it changes. A click on the window does nothing until it was on the screen for `question_delay`.
+
+Pasted text goes in the field and waits for `<CR>`; line breaks in it become spaces. A field holds 16,384 characters. The view's own `keys` work only on the choices, and can't be `<Tab>` or `<S-Tab>`.
+
+You get the text only when the user sends it, and Ruvi keeps no copy. `ui/update` keeps what is typed while `label` and `mask` stay the same, and empties the field otherwise. While a field has the keyboard, a view that another plugin opens goes under it. An older Ruvi ignores `field`.
+
+#### Text to copy (`plugin-copy`)
+
+A view can let the user copy one of its lines, such as a web address too long to select by hand:
+
+```json
+"copy": { "text": 5, "choice": 8 }
+```
+
+- `text` — The line to copy, from 0. Send it as one line, however long: Ruvi wraps it, and copies it without the wraps, the border or the spaces around it. The cursor doesn't stop on it
+- `choice` — Line of a list that copies it when the user chooses it. You still get its `ui/key`
+
+A click on the text copies it too, and so does `y` when no field has the keyboard, so `keys` can't have `y`. Some of the text must be on the screen, so put the choice near it. Ruvi marks the text as selected, and says in the message line that it copied it. Without a system clipboard, as over SSH, it asks the terminal to copy it (OSC 52), which gives no answer. This works with any value of `clipboard` in `config.toml`.
+
+The text has at most 4096 characters, none of them control or invisible, and shows in Ruvi's own style. A view that breaks this is refused. An older Ruvi ignores `copy`.
+
+Only the user copies and pastes. No message lets a plugin put text in the clipboard, read the clipboard or a register, or make Ruvi paste. You aren't told whether the user copied.
 
 ### Home screen
 
@@ -589,7 +638,7 @@ A flow is a graph of cards, for a tour or a review:
   - `place`: `{ column, row }`, counted from the card in the middle, which is `0, 0`. Negative is left and up, and 64 is the furthest. The card stays there whatever happens to the others. Without a place, or in one that is taken, it takes the free one nearest to the middle.
   - `opens`: the name of the map `<CR>` enters. Several cards can open the same one. A name with no cards opens nothing, and `<CR>` runs the first action.
 
-  With any of these, the edges don't decide where cards go. Ids are unique in the whole flow, so something shown on two maps is two nodes. A card linked to the middle only through others is narrow in a column of its own, and selecting it on a map opened from another leaves only what it shares with the middle. A link with a style between two such or other cards goes round the cards and other links, also outside the outer ones: the outer map keeps a free lane around it. Such a link is left out when it would cross another card's, or only fits a long way round (`map_line_detour`), until the cursor is on a card it touches.
+  With any of these, the edges don't decide where cards go. Ids are unique in the whole flow, so something shown on two maps is two nodes. A card linked to the middle only through others has a column of its own, which is narrow when the map would not fit the screen with every column at least 24 cells wide, and selecting it on a map opened from another leaves only what it shares with the middle. A link with a style between two such or other cards goes round the cards and other links, also outside the outer ones: the outer map keeps a free lane around it. Such a link is left out when it would cross another card's, or only fits a long way round (`map_line_detour`), until the cursor is on a card it touches.
 - **From afar (`zo`)**, a card with a `place` keeps its title, the bar and first lines, and any line with a `warn` or `risk` text.
 - **`status`** is on the top border of a card with one, else at the right end of its title.
 - **A card's title** that doesn't fit goes on in the empty lines (`[]`) at the top of `lines`.

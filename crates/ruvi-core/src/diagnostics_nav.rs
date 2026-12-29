@@ -4,8 +4,9 @@ use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
 use crate::buffer::Buffer;
+use crate::editor::FloatInk;
 
-use super::{Diagnostic, DiagnosticSeverity};
+use super::Diagnostic;
 
 /// The diagnostics a float shows: those that cover byte `cursor`
 /// (`line == false`, the float after `]d`) or touch the line of `cursor`
@@ -35,37 +36,21 @@ pub fn at_cursor(
         .collect()
 }
 
-/// The lines of a diagnostics float, each with the severity that colors it.
-/// Each entry starts with its severity prefix (`E: message`), or is numbered
-/// when several diagnostics are shown (`1. E: message`), and the source is
-/// shown only when more than one tool reported (`source = "if_many"`). Messages
-/// that span lines continue indented.
+/// The lines of a diagnostics float: each message and nothing else, one
+/// under the other with an empty row between them.
 #[must_use]
-pub fn float_lines(diagnostics: &[Diagnostic]) -> Vec<(DiagnosticSeverity, String)> {
-    let sources: BTreeSet<&str> = diagnostics
-        .iter()
-        .filter_map(|d| d.source.as_deref())
-        .collect();
-    let many = diagnostics.len() > 1;
+pub fn float_lines(diagnostics: &[Diagnostic]) -> Vec<(FloatInk, String)> {
     let mut out = Vec::new();
-    for (i, d) in diagnostics.iter().enumerate() {
-        let severity_prefix = d.severity.prefix();
-        let prefix = if many {
-            format!("{}. {severity_prefix} ", i + 1)
-        } else {
-            format!("{severity_prefix} ")
-        };
-        let indent = " ".repeat(prefix.chars().count());
-        let mut message = d.message.trim_end().to_owned();
-        if let Some(source) = d.source.as_deref().filter(|_| sources.len() > 1) {
-            message = format!("{source}: {message}");
+    for d in diagnostics {
+        if !out.is_empty() {
+            out.push((FloatInk::Gap, String::new()));
         }
-        if let Some(code) = &d.code {
-            let _ = write!(message, " [{code}]");
-        }
-        for (n, text) in message.lines().enumerate() {
-            let lead = if n == 0 { &prefix } else { &indent };
-            out.push((d.severity, format!("{lead}{text}")));
+        for (n, text) in d.message.trim_end().lines().enumerate() {
+            let ink = FloatInk::Diagnostic {
+                severity: d.severity,
+                head: n == 0,
+            };
+            out.push((ink, text.to_owned()));
         }
     }
     out
