@@ -84,9 +84,9 @@ pub use self::review::{
 };
 pub use self::service::{ServiceStartResult, ServiceState};
 pub use self::ui::{
-    ConfirmChoice, HomeCommand, HomeShowParams, Level, MessageParams, Span, Style, UiConfirmParams,
-    UiConfirmResult, UiKeyParams, UiOpenResult, UiResizedParams, UiUpdateParams, View, ViewId,
-    ViewKey, ViewKind, ViewRef,
+    ConfirmChoice, FieldMask, HomeCommand, HomeShowParams, Level, MessageParams, Span, Style,
+    UiConfirmParams, UiConfirmResult, UiFieldSubmitParams, UiKeyParams, UiOpenResult,
+    UiResizedParams, UiUpdateParams, View, ViewCopy, ViewField, ViewId, ViewKey, ViewKind, ViewRef,
 };
 
 /// JSON-RPC error code: invalid JSON was received.

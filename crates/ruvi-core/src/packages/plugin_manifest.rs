@@ -141,7 +141,8 @@ pub struct Activation {
     /// Start when a buffer of one of these filetypes is opened.
     #[serde(default)]
     pub filetypes: Vec<String>,
-    /// Start on the first of these editor events ([`EVENT_NAMES`]).
+    /// Start on the first of these editor events ([`EVENT_NAMES`]). The plugin
+    /// is sent the events themselves only with `editor-read`.
     #[serde(default)]
     pub events: Vec<String>,
     /// Start right after the first frame. For plugins that must watch

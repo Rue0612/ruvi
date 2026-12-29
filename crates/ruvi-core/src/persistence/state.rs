@@ -1,12 +1,12 @@
 //! Global persistent editor state (`<data_dir>/state.bin`).
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use super::limits::{Limits, read_saved};
 use super::{PersistenceError, decode_standard_framed, encode_framed, write_secure_atomic};
 
 /// 8-byte magic header identifying Ruvi persistent state files.
@@ -17,6 +17,12 @@ pub const STATE_FORMAT_VERSION: u32 = 1;
 
 /// Maximum permitted uncompressed payload size for `state.bin` (`16 MiB`).
 pub const MAX_STATE_UNCOMPRESSED_BYTES: usize = 16 * 1024 * 1024;
+
+/// What may be read from `state.bin`, whose lists are all short.
+const LIMITS: Limits = Limits {
+    payload: MAX_STATE_UNCOMPRESSED_BYTES,
+    structure: 1024 * 1024,
+};
 
 /// Maximum number of entries retained in [`PersistentState::mru_files`].
 pub const MAX_MRU_FILES: usize = 200;
@@ -68,18 +74,14 @@ pub struct PersistentState {
 impl PersistentState {
     /// Loads [`PersistentState`] from `path`, returning `Self::default()` if the file is absent.
     pub fn load(path: &Path) -> Result<Self, PersistenceError> {
-        let bytes = match fs::read(path) {
-            Ok(b) => b,
-            Err(err) if err.kind() == ErrorKind::NotFound => return Ok(Self::default()),
-            Err(err) => return Err(PersistenceError::Io(err)),
+        let bytes = match read_saved(path, LIMITS) {
+            Err(PersistenceError::Io(err)) if err.kind() == ErrorKind::NotFound => {
+                return Ok(Self::default());
+            }
+            read => read?,
         };
 
-        decode_standard_framed(
-            &bytes,
-            &STATE_MAGIC,
-            STATE_FORMAT_VERSION,
-            MAX_STATE_UNCOMPRESSED_BYTES,
-        )
+        decode_standard_framed(&bytes, &STATE_MAGIC, STATE_FORMAT_VERSION, LIMITS)
     }
 
     /// Serializes, compresses, and atomically writes this state to `path` (`0o600` on Unix).

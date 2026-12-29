@@ -320,13 +320,15 @@ Only language servers give candidates for now: no buffer words, paths or snippet
 
 ### Diagnostics
 
-Each line shows a sign (`E`, `W`, `I`, `H`), an underline for errors and warnings, and `E: message` (`W:`, `I:`, `H:`) after the text. New ones wait until you leave Insert mode. The statusline counts them.
+Each line shows a `•` beside the code in the color of its worst diagnostic, an underline for errors and warnings, and the message after the text, in the same color. New ones wait until you leave Insert mode. The statusline counts them. Without colors (`NO_COLOR`) the letter `E`, `W`, `I` or `H` stands for the `•`, and messages start with `E:`, `W:`, `I:` or `H:`.
 
 - `]d` / `[d` — Next / previous, with a float
 - `<C-w>d` — All of this line in a float
 - `<leader>q` — All of the buffer in the location list
 
-Theme keys: `diagnostic_error_fg`, `diagnostic_warn_fg`, `diagnostic_info_fg`, `diagnostic_hint_fg`, `diagnostic_error_bg`, `diagnostic_warn_bg`, `diagnostic_info_bg`, `diagnostic_hint_bg`.
+The float is a small box at the cursor: a bar in the severity's color and the message, its first line in that color too. It closes when you move or type.
+
+Theme keys: `diagnostic_error_fg`, `diagnostic_warn_fg`, `diagnostic_info_fg`, `diagnostic_hint_fg`.
 
 ### Add a server
 

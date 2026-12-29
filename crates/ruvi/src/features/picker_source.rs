@@ -8,7 +8,7 @@ use std::borrow::Cow;
 use std::ops::Range;
 
 use ruvi_core::editor::TabId;
-use ruvi_tui::ui::{FileIconKind, file_icon};
+use ruvi_tui::ui::{FileIconKind, KeyHint, file_icon};
 
 use crate::plugin::HostRequest;
 
@@ -30,10 +30,10 @@ pub(crate) enum DisplayState {
 /// One use of the picker. The picker owns the query, the selection, the scroll
 /// and the keys; the source owns the items.
 pub(crate) trait PickerSource: Any {
-    /// Title of the float.
+    /// Name of the list, shown in the search field.
     fn title(&self) -> &'static str;
 
-    /// Matches and items, as shown right of the query.
+    /// Matches and items, as shown after the name.
     fn count(&self) -> String;
 
     /// Number of matches.
@@ -42,8 +42,8 @@ pub(crate) trait PickerSource: Any {
     /// Current display state for rendering empty/loading messages.
     fn display_state(&self, query: &str) -> DisplayState;
 
-    /// Muted keybinding hint line shown at the bottom of the float.
-    fn footer(&self) -> &'static str;
+    /// What the keys do, shown at the bottom of the box.
+    fn keys(&self) -> &'static [KeyHint<'static>];
 
     /// Matches the items against `query` again.
     fn filter(&mut self, query: &str);
@@ -66,16 +66,19 @@ pub(crate) trait PickerSource: Any {
         None
     }
 
-    /// How many rows a list that only takes the room it needs has, so what
-    /// is behind it stays in sight; `None` for the usual large float.
-    fn fitted_rows(&self) -> Option<usize> {
-        None
-    }
-
     /// What `<C-t>` on the match at `index` asks the host to do: show where
     /// it is, such as in the file tree.
     fn reveal(&self, _index: usize) -> Option<HostRequest> {
         None
+    }
+}
+
+/// `3 of 12`, or only `12` when nothing is left out.
+pub(crate) fn count_of(matches: usize, total: usize) -> String {
+    if matches == total {
+        total.to_string()
+    } else {
+        format!("{matches} of {total}")
     }
 }
 
@@ -103,10 +106,11 @@ impl<'a> Span<'a> {
         }
     }
 
-    /// The icon of the file `name` and the blank after it.
+    /// The icon of the file `name` and the blanks after it: two, because many
+    /// fonts draw the icon wider than its cell.
     pub(crate) fn file_icon(name: &str) -> Self {
         let (glyph, kind) = file_icon(name);
-        Self::new(format!("{glyph} "), Role::Icon(kind))
+        Self::new(format!("{glyph}  "), Role::Icon(kind))
     }
 }
 

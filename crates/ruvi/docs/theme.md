@@ -59,10 +59,10 @@ rust = "#fab387"
 - `diagnostic_warn_fg` — Warning sign, underline and message
 - `diagnostic_info_fg` — Info sign and message
 - `diagnostic_hint_fg` — Hint sign and message
-- `diagnostic_error_bg` — Background of error messages and of codes of invisible characters
-- `diagnostic_warn_bg` — Warning message background
-- `diagnostic_info_bg` — Info message background
-- `diagnostic_hint_bg` — Hint message background
+- `diagnostic_error_bg` — Background of codes of invisible characters
+- `diagnostic_warn_bg` — Not used; kept so that older themes still load
+- `diagnostic_info_bg` — Not used; kept so that older themes still load
+- `diagnostic_hint_bg` — Not used; kept so that older themes still load
 - `inlay_hint_fg`, `inlay_hint_bg` — Types and parameter names inside lines (`:help lsp`)
 - `tabline_fill_bg` — Tabline between and after the tabs
 - `tabline_count_fg` — Window count in a tab
