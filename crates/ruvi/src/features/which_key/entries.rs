@@ -129,11 +129,7 @@ pub(super) fn mark_entries(editor: &EditorState) -> Vec<Entry> {
         })
         .collect();
     for (ch, mark) in editor.iter_global_marks() {
-        let place = mark.path.as_ref().map_or_else(
-            || format!("line {}", mark.row.0 + 1),
-            |p| format!("{}:{}", p.display(), mark.row.0 + 1),
-        );
-        out.push(value_entry(ch, &place));
+        out.push(value_entry(ch, &mark.place()));
     }
     out
 }

@@ -4,14 +4,14 @@ use ruvi_protocols::plugin::{Span, View};
 use ruvi_tui::ui::responsive::wrapped_styled_row_count;
 
 use super::SpanStyle;
-use super::{FIELD_ROWS, line_width, lines_above};
+use super::{FIELD_ROWS, lines_above};
 
 /// Where each line of a view starts, in display rows, at one width. Wrapping
 /// every line costs as much as the view is long, so it is done once per view
 /// and width, not on each frame or key press.
 pub(in crate::external_plugins) struct RowIndex {
-    /// Columns inside the border.
-    inner_cols: usize,
+    /// Columns of the text.
+    cols: usize,
     /// One entry per line, then the total.
     starts: Vec<usize>,
     /// First row of the view's field.
@@ -19,7 +19,7 @@ pub(in crate::external_plugins) struct RowIndex {
 }
 
 impl RowIndex {
-    fn new(view: &View, inner_cols: usize) -> Self {
+    fn new(view: &View, cols: usize) -> Self {
         let lines = &view.lines;
         let above = lines_above(view);
         let mut starts = Vec::with_capacity(lines.len() + 1);
@@ -31,8 +31,7 @@ impl RowIndex {
                 total += FIELD_ROWS;
             }
             starts.push(total);
-            let width = line_width(view, idx, inner_cols);
-            total = total.saturating_add(line_wrapped_count(line, width));
+            total = total.saturating_add(line_wrapped_count(line, cols));
         }
         if above == Some(lines.len()) {
             field = Some(total);
@@ -40,7 +39,7 @@ impl RowIndex {
         }
         starts.push(total);
         Self {
-            inner_cols,
+            cols,
             starts,
             field,
         }
@@ -75,20 +74,17 @@ impl RowIndex {
     }
 }
 
-/// The row index of `view` with `inner_cols` columns inside its border, kept
-/// in `cache` until they change.
+/// The row index of `view` with `cols` columns of text, kept in `cache` until
+/// they change.
 pub(in crate::external_plugins) fn row_index<'a>(
     cache: &'a mut Option<RowIndex>,
     view: &View,
-    inner_cols: usize,
+    cols: usize,
 ) -> &'a RowIndex {
-    if cache
-        .as_ref()
-        .is_some_and(|index| index.inner_cols != inner_cols)
-    {
+    if cache.as_ref().is_some_and(|index| index.cols != cols) {
         *cache = None;
     }
-    cache.get_or_insert_with(|| RowIndex::new(view, inner_cols))
+    cache.get_or_insert_with(|| RowIndex::new(view, cols))
 }
 
 fn line_wrapped_count(line: &[Span], width: usize) -> usize {
@@ -103,8 +99,7 @@ fn line_wrapped_count(line: &[Span], width: usize) -> usize {
 mod tests {
     use super::*;
 
-    /// A view of `texts`. One column of its border's inside is empty on each
-    /// side.
+    /// A view of `texts`.
     fn view(texts: &[&str]) -> View {
         let line = |text: &&str| serde_json::json!([{ "text": text }]);
         let lines: Vec<_> = texts.iter().map(line).collect();
@@ -115,7 +110,7 @@ mod tests {
     fn rows_follow_wrapped_lines_and_a_new_width_wraps_again() {
         let view = view(&["one two three", "four"]);
         let mut cache = None;
-        let index = row_index(&mut cache, &view, 5 + 2);
+        let index = row_index(&mut cache, &view, 5);
         assert_eq!((index.total(), index.span(1)), (4, (3, 1)));
         assert_eq!((index.line_at(2), index.line_at(3)), (0, 1));
         assert_eq!(row_index(&mut cache, &view, 80).total(), 2);

@@ -93,4 +93,4 @@ Any front end keeps the kinds with a sign besides the color, the plugin's name w
 
 ## Not built yet
 
-- The other screens still have their old boxes.
+- The debugger's windows and the boxes of the review map still have their old look.

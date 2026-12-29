@@ -1,0 +1,149 @@
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use ruvi_modal::InterruptSource;
+
+use super::*;
+
+/// A user who presses Ctrl-C once a file is there, or never.
+struct User(Option<PathBuf>);
+
+impl InterruptSource for User {
+    fn reset(&self) {}
+
+    fn interrupted(&self) -> bool {
+        self.0.as_ref().is_some_and(|sign| sign.exists())
+    }
+}
+
+fn shell(ctrl_c_once: Option<&Path>) -> Shell {
+    Shell {
+        path: PathBuf::from("/bin/sh"),
+        interrupt: Arc::new(User(ctrl_c_once.map(Path::to_path_buf))),
+        max_printed: 1024 * 1024,
+    }
+}
+
+fn run(command: &str, input: Option<&str>) -> (String, ProgramEnd) {
+    let output = shell(None).run(command, input.map(str::to_owned)).unwrap();
+    (String::from_utf8(output.printed).unwrap(), output.ended)
+}
+
+/// Longer than a test takes, shorter than a program would run by itself.
+const SOON: Duration = Duration::from_secs(5);
+
+fn ended_soon(since: Instant) {
+    assert!(since.elapsed() < SOON, "took {:?}", since.elapsed());
+}
+
+/// Fails unless process `pid` goes away: the system ends it a moment after
+/// it is told to.
+fn assert_gone(pid: &str) {
+    let start = Instant::now();
+    while is_alive(pid) {
+        assert!(start.elapsed() < SOON, "{pid} still runs");
+        thread::sleep(CHECK);
+    }
+}
+
+/// Whether process `pid` is there and not only waiting to be cleaned up.
+fn is_alive(pid: &str) -> bool {
+    std::fs::read_to_string(format!("/proc/{}/stat", pid.trim()))
+        .is_ok_and(|stat| !stat.rsplit(')').next().unwrap_or("").starts_with(" Z"))
+}
+
+#[test]
+fn output_and_errors_come_in_order_with_the_exit_code() {
+    let printed = run("echo a; echo b >&2; echo c; exit 3", None);
+    assert_eq!(printed, ("a\nb\nc\n".to_owned(), ProgramEnd::Code(3)));
+    assert_eq!(run("kill -9 $$", None).1, ProgramEnd::Killed);
+}
+
+#[test]
+fn it_reads_its_input_and_nothing_without_one() {
+    let long = "a line\n".repeat(100_000);
+    assert_eq!(run("cat", Some(&long)), (long.clone(), ProgramEnd::Code(0)));
+    assert_eq!(run("head -n 1", Some(&long)).0, "a line\n");
+    assert_eq!(run("true", Some(&long)).1, ProgramEnd::Code(0));
+    assert_eq!(run("cat", None), (String::new(), ProgramEnd::Code(0)));
+}
+
+#[test]
+fn ctrl_c_ends_it_with_what_it_started_and_keeps_what_it_printed() {
+    let start = Instant::now();
+    let dir = tempfile::tempdir().unwrap();
+    let ready = dir.path().join("ready");
+    let command = format!(
+        "trap '' INT; sleep 1000 & echo $!; echo > {}; wait; sleep 1000",
+        ready.display()
+    );
+    let output = shell(Some(&ready)).run(&command, None).unwrap();
+    ended_soon(start);
+    assert_eq!(output.ended, ProgramEnd::Stopped);
+    let pid = String::from_utf8(output.printed).unwrap();
+    assert_ne!(pid.trim(), "");
+    assert_gone(&pid);
+}
+
+#[test]
+fn ctrl_c_also_ends_one_that_closed_its_output() {
+    let start = Instant::now();
+    let dir = tempfile::tempdir().unwrap();
+    let ready = dir.path().join("ready");
+    let command = format!("exec >{} 2>&1; sleep 1000", ready.display());
+    let output = shell(Some(&ready)).run(&command, None).unwrap();
+    ended_soon(start);
+    assert_eq!(output.ended, ProgramEnd::Stopped);
+}
+
+#[test]
+fn it_can_clean_up_after_ctrl_c() {
+    let dir = tempfile::tempdir().unwrap();
+    let (ready, done) = (dir.path().join("ready"), dir.path().join("done"));
+    let command = format!(
+        "trap 'echo > {}; exit' INT; echo > {}; sleep 1000",
+        done.display(),
+        ready.display()
+    );
+    shell(Some(&ready)).run(&command, None).unwrap();
+    assert!(done.exists());
+}
+
+#[test]
+fn endless_output_is_stopped_at_the_limit() {
+    let start = Instant::now();
+    let output = shell(None).run("yes", None).unwrap();
+    ended_soon(start);
+    assert_eq!(output.ended, ProgramEnd::TooMuch);
+    assert_eq!(output.printed.len(), 1024 * 1024);
+}
+
+#[test]
+fn one_that_waits_for_the_keyboard_is_ended() {
+    let start = Instant::now();
+    let (printed, ended) = run("echo before; kill -TTIN $$; echo after", None);
+    ended_soon(start);
+    assert_eq!(
+        (printed.as_str(), ended),
+        ("before\n", ProgramEnd::WantedKeyboard)
+    );
+}
+
+#[test]
+fn a_missing_shell_is_told() {
+    let missing = Shell {
+        path: PathBuf::from("/nowhere/sh"),
+        ..shell(None)
+    };
+    let told = missing.run("ls", None).unwrap_err();
+    assert!(told.contains("/nowhere/sh"), "{told}");
+}
+
+#[test]
+fn the_shell_is_a_full_path() {
+    let path = |named: &str| super::super::shell_path(Some(named.into()));
+    assert_eq!(path("/usr/bin/fish"), PathBuf::from("/usr/bin/fish"));
+    assert_eq!(path("./sh"), PathBuf::from("/bin/sh"));
+    assert_eq!(path(""), PathBuf::from("/bin/sh"));
+    assert_eq!(super::super::shell_path(None), PathBuf::from("/bin/sh"));
+}

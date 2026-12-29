@@ -2,7 +2,7 @@
 //! read this, so a click lands on what is shown.
 
 use ruvi_core::layout::Rect;
-use ruvi_tui::ui::{Block, KeyHint};
+use ruvi_tui::ui::{Block, KeyHint, beside_area, split_beside};
 
 use super::FileTree;
 
@@ -28,6 +28,10 @@ pub(super) struct Layout {
     pub(super) filter: Option<u16>,
     /// The rows of the entries.
     pub(super) list: Rect,
+    /// The columns a selected row fills.
+    pub(super) row: Rect,
+    /// Where the selected file's text goes.
+    pub(super) text: Option<Rect>,
     /// The first row of the messages under the entries.
     pub(super) note: u16,
     /// Rows of those messages.
@@ -41,6 +45,16 @@ impl FileTree {
             return self.parts(panel, panel.height >= AIRY_ROWS);
         }
         let airy = rows >= AIRY_ROWS;
+        let beside = self.preview.is_shown().then(|| beside_area(cols, rows));
+        if let Some(area) = beside.flatten() {
+            // As tall as the screen allows, whatever the list holds.
+            let split = split_beside(area, &Self::block(airy));
+            return Layout {
+                row: split.row,
+                text: Some(split.text),
+                ..self.column(area, airy, split.list)
+            };
+        }
         let scaled = u16::try_from(u32::from(cols) * WIDTH_PERCENT / 100).unwrap_or(MAX_WIDTH);
         let width = scaled.clamp(MIN_WIDTH.min(cols), MAX_WIDTH.min(cols));
         let max_height = rows
@@ -61,20 +75,21 @@ impl FileTree {
     }
 
     /// Rows of the filter field, the gap before the messages, and the
-    /// messages, in a block `width` columns wide.
-    fn extra(&self, airy: bool, width: u16) -> (u16, u16, u16) {
+    /// messages, in a list `columns` wide.
+    fn extra(&self, airy: bool, columns: u16) -> (u16, u16, u16) {
         let filter_rows = if self.shows_filter() { FILTER_ROWS } else { 0 };
-        let shape = Rect {
-            width,
-            ..Rect::default()
-        };
-        let notes = self.note_rows(Self::block(airy).content(shape).width);
+        let notes = self.note_rows(columns);
         // A blank row sets a prompt or message apart from the entries.
         (filter_rows, u16::from(airy && notes > 0), notes)
     }
 
     fn content_rows(&self, airy: bool, width: u16) -> usize {
-        let (filter_rows, gap, notes) = self.extra(airy, width);
+        let shape = Rect {
+            width,
+            ..Rect::default()
+        };
+        let columns = Self::block(airy).content(shape).width;
+        let (filter_rows, gap, notes) = self.extra(airy, columns);
         let entries = u16::try_from(self.entries.len()).unwrap_or(u16::MAX).max(1);
         usize::from(entries.saturating_add(filter_rows + gap + notes))
     }
@@ -92,9 +107,12 @@ impl FileTree {
 
     /// The parts of a box or sidebar that fills `area`.
     fn parts(&self, area: Rect, airy: bool) -> Layout {
-        let (filter_rows, gap, notes) = self.extra(airy, area.width);
-        let block = Self::block(airy);
-        let inner = block.content(area);
+        self.column(area, airy, Self::block(airy).content(area))
+    }
+
+    /// The parts of the list in the columns `inner` of the box `area`.
+    fn column(&self, area: Rect, airy: bool, inner: Rect) -> Layout {
+        let (filter_rows, gap, notes) = self.extra(airy, inner.width);
         let note_rows = notes.min(inner.height);
         let filter_rows = filter_rows.min(inner.height.saturating_sub(note_rows));
         let gap = gap.min(inner.height.saturating_sub(note_rows + filter_rows));
@@ -108,6 +126,8 @@ impl FileTree {
             airy,
             filter: (filter_rows > 0).then_some(inner.row),
             list,
+            row: area,
+            text: None,
             note: list.row.saturating_add(list.height + gap),
             note_rows,
         }
