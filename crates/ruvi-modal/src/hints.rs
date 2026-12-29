@@ -6,8 +6,6 @@
 //! (`'`, `` ` ``). Bindings come from the [`crate::KeymapRegistry`] with their
 //! descriptions; Vim's built-in commands come from the tables below.
 
-use compact_str::CompactString;
-
 use crate::grammar::LiteralArg;
 use crate::scopes::{
     KeyCode, KeyContinuation, KeyModifiers, KeyPress, ScopeContext, hint_key_order,
@@ -274,7 +272,7 @@ fn builtin(key: &str, desc: &str, group: bool) -> KeyContinuation {
         .unwrap_or_else(|| KeyPress::char('?'));
     KeyContinuation {
         key,
-        description: CompactString::from(desc),
+        description: String::from(desc),
         group,
     }
 }
@@ -469,7 +467,7 @@ mod tests {
         hints
             .hints
             .iter()
-            .map(|h| (h.key.to_notation(), h.description.to_string(), h.group))
+            .map(|h| (h.key.to_notation(), h.description.clone(), h.group))
             .collect()
     }
 

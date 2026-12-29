@@ -132,7 +132,7 @@ fn key_items(registry: &KeymapRegistry) -> Vec<ListItem> {
         let about = if entry.description.is_empty() {
             name_of_action(&entry.action).unwrap_or_default()
         } else {
-            entry.description.to_string()
+            entry.description.clone()
         };
         // The three kinds of Visual mode share their keys.
         if !rows.iter().any(|r| r.0 == label && r.1 == keys) {

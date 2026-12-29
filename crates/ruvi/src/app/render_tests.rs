@@ -83,7 +83,7 @@ impl Screen {
         (0..ROWS)
             .flat_map(|row| (0..COLS).map(move |col| (row, col)))
             .map(|(row, col)| match &grid.get(row, col).unwrap().grapheme {
-                CellGrapheme::Inline(text) => text.to_string(),
+                CellGrapheme::Inline(text) => text.as_str().to_owned(),
                 CellGrapheme::Interned(_) => String::new(),
             })
             .collect()

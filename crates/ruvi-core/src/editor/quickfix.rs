@@ -226,7 +226,7 @@ pub(super) fn format_quickfix_buffer(entries: &[QuickfixEntry]) -> Buffer {
     }
     let mut buf = Buffer::from_text(&text);
     buf.set_readonly(true);
-    buf.set_filetype(Some(CompactString::const_new("qf")));
+    buf.set_filetype(Some(String::from("qf")));
     buf.mark_saved();
     buf
 }

@@ -22,7 +22,7 @@ pub(crate) fn open_view(
     open(text, filetype, editor);
     let id = editor.active_buffer_id();
     editor.set_scratch(id);
-    editor.set_unsaved_name(id, Some(CompactString::const_new(name)));
+    editor.set_unsaved_name(id, Some(String::from(name)));
     editor.set_cursor(CharIdx(0));
     if viewports_need_sync(editor, grid.width(), grid.height()) {
         sync_viewport(editor, grid.width(), grid.height());
@@ -110,7 +110,7 @@ pub(crate) fn open(text: &str, filetype: &'static str, editor: &mut EditorState)
     }
     if let Some(buf) = editor.buffer_mut(buf_id) {
         buf.set_readonly(true);
-        buf.set_filetype(Some(CompactString::const_new(filetype)));
+        buf.set_filetype(Some(String::from(filetype)));
         buf.mark_saved();
     }
 }

@@ -328,7 +328,7 @@ pub fn describe(registry: &KeymapRegistry, tree: Option<FloatId>) -> String {
         );
         // Visual scopes repeat for `v`, `V` and `<C-v>`; show one row.
         if !rows.iter().any(|(k, a, _)| *k == keys && *a == action) {
-            rows.push((keys, action, entry.description.to_string()));
+            rows.push((keys, action, entry.description.clone()));
         }
     }
     let leaders = registry.leaders();

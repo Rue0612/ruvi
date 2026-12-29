@@ -10,7 +10,6 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use compact_str::CompactString;
 use ruvi_core::buffer::Buffer;
 use ruvi_core::editor::{BufferId, EditorState, TabId, WindowId};
 use ruvi_core::flow::FlowLines;
@@ -69,12 +68,12 @@ pub(crate) enum ViewSync {
 
 /// Opens the two buffers of `file`.
 fn open_buffers(editor: &mut EditorState, file: &ReviewFile) -> FileBuffers {
-    let filetype = guess_filetype(&file.path).map(CompactString::from);
+    let filetype = guess_filetype(&file.path);
     let base = editor.add_unsaved(&file.before_text());
     let _ = editor.set_scratch(base);
     let draft = editor.add_unsaved(&file.after_text());
     protect(editor, draft, file);
-    let name = CompactString::from(file.path.display().to_string());
+    let name = file.path.display().to_string();
     let _ = editor.set_unsaved_name(base, Some(name.clone()));
     let _ = editor.set_unsaved_name(draft, Some(name));
     for id in [base, draft] {

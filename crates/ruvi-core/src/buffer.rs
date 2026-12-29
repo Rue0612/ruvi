@@ -3,7 +3,6 @@
 use std::collections::{BTreeMap, VecDeque, vec_deque};
 use std::path::{Path, PathBuf};
 
-use compact_str::CompactString;
 use ropey::{Rope, RopeSlice};
 
 use crate::coords::{
@@ -170,7 +169,7 @@ pub struct Buffer {
     binary_guard: bool,
     file_identity: Option<FileIdentity>,
     disk_stamp: DiskStamp,
-    filetype: Option<CompactString>,
+    filetype: Option<String>,
     options: BufferOptions,
     undo_stack: Vec<UndoEntry>,
     redo_stack: Vec<UndoEntry>,
@@ -678,7 +677,7 @@ impl Buffer {
     }
 
     /// Sets the buffer's filetype.
-    pub fn set_filetype(&mut self, filetype: Option<CompactString>) {
+    pub fn set_filetype(&mut self, filetype: Option<String>) {
         self.filetype = filetype;
     }
 
