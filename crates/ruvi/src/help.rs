@@ -171,6 +171,7 @@ const TOPICS: &[HelpTopic] = &[
             "plugin-env",
             "plugin-config-file",
             "plugin-field",
+            "plugin-copy",
             "plugin-sites",
             "sites",
             "plugin-keys",

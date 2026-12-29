@@ -215,6 +215,8 @@ struct RuntimeServices {
     dialog: app::dialog::DialogState,
     /// Keeps typing from answering a question that opens by itself.
     questions: app::questions::Questions,
+    /// Copies what the user chose to copy in a window.
+    copier: app::copy::Copier,
     /// Loads the plugins the background sync installs after startup.
     late_plugins: app::late_plugins::PluginLoader,
     /// What a `config.toml` reload needs from startup.
@@ -664,6 +666,9 @@ fn event_loop(
             return Ok(code);
         }
 
+        if let Some(text) = services.copier.take_for_terminal() {
+            frontend.copy(&text)?;
+        }
         if needs_redraw {
             render_frame_with_tree(
                 editor,
