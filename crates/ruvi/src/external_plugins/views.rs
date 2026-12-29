@@ -15,16 +15,19 @@
 //! `<Down>`/`<Up>`, `<C-n>`/`<C-p>`, `<C-d>`/`<C-u>`, `<PageDown>`/`<PageUp>`,
 //! `g`/`G` and the mouse wheel move the cursor line (a `list` view) or scroll
 //! the text. The cursor stops only on the lines the view says are choices, and
-//! a left click on one takes it.
+//! a left click on one takes it. In a view with a field ([`field`]), the field
+//! has the keys first.
 
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 
 use ruvi_modal::{KeyCode, KeyPress, KeySequence};
-use ruvi_protocols::plugin::{UiKeyParams, UiResizedParams, View, ViewId, ViewKind};
+use ruvi_protocols::plugin::{
+    UiFieldSubmitParams, UiKeyParams, UiResizedParams, View, ViewId, ViewKind,
+};
 use ruvi_tui::ui::{CellGrid, MouseButton, MouseEvent, MouseKind, UiTheme};
 
-use super::views_draw::{RowIndex, content_rows, draw_too_small, draw_view};
+use super::views_draw::{RowIndex, Shown, content_rows, draw_too_small, draw_view};
 use crate::config::PluginHostConfig;
 use crate::plugin::{LoadOn, Plugin, PluginContext, PluginSpec};
 
@@ -87,6 +90,13 @@ pub enum Outgoing {
         /// Body of the notification.
         params: UiKeyParams,
     },
+    /// `ui/field/submit`.
+    Field {
+        /// Plugin that owns the view.
+        plugin: String,
+        /// Body of the notification.
+        params: UiFieldSubmitParams,
+    },
     /// `ui/closed`: the user closed the view.
     Closed {
         /// Plugin that owns the view.
@@ -120,6 +130,8 @@ struct OpenView {
     /// The keys of `view.keys`, parsed: `(key, index into view.keys)`.
     keys: Vec<(KeyPress, usize)>,
     cursor: usize,
+    /// The text of `view.field`.
+    field: Option<Field>,
     scroll: usize,
     /// How `view.lines` wrap, filled when first needed.
     wrapped: RefCell<Option<RowIndex>>,
@@ -145,12 +157,6 @@ pub struct PluginViews {
     /// The terminal's size, once known.
     screen: Option<(u16, u16)>,
     outbox: Vec<Outgoing>,
-}
-
-/// `part` percent of `total`, at least `min` and at most `total`.
-fn percent_of(total: u16, part: u8, min: u16) -> u16 {
-    let value = u32::from(total) * u32::from(part.clamp(1, FULL)) / u32::from(FULL);
-    u16::try_from(value).unwrap_or(total).max(min).min(total)
 }
 
 impl PluginViews {
@@ -182,18 +188,23 @@ impl PluginViews {
                 return Err(format!("`{name}` is a percentage from 1 to {FULL}"));
             }
         }
+        field::check(view)?;
         let mut keys = Vec::with_capacity(view.keys.len());
         for (index, key) in view.keys.iter().enumerate() {
             let press = match KeySequence::parse(&key.key) {
                 Ok(KeySequence(presses)) if presses.len() == 1 => presses[0],
                 _ => return Err(format!("`{}` is not a single key", key.key)),
             };
+            if view.field.is_some() && field::is_move_key(press) {
+                return Err(format!("the view's field already uses `{}`", key.key));
+            }
             keys.push((press, index));
         }
         Ok(keys)
     }
 
-    /// Opens a view for `owner` on top of the others.
+    /// Opens a view for `owner` on top of the others, or under the field of
+    /// another plugin that has the keyboard.
     ///
     /// # Errors
     /// A message for the plugin when the view is invalid or the plugin has
@@ -207,16 +218,18 @@ impl PluginViews {
         }
         let id = ViewId(self.next_id);
         self.next_id += 1;
-        self.views.push(OpenView {
+        let open = OpenView {
             id,
             owner: owner.to_owned(),
             cursor: line_in(&view, 0),
+            field: view.field.as_ref().map(|_| Field::default()),
             view,
             keys,
             scroll: 0,
             wrapped: RefCell::default(),
             told: None,
-        });
+        };
+        self.views.insert(self.place_for(owner), open);
         Ok(id)
     }
 
@@ -238,6 +251,7 @@ impl PluginViews {
         let keys = Self::prepare(&view)?;
         let open = &mut self.views[index];
         open.cursor = line_in(&view, open.cursor);
+        open.field = field::updated(open.field.take(), &open.view, &view);
         if view.lines.is_empty() {
             open.scroll = 0;
         }
@@ -285,60 +299,6 @@ impl PluginViews {
         std::mem::take(&mut self.outbox)
     }
 
-    /// Where `view` is drawn on a screen of `cols` x `rows`, or `None` when
-    /// the screen is too small.
-    fn rect_of(&self, view: &View, cols: u16, rows: u16) -> Option<Rect> {
-        let usable = rows.saturating_sub(RESERVED_BOTTOM_ROWS);
-        if cols < MIN_COLS || usable < MIN_ROWS {
-            return None;
-        }
-        let rect = match view.kind {
-            ViewKind::Float => {
-                let width =
-                    percent_of(cols, view.width.unwrap_or(self.sizes.float_width), MIN_COLS);
-                let height = percent_of(
-                    usable,
-                    view.height.unwrap_or(self.sizes.float_height),
-                    MIN_ROWS,
-                );
-                Rect {
-                    top: (usable - height) / 2,
-                    left: (cols - width) / 2,
-                    width,
-                    height,
-                }
-            }
-            ViewKind::PanelRight => {
-                let width =
-                    percent_of(cols, view.width.unwrap_or(self.sizes.panel_width), MIN_COLS);
-                let height = percent_of(usable, view.height.unwrap_or(FULL), MIN_ROWS);
-                Rect {
-                    top: 0,
-                    left: cols - width,
-                    width,
-                    height,
-                }
-            }
-            // Drawn by `super::home`, never as a window.
-            ViewKind::Home => return None,
-            ViewKind::PanelBottom => {
-                let width = percent_of(cols, view.width.unwrap_or(FULL), MIN_COLS);
-                let height = percent_of(
-                    usable,
-                    view.height.unwrap_or(self.sizes.panel_height),
-                    MIN_ROWS,
-                );
-                Rect {
-                    top: usable - height,
-                    left: cols - width,
-                    width,
-                    height,
-                }
-            }
-        };
-        Some(rect)
-    }
-
     fn close_top(&mut self) {
         if let Some(open) = self.views.pop() {
             self.outbox.push(Outgoing::Closed {
@@ -351,6 +311,10 @@ impl PluginViews {
     /// Handles a key for the topmost view.
     pub(crate) fn handle_key_inner(&mut self, key: KeyPress, term: (u16, u16)) {
         let key = key.normalized();
+        // What is typed never goes into a field that isn't on the screen.
+        if self.is_drawn(Some(term)) && self.field_key(key) {
+            return;
+        }
         let Some(top) = self.views.last() else {
             return;
         };
@@ -363,7 +327,7 @@ impl PluginViews {
             let params = UiKeyParams {
                 view: top.id,
                 action: top.view.keys[index].action.clone(),
-                line: (top.view.list && top.view.can_select(top.cursor)).then_some(top.cursor),
+                line: can_stop(&top.view, top.cursor).then_some(top.cursor),
             };
             self.outbox.push(Outgoing::Key {
                 plugin: top.owner.clone(),
@@ -411,6 +375,10 @@ impl Plugin for PluginViews {
         self.handle_key_inner(key, cx.term_size);
     }
 
+    fn handle_paste(&mut self, text: &str) -> bool {
+        self.field_paste(text)
+    }
+
     fn handle_mouse(&mut self, mouse: MouseEvent, cx: &mut PluginContext<'_>) -> bool {
         match mouse.kind {
             MouseKind::ScrollDown => self.move_by(WHEEL_ROWS, cx.term_size),
@@ -424,12 +392,17 @@ impl Plugin for PluginViews {
     fn render(&self, grid: &mut CellGrid, theme: &UiTheme) {
         let (cols, rows) = (grid.width(), grid.height());
         for open in &self.views {
+            // Only the view on top, with the keyboard, may show a cursor.
+            grid.set_cursor(None, grid.cursor_shape());
             let plugin_theme = theme.for_plugin(&open.owner);
             if let Some(rect) = self.rect_of(&open.view, cols, rows) {
                 draw_view(
-                    &open.view,
-                    open.cursor,
-                    open.scroll,
+                    Shown {
+                        view: &open.view,
+                        field: open.field.as_ref(),
+                        cursor: open.cursor,
+                        scroll: open.scroll,
+                    },
                     &mut open.wrapped.borrow_mut(),
                     rect,
                     grid,
@@ -444,8 +417,12 @@ impl Plugin for PluginViews {
 
 #[path = "views_cursor.rs"]
 mod cursor;
+pub(super) use cursor::can_stop;
 use cursor::line_in;
 
+#[path = "views_field.rs"]
+pub(super) mod field;
+use field::Field;
 #[path = "views_size.rs"]
 mod size;
 

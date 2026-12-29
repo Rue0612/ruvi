@@ -103,15 +103,15 @@ pub(crate) fn may_open(
 }
 
 /// The plugin whose own question may open though a text waits under its
-/// window: the window has every key and no place to type, so nobody writes.
-/// The questions of others go on waiting.
+/// window: the window has every key, so nobody writes there. Its own field is
+/// the only place to type. The questions of others go on waiting.
 pub(crate) fn may_open_over_window(
     editor: &EditorState,
     modal: &ModalEngine,
     services: &RuntimeServices,
 ) -> Option<String> {
     window_owner(services)
-        .filter(|_| is_free(editor, modal, services))
+        .filter(|_| !in_field(services) && is_free(editor, modal, services))
         .map(str::to_owned)
 }
 
@@ -134,10 +134,20 @@ fn window_owner(services: &RuntimeServices) -> Option<&str> {
     views.front_owner()
 }
 
+/// Whether the user is writing in the field of the window that has the keyboard.
+fn in_field(services: &RuntimeServices) -> bool {
+    window_owner(services).is_some()
+        && services
+            .plugins
+            .get::<PluginViews>()
+            .is_some_and(PluginViews::is_writing)
+}
+
 /// Whether the user is in the middle of something they write: any mode but
-/// Normal, or a text in the focused text box.
+/// Normal, or a text in the focused text box or window field.
 fn is_writing(editor: &EditorState, modal: &ModalEngine, services: &RuntimeServices) -> bool {
     modal.mode() != Mode::Normal
+        || in_field(services)
         || services.externals.as_ref().is_some_and(|ext| {
             let docked = &ext.plugin_ui().docked;
             docked.is_writing(editor.active_tab_id())

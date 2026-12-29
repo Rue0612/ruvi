@@ -2,7 +2,7 @@
 //! takes a line.
 
 use ruvi_modal::{KeyCode, KeyModifiers, KeyPress};
-use ruvi_protocols::plugin::{Style, View, ViewKey};
+use ruvi_protocols::plugin::{Style, View, ViewField, ViewKey};
 use ruvi_tui::ui::{KeyModifiers as UiModifiers, MouseButton, MouseEvent, MouseKind};
 
 use super::{PluginViews, SIZES, TERM, screen, span, text};
@@ -155,4 +155,30 @@ fn a_click_on_a_list_without_an_enter_key_only_moves_the_cursor() {
     assert_eq!(sent(&mut views), [] as [Option<usize>; 0]);
     views.handle_key_inner(KeyPress::new(KeyCode::Char('i'), KeyModifiers::NONE), TERM);
     assert_eq!(sent(&mut views), [Some(4)]);
+}
+
+#[test]
+fn a_click_moves_the_keyboard_between_a_field_and_the_choices() {
+    let mut views = PluginViews::new(SIZES);
+    let mut view = menu();
+    view.selectable = Some(vec![2, 3]);
+    view.lines = ["heading", "", "first", "second"]
+        .iter()
+        .map(|line| vec![span(line, Style::Normal)])
+        .collect();
+    view.field = Some(ViewField {
+        label: "Your key".to_owned(),
+        at: Some(1),
+        mask: None,
+    });
+    views.open("store", view).unwrap();
+    let writing = |views: &mut PluginViews| {
+        press(views, KeyCode::Char('x'));
+        std::mem::take(&mut views.take_outgoing()).is_empty() && views.is_writing()
+    };
+    assert!(click_on(&mut views, "second"));
+    assert_eq!(sent(&mut views), [Some(3)]);
+    assert!(!writing(&mut views), "the choices have the keyboard");
+    assert!(click_on(&mut views, "Your key"));
+    assert!(writing(&mut views), "the field has the keyboard");
 }

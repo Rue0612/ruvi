@@ -115,6 +115,24 @@ fn over_a_window_only_its_plugin_may_ask_while_a_text_waits_under_it() {
     assert_eq!(asks(&services), None, "a key just now");
 }
 
+#[test]
+fn no_question_opens_while_the_user_writes_in_the_field_of_a_window() {
+    let (editor, modal) = (EditorState::new(), ModalEngine::new());
+    let mut services = RuntimeServices::bare(with_views());
+    services.questions.set_delay(Duration::ZERO);
+    let views = services.plugins.get_mut::<PluginViews>().unwrap();
+    views.set_screen(Some((100, 30)));
+    let view = View {
+        field: Some(ruvi_protocols::plugin::ViewField::default()),
+        ..View::default()
+    };
+    views.open("tools", view).unwrap();
+    assert!(may_open(&editor, &modal, &services), "nothing written");
+    assert!(services.plugins.handle_paste("code"));
+    assert!(!may_open(&editor, &modal, &services));
+    assert_eq!(may_open_over_window(&editor, &modal, &services), None);
+}
+
 /// A host with the windows of plugins, none open.
 pub(crate) fn with_views() -> PluginHost {
     let mut host = PluginHost::new();
