@@ -2,7 +2,8 @@
 
 use std::path::PathBuf;
 
-use ruvi_core::editor::TabId;
+use ruvi_core::breakpoints::Breakpoint;
+use ruvi_core::editor::{BufferId, TabId};
 use ruvi_modal::Action;
 
 use super::PendingTarget;
@@ -58,4 +59,11 @@ pub enum HostRequest {
     },
     /// A path was removed from disk (moved to trash).
     PathRemoved(PathBuf),
+    /// Put this breakpoint on a line, over the one there.
+    SetBreakpoint {
+        buffer: BufferId,
+        /// 0-based row.
+        row: usize,
+        breakpoint: Breakpoint,
+    },
 }

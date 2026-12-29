@@ -96,6 +96,12 @@ const TOPICS: &[HelpTopic] = &[
         markdown: include_str!("../docs/files.md"),
     },
     HelpTopic {
+        name: "debug",
+        title: "Debugging",
+        aliases: &["debug", "debugger", "breakpoint", "breakpoints", "logpoint"],
+        markdown: include_str!("../docs/debug.md"),
+    },
+    HelpTopic {
         name: "config",
         title: "Configuration, Themes & Keymaps",
         aliases: &[

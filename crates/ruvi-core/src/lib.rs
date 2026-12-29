@@ -5,6 +5,7 @@
 //! conversions, extmarks, display mapping, editor state, and safe file I/O
 //! without any terminal or async-runtime dependencies.
 
+pub mod breakpoints;
 pub mod buffer;
 pub mod chat;
 pub mod coords;

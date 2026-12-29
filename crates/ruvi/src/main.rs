@@ -10,6 +10,7 @@ pub mod cli;
 pub mod clipboard;
 pub mod cmdline_completion;
 pub mod config;
+pub mod debugger;
 mod debuggers;
 pub mod external_plugins;
 pub mod features;
@@ -71,7 +72,7 @@ use ruvi_tui::tui::{TerminalFrontend, send_sigtstp};
 use ruvi_tui::ui::{
     CellGrid, Frontend, InputEvent, KeyCode as UiKeyCode, KeyEvent as UiKeyEvent, KeyEventKind,
     KeyModifiers as UiKeyModifiers, MouseButton, MouseEvent, MouseKind, UiError, UiTheme,
-    fold_marker_offset, gutter_width, render_snapshot_with_panel, tabline_hit_test,
+    fold_marker_offset, gutter_parts, gutter_width, render_snapshot_with_panel, tabline_hit_test,
     tabline_tab_close_hit,
 };
 

@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn all_topics_are_embedded_and_non_empty() {
     let topics = all_topics();
-    assert_eq!(topics.len(), 16);
+    assert_eq!(topics.len(), 17);
     for topic in topics {
         assert_ne!(topic.name, "");
         assert_ne!(topic.title, "");

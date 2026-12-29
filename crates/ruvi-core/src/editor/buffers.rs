@@ -131,6 +131,10 @@ impl EditorState {
                 buf.set_file_identity(new_identity);
             }
         }
+        if let Some(points) = self.closed_breakpoints.remove(old_path) {
+            self.closed_breakpoints
+                .insert(new_path.to_path_buf(), points);
+        }
         for gm in self.global_marks.values_mut() {
             if gm.path.as_deref() == Some(old_path) {
                 gm.path = Some(new_path.to_path_buf());
