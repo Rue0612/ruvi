@@ -183,7 +183,7 @@ impl Out {
 // ---------------------------------------------------------------------------
 // The supervisor: routes commands to the plugin tasks
 
-enum Cmd {
+pub(super) enum Cmd {
     Register(Box<PluginDef>),
     To { plugin: String, msg: Msg },
     Event { event: String, params: Value },
@@ -353,7 +353,7 @@ impl PluginHost {
         self.running.as_ref().map(|r| &r.cmds)
     }
 
-    fn send(&mut self, cmd: Cmd) {
+    pub(super) fn send(&mut self, cmd: Cmd) {
         if let Some(cmds) = self.cmds() {
             let _ = cmds.send(cmd);
         }
@@ -396,7 +396,7 @@ impl PluginHost {
         });
     }
 
-    /// Sets the events a plugin receives besides its activation events
+    /// Replaces the events a running plugin receives besides its activation events
     /// (`editor/subscribe`).
     pub fn set_subscription(&mut self, plugin: &str, events: BTreeSet<String>) {
         self.send(Cmd::To {
