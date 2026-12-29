@@ -55,7 +55,7 @@ sites   = ["api.example.com"]
 - `release.assets` — Prebuilt executable per platform, placed at the path in `run.command`. A script needs none
 - `activation.commands` — Ex commands: an uppercase letter, then letters and digits. Ruvi shows them in lower case and runs them typed in any case. `args` and `complete` are in `:help plugin-completion`
 - `activation.keys` — `mode` is `n`, `x` or `i`; `command` is one of the plugin's
-- `activation.filetypes` / `activation.events` — Also start the plugin
+- `activation.filetypes` / `activation.events` — Also start the plugin. What an event in `events` says reaches the plugin only with `editor-read`, and then it needs no `editor/subscribe`
 - `activation.startup` — `true` starts it right after the first screen
 - `permissions.sites` — The sites it needs (`:help plugin-sites`)
 
@@ -401,7 +401,7 @@ rules = { file = "~/rules.md" }
 
 - `command/run` (request) — `{ "name", "args", "range"? }`. Answer `null`; an error is shown to the user
 - `command/complete` (request) — `{ "name", "args" }`, where `args` is the text up to the cursor. The argument to complete comes after the last space. Answer `{ "items": [{ "name", "desc" }] }` with all its values; Ruvi filters them and keeps 1000
-- `editor/event` — `{ "event", "buffer"?, "path"?, "oldPath"?, "version"?, "cursor"?, "mode"?, "selection"? }`
+- `editor/event` (needs `editor-read`) — `{ "event", "buffer"?, "path"?, "oldPath"?, "version"?, "cursor"?, "mode"?, "selection"? }`
 - `ui/key` — `{ "view", "action", "line"? }`. A key of the view was pressed; `line` only in a `list`
 - `ui/closed` — `{ "view" }`. The user closed the view
 - `ui/resized` — `{ "view", "cols", "rows" }`. The room of an open view changed, because the terminal or the view did. Sent once for each new size, and not while the screen is too small to draw the view
