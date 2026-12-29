@@ -613,6 +613,8 @@ fn event_loop(
                                     .is_some_and(|wk| wk.scroll_key(kp, term))
                                 {
                                     needs_redraw = true;
+                                } else if !app::questions::window_takes_input(services) {
+                                    // Likely typed for something else.
                                 } else if let Some(requests) =
                                     services
                                         .plugins

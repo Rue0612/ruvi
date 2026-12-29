@@ -7,6 +7,8 @@
 //! first key or click only after the same time. Over a plugin's window that
 //! plugin's question opens even so ([`may_open_over_window`]). A question the
 //! user asked for (finishing a review) takes keys at once.
+//!
+//! A plugin's window with a text field waits in the same way.
 
 use std::time::{Duration, Instant};
 
@@ -22,6 +24,8 @@ pub(crate) struct Questions {
     /// `question_delay` in `config.toml`.
     delay: Duration,
     last_key: Instant,
+    /// The keyboard was still before that key.
+    paused: bool,
     /// When the question on the screen opened by itself, until it takes a key.
     opened: Option<Instant>,
 }
@@ -31,6 +35,7 @@ impl Questions {
         Self {
             delay,
             last_key: now,
+            paused: false,
             opened: None,
         }
     }
@@ -68,6 +73,7 @@ impl Questions {
     fn key(&mut self, now: Instant, asked: bool) -> bool {
         let still = now.duration_since(self.last_key) >= self.delay;
         self.last_key = now;
+        self.paused = still;
         let early = asked && self.opened.is_some() && !(still && self.is_seen(now));
         if !early {
             self.opened = None;
@@ -152,6 +158,47 @@ fn is_writing(editor: &EditorState, modal: &ModalEngine, services: &RuntimeServi
             let docked = &ext.plugin_ui().docked;
             docked.is_writing(editor.active_tab_id())
         })
+}
+
+/// Shows the windows with a field that may open now, as a question may: all of
+/// them, or those of the plugin whose window has the keyboard. Returns whether
+/// the screen changed.
+pub(crate) fn show_windows(
+    editor: &EditorState,
+    modal: &ModalEngine,
+    services: &mut RuntimeServices,
+) -> bool {
+    let of = may_open_over_window(editor, modal, services);
+    let any = may_open(editor, modal, services);
+    let Some(views) = services.plugins.get_mut::<PluginViews>() else {
+        return false;
+    };
+    let shown = (any || of.is_some()) && views.show_waiting(of.filter(|_| !any).as_deref());
+    views.note_front(editor.dialog().is_none(), Instant::now());
+    shown
+}
+
+/// Whether the key just noted is for the window that has the keyboard. The
+/// field of a window takes its first key as a question does: after a pause,
+/// once it was on the screen long enough.
+pub(crate) fn window_takes_input(services: &mut RuntimeServices) -> bool {
+    let paused = services.questions.paused;
+    front_field_takes(services, paused)
+}
+
+/// The same for a paste.
+pub(crate) fn window_takes_paste(services: &mut RuntimeServices) -> bool {
+    let paused = services.questions.is_idle(services.questions.delay);
+    front_field_takes(services, paused)
+}
+
+fn front_field_takes(services: &mut RuntimeServices, paused: bool) -> bool {
+    if window_owner(services).is_none() {
+        return true;
+    }
+    let delay = services.questions.delay;
+    let views = services.plugins.get_mut::<PluginViews>();
+    views.is_none_or(|views| views.takes_input(paused, delay, Instant::now()))
 }
 
 /// Whether no key is pending, no other question is open and the keyboard is

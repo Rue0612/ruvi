@@ -81,9 +81,10 @@ impl PluginViews {
 
     /// The room of the view `id`, which the caller tells its plugin.
     pub(crate) fn tell_room(&mut self, id: ViewId) -> Option<(u16, u16)> {
-        let index = self.views.iter().position(|v| v.id == id)?;
-        let room = self.room_of(&self.views[index].view);
-        self.views[index].told = room;
+        let mut all = self.views.iter().chain(&self.waiting);
+        let room = self.room_of(&all.find(|v| v.id == id)?.view);
+        let mut all = self.views.iter_mut().chain(&mut self.waiting);
+        all.find(|v| v.id == id)?.told = room;
         room
     }
 
