@@ -1,11 +1,15 @@
 # Debugging
 
+Ruvi can't run a program under the debugger yet. For now you can mark where it should stop.
+
 ## Breakpoints (`breakpoints`)
 
 A breakpoint is a line where the debugger stops the program. Its sign is left of the line number, and it moves with the line as you edit.
 
 - `<leader>db` — Put a breakpoint on this line, or take it away (`debug.toggle_breakpoint`)
 - `<leader>dB` — Say when it stops, or what it prints (`debug.edit_breakpoint`)
+
+A click where the sign goes, or on the line's number, does the same as `<leader>db`.
 
 The signs: `●` stops every time, `◆` stops when a condition is met, `◇` prints a message and goes on.
 
