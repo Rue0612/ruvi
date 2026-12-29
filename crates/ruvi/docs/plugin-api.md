@@ -495,12 +495,13 @@ A view is a window Ruvi draws for the plugin, in the theme's colors:
 - `style` / `bg` — Text and background: `normal`, `title`, `muted`, `accent`, `key`, `ok`, `warn`, `error`, `info`, `brand`, `brand-dark` or `background` (the screen's, for text on a color). Colors are refused
 - `list` — `true` adds a cursor line, sent as `line` in `ui/key`
 - `cursor` — Line to move the cursor line to, from 0. Without it, a new view starts on the first line and an update keeps the line
+- `selectable` — Lines of a list the cursor may stop on, from 0, in rising order: the choices. Headings, notes and empty lines stay out; the view still scrolls to show them. Without it, every line. An older Ruvi ignores it
 - `keys` — One key each, such as `i`, `<CR>` or `<C-r>`; no sequences
 - `field` — A box for one line of text (`:help plugin-field`)
 
 `cols` is how many columns a line has before it wraps (a list view's cursor mark is already taken off) and `rows` how many rows of content show at once, above the keys. Lay lines out for them; without them, as from an older Ruvi, don't assume a size. A column is a terminal cell: a wide character, such as `漢`, takes two.
 
-Ruvi scrolls (`j`/`k`, arrows, `<C-d>`/`<C-u>`, `g`/`G`, wheel), closes with `q`/`<Esc>`, and lists the keys at the bottom. Panels cover the editor. The newest view has the keyboard. `ui/update` replaces everything. Control and invisible characters show their code (`:help invisible`). Limits: 8 views per plugin and 10,000 lines per view.
+Ruvi scrolls (`j`/`k`, arrows, `<C-d>`/`<C-u>`, `g`/`G`, wheel), closes with `q`/`<Esc>`, and lists the keys at the bottom. A left click on a line of a list that the cursor may stop on moves it there, and presses the view's `<CR>` key if it declares one. Panels cover the editor. The newest view has the keyboard. `ui/update` replaces everything. Control and invisible characters show their code (`:help invisible`). Limits: 8 views per plugin and 10,000 lines per view.
 
 #### A text field (`plugin-field`)
 
@@ -524,7 +525,7 @@ The field has the keyboard first:
 | `<BS>`, `<C-h>`, `<Del>`, `<C-w>`, `<C-u>` | Delete, as on the command line |
 | `<Esc>`, `<C-[>`, `<C-c>` | Close the view |
 
-A window with a field opens as a question does: once the user stopped typing for `question_delay`, and not while they write in a file or a chat. Over a window of your own it only waits for the pause. `ui/open` answers at once even so. The field takes its first key or paste after another pause, once it was on the screen for `question_delay`. So does a field that `ui/update` adds or whose `label` or `mask` it changes.
+A window with a field opens as a question does: once the user stopped typing for `question_delay`, and not while they write in a file or a chat. Over a window of your own it only waits for the pause. `ui/open` answers at once even so. The field takes its first key or paste after another pause, once it was on the screen for `question_delay`. So does a field that `ui/update` adds or whose `label` or `mask` it changes. A click on the window does nothing until it was on the screen for `question_delay`.
 
 Pasted text goes in the field and waits for `<CR>`; line breaks in it become spaces. A field holds 16,384 characters. The view's own `keys` work only on the choices, and can't be `<Tab>` or `<S-Tab>`.
 

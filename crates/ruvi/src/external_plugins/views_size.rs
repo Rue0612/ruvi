@@ -1,9 +1,10 @@
 //! Where a view is drawn, and how much room their views have (`ui/open`, `ui/resized`),
 //! so that they can lay their lines out for it.
 
+use super::super::views_draw::text_width;
 use super::{
     FULL, MIN_COLS, MIN_ROWS, Outgoing, PluginViews, RESERVED_BOTTOM_ROWS, Rect, UiResizedParams,
-    View, ViewId, ViewKind, content_rows, text_width,
+    View, ViewId, ViewKind, content_rows,
 };
 
 /// `part` percent of `total`, at least `min` and at most `total`.

@@ -13,11 +13,12 @@ mod rows;
 pub(super) use rows::{RowIndex, row_index};
 #[path = "views_legend.rs"]
 mod legend;
-use legend::{draw_legend, layout_legend, legend_rows};
+pub(in crate::external_plugins) use legend::legend_rows;
+use legend::{draw_legend, layout_legend};
 
 use super::view_style::{selected_span_cell, span_cell, style_color};
 use super::views::field::{FIELD_ROWS, Field, is_choice, line_width, lines_above};
-use super::views::{RESERVED_BOTTOM_ROWS, Rect, TEXT_PADDING};
+use super::views::{RESERVED_BOTTOM_ROWS, Rect, TEXT_PADDING, can_stop};
 use crate::features::file_tree::{display_width, write_sanitized_graphemes};
 
 /// Full notice shown when the terminal is too small for the normal plugin view.
@@ -104,6 +105,24 @@ pub(super) const fn scroll_for_span(
     }
 }
 
+/// The first display row on screen, in a window of `rows` content rows: the
+/// stored `scroll`, moved so the field with the keyboard, or else the cursor
+/// line of a list, stays visible.
+pub(super) fn shown_scroll(
+    shown: Shown<'_>,
+    index: &RowIndex,
+    scroll: usize,
+    rows: usize,
+) -> usize {
+    let total = index.total();
+    let in_field = index.field().filter(|_| shown.in_field());
+    let on_cursor = || can_stop(shown.view, shown.cursor).then(|| index.span(shown.cursor));
+    match in_field.or_else(on_cursor) {
+        Some((start, height)) => scroll_for_span(scroll, start, height, total, rows),
+        None => scroll.min(total.saturating_sub(rows)),
+    }
+}
+
 /// Draws a full plugin view inside `rect` with soft-wrapped content, selection
 /// markers for list views, and a multi-row key legend.
 pub(super) fn draw_view(
@@ -113,12 +132,7 @@ pub(super) fn draw_view(
     grid: &mut CellGrid,
     theme: &UiTheme,
 ) {
-    let Shown {
-        view,
-        cursor,
-        scroll,
-        ..
-    } = shown;
+    let Shown { view, scroll, .. } = shown;
     draw_rounded_box(
         grid,
         rect.top,
@@ -136,14 +150,7 @@ pub(super) fn draw_view(
     let rows = inner_rows.saturating_sub(legend_rows(view, inner_cols, inner_rows));
 
     let index = row_index(cache, view, inner_cols);
-    let field_span = index.field().filter(|_| shown.in_field());
-    let (item_start, item_height) = field_span.unwrap_or_else(|| index.span(cursor));
-    let total_rows = index.total();
-    let display_scroll = if view.list || field_span.is_some() {
-        scroll_for_span(scroll, item_start, item_height, total_rows, rows)
-    } else {
-        scroll.min(total_rows.saturating_sub(rows))
-    };
+    let display_scroll = shown_scroll(shown, index, scroll, rows);
 
     draw_content(shown, index, display_scroll, rect, rows, grid, theme);
     draw_field(shown, index, display_scroll, rect, rows, grid, theme);
@@ -202,7 +209,7 @@ fn draw_content(
         }
         let wrapped = wrap_line(line, line_width(view, line_idx, inner_cols));
         let is_list = is_choice(view, line_idx);
-        let is_selected = is_list && line_idx == cursor && !shown.in_field();
+        let is_selected = line_idx == cursor && !shown.in_field() && can_stop(view, line_idx);
         let row_bg = if is_selected {
             theme.cursorline_bg
         } else {

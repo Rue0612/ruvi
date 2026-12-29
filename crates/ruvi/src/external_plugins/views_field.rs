@@ -71,8 +71,9 @@ pub(super) fn first_choice(view: &View) -> Option<usize> {
         line.iter()
             .any(|span: &ruvi_protocols::plugin::Span| !span.text.trim().is_empty())
     };
-    let first = view.lines.iter().skip(above).position(has_text)?;
-    view.list.then_some(above + first)
+    let choice = |&(idx, line): &(usize, &Vec<_>)| has_text(line) && view.can_select(idx);
+    let (first, _) = view.lines.iter().enumerate().skip(above).find(choice)?;
+    view.list.then_some(first)
 }
 
 /// Checks the field of `view`.
@@ -129,6 +130,11 @@ impl Field {
     /// Whether the field has the keyboard.
     pub(in crate::external_plugins) const fn has_keys(&self) -> bool {
         !self.left
+    }
+
+    /// Gives the keyboard to the field, or to the lines below it.
+    pub(super) const fn focus(&mut self, on: bool) {
+        self.left = !on;
     }
 
     /// Whether the user is in the middle of writing in it.

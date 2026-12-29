@@ -14,7 +14,9 @@
 //! `q`/`<Esc>` close it, then the keys the plugin declared, then `j`/`k`,
 //! `<Down>`/`<Up>`, `<C-n>`/`<C-p>`, `<C-d>`/`<C-u>`, `<PageDown>`/`<PageUp>`,
 //! `g`/`G` and the mouse wheel move the cursor line (a `list` view) or scroll
-//! the text. In a view with a field ([`field`]), the field has them first.
+//! the text. The cursor stops only on the lines the view says are choices, and
+//! a left click on one takes it. In a view with a field ([`field`]), the field
+//! has the keys first.
 
 use std::cell::RefCell;
 use std::collections::BTreeSet;
@@ -23,12 +25,9 @@ use ruvi_modal::{KeyCode, KeyPress, KeySequence};
 use ruvi_protocols::plugin::{
     UiFieldSubmitParams, UiKeyParams, UiResizedParams, View, ViewId, ViewKind,
 };
-use ruvi_tui::ui::{CellGrid, MouseEvent, MouseKind, UiTheme};
+use ruvi_tui::ui::{CellGrid, MouseButton, MouseEvent, MouseKind, UiTheme};
 
-use super::views_draw::{
-    RowIndex, Shown, content_rows, draw_too_small, draw_view, row_index, scroll_for_span,
-    text_width,
-};
+use super::views_draw::{RowIndex, Shown, content_rows, draw_too_small, draw_view};
 use crate::config::PluginHostConfig;
 use crate::plugin::{LoadOn, Plugin, PluginContext, PluginSpec};
 
@@ -160,13 +159,6 @@ pub struct PluginViews {
     /// The terminal's size, once known.
     screen: Option<(u16, u16)>,
     outbox: Vec<Outgoing>,
-}
-
-/// The cursor line that `view` asks for, or else `now`, among its lines.
-fn line_in(view: &View, now: usize) -> usize {
-    let last = view.lines.len().saturating_sub(1);
-    let first = field::first_choice(view).unwrap_or(0);
-    view.cursor.unwrap_or(now).min(last).max(first)
 }
 
 impl PluginViews {
@@ -322,38 +314,6 @@ impl PluginViews {
         }
     }
 
-    /// Moves the cursor line (a `list` view) or scrolls wrapped display rows,
-    /// keeping the selected item's wrapped rows on screen.
-    fn move_by(&mut self, delta: isize, term: (u16, u16)) {
-        let rect = self
-            .views
-            .last()
-            .and_then(|v| self.rect_of(&v.view, term.0, term.1));
-        let Some(open) = self.views.last_mut() else {
-            return;
-        };
-        let rows = rect.map_or(1, |r| content_rows(&open.view, r));
-        let inner_cols = rect.map_or(usize::from(MIN_COLS - 2), |r| {
-            usize::from(r.width.saturating_sub(2))
-        });
-        let first = field::first_choice(&open.view).unwrap_or(0);
-        let last = open.view.lines.len().saturating_sub(1);
-        if open.view.list {
-            open.cursor = open.cursor.saturating_add_signed(delta).min(last);
-            open.cursor = open.cursor.max(first);
-            let cache = open.wrapped.get_mut();
-            let index = row_index(cache, &open.view, inner_cols);
-            let (item_start, item_height) = index.span(open.cursor);
-            let total_rows = index.total();
-            open.scroll = scroll_for_span(open.scroll, item_start, item_height, total_rows, rows);
-        } else {
-            let cache = open.wrapped.get_mut();
-            let total_rows = row_index(cache, &open.view, inner_cols).total();
-            let max_scroll = total_rows.saturating_sub(rows);
-            open.scroll = open.scroll.saturating_add_signed(delta).min(max_scroll);
-        }
-    }
-
     /// Handles a key for the topmost view.
     pub(crate) fn handle_key_inner(&mut self, key: KeyPress, term: (u16, u16)) {
         let key = key.normalized();
@@ -373,7 +333,7 @@ impl PluginViews {
             let params = UiKeyParams {
                 view: top.id,
                 action: top.view.keys[index].action.clone(),
-                line: top.view.list.then_some(top.cursor),
+                line: can_stop(&top.view, top.cursor).then_some(top.cursor),
             };
             self.outbox.push(Outgoing::Key {
                 plugin: top.owner.clone(),
@@ -429,6 +389,7 @@ impl Plugin for PluginViews {
         match mouse.kind {
             MouseKind::ScrollDown => self.move_by(WHEEL_ROWS, cx.term_size),
             MouseKind::ScrollUp => self.move_by(-WHEEL_ROWS, cx.term_size),
+            MouseKind::Down(MouseButton::Left) => return self.click(mouse, cx.term_size),
             _ => return false,
         }
         true
@@ -459,6 +420,11 @@ impl Plugin for PluginViews {
         }
     }
 }
+
+#[path = "views_cursor.rs"]
+mod cursor;
+pub(super) use cursor::can_stop;
+use cursor::line_in;
 
 #[path = "views_field.rs"]
 pub(super) mod field;

@@ -119,9 +119,11 @@ pub(crate) fn mouse(
     if super::context_menu::right_click(mouse, services) {
         return true;
     }
-    // A window over the tab, such as a menu, takes the mouse.
+    // A window over the tab, such as a menu, takes the mouse. A click that
+    // came before the window was seen goes nowhere.
     if services.plugins.has_focus() {
-        return false;
+        let click = matches!(mouse.kind, MouseKind::Down(_));
+        return click && !super::questions::window_takes_click(services);
     }
     let Some(externals) = services.externals.as_mut() else {
         return false;

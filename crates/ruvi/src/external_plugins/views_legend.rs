@@ -66,7 +66,11 @@ pub(super) fn layout_legend(
 
 /// Rows of the legend, the same whether the field has the keyboard or not, so
 /// that nothing moves when it changes.
-pub(super) fn legend_rows(view: &View, inner_cols: usize, inner_rows: usize) -> usize {
+pub(in crate::external_plugins) fn legend_rows(
+    view: &View,
+    inner_cols: usize,
+    inner_rows: usize,
+) -> usize {
     let rows = |in_field| layout_legend(view, in_field, inner_cols, inner_rows).len();
     let in_field = view.field.as_ref().map_or(0, |_| rows(true));
     rows(false).max(in_field)
