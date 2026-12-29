@@ -34,13 +34,13 @@ The field appears after `/` and is gone once it is cleared. It says how many ent
 
 With `file_tree_layout = "sidebar"` the tree is at the left, over the whole height, and nothing is dimmed. It stays while files are edited. Its keys show at the foot only while it has them, and then the cursor is in it.
 
-![The sidebar](SIDEBAR_PNG)
+![The sidebar](https://raw.githubusercontent.com/Rue0612/ruvi-media/f7ff8ef946763f98a1ccb8f300923161007ac28d/ruvi/file-tree-sidebar/tree.png)
 
-![Filtering in the sidebar](FILTER_PNG)
+![Filtering in the sidebar](https://raw.githubusercontent.com/Rue0612/ruvi-media/f7ff8ef946763f98a1ccb8f300923161007ac28d/ruvi/file-tree-sidebar/filter.png)
 
 After a file is opened, the code has the keys:
 
-![Code beside the sidebar](CODE_PNG)
+![Code beside the sidebar](https://raw.githubusercontent.com/Rue0612/ruvi-media/f7ff8ef946763f98a1ccb8f300923161007ac28d/ruvi/file-tree-sidebar/code.png)
 
 ## Actions
 

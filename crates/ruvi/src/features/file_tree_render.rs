@@ -3,11 +3,11 @@
 use ruvi_core::git_signs::FileState;
 use ruvi_tui::ui::{
     Block, CellGrid, CellModifiers, Color, CursorShape, Span, UiTheme, draw_block, file_icon,
-    put_spans, sanitize_text, select_block_row,
+    put_spans, select_block_row,
 };
 
 use super::layout::Layout;
-use super::{FileTree, FileTreeEntry, display_width, input, write_sanitized_graphemes};
+use super::{FileTree, FileTreeEntry, display_width, input};
 
 /// Columns of a row's Git mark, with the blank before it.
 const MARK_COLS: u16 = 2;
@@ -200,9 +200,7 @@ impl FileTree {
         }
         let (col, width) = (layout.list.col, usize::from(layout.list.width));
         let bg = theme.block_bg();
-        if layout.note_rows == 2
-            && let Some(error) = self.prompt_error()
-        {
+        if let Some(error) = self.prompt_error() {
             let span = [(
                 error.to_owned(),
                 theme.diagnostic_error_fg,
@@ -220,17 +218,17 @@ impl FileTree {
         } else {
             theme.cmdline_fg
         };
-        let _ = write_sanitized_graphemes(
-            grid,
-            row,
-            col,
-            0,
-            width,
-            &sanitize_text(&self.note_text()),
-            fg,
-            bg,
-            CellModifiers::NONE,
-        );
+        let lines = self.note_lines(layout.list.width);
+        for (row, line) in (layout.note..layout.note + layout.note_rows).zip(lines) {
+            put_spans(
+                grid,
+                row,
+                col,
+                &[(line, fg, CellModifiers::NONE)],
+                width,
+                bg,
+            );
+        }
     }
 }
 

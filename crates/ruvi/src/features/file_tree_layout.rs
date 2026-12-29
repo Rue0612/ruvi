@@ -48,7 +48,7 @@ impl FileTree {
             .max(SCREEN_MARGIN)
             .min(rows);
 
-        let content = self.content_rows(airy);
+        let content = self.content_rows(airy, width);
 
         let height = Self::block(airy).size(0, content).1.min(max_height);
         let area = Rect {
@@ -61,16 +61,20 @@ impl FileTree {
     }
 
     /// Rows of the filter field, the gap before the messages, and the
-    /// messages.
-    fn extra(&self, airy: bool) -> (u16, u16, u16) {
+    /// messages, in a block `width` columns wide.
+    fn extra(&self, airy: bool, width: u16) -> (u16, u16, u16) {
         let filter_rows = if self.shows_filter() { FILTER_ROWS } else { 0 };
-        let notes = self.note_rows();
+        let shape = Rect {
+            width,
+            ..Rect::default()
+        };
+        let notes = self.note_rows(Self::block(airy).content(shape).width);
         // A blank row sets a prompt or message apart from the entries.
         (filter_rows, u16::from(airy && notes > 0), notes)
     }
 
-    fn content_rows(&self, airy: bool) -> usize {
-        let (filter_rows, gap, notes) = self.extra(airy);
+    fn content_rows(&self, airy: bool, width: u16) -> usize {
+        let (filter_rows, gap, notes) = self.extra(airy, width);
         let entries = u16::try_from(self.entries.len()).unwrap_or(u16::MAX).max(1);
         usize::from(entries.saturating_add(filter_rows + gap + notes))
     }
@@ -88,7 +92,7 @@ impl FileTree {
 
     /// The parts of a box or sidebar that fills `area`.
     fn parts(&self, area: Rect, airy: bool) -> Layout {
-        let (filter_rows, gap, notes) = self.extra(airy);
+        let (filter_rows, gap, notes) = self.extra(airy, area.width);
         let block = Self::block(airy);
         let inner = block.content(area);
         let note_rows = notes.min(inner.height);

@@ -133,3 +133,16 @@ fn a_drag_whose_release_was_lost_ends_with_the_next_event() {
     tree.sidebar_mouse(mouse(MouseKind::Drag(MouseButton::Left), 60, 4));
     assert_eq!(tree.sidebar_width(), Some(35));
 }
+
+#[test]
+fn the_name_to_trash_is_written_in_full() {
+    let name = "a_name_that_is_a_good_deal_longer_than_the_sidebar.rs";
+    let (_dir, mut tree) = sidebar(&[name]);
+    tree.handle_command(&ruvi_modal::CommandId::new("file_tree.delete"));
+    let shown: String = text(&tree)
+        .iter()
+        .map(|line| line.chars().take(35).collect::<String>())
+        .map(|line| line.trim_matches(['\u{258e}', ' ']).to_owned())
+        .collect();
+    assert!(shown.contains(name), "{shown}");
+}

@@ -22,6 +22,7 @@ use ruvi_modal::keymap_spec::DefaultBinding;
 use ruvi_modal::{Action, CommandId, KeyCode, KeyPress, KeyResolution, KeyScope, KeymapRegistry};
 /// Re-exported: the statusline uses the same file icons.
 pub use ruvi_tui::ui::file_icon;
+use ruvi_tui::ui::responsive::wrap_text;
 use ruvi_tui::ui::{
     CellGrid, CellModifiers, Color, MouseButton, MouseEvent, MouseKind, sanitize_text,
 };
@@ -1324,14 +1325,23 @@ impl FileTree {
         format!("{found}{more} of {total}{listing}")
     }
 
-    /// Rows under the entries: a prompt or a message, and its error.
-    fn note_rows(&self) -> u16 {
-        match &self.prompt {
+    /// Rows under the entries, `width` columns wide: a prompt or a message,
+    /// and its error.
+    fn note_rows(&self, width: u16) -> u16 {
+        let rows = match &self.prompt {
             Some(PromptState::Filter { .. }) => 0,
             Some(_) if self.prompt_error().is_some() => 2,
+            Some(PromptState::DeleteConfirm { .. }) => self.note_lines(width).len(),
             Some(_) => 1,
-            None => u16::from(self.status_message.is_some()),
-        }
+            None if self.status_message.is_some() => self.note_lines(width).len(),
+            None => 0,
+        };
+        u16::try_from(rows).unwrap_or(u16::MAX)
+    }
+
+    /// The message, wrapped: a name about to be trashed is never cut off.
+    fn note_lines(&self, width: u16) -> Vec<String> {
+        wrap_text(&sanitize_text(&self.note_text()), usize::from(width.max(1)))
     }
 
     fn note_text(&self) -> String {
