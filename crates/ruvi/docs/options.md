@@ -81,6 +81,7 @@ Every key, with its type, default and use. Keys in a `[table]` are written `tabl
 
 ## Tables
 
+- `packages.details` — Bool, `true`. `:packages` opens with the details of the selected row (`<Tab>` hides and shows them)
 - `treesitter.ensure_installed` — Array of strings, `["rust"]`. Grammars installed when missing
 - `treesitter.disabled` — Array of strings, `[]`. Installed grammars to turn off
 - `servers.ensure_installed` — Array of strings, `["rust_analyzer", "taplo"]`. Servers installed when missing, unless already in `$PATH`
