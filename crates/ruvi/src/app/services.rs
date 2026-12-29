@@ -1,9 +1,8 @@
 //! Services that start after the first frame (LSP, external plugins,
 //! package sync, ...) and the ticks the event loop gives them.
 
-use crate::app::buffers::git_signs_worker;
+use crate::app::buffers::{git_signs_worker, redraw_wake};
 use crate::*;
-
 pub(crate) fn grammar_registry(paths: &XdgPaths, config: &RuviConfig) -> Arc<GrammarRegistry> {
     Arc::new(
         GrammarRegistry::new(Some(paths.grammars_dir()))
@@ -123,6 +122,10 @@ pub(crate) fn externals_tick(
         .plugins
         .get_mut::<crate::features::picker::Picker>()
         .is_some_and(|picker| picker.tick(editor, Instant::now()));
+    redraw |= services
+        .plugins
+        .get_mut::<FileTree>()
+        .is_some_and(FileTree::poll);
     // Files changed in the background, by a rename or a plugin.
     redraw |= editor.show_hidden_changes();
     // The next letter of the preview tab's word, when it is due.
@@ -306,28 +309,19 @@ pub(crate) fn init_post_frame1_services(
             &config.plugin_host,
         )));
     }
-    if config.file_tree {
-        plugins.register(file_tree::plugin_spec(
-            project_root.clone(),
-            tree_float_id,
-            config.have_nerd_font,
-        ));
-    }
+    app::tree::register(&mut plugins, config, &project_root, tree_float_id, &wake_tx);
     if !config.external_terminal.is_empty() {
         plugins.register(features::external_term::plugin_spec(
             config.external_terminal.clone(),
         ));
     }
     {
-        let picker_wake = wake_tx.clone();
         plugins.register(features::picker::plugin_spec(
             project_root.clone(),
             config.have_nerd_font,
             config.picker_layout,
             features::picker::Hooks {
-                wake: Arc::new(move || {
-                    let _ = picker_wake.try_send(AppEvent::Redraw);
-                }),
+                wake: redraw_wake(wake_tx.clone()),
             },
         ));
     }

@@ -39,7 +39,13 @@ fn file_tree_and_picker_follow_the_active_tab_root() {
         fs::write(root.join(file), "").unwrap();
     }
     let mut host = PluginHost::new();
-    host.register(file_tree::plugin_spec(project.clone(), FloatId(1), false));
+    host.register(file_tree::plugin_spec(
+        project.clone(),
+        FloatId(1),
+        false,
+        std::sync::Arc::new(|| {}),
+        std::sync::Arc::new(|_: &std::path::Path, _| Vec::new()),
+    ));
     host.register(picker::plugin_spec(
         project.clone(),
         false,
