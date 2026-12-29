@@ -75,7 +75,7 @@ pub(crate) fn run_answer(
     modal: &mut ModalEngine,
     config: &RuviConfig,
     grid: &mut CellGrid,
-    frontend: &mut CrosstermFrontend,
+    frontend: &mut TerminalFrontend,
     services: &mut RuntimeServices,
 ) -> Result<Option<i32>, UiError> {
     // An answer already given (by a key of the open tabs) is not asked for.

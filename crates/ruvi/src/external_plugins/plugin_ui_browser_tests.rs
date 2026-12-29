@@ -44,7 +44,7 @@ fn ask_for_a_page_with(
     assert!(
         services
             .dialog
-            .try_present_confirm(&mut rig.editor, confirms)
+            .try_present_confirm(&mut rig.editor, confirms, None)
     );
     for input in inputs {
         draw_for_test(&mut rig.editor);

@@ -205,7 +205,7 @@ pub(super) fn drop_incomplete(theme: &mut UiTheme, name: &str) -> Option<String>
         return None;
     }
     let line = format!("theme {name}: {}", parts.join("; "));
-    tracing::warn!("{line}");
+    log::warn!("{line}");
     Some(line)
 }
 

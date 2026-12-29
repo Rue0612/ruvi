@@ -65,7 +65,7 @@ use ruvi_modal::{
     Action, DispatchOutcome, KeyCode as ModalKeyCode, KeyHints, KeyModifiers as ModalKeyModifiers,
     KeyPress, ModalEngine, Mode, ScopeContext,
 };
-use ruvi_tui::tui::{CrosstermFrontend, poll_crossterm_event, send_sigtstp};
+use ruvi_tui::tui::{TerminalFrontend, send_sigtstp};
 use ruvi_tui::ui::{
     CellGrid, Frontend, InputEvent, KeyCode as UiKeyCode, KeyEvent as UiKeyEvent, KeyEventKind,
     KeyModifiers as UiKeyModifiers, MouseButton, MouseEvent, MouseKind, UiError, UiTheme,
@@ -88,7 +88,7 @@ use crate::app::render::render_frame_with_tree;
 use crate::app::services::{background_event, grammar_registry, init_post_frame1_services};
 use crate::cli::ParsedCli;
 use crate::clipboard::OsClipboard;
-use crate::config::{RuviConfig, TrustedRoots, XdgPaths, init_tracing};
+use crate::config::{RuviConfig, TrustedRoots, XdgPaths, init_logging};
 use crate::external_plugins::views::{self as plugin_views, PluginViews};
 use crate::features::{FileTree, WhichKey, file_tree, which_key};
 use crate::plugin::{EventKind, HostRequest, PluginEvent, PluginHost};
@@ -96,6 +96,8 @@ use crate::theme::{builtin_theme_or_default, load_theme_or_default};
 
 const IDLE_POLL_TIMEOUT: Duration = Duration::from_secs(3600);
 const MAX_BURST_EVENTS: usize = 256;
+/// Columns and rows for a terminal that doesn't tell its size, such as a serial line.
+const FALLBACK_TERM_SIZE: (u16, u16) = (80, 24);
 const MOUSE_SCROLL_LINES: usize = 3;
 /// Rounds of plugin events caused by other plugin events before giving up.
 const MAX_PLUGIN_EVENT_ROUNDS: usize = 8;
@@ -294,7 +296,7 @@ struct RuntimeServices {
 fn run(parsed_cli: &ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiError> {
     let (xdg_paths, mut config, ui_theme, trusted_roots, config_error) =
         if let Ok(paths) = XdgPaths::resolve() {
-            let _ = init_tracing(&paths);
+            let _ = init_logging(&paths);
             let (cfg, theme, error) = RuviConfig::load_with_theme(&paths);
             let trust = TrustedRoots::load_or_default(&paths);
             (Some(paths), cfg, theme, trust, error)
@@ -339,8 +341,8 @@ fn run(parsed_cli: &ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiEr
 
     modal.set_status_message(startup_error.or_else(|| editor.active_buffer().guard_warning()));
 
-    let mut frontend = CrosstermFrontend::new()?;
-    let (term_cols, term_rows) = frontend.size()?;
+    let mut frontend = TerminalFrontend::new()?;
+    let (term_cols, term_rows) = frontend.size().unwrap_or(FALLBACK_TERM_SIZE);
     let mut grid = CellGrid::new(term_cols, term_rows);
 
     // Render Frame 1 immediately before touching arboard, persistence, watcher, or file tree.
@@ -418,6 +420,7 @@ fn run(parsed_cli: &ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiEr
         )?;
     }
 
+    let input = frontend.input_reader();
     let tty_tx = event_tx;
     let tty_stop_flag = Arc::clone(&tty_stop);
     let _tty_handle = std::thread::Builder::new()
@@ -431,7 +434,7 @@ fn run(parsed_cli: &ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiEr
                     if tty_stop_flag.load(Ordering::Relaxed) {
                         return;
                     }
-                    match poll_crossterm_event(IDLE_POLL_TIMEOUT) {
+                    match input.poll(IDLE_POLL_TIMEOUT) {
                         Ok(Some(ev)) => {
                             let app_ev = input_to_app_event(ev);
                             if tty_tx.try_send(app_ev.clone()).is_err()
@@ -473,7 +476,7 @@ fn event_loop(
     modal: &mut ModalEngine,
     config: &mut RuviConfig,
     grid: &mut CellGrid,
-    frontend: &mut CrosstermFrontend,
+    frontend: &mut TerminalFrontend,
     services: &mut RuntimeServices,
     event_rx: &mpsc::Receiver<AppEvent>,
     permit_tx: &mpsc::SyncSender<()>,
@@ -587,12 +590,6 @@ fn event_loop(
                                 needs_redraw |= prompt != PromptOutcome::NoPrompt;
                                 if prompt == PromptOutcome::Took {
                                     // The prompt under a long message took the key.
-                                } else if let Some(redraw) = services
-                                    .lsp
-                                    .as_mut()
-                                    .and_then(|lsp| lsp.menu_key(editor, kp))
-                                {
-                                    needs_redraw |= redraw;
                                 } else if asked {
                                     // The dialog blocks the editor: it takes every key.
                                     if let Some(input) = answer {
@@ -601,6 +598,12 @@ fn event_loop(
                                             input, editor, modal, config, services, fe,
                                         );
                                     }
+                                } else if let Some(redraw) = services
+                                    .lsp
+                                    .as_mut()
+                                    .and_then(|lsp| lsp.menu_key(editor, kp))
+                                {
+                                    needs_redraw |= redraw;
                                 } else if let Some(redraw) =
                                     app::plugin_ui::key(kp, editor, modal, services)
                                 {

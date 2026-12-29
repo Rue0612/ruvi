@@ -3,7 +3,7 @@
 //! test target includes this file with `#[path]`.
 //!
 //! A need counts as missing only when the system answers "permission denied"
-//! to a probe that runs no Ruvi code. Any other answer lets the test run, so a
+//! to a probe that runs no Ruvi code, or states the limit itself. Any other answer lets the test run, so a
 //! real failure is never read as "cannot run here". CI must run every test, so
 //! there a missing need fails instead.
 
@@ -35,8 +35,13 @@ pub enum Need {
     RunFromTemp,
     /// Read what `/proc` says about another process.
     OtherProcesses,
-    /// Read the list of mounted file systems, as the trash does.
-    MountList,
+    /// Write to `/dev/shm`, which Linux keeps apart from the disks.
+    OtherDisk,
+    /// Make a file of any size. Over the limit, the system ends the program.
+    LargeFiles,
+    /// See which files belong to root. In a sandbox without root, they seem to
+    /// belong to nobody, and Ruvi rightly trusts none of them.
+    RootOwner,
 }
 
 impl Need {
@@ -48,7 +53,9 @@ impl Need {
             Need::LocalTcp => "TCP on localhost",
             Need::RunFromTemp => "running programs from the temporary folder",
             Need::OtherProcesses => "reading other processes in /proc",
-            Need::MountList => "the list of mounts",
+            Need::OtherDisk => "a second file system",
+            Need::LargeFiles => "large files",
+            Need::RootOwner => "files that belong to root",
         }
     }
 
@@ -64,7 +71,9 @@ impl Need {
             Need::LocalTcp => std::net::TcpListener::bind("127.0.0.1:0").map(drop),
             Need::RunFromTemp => run_from_temp(),
             Need::OtherProcesses => File::open("/proc/1/comm").map(drop),
-            Need::MountList => File::open("/proc/mounts").map(drop),
+            Need::OtherDisk => other_disk(),
+            Need::LargeFiles => large_files(),
+            Need::RootOwner => root_owner(),
         }
     }
 }
@@ -105,6 +114,60 @@ pub fn available(needs: &[Need]) -> bool {
 
 fn refused(need: Need) -> bool {
     matches!(need.probe(), Err(e) if e.kind() == ErrorKind::PermissionDenied)
+}
+
+/// Reads the limit instead of trying it: going over it ends the test program.
+#[cfg(target_os = "linux")]
+fn large_files() -> io::Result<()> {
+    let limits = std::fs::read_to_string("/proc/self/limits")?;
+    let limit = limits
+        .lines()
+        .find_map(|line| line.strip_prefix("Max file size"));
+    match limit.and_then(|line| line.split_whitespace().next()) {
+        None | Some("unlimited") => Ok(()),
+        Some(_) => Err(ErrorKind::PermissionDenied.into()),
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+#[allow(
+    clippy::unnecessary_wraps,
+    clippy::allow_attributes,
+    reason = "the same signature as on Linux"
+)]
+fn large_files() -> io::Result<()> {
+    Ok(())
+}
+
+#[cfg(unix)]
+fn root_owner() -> io::Result<()> {
+    use std::os::unix::fs::MetadataExt as _;
+    match std::fs::metadata("/usr")?.uid() {
+        0 => Ok(()),
+        _ => Err(ErrorKind::PermissionDenied.into()),
+    }
+}
+
+#[cfg(not(unix))]
+fn root_owner() -> io::Result<()> {
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn other_disk() -> io::Result<()> {
+    let path = std::path::Path::new("/dev/shm").join(probe_name("disk"));
+    File::create_new(&path)?;
+    std::fs::remove_file(&path)
+}
+
+#[cfg(not(target_os = "linux"))]
+#[allow(
+    clippy::unnecessary_wraps,
+    clippy::allow_attributes,
+    reason = "the same signature as on Linux"
+)]
+fn other_disk() -> io::Result<()> {
+    Ok(())
 }
 
 /// Binds a socket with a short name in the current folder: a path in the

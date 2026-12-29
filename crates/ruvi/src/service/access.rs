@@ -22,11 +22,14 @@ use crate::external_plugins::confirm::sanitize_line;
 use crate::external_plugins::own_files;
 use crate::services_process::socket_folders;
 
-/// An installed service and what it may do in one project.
+/// An installed service and what it may do in one project. Elsewhere than on
+/// Linux nothing starts it, so only its access counts.
 #[derive(Clone, Debug)]
 pub(crate) struct Found {
+    #[cfg(target_os = "linux")]
     pub service: Service,
     pub access: ServiceAccess,
+    #[cfg(target_os = "linux")]
     parts: Parts,
 }
 
@@ -151,7 +154,9 @@ impl Services {
         let access = parts.request(&service, ServiceAccess::resolve);
         Ok(Found {
             access: access.map_err(|err| err.to_string())?,
+            #[cfg(target_os = "linux")]
             service,
+            #[cfg(target_os = "linux")]
             parts,
         })
     }

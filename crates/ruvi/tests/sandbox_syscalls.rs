@@ -24,6 +24,8 @@ use ruvi_core::plugin_api::Capability;
 use ruvi_core::sandbox::{OwnFiles, PluginSandbox, SandboxLauncher, find_program};
 use sandbox_support::{World, launchers};
 
+/// `libc` does not name it yet.
+const OPEN_TREE_ATTR: libc::c_long = 467;
 const PYTHON: &str = "python3";
 /// `call(name, number, args...)` prints the error of a raw system call.
 /// Arguments are harmless ones that an open system call answers with success
@@ -162,6 +164,7 @@ fn namespaces_and_mounts_are_refused() {
         ("fsmount", libc::SYS_fsmount, "-1, 0, 0"),
         ("fspick", libc::SYS_fspick, "-1, 0, 0"),
         ("mount_setattr", libc::SYS_mount_setattr, "-1, 0, 0, 0, 0"),
+        ("open_tree_attr", OPEN_TREE_ATTR, "-1, 0, 0, 0, 0"),
     ];
     expect_all(&calls(&list), "EPERM", list.len());
 }

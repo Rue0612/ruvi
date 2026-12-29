@@ -1,14 +1,20 @@
 //! Files that the terminal, or whatever started it, left open in Ruvi.
 //!
 //! Every program inherits them from the one that starts it, bubblewrap's
-//! included, and a sandbox doesn't take away what is already open. Ruvi can't
-//! close files it doesn't know without `unsafe`, so nothing starts with them.
+//! included, and a sandbox doesn't take away what is already open. So
+//! `ruvi --services` closes them before it does anything else, and nothing
+//! starts with one that is still open.
 
+use std::io::ErrorKind;
 use std::os::fd::RawFd;
 use std::path::Path;
 
-const OPEN_FILES: &str = "/proc/self/fd";
-const OPEN_FILES_INFO: &str = "/proc/self/fdinfo";
+/// What the system says about this process.
+const PROCESS: &str = "/proc/self";
+/// A link for each open file.
+const FILES: &str = "fd";
+/// How each file is open.
+const FILES_INFO: &str = "fdinfo";
 /// The field with a file's flags, in octal.
 const FLAGS_FIELD: &str = "flags:";
 /// Flag of a file that the next program doesn't get.
@@ -30,29 +36,66 @@ pub(crate) fn refuse_open_files() -> Result<(), String> {
     }
 }
 
+/// Closes the files that a program started from here would get besides its
+/// standard ones, whatever they are. Only for the first moment of a process
+/// that expects no such file: later the numbers are of files in use.
+///
+/// # Errors
+/// Which file is still open.
+pub(crate) fn close_open_files() -> Result<(), String> {
+    for number in open_files()? {
+        if is_inherited(Path::new(PROCESS), number)? {
+            // Whether it worked is asked of the system right after.
+            let _ = nix::unistd::close(number);
+        }
+    }
+    refuse_open_files()
+}
+
 /// The first file that a started program would inherit.
 fn first_open_file() -> Result<Option<(RawFd, String)>, String> {
-    let fail = |err: std::io::Error| format!("cannot tell which files are open: {err}");
-    let mut numbers = Vec::new();
-    for entry in std::fs::read_dir(OPEN_FILES).map_err(fail)? {
-        let name = entry.map_err(fail)?.file_name();
-        let number = name.to_str().and_then(|name| name.parse::<RawFd>().ok());
-        numbers.push(number.ok_or("cannot tell which files are open")?);
-    }
-    numbers.sort_unstable();
-    for number in numbers.into_iter().filter(|number| *number > LAST_STANDARD) {
-        // The one that listed the folder is closed by now.
-        let Ok(name) = std::fs::read_link(Path::new(OPEN_FILES).join(number.to_string())) else {
-            continue;
-        };
-        let info = Path::new(OPEN_FILES_INFO).join(number.to_string());
-        let info = std::fs::read_to_string(info).map_err(fail)?;
-        if !closes_on_exec(&info).ok_or("cannot tell which files are open")? {
+    for number in open_files()? {
+        if is_inherited(Path::new(PROCESS), number)? {
+            let link = Path::new(PROCESS).join(FILES).join(number.to_string());
+            let name = std::fs::read_link(link).unwrap_or_default();
             let name = crate::external_plugins::confirm::sanitize_line(&name.to_string_lossy());
             return Ok(Some((number, name)));
         }
     }
     Ok(None)
+}
+
+/// The numbers of the files that are open besides the standard ones, and of
+/// the one that listed them, which is closed by now.
+fn open_files() -> Result<Vec<RawFd>, String> {
+    let mut numbers = Vec::new();
+    for entry in std::fs::read_dir(Path::new(PROCESS).join(FILES)).map_err(|err| fail(&err))? {
+        let name = entry.map_err(|err| fail(&err))?.file_name();
+        let number = name.to_str().and_then(|name| name.parse::<RawFd>().ok());
+        numbers.push(number.ok_or("cannot tell which files are open")?);
+    }
+    numbers.retain(|number| *number > LAST_STANDARD);
+    numbers.sort_unstable();
+    Ok(numbers)
+}
+
+/// Whether the next program gets the file `number` of `process`.
+fn is_inherited(process: &Path, number: RawFd) -> Result<bool, String> {
+    let number = number.to_string();
+    match std::fs::read_to_string(process.join(FILES_INFO).join(&number)) {
+        Ok(info) => closes_on_exec(&info)
+            .map(|closes| !closes)
+            .ok_or_else(|| "cannot tell which files are open".to_owned()),
+        // Only a file that is gone too was closed by now.
+        Err(err) => match process.join(FILES).join(&number).symlink_metadata() {
+            Err(gone) if gone.kind() == ErrorKind::NotFound => Ok(false),
+            _ => Err(fail(&err)),
+        },
+    }
+}
+
+fn fail(err: &std::io::Error) -> String {
+    format!("cannot tell which files are open: {err}")
 }
 
 /// Whether the file with this `info` stays out of the next program.
@@ -78,5 +121,17 @@ mod tests {
         // Not knowing must not look like a yes.
         assert_eq!(closes_on_exec("pos:\t0\n"), None);
         assert_eq!(closes_on_exec("flags:\tx\n"), None);
+    }
+
+    /// Why: a system that hides how files are open must not make them look
+    /// closed, or a service would get them.
+    #[test]
+    fn a_file_that_the_system_hides_is_not_taken_for_closed() {
+        let process = tempfile::tempdir().unwrap();
+        std::fs::create_dir(process.path().join(FILES)).unwrap();
+        assert_eq!(is_inherited(process.path(), 7), Ok(false));
+
+        std::os::unix::fs::symlink("/gone", process.path().join(FILES).join("7")).unwrap();
+        assert!(is_inherited(process.path(), 7).is_err());
     }
 }

@@ -1,19 +1,15 @@
-//! Crossterm terminal frontend, DEC 2026 single-buffer serializer, panic hook, and `SIGTSTP`.
+//! Terminal frontend on `termina`, DEC 2026 single-buffer serializer, panic hook, and `SIGTSTP`.
 
 use std::io::Write;
-use std::sync::Once;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use crossterm::event::{
-    self, DisableBracketedPaste, DisableFocusChange, DisableMouseCapture, EnableBracketedPaste,
-    EnableFocusChange, EnableMouseCapture, Event as CtEvent, KeyCode as CtKeyCode,
-    KeyEventKind as CtKeyEventKind, KeyModifiers as CtKeyModifiers, KeyboardEnhancementFlags,
-    MouseButton as CtMouseButton, MouseEventKind as CtMouseEventKind, PopKeyboardEnhancementFlags,
-    PushKeyboardEnhancementFlags,
+use termina::event::{
+    Event as TermEvent, KeyCode as TermKeyCode, KeyEventKind as TermKeyEventKind,
+    Modifiers as TermModifiers, MouseButton as TermMouseButton,
+    MouseEventKind as TermMouseEventKind,
 };
-use crossterm::queue;
-use crossterm::terminal::{self, EnterAlternateScreen, LeaveAlternateScreen};
+use termina::{EventReader, PlatformTerminal, Terminal};
 use unicode_width::UnicodeWidthStr;
 
 use crate::ui::frontend::{
@@ -22,22 +18,34 @@ use crate::ui::frontend::{
 };
 use crate::ui::grid::{Cell, CellGrid, CellModifiers, Color, CursorShape};
 
-static PANIC_HOOK_ONCE: Once = Once::new();
 static TERMINAL_ARMED: AtomicBool = AtomicBool::new(false);
 
-/// Converts a `crossterm::event::Event` into a terminal-agnostic [`InputEvent`].
+/// Alternate screen, bracketed paste, focus events, mouse (clicks, drags, moves, with SGR
+/// coordinates) and the Kitty keyboard flags for unambiguous escape codes, event types and
+/// alternate keys (1 + 2 + 4). Sent without asking first whether the terminal knows them.
+const ENTER_MODES: &[u8] = b"\x1b[?1049h\x1b[?2004h\x1b[?1004h\
+\x1b[?1000h\x1b[?1002h\x1b[?1003h\x1b[?1015h\x1b[?1006h\x1b[>7u";
+
+/// Ends a synchronized update left open, resets attributes and the cursor, then undoes
+/// [`ENTER_MODES`] in reverse.
+const LEAVE_MODES: &[u8] = b"\x1b[?2026l\x1b[0m\x1b[0 q\x1b[?25h\
+\x1b[<1u\x1b[?1006l\x1b[?1015l\x1b[?1003l\x1b[?1002l\x1b[?1000l\
+\x1b[?1004l\x1b[?2004l\x1b[?1049l";
+
+/// Converts a `termina` event into a terminal-agnostic [`InputEvent`].
 ///
-/// Standalone modifier-only or media key events return `None`.
+/// Standalone modifier or media keys return `None`, and so do the terminal's replies to
+/// queries: they must never count as typed text.
 #[must_use]
-pub fn map_crossterm_event(ev: CtEvent) -> Option<InputEvent> {
+pub fn map_terminal_event(ev: TermEvent) -> Option<InputEvent> {
     match ev {
-        CtEvent::Key(ke) => {
+        TermEvent::Key(ke) => {
             let code = map_key_code(ke.code)?;
             let modifiers = map_modifiers(ke.modifiers);
             let kind = match ke.kind {
-                CtKeyEventKind::Press => KeyEventKind::Press,
-                CtKeyEventKind::Repeat => KeyEventKind::Repeat,
-                CtKeyEventKind::Release => KeyEventKind::Release,
+                TermKeyEventKind::Press => KeyEventKind::Press,
+                TermKeyEventKind::Repeat => KeyEventKind::Repeat,
+                TermKeyEventKind::Release => KeyEventKind::Release,
             };
             Some(InputEvent::Key(KeyEvent {
                 code,
@@ -45,91 +53,95 @@ pub fn map_crossterm_event(ev: CtEvent) -> Option<InputEvent> {
                 kind,
             }))
         }
-        CtEvent::Paste(text) => Some(InputEvent::Paste(text)),
-        CtEvent::Mouse(me) => Some(InputEvent::Mouse(MouseEvent {
+        TermEvent::Paste(text) => Some(InputEvent::Paste(text)),
+        TermEvent::Mouse(me) => Some(InputEvent::Mouse(MouseEvent {
             kind: map_mouse_kind(me.kind),
             column: me.column,
             row: me.row,
             modifiers: map_modifiers(me.modifiers),
         })),
-        CtEvent::Resize(cols, rows) => Some(InputEvent::Resize { cols, rows }),
-        CtEvent::FocusGained => Some(InputEvent::FocusGained),
-        CtEvent::FocusLost => Some(InputEvent::FocusLost),
+        TermEvent::WindowResized(size) => Some(InputEvent::Resize {
+            cols: size.cols,
+            rows: size.rows,
+        }),
+        TermEvent::FocusIn => Some(InputEvent::FocusGained),
+        TermEvent::FocusOut => Some(InputEvent::FocusLost),
+        TermEvent::Csi(_) | TermEvent::Osc(_) | TermEvent::Dcs(_) => None,
     }
 }
 
-const fn map_key_code(code: CtKeyCode) -> Option<KeyCode> {
+const fn map_key_code(code: TermKeyCode) -> Option<KeyCode> {
     match code {
-        CtKeyCode::Backspace => Some(KeyCode::Backspace),
-        CtKeyCode::Enter => Some(KeyCode::Enter),
-        CtKeyCode::Left => Some(KeyCode::Left),
-        CtKeyCode::Right => Some(KeyCode::Right),
-        CtKeyCode::Up => Some(KeyCode::Up),
-        CtKeyCode::Down => Some(KeyCode::Down),
-        CtKeyCode::Home => Some(KeyCode::Home),
-        CtKeyCode::End => Some(KeyCode::End),
-        CtKeyCode::PageUp => Some(KeyCode::PageUp),
-        CtKeyCode::PageDown => Some(KeyCode::PageDown),
-        CtKeyCode::Tab => Some(KeyCode::Tab),
-        CtKeyCode::BackTab => Some(KeyCode::BackTab),
-        CtKeyCode::Delete => Some(KeyCode::Delete),
-        CtKeyCode::Insert => Some(KeyCode::Insert),
-        CtKeyCode::F(n) => Some(KeyCode::F(n)),
-        CtKeyCode::Char(c) => Some(KeyCode::Char(c)),
-        CtKeyCode::Null => Some(KeyCode::Null),
-        CtKeyCode::Esc => Some(KeyCode::Esc),
-        CtKeyCode::CapsLock => Some(KeyCode::CapsLock),
-        CtKeyCode::ScrollLock => Some(KeyCode::ScrollLock),
-        CtKeyCode::NumLock => Some(KeyCode::NumLock),
-        CtKeyCode::PrintScreen => Some(KeyCode::PrintScreen),
-        CtKeyCode::Pause => Some(KeyCode::Pause),
-        CtKeyCode::Menu => Some(KeyCode::Menu),
-        CtKeyCode::KeypadBegin => Some(KeyCode::KeypadBegin),
-        CtKeyCode::Media(_) | CtKeyCode::Modifier(_) => None,
+        TermKeyCode::Backspace => Some(KeyCode::Backspace),
+        TermKeyCode::Enter => Some(KeyCode::Enter),
+        TermKeyCode::Left => Some(KeyCode::Left),
+        TermKeyCode::Right => Some(KeyCode::Right),
+        TermKeyCode::Up => Some(KeyCode::Up),
+        TermKeyCode::Down => Some(KeyCode::Down),
+        TermKeyCode::Home => Some(KeyCode::Home),
+        TermKeyCode::End => Some(KeyCode::End),
+        TermKeyCode::PageUp => Some(KeyCode::PageUp),
+        TermKeyCode::PageDown => Some(KeyCode::PageDown),
+        TermKeyCode::Tab => Some(KeyCode::Tab),
+        TermKeyCode::BackTab => Some(KeyCode::BackTab),
+        TermKeyCode::Delete => Some(KeyCode::Delete),
+        TermKeyCode::Insert => Some(KeyCode::Insert),
+        TermKeyCode::Function(n) => Some(KeyCode::F(n)),
+        TermKeyCode::Char(c) => Some(KeyCode::Char(c)),
+        TermKeyCode::Null => Some(KeyCode::Null),
+        TermKeyCode::Escape => Some(KeyCode::Esc),
+        TermKeyCode::CapsLock => Some(KeyCode::CapsLock),
+        TermKeyCode::ScrollLock => Some(KeyCode::ScrollLock),
+        TermKeyCode::NumLock => Some(KeyCode::NumLock),
+        TermKeyCode::PrintScreen => Some(KeyCode::PrintScreen),
+        TermKeyCode::Pause => Some(KeyCode::Pause),
+        TermKeyCode::Menu => Some(KeyCode::Menu),
+        TermKeyCode::KeypadBegin => Some(KeyCode::KeypadBegin),
+        TermKeyCode::Media(_) | TermKeyCode::Modifier(_) => None,
     }
 }
 
-const fn map_modifiers(mods: CtKeyModifiers) -> KeyModifiers {
+const fn map_modifiers(mods: TermModifiers) -> KeyModifiers {
     let mut out = KeyModifiers::NONE;
-    if mods.contains(CtKeyModifiers::SHIFT) {
+    if mods.contains(TermModifiers::SHIFT) {
         out = out.union(KeyModifiers::SHIFT);
     }
-    if mods.contains(CtKeyModifiers::CONTROL) {
+    if mods.contains(TermModifiers::CONTROL) {
         out = out.union(KeyModifiers::CONTROL);
     }
-    if mods.contains(CtKeyModifiers::ALT) {
+    if mods.contains(TermModifiers::ALT) {
         out = out.union(KeyModifiers::ALT);
     }
-    if mods.contains(CtKeyModifiers::SUPER) {
+    if mods.contains(TermModifiers::SUPER) {
         out = out.union(KeyModifiers::SUPER);
     }
-    if mods.contains(CtKeyModifiers::HYPER) {
+    if mods.contains(TermModifiers::HYPER) {
         out = out.union(KeyModifiers::HYPER);
     }
-    if mods.contains(CtKeyModifiers::META) {
+    if mods.contains(TermModifiers::META) {
         out = out.union(KeyModifiers::META);
     }
     out
 }
 
-const fn map_mouse_button(btn: CtMouseButton) -> MouseButton {
+const fn map_mouse_button(btn: TermMouseButton) -> MouseButton {
     match btn {
-        CtMouseButton::Left => MouseButton::Left,
-        CtMouseButton::Right => MouseButton::Right,
-        CtMouseButton::Middle => MouseButton::Middle,
+        TermMouseButton::Left => MouseButton::Left,
+        TermMouseButton::Right => MouseButton::Right,
+        TermMouseButton::Middle => MouseButton::Middle,
     }
 }
 
-const fn map_mouse_kind(kind: CtMouseEventKind) -> MouseKind {
+const fn map_mouse_kind(kind: TermMouseEventKind) -> MouseKind {
     match kind {
-        CtMouseEventKind::Down(b) => MouseKind::Down(map_mouse_button(b)),
-        CtMouseEventKind::Up(b) => MouseKind::Up(map_mouse_button(b)),
-        CtMouseEventKind::Drag(b) => MouseKind::Drag(map_mouse_button(b)),
-        CtMouseEventKind::Moved => MouseKind::Moved,
-        CtMouseEventKind::ScrollDown => MouseKind::ScrollDown,
-        CtMouseEventKind::ScrollUp => MouseKind::ScrollUp,
-        CtMouseEventKind::ScrollLeft => MouseKind::ScrollLeft,
-        CtMouseEventKind::ScrollRight => MouseKind::ScrollRight,
+        TermMouseEventKind::Down(b) => MouseKind::Down(map_mouse_button(b)),
+        TermMouseEventKind::Up(b) => MouseKind::Up(map_mouse_button(b)),
+        TermMouseEventKind::Drag(b) => MouseKind::Drag(map_mouse_button(b)),
+        TermMouseEventKind::Moved => MouseKind::Moved,
+        TermMouseEventKind::ScrollDown => MouseKind::ScrollDown,
+        TermMouseEventKind::ScrollUp => MouseKind::ScrollUp,
+        TermMouseEventKind::ScrollLeft => MouseKind::ScrollLeft,
+        TermMouseEventKind::ScrollRight => MouseKind::ScrollRight,
     }
 }
 
@@ -486,86 +498,51 @@ fn push_u16(buf: &mut Vec<u8>, mut n: u16) {
     }
 }
 
-enum TtyWriter {
-    #[cfg(unix)]
-    DevTty(std::fs::File),
-    #[cfg_attr(unix, expect(dead_code, reason = "used on non-Unix targets"))]
-    Stdout(std::io::Stdout),
-}
+/// Reads input events. A clone may wait in another thread while the frontend draws.
+#[derive(Clone, Debug)]
+pub struct InputReader(EventReader);
 
-impl TtyWriter {
-    fn open() -> Result<Self, UiError> {
-        #[cfg(unix)]
-        {
-            let tty = std::fs::OpenOptions::new()
-                .write(true)
-                .open("/dev/tty")
-                .map_err(|e| {
-                    UiError::TerminalUnavailable(format!("failed to open /dev/tty: {e}"))
-                })?;
-            Ok(Self::DevTty(tty))
-        }
-        #[cfg(not(unix))]
-        {
-            Ok(Self::Stdout(std::io::stdout()))
-        }
-    }
-
-    fn open_best_effort() -> Result<Self, UiError> {
-        #[cfg(unix)]
-        {
-            let tty = std::fs::OpenOptions::new().write(true).open("/dev/tty")?;
-            Ok(Self::DevTty(tty))
-        }
-        #[cfg(not(unix))]
-        {
-            Ok(Self::Stdout(std::io::stdout()))
-        }
+impl InputReader {
+    /// Waits up to `timeout` for the next mapped [`InputEvent`], if any.
+    ///
+    /// Fails when the terminal is gone.
+    pub fn poll(&self, timeout: Duration) -> Result<Option<InputEvent>, UiError> {
+        poll_event_with(
+            timeout,
+            |remaining| self.0.poll(Some(remaining), |_| true),
+            || self.0.read(|_| true),
+        )
     }
 }
 
-impl Write for TtyWriter {
-    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        match self {
-            #[cfg(unix)]
-            Self::DevTty(f) => f.write(buf),
-            Self::Stdout(s) => s.write(buf),
-        }
-    }
-
-    fn flush(&mut self) -> std::io::Result<()> {
-        match self {
-            #[cfg(unix)]
-            Self::DevTty(f) => f.flush(),
-            Self::Stdout(s) => s.flush(),
-        }
-    }
-}
-
-/// Interactive terminal [`Frontend`] backed by `crossterm` (`use-dev-tty`) and `/dev/tty` on Unix
-/// (falling back to `stdout` on non-Unix targets).
+/// Interactive terminal [`Frontend`] on `termina`: the standard streams, or the controlling
+/// terminal in place of one that is redirected.
 ///
-/// Arms raw mode, alternate screen, Kitty keyboard enhancement (fire-and-forget without
-/// blocking capability probes), bracketed paste, focus events, and mouse capture, and
-/// cleanly restores all terminal state on [`Drop`], `suspend_prepare`, and panics.
-pub struct CrosstermFrontend {
-    tty: TtyWriter,
+/// Arms raw mode and `ENTER_MODES`, and restores the terminal on [`Drop`],
+/// `suspend_prepare`, and panics.
+pub struct TerminalFrontend {
+    terminal: PlatformTerminal,
     serializer: FrameSerializer,
     armed: bool,
 }
 
-impl CrosstermFrontend {
-    /// Opens `/dev/tty` (or `stdout` on non-Unix platforms), installs the terminal-restoring
-    /// panic hook, and arms TUI modes.
+impl TerminalFrontend {
+    /// Opens the terminal, installs the terminal-restoring panic hook, and arms TUI modes.
     ///
     /// Does **not** perform blocking terminal capability probes before Frame 1.
     pub fn new() -> Result<Self, UiError> {
-        let tty = TtyWriter::open()?;
-
-        install_panic_hook();
+        let mut terminal = PlatformTerminal::new().map_err(|err| {
+            UiError::TerminalUnavailable(format!("failed to open the terminal: {err}"))
+        })?;
+        // `termina` restores the line settings itself after this.
+        terminal.set_panic_hook(|out| {
+            if TERMINAL_ARMED.swap(false, Ordering::SeqCst) {
+                let _ = out.write_all(LEAVE_MODES).and_then(|()| out.flush());
+            }
+        });
 
         let mut frontend = Self {
-            tty,
+            terminal,
             serializer: FrameSerializer::with_no_color(no_color_enabled()),
             armed: false,
         };
@@ -573,28 +550,18 @@ impl CrosstermFrontend {
         Ok(frontend)
     }
 
+    /// Returns a reader of this terminal's input for another thread.
+    #[must_use]
+    pub fn input_reader(&self) -> InputReader {
+        InputReader(self.terminal.event_reader())
+    }
+
     fn arm_terminal(&mut self) -> Result<(), UiError> {
-        terminal::enable_raw_mode()?;
+        self.terminal.enter_raw_mode()?;
         self.armed = true;
         TERMINAL_ARMED.store(true, Ordering::SeqCst);
 
-        let mut init_buf = Vec::with_capacity(256);
-        // Fire-and-forget Kitty enhancement flags (never probe supports_keyboard_enhancement)
-        if let Err(err) = queue!(
-            init_buf,
-            EnterAlternateScreen,
-            EnableBracketedPaste,
-            EnableFocusChange,
-            EnableMouseCapture,
-            PushKeyboardEnhancementFlags(
-                KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES
-                    | KeyboardEnhancementFlags::REPORT_EVENT_TYPES
-                    | KeyboardEnhancementFlags::REPORT_ALTERNATE_KEYS
-            )
-        )
-        .and_then(|()| self.tty.write_all(&init_buf))
-        .and_then(|()| self.tty.flush())
-        {
+        if let Err(err) = self.write_now(ENTER_MODES) {
             let _ = self.disarm_terminal();
             return Err(err.into());
         }
@@ -607,29 +574,39 @@ impl CrosstermFrontend {
         }
         self.armed = false;
         TERMINAL_ARMED.store(false, Ordering::SeqCst);
-        restore_terminal_with_writer(&mut self.tty)
+        let written = self.write_now(LEAVE_MODES);
+        let cooked = self.terminal.enter_cooked_mode();
+        written?;
+        cooked?;
+        Ok(())
+    }
+
+    fn write_now(&mut self, bytes: &[u8]) -> std::io::Result<()> {
+        self.terminal.write_all(bytes)?;
+        self.terminal.flush()
     }
 }
 
-impl Drop for CrosstermFrontend {
+impl Drop for TerminalFrontend {
     fn drop(&mut self) {
         let _ = self.disarm_terminal();
     }
 }
 
-impl Frontend for CrosstermFrontend {
+impl Frontend for TerminalFrontend {
     fn size(&self) -> Result<(u16, u16), UiError> {
-        Ok(terminal::size()?)
+        let size = self.terminal.get_dimensions()?;
+        Ok((size.cols, size.rows))
     }
 
     fn poll_event(&mut self, timeout: Duration) -> Result<Option<InputEvent>, UiError> {
-        poll_crossterm_event(timeout)
+        self.input_reader().poll(timeout)
     }
 
     fn render(&mut self, grid: &CellGrid) -> Result<(), UiError> {
         let payload = self.serializer.serialize(grid);
-        self.tty.write_all(payload)?;
-        self.tty.flush()?;
+        self.terminal.write_all(payload)?;
+        self.terminal.flush()?;
         Ok(())
     }
 
@@ -648,14 +625,9 @@ impl Frontend for CrosstermFrontend {
     }
 
     fn write_osc52(&mut self, text: &str) -> Result<(), UiError> {
-        crate::tui::osc52::write_osc52(&mut self.tty, text)?;
+        crate::tui::osc52::write_osc52(&mut self.terminal, text)?;
         Ok(())
     }
-}
-
-/// Polls `crossterm::event` up to `timeout` and returns the next mapped [`InputEvent`], if any.
-pub fn poll_crossterm_event(timeout: Duration) -> Result<Option<InputEvent>, UiError> {
-    poll_event_with(timeout, event::poll, event::read)
 }
 
 fn poll_event_with<P, R>(
@@ -665,7 +637,7 @@ fn poll_event_with<P, R>(
 ) -> Result<Option<InputEvent>, UiError>
 where
     P: FnMut(Duration) -> std::io::Result<bool>,
-    R: FnMut() -> std::io::Result<CtEvent>,
+    R: FnMut() -> std::io::Result<TermEvent>,
 {
     let deadline = (!timeout.is_zero()).then(|| Instant::now().checked_add(timeout));
     loop {
@@ -678,46 +650,10 @@ where
             return Ok(None);
         }
         let ev = read_fn()?;
-        if let Some(mapped) = map_crossterm_event(ev) {
+        if let Some(mapped) = map_terminal_event(ev) {
             return Ok(Some(mapped));
         }
     }
-}
-
-fn install_panic_hook() {
-    PANIC_HOOK_ONCE.call_once(|| {
-        let prev_hook = std::panic::take_hook();
-        std::panic::set_hook(Box::new(move |info| {
-            if TERMINAL_ARMED.swap(false, Ordering::SeqCst) {
-                let _ = restore_terminal_best_effort();
-            }
-            prev_hook(info);
-        }));
-    });
-}
-
-fn restore_terminal_best_effort() -> Result<(), UiError> {
-    let mut tty = TtyWriter::open_best_effort()?;
-    restore_terminal_with_writer(&mut tty)
-}
-
-fn restore_terminal_with_writer(writer: &mut impl Write) -> Result<(), UiError> {
-    let mut cleanup = Vec::with_capacity(128);
-    // Close any open synchronized update, reset attributes & cursor shape, show cursor
-    cleanup.extend_from_slice(b"\x1b[?2026l\x1b[0m\x1b[0 q\x1b[?25h");
-    let _ = queue!(
-        cleanup,
-        PopKeyboardEnhancementFlags,
-        DisableMouseCapture,
-        DisableFocusChange,
-        DisableBracketedPaste,
-        LeaveAlternateScreen
-    );
-    let write_res = writer.write_all(&cleanup).and_then(|()| writer.flush());
-    let raw_res = terminal::disable_raw_mode();
-    write_res?;
-    raw_res?;
-    Ok(())
 }
 
 #[cfg(test)]

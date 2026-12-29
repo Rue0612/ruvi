@@ -85,7 +85,7 @@ impl ServicesProcess {
     /// open.
     pub fn join(&self) {
         if let Err(err) = self.connect(false) {
-            tracing::warn!(target: "ruvi::plugin", "ruvi {SERVICES_FLAG}: {err}");
+            log::warn!(target: "ruvi::plugin", "ruvi {SERVICES_FLAG}: {err}");
         }
     }
 

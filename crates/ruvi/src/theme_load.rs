@@ -40,7 +40,7 @@ pub fn load_theme_or_default(
     match load_theme_reporting(name, themes_dir, transparent_background) {
         Ok(loaded) => loaded,
         Err(err) => {
-            tracing::warn!(theme = %name, "failed to load theme (falling back to catppuccin-mocha): {err}");
+            log::warn!("failed to load theme `{name}` (falling back to catppuccin-mocha): {err}");
             let warning = if let ThemeError::NotFound(_) = &err {
                 format!("theme `{name}` not found (using catppuccin-mocha)")
             } else {

@@ -2,9 +2,13 @@
 
 use super::super::super::TRAMPOLINE;
 use super::*;
+use crate::needs::{Need, available};
 
 #[test]
 fn nothing_the_service_controls_covers_what_the_trampoline_loads() {
+    if !available(&[Need::RootOwner]) {
+        return;
+    }
     let world = World::new();
     let covers = |dest: &str| {
         world
@@ -48,6 +52,9 @@ fn nothing_the_service_controls_covers_what_the_trampoline_loads() {
 
 #[test]
 fn a_program_of_the_system_can_be_covered_and_a_folder_hidden() {
+    if !available(&[Need::RootOwner]) {
+        return;
+    }
     let world = World::new();
     let plan = world
         .ask(|r| {
@@ -156,6 +163,9 @@ fn parents_are_mounted_before_what_is_in_them() {
 /// controls.
 #[test]
 fn a_cover_is_never_inside_another_nor_behind_a_link_nor_writable() {
+    if !available(&[Need::RootOwner]) {
+        return;
+    }
     let world = World::new();
     let ask = |mounts: Vec<Mount>| world.ask(|r| r.mounts = mounts);
     let outer = world.mount("data/work", "/usr/share");
@@ -207,6 +217,9 @@ fn a_folder_with_a_protected_one_is_not_mounted_where_it_can_be_moved() {
 /// A rule on a folder holds for everything mounted in it.
 #[test]
 fn a_right_over_a_folder_is_needed_for_what_is_mounted_in_it() {
+    if !available(&[Need::RootOwner]) {
+        return;
+    }
     let world = World::new();
     let plan = |list: List, folder: &str, mounts: &[(&str, &str, bool)]| {
         world.ask(|r| {
