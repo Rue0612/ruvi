@@ -67,7 +67,8 @@ pub(super) fn run(
     let stdout = read_in_background(child.stdout.take());
     let stderr = read_in_background(child.stderr.take());
     let deadline = Instant::now() + limits.time;
-    let finished = wait_within(&mut child, dir, limits, deadline).and_then(|status| {
+    let within = || measure(dir, limits).map(drop);
+    let finished = wait_within(&mut child, deadline, within).and_then(|status| {
         Ok(Output {
             status,
             stdout: printed(&stdout, deadline)?,
@@ -81,17 +82,18 @@ pub(super) fn run(
     finished.map_err(|e| format!("{program} stopped: {e}"))
 }
 
-fn wait_within(
+/// How `child` ended. An error of `within`, asked again and again, or the
+/// deadline comes first; the caller then kills it.
+pub(super) fn wait_within(
     child: &mut Child,
-    dir: &Path,
-    limits: &Limits,
     deadline: Instant,
+    within: impl Fn() -> Result<(), String>,
 ) -> Result<std::process::ExitStatus, String> {
     let mut pause = FIRST_PAUSE;
     loop {
         let status = child.try_wait().map_err(|e| e.to_string())?;
         // After the exit too: a small tool can finish between two checks.
-        measure(dir, limits)?;
+        within()?;
         if let Some(status) = status {
             return Ok(status);
         }
@@ -157,7 +159,7 @@ fn unless_gone<T>(result: std::io::Result<T>) -> Result<Option<T>, String> {
 
 /// Reads a pipe to its end on its own thread, so the tool never waits for it.
 /// Past [`MAX_OUTPUT_BYTES`] the pipe closes.
-fn read_in_background(pipe: Option<impl Read + Send + 'static>) -> Receiver<Vec<u8>> {
+pub(super) fn read_in_background(pipe: Option<impl Read + Send + 'static>) -> Receiver<Vec<u8>> {
     let (sender, receiver) = channel();
     std::thread::spawn(move || {
         let mut text = Vec::new();
@@ -169,13 +171,19 @@ fn read_in_background(pipe: Option<impl Read + Send + 'static>) -> Receiver<Vec<
     receiver
 }
 
-fn printed(pipe: &Receiver<Vec<u8>>, deadline: Instant) -> Result<Vec<u8>, String> {
-    let left = deadline.saturating_duration_since(Instant::now());
-    let text = pipe.recv_timeout(left).map_err(|_| too_slow())?;
+/// What [`read_in_background`] read.
+pub(super) fn printed(pipe: &Receiver<Vec<u8>>, deadline: Instant) -> Result<Vec<u8>, String> {
+    let text = receive(pipe, deadline)?;
     if text.len() as u64 > MAX_OUTPUT_BYTES {
         return Err("it printed too much".to_owned());
     }
     Ok(text)
+}
+
+/// What a thread sends, if it does before `deadline`.
+pub(super) fn receive<T>(from: &Receiver<T>, deadline: Instant) -> Result<T, String> {
+    let left = deadline.saturating_duration_since(Instant::now());
+    from.recv_timeout(left).map_err(|_| too_slow())
 }
 
 fn too_slow() -> String {

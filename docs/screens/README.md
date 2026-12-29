@@ -8,6 +8,8 @@ A page doesn't repeat what [`docs/decisions/`](../decisions/README.md) and `:hel
 | --- | --- |
 | Questions, and the box every screen uses | [questions.md](questions.md) |
 | Review of an agent's work | [review.md](review.md) |
+| Key hints | [key-hints.md](key-hints.md) |
+| Packages (`:packages`) | [packages.md](packages.md) |
 | Search | [pickers.md](pickers.md) |
 
 ## What a page holds
