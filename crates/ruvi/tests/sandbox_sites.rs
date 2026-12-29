@@ -81,10 +81,7 @@ while True:
 /// CI has.
 fn launcher() -> Option<SandboxLauncher> {
     let python = Command::new("python3").arg("--version").output().is_ok();
-    assert!(
-        python || std::env::var_os("GITHUB_ACTIONS").is_none(),
-        "Python must work in CI"
-    );
+    assert!(python || !needs::require_all(), "Python must work in CI");
     layered().filter(|_| python)
 }
 

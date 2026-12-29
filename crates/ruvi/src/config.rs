@@ -1,4 +1,4 @@
-//! XDG path resolution, 2-layer configuration, `trusted_roots.toml`, and `tracing` setup.
+//! XDG path resolution, 2-layer configuration, `trusted_roots.toml`, and the log file.
 //!
 //! - **Layer 1:** Baked-in defaults matching Rue's Neovim configuration.
 //! - **Layer 2:** Optional TOML overrides from `~/.config/ruvi/config.toml`.
@@ -6,10 +6,8 @@
 //!   files (`trusted_roots.toml`, `ruvi.log`) written with `0o600`.
 
 use std::collections::BTreeMap;
-use std::fs::{self, OpenOptions};
-use std::io::Write;
+use std::fs::{self};
 use std::path::{Component, Path, PathBuf};
-use std::sync::Mutex;
 use std::time::Duration;
 
 use compact_str::CompactString;
@@ -21,7 +19,6 @@ use ruvi_core::placement::WindowPlacement;
 use ruvi_protocols::plugin_host::{HostOptions, RestartPolicy};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
-use tracing_subscriber::EnvFilter;
 
 /// Errors returned while resolving paths, reading/writing trusted roots, or initializing logs.
 #[derive(Debug, Error)]
@@ -178,41 +175,6 @@ impl Default for ListCharsConfig {
             tab: "» ".to_owned(),
             trail: '·',
             nbsp: '␣',
-        }
-    }
-}
-
-/// Tree-sitter grammar package settings (`[treesitter]` in `config.toml`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct TreesitterConfig {
-    /// Grammars installed automatically when missing (`["rust"]`).
-    pub ensure_installed: Vec<String>,
-    /// Installed grammars to keep turned off (`[]`).
-    pub disabled: Vec<String>,
-}
-
-impl Default for TreesitterConfig {
-    fn default() -> Self {
-        Self {
-            ensure_installed: vec!["rust".to_owned()],
-            disabled: Vec::new(),
-        }
-    }
-}
-
-/// Language servers Ruvi keeps installed (`[servers]` in `config.toml`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct ServersConfig {
-    /// Servers installed automatically when missing and not found in `$PATH` (`["rust_analyzer", "taplo"]`).
-    pub ensure_installed: Vec<String>,
-}
-
-impl Default for ServersConfig {
-    fn default() -> Self {
-        Self {
-            ensure_installed: vec!["rust_analyzer".to_owned(), "taplo".to_owned()],
         }
     }
 }
@@ -646,6 +608,10 @@ pub struct RuviConfig {
     pub foldcolumn: bool,
     /// Show the key hints popup for multi-key commands, like which-key (`true`).
     pub which_key: bool,
+    /// Where the key hints panel sits (`"bottom"`).
+    pub which_key_position: WhichKeyPositionName,
+    /// Rows of keys in the panel (`0`: 4 at the bottom, 12 in the corner).
+    pub which_key_rows: u16,
     /// Flash yanked text for this many milliseconds, like `vim.hl.on_yank()` (`150`; `0` off).
     pub yank_highlight: u64,
     /// Close brackets and quotes as you type, like nvim-autopairs (`true`).
@@ -668,6 +634,8 @@ pub struct RuviConfig {
     pub file_tree: bool,
     /// Tell installed language servers about the open files (`true`).
     pub lsp: bool,
+    /// Show types and parameter names inside lines; `<leader>uh` flips one buffer (`false`).
+    pub inlay_hints: bool,
     /// Command for `<leader>tt`; `{dir}` is the current file's directory (empty turns the key off).
     pub external_terminal: Vec<String>,
     /// Command that opens a web page; `{url}` is its address (`xdg-open`, or `open` on macOS).
@@ -731,6 +699,8 @@ pub struct RuviConfig {
     pub treesitter: TreesitterConfig,
     /// Language servers kept installed (`[servers]`).
     pub servers: ServersConfig,
+    /// The `:packages` screen (`[packages]`).
+    pub packages: PackagesConfig,
     /// The plugins to install, one `[plugin.<name>]` table each. The name is
     /// the table key, so `name` is not written inside (decision 0023).
     pub plugin: BTreeMap<String, PluginSpec>,
@@ -793,11 +763,14 @@ impl Default for RuviConfig {
             signcolumn: "yes".to_owned(),
             foldcolumn: true,
             which_key: true,
+            which_key_position: WhichKeyPositionName::Bottom,
+            which_key_rows: 0,
             yank_highlight: 150,
             autopairs: true,
             guess_indent: true,
             file_tree: true,
             lsp: true,
+            inlay_hints: false,
             external_terminal: vec![
                 "alacritty".to_owned(),
                 "--working-directory={dir}".to_owned(),
@@ -837,6 +810,7 @@ impl Default for RuviConfig {
             transparent_background: true,
             treesitter: TreesitterConfig::default(),
             servers: ServersConfig::default(),
+            packages: PackagesConfig::default(),
             plugin: BTreeMap::new(),
             plugin_host: PluginHostConfig::default(),
             statusline: StatuslineConfig::default(),
@@ -939,7 +913,7 @@ impl RuviConfig {
             {
                 Ok(keys) if keys.len() == 1 => keys[0],
                 _ => {
-                    tracing::warn!(%notation, "leader must be one key; using the default");
+                    log::warn!("leader must be one key, not `{notation}`; using the default");
                     fallback
                 }
             };
@@ -991,81 +965,6 @@ impl RuviConfig {
     }
 }
 
-/// Creates `dir` and any missing parent directories with `0o700` permissions on Unix.
-pub fn ensure_secure_dir(dir: &Path) -> Result<(), std::io::Error> {
-    ruvi_core::persistence::create_private_dir(dir)
-}
-
-/// Writes `bytes` to `path`, creating parent dirs (`0o700`) and file mode (`0o600`).
-pub fn write_secure_file(path: &Path, bytes: &[u8]) -> Result<(), std::io::Error> {
-    if let Some(parent) = path.parent()
-        && !parent.as_os_str().is_empty()
-    {
-        ensure_secure_dir(parent)?;
-    }
-
-    let mut opts = OpenOptions::new();
-    opts.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.mode(0o600);
-    }
-
-    let mut file = opts.open(path)?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        file.set_permissions(fs::Permissions::from_mode(0o600))?;
-    }
-    file.write_all(bytes)?;
-    file.flush()?;
-    Ok(())
-}
-
-/// Initializes `tracing` logging to `paths.log_file()` (`~/.local/state/ruvi/ruvi.log`).
-///
-/// Logs never write to `stderr` so the active TUI terminal surface is never corrupted.
-pub fn init_tracing(paths: &XdgPaths) -> Result<(), ConfigError> {
-    init_tracing_to_path(&paths.log_file())
-}
-
-/// Initializes `tracing` logging to a specific `log_path` (`0o700` dir, `0o600` file).
-///
-/// Controlled by `RUVI_LOG` (defaulting to `warn`). Safe to call repeatedly: if a global
-/// subscriber is already installed, returns `Ok(())`.
-pub fn init_tracing_to_path(log_path: &Path) -> Result<(), ConfigError> {
-    if let Some(parent) = log_path.parent()
-        && !parent.as_os_str().is_empty()
-    {
-        ensure_secure_dir(parent)?;
-    }
-
-    let mut opts = OpenOptions::new();
-    opts.create(true).append(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.mode(0o600);
-    }
-    let file = opts.open(log_path)?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        file.set_permissions(fs::Permissions::from_mode(0o600))?;
-    }
-
-    let filter = EnvFilter::try_from_env("RUVI_LOG").unwrap_or_else(|_| EnvFilter::new("warn"));
-
-    let _ = tracing_subscriber::fmt()
-        .with_writer(Mutex::new(file))
-        .with_ansi(false)
-        .with_env_filter(filter)
-        .try_init();
-
-    Ok(())
-}
-
 fn normalize_trust_path(path: &Path) -> PathBuf {
     if let Ok(canon) = fs::canonicalize(path) {
         return canon;
@@ -1094,12 +993,20 @@ pub mod history;
 pub mod report;
 pub mod shipped;
 pub use self::git_signs::GitSignsConfig;
+mod log_file;
 mod lsp_progress;
+mod packages;
+mod secure_file;
 mod tab_close;
 mod trusted_roots;
+mod which_key;
+pub use self::log_file::{init_logging, init_logging_to_path};
 pub use self::lsp_progress::LspProgressConfig;
+pub use self::packages::{PackagesConfig, ServersConfig, TreesitterConfig};
+pub use self::secure_file::{ensure_secure_dir, write_secure_file};
 pub use self::tab_close::TabCloseButtonName;
 pub use self::trusted_roots::TrustedRoots;
+pub use self::which_key::WhichKeyPositionName;
 #[cfg(test)]
 mod tests;
 mod validate;

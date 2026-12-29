@@ -110,9 +110,76 @@ pub struct View {
     /// Ruvi ignores it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cursor: Option<usize>,
+    /// Lines of a list the cursor may stop on, counted from 0, in rising
+    /// order: the choices, not the headings, notes or empty lines. Omitted:
+    /// every line. An older Ruvi ignores it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub selectable: Option<Vec<usize>>,
     /// Keys the view reacts to.
     #[serde(default)]
     pub keys: Vec<ViewKey>,
+    /// A box for one line of text between the lines. It has the keyboard
+    /// first. An older Ruvi ignores it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub field: Option<ViewField>,
+}
+
+/// The text field of a [`View`]. `<CR>` sends its text as `ui/field/submit`
+/// and empties it. The plugin never gets the text before that.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ViewField {
+    /// What to write, shown over the field.
+    pub label: String,
+    /// How the screen hides the text. Omitted: it shows the text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mask: Option<FieldMask>,
+    /// How many of the view's lines go above the field, as plain text. In a
+    /// `list` view the lines below are the ones to choose from. Omitted: all
+    /// lines are above.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<usize>,
+}
+
+/// How a [`ViewField`] hides its text on the screen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum FieldMask {
+    /// A dot for each character, as for a password.
+    All,
+    /// The first characters stay readable, so that you can tell whether you
+    /// pasted the right code: at most 10, and never over a third of the text.
+    AllButStart,
+}
+
+/// `ui/field/submit` notification (Ruvi → plugin): the user pressed `<CR>` in
+/// the view's field. The text may be a secret, so `Debug` leaves it out.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UiFieldSubmitParams {
+    /// The view.
+    pub view: ViewId,
+    /// What the user wrote: one line, never empty.
+    pub text: String,
+}
+
+impl std::fmt::Debug for UiFieldSubmitParams {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("UiFieldSubmitParams")
+            .field("view", &self.view)
+            .finish_non_exhaustive()
+    }
+}
+
+impl View {
+    /// Whether the cursor of a list may stop on line `line`.
+    #[must_use]
+    pub fn can_select(&self, line: usize) -> bool {
+        line < self.lines.len()
+            && self
+                .selectable
+                .as_ref()
+                .is_none_or(|choices| choices.binary_search(&line).is_ok())
+    }
 }
 
 /// `ui/open` result and the `window` of other `ui/*` calls.
@@ -124,6 +191,27 @@ pub struct ViewId(pub u64);
 pub struct UiOpenResult {
     /// The new view.
     pub view: ViewId,
+    /// Columns a line has before it wraps. A list view's cursor mark is
+    /// already taken off. Omitted: the screen is too small to draw the view,
+    /// the view is a `home`, or this Ruvi does not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cols: Option<u16>,
+    /// Rows of content shown at once, above the key legend. Omitted as
+    /// `cols` is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rows: Option<u16>,
+}
+
+/// `ui/resized` notification: the room of an open view changed, because the
+/// terminal or the view itself did. See [`UiOpenResult`] for the fields.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UiResizedParams {
+    /// The view.
+    pub view: ViewId,
+    /// Columns a line has before it wraps.
+    pub cols: u16,
+    /// Rows of content shown at once.
+    pub rows: u16,
 }
 
 /// `ui/update` parameters.
@@ -227,7 +315,7 @@ pub struct HomeCommand {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UiConfirmParams {
-    /// Short dialog title (Ruvi prefixes it with `Plugin <name>: `).
+    /// Short dialog title (Ruvi writes `Plugin <name>` beside it).
     pub title: String,
     /// Question body shown to the user.
     pub message: String,

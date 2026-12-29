@@ -19,7 +19,7 @@ Every key, with its type, default and use. Keys in a `[table]` are written `tabl
 - `autoread` — Bool, `true`. Reload files changed on disk when they have no unsaved changes
 - `updatetime` — Integer ms, `250`. Idle time before plugins get `CursorHold`
 - `timeoutlen` — Integer ms, `300`. Wait for the next key of a mapping, and before key hints show
-- `question_delay` — Integer ms, `500`. A question that opens by itself (from a plugin, a package change, a language server or a recovery copy) waits until you stopped typing for this long, and takes its first key or click only after the same time. `0` turns both off
+- `question_delay` — Integer ms, `500`. A question that opens by itself (from a plugin, a package change, a language server or a recovery copy) waits until you stopped typing for this long, and takes its first key or click only after the same time. A window of a plugin with a text field waits the same way. `0` turns this off
 - `theme` — String, `"catppuccin-mocha"`. Theme name (`:help theme`). Built-in themes are `"catppuccin-mocha"` and `"high-contrast"`. Setting the `NO_COLOR` environment variable to a non-empty value suppresses all ANSI color codes while keeping bold, underline, undercurl, and reverse-video modifiers
 - `transparent_background` — Bool, `true`. Use the terminal's background
 - `home` — String, `""` (none). Plugin that draws the home screen when Ruvi starts with no file. It must also be listed as `[plugin.<name>]` with `allow = ["ui"]`. The `config.toml` Ruvi writes on the first start uses `"ruvi-home"`
@@ -72,15 +72,18 @@ Every key, with its type, default and use. Keys in a `[table]` are written `tabl
 - `smartcase` — Bool, `true`. An uppercase letter makes the search case-sensitive
 - `hlsearch` — Bool, `true`. Highlight all matches
 - `wrapscan` — Bool, `true`. Search wraps around the file
-- `inccommand` — String, `"split"`. Preview `:s` in a split; `"nosplit"` turns the preview off
+- `inccommand` — String, `"split"`. Preview `:s` in a split and highlight what it replaces; `"nosplit"` turns the preview off
 - `yank_highlight` — Integer ms, `150`. Flash yanked text; `0` turns it off
 - `autopairs` — Bool, `true`. Close brackets and quotes (`:help autopairs`)
 - `guess_indent` — Bool, `true`. Detect the indent when a file opens
 - `which_key` — Bool, `true`. Key hints panel (`:help which-key`)
+- `which_key_position` — `"bottom"` or `"corner"`, `"bottom"`. Where the key hints panel sits
+- `which_key_rows` — Number, `0`. Rows of keys in the panel; `0` is 4 at the bottom and 12 in the corner
 - `file_tree` — Bool, `true`. The `\` file tree
 
 ## Tables
 
+- `packages.details` — Bool, `true`. `:packages` opens with the details of the selected row (`<Tab>` hides and shows them)
 - `treesitter.ensure_installed` — Array of strings, `["rust"]`. Grammars installed when missing
 - `treesitter.disabled` — Array of strings, `[]`. Installed grammars to turn off
 - `servers.ensure_installed` — Array of strings, `["rust_analyzer", "taplo"]`. Servers installed when missing, unless already in `$PATH`
@@ -96,6 +99,7 @@ Every key, with its type, default and use. Keys in a `[table]` are written `tabl
 - `completion.max_items` — Integer, `10`. Rows shown at once
 - `completion.min_chars` — Integer, `1`. Letters typed before it opens (`0` counts as `1`); `.`, `::`, `->` and `<C-space>` always open it
 - `lsp` — Bool, `true`. Use language servers (`:help lsp`)
+- `inlay_hints` — Bool, `false`. Types and parameter names inside lines (`:help lsp`)
 - `lsp_progress.enabled` — Bool, `true`. Window with what a server or a package install is doing
 - `lsp_progress.linger_ms` — Integer, `3000`. How long finished work stays
 - `statuscolumn.marks` — Bool, `true`. Show marks in the sign column
@@ -127,7 +131,7 @@ How Ruvi runs plugins (`:help plugin-api`). Times are in milliseconds, view size
 - `plugin_host.startup_timeout_ms` — Integer, `10000`. Time to answer `initialize`
 - `plugin_host.shutdown_timeout_ms` — Integer, `2000`. Time to exit before it is killed
 - `plugin_host.request_timeout_ms` — Integer, `30000`. Time to finish a command or answer a call
-- `plugin_host.long_request_timeout_ms` — Integer, `600000`. The same for `packages/run`, which waits for you
+- `plugin_host.long_request_timeout_ms` — Integer, `600000`. The same for `ui/confirm`, `browser/open` and `packages/run`, which wait for you
 - `plugin_host.max_message_len` — Integer, `8388608`. Largest message in bytes; a bigger one ends the connection
 - `plugin_host.view_float_width` — Integer, `60`. Width of a float that doesn't set its own
 - `plugin_host.view_float_height` — Integer, `70`. Its height

@@ -123,7 +123,7 @@ fn maps_ui_keys_and_ignores_releases() {
 
 #[test]
 fn maps_ctrl_shift_alternate_key_without_collapsing_shift() {
-    // Kitty REPORT_ALTERNATE_KEYS `CSI 97:65;6u` arrives from crossterm as Char('A') + CONTROL.
+    // Kitty REPORT_ALTERNATE_KEYS `CSI 97:65;6u` arrives from termina as Char('A') + CONTROL.
     let csi_alt = UiKeyEvent::new(UiKeyCode::Char('A'), UiKeyModifiers::CONTROL);
     let csi_plain = UiKeyEvent::new(
         UiKeyCode::Char('a'),

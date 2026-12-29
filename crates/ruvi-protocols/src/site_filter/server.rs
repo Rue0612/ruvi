@@ -44,7 +44,7 @@ struct Rules {
 
 impl Rules {
     fn denied(&self, target: &str) {
-        tracing::warn!(target: "ruvi::site_filter", host = %target, "blocked site");
+        log::warn!(target: "ruvi::site_filter", "blocked site: {target}");
         if let Some(on_denied) = &self.on_denied {
             on_denied(target);
         }
@@ -128,7 +128,7 @@ fn accept(listener: &UnixListener, stopped: &AtomicBool, rules: &Arc<Rules>) {
             break;
         }
         let Ok(client) = stream else {
-            tracing::warn!("site filter stopped: cannot accept connections");
+            log::warn!("site filter stopped: cannot accept connections");
             break;
         };
         let place = Place::take(&open);

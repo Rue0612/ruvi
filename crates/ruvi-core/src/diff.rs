@@ -1,8 +1,14 @@
-//! Structural line and inline byte diff engine powered by `gix-imara-diff`.
+//! Structural line and inline byte diff engine powered by `similar`.
 
-use gix_imara_diff::{Algorithm, Diff, InternedInput};
+use std::time::{Duration, Instant};
+
+use similar::{Algorithm, DiffTag, capture_diff_slices_deadline};
 
 use crate::coords::BufferRow;
+
+/// How long one comparison may look for small hunks. Real files take well
+/// under a millisecond, and a wait this short is hardly noticed.
+const TIME_LIMIT: Duration = Duration::from_millis(200);
 
 /// Classification of a diff hunk between old and new buffers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -56,33 +62,51 @@ pub struct AlignedDiffRow {
     pub kind: DiffRowKind,
 }
 
-/// Computes line-level diff hunks between `old` and `new` using `gix_imara_diff` Histogram.
+/// Computes line-level diff hunks between `old` and `new`.
+///
+/// The texts can come from anybody, so the search has a time limit (decision
+/// 0077). Past it, the hunks are still right, but larger than they need to be.
 #[must_use]
 pub fn compute_hunks(old: &str, new: &str) -> Vec<DiffHunk> {
-    let input = InternedInput::new(old, new);
-    let mut diff = Diff::compute(Algorithm::Histogram, &input);
-    diff.postprocess_lines(&input);
+    compute_hunks_until(old, new, Instant::now() + TIME_LIMIT)
+}
 
-    diff.hunks()
-        .map(|hunk| {
-            let old_start = hunk.before.start as usize;
-            let old_count = hunk.before.len();
-            let new_start = hunk.after.start as usize;
-            let new_count = hunk.after.len();
-            let kind = match (old_count, new_count) {
-                (0, _) => DiffHunkKind::Add,
-                (_, 0) => DiffHunkKind::Delete,
-                _ => DiffHunkKind::Change,
-            };
-            DiffHunk {
-                old_start,
-                old_count,
-                new_start,
-                new_count,
-                kind,
+fn compute_hunks_until(old: &str, new: &str, deadline: Instant) -> Vec<DiffHunk> {
+    let old: Vec<&str> = old.split_inclusive('\n').collect();
+    let new: Vec<&str> = new.split_inclusive('\n').collect();
+    let ops = capture_diff_slices_deadline(Algorithm::Histogram, &old, &new, Some(deadline));
+
+    let mut hunks: Vec<DiffHunk> = Vec::new();
+    for op in ops.iter().filter(|op| op.tag() != DiffTag::Equal) {
+        let (old, new) = (op.old_range(), op.new_range());
+        match hunks.last_mut() {
+            // Changes with no equal line between them are one hunk.
+            Some(last)
+                if last.old_start + last.old_count == old.start
+                    && last.new_start + last.new_count == new.start =>
+            {
+                last.old_count += old.len();
+                last.new_count += new.len();
+                last.kind = hunk_kind(last.old_count, last.new_count);
             }
-        })
-        .collect()
+            _ => hunks.push(DiffHunk {
+                old_start: old.start,
+                old_count: old.len(),
+                new_start: new.start,
+                new_count: new.len(),
+                kind: hunk_kind(old.len(), new.len()),
+            }),
+        }
+    }
+    hunks
+}
+
+const fn hunk_kind(old_count: usize, new_count: usize) -> DiffHunkKind {
+    match (old_count, new_count) {
+        (0, _) => DiffHunkKind::Add,
+        (_, 0) => DiffHunkKind::Delete,
+        _ => DiffHunkKind::Change,
+    }
 }
 
 /// Aligns left/right buffer rows across `hunks` with virtual filler rows.
@@ -168,7 +192,7 @@ pub fn align_diff_rows(
     rows
 }
 
-/// Returns the number of diff lines in `text` matching `gix_imara_diff::InternedInput`.
+/// Returns the number of diff lines in `text` as [`compute_hunks`] counts them.
 ///
 /// Returns `0` for `""` and `text.lines().count()` otherwise (a trailing `'\n'`
 /// does not add an extra empty trailing line).
@@ -295,15 +319,48 @@ mod tests {
     }
 
     #[test]
-    fn diff_line_count_matches_imara_interned_input() {
-        for sample in ["", "\n", "a", "a\n", "a\nb", "a\nb\n", "a\n\nb\n"] {
-            let input = InternedInput::new(sample, sample);
+    fn diff_line_count_matches_the_lines_of_a_hunk() {
+        for sample in ["\n", "a", "a\n", "a\nb", "a\nb\n", "a\n\nb\n"] {
+            let hunks = compute_hunks("", sample);
+            assert_eq!(hunks.len(), 1, "sample={sample:?}");
             assert_eq!(
                 diff_line_count(sample),
-                input.before.len(),
+                hunks[0].new_count,
                 "sample={sample:?}"
             );
         }
+        assert_eq!(compute_hunks("", ""), Vec::new());
+        assert_eq!(diff_line_count(""), 0);
+    }
+
+    #[test]
+    fn a_missing_last_line_break_is_a_change() {
+        let hunks = compute_hunks("a\nb\n", "a\nb");
+        assert_eq!(hunks.len(), 1);
+        assert_eq!(
+            (hunks[0].old_start, hunks[0].kind),
+            (1, DiffHunkKind::Change)
+        );
+    }
+
+    /// `old` with `hunks` applied, or `None` when a line outside them differs.
+    fn applied(old: &str, new: &str, hunks: &[DiffHunk]) -> Option<String> {
+        let old: Vec<&str> = old.split_inclusive('\n').collect();
+        let new: Vec<&str> = new.split_inclusive('\n').collect();
+        let (mut text, mut old_at, mut new_at) = (String::new(), 0, 0);
+        for hunk in hunks {
+            let equal = old.get(old_at..hunk.old_start)?;
+            if new.get(new_at..hunk.new_start)? != equal {
+                return None;
+            }
+            text.extend(equal.iter().copied());
+            old_at = hunk.old_start + hunk.old_count;
+            new_at = hunk.new_start + hunk.new_count;
+            text.extend(new.get(hunk.new_start..new_at)?.iter().copied());
+        }
+        let rest = old.get(old_at..)?;
+        text.extend(rest.iter().copied());
+        (new.get(new_at..)? == rest).then_some(text)
     }
 
     #[test]
@@ -332,6 +389,18 @@ mod tests {
     }
 
     proptest! {
+        #[test]
+        fn prop_hunks_turn_old_into_new_with_and_without_time(
+            old in "([a-d]?\r?\n){0,40}[a-d]?",
+            new in "([a-d]?\r?\n){0,40}[a-d]?",
+        ) {
+            let now = Instant::now();
+            for deadline in [now, now + TIME_LIMIT] {
+                let hunks = compute_hunks_until(&old, &new, deadline);
+                prop_assert_eq!(applied(&old, &new, &hunks), Some(new.clone()));
+            }
+        }
+
         #[test]
         fn prop_diff_inline_bytes_always_returns_valid_utf8_boundaries(
             a in "\\PC{0,32}",

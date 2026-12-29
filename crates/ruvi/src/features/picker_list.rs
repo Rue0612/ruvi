@@ -4,11 +4,12 @@
 
 use std::ops::Range;
 
-use super::source::{DisplayState, PickerSource, Role, Row, Span};
+use super::source::{DisplayState, PickerSource, Role, Row, Span, count_of};
 use crate::file_index::Ranker;
 use crate::plugin::HostRequest;
+use ruvi_tui::ui::KeyHint;
 
-const LIST_FOOTER: &str = "Enter choose · Ctrl-n/p move · Ctrl-u/w clear · Esc close";
+const LIST_KEYS: &[KeyHint] = &[("Enter", "choose"), ("Ctrl-n/p", "move"), ("Esc", "close")];
 
 /// One entry of a list.
 pub(crate) struct ListItem {
@@ -77,7 +78,7 @@ impl PickerSource for ListSource {
     }
 
     fn count(&self) -> String {
-        format!("{}/{}", self.hits.len(), self.items.len())
+        count_of(self.hits.len(), self.items.len())
     }
 
     fn len(&self) -> usize {
@@ -88,8 +89,8 @@ impl PickerSource for ListSource {
         DisplayState::Ready
     }
 
-    fn footer(&self) -> &'static str {
-        LIST_FOOTER
+    fn keys(&self) -> &'static [KeyHint<'static>] {
+        LIST_KEYS
     }
 
     /// Matches on the name come before matches on what the entry does.

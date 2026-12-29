@@ -196,7 +196,7 @@ impl Actor {
     /// enforce the whole sandbox.
     fn tell_sandbox(&mut self, warning: Option<String>) {
         let Some(warning) = warning else { return };
-        tracing::warn!(target: "ruvi::plugin", plugin = %self.name(), "{warning}");
+        log::warn!(target: "ruvi::plugin", "{}: {warning}", self.name());
         if self.told_sandbox {
             return;
         }
@@ -224,7 +224,7 @@ impl Actor {
                 ),
             ),
         };
-        tracing::warn!(target: "ruvi::plugin", "{message}");
+        log::warn!(target: "ruvi::plugin", "{message}");
         let reason = why.to_owned();
         self.out.update(&name, |s| {
             s.state = state;
@@ -248,19 +248,16 @@ impl Actor {
         match msg {
             Msg::Run(params) => self.run_command(params).await,
             Msg::Complete(params) => self.complete(params),
-            Msg::Event { event, params } => self.deliver_event(&event, params).await,
+            Msg::Event { event, params } => self.deliver_event(&event, &params).await,
             Msg::Activate => {
                 self.start_and_tell().await;
             }
             Msg::Notify { method, params } => {
                 if let Some(conn) = self.running() {
-                    let _ = conn.notify(method, Some(params));
+                    let _ = conn.notify(method, Some(&params));
                 }
             }
-            Msg::Subscribe(events) => {
-                let name = self.name().to_owned();
-                self.out.update(&name, |s| s.subscribed = events);
-            }
+            Msg::Subscribe(events) => self.subscribe(events),
             Msg::SitesUpdated => {
                 if self.live.is_some()
                     && let Some(message) = self.take_blocked_sites()
@@ -299,6 +296,15 @@ impl Actor {
             }
         }
         true
+    }
+
+    /// Replaces what the running plugin subscribed to. One that ended meanwhile
+    /// subscribes again when it starts.
+    fn subscribe(&mut self, events: BTreeSet<String>) {
+        let Some(live) = &mut self.live else { return };
+        live.session.subscribed.clone_from(&events);
+        self.out
+            .update(&self.def.launch.name, |s| s.subscribed = events);
     }
 
     async fn run_command(&mut self, params: CommandRunParams) {
@@ -379,7 +385,9 @@ impl Actor {
         });
     }
 
-    async fn deliver_event(&mut self, event: &str, params: Value) {
+    /// Starts the plugin if `event` activates it, and sends it the event if
+    /// it may read the editor. Every `editor/event` goes through here.
+    async fn deliver_event(&mut self, event: &str, params: &Value) {
         let activates = self.def.activation_events.contains(event);
         let conn = if activates {
             self.start_and_tell().await
@@ -390,7 +398,9 @@ impl Actor {
                 .is_some_and(|l| l.session.subscribed.contains(event));
             if subscribed { self.running() } else { None }
         };
-        if let Some(conn) = conn {
+        if let Some(conn) = conn
+            && self.granted.contains(&Capability::EditorRead)
+        {
             let _ = conn.notify(methods::EDITOR_EVENT, Some(params));
         }
     }

@@ -156,7 +156,7 @@ impl Connection {
                     Ok(Some(body)) => body,
                     Ok(None) => break,
                     Err(err) => {
-                        tracing::warn!("{label}: read failed: {err}");
+                        log::warn!("{label}: read failed: {err}");
                         break;
                     }
                 };
@@ -171,7 +171,7 @@ impl Connection {
                                 let _ = tx.send(resp.result);
                             }
                             None => {
-                                tracing::debug!("{label}: response for unknown id {:?}", resp.id);
+                                log::debug!("{label}: response for unknown id {:?}", resp.id);
                             }
                         }
                     }
@@ -180,7 +180,7 @@ impl Connection {
                         deliver(&in_tx, Incoming::Notification(note));
                     }
                     Err(err) => {
-                        tracing::warn!("{label}: bad message from peer: {err}");
+                        log::warn!("{label}: bad message from peer: {err}");
                         let error = ResponseError::new(err.code(), err.to_string());
                         let frame = Arc::from(encode_response::<Value>(None, Err(&error)));
                         let _ = reader_out.send(frame);
@@ -196,7 +196,7 @@ impl Connection {
             let mut writer = FrameWriter::new(writer);
             while let Some(frame) = out_rx.recv().await {
                 if let Err(err) = writer.write_frame(&frame).await {
-                    tracing::warn!("{label}: write failed: {err}");
+                    log::warn!("{label}: write failed: {err}");
                     // The server can no longer hear us, so nothing it says
                     // can complete: close both directions now. Returning
                     // drops `out_rx`, so later sends fail with `Closed`.
@@ -291,12 +291,8 @@ impl Connection {
     /// # Errors
     ///
     /// [`RequestError::Closed`] if the connection is gone.
-    #[expect(
-        clippy::needless_pass_by_value,
-        reason = "keep public Connection signature backward-compatible"
-    )]
-    pub fn notify(&self, method: &str, params: Option<Value>) -> Result<(), RequestError> {
-        self.notify_typed(method, params.as_ref())
+    pub fn notify(&self, method: &str, params: Option<&Value>) -> Result<(), RequestError> {
+        self.notify_typed(method, params)
     }
 
     /// Sends a notification with typed parameters encoded directly to JSON.
@@ -329,19 +325,15 @@ impl Connection {
     /// # Errors
     ///
     /// [`RequestError::Closed`] if the connection is gone.
-    #[expect(
-        clippy::needless_pass_by_value,
-        reason = "keep public Connection signature backward-compatible"
-    )]
     pub fn respond(
         &self,
-        id: RequestId,
-        result: Result<Value, ResponseError>,
+        id: &RequestId,
+        result: Result<&Value, &ResponseError>,
     ) -> Result<(), RequestError> {
         if self.is_closed() {
             return Err(RequestError::Closed);
         }
-        self.send_frame(Arc::from(encode_response(Some(&id), result.as_ref())))
+        self.send_frame(Arc::from(encode_response(Some(id), result)))
     }
 
     /// Queues `frame` for the writer, unless the connection is closed.

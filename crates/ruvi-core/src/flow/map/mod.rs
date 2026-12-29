@@ -11,6 +11,7 @@ mod afar;
 mod around;
 mod build;
 mod camera;
+mod columns;
 mod follow;
 mod nav;
 mod place;

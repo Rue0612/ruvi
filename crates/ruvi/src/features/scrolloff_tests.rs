@@ -17,7 +17,7 @@ const SO: usize = 10;
 /// Files in the test project: more than either list shows at once.
 const TOTAL: usize = 60;
 /// Tall enough that both lists show more than `2 * SO + 1` rows.
-const TERM: (u16, u16) = (100, 40);
+const TERM: (u16, u16) = (100, 45);
 
 fn project(dir: &Path) {
     for i in 0..TOTAL {

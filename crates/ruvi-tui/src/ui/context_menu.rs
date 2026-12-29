@@ -1,26 +1,41 @@
 //! Terminal drawing of a [`ContextMenu`] and the hit test of its items: one
-//! filled block without border, a bar on its left, each key before its label
-//! and, between groups, a blank row and a thin line with the group's name.
+//! block ([`super::block`]), each key before its label and, between groups, a
+//! blank row and a thin line with the group's name.
 
+use ruvi_core::layout::Rect;
 use ruvi_core::overlays::{ContextMenu, MenuItem};
+use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
-use super::{CellGrid, CellModifiers, Color, UiTheme, sanitize_text};
+use super::block::{RIGHT_PAD, TEXT_AT, fill_block, select_block_row};
+use super::render::PluginRole;
+use super::{CellGrid, CellModifiers, Color, CursorShape, UiTheme, sanitize_text};
 
-/// The bar on the left, accented on the highlighted item.
-const BAR: &str = "\u{258e}";
 /// The line between groups.
 const LINE: &str = "\u{2500}";
 /// What `<CR>` shows as.
 const ENTER_GLYPH: &str = "\u{23ce}";
-/// Columns before a key: the bar and a blank.
-const KEY_AT: u16 = 2;
+/// Marks truncated labels or group names.
+const ELLIPSIS: &str = "\u{2026}";
+/// Indicates additional rows scrolled above the visible window.
+const ARROW_UP: &str = "\u{25b2}";
+/// Indicates additional rows scrolled below the visible window.
+const ARROW_DOWN: &str = "\u{25bc}";
+/// Minimum viewport width required to render a context menu.
+const MIN_WIDTH: u16 = 6;
+/// Minimum viewport height required to render a context menu.
+const MIN_HEIGHT: u16 = 1;
 /// Columns between a key and its label.
 const KEY_GAP: usize = 2;
-/// Blank columns at the right.
-const RIGHT_PAD: usize = 2;
 /// Columns of blank and line left after a group's name.
 const AFTER_NAME: usize = 3;
+
+#[derive(Clone, Copy)]
+struct CellStyle {
+    fg: Color,
+    bg: Color,
+    modifiers: CellModifiers,
+}
 
 fn key_text(item: &MenuItem) -> &str {
     if item.key == "<CR>" {
@@ -40,13 +55,32 @@ pub struct MenuArea {
     /// Rows a line between groups takes: a blank one above it, when the
     /// screen has room.
     line_rows: usize,
+    /// First virtual row visible at `top`.
+    first_row: usize,
+    /// Total virtual rows across all items and group dividers.
+    total_rows: usize,
 }
 
 impl MenuArea {
-    /// The row of item `index`, counted from the menu's top.
+    /// The virtual row of item `index`, counted from the top of the full menu.
     fn row_of(&self, menu: &ContextMenu, index: usize) -> usize {
         let lines = menu.lines.iter().filter(|line| line.above <= index);
         index + lines.count() * self.line_rows
+    }
+
+    /// Screen row for a virtual row `vrow`, if visible inside the viewport.
+    fn screen_row(&self, vrow: usize) -> Option<u16> {
+        let offset = vrow.checked_sub(self.first_row)?;
+        let offset = u16::try_from(offset).ok()?;
+        (offset < self.height).then_some(self.top + offset)
+    }
+
+    const fn has_above(&self) -> bool {
+        self.first_row > 0
+    }
+
+    fn has_below(&self) -> bool {
+        self.first_row + usize::from(self.height) < self.total_rows
     }
 }
 
@@ -56,30 +90,52 @@ fn key_cols(menu: &ContextMenu) -> usize {
     widths.max().unwrap_or(0)
 }
 
-/// Below and at the pointer, moved as needed to stay on a `cols` x `rows`
-/// screen. `None` when the screen is too small for it.
+/// Below and at the pointer, clamped and scrolled as needed to stay on a
+/// `cols` x `rows` screen. `None` when the menu is empty or the screen is below
+/// the minimum renderable dimensions (`6` columns by `1` row).
 #[must_use]
 pub fn context_menu_area(menu: &ContextMenu, cols: u16, rows: u16) -> Option<MenuArea> {
-    let label = menu.items.iter().map(|item| item.label.width()).max()?;
-    let items = key_cols(menu) + KEY_GAP + label;
+    if menu.items.is_empty() || cols < MIN_WIDTH || rows < MIN_HEIGHT {
+        return None;
+    }
+    let label = menu
+        .items
+        .iter()
+        .map(|item| sanitize_text(&item.label).width())
+        .max()?;
+    let items_wide = usize::from(TEXT_AT) + key_cols(menu) + KEY_GAP + label;
     let names = menu.lines.iter().filter_map(|line| line.name.as_deref());
-    // A name starts its line, which goes on after it.
-    let named = names.map(|name| name.width() + AFTER_NAME).max();
-    let wide = usize::from(KEY_AT) + items.max(named.unwrap_or(0)) + RIGHT_PAD;
-    let width = u16::try_from(wide).ok()?;
-    let tall = |line_rows: usize| {
-        let height = menu.items.len() + menu.lines.len() * line_rows;
-        u16::try_from(height).ok().filter(|&height| height <= rows)
-    };
-    let (line_rows, height) = tall(2)
-        .map(|height| (2, height))
-        .or_else(|| tall(1).map(|height| (1, height)))?;
-    (width <= cols).then(|| MenuArea {
+    let named_wide = names
+        .map(|name| usize::from(TEXT_AT) + sanitize_text(name).width() + AFTER_NAME)
+        .max()
+        .unwrap_or(0);
+    let wide = items_wide.max(named_wide) + usize::from(RIGHT_PAD);
+    let width = u16::try_from(wide).unwrap_or(u16::MAX).min(cols);
+
+    let full_two = menu.items.len() + menu.lines.len() * 2;
+    let line_rows = if full_two <= usize::from(rows) { 2 } else { 1 };
+    let total_rows = menu.items.len() + menu.lines.len() * line_rows;
+    let visible = total_rows.min(usize::from(rows));
+    let height = u16::try_from(visible).ok()?;
+
+    let selected = menu.selected.min(menu.items.len() - 1);
+    let selected_vrow = selected
+        + menu
+            .lines
+            .iter()
+            .filter(|line| line.above <= selected)
+            .count()
+            * line_rows;
+    let first_row = (selected_vrow + 1).saturating_sub(visible);
+
+    Some(MenuArea {
         top: menu.at.0.saturating_add(1).min(rows - height),
         left: menu.at.1.min(cols - width),
         width,
         height,
         line_rows,
+        first_row,
+        total_rows,
     })
 }
 
@@ -91,22 +147,179 @@ pub fn context_menu_item_at(
     (row, col): (u16, u16),
 ) -> Option<usize> {
     let area = context_menu_area(menu, cols, rows)?;
-    let line = usize::from(row.checked_sub(area.top)?);
-    let inside = col >= area.left && col < area.left + area.width;
-    (0..menu.items.len()).find(|&index| inside && area.row_of(menu, index) == line)
+    let offset = row.checked_sub(area.top)?;
+    if offset >= area.height || col < area.left || col >= area.left + area.width {
+        return None;
+    }
+    let vrow = area.first_row + usize::from(offset);
+    (0..menu.items.len()).find(|&index| area.row_of(menu, index) == vrow)
 }
 
-/// Writes `text` from `col`, stopping before `end`.
-fn put(grid: &mut CellGrid, row: u16, col: u16, end: u16, text: &str, fg: Color, bg: Color) {
-    let mut col = col;
-    let mut buf = [0; 4];
-    for ch in sanitize_text(text).chars() {
-        let width = u16::try_from(ch.encode_utf8(&mut buf).width()).unwrap_or(0);
-        if col + width > end {
+/// Writes `text` from `col`, stopping before `end` and appending `…` when
+/// truncated. Honors grapheme clusters and double-width cells.
+fn put_truncated(
+    grid: &mut CellGrid,
+    row: u16,
+    col: u16,
+    end: u16,
+    text: &str,
+    style: CellStyle,
+) -> u16 {
+    let max = usize::from(end.saturating_sub(col));
+    if max == 0 {
+        return col;
+    }
+    let clean = sanitize_text(text);
+    let total: usize = clean.graphemes(true).map(UnicodeWidthStr::width).sum();
+    let truncated = total > max;
+    let limit = if truncated {
+        max.saturating_sub(ELLIPSIS.width())
+    } else {
+        max
+    };
+    let mut used = 0usize;
+    for g in clean.graphemes(true) {
+        let gw = g.width();
+        if gw == 0 {
+            continue;
+        }
+        if used + gw > limit {
             break;
         }
-        grid.set_cell_with_char(row, col, ch, fg, bg, None, CellModifiers::NONE);
-        col += width;
+        let c = col.saturating_add(u16::try_from(used).unwrap_or(u16::MAX));
+        grid.set_cell(row, c, g, style.fg, style.bg, None, style.modifiers);
+        if gw == 2 {
+            grid.set_continuation(row, c + 1, style.fg, style.bg, None, style.modifiers);
+        }
+        used += gw;
+    }
+    if truncated {
+        let c = col.saturating_add(u16::try_from(used).unwrap_or(u16::MAX));
+        grid.set_cell(row, c, ELLIPSIS, style.fg, style.bg, None, style.modifiers);
+        used += ELLIPSIS.width();
+    }
+    col.saturating_add(u16::try_from(used).unwrap_or(u16::MAX))
+}
+
+fn row_text_end(area: MenuArea, row: u16) -> u16 {
+    let end = area.left + area.width;
+    let is_top = row == area.top;
+    let is_bottom = row == area.top + area.height - 1;
+    let reserve = u16::from(is_top && area.has_above()) + u16::from(is_bottom && area.has_below());
+    end.saturating_sub(reserve)
+}
+
+fn draw_dividers(grid: &mut CellGrid, theme: &UiTheme, menu: &ContextMenu, area: MenuArea) {
+    let marker_col = area.left + TEXT_AT;
+    let end = area.left + area.width;
+    let line_style = CellStyle {
+        fg: theme.gutter_fg,
+        bg: theme.block_bg(),
+        modifiers: CellModifiers::NONE,
+    };
+    let title_style = CellStyle {
+        fg: theme.plugin_fg(PluginRole::Muted),
+        bg: theme.block_bg(),
+        modifiers: CellModifiers::NONE,
+    };
+    for (before, line) in menu.lines.iter().enumerate() {
+        let vrow = line.above + (before + 1) * area.line_rows - 1;
+        let Some(row) = area.screen_row(vrow) else {
+            continue;
+        };
+        let text_end = row_text_end(area, row);
+        let rule_end = end.saturating_sub(TEXT_AT).min(text_end);
+        for col in marker_col..rule_end {
+            grid.set_cell(
+                row,
+                col,
+                LINE,
+                line_style.fg,
+                line_style.bg,
+                None,
+                line_style.modifiers,
+            );
+        }
+        if let Some(name) = &line.name {
+            let after = put_truncated(grid, row, marker_col, text_end, name, title_style);
+            if after < rule_end {
+                grid.set_cell_with_char(
+                    row,
+                    after,
+                    ' ',
+                    title_style.fg,
+                    title_style.bg,
+                    None,
+                    CellModifiers::NONE,
+                );
+            }
+        }
+    }
+}
+
+fn draw_overflow_indicators(
+    grid: &mut CellGrid,
+    theme: &UiTheme,
+    area: MenuArea,
+    selected_row: Option<u16>,
+) {
+    let end = area.left + area.width;
+    let style_for = |row: u16| {
+        if selected_row == Some(row) {
+            (
+                theme.dialog_selected_bg,
+                CellModifiers::BOLD | CellModifiers::MARKED,
+            )
+        } else {
+            (theme.block_bg(), CellModifiers::NONE)
+        }
+    };
+    if area.height == 1 && area.has_above() && area.has_below() {
+        let (bg, mods) = style_for(area.top);
+        grid.set_cell(
+            area.top,
+            end.saturating_sub(2),
+            ARROW_UP,
+            theme.float_border_fg,
+            bg,
+            None,
+            mods,
+        );
+        grid.set_cell(
+            area.top,
+            end.saturating_sub(1),
+            ARROW_DOWN,
+            theme.float_border_fg,
+            bg,
+            None,
+            mods,
+        );
+        return;
+    }
+    if area.has_above() {
+        let (bg, mods) = style_for(area.top);
+        grid.set_cell(
+            area.top,
+            end.saturating_sub(1),
+            ARROW_UP,
+            theme.float_border_fg,
+            bg,
+            None,
+            mods,
+        );
+    }
+    if area.has_below() {
+        let bottom = area.top + area.height - 1;
+        let (bg, mods) = style_for(bottom);
+        grid.set_cell(
+            bottom,
+            end.saturating_sub(1),
+            ARROW_DOWN,
+            theme.float_border_fg,
+            bg,
+            None,
+            mods,
+        );
     }
 }
 
@@ -115,80 +328,66 @@ pub fn draw_context_menu(grid: &mut CellGrid, theme: &UiTheme, menu: &ContextMen
     let Some(area) = context_menu_area(menu, grid.width(), grid.height()) else {
         return;
     };
-    let end = area.left + area.width;
-    let fill = |grid: &mut CellGrid, row: u16, bg: Color| {
-        for col in area.left..end {
-            put(grid, row, col, end, " ", theme.float_fg, bg);
-        }
+    let key_at = area.left + TEXT_AT;
+    let label_at = key_at.saturating_add(u16::try_from(key_cols(menu) + KEY_GAP).unwrap_or(0));
+    let block = Rect {
+        row: area.top,
+        col: area.left,
+        width: area.width,
+        height: area.height,
     };
-    let key_at = area.left + KEY_AT;
-    let label_at = key_at + u16::try_from(key_cols(menu) + KEY_GAP).unwrap_or(0);
-    let (gray, bg) = (theme.gutter_fg, theme.cursorline_bg);
-    for (row, _) in (area.top..).zip(0..area.height) {
-        fill(grid, row, bg);
-        put(grid, row, area.left, end, BAR, gray, bg);
-    }
-    for (before, line) in menu.lines.iter().enumerate() {
-        // The last of the rows the line takes, below the blank one.
-        let offset = line.above + (before + 1) * area.line_rows - 1;
-        let row = area.top + u16::try_from(offset).unwrap_or(0);
-        for col in key_at..end.saturating_sub(KEY_AT) {
-            put(grid, row, col, end, LINE, gray, bg);
-        }
-        if let Some(name) = &line.name {
-            put(grid, row, key_at, end, &format!("{name} "), gray, bg);
-        }
-    }
+    fill_block(grid, block, theme.gutter_fg, theme);
+    draw_dividers(grid, theme, menu, area);
+
+    let mut selected_row = None;
     for (index, item) in menu.items.iter().enumerate() {
-        let row = area.top + u16::try_from(area.row_of(menu, index)).unwrap_or(0);
-        let (bg, bar) = if index == menu.selected {
-            (theme.dialog_selected_bg, theme.statusline_mode_bg)
-        } else {
-            (theme.cursorline_bg, theme.gutter_fg)
+        let Some(row) = area.screen_row(area.row_of(menu, index)) else {
+            continue;
         };
-        fill(grid, row, bg);
-        put(grid, row, area.left, end, BAR, bar, bg);
-        put(
+        let selected = index == menu.selected;
+        let (bg, text_mods) = if selected {
+            selected_row = Some(row);
+            select_block_row(grid, row, block, theme);
+            let state = CellModifiers::BOLD | CellModifiers::MARKED;
+            (theme.dialog_selected_bg, state)
+        } else {
+            (theme.block_bg(), CellModifiers::NONE)
+        };
+        let text_end = row_text_end(area, row);
+        put_truncated(
             grid,
             row,
             key_at,
-            end,
+            text_end,
             key_text(item),
-            theme.dialog_key_fg,
-            bg,
+            CellStyle {
+                fg: theme.dialog_key_fg,
+                bg,
+                modifiers: text_mods,
+            },
         );
-        put(grid, row, label_at, end, &item.label, theme.float_fg, bg);
+        if label_at < text_end {
+            put_truncated(
+                grid,
+                row,
+                label_at,
+                text_end,
+                &item.label,
+                CellStyle {
+                    fg: theme.float_fg,
+                    bg,
+                    modifiers: text_mods,
+                },
+            );
+        }
+    }
+
+    draw_overflow_indicators(grid, theme, area, selected_row);
+    if let Some(row) = selected_row {
+        grid.set_cursor(Some((row, key_at)), CursorShape::Block);
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use ruvi_core::overlays::MenuGroup;
-
-    use super::*;
-
-    fn menu() -> ContextMenu {
-        let group = |name, label| MenuGroup::new(name, vec![MenuItem::new(label, "a")]);
-        ContextMenu::new(
-            vec![group(None, "Open"), group(Some("File"), "New")],
-            (0, 0),
-        )
-    }
-
-    #[test]
-    fn a_blank_row_goes_above_a_line_and_takes_no_click() {
-        let area = context_menu_area(&menu(), 40, 20).unwrap();
-        assert_eq!(area.height, 4);
-        let at = |row| context_menu_item_at(&menu(), (40, 20), (area.top + row, area.left));
-        assert_eq!([at(0), at(1), at(2), at(3)], [Some(0), None, None, Some(1)]);
-    }
-
-    #[test]
-    fn a_short_screen_drops_the_blank_rows_first() {
-        let area = context_menu_area(&menu(), 40, 3).unwrap();
-        assert_eq!(area.height, 3);
-        let second = context_menu_item_at(&menu(), (40, 3), (area.top + 2, area.left));
-        assert_eq!(second, Some(1));
-        assert!(context_menu_area(&menu(), 40, 2).is_none());
-    }
-}
+#[path = "context_menu_tests.rs"]
+mod tests;

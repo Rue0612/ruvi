@@ -47,7 +47,7 @@ pub(crate) fn lsp_tick(
         redraw = true;
     }
     redraw |= services.progress.update(editor, now);
-    redraw |= services.git_signs.sync(editor, config.git_signs.enabled);
+    redraw |= super::git_changes::sync(config, editor, modal, &mut services.git_signs);
     redraw
 }
 
@@ -314,7 +314,7 @@ pub(crate) fn init_post_frame1_services(
         external_warnings.extend(loaded.bind(modal));
     }
     for warning in &keymap_warnings {
-        tracing::warn!("{warning}");
+        log::warn!("{warning}");
     }
     if let Some(first) = keymap_warnings.first() {
         modal.set_status_message(Some(format!(
@@ -327,7 +327,7 @@ pub(crate) fn init_post_frame1_services(
         )));
     }
     if let Some(first) = external_warnings.first() {
-        tracing::warn!("{}", external_warnings.join("; "));
+        log::warn!("{}", external_warnings.join("; "));
         modal.set_status_message(Some(first.clone()));
     }
     if externals.is_some() {
@@ -364,6 +364,7 @@ pub(crate) fn init_post_frame1_services(
         plugins.register(features::packages::plugin_spec(
             paths,
             packages::wanted(config),
+            config.packages.details,
             features::packages::Hooks {
                 wake: Arc::new(move || {
                     let _ = wake_tx.try_send(AppEvent::Redraw);

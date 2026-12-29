@@ -184,7 +184,6 @@ impl ModalEngine {
         }
     }
 
-    #[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
     pub(crate) fn execute_visual_operator(
         &mut self,
         editor: &mut EditorState,
@@ -192,18 +191,9 @@ impl ModalEngine {
         register: Option<RegisterName>,
         count: usize,
     ) -> Result<(), ModalError> {
-        let Some(vis) = self.visual.take() else {
+        let Some((vis, cur)) = self.take_visual_selection(editor, Mode::Normal) else {
             return Ok(());
         };
-        let cur = editor.cursor();
-        self.last_visual = Some(LastVisualState {
-            kind: vis.kind,
-            anchor: vis.anchor,
-            cursor: cur,
-            block_want_eol: vis.block_want_eol,
-        });
-        record_visual_marks(editor, vis.anchor, cur);
-        self.mode = Mode::Normal;
 
         if vis.kind == VisualKind::Block {
             return self.execute_block_visual_operator(

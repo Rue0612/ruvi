@@ -1,6 +1,6 @@
 //! Terminal-agnostic input events and [`Frontend`] rendering trait.
 //!
-//! Decouples `ruvi-tui::ui` (and future GUI targets) from `crossterm`.
+//! Decouples `ruvi-tui::ui` (and future GUI targets) from the terminal library.
 
 use std::ops::{BitOr, BitOrAssign};
 use std::time::Duration;
@@ -238,7 +238,7 @@ pub enum InputEvent {
     FocusLost,
 }
 
-/// Abstract display & input backend (implemented by `CrosstermFrontend` and future GUI backends).
+/// Abstract display & input backend (implemented by `TerminalFrontend` and future GUI backends).
 pub trait Frontend {
     /// Returns the current surface dimensions `(cols, rows)`.
     fn size(&self) -> Result<(u16, u16), UiError>;

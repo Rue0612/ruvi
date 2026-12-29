@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
+use ruvi_core::persistence::create_private_dir;
 use tempfile::TempDir;
 
 use crate::needs::{Need, available};
@@ -35,7 +36,7 @@ impl User {
             started: Vec::new(),
             program: RUVI.into(),
         })?;
-        std::fs::create_dir(user.runtime()).unwrap();
+        create_private_dir(&user.runtime()).unwrap();
         Some(user)
     }
 

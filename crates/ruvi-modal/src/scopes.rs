@@ -61,7 +61,7 @@ impl KeyModifiers {
     }
 }
 
-/// Logical key identity decoupled from terminal backend crates such as `crossterm`.
+/// Logical key identity decoupled from terminal backend crates such as `termina`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum KeyCode {
     /// Printable Unicode scalar character (including `' '` for space).

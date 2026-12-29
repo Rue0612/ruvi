@@ -3,12 +3,18 @@
 
 use std::ops::Range;
 
-use super::source::{DisplayState, PickerSource, Role, Row, Span};
+use super::source::{DisplayState, PickerSource, Role, Row, Span, count_of};
 use crate::external_plugins::PendingItem;
 use crate::file_index::Ranker;
 use crate::plugin::HostRequest;
+use ruvi_tui::ui::KeyHint;
 
-const PENDING_FOOTER: &str = "Enter open · Ctrl-t map · Ctrl-n/p move · Ctrl-u/w clear · Esc close";
+const PENDING_KEYS: &[KeyHint] = &[
+    ("Enter", "open"),
+    ("Ctrl-t", "map"),
+    ("Ctrl-n/p", "move"),
+    ("Esc", "close"),
+];
 
 /// What waits for the user.
 pub(crate) struct PendingSource {
@@ -43,11 +49,11 @@ impl PendingItem {
 
 impl PickerSource for PendingSource {
     fn title(&self) -> &'static str {
-        " Pending "
+        "Pending"
     }
 
     fn count(&self) -> String {
-        format!("{}/{}", self.hits.len(), self.items.len())
+        count_of(self.hits.len(), self.items.len())
     }
 
     fn len(&self) -> usize {
@@ -62,8 +68,8 @@ impl PickerSource for PendingSource {
         }
     }
 
-    fn footer(&self) -> &'static str {
-        PENDING_FOOTER
+    fn keys(&self) -> &'static [KeyHint<'static>] {
+        PENDING_KEYS
     }
 
     /// Best first; all of them, in order, when the query is empty.

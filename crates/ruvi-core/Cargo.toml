@@ -13,7 +13,6 @@ treesitter = ["dep:tree-sitter", "dep:tree-sitter-loader", "dep:toml", "dep:semv
 [dependencies]
 compact_str = { workspace = true }
 ec4rs = { workspace = true }
-gix-imara-diff = { workspace = true }
 lz4_flex = { workspace = true }
 notify = { workspace = true }
 postcard = { workspace = true }
@@ -23,10 +22,11 @@ semver = { workspace = true, optional = true }
 serde = { workspace = true }
 serde_json = { workspace = true, optional = true }
 sha2 = { workspace = true }
+similar = { workspace = true }
 tempfile = { workspace = true }
 thiserror = { workspace = true }
 toml = { workspace = true, optional = true }
-tracing = { workspace = true }
+log = { workspace = true }
 tree-sitter = { workspace = true, optional = true }
 tree-sitter-loader = { workspace = true, optional = true }
 unicode-segmentation = { workspace = true }
@@ -56,4 +56,8 @@ harness = false
 
 [[bench]]
 name = "diagnostics_snapshot"
+harness = false
+
+[[bench]]
+name = "diagnostic_lines"
 harness = false

@@ -7,6 +7,7 @@
 //! `docked_keys.rs`, its drawing in `ruvi_tui::ui::docked_input`.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
 
 use ruvi_core::editor::{BufferId, EditorState, TabId};
 use ruvi_core::layout::Rect;
@@ -25,6 +26,7 @@ use ruvi_tui::ui::sanitize_text;
 
 use super::docked_keys::plugin_keys;
 use super::host_ui::Notice;
+use super::roots::Root;
 use super::{invalid, to_value};
 use crate::images::attach::Attachments;
 use crate::images::config::ImagesConfig;
@@ -79,6 +81,8 @@ pub struct Docked {
     pub(super) outgoing: Vec<Notice>,
     pub(crate) image_options: ImagesConfig,
     pub(crate) pasted: Pasted,
+    /// Roots of images the user submitted to each plugin via `ui/input/submit`.
+    submitted_images: BTreeMap<String, Vec<Root>>,
     /// Why the last paste failed, for the message line.
     pub(crate) notice: Option<String>,
 }
@@ -292,6 +296,8 @@ impl Docked {
             }
             true
         });
+        self.submitted_images
+            .retain(|plugin, _| running.contains(plugin));
         !gone.is_empty() || self.transcripts.len() != before
     }
 
@@ -303,6 +309,18 @@ impl Docked {
                 .images
                 .as_mut()
                 .map_or_else(Vec::new, Attachments::take);
+            if !images.is_empty() {
+                let allowed = self
+                    .submitted_images
+                    .entry(input.plugin.clone())
+                    .or_default();
+                for image in &images {
+                    let root = Root::resolve(Path::new(image));
+                    if !allowed.contains(&root) {
+                        allowed.push(root);
+                    }
+                }
+            }
             self.outgoing.push(Notice {
                 plugin: input.plugin.clone(),
                 method: methods::UI_INPUT_SUBMIT,
@@ -314,6 +332,11 @@ impl Docked {
                 }),
             });
         }
+    }
+
+    /// Roots of images the user submitted to `plugin` via `ui/input/submit`.
+    pub(crate) fn submitted_image_roots(&self, plugin: &str) -> &[Root] {
+        self.submitted_images.get(plugin).map_or(&[], Vec::as_slice)
     }
 
     /// Gives the keys to the input of `tab`, or takes them back.

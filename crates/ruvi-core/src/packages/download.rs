@@ -3,11 +3,16 @@
 //! and running `gzip` and `cargo`, always without a shell.
 
 use std::ffi::OsStr;
+use std::fs::File;
 use std::io::Read;
 use std::path::Path;
-use std::process::{Command, Output, Stdio};
+use std::process::{Child, Command, Output, Stdio};
+use std::sync::mpsc::channel;
+use std::time::{Duration, Instant};
 
 use sha2::{Digest, Sha256};
+
+use super::limits::{printed, read_in_background, receive, wait_within};
 
 /// Largest file a download or a `.gz` may produce. The largest package today
 /// is about 120 MB.
@@ -20,6 +25,9 @@ pub(super) const STALL_BYTES_PER_SEC: &str = "1024";
 pub(super) const STALL_SECS: &str = "60";
 /// Seconds one download may take in total.
 const MAX_DOWNLOAD_SECS: &str = "3600";
+/// How long a program may take to write one file. A little more than curl
+/// gives itself, so that its own error is the one shown.
+const MAX_RUN_TIME: Duration = Duration::from_secs(3660);
 
 /// Runs `program` in `dir`, for tools that obey files of the folder they start in
 /// (rustup's `cargo` reads `rust-toolchain.toml`): the open folder is not
@@ -37,13 +45,18 @@ pub(super) fn run_in(dir: &Path, program: &str, args: &[&OsStr]) -> Result<(), S
 }
 
 /// Runs `program` and writes what it prints to the new file `dest`, stopping
-/// it past [`MAX_FILE_BYTES`].
+/// it past [`MAX_FILE_BYTES`] or [`MAX_RUN_TIME`].
 pub(super) fn run_to_file(program: &str, args: &[&OsStr], dest: &Path) -> Result<(), String> {
-    run_capped(program, args, dest, MAX_FILE_BYTES)
+    run_capped(program, args, dest, (MAX_FILE_BYTES, MAX_RUN_TIME))
 }
 
-fn run_capped(program: &str, args: &[&OsStr], dest: &Path, max: u64) -> Result<(), String> {
-    let mut file = std::fs::File::create(dest).map_err(|e| e.to_string())?;
+fn run_capped(
+    program: &str,
+    args: &[&OsStr],
+    dest: &Path,
+    (max, time): (u64, Duration),
+) -> Result<(), String> {
+    let file = File::create(dest).map_err(|e| e.to_string())?;
     let mut child = Command::new(program)
         .args(args)
         .stdin(Stdio::null())
@@ -51,25 +64,49 @@ fn run_capped(program: &str, args: &[&OsStr], dest: &Path, max: u64) -> Result<(
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| start_error(program, &e))?;
-    let copied = child.stdout.take().map_or(Ok(0), |out| {
-        std::io::copy(&mut out.take(max + 1), &mut file)
-    });
-    let failure = match copied {
-        Ok(bytes) if bytes <= max => None,
-        Ok(_) => Some(format!(
-            "{program} stopped: the file is larger than {} MiB",
-            max / BYTES_PER_MIB
-        )),
-        Err(e) => Some(e.to_string()),
-    };
-    if let Some(message) = failure {
+    let finished = copy_within(&mut child, file, max, Instant::now() + time);
+    if finished.is_err() {
         let _ = child.kill();
         let _ = child.wait();
         let _ = std::fs::remove_file(dest);
-        return Err(message);
     }
-    let output = child.wait_with_output().map_err(|e| e.to_string())?;
-    check(program, &output)
+    check(
+        program,
+        &finished.map_err(|e| format!("{program} stopped: {e}"))?,
+    )
+}
+
+/// Copies what `child` prints to `file` until it ends. Its errors are read at
+/// the same time: it would wait for ever on a full pipe.
+fn copy_within(
+    child: &mut Child,
+    mut file: File,
+    max: u64,
+    deadline: Instant,
+) -> Result<Output, String> {
+    let errors = read_in_background(child.stderr.take());
+    let stdout = child.stdout.take();
+    let (say, copied) = channel();
+    std::thread::spawn(move || {
+        let bytes = stdout.map_or(Ok(0), |out| {
+            std::io::copy(&mut out.take(max + 1), &mut file)
+        });
+        // Before anyone may run it: a file open for writing can't be run.
+        drop(file);
+        // Nobody waits for it after the deadline.
+        let _ = say.send(bytes);
+    });
+    if receive(&copied, deadline)?.map_err(|e| e.to_string())? > max {
+        return Err(format!(
+            "the file is larger than {} MiB",
+            max / BYTES_PER_MIB
+        ));
+    }
+    Ok(Output {
+        status: wait_within(child, deadline, || Ok(()))?,
+        stdout: Vec::new(),
+        stderr: printed(&errors, deadline)?,
+    })
 }
 
 pub(super) fn start_error(program: &str, e: &std::io::Error) -> String {
@@ -159,7 +196,7 @@ pub(super) fn verify_sha256(file: &Path, expected: &str) -> Result<(), String> {
 pub(super) fn make_executable(path: &Path) -> std::io::Result<()> {
     use std::os::unix::fs::PermissionsExt;
     let mut perms = std::fs::metadata(path)?.permissions();
-    perms.set_mode(perms.mode() | 0o755);
+    perms.set_mode((perms.mode() & !0o022) | 0o755);
     std::fs::set_permissions(path, perms)
 }
 
