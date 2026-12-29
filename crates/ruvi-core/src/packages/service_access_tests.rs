@@ -74,7 +74,7 @@ impl World {
             program: &self.at("data/plugin-services/demo/1.0.0/daemon"),
             requested: &self.requested,
             sites: &["api.example.com", "blocked.example.com"].map(|s| s.parse().unwrap()),
-            sidecars: Some("agents"),
+            sidecars: &["agents", "tools"].map(str::to_owned),
             plugins_dir: &self.at("data/plugins"),
             data_dir: &self.at("data/plugin-data/demo"),
             private: &[&self.at("config/ruvi/config.toml"), &self.at("state")],
