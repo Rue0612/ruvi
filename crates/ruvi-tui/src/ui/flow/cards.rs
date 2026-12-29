@@ -12,7 +12,6 @@ use crate::ui::PluginRole;
 use crate::ui::grid::{CellGrid, CellModifiers, Color};
 use crate::ui::render::UiTheme;
 use crate::ui::sanitize::sanitize_text;
-use crate::ui::selection::SELECTION_MARKER;
 
 use super::card_folder::{draw_tab, folder_tint};
 use super::card_links::{draw_labels, draw_links, draw_shapes, faint};
@@ -338,20 +337,19 @@ fn draw_card(b: &MapBox, canvas: Canvas, grid: &mut CellGrid, theme: &UiTheme) {
     let end = pen.end;
     if border.is_some() {
         draw_on_border(&mut pen, b, card, line.0, theme);
-        if b.selected {
-            pen.write(SELECTION_MARKER, theme.dialog_key_fg, CellModifiers::BOLD);
-        }
     } else {
         let label = if folder { "" } else { &card.label };
-        draw_beside_title(&mut pen, card, label, b.selected, theme);
+        draw_beside_title(&mut pen, card, label, theme);
     }
     let title_fg = if muted_card {
         theme.plugin_fg(PluginRole::Muted)
     } else {
         theme.fg
     };
+    // No marker: the card's background shows the selection, and without
+    // colors its title is in reverse video.
     let title_weight = if b.selected {
-        CellModifiers::BOLD
+        CellModifiers::BOLD | CellModifiers::MARKED
     } else {
         CellModifiers::NONE
     };
@@ -412,13 +410,7 @@ fn draw_on_border(pen: &mut Pen<'_>, b: &MapBox, card: &FlowCardState, fg: Color
 
 /// The status of a card with no border at the right end of its first row,
 /// and its kind before the title. Leaves the pen where the title goes.
-fn draw_beside_title(
-    pen: &mut Pen<'_>,
-    card: &FlowCardState,
-    label: &str,
-    selected: bool,
-    theme: &UiTheme,
-) {
+fn draw_beside_title(pen: &mut Pen<'_>, card: &FlowCardState, label: &str, theme: &UiTheme) {
     let (left, row) = pen.at;
     if let Some(status) = &card.status {
         let start = pen.end.saturating_sub(status.text.as_str().width());
@@ -427,9 +419,6 @@ fn draw_beside_title(
         pen.write(&status.text, color, CellModifiers::NONE);
         pen.end = start.saturating_sub(STATUS_GAP).max(left);
         pen.at = (left, row);
-    }
-    if selected {
-        pen.write(SELECTION_MARKER, theme.dialog_key_fg, CellModifiers::BOLD);
     }
     if !label.is_empty() {
         pen.write(&format!("{label} "), theme.fg, CellModifiers::NONE);
