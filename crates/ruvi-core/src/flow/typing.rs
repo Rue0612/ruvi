@@ -42,15 +42,7 @@ impl CardTyping {
     /// Inserts `text` at the cursor, as far as it fits. A line break in it
     /// becomes a space.
     pub fn insert(&mut self, text: &str) {
-        let room = MAX_INPUT_CHARS.saturating_sub(self.input.text().chars().count());
-        let one_line = text.trim_end().lines().collect::<Vec<_>>().join(" ");
-        let text = if text.contains(['\n', '\r']) {
-            one_line
-        } else {
-            text.to_owned()
-        };
-        let fits: String = text.chars().take(room).collect();
-        self.input.insert(&fits.replace('\r', " "));
+        self.input.insert_line(text, MAX_INPUT_CHARS);
     }
 
     /// The text to send, or `None` when there is none.
