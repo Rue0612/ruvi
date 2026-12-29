@@ -5,6 +5,8 @@
 //! history, log, register or recovery copy gets it, and neither does another
 //! plugin, whose new window goes under the one the user writes in.
 
+use std::time::Instant;
+
 use ruvi_core::text_input::TextInput;
 use ruvi_modal::{KeyCode, KeyPress};
 use ruvi_protocols::plugin::{FieldMask, Style, UiFieldSubmitParams, View, ViewField};
@@ -37,6 +39,10 @@ pub(in crate::external_plugins) struct Field {
     input: TextInput,
     /// The keys go to the lines below instead.
     left: bool,
+    /// Since when it is in front of the user, until it takes a key.
+    pub(super) seen: Option<Instant>,
+    /// It took a key that was meant for it.
+    pub(super) used: bool,
 }
 
 /// How many lines of `view` are above its field. `None` without a field.

@@ -96,7 +96,7 @@ pub(crate) fn editor_takes_paste(
     services: &mut RuntimeServices,
 ) -> bool {
     if services.plugins.has_focus() {
-        if editor.dialog().is_none() {
+        if editor.dialog().is_none() && super::questions::window_takes_paste(services) {
             services.plugins.handle_paste(text);
         }
         return false;
@@ -184,7 +184,8 @@ pub(crate) fn tick(
     externals
         .plugin_ui_mut()
         .sync_card_keys(editor, modal.registry());
-    redraw | ask_next(editor, modal, services)
+    redraw |= ask_next(editor, modal, services);
+    redraw | super::questions::show_windows(editor, modal, services)
 }
 
 /// Shows the next queued `ui/confirm` when it may open

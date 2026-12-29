@@ -141,3 +141,154 @@ pub(crate) fn with_views() -> PluginHost {
     assert!(host.load(PLUGIN_NAME));
     host
 }
+
+fn window_with_a_field() -> View {
+    View {
+        field: Some(ruvi_protocols::plugin::ViewField::default()),
+        ..View::default()
+    }
+}
+
+/// Services with the windows of plugins, on a screen.
+fn on_screen() -> RuntimeServices {
+    let mut services = RuntimeServices::bare(with_views());
+    views(&mut services).set_screen(Some((100, 30)));
+    services
+}
+
+fn views(services: &mut RuntimeServices) -> &mut PluginViews {
+    services.plugins.get_mut::<PluginViews>().unwrap()
+}
+
+#[test]
+fn a_window_with_a_field_waits_while_the_user_writes() {
+    let mut editor = EditorState::new();
+    let mut writing = ModalEngine::new();
+    let insert = Action::EnterInsert(ruvi_modal::InsertPos::Before);
+    let _ = writing.execute_action(insert, &mut editor);
+    let mut services = on_screen();
+    let id = views(&mut services)
+        .ask("tools", window_with_a_field())
+        .unwrap();
+    services.questions.set_delay(Duration::ZERO);
+    assert!(!show_windows(&editor, &writing, &mut services));
+    assert!(!services.plugins.has_focus(), "the file keeps the keys");
+
+    // The plugin can change or close it meanwhile.
+    let waiting = views(&mut services);
+    waiting.update("tools", id, window_with_a_field()).unwrap();
+    assert!(waiting.update("other", id, View::default()).is_err());
+
+    let modal = ModalEngine::new();
+    services.questions.set_delay(DELAY);
+    assert!(!show_windows(&editor, &modal, &mut services), "a key now");
+    services.questions.set_delay(Duration::ZERO);
+    assert!(show_windows(&editor, &modal, &mut services));
+    assert!(services.plugins.has_focus());
+    assert!(!show_windows(&editor, &modal, &mut services), "only once");
+}
+
+#[test]
+fn over_a_window_of_its_own_a_plugin_may_show_a_field_and_others_wait() {
+    let mut editor = EditorState::new();
+    let mut writing = ModalEngine::new();
+    let insert = Action::EnterInsert(ruvi_modal::InsertPos::Before);
+    let _ = writing.execute_action(insert, &mut editor);
+    let mut services = on_screen();
+    services.questions.set_delay(Duration::ZERO);
+    let windows = views(&mut services);
+    windows.open("tools", View::default()).unwrap();
+    windows.ask("other", window_with_a_field()).unwrap();
+    assert!(!show_windows(&editor, &writing, &mut services));
+    views(&mut services)
+        .ask("tools", window_with_a_field())
+        .unwrap();
+    assert!(show_windows(&editor, &writing, &mut services));
+    assert_eq!(views(&mut services).front_owner(), Some("tools"));
+}
+
+#[test]
+fn a_waiting_window_goes_away_with_its_plugin_or_when_it_is_closed() {
+    let (editor, modal) = (EditorState::new(), ModalEngine::new());
+    let mut services = on_screen();
+    services.questions.set_delay(Duration::ZERO);
+    let windows = views(&mut services);
+    let id = windows.ask("tools", window_with_a_field()).unwrap();
+    windows.close("tools", id).unwrap();
+    windows.ask("gone", window_with_a_field()).unwrap();
+    assert!(windows.owners().contains("gone"));
+    windows.close_all_of("gone");
+    assert!(!show_windows(&editor, &modal, &mut services));
+}
+
+#[test]
+fn a_field_takes_its_first_input_after_a_pause_once_it_was_seen() {
+    let start = Instant::now();
+    let mut services = on_screen();
+    let windows = views(&mut services);
+    windows.open("tools", window_with_a_field()).unwrap();
+    assert!(!windows.takes_input(true, DELAY, start), "not seen yet");
+    windows.note_front(true, start);
+    assert!(!windows.takes_input(true, DELAY, start + MOMENT));
+    assert!(!windows.takes_input(false, DELAY, start + DELAY * 2));
+    assert!(windows.takes_input(true, DELAY, start + DELAY * 2));
+    assert!(windows.takes_input(false, DELAY, start + DELAY * 2 + MOMENT));
+}
+
+/// A plugin can't give a window a field in the middle of typing, nor another
+/// question in the field it has.
+#[test]
+fn a_field_that_an_update_adds_or_changes_waits_again() {
+    let start = Instant::now();
+    let later = start + DELAY;
+    let mut services = on_screen();
+    let windows = views(&mut services);
+    let id = windows.open("tools", View::default()).unwrap();
+    windows.note_front(true, start);
+    assert!(windows.takes_input(false, DELAY, start), "it has no field");
+    let mut view = window_with_a_field();
+    for label in ["Name", "Password"] {
+        view.field.as_mut().unwrap().label = label.to_owned();
+        windows.update("tools", id, view.clone()).unwrap();
+        assert!(!windows.takes_input(true, DELAY, later), "{label}");
+        windows.note_front(true, start);
+        assert!(windows.takes_input(true, DELAY, later), "{label}");
+    }
+    windows.update("tools", id, view).unwrap();
+    assert!(windows.takes_input(false, DELAY, later), "the same field");
+}
+
+#[test]
+fn a_field_that_was_covered_waits_again() {
+    let start = Instant::now();
+    let later = start + DELAY;
+    let mut services = on_screen();
+    let windows = views(&mut services);
+    windows.open("tools", window_with_a_field()).unwrap();
+    windows.note_front(true, start);
+    assert!(windows.takes_input(true, DELAY, later));
+    windows.note_front(false, later);
+    windows.note_front(true, later);
+    assert!(!windows.takes_input(true, DELAY, later + MOMENT));
+}
+
+#[test]
+fn early_typing_and_pastes_do_not_reach_the_field() {
+    let mut services = on_screen();
+    views(&mut services)
+        .open("tools", window_with_a_field())
+        .unwrap();
+    let mut editor = EditorState::new();
+    let modal = ModalEngine::new();
+    let _ = show_windows(&editor, &modal, &mut services);
+    let _ = services.questions.answer(KeyPress::char('a'), false);
+    assert!(!window_takes_input(&mut services));
+    let paste = |services: &mut RuntimeServices, editor: &mut EditorState| {
+        crate::app::plugin_ui::editor_takes_paste("code", editor, services)
+    };
+    assert!(!paste(&mut services, &mut editor), "nor the file");
+    assert!(!in_field(&services), "nothing is written");
+    services.questions.set_delay(Duration::ZERO);
+    assert!(!paste(&mut services, &mut editor));
+    assert!(in_field(&services));
+}

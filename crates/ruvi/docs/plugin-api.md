@@ -525,6 +525,8 @@ The field has the keyboard first:
 | `<BS>`, `<C-h>`, `<Del>`, `<C-w>`, `<C-u>` | Delete, as on the command line |
 | `<Esc>`, `<C-[>`, `<C-c>` | Close the view |
 
+A window with a field opens as a question does: once the user stopped typing for `question_delay`, and not while they write in a file or a chat. Over a window of your own it only waits for the pause. `ui/open` answers at once even so. The field takes its first key or paste after another pause, once it was on the screen for `question_delay`. So does a field that `ui/update` adds or whose `label` or `mask` it changes.
+
 Pasted text goes in the field and waits for `<CR>`; line breaks in it become spaces. A field holds 16,384 characters. The view's own `keys` work only on the choices, and can't be `<Tab>` or `<S-Tab>`.
 
 You get the text only when the user sends it, and Ruvi keeps no copy. `ui/update` keeps what is typed while `label` and `mask` stay the same, and empties the field otherwise. While a field has the keyboard, a view that another plugin opens goes under it. An older Ruvi ignores `field`.

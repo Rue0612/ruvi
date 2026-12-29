@@ -12,6 +12,7 @@ Accepted, 2026-12-29.
 **The text may be a secret:**
 - It is only in the field until it is sent. No history, register, recovery copy or log gets it, and the SDK's `Debug` leaves it out.
 - While a field has the keyboard, a window that another plugin opens goes under it. Otherwise that plugin could get what you are about to paste.
+- A window with a field opens as a question does (0044): after a pause, and not while you write somewhere else. The field takes its first key or paste after a pause too, once you could see it. The same goes for a field that an update adds or changes, and for one that another window or a question covered.
 - No question opens while you write in a field, and a paste over a question is dropped.
 - An update keeps the text only for the same label and mask, so a plugin can't uncover it.
 - Nothing is written in a field that the screen is too small to show.
