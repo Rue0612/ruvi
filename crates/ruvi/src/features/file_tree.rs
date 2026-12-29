@@ -42,6 +42,8 @@ mod marks;
 mod menu;
 #[path = "file_tree_plugin.rs"]
 mod plugin;
+#[path = "file_tree_preview.rs"]
+pub mod preview;
 #[path = "file_tree_render.rs"]
 mod render;
 #[path = "file_tree_sidebar.rs"]
@@ -246,6 +248,8 @@ pub struct FileTree {
     side: sidebar::Side,
     /// The files of closed folders, for the filter.
     search: found::Search,
+    /// The selected file's text (`file_tree_layout = "preview"`).
+    preview: preview::Preview,
 }
 
 impl FileTree {
@@ -280,6 +284,7 @@ impl FileTree {
             unfiltered: 0,
             side: sidebar::Side::default(),
             search: found::Search::default(),
+            preview: preview::Preview::default(),
         }
     }
 
@@ -334,6 +339,7 @@ impl FileTree {
         self.clear_status();
         self.menu = None;
         self.menu_pending.clear();
+        self.preview.clear();
     }
 
     /// Toggles the file tree open or closed.
@@ -833,6 +839,16 @@ impl FileTree {
                 Some(self.open_menu((mouse.row, mouse.column), (term_cols, term_rows), registry))
             }
             MouseKind::ScrollDown | MouseKind::ScrollUp if inside => {
+                // Over the file's text, the wheel moves the text.
+                let lines = MOUSE_WHEEL_ENTRIES.cast_signed();
+                let lines = if mouse.kind == MouseKind::ScrollDown {
+                    lines
+                } else {
+                    -lines
+                };
+                if self.preview.wheel(mouse, lines) {
+                    return Some(FileTreeOutcome::None);
+                }
                 if self.entries.is_empty() {
                     return None;
                 }
@@ -881,7 +897,7 @@ impl FileTree {
     /// current scroll so selecting a visible entry never makes the list jump.
     fn entry_at(&mut self, col: u16, row: u16, term_cols: u16, term_rows: u16) -> Option<usize> {
         let layout = self.layout(term_cols, term_rows);
-        let (area, list) = (layout.area, layout.list);
+        let (area, list) = (layout.row, layout.list);
         if col < area.col || col >= area.col.saturating_add(area.width) || row < list.row {
             return None;
         }
@@ -1528,6 +1544,7 @@ pub fn plugin_spec(
     have_nerd_font: bool,
     wake: Wake,
     lister: Lister,
+    pane: Box<dyn preview::Pane>,
 ) -> PluginSpec {
     PluginSpec {
         name: PLUGIN_NAME,
@@ -1538,6 +1555,7 @@ pub fn plugin_spec(
             let mut tree = FileTree::new(root, float_id, have_nerd_font);
             tree.set_search(lister, Arc::clone(&wake));
             tree.set_wake(wake);
+            tree.set_pane(pane);
             Box::new(tree)
         }),
     }

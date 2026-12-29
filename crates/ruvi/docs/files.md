@@ -4,6 +4,8 @@
 
 `\` or `ruvi <dir>` opens it. `file_tree = false` turns it off. It is a box over the dimmed editor, with the keys at its foot.
 
+`file_tree_layout = "preview"` makes the box wider, with the text of the selected file beside the list, as in the searches (`:help search-preview`). It is only read, never opened: the wheel over it scrolls it. A folder shows no text, and on a screen under 90 columns or 16 rows the box is the plain one.
+
 `file_tree_layout = "sidebar"` puts it at the left instead, with the code in sight. It stays open while you edit and after a file is opened.
 
 - `\` opens it, or gives it the keys; inside it, `\` or `q` closes it

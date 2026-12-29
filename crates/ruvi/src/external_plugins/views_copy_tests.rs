@@ -191,7 +191,7 @@ fn the_plugin_cannot_hide_the_text() {
     let cell = grid.get(row, col).unwrap();
     let theme = UiTheme::default();
     assert_ne!(cell.fg, cell.bg);
-    assert_eq!(cell.bg, theme.float_bg);
+    assert_eq!(cell.bg, theme.block_bg());
 }
 
 #[test]

@@ -24,7 +24,9 @@ pub(crate) fn animation_wait(
     let glide = services.externals.as_ref().and_then(Externals::glide_wait);
     let picker = services.plugins.get::<Picker>();
     let preview = picker.and_then(|picker| picker.preview_wait(now));
-    [editor.animation_wait(now), glide, preview]
+    let tree = services.plugins.get::<FileTree>();
+    let tree = tree.and_then(|tree| tree.preview_wait(now));
+    [editor.animation_wait(now), glide, preview, tree]
         .into_iter()
         .flatten()
         .min()

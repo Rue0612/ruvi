@@ -5,6 +5,7 @@ use super::pending_save::{Step, run_action, run_queued};
 use super::read_only_view::{open_help_topic, open_messages};
 use super::services::finish_open_file;
 use crate::*;
+use ruvi_modal::ex_run::PROGRAM_OUTPUT_COMMAND;
 
 pub(crate) fn execute_actions(
     actions: Vec<Action>,
@@ -38,7 +39,7 @@ pub(crate) fn execute_single_action(
     modal: &mut ModalEngine,
     config: &RuviConfig,
     grid: &mut CellGrid,
-    frontend: Option<&mut TerminalFrontend>,
+    mut frontend: Option<&mut TerminalFrontend>,
     services: &mut RuntimeServices,
 ) -> Result<Option<i32>, UiError> {
     let could_save = matches!(
@@ -66,6 +67,11 @@ pub(crate) fn execute_single_action(
     };
 
     let executed = modal.execute_action(action, editor);
+    if modal.take_program_ran()
+        && let Some(frontend) = &mut frontend
+    {
+        frontend.invalidate_all();
+    }
     if let Some((forward, before)) = diff_jump {
         super::review::after_diff_jump(before, forward, editor, services);
     }
@@ -142,6 +148,14 @@ pub(crate) fn execute_single_action(
                     if viewports_need_sync(editor, grid.width(), grid.height()) {
                         sync_viewport(editor, grid.width(), grid.height());
                     }
+                }
+                DispatchOutcome::Custom(cmd_id) if cmd_id.as_str() == PROGRAM_OUTPUT_COMMAND => {
+                    super::programs::show_output(editor, modal, grid);
+                }
+                DispatchOutcome::Custom(cmd_id)
+                    if super::change_dir::is_command(cmd_id.as_str()) =>
+                {
+                    super::change_dir::run_command(cmd_id.as_str(), editor, modal);
                 }
                 DispatchOutcome::Custom(cmd_id)
                     if super::lifecycle::is_lifecycle_command(cmd_id.as_str()) =>

@@ -1,0 +1,25 @@
+# Lines through a program, and the lines that a program prints.
+
+text   delta\n  bravo\n  charlie\n  alpha
+:1,3!sort<CR> =>   bravo\n  charlie\n  delta\n  alpha @0,2
+:%!sort<CR> =>   alpha\n  bravo\n  charlie\n  delta @0,2
+:%!cat<CR> =>   delta\n  bravo\n  charlie\n  alpha @0,2
+:%!sort | head -n 1<CR> =>   alpha @0,2
+:2!printf 'x\ny\nz'<CR> =>   delta\nx\ny\nz\n  charlie\n  alpha @1,0
+:2,3!true<CR> =>   delta\n  alpha @1,2
+:%!true<CR> =>  @0,0
+:2!printf '\n'<CR> =>   delta\n\n  charlie\n  alpha @1,0
+:2!printf 'a\r\nb\r\n'<CR> =>   delta\na\nb\n  charlie\n  alpha @1,0
+:3,$!cat -n | cut -c 6-<CR> =>   delta\n  bravo\n1\t  charlie\n2\t  alpha @2,0
+:%!sort<CR>u =>   delta\n  bravo\n  charlie\n  alpha @0,0
+:5!cat<CR> =>   delta\n  bravo\n  charlie\n  alpha @0,0 E16
+jj:r !echo hi<CR> =>   delta\n  bravo\n  charlie\nhi\n  alpha @3,0
+:0r !printf 'a\nb'<CR> => a\nb\n  delta\n  bravo\n  charlie\n  alpha @1,0
+:$r !printf 'a\n  b\n'<CR> =>   delta\n  bravo\n  charlie\n  alpha\na\n  b @5,2
+:2r !printf 'a\n\n'<CR> =>   delta\n  bravo\na\n\n  charlie\n  alpha @3,0
+:1r !echo a | tr a b<CR> =>   delta\nb\n  bravo\n  charlie\n  alpha @1,0
+:2read! echo 1<CR> =>   delta\n  bravo\n1\n  charlie\n  alpha @2,0
+:r!echo k<CR>u =>   delta\n  bravo\n  charlie\n  alpha @0,0
+
+text a\nb\n
+:%!cat<CR> => a\nb\n @0,0
