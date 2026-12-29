@@ -15,10 +15,20 @@ pub(super) const fn diagnostic_fg(severity: DiagnosticSeverity, theme: &UiTheme)
 }
 
 /// The mark of a diagnostic beside the code.
-pub(super) const DIAGNOSTIC_SIGN: char = '\u{2022}';
+const DIAGNOSTIC_SIGN: char = '\u{2022}';
 
 /// Ends a message cut at the edge of its pane.
 const CUT_MARK: char = '\u{2026}';
+
+/// What the sign column shows of a diagnostic: a mark in its color, or
+/// its letter where there are no colors.
+pub(super) const fn diagnostic_sign(severity: DiagnosticSeverity, theme: &UiTheme) -> char {
+    if theme.no_color {
+        severity.sign()
+    } else {
+        DIAGNOSTIC_SIGN
+    }
+}
 
 /// Where the text of a pane starts and how it is scrolled.
 #[derive(Clone, Copy)]
@@ -94,14 +104,16 @@ pub(super) fn render_diagnostics(
             vcol += 1;
         }
         let fg = diagnostic_fg(*severity, theme);
-        for ch in sanitize_text(message).chars() {
+        let prefix = theme.no_color.then(|| severity.prefix());
+        let prefix = prefix.into_iter().flat_map(|p| p.chars().chain([' ']));
+        for ch in prefix.chain(sanitize_text(message).chars()) {
             let w = UnicodeWidthChar::width(ch).unwrap_or(0);
             if w == 0 {
                 continue;
             }
             // Stop at the pane edge; never draw half of a wide character.
-            let fits = screen_col(vcol)
-                .filter(|sc| sc + u16::try_from(w).unwrap_or(1) <= layout.col_end);
+            let fits =
+                screen_col(vcol).filter(|sc| sc + u16::try_from(w).unwrap_or(1) <= layout.col_end);
             let Some(sc) = fits else {
                 if let Some((col, fg)) = last {
                     put_over(grid, abs_row, col, CUT_MARK, fg);

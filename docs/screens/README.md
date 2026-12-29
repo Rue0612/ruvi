@@ -7,6 +7,7 @@ A page doesn't repeat what [`docs/decisions/`](../decisions/README.md) and `:hel
 | Screen | Page |
 | --- | --- |
 | Review of an agent's work | [review.md](review.md) |
+| Diagnostics, documentation, signature and completion | [diagnostics.md](diagnostics.md) |
 
 ## What a page holds
 
