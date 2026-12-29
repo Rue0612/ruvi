@@ -4,6 +4,7 @@
 use super::*;
 use crate::numbers::add_to_number;
 use crate::text_operators::{commit_edits, line_text};
+use ruvi_core::file_lines::text_end;
 
 /// A command that [`Action::Edit`] runs.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -159,7 +160,7 @@ impl ModalEngine {
     ) -> Result<Option<ResolvedRange>, ModalError> {
         let buf = editor.active_buffer();
         let rope = buf.rope();
-        let cursor = rope.char_to_byte(editor.cursor().0.min(rope.len_chars()));
+        let cursor = rope.char_to_byte(editor.cursor().0.min(text_end(rope).0));
         // An active selection grows to the next match, past the one it ends on.
         let grows = usize::from(self.mode.is_visual());
         let matches = self

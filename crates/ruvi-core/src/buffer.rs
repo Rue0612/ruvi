@@ -13,6 +13,7 @@ use crate::coords::{
 use crate::disk_stamp::DiskStamp;
 use crate::display_map::InlaySpan;
 use crate::extmarks::{ExtmarkSnapshot, ExtmarkStore};
+use crate::file_lines::{line_count, text_end};
 use crate::inlay::Inlays;
 use crate::io::{IoError, identity_from_metadata};
 use crate::layout::ChangeList;
@@ -102,7 +103,8 @@ pub struct BufferOptions {
     pub tab_width: Option<u8>,
     /// Strip trailing whitespace before saving (`false`).
     pub trim_trailing_whitespace: bool,
-    /// Ensure a final newline on save (`false`).
+    /// End the last line with a line break on save (`false` here; `fixendofline`
+    /// in config.toml sets it for each new buffer).
     pub insert_final_newline: bool,
 }
 
@@ -759,7 +761,7 @@ impl Buffer {
         self.version = self.version.next();
         self.change_history.reset(self.version);
         self.inlays.replace(Vec::new());
-        self.breakpoints.clamp(self.rope.len_lines());
+        self.breakpoints.clamp(self.len_lines());
     }
 
     /// The inlay hints at the current text.
@@ -880,16 +882,22 @@ impl Buffer {
         self.rope.len_chars()
     }
 
-    /// Returns the total number of lines in the buffer.
+    /// How many lines the file has: see [`crate::file_lines`].
     #[must_use]
     pub fn len_lines(&self) -> usize {
-        self.rope.len_lines()
+        line_count(&self.rope)
+    }
+
+    /// The end of the last line: see [`crate::file_lines::text_end`].
+    #[must_use]
+    pub fn text_end(&self) -> CharIdx {
+        text_end(&self.rope)
     }
 
     /// Returns a slice for `row`, or `None` if `row` is out of bounds.
     #[must_use]
     pub fn line(&self, row: BufferRow) -> Option<RopeSlice<'_>> {
-        if row.0 < self.rope.len_lines() {
+        if row.0 < self.len_lines() {
             Some(self.rope.line(row.0))
         } else {
             None
@@ -1052,7 +1060,7 @@ impl Buffer {
 
         if can_coalesce && let Some(top) = self.undo_stack.last_mut() {
             top.inverses.push(inverse);
-            top.cursor_after = tx.cursor_after;
+            top.cursor_after = tx.cursor_after.or(top.cursor_after);
             top.state_after = state_after;
         } else {
             self.undo_stack.push(UndoEntry {

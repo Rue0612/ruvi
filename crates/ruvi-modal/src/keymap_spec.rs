@@ -143,6 +143,12 @@ pub const BUILTIN_DEFAULTS: &[DefaultBinding] = &[
         "quickfix.select",
         "Jump to quickfix/location entry",
     ),
+    row(
+        "filetype.qf.normal",
+        "<Esc>",
+        "window.close",
+        "Close the list",
+    ),
 ];
 
 /// Which-key group names of the editing core (`prefix`, `label`).

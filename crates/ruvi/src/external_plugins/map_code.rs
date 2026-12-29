@@ -16,6 +16,7 @@ use std::ops::Range;
 use compact_str::CompactString;
 use ruvi_core::coords::{BufferRow, CharIdx};
 use ruvi_core::editor::{BufferId, EditorState, WindowId};
+use ruvi_core::file_lines::line_count;
 use ruvi_core::flow::{FlowNodeState, FlowSession};
 use ruvi_core::review::{ReviewFile, ReviewSession};
 use ruvi_core::statusline::guess_filetype;
@@ -114,7 +115,7 @@ fn open_copy(
 
 fn put_cursor_on_row(editor: &mut EditorState, row: usize) {
     let rope = editor.active_buffer().rope();
-    let line = row.min(rope.len_lines().saturating_sub(1));
+    let line = row.min(line_count(rope).saturating_sub(1));
     editor.set_cursor(CharIdx(rope.line_to_char(line)));
 }
 

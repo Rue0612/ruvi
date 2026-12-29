@@ -45,6 +45,16 @@ impl Buffer {
         opens
     }
 
+    /// [`Buffer::begin_undo_block`], where the last undo step joins too.
+    pub(crate) fn begin_undo_block_at_last_step(&mut self) -> bool {
+        let last_state = Some(self.last_change());
+        let opens = self.begin_undo_block();
+        if opens && let Some(block) = self.undo_block_mut() {
+            block.last_state = last_state;
+        }
+        opens
+    }
+
     /// Ends the block that [`Buffer::begin_undo_block`] opened.
     pub fn end_undo_block(&mut self) {
         *self.undo_block_mut() = None;
