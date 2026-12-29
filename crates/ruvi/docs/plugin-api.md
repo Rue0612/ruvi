@@ -55,7 +55,7 @@ sites   = ["api.example.com"]
 - `release.assets` — Prebuilt executable per platform, placed at the path in `run.command`. A script needs none
 - `activation.commands` — Ex commands: an uppercase letter, then letters and digits. Ruvi shows them in lower case and runs them typed in any case. `args` and `complete` are in `:help plugin-completion`
 - `activation.keys` — `mode` is `n`, `x` or `i`; `command` is one of the plugin's
-- `activation.filetypes` / `activation.events` — Also start the plugin
+- `activation.filetypes` / `activation.events` — Also start the plugin. What an event in `events` says reaches the plugin only with `editor-read`, and then it needs no `editor/subscribe`
 - `activation.startup` — `true` starts it right after the first screen
 - `permissions.sites` — The sites it needs (`:help plugin-sites`)
 
@@ -401,8 +401,9 @@ rules = { file = "~/rules.md" }
 
 - `command/run` (request) — `{ "name", "args", "range"? }`. Answer `null`; an error is shown to the user
 - `command/complete` (request) — `{ "name", "args" }`, where `args` is the text up to the cursor. The argument to complete comes after the last space. Answer `{ "items": [{ "name", "desc" }] }` with all its values; Ruvi filters them and keeps 1000
-- `editor/event` — `{ "event", "buffer"?, "path"?, "oldPath"?, "version"?, "cursor"?, "mode"?, "selection"? }`
+- `editor/event` (needs `editor-read`) — `{ "event", "buffer"?, "path"?, "oldPath"?, "version"?, "cursor"?, "mode"?, "selection"? }`
 - `ui/key` — `{ "view", "action", "line"? }`. A key of the view was pressed; `line` only in a `list`
+- `ui/field/submit` — `{ "view", "text" }`. The user pressed `<CR>` in the view's field. It may be a secret: don't log it
 - `ui/closed` — `{ "view" }`. The user closed the view
 - `ui/resized` — `{ "view", "cols", "rows" }`. The room of an open view changed, because the terminal or the view did. Sent once for each new size, and not while the screen is too small to draw the view
 - `home/show` — `{ "commands": [{ "name", "desc" }], "cols"?, "rows"? }`. The plugin may open the home; lists every command the user can type and the available editor area (`cols`, `rows`), and is sent again if the terminal resizes while the home is open
@@ -494,11 +495,41 @@ A view is a window Ruvi draws for the plugin, in the theme's colors:
 - `style` / `bg` — Text and background: `normal`, `title`, `muted`, `accent`, `key`, `ok`, `warn`, `error`, `info`, `brand`, `brand-dark` or `background` (the screen's, for text on a color). Colors are refused
 - `list` — `true` adds a cursor line, sent as `line` in `ui/key`
 - `cursor` — Line to move the cursor line to, from 0. Without it, a new view starts on the first line and an update keeps the line
+- `selectable` — Lines of a list the cursor may stop on, from 0, in rising order: the choices. Headings, notes and empty lines stay out; the view still scrolls to show them. Without it, every line. An older Ruvi ignores it
 - `keys` — One key each, such as `i`, `<CR>` or `<C-r>`; no sequences
+- `field` — A box for one line of text (`:help plugin-field`)
 
 `cols` is how many columns a line has before it wraps (a list view's cursor mark is already taken off) and `rows` how many rows of content show at once, above the keys. Lay lines out for them; without them, as from an older Ruvi, don't assume a size. A column is a terminal cell: a wide character, such as `漢`, takes two.
 
-Ruvi scrolls (`j`/`k`, arrows, `<C-d>`/`<C-u>`, `g`/`G`, wheel), closes with `q`/`<Esc>`, and lists the keys at the bottom. Panels cover the editor. The newest view has the keyboard. `ui/update` replaces everything. Control and invisible characters show their code (`:help invisible`). Limits: 8 views per plugin and 10,000 lines per view.
+Ruvi scrolls (`j`/`k`, arrows, `<C-d>`/`<C-u>`, `g`/`G`, wheel), closes with `q`/`<Esc>`, and lists the keys at the bottom. A left click on a line of a list that the cursor may stop on moves it there, and presses the view's `<CR>` key if it declares one. Panels cover the editor. The newest view has the keyboard. `ui/update` replaces everything. Control and invisible characters show their code (`:help invisible`). Limits: 8 views per plugin and 10,000 lines per view.
+
+#### A text field (`plugin-field`)
+
+A view can ask for one line of text, such as a code to sign in with:
+
+```json
+"field": { "label": "Code", "mask": "all-but-start", "at": 4 }
+```
+
+- `label` — What to write, up to 80 characters, shown over the field
+- `mask` — `all` shows a dot for each character. `all-but-start` keeps the first ones readable, at most 10 and never over a third of the text. Without it, the text shows
+- `at` — How many of the view's lines go above the field. Without it, all of them. In a `list`, the lines above are plain text and the ones below are the choices; `line` still counts from the first line of the view
+
+The field has the keyboard first:
+
+| Key | Does |
+| :--- | :--- |
+| `<CR>` | Send the text as `ui/field/submit`, and empty the field. An empty one sends nothing |
+| `<Tab>`, `<S-Tab>`, `<Down>` | Go to the choices; `<Tab>`, or `<Up>` on the first one, comes back |
+| `<Left>`, `<Right>`, `<Home>`, `<End>`, `<C-b>`, `<C-e>` | Move |
+| `<BS>`, `<C-h>`, `<Del>`, `<C-w>`, `<C-u>` | Delete, as on the command line |
+| `<Esc>`, `<C-[>`, `<C-c>` | Close the view |
+
+A window with a field opens as a question does: once the user stopped typing for `question_delay`, and not while they write in a file or a chat. Over a window of your own it only waits for the pause. `ui/open` answers at once even so. The field takes its first key or paste after another pause, once it was on the screen for `question_delay`. So does a field that `ui/update` adds or whose `label` or `mask` it changes. A click on the window does nothing until it was on the screen for `question_delay`.
+
+Pasted text goes in the field and waits for `<CR>`; line breaks in it become spaces. A field holds 16,384 characters. The view's own `keys` work only on the choices, and can't be `<Tab>` or `<S-Tab>`.
+
+You get the text only when the user sends it, and Ruvi keeps no copy. `ui/update` keeps what is typed while `label` and `mask` stay the same, and empties the field otherwise. While a field has the keyboard, a view that another plugin opens goes under it. An older Ruvi ignores `field`.
 
 ### Home screen
 
@@ -547,7 +578,7 @@ To be the first screen, the plugin `home` names answers `home/show` with `"atSta
 
 ### Questions
 
-`ui/confirm` uses Ruvi's own dialog and answers `{ "choice": "<id>" }`. `<Esc>` answers `cancelId`, or `null`. By default the cancel choice (or the last choice if `cancelId` is omitted) is selected initially; pass `defaultId` to pre-select another choice. `approveId` names the yes, such as "allow once" or the answer you recommend: the user's approve key picks it and shows on it. It can't be the cancel choice, so never name "always", nor a yes that deletes. A `shortcut` is one letter; numbers and `j`, `k`, `q` are dropped. The title starts with `Plugin <name>: `. It waits for Normal mode, for other dialogs, for a text box the user is writing in, and until no key was pressed for `question_delay`. Over a window of the same plugin it needs neither Normal mode nor an empty text box, and waits again if that window closes first. The question of `browser/open` waits the same way. The user can answer only after the whole message was on the screen; a long one scrolls. Limits: 1 to 9 choices, 16 questions waiting per plugin, 80 characters in the title and in a label, 64 in an id and 2000 in the message.
+`ui/confirm` uses Ruvi's own dialog and answers `{ "choice": "<id>" }`. `<Esc>` answers `cancelId`, or `null`. By default the cancel choice (or the last choice if `cancelId` is omitted) is selected initially; pass `defaultId` to pre-select another choice. `approveId` names the yes, such as "allow once" or the answer you recommend: the user's approve key picks it and shows on it. It can't be the cancel choice, so never name "always", nor a yes that deletes. A `shortcut` is one letter; numbers and `j`, `k`, `q` are dropped. Ruvi writes `Plugin <name>` beside the title. It waits for Normal mode, for other dialogs, for a text box the user is writing in, and until no key was pressed for `question_delay`. Over a window of the same plugin it needs neither Normal mode nor an empty text box, and waits again if that window closes first. The question of `browser/open` waits the same way. The user can answer only after the whole message was on the screen; a long one scrolls. Limits: 1 to 9 choices, 16 questions waiting per plugin, 80 characters in the title and in a label, 64 in an id and 2000 in the message.
 
 With `chat`, the question goes in that block of the plugin's own chat instead of a dialog, and takes no key until the user goes to it. Ruvi shows the title, the message and the answers in the block, so its old text goes. The block must exist, and has one question at a time. When the plugin changes the block, the question ends with a cancelled error; do so when you stop waiting. `:help harness-chat` has the keys.
 

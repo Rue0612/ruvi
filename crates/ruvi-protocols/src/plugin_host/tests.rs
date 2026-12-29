@@ -58,6 +58,7 @@ while true; do
 done
 "#;
 
+mod events;
 mod notices;
 
 fn fast_options() -> HostOptions {

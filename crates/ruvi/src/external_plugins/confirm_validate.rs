@@ -11,10 +11,9 @@ use ruvi_tui::ui::{is_unsafe_control, sanitize_text};
 
 use super::{
     MAX_CONFIRM_CHOICES, MAX_ID_CHARS, MAX_LABEL_CHARS, MAX_MESSAGE_CHARS, MAX_TITLE_CHARS,
-    MIN_CONFIRM_CHOICES, PLUGIN_TITLE_PREFIX, ValidatedConfirm, invalid,
+    MIN_CONFIRM_CHOICES, PLUGIN_ASKER_PREFIX, ValidatedConfirm, invalid,
 };
 
-const PLUGIN_TITLE_SEPARATOR: &str = ": ";
 const DEFAULT_CONFIRM_TITLE: &str = "Confirm";
 const UNKNOWN_PLUGIN_NAME: &str = "unknown";
 /// Keys hard-wired to navigation/cancel in every dialog (`j`, `k`, `q`).
@@ -59,11 +58,12 @@ pub fn validate_confirm(
         }
     }
     let mut snapshot = DialogSnapshot::new(
-        build_prefixed_title(plugin, &params.title),
+        clean_title(&params.title),
         sanitize_message(&params.message),
         choices,
         cancel_index,
-    );
+    )
+    .asked_by(asker(plugin));
     if let Some(default_id) = params.default_id.as_deref() {
         validate_identifier(default_id, "default_id")?;
         let Some(default_index) = choice_ids.iter().position(|cid| cid == default_id) else {
@@ -167,21 +167,20 @@ fn validate_identifier(id: &str, field: &str) -> Result<(), ResponseError> {
     Ok(())
 }
 
-pub(in crate::external_plugins) fn build_prefixed_title(plugin: &str, raw_title: &str) -> String {
-    let safe_title = sanitize_line(raw_title);
-    let title_body = if draws_nothing(raw_title) {
-        DEFAULT_CONFIRM_TITLE
-    } else {
-        safe_title.trim()
-    };
-    format!("{}{title_body}", build_prefix(plugin))
+/// The title as the dialog shows it.
+fn clean_title(raw_title: &str) -> String {
+    if draws_nothing(raw_title) {
+        return DEFAULT_CONFIRM_TITLE.to_owned();
+    }
+    sanitize_line(raw_title).trim().to_owned()
 }
 
-/// What a dialog's title starts with, so the user knows which plugin asks.
-pub(super) fn build_prefix(plugin: &str) -> String {
+/// Who asks, as the dialog shows it apart from the title, so the user knows
+/// which plugin it is.
+pub(in crate::external_plugins) fn asker(plugin: &str) -> String {
     let safe_plugin = sanitize_line(plugin);
     let plugin_label = non_empty(safe_plugin.trim(), UNKNOWN_PLUGIN_NAME);
-    format!("{PLUGIN_TITLE_PREFIX}{plugin_label}{PLUGIN_TITLE_SEPARATOR}")
+    format!("{PLUGIN_ASKER_PREFIX}{plugin_label}")
 }
 
 const fn non_empty<'a>(s: &'a str, fallback: &'static str) -> &'a str {
