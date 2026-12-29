@@ -22,8 +22,8 @@ use crate::app::recovery::age;
 const TAB_NAME: &str = "Pull requests";
 /// The row of the keys, below the statusline.
 const BAR_ROWS: u16 = 1;
-/// Longest name of a branch or an author that is shown.
-const MAX_NAME_CHARS: usize = 100;
+/// Longest name of a branch or an author. Git keeps none that is longer.
+const MAX_NAME_CHARS: usize = 255;
 
 const ASKING: &str = "Asking GitHub…";
 const ASKING_AGAIN: &str = "Asking GitHub again…";
@@ -141,10 +141,11 @@ fn scrolled(first: usize, selected: usize, room: usize) -> usize {
     first.clamp((selected + 1).saturating_sub(room), selected)
 }
 
-/// The start of a name that has no use for being long.
+/// The start of a name that is too long. Its end shows that it was cut, and
+/// can't be in the name of a branch that Ruvi asks for.
 fn short(name: String) -> String {
     match name.char_indices().nth(MAX_NAME_CHARS) {
-        Some((end, _)) => name[..end].to_owned(),
+        Some((end, _)) => format!("{}…", &name[..end]),
         None => name,
     }
 }

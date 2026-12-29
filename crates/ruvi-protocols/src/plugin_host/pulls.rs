@@ -11,6 +11,10 @@ use crate::plugin::{
     Capability, MAX_LISTED_PULLS, PullRequestListParams, PullRequestListResult, methods,
 };
 
+/// How long the plugin may take. It is longer than for other questions,
+/// because it may check a sign-in and renew it first, one call after another.
+const LIST_TIMEOUT: Duration = Duration::from_secs(2 * 60);
+
 impl PluginHost {
     /// Asks `plugin` for the open pull requests of a repository, starting it
     /// if needed. The answer arrives as [`HostEvent::PullsListed`]. A plugin
@@ -46,14 +50,13 @@ pub(super) async fn ask(
     name: String,
     conn: Arc<Connection>,
     params: PullRequestListParams,
-    timeout: Duration,
     out: Out,
 ) {
     let value = serde_json::to_value(&params).unwrap_or_default();
     let asked = conn.request(methods::PULL_REQUEST_LIST, Some(value));
-    let result = match tokio::time::timeout(timeout, asked).await {
+    let result = match tokio::time::timeout(LIST_TIMEOUT, asked).await {
         Err(_) => {
-            let limit = timeout.as_secs();
+            let limit = LIST_TIMEOUT.as_secs();
             Err(format!("Plugin {name} did not answer in {limit}s"))
         }
         // It wrote this for the user.

@@ -38,6 +38,10 @@ pub struct PullRequestInfo {
     /// What the author says about it, in Markdown.
     #[serde(default)]
     pub body: String,
+    /// Whether `body` is only the start of it, so that all of them fit in one
+    /// message.
+    #[serde(default)]
+    pub body_cut: bool,
     /// The login of who opened it.
     pub author: String,
     /// Whether the author is a program.

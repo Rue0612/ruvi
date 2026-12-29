@@ -324,8 +324,7 @@ impl Actor {
         let (name, out) = (self.name().to_owned(), self.out.clone());
         match self.ensure_started().await {
             Ok(conn) => {
-                let timeout = self.options.request_timeout;
-                tokio::spawn(pulls::ask(name, conn, params, timeout, out));
+                tokio::spawn(pulls::ask(name, conn, params, out));
             }
             Err(refusal) => out.pulls(&name, params, Err(refusal.message(&name))),
         }
