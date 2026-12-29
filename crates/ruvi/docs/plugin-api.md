@@ -492,7 +492,8 @@ A view is a window Ruvi draws for the plugin, in the theme's colors:
 ```
 
 - `kind` — `float`, `panel-right`, `panel-bottom` or `home`
-- `width` / `height` — Percent of the screen
+- `title` — On the first row. Ruvi writes `Plugin <name>` beside it, and leaves out a title's own `Plugin <name>:` start
+- `width` / `height` — Percent of the screen. A `float` is only as tall as its lines need, and `height` is the most it takes
 - `style` / `bg` — Text and background: `normal`, `title`, `muted`, `accent`, `key`, `ok`, `warn`, `error`, `info`, `brand`, `brand-dark` or `background` (the screen's, for text on a color). Colors are refused
 - `list` — `true` adds a cursor line, sent as `line` in `ui/key`
 - `cursor` — Line to move the cursor line to, from 0. Without it, a new view starts on the first line and an update keeps the line
@@ -501,9 +502,9 @@ A view is a window Ruvi draws for the plugin, in the theme's colors:
 - `field` — A box for one line of text (`:help plugin-field`)
 - `copy` — A line the user can copy whole (`:help plugin-copy`)
 
-`cols` is how many columns a line has before it wraps (a list view's cursor mark is already taken off) and `rows` how many rows of content show at once, above the keys. Lay lines out for them; without them, as from an older Ruvi, don't assume a size. A column is a terminal cell: a wide character, such as `漢`, takes two.
+`cols` is how many columns a line has before it wraps and `rows` how many rows of content can show at once, above the keys. Lay lines out for them; without them, as from an older Ruvi, don't assume a size. A column is a terminal cell: a wide character, such as `漢`, takes two.
 
-Ruvi scrolls (`j`/`k`, arrows, `<C-d>`/`<C-u>`, `g`/`G`, wheel), closes with `q`/`<Esc>`, and lists the keys at the bottom. A left click on a line of a list that the cursor may stop on moves it there, and presses the view's `<CR>` key if it declares one. Panels cover the editor. The newest view has the keyboard. `ui/update` replaces everything. Control and invisible characters show their code (`:help invisible`). Limits: 8 views per plugin and 10,000 lines per view.
+Ruvi scrolls (`j`/`k`, arrows, `<C-d>`/`<C-u>`, `g`/`G`, wheel), closes with `q`/`<Esc>`, lists the keys at the bottom, and says which part of a long list shows. A left click on a line of a list that the cursor may stop on moves it there, and presses the view's `<CR>` key if it declares one. Panels cover the editor. The newest view has the keyboard. `ui/update` replaces everything. Control and invisible characters show their code (`:help invisible`). Limits: 8 views per plugin and 10,000 lines per view.
 
 #### A text field (`plugin-field`)
 
@@ -541,7 +542,7 @@ A view can let the user copy one of its lines, such as a web address too long to
 "copy": { "text": 5, "choice": 8 }
 ```
 
-- `text` — The line to copy, from 0. Send it as one line, however long: Ruvi wraps it, and copies it without the wraps, the border or the spaces around it. The cursor doesn't stop on it
+- `text` — The line to copy, from 0. Send it as one line, however long: Ruvi wraps it, and copies it without the wraps or the spaces around it. The cursor doesn't stop on it
 - `choice` — Line of a list that copies it when the user chooses it. You still get its `ui/key`
 
 A click on the text copies it too, and so does `y` when no field has the keyboard, so `keys` can't have `y`. Some of the text must be on the screen, so put the choice near it. Ruvi marks the text as selected, and says in the message line that it copied it. Without a system clipboard, as over SSH, it asks the terminal to copy it (OSC 52), which gives no answer. This works with any value of `clipboard` in `config.toml`.

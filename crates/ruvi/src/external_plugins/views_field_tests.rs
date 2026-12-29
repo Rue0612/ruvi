@@ -139,11 +139,11 @@ fn the_screen_hides_what_the_mask_says() {
     let hidden = shown(all, CODE);
     assert!(hidden.contains(&"•".repeat(CODE.len())) && !hidden.contains("4/"));
     let rest = "•".repeat(CODE.len() - START_CHARS);
-    assert!(shown(start, CODE).contains(&format!(" {}{rest} ", &CODE[..START_CHARS])));
-    assert!(
-        shown(start, "hunter2").contains(" hu••••• "),
-        "a third at most"
-    );
+    let ends = |text: &str, end: &str| text.lines().any(|line| line.trim_end().ends_with(end));
+    let readable = format!(" {}{rest}", &CODE[..START_CHARS]);
+    assert!(ends(&shown(start, CODE), &readable));
+    let third = shown(start, "hunter2");
+    assert!(ends(&third, " hu•••••"), "a third at most");
 }
 
 #[test]
