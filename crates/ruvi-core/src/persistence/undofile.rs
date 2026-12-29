@@ -1,7 +1,6 @@
 //! Persistent per-file undo/redo history (`<undo_dir>/<path_hash>.undo`).
 
 use std::collections::BTreeMap;
-use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
@@ -12,6 +11,7 @@ use crate::coords::{ByteIdx, CharIdx};
 use crate::extmarks::{ExtmarkId, ExtmarkSnapshot};
 use crate::tx::{ChangeSet, Edit, Transaction, TxOrigin, UndoGroupId};
 
+use super::limits::{Limits, read_saved};
 use super::{
     PersistenceError, decompress_and_deserialize, encode_framed, path_hash_hex, rope_sha256,
     write_secure_atomic,
@@ -25,6 +25,15 @@ pub const UNDOFILE_FORMAT_VERSION: u32 = 1;
 
 /// Maximum permitted uncompressed payload size for an undo file (`64 MiB`).
 pub const MAX_UNDOFILE_UNCOMPRESSED_BYTES: usize = 64 * 1024 * 1024;
+
+/// Maximum bytes of an undo file that are not text (`8 MiB`): room for some
+/// 900,000 replacements.
+pub(crate) const MAX_UNDOFILE_STRUCTURE_BYTES: usize = 8 * 1024 * 1024;
+
+const LIMITS: Limits = Limits {
+    payload: MAX_UNDOFILE_UNCOMPRESSED_BYTES,
+    structure: MAX_UNDOFILE_STRUCTURE_BYTES,
+};
 
 const UNDOFILE_HEADER_LEN: usize = 8 + 4 + 32 + 4;
 
@@ -145,6 +154,34 @@ impl UndoWirePayload {
                 next_undo_group: snapshot.next_undo_group,
             },
         }
+    }
+
+    /// Bytes of the paths and replaced text it holds.
+    fn text_len(&self) -> usize {
+        let history = &self.history;
+        let replaced: usize = history
+            .undo_stack
+            .iter()
+            .chain(&history.redo_stack)
+            .flat_map(|entry| &entry.inverses)
+            .flat_map(|tx| &tx.edits)
+            .map(|edit| edit.replacement.len())
+            .sum();
+        self.target_path.as_os_str().len() + replaced
+    }
+
+    /// Refuses a history with more structure than [`load_undo_file`] reads.
+    fn check_structure(&self) -> Result<(), PersistenceError> {
+        let size = postcard::experimental::serialized_size(self)
+            .map_err(|e| PersistenceError::Serialize(e.to_string()))?;
+        let structure = size.saturating_sub(self.text_len());
+        if structure > LIMITS.structure {
+            return Err(PersistenceError::PayloadTooLarge {
+                size: structure,
+                limit: LIMITS.structure,
+            });
+        }
+        Ok(())
     }
 
     fn into_snapshot(self) -> Result<UndoHistorySnapshot, PersistenceError> {
@@ -284,6 +321,7 @@ pub fn save_undo_file(
 ) -> Result<PathBuf, PersistenceError> {
     let content_sha256 = rope_sha256(buffer.rope());
     let wire = UndoWirePayload::from_snapshot(target_path, buffer.export_undo_history());
+    wire.check_structure()?;
     let encoded = encode_framed(
         &UNDOFILE_MAGIC,
         UNDOFILE_FORMAT_VERSION,
@@ -304,10 +342,11 @@ pub fn load_undo_file(
     buffer: &mut Buffer,
 ) -> Result<UndoLoadResult, PersistenceError> {
     let path = undo_file_path(undo_dir, target_path);
-    let bytes = match fs::read(&path) {
-        Ok(b) => b,
-        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(UndoLoadResult::NotFound),
-        Err(e) => return Err(PersistenceError::Io(e)),
+    let bytes = match read_saved(&path, LIMITS) {
+        Err(PersistenceError::Io(e)) if e.kind() == ErrorKind::NotFound => {
+            return Ok(UndoLoadResult::NotFound);
+        }
+        read => read?,
     };
 
     if bytes.len() < UNDOFILE_HEADER_LEN || bytes[..8] != UNDOFILE_MAGIC {
@@ -338,7 +377,7 @@ pub fn load_undo_file(
     }
 
     let wire: UndoWirePayload =
-        decompress_and_deserialize(&bytes[UNDOFILE_HEADER_LEN..], uncompressed_len)?;
+        decompress_and_deserialize(&bytes[UNDOFILE_HEADER_LEN..], uncompressed_len, LIMITS)?;
     let snapshot = wire.into_snapshot()?;
     buffer
         .restore_undo_history(snapshot)
