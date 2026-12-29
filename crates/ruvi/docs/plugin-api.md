@@ -525,7 +525,7 @@ The field has the keyboard first:
 | `<BS>`, `<C-h>`, `<Del>`, `<C-w>`, `<C-u>` | Delete, as on the command line |
 | `<Esc>`, `<C-[>`, `<C-c>` | Close the view |
 
-A window with a field opens as a question does: once the user stopped typing for `question_delay`, and not while they write in a file or a chat. Over a window of your own it only waits for the pause. `ui/open` answers at once even so. The field takes its first key or paste after another pause, once it was on the screen for `question_delay`. So does a field that `ui/update` adds or whose `label` or `mask` it changes.
+A window with a field opens as a question does: once the user stopped typing for `question_delay`, and not while they write in a file or a chat. Over a window of your own it only waits for the pause. `ui/open` answers at once even so. The field takes its first key or paste after another pause, once it was on the screen for `question_delay`. So does a field that `ui/update` adds or whose `label` or `mask` it changes. A click on the window does nothing until it was on the screen for `question_delay`.
 
 Pasted text goes in the field and waits for `<CR>`; line breaks in it become spaces. A field holds 16,384 characters. The view's own `keys` work only on the choices, and can't be `<Tab>` or `<S-Tab>`.
 

@@ -192,6 +192,13 @@ pub(crate) fn window_takes_paste(services: &mut RuntimeServices) -> bool {
     front_field_takes(services, paused)
 }
 
+/// Whether a click now is for the window that has the keyboard.
+pub(crate) fn window_takes_click(services: &mut RuntimeServices) -> bool {
+    let delay = services.questions.delay;
+    let views = services.plugins.get_mut::<PluginViews>();
+    views.is_none_or(|views| views.takes_click(delay, Instant::now()))
+}
+
 fn front_field_takes(services: &mut RuntimeServices, paused: bool) -> bool {
     if window_owner(services).is_none() {
         return true;

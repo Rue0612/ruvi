@@ -76,4 +76,17 @@ impl PluginViews {
         field.used |= paused && field.seen.is_some_and(read);
         field.used
     }
+
+    /// Whether the topmost view takes a click at `now`: one with a field only
+    /// `delay` after it came on the screen, as a question does.
+    pub(crate) fn takes_click(&self, delay: Duration, now: Instant) -> bool {
+        if delay.is_zero() || !self.is_drawn(self.screen) {
+            return true;
+        }
+        let Some(field) = self.views.last().and_then(|v| v.field.as_ref()) else {
+            return true;
+        };
+        let read = |seen| now.duration_since(seen) >= delay;
+        field.used || field.seen.is_some_and(read)
+    }
 }

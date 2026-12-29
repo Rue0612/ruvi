@@ -1,6 +1,8 @@
 //! The cursor stops only on the lines a window says are choices, and a click
 //! takes a line.
 
+use std::time::{Duration, Instant};
+
 use ruvi_modal::{KeyCode, KeyModifiers, KeyPress};
 use ruvi_protocols::plugin::{Style, View, ViewField, ViewKey};
 use ruvi_tui::ui::{KeyModifiers as UiModifiers, MouseButton, MouseEvent, MouseKind};
@@ -181,4 +183,32 @@ fn a_click_moves_the_keyboard_between_a_field_and_the_choices() {
     assert!(!writing(&mut views), "the choices have the keyboard");
     assert!(click_on(&mut views, "Your key"));
     assert!(writing(&mut views), "the field has the keyboard");
+}
+
+#[test]
+fn a_window_with_a_field_takes_a_click_only_once_it_was_seen() {
+    let delay = Duration::from_millis(500);
+    let mut views = PluginViews::new(SIZES);
+    let mut view = menu();
+    view.field = Some(ViewField {
+        label: "Your key".to_owned(),
+        at: Some(1),
+        mask: None,
+    });
+    view.selectable = None;
+    views.open("store", view).unwrap();
+    let _ = screen(&views);
+    views.screen = Some(TERM);
+    let opened = Instant::now();
+    assert!(!views.takes_click(delay, opened), "not on the screen yet");
+    views.note_front(true, opened);
+    assert!(!views.takes_click(delay, opened + delay / 2), "too soon");
+    assert!(views.takes_click(delay, opened + delay));
+    assert!(
+        views.takes_click(Duration::ZERO, opened),
+        "`0` turns it off"
+    );
+    let mut plain = PluginViews::new(SIZES);
+    plain.open("store", menu()).unwrap();
+    assert!(plain.takes_click(delay, opened), "a window without a field");
 }
