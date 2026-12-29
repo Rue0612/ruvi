@@ -5,6 +5,7 @@
 //! conversions, extmarks, display mapping, editor state, and safe file I/O
 //! without any terminal or async-runtime dependencies.
 
+pub mod breakpoints;
 pub mod buffer;
 pub mod chat;
 pub mod coords;
@@ -47,6 +48,7 @@ pub mod quickfix;
 pub mod registers;
 pub mod review;
 pub mod sandbox;
+pub mod side_panel;
 pub mod site;
 pub mod statusline;
 #[cfg(feature = "treesitter")]
@@ -59,6 +61,7 @@ pub mod trash;
 #[cfg(feature = "treesitter")]
 pub mod treesitter;
 pub mod tx;
+mod undo_block;
 pub mod visible_text;
 pub mod watcher;
 pub mod window_mru;

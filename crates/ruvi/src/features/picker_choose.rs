@@ -366,7 +366,12 @@ mod tests {
 
     fn tab_picker_host() -> PluginHost {
         let mut host = PluginHost::default();
-        host.register(plugin_spec(PathBuf::from("/tmp"), false, Hooks::default()));
+        host.register(plugin_spec(
+            PathBuf::from("/tmp"),
+            false,
+            crate::config::PickerLayout::default(),
+            Hooks::default(),
+        ));
         host.load(PLUGIN_NAME);
         let picker = host.get_mut::<Picker>().unwrap();
         picker.open_tabs(vec![OpenTab {

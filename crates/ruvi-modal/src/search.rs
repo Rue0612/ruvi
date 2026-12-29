@@ -787,6 +787,24 @@ impl SearchEngine {
         jump
     }
 
+    /// Every match of the last search, and turns their highlight on.
+    pub(crate) fn matches_in(
+        &mut self,
+        buffer_id: BufferId,
+        buf: &Buffer,
+    ) -> Result<&[SearchMatch], ModalError> {
+        let pattern = self
+            .last_pattern
+            .as_deref()
+            .ok_or_else(|| ModalError::PatternNotFound("no previous search pattern".to_owned()))?;
+        self.highlight_active |= self.options.hlsearch;
+        let force_ic = self.last_force_ignorecase_only;
+        let entry = self
+            .cache
+            .ensure_entry(buffer_id, buf, pattern, self.options, force_ic)?;
+        Ok(&entry.matches)
+    }
+
     /// Computes highlight spans for `buf` if `highlight_active()` is `true`.
     #[must_use]
     pub fn project_highlights(

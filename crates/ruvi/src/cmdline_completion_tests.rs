@@ -14,7 +14,7 @@ fn texts(r: Option<CompletionResult>) -> Vec<String> {
 
 #[test]
 fn every_listed_command_and_alias_is_known_to_the_parser() {
-    for c in COMMANDS {
+    for c in all_commands() {
         for name in std::iter::once(&c.name).chain(c.aliases.iter()) {
             let known = !matches!(parse_ex_command(name), Err(ModalError::UnknownCommand(_)));
             assert!(known, "`:{name}` is listed but the parser rejects it");

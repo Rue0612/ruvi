@@ -6,6 +6,7 @@ use std::sync::Arc;
 use super::super::card::FlowLayout;
 use super::super::session::FlowSession;
 use super::around;
+use super::board;
 use super::place::{Density, layout};
 use super::placed;
 use super::{LayoutKey, MapBox, MapBoxKind, MapLayout, MapPlacement, MapSizes, MapView, MapZoom};
@@ -41,6 +42,9 @@ impl MapLayout {
     /// whole map, when there is more than one.
     #[must_use]
     pub fn goes_in(&self, session: &FlowSession) -> bool {
+        if session.layout == FlowLayout::Columns {
+            return false;
+        }
         if placed::is_placed(session) {
             let opens = self
                 .selected()
@@ -74,6 +78,7 @@ impl MapView {
                     placed::layout(session, self, sizes)
                 }
                 FlowLayout::Around => around::layout(session, self, sizes),
+                FlowLayout::Columns => board::layout(session, self, sizes),
             };
             MapLayout {
                 line_detour: sizes.line_detour,
@@ -135,6 +140,10 @@ impl MapView {
         direction: MapDirection,
     ) -> bool {
         let map = self.layout_cached(session, sizes);
+        if session.layout == FlowLayout::Columns {
+            let to = board::toward(&map, direction);
+            return to.is_some_and(|id| self.select(session, &id));
+        }
         let Some(from) = map.selected() else {
             return false;
         };
@@ -171,7 +180,16 @@ impl MapView {
 
     /// Selects the next node in the order the flow lists them (the lesson
     /// order the agent recommends), or the previous one.
-    pub fn select_in_lesson(&mut self, session: &mut FlowSession, forward: bool) -> bool {
+    pub fn select_in_lesson(
+        &mut self,
+        session: &mut FlowSession,
+        sizes: MapSizes,
+        forward: bool,
+    ) -> bool {
+        if session.layout == FlowLayout::Columns {
+            let to = board::step(&self.layout_cached(session, sizes), forward);
+            return to.is_some_and(|id| self.select(session, &id));
+        }
         if session.layout == FlowLayout::Around && placed::is_placed(session) {
             return self.step_placed(session, forward);
         }
@@ -233,8 +251,10 @@ impl MapView {
     /// Zooms one level further out. Returns whether the zoom changed. A
     /// node hidden in its group leaves the selection to the group.
     pub fn zoom_out(&mut self, session: &FlowSession) -> bool {
-        if session.layout == FlowLayout::Around {
-            return placed::is_placed(session) && self.go_afar();
+        match session.layout {
+            FlowLayout::Around => return placed::is_placed(session) && self.go_afar(),
+            FlowLayout::Columns => return false,
+            FlowLayout::Tree => {}
         }
         let Some(zoom) = self.zoom.further() else {
             return false;
@@ -263,8 +283,11 @@ impl MapView {
     /// each group collapses into one box.
     ///
     /// On an [`FlowLayout::Around`] map, selects the hub instead: all of it
-    /// always shows.
+    /// always shows. A board goes to its first card.
     pub fn whole(&mut self, session: &mut FlowSession, sizes: MapSizes, view: (usize, usize)) {
+        if session.layout == FlowLayout::Columns {
+            return self.whole_board(session, sizes);
+        }
         self.zoom = MapZoom::Titles;
         if session.layout == FlowLayout::Around && placed::is_placed(session) {
             return self.whole_placed(session);
@@ -316,8 +339,10 @@ impl MapView {
     /// Opens the own map of the selected group box, with its first node
     /// selected, or of the selected hub. Returns whether one was entered.
     pub fn enter_group(&mut self, session: &mut FlowSession, map: &MapLayout) -> bool {
-        if session.layout == FlowLayout::Around {
-            return self.enter_hub(session, map);
+        match session.layout {
+            FlowLayout::Around => return self.enter_hub(session, map),
+            FlowLayout::Columns => return false,
+            FlowLayout::Tree => {}
         }
         let Some(label) = map
             .selected()

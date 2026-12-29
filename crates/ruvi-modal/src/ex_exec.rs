@@ -395,6 +395,8 @@ impl ModalEngine {
             ExCommand::Messages(false) => Ok(DispatchOutcome::OpenMessages),
             ExCommand::Packages => Ok(DispatchOutcome::Custom(CommandId::new("packages.open"))),
             ExCommand::Menu => Ok(DispatchOutcome::Custom(CommandId::new("context_menu.open"))),
+            ExCommand::Lines(command) => self.run_line_command(*command, editor),
+            ExCommand::Sequence { first, rest } => self.run_sequence(*first, rest, editor),
             ExCommand::SetOption(op) => {
                 self.apply_set_option(op, editor);
                 Ok(DispatchOutcome::Continue)
@@ -407,17 +409,19 @@ impl ModalEngine {
         spec: SubstituteSpec,
         editor: &mut EditorState,
     ) -> Result<DispatchOutcome, ModalError> {
-        let outcome = ex::execute_substitute(
-            editor,
-            &spec,
-            self.search_engine.last_pattern(),
-            self.search_engine.options(),
-        )?;
-        if !spec.pattern.is_empty() {
-            self.search_engine
-                .set_last_pattern(spec.pattern.clone(), SearchDirection::Forward);
-            self.last_search = Some(spec.pattern);
+        let in_global = self.substitutes_in_global();
+        let outcome = if in_global {
+            self.substitute_in_global(&spec, editor).map(|()| None)
+        } else {
+            let last = self.search_engine.last_pattern();
+            ex::execute_substitute(editor, &spec, last, self.search_engine.options()).map(Some)
+        };
+        if matches!(outcome, Ok(_) | Err(ModalError::PatternNotFound(_))) {
+            self.remember_substitute(spec);
         }
+        let Some(outcome) = outcome? else {
+            return Ok(DispatchOutcome::Continue);
+        };
 
         match outcome {
             SubstituteOutcome::Applied { message, .. }

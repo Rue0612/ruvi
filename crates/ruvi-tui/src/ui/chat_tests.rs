@@ -1,9 +1,11 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use ruvi_core::chat::{ChatBlockKind, ChatLayout, ChatLog, ChatMatch, ChatView};
 use ruvi_core::layout::Rect;
+use ruvi_core::overlays::DialogChoice;
 
 use super::*;
+use crate::ui::chat_card::ChatCardState;
 
 fn draw(log: &ChatLog, view: ChatView, width: u16, height: u16) -> (CellGrid, UiTheme) {
     draw_found(log, view, (width, height), &BTreeMap::new())
@@ -45,22 +47,23 @@ fn panels_have_a_bar_and_plain_blocks_an_indent() {
     log.append(2, ChatBlockKind::Tool, "Edit src/lib.rs")
         .unwrap();
     let (grid, theme) = draw(&log, ChatView::default(), 30, 6);
-    assert_eq!(grid.row_text(1).trim_end(), "▎❯hi");
+    assert_eq!(grid.row_text(1).trim_end(), "▎ hi");
     assert_eq!(grid.row_text(4).trim_end(), "  ∵ Edit src/lib.rs");
     assert_eq!(
         grid.get(1, 0).unwrap().fg,
         theme.plugin_fg(PluginRole::Info)
     );
-    assert_eq!(
-        grid.resolve_grapheme(&grid.get(1, 1).unwrap().grapheme),
-        SELECTION_GLYPH
-    );
-    assert_eq!(grid.get(1, 1).unwrap().fg, theme.dialog_key_fg);
     assert!(
-        grid.get(1, 1)
+        grid.get(1, 2)
             .unwrap()
             .modifiers
             .contains(CellModifiers::BOLD)
+    );
+    assert!(
+        grid.get(1, 0)
+            .unwrap()
+            .modifiers
+            .contains(CellModifiers::MARKED)
     );
     assert_eq!(
         grid.get(1, 5).unwrap().bg,
@@ -90,7 +93,7 @@ fn plugin_text_cannot_draw_escapes() {
     let mut log = ChatLog::default();
     log.append(1, ChatBlockKind::Agent, "\x1b[2Jboom").unwrap();
     let (grid, _) = draw(&log, ChatView::default(), 30, 2);
-    assert_eq!(grid.row_text(0).trim_end(), "❯ [2Jboom");
+    assert_eq!(grid.row_text(0).trim_end(), "▎ [2Jboom");
 }
 
 #[test]
@@ -177,7 +180,7 @@ fn invisible_characters_show_their_code_in_the_error_colors() {
     let mut log = ChatLog::default();
     log.append(1, ChatBlockKind::Agent, "a\u{202E}b").unwrap();
     let (grid, theme) = draw(&log, ChatView::default(), 30, 2);
-    assert_eq!(grid.row_text(0).trim_end(), "❯ a<U+202E>b");
+    assert_eq!(grid.row_text(0).trim_end(), "▎ a<U+202E>b");
     assert_eq!(grid.get(0, 3).unwrap().fg, theme.diagnostic_error_fg);
     assert_eq!(grid.get(0, 3).unwrap().bg, theme.diagnostic_error_bg);
     assert_eq!(grid.get(0, 11).unwrap().fg, theme.fg);
@@ -210,21 +213,17 @@ fn marked_selected_block_keeps_mark_bar_and_focus_glyph_distinct() {
     };
     render_chat(&mut grid, area, &frame, &theme);
 
-    assert_eq!(grid.row_text(1).trim_end(), "█❯reply to me");
+    assert_eq!(grid.row_text(1).trim_end(), "█ reply to me");
     let mark_cell = grid.get(1, 0).unwrap();
     assert_eq!(grid.resolve_grapheme(&mark_cell.grapheme), MARK_BAR);
     assert_eq!(mark_cell.fg, theme.plugin_fg(PluginRole::Warn));
-    let focus_cell = grid.get(1, 1).unwrap();
-    assert_eq!(grid.resolve_grapheme(&focus_cell.grapheme), SELECTION_GLYPH);
-    assert_eq!(focus_cell.fg, theme.dialog_key_fg);
-    assert!(focus_cell.modifiers.contains(CellModifiers::BOLD));
     assert!(
         grid.get(1, 2)
             .unwrap()
             .modifiers
             .contains(CellModifiers::BOLD)
     );
-    // Unselected plain block has no marker glyph and non-bold text.
+    // Unselected plain block has no bar and non-bold text.
     assert_eq!(grid.row_text(4).trim_end(), "  unselected");
     assert_eq!(grid.get(4, 2).unwrap().modifiers, CellModifiers::NONE);
 }
@@ -237,4 +236,81 @@ fn narrow_chat_area_does_not_panic() {
     for width in [0, 1, 2, 3, 10] {
         let _ = draw(&log, ChatView::default(), width, 6);
     }
+}
+
+/// A waiting question of `kind`, the user choosing its first answer.
+fn waiting(kind: ChatBlockKind, width: u16) -> (CellGrid, UiTheme) {
+    let mut log = ChatLog::default();
+    log.append(1, kind, "Allow Write?\nCHANGELOG.md").unwrap();
+    log.set_answers(1, 2).unwrap();
+    let choices = [
+        DialogChoice::new("Deny", Some('d')),
+        DialogChoice::new("Allow once", Some('y')),
+    ];
+    let card = ChatCard {
+        choices: &choices,
+        state: ChatCardState::Choosing(0),
+    };
+    let theme = UiTheme::default();
+    let layout = ChatLayout::new(log.blocks(), width);
+    let mut grid = CellGrid::new(width, 12);
+    let area = Rect {
+        row: 0,
+        col: 0,
+        width,
+        height: 12,
+    };
+    let frame = ChatFrame {
+        marked: &BTreeSet::new(),
+        cards: &BTreeMap::from([(0, card)]),
+        blocks: log.blocks(),
+        layout: &layout,
+        view: &ChatView::default(),
+        matches: &BTreeMap::new(),
+    };
+    render_chat(&mut grid, area, &frame, &theme);
+    (grid, theme)
+}
+
+#[test]
+fn a_permission_that_waits_is_one_block_with_its_answers_as_rows() {
+    let (grid, theme) = waiting(ChatBlockKind::Permission, 40);
+    let rows: Vec<_> = (0..12)
+        .map(|r| grid.row_text(r).trim_end().to_owned())
+        .collect();
+    let expected = [
+        "▎",
+        "▎ ▲ Allow Write?",
+        "▎",
+        "▎ CHANGELOG.md",
+        "▎",
+        "▎ d  Deny",
+        "▎ y  Allow once",
+        "▎",
+        "▎ j/k move   Enter choose   Esc back",
+        "▎",
+    ];
+    assert_eq!(rows[..10], expected, "{rows:?}");
+    let warn = theme.plugin_fg(PluginRole::Warn);
+    assert_eq!(grid.get(1, 0).unwrap().fg, warn);
+    assert_eq!(grid.get(1, 4).unwrap().fg, warn);
+    // The chosen answer's whole row, with the bar of a selected row.
+    for col in [1, 39] {
+        assert_eq!(grid.get(5, col).unwrap().bg, theme.dialog_selected_bg);
+    }
+    assert_eq!(grid.get(5, 0).unwrap().fg, theme.float_border_fg);
+    assert_ne!(grid.get(6, 39).unwrap().bg, theme.dialog_selected_bg);
+}
+
+#[test]
+fn an_ordinary_question_is_gray_and_a_narrow_permission_keeps_its_title() {
+    let (grid, theme) = waiting(ChatBlockKind::Question, 40);
+    assert_eq!(grid.row_text(1).trim_end(), "▎ Allow Write?");
+    assert_eq!(grid.get(1, 0).unwrap().fg, theme.gutter_fg);
+    assert_eq!(grid.get(1, 2).unwrap().fg, theme.fg);
+
+    let (grid, _) = waiting(ChatBlockKind::Permission, 14);
+    let text: String = (0..12).map(|r| grid.row_text(r)).collect();
+    assert!(text.contains("▲ Allow"), "{text}");
+    assert!(text.contains("Write?"), "{text}");
 }

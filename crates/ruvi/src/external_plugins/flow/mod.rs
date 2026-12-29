@@ -11,7 +11,8 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use ruvi_core::flow::{
-    FlowActionEvent, FlowLines, FlowOpenSpec, FlowSession, FlowSnapshot, FlowStore, FlowUpdateSpec,
+    FlowActionEvent, FlowLayout, FlowLines, FlowOpenSpec, FlowSession, FlowSnapshot, FlowStore,
+    FlowUpdateSpec,
 };
 use ruvi_modal::{KeyCode, KeyPress};
 use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
@@ -24,7 +25,8 @@ use ruvi_tui::ui::{CellGrid, UiTheme};
 
 use self::convert::{
     flow_err_to_rpc, from_proto_filter_update, from_proto_layout, from_proto_mode,
-    jump_target_from, map_edges, map_ends, map_filters, map_groups, map_nodes, map_spans,
+    jump_target_from, map_columns, map_edges, map_ends, map_filters, map_groups, map_nodes,
+    map_spans,
 };
 
 /// Editor navigation target requested when a flow activates or switches nodes.
@@ -155,6 +157,7 @@ impl PluginFlows {
             filters: params.filters.map(map_filters),
             active_filter: from_proto_filter_update(params.active_filter),
             groups: params.groups.map(map_groups),
+            columns: params.columns.map(map_columns),
             summary: params.summary.map(map_spans),
         };
         self.store
@@ -431,7 +434,12 @@ pub(super) fn session_of(
     params: UiFlowOpenParams,
 ) -> Result<FlowSession, ResponseError> {
     let mut store = FlowStore::new();
-    let opened = store.open(plugin, open_spec(params));
+    let mut spec = open_spec(params);
+    if spec.layout == FlowLayout::Columns {
+        // A minimap says where something is, which a board doesn't.
+        spec.layout = FlowLayout::Around;
+    }
+    let opened = store.open(plugin, spec);
     let session = opened.map(|id| store.get(id).cloned());
     session
         .map_err(|e| flow_err_to_rpc(&e))?
@@ -449,6 +457,7 @@ fn open_spec(params: UiFlowOpenParams) -> FlowOpenSpec {
         groups: map_groups(params.groups),
         active_filter: params.active_filter,
         layout: from_proto_layout(params.layout),
+        columns: map_columns(params.columns),
         summary: map_spans(params.summary),
         back: params.back,
     }

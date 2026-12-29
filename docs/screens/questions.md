@@ -16,7 +16,7 @@ A gray bar, the title, the question, one answer per row and the keys. The code b
 
 ### Asked by a plugin
 
-Ruvi writes the plugin's name at the right end of the title's row, so a plugin can't pose as Ruvi. The title is cut or wrapped before the name is.
+Ruvi writes the plugin's name at the right end of the title's row, so a plugin can't pose as Ruvi. The title is cut or wrapped before the name is. A plugin says with `kind` when its question asks for a permission or can't be undone, and it then looks like the next two.
 
 ![A plugin's question](https://raw.githubusercontent.com/Rue0612/ruvi-media/d6eff46b332aa2c8f333fc460d0b748686f5f023/ruvi/one-look/plugin.png)
 
@@ -42,9 +42,31 @@ The same box without a title or keys, at the pointer. The screen behind isn't di
 
 ![Right-click menu](https://raw.githubusercontent.com/Rue0612/ruvi-media/d6eff46b332aa2c8f333fc460d0b748686f5f023/ruvi/one-look/menu.png)
 
+### In the chat
+
+A plugin's question can be asked in a block of its chat instead ([0045](../decisions/0045-questions-in-the-chat.md)). It has the block's look, across the whole chat: the title, an empty row, the text, each key before its answer, and the keys. A permission that waits has the warning bar and `▲`; an ordinary question is gray. The chosen answer's whole row is filled, and a click anywhere on it answers. The selected message has another background, and a plain one (the agent's text, a tool) also gets a bar; no block has a marker.
+
+![Permission in the chat](https://raw.githubusercontent.com/Rue0612/ruvi-media/598ccafde9256066577bf32dd6b173a83c411c03/ruvi/map-menu-progress/chat-permission.png)
+
+![Question in the chat](https://raw.githubusercontent.com/Rue0612/ruvi-media/598ccafde9256066577bf32dd6b173a83c411c03/ruvi/map-menu-progress/chat-question.png)
+
+![The other blocks](https://raw.githubusercontent.com/Rue0612/ruvi-media/598ccafde9256066577bf32dd6b173a83c411c03/ruvi/map-menu-progress/chat-rest.png)
+
+### Card menu on the map
+
+What the selected card of a map can do (`map.actions`, `a`): the card's title, then each key before its action, under the card or above it. A heading has a line after it. The screen behind isn't dimmed. A menu taller than the map scrolls with its selection, and the title's row says `1–10 of 24`.
+
+![Card menu](https://raw.githubusercontent.com/Rue0612/ruvi-media/598ccafde9256066577bf32dd6b173a83c411c03/ruvi/map-menu-progress/card-menu-no-marker.png)
+
+### Progress window
+
+What language servers are doing, in the bottom right corner: no title and no keys, as it never takes the keyboard. Each server's name has a spinner, or `✔` when its work is done, over one row per job. When it is too tall, the oldest rows leave first. Colors: `progress_title_fg`, `progress_icon_fg`, `progress_running_fg`, `progress_done_fg`.
+
+![Progress window](https://raw.githubusercontent.com/Rue0612/ruvi-media/c3513f0ad095bab25e520594c4be3e083d08deb0/ruvi/map-menu-progress/progress.png)
+
 ## Actions
 
-The keys are fixed, except the approve key: `[keymaps.dialog]`, `y` by default. `:help config` lists them. A click anywhere on an answer's row chooses it.
+The keys are fixed, except the approve key: `[keymaps.dialog]`, `y` by default. `:help config` lists them. A click anywhere on an answer's row chooses it. In the card menu, a key or `<CR>` runs an action, `j` and `k` move, `Esc` closes, and a click on a row runs it.
 
 ## Colors
 
@@ -72,4 +94,3 @@ Any front end keeps the kinds with a sign besides the color, the plugin's name w
 ## Not built yet
 
 - The other screens still have their old boxes.
-- A plugin can't say that its question asks for a permission or can't be undone.

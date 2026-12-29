@@ -6,7 +6,7 @@ use ruvi_modal::{Action, KeymapRegistry};
 use ruvi_modal::{CommandId, KeyCode, KeyPress, KeyResolution, KeyScope, KeySequence};
 use ruvi_tui::ui::{MouseButton, MouseEvent, MouseKind, context_menu_area, context_menu_item_at};
 
-use super::{FileTree, FileTreeOutcome, KEYS_POPUP, compute_float_geometry};
+use super::{FileTree, FileTreeOutcome, KEYS_POPUP};
 
 fn key_hint(
     registry: &KeymapRegistry,
@@ -123,16 +123,22 @@ impl FileTree {
             return FileTreeOutcome::None;
         }
         let (cols, rows) = self.last_term_size.get();
-        let geom = compute_float_geometry(cols, rows);
-        let first_row = geom.row.saturating_add(1);
-        let list_rows = self.list_rows(cols, rows);
+        let layout = self.layout(cols, rows);
+        let list_rows = usize::from(layout.list.height).max(1);
         let scroll = self.scroll_for(list_rows);
         let rel = self
             .selected
             .saturating_sub(scroll)
             .min(list_rows.saturating_sub(1));
-        let row = first_row.saturating_add(u16::try_from(rel).unwrap_or(0));
-        let col = geom.col.saturating_add(2).min(cols.saturating_sub(1));
+        let row = layout
+            .list
+            .row
+            .saturating_add(u16::try_from(rel).unwrap_or(0));
+        let col = layout
+            .list
+            .col
+            .saturating_add(1)
+            .min(cols.saturating_sub(1));
         self.open_menu((row, col), (cols, rows), Some(registry))
     }
 

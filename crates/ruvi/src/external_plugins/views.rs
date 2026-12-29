@@ -16,7 +16,7 @@
 //! `g`/`G` and the mouse wheel move the cursor line (a `list` view) or scroll
 //! the text. The cursor stops only on the lines the view says are choices, and
 //! a left click on one takes it. In a view with a field ([`field`]), the field
-//! has the keys first.
+//! has the keys first. The line a view lets the user copy is in [`copy`].
 
 use std::cell::RefCell;
 use std::collections::BTreeSet;
@@ -29,7 +29,7 @@ use ruvi_tui::ui::{CellGrid, MouseButton, MouseEvent, MouseKind, UiTheme};
 
 use super::views_draw::{RowIndex, Shown, content_rows, draw_too_small, draw_view};
 use crate::config::PluginHostConfig;
-use crate::plugin::{LoadOn, Plugin, PluginContext, PluginSpec};
+use crate::plugin::{HostRequest, LoadOn, Plugin, PluginContext, PluginSpec};
 
 /// Name of the plugin in the [`crate::plugin::PluginHost`].
 pub const PLUGIN_NAME: &str = "plugin_views";
@@ -132,6 +132,8 @@ struct OpenView {
     cursor: usize,
     /// The text of `view.field`.
     field: Option<Field>,
+    /// The line of `view.copy` was just copied, and shows as selected.
+    copied: bool,
     scroll: usize,
     /// How `view.lines` wrap, filled when first needed.
     wrapped: RefCell<Option<RowIndex>>,
@@ -159,6 +161,8 @@ pub struct PluginViews {
     /// The terminal's size, once known.
     screen: Option<(u16, u16)>,
     outbox: Vec<Outgoing>,
+    /// What the user asked to copy, or why it can't be.
+    to_copy: Option<HostRequest>,
 }
 
 impl PluginViews {
@@ -172,6 +176,7 @@ impl PluginViews {
             next_id: 1,
             screen: None,
             outbox: Vec::new(),
+            to_copy: None,
         }
     }
 
@@ -192,6 +197,7 @@ impl PluginViews {
             }
         }
         field::check(view)?;
+        copy::check(view)?;
         let mut keys = Vec::with_capacity(view.keys.len());
         for (index, key) in view.keys.iter().enumerate() {
             let press = match KeySequence::parse(&key.key) {
@@ -200,6 +206,9 @@ impl PluginViews {
             };
             if view.field.is_some() && field::is_move_key(press) {
                 return Err(format!("the view's field already uses `{}`", key.key));
+            }
+            if view.copy.is_some() && copy::is_copy_key(press) {
+                return Err(format!("the view's copy already uses `{}`", key.key));
             }
             keys.push((press, index));
         }
@@ -229,6 +238,7 @@ impl PluginViews {
             field: view.field.as_ref().map(|_| Field::default()),
             view,
             keys,
+            copied: false,
             scroll: 0,
             wrapped: RefCell::default(),
             told: None,
@@ -255,6 +265,7 @@ impl PluginViews {
         let open = self.find(owner, id)?;
         open.cursor = line_in(&view, open.cursor);
         open.field = field::updated(open.field.take(), &open.view, &view);
+        open.copied &= copy::text(&open.view) == copy::text(&view);
         if view.lines.is_empty() {
             open.scroll = 0;
         }
@@ -321,6 +332,9 @@ impl PluginViews {
         if self.is_drawn(Some(term)) && self.field_key(key) {
             return;
         }
+        if self.copy_key(key, term) {
+            return;
+        }
         let Some(top) = self.views.last() else {
             return;
         };
@@ -379,6 +393,7 @@ impl Plugin for PluginViews {
 
     fn handle_key(&mut self, key: KeyPress, cx: &mut PluginContext<'_>) {
         self.handle_key_inner(key, cx.term_size);
+        self.request_copy(cx);
     }
 
     fn handle_paste(&mut self, text: &str) -> bool {
@@ -389,7 +404,11 @@ impl Plugin for PluginViews {
         match mouse.kind {
             MouseKind::ScrollDown => self.move_by(WHEEL_ROWS, cx.term_size),
             MouseKind::ScrollUp => self.move_by(-WHEEL_ROWS, cx.term_size),
-            MouseKind::Down(MouseButton::Left) => return self.click(mouse, cx.term_size),
+            MouseKind::Down(MouseButton::Left) => {
+                let taken = self.click(mouse, cx.term_size);
+                self.request_copy(cx);
+                return taken;
+            }
             _ => return false,
         }
         true
@@ -407,6 +426,7 @@ impl Plugin for PluginViews {
                         view: &open.view,
                         field: open.field.as_ref(),
                         cursor: open.cursor,
+                        copied: open.copied,
                         scroll: open.scroll,
                     },
                     &mut open.wrapped.borrow_mut(),
@@ -426,6 +446,8 @@ mod cursor;
 pub(super) use cursor::can_stop;
 use cursor::line_in;
 
+#[path = "views_copy.rs"]
+pub(super) mod copy;
 #[path = "views_field.rs"]
 pub(super) mod field;
 use field::Field;

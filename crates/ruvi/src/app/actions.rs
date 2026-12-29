@@ -1,7 +1,7 @@
 //! Carrying out what the modal engine and the built-in features ask for:
 //! actions, help topics, host requests and plugin events.
 
-use super::pending_save::Step;
+use super::pending_save::{Step, run_action, run_queued};
 use super::read_only_view::{open_help_topic, open_messages};
 use super::services::finish_open_file;
 use crate::*;
@@ -16,10 +16,13 @@ pub(crate) fn execute_actions(
     services: &mut RuntimeServices,
 ) -> Result<Option<i32>, UiError> {
     for action in actions {
-        let frontend = Some(&mut *frontend);
-        match super::pending_save::run_action(
-            action, editor, modal, config, grid, frontend, services,
-        )? {
+        let front = Some(&mut *frontend);
+        let mut step = run_action(action, editor, modal, config, grid, front, services)?;
+        if step == Step::Next {
+            let front = Some(&mut *frontend);
+            step = run_queued(editor, modal, config, grid, front, services)?.unwrap_or(step);
+        }
+        match step {
             Step::Next => {}
             Step::Stop => break,
             Step::Exit(code) => return Ok(Some(code)),
@@ -253,6 +256,9 @@ pub(crate) fn execute_single_action(
                         &services.git_signs,
                     );
                 }
+                DispatchOutcome::Custom(cmd_id) if debugger::is_command(cmd_id.as_str()) => {
+                    debugger::run_command(cmd_id.as_str(), editor, modal, &mut services.plugins);
+                }
                 DispatchOutcome::Custom(cmd_id)
                     if super::search_lists::is_command(cmd_id.as_str()) =>
                 {
@@ -286,6 +292,7 @@ pub(crate) fn execute_single_action(
                 DispatchOutcome::Continue
                 | DispatchOutcome::ToggleWrap(_)
                 | DispatchOutcome::FocusWindow(_) => {
+                    super::side_panel::enter(editor, services);
                     if viewports_need_sync(editor, grid.width(), grid.height()) {
                         sync_viewport(editor, grid.width(), grid.height());
                     }
@@ -360,6 +367,15 @@ pub(crate) fn apply_host_requests(
                 );
                 // A path yanked by a plugin is not a `TextYankPost`.
                 let _ = editor.take_yank_event();
+            }
+            HostRequest::SetBreakpoint {
+                buffer,
+                row,
+                breakpoint,
+            } => editor.set_breakpoint(buffer, row, Some(breakpoint)),
+            HostRequest::Copy(text) => {
+                let done = services.copier.copy(text);
+                modal.set_status_message(Some(done));
             }
             HostRequest::Message(msg) => modal.set_status_message(Some(msg)),
             chosen @ (HostRequest::Help(_) | HostRequest::CommandLine(_) | HostRequest::Run(_)) => {
