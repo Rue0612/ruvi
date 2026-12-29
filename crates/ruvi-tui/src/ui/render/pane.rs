@@ -5,7 +5,7 @@ use ruvi_core::display_map::grapheme_display_width;
 use ruvi_core::visible_text::visible_grapheme;
 
 pub(super) use super::diagnostic_draw::diagnostic_fg;
-use super::diagnostic_draw::{DiagnosticLayout, render_diagnostics};
+use super::diagnostic_draw::{DiagnosticLayout, diagnostic_sign, render_diagnostics};
 use super::gutter::{RightColumn, draw_right_column, git_line_bg, gutter_bg, number_fg};
 use super::inlay_draw::RowHints;
 use super::pane_ranges::RowHighlightCache;
@@ -475,7 +475,9 @@ pub(super) fn render_pane(
             for c in col_start..(col_start + sign_cols) {
                 // A diagnostic takes the first cell; a mark on the same row moves right.
                 let (ch, fg) = match (diag_sign, mark) {
-                    (Some(sev), _) if c == col_start => (sev.sign(), diagnostic_fg(sev, theme)),
+                    (Some(sev), _) if c == col_start => {
+                        (diagnostic_sign(sev, theme), diagnostic_fg(sev, theme))
+                    }
                     (Some(_), Some(name)) if c == col_start + 1 => (name, theme.mark_sign_fg),
                     (None, Some(name)) if c == col_start => (name, theme.mark_sign_fg),
                     _ => (' ', theme.sign_fg),

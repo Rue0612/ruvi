@@ -14,13 +14,19 @@ pub(super) const fn diagnostic_fg(severity: DiagnosticSeverity, theme: &UiTheme)
     }
 }
 
-/// Virtual text background of a diagnostic severity.
-pub(super) const fn diagnostic_bg(severity: DiagnosticSeverity, theme: &UiTheme) -> Color {
-    match severity {
-        DiagnosticSeverity::Error => theme.diagnostic_error_bg,
-        DiagnosticSeverity::Warn => theme.diagnostic_warn_bg,
-        DiagnosticSeverity::Info => theme.diagnostic_info_bg,
-        DiagnosticSeverity::Hint => theme.diagnostic_hint_bg,
+/// The mark of a diagnostic beside the code.
+const DIAGNOSTIC_SIGN: char = '\u{2022}';
+
+/// Ends a message cut at the edge of its pane.
+const CUT_MARK: char = '\u{2026}';
+
+/// What the sign column shows of a diagnostic: a mark in its color, or
+/// its letter where there are no colors.
+pub(super) const fn diagnostic_sign(severity: DiagnosticSeverity, theme: &UiTheme) -> char {
+    if theme.no_color {
+        severity.sign()
+    } else {
+        DIAGNOSTIC_SIGN
     }
 }
 
@@ -91,36 +97,44 @@ pub(super) fn render_diagnostics(
     let mut vcol = entry.breakindent_cols + end_dcol - seg_dcol
         + layout.hints.width_before(line.len() + 1)
         + VIRTUAL_TEXT_SPACING;
+    // The last cell written, which a message that does not fit ends in.
+    let mut last = None;
     for (i, (severity, message)) in diag.virtual_text.iter().enumerate() {
         if i > 0 {
             vcol += 1;
         }
-        let (fg, bg) = (
-            diagnostic_fg(*severity, theme),
-            diagnostic_bg(*severity, theme),
-        );
-        for ch in severity
-            .prefix()
-            .chars()
-            .chain(std::iter::once(' '))
-            .chain(sanitize_text(message).chars())
-        {
+        let fg = diagnostic_fg(*severity, theme);
+        let prefix = theme.no_color.then(|| severity.prefix());
+        let prefix = prefix.into_iter().flat_map(|p| p.chars().chain([' ']));
+        for ch in prefix.chain(sanitize_text(message).chars()) {
             let w = UnicodeWidthChar::width(ch).unwrap_or(0);
             if w == 0 {
                 continue;
             }
             // Stop at the pane edge; never draw half of a wide character.
-            let Some(sc) = screen_col(vcol) else {
+            let fits =
+                screen_col(vcol).filter(|sc| sc + u16::try_from(w).unwrap_or(1) <= layout.col_end);
+            let Some(sc) = fits else {
+                if let Some((col, fg)) = last {
+                    put_over(grid, abs_row, col, CUT_MARK, fg);
+                }
                 return;
             };
-            if sc + u16::try_from(w).unwrap_or(1) > layout.col_end {
+            let Some(bg) = put_over(grid, abs_row, sc, ch, fg) else {
                 return;
-            }
-            grid.set_cell_with_char(abs_row, sc, ch, fg, bg, None, CellModifiers::NONE);
+            };
             if w == 2 {
                 grid.set_continuation(abs_row, sc + 1, fg, bg, None, CellModifiers::NONE);
             }
+            last = Some((sc, fg));
             vcol += w;
         }
     }
+}
+
+/// Writes `ch` over a cell, keeping the background it has.
+fn put_over(grid: &mut CellGrid, row: u16, col: u16, ch: char, fg: Color) -> Option<Color> {
+    let bg = grid.get(row, col)?.bg;
+    grid.set_cell_with_char(row, col, ch, fg, bg, None, CellModifiers::NONE);
+    Some(bg)
 }
