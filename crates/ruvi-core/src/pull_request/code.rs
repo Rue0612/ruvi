@@ -113,11 +113,14 @@ impl PullRequestCode {
     /// Its page on GitHub.
     #[must_use]
     pub fn page(&self) -> String {
-        format!(
-            "https://github.com/{}/pull/{}",
-            self.repository, self.number
-        )
+        page_of(&self.repository, self.number)
     }
+}
+
+/// The page on GitHub of pull request `number` of `repository`.
+#[must_use]
+pub fn page_of(repository: &str, number: u32) -> String {
+    format!("https://github.com/{repository}/pull/{number}")
 }
 
 impl Destination {
@@ -128,6 +131,21 @@ impl Destination {
             return self.address.clone();
         }
         format!("https://github.com/{}.git", self.repository)
+    }
+
+    /// The repository, `owner/name`, whose pull requests can be read here.
+    ///
+    /// # Errors
+    /// Why none can, for the user.
+    pub fn readable(&self) -> Result<&str, String> {
+        // A pull request of one is not told apart from one of the other.
+        match &self.gets_from {
+            Some(from) => Err(format!(
+                "this project gets its code from {from} and sends it to {}",
+                self.repository
+            )),
+            None => Ok(&self.repository),
+        }
     }
 
     /// Gets the code of pull request `number` of the project, compared with
@@ -142,13 +160,7 @@ impl Destination {
         base: Option<&str>,
         text: Option<PullRequestText>,
     ) -> Result<PullRequestCode, String> {
-        // It is not told apart from a pull request of the other one.
-        if let Some(from) = &self.gets_from {
-            return Err(format!(
-                "this project gets its code from {from} and sends it to {}",
-                self.repository
-            ));
-        }
+        let repository = self.readable()?;
         let base = base.unwrap_or(&self.base);
         if !is_plain(base) || base.is_empty() {
             return Err(format!(
@@ -162,7 +174,6 @@ impl Destination {
             format!("refs/pull/{number}/head"),
             format!("refs/heads/{base}"),
         );
-        let repository = &self.repository;
         let ends = scratch.ends(&wanted.0, &wanted.1);
         let (head, tip) = ends.map_err(|why| match why {
             NoEnds::NoHead => format!("{repository} has no pull request {number}"),
@@ -196,7 +207,7 @@ impl Destination {
             .filter_map(|(path, object)| Some((path.clone(), text_of(object)?)));
         Ok(PullRequestCode {
             number,
-            repository: repository.clone(),
+            repository: repository.to_owned(),
             is_usual_base: base == self.base,
             base: base.to_owned(),
             subject: scratch.first_subject(&start, &head)?,

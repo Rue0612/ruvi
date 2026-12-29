@@ -27,7 +27,7 @@ fn file(path: &str, change: CodeChange, before: &str, after: &str) -> CodeFile {
 }
 
 /// #426: a changed file, one that goes and one that runs by itself.
-fn code() -> PullRequestCode {
+pub(crate) fn code() -> PullRequestCode {
     PullRequestCode {
         number: 426,
         repository: "o/r".to_owned(),
