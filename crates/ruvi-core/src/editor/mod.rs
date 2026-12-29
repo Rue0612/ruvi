@@ -284,8 +284,16 @@ pub struct FloatSnapshot {
 pub enum FloatInk {
     /// The float's own color.
     Plain,
-    /// The color of a diagnostic.
-    Severity(crate::diagnostics::DiagnosticSeverity),
+    /// A line of a diagnostic, which colors the bar beside it. The lines of
+    /// the message's first one are its `head`, written in that color too.
+    Diagnostic {
+        /// Of the diagnostic.
+        severity: crate::diagnostics::DiagnosticSeverity,
+        /// Whether it is part of the message's first line.
+        head: bool,
+    },
+    /// The empty row between two diagnostics.
+    Gap,
     /// A line a change adds.
     Added,
     /// A line a change removes.
