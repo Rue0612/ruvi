@@ -338,15 +338,7 @@ pub(crate) fn init_post_frame1_services(
             &config.plugin_host,
         )));
     }
-    if config.file_tree {
-        plugins.register(file_tree::plugin_spec(
-            project_root.clone(),
-            tree_float_id,
-            config.have_nerd_font,
-            redraw_wake(wake_tx.clone()),
-            Arc::new(crate::file_index::list_files),
-        ));
-    }
+    app::tree::register(&mut plugins, config, &project_root, tree_float_id, &wake_tx);
     if !config.external_terminal.is_empty() {
         plugins.register(features::external_term::plugin_spec(
             config.external_terminal.clone(),
