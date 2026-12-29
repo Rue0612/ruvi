@@ -17,7 +17,7 @@ pub use self::preview::{
 };
 pub(crate) use self::range::{Addresses, last_text_row};
 pub use self::range::{LineAddr, LineRange, resolve_line_range};
-pub(crate) use preview::live_substitute;
+pub(crate) use preview::{PreviewLimits, live_substitute};
 use range::parse_leading_range;
 
 use regex::Regex;

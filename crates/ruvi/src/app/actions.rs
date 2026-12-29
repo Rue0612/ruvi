@@ -284,6 +284,7 @@ pub(crate) fn execute_single_action(
                 DispatchOutcome::Continue
                 | DispatchOutcome::ToggleWrap(_)
                 | DispatchOutcome::FocusWindow(_) => {
+                    super::side_panel::enter(editor, services);
                     if viewports_need_sync(editor, grid.width(), grid.height()) {
                         sync_viewport(editor, grid.width(), grid.height());
                     }
@@ -358,6 +359,10 @@ pub(crate) fn apply_host_requests(
                 );
                 // A path yanked by a plugin is not a `TextYankPost`.
                 let _ = editor.take_yank_event();
+            }
+            HostRequest::Copy(text) => {
+                let done = services.copier.copy(text);
+                modal.set_status_message(Some(done));
             }
             HostRequest::Message(msg) => modal.set_status_message(Some(msg)),
             chosen @ (HostRequest::Help(_) | HostRequest::CommandLine(_) | HostRequest::Run(_)) => {

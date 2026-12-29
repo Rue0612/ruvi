@@ -24,6 +24,7 @@ mod preview_word;
 mod quickfix;
 mod registers;
 mod scratch;
+mod side_panel;
 mod snapshot;
 mod substitute_preview;
 mod tab_close;
@@ -474,6 +475,8 @@ pub struct RenderSnapshot {
     pub showtabline: u8,
     /// Rows kept free under the windows for a docked box.
     pub dock_rows: u16,
+    /// Whether a panel at the left takes columns from the windows.
+    pub side_panel: bool,
     /// Close button after each tab's label.
     pub tab_close: TabClose,
     /// Active macro recording register (`q{reg}`), if recording.
@@ -653,6 +656,7 @@ pub struct EditorState {
     last_layout_area: Rect,
     unsaved: scratch::Unsaved,
     dock_rows: BTreeMap<TabId, u16>,
+    side_panel: side_panel::SidePanelState,
     diff_cache: RefCell<Option<Arc<DiffPairCache>>>,
     diff_dirty: Cell<bool>,
     #[cfg(test)]
@@ -764,6 +768,7 @@ impl EditorState {
             },
             unsaved: scratch::Unsaved::default(),
             dock_rows: BTreeMap::new(),
+            side_panel: side_panel::SidePanelState::default(),
             diff_cache: RefCell::new(None),
             diff_dirty: Cell::new(false),
             #[cfg(test)]
@@ -790,6 +795,13 @@ impl EditorState {
     #[cfg(feature = "treesitter")]
     pub fn set_grammar_registry(&mut self, registry: Arc<crate::treesitter::GrammarRegistry>) {
         self.syntax_map.set_registry(registry);
+    }
+
+    /// The grammars that color the buffers.
+    #[cfg(feature = "treesitter")]
+    #[must_use]
+    pub const fn grammar_registry(&self) -> Option<&Arc<crate::treesitter::GrammarRegistry>> {
+        self.syntax_map.registry()
     }
 
     /// Grammar name highlighting buffer `id`, if any.
@@ -1250,7 +1262,6 @@ fn visible_buffer_rows(win: &WindowState, height: u16) -> std::ops::Range<usize>
 
 /// Coalesced visible buffer row ranges shown by `win`, excluding hidden rows
 /// inside closed folds (while keeping each closed fold's visible header row).
-#[cfg(feature = "treesitter")]
 fn visible_highlight_row_ranges(win: &WindowState, height: u16) -> Vec<std::ops::Range<usize>> {
     let dm = &win.display_map;
     let start_vrow = win.top_visual_row.0;

@@ -411,7 +411,7 @@ impl Buffer {
         &mut self.extmarks
     }
 
-    /// Sets a local (`'a'..='z'`) or special (`'`, `` ` ``, `.`, `[`, `]`, `<`, `>`) mark.
+    /// Sets a local (`'a'..='z'`) or special (`'`, `` ` ``, `.`, `[`, `]`, `<`, `>`, `^`) mark.
     ///
     /// Returns `false` if `name` is not a valid buffer mark name.
     pub fn set_mark(&mut self, name: char, point: BufferPoint) -> bool {
@@ -1198,7 +1198,7 @@ impl Buffer {
 }
 
 const fn is_valid_buffer_mark(name: char) -> bool {
-    name.is_ascii_lowercase() || matches!(name, '\'' | '`' | '.' | '[' | ']' | '<' | '>')
+    name.is_ascii_lowercase() || matches!(name, '\'' | '`' | '.' | '[' | ']' | '<' | '>' | '^')
 }
 
 fn shift_byte_left(pos: usize, edit: &Edit) -> usize {

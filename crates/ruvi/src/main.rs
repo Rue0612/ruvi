@@ -10,6 +10,7 @@ pub mod cli;
 pub mod clipboard;
 pub mod cmdline_completion;
 pub mod config;
+mod debuggers;
 pub mod external_plugins;
 pub mod features;
 pub mod file_index;
@@ -20,6 +21,7 @@ mod ignore_rules;
 pub mod images;
 pub mod keymaps;
 pub mod lsp;
+mod package_commands;
 pub mod packages;
 pub mod plugin;
 pub mod sandbox_exec;
@@ -69,7 +71,7 @@ use ruvi_tui::tui::{TerminalFrontend, send_sigtstp};
 use ruvi_tui::ui::{
     CellGrid, Frontend, InputEvent, KeyCode as UiKeyCode, KeyEvent as UiKeyEvent, KeyEventKind,
     KeyModifiers as UiKeyModifiers, MouseButton, MouseEvent, MouseKind, UiError, UiTheme,
-    fold_marker_offset, gutter_width, render_snapshot_to_grid, tabline_hit_test,
+    fold_marker_offset, gutter_width, render_snapshot_with_panel, tabline_hit_test,
     tabline_tab_close_hit,
 };
 
@@ -147,78 +149,7 @@ fn main() {
     // `ruvi --help | cat` and `ruvi --version | cat` succeed cleanly.
     let parsed_cli = cli::parse_cli();
 
-    if let Some(command) = &parsed_cli.grammar_command {
-        let code = match XdgPaths::resolve() {
-            Ok(paths) => {
-                let config = RuviConfig::load_for_cli(&paths);
-                grammars::run(
-                    command,
-                    &paths,
-                    &config,
-                    &mut std::io::stdout(),
-                    &mut std::io::stderr(),
-                )
-            }
-            Err(err) => {
-                eprintln!("ruvi: {err}");
-                1
-            }
-        };
-        std::process::exit(code);
-    }
-
-    if parsed_cli.sync_packages {
-        let code = match XdgPaths::resolve() {
-            Ok(paths) => {
-                let config = RuviConfig::load_for_cli(&paths);
-                packages::run_sync(
-                    &paths,
-                    &config,
-                    &mut std::io::stdout(),
-                    &mut std::io::stderr(),
-                )
-            }
-            Err(err) => {
-                eprintln!("ruvi: {err}");
-                1
-            }
-        };
-        std::process::exit(code);
-    }
-
-    if let Some(command) = &parsed_cli.plugin_command {
-        let code = match XdgPaths::resolve() {
-            Ok(paths) => {
-                let config = RuviConfig::load_for_cli(&paths);
-                packages::run_plugins(
-                    command,
-                    &paths,
-                    &config,
-                    &mut std::io::stdout(),
-                    &mut std::io::stderr(),
-                )
-            }
-            Err(err) => {
-                eprintln!("ruvi: {err}");
-                1
-            }
-        };
-        std::process::exit(code);
-    }
-
-    if let Some(command) = &parsed_cli.server_command {
-        let code = match XdgPaths::resolve() {
-            Ok(paths) => servers::run(
-                command,
-                &paths,
-                &mut std::io::stdout(),
-                &mut std::io::stderr(),
-            ),
-            Err(err) => {
-                eprintln!("ruvi: {err}");
-                1
-            }
-        };
+    if let Some(code) = package_commands::run(&parsed_cli) {
         std::process::exit(code);
     }
 
@@ -285,6 +216,8 @@ struct RuntimeServices {
     dialog: app::dialog::DialogState,
     /// Keeps typing from answering a question that opens by itself.
     questions: app::questions::Questions,
+    /// Copies what the user chose to copy in a window.
+    copier: app::copy::Copier,
     /// Loads the plugins the background sync installs after startup.
     late_plugins: app::late_plugins::PluginLoader,
     /// What a `config.toml` reload needs from startup.
@@ -403,7 +336,7 @@ fn run(parsed_cli: &ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiEr
             &config,
             packages::WhenBusy::Skip,
             event_tx.clone(),
-            app::services::sync_events(),
+            app::package_events::sync_events(),
         );
     }
 
@@ -667,8 +600,13 @@ fn event_loop(
                                 .plugins
                                 .get_mut::<WhichKey>()
                                 .is_some_and(|wk| wk.wheel(mouse, key_hints_screen(grid)))
-                                || app::plugin_ui::mouse(mouse, editor, grid, services)
                             {
+                                needs_redraw = true;
+                            } else if let Some(redraw) =
+                                app::side_panel::mouse(mouse, editor, modal, config, grid, services)
+                            {
+                                needs_redraw |= redraw;
+                            } else if app::plugin_ui::mouse(mouse, editor, grid, services) {
                                 needs_redraw = true;
                             } else if services.plugins.has_focus() {
                                 let term = (grid.width(), grid.height());
@@ -722,6 +660,7 @@ fn event_loop(
                 services.plugin_events.push(PluginEvent::CursorHold);
             }
         }
+        needs_redraw |= app::side_panel::follow_tab(editor, services);
         note_key_hints(last_mode, modal, services);
         note_mode_change(&mut last_mode, modal, services);
         needs_redraw |= flush_plugin_events(editor, modal, config, grid, services);
@@ -738,6 +677,9 @@ fn event_loop(
             return Ok(code);
         }
 
+        if let Some(text) = services.copier.take_for_terminal() {
+            frontend.copy(&text)?;
+        }
         if needs_redraw {
             render_frame_with_tree(
                 editor,

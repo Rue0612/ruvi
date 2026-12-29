@@ -17,6 +17,7 @@ fn the_picker_draws_over_the_chat() {
     plugins.register(picker::plugin_spec(
         std::env::temp_dir(),
         false,
+        crate::config::PickerLayout::default(),
         picker::Hooks::default(),
     ));
     assert!(plugins.load(picker::PLUGIN_NAME));
@@ -56,6 +57,7 @@ fn draw_layers_places_hardware_cursor_on_dialog_choice_over_focused_plugin() {
     plugins.register(picker::plugin_spec(
         std::env::temp_dir(),
         false,
+        crate::config::PickerLayout::default(),
         picker::Hooks::default(),
     ));
     assert!(plugins.load(picker::PLUGIN_NAME));

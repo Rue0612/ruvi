@@ -5,8 +5,8 @@ use std::fmt::Write as _;
 use ruvi_core::registers::RegisterName;
 
 use crate::ModalEngine;
-use crate::actions::{AiSearch, FindCharKind, Mode, OperatorKind};
-use crate::grammar::{GrammarState, LiteralArg, SURROUND_ADD_HOOK};
+use crate::actions::{AiSearch, FindCharKind, Mode};
+use crate::grammar::{GrammarState, LiteralArg};
 use crate::scopes::KeySequence;
 
 impl ModalEngine {
@@ -45,7 +45,7 @@ fn format_pending_command(
         let _ = write!(out, "{surround_count}");
     }
     if let Some(ref op) = grammar.pending_op {
-        out.push_str(operator_notation(op));
+        out.push_str(op.notation());
     }
     if let Some(n) = count {
         let _ = write!(out, "{n}");
@@ -73,18 +73,6 @@ pub(crate) const fn register_char(reg: RegisterName) -> char {
         RegisterName::LastInserted => '.',
         RegisterName::CurrentFile => '%',
         RegisterName::AlternateFile => '#',
-    }
-}
-
-fn operator_notation(op: &OperatorKind) -> &str {
-    match op {
-        OperatorKind::Delete => "d",
-        OperatorKind::Change => "c",
-        OperatorKind::Yank => "y",
-        OperatorKind::Indent => ">",
-        OperatorKind::Dedent => "<",
-        OperatorKind::Hook(id) if id.as_str() == SURROUND_ADD_HOOK => "sa",
-        OperatorKind::Hook(id) => id.as_str(),
     }
 }
 

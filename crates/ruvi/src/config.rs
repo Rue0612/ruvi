@@ -179,54 +179,8 @@ impl Default for ListCharsConfig {
     }
 }
 
-/// Statusline layout name (`style` in `[statusline]`).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum StatuslineStyleName {
-    /// Like `mini.statusline`: mode, git, file name, file info, search count, `LINE:COL`.
-    #[default]
-    Modern,
-    /// One bar with the mode, file name and `row:col`.
-    Classic,
-}
-
-impl From<StatuslineStyleName> for ruvi_core::statusline::StatuslineStyle {
-    fn from(name: StatuslineStyleName) -> Self {
-        match name {
-            StatuslineStyleName::Modern => Self::Modern,
-            StatuslineStyleName::Classic => Self::Classic,
-        }
-    }
-}
-
-/// The minimap full-screen code in the map tab starts with
-/// (`default_minimap`).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum DefaultMinimap {
-    /// The map of the level the user is in.
-    #[default]
-    CurrentLevel,
-    /// The whole flow's map.
-    WholeMap,
-}
-
 /// The default `chat_block_max_height`: half the chat's height.
 pub const DEFAULT_CHAT_BLOCK_MAX_HEIGHT: f64 = 0.5;
-
-/// How j and k move in a plugin's chat (`chat_move`, decision 0032).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ChatMoveName {
-    /// A block that fits in `chat_block_max_height` is one step; a taller
-    /// one is walked line by line.
-    #[default]
-    Mixed,
-    /// Always one block.
-    Block,
-    /// Always one line.
-    Line,
-}
 
 /// Statusline settings (`[statusline]` in `config.toml`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -632,6 +586,12 @@ pub struct RuviConfig {
     pub tab_preview_hold: u64,
     /// Enable the built-in file tree (`\` key and `ruvi <dir>`) (`true`).
     pub file_tree: bool,
+    /// The file tree as a box or a sidebar (`"float"`).
+    pub file_tree_layout: FileTreeLayout,
+    /// Columns of the file tree's sidebar (`35`).
+    pub file_tree_width: u16,
+    /// Where a search shows the text of the selected file (`"palette"`: nowhere).
+    pub picker_layout: PickerLayout,
     /// Tell installed language servers about the open files (`true`).
     pub lsp: bool,
     /// Show types and parameter names inside lines; `<leader>uh` flips one buffer (`false`).
@@ -769,6 +729,9 @@ impl Default for RuviConfig {
             autopairs: true,
             guess_indent: true,
             file_tree: true,
+            file_tree_layout: FileTreeLayout::Float,
+            file_tree_width: FILE_TREE_WIDTH,
+            picker_layout: PickerLayout::default(),
             lsp: true,
             inlay_hints: false,
             external_terminal: vec![
@@ -985,6 +948,10 @@ fn normalize_trust_path(path: &Path) -> PathBuf {
 }
 
 mod approve;
+mod choices;
+mod file_tree;
+mod statusline;
+pub use self::choices::{ChatMoveName, DefaultMinimap, PickerLayout};
 pub use approve::{
     APPROVE_ACTION, DEFAULT_APPROVE_KEY, DIALOG_CONTEXT, approve_letter, is_approve,
 };
@@ -992,7 +959,9 @@ mod git_signs;
 pub mod history;
 pub mod report;
 pub mod shipped;
+pub use self::file_tree::{FILE_TREE_WIDTH, FileTreeLayout};
 pub use self::git_signs::GitSignsConfig;
+pub use self::statusline::StatuslineStyleName;
 mod log_file;
 mod lsp_progress;
 mod packages;

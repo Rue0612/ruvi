@@ -1,0 +1,17 @@
+# The debuggers Ruvi can install (`ruvi --install-debugger`), decision 0094.
+#
+# Built in only: no file of the user or of a project adds one, so the version
+# here is the version Ruvi runs and `packages.lock` doesn't repeat it.
+# Entries never start as language servers: those are in `servers.toml`.
+# The fields of `download` are the same as there.
+
+[[debugger]]
+name = "codelldb"
+version = "1.12.3"
+
+# A `.vsix` is a zip. The adapter needs `extension/lldb` beside it.
+[debugger.download.x86_64-linux]
+url = "https://github.com/vadimcn/codelldb/releases/download/v1.12.3/codelldb-linux-x64.vsix"
+sha256 = "1cd7f386598022b51a5b93b9ffa23e812b23f519cfe1833384ec4bef4bfd1be1"
+archive = "zip"
+bin = "extension/adapter/codelldb"
