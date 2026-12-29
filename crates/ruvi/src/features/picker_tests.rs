@@ -33,6 +33,7 @@ impl Rig {
         host.register(plugin_spec(
             root.clone(),
             false,
+            PickerLayout::default(),
             Hooks {
                 wake: Arc::new(move || {
                     wake_count.fetch_add(1, Ordering::Relaxed);

@@ -1,35 +1,32 @@
-//! Terminal drawing of the picker: a palette near the top of the screen, only
-//! as tall as its results. The search field comes first, then the list and the
-//! keys, all in the box every list uses.
+//! Terminal drawing of the picker: the search field, the list, the text of the
+//! selected file when there is room for it, and the keys, all in the box every
+//! list uses. [`super::layout`] says where each goes.
 
 use ruvi_core::layout::Rect;
 use ruvi_tui::ui::{
-    Block, CellGrid, CellModifiers, Color, CursorShape, KeyHint, PluginRole, Span as Cells,
-    UiTheme, draw_block, put_spans, select_block_row,
+    CellGrid, CellModifiers, Color, CursorShape, PluginRole, Span as Cells, UiTheme, draw_block,
+    put_spans, select_block_row,
 };
 
 use super::super::file_tree::display_width;
 use super::Picker;
 use super::choose;
+use super::layout::{Places, places};
 use super::source::{DisplayState, PickerSource, Role, Row};
+use crate::config::PickerLayout;
 
 /// Columns of a row's label, as wide as the longest one and a gap.
 const LABEL_COLS: usize = 14;
 /// Blank columns between a row's text and what sits at its right.
 const RIGHT_GAP: usize = 2;
+/// The fewest columns worth giving to what follows a row's name.
+const MIN_ABOUT_COLS: usize = 6;
 /// Blank columns between the list's name and its count.
 const COUNT_GAP: &str = "  ";
 /// Leading ellipsis shown when the input query scrolls off the left edge.
 const SCROLL_ELLIPSIS: &str = "…";
 /// Blank columns at each end of the search field.
 const FIELD_PAD: usize = 1;
-/// Columns of the palette: three fifths of the screen, within these.
-const PALETTE_COLS: (u16, u16) = (64, 100);
-/// The screen's rows above the palette are one in this many.
-const TOP_SHARE: u16 = 10;
-/// The palette never ends lower than these fifths of the screen.
-const BOTTOM_FIFTHS: u16 = 4;
-
 /// The pieces of a row's text, cut at `room` columns with an ellipsis.
 struct Text {
     cells: Vec<Cells>,
@@ -47,6 +44,20 @@ impl Text {
     fn push(&mut self, text: &str, fg: Color, modifiers: CellModifiers) {
         self.width += display_width(text);
         self.cells.push((text.to_owned(), fg, modifiers));
+    }
+
+    /// Leaves out what comes after the last gap when `room` would cut it to
+    /// almost nothing, such as a lone ellipsis.
+    fn drop_squeezed(&mut self, room: usize) {
+        let [.., (gap, ..), (about, ..)] = self.cells.as_slice() else {
+            return;
+        };
+        let start = self.width - display_width(about);
+        let is_gap = !gap.is_empty() && gap.chars().all(|c| c == ' ');
+        if is_gap && self.width > room && start + MIN_ABOUT_COLS > room {
+            self.width = start - display_width(gap);
+            self.cells.truncate(self.cells.len() - 2);
+        }
     }
 }
 
@@ -88,62 +99,6 @@ fn row_texts(row: &Row<'_>, theme: &UiTheme, selected: bool) -> (Text, Option<Te
         right
     });
     (text, right)
-}
-
-/// Where the palette goes and what fits in it.
-struct Palette {
-    area: Rect,
-    block: Block<'static>,
-    /// Rows of the list itself.
-    list_rows: usize,
-    /// Whether a row says which part of a longer list is shown.
-    more: bool,
-}
-
-/// The palette on a `cols` x `rows` screen for a list of `len` entries.
-fn palette(cols: u16, rows: u16, len: usize, keys: &'static [KeyHint<'static>]) -> Palette {
-    let width = (cols / 5 * 3)
-        .clamp(PALETTE_COLS.0, PALETTE_COLS.1)
-        .min(cols);
-    let top = rows / TOP_SHARE;
-    let most = (rows / 5 * BOTTOM_FIFTHS).saturating_sub(top);
-    // An empty list still has a row, for why it is empty.
-    let wanted = len.max(1);
-    let mut block = Block {
-        keys,
-        airy: true,
-        ..Block::default()
-    };
-    // On a small screen the empty rows go first, then the keys.
-    let gap = |block: &Block| usize::from(block.airy);
-    let around = |block: &Block| usize::from(block.size(0, 0).1) + 1 + gap(block);
-    if usize::from(most) <= around(&block) {
-        block.airy = false;
-    }
-    let room = if usize::from(most) <= around(&block) {
-        block.keys = &[];
-        usize::from(rows - top)
-            .saturating_sub(around(&block))
-            .max(1)
-    } else {
-        usize::from(most) - around(&block)
-    };
-    let more = wanted > room && room > 1;
-    let list_rows = wanted.min(room - usize::from(more));
-    let content = 1 + gap(&block) + list_rows + usize::from(more);
-    let height = block.size(0, content).1.min(rows - top);
-    let area = Rect {
-        row: top,
-        col: (cols - width) / 2,
-        width,
-        height,
-    };
-    Palette {
-        area,
-        block,
-        list_rows,
-        more,
-    }
 }
 
 /// Returns `(scrolled, visible_tail)` fitting within `max_cols` display columns.
@@ -202,30 +157,39 @@ impl Picker {
         } else {
             source.keys()
         };
-        let palette = palette(cols, rows, source.len(), keys);
+        let layout = if source.previews() {
+            self.layout
+        } else {
+            PickerLayout::Palette
+        };
+        let places = places(layout, (cols, rows), source.len(), (source.title(), keys));
         grid.dim();
-        let inner = draw_block(grid, palette.area, &palette.block, theme);
+        let inner = draw_block(grid, places.area, &places.block, theme);
         if inner.width == 0 || inner.height == 0 {
             return;
         }
-        let gap = u16::from(palette.block.airy);
-        let list = Rect {
-            row: inner.row + 1 + gap,
-            height: inner.height.saturating_sub(1 + gap),
-            ..inner
-        };
-        self.draw_list(grid, source, theme, &palette, list);
+        self.draw_list(grid, source, theme, &places);
+        if let Some(area) = places.preview {
+            self.preview.draw(grid, area, theme);
+        } else {
+            self.preview.not_drawn();
+        }
         // Last: it places the cursor, which the list may have to leave alone.
-        self.draw_field(grid, source, theme, Rect { height: 1, ..inner });
+        let name = if places.block.title.is_empty() {
+            source.title()
+        } else {
+            ""
+        };
+        self.draw_field(grid, (name, source.count()), theme, places.field);
         self.draw_menu(grid, theme);
     }
 
     /// The search field: the query with horizontal scrolling, then the list's
-    /// name and count at its right.
+    /// name, unless it is the box's title, and its count at the right.
     fn draw_field(
         &self,
         grid: &mut CellGrid,
-        source: &dyn PickerSource,
+        (name, count): (&str, String),
         theme: &UiTheme,
         field: Rect,
     ) {
@@ -242,10 +206,8 @@ impl Picker {
             );
         }
         let room = usize::from(field.width).saturating_sub(2 * FIELD_PAD);
-        let count = source.count();
-        let name = source.title();
-        let label = if count.is_empty() {
-            name.to_owned()
+        let label = if name.is_empty() || count.is_empty() {
+            format!("{name}{count}")
         } else {
             format!("{name}{COUNT_GAP}{count}")
         };
@@ -287,14 +249,14 @@ impl Picker {
         grid: &mut CellGrid,
         source: &dyn PickerSource,
         theme: &UiTheme,
-        palette: &Palette,
-        list: Rect,
+        places: &Places<'_>,
     ) {
-        let rows = palette.list_rows.min(usize::from(list.height));
+        let list = places.list;
+        let rows = usize::from(list.height);
         let len = source.len();
         let scroll = self.scroll_for(rows, len);
-        // A click anywhere across the box counts for its row.
-        let area = palette.area;
+        // A click anywhere across the row counts for it.
+        let area = places.row;
         self.choosing
             .list
             .set((list.row, area.col, usize::from(area.width), rows));
@@ -317,9 +279,10 @@ impl Picker {
             } else {
                 theme.block_bg()
             };
-            let (text, right) = row_texts(row, theme, selected);
+            let (mut text, right) = row_texts(row, theme, selected);
             let right_at = right.as_ref().map(|r| cols.saturating_sub(r.width));
             let limit = right_at.map_or(cols, |at| at.saturating_sub(RIGHT_GAP));
+            text.drop_squeezed(limit);
             put_spans(grid, y, list.col, &text.cells, limit, bg);
             if let (Some(right), Some(at)) = (right, right_at) {
                 let col = list.col + u16::try_from(at).unwrap_or(0);
@@ -329,7 +292,7 @@ impl Picker {
                 grid.set_cursor(Some((y, list.col)), CursorShape::Bar);
             }
         }
-        if palette.more {
+        if places.more {
             let shown = format!("{}–{} of {len}", scroll + 1, scroll + visible.len());
             let shown = [(shown, muted, CellModifiers::NONE)];
             let y = list.row + u16::try_from(rows).unwrap_or(0);

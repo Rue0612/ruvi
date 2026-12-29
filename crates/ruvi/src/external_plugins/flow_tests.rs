@@ -134,6 +134,7 @@ fn open_params() -> UiFlowOpenParams {
         filters: Vec::new(),
         active_filter: None,
         groups: Vec::new(),
+        columns: Vec::new(),
         layout: ruvi_protocols::plugin::FlowLayout::default(),
         summary: Vec::new(),
         back: false,
@@ -287,6 +288,7 @@ fn inline_reply_submits_action_without_closing_and_live_updates() {
                 filters: None,
                 active_filter: FlowFilterUpdate::Keep,
                 groups: None,
+                columns: None,
                 summary: None,
             },
         )

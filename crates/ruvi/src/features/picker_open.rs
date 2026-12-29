@@ -9,6 +9,7 @@ use super::Picker;
 use super::files::path_spans;
 use super::recent::shown_path;
 use super::source::{DisplayState, PickerSource, Role, Row, Span, count_of};
+use crate::features::file_preview::Subject;
 use crate::file_index::Ranker;
 use crate::plugin::HostRequest;
 use ruvi_tui::ui::KeyHint;
@@ -170,6 +171,15 @@ impl PickerSource for OpenSource {
 
     fn tab(&self, index: usize) -> Option<TabId> {
         self.entry(index).map(|(tab, _)| tab.id)
+    }
+
+    fn previews(&self) -> bool {
+        true
+    }
+
+    fn preview(&self, index: usize) -> Option<Subject> {
+        let path = self.entry(index)?.0.file.clone()?;
+        Some(Subject::File { path, row: None })
     }
 
     fn reveal(&self, index: usize) -> Option<HostRequest> {

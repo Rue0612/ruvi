@@ -8,6 +8,7 @@ use ruvi_tui::ui::MouseEvent;
 use super::super::views_draw::{
     Shown, content_rows, legend_rows, row_index, scroll_for_span, shown_scroll,
 };
+use super::copy;
 use super::field::{first_choice, is_choice};
 use super::{MIN_COLS, OpenView, Outgoing, PluginViews, Rect};
 
@@ -104,6 +105,7 @@ impl OpenView {
             view: &self.view,
             field: self.field.as_ref(),
             cursor: self.cursor,
+            copied: self.copied,
             scroll: self.scroll,
         };
         let first = shown_scroll(shown, index, self.scroll, rows);
@@ -137,7 +139,8 @@ impl PluginViews {
 
     /// A left click. On a field it gives it the keyboard. On a choice the
     /// cursor goes there, and the view's `<CR>` key, if it has one, is pressed.
-    /// Returns whether the click was on either.
+    /// On the text to copy it copies it. Returns whether the click was on one
+    /// of them.
     pub(crate) fn click(&mut self, mouse: MouseEvent, term: (u16, u16)) -> bool {
         let rect = self
             .views
@@ -153,10 +156,15 @@ impl PluginViews {
                 }
                 return true;
             }
+            Some(Hit::Line(line)) if copy::is_text(&open.view, line) => {
+                self.copy_top(term);
+                return true;
+            }
             Some(Hit::Line(line)) if can_stop(&open.view, line) => line,
             _ => return false,
         };
         open.cursor = line;
+        open.copied = false;
         if let Some(field) = open.field.as_mut() {
             field.focus(false);
         }
@@ -172,6 +180,7 @@ impl PluginViews {
                 params,
             });
         }
+        self.copy_if_chosen(term);
         true
     }
 }

@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use super::files::path_spans;
 use super::source::{DisplayState, PickerSource, Row, count_of};
+use crate::features::file_preview::Subject;
 use crate::file_index::Ranker;
 use crate::plugin::HostRequest;
 use ruvi_tui::ui::KeyHint;
@@ -115,6 +116,15 @@ impl PickerSource for RecentSource {
 
     fn accept(&self, index: usize) -> Option<HostRequest> {
         self.path(index).map(HostRequest::OpenFile)
+    }
+
+    fn previews(&self) -> bool {
+        true
+    }
+
+    fn preview(&self, index: usize) -> Option<Subject> {
+        let path = self.path(index)?;
+        Some(Subject::File { path, row: None })
     }
 
     fn reveal(&self, index: usize) -> Option<HostRequest> {
