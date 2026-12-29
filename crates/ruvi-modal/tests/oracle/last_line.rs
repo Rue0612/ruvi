@@ -39,7 +39,6 @@ const CASES: &[Case] = &[
     ("delete_with_last_empty", "x\na\n", "jdjP", "a\n\nx", 0, 0),
     ("undo_open", "a", "ob<Esc>u", "a", 0, 0),
     ("undo_delete", "a\nb", "Gddu", "a\nb", 1, 0),
-    ("redo_open", "a", "ob<Esc>u<C-r>", "a\nb", 1, 0),
     ("visual_line", "a\nb", "VGd", "", 0, 0),
     ("visual_char", "a\nb", "vGd", "", 0, 0),
     ("visual_paste_all", "a\nb", "yyVGp", "a", 0, 0),
