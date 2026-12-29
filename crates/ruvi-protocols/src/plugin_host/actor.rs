@@ -238,10 +238,7 @@ impl Actor {
                     let _ = conn.notify(method, Some(&params));
                 }
             }
-            Msg::Subscribe(events) => {
-                let name = self.name().to_owned();
-                self.out.update(&name, |s| s.subscribed = events);
-            }
+            Msg::Subscribe(events) => self.subscribe(events),
             Msg::Reset => {
                 self.health.reset();
                 let name = self.name().to_owned();
@@ -273,6 +270,15 @@ impl Actor {
             }
         }
         true
+    }
+
+    /// Replaces what the running plugin subscribed to. One that ended meanwhile
+    /// subscribes again when it starts.
+    fn subscribe(&mut self, events: BTreeSet<String>) {
+        let Some(live) = &mut self.live else { return };
+        live.session.subscribed.clone_from(&events);
+        self.out
+            .update(&self.def.launch.name, |s| s.subscribed = events);
     }
 
     async fn run_command(&mut self, params: CommandRunParams) {
@@ -353,6 +359,8 @@ impl Actor {
         });
     }
 
+    /// Starts the plugin if `event` activates it, and sends it the event if
+    /// it may read the editor. Every `editor/event` goes through here.
     async fn deliver_event(&mut self, event: &str, params: &Value) {
         let activates = self.def.activation_events.contains(event);
         let conn = if activates {
@@ -364,7 +372,9 @@ impl Actor {
                 .is_some_and(|l| l.session.subscribed.contains(event));
             if subscribed { self.running() } else { None }
         };
-        if let Some(conn) = conn {
+        if let Some(conn) = conn
+            && self.granted.contains(&Capability::EditorRead)
+        {
             let _ = conn.notify(methods::EDITOR_EVENT, Some(params));
         }
     }

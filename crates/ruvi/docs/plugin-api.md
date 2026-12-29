@@ -55,7 +55,7 @@ sites   = ["api.example.com"]
 - `release.assets` — Prebuilt executable per platform, placed at the path in `run.command`. A script needs none
 - `activation.commands` — Ex commands: an uppercase letter, then letters and digits. Ruvi shows them in lower case and runs them typed in any case. `args` and `complete` are in `:help plugin-completion`
 - `activation.keys` — `mode` is `n`, `x` or `i`; `command` is one of the plugin's
-- `activation.filetypes` / `activation.events` — Also start the plugin
+- `activation.filetypes` / `activation.events` — Also start the plugin. What an event in `events` says reaches the plugin only with `editor-read`, and then it needs no `editor/subscribe`
 - `activation.startup` — `true` starts it right after the first screen
 - `permissions.sites` — The sites it needs (`:help plugin-sites`)
 
@@ -401,8 +401,9 @@ rules = { file = "~/rules.md" }
 
 - `command/run` (request) — `{ "name", "args", "range"? }`. Answer `null`; an error is shown to the user
 - `command/complete` (request) — `{ "name", "args" }`, where `args` is the text up to the cursor. The argument to complete comes after the last space. Answer `{ "items": [{ "name", "desc" }] }` with all its values; Ruvi filters them and keeps 1000
-- `editor/event` — `{ "event", "buffer"?, "path"?, "oldPath"?, "version"?, "cursor"?, "mode"?, "selection"? }`
+- `editor/event` (needs `editor-read`) — `{ "event", "buffer"?, "path"?, "oldPath"?, "version"?, "cursor"?, "mode"?, "selection"? }`
 - `ui/key` — `{ "view", "action", "line"? }`. A key of the view was pressed; `line` only in a `list`
+- `ui/field/submit` — `{ "view", "text" }`. The user pressed `<CR>` in the view's field. It may be a secret: don't log it
 - `ui/closed` — `{ "view" }`. The user closed the view
 - `ui/resized` — `{ "view", "cols", "rows" }`. The room of an open view changed, because the terminal or the view did. Sent once for each new size, and not while the screen is too small to draw the view
 - `home/show` — `{ "commands": [{ "name", "desc" }], "cols"?, "rows"? }`. The plugin may open the home; lists every command the user can type and the available editor area (`cols`, `rows`), and is sent again if the terminal resizes while the home is open
@@ -460,7 +461,7 @@ All but the first two are notifications. A plugin that isn't running misses them
 | `ui/input/close` | `ui` | `{ "input" }` → `null` |
 | `ui/confirm` | `ui` | `{ "title", "message", "choices": [{ "id", "label", "shortcut"? }], "cancelId"?, "defaultId"?, "approveId"?, "chat"?: { "tab", "block" } }` → `{ "choice" }` |
 | `ui/flow/open` | `ui` | a flow → `{ "flow" }` |
-| `ui/flow/update` | `ui` | `{ "flow", "title"?, "nodes"?, "edges"?, "upsertNodes"?, "upsertEdges"?, "removeNodes"?, "removeEdges"?: [{ "from", "to" }], "active"?, "mode"?, "filters"?, "activeFilter"?, "groups"?, "summary"? }` → `null` |
+| `ui/flow/update` | `ui` | `{ "flow", "title"?, "nodes"?, "edges"?, "upsertNodes"?, "upsertEdges"?, "removeNodes"?, "removeEdges"?: [{ "from", "to" }], "active"?, "mode"?, "filters"?, "activeFilter"?, "groups"?, "columns"?, "summary"? }` → `null` |
 | `ui/flow/focus` | `ui` | `{ "flow", "node"?, "mode"? }` → `null` |
 | `ui/flow/close` | `ui` | `{ "flow" }` → `null` |
 | `review/propose` | `review` + `project-read` | `{ "title"?, "description"?, "layout"?: "side_by_side"\|"inline", "changes": [{ "path"? \| "buffer"?, "version"?, "edits": [...] } \| { "path", "delete": true }] }` → `{ "review" }` |
@@ -494,11 +495,59 @@ A view is a window Ruvi draws for the plugin, in the theme's colors:
 - `style` / `bg` — Text and background: `normal`, `title`, `muted`, `accent`, `key`, `ok`, `warn`, `error`, `info`, `brand`, `brand-dark` or `background` (the screen's, for text on a color). Colors are refused
 - `list` — `true` adds a cursor line, sent as `line` in `ui/key`
 - `cursor` — Line to move the cursor line to, from 0. Without it, a new view starts on the first line and an update keeps the line
+- `selectable` — Lines of a list the cursor may stop on, from 0, in rising order: the choices. Headings, notes and empty lines stay out; the view still scrolls to show them. Without it, every line. An older Ruvi ignores it
 - `keys` — One key each, such as `i`, `<CR>` or `<C-r>`; no sequences
+- `field` — A box for one line of text (`:help plugin-field`)
+- `copy` — A line the user can copy whole (`:help plugin-copy`)
 
 `cols` is how many columns a line has before it wraps (a list view's cursor mark is already taken off) and `rows` how many rows of content show at once, above the keys. Lay lines out for them; without them, as from an older Ruvi, don't assume a size. A column is a terminal cell: a wide character, such as `漢`, takes two.
 
-Ruvi scrolls (`j`/`k`, arrows, `<C-d>`/`<C-u>`, `g`/`G`, wheel), closes with `q`/`<Esc>`, and lists the keys at the bottom. Panels cover the editor. The newest view has the keyboard. `ui/update` replaces everything. Control and invisible characters show their code (`:help invisible`). Limits: 8 views per plugin and 10,000 lines per view.
+Ruvi scrolls (`j`/`k`, arrows, `<C-d>`/`<C-u>`, `g`/`G`, wheel), closes with `q`/`<Esc>`, and lists the keys at the bottom. A left click on a line of a list that the cursor may stop on moves it there, and presses the view's `<CR>` key if it declares one. Panels cover the editor. The newest view has the keyboard. `ui/update` replaces everything. Control and invisible characters show their code (`:help invisible`). Limits: 8 views per plugin and 10,000 lines per view.
+
+#### A text field (`plugin-field`)
+
+A view can ask for one line of text, such as a code to sign in with:
+
+```json
+"field": { "label": "Code", "mask": "all-but-start", "at": 4 }
+```
+
+- `label` — What to write, up to 80 characters, shown over the field
+- `mask` — `all` shows a dot for each character. `all-but-start` keeps the first ones readable, at most 10 and never over a third of the text. Without it, the text shows
+- `at` — How many of the view's lines go above the field. Without it, all of them. In a `list`, the lines above are plain text and the ones below are the choices; `line` still counts from the first line of the view
+
+The field has the keyboard first:
+
+| Key | Does |
+| :--- | :--- |
+| `<CR>` | Send the text as `ui/field/submit`, and empty the field. An empty one sends nothing |
+| `<Tab>`, `<S-Tab>`, `<Down>` | Go to the choices; `<Tab>`, or `<Up>` on the first one, comes back |
+| `<Left>`, `<Right>`, `<Home>`, `<End>`, `<C-b>`, `<C-e>` | Move |
+| `<BS>`, `<C-h>`, `<Del>`, `<C-w>`, `<C-u>` | Delete, as on the command line |
+| `<Esc>`, `<C-[>`, `<C-c>` | Close the view |
+
+A window with a field opens as a question does: once the user stopped typing for `question_delay`, and not while they write in a file or a chat. Over a window of your own it only waits for the pause. `ui/open` answers at once even so. The field takes its first key or paste after another pause, once it was on the screen for `question_delay`. So does a field that `ui/update` adds or whose `label` or `mask` it changes. A click on the window does nothing until it was on the screen for `question_delay`.
+
+Pasted text goes in the field and waits for `<CR>`; line breaks in it become spaces. A field holds 16,384 characters. The view's own `keys` work only on the choices, and can't be `<Tab>` or `<S-Tab>`.
+
+You get the text only when the user sends it, and Ruvi keeps no copy. `ui/update` keeps what is typed while `label` and `mask` stay the same, and empties the field otherwise. While a field has the keyboard, a view that another plugin opens goes under it. An older Ruvi ignores `field`.
+
+#### Text to copy (`plugin-copy`)
+
+A view can let the user copy one of its lines, such as a web address too long to select by hand:
+
+```json
+"copy": { "text": 5, "choice": 8 }
+```
+
+- `text` — The line to copy, from 0. Send it as one line, however long: Ruvi wraps it, and copies it without the wraps, the border or the spaces around it. The cursor doesn't stop on it
+- `choice` — Line of a list that copies it when the user chooses it. You still get its `ui/key`
+
+A click on the text copies it too, and so does `y` when no field has the keyboard, so `keys` can't have `y`. Some of the text must be on the screen, so put the choice near it. Ruvi marks the text as selected, and says in the message line that it copied it. Without a system clipboard, as over SSH, it asks the terminal to copy it (OSC 52), which gives no answer. This works with any value of `clipboard` in `config.toml`.
+
+The text has at most 4096 characters, none of them control or invisible, and shows in Ruvi's own style. A view that breaks this is refused. An older Ruvi ignores `copy`.
+
+Only the user copies and pastes. No message lets a plugin put text in the clipboard, read the clipboard or a register, or make Ruvi paste. You aren't told whether the user copied.
 
 ### Home screen
 
@@ -547,7 +596,7 @@ To be the first screen, the plugin `home` names answers `home/show` with `"atSta
 
 ### Questions
 
-`ui/confirm` uses Ruvi's own dialog and answers `{ "choice": "<id>" }`. `<Esc>` answers `cancelId`, or `null`. By default the cancel choice (or the last choice if `cancelId` is omitted) is selected initially; pass `defaultId` to pre-select another choice. `approveId` names the yes, such as "allow once" or the answer you recommend: the user's approve key picks it and shows on it. It can't be the cancel choice, so never name "always", nor a yes that deletes. A `shortcut` is one letter; numbers and `j`, `k`, `q` are dropped. The title starts with `Plugin <name>: `. It waits for Normal mode, for other dialogs, for a text box the user is writing in, and until no key was pressed for `question_delay`. Over a window of the same plugin it needs neither Normal mode nor an empty text box, and waits again if that window closes first. The question of `browser/open` waits the same way. The user can answer only after the whole message was on the screen; a long one scrolls. Limits: 1 to 9 choices, 16 questions waiting per plugin, 80 characters in the title and in a label, 64 in an id and 2000 in the message.
+`ui/confirm` uses Ruvi's own dialog and answers `{ "choice": "<id>" }`. `<Esc>` answers `cancelId`, or `null`. By default the cancel choice (or the last choice if `cancelId` is omitted) is selected initially; pass `defaultId` to pre-select another choice. `approveId` names the yes, such as "allow once" or the answer you recommend: the user's approve key picks it and shows on it. It can't be the cancel choice, so never name "always", nor a yes that deletes. A `shortcut` is one letter; numbers and `j`, `k`, `q` are dropped. Ruvi writes `Plugin <name>` beside the title. It waits for Normal mode, for other dialogs, for a text box the user is writing in, and until no key was pressed for `question_delay`. Over a window of the same plugin it needs neither Normal mode nor an empty text box, and waits again if that window closes first. The question of `browser/open` waits the same way. The user can answer only after the whole message was on the screen; a long one scrolls. Limits: 1 to 9 choices, 16 questions waiting per plugin, 80 characters in the title and in a label, 64 in an id and 2000 in the message.
 
 With `chat`, the question goes in that block of the plugin's own chat instead of a dialog, and takes no key until the user goes to it. Ruvi shows the title, the message and the answers in the block, so its old text goes. The block must exist, and has one question at a time. When the plugin changes the block, the question ends with a cancelled error; do so when you stop waiting. `:help harness-chat` has the keys.
 
@@ -577,7 +626,9 @@ A flow is a graph of cards, for a tour or a review:
 - **`actions`:** `input: true` asks for a line of text first, with an optional `placeholder`. On a map of cards, the text box opens beside the card and never sends an empty text.
 - **Layers, optional:** nodes have `group` and `tags`; edges have `tags` and `style` (`default`, `accent`, `ok`, `info`, `warn`, `risk`); the flow has `filters: [{ id, label, style? }]` and `activeFilter` (`null` shows all).
 - **Group counts, optional:** `groups: [{ label, countLabel }]` makes a group's box read `Tests · 5/6 Red→Green`. Ruvi counts the nodes that aren't `risk`; the plugin only gives the label. The box is red with a `risk` in it, and green when it counts and has none. `ui/flow/update` replaces the list.
-- **`layout`, optional:** `tree` (the default) or `around`: each node no edge reaches in the middle of its map, with its nodes around it (`:help map-cards`). An `around` flow is always a map, and only in its own tab, which `ui/flow/focus` goes to.
+- **`layout`, optional:** `tree` (the default), `around`: each node no edge reaches in the middle of its map, with its nodes around it (`:help map-cards`), or `columns`: a board (`:help map-board`). An `around` or `columns` flow is always a map, and only in its own tab, which `ui/flow/focus` goes to.
+- **A board:** `columns: [{ label, style? }]` names its columns from left to right, also the empty ones, and the `group` of a node is the label of its column. The cards of a column are in the order of `nodes`. A `group` that is no column gets one after them, and a node with no `group` is only on the map. Everything said here of the cards of an `around` map holds for those of a board, but edges, `place` and `opens` are for the map only. `ui/flow/update` replaces `columns`; send a node with another `group` to move its card.
+- **A map and a board of the same cards:** give the flow `columns` and also edges or places. Ruvi then has `m` and `b` go between them, with the plugin told nothing, and `layout` is the one shown first. On such a flow, `b` is never the key of a card. An `around` flow with `columns` works in an older Ruvi, which shows the map only; one with `layout: "columns"` is refused there.
 - **`card` on a node, for `around`:** `{ label, border, style, status?, lines }`. `label` says what the node is (`PROJECT`). `border` is `none`, `double`, `rounded`, `dashed`, `square` or `folder`: a tab with the label, then a line in the card's color to its width, over a body tinted with that color and no line around it. A folder with no `style` has the theme's group color (`map_group_fg`). `status` and each run of text in `lines` are `{ text, style }`, with the edge styles or `muted`. In `lines`, `progress: { done, total }` draws a bar before the text, in the room the line has left, and `right: true` moves that text and what follows to the right end. A `warn` card needs the user: opening its hub starts there.
 - **`card` on a node, for `tree`:** only the first of its `lines` is used, as the second line of the box: a few words on what the node is, such as `+ new fn` in `ok`.
 - **Links in an `around` map:** an edge with a `style` is a thick line in that color. One more edge between two nodes of the same hub links their cards on that hub's own map, with its `label` under the line, such as a conflict. A node belongs to the first edge that reaches it, so list the hubs' edges first. A `muted` card is fainter, for something that has not started.
@@ -595,7 +646,7 @@ A flow is a graph of cards, for a tour or a review:
 - **`back`, optional, for `around`:** `true` when there is something behind this map, such as another map it was opened from. `-` on the outer map then closes it, as `q` does, and the plugin gets `ui/flow/closed`; it shows what was behind. It is set on `ui/flow/open` only. An older Ruvi ignores it, and `q` still closes.
 - **Where a card shows:** a review's flow only in that review's tab, any other flow in every tab but a map.
 - **Keys of a card, in Normal mode:** `j`/`n`/`l`/`<Down>`/`<Right>` next, `k`/`p`/`h`/`<Up>`/`<Left>` previous (both in the order of `nodes`, whatever the edges say), `1`-`9` a branch, `m` the map, `q`/`<Esc>` close.
-- **Limits:** 8 flows per plugin, 64 nodes and 128 edges (512 and 1024 in an `around` flow, over all its maps), 8 actions (16 on a card) and 8 tags per node, 12 filters. Characters: title 80, body and typed text 512, action label, its section and group 48, edge label and tag 32, filter and count label 24. A card: 4 lines, 12 runs of text per line (and in `summary`) of up to 120 characters, label 24, name of a map 80.
+- **Limits:** 8 flows per plugin, 64 nodes and 128 edges (512 and 1024 in an `around` or `columns` flow, over all its maps), 8 actions (16 on a card) and 8 tags per node, 12 filters, 12 columns. Characters: title 80, body and typed text 512, action label, its section and group 48, edge label and tag 32, filter and count label 24, label of a column 48. A card: 4 lines, 12 runs of text per line (and in `summary`) of up to 120 characters, label 24, name of a map 80.
 
 ### Reviews
 
