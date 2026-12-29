@@ -78,7 +78,7 @@ pub(crate) fn run_command(
     let (events, from) = (services.event_tx.clone(), editor.active_tab_id());
     std::thread::spawn(move || {
         let to = Destination::find(&folder).ok_or_else(|| NOT_ON_GITHUB.to_owned());
-        let result = to.and_then(|to| to.code(number, base.as_deref()));
+        let result = to.and_then(|to| to.code(number, base.as_deref(), None));
         let fetched = Fetched {
             number,
             result,

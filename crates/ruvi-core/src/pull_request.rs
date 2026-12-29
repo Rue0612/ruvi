@@ -18,7 +18,7 @@ mod project;
 mod settings;
 mod ticket;
 
-pub use code::{CodeChange, CodeFile, PullRequestCode};
+pub use code::{CodeChange, CodeFile, PullRequestCode, PullRequestText};
 pub use folder::discard_all;
 use git::Scratch;
 use project::{check_filters, is_ignored, project_git};

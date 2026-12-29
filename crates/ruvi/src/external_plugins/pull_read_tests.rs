@@ -9,6 +9,7 @@ use super::super::review_actions::{
     ACCEPT_FILE, ACCEPT_HUNK, FINISH, QUIT, REJECT_HUNK_BECAUSE, ReviewCommand,
 };
 use super::*;
+use ruvi_core::pull_request::PullRequestText;
 
 const COLS: u16 = 80;
 const ROWS: u16 = 24;
@@ -33,6 +34,7 @@ fn code() -> PullRequestCode {
         base: "main".to_owned(),
         is_usual_base: true,
         subject: "Do it".to_owned(),
+        text: None,
         commit: COMMIT.to_owned(),
         files: vec![
             file("build.rs", CodeChange::Added, "", "fn main() {}\n"),
@@ -278,4 +280,23 @@ fn a_reason_for_a_whole_file_is_one_note() {
     }
     let notes = notes_of("src/a.rs", &session.files[1]);
     assert_eq!(notes, [("src/a.rs:1".to_owned(), "no".to_owned())]);
+}
+
+/// Git knows only the commits. The title comes with the list.
+#[test]
+fn a_title_from_github_names_the_map_instead_of_the_first_commit() {
+    let mut rig = rig();
+    let text = PullRequestText::new("Show \u{202e}hints", "Why");
+    let listed = PullRequestCode {
+        number: 427,
+        text: Some(text),
+        ..code()
+    };
+    assert_eq!(rig.open(listed), None);
+    let flows = rig.ui.flows.sessions();
+    let titles = flows.iter().map(|flow| flow.title.as_str());
+    let titles: Vec<_> = titles.collect();
+    assert_eq!(titles[0], "GitHub #426: Do it");
+    assert!(titles[1].starts_with("GitHub #427: Show "), "{titles:?}");
+    assert!(!titles[1].contains('\u{202e}'), "{titles:?}");
 }

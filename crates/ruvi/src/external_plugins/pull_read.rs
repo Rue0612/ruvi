@@ -45,6 +45,7 @@ pub(super) struct PullReading {
     repository: String,
     pub(super) base: String,
     pub(super) is_usual_base: bool,
+    /// Its title, or what its first commit says when no list brought one.
     pub(super) subject: String,
     commit: String,
     page: String,
@@ -270,7 +271,7 @@ impl PluginUi {
             repository: code.repository,
             base: code.base,
             is_usual_base: code.is_usual_base,
-            subject: code.subject,
+            subject: code.text.map_or(code.subject, |text| text.title),
             commit: code.commit,
             page,
         };
