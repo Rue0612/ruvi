@@ -126,8 +126,20 @@ pub fn viewport_text_size(
 /// - `listchars` (`tab`, `trail`, `nbsp`) respecting `tabstop`
 /// - Split dividers (`│` / `─`), active/inactive statuslines, command-line/status message, and floats
 /// - Terminal cursor screen position and mode-dependent [`CursorShape`]
-#[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
 pub fn render_snapshot_to_grid(snapshot: &RenderSnapshot, grid: &mut CellGrid, theme: &UiTheme) {
+    render_snapshot_with_panel(snapshot, grid, theme, |_| {});
+}
+
+/// [`render_snapshot_to_grid`], with `panel` drawing the panel beside the
+/// windows ([`ruvi_core::side_panel`]). It comes after the windows and before
+/// all that floats over them, such as documentation and completions.
+#[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
+pub fn render_snapshot_with_panel(
+    snapshot: &RenderSnapshot,
+    grid: &mut CellGrid,
+    theme: &UiTheme,
+    panel: impl FnOnce(&mut CellGrid),
+) {
     grid.clear(theme.fg, theme.bg);
     let term_cols = grid.width();
     let term_rows = grid.height();
@@ -139,7 +151,7 @@ pub fn render_snapshot_to_grid(snapshot: &RenderSnapshot, grid: &mut CellGrid, t
     let mut active_cursor_pos: Option<(u16, u16)> = None;
 
     let show_tabline = tabline_visible(snapshot.showtabline, snapshot.tabs.len(), term_rows);
-    if !show_tabline && snapshot.windows.len() <= 1 {
+    if !show_tabline && snapshot.windows.len() <= 1 && !snapshot.side_panel {
         let line_count = snapshot.rope.len_lines().max(1);
         let (_, text_rows) =
             viewport_text_size(term_cols, term_rows, line_count, &snapshot.options);
@@ -289,6 +301,7 @@ pub fn render_snapshot_to_grid(snapshot: &RenderSnapshot, grid: &mut CellGrid, t
 
         render_dividers(&snapshot.dividers, grid, theme);
     }
+    panel(grid);
 
     // Command line, confirm prompt, or status message on bottom row (when term_rows >= 2)
     let cmd_row = (term_rows >= 2).then(|| term_rows - 1);

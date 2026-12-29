@@ -60,7 +60,8 @@ const TOPICS: &[HelpTopic] = &[
         name: "ex",
         title: "Ex Commands, :confirm, :cq & :set",
         aliases: &[
-            "ex", "commands", "confirm", "cq", "cquit", "set", "bn", "bp", "bd",
+            "ex", "commands", "confirm", "cq", "cquit", "set", "bn", "bp", "bd", "global", "g",
+            "normal", "norm", "sort", "ranges",
         ],
         markdown: include_str!("../docs/ex.md"),
     },
@@ -177,6 +178,7 @@ const TOPICS: &[HelpTopic] = &[
             "plugin-env",
             "plugin-config-file",
             "plugin-field",
+            "plugin-copy",
             "plugin-sites",
             "sites",
             "plugin-keys",
@@ -204,7 +206,15 @@ const TOPICS: &[HelpTopic] = &[
     HelpTopic {
         name: "cli",
         title: "Command Line",
-        aliases: &["command-line", "flags", "install-grammar", "grammars"],
+        aliases: &[
+            "command-line",
+            "flags",
+            "install-grammar",
+            "grammars",
+            "debuggers",
+            "install-debugger",
+            "codelldb",
+        ],
         markdown: include_str!("../docs/cli.md"),
     },
     HelpTopic {

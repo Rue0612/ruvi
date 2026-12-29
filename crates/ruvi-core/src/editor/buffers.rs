@@ -385,7 +385,9 @@ impl EditorState {
             if win.buffer_id == buffer_id {
                 win.cursor = CharIdx(win.cursor.0.min(max_char));
                 if !win.closed_folds.is_empty() {
-                    let changed = if win.folds_buffer_version == win.cached_version {
+                    let followed =
+                        win.held_layout.is_some() || win.folds_buffer_version == win.cached_version;
+                    let changed = if followed {
                         shift_closed_folds(&mut win.closed_folds, edits, line_count)
                     } else {
                         win.closed_folds.clear();

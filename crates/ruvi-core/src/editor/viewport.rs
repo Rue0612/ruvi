@@ -16,6 +16,9 @@ pub(super) fn rebuild_window_display_map_with_edits(
     buf: &Buffer,
     edits: Option<BufferEdits<'_>>,
 ) {
+    if win.holds_layout(edits) {
+        return;
+    }
     let same_buffer = win.cached_buffer_id == win.buffer_id;
     if !same_buffer && !win.closed_folds.is_empty() {
         // Folds belong to the buffer the window showed before.
@@ -86,6 +89,9 @@ pub(super) fn rebuild_window_display_map_with_edits(
 /// it. Virtual lines (decision 0031) take screen rows between buffer lines,
 /// so they count when the cursor is near the bottom.
 pub(super) fn ensure_cursor_visible_in_window(win: &mut WindowState, buf: &Buffer) {
+    if win.held_layout.is_some() {
+        return;
+    }
     let (buf_row, byte_col) = cursor_row_byte_col_for(win.cursor, buf);
     let vis = win
         .display_map

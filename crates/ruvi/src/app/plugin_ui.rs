@@ -10,18 +10,21 @@ use ruvi_tui::ui::{
 
 use super::dialog::DialogOwner;
 use crate::external_plugins::{Externals, PluginUi, dock_area, docked_status};
+use crate::features::picker::Picker;
 use crate::plugin::PluginHost;
 use crate::*;
 
-/// The time until the next frame of an animation: the preview tab's word or
-/// the map's glide.
+/// The time until the next frame of an animation (the preview tab's word or the
+/// map's glide), or until a list's preview says that a file is late.
 pub(crate) fn animation_wait(
     editor: &EditorState,
     services: &RuntimeServices,
     now: Instant,
 ) -> Option<std::time::Duration> {
     let glide = services.externals.as_ref().and_then(Externals::glide_wait);
-    [editor.animation_wait(now), glide]
+    let picker = services.plugins.get::<Picker>();
+    let preview = picker.and_then(|picker| picker.preview_wait(now));
+    [editor.animation_wait(now), glide, preview]
         .into_iter()
         .flatten()
         .min()

@@ -18,7 +18,7 @@ Every key, with its type, default and use. Keys in a `[table]` are written `tabl
 - `confirm` — Bool, `true`. Ask what to do when quitting, or `:e` with no file, would lose unsaved changes; `false` makes them fail (`E37`). Closing one file always asks (`:help confirm`)
 - `autoread` — Bool, `true`. Reload files changed on disk when they have no unsaved changes
 - `updatetime` — Integer ms, `250`. Idle time before plugins get `CursorHold`
-- `timeoutlen` — Integer ms, `300`. Wait for the next key of a mapping, and before key hints show
+- `timeoutlen` — Integer ms, `300`. Wait for the next key of a mapping, and before key hints show. Vim's own prefixes (`g`, `z`, `Z`, `[`, `]`, `<C-w>`) wait with no limit
 - `question_delay` — Integer ms, `500`. A question that opens by itself (from a plugin, a package change, a language server or a recovery copy) waits until you stopped typing for this long, and takes its first key or click only after the same time. A window of a plugin with a text field waits the same way. `0` turns this off
 - `theme` — String, `"catppuccin-mocha"`. Theme name (`:help theme`). Built-in themes are `"catppuccin-mocha"` and `"high-contrast"`. Setting the `NO_COLOR` environment variable to a non-empty value suppresses all ANSI color codes while keeping bold, underline, undercurl, and reverse-video modifiers
 - `transparent_background` — Bool, `true`. Use the terminal's background
@@ -80,6 +80,9 @@ Every key, with its type, default and use. Keys in a `[table]` are written `tabl
 - `which_key_position` — `"bottom"` or `"corner"`, `"bottom"`. Where the key hints panel sits
 - `which_key_rows` — Number, `0`. Rows of keys in the panel; `0` is 4 at the bottom and 12 in the corner
 - `file_tree` — Bool, `true`. The `\` file tree
+- `file_tree_layout` — Text, `"float"`. `"float"` is a box over the editor, `"sidebar"` a column at the left (`:help file_tree`)
+- `file_tree_width` — Number, `35`. Columns of the sidebar; at least 16, at most half the screen
+- `picker_layout` — String, `"palette"`. Where a search shows the text of the selected file: `"palette"` nowhere, `"side"` at the right, or `"stacked"` under the list (`:help search-preview`)
 
 ## Tables
 

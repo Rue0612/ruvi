@@ -102,6 +102,21 @@ pub struct WindowRenderSnapshot {
 }
 
 impl EditorState {
+    /// The screen between the tabline and the command line, without what is
+    /// kept free for a docked box.
+    pub(super) fn screen_content(&self, term_cols: u16, term_rows: u16) -> Rect {
+        let cmdline_rows: u16 = u16::from(term_rows >= 2);
+        let tabline_rows: u16 = u16::from(self.tabline_shown(term_rows));
+        Rect {
+            row: tabline_rows,
+            col: 0,
+            width: term_cols,
+            height: term_rows
+                .saturating_sub(tabline_rows + cmdline_rows)
+                .saturating_sub(self.tab_dock_rows(self.active_tab)),
+        }
+    }
+
     /// Computes window rectangles, dividers, and the content rectangle for the active tabpage.
     #[must_use]
     pub fn compute_tab_layout(
@@ -109,16 +124,8 @@ impl EditorState {
         term_cols: u16,
         term_rows: u16,
     ) -> (Vec<WindowRect>, Vec<Divider>, Rect) {
-        let cmdline_rows: u16 = u16::from(term_rows >= 2);
-        let tabline_rows: u16 = u16::from(self.tabline_shown(term_rows));
-        let content_area = Rect {
-            row: tabline_rows,
-            col: 0,
-            width: term_cols,
-            height: term_rows
-                .saturating_sub(tabline_rows + cmdline_rows)
-                .saturating_sub(self.tab_dock_rows(self.active_tab)),
-        };
+        let content = self.screen_content(term_cols, term_rows);
+        let content_area = self.split_side_panel(content).0;
         let active_tab = &self.tab_pages[&self.active_tab];
         let (rects, dividers) = active_tab
             .root
@@ -405,6 +412,7 @@ impl EditorState {
             statusline: self.statusline.clone(),
             showtabline: self.showtabline,
             dock_rows: self.tab_dock_rows(self.active_tab),
+            side_panel: self.side_panel_shown(),
             tab_close: self.tab_close.clone(),
             macro_recording: None,
             pending_cmd: None,

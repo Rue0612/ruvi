@@ -122,6 +122,21 @@ pub struct View {
     /// first. An older Ruvi ignores it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub field: Option<ViewField>,
+    /// A line the user can copy whole. An older Ruvi ignores it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub copy: Option<ViewCopy>,
+}
+
+/// The line of a [`View`] that the user can copy, such as a web address. Ruvi
+/// copies it, only when the user asks, and doesn't tell the plugin.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ViewCopy {
+    /// The line to copy, counted from 0. The cursor doesn't stop on it.
+    pub text: usize,
+    /// Line of a list that copies it when chosen, counted from 0.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub choice: Option<usize>,
 }
 
 /// The text field of a [`View`]. `<CR>` sends its text as `ui/field/submit`
@@ -175,6 +190,7 @@ impl View {
     #[must_use]
     pub fn can_select(&self, line: usize) -> bool {
         line < self.lines.len()
+            && self.copy.is_none_or(|copy| copy.text != line)
             && self
                 .selectable
                 .as_ref()
