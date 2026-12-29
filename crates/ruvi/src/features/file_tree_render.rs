@@ -158,7 +158,7 @@ impl FileTree {
             theme.float_fg,
             theme.float_bg,
         );
-        let count = format!("{} of {}", self.matches(), self.unfiltered);
+        let count = self.filter_count();
         let count_cols = u16::try_from(display_width(&count)).unwrap_or(width);
         let room = width.saturating_sub(count_cols.saturating_add(2));
         let at = col + width.saturating_sub(count_cols + 1);

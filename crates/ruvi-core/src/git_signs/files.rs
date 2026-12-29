@@ -7,6 +7,8 @@ use std::path::{Path, PathBuf};
 
 use super::git;
 
+/// Files named in one call, well under the system's limit of arguments.
+const FILES_AT_ONCE: usize = 500;
 /// Larger files are not read, so they get no state.
 const MAX_HASHED_BYTES: u64 = 10 * 1024 * 1024;
 
@@ -32,18 +34,22 @@ pub fn file_states(root: &Path, paths: &[PathBuf]) -> BTreeMap<PathBuf, FileStat
         .filter_map(|path| path.to_str())
         .collect();
     let mut states = BTreeMap::new();
-    if files.is_empty() {
-        return states;
+    for some in files.chunks(FILES_AT_ONCE) {
+        add_states(root, some, &mut states);
     }
-    let Some(staged) = listed(root, &["ls-files", "--stage", "-z"], &files) else {
-        return states;
+    states
+}
+
+fn add_states(root: &Path, files: &[&str], states: &mut BTreeMap<PathBuf, FileState>) {
+    let Some(staged) = listed(root, &["ls-files", "--stage", "-z"], files) else {
+        return;
     };
     let staged = entries(&staged, 1);
     // A repository without a commit has no `HEAD`: all it holds is added.
-    let committed = listed(root, &["ls-tree", "-z", "HEAD"], &files).unwrap_or_default();
+    let committed = listed(root, &["ls-tree", "-z", "HEAD"], files).unwrap_or_default();
     let committed = entries(&committed, 2);
     let others = ["ls-files", "--others", "--exclude-standard", "-z"];
-    for path in names(&listed(root, &others, &files).unwrap_or_default()) {
+    for path in names(&listed(root, &others, files).unwrap_or_default()) {
         states.insert(PathBuf::from(path), FileState::Untracked);
     }
     let tracked: Vec<&str> = files
@@ -61,7 +67,6 @@ pub fn file_states(root: &Path, paths: &[PathBuf]) -> BTreeMap<PathBuf, FileStat
         };
         states.insert(PathBuf::from(file), state);
     }
-    states
 }
 
 /// Whether `path` is a regular file, not a link, and small enough to read.

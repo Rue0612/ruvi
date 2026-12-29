@@ -44,6 +44,7 @@ fn file_tree_and_picker_follow_the_active_tab_root() {
         FloatId(1),
         false,
         std::sync::Arc::new(|| {}),
+        std::sync::Arc::new(|_: &std::path::Path, _| Vec::new()),
     ));
     host.register(picker::plugin_spec(
         project.clone(),

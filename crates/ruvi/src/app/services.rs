@@ -151,6 +151,10 @@ pub(crate) fn externals_tick(
         .plugins
         .get_mut::<crate::features::picker::Picker>()
         .is_some_and(crate::features::picker::Picker::poll);
+    redraw |= services
+        .plugins
+        .get_mut::<FileTree>()
+        .is_some_and(FileTree::poll);
     // Files changed in the background, by a rename or a plugin.
     redraw |= editor.show_hidden_changes();
     // The next letter of the preview tab's word, when it is due.
@@ -335,13 +339,8 @@ pub(crate) fn init_post_frame1_services(
         )));
     }
     if config.file_tree {
-        plugins.register(file_tree::plugin_spec(
-            project_root.clone(),
-            tree_float_id,
-            config.have_nerd_font,
-            redraw_wake(wake_tx.clone()),
-        ));
-        app::side_panel::configure(config, &mut plugins);
+        let wake = redraw_wake(wake_tx.clone());
+        app::side_panel::register_tree(config, &project_root, tree_float_id, wake, &mut plugins);
     }
     if !config.external_terminal.is_empty() {
         plugins.register(features::external_term::plugin_spec(

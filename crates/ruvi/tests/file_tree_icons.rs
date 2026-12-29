@@ -73,9 +73,9 @@ fn files_line_up_with_sibling_folders() {
             let (row, col) = find_name(&grid, file);
             assert_eq!(col, folder_col, "{file} name misaligned (nerd={nerd})");
             if nerd {
-                // Icon sits two columns before the name, in the folder-icon column.
+                // Icon sits three columns before the name, in the folder-icon column.
                 let cells = row_cells(&grid, row);
-                assert_ne!(cells[col - 2], " ", "{file} has no icon");
+                assert_ne!(cells[col - 3], " ", "{file} has no icon");
             }
         }
     }
@@ -100,7 +100,7 @@ fn file_icons_use_theme_colors_per_type() {
 
     let icon_fg = |name: &str| {
         let (row, col) = find_name(&grid, name);
-        grid.get(row, u16::try_from(col - 2).unwrap()).unwrap().fg
+        grid.get(row, u16::try_from(col - 3).unwrap()).unwrap().fg
     };
     assert_eq!(icon_fg("main.rs"), Color::Rgb(1, 2, 3));
     assert_eq!(

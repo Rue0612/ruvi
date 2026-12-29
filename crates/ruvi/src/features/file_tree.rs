@@ -11,6 +11,7 @@ use std::collections::BTreeSet;
 use std::fs::{self, OpenOptions};
 use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
+use std::sync::Arc;
 
 use crate::plugin::{EventKind, LoadOn, PluginContext, PluginSpec};
 use ruvi_core::display_map::{char_display_width, grapheme_display_width};
@@ -25,6 +26,8 @@ use ruvi_tui::ui::{
     CellGrid, CellModifiers, Color, MouseButton, MouseEvent, MouseKind, sanitize_text,
 };
 
+#[path = "file_tree_found.rs"]
+mod found;
 #[path = "file_tree_hints.rs"]
 mod hints;
 #[path = "file_tree_input.rs"]
@@ -41,6 +44,7 @@ mod plugin;
 mod render;
 #[path = "file_tree_sidebar.rs"]
 pub mod sidebar;
+pub use found::Lister;
 pub use marks::Wake;
 
 /// Entries moved per mouse wheel notch inside the tree.
@@ -233,6 +237,8 @@ pub struct FileTree {
     unfiltered: usize,
     /// The tree as a sidebar (`file_tree_layout`).
     side: sidebar::Side,
+    /// The files of closed folders, for the filter.
+    search: found::Search,
 }
 
 impl FileTree {
@@ -264,12 +270,19 @@ impl FileTree {
             hints: hints::default_hints(),
             unfiltered: 0,
             side: sidebar::Side::default(),
+            search: found::Search::default(),
         }
     }
 
     /// Shows Git marks, and calls `wake` when new ones are ready.
     pub fn set_wake(&mut self, wake: Wake) {
         self.marks.set_wake(wake);
+    }
+
+    /// Lets the filter search closed folders, with `lister` run on a thread
+    /// that calls `wake` when it is done.
+    pub fn set_search(&mut self, lister: Lister, wake: Wake) {
+        self.search.set_host(lister, wake);
     }
 
     /// Returns `true` when the file tree popup is open.
@@ -722,10 +735,14 @@ impl FileTree {
                 let cursor = input.len();
                 self.pending_keys.clear();
                 self.prompt = Some(PromptState::Filter { input, cursor });
+                self.search.list(&self.root, self.show_hidden);
                 FileTreeOutcome::None
             }
             "file_tree.refresh" => {
                 self.clear_status();
+                if !self.filter_query.is_empty() {
+                    self.search.list(&self.root, self.show_hidden);
+                }
                 self.refresh();
                 FileTreeOutcome::None
             }
@@ -874,6 +891,9 @@ impl FileTree {
         self.entries = rebuilt;
         if query_lower.is_empty() {
             self.unfiltered = self.entries.len();
+        } else {
+            self.search.list_once(&self.root, self.show_hidden);
+            self.add_found(&query_lower);
         }
         let files = self.entries.iter().filter(|e| !e.is_dir);
         self.marks
@@ -980,7 +1000,12 @@ impl FileTree {
             return FileTreeOutcome::None;
         };
         if entry.is_dir {
-            if self.expanded_dirs.contains(&entry.path) {
+            // In what the filter found, a folder is opened for good.
+            if !self.filter_query.is_empty() {
+                self.filter_query.clear();
+                self.expand_ancestors(&entry.path);
+                self.expanded_dirs.insert(entry.path.clone());
+            } else if self.expanded_dirs.contains(&entry.path) {
                 self.expanded_dirs.remove(&entry.path);
             } else {
                 self.expanded_dirs.insert(entry.path.clone());
@@ -997,7 +1022,7 @@ impl FileTree {
         let Some(entry) = self.entries.get(self.selected).cloned() else {
             return;
         };
-        if entry.is_dir && entry.expanded {
+        if entry.is_dir && entry.expanded && self.filter_query.is_empty() {
             self.expanded_dirs.remove(&entry.path);
             self.refresh();
             self.select_path(&entry.path);
@@ -1217,13 +1242,14 @@ impl FileTree {
         }
     }
 
-    /// Icon (+ trailing space) drawn before an entry's name. Without a Nerd
+    /// Icon (+ blanks) drawn before an entry's name: two after a Nerd Font
+    /// icon, which many terminals draw wider than its cell. Without a Nerd
     /// Font an arrow stands for a folder, and files are indented as much.
     fn entry_icon(&self, entry: &FileTreeEntry) -> String {
         match (self.have_nerd_font, entry.is_dir, entry.expanded) {
-            (true, true, true) => "\u{e5fe} ".to_owned(),
-            (true, true, false) => "\u{e5ff} ".to_owned(),
-            (true, false, _) => format!("{} ", file_icon(&entry.name).0),
+            (true, true, true) => "\u{e5fe}  ".to_owned(),
+            (true, true, false) => "\u{e5ff}  ".to_owned(),
+            (true, false, _) => format!("{}  ", file_icon(&entry.name).0),
             (false, true, true) => "v ".to_owned(),
             (false, true, false) => "> ".to_owned(),
             (false, false, _) => "  ".to_owned(),
@@ -1242,11 +1268,6 @@ impl FileTree {
     /// Whether the filter field is shown: only once it is asked for.
     fn shows_filter(&self) -> bool {
         matches!(self.prompt, Some(PromptState::Filter { .. })) || !self.filter_query.is_empty()
-    }
-
-    /// Entries the filter found, without the folders shown to reach them.
-    fn matches(&self) -> usize {
-        self.entries.iter().filter(|e| e.direct_match).count()
     }
 
     fn clear_status(&mut self) {
@@ -1277,9 +1298,30 @@ impl FileTree {
     fn empty_state_message(&self) -> String {
         if self.filter_query.is_empty() {
             "Empty directory".to_owned()
+        } else if self.search.is_listing() {
+            "Searching\u{2026}".to_owned()
         } else {
             format!("No matches for \"{}\"", sanitize_text(&self.filter_query))
         }
+    }
+
+    /// How much the filter found, out of how much it searched.
+    fn filter_count(&self) -> String {
+        // With the list of files, only files count: it holds no folders.
+        let listed = self.search.files(&self.root).map(<[String]>::len);
+        let found = self
+            .entries
+            .iter()
+            .filter(|e| e.direct_match && (listed.is_none() || !e.is_dir))
+            .count();
+        let total = listed.unwrap_or(self.unfiltered);
+        let more = if found >= found::MOST_FOUND { "+" } else { "" };
+        let listing = if self.search.is_listing() {
+            "\u{2026}"
+        } else {
+            ""
+        };
+        format!("{found}{more} of {total}{listing}")
     }
 
     /// Rows under the entries: a prompt or a message, and its error.
@@ -1435,6 +1477,7 @@ pub fn plugin_spec(
     float_id: FloatId,
     have_nerd_font: bool,
     wake: Wake,
+    lister: Lister,
 ) -> PluginSpec {
     PluginSpec {
         name: PLUGIN_NAME,
@@ -1443,6 +1486,7 @@ pub fn plugin_spec(
         command_prefix: Some("file_tree"),
         factory: Box::new(move || {
             let mut tree = FileTree::new(root, float_id, have_nerd_font);
+            tree.set_search(lister, Arc::clone(&wake));
             tree.set_wake(wake);
             Box::new(tree)
         }),

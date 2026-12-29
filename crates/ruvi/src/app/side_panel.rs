@@ -1,6 +1,8 @@
 //! The panel at the left of the windows: keeps the editor's layout in step
 //! with the file tree's sidebar, and hands it its keys and mouse.
 
+use std::path::Path;
+
 use crate::features::file_tree::{self, sidebar::SidebarMouse};
 use crate::*;
 
@@ -52,6 +54,24 @@ pub(crate) fn enter(editor: &mut EditorState, services: &mut RuntimeServices) {
     {
         tree.focus();
     }
+}
+
+/// Adds the file tree, as the box or sidebar that `config` asks for.
+pub(crate) fn register_tree(
+    config: &RuviConfig,
+    root: &Path,
+    float: FloatId,
+    wake: file_tree::Wake,
+    plugins: &mut PluginHost,
+) {
+    plugins.register(file_tree::plugin_spec(
+        root.to_path_buf(),
+        float,
+        config.have_nerd_font,
+        wake,
+        Arc::new(crate::file_index::list_files),
+    ));
+    configure(config, plugins);
 }
 
 /// Takes `file_tree_layout` and `file_tree_width` from a saved config.
