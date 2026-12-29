@@ -120,7 +120,12 @@ impl ModalEngine {
                 }
             }
             OperatorKind::Delete => {
-                Self::delete_resolved_range(editor, register, range)?;
+                // `d}` from a line's start takes whole lines too, but goes to the text.
+                let keeps_column = !matches!(
+                    target,
+                    Some(OperatorTarget::Motion { motion, .. }) if !motion.is_linewise()
+                );
+                self.delete_and_place_cursor(editor, register, range, keeps_column)?;
                 if !self.replaying_dot
                     && let Some(t) = target
                 {
@@ -221,7 +226,7 @@ impl ModalEngine {
                 }
             }
             OperatorKind::Delete => {
-                Self::delete_resolved_range(editor, register, range)?;
+                self.delete_and_place_cursor(editor, register, range, true)?;
                 if !self.replaying_dot {
                     self.last_change = Some(RepeatableEdit::VisualEdit {
                         kind: vis.kind,

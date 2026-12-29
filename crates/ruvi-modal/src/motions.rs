@@ -715,20 +715,7 @@ pub(crate) fn resolve_motion_range(
     }
 
     // Linewise motions
-    if matches!(
-        motion,
-        MotionKind::Down
-            | MotionKind::Up
-            | MotionKind::FirstNonBlankDown
-            | MotionKind::FirstNonBlankUp
-            | MotionKind::FirstNonBlankLine
-            | MotionKind::BufferStart(_)
-            | MotionKind::BufferEnd(_)
-            | MotionKind::PercentFile
-            | MotionKind::WindowTop
-            | MotionKind::WindowMiddle
-            | MotionKind::WindowBottom
-    ) {
+    if motion.is_linewise() {
         let target_row = match motion {
             MotionKind::Down | MotionKind::FirstNonBlankDown => {
                 step_rows_over_folds(editor, orig_row, count.cast_signed(), total_lines - 1)

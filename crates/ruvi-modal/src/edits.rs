@@ -633,12 +633,7 @@ impl ModalEngine {
             TxOrigin::User,
         );
         editor.commit_active(tx)?;
-        let lg = LineGraphemes::for_line(editor.active_buffer(), start_row);
-        let tabstop = editor.active_window().options.tabstop;
-        let g = lg.display_col_to_grapheme(want, tabstop);
-        let c = lg.grapheme_to_char_col(g.min(lg.max_normal_grapheme()), false);
-        set_cursor_row_char_col(editor, start_row, c);
-        self.motion_state.curswant = Some(want);
+        self.go_to_kept_column(editor, start_row, want);
         Ok(())
     }
 

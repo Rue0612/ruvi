@@ -29,6 +29,7 @@ mod indent;
 mod insert;
 mod insert_keys;
 mod jumps;
+mod kept_column;
 mod key_conflicts;
 pub mod keymap_spec;
 mod keys;

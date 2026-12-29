@@ -241,10 +241,33 @@ fn oracle_blank_lines() {
     same("below_count", "ab", "l2]<Space>", "ab\n\n", 0, 1, N);
 }
 
+/// Neovim's `nostartofline`.
+#[test]
+fn oracle_deleting_lines_keeps_the_column() {
+    let text = "one\n  two\nthree\nfour";
+    same("dd", text, "2ldd", "  two\nthree\nfour", 0, 2, N);
+    same(
+        "dd_short",
+        "abcdef\nxy\nabcdef",
+        "4lddj",
+        "xy\nabcdef",
+        1,
+        4,
+        N,
+    );
+    same("dd_last", "abc\nxyz", "j2ldd", "abc", 0, 2, N);
+    same("dj", text, "ldj", "three\nfour", 0, 1, N);
+    same("dG", text, "j3ldG", "one", 0, 2, N);
+    same("V_d", text, "lVd", "  two\nthree\nfour", 0, 1, N);
+    same("dd_dot", text, "ldd.", "three\nfour", 0, 1, N);
+    same("dip", "abc\n\nxyz", "ldip", "\nxyz", 0, 0, N);
+    same("d_paragraph", "a\n\nxyz", "d}", "\nxyz", 0, 0, N);
+}
+
 #[test]
 fn oracle_visual_whole_lines() {
-    same("v_D", "foo\nbar", "lvD", "bar", 0, 0, N);
-    same("v_X", "foo\nbar", "lvX", "bar", 0, 0, N);
+    same("v_D", "foo\nbar", "lvD", "bar", 0, 1, N);
+    same("v_X", "foo\nbar", "lvX", "bar", 0, 1, N);
     same("v_C", "foo\nbar", "lvCx<Esc>", "x\nbar", 0, 0, N);
     same("v_gJ", "foo\n  bar", "VjgJ", "foo  bar", 0, 3, N);
 }
