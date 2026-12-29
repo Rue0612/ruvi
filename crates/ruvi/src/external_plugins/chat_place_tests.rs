@@ -39,7 +39,9 @@ impl Rig {
             tab: TabRef(tab.0),
             blocks,
         };
-        ui.chats.append(&mut editor, "harness", params).unwrap();
+        ui.chats
+            .append(&mut editor, "harness", params, &[])
+            .unwrap();
         ui.chats.place_keys = vec![
             ("-".to_owned(), "map".to_owned()),
             ("<C-n>".to_owned(), "next pending".to_owned()),
@@ -154,7 +156,9 @@ fn a_chat_has_the_minimap_of_the_map_tab() {
         blocks: vec![block],
     };
     let chats = &mut rig.ui.chats;
-    chats.append(&mut rig.editor, "harness", params).unwrap();
+    chats
+        .append(&mut rig.editor, "harness", params, &[])
+        .unwrap();
     chats.render(&rig.editor, &mut long, &theme, false);
     let before = long.snapshot_text();
     let shown = chats.map_here(&rig.editor).unwrap();

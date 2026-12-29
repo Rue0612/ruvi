@@ -7,6 +7,8 @@ pub(super) struct Way {
     pub(super) real: PathBuf,
     /// The real path of each link itself, not of what it points to.
     pub(super) links: Vec<PathBuf>,
+    /// The real path of each name that was looked up, links included.
+    pub(super) steps: Vec<PathBuf>,
     /// Whether every link was followed. If not, `real` ends with the first one
     /// that wasn't, so that opening it is refused.
     pub(super) ends: bool,
@@ -54,6 +56,7 @@ fn follow_from(path: &Path, inside: &dyn Fn(&Path) -> bool) -> Way {
     let mut way = Way {
         real: PathBuf::new(),
         links: Vec::new(),
+        steps: Vec::new(),
         ends: true,
         process: None,
         last: false,
@@ -78,6 +81,7 @@ fn follow_from(path: &Path, inside: &dyn Fn(&Path) -> bool) -> Way {
             }
             Some(Component::Normal(_)) => {
                 let next = way.real.join(name);
+                way.steps.push(next.clone());
                 let target = match std::fs::read_link(&next) {
                     Ok(target) => target,
                     Err(err) => {
@@ -142,6 +146,7 @@ fn follow_from(path: &Path, inside: &dyn Fn(&Path) -> bool) -> Way {
     Way {
         real,
         links: Vec::new(),
+        steps: Vec::new(),
         ends,
         process: None,
         last: path.is_symlink(),
@@ -199,6 +204,22 @@ pub fn metadata_without_links(real: &Path) -> std::io::Result<std::fs::Metadata>
         || Err(std::io::ErrorKind::NotFound.into()),
         |(_, meta)| Ok(meta),
     )
+}
+
+/// Opens the plain file at `real`, a path without links. Nothing is opened
+/// behind a link.
+///
+/// # Errors
+/// What the system says, or [`std::io::ErrorKind::InvalidInput`] for anything
+/// other than a plain file.
+pub fn open_without_links(real: &Path) -> std::io::Result<std::fs::File> {
+    let not_plain = || std::io::Error::new(std::io::ErrorKind::InvalidInput, "not a plain file");
+    let file = crate::no_links::open_file(real)?.ok_or_else(not_plain)?;
+    if file.metadata()?.is_file() {
+        Ok(file)
+    } else {
+        Err(not_plain())
+    }
 }
 
 /// `real` with its names as the disk has them: macOS finds a file by its name

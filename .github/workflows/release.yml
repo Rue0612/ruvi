@@ -1,5 +1,8 @@
-# Builds one Ruvi executable per platform and publishes them on version tags
-# (decision 0030).
+# Builds Ruvi's executables and publishes them on version tags (decision 0030).
+#
+# Tags and pull requests build only Linux for now (decision 0080). A run by
+# hand (Actions, Release, Run workflow) also builds macOS and Windows and tests
+# their install script. It never publishes: the executables stay in the run.
 #
 # Each asset is a gzipped executable named `ruvi-<platform>.gz`
 # (`ruvi-<platform>.exe.gz` on Windows), and `SHA256SUMS` lists their hashes,
@@ -15,7 +18,7 @@
 # On a tag the full CI runs first, so a tag never ships an unverified commit,
 # and the release is published only when every asset built and the scripts
 # passed. A pull request
-# that touches the release setup builds every asset without publishing, so
+# that touches the release setup builds the same assets without publishing, so
 # the matrix is tested before a tag needs it.
 
 name: Release
@@ -63,7 +66,7 @@ jobs:
     timeout-minutes: 40
     strategy:
       fail-fast: false
-      # Keep in step with EXPECTED_ASSETS in the assemble job.
+      # Keep both matrices in step with EXPECTED_ASSETS in the assemble job.
       matrix:
         include:
           - platform: x86_64-linux
@@ -76,27 +79,8 @@ jobs:
             target: aarch64-unknown-linux-gnu
             exe: ruvi
             runs_here: true
-          - platform: aarch64-macos
-            os: macos-latest
-            target: aarch64-apple-darwin
-            exe: ruvi
-            runs_here: true
-          # Cross-compiled on the Apple silicon runner.
-          - platform: x86_64-macos
-            os: macos-latest
-            target: x86_64-apple-darwin
-            exe: ruvi
-            runs_here: false
-          - platform: x86_64-windows
-            os: windows-latest
-            target: x86_64-pc-windows-msvc
-            exe: ruvi.exe
-            runs_here: true
-    defaults:
-      run:
-        # Git Bash on Windows, so every platform runs the same commands.
-        shell: bash
-    steps:
+    # The other platforms run these same steps.
+    steps: &build-steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -128,20 +112,54 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+  build-others:
+    name: Build ${{ matrix.platform }}
+    needs: ci
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: aarch64-macos
+            os: macos-latest
+            target: aarch64-apple-darwin
+            exe: ruvi
+            runs_here: true
+          # Cross-compiled on the Apple silicon runner.
+          - platform: x86_64-macos
+            os: macos-latest
+            target: x86_64-apple-darwin
+            exe: ruvi
+            runs_here: false
+          - platform: x86_64-windows
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+            exe: ruvi.exe
+            runs_here: true
+    defaults:
+      run:
+        # Git Bash on Windows, so every platform runs the same commands.
+        shell: bash
+    steps: *build-steps
+
   assemble:
     name: Check assets and write SHA256SUMS
-    needs: build
-    if: always() && needs.build.result == 'success'
+    needs: [build, build-others]
+    # Skipped is right only where no other platform was asked for.
+    if: >-
+      always() && needs.build.result == 'success' &&
+      needs.build-others.result == (github.event_name == 'workflow_dispatch' && 'success' || 'skipped')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
-      # One per matrix entry above; the install scripts rely on every one.
+      # One per matrix entry above that this run builds.
       EXPECTED_ASSETS: >-
         ruvi-x86_64-linux.gz
         ruvi-aarch64-linux.gz
-        ruvi-aarch64-macos.gz
-        ruvi-x86_64-macos.gz
-        ruvi-x86_64-windows.exe.gz
+        ${{ github.event_name == 'workflow_dispatch' &&
+        'ruvi-aarch64-macos.gz ruvi-x86_64-macos.gz ruvi-x86_64-windows.exe.gz' || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -222,7 +240,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-22.04, macos-latest, windows-latest]
+        os: >-
+          ${{ fromJSON(github.event_name == 'workflow_dispatch' &&
+          '["ubuntu-22.04", "macos-latest", "windows-latest"]' || '["ubuntu-22.04"]') }}
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -240,7 +260,8 @@ jobs:
           "$dir/ruvi" --version
           sh dist/install.sh --dir "$dir"
           cp -R dist "$RUNNER_TEMP/bad"
-          sed -i.orig -e 's/^0/1/' -e 't' -e 's/^./0/' "$RUNNER_TEMP/bad/SHA256SUMS"
+          # Another first digit in every checksum, also when it is a 0 already.
+          sed -i.orig -e 's/^0/1/' -e t -e 's/^./0/' "$RUNNER_TEMP/bad/SHA256SUMS"
           if RUVI_INSTALL_BASE_URL="file://$RUNNER_TEMP/bad" sh dist/install.sh --dir "$RUNNER_TEMP/bad-bin"; then
             echo "::error::a bad checksum was accepted"; exit 1
           fi
@@ -279,7 +300,12 @@ jobs:
   publish:
     name: Publish GitHub release
     needs: [assemble, lint-install, test-install]
-    if: startsWith(github.ref, 'refs/tags/v')
+    # `!cancelled()` because GitHub otherwise skips a job when any job before it
+    # was skipped, as `build-others` is on a tag. So each result is named.
+    if: >-
+      !cancelled() && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') &&
+      needs.assemble.result == 'success' && needs.lint-install.result == 'success' &&
+      needs.test-install.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

@@ -33,7 +33,9 @@ fn chat() -> (PluginUi, EditorState, TabId) {
         tab: TabRef(tab.0),
         blocks,
     };
-    ui.chats.append(&mut editor, "harness", params).unwrap();
+    ui.chats
+        .append(&mut editor, "harness", params, &[])
+        .unwrap();
     assert!(ui.chats.step(&mut editor, ChatStep::First));
     (ui, editor, tab)
 }
@@ -84,7 +86,7 @@ fn answer(ui: &mut PluginUi, editor: &mut EditorState, tab: TabId, id: u64, text
             text: text.to_owned(),
         }],
     };
-    ui.chats.append(editor, "harness", params).unwrap();
+    ui.chats.append(editor, "harness", params, &[]).unwrap();
 }
 
 /// The screen row of the chat that shows block `index`.

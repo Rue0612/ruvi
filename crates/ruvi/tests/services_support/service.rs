@@ -11,6 +11,7 @@ use std::process::Command;
 use std::sync::Mutex;
 use std::time::Duration;
 
+use ruvi_core::persistence::create_private_dir;
 use ruvi_core::sandbox::{BUBBLEWRAP_PROGRAM, ServiceBubblewrap, find_system_program};
 use ruvi_plugin_sdk::services::{
     Files, Lines, SERVICES_ENV, Sandbox, SandboxRequest, ServiceRequest, SignInListen, SignInPort,
@@ -19,7 +20,7 @@ use ruvi_plugin_sdk::services::{
 
 pub use super::talk::Talk;
 use super::{User, WAIT_LIMIT, hi, read_line};
-use crate::needs::{Need, available};
+use crate::needs::{self, Need, available};
 
 pub const PLUGIN: &str = "demo";
 pub const URL: &str = "https://example.com/demo";
@@ -65,15 +66,12 @@ impl User {
         let found = find_system_program(BUBBLEWRAP_PROGRAM, path_var.as_deref());
         let fit = found.is_some_and(|path| ServiceBubblewrap::check(&path).is_ok());
         if !fit {
-            assert!(
-                std::env::var_os("GITHUB_ACTIONS").is_none(),
-                "no bubblewrap"
-            );
+            assert!(!needs::require_all(), "no bubblewrap");
             eprintln!("skipped: no bubblewrap fit for a service");
             return None;
         }
         let user = Self::new()?;
-        std::fs::create_dir_all(user.project()).unwrap();
+        create_private_dir(&user.project()).unwrap();
         std::fs::write(user.project().join("file"), "project").unwrap();
         std::fs::write(user.home().join("key"), "secret").unwrap();
         user.install(does, 1);
@@ -98,7 +96,7 @@ impl User {
     pub fn install(&self, does: &str, revision: u32) {
         let package = self.data().join("plugins").join(PLUGIN);
         let bin = package.join("source/bin");
-        std::fs::create_dir_all(&bin).unwrap();
+        create_private_dir(&bin).unwrap();
         let service = bin.join("demod");
         if !service.exists() {
             std::fs::copy(std::env::current_exe().unwrap(), service).unwrap();
@@ -119,7 +117,7 @@ impl User {
     pub fn configure(&self, more: &str) {
         let plugin = format!("[plugin.{PLUGIN}]\nurl = \"{URL}\"\nrev = \"{:040}\"\n", 1);
         let config = format!("{plugin}\n{more}");
-        std::fs::create_dir_all(self.config()).unwrap();
+        create_private_dir(self.config().as_ref()).unwrap();
         std::fs::write(Path::new(&self.config()).join("config.toml"), config).unwrap();
     }
 

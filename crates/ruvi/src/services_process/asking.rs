@@ -116,7 +116,7 @@ impl ServicesProcess {
         match sockets {
             Ok(sockets) => Some(sockets.client),
             Err(err) => {
-                tracing::warn!(target: "ruvi::plugin", "{plugin}: its service: {err}");
+                log::warn!(target: "ruvi::plugin", "{plugin}: its service: {err}");
                 None
             }
         }
@@ -125,7 +125,7 @@ impl ServicesProcess {
 
 fn ask(stream: &UnixStream, request: &Request) -> Result<Reply, String> {
     let fail = |err: std::io::Error| {
-        tracing::warn!(target: "ruvi::plugin", "services: {err}");
+        log::warn!(target: "ruvi::plugin", "services: {err}");
         GONE.to_owned()
     };
     stream.set_read_timeout(Some(REPLY_LIMIT)).map_err(fail)?;

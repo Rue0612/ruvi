@@ -16,6 +16,7 @@ use ruvi_modal::keymap_spec::{
 };
 use ruvi_modal::{KeyScope, KeymapRegistry, Mode};
 
+use crate::app::git_changes;
 use crate::config::{
     APPROVE_ACTION, DIALOG_CONTEXT, KeymapValue, KeymapsConfig, approve_letter, is_approve,
 };
@@ -96,6 +97,12 @@ const LSP: &[DefaultBinding] = &[
     row("normal", "K", "lsp.hover", "LSP: Hover documentation"),
     row(
         "normal",
+        "<leader>uh",
+        "lsp.inlay_hints_toggle",
+        "LSP: Toggle Inlay [H]ints",
+    ),
+    row(
+        "normal",
         "grd",
         "lsp.definition",
         "LSP: [G]oto [D]efinition",
@@ -173,6 +180,7 @@ fn all_tables() -> Vec<&'static [DefaultBinding]> {
         PICKER,
         LSP,
         KEYS_TAB_LIST,
+        git_changes::KEYS,
     ];
     own.into_iter().chain(KEY_TABLES).collect()
 }
@@ -203,6 +211,7 @@ pub fn register_feature_defaults(registry: &mut KeymapRegistry, features: Featur
         register_defaults(registry, table, &env);
     }
     register_groups(registry, REVIEW_GROUPS);
+    register_groups(registry, git_changes::GROUPS);
     if features.file_tree.is_some() {
         register_defaults(registry, KEYS_GLOBAL, &env);
         register_defaults(registry, KEYS_POPUP, &env);

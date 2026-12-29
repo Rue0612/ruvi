@@ -18,6 +18,7 @@ use ruvi_core::tx::BufferVersion;
 use super::PositionEncoding;
 use super::client::lsp_version;
 use super::complete::{CompletionReply, CompletionRequest};
+use super::inlay::{InlayReply, InlayRequest};
 use super::manager::ServerDefinition;
 use super::navigate::{NavReply, NavRequest};
 use super::position::byte_to_position;
@@ -72,6 +73,9 @@ pub enum SyncCommand {
     /// Hover or a "go to" question about the cursor; answered with
     /// [`SyncNotice::Nav`].
     Nav(NavRequest),
+    /// Asks for the inlay hints of a file; answered with
+    /// [`SyncNotice::InlayHints`].
+    InlayHints(InlayRequest),
     /// Asks for completion at the cursor; answered with
     /// [`SyncNotice::Completion`].
     Completion(CompletionRequest),
@@ -192,6 +196,8 @@ pub enum SyncNotice {
     Diagnostics(DiagnosticsUpdate),
     /// The answer to a [`SyncCommand::Nav`].
     Nav(NavReply),
+    /// The answer to a [`SyncCommand::InlayHints`].
+    InlayHints(InlayReply),
     /// The answer to a [`SyncCommand::Completion`].
     Completion(CompletionReply),
     /// The answer to a [`SyncCommand::Refactor`].

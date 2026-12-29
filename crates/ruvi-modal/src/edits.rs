@@ -87,18 +87,9 @@ impl ModalEngine {
         count: usize,
     ) -> Result<(), ModalError> {
         if let Mode::Visual(vkind) = self.mode {
-            let Some(vis) = self.visual.take() else {
+            let Some((vis, cur)) = self.take_visual_selection(editor, Mode::Normal) else {
                 return Ok(());
             };
-            let cur = editor.cursor();
-            self.last_visual = Some(LastVisualState {
-                kind: vis.kind,
-                anchor: vis.anchor,
-                cursor: cur,
-                block_want_eol: vis.block_want_eol,
-            });
-            record_visual_marks(editor, vis.anchor, cur);
-            self.mode = Mode::Normal;
             if vkind == VisualKind::Block {
                 let tabstop = editor.active_window().options.tabstop;
                 let geom = compute_block_geometry(
@@ -378,18 +369,9 @@ impl ModalEngine {
 
         // Visual-mode paste replaces selection with register contents (saving replaced text to "")
         if let Mode::Visual(vkind) = self.mode {
-            let Some(vis) = self.visual.take() else {
+            let Some((vis, cur)) = self.take_visual_selection(editor, Mode::Normal) else {
                 return Ok(());
             };
-            let cur = editor.cursor();
-            self.last_visual = Some(LastVisualState {
-                kind: vis.kind,
-                anchor: vis.anchor,
-                cursor: cur,
-                block_want_eol: vis.block_want_eol,
-            });
-            record_visual_marks(editor, vis.anchor, cur);
-            self.mode = Mode::Normal;
             if vkind == VisualKind::Block {
                 let tabstop = editor.active_window().options.tabstop;
                 let geom = compute_block_geometry(
@@ -665,7 +647,6 @@ impl ModalEngine {
         Ok(())
     }
 
-    #[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
     pub(crate) fn execute_join_lines(
         &mut self,
         editor: &mut EditorState,
@@ -673,18 +654,9 @@ impl ModalEngine {
         preserve_spaces: bool,
     ) -> Result<(), ModalError> {
         let (start_row, end_row, is_visual) = if let Mode::Visual(vkind) = self.mode {
-            let Some(vis) = self.visual.take() else {
+            let Some((vis, cur)) = self.take_visual_selection(editor, Mode::Normal) else {
                 return Ok(());
             };
-            let cur = editor.cursor();
-            self.last_visual = Some(LastVisualState {
-                kind: vis.kind,
-                anchor: vis.anchor,
-                cursor: cur,
-                block_want_eol: vis.block_want_eol,
-            });
-            record_visual_marks(editor, vis.anchor, cur);
-            self.mode = Mode::Normal;
             let range = visual_linear_range(editor.active_buffer(), vkind, vis.anchor, cur);
             let end_r = if range.start_row == range.end_row {
                 (range.start_row + 1).min(editor.active_buffer().len_lines().saturating_sub(1))
@@ -796,18 +768,9 @@ impl ModalEngine {
         count: usize,
     ) -> Result<(), ModalError> {
         if let Mode::Visual(vkind) = self.mode {
-            let Some(vis) = self.visual.take() else {
+            let Some((vis, cur)) = self.take_visual_selection(editor, Mode::Normal) else {
                 return Ok(());
             };
-            let cur = editor.cursor();
-            self.last_visual = Some(LastVisualState {
-                kind: vis.kind,
-                anchor: vis.anchor,
-                cursor: cur,
-                block_want_eol: vis.block_want_eol,
-            });
-            record_visual_marks(editor, vis.anchor, cur);
-            self.mode = Mode::Normal;
             if vkind == VisualKind::Block {
                 let tabstop = editor.active_window().options.tabstop;
                 let geom = compute_block_geometry(

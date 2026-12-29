@@ -8,6 +8,7 @@ use ruvi_tui::ui::{
     CursorShape, MouseButton, MouseEvent, MouseKind, pending_badge_width, render_dialog,
 };
 
+use super::dialog::DialogOwner;
 use crate::external_plugins::{Externals, PluginUi, dock_area, docked_status};
 use crate::plugin::PluginHost;
 use crate::*;
@@ -180,11 +181,39 @@ pub(crate) fn tick(
     externals
         .plugin_ui_mut()
         .sync_card_keys(editor, modal.registry());
-    if super::questions::may_open(editor, modal, services)
-        && let Some(externals) = services.externals.as_mut()
-        && services
-            .dialog
-            .try_present_confirm(editor, &mut externals.plugin_ui_mut().confirms)
+    redraw | ask_next(editor, modal, services)
+}
+
+/// Shows the next queued `ui/confirm` when it may open
+/// ([`super::questions`]), and puts one back whose window is gone while the
+/// user has a text under it. Returns whether the screen changed.
+fn ask_next(editor: &mut EditorState, modal: &ModalEngine, services: &mut RuntimeServices) -> bool {
+    use super::questions::{lost_its_window, may_open, may_open_over_window};
+
+    let mut redraw = false;
+    if let Some(DialogOwner::PluginConfirm(asked)) = services.dialog.owner() {
+        let plugin = asked.plugin.clone();
+        if lost_its_window(&plugin, editor, modal, services)
+            && let Some(externals) = services.externals.as_mut()
+        {
+            externals.plugin_ui_mut().confirms.put_back();
+            redraw = services.dialog.close_if_plugin(editor, &plugin);
+        }
+    }
+    let of = if may_open(editor, modal, services) {
+        None
+    } else {
+        let Some(plugin) = may_open_over_window(editor, modal, services) else {
+            return redraw;
+        };
+        Some(plugin)
+    };
+    if let Some(externals) = services.externals.as_mut()
+        && services.dialog.try_present_confirm(
+            editor,
+            &mut externals.plugin_ui_mut().confirms,
+            of.as_deref(),
+        )
     {
         services.questions.opened(Instant::now());
         redraw = true;

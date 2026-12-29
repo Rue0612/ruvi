@@ -44,13 +44,13 @@ pub trait TrashBackend: Send + Sync {
     fn trash(&self, path: &Path) -> Result<(), String>;
 }
 
-/// Default [`TrashBackend`] delegating to [`trash::delete`].
+/// Default [`TrashBackend`]: the user's own trash ([`ruvi_core::trash`]).
 #[derive(Clone, Copy, Debug, Default)]
 pub struct OsTrashBackend;
 
 impl TrashBackend for OsTrashBackend {
     fn trash(&self, path: &Path) -> Result<(), String> {
-        trash::delete(path).map_err(|err| err.to_string())
+        ruvi_core::trash::move_to_trash(path).map_err(|err| err.to_string())
     }
 }
 
@@ -698,6 +698,7 @@ impl FileTree {
         if !self.open || self.is_prompt_active() || term_cols < 4 || term_rows < 4 {
             return None;
         }
+        self.dismiss_unrenderable_menu((term_cols, term_rows));
         if self.menu.is_some() && mouse.kind != MouseKind::Down(MouseButton::Right) {
             return self.menu_mouse(mouse, (term_cols, term_rows));
         }
@@ -725,7 +726,7 @@ impl FileTree {
                 self.pending_keys.clear();
                 self.selected = idx;
                 self.clear_status();
-                self.open_menu((mouse.row, mouse.column));
+                self.open_menu((mouse.row, mouse.column), (term_cols, term_rows));
                 Some(FileTreeOutcome::None)
             }
             MouseKind::ScrollDown | MouseKind::ScrollUp if inside => {

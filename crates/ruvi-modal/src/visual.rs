@@ -4,17 +4,26 @@
 use super::*;
 
 impl ModalEngine {
+    pub(crate) fn take_visual_selection(
+        &mut self,
+        editor: &mut EditorState,
+        next_mode: Mode,
+    ) -> Option<(VisualState, CharIdx)> {
+        let vis = self.visual.take()?;
+        let cur = editor.cursor();
+        self.last_visual = Some(LastVisualState {
+            kind: vis.kind,
+            anchor: vis.anchor,
+            cursor: cur,
+            block_want_eol: vis.block_want_eol,
+        });
+        record_visual_marks(editor, vis.anchor, cur);
+        self.mode = next_mode;
+        Some((vis, cur))
+    }
+
     pub(crate) fn finish_visual_to_normal(&mut self, editor: &mut EditorState) {
-        if let Some(vis) = self.visual.take() {
-            let cur = editor.cursor();
-            self.last_visual = Some(LastVisualState {
-                kind: vis.kind,
-                anchor: vis.anchor,
-                cursor: cur,
-                block_want_eol: vis.block_want_eol,
-            });
-            record_visual_marks(editor, vis.anchor, cur);
-        }
+        let _ = self.take_visual_selection(editor, Mode::Normal);
         self.mode = Mode::Normal;
         clamp_cursor_to_normal_grapheme(editor);
     }
@@ -125,28 +134,14 @@ impl ModalEngine {
         editor: &mut EditorState,
         after: bool,
     ) -> Result<(), ModalError> {
-        let Some(vis) = self.visual.take() else {
+        let Some((vis, cur)) = self.take_visual_selection(editor, Mode::Insert) else {
             return Ok(());
         };
         let buf = editor.active_buffer();
         let tabstop = editor.active_window().options.tabstop;
-        let geom = compute_block_geometry(
-            buf,
-            vis.anchor,
-            editor.cursor(),
-            vis.block_want_eol,
-            tabstop,
-        );
-        record_visual_marks(editor, vis.anchor, editor.cursor());
-        self.last_visual = Some(LastVisualState {
-            kind: VisualKind::Block,
-            anchor: vis.anchor,
-            cursor: editor.cursor(),
-            block_want_eol: vis.block_want_eol,
-        });
+        let geom = compute_block_geometry(buf, vis.anchor, cur, vis.block_want_eol, tabstop);
 
         let gid = editor.next_active_undo_group_id();
-        self.mode = Mode::Insert;
         self.insert_undo_group = Some(gid);
         self.pending_autoindent_row = None;
         self.status_message.clear();

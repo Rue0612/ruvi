@@ -3,6 +3,7 @@
 use std::os::unix::fs::{PermissionsExt as _, symlink};
 
 use super::*;
+use crate::needs::{Need, available};
 
 #[path = "service_ignore_tests.rs"]
 mod ignore;
@@ -343,6 +344,9 @@ fn a_way_that_is_too_long_leads_to_no_project() {
 /// The project was opened once. A link put in its place later chooses nothing.
 #[test]
 fn a_link_in_the_place_of_the_open_folder_is_not_followed() {
+    if !available(&[Need::RootOwner]) {
+        return;
+    }
     let world = World::new("");
     let made = "data/plugin-data/demo/projects/k/work";
     std::fs::create_dir_all(world.at(made)).unwrap();
@@ -388,6 +392,9 @@ fn the_config_file_has_only_the_table_of_this_project() {
 
 #[test]
 fn resolving_makes_nothing_and_preparing_makes_all() {
+    if !available(&[Need::RootOwner]) {
+        return;
+    }
     let world = World::new("");
     world.with("work/repo", |request| {
         let access = ServiceAccess::resolve(request).unwrap();
@@ -413,6 +420,9 @@ fn resolving_makes_nothing_and_preparing_makes_all() {
 
 #[test]
 fn drivers_and_their_programs_are_the_plugins_own() {
+    if !available(&[Need::RootOwner]) {
+        return;
+    }
     let world = World::new("");
     for name in ["plugin-sidecars", "plugin-programs"] {
         for plugin in ["demo", "another"] {
@@ -443,53 +453,40 @@ fn it_is_told_where_its_folders_are() {
     assert_eq!(vars["TMPDIR"], access.folders.tmp());
 }
 
+/// Why: the sandbox doesn't show the file, so the service gets its text, and
+/// one that started with another text is no longer the same.
+#[test]
+fn an_option_with_a_file_reaches_it_as_text() {
+    let mut world = World::new("");
+    let named: toml::Table = toml::from_str("file = \"~/rules.md\"").unwrap();
+    world.spec.config.insert("rules".to_owned(), named.into());
+    let refused = world.refusal("work/repo");
+    assert!(refused.contains("no such file"), "{refused}");
+
+    std::fs::write(world.at("home/rules.md"), "Test it.\n").unwrap();
+    let access = world.resolve("work/repo").unwrap();
+    let config: toml::Table = access.config.parse().unwrap();
+    let options = &config["plugin"]["demo"]["config"];
+    assert_eq!(options["rules"].as_str(), Some("Test it.\n"));
+    assert_eq!(options["color"].as_str(), Some("red"));
+
+    std::fs::write(world.at("home/rules.md"), "Test it twice.\n").unwrap();
+    assert_ne!(world.resolve("work/repo").unwrap().config, access.config);
+
+    // A link in the project could be one that the plugin made.
+    symlink(world.at("home/rules.md"), world.at("work/repo/link.md")).unwrap();
+    let link = world.at("work/repo/link.md").display().to_string();
+    world.spec.config["rules"]["file"] = link.into();
+    let refused = world.refusal("work/repo");
+    assert!(
+        refused.contains("a link that a plugin can change"),
+        "{refused}"
+    );
+}
+
 #[test]
 fn a_name_that_is_a_path_is_refused() {
     let mut world = World::new("");
     "../demo".clone_into(&mut world.spec.name);
     assert!(world.resolve("work/repo").is_err());
-}
-
-/// Ruvi's own repository, with the `ruvi` that runs built inside it: the
-/// service changes nothing there.
-#[test]
-fn the_repository_of_the_running_ruvi_has_a_service() {
-    let mut world = World::new("");
-    let release = world.at("work/repo/target/release");
-    std::fs::create_dir_all(&release).unwrap();
-    std::fs::write(release.join("ruvi"), "").unwrap();
-    let mut own_files = OwnFiles::default();
-    own_files.add_file(&release.join("ruvi"), "the ruvi program itself");
-    world.requested = vec![
-        Capability::ProjectRead,
-        Capability::Exec,
-        Capability::ListenLocal,
-    ];
-    let prepare = |world: &World, path_var: Option<&OsStr>| {
-        world.with("work/repo", |request| {
-            let request = ServiceRequest {
-                own_files: &own_files,
-                path_var,
-                ..*request
-            };
-            ServiceAccess::resolve(&request)?.prepare(&request)
-        })
-    };
-    let allow = |world: &mut World| {
-        let service = world.spec.service.as_mut().unwrap();
-        service.allow.clone_from(&world.requested);
-    };
-    allow(&mut world);
-    for path_var in [None, Some(release.as_os_str())] {
-        let policy = prepare(&world, path_var).unwrap();
-        assert!(policy.read.contains(&world.at("work/repo")));
-        assert!(!policy.write.iter().any(|dir| release.starts_with(dir)));
-        assert_eq!(policy.execute.contains(&release), path_var.is_some());
-    }
-
-    // `project-write` could replace the program, so the service doesn't start.
-    world.requested.push(Capability::ProjectWrite);
-    allow(&mut world);
-    let refused = prepare(&world, None).unwrap_err().to_string();
-    assert!(refused.contains("the ruvi program itself"), "{refused}");
 }

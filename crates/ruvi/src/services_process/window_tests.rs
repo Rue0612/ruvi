@@ -17,7 +17,7 @@ const TICK: Duration = Duration::from_millis(5);
 /// A user without any process yet. `None` where the machine refuses sockets.
 fn new_user() -> Option<TempDir> {
     let tmp = available(&[Need::UnixSocket]).then(|| tempfile::tempdir().unwrap())?;
-    std::fs::create_dir(tmp.path().join("run")).unwrap();
+    ruvi_core::persistence::create_private_dir(&tmp.path().join("run")).unwrap();
     Some(tmp)
 }
 
