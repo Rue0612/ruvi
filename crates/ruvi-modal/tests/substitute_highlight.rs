@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use ruvi_core::coords::BufferRow;
+use ruvi_core::coords::{BufferRow, VisualRow};
 use ruvi_core::editor::{BufferId, EditorState};
 use ruvi_modal::{IncCommandMode, KeySequence, ModalEngine, ScopeContext};
 
@@ -38,6 +38,13 @@ impl Session {
     fn marked(&mut self) -> Rows {
         let snap = self.editor.render_snapshot("COMMAND", None, None);
         snap.windows[0].search_highlights.clone()
+    }
+
+    /// Matches, changed lines, and whether the preview stopped counting early.
+    fn preview_counts(&mut self) -> (usize, usize, bool) {
+        let snap = self.editor.render_snapshot("COMMAND", None, None);
+        let preview = snap.substitute_preview.expect("a preview");
+        (preview.total_matches, preview.affected_lines, preview.more)
     }
 }
 
@@ -117,4 +124,49 @@ fn nosplit_turns_the_marks_off_with_the_preview() {
     s.engine.set_inccommand(IncCommandMode::NoSplit);
     s.keys(":%s/foo/x");
     assert!(s.marked().is_empty());
+}
+
+#[test]
+fn a_key_marks_only_the_lines_on_screen() {
+    let mut s = Session::new(&"a\n".repeat(5_000));
+    s.keys(":%s/a/x");
+    let marked = s.marked();
+    assert!(marked.contains_key(&BufferRow(0)));
+    assert!(
+        marked.len() < 100,
+        "{} lines marked, far more than a screen",
+        marked.len()
+    );
+}
+
+#[test]
+fn scrolling_while_typing_marks_the_new_lines() {
+    let mut s = Session::new(&"a\n".repeat(5_000));
+    s.keys(":%s/a/x");
+    s.editor.set_active_top_visual_row(VisualRow(3_000));
+    s.engine.follow_active_buffer(&mut s.editor);
+    assert!(s.marked().contains_key(&BufferRow(3_000)));
+}
+
+#[test]
+fn a_small_file_is_counted_whole() {
+    let mut s = Session::new(&"a\n".repeat(100));
+    s.keys(":%s/a/x");
+    assert_eq!(s.preview_counts(), (100, 100, false));
+}
+
+#[test]
+fn a_huge_file_is_counted_in_part_and_says_so() {
+    let mut s = Session::new(&"a\n".repeat(100_000));
+    s.keys(":%s/a/x");
+    let (matches, lines, more) = s.preview_counts();
+    assert!(more);
+    assert!(matches > 0 && matches < 100_000 && lines == matches);
+}
+
+#[test]
+fn a_huge_file_with_no_match_near_the_top_does_not_claim_none() {
+    let mut s = Session::new(&format!("{}zzz\n", "a\n".repeat(100_000)));
+    s.keys(":%s/zzz/x");
+    assert_eq!(s.preview_counts(), (0, 0, true));
 }

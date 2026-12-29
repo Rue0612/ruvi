@@ -12,6 +12,9 @@ pub const LEAD_COLS: u16 = 2;
 /// Extra cells before the text of a block with a mark on its first row
 /// (a tool, the end of a turn): the mark and a space.
 pub const MARK_COLS: u16 = 2;
+/// Extra cells before the title of a permission that waits: its `▲` and a
+/// space.
+pub const CARE_COLS: u16 = 2;
 /// Rows between two blocks.
 pub const GAP_ROWS: usize = 1;
 
@@ -213,6 +216,65 @@ impl ChatLayout {
     }
 }
 
+/// The end byte of the title of `text`, its first line after the blank ones
+/// before it: what a waiting question shows apart from the rest.
+#[must_use]
+pub fn title_end(text: &str) -> usize {
+    let start = text.len() - text.trim_start_matches('\n').len();
+    text[start..]
+        .find('\n')
+        .map_or_else(|| text.trim_end_matches('\n').len(), |at| start + at)
+}
+
+/// Appends the wrapped text rows of `block` at `index`, `cells` wide. A
+/// question that waits has its title, then an empty row, then the rest.
+fn layout_text(block: &ChatBlock, index: usize, cells: usize, out: &mut Vec<ChatRow>) {
+    // Blank lines around the text are the plugin's spacing; the
+    // layout spaces blocks itself.
+    let shown = block.text.trim_matches('\n');
+    let skipped = block.text.len() - block.text.trim_start_matches('\n').len();
+    let waits = block.answers > 0;
+    let title = if waits {
+        title_end(&block.text)
+            .saturating_sub(skipped)
+            .min(shown.len())
+    } else {
+        shown.len()
+    };
+    let care = waits && block.kind == ChatBlockKind::Permission;
+    let mark = if care { usize::from(CARE_COLS) } else { 0 };
+    let mut first = true;
+    let mut push = |(start, end): (usize, usize), from: usize| {
+        let (start, end) = (start + from, end + from);
+        out.push(ChatRow {
+            block: index,
+            kind: ChatRowKind::Text { first, start, end },
+        });
+        first = false;
+    };
+    for range in wrap(&shown[..title], cells.saturating_sub(mark).max(1)) {
+        push(range, skipped);
+    }
+    let body = shown[title..].trim_start_matches('\n');
+    if !body.is_empty() {
+        out.push(ChatRow {
+            block: index,
+            kind: ChatRowKind::Pad,
+        });
+        let at = skipped + shown.len() - body.len();
+        for (start, end) in wrap(body, cells) {
+            out.push(ChatRow {
+                block: index,
+                kind: ChatRowKind::Text {
+                    first: false,
+                    start: start + at,
+                    end: end + at,
+                },
+            });
+        }
+    }
+}
+
 /// Appends the wrapped rows (including panel padding, excluding leading gap)
 /// for `block` at `index` and `width`.
 fn layout_block(block: &ChatBlock, index: usize, width: u16, out: &mut Vec<ChatRow>) {
@@ -224,19 +286,7 @@ fn layout_block(block: &ChatBlock, index: usize, width: u16, out: &mut Vec<ChatR
         });
     }
     let cells = usize::from(width.saturating_sub(text_col(block.kind)).max(1));
-    // Blank lines around the text are the plugin's spacing; the
-    // layout spaces blocks itself.
-    let shown = block.text.trim_matches('\n');
-    let skipped = block.text.len() - block.text.trim_start_matches('\n').len();
-    let mut first = true;
-    for (start, end) in wrap(shown, cells) {
-        let (start, end) = (start + skipped, end + skipped);
-        out.push(ChatRow {
-            block: index,
-            kind: ChatRowKind::Text { first, start, end },
-        });
-        first = false;
-    }
+    layout_text(block, index, cells, out);
     if block.answers > 0 {
         let row = |kind| ChatRow { block: index, kind };
         out.push(row(ChatRowKind::Pad));

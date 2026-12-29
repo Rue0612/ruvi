@@ -55,6 +55,7 @@ rust = "#fab387"
 - `dialog_selected_bg` — Selected answer in a dialog
 - `mark_sign_fg` — Marks in the sign column
 - `git_add_fg`, `git_change_fg`, `git_delete_fg` — Git signs (`:help git-signs`)
+- `debug_breakpoint_fg`, `debug_condition_fg`, `debug_log_fg` — Breakpoints: plain, with a condition, that print (`:help debug`)
 - `diagnostic_error_fg` — Error sign, underline and message, and codes of invisible characters (`:help invisible`)
 - `diagnostic_warn_fg` — Warning sign, underline and message
 - `diagnostic_info_fg` — Info sign and message

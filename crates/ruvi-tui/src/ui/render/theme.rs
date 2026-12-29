@@ -3,6 +3,9 @@
 
 use super::*;
 
+#[path = "debug_theme.rs"]
+mod debug_theme;
+pub use self::debug_theme::DebugTheme;
 #[path = "diff_theme.rs"]
 mod diff_theme;
 pub use self::diff_theme::DiffTheme;
@@ -269,6 +272,8 @@ pub struct UiTheme {
     pub diff: DiffTheme,
     /// The colors of the Git signs, `git_*` in theme files.
     pub git: GitTheme,
+    /// The colors of the debugger, `debug_*` in theme files.
+    pub debug: DebugTheme,
     /// Search match foreground color (`Search`).
     pub search_fg: Color,
     /// Search match background color (`Search`).
@@ -410,6 +415,7 @@ impl UiTheme {
             statusline_inactive_bg: Color::Rgb(24, 24, 37),    // Mantle #181825
             diff: DiffTheme::catppuccin_mocha(),
             git: GitTheme::catppuccin_mocha(),
+            debug: DebugTheme::catppuccin_mocha(),
             search_fg: Color::Rgb(205, 214, 244), // Text #CDD6F4
             search_bg: Color::Rgb(62, 87, 103),   // Teal-tinted match bg
             cursearch_fg: Color::Rgb(17, 17, 27), // Crust #11111B

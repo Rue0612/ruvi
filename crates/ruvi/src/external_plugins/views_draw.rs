@@ -17,6 +17,7 @@ pub(in crate::external_plugins) use legend::legend_rows;
 use legend::{draw_legend, layout_legend};
 
 use super::view_style::{selected_span_cell, span_cell, style_color};
+use super::views::copy;
 use super::views::field::{FIELD_ROWS, Field, is_choice, line_width, lines_above};
 use super::views::{RESERVED_BOTTOM_ROWS, Rect, TEXT_PADDING, can_stop};
 use crate::features::file_tree::{display_width, write_sanitized_graphemes};
@@ -42,6 +43,8 @@ pub(super) struct Shown<'a> {
     /// The text of the view's field.
     pub(super) field: Option<&'a Field>,
     pub(super) cursor: usize,
+    /// The view's text to copy shows as selected.
+    pub(super) copied: bool,
     pub(super) scroll: usize,
 }
 
@@ -210,6 +213,12 @@ fn draw_content(
         let wrapped = wrap_line(line, line_width(view, line_idx, inner_cols));
         let is_list = is_choice(view, line_idx);
         let is_selected = line_idx == cursor && !shown.in_field() && can_stop(view, line_idx);
+        let look = match (copy::is_text(view, line_idx), shown.copied) {
+            (true, true) => Look::Copied,
+            (true, false) => Look::Copyable,
+            _ if is_selected => Look::Selected,
+            _ => Look::Plain,
+        };
         let row_bg = if is_selected {
             theme.cursorline_bg
         } else {
@@ -252,7 +261,7 @@ fn draw_content(
                     write_limit,
                     &span,
                     row_bg,
-                    is_selected,
+                    look,
                     theme,
                 );
             }
@@ -374,6 +383,20 @@ pub(super) fn fill_row(
     }
 }
 
+/// How the text of a line is drawn.
+#[derive(Clone, Copy)]
+enum Look {
+    /// In the plugin's styles.
+    Plain,
+    /// The same, on the cursor's line.
+    Selected,
+    /// The text to copy: always in Ruvi's own style, so that the plugin can't
+    /// hide what the user copies.
+    Copyable,
+    /// The text to copy, just copied.
+    Copied,
+}
+
 #[expect(
     clippy::too_many_arguments,
     reason = "thin wrapper forwarding grid coordinates, span, selection state, and theme"
@@ -386,13 +409,14 @@ fn put_span(
     max_cols: usize,
     span: &Span,
     bg: Color,
-    selected: bool,
+    look: Look,
     theme: &UiTheme,
 ) -> usize {
-    let (fg, bg, modifiers) = if selected {
-        selected_span_cell(span, bg, theme)
-    } else {
-        span_cell(span, bg, theme, style_color)
+    let (fg, bg, modifiers) = match look {
+        Look::Plain => span_cell(span, bg, theme, style_color),
+        Look::Selected => selected_span_cell(span, bg, theme),
+        Look::Copyable => (style_color(Style::Accent, theme), bg, CellModifiers::NONE),
+        Look::Copied => (theme.float_fg, theme.visual_bg, CellModifiers::MARKED),
     };
     write_sanitized_graphemes(
         grid, row, base_col, off, max_cols, &span.text, fg, bg, modifiers,
