@@ -125,8 +125,8 @@ fn pin_running(new: &mut RuviConfig, old: &RuviConfig) -> (Vec<&'static str>, Ve
     // `leader` and `localleader`: the built-in keys were written with them.
     // `file_tree`, `external_terminal`, `have_nerd_font`: built into the
     // plugins and keys registered at startup. `lsp`, `lsp_progress`, `servers`,
-    // `treesitter`, `plugin_host`, `home`: processes, installs and startup
-    // settings that run once.
+    // `treesitter`, `packages`, `plugin_host`, `home`: processes, installs and
+    // startup settings that run once.
     pin!(
         leader,
         localleader,
@@ -137,6 +137,7 @@ fn pin_running(new: &mut RuviConfig, old: &RuviConfig) -> (Vec<&'static str>, Ve
         lsp_progress,
         servers,
         treesitter,
+        packages,
     );
     let (newly_allowed, plugin_pinned) = pin_plugins(&mut new.plugin, &old.plugin);
     if plugin_pinned {

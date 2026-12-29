@@ -179,41 +179,6 @@ impl Default for ListCharsConfig {
     }
 }
 
-/// Tree-sitter grammar package settings (`[treesitter]` in `config.toml`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct TreesitterConfig {
-    /// Grammars installed automatically when missing (`["rust"]`).
-    pub ensure_installed: Vec<String>,
-    /// Installed grammars to keep turned off (`[]`).
-    pub disabled: Vec<String>,
-}
-
-impl Default for TreesitterConfig {
-    fn default() -> Self {
-        Self {
-            ensure_installed: vec!["rust".to_owned()],
-            disabled: Vec::new(),
-        }
-    }
-}
-
-/// Language servers Ruvi keeps installed (`[servers]` in `config.toml`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct ServersConfig {
-    /// Servers installed automatically when missing and not found in `$PATH` (`["rust_analyzer", "taplo"]`).
-    pub ensure_installed: Vec<String>,
-}
-
-impl Default for ServersConfig {
-    fn default() -> Self {
-        Self {
-            ensure_installed: vec!["rust_analyzer".to_owned(), "taplo".to_owned()],
-        }
-    }
-}
-
 /// Statusline layout name (`style` in `[statusline]`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -734,6 +699,8 @@ pub struct RuviConfig {
     pub treesitter: TreesitterConfig,
     /// Language servers kept installed (`[servers]`).
     pub servers: ServersConfig,
+    /// The `:packages` screen (`[packages]`).
+    pub packages: PackagesConfig,
     /// The plugins to install, one `[plugin.<name>]` table each. The name is
     /// the table key, so `name` is not written inside (decision 0023).
     pub plugin: BTreeMap<String, PluginSpec>,
@@ -843,6 +810,7 @@ impl Default for RuviConfig {
             transparent_background: true,
             treesitter: TreesitterConfig::default(),
             servers: ServersConfig::default(),
+            packages: PackagesConfig::default(),
             plugin: BTreeMap::new(),
             plugin_host: PluginHostConfig::default(),
             statusline: StatuslineConfig::default(),
@@ -1027,12 +995,14 @@ pub mod shipped;
 pub use self::git_signs::GitSignsConfig;
 mod log_file;
 mod lsp_progress;
+mod packages;
 mod secure_file;
 mod tab_close;
 mod trusted_roots;
 mod which_key;
 pub use self::log_file::{init_logging, init_logging_to_path};
 pub use self::lsp_progress::LspProgressConfig;
+pub use self::packages::{PackagesConfig, ServersConfig, TreesitterConfig};
 pub use self::secure_file::{ensure_secure_dir, write_secure_file};
 pub use self::tab_close::TabCloseButtonName;
 pub use self::trusted_roots::TrustedRoots;
