@@ -459,6 +459,7 @@ fn event_loop(
             app::pending_save::wait(services, now),
             services.questions.wait(now),
             services.recovery.wait(now),
+            debugger::wait(&services.plugins, now),
         ]
         .into_iter()
         .flatten()

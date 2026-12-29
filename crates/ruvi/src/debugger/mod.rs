@@ -12,10 +12,13 @@ mod panel;
 mod run;
 mod screen;
 mod stopped;
+mod value;
+mod variable;
 mod view;
 mod watch;
 
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use ruvi_core::debug_view::OutputKind;
 use ruvi_core::visible_text::visible_text;
@@ -44,6 +47,7 @@ const RESTART: &str = "debug.restart";
 const PAUSE: &str = "debug.pause";
 const STOP: &str = "debug.stop";
 const WATCH: &str = "debug.watch";
+const VALUE: &str = "debug.value";
 const EVALUATE: &str = "debug.evaluate";
 
 const fn key(keys: &'static str, action: &'static str, desc: &'static str) -> DefaultBinding {
@@ -79,6 +83,7 @@ pub(crate) const KEYS: &[DefaultBinding] = &[
     key("<leader>dp", PAUSE, "[D]ebug: [P]ause the program"),
     key("<leader>dq", STOP, "[D]ebug: [Q]uit the program"),
     key("<leader>df", FOCUS_PANEL, "[D]ebug: [F]ocus the panel"),
+    key("<leader>dv", VALUE, "[D]ebug: show the [V]alue here"),
     key("<leader>dw", WATCH, "[D]ebug: [W]atch the variable here"),
     key("<leader>de", EVALUATE, "[D]ebug: [E]valuate an expression"),
 ];
@@ -187,6 +192,11 @@ pub(crate) fn run_command(
     }
 }
 
+/// The time until the value under the mouse has to show.
+pub(crate) fn wait(plugins: &PluginHost, now: Instant) -> Option<Duration> {
+    plugins.get::<DebugScreen>()?.hover_wait(now)
+}
+
 /// Reads the debugger's news and shows them. Returns whether the screen
 /// changed.
 pub(crate) fn tick(
@@ -206,6 +216,8 @@ pub(crate) fn tick(
     if message.is_some() {
         modal.set_status_message(message);
     }
+    let value = screen.show_value(editor, grid.cursor_pos(), Instant::now());
+    changed |= value;
     // The file of the stop opens first, so its values show with it.
     apply_host_requests(requests, editor, modal, config, grid, services);
     changed |= show(editor, modal.registry(), &mut services.plugins);
@@ -256,6 +268,13 @@ pub(crate) fn mouse(
         return false;
     }
     let term = (grid.width(), grid.height());
+    if mouse.kind == MouseKind::Moved {
+        if let Some(screen) = services.plugins.get_mut::<DebugScreen>() {
+            screen.hover((mouse.row, mouse.column), editor, term);
+        }
+        // The tabs can use it too, and `tick` draws what it changed here.
+        return false;
+    }
     let answer = services.plugins.handle_mouse_of(
         screen::PLUGIN_NAME,
         mouse,

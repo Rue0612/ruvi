@@ -22,6 +22,7 @@ use self::bars::{format_usize_to_buf, render_dividers, render_statusline, render
 use self::cmdline::{cmdline_top_row, render_cmdline};
 use self::cursor_float::render_cursor_float;
 use self::debug_draw::render_debug;
+pub use self::debug_draw::{debug_line_width, draw_debug_line};
 use self::message::render_messages;
 pub(crate) use self::pane::invisible_colors;
 use self::pane::{display_width_prefix, render_pane};

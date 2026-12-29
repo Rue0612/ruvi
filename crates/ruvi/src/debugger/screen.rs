@@ -14,10 +14,12 @@ use super::choose::Choice;
 use super::panel::Entry;
 use super::run::{Hooks, Run};
 use super::stopped::{Stopped, VariablePath};
-use super::watch::{named_at, variable_of, written};
+use super::value::{Did, Hover, ValueWindow};
+use super::watch::variable_of;
 use super::{
     CHOOSE, CONTINUE, EVALUATE, FOCUS_PANEL, KEYS, Offered, PAUSE, RESTART, RUN_TO_CURSOR,
-    STEP_INTO, STEP_OUT, STEP_OVER, STOP, TOGGLE_PANEL, WATCH, WATCH_SELECTED, evaluate, key_of,
+    STEP_INTO, STEP_OUT, STEP_OVER, STOP, TOGGLE_PANEL, VALUE, WATCH, WATCH_SELECTED, evaluate,
+    key_of,
 };
 use crate::app::mouse::rect_contains;
 use crate::external_plugins::{InputKey, input_key};
@@ -27,8 +29,6 @@ use crate::plugin::{HostRequest, LoadOn, Plugin, PluginContext, PluginSpec};
 pub(crate) const PLUGIN_NAME: &str = "debugger";
 
 const NOT_STOPPED: &str = "Stop the program first, to evaluate an expression in it";
-const NOT_STOPPED_YET: &str = "Stop the program first, to watch a variable of it";
-const NO_VARIABLE: &str = "No variable of this call at the cursor";
 /// Watches the selected variable, in the panel.
 const WATCH_KEY: char = 'w';
 const NO_PANEL: &str = "Nothing is being debugged";
@@ -57,12 +57,17 @@ pub(crate) struct DebugScreen {
     selected: usize,
     /// First line of the panel on the screen.
     top: usize,
+    /// The value of the variable at the cursor or under the mouse.
+    pub(super) value: Option<ValueWindow>,
+    pub(super) hover: Hover,
+    /// Whether that window has to be drawn again.
+    pub(super) value_changed: bool,
     /// The expression being typed.
     expression: Option<TextInput>,
 }
 
 /// The next line from `from` that does something, `by` entries away.
-fn step_over_text(entries: &[Entry], from: usize, by: isize) -> usize {
+pub(super) fn step_over_text(entries: &[Entry], from: usize, by: isize) -> usize {
     let useful = |&at: &usize| entries[at] != Entry::Text;
     let steps = by.unsigned_abs().saturating_sub(1);
     let found = if by < 0 {
@@ -82,12 +87,16 @@ impl DebugScreen {
             focused: false,
             selected: 0,
             top: 0,
+            value: None,
+            hover: Hover::default(),
+            value_changed: false,
             expression: None,
         }
     }
 
     /// Runs the command `id`.
     pub(super) fn command(&mut self, id: &str, editor: &EditorState) {
+        self.close_value();
         match id {
             CONTINUE => self.run.go(editor),
             CHOOSE => self.run.ask(editor),
@@ -100,6 +109,7 @@ impl DebugScreen {
             STOP => self.run.stop(),
             TOGGLE_PANEL => self.toggle_panel(),
             FOCUS_PANEL => self.focus_panel(),
+            VALUE => self.value_at_cursor(editor),
             WATCH => self.watch_at_cursor(editor),
             WATCH_SELECTED => self.watch_selected(),
             EVALUATE if self.run.stopped.is_some() => {
@@ -220,26 +230,6 @@ impl DebugScreen {
         if let Some(path) = self.selected_variable() {
             self.run.panel.toggle_watch(path);
         }
-    }
-
-    /// Watches the variable at the cursor, or no longer.
-    fn watch_at_cursor(&mut self, editor: &EditorState) {
-        let Some(stopped) = &self.run.stopped else {
-            return self.run.say(NOT_STOPPED_YET);
-        };
-        let (row, byte) = editor.cursor_row_byte_col();
-        let line = editor.active_buffer().rope().line(row.0).to_string();
-        let named = named_at(&line, byte).filter(|path| stopped.has_local(&path[1]));
-        let Some(path) = named else {
-            return self.run.say(NO_VARIABLE);
-        };
-        let name = written(&path);
-        self.run.panel.toggle_watch(path.clone());
-        self.run.say(if self.run.panel.is_watched(&path) {
-            format!("Watching {name}")
-        } else {
-            format!("No longer watching {name}")
-        });
     }
 
     /// What a right click at `(row, col)` offers for a line of the panel,
@@ -391,7 +381,8 @@ impl Plugin for DebugScreen {
     }
 
     fn has_focus(&self) -> bool {
-        self.focused || self.expression.is_some() || self.run.chooser.is_some()
+        let value = self.value.as_ref().is_some_and(|value| value.keys);
+        self.focused || value || self.expression.is_some() || self.run.chooser.is_some()
     }
 
     fn handle_key(&mut self, key: KeyPress, cx: &mut PluginContext<'_>) {
@@ -400,6 +391,12 @@ impl Plugin for DebugScreen {
             self.choose(&choice, cx.editor);
         } else if self.expression.is_some() {
             self.expression_key(key);
+        } else if let Some(value) = self.value.as_mut().filter(|value| value.keys) {
+            let did = value.key(key, cx.term_size);
+            if did == Did::Other {
+                Self::debug_key(key, cx);
+            }
+            self.value_did(did);
         } else {
             self.panel_key(key, cx);
         }
@@ -420,7 +417,16 @@ impl Plugin for DebugScreen {
             self.choose(&choice, cx.editor);
             return true;
         }
-        self.expression.is_none() && self.click(mouse, cx)
+        if self.expression.is_some() {
+            return false;
+        }
+        let value = self.value.as_mut();
+        if let Some(did) = value.and_then(|value| value.mouse(mouse, cx.term_size)) {
+            self.value_did(did);
+            return true;
+        }
+        self.close_value();
+        self.click(mouse, cx)
     }
 
     fn render(&self, grid: &mut CellGrid, theme: &UiTheme) {
@@ -428,6 +434,8 @@ impl Plugin for DebugScreen {
             chooser.draw(grid, theme);
         } else if let Some(field) = &self.expression {
             evaluate::draw(field, grid, theme);
+        } else if let Some(value) = &self.value {
+            value.draw(grid, theme);
         }
     }
 }
