@@ -41,6 +41,9 @@ Approved after the list below was written.
 | `T8.11` | Dialogs take the mouse, and their cursor stops only on choices. **In progress.** |
 | `T8.12` | `:s` marks in the file what it would replace, while you type. **In progress.** |
 | `T8.13` | The package screen shows only what is installed. **In progress.** A store to find more is a separate plugin, only drawn for now. |
+| `T8.14` | Plugin windows get "Copy the address": Ruvi copies a visible text when you press that choice. **In progress.** |
+| `T8.15` | Two plugin permissions, off by default: copying on its own, and reading the clipboard. After `T8.14`. |
+| `T8.16` | Claude's sign-in also offers "Paste a code instead". **In progress.** |
 
 ## Beta 0.2
 
@@ -48,7 +51,7 @@ Approved after the list below was written.
 | :--- | :--- | :--- |
 | `T3.7` | Options to save automatically and to close old files automatically, never one with unsaved changes. The rest is done: every open file is a tab, with a preview tab (decision 0048), and a picker for the open ones. | |
 | `T5.1` | Debug protocol client for `codelldb`: breakpoints, logpoints, stepping. Only in trusted folders; `eval` asks first. | |
-| `T5.2` | Debugger UI: finds Cargo targets, runs the last one again, inline values, variable tree, saved breakpoints. Needs `T5.1`. Screens approved, with Visual Studio and JetBrains as the model. **In progress.** After the screens work, four more parts: changed values and Watch (only reads values, never runs code), stopping on a panic, the value at the cursor, and debugging the test at the cursor. | `<F5>`, `<F1>` to `<F3>`, `<F7>`, `<leader>d`, `<leader>b` |
+| `T5.2` | Debugger UI: finds Cargo targets, runs the last one again, inline values, variable tree, saved breakpoints. Needs `T5.1`. Screens approved, with Visual Studio and JetBrains as the model. A click in the left margin sets a breakpoint. **In progress.** After the screens work, four more parts: changed values and Watch (only reads values, never runs code), stopping on a panic, the value at the cursor, and debugging the test at the cursor. | `<F5>`, `<F1>` to `<F3>`, `<F7>`, `<leader>d`, `<leader>b` |
 | `T5.3` | Local socket for other programs: `0700` directory, same user only, 8 MB messages, `debug.*` refused until approved. Needs `T5.2`. | `<leader>dp` |
 | `T6.1` | Inspect other branches and worktrees without touching the working tree. | `<leader>gB`, `<leader>gw` |
 | `T6.3` | Animations that any key interrupts: smooth scroll, cursor, yank, jump, floats, tabs. No CPU use when idle. | |
