@@ -148,7 +148,7 @@ pub(super) fn beside_card(
 }
 
 /// Draws `menu` over the cards of the map drawn in `area`: one block
-/// ([`crate::ui::block`]), each key before its action, as the right-click menu.
+/// (`ui::block`), each key before its action, as the right-click menu.
 pub fn render_card_menu(
     menu: &CardMenu,
     map: (&MapLayout, MapPlacement),
