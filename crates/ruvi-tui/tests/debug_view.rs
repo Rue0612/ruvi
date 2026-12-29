@@ -1,0 +1,115 @@
+#![forbid(unsafe_code)]
+//! The debugger's screen (`:help debug`).
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use ruvi_core::breakpoints::Breakpoint;
+use ruvi_core::debug_view::{DebugInk, DebugLine, DebugStop, DebugView, OutputKind, OutputLine};
+use ruvi_core::editor::{EditorState, WindowOptions};
+use ruvi_core::layout::SplitAxis;
+use ruvi_tui::ui::{CellGrid, UiTheme, gutter_width, render_snapshot_to_grid};
+
+const COLS: u16 = 80;
+const ROWS: u16 = 24;
+
+fn stopped() -> EditorState {
+    let mut editor = EditorState::new();
+    editor.set_window_options(WindowOptions {
+        signcolumn: true,
+        number: true,
+        ..WindowOptions::default()
+    });
+    let path = PathBuf::from("/nowhere/f.rs");
+    let id = editor.open_text("fn add() {\n    sum\n}\n", Some(path.clone()));
+    editor.set_breakpoint(id, 1, Some(Breakpoint::default()));
+    let value = DebugLine {
+        pieces: vec![
+            (DebugInk::Plain, "   a = ".to_owned()),
+            (DebugInk::Value, "3".to_owned()),
+        ],
+        ..DebugLine::default()
+    };
+    let call = DebugLine {
+        pieces: vec![(DebugInk::Plain, " add".to_owned())],
+        right: "f.rs:2".to_owned(),
+        current: true,
+    };
+    let output = [
+        (OutputKind::Debugger, "log i=2"),
+        (OutputKind::Program, "total 3"),
+    ];
+    editor.set_debug_view(Some(DebugView {
+        panel: Some(vec![value, call]),
+        output: Arc::new(
+            output
+                .map(|(kind, text)| OutputLine {
+                    kind,
+                    text: text.to_owned(),
+                })
+                .into(),
+        ),
+        stop: Some(DebugStop {
+            path,
+            row: 1,
+            values: [(0, "a = 3".to_owned())].into(),
+        }),
+        status: "Stopped at line 2".to_owned(),
+        hints: "F5 go on".to_owned(),
+        ..DebugView::default()
+    }));
+    editor
+}
+
+fn draw(editor: &mut EditorState) -> CellGrid {
+    editor.sync_visible_viewports(COLS, ROWS, gutter_width);
+    let snapshot = editor.render_snapshot("NORMAL", None, None);
+    let mut grid = CellGrid::new(COLS, ROWS);
+    render_snapshot_to_grid(&snapshot, &mut grid, &UiTheme::default());
+    grid
+}
+
+fn rows(grid: &CellGrid) -> Vec<String> {
+    (0..ROWS).map(|row| grid.row_text(row)).collect()
+}
+
+#[test]
+fn the_stop_shows_in_the_code_the_panel_the_output_and_the_statusline() {
+    let grid = draw(&mut stopped());
+    let text = rows(&grid);
+    let theme = UiTheme::default();
+    assert!(text[0].starts_with("   a = 3 "), "{text:#?}");
+    assert!(text[0].contains("fn add() {    a = 3"), "{text:#?}");
+    assert!(text[1].starts_with(" add "), "{text:#?}");
+    assert!(text[1].contains(" f.rs:2 │▶"), "{text:#?}");
+
+    let sign = text[1].chars().position(|c| c == '▶').unwrap();
+    let sign = grid.get(1, u16::try_from(sign).unwrap()).unwrap();
+    assert_eq!(sign.fg, theme.debug.stopped_fg);
+    assert_eq!(sign.bg, theme.debug.stopped_bg);
+    assert_eq!(grid.get(1, COLS - 1).unwrap().bg, theme.debug.stopped_bg);
+
+    let title = text
+        .iter()
+        .position(|row| row.contains(" Output "))
+        .unwrap();
+    assert!(text[title + 1].contains("│ log i=2"), "{text:#?}");
+    assert!(text[title + 2].contains("│ total 3"), "{text:#?}");
+
+    let status = &text[usize::from(ROWS) - 2];
+    assert!(status.trim_start().starts_with("NORMAL"), "{status}");
+    assert!(status.contains("f.rs Stopped at line 2"), "{status}");
+    assert!(status.trim_end().ends_with("Debug"), "{status}");
+    assert!(text[usize::from(ROWS) - 1].starts_with("F5 go on"));
+}
+
+#[test]
+fn each_window_of_a_split_keeps_its_statusline() {
+    let mut editor = stopped();
+    let _ = editor.split_active(SplitAxis::Horizontal, true);
+    let text = rows(&draw(&mut editor));
+    let named = text.iter().filter(|row| row.contains("f.rs ")).count();
+    assert_eq!(named, 2, "{text:#?}");
+    let debug = text.iter().filter(|row| row.contains(" Debug")).count();
+    assert_eq!(debug, 1, "{text:#?}");
+}

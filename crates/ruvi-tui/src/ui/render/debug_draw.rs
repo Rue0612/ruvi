@@ -1,0 +1,161 @@
+//! Draws the debugger's panel, the program's output and the debugger's part
+//! of the statusline ([`ruvi_core::debug_view`]).
+
+use ruvi_core::debug_view::{DebugAreas, DebugInk, DebugLine, DebugView, OutputKind};
+
+use super::*;
+
+const OUTPUT_TITLE: &str = " Output ";
+const BADGE: &str = " Debug ";
+/// Columns from the output's edge to its text.
+const OUTPUT_PAD: u16 = 1;
+
+const fn ink_fg(ink: DebugInk, theme: &UiTheme) -> (Color, CellModifiers) {
+    match ink {
+        DebugInk::Heading => (theme.float_border_fg, CellModifiers::BOLD),
+        DebugInk::Group => (theme.debug.log, CellModifiers::NONE),
+        DebugInk::Plain => (theme.fg, CellModifiers::NONE),
+        DebugInk::Faint => (theme.gutter_fg, CellModifiers::NONE),
+        DebugInk::Value => (theme.debug.value, CellModifiers::NONE),
+        DebugInk::Breakpoint(kind) => (theme.debug.sign_fg(kind), CellModifiers::NONE),
+    }
+}
+
+pub(super) fn render_debug(
+    view: &DebugView,
+    areas: DebugAreas,
+    grid: &mut CellGrid,
+    theme: &UiTheme,
+) {
+    if let (Some(area), Some(lines)) = (areas.panel, &view.panel) {
+        draw_panel(view, lines, area, grid, theme);
+    }
+    if let Some(area) = areas.output {
+        draw_output(view, area, grid, theme);
+    }
+}
+
+fn draw_panel(
+    view: &DebugView,
+    lines: &[DebugLine],
+    area: Rect,
+    grid: &mut CellGrid,
+    theme: &UiTheme,
+) {
+    let end = area.col + area.width - 1;
+    let shown = lines.iter().enumerate().skip(view.panel_top);
+    let mut shown = shown.map(Some).chain(std::iter::repeat(None));
+    for row in area.row..area.row + area.height {
+        let line = shown.next().flatten();
+        let selected = line.is_some_and(|(at, _)| view.selected == Some(at));
+        let current = line.is_some_and(|(_, line)| line.current);
+        let bg = if selected {
+            theme.visual_bg
+        } else if current {
+            theme.cursorline_bg
+        } else {
+            theme.float_bg
+        };
+        for col in area.col..end {
+            grid.set_cell_with_char(row, col, ' ', theme.fg, bg, None, CellModifiers::NONE);
+        }
+        let style = CellModifiers::NONE;
+        grid.set_cell_with_char(row, end, '│', theme.divider_fg, theme.bg, None, style);
+        if let Some((_, line)) = line {
+            draw_line(line, (row, area.col, end), bg, grid, theme);
+        }
+    }
+}
+
+fn draw_line(
+    line: &DebugLine,
+    (row, start, end): (u16, u16, u16),
+    bg: Color,
+    grid: &mut CellGrid,
+    theme: &UiTheme,
+) {
+    let right = sanitize_text(&line.right);
+    let width = u16::try_from(right.width()).unwrap_or(u16::MAX);
+    // Never more than half of the line: its name matters more.
+    let width = width.min((end - start) / 2);
+    let mut limit = end;
+    if width > 0 {
+        let at = end - 1 - width;
+        let fg = theme.gutter_fg;
+        write_span(grid, row, at, end - 1, &right, fg, bg, CellModifiers::NONE);
+        limit = at - 1;
+    }
+    let mut col = start;
+    for (ink, text) in &line.pieces {
+        let (fg, mut style) = ink_fg(*ink, theme);
+        if line.current {
+            style |= CellModifiers::BOLD;
+        }
+        col = write_span(grid, row, col, limit, &sanitize_text(text), fg, bg, style);
+    }
+}
+
+fn draw_output(view: &DebugView, area: Rect, grid: &mut CellGrid, theme: &UiTheme) {
+    let end = area.col + area.width;
+    let none = CellModifiers::NONE;
+    for col in area.col..end {
+        grid.set_cell_with_char(area.row, col, '─', theme.divider_fg, theme.bg, None, none);
+        for row in area.row + 1..area.row + area.height {
+            grid.set_cell_with_char(row, col, ' ', theme.fg, theme.bg, None, none);
+        }
+    }
+    let title = (area.col + OUTPUT_PAD, theme.float_border_fg);
+    let bold = CellModifiers::BOLD;
+    write_span(
+        grid,
+        area.row,
+        title.0,
+        end,
+        OUTPUT_TITLE,
+        title.1,
+        theme.bg,
+        bold,
+    );
+
+    let rows = usize::from(area.height - 1);
+    let last = view.output.len().saturating_sub(view.output_up);
+    let first = last.saturating_sub(rows);
+    for (row, line) in (area.row + 1..).zip(&view.output[first..last]) {
+        let fg = match line.kind {
+            OutputKind::Program => theme.fg,
+            OutputKind::Error => theme.diagnostic_error_fg,
+            OutputKind::Debugger => theme.debug.log,
+            OutputKind::Build => theme.gutter_fg,
+        };
+        let text = sanitize_text(&line.text);
+        let col = area.col + OUTPUT_PAD;
+        write_span(grid, row, col, end, &text, fg, theme.bg, none);
+    }
+}
+
+/// Draws the badge that says a debug session runs at the right end of the
+/// statusline from `start` to `end` on `row`. Returns where the rest of the
+/// statusline ends.
+pub(super) fn draw_debug_badge(
+    grid: &mut CellGrid,
+    row: u16,
+    (start, end): (u16, u16),
+    theme: &UiTheme,
+) -> u16 {
+    let width = u16::try_from(BADGE.len()).unwrap_or(0);
+    if end - start <= width {
+        return end;
+    }
+    let (fg, bg) = (theme.statusline_mode_fg, theme.debug.log);
+    write_span(
+        grid,
+        row,
+        end - width,
+        end,
+        BADGE,
+        fg,
+        bg,
+        CellModifiers::BOLD,
+    );
+    end - width
+}

@@ -4,9 +4,12 @@
 use ruvi_core::display_map::grapheme_display_width;
 use ruvi_core::visible_text::visible_grapheme;
 
+use super::debug_draw::draw_debug_badge;
 pub(super) use super::diagnostic_draw::diagnostic_fg;
-use super::diagnostic_draw::{DiagnosticLayout, render_diagnostics};
-use super::gutter::{RightColumn, draw_right_column, git_line_bg, gutter_bg, number_fg, row_signs};
+use super::diagnostic_draw::{DiagnosticLayout, RowNotes, render_row_notes};
+use super::gutter::{
+    RightColumn, draw_right_column, git_line_bg, gutter_bg, number_fg, row_signs, stops_at,
+};
 use super::inlay_draw::RowHints;
 use super::pane_ranges::RowHighlightCache;
 use super::virtual_rows::{RowCols, render_diff_filler_row, render_virtual_line};
@@ -411,7 +414,10 @@ pub(super) fn render_pane(
 
         let is_cursorline =
             pane.active && pane.options.cursorline && vrow_idx == pane.cursor.2.row.0;
-        let row_bg = if is_cursorline {
+        let is_stop = stops_at(pane, entry.buffer_row);
+        let row_bg = if is_stop {
+            theme.debug.stopped_bg
+        } else if is_cursorline {
             theme.cursorline_bg
         } else {
             theme.bg
@@ -428,9 +434,11 @@ pub(super) fn render_pane(
             DiffRowKind::Filler => Some(theme.diff.filler_bg),
             DiffRowKind::Modified => Some(theme.diff.change_bg),
         });
-        let diff_row_bg = diff_row_bg.or_else(|| git_line_bg(pane, entry.buffer_row, theme));
+        let diff_row_bg = diff_row_bg
+            .or_else(|| git_line_bg(pane, entry.buffer_row, theme))
+            .filter(|_| !is_stop);
 
-        if is_cursorline {
+        if is_cursorline || is_stop {
             for c in col_start..col_end {
                 grid.set_cell_with_char(
                     abs_row,
@@ -981,7 +989,14 @@ pub(super) fn render_pane(
             }
         }
 
-        if let Some(diag) = pane.diagnostics.and_then(|m| m.get(&entry.buffer_row))
+        let notes = RowNotes {
+            diagnostics: pane.diagnostics.and_then(|m| m.get(&entry.buffer_row)),
+            values: pane
+                .stop
+                .and_then(|stop| stop.values.get(&entry.buffer_row))
+                .map(String::as_str),
+        };
+        if (notes.diagnostics.is_some() || notes.values.is_some())
             && entry.fold_end.is_none()
             && entry.buffer_row.0 < pane.rope.len_lines()
         {
@@ -989,11 +1004,11 @@ pub(super) fn render_pane(
             let seg_dcol = row_seg_dcol.unwrap_or_else(|| {
                 display_width_prefix(line, entry.byte_range.start.min(line.len()), tabstop)
             });
-            render_diagnostics(
+            render_row_notes(
                 grid,
                 abs_row,
                 entry,
-                diag,
+                &notes,
                 line,
                 DiagnosticLayout {
                     text_start_col,
@@ -1013,7 +1028,7 @@ pub(super) fn render_pane(
     }
 
     if has_statusline {
-        let status_row = row_start + pane_height - 1;
+        let mut status_row = row_start + pane_height - 1;
         let pending = if pane.active {
             snapshot.statusline.pending
         } else {
@@ -1021,10 +1036,17 @@ pub(super) fn render_pane(
         };
         // Beside a panel, a single window's statusline still spans the screen.
         let alone = snapshot.side_panel && snapshot.windows.len() == 1;
-        let col_start = if alone { 0 } else { col_start };
-        let span = (col_start, col_end);
-        let col_end = draw_pending_badge(pending, grid, status_row, span, theme);
-        render_statusline(pane, snapshot, grid, status_row, col_start, col_end, theme);
+        let mut span = (if alone { 0 } else { col_start }, col_end);
+        if let Some((_, areas)) = &snapshot.debug
+            && let Some(area) = areas.statusline
+        {
+            (status_row, span) = (area.row, (area.col, area.col + area.width));
+        }
+        span.1 = draw_pending_badge(pending, grid, status_row, span, theme);
+        if pane.active && snapshot.debug.is_some() {
+            span.1 = draw_debug_badge(grid, status_row, span, theme);
+        }
+        render_statusline(pane, snapshot, grid, status_row, span.0, span.1, theme);
     }
 
     if pane.active

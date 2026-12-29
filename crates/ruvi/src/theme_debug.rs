@@ -20,5 +20,20 @@ pub(super) fn apply_debug(theme: &mut UiTheme, file: &ThemeFile) -> Result<(), T
         &mut theme.debug.log,
         file.debug_log_fg.as_deref(),
         "debug_log_fg",
+    )?;
+    apply_color(
+        &mut theme.debug.stopped_fg,
+        file.debug_stopped_fg.as_deref(),
+        "debug_stopped_fg",
+    )?;
+    apply_color(
+        &mut theme.debug.stopped_bg,
+        file.debug_stopped_bg.as_deref(),
+        "debug_stopped_bg",
+    )?;
+    apply_color(
+        &mut theme.debug.value,
+        file.debug_value_fg.as_deref(),
+        "debug_value_fg",
     )
 }
