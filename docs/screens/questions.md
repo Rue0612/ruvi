@@ -42,9 +42,21 @@ The same box without a title or keys, at the pointer. The screen behind isn't di
 
 ![Right-click menu](https://raw.githubusercontent.com/Rue0612/ruvi-media/d6eff46b332aa2c8f333fc460d0b748686f5f023/ruvi/one-look/menu.png)
 
+### Card menu on the map
+
+What the selected card of a map can do (`map.actions`, `a`): the card's title, then each key before its action, under the card or above it. A heading has a line after it. The screen behind isn't dimmed. A menu taller than the map scrolls with its selection, and the title's row says `1–10 of 24`.
+
+![Card menu](https://raw.githubusercontent.com/Rue0612/ruvi-media/c3513f0ad095bab25e520594c4be3e083d08deb0/ruvi/map-menu-progress/card-menu.png)
+
+### Progress window
+
+What language servers are doing, in the bottom right corner: no title and no keys, as it never takes the keyboard. Each server's name has a spinner, or `✔` when its work is done, over one row per job. When it is too tall, the oldest rows leave first. Colors: `progress_title_fg`, `progress_icon_fg`, `progress_running_fg`, `progress_done_fg`.
+
+![Progress window](https://raw.githubusercontent.com/Rue0612/ruvi-media/c3513f0ad095bab25e520594c4be3e083d08deb0/ruvi/map-menu-progress/progress.png)
+
 ## Actions
 
-The keys are fixed, except the approve key: `[keymaps.dialog]`, `y` by default. `:help config` lists them. A click anywhere on an answer's row chooses it.
+The keys are fixed, except the approve key: `[keymaps.dialog]`, `y` by default. `:help config` lists them. A click anywhere on an answer's row chooses it. In the card menu, a key or `<CR>` runs an action, `j` and `k` move, `Esc` closes, and a click on a row runs it.
 
 ## Colors
 
