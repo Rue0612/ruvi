@@ -155,6 +155,8 @@ pub struct PluginViews {
     sizes: ViewSizes,
     /// Bottom to top; the last one has the keyboard.
     views: Vec<OpenView>,
+    /// Views with a field that the user hasn't seen yet ([`waiting`]).
+    waiting: Vec<OpenView>,
     next_id: u64,
     /// The terminal's size, once known.
     screen: Option<(u16, u16)>,
@@ -170,6 +172,7 @@ impl PluginViews {
         Self {
             sizes,
             views: Vec::new(),
+            waiting: Vec::new(),
             next_id: 1,
             screen: None,
             outbox: Vec::new(),
@@ -220,7 +223,8 @@ impl PluginViews {
     /// too many views open.
     pub fn open(&mut self, owner: &str, view: View) -> Result<ViewId, String> {
         let keys = Self::prepare(&view)?;
-        if self.views.iter().filter(|v| v.owner == owner).count() >= MAX_VIEWS_PER_PLUGIN {
+        let all = self.views.iter().chain(&self.waiting);
+        if all.filter(|v| v.owner == owner).count() >= MAX_VIEWS_PER_PLUGIN {
             return Err(format!(
                 "at most {MAX_VIEWS_PER_PLUGIN} views may be open at once; close one first"
             ));
@@ -243,10 +247,10 @@ impl PluginViews {
         Ok(id)
     }
 
-    fn index_of(&self, owner: &str, id: ViewId) -> Result<usize, String> {
-        self.views
-            .iter()
-            .position(|v| v.id == id && v.owner == owner)
+    fn find(&mut self, owner: &str, id: ViewId) -> Result<&mut OpenView, String> {
+        let all = self.views.iter_mut().chain(&mut self.waiting);
+        all.into_iter()
+            .find(|v| v.id == id && v.owner == owner)
             .ok_or_else(|| format!("view {} is not open", id.0))
     }
 
@@ -257,9 +261,8 @@ impl PluginViews {
     /// A message for the plugin when the view is not open (or not its own)
     /// or the new content is invalid.
     pub fn update(&mut self, owner: &str, id: ViewId, view: View) -> Result<(), String> {
-        let index = self.index_of(owner, id)?;
         let keys = Self::prepare(&view)?;
-        let open = &mut self.views[index];
+        let open = self.find(owner, id)?;
         open.cursor = line_in(&view, open.cursor);
         open.field = field::updated(open.field.take(), &open.view, &view);
         open.copied &= copy::text(&open.view) == copy::text(&view);
@@ -277,14 +280,16 @@ impl PluginViews {
     /// # Errors
     /// A message for the plugin when the view is not open (or not its own).
     pub fn close(&mut self, owner: &str, id: ViewId) -> Result<(), String> {
-        let index = self.index_of(owner, id)?;
-        self.views.remove(index);
+        self.find(owner, id)?;
+        self.views.retain(|v| v.id != id);
+        self.waiting.retain(|v| v.id != id);
         Ok(())
     }
 
     /// Closes every view of a plugin that is no longer running.
     pub fn close_all_of(&mut self, owner: &str) {
         self.views.retain(|v| v.owner != owner);
+        self.waiting.retain(|v| v.owner != owner);
     }
 
     /// Whether any view is open.
@@ -302,7 +307,8 @@ impl PluginViews {
     /// The plugins that have views open.
     #[must_use]
     pub fn owners(&self) -> BTreeSet<&str> {
-        self.views.iter().map(|v| v.owner.as_str()).collect()
+        let all = self.views.iter().chain(&self.waiting);
+        all.map(|v| v.owner.as_str()).collect()
     }
 
     /// The messages the plugins are waiting for, oldest first.
@@ -447,6 +453,8 @@ pub(super) mod field;
 use field::Field;
 #[path = "views_size.rs"]
 mod size;
+#[path = "views_waiting.rs"]
+mod waiting;
 
 #[cfg(test)]
 #[path = "views_unit_tests.rs"]

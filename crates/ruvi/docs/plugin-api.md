@@ -55,7 +55,7 @@ sites   = ["api.example.com"]
 - `release.assets` — Prebuilt executable per platform, placed at the path in `run.command`. A script needs none
 - `activation.commands` — Ex commands: an uppercase letter, then letters and digits. Ruvi shows them in lower case and runs them typed in any case. `args` and `complete` are in `:help plugin-completion`
 - `activation.keys` — `mode` is `n`, `x` or `i`; `command` is one of the plugin's
-- `activation.filetypes` / `activation.events` — Also start the plugin
+- `activation.filetypes` / `activation.events` — Also start the plugin. What an event in `events` says reaches the plugin only with `editor-read`, and then it needs no `editor/subscribe`
 - `activation.startup` — `true` starts it right after the first screen
 - `permissions.sites` — The sites it needs (`:help plugin-sites`)
 
@@ -401,7 +401,7 @@ rules = { file = "~/rules.md" }
 
 - `command/run` (request) — `{ "name", "args", "range"? }`. Answer `null`; an error is shown to the user
 - `command/complete` (request) — `{ "name", "args" }`, where `args` is the text up to the cursor. The argument to complete comes after the last space. Answer `{ "items": [{ "name", "desc" }] }` with all its values; Ruvi filters them and keeps 1000
-- `editor/event` — `{ "event", "buffer"?, "path"?, "oldPath"?, "version"?, "cursor"?, "mode"?, "selection"? }`
+- `editor/event` (needs `editor-read`) — `{ "event", "buffer"?, "path"?, "oldPath"?, "version"?, "cursor"?, "mode"?, "selection"? }`
 - `ui/key` — `{ "view", "action", "line"? }`. A key of the view was pressed; `line` only in a `list`
 - `ui/field/submit` — `{ "view", "text" }`. The user pressed `<CR>` in the view's field. It may be a secret: don't log it
 - `ui/closed` — `{ "view" }`. The user closed the view
@@ -526,6 +526,8 @@ The field has the keyboard first:
 | `<BS>`, `<C-h>`, `<Del>`, `<C-w>`, `<C-u>` | Delete, as on the command line |
 | `<Esc>`, `<C-[>`, `<C-c>` | Close the view |
 
+A window with a field opens as a question does: once the user stopped typing for `question_delay`, and not while they write in a file or a chat. Over a window of your own it only waits for the pause. `ui/open` answers at once even so. The field takes its first key or paste after another pause, once it was on the screen for `question_delay`. So does a field that `ui/update` adds or whose `label` or `mask` it changes. A click on the window does nothing until it was on the screen for `question_delay`.
+
 Pasted text goes in the field and waits for `<CR>`; line breaks in it become spaces. A field holds 16,384 characters. The view's own `keys` work only on the choices, and can't be `<Tab>` or `<S-Tab>`.
 
 You get the text only when the user sends it, and Ruvi keeps no copy. `ui/update` keeps what is typed while `label` and `mask` stay the same, and empties the field otherwise. While a field has the keyboard, a view that another plugin opens goes under it. An older Ruvi ignores `field`.
@@ -594,7 +596,7 @@ To be the first screen, the plugin `home` names answers `home/show` with `"atSta
 
 ### Questions
 
-`ui/confirm` uses Ruvi's own dialog and answers `{ "choice": "<id>" }`. `<Esc>` answers `cancelId`, or `null`. By default the cancel choice (or the last choice if `cancelId` is omitted) is selected initially; pass `defaultId` to pre-select another choice. `approveId` names the yes, such as "allow once" or the answer you recommend: the user's approve key picks it and shows on it. It can't be the cancel choice, so never name "always", nor a yes that deletes. A `shortcut` is one letter; numbers and `j`, `k`, `q` are dropped. The title starts with `Plugin <name>: `. It waits for Normal mode, for other dialogs, for a text box the user is writing in, and until no key was pressed for `question_delay`. Over a window of the same plugin it needs neither Normal mode nor an empty text box, and waits again if that window closes first. The question of `browser/open` waits the same way. The user can answer only after the whole message was on the screen; a long one scrolls. Limits: 1 to 9 choices, 16 questions waiting per plugin, 80 characters in the title and in a label, 64 in an id and 2000 in the message.
+`ui/confirm` uses Ruvi's own dialog and answers `{ "choice": "<id>" }`. `<Esc>` answers `cancelId`, or `null`. By default the cancel choice (or the last choice if `cancelId` is omitted) is selected initially; pass `defaultId` to pre-select another choice. `approveId` names the yes, such as "allow once" or the answer you recommend: the user's approve key picks it and shows on it. It can't be the cancel choice, so never name "always", nor a yes that deletes. A `shortcut` is one letter; numbers and `j`, `k`, `q` are dropped. Ruvi writes `Plugin <name>` beside the title. It waits for Normal mode, for other dialogs, for a text box the user is writing in, and until no key was pressed for `question_delay`. Over a window of the same plugin it needs neither Normal mode nor an empty text box, and waits again if that window closes first. The question of `browser/open` waits the same way. The user can answer only after the whole message was on the screen; a long one scrolls. Limits: 1 to 9 choices, 16 questions waiting per plugin, 80 characters in the title and in a label, 64 in an id and 2000 in the message.
 
 With `chat`, the question goes in that block of the plugin's own chat instead of a dialog, and takes no key until the user goes to it. Ruvi shows the title, the message and the answers in the block, so its old text goes. The block must exist, and has one question at a time. When the plugin changes the block, the question ends with a cancelled error; do so when you stop waiting. `:help harness-chat` has the keys.
 
@@ -634,7 +636,7 @@ A flow is a graph of cards, for a tour or a review:
   - `place`: `{ column, row }`, counted from the card in the middle, which is `0, 0`. Negative is left and up, and 64 is the furthest. The card stays there whatever happens to the others. Without a place, or in one that is taken, it takes the free one nearest to the middle.
   - `opens`: the name of the map `<CR>` enters. Several cards can open the same one. A name with no cards opens nothing, and `<CR>` runs the first action.
 
-  With any of these, the edges don't decide where cards go. Ids are unique in the whole flow, so something shown on two maps is two nodes. A card linked to the middle only through others is narrow in a column of its own, and selecting it on a map opened from another leaves only what it shares with the middle. A link with a style between two such or other cards goes round the cards and other links, also outside the outer ones: the outer map keeps a free lane around it. Such a link is left out when it would cross another card's, or only fits a long way round (`map_line_detour`), until the cursor is on a card it touches.
+  With any of these, the edges don't decide where cards go. Ids are unique in the whole flow, so something shown on two maps is two nodes. A card linked to the middle only through others has a column of its own, which is narrow when the map would not fit the screen with every column at least 24 cells wide, and selecting it on a map opened from another leaves only what it shares with the middle. A link with a style between two such or other cards goes round the cards and other links, also outside the outer ones: the outer map keeps a free lane around it. Such a link is left out when it would cross another card's, or only fits a long way round (`map_line_detour`), until the cursor is on a card it touches.
 - **From afar (`zo`)**, a card with a `place` keeps its title, the bar and first lines, and any line with a `warn` or `risk` text.
 - **`status`** is on the top border of a card with one, else at the right end of its title.
 - **A card's title** that doesn't fit goes on in the empty lines (`[]`) at the top of `lines`.
