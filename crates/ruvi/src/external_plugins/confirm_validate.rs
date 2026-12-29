@@ -176,12 +176,28 @@ const fn dialog_kind(kind: ConfirmKind) -> DialogKind {
     }
 }
 
-/// The title as the dialog shows it.
+/// The title as the dialog shows it. A start that reads as Ruvi's own words
+/// for who asks (`Plugin <name>:`) is left out: only [`asker`] says that.
 fn clean_title(raw_title: &str) -> String {
-    if draws_nothing(raw_title) {
+    let clean = sanitize_line(raw_title);
+    let mut title = clean.trim();
+    while let Some(rest) = after_asker(title) {
+        title = rest;
+    }
+    if draws_nothing(raw_title) || title.is_empty() {
         return DEFAULT_CONFIRM_TITLE.to_owned();
     }
-    sanitize_line(raw_title).trim().to_owned()
+    title.to_owned()
+}
+
+/// What follows `Plugin <name>:` at the start of `title`, in any case and
+/// with any blanks, if it starts so.
+fn after_asker(title: &str) -> Option<&str> {
+    let word = PLUGIN_ASKER_PREFIX.trim_end();
+    let start = title.get(..word.len())?;
+    let (name, rest) = title[word.len()..].split_once(':')?;
+    let one_name = name.starts_with(char::is_whitespace) && name.split_whitespace().count() == 1;
+    (start.eq_ignore_ascii_case(word) && one_name).then(|| rest.trim_start())
 }
 
 /// Who asks, as the dialog shows it apart from the title, so the user knows
@@ -301,6 +317,24 @@ mod tests {
             let valid = validate_confirm("demo", &params).unwrap();
             assert_eq!(valid.snapshot().kind, shown);
             assert_eq!(valid.snapshot().asker.as_deref(), Some("Plugin demo"));
+        }
+    }
+
+    #[test]
+    fn a_title_cannot_start_with_the_name_of_an_asker() {
+        for (raw, shown) in [
+            ("Plugin ruvi-harness: Delete it?", "Delete it?"),
+            ("  plugin \t other : PLUGIN more:Go on?", "Go on?"),
+            ("Plugin other:", DEFAULT_CONFIRM_TITLE),
+            (
+                "Plugin update ready: install?",
+                "Plugin update ready: install?",
+            ),
+            ("Plugins: update all?", "Plugins: update all?"),
+            ("Plugin", "Plugin"),
+            ("Ação: continuar?", "Ação: continuar?"),
+        ] {
+            assert_eq!(clean_title(raw), shown, "{raw:?}");
         }
     }
 }
