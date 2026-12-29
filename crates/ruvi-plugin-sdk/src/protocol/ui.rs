@@ -248,7 +248,7 @@ pub struct HomeCommand {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UiConfirmParams {
-    /// Short dialog title (Ruvi prefixes it with `Plugin <name>: `).
+    /// Short dialog title (Ruvi writes `Plugin <name>` beside it).
     pub title: String,
     /// Question body shown to the user.
     pub message: String,
