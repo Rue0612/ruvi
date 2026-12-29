@@ -147,8 +147,9 @@ pub(super) fn render_substitute_preview(
         }
     }
 
+    let plus = if preview.more { "+" } else { "" };
     let raw_header = format!(
-        "─ :substitute preview ({} matches, {} lines) ─",
+        "─ :substitute preview ({}{plus} matches, {}{plus} lines) ─",
         preview.total_matches, preview.affected_lines
     );
     let header = sanitize_text(&raw_header);
@@ -223,6 +224,7 @@ mod tests {
             }],
             total_matches: 1,
             affected_lines: 1,
+            more: false,
         };
 
         render_substitute_preview(&preview, &mut grid, 11, &theme);
