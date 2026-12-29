@@ -24,6 +24,7 @@ fn lookup_resolves_default_aliases_case_insensitively_and_reports_e149() {
     assert_eq!(lookup_help(Some("quickfix")).unwrap().name, "splits");
     assert_eq!(lookup_help(Some("file_tree")).unwrap().name, "files");
     assert_eq!(lookup_help(Some("themes")).unwrap().name, "config");
+    assert_eq!(lookup_help(Some("codelldb")).unwrap().name, "cli");
 
     let err = lookup_help(Some("nonexistent_topic")).unwrap_err();
     assert_eq!(err, "E149: Sorry, no help for nonexistent_topic");
