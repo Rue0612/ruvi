@@ -4,6 +4,7 @@ use ruvi_protocols::plugin::{Style, View};
 use ruvi_tui::ui::{CellGrid, CellModifiers, UiTheme};
 
 use super::super::view_style::style_color;
+use super::super::views::copy::copy_legend;
 use super::super::views::field::{choice_legend, field_legend};
 use super::super::views::{CLOSE_DESC, CLOSE_KEY, LEGEND_GAP, Rect, TEXT_PADDING};
 use super::fill_row;
@@ -24,7 +25,8 @@ pub(super) fn layout_legend(
         field_legend(view)
     } else {
         let keys = view.keys.iter().map(|k| (k.key.as_str(), k.desc.as_str()));
-        keys.chain(choice_legend(view))
+        keys.chain(copy_legend(view))
+            .chain(choice_legend(view))
             .chain(std::iter::once((CLOSE_KEY, CLOSE_DESC)))
             .collect()
     };

@@ -7,12 +7,12 @@ Accepted, 2026-12-29.
 - Shortcut letters come first. The selected row has another background and bar, with no mark such as `❯`.
 - The bar says what kind of box it is: gray for an ordinary one, the warning color and `▲` for one that asks for a permission, the error color, `▲` and the words `Can't be undone` for one that destroys something. The color is never the only sign.
 - A box that takes the keyboard dims the screen behind it.
-- Ruvi writes who asks (`Plugin <name>`) at the right end of the title's row. When both don't fit it goes on a row of its own, or first on a small screen. This replaces the `Plugin <name>: ` in front of the title from [0013](0013-plugin-api-v1-finalization.md).
+- Ruvi writes who asks (`Plugin <name>`) at the right end of the title's row. When both don't fit it goes on a row of its own, or first on a small screen. This replaces the `Plugin <name>: ` in front of the title from [0013](0013-plugin-api-v1-finalization.md). A title that starts with such words loses them.
 - A screen computes where its box goes, says in a `Block` what is around the content, and draws only in the area it gets back. Clicks read the same area.
 
 **Why:** boxes had grown apart: some with a border and some without, letters on either side, keys named or not. One look is learned once, and another front end builds it once. Without a border, a box takes less room and text never touches an edge.
 
-**Limits:** which kind a question is, is information and not a guard: Ruvi's own code sets it, and a plugin's question is always ordinary for now. A theme whose text and float background are close has a faint block.
+**Limits:** which kind a question is, is information and not a guard: a plugin says it for its own questions with `kind` in `ui/confirm`, and one that doesn't gets an ordinary box. The plugin's name is there in every kind. A theme whose text and float background are close has a faint block.
 
 **Rejected:**
 - A rounded border: the look of before, two more columns and rows for lines.

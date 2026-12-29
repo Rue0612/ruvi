@@ -199,7 +199,10 @@ impl ModalEngine {
             return Ok(DispatchOutcome::Continue);
         }
         match (choice, prompt.closing) {
-            (ConfirmChoice::Cancel, _) => Ok(DispatchOutcome::Continue),
+            (ConfirmChoice::Cancel, _) => {
+                self.drop_queued_ex();
+                Ok(DispatchOutcome::Continue)
+            }
             (ConfirmChoice::Save, _) => self.save_then(prompt.pending, editor),
             (ConfirmChoice::Discard, None) => {
                 let forced = ConfirmPrompt::discard_variant(&prompt.pending);

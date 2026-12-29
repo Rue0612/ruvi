@@ -19,6 +19,16 @@ impl EditorState {
         self.registers.set_unnamedplus(enabled);
     }
 
+    /// See [`RegisterStore::hold_clipboard`].
+    pub fn hold_clipboard(&mut self) -> bool {
+        self.registers.hold_clipboard()
+    }
+
+    /// See [`RegisterStore::release_clipboard`].
+    pub fn release_clipboard(&mut self) {
+        self.registers.release_clipboard(&mut *self.clipboard);
+    }
+
     /// Builds a [`RegisterReadContext`] populated with current/alternate file names
     /// and caller-supplied modal register metadata.
     #[must_use]

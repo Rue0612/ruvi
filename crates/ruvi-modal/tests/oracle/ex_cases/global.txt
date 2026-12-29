@@ -1,0 +1,88 @@
+# {keys} => {text after} @{row},{column} {error}; `text` starts the ones below it.
+
+text a1\nb\na2\nc\na3
+:g/a/d<CR> => b\nc @1,0
+:v/a/d<CR> => a1\na2\na3 @2,0
+:g!/a/d<CR> => a1\na2\na3 @2,0
+:g/a/d<CR>u => a1\nb\na2\nc\na3 @0,0
+:2,4g/a/d<CR> => a1\nb\nc\na3 @2,0
+
+text 1\n2\n3\n4
+:g/^/m0<CR> => 4\n3\n2\n1 @0,0
+
+text 1\n2\n3
+:g/^/t.<CR> => 1\n1\n2\n2\n3\n3 @5,0
+
+text a1\nb\na2
+:g/a/norm Ax<CR> => a1x\nb\na2x @2,2
+:g/a/s/\d/N/<CR> => aN\nb\naN @2,0
+:g/a/s//Z/<CR> => Z1\nb\nZ2 @2,0
+:g/a/s/a/c/|t.<CR> => c1\nc1\nb\nc2\nc2 @4,0
+
+text a\nx\ny\na\nz\nw
+:g/a/+1d<CR> => a\ny\na\nw @3,0
+
+text s\n1\ne\nk\ns\n2\ne
+:g/s/.,/e/d<CR> => k @0,0
+
+text a\nb\na\nb
+:g/a/norm J<CR> => a b\na b @1,1
+
+text a1\nb\na2\nc
+:g/a/m$<CR> => b\nc\na1\na2 @3,0
+
+text a\na\na\na
+:g/a/+1d<CR> => a\na @1,0
+
+text a\nb
+j:g/zz/d<CR> => a\nb @1,0
+
+text a/b\nc
+:g#/#d<CR> => c @0,0
+
+text a1\nb\na2
+/b<CR>:g//d<CR> => a1\na2 @1,0
+
+text a1\nb\na2\nb
+:g/a/s/1/x/<CR>ggn => ax\nb\na2\nb @0,0
+
+text a\n\nb\n\nc
+:g/^$/d<CR> => a\nb\nc @2,0
+
+text a\n\nb\n\nc
+:v/./d<CR> => a\nb\nc @2,0
+
+text a\nb\na
+:g/a/norm Ox<CR> => x\na\nb\nx\na @3,0
+
+text a1\nb\na2
+:g/a/y A<CR>G"ap => a1\nb\na2\na1\na2 @3,0
+
+text a\nb\na
+:set sw=2<CR>:set et<CR>:g/a/><CR> =>   a\nb\n  a @2,2
+
+text a1\na2
+:g/a/s/2/x/<CR> => a1\nax @1,0
+
+text a\na
+:g/a/d<CR> =>  @0,0
+
+text a1\na2\nb
+:g/a/d<CR>p => b\na2 @1,0
+
+text one\n  two\nthree\n\tfour\nfive
+:g/o/g/e/d<CR>x =>   two\nthree\nfour\nfive @2,0
+:g/o/foo<CR>x => ne\n  two\nthree\n\tfour\nfive @0,0
+jj:g/four/s/f/F/<CR>''x => one\n  two\nhree\n\tFour\nfive @2,0
+
+text ac\nx\nac
+:g/a/s/a/b/|s/c/d/<CR> => bd\nx\nbd @2,0
+
+text ab\nx\nab
+:g/a/norm $x<CR> => a\nx\na @2,0
+
+text a\nb\na\nb
+:g/a/d|d<CR> =>  @0,0
+
+text a1\na2\nb1
+:g/a/v/1/d<CR> => a1\nb1 @1,0

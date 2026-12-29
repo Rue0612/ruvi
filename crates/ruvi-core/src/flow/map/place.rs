@@ -112,6 +112,7 @@ pub(super) fn layout(
         boxes,
         links,
         level: level.map(str::to_owned),
+        columns: Vec::new(),
         shape: FlowLayout::Tree,
         line_detour: sizes.line_detour,
         can_enter_hub: false,

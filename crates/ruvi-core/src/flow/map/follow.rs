@@ -1,12 +1,11 @@
-//! Going to the card a plugin asks for ([`FlowSession::asked`]) on an
-//! [`FlowLayout::Around`] map, also
-//! when it is on another of the flow's maps.
+//! Going to the card a plugin asks for ([`FlowSession::asked`]) on a map of
+//! cards, also when it is on another of the flow's maps.
 
 use std::collections::{BTreeSet, VecDeque};
 
 use super::super::card::FlowLayout;
 use super::super::session::FlowSession;
-use super::{MapSizes, MapStep, MapView, MapZoom, around, placed};
+use super::{MapSizes, MapStep, MapView, MapZoom, around, board, placed};
 
 /// The cards to open, one after the other, to get from the outer map to map
 /// `name`. Empty when no cards lead there.
@@ -42,7 +41,7 @@ impl MapView {
     /// says what each node is about.
     #[must_use]
     pub fn opening(session: &FlowSession) -> Self {
-        let cards = session.layout == FlowLayout::Around;
+        let cards = session.layout != FlowLayout::Tree;
         Self {
             selected: cards.then(|| session.active_node.clone()),
             zoom: if cards {
@@ -68,7 +67,12 @@ impl MapView {
         let Some(node) = session.node_index(&id) else {
             return false;
         };
-        let level = if placed::is_placed(session) {
+        if !board::can_follow(session, &id) {
+            return false;
+        }
+        let level = if session.layout == FlowLayout::Columns {
+            None
+        } else if placed::is_placed(session) {
             let card = session.nodes[node].card.as_ref();
             card.and_then(|c| c.map.clone())
         } else {
