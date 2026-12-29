@@ -26,8 +26,11 @@ pub use self::theme_color::parse_color;
 mod theme_diff;
 #[path = "theme_git.rs"]
 mod theme_git;
+#[path = "theme_inlay.rs"]
+mod theme_inlay;
 use self::theme_diff::apply_diff;
 use self::theme_git::apply_git;
+use self::theme_inlay::apply_inlay;
 #[path = "theme_load.rs"]
 mod theme_load;
 #[path = "theme_plugin.rs"]
@@ -179,6 +182,7 @@ fn apply_theme_file(theme: &mut UiTheme, file: &ThemeFile) -> Result<(), ThemeEr
     apply_tabline(theme, file)?;
     apply_diff(theme, file)?;
     apply_git(theme, file)?;
+    apply_inlay(theme, file)?;
     apply_color(&mut theme.fg, file.fg.as_deref(), "fg")?;
     apply_color(&mut theme.bg, file.bg.as_deref(), "bg")?;
     apply_color(

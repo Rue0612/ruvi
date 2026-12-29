@@ -65,7 +65,7 @@ impl HomeScreen {
         if view.kind != ViewKind::Home {
             return Err("the home view stays a home view".to_owned());
         }
-        if !view.keys.is_empty() || view.list {
+        if !view.keys.is_empty() || view.list || view.field.is_some() {
             return Err("a home view takes no keys and has no cursor line".to_owned());
         }
         if view.lines.len() > MAX_VIEW_LINES {
@@ -272,7 +272,7 @@ impl super::Externals {
     /// it. A plugin that is not declared and installed is skipped.
     pub(super) fn show_home(&mut self, plugin: &str) {
         if !self.declared.contains_key(plugin) {
-            tracing::warn!(target: "ruvi::plugin", "home plugin `{plugin}` is not installed");
+            log::warn!(target: "ruvi::plugin", "home plugin `{plugin}` is not installed");
             return;
         }
         self.ui.home.expect(plugin);

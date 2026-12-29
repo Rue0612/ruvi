@@ -155,18 +155,21 @@ impl UiTheme {
             diagnostic_warn_bg: Color::Rgb(58, 44, 0),
             diagnostic_info_bg: Color::Rgb(0, 42, 58),
             diagnostic_hint_bg: Color::Rgb(0, 48, 36),
+            inlay_hint_fg: Color::Rgb(208, 208, 208),
+            inlay_hint_bg: Color::Rgb(32, 32, 32),
             statusline_fg: Color::Rgb(255, 255, 255), // #FFFFFF
             statusline_bg: Color::Rgb(0, 0, 0),       // #000000
             statusline_mode_fg: Color::Rgb(0, 0, 0),  // #000000
             statusline_mode_bg: Color::Rgb(0, 229, 255), // #00E5FF (14.2:1)
             cmdline_fg: Color::Rgb(255, 255, 255),    // #FFFFFF
             cmdline_bg: Color::Reset,                 // Transparent terminal bg
+            no_color: false,
             float_border_fg: Color::Rgb(255, 255, 255), // #FFFFFF (21:1)
-            float_title_fg: Color::Rgb(255, 240, 128), // #FFF080
-            float_fg: Color::Rgb(255, 255, 255),      // #FFFFFF
-            float_bg: Color::Rgb(0, 0, 0),            // #000000
-            whitespace_fg: Color::Rgb(176, 184, 204), // #B0B8CC (10.3:1)
-            tilde_fg: Color::Rgb(176, 184, 204),      // #B0B8CC (10.3:1)
+            float_title_fg: Color::Rgb(255, 240, 128),  // #FFF080
+            float_fg: Color::Rgb(255, 255, 255),        // #FFFFFF
+            float_bg: Color::Rgb(0, 0, 0),              // #000000
+            whitespace_fg: Color::Rgb(176, 184, 204),   // #B0B8CC (10.3:1)
+            tilde_fg: Color::Rgb(176, 184, 204),        // #B0B8CC (10.3:1)
             undercurl_warn: Color::Rgb(255, 240, 128),
             undercurl_error: Color::Rgb(255, 196, 208),
             undercurl_info: Color::Rgb(166, 248, 255),

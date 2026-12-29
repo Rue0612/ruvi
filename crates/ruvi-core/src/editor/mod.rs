@@ -12,6 +12,8 @@ mod diff_tests;
 mod folds;
 mod git_changes;
 mod git_signs;
+mod inlay_hints;
+mod key_hints;
 mod marks;
 mod message_area;
 mod open_files;
@@ -39,6 +41,7 @@ pub use self::substitute_preview::{
 
 use self::diff::map_diff_row;
 use self::folds::{BufferEdits, live_closed_folds, outermost_closed_fold, shift_closed_folds};
+pub use self::key_hints::{KeyHintsPanel, KeyHintsPosition};
 pub use self::tab_close::{
     TAB_CLOSE_DEFAULT_PADDING, TAB_CLOSE_ICON_NERD, TAB_CLOSE_ICON_PLAIN, TabClose, TabCloseButton,
 };
@@ -281,8 +284,16 @@ pub struct FloatSnapshot {
 pub enum FloatInk {
     /// The float's own color.
     Plain,
-    /// The color of a diagnostic.
-    Severity(crate::diagnostics::DiagnosticSeverity),
+    /// A line of a diagnostic, which colors the bar beside it. The lines of
+    /// the message's first one are its `head`, written in that color too.
+    Diagnostic {
+        /// Of the diagnostic.
+        severity: crate::diagnostics::DiagnosticSeverity,
+        /// Whether it is part of the message's first line.
+        head: bool,
+    },
+    /// The empty row between two diagnostics.
+    Gap,
     /// A line a change adds.
     Added,
     /// A line a change removes.
@@ -524,7 +535,7 @@ pub struct WindowState {
     folds_buffer_version: BufferVersion,
     cached_buffer_id: BufferId,
     cached_version: BufferVersion,
-    cached_params: (u16, bool, bool, u8, u64),
+    cached_params: (u16, bool, bool, u8, u64, u64),
 }
 
 impl WindowState {
@@ -561,7 +572,7 @@ impl WindowState {
             folds_buffer_version: BufferVersion(0),
             cached_buffer_id: BufferId(0),
             cached_version: BufferVersion(u64::MAX),
-            cached_params: (0, false, false, 0, 0),
+            cached_params: (0, false, false, 0, 0, 0),
         }
     }
 
@@ -651,6 +662,7 @@ pub struct EditorState {
     syntax_pending: bool,
     statusline: crate::statusline::StatuslineSettings,
     showtabline: u8,
+    key_hints_panel: KeyHintsPanel,
     tab_close: TabClose,
     preview_word: preview_word::PreviewWord,
     hovered_tab: Option<TabId>,
@@ -662,6 +674,10 @@ pub struct EditorState {
     /// Cursor before the user command that is in progress, used as the undo
     /// cursor of its changes. See [`EditorState::set_undo_origin`].
     undo_origin: Option<(BufferId, CharIdx)>,
+    /// Whether buffers show inlay hints unless toggled (`inlay_hints`).
+    inlay_hints_default: bool,
+    /// Buffers toggled with `<leader>uh`.
+    inlay_hint_toggles: BTreeMap<BufferId, bool>,
 }
 
 impl Default for EditorState {
@@ -704,6 +720,8 @@ impl EditorState {
             buffers,
             windows,
             tabs,
+            inlay_hints_default: false,
+            inlay_hint_toggles: BTreeMap::new(),
             tab_pages,
             tab_order: vec![tab_id],
             active_window: win_id,
@@ -755,6 +773,7 @@ impl EditorState {
             statusline: crate::statusline::StatuslineSettings::default(),
             showtabline: 1,
             tab_close: TabClose::hidden(),
+            key_hints_panel: KeyHintsPanel::default(),
             preview_word: preview_word::PreviewWord::default(),
             hovered_tab: None,
             clicked_tab: None,

@@ -8,8 +8,14 @@ use super::source::{DisplayState, PickerSource, Role, Row, Span};
 use crate::file_index::FileIndex;
 use crate::grep::{GrepHit, GrepResults, Needle};
 use crate::plugin::HostRequest;
+use ruvi_tui::ui::KeyHint;
 
-const GREP_FOOTER: &str = "Enter open · Ctrl-n/p move · Ctrl-t tree · Ctrl-u/w clear · Esc close";
+const GREP_KEYS: &[KeyHint] = &[
+    ("Enter", "open"),
+    ("Ctrl-n/p", "move"),
+    ("Ctrl-t", "tree"),
+    ("Esc", "close"),
+];
 
 /// A background grep search queued by [`GrepSource::filter`].
 pub(crate) struct PendingGrep {
@@ -172,9 +178,9 @@ fn push_line<'a>(hit: &'a GrepHit, len: usize, spans: &mut Vec<Span<'a>>) {
 impl PickerSource for GrepSource {
     fn title(&self) -> &'static str {
         if self.index.as_deref().is_some_and(FileIndex::is_truncated) {
-            " Grep (first 100000 files) "
+            "Grep (first 100000 files)"
         } else {
-            " Grep "
+            "Grep"
         }
     }
 
@@ -207,8 +213,8 @@ impl PickerSource for GrepSource {
         }
     }
 
-    fn footer(&self) -> &'static str {
-        GREP_FOOTER
+    fn keys(&self) -> &'static [KeyHint<'static>] {
+        GREP_KEYS
     }
 
     fn filter(&mut self, query: &str) {

@@ -2,6 +2,7 @@ use ruvi_core::overlays::MenuGroup;
 
 use super::*;
 use crate::tui::FrameSerializer;
+use crate::ui::block::BAR;
 
 fn menu() -> ContextMenu {
     let group = |name, label| MenuGroup::new(name, vec![MenuItem::new(label, "a")]);
@@ -57,7 +58,7 @@ fn a_short_screen_drops_the_blank_rows_first_and_scrolls_below() {
 }
 
 #[test]
-fn selected_row_renders_marker_bold_and_marked_and_no_color_emits_reverse() {
+fn selected_row_is_bold_and_marked_and_no_color_emits_reverse() {
     let theme = UiTheme::default();
     let mut grid = CellGrid::new(40, 12);
     let m = menu();
@@ -66,34 +67,33 @@ fn selected_row_renders_marker_bold_and_marked_and_no_color_emits_reverse() {
 
     let sel_row = area.top;
     let unsel_row = area.top + 3;
-    let marker_col = area.left + MARKER_AT;
+    let marker_col = area.left + TEXT_AT;
 
-    let marker_cell = grid.get(sel_row, marker_col).unwrap();
+    let key = grid.get(sel_row, marker_col).unwrap();
+    assert_eq!(grid.resolve_grapheme(&key.grapheme), "a");
+    assert!(key.modifiers.contains(CellModifiers::BOLD));
+    assert!(key.modifiers.contains(CellModifiers::MARKED));
+    assert_eq!(key.bg, theme.dialog_selected_bg);
     assert_eq!(
-        grid.resolve_grapheme(&marker_cell.grapheme),
-        SELECTION_GLYPH
+        grid.get(sel_row, area.left).unwrap().fg,
+        theme.float_border_fg
     );
-    assert!(marker_cell.modifiers.contains(CellModifiers::BOLD));
-    assert!(marker_cell.modifiers.contains(CellModifiers::MARKED));
-    assert_eq!(marker_cell.bg, theme.dialog_selected_bg);
 
-    let unsel_marker = grid.get(unsel_row, marker_col).unwrap();
-    assert_eq!(grid.resolve_grapheme(&unsel_marker.grapheme), " ");
-    assert_eq!(unsel_marker.modifiers, CellModifiers::NONE);
-    assert_eq!(unsel_marker.bg, theme.float_bg);
+    let unselected = grid.get(unsel_row, marker_col).unwrap();
+    assert_eq!(unselected.modifiers, CellModifiers::NONE);
+    assert_eq!(unselected.bg, theme.block_bg());
 
     let bar_cell = grid.get(unsel_row, area.left).unwrap();
     assert_eq!(grid.resolve_grapheme(&bar_cell.grapheme), BAR);
-    assert_eq!(bar_cell.fg, theme.float_border_fg);
-    assert_eq!(bar_cell.bg, theme.float_bg);
+    assert_eq!(bar_cell.fg, theme.gutter_fg);
+    assert_eq!(bar_cell.bg, theme.block_bg());
 
     let header_cell = grid.get(area.top + 2, marker_col).unwrap();
-    assert_eq!(header_cell.fg, theme.float_title_fg);
-    assert_eq!(header_cell.bg, theme.float_bg);
+    assert_eq!(header_cell.fg, theme.plugin_fg(PluginRole::Muted));
+    assert_eq!(header_cell.bg, theme.block_bg());
 
     let mut ser = FrameSerializer::with_no_color(true);
     let output = String::from_utf8(ser.serialize(&grid).to_vec()).unwrap();
-    assert!(output.contains(SELECTION_GLYPH));
     assert!(output.contains("\x1b[1;7m") || output.contains("\x1b[7m"));
     assert!(!output.contains("38;2;"));
     assert!(!output.contains("48;2;"));
@@ -160,7 +160,7 @@ fn short_terminal_scrolls_selected_item_into_view_and_aligns_hit_test() {
     );
     assert_eq!(
         grid.cursor_pos(),
-        Some((area0.top + 1, area0.left + MARKER_AT))
+        Some((area0.top + 1, area0.left + TEXT_AT))
     );
     assert_eq!(grid.cursor_shape(), CursorShape::Block);
     assert_eq!(
@@ -185,7 +185,7 @@ fn short_terminal_scrolls_selected_item_into_view_and_aligns_hit_test() {
     let selected_screen_row = area_end.top + area_end.height - 1;
     assert_eq!(
         grid_end.cursor_pos(),
-        Some((selected_screen_row, area_end.left + MARKER_AT))
+        Some((selected_screen_row, area_end.left + TEXT_AT))
     );
     assert_eq!(
         context_menu_item_at(&m, screen, (selected_screen_row, area_end.left + 2)),

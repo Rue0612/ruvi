@@ -159,6 +159,21 @@ pub(crate) fn execute_single_action(
                     }
                 }
                 DispatchOutcome::Custom(cmd_id)
+                    if cmd_id.as_str() == lsp::hints::TOGGLE_COMMAND =>
+                {
+                    let message = if services.lsp.is_none() {
+                        "Language servers are turned off (lsp = false)"
+                    } else if editor.toggle_inlay_hints() {
+                        "Inlay hints on"
+                    } else {
+                        "Inlay hints off"
+                    };
+                    modal.set_status_message(Some(message.to_owned()));
+                    if let Some(lsp) = services.lsp.as_mut() {
+                        lsp.sync(editor, false);
+                    }
+                }
+                DispatchOutcome::Custom(cmd_id)
                     if cmd_id.as_str() == lsp::format::FORMAT_COMMAND =>
                 {
                     let message = match services.lsp.as_mut() {
@@ -279,7 +294,7 @@ pub(crate) fn execute_single_action(
         }
         Err(err) => {
             // ModalEngine records the error message on its status_message field.
-            tracing::debug!(error = %err, "action returned modal error");
+            log::debug!("action returned modal error: {err}");
         }
     }
     Ok(None)
@@ -438,7 +453,7 @@ pub(crate) fn flush_plugin_events(
             apply_host_requests(requests, editor, modal, config, grid, services);
         }
     }
-    tracing::warn!("plugin events kept cascading; dropping the rest");
+    log::warn!("plugin events kept cascading; dropping the rest");
     services.plugin_events.clear();
     had_events
 }

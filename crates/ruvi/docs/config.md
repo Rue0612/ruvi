@@ -9,7 +9,7 @@ Every option is in `:help options`. This page explains the ones that need more t
 - Extra servers and grammars: `~/.config/ruvi/servers.toml`, `~/.config/ruvi/grammars.toml`
 - Package lockfile: `~/.config/ruvi/packages.lock`
 - Data (undo history, recovery copies, session, trusted folders, packages): `~/.local/share/ruvi/`
-- Log (`ruvi.log`): `~/.local/state/ruvi/`
+- Log (`ruvi.log`, see `:help cli`): `~/.local/state/ruvi/`
 
 ## The shipped `config.toml`
 
@@ -39,7 +39,7 @@ A bad top-level key or table uses its default and the rest applies. So one mista
 
 ## Reloading `config.toml`
 
-Saving the file applies it. These wait for a restart, and the message names them: `leader`, `localleader`, `have_nerd_font`, `file_tree`, `external_terminal`, `lsp`, `[lsp_progress]`, `[servers]`, `[treesitter]`, `[plugin.<name>]` (except `sites`, which applies at once), `[plugin_host]` and `home`.
+Saving the file applies it. These wait for a restart, and the message names them: `leader`, `localleader`, `have_nerd_font`, `file_tree`, `external_terminal`, `lsp`, `[lsp_progress]`, `[servers]`, `[treesitter]`, `[packages]`, `[plugin.<name>]` (except `sites`, which applies at once), `[plugin_host]` and `home`.
 
 If the new file can't be used, Ruvi keeps the running config and says why.
 
@@ -170,10 +170,17 @@ Theme keys: `statusline_mode_fg`, `statusline_mode_bg`, `statusline_insert_bg`, 
 A panel shows the keys that can come next, after `<leader>`, `g`, `z`, `[`, `]`, `<C-w>`, `"` (registers), `'` / `` ` `` (marks), an operator such as `d`, and charwise `v`. While it is open, the keys don't time out.
 
 - `<BS>` — Go back one key
-- `<C-d>` / `<C-u>` — Scroll
+- `<C-d>` / `<C-u>`, or the mouse wheel over the panel — Next / previous screenful
 - `<Esc>` — Close
 
-Theme keys: `which_key_group_fg`, `which_key_desc_fg`, `which_key_separator_fg`.
+The title row shows the keys typed so far and, when the list doesn't fit, how much of it is shown (`1–12 of 24`).
+
+- `which_key_position = "bottom"` — A low band across the screen (default); `"corner"` is a box at the bottom right, above the status line
+- `which_key_rows = 0` — Rows of keys; `0` is 4 at the bottom and 12 in the corner
+
+The panel takes at most half of the screen's height, and moves to the top or gets shorter so it never covers the cursor.
+
+Theme keys: `which_key_group_fg` (groups), `which_key_desc_fg`, `which_key_separator_fg` (register and mark contents). The box, its keys and its title use the colors of every dialog (`:help theme`).
 
 ## Keymaps
 
@@ -267,9 +274,11 @@ Every dialog in Ruvi uses the same keys. Others are ignored while it is open:
 | `y` | Say yes: the answer that shows it |
 | `<Esc>`, `q`, `<C-c>` | Cancel |
 
-A question longer than the window shows which lines you see (`Lines 1-9 of 20`). The keys that move read on, and `k` on the first answer goes back up. The answers stay dimmed until you reach the last line; only cancelling works before. If the window is too small for the question, enlarge it to answer.
+A question longer than the window shows which lines you see (`Lines 1-10 of 20`). The keys that move read on, and `k` on the first answer goes back up. The answers stay dimmed until you reach the last line; only cancelling works before. If the window is too small for the question, enlarge it to answer.
 
-Theme keys: `float_fg`, `float_bg`, `float_border_fg`, `dialog_selected_bg`, `dialog_key_fg`, `more_msg_fg`, `plugin_muted_fg`.
+Theme keys: `float_fg`, `float_bg`, `float_border_fg`, `dialog_selected_bg`, `dialog_key_fg`, `more_msg_fg`, `gutter_fg`, `plugin_muted_fg`, `plugin_warn_fg`, `plugin_error_fg`.
+
+A question that asks for a permission is in the warning color, with `▲`. One that can't be undone is in the error color and says so. `Plugin <name>` beside the title says which plugin asks.
 
 ### Work progress
 
@@ -291,6 +300,10 @@ One result jumps there (`<C-o>` goes back). Several open the quickfix list. An a
 
 A change applies to all files or to none, as one undo step per file. Files that weren't open get a tab at the end of the bar, unsaved: `:wa` writes them. Ruvi refuses changes that create, rename or delete files, and edits a server sends later with `workspace/applyEdit`.
 
+### Inlay hints
+
+`<leader>uh` shows or hides, in this buffer, the types and parameter names the server infers, such as `let total`**`: u32`** `= add(`**`a:`** `1, 2)`. They aren't part of the file: the cursor skips them, and they are never saved or copied. To have them on from the start, set `inlay_hints = true`. They update when you leave Insert mode.
+
 ### Format
 
 `<leader>f` formats the whole buffer, as one undo step. `:w`, `:wq` and `:x` also format the active buffer first; if the server is slow or fails, the file is saved as it is. `:wa` and `:wqa` don't format the other buffers. Only language servers format. Options: `[format]`.
@@ -308,13 +321,15 @@ Only language servers give candidates for now: no buffer words, paths or snippet
 
 ### Diagnostics
 
-Each line shows a sign (`E`, `W`, `I`, `H`), an underline for errors and warnings, and `E: message` (`W:`, `I:`, `H:`) after the text. New ones wait until you leave Insert mode. The statusline counts them.
+Each line shows a `•` beside the code in the color of its worst diagnostic, an underline for errors and warnings, and the message after the text, in the same color. New ones wait until you leave Insert mode. The statusline counts them. Without colors (`NO_COLOR`) the letter `E`, `W`, `I` or `H` stands for the `•`, and messages start with `E:`, `W:`, `I:` or `H:`.
 
 - `]d` / `[d` — Next / previous, with a float
 - `<C-w>d` — All of this line in a float
 - `<leader>q` — All of the buffer in the location list
 
-Theme keys: `diagnostic_error_fg`, `diagnostic_warn_fg`, `diagnostic_info_fg`, `diagnostic_hint_fg`, `diagnostic_error_bg`, `diagnostic_warn_bg`, `diagnostic_info_bg`, `diagnostic_hint_bg`.
+The float is a small box at the cursor: a bar in the severity's color and the message, its first line in that color too. It closes when you move or type.
+
+Theme keys: `diagnostic_error_fg`, `diagnostic_warn_fg`, `diagnostic_info_fg`, `diagnostic_hint_fg`.
 
 ### Add a server
 

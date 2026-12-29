@@ -100,7 +100,7 @@ impl LanguageConfig {
         }
         match Query::new(&self.language, folds) {
             Ok(query) => self.folds = Some(query),
-            Err(err) => tracing::warn!("ignoring folds.scm for `{}`: {err}", self.name),
+            Err(err) => log::warn!("ignoring folds.scm for `{}`: {err}", self.name),
         }
         self
     }
@@ -317,7 +317,7 @@ impl GrammarRegistry {
                 .filter_map(|dir| match read_manifest(&dir) {
                     Ok(manifest) => Some(Package { dir, manifest }),
                     Err(err) => {
-                        tracing::warn!("skipping grammar package: {err}");
+                        log::warn!("skipping grammar package: {err}");
                         None
                     }
                 })
@@ -490,7 +490,7 @@ fn load_package(package: &Package) -> Result<LanguageConfig, GrammarError> {
                 highlights.push_str(&text);
             }
             Err(_) => {
-                tracing::warn!("grammar `{name}` inherits `{parent}`, which is not installed");
+                log::warn!("grammar `{name}` inherits `{parent}`, which is not installed");
             }
         }
     }

@@ -169,6 +169,8 @@ const TOPICS: &[HelpTopic] = &[
             "sandbox",
             "landlock",
             "plugin-env",
+            "plugin-config-file",
+            "plugin-field",
             "plugin-sites",
             "sites",
             "plugin-keys",

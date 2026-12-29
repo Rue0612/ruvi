@@ -9,6 +9,7 @@ pub use self::preview::{
     SubstitutePreview, SubstitutePreviewLine, compute_substitute_preview,
     compute_substitute_preview_at,
 };
+pub(crate) use preview::live_substitute;
 
 use regex::Regex;
 use ruvi_core::buffer::Buffer;

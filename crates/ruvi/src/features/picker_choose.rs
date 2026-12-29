@@ -9,8 +9,8 @@ use ruvi_core::overlays::{ContextMenu, MenuGroup, MenuInput, MenuItem, MenuOutco
 use ruvi_modal::keymap_spec::DefaultBinding;
 use ruvi_modal::{Action, KeyCode, KeyPress, KeyScope, KeySequence, KeymapRegistry};
 use ruvi_tui::ui::{
-    CellGrid, MouseButton, MouseEvent, MouseKind, UiTheme, context_menu_area, context_menu_item_at,
-    draw_context_menu,
+    CellGrid, KeyHint, MouseButton, MouseEvent, MouseKind, UiTheme, context_menu_area,
+    context_menu_item_at, draw_context_menu,
 };
 
 use super::Picker;
@@ -25,7 +25,11 @@ pub(crate) const CONTEXT: &str = "tab_list";
 /// The list's place in the keymap. The editor numbers its floats from the
 /// bottom, so this one is never taken.
 pub(crate) const FLOAT: FloatId = FloatId(u64::MAX);
-pub(super) const SEARCH_FOOTER: &str = "Enter go · Ctrl-n/p move · Esc back to choosing";
+pub(super) const SEARCH_KEYS: &[KeyHint] = &[
+    ("Enter", "go"),
+    ("Ctrl-n/p", "move"),
+    ("Esc", "back to choosing"),
+];
 
 const GO: &str = "tab_list.go";
 const CLOSE: &str = "tab_list.close";
