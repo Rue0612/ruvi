@@ -2,6 +2,7 @@
 //! folds, diff filler rows, the substitute preview and diagnostics.
 
 use ruvi_core::display_map::grapheme_display_width;
+use ruvi_core::file_lines::{line_count, text_end};
 use ruvi_core::visible_text::visible_grapheme;
 
 pub(super) use super::diagnostic_draw::diagnostic_fg;
@@ -126,7 +127,7 @@ pub(super) enum VisualBounds {
 
 impl VisualBounds {
     fn from_snapshot(sel: &VisualSelectionSnapshot, rope: &ropey::Rope, tabstop: usize) -> Self {
-        let len_chars = rope.len_chars();
+        let len_chars = text_end(rope).0;
         let a_char = sel.anchor.0.min(len_chars);
         let c_char = sel.cursor.0.min(len_chars);
         let (start_char, end_char) = if a_char <= c_char {
@@ -303,12 +304,12 @@ pub(super) fn render_pane(
         pane_height
     };
 
-    let line_count = pane.rope.len_lines().max(1);
-    let gutter = gutter_width(line_count, pane.options).min(pane_width.saturating_sub(1));
+    let lines = line_count(pane.rope);
+    let gutter = gutter_width(lines, pane.options).min(pane_width.saturating_sub(1));
     let text_cols = pane_width.saturating_sub(gutter).max(1);
     let text_start_col = col_start + gutter;
 
-    let (want_sign, _, want_fold) = gutter_parts(line_count, pane.options);
+    let (want_sign, _, want_fold) = gutter_parts(lines, pane.options);
     let sign_cols = want_sign.min(gutter);
     let fold_cols = want_fold.min(gutter - sign_cols);
     let num_cols: u16 = gutter.saturating_sub(fold_cols + sign_cols);
@@ -343,7 +344,7 @@ pub(super) fn render_pane(
     let mut pending_virtual: &[VirtualLine] = &[];
     let mut eof_virtual = pane
         .between
-        .virtual_before(BufferRow(pane.rope.len_lines()));
+        .virtual_before(BufferRow(line_count(pane.rope)));
     let row_cols = RowCols {
         start: col_start,
         text: text_start_col,
@@ -544,7 +545,7 @@ pub(super) fn render_pane(
                 bg,
                 theme,
             );
-        } else if entry.buffer_row.0 < pane.rope.len_lines() {
+        } else if entry.buffer_row.0 < line_count(pane.rope) {
             // Render text content
             if cached_line
                 .as_ref()
@@ -924,7 +925,7 @@ pub(super) fn render_pane(
             // Scope start / end lines: their text is underlined in the scope color.
             if entry.fold_end.is_none()
                 && !guide.underlines.is_empty()
-                && entry.buffer_row.0 < pane.rope.len_lines()
+                && entry.buffer_row.0 < line_count(pane.rope)
             {
                 let line = cached_line.as_ref().map_or("", |(_, s)| s.as_ref());
                 let seg_start = entry.byte_range.start.min(line.len());
@@ -983,7 +984,7 @@ pub(super) fn render_pane(
 
         if let Some(diag) = pane.diagnostics.and_then(|m| m.get(&entry.buffer_row))
             && entry.fold_end.is_none()
-            && entry.buffer_row.0 < pane.rope.len_lines()
+            && entry.buffer_row.0 < line_count(pane.rope)
         {
             let line = cached_line.as_ref().map_or("", |(_, s)| s.as_ref());
             let seg_dcol = row_seg_dcol.unwrap_or_else(|| {

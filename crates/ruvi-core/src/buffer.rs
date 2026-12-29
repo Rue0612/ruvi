@@ -13,6 +13,7 @@ use crate::coords::{
 use crate::disk_stamp::DiskStamp;
 use crate::display_map::InlaySpan;
 use crate::extmarks::{ExtmarkSnapshot, ExtmarkStore};
+use crate::file_lines::{line_count, text_end};
 use crate::inlay::Inlays;
 use crate::io::{IoError, identity_from_metadata};
 use crate::layout::ChangeList;
@@ -758,7 +759,7 @@ impl Buffer {
         self.version = self.version.next();
         self.change_history.reset(self.version);
         self.inlays.replace(Vec::new());
-        self.breakpoints.clamp(self.rope.len_lines());
+        self.breakpoints.clamp(self.len_lines());
     }
 
     /// The inlay hints at the current text.
@@ -879,16 +880,22 @@ impl Buffer {
         self.rope.len_chars()
     }
 
-    /// Returns the total number of lines in the buffer.
+    /// How many lines the file has: see [`crate::file_lines`].
     #[must_use]
     pub fn len_lines(&self) -> usize {
-        self.rope.len_lines()
+        line_count(&self.rope)
+    }
+
+    /// The end of the last line: see [`crate::file_lines::text_end`].
+    #[must_use]
+    pub fn text_end(&self) -> CharIdx {
+        text_end(&self.rope)
     }
 
     /// Returns a slice for `row`, or `None` if `row` is out of bounds.
     #[must_use]
     pub fn line(&self, row: BufferRow) -> Option<RopeSlice<'_>> {
-        if row.0 < self.rope.len_lines() {
+        if row.0 < self.len_lines() {
             Some(self.rope.line(row.0))
         } else {
             None

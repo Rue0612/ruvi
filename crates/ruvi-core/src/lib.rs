@@ -17,6 +17,7 @@ pub mod display_map;
 pub mod editor;
 mod editorconfig_glob;
 pub mod extmarks;
+pub mod file_lines;
 pub mod flow;
 pub mod foldtext;
 pub mod git_ignored;

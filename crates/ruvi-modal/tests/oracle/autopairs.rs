@@ -8,10 +8,7 @@
 use std::fs;
 use std::process::Command;
 
-use ruvi_core::editor::{BufferId, EditorState};
-use ruvi_modal::{KeySequence, ModalEngine, ScopeContext};
-
-use super::harness::{EditorOutcomeSnapshot, TempOracleDir};
+use super::harness::{EditorOutcomeSnapshot, TempOracleDir, run_ruvi_prepared};
 
 /// (name, filetype, text, keys, expected text, row, byte col); every case
 /// ends in Normal mode.
@@ -295,29 +292,16 @@ const CASES: &[(&str, &str, &str, &str, &str, usize, usize)] = &[
 ];
 
 fn run_ruvi(filetype: &str, text: &str, keys: &str, autopairs: bool) -> EditorOutcomeSnapshot {
-    let mut engine = ModalEngine::new();
-    engine.set_autopairs(autopairs);
-    let mut editor = EditorState::new();
-    editor.open_text(text, None);
-    let id = editor.active_buffer_id();
-    if let Some(buf) = editor.buffer_mut(id) {
-        buf.set_filetype(Some(filetype.into()));
-    }
-    let ctx = ScopeContext::new(BufferId(1));
     // Neovim reads a lone `<` literally; Ruvi's key notation wants `<lt>`.
     let keys = keys.replace("<!", "<lt>!").replace("<<", "<lt><");
-    for &kp in KeySequence::parse(&keys).expect("valid keys").as_slice() {
-        for action in engine.handle_key(kp, &ctx) {
-            let _ = engine.execute_action(action, &mut editor);
+    let (snap, _, _) = run_ruvi_prepared(text, &keys, |engine, editor| {
+        engine.set_autopairs(autopairs);
+        let id = editor.active_buffer_id();
+        if let Some(buf) = editor.buffer_mut(id) {
+            buf.set_filetype(Some(filetype.into()));
         }
-    }
-    let (row, byte_col) = editor.cursor_row_byte_col();
-    EditorOutcomeSnapshot {
-        text: editor.active_buffer().rope().to_string(),
-        row: row.0,
-        byte_col,
-        mode: engine.mode().label(),
-    }
+    });
+    snap
 }
 
 const NVIM_SCRIPT: &str = r"

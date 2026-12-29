@@ -24,6 +24,7 @@ use regex::Regex;
 use ruvi_core::buffer::Buffer;
 use ruvi_core::coords::{BufferRow, ByteIdx, CharIdx};
 use ruvi_core::editor::EditorState;
+use ruvi_core::file_lines::line_count;
 use ruvi_core::tx::{ChangeSet, Edit, Transaction, TxOrigin};
 
 use crate::actions::{
@@ -1049,7 +1050,7 @@ fn compute_post_edit_line_cursor(buf: &Buffer, edits: &[Edit], target_row: usize
         let tx = Transaction::new(cs, None, None, None, TxOrigin::User);
         let _ = tx.apply(&mut working);
     }
-    let clamped_row = target_row.min(working.len_lines().saturating_sub(1));
+    let clamped_row = target_row.min(line_count(&working).saturating_sub(1));
     let row_start_byte = working.line_to_byte(clamped_row);
     let slice = working.line(clamped_row);
     let mut len = slice.len_bytes();

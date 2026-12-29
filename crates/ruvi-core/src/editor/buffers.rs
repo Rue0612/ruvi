@@ -173,10 +173,14 @@ impl EditorState {
                 .any(|(&id, other)| id != bid && io::is_own_file(other, path))
     }
 
-    /// Commits a [`Transaction`] to the active buffer, updates the cursor, and syncs
-    /// the active window's [`DisplayMap`] and scroll offset.
-    pub fn commit_active(&mut self, tx: Transaction) -> Result<Vec<InputEdit>, TxError> {
+    /// Commits an edit that the user makes to the lines of the active buffer,
+    /// updates the cursor, and syncs the active window's [`DisplayMap`] and
+    /// scroll offset. The edit keeps the file's last line break
+    /// ([`crate::tx::ChangeSet::keeping_lines`]); [`Self::commit_buffer`] changes exactly
+    /// the bytes it is given.
+    pub fn commit_active(&mut self, mut tx: Transaction) -> Result<Vec<InputEdit>, TxError> {
         let bid = self.active_buffer_id();
+        tx.changes = tx.changes.keeping_lines(self.active_buffer().rope());
         self.commit_buffer(bid, tx)
     }
 
@@ -219,7 +223,7 @@ impl EditorState {
 
         let old_top = self.windows[&self.active_window].top_visual_row;
         let active_wid = self.active_window;
-        let max_char = self.buffers[&buffer_id].len_chars();
+        let max_char = self.buffers[&buffer_id].text_end().0;
         if let Some(win) = self.windows.get_mut(&active_wid)
             && win.buffer_id == buffer_id
             && let Some(c) = cursor_after
@@ -266,7 +270,7 @@ impl EditorState {
             buf.undo()?
         };
         if let Some(ref out) = outcome {
-            let max_char = self.buffers[&bid].len_chars();
+            let max_char = self.buffers[&bid].text_end().0;
             if let Some(c) = out.cursor
                 && let Some(win) = self.windows.get_mut(&self.active_window)
             {
@@ -295,7 +299,7 @@ impl EditorState {
             buf.redo()?
         };
         if let Some(ref out) = outcome {
-            let max_char = self.buffers[&bid].len_chars();
+            let max_char = self.buffers[&bid].text_end().0;
             if let Some(c) = out.cursor
                 && let Some(win) = self.windows.get_mut(&self.active_window)
             {
@@ -358,7 +362,7 @@ impl EditorState {
         let buf = &self.buffers[&buffer_id];
         self.unsaved.unseen.remove(&buffer_id);
         if win.buffer_id == buffer_id {
-            win.cursor = CharIdx(win.cursor.0.min(buf.len_chars()));
+            win.cursor = CharIdx(win.cursor.0.min(buf.text_end().0));
         } else {
             if self.buffers.contains_key(&win.buffer_id) {
                 win.alternate_buffer = Some(win.buffer_id);
@@ -379,7 +383,7 @@ impl EditorState {
         let Some(buf) = self.buffers.get(&buffer_id) else {
             return;
         };
-        let max_char = buf.len_chars();
+        let max_char = buf.text_end().0;
         let line_count = buf.len_lines();
         for win in self.windows.values_mut() {
             if win.buffer_id == buffer_id {

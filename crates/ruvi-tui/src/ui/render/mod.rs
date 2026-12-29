@@ -44,6 +44,7 @@ use ruvi_core::editor::{
     RenderSnapshot, TabClose, TabSnapshot, VirtualLine, VisualSelectionKind,
     VisualSelectionSnapshot, WindowOptions, tabline_visible,
 };
+use ruvi_core::file_lines::line_count;
 use ruvi_core::git_signs::GitCell;
 use ruvi_core::highlight::{HighlightGroup, RowHighlights};
 use ruvi_core::indent_guides::{GuideColor, GuideRow};
@@ -152,9 +153,8 @@ pub fn render_snapshot_with_panel(
 
     let show_tabline = tabline_visible(snapshot.showtabline, snapshot.tabs.len(), term_rows);
     if !show_tabline && snapshot.windows.len() <= 1 && !snapshot.side_panel {
-        let line_count = snapshot.rope.len_lines().max(1);
-        let (_, text_rows) =
-            viewport_text_size(term_cols, term_rows, line_count, &snapshot.options);
+        let lines = line_count(&snapshot.rope);
+        let (_, text_rows) = viewport_text_size(term_cols, term_rows, lines, &snapshot.options);
         let pane_height = if term_rows >= 3 {
             text_rows.saturating_add(1)
         } else {

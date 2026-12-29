@@ -1,6 +1,7 @@
 //! Building one [`DiagnosticRow`] per line from the diagnostics that touch it.
 
 use super::*;
+use crate::file_lines;
 
 pub(super) fn accumulate_diagnostic_row(
     d: &Diagnostic,
@@ -10,7 +11,10 @@ pub(super) fn accumulate_diagnostic_row(
     out: &mut BTreeMap<usize, DiagnosticRow>,
 ) {
     let len_bytes = rope.len_bytes();
-    let start_row = rope.byte_to_line(d.range.start.min(len_bytes));
+    // A problem after the last line break shows on the last line.
+    let start_row = rope
+        .byte_to_line(d.range.start.min(len_bytes))
+        .min(line_count - 1);
     let end_row = rope.byte_to_line(d.range.end.min(len_bytes));
     if start_row < line_count && rows.contains(&start_row) {
         let row = out.entry(start_row).or_default();
@@ -60,7 +64,7 @@ pub(super) fn viewport_byte_bounds(
     rope: &ropey::Rope,
     rows: Range<usize>,
 ) -> Option<(Range<usize>, usize, Option<usize>)> {
-    let line_count = rope.len_lines();
+    let line_count = file_lines::line_count(rope);
     let vis_start = rows.start;
     let vis_end = rows.end.min(line_count);
     if vis_start >= vis_end {
@@ -82,7 +86,7 @@ pub fn rows(
     let Some((vis_rows, view_start_byte, next_line_byte)) = viewport_byte_bounds(rope, rows) else {
         return BTreeMap::new();
     };
-    let line_count = rope.len_lines();
+    let line_count = file_lines::line_count(rope);
     let mut out: BTreeMap<usize, DiagnosticRow> = BTreeMap::new();
     for d in diagnostics {
         if d.range.end < view_start_byte || next_line_byte.is_some_and(|end| d.range.start >= end) {
@@ -146,7 +150,7 @@ impl DiagnosticStore {
         }
 
         let mut out: BTreeMap<usize, DiagnosticRow> = BTreeMap::new();
-        let line_count = rope.len_lines();
+        let line_count = file_lines::line_count(rope);
         match slices.as_slice() {
             [] => return out,
             [only] => {

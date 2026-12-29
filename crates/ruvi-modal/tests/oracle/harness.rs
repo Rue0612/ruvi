@@ -59,6 +59,24 @@ pub fn run_ruvi(
     run_ruvi_with_folds(initial_text, &[], keys)
 }
 
+/// The two files whose lines are `lines` (joined by `\n`, as Neovim's buffer
+/// holds them): one that ends with a line break, and one that does not. A last
+/// empty line only exists in a file that ends with a break.
+fn files_with_lines(lines: &str) -> Vec<String> {
+    let with_break = format!("{lines}\n");
+    if lines.ends_with('\n') {
+        vec![with_break]
+    } else {
+        vec![lines.to_owned(), with_break]
+    }
+}
+
+/// The lines of `editor`'s active buffer, joined by `\n` as Neovim's are.
+fn lines_of(editor: &EditorState) -> String {
+    let buf = editor.active_buffer();
+    buf.rope().slice(..buf.text_end().0).to_string()
+}
+
 /// Like [`run_ruvi`], with closed folds `(start_row, end_row)` (0-based) made first.
 pub fn run_ruvi_with_folds(
     initial_text: &str,
@@ -69,31 +87,57 @@ pub fn run_ruvi_with_folds(
     Result<DispatchOutcome, ModalError>,
     bool,
 ) {
-    let mut engine = ModalEngine::new();
-    let mut editor = EditorState::new();
-    editor.open_text(initial_text, None);
-    for &(start, end) in folds {
-        editor.close_fold_range(start, end);
-    }
-    let ctx = ScopeContext::new(BufferId(1));
-
-    let seq = KeySequence::parse(keys).expect("valid Vim key notation");
-    let mut last_outcome = Ok(DispatchOutcome::Continue);
-    for &kp in seq.as_slice() {
-        let actions = engine.handle_key(kp, &ctx);
-        for action in actions {
-            last_outcome = engine.execute_action(action, &mut editor);
+    run_ruvi_prepared(initial_text, keys, |_, editor| {
+        for &(start, end) in folds {
+            editor.close_fold_range(start, end);
         }
-    }
+    })
+}
 
-    let (buf_row, byte_col) = editor.cursor_row_byte_col();
-    let snap = EditorOutcomeSnapshot {
-        text: editor.active_buffer().rope().to_string(),
-        row: buf_row.0,
-        byte_col,
-        mode: engine.mode().label(),
-    };
-    (snap, last_outcome, editor.any_dirty())
+/// Like [`run_ruvi`], after `prepare`. Runs on every file that has these
+/// lines ([`files_with_lines`]); all must end the same.
+pub fn run_ruvi_prepared(
+    initial_text: &str,
+    keys: &str,
+    prepare: impl Fn(&mut ModalEngine, &mut EditorState),
+) -> (
+    EditorOutcomeSnapshot,
+    Result<DispatchOutcome, ModalError>,
+    bool,
+) {
+    let mut results = files_with_lines(initial_text).into_iter().map(|file| {
+        let mut engine = ModalEngine::new();
+        let mut editor = EditorState::new();
+        editor.open_text(&file, None);
+        prepare(&mut engine, &mut editor);
+        let ctx = ScopeContext::new(BufferId(1));
+
+        let seq = KeySequence::parse(keys).expect("valid Vim key notation");
+        let mut last_outcome = Ok(DispatchOutcome::Continue);
+        for &kp in seq.as_slice() {
+            let actions = engine.handle_key(kp, &ctx);
+            for action in actions {
+                last_outcome = engine.execute_action(action, &mut editor);
+            }
+        }
+
+        let (buf_row, byte_col) = editor.cursor_row_byte_col();
+        let snap = EditorOutcomeSnapshot {
+            text: lines_of(&editor),
+            row: buf_row.0,
+            byte_col,
+            mode: engine.mode().label(),
+        };
+        (snap, last_outcome, editor.any_dirty())
+    });
+    let first = results.next().expect("a file");
+    for (snap, _, _) in results {
+        assert_eq!(
+            first.0, snap,
+            "{keys:?} on {initial_text:?}: without a last line break (left) and with one"
+        );
+    }
+    first
 }
 
 /// Runs headless Neovim (`nvim --headless --clean -u NONE -i NONE -n`) completely

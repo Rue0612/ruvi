@@ -26,7 +26,7 @@ mod tabline;
 pub use block::{Block, KeyHint, draw_block, put_keys, select_block_row};
 pub use context_menu::{MenuArea, context_menu_area, context_menu_item_at, draw_context_menu};
 pub use dialog::{dialog_hit_test, dialog_window, render_dialog};
-pub use file_text::{FileText, draw_file_text, draw_no_file_text, file_text_lines, fill_file_text};
+pub use file_text::{FileText, draw_file_text, draw_no_file_text, fill_file_text};
 pub use frontend::{
     Frontend, InputEvent, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent,
     MouseKind, UiError,
