@@ -600,7 +600,7 @@ impl ModalEngine {
                 self.history_cursor = None;
                 self.history_draft.clear();
                 self.status_message.clear();
-                editor.set_substitute_preview(None);
+                self.end_substitute_preview(editor);
                 self.open_completion(editor);
                 Ok(DispatchOutcome::Continue)
             }

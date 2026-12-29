@@ -4,7 +4,7 @@ use std::collections::{BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
 
-use ruvi_core::overlays::{DialogChoice, DialogSnapshot};
+use ruvi_core::overlays::{DialogChoice, DialogKind, DialogSnapshot};
 use ruvi_protocols::lsp::WorkspaceTrust;
 
 use crate::config::TrustedRoots;
@@ -41,6 +41,7 @@ impl TrustPrompt {
             ],
             NOT_NOW_CHOICE,
         )
+        .of_kind(DialogKind::Caution)
     }
 }
 

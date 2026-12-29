@@ -1,69 +1,15 @@
 //! [`Connection`] against a scripted adapter on in-memory pipes.
 
-use std::time::Duration;
-
 use serde_json::{Value, json};
-use tokio::io::{DuplexStream, ReadHalf, WriteHalf};
 
 use super::connection::{Connection, EventReceiver, RequestError};
-use crate::codec::{FrameReader, FrameWriter};
+use super::test_adapter::{Adapter, PATIENCE, failure, pipes, success};
 use crate::lsp::mailbox::DROPPABLE_CAP;
 
-const PIPE_BYTES: usize = 64;
-const PATIENCE: Duration = Duration::from_secs(5);
-
-/// The adapter's end of the stream.
-struct Adapter {
-    reader: FrameReader<ReadHalf<DuplexStream>>,
-    writer: FrameWriter<WriteHalf<DuplexStream>>,
-}
-
-impl Adapter {
-    async fn receive(&mut self) -> Value {
-        let frame = tokio::time::timeout(PATIENCE, self.reader.read_frame())
-            .await
-            .expect("the client sent nothing")
-            .unwrap()
-            .expect("the client closed the stream");
-        serde_json::from_slice(&frame).unwrap()
-    }
-
-    async fn send(&mut self, message: Value) {
-        self.send_bytes(&serde_json::to_vec(&message).unwrap())
-            .await;
-    }
-
-    async fn send_bytes(&mut self, frame: &[u8]) {
-        self.writer.write_frame(frame).await.unwrap();
-    }
-
-    async fn event(&mut self, name: &str, body: Value) {
-        self.send(json!({"seq": 0, "type": "event", "event": name, "body": body}))
-            .await;
-    }
-}
-
 fn connect() -> (Connection, EventReceiver, Adapter) {
-    let (ours, theirs) = tokio::io::duplex(PIPE_BYTES);
-    let (reader, writer) = tokio::io::split(ours);
+    let (reader, writer, adapter) = pipes();
     let (connection, events) = Connection::start(reader, writer);
-    let (reader, writer) = tokio::io::split(theirs);
-    let adapter = Adapter {
-        reader: FrameReader::new(reader),
-        writer: FrameWriter::new(writer),
-    };
     (connection, events, adapter)
-}
-
-fn success(request_seq: i64, body: &Value) -> Value {
-    json!({"seq": 0, "type": "response", "request_seq": request_seq, "success": true, "body": body})
-}
-
-fn failure(request_seq: i64, message: &str) -> Value {
-    json!({
-        "seq": 0, "type": "response", "request_seq": request_seq,
-        "success": false, "message": message
-    })
 }
 
 #[tokio::test]
