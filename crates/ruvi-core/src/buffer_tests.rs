@@ -377,3 +377,11 @@ mod history_props {
         }
     }
 }
+
+#[test]
+fn a_relative_path_is_kept_whole() {
+    let mut buffer = Buffer::from_text("a");
+    buffer.set_path(Some(PathBuf::from("src/a.rs")));
+    let whole = std::env::current_dir().unwrap().join("src/a.rs");
+    assert_eq!(buffer.path(), Some(&whole));
+}
