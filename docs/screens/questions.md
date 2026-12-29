@@ -16,7 +16,7 @@ A gray bar, the title, the question, one answer per row and the keys. The code b
 
 ### Asked by a plugin
 
-Ruvi writes the plugin's name at the right end of the title's row, so a plugin can't pose as Ruvi. The title is cut or wrapped before the name is.
+Ruvi writes the plugin's name at the right end of the title's row, so a plugin can't pose as Ruvi. The title is cut or wrapped before the name is. A plugin says with `kind` when its question asks for a permission or can't be undone, and it then looks like the next two.
 
 ![A plugin's question](https://raw.githubusercontent.com/Rue0612/ruvi-media/d6eff46b332aa2c8f333fc460d0b748686f5f023/ruvi/one-look/plugin.png)
 
@@ -94,4 +94,3 @@ Any front end keeps the kinds with a sign besides the color, the plugin's name w
 ## Not built yet
 
 - The other screens still have their old boxes.
-- A plugin can't say that its question asks for a permission or can't be undone.

@@ -326,9 +326,32 @@ pub struct HomeCommand {
     pub desc: String,
 }
 
+/// What answering a [`UiConfirmParams`] question risks. It only changes how
+/// the question looks.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ConfirmKind {
+    /// An ordinary question.
+    #[default]
+    Plain,
+    /// An answer gives a permission or needs care: in the warning color.
+    Caution,
+    /// An answer destroys something for good: in the error color, and the
+    /// question says that it can't be undone.
+    Danger,
+}
+
+impl ConfirmKind {
+    /// Whether this is an ordinary question, which the message leaves out.
+    #[must_use]
+    pub fn is_plain(&self) -> bool {
+        *self == Self::Plain
+    }
+}
+
 /// `ui/confirm` parameters (Plugin → Ruvi): ask the user a choice question
 /// through Ruvi's standard choice dialog.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UiConfirmParams {
     /// Short dialog title (Ruvi writes `Plugin <name>` beside it).
@@ -337,6 +360,9 @@ pub struct UiConfirmParams {
     pub message: String,
     /// Ordered answers (1..=9).
     pub choices: Vec<ConfirmChoice>,
+    /// What the question risks.
+    #[serde(default, skip_serializing_if = "ConfirmKind::is_plain")]
+    pub kind: ConfirmKind,
     /// Choice id returned if the user cancels; `None` returns `null`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cancel_id: Option<String>,
