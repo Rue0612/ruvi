@@ -287,8 +287,7 @@ fn a_click_on_an_answer_picks_it() {
             .chats
             .click_answer(&mut rig.editor, (area.col + col, row), rig.now)
     };
-    assert!(!click(50), "beside the answer");
-    assert!(click(4));
+    assert!(click(50), "the whole row is the answer");
     assert_eq!(choice(&answered), "allow");
 }
 

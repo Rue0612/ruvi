@@ -33,4 +33,4 @@ Patterns use Rust's `regex` syntax. `^` and `$` match at every line.
 
 ## Live Preview (`inccommand=split`)
 
-While you type `:%s/foo/bar`, a split at the bottom shows each changed line and the count, and the file highlights the text that would be replaced. `<Esc>` brings the last search highlight back. `:set inccommand=nosplit` turns the preview off.
+While you type `:%s/foo/bar`, a split at the bottom shows each changed line and the count, and the file highlights the text that would be replaced. In a large file only the start of the range is read, so that typing stays quick: the counts then end in `+` (at least that many). `<Esc>` brings the last search highlight back. `:set inccommand=nosplit` turns the preview off.

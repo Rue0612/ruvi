@@ -17,6 +17,7 @@ use ruvi_core::packages::plugins::{self, PluginSpec};
 use ruvi_modal::KeymapRegistry;
 
 use crate::external_plugins::sites::{PluginTables, same_sites, without_sites};
+use crate::features::picker::{self, Picker};
 use crate::*;
 
 /// Shown after a reload that changed something and had no problem to report.
@@ -231,7 +232,7 @@ fn activate_newly_allowed(
             config,
             packages::WhenBusy::Wait,
             services.event_tx.clone(),
-            app::services::sync_events(),
+            app::package_events::sync_events(),
         );
     }
 }
@@ -316,6 +317,13 @@ fn apply_changes(
     );
     if let Some(ext) = services.externals.as_mut() {
         ext.apply_config(new);
+    }
+    if old.picker_layout != new.picker_layout {
+        // One that isn't loaded yet would start with the layout of the start.
+        services.plugins.load(picker::PLUGIN_NAME);
+        if let Some(picker) = services.plugins.get_mut::<Picker>() {
+            picker.set_layout(new.picker_layout);
+        }
     }
     editor.apply_options_to_all_windows(old.tabstop, &new.to_window_options());
     if old.clipboard != new.clipboard {

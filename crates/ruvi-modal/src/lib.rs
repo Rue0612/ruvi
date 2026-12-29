@@ -274,8 +274,8 @@ pub struct ModalEngine {
     history_cursor: Option<usize>,
     history_draft: String,
     inccommand: IncCommandMode,
-    /// The search highlight is showing what a `:s` being typed would replace.
-    substitute_marked: bool,
+    /// The rows highlighted with what a `:s` being typed would replace.
+    substitute_marked: Option<Vec<std::ops::Range<usize>>>,
     confirm_on_ex: bool,
     overwrite: overwrite::Overwrite,
     autoread: bool,
@@ -364,7 +364,7 @@ impl ModalEngine {
             history_cursor: None,
             history_draft: String::new(),
             inccommand: IncCommandMode::Split,
-            substitute_marked: false,
+            substitute_marked: None,
             confirm_on_ex: false,
             overwrite: overwrite::Overwrite::default(),
             autoread: true,

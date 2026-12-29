@@ -57,6 +57,7 @@ fn picker_keeps_scrolloff_rows_below_the_selection() {
     host.register(picker::plugin_spec(
         dir.path().to_path_buf(),
         false,
+        crate::config::PickerLayout::default(),
         picker::Hooks::default(),
     ));
     let open = CommandId::new(picker::FILES_COMMAND);
