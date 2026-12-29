@@ -6,6 +6,7 @@ A page doesn't repeat what [`docs/decisions/`](../decisions/README.md) and `:hel
 
 | Screen | Page |
 | --- | --- |
+| Questions, and the box every screen uses | [questions.md](questions.md) |
 | Review of an agent's work | [review.md](review.md) |
 | File tree | [file-tree.md](file-tree.md) |
 
