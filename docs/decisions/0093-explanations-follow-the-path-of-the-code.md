@@ -7,7 +7,7 @@ Accepted, 2026-12-29
 - **A path starts where something happens,** such as a key or an option, and ends where the user sees the result. After the paths come code that moved, other subjects, tests and help.
 - **A path splits and joins.** Each step is on the map once. The first `next` of a step is the main way, below it. Another one goes one level to the right, or says to which step it goes. Where a second path arrives, the step says so.
 - **Its author is a stranger, so an explanation is only text.** It opens nothing, runs nothing and answers nothing. Invisible characters show as their codes, and what is too long is cut.
-- **What the author says and what Ruvi found never mix.** Each has a line that says whose it is.
+- **What the author says and what Ruvi found never mix.** Each has a line that says whose it is. Without room for both, the author's words are cut.
 - **Ruvi checks, with no AI:**
   - each place is one that the pull request changes;
   - the name of each link is a whole word in the code of both steps, or the link is dashed and says `not found in the code`;

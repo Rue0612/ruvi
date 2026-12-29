@@ -324,7 +324,7 @@ Whoever opens a pull request, usually an agent, can explain it for the map with 
 - `moved`, `tests` — Steps that only move code, and tests and help
 - `other` — `[{ "title", "steps" }]`, for changes with no path, such as a rename
 
-A title has 26 characters at most, a text 600, the words of a link 24 and its name 80. There are at most 64 steps, 256 places in the code, 8 links from a step and 16 paths and groups. Ruvi shows it only as text, and never does what it says.
+A title has 26 characters at most, a text 400, the words of a link 24 and its name 80. There are at most 64 steps, 256 places in the code, 8 links from a step and 16 paths and groups. Ruvi shows it only as text, and never does what it says.
 
 ### Code in the map tab (`map-code`)
 

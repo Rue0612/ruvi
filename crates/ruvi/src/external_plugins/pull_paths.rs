@@ -14,6 +14,7 @@ use ruvi_core::visible_text::visible_text;
 
 use super::pull_joints::in_room;
 use super::pull_nodes::{LOOKS_GOOD, NEEDS_CHANGE, RISKS, change_tag, end_of, span};
+use super::pull_note::{From, in_body};
 use super::pull_read::{FileFacts, PullReading};
 use super::pull_steps::{Explained, Link, Part, PathOfSteps, Step};
 
@@ -237,7 +238,8 @@ impl Map<'_> {
         let part = &step.parts[part_at];
         let mut lines = Vec::new();
         if step.parts.len() > 1 {
-            lines.push(format!("{} of {} places", part_at + 1, step.parts.len()));
+            let places = format!("{} of {} places", part_at + 1, step.parts.len());
+            lines.push((From::Ruvi, places));
         }
         let into = steps.iter().flat_map(|from| {
             let links = from.next.iter().filter(|link| link.to == at);
@@ -252,20 +254,23 @@ impl Map<'_> {
             } else {
                 format!(": {way}")
             };
-            format!("{mark} {}{way}{}", name(other), when.unwrap_or_default())
+            let when = when.unwrap_or_default();
+            (From::Links, format!("{mark} {}{way}{when}", name(other)))
         };
         let shown = into.iter().take(SHOWN_LINKS);
         lines.extend(shown.map(|(from, link)| line("◂ from", from, link)));
-        lines.push(format!("{THEY_SAY} {}", said(&step.text)));
+        let says = format!("{THEY_SAY} {}", said(&step.text));
+        lines.push((From::Author, says));
         let onward = step.next.iter().take(SHOWN_LINKS);
         lines.extend(onward.map(|link| line("▸ then", &steps[link.to], link)));
         let links = into.iter().map(|(_, link)| *link).chain(&step.next);
         let checked = self.checked(part, &links.collect::<Vec<_>>());
         if !checked.is_empty() {
-            lines.push(String::new());
-            lines.push(format!("{CHECKED} {}", checked.join(" ")));
+            lines.push((From::Ruvi, String::new()));
+            let checked = format!("{CHECKED} {}", checked.join(" "));
+            lines.push((From::Ruvi, checked));
         }
-        lines.join("\n")
+        in_body(&lines)
     }
 
     /// What Ruvi found about a part and the links of its step.
@@ -277,12 +282,17 @@ impl Map<'_> {
         let mut checked: Vec<String> = runs.into_iter().chain(facts.notes.clone()).collect();
         let missing = links.iter().filter(|link| !link.is_found);
         let missing: BTreeSet<&str> = missing.map(|link| link.name.as_str()).collect();
-        for name in &missing {
-            checked.push(if name.is_empty() {
-                "A link has no name to look up.".to_owned()
-            } else {
-                format!("`{}` is not in the code of both steps.", visible_text(name))
-            });
+        let mut names = missing.iter().filter(|name| !name.is_empty());
+        if let Some(name) = names.next() {
+            let more = match names.count() {
+                0 => " is".to_owned(),
+                more => format!(" and {} are", counted(more, "other name")),
+            };
+            let name = visible_text(name);
+            checked.push(format!("`{name}`{more} not in the code of both steps."));
+        }
+        if missing.contains("") {
+            checked.push("A link has no name to look up.".to_owned());
         }
         if missing.is_empty() && !links.is_empty() {
             checked.push("Each name is in the code of both steps.".to_owned());
@@ -308,7 +318,7 @@ impl Map<'_> {
             FlowNodeState {
                 id: left_id(left.file),
                 title: end_of(&facts.path, NOTE_COLS),
-                body: body.join(" "),
+                body: in_body(&[(From::Ruvi, body.join(" "))]),
                 kind: kind(facts.runs.is_some()),
                 target: self.target(left.file, None),
                 actions: Vec::new(),
@@ -430,7 +440,7 @@ pub(super) fn found_in_all(explained: &Explained, reading: &PullReading) -> Vec<
     let (known, all) = explained.found_links();
     if all > 0 {
         found.push(format!(
-            "{known} of {} between steps have their name in the code at both ends.",
+            "{known} of {} between steps found in the code.",
             counted(all, "link")
         ));
     }

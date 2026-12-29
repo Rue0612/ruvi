@@ -60,6 +60,7 @@ mod pull_joints;
 pub(crate) mod pull_list;
 pub(crate) mod pull_list_actions;
 mod pull_nodes;
+mod pull_note;
 mod pull_paths;
 pub(crate) mod pull_read;
 mod pull_steps;

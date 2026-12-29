@@ -25,7 +25,7 @@ const MAX_LINKS: usize = 8;
 const MAX_PATHS: usize = 16;
 /// Characters of a title, which stays on one line of the map.
 const TITLE_CHARS: usize = 26;
-const TEXT_CHARS: usize = 600;
+const TEXT_CHARS: usize = 400;
 /// Characters of the word between two steps, and of a condition.
 const WORD_CHARS: usize = 24;
 /// The longest name that is looked up in the code.

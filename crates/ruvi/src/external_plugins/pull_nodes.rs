@@ -13,6 +13,7 @@ use ruvi_core::pull_request::CodeChange;
 use ruvi_core::review::{HunkDecision, ReviewFile, ReviewSession};
 use ruvi_core::visible_text::visible_text;
 
+use super::pull_note::{From, in_body};
 use super::pull_paths::{CHECKED, THEY_SAY, found_in_all};
 use super::pull_read::PullReading;
 
@@ -238,27 +239,26 @@ fn what_changes(file: &ReviewFile, change: CodeChange) -> String {
 }
 
 /// What the author says about all of it and what Ruvi found, always apart.
-fn about(reading: &PullReading) -> Vec<String> {
+fn about(reading: &PullReading) -> Vec<(From, String)> {
     let mut lines = Vec::new();
-    if let Some(introduction) = &reading.introduction {
-        lines.extend([
-            String::new(),
-            THEY_SAY.to_owned(),
-            introduction.clone(),
-            String::new(),
-        ]);
-    }
+    let mut found = |line: &str| lines.push((From::Ruvi, line.to_owned()));
     match (&reading.explained, &reading.unreadable) {
         (Some(explained), _) => {
-            lines.push(CHECKED.to_owned());
-            lines.extend(found_in_all(explained, reading));
-            lines.push(String::new());
+            found(CHECKED);
+            for line in found_in_all(explained, reading) {
+                found(&line);
+            }
+            found("");
         }
-        (None, Some(why)) => lines.push(format!(
+        (None, Some(why)) => found(&format!(
             "Its explanations can't be read: {why}. Grouped by folder."
         )),
-        (None, None) if reading.text.is_none() => lines.push(NO_TEXT.to_owned()),
-        (None, None) => lines.push(NO_EXPLANATIONS.to_owned()),
+        (None, None) if reading.text.is_none() => found(NO_TEXT),
+        (None, None) => found(NO_EXPLANATIONS),
+    }
+    if let Some(introduction) = &reading.introduction {
+        let says = format!("\n{THEY_SAY}\n{introduction}\n");
+        lines.insert(0, (From::Author, says));
     }
     lines
 }
@@ -292,9 +292,12 @@ pub(super) fn map_of(session: &ReviewSession, reading: &PullReading) -> FlowOpen
     let whole = start_of(&reading.subject, MAX_FLOW_TITLE_CHARS);
     // All of it, when the title had no room.
     let rest = (whole != subject).then_some(&*whole);
-    let rest = rest.into_iter().map(str::to_owned);
+    let rest = rest.map(|rest| (From::Author, rest.to_owned()));
+    let into = into.map(|into| (From::Ruvi, into));
+    let ours = base.into_iter().chain([ONLY_READING]);
+    let ours = ours.map(|line| (From::Ruvi, line.to_owned()));
     let body = into.into_iter().chain(rest).chain(about(reading));
-    let body = body.chain(base.into_iter().chain([ONLY_READING]).map(str::to_owned));
+    let body: Vec<_> = body.chain(ours).collect();
     let title = start_of(&reading.subject, SUBJECT_CHARS);
     let title = format!("GitHub #{}: {title}", reading.number);
     let filter = |id: &str, label: &str, style| FlowFilterState {
@@ -307,7 +310,7 @@ pub(super) fn map_of(session: &ReviewSession, reading: &PullReading) -> FlowOpen
         nodes: vec![FlowNodeState {
             id: ROOT.to_owned(),
             title: subject.clone(),
-            body: body.collect::<Vec<_>>().join("\n"),
+            body: in_body(&body),
             kind: FlowNodeKind::Explain,
             target: FlowTarget::Review {
                 review: session.id,

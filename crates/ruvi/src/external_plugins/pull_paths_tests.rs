@@ -356,3 +356,34 @@ fn a_line_is_cut_at_its_end() {
     assert_eq!(inside("You press"), "you press");
     assert_eq!(inside("LSP answers"), "LSP answers");
 }
+
+/// The most of everything still fits in what a node can hold, and what Ruvi
+/// found is still there.
+#[test]
+fn the_longest_explanation_opens() {
+    let mut code = code();
+    let mut long = explanation();
+    let word = "w".repeat(200);
+    for step in long["steps"].as_array_mut().unwrap() {
+        (step["title"], step["text"]) = (json!(word), json!("t".repeat(5_000)));
+        let to = |at: usize| json!({"to": "draw", "how": word, "name": format!("{at}{}", "n".repeat(70)), "if": word});
+        step["next"] = (0..8).map(to).collect();
+    }
+    for path in long["paths"].as_array_mut().unwrap() {
+        path["start"] = json!(word);
+    }
+    let text = format!("{}\n\n{}", "Long. ".repeat(500), body(&long));
+    code.text = Some(PullRequestText::new(&"Title ".repeat(100), &text));
+    code.base = "b".repeat(100);
+    code.is_usual_base = false;
+    let rig = Explaining::new(&code);
+    let root = &rig.root().body;
+    assert!(
+        root.contains("Checked by Ruvi:\n1 file runs by itself."),
+        "{root}"
+    );
+    assert!(root.ends_with("changes your files or merges."), "{root}");
+    let nodes = &rig.ui.flows.sessions()[0].nodes[1..];
+    let checked = nodes.iter().filter(|node| node.body.contains(CHECKED));
+    assert!(checked.count() >= 6);
+}
