@@ -1,6 +1,41 @@
 # Debugging
 
-Ruvi can't run a program under the debugger yet. For now you can mark where it should stop.
+Ruvi runs a Rust program or its tests under `codelldb`. Install it once with `ruvi --install-debugger codelldb`.
+
+## Run a program (`run`)
+
+- `<F5>` — Start, or go on when the program is stopped (`debug.continue`)
+- `<F2>` — Run this line and stop at the next one (`debug.step_over`)
+- `<F1>` — Go into the function that this line calls (`debug.step_into`)
+- `<F3>` — Finish this function and stop in the one that called it (`debug.step_out`)
+- `<leader>dp` — Pause a program that is running (`debug.pause`)
+- `<leader>dq` — End the program (`debug.stop`)
+- `<leader>dn` — Choose another program or test (`debug.choose`)
+
+The first `<F5>` asks what to run: the programs, tests and examples of the Cargo project of the open file. The next ones run the same again. Cargo builds it first, from the saved files: the output says when a file has changes that are not saved.
+
+Debugging runs the project's code, `build.rs` included, so it works only in a folder you trust (`:trust`). It never works in the folders where plugins and agents write.
+
+While the program is stopped, `▶` marks the line that runs next, and the values of the variables show at the end of the lines above it.
+
+## Panel (`debug-panel`)
+
+- `<F7>` — Show or hide the panel and the output (`debug.toggle_panel`)
+- `<leader>df` — Go to the panel (`debug.focus_panel`)
+
+In the panel, `j` and `k` move, `<CR>` opens what is selected and `<Esc>` goes back to the code. `l` and `h` open and close a variable. A click and the wheel work too.
+
+- **Variables** — Those of the selected call. `▸` has parts inside
+- **Stack** — The calls, the innermost first. `<CR>` on one shows its line and its variables
+- **Breakpoints** — `<CR>` on one goes to its line
+
+The output, under the code, shows what Cargo, the program and the debugger print. The wheel scrolls it.
+
+## Evaluate an expression (`evaluate`)
+
+- `<leader>de` — Run an expression in the stopped program (`debug.evaluate`)
+
+An expression can call the program's functions and run any code as you. Ruvi shows its whole text and asks each time before it runs. The answer goes to the output.
 
 ## Breakpoints (`breakpoints`)
 
@@ -25,4 +60,6 @@ A condition and a message run as code inside the debugger, each time the line is
 
 Breakpoints stay while Ruvi is open, also those of files you close. They are not saved to disk.
 
-Theme keys: `debug_breakpoint_fg`, `debug_condition_fg`, `debug_log_fg`.
+## Colors (`debug-colors`)
+
+Theme keys: `debug_breakpoint_fg`, `debug_condition_fg`, `debug_log_fg`, `debug_stopped_fg`, `debug_stopped_bg`, `debug_value_fg`.

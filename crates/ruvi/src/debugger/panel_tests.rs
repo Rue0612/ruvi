@@ -49,6 +49,7 @@ fn stopped() -> Stopped {
                 variable("a", "3", 0),
                 variable("point", "{x:3}", 5),
                 variable(RAW, "", 6),
+                variable("", "{}", 0),
             ],
         },
     })

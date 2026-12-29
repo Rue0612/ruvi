@@ -194,11 +194,12 @@ impl Panel {
             lines.title("Stack");
             self.add_calls(stopped, root, &mut lines);
         }
-        if !breakpoints.is_empty() {
-            lines.title("Breakpoints");
-            for placed in breakpoints {
-                add_breakpoint(placed, &mut lines);
-            }
+        lines.title("Breakpoints");
+        for placed in breakpoints {
+            add_breakpoint(placed, &mut lines);
+        }
+        if breakpoints.is_empty() {
+            lines.add(vec![(DebugInk::Faint, "  none".to_owned())], Entry::Text);
         }
         lines
     }
@@ -221,7 +222,10 @@ impl Panel {
             out.wanted.push(reference);
             return;
         };
-        let parts = parts.iter().filter(|part| part.name != RAW);
+        // An empty value, such as `()`, can come without a name.
+        let parts = parts
+            .iter()
+            .filter(|part| part.name != RAW && !part.name.is_empty());
         let lengths = parts.clone().map(|part| part.name.chars().count());
         let cols = lengths.filter(|&n| n <= NAME_COLS).max().unwrap_or(0);
         let indent = " ".repeat(2 * path.len());
