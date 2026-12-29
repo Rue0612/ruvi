@@ -1189,13 +1189,14 @@ impl FileTree {
         }
     }
 
-    /// Icon (+ trailing space) drawn before an entry's name. Without a Nerd
+    /// Icon (+ blanks) drawn before an entry's name: two after a Nerd Font
+    /// icon, which many terminals draw wider than its cell. Without a Nerd
     /// Font an arrow stands for a folder, and files are indented as much.
     fn entry_icon(&self, entry: &FileTreeEntry) -> String {
         match (self.have_nerd_font, entry.is_dir, entry.expanded) {
-            (true, true, true) => "\u{e5fe} ".to_owned(),
-            (true, true, false) => "\u{e5ff} ".to_owned(),
-            (true, false, _) => format!("{} ", file_icon(&entry.name).0),
+            (true, true, true) => "\u{e5fe}  ".to_owned(),
+            (true, true, false) => "\u{e5ff}  ".to_owned(),
+            (true, false, _) => format!("{}  ", file_icon(&entry.name).0),
             (false, true, true) => "v ".to_owned(),
             (false, true, false) => "> ".to_owned(),
             (false, false, _) => "  ".to_owned(),

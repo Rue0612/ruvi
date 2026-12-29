@@ -12,23 +12,23 @@ To find a file by where it is, and to change the folders without leaving Ruvi. `
 
 A box over the dimmed editor, titled with the folder's name. Folders come first. A line runs down from each open folder to its entries. A file that differs from the last commit has a mark at the right and its name the same color.
 
-![The tree in its box](https://raw.githubusercontent.com/Rue0612/ruvi-media/f1ffd90b3f17eec05def68a2064ebdbc69cf3632/ruvi/file-tree-box/box.png)
+![The tree in its box](https://raw.githubusercontent.com/Rue0612/ruvi-media/a3443a08bc9164e4bb8ca35748a69671a5dcf397/ruvi/file-tree-box-2/box.png)
 
 ### 2. Filtering
 
 The field appears after `/` and is gone once it is cleared. It says how many entries were found, out of the ones shown before. The found letters are colored. Only open folders are searched.
 
-![Filtering](https://raw.githubusercontent.com/Rue0612/ruvi-media/f1ffd90b3f17eec05def68a2064ebdbc69cf3632/ruvi/file-tree-box/filter.png)
+![Filtering](https://raw.githubusercontent.com/Rue0612/ruvi-media/a3443a08bc9164e4bb8ca35748a69671a5dcf397/ruvi/file-tree-box-2/filter.png)
 
 ### 3. Writing a name
 
 `a` and `r` write under the entries, and the keys at the foot change with what is being done.
 
-![Creating a file](https://raw.githubusercontent.com/Rue0612/ruvi-media/f1ffd90b3f17eec05def68a2064ebdbc69cf3632/ruvi/file-tree-box/new.png)
+![Creating a file](https://raw.githubusercontent.com/Rue0612/ruvi-media/a3443a08bc9164e4bb8ca35748a69671a5dcf397/ruvi/file-tree-box-2/new.png)
 
 ### 4. Moving to the trash
 
-![Asking before the trash](https://raw.githubusercontent.com/Rue0612/ruvi-media/f1ffd90b3f17eec05def68a2064ebdbc69cf3632/ruvi/file-tree-box/trash.png)
+![Asking before the trash](https://raw.githubusercontent.com/Rue0612/ruvi-media/a3443a08bc9164e4bb8ca35748a69671a5dcf397/ruvi/file-tree-box-2/trash.png)
 
 ## Actions
 
