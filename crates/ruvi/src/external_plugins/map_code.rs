@@ -27,7 +27,6 @@ use super::map_marks::Shown;
 use super::map_owners::{HunkKey, file_of};
 use super::map_read::Piece;
 use super::review::PluginReviews;
-use super::review_actions::Tally;
 
 /// Rows the bar under a review's map and its code takes.
 pub(crate) const CODE_BAR_ROWS: u16 = 1;
@@ -318,8 +317,7 @@ pub(crate) fn refresh(
 
 /// The answers so far to review `id`.
 pub(super) fn tally(id: u64, reviews: &PluginReviews) -> (usize, usize, usize) {
-    let review = reviews.store().sessions().iter().find(|s| s.id == id);
-    let tally = review.map_or_else(Tally::default, Tally::of);
+    let tally = reviews.tally(id);
     (tally.accepted, tally.rejected, tally.pending)
 }
 

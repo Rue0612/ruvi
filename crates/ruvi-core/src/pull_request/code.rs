@@ -74,6 +74,8 @@ pub struct PullRequestText {
     pub title: String,
     /// Markdown.
     pub body: String,
+    /// The commit that the explanations in it are about, as they say.
+    pub written_for: Option<String>,
 }
 
 impl PullRequestText {
@@ -83,6 +85,7 @@ impl PullRequestText {
         Self {
             title: title.chars().take(MAX_TITLE_CHARS).collect(),
             body: body.chars().take(MAX_BODY_CHARS).collect(),
+            written_for: None,
         }
     }
 }
@@ -103,6 +106,9 @@ pub struct PullRequestCode {
     pub text: Option<PullRequestText>,
     /// Its newest commit.
     pub commit: String,
+    /// The paths that changed after the commit its text was written for.
+    /// `None` when that isn't one of its commits.
+    pub changed_since: Option<BTreeSet<String>>,
     /// The files, in the order of their paths.
     pub files: Vec<CodeFile>,
     /// The cargo manifests above its Rust files, as they are in it.
@@ -194,8 +200,14 @@ impl Destination {
         let manifests = manifests
             .iter()
             .filter_map(|(path, object)| Some((path.clone(), text_of(object)?)));
+        let written_for = text.as_ref().and_then(|text| text.written_for.as_deref());
+        let changed_since = match written_for {
+            Some(commit) => scratch.changed_after(commit, (&start, &head))?,
+            None => None,
+        };
         Ok(PullRequestCode {
             number,
+            changed_since,
             repository: repository.clone(),
             is_usual_base: base == self.base,
             base: base.to_owned(),

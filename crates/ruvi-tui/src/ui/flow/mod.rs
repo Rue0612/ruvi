@@ -15,6 +15,7 @@ mod card_typing;
 mod cards;
 mod layers;
 mod map;
+mod path_joints;
 mod place;
 
 use crate::ui::PluginRole;

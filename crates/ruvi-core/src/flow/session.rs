@@ -3,6 +3,7 @@
 use std::path::Path;
 
 use super::card::{FlowLayout, FlowSpan};
+use super::paths::FlowPaths;
 use super::types::{
     CodeAnchor, FlowActionEvent, FlowBranch, FlowEdgeState, FlowFilterState, FlowGroupState,
     FlowInputState, FlowNodeState, FlowSnapshot, FlowTarget, FlowViewMode, MAX_INPUT_CHARS,
@@ -36,6 +37,8 @@ pub struct FlowSession {
     pub active_filter: Option<String>,
     /// What group boxes count in `Map` mode.
     pub groups: Vec<FlowGroupState>,
+    /// The paths that its map follows, when it has them.
+    pub paths: Option<FlowPaths>,
     /// How the map places the nodes.
     pub layout: FlowLayout,
     /// The line over an [`FlowLayout::Around`] map.
@@ -60,6 +63,7 @@ impl PartialEq for FlowSession {
             && self.filters == other.filters
             && self.active_filter == other.active_filter
             && self.groups == other.groups
+            && self.paths == other.paths
             && self.layout == other.layout
             && self.summary == other.summary
             && self.back == other.back

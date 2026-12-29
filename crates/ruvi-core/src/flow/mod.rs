@@ -8,6 +8,7 @@ mod card;
 mod host_nodes;
 pub mod map;
 mod menu;
+mod paths;
 mod session;
 mod types;
 mod typing;
@@ -21,6 +22,7 @@ pub use self::card::{
     MAX_CARD_LINES, MAX_LINE_SPANS, MAX_MAP_NAME_CHARS, MAX_PLACE, MAX_SPAN_CHARS,
 };
 pub use self::menu::{CardMenu, CardMenuLine, CardMenuRow};
+pub use self::paths::{FlowJoint, FlowMark, FlowPath, FlowPaths, FlowStep};
 pub use self::session::FlowSession;
 pub use self::types::{
     CodeAnchor, FLOW_TITLE_PREFIX, FlowActionEvent, FlowActionState, FlowBranch, FlowEdgeState,
@@ -113,6 +115,7 @@ impl FlowStore {
             filters,
             active_filter,
             groups,
+            paths: None,
             layout: spec.layout,
             summary,
             revision: 1,

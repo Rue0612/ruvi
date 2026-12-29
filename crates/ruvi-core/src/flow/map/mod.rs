@@ -13,6 +13,7 @@ mod build;
 mod camera;
 mod follow;
 mod nav;
+mod paths;
 mod place;
 mod placed;
 mod tidy;
@@ -28,6 +29,7 @@ pub use self::place::hidden_label;
 pub use self::wrap::{width as text_width, wrap as wrap_text};
 
 use super::card::{FlowCardState, FlowLayout, FlowSpan};
+use super::paths::FlowMark;
 use super::types::{FlowNodeKind, FlowStyle};
 
 /// The id of the box Ruvi draws for group `label` starts with this, so it
@@ -156,6 +158,28 @@ pub struct MapLink {
     pub dimmed: bool,
 }
 
+/// A line between two boxes of a path.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MapJoint {
+    /// Column of its mark.
+    pub x: usize,
+    /// Its row.
+    pub y: usize,
+    pub mark: MapMark,
+    pub text: String,
+}
+
+/// What a line between two boxes starts with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MapMark {
+    /// As the path says.
+    Path(FlowMark),
+    /// The main way, going on beside a branch.
+    Way,
+    /// A branch that leaves where the main way ends.
+    LastFork,
+}
+
 /// The shape of a card of the map behind a hub's own map, in the cells of
 /// the hub's map: it can start left of it or above it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -192,6 +216,8 @@ pub struct MapLayout {
     pub boxes: Vec<MapBox>,
     /// Every link.
     pub links: Vec<MapLink>,
+    /// The lines between the boxes of a path.
+    pub joints: Vec<MapJoint>,
     /// The cards of the whole map, seen behind a hub's own: moved so that
     /// the hub is behind itself.
     pub behind: Vec<MapShape>,

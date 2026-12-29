@@ -93,6 +93,13 @@ fn scopes(shown: MinimapScope, max: u8, in_level: bool) -> Vec<MinimapScope> {
 /// The top line of a minimap: the node's place in the lesson order and
 /// which map it is.
 fn header(session: &FlowSession, scope: MinimapScope, view: &MapView) -> String {
+    if let Some(paths) = &session.paths {
+        let place = paths.place_of(&session.active_node);
+        let at = place.map_or(0, |place| paths.steps_before(place) + 1);
+        let path = &paths.paths.get(place.map_or(0, |(path, _)| path));
+        let label = path.map_or("", |path| path.label.as_str());
+        return format!(" {at}/{} {label}", paths.len());
+    }
     let at = session
         .nodes
         .iter()

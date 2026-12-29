@@ -23,6 +23,7 @@ use crate::ui::selection::SELECTION_GLYPH;
 use super::card_more::draw_more;
 use super::kind_color;
 use super::layers::{FlowMapHit, hit_test_filter_bar, render_filter_bar, style_color};
+use super::path_joints::draw_joint;
 
 /// Rows of the tab above the map: the title and the filter pills.
 pub const MAP_HEADER_ROWS: u16 = 1;
@@ -118,6 +119,9 @@ pub fn render_map_tab(
     for link in map.links.iter().filter(|l| l.tree) {
         draw_tree_link(link, map, canvas, grid, theme);
     }
+    for joint in &map.joints {
+        draw_joint(joint, canvas, grid, theme);
+    }
     for b in &map.boxes {
         draw_box(b, canvas, grid, theme);
     }
@@ -159,6 +163,9 @@ pub fn render_minimap(
     };
     for link in map.links.iter().filter(|l| l.tree) {
         draw_tree_link(link, map, canvas, grid, theme);
+    }
+    for joint in &map.joints {
+        draw_joint(joint, canvas, grid, theme);
     }
     for b in &map.boxes {
         draw_box(b, canvas, grid, theme);

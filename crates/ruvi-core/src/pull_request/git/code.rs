@@ -2,7 +2,7 @@
 //! answers from objects alone: it writes no file of the pull request, and
 //! runs nothing that the code or a configuration names.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::File;
 use std::process::Stdio;
 use std::time::Instant;
@@ -140,6 +140,27 @@ impl Scratch {
         }
         let said = String::from_utf8_lossy(&said);
         Ok(said.lines().last().unwrap_or_default().to_owned())
+    }
+
+    /// The paths that changed after `commit`, one that the pull request from
+    /// `start` to `head` has; `None` for any other. A stranger wrote
+    /// `commit`: only a whole name goes to Git.
+    pub(in crate::pull_request) fn changed_after(
+        &self,
+        commit: &str,
+        (start, head): (&str, &str),
+    ) -> Result<Option<BTreeSet<String>>, String> {
+        let is_name = commit.len() == head.len() && commit.bytes().all(|b| b.is_ascii_hexdigit());
+        if !is_name {
+            return Ok(None);
+        }
+        let list = self.run(self.git(&["rev-list", &format!("{start}..{head}")]))?;
+        if !list.lines().any(|known| known.eq_ignore_ascii_case(commit)) {
+            return Ok(None);
+        }
+        let changed = self.differences(commit, head)?.into_iter();
+        let changed = changed.map(|raw| String::from_utf8_lossy(&raw.path).into_owned());
+        Ok(Some(changed.collect()))
     }
 
     /// Every path that differs between the commits `from` and `to`. A file

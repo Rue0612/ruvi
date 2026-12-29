@@ -5,11 +5,12 @@ use std::path::Path;
 
 use ruvi_core::editor::TabId;
 use ruvi_core::overlays::{DialogChoice, DialogSnapshot};
-use ruvi_core::pull_request::{Destination, PullRequestCode};
+use ruvi_core::pull_request::{Destination, PullRequestCode, PullRequestText};
 use ruvi_core::registers::RegisterName;
 
 use super::dialog::{DialogOwner, DialogResolution};
 use crate::external_plugins::browser::open_page;
+use crate::external_plugins::pull_explain::written_for;
 use crate::external_plugins::pull_read::{READ, ReadingEnd};
 use crate::*;
 
@@ -60,6 +61,21 @@ fn parse(args: &str) -> Option<(u32, Option<String>)> {
     words.next().is_none().then_some((number, base))
 }
 
+/// Gets the code of a pull request of the project in `folder`. `text` is
+/// what its author says about it, when a list brought it.
+fn get(
+    folder: &Path,
+    (number, base): (u32, Option<&str>),
+    text: Option<PullRequestText>,
+) -> Result<PullRequestCode, String> {
+    let to = Destination::find(folder).ok_or_else(|| NOT_ON_GITHUB.to_owned())?;
+    let text = text.map(|text| PullRequestText {
+        written_for: written_for(&text.body),
+        ..text
+    });
+    to.code(number, base, text)
+}
+
 /// `:pullrequest {number} [base]`: gets the code in the background;
 /// [`arrived`] shows it.
 pub(crate) fn run_command(
@@ -77,8 +93,7 @@ pub(crate) fn run_command(
     modal.set_status_message(Some(format!("Getting pull request #{number} from GitHub…")));
     let (events, from) = (services.event_tx.clone(), editor.active_tab_id());
     std::thread::spawn(move || {
-        let to = Destination::find(&folder).ok_or_else(|| NOT_ON_GITHUB.to_owned());
-        let result = to.and_then(|to| to.code(number, base.as_deref(), None));
+        let result = get(&folder, (number, base.as_deref()), None);
         let fetched = Fetched {
             number,
             result,
