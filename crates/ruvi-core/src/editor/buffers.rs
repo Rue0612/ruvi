@@ -131,6 +131,10 @@ impl EditorState {
                 buf.set_file_identity(new_identity);
             }
         }
+        if let Some(points) = self.closed_breakpoints.remove(old_path) {
+            self.closed_breakpoints
+                .insert(new_path.to_path_buf(), points);
+        }
         for gm in self.global_marks.values_mut() {
             if gm.path.as_deref() == Some(old_path) {
                 gm.path = Some(new_path.to_path_buf());
@@ -381,7 +385,9 @@ impl EditorState {
             if win.buffer_id == buffer_id {
                 win.cursor = CharIdx(win.cursor.0.min(max_char));
                 if !win.closed_folds.is_empty() {
-                    let changed = if win.folds_buffer_version == win.cached_version {
+                    let followed =
+                        win.held_layout.is_some() || win.folds_buffer_version == win.cached_version;
+                    let changed = if followed {
                         shift_closed_folds(&mut win.closed_folds, edits, line_count)
                     } else {
                         win.closed_folds.clear();

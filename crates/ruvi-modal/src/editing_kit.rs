@@ -289,7 +289,6 @@ impl ModalEngine {
         Ok(())
     }
 
-    #[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
     pub(crate) fn surround_add(
         &mut self,
         editor: &mut EditorState,
@@ -321,55 +320,28 @@ impl ModalEngine {
                 self.finish_visual_to_normal(editor);
                 (a, b, linewise)
             }
-            OperatorTarget::Motion { motion, count: mc } => {
-                let Some(range) = resolve_motion_range(
-                    *motion,
-                    *mc,
-                    &OperatorKind::Yank,
-                    editor,
-                    &mut self.motion_state,
-                ) else {
+            other => {
+                let range = match other {
+                    OperatorTarget::Motion { motion, count } => {
+                        let op = &OperatorKind::Yank;
+                        resolve_motion_range(*motion, *count, op, editor, &mut self.motion_state)
+                    }
+                    OperatorTarget::TextObject { spec, count } => {
+                        let (n_lines, buf) = (self.ai_n_lines(), editor.active_buffer());
+                        resolve_text_object(*spec, *count, n_lines, buf, editor.cursor())
+                    }
+                    OperatorTarget::SearchMatch { forward } => {
+                        self.search_match_range(editor, *forward)?
+                    }
+                    OperatorTarget::CommentLines => Self::comment_lines_range(editor),
+                    OperatorTarget::Linewise | OperatorTarget::VisualSelection => None,
+                };
+                let Some(range) = range.filter(|range| range.end > range.start) else {
                     return Ok(false);
                 };
-                let Some(last) = range
-                    .end
-                    .0
-                    .checked_sub(1)
-                    .filter(|_| range.end > range.start)
-                else {
-                    return Ok(false);
-                };
-                (
-                    range.start,
-                    CharIdx(last),
-                    range.shape == RangeShape::Linewise,
-                )
+                let linewise = range.shape == RangeShape::Linewise;
+                (range.start, CharIdx(range.end.0 - 1), linewise)
             }
-            OperatorTarget::TextObject { spec, count: tc } => {
-                let Some(range) = resolve_text_object(
-                    *spec,
-                    *tc,
-                    self.ai_n_lines(),
-                    editor.active_buffer(),
-                    editor.cursor(),
-                ) else {
-                    return Ok(false);
-                };
-                let Some(last) = range
-                    .end
-                    .0
-                    .checked_sub(1)
-                    .filter(|_| range.end > range.start)
-                else {
-                    return Ok(false);
-                };
-                (
-                    range.start,
-                    CharIdx(last),
-                    range.shape == RangeShape::Linewise,
-                )
-            }
-            OperatorTarget::Linewise => return Ok(false),
         };
         let buf = editor.active_buffer();
         let rope = buf.rope();

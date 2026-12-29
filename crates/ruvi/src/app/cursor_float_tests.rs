@@ -1,4 +1,5 @@
 use ruvi_core::editor::diagnostics::FloatMode;
+use ruvi_tui::ui::render_snapshot_to_grid;
 
 use super::*;
 

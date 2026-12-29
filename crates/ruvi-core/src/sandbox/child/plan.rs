@@ -80,6 +80,7 @@ impl ServiceGrants {
                 child: Some(ChildRules {
                     limits: request.limits,
                     loopback: request.loopback,
+                    terminals: request.terminals,
                     env: request.env.clone(),
                     read_only: Vec::new(),
                 }),

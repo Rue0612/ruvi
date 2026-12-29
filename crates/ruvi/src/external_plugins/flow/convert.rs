@@ -3,15 +3,16 @@
 use std::path::PathBuf;
 
 use ruvi_core::flow::{
-    FlowActionState, FlowBorder, FlowCardState, FlowEdgeState, FlowError, FlowFilterState,
-    FlowFilterUpdate, FlowGroupState, FlowLayout, FlowLines, FlowNodeKind, FlowNodeState,
-    FlowPlace, FlowProgress, FlowReviewLayout, FlowSpan, FlowStyle, FlowTarget, FlowViewMode,
+    FlowActionState, FlowBorder, FlowCardState, FlowColumnState, FlowEdgeState, FlowError,
+    FlowFilterState, FlowFilterUpdate, FlowGroupState, FlowLayout, FlowLines, FlowNodeKind,
+    FlowNodeState, FlowPlace, FlowProgress, FlowReviewLayout, FlowSpan, FlowStyle, FlowTarget,
+    FlowViewMode,
 };
 use ruvi_core::review::DiffSide;
 use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
 use ruvi_protocols::plugin::{
     FlowAction as ProtoFlowAction, FlowBorder as ProtoFlowBorder, FlowCard as ProtoFlowCard,
-    FlowEdge as ProtoFlowEdge, FlowEdgeEnds, FlowFilter as ProtoFlowFilter,
+    FlowColumn, FlowEdge as ProtoFlowEdge, FlowEdgeEnds, FlowFilter as ProtoFlowFilter,
     FlowFilterUpdate as ProtoFlowFilterUpdate, FlowGroup as ProtoFlowGroup,
     FlowLayout as ProtoFlowLayout, FlowNode as ProtoFlowNode, FlowNodeKind as ProtoFlowNodeKind,
     FlowSpan as ProtoFlowSpan, FlowStyle as ProtoFlowStyle, FlowTarget as ProtoFlowTarget,
@@ -47,7 +48,16 @@ pub(super) const fn from_proto_layout(layout: ProtoFlowLayout) -> FlowLayout {
     match layout {
         ProtoFlowLayout::Tree => FlowLayout::Tree,
         ProtoFlowLayout::Around => FlowLayout::Around,
+        ProtoFlowLayout::Columns => FlowLayout::Columns,
     }
+}
+
+pub(super) fn map_columns(columns: Vec<FlowColumn>) -> Vec<FlowColumnState> {
+    let columns = columns.into_iter().map(|column| FlowColumnState {
+        label: column.label,
+        style: from_proto_style(column.style),
+    });
+    columns.collect()
 }
 
 fn from_proto_span(span: ProtoFlowSpan) -> FlowSpan {

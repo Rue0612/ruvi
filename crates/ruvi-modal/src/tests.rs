@@ -186,7 +186,7 @@ fn timeout_disarms_when_idle_and_flushes_exact_prefix() {
         .unwrap();
 
     assert_eq!(engine.handle_key(KeyPress::char('z'), &c), [] as [_; 0]);
-    assert!(engine.pending_timeout().is_some());
+    assert!(engine.pending_timeout().is_none(), "`z` alone waits");
     assert_eq!(engine.handle_key(KeyPress::char('a'), &c), [] as [_; 0]);
     assert!(engine.pending_timeout().is_some());
 
@@ -643,7 +643,10 @@ fn gg_pending_timeout_and_abort() {
     assert_eq!(engine.handle_key(KeyPress::char('5'), &c), [] as [_; 0]);
     assert_eq!(engine.handle_key(KeyPress::char('g'), &c), [] as [_; 0]);
     assert_eq!(engine.count(), Some(5));
-    assert!(engine.pending_timeout().is_some());
+    assert!(
+        engine.pending_timeout().is_none(),
+        "a slow `gg` still works"
+    );
 
     assert_eq!(engine.on_timeout(), [] as [_; 0]);
     assert!(engine.pending_timeout().is_none());
@@ -798,22 +801,19 @@ fn shifted_key_dispatch_control_char_guard_and_gt_notation() {
 }
 
 #[test]
-fn normal_multi_key_unmatched_recovery_and_g_abort() {
+fn normal_multi_key_unmatched_drops_every_key() {
     let mut engine = ModalEngine::new();
     let c = ctx();
 
     assert_eq!(engine.handle_key(KeyPress::char(' '), &c), [] as [_; 0]);
     assert_eq!(engine.handle_key(KeyPress::char('u'), &c), [] as [_; 0]);
     assert_eq!(engine.pending_keys().len(), 2);
-    let actions = engine.handle_key(KeyPress::char('j'), &c);
-    assert_eq!(actions, vec![Action::MoveDown(1)]);
+    // `<leader>uj` is no command: none of its keys runs by itself.
+    assert_eq!(engine.handle_key(KeyPress::char('j'), &c), [] as [_; 0]);
     assert!(engine.pending_keys().is_empty());
     assert!(engine.pending_timeout().is_none());
 
-    assert_eq!(engine.handle_key(KeyPress::char(' '), &c), [] as [_; 0]);
-    assert_eq!(engine.handle_key(KeyPress::char('u'), &c), [] as [_; 0]);
     assert_eq!(engine.handle_key(KeyPress::char('g'), &c), [] as [_; 0]);
-    assert_eq!(engine.pending_keys().as_slice(), &[KeyPress::char('g')]);
     assert_eq!(
         engine.handle_key(KeyPress::char('g'), &c),
         vec![Action::BufferStart(None)]
