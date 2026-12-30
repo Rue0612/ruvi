@@ -24,19 +24,21 @@ Several problems come one under the other, an empty row between them, each with 
 
 ### Documentation (`K`) and signature (`<C-k>`)
 
-The same box, with the bar in the accent color.
+The same box, with the bar in the accent color. Code in it has the colors of its language: the one its block names, or the file's.
 
-![Documentation](https://raw.githubusercontent.com/Rue0612/ruvi-media/07d9100d5b17e29b6bf896cca776940a112781e0/ruvi/diagnostics-cursor-box/2-hover-f.png)
+![Documentation](https://raw.githubusercontent.com/Rue0612/ruvi-media/d9e5bf29703742b203ae19b51365a154147176b1/ruvi/float-details/1-hover-f.png)
 
-![Signature](https://raw.githubusercontent.com/Rue0612/ruvi-media/07d9100d5b17e29b6bf896cca776940a112781e0/ruvi/diagnostics-cursor-box/4-signature-f.png)
+The signature is one line. The parameter being typed is underlined and bold.
+
+![Signature](https://raw.githubusercontent.com/Rue0612/ruvi-media/d9e5bf29703742b203ae19b51365a154147176b1/ruvi/float-details/2-signature-f.png)
 
 ### Menus: code actions and completion
 
-The selected row has its own background. There is no mark before it.
+The selected row has its own background. There is no mark before it. In completion, the letters the typed word matched stand out, and the types are muted and start in one column.
 
 ![Code actions](https://raw.githubusercontent.com/Rue0612/ruvi-media/07d9100d5b17e29b6bf896cca776940a112781e0/ruvi/diagnostics-cursor-box/3-actions-f.png)
 
-![Completion](https://raw.githubusercontent.com/Rue0612/ruvi-media/07d9100d5b17e29b6bf896cca776940a112781e0/ruvi/diagnostics-cursor-box/5-completion-f.png)
+![Completion](https://raw.githubusercontent.com/Rue0612/ruvi-media/d9e5bf29703742b203ae19b51365a154147176b1/ruvi/float-details/3-completion-f.png)
 
 ### All of a file's problems (`<leader>q`)
 
@@ -71,7 +73,7 @@ A box closes when the cursor or the text changes, or when its mode ends. A list 
 
 ## Colors
 
-`diagnostic_error_fg`, `diagnostic_warn_fg`, `diagnostic_info_fg`, `diagnostic_hint_fg`: the mark, the underline, the messages and the bar. `float_border_fg`: the bar of the other boxes. `cursorline_bg`: the fill. `dialog_selected_bg`: the selected row.
+`diagnostic_error_fg`, `diagnostic_warn_fg`, `diagnostic_info_fg`, `diagnostic_hint_fg`: the mark, the underline, the messages and the bar. `float_border_fg`: the bar of the other boxes. `cursorline_bg`: the fill. `syntax.*`: code in a box. `statusline_mode_bg`: matched letters. `plugin_muted_fg`: types in completion. `dialog_selected_bg`: the selected row.
 
 ## Idea or terminal
 
