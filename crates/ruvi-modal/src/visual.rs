@@ -1,4 +1,4 @@
-//! Leaving Visual mode, Visual text objects, `o` (swap the selection's ends)
+//! Leaving Visual mode, `o` (swap the selection's ends)
 //! and Visual block insert.
 
 use super::*;
@@ -26,57 +26,6 @@ impl ModalEngine {
         let _ = self.take_visual_selection(editor, Mode::Normal);
         self.mode = Mode::Normal;
         clamp_cursor_to_normal_grapheme(editor);
-    }
-
-    pub(crate) fn select_visual_text_object(
-        &mut self,
-        spec: TextObjectSpec,
-        count: usize,
-        editor: &mut EditorState,
-    ) {
-        if let TextObjectKind::Ai { id, search } = spec.kind {
-            self.select_visual_ai_object(id, spec.inner, search, count, editor);
-            return;
-        }
-        let Some(range) = resolve_text_object(
-            spec,
-            count,
-            self.ai_n_lines(),
-            editor.active_buffer(),
-            editor.cursor(),
-        ) else {
-            return;
-        };
-        let buf = editor.active_buffer();
-        // The letter at `col`, the last one past the line's end, or the start of
-        // an empty line.
-        let letter_at = |row: usize, col: usize| {
-            let letters = LineGraphemes::for_line(buf, row);
-            let line_start = buf.rope().line_to_char(row);
-            if letters.is_empty() {
-                return CharIdx(line_start);
-            }
-            let letter = letters
-                .char_col_to_grapheme(col)
-                .min(letters.max_normal_grapheme());
-            CharIdx(line_start + letters.grapheme_char_start(letter))
-        };
-        let (start, end) = match range.shape {
-            RangeShape::Linewise => (
-                CharIdx(buf.rope().line_to_char(range.start_row)),
-                letter_at(range.end_row, line_content_char_len(buf, range.end_row)),
-            ),
-            RangeShape::Charwise if range.end > range.start => {
-                let (row, col) = char_idx_to_row_char_col(buf, CharIdx(range.end.0 - 1));
-                (range.start, letter_at(row, col))
-            }
-            RangeShape::Charwise => (range.start, range.start),
-        };
-        if let Some(ref mut vis) = self.visual {
-            vis.anchor = start;
-            vis.block_want_eol = false;
-        }
-        editor.set_cursor(end);
     }
 
     pub(crate) fn finish_visual_to_normal_if_active(&mut self, editor: &mut EditorState) {
@@ -122,6 +71,16 @@ impl ModalEngine {
             let old_anchor = vis.anchor;
             vis.anchor = cur;
             editor.set_cursor(old_anchor);
+        }
+    }
+
+    /// Leaves Visual mode for `I` or `A` without a block. As in Vim, they
+    /// insert at the start of the first line and after the cursor.
+    pub(crate) fn leave_visual_to_insert(&mut self, editor: &mut EditorState, pos: InsertPos) {
+        if let Some((vis, cursor)) = self.take_visual_selection(editor, Mode::Normal)
+            && pos == InsertPos::ColumnZero
+        {
+            editor.set_cursor(vis.anchor.min(cursor));
         }
     }
 

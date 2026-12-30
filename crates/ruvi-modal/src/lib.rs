@@ -63,6 +63,8 @@ mod substitute_live;
 mod text_operators;
 mod user_commands;
 mod visual;
+mod visual_objects;
+mod words;
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;

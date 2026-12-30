@@ -17,6 +17,7 @@ use crate::motion_edges::{charwise_range, motion_fails, range_as_moved};
 use crate::prose::{
     jump_in_prose, paragraph_object, sentence_object, step_paragraph, step_sentence,
 };
+use crate::words::word_object;
 
 /// Shape of a resolved motion or text object range.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1312,8 +1313,8 @@ pub(crate) fn resolve_text_object(
         TextObjectKind::Ai { id, search } => {
             resolve_ai_object(buf, id, spec.inner, search, count, n_lines, (cursor, None))
         }
-        TextObjectKind::Word => resolve_word_object(spec.inner, count, false, buf, cursor),
-        TextObjectKind::BigWord => resolve_word_object(spec.inner, count, true, buf, cursor),
+        TextObjectKind::Word => word_object(spec.inner, count, false, buf, cursor),
+        TextObjectKind::BigWord => word_object(spec.inner, count, true, buf, cursor),
         TextObjectKind::Paragraph => paragraph_object(spec.inner, count, buf, cursor),
         TextObjectKind::Sentence => sentence_object(spec.inner, count, buf, cursor),
         TextObjectKind::Paren => resolve_pair_object(spec.inner, count, '(', ')', buf, cursor),
@@ -1324,82 +1325,6 @@ pub(crate) fn resolve_text_object(
         TextObjectKind::SingleQuote => resolve_quote_object(spec.inner, '\'', buf, cursor),
         TextObjectKind::Backtick => resolve_quote_object(spec.inner, '`', buf, cursor),
     }
-}
-
-fn resolve_word_object(
-    inner: bool,
-    count: usize,
-    big: bool,
-    buf: &Buffer,
-    cursor: CharIdx,
-) -> Option<ResolvedRange> {
-    let rope = buf.rope();
-    let (row, char_col) = char_idx_to_row_char_col(buf, cursor);
-    let lg = LineGraphemes::for_line(buf, row);
-    if lg.is_empty() {
-        return None;
-    }
-    let g = lg
-        .char_col_to_grapheme(char_col)
-        .min(lg.max_normal_grapheme());
-    let cls = lg.class_at(g);
-    let mut start_g = g;
-    while start_g > 0 && same_word_class(lg.class_at(start_g - 1), cls, big) {
-        start_g -= 1;
-    }
-    let mut end_g = g;
-    while end_g + 1 < lg.len() && same_word_class(lg.class_at(end_g + 1), cls, big) {
-        end_g += 1;
-    }
-
-    if count > 1 {
-        for _ in 1..count {
-            if end_g + 1 >= lg.len() {
-                break;
-            }
-            end_g += 1;
-            let next_cls = lg.class_at(end_g);
-            while end_g + 1 < lg.len() && same_word_class(lg.class_at(end_g + 1), next_cls, big) {
-                end_g += 1;
-            }
-        }
-    }
-
-    if !inner {
-        if cls == CharClass::Whitespace {
-            // `aw` starting on whitespace includes following word
-            if end_g + 1 < lg.len() {
-                end_g += 1;
-                let wcls = lg.class_at(end_g);
-                while end_g + 1 < lg.len() && same_word_class(lg.class_at(end_g + 1), wcls, big) {
-                    end_g += 1;
-                }
-            }
-        } else {
-            let mut trail = end_g;
-            while trail + 1 < lg.len() && lg.class_at(trail + 1) == CharClass::Whitespace {
-                trail += 1;
-            }
-            if trail > end_g {
-                end_g = trail;
-            } else {
-                while start_g > 0 && lg.class_at(start_g - 1) == CharClass::Whitespace {
-                    start_g -= 1;
-                }
-            }
-        }
-    }
-
-    let line_start = rope.line_to_char(row);
-    let start = CharIdx(line_start + lg.grapheme_char_start(start_g));
-    let end = CharIdx(line_start + lg.grapheme_char_end(end_g));
-    Some(ResolvedRange {
-        start,
-        end,
-        start_row: row,
-        end_row: row,
-        shape: RangeShape::Charwise,
-    })
 }
 
 fn resolve_pair_object(
@@ -1909,7 +1834,7 @@ fn move_visual_line_end(editor: &mut EditorState, state: &mut MotionState, allow
     state.visual_curswant = Some(usize::MAX);
 }
 
-fn same_word_class(a: CharClass, b: CharClass, big: bool) -> bool {
+pub(crate) fn same_word_class(a: CharClass, b: CharClass, big: bool) -> bool {
     if big {
         (a == CharClass::Whitespace) == (b == CharClass::Whitespace)
     } else {

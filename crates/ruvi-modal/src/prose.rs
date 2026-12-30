@@ -56,6 +56,38 @@ pub(crate) fn step_paragraph(
     Some(CharIdx(buf.rope().line_to_char(row)))
 }
 
+/// The last row of the lines with text, or without, that `row` is one of.
+fn block_end(buf: &Buffer, row: usize) -> usize {
+    let is_blank = |row: usize| is_line_all_vim_blank(buf, row);
+    let kind = is_blank(row);
+    (row..buf.len_lines().max(1))
+        .take_while(|&row| is_blank(row) == kind)
+        .last()
+        .unwrap_or(row)
+}
+
+/// The last row of the `count` paragraphs after `row`, for a selection that
+/// grows. `None` when the file ends before.
+pub(crate) fn paragraph_after(
+    buf: &Buffer,
+    row: usize,
+    count: usize,
+    inner: bool,
+) -> Option<usize> {
+    let total = buf.len_lines().max(1);
+    let mut end = row;
+    for _ in 0..count {
+        if end + 1 >= total {
+            return None;
+        }
+        end = block_end(buf, end + 1);
+        if !inner && end + 1 < total {
+            end = block_end(buf, end + 1);
+        }
+    }
+    Some(end)
+}
+
 /// `ip` and `ap`. Here a line with only blanks ends a paragraph too. `None`
 /// when the file has fewer paragraphs than `count` asks for.
 pub(crate) fn paragraph_object(
@@ -66,13 +98,7 @@ pub(crate) fn paragraph_object(
 ) -> Option<ResolvedRange> {
     let total = buf.len_lines().max(1);
     let is_blank = |row: usize| is_line_all_vim_blank(buf, row);
-    let block_end = |row: usize| {
-        let kind = is_blank(row);
-        (row..total)
-            .take_while(|&row| is_blank(row) == kind)
-            .last()
-            .unwrap_or(row)
-    };
+    let block_end = |row: usize| block_end(buf, row);
     let block_start = |row: usize| {
         let kind = is_blank(row);
         (0..=row)
@@ -241,4 +267,28 @@ pub(crate) fn sentence_object(
     }
     let (start, end) = (pieces[start].start, pieces[last].end);
     range_as_moved(buf, CharIdx(start), CharIdx(end), false)
+}
+
+/// Where the `count` sentences after `cursor` end, for a selection that grows.
+/// `None` when the file ends before.
+pub(crate) fn sentences_after(
+    buf: &Buffer,
+    cursor: CharIdx,
+    count: usize,
+    inner: bool,
+) -> Option<CharIdx> {
+    let pieces = pieces(buf);
+    let mut next = pieces.iter().position(|piece| cursor.0 + 1 < piece.end)?;
+    for left in (0..count).rev() {
+        let kind = pieces.get(next)?.kind;
+        // With `as`, a sentence and the blanks after it, or the other way round.
+        let pair = pieces.get(next + 1).map(|piece| piece.kind);
+        let takes_two = matches!(
+            (kind, pair),
+            (Kind::Sentence, Some(Kind::Gap)) | (Kind::Gap, Some(Kind::Sentence))
+        );
+        next += usize::from(!inner && takes_two);
+        next += usize::from(left > 0);
+    }
+    Some(CharIdx(pieces.get(next)?.end))
 }

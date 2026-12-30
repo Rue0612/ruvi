@@ -131,10 +131,10 @@ impl ModalEngine {
                 self.yank_resolved_range(editor, register, range);
                 if range.shape == RangeShape::Linewise {
                     let row = range.start_row;
-                    let (cur_row, cur_col) = cursor_row_char_col(editor);
-                    if cur_row != row {
-                        set_cursor_row_char_col(editor, row, cur_col);
-                    }
+                    let (_, col) = cursor_row_char_col(editor);
+                    // `yk` keeps the column, `yip` goes to the text's start.
+                    let is_object = matches!(target, Some(OperatorTarget::TextObject { .. }));
+                    set_cursor_row_char_col(editor, row, if is_object { 0 } else { col });
                 } else {
                     editor.set_cursor(range.start);
                     clamp_cursor_to_normal_grapheme(editor);

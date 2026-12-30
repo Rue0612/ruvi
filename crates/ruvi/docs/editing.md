@@ -37,6 +37,7 @@ The file type gives the comment style. In a kind of file without comments, or th
 - `d` `x` / `c` `s` / `y` — Delete / change / yank (`Y`, `S`: whole lines)
 - `r{char}`, `~`, `J`, `>`, `<`, `p` — As in Normal mode, on the selection
 - `u` / `U`, `gc` — Lowercase / uppercase, comment
+- `I` / `A` — Insert at the start of the first line / after the cursor
 - `D` / `X`, `C` / `R` — Delete / change whole lines (`D` and `C` of a block reach the ends of its lines)
 - `<C-a>` / `<C-x>` — Add to / subtract from the first number of each line; `g<C-a>` / `g<C-x>` add one more on each line
 - `gn` / `gN` — Extend to the next / previous search match
