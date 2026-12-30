@@ -5,7 +5,7 @@
 
 use super::super::card::FlowLayout;
 use super::super::session::FlowSession;
-use super::{MapSizes, MapView, MapZoom, board, folders, placed};
+use super::{MapSizes, MapView, MapZoom, board, folders, modules, placed};
 
 impl FlowSession {
     /// The ways the user can see this flow, in the order they go through
@@ -15,8 +15,14 @@ impl FlowSession {
         if self.layout == FlowLayout::Tree {
             return Vec::new();
         }
+        if self.layout.is_code() {
+            if modules::has_places(self) {
+                return vec![FlowLayout::Modules, FlowLayout::Grid];
+            }
+            return Vec::new();
+        }
         let has = |layout: &FlowLayout| match layout {
-            FlowLayout::Tree => false,
+            FlowLayout::Tree | FlowLayout::Modules | FlowLayout::Grid => false,
             FlowLayout::Around => placed::is_placed(self) || !self.edges.is_empty(),
             FlowLayout::Columns => !self.columns.is_empty(),
             FlowLayout::Stages => !self.stages.is_empty(),
@@ -32,6 +38,8 @@ impl FlowSession {
         match layout {
             FlowLayout::Columns => "Board",
             FlowLayout::Stages => "Timeline",
+            FlowLayout::Modules => "By module",
+            FlowLayout::Grid => "From above",
             _ if self.map_name.is_empty() => "Map",
             _ => &self.map_name,
         }
@@ -124,6 +132,12 @@ impl MapView {
     ) -> bool {
         if session.layout == layout || !session.views().contains(&layout) {
             return false;
+        }
+        if layout.is_code() {
+            self.show_parts_as(session, layout);
+            let map = self.layout_cached(session, sizes);
+            self.center_selected(&map, view);
+            return true;
         }
         let from = self.selected.clone();
         let from = from.unwrap_or_else(|| session.active_node.clone());

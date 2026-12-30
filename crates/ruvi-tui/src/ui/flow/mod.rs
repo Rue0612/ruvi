@@ -5,6 +5,8 @@
 
 mod board;
 mod card_beside;
+mod card_contrast;
+mod card_detail;
 mod card_folder;
 mod card_joints;
 mod card_keys;
@@ -18,6 +20,7 @@ mod card_text;
 mod card_typing;
 mod cards;
 mod folders;
+mod grid_links;
 mod layers;
 mod map;
 mod place;

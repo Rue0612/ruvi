@@ -22,6 +22,7 @@ fn open(ui: &mut PluginUi, editor: &mut EditorState, projects: &[usize]) -> u64 
             nodes.push(json!({ "id": id, "title": id, "card": { "label": "AGENT" },
                 "actions": [{ "id": "open", "label": "open" },
                             { "id": "new", "label": "new agent", "key": "n" },
+                            { "id": "sort", "label": "sort", "key": "o" },
                             { "id": "bad", "label": "steal", "key": "j" }] }));
             edges.push(json!({ "from": format!("p{p}"), "to": id }));
         }
@@ -106,6 +107,15 @@ fn a_card_cannot_take_the_keys_of_the_map_or_of_vim() {
     assert_eq!(actions(&mut ui), []);
     let _ = editor.prev_tab();
     assert!(!press(&mut ui, &editor, 'n'), "only in the map's tab");
+}
+
+/// The minimap is over a review's code and over a chat, never over cards.
+#[test]
+fn the_key_of_the_minimap_is_free_on_a_map_of_cards() {
+    let (mut ui, mut editor) = with_map(&[2]);
+    let _ = ui.map_command(SELECT_UP, &mut editor);
+    assert!(press(&mut ui, &editor, 'o'));
+    assert_eq!(actions(&mut ui)[0].1, "sort");
 }
 
 #[test]

@@ -8,6 +8,7 @@ use crate::ui::grid::CellModifiers;
 use crate::ui::render::UiTheme;
 use crate::ui::sanitize::sanitize_text;
 
+use super::card_contrast::muted_on;
 use super::card_pen::Pen;
 use super::cards::text_color;
 use super::layers::style_color;
@@ -32,11 +33,11 @@ pub(super) fn draw_line(pen: &mut Pen<'_>, spans: &[FlowSpan], theme: &UiTheme) 
         } else if span.right {
             pen.at.0 += free;
         }
-        pen.write(
-            &span.text,
-            text_color(span.style, theme),
-            CellModifiers::NONE,
-        );
+        let color = match span.style {
+            FlowStyle::Muted => muted_on(pen.bg, theme),
+            style => text_color(style, theme),
+        };
+        pen.write(&span.text, color, CellModifiers::NONE);
     }
 }
 
