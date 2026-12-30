@@ -7,10 +7,17 @@ use ruvi_protocols::jsonrpc::ResponseError;
 use ruvi_protocols::plugin::{ReviewFileChange, ReviewUpdateParams};
 
 use super::super::invalid;
+use super::super::review_list::check_changes;
 use super::super::roots::Root;
 use super::{PluginReviews, prepare_review_file};
 
 impl PluginReviews {
+    /// Whether review `id` shows a list of texts.
+    pub(crate) fn is_list(&self, id: u64) -> bool {
+        let mut sessions = self.store.sessions().iter();
+        sessions.any(|s| s.id == id && s.list.is_some())
+    }
+
     /// Serves `review/update`: proposes the review again in its own tab, with
     /// the user's edits and answers kept. A file `params` leaves out stays,
     /// with nothing proposed, so files keep their place.
@@ -36,6 +43,9 @@ impl PluginReviews {
             .get_mut(id)
             .filter(|s| s.plugin == plugin)
             .ok_or_else(|| invalid(format!("no review {id} owned by plugin `{plugin}`")))?;
+        if session.list.is_some() {
+            check_changes(&params.changes)?;
+        }
         let changes = params.changes.iter().enumerate();
         let mut fresh = changes
             .map(|(i, change)| prepare_review_file(i, change, editor, allowed_roots))

@@ -136,6 +136,49 @@ fn a_tab_keeps_the_folder_it_was_opened_on() {
     rig.refuses(&work.join("a.rs"));
 }
 
+/// Decision 0118: a list of texts is for the files in the data directory.
+#[test]
+fn a_list_changes_only_the_plugins_own_files() {
+    let mut rig = Rig::new();
+    let project = rig.path("project/a.rs");
+    rig.open_tab(PLUGIN, project.parent().unwrap());
+    let (own, link) = (rig.path("data/work/a.rs"), rig.path("data/link.rs"));
+    symlink(&project, &link).unwrap();
+    let theirs = rig.editor.open_text(TEXT, Some(project.clone()));
+    let mut ask = |method: &str, params: serde_json::Value| {
+        let (editor, scope) = (&mut rig.editor, &rig.scope);
+        rig.ui.serve_review(PLUGIN, method, params, editor, scope)
+    };
+    let edits = json!([{ "start": { "line": 1, "col": 0 },
+        "end": { "line": 1, "col": 0 }, "text": "NEW\n" }]);
+    let own = json!({ "path": own, "edits": edits });
+    let refused = [
+        json!({ "path": project, "edits": edits }),
+        json!({ "path": "a.rs", "edits": edits }),
+        json!({ "path": link, "edits": edits }),
+        json!({ "buffer": theirs.0, "edits": edits }),
+        json!({ "path": own["path"], "buffer": theirs.0, "edits": edits }),
+    ];
+    for change in &refused {
+        let answer = ask(
+            methods::REVIEW_PROPOSE,
+            json!({ "list": "note", "changes": [change] }),
+        );
+        assert!(answer.is_err(), "{change}");
+    }
+    let opened = ask(
+        methods::REVIEW_PROPOSE,
+        json!({ "list": "note", "changes": [own] }),
+    )
+    .unwrap();
+    for change in &refused {
+        let params = json!({ "review": opened["review"], "changes": [own, change] });
+        assert!(ask(methods::REVIEW_UPDATE, params).is_err(), "{change}");
+    }
+    let params = json!({ "review": opened["review"], "changes": [own] });
+    ask(methods::REVIEW_UPDATE, params).unwrap();
+}
+
 #[test]
 fn the_project_stays_the_folder_ruvi_opened() {
     let mut rig = Rig::new();
