@@ -285,12 +285,12 @@ pub struct UiTheme {
     pub git: GitTheme,
     /// The colors of the debugger, `debug_*` in theme files.
     pub debug: DebugTheme,
-    /// Search match foreground color (`Search`).
-    pub search_fg: Color,
+    /// Search match text; `None` keeps the hue of its code.
+    pub search_fg: Option<Color>,
     /// Search match background color (`Search`).
     pub search_bg: Color,
-    /// Current focused search match foreground color (`CurSearch`).
-    pub cursearch_fg: Color,
+    /// Current match text; `None` keeps the hue of its code.
+    pub cursearch_fg: Option<Color>,
     /// Current focused search match background color (`CurSearch`).
     pub cursearch_bg: Color,
     /// Just-yanked text foreground (`IncSearch`, like `vim.hl.on_yank()`).
@@ -429,13 +429,13 @@ impl UiTheme {
             diff: DiffTheme::catppuccin_mocha(),
             git: GitTheme::catppuccin_mocha(),
             debug: DebugTheme::catppuccin_mocha(),
-            search_fg: Color::Rgb(205, 214, 244), // Text #CDD6F4
-            search_bg: Color::Rgb(62, 87, 103),   // Teal-tinted match bg
-            cursearch_fg: Color::Rgb(17, 17, 27), // Crust #11111B
-            cursearch_bg: Color::Rgb(250, 179, 135), // Peach #FAB387
-            yank_fg: Color::Rgb(24, 24, 37),      // Mantle #181825 (IncSearch)
-            yank_bg: Color::Rgb(126, 201, 216),   // Sky 90% over Base (IncSearch)
-            packages_ok_fg: Color::Rgb(166, 227, 161), // Green #A6E3A1
+            search_fg: Some(Color::Rgb(205, 214, 244)), // Text #CDD6F4
+            search_bg: Color::Rgb(62, 87, 103),         // Teal-tinted match bg
+            cursearch_fg: Some(Color::Rgb(17, 17, 27)), // Crust #11111B
+            cursearch_bg: Color::Rgb(250, 179, 135),    // Peach #FAB387
+            yank_fg: Color::Rgb(24, 24, 37),            // Mantle #181825 (IncSearch)
+            yank_bg: Color::Rgb(126, 201, 216),         // Sky 90% over Base (IncSearch)
+            packages_ok_fg: Color::Rgb(166, 227, 161),  // Green #A6E3A1
             packages_outdated_fg: Color::Rgb(249, 226, 175), // Yellow #F9E2AF
             packages_failed_fg: Color::Rgb(243, 139, 168), // Red #F38BA8
             packages_busy_fg: Color::Rgb(137, 180, 250), // Blue #89B4FA

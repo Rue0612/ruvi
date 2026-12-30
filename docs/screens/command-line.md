@@ -42,7 +42,7 @@ Every match is highlighted, and the statusline says which one the cursor is on a
 | List | `float_bg` mixed with `fg`, with a bar in `gutter_fg` |
 | Selected row and its bar | `dialog_selected_bg`, `float_border_fg` |
 | Name, description | `float_fg`, `plugin_muted_fg` |
-| Matches in the text, the current one | `search_fg`, `search_bg`, `cursearch_fg`, `cursearch_bg` |
+| Matches in the text, the current one | `search_fg`, `search_bg`, `cursearch_fg`, `cursearch_bg`. The text can keep the hue of the code |
 
 ## Idea or terminal
 

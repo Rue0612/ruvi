@@ -190,11 +190,11 @@ pub struct ThemeFile {
     pub debug_value_fg: Option<String>,
     /// Value of a variable that changed since the last stop.
     pub debug_changed_fg: Option<String>,
-    /// Search match foreground color (`Search`).
+    /// Search match text, or `"syntax"` to keep the hue of its code.
     pub search_fg: Option<String>,
     /// Search match background color (`Search`).
     pub search_bg: Option<String>,
-    /// Current focused search match foreground color (`CurSearch`).
+    /// Current match text, or `"syntax"` to keep the hue of its code.
     pub cursearch_fg: Option<String>,
     /// Current focused search match background color (`CurSearch`).
     pub cursearch_bg: Option<String>,

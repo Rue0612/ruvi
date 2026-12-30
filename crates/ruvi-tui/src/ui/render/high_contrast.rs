@@ -184,9 +184,9 @@ impl UiTheme {
             diff: DiffTheme::high_contrast(),
             git: GitTheme::high_contrast(),
             debug: DebugTheme::high_contrast(),
-            search_fg: Color::Rgb(0, 0, 0),          // #000000
+            search_fg: Some(Color::Rgb(0, 0, 0)),    // #000000
             search_bg: Color::Rgb(166, 248, 255),    // #A6F8FF (17.5:1)
-            cursearch_fg: Color::Rgb(0, 0, 0),       // #000000
+            cursearch_fg: Some(Color::Rgb(0, 0, 0)), // #000000
             cursearch_bg: Color::Rgb(255, 240, 128), // #FFF080 (18.6:1)
             yank_fg: Color::Rgb(0, 0, 0),            // #000000
             yank_bg: Color::Rgb(166, 255, 178),      // #A6FFB2 (17.4:1)

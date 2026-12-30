@@ -193,21 +193,20 @@ fn render_line(
         .map_or(rest.len(), |(at, _)| at);
     let head = (&rest[..end], end == rest.len());
     let mut shown = line_pieces(head, start, (&line.syntax, tabstop), room, bg, theme);
-    let (colors, modifiers) = if replaces {
-        (
-            (theme.float_bg, theme.git.added),
-            CellModifiers::BOLD | CellModifiers::MARKED,
-        )
-    } else {
-        (
-            (theme.search_fg, theme.search_bg),
-            CellModifiers::MARKED_SUBTLE,
-        )
-    };
+    let mut matches = MatchColors::new(theme);
     for piece in &mut shown.pieces {
-        if in_replacement(&line.replacements, piece.byte) {
-            (piece.colors, piece.modifiers) = (colors, modifiers);
+        if !in_replacement(&line.replacements, piece.byte) {
+            continue;
         }
+        (piece.colors, piece.modifiers) = if replaces {
+            (
+                (theme.float_bg, theme.git.added),
+                CellModifiers::BOLD | CellModifiers::MARKED,
+            )
+        } else {
+            let (letter, block, marks) = matches.of(false, piece.colors.0);
+            ((letter, block), marks)
+        };
     }
     put_line(grid, (row, col), shown, room, bg, theme);
 }
