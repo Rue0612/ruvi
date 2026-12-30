@@ -198,6 +198,8 @@ pub struct ThemeFile {
     pub cursearch_fg: Option<String>,
     /// Current focused search match background color (`CurSearch`).
     pub cursearch_bg: Option<String>,
+    /// The terminal's cursor, or `"none"` for the terminal's own color.
+    pub cursor_bg: Option<String>,
     /// Just-yanked text foreground (`IncSearch`).
     pub yank_fg: Option<String>,
     /// Just-yanked text background (`IncSearch`).

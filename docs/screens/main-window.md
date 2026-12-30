@@ -61,7 +61,7 @@ A click opens a tab or a fold. Editing keys are in `:help keys` and `:help motio
 | On screen | Theme key |
 | --- | --- |
 | Line numbers | `gutter_fg`, `gutter_active_fg` |
-| Cursor line, selection | `cursorline_bg`, `visual_bg` |
+| Cursor, its line, selection | `cursor_bg` (the terminal's own color without it), `cursorline_bg`, `visual_bg` |
 | Uses of a word | `word_bg` |
 | Marks, folds | `mark_sign_fg`, `foldcolumn_fg`, `folded_fg`, `folded_bg` |
 | Git changes | `git_add_fg`, `git_change_fg`, `git_delete_fg` |

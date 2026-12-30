@@ -293,6 +293,8 @@ pub struct UiTheme {
     pub cursearch_fg: Option<Color>,
     /// Current focused search match background color (`CurSearch`).
     pub cursearch_bg: Color,
+    /// The terminal's cursor (`cursor_bg`); `None` leaves it as it is.
+    pub cursor_bg: Option<Color>,
     /// Just-yanked text foreground (`IncSearch`, like `vim.hl.on_yank()`).
     pub yank_fg: Color,
     /// Just-yanked text background (`IncSearch`).
@@ -433,9 +435,10 @@ impl UiTheme {
             search_bg: Color::Rgb(62, 87, 103),         // Teal-tinted match bg
             cursearch_fg: Some(Color::Rgb(17, 17, 27)), // Crust #11111B
             cursearch_bg: Color::Rgb(250, 179, 135),    // Peach #FAB387
-            yank_fg: Color::Rgb(24, 24, 37),            // Mantle #181825 (IncSearch)
-            yank_bg: Color::Rgb(126, 201, 216),         // Sky 90% over Base (IncSearch)
-            packages_ok_fg: Color::Rgb(166, 227, 161),  // Green #A6E3A1
+            cursor_bg: None,
+            yank_fg: Color::Rgb(24, 24, 37), // Mantle #181825 (IncSearch)
+            yank_bg: Color::Rgb(126, 201, 216), // Sky 90% over Base (IncSearch)
+            packages_ok_fg: Color::Rgb(166, 227, 161), // Green #A6E3A1
             packages_outdated_fg: Color::Rgb(249, 226, 175), // Yellow #F9E2AF
             packages_failed_fg: Color::Rgb(243, 139, 168), // Red #F38BA8
             packages_busy_fg: Color::Rgb(137, 180, 250), // Blue #89B4FA

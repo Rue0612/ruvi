@@ -102,6 +102,7 @@ rust = "#fab387"
 - `search_bg` — Search match background
 - `cursearch_fg` — Text of the match under the cursor. `"syntax"` works as in `search_fg`
 - `cursearch_bg` — Background of the match under the cursor
+- `cursor_bg` — The cursor. Unset or `"none"`, it keeps the terminal's color, which also comes back when Ruvi exits or is suspended. A letter that wouldn't read under a block cursor gets another background
 - `yank_fg` — Yanked text
 - `yank_bg` — Yanked text background
 - `packages_ok_fg`, `packages_outdated_fg`, `packages_failed_fg`, `packages_busy_fg` — `:packages`: installed, update available, failed, running

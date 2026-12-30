@@ -3,6 +3,7 @@
 mod bars;
 mod cmdline;
 pub(crate) mod contrast;
+mod cursor_color;
 mod cursor_float;
 mod debug_draw;
 mod diagnostic_draw;

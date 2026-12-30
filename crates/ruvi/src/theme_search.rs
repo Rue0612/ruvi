@@ -1,21 +1,25 @@
-//! The search keys of a theme file.
+//! The search and cursor keys of a theme file.
 
-use ruvi_tui::ui::{Color, UiTheme};
+use ruvi_tui::ui::UiTheme;
 
-use super::{ThemeError, ThemeFile, apply_color, parse_color};
+use super::theme_color::apply_color_or;
+use super::{ThemeError, ThemeFile, apply_color};
 
 /// The value of a text color that keeps the hue of the code (decision 0126).
 const FROM_SYNTAX: &str = "syntax";
+/// The value of `cursor_bg` that leaves the cursor to the terminal.
+const TERMINALS_OWN: &str = "none";
 
-/// Applies the `search_*` and `cursearch_*` colors `file` sets to `theme`.
+/// Applies `cursor_bg` and the `search_*` and `cursearch_*` colors `file` sets
+/// to `theme`.
 pub(super) fn apply_search(theme: &mut UiTheme, file: &ThemeFile) -> Result<(), ThemeError> {
-    apply_text(&mut theme.search_fg, file.search_fg.as_deref(), "search_fg")?;
+    let own = (TERMINALS_OWN, "cursor_bg");
+    apply_color_or(&mut theme.cursor_bg, file.cursor_bg.as_deref(), own)?;
+    let text = (FROM_SYNTAX, "search_fg");
+    apply_color_or(&mut theme.search_fg, file.search_fg.as_deref(), text)?;
     apply_color(&mut theme.search_bg, file.search_bg.as_deref(), "search_bg")?;
-    apply_text(
-        &mut theme.cursearch_fg,
-        file.cursearch_fg.as_deref(),
-        "cursearch_fg",
-    )?;
+    let text = (FROM_SYNTAX, "cursearch_fg");
+    apply_color_or(&mut theme.cursearch_fg, file.cursearch_fg.as_deref(), text)?;
     apply_color(
         &mut theme.cursearch_bg,
         file.cursearch_bg.as_deref(),
@@ -23,23 +27,10 @@ pub(super) fn apply_search(theme: &mut UiTheme, file: &ThemeFile) -> Result<(), 
     )
 }
 
-fn apply_text(
-    target: &mut Option<Color>,
-    raw: Option<&str>,
-    field: &'static str,
-) -> Result<(), ThemeError> {
-    if let Some(raw) = raw {
-        *target = if raw.trim().eq_ignore_ascii_case(FROM_SYNTAX) {
-            None
-        } else {
-            Some(parse_color(raw, field)?)
-        };
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
+    use ruvi_tui::ui::Color;
+
     use super::*;
 
     fn apply(theme: &mut UiTheme, text: &str) -> Result<(), ThemeError> {
@@ -61,5 +52,17 @@ mod tests {
         assert_eq!(theme.search_fg, Some(Color::Rgb(16, 32, 48)));
         let wrong = apply(&mut theme, r#"search_fg = "code""#);
         assert!(matches!(wrong, Err(ThemeError::InvalidColor { .. })));
+    }
+
+    #[test]
+    fn a_theme_colors_the_cursor_and_its_children_may_not() {
+        let mut theme = UiTheme::default();
+        assert_eq!(theme.cursor_bg, None);
+        apply(&mut theme, r##"cursor_bg = "#FFFFFF""##).unwrap();
+        assert_eq!(theme.cursor_bg, Some(Color::Rgb(255, 255, 255)));
+        apply(&mut theme, "").unwrap();
+        assert!(theme.cursor_bg.is_some());
+        apply(&mut theme, r#"cursor_bg = "none""#).unwrap();
+        assert_eq!(theme.cursor_bg, None);
     }
 }
