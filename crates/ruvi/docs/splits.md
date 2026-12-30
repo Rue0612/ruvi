@@ -43,8 +43,8 @@ A file keeps its tab once you edit it or pin it with `<leader>k`, `:pin` or a do
 - `:tabnew [file]` (`:tabe`) — New tab, or the tab the file already has
 - `:tabc` (`:tabclose`) — Close the tab and its files
 - `:pin` — Keep the preview tab (`:help preview-tab`)
-- `gt` / `:tabn` / `:bn` — Next tab
-- `gT` / `:tabp` / `:bp` — Previous tab
+- `gt` / `:tabn` / `:bn` — Next tab; `3gt` goes to the third tab
+- `gT` / `:tabp` / `:bp` — Previous tab; `3gT` goes three back
 
 With `mouse = true`, click a tab to open it. The tab under the mouse shows a close icon (`tab_close_button`), and clicking it closes that tab. Closing a tab closes its files (`:help open-files`).
 

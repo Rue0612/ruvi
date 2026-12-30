@@ -553,10 +553,19 @@ impl ModalEngine {
                 editor.switch_recent_window(Instant::now());
                 Ok(DispatchOutcome::Continue)
             }
-            Action::NextTab(count) => {
+            Action::NextTab(None) => {
                 self.exit_visual_on_focus_change();
-                for _ in 0..count.max(1) {
-                    editor.next_tab();
+                editor.next_tab();
+                Ok(DispatchOutcome::Continue)
+            }
+            Action::NextTab(Some(number)) => {
+                // As in Vim, a number without a tab does nothing.
+                let tab = number
+                    .checked_sub(1)
+                    .and_then(|i| editor.tab_order().get(i));
+                if let Some(&tab) = tab {
+                    self.exit_visual_on_focus_change();
+                    editor.switch_tab(tab);
                 }
                 Ok(DispatchOutcome::Continue)
             }
