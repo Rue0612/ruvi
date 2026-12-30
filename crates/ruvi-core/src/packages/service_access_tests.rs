@@ -9,6 +9,8 @@ use crate::needs::{Need, available};
 mod ignore;
 #[path = "service_links_tests.rs"]
 mod links;
+#[path = "service_look_tests.rs"]
+mod look;
 #[path = "service_sites_tests.rs"]
 mod reached_sites;
 
