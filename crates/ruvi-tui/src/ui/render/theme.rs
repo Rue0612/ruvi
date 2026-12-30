@@ -68,13 +68,17 @@ impl SyntaxPalette {
     /// A palette that leaves all text in the default color.
     pub const EMPTY: Self = Self([None; HighlightGroup::ALL.len()]);
 
-    /// Style for `group`, if the theme defines one.
+    /// Style for `group`, or for the group it follows when it has none.
     #[must_use]
     pub const fn get(&self, group: HighlightGroup) -> Option<SyntaxStyle> {
-        self.0[group as usize]
+        match (self.0[group as usize], group.fallback()) {
+            (None, Some(followed)) => self.0[followed as usize],
+            (style, _) => style,
+        }
     }
 
-    /// Sets (or clears) the style for `group`.
+    /// Sets (or clears) the style for `group`. Without one, a group that
+    /// follows another has that one's; any other has the default text color.
     pub const fn set(&mut self, group: HighlightGroup, style: Option<SyntaxStyle>) {
         self.0[group as usize] = style;
     }

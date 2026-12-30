@@ -144,20 +144,62 @@ fn ruvis_patterns_that_do_not_fit_the_grammar_are_left_out() {
 type Word = (&'static str, &'static str);
 
 /// Real code of a language, with the color some of its words must have.
-const CODE: [(&str, &str, &[Word]); 11] = [
+const CODE: [(&str, &str, &[Word]); 14] = [
     (
         "rust",
         "fn f() { let v = Some(self.size.max(n)); go(v); Kind::new(); Kind::Big(v); }",
         &[
             ("f", "function"),
-            ("Some", "constructor"),
+            ("Some", "enum_variant"),
             ("size", "property"),
             ("max", "function"),
             ("go", "function"),
             ("Kind", "type"),
             ("new", "function"),
-            ("Big", "constructor"),
+            ("Big", "enum_variant"),
         ],
+    ),
+    (
+        "rust",
+        "use fs::File;\nfn f() { Kind::Small; Deep::Kind::parse(u32::MAX); Row(LIMIT); io::Pair(1);\n\
+         matches!(k, Kind::Wide | None); let Kind::Tall { h } = k; Kind::Flat { w: 1 }; }",
+        &[
+            ("File", "constructor"),
+            ("Kind", "type"),
+            ("Deep", "type"),
+            ("Small", "enum_variant"),
+            ("parse", "function"),
+            ("MAX", "constant"),
+            ("LIMIT", "constant"),
+            ("Row", "constructor"),
+            ("Pair", "constructor"),
+            ("Wide", "enum_variant"),
+            ("None", "enum_variant"),
+            ("Tall", "enum_variant"),
+            ("Flat", "enum_variant"),
+        ],
+    ),
+    (
+        "rust",
+        "#[derive(Debug, serde::Serialize)]\n#[must_use]\nenum Kind {\n  #[error(\"no\")]\n  Io(#[from] Cause),\n}",
+        &[
+            ("derive", "attribute_derive"),
+            ("Debug", "constructor"),
+            ("Serialize", "constructor"),
+            ("#", "attribute"),
+            ("[", "punctuation"),
+            ("must_use", "attribute"),
+            ("error", "attribute"),
+            ("from", "attribute"),
+            ("\"no\"", "string"),
+            ("Io", "enum_variant"),
+            ("Cause", "type"),
+        ],
+    ),
+    (
+        "rust",
+        "mod a { #![allow(dead_code)] }",
+        &[("allow", "attribute"), ("#!", "attribute")],
     ),
     (
         "python",
