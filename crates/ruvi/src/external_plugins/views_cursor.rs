@@ -62,6 +62,24 @@ impl OpenView {
     /// screen.
     fn move_cursor(&mut self, delta: isize, layout: Option<Layout>) {
         let (rows, cols) = layout.map_or((1, usize::from(MIN_COLS)), |l| (l.rows(), l.cols()));
+        if self
+            .field
+            .as_ref()
+            .is_some_and(super::field::Field::has_keys)
+        {
+            let (current, max_scroll) = {
+                let mut wrapped = self.wrapped.borrow_mut();
+                let index = row_index(&mut wrapped, &self.view, cols);
+                let max_scroll = index.total().saturating_sub(rows);
+                let current = shown_scroll(self.shown(), index, self.scroll, rows);
+                (current, max_scroll)
+            };
+            self.scroll = current.saturating_add_signed(delta).min(max_scroll);
+            if let Some(field) = self.field.as_mut() {
+                field.set_scrolled_away(true);
+            }
+            return;
+        }
         let index = row_index(self.wrapped.get_mut(), &self.view, cols);
         let total = index.total();
         let max_scroll = total.saturating_sub(rows);

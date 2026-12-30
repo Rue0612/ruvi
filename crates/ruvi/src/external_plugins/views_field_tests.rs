@@ -267,3 +267,173 @@ fn a_colon_closes_lists_but_no_window_that_asks_for_a_text() {
     views.open("tools", own_key).unwrap();
     assert!(!views.opens_command_line(colon));
 }
+
+fn overflowing_field_view(lines: usize) -> View {
+    let line = |idx: usize| {
+        vec![Span {
+            text: format!("instruction {idx}"),
+            ..Span::default()
+        }]
+    };
+    View {
+        lines: (0..lines).map(line).collect(),
+        list: false,
+        field: Some(ViewField {
+            label: "API key".to_owned(),
+            mask: None,
+            at: None,
+        }),
+        ..View::default()
+    }
+}
+
+#[test]
+fn draw_row_renders_high_contrast_prefix_underline_and_no_color_cues() {
+    let view_field = ViewField {
+        label: "Code".to_owned(),
+        mask: None,
+        at: None,
+    };
+    let mut field = Field::default();
+    let theme = UiTheme::default();
+    let mut grid = CellGrid::new(40, 4);
+    field.draw_row(&view_field, 1, (1, 2), 20, &mut grid, &theme);
+
+    let prefix_cell = grid.get(1, 3).expect("focused prefix cell");
+    assert_eq!(grid.resolve_grapheme(&prefix_cell.grapheme), ">");
+    assert_eq!(prefix_cell.fg, theme.float_border_fg);
+    assert!(prefix_cell.modifiers.contains(CellModifiers::BOLD));
+    assert_eq!(grid.cursor_pos(), Some((1, 5)));
+    assert_eq!(grid.cursor_shape(), CursorShape::Bar);
+
+    for c in 5..21 {
+        let cell = grid.get(1, c).expect("editable cell");
+        assert!(
+            cell.modifiers.contains(CellModifiers::UNDERLINE),
+            "empty focused cell at col {c} must be underlined"
+        );
+    }
+
+    // Unfocused empty field keeps the bar prefix and underline cue.
+    field.focus(false);
+    let mut unfocused = CellGrid::new(40, 4);
+    field.draw_row(&view_field, 1, (1, 2), 20, &mut unfocused, &theme);
+    let bar_cell = unfocused.get(1, 3).expect("unfocused prefix cell");
+    assert_eq!(unfocused.resolve_grapheme(&bar_cell.grapheme), "\u{258e}");
+    assert_eq!(bar_cell.fg, theme.float_border_fg);
+    assert!(!bar_cell.modifiers.contains(CellModifiers::BOLD));
+    assert_eq!(unfocused.cursor_pos(), None);
+    for c in 5..21 {
+        assert!(
+            unfocused
+                .get(1, c)
+                .expect("unfocused editable cell")
+                .modifiers
+                .contains(CellModifiers::UNDERLINE)
+        );
+    }
+
+    // Under NO_COLOR, both the prefix glyph and underline/bold SGR survive.
+    let no_color = UiTheme {
+        no_color: true,
+        ..UiTheme::default()
+    };
+    let mut nc_grid = CellGrid::new(40, 4);
+    field.focus(true);
+    field.draw_row(&view_field, 1, (1, 2), 20, &mut nc_grid, &no_color);
+    assert_eq!(
+        nc_grid.resolve_grapheme(&nc_grid.get(1, 3).unwrap().grapheme),
+        ">"
+    );
+    assert!(
+        nc_grid
+            .get(1, 3)
+            .unwrap()
+            .modifiers
+            .contains(CellModifiers::BOLD)
+    );
+    assert!(
+        nc_grid
+            .get(1, 5)
+            .unwrap()
+            .modifiers
+            .contains(CellModifiers::UNDERLINE)
+    );
+    let mut serializer = ruvi_tui::tui::terminal::FrameSerializer::with_no_color(true);
+    let serialized = String::from_utf8_lossy(serializer.serialize(&nc_grid)).into_owned();
+    assert!(serialized.contains('>'), "prefix glyph in NO_COLOR output");
+    assert!(serialized.contains(";1") || serialized.contains("\x1b[1"));
+    assert!(serialized.contains(";4") || serialized.contains("\x1b[4"));
+
+    // Narrow widths never underflow or panic.
+    for cols in 0..=6 {
+        let mut tiny = CellGrid::new(20, 4);
+        field.draw_row(&view_field, 1, (1, 0), cols, &mut tiny, &theme);
+    }
+}
+
+#[test]
+fn overflowing_choiceless_field_scrolls_with_keys_and_wheel_and_typing_snaps_back() {
+    let mut views = windows();
+    views.open("tools", overflowing_field_view(60)).unwrap();
+
+    type_in(&mut views, "secret");
+    let (initial, cursor) = screen(&views);
+    assert!(initial.contains("secret"), "field is visible initially");
+    assert!(cursor.is_some(), "bar cursor is in the field");
+    assert!(
+        !initial.contains("instruction 0\n") && !initial.contains("instruction 0 "),
+        "top instruction starts off screen"
+    );
+
+    // Up scrolls by 1 row from the field's shown_scroll, moving the input row off screen.
+    press(&mut views, KeyCode::Up);
+    let (after_up, cursor_up) = screen(&views);
+    assert_eq!(cursor_up, None, "cursor omitted when field scrolls out");
+    assert!(
+        !after_up.contains("secret"),
+        "input row scrolled below viewport"
+    );
+
+    // PageUp reaches the top instructions while keeping draft text intact.
+    for _ in 0..6 {
+        press(&mut views, KeyCode::PageUp);
+    }
+    let (at_top, cursor_top) = screen(&views);
+    assert!(at_top.contains("instruction 0"), "reached top:\n{at_top}");
+    assert_eq!(cursor_top, None);
+
+    // PageDown and Down scroll back down.
+    press(&mut views, KeyCode::PageDown);
+    press(&mut views, KeyCode::Down);
+    let (mid, _) = screen(&views);
+    assert!(!mid.contains("instruction 0"), "scrolled down from top");
+
+    // Mouse wheel (via move_by) scrolls up and stays scrolled on render.
+    views.move_by(-3, TERM);
+    let (after_wheel, _) = screen(&views);
+    assert_ne!(after_wheel, mid, "wheel scroll persists across renders");
+
+    // Typing snaps back to the field without losing the draft text.
+    type_in(&mut views, "!");
+    let (snapped, cursor_back) = screen(&views);
+    assert!(snapped.contains("secret!"), "draft kept:\n{snapped}");
+    assert!(cursor_back.is_some(), "cursor restored on typing");
+
+    // Ctrl-u still clears the field text instead of scrolling.
+    views.handle_key_inner(
+        KeyPress::new(KeyCode::Char('u'), ruvi_modal::KeyModifiers::CTRL),
+        TERM,
+    );
+    let (cleared, cursor_cleared) = screen(&views);
+    assert!(!cleared.contains("secret!"), "Ctrl-u clears draft text");
+    assert!(cursor_cleared.is_some(), "Ctrl-u keeps focus on field");
+
+    // Paste also snaps back to the field after scrolling away.
+    press(&mut views, KeyCode::PageUp);
+    assert_eq!(screen(&views).1, None);
+    assert!(views.field_paste("pasted"));
+    let (pasted, cursor_pasted) = screen(&views);
+    assert!(pasted.contains("pasted"));
+    assert!(cursor_pasted.is_some());
+}
