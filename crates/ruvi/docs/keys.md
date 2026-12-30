@@ -229,7 +229,7 @@ A card can have keys of its own. The last line shows every key that works on the
 
 ### A board and a timeline (`map-board`)
 
-A map of cards can have a board too, with a column for each state, such as what waits, what is being done and what is done. It can also have a timeline, with a column for what comes now, next and later. They are the same cards. The first line names the views, with the one on screen marked, and a click there changes it. The selected card stays the same, and the cards move to their new places (`map_smooth_scroll`, `:help options`).
+A map of cards can have a board too, with a column for each state, such as what waits, what is being done and what is done. It can also have a timeline, with a column for each step, such as what is being done now and what comes after. They are the same cards. The first line names the views, with the one on screen marked, and a click there changes it. The selected card stays the same, and the cards move to their new places (`map_smooth_scroll`, `:help options`).
 
 - `<Tab>` / `<S-Tab>` — Next / previous view
 - `<C-n>` — Next card that waits for you
@@ -240,6 +240,14 @@ A map of cards can have a board too, with a column for each state, such as what 
 - `-` — Out of a team, when you came from inside one: its board shows only its cards
 
 On a timeline, an arrow goes from a card to the one that can only start after it. `<CR>`, `a`, `q`, the keys of a card and the mouse work as on a map of cards. Each heading has the number of its cards and stays on screen while they scroll; `▴ 2 ▾ 3` under it are those above and below the screen. A column that doesn't fit is named over the headings, with its number (`Done 4 ▸`).
+
+A timeline can have folders over it, such as the versions of a project. One is open, the line under them says which, and only its cards show:
+
+- `k` or `-` — From the top card to its folder; `-` from any card
+- `h` / `l` — On a folder: open the one before or after it
+- `<CR>` or `j` — On a folder: to its first card
+
+A line joins the folders that follow one another. A folder whose cards have no step, such as one that is all done, shows them as a list. The cards a folder counts but doesn't show are done. `<C-n>` opens the folder of the card that waits for you. Folders that don't fit are named over the others.
 
 ### Reviewing on the map (`map-review`)
 
