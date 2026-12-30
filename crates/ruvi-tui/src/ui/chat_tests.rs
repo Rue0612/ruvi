@@ -6,6 +6,7 @@ use ruvi_core::overlays::DialogChoice;
 
 use super::*;
 use crate::ui::chat_card::ChatCardState;
+use crate::ui::render::contrast::{LEAST_CONTRAST, contrast};
 
 fn draw(log: &ChatLog, view: ChatView, width: u16, height: u16) -> (CellGrid, UiTheme) {
     draw_found(log, view, (width, height), &BTreeMap::new())
@@ -18,6 +19,17 @@ fn draw_found(
     matches: &BTreeMap<usize, Vec<ChatMatch>>,
 ) -> (CellGrid, UiTheme) {
     let theme = UiTheme::default();
+    let grid = draw_themed(log, view, (width, height), matches, &theme);
+    (grid, theme)
+}
+
+fn draw_themed(
+    log: &ChatLog,
+    view: ChatView,
+    (width, height): (u16, u16),
+    matches: &BTreeMap<usize, Vec<ChatMatch>>,
+    theme: &UiTheme,
+) -> CellGrid {
     let layout = ChatLayout::new(log.blocks(), width);
     let mut view = view;
     view.settle(&layout, height);
@@ -38,8 +50,8 @@ fn draw_found(
         view: &view,
         matches,
     };
-    render_chat(&mut grid, area, &frame, &theme);
-    (grid, theme)
+    render_chat(&mut grid, area, &frame, theme);
+    grid
 }
 
 #[test]
@@ -319,4 +331,27 @@ fn an_ordinary_question_is_gray_and_a_narrow_permission_keeps_its_title() {
     let text: String = (0..12).map(|r| grid.row_text(r)).collect();
     assert!(text.contains("▲ Allow"), "{text}");
     assert!(text.contains("Write?"), "{text}");
+}
+
+#[test]
+fn letters_of_a_match_read_when_the_theme_leaves_them_to_the_text() {
+    let mut log = ChatLog::default();
+    log.append(1, ChatBlockKind::Agent, "count words").unwrap();
+    let found = ChatMatch {
+        block: 0,
+        start: 0,
+        end: 5,
+        current: false,
+    };
+    let theme = UiTheme {
+        search_fg: None,
+        search_bg: Color::Rgb(241, 237, 226),
+        ..UiTheme::default()
+    };
+    let matches = BTreeMap::from([(0, vec![found])]);
+    let grid = draw_themed(&log, ChatView::default(), (40, 2), &matches, &theme);
+    let cell = grid.get(0, 4).unwrap();
+    assert_eq!(cell.bg, theme.search_bg);
+    assert!(contrast(cell.fg, cell.bg).unwrap() >= LEAST_CONTRAST);
+    assert!(cell.modifiers.contains(CellModifiers::BOLD));
 }

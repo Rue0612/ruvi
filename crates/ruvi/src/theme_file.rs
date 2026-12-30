@@ -190,14 +190,16 @@ pub struct ThemeFile {
     pub debug_value_fg: Option<String>,
     /// Value of a variable that changed since the last stop.
     pub debug_changed_fg: Option<String>,
-    /// Search match foreground color (`Search`).
+    /// Search match text, or `"syntax"` to keep the hue of its code.
     pub search_fg: Option<String>,
     /// Search match background color (`Search`).
     pub search_bg: Option<String>,
-    /// Current focused search match foreground color (`CurSearch`).
+    /// Current match text, or `"syntax"` to keep the hue of its code.
     pub cursearch_fg: Option<String>,
     /// Current focused search match background color (`CurSearch`).
     pub cursearch_bg: Option<String>,
+    /// The terminal's cursor, or `"none"` for the terminal's own color.
+    pub cursor_bg: Option<String>,
     /// Just-yanked text foreground (`IncSearch`).
     pub yank_fg: Option<String>,
     /// Just-yanked text background (`IncSearch`).

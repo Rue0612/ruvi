@@ -333,10 +333,10 @@ fn high_contrast_meets_wcag_aa_and_aaa_targets() {
             tl.count_fg,
             tl.active_bg,
         ),
-        ("search_fg on search_bg", t.search_fg, t.search_bg),
+        ("search_fg on search_bg", t.search_fg.unwrap(), t.search_bg),
         (
             "cursearch_fg on cursearch_bg",
-            t.cursearch_fg,
+            t.cursearch_fg.unwrap(),
             t.cursearch_bg,
         ),
         ("yank_fg on yank_bg", t.yank_fg, t.yank_bg),

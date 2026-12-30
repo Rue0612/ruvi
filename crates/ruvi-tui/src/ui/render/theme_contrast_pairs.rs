@@ -45,10 +45,14 @@ pub(super) fn audited_editor_text_pairs(theme: &UiTheme) -> Vec<(&'static str, C
             theme.float_bg,
         ),
         ("folded_fg on folded_bg", theme.folded_fg, theme.folded_bg),
-        ("search_fg on search_bg", theme.search_fg, theme.search_bg),
+        (
+            "search_fg on search_bg",
+            theme.search_fg.unwrap(),
+            theme.search_bg,
+        ),
         (
             "cursearch_fg on cursearch_bg",
-            theme.cursearch_fg,
+            theme.cursearch_fg.unwrap(),
             theme.cursearch_bg,
         ),
         ("yank_fg on yank_bg", theme.yank_fg, theme.yank_bg),
