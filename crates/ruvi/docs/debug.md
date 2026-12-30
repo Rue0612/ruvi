@@ -20,7 +20,7 @@ Debugging runs the project's code, `build.rs` included, so it works only in a fo
 
 While the program is stopped, `▶` marks the line that runs next, and the values of the variables show at the end of the lines above it. A value that changed since the last stop has another color, there and in the panel.
 
-When the program panics, it stops on the line that caused it, with the reason under the line. The variables still have the values they had there. `<F5>` lets the panic go on, and it usually ends the program.
+When the program panics, it stops on the line that caused it, with the reason under the line. The variables still have the values they had there. A panic that the program catches, such as one that a test expects, stops too. `<F5>` lets it go on.
 
 ## Panel (`debug-panel`)
 

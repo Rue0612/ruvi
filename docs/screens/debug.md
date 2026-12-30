@@ -36,17 +36,23 @@ A right click on a variable adds it or takes it away:
 
 ![The menu of a variable](https://raw.githubusercontent.com/Rue0612/ruvi-media/2c871ad6ec3f8b947c2b27bd2770dce2002bd6b2/ruvi/debugger-watch/2-menu.png)
 
-### 5. A click beside a line
+### 5. A panic
+
+The line that caused it, not the one in Rust's own code, with the reason under it. The sign and the state in the statusline have the color of an error.
+
+![A program that panicked](https://raw.githubusercontent.com/Rue0612/ruvi-media/526e5a2f6050354057983e8c2ef2b1ba19e06f0c/ruvi/debugger-panic/panic.png)
+
+### 6. A click beside a line
 
 A click where the sign goes, or on the line's number, sets a breakpoint or takes it away. A right click opens a menu.
 
 ![The menu of a line](https://raw.githubusercontent.com/Rue0612/ruvi-media/3f7389924b078b484b6bfe7a7331178c8160f60c/ruvi/debugger-run/3-menu.png)
 
-### 6. When a breakpoint stops, or what it prints
+### 7. When a breakpoint stops, or what it prints
 
 ![The form of a breakpoint](https://raw.githubusercontent.com/Rue0612/ruvi-media/3f7389924b078b484b6bfe7a7331178c8160f60c/ruvi/debugger-run/7-form.png)
 
-### 7. Evaluating an expression
+### 8. Evaluating an expression
 
 First the text, then a question that shows all of it, with Cancel selected. The answer goes to the output.
 
@@ -77,6 +83,7 @@ Everything takes the mouse too: the panel, the wheel over the output, the window
 | Signs: plain, with a condition, that print | `debug_breakpoint_fg`, `debug_condition_fg`, `debug_log_fg` |
 | The line that runs next | `debug_stopped_fg`, `debug_stopped_bg` |
 | Values after the code | `debug_value_fg` |
+| A panic: its sign, its reason and the state | `diagnostic_error_fg` |
 | Changed since the last stop | `debug_changed_fg` |
 | Windows | the shared box (decision 0099) |
 
@@ -88,9 +95,10 @@ Any front end keeps the parts, the values beside the code and the question befor
 
 - Visual Studio and the JetBrains editors are the model for how it looks and behaves (Rue, 2026-12-29).
 - The panel takes the place of the file tree's sidebar while it is open. The tree then opens in its box, and is back in the sidebar after `<F7>`.
+- It always stops at a panic, before the values are gone. No option turns it off: `<F5>` goes on.
 - A watched variable is only read from the program's memory. It never runs code, so it needs no question, and `total(x)` can't be watched.
 - Conditions, messages and expressions run code, so they come only from what the user types in these windows ([decision 0059](../decisions/0059-the-debugger-talks-over-pipes.md)).
 
 ## Not built yet
 
-The value at the cursor, running the test at the cursor, stopping at a panic, and saving the breakpoints.
+The value at the cursor, running the test at the cursor, and saving the breakpoints.
