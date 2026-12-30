@@ -65,7 +65,7 @@ pub use self::flow::{
     FlowTarget, FlowViewMode, UiFlowActionParams, UiFlowCloseParams, UiFlowClosedParams,
     UiFlowFocusParams, UiFlowOpenParams, UiFlowOpenResult, UiFlowUpdateParams,
 };
-pub use self::flow_layout::{FlowColumn, FlowLayout};
+pub use self::flow_layout::{FlowColumn, FlowLayout, FlowMapAction};
 pub use self::help::{HelpCommand, HelpKey, HelpKeysResult, HelpTopic, HelpTopicsResult};
 pub use self::home::{
     HomeActionParams, HomeCloseParams, HomeContent, HomeItem, HomeItemKind, HomeUpdateParams,

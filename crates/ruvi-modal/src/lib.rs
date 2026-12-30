@@ -70,6 +70,7 @@ use ruvi_core::editor::{
     BufferId, CmdlineSnapshot, EditorState, QfWindowKind, VisualSelectionKind,
     VisualSelectionSnapshot, WindowId,
 };
+use ruvi_core::file_lines::line_count;
 use ruvi_core::layout::{LayoutError, NavDirection, SplitAxis};
 use ruvi_core::placement::{WindowKind, WindowOpen};
 use ruvi_core::quickfix::{QuickfixEntry, QuickfixList};
@@ -624,7 +625,7 @@ impl ModalEngine {
                     self.exit_insert(editor)?;
                 }
                 self.grammar.clear();
-                let max_char = editor.active_buffer().len_chars();
+                let max_char = editor.active_buffer().text_end().0;
                 let anchor = CharIdx(anchor.0.min(max_char));
                 self.mode = Mode::Visual(VisualKind::Char);
                 self.visual = Some(VisualState {
@@ -784,7 +785,7 @@ fn visual_linear_range(
             let lg = LineGraphemes::for_line(buf, er);
             let end_char = if lg.is_empty() {
                 // Selecting an empty line in Visual Char includes its newline if not last line
-                if er + 1 < rope.len_lines() {
+                if er + 1 < line_count(rope) {
                     CharIdx(rope.line_to_char(er + 1))
                 } else {
                     e

@@ -53,7 +53,7 @@ Ranges and `:s/…/…/` show no popup.
 - `<S-Tab>` / `<C-p>` — Previous one; past the first, your text comes back. With no popup, `<C-n>` / `<C-p>` go through history
 - `<C-e>` — Close the popup until the next edit
 
-Options: `:help cmdline_completion.enabled`, then `max_items`, `visible_rows` and `min_chars`. Theme keys: `float_bg`, `cursorline_bg`, `which_key_group_fg`, `which_key_separator_fg`.
+Options: `:help cmdline_completion.enabled`, then `max_items`, `visible_rows` and `min_chars`. Theme keys: `float_bg`, `float_fg`, `dialog_selected_bg`, `plugin_muted_fg`.
 
 ## Commands on Lines (`:g`, `:norm`, `:sort`)
 

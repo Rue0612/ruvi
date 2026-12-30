@@ -3,10 +3,11 @@
 
 use std::cell::Cell;
 
-use ruvi_core::overlays::{ContextMenu, MenuGroup, MenuInput, MenuItem, MenuOutcome};
+use ruvi_core::overlays::{ContextMenu, MenuGroup, MenuInput, MenuOutcome};
 use ruvi_modal::KeySequence;
 use ruvi_tui::ui::{context_menu_area, context_menu_item_at, draw_context_menu};
 
+use crate::app::mouse::breakpoint_row_at;
 use crate::external_plugins::Offer;
 use crate::plugin::{HostRequest, LoadOn, Plugin, PluginContext, PluginSpec};
 use crate::*;
@@ -15,8 +16,8 @@ use crate::*;
 mod items;
 
 use self::items::{
-    EditorMenuAction, build_insert_menu, build_tab_menu, build_text_menu, cursor_anchor,
-    dispatch_action, move_cursor_to_click,
+    EditorMenuAction, build_debug_menu, build_insert_menu, build_offer_menu, build_tab_menu,
+    build_text_menu, cursor_anchor, dispatch_action, move_cursor_to_click,
 };
 
 const PLUGIN_NAME: &str = "editor_menu";
@@ -85,24 +86,7 @@ impl EditorMenu {
 
     /// Opens the menu of a chat or a map.
     fn offer(&mut self, offer: Offer, at: (u16, u16), screen: (u16, u16)) -> bool {
-        let mut actions = Vec::new();
-        let groups = offer
-            .groups
-            .into_iter()
-            .map(|(name, offered)| {
-                let items = offered
-                    .into_iter()
-                    .map(|offered| {
-                        actions.push(EditorMenuAction::Plugin {
-                            tab: offer.tab,
-                            run: offered.run,
-                        });
-                        MenuItem::new(offered.label, offered.key)
-                    })
-                    .collect();
-                MenuGroup::new(name.as_deref(), items)
-            })
-            .collect();
+        let (groups, actions) = build_offer_menu(offer);
         self.open(groups, actions, at, screen)
     }
 
@@ -123,6 +107,17 @@ impl EditorMenu {
     #[cfg(test)]
     pub(crate) const fn menu(&self) -> Option<&ContextMenu> {
         self.menu.as_ref()
+    }
+
+    /// Opens the menu of a line's signs and number.
+    fn open_debug(
+        &mut self,
+        offered: Vec<debugger::Offered>,
+        at: (u16, u16),
+        screen: (u16, u16),
+    ) -> bool {
+        let (groups, actions) = build_debug_menu(offered);
+        self.open(groups, actions, at, screen)
     }
 
     fn input(&mut self, input: &MenuInput, cx: &mut PluginContext<'_>) {
@@ -460,6 +455,20 @@ fn open_for_window(
     if !visual && mode != Mode::Normal {
         modal.set_status_message(Some("Context menu unavailable in current mode".to_owned()));
         return false;
+    }
+    if from_pointer && let Some(line) = breakpoint_row_at(editor, wr.rect, col, row) {
+        modal.exit_visual_on_focus_change();
+        let start = editor.active_buffer().rope().line_to_char(line);
+        editor.set_cursor(CharIdx(start));
+        if !plugin.open_debug(
+            debugger::line_menu(editor, modal.registry()),
+            (row, col),
+            (cols, rows),
+        ) {
+            modal.set_status_message(Some(TOO_SMALL_MSG.to_owned()));
+            return false;
+        }
+        return true;
     }
     if from_pointer && !visual {
         move_cursor_to_click(editor, wr, col, row, Mode::Normal);

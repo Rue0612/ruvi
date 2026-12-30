@@ -28,3 +28,20 @@ pub struct FlowColumn {
     #[serde(default)]
     pub style: FlowStyle,
 }
+
+/// Something a plugin can do with a whole `tree` map, whatever node is
+/// selected. Unlike a node's action, it never asks for a line of text.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FlowMapAction {
+    /// Action identifier returned in `ui/flow/action`, with no node.
+    pub id: String,
+    /// What it does, as the right-click menu says it.
+    pub label: String,
+    /// Fewer words for the bar under the map; the label when left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hint: Option<String>,
+    /// The letter or digit that runs it, unless the user's `[keymaps.map]`
+    /// has it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<char>,
+}

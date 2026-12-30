@@ -1,6 +1,7 @@
 //! Read-only text views in a split: `:help` and `:messages`.
 
 use crate::*;
+use ruvi_core::file_lines::line_count;
 
 /// Filetype of the `:messages` view; reopening `:messages` reuses its window.
 pub(crate) const MESSAGES_FILETYPE: &str = "messages";
@@ -126,7 +127,7 @@ pub(crate) fn open_messages(editor: &mut EditorState, modal: &ModalEngine, grid:
     let text = messages_text(modal);
     open(&text, MESSAGES_FILETYPE, editor);
     let rope = editor.active_buffer().rope();
-    let newest = rope.line_to_char(rope.len_lines().saturating_sub(1));
+    let newest = rope.line_to_char(line_count(rope).saturating_sub(1));
     editor.set_cursor(CharIdx(newest));
     if viewports_need_sync(editor, grid.width(), grid.height()) {
         sync_viewport(editor, grid.width(), grid.height());

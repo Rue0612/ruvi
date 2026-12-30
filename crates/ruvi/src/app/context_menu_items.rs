@@ -5,7 +5,7 @@ use ruvi_core::overlays::{MenuGroup, MenuItem};
 use ruvi_core::registers::RegisterName;
 use ruvi_modal::{CommandId, KeyScope, KeymapRegistry, OperatorKind, OperatorTarget};
 
-use crate::external_plugins::MenuRun;
+use crate::external_plugins::{MenuRun, Offer};
 use crate::features::picker::choose::{FLOAT as TAB_LIST_FLOAT, KEYS as KEYS_TAB_LIST};
 use crate::keymaps::{LSP as LSP_KEYS, key_hint_for_command, key_hint_for_grammar_action};
 use crate::*;
@@ -68,6 +68,42 @@ pub(super) fn build_tab_menu(tab: TabId, registry: &KeymapRegistry) -> BuiltMenu
         EditorMenuAction::CloseTab { tab, save: false },
     ];
     (groups, actions)
+}
+
+pub(super) fn build_offer_menu(offer: Offer) -> BuiltMenu {
+    let mut actions = Vec::new();
+    let groups = offer
+        .groups
+        .into_iter()
+        .map(|(name, offered)| {
+            let items = offered
+                .into_iter()
+                .map(|offered| {
+                    actions.push(EditorMenuAction::Plugin {
+                        tab: offer.tab,
+                        run: offered.run,
+                    });
+                    MenuItem::new(offered.label, offered.key)
+                })
+                .collect();
+            MenuGroup::new(name.as_deref(), items)
+        })
+        .collect();
+    (groups, actions)
+}
+
+pub(super) fn build_debug_menu(offered: Vec<debugger::Offered>) -> BuiltMenu {
+    let mut actions = Vec::with_capacity(offered.len());
+    let items = offered
+        .into_iter()
+        .map(|offered| {
+            actions.push(EditorMenuAction::Modal(Action::Custom(CommandId::new(
+                offered.command,
+            ))));
+            MenuItem::new(offered.label, offered.key)
+        })
+        .collect();
+    (vec![MenuGroup::new(None, items)], actions)
 }
 
 pub(super) fn build_insert_menu() -> BuiltMenu {

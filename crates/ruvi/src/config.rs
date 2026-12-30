@@ -572,6 +572,8 @@ pub struct RuviConfig {
     pub autopairs: bool,
     /// Detect tabs vs spaces and the indent width on open, like guess-indent.nvim (`true`).
     pub guess_indent: bool,
+    /// End the last line with a line break on save (`true`, like Vim).
+    pub fixendofline: bool,
     /// Tabline: `0` never, `1` only with 2+ tabs, `2` always (`1`, like Vim).
     pub showtabline: u8,
     /// Which tabs show a close button after the label (`"hover"`).
@@ -728,6 +730,7 @@ impl Default for RuviConfig {
             yank_highlight: 150,
             autopairs: true,
             guess_indent: true,
+            fixendofline: true,
             file_tree: true,
             file_tree_layout: FileTreeLayout::Float,
             file_tree_width: FILE_TREE_WIDTH,
@@ -910,11 +913,13 @@ impl RuviConfig {
         }
     }
 
-    /// Gives a new buffer the `expandtab` and `shiftwidth` defaults; an
-    /// `.editorconfig` or the indent guess may still change them per file.
-    pub const fn apply_indent_defaults(&self, options: &mut BufferOptions) {
+    /// Gives a new buffer the `expandtab`, `shiftwidth` and `fixendofline`
+    /// defaults; an `.editorconfig` or the indent guess may still change them
+    /// per file.
+    pub const fn apply_buffer_defaults(&self, options: &mut BufferOptions) {
         options.expandtab = self.expandtab;
         options.shiftwidth = self.shiftwidth;
+        options.insert_final_newline = self.fixendofline;
     }
 
     /// Converts `inccommand` string into [`ruvi_modal::IncCommandMode`].

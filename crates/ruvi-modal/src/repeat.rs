@@ -219,7 +219,7 @@ impl ModalEngine {
                     } else {
                         CharIdx(
                             (anchor.0 + col_span.saturating_sub(1))
-                                .min(editor.active_buffer().len_chars()),
+                                .min(editor.active_buffer().text_end().0),
                         )
                     };
                     self.mode = Mode::Visual(kind);

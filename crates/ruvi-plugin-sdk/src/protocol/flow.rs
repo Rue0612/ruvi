@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::flow_layout::{FlowColumn, FlowLayout};
+use super::flow_layout::{FlowColumn, FlowLayout, FlowMapAction};
 use super::review::{ReviewId, ReviewLayout, ReviewSide};
 use super::ui::ViewId;
 
@@ -384,6 +384,9 @@ pub struct UiFlowOpenParams {
     /// map closes it, as `q` does.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub back: bool,
+    /// What can be done with the whole `tree` map.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub actions: Vec<FlowMapAction>,
 }
 
 /// `ui/flow/open` result.
@@ -444,6 +447,9 @@ pub struct UiFlowUpdateParams {
     /// Replace the line over an `around` map when `Some`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub summary: Option<Vec<FlowSpan>>,
+    /// Replace the actions of the whole map when `Some`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub actions: Option<Vec<FlowMapAction>>,
 }
 
 /// `ui/flow/focus` parameters (Plugin → Ruvi).
@@ -473,9 +479,10 @@ pub struct UiFlowCloseParams {
 pub struct UiFlowActionParams {
     /// Flow that emitted the action.
     pub flow: FlowId,
-    /// Node id where the action was triggered.
-    pub node: String,
-    /// Triggered [`FlowAction::id`].
+    /// Node of the action; `None` for one of the whole map.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub node: Option<String>,
+    /// Triggered [`FlowAction::id`] or [`FlowMapAction::id`].
     pub action: String,
     /// Inline text entered by the user when [`FlowAction::input`] was `true`.
     #[serde(default, skip_serializing_if = "Option::is_none")]

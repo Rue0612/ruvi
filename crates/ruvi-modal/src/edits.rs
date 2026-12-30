@@ -1,6 +1,7 @@
 //! Single-command edits: `s`/`S`, `r`, paste, `>`/`<`, `J` and case toggles.
 
 use super::*;
+use ruvi_core::file_lines::{text_end, text_end_byte};
 
 impl ModalEngine {
     pub(crate) fn execute_substitute_chars(
@@ -185,8 +186,8 @@ impl ModalEngine {
         let orig_cursor = editor.cursor();
         let buf = editor.active_buffer();
         let rope = buf.rope();
-        let s = range.start.0.min(rope.len_chars());
-        let e = range.end.0.min(rope.len_chars());
+        let s = range.start.0.min(text_end(rope).0);
+        let e = range.end.0.min(text_end(rope).0);
         if s >= e {
             return Ok(());
         }
@@ -398,7 +399,7 @@ impl ModalEngine {
                             repeated.push_str(single_line);
                         }
                         let orig_cur = editor.cursor();
-                        let len_bytes = editor.active_buffer().len_bytes();
+                        let len_bytes = text_end_byte(editor.active_buffer().rope()).0;
                         let cs = ChangeSet::single(
                             Edit::new(ByteIdx(0), ByteIdx(len_bytes), repeated),
                             editor.active_buffer().rope(),
@@ -572,7 +573,7 @@ impl ModalEngine {
                     }
                 }
                 if !eof_append.is_empty() {
-                    let eof_b = rope.len_bytes();
+                    let eof_b = text_end_byte(rope).0;
                     edits.push(Edit::new(ByteIdx(eof_b), ByteIdx(eof_b), eof_append));
                 }
                 if !edits.is_empty() {

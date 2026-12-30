@@ -11,6 +11,7 @@ use regex::{Regex, RegexBuilder};
 use ruvi_core::buffer::Buffer;
 use ruvi_core::coords::{BufferRow, CharIdx, VisualRow};
 use ruvi_core::editor::BufferId;
+use ruvi_core::file_lines::text_end_byte;
 use thiserror::Error;
 
 use crate::actions::ModalError;
@@ -259,9 +260,12 @@ pub(crate) fn forward_effective_start(buf: &Buffer, m: &SearchMatch) -> usize {
 pub fn find_all_matches(buf: &Buffer, regex: &Regex) -> Vec<SearchMatch> {
     let rope = buf.rope();
     let text = rope.to_string();
+    let text_end = text_end_byte(rope).0;
     let mut out = Vec::new();
 
-    for m in regex.find_iter(&text) {
+    // No line starts after the last line break.
+    let in_lines = |m: &regex::Match<'_>| m.start() <= text_end;
+    for m in regex.find_iter(&text).take_while(in_lines) {
         let start_byte = m.start();
         let end_byte = m.end();
         let start_char = CharIdx(rope.byte_to_char(start_byte));

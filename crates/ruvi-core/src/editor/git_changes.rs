@@ -7,6 +7,7 @@ use super::git_signs::draws_own_changes;
 use super::{EditorState, FloatInk};
 use crate::buffer::LineEnding;
 use crate::coords::{ByteIdx, CharIdx};
+use crate::file_lines::line_count;
 use crate::git_signs::hunks::{Lines, changes, edits, picked};
 use crate::git_signs::{GitPick, NO_CHANGE, count_changes};
 use crate::tx::{ChangeSet, Edit, Transaction, TxOrigin};
@@ -49,13 +50,14 @@ impl EditorState {
         let before = self.cursor();
         let committed = ChangeSet::from_edits(edits, buf.rope()).and_then(|changes| {
             let origin = TxOrigin::User;
-            self.commit_active(Transaction::new(changes, Some(before), None, None, origin))
+            let tx = Transaction::new(changes, Some(before), None, None, origin);
+            self.commit_buffer(self.active_buffer_id(), tx)
         });
         if let Err(error) = committed {
             return error.to_string();
         }
         let rope = self.active_buffer().rope();
-        let last = rope.len_lines().saturating_sub(1);
+        let last = line_count(rope).saturating_sub(1);
         let start = CharIdx(rope.line_to_char(row.min(last)));
         if !matches!(pick, GitPick::All) {
             self.set_cursor(start);

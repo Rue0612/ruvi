@@ -5,7 +5,7 @@ use ruvi_core::packages::status::State;
 use ruvi_modal::KeyCode;
 use ruvi_modal::KeyModifiers;
 use ruvi_protocols::lsp::progress::ProgressKind;
-use ruvi_tui::ui::{CellModifiers, MouseButton, MouseKind, SELECTION_GLYPH};
+use ruvi_tui::ui::{CellModifiers, MouseButton, MouseKind};
 
 #[test]
 fn an_installed_plugin_missing_from_config_is_labelled_and_not_reinstallable() {
@@ -37,7 +37,7 @@ fn the_selected_row_is_filled_and_bold_without_a_marker() {
     let rig = languages();
     let theme = UiTheme::default();
     let (grid, text) = screen(&rig, 110, 30);
-    assert!(!text.contains(SELECTION_GLYPH), "{text}");
+    assert!(!text.contains('❯'), "{text}");
     let (row, col) = grid.cursor_pos().unwrap();
     assert!(grid.row_text(row).contains("C and C++"), "{text}");
     let cell = grid.get(row, col).unwrap();
