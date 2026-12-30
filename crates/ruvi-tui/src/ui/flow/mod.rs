@@ -8,6 +8,7 @@ mod card_beside;
 mod card_contrast;
 mod card_detail;
 mod card_folder;
+mod card_ink;
 mod card_joints;
 mod card_keys;
 mod card_links;

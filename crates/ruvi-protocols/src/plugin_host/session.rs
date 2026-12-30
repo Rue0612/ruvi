@@ -20,6 +20,7 @@ use tokio::process::{Child, ChildStderr, Command};
 use super::launch::Launch;
 use super::options::HostOptions;
 use super::site_gate::SiteGate;
+use crate::error_lines::log_error_lines;
 use crate::lsp::connection::{Connection, ConnectionOptions, RequestError};
 use crate::lsp::mailbox::IncomingReceiver;
 use crate::plugin::{
@@ -302,10 +303,10 @@ impl Session {
             }
             let name = launch.name.clone();
             tokio::spawn(async move {
-                let mut lines = stderr.lines();
-                while let Ok(Some(line)) = lines.next_line().await {
+                let log = |line: std::fmt::Arguments<'_>| {
                     log::info!(target: "ruvi::plugin", "{name}: {line}");
-                }
+                };
+                log_error_lines(stderr, log).await;
             });
         }
         let (conn, incoming) = Connection::start_with(

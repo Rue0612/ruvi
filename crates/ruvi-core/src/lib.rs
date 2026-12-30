@@ -34,12 +34,12 @@ pub mod inlay;
 #[cfg(test)]
 mod inlay_tests;
 pub mod io;
-mod last_break;
 pub mod layout;
 mod layout_neighbor;
 pub mod list_panel;
 pub mod list_scroll;
 pub mod message_pager;
+mod moved_lines;
 pub(crate) mod no_links;
 pub mod overlays;
 #[cfg(feature = "treesitter")]
@@ -54,6 +54,7 @@ pub mod quickfix;
 pub mod registers;
 pub mod review;
 pub mod sandbox;
+mod save_edits;
 pub mod side_panel;
 pub mod site;
 pub mod statusline;
