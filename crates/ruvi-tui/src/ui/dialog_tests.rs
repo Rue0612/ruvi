@@ -1,6 +1,7 @@
 //! Tests for how the choice dialog is drawn, and which of it the user saw.
 
 use super::*;
+use crate::ui::PluginRole;
 use crate::ui::block::BAR;
 use ruvi_core::overlays::{DialogInput, DialogOutcome};
 
@@ -107,7 +108,7 @@ fn the_selected_answer_is_highlighted_with_theme_colors() {
         assert_eq!(at(trust_row, col).bg, theme.block_bg());
     }
     assert_eq!(at(not_now_row, left).fg, theme.float_border_fg);
-    assert_eq!(at(trust_row, left).fg, theme.gutter_fg);
+    assert_eq!(at(trust_row, left).fg, theme.block_bar_fg());
     assert_eq!(at(trust_row, left + TEXT_AT).fg, theme.dialog_key_fg);
 }
 
@@ -281,7 +282,7 @@ fn answers_are_dimmed_until_they_work() {
     let cell = grid
         .get(u16::try_from(row).unwrap(), u16::try_from(col).unwrap())
         .unwrap();
-    assert_eq!(cell.fg, theme.plugin_fg(PluginRole::Muted));
+    assert_eq!(cell.fg, theme.block_muted_fg());
     assert_eq!(cell.bg, theme.block_bg());
 }
 

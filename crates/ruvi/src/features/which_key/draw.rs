@@ -2,9 +2,7 @@
 
 use ruvi_core::display_map::char_display_width;
 use ruvi_core::layout::Rect;
-use ruvi_tui::ui::{
-    Block, CellGrid, CellModifiers, Color, PluginRole, UiTheme, draw_block, put_keys,
-};
+use ruvi_tui::ui::{Block, CellGrid, CellModifiers, Color, UiTheme, draw_block, put_keys};
 
 use super::entries::Entry;
 use super::layout::{COL_SPACING, KEY_GAP, Panel, split};
@@ -147,7 +145,7 @@ fn draw_header(
             bold,
         );
     }
-    let dim = theme.plugin_fg(PluginRole::Muted);
+    let dim = theme.block_muted_fg();
     put(
         grid,
         (row, x + PART_GAP, end),

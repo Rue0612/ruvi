@@ -8,7 +8,6 @@ use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
 use super::block::{RIGHT_PAD, TEXT_AT, fill_block, select_block_row};
-use super::render::PluginRole;
 use super::{CellGrid, CellModifiers, Color, CursorShape, UiTheme, sanitize_text};
 
 /// The line between groups.
@@ -213,12 +212,12 @@ fn draw_dividers(grid: &mut CellGrid, theme: &UiTheme, menu: &ContextMenu, area:
     let marker_col = area.left + TEXT_AT;
     let end = area.left + area.width;
     let line_style = CellStyle {
-        fg: theme.gutter_fg,
+        fg: theme.block_bar_fg(),
         bg: theme.block_bg(),
         modifiers: CellModifiers::NONE,
     };
     let title_style = CellStyle {
-        fg: theme.plugin_fg(PluginRole::Muted),
+        fg: theme.block_muted_fg(),
         bg: theme.block_bg(),
         modifiers: CellModifiers::NONE,
     };
@@ -336,7 +335,7 @@ pub fn draw_context_menu(grid: &mut CellGrid, theme: &UiTheme, menu: &ContextMen
         width: area.width,
         height: area.height,
     };
-    fill_block(grid, block, theme.gutter_fg, theme);
+    fill_block(grid, block, theme.block_bar_fg(), theme);
     draw_dividers(grid, theme, menu, area);
 
     let mut selected_row = None;

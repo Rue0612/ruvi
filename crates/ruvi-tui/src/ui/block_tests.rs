@@ -37,7 +37,7 @@ fn an_airy_block_leaves_the_rows_between_title_and_keys() {
     );
     assert_eq!(grid.row_text(8).trim(), BAR);
     assert_eq!(grid.row_text(9).trim(), "");
-    assert_eq!(grid.get(2, 2).unwrap().fg, theme.gutter_fg);
+    assert_eq!(grid.get(2, 2).unwrap().fg, theme.block_bar_fg());
 }
 
 #[test]

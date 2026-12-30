@@ -59,6 +59,27 @@ impl UiTheme {
         mix(self.float_bg, self.fg, SELECTED_MIX_PERMILLE)
     }
 
+    /// Secondary text on a block's surfaces (`block_bg()`, `dialog_selected_bg`,
+    /// and `float_bg`), calibrated for WCAG AA text contrast (>= 4.5:1).
+    #[must_use]
+    pub const fn block_muted_fg(&self) -> Color {
+        self.statusline_devinfo_fg
+    }
+
+    /// Default left bar and divider color on `block_bg()`, calibrated for
+    /// WCAG AA non-text contrast (>= 3.0:1).
+    #[must_use]
+    pub const fn block_bar_fg(&self) -> Color {
+        self.indent_scope_fg
+    }
+
+    /// Fuzzy match highlight foreground on `block_bg()` and `dialog_selected_bg`,
+    /// calibrated for WCAG AA text contrast (>= 4.5:1).
+    #[must_use]
+    pub const fn block_match_fg(&self) -> Color {
+        self.diagnostic_info_fg
+    }
+
     /// A chat panel's background: `transcript_panel_bg`, or mixed.
     #[must_use]
     pub const fn chat_panel_bg(&self) -> Color {

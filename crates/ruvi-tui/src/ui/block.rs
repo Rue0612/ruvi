@@ -95,7 +95,12 @@ impl Block<'_> {
 /// [`Block::content`] does.
 pub fn draw_block(grid: &mut CellGrid, area: Rect, block: &Block, theme: &UiTheme) -> Rect {
     let bar = block.role.map(|role| theme.plugin_fg(role));
-    fill_block(grid, area, bar.unwrap_or(theme.gutter_fg), theme);
+    fill_block(
+        grid,
+        area,
+        bar.unwrap_or_else(|| theme.block_bar_fg()),
+        theme,
+    );
     let content = block.content(area);
     let end = area.row.saturating_add(area.height);
     let room = usize::from(content.width);
@@ -197,7 +202,7 @@ pub(super) fn put_head(
     };
     let title = [(title.to_owned(), fg, CellModifiers::BOLD)];
     put_spans(grid, row, col, &title, title_room, bg);
-    let muted = theme.plugin_fg(PluginRole::Muted);
+    let muted = theme.block_muted_fg();
     let beside = [(beside.to_owned(), muted, CellModifiers::NONE)];
     let at = col.saturating_add(u16::try_from(beside_at).unwrap_or(u16::MAX));
     put_spans(grid, row, at, &beside, room, bg);
@@ -232,7 +237,7 @@ pub fn put_keys_on(
     theme: &UiTheme,
 ) {
     let words = keys_width(keys) <= room;
-    let muted = theme.plugin_fg(PluginRole::Muted);
+    let muted = theme.block_muted_fg();
     let mut spans: Vec<Span> = Vec::new();
     for (index, (key, does)) in keys.iter().enumerate() {
         if index > 0 {

@@ -61,7 +61,7 @@ pub(super) fn mark(e: &Entry, failed: bool, theme: &UiTheme) -> (&'static str, C
         State::Installed | State::InPath(_) => ("✓", theme.packages_ok_fg),
         State::Outdated => ("↑", theme.packages_outdated_fg),
         State::Unlisted => ("?", theme.packages_outdated_fg),
-        State::Available | State::Unsupported => ("·", theme.gutter_fg),
+        State::Available | State::Unsupported => ("·", theme.block_muted_fg()),
     }
 }
 

@@ -10,7 +10,7 @@ use crate::ui::block::{
 };
 use crate::ui::grid::{CellGrid, CellModifiers, CursorShape};
 use crate::ui::overlays::{put_spans, render_compact_fallback, width};
-use crate::ui::render::{PluginRole, UiTheme};
+use crate::ui::render::UiTheme;
 use crate::ui::responsive::wrap_text as wrap;
 
 /// Widest dialog text, without the block's edges.
@@ -360,7 +360,9 @@ pub fn render_dialog(dialog: &DialogSnapshot, grid: &mut CellGrid, theme: &UiThe
         return;
     };
     grid.dim();
-    let bar = theme.care_fg(dialog.kind).unwrap_or(theme.gutter_fg);
+    let bar = theme
+        .care_fg(dialog.kind)
+        .unwrap_or_else(|| theme.block_bar_fg());
     fill_block(grid, layout.area, bar, theme);
     let title_fg = theme.care_fg(dialog.kind).unwrap_or(theme.float_fg);
     for (row, line) in (layout.head_top..).zip(&layout.head) {
@@ -450,7 +452,7 @@ fn draw_choice(
     let (label_fg, key_fg) = if answerable {
         (theme.float_fg, theme.dialog_key_fg)
     } else {
-        let muted = theme.plugin_fg(PluginRole::Muted);
+        let muted = theme.block_muted_fg();
         (muted, muted)
     };
     let (bg, state) = if answerable && index == dialog.selected {

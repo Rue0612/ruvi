@@ -7,7 +7,7 @@ use ruvi_core::editor::{CursorFloatSnapshot, FloatInk, FloatSpan, FloatStyle};
 use ruvi_core::layout::Rect;
 
 use super::pane::diagnostic_fg;
-use super::{FileIconKind, PluginRole, UiTheme};
+use super::{FileIconKind, UiTheme};
 use crate::ui::block::{BAR, Block, RIGHT_PAD, TEXT_AT, draw_block, select_block_row};
 use crate::ui::grid::{CellGrid, CellModifiers, Color};
 use crate::ui::overlays::put_spans;
@@ -214,7 +214,7 @@ fn put_lines(
         put_bar(grid, (row, area.col), theme.float_border_fg, theme);
         let at = usize::from(inner.width).saturating_sub(count.width());
         let col = inner.col + u16::try_from(at).unwrap_or(0);
-        let span = [(count, theme.gutter_fg, CellModifiers::NONE)];
+        let span = [(count, theme.block_muted_fg(), CellModifiers::NONE)];
         let room = usize::from(inner.width);
         put_spans(grid, row, col, &span, room, theme.block_bg());
     }
@@ -309,10 +309,10 @@ fn pieces(
                         modifiers |= CellModifiers::UNDERLINE | CellModifiers::BOLD;
                     }
                     FloatStyle::Match => {
-                        fg = theme.statusline_mode_bg;
+                        fg = theme.block_match_fg();
                         modifiers |= CellModifiers::BOLD;
                     }
-                    FloatStyle::Muted => fg = theme.plugin_fg(PluginRole::Muted),
+                    FloatStyle::Muted => fg = theme.block_muted_fg(),
                     FloatStyle::FileIcon(kind) => {
                         let kind = FileIconKind::from_name(kind).unwrap_or(FileIconKind::Default);
                         fg = theme.file_icons.get(kind);

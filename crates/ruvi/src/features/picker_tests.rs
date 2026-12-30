@@ -453,10 +453,7 @@ fn selected_row_renders_marker_bold_text_and_keeps_match_color() {
     let lib_text = grid.row_text(row_lib);
     assert!(lib_text.contains("▎ src/lib.rs"), "{lib_text:?}");
     let l_col = u16::try_from(lib_text.chars().position(|c| c == 'l').unwrap()).unwrap();
-    assert_eq!(
-        grid.get(row_lib, l_col).unwrap().fg,
-        theme.statusline_mode_bg
-    );
+    assert_eq!(grid.get(row_lib, l_col).unwrap().fg, theme.block_match_fg());
 }
 
 /// The rows of the screen that the palette covers.

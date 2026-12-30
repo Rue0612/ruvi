@@ -9,7 +9,6 @@ use ruvi_tui::ui::{CellGrid, UiTheme};
 
 use super::*;
 use crate::plugin::PluginHost;
-use ruvi_tui::ui::PluginRole;
 
 struct AsyncRig {
     _dir: tempfile::TempDir,
@@ -162,10 +161,7 @@ fn files_zero_matches_renders_muted_message() {
         .unwrap();
     let row_text = grid.row_text(msg_row);
     let col = u16::try_from(row_text.chars().position(|c| c == 'N').unwrap()).unwrap();
-    assert_eq!(
-        grid.get(msg_row, col).unwrap().fg,
-        theme.plugin_fg(PluginRole::Muted)
-    );
+    assert_eq!(grid.get(msg_row, col).unwrap().fg, theme.block_muted_fg());
 }
 
 #[test]
@@ -266,7 +262,7 @@ fn old_grep_results_stay_muted_and_closed_to_enter_until_the_new_ones_arrive() {
 
     rig.picker().set_worker_paused(true);
     rig.type_raw("h");
-    let muted = UiTheme::default().plugin_fg(PluginRole::Muted);
+    let muted = UiTheme::default().block_muted_fg();
     let colors = |rig: &AsyncRig| {
         let (grid, screen) = rig.render_screen(100, 30);
         let row = (0..30)

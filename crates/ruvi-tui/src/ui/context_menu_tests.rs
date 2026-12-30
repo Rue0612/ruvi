@@ -85,11 +85,11 @@ fn selected_row_is_bold_and_marked_and_no_color_emits_reverse() {
 
     let bar_cell = grid.get(unsel_row, area.left).unwrap();
     assert_eq!(grid.resolve_grapheme(&bar_cell.grapheme), BAR);
-    assert_eq!(bar_cell.fg, theme.gutter_fg);
+    assert_eq!(bar_cell.fg, theme.block_bar_fg());
     assert_eq!(bar_cell.bg, theme.block_bg());
 
     let header_cell = grid.get(area.top + 2, marker_col).unwrap();
-    assert_eq!(header_cell.fg, theme.plugin_fg(PluginRole::Muted));
+    assert_eq!(header_cell.fg, theme.block_muted_fg());
     assert_eq!(header_cell.bg, theme.block_bg());
 
     let mut ser = FrameSerializer::with_no_color(true);

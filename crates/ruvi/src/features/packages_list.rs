@@ -114,7 +114,11 @@ impl Packages {
         theme: &UiTheme,
     ) -> Option<u16> {
         let area = frame.layout.list;
-        let muted = (theme.gutter_fg, theme.block_bg(), CellModifiers::NONE);
+        let muted = (
+            theme.block_muted_fg(),
+            theme.block_bg(),
+            CellModifiers::NONE,
+        );
         if frame.rows.is_empty() {
             let text = if !shared.loaded {
                 return None;
@@ -219,7 +223,7 @@ fn render_row(
         CellModifiers::NONE
     };
     let plain = (theme.float_fg, bg, CellModifiers::NONE);
-    let muted = (theme.gutter_fg, bg, CellModifiers::NONE);
+    let muted = (theme.block_muted_fg(), bg, CellModifiers::NONE);
     let failed = |e: &Entry| shared.failures.contains_key(&key(e));
     let offset = |n: usize| col.saturating_add(u16::try_from(n).unwrap_or(u16::MAX));
     match row {

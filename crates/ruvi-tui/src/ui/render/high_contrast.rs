@@ -149,7 +149,7 @@ impl UiTheme {
             mark_sign_fg: Color::Rgb(186, 255, 232),     // #BAFFE8
             diagnostic_error_fg: Color::Rgb(255, 196, 208),
             diagnostic_warn_fg: Color::Rgb(255, 240, 128),
-            diagnostic_info_fg: Color::Rgb(166, 248, 255),
+            diagnostic_info_fg: Color::Rgb(184, 250, 255), // #B8FAFF (14.41:1 on block_bg, 4.71:1 on dialog_selected_bg)
             diagnostic_hint_fg: Color::Rgb(186, 255, 232),
             diagnostic_error_bg: Color::Rgb(64, 12, 24),
             diagnostic_warn_bg: Color::Rgb(58, 44, 0),
@@ -190,7 +190,7 @@ impl UiTheme {
             yank_bg: Color::Rgb(166, 255, 178),      // #A6FFB2 (17.4:1)
             packages_ok_fg: Color::Rgb(166, 255, 178),
             packages_outdated_fg: Color::Rgb(255, 240, 128),
-            packages_failed_fg: Color::Rgb(255, 196, 208),
+            packages_failed_fg: Color::Rgb(255, 229, 235), // #FFE5EB (4.58:1 on dialog_selected_bg)
             packages_busy_fg: Color::Rgb(166, 248, 255),
             plugin: PluginColors {
                 brand_fg: Some(Color::Rgb(255, 160, 96)), // High-contrast orange #FFA060
@@ -224,7 +224,7 @@ impl UiTheme {
             progress_running_fg: Color::Rgb(255, 240, 128),
             progress_done_fg: Color::Rgb(166, 255, 178),
             dialog_key_fg: Color::Rgb(255, 240, 128),
-            dialog_selected_bg: Color::Rgb(82, 90, 124), // #525A7C (3.10:1 vs black)
+            dialog_selected_bg: Color::Rgb(95, 104, 142), // #5F688E (3.06:1 vs block_bg, 3.86:1 vs black)
             more_msg_fg: Color::Rgb(166, 255, 178),
             statusline_insert_bg: Color::Rgb(166, 255, 178),
             statusline_visual_bg: Color::Rgb(245, 212, 255),

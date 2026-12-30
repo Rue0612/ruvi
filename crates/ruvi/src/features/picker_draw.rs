@@ -4,8 +4,8 @@
 
 use ruvi_core::layout::Rect;
 use ruvi_tui::ui::{
-    CellGrid, CellModifiers, Color, CursorShape, PluginRole, Span as Cells, UiTheme, draw_block,
-    put_spans, select_block_row,
+    CellGrid, CellModifiers, Color, CursorShape, Span as Cells, UiTheme, draw_block, put_spans,
+    select_block_row,
 };
 
 use super::super::file_tree::display_width;
@@ -70,8 +70,8 @@ fn row_texts(row: &Row<'_>, theme: &UiTheme, selected: bool) -> (Text, Option<Te
     let style = |role: Role| {
         let (fg, bold) = match role {
             Role::Text => (theme.float_fg, selected),
-            Role::Muted => (theme.plugin_fg(PluginRole::Muted), false),
-            Role::Match => (theme.statusline_mode_bg, true),
+            Role::Muted => (theme.block_muted_fg(), false),
+            Role::Match => (theme.block_match_fg(), true),
             Role::Icon(kind) => (theme.file_icons.get(kind), false),
         };
         let bold = if bold {
@@ -221,7 +221,7 @@ impl Picker {
         };
         // The cursor needs a column after the text.
         let (scrolled, tail) = visible_query_tail(&self.query, query_room.saturating_sub(1));
-        let muted = theme.plugin_fg(PluginRole::Muted);
+        let muted = theme.block_muted_fg();
         let mut text = Vec::new();
         if scrolled {
             text.push((SCROLL_ELLIPSIS.to_owned(), muted, CellModifiers::NONE));
@@ -261,7 +261,7 @@ impl Picker {
             .list
             .set((list.row, area.col, usize::from(area.width), rows));
         let cols = usize::from(list.width);
-        let muted = theme.plugin_fg(PluginRole::Muted);
+        let muted = theme.block_muted_fg();
         let visible = source.rows(scroll..scroll + rows, &self.query);
         if visible.is_empty() {
             let message = empty_state_message(source.display_state(&self.query), &self.query);

@@ -424,7 +424,7 @@ impl UiTheme {
             yank_bg: Color::Rgb(126, 201, 216),   // Sky 90% over Base (IncSearch)
             packages_ok_fg: Color::Rgb(166, 227, 161), // Green #A6E3A1
             packages_outdated_fg: Color::Rgb(249, 226, 175), // Yellow #F9E2AF
-            packages_failed_fg: Color::Rgb(243, 139, 168), // Red #F38BA8
+            packages_failed_fg: Color::Rgb(247, 174, 194), // Light Red #F7AEC2
             packages_busy_fg: Color::Rgb(137, 180, 250), // Blue #89B4FA
             plugin: PluginColors {
                 brand_fg: Some(Color::Rgb(226, 98, 42)), // ruvi brand cursor #E2622A
@@ -449,7 +449,7 @@ impl UiTheme {
             folded_bg: Color::Reset,                 // Transparent terminal bg
             which_key_group_fg: Color::Rgb(137, 180, 250), // Blue #89B4FA
             which_key_desc_fg: Color::Rgb(205, 214, 244), // Text #CDD6F4
-            which_key_separator_fg: Color::Rgb(108, 112, 134), // Overlay0 #6C7086
+            which_key_separator_fg: Color::Rgb(186, 194, 222), // Subtext1 #BAC2DE
             progress_title_fg: Color::Rgb(137, 180, 250), // Blue #89B4FA (Title)
             progress_icon_fg: Color::Rgb(137, 180, 250), // Blue #89B4FA (Question)
             progress_running_fg: Color::Rgb(249, 226, 175), // Yellow #F9E2AF (WarningMsg)
