@@ -13,8 +13,15 @@ use ruvi_core::sandbox::find_program;
 use ruvi_protocols::lsp::sync::Waker;
 use serde::Deserialize;
 
+use super::test_at::TestAt;
+
 const CARGO: &str = "cargo";
 const MANIFEST: &str = "Cargo.toml";
+/// Tests run one at a time, or a step could jump from one to another, and
+/// print as they go.
+const TEST_ARGUMENTS: [&str; 2] = ["--test-threads=1", "--nocapture"];
+/// After the name of a test, to run it alone, also when it has `#[ignore]`.
+const ONE_TEST: [&str; 2] = ["--exact", "--include-ignored"];
 
 /// What kind of program a target is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -45,6 +52,8 @@ pub(crate) struct Target {
     manifest: PathBuf,
     /// Its main file.
     source: PathBuf,
+    /// The full name of its only test to run.
+    test: Option<String>,
 }
 
 /// What `cargo metadata` tells of a project.
@@ -107,6 +116,7 @@ fn package_targets(package: &Package) -> Vec<Target> {
                 choice: choice.iter().map(|&word| word.to_owned()).collect(),
                 manifest: package.manifest_path.clone(),
                 source: target.src_path.clone(),
+                test: None,
             });
         };
         let name = target.name.as_str();
@@ -147,13 +157,28 @@ fn read_metadata(json: &[u8]) -> Result<Project, String> {
 impl Project {
     /// Puts first what belongs to the open `file`: its own target, then the
     /// others of its package.
-    pub(crate) fn near(&mut self, file: &Path) {
+    fn near(&mut self, file: &Path) {
         let package = package_dir(file).map(|dir| dir.join(MANIFEST));
         self.targets.sort_by_key(|target| {
             let own = target.source == file;
             let near = Some(&target.manifest) == package.as_ref();
             (!own, !near)
         });
+    }
+
+    /// Puts the test at the cursor first, when one of the targets has it.
+    fn add_test(&mut self, test: &TestAt) {
+        let mut tests = self.targets.iter().filter(|t| t.kind == Kind::Tests);
+        let found =
+            tests.find_map(|target| Some((target, test.name_in(&self.root, &target.source)?)));
+        if let Some((target, name)) = found {
+            let target = Target {
+                name: test.name().to_owned(),
+                test: Some(name),
+                ..target.clone()
+            };
+            self.targets.insert(0, target);
+        }
     }
 }
 
@@ -166,7 +191,29 @@ impl Target {
             choice: Vec::new(),
             manifest: PathBuf::new(),
             source: PathBuf::new(),
+            test: None,
         }
+    }
+
+    pub(crate) const fn is_one_test(&self) -> bool {
+        self.test.is_some()
+    }
+
+    /// What it is, in a word or two.
+    pub(crate) const fn label(&self) -> &'static str {
+        match self.test {
+            Some(_) => "this test",
+            None => self.kind.label(),
+        }
+    }
+
+    /// What it runs with.
+    pub(crate) fn arguments(&self) -> Vec<String> {
+        let one = self.test.iter().map(String::as_str);
+        let one = one.chain(self.test.iter().flat_map(|_| ONE_TEST));
+        let tests = TEST_ARGUMENTS.into_iter();
+        let all = one.chain(tests.filter(|_| self.kind == Kind::Tests));
+        all.map(str::to_owned).collect()
     }
 
     fn build_arguments(&self) -> Vec<String> {
@@ -272,19 +319,32 @@ impl Teller {
 }
 
 impl Job {
-    /// Asks Cargo what the project of `dir` can run.
+    /// Asks Cargo what the project of `dir` can run. What belongs to the
+    /// open `file` comes first, and before it the test at the cursor.
     ///
     /// # Errors
     /// Why Cargo didn't start.
-    pub(crate) fn look(dir: &Path, wake: Waker) -> Result<Self, String> {
+    pub(crate) fn look(
+        dir: &Path,
+        file: Option<PathBuf>,
+        test: Option<TestAt>,
+        wake: Waker,
+    ) -> Result<Self, String> {
         let arguments = ["metadata", "--no-deps", "--format-version", "1"];
         let arguments = arguments.map(str::to_owned);
-        Self::start(dir, &arguments, wake, |stdout| {
+        Self::start(dir, &arguments, wake, move |stdout| {
             let mut json = Vec::new();
             stdout
                 .read_to_end(&mut json)
                 .map_err(|err| err.to_string())?;
-            read_metadata(&json).map(JobNews::Found)
+            let mut project = read_metadata(&json)?;
+            if let Some(file) = file {
+                project.near(&file);
+            }
+            if let Some(test) = test {
+                project.add_test(&test);
+            }
+            Ok(JobNews::Found(project))
         })
     }
 

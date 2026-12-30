@@ -36,6 +36,8 @@ pub enum InsertKey {
     NormalOnce,
     /// Back to Insert mode once the command of `<C-o>` is done.
     Resume,
+    /// A key of Select mode, which runs inside an insert.
+    Selected(SelectKey),
 }
 
 /// A key that waits for more keys in Insert mode.
@@ -307,6 +309,7 @@ impl ModalEngine {
             InsertKey::BreakUndo => self.break_insert_undo(editor),
             InsertKey::NormalOnce => self.start_normal_once(editor)?,
             InsertKey::Resume => self.resume_insert(editor)?,
+            InsertKey::Selected(key) => self.run_select_key(key, editor)?,
         }
         Ok(())
     }

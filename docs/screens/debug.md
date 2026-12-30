@@ -14,6 +14,10 @@ The first `<F5>` asks. The next ones run the same again.
 
 ![What do you want to run?](https://raw.githubusercontent.com/Rue0612/ruvi-media/3f7389924b078b484b6bfe7a7331178c8160f60c/ruvi/debugger-run/1-choose.png)
 
+With the cursor in a test, that test alone is the first choice:
+
+![The test at the cursor](https://raw.githubusercontent.com/Rue0612/ruvi-media/33aa12e9f1450d4989f545ecab7870bbd66bd9a3/ruvi/debugger-test/choose.png)
+
 ### 2. Stopped
 
 The panel is at the left and the output under the code. The line that runs next has its own sign and color, and the values of the variables show at the end of the lines above it. The last line of the screen says what the keys do.
@@ -93,6 +97,7 @@ Everything takes the mouse too: the panel, the wheel over the output, the window
 | --- | --- |
 | Signs: plain, with a condition, that print | `debug_breakpoint_fg`, `debug_condition_fg`, `debug_log_fg` |
 | The line that runs next | `debug_stopped_fg`, `debug_stopped_bg` |
+| "this test" in the choices | `debug_log_fg` |
 | Values after the code | `debug_value_fg` |
 | A panic: its sign, its reason and the state | `diagnostic_error_fg` |
 | Changed since the last stop | `debug_changed_fg` |
@@ -112,4 +117,4 @@ Any front end keeps the parts, the values beside the code and the question befor
 
 ## Not built yet
 
-Running the test at the cursor, and saving the breakpoints.
+Saving the breakpoints.

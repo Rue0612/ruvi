@@ -65,8 +65,7 @@ pub fn client_capabilities() -> ClientCapabilities {
             completion: Some(CompletionClientCapabilities {
                 dynamic_registration: Some(false),
                 completion_item: Some(ClientCompletionItemOptions {
-                    // Tabstop navigation is not built yet: servers send plain text.
-                    snippet_support: Some(false),
+                    snippet_support: Some(true),
                     deprecated_support: Some(true),
                     label_details_support: Some(true),
                     ..ClientCompletionItemOptions::default()

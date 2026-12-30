@@ -1,4 +1,5 @@
 use super::*;
+use crate::ui::flow::card_text::{PROGRESS_EMPTY, PROGRESS_FILLED};
 
 fn linearize(channel: u8) -> f64 {
     let s = f64::from(channel) / 255.0;
@@ -100,6 +101,8 @@ fn draw_with_theme(
     let mut grid = CellGrid::new(area.width, area.row + area.height);
     let frame = CardsFrame {
         views: None,
+        waiting: None,
+        moving: None,
         gliding: &[],
         title: &session.title,
         summary: &session.summary,

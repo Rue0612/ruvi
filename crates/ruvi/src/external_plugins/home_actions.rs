@@ -16,6 +16,7 @@ use super::home_draw::{HomeHit, HomeLayout, Shown, render};
 use super::home_tab::HomeChoice;
 use super::host_ui::PluginUi;
 use super::key_hints::keys_of;
+use super::key_name::key_name;
 use super::tabs;
 use crate::app::plugin_ui::is_blank;
 
@@ -82,7 +83,8 @@ const TOO_LATE: &str = "only the plugin `home` names in config.toml may open a h
 fn hints(registry: &KeymapRegistry) -> Vec<(String, &'static str)> {
     let group = |(ids, name): &(&[&str], &'static str)| {
         let keys = keys_of(registry, HOME_FILETYPE, KEYS, ids);
-        (!keys.is_empty()).then(|| (keys.join(" "), *name))
+        let names: Vec<_> = keys.iter().map(|key| key_name(key)).collect();
+        (!names.is_empty()).then(|| (names.join(" "), *name))
     };
     HINTS.iter().filter_map(group).collect()
 }

@@ -266,9 +266,8 @@ pub(crate) fn home_plugin<'a>(
     (asked && !config.home.is_empty()).then_some(config.home.as_str())
 }
 
-/// Draws the home screen, the review bar or the chat, then the plugin views
-/// and the flow over the editor. The dialog goes on top again, so a question
-/// is never hidden.
+/// Draws the plugin views and the flow over the editor. The dialog goes on
+/// top again, so a question is never hidden.
 pub(crate) fn render(
     services: &RuntimeServices,
     editor: &EditorState,
@@ -279,9 +278,21 @@ pub(crate) fn render(
     draw_layers(ui, &services.plugins, editor, grid, theme);
 }
 
-/// The layers of [`render`], bottom to top. The chat and the map are the
-/// tab's content, so plugin windows and ruvi's own floats (the pickers) go
-/// over them.
+/// Draws what takes the place of the active tab's text: the home screen, the
+/// review bar, the chat or the map. It goes under the messages and the
+/// command line, whose boxes are taller than the last row.
+pub(crate) fn draw_tab(ui: &PluginUi, editor: &EditorState, grid: &mut CellGrid, theme: &UiTheme) {
+    render_docked(ui, editor, grid, theme);
+    ui.home.render(grid, theme);
+    render_chat_tab(ui, editor, grid, theme);
+    ui.render_home(editor, grid, theme);
+    if ui.in_map_tab(editor) {
+        ui.maps.render(&ui.flows, &ui.reviews, editor, grid, theme);
+    }
+}
+
+/// The layers of [`render`], bottom to top: plugin windows and ruvi's own
+/// floats (the pickers) go over [`draw_tab`].
 pub(crate) fn draw_layers(
     ui: Option<&PluginUi>,
     plugins: &PluginHost,
@@ -289,15 +300,6 @@ pub(crate) fn draw_layers(
     grid: &mut CellGrid,
     theme: &UiTheme,
 ) {
-    if let Some(ui) = ui {
-        render_docked(ui, editor, grid, theme);
-        ui.home.render(grid, theme);
-        render_chat_tab(ui, editor, grid, theme);
-        ui.render_home(editor, grid, theme);
-        if ui.in_map_tab(editor) {
-            ui.maps.render(&ui.flows, &ui.reviews, editor, grid, theme);
-        }
-    }
     if plugins.has_focus() {
         if let Some(rename) = plugins.get::<RenameBox>() {
             rename.open_at(grid.cursor_pos());
