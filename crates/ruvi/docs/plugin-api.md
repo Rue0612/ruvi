@@ -18,8 +18,9 @@ A plugin can do nothing by default. It gets a capability only if its manifest re
 - `project-write` — Create and change the project's files
 - `exec` — Start other programs
 - `listen-local` — Listen on a Unix socket in its data directory
+- `terminal-look` — Read the settings of your terminal and your fonts, to make a picture that looks like it (`:help plugin-sandbox`)
 
-Ruvi checks the first eight on every call. The sandbox enforces the last four, on Linux only. None is for changing the project's `.git`. No capability gives the internet: see `:help plugin-sites`.
+Ruvi checks the first eight on every call. The sandbox enforces the last five, on Linux only. None is for changing the project's `.git`. No capability gives the internet: see `:help plugin-sites`.
 
 ## `ruvi-plugin.toml`
 
@@ -153,7 +154,7 @@ allow = ["project-read", "exec"]
 ```
 
 - Its list and the plugin's `allow` are apart: neither gets what is in the other. `env` and `sites` count for both, so the service gets the variables you list there too, such as an API key. The `sites` of a sidecar are for the service alone.
-- The words are `project-read`, `project-write`, `exec` and `listen-local`. It gets those that `request` names too. When one is missing it doesn't start, and Ruvi shows the line to write.
+- The words are `project-read`, `project-write`, `exec`, `listen-local` and `terminal-look`. It gets those that `request` names too. When one is missing it doesn't start, and Ruvi shows the line to write. Only `terminal-look` can be missing: the service then starts without it.
 - An entry of `[[plugin.<name>.projects]]` can have its own `service = { allow = [...] }`. It replaces the list there, and can't add a service that the plugin's table doesn't have. An entry with an `allow` and no `service` turns the service off there.
 
 #### Its sandbox (`service-sandbox`)
@@ -167,7 +168,7 @@ There is one service for each plugin and project, and each runs in its own sandb
 | `shared/` in the plugin's data directory, for all its services | read and write | |
 | The rest of the plugin's data, with the folders of other projects | nothing | |
 | `config.toml` | only the plugin's table, as it counts in this project | |
-| The project, its Git data, other programs | nothing | `project-read`, `project-write` and `exec` as for a plugin (`:help plugin-sandbox`). `.git` is always read-only. In a linked worktree, `project-read` also reads the main repository's `.git` |
+| The project, its Git data, other programs, the look of your terminal | nothing | `project-read`, `project-write`, `exec` and `terminal-look` as for a plugin (`:help plugin-sandbox`). `.git` is always read-only. In a linked worktree, `project-read` also reads the main repository's `.git` |
 | Your home and everything else | nothing | |
 
 - It needs bubblewrap 0.12 or newer and Landlock. Without one of them it doesn't start, and no key changes that, not even `allow_unsandboxed`. Ruvi uses only a `bwrap` that nobody but root can replace, so one in your home folder doesn't count. A Ruvi that was open before you installed it must be opened again.
@@ -286,6 +287,7 @@ On Linux, plugins run under [Landlock](https://docs.kernel.org/userspace-api/lan
 | The project's `.git` | nothing | `project-read`; no grant lets it write there, not even `project-write` (bubblewrap) |
 | Unix sockets in its data directory | can't create | `listen-local`; programs outside the sandbox can connect |
 | Other Unix sockets (D-Bus, ssh agent, Wayland, X11) | blocked (bubblewrap) | |
+| The look of your terminal: `~/.config/alacritty`, `~/.config/fontconfig`, `~/.local/share/fonts` and `~/.fonts` | nothing | `terminal-look`, to read |
 | Your home and everything else | nothing | |
 | Other programs | only its own and its `#!` interpreter | `exec`: system programs, `$PATH`, `~/.rustup`, and `bin`, `registry` and `git` in `~/.cargo`, never its `config.toml` or `credentials.toml` |
 | TCP | blocked | only to `sites` (`:help plugin-sites`) |
@@ -306,7 +308,8 @@ It can never gain privileges, read other processes' environment or write core du
 - In a project that holds your `config.toml`, such as your dotfiles, `project-write` only reads: a plugin that changed the file would give itself permissions. The same goes for a project that holds, or is in, the folders of Ruvi's logs and of the plugins, services, language servers and grammars it installed, and for one that holds the plugins' data directories or the `ruvi` you are running, such as Ruvi's own repository with `target/release/ruvi`.
 - A plugin gets the project's folder as it was when Ruvi opened it. If the folder is replaced by a link, the plugin doesn't start again until you restart Ruvi. You can open a project through a link of your own, but not through one in a plugin's data directory: there the plugin gets no access to the project.
 - Ruvi opens and writes files for a plugin only in the folders it got: the project, its data directory and the tabs it opened, not those of other plugins. If one is replaced by a link, a call that names a file behind the link gets `PERMISSION_DENIED`, also when the plugin opened the folder before.
-- With `exec`, a folder of your `$PATH` is left out when a link in the project or in a plugin's data directory leads to it, or when it is or holds your home folder.
+- With `terminal-look`, a folder that is a link of yours works, such as one to your dotfiles. A file in it that is a link to somewhere else can't be read. Don't keep a password in your terminal's settings if you allow it.
+- With `exec` or `terminal-look`, a folder of your `$PATH` or of your terminal's look is left out when a link in the project or in a plugin's data directory leads to it, or when it is or holds your home folder.
 - If `.git` itself is a link, `project-write` only reads. So it does in a project that is in Git's own data, such as a bare repository, or that holds this data, or a part of the way to it, outside `.git` (`gitdir: ./.bare`, or a link), or whose `.git` file Ruvi can't read clearly. A linked worktree may hold its repository in its first level.
 - `cargo` in a plugin doesn't get your `~/.cargo/config.toml`: with bubblewrap it uses its defaults, without it it stops with "Permission denied" if the file exists. Use the project's `.cargo/config.toml`.
 
