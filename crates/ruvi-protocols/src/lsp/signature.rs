@@ -3,7 +3,10 @@
 
 use std::ops::Range;
 
-use lsp_types::{ParameterInformation, ParameterLabel, SignatureHelp, SignatureInformation};
+use lsp_types::{
+    ActiveParameter, ParameterInformation, ParameterInformationLabel, SignatureHelp,
+    SignatureInformation,
+};
 
 /// A signature on one line.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -19,13 +22,13 @@ pub struct SignatureLine {
 /// Offsets are UTF-16 code units into `label`, as the protocol says.
 fn parameter_bytes(label: &str, parameter: &ParameterInformation) -> Option<Range<usize>> {
     match &parameter.label {
-        ParameterLabel::Simple(name) => {
+        ParameterInformationLabel::String(name) => {
             // After the `(`, so that the function's own name doesn't match.
             let from = label.find('(').unwrap_or(0);
             let start = from + label[from..].find(name.as_str())?;
             Some(start..start + name.len())
         }
-        ParameterLabel::LabelOffsets([start, end]) => {
+        ParameterInformationLabel::Tuple((start, end)) => {
             let byte_at = |units: u32| {
                 let mut seen = 0;
                 for (at, ch) in label.char_indices() {
@@ -46,7 +49,11 @@ fn active_parameter<'a>(
     help: &SignatureHelp,
     signature: &'a SignatureInformation,
 ) -> Option<&'a ParameterInformation> {
-    let index = signature.active_parameter.or(help.active_parameter)?;
+    let number = |active: &Option<ActiveParameter>| match active {
+        Some(ActiveParameter::Int(index)) => Some(*index),
+        Some(ActiveParameter::Null) | None => None,
+    };
+    let index = number(&signature.active_parameter).or_else(|| number(&help.active_parameter))?;
     signature
         .parameters
         .as_ref()?
@@ -80,7 +87,7 @@ pub fn signature_line(help: &SignatureHelp) -> Option<SignatureLine> {
 mod tests {
     use super::*;
 
-    fn help(label: &str, parameter: Option<ParameterLabel>) -> SignatureHelp {
+    fn help(label: &str, parameter: Option<ParameterInformationLabel>) -> SignatureHelp {
         let parameters = parameter.map(|label| {
             vec![ParameterInformation {
                 label,
@@ -95,7 +102,7 @@ mod tests {
                 active_parameter: None,
             }],
             active_signature: Some(9),
-            active_parameter: Some(0),
+            active_parameter: Some(ActiveParameter::Int(0)),
         }
     }
 
@@ -105,15 +112,19 @@ mod tests {
         for (label, parameter, found) in [
             (
                 "fn add(a: i32)",
-                ParameterLabel::LabelOffsets([7, 13]),
+                ParameterInformationLabel::Tuple((7, 13)),
                 "a: i32",
             ),
             (
                 "fn f(é: u8, b: u8)",
-                ParameterLabel::LabelOffsets([12, 17]),
+                ParameterInformationLabel::Tuple((12, 17)),
                 "b: u8",
             ),
-            ("fn a(a: u8)", ParameterLabel::Simple("a".into()), "a"),
+            (
+                "fn a(a: u8)",
+                ParameterInformationLabel::String("a".into()),
+                "a",
+            ),
         ] {
             let line = signature_line(&help(label, Some(parameter))).unwrap();
             let current = line.current.unwrap();
@@ -124,7 +135,7 @@ mod tests {
 
     #[test]
     fn a_broken_signature_is_one_line() {
-        let parameter = ParameterLabel::Simple("b: u8".into());
+        let parameter = ParameterInformationLabel::String("b: u8".into());
         let line = signature_line(&help("f(\n\ta: u8,\n\tb: u8)", Some(parameter))).unwrap();
         assert_eq!(line.label, "f(  a: u8,  b: u8)");
         assert_eq!(&line.label[line.current.unwrap()], "b: u8");
@@ -137,7 +148,7 @@ mod tests {
         assert_eq!(signature_line(&empty).unwrap().current, None);
         empty.signatures.clear();
         assert!(signature_line(&empty).is_none());
-        let outside = help("f()", Some(ParameterLabel::LabelOffsets([7, 9])));
+        let outside = help("f()", Some(ParameterInformationLabel::Tuple((7, 9))));
         assert_eq!(signature_line(&outside).unwrap().current, None);
     }
 }

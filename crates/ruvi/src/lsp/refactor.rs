@@ -383,7 +383,7 @@ mod tests {
     use ruvi_modal::{KeyModifiers, KeyPress};
     use ruvi_protocols::lsp::PositionEncoding;
     use ruvi_protocols::lsp::lsp_types::{
-        CodeAction, CodeActionOrCommand, Position, Range, TextEdit,
+        CodeAction, CodeActionResponse, Position, Range, TextEdit,
     };
     use ruvi_protocols::lsp::refactor::FileEdits;
     use std::path::Path;
@@ -394,7 +394,7 @@ mod tests {
         ActionItem {
             server: server.to_owned(),
             title: title.to_owned(),
-            action: CodeActionOrCommand::CodeAction(CodeAction {
+            action: CodeActionResponse::CodeAction(CodeAction {
                 title: title.to_owned(),
                 ..CodeAction::default()
             }),
