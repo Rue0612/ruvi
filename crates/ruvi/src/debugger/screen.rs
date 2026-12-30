@@ -11,8 +11,9 @@ use ruvi_protocols::dap::{ExpressionQuestion, Step};
 use ruvi_tui::ui::{CellGrid, MouseButton, MouseEvent, MouseKind, UiTheme};
 
 use super::choose::Choice;
-use super::panel::{Entry, Stopped, VariablePath};
+use super::panel::Entry;
 use super::run::{Hooks, Run};
+use super::stopped::{Stopped, VariablePath};
 use super::watch::{named_at, variable_of, written};
 use super::{
     CHOOSE, CONTINUE, EVALUATE, FOCUS_PANEL, KEYS, Offered, PAUSE, RESTART, RUN_TO_CURSOR,
@@ -56,8 +57,6 @@ pub(crate) struct DebugScreen {
     selected: usize,
     /// First line of the panel on the screen.
     top: usize,
-    /// The entry to select again when the lines over it change.
-    moved: Option<Entry>,
     /// The expression being typed.
     expression: Option<TextInput>,
 }
@@ -83,7 +82,6 @@ impl DebugScreen {
             focused: false,
             selected: 0,
             top: 0,
-            moved: None,
             expression: None,
         }
     }
@@ -146,10 +144,13 @@ impl DebugScreen {
             self.focused = false;
             return None;
         };
-        self.entries = entries;
-        if let Some(entry) = self.moved.take() {
-            let found = self.entries.iter().position(|e| *e == entry);
-            self.selected = found.unwrap_or(self.selected);
+        let before = std::mem::replace(&mut self.entries, entries);
+        // The selected line can be somewhere else now.
+        if let Some(entry) = before.get(self.selected)
+            && let Some(at) = self.entries.iter().position(|new| new == entry)
+            && self.entries.get(self.selected) != Some(entry)
+        {
+            self.selected = at;
         }
         let total = self.entries.len();
         self.selected = self.selected.min(total.saturating_sub(1));
@@ -216,10 +217,8 @@ impl DebugScreen {
 
     /// Watches the selected variable, or no longer.
     fn watch_selected(&mut self) {
-        let watched = self.entries.get(self.selected).cloned();
         if let Some(path) = self.selected_variable() {
             self.run.panel.toggle_watch(path);
-            self.moved = watched;
         }
     }
 

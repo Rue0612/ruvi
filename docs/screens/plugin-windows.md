@@ -34,6 +34,14 @@ The same box along an edge, as tall or as wide as asked. The code beside it isn'
 
 ![A panel on the right](https://raw.githubusercontent.com/Rue0612/ruvi-media/d0fd104c66483b26166e5c1a15d59b29010aad4b/ruvi/one-look/plugin-windows/panel.png)
 
+### Home screen
+
+What the plugin named by `home` draws when Ruvi starts with no file. It fills the editor's area, with its lines centered, no box, title or keys, and never takes the keyboard. It goes away for good when a file opens, the text changes or Insert starts.
+
+![The home screen of ruvi-home](https://raw.githubusercontent.com/Rue0612/ruvi-media/a7da5d9a97d50e91b8167a2806aee2a9177d4b56/ruvi/screens-main-command-messages-2/home.png)
+
+A plugin can instead open a home tab, a start screen with a text box that Ruvi draws (`:help plugin-api`). It isn't pictured here.
+
 ### Little room
 
 - When the title and the plugin's name don't fit in one row, the name goes under the title.
@@ -79,3 +87,4 @@ Any front end keeps the plugin's name written by Ruvi, styles instead of colors,
 - A plugin is told the room of its view: [0076](../decisions/0076-a-plugin-is-told-the-room-of-its-view.md)
 - A text field: [0098](../decisions/0098-a-plugins-window-can-have-a-text-field.md)
 - Text to copy: [0102](../decisions/0102-the-user-copies-text-from-a-plugins-window.md)
+- The home screen is a plugin: [0019](../decisions/0019-home-screen-is-a-plugin.md), and a home you write in: [0041](../decisions/0041-a-home-tab-you-write-in.md)

@@ -13,6 +13,8 @@ use crate::layout::Rect;
 pub struct WindowStop {
     /// The line that runs next.
     pub row: Option<BufferRow>,
+    /// Whether the program can't go on from there.
+    pub failed: bool,
     /// Values to show after the end of each line.
     pub values: BTreeMap<BufferRow, Vec<(DebugInk, String)>>,
 }
@@ -63,6 +65,15 @@ impl EditorState {
             })
     }
 
+    /// The problem that stopped the program and its row, for the windows that
+    /// show `buf`.
+    pub(super) fn stop_problem(view: Option<&DebugView>, buf: &Buffer) -> Option<(usize, String)> {
+        let stop = view?.stop.as_ref()?;
+        let problem = stop.problem.clone()?;
+        let here = buf.path() == Some(&stop.path) && stop.row < buf.rope().len_lines();
+        here.then_some((stop.row, problem))
+    }
+
     /// Where the program stopped, if `win` shows that file.
     pub(super) fn window_stop(&self, win: &WindowState, buf: &Buffer, height: u16) -> WindowStop {
         let stop = self
@@ -77,6 +88,7 @@ impl EditorState {
         let values = stop.values.range(rows.clone());
         WindowStop {
             row: rows.contains(&stop.row).then_some(BufferRow(stop.row)),
+            failed: stop.problem.is_some(),
             values: values
                 .map(|(&row, text)| (BufferRow(row), text.clone()))
                 .collect(),
@@ -100,6 +112,7 @@ mod tests {
             path,
             row: 1,
             values: [(0, vec![(DebugInk::Faint, "a = 1".to_owned())])].into(),
+            problem: None,
         };
         let view = |stop: &DebugStop| {
             Some(DebugView {

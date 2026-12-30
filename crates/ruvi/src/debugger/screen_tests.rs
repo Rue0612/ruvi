@@ -12,6 +12,9 @@ use crate::plugin::PluginHost;
 const TERM: (u16, u16) = (100, 28);
 const CODE: &str = "fn add(a: i32, b: i32) -> i32 {\n    let sum = a + b;\n    sum\n}\n";
 
+#[path = "screen_command_line_tests.rs"]
+mod command_line;
+
 struct Rig {
     host: PluginHost,
     editor: EditorState,
@@ -60,6 +63,20 @@ impl Rig {
     }
 
     fn stop(&mut self) {
+        let stop = self.stop_news();
+        self.hear(stop);
+    }
+
+    fn hear(&mut self, stop: Stop) {
+        let root = own_root(&self.file);
+        let screen = self.screen();
+        screen.run.last = Some((root, Target::for_test("demo", Kind::Program)));
+        screen.run.shown = Some(true);
+        screen.run.hear(News::Stopped(Box::new(stop)));
+        self.show();
+    }
+
+    fn stop_news(&self) -> Stop {
         let own = self.file.clone();
         let frame = |id: i64, name: &str, path: PathBuf, line| StackFrame {
             id,
@@ -77,7 +94,7 @@ impl Rig {
             kind: None,
             variables_reference: reference,
         };
-        let stop = Stop {
+        Stop {
             reason: "breakpoint".to_owned(),
             description: None,
             frames: vec![
@@ -93,13 +110,7 @@ impl Rig {
                 }],
                 locals: vec![variable("a", "3", 0), variable("sum", "{x:6}", 4)],
             },
-        };
-        let root = own_root(&self.file);
-        let screen = self.screen();
-        screen.run.last = Some((root, Target::for_test("demo", Kind::Program)));
-        screen.run.shown = Some(true);
-        screen.run.hear(News::Stopped(Box::new(stop)));
-        self.show();
+        }
     }
 
     fn screen(&mut self) -> &mut DebugScreen {
@@ -202,7 +213,6 @@ fn the_keys_open_variables_and_calls_in_the_panel() {
     assert_eq!(rig.selected(), Entry::Others);
     rig.key(KeyCode::Enter);
     rig.key(KeyCode::Char('k'));
-    rig.key(KeyCode::Char('j'));
     assert_eq!(rig.selected(), Entry::Call(1));
     let told = rig.key(KeyCode::Enter);
     assert_eq!(told, [HostRequest::Message(NO_SOURCE.to_owned())]);
@@ -440,12 +450,45 @@ fn a_right_click_on_a_variable_offers_to_watch_it() {
 }
 
 #[test]
-fn a_colon_in_the_panel_opens_the_command_line_and_gives_the_keys_back() {
+fn a_panic_tells_its_reason_under_the_line() {
+    let mut rig = Rig::new();
+    let printed = "thread 'main' panicked at main.rs:3:5:\r\ntoo much\r\nnote: run\r\n";
+    let output = News::Output {
+        category: "stdout".to_owned(),
+        text: printed.to_owned(),
+    };
+    rig.screen().run.hear(output);
+    let mut stop = rig.stop_news();
+    let mut inner = stop.frames[1].clone();
+    inner.name = "__rustc::rust_panic".to_owned();
+    stop.frames.insert(0, inner);
+    stop.view.index = 1;
+    let caller = FrameView {
+        index: 2,
+        ..stop.view.clone()
+    };
+    rig.hear(stop);
+    let problem = |rig: &Rig| {
+        let stop = rig.editor.debug_view().unwrap().stop.as_ref();
+        stop.and_then(|stop| stop.problem.clone())
+    };
+    assert_eq!(problem(&rig).as_deref(), Some("panic: too much"));
+    let status = &rig.editor.debug_view().unwrap().status;
+    assert_eq!(status, "Panicked at line 3");
+    rig.screen().run.hear(News::Frame(caller));
+    rig.show();
+    assert_eq!(problem(&rig), None);
+}
+
+#[test]
+fn the_selected_line_stays_when_the_ones_over_it_change() {
     let mut rig = Rig::stopped();
-    rig.command("debug.focus_panel");
-    assert!(rig.screen().has_focus());
-    let requests = rig.key(KeyCode::Char(':'));
-    assert!(matches!(&requests[..], [HostRequest::CommandLine(text)] if text.is_empty()));
-    assert!(rig.host.release_keys());
-    assert!(!rig.screen().has_focus());
+    rig.command(FOCUS_PANEL);
+    rig.key(KeyCode::Char('G'));
+    let selected = rig.selected();
+    let mut view = rig.stop_news().view;
+    view.locals.clear();
+    rig.screen().run.hear(News::Frame(view));
+    rig.show();
+    assert_eq!(rig.selected(), selected);
 }
