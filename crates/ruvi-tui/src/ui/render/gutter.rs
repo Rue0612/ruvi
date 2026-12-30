@@ -27,6 +27,15 @@ pub(super) fn stops_at(pane: &PaneView<'_>, row: BufferRow) -> bool {
     pane.stop.is_some_and(|stop| stop.row == Some(row))
 }
 
+/// The color of the sign and the number of that line.
+fn stop_fg(pane: &PaneView<'_>, theme: &UiTheme) -> Color {
+    if pane.stop.is_some_and(|stop| stop.failed) {
+        theme.diagnostic_error_fg
+    } else {
+        theme.debug.stopped_fg
+    }
+}
+
 /// The signs of `row`, the first ones in the first cells: the program stopped
 /// there, else its breakpoint; its worst diagnostic and its mark.
 pub(super) fn row_signs(
@@ -37,7 +46,7 @@ pub(super) fn row_signs(
     let breakpoint = pane.breakpoints.and_then(|m| m.get(&row));
     let diagnostic = pane.diagnostics.and_then(|m| m.get(&row)?.sign);
     let mark = pane.mark_signs.and_then(|m| m.get(&row));
-    let stopped = stops_at(pane, row).then_some((STOPPED_SIGN, theme.debug.stopped_fg));
+    let stopped = stops_at(pane, row).then_some((STOPPED_SIGN, stop_fg(pane, theme)));
     [
         stopped.or_else(|| breakpoint.map(|&kind| (kind.sign(), theme.debug.sign_fg(kind)))),
         diagnostic.map(|severity| {
@@ -65,7 +74,7 @@ fn cell(pane: &PaneView<'_>, row: BufferRow) -> Option<GitCell> {
 /// The color of a line number: Git's when it colors the line's.
 pub(super) fn number_fg(pane: &PaneView<'_>, row: BufferRow, theme: &UiTheme) -> Color {
     if stops_at(pane, row) {
-        return theme.debug.stopped_fg;
+        return stop_fg(pane, theme);
     }
     match cell(pane, row).filter(|c| c.number) {
         Some(cell) => git_fg(cell.sign, theme),

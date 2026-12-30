@@ -11,6 +11,14 @@ fn round_trips_and_rejects_newer_formats() {
             url: "https://example.com/g".into(),
             rev: "a".repeat(40),
             queries_rev: None,
+            download: [(
+                "x86_64-linux".to_owned(),
+                GrammarDownload {
+                    url: "https://example.com/rust.tar.gz".into(),
+                    sha256: "f".repeat(64),
+                },
+            )]
+            .into(),
         }],
         servers: vec![LockedServer {
             name: "taplo".into(),

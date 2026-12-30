@@ -144,7 +144,7 @@ fn backslash_toggle_close_and_popup_isolation_from_modal_engine() {
     );
     assert_eq!(
         tree.handle_popup_key(KeyPress::char(':'), modal.registry()),
-        FileTreeOutcome::None
+        FileTreeOutcome::CommandLine
     );
     assert_eq!(modal.mode(), Mode::Normal);
     assert_eq!(modal.count(), None);

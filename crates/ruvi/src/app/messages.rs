@@ -1,4 +1,4 @@
-//! Keys on the hit-enter and more prompts under a long status message
+//! Keys on the box of a long status message
 //! (`:help hit-enter`, `:help more-prompt`). The layout and paging live in
 //! [`ruvi_core::message_pager`]; this maps keys to them, like Vim.
 
@@ -40,7 +40,10 @@ pub(crate) fn key(
     modal: &mut ModalEngine,
     (cols, rows): (u16, u16),
 ) -> PromptOutcome {
-    if modal.cmdline_snapshot().is_some() || editor.confirm_prompt().is_some() {
+    if modal.cmdline_snapshot().is_some()
+        || editor.confirm_prompt().is_some()
+        || editor.replace_question().is_some()
+    {
         return PromptOutcome::NoPrompt;
     }
     let Some(message) = modal

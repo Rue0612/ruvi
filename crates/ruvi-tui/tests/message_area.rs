@@ -1,13 +1,12 @@
 //! The message area on the grid: a message that does not fit on the command
-//! row wraps over the rows above it, under the hit-enter or more prompt
-//! (regression: it used to be cut to one row with no way to read the rest),
-//! and every row is sanitized before it is drawn.
+//! row is in a box over the bottom rows (regression: it used to be cut to one
+//! row with no way to read the rest), and every row is sanitized.
 
-use ruvi_core::editor::EditorState;
-use ruvi_core::message_pager::{
-    HIT_ENTER_PROMPT, MORE_PROMPT, MessageSeverity, PagerScroll, format_status_message,
+use ruvi_core::editor::{EditorState, ReplaceQuestion};
+use ruvi_core::message_pager::{MessageSeverity, PagerScroll, format_status_message};
+use ruvi_tui::ui::{
+    CellGrid, PluginRole, UiTheme, gutter_width, message_layout, render_snapshot_to_grid,
 };
-use ruvi_tui::ui::{CellGrid, UiTheme, gutter_width, message_layout, render_snapshot_to_grid};
 
 const COLS: u16 = 40;
 const ROWS: u16 = 8;
@@ -19,33 +18,64 @@ fn row_text(grid: &CellGrid, row: u16) -> String {
     text.trim_end().to_owned()
 }
 
-fn render(editor: &mut EditorState, message: &str) -> (CellGrid, UiTheme) {
+fn draw(
+    editor: &mut EditorState,
+    message: Option<&str>,
+    severity: MessageSeverity,
+) -> (CellGrid, UiTheme) {
     editor.sync_visible_viewports(COLS, ROWS, gutter_width);
-    let snapshot = editor.render_snapshot("NORMAL", None, Some(message));
+    let mut snapshot = editor.render_snapshot("NORMAL", None, message);
+    snapshot.status_msg_severity = severity;
     let mut grid = CellGrid::new(COLS, ROWS);
     let theme = UiTheme::catppuccin_mocha_transparent();
     render_snapshot_to_grid(&snapshot, &mut grid, &theme);
     (grid, theme)
 }
 
-#[test]
-fn a_long_message_wraps_upward_over_the_windows() {
-    let mut editor = EditorState::new();
-    let message = format!("{}{}", "a".repeat(40), "b".repeat(10));
-    let (grid, theme) = render(&mut editor, &message);
-    assert_eq!(row_text(&grid, ROWS - 3), "a".repeat(40));
-    assert_eq!(row_text(&grid, ROWS - 2), "b".repeat(10));
-    assert_eq!(row_text(&grid, ROWS - 1), HIT_ENTER_PROMPT);
-    assert_eq!(grid.get(ROWS - 1, 0).unwrap().fg, theme.more_msg_fg);
-    assert_eq!(grid.get(ROWS - 2, 0).unwrap().fg, theme.cmdline_fg);
+fn render(editor: &mut EditorState, message: &str) -> (CellGrid, UiTheme) {
+    draw(editor, Some(message), MessageSeverity::Info)
 }
 
 #[test]
-fn a_short_message_keeps_the_command_row_and_no_prompt() {
+fn a_long_message_is_in_a_box_over_the_bottom_rows() {
     let mut editor = EditorState::new();
-    let (grid, _) = render(&mut editor, "written");
+    let message = "cannot write the file, because the disk is full";
+    let (grid, _) = render(&mut editor, message);
+    assert_eq!(
+        row_text(&grid, ROWS - 3),
+        "▎ cannot write the file, because the"
+    );
+    assert_eq!(row_text(&grid, ROWS - 2), "▎ disk is full");
+    let keys = row_text(&grid, ROWS - 1);
+    assert_eq!(keys, "▎ Enter continue   : type a command");
+    assert_eq!(grid.cursor_pos(), None, "the box takes the keys");
+}
+
+#[test]
+fn a_short_message_keeps_the_command_row_and_the_cursor() {
+    let mut editor = EditorState::new();
+    let (grid, theme) = render(&mut editor, "written");
     assert_eq!(row_text(&grid, ROWS - 1), "written");
-    assert!(!row_text(&grid, ROWS - 2).contains(HIT_ENTER_PROMPT));
+    assert_eq!(grid.get(ROWS - 1, 0).unwrap().fg, theme.cmdline_fg);
+    assert!(grid.cursor_pos().is_some());
+}
+
+#[test]
+fn an_error_has_a_mark_and_its_color() {
+    let mut editor = EditorState::new();
+    let (grid, theme) = draw(
+        &mut editor,
+        Some("E492: Not a command"),
+        MessageSeverity::Error,
+    );
+    let red = theme.plugin_fg(PluginRole::Error);
+    assert_eq!(row_text(&grid, ROWS - 1), "[ERROR] E492: Not a command");
+    assert_eq!(grid.get(ROWS - 1, 2).unwrap().fg, red);
+
+    let (grid, _) = draw(&mut editor, Some("first\nsecond"), MessageSeverity::Error);
+    assert_eq!(row_text(&grid, ROWS - 3), "▎ [ERROR] first");
+    assert_eq!(grid.get(ROWS - 2, 0).unwrap().fg, red);
+    assert_eq!(grid.get(ROWS - 2, 2).unwrap().fg, red);
 }
 
 #[test]
@@ -54,20 +84,21 @@ fn control_sequences_are_escaped_on_every_row() {
     // any of the rows it wraps over.
     let mut editor = EditorState::new();
     let (grid, _) = render(&mut editor, "first\u{1b}]0;x\u{7}\nsecond\u{1b}[2J");
-    assert_eq!(row_text(&grid, ROWS - 3), "first<U+001B>]0;x<U+0007>");
-    assert_eq!(row_text(&grid, ROWS - 2), "second<U+001B>[2J");
+    assert_eq!(row_text(&grid, ROWS - 3), "▎ first<U+001B>]0;x<U+0007>");
+    assert_eq!(row_text(&grid, ROWS - 2), "▎ second<U+001B>[2J");
 }
 
 #[test]
-fn the_more_prompt_pages_through_a_tall_message() {
+fn a_message_taller_than_the_screen_has_pages() {
     let mut editor = EditorState::new();
     let message = (1..=20)
         .map(|n| format!("line {n}"))
         .collect::<Vec<_>>()
         .join("\n");
     let (grid, _) = render(&mut editor, &message);
-    assert_eq!(row_text(&grid, 0), "line 1");
-    assert_eq!(row_text(&grid, ROWS - 1), MORE_PROMPT);
+    assert_eq!(row_text(&grid, 0), "▎ line 1");
+    // The words of five keys don't fit in 40 columns.
+    assert_eq!(row_text(&grid, ROWS - 1), "▎ Space b j k q");
 
     let layout = message_layout(&message, COLS);
     let screen = usize::from(ROWS);
@@ -75,7 +106,26 @@ fn the_more_prompt_pages_through_a_tall_message() {
         .message_pager_mut()
         .scroll(&message, &layout, screen, PagerScroll::PageDown);
     let (grid, _) = render(&mut editor, &message);
-    assert_eq!(row_text(&grid, 0), "line 8");
+    assert_eq!(row_text(&grid, 0), "▎ line 8");
+}
+
+#[test]
+fn the_question_about_a_match_shows_the_text_and_leaves_the_cursor_there() {
+    let mut editor = EditorState::new();
+    editor.set_replace_question(Some(ReplaceQuestion {
+        replacement: "a\u{1b}[2J".to_owned(),
+        at: 1,
+        total: 14,
+    }));
+    let (grid, _) = draw(&mut editor, None, MessageSeverity::Info);
+    let title = row_text(&grid, ROWS - 2);
+    assert!(
+        title.starts_with("▎ Replace with \"a<U+001B>[2J\"?"),
+        "{title}"
+    );
+    assert!(title.ends_with(" 1/14"), "{title}");
+    assert_eq!(row_text(&grid, ROWS - 1), "▎ y n a l q");
+    assert!(grid.cursor_pos().is_some());
 }
 
 fn render_with_severity(
@@ -148,7 +198,7 @@ fn severity_levels_render_with_distinct_colors_and_accessible_cues() {
 }
 
 #[test]
-fn wrapped_error_keeps_error_color_on_rows_and_more_msg_color_on_prompt() {
+fn wrapped_error_keeps_error_color_on_rows_and_shows_box_keys() {
     let mut editor = EditorState::new();
     let message = format!("{}{}", "e".repeat(40), "x".repeat(10));
     let (grid, theme) = render_with_severity(
@@ -159,9 +209,14 @@ fn wrapped_error_keeps_error_color_on_rows_and_more_msg_color_on_prompt() {
         COLS,
         UiTheme::catppuccin_mocha_transparent(),
     );
-    assert_eq!(row_text(&grid, ROWS - 1), HIT_ENTER_PROMPT);
-    assert_eq!(grid.get(ROWS - 1, 0).unwrap().fg, theme.more_msg_fg);
-    assert_eq!(grid.get(ROWS - 2, 0).unwrap().fg, theme.diagnostic_error_fg);
-    assert_eq!(grid.get(ROWS - 3, 0).unwrap().fg, theme.diagnostic_error_fg);
-    assert!(row_text(&grid, ROWS - 3).starts_with("[ERROR] "));
+    let red = theme.plugin_fg(PluginRole::Error);
+    assert_eq!(
+        row_text(&grid, ROWS - 1),
+        "▎ Enter continue   : type a command"
+    );
+    assert_eq!(row_text(&grid, ROWS - 4), "▎ [ERROR]");
+    for row in [ROWS - 4, ROWS - 3, ROWS - 2] {
+        assert_eq!(grid.get(row, 0).unwrap().fg, red);
+        assert_eq!(grid.get(row, 2).unwrap().fg, red);
+    }
 }

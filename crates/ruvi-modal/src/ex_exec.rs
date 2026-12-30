@@ -439,17 +439,7 @@ impl ModalEngine {
                 if session.is_finished() {
                     return Ok(DispatchOutcome::Continue);
                 }
-                let prompt = session.prompt_message();
-                let highlight = session.current_highlight();
-                if let Some(cand) = session.current_candidate() {
-                    let char_pos =
-                        CharIdx(editor.active_buffer().rope().byte_to_char(cand.abs_start.0));
-                    editor.set_cursor(char_pos);
-                }
-                editor.set_confirm_prompt(Some(prompt.clone()));
-                editor.set_search_highlights(BTreeMap::new(), highlight);
-                self.status_message.prompt(prompt);
-                self.pending_sub_confirm = Some(session);
+                self.ask_replacement(session, editor);
                 Ok(DispatchOutcome::Continue)
             }
         }
@@ -562,6 +552,19 @@ impl ModalEngine {
         }
     }
 
+    /// Asks about the match `session` is at, and shows it.
+    fn ask_replacement(&mut self, session: ConfirmSubstituteSession, editor: &mut EditorState) {
+        if let Some(candidate) = session.current_candidate() {
+            let rope = editor.active_buffer().rope();
+            let at = CharIdx(rope.byte_to_char(candidate.abs_start.0));
+            editor.set_cursor(at);
+        }
+        editor.set_replace_question(session.question());
+        editor.set_search_highlights(BTreeMap::new(), session.current_highlight());
+        self.status_message.clear();
+        self.pending_sub_confirm = Some(session);
+    }
+
     pub(crate) fn handle_confirm_key_action(
         &mut self,
         key: KeyPress,
@@ -574,21 +577,11 @@ impl ModalEngine {
         if let Some(mut session) = self.pending_sub_confirm.take() {
             match session.handle_key(key) {
                 ConfirmSubStep::Continue => {
-                    let prompt = session.prompt_message();
-                    let highlight = session.current_highlight();
-                    if let Some(cand) = session.current_candidate() {
-                        let char_pos =
-                            CharIdx(editor.active_buffer().rope().byte_to_char(cand.abs_start.0));
-                        editor.set_cursor(char_pos);
-                    }
-                    editor.set_confirm_prompt(Some(prompt.clone()));
-                    editor.set_search_highlights(BTreeMap::new(), highlight);
-                    self.status_message.prompt(prompt);
-                    self.pending_sub_confirm = Some(session);
+                    self.ask_replacement(session, editor);
                     return Ok(DispatchOutcome::Continue);
                 }
                 ConfirmSubStep::Done | ConfirmSubStep::Quit => {
-                    editor.set_confirm_prompt(None);
+                    editor.set_replace_question(None);
                     editor.clear_search_highlights();
                     let outcome = session.commit(editor)?;
                     if let SubstituteOutcome::Applied { message, .. } = outcome {

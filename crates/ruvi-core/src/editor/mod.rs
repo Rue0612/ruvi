@@ -15,6 +15,8 @@ mod float;
 mod folds;
 mod git_changes;
 mod git_signs;
+mod git_views;
+mod indent;
 mod inlay_hints;
 mod key_hints;
 mod layout_hold;
@@ -22,6 +24,7 @@ pub use self::float::{CursorFloatSnapshot, DocLine, FloatInk, FloatSpan, FloatSt
 mod list_layout;
 mod marks;
 mod message_area;
+pub use message_area::ReplaceQuestion;
 mod open_files;
 mod peek;
 mod preview;
@@ -44,12 +47,13 @@ pub use self::debug_view::WindowStop;
 pub use self::preview_word::PREVIEW_WORD;
 pub use self::scratch::SearchRows;
 pub use self::substitute_preview::{
-    SubstitutePreviewRow, SubstitutePreviewSnapshot, SubstituteReplacementSpan,
+    SubstitutePreviewRow, SubstitutePreviewSnapshot, SubstituteReplacementSpan, TypedSubstitute,
     project_syntax_spans,
 };
 
 use self::diff::map_diff_row;
 use self::folds::{BufferEdits, live_closed_folds, outermost_closed_fold, shift_closed_folds};
+pub use self::indent::IndentWidths;
 pub use self::key_hints::{KeyHintsPanel, KeyHintsPosition};
 pub use self::tab_close::{
     TAB_CLOSE_DEFAULT_PADDING, TAB_CLOSE_ICON_NERD, TAB_CLOSE_ICON_PLAIN, TabClose, TabCloseButton,
@@ -66,7 +70,6 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use compact_str::CompactString;
 use thiserror::Error;
 
 use crate::breakpoints::Breakpoints;
@@ -154,7 +157,7 @@ impl Clipboard for MemoryClipboard {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ListChars {
     /// Representation of a horizontal tab (`\t`), defaulting to `"» "`.
-    pub tab: CompactString,
+    pub tab: String,
     /// Representation of trailing spaces, defaulting to `'·'`.
     pub trail: char,
     /// Representation of non-breaking spaces (`U+00A0`), defaulting to `'␣'`.
@@ -164,7 +167,7 @@ pub struct ListChars {
 impl Default for ListChars {
     fn default() -> Self {
         Self {
-            tab: CompactString::const_new("» "),
+            tab: String::from("» "),
             trail: '·',
             nbsp: '␣',
         }
@@ -424,7 +427,7 @@ pub struct RenderSnapshot {
     pub status_msg_severity: crate::message_pager::MessageSeverity,
     /// Number of additional unseen messages hidden behind `status_msg`.
     pub status_msg_unread: usize,
-    /// First row of `status_msg` on the more prompt's page.
+    /// First row of `status_msg` on its page.
     pub status_msg_top: usize,
     /// Floating window overlays.
     pub floats: Vec<FloatSnapshot>,
@@ -444,6 +447,8 @@ pub struct RenderSnapshot {
     pub substitute_preview: Option<SubstitutePreviewSnapshot>,
     /// Active `:confirm` prompt text displayed on the command-line row, if any.
     pub confirm_prompt: Option<String>,
+    /// The match `:s///c` asks about, if any.
+    pub replace_question: Option<ReplaceQuestion>,
     /// Work progress window in the bottom-right corner, if any work runs.
     pub progress: Option<crate::overlays::ProgressSnapshot>,
     /// Centered dialog waiting for an answer, if any.
@@ -502,13 +507,12 @@ pub struct WindowState {
     pub qf_origin_window: Option<WindowId>,
     /// Rows drawn between the buffer's lines (a review's deleted text).
     virtual_lines: Option<Arc<WindowVirtualLines>>,
-    /// The messages of plugin diagnostics, by the row they are drawn above.
+    /// The messages of plugin diagnostics and of the debugger, by the row they are drawn above.
     diagnostic_lines: Arc<BTreeMap<BufferRow, Vec<VirtualLine>>>,
-    /// Cache key for [`Self::diagnostic_lines`]:
-    /// `(buffer_id, buffer_version, plugin_generation, viewport_cols, tabstop)`.
-    diagnostic_lines_cache: Option<(BufferId, BufferVersion, u64, u16, u8)>,
+    /// What [`Self::diagnostic_lines`] was computed from.
+    diagnostic_lines_cache: Option<diagnostic_lines::LinesKey>,
     /// A filetype whose keys this window uses on top of its buffer's.
-    key_layer: Option<CompactString>,
+    key_layer: Option<String>,
     /// Set by [`EditorState::hide_window_gutter`]: the next buffer brings it back.
     gutter_hidden: bool,
     /// Text viewport dimensions `(cols, rows)`.
@@ -635,6 +639,7 @@ pub struct EditorState {
     yank_flash_duration: Option<std::time::Duration>,
     substitute_preview: Option<SubstitutePreviewSnapshot>,
     confirm_prompt: Option<String>,
+    replace_question: Option<ReplaceQuestion>,
     message_pager: crate::message_pager::MessagePager,
     progress: Option<crate::overlays::ProgressSnapshot>,
     dialog: Option<crate::overlays::DialogSnapshot>,
@@ -650,11 +655,14 @@ pub struct EditorState {
     diff_compute_count: Cell<usize>,
     /// Lines that differ from the Git index, per buffer.
     git_marks: BTreeMap<BufferId, crate::git_signs::GitMarks>,
+    /// The earlier text shown beside a file (`git_views`).
+    git_diff: Option<git_views::GitDiff>,
     /// Breakpoints of files that are not open.
     closed_breakpoints: BTreeMap<PathBuf, Breakpoints>,
     default_options: WindowOptions,
     #[cfg(feature = "treesitter")]
     syntax_map: crate::syntax_map::SyntaxMap,
+    syntax_indent: bool,
     syntax_pending: bool,
     statusline: crate::statusline::StatuslineSettings,
     showtabline: u8,
@@ -746,6 +754,7 @@ impl EditorState {
             yank_flash_duration: None,
             substitute_preview: None,
             confirm_prompt: None,
+            replace_question: None,
             message_pager: crate::message_pager::MessagePager::default(),
             progress: None,
             dialog: None,
@@ -765,10 +774,12 @@ impl EditorState {
             #[cfg(test)]
             diff_compute_count: Cell::new(0),
             git_marks: BTreeMap::new(),
+            git_diff: None,
             closed_breakpoints: BTreeMap::new(),
             default_options: options,
             #[cfg(feature = "treesitter")]
             syntax_map: crate::syntax_map::SyntaxMap::default(),
+            syntax_indent: true,
             syntax_pending: false,
             statusline: crate::statusline::StatuslineSettings::default(),
             showtabline: 1,
@@ -1046,11 +1057,6 @@ impl EditorState {
     /// Sets or clears the `inccommand=split` live `:substitute` preview projected into [`RenderSnapshot`].
     pub fn set_substitute_preview(&mut self, preview: Option<SubstitutePreviewSnapshot>) {
         self.substitute_preview = preview;
-    }
-
-    /// Sets or clears the interactive `:confirm` prompt projected into [`RenderSnapshot`].
-    pub fn set_confirm_prompt(&mut self, prompt: Option<String>) {
-        self.confirm_prompt = prompt;
     }
 
     /// Sets or clears the work progress window (bottom-right corner).

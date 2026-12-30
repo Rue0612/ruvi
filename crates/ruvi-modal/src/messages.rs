@@ -90,10 +90,11 @@ impl MessageLine {
         self.current.as_ref().map(|entry| entry.text.as_str())
     }
 
-    pub(crate) fn current_severity(&self) -> MessageSeverity {
-        self.current
-            .as_ref()
-            .map_or(MessageSeverity::Info, |entry| entry.severity)
+    pub(crate) const fn current_severity(&self) -> MessageSeverity {
+        match &self.current {
+            Some(entry) => entry.severity,
+            None => MessageSeverity::Info,
+        }
     }
 
     /// Number of additional unseen messages beyond the currently visible one.
@@ -164,6 +165,20 @@ impl ModalEngine {
     /// Shows `message` with an explicit `severity` and records it in `:messages`.
     pub fn push_status_message(&mut self, message: String, severity: MessageSeverity) {
         self.status_message.show_with_severity(message, severity);
+    }
+
+    /// Shows that something went wrong, and records it at `Error` severity.
+    pub fn show_error(&mut self, message: String) {
+        self.status_message.show_error(message);
+    }
+
+    /// Whether the message on the command line is an error.
+    #[must_use]
+    pub const fn message_is_error(&self) -> bool {
+        matches!(
+            self.status_message.current_severity(),
+            MessageSeverity::Error
+        )
     }
 
     /// Marks all pending unseen messages as seen (called when opening `:messages`).

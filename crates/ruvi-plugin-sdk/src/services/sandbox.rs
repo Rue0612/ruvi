@@ -29,6 +29,10 @@ pub enum ServiceRequest {
     /// service has to end.
     #[serde(rename = "connections/take")]
     TakeConnections,
+    /// The service is at work, such as on a task of an agent, for as long as
+    /// this connection is open. Ruvi shows it beside the project.
+    #[serde(rename = "service/work")]
+    Work {},
 }
 
 /// What Ruvi says after [`ServiceRequest::TakeConnections`].

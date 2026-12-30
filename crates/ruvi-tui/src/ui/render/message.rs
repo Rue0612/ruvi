@@ -1,52 +1,93 @@
 //! Drawing the message area: a status or error message on the command row,
-//! or wrapped over the rows above it with the hit-enter or more prompt
-//! (see [`ruvi_core::message_pager`]). Every row is sanitized before it
-//! reaches the grid.
+//! or in a box over the rows above it (see [`ruvi_core::message_pager`]), and
+//! the question of `:s///c`. Every row is sanitized before it reaches the grid.
 
-use ruvi_core::editor::RenderSnapshot;
+use ruvi_core::editor::{RenderSnapshot, ReplaceQuestion};
+use ruvi_core::layout::Rect;
 use ruvi_core::message_pager::{
-    MessageLayout, MessagePrompt, MessageSeverity, format_status_message,
+    MessageLayout, MessagePrompt, MessageSeverity, MessageView, format_status_message,
 };
+use ruvi_core::visible_text::visible_text;
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
 use super::write_span;
+use crate::ui::block::{Block, KeyHint, RIGHT_PAD, TEXT_AT, draw_block, put_head, tint_bar};
 use crate::ui::grid::{CellGrid, CellModifiers, Color};
-use crate::ui::render::UiTheme;
+use crate::ui::render::{PluginRole, UiTheme};
 use crate::ui::sanitize::sanitize_text;
 
 /// Maximum display columns reserved on the right side of the command row for
 /// pending Normal/Visual/Operator-Pending keystrokes (`showcmd`).
 const PENDING_CMD_MAX_COLS: usize = 12;
 
+/// Keys of a message that is shown whole, or of its last page.
+const LAST_PAGE_KEYS: &[KeyHint] = &[("Enter", "continue"), (":", "type a command")];
+/// Keys of a page with more under it.
+const MORE_KEYS: &[KeyHint] = &[
+    ("Space", "next page"),
+    ("b", "back"),
+    ("j", "down"),
+    ("k", "up"),
+    ("q", "close"),
+];
+/// What answers the question about one match of `:s///c`.
+const REPLACE_KEYS: &[KeyHint] = &[
+    ("y", "replace"),
+    ("n", "skip"),
+    ("a", "replace all"),
+    ("l", "replace and stop"),
+    ("q", "stop"),
+];
+/// Rows of that question.
+const REPLACE_ROWS: u16 = 2;
+
 /// `message` laid out for a screen `cols` cells wide, measured after
 /// sanitizing, exactly as the message area draws it.
 #[must_use]
 pub fn message_layout(message: &str, cols: u16) -> MessageLayout {
-    MessageLayout::new(message, usize::from(cols), sanitize_text)
+    MessageLayout::new(
+        message,
+        usize::from(cols),
+        usize::from(TEXT_AT + RIGHT_PAD),
+        sanitize_text,
+    )
 }
 
-/// Foreground color for a status message severity.
-const fn severity_fg(severity: MessageSeverity, theme: &UiTheme) -> Color {
+/// Plugin color role for a status message severity (`None` for `Info`).
+const fn severity_role(severity: MessageSeverity) -> Option<PluginRole> {
     match severity {
-        MessageSeverity::Info => theme.cmdline_fg,
-        MessageSeverity::Warn => theme.diagnostic_warn_fg,
-        MessageSeverity::Error => theme.diagnostic_error_fg,
+        MessageSeverity::Info => None,
+        MessageSeverity::Warn => Some(PluginRole::Warn),
+        MessageSeverity::Error => Some(PluginRole::Error),
     }
 }
 
-/// Draws the `:confirm` prompt on `row`, or else the status message and/or
-/// right-aligned pending keys on the bottom rows. Returns where the cursor
-/// waits when a prompt is shown.
+/// Foreground color for a status message severity on the command row.
+const fn severity_fg(severity: MessageSeverity, theme: &UiTheme) -> Color {
+    match severity_role(severity) {
+        Some(role) => theme.plugin_fg(role),
+        None => theme.cmdline_fg,
+    }
+}
+
+/// Draws the `:confirm` prompt or the question of `:s///c`, or else the
+/// status message and/or right-aligned pending keys, on the bottom rows
+/// ending at `row`. Returns whether a box there takes the cursor away from
+/// the text.
 pub(super) fn render_messages(
     snapshot: &RenderSnapshot,
     grid: &mut CellGrid,
     row: u16,
     theme: &UiTheme,
-) -> Option<(u16, u16)> {
+) -> bool {
     if let Some(prompt) = &snapshot.confirm_prompt {
         render_message_row(prompt, theme.cmdline_fg, grid, row, grid.width(), theme);
-        return None;
+        return false;
+    }
+    if let Some(question) = &snapshot.replace_question {
+        render_replace_question(question, grid, theme);
+        return false;
     }
 
     let pending_slot = snapshot
@@ -62,10 +103,11 @@ pub(super) fn render_messages(
         );
         let layout = message_layout(&display, grid.width());
         let view = layout.view(snapshot.status_msg_top, usize::from(grid.height()));
-        let msg_fg = severity_fg(snapshot.status_msg_severity, theme);
         if view.prompt != MessagePrompt::None {
-            return render_message_area_view(&view, msg_fg, grid, theme);
+            render_message_box(&view, snapshot.status_msg_severity, grid, theme);
+            return true;
         }
+        let msg_fg = severity_fg(snapshot.status_msg_severity, theme);
         let msg_limit = pending_slot
             .as_ref()
             .map_or(grid.width(), |&(_, start, _)| start.saturating_sub(1));
@@ -86,7 +128,7 @@ pub(super) fn render_messages(
                 CellModifiers::NONE,
             );
         }
-        return None;
+        return false;
     }
 
     if let Some((view, _)) = snapshot.debug.as_ref().filter(|_| pending_slot.is_none()) {
@@ -105,7 +147,7 @@ pub(super) fn render_messages(
             CellModifiers::NONE,
         );
     }
-    None
+    false
 }
 
 /// Computes `(sanitized_tail, start_col, end_col)` for right-aligned
@@ -146,31 +188,71 @@ fn pending_cmd_slot(pending: &str, width: u16) -> Option<(String, u16, u16)> {
     Some((text, start_col, end_col))
 }
 
-/// Draws a multi-row `view` on the bottom rows in `msg_fg` (with prompt rows
-/// in `theme.more_msg_fg`) and returns where the cursor waits when a prompt is
-/// shown.
-fn render_message_area_view(
-    view: &ruvi_core::message_pager::MessageView<'_>,
-    msg_fg: Color,
+/// Draws `view` in a box over the bottom rows.
+fn render_message_box(
+    view: &MessageView<'_>,
+    severity: MessageSeverity,
     grid: &mut CellGrid,
     theme: &UiTheme,
-) -> Option<(u16, u16)> {
-    let height = u16::try_from(view.height()).ok()?;
-    let first_row = grid.height().checked_sub(height)?;
-    let rows = view.rows.iter().map(|text| (text, msg_fg));
-    let prompts = view
-        .prompt_rows
-        .iter()
-        .map(|text| (text, theme.more_msg_fg));
-    let mut cursor = None;
-    for (row, (text, fg)) in (first_row..).zip(rows.chain(prompts)) {
-        let end = render_message_row(text, fg, grid, row, grid.width(), theme);
-        cursor = Some((row, end.min(grid.width().saturating_sub(1))));
+) {
+    let role = severity_role(severity);
+    let block = Block {
+        role,
+        keys: match view.prompt {
+            MessagePrompt::More => MORE_KEYS,
+            MessagePrompt::None | MessagePrompt::HitEnter => LAST_PAGE_KEYS,
+        },
+        airy: view.airy,
+        ..Block::default()
+    };
+    let (_, height) = block.size(0, view.rows.len());
+    let content = draw_block(grid, bottom_rows(grid, height), &block, theme);
+    let fg = role.map_or(theme.float_fg, |r| theme.plugin_fg(r));
+    let end = content.col.saturating_add(content.width);
+    let rows = content.row..content.row.saturating_add(content.height);
+    for (row, text) in rows.zip(view.rows) {
+        let bg = theme.block_bg();
+        write_span(
+            grid,
+            row,
+            content.col,
+            end,
+            text,
+            fg,
+            bg,
+            CellModifiers::NONE,
+        );
     }
-    if view.prompt == MessagePrompt::None {
-        None
-    } else {
-        cursor
+}
+
+/// Draws the question about one match over the statusline and the command
+/// row, where it covers no text.
+fn render_replace_question(question: &ReplaceQuestion, grid: &mut CellGrid, theme: &UiTheme) {
+    let area = bottom_rows(grid, REPLACE_ROWS);
+    let block = Block {
+        keys: REPLACE_KEYS,
+        ..Block::default()
+    };
+    draw_block(grid, area, &block, theme);
+    tint_bar(grid, area, theme.float_border_fg, theme);
+    if area.height < REPLACE_ROWS {
+        return;
+    }
+    let title = format!("Replace with \"{}\"?", visible_text(&question.replacement));
+    let count = format!("{}/{}", question.at, question.total);
+    let room = usize::from(area.width.saturating_sub(TEXT_AT + RIGHT_PAD));
+    let at = (area.row, area.col + TEXT_AT);
+    put_head(grid, at, (&title, &count), room, theme.float_fg, theme);
+}
+
+/// The last `height` rows of the screen, or all of them.
+fn bottom_rows(grid: &CellGrid, height: u16) -> Rect {
+    let height = height.min(grid.height());
+    Rect {
+        row: grid.height() - height,
+        col: 0,
+        width: grid.width(),
+        height,
     }
 }
 

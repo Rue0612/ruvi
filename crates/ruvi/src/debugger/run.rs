@@ -18,7 +18,8 @@ use super::cargo::{Job, JobNews, Kind, Project, Target, package_dir};
 use super::changes::Seen;
 use super::choose::Chooser;
 use super::output::Output;
-use super::panel::{Panel, Stopped, short_name};
+use super::panel::{Panel, short_name};
+use super::stopped::Stopped;
 use crate::config::XdgPaths;
 use crate::debuggers::debuggers_dir;
 use crate::lsp::trust::{ServerGate, real_path};
@@ -273,6 +274,7 @@ impl Run {
 
     pub(super) fn step(&mut self, step: Step) {
         if self.stopped.is_some() {
+            self.output.go_on();
             self.order(Order::Step(step));
         } else {
             self.say(NOT_STOPPED);
@@ -452,9 +454,12 @@ impl Run {
         };
         let place = Stopped::place(frame);
         let at = place.map_or_else(
-            || format!("Stopped in {}", short_name(&frame.name)),
-            |(_, row)| format!("Stopped at line {}", row + 1),
+            || format!("{} in {}", stopped.verb(), short_name(&frame.name)),
+            |(_, row)| format!("{} at line {}", stopped.verb(), row + 1),
         );
+        if stopped.panicked() {
+            return at;
+        }
         let points = place.and_then(|(path, _)| self.sent.get(path));
         let point = points.and_then(|points| points.iter().find(|p| p.line == frame.line));
         let why = match stopped.stop.reason.as_str() {
