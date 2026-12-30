@@ -67,6 +67,7 @@ impl Rig {
             id,
             kind,
             text: "hi".to_owned(),
+            task: None,
         };
         let params = wire::ChatAppendParams {
             tab: TabRef(self.tab.0),
@@ -300,11 +301,12 @@ fn a_question_that_leaves_the_chat_is_cancelled() {
     let params = wire::ChatUpdateParams {
         tab: TabRef(rig.tab.0),
         block: QUESTION,
+        task: None,
         text: "rm -rf".to_owned(),
     };
     rig.ui
         .chats
-        .update(&mut rig.editor, PLUGIN, &params)
+        .update(&mut rig.editor, PLUGIN, params)
         .unwrap();
     assert!(cancelled(&answered), "its text changed");
     assert_eq!(rig.ui.chats.tabs[0].log.blocks()[1].answers.len(), 0);

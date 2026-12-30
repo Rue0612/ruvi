@@ -66,6 +66,7 @@ fn draw_frame<F: Frontend>(
         modal.cmdline_snapshot(),
         modal.status_message(),
     );
+    snapshot.status_msg_error = modal.message_is_error();
     snapshot.macro_recording = modal.recording_register();
     snapshot.pending_cmd = modal.pending_command();
     snapshot.statusline.pending = overlay

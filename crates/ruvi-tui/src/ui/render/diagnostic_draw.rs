@@ -1,5 +1,8 @@
 //! Draws a row's diagnostics over its text.
 
+use ruvi_core::debug_view::DebugInk;
+
+use super::debug_draw::ink_fg;
 use super::inlay_draw::RowHints;
 use super::pane::{curl_cell, display_width_advance, underline_cell};
 use super::*;
@@ -47,15 +50,43 @@ pub(super) struct DiagnosticLayout<'a> {
 /// (`vim.diagnostic.config` `virtual_text.spacing`).
 pub(super) const VIRTUAL_TEXT_SPACING: usize = 4;
 
-/// Draws the diagnostics of one visual row over its text: an undercurl
-/// (colored like the severity) under WARN and ERROR ranges, then, on the last
-/// visual row of the line, the first line of each message after the text
-/// (`virtual_text = true`), worst first.
-pub(super) fn render_diagnostics(
+/// What a line shows over and after its text.
+pub(super) struct RowNotes<'a> {
+    pub(super) diagnostics: Option<&'a DiagnosticRow>,
+    /// Values of the program being debugged.
+    pub(super) values: &'a [(DebugInk, String)],
+}
+
+impl RowNotes<'_> {
+    /// The texts after the end of the line, with their colors: the values,
+    /// then the first line of each message, worst first.
+    fn after_line(&self, theme: &UiTheme) -> Vec<(String, Color)> {
+        let values = self.values.iter().map(|(ink, text)| {
+            let (fg, _) = ink_fg(*ink, theme);
+            (sanitize_text(text).into_owned(), fg)
+        });
+        let messages = self.diagnostics.map_or(&[][..], |diag| &diag.virtual_text);
+        let messages = messages.iter().map(|(severity, message)| {
+            let text = sanitize_text(message);
+            let text = if theme.no_color {
+                format!("{} {text}", severity.prefix())
+            } else {
+                text.into_owned()
+            };
+            (text, diagnostic_fg(*severity, theme))
+        });
+        values.chain(messages).collect()
+    }
+}
+
+/// Draws the notes of one visual row: an undercurl (colored like the
+/// severity) under WARN and ERROR ranges, then, on the last visual row of the
+/// line, the texts after it.
+pub(super) fn render_row_notes(
     grid: &mut CellGrid,
     abs_row: u16,
     entry: &ruvi_core::display_map::VisualRowEntry,
-    diag: &DiagnosticRow,
+    notes: &RowNotes<'_>,
     line: &str,
     layout: DiagnosticLayout<'_>,
     theme: &UiTheme,
@@ -68,7 +99,8 @@ pub(super) fn render_diagnostics(
         (rel < layout.text_cols)
             .then(|| layout.text_start_col + u16::try_from(rel).unwrap_or(u16::MAX))
     };
-    for &(from, to, severity) in &diag.underlines {
+    let underlines = notes.diagnostics.map_or(&[][..], |diag| &diag.underlines);
+    for &(from, to, severity) in underlines {
         let (from, to) = (from.max(seg_start), to.min(seg_end));
         if from >= to || !line.is_char_boundary(from) || !line.is_char_boundary(to) {
             continue;
@@ -90,23 +122,21 @@ pub(super) fn render_diagnostics(
         }
     }
 
-    if seg_end < line.len() || diag.virtual_text.is_empty() {
+    if seg_end < line.len() {
         return;
     }
     let end_dcol = display_width_advance(line, seg_start, seg_dcol, seg_end, layout.tabstop);
     let mut vcol = entry.breakindent_cols + end_dcol - seg_dcol
         + layout.hints.width_before(line.len() + 1)
         + VIRTUAL_TEXT_SPACING;
-    // The last cell written, which a message that does not fit ends in.
+    // The last cell written, which a text that does not fit ends in.
     let mut last = None;
-    for (i, (severity, message)) in diag.virtual_text.iter().enumerate() {
-        if i > 0 {
+    for (i, (text, fg)) in notes.after_line(theme).into_iter().enumerate() {
+        // The values are pieces of one text.
+        if i > 0 && i >= notes.values.len() {
             vcol += 1;
         }
-        let fg = diagnostic_fg(*severity, theme);
-        let prefix = theme.no_color.then(|| severity.prefix());
-        let prefix = prefix.into_iter().flat_map(|p| p.chars().chain([' ']));
-        for ch in prefix.chain(sanitize_text(message).chars()) {
+        for ch in text.chars() {
             let w = UnicodeWidthChar::width(ch).unwrap_or(0);
             if w == 0 {
                 continue;

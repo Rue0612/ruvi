@@ -342,7 +342,8 @@ impl ModalEngine {
             | ExCommand::LspInfo
             | ExCommand::LspRestart(_)
             | ExCommand::Plugins
-            | ExCommand::PluginRestart(_)) => Ok(DispatchOutcome::Custom(
+            | ExCommand::PluginRestart(_)
+            | ExCommand::WorkingDir(_)) => Ok(DispatchOutcome::Custom(
                 ex::lifecycle_command_id(&cmd).unwrap_or_else(|| CommandId::new("")),
             )),
             ExCommand::WriteQuitAll => {
@@ -369,13 +370,14 @@ impl ModalEngine {
                         let marker = if bid == active_id { "%a" } else { "  " };
                         let dirty = if buf.is_dirty() { "+" } else { " " };
                         let ro = if buf.readonly() { "RO" } else { "  " };
-                        let name = buf
-                            .path()
-                            .map_or_else(|| "[No Name]".to_owned(), |p| p.display().to_string());
+                        let name = buf.path().map_or_else(
+                            || "[No Name]".to_owned(),
+                            |p| ruvi_core::project::shown_from_cwd(p).display().to_string(),
+                        );
                         entries.push(format!("{} {marker}{dirty}{ro} \"{name}\"", bid.0));
                     }
                 }
-                self.status_message.show(entries.join(" | "));
+                self.status_message.show(entries.join("\n"));
                 Ok(DispatchOutcome::Continue)
             }
             ExCommand::Substitute(spec) => self.execute_substitute_ex(spec, editor),
@@ -395,7 +397,10 @@ impl ModalEngine {
             ExCommand::Messages(false) => Ok(DispatchOutcome::OpenMessages),
             ExCommand::Packages => Ok(DispatchOutcome::Custom(CommandId::new("packages.open"))),
             ExCommand::Lines(command) => self.run_line_command(*command, editor),
-            ExCommand::Sequence { first, rest } => self.run_sequence(*first, rest, editor),
+            ExCommand::Program(program) => self.run_program(*program, editor),
+            ExCommand::Sequence { first, rest, typed } => {
+                self.run_sequence(*first, rest, typed, editor)
+            }
             ExCommand::SetOption(op) => {
                 self.apply_set_option(op, editor);
                 Ok(DispatchOutcome::Continue)
@@ -434,17 +439,7 @@ impl ModalEngine {
                 if session.is_finished() {
                     return Ok(DispatchOutcome::Continue);
                 }
-                let prompt = session.prompt_message();
-                let highlight = session.current_highlight();
-                if let Some(cand) = session.current_candidate() {
-                    let char_pos =
-                        CharIdx(editor.active_buffer().rope().byte_to_char(cand.abs_start.0));
-                    editor.set_cursor(char_pos);
-                }
-                editor.set_confirm_prompt(Some(prompt.clone()));
-                editor.set_search_highlights(BTreeMap::new(), highlight);
-                self.status_message.prompt(prompt);
-                self.pending_sub_confirm = Some(session);
+                self.ask_replacement(session, editor);
                 Ok(DispatchOutcome::Continue)
             }
         }
@@ -557,6 +552,19 @@ impl ModalEngine {
         }
     }
 
+    /// Asks about the match `session` is at, and shows it.
+    fn ask_replacement(&mut self, session: ConfirmSubstituteSession, editor: &mut EditorState) {
+        if let Some(candidate) = session.current_candidate() {
+            let rope = editor.active_buffer().rope();
+            let at = CharIdx(rope.byte_to_char(candidate.abs_start.0));
+            editor.set_cursor(at);
+        }
+        editor.set_replace_question(session.question());
+        editor.set_search_highlights(BTreeMap::new(), session.current_highlight());
+        self.status_message.clear();
+        self.pending_sub_confirm = Some(session);
+    }
+
     pub(crate) fn handle_confirm_key_action(
         &mut self,
         key: KeyPress,
@@ -569,21 +577,11 @@ impl ModalEngine {
         if let Some(mut session) = self.pending_sub_confirm.take() {
             match session.handle_key(key) {
                 ConfirmSubStep::Continue => {
-                    let prompt = session.prompt_message();
-                    let highlight = session.current_highlight();
-                    if let Some(cand) = session.current_candidate() {
-                        let char_pos =
-                            CharIdx(editor.active_buffer().rope().byte_to_char(cand.abs_start.0));
-                        editor.set_cursor(char_pos);
-                    }
-                    editor.set_confirm_prompt(Some(prompt.clone()));
-                    editor.set_search_highlights(BTreeMap::new(), highlight);
-                    self.status_message.prompt(prompt);
-                    self.pending_sub_confirm = Some(session);
+                    self.ask_replacement(session, editor);
                     return Ok(DispatchOutcome::Continue);
                 }
                 ConfirmSubStep::Done | ConfirmSubStep::Quit => {
-                    editor.set_confirm_prompt(None);
+                    editor.set_replace_question(None);
                     editor.clear_search_highlights();
                     let outcome = session.commit(editor)?;
                     if let SubstituteOutcome::Applied { message, .. } = outcome {

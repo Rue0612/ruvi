@@ -16,6 +16,8 @@ pub const MESSAGE_HISTORY_LEN: usize = 500;
 #[derive(Debug, Default)]
 pub(crate) struct MessageLine {
     current: Option<String>,
+    /// The current message says that something went wrong.
+    error: bool,
     /// The current message was set while the command line covered it.
     unread: bool,
     history: VecDeque<String>,
@@ -31,16 +33,19 @@ impl MessageLine {
             self.history.push_back(message.clone());
         }
         self.current = Some(message);
+        self.error = false;
     }
 
     /// Shows a question waiting for an answer, without recording it.
     pub(crate) fn prompt(&mut self, question: String) {
         self.current = Some(question);
+        self.error = false;
     }
 
     /// Clears the command line; the history is kept.
     pub(crate) fn clear(&mut self) {
         self.current = None;
+        self.error = false;
     }
 
     pub(crate) fn current(&self) -> Option<&str> {
@@ -70,6 +75,18 @@ impl ModalEngine {
             Some(message) => self.status_message.show(message),
             None => self.status_message.clear(),
         }
+    }
+
+    /// Shows that something went wrong, and records it like any message.
+    pub fn show_error(&mut self, message: String) {
+        self.status_message.show(message);
+        self.status_message.error = true;
+    }
+
+    /// Whether the message on the command line is an error.
+    #[must_use]
+    pub const fn message_is_error(&self) -> bool {
+        self.status_message.error
     }
 
     /// Notes that the message could not be read, because a command line

@@ -1,6 +1,20 @@
 //! Operators (`d`, `c`, `y`, ...) over motions, text objects and Visual selections.
 
 use super::*;
+use ruvi_core::file_lines::{text_end, text_end_byte};
+
+/// The text that `range` takes to a register. Whole lines end with a break,
+/// the last line of the file too.
+fn text_of_range(buf: &Buffer, range: ResolvedRange) -> String {
+    let end = text_end(buf.rope()).0;
+    let part = range.start.0.min(end)..range.end.0.min(end);
+    let mut text = buf.rope().slice(part).to_string();
+    let takes_last_line = range.end_row + 1 >= buf.len_lines();
+    if range.shape == RangeShape::Linewise && takes_last_line {
+        text.push('\n');
+    }
+    text
+}
 
 impl ModalEngine {
     pub(crate) fn execute_apply_operator(
@@ -400,17 +414,9 @@ impl ModalEngine {
         range: ResolvedRange,
     ) {
         let buf = editor.active_buffer();
-        let rope = buf.rope();
-        let mut text = rope
-            .slice(range.start.0.min(rope.len_chars())..range.end.0.min(rope.len_chars()))
-            .to_string();
+        let text = text_of_range(buf, range);
         let kind = match range.shape {
-            RangeShape::Linewise => {
-                if !text.ends_with('\n') {
-                    text.push('\n');
-                }
-                RegisterKind::Linewise
-            }
+            RangeShape::Linewise => RegisterKind::Linewise,
             RangeShape::Charwise => RegisterKind::Charwise,
         };
         editor.yank_to_register(
@@ -436,14 +442,11 @@ impl ModalEngine {
         let (entry, start_byte, end_byte, new_cursor, is_multiline) = {
             let buf = editor.active_buffer();
             let rope = buf.rope();
-            let s_char = range.start.0.min(rope.len_chars());
-            let e_char = range.end.0.min(rope.len_chars());
-            let mut text = rope.slice(s_char..e_char).to_string();
+            let s_char = range.start.0.min(text_end(rope).0);
+            let e_char = range.end.0.min(text_end(rope).0);
             let is_linewise = range.shape == RangeShape::Linewise;
+            let text = text_of_range(buf, range);
             let is_multiline = is_linewise || text.contains('\n');
-            if is_linewise && !text.ends_with('\n') {
-                text.push('\n');
-            }
             let entry = RegisterEntry {
                 text,
                 kind: if is_linewise {
@@ -469,7 +472,7 @@ impl ModalEngine {
                         register,
                         entry,
                         prev_end_b,
-                        rope.len_bytes(),
+                        text_end_byte(rope).0,
                         orig_cursor,
                         CharIdx(rope.line_to_char(range.start_row - 1)),
                         true,
@@ -555,13 +558,10 @@ impl ModalEngine {
         let (entry, sb, eb, new_cur, is_multiline) = {
             let buf = editor.active_buffer();
             let rope = buf.rope();
-            let s_char = range.start.0.min(rope.len_chars());
-            let e_char = range.end.0.min(rope.len_chars());
-            let mut text = rope.slice(s_char..e_char).to_string();
+            let s_char = range.start.0.min(text_end(rope).0);
+            let e_char = range.end.0.min(text_end(rope).0);
             let is_linewise = range.shape == RangeShape::Linewise;
-            if is_linewise && !text.ends_with('\n') {
-                text.push('\n');
-            }
+            let text = text_of_range(buf, range);
             let entry = RegisterEntry {
                 text,
                 kind: if is_linewise {
@@ -614,7 +614,6 @@ impl ModalEngine {
         Ok(())
     }
 
-    #[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
     pub(crate) fn change_resolved_range(
         &mut self,
         editor: &mut EditorState,
@@ -632,12 +631,7 @@ impl ModalEngine {
                 let buf = editor.active_buffer();
                 let rope = buf.rope();
                 let indent = leading_indent_string(buf, range.start_row);
-                let mut text = rope
-                    .slice(range.start.0.min(rope.len_chars())..range.end.0.min(rope.len_chars()))
-                    .to_string();
-                if !text.ends_with('\n') {
-                    text.push('\n');
-                }
+                let text = text_of_range(buf, range);
                 let entry = RegisterEntry {
                     text,
                     kind: RegisterKind::Linewise,
@@ -675,12 +669,13 @@ impl ModalEngine {
             } else {
                 Some(range.start_row)
             };
+            self.indent_new_line(range.start_row, editor)?;
         } else {
             let (entry, sb, eb, new_cur, is_multi) = {
                 let buf = editor.active_buffer();
                 let rope = buf.rope();
-                let s_char = range.start.0.min(rope.len_chars());
-                let e_char = range.end.0.min(rope.len_chars());
+                let s_char = range.start.0.min(text_end(rope).0);
+                let e_char = range.end.0.min(text_end(rope).0);
                 let text = rope.slice(s_char..e_char).to_string();
                 let is_multi = text.contains('\n');
                 let entry = RegisterEntry {

@@ -9,13 +9,13 @@ use ruvi_core::editor::{BufferId, EditorState};
 use ruvi_core::layout::Rect;
 use ruvi_core::text_input::TextInput;
 use ruvi_modal::{KeyCode, KeyPress};
-use ruvi_tui::ui::{CellGrid, MouseButton, MouseEvent, MouseKind, UiTheme};
+use ruvi_tui::ui::{Block, CellGrid, KeyHint, MouseButton, MouseEvent, MouseKind, UiTheme};
 
 use crate::external_plugins::{InputKey, input_key};
 use crate::plugin::{HostRequest, LoadOn, Plugin, PluginContext, PluginSpec};
 
 #[path = "form_draw.rs"]
-mod draw;
+pub(super) mod draw;
 
 /// Name of the plugin.
 pub const PLUGIN_NAME: &str = "breakpoint_form";
@@ -25,12 +25,12 @@ const FIELDS: usize = 3;
 const HITS: usize = 1;
 const HITS_ERROR: &str = "A number, or one after >=, >, ==, <, <= or %, as in % 10";
 
-/// Size of the window.
-const WIDTH: u16 = 72;
-const HEIGHT: u16 = 14;
-/// Row of the first field in the window, and rows from one to the next.
-const FIRST_FIELD: u16 = 2;
+/// Size of what the window holds.
+const CONTENT_COLS: usize = 68;
+const CONTENT_ROWS: usize = 9;
+/// Rows from one field to the next; the first is at the top.
 const FIELD_STEP: u16 = 2;
+const KEYS: &[KeyHint<'static>] = &[("Tab", "next field"), ("Enter", "save"), ("Esc", "cancel")];
 
 /// Lifecycle spec: created the first time it opens.
 #[must_use]
@@ -61,16 +61,25 @@ struct Open {
 #[derive(Default)]
 pub struct BreakpointForm(Option<Open>);
 
+const fn block(title: &str) -> Block<'_> {
+    Block {
+        role: None,
+        title,
+        beside: "",
+        keys: KEYS,
+        airy: true,
+    }
+}
+
 /// Where the window goes on a screen of `(cols, rows)`; `None` when it does
 /// not fit.
-fn area((cols, rows): (u16, u16)) -> Option<Rect> {
-    let col = cols.checked_sub(WIDTH)? / 2;
-    let row = rows.checked_sub(HEIGHT)? / 2;
+fn area(block: &Block<'_>, (cols, rows): (u16, u16)) -> Option<Rect> {
+    let (width, height) = block.size(CONTENT_COLS, CONTENT_ROWS);
     Some(Rect {
-        row,
-        col,
-        width: WIDTH,
-        height: HEIGHT,
+        row: rows.checked_sub(height)? / 2,
+        col: cols.checked_sub(width)? / 2,
+        width,
+        height,
     })
 }
 
@@ -166,12 +175,17 @@ impl Plugin for BreakpointForm {
     }
 
     fn handle_mouse(&mut self, mouse: MouseEvent, cx: &mut PluginContext<'_>) -> bool {
-        let (Some(open), Some(area)) = (self.0.as_mut(), area(cx.term_size)) else {
+        let Some(open) = self.0.as_mut() else {
             return false;
         };
+        let block = block(&open.title);
+        let Some(area) = area(&block, cx.term_size) else {
+            return false;
+        };
+        let first = block.content(area).row;
         let left = mouse.kind == MouseKind::Down(MouseButton::Left);
         let inside = (area.col..area.col + area.width).contains(&mouse.column);
-        let clicked = (0..FIELDS).zip((area.row + FIRST_FIELD..).step_by(FIELD_STEP.into()));
+        let clicked = (0..FIELDS).zip((first..).step_by(FIELD_STEP.into()));
         let clicked = clicked.into_iter().find(|&(_, row)| row == mouse.row);
         match clicked {
             Some((field, _)) if left && inside => {

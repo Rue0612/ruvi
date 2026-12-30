@@ -121,7 +121,7 @@ fn edit_bytes(editor: &mut EditorState, id: BufferId, start: usize, end: usize, 
 #[test]
 fn zc_zo_za_zm_zr_follow_fold_ranges() {
     let (_tmp, registry) = registry();
-    let text = "[\n  1\n]\n{\n  \"a\": [\n    2\n  ]\n}\n";
+    let text = "[\n  1\n]\n{\n  \"a\": [\n    2\n  ]\n}\n\n";
     let (mut editor, _id) = editor_with(text, "/x/a.json");
     editor.set_grammar_registry(registry);
     editor.sync_syntax(BUDGET);

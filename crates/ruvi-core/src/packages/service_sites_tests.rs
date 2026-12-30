@@ -36,6 +36,11 @@ fn it_reaches_the_plugins_sites_and_those_of_the_sidecars() {
     let access = world(local).resolve("work/repo").unwrap();
     assert!(names(&access.sites).contains(&"local.example.com"));
 
+    // And of those under another key.
+    let tool = "[config.tools]\ntool = { sites = [\"tool.example.com\"] }\n";
+    let access = world(tool).resolve("work/repo").unwrap();
+    assert!(names(&access.sites).contains(&"tool.example.com"));
+
     let one = entry("work/repo", &sidecar("one", "[\"else.example.com\"]"));
     let world = world(&one);
     let access = world.resolve("work/repo").unwrap();

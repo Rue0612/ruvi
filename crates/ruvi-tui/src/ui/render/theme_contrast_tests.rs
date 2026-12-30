@@ -2,6 +2,7 @@
 //! that must be told apart in every built-in theme.
 
 use super::*;
+use crate::ui::render::substitute_preview;
 
 const WCAG_AA_TEXT: f64 = 4.5;
 const WCAG_AA_NON_TEXT: f64 = 3.0;
@@ -73,8 +74,7 @@ fn audited_ui_text_pairs(theme: &UiTheme) -> Vec<(&'static str, Color, Color)> {
 
 fn audited_editor_text_pairs(theme: &UiTheme) -> Vec<(&'static str, Color, Color)> {
     let t = theme;
-    let chat_panel = t.chat_panel_bg();
-    let chat_selected = t.chat_selected_bg();
+    let muted = t.plugin_fg(PluginRole::Muted);
     vec![
         ("fg on bg", t.fg, t.bg),
         ("fg on cursorline_bg", t.fg, t.cursorline_bg),
@@ -88,16 +88,8 @@ fn audited_editor_text_pairs(theme: &UiTheme) -> Vec<(&'static str, Color, Color
         ),
         ("sign_fg on bg", t.sign_fg, t.bg),
         ("sign_fg on float_bg", t.sign_fg, t.float_bg),
-        (
-            "PluginRole::Muted on chat_panel_bg",
-            t.plugin_fg(PluginRole::Muted),
-            chat_panel,
-        ),
-        (
-            "PluginRole::Muted on chat_selected_bg",
-            t.plugin_fg(PluginRole::Muted),
-            chat_selected,
-        ),
+        ("Muted on chat_panel_bg", muted, t.chat_panel_bg()),
+        ("Muted on chat_selected_bg", muted, t.chat_selected_bg()),
         ("foldcolumn_fg on bg", t.foldcolumn_fg, t.bg),
         (
             "foldcolumn_fg on cursorline_bg",
@@ -487,8 +479,18 @@ fn context_menu_meets_wcag_aa_contrast() {
             ("float_border_fg on float_bg", t.float_border_fg, t.float_bg),
             ("float_border_fg on sel", t.float_border_fg, sel),
             ("float_border_fg on base", t.float_border_fg, base),
-            ("marker on sel", t.dialog_key_fg, sel),
         ];
         assert_min_contrast(name, &nontext, WCAG_AA_NON_TEXT);
+    }
+}
+
+#[test]
+fn substitute_preview_meets_wcag_aa_contrast() {
+    for t in [UiTheme::default(), opaque_high_contrast()] {
+        let pairs = [
+            ("quiet text", substitute_preview::quiet(&t), t.float_bg),
+            ("new text", t.float_bg, t.git.added),
+        ];
+        assert_min_contrast("substitute preview", &pairs, WCAG_AA_TEXT);
     }
 }

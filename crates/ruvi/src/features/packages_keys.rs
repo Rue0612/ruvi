@@ -58,6 +58,11 @@ impl Packages {
         }
     }
 
+    /// Whether `key` is the `:` of the editor, not a character for the filter.
+    pub(super) fn opens_command_line(&self, key: KeyPress) -> bool {
+        key == KeyPress::char(':') && self.confirm.is_none() && !self.filtering
+    }
+
     pub(super) fn handle_key_inner(&mut self, key: KeyPress) {
         if self.confirm.is_some() {
             self.handle_confirm_key(key);

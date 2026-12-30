@@ -81,6 +81,7 @@ impl ModalEngine {
                 if !indent.is_empty() {
                     self.pending_autoindent_row = Some(row + 1);
                 }
+                self.indent_new_line(row + 1, editor)?;
             }
             InsertPos::NewLineAbove => {
                 let buf = editor.active_buffer();
@@ -104,6 +105,7 @@ impl ModalEngine {
                 if !indent.is_empty() {
                     self.pending_autoindent_row = Some(row);
                 }
+                self.indent_new_line(row, editor)?;
             }
         }
 
@@ -328,7 +330,7 @@ impl ModalEngine {
         } else {
             Some(cur_row + 1)
         };
-        Ok(())
+        self.indent_new_line(cur_row + 1, editor)
     }
 
     pub(crate) fn finish_block_insert(
@@ -462,7 +464,7 @@ impl ModalEngine {
     }
 
     pub(crate) fn insert_backspace(&mut self, editor: &mut EditorState) -> Result<(), ModalError> {
-        let clamped = editor.cursor().0.min(editor.active_buffer().len_chars());
+        let clamped = editor.cursor().0.min(editor.active_buffer().text_end().0);
         if clamped == 0 {
             self.pending_autoindent_row = None;
             return Ok(());
@@ -617,7 +619,7 @@ impl ModalEngine {
         editor.commit_active(tx)?;
         self.pending_autoindent_row = next_ai_row;
         self.motion_state.curswant = None;
-        Ok(())
+        self.indent_new_line(row + 1, editor)
     }
 
     pub(crate) fn delete_chars_under_cursor(

@@ -198,7 +198,7 @@ fn a_write_after_a_bar_waits_for_the_host() {
     session.command("1d|w|1d").unwrap();
     assert_eq!(session.text(), "b\nc");
     let waiting = session.modal.take_queued_ex().expect("the write waits");
-    let Action::RunEx(ExCommand::Sequence { first, rest }) = waiting else {
+    let Action::RunEx(ExCommand::Sequence { first, rest, .. }) = waiting else {
         panic!("{waiting:?}");
     };
     assert_eq!(*first, ExCommand::Write(None));

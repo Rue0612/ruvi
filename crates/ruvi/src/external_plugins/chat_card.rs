@@ -19,7 +19,8 @@ use ruvi_protocols::plugin_host::HostCall;
 use ruvi_tui::ui::chat_card::{ChatCard, ChatCardState};
 use serde_json::Value;
 
-use super::{ChatTab, ChatTabs, bad, chat_area};
+use super::blocks::bad;
+use super::{ChatTab, ChatTabs, chat_area};
 use crate::app::dialog::input_for_key;
 use crate::external_plugins::confirm::{
     MAX_PENDING_PER_PLUGIN, ValidatedConfirm, validate_confirm,

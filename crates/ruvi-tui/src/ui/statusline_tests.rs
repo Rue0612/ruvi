@@ -16,6 +16,8 @@ fn a_view_shows_only_its_name() {
 
 fn input(width: u16) -> ModernInput<'static> {
     ModernInput {
+        instead_of_name: None,
+        git_counts: GitCounts::default(),
         width,
         active: true,
         mode: "NORMAL",
@@ -26,6 +28,7 @@ fn input(width: u16) -> ModernInput<'static> {
         full_path: Some("/home/rue/ruvi/src/main.rs"),
         relative_path: Some("src/main.rs"),
         view: false,
+        debug: "",
         dirty: false,
         readonly: false,
         truncated: false,
@@ -378,4 +381,15 @@ fn bottom_row_renders_right_aligned_pending_cmd_without_overlapping() {
     render_snapshot_to_grid(&snap, &mut grid, &UiTheme::default());
     let bottom = grid.row_text(5);
     assert!(!bottom.contains("2d"), "{bottom:?}");
+}
+
+#[test]
+fn what_the_debugger_does_follows_the_file_name() {
+    let mut i = input(150);
+    i.debug = "Stopped at line 3: b == 3";
+    let pieces = modern_pieces(&i);
+    assert!(line(&pieces).contains("/src/main.rs Stopped at line 3: b == 3 "));
+    assert_eq!(text_width(&line(&pieces)), 150);
+    i.width = 60;
+    assert_eq!(text_width(&line(&modern_pieces(&i))), 60);
 }

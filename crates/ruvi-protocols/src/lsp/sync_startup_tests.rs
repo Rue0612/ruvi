@@ -21,7 +21,10 @@ fn apply(
     enc: PositionEncoding,
 ) -> String {
     for ev in events {
-        let range = ev.range.unwrap();
+        let TextDocumentContentChangeEvent::TextDocumentContentChangePartial(ev) = ev else {
+            panic!("a whole document where a range was expected");
+        };
+        let range = ev.range;
         let r = super::super::position::range_to_bytes(&text, range, enc);
         let start = text.byte_to_char(r.start);
         let end = text.byte_to_char(r.end);
@@ -422,7 +425,10 @@ fn edits_and_save_while_starting_deliver_latest_snapshot_and_close_skips_did_ope
     };
     assert_eq!(diag.path, std::path::absolute(&edited).unwrap());
     assert_eq!(diag.version, v1);
-    assert_eq!(diag.items[0].message, "hello world!");
+    assert_eq!(
+        diag.items[0].message,
+        lsp_types::Message::from("hello world!".to_owned())
+    );
 
     let log = std::fs::read_to_string(&log_file).unwrap();
     let opened: Vec<&str> = log.lines().filter(|l| l.starts_with("OPEN ")).collect();

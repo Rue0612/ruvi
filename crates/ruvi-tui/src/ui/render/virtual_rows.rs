@@ -5,7 +5,6 @@
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 
-use compact_str::CompactString;
 use ruvi_core::coords::BufferRow;
 use ruvi_core::editor::{VirtualLine, VirtualLineKind, WindowRenderSnapshot};
 use ruvi_core::flow::FlowNodeKind;
@@ -186,7 +185,7 @@ fn render_deleted_line(
 
 /// What to draw for `grapheme`, cell by cell, and whether it is the code of
 /// an invisible character. A tab stays a tab.
-fn cell_pieces(grapheme: &str) -> Vec<(CompactString, bool)> {
+fn cell_pieces(grapheme: &str) -> Vec<(String, bool)> {
     if grapheme == TAB {
         return vec![(TAB.into(), false)];
     }

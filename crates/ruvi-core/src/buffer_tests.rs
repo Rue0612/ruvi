@@ -84,9 +84,9 @@ fn insert_group_coalescing_version_extmarks_and_dirty_tracking() {
     assert_eq!(buf.extmarks().get(mark_id).unwrap().start, ByteIdx(6));
     assert_eq!(buf.extmarks().get(mark_id).unwrap().end, Some(ByteIdx(11)));
 
-    // Single redo restores entire coalesced group, cursor, extmarks, and dirty state
+    // Single redo restores entire coalesced group, the cursor before it, extmarks, and dirty state
     let redone = buf.redo().unwrap().unwrap();
-    assert_eq!(redone.cursor, Some(CharIdx(7)));
+    assert_eq!(redone.cursor, Some(CharIdx(5)));
     assert_eq!(buf.rope().to_string(), "hello!? world");
     assert_eq!(buf.version(), BufferVersion(4));
     assert!(buf.is_dirty());
@@ -376,4 +376,12 @@ mod history_props {
             prop_assert!(available >= 1);
         }
     }
+}
+
+#[test]
+fn a_relative_path_is_kept_whole() {
+    let mut buffer = Buffer::from_text("a");
+    buffer.set_path(Some(PathBuf::from("src/a.rs")));
+    let whole = std::env::current_dir().unwrap().join("src/a.rs");
+    assert_eq!(buffer.path(), Some(&whole));
 }

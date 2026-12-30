@@ -41,17 +41,6 @@ fn breakpoints() -> Vec<FileBreakpoints> {
     }]
 }
 
-impl Adapter {
-    /// Receives `command`, answers it, and returns its arguments.
-    async fn answer(&mut self, command: &str, body: Value) -> Value {
-        let mut request = self.receive().await;
-        assert_eq!(request["command"], command);
-        self.send(success(request["seq"].as_i64().unwrap(), &body))
-            .await;
-        request["arguments"].take()
-    }
-}
-
 /// A session after its start, without breakpoints.
 async fn started() -> (Session, SessionEvents, Adapter) {
     let (reader, writer, mut adapter) = pipes();
@@ -71,6 +60,26 @@ async fn started() -> (Session, SessionEvents, Adapter) {
 }
 
 #[tokio::test]
+async fn asks_to_stop_on_panics_when_the_adapter_can() {
+    let (reader, writer, mut adapter) = pipes();
+    let script = async {
+        adapter.answer("initialize", json!({})).await;
+        let launch = adapter.receive().await["seq"].as_i64().unwrap();
+        let filters = json!([{"filter": "rust_panic", "label": "Rust: on panic"}]);
+        let body = json!({"capabilities": {"exceptionBreakpointFilters": filters}});
+        adapter.event("capabilities", body).await;
+        adapter.event("initialized", Value::Null).await;
+        let asked = adapter.answer("setExceptionBreakpoints", json!({})).await;
+        assert_eq!(asked, json!({"filters": ["rust_panic"]}));
+        adapter.answer("configurationDone", Value::Null).await;
+        adapter.send(success(launch, &Value::Null)).await;
+    };
+    let launch = launch();
+    let (result, ()) = tokio::join!(Session::handshake(reader, writer, &launch, &[]), script);
+    assert!(result.is_ok());
+}
+
+#[tokio::test]
 async fn breakpoints_are_set_before_the_program_runs() {
     let (reader, writer, mut adapter) = pipes();
     let script = async {
@@ -81,7 +90,8 @@ async fn breakpoints_are_set_before_the_program_runs() {
             request["arguments"],
             json!({
                 "program": "/build/app", "args": ["--fast"], "env": {"RUST_LOG": "debug"},
-                "cwd": "/project/data", "relativePathBase": "/project", "terminal": "console"
+                "cwd": "/project/data", "relativePathBase": "/project", "terminal": "console",
+                "sourceLanguages": ["rust"]
             })
         );
         adapter.event("output", json!({"output": "early"})).await;

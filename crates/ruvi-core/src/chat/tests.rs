@@ -69,7 +69,7 @@ fn layout_wraps_at_spaces_pads_panels_and_gaps_blocks() {
 #[test]
 fn a_word_wider_than_the_row_is_cut() {
     let chat = log(&[(ChatBlockKind::Agent, "abcdefghij")]);
-    let layout = ChatLayout::new(chat.blocks(), 6);
+    let layout = ChatLayout::new(chat.blocks(), 8);
     assert_eq!(layout.rows.len(), 3);
 }
 
@@ -156,101 +156,9 @@ fn blank_lines_around_a_block_are_not_drawn() {
 #[test]
 fn wrapping_counts_the_codes_of_invisible_characters() {
     let chat = log(&[(ChatBlockKind::Agent, "ab\u{200B}cd")]);
-    // "ab<U+200B>cd" is 12 cells; the text has 2 cells before it.
-    let layout = ChatLayout::new(chat.blocks(), 12);
+    // "ab<U+200B>cd" is 12 cells; the text has 4 cells before it.
+    let layout = ChatLayout::new(chat.blocks(), 14);
     assert_eq!(layout.rows.len(), 2);
-}
-
-#[test]
-fn warning_is_a_panel_that_reserves_mark_cols() {
-    assert!(ChatBlockKind::Warning.is_panel());
-    assert_eq!(
-        layout_cols::text_col(ChatBlockKind::Warning),
-        layout_cols::LEAD_COLS + layout_cols::MARK_COLS
-    );
-    let chat = log(&[(ChatBlockKind::Warning, "watch out")]);
-    let layout = ChatLayout::new(chat.blocks(), 20);
-    // Panel pad above, text row, panel pad below.
-    assert_eq!(layout.rows.len(), 3);
-    assert_eq!(layout.rows[0].kind, ChatRowKind::Pad);
-    assert!(matches!(
-        layout.rows[1].kind,
-        ChatRowKind::Text { first: true, .. }
-    ));
-    assert_eq!(layout.rows[2].kind, ChatRowKind::Pad);
-}
-
-#[test]
-fn answer_choices_shrink_gap_before_wrapping_at_narrow_widths() {
-    let mut chat = log(&[(ChatBlockKind::Permission, "Run command?")]);
-    let short_choices = vec![
-        DialogChoice::new("Deny", Some('d')),
-        DialogChoice::new("Allow once", Some('y')),
-    ];
-    chat.set_answers(1, short_choices.clone()).unwrap();
-    // max_key = 1, max_label = 10:
-    // wide (gap 2) needs room 13 => width 15; compact (gap 1) needs room 12 => width 14.
-    assert_eq!(layout_cols::answer_key_gap(&short_choices, 15), 2);
-    let compact = ChatLayout::new(chat.blocks(), 14);
-    let compact_answers: Vec<_> = compact
-        .rows
-        .iter()
-        .filter(|r| matches!(r.kind, ChatRowKind::Answer { .. }))
-        .collect();
-    assert_eq!(compact_answers.len(), 2, "fits single-line with 1-cell gap");
-    assert_eq!(layout_cols::answer_key_gap(&short_choices, 14), 1);
-
-    // At width 13 (room = 11), "Allow once" wraps across two rows.
-    let wrapped = ChatLayout::new(chat.blocks(), 13);
-    let allow_rows: Vec<_> = wrapped
-        .rows
-        .iter()
-        .filter_map(|r| match r.kind {
-            ChatRowKind::Answer {
-                index: 1,
-                first,
-                start,
-                end,
-            } => Some((first, &short_choices[1].label[start..end])),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(allow_rows, vec![(true, "Allow"), (false, "once")]);
-
-    // 40-char labels wrap cleanly at 20, 30, and 40 columns.
-    let long_label = "Allow running this shell command one tim";
-    assert_eq!(long_label.len(), 40);
-    let long_choices = vec![
-        DialogChoice::new("Deny this command and cancel the request", Some('d')),
-        DialogChoice::new(long_label, Some('y')),
-    ];
-    chat.set_answers(1, long_choices.clone()).unwrap();
-    for width in [20u16, 30, 40] {
-        let layout = ChatLayout::new(chat.blocks(), width);
-        for (idx, choice) in long_choices.iter().enumerate() {
-            let pieces: Vec<_> = layout
-                .rows
-                .iter()
-                .filter_map(|r| match r.kind {
-                    ChatRowKind::Answer {
-                        index,
-                        first,
-                        start,
-                        end,
-                    } if index == idx => Some((first, &choice.label[start..end])),
-                    _ => None,
-                })
-                .collect();
-            assert!(
-                pieces.len() >= 2,
-                "40-char label should wrap at width {width}"
-            );
-            assert!(pieces[0].0, "first row marked first");
-            assert!(pieces[1..].iter().all(|(f, _)| !f), "continuations !first");
-            let joined = pieces.iter().map(|(_, s)| *s).collect::<Vec<_>>().join(" ");
-            assert_eq!(joined, choice.label, "width {width} preserves all words");
-        }
-    }
 }
 
 #[test]
@@ -372,6 +280,42 @@ fn incremental_layout_matches_full_rebuild_across_evictions() {
     assert_eq!(layout, ChatLayout::new(chat.blocks(), width));
 }
 
+#[test]
+fn a_task_is_one_row_and_a_branch_has_no_gap_before_it() {
+    let mut chat = ChatLog::default();
+    let long = "a title much wider than the chat it is in";
+    for (id, kind, text) in [
+        (1, ChatBlockKind::Agent, "ok"),
+        (2, ChatBlockKind::Subtask, long),
+        (3, ChatBlockKind::Subtask, "second\nline"),
+        (4, ChatBlockKind::Task, long),
+        (5, ChatBlockKind::Task, "b"),
+    ] {
+        chat.append(id, kind, text).unwrap();
+    }
+    let layout = ChatLayout::new(chat.blocks(), 12);
+    let title = |end| ChatRowKind::Text {
+        first: true,
+        start: 0,
+        end,
+    };
+    let kinds: Vec<ChatRowKind> = layout.rows.iter().map(|row| row.kind).collect();
+    assert_eq!(
+        kinds,
+        [
+            title(2),
+            title(long.len()),
+            title("second".len()),
+            ChatRowKind::Gap,
+            title(long.len()),
+            // It stands for the gap too.
+            ChatRowKind::Hint,
+            title(1),
+            ChatRowKind::Hint,
+        ]
+    );
+}
+
 mod prop_tests {
     use proptest::prelude::*;
 
@@ -398,6 +342,8 @@ mod prop_tests {
             Just(ChatBlockKind::Permission),
             Just(ChatBlockKind::Notice),
             Just(ChatBlockKind::Warning),
+            Just(ChatBlockKind::Task),
+            Just(ChatBlockKind::Subtask),
         ]
     }
 

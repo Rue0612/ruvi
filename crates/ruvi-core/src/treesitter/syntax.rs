@@ -235,7 +235,7 @@ impl Syntax {
         // (start, end, pattern_index, capture_index)
         let mut found: Vec<(usize, usize, usize, u32)> = Vec::new();
         while let Some((query_match, capture_ix)) = captures.next() {
-            let capture = query_match.captures[*capture_ix];
+            let capture = query_match.captures()[*capture_ix];
             let node_range = capture.node.byte_range();
             let start = node_range.start.max(range.start);
             let end = node_range.end.min(range.end);
@@ -290,7 +290,7 @@ impl Syntax {
         let mut by_start: std::collections::BTreeMap<usize, usize> =
             std::collections::BTreeMap::new();
         while let Some(m) = matches.next() {
-            for capture in m.captures.iter().filter(|c| c.index == fold_ix) {
+            for capture in m.captures().iter().filter(|c| c.index == fold_ix) {
                 let start = capture.node.start_position();
                 let end = capture.node.end_position();
                 let mut end_row = if end.column == 0 && end.row > start.row {
