@@ -296,6 +296,11 @@ pub struct UiFlowOpenParams {
     /// map that has them can also be seen as a timeline.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub stages: Vec<FlowColumn>,
+    /// The nodes that are folders over the timeline, such as the versions of
+    /// a project, in order. The timeline shows the cards of one at a time: a
+    /// card says which with its own `folder`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub folders: Vec<String>,
     /// What the map is called beside the names of the other ways to see the
     /// flow; `Map` when left out.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -370,6 +375,9 @@ pub struct UiFlowUpdateParams {
     /// Replace the stages of the timeline when `Some`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stages: Option<Vec<FlowColumn>>,
+    /// Replace the folders over the timeline when `Some`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folders: Option<Vec<String>>,
     /// Replace the line over an `around` map when `Some`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub summary: Option<Vec<FlowSpan>>,
