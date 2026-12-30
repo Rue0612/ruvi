@@ -26,11 +26,11 @@ A plugin's message, or why a debugged program stopped, is under its line and wra
 
 ### A problem (`]d`, `[d`, `<C-w>d`)
 
-A box with a bar in the severity's color and the message, nothing else. Its first line is bold in that color.
+A box with a bar in the severity's color and the message, nothing else. Its first line is bold, in the color of ordinary text.
 
 ![A problem](https://raw.githubusercontent.com/Rue0612/ruvi-media/07d9100d5b17e29b6bf896cca776940a112781e0/ruvi/diagnostics-cursor-box/1-diagnostic-f.png)
 
-Several problems come one under the other, an empty row between them, each with its own color. Long ones wrap at words.
+Several problems come one under the other, an empty row between them, each with its own bar. Long ones wrap at words.
 
 ![Several problems](https://raw.githubusercontent.com/Rue0612/ruvi-media/07d9100d5b17e29b6bf896cca776940a112781e0/ruvi/diagnostics-cursor-box/6-several-f.png)
 
@@ -97,7 +97,7 @@ A box closes when the cursor or the text changes, or when its mode ends. The sig
 
 ## Colors
 
-`diagnostic_error_fg`, `diagnostic_warn_fg`, `diagnostic_info_fg`, `diagnostic_hint_fg`: the mark, the underline, the bar and the message, as its text or as its block. `diagnostic_*_block_bg`: a block of another color than the mark. Its text is the color of the theme that reads best on it, 4.5:1 or more. `float_border_fg`: the bar of the other boxes. `cursorline_bg`: the fill. `syntax.*`: code in a box. `statusline_mode_bg`: matched letters. `plugin_muted_fg`: types in completion. `dialog_selected_bg`: the selected row.
+`diagnostic_error_fg`, `diagnostic_warn_fg`, `diagnostic_info_fg`, `diagnostic_hint_fg`: the mark, the underline, the bar and the message beside the code, as its text or as its block. `float_fg`: the message in a box ([decision 0131](../decisions/0131-the-colors-of-boxes-have-keys.md)). `diagnostic_*_block_bg`: a block of another color than the mark. Its text is the color of the theme that reads best on it, 4.5:1 or more. `float_border_fg`: the bar of the other boxes. `cursorline_bg`: the fill. `syntax.*`: code in a box. `dialog_match_fg`, or `statusline_mode_bg`: matched letters. `plugin_muted_fg`: types in completion. `dialog_selected_bg`: the selected row.
 
 ## Idea or terminal
 

@@ -141,7 +141,7 @@ Options (`:help options`): `textwidth`, `default_minimap`, `max_minimaps`, `map_
 | Accepted; rejected or risk; pending or editing; browsing | `plugin_ok_fg`, `plugin_error_fg`, `plugin_warn_fg`, `plugin_info_fg` |
 | `Review:` and `Map:` | `plugin_accent_fg` |
 | Bars | `statusline_fg`, `statusline_bg` |
-| Step card | `float_bg` mixed toward `fg`, `float_fg`, `dialog_key_fg`, `plugin_muted_fg`; its field `float_bg` |
+| Step card | `dialog_bg`, or `float_bg` mixed with `fg`, `float_fg`, `dialog_key_fg`, `plugin_muted_fg`; its field `float_bg` |
 | Step card: bar and kind | `plugin_info_fg`, `plugin_error_fg`, `plugin_warn_fg`, `plugin_ok_fg` |
 | List of texts: rule and `not kept yet`; heading; title | `plugin_muted_fg`; `fg`; `fg`, bold |
 | Diff | `diff_add_bg`, `diff_delete_bg`, `diff_change_bg`, `diff_text_bg`, `diff_filler_bg` |

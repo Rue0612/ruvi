@@ -146,7 +146,7 @@ impl FileTree {
                 (entry.name[..start].to_owned(), name_fg, mods),
                 (
                     entry.name[start..end].to_owned(),
-                    look.found_fg(theme.float_border_fg),
+                    look.found_fg(theme.found_fg(theme.float_border_fg)),
                     mods | CellModifiers::BOLD,
                 ),
                 (entry.name[end..].to_owned(), name_fg, mods),

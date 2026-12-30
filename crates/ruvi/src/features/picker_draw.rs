@@ -72,7 +72,7 @@ fn row_texts(row: &Row<'_>, theme: &UiTheme, look: BlockRow) -> (Text, Option<Te
         let (fg, bold) = match role {
             Role::Text => (theme.float_fg, selected),
             Role::Muted => (theme.plugin_fg(PluginRole::Muted), false),
-            Role::Match => (theme.statusline_mode_bg, true),
+            Role::Match => (theme.found_fg(theme.statusline_mode_bg), true),
             Role::Icon(kind) => (theme.file_icons.get(kind), false),
         };
         let bold = if bold {

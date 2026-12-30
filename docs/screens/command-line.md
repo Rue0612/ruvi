@@ -43,7 +43,7 @@ While a `:!` line runs, the message line says so, and `<C-c>` stops it.
 | On screen | Theme key |
 | --- | --- |
 | Line | `cmdline_fg`, `cmdline_bg` |
-| List | `float_bg` mixed with `fg`, with a bar in `gutter_fg` |
+| List | `dialog_bg`, or `float_bg` mixed with `fg`, with a bar in `gutter_fg` |
 | Selected row and its bar | `dialog_selected_bg`, `dialog_selected_fg` if the theme sets it ([decision 0128](../decisions/0128-the-selected-row-can-be-a-full-block.md)), `float_border_fg` |
 | Name, description | `float_fg`, `plugin_muted_fg` |
 | Matches in the text, the current one | `search_fg`, `search_bg`, `cursearch_fg`, `cursearch_bg`. The text can keep the hue of the code |

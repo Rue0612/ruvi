@@ -21,6 +21,8 @@ const GAP: &str = "\u{2503}";
 struct Ink {
     text: Color,
     found: Color,
+    /// Whether all of it is bold.
+    bold: bool,
 }
 
 /// What the texts of a row are drawn on, and in which colors.
@@ -47,9 +49,10 @@ impl BlockRow {
     #[must_use]
     pub fn selected(theme: &UiTheme) -> Self {
         let bg = theme.dialog_selected_bg;
-        let ink = theme.dialog_selected_fg.map(|text| Ink {
+        let ink = theme.boxes.selected_fg.map(|text| Ink {
             text,
-            found: readable_on(theme.statusline_mode_bg, bg, LEAST_CONTRAST),
+            found: readable_on(theme.found_fg(theme.statusline_mode_bg), bg, LEAST_CONTRAST),
+            bold: true,
         });
         Self {
             bg,
@@ -58,10 +61,31 @@ impl BlockRow {
         }
     }
 
+    /// The colors of the rows of the selected message of a chat, which can be
+    /// long: its texts keep their weight (decision 0131).
+    #[must_use]
+    pub fn message(theme: &UiTheme) -> Self {
+        Self {
+            bg: theme.chat_selected_bg(),
+            selected: true,
+            ink: theme.transcript.selected_fg.map(|text| Ink {
+                text,
+                found: text,
+                bold: false,
+            }),
+        }
+    }
+
     /// Whether this is the selected row.
     #[must_use]
     pub const fn is_selected(self) -> bool {
         self.selected
+    }
+
+    /// Whether it is a full block of color, with one color for its texts.
+    #[must_use]
+    pub const fn is_full(self) -> bool {
+        self.ink.is_some()
     }
 
     /// The color of a text that is `own` in the other rows. A theme that sets
@@ -87,13 +111,12 @@ impl BlockRow {
     }
 
     /// The attributes of a text that has `own` in the other rows: all text on
-    /// a full block is bold.
+    /// the full block of a list is bold.
     #[must_use]
     pub fn weight(self, own: CellModifiers) -> CellModifiers {
-        if self.ink.is_some() {
-            own | CellModifiers::BOLD
-        } else {
-            own
+        match self.ink {
+            Some(ink) if ink.bold => own | CellModifiers::BOLD,
+            _ => own,
         }
     }
 
@@ -114,20 +137,48 @@ impl BlockRow {
 /// theme that sets `dialog_selected_fg` it is a full block of color, set apart
 /// by a stripe of the same color and a gap that shows what is behind the row.
 pub fn select_block_row(grid: &mut CellGrid, row: u16, area: Rect, theme: &UiTheme) -> BlockRow {
+    select_care_row(grid, row, area, None, theme)
+}
+
+/// [`select_block_row`] in a block whose bar says that it needs `care`. A full
+/// block of color starts after that bar, which stays; the rest of the bar's
+/// column is the gap.
+pub(super) fn select_care_row(
+    grid: &mut CellGrid,
+    row: u16,
+    area: Rect,
+    care: Option<Color>,
+    theme: &UiTheme,
+) -> BlockRow {
     let look = BlockRow::selected(theme);
     let behind = grid.get(row, area.col).map_or(look.bg, |cell| cell.bg);
     let marked = CellModifiers::MARKED;
     for col in area.col..area.col.saturating_add(area.width) {
         grid.set_cell_with_char(row, col, ' ', theme.float_fg, look.bg, None, marked);
     }
-    let (mark, fg) = match look.ink {
-        // The terminal's own background can't be the color of a text.
-        Some(_) if behind == Color::Reset => (" ", theme.float_fg),
-        Some(_) => (GAP, behind),
-        None => (BAR, theme.float_border_fg),
-    };
-    grid.set_cell(row, area.col, mark, fg, look.bg, None, marked);
+    match (look.is_full(), care) {
+        (true, Some(bar)) => {
+            grid.set_cell(row, area.col, BAR, bar, behind, None, CellModifiers::NONE);
+        }
+        (true, None) => put_gap(grid, (row, area.col), look, behind),
+        (false, _) => {
+            let bar = theme.float_border_fg;
+            grid.set_cell(row, area.col, BAR, bar, look.bg, None, marked);
+        }
+    }
     look
+}
+
+/// Draws the stripe and the gap at the left of a full block of color, over a
+/// row whose background is `behind`.
+pub(super) fn put_gap(grid: &mut CellGrid, (row, col): (u16, u16), look: BlockRow, behind: Color) {
+    let (mark, fg) = if behind == Color::Reset {
+        // The terminal's own background can't be the color of a text.
+        (" ", look.fg(look.bg))
+    } else {
+        (GAP, behind)
+    };
+    grid.set_cell(row, col, mark, fg, look.bg, None, CellModifiers::MARKED);
 }
 
 #[cfg(test)]
