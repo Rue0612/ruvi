@@ -136,7 +136,7 @@ while True:
 "#;
 
 #[test]
-fn queued_inlay_hints_deduplicate_during_server_startup() {
+fn queued_inlay_hints_ask_each_range_once_during_server_startup() {
     use std::path::Path;
     use std::time::{Duration, Instant};
 
@@ -187,7 +187,7 @@ fn queued_inlay_hints_deduplicate_during_server_startup() {
     });
 
     // Queue multiple inlay hint requests while the server is still initializing.
-    for start in [0usize, 10, 20, 30, 40] {
+    for start in [0usize, 40, 0, 40] {
         handle.send(SyncCommand::InlayHints(InlayRequest {
             path: file.clone(),
             version,
@@ -197,28 +197,28 @@ fn queued_inlay_hints_deduplicate_during_server_startup() {
     }
 
     let deadline = Instant::now() + Duration::from_secs(10);
-    let reply = loop {
+    let mut answered = Vec::new();
+    while answered.len() < 2 {
         if let Some(SyncNotice::InlayHints(reply)) = handle.try_notice() {
-            break reply;
+            assert!(reply.hints.as_ref().is_some_and(|h| !h.is_empty()));
+            answered.push((reply.lines.start, reply.lines.end));
         }
         assert!(Instant::now() < deadline, "no inlay hint reply in 10 s");
         std::thread::sleep(Duration::from_millis(10));
-    };
-    assert_eq!(reply.lines, 40..55);
-    assert!(reply.hints.as_ref().is_some_and(|h| !h.is_empty()));
+    }
+    answered.sort_unstable();
+    assert_eq!(answered, [(0, 15), (40, 55)]);
 
     // Give a brief moment to ensure no extra duplicate requests were spawned.
     std::thread::sleep(Duration::from_millis(50));
-    assert!(
-        handle.try_notice().is_none(),
-        "expected only a single inlay hint reply"
-    );
+    assert!(handle.try_notice().is_none(), "expected one reply a range");
     let logged = std::fs::read_to_string(&log_file).unwrap();
-    let lines: Vec<&str> = logged.lines().collect();
+    let mut lines: Vec<&str> = logged.lines().collect();
+    lines.sort_unstable();
     assert_eq!(
         lines,
-        vec!["40..54"],
-        "server should receive only the latest queued inlay hint request"
+        ["0..14", "40..54"],
+        "one request for each queued range"
     );
     handle.shutdown();
 }
