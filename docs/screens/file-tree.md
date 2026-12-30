@@ -32,7 +32,7 @@ The field appears after `/` and is gone once it is cleared. It says how many ent
 
 ### 5. In the sidebar
 
-With `file_tree_layout = "sidebar"` the tree is at the left, over the whole height, and nothing is dimmed. It stays while files are edited. Its keys show at the foot only while it has them, and then the cursor is in it.
+With `file_tree_layout = "sidebar"` the tree is at the left, over the whole height, and nothing is dimmed. It stays while files are edited. Its keys show at the foot only while it has them, and then the cursor is in it, on the first letter of the selected name.
 
 ![The sidebar](https://raw.githubusercontent.com/Rue0612/ruvi-media/f7ff8ef946763f98a1ccb8f300923161007ac28d/ruvi/file-tree-sidebar/tree.png)
 
