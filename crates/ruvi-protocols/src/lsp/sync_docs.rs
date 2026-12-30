@@ -435,8 +435,8 @@ impl Documents {
                 continue;
             };
             let result = match (client.change_kind(), update) {
-                (TextDocumentSyncKind::NONE, _) => Ok(()),
-                (TextDocumentSyncKind::INCREMENTAL, DocUpdate::Incremental(changes)) => {
+                (TextDocumentSyncKind::None, _) => Ok(()),
+                (TextDocumentSyncKind::Incremental, DocUpdate::Incremental(changes)) => {
                     let events = content_changes(changes, client.position_encoding());
                     client.did_change(uri.clone(), version, events)
                 }

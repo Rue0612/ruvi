@@ -21,8 +21,8 @@ fn editor() -> EditorState {
 }
 
 fn run(id: &str, enabled: bool, editor: &mut EditorState, modal: &mut ModalEngine) -> String {
-    let worker = GitSignsWorker::new(Arc::new(|| {}));
-    run_command(id, enabled, editor, modal, &worker);
+    let mut worker = GitSignsWorker::new(Arc::new(|| {}));
+    run_command(id, enabled, editor, modal, &mut worker);
     modal.status_message().unwrap_or_default().to_owned()
 }
 

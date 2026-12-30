@@ -134,7 +134,7 @@ pub(super) fn fill_block(grid: &mut CellGrid, area: Rect, bar: Color, theme: &Ui
 
 /// Colors the bar of the block drawn in `area`, for a box whose bar says more
 /// than its title does.
-pub(super) fn tint_bar(grid: &mut CellGrid, area: Rect, bar: Color, theme: &UiTheme) {
+pub fn tint_bar(grid: &mut CellGrid, area: Rect, bar: Color, theme: &UiTheme) {
     for row in area.row..area.row.saturating_add(area.height) {
         let bg = theme.block_bg();
         grid.set_cell(row, area.col, BAR, bar, bg, None, CellModifiers::NONE);

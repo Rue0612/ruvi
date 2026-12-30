@@ -1,6 +1,6 @@
 use lsp_types::{
-    AnnotatedTextEdit, CreateFile, DocumentChangeOperation, DocumentChanges, OneOf,
-    OptionalVersionedTextDocumentIdentifier, ResourceOp, TextDocumentEdit,
+    AnnotatedTextEdit, CreateFile, DocumentChange, Edit, OptionalVersionedTextDocumentIdentifier,
+    TextDocumentEdit, TextDocumentIdentifier,
 };
 
 use super::*;
@@ -11,7 +11,7 @@ fn uri(path: &str) -> lsp_types::Uri {
 
 fn versioned(path: &str) -> OptionalVersionedTextDocumentIdentifier {
     OptionalVersionedTextDocumentIdentifier {
-        uri: uri(path),
+        text_document_identifier: TextDocumentIdentifier { uri: uri(path) },
         version: None,
     }
 }
@@ -50,13 +50,15 @@ fn document_changes_keep_annotated_edits_and_merge_repeats() {
         edits,
     };
     let edit = WorkspaceEdit {
-        document_changes: Some(DocumentChanges::Edits(vec![
-            doc(vec![OneOf::Left(at(0, 0, 1, "a"))]),
-            doc(vec![OneOf::Right(AnnotatedTextEdit {
-                text_edit: at(1, 0, 1, "b"),
-                annotation_id: "x".to_owned(),
-            })]),
-        ])),
+        document_changes: Some(vec![
+            DocumentChange::TextDocumentEdit(doc(vec![Edit::TextEdit(at(0, 0, 1, "a"))])),
+            DocumentChange::TextDocumentEdit(doc(vec![Edit::AnnotatedTextEdit(
+                AnnotatedTextEdit {
+                    text_edit: at(1, 0, 1, "b"),
+                    annotation_id: "x".to_owned(),
+                },
+            )])),
+        ]),
         ..WorkspaceEdit::default()
     };
     let plan = plan_of(edit, PositionEncoding::Utf16, &HashMap::new()).unwrap();
@@ -68,21 +70,39 @@ fn document_changes_keep_annotated_edits_and_merge_repeats() {
 #[test]
 fn a_file_operation_refuses_the_whole_edit() {
     let edit = WorkspaceEdit {
-        document_changes: Some(DocumentChanges::Operations(vec![
-            DocumentChangeOperation::Edit(TextDocumentEdit {
+        document_changes: Some(vec![
+            DocumentChange::TextDocumentEdit(TextDocumentEdit {
                 text_document: versioned("/w/a.rs"),
-                edits: vec![OneOf::Left(at(0, 0, 1, "a"))],
+                edits: vec![Edit::TextEdit(at(0, 0, 1, "a"))],
             }),
-            DocumentChangeOperation::Op(ResourceOp::Create(CreateFile {
+            DocumentChange::CreateFile(CreateFile {
                 uri: uri("/w/new.rs"),
                 options: None,
                 annotation_id: None,
-            })),
-        ])),
+            }),
+        ]),
         ..WorkspaceEdit::default()
     };
     let err = plan_of(edit, PositionEncoding::Utf8, &HashMap::new()).unwrap_err();
     assert!(err.contains("create, rename or delete"), "{err}");
+}
+
+#[test]
+fn a_snippet_edit_refuses_the_whole_edit() {
+    let snippet = lsp_types::SnippetTextEdit {
+        range: Range::default(),
+        snippet: lsp_types::StringValue::new("${1:x}".to_owned()),
+        annotation_id: None,
+    };
+    let edit = WorkspaceEdit {
+        document_changes: Some(vec![DocumentChange::TextDocumentEdit(TextDocumentEdit {
+            text_document: versioned("/w/a.rs"),
+            edits: vec![Edit::SnippetTextEdit(snippet)],
+        })]),
+        ..WorkspaceEdit::default()
+    };
+    let err = plan_of(edit, PositionEncoding::Utf8, &HashMap::new()).unwrap_err();
+    assert!(err.contains("snippet"), "{err}");
 }
 
 #[test]
@@ -108,7 +128,7 @@ fn diagnostics_touching_the_range_count() {
 #[test]
 fn disabled_actions_are_skipped_and_titles_read() {
     let action = |disabled: bool| {
-        CodeActionOrCommand::CodeAction(CodeAction {
+        CodeActionResponse::CodeAction(CodeAction {
             title: "Extract".to_owned(),
             disabled: disabled.then(|| lsp_types::CodeActionDisabled {
                 reason: "no".to_owned(),
@@ -119,6 +139,6 @@ fn disabled_actions_are_skipped_and_titles_read() {
     assert!(!is_disabled(&action(false)));
     assert!(is_disabled(&action(true)));
     assert_eq!(title_of(&action(false)), "Extract");
-    let command = CodeActionOrCommand::Command(Command::new("Run".into(), "x".into(), None));
+    let command = CodeActionResponse::Command(Command::new("Run".into(), None, "x".into(), None));
     assert_eq!(title_of(&command), "Run");
 }

@@ -1,6 +1,7 @@
 use tempfile::tempdir;
 
 use super::*;
+use std::fs;
 
 #[test]
 fn packages_run_gets_its_own_longer_timeout() {

@@ -47,7 +47,7 @@ pub(crate) fn lsp_tick(
         redraw = true;
     }
     redraw |= services.progress.update(editor, now);
-    redraw |= super::git_changes::sync(config, editor, modal, &mut services.git_signs);
+    redraw |= super::git_changes::sync(config, editor, modal, services);
     redraw
 }
 
@@ -345,6 +345,7 @@ pub(crate) fn init_post_frame1_services(
         ));
     }
     debugger::register(&mut plugins, xdg_paths.clone(), wake_tx.clone());
+    plugins.register(crate::lsp::rename_box::plugin_spec());
     // The menu opens over the debugger's panel, so it comes after.
     plugins.register(app::context_menu::plugin_spec());
     if config.which_key {

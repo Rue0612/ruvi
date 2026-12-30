@@ -86,6 +86,7 @@ pub(crate) fn apply_live(config: &RuviConfig, editor: &mut EditorState, modal: &
         },
     );
     modal.set_autopairs(config.autopairs);
+    editor.set_syntax_indent(config.syntax_indent);
     modal.set_ai_textobjects(config.textobjects.ai.then_some(config.textobjects.n_lines));
     modal.set_surround(config.surround.enabled.then_some(config.surround.n_lines));
     editor.set_yank_highlight(
@@ -264,7 +265,7 @@ fn reload_config_with(
     };
     let (mut new, mut warnings) = match RuviConfig::load_for_reload_warnings(&paths) {
         Err(message) => {
-            modal.set_status_message(Some(message));
+            modal.show_error(message);
             return true;
         }
         Ok(loaded) => loaded,

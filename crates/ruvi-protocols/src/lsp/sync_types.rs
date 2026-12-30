@@ -3,12 +3,14 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use lsp_types::notification::{
-    DidChangeTextDocument, DidOpenTextDocument, DidSaveTextDocument, Notification,
+use lsp_types::{
+    DidChangeTextDocumentNotification, DidOpenTextDocumentNotification,
+    DidSaveTextDocumentNotification, Notification,
 };
 use lsp_types::{
     DidChangeTextDocumentParams, DidOpenTextDocumentParams, DidSaveTextDocumentParams, Range,
-    TextDocumentContentChangeEvent, TextDocumentIdentifier, TextDocumentItem, Uri,
+    TextDocumentContentChangeEvent, TextDocumentContentChangePartial,
+    TextDocumentContentChangeWholeDocument, TextDocumentIdentifier, TextDocumentItem, Uri,
     VersionedTextDocumentIdentifier,
 };
 use ropey::Rope;
@@ -104,13 +106,13 @@ pub(super) fn encode_did_open(
     let params = DidOpenTextDocumentParams {
         text_document: TextDocumentItem {
             uri: uri.clone(),
-            language_id: language.to_owned(),
+            language_id: language.to_owned().into(),
             version: lsp_version(version),
             text: text.to_string(),
         },
     };
     Arc::from(encode_notification(
-        DidOpenTextDocument::METHOD,
+        DidOpenTextDocumentNotification::METHOD.as_str(),
         Some(&params),
     ))
 }
@@ -119,17 +121,17 @@ pub(super) fn encode_did_open(
 pub(super) fn encode_did_change_full(uri: &Uri, version: BufferVersion, text: &Rope) -> Arc<[u8]> {
     let params = DidChangeTextDocumentParams {
         text_document: VersionedTextDocumentIdentifier {
-            uri: uri.clone(),
+            text_document_identifier: TextDocumentIdentifier { uri: uri.clone() },
             version: lsp_version(version),
         },
-        content_changes: vec![TextDocumentContentChangeEvent {
-            range: None,
-            range_length: None,
-            text: text.to_string(),
-        }],
+        content_changes: vec![
+            TextDocumentContentChangeEvent::TextDocumentContentChangeWholeDocument(
+                TextDocumentContentChangeWholeDocument::new(text.to_string()),
+            ),
+        ],
     };
     Arc::from(encode_notification(
-        DidChangeTextDocument::METHOD,
+        DidChangeTextDocumentNotification::METHOD.as_str(),
         Some(&params),
     ))
 }
@@ -141,7 +143,7 @@ pub(super) fn encode_did_save(uri: &Uri, text: Option<&Rope>) -> Arc<[u8]> {
         text: text.map(ToString::to_string),
     };
     Arc::from(encode_notification(
-        DidSaveTextDocument::METHOD,
+        DidSaveTextDocumentNotification::METHOD.as_str(),
         Some(&params),
     ))
 }
@@ -163,14 +165,18 @@ pub fn content_changes(
             if edit.is_no_op() {
                 continue;
             }
-            events.push(TextDocumentContentChangeEvent {
-                range: Some(Range::new(
-                    byte_to_position(&change.pre_image, edit.start.0, encoding),
-                    byte_to_position(&change.pre_image, edit.old_end.0, encoding),
-                )),
-                range_length: None,
-                text: edit.replacement.clone(),
-            });
+            events.push(
+                TextDocumentContentChangeEvent::TextDocumentContentChangePartial(
+                    TextDocumentContentChangePartial::new(
+                        Range::new(
+                            byte_to_position(&change.pre_image, edit.start.0, encoding),
+                            byte_to_position(&change.pre_image, edit.old_end.0, encoding),
+                        ),
+                        None,
+                        edit.replacement.clone(),
+                    ),
+                ),
+            );
         }
     }
     events

@@ -5,7 +5,7 @@ use super::*;
 use crate::buffer::{Buffer, UndoEntrySnapshot};
 use crate::extmarks::ExtmarkSnapshot;
 use crate::persistence::undofile::MAX_UNDOFILE_STRUCTURE_BYTES;
-use crate::persistence::{load_undo_file, save_undo_file};
+use crate::persistence::{PersistentState, load_undo_file, save_undo_file, undo_file_path};
 use crate::tx::TxOrigin;
 
 const LIMITS: Limits = Limits {
@@ -37,6 +37,49 @@ fn a_file_larger_than_any_saved_one_is_not_read() {
     assert!(matches!(
         read_saved(&path, LIMITS),
         Err(PersistenceError::PayloadTooLarge { .. })
+    ));
+}
+
+/// A saved file of version 1: `magic`, `extra` and the compressed `raw`.
+fn framed(magic: &[u8], extra: &[u8], raw: &[u8]) -> Vec<u8> {
+    let len = u32::try_from(raw.len()).unwrap();
+    let mut file = magic.to_vec();
+    file.extend(1u32.to_le_bytes());
+    file.extend(extra);
+    file.extend(len.to_le_bytes());
+    file.extend(lz4_flex::block::compress(raw));
+    file
+}
+
+#[test]
+fn damaged_files_that_are_all_structure_are_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let target = dir.path().join("a.txt");
+    let mut buffer = Buffer::from_text("abc");
+    let sha = crate::persistence::rope_sha256(buffer.rope());
+
+    // An empty path, then many empty undo entries.
+    let entries = 1_000_000usize;
+    let mut raw = vec![0];
+    raw.extend(postcard::to_stdvec(&entries).unwrap());
+    raw.resize(raw.len() + entries * 9 + 5, 0);
+    let file = framed(&crate::persistence::undofile::UNDOFILE_MAGIC, &sha, &raw);
+    fs::write(undo_file_path(dir.path(), &target), file).unwrap();
+    assert!(matches!(
+        load_undo_file(dir.path(), &target, &mut buffer),
+        Err(PersistenceError::Deserialize(_))
+    ));
+
+    // Many empty paths, then four empty lists.
+    let paths = 2_000_000usize;
+    let mut raw = postcard::to_stdvec(&paths).unwrap();
+    raw.resize(raw.len() + paths + 4, 0);
+    let state = dir.path().join("state.bin");
+    let file = framed(&crate::persistence::state::STATE_MAGIC, &[], &raw);
+    fs::write(&state, file).unwrap();
+    assert!(matches!(
+        PersistentState::load(&state),
+        Err(PersistenceError::Deserialize(_))
     ));
 }
 

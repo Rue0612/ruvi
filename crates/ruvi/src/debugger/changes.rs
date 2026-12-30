@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use super::panel::{LOCAL, VariablePath};
+use super::stopped::{LOCAL, VariablePath};
 
 /// The values of a call. Two variables of a function can have the same name,
 /// so a path can have several.

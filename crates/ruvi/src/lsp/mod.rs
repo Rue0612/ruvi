@@ -3,8 +3,8 @@
 //! [`sync`] owns the background thread that talks to the servers and tells
 //! them which files are open and what changed. The other modules turn what
 //! the servers answer into editor changes: [`diagnostics`] for published
-//! diagnostics, [`nav`] for hover and the "go to" keys, [`refactor`] for
-//! rename and code actions, [`menu`] and [`sync_completion`] for the
+//! diagnostics, [`nav`] for hover and the "go to" keys, [`refactor`] and
+//! [`rename_box`] for rename and code actions, [`menu`] and [`sync_completion`] for the
 //! completion menu, [`snippet_fields`] for the fields of an accepted snippet,
 //! and [`progress`] for the work progress window.
 //! The protocol itself lives in [`ruvi_protocols::lsp`].
@@ -17,6 +17,7 @@ pub mod menu;
 pub mod nav;
 pub mod progress;
 pub mod refactor;
+pub(crate) mod rename_box;
 mod snippet_fields;
 pub mod sync;
 mod sync_actions;

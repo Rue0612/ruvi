@@ -41,7 +41,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
-use compact_str::CompactString;
 use ruvi_core::buffer::Buffer;
 use ruvi_core::coords::{BufferRow, CharIdx, DisplayCol, VisualRow};
 use ruvi_core::editor::FloatId;
@@ -459,6 +458,7 @@ fn event_loop(
             app::pending_save::wait(services, now),
             services.questions.wait(now),
             services.recovery.wait(now),
+            debugger::wait(&services.plugins, now),
         ]
         .into_iter()
         .flatten()

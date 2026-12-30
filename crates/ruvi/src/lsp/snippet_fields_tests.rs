@@ -33,7 +33,7 @@ impl Rig {
     fn accept(&mut self, snippet: &str) {
         let item = CompletionItem {
             insert_text: Some(snippet.to_owned()),
-            insert_text_format: Some(InsertTextFormat::SNIPPET),
+            insert_text_format: Some(InsertTextFormat::Snippet),
             ..CompletionItem::default()
         };
         let editor = &mut self.editor;

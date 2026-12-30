@@ -389,7 +389,7 @@ fn definition(spec: &ServerSpec, servers_dir: &Path) -> Option<ServerDefinition>
     })
 }
 
-fn table_to_json(table: &toml::Table) -> Option<lsp_types::LSPAny> {
+fn table_to_json(table: &toml::Table) -> Option<lsp_types::LspAny> {
     serde_json::to_value(table).ok()
 }
 

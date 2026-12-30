@@ -7,7 +7,6 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-compact_str = { workspace = true }
 regex = { workspace = true }
 ruvi-core = { workspace = true }
 thiserror = { workspace = true }
@@ -15,3 +14,8 @@ unicode-segmentation = { workspace = true }
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+# Indentation is tested with a real grammar.
+ruvi-core = { workspace = true, features = ["treesitter"] }
+tempfile = { workspace = true }

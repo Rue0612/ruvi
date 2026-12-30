@@ -108,7 +108,65 @@ fn a_command_that_stops_being_a_substitute_drops_the_mark() {
     s.keys(":%s/foo/");
     assert!(!s.marked().is_empty());
     s.keys("<BS>");
+    assert!(!s.marked().is_empty(), "the pattern alone finds it too");
+    s.keys("<BS><BS><BS><BS>");
     assert!(s.marked().is_empty());
+}
+
+#[test]
+fn the_preview_follows_the_command_from_its_first_delimiter_on() {
+    let mut s = Session::new("a a\nb\n");
+    let typed = |s: &mut Session, keys: &str| {
+        s.keys(keys);
+        let snap = s.editor.render_snapshot("COMMAND", None, None);
+        snap.substitute_preview.expect("a preview")
+    };
+
+    let start = typed(&mut s, ":%s/");
+    assert!(start.command.whole_file && !start.command.counted);
+    assert!(start.lines.is_empty() && s.marked().is_empty());
+
+    // The pattern alone finds every match and changes nothing.
+    let finds = typed(&mut s, "a");
+    assert_eq!(
+        (finds.command.find.as_str(), &finds.command.with),
+        ("a", &None)
+    );
+    assert_eq!((finds.total_matches, finds.affected_lines), (2, 1));
+    assert_eq!(finds.lines[0].after, "a a");
+    assert_eq!(finds.lines[0].replacements.len(), 2);
+
+    let closed = typed(&mut s, "/");
+    assert_eq!(closed.command.with.as_deref(), Some(""));
+    assert!(!closed.command.replaces);
+    assert_eq!(closed.lines[0].after, "a a", "nothing is deleted yet");
+
+    let replaces = typed(&mut s, "x");
+    assert!(replaces.command.replaces);
+    assert_eq!(replaces.lines[0].after, "x a");
+
+    let flags = typed(&mut s, "/gci").command;
+    assert!(flags.every_match && flags.ask_first && flags.any_case);
+}
+
+#[test]
+fn a_replacement_closed_empty_previews_the_deletion() {
+    let mut s = Session::new("ab\n");
+    s.keys(":s/a//");
+    let snap = s.editor.render_snapshot("COMMAND", None, None);
+    let preview = snap.substitute_preview.expect("a preview");
+    assert!(preview.command.replaces && !preview.command.whole_file);
+    assert_eq!(preview.lines[0].after, "b");
+}
+
+#[test]
+fn an_unfinished_pattern_keeps_the_preview_without_a_count() {
+    let mut s = Session::new("a[b\n");
+    s.keys(":s/[b");
+    let snap = s.editor.render_snapshot("COMMAND", None, None);
+    let command = snap.substitute_preview.expect("a preview").command;
+    assert!(!command.counted);
+    assert_eq!(command.find, "[b");
 }
 
 #[test]

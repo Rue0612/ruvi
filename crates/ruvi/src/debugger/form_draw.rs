@@ -1,7 +1,7 @@
 //! Draws the breakpoint form.
 
 use ruvi_core::layout::Rect;
-use ruvi_tui::ui::docked_input::{DockedInputView, render_input_box};
+use ruvi_tui::ui::docked_input::{DockedInputView, render_field};
 use ruvi_tui::ui::{
     CellGrid, CellModifiers, Color, CursorShape, UiTheme, draw_block, put_spans,
     render_compact_fallback,
@@ -24,31 +24,9 @@ const HINTS_SMALL: &str = "Enter save · Esc cancel";
 
 /// Column of the fields, after their names.
 const FIELD_COL: u16 = 17;
-/// Space inside a field, before its text.
-const FIELD_PAD: u16 = 1;
 /// Rows under the fields.
 const ERROR_ROW: u16 = 5;
 const WARNING_ROW: u16 = 6;
-
-/// Draws the field of a window at `area`, and says where its cursor is.
-pub(in crate::debugger) fn draw_field(
-    view: &DockedInputView<'_>,
-    area: Rect,
-    grid: &mut CellGrid,
-    theme: &UiTheme,
-) -> Option<(u16, u16)> {
-    let bg = theme.float_bg;
-    for col in area.col..area.col + area.width {
-        let fg = theme.float_fg;
-        grid.set_cell_with_char(area.row, col, ' ', fg, bg, None, CellModifiers::NONE);
-    }
-    let text = Rect {
-        col: area.col + FIELD_PAD,
-        width: area.width.saturating_sub(2 * FIELD_PAD),
-        ..area
-    };
-    render_input_box(view, text, bg, grid, theme)
-}
 
 pub(super) fn draw(open: &Open, grid: &mut CellGrid, theme: &UiTheme) {
     let block = block(&open.title);
@@ -90,7 +68,7 @@ pub(super) fn draw(open: &Open, grid: &mut CellGrid, theme: &UiTheme) {
             width: inner.width - FIELD_COL,
             height: 1,
         };
-        cursor = draw_field(&view, field, grid, theme).or(cursor);
+        cursor = render_field(&view, field, grid, theme).or(cursor);
     }
     if let Some(error) = open.error {
         line(grid, ERROR_ROW, error, theme.diagnostic_error_fg, false);

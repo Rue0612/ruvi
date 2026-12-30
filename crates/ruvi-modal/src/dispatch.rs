@@ -41,7 +41,7 @@ impl ModalEngine {
                 Ok(outcome)
             }
             Err(err) => {
-                self.status_message.show(err.to_string());
+                self.show_error(err.to_string());
                 self.last_buffer_id = Some(editor.active_buffer_id());
                 self.last_cursor = Some(editor.cursor());
                 Err(err)
@@ -230,19 +230,7 @@ impl ModalEngine {
                 Ok(DispatchOutcome::Continue)
             }
             Action::InsertChar(ch) => {
-                if ch == '\t' {
-                    self.insert_tab(editor)?;
-                    return Ok(DispatchOutcome::Continue);
-                }
-                if self.autopairs_char(ch, editor)? {
-                    return Ok(DispatchOutcome::Continue);
-                }
-                let mut buf = [0u8; 4];
-                let text = ch.encode_utf8(&mut buf);
-                self.insert_text(text, editor)?;
-                if !self.replaying_dot {
-                    self.active_insert_text.push(ch);
-                }
+                self.insert_typed(ch, editor)?;
                 Ok(DispatchOutcome::Continue)
             }
             Action::InsertPaste(text) => {
