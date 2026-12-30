@@ -1,5 +1,5 @@
 //! The messages of diagnostics, drawn as blocks or as plain text
-//! (`diagnostic_blocks`).
+//! (`diagnostic_style` in the options, `diagnostic_blocks` in a theme).
 
 #![forbid(unsafe_code)]
 
@@ -11,14 +11,14 @@ use ruvi_tui::ui::{CellGrid, Color, UiTheme, render_snapshot_to_grid};
 
 const ROWS: u16 = 8;
 
-fn editor(text: &str, blocks: bool) -> (EditorState, BufferId) {
+fn editor(text: &str, blocks: impl Into<Option<bool>>) -> (EditorState, BufferId) {
     let mut editor = EditorState::new();
     editor.set_window_options(WindowOptions {
         number: false,
         signcolumn: false,
         cursorline: true,
         list: false,
-        diagnostic_blocks: blocks,
+        diagnostic_blocks: blocks.into(),
         ..WindowOptions::default()
     });
     let id = editor.open_text(text, None);
@@ -44,11 +44,15 @@ fn publish(
 }
 
 fn draw(editor: &mut EditorState, cols: u16) -> CellGrid {
+    draw_with(editor, cols, &UiTheme::default())
+}
+
+fn draw_with(editor: &mut EditorState, cols: u16, theme: &UiTheme) -> CellGrid {
     editor.sync_visible_viewports(cols, ROWS, |_, _| 0);
     editor.sync_diagnostic_lines();
     let mut grid = CellGrid::new(cols, ROWS);
     let snapshot = editor.render_snapshot("NORMAL", None, None);
-    render_snapshot_to_grid(&snapshot, &mut grid, &UiTheme::default());
+    render_snapshot_to_grid(&snapshot, &mut grid, theme);
     grid
 }
 
@@ -153,4 +157,35 @@ fn a_message_under_its_line_is_one_block() {
     assert_eq!(plain.row_text(1), grid.row_text(1));
     assert_eq!(filled(&plain, 1, fill), [0u16; 0]);
     assert_eq!(plain.get(1, 3).unwrap().fg, theme.diagnostic_error_fg);
+}
+
+#[test]
+fn the_theme_decides_when_the_options_do_not_say() {
+    let mut with_blocks = UiTheme::default();
+    with_blocks.diagnostic_blocks.shown = true;
+    let without = UiTheme::default();
+    let (_, fill) = without.diagnostic_block(DiagnosticSeverity::Error);
+    for (choice, theme, shown) in [
+        (None, &without, false),
+        (None, &with_blocks, true),
+        (Some(true), &without, true),
+        (Some(false), &with_blocks, false),
+    ] {
+        for server in ["ls", "plugin:demo"] {
+            let (mut editor, id) = editor("a\n", choice);
+            publish(
+                &mut editor,
+                id,
+                server,
+                &[(DiagnosticSeverity::Error, "bad")],
+            );
+            let grid = draw_with(&mut editor, 30, theme);
+            let row = u16::from(server != "ls");
+            assert_eq!(
+                !filled(&grid, row, fill).is_empty(),
+                shown,
+                "{choice:?} {server}"
+            );
+        }
+    }
 }

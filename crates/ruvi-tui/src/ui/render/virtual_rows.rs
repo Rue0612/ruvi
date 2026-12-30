@@ -96,8 +96,8 @@ pub(super) struct VirtualView {
     /// Display columns scrolled off to the left.
     left_col: usize,
     tabstop: usize,
-    /// Whether messages are drawn as blocks.
-    blocks: bool,
+    /// Whether the user wants messages as blocks, if they said.
+    blocks: Option<bool>,
 }
 
 impl VirtualView {

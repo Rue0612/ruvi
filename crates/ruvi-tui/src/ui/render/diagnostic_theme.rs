@@ -5,10 +5,14 @@ use ruvi_core::diagnostics::DiagnosticSeverity;
 use super::contrast::{LEAST_CONTRAST, contrast};
 use super::{Color, UiTheme, diagnostic_fg, mix};
 
-/// The fills a theme sets for the blocks, `diagnostic_*_block_bg` in theme
-/// files. One it leaves out is the severity's own color.
+/// Whether a theme draws messages as blocks, and the fills it sets for them
+/// (`diagnostic_*_block_bg` in theme files). One it leaves out is the
+/// severity's own color.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct DiagnosticBlocks {
+    /// Messages are blocks, unless the user's options say otherwise
+    /// (`diagnostic_blocks`).
+    pub shown: bool,
     /// Errors (`diagnostic_error_block_bg`).
     pub error: Option<Color>,
     /// Warnings (`diagnostic_warn_block_bg`).
@@ -20,8 +24,9 @@ pub struct DiagnosticBlocks {
 }
 
 impl DiagnosticBlocks {
-    /// No fill of its own for any severity.
+    /// Plain text, and no fill of its own for any severity.
     pub const UNSET: Self = Self {
+        shown: false,
         error: None,
         warn: None,
         info: None,

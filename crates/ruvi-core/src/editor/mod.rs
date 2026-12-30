@@ -208,8 +208,9 @@ pub struct WindowOptions {
     pub indent_guides: bool,
     /// With `indent_guides`, highlight the tree-sitter scope around the cursor (`false`).
     pub indent_scope: bool,
-    /// Draw the messages of diagnostics as filled blocks (`true`).
-    pub diagnostic_blocks: bool,
+    /// Draw the messages of diagnostics as filled blocks. `None`: as the
+    /// theme says.
+    pub diagnostic_blocks: Option<bool>,
     /// Highlight `TODO:`, `FIXME:`, ... in comments like todo-comments.nvim (`false`).
     pub todo_comments: bool,
     /// How lines that differ from the Git index look.
@@ -241,7 +242,7 @@ impl Default for WindowOptions {
             mark_signs: false,
             indent_guides: false,
             indent_scope: false,
-            diagnostic_blocks: true,
+            diagnostic_blocks: None,
             todo_comments: false,
             git_style: crate::git_signs::GitSignStyle::default(),
             scrolloff: 10,

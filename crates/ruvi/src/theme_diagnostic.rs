@@ -54,11 +54,14 @@ pub(super) fn apply_diagnostics(theme: &mut UiTheme, file: &ThemeFile) -> Result
     apply_blocks(theme, file)
 }
 
-/// Applies the `diagnostic_*_block_bg` colors. A key the file leaves out
+/// Applies `diagnostic_blocks` and the `diagnostic_*_block_bg` colors. A key the file leaves out
 /// follows the severity's color when the file sets that one, and not the
 /// block of the parent theme.
 fn apply_blocks(theme: &mut UiTheme, file: &ThemeFile) -> Result<(), ThemeError> {
     let blocks = &mut theme.diagnostic_blocks;
+    if let Some(shown) = file.diagnostic_blocks {
+        blocks.shown = shown;
+    }
     let keys = [
         (
             &mut blocks.error,
@@ -114,6 +117,18 @@ mod tests {
         assert_eq!(theme.diagnostic_blocks.error, Some(WINE));
         assert_eq!(theme.diagnostic_blocks.warn, None);
         assert_eq!(theme.diagnostic_error_fg, text_color);
+    }
+
+    #[test]
+    fn a_theme_turns_blocks_on_and_its_children_keep_them() {
+        let mut theme = UiTheme::default();
+        assert!(!theme.diagnostic_blocks.shown);
+        apply(&mut theme, "diagnostic_blocks = true");
+        assert!(theme.diagnostic_blocks.shown);
+        apply(&mut theme, r##"diagnostic_error_fg = "#FF0000""##);
+        assert!(theme.diagnostic_blocks.shown);
+        apply(&mut theme, "diagnostic_blocks = false");
+        assert!(!theme.diagnostic_blocks.shown);
     }
 
     #[test]

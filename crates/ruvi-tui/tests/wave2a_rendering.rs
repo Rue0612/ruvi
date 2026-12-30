@@ -879,8 +879,10 @@ fn diagnostics_draw_signs_undercurls_and_end_of_line_messages() {
             .modifiers
             .contains(CellModifiers::UNDERCURL)
     );
-    // The message is on a block of the severity's color.
+    // The message has the severity's color and no fill of its own.
     let msg = grid.get(0, 26).unwrap();
-    let block = theme.diagnostic_block(DiagnosticSeverity::Error);
-    assert_eq!((msg.fg, msg.bg), block);
+    assert_eq!(
+        (msg.fg, msg.bg),
+        (theme.diagnostic_error_fg, grid.get(0, 25).unwrap().bg)
+    );
 }

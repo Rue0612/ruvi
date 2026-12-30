@@ -99,11 +99,12 @@ pub(super) struct MessageInk {
 }
 
 impl MessageInk {
-    /// The colors for `severity`. Without colors a block would be just more
+    /// The colors for `severity`. `blocks` is what the user chose; without a
+    /// choice the theme decides. Without colors a block would be just more
     /// blanks, so there is none.
-    pub(super) fn new(severity: DiagnosticSeverity, blocks: bool, theme: &UiTheme) -> Self {
+    pub(super) fn new(severity: DiagnosticSeverity, blocks: Option<bool>, theme: &UiTheme) -> Self {
         let plain = diagnostic_fg(severity, theme);
-        let filled = blocks && !theme.no_color;
+        let filled = blocks.unwrap_or(theme.diagnostic_blocks.shown) && !theme.no_color;
         let (fg, bg) = if filled {
             theme.diagnostic_block(severity)
         } else {
@@ -120,8 +121,8 @@ impl MessageInk {
 
 /// What a line shows over and after its text.
 pub(super) struct RowNotes<'a> {
-    /// Whether the messages are drawn as blocks.
-    pub(super) blocks: bool,
+    /// Whether the user wants the messages as blocks, if they said.
+    pub(super) blocks: Option<bool>,
     pub(super) diagnostics: Option<&'a DiagnosticRow>,
     /// Values of the program being debugged.
     pub(super) values: &'a [(DebugInk, String)],

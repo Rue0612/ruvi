@@ -42,7 +42,7 @@ A right click on a variable adds it or takes it away:
 
 ### 5. A panic
 
-The line that caused it, not the one in Rust's own code, with the reason under it, on a block (`diagnostic_blocks`). The sign and the state in the statusline have the color of an error.
+The line that caused it, not the one in Rust's own code, with the reason under it. The sign and the state in the statusline have the color of an error.
 
 ![A program that panicked](https://raw.githubusercontent.com/Rue0612/ruvi-media/526e5a2f6050354057983e8c2ef2b1ba19e06f0c/ruvi/debugger-panic/panic.png)
 

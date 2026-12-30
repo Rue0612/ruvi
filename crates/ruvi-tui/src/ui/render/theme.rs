@@ -225,7 +225,7 @@ pub struct UiTheme {
     pub diagnostic_info_bg: Color,
     /// Hint virtual text background.
     pub diagnostic_hint_bg: Color,
-    /// Fills of the messages drawn as blocks (`diagnostic_*_block_bg`).
+    /// Messages as blocks (`diagnostic_blocks`, `diagnostic_*_block_bg`).
     pub diagnostic_blocks: DiagnosticBlocks,
     /// Text of inlay hints (types and parameter names inside lines).
     pub inlay_hint_fg: Color,

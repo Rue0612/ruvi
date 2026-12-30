@@ -23,6 +23,9 @@ use crate::visible_text::visible_grapheme;
 const LEAD: &str = "╰─ ";
 /// Narrowest text a message wraps to before it gives up its indent.
 const MIN_TEXT: usize = 20;
+/// Column left free at the edge, for the blank that ends a block. Plain text
+/// leaves it free too, so that both wrap the same.
+const MARGIN: u16 = 1;
 /// Most lines of one message.
 const MAX_LINES: usize = 6;
 
@@ -72,11 +75,7 @@ fn refresh(
         buffer: win.buffer_id,
         version: buf.version(),
         plugin_generation: store.plugin_generation(),
-        // A block has a blank after its longest line.
-        cols: win
-            .viewport
-            .0
-            .saturating_sub(u16::from(win.options.diagnostic_blocks)),
+        cols: win.viewport.0.saturating_sub(MARGIN),
         tabstop: win.options.tabstop,
         problem,
     };
