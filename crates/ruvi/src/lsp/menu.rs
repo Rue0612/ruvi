@@ -7,6 +7,7 @@ use std::ops::Range;
 use ruvi_core::buffer::Buffer;
 use ruvi_core::coords::CharIdx;
 use ruvi_core::editor::{BufferId, CursorFloatSnapshot, FloatInk, FloatSpan, FloatStyle};
+use ruvi_core::tx::BufferVersion;
 use ruvi_protocols::lsp::PositionEncoding;
 use ruvi_protocols::lsp::completion::CompletionEntry;
 use ruvi_protocols::lsp::lsp_types::CompletionItemKind;
@@ -70,6 +71,9 @@ pub struct CompletionMenu {
     pub anchor: CharIdx,
     /// The buffer the menu belongs to.
     pub buffer: BufferId,
+    /// The server that knows the rest of an entry, and the text the list is
+    /// for. `None` when the entries are complete.
+    pub made_by: Option<(String, BufferVersion)>,
     /// Indices into `entries` that match the typed word, best first.
     shown: Vec<usize>,
     /// Position in `shown` of the selected entry.
@@ -98,6 +102,7 @@ impl CompletionMenu {
             incomplete,
             anchor,
             buffer,
+            made_by: None,
             shown: Vec::new(),
             selected: 0,
             matched: Vec::new(),

@@ -458,6 +458,7 @@ fn event_loop(
             animation_wait,
             progress_wait,
             app::pending_save::wait(services, now),
+            services.lsp.as_ref().and_then(|lsp| lsp.accept_wait(now)),
             services.questions.wait(now),
             services.recovery.wait(now),
             debugger::wait(&services.plugins, now),
@@ -700,7 +701,10 @@ fn event_loop(
             )?;
         }
 
-        if !tty_permit_held {
+        // An accepted name waits for its import: the keys come after it.
+        let lsp = services.lsp.as_ref();
+        let accepting = lsp.is_some_and(lsp::sync::LspSync::is_accepting);
+        if !tty_permit_held && !accepting {
             permits.grant();
             tty_permit_held = true;
         }

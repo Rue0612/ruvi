@@ -97,6 +97,7 @@ impl Documents {
             // Handled by `run`, which needs the notice channel.
             SyncCommand::Nav(_)
             | SyncCommand::Completion(_)
+            | SyncCommand::Resolve(_)
             | SyncCommand::InlayHints(_)
             | SyncCommand::Refactor(_)
             | SyncCommand::Reload(_)
@@ -254,7 +255,7 @@ impl Documents {
         });
     }
 
-    fn attached_clients(&self, path: &Path) -> Vec<Arc<LspClient>> {
+    pub(super) fn attached_clients(&self, path: &Path) -> Vec<Arc<LspClient>> {
         absolute(path)
             .and_then(|abs| self.open.get(&abs))
             .map(|keys| {

@@ -325,12 +325,14 @@ A change applies to all files or to none, as one undo step per file. Files that 
 
 ### Completion
 
-The menu opens as you type a word, `.`, `::` or `->`. The match is fuzzy.
+The menu opens as you type a word, `.`, `::` or `->`. The match is fuzzy. Names that still need an import are listed too, with their path beside them.
 
-- `<Tab>` / `<C-y>` — Accept, with any import the server adds
+- `<Tab>` / `<C-y>` — Accept, and import the name if it needs it: one `u` takes back both
 - `<C-n>` / `<Down>`, `<C-p>` / `<Up>` — Next / previous
 - `<C-e>` — Hide until you type
 - `<C-space>` — Open
+
+If the server doesn't give the import within half a second, the name goes in alone and a message says so. What you type meanwhile comes after the name.
 
 Some entries bring fields to fill in, such as a function's arguments. The first one is selected, in Select mode, and what you type takes its place:
 

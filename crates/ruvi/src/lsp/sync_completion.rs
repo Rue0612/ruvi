@@ -14,25 +14,21 @@
 
 use std::collections::HashSet;
 
-use ruvi_core::coords::{ByteIdx, CharIdx};
+use ruvi_core::coords::CharIdx;
 use ruvi_core::editor::{BufferId, EditorState};
-use ruvi_core::tx::{BufferVersion, ChangeSet, Edit, Transaction, TxOrigin};
-use ruvi_modal::{KeyCode, KeyPress, ModalEngine, indent_step};
-use ruvi_protocols::lsp::PositionEncoding;
+use ruvi_core::tx::BufferVersion;
+use ruvi_modal::{KeyCode, KeyPress, ModalEngine};
 use ruvi_protocols::lsp::complete::{CompletionOutcome, CompletionReply, CompletionRequest};
-use ruvi_protocols::lsp::completion::{Accept, accept};
-use ruvi_protocols::lsp::lsp_types::{CompletionItem, CompletionItemTextEdit, Position};
-use ruvi_protocols::lsp::position::byte_to_position;
 use ruvi_protocols::lsp::sync::SyncCommand;
 
 use super::menu::{CompletionMenu, word_before};
 use super::sync::LspSync;
-use super::sync_paths::{Listed, is_folder, path_before, path_name_start};
+use super::sync_paths::{Listed, path_before, path_name_start};
 use crate::config::CompletionConfig;
 
 /// The question in flight and where it was asked.
 #[derive(Debug)]
-struct PendingCompletion {
+pub(super) struct PendingCompletion {
     id: u64,
     buffer: BufferId,
     cursor: CharIdx,
@@ -43,7 +39,7 @@ struct PendingCompletion {
 #[derive(Debug, Default)]
 pub(super) struct CompletionState {
     pub(super) menu: Option<CompletionMenu>,
-    pending: Option<PendingCompletion>,
+    pub(super) pending: Option<PendingCompletion>,
     next_id: u64,
     /// The text last asked about; no new question until it changes.
     pub(super) last_asked: Option<(BufferId, BufferVersion)>,
@@ -206,6 +202,7 @@ impl LspSync {
             entries,
             incomplete,
             encoding,
+            resolver,
         } = reply.outcome
         else {
             if reply.outcome == CompletionOutcome::Unsupported {
@@ -227,6 +224,7 @@ impl LspSync {
         }
         let (start, word) = word_before(editor.active_buffer(), pending.cursor);
         let mut menu = CompletionMenu::new(entries, encoding, incomplete, start, pending.buffer);
+        menu.made_by = resolver.map(|server| (server, pending.version));
         menu.filter(&word);
         state.shown_for = Some((pending.version, pending.cursor));
         if menu.is_empty() {
@@ -302,30 +300,6 @@ impl LspSync {
         self.show_completion(editor);
         Some(true)
     }
-
-    /// Applies the selected entry at the cursor and closes the menu.
-    fn accept_completion(&mut self, editor: &mut EditorState, modal: &mut ModalEngine) -> bool {
-        let Some(menu) = self.completion.menu.take() else {
-            return false;
-        };
-        editor.set_completion_menu(None);
-        let Some(entry) = menu.selected() else {
-            return true;
-        };
-        match apply_entry(editor, &entry.item, menu.encoding) {
-            Ok(accepted) => {
-                if !accepted.stops.is_empty() {
-                    self.snippets.start(editor, modal, &accepted);
-                }
-                // The new text is not a question until the user types again,
-                // except a folder, whose entries come next.
-                self.completion.last_asked = (!is_folder(&menu))
-                    .then(|| (editor.active_buffer_id(), editor.active_buffer().version()));
-            }
-            Err(why) => self.message = Some(format!("Completion not applied: {why}")),
-        }
-        true
-    }
 }
 
 fn chars_before(editor: &EditorState, cursor: CharIdx) -> Vec<char> {
@@ -333,40 +307,4 @@ fn chars_before(editor: &EditorState, cursor: CharIdx) -> Vec<char> {
     let end = cursor.0.min(rope.len_chars());
     let start = end.saturating_sub(TRIGGER_LOOKBEHIND);
     rope.slice(start..end).chars().collect()
-}
-
-/// The item with its text edit ending at the cursor: the server made it for
-/// the text at the time it was asked, and the user may have typed since.
-fn retarget(mut item: CompletionItem, end: Position) -> CompletionItem {
-    match item.text_edit.as_mut() {
-        Some(CompletionItemTextEdit::TextEdit(edit)) => edit.range.end = end,
-        Some(CompletionItemTextEdit::InsertReplaceEdit(edit)) => edit.insert.end = end,
-        None => {}
-    }
-    item
-}
-
-fn apply_entry(
-    editor: &mut EditorState,
-    item: &CompletionItem,
-    encoding: PositionEncoding,
-) -> Result<Accept, String> {
-    let cursor = editor.cursor();
-    let rope = editor.active_buffer().rope().clone();
-    let cursor_byte = rope.char_to_byte(cursor.0.min(rope.len_chars()));
-    let end = byte_to_position(&rope, cursor_byte, encoding);
-    let item = retarget(item.clone(), end);
-    let mut plan = accept(&item, &rope, cursor_byte, &indent_step(editor), encoding)
-        .map_err(|e| e.to_string())?;
-    let edits = std::mem::take(&mut plan.edits)
-        .into_iter()
-        .map(|e| Edit::new(ByteIdx(e.range.start), ByteIdx(e.range.end), e.new_text))
-        .collect();
-    let changes = ChangeSet::from_edits(edits, &rope).map_err(|e| e.to_string())?;
-    let tx = Transaction::new(changes, Some(cursor), None, None, TxOrigin::User);
-    editor.commit_active(tx).map_err(|e| e.to_string())?;
-    let rope = editor.active_buffer().rope();
-    let byte = plan.inserted.end.min(rope.len_bytes());
-    editor.set_cursor(CharIdx(rope.byte_to_char(byte)));
-    Ok(plan)
 }

@@ -22,6 +22,12 @@ It scrolls, and the last row of keys says which choices show. A long text counts
 
 ![A long list](https://raw.githubusercontent.com/Rue0612/ruvi-media/d0fd104c66483b26166e5c1a15d59b29010aad4b/ruvi/one-look/plugin-windows/list.png)
 
+### With more about the chosen line
+
+A list may have a text for each line. The one of the selected row shows under the list, below a rule, and changes with the cursor. The room for it stays the same, so nothing moves. A text that is too long ends in `…`.
+
+![The notes of a project in the harness](https://raw.githubusercontent.com/Rue0612/ruvi-media/45e5eab4eac7548512213ed7efb814a378aa8f16/ruvi/list-details/list.png)
+
 ### With a text field
 
 The field is a darker panel under its label. It has the keyboard first, and the keys change with it. A mask hides the text.
@@ -73,7 +79,7 @@ The keys are fixed. The plugin's own keys are listed in the window.
 | Selected row and its bar | `dialog_selected_bg`, `float_border_fg` |
 | Field | `float_bg` |
 | Keys | `dialog_key_fg` |
-| The plugin's name, what a key does, which choices show | `plugin_muted_fg` |
+| The plugin's name, what a key does, which choices show, the rule over a detail | `plugin_muted_fg` |
 | Text to copy, once copied | `plugin_accent_fg`, `visual_bg` |
 | Styles a plugin names | `plugin_*_fg` |
 
@@ -87,4 +93,5 @@ Any front end keeps the plugin's name written by Ruvi, styles instead of colors,
 - A plugin is told the room of its view: [0076](../decisions/0076-a-plugin-is-told-the-room-of-its-view.md)
 - A text field: [0098](../decisions/0098-a-plugins-window-can-have-a-text-field.md)
 - Text to copy: [0102](../decisions/0102-the-user-copies-text-from-a-plugins-window.md)
+- More about the chosen line: [0120](../decisions/0120-a-list-shows-more-about-its-line.md)
 - The home screen is a plugin: [0019](../decisions/0019-home-screen-is-a-plugin.md), and a home you write in: [0041](../decisions/0041-a-home-tab-you-write-in.md)
