@@ -105,7 +105,7 @@ fn the_box_takes_the_menus_place_without_one() {
         row_of(&rows, "Build"),
         Some(usize::from(boxed.block.row) + 3)
     );
-    assert!(row_of(&rows, "<Esc> menu").is_some());
+    assert!(row_of(&rows, "Esc menu").is_some());
 }
 
 #[test]

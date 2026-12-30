@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use ruvi_core::coords::{ByteIdx, CharIdx};
 use ruvi_core::editor::EditorState;
 use ruvi_core::tx::{ChangeSet, Edit, Transaction, TxOrigin};
-use ruvi_modal::{KeyCode, KeyModifiers, KeyPress};
+use ruvi_modal::{KeyCode, KeyModifiers, KeyPress, ModalEngine};
 use ruvi_protocols::lsp::ServerCommand;
 use ruvi_protocols::lsp::manager::ServerDefinition;
 use ruvi_protocols::lsp::sync::{Setup, SyncCommand, SyncHandle};
@@ -149,12 +149,20 @@ fn typing_opens_a_menu_that_narrows_and_tab_replaces_the_word() {
             break;
         }
         assert_eq!(
-            sync.menu_key(&mut editor, key(KeyCode::Char('n'), true)),
+            sync.menu_key(
+                &mut editor,
+                &mut ModalEngine::new(),
+                key(KeyCode::Char('n'), true)
+            ),
             Some(true)
         );
     }
     assert_eq!(
-        sync.menu_key(&mut editor, key(KeyCode::Tab, false)),
+        sync.menu_key(
+            &mut editor,
+            &mut ModalEngine::new(),
+            key(KeyCode::Tab, false)
+        ),
         Some(true)
     );
     assert_eq!(editor.active_buffer().rope().to_string(), "println");
@@ -187,7 +195,11 @@ fn leaving_insert_mode_or_turning_it_off_hides_the_menu() {
     assert!(sync.completion_tick(&mut editor, &CompletionConfig::default(), false));
     assert!(menu(&editor).is_none());
     assert_eq!(
-        sync.menu_key(&mut editor, key(KeyCode::Tab, false)),
+        sync.menu_key(
+            &mut editor,
+            &mut ModalEngine::new(),
+            key(KeyCode::Tab, false)
+        ),
         None,
         "Tab is the editor's again"
     );
@@ -211,10 +223,18 @@ fn completion_works_after_the_servers_change_under_a_question() {
     editor.set_cursor(CharIdx(3));
     tick_until(&mut sync, &mut editor, |ed| menu(ed).is_some());
 
-    sync.menu_key(&mut editor, key(KeyCode::Char('e'), true));
+    sync.menu_key(
+        &mut editor,
+        &mut ModalEngine::new(),
+        key(KeyCode::Char('e'), true),
+    );
     assert!(menu(&editor).is_none());
     sync.handle.send(SyncCommand::Reload(vec![updated]));
-    sync.menu_key(&mut editor, key(KeyCode::Char(' '), true));
+    sync.menu_key(
+        &mut editor,
+        &mut ModalEngine::new(),
+        key(KeyCode::Char(' '), true),
+    );
     tick_until(&mut sync, &mut editor, |ed| menu(ed).is_some());
 }
 

@@ -234,6 +234,7 @@ pub(crate) fn persist_state_on_exit(
     }
 
     services.history.save(&services.persistent_state);
+    services.history.save_breakpoints(editor);
 }
 
 pub(crate) fn process_watcher_events(

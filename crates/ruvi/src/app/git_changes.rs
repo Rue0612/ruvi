@@ -1,6 +1,5 @@
 //! The keys that stage, reset and preview Git changes (`:help git-signs`).
 
-use ruvi_core::editor::diagnostics::FloatMode;
 use ruvi_core::editor::{EditorState, VisualSelectionSnapshot};
 use ruvi_core::git_signs::{DiffBase, GitPick, GitSignsWorker};
 use ruvi_modal::keymap_spec::DefaultBinding;
@@ -118,7 +117,7 @@ pub(crate) fn run_command(
     worker: &mut GitSignsWorker,
 ) {
     // A preview would show a change that is no longer there.
-    editor.close_cursor_float(FloatMode::Normal);
+    editor.close_cursor_float();
     let selection = modal.visual_selection_snapshot(editor);
     let pick = pick(editor, selection.as_ref());
     if selection.is_some() {

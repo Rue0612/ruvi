@@ -408,7 +408,7 @@ async fn stale_error_aborts_secondary_and_sends_cancel() {
     )
     .await;
     let elapsed = start.elapsed();
-    assert_eq!(reply.outcome, NavOutcome::Nothing);
+    assert_eq!(reply.outcome, NavOutcome::Stale);
     assert!(elapsed < Duration::from_millis(150), "took {elapsed:?}");
     wait_cancelled(&s1).await;
 }

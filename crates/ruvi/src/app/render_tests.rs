@@ -102,16 +102,15 @@ impl Screen {
     }
 }
 
-/// The signature stays on screen while the user is in Insert mode, and typing
-/// closes it.
+/// The signature stays on screen while the user types the arguments.
 #[test]
-fn signature_help_is_drawn_in_insert_mode_until_the_text_changes() {
+fn signature_help_stays_while_typing() {
     let mut screen = Screen::new();
     screen.press(KeyPress::char('i'));
     screen.answer(NavKind::SignatureHelp, "fn call(first: u8)");
     assert!(screen.frame().contains("fn call(first: u8)"));
     screen.press(KeyPress::char('x'));
-    assert!(!screen.frame().contains("fn call(first: u8)"));
+    assert!(screen.frame().contains("fn call(first: u8)"));
 }
 
 /// Leaving Insert mode closes the signature even when the cursor stays put

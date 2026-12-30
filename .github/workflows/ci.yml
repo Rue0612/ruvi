@@ -135,6 +135,10 @@ jobs:
         env:
           RUVI_VIM_ORACLE: "1"
         run: ./scripts/only-standard-files.sh cargo test --workspace --locked
+      # Fetches the grammars at the catalog's commits, so a new commit whose
+      # highlights changed shows up here.
+      - name: Test the colors of real code
+        run: cargo test -p ruvi-core --features treesitter --lib --locked catalog_grammars_color_real_code -- --ignored
       - name: Test ruvi-plugin-sdk (--all-features)
         run: cargo test -p ruvi-plugin-sdk --all-features --locked
 

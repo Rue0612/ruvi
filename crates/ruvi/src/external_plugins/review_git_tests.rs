@@ -51,6 +51,7 @@ fn propose(
         description: None,
         layout: ReviewLayout::SideBySide,
         changes,
+        list: None,
     };
     let mut reviews = PluginReviews::default();
     let answer = reviews.propose(

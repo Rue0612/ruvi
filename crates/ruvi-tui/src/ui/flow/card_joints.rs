@@ -25,6 +25,8 @@ struct Joint {
     side: Side,
     rank: Rank,
     color: Color,
+    /// Whether the link ends there: it goes to the card, not out of it.
+    ends: bool,
 }
 
 /// The joints of the links of one map, to draw once the cards are drawn.
@@ -35,16 +37,49 @@ impl Joints {
     /// Remembers that a link meets `card` on `side`, `at` that column of its
     /// top or bottom, or that row of its left or right.
     pub(super) fn add(&mut self, card: &MapBox, at: usize, side: Side, rank: Rank, color: Color) {
-        let cell = match side {
-            Side::Above => (at, card.y),
-            Side::Below => (at, card.y + card.height - 1),
-            Side::Left => (card.x, at),
-            Side::Right => (card.x + card.width - 1, at),
+        let cell = cell_of(card, at, side);
+        let new = Joint {
+            side,
+            rank,
+            color,
+            ends: false,
         };
-        let new = Joint { side, rank, color };
         let joint = self.0.entry(cell).or_insert(new);
         if rank > joint.rank {
             *joint = new;
+        }
+    }
+
+    /// Says that the link just added ends at the cell of `card` that
+    /// [`Self::add`] gives for `at` and `side`.
+    pub(super) fn end(&mut self, card: &MapBox, at: usize, side: Side) {
+        if let Some(joint) = self.0.get_mut(&cell_of(card, at, side)) {
+            joint.ends = true;
+        }
+    }
+
+    /// Says that links end wherever these joints meet `card`.
+    pub(super) fn end_all(&mut self, card: &MapBox) {
+        let columns = card.x..card.x + card.width;
+        let rows = card.y..card.y + card.height;
+        for ((x, y), joint) in &mut self.0 {
+            joint.ends |= columns.contains(x) && rows.contains(y);
+        }
+    }
+
+    /// Draws an arrow head before each card a link ends at.
+    pub(super) fn draw_heads(&self, canvas: Canvas, grid: &mut CellGrid, bg: Color) {
+        for (&(x, y), joint) in self.0.iter().filter(|(_, joint)| joint.ends) {
+            let (at, head) = match joint.side {
+                Side::Above => (y.checked_sub(1).map(|y| (x, y)), "▾"),
+                Side::Below => (Some((x, y + 1)), "▴"),
+                Side::Left => (x.checked_sub(1).map(|x| (x, y)), "▸"),
+                Side::Right => (Some((x + 1, y)), "◂"),
+            };
+            if let Some(at) = at {
+                let style = (joint.color, bg, CellModifiers::NONE);
+                put(grid, canvas, at, head, style);
+            }
         }
     }
 
@@ -52,9 +87,11 @@ impl Joints {
     pub(super) fn merge(&mut self, other: &Self) {
         for (&cell, &new) in &other.0 {
             let joint = self.0.entry(cell).or_insert(new);
+            let ends = joint.ends || new.ends;
             if new.rank > joint.rank {
                 *joint = new;
             }
+            joint.ends = ends;
         }
     }
 
@@ -81,6 +118,16 @@ impl Joints {
                 (joint.color, bg, CellModifiers::NONE),
             );
         }
+    }
+}
+
+/// The cell of `card` a link meets on `side`, `at` that column or row.
+const fn cell_of(card: &MapBox, at: usize, side: Side) -> (usize, usize) {
+    match side {
+        Side::Above => (at, card.y),
+        Side::Below => (at, card.y + card.height - 1),
+        Side::Left => (card.x, at),
+        Side::Right => (card.x + card.width - 1, at),
     }
 }
 

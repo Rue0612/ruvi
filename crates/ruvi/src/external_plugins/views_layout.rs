@@ -26,6 +26,8 @@ pub(in crate::external_plugins) struct Layout {
     /// The row that says which plugin it is from, when that has no room
     /// beside the title.
     pub(super) asker: Option<u16>,
+    /// What shows about the line the cursor is on, under the text.
+    pub(super) detail: Option<Rect>,
 }
 
 /// The title of `view` without a start that reads as Ruvi's own words for who
@@ -66,7 +68,36 @@ impl Layout {
             key_rows,
             airy,
             asker,
+            detail: None,
         }
+    }
+
+    /// The same window with `rows` rows under the text for what shows about
+    /// the line the cursor is on. They leave the `total` rows of the text the
+    /// room they need, up to half of it.
+    #[must_use]
+    pub(in crate::external_plugins) fn with_detail(mut self, rows: usize, total: usize) -> Self {
+        let above = self.above_detail();
+        let total = u16::try_from(total).unwrap_or(u16::MAX).max(1);
+        let list = total.min(self.text.height.div_ceil(2));
+        let most = self.text.height.saturating_sub(list + above);
+        let height = u16::try_from(rows).unwrap_or(u16::MAX).min(most);
+        if height == 0 {
+            return self;
+        }
+        self.text.height -= height + above;
+        self.detail = Some(Rect {
+            row: self.text.row + self.text.height + above,
+            height,
+            ..self.text
+        });
+        self
+    }
+
+    /// Rows between the text and the detail: a rule, with an empty row on each
+    /// side when there is room.
+    pub(super) fn above_detail(&self) -> u16 {
+        if self.airy { 3 } else { 1 }
     }
 
     /// The same window without the rows that `total` rows of text leave
@@ -78,6 +109,9 @@ impl Layout {
         self.text.height -= empty;
         self.area.height -= empty;
         self.keys -= empty;
+        if let Some(detail) = &mut self.detail {
+            detail.row -= empty;
+        }
         self
     }
 

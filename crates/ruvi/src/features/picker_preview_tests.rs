@@ -123,11 +123,12 @@ fn keys_stay_a_palette_and_the_help_has_a_text() {
     };
     let mut rig = Rig::new(PickerLayout::Side);
     let key = item(HostRequest::Message(String::new()));
-    rig.picker().open_list("Keymaps", vec![key]);
+    rig.picker()
+        .open_list("picker.keymaps", "Keymaps", vec![key]);
     rig.settle();
     assert!(rig.drawn().contains("Keymaps  1"));
     let tag = item(HostRequest::Help("scrolloff".to_owned()));
-    rig.picker().open_list("Help", vec![tag]);
+    rig.picker().open_list("picker.help", "Help", vec![tag]);
     rig.settle();
     assert!(rig.drawn().contains("`scrolloff`"));
 }
@@ -154,7 +155,7 @@ fn what_an_entry_does_is_left_out_when_only_an_ellipsis_would_fit() {
     };
     let mut rig = Rig::new(PickerLayout::Side);
     let items = vec![item("scrolloff"), item(&"n".repeat(32))];
-    rig.picker().open_list("Help", items);
+    rig.picker().open_list("picker.help", "Help", items);
     rig.settle();
     let drawn = rig.drawn();
     let row = drawn.lines().find(|line| line.contains("nnnn")).unwrap();

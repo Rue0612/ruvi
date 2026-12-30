@@ -48,9 +48,9 @@ impl Rig {
         }
     }
 
-    /// From here on nothing is read until [`Reader::let_go`].
+    /// From here on nothing is read until [`LatestJob::let_go`](crate::latest_job::LatestJob::let_go).
     fn hold_reads(&mut self) {
-        self.preview.reader = Reader::held(wake_into(&self.wakes));
+        self.preview.reader = reader(wake_into(&self.wakes)).held();
     }
 
     fn write(&self, name: &str, text: impl AsRef<[u8]>) -> PathBuf {
