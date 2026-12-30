@@ -52,11 +52,12 @@ const TERMINAL: &[DefaultBinding] = &[row(
 
 /// The picker: files, live grep, recent files, open tabs and its lists.
 const PICKER: &[DefaultBinding] = &[
+    row("normal", "<leader>sr", "picker.resume", "[S]earch [R]esume"),
     row(
         "normal",
-        "<leader>sr",
+        "<leader>sn",
         "picker.config",
-        "[S]earch [R]uvi config files",
+        "[S]earch Ruvi co[N]fig files",
     ),
     row("normal", "<leader>sh", "picker.help", "[S]earch [H]elp"),
     row(

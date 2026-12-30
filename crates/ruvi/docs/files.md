@@ -84,7 +84,11 @@ The same window over a list, matching names first and then what they do:
 - `<leader>sk` lists the keys in effect, Normal mode first; keys that only work inside their own window are left out. `<CR>` runs a Normal mode key that runs a command, and for any other names the keys to press.
 - `<leader>sc` lists the `:` commands, plugin commands included; `<CR>` puts the command on the command line, where another `<CR>` runs it.
 
-## Config Files (`<leader>sr`)
+## The Last Search Again (`<leader>sr`)
+
+Opens the search you closed last, with its text and its row, and lists what is there now. It is only in memory: nothing is saved, and it is gone when Ruvi closes.
+
+## Config Files (`<leader>sn`)
 
 The file picker over Ruvi's config folder (`~/.config/ruvi` on Linux), where `config.toml` and your themes are. With no `config.toml` yet, it opens a new one instead.
 

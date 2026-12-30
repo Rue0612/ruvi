@@ -2,22 +2,21 @@
 //! the cursor (`<leader>sw`), the buffer's lines (`<leader>/`), the problems
 //! of the open files (`<leader>sd`), help (`<leader>sh`), keys (`<leader>sk`) and
 //! commands (`<leader>sc`), and what choosing from them does. Also the files of
-//! Ruvi's config folder (`<leader>sr`), as the host knows where it is.
+//! Ruvi's config folder (`<leader>sn`), as the host knows where it is.
 
 use std::path::Path;
 
 use ruvi_core::coords::BufferPoint;
 use ruvi_modal::keymap_spec::name_of_action;
-use ruvi_modal::{KeyScope, KeymapRegistry, word_under_cursor};
+use ruvi_modal::{CommandId, KeyScope, KeymapRegistry, word_under_cursor};
 
 use crate::app::read_only_view::open_help_topic;
 use crate::cmdline_completion::listed_commands;
-use crate::features::picker::{self, ListItem, Picker};
+use crate::features::picker::{self, LINES_COMMAND, ListItem, PROBLEMS_COMMAND, Picker};
 use crate::*;
 
 const WORD: &str = "picker.word";
-const LINES: &str = "picker.lines";
-const PROBLEMS: &str = "picker.problems";
+const RESUME: &str = "picker.resume";
 const HELP: &str = "picker.help";
 const KEYMAPS: &str = "picker.keymaps";
 const COMMANDS: &str = "picker.commands";
@@ -25,12 +24,24 @@ const CONFIG: &str = "picker.config";
 
 /// Said when the system names no folder for the config.
 const NO_CONFIG_DIR: &str = "No config folder on this system";
+/// Said when nothing was searched since Ruvi started.
+const NO_SEARCH: &str = "No search to open again";
 /// Said when there is no word to search for.
 const NO_WORD: &str = "No word under the cursor";
 
 /// Whether `id` is a list this module opens.
 pub(crate) fn is_command(id: &str) -> bool {
-    [WORD, LINES, PROBLEMS, HELP, KEYMAPS, COMMANDS, CONFIG].contains(&id)
+    [
+        WORD,
+        LINES_COMMAND,
+        PROBLEMS_COMMAND,
+        RESUME,
+        HELP,
+        KEYMAPS,
+        COMMANDS,
+        CONFIG,
+    ]
+    .contains(&id)
 }
 
 /// Opens the list `id` names.
@@ -42,6 +53,10 @@ pub(crate) fn open(
     grid: &mut CellGrid,
     services: &mut RuntimeServices,
 ) {
+    if id == RESUME {
+        resume(editor, modal, config, grid, services);
+        return;
+    }
     let tab_root = services
         .externals
         .as_ref()
@@ -61,7 +76,7 @@ pub(crate) fn open(
         }
         services.plugins.load(picker::PLUGIN_NAME);
         if let Some(picker) = services.plugins.get_mut::<Picker>() {
-            picker.open_in(paths.config_dir);
+            picker.open_in(CONFIG, paths.config_dir);
         }
         return;
     }
@@ -75,15 +90,47 @@ pub(crate) fn open(
             Some(word) => picker.open_word(word),
             None => modal.set_status_message(Some(NO_WORD.to_owned())),
         },
-        LINES => picker.open_lines(editor),
-        PROBLEMS => picker.open_problems(editor),
-        HELP => picker.open_list("Help", help_items()),
-        KEYMAPS => picker.open_list("Keymaps", key_items(modal.registry())),
+        LINES_COMMAND => picker.open_lines(editor),
+        PROBLEMS_COMMAND => picker.open_problems(editor),
+        HELP => picker.open_list(HELP, "Help", help_items()),
+        KEYMAPS => picker.open_list(KEYMAPS, "Keymaps", key_items(modal.registry())),
         COMMANDS => {
             let items = command_items(modal);
-            picker.open_list("Commands", items);
+            picker.open_list(COMMANDS, "Commands", items);
         }
         _ => {}
+    }
+}
+
+/// Opens the last search again, with its text and its row.
+fn resume(
+    editor: &mut EditorState,
+    modal: &mut ModalEngine,
+    config: &RuviConfig,
+    grid: &mut CellGrid,
+    services: &mut RuntimeServices,
+) {
+    let picker = services.plugins.get_mut::<Picker>();
+    let Some(last) = picker.and_then(|picker| picker.last_search()) else {
+        modal.set_status_message(Some(NO_SEARCH.to_owned()));
+        return;
+    };
+    if let Some(word) = last.word.clone() {
+        if let Some(picker) = services.plugins.get_mut::<Picker>() {
+            picker.open_word(word);
+        }
+    } else {
+        let command = Action::Custom(CommandId::new(last.command));
+        // Only a list of the picker is asked for, and none quits.
+        if let Err(err) = super::actions::execute_single_action(
+            command, editor, modal, config, grid, None, services,
+        ) {
+            modal.show_error(err.to_string());
+            return;
+        }
+    }
+    if let Some(picker) = services.plugins.get_mut::<Picker>() {
+        picker.restore(&last);
     }
 }
 

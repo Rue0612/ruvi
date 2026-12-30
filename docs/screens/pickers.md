@@ -15,7 +15,8 @@ To get to a file, a line, a help topic, a key, a command or a tab by typing part
 | `<leader>sh` | Help topics | Opens the help |
 | `<leader>sk` | Keys | Runs the key, or says which to press |
 | `<leader>sc` | Commands | Puts the command on the command line |
-| `<leader>sr` | Ruvi's config files | Opens |
+| `<leader>sr` | The last search, with its text and row | As in that list |
+| `<leader>sn` | Ruvi's config files | Opens |
 | `<leader>s.` | Recent files, only with that history on | Opens |
 | `<leader><leader>` | Open tabs | Goes to the tab |
 | `<leader>hp` | What waits for you in the plugins' chats | Goes to it |
@@ -111,7 +112,7 @@ While the files are being listed or searched, the count says `scanning...` or `s
 
 The keys of the open tabs are under `[keymaps.tab_list]`: `<CR>`, `d`, `x`, `/`, `j`, `k`, `q`, `<Esc>`. A right click on a tab opens a menu with them.
 
-The lists open with the actions `picker.files`, `picker.grep`, `picker.word`, `picker.lines`, `picker.problems`, `picker.help`, `picker.keymaps`, `picker.commands`, `picker.config`, `picker.recent` and `picker.buffers`.
+The lists open with the actions `picker.files`, `picker.grep`, `picker.word`, `picker.lines`, `picker.problems`, `picker.help`, `picker.keymaps`, `picker.commands`, `picker.config`, `picker.resume`, `picker.recent` and `picker.buffers`.
 
 ## Colors
 

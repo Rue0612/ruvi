@@ -85,7 +85,7 @@ fn the_config_list_shows_the_config_folder_and_closing_goes_back() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("config.toml"), "").unwrap();
     let mut picker = Picker::new(PathBuf::from("/nowhere"), false, picker::Hooks::default());
-    picker.open_in(dir.path().to_path_buf());
+    picker.open_in("picker.config", dir.path().to_path_buf());
     picker.wait_for_idle();
     assert_eq!(picker.len(), 1);
     picker.close();
