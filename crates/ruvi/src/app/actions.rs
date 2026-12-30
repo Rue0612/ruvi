@@ -5,7 +5,7 @@ use super::pending_save::{Step, run_action, run_queued};
 use super::read_only_view::{open_help_topic, open_messages};
 use super::services::finish_open_file;
 use crate::*;
-use ruvi_modal::ex_run::PROGRAM_OUTPUT_COMMAND;
+use ruvi_modal::ex_run::{PROGRAM_OUTPUT_COMMAND, PROGRAM_START_COMMAND};
 
 pub(crate) fn execute_actions(
     actions: Vec<Action>,
@@ -148,6 +148,9 @@ pub(crate) fn execute_single_action(
                     if viewports_need_sync(editor, grid.width(), grid.height()) {
                         sync_viewport(editor, grid.width(), grid.height());
                     }
+                }
+                DispatchOutcome::Custom(cmd_id) if cmd_id.as_str() == PROGRAM_START_COMMAND => {
+                    super::programs::start(modal, services);
                 }
                 DispatchOutcome::Custom(cmd_id) if cmd_id.as_str() == PROGRAM_OUTPUT_COMMAND => {
                     super::programs::show_output(editor, modal, grid);

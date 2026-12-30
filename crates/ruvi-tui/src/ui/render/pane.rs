@@ -16,7 +16,7 @@ use super::line_blame;
 use super::list_draw::render_list;
 use super::pane_ranges::RowHighlightCache;
 use super::text_list::render_list_row;
-use super::virtual_rows::{RowCols, render_diff_filler_row, render_virtual_line};
+use super::virtual_rows::{RowCols, VirtualView, render_diff_filler_row, render_virtual_line};
 use super::word_draw::draw_word_uses;
 use super::*;
 use crate::ui::draw_pending_badge;
@@ -362,7 +362,7 @@ pub(super) fn render_pane(
         text: text_start_col,
         end: col_end,
     };
-    let virtual_cols = (left_col, tabstop);
+    let virtual_view = VirtualView::of(pane.options, left_col);
     let mut cursor_rendered_row: Option<u16> = None;
     let mut highlight_cache = RowHighlightCache::default();
     let mut wrap_prefix: Option<(BufferRow, usize, usize)> = None;
@@ -378,7 +378,7 @@ pub(super) fn render_pane(
                 continue;
             }
             if let Some((line, rest)) = eof_virtual.split_first() {
-                render_virtual_line(grid, abs_row, row_cols, line, virtual_cols, theme);
+                render_virtual_line(grid, abs_row, row_cols, line, virtual_view, theme);
                 eof_virtual = rest;
                 screen_offset += 1;
                 continue;
@@ -412,7 +412,7 @@ pub(super) fn render_pane(
             continue;
         }
         if let Some((line, rest)) = pending_virtual.split_first() {
-            render_virtual_line(grid, abs_row, row_cols, line, virtual_cols, theme);
+            render_virtual_line(grid, abs_row, row_cols, line, virtual_view, theme);
             pending_virtual = rest;
             screen_offset += 1;
             continue;
@@ -1000,6 +1000,7 @@ pub(super) fn render_pane(
         }
 
         let notes = RowNotes {
+            blocks: pane.options.diagnostic_blocks,
             diagnostics: pane.diagnostics.and_then(|m| m.get(&entry.buffer_row)),
             values: pane
                 .stop

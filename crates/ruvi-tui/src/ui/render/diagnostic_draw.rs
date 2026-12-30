@@ -82,30 +82,86 @@ impl DiagnosticLayout<'_> {
 /// (`vim.diagnostic.config` `virtual_text.spacing`).
 pub(super) const VIRTUAL_TEXT_SPACING: usize = 4;
 
+/// Blank columns at each side of a message in its block.
+pub(super) const BLOCK_PAD: u16 = 1;
+
+/// The colors a message is drawn in.
+#[derive(Clone, Copy)]
+pub(super) struct MessageInk {
+    /// Whether it is a block, and not just text.
+    pub(super) filled: bool,
+    /// The text of the block, or of the message without one.
+    pub(super) fg: Color,
+    /// The fill of the block.
+    pub(super) bg: Color,
+    /// What is beside the block.
+    pub(super) plain: Color,
+}
+
+impl MessageInk {
+    /// The colors for `severity`. `blocks` is what the user chose; without a
+    /// choice the theme decides. Without colors a block would be just more
+    /// blanks, so there is none.
+    pub(super) fn new(severity: DiagnosticSeverity, blocks: Option<bool>, theme: &UiTheme) -> Self {
+        let plain = diagnostic_fg(severity, theme);
+        let filled = blocks.unwrap_or(theme.diagnostic_blocks.shown) && !theme.no_color;
+        let (fg, bg) = if filled {
+            theme.diagnostic_block(severity)
+        } else {
+            (plain, theme.bg)
+        };
+        Self {
+            filled,
+            fg,
+            bg,
+            plain,
+        }
+    }
+}
+
 /// What a line shows over and after its text.
 pub(super) struct RowNotes<'a> {
+    /// Whether the user wants the messages as blocks, if they said.
+    pub(super) blocks: Option<bool>,
     pub(super) diagnostics: Option<&'a DiagnosticRow>,
     /// Values of the program being debugged.
     pub(super) values: &'a [(DebugInk, String)],
 }
 
+/// One text after the end of a line.
+struct AfterLine {
+    text: String,
+    fg: Color,
+    /// The fill, for a message drawn as a block.
+    fill: Option<Color>,
+}
+
 impl RowNotes<'_> {
-    /// The texts after the end of the line, with their colors: the values,
-    /// then the first line of each message, worst first.
-    fn after_line(&self, theme: &UiTheme) -> Vec<(String, Color)> {
-        let values = self.values.iter().map(|(ink, text)| {
-            let (fg, _) = ink_fg(*ink, theme);
-            (sanitize_text(text).into_owned(), fg)
+    /// The texts after the end of the line: the values, then the first line
+    /// of each message, worst first.
+    fn after_line(&self, theme: &UiTheme) -> Vec<AfterLine> {
+        let values = self.values.iter().map(|(ink, text)| AfterLine {
+            text: sanitize_text(text).into_owned(),
+            fg: ink_fg(*ink, theme).0,
+            fill: None,
         });
         let messages = self.diagnostics.map_or(&[][..], |diag| &diag.virtual_text);
         let messages = messages.iter().map(|(severity, message)| {
             let text = sanitize_text(message);
+            let ink = MessageInk::new(*severity, self.blocks, theme);
             let text = if theme.no_color {
                 format!("{} {text}", severity.prefix())
+            } else if ink.filled {
+                let pad = " ".repeat(usize::from(BLOCK_PAD));
+                format!("{pad}{text}{pad}")
             } else {
                 text.into_owned()
             };
-            (text, diagnostic_fg(*severity, theme))
+            AfterLine {
+                text,
+                fg: ink.fg,
+                fill: ink.filled.then_some(ink.bg),
+            }
         });
         values.chain(messages).collect()
     }
@@ -147,12 +203,17 @@ pub(super) fn render_row_notes(
         + VIRTUAL_TEXT_SPACING;
     // The last cell written, which a text that does not fit ends in.
     let mut last = None;
-    for (i, (text, fg)) in notes.after_line(theme).into_iter().enumerate() {
+    for (i, note) in notes.after_line(theme).into_iter().enumerate() {
+        if i == 0 && note.fill.is_some() {
+            // The text starts in the same column with a block and without.
+            vcol -= usize::from(BLOCK_PAD);
+        }
         // The values are pieces of one text.
         if i > 0 && i >= notes.values.len() {
             vcol += 1;
         }
-        for ch in text.chars() {
+        let ink = (note.fg, note.fill);
+        for ch in note.text.chars() {
             let w = UnicodeWidthChar::width(ch).unwrap_or(0);
             if w == 0 {
                 continue;
@@ -162,26 +223,33 @@ pub(super) fn render_row_notes(
                 .screen_col(vcol)
                 .filter(|sc| sc + u16::try_from(w).unwrap_or(1) <= layout.col_end);
             let Some(sc) = fits else {
-                if let Some((col, fg)) = last {
-                    put_over(grid, abs_row, col, CUT_MARK, fg);
+                if let Some((col, ink)) = last {
+                    put_over(grid, abs_row, col, CUT_MARK, ink);
                 }
                 return;
             };
-            let Some(bg) = put_over(grid, abs_row, sc, ch, fg) else {
+            let Some(bg) = put_over(grid, abs_row, sc, ch, ink) else {
                 return;
             };
             if w == 2 {
-                grid.set_continuation(abs_row, sc + 1, fg, bg, None, CellModifiers::NONE);
+                grid.set_continuation(abs_row, sc + 1, note.fg, bg, None, CellModifiers::NONE);
             }
-            last = Some((sc, fg));
+            last = Some((sc, ink));
             vcol += w;
         }
     }
 }
 
-/// Writes `ch` over a cell, keeping the background it has.
-fn put_over(grid: &mut CellGrid, row: u16, col: u16, ch: char, fg: Color) -> Option<Color> {
-    let bg = grid.get(row, col)?.bg;
+/// Writes `ch` over a cell in a text color and a fill; with none, the cell
+/// keeps the background it has. Returns the background.
+fn put_over(
+    grid: &mut CellGrid,
+    row: u16,
+    col: u16,
+    ch: char,
+    (fg, fill): (Color, Option<Color>),
+) -> Option<Color> {
+    let bg = fill.or(grid.get(row, col).map(|cell| cell.bg))?;
     grid.set_cell_with_char(row, col, ch, fg, bg, None, CellModifiers::NONE);
     Some(bg)
 }

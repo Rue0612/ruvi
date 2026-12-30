@@ -69,7 +69,7 @@ fn optional_query(language: &Language, name: &str, file: &str, source: &str) -> 
 /// Rewrites Neovim's `#lua-match?` as Tree-sitter's `#match?`, which the
 /// runtime applies itself. The catalog's patterns use only anchors, sets and
 /// `%` before punctuation, which a regular expression writes as `\`.
-fn lua_match_as_match(source: &str) -> String {
+pub(super) fn lua_match_as_match(source: &str) -> String {
     source
         .split_inclusive('\n')
         .map(|line| {

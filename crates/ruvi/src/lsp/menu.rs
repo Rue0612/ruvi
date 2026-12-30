@@ -215,6 +215,7 @@ impl CompletionMenu {
             title: String::new(),
             lines,
             selected: Some(self.selected - top),
+            scroll_offset: 0,
             spans,
         }
     }

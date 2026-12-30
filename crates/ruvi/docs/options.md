@@ -109,6 +109,7 @@ Every key, with its type, default and use. Keys in a `[table]` are written `tabl
 - `completion.signature` — Bool, `true`. Show the signature of a call as you type its arguments (`:help lsp`)
 - `lsp` — Bool, `true`. Use language servers (`:help lsp`)
 - `highlight_word` — Bool, `true`. Light the uses of what the cursor rests on (`:help lsp`)
+- `diagnostic_style` — String, `"theme"`. Messages of errors, warnings, infos and hints: `"theme"` as the theme says, `"blocks"` on a filled block, or `"text"` plain text (`:help lsp`)
 - `inlay_hints` — Bool, `false`. Types and parameter names inside lines (`:help lsp`)
 - `lsp_progress.enabled` — Bool, `true`. Window with what a server or a package install is doing
 - `lsp_progress.linger_ms` — Integer, `3000`. How long finished work stays

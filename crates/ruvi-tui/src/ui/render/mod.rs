@@ -2,6 +2,7 @@
 
 mod bars;
 mod cmdline;
+pub(crate) mod contrast;
 mod cursor_float;
 mod debug_draw;
 mod diagnostic_draw;
@@ -24,6 +25,7 @@ mod word_draw;
 
 use self::bars::{render_dividers, render_statusline, render_tabline};
 use self::cmdline::{cmdline_top_row, render_cmdline};
+pub use self::cursor_float::{CursorFloatLayout, cursor_float_layout};
 use self::cursor_float::{render_cursor_float, render_signature};
 use self::debug_draw::render_debug;
 pub use self::debug_draw::{debug_line_width, draw_debug_line};
@@ -37,8 +39,8 @@ pub use self::rounded_box::draw_rounded_box;
 use self::substitute_preview::render_substitute_preview;
 pub(crate) use self::theme::mix;
 pub use self::theme::{
-    ChatColors, DiffTheme, FileIconKind, FileIconPalette, MapTheme, PluginColors, PluginRole,
-    SyntaxPalette, SyntaxStyle, TablineTheme, UiTheme,
+    ChatColors, DiagnosticBlocks, DiffTheme, FileIconKind, FileIconPalette, MapTheme, PluginColors,
+    PluginRole, SyntaxPalette, SyntaxStyle, TablineTheme, UiTheme,
 };
 use self::virtual_rows::Between;
 

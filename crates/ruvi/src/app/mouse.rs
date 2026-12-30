@@ -20,6 +20,9 @@ pub(crate) fn handle_mouse_event(
             } else {
                 -MOUSE_SCROLL_LINES.cast_signed()
             };
+            if app::cursor_float::handle_mouse_scroll(mouse, editor, modal, grid, delta) {
+                return true;
+            }
             let (rects, _, _) = editor.compute_tab_layout(grid.width(), grid.height());
             let target_win = rects
                 .iter()
