@@ -6,6 +6,7 @@ use ruvi_core::display_map::{
     char_display_width as core_char_display_width, grapheme_display_width,
 };
 use ruvi_core::editor::EditorState;
+use ruvi_core::file_lines::{line_count, text_end};
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::actions::{
@@ -291,7 +292,7 @@ impl LineGraphemeCache {
 
 pub(crate) fn cursor_row_char_col(editor: &EditorState) -> (usize, usize) {
     let rope = editor.active_buffer().rope();
-    let clamped = editor.cursor().0.min(rope.len_chars());
+    let clamped = editor.cursor().0.min(text_end(rope).0);
     let row = rope.char_to_line(clamped);
     let line_start_char = rope.line_to_char(row);
     (row, clamped.saturating_sub(line_start_char))
@@ -299,7 +300,7 @@ pub(crate) fn cursor_row_char_col(editor: &EditorState) -> (usize, usize) {
 
 pub(crate) fn char_idx_to_row_char_col(buf: &Buffer, idx: CharIdx) -> (usize, usize) {
     let rope = buf.rope();
-    let clamped = idx.0.min(rope.len_chars());
+    let clamped = idx.0.min(text_end(rope).0);
     let row = rope.char_to_line(clamped);
     let line_start_char = rope.line_to_char(row);
     (row, clamped.saturating_sub(line_start_char))
@@ -352,7 +353,7 @@ pub(crate) fn clamp_cursor_to_normal_grapheme(editor: &mut EditorState) {
 
 pub(crate) fn line_content_char_len(buf: &Buffer, row: usize) -> usize {
     let rope = buf.rope();
-    if row >= rope.len_lines() {
+    if row >= line_count(rope) {
         return 0;
     }
     let slice = rope.line(row);
@@ -1212,10 +1213,10 @@ pub(crate) fn linewise_range(buf: &Buffer, start_row: usize, end_row: usize) -> 
     let s_row = start_row.min(last_row);
     let e_row = end_row.min(last_row).max(s_row);
     let start = CharIdx(rope.line_to_char(s_row));
-    let end = if e_row + 1 < rope.len_lines() {
+    let end = if e_row + 1 < line_count(rope) {
         CharIdx(rope.line_to_char(e_row + 1))
     } else {
-        CharIdx(rope.len_chars())
+        CharIdx(text_end(rope).0)
     };
     ResolvedRange {
         start,
@@ -1246,7 +1247,7 @@ pub(crate) fn ai_pos_to_char(buf: &Buffer, pos: AiPos, after: bool) -> CharIdx {
     let row = pos
         .line
         .saturating_sub(1)
-        .min(rope.len_lines().saturating_sub(1));
+        .min(line_count(rope).saturating_sub(1));
     let line_start = rope.line_to_char(row);
     let content = ai::line_content(buf, row);
     let byte = pos.col.saturating_sub(1);
@@ -1254,10 +1255,10 @@ pub(crate) fn ai_pos_to_char(buf: &Buffer, pos: AiPos, after: bool) -> CharIdx {
         if !after {
             return CharIdx(line_start + content.chars().count());
         }
-        return if row + 1 < rope.len_lines() {
+        return if row + 1 < line_count(rope) {
             CharIdx(rope.line_to_char(row + 1))
         } else {
-            CharIdx(rope.len_chars())
+            CharIdx(text_end(rope).0)
         };
     }
     let mut start_byte = byte;
@@ -1298,12 +1299,12 @@ pub(crate) fn resolve_ai_object(
     let end_row = if end > start {
         rope.char_to_line(end.0 - 1)
     } else {
-        rope.char_to_line(start.0.min(rope.len_chars()))
+        rope.char_to_line(start.0.min(text_end(rope).0))
     };
     Some(ResolvedRange {
         start,
         end,
-        start_row: rope.char_to_line(start.0.min(rope.len_chars())),
+        start_row: rope.char_to_line(start.0.min(text_end(rope).0)),
         end_row,
         shape: RangeShape::Charwise,
     })
@@ -1525,8 +1526,7 @@ fn resolve_sentence_object(
     buf: &Buffer,
     cursor: CharIdx,
 ) -> Option<ResolvedRange> {
-    let text = buf.rope().to_string();
-    let chars: Vec<char> = text.chars().collect();
+    let chars: Vec<char> = buf.rope().slice(..buf.text_end().0).chars().collect();
     if chars.is_empty() {
         return None;
     }
@@ -1620,7 +1620,7 @@ fn resolve_pair_object(
     cursor: CharIdx,
 ) -> Option<ResolvedRange> {
     let rope = buf.rope();
-    let total_chars = rope.len_chars();
+    let total_chars = text_end(rope).0;
     if total_chars == 0 {
         return None;
     }
@@ -2614,7 +2614,7 @@ fn find_matching_bracket(buf: &Buffer, cursor: CharIdx) -> Option<CharIdx> {
         _ => return None,
     };
 
-    let total_chars = rope.len_chars();
+    let total_chars = text_end(rope).0;
     let mut depth = 0usize;
     if forward {
         for idx in pos..total_chars {
@@ -2702,7 +2702,7 @@ fn step_paragraph(buf: &Buffer, cursor: CharIdx, count: usize, forward: bool) ->
 }
 
 fn step_sentence(buf: &Buffer, cursor: CharIdx, count: usize, forward: bool) -> CharIdx {
-    let chars: Vec<char> = buf.rope().chars().collect();
+    let chars: Vec<char> = buf.rope().slice(..buf.text_end().0).chars().collect();
     if chars.is_empty() {
         return CharIdx(0);
     }

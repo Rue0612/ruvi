@@ -49,7 +49,7 @@ pub use self::capability::{
 };
 pub use self::chat::{
     ChatAppendParams, ChatBlock, ChatBlockKind, ChatBlockRef, ChatMapParams, ChatOpenParams,
-    ChatPendingParams, ChatPlaceParams, ChatUpdateParams, ChatWriteParams,
+    ChatPendingParams, ChatPlaceParams, ChatTask, ChatTaskState, ChatUpdateParams, ChatWriteParams,
 };
 pub use self::editor::{
     BufferInfo, BufferRef, DiagnosticSeverity, EditorDiagnosticsParams, EditorDiagnosticsResult,
@@ -65,7 +65,7 @@ pub use self::flow::{
     FlowTarget, FlowViewMode, UiFlowActionParams, UiFlowCloseParams, UiFlowClosedParams,
     UiFlowFocusParams, UiFlowOpenParams, UiFlowOpenResult, UiFlowUpdateParams,
 };
-pub use self::flow_layout::{FlowColumn, FlowLayout};
+pub use self::flow_layout::{FlowColumn, FlowLayout, FlowMapAction};
 pub use self::help::{HelpCommand, HelpKey, HelpKeysResult, HelpTopic, HelpTopicsResult};
 pub use self::home::{
     HomeActionParams, HomeCloseParams, HomeContent, HomeItem, HomeItemKind, HomeUpdateParams,

@@ -49,12 +49,13 @@ The file type gives the comment style. In a kind of file without comments, or th
 - `""`, `"0`, `"1`..`"9`, `"+`, `"*`, `"_`, `"/`, `":`, `".`, `"%` — Special registers
 - `clipboard = "unnamedplus"` (default) — Yanks go to the system clipboard
 - `q{reg}` — Record a macro (`q` stops); `@{reg}` / `@@` replays it
+- A macro stops at the first command that fails, such as `j` on the last line or `f;` where there is no `;`, and its repeats stop with it. So `99@q` runs `@q` as far as it goes
 - After `q`, a key that names no register (`<leader>`, `]c`) does its own work
 
 ## Undo & Redo
 
 - `u` — Undo
-- `<C-r>` — Redo
+- `<C-r>` — Redo. The cursor goes where the change found it, or to the first line that changed
 
 A whole `:s` is one undo step.
 
@@ -64,6 +65,16 @@ A character that draws nothing, or reorders the text around it, shows its code i
 
 - Emoji stay whole: `👨‍👩‍👧`, `❤️`, `1️⃣`.
 - Accents and right-to-left letters show as usual. Only the characters that change the direction, or join letters, show their code.
+
+## Indentation (`syntax_indent = true`, the default)
+
+With a grammar that has `indents.scm` (see `:help treesitter`), a new line is indented by the code around it, as nvim-treesitter does it:
+
+- `o`, `O`, `<CR>` and `cc` start the line at the right level.
+- Typing `}`, `)` or `]` as the first character of a line moves it back. Each language adds its own: `else` in Lua and Python, `end` in Lua, `:` in Python.
+- A line left with only its indent is emptied when you leave Insert mode.
+
+Without such a grammar, or with `syntax_indent = false`, a new line copies the indent of the line it came from.
 
 ## Auto Pairs (`autopairs = true`, the default)
 

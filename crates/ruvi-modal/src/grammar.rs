@@ -308,17 +308,7 @@ pub(crate) fn resolve_literal_arg(
         return Vec::new();
     }
 
-    let arg_char = match key.code {
-        KeyCode::Char(ch) if !key.modifiers.ctrl && !key.modifiers.alt => Some(ch),
-        KeyCode::Enter
-            if lit == LiteralArg::ReplaceChar && !key.modifiers.ctrl && !key.modifiers.alt =>
-        {
-            Some('\n')
-        }
-        _ => None,
-    };
-
-    let Some(ch) = arg_char else {
+    let Some(ch) = lit.char_of(key) else {
         let was_visual = mode.is_visual();
         grammar.clear();
         *count = None;

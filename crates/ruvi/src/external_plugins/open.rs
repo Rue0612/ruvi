@@ -140,15 +140,7 @@ fn apply_cursor_position(
         return;
     };
     let rope = buf.rope();
-    if rope.len_chars() == 0 {
-        editor.set_cursor(CharIdx(0));
-        return;
-    }
-    let last_line = if rope.char(rope.len_chars() - 1) == '\n' {
-        rope.len_lines().saturating_sub(2)
-    } else {
-        rope.len_lines().saturating_sub(1)
-    };
+    let last_line = buf.len_lines() - 1;
     let target_line = if let Some(l) = line {
         l.min(last_line)
     } else {

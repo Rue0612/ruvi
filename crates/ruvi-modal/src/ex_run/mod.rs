@@ -5,6 +5,7 @@ mod global;
 mod lines;
 mod marked_rows;
 mod normal;
+mod programs;
 mod repeat_keys;
 
 use std::sync::Arc;
@@ -13,9 +14,17 @@ use std::time::{Duration, Instant};
 use regex::Regex;
 
 use super::*;
+use crate::ex::Typed;
+
+pub use self::programs::{PROGRAM_OUTPUT_COMMAND, ProgramEnd, ProgramOutput, ProgramRunner};
 
 /// How often a long command looks for a `<C-c>`.
 const INTERRUPT_CHECK: Duration = Duration::from_millis(20);
+
+/// Custom command id `:cd [folder]` produces (`"dir.change"` or `"dir.change <folder>"`).
+pub const CHANGE_DIR_COMMAND: &str = "dir.change";
+/// Custom command id `:pwd` produces.
+pub const PRINT_DIR_COMMAND: &str = "dir.print";
 
 /// How the frontend tells a long command that the user wants it to stop. The
 /// command runs on the thread that handles keys, so it has to ask.
@@ -49,9 +58,10 @@ pub(crate) struct ExRun {
     global: Option<GlobalRun>,
     normal_depth: usize,
     /// Commands left for the host to run ([`ModalEngine::take_queued_ex`]).
-    queued: Option<String>,
+    queued: Option<(String, Typed)>,
     /// The last `:s`, with the pattern it looked for.
     last_substitute: Option<SubstituteSpec>,
+    programs: programs::Programs,
 }
 
 impl ExRun {
@@ -104,14 +114,15 @@ impl ModalEngine {
         if self.asks_something() {
             return None;
         }
-        let rest = self.ex_run.queued.take()?;
+        let (rest, typed) = self.ex_run.queued.take()?;
         let command = match self.user_command(&rest) {
-            None => ExCommand::parse(&rest).ok(),
+            None => ExCommand::parse(&rest).ok().map(|c| c.typed(typed)),
             Some(_) => None,
         };
         Some(Action::RunEx(command.unwrap_or(ExCommand::Sequence {
             first: Box::new(ExCommand::NoOp),
             rest,
+            typed,
         })))
     }
 
@@ -142,20 +153,24 @@ impl ModalEngine {
         editor: &mut EditorState,
     ) -> Result<DispatchOutcome, ModalError> {
         self.drop_queued_ex();
-        self.as_one_change(editor, |engine, editor| engine.run_ex_text(text, editor))
+        let typed = Typed::new(self.host_follows());
+        self.as_one_change(editor, |engine, editor| {
+            engine.run_ex_text(text, typed, editor)
+        })
     }
 
     /// Runs `text` inside a command that is already one undo step.
     fn run_ex_text(
         &mut self,
         text: &str,
+        typed: Typed,
         editor: &mut EditorState,
     ) -> Result<DispatchOutcome, ModalError> {
         if let Some((id, args)) = self.user_command(text) {
             self.custom_args = Some(args);
             return Ok(DispatchOutcome::Custom(id));
         }
-        let command = ExCommand::parse(text)?;
+        let command = ExCommand::parse(text)?.typed(typed);
         self.execute_ex_command(command, editor)
     }
 
@@ -184,7 +199,7 @@ impl ModalEngine {
 
     /// Whether the host sees the outcome of each command: not inside `:g`,
     /// `:norm`, a macro or another shortcut.
-    const fn host_follows(&self) -> bool {
+    pub(crate) const fn host_follows(&self) -> bool {
         self.action_depth <= 1
             && self.ex_run.global.is_none()
             && self.ex_run.normal_depth == 0
@@ -198,10 +213,11 @@ impl ModalEngine {
         &mut self,
         first: ExCommand,
         rest: String,
+        typed: Typed,
         editor: &mut EditorState,
     ) -> Result<DispatchOutcome, ModalError> {
         self.as_one_change(editor, |engine, editor| {
-            engine.run_steps(first, rest, editor)
+            engine.run_steps(first, rest, typed, editor)
         })
     }
 
@@ -209,6 +225,7 @@ impl ModalEngine {
         &mut self,
         first: ExCommand,
         rest: String,
+        typed: Typed,
         editor: &mut EditorState,
     ) -> Result<DispatchOutcome, ModalError> {
         let (mut command, mut rest) = (first, rest);
@@ -219,7 +236,7 @@ impl ModalEngine {
                 Ok(outcome) => outcome,
                 Err(err) => {
                     // Overwriting a file that changed on disk goes on with the rest.
-                    self.retry_with_rest(&retried, &rest);
+                    self.retry_with_rest(&retried, &rest, typed);
                     return Err(err);
                 }
             };
@@ -228,19 +245,19 @@ impl ModalEngine {
             }
             let host_acts = outcome != DispatchOutcome::Continue || self.asks_something();
             if host_acts && self.host_follows() {
-                self.ex_run.queued = Some(rest);
+                self.ex_run.queued = Some((rest, typed));
                 return Ok(outcome);
             }
             if self.user_command(&rest).is_some() {
-                return self.run_ex_text(&rest, editor);
+                return self.run_ex_text(&rest, typed, editor);
             }
-            let next = ExCommand::parse(&rest)?;
+            let next = ExCommand::parse(&rest)?.typed(typed);
             if next.writes_active_file() && self.host_follows() {
-                self.ex_run.queued = Some(rest);
+                self.ex_run.queued = Some((rest, typed));
                 return Ok(outcome);
             }
             (command, rest) = match next {
-                ExCommand::Sequence { first, rest } => (*first, rest),
+                ExCommand::Sequence { first, rest, .. } => (*first, rest),
                 only => (only, String::new()),
             };
         }

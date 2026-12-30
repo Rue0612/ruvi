@@ -172,7 +172,7 @@ impl EditorState {
             return guides;
         }
         let rope = buf.rope();
-        let line_count = rope.len_lines();
+        let line_count = buf.len_lines();
         let rows = visible_buffer_rows(win, height);
         let last_visible = rows.end.saturating_sub(2).min(line_count.saturating_sub(1));
         let start = rows.start.saturating_sub(MARGIN);
@@ -245,7 +245,7 @@ impl EditorState {
             return out;
         }
         let rope = buf.rope();
-        let lines = rope.len_lines();
+        let lines = buf.len_lines();
         let ranges = visible_highlight_row_ranges(win, height);
         let Some(first_visible) = ranges.first().map(|r| r.start) else {
             return out;

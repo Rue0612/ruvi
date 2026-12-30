@@ -174,7 +174,7 @@ fn undofile_roundtrip_restores_history_extmarks_local_marks_and_version() {
     // Redo restores Commit 2 ("hello!? rust\n") and bumps BufferVersion.
     let v_before_redo = restored.version();
     let redo_out = restored.redo().unwrap().unwrap();
-    assert_eq!(redo_out.cursor, Some(CharIdx(12)));
+    assert_eq!(redo_out.cursor, Some(CharIdx(8)));
     assert_eq!(restored.rope().to_string(), "hello!? rust\n");
     assert_eq!(restored.version(), v_before_redo.next());
     assert!(restored.is_dirty());

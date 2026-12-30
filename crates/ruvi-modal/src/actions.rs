@@ -6,7 +6,6 @@ use crate::ex::SubstituteSpec;
 use crate::insert_keys::InsertKey;
 use crate::scopes::KeyPress;
 use crate::search::SearchDirection;
-use compact_str::CompactString;
 use ruvi_core::io::IoError;
 use ruvi_core::layout::{LayoutError, SplitAxis};
 use ruvi_core::registers::RegisterName;
@@ -35,10 +34,10 @@ pub enum ModalError {
     #[error("{0}")]
     Layout(#[from] LayoutError),
     /// Underlying transaction error while mutating a buffer.
-    #[error("transaction failed: {0}")]
+    #[error(transparent)]
     Tx(#[from] TxError),
     /// Underlying file I/O error (e.g. `:w` failure).
-    #[error("I/O error: {0}")]
+    #[error(transparent)]
     Io(#[from] IoError),
     /// Invalid register name (`E354`).
     #[error("E354: Invalid register name: '{0}'")]
@@ -64,6 +63,9 @@ pub enum ModalError {
     /// No fold under the cursor (`E490`).
     #[error("E490: No fold found")]
     NoFoldFound,
+    /// A program was refused, failed or was stopped.
+    #[error("{0}")]
+    Program(String),
     /// The user stopped a long command with `<C-c>`.
     #[error("Interrupted")]
     Interrupted,
@@ -123,12 +125,12 @@ impl Mode {
 
 /// Identifier for a host-handled custom command bound in [`crate::scopes::KeymapRegistry`].
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct CommandId(pub CompactString);
+pub struct CommandId(pub String);
 
 impl CommandId {
     /// Creates a new [`CommandId`].
     #[must_use]
-    pub fn new(id: impl Into<CompactString>) -> Self {
+    pub fn new(id: impl Into<String>) -> Self {
         Self(id.into())
     }
 
@@ -546,12 +548,18 @@ pub enum ExCommand {
     SetOption(SetOptionOp),
     /// A command on lines (`:d`, `:m`, `:g`, `:12`).
     Lines(Box<crate::ex::LineCommand>),
+    /// Runs a program (`:!`, `:%!sort`, `:r !date`).
+    Program(Box<crate::ex::ProgramCommand>),
+    /// Change or show the working directory (`:cd [folder]`, `:pwd`).
+    WorkingDir(crate::ex::DirCommand),
     /// Commands with `|` between them. The rest is parsed after the first ran.
     Sequence {
         /// The command that runs first.
         first: Box<ExCommand>,
         /// The text after the `|`.
         rest: String,
+        /// Whether they may run programs.
+        typed: crate::ex::Typed,
     },
 }
 

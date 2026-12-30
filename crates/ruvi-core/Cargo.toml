@@ -11,8 +11,6 @@ default = []
 treesitter = ["dep:tree-sitter", "dep:tree-sitter-loader", "dep:toml", "dep:semver", "dep:serde_json"]
 
 [dependencies]
-compact_str = { workspace = true }
-ec4rs = { workspace = true }
 lz4_flex = { workspace = true }
 notify = { workspace = true }
 postcard = { workspace = true }
@@ -40,6 +38,10 @@ proptest = { workspace = true }
 
 [lints]
 workspace = true
+
+[[example]]
+name = "pack_grammars"
+required-features = ["treesitter"]
 
 [[bench]]
 name = "display_map_edit"

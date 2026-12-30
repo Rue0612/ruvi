@@ -1,6 +1,7 @@
 //! Glue for the editing kit: `mini.ai` Visual selection, `mini.surround` and autopairs.
 
 use super::*;
+use ruvi_core::file_lines::text_end;
 
 impl ModalEngine {
     /// `mini.ai` in Visual mode: the selection is the reference region, so
@@ -189,7 +190,7 @@ impl ModalEngine {
         let cursor = editor.cursor();
         let rope = editor.active_buffer().rope();
         let start = cursor.0.saturating_sub(before);
-        let end = (cursor.0 + after).min(rope.len_chars());
+        let end = (cursor.0 + after).min(text_end(rope).0);
         let cs = ChangeSet::single(
             Edit::new(
                 ByteIdx(rope.char_to_byte(start)),
@@ -235,6 +236,8 @@ impl ModalEngine {
         self.insert_text(&format!("\n{middle}\n{indent}"), editor)?;
         set_cursor_row_char_col(editor, row + 1, middle_chars);
         self.pending_autoindent_row = (!middle.is_empty()).then_some(row + 1);
+        self.indent_new_line(row + 1, editor)?;
+        self.indent_by_syntax(row + 2, editor)?;
         if !self.replaying_dot {
             self.active_insert_text.push('\n');
         }

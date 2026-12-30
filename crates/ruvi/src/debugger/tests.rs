@@ -26,9 +26,9 @@ fn the_key_puts_a_breakpoint_and_takes_it_away() {
 #[test]
 fn a_text_without_a_file_takes_no_breakpoint() {
     let mut editor = EditorState::new();
-    for key in KEYS {
-        let (told, plugins) = run(key.action, &mut editor);
-        assert_eq!(told, NO_FILE, "{}", key.action);
+    for id in [TOGGLE_BREAKPOINT, EDIT_BREAKPOINT] {
+        let (told, plugins) = run(id, &mut editor);
+        assert_eq!(told, NO_FILE, "{id}");
         assert!(!plugins.has_focus());
     }
 }

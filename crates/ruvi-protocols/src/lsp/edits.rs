@@ -7,10 +7,9 @@
 
 use std::time::Duration;
 
-use lsp_types::request::Formatting;
 use lsp_types::{
-    DocumentFormattingParams, FormattingOptions, OneOf, TextDocumentIdentifier, TextEdit, Uri,
-    WorkDoneProgressParams,
+    DocumentFormattingParams, DocumentFormattingProvider, DocumentFormattingRequest,
+    FormattingOptions, TextDocumentIdentifier, TextEdit, Uri, WorkDoneProgressParams,
 };
 use ropey::Rope;
 use ruvi_core::tx::BufferVersion;
@@ -140,8 +139,8 @@ pub async fn format_document(
     timeout: Duration,
 ) -> Result<Vec<TextEdit>, FormatError> {
     let supported = match &client.capabilities().document_formatting_provider {
-        Some(OneOf::Left(enabled)) => *enabled,
-        Some(OneOf::Right(_)) => true,
+        Some(DocumentFormattingProvider::Bool(enabled)) => *enabled,
+        Some(DocumentFormattingProvider::DocumentFormattingOptions(_)) => true,
         None => false,
     };
     if !supported {
@@ -152,7 +151,7 @@ pub async fn format_document(
         options,
         work_done_progress_params: WorkDoneProgressParams::default(),
     };
-    let request = client.document_request::<Formatting>(uri, version, params);
+    let request = client.document_request::<DocumentFormattingRequest>(uri, version, params);
     match tokio::time::timeout(timeout, request).await {
         Err(_) => Err(FormatError::TimedOut),
         Ok(result) => Ok(result?.unwrap_or_default()),

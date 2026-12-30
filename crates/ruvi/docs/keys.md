@@ -29,6 +29,8 @@ Every default key by mode. `<leader>` is Space. Any key here can be changed or d
 - `]c` / `[c` — Next / previous Git change, or diff hunk in a diff (`:help git-signs`)
 - `<leader>gs` / `<leader>gr` / `<leader>gp` — Stage / reset / preview a Git change; the first two also in Visual mode (`:help git-signs`)
 - `<leader>gS` / `<leader>gR` / `<leader>gu` — Stage / reset every change of the file, undo the last stage
+- `<leader>gb` / `<leader>ub` — Who changed this line, in a float / at the end of the cursor's line (`:help git-signs`)
+- `<leader>gd` / `<leader>gD` — Diff against the index / the last commit
 - `<leader>db` / `<leader>dB` — Put or take away a breakpoint / say when it stops (`:help debug`)
 - `<Esc>` — Clear the search highlight
 - `/` / `?` / `n` / `N` / `*` / `#` — Search (`:help search`)
@@ -96,12 +98,12 @@ Completion keys: `:help cmdline-completion`.
 
 ## Long messages
 
-A message that doesn't fit wraps over the rows above:
+A message that doesn't fit on the last row is in a box over the rows above. An error is in the error color, with `▲`.
 
 - `<CR>` / `<Esc>` / `<C-c>` — Close
 - Any other key, `<leader>` too — Close and run the key
 
-One taller than the screen shows pages, with `-- More --`:
+One taller than the screen has pages:
 
 - `<Space>` / `f` / `<PageDown>` / `<C-f>` — Next page
 - `b` / `<PageUp>` / `<C-b>` — Previous page
@@ -110,11 +112,15 @@ One taller than the screen shows pages, with `-- More --`:
 - `g` / `G` — First / last page
 - `q` / `<Esc>` / `<C-c>` — Close; `:` — close and open the command line
 
-Theme key: `more_msg_fg`.
+Theme keys: `plugin_error_fg` for errors; the box has the colors of every dialog (`:help theme`).
 
 ## Lists
 
+A quickfix or location list is a panel under the code (`:help window-placement`).
+
+- `j` / `k` — Move down and up the entries
 - `<CR>` — Go to the entry under the cursor
+- `<Esc>` — Close the list
 
 ## Key hints
 
@@ -143,7 +149,7 @@ When the review comes with a map, opening it shows the map, and you can answer f
 
 ## Chat tab (`harness-chat`)
 
-A plugin's chat has its own tab, drawn by Ruvi. Your messages, reviews, questions and permission asks are panels; the agent's text is plain; tools and turn ends start with a mark. The chat follows new blocks until you move. Sending a message goes back to the end, so the chat follows the answer. Keys are in `[keymaps.chat]`. The mouse wheel scrolls, a click selects a message (on a review it also opens it), and a click in the text box writes there.
+A plugin's chat has its own tab, drawn by Ruvi. Your messages, reviews, questions and permission asks are panels; the agent's text, tools and turn ends start with a mark. Work that goes on apart from the chat, such as another agent, is one line with its state at the right: `●` goes on (in the warning color while it waits for you), `✓` ended, `✗` failed, `■` was stopped. It hangs from the answer that started it, or stands alone. The chat follows new blocks until you move. Sending a message goes back to the end, so the chat follows the answer. Keys are in `[keymaps.chat]`. The mouse wheel scrolls, a click selects a message (on a review or a task it also opens it), and a click in the text box writes there.
 
 There are three modes, named in the statusline: **Normal** moves over messages, **Insert** writes in the text box, and **Visual** has messages marked, which your next message replies to.
 
@@ -152,7 +158,7 @@ There are three modes, named in the statusline: **Normal** moves over messages, 
 | `i`, `a`, `I`, `A` | Write a message (Insert); `<Esc>` leaves the box |
 | `v`, `V`, `<C-v>` | Mark or unmark the message (Visual) |
 | `<Esc>` | Unmark all and clear the search highlight |
-| `<CR>` | Open the message: its review, file or question |
+| `<CR>` | Open the message: its review, file, question or task |
 | `j`, `<Down>` | Next message (`chat_move`, `:help options`) |
 | `k`, `<Up>` | Previous message |
 | `gg` | First message |
@@ -194,6 +200,7 @@ A plugin's walkthrough has its own tab: a tree drawn left to right, with a box p
 - `y` / `n` — Accept / reject the changes on screen (`:help map-review`)
 - `-` — Back from a group to the whole map
 - `q` — Back to the review
+- A letter or digit in the bar at the bottom — What the plugin can do with the whole map. The keys above come first; a right click on the map shows them all
 - `<Tab>` / `<S-Tab>` — Next / previous filter
 - `m` — Same as `<leader>htm`
 - `o` — Same as `<leader>hto`
@@ -208,7 +215,7 @@ Some plugins send a map with a project in the middle and its cards around it, su
 
 - `<CR>` — Open the card. A project, a team or a goal can open its own map. The first line then shows the way to it, and a card there can open a map you came through
 - `a` — Everything the card can do, each line with its key. `j` `k` `<CR>` or a click pick one, `<Esc>` closes
-- An action that asks for text opens a box beside the card: `<CR>` sends it, `<Esc>` cancels, and it edits like the text box of a chat
+- An action that asks for text opens a box beside the card, with its keys on its last line: `<CR>` sends it, `<Esc>` cancels, and it edits like the text box of a chat
 - `-`, `gg`, or moving past the edge — Back to all projects
 - `-` on the outer map — Close a map that was opened from another one (the last line then shows `- out`)
 - `zo` / `zi` — See the map from afar, with narrower cards that say less, or close again. Only on a map that plugins divide into inner maps

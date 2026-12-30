@@ -14,8 +14,8 @@ use ruvi_tui::ui::{CellGrid, CellModifiers, CursorShape, UiTheme};
 
 use super::super::docked_keys::{InputKey, input_key};
 use super::super::view_style::style_color;
-use super::super::views_draw::{fill_row, text_width};
-use super::{Outgoing, PluginViews, TEXT_PADDING};
+use super::super::views_draw::fill_row;
+use super::{Outgoing, PluginViews};
 use crate::features::file_tree::write_sanitized_graphemes;
 
 /// Rows a field takes: its label and its box.
@@ -28,6 +28,8 @@ const MAX_LABEL_CHARS: usize = 80;
 const START_CHARS: usize = 10;
 /// It shows at most one character in this many, so a short text stays hidden.
 const START_PART: usize = 3;
+/// Blank columns on each side of the text in a field's box.
+const PADDING: usize = 1;
 /// The keys of a field, as the view's legend names them.
 const SEND: (&str, &str) = ("Enter", "send");
 const MOVE: (&str, &str) = ("Tab", "move");
@@ -54,11 +56,6 @@ pub(in crate::external_plugins) fn lines_above(view: &View) -> Option<usize> {
 /// Whether line `idx` of `view` is one to choose from.
 pub(in crate::external_plugins) fn is_choice(view: &View, idx: usize) -> bool {
     view.list && lines_above(view).is_none_or(|above| idx >= above)
-}
-
-/// Columns line `idx` has before it wraps.
-pub(in crate::external_plugins) fn line_width(view: &View, idx: usize, inner_cols: usize) -> usize {
-    text_width(inner_cols, is_choice(view, idx))
 }
 
 /// The first line of `view` that the cursor may be on; `None` when a view
@@ -152,37 +149,38 @@ impl Field {
         })
     }
 
-    /// Draws the field's row `row` of [`FIELD_ROWS`] at `(screen_row,
-    /// base_col)`, and puts the cursor in it when it has the keyboard.
+    /// Draws the field's row `row` of [`FIELD_ROWS`] at `(screen_row, col)`,
+    /// `cols` columns wide, and puts the cursor in it when it has the
+    /// keyboard.
     pub(in crate::external_plugins) fn draw_row(
         &self,
         field: &ViewField,
         row: usize,
-        (screen_row, base_col): (u16, u16),
-        inner_cols: usize,
+        (screen_row, col): (u16, u16),
+        cols: usize,
         grid: &mut CellGrid,
         theme: &UiTheme,
     ) {
-        let limit = inner_cols.saturating_sub(TEXT_PADDING);
-        let (text, style, bg) = if row == 0 {
-            (field.label.clone(), Style::Muted, theme.float_bg)
+        let (text, style, bg, pad) = if row == 0 {
+            (field.label.clone(), Style::Muted, theme.block_bg(), 0)
         } else {
-            let cols = limit.saturating_sub(TEXT_PADDING);
-            let (text, cursor) = self.shown(field.mask, cols);
+            let room = cols.saturating_sub(2 * PADDING);
+            let (text, cursor) = self.shown(field.mask, room);
             if self.has_keys() {
-                let col = u16::try_from(TEXT_PADDING + cursor).unwrap_or(u16::MAX);
-                let at = (screen_row, base_col.saturating_add(col));
+                let cursor = u16::try_from(PADDING + cursor).unwrap_or(u16::MAX);
+                let at = (screen_row, col.saturating_add(cursor));
                 grid.set_cursor(Some(at), CursorShape::Bar);
             }
-            (text, Style::Normal, theme.cursorline_bg)
+            // A darker panel than the window around it.
+            (text, Style::Normal, theme.float_bg, PADDING)
         };
-        fill_row(grid, screen_row, base_col, inner_cols, bg, theme);
+        fill_row(grid, screen_row, col, cols, bg, theme);
         write_sanitized_graphemes(
             grid,
             screen_row,
-            base_col,
-            TEXT_PADDING,
-            limit,
+            col,
+            pad,
+            cols.saturating_sub(pad),
             &text,
             style_color(style, theme),
             bg,

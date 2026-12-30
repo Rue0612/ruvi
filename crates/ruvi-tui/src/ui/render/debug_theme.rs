@@ -11,19 +11,34 @@ pub struct DebugTheme {
     pub breakpoint: Color,
     /// A breakpoint with a condition (`debug_condition_fg`).
     pub condition: Color,
-    /// A breakpoint that prints a message (`debug_log_fg`).
+    /// A breakpoint that prints a message, what it prints, and the names of
+    /// the debugger's own things (`debug_log_fg`).
     pub log: Color,
+    /// The line where the program stopped: its sign, its number and the text
+    /// that tells it (`debug_stopped_fg`).
+    pub stopped_fg: Color,
+    /// The background of that line (`debug_stopped_bg`).
+    pub stopped_bg: Color,
+    /// The value of a variable (`debug_value_fg`).
+    pub value: Color,
+    /// The value of a variable that changed since the last stop
+    /// (`debug_changed_fg`).
+    pub changed: Color,
 }
 
 impl DebugTheme {
     /// The debugger's colors of the built-in Catppuccin Mocha theme: Red,
-    /// Peach and Teal.
+    /// Peach, Teal, Yellow and Green.
     #[must_use]
     pub const fn catppuccin_mocha() -> Self {
         Self {
             breakpoint: Color::Rgb(243, 139, 168),
             condition: Color::Rgb(250, 179, 135),
             log: Color::Rgb(148, 226, 213),
+            stopped_fg: Color::Rgb(249, 226, 175),
+            stopped_bg: Color::Rgb(58, 56, 46),
+            value: Color::Rgb(166, 227, 161),
+            changed: Color::Rgb(250, 179, 135),
         }
     }
 
@@ -34,6 +49,10 @@ impl DebugTheme {
             breakpoint: Color::Rgb(255, 85, 85),
             condition: Color::Rgb(255, 184, 108),
             log: Color::Rgb(139, 233, 253),
+            stopped_fg: Color::Rgb(255, 255, 85),
+            stopped_bg: Color::Rgb(64, 64, 0),
+            value: Color::Rgb(80, 250, 123),
+            changed: Color::Rgb(255, 184, 108),
         }
     }
 

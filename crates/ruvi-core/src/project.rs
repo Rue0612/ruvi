@@ -4,13 +4,13 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use ec4rs::PropertiesSource as _;
-use ec4rs::property as ec_prop;
 use thiserror::Error;
 
 use crate::buffer::{Buffer, LineEnding};
 use crate::editor::WindowOptions;
+use crate::editorconfig::{Settings, is_root};
 use crate::editorconfig_glob::Target;
+pub use crate::path_util::shown_from_cwd;
 use crate::path_util::{lexical_normalize, resolve_against_cwd};
 use crate::sandbox::read_small;
 
@@ -20,7 +20,6 @@ const MAX_EDITORCONFIG_BYTES: u64 = 256 * 1024;
 /// The most characters of these files times those of the path: the most of the
 /// files for a path of 256.
 const MAX_EDITORCONFIG_WORK: usize = 64 * 1024 * 1024;
-const BOM: char = '\u{feff}';
 /// The most a `.git` file may have. It holds one path.
 const MAX_GIT_FILE_BYTES: u64 = 8 * 1024;
 
@@ -30,9 +29,14 @@ pub enum ProjectError {
     /// Underlying I/O error.
     #[error("I/O error: {0}")]
     Io(#[from] io::Error),
-    /// `.editorconfig` parsing or traversal error.
-    #[error("editorconfig error: {0}")]
-    EditorConfig(#[from] ec4rs::Error),
+    /// A section of an `.editorconfig` has a line that is nothing.
+    #[error("editorconfig error: {}:{line}: invalid line", path.display())]
+    EditorConfig {
+        /// The `.editorconfig`.
+        path: PathBuf,
+        /// The number of the line, from 1.
+        line: usize,
+    },
 }
 
 /// Indentation character preference resolved from `.editorconfig`.
@@ -186,54 +190,11 @@ pub fn find_git_dir(root: &Path) -> Option<PathBuf> {
     None
 }
 
-/// The pattern of a section when `line` starts one, as `ec4rs` reads it.
-fn section_pattern(line: &str) -> Option<&str> {
-    const COMMENT: [char; 2] = [';', '#'];
-    let line = line.trim_start();
-    let end = line.rfind(']')?;
-    let line = match line.rfind(COMMENT) {
-        Some(comment) if comment > end => &line[..comment],
-        _ => line,
-    };
-    let pattern = line.trim_end().strip_prefix('[')?.strip_suffix(']')?;
-    (!pattern.is_empty()).then_some(pattern)
-}
-
-/// Adds what the `.editorconfig` with `text` says about `target`. `ec4rs`
-/// reads the settings, but not the patterns: some keep it busy for ever.
-fn apply_sections(
-    text: &str,
-    target: &Target,
-    props: &mut ec4rs::Properties,
-) -> Result<(), (usize, ec4rs::ParseError)> {
-    let mut applies = Vec::new();
-    // `ec4rs` takes a second BOM away, but only in the first line.
-    let mut settings = String::from("\n");
-    let text = text.strip_prefix(BOM).unwrap_or(text);
-    for line in text.split_inclusive('\n') {
-        if let Some(pattern) = section_pattern(line) {
-            applies.push(target.matches(pattern));
-            settings.push_str("[*]\n");
-        } else {
-            settings.push_str(line);
-        }
-    }
-    let mut parser = ec4rs::ConfigParser::new(settings.as_bytes()).map_err(|err| (0, err))?;
-    for applies in applies {
-        let section = parser.read_section();
-        let section = section.map_err(|err| (parser.line_no() - 1, err))?;
-        if applies {
-            // It can't fail.
-            let _ = section.apply_to(&mut *props, "any");
-        }
-    }
-    Ok(())
-}
-
-/// What the `.editorconfig` files around `file`, a full path, say about it.
-/// One that can't be read or isn't one counts as none. When they are too long
-/// together, the nearest count.
-fn editorconfig_properties(file: &Path) -> Result<ec4rs::Properties, ec4rs::Error> {
+/// The `.editorconfig` files around `file`, a full path, each with its path
+/// and the file's from its folder, the nearest first. One that can't be read or
+/// isn't one counts as none. When they are too long together, the nearest
+/// count.
+fn editorconfigs_around(file: &Path) -> Vec<(Target, PathBuf, String)> {
     let mut found = Vec::new();
     let mut bytes = MAX_EDITORCONFIG_BYTES;
     let mut work = MAX_EDITORCONFIG_WORK;
@@ -248,30 +209,23 @@ fn editorconfig_properties(file: &Path) -> Result<ec4rs::Properties, ec4rs::Erro
         let Ok(text) = String::from_utf8(text) else {
             continue;
         };
-        let Ok(parser) = ec4rs::ConfigParser::new(io::Cursor::new(&text)) else {
+        let Some(root) = is_root(&text) else {
             continue;
         };
-        let is_root = parser.is_root;
         let target = Target::new(file.strip_prefix(dir).unwrap_or(file));
         let Some(left) = work.checked_sub(text.len().saturating_mul(target.len())) else {
             break;
         };
         work = left;
         found.push((target, path, text));
-        if is_root {
+        if root {
             break;
         }
     }
-    let mut props = ec4rs::Properties::new();
-    // The nearest one counts last.
-    for (target, path, text) in found.into_iter().rev() {
-        apply_sections(&text, &target, &mut props)
-            .map_err(|(line, err)| ec4rs::Error::InFile(path, line, err))?;
-    }
-    Ok(props)
+    found
 }
 
-/// Resolves `.editorconfig` properties applicable to `file_path` via `ec4rs`.
+/// Resolves `.editorconfig` properties applicable to `file_path`.
 pub fn resolve_editorconfig(file_path: &Path) -> Result<EditorConfigOptions, ProjectError> {
     let abs_path = if file_path.is_relative() {
         lexical_normalize(&std::env::current_dir()?.join(file_path))
@@ -279,89 +233,65 @@ pub fn resolve_editorconfig(file_path: &Path) -> Result<EditorConfigOptions, Pro
         lexical_normalize(file_path)
     };
 
-    let props = editorconfig_properties(&abs_path)?;
+    let found = editorconfigs_around(&abs_path);
+    let mut settings = Settings::default();
+    // The nearest one counts last.
+    for (target, path, text) in found.iter().rev() {
+        settings
+            .add(text, target)
+            .map_err(|line| ProjectError::EditorConfig {
+                path: path.clone(),
+                line,
+            })?;
+    }
+    Ok(options(&settings))
+}
 
-    let indent_style = props
-        .get_raw::<ec_prop::IndentStyle>()
-        .filter_unset()
-        .parse::<ec_prop::IndentStyle>()
-        .ok()
-        .map(|style| match style {
-            ec_prop::IndentStyle::Spaces => IndentStyle::Spaces,
-            ec_prop::IndentStyle::Tabs => IndentStyle::Tabs,
-        });
+/// What `settings` mean. A value that Ruvi doesn't know, such as `unset`,
+/// counts as none.
+fn options(settings: &Settings) -> EditorConfigOptions {
+    let lower = |value: Option<&str>| value.map(str::to_lowercase);
+    let width = |value: &str| value.parse().ok().and_then(clamp_width);
+    let flag = |value: Option<&str>| lower(value).and_then(|v| v.parse().ok());
 
-    let explicit_tab_width = props
-        .get_raw::<ec_prop::TabWidth>()
-        .filter_unset()
-        .parse::<ec_prop::TabWidth>()
-        .ok()
-        .and_then(|tw| match tw {
-            ec_prop::TabWidth::Value(n) => clamp_width(n),
-        });
-
-    let parsed_indent_size = props
-        .get_raw::<ec_prop::IndentSize>()
-        .filter_unset()
-        .parse::<ec_prop::IndentSize>()
-        .ok();
-
-    let (indent_size, tab_width) = match parsed_indent_size {
-        Some(ec_prop::IndentSize::Value(n)) => {
-            let sz = clamp_width(n);
-            (sz, explicit_tab_width.or(sz))
+    let indent_style = match lower(settings.indent_style).as_deref() {
+        Some("space") => Some(IndentStyle::Spaces),
+        Some("tab") => Some(IndentStyle::Tabs),
+        _ => None,
+    };
+    let explicit_tab_width = lower(settings.tab_width).as_deref().and_then(width);
+    let (indent_size, tab_width) = match lower(settings.indent_size).as_deref() {
+        Some("tab") => (explicit_tab_width, explicit_tab_width),
+        // A size of 0 is a size, of no width.
+        Some(size) if size.parse::<usize>().is_ok() => {
+            let size = width(size);
+            (size, explicit_tab_width.or(size))
         }
-        Some(ec_prop::IndentSize::UseTabWidth) => (explicit_tab_width, explicit_tab_width),
-        None => (explicit_tab_width, explicit_tab_width),
+        _ => (explicit_tab_width, explicit_tab_width),
+    };
+    let end_of_line = match lower(settings.end_of_line).as_deref() {
+        Some("lf") => Some(LineEnding::Lf),
+        Some("crlf") => Some(LineEnding::CrLf),
+        _ => None,
+    };
+    let charset = match lower(settings.charset).as_deref() {
+        Some("utf-8") => Some(EditorCharset::Utf8),
+        Some("utf-8-bom") => Some(EditorCharset::Utf8Bom),
+        Some("latin1") => Some(EditorCharset::Latin1),
+        Some("utf-16be") => Some(EditorCharset::Utf16Be),
+        Some("utf-16le") => Some(EditorCharset::Utf16Le),
+        _ => None,
     };
 
-    let end_of_line = props
-        .get_raw::<ec_prop::EndOfLine>()
-        .filter_unset()
-        .parse::<ec_prop::EndOfLine>()
-        .ok()
-        .and_then(|eol| match eol {
-            ec_prop::EndOfLine::Lf => Some(LineEnding::Lf),
-            ec_prop::EndOfLine::CrLf => Some(LineEnding::CrLf),
-            ec_prop::EndOfLine::Cr => None,
-        });
-
-    let charset = props
-        .get_raw::<ec_prop::Charset>()
-        .filter_unset()
-        .parse::<ec_prop::Charset>()
-        .ok()
-        .map(|cs| match cs {
-            ec_prop::Charset::Utf8 => EditorCharset::Utf8,
-            ec_prop::Charset::Utf8Bom => EditorCharset::Utf8Bom,
-            ec_prop::Charset::Latin1 => EditorCharset::Latin1,
-            ec_prop::Charset::Utf16Be => EditorCharset::Utf16Be,
-            ec_prop::Charset::Utf16Le => EditorCharset::Utf16Le,
-        });
-
-    let trim_trailing_whitespace = props
-        .get_raw::<ec_prop::TrimTrailingWs>()
-        .filter_unset()
-        .parse::<ec_prop::TrimTrailingWs>()
-        .ok()
-        .map(|ec_prop::TrimTrailingWs::Value(v)| v);
-
-    let insert_final_newline = props
-        .get_raw::<ec_prop::FinalNewline>()
-        .filter_unset()
-        .parse::<ec_prop::FinalNewline>()
-        .ok()
-        .map(|ec_prop::FinalNewline::Value(v)| v);
-
-    Ok(EditorConfigOptions {
+    EditorConfigOptions {
         indent_style,
         indent_size,
         tab_width,
         end_of_line,
         charset,
-        trim_trailing_whitespace,
-        insert_final_newline,
-    })
+        trim_trailing_whitespace: flag(settings.trim_trailing_whitespace),
+        insert_final_newline: flag(settings.insert_final_newline),
+    }
 }
 
 /// Applies resolved [`EditorConfigOptions`] to `win_opts` and `buf`.

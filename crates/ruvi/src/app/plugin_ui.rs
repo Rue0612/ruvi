@@ -11,6 +11,7 @@ use ruvi_tui::ui::{
 use super::dialog::DialogOwner;
 use crate::external_plugins::{Externals, PluginUi, dock_area, docked_status};
 use crate::features::picker::Picker;
+use crate::lsp::rename_box::RenameBox;
 use crate::plugin::PluginHost;
 use crate::*;
 
@@ -24,7 +25,9 @@ pub(crate) fn animation_wait(
     let glide = services.externals.as_ref().and_then(Externals::glide_wait);
     let picker = services.plugins.get::<Picker>();
     let preview = picker.and_then(|picker| picker.preview_wait(now));
-    [editor.animation_wait(now), glide, preview]
+    let tree = services.plugins.get::<FileTree>();
+    let tree = tree.and_then(|tree| tree.preview_wait(now));
+    [editor.animation_wait(now), glide, preview, tree]
         .into_iter()
         .flatten()
         .min()
@@ -88,6 +91,10 @@ pub(crate) fn tab_key(
         || ui.menu_key(kp, editor)
         || ui.typing_key(kp, editor)
         || (normal && ui.card_key(kp, editor, modal.registry()))
+        // After `f` or `"`, the next key is the one they wait for.
+        || (normal
+            && !modal.waits_for_key()
+            && ui.whole_map_key(kp, editor, modal.registry()))
 }
 
 /// Whether the editor takes a paste: not when the docked input or the map's
@@ -291,6 +298,9 @@ pub(crate) fn draw_layers(
         }
     }
     if plugins.has_focus() {
+        if let Some(rename) = plugins.get::<RenameBox>() {
+            rename.open_at(grid.cursor_pos());
+        }
         // The text box below no longer has the keyboard.
         grid.set_cursor(None, CursorShape::Block);
     }

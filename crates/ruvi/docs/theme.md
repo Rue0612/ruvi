@@ -51,11 +51,12 @@ rust = "#fab387"
 - `progress_running_fg` — Running job in the progress window
 - `progress_done_fg` — Finished job in the progress window
 - `dialog_key_fg` — Shortcut letters and keys in a dialog or menu
-- `more_msg_fg` — Prompts under a long message or question
+- `more_msg_fg` — Which lines of a long question or window are shown
 - `dialog_selected_bg` — Selected answer in a dialog
 - `mark_sign_fg` — Marks in the sign column
 - `git_add_fg`, `git_change_fg`, `git_delete_fg` — Git signs (`:help git-signs`)
 - `debug_breakpoint_fg`, `debug_condition_fg`, `debug_log_fg` — Breakpoints: plain, with a condition, that print (`:help debug`)
+- `debug_stopped_fg`, `debug_stopped_bg`, `debug_value_fg`, `debug_changed_fg` — The line where a debugged program stopped, the values of its variables, and those that changed since the last stop
 - `diagnostic_error_fg` — Error sign, underline and message, and codes of invisible characters (`:help invisible`)
 - `diagnostic_warn_fg` — Warning sign, underline and message
 - `diagnostic_info_fg` — Info sign and message

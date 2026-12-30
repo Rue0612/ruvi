@@ -3,7 +3,6 @@
 use std::collections::{BTreeMap, VecDeque, vec_deque};
 use std::path::{Path, PathBuf};
 
-use compact_str::CompactString;
 use ropey::{Rope, RopeSlice};
 
 use crate::breakpoints::Breakpoints;
@@ -13,6 +12,7 @@ use crate::coords::{
 use crate::disk_stamp::DiskStamp;
 use crate::display_map::InlaySpan;
 use crate::extmarks::{ExtmarkSnapshot, ExtmarkStore};
+use crate::file_lines::{line_count, text_end};
 use crate::inlay::Inlays;
 use crate::io::{IoError, identity_from_metadata};
 use crate::layout::ChangeList;
@@ -22,6 +22,7 @@ use crate::tx::{
     apply_changeset_unchecked,
 };
 use crate::undo_block::UndoBlock;
+use crate::undo_cursor::cursor_after;
 
 /// Line ending style detected on load and preserved on save.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -102,7 +103,8 @@ pub struct BufferOptions {
     pub tab_width: Option<u8>,
     /// Strip trailing whitespace before saving (`false`).
     pub trim_trailing_whitespace: bool,
-    /// Ensure a final newline on save (`false`).
+    /// End the last line with a line break on save (`false` here; `fixendofline`
+    /// in config.toml sets it for each new buffer).
     pub insert_final_newline: bool,
 }
 
@@ -172,7 +174,7 @@ pub struct Buffer {
     binary_guard: bool,
     file_identity: Option<FileIdentity>,
     disk_stamp: DiskStamp,
-    filetype: Option<CompactString>,
+    filetype: Option<String>,
     options: BufferOptions,
     undo_stack: Vec<UndoEntry>,
     redo_stack: Vec<UndoEntry>,
@@ -510,10 +512,11 @@ impl Buffer {
         self.path.as_ref()
     }
 
-    /// Sets the bound file path.
+    /// Sets the bound file path. It is kept whole, so that it names the same
+    /// file after `:cd`.
     pub fn set_path(&mut self, path: Option<PathBuf>) {
         let led = path.as_deref().map(real_path_and_link);
-        self.path = path;
+        self.path = path.map(|path| std::path::absolute(&path).unwrap_or(path));
         self.real_path = None;
         self.named_by_link = false;
         if let Some((real, link)) = led {
@@ -700,7 +703,7 @@ impl Buffer {
     }
 
     /// Sets the buffer's filetype.
-    pub fn set_filetype(&mut self, filetype: Option<CompactString>) {
+    pub fn set_filetype(&mut self, filetype: Option<String>) {
         self.filetype = filetype;
     }
 
@@ -758,7 +761,7 @@ impl Buffer {
         self.version = self.version.next();
         self.change_history.reset(self.version);
         self.inlays.replace(Vec::new());
-        self.breakpoints.clamp(self.rope.len_lines());
+        self.breakpoints.clamp(self.len_lines());
     }
 
     /// The inlay hints at the current text.
@@ -879,16 +882,22 @@ impl Buffer {
         self.rope.len_chars()
     }
 
-    /// Returns the total number of lines in the buffer.
+    /// How many lines the file has: see [`crate::file_lines`].
     #[must_use]
     pub fn len_lines(&self) -> usize {
-        self.rope.len_lines()
+        line_count(&self.rope)
+    }
+
+    /// The end of the last line: see [`crate::file_lines::text_end`].
+    #[must_use]
+    pub fn text_end(&self) -> CharIdx {
+        text_end(&self.rope)
     }
 
     /// Returns a slice for `row`, or `None` if `row` is out of bounds.
     #[must_use]
     pub fn line(&self, row: BufferRow) -> Option<RopeSlice<'_>> {
-        if row.0 < self.rope.len_lines() {
+        if row.0 < self.len_lines() {
             Some(self.rope.line(row.0))
         } else {
             None
@@ -1051,7 +1060,7 @@ impl Buffer {
 
         if can_coalesce && let Some(top) = self.undo_stack.last_mut() {
             top.inverses.push(inverse);
-            top.cursor_after = tx.cursor_after;
+            top.cursor_after = tx.cursor_after.or(top.cursor_after);
             top.state_after = state_after;
         } else {
             self.undo_stack.push(UndoEntry {
@@ -1155,6 +1164,7 @@ impl Buffer {
 
         let extmarks_before_redo = self.extmarks.capture_snapshot();
         let marks_before_redo = self.local_marks.clone();
+        let before = self.rope.clone();
         let mut all_edits = Vec::new();
         let mut undo_inverses = Vec::with_capacity(entry.inverses.len());
         let mut steps = Vec::with_capacity(entry.inverses.len());
@@ -1173,6 +1183,9 @@ impl Buffer {
         self.extmarks.restore(&entry.extmarks_before);
         self.restore_local_marks(&entry.marks_before);
         self.version = self.version.next();
+        let cursor = entry
+            .cursor_after
+            .map(|found| cursor_after(found, &before, &steps, &self.rope));
         self.record_steps(steps);
         self.current_state_id = entry.state_before;
 
@@ -1194,7 +1207,7 @@ impl Buffer {
         }
         Ok(Some(UndoOutcome {
             input_edits: all_edits,
-            cursor: entry.cursor_before,
+            cursor,
         }))
     }
 

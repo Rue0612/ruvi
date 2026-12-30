@@ -632,7 +632,8 @@ fn autoindent_cleanup_graphemes_and_ex_xit_regressions() {
     let mut eng = ModalEngine::new();
     let mut ed = editor_with("  abc");
     press_seq(&mut eng, &mut ed, "o<Esc>");
-    assert_eq!(ed.active_buffer().rope().to_string(), "  abc\n");
+    // A last empty line needs a break of its own.
+    assert_eq!(ed.active_buffer().rope().to_string(), "  abc\n\n");
     assert_eq!(ed.cursor_row_byte_col(), (BufferRow(1), 0));
     ed.undo_active().unwrap();
     assert_eq!(ed.active_buffer().rope().to_string(), "  abc");

@@ -90,7 +90,7 @@ impl ModalEngine {
                 self.handle_normal_key(key, ctx)
             }
             Mode::Insert | Mode::Select => self.insert_mode_key(key, ctx),
-            Mode::Command => self.handle_simple_mode_key(key, ctx, builtin_command_single_key),
+            Mode::Command => self.command_mode_key(key, ctx),
         };
         if self.typing.normal_once.is_some() && !self.replaying_dot && !self.feeding_keys {
             actions.push(Action::InsertKey(InsertKey::Resume));
@@ -304,6 +304,15 @@ impl ModalEngine {
         }
     }
 
+    /// A key in the command line: what a `<C-v>` before it waits for, or a key
+    /// of its own.
+    pub(crate) fn command_mode_key(&mut self, key: KeyPress, ctx: &ScopeContext) -> Vec<Action> {
+        match self.typing.prefix.take() {
+            Some(prefix) => self.complete_insert_prefix(prefix, key, ctx),
+            None => self.handle_simple_mode_key(key, ctx, builtin_command_single_key),
+        }
+    }
+
     fn handle_simple_mode_key(
         &mut self,
         key: KeyPress,
@@ -440,6 +449,9 @@ pub(crate) fn builtin_command_single_key(key: KeyPress) -> Option<Action> {
         }
         KeyCode::Char('e') if key.modifiers == KeyModifiers::CTRL => {
             Some(Action::CommandCompleteDismiss)
+        }
+        KeyCode::Char('v' | 'q') if key.modifiers == KeyModifiers::CTRL => {
+            Some(Action::InsertKey(InsertKey::Prefix(InsertPrefix::Literal)))
         }
         KeyCode::Char(ch) if !key.modifiers.ctrl && !key.modifiers.alt && !ch.is_control() => {
             Some(Action::CommandInput(ch))

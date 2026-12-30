@@ -86,7 +86,7 @@ fn no_pattern_of_an_editorconfig_takes_long() {
     let nested = format!("[{}b{}]", "{a,".repeat(deep), "}".repeat(deep));
     for sections in [
         nested.clone(),
-        // `ec4rs` takes this space for one, and Rust's ASCII functions don't.
+        // Unicode takes this for a space, and Rust's ASCII functions don't.
         format!("\u{a0}{nested}"),
         format!("[b{}.rs]", "{a,aa}".repeat(40)),
         format!("[b{}]", "**?".repeat(50_000)),
