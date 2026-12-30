@@ -67,6 +67,7 @@ pub mod trash;
 pub mod treesitter;
 pub mod tx;
 mod undo_block;
+mod undo_cursor;
 pub mod visible_text;
 pub mod watcher;
 pub mod window_mru;

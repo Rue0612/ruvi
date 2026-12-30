@@ -5,6 +5,8 @@ use ruvi_core::file_lines::line_count;
 
 /// Filetype of the `:messages` view; reopening `:messages` reuses its window.
 pub(crate) const MESSAGES_FILETYPE: &str = "messages";
+/// Name of the `:messages` view, where a file has its own.
+const MESSAGES_NAME: &str = "Messages";
 /// Filetype of the `:lspinfo` view; reopening `:lspinfo` reuses its window.
 pub(crate) const LSP_INFO_FILETYPE: &str = "lspinfo";
 /// Filetype of the `:plugins` view; reopening `:plugins` reuses its window.
@@ -125,7 +127,7 @@ pub(crate) fn open_messages(editor: &mut EditorState, modal: &ModalEngine, grid:
         return;
     }
     let text = messages_text(modal);
-    open(&text, MESSAGES_FILETYPE, editor);
+    open_view(MESSAGES_NAME, &text, MESSAGES_FILETYPE, editor, grid);
     let rope = editor.active_buffer().rope();
     let newest = rope.line_to_char(line_count(rope).saturating_sub(1));
     editor.set_cursor(CharIdx(newest));
@@ -161,6 +163,7 @@ mod tests {
         assert_eq!(buf.rope().to_string(), "first\nsecond");
         assert_eq!(buf.filetype(), Some(MESSAGES_FILETYPE));
         assert!(buf.readonly());
+        assert_eq!(editor.tab_snapshots()[0].label, "Messages");
         assert_eq!(editor.cursor(), CharIdx("first\n".len()));
 
         open_messages(&mut editor, &modal, &grid);
