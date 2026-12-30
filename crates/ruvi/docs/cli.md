@@ -19,7 +19,7 @@ The options below run and exit, without opening the editor. More in `:help packa
 - `--rollback-grammar <LANG>...` — Back to the previous version
 - `--list-grammars` — List grammars
 
-They are installed in `~/.local/share/ruvi/grammars` already compiled where `:help packages` says so. The others need `git` and a C compiler. Add or replace catalog entries in `~/.config/ruvi/grammars.toml`.
+They are compiled on your machine, which needs `git` and a C compiler, and installed in `~/.local/share/ruvi/grammars`. Add or replace catalog entries in `~/.config/ruvi/grammars.toml`.
 
 ## Language servers
 

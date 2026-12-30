@@ -540,7 +540,7 @@ fn event_loop(
                                 } else if let Some(redraw) = services
                                     .lsp
                                     .as_mut()
-                                    .and_then(|lsp| lsp.menu_key(editor, kp))
+                                    .and_then(|lsp| lsp.menu_key(editor, modal, kp))
                                 {
                                     needs_redraw |= redraw;
                                 } else if let Some(redraw) =

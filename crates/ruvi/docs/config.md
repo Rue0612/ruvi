@@ -328,7 +328,15 @@ The menu opens as you type a word, `.`, `::` or `->`. The match is fuzzy.
 - `<C-e>` — Hide until you type
 - `<C-space>` — Open
 
-Only language servers give candidates for now: no buffer words, paths or snippets. Options: `[completion]`.
+Some entries bring fields to fill in, such as a function's arguments. The first one is selected, in Select mode, and what you type takes its place:
+
+- `<Tab>` / `<S-Tab>` — Next / previous field; with the menu open, `<Tab>` accepts first
+- `<BS>` — Empty the selected field
+- `<Esc>` — Normal mode; back in Insert mode inside that text, `<Tab>` still goes on
+
+A field that appears more than once changes everywhere as you type. The fields end at the last one, or when the cursor leaves that text; `<Tab>` then indents again.
+
+Only language servers give candidates for now: no buffer words or paths. Options: `[completion]`.
 
 ### Diagnostics
 
