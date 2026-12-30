@@ -12,11 +12,11 @@ use std::time::{Duration, Instant};
 
 use ropey::Rope;
 use ruvi_core::editor::EditorState;
+use ruvi_core::file_lines::line_count;
 use ruvi_core::layout::Rect;
 use ruvi_core::treesitter::ColorSpan;
 use ruvi_tui::ui::{
-    CellGrid, FileText, MouseEvent, UiTheme, draw_file_text, draw_no_file_text, file_text_lines,
-    fill_file_text,
+    CellGrid, FileText, MouseEvent, UiTheme, draw_file_text, draw_no_file_text, fill_file_text,
 };
 
 use self::reader::{Answer, Job, OpenFile, Reader};
@@ -242,7 +242,7 @@ impl FilePreview {
     /// The first line to show, with no more empty rows than needed.
     fn top_of(&self, shown: &Text, rows: usize) -> usize {
         let from_row = || shown.row.unwrap_or(0).saturating_sub(rows / ABOVE_ROW);
-        let last = file_text_lines(&shown.rope).saturating_sub(rows);
+        let last = line_count(&shown.rope).saturating_sub(rows);
         self.top.get().unwrap_or_else(from_row).min(last)
     }
 

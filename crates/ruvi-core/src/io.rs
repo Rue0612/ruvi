@@ -11,6 +11,7 @@ use crate::buffer::{Buffer, FileIdentity, LineEnding};
 use crate::disk_stamp::DiskStamp;
 use crate::no_links::Folder;
 use crate::sandbox::{real_path_and_link, through_process};
+use crate::tx::InputEdit;
 
 mod load;
 mod write;
@@ -334,6 +335,15 @@ pub fn save_file(
     path: Option<&Path>,
     force: bool,
 ) -> Result<PathBuf, IoError> {
+    save_and_complete(buffer, path, force).map(|(path, _)| path)
+}
+
+/// [`save_file`], with the edits that made `buffer` what its file now holds.
+pub(crate) fn save_and_complete(
+    buffer: &mut Buffer,
+    path: Option<&Path>,
+    force: bool,
+) -> Result<(PathBuf, Vec<InputEdit>), IoError> {
     let own = buffer.path().cloned();
     let other = path.filter(|&path| !is_own_file(buffer, path));
     let is_own_file = other.is_none();
@@ -394,8 +404,9 @@ pub fn save_file(
         .persist(&target)
         .map_err(|err| IoError::Persist(err.error))?;
     if own.is_some() && !is_own_file {
-        return Ok(target_arg);
+        return Ok((target_arg, Vec::new()));
     }
+    let edits = buffer.add_last_break();
     mark_written(buffer, &file, stamp)?;
     if own.is_none() {
         buffer.set_path(Some(target_arg.clone()));
@@ -408,7 +419,7 @@ pub fn save_file(
         }
     }
     buffer.set_real_path(&real);
-    Ok(target_arg)
+    Ok((target_arg, edits))
 }
 
 #[cfg(test)]

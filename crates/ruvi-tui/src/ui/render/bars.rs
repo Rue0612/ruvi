@@ -4,6 +4,7 @@
 use std::path::Path;
 
 use super::*;
+use ruvi_core::file_lines::line_count;
 
 pub(super) fn render_dividers(
     dividers: &[ruvi_core::layout::Divider],
@@ -138,7 +139,7 @@ fn render_pane_statusline(
     // Right-aligned 1-based cursor coordinates (row:col)
     let buf_row = pane.cursor.0.0;
     let line_1 = buf_row + 1;
-    let line_start_char = if buf_row < pane.rope.len_lines() {
+    let line_start_char = if buf_row < line_count(pane.rope) {
         pane.rope.line_to_char(buf_row)
     } else {
         0
@@ -329,7 +330,7 @@ pub(super) fn render_modern_statusline(
     let relative_clean = relative_text.as_deref().map(sanitize_text);
 
     let buf_row = pane.cursor.0.0;
-    let (line_text, cursor_byte) = if buf_row < pane.rope.len_lines() {
+    let (line_text, cursor_byte) = if buf_row < line_count(pane.rope) {
         let line = pane.rope.line(buf_row);
         let line_start = pane.rope.line_to_char(buf_row);
         let char_in_line = pane
