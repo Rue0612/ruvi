@@ -48,33 +48,29 @@ impl ModalEngine {
             return;
         };
         let buf = editor.active_buffer();
+        // The letter at `col`, the last one past the line's end, or the start of
+        // an empty line.
+        let letter_at = |row: usize, col: usize| {
+            let letters = LineGraphemes::for_line(buf, row);
+            let line_start = buf.rope().line_to_char(row);
+            if letters.is_empty() {
+                return CharIdx(line_start);
+            }
+            let letter = letters
+                .char_col_to_grapheme(col)
+                .min(letters.max_normal_grapheme());
+            CharIdx(line_start + letters.grapheme_char_start(letter))
+        };
         let (start, end) = match range.shape {
-            RangeShape::Linewise => {
-                let s = CharIdx(buf.rope().line_to_char(range.start_row));
-                let e_col = line_content_char_len(buf, range.end_row);
-                let lg = LineGraphemes::for_line(buf, range.end_row);
-                let e = if e_col == 0 {
-                    CharIdx(buf.rope().line_to_char(range.end_row))
-                } else {
-                    CharIdx(
-                        buf.rope().line_to_char(range.end_row)
-                            + lg.grapheme_char_start(lg.max_normal_grapheme()),
-                    )
-                };
-                (s, e)
+            RangeShape::Linewise => (
+                CharIdx(buf.rope().line_to_char(range.start_row)),
+                letter_at(range.end_row, line_content_char_len(buf, range.end_row)),
+            ),
+            RangeShape::Charwise if range.end > range.start => {
+                let (row, col) = char_idx_to_row_char_col(buf, CharIdx(range.end.0 - 1));
+                (range.start, letter_at(row, col))
             }
-            RangeShape::Charwise => {
-                let s = range.start;
-                let e = if range.end > range.start {
-                    let (r, c) = char_idx_to_row_char_col(buf, CharIdx(range.end.0 - 1));
-                    let lg = LineGraphemes::for_line(buf, r);
-                    let g = lg.char_col_to_grapheme(c).min(lg.max_normal_grapheme());
-                    CharIdx(buf.rope().line_to_char(r) + lg.grapheme_char_start(g))
-                } else {
-                    range.start
-                };
-                (s, e)
-            }
+            RangeShape::Charwise => (range.start, range.start),
         };
         if let Some(ref mut vis) = self.visual {
             vis.anchor = start;

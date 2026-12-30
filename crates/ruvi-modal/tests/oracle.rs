@@ -21,6 +21,8 @@ mod last_line;
 mod mini_nvim;
 #[path = "oracle/more_keys.rs"]
 mod more_keys;
+#[path = "oracle/motion_edges.rs"]
+mod motion_edges;
 #[path = "oracle/motions.rs"]
 mod motions;
 #[path = "oracle/scopes_and_bindings.rs"]

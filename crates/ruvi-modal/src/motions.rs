@@ -13,6 +13,10 @@ use crate::actions::{
     FindCharKind, MotionKind, OperatorKind, TextObjectKind, TextObjectSpec, VisualKind,
 };
 use crate::ai::{self, AiFind, AiPos, AiRegion, AiSearch};
+use crate::motion_edges::{charwise_range, motion_fails, range_as_moved};
+use crate::prose::{
+    jump_in_prose, paragraph_object, sentence_object, step_paragraph, step_sentence,
+};
 
 /// Shape of a resolved motion or text object range.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -337,7 +341,7 @@ pub(crate) fn char_display_width(ch: char) -> usize {
     core_char_display_width(ch)
 }
 
-fn set_curswant_from_cursor(editor: &EditorState, state: &mut MotionState) {
+pub(crate) fn set_curswant_from_cursor(editor: &EditorState, state: &mut MotionState) {
     state.curswant = Some(current_display_col(editor));
 }
 
@@ -522,14 +526,23 @@ pub(crate) fn execute_motion(
             true
         }
         MotionKind::FirstNonBlankDown => {
+            if motion_fails(editor, kind, count) {
+                return false;
+            }
             move_first_non_blank_line(editor, state, count.cast_signed());
             true
         }
         MotionKind::FirstNonBlankUp => {
+            if motion_fails(editor, kind, count) {
+                return false;
+            }
             move_first_non_blank_line(editor, state, -count.cast_signed());
             true
         }
         MotionKind::FirstNonBlankLine => {
+            if motion_fails(editor, kind, count) {
+                return false;
+            }
             move_first_non_blank_line(editor, state, (count.saturating_sub(1)).cast_signed());
             true
         }
@@ -614,32 +627,20 @@ pub(crate) fn execute_motion(
             run_find_char(editor, state, fkind, last.ch, count, true)
         }
         MotionKind::ParagraphForward => {
-            editor.record_jump();
             let target = step_paragraph(editor.active_buffer(), editor.cursor(), count, true);
-            editor.set_cursor(target);
-            set_curswant_from_cursor(editor, state);
-            true
+            jump_in_prose(editor, state, target)
         }
         MotionKind::ParagraphBack => {
-            editor.record_jump();
             let target = step_paragraph(editor.active_buffer(), editor.cursor(), count, false);
-            editor.set_cursor(target);
-            set_curswant_from_cursor(editor, state);
-            true
+            jump_in_prose(editor, state, target)
         }
         MotionKind::SentenceForward => {
-            editor.record_jump();
             let target = step_sentence(editor.active_buffer(), editor.cursor(), count, true);
-            editor.set_cursor(target);
-            set_curswant_from_cursor(editor, state);
-            true
+            jump_in_prose(editor, state, target)
         }
         MotionKind::SentenceBack => {
-            editor.record_jump();
             let target = step_sentence(editor.active_buffer(), editor.cursor(), count, false);
-            editor.set_cursor(target);
-            set_curswant_from_cursor(editor, state);
-            true
+            jump_in_prose(editor, state, target)
         }
         MotionKind::WindowTop => {
             editor.record_jump();
@@ -708,6 +709,10 @@ pub(crate) fn resolve_motion_range(
     let (orig_row, orig_char_col) = char_idx_to_row_char_col(buf, orig_cursor);
     let rope = buf.rope();
     let total_lines = buf.len_lines().max(1);
+
+    if motion_fails(editor, motion, count) {
+        return None;
+    }
 
     // Special Vim operator-pending word rules (`cw`/`cW`/`dw`/`dW` on line end).
     if matches!(motion, MotionKind::WordForward | MotionKind::BigWordForward) {
@@ -887,9 +892,11 @@ pub(crate) fn resolve_motion_range(
             CharIdx(rope.line_to_char(r) + c)
         }
         MotionKind::BackspaceBackward => {
-            let (r, c) =
-                step_char_wrapping(buf, orig_row, orig_char_col, -count.cast_signed(), false);
-            CharIdx(rope.line_to_char(r) + c)
+            // `d` and `c` at a line's start take only the line break.
+            let over_break = matches!(op, OperatorKind::Delete | OperatorKind::Change);
+            let back = -count.cast_signed();
+            let (r, c) = step_char_wrapping(buf, orig_row, orig_char_col, back, over_break);
+            return range_as_moved(buf, orig_cursor, CharIdx(rope.line_to_char(r) + c), false);
         }
         MotionKind::WordBack => {
             let (r, g) = run_step_word_back(buf, orig_row, orig_char_col, count, false);
@@ -952,12 +959,12 @@ pub(crate) fn resolve_motion_range(
             };
             let is_incl = matches!(fkind, FindCharKind::Forward | FindCharKind::TillForward);
             let d = find_char_target(buf, orig_cursor, fkind, last.ch, count, true)?;
-            return finalize_charwise_range(buf, orig_cursor, d, is_incl);
+            return charwise_range(buf, orig_cursor, d, is_incl);
         }
-        MotionKind::ParagraphForward => step_paragraph(buf, orig_cursor, count, true),
-        MotionKind::ParagraphBack => step_paragraph(buf, orig_cursor, count, false),
-        MotionKind::SentenceForward => step_sentence(buf, orig_cursor, count, true),
-        MotionKind::SentenceBack => step_sentence(buf, orig_cursor, count, false),
+        MotionKind::ParagraphForward => step_paragraph(buf, orig_cursor, count, true)?,
+        MotionKind::ParagraphBack => step_paragraph(buf, orig_cursor, count, false)?,
+        MotionKind::SentenceForward => step_sentence(buf, orig_cursor, count, true)?,
+        MotionKind::SentenceBack => step_sentence(buf, orig_cursor, count, false)?,
         MotionKind::JumpMark { name, linewise } => {
             let pt = if name.is_ascii_uppercase() || name.is_ascii_digit() {
                 let gm = editor.global_mark(name)?;
@@ -974,7 +981,7 @@ pub(crate) fn resolve_motion_range(
                 return Some(linewise_range(buf, s_row, e_row));
             }
             let c = buf.point_to_char(pt);
-            return finalize_charwise_range(buf, orig_cursor, c, false);
+            return charwise_range(buf, orig_cursor, c, false);
         }
         MotionKind::AiEdge { right, id } => {
             let n_lines = state.ai_n_lines.unwrap_or(DEFAULT_AI_N_LINES);
@@ -999,76 +1006,7 @@ pub(crate) fn resolve_motion_range(
         | MotionKind::WindowBottom => unreachable!(),
     };
 
-    finalize_charwise_range(buf, orig_cursor, dest, inclusive)
-}
-
-fn finalize_charwise_range(
-    buf: &Buffer,
-    orig: CharIdx,
-    dest: CharIdx,
-    inclusive: bool,
-) -> Option<ResolvedRange> {
-    let rope = buf.rope();
-    if orig == dest && !inclusive {
-        return None;
-    }
-
-    if dest >= orig {
-        let end = if inclusive {
-            let (r, c) = char_idx_to_row_char_col(buf, dest);
-            let lg = LineGraphemes::for_line(buf, r);
-            if lg.is_empty() {
-                dest
-            } else {
-                let g = lg.char_col_to_grapheme(c).min(lg.max_normal_grapheme());
-                CharIdx(rope.line_to_char(r) + lg.grapheme_char_end(g))
-            }
-        } else {
-            // Vim exclusive cross-line rule: if both orig and dest are at col 0 on different lines,
-            // treat as linewise [orig_row ..= dest_row - 1].
-            let (orig_row, orig_col) = char_idx_to_row_char_col(buf, orig);
-            let (dest_row, dest_col) = char_idx_to_row_char_col(buf, dest);
-            if orig_col == 0 && dest_col == 0 && dest_row > orig_row {
-                return Some(linewise_range(buf, orig_row, dest_row - 1));
-            }
-            dest
-        };
-        if end <= orig {
-            return None;
-        }
-        let (s_row, _) = char_idx_to_row_char_col(buf, orig);
-        let (e_row, _) = char_idx_to_row_char_col(buf, CharIdx(end.0.saturating_sub(1)));
-        Some(ResolvedRange {
-            start: orig,
-            end,
-            start_row: s_row,
-            end_row: e_row,
-            shape: RangeShape::Charwise,
-        })
-    } else {
-        // Backward motion: inclusive includes orig grapheme; exclusive stops at orig.
-        let end = if inclusive {
-            let (r, c) = char_idx_to_row_char_col(buf, orig);
-            let lg = LineGraphemes::for_line(buf, r);
-            if lg.is_empty() {
-                orig
-            } else {
-                let g = lg.char_col_to_grapheme(c).min(lg.max_normal_grapheme());
-                CharIdx(rope.line_to_char(r) + lg.grapheme_char_end(g))
-            }
-        } else {
-            orig
-        };
-        let (s_row, _) = char_idx_to_row_char_col(buf, dest);
-        let (e_row, _) = char_idx_to_row_char_col(buf, CharIdx(end.0.saturating_sub(1)));
-        Some(ResolvedRange {
-            start: dest,
-            end,
-            start_row: s_row,
-            end_row: e_row,
-            shape: RangeShape::Charwise,
-        })
-    }
+    charwise_range(buf, orig_cursor, dest, inclusive)
 }
 
 #[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
@@ -1127,6 +1065,10 @@ fn resolve_operator_word_forward(
                 break;
             }
             if is_last_step && r == orig_row && count == 1 {
+                if *op == OperatorKind::Change {
+                    // `cw` on an empty line has no word to change.
+                    return None;
+                }
                 // `dw` on an empty line deletes the line break
                 let next_start = CharIdx(rope.line_to_char(r + 1));
                 return Some(ResolvedRange {
@@ -1372,8 +1314,8 @@ pub(crate) fn resolve_text_object(
         }
         TextObjectKind::Word => resolve_word_object(spec.inner, count, false, buf, cursor),
         TextObjectKind::BigWord => resolve_word_object(spec.inner, count, true, buf, cursor),
-        TextObjectKind::Paragraph => Some(resolve_paragraph_object(spec.inner, count, buf, cursor)),
-        TextObjectKind::Sentence => resolve_sentence_object(spec.inner, count, buf, cursor),
+        TextObjectKind::Paragraph => paragraph_object(spec.inner, count, buf, cursor),
+        TextObjectKind::Sentence => sentence_object(spec.inner, count, buf, cursor),
         TextObjectKind::Paren => resolve_pair_object(spec.inner, count, '(', ')', buf, cursor),
         TextObjectKind::Bracket => resolve_pair_object(spec.inner, count, '[', ']', buf, cursor),
         TextObjectKind::Brace => resolve_pair_object(spec.inner, count, '{', '}', buf, cursor),
@@ -1458,157 +1400,6 @@ fn resolve_word_object(
         end_row: row,
         shape: RangeShape::Charwise,
     })
-}
-
-fn is_paragraph_blank(buf: &Buffer, row: usize) -> bool {
-    line_content_char_len(buf, row) == 0
-}
-
-fn resolve_paragraph_object(
-    inner: bool,
-    count: usize,
-    buf: &Buffer,
-    cursor: CharIdx,
-) -> ResolvedRange {
-    let total = buf.len_lines().max(1);
-    let (row, _) = char_idx_to_row_char_col(buf, cursor);
-    let cur_blank = is_paragraph_blank(buf, row);
-
-    let mut start_row = row;
-    while start_row > 0 && is_paragraph_blank(buf, start_row - 1) == cur_blank {
-        start_row -= 1;
-    }
-
-    let mut end_row = row;
-    while end_row + 1 < total && is_paragraph_blank(buf, end_row + 1) == cur_blank {
-        end_row += 1;
-    }
-
-    if count > 1 {
-        for _ in 1..count {
-            if end_row + 1 >= total {
-                break;
-            }
-            end_row += 1;
-            let next_blank = is_paragraph_blank(buf, end_row);
-            while end_row + 1 < total && is_paragraph_blank(buf, end_row + 1) == next_blank {
-                end_row += 1;
-            }
-        }
-    }
-
-    if !inner {
-        if end_row + 1 < total {
-            let next_blank = is_paragraph_blank(buf, end_row + 1);
-            if cur_blank != next_blank {
-                end_row += 1;
-                while end_row + 1 < total && is_paragraph_blank(buf, end_row + 1) == next_blank {
-                    end_row += 1;
-                }
-            }
-        } else if start_row > 0 {
-            let prev_blank = is_paragraph_blank(buf, start_row - 1);
-            if cur_blank != prev_blank {
-                start_row -= 1;
-                while start_row > 0 && is_paragraph_blank(buf, start_row - 1) == prev_blank {
-                    start_row -= 1;
-                }
-            }
-        }
-    }
-
-    linewise_range(buf, start_row, end_row)
-}
-
-fn resolve_sentence_object(
-    inner: bool,
-    count: usize,
-    buf: &Buffer,
-    cursor: CharIdx,
-) -> Option<ResolvedRange> {
-    let chars: Vec<char> = buf.rope().slice(..buf.text_end().0).chars().collect();
-    if chars.is_empty() {
-        return None;
-    }
-    let idx = cursor.0.min(chars.len().saturating_sub(1));
-
-    // Collect sentence boundaries (start, inner_end, outer_end)
-    let sentences = compute_sentence_spans(&chars);
-    if sentences.is_empty() {
-        return None;
-    }
-
-    let mut found_idx = 0usize;
-    for (i, &(s, ie, oe)) in sentences.iter().enumerate() {
-        if idx >= s && idx < oe {
-            found_idx = i;
-            break;
-        }
-        if idx < s {
-            found_idx = i;
-            break;
-        }
-        let _ = ie;
-        found_idx = i;
-    }
-
-    let end_idx = (found_idx + count - 1).min(sentences.len() - 1);
-    let s = sentences[found_idx].0;
-    let e = if inner {
-        sentences[end_idx].1
-    } else {
-        sentences[end_idx].2
-    };
-    if e <= s {
-        return None;
-    }
-    let (s_row, _) = char_idx_to_row_char_col(buf, CharIdx(s));
-    let (e_row, _) = char_idx_to_row_char_col(buf, CharIdx(e.saturating_sub(1)));
-    Some(ResolvedRange {
-        start: CharIdx(s),
-        end: CharIdx(e),
-        start_row: s_row,
-        end_row: e_row,
-        shape: RangeShape::Charwise,
-    })
-}
-
-fn compute_sentence_spans(chars: &[char]) -> Vec<(usize, usize, usize)> {
-    let n = chars.len();
-    let mut spans = Vec::new();
-    let mut i = 0usize;
-    while i < n {
-        while i < n && chars[i].is_whitespace() {
-            i += 1;
-        }
-        if i >= n {
-            break;
-        }
-        let start = i;
-        while i < n {
-            if chars[i] == '\n' && i + 1 < n && chars[i + 1] == '\n' {
-                break;
-            }
-            if matches!(chars[i], '.' | '!' | '?') {
-                let mut j = i + 1;
-                while j < n && matches!(chars[j], ')' | ']' | '"' | '\'') {
-                    j += 1;
-                }
-                if j >= n || chars[j].is_whitespace() {
-                    i = j;
-                    break;
-                }
-            }
-            i += 1;
-        }
-        let inner_end = i;
-        while i < n && chars[i].is_whitespace() && chars[i] != '\n' {
-            i += 1;
-        }
-        let outer_end = i;
-        spans.push((start, inner_end, outer_end));
-    }
-    spans
 }
 
 fn resolve_pair_object(
@@ -2174,7 +1965,7 @@ fn move_word_end_back(editor: &mut EditorState, state: &mut MotionState, count: 
     set_curswant_from_cursor(editor, state);
 }
 
-fn run_step_word_back(
+pub(crate) fn run_step_word_back(
     buf: &Buffer,
     mut row: usize,
     cur_char_col: usize,
@@ -2213,7 +2004,7 @@ fn run_step_word_end(
     (row, g_col)
 }
 
-fn run_step_word_end_back(
+pub(crate) fn run_step_word_end_back(
     buf: &Buffer,
     mut row: usize,
     cur_char_col: usize,
@@ -2642,106 +2433,6 @@ fn find_matching_bracket(buf: &Buffer, cursor: CharIdx) -> Option<CharIdx> {
         }
     }
     None
-}
-
-fn step_paragraph(buf: &Buffer, cursor: CharIdx, count: usize, forward: bool) -> CharIdx {
-    let total = buf.len_lines().max(1);
-    let (mut row, _) = char_idx_to_row_char_col(buf, cursor);
-    let rope = buf.rope();
-
-    if forward {
-        for _ in 0..count {
-            if row + 1 >= total {
-                let last_len = line_content_char_len(buf, total - 1);
-                let lg = LineGraphemes::for_line(buf, total - 1);
-                let c = if last_len == 0 {
-                    0
-                } else {
-                    lg.grapheme_to_char_col(lg.max_normal_grapheme(), false)
-                };
-                return CharIdx(rope.line_to_char(total - 1) + c);
-            }
-            // Skip blank lines
-            while row < total && is_paragraph_blank(buf, row) {
-                row += 1;
-            }
-            // Skip non-blank lines
-            while row < total && !is_paragraph_blank(buf, row) {
-                row += 1;
-            }
-            if row >= total {
-                let last = total - 1;
-                let lg = LineGraphemes::for_line(buf, last);
-                let c = lg.grapheme_to_char_col(lg.max_normal_grapheme(), false);
-                return CharIdx(rope.line_to_char(last) + c);
-            }
-        }
-        CharIdx(rope.line_to_char(row))
-    } else {
-        for _ in 0..count {
-            if row == 0 {
-                return CharIdx(0);
-            }
-            // If currently on a non-blank line, or moving off blank line
-            row -= 1;
-            while row > 0 && is_paragraph_blank(buf, row) {
-                row -= 1;
-            }
-            if row == 0 && is_paragraph_blank(buf, 0) {
-                return CharIdx(0);
-            }
-            while row > 0 && !is_paragraph_blank(buf, row - 1) {
-                row -= 1;
-            }
-            if row > 0 && is_paragraph_blank(buf, row - 1) {
-                row -= 1;
-            }
-        }
-        CharIdx(rope.line_to_char(row))
-    }
-}
-
-fn step_sentence(buf: &Buffer, cursor: CharIdx, count: usize, forward: bool) -> CharIdx {
-    let chars: Vec<char> = buf.rope().slice(..buf.text_end().0).chars().collect();
-    if chars.is_empty() {
-        return CharIdx(0);
-    }
-    let spans = compute_sentence_spans(&chars);
-    if spans.is_empty() {
-        return if forward {
-            CharIdx(chars.len().saturating_sub(1))
-        } else {
-            CharIdx(0)
-        };
-    }
-    let cur = cursor.0.min(chars.len() - 1);
-    if forward {
-        let mut target_idx = None;
-        let mut rem = count;
-        for &(s, _, _) in &spans {
-            if s > cur {
-                rem -= 1;
-                if rem == 0 {
-                    target_idx = Some(s);
-                    break;
-                }
-            }
-        }
-        CharIdx(target_idx.unwrap_or(chars.len() - 1))
-    } else {
-        let mut target_idx = None;
-        let mut rem = count;
-        for &(s, _, _) in spans.iter().rev() {
-            if s < cur {
-                rem -= 1;
-                if rem == 0 {
-                    target_idx = Some(s);
-                    break;
-                }
-            }
-        }
-        CharIdx(target_idx.unwrap_or(0))
-    }
 }
 
 #[derive(Clone, Copy)]
