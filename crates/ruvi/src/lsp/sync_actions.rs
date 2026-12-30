@@ -278,12 +278,6 @@ impl LspSync {
         self.snippets.update(editor, modal)
     }
 
-    /// Whether the code action list is on the screen.
-    #[must_use]
-    pub const fn menu_open(&self) -> bool {
-        self.menu.is_some()
-    }
-
     /// Feeds a key to the code action list, the completion menu or the fields
     /// of a snippet. `None` when the key is not for them; otherwise whether
     /// the screen needs a redraw.
