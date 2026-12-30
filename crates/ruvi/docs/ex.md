@@ -94,6 +94,7 @@ A line you type at the `:` prompt can run a program. It takes the whole line, `|
 - `:!{command}` — Run it and show what it prints, errors included, in a read-only view
 - `:[range]!{command}` — Give it those lines and put what it prints in their place (`:%!sort`, `:'<,'>!column -t`)
 - `:[range]r !{command}` (`:read`) — Put what it prints below the line (`:r !date`, `:0r !cat header`)
+- `:!{command} &` — Leave it running and go on at once
 - `:!!` — Run the last one again; `:!! -l` adds to it
 
 It runs with `$SHELL -c`, or `/bin/sh` without one, in the working directory (`:pwd`). It is your own program, as in a terminal: outside the sandbox of plugins and agents, with your files, environment and network.
