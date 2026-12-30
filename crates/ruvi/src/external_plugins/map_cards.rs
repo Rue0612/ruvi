@@ -24,7 +24,7 @@ use super::map_actions::{
 use super::map_menu::menu_keys;
 use super::map_review;
 use super::map_tab::{MapTabs, canvas_size, layout_here, map_area, sizes};
-use super::map_typing::{OverCard, typing_keys};
+use super::map_typing::OverCard;
 
 /// Word for the keys that move between cards.
 const MOVE: &str = "move";
@@ -153,7 +153,8 @@ pub(super) fn render(
         views: session.has_map_and_board().then_some(&keys.views),
         keys: &match over {
             Some(OverCard::Menu(_)) => menu_keys(),
-            Some(OverCard::Typing(_)) => typing_keys(),
+            // The text box says its own keys.
+            Some(OverCard::Typing(_)) => Vec::new(),
             None => keys.shown(session, map, goes_in, |keys| keys_fit(keys, area)),
         },
     };

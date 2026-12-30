@@ -26,13 +26,13 @@ The review opens in tabs behind the one you're in, so it never takes your typing
 
 A tree from left to right: the whole change, its groups, then each change. A box has a title and one line that says what kind of change it is, with warnings (`can run`, `no test`). Only the selected box grows, to show the explanation. Text from the agent comes first and says whose it is; facts that were checked follow under `Checked, not from the agent`. Sides with hidden boxes say how many (`▾ 2 more`). On top: filters. At the bottom: the node, accepted `✓`, rejected `✗`, waiting `·`, and the next key.
 
-![Map](https://raw.githubusercontent.com/Rue0612/ruvi-media/211c7876df01317f6045c2a3e5c8916aed5a1846/ruvi/screens-review/02-map.png)
+![Map](https://raw.githubusercontent.com/Rue0612/ruvi-media/6ed8362e0e0288a972fa9dbde9ffc183127eabcf/ruvi/one-look/map-boxes/map.png)
 
 The group `Not on the map` is made by Ruvi, for changes that the plugin's map leaves out. They need an answer too.
 
 Zoomed all the way out, only titles stay:
 
-![Whole map](https://raw.githubusercontent.com/Rue0612/ruvi-media/211c7876df01317f6045c2a3e5c8916aed5a1846/ruvi/screens-review/03-whole-map.png)
+![Whole map](https://raw.githubusercontent.com/Rue0612/ruvi-media/6ed8362e0e0288a972fa9dbde9ffc183127eabcf/ruvi/one-look/map-boxes/whole-map.png)
 
 ### 3. One change
 
@@ -58,9 +58,9 @@ A reason is asked first, on the command line. A blank one rejects nothing.
 
 ### 6. Review tab
 
-A step card over the code explains the current node; `n` and `p` step, `m` shows the map, `q` closes.
+A step card over the code explains the current node, in the box every window uses ([0099](../decisions/0099-one-look-for-every-box.md)): the walkthrough's title, which step this is and the plugin that shows it, then the kind (`Explain`, `Risk`, `Question`, `Tip`) and the node. The bar has the color of the kind. The code behind keeps its colors, since the card doesn't take the keyboard. Its last row has the keys: those of the node's actions, `n` and `p` step, `m` shows the map, `q` closes. An action that asks for text opens a field in the card, and then the keys are `Enter` and `Esc`.
 
-![Step card](https://raw.githubusercontent.com/Rue0612/ruvi-media/211c7876df01317f6045c2a3e5c8916aed5a1846/ruvi/screens-review/08-step-card.png)
+![Step card](https://raw.githubusercontent.com/Rue0612/ruvi-media/6ed8362e0e0288a972fa9dbde9ffc183127eabcf/ruvi/one-look/map-boxes/step-card.png)
 
 The bar says which file and change, whether it is accepted, rejected or pending, the totals and the view.
 
@@ -78,7 +78,7 @@ After the last answer, or on `review.finish`, Ruvi may ask a question before it 
 
 At 70 cells the map keeps the selected box and says what is hidden to the side (`10 more ▸`). The bars drop words and cut titles before they drop the counts or keys.
 
-![Narrow map](https://raw.githubusercontent.com/Rue0612/ruvi-media/211c7876df01317f6045c2a3e5c8916aed5a1846/ruvi/screens-review/12-narrow-map.png)
+![Narrow map](https://raw.githubusercontent.com/Rue0612/ruvi-media/6ed8362e0e0288a972fa9dbde9ffc183127eabcf/ruvi/one-look/map-boxes/narrow-map-2.png)
 
 ![Narrow code](https://raw.githubusercontent.com/Rue0612/ruvi-media/211c7876df01317f6045c2a3e5c8916aed5a1846/ruvi/screens-review/13-narrow-code.png)
 
@@ -120,12 +120,12 @@ Options (`:help options`): `textwidth`, `default_minimap`, `max_minimaps`, `map_
 | --- | --- |
 | Map: box, selected box, its line and title | `map_node_bg`, `map_selected_bg`, `map_selected_fg` |
 | Map: groups, links | `map_group_fg`, `map_link_fg` |
-| Selection mark `❯` | `dialog_key_fg` |
 | Explanation-only and dimmed boxes, separators, hints | `plugin_muted_fg` |
 | Accepted; rejected or risk; pending or editing; browsing | `plugin_ok_fg`, `plugin_error_fg`, `plugin_warn_fg`, `plugin_info_fg` |
 | `Review:` and `Map:` | `plugin_accent_fg` |
 | Bars | `statusline_fg`, `statusline_bg` |
-| Step card | `float_bg`, `float_fg`, `float_border_fg`, `float_title_fg` |
+| Step card | `float_bg` mixed toward `fg`, `float_fg`, `dialog_key_fg`, `plugin_muted_fg`; its field `float_bg` |
+| Step card: bar and kind | `plugin_info_fg`, `plugin_error_fg`, `plugin_warn_fg`, `plugin_ok_fg` |
 | Diff | `diff_add_bg`, `diff_delete_bg`, `diff_change_bg`, `diff_text_bg`, `diff_filler_bg` |
 
 ## Idea or terminal
