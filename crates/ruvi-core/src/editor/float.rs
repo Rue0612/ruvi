@@ -43,6 +43,8 @@ pub struct CursorFloatSnapshot {
     pub lines: Vec<(FloatInk, String)>,
     /// The line drawn as selected (the completion menu's choice).
     pub selected: Option<usize>,
+    /// First visible wrapped line index for non-selectable floats.
+    pub scroll_offset: usize,
     /// The parts of lines drawn unlike the rest of them.
     pub spans: Vec<FloatSpan>,
 }
@@ -135,6 +137,7 @@ impl EditorState {
             title: String::new(),
             lines: vec![text],
             selected: None,
+            scroll_offset: 0,
             spans,
         });
     }
