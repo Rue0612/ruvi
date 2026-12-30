@@ -12,8 +12,6 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use compact_str::CompactString;
-
 use super::{
     BufferId, BufferRow, EditorState, InputEdit, TabId, Transaction, TxError, WindowId,
     WindowOptions, WindowState,
@@ -35,7 +33,7 @@ pub(super) struct Unsaved {
     /// Draft buffers: the user changes them, nothing writes them.
     pub(super) drafts: BTreeSet<BufferId>,
     /// What scratch and draft buffers show where a file name goes.
-    pub(super) names: BTreeMap<BufferId, CompactString>,
+    pub(super) names: BTreeMap<BufferId, String>,
     /// Scratch buffers that stand for a view ruvi draws (a plugin's chat):
     /// the statusline shows only their name, no file details.
     pub(super) views: BTreeSet<BufferId>,
@@ -112,7 +110,7 @@ impl EditorState {
     /// file name; `None` goes back to `[No Name]`. The name is only shown:
     /// the buffer still has no file and is never written. Returns `false`
     /// when `id` is not a scratch or draft buffer.
-    pub fn set_unsaved_name(&mut self, id: BufferId, name: Option<CompactString>) -> bool {
+    pub fn set_unsaved_name(&mut self, id: BufferId, name: Option<String>) -> bool {
         if !self.is_scratch(id) && !self.is_draft(id) {
             return false;
         }
@@ -143,7 +141,7 @@ impl EditorState {
     /// The name scratch or draft buffer `id` shows in place of a file name.
     #[must_use]
     pub fn unsaved_name(&self, id: BufferId) -> Option<&str> {
-        self.unsaved.names.get(&id).map(CompactString::as_str)
+        self.unsaved.names.get(&id).map(String::as_str)
     }
 
     /// What buffer `id` shows where a file name goes: its file, else the
@@ -318,7 +316,7 @@ impl EditorState {
     /// buffer's (`None`: its buffer's alone), whatever buffer it shows: the
     /// map tab keeps its keys while it shows a node's code (decision 0031).
     /// Returns `false` when there is no such window.
-    pub fn set_window_key_layer(&mut self, win: WindowId, layer: Option<CompactString>) -> bool {
+    pub fn set_window_key_layer(&mut self, win: WindowId, layer: Option<String>) -> bool {
         let Some(window) = self.windows.get_mut(&win) else {
             return false;
         };

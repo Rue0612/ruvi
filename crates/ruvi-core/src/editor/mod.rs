@@ -24,6 +24,7 @@ pub use self::float::{CursorFloatSnapshot, DocLine, FloatInk, FloatSpan, FloatSt
 mod list_layout;
 mod marks;
 mod message_area;
+pub use message_area::ReplaceQuestion;
 mod open_files;
 mod peek;
 mod preview;
@@ -46,7 +47,7 @@ pub use self::debug_view::WindowStop;
 pub use self::preview_word::PREVIEW_WORD;
 pub use self::scratch::SearchRows;
 pub use self::substitute_preview::{
-    SubstitutePreviewRow, SubstitutePreviewSnapshot, SubstituteReplacementSpan,
+    SubstitutePreviewRow, SubstitutePreviewSnapshot, SubstituteReplacementSpan, TypedSubstitute,
     project_syntax_spans,
 };
 
@@ -69,7 +70,6 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use compact_str::CompactString;
 use thiserror::Error;
 
 use crate::breakpoints::Breakpoints;
@@ -157,7 +157,7 @@ impl Clipboard for MemoryClipboard {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ListChars {
     /// Representation of a horizontal tab (`\t`), defaulting to `"» "`.
-    pub tab: CompactString,
+    pub tab: String,
     /// Representation of trailing spaces, defaulting to `'·'`.
     pub trail: char,
     /// Representation of non-breaking spaces (`U+00A0`), defaulting to `'␣'`.
@@ -167,7 +167,7 @@ pub struct ListChars {
 impl Default for ListChars {
     fn default() -> Self {
         Self {
-            tab: CompactString::const_new("» "),
+            tab: String::from("» "),
             trail: '·',
             nbsp: '␣',
         }
@@ -423,7 +423,9 @@ pub struct RenderSnapshot {
     pub cmdline: Option<CmdlineSnapshot>,
     /// Optional status/error message.
     pub status_msg: Option<String>,
-    /// First row of `status_msg` on the more prompt's page.
+    /// Whether `status_msg` says that something went wrong.
+    pub status_msg_error: bool,
+    /// First row of `status_msg` on its page.
     pub status_msg_top: usize,
     /// Floating window overlays.
     pub floats: Vec<FloatSnapshot>,
@@ -443,6 +445,8 @@ pub struct RenderSnapshot {
     pub substitute_preview: Option<SubstitutePreviewSnapshot>,
     /// Active `:confirm` prompt text displayed on the command-line row, if any.
     pub confirm_prompt: Option<String>,
+    /// The match `:s///c` asks about, if any.
+    pub replace_question: Option<ReplaceQuestion>,
     /// Work progress window in the bottom-right corner, if any work runs.
     pub progress: Option<crate::overlays::ProgressSnapshot>,
     /// Centered dialog waiting for an answer, if any.
@@ -506,7 +510,7 @@ pub struct WindowState {
     /// What [`Self::diagnostic_lines`] was computed from.
     diagnostic_lines_cache: Option<diagnostic_lines::LinesKey>,
     /// A filetype whose keys this window uses on top of its buffer's.
-    key_layer: Option<CompactString>,
+    key_layer: Option<String>,
     /// Set by [`EditorState::hide_window_gutter`]: the next buffer brings it back.
     gutter_hidden: bool,
     /// Text viewport dimensions `(cols, rows)`.
@@ -633,6 +637,7 @@ pub struct EditorState {
     yank_flash_duration: Option<std::time::Duration>,
     substitute_preview: Option<SubstitutePreviewSnapshot>,
     confirm_prompt: Option<String>,
+    replace_question: Option<ReplaceQuestion>,
     message_pager: crate::message_pager::MessagePager,
     progress: Option<crate::overlays::ProgressSnapshot>,
     dialog: Option<crate::overlays::DialogSnapshot>,
@@ -747,6 +752,7 @@ impl EditorState {
             yank_flash_duration: None,
             substitute_preview: None,
             confirm_prompt: None,
+            replace_question: None,
             message_pager: crate::message_pager::MessagePager::default(),
             progress: None,
             dialog: None,
@@ -1049,11 +1055,6 @@ impl EditorState {
     /// Sets or clears the `inccommand=split` live `:substitute` preview projected into [`RenderSnapshot`].
     pub fn set_substitute_preview(&mut self, preview: Option<SubstitutePreviewSnapshot>) {
         self.substitute_preview = preview;
-    }
-
-    /// Sets or clears the interactive `:confirm` prompt projected into [`RenderSnapshot`].
-    pub fn set_confirm_prompt(&mut self, prompt: Option<String>) {
-        self.confirm_prompt = prompt;
     }
 
     /// Sets or clears the work progress window (bottom-right corner).

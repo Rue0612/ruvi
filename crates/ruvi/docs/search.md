@@ -40,4 +40,10 @@ To do the last one again, on this line or a range:
 
 ## Live Preview (`inccommand=split`)
 
-While you type `:%s/foo/bar`, a split at the bottom shows each changed line and the count, and the file highlights the text that would be replaced. In a large file only the start of the range is read, so that typing stays quick: the counts then end in `+` (at least that many). `<Esc>` brings the last search highlight back. `:set inccommand=nosplit` turns the preview off.
+While you type `:%s/foo/bar`, the file highlights the text that would be replaced, and a `Preview` over the statusline shows:
+
+- the count, and the first two lines that change, as they would be;
+- the letters the command takes, with `✓` before the ones that are on: `%` whole file, `g` every match, `c` ask first, `i` any case;
+- `foo → bar` in the statusline, where the file's name is otherwise.
+
+In a large file only the start of the range is read, so that typing stays quick: the counts then end in `+` (at least that many). `<Esc>` brings the last search highlight back. `which_key = false` hides the letters. `:set inccommand=nosplit` turns the preview off.

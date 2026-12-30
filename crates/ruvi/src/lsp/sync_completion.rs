@@ -20,7 +20,7 @@ use ruvi_modal::{KeyCode, KeyPress};
 use ruvi_protocols::lsp::PositionEncoding;
 use ruvi_protocols::lsp::complete::{CompletionOutcome, CompletionReply, CompletionRequest};
 use ruvi_protocols::lsp::completion::accept;
-use ruvi_protocols::lsp::lsp_types::{CompletionItem, CompletionTextEdit, Position};
+use ruvi_protocols::lsp::lsp_types::{CompletionItem, CompletionItemTextEdit, Position};
 use ruvi_protocols::lsp::position::byte_to_position;
 use ruvi_protocols::lsp::sync::SyncCommand;
 
@@ -308,8 +308,8 @@ fn chars_before(editor: &EditorState, cursor: CharIdx) -> Vec<char> {
 /// the text at the time it was asked, and the user may have typed since.
 fn retarget(mut item: CompletionItem, end: Position) -> CompletionItem {
     match item.text_edit.as_mut() {
-        Some(CompletionTextEdit::Edit(edit)) => edit.range.end = end,
-        Some(CompletionTextEdit::InsertAndReplace(edit)) => edit.insert.end = end,
+        Some(CompletionItemTextEdit::TextEdit(edit)) => edit.range.end = end,
+        Some(CompletionItemTextEdit::InsertReplaceEdit(edit)) => edit.insert.end = end,
         None => {}
     }
     item

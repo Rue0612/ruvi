@@ -13,6 +13,9 @@ use crate::plugin::PluginHost;
 const TERM: (u16, u16) = (100, 28);
 const CODE: &str = "fn add(a: i32, b: i32) -> i32 {\n    let sum = a + b;\n    sum\n}\n";
 
+#[path = "screen_command_line_tests.rs"]
+mod command_line;
+
 struct Rig {
     host: PluginHost,
     editor: EditorState,

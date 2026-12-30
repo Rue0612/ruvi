@@ -2,6 +2,7 @@ use ruvi_protocols::plugin::{Span, UiKeyParams, ViewKey};
 
 use super::super::ViewSizes;
 use super::*;
+use crate::plugin::Plugin;
 
 const TERM: (u16, u16) = (100, 30);
 const CODE: &str = "4/0AfJohXk9-a-long-sign-in-code-abcdef";
@@ -238,4 +239,31 @@ fn the_message_never_prints_the_text() {
         printed.contains("Field") && !printed.contains("4/0"),
         "{printed}"
     );
+}
+
+#[test]
+fn a_colon_closes_lists_but_no_window_that_asks_for_a_text() {
+    let colon = KeyPress::char(':');
+    let list = || View {
+        field: None,
+        ..sign_in(None)
+    };
+    let mut views = windows();
+    views.open("tools", list()).unwrap();
+    views.open("store", list()).unwrap();
+    assert!(views.opens_command_line(colon));
+    assert!(views.release_keys() && !views.has_open());
+    assert_eq!(views.take_outgoing().len(), 2, "both plugins are told");
+
+    views.open("tools", sign_in(None)).unwrap();
+    assert!(!views.opens_command_line(colon));
+    views.open("store", list()).unwrap();
+    assert!(!views.release_keys());
+    assert_eq!(views.owners().len(), 2);
+
+    let mut own_key = list();
+    own_key.keys[0].key = ":".to_owned();
+    let mut views = windows();
+    views.open("tools", own_key).unwrap();
+    assert!(!views.opens_command_line(colon));
 }
