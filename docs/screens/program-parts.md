@@ -2,13 +2,27 @@
 
 What is in a program and what uses what, in two views. A plugin sends the parts; Ruvi draws them and does the moving.
 
-Pictures: to add with the pull request.
+Pictures: the default theme, 100×28 cells, in a terminal window frame, with the code map of `ruvi-harness`. The names, the dots and `o organize` are the plugin's.
 
 ## What it is for
 
 By module: what is this program made of, and what does this one part do. From above: how does this part sit among all the others.
 
 ## States
+
+![Into a folder, a part and one that it uses, then from above and back](https://raw.githubusercontent.com/Rue0612/ruvi-media/c23a0b5e9913b7f678dba6901bf92d4b9b3451b8/ruvi/program-parts/walk.gif)
+
+The folders come first. `<CR>` goes in, one step at a time.
+
+![The folders](https://raw.githubusercontent.com/Rue0612/ruvi-media/c23a0b5e9913b7f678dba6901bf92d4b9b3451b8/ruvi/program-parts/folders.png)
+
+![In a folder](https://raw.githubusercontent.com/Rue0612/ruvi-media/c23a0b5e9913b7f678dba6901bf92d4b9b3451b8/ruvi/program-parts/inside.png)
+
+![One part, with those that use it and those it uses](https://raw.githubusercontent.com/Rue0612/ruvi-media/c23a0b5e9913b7f678dba6901bf92d4b9b3451b8/ruvi/program-parts/one-part.png)
+
+`Tab` shows every part, on the same one.
+
+![Every part, from above](https://raw.githubusercontent.com/Rue0612/ruvi-media/c23a0b5e9913b7f678dba6901bf92d4b9b3451b8/ruvi/program-parts/from-above.png)
 
 | State | On screen |
 | --- | --- |
