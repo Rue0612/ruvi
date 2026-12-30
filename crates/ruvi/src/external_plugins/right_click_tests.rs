@@ -188,7 +188,7 @@ fn a_card_offers_its_actions_then_the_maps() {
     let sent: Vec<_> = ui.flows.take_outgoing().into_iter().collect();
     assert!(matches!(
         &sent[..],
-        [FlowOutgoing::Action { params, .. }] if params.node == "a" && params.action == "pause"
+        [FlowOutgoing::Action { params, .. }] if params.node.as_deref() == Some("a") && params.action == "pause"
     ));
 }
 

@@ -114,7 +114,11 @@ Theme key: `more_msg_fg`.
 
 ## Lists
 
+A quickfix or location list is a panel under the code (`:help window-placement`).
+
+- `j` / `k` — Move down and up the entries
 - `<CR>` — Go to the entry under the cursor
+- `<Esc>` — Close the list
 
 ## Key hints
 
@@ -194,6 +198,7 @@ A plugin's walkthrough has its own tab: a tree drawn left to right, with a box p
 - `y` / `n` — Accept / reject the changes on screen (`:help map-review`)
 - `-` — Back from a group to the whole map
 - `q` — Back to the review
+- A letter or digit in the bar at the bottom — What the plugin can do with the whole map. The keys above come first; a right click on the map shows them all
 - `<Tab>` / `<S-Tab>` — Next / previous filter
 - `m` — Same as `<leader>htm`
 - `o` — Same as `<leader>hto`
@@ -208,7 +213,7 @@ Some plugins send a map with a project in the middle and its cards around it, su
 
 - `<CR>` — Open the card. A project, a team or a goal can open its own map. The first line then shows the way to it, and a card there can open a map you came through
 - `a` — Everything the card can do, each line with its key. `j` `k` `<CR>` or a click pick one, `<Esc>` closes
-- An action that asks for text opens a box beside the card: `<CR>` sends it, `<Esc>` cancels, and it edits like the text box of a chat
+- An action that asks for text opens a box beside the card, with its keys on its last line: `<CR>` sends it, `<Esc>` cancels, and it edits like the text box of a chat
 - `-`, `gg`, or moving past the edge — Back to all projects
 - `-` on the outer map — Close a map that was opened from another one (the last line then shows `- out`)
 - `zo` / `zi` — See the map from afar, with narrower cards that say less, or close again. Only on a map that plugins divide into inner maps

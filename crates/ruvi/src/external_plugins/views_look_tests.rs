@@ -2,7 +2,7 @@
 //! from, and a size that follows the text.
 
 use ruvi_protocols::plugin::{Style, View, ViewField, ViewKind};
-use ruvi_tui::ui::{CellGrid, CellModifiers, SELECTION_GLYPH};
+use ruvi_tui::ui::{CellGrid, CellModifiers};
 
 use super::{PluginViews, SIZES, TERM, key, list_view, screen, screen_sized, span, text};
 
@@ -40,7 +40,7 @@ fn a_window_is_a_block_with_its_plugin_and_no_border() {
 #[test]
 fn the_selected_row_has_another_background_and_no_mark() {
     let (grid, theme) = screen(&opened(list_view(3)));
-    assert!(!text(&grid).contains(SELECTION_GLYPH));
+    assert!(!text(&grid).contains('❯'));
     let (chosen, other) = (find(&grid, "item 0"), find(&grid, "item 1"));
     assert_eq!(chosen.1, other.1, "the texts stay aligned");
     let cell = |(row, col)| grid.get(row, col).unwrap();

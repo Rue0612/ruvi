@@ -54,7 +54,9 @@ impl EditorState {
     /// What the windows keep of `content`, and where the debugger's parts go.
     #[must_use]
     pub fn debug_areas(&self, content: Rect) -> (Rect, DebugAreas) {
-        let alone = self.tab_pages[&self.active_tab].root.window_ids().len() == 1;
+        // A list's panel is no window beside the code.
+        let ids = self.tab_pages[&self.active_tab].root.window_ids();
+        let alone = ids.len() - self.panels_among(&ids).len() == 1;
         self.shown_debug_view()
             .map_or((content, DebugAreas::default()), |view| {
                 view.split(content, alone)

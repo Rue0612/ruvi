@@ -462,7 +462,7 @@ impl ModalEngine {
     }
 
     pub(crate) fn insert_backspace(&mut self, editor: &mut EditorState) -> Result<(), ModalError> {
-        let clamped = editor.cursor().0.min(editor.active_buffer().len_chars());
+        let clamped = editor.cursor().0.min(editor.active_buffer().text_end().0);
         if clamped == 0 {
             self.pending_autoindent_row = None;
             return Ok(());

@@ -7,9 +7,11 @@ mod debug_draw;
 mod diagnostic_draw;
 mod gutter;
 mod inlay_draw;
+mod list_draw;
 pub(crate) mod message;
 mod pane;
 mod pane_ranges;
+mod pane_view;
 mod rounded_box;
 mod substitute_preview;
 mod tab_draw;
@@ -23,6 +25,7 @@ use self::debug_draw::render_debug;
 use self::message::render_messages;
 pub(crate) use self::pane::invisible_colors;
 use self::pane::{display_width_prefix, render_pane};
+use self::pane_view::PaneView;
 pub use self::rounded_box::draw_rounded_box;
 use self::substitute_preview::render_substitute_preview;
 pub(crate) use self::theme::mix;
@@ -36,19 +39,17 @@ use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 use ropey::RopeSlice;
-use ruvi_core::breakpoints::BreakpointKind;
 use ruvi_core::buffer::LineEnding;
-use ruvi_core::coords::{BufferRow, CharIdx, DisplayCol, VisualPoint, VisualRow};
+use ruvi_core::coords::{BufferRow, VisualRow};
 use ruvi_core::diagnostics::{DiagnosticRow, DiagnosticSeverity};
 use ruvi_core::diff::DiffRowKind;
-use ruvi_core::display_map::DisplayMap;
 use ruvi_core::editor::{
     RenderSnapshot, TabClose, TabSnapshot, VirtualLine, VisualSelectionKind,
-    VisualSelectionSnapshot, WindowOptions, WindowStop, tabline_visible,
+    VisualSelectionSnapshot, WindowOptions, tabline_visible,
 };
-use ruvi_core::git_signs::GitCell;
-use ruvi_core::highlight::{HighlightGroup, RowHighlights};
-use ruvi_core::indent_guides::{GuideColor, GuideRow};
+use ruvi_core::file_lines::line_count;
+use ruvi_core::highlight::HighlightGroup;
+use ruvi_core::indent_guides::GuideColor;
 use ruvi_core::layout::Rect;
 use ruvi_core::statusline::StatuslineStyle;
 use ruvi_core::todo_comments::{TodoKind, TodoRow};
@@ -155,9 +156,8 @@ pub fn render_snapshot_with_panel(
     let show_tabline = tabline_visible(snapshot.showtabline, snapshot.tabs.len(), term_rows);
     let beside = snapshot.side_panel || snapshot.debug.is_some();
     if !show_tabline && snapshot.windows.len() <= 1 && !beside {
-        let line_count = snapshot.rope.len_lines().max(1);
-        let (_, text_rows) =
-            viewport_text_size(term_cols, term_rows, line_count, &snapshot.options);
+        let lines = line_count(&snapshot.rope);
+        let (_, text_rows) = viewport_text_size(term_cols, term_rows, lines, &snapshot.options);
         let pane_height = if term_rows >= 3 {
             text_rows.saturating_add(1)
         } else {
@@ -185,10 +185,12 @@ pub fn render_snapshot_with_panel(
             encoding_lossy: snapshot.encoding_lossy,
             file_name: snapshot.file_name.as_deref(),
             view: snapshot.view,
+            list: win0.and_then(|w| w.list.as_deref()),
             active: true,
             diff_highlights: win0.map(|w| w.diff_highlights.as_ref()),
             diff_inline: win0.map(|w| &w.diff_inline),
             between: win0.map_or(Between::NONE, Between::of),
+            statusline_below: None,
             search_highlights: win0.map(|w| &w.search_highlights),
             search_match_count: win0.and_then(|w| w.search_match_count),
             yank_highlights: win0.map(|w| &w.yank_highlights),
@@ -237,10 +239,12 @@ pub fn render_snapshot_with_panel(
                 encoding_lossy: snapshot.encoding_lossy,
                 file_name: snapshot.file_name.as_deref(),
                 view: snapshot.view,
+                list: None,
                 active: true,
                 diff_highlights: None,
                 diff_inline: None,
                 between: Between::NONE,
+                statusline_below: None,
                 search_highlights: None,
                 search_match_count: None,
                 yank_highlights: None,
@@ -277,10 +281,12 @@ pub fn render_snapshot_with_panel(
                     encoding_lossy: win.encoding_lossy,
                     file_name: win.file_name.as_deref(),
                     view: win.view,
+                    list: win.list.as_deref(),
                     active: win.active,
                     diff_highlights: Some(&win.diff_highlights),
                     diff_inline: Some(&win.diff_inline),
                     between: Between::of(win),
+                    statusline_below: win.statusline_below,
                     search_highlights: Some(&win.search_highlights),
                     search_match_count: win.search_match_count,
                     yank_highlights: Some(&win.yank_highlights),
@@ -425,44 +431,6 @@ pub fn render_snapshot_with_panel(
             grid.set_cursor(active_cursor_pos, shape);
         }
     }
-}
-
-struct PaneView<'a> {
-    rect: Rect,
-    rope: &'a ropey::Rope,
-    display_map: &'a DisplayMap,
-    top_visual_row: VisualRow,
-    left_col: DisplayCol,
-    cursor: (BufferRow, CharIdx, VisualPoint),
-    options: &'a WindowOptions,
-    dirty: bool,
-    readonly: bool,
-    truncated: bool,
-    large_file_guard: bool,
-    binary_guard: bool,
-    encoding_lossy: bool,
-    file_name: Option<&'a str>,
-    view: bool,
-    active: bool,
-    diff_highlights: Option<&'a BTreeMap<BufferRow, DiffRowKind>>,
-    diff_inline: Option<&'a BTreeMap<BufferRow, Vec<(usize, usize)>>>,
-    between: Between<'a>,
-    search_highlights: Option<&'a BTreeMap<BufferRow, Vec<(usize, usize)>>>,
-    search_match_count: Option<(usize, usize)>,
-    yank_highlights: Option<&'a BTreeMap<BufferRow, Vec<(usize, usize)>>>,
-    current_search_match: Option<(BufferRow, usize, usize)>,
-    syntax_highlights: Option<&'a BTreeMap<BufferRow, RowHighlights>>,
-    fold_markers: Option<&'a BTreeMap<BufferRow, bool>>,
-    mark_signs: Option<&'a BTreeMap<BufferRow, char>>,
-    breakpoints: Option<&'a BTreeMap<BufferRow, BreakpointKind>>,
-    stop: Option<&'a WindowStop>,
-    git_signs: Option<&'a BTreeMap<BufferRow, GitCell>>,
-    indent_guides: Option<&'a BTreeMap<BufferRow, GuideRow>>,
-    todo_comments: Option<&'a BTreeMap<BufferRow, TodoRow>>,
-    diagnostics: Option<&'a BTreeMap<BufferRow, DiagnosticRow>>,
-    diagnostic_counts: [usize; 4],
-    filetype: Option<&'a str>,
-    line_ending: LineEnding,
 }
 
 #[expect(clippy::too_many_arguments, reason = "grid span writer")]

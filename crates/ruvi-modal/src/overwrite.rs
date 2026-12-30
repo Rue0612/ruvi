@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use ruvi_core::buffer::Buffer;
 use ruvi_core::disk_stamp::DiskStamp;
 use ruvi_core::editor::{BufferId, EditorState};
-use ruvi_core::io::{self, IoError};
+use ruvi_core::io::IoError;
 
 use crate::ex::Typed;
 use crate::{DispatchOutcome, ExCommand, ModalEngine, ModalError};
@@ -58,10 +58,8 @@ pub(crate) fn save_all(editor: &mut EditorState) -> Result<(), ModalError> {
     let mut changed = None;
     let mut failed = None;
     for id in ids {
-        if editor.buffer(id).is_some_and(Buffer::is_dirty)
-            && let Some(buf) = editor.buffer_mut(id)
-        {
-            match io::save_file(buf, None, false) {
+        if editor.buffer(id).is_some_and(Buffer::is_dirty) {
+            match editor.save_buffer(id, None, false) {
                 Ok(_) => {}
                 Err(err @ IoError::ChangedOnDisk(_)) => {
                     changed.get_or_insert(err);

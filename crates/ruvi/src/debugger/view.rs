@@ -6,6 +6,7 @@ use std::path::Path;
 use ropey::Rope;
 use ruvi_core::debug_view::{DebugStop, DebugView};
 use ruvi_core::editor::EditorState;
+use ruvi_core::file_lines::line_count;
 use ruvi_modal::KeymapRegistry;
 use ruvi_protocols::dap::types::Variable;
 
@@ -85,7 +86,7 @@ fn values(
     row: usize,
 ) -> BTreeMap<usize, RowValues> {
     // The file can be shorter than when it was built.
-    if row >= rope.len_lines() {
+    if row >= line_count(rope) {
         return BTreeMap::new();
     }
     let first = row.saturating_sub(FUNCTION_ROWS);

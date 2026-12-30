@@ -5,8 +5,10 @@
 //! any terminal or protocol crate.
 
 mod card;
+mod error;
 mod host_nodes;
 pub mod map;
+mod map_actions;
 mod menu;
 mod session;
 mod types;
@@ -21,14 +23,16 @@ pub use self::card::{
     MAX_CARD_LABEL_CHARS, MAX_CARD_LINES, MAX_LINE_SPANS, MAX_MAP_NAME_CHARS, MAX_PLACE,
     MAX_SPAN_CHARS,
 };
+pub use self::error::FlowError;
+pub use self::map_actions::FlowMapActionState;
 pub use self::menu::{CardMenu, CardMenuLine, CardMenuRow};
 pub use self::session::FlowSession;
 pub use self::types::{
     CodeAnchor, FLOW_TITLE_PREFIX, FlowActionEvent, FlowActionState, FlowBranch, FlowEdgeState,
-    FlowError, FlowFilterState, FlowFilterUpdate, FlowGroupState, FlowInputState, FlowLines,
-    FlowNodeKind, FlowNodeState, FlowOpenSpec, FlowReviewLayout, FlowSnapshot, FlowStyle,
-    FlowTarget, FlowUpdateSpec, FlowViewMode, HOST_NODE_PREFIX, MAX_ACTION_LABEL_CHARS,
-    MAX_CARD_ACTIONS, MAX_CARD_EDGES, MAX_CARD_NODES, MAX_COUNT_LABEL_CHARS, MAX_EDGE_LABEL_CHARS,
+    FlowFilterState, FlowFilterUpdate, FlowGroupState, FlowInputState, FlowLines, FlowNodeKind,
+    FlowNodeState, FlowOpenSpec, FlowReviewLayout, FlowSnapshot, FlowStyle, FlowTarget,
+    FlowUpdateSpec, FlowViewMode, HOST_NODE_PREFIX, MAX_ACTION_LABEL_CHARS, MAX_CARD_ACTIONS,
+    MAX_CARD_EDGES, MAX_CARD_NODES, MAX_COUNT_LABEL_CHARS, MAX_EDGE_LABEL_CHARS,
     MAX_FILTER_LABEL_CHARS, MAX_FLOW_ACTIONS, MAX_FLOW_COLUMNS, MAX_FLOW_EDGES, MAX_FLOW_FILTERS,
     MAX_FLOW_NODES, MAX_FLOW_TAGS, MAX_FLOW_TITLE_CHARS, MAX_FLOWS_PER_PLUGIN, MAX_GROUP_CHARS,
     MAX_INPUT_CHARS, MAX_NODE_BODY_CHARS, MAX_NODE_TITLE_CHARS, MAX_TAG_CHARS,
@@ -36,6 +40,7 @@ pub use self::types::{
 pub use self::validate::format_flow_title;
 
 use self::card::validate_line;
+use self::map_actions::validate_map_actions;
 use self::validate::{
     apply_update, sanitize_checked_single, sanitize_single_line, validate_active_filter,
     validate_columns, validate_edges, validate_filters, validate_groups, validate_nodes,
@@ -97,6 +102,7 @@ impl FlowStore {
             }
             None => nodes[0].id.clone(),
         };
+        let map_actions = validate_map_actions(spec.map_actions, spec.layout)?;
         let id = self.next_id.max(1);
         self.next_id = id + 1;
         self.sessions.push(FlowSession {
@@ -120,6 +126,7 @@ impl FlowStore {
             summary,
             revision: 1,
             back: spec.back,
+            map_actions,
         });
         Ok(id)
     }
