@@ -53,7 +53,7 @@ pub(crate) fn open_help_topic(
     let target = match help::resolve_help(query) {
         Ok(t) => t,
         Err(err_msg) => {
-            modal.set_status_message(Some(err_msg));
+            modal.show_error(err_msg);
             return;
         }
     };

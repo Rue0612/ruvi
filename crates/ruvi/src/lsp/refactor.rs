@@ -19,7 +19,7 @@ use ruvi_modal::{KeyCode, KeyPress};
 use ruvi_protocols::lsp::edits::resolve_edits;
 use ruvi_protocols::lsp::refactor::{ActionItem, EditPlan};
 
-/// Command id of `grn`: ask for the new name on the command line.
+/// Command id of `grn`: ask for the new name in a box.
 pub const RENAME_COMMAND: &str = "lsp.rename";
 /// Command id of `gra`: list the code actions.
 pub const CODE_ACTION_COMMAND: &str = "lsp.code_action";
@@ -31,14 +31,6 @@ const MENU_TITLE_CHARS: usize = 72;
 #[must_use]
 pub fn rename_target(command: &str) -> Option<&str> {
     command.strip_prefix(ruvi_modal::LSP_RENAME_TO_PREFIX)
-}
-
-/// The command-line text `grn` starts with: the rename command and the word
-/// under the cursor, ready to edit.
-#[must_use]
-pub fn rename_prefill(editor: &EditorState) -> Option<String> {
-    let word = ruvi_modal::word_under_cursor(editor.active_buffer(), editor.cursor())?;
-    Some(format!("lsprename {word}"))
 }
 
 /// The bytes a code action request covers: the Visual selection, or the
@@ -82,29 +74,23 @@ pub fn is_refactor_command(command: &str) -> bool {
     command == RENAME_COMMAND || command == CODE_ACTION_COMMAND || rename_target(command).is_some()
 }
 
-/// Runs one of our commands. `grn` opens the command line with
-/// `:lsprename {word}` for the user to edit; `:lsprename` and `gra` ask the
-/// servers. Returns a message to show right away.
+/// Runs one of our commands. `grn` opens the box for the new name;
+/// `:lsprename` and `gra` ask the servers. Returns a message to show right
+/// away.
 pub fn run_command(
     command: &str,
     editor: &mut EditorState,
     modal: &mut ruvi_modal::ModalEngine,
     lsp: Option<&mut crate::lsp::sync::LspSync>,
+    plugins: &mut crate::plugin::PluginHost,
 ) -> Option<String> {
     use ruvi_modal::Action;
-    if command == RENAME_COMMAND {
-        let Some(text) = rename_prefill(editor) else {
-            return Some("No identifier under the cursor".to_owned());
-        };
-        let typed = text.chars().map(Action::CommandInput);
-        for action in std::iter::once(Action::EnterCommand).chain(typed) {
-            let _ = modal.execute_action(action, editor);
-        }
-        return None;
-    }
     let Some(lsp) = lsp else {
         return Some("Language servers are turned off (lsp = false)".to_owned());
     };
+    if command == RENAME_COMMAND {
+        return super::rename_box::open(editor, plugins);
+    }
     if let Some(name) = rename_target(command) {
         return lsp.rename(editor, name);
     }
@@ -496,14 +482,7 @@ mod tests {
     }
 
     #[test]
-    fn rename_prefills_the_word_and_parses_back() {
-        let mut editor = EditorState::new();
-        editor.open_text("let counter = 1;\n", None);
-        editor.set_cursor(CharIdx(6));
-        assert_eq!(
-            rename_prefill(&editor).as_deref(),
-            Some("lsprename counter")
-        );
+    fn the_new_name_is_what_follows_the_command() {
         assert_eq!(rename_target("lsp.rename_to total"), Some("total"));
         assert_eq!(rename_target("lsp.rename"), None);
     }

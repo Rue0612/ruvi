@@ -1,10 +1,12 @@
-//! What the screen shows while a `:s` command is typed: the preview pane, and
+//! What the screen shows while a `:s` command is typed: the preview, and
 //! the highlight on the text that would be replaced.
 //!
 //! This runs on every key, so its cost must not grow with the file: only the
 //! rows on screen are highlighted, and the pane reads a bounded part of the range.
 
 use std::sync::Arc;
+
+use ruvi_core::editor::SubstitutePreviewSnapshot;
 
 use super::*;
 
@@ -15,29 +17,41 @@ const PREVIEW: ex::PreviewLimits = ex::PreviewLimits {
 
 impl ModalEngine {
     pub(crate) fn update_substitute_preview(&mut self, editor: &mut EditorState) {
-        let rows = editor.active_visible_rows();
-        let live = (self.inccommand == IncCommandMode::Split)
-            .then(|| ex::parse_live_substitute(&self.cmdline))
-            .flatten()
-            .and_then(|spec| {
-                let (cursor_row, _) = editor.cursor_row_byte_col();
-                ex::live_substitute(
-                    editor.active_buffer(),
-                    cursor_row.0,
-                    &spec,
-                    self.search_engine.last_pattern(),
-                    self.search_engine.options(),
-                    PREVIEW,
-                    &rows,
-                )
-            });
-        let Some(live) = live else {
+        let typing = (self.inccommand == IncCommandMode::Split)
+            .then(|| ex::typing_substitute(&self.cmdline))
+            .flatten();
+        let Some(typing) = typing else {
             self.end_substitute_preview(editor);
             return;
         };
-        editor.set_substitute_preview(live.preview.map(|p| p.to_snapshot()));
+        let rows = editor.active_visible_rows();
+        let last_search = self.search_engine.last_pattern();
+        let looks = typing.pattern_closed || !typing.spec.pattern.is_empty();
+        let live = looks.then(|| {
+            let (cursor_row, _) = editor.cursor_row_byte_col();
+            let spec = typing.previewed();
+            let options = self.search_engine.options();
+            let buffer = editor.active_buffer();
+            ex::live_substitute(
+                buffer,
+                cursor_row.0,
+                &spec,
+                last_search,
+                options,
+                PREVIEW,
+                &rows,
+            )
+        });
+        let live = live.flatten();
+        let mut command = typing.shown(last_search, self.key_hints_enabled);
+        command.counted = live.is_some();
+        let (preview, matches) = live.map_or_else(Default::default, |live| {
+            let preview = live.preview.map(|preview| preview.to_snapshot());
+            (preview.unwrap_or_default(), live.matches)
+        });
+        editor.set_substitute_preview(Some(SubstitutePreviewSnapshot { command, ..preview }));
         // No match positions: they would feed the statusline a count of the screen only.
-        editor.set_search_highlights_shared(Arc::new(live.matches), Arc::default(), None);
+        editor.set_search_highlights_shared(Arc::new(matches), Arc::default(), None);
         self.substitute_marked = Some(rows);
     }
 

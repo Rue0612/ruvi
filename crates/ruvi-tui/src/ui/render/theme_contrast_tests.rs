@@ -2,6 +2,7 @@
 //! that must be told apart in every built-in theme.
 
 use super::*;
+use crate::ui::render::substitute_preview;
 
 const WCAG_AA_TEXT: f64 = 4.5;
 const WCAG_AA_NON_TEXT: f64 = 3.0;
@@ -484,5 +485,17 @@ fn context_menu_meets_wcag_aa_contrast() {
             ("float_border_fg on base", t.float_border_fg, base),
         ];
         assert_min_contrast(name, &nontext, WCAG_AA_NON_TEXT);
+    }
+}
+
+#[test]
+fn substitute_preview_meets_wcag_aa_contrast() {
+    for t in [UiTheme::default(), opaque_high_contrast()] {
+        let pairs = [
+            ("quiet text", substitute_preview::quiet(&t), t.float_bg),
+            ("letters", t.dialog_key_fg, t.float_bg),
+            ("new text", t.float_bg, t.git.added),
+        ];
+        assert_min_contrast("substitute preview", &pairs, WCAG_AA_TEXT);
     }
 }

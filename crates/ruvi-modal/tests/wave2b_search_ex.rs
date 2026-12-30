@@ -422,7 +422,8 @@ fn confirm_substitute_session_steps_y_n_a_l_q_and_commits_atomically() {
 
     assert_eq!(session.candidates().len(), 4);
     assert_eq!(session.current_highlight(), Some((BufferRow(0), 0, 3)));
-    assert!(session.prompt_message().contains("replace with \"dog\""));
+    let question = session.question().unwrap();
+    assert_eq!((question.replacement.as_str(), question.at), ("dog", 1));
 
     // 1: y (accept)
     assert_eq!(

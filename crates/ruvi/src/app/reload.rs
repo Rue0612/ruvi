@@ -264,7 +264,7 @@ fn reload_config_with(
     };
     let (mut new, mut warnings) = match RuviConfig::load_for_reload_warnings(&paths) {
         Err(message) => {
-            modal.set_status_message(Some(message));
+            modal.show_error(message);
             return true;
         }
         Ok(loaded) => loaded,

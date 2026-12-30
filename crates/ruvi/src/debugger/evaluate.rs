@@ -6,10 +6,9 @@ use ruvi_core::overlays::{DialogChoice, DialogSnapshot};
 use ruvi_core::text_input::TextInput;
 use ruvi_core::visible_text::visible_text;
 use ruvi_protocols::dap::ExpressionQuestion;
-use ruvi_tui::ui::docked_input::DockedInputView;
+use ruvi_tui::ui::docked_input::{DockedInputView, render_field};
 use ruvi_tui::ui::{Block, CellGrid, CursorShape, UiTheme, draw_block, render_compact_fallback};
 
-use super::form::draw::draw_field;
 use super::panel::{Stopped, place, short_name};
 
 const FIELD_TITLE: &str = "Evaluate an expression";
@@ -52,7 +51,7 @@ pub(super) fn draw(field: &TextInput, grid: &mut CellGrid, theme: &UiTheme) {
         focused: true,
         notes: &[],
     };
-    let cursor = draw_field(&view, inner, grid, theme);
+    let cursor = render_field(&view, inner, grid, theme);
     grid.set_cursor(cursor, CursorShape::Bar);
 }
 

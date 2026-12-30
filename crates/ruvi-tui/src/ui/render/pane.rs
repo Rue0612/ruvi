@@ -1060,7 +1060,7 @@ pub(super) fn render_pane(
             active: shown_active,
             ..*pane
         };
-        render_statusline(&footer, snapshot, grid, status_row, span.0, span.1, theme);
+        let _ = render_statusline(&footer, snapshot, grid, status_row, span.0, span.1, theme);
     }
 
     if pane.active
