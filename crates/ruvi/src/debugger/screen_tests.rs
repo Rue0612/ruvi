@@ -148,8 +148,12 @@ fn own_root(file: &Path) -> PathBuf {
     file.parent().unwrap().to_owned()
 }
 
-fn variable(path: &[&str]) -> Entry {
-    Entry::Variable(path.iter().map(|&name| name.to_owned()).collect())
+fn path(names: &[&str]) -> VariablePath {
+    names.iter().map(|&name| name.to_owned()).collect()
+}
+
+fn variable(names: &[&str]) -> Entry {
+    Entry::Variable(path(names))
 }
 
 #[test]
@@ -165,8 +169,8 @@ fn a_stop_goes_to_its_line_and_shows_the_values() {
     assert_eq!(view.status, "Stopped at line 3");
     let stop = view.stop.as_ref().unwrap();
     assert_eq!((&stop.path, stop.row), (&rig.file, 2));
-    assert_eq!(stop.values[&0], "a = 3");
-    assert_eq!(stop.values[&1], "sum = {x:6}");
+    assert_eq!(stop.values[&0][0].1, "a = 3");
+    assert_eq!(stop.values[&1][0].1, "sum = {x:6}");
     let hints = "F5 go on · F2 over · F1 into · F3 out · F7 hide panel · ";
     assert!(view.hints.starts_with(hints), "{}", view.hints);
     assert!(view.hints.ends_with("d more"), "{}", view.hints);
@@ -179,6 +183,9 @@ fn the_keys_open_variables_and_calls_in_the_panel() {
     assert_eq!(rig.selected(), variable(&["Local"]));
     rig.key(KeyCode::Char('j'));
     // `a` has no parts, so there is nothing to open in it.
+    assert_eq!(rig.selected(), Entry::Value(path(&["Local", "a"])));
+    assert_eq!(rig.key(KeyCode::Enter), []);
+    rig.key(KeyCode::Char('j'));
     let sum = variable(&["Local", "sum"]);
     assert_eq!(rig.selected(), sum);
     rig.key(KeyCode::Char('l'));
@@ -382,4 +389,52 @@ fn a_line_offers_what_it_can_do() {
         "Run to this line",
     ];
     assert_eq!(menu(&rig), stopped);
+}
+
+#[test]
+fn a_variable_is_watched_from_the_panel_and_from_the_code() {
+    let mut rig = Rig::stopped();
+    let sum = path(&["Local", "sum"]);
+    let watches = |rig: &mut Rig| rig.screen().run.panel.is_watched(&sum);
+    rig.command(FOCUS_PANEL);
+    rig.key(KeyCode::Char('w'));
+    rig.key(KeyCode::Char('j'));
+    rig.key(KeyCode::Char('j'));
+    rig.key(KeyCode::Char('w'));
+    assert!(watches(&mut rig));
+    assert_eq!(rig.selected(), Entry::Variable(sum.clone()));
+    // Its own line of the list takes it away.
+    rig.key(KeyCode::Char('j'));
+    assert_eq!(rig.selected(), variable(&["Watch", "Local", "sum"]));
+    rig.key(KeyCode::Char('w'));
+    assert!(!watches(&mut rig));
+
+    let said = |rig: &mut Rig| rig.screen().run.message.take().unwrap();
+    // The cursor is on `fn`, then on `sum`.
+    rig.command(WATCH);
+    assert_eq!(said(&mut rig), NO_VARIABLE);
+    let at = CODE.find("sum").unwrap();
+    rig.editor.set_cursor(ruvi_core::coords::CharIdx(at));
+    rig.command(WATCH);
+    assert_eq!(said(&mut rig), "Watching sum");
+    assert!(watches(&mut rig));
+}
+
+#[test]
+fn a_right_click_on_a_variable_offers_to_watch_it() {
+    let mut rig = Rig::stopped();
+    let menu = |rig: &mut Rig, row| {
+        let screen = rig.host.get_mut::<DebugScreen>().unwrap();
+        let offered = screen.panel_menu((row, 2), &rig.editor)?;
+        rig.show();
+        Some(offered.iter().map(|o| o.label).collect::<Vec<_>>())
+    };
+    let top = rig.editor.shown_debug_areas().panel.unwrap().row;
+    // The title, the group, then `a`.
+    assert_eq!(menu(&mut rig, top), Some(vec![]));
+    assert_eq!(menu(&mut rig, top + 2), Some(vec!["Add to Watch"]));
+    rig.command(WATCH_SELECTED);
+    assert_eq!(menu(&mut rig, top + 2), Some(vec!["Remove from Watch"]));
+    let screen = rig.host.get_mut::<DebugScreen>().unwrap();
+    assert!(screen.panel_menu((top, TERM.0 - 1), &rig.editor).is_none());
 }
