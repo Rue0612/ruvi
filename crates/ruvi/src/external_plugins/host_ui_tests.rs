@@ -40,6 +40,8 @@ fn anchored_flow(path: &str) -> UiFlowOpenParams {
         active_filter: None,
         groups: Vec::new(),
         columns: Vec::new(),
+        stages: Vec::new(),
+        map_name: None,
         layout: ruvi_protocols::plugin::FlowLayout::default(),
         summary: Vec::new(),
         back: false,

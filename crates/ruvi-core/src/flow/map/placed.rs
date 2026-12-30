@@ -9,7 +9,8 @@ use super::super::card::{FlowCardState, FlowLayout, FlowPlace};
 use super::super::session::FlowSession;
 use super::around::{ROWS, around_slot, behind, card_box, card_rows, row_step};
 use super::columns::Columns;
-use super::{MapBox, MapLayout, MapLink, MapSizes, MapStep, MapView, MapZoom, afar};
+use super::follow::way_to;
+use super::{MapLayout, MapLink, MapSizes, MapStep, MapView, MapZoom, afar};
 use crate::flow::FlowStyle;
 
 /// The middle of a map.
@@ -202,7 +203,7 @@ pub(super) fn layout(session: &FlowSession, view: &MapView, sizes: MapSizes) -> 
             .map_or_else(Vec::new, |(here, there)| {
                 behind(&map.boxes[here], there, &outer)
             });
-        map.trail = trail(session, view, middle.map(|at| &map.boxes[at]));
+        map.trail = trail_to(session, view);
         map.level = map.trail.last().cloned();
     }
     // On the outer map the cursor hides nothing: every card stays within
@@ -213,15 +214,22 @@ pub(super) fn layout(session: &FlowSession, view: &MapView, sizes: MapSizes) -> 
     map
 }
 
-/// The titles in the middle of each map on the way to this one.
-fn trail(session: &FlowSession, view: &MapView, middle: Option<&MapBox>) -> Vec<String> {
-    let title = |step: &MapStep| {
-        let cards = cards_of(session, step.map.as_deref());
-        let middle = cards.iter().find(|(_, at)| *at == MIDDLE)?;
-        Some(session.nodes[middle.0].title.clone())
+/// The title of the card in the middle of the map of `step`.
+fn title_of(session: &FlowSession, step: &MapStep) -> Option<String> {
+    let cards = cards_of(session, step.map.as_deref());
+    let (node, _) = cards.iter().find(|(_, at)| *at == MIDDLE)?;
+    Some(session.nodes[*node].title.clone())
+}
+
+/// The titles in the middle of each map on the way to the one `view` is on,
+/// itself last.
+pub(super) fn trail_to(session: &FlowSession, view: &MapView) -> Vec<String> {
+    let step = MapStep {
+        map: view.level.clone(),
+        card: String::new(),
     };
-    let here = middle.map(|b| b.title.clone());
-    view.came.iter().filter_map(title).chain(here).collect()
+    let steps = view.came.iter().chain([&step]);
+    steps.filter_map(|step| title_of(session, step)).collect()
 }
 
 /// Leaves out what the selected card has nothing to do with, when it is one
@@ -271,10 +279,18 @@ impl MapView {
             return self.leave_placed(session);
         }
         let first = first_to_see(session, Some(&name));
-        self.came.push(MapStep {
-            map: self.level.replace(name),
-            card: card.to_owned(),
-        });
+        if session.layout.is_board() {
+            // A board shows no map of its own for a card: the map does.
+            session.layout = FlowLayout::Around;
+            session.bump_revision();
+            self.came = way_to(session, &name);
+            self.level = Some(name);
+        } else {
+            self.came.push(MapStep {
+                map: self.level.replace(name),
+                card: card.to_owned(),
+            });
+        }
         self.reframe();
         first.is_none_or(|first| self.select(session, &first)) || self.level.is_some()
     }
@@ -292,6 +308,8 @@ impl MapView {
             let card = card.or_else(|| first_to_see(session, step.map.as_deref()));
             self.level = step.map;
             self.reframe();
+            // The wider board has the selected card too.
+            let card = card.filter(|_| !session.layout.is_board());
             if let Some(card) = card {
                 let _ = self.select(session, &card);
             }
