@@ -1,7 +1,8 @@
 //! Rows of a chat at one width: each block's text wrapped to the cells left
 //! after its lead, panels padded by a row above and below, and one gap row
-//! between blocks. A task takes one row, cut and not wrapped, and a branch of
-//! the message above has no gap before it.
+//! between blocks. A task takes one row, cut and not wrapped, and one for its
+//! keys, which is the gap after it. A branch of the message above has no gap
+//! before it.
 
 use super::{ChatBlock, ChatBlockKind, ChatDelta};
 use crate::visible_text::visible_width;
@@ -142,7 +143,8 @@ impl ChatLayout {
     /// Appends wrapped rows for `blocks[first_new..]` at `width`.
     fn push_blocks(&mut self, blocks: &[ChatBlock], first_new: usize, width: u16) {
         for (index, block) in blocks.iter().enumerate().skip(first_new) {
-            if index > 0 && block.kind != ChatBlockKind::Subtask {
+            let before = index.checked_sub(1).map(|before| blocks[before].kind);
+            if before.is_some_and(|before| has_gap(before, block.kind)) {
                 for _ in 0..GAP_ROWS {
                     self.rows.push(ChatRow {
                         block: index,
@@ -309,6 +311,12 @@ fn layout_block(block: &ChatBlock, index: usize, width: u16, out: &mut Vec<ChatR
             kind: ChatRowKind::Pad,
         });
     }
+}
+
+/// Whether a gap row is between a block and the next one. The row for the keys
+/// of a task is one already, and a branch hangs from what is above it.
+fn has_gap(above: ChatBlockKind, below: ChatBlockKind) -> bool {
+    above != ChatBlockKind::Task && below != ChatBlockKind::Subtask
 }
 
 /// Appends the row of a task, its title. One that is no branch has a row under

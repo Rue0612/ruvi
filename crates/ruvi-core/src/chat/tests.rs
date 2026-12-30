@@ -289,6 +289,7 @@ fn a_task_is_one_row_and_a_branch_has_no_gap_before_it() {
         (2, ChatBlockKind::Subtask, long),
         (3, ChatBlockKind::Subtask, "second\nline"),
         (4, ChatBlockKind::Task, long),
+        (5, ChatBlockKind::Task, "b"),
     ] {
         chat.append(id, kind, text).unwrap();
     }
@@ -307,6 +308,9 @@ fn a_task_is_one_row_and_a_branch_has_no_gap_before_it() {
             title("second".len()),
             ChatRowKind::Gap,
             title(long.len()),
+            // It stands for the gap too.
+            ChatRowKind::Hint,
+            title(1),
             ChatRowKind::Hint,
         ]
     );
