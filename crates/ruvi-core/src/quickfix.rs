@@ -34,6 +34,8 @@ pub struct QuickfixEntry {
     pub text: String,
     /// Severity classification.
     pub severity: DiagSeverity,
+    /// Diagnostic code (`E0308`), if it has one.
+    pub code: Option<String>,
 }
 
 /// Ordered list of diagnostic/search locations with a current cursor index.

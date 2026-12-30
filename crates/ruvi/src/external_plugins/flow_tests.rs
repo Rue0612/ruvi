@@ -134,9 +134,11 @@ fn open_params() -> UiFlowOpenParams {
         filters: Vec::new(),
         active_filter: None,
         groups: Vec::new(),
+        columns: Vec::new(),
         layout: ruvi_protocols::plugin::FlowLayout::default(),
         summary: Vec::new(),
         back: false,
+        actions: Vec::new(),
     }
 }
 
@@ -225,7 +227,7 @@ fn inline_reply_submits_action_without_closing_and_live_updates() {
             plugin: "ai".into(),
             params: UiFlowActionParams {
                 flow: res.flow,
-                node: "entry".into(),
+                node: Some("entry".into()),
                 action: "fix".into(),
                 text: None,
             },
@@ -248,7 +250,7 @@ fn inline_reply_submits_action_without_closing_and_live_updates() {
             plugin: "ai".into(),
             params: UiFlowActionParams {
                 flow: res.flow,
-                node: "entry".into(),
+                node: Some("entry".into()),
                 action: "reply".into(),
                 text: Some("check alg".into()),
             },
@@ -287,6 +289,8 @@ fn inline_reply_submits_action_without_closing_and_live_updates() {
                 filters: None,
                 active_filter: FlowFilterUpdate::Keep,
                 groups: None,
+                columns: None,
+                actions: None,
                 summary: None,
             },
         )
@@ -358,6 +362,22 @@ fn code_as_button_anchors_jump_to_targets() {
     assert_eq!(flows.active_snapshot().unwrap().active_node.id, "entry");
 }
 
+/// Ruvi says who shows a flow, never the title of a plugin.
+#[test]
+fn a_title_cannot_name_another_plugin() {
+    let mut flows = PluginFlows::new();
+    let mut params = open_params();
+    params.title = Some("Plugin ruvi-harness: Walkthrough".to_owned());
+    flows.handle_open("plugin_a", params).unwrap();
+    let mut grid = CellGrid::new(100, 24);
+    flows.render(&mut grid, &UiTheme::default());
+    let rows: Vec<_> = (0..grid.height()).map(|r| grid.row_text(r)).collect();
+    let screen = rows.join("\n");
+    assert!(screen.contains("Walkthrough"), "{screen}");
+    assert!(screen.contains("Plugin plugin_a"), "{screen}");
+    assert!(!screen.contains("ruvi-harness"), "{screen}");
+}
+
 #[test]
 fn anti_spoofing_prefix_and_plugin_crash_cleanup() {
     let mut flows = PluginFlows::new();
@@ -371,10 +391,9 @@ fn anti_spoofing_prefix_and_plugin_crash_cleanup() {
         .map(|r| grid.row_text(r))
         .collect::<Vec<_>>()
         .join("\n");
-    assert!(
-        screen.contains("Plugin plugin_b: Auth Bug Hunt"),
-        "{screen}"
-    );
+    for part in ["Auth Bug Hunt", "Plugin plugin_b"] {
+        assert!(screen.contains(part), "{screen}");
+    }
 
     assert!(flows.owners().contains("plugin_a"));
     assert!(flows.owners().contains("plugin_b"));

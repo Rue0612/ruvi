@@ -102,12 +102,12 @@ fn wrap(line: &str, out: &mut Vec<String>) {
 pub fn show(editor: &mut EditorState, kind: NavKind, outcome: NavOutcome) -> Option<String> {
     match outcome {
         NavOutcome::Hover(markdown) => {
-            let (title, mode) = if kind == NavKind::SignatureHelp {
-                ("Signature", FloatMode::Insert)
+            let mode = if kind == NavKind::SignatureHelp {
+                FloatMode::Insert
             } else {
-                ("Hover", FloatMode::Normal)
+                FloatMode::Normal
             };
-            editor.open_text_float(title, hover_lines(&markdown), mode);
+            editor.open_text_float(hover_lines(&markdown), mode);
             None
         }
         NavOutcome::Locations(found) => show_locations(editor, kind, &found),
@@ -131,6 +131,7 @@ fn show_locations(
             col: l.col,
             text: l.preview.clone(),
             severity: DiagSeverity::Info,
+            code: None,
         })
         .collect();
     if let [only] = entries.as_slice() {

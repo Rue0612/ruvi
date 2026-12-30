@@ -11,6 +11,7 @@
 - `ex` (`commands`, `confirm`, `cquit`, `set`) — `:` commands
 - `splits` (`windows`, `tabs`, `quickfix`, `diff`) — Windows, tabs, lists and diff
 - `files` (`file_tree`, `persistence`, `editorconfig`, `watcher`) — File tree, pickers and saved state
+- `debug` (`debugger`, `breakpoints`) — Breakpoints
 - `config` (`themes`, `keymaps`, `lsp`, `servers`) — Settings, keymaps and language servers
 - `options` (`config.toml`) — Every option
 - `theme` (`colors`, `syntax-groups`) — Theme keys

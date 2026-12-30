@@ -1,4 +1,5 @@
-//! The map tab of a flow of cards (`layout: "around"`, decision 0042): its
+//! The map tab of a flow of cards (`layout: "around"`, decision 0042, or
+//! `"columns"`, decision 0107): its
 //! keys, the actions of its cards, and what it shows around them. Placing,
 //! moving and the tab itself are the map tab's ([`super::map_tab`]).
 
@@ -6,10 +7,10 @@ use ruvi_core::editor::{EditorState, TabId};
 use ruvi_core::flow::map::{MapLayout, MapPlacement};
 use ruvi_core::flow::{FlowLayout, FlowSession};
 use ruvi_modal::keymap_spec::MAP_FILETYPE;
-use ruvi_modal::{KeyCode, KeyPress, KeyScope, KeymapRegistry, Mode};
+use ruvi_modal::{Action, KeyCode, KeyPress, KeyScope, KeymapRegistry, Mode};
 use ruvi_tui::ui::flow::{
-    CardsFrame, GlidingCard, hit_test_cards, keys_fit, render_card_menu, render_card_typing,
-    render_cards,
+    CardsFrame, GlidingCard, ViewKeys, hit_test_cards, hit_test_views, keys_fit, render_card_menu,
+    render_card_typing, render_cards,
 };
 use ruvi_tui::ui::{CellGrid, CursorShape, UiTheme};
 
@@ -17,12 +18,14 @@ use super::flow::PluginFlows;
 use super::host_ui::PluginUi;
 use super::key_hints::keys_of;
 use super::map_actions::{
-    ACTIONS, BACK, ENTER, KEYS, SELECT_DOWN, SELECT_LEFT, SELECT_RIGHT, SELECT_UP, UP, ZOOM_IN,
+    ACTIONS, BACK, BOARD, ENTER, KEYS, SELECT_DOWN, SELECT_LEFT, SELECT_RIGHT, SELECT_UP,
+    TOGGLE_MAP, UP, ZOOM_IN,
 };
 use super::map_menu::menu_keys;
 use super::map_review;
 use super::map_tab::{MapTabs, canvas_size, layout_here, map_area, sizes};
-use super::map_typing::{OverCard, typing_keys};
+use super::map_typing::OverCard;
+use super::map_whole;
 
 /// Word for the keys that move between cards.
 const MOVE: &str = "move";
@@ -39,7 +42,7 @@ const GO_BACK: &str = "back";
 
 /// Whether `session` is a map of cards.
 pub(super) fn is_cards(session: &FlowSession) -> bool {
-    session.layout == FlowLayout::Around
+    session.layout != FlowLayout::Tree
 }
 
 /// The user's keys of the map commands shown under the cards.
@@ -51,8 +54,12 @@ pub(crate) struct CardKeys {
     zoom_in: String,
     up: String,
     back: String,
+    /// The keys that go between the map and the board.
+    pub(super) views: ViewKeys,
     /// The keys that answer a review's node, and what they do.
     pub(super) answers: Vec<(String, &'static str)>,
+    /// The characters no action of a whole map can have.
+    pub(super) kept: Vec<char>,
 }
 
 #[cfg(test)]
@@ -77,7 +84,12 @@ impl CardKeys {
             zoom_in: keys(&[ZOOM_IN]),
             up: keys(&[UP]),
             back: keys(&[BACK]),
+            views: ViewKeys {
+                map: keys(&[TOGGLE_MAP]),
+                board: keys(&[BOARD]),
+            },
             answers: map_review::answer_keys(registry),
+            kept: map_whole::kept_keys(registry),
         }
     }
 
@@ -103,7 +115,10 @@ impl CardKeys {
         } else if let Some(first) = actions.first().filter(|a| a.key.is_none()) {
             keys.push((self.enter.clone(), first.label.clone()));
         }
+        // A flow with a board keeps that key for it.
+        let taken = |key: char| session.has_map_and_board() && self.views.board == key.to_string();
         let with_key = actions.iter().filter_map(|a| Some((a.key?, &a.label)));
+        let with_key = with_key.filter(|(key, _)| !taken(*key));
         let with_key: Vec<_> = with_key
             .map(|(key, label)| (key.to_string(), label.clone()))
             .collect();
@@ -139,9 +154,11 @@ pub(super) fn render(
         title: &session.title,
         summary: &session.summary,
         gliding,
+        views: session.has_map_and_board().then_some(&keys.views),
         keys: &match over {
             Some(OverCard::Menu(_)) => menu_keys(),
-            Some(OverCard::Typing(_)) => typing_keys(),
+            // The text box says its own keys.
+            Some(OverCard::Typing(_)) => Vec::new(),
             None => keys.shown(session, map, goes_in, |keys| keys_fit(keys, area)),
         },
     };
@@ -177,13 +194,62 @@ pub(super) fn is_bound(registry: &KeymapRegistry, filetype: &str, key: KeyPress)
         filetype: filetype.into(),
     };
     let entries = registry.entries_for_scope(&scope);
-    // On a map of cards, the keys that answer a review are free.
-    let used = entries.iter().filter(|e| !map_review::is_answer(&e.action));
+    // On a map of cards, the keys that answer a review are free, and so is
+    // the board's: see `is_taken`.
+    let free = |action| map_review::is_answer(action) || is_board(action);
+    let used = entries.iter().filter(|e| !free(&e.action));
     let mut keys = used.filter_map(|e| e.sequence.0.first());
     keys.any(|first| first.normalized() == key)
 }
 
+fn is_board(action: &Action) -> bool {
+    matches!(action, Action::Custom(id) if id.as_str() == BOARD)
+}
+
+/// Whether the map takes `key` before the cards of `session` do. Only a flow
+/// with a board has a key for it, so that no other plugin loses one.
+pub(super) fn is_taken(registry: &KeymapRegistry, session: &FlowSession, key: KeyPress) -> bool {
+    let board = || keys_of(registry, MAP_FILETYPE, KEYS, &[BOARD]).pop();
+    let is_board = |notation: String| {
+        let mut chars = notation.chars();
+        chars.next().map(KeyPress::char) == Some(key) && chars.next().is_none()
+    };
+    is_bound(registry, MAP_FILETYPE, key)
+        || (session.has_map_and_board() && board().is_some_and(is_board))
+}
+
 impl MapTabs {
+    /// Shows the flow of the active tab as its map or its board. Returns
+    /// whether that changed anything.
+    pub(super) fn show_as(
+        &mut self,
+        layout: FlowLayout,
+        flows: &mut PluginFlows,
+        editor: &EditorState,
+    ) -> bool {
+        let Some((flow, view)) = self.view_mut(editor.active_tab_id()) else {
+            return false;
+        };
+        let Some(session) = flows.session_mut(flow) else {
+            return false;
+        };
+        let area = canvas_size(map_area(editor), session);
+        view.show_as(session, layout, sizes(editor), area)
+    }
+
+    /// The view named at screen `at`, on a flow that has both.
+    pub(super) fn view_at(
+        &self,
+        flows: &PluginFlows,
+        editor: &EditorState,
+        at: (u16, u16),
+    ) -> Option<FlowLayout> {
+        let flow = self.flow_in(editor.active_tab_id())?;
+        let session = flows.sessions().iter().find(|s| s.id == flow)?;
+        let hit = || hit_test_views(&self.card_keys.views, map_area(editor), at);
+        session.has_map_and_board().then(hit).flatten()
+    }
+
     /// Whether tab `tab` shows a map of cards.
     pub(super) fn shows_cards(&self, tab: TabId, flows: &PluginFlows) -> bool {
         let flow = self.flow_in(tab);
@@ -238,12 +304,15 @@ impl PluginUi {
             return false;
         };
         let plain = !key.modifiers.ctrl && !key.modifiers.alt;
-        if !plain || !ch.is_ascii_alphanumeric() || is_bound(registry, MAP_FILETYPE, key) {
+        if !plain || !ch.is_ascii_alphanumeric() {
             return false;
         }
         let Some(session) = self.cards_here(editor) else {
             return false;
         };
+        if is_taken(registry, session, key) {
+            return false;
+        }
         let actions = session.active().map_or(&[][..], |n| &n.actions);
         let Some(action) = actions.iter().find(|a| a.key == Some(ch)) else {
             return false;
@@ -296,3 +365,7 @@ impl PluginUi {
 #[cfg(test)]
 #[path = "map_cards_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "map_board_tests.rs"]
+mod board_tests;

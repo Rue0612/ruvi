@@ -2,7 +2,8 @@
 
 use std::path::PathBuf;
 
-use ruvi_core::editor::TabId;
+use ruvi_core::breakpoints::Breakpoint;
+use ruvi_core::editor::{BufferId, TabId};
 use ruvi_modal::Action;
 
 use super::PendingTarget;
@@ -38,6 +39,9 @@ pub enum HostRequest {
     RevealInTree(PathBuf),
     /// Put this text in the unnamed register (and clipboard).
     Yank(String),
+    /// Copy this text to the system's clipboard and say so. The user asked
+    /// for it, whatever `clipboard` in `config.toml` says.
+    Copy(String),
     /// Open `:help` at this tag.
     Help(String),
     /// Open the `:` command line holding this text.
@@ -55,4 +59,11 @@ pub enum HostRequest {
     },
     /// A path was removed from disk (moved to trash).
     PathRemoved(PathBuf),
+    /// Put this breakpoint on a line, over the one there.
+    SetBreakpoint {
+        buffer: BufferId,
+        /// 0-based row.
+        row: usize,
+        breakpoint: Breakpoint,
+    },
 }

@@ -29,6 +29,12 @@ They are installed in `~/.local/share/ruvi/grammars` already compiled where `:he
 - `--rollback-server <SERVER>...` — Back to the previous version
 - `--list-servers` — List servers and where each was found
 
+## Debuggers
+
+- `--install-debugger <DEBUGGER>...` — Install (`codelldb`), or update to the version this Ruvi uses
+- `--remove-debugger <DEBUGGER>...` — Delete it
+- `--list-debuggers` — List debuggers and what is installed
+
 ## External plugins
 
 - `--install-plugin <PLUGIN|all>...` — Install plugins listed in `config.toml`

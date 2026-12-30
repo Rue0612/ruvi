@@ -6,7 +6,7 @@ use std::path::Path;
 use ruvi_core::editor::EditorState;
 use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
 use ruvi_protocols::plugin::{
-    BrowserOpenParams, BrowserOpenResult, ConfirmChoice, UiConfirmParams, methods,
+    BrowserOpenParams, BrowserOpenResult, ConfirmChoice, ConfirmKind, UiConfirmParams, methods,
 };
 use ruvi_protocols::plugin_host::HostCall;
 use serde_json::Value;
@@ -78,10 +78,10 @@ fn question(params: Value) -> Result<UiConfirmParams, ResponseError> {
         title: TITLE.to_owned(),
         message: format!("Site: {host}\n{url}"),
         choices: vec![choice(OPEN, "Open"), choice(CANCEL, "Don't open")],
+        kind: ConfirmKind::Caution,
         cancel_id: Some(CANCEL.to_owned()),
-        default_id: None,
         approve_id: Some(OPEN.to_owned()),
-        chat: None,
+        ..UiConfirmParams::default()
     })
 }
 
