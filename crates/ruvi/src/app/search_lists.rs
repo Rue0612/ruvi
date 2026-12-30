@@ -163,7 +163,11 @@ pub(crate) fn accept(
         HostRequest::Help(tag) => {
             open_help_topic(Some(&tag), editor, modal, services.tree_float);
         }
-        HostRequest::CommandLine(line) => modal.open_command_line(&line, editor),
+        HostRequest::CommandLine(line) => {
+            if services.plugins.release_keys() {
+                modal.open_command_line(&line, editor);
+            }
+        }
         HostRequest::Run(action) => {
             // Only commands come here, and no command quits.
             if let Err(err) = super::actions::execute_single_action(
