@@ -16,6 +16,7 @@ fn a_view_shows_only_its_name() {
 
 fn input(width: u16) -> ModernInput<'static> {
     ModernInput {
+        git_counts: GitCounts::default(),
         width,
         active: true,
         mode: "NORMAL",

@@ -15,3 +15,8 @@ unicode-segmentation = { workspace = true }
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+# Indentation is tested with a real grammar.
+ruvi-core = { workspace = true, features = ["treesitter"] }
+tempfile = { workspace = true }

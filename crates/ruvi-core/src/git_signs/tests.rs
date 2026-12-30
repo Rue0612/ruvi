@@ -201,9 +201,9 @@ impl Rig {
 
     /// Sends what changed and waits for the marks to differ.
     fn settle(&mut self) -> GitMarks {
-        self.worker.sync(&mut self.editor, true);
+        self.worker.sync(&mut self.editor, true, false);
         self.woken.recv_timeout(Duration::from_secs(10)).unwrap();
-        self.worker.sync(&mut self.editor, true);
+        self.worker.sync(&mut self.editor, true, false);
         self.marks()
     }
 
@@ -266,7 +266,7 @@ fn marks_follow_the_buffer_the_index_and_the_option() {
     rig.editor.commit_active(tx).unwrap();
     assert_eq!(rig.rows(), [(0, Add)]);
 
-    assert!(rig.worker.sync(&mut rig.editor, false));
+    assert!(rig.worker.sync(&mut rig.editor, false, false));
     assert_eq!(rig.marks().signs.len(), 0);
 }
 
