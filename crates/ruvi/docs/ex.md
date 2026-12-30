@@ -2,6 +2,8 @@
 
 `:` opens the command line, `<CR>` runs it, `<Esc>` or `<C-c>` cancels.
 
+`<C-v>` (or `<C-q>`) types the next key as it is, or a character by its code, here and in a search: `:norm A;<C-v><Esc>0x` ends the insert and goes on, `:s/, /<C-v><CR>/` breaks the line, `<C-v>u00e9` types `é`. A key such as `<Esc>` shows as its code, `<U+001B>`.
+
 A command's name works in any case: `:packages` and `:Packages` are the same, and so are a plugin's. What follows the name keeps its case. The one exception is Vim's `:tabN` (previous tab), which is not `:tabn` (next tab).
 
 ## Files and quitting
