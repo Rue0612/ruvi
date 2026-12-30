@@ -22,14 +22,8 @@ fn rollback_and_grammar_manifest_reject_leading_hyphen_and_dot_names() {
             std::fs::create_dir_all(&dir).unwrap();
             let manifest = GrammarManifest {
                 name: bad.into(),
-                file_types: vec![],
-                file_names: vec![],
-                symbol: None,
-                inherits: vec![],
                 format: PACKAGE_FORMAT,
-                url: None,
-                rev: None,
-                queries_rev: None,
+                ..GrammarManifest::default()
             };
             std::fs::write(
                 dir.join("grammar.toml"),
