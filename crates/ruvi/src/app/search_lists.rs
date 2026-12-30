@@ -71,11 +71,11 @@ pub(crate) fn open(
             Some(word) => picker.open_word(word),
             None => modal.set_status_message(Some(NO_WORD.to_owned())),
         },
-        HELP => picker.open_list(" Help ", help_items()),
-        KEYMAPS => picker.open_list(" Keymaps ", key_items(modal.registry())),
+        HELP => picker.open_list("Help", help_items()),
+        KEYMAPS => picker.open_list("Keymaps", key_items(modal.registry())),
         COMMANDS => {
             let items = command_items(modal);
-            picker.open_list(" Commands ", items);
+            picker.open_list("Commands", items);
         }
         _ => {}
     }

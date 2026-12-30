@@ -1,10 +1,11 @@
 //! Carrying out what the modal engine and the built-in features ask for:
 //! actions, help topics, host requests and plugin events.
 
-use super::pending_save::Step;
+use super::pending_save::{Step, run_action, run_queued};
 use super::read_only_view::{open_help_topic, open_messages};
 use super::services::finish_open_file;
 use crate::*;
+use ruvi_modal::ex_run::PROGRAM_OUTPUT_COMMAND;
 
 pub(crate) fn execute_actions(
     actions: Vec<Action>,
@@ -16,10 +17,13 @@ pub(crate) fn execute_actions(
     services: &mut RuntimeServices,
 ) -> Result<Option<i32>, UiError> {
     for action in actions {
-        let frontend = Some(&mut *frontend);
-        match super::pending_save::run_action(
-            action, editor, modal, config, grid, frontend, services,
-        )? {
+        let front = Some(&mut *frontend);
+        let mut step = run_action(action, editor, modal, config, grid, front, services)?;
+        if step == Step::Next {
+            let front = Some(&mut *frontend);
+            step = run_queued(editor, modal, config, grid, front, services)?.unwrap_or(step);
+        }
+        match step {
             Step::Next => {}
             Step::Stop => break,
             Step::Exit(code) => return Ok(Some(code)),
@@ -35,7 +39,7 @@ pub(crate) fn execute_single_action(
     modal: &mut ModalEngine,
     config: &RuviConfig,
     grid: &mut CellGrid,
-    frontend: Option<&mut TerminalFrontend>,
+    mut frontend: Option<&mut TerminalFrontend>,
     services: &mut RuntimeServices,
 ) -> Result<Option<i32>, UiError> {
     let could_save = matches!(
@@ -63,6 +67,11 @@ pub(crate) fn execute_single_action(
     };
 
     let executed = modal.execute_action(action, editor);
+    if modal.take_program_ran()
+        && let Some(frontend) = &mut frontend
+    {
+        frontend.invalidate_all();
+    }
     if let Some((forward, before)) = diff_jump {
         super::review::after_diff_jump(before, forward, editor, services);
     }
@@ -139,6 +148,14 @@ pub(crate) fn execute_single_action(
                     if viewports_need_sync(editor, grid.width(), grid.height()) {
                         sync_viewport(editor, grid.width(), grid.height());
                     }
+                }
+                DispatchOutcome::Custom(cmd_id) if cmd_id.as_str() == PROGRAM_OUTPUT_COMMAND => {
+                    super::programs::show_output(editor, modal, grid);
+                }
+                DispatchOutcome::Custom(cmd_id)
+                    if super::change_dir::is_command(cmd_id.as_str()) =>
+                {
+                    super::change_dir::run_command(cmd_id.as_str(), editor, modal);
                 }
                 DispatchOutcome::Custom(cmd_id)
                     if super::lifecycle::is_lifecycle_command(cmd_id.as_str()) =>
@@ -253,6 +270,9 @@ pub(crate) fn execute_single_action(
                         &services.git_signs,
                     );
                 }
+                DispatchOutcome::Custom(cmd_id) if debugger::is_command(cmd_id.as_str()) => {
+                    debugger::run_command(cmd_id.as_str(), editor, modal, &mut services.plugins);
+                }
                 DispatchOutcome::Custom(cmd_id)
                     if super::search_lists::is_command(cmd_id.as_str()) =>
                 {
@@ -281,6 +301,7 @@ pub(crate) fn execute_single_action(
                 DispatchOutcome::Continue
                 | DispatchOutcome::ToggleWrap(_)
                 | DispatchOutcome::FocusWindow(_) => {
+                    super::side_panel::enter(editor, services);
                     if viewports_need_sync(editor, grid.width(), grid.height()) {
                         sync_viewport(editor, grid.width(), grid.height());
                     }
@@ -355,6 +376,15 @@ pub(crate) fn apply_host_requests(
                 );
                 // A path yanked by a plugin is not a `TextYankPost`.
                 let _ = editor.take_yank_event();
+            }
+            HostRequest::SetBreakpoint {
+                buffer,
+                row,
+                breakpoint,
+            } => editor.set_breakpoint(buffer, row, Some(breakpoint)),
+            HostRequest::Copy(text) => {
+                let done = services.copier.copy(text);
+                modal.set_status_message(Some(done));
             }
             HostRequest::Message(msg) => modal.set_status_message(Some(msg)),
             chosen @ (HostRequest::Help(_) | HostRequest::CommandLine(_) | HostRequest::Run(_)) => {

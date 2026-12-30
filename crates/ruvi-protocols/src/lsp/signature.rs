@@ -1,33 +1,43 @@
-//! `textDocument/signatureHelp` results as Markdown for the signature float.
-//!
-//! The float is the hover float: the active signature's label in a code
-//! fence, then the documentation of the active parameter (marked with `▸`)
-//! and of the signature itself.
+//! `textDocument/signatureHelp` results as the signature float shows them: the
+//! active signature on one line, and where its current parameter is in it.
 
-use lsp_types::{
-    Documentation, ParameterInformation, ParameterLabel, SignatureHelp, SignatureInformation,
-};
+use std::ops::Range;
 
-/// Marks the active parameter in the text below the label.
-const ACTIVE_PARAMETER_MARK: &str = "▸";
+use lsp_types::{ParameterInformation, ParameterLabel, SignatureHelp, SignatureInformation};
 
-fn documentation_text(doc: &Documentation) -> String {
-    match doc {
-        Documentation::String(text) => text.clone(),
-        Documentation::MarkupContent(markup) => markup.value.clone(),
-    }
+/// A signature on one line.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SignatureLine {
+    /// The signature.
+    pub label: String,
+    /// Bytes of [`Self::label`] that are the current parameter.
+    pub current: Option<Range<usize>>,
 }
 
-/// The text of a parameter inside its signature label.
+/// The bytes of a parameter inside its signature's label.
 ///
 /// Offsets are UTF-16 code units into `label`, as the protocol says.
-fn parameter_name(label: &str, parameter: &ParameterInformation) -> Option<String> {
+fn parameter_bytes(label: &str, parameter: &ParameterInformation) -> Option<Range<usize>> {
     match &parameter.label {
-        ParameterLabel::Simple(name) => Some(name.clone()),
+        ParameterLabel::Simple(name) => {
+            // After the `(`, so that the function's own name doesn't match.
+            let from = label.find('(').unwrap_or(0);
+            let start = from + label[from..].find(name.as_str())?;
+            Some(start..start + name.len())
+        }
         ParameterLabel::LabelOffsets([start, end]) => {
-            let units: Vec<u16> = label.encode_utf16().collect();
-            let slice = units.get(usize::try_from(*start).ok()?..usize::try_from(*end).ok()?)?;
-            String::from_utf16(slice).ok()
+            let byte_at = |units: u32| {
+                let mut seen = 0;
+                for (at, ch) in label.char_indices() {
+                    if seen >= units {
+                        return Some(at);
+                    }
+                    seen += u32::try_from(ch.len_utf16()).ok()?;
+                }
+                (seen >= units).then_some(label.len())
+            };
+            let (start, end) = (byte_at(*start)?, byte_at(*end)?);
+            (start < end).then_some(start..end)
         }
     }
 }
@@ -43,9 +53,9 @@ fn active_parameter<'a>(
         .get(usize::try_from(index).ok()?)
 }
 
-/// The active signature as Markdown, or `None` if there is nothing to show.
+/// The active signature, or `None` if there is nothing to show.
 #[must_use]
-pub fn signature_markdown(help: &SignatureHelp) -> Option<String> {
+pub fn signature_line(help: &SignatureHelp) -> Option<SignatureLine> {
     let index = usize::try_from(help.active_signature.unwrap_or(0)).ok()?;
     let signature = help
         .signatures
@@ -54,115 +64,80 @@ pub fn signature_markdown(help: &SignatureHelp) -> Option<String> {
     if signature.label.trim().is_empty() {
         return None;
     }
-    let mut out = format!("```\n{}\n```", signature.label.trim());
-    if let Some(parameter) = active_parameter(help, signature)
-        && let Some(name) = parameter_name(&signature.label, parameter)
-    {
-        out.push_str("\n\n");
-        out.push_str(ACTIVE_PARAMETER_MARK);
-        out.push(' ');
-        out.push_str(&name);
-        if let Some(doc) = &parameter.documentation {
-            out.push_str(": ");
-            out.push_str(documentation_text(doc).trim());
-        }
-    }
-    if let Some(doc) = &signature.documentation {
-        let text = documentation_text(doc);
-        if !text.trim().is_empty() {
-            out.push_str("\n\n---\n\n");
-            out.push_str(text.trim());
-        }
-    }
-    Some(out)
+    let current = active_parameter(help, signature)
+        .and_then(|parameter| parameter_bytes(&signature.label, parameter));
+    // Servers may break a long signature; each break is one byte, so the
+    // parameter stays where it was.
+    let label = signature.label.replace(['\n', '\r', '\t'], " ");
+    let lead = label.len() - label.trim_start().len();
+    Some(SignatureLine {
+        label: label.trim().to_owned(),
+        current: current.map(|c| c.start.saturating_sub(lead)..c.end.saturating_sub(lead)),
+    })
 }
 
 #[cfg(test)]
 mod tests {
-    use lsp_types::MarkupContent;
-    use lsp_types::MarkupKind;
-
     use super::*;
 
-    fn signature(label: &str, params: Vec<ParameterInformation>) -> SignatureInformation {
-        SignatureInformation {
-            label: label.into(),
-            documentation: None,
-            parameters: Some(params),
-            active_parameter: None,
-        }
-    }
-
-    fn param(label: ParameterLabel, doc: Option<&str>) -> ParameterInformation {
-        ParameterInformation {
-            label,
-            documentation: doc.map(|d| Documentation::String(d.into())),
+    fn help(label: &str, parameter: Option<ParameterLabel>) -> SignatureHelp {
+        let parameters = parameter.map(|label| {
+            vec![ParameterInformation {
+                label,
+                documentation: None,
+            }]
+        });
+        SignatureHelp {
+            signatures: vec![SignatureInformation {
+                label: label.into(),
+                documentation: None,
+                parameters,
+                active_parameter: None,
+            }],
+            active_signature: Some(9),
+            active_parameter: Some(0),
         }
     }
 
     #[test]
-    fn marks_the_active_parameter_by_offsets_and_by_name() {
-        // Verifies both label forms the protocol allows resolve to the same text.
-        let label = "fn add(a: i32, b: i32)";
-        for (first, second) in [
+    fn finds_the_current_parameter_by_offsets_and_by_name() {
+        // Both label forms the protocol allows; offsets count UTF-16 units.
+        for (label, parameter, found) in [
             (
+                "fn add(a: i32)",
                 ParameterLabel::LabelOffsets([7, 13]),
-                ParameterLabel::LabelOffsets([15, 21]),
+                "a: i32",
             ),
             (
-                ParameterLabel::Simple("a: i32".into()),
-                ParameterLabel::Simple("b: i32".into()),
+                "fn f(é: u8, b: u8)",
+                ParameterLabel::LabelOffsets([12, 17]),
+                "b: u8",
             ),
+            ("fn a(a: u8)", ParameterLabel::Simple("a".into()), "a"),
         ] {
-            let help = SignatureHelp {
-                signatures: vec![signature(
-                    label,
-                    vec![param(first, None), param(second, Some("The right side."))],
-                )],
-                active_signature: None,
-                active_parameter: Some(1),
-            };
-            assert_eq!(
-                signature_markdown(&help).unwrap(),
-                "```\nfn add(a: i32, b: i32)\n```\n\n▸ b: i32: The right side."
-            );
+            let line = signature_line(&help(label, Some(parameter))).unwrap();
+            let current = line.current.unwrap();
+            assert_eq!(&line.label[current.clone()], found);
+            assert!(current.start > 3, "not the function's name: {current:?}");
         }
     }
 
     #[test]
-    fn picks_the_active_signature_and_appends_its_docs() {
-        // Verifies `activeSignature` selects among overloads and that the
-        // signature's own documentation follows a rule.
-        let mut second = signature("f(x)", vec![]);
-        second.documentation = Some(Documentation::MarkupContent(MarkupContent {
-            kind: MarkupKind::Markdown,
-            value: "Does f.".into(),
-        }));
-        let help = SignatureHelp {
-            signatures: vec![signature("f()", vec![]), second],
-            active_signature: Some(1),
-            active_parameter: None,
-        };
-        assert_eq!(
-            signature_markdown(&help).unwrap(),
-            "```\nf(x)\n```\n\n---\n\nDoes f."
-        );
+    fn a_broken_signature_is_one_line() {
+        let parameter = ParameterLabel::Simple("b: u8".into());
+        let line = signature_line(&help("f(\n\ta: u8,\n\tb: u8)", Some(parameter))).unwrap();
+        assert_eq!(line.label, "f(  a: u8,  b: u8)");
+        assert_eq!(&line.label[line.current.unwrap()], "b: u8");
     }
 
     #[test]
     fn nothing_to_show_is_none() {
-        // Verifies an empty answer or an out-of-range parameter never panics.
-        let empty = SignatureHelp {
-            signatures: vec![],
-            active_signature: None,
-            active_parameter: None,
-        };
-        assert!(signature_markdown(&empty).is_none());
-        let out_of_range = SignatureHelp {
-            signatures: vec![signature("f()", vec![])],
-            active_signature: Some(9),
-            active_parameter: Some(5),
-        };
-        assert_eq!(signature_markdown(&out_of_range).unwrap(), "```\nf()\n```");
+        // An empty answer or a parameter out of range never panics.
+        let mut empty = help("f()", None);
+        assert_eq!(signature_line(&empty).unwrap().current, None);
+        empty.signatures.clear();
+        assert!(signature_line(&empty).is_none());
+        let outside = help("f()", Some(ParameterLabel::LabelOffsets([7, 9])));
+        assert_eq!(signature_line(&outside).unwrap().current, None);
     }
 }

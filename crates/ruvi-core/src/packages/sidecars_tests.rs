@@ -94,8 +94,34 @@ fn plugin_with(config: &str) -> PluginSpec {
 
 fn decl() -> SidecarsDecl {
     SidecarsDecl {
-        config: "agents".into(),
+        config: vec!["agents".into(), "tools".into()],
     }
+}
+
+/// A manifest names one key as text or several as a list.
+#[test]
+fn the_manifest_names_one_key_or_more() {
+    let read = |config: &str| toml::from_str::<SidecarsDecl>(&format!("config = {config}"));
+    assert_eq!(read("\"agents\"").unwrap().config, ["agents"]);
+    assert_eq!(read("[\"agents\", \"tools\"]").unwrap(), decl());
+    let err = read("1").unwrap_err().to_string();
+    assert!(err.contains("a config key, or a list"), "{err}");
+}
+
+/// A sidecar's folder has its name and not its key, so two keys can't share one.
+#[test]
+fn a_name_is_only_once_in_all_keys() {
+    let table = "url = \"https://github.com/o/x\"\nversion = \"1\"\n";
+    let plugin = plugin_with(&format!(
+        "[tools.terminal]\n{table}[agents.claude]\n{table}[tools.claude]\n{table}"
+    ));
+    let mut found = sidecar_specs(&plugin, &decl()).into_iter();
+    assert_eq!(found.next().unwrap().unwrap().label(), "harness/claude");
+    let err = found.next().unwrap().unwrap_err().to_string();
+    assert!(err.contains("harness/claude"), "{err}");
+    assert!(err.contains("`agents` and `tools`"), "{err}");
+    assert_eq!(found.next().unwrap().unwrap().label(), "harness/terminal");
+    assert!(found.next().is_none());
 }
 
 /// Only tables with a `url` are sidecars, in name order; the others are

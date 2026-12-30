@@ -39,7 +39,7 @@ A bad top-level key or table uses its default and the rest applies. So one mista
 
 ## Reloading `config.toml`
 
-Saving the file applies it. These wait for a restart, and the message names them: `leader`, `localleader`, `have_nerd_font`, `file_tree`, `external_terminal`, `lsp`, `[lsp_progress]`, `[servers]`, `[treesitter]`, `[plugin.<name>]` (except `sites`, which applies at once), `[plugin_host]` and `home`.
+Saving the file applies it. These wait for a restart, and the message names them: `leader`, `localleader`, `have_nerd_font`, `file_tree`, `external_terminal`, `lsp`, `[lsp_progress]`, `[servers]`, `[treesitter]`, `[packages]`, `[plugin.<name>]` (except `sites`, which applies at once), `[plugin_host]` and `home`.
 
 If the new file can't be used, Ruvi keeps the running config and says why.
 
@@ -170,10 +170,17 @@ Theme keys: `statusline_mode_fg`, `statusline_mode_bg`, `statusline_insert_bg`, 
 A panel shows the keys that can come next, after `<leader>`, `g`, `z`, `[`, `]`, `<C-w>`, `"` (registers), `'` / `` ` `` (marks), an operator such as `d`, and charwise `v`. While it is open, the keys don't time out.
 
 - `<BS>` — Go back one key
-- `<C-d>` / `<C-u>` — Scroll
+- `<C-d>` / `<C-u>`, or the mouse wheel over the panel — Next / previous screenful
 - `<Esc>` — Close
 
-Theme keys: `which_key_group_fg`, `which_key_desc_fg`, `which_key_separator_fg`.
+The title row shows the keys typed so far and, when the list doesn't fit, how much of it is shown (`1–12 of 24`).
+
+- `which_key_position = "bottom"` — A low band across the screen (default); `"corner"` is a box at the bottom right, above the status line
+- `which_key_rows = 0` — Rows of keys; `0` is 4 at the bottom and 12 in the corner
+
+The panel takes at most half of the screen's height, and moves to the top or gets shorter so it never covers the cursor.
+
+Theme keys: `which_key_group_fg` (groups), `which_key_desc_fg`, `which_key_separator_fg` (register and mark contents). The box, its keys and its title use the colors of every dialog (`:help theme`).
 
 ## Keymaps
 
@@ -227,7 +234,7 @@ Theme keys: `which_key_group_fg`, `which_key_desc_fg`, `which_key_separator_fg`.
 | `cmdline.complete_next` / `complete_prev` | Next / previous `:` candidate |
 | `cmdline.complete_next_or_history` / `complete_prev_or_history` | The same, or history with no popup |
 | `cmdline.complete_dismiss` | Close the `:` popup |
-| `file_tree.close` / `down` / `up` / `top` / `bottom` / `activate` / `collapse_or_parent` / `create` / `rename` / `delete` / `copy` / `cut` / `paste` / `yank_path` / `toggle_hidden` / `filter` / `refresh` / `dismiss` | File tree keys |
+| `file_tree.close` / `down` / `up` / `top` / `bottom` / `activate` / `collapse_or_parent` / `create` / `rename` / `delete` / `copy` / `cut` / `paste` / `yank_path` / `toggle_hidden` / `filter` / `refresh` / `dismiss` / `leave` | File tree keys |
 | `review.accept_hunk` / `reject_hunk` / `accept_file` / `reject_file` / `finish` / `quit` / `toggle_view` / `toggle_map` | Plugin review |
 | `map.select_left` / `select_down` / `select_up` / `select_right` / `pan_left` / `pan_down` / `pan_up` / `pan_right` / `zoom_in` / `zoom_out` / `whole` / `frame` / `next_node` / `prev_node` / `enter` / `next_filter` / `prev_filter` | Map tab |
 | `none` | Nothing |
@@ -266,9 +273,11 @@ Every dialog in Ruvi uses the same keys. Others are ignored while it is open:
 | `y` | Say yes: the answer that shows it |
 | `<Esc>`, `q`, `<C-c>` | Cancel |
 
-A question longer than the window shows which lines you see (`Lines 1-9 of 20`). The keys that move read on, and `k` on the first answer goes back up. The answers stay dimmed until you reach the last line; only cancelling works before. If the window is too small for the question, enlarge it to answer.
+A question longer than the window shows which lines you see (`Lines 1-10 of 20`). The keys that move read on, and `k` on the first answer goes back up. The answers stay dimmed until you reach the last line; only cancelling works before. If the window is too small for the question, enlarge it to answer.
 
-Theme keys: `float_fg`, `float_bg`, `float_border_fg`, `dialog_selected_bg`, `dialog_key_fg`, `more_msg_fg`, `plugin_muted_fg`.
+Theme keys: `float_fg`, `float_bg`, `float_border_fg`, `dialog_selected_bg`, `dialog_key_fg`, `more_msg_fg`, `gutter_fg`, `plugin_muted_fg`, `plugin_warn_fg`, `plugin_error_fg`.
+
+A question that asks for a permission is in the warning color, with `▲`. One that can't be undone is in the error color and says so. `Plugin <name>` beside the title says which plugin asks.
 
 ### Work progress
 
@@ -277,7 +286,7 @@ A small window in the bottom-right corner shows what a server is doing, and whic
 ### Hover and go to
 
 - `K` — Documentation in a float; it closes when you move
-- `<C-k>` in Insert mode — Signature of the call you are typing, with the active parameter marked `▸`; it closes when you type, move or press `<C-k>` again
+- `<C-k>` in Insert mode — Signature of the call you are typing, on one line with the current parameter underlined; it closes when you type, move or press `<C-k>` again
 - `grd` / `gd` / `grD` / `grt` / `gri` — Definition, definition, declaration, type, implementation
 - `grr` — References
 
@@ -311,13 +320,15 @@ Only language servers give candidates for now: no buffer words, paths or snippet
 
 ### Diagnostics
 
-Each line shows a sign (`E`, `W`, `I`, `H`), an underline for errors and warnings, and `E: message` (`W:`, `I:`, `H:`) after the text. New ones wait until you leave Insert mode. The statusline counts them.
+Each line shows a `•` beside the code in the color of its worst diagnostic, an underline for errors and warnings, and the message after the text, in the same color. New ones wait until you leave Insert mode. The statusline counts them. Without colors (`NO_COLOR`) the letter `E`, `W`, `I` or `H` stands for the `•`, and messages start with `E:`, `W:`, `I:` or `H:`.
 
 - `]d` / `[d` — Next / previous, with a float
 - `<C-w>d` — All of this line in a float
-- `<leader>q` — All of the buffer in the location list
+- `<leader>q` — All of the buffer in the location list, shown as the "Problems" panel (`:help window-placement`)
 
-Theme keys: `diagnostic_error_fg`, `diagnostic_warn_fg`, `diagnostic_info_fg`, `diagnostic_hint_fg`, `diagnostic_error_bg`, `diagnostic_warn_bg`, `diagnostic_info_bg`, `diagnostic_hint_bg`.
+The float is a small box at the cursor: a bar in the severity's color and the message, its first line in that color too. It closes when you move or type.
+
+Theme keys: `diagnostic_error_fg`, `diagnostic_warn_fg`, `diagnostic_info_fg`, `diagnostic_hint_fg`.
 
 ### Add a server
 

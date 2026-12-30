@@ -8,8 +8,9 @@ use std::path::{Path, PathBuf};
 use ruvi_core::buffer::Buffer;
 use ruvi_core::disk_stamp::DiskStamp;
 use ruvi_core::editor::{BufferId, EditorState};
-use ruvi_core::io::{self, IoError};
+use ruvi_core::io::IoError;
 
+use crate::ex::Typed;
 use crate::{DispatchOutcome, ExCommand, ModalEngine, ModalError};
 
 /// The user's answer about a file that changed on disk.
@@ -57,10 +58,8 @@ pub(crate) fn save_all(editor: &mut EditorState) -> Result<(), ModalError> {
     let mut changed = None;
     let mut failed = None;
     for id in ids {
-        if editor.buffer(id).is_some_and(Buffer::is_dirty)
-            && let Some(buf) = editor.buffer_mut(id)
-        {
-            match io::save_file(buf, None, false) {
+        if editor.buffer(id).is_some_and(Buffer::is_dirty) {
+            match editor.save_buffer(id, None, false) {
                 Ok(_) => {}
                 Err(err @ IoError::ChangedOnDisk(_)) => {
                     changed.get_or_insert(err);
@@ -136,8 +135,15 @@ impl ModalEngine {
         if !matches!(cmd, ExCommand::AnswerOverwrite(_)) {
             self.overwrite = Overwrite::default();
         }
-        let result = self.run_ex_command(cmd.clone(), editor);
-        self.note_changed(&result, Retry::Command(cmd), editor);
+        // The commands of a sequence each note their own file.
+        let retry = (!matches!(cmd, ExCommand::Sequence { .. })).then(|| cmd.clone());
+        let result = self.run_ex_command(cmd, editor);
+        if let Some(retry) = retry {
+            self.note_changed(&result, Retry::Command(retry), editor);
+        }
+        if result.is_err() {
+            self.drop_queued_ex();
+        }
         result
     }
 
@@ -166,6 +172,22 @@ impl ModalEngine {
         };
         self.note_changed(&result, retry, editor);
         result
+    }
+
+    /// Goes on with `rest` once the question about writing `command` is
+    /// answered.
+    pub(crate) fn retry_with_rest(&mut self, command: &ExCommand, rest: &str, typed: Typed) {
+        if let Some(question) = &mut self.overwrite.question
+            && let Retry::Command(retried) = &mut question.retry
+            && retried == command
+            && !rest.is_empty()
+        {
+            *retried = ExCommand::Sequence {
+                first: Box::new(command.clone()),
+                rest: rest.to_owned(),
+                typed,
+            };
+        }
     }
 
     fn note_changed(
@@ -199,6 +221,7 @@ impl ModalEngine {
         };
         if answer == OverwriteAnswer::Cancel {
             self.overwrite = Overwrite::default();
+            self.drop_queued_ex();
             self.status_message.show("Not written".to_owned());
             return Ok(DispatchOutcome::Continue);
         }

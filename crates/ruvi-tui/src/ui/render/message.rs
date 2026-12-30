@@ -89,6 +89,9 @@ pub(super) fn render_messages(
         return None;
     }
 
+    if let Some((view, _)) = snapshot.debug.as_ref().filter(|_| pending_slot.is_none()) {
+        render_message_row(&view.hints, theme.gutter_fg, grid, row, grid.width(), theme);
+    }
     if let Some((text, start, end)) = pending_slot {
         clear_message_row(grid, row, theme);
         let _ = write_span(

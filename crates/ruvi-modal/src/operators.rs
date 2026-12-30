@@ -1,6 +1,20 @@
 //! Operators (`d`, `c`, `y`, ...) over motions, text objects and Visual selections.
 
 use super::*;
+use ruvi_core::file_lines::{text_end, text_end_byte};
+
+/// The text that `range` takes to a register. Whole lines end with a break,
+/// the last line of the file too.
+fn text_of_range(buf: &Buffer, range: ResolvedRange) -> String {
+    let end = text_end(buf.rope()).0;
+    let part = range.start.0.min(end)..range.end.0.min(end);
+    let mut text = buf.rope().slice(part).to_string();
+    let takes_last_line = range.end_row + 1 >= buf.len_lines();
+    if range.shape == RangeShape::Linewise && takes_last_line {
+        text.push('\n');
+    }
+    text
+}
 
 impl ModalEngine {
     pub(crate) fn execute_apply_operator(
@@ -61,6 +75,8 @@ impl ModalEngine {
                 }
                 range
             }
+            OperatorTarget::CommentLines => Self::comment_lines_range(editor),
+            OperatorTarget::SearchMatch { forward } => self.search_match_range(editor, *forward)?,
             OperatorTarget::VisualSelection => unreachable!(),
         };
 
@@ -118,7 +134,12 @@ impl ModalEngine {
                 }
             }
             OperatorKind::Delete => {
-                Self::delete_resolved_range(editor, register, range)?;
+                // `d}` from a line's start takes whole lines too, but goes to the text.
+                let keeps_column = !matches!(
+                    target,
+                    Some(OperatorTarget::Motion { motion, .. }) if !motion.is_linewise()
+                );
+                self.delete_and_place_cursor(editor, register, range, keeps_column)?;
                 if !self.replaying_dot
                     && let Some(t) = target
                 {
@@ -138,31 +159,23 @@ impl ModalEngine {
                     self.enter_insert_after_change(editor);
                 }
             }
-            OperatorKind::Indent => {
-                self.shift_lines(editor, range.start_row, range.end_row, true, 1)?;
+            OperatorKind::Indent | OperatorKind::Dedent => {
+                let deeper = *op == OperatorKind::Indent;
+                self.shift_lines(editor, range.start_row, range.end_row, deeper, 1)?;
                 if !self.replaying_dot
                     && let Some(t) = target
                 {
                     self.last_change = Some(RepeatableEdit::NormalOperator {
-                        op: OperatorKind::Indent,
+                        op: op.clone(),
                         register,
                         count,
                         target: t,
                     });
                 }
             }
-            OperatorKind::Dedent => {
-                self.shift_lines(editor, range.start_row, range.end_row, false, 1)?;
-                if !self.replaying_dot
-                    && let Some(t) = target
-                {
-                    self.last_change = Some(RepeatableEdit::NormalOperator {
-                        op: OperatorKind::Dedent,
-                        register,
-                        count,
-                        target: t,
-                    });
-                }
+            OperatorKind::Case(_) | OperatorKind::Comment | OperatorKind::Missing(_) => {
+                let target = target.unwrap_or(OperatorTarget::Linewise);
+                self.apply_text_operator(editor, op, count, target, range)?;
             }
             OperatorKind::Hook(_) => unreachable!(),
         }
@@ -191,6 +204,9 @@ impl ModalEngine {
         register: Option<RegisterName>,
         count: usize,
     ) -> Result<(), ModalError> {
+        if op.rewrites_text() {
+            return self.apply_visual_text_operator(editor, op);
+        }
         let Some((vis, cur)) = self.take_visual_selection(editor, Mode::Normal) else {
             return Ok(());
         };
@@ -224,7 +240,7 @@ impl ModalEngine {
                 }
             }
             OperatorKind::Delete => {
-                Self::delete_resolved_range(editor, register, range)?;
+                self.delete_and_place_cursor(editor, register, range, true)?;
                 if !self.replaying_dot {
                     self.last_change = Some(RepeatableEdit::VisualEdit {
                         kind: vis.kind,
@@ -246,27 +262,24 @@ impl ModalEngine {
                     self.active_insert_text.clear();
                 }
             }
-            OperatorKind::Indent => {
-                self.shift_lines(editor, range.start_row, range.end_row, true, count)?;
+            OperatorKind::Indent | OperatorKind::Dedent => {
+                let deeper = op == OperatorKind::Indent;
+                self.shift_lines(editor, range.start_row, range.end_row, deeper, count)?;
                 if !self.replaying_dot {
                     self.last_change = Some(RepeatableEdit::VisualEdit {
                         kind: vis.kind,
                         row_span,
                         col_span,
-                        op: VisualRepeatOp::Indent(count),
+                        op: if deeper {
+                            VisualRepeatOp::Indent(count)
+                        } else {
+                            VisualRepeatOp::Dedent(count)
+                        },
                     });
                 }
             }
-            OperatorKind::Dedent => {
-                self.shift_lines(editor, range.start_row, range.end_row, false, count)?;
-                if !self.replaying_dot {
-                    self.last_change = Some(RepeatableEdit::VisualEdit {
-                        kind: vis.kind,
-                        row_span,
-                        col_span,
-                        op: VisualRepeatOp::Dedent(count),
-                    });
-                }
+            OperatorKind::Case(_) | OperatorKind::Comment | OperatorKind::Missing(_) => {
+                unreachable!("text operators returned above")
             }
             OperatorKind::Hook(hook_id) => {
                 let Some(hook) = self.operator_hooks.get(&hook_id).cloned() else {
@@ -371,6 +384,9 @@ impl ModalEngine {
             OperatorKind::Dedent => {
                 self.shift_lines(editor, geom.min_row, geom.max_row, false, count)?;
             }
+            OperatorKind::Case(_) | OperatorKind::Comment | OperatorKind::Missing(_) => {
+                unreachable!("`execute_visual_operator` ran them")
+            }
             OperatorKind::Hook(hook_id) => {
                 let Some(hook) = self.operator_hooks.get(&hook_id).cloned() else {
                     return Err(ModalError::HookError(format!(
@@ -398,17 +414,9 @@ impl ModalEngine {
         range: ResolvedRange,
     ) {
         let buf = editor.active_buffer();
-        let rope = buf.rope();
-        let mut text = rope
-            .slice(range.start.0.min(rope.len_chars())..range.end.0.min(rope.len_chars()))
-            .to_string();
+        let text = text_of_range(buf, range);
         let kind = match range.shape {
-            RangeShape::Linewise => {
-                if !text.ends_with('\n') {
-                    text.push('\n');
-                }
-                RegisterKind::Linewise
-            }
+            RangeShape::Linewise => RegisterKind::Linewise,
             RangeShape::Charwise => RegisterKind::Charwise,
         };
         editor.yank_to_register(
@@ -434,14 +442,11 @@ impl ModalEngine {
         let (entry, start_byte, end_byte, new_cursor, is_multiline) = {
             let buf = editor.active_buffer();
             let rope = buf.rope();
-            let s_char = range.start.0.min(rope.len_chars());
-            let e_char = range.end.0.min(rope.len_chars());
-            let mut text = rope.slice(s_char..e_char).to_string();
+            let s_char = range.start.0.min(text_end(rope).0);
+            let e_char = range.end.0.min(text_end(rope).0);
             let is_linewise = range.shape == RangeShape::Linewise;
+            let text = text_of_range(buf, range);
             let is_multiline = is_linewise || text.contains('\n');
-            if is_linewise && !text.ends_with('\n') {
-                text.push('\n');
-            }
             let entry = RegisterEntry {
                 text,
                 kind: if is_linewise {
@@ -467,7 +472,7 @@ impl ModalEngine {
                         register,
                         entry,
                         prev_end_b,
-                        rope.len_bytes(),
+                        text_end_byte(rope).0,
                         orig_cursor,
                         CharIdx(rope.line_to_char(range.start_row - 1)),
                         true,
@@ -553,13 +558,10 @@ impl ModalEngine {
         let (entry, sb, eb, new_cur, is_multiline) = {
             let buf = editor.active_buffer();
             let rope = buf.rope();
-            let s_char = range.start.0.min(rope.len_chars());
-            let e_char = range.end.0.min(rope.len_chars());
-            let mut text = rope.slice(s_char..e_char).to_string();
+            let s_char = range.start.0.min(text_end(rope).0);
+            let e_char = range.end.0.min(text_end(rope).0);
             let is_linewise = range.shape == RangeShape::Linewise;
-            if is_linewise && !text.ends_with('\n') {
-                text.push('\n');
-            }
+            let text = text_of_range(buf, range);
             let entry = RegisterEntry {
                 text,
                 kind: if is_linewise {
@@ -612,7 +614,6 @@ impl ModalEngine {
         Ok(())
     }
 
-    #[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
     pub(crate) fn change_resolved_range(
         &mut self,
         editor: &mut EditorState,
@@ -630,12 +631,7 @@ impl ModalEngine {
                 let buf = editor.active_buffer();
                 let rope = buf.rope();
                 let indent = leading_indent_string(buf, range.start_row);
-                let mut text = rope
-                    .slice(range.start.0.min(rope.len_chars())..range.end.0.min(rope.len_chars()))
-                    .to_string();
-                if !text.ends_with('\n') {
-                    text.push('\n');
-                }
+                let text = text_of_range(buf, range);
                 let entry = RegisterEntry {
                     text,
                     kind: RegisterKind::Linewise,
@@ -677,8 +673,8 @@ impl ModalEngine {
             let (entry, sb, eb, new_cur, is_multi) = {
                 let buf = editor.active_buffer();
                 let rope = buf.rope();
-                let s_char = range.start.0.min(rope.len_chars());
-                let e_char = range.end.0.min(rope.len_chars());
+                let s_char = range.start.0.min(text_end(rope).0);
+                let e_char = range.end.0.min(text_end(rope).0);
                 let text = rope.slice(s_char..e_char).to_string();
                 let is_multi = text.contains('\n');
                 let entry = RegisterEntry {

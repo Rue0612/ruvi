@@ -103,7 +103,7 @@ impl Externals {
                     let id = if view.kind == ViewKind::Home {
                         self.ui.home.open(&plugin, view)
                     } else {
-                        views.open(&plugin, view)
+                        views.ask(&plugin, view)
                     };
                     let id = id.map_err(invalid)?;
                     views.set_screen(self.screen);

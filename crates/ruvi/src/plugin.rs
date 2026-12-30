@@ -146,6 +146,12 @@ pub trait Plugin: Any {
     /// Handles a key while the plugin has focus.
     fn handle_key(&mut self, _key: KeyPress, _cx: &mut PluginContext<'_>) {}
 
+    /// Takes pasted text while the plugin has focus. Returns `true` when it
+    /// had a place for it; otherwise the text is dropped.
+    fn handle_paste(&mut self, _text: &str) -> bool {
+        false
+    }
+
     /// Handles mouse input while the plugin has focus. Returns `true` when
     /// something changed and the screen needs a redraw.
     fn handle_mouse(&mut self, _mouse: MouseEvent, _cx: &mut PluginContext<'_>) -> bool {
@@ -382,6 +388,12 @@ impl PluginHost {
         self.focused_index().is_some()
     }
 
+    /// The name of the plugin that [`Self::handle_key`] gives the keys to.
+    #[must_use]
+    pub fn focused(&self) -> Option<&'static str> {
+        self.slots[self.focused_index()?].plugin().map(Plugin::name)
+    }
+
     fn focused_index(&self) -> Option<usize> {
         self.slots
             .iter()
@@ -409,6 +421,12 @@ impl PluginHost {
         Some(requests)
     }
 
+    /// Gives pasted `text` to the focused plugin. Returns whether it took it.
+    pub fn handle_paste(&mut self, text: &str) -> bool {
+        let idx = self.focused_index();
+        idx.is_some_and(|idx| self.slots[idx].load().handle_paste(text))
+    }
+
     /// Sends `mouse` to the focused plugin. Returns `None` when none has
     /// focus, else whether a redraw is needed and the plugin's requests.
     pub fn handle_mouse(
@@ -418,7 +436,24 @@ impl PluginHost {
         registry: &KeymapRegistry,
         term_size: (u16, u16),
     ) -> Option<(bool, Vec<HostRequest>)> {
-        let idx = self.focused_index()?;
+        let name = self.focused()?;
+        self.handle_mouse_of(name, mouse, editor, registry, term_size)
+    }
+
+    /// Sends `mouse` to the plugin `name`, focused or not. Returns `None`
+    /// when it is not loaded.
+    pub fn handle_mouse_of(
+        &mut self,
+        name: &str,
+        mouse: MouseEvent,
+        editor: &EditorState,
+        registry: &KeymapRegistry,
+        term_size: (u16, u16),
+    ) -> Option<(bool, Vec<HostRequest>)> {
+        let slots = self.slots.iter_mut();
+        let slot = slots
+            .filter(|s| s.plugin().is_some())
+            .find(|s| s.name == name)?;
         let mut requests = Vec::new();
         let mut cx = PluginContext {
             editor,
@@ -427,7 +462,7 @@ impl PluginHost {
             tab_root: self.tab_root.as_deref(),
             requests: &mut requests,
         };
-        let changed = self.slots[idx].load().handle_mouse(mouse, &mut cx);
+        let changed = slot.load().handle_mouse(mouse, &mut cx);
         Some((changed || !requests.is_empty(), requests))
     }
 

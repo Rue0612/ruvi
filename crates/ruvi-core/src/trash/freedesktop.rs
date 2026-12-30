@@ -14,9 +14,11 @@ use std::os::unix::ffi::{OsStrExt as _, OsStringExt as _};
 use std::os::unix::fs::{DirBuilderExt as _, MetadataExt as _, OpenOptionsExt as _};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::{Duration, Instant};
 
 use super::TrashError;
 use crate::no_links::Folder;
+use crate::timed::run_until;
 
 const INFO_ENDING: &str = ".trashinfo";
 /// The longest name Linux file systems hold, in bytes.
@@ -31,6 +33,10 @@ const STICKY: u32 = 0o1000;
 /// As `YYYY-MM-DDThh:mm:ss`, in the user's time zone.
 const DATE_FORMAT: &str = "+%Y-%m-%dT%H:%M:%S";
 const DATE_SHAPE: &[u8] = b"0000-00-00T00:00:00";
+/// The most `date` may write. A longer text is no date.
+const MOST_DATE_BYTES: u64 = 64;
+/// How long `date` may take. The user waits for it.
+const DATE_LIMIT: Duration = Duration::from_secs(3);
 
 pub(super) fn move_to_trash(path: &Path) -> Result<(), TrashError> {
     let home = home_trash(std::env::var_os("XDG_DATA_HOME"), std::env::var_os("HOME"));
@@ -316,8 +322,16 @@ fn info_text(origin: &Path, date: &str) -> String {
 /// Now, in the user's time zone. Rust's standard library knows no time zones,
 /// and every Linux system has `date`.
 fn local_date() -> io::Result<String> {
-    let done = Command::new("date").arg(DATE_FORMAT).output()?;
-    let text = String::from_utf8_lossy(&done.stdout).trim_end().to_owned();
+    let mut date = Command::new("date");
+    date.arg(DATE_FORMAT);
+    date_from(date, Instant::now() + DATE_LIMIT)
+}
+
+/// The date that `program` writes before `deadline`.
+fn date_from(program: Command, deadline: Instant) -> io::Result<String> {
+    let (status, said) = run_until(program, MOST_DATE_BYTES, deadline)
+        .map_err(|err| io::Error::new(err.kind(), format!("`date`: {err}")))?;
+    let text = String::from_utf8_lossy(&said).trim_end().to_owned();
     let fits = text.len() == DATE_SHAPE.len()
         && text.bytes().zip(DATE_SHAPE).all(|(byte, &shape)| {
             if shape == b'0' {
@@ -326,7 +340,7 @@ fn local_date() -> io::Result<String> {
                 byte == shape
             }
         });
-    if done.status.success() && fits {
+    if status.success() && fits {
         Ok(text)
     } else {
         Err(io::Error::other("`date` gave no date"))

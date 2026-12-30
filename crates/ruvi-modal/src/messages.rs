@@ -8,7 +8,8 @@
 use std::borrow::Cow;
 use std::collections::VecDeque;
 
-use ruvi_core::message_pager::{MessageSeverity, StatusMessage, format_status_message};
+use ruvi_core::message_pager::format_status_message;
+pub use ruvi_core::message_pager::{MessageSeverity, StatusMessage};
 
 use crate::ModalEngine;
 

@@ -26,6 +26,9 @@
 //! `<leader>hp` lists what waits for the user in the plugins' chats
 //! ([`crate::external_plugins::PendingItem`]); `<CR>` goes there.
 //!
+//! `picker_layout` shows the text of the selected file beside or under the list
+//! ([`crate::features::file_preview`]).
+//!
 //! Keys: type to filter, `<C-n>`/`<C-p>` or `<Down>`/`<Up>` to move, `<CR>` to
 //! open, `<C-t>` to reveal the file in the file tree, `<C-u>` clears the query,
 //! `<C-w>` deletes a word, `<Esc>`/`<C-c>` closes.
@@ -49,7 +52,9 @@ use self::pending::PendingSource;
 use self::recent::RecentSource;
 use self::source::PickerSource;
 use self::worker::PickerWorker;
+use crate::config::PickerLayout;
 use crate::external_plugins::PendingItem;
+use crate::features::file_preview::FilePreview;
 use crate::file_index::FileIndex;
 use crate::plugin::TabRootFollower;
 use crate::plugin::{HostRequest, LoadOn, PluginContext, PluginSpec};
@@ -66,13 +71,22 @@ pub const GREP_COMMAND: &str = "picker.grep";
 
 /// Lifecycle spec: loaded on the first `picker.*` command.
 #[must_use]
-pub fn plugin_spec(root: PathBuf, have_nerd_font: bool, hooks: Hooks) -> PluginSpec {
+pub fn plugin_spec(
+    root: PathBuf,
+    have_nerd_font: bool,
+    layout: PickerLayout,
+    hooks: Hooks,
+) -> PluginSpec {
     PluginSpec {
         name: PLUGIN_NAME,
         load_on: LoadOn::Lazy,
         events: &[],
         command_prefix: Some("picker"),
-        factory: Box::new(move || Box::new(Picker::new(root, have_nerd_font, hooks))),
+        factory: Box::new(move || {
+            let mut picker = Picker::new(root, have_nerd_font, hooks);
+            picker.set_layout(layout);
+            Box::new(picker)
+        }),
     }
 }
 
@@ -108,6 +122,9 @@ pub struct Picker {
     scanning_root: Option<PathBuf>,
     /// Generation of the latest submitted scan job.
     active_scan_gen: u64,
+    /// Where the text of the selected file goes.
+    layout: PickerLayout,
+    preview: FilePreview,
 }
 
 impl Picker {
@@ -124,6 +141,8 @@ impl Picker {
             selected: 0,
             scroll: Cell::new(0),
             scrolloff: default_scrolloff(),
+            preview: FilePreview::new(Arc::clone(&hooks.wake)),
+            layout: PickerLayout::default(),
             worker: PickerWorker::new(hooks),
             index_cache: HashMap::new(),
             choosing: Choosing::default(),
@@ -241,6 +260,7 @@ impl Picker {
     /// Hides the picker and cancels any in-flight scan or grep while keeping completed caches.
     pub fn close(&mut self) {
         self.source = None;
+        self.preview.clear();
         if let Some(root) = self.project_root.take() {
             self.root = root;
         }
@@ -344,6 +364,12 @@ mod plugin;
 
 #[path = "picker_draw.rs"]
 mod draw;
+
+#[path = "picker_layout.rs"]
+mod layout;
+
+#[path = "picker_preview.rs"]
+mod preview;
 
 #[path = "picker_source.rs"]
 mod source;

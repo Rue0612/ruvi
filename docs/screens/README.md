@@ -6,7 +6,16 @@ A page doesn't repeat what [`docs/decisions/`](../decisions/README.md) and `:hel
 
 | Screen | Page |
 | --- | --- |
+| Questions, and the box every screen uses | [questions.md](questions.md) |
+| Windows of plugins | [plugin-windows.md](plugin-windows.md) |
 | Review of an agent's work | [review.md](review.md) |
+| File tree | [file-tree.md](file-tree.md) |
+| Diagnostics, documentation, signature, completion and lists | [diagnostics.md](diagnostics.md) |
+| Debugger | [debug.md](debug.md) |
+| Key hints | [key-hints.md](key-hints.md) |
+| Packages (`:packages`) | [packages.md](packages.md) |
+| Board: a map of cards in columns | [board.md](board.md) |
+| Search | [pickers.md](pickers.md) |
 
 ## What a page holds
 

@@ -1,13 +1,18 @@
 //! Read-only text views in a split: `:help` and `:messages`.
 
 use crate::*;
+use ruvi_core::file_lines::line_count;
 
 /// Filetype of the `:messages` view; reopening `:messages` reuses its window.
 pub(crate) const MESSAGES_FILETYPE: &str = "messages";
+/// Name of the `:messages` view, where a file has its own.
+const MESSAGES_NAME: &str = "Messages";
 /// Filetype of the `:lspinfo` view; reopening `:lspinfo` reuses its window.
 pub(crate) const LSP_INFO_FILETYPE: &str = "lspinfo";
 /// Filetype of the `:plugins` view; reopening `:plugins` reuses its window.
 pub(crate) const PLUGINS_FILETYPE: &str = "plugins";
+/// Filetype of what `:!` printed; the next one reuses its window.
+pub(crate) const PROGRAM_FILETYPE: &str = "program";
 
 /// Shows `text` in a reusable read-only `filetype` split window and syncs the
 /// viewport. `name` stands where a file name goes (the tab, the statusline).
@@ -124,9 +129,9 @@ pub(crate) fn open_messages(editor: &mut EditorState, modal: &mut ModalEngine, g
         return;
     }
     let text = messages_text(modal);
-    open(&text, MESSAGES_FILETYPE, editor);
+    open_view(MESSAGES_NAME, &text, MESSAGES_FILETYPE, editor, grid);
     let rope = editor.active_buffer().rope();
-    let newest = rope.line_to_char(rope.len_lines().saturating_sub(1));
+    let newest = rope.line_to_char(line_count(rope).saturating_sub(1));
     editor.set_cursor(CharIdx(newest));
     if viewports_need_sync(editor, grid.width(), grid.height()) {
         sync_viewport(editor, grid.width(), grid.height());
@@ -171,6 +176,7 @@ mod tests {
         );
         assert_eq!(buf.filetype(), Some(MESSAGES_FILETYPE));
         assert!(buf.readonly());
+        assert_eq!(editor.tab_snapshots()[0].label, "Messages");
         assert_eq!(
             editor.cursor(),
             CharIdx("[INFO] first\n[WARN] second\n".len())

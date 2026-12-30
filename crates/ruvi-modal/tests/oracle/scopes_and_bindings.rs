@@ -162,9 +162,9 @@ fn pending_timeout_lifecycle_and_on_timeout_flush() {
     assert_eq!(flushed, vec![Action::Custom(CommandId::new("z-short"))]);
     assert!(engine.pending_timeout().is_none());
 
-    // Incomplete `g` prefix clears cleanly on timeout without emitting an action
+    // Vim's own `g` waits for its next key as long as it takes.
     assert_eq!(engine.handle_key(KeyPress::char('g'), &ctx), [] as [_; 0]);
-    assert!(engine.pending_timeout().is_some());
+    assert!(engine.pending_timeout().is_none());
     assert_eq!(engine.on_timeout(), [] as [_; 0]);
     assert!(engine.pending_timeout().is_none());
 }
