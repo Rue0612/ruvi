@@ -65,13 +65,13 @@ You can click the markers too. Theme keys: `folded_fg`, `folded_bg`, `foldcolumn
 
 ## Gutter (`statuscolumn`)
 
-From left to right: signs and marks, line number, fold marker or Git sign (`:help git-signs`), as in `q   12 ▾ fn main() {`. Options: `[statuscolumn]`. Theme keys: `mark_sign_fg`, `sign_fg`, `gutter_fg`, `gutter_active_fg`, `foldcolumn_fg`.
+From left to right: signs and marks, line number, fold marker, Git sign (`:help git-signs`), as in `q   12 ▾+ fn main() {`. Options: `[statuscolumn]`. Theme keys: `mark_sign_fg`, `sign_fg`, `gutter_fg`, `gutter_active_fg`, `foldcolumn_fg`.
 
 ## Git signs (`git-signs`)
 
-Works like gitsigns.nvim. In a file of a Git repository, each line that differs from the index has a sign, updated as you type: `+` added, `~` changed (also when more lines went than came), `_` lines deleted below, `‾` lines deleted above the first line, `┆` a file Git doesn't track. Ignored and unmerged files, diffs and reviews have none.
+Works like gitsigns.nvim. In a file of a Git repository, each line that differs from the index has a sign, updated as you type: `+` added, `~` changed (also when more lines went than came), `_` lines deleted below, `‾` lines deleted above the first line. In a file Git doesn't track every line is new, so there is no sign and the numbers keep their color; `untracked = "┆"` in `[git_signs.chars]` shows a faint one. Ignored and unmerged files, diffs and reviews have none.
 
-The sign shares the column of the fold marker, which wins. With no fold column it goes in the sign column, and `signcolumn = "no"` hides it.
+The sign has its own column, after the fold marker. With `foldcolumn = false` it goes in the last cell of the sign column, where another sign of the line comes first, and with no sign column either, in the space after the number.
 
 - `]c` / `[c` — Next / previous change, from the last to the first too. In a diff, the next / previous diff hunk
 - `git.next_change` / `git.prev_change` — The same, to bind other keys in `[keymaps]`
@@ -355,13 +355,15 @@ Words of the file aren't candidates. Options: `[completion]`.
 
 Each line shows a `•` beside the code in the color of its worst diagnostic, an underline for errors and warnings, and the message after the text, in the same color. New ones wait until you leave Insert mode. The statusline counts them. Without colors (`NO_COLOR`) the letter `E`, `W`, `I` or `H` stands for the `•`, and messages start with `E:`, `W:`, `I:` or `H:`.
 
+The theme says whether messages are plain text or on a filled block. `diagnostic_style = "blocks"` or `"text"` chooses one for every theme. It also changes the messages under a line: those of plugins, and why a debugged program stopped.
+
 - `]d` / `[d` — Next / previous, with a float
 - `<C-w>d` — All of this line in a float
 - `<leader>q` — All of the buffer in the location list, shown as the "Problems" panel (`:help window-placement`)
 
 The float is a small box at the cursor: a bar in the severity's color and the message, its first line in that color too. It closes when you move or type.
 
-Theme keys: `diagnostic_error_fg`, `diagnostic_warn_fg`, `diagnostic_info_fg`, `diagnostic_hint_fg`.
+Theme keys: `diagnostic_error_fg`, `diagnostic_warn_fg`, `diagnostic_info_fg`, `diagnostic_hint_fg`, and for blocks `diagnostic_blocks`, `diagnostic_error_block_bg`, `diagnostic_warn_block_bg`, `diagnostic_info_block_bg`, `diagnostic_hint_block_bg` (`:help theme`).
 
 ### Add a server
 

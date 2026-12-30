@@ -731,7 +731,7 @@ No text from `config.toml` is sent, because it can hold paths and secrets. A key
 
 `editor/diagnostics/set` replaces everything your plugin marked in one buffer; an empty list clears it. Another plugin's marks and the language server's stay.
 
-- Ruvi shows them like other diagnostics: a sign, an underline for errors and warnings, `]d`, `[d` and the float. The message is drawn under the line it is about, wrapped to the window, in up to 6 lines.
+- Ruvi shows them like other diagnostics: a sign, an underline for errors and warnings, `]d`, `[d` and the float. The message is drawn under the line it is about, wrapped to the window, in up to 6 lines. The theme and the user choose between plain text and a filled block (`diagnostic_style`).
 - `source` is your plugin's name. You can't set it.
 - Without `col`, the mark starts at the line's first non-blank; without `endCol`, it ends at the end of the line.
 - With `version`, positions must be for the buffer as it is now, or the call fails like `editor/edit`.

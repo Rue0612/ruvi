@@ -41,3 +41,47 @@ pub enum PickerLayout {
     /// Under the list.
     Stacked,
 }
+
+/// How the messages of diagnostics are drawn (`diagnostic_style`, decision
+/// 0123).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DiagnosticStyle {
+    /// As the theme says (`diagnostic_blocks` in its file).
+    #[default]
+    Theme,
+    /// On filled blocks.
+    Blocks,
+    /// As plain text.
+    Text,
+}
+
+impl DiagnosticStyle {
+    /// Whether to draw blocks; `None` leaves it to the theme.
+    #[must_use]
+    pub const fn blocks(self) -> Option<bool> {
+        match self {
+            Self::Theme => None,
+            Self::Blocks => Some(true),
+            Self::Text => Some(false),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::config::RuviConfig;
+
+    #[test]
+    fn the_style_of_diagnostics_reaches_the_windows() {
+        for (text, blocks) in [
+            ("", None),
+            ("diagnostic_style = \"theme\"", None),
+            ("diagnostic_style = \"blocks\"", Some(true)),
+            ("diagnostic_style = \"text\"", Some(false)),
+        ] {
+            let config: RuviConfig = toml::from_str(text).unwrap();
+            assert_eq!(config.to_window_options().diagnostic_blocks, blocks);
+        }
+    }
+}

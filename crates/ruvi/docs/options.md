@@ -109,6 +109,7 @@ Every key, with its type, default and use. Keys in a `[table]` are written `tabl
 - `completion.signature` — Bool, `true`. Show the signature of a call as you type its arguments (`:help lsp`)
 - `lsp` — Bool, `true`. Use language servers (`:help lsp`)
 - `highlight_word` — Bool, `true`. Light the uses of what the cursor rests on (`:help lsp`)
+- `diagnostic_style` — String, `"theme"`. Messages of errors, warnings, infos and hints: `"theme"` as the theme says, `"blocks"` on a filled block, or `"text"` plain text (`:help lsp`)
 - `inlay_hints` — Bool, `false`. Types and parameter names inside lines (`:help lsp`)
 - `lsp_progress.enabled` — Bool, `true`. Window with what a server or a package install is doing
 - `lsp_progress.linger_ms` — Integer, `3000`. How long finished work stays
@@ -119,7 +120,7 @@ Every key, with its type, default and use. Keys in a `[table]` are written `tabl
 - `git_signs.number` — Bool, `true`. Color the numbers of changed lines
 - `git_signs.line` — Bool, `false`. Color the background of changed lines
 - `git_signs.backline` — Bool, `false`. Color the background of their numbers and signs
-- `git_signs.chars.add`, `git_signs.chars.change`, `git_signs.chars.delete`, `git_signs.chars.topdelete`, `git_signs.chars.changedelete`, `git_signs.chars.untracked` — String, `"+"`, `"~"`, `"_"`, `"‾"`, `"~"`, `"┆"`. One cell each; `""` draws none
+- `git_signs.chars.add`, `git_signs.chars.change`, `git_signs.chars.delete`, `git_signs.chars.topdelete`, `git_signs.chars.changedelete`, `git_signs.chars.untracked` — String, `"+"`, `"~"`, `"_"`, `"‾"`, `"~"`, `""`. One cell each; `""` draws none
 - `textobjects.ai` — Bool, `true`. mini.ai text objects (`:help text-objects`)
 - `textobjects.n_lines` — Integer, `500`. Lines they search around the cursor
 - `surround.enabled` — Bool, `true`. The `sa`, `sd` and `sr` keys

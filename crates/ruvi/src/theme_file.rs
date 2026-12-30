@@ -85,6 +85,16 @@ pub struct ThemeFile {
     pub diagnostic_info_fg: Option<String>,
     /// Hint sign and virtual text color (`DiagnosticHint`).
     pub diagnostic_hint_fg: Option<String>,
+    /// Draw the messages of diagnostics as blocks.
+    pub diagnostic_blocks: Option<bool>,
+    /// Fill of an error's message drawn as a block.
+    pub diagnostic_error_block_bg: Option<String>,
+    /// Fill of a warning's message drawn as a block.
+    pub diagnostic_warn_block_bg: Option<String>,
+    /// Fill of an info's message drawn as a block.
+    pub diagnostic_info_block_bg: Option<String>,
+    /// Fill of a hint's message drawn as a block.
+    pub diagnostic_hint_block_bg: Option<String>,
     /// Error virtual text background (`DiagnosticVirtualTextError`).
     pub diagnostic_error_bg: Option<String>,
     /// Warning virtual text background.
@@ -160,7 +170,7 @@ pub struct ThemeFile {
     pub diff_text_bg: Option<String>,
     /// Background of the empty rows that keep the two sides of a diff aligned.
     pub diff_filler_bg: Option<String>,
-    /// Added and untracked lines in the sign column.
+    /// Added lines in the sign column, and new files in the file tree.
     pub git_add_fg: Option<String>,
     /// Changed lines in the sign column.
     pub git_change_fg: Option<String>,

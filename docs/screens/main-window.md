@@ -10,9 +10,9 @@ To read and change files.
 
 ### Normal mode
 
-With two tabs, a mark, Git changes, a closed fold and two problems.
+With two tabs, a mark, Git changes, folds and two problems. A file Git doesn't track has no signs, as all its lines are new.
 
-![Normal mode](https://raw.githubusercontent.com/Rue0612/ruvi-media/a7da5d9a97d50e91b8167a2806aee2a9177d4b56/ruvi/screens-main-command-messages-2/mw-normal.png)
+![Normal mode](https://raw.githubusercontent.com/Rue0612/ruvi-media/613529d465485cda9d02c61b9c1a4469de0df895/ruvi/gutter/normal.png)
 
 ### Visual mode
 
@@ -28,7 +28,7 @@ The `+` in the tab and `[+]` in the statusline say that the file has unsaved cha
 
 The cursor rests on the field `attempts`. The variable of the same name stays dark: it is another thing.
 
-![The uses of a field lit in the text](https://raw.githubusercontent.com/Rue0612/ruvi-media/ef9c7e8b8448452b8eb9692820536d5c77e8cbcc/ruvi/word-uses/uses.png)
+![The uses of a field lit in the text](https://raw.githubusercontent.com/Rue0612/ruvi-media/613529d465485cda9d02c61b9c1a4469de0df895/ruvi/gutter/uses.png)
 
 ### Two windows
 
@@ -39,7 +39,7 @@ Only a comparison and a review show two files side by side ([diff.md](diff.md), 
 | Part | What it shows | Options |
 | --- | --- | --- |
 | Tabs | One per open file, with the folders that tell equal names apart. `┃` starts a tab, `┋` the preview tab, `+` is unsaved. `‹3` and `5›` count the tabs that don't fit | `showtabline`, `tab_close_button`, `tab_preview_animation` |
-| Gutter | Marks and problems, line numbers, Git changes, folds | `signcolumn`, `foldcolumn`, `statuscolumn.marks`, `git_signs.enabled` |
+| Gutter | Marks and problems, line numbers, folds, Git changes, each in its own column | `signcolumn`, `foldcolumn`, `statuscolumn.marks`, `git_signs.enabled` |
 | Text | Syntax colors, indent guides, cursor line, and the messages of problems | `cursorline`, `scrolloff` |
 | Uses of a word | A background behind each use of what the cursor rests on; a selection or a search match covers it | `highlight_word`, `updatetime` |
 | Inside lines | Types and parameter names, off by default | `inlay_hints` |
