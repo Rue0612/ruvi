@@ -39,9 +39,14 @@ fn anchored_flow(path: &str) -> UiFlowOpenParams {
         filters: Vec::new(),
         active_filter: None,
         groups: Vec::new(),
+        columns: Vec::new(),
+        stages: Vec::new(),
+        folders: Vec::new(),
+        map_name: None,
         layout: ruvi_protocols::plugin::FlowLayout::default(),
         summary: Vec::new(),
         back: false,
+        actions: Vec::new(),
     }
 }
 
@@ -110,6 +115,7 @@ fn a_stopped_plugin_loses_its_flows_and_reviews() {
             base: None,
         }],
         pull_request: None,
+        list: None,
     };
     ui.reviews
         .propose(

@@ -16,8 +16,12 @@ use std::ops::Range;
 /// the selection.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DialogSnapshot {
-    /// Border title.
+    /// The question in a few words.
     pub title: String,
+    /// Who asks (`Plugin store`), always drawn; `None` when Ruvi itself does.
+    pub asker: Option<String>,
+    /// How careful the answer needs to be.
+    pub kind: DialogKind,
     /// Paragraphs of the question; the renderer wraps them.
     pub body: Vec<String>,
     /// Which paragraphs are a list under the one before them.
@@ -30,6 +34,19 @@ pub struct DialogSnapshot {
     pub cancel: usize,
     /// How much of the question the user could read so far.
     reading: Reading,
+}
+
+/// How careful the answer to a [`DialogSnapshot`] needs to be. A frontend
+/// shows it with a mark and words, never with color alone.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum DialogKind {
+    /// An ordinary question.
+    #[default]
+    Plain,
+    /// A yes lets something run or change things on the user's behalf.
+    Caution,
+    /// A yes loses something for good.
+    Danger,
 }
 
 /// The part of a dialog's scrollable region a frontend drew.
@@ -247,6 +264,8 @@ impl DialogSnapshot {
         let cancel = cancel.min(choices.len().saturating_sub(1));
         Self {
             title: title.into(),
+            asker: None,
+            kind: DialogKind::Plain,
             body,
             list: 0..0,
             choices,
@@ -267,6 +286,20 @@ impl DialogSnapshot {
     #[must_use]
     pub fn select(mut self, selected: usize) -> Self {
         self.selected = selected.min(self.choices.len().saturating_sub(1));
+        self
+    }
+
+    /// The same dialog, asked by `asker`.
+    #[must_use]
+    pub fn asked_by(mut self, asker: impl Into<String>) -> Self {
+        self.asker = Some(asker.into());
+        self
+    }
+
+    /// The same dialog as a question of `kind`.
+    #[must_use]
+    pub const fn of_kind(mut self, kind: DialogKind) -> Self {
+        self.kind = kind;
         self
     }
 

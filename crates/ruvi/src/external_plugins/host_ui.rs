@@ -204,7 +204,7 @@ impl PluginUi {
                 .and_then(|p| self.chats.write(editor, &plugin, &p))
                 .map(|()| Value::Null),
             methods::CHAT_UPDATE => take_params::<ChatUpdateParams>(params)
-                .and_then(|p| self.chats.update(editor, &plugin, &p))
+                .and_then(|p| self.chats.update(editor, &plugin, p))
                 .map(|()| Value::Null),
             methods::CHAT_PENDING => take_params::<ChatPendingParams>(params)
                 .and_then(|p| self.chats.set_pending(&plugin, &p))

@@ -2,13 +2,9 @@
 
 use std::collections::HashMap;
 
-use compact_str::CompactString;
-
 pub use crate::ui::cell_modifiers::CellModifiers;
+use crate::ui::inline_text::InlineText;
 use crate::ui::sanitize::sanitize_grapheme;
-
-/// Maximum byte length stored inline in [`CompactString`] without heap allocation.
-const MAX_INLINE_GRAPHEME_BYTES: usize = std::mem::size_of::<CompactString>();
 
 /// Terminal color value supporting transparent defaults (`Reset`), 24-bit RGB, and 256-color palette indices.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -40,8 +36,8 @@ pub struct InternedGraphemeId(pub u32);
 
 /// Interning table for rare multi-codepoint grapheme clusters exceeding inline capacity.
 ///
-/// Common ASCII and UTF-8 graphemes (`<= 24` bytes on 64-bit platforms) live inline inside
-/// [`CompactString`] and never touch this table.
+/// Graphemes of up to [`InlineText::CAPACITY`] bytes live inline inside [`InlineText`] and
+/// never touch this table.
 #[derive(Clone, Debug, Default)]
 pub struct GraphemeInterner {
     entries: Vec<String>,
@@ -90,8 +86,8 @@ impl GraphemeInterner {
 /// Grapheme payload stored in a single [`Cell`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CellGrapheme {
-    /// Stack/inline grapheme cluster fitting within [`CompactString`] inline capacity.
-    Inline(CompactString),
+    /// Grapheme cluster short enough to live in the cell itself.
+    Inline(InlineText),
     /// Reference into the owning [`CellGrid`]'s [`GraphemeInterner`].
     Interned(InternedGraphemeId),
 }
@@ -100,7 +96,7 @@ impl CellGrapheme {
     /// Returns a constant inline space grapheme without allocation.
     #[must_use]
     pub const fn space() -> Self {
-        Self::Inline(CompactString::const_new(" "))
+        Self::Inline(InlineText::SPACE)
     }
 }
 
@@ -145,7 +141,7 @@ impl Default for Cell {
 pub struct CellGrid {
     width: u16,
     height: u16,
-    cells: Vec<Cell>,
+    pub(super) cells: Vec<Cell>,
     interner: GraphemeInterner,
     cursor_pos: Option<(u16, u16)>,
     cursor_shape: CursorShape,
@@ -286,11 +282,10 @@ impl CellGrid {
             cleaned.as_ref()
         };
 
-        let cell_grapheme = if text.len() <= MAX_INLINE_GRAPHEME_BYTES {
-            CellGrapheme::Inline(CompactString::new(text))
-        } else {
-            CellGrapheme::Interned(self.interner.intern(text))
-        };
+        let cell_grapheme = InlineText::new(text).map_or_else(
+            || CellGrapheme::Interned(self.interner.intern(text)),
+            CellGrapheme::Inline,
+        );
 
         let cell = &mut self.cells[idx];
         cell.grapheme = cell_grapheme;
@@ -349,7 +344,7 @@ impl CellGrid {
     #[must_use]
     pub fn resolve_grapheme<'a>(&'a self, grapheme: &'a CellGrapheme) -> &'a str {
         match grapheme {
-            CellGrapheme::Inline(cs) => cs.as_str(),
+            CellGrapheme::Inline(text) => text.as_str(),
             CellGrapheme::Interned(id) => self.interner.resolve(*id),
         }
     }
@@ -373,7 +368,7 @@ impl CellGrid {
             dst.modifiers = src.modifiers;
             dst.is_continuation = src.is_continuation;
             dst.grapheme = match &src.grapheme {
-                CellGrapheme::Inline(cs) => CellGrapheme::Inline(cs.clone()),
+                CellGrapheme::Inline(text) => CellGrapheme::Inline(*text),
                 CellGrapheme::Interned(id) => {
                     let s = other.interner.resolve(*id);
                     CellGrapheme::Interned(self.interner.intern(s))
@@ -466,9 +461,9 @@ mod tests {
             " "
         );
 
-        // Rare >24-byte multi-codepoint grapheme cluster (family emoji + variation selectors)
+        // Rare multi-codepoint grapheme cluster (family emoji + variation selectors)
         let long_grapheme = "👨\u{200D}👩\u{200D}👧\u{200D}👦\u{FE0F}extra";
-        assert!(long_grapheme.len() > MAX_INLINE_GRAPHEME_BYTES);
+        assert!(long_grapheme.len() > InlineText::CAPACITY);
         grid.set_cell(
             1,
             0,

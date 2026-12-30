@@ -9,20 +9,26 @@
 
 mod afar;
 mod around;
+mod board;
 mod build;
 mod camera;
+mod columns;
+mod folders;
 mod follow;
 mod nav;
 mod place;
 mod placed;
 mod tidy;
+mod views;
 mod wrap;
 
 use std::cell::RefCell;
 use std::sync::Arc;
 
 pub use self::around::{CARD_COLUMN_GAP, around_layout_calls};
+pub use self::board::{BOARD_HEAD_ROWS, MapColumn, has_top_row};
 pub use self::camera::MapPlacement;
+pub use self::folders::MapFolders;
 pub use self::nav::{MapDirection, PAN_ROWS};
 pub use self::place::hidden_label;
 pub use self::wrap::{width as text_width, wrap as wrap_text};
@@ -136,6 +142,11 @@ impl MapBox {
     pub const fn middle_row(&self) -> usize {
         self.y + self.height.saturating_sub(1) / 2
     }
+
+    /// Whether cell `(col, row)` is in the box.
+    const fn holds(&self, col: usize, row: usize) -> bool {
+        col >= self.x && col < self.x + self.width && row >= self.y && row < self.y + self.height
+    }
 }
 
 /// A link between two boxes.
@@ -205,6 +216,12 @@ pub struct MapLayout {
     /// The group or hub whose own map this is, for the breadcrumb trail;
     /// `None` on the whole flow's map.
     pub level: Option<String>,
+    /// The columns of a board, from left to right; empty on any other map.
+    pub columns: Vec<MapColumn>,
+    /// The folders over a timeline, which stay on screen.
+    pub folders: MapFolders,
+    /// Whether the cards are a list: one row each, and no space between them.
+    pub list: bool,
     /// Whether it is a map of cards seen from afar.
     pub from_afar: bool,
     /// How the boxes are placed, and so how the links run.
@@ -220,10 +237,8 @@ impl MapLayout {
     /// The id of the box at map cell `(col, row)`.
     #[must_use]
     pub fn hit_test(&self, col: usize, row: usize) -> Option<&str> {
-        self.boxes
-            .iter()
-            .find(|b| col >= b.x && col < b.x + b.width && row >= b.y && row < b.y + b.height)
-            .map(|b| b.id.as_str())
+        let hit = self.boxes.iter().find(|b| b.holds(col, row));
+        hit.map(|b| b.id.as_str())
     }
 
     /// The box with id `id`.
@@ -232,10 +247,29 @@ impl MapLayout {
         self.boxes.iter().find(|b| b.id == id)
     }
 
-    /// The selected box.
+    /// The selected box, or the selected folder.
     #[must_use]
     pub fn selected(&self) -> Option<&MapBox> {
+        let folders = self.folders.boxes.iter();
+        self.boxes.iter().chain(folders).find(|b| b.selected)
+    }
+
+    /// The selected box, unless it is a folder, which is always on screen.
+    pub(super) fn selected_card(&self) -> Option<&MapBox> {
         self.boxes.iter().find(|b| b.selected)
+    }
+
+    /// Rows at the top of a board that stay on screen while its cards scroll
+    /// under them: the folders and the headings.
+    #[must_use]
+    pub fn head_rows(&self) -> usize {
+        self.folders.rows() + BOARD_HEAD_ROWS
+    }
+
+    /// Whether the label and status of a card can have a row of their own.
+    #[must_use]
+    pub const fn has_top_rows(&self) -> bool {
+        self.shape.is_board() && !self.list
     }
 }
 
@@ -329,6 +363,9 @@ pub struct MapView {
     /// The map cell at the view's top left after the user dragged the map,
     /// which may be off the map. It holds until the view is framed again.
     pub dragged: Option<(isize, isize)>,
+    /// The last selected card that is on the board or timeline, to go back to
+    /// from the card that holds it.
+    pub kept: Option<String>,
     /// Cached layout reused while flow revision, view state, and sizes match.
     pub cache: MapLayoutCache,
 }
@@ -340,6 +377,7 @@ impl PartialEq for MapView {
             && self.scroll == other.scroll
             && self.level == other.level
             && self.came == other.came
+            && self.kept == other.kept
             && self.scrolled == other.scrolled
             && self.dragged == other.dragged
     }

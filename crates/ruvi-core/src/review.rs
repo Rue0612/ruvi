@@ -61,7 +61,7 @@ pub struct ReviewFile {
     /// Set when the change deletes the file (decision 0029).
     pub deletion: Option<Deletion>,
     /// Whether it starts from a text of a pull request, not from the user's
-    /// file, which then never gets it (decision 0086).
+    /// file, which then never gets it (decision 0122).
     pub given_base: bool,
 }
 
@@ -162,6 +162,8 @@ pub struct ReviewSnapshot {
     /// Why the user rejected the active hunk, when they did.
     pub active_reason: Option<String>,
     pub note: Option<String>,
+    /// What each text is called, when the review is a list of texts.
+    pub list: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -177,6 +179,10 @@ pub struct ReviewSession {
     pub active_file: usize,
     pub active_hunk: usize,
     pub note: Option<String>,
+    /// Set when the review is a list of texts to keep or leave out and not
+    /// a change: what one of them is called, such as `note`. The lines of
+    /// the base are their headings, and each hunk is the text under one.
+    pub list: Option<String>,
     /// Grows each time the plugin updates the review, so that a question
     /// about what it was is not taken for an answer about what it is.
     pub revision: u64,
@@ -317,6 +323,7 @@ impl ReviewSession {
             recommended: true,
             active_reason: active_reason.map(str::to_owned),
             note: self.note.clone(),
+            list: self.list.clone(),
         }
     }
     /// Makes hunk `hunk` of file `file` the active one. Returns `false`

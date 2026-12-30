@@ -59,7 +59,7 @@ pub(super) fn service_sites(
     resolved: &ResolvedPluginSpec,
 ) -> Result<BTreeSet<Site>, PackageError> {
     let mut sites = granted_sites(request.sites, &resolved.sites);
-    if let Some(key) = request.sidecars {
+    for key in request.sidecars {
         sites.extend(request.spec.sidecar_sites(key, folder)?);
     }
     Ok(sites)

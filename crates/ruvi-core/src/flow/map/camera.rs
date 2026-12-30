@@ -67,6 +67,15 @@ impl MapPlacement {
     }
 }
 
+/// Rows at the top of the view that cover the cards that scroll under them.
+fn covered_rows(map: &MapLayout) -> usize {
+    if map.shape.is_board() {
+        map.head_rows()
+    } else {
+        0
+    }
+}
+
 impl MapView {
     /// How `map` sits in a `cols` x `rows` view.
     #[must_use]
@@ -87,8 +96,13 @@ impl MapView {
         let middle = map.middle.unwrap_or((map.width / 2, map.height / 2));
         // Until the user moves it, a map larger than the view shows the part
         // around the selected box, from its start when it is larger still.
-        let around = map.selected().filter(|_| self.scrolled.is_none());
-        let around = around.map(|b| ((b.x, b.width), (b.y, b.height)));
+        let around = map.selected_card().filter(|_| self.scrolled.is_none());
+        let head = covered_rows(map);
+        let around = around.map(|b| {
+            // The same middle, from where nothing covers the box.
+            let rows = (b.y.saturating_sub(head), b.height + 2 * head);
+            ((b.x, b.width), rows)
+        });
         let axis = |size: usize, view: usize, scroll: usize, (middle, around)| {
             let half = view / 2;
             if size <= view {
@@ -152,15 +166,16 @@ impl MapView {
     /// map's edges, so near one the box is off the middle instead of empty
     /// space showing. A map that fits the view stays centered as a whole.
     pub fn center_selected(&mut self, map: &MapLayout, (cols, rows): (usize, usize)) {
-        let Some(b) = map.selected() else {
-            return;
+        let Some(b) = map.selected_card() else {
+            // A folder is always on screen, and its cards show from the top.
+            return self.reframe();
         };
         let axis = |at: usize, view: usize, size: usize| {
             at.saturating_sub(view / 2).min(size.saturating_sub(view))
         };
         self.scroll = (
             axis(b.x + b.width / 2, cols, map.width),
-            axis(b.middle_row(), rows, map.height),
+            axis(b.middle_row(), rows, map.height).min(b.y.saturating_sub(covered_rows(map))),
         );
         self.scrolled = Some(map.middle.unwrap_or_default());
         self.dragged = None;
@@ -168,7 +183,7 @@ impl MapView {
 
     /// Scrolls as little as needed so the selected box is in the view.
     pub fn keep_visible(&mut self, map: &MapLayout, (cols, rows): (usize, usize)) {
-        let Some(b) = map.selected() else {
+        let Some(b) = map.selected_card() else {
             return;
         };
         let fit = |scroll: usize, start: usize, size: usize, view: usize| {

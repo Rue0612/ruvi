@@ -1,4 +1,5 @@
 use super::*;
+use crate::ui::flow::card_text::{PROGRESS_EMPTY, PROGRESS_FILLED};
 use crate::ui::grid::Cell;
 use ruvi_core::flow::map::{MapSizes, MapView};
 use ruvi_core::flow::{
@@ -144,6 +145,9 @@ fn draw(store: &FlowStore, view: &MapView, area: Rect, keys: &[(String, String)]
     let placement = view.placement(&map, size);
     let mut grid = CellGrid::new(area.width, area.row + area.height);
     let frame = CardsFrame {
+        views: None,
+        waiting: None,
+        moving: None,
         gliding: &[],
         title: &session.title,
         summary: &session.summary,

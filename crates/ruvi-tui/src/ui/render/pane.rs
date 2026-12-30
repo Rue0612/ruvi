@@ -2,13 +2,20 @@
 //! folds, diff filler rows, the substitute preview and diagnostics.
 
 use ruvi_core::display_map::grapheme_display_width;
+use ruvi_core::file_lines::{line_count, text_end};
 use ruvi_core::visible_text::visible_grapheme;
 
+use super::debug_draw::draw_debug_badge;
 pub(super) use super::diagnostic_draw::diagnostic_fg;
-use super::diagnostic_draw::{DiagnosticLayout, render_diagnostics};
-use super::gutter::{RightColumn, draw_right_column, git_line_bg, gutter_bg, number_fg};
+use super::diagnostic_draw::{DiagnosticLayout, RowNotes, render_row_notes};
+use super::gutter::{
+    RightColumn, draw_right_column, git_line_bg, gutter_bg, number_fg, row_signs, stops_at,
+};
 use super::inlay_draw::RowHints;
+use super::line_blame;
+use super::list_draw::render_list;
 use super::pane_ranges::RowHighlightCache;
+use super::text_list::render_list_row;
 use super::virtual_rows::{RowCols, render_diff_filler_row, render_virtual_line};
 use super::*;
 use crate::ui::draw_pending_badge;
@@ -126,7 +133,7 @@ pub(super) enum VisualBounds {
 
 impl VisualBounds {
     fn from_snapshot(sel: &VisualSelectionSnapshot, rope: &ropey::Rope, tabstop: usize) -> Self {
-        let len_chars = rope.len_chars();
+        let len_chars = text_end(rope).0;
         let a_char = sel.anchor.0.min(len_chars);
         let c_char = sel.cursor.0.min(len_chars);
         let (start_char, end_char) = if a_char <= c_char {
@@ -296,19 +303,24 @@ pub(super) fn render_pane(
 
     let pane_width = col_end - col_start;
     let pane_height = row_end - row_start;
-    let has_statusline = pane.rect.height >= 2 && pane_height >= 2;
-    let text_rows = if has_statusline {
+    if let Some(list) = pane.list {
+        return render_list(pane, list, (pane_width, pane_height), grid, theme);
+    }
+    let own_statusline =
+        pane.statusline_below.is_none() && pane.rect.height >= 2 && pane_height >= 2;
+    let has_statusline = own_statusline || pane.statusline_below.is_some();
+    let text_rows = if own_statusline {
         pane_height - 1
     } else {
         pane_height
     };
 
-    let line_count = pane.rope.len_lines().max(1);
-    let gutter = gutter_width(line_count, pane.options).min(pane_width.saturating_sub(1));
+    let lines = line_count(pane.rope);
+    let gutter = gutter_width(lines, pane.options).min(pane_width.saturating_sub(1));
     let text_cols = pane_width.saturating_sub(gutter).max(1);
     let text_start_col = col_start + gutter;
 
-    let (want_sign, _, want_fold) = gutter_parts(line_count, pane.options);
+    let (want_sign, _, want_fold) = gutter_parts(lines, pane.options);
     let sign_cols = want_sign.min(gutter);
     let fold_cols = want_fold.min(gutter - sign_cols);
     let num_cols: u16 = gutter.saturating_sub(fold_cols + sign_cols);
@@ -343,7 +355,7 @@ pub(super) fn render_pane(
     let mut pending_virtual: &[VirtualLine] = &[];
     let mut eof_virtual = pane
         .between
-        .virtual_before(BufferRow(pane.rope.len_lines()));
+        .virtual_before(BufferRow(line_count(pane.rope)));
     let row_cols = RowCols {
         start: col_start,
         text: text_start_col,
@@ -411,7 +423,10 @@ pub(super) fn render_pane(
 
         let is_cursorline =
             pane.active && pane.options.cursorline && vrow_idx == pane.cursor.2.row.0;
-        let row_bg = if is_cursorline {
+        let is_stop = stops_at(pane, entry.buffer_row);
+        let row_bg = if is_stop {
+            theme.debug.stopped_bg
+        } else if is_cursorline {
             theme.cursorline_bg
         } else {
             theme.bg
@@ -428,9 +443,11 @@ pub(super) fn render_pane(
             DiffRowKind::Filler => Some(theme.diff.filler_bg),
             DiffRowKind::Modified => Some(theme.diff.change_bg),
         });
-        let diff_row_bg = diff_row_bg.or_else(|| git_line_bg(pane, entry.buffer_row, theme));
+        let diff_row_bg = diff_row_bg
+            .or_else(|| git_line_bg(pane, entry.buffer_row, theme))
+            .filter(|_| !is_stop);
 
-        if is_cursorline {
+        if is_cursorline || is_stop {
             for c in col_start..col_end {
                 grid.set_cell_with_char(
                     abs_row,
@@ -462,24 +479,12 @@ pub(super) fn render_pane(
 
         // Render gutter like snacks.nvim's statuscolumn: signs/marks, line number, fold marker
         if sign_cols > 0 {
-            let mark = pane
-                .mark_signs
-                .and_then(|m| m.get(&entry.buffer_row))
-                .filter(|_| !entry.is_continuation)
-                .copied();
-            let diag_sign = pane
-                .diagnostics
-                .and_then(|m| m.get(&entry.buffer_row))
-                .filter(|_| !entry.is_continuation)
-                .and_then(|row| row.sign);
+            let mut signs = row_signs(pane, entry.buffer_row, theme)
+                .into_iter()
+                .flatten()
+                .filter(|_| !entry.is_continuation);
             for c in col_start..(col_start + sign_cols) {
-                // A diagnostic takes the first cell; a mark on the same row moves right.
-                let (ch, fg) = match (diag_sign, mark) {
-                    (Some(sev), _) if c == col_start => (sev.sign(), diagnostic_fg(sev, theme)),
-                    (Some(_), Some(name)) if c == col_start + 1 => (name, theme.mark_sign_fg),
-                    (None, Some(name)) if c == col_start => (name, theme.mark_sign_fg),
-                    _ => (' ', theme.sign_fg),
-                };
+                let (ch, fg) = signs.next().unwrap_or((' ', theme.sign_fg));
                 grid.set_cell_with_char(abs_row, c, ch, fg, back, None, CellModifiers::NONE);
             }
         }
@@ -556,7 +561,7 @@ pub(super) fn render_pane(
                 bg,
                 theme,
             );
-        } else if entry.buffer_row.0 < pane.rope.len_lines() {
+        } else if entry.buffer_row.0 < line_count(pane.rope) {
             // Render text content
             if cached_line
                 .as_ref()
@@ -936,7 +941,7 @@ pub(super) fn render_pane(
             // Scope start / end lines: their text is underlined in the scope color.
             if entry.fold_end.is_none()
                 && !guide.underlines.is_empty()
-                && entry.buffer_row.0 < pane.rope.len_lines()
+                && entry.buffer_row.0 < line_count(pane.rope)
             {
                 let line = cached_line.as_ref().map_or("", |(_, s)| s.as_ref());
                 let seg_start = entry.byte_range.start.min(line.len());
@@ -993,19 +998,26 @@ pub(super) fn render_pane(
             }
         }
 
-        if let Some(diag) = pane.diagnostics.and_then(|m| m.get(&entry.buffer_row))
+        let notes = RowNotes {
+            diagnostics: pane.diagnostics.and_then(|m| m.get(&entry.buffer_row)),
+            values: pane
+                .stop
+                .and_then(|stop| stop.values.get(&entry.buffer_row))
+                .map_or(&[], Vec::as_slice),
+        };
+        if (notes.diagnostics.is_some() || !notes.values.is_empty())
             && entry.fold_end.is_none()
-            && entry.buffer_row.0 < pane.rope.len_lines()
+            && entry.buffer_row.0 < line_count(pane.rope)
         {
             let line = cached_line.as_ref().map_or("", |(_, s)| s.as_ref());
             let seg_dcol = row_seg_dcol.unwrap_or_else(|| {
                 display_width_prefix(line, entry.byte_range.start.min(line.len()), tabstop)
             });
-            render_diagnostics(
+            render_row_notes(
                 grid,
                 abs_row,
                 entry,
-                diag,
+                &notes,
                 line,
                 DiagnosticLayout {
                     text_start_col,
@@ -1019,21 +1031,55 @@ pub(super) fn render_pane(
                 theme,
             );
         }
+        if let Some((row, message)) = pane.line_blame
+            && *row == entry.buffer_row
+            && entry.fold_end.is_none()
+            && entry.buffer_row.0 < pane.rope.len_lines()
+            && entry.byte_range.end >= line_end_byte(pane.rope, entry.buffer_row.0)
+        {
+            let room = line_blame::Room {
+                row: abs_row,
+                start: text_start_col,
+                end: col_end,
+            };
+            line_blame::render(grid, room, message, theme);
+        }
+
+        if let Some(row) = pane.between.list_row(entry.buffer_row) {
+            render_list_row(grid, abs_row, row_cols, row, entry.is_continuation, theme);
+        }
 
         vrow_idx += 1;
         screen_offset += 1;
     }
 
     if has_statusline {
-        let status_row = row_start + pane_height - 1;
-        let pending = if pane.active {
+        let mut status_row = pane.statusline_below.unwrap_or(row_start + pane_height - 1);
+        // Under a panel it is the screen's statusline, whatever has the focus.
+        let shown_active = pane.active || pane.statusline_below.is_some();
+        let pending = if shown_active {
             snapshot.statusline.pending
         } else {
             0
         };
-        let span = (col_start, col_end);
-        let col_end = draw_pending_badge(pending, grid, status_row, span, theme);
-        render_statusline(pane, snapshot, grid, status_row, col_start, col_end, theme);
+        // Beside a panel, a single window's statusline still spans the screen.
+        let alone =
+            snapshot.side_panel && (snapshot.windows.len() == 1 || pane.statusline_below.is_some());
+        let mut span = (if alone { 0 } else { col_start }, col_end);
+        if let Some((_, areas)) = &snapshot.debug
+            && let Some(area) = areas.statusline
+        {
+            (status_row, span) = (area.row, (area.col, area.col + area.width));
+        }
+        span.1 = draw_pending_badge(pending, grid, status_row, span, theme);
+        if shown_active && snapshot.debug.is_some() {
+            span.1 = draw_debug_badge(grid, status_row, span, theme);
+        }
+        let footer = PaneView {
+            active: shown_active,
+            ..*pane
+        };
+        let _ = render_statusline(&footer, snapshot, grid, status_row, span.0, span.1, theme);
     }
 
     if pane.active
@@ -1187,6 +1233,14 @@ pub(super) fn line_content_str(slice: RopeSlice<'_>) -> Cow<'_, str> {
 pub(super) fn trim_line_ending(s: &str) -> &str {
     let s = s.strip_suffix('\n').unwrap_or(s);
     s.strip_suffix('\r').unwrap_or(s)
+}
+
+/// The length in bytes of line `row` without its line break.
+fn line_end_byte(rope: &ropey::Rope, row: usize) -> usize {
+    let line = rope.line(row);
+    let breaks = line.chars_at(line.len_chars()).reversed();
+    let breaks = breaks.take_while(|&c| c == '\n' || c == '\r').count();
+    line.len_bytes() - breaks
 }
 
 /// Gives the cell an undercurl in `color`, keeping its text and colors.

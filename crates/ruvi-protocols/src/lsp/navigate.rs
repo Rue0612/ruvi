@@ -11,14 +11,13 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use lsp_types::request::{
-    GotoDeclaration, GotoDefinition, GotoImplementation, GotoTypeDefinition, HoverRequest,
-    References, Request, SignatureHelpRequest,
-};
 use lsp_types::{
-    GotoDefinitionParams, GotoDefinitionResponse, HoverParams, Location, PartialResultParams,
-    Position, ReferenceContext, ReferenceParams, SignatureHelpParams, TextDocumentIdentifier,
-    TextDocumentPositionParams, WorkDoneProgressParams,
+    Declaration, DeclarationParams, DeclarationRequest, DeclarationResponse, Definition,
+    DefinitionParams, DefinitionRequest, DefinitionResponse, HoverParams, HoverRequest,
+    ImplementationParams, ImplementationRequest, ImplementationResponse, Location,
+    PartialResultParams, Position, ReferenceContext, ReferenceParams, ReferencesRequest, Request,
+    SignatureHelpParams, SignatureHelpRequest, TextDocumentIdentifier, TextDocumentPositionParams,
+    TypeDefinitionParams, TypeDefinitionRequest, TypeDefinitionResponse, WorkDoneProgressParams,
 };
 use ropey::Rope;
 use ruvi_core::io::MAX_NORMAL_FILE_BYTES;
@@ -30,7 +29,8 @@ use super::client::LspClient;
 use super::fanout::{self, Step};
 use super::hover::hover_markdown;
 use super::position::{byte_to_position, position_to_byte};
-use super::signature::signature_markdown;
+pub use super::signature::SignatureLine;
+use super::signature::signature_line;
 use super::uri::{path_to_uri, uri_to_path};
 use super::{PositionEncoding, RequestError};
 
@@ -50,6 +50,9 @@ pub enum NavKind {
     Hover,
     /// `<C-k>` in Insert mode: the signature of the call being typed.
     SignatureHelp,
+    /// The same after typing this character, asked only of the servers that
+    /// want it then.
+    SignatureAfter(char),
     /// `grd`, `gd`.
     Definition,
     /// `grD`.
@@ -68,7 +71,7 @@ impl NavKind {
     pub const fn label(self) -> &'static str {
         match self {
             Self::Hover => "hover information",
-            Self::SignatureHelp => "signature help",
+            Self::SignatureHelp | Self::SignatureAfter(_) => "signature help",
             Self::Definition => "definition",
             Self::Declaration => "declaration",
             Self::TypeDefinition => "type definition",
@@ -79,13 +82,13 @@ impl NavKind {
 
     const fn method(self) -> &'static str {
         match self {
-            Self::Hover => HoverRequest::METHOD,
-            Self::SignatureHelp => SignatureHelpRequest::METHOD,
-            Self::Definition => GotoDefinition::METHOD,
-            Self::Declaration => GotoDeclaration::METHOD,
-            Self::TypeDefinition => GotoTypeDefinition::METHOD,
-            Self::Implementation => GotoImplementation::METHOD,
-            Self::References => References::METHOD,
+            Self::Hover => HoverRequest::METHOD.as_str(),
+            Self::SignatureHelp | Self::SignatureAfter(_) => SignatureHelpRequest::METHOD.as_str(),
+            Self::Definition => DefinitionRequest::METHOD.as_str(),
+            Self::Declaration => DeclarationRequest::METHOD.as_str(),
+            Self::TypeDefinition => TypeDefinitionRequest::METHOD.as_str(),
+            Self::Implementation => ImplementationRequest::METHOD.as_str(),
+            Self::References => ReferencesRequest::METHOD.as_str(),
         }
     }
 }
@@ -125,10 +128,15 @@ pub struct NavLocation {
 pub enum NavOutcome {
     /// Hover contents as Markdown.
     Hover(String),
+    /// The signature of the call being typed.
+    Signature(SignatureLine),
     /// Sorted, de-duplicated locations (never empty).
     Locations(Vec<NavLocation>),
     /// A server answered but had nothing.
     Nothing,
+    /// The text moved on, or the server gave up because it learned more about
+    /// the project meanwhile. The same question may get an answer now.
+    Stale,
     /// No attached server can answer this.
     Unsupported,
     /// The request failed or timed out.
@@ -180,6 +188,11 @@ fn supports(client: &LspClient, kind: NavKind) -> bool {
     let static_on = match kind {
         NavKind::Hover => on(caps.hover_provider.as_ref()),
         NavKind::SignatureHelp => caps.signature_help_provider.is_some(),
+        NavKind::SignatureAfter(typed) => {
+            let help = caps.signature_help_provider.as_ref();
+            let triggers = help.and_then(|help| help.trigger_characters.as_ref());
+            return triggers.is_some_and(|all| all.iter().any(|t| t.chars().eq([typed])));
+        }
         NavKind::Definition => on(caps.definition_provider.as_ref()),
         NavKind::Declaration => on(caps.declaration_provider.as_ref()),
         NavKind::TypeDefinition => on(caps.type_definition_provider.as_ref()),
@@ -227,7 +240,7 @@ async fn ask(clients: &[Arc<LspClient>], request: &Arc<NavRequest>) -> NavOutcom
                     Ok(Ok(NavOutcome::Nothing)) => Step::Fallback(NavOutcome::Nothing),
                     Ok(Ok(found)) => Step::Ready(found),
                     Ok(Err(RequestError::Stale)) => {
-                        Step::stale(&client, &uri, request.version, NavOutcome::Nothing)
+                        Step::stale(&client, &uri, request.version, NavOutcome::Stale)
                     }
                     Ok(Err(err)) => Step::Fallback(NavOutcome::Failed(err.to_string())),
                     Err(_) => {
@@ -251,11 +264,21 @@ async fn query(
 ) -> Result<NavOutcome, RequestError> {
     let at = TextDocumentPositionParams::new(TextDocumentIdentifier::new(uri.clone()), position);
     let version = request.version;
-    let goto = || GotoDefinitionParams {
-        text_document_position_params: at.clone(),
-        work_done_progress_params: WorkDoneProgressParams::default(),
-        partial_result_params: PartialResultParams::default(),
-    };
+    // The four "go to" requests take the same params and answers under
+    // different type names.
+    macro_rules! goto {
+        ($request:ident, $params:ident) => {{
+            let params = $params {
+                text_document_position_params: at.clone(),
+                work_done_progress_params: WorkDoneProgressParams::default(),
+                partial_result_params: PartialResultParams::default(),
+            };
+            let response = client
+                .document_request::<$request>(uri, version, params)
+                .await?;
+            response.map_or_else(Vec::new, Answer::locations)
+        }};
+    }
     let found = match request.kind {
         NavKind::Hover => {
             let params = HoverParams {
@@ -269,7 +292,7 @@ async fn query(
                 .and_then(|h| hover_markdown(&h))
                 .map_or(NavOutcome::Nothing, NavOutcome::Hover));
         }
-        NavKind::SignatureHelp => {
+        NavKind::SignatureHelp | NavKind::SignatureAfter(_) => {
             let params = SignatureHelpParams {
                 context: None,
                 text_document_position_params: at.clone(),
@@ -279,36 +302,16 @@ async fn query(
                 .document_request::<SignatureHelpRequest>(uri, version, params)
                 .await?;
             return Ok(help
-                .and_then(|h| signature_markdown(&h))
-                .map_or(NavOutcome::Nothing, NavOutcome::Hover));
+                .and_then(|h| signature_line(&h))
+                .map_or(NavOutcome::Nothing, NavOutcome::Signature));
         }
-        NavKind::Definition => {
-            let r = client
-                .document_request::<GotoDefinition>(uri, version, goto())
-                .await?;
-            locations_of(r)
-        }
-        NavKind::Declaration => {
-            let r = client
-                .document_request::<GotoDeclaration>(uri, version, goto())
-                .await?;
-            locations_of(r)
-        }
-        NavKind::TypeDefinition => {
-            let r = client
-                .document_request::<GotoTypeDefinition>(uri, version, goto())
-                .await?;
-            locations_of(r)
-        }
-        NavKind::Implementation => {
-            let r = client
-                .document_request::<GotoImplementation>(uri, version, goto())
-                .await?;
-            locations_of(r)
-        }
+        NavKind::Definition => goto!(DefinitionRequest, DefinitionParams),
+        NavKind::Declaration => goto!(DeclarationRequest, DeclarationParams),
+        NavKind::TypeDefinition => goto!(TypeDefinitionRequest, TypeDefinitionParams),
+        NavKind::Implementation => goto!(ImplementationRequest, ImplementationParams),
         NavKind::References => {
             let params = ReferenceParams {
-                text_document_position: at.clone(),
+                text_document_position_params: at.clone(),
                 work_done_progress_params: WorkDoneProgressParams::default(),
                 partial_result_params: PartialResultParams::default(),
                 context: ReferenceContext {
@@ -316,7 +319,7 @@ async fn query(
                 },
             };
             client
-                .document_request::<References>(uri, version, params)
+                .document_request::<ReferencesRequest>(uri, version, params)
                 .await?
                 .unwrap_or_default()
         }
@@ -334,17 +337,53 @@ async fn query(
     })
 }
 
-fn locations_of(response: Option<GotoDefinitionResponse>) -> Vec<Location> {
-    match response {
-        None => Vec::new(),
-        Some(GotoDefinitionResponse::Scalar(location)) => vec![location],
-        Some(GotoDefinitionResponse::Array(locations)) => locations,
-        Some(GotoDefinitionResponse::Link(links)) => links
-            .into_iter()
-            .map(|link| Location::new(link.target_uri, link.target_selection_range))
-            .collect(),
-    }
+/// The answer of a "go to" request. The protocol gives each request its own
+/// name for the same shapes: one place, several, or links.
+trait Answer {
+    fn locations(self) -> Vec<Location>;
 }
+
+macro_rules! answer {
+    ($response:ident, $places:ident, $links:ident, $of:ident) => {
+        impl Answer for $response {
+            fn locations(self) -> Vec<Location> {
+                match self {
+                    Self::$places($of::Location(location)) => vec![location],
+                    Self::$places($of::LocationList(locations)) => locations,
+                    Self::$links(links) => links
+                        .into_iter()
+                        .map(|link| Location::new(link.target_uri, link.target_selection_range))
+                        .collect(),
+                }
+            }
+        }
+    };
+}
+
+answer!(
+    DefinitionResponse,
+    Definition,
+    DefinitionLinkList,
+    Definition
+);
+answer!(
+    DeclarationResponse,
+    Declaration,
+    DeclarationLinkList,
+    Declaration
+);
+answer!(
+    TypeDefinitionResponse,
+    Definition,
+    DefinitionLinkList,
+    Definition
+);
+answer!(
+    ImplementationResponse,
+    Definition,
+    DefinitionLinkList,
+    Definition
+);
 
 /// Rows, byte columns and line previews for `found`. `own` is the file the
 /// request came from, with its current text (the disk copy may be older).
@@ -406,10 +445,14 @@ mod tests {
         let range = Range::new(Position::new(1, 2), Position::new(1, 5));
         let one = Location::new(uri("/w/a.rs"), range);
         assert_eq!(
-            locations_of(Some(GotoDefinitionResponse::Scalar(one.clone()))),
+            DefinitionResponse::Definition(Definition::Location(one.clone())).locations(),
             vec![one.clone()]
         );
-        assert_eq!(locations_of(None), [] as [_; 0]);
+        assert_eq!(
+            DeclarationResponse::Declaration(Declaration::LocationList(vec![one.clone()]))
+                .locations(),
+            vec![one]
+        );
         let link = LocationLink {
             origin_selection_range: None,
             target_uri: uri("/w/b.rs"),
@@ -417,7 +460,7 @@ mod tests {
             target_selection_range: range,
         };
         assert_eq!(
-            locations_of(Some(GotoDefinitionResponse::Link(vec![link]))),
+            DefinitionResponse::DefinitionLinkList(vec![link]).locations(),
             vec![Location::new(uri("/w/b.rs"), range)]
         );
     }

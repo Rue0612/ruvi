@@ -4,15 +4,18 @@
 //! does a card that moves among the others (`map_smooth_scroll`,
 //! `:help map-tab`).
 
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use ruvi_core::editor::{EditorState, TabId};
+use ruvi_core::flow::FlowSession;
 use ruvi_core::flow::map::{MapLayout, MapPlacement};
-use ruvi_tui::ui::flow::{FlowMapHit, GlidingCard, hit_test_map_tab};
+use ruvi_tui::ui::flow::{FlowMapHit, GlidingCard, MovingCard, hit_test_map_tab};
 
 use super::flow::PluginFlows;
 use super::map_cards::{self, is_cards};
 use super::map_tab::{MapTabs, canvas_size, map_area, sizes};
+use super::map_travel::{Scene, Travel};
 use crate::config::RuviConfig;
 
 /// The time between two frames of a glide.
@@ -35,24 +38,30 @@ struct Shot {
     /// The first card is the one in the middle, which stays put.
     boxes: Vec<(String, Cells)>,
     selected: Option<String>,
+    scene: Scene,
 }
 
 impl Shot {
     fn new(
         (tab, cards): (TabId, bool),
         size: (usize, usize),
-        map: &MapLayout,
+        (session, level): (&FlowSession, Option<String>),
+        map: &Arc<MapLayout>,
         at: MapPlacement,
     ) -> Self {
         let (x, y) = at.origin();
         let cell =
             |b: &ruvi_core::flow::map::MapBox| (b.x.cast_signed() - x, b.y.cast_signed() - y);
+        let boxes = map.boxes.iter().map(|b| (b.id.clone(), cell(b)));
+        // On a board it is the board itself, under an id no card has.
+        let board = map.shape.is_board().then(|| (String::new(), (-x, -y)));
         Self {
             tab,
             size,
             cards,
-            boxes: map.boxes.iter().map(|b| (b.id.clone(), cell(b))).collect(),
+            boxes: board.into_iter().chain(boxes).collect(),
             selected: map.selected().map(|b| b.id.clone()),
+            scene: Scene::new(session.layout, level, Arc::clone(map), at),
         }
     }
 
@@ -107,12 +116,18 @@ struct Glide {
 pub(super) struct Motion {
     /// How long a glide takes; zero jumps.
     duration: Duration,
+    /// How long cards take to go to another view; zero jumps.
+    travel_duration: Duration,
     last: Option<Shot>,
     /// How far behind its place the map shows now.
     offset: Cells,
     /// How far behind their places the cards that move show now.
     cards: CardOffsets,
     glide: Option<Glide>,
+    /// The cards on their way to another view, since when.
+    travel: Option<(Travel, Instant)>,
+    /// Where those cards show now.
+    moving: Option<Vec<MovingCard>>,
     /// The tab, screen cell and view origin where a drag started.
     grab: Option<(TabId, (u16, u16), Cells)>,
 }
@@ -121,10 +136,13 @@ impl Default for Motion {
     fn default() -> Self {
         Self {
             duration: Duration::ZERO,
+            travel_duration: Duration::ZERO,
             last: None,
             offset: (0, 0),
             cards: Vec::new(),
             glide: None,
+            travel: None,
+            moving: None,
             grab: None,
         }
     }
@@ -133,10 +151,9 @@ impl Default for Motion {
 impl Motion {
     pub(super) fn set_options(&mut self, config: &RuviConfig) {
         let smooth = config.map_smooth_scroll;
-        self.duration = Duration::from_millis(config.map_smooth_scroll_duration);
-        if !smooth {
-            self.duration = Duration::ZERO;
-        }
+        let time = |ms| Duration::from_millis(if smooth { ms } else { 0 });
+        self.duration = time(config.map_smooth_scroll_duration);
+        self.travel_duration = time(config.map_transition_duration);
     }
 
     /// `at` as the glide shows it now.
@@ -151,6 +168,36 @@ impl Motion {
     /// The cards that glide now, with how far from their places they show.
     pub(super) fn gliding(&self) -> &[GlidingCard] {
         &self.cards
+    }
+
+    /// The cards on their way to another view of the same flow, if any.
+    pub(super) fn moving(&self) -> Option<&[MovingCard]> {
+        self.moving.as_deref()
+    }
+
+    /// Sends the cards on their way when `shot` shows another view than the
+    /// frame before did. Else ends that way when the user did something.
+    /// Returns whether the cards travel.
+    fn travel(&mut self, shot: Option<&Shot>, session: Option<&FlowSession>, now: Instant) -> bool {
+        let before = self.last.as_ref().zip(shot).filter(|(before, shot)| {
+            shot.cards && before.tab == shot.tab && before.size == shot.size
+        });
+        let Some((before, shot)) = before.filter(|_| !self.travel_duration.is_zero()) else {
+            self.travel = None;
+            return false;
+        };
+        if shot.scene.is_another(&before.scene) {
+            let way = session.map(|session| Travel::new(&before.scene, &shot.scene, session));
+            self.travel = way.map(|way| (way, now));
+        } else if before.selected != shot.selected || before.boxes != shot.boxes {
+            self.travel = None;
+        }
+        let total = self.travel_duration;
+        let done = |start: Instant| now.saturating_duration_since(start) + FRAME >= total;
+        if self.travel.as_ref().is_some_and(|(_, start)| done(*start)) {
+            self.travel = None;
+        }
+        self.travel.is_some()
     }
 
     /// Starts a glide from what shows now, toward `shot`.
@@ -183,11 +230,33 @@ impl Motion {
         });
     }
 
-    fn step(&mut self, shot: Option<Shot>, now: Instant) -> bool {
-        let dragging = self.grab.is_some();
+    fn step(&mut self, shot: Option<Shot>, session: Option<&FlowSession>, now: Instant) -> bool {
+        let travelled = self.moving.is_some();
+        let turned = self.last.as_ref().zip(shot.as_ref());
+        let turned = turned.is_some_and(|(before, shot)| shot.scene.is_another(&before.scene));
+        if self.travel(shot.as_ref(), session, now) {
+            self.glide = None;
+            (self.offset, self.cards) = ((0, 0), Vec::new());
+            self.last = shot;
+            let total = self.travel_duration;
+            self.moving = self
+                .travel
+                .as_ref()
+                .map(|(way, start)| way.at(now.saturating_duration_since(*start) + FRAME, total));
+            return true;
+        }
+        self.moving = None;
+        self.glide_to(shot, turned, now) || travelled
+    }
+
+    /// Moves the glide on, starting one when `shot` is somewhere else on the
+    /// same view.
+    fn glide_to(&mut self, shot: Option<Shot>, turned: bool, now: Instant) -> bool {
+        let cards = shot.as_ref().is_some_and(|shot| shot.cards);
+        let jumps = self.grab.is_some() || (turned && cards);
         match (&self.last, &shot) {
             (Some(before), Some(shot))
-                if !dragging
+                if !jumps
                     && !self.duration.is_zero()
                     && before.tab == shot.tab
                     && before.size == shot.size =>
@@ -216,7 +285,7 @@ impl Motion {
 
     /// The time until the next frame, while a glide runs.
     pub(super) fn wait(&self) -> Option<Duration> {
-        self.glide.as_ref().map(|_| FRAME)
+        (self.glide.is_some() || self.travel.is_some()).then_some(FRAME)
     }
 }
 
@@ -239,7 +308,7 @@ fn left(from: Cells, passed: Duration, duration: Duration) -> Cells {
 }
 
 impl MapTabs {
-    /// Takes `map_smooth_scroll` and its duration from `config.toml`.
+    /// Takes `map_smooth_scroll` and the durations from `config.toml`.
     pub(crate) fn set_motion_options(&mut self, config: &RuviConfig) {
         self.motion.set_options(config);
     }
@@ -253,18 +322,17 @@ impl MapTabs {
         now: Instant,
     ) -> bool {
         let here = editor.active_tab_id();
-        let shot = self
-            .tabs
-            .iter()
-            .find(|t| t.tab == here && self.code_in(here).is_none())
-            .and_then(|tab| {
-                let session = flows.sessions().iter().find(|s| s.id == tab.flow)?;
-                let map = tab.view.layout_cached(session, sizes(editor));
-                let size = canvas_size(map_area(editor), session);
-                let at = tab.view.placement(&map, size);
-                Some(Shot::new((here, is_cards(session)), size, &map, at))
-            });
-        self.motion.step(shot, now)
+        let tab = self.tabs.iter().find(|t| t.tab == here);
+        let tab = tab.filter(|_| self.code_in(here).is_none());
+        let session = tab.and_then(|t| flows.sessions().iter().find(|s| s.id == t.flow));
+        let shot = tab.zip(session).map(|(tab, session)| {
+            let map = tab.view.layout_cached(session, sizes(editor));
+            let size = canvas_size(map_area(editor), session);
+            let at = tab.view.placement(&map, size);
+            let seen = (session, tab.view.level.clone());
+            Shot::new((here, is_cards(session)), size, seen, &map, at)
+        });
+        self.motion.step(shot, session, now)
     }
 
     /// A click at screen `(col, row)` in the map tab of the active tab:
@@ -282,6 +350,10 @@ impl MapTabs {
         let tab = editor.active_tab_id();
         if self.code_in(tab).is_some() {
             return false;
+        }
+        if let Some(layout) = self.view_at(flows, editor, at) {
+            let _ = self.show_as(layout, flows, editor);
+            return true;
         }
         let Some((flow, view)) = self.view_mut(tab) else {
             return false;

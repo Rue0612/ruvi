@@ -36,6 +36,8 @@ impl EditorState {
         match self.window_placement.mode_for(kind) {
             WindowOpen::Split => self.split_active(axis, place_second),
             WindowOpen::Tab => self.tab_split_active(),
+            // Kept in the tab's windows; the layout puts it under them.
+            WindowOpen::Panel => self.split_active(SplitAxis::Horizontal, true),
         }
     }
 
@@ -97,7 +99,11 @@ impl EditorState {
     /// Moves focus to the nearest neighbor window in `dir` within `area`.
     pub fn focus_window_direction(&mut self, dir: NavDirection, area: Rect) -> Option<WindowId> {
         let tab = &self.tab_pages[&self.active_tab];
-        let target = tab.root.navigate(self.active_window, dir, area)?;
+        let (rects, _) = self.windows_layout(&tab.root, area);
+        let Some(target) = crate::layout_neighbor::neighbor(&rects, self.active_window, dir) else {
+            self.enter_side_panel(dir);
+            return None;
+        };
         self.focus_window(target);
         Some(target)
     }

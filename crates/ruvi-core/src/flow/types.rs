@@ -2,9 +2,8 @@
 
 use std::path::PathBuf;
 
-use thiserror::Error;
-
-use super::card::{FlowCardState, FlowLayout, FlowSpan};
+use super::card::{FlowCardState, FlowColumnState, FlowLayout, FlowSpan};
+use super::map_actions::FlowMapActionState;
 use crate::review::DiffSide;
 
 /// Most concurrent flows one plugin may keep open at once.
@@ -37,6 +36,10 @@ pub const MAX_EDGE_LABEL_CHARS: usize = 32;
 pub const MAX_INPUT_CHARS: usize = 512;
 /// Most layer filter pills allowed in a single flow graph.
 pub const MAX_FLOW_FILTERS: usize = 12;
+/// Most columns a board may name.
+pub const MAX_FLOW_COLUMNS: usize = 12;
+/// Maximum folders over a timeline.
+pub const MAX_FLOW_FOLDERS: usize = 32;
 /// Most layer tags allowed on a single node or edge.
 pub const MAX_FLOW_TAGS: usize = 8;
 /// Maximum character length of a layer tag or filter identifier.
@@ -325,6 +328,13 @@ impl FlowSnapshot {
     pub fn display_title(&self) -> String {
         super::validate::format_flow_title(&self.plugin, &self.title)
     }
+
+    /// Who shows the flow (`Plugin <name>`), for a box that writes it beside
+    /// the title.
+    #[must_use]
+    pub fn asker(&self) -> String {
+        super::validate::format_flow_title(&self.plugin, "")
+    }
 }
 
 /// Parameters for opening a new flow session.
@@ -348,10 +358,20 @@ pub struct FlowOpenSpec {
     pub groups: Vec<FlowGroupState>,
     /// How the map places the nodes.
     pub layout: FlowLayout,
+    /// The columns of the board, from left to right.
+    pub columns: Vec<FlowColumnState>,
+    /// The stages of the timeline, from left to right.
+    pub stages: Vec<FlowColumnState>,
+    /// The nodes that are the folders over the timeline, in order.
+    pub folders: Vec<String>,
+    /// What the map is called beside the other views.
+    pub map_name: Option<String>,
     /// The line over an [`FlowLayout::Around`] map.
     pub summary: Vec<FlowSpan>,
     /// Going out of the outer map of an [`FlowLayout::Around`] flow closes it.
     pub back: bool,
+    /// What can be done with the whole map.
+    pub map_actions: Vec<FlowMapActionState>,
 }
 
 /// Parameters for updating an existing flow session (full or incremental).
@@ -381,8 +401,16 @@ pub struct FlowUpdateSpec {
     pub active_filter: FlowFilterUpdate,
     /// Replace what group boxes count when `Some`.
     pub groups: Option<Vec<FlowGroupState>>,
+    /// Replace the columns of the board when `Some`.
+    pub columns: Option<Vec<FlowColumnState>>,
+    /// Replace the stages of the timeline when `Some`.
+    pub stages: Option<Vec<FlowColumnState>>,
+    /// Replace the folders over the timeline when `Some`.
+    pub folders: Option<Vec<String>>,
     /// Replace the line over an [`FlowLayout::Around`] map when `Some`.
     pub summary: Option<Vec<FlowSpan>>,
+    /// Replace the actions of the whole map when `Some`.
+    pub map_actions: Option<Vec<FlowMapActionState>>,
 }
 
 /// What the box of the group `label` counts: its nodes that are not
@@ -399,7 +427,9 @@ pub struct FlowGroupState {
 pub(super) const fn limits(layout: FlowLayout) -> (usize, usize) {
     match layout {
         FlowLayout::Tree => (MAX_FLOW_NODES, MAX_FLOW_EDGES),
-        FlowLayout::Around => (MAX_CARD_NODES, MAX_CARD_EDGES),
+        FlowLayout::Around | FlowLayout::Columns | FlowLayout::Stages => {
+            (MAX_CARD_NODES, MAX_CARD_EDGES)
+        }
     }
 }
 
@@ -407,69 +437,6 @@ pub(super) const fn limits(layout: FlowLayout) -> (usize, usize) {
 pub(super) const fn max_actions(layout: FlowLayout) -> usize {
     match layout {
         FlowLayout::Tree => MAX_FLOW_ACTIONS,
-        FlowLayout::Around => MAX_CARD_ACTIONS,
+        FlowLayout::Around | FlowLayout::Columns | FlowLayout::Stages => MAX_CARD_ACTIONS,
     }
-}
-
-/// Validation and ownership errors for flow store operations.
-#[derive(Clone, Debug, PartialEq, Eq, Error)]
-pub enum FlowError {
-    /// Empty or invalid plugin owner name.
-    #[error("plugin name must not be empty")]
-    EmptyPlugin,
-    /// Plugin exceeded [`MAX_FLOWS_PER_PLUGIN`].
-    #[error("at most {MAX_FLOWS_PER_PLUGIN} flows may be open per plugin")]
-    TooManyFlows,
-    /// Flow id does not exist or belongs to another plugin.
-    #[error("flow {0} is not open")]
-    NotFound(u64),
-    /// Flow must contain at least one node.
-    #[error("flow must contain at least one node")]
-    EmptyNodes,
-    /// Node count exceeded what the layout allows.
-    #[error("flow may have at most {0} nodes")]
-    TooManyNodes(usize),
-    /// Edge count exceeded what the layout allows.
-    #[error("flow may have at most {0} edges")]
-    TooManyEdges(usize),
-    /// A card is further than [`super::MAX_PLACE`] from the middle.
-    #[error(
-        "a card's place may be at most {} columns or rows from the middle",
-        super::MAX_PLACE
-    )]
-    PlaceTooFar,
-    /// Action count on a node exceeded what the layout allows.
-    #[error("node `{0}` may have at most {1} actions")]
-    TooManyActions(String, usize),
-    /// Duplicate or empty identifier.
-    #[error("invalid or duplicate id `{0}`")]
-    InvalidId(String),
-    /// A review target whose lines can't be looked up.
-    #[error(
-        "the review target of `{0}` needs `file` with `line`, no `hunk`, and `endLine` not before `line`"
-    )]
-    InvalidLines(String),
-    /// Field exceeded its character limit.
-    #[error("{field} exceeds maximum length of {max} characters")]
-    TextTooLong {
-        /// Name of the offending field.
-        field: &'static str,
-        /// Allowed character limit.
-        max: usize,
-    },
-    /// A card or summary has more lines or runs of text than allowed.
-    #[error("{0} has too many lines or runs of text")]
-    TooMuchText(&'static str),
-    /// Reference to a node id that does not exist in the flow.
-    #[error("unknown node `{0}`")]
-    UnknownNode(String),
-    /// Layer filter count exceeded [`MAX_FLOW_FILTERS`].
-    #[error("flow may have at most {MAX_FLOW_FILTERS} layer filters")]
-    TooManyFilters,
-    /// Tag count on a node or edge exceeded [`MAX_FLOW_TAGS`].
-    #[error("`{0}` may have at most {MAX_FLOW_TAGS} tags")]
-    TooManyTags(String),
-    /// Reference to a filter id that does not exist in `filters`.
-    #[error("unknown layer filter `{0}`")]
-    UnknownFilter(String),
 }

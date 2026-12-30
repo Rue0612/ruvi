@@ -2,6 +2,8 @@
 //! the logo, the text box or the menu in the same place, a message, and the
 //! keys. Everything is centered; what does not fit goes, the logo first.
 
+use std::borrow::Cow;
+
 use ruvi_core::display_map::char_display_width;
 use ruvi_core::layout::Rect;
 use ruvi_protocols::plugin::{HomeItem, HomeItemKind, Span, Style};
@@ -11,6 +13,7 @@ use ruvi_tui::ui::{CellGrid, CellModifiers, Color, CursorShape, UiTheme, sanitiz
 use super::docked::DockedInput;
 use super::home::{home_color, line_width};
 use super::home_tab::HomeTab;
+use super::key_name::key_name;
 use super::view_style::span_cell;
 use crate::features::file_tree::write_sanitized_graphemes;
 
@@ -33,7 +36,7 @@ const HINT_GAP: usize = 3;
 /// The bar on the left of the box and of the selected line.
 const BAR: &str = "▎";
 /// How Ruvi names the key that leaves the box.
-const LEAVE_HINT: (&str, &str) = ("<Esc>", "menu");
+const LEAVE_HINT: (&str, &str) = ("Esc", "menu");
 
 /// What a click in the home is on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -344,7 +347,7 @@ fn draw_menu(layout: &HomeLayout, shown: &Shown<'_>, grid: &mut CellGrid, theme:
             bg,
         };
         pen.put(
-            &item.key,
+            &key_name(&item.key),
             home_color(Style::Key, theme),
             CellModifiers::BOLD,
         );
@@ -381,19 +384,20 @@ fn draw_under(layout: &HomeLayout, shown: &Shown<'_>, grid: &mut CellGrid, theme
     if !layout.has_row(row) {
         return;
     }
-    let mut hints: Vec<(&str, &str)> = if layout.menu {
-        shown.hints.iter().map(|(k, d)| (k.as_str(), *d)).collect()
+    let mut hints: Vec<(Cow<'_, str>, &str)> = if layout.menu {
+        let keys = shown.hints.iter();
+        keys.map(|(k, d)| (Cow::Borrowed(k.as_str()), *d)).collect()
     } else {
         let keys = shown.input.map_or(&[][..], |i| &i.keys);
         let named = keys.iter().filter(|(_, k)| !k.desc.is_empty());
         let mut all: Vec<_> = named
-            .map(|(_, k)| (k.key.as_str(), k.desc.as_str()))
+            .map(|(_, k)| (key_name(&k.key), k.desc.as_str()))
             .collect();
-        all.push(LEAVE_HINT);
+        all.push((Cow::Borrowed(LEAVE_HINT.0), LEAVE_HINT.1));
         all
     };
     let width = usize::from(block.width);
-    let cols = |hints: &[(&str, &str)]| -> usize {
+    let cols = |hints: &[(Cow<'_, str>, &str)]| -> usize {
         let text: usize = hints
             .iter()
             .map(|(k, d)| text_cols(k) + 1 + text_cols(d))

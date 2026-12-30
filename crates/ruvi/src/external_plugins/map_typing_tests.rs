@@ -51,7 +51,9 @@ fn write(ui: &mut PluginUi, editor: &EditorState, text: &str) {
 fn sent(ui: &mut PluginUi) -> Vec<(String, String, Option<String>)> {
     let sent = ui.flows.take_outgoing().into_iter();
     sent.filter_map(|out| match out {
-        FlowOutgoing::Action { params, .. } => Some((params.node, params.action, params.text)),
+        FlowOutgoing::Action { params, .. } => {
+            Some((params.node.unwrap(), params.action, params.text))
+        }
         FlowOutgoing::Closed { .. } => None,
     })
     .collect()
@@ -133,13 +135,13 @@ fn the_box_shows_under_its_card_with_its_own_keys() {
     let (text, cursor) = screen(&ui);
     for part in [
         "claude-6 · Change its token limit",
-        "│ 50k",
-        "<CR> send   <Esc> cancel",
+        "\u{258e}  50k",
+        "Enter send   Esc cancel",
     ] {
         assert!(text.contains(part), "{part:?} in\n{text}");
     }
     assert!(cursor.is_some());
     write(&mut ui, &editor, "80k");
     let (text, _) = screen(&ui);
-    assert!(text.contains("│ 80k"), "{text}");
+    assert!(text.contains("\u{258e}  80k"), "{text}");
 }

@@ -1,0 +1,70 @@
+//! The text of a choice dialog, as its rows show it.
+
+use ruvi_core::overlays::{DialogKind, DialogSnapshot};
+
+use crate::ui::overlays::width;
+use crate::ui::responsive::wrap_text as wrap;
+use crate::ui::sanitize::sanitize_text;
+
+/// What a [`DialogKind::Danger`] question says before its text.
+pub(super) const DIALOG_DANGER: &str = "Can't be undone";
+/// Draws as a space and isn't one: the braille pattern without dots.
+const BLANK_PATTERN: char = '\u{2800}';
+
+/// `paragraph` as it is drawn: a character that can't be seen is its code,
+/// and any run of blanks is one space. Its width is the one on the screen, and
+/// it begins a new row only where the last one is full.
+fn plain(paragraph: &str) -> String {
+    let shown = sanitize_text(paragraph);
+    let words = shown.split(|c: char| c.is_whitespace() || c == BLANK_PATTERN);
+    let words: Vec<_> = words.filter(|word| !word.is_empty()).collect();
+    words.join(" ")
+}
+
+/// Before every row of a list, so that none looks like a paragraph.
+const LIST_INDENT: &str = "  ";
+
+/// One line of the question.
+pub(super) struct Line {
+    pub(super) text: String,
+    /// Part of [`DIALOG_DANGER`], which has the color of the title.
+    pub(super) warns: bool,
+}
+
+/// Columns that `paragraph` needs to be on one row.
+pub(super) fn widest(paragraph: &str) -> usize {
+    width(LIST_INDENT) + width(&plain(paragraph))
+}
+
+/// The lines of the question, wrapped at `text_width`; an empty one
+/// separates two paragraphs, and a list has none.
+pub(super) fn question(dialog: &DialogSnapshot, text_width: usize) -> Vec<Line> {
+    let danger = (dialog.kind == DialogKind::Danger).then_some((DIALOG_DANGER, true, false));
+    let body = dialog.body.iter().enumerate();
+    let body = body.map(|(at, text)| (text.as_str(), false, dialog.list.contains(&at)));
+    let mut lines = Vec::new();
+    for (paragraph, warns, listed) in danger.into_iter().chain(body) {
+        if listed {
+            let room = text_width.saturating_sub(width(LIST_INDENT)).max(1);
+            let rows = wrap(&plain(paragraph), room).into_iter();
+            lines.extend(rows.map(|row| Line {
+                text: format!("{LIST_INDENT}{row}"),
+                warns,
+            }));
+            continue;
+        }
+        if !lines.is_empty() {
+            lines.push(Line {
+                text: String::new(),
+                warns: false,
+            });
+        }
+        let wrapped = wrap(&plain(paragraph), text_width).into_iter();
+        lines.extend(wrapped.map(|text| Line { text, warns }));
+    }
+    lines
+}
+
+#[cfg(test)]
+#[path = "dialog_text_tests.rs"]
+mod tests;

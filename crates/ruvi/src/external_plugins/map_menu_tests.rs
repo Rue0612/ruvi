@@ -35,7 +35,7 @@ fn usual() -> (PluginUi, EditorState, u64) {
 fn sent(ui: &mut PluginUi) -> Vec<(String, String)> {
     let sent = ui.flows.take_outgoing().into_iter();
     sent.filter_map(|out| match out {
-        FlowOutgoing::Action { params, .. } => Some((params.node, params.action)),
+        FlowOutgoing::Action { params, .. } => Some((params.node.unwrap(), params.action)),
         FlowOutgoing::Closed { .. } => None,
     })
     .collect()
@@ -163,7 +163,7 @@ fn the_last_row_folds_the_keys_that_do_not_fit_into_the_menus() {
     let _ = ui.map_command(ACTIONS, &mut editor);
     let shown = keys(&ui, &editor);
     assert!(
-        shown.contains("jk move   <CR> choose   <Esc> close"),
+        shown.contains("jk move   Enter choose   Esc close"),
         "{shown}"
     );
 }

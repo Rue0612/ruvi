@@ -39,6 +39,7 @@ fn propose_never_mutates_rope_and_validates_inputs_and_boundaries() {
         layout: ReviewLayout::SideBySide,
         changes: vec![],
         pull_request: None,
+        list: None,
     };
     let err = reviews
         .propose("agent", &empty, &mut editor, std::slice::from_ref(&root))
@@ -59,6 +60,7 @@ fn propose_never_mutates_rope_and_validates_inputs_and_boundaries() {
             base: None,
         }],
         pull_request: None,
+        list: None,
     };
     let err = reviews
         .propose("agent", &escape, &mut editor, std::slice::from_ref(&root))
@@ -79,6 +81,7 @@ fn propose_never_mutates_rope_and_validates_inputs_and_boundaries() {
             base: None,
         }],
         pull_request: None,
+        list: None,
     };
     let err = reviews
         .propose("agent", &stale, &mut editor, std::slice::from_ref(&root))
@@ -99,6 +102,7 @@ fn propose_never_mutates_rope_and_validates_inputs_and_boundaries() {
             base: None,
         }],
         pull_request: None,
+        list: None,
     };
     let res = reviews
         .propose("agent", &valid, &mut editor, std::slice::from_ref(&root))
@@ -137,6 +141,7 @@ fn apply_commits_single_undoable_transaction_across_multiple_hunks() {
             base: None,
         }],
         pull_request: None,
+        list: None,
     };
     let res = reviews
         .propose("agent", &params, &mut editor, std::slice::from_ref(&root))
@@ -187,6 +192,7 @@ fn stale_version_guard_refuses_apply_when_buffer_modified_mid_review() {
             base: None,
         }],
         pull_request: None,
+        list: None,
     };
     let res = reviews
         .propose("agent", &params, &mut editor, std::slice::from_ref(&root))
@@ -249,6 +255,7 @@ fn review_focus_updates_file_hunk_layout_note_and_enforces_owner() {
             },
         ],
         pull_request: None,
+        list: None,
     };
     let res = reviews
         .propose("agent", &params, &mut editor, std::slice::from_ref(&root))
@@ -352,6 +359,7 @@ fn cancel_unopened_file_save_and_plugin_drop() {
                     base: None,
                 }],
                 pull_request: None,
+                list: None,
             },
             &mut editor,
             std::slice::from_ref(&root),
@@ -374,6 +382,7 @@ fn cancel_unopened_file_save_and_plugin_drop() {
                 layout: ReviewLayout::Inline,
                 changes: vec![disk_change(edit(0, 0, 0, 3, "NEW"))],
                 pull_request: None,
+                list: None,
             },
             &mut editor,
             std::slice::from_ref(&root),
@@ -395,6 +404,7 @@ fn cancel_unopened_file_save_and_plugin_drop() {
                 layout: ReviewLayout::SideBySide,
                 changes: vec![disk_change(edit(0, 0, 0, 3, "X"))],
                 pull_request: None,
+                list: None,
             },
             &mut editor,
             std::slice::from_ref(&root),
@@ -409,6 +419,7 @@ fn cancel_unopened_file_save_and_plugin_drop() {
                 layout: ReviewLayout::SideBySide,
                 changes: vec![disk_change(edit(0, 0, 0, 3, "Y"))],
                 pull_request: None,
+                list: None,
             },
             &mut editor,
             std::slice::from_ref(&root),

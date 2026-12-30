@@ -206,16 +206,18 @@ fn other_reviews_only_change_the_files() {
     assert_eq!(off.command(FINISH, ""), ReviewCommand::Done(None));
     assert_eq!(off.on_disk(), applied);
 
-    // Text without a file has no place in a commit.
-    let mut draft = rig(GITHUB);
-    let session = draft.ui.reviews.store.get_mut(draft.review).unwrap();
-    session.files[0].disk = None;
-    assert!(draft.ui.pull_request(draft.review).is_none());
-
-    let mut none = rig(GITHUB);
-    let session = none.ui.reviews.store.get_mut(none.review).unwrap();
-    session.files[0].hunks[0].decision = HunkDecision::Rejected;
-    assert_eq!(none.command(FINISH, ""), ReviewCommand::Done(None));
+    // Neither text without a file nor a list of texts has a place in a commit,
+    // and nothing accepted makes none.
+    let odd: [fn(&mut ReviewSession); 3] = [
+        |session| session.files[0].disk = None,
+        |session| session.list = Some("note".to_owned()),
+        |session| session.files[0].hunks[0].decision = HunkDecision::Rejected,
+    ];
+    for change in odd {
+        let mut draft = rig(GITHUB);
+        change(draft.ui.reviews.store.get_mut(draft.review).unwrap());
+        assert!(draft.ui.pull_request(draft.review).is_none());
+    }
 }
 
 /// The pull request of a finished review.

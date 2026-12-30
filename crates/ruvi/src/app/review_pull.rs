@@ -1,4 +1,4 @@
-//! A finished review that becomes a pull request (decision 0086): the
+//! A finished review that becomes a pull request (decision 0122): the
 //! question that shows all that leaves the computer, and sending it without
 //! stopping the editor.
 

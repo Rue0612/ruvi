@@ -53,6 +53,7 @@ fn confirm_choice_and_ui_confirm_params_round_trip() {
         choices: vec![choice_with_shortcut, choice_without_shortcut],
         cancel_id: Some("cancel".to_owned()),
         default_id: Some("once".to_owned()),
+        kind: ConfirmKind::Danger,
         approve_id: None,
         chat: Some(ChatBlockRef {
             tab: TabRef(3),
@@ -61,10 +62,18 @@ fn confirm_choice_and_ui_confirm_params_round_trip() {
     };
     let wire = serde_json::to_value(&params).unwrap();
     assert_eq!(wire["cancelId"], "cancel");
+    assert_eq!(wire["kind"], "danger");
     assert_eq!(wire["defaultId"], "once");
     assert_eq!(wire["chat"], json!({ "tab": 3, "block": 9 }));
     let back: UiConfirmParams = serde_json::from_value(wire).unwrap();
     assert_eq!(back, params);
+
+    let plain = serde_json::to_value(UiConfirmParams::default()).unwrap();
+    assert_eq!(
+        plain.get("kind"),
+        None,
+        "an older Ruvi reads the same message"
+    );
 }
 
 #[test]

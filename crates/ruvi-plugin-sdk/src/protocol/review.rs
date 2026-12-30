@@ -138,6 +138,9 @@ pub struct ReviewContinues {
     pub ticket: String,
 }
 
+/// Most characters of [`ReviewProposeParams::list`].
+pub const MAX_LIST_NAME: usize = 24;
+
 /// `review/propose` parameters (Plugin → Ruvi).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -151,6 +154,13 @@ pub struct ReviewProposeParams {
     /// Initial diff layout (`side_by_side` by default).
     #[serde(default)]
     pub layout: ReviewLayout,
+    /// Set when the changes are a list of texts to keep or leave out, such as
+    /// notes, and not code: what one text is called, in the singular and at
+    /// most [`MAX_LIST_NAME`] characters. The lines a file has already are
+    /// the headings, and the text added under each is one item. It shows as
+    /// plain text, without a diff, and leaving one out asks for no reason.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub list: Option<String>,
     /// Per-file edit proposals (at least one).
     pub changes: Vec<ReviewFileChange>,
     /// The pull request the review can become.

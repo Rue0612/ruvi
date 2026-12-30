@@ -27,6 +27,7 @@ use ruvi_protocols::plugin::{
 
 use super::editor::{MAX_EDITS_PER_CALL, byte_at};
 use super::invalid;
+use super::review_list::{ListKeys, close_unseen, list_name};
 use super::review_pull::check_bases;
 use super::review_view::ReviewView;
 use super::roots::{Root, lead};
@@ -63,6 +64,9 @@ pub(crate) struct PluginReviews {
     pub(super) sending: BTreeMap<u64, ResolvedReview>,
     /// What the user called the pull requests, by review id.
     pub(super) titles: BTreeMap<u64, String>,
+    /// The keys shown under a list of texts, and the revision of the keymaps
+    /// they were read from.
+    pub(super) list_keys: Option<(u64, ListKeys)>,
 }
 
 impl PluginReviews {
@@ -80,6 +84,7 @@ impl PluginReviews {
             return Err(invalid("review/propose requires at least one file change"));
         }
         let earlier = self.earlier(plugin, allowed_roots, params.pull_request.as_ref())?;
+        let list = list_name(params)?;
         let files = params
             .changes
             .iter()
@@ -102,6 +107,7 @@ impl PluginReviews {
                 .unwrap_or_default(),
             layout: from_proto_layout(params.layout),
             files,
+            list,
             ..ReviewSession::default()
         });
         self.plan(id, params.pull_request.as_ref());
@@ -155,6 +161,7 @@ impl PluginReviews {
             .store
             .get_mut(id)
             .ok_or_else(|| invalid(format!("no review {id}")))?;
+        let open: Vec<BufferId> = editor.buffer_ids().collect();
         let mut plans = plan_apply(session, editor)?;
         save_accepted(&mut plans, session, editor, &mut self.saved)?;
         // Last, so that code that moved is in its new file first.
@@ -162,11 +169,14 @@ impl PluginReviews {
         let session = self.store.remove(id).expect("session just validated");
         self.close_view(editor, id);
         let decision = decision_of(&session);
-        let applied = plans
+        let mut applied = plans
             .iter()
             .zip(&session.files)
             .map(|(p, file)| execute_apply(p, file, editor))
             .collect::<Result<Vec<_>, _>>()?;
+        if session.list.is_some() {
+            close_unseen(&mut applied, &mut self.saved, &open, editor);
+        }
         self.follow_accepted(&session.plugin, id, &applied, editor);
         Ok(ResolvedReview {
             plugin: session.plugin,
@@ -235,6 +245,10 @@ impl PluginReviews {
         std::mem::take(&mut self.saved)
     }
     #[must_use]
+    /// Whether an open review is a list of texts.
+    pub(super) fn has_list(&self) -> bool {
+        self.store.sessions().iter().any(|s| s.list.is_some())
+    }
     pub(crate) fn store(&self) -> &ReviewStore {
         &self.store
     }

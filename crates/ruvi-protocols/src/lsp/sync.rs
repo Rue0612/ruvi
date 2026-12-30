@@ -25,7 +25,7 @@ use super::progress;
 pub(super) use super::sync_docs::Documents;
 #[cfg(not(test))]
 use super::sync_docs::Documents;
-use super::sync_pending::Question;
+use super::sync_pending::{Question, spawn_resolve};
 
 /// How long [`SyncHandle::shutdown`] waits for servers to exit.
 pub const SHUTDOWN_WAIT: Duration = Duration::from_secs(2);
@@ -193,6 +193,9 @@ fn run(
                     }
                     Some(Msg::Doc(SyncCommand::Completion(request))) => {
                         docs.ask(Question::Completion(request, notices.clone()));
+                    }
+                    Some(Msg::Doc(SyncCommand::Resolve(request))) => {
+                        spawn_resolve(docs.attached_clients(&request.path), *request, notices);
                     }
                     Some(Msg::Doc(SyncCommand::Refactor(request))) => {
                         docs.ask(Question::Refactor(request, notices.clone()));

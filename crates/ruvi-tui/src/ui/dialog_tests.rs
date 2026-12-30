@@ -1,6 +1,8 @@
 //! Tests for how the choice dialog is drawn, and which of it the user saw.
 
+use super::text::DIALOG_DANGER;
 use super::*;
+use crate::ui::block::BAR;
 use ruvi_core::overlays::{DialogInput, DialogOutcome};
 
 fn row_text(grid: &CellGrid, row: u16) -> String {
@@ -33,73 +35,132 @@ fn screen(grid: &CellGrid) -> Vec<String> {
     (0..grid.height()).map(|r| row_text(grid, r)).collect()
 }
 
+/// The first and last row of the block, and its first and last column.
+fn block_at(grid: &CellGrid, theme: &UiTheme) -> (u16, u16, u16, u16) {
+    let filled = |row: u16, col: u16| {
+        let bg = grid.get(row, col).unwrap().bg;
+        bg == theme.block_bg() || bg == theme.dialog_selected_bg
+    };
+    let cells = || (0..grid.height()).flat_map(|row| (0..grid.width()).map(move |col| (row, col)));
+    let rows = || cells().filter(|&(r, c)| filled(r, c)).map(|(r, _)| r);
+    let cols = || cells().filter(|&(r, c)| filled(r, c)).map(|(_, c)| c);
+    (
+        rows().min().unwrap(),
+        rows().max().unwrap(),
+        cols().min().unwrap(),
+        cols().max().unwrap(),
+    )
+}
+
 #[test]
 fn the_dialog_is_centered_with_its_question_and_answers() {
     let theme = UiTheme::default();
     let mut grid = CellGrid::new(100, 30);
     render_dialog(&dialog(), &mut grid, &theme);
     let text = screen(&grid);
-    let top = text.iter().position(|l| l.contains('╭')).unwrap();
-    let bottom = text.iter().position(|l| l.contains('╰')).unwrap();
-    // Vertically centered: as many free rows above as below (± 1).
+    let (top, bottom, left, right) = block_at(&grid, &theme);
+    // As many free cells before as after (± 1).
     assert!(top.abs_diff(29 - bottom) <= 1, "{top} {bottom}");
-    assert!(text[top].contains("Trust this folder?"));
-    assert!(text[top + 1].contains("The language server taplo wants to start in"));
-    assert!(text[top + 2].contains("/home/rue/Projetos/ruvi."));
-    assert!(text[top + 4].contains("It can run code"));
-    let trust = &text[top + 6];
-    let not_now = &text[top + 7];
-    assert!(trust.contains("  Trust"), "{trust:?}");
-    assert!(
-        trust
-            .trim_end()
-            .trim_end_matches('│')
-            .trim_end()
-            .ends_with('y')
-    );
-    assert!(not_now.contains("❯ Not now"), "{not_now:?}");
-    assert!(text[bottom - 1].contains("j/k move · Enter choose · Esc cancel"));
-    // Horizontally centered.
-    let left = text[top].chars().position(|c| c == '╭').unwrap();
-    let right = text[top].chars().position(|c| c == '╮').unwrap();
     assert!(left.abs_diff(99 - right) <= 1, "{left} {right}");
+    let inner: Vec<&str> = text[usize::from(top)..=usize::from(bottom)]
+        .iter()
+        .map(|line| line.trim().trim_start_matches(BAR).trim())
+        .collect();
+    assert_eq!(
+        inner,
+        [
+            "",
+            "Trust this folder?",
+            "",
+            "The language server taplo wants to start in",
+            "/home/rue/Projetos/ruvi.",
+            "",
+            "It can run code from this folder.",
+            "",
+            "y  Trust",
+            "n  Not now",
+            "",
+            "Enter choose   Esc cancel",
+            "",
+        ]
+    );
 }
 
 #[test]
 fn the_selected_answer_is_highlighted_with_theme_colors() {
     let theme = UiTheme::default();
-    let mut d = dialog();
-    d.selected = 1;
     let mut grid = CellGrid::new(100, 30);
-    render_dialog(&d, &mut grid, &theme);
+    render_dialog(&dialog(), &mut grid, &theme);
     let text = screen(&grid);
+    assert!(!text.concat().contains('❯'), "the color is the mark");
     let not_now_row = text.iter().position(|l| l.contains("Not now")).unwrap();
     let trust_row = not_now_row - 1;
-    assert!(text[trust_row].contains("  Trust"), "{:?}", text[trust_row]);
-    assert!(text[not_now_row].contains("❯ Not now"));
-    let at = |row: usize, needle: char| {
-        let col = text[row].chars().position(|c| c == needle).unwrap();
-        grid.get(u16::try_from(row).unwrap(), u16::try_from(col).unwrap())
-            .unwrap()
-            .clone()
-    };
-    assert_eq!(at(not_now_row, 'N').bg, theme.dialog_selected_bg);
-    assert_eq!(at(trust_row, 'T').bg, theme.float_bg);
-    assert_eq!(at(not_now_row, '❯').fg, theme.dialog_key_fg);
-    let shortcut = text[trust_row]
-        .trim_end()
-        .trim_end_matches('│')
-        .trim_end()
-        .chars()
-        .count()
-        - 1;
-    let cell = grid
-        .get(
-            u16::try_from(trust_row).unwrap(),
-            u16::try_from(shortcut).unwrap(),
-        )
-        .unwrap();
-    assert_eq!(cell.fg, theme.dialog_key_fg);
+    let (_, _, left, right) = block_at(&grid, &theme);
+    let at = |row: usize, col: u16| grid.get(u16::try_from(row).unwrap(), col).unwrap();
+    // The whole row, and the bar in another color.
+    for col in left..=right {
+        assert_eq!(at(not_now_row, col).bg, theme.dialog_selected_bg);
+        assert!(
+            at(not_now_row, col)
+                .modifiers
+                .contains(CellModifiers::MARKED)
+        );
+        assert_eq!(at(trust_row, col).bg, theme.block_bg());
+    }
+    assert_eq!(at(not_now_row, left).fg, theme.float_border_fg);
+    assert_eq!(at(trust_row, left).fg, theme.gutter_fg);
+    assert_eq!(at(trust_row, left + TEXT_AT).fg, theme.dialog_key_fg);
+}
+
+#[test]
+fn what_is_behind_a_dialog_is_dimmed_and_the_dialog_is_not() {
+    let theme = UiTheme::default();
+    let mut grid = CellGrid::new(100, 30);
+    grid.set_cell(0, 0, "x", theme.fg, theme.bg, None, CellModifiers::BOLD);
+    render_dialog(&dialog(), &mut grid, &theme);
+    assert_eq!(grid.get(0, 0).unwrap().modifiers, CellModifiers::DIM);
+    let (top, bottom, left, right) = block_at(&grid, &theme);
+    for (row, col) in (top..=bottom).flat_map(|r| (left..=right).map(move |c| (r, c))) {
+        let modifiers = grid.get(row, col).unwrap().modifiers;
+        assert!(!modifiers.contains(CellModifiers::DIM), "{row} {col}");
+    }
+}
+
+#[test]
+fn a_question_that_needs_care_has_a_mark_and_a_color_and_says_what_is_lost() {
+    let theme = UiTheme::default();
+    for (kind, role) in [
+        (DialogKind::Caution, PluginRole::Warn),
+        (DialogKind::Danger, PluginRole::Error),
+    ] {
+        let mut grid = CellGrid::new(100, 30);
+        render_dialog(&dialog().of_kind(kind), &mut grid, &theme);
+        let text = screen(&grid);
+        let row = text
+            .iter()
+            .position(|l| l.contains("▲ Trust this"))
+            .unwrap();
+        let (top, _, left, _) = block_at(&grid, &theme);
+        let title = grid.get(u16::try_from(row).unwrap(), left + TEXT_AT);
+        assert_eq!(title.unwrap().fg, theme.plugin_fg(role));
+        assert_eq!(grid.get(top, left).unwrap().fg, theme.plugin_fg(role));
+        let warns = text.concat().contains(DIALOG_DANGER);
+        assert_eq!(warns, kind == DialogKind::Danger);
+    }
+}
+
+#[test]
+fn who_asks_is_never_cut_off() {
+    let asker = "Plugin a-long-plugin-name";
+    let long = "A title that a plugin made very long to push its name off the row";
+    for title in ["Allow?", long] {
+        for (cols, rows) in [(100, 30), (40, 30), (40, 8), (100, 8)] {
+            let mut d = dialog().asked_by(asker);
+            d.title = title.to_owned();
+            let text = frame(&mut d, cols, rows);
+            assert!(text.contains(asker), "{title} {cols}x{rows}:\n{text}");
+        }
+    }
 }
 
 #[test]
@@ -109,7 +170,7 @@ fn a_click_hits_the_answer_drawn_under_it() {
     let mut grid = CellGrid::new(100, 30);
     render_dialog(&d, &mut grid, &theme);
     let text = screen(&grid);
-    let trust_row = text.iter().position(|l| l.contains("  Trust")).unwrap();
+    let trust_row = text.iter().position(|l| l.contains("y  Trust")).unwrap();
     let not_now_row = text.iter().position(|l| l.contains("Not now")).unwrap();
     let col = u16::try_from(text[trust_row].chars().position(|c| c == 'T').unwrap()).unwrap();
     let hit = |row: usize, col: u16| dialog_hit_test(&d, 100, 30, u16::try_from(row).unwrap(), col);
@@ -185,11 +246,10 @@ fn a_question_that_does_not_fit_is_answered_after_its_last_line() {
     let mut read = String::new();
     let mut text = frame(&mut d, 100, 16);
     assert!(
-        text.contains("Lines 1-9 of 20 · read to the end to answer"),
+        text.contains("Lines 1-10 of 20 · read to the end to answer"),
         "{text}"
     );
-    assert!(text.contains("j read on · Esc cancel"), "{text}");
-    assert!(!text.contains('❯'), "no answer is selected yet: {text}");
+    assert!(text.contains("j read on   Esc cancel"), "{text}");
     while text.contains("read to the end") {
         assert!(!allows(&d), "{text}");
         read.push_str(&text);
@@ -199,7 +259,7 @@ fn a_question_that_does_not_fit_is_answered_after_its_last_line() {
     read.push_str(&text);
     assert!(allows(&d));
     assert!(
-        text.contains("Lines 12-20 of 20") && text.contains("❯ Deny"),
+        text.contains("Lines 11-20 of 20") && text.contains("Enter choose"),
         "{text}"
     );
     for n in 0..20 {
@@ -223,12 +283,12 @@ fn answers_are_dimmed_until_they_work() {
         .get(u16::try_from(row).unwrap(), u16::try_from(col).unwrap())
         .unwrap();
     assert_eq!(cell.fg, theme.plugin_fg(PluginRole::Muted));
-    assert_eq!(cell.bg, theme.float_bg);
+    assert_eq!(cell.bg, theme.block_bg());
 }
 
 #[test]
 fn a_screen_without_room_for_the_question_takes_no_answer() {
-    for (cols, rows) in [(5, 30), (4, 30), (100, 2)] {
+    for (cols, rows) in [(5, 30), (4, 30), (100, 1)] {
         let mut d = long_dialog(20);
         d.body.push("日本".into());
         let text = frame(&mut d, cols, rows);
@@ -329,13 +389,8 @@ fn render_dialog_places_block_cursor_on_selected_choice_and_tracks_movement() {
     let text = screen(&grid);
     let not_now_row =
         u16::try_from(text.iter().position(|l| l.contains("Not now")).unwrap()).unwrap();
-    let marker_col = u16::try_from(
-        text[usize::from(not_now_row)]
-            .chars()
-            .position(|c| c == '❯')
-            .unwrap(),
-    )
-    .unwrap();
+    let (_, _, left, _) = block_at(&grid, &theme);
+    let marker_col = left + TEXT_AT;
     assert_eq!(grid.cursor_pos(), Some((not_now_row, marker_col)));
     assert_eq!(grid.cursor_shape(), CursorShape::Block);
 
@@ -344,8 +399,12 @@ fn render_dialog_places_block_cursor_on_selected_choice_and_tracks_movement() {
     let mut grid = CellGrid::new(100, 30);
     render_dialog(&d, &mut grid, &theme);
     let text = screen(&grid);
-    let trust_row =
-        u16::try_from(text.iter().position(|l| l.contains("❯ Trust")).unwrap()).unwrap();
+    let trust_row = u16::try_from(
+        text.iter()
+            .position(|l| l.contains("Trust") && !l.contains("folder"))
+            .unwrap(),
+    )
+    .unwrap();
     assert_eq!(grid.cursor_pos(), Some((trust_row, marker_col)));
     assert_eq!(grid.cursor_shape(), CursorShape::Block);
 }
@@ -380,7 +439,7 @@ fn render_dialog_parks_cursor_on_position_row_while_scrolling_long_question() {
     let mut grid = CellGrid::new(100, 16);
     render_dialog(&d, &mut grid, &theme);
     let text = screen(&grid);
-    let deny_row = u16::try_from(text.iter().position(|l| l.contains("❯ Deny")).unwrap()).unwrap();
+    let deny_row = u16::try_from(text.iter().position(|l| l.contains("Deny")).unwrap()).unwrap();
     assert_eq!(grid.cursor_pos().map(|(r, _)| r), Some(deny_row));
     assert_eq!(grid.cursor_shape(), CursorShape::Block);
 }
@@ -413,51 +472,9 @@ fn render_snapshot_to_grid_preserves_dialog_cursor_over_editor() {
     crate::ui::render_snapshot_to_grid(&snapshot, &mut grid, &theme);
     let text = screen(&grid);
     let not_now_row =
-        u16::try_from(text.iter().position(|l| l.contains("❯ Not now")).unwrap()).unwrap();
-    let marker_col = u16::try_from(
-        text[usize::from(not_now_row)]
-            .chars()
-            .position(|c| c == '❯')
-            .unwrap(),
-    )
-    .unwrap();
+        u16::try_from(text.iter().position(|l| l.contains("Not now")).unwrap()).unwrap();
+    let (_, _, left, _) = block_at(&grid, &theme);
+    let marker_col = left + TEXT_AT;
     assert_eq!(grid.cursor_pos(), Some((not_now_row, marker_col)));
     assert_eq!(grid.cursor_shape(), CursorShape::Block);
-}
-
-/// Each paragraph follows an empty row, so what one begins in the middle of
-/// another can't look like the question's own.
-#[test]
-fn blanks_and_unseen_characters_do_not_make_rows() {
-    let blank = "\u{a0}\u{2800} ".repeat(40);
-    let name = format!(
-        "a.rs{blank}Nothing else.\nb\u{202e}\u{200b}.rs{}",
-        "x".repeat(40)
-    );
-    let mut d = dialog();
-    d.body = vec![format!("{name} (runs later)")];
-    let mut grid = CellGrid::new(100, 30);
-    render_dialog(&d, &mut grid, &UiTheme::default());
-    let text = screen(&grid).join("\n");
-    assert!(text.contains("else.<U+000A>b<U+202E><U+200B>.rs"), "{text}");
-    // Measured as it is drawn: the end is there too.
-    assert!(
-        text.contains("(runs later)") && !text.contains('…'),
-        "{text}"
-    );
-}
-
-#[test]
-fn a_list_has_no_empty_rows_and_every_row_of_it_is_indented() {
-    let mut d = dialog();
-    let long = "x".repeat(70);
-    d.body = vec!["2 files:".into(), long, "b.rs".into(), "The end.".into()];
-    let mut grid = CellGrid::new(100, 30);
-    render_dialog(&d.with_list(1..3), &mut grid, &UiTheme::default());
-    let text = screen(&grid);
-    let first = text.iter().position(|l| l.contains("2 files:")).unwrap();
-    let row = |n: usize| text[first + n].split('│').nth(1).unwrap().trim_end();
-    assert_eq!(row(1), format!("   {}", "x".repeat(62)));
-    assert_eq!(row(2), format!("   {}", "x".repeat(8)));
-    assert_eq!((row(3), row(4), row(5)), ("   b.rs", "", " The end."));
 }

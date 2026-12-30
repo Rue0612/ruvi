@@ -4,7 +4,6 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use compact_str::CompactString;
 use ruvi_core::editor::{BufferId, FloatId};
 
 use crate::actions::{Action, ModalError, Mode};
@@ -507,7 +506,7 @@ pub enum KeyScope {
         /// Target editing mode.
         mode: Mode,
         /// Target buffer filetype (e.g. `"rust"`, `"markdown"`).
-        filetype: CompactString,
+        filetype: String,
     },
     /// Global mode-wide keymap scope.
     Global(Mode),
@@ -521,9 +520,9 @@ pub struct ScopeContext {
     /// Currently active buffer identifier.
     pub buffer_id: BufferId,
     /// Optional filetype of the active buffer.
-    pub filetype: Option<CompactString>,
+    pub filetype: Option<String>,
     /// A filetype whose keys the active window has on top of its buffer's.
-    pub layer: Option<CompactString>,
+    pub layer: Option<String>,
 }
 
 impl ScopeContext {
@@ -547,14 +546,14 @@ impl ScopeContext {
 
     /// Attaches a buffer filetype string to this scope context.
     #[must_use]
-    pub fn with_filetype(mut self, filetype: impl Into<CompactString>) -> Self {
+    pub fn with_filetype(mut self, filetype: impl Into<String>) -> Self {
         self.filetype = Some(filetype.into());
         self
     }
 
     /// Attaches the window's key layer, consulted before the filetype.
     #[must_use]
-    pub fn with_layer(mut self, layer: impl Into<CompactString>) -> Self {
+    pub fn with_layer(mut self, layer: impl Into<String>) -> Self {
         self.layer = Some(layer.into());
         self
     }
@@ -587,7 +586,7 @@ pub struct KeymapEntry {
     /// Action dispatched when `sequence` resolves.
     pub action: Action,
     /// Human-readable description shown in `which_key` / keymap pickers.
-    pub description: CompactString,
+    pub description: String,
 }
 
 /// Result of resolving a candidate key sequence against layered scopes.
@@ -611,8 +610,8 @@ fn next_registry_revision() -> u64 {
 #[derive(Clone, Debug, Default)]
 pub struct KeymapRegistry {
     leaders: Leaders,
-    bindings: BTreeMap<KeyScope, BTreeMap<KeySequence, (Action, CompactString)>>,
-    groups: BTreeMap<KeySequence, CompactString>,
+    bindings: BTreeMap<KeyScope, BTreeMap<KeySequence, (Action, String)>>,
+    groups: BTreeMap<KeySequence, String>,
     revision: u64,
 }
 
@@ -622,7 +621,7 @@ pub struct KeyContinuation {
     /// The next key.
     pub key: KeyPress,
     /// The binding's description, or the group label when `group` is set.
-    pub description: CompactString,
+    pub description: String,
     /// `true` when more keys follow (the key opens a group of bindings).
     pub group: bool,
 }
@@ -661,7 +660,7 @@ impl KeymapRegistry {
         scope: KeyScope,
         seq: KeySequence,
         action: Action,
-        description: impl Into<CompactString>,
+        description: impl Into<String>,
     ) {
         let normalized = KeySequence::from_presses(seq.0);
         self.bindings
@@ -677,7 +676,7 @@ impl KeymapRegistry {
         scope: KeyScope,
         notation: &str,
         action: Action,
-        description: impl Into<CompactString>,
+        description: impl Into<String>,
     ) -> Result<(), ModalError> {
         let seq = KeySequence::parse_with(notation, self.leaders)?;
         self.bind(scope, seq, action, description);
@@ -685,11 +684,7 @@ impl KeymapRegistry {
     }
 
     /// Removes a binding for `seq` in `scope`, returning the previous `(Action, description)` if present.
-    pub fn unbind(
-        &mut self,
-        scope: &KeyScope,
-        seq: &KeySequence,
-    ) -> Option<(Action, CompactString)> {
+    pub fn unbind(&mut self, scope: &KeyScope, seq: &KeySequence) -> Option<(Action, String)> {
         let normalized = KeySequence::from_presses(seq.0.clone());
         let removed = self
             .bindings
@@ -711,7 +706,7 @@ impl KeymapRegistry {
     pub fn set_group_label(
         &mut self,
         prefix: &str,
-        label: impl Into<CompactString>,
+        label: impl Into<String>,
     ) -> Result<(), ModalError> {
         let seq = KeySequence::parse_with(prefix, self.leaders)?;
         self.groups.insert(seq, label.into());
@@ -758,7 +753,7 @@ impl KeymapRegistry {
                     None => out.push(KeyContinuation {
                         key,
                         description: if group {
-                            CompactString::default()
+                            String::default()
                         } else {
                             desc.clone()
                         },
@@ -774,9 +769,9 @@ impl KeymapRegistry {
                 c.description = self.group_label(&next).map_or_else(
                     || {
                         let n = self.count_under(scopes_in_order, &next);
-                        CompactString::from(format!("{n} keymap{}", if n == 1 { "" } else { "s" }))
+                        format!("{n} keymap{}", if n == 1 { "" } else { "s" })
                     },
-                    CompactString::from,
+                    String::from,
                 );
             }
         }
@@ -810,7 +805,7 @@ impl KeymapRegistry {
         let seq: Vec<KeyPress> = seq.iter().copied().map(KeyPress::normalized).collect();
         let map = self.bindings.get(scope)?;
         let overlaps = |k: &KeySequence| k.starts_with(&seq) || seq.starts_with(k.as_slice());
-        let entry = |(k, (action, desc)): (&KeySequence, &(Action, CompactString))| KeymapEntry {
+        let entry = |(k, (action, desc)): (&KeySequence, &(Action, String))| KeymapEntry {
             sequence: k.clone(),
             action: action.clone(),
             description: desc.clone(),

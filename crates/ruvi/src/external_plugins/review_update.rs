@@ -33,8 +33,9 @@ impl PluginReviews {
         let id = params.review.0;
         let unknown = || invalid(format!("no review {id} owned by plugin `{plugin}`"));
         let mut sessions = self.store.sessions().iter();
-        if !sessions.any(|s| s.id == id && s.plugin == plugin) {
-            return Err(unknown());
+        let own = sessions.find(|s| s.id == id && s.plugin == plugin);
+        if own.ok_or_else(unknown)?.list.is_some() && plan.is_some() {
+            return Err(invalid("a `list` can't become a pull request"));
         }
         let plan = plan.or(self.plans.get(&id)).cloned();
         let earlier = self.earlier(plugin, allowed_roots, plan.as_ref())?;
