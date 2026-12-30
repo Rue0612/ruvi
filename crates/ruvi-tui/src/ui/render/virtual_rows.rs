@@ -6,7 +6,7 @@ use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 use ruvi_core::coords::BufferRow;
-use ruvi_core::editor::{VirtualLine, VirtualLineKind, WindowRenderSnapshot};
+use ruvi_core::editor::{ListRow, VirtualLine, VirtualLineKind, WindowRenderSnapshot};
 use ruvi_core::flow::FlowNodeKind;
 use ruvi_core::visible_text::visible_grapheme;
 use unicode_segmentation::UnicodeSegmentation;
@@ -33,6 +33,8 @@ pub(super) struct Between<'a> {
     /// Virtual lines before each buffer row (a row past the end holds those
     /// after the last line).
     pub(super) virtual_lines: Option<&'a BTreeMap<BufferRow, Vec<VirtualLine>>>,
+    /// The headings and titles of a list of texts.
+    pub(super) list_rows: Option<&'a BTreeMap<BufferRow, ListRow>>,
 }
 
 impl<'a> Between<'a> {
@@ -41,6 +43,7 @@ impl<'a> Between<'a> {
         filler_before: None,
         filler_eof: 0,
         virtual_lines: None,
+        list_rows: None,
     };
 
     /// The rows between the lines of window `win`.
@@ -49,6 +52,7 @@ impl<'a> Between<'a> {
             filler_before: Some(&win.diff_filler_before),
             filler_eof: win.diff_filler_eof,
             virtual_lines: Some(&win.virtual_lines),
+            list_rows: Some(&win.list_rows),
         }
     }
 
@@ -58,6 +62,11 @@ impl<'a> Between<'a> {
             .and_then(|m| m.get(&row))
             .copied()
             .unwrap_or(0)
+    }
+
+    /// What buffer row `row` is in a list of texts.
+    pub(super) fn list_row(&self, row: BufferRow) -> Option<ListRow> {
+        self.list_rows.and_then(|m| m.get(&row)).copied()
     }
 
     /// Virtual lines before buffer row `row`.

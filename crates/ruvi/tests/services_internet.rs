@@ -15,11 +15,14 @@ mod services_support;
 
 #[path = "../../test-support/needs.rs"]
 mod needs;
+#[path = "../../test-support/port.rs"]
+mod port;
 
 use std::io::{Read as _, Write as _};
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
 use std::os::unix::net::UnixStream;
 
+use port::own_port;
 use services_support::service::{Talk, run_probe};
 use services_support::{User, until};
 
@@ -52,11 +55,6 @@ fn running(config: &str) -> Option<User> {
     user.configure(&format!("{config}{SERVICE}"));
     user.run_service();
     Some(user)
-}
-
-fn free_port() -> u16 {
-    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
-    listener.local_addr().unwrap().port()
 }
 
 /// What the browser gets for `target` at `port`.
@@ -197,7 +195,7 @@ fn a_config_that_cant_be_read_is_read_again() {
     until("the site closes", || {
         talk.say("site mine.invalid:443") == BLOCKED
     });
-    assert!(sign_in(&mut talk, free_port()).contains("open-links"));
+    assert!(sign_in(&mut talk, own_port()).contains("open-links"));
 }
 
 /// Why: `config.toml` says the same, but a link in it leads elsewhere now, or
@@ -228,7 +226,7 @@ fn the_browsers_answer_reaches_the_service_through_ruvi() {
         return;
     };
     let mut talk = user.talk();
-    let port = free_port();
+    let port = own_port();
     assert_eq!(sign_in(&mut talk, port), "listening");
     assert!(browse(port, "/favicon.ico").starts_with("HTTP/1.1 404 "));
     let page = browse(port, "/callback?code=made-up&state=1");
@@ -237,7 +235,7 @@ fn the_browsers_answer_reaches_the_service_through_ruvi() {
     assert_eq!(talk.say("answer"), "/callback?code=made-up&state=1");
 
     // One at a time, and gone when the service closes it.
-    assert!(sign_in(&mut user.talk(), free_port()).contains("already"));
+    assert!(sign_in(&mut user.talk(), own_port()).contains("already"));
     assert_eq!(talk.say("sign-out"), "closed");
     until("the port closes", || !is_open(port));
 }
@@ -247,7 +245,7 @@ fn the_port_goes_with_the_service() {
     let Some(user) = running(SITES) else {
         return;
     };
-    let port = free_port();
+    let port = own_port();
     assert_eq!(sign_in(&mut user.talk(), port), "listening");
     user.talk().say("crash");
     until("the port closes", || !is_open(port));
@@ -262,7 +260,7 @@ fn a_port_needs_a_site_and_open_links() {
         let Some(user) = running(&config) else {
             return;
         };
-        let port = free_port();
+        let port = own_port();
         let answer = sign_in(&mut user.talk(), port);
         assert!(answer.contains("open-links"), "{answer}");
         assert!(!is_open(port));

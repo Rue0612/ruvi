@@ -19,6 +19,8 @@ const TINT: u16 = 140;
 /// Empty columns of the tab before its label, and after it.
 const TAB_BEFORE: usize = 2;
 const TAB_AFTER: usize = 3;
+/// The same two when the label needs the room.
+const TIGHT: (usize, usize) = (1, 1);
 /// The slope at the right end of the tab.
 const TAB_END: &str = "▙";
 /// From the tab to the card's right end.
@@ -48,7 +50,13 @@ pub(super) fn draw_tab(
     theme: &UiTheme,
 ) {
     let label = sanitize_text(&card.label);
-    let room = b.width.saturating_sub(TAB_BEFORE + TAB_AFTER + 1);
+    let whole = TAB_BEFORE + label.as_ref().width() + TAB_AFTER;
+    let (tab_before, tab_after) = if whole < b.width {
+        (TAB_BEFORE, TAB_AFTER)
+    } else {
+        TIGHT
+    };
+    let room = b.width.saturating_sub(tab_before + tab_after + 1);
     let mut used = 0;
     let shown: Vec<_> = label
         .as_ref()
@@ -59,13 +67,13 @@ pub(super) fn draw_tab(
         })
         .collect();
     let cells: usize = shown.iter().map(|g| g.width()).sum();
-    let tab = (TAB_BEFORE + cells + TAB_AFTER).min(b.width);
+    let tab = (tab_before + cells + tab_after).min(b.width);
 
     let on_tab = (ground(theme), color, CellModifiers::BOLD);
     for dx in 0..tab {
         put(grid, canvas, (b.x + dx, b.y), " ", on_tab);
     }
-    let mut x = b.x + TAB_BEFORE;
+    let mut x = b.x + tab_before;
     for g in shown {
         put(grid, canvas, (x, b.y), g, on_tab);
         x += g.width();

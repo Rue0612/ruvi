@@ -1,7 +1,6 @@
 //! Keyboard scrolling, `Esc` dismissal, and mouse-wheel routing for
 //! overflowing non-selectable cursor floats.
 
-use ruvi_core::editor::diagnostics::FloatMode;
 use ruvi_tui::ui::cursor_float_layout;
 
 use crate::*;
@@ -15,10 +14,12 @@ pub(crate) fn handle_key(
     modal: &ModalEngine,
     grid: &CellGrid,
 ) -> bool {
+    if modal.mode() != Mode::Normal {
+        return false;
+    }
     if key == KeyPress::new(ModalKeyCode::Esc, ModalKeyModifiers::NONE)
-        && modal.mode() == Mode::Normal
         && modal.pending_command().is_none()
-        && editor.close_cursor_float(FloatMode::Normal)
+        && editor.close_cursor_float()
     {
         return true;
     }
@@ -26,10 +27,7 @@ pub(crate) fn handle_key(
     let Some(direction) = scroll_direction(key) else {
         return false;
     };
-    let Some(float_mode) = active_float_mode(modal.mode()) else {
-        return false;
-    };
-    let Some(float) = editor.cursor_float_for(float_mode) else {
+    let Some(float) = editor.cursor_float() else {
         return false;
     };
     let Some(anchor) = grid.cursor_pos() else {
@@ -61,10 +59,10 @@ pub(crate) fn handle_mouse_scroll(
     grid: &CellGrid,
     delta: isize,
 ) -> bool {
-    let Some(float_mode) = active_float_mode(modal.mode()) else {
+    if modal.mode() != Mode::Normal {
         return false;
-    };
-    let Some(float) = editor.cursor_float_for(float_mode) else {
+    }
+    let Some(float) = editor.cursor_float() else {
         return false;
     };
     let Some(anchor) = grid.cursor_pos() else {
@@ -77,14 +75,6 @@ pub(crate) fn handle_mouse_scroll(
         return false;
     }
     editor.scroll_cursor_float(delta, layout.max_scroll_offset())
-}
-
-const fn active_float_mode(mode: Mode) -> Option<FloatMode> {
-    match mode {
-        Mode::Normal => Some(FloatMode::Normal),
-        Mode::Insert => Some(FloatMode::Insert),
-        _ => None,
-    }
 }
 
 fn scroll_direction(key: KeyPress) -> Option<i8> {

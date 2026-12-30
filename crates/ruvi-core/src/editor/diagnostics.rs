@@ -3,22 +3,12 @@
 
 use super::*;
 
-/// The mode a cursor float belongs to; it closes when that mode ends.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FloatMode {
-    /// Hover, diagnostics and the code action menu.
-    Normal,
-    /// Signature help, opened while typing.
-    Insert,
-}
-
 /// The cursor float and what it was opened for; it closes when any of that changes.
 #[derive(Clone, Debug)]
 pub(super) struct CursorFloatState {
     buffer: BufferId,
     cursor: CharIdx,
     version: BufferVersion,
-    mode: FloatMode,
     pub(super) float: CursorFloatSnapshot,
 }
 
@@ -182,22 +172,22 @@ impl EditorState {
             return false;
         }
         let lines = crate::diagnostics::float_lines(&shown);
-        self.open_float(String::new(), lines, None, FloatMode::Normal);
+        self.open_float(String::new(), lines, None);
         true
     }
 
     /// Opens a plain text float at the cursor, such as the LSP hover on `K`. It
-    /// closes when the cursor or the text changes or `mode` ends.
-    pub fn open_text_float(&mut self, lines: Vec<String>, mode: FloatMode) {
+    /// closes when the cursor or the text changes or Normal mode ends.
+    pub fn open_text_float(&mut self, lines: Vec<String>) {
         let lines = lines.into_iter().map(|l| (FloatInk::Plain, l)).collect();
-        self.open_float(String::new(), lines, None, mode);
+        self.open_float(String::new(), lines, None);
     }
 
     /// Opens a menu at the cursor, such as the code actions, with the row
     /// `selected` marked. It closes as [`Self::open_text_float`] does.
     pub fn open_menu_float(&mut self, title: &str, lines: Vec<String>, selected: usize) {
         let lines = lines.into_iter().map(|l| (FloatInk::Plain, l)).collect();
-        self.open_float(title.to_owned(), lines, Some(selected), FloatMode::Normal);
+        self.open_float(title.to_owned(), lines, Some(selected));
     }
 
     /// Opens a float at the cursor, as [`Self::open_text_float`] does.
@@ -206,14 +196,12 @@ impl EditorState {
         title: String,
         lines: Vec<(FloatInk, String)>,
         selected: Option<usize>,
-        mode: FloatMode,
     ) {
         let buf = self.active_buffer();
         self.cursor_float = Some(CursorFloatState {
             buffer: self.active_buffer_id(),
             cursor: self.cursor(),
             version: buf.version(),
-            mode,
             float: CursorFloatSnapshot {
                 title,
                 lines,
@@ -224,16 +212,16 @@ impl EditorState {
         });
     }
 
-    /// Returns the active non-selectable cursor float for `mode`, if it is the
-    /// one on screen (the completion menu covers it).
+    /// Returns the active non-selectable cursor float, if it is the one on
+    /// screen (the completion menu covers it).
     #[must_use]
-    pub fn cursor_float_for(&self, mode: FloatMode) -> Option<&CursorFloatSnapshot> {
+    pub fn cursor_float(&self) -> Option<&CursorFloatSnapshot> {
         if self.completion_menu.is_some() {
             return None;
         }
         self.cursor_float
             .as_ref()
-            .filter(|f| f.mode == mode && f.float.selected.is_none())
+            .filter(|f| f.float.selected.is_none())
             .map(|f| &f.float)
     }
 
@@ -259,15 +247,9 @@ impl EditorState {
         true
     }
 
-    /// Closes the cursor float of `mode` if it is the one on screen (the
-    /// completion menu covers it). Returns whether it closed.
-    pub fn close_cursor_float(&mut self, mode: FloatMode) -> bool {
-        let shown = self.completion_menu.is_none()
-            && self.cursor_float.as_ref().is_some_and(|f| f.mode == mode);
-        if shown {
-            self.cursor_float = None;
-        }
-        shown
+    /// Closes the cursor float. Returns whether one was open.
+    pub fn close_cursor_float(&mut self) -> bool {
+        self.cursor_float.take().is_some()
     }
 
     /// Shows (`Some`) or hides (`None`) the completion menu under the cursor.
@@ -276,12 +258,12 @@ impl EditorState {
     }
 
     /// Closes the cursor float when the cursor, buffer or text moved since it
-    /// opened, or when `mode` is not the one it belongs to.
-    pub fn prune_cursor_float(&mut self, mode: Option<FloatMode>) {
+    /// opened, or outside Normal mode.
+    pub fn prune_cursor_float(&mut self, normal: bool) {
         let stale = match &self.cursor_float {
             None => return,
             Some(f) => {
-                mode != Some(f.mode)
+                !normal
                     || f.buffer != self.active_buffer_id()
                     || f.cursor != self.cursor()
                     || f.version != self.active_buffer().version()
@@ -342,59 +324,28 @@ mod tests {
         let mut editor = EditorState::new();
         editor.open_text("hello world\n", None);
         let lines: Vec<String> = (0..12).map(|i| format!("line {i}")).collect();
-        editor.open_text_float(lines, FloatMode::Normal);
+        editor.open_text_float(lines);
 
-        assert_eq!(
-            editor
-                .cursor_float_for(FloatMode::Normal)
-                .unwrap()
-                .scroll_offset,
-            0
-        );
-        assert!(editor.cursor_float_for(FloatMode::Insert).is_none());
+        assert_eq!(editor.cursor_float().unwrap().scroll_offset, 0);
 
         assert!(editor.scroll_cursor_float(4, 6));
-        assert_eq!(
-            editor
-                .cursor_float_for(FloatMode::Normal)
-                .unwrap()
-                .scroll_offset,
-            4
-        );
+        assert_eq!(editor.cursor_float().unwrap().scroll_offset, 4);
 
         // Scrolling past bottom clamps to max_offset.
         assert!(editor.scroll_cursor_float(10, 6));
-        assert_eq!(
-            editor
-                .cursor_float_for(FloatMode::Normal)
-                .unwrap()
-                .scroll_offset,
-            6
-        );
+        assert_eq!(editor.cursor_float().unwrap().scroll_offset, 6);
 
         // Shrinking max_offset (e.g. wider terminal on resize) clamps before applying delta.
         assert!(editor.scroll_cursor_float(-1, 3));
-        assert_eq!(
-            editor
-                .cursor_float_for(FloatMode::Normal)
-                .unwrap()
-                .scroll_offset,
-            2
-        );
+        assert_eq!(editor.cursor_float().unwrap().scroll_offset, 2);
 
         // Scrolling past top clamps to 0.
         assert!(editor.scroll_cursor_float(-10, 3));
-        assert_eq!(
-            editor
-                .cursor_float_for(FloatMode::Normal)
-                .unwrap()
-                .scroll_offset,
-            0
-        );
+        assert_eq!(editor.cursor_float().unwrap().scroll_offset, 0);
 
-        // Cursor, buffer, version, and mode did not change, so prune keeps the float open.
-        editor.prune_cursor_float(Some(FloatMode::Normal));
-        assert!(editor.cursor_float_for(FloatMode::Normal).is_some());
+        // Cursor, buffer, and version did not change, so prune in Normal mode keeps the float open.
+        editor.prune_cursor_float(true);
+        assert!(editor.cursor_float().is_some());
 
         // Completion menu covers cursor_float.
         editor.set_completion_menu(Some(CursorFloatSnapshot {
@@ -404,12 +355,12 @@ mod tests {
             scroll_offset: 0,
             spans: Vec::new(),
         }));
-        assert!(editor.cursor_float_for(FloatMode::Normal).is_none());
+        assert!(editor.cursor_float().is_none());
         assert!(!editor.scroll_cursor_float(1, 5));
         editor.set_completion_menu(None);
 
-        assert!(editor.close_cursor_float(FloatMode::Normal));
-        assert!(editor.cursor_float_for(FloatMode::Normal).is_none());
+        assert!(editor.close_cursor_float());
+        assert!(editor.cursor_float().is_none());
         assert!(!editor.scroll_cursor_float(1, 5));
     }
 }

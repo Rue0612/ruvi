@@ -71,6 +71,7 @@ impl Fixture {
             description: None,
             layout: ruvi_protocols::plugin::ReviewLayout::SideBySide,
             changes: vec![change(&fx.file("x.rs"), BEFORE, AFTER)],
+            list: None,
         };
         let roots = [Root::at_real(fx.root.clone())];
         fx.ui

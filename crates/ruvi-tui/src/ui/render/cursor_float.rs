@@ -7,7 +7,7 @@ use ruvi_core::editor::{CursorFloatSnapshot, FloatInk, FloatSpan, FloatStyle};
 use ruvi_core::layout::Rect;
 
 use super::pane::diagnostic_fg;
-use super::{PluginRole, UiTheme};
+use super::{FileIconKind, PluginRole, UiTheme};
 use crate::ui::block::{BAR, Block, RIGHT_PAD, TEXT_AT, draw_block, select_block_row};
 use crate::ui::grid::{CellGrid, CellModifiers, Color};
 use crate::ui::overlays::put_spans;
@@ -16,6 +16,13 @@ use crate::ui::sanitize::sanitize_text;
 
 /// Widest text of a float, in columns.
 const MAX_WIDTH: usize = 80;
+
+/// Where a float is from the cursor.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Side {
+    Above,
+    Below,
+}
 
 /// Computed screen geometry and scroll metrics for a cursor float.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -60,6 +67,7 @@ impl CursorFloatLayout {
 }
 
 struct PreparedFloat<'a> {
+    side: Side,
     layout: CursorFloatLayout,
     block: Block<'a>,
     area: Rect,
@@ -74,12 +82,46 @@ pub fn cursor_float_layout(
     anchor: (u16, u16),
     term_size: (u16, u16),
 ) -> Option<CursorFloatLayout> {
-    prepare_cursor_float(float, anchor, term_size, false).map(|prepared| prepared.layout)
+    prepare_cursor_float(float, anchor, None, term_size, false).map(|prepared| prepared.layout)
+}
+
+/// Draws the float anchored at the cursor: below it when it fits there,
+/// above it otherwise, and shifted left to stay on screen. Returns where it
+/// is, when there was room.
+pub(super) fn render_cursor_float(
+    float: &CursorFloatSnapshot,
+    cursor: (u16, u16),
+    grid: &mut CellGrid,
+    theme: &UiTheme,
+) -> Option<Side> {
+    render_at(float, cursor, None, grid, theme)
+}
+
+/// Draws the signature of a call above the cursor, or below it when the
+/// `other` float is above or there is no room. With no room left it waits.
+pub(super) fn render_signature(
+    signature: &CursorFloatSnapshot,
+    cursor: (u16, u16),
+    other: Option<Side>,
+    grid: &mut CellGrid,
+    theme: &UiTheme,
+) {
+    let sides = match other {
+        Some(Side::Above) => [Side::Below].as_slice(),
+        Some(Side::Below) => &[Side::Above],
+        None => &[Side::Above, Side::Below],
+    };
+    for &side in sides {
+        if render_at(signature, cursor, Some(side), grid, theme).is_some() {
+            return;
+        }
+    }
 }
 
 fn prepare_cursor_float(
     float: &CursorFloatSnapshot,
     (cursor_row, cursor_col): (u16, u16),
+    side: Option<Side>,
     (cols, rows): (u16, u16),
     no_color: bool,
 ) -> Option<PreparedFloat<'_>> {
@@ -110,11 +152,17 @@ fn prepare_cursor_float(
     };
     let (width, wanted) = block.size(text_width, lines.len());
     let width = width.min(cols);
-    let (row, height) = if wanted <= below || below >= above {
-        (cursor_row + 1, wanted.min(below))
+    let side = side.unwrap_or(if wanted <= below || below >= above {
+        Side::Below
     } else {
-        let h = wanted.min(above);
-        (cursor_row - h, h)
+        Side::Above
+    });
+    let (row, height) = match side {
+        Side::Below => (cursor_row + 1, wanted.min(below)),
+        Side::Above => {
+            let h = wanted.min(above);
+            (cursor_row - h, h)
+        }
     };
     let area = Rect {
         row,
@@ -139,6 +187,7 @@ fn prepare_cursor_float(
         max_lines,
     };
     Some(PreparedFloat {
+        side,
         layout,
         block,
         area,
@@ -146,19 +195,21 @@ fn prepare_cursor_float(
     })
 }
 
-/// Draws the float anchored at the cursor: below it when it fits there,
-/// above it otherwise, and shifted left to stay on screen.
-pub(super) fn render_cursor_float(
+/// Draws `float` on `side`, or where it fits best.
+fn render_at(
     float: &CursorFloatSnapshot,
-    anchor: (u16, u16),
+    cursor: (u16, u16),
+    side: Option<Side>,
     grid: &mut CellGrid,
     theme: &UiTheme,
-) {
-    let Some(prepared) =
-        prepare_cursor_float(float, anchor, (grid.width(), grid.height()), theme.no_color)
-    else {
-        return;
-    };
+) -> Option<Side> {
+    let prepared = prepare_cursor_float(
+        float,
+        cursor,
+        side,
+        (grid.width(), grid.height()),
+        theme.no_color,
+    )?;
     let inner = draw_block(grid, prepared.area, &prepared.block, theme);
     for head in prepared.area.row..inner.row {
         put_bar(
@@ -175,6 +226,7 @@ pub(super) fn render_cursor_float(
         (float.selected, float.scroll_offset),
         theme,
     );
+    Some(prepared.side)
 }
 
 /// One row of the float as it is written.
@@ -387,6 +439,11 @@ fn pieces(
                         modifiers |= CellModifiers::BOLD;
                     }
                     FloatStyle::Muted => fg = theme.plugin_fg(PluginRole::Muted),
+                    FloatStyle::FileIcon(kind) => {
+                        let kind = FileIconKind::from_name(kind).unwrap_or(FileIconKind::Default);
+                        fg = theme.file_icons.get(kind);
+                    }
+                    FloatStyle::FolderIcon => fg = theme.statusline_mode_bg,
                 }
             }
             (line.text[pair[0]..pair[1]].to_owned(), fg, modifiers)

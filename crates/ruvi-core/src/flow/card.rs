@@ -2,8 +2,8 @@
 //! title, and the limits that keep a card small.
 
 use super::error::FlowError;
-use super::types::FlowStyle;
-use super::validate::sanitize_checked_single;
+use super::types::{FlowStyle, MAX_GROUP_CHARS};
+use super::validate::{sanitize_checked_single, sanitize_single_line};
 
 /// Most lines under a card's title.
 pub const MAX_CARD_LINES: usize = 4;
@@ -14,6 +14,10 @@ pub const MAX_SPAN_CHARS: usize = 120;
 /// Maximum character length of a card's label.
 pub const MAX_CARD_LABEL_CHARS: usize = 24;
 
+/// Most nodes that have to end before one.
+pub const MAX_CARD_AFTER: usize = 16;
+/// Maximum character length of the name of a map among a flow's views.
+pub const MAX_VIEW_NAME_CHARS: usize = 16;
 /// Maximum character length of the name of a map.
 pub const MAX_MAP_NAME_CHARS: usize = 80;
 /// The furthest a card can be from the middle, in columns or rows.
@@ -31,12 +35,22 @@ pub enum FlowLayout {
     /// A board: the nodes of each column in cards one under the other. The
     /// flow has no step cards.
     Columns,
+    /// A timeline: a board of the flow's stages, with arrows between cards.
+    Stages,
 }
 
-/// A column of a flow's board.
+impl FlowLayout {
+    /// Whether the cards are in columns with a heading.
+    #[must_use]
+    pub const fn is_board(self) -> bool {
+        matches!(self, Self::Columns | Self::Stages)
+    }
+}
+
+/// A column of a flow's board or timeline.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FlowColumnState {
-    /// Its heading, and the group of the nodes in it.
+    /// Its heading, and the group or stage of the nodes in it.
     pub label: String,
     /// Theme role of the heading.
     pub style: FlowStyle,
@@ -120,6 +134,15 @@ pub struct FlowCardState {
     pub place: Option<FlowPlace>,
     /// The map it opens.
     pub opens: Option<String>,
+    /// The stage of the timeline it is in.
+    pub stage: Option<String>,
+    /// The folder of the timeline it is in: the id of one of
+    /// [`super::FlowSession::folders`].
+    pub folder: Option<String>,
+    /// The nodes that have to end before this one starts.
+    pub after: Vec<String>,
+    /// Whether it waits for the user.
+    pub waits: bool,
 }
 
 /// A place on a map of cards, counted from the card in the middle.
@@ -156,8 +179,14 @@ pub(super) fn validate_card(raw: FlowCardState) -> Result<FlowCardState, FlowErr
     if raw.place.is_some_and(|p| far(p.column) || far(p.row)) {
         return Err(FlowError::PlaceTooFar);
     }
-    let name = |raw: Option<String>, field| {
-        raw.map(|name| sanitize_checked_single(&name, field, MAX_MAP_NAME_CHARS))
+    if raw.after.len() > MAX_CARD_AFTER {
+        return Err(FlowError::TooManyBefore);
+    }
+    let folder = raw.folder.as_deref().map(sanitize_single_line);
+    let after = raw.after.iter().map(|id| sanitize_single_line(id));
+    let after = after.collect();
+    let name = |raw: Option<String>, field, max| {
+        raw.map(|name| sanitize_checked_single(&name, field, max))
             .transpose()
             .map(|name| name.filter(|name| !name.is_empty()))
     };
@@ -168,8 +197,11 @@ pub(super) fn validate_card(raw: FlowCardState) -> Result<FlowCardState, FlowErr
         lines: lines
             .map(|line| validate_line(line, "card.lines"))
             .collect::<Result<_, _>>()?,
-        map: name(raw.map, "card.map")?,
-        opens: name(raw.opens, "card.opens")?,
+        map: name(raw.map, "card.map", MAX_MAP_NAME_CHARS)?,
+        opens: name(raw.opens, "card.opens", MAX_MAP_NAME_CHARS)?,
+        stage: name(raw.stage, "card.stage", MAX_GROUP_CHARS)?,
+        folder,
+        after,
         ..raw
     })
 }

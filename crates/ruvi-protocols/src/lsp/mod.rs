@@ -17,7 +17,8 @@
 //! - [`hover`]: hover contents as Markdown.
 //! - [`inlay`]: inlay hints of a file.
 //! - [`complete`]: the completion request sent while typing.
-//! - [`completion`]: menu entries, accepting items, snippet text.
+//! - [`completion`]: menu entries, accepting items.
+//! - [`snippet`]: a snippet's text and the places the cursor goes through.
 //! - [`encoding`]: `positionEncoding` negotiation and column conversion.
 //! - [`uri`]: `file://` URIs for local paths.
 //!
@@ -44,6 +45,7 @@ pub mod position;
 pub mod progress;
 pub mod refactor;
 pub mod signature;
+pub mod snippet;
 pub mod sync;
 mod sync_docs;
 mod sync_pending;

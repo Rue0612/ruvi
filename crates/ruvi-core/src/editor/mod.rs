@@ -62,7 +62,7 @@ use self::viewport::{
     ensure_cursor_visible_in_window, rebuild_window_display_map,
     rebuild_window_display_map_with_edits,
 };
-pub use self::virtual_lines::{VirtualLine, VirtualLineKind, WindowVirtualLines};
+pub use self::virtual_lines::{ListRow, VirtualLine, VirtualLineKind, WindowVirtualLines};
 
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
@@ -431,6 +431,8 @@ pub struct RenderSnapshot {
     pub floats: Vec<FloatSnapshot>,
     /// Float anchored at the cursor of the active window, if any.
     pub cursor_float: Option<CursorFloatSnapshot>,
+    /// The signature of the call being typed, above the cursor.
+    pub signature: Option<CursorFloatSnapshot>,
     /// Current modal mode label (e.g., `"NORMAL"`, `"INSERT"`, `"COMMAND"`).
     pub mode: String,
     /// Open tabpages in display order.
@@ -626,6 +628,8 @@ pub struct EditorState {
     cursor_float: Option<diagnostics::CursorFloatState>,
     /// The completion menu; unlike `cursor_float` it stays while typing.
     completion_menu: Option<CursorFloatSnapshot>,
+    /// The signature of the call being typed; it stays while typing too.
+    signature: Option<CursorFloatSnapshot>,
     floats: Vec<FloatSnapshot>,
     visual_selection: Option<VisualSelectionSnapshot>,
     search_highlights: Arc<SearchRows>,
@@ -741,6 +745,7 @@ impl EditorState {
             quickfix: QuickfixList::new(),
             diagnostics: crate::diagnostics::DiagnosticStore::default(),
             cursor_float: None,
+            signature: None,
             completion_menu: None,
             floats: Vec::new(),
             visual_selection: None,

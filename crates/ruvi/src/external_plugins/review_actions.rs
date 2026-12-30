@@ -8,6 +8,7 @@ use ruvi_modal::keymap_spec::DefaultBinding;
 
 use super::host_ui::{PluginUi, not_applied};
 use super::review::{going_files, unsaved_files};
+use super::review_list::LeftOut;
 use super::review_runs::{RunningFile, running_files};
 
 /// Accepts the hunk under the cursor.
@@ -167,7 +168,13 @@ impl PluginUi {
                 return ReviewCommand::Done(None);
             }
             ACCEPT_HUNK => return ReviewCommand::Done(self.accept_hunk_here(editor, review)),
-            REJECT_HUNK | REJECT_FILE => return self.ask_reason(id, editor),
+            REJECT_HUNK | REJECT_FILE => {
+                return match self.leave_out(id, editor) {
+                    Some(LeftOut::Done) => ReviewCommand::Done(None),
+                    Some(LeftOut::NoText) => ReviewCommand::Done(Some(NO_HUNK.to_owned())),
+                    None => self.ask_reason(id, editor),
+                };
+            }
             REJECT_HUNK_BECAUSE | REJECT_FILE_BECAUSE => {
                 let file = id == REJECT_FILE_BECAUSE;
                 return ReviewCommand::Done(self.reject_because(editor, review, file, args));
@@ -259,7 +266,7 @@ impl PluginUi {
         None
     }
 
-    /// `]c` / `[c` at the last / first change of a file in a review tab go
+    /// `]c` / `[c` in the inline view, and at the last / first change of a file in a review tab go
     /// on to the first change of the next file with changes, or the last
     /// change of the previous one. Returns whether it moved.
     pub(crate) fn review_step_file(&mut self, editor: &mut EditorState, forward: bool) -> bool {
@@ -267,6 +274,10 @@ impl PluginUi {
             return false;
         };
         let (review, shown) = (session.id, view.shown());
+        if let Some(hunk) = view.inline_step(editor, session, forward) {
+            self.reviews.show(editor, review, shown, Some(hunk));
+            return true;
+        }
         let has_hunks = |i: &usize| session.files.get(*i).is_some_and(|f| !f.hunks.is_empty());
         let target = if forward {
             (shown + 1..session.files.len()).find(has_hunks)

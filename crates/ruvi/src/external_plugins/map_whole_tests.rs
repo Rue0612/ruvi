@@ -115,7 +115,7 @@ fn the_maps_own_keys_and_those_over_code_are_never_a_plugins() {
 fn the_bar_says_what_each_key_does_and_follows_an_update() {
     let (mut ui, mut editor, flow) = map_with(&actions());
     let shown = bar(&mut ui, &mut editor);
-    let end = "<CR> start the review  t test the tests  f find problems";
+    let end = "Enter start the review  t test the tests  f find problems";
     assert!(shown.ends_with(end), "{shown}");
     let update: UiFlowUpdateParams = serde_json::from_value(json!({ "flow": flow, "actions": [
         { "id": "tests", "label": "Test the tests", "hint": "testing the tests…", "key": "t" },

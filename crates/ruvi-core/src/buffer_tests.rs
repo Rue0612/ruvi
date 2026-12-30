@@ -385,3 +385,31 @@ fn a_relative_path_is_kept_whole() {
     let whole = std::env::current_dir().unwrap().join("src/a.rs");
     assert_eq!(buffer.path(), Some(&whole));
 }
+
+/// Regression: undo gave marks back their old places, which one added after
+/// the change doesn't have: it stayed on text that has nothing to do with it.
+#[test]
+fn a_mark_added_after_a_change_follows_its_undo_and_redo() {
+    let mut buf = Buffer::from_text("world");
+    let insert = Edit::new(ByteIdx(0), ByteIdx(0), "hello ");
+    let changes = ChangeSet::single(insert, buf.rope()).unwrap();
+    let tx = Transaction::new(changes, None, None, None, TxOrigin::User);
+    buf.commit(tx).unwrap();
+    let mark = |buf: &mut Buffer, start, end| {
+        let (left, right) = (Gravity::Left, Gravity::Right);
+        let (start, end) = (ByteIdx(start), Some(ByteIdx(end)));
+        buf.extmarks_mut()
+            .add(NamespaceId(1), start, end, left, right, None, None)
+    };
+    let world = mark(&mut buf, 6, 11);
+    let hello = mark(&mut buf, 0, 5);
+    let range = |buf: &Buffer, id| {
+        let mark = buf.extmarks().get(id).unwrap();
+        (mark.start.0, mark.end.unwrap().0)
+    };
+    buf.undo().unwrap();
+    assert_eq!(range(&buf, world), (0, 5));
+    assert_eq!(range(&buf, hello), (0, 0));
+    buf.redo().unwrap();
+    assert_eq!(range(&buf, world), (6, 11));
+}

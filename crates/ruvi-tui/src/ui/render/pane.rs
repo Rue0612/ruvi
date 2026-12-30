@@ -15,6 +15,7 @@ use super::inlay_draw::RowHints;
 use super::line_blame;
 use super::list_draw::render_list;
 use super::pane_ranges::RowHighlightCache;
+use super::text_list::render_list_row;
 use super::virtual_rows::{RowCols, render_diff_filler_row, render_virtual_line};
 use super::*;
 use crate::ui::draw_pending_badge;
@@ -1042,6 +1043,10 @@ pub(super) fn render_pane(
                 end: col_end,
             };
             line_blame::render(grid, room, message, theme);
+        }
+
+        if let Some(row) = pane.between.list_row(entry.buffer_row) {
+            render_list_row(grid, abs_row, row_cols, row, entry.is_continuation, theme);
         }
 
         vrow_idx += 1;

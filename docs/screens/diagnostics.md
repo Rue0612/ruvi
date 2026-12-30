@@ -28,9 +28,11 @@ The same box, with the bar in the accent color. Code in it has the colors of its
 
 ![Documentation](https://raw.githubusercontent.com/Rue0612/ruvi-media/d9e5bf29703742b203ae19b51365a154147176b1/ruvi/float-details/1-hover-f.png)
 
-The signature is one line. The parameter being typed is underlined and bold.
+The signature is one line, above the cursor's. It opens as the arguments of a call are typed, and stays with the completion menu, which is below. With no room above, it goes below; with no room left beside the menu, it waits. The parameter being typed is underlined and bold.
 
-![Signature](https://raw.githubusercontent.com/Rue0612/ruvi-media/d9e5bf29703742b203ae19b51365a154147176b1/ruvi/float-details/2-signature-f.png)
+![Signature](https://raw.githubusercontent.com/Rue0612/ruvi-media/0ac35e2e4fe6e643dbefa25b7677241d96ccdcad/ruvi/signature-while-typing/1-typing.png)
+
+![Signature above, completion menu below](https://raw.githubusercontent.com/Rue0612/ruvi-media/0ac35e2e4fe6e643dbefa25b7677241d96ccdcad/ruvi/signature-while-typing/2-with-menu.png)
 
 ### Menus: code actions and completion
 
@@ -39,6 +41,10 @@ The selected row has its own background. There is no mark before it. In completi
 ![Code actions](https://raw.githubusercontent.com/Rue0612/ruvi-media/07d9100d5b17e29b6bf896cca776940a112781e0/ruvi/diagnostics-cursor-box/3-actions-f.png)
 
 ![Completion](https://raw.githubusercontent.com/Rue0612/ruvi-media/d9e5bf29703742b203ae19b51365a154147176b1/ruvi/float-details/3-completion-f.png)
+
+A file path lists its folder, folders first, each entry with its file icon. Without a Nerd Font, `dir` and `fil` take their place.
+
+![The folder of a path](https://raw.githubusercontent.com/Rue0612/ruvi-media/c834b1973c8d7d060ec87a3c7be785b75f1f7759/ruvi/path-completion/1-folder.png)
 
 ### All of a file's problems (`<leader>q`)
 
@@ -62,14 +68,14 @@ The same panel. The title is what filled the list, the count is of entries and f
 | --- | --- | --- |
 | `diagnostics.float` | `<C-w>d` | All the problems of the line in a box |
 | `lsp.hover` | `K` | Documentation |
-| `lsp.signature_help` | `<C-k>` in Insert mode | Signature |
+| `lsp.signature_help` | `<C-k>` in Insert mode | Show or hide the signature |
 | `lsp.code_action` | `gra` | Code actions |
 | `diagnostics.to_loclist` | `<leader>q` | The problems panel |
 | | `j` / `k` in a panel | Move between entries |
 | | `<CR>` in a panel | Go to the entry |
 | `window.close` | `<Esc>` in a panel | Close it |
 
-A box closes when the cursor or the text changes, or when its mode ends. A list too tall for the screen says how much of it shows, as `1–10 of 24`.
+A box closes when the cursor or the text changes, or when its mode ends. The signature stays while its call is typed. A list too tall for the screen says how much of it shows, as `1–10 of 24`.
 
 ## Colors
 

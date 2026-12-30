@@ -9,6 +9,7 @@ Accepted, 2026-12-26
 - **A `config.toml` Ruvi cannot understand** reads, writes and erases nothing: the defaults must not erase what the user turned on.
 - **Migration:** `config_version` 3 moves `undofile = true` to `[history.undo]`.
 - **Format:** the time of each entry is in `history.bin`; `state.bin` is unchanged.
+- **Breakpoints** (`[history.breakpoints]`, 2026-12-29) have one file per project, erased when Ruvi hasn't closed in that project for `keep_days`. A condition or a message runs as code (decision 0059), so one that has it comes back turned off until the user has seen it and said yes.
 - **Not covered:** recovery copies of unsaved changes, trusted folders and the log.
 
 **Why:** any kept history is a record of what was worked on, more so one without an end.

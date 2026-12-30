@@ -17,13 +17,14 @@ mod pane_view;
 mod rounded_box;
 mod substitute_preview;
 mod tab_draw;
+mod text_list;
 mod theme;
 mod virtual_rows;
 
 use self::bars::{render_dividers, render_statusline, render_tabline};
 use self::cmdline::{cmdline_top_row, render_cmdline};
-use self::cursor_float::render_cursor_float;
 pub use self::cursor_float::{CursorFloatLayout, cursor_float_layout};
+use self::cursor_float::{render_cursor_float, render_signature};
 use self::debug_draw::render_debug;
 pub use self::debug_draw::{debug_line_width, draw_debug_line};
 use self::message::render_messages;
@@ -140,8 +141,10 @@ pub fn render_snapshot_to_grid(snapshot: &RenderSnapshot, grid: &mut CellGrid, t
 }
 
 /// [`render_snapshot_to_grid`], with `panel` drawing the panel beside the
-/// windows ([`ruvi_core::side_panel`]). It comes after the windows and before
-/// all that floats over them, such as documentation and completions.
+/// windows ([`ruvi_core::side_panel`]) and what takes a window's place, such
+/// as a chat. It comes after the windows and before all that goes over them,
+/// such as messages, the command line and documentation. The grid's cursor is
+/// then the text's, and `panel` may move or hide it.
 #[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
 pub fn render_snapshot_with_panel(
     snapshot: &RenderSnapshot,
@@ -335,7 +338,19 @@ pub fn render_snapshot_with_panel(
             render_debug(view, *areas, grid, theme);
         }
     }
+    // Terminal cursor position and mode-appropriate shape.
+    let mode_upper = snapshot.mode.trim();
+    let shape = if mode_upper.eq_ignore_ascii_case("INSERT")
+        || mode_upper.eq_ignore_ascii_case("COMMAND")
+        || snapshot.cmdline.is_some()
+    {
+        CursorShape::Bar
+    } else {
+        CursorShape::Block
+    };
+    grid.set_cursor(active_cursor_pos, shape);
     panel(grid);
+    let (under_pos, under_shape) = (grid.cursor_pos(), grid.cursor_shape());
 
     // Command line, confirm prompt, or status message on bottom row (when term_rows >= 2)
     let cmd_row = (term_rows >= 2).then(|| term_rows - 1);
@@ -423,32 +438,22 @@ pub fn render_snapshot_with_panel(
         crate::ui::overlays::render_progress(progress, grid, theme);
     }
 
-    if let (Some(float), Some(anchor)) = (&snapshot.cursor_float, active_cursor_pos) {
-        render_cursor_float(float, anchor, grid, theme);
+    if let Some(anchor) = active_cursor_pos {
+        let float = snapshot.cursor_float.as_ref();
+        let side = float.and_then(|float| render_cursor_float(float, anchor, grid, theme));
+        if let Some(signature) = &snapshot.signature {
+            render_signature(signature, anchor, side, grid, theme);
+        }
     }
 
     // The dialog asks a question that blocks other keys, so it stays on top
     // and owns the terminal hardware cursor while open.
     if let Some(dialog) = &snapshot.dialog {
         crate::ui::render_dialog(dialog, grid, theme);
+    } else if let Some(pos) = cmd_cursor {
+        grid.set_cursor(Some(pos), CursorShape::Bar);
     } else {
-        // Terminal cursor position and mode-appropriate shape
-        let mode_upper = snapshot.mode.trim();
-        let shape = if mode_upper.eq_ignore_ascii_case("INSERT")
-            || mode_upper.eq_ignore_ascii_case("COMMAND")
-            || snapshot.cmdline.is_some()
-        {
-            CursorShape::Bar
-        } else {
-            CursorShape::Block
-        };
-
-        if let Some(pos) = cmd_cursor {
-            grid.set_cursor(Some(pos), CursorShape::Bar);
-        } else {
-            let pos = active_cursor_pos.filter(|_| !boxed_message);
-            grid.set_cursor(pos, shape);
-        }
+        grid.set_cursor(under_pos.filter(|_| !boxed_message), under_shape);
     }
 }
 

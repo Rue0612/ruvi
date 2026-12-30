@@ -24,7 +24,9 @@ pub(crate) fn lsp_tick(
     if let Some(lsp) = services.lsp.as_mut() {
         let typing = modal.mode() == Mode::Insert;
         redraw |= lsp.sync(editor, typing);
+        redraw |= lsp.update_snippets(editor, modal);
         redraw |= lsp.completion_tick(editor, &config.completion, typing);
+        redraw |= lsp.signature_tick(editor, modal, config.completion.signature);
         for event in lsp.drain_progress() {
             if config.lsp_progress.enabled {
                 services.progress.apply(event, now);
@@ -205,7 +207,7 @@ pub(crate) fn init_post_frame1_services(
     let persistence = xdg_paths
         .as_ref()
         .map(|p| PersistencePaths::from_data_dir(&p.data_dir));
-    let history = app::history::History::start(
+    let mut history = app::history::History::start(
         &config.history,
         xdg_paths.as_ref().map(XdgPaths::config_file).as_deref(),
         persistence.clone(),
@@ -243,6 +245,7 @@ pub(crate) fn init_post_frame1_services(
         detect_project_root(&tree_start)
     };
 
+    history.restore_breakpoints(&project_root, editor);
     let project_git_dir = find_git_dir(&project_root);
     {
         let cwd = std::env::current_dir().ok();

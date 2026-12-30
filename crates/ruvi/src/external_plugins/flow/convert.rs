@@ -50,6 +50,7 @@ pub(super) const fn from_proto_layout(layout: ProtoFlowLayout) -> FlowLayout {
         ProtoFlowLayout::Tree => FlowLayout::Tree,
         ProtoFlowLayout::Around => FlowLayout::Around,
         ProtoFlowLayout::Columns => FlowLayout::Columns,
+        ProtoFlowLayout::Stages => FlowLayout::Stages,
     }
 }
 
@@ -112,6 +113,10 @@ fn from_proto_card(card: ProtoFlowCard) -> FlowCardState {
             row: place.row,
         }),
         opens: card.opens,
+        stage: card.stage,
+        folder: card.folder,
+        after: card.after,
+        waits: card.waits,
     }
 }
 
