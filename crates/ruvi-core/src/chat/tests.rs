@@ -69,7 +69,7 @@ fn layout_wraps_at_spaces_pads_panels_and_gaps_blocks() {
 #[test]
 fn a_word_wider_than_the_row_is_cut() {
     let chat = log(&[(ChatBlockKind::Agent, "abcdefghij")]);
-    let layout = ChatLayout::new(chat.blocks(), 6);
+    let layout = ChatLayout::new(chat.blocks(), 8);
     assert_eq!(layout.rows.len(), 3);
 }
 
@@ -156,8 +156,8 @@ fn blank_lines_around_a_block_are_not_drawn() {
 #[test]
 fn wrapping_counts_the_codes_of_invisible_characters() {
     let chat = log(&[(ChatBlockKind::Agent, "ab\u{200B}cd")]);
-    // "ab<U+200B>cd" is 12 cells; the text has 2 cells before it.
-    let layout = ChatLayout::new(chat.blocks(), 12);
+    // "ab<U+200B>cd" is 12 cells; the text has 4 cells before it.
+    let layout = ChatLayout::new(chat.blocks(), 14);
     assert_eq!(layout.rows.len(), 2);
 }
 
@@ -280,6 +280,42 @@ fn incremental_layout_matches_full_rebuild_across_evictions() {
     assert_eq!(layout, ChatLayout::new(chat.blocks(), width));
 }
 
+#[test]
+fn a_task_is_one_row_and_a_branch_has_no_gap_before_it() {
+    let mut chat = ChatLog::default();
+    let long = "a title much wider than the chat it is in";
+    for (id, kind, text) in [
+        (1, ChatBlockKind::Agent, "ok"),
+        (2, ChatBlockKind::Subtask, long),
+        (3, ChatBlockKind::Subtask, "second\nline"),
+        (4, ChatBlockKind::Task, long),
+        (5, ChatBlockKind::Task, "b"),
+    ] {
+        chat.append(id, kind, text).unwrap();
+    }
+    let layout = ChatLayout::new(chat.blocks(), 12);
+    let title = |end| ChatRowKind::Text {
+        first: true,
+        start: 0,
+        end,
+    };
+    let kinds: Vec<ChatRowKind> = layout.rows.iter().map(|row| row.kind).collect();
+    assert_eq!(
+        kinds,
+        [
+            title(2),
+            title(long.len()),
+            title("second".len()),
+            ChatRowKind::Gap,
+            title(long.len()),
+            // It stands for the gap too.
+            ChatRowKind::Hint,
+            title(1),
+            ChatRowKind::Hint,
+        ]
+    );
+}
+
 mod prop_tests {
     use proptest::prelude::*;
 
@@ -305,6 +341,8 @@ mod prop_tests {
             Just(ChatBlockKind::Question),
             Just(ChatBlockKind::Permission),
             Just(ChatBlockKind::Notice),
+            Just(ChatBlockKind::Task),
+            Just(ChatBlockKind::Subtask),
         ]
     }
 
