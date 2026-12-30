@@ -3,14 +3,16 @@
 use std::collections::BTreeSet;
 use std::path::{Component, Path};
 
-use super::card::{FlowLayout, validate_card, validate_line};
+use super::card::{FlowColumnState, FlowLayout, validate_card, validate_line};
+use super::error::FlowError;
+use super::map_actions::validate_map_actions;
 use super::session::FlowSession;
 use super::types::{
-    FLOW_TITLE_PREFIX, FlowActionState, FlowEdgeState, FlowError, FlowFilterState,
-    FlowFilterUpdate, FlowGroupState, FlowNodeState, FlowTarget, FlowUpdateSpec, HOST_NODE_PREFIX,
+    FLOW_TITLE_PREFIX, FlowActionState, FlowEdgeState, FlowFilterState, FlowFilterUpdate,
+    FlowGroupState, FlowNodeState, FlowTarget, FlowUpdateSpec, HOST_NODE_PREFIX,
     MAX_ACTION_LABEL_CHARS, MAX_COUNT_LABEL_CHARS, MAX_EDGE_LABEL_CHARS, MAX_FILTER_LABEL_CHARS,
-    MAX_FLOW_FILTERS, MAX_FLOW_TAGS, MAX_FLOW_TITLE_CHARS, MAX_GROUP_CHARS, MAX_NODE_BODY_CHARS,
-    MAX_NODE_TITLE_CHARS, MAX_TAG_CHARS, limits, max_actions,
+    MAX_FLOW_COLUMNS, MAX_FLOW_FILTERS, MAX_FLOW_TAGS, MAX_FLOW_TITLE_CHARS, MAX_GROUP_CHARS,
+    MAX_NODE_BODY_CHARS, MAX_NODE_TITLE_CHARS, MAX_TAG_CHARS, limits, max_actions,
 };
 
 /// Formats the anti-spoofing flow title (`Plugin <plugin>: <title>`).
@@ -185,6 +187,25 @@ pub(super) fn validate_groups(raw: Vec<FlowGroupState>) -> Result<Vec<FlowGroupS
     Ok(out)
 }
 
+/// Checks the columns of a board: each has a heading of its own.
+pub(super) fn validate_columns(
+    raw: Vec<FlowColumnState>,
+) -> Result<Vec<FlowColumnState>, FlowError> {
+    if raw.len() > MAX_FLOW_COLUMNS {
+        return Err(FlowError::TooManyColumns);
+    }
+    let mut seen = BTreeSet::new();
+    let mut out = Vec::with_capacity(raw.len());
+    for column in raw {
+        let label = sanitize_checked_single(&column.label, "column.label", MAX_GROUP_CHARS)?;
+        if label.is_empty() || !seen.insert(label.clone()) {
+            return Err(FlowError::InvalidId(label));
+        }
+        out.push(FlowColumnState { label, ..column });
+    }
+    Ok(out)
+}
+
 pub(super) fn validate_active_filter(
     raw: Option<String>,
     filters: &[FlowFilterState],
@@ -350,8 +371,14 @@ pub(super) fn apply_update(
     if let Some(groups) = spec.groups {
         session.groups = validate_groups(groups)?;
     }
+    if let Some(columns) = spec.columns {
+        session.columns = validate_columns(columns)?;
+    }
     if let Some(summary) = spec.summary {
         session.summary = validate_line(summary, "summary")?;
+    }
+    if let Some(actions) = spec.map_actions {
+        session.map_actions = validate_map_actions(actions, session.layout)?;
     }
     Ok(())
 }

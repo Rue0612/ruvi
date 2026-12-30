@@ -14,8 +14,12 @@ fn a_job_that_failed_while_the_screen_was_closed_still_says_why() {
     rig.open();
     let (dirs, (grammars, servers)) = (rig.dirs.clone(), (rig.screen.env.catalogs)());
     let other = Manager::open(&dirs, &grammars, &servers, false).unwrap();
+    // The job says that it begins, and can't go on before the screen closed.
+    let progress = Arc::clone(&rig.progress);
+    let held = progress.lock().unwrap();
     rig.press('i');
     rig.screen.close();
+    drop(held);
     rig.wait_idle();
     drop(other);
 

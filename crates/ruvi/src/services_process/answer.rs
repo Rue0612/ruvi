@@ -5,7 +5,7 @@ use std::ffi::OsStr;
 use std::fs::File;
 use std::io::{self, PipeReader, Read as _};
 use std::os::unix::net::UnixStream;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -103,9 +103,11 @@ impl Answers {
         loop {
             let (services, params) = (Services::new(self.paths.clone()), params.clone());
             let path_var = search_path(&env).map(OsStr::to_owned);
-            let found = with_disk(move || {
+            let (project, found) = with_disk(move || {
                 let opened = params.project()?;
-                services.find(&params.plugin, &opened, path_var.as_deref())
+                let project = folder_name(opened.real());
+                let found = services.find(&params.plugin, &opened, path_var.as_deref())?;
+                Ok((project, found))
             })?;
             let key = (plugin.to_owned(), found.access.folders.key().to_owned());
             let claim = self
@@ -119,10 +121,12 @@ impl Answers {
                     });
                 }
                 Claim::Held => return Err("its plugin is being removed".to_owned()),
+                Claim::Quitting => return Err("Ruvi is quitting its services".to_owned()),
                 // Then everything is read again: the wait can be long.
                 Claim::Busy if self.table.settle(&key, end) => {}
                 Claim::Busy => return Err("the one that ran before is still ending".to_owned()),
                 Claim::Free(slot, ends) => {
+                    slot.named(&project);
                     self.launch(found, env, slot, ends)?;
                     return Ok(ServiceStartResult {
                         state: ServiceState::Started,
@@ -177,6 +181,12 @@ impl Answers {
             Err(err) => note(&format!("{plugin}: {err}")),
         }
     }
+}
+
+/// The last part of `folder`, or all of it.
+fn folder_name(folder: &Path) -> String {
+    let name = folder.file_name().unwrap_or(folder.as_os_str());
+    name.to_string_lossy().into_owned()
 }
 
 /// Where a service starts.

@@ -2,6 +2,7 @@
 
 use ruvi_core::buffer::Buffer;
 use ruvi_core::overlays::{DialogChoice, DialogSnapshot};
+use ruvi_core::project::shown_from_cwd;
 use ruvi_modal::{ConfirmChoice, ExCommand};
 
 use super::dialog::{DialogOwner, DialogResolution};
@@ -37,9 +38,7 @@ fn name(buf: &Buffer) -> String {
     let Some(path) = buf.path() else {
         return "[No Name]".to_owned();
     };
-    let cwd = std::env::current_dir().ok();
-    let shown = cwd.and_then(|cwd| path.strip_prefix(cwd).ok());
-    shown.unwrap_or(path).display().to_string()
+    shown_from_cwd(path).display().to_string()
 }
 
 /// The paragraphs of the question. Several files are all named, so the answer

@@ -27,6 +27,7 @@ mod capability;
 mod chat;
 mod editor;
 mod flow;
+mod flow_layout;
 mod help;
 mod home;
 mod input;
@@ -60,10 +61,11 @@ pub use self::editor::{
 };
 pub use self::flow::{
     FlowAction, FlowBorder, FlowCard, FlowEdge, FlowEdgeEnds, FlowFilter, FlowFilterUpdate,
-    FlowGroup, FlowId, FlowLayout, FlowNode, FlowNodeKind, FlowPlace, FlowProgress, FlowSpan,
-    FlowStyle, FlowTarget, FlowViewMode, UiFlowActionParams, UiFlowCloseParams, UiFlowClosedParams,
+    FlowGroup, FlowId, FlowNode, FlowNodeKind, FlowPlace, FlowProgress, FlowSpan, FlowStyle,
+    FlowTarget, FlowViewMode, UiFlowActionParams, UiFlowCloseParams, UiFlowClosedParams,
     UiFlowFocusParams, UiFlowOpenParams, UiFlowOpenResult, UiFlowUpdateParams,
 };
+pub use self::flow_layout::{FlowColumn, FlowLayout, FlowMapAction};
 pub use self::help::{HelpCommand, HelpKey, HelpKeysResult, HelpTopic, HelpTopicsResult};
 pub use self::home::{
     HomeActionParams, HomeCloseParams, HomeContent, HomeItem, HomeItemKind, HomeUpdateParams,
@@ -84,9 +86,9 @@ pub use self::review::{
 };
 pub use self::service::{ServiceStartResult, ServiceState};
 pub use self::ui::{
-    ConfirmChoice, FieldMask, HomeCommand, HomeShowParams, Level, MessageParams, Span, Style,
-    UiConfirmParams, UiConfirmResult, UiFieldSubmitParams, UiKeyParams, UiOpenResult,
-    UiResizedParams, UiUpdateParams, View, ViewField, ViewId, ViewKey, ViewKind, ViewRef,
+    ConfirmChoice, ConfirmKind, FieldMask, HomeCommand, HomeShowParams, Level, MessageParams, Span,
+    Style, UiConfirmParams, UiConfirmResult, UiFieldSubmitParams, UiKeyParams, UiOpenResult,
+    UiResizedParams, UiUpdateParams, View, ViewCopy, ViewField, ViewId, ViewKey, ViewKind, ViewRef,
 };
 
 /// JSON-RPC error code: invalid JSON was received.

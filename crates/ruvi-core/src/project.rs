@@ -11,6 +11,7 @@ use thiserror::Error;
 use crate::buffer::{Buffer, LineEnding};
 use crate::editor::WindowOptions;
 use crate::editorconfig_glob::Target;
+pub use crate::path_util::shown_from_cwd;
 use crate::path_util::{lexical_normalize, resolve_against_cwd};
 use crate::sandbox::read_small;
 

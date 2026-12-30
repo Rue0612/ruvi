@@ -39,7 +39,7 @@ A bad top-level key or table uses its default and the rest applies. So one mista
 
 ## Reloading `config.toml`
 
-Saving the file applies it. These wait for a restart, and the message names them: `leader`, `localleader`, `have_nerd_font`, `file_tree`, `external_terminal`, `lsp`, `[lsp_progress]`, `[servers]`, `[treesitter]`, `[packages]`, `[plugin.<name>]` (except `sites`, which applies at once), `[plugin_host]` and `home`.
+Saving the file applies it. These wait for a restart, and the message names them: `leader`, `localleader`, `have_nerd_font`, `file_tree`, `external_terminal`, `lsp`, `tray_icon` (from the next start of the services), `[lsp_progress]`, `[servers]`, `[treesitter]`, `[packages]`, `[plugin.<name>]` (except `sites`, which applies at once), `[plugin_host]` and `home`.
 
 If the new file can't be used, Ruvi keeps the running config and says why.
 
@@ -85,11 +85,22 @@ Work with the change under the cursor. In brackets, the action for `[keymaps]`:
 - `<leader>gR` — Reset every change of the file (`git.reset_buffer`)
 - `<leader>gp` — Preview it: the lines of the index, then yours (`git.preview_hunk`)
 
+See the history of the file:
+
+- `<leader>gb` — Who last changed this line, in a float: commit, author, age and summary (`git.blame_line`)
+- `<leader>ub` — Show that at the end of the cursor's line, or stop (`git.toggle_line_blame`). `blame_line = true` shows it from the start
+- `<leader>gd` — The file beside what the index holds, as a diff. The same key closes it (`git.diff_index`)
+- `<leader>gD` — The file beside what the last commit holds (`git.diff_head`)
+
+A line that differs from the last commit reads `Not committed yet`.
+
+The statusline counts the lines added, changed and removed since the index, as `+1 ~2 -3`.
+
 Staging takes the text on screen, saved or not, and never writes your file. Resetting only edits the text: `u` brings it back, and nothing is saved until you save.
 
 If the index changed since the signs were drawn, nothing is staged and the signs are updated: look again and repeat. Some files need `git add`: those a filter rewrites (Git LFS), those with an `ident` or `working-tree-encoding` attribute and those that are not UTF-8. Nothing is staged either where Git has a `post-index-change` hook in its configuration, since it would run a program.
 
-Ruvi reads the index with `git`, in the background, when you open or save a file, when the index changes and when the terminal gets the focus back. Nothing a repository configures runs for it: no filters, hooks or file system monitor, and nothing is fetched. So a file that a filter rewrites (Git LFS, for one) shows as changed.
+Ruvi reads the index with `git`, in the background, when you open or save a file, when the index changes and when the terminal gets the focus back. Nothing a repository configures runs for it: no filters, hooks or file system monitor, and nothing is fetched. So a file that a filter rewrites (Git LFS, for one) shows as changed. For the same reason, blame reads the last commit, never your file.
 
 Choose what a changed line shows, or turn it all off with `enabled = false`:
 
@@ -99,6 +110,7 @@ signs = true    # the character
 number = true   # the color of the line number
 line = false    # the background of the line
 backline = false # the background of its number and signs
+blame_line = false # who changed the cursor's line, at its end
 
 [git_signs.chars]
 add = "+"       # one cell, "" for none; also change, delete,
@@ -161,7 +173,7 @@ browser = ["firefox", "{url}"]
 
 ## Statusline
 
-Works like mini.statusline: mode, Git branch, diagnostics, file name, file info, search count and `LINE:COL`. Narrow windows shorten it. The branch shows only for files of the project's repository, and other windows show only their path. `style = "classic"` is a simpler bar.
+Works like mini.statusline: mode, Git branch, Git counts (`:help git-signs`), diagnostics, file name, file info, search count and `LINE:COL`. Narrow windows shorten it. The branch shows only for files of the project's repository, and other windows show only their path. `style = "classic"` is a simpler bar.
 
 Theme keys: `statusline_mode_fg`, `statusline_mode_bg`, `statusline_insert_bg`, `statusline_visual_bg`, `statusline_replace_bg`, `statusline_command_bg`, `statusline_other_bg`, `statusline_devinfo_fg`, `statusline_devinfo_bg`, `statusline_fg`, `statusline_bg`, `statusline_inactive_fg`, `statusline_inactive_bg`.
 
@@ -234,7 +246,7 @@ Theme keys: `which_key_group_fg` (groups), `which_key_desc_fg`, `which_key_separ
 | `cmdline.complete_next` / `complete_prev` | Next / previous `:` candidate |
 | `cmdline.complete_next_or_history` / `complete_prev_or_history` | The same, or history with no popup |
 | `cmdline.complete_dismiss` | Close the `:` popup |
-| `file_tree.close` / `down` / `up` / `top` / `bottom` / `activate` / `collapse_or_parent` / `create` / `rename` / `delete` / `copy` / `cut` / `paste` / `yank_path` / `toggle_hidden` / `filter` / `refresh` / `dismiss` | File tree keys |
+| `file_tree.close` / `down` / `up` / `top` / `bottom` / `activate` / `collapse_or_parent` / `create` / `rename` / `delete` / `copy` / `cut` / `paste` / `yank_path` / `toggle_hidden` / `filter` / `refresh` / `dismiss` / `leave` | File tree keys |
 | `review.accept_hunk` / `reject_hunk` / `accept_file` / `reject_file` / `finish` / `quit` / `toggle_view` / `toggle_map` | Plugin review |
 | `map.select_left` / `select_down` / `select_up` / `select_right` / `pan_left` / `pan_down` / `pan_up` / `pan_right` / `zoom_in` / `zoom_out` / `whole` / `frame` / `next_node` / `prev_node` / `enter` / `next_filter` / `prev_filter` | Map tab |
 | `none` | Nothing |
@@ -286,7 +298,7 @@ A small window in the bottom-right corner shows what a server is doing, and whic
 ### Hover and go to
 
 - `K` — Documentation in a float; it closes when you move
-- `<C-k>` in Insert mode — Signature of the call you are typing, with the active parameter marked `▸`; it closes when you type, move or press `<C-k>` again
+- `<C-k>` in Insert mode — Signature of the call you are typing, on one line with the current parameter underlined; it closes when you type, move or press `<C-k>` again
 - `grd` / `gd` / `grD` / `grt` / `gri` — Definition, definition, declaration, type, implementation
 - `grr` — References
 
@@ -324,7 +336,7 @@ Each line shows a `•` beside the code in the color of its worst diagnostic, an
 
 - `]d` / `[d` — Next / previous, with a float
 - `<C-w>d` — All of this line in a float
-- `<leader>q` — All of the buffer in the location list
+- `<leader>q` — All of the buffer in the location list, shown as the "Problems" panel (`:help window-placement`)
 
 The float is a small box at the cursor: a bar in the severity's color and the message, its first line in that color too. It closes when you move or type.
 

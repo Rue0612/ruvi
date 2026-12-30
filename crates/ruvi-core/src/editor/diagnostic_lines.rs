@@ -1,4 +1,5 @@
-//! The messages of plugin diagnostics, drawn as virtual lines under the lines
+//! The messages of plugin diagnostics, and why a debugged program stopped,
+//! drawn as virtual lines under the lines
 //! they are about (decision 0054). Each is wrapped to the window, so none of
 //! it is cut at the edge.
 
@@ -9,26 +10,35 @@ use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
 use super::{
-    EditorState, VirtualLine, VirtualLineKind, WindowState, ensure_cursor_visible_in_window,
+    BufferId, EditorState, VirtualLine, VirtualLineKind, WindowState,
+    ensure_cursor_visible_in_window,
 };
 use crate::buffer::Buffer;
 use crate::coords::BufferRow;
-use crate::diagnostics::{Diagnostic, DiagnosticStore};
+use crate::diagnostics::{Diagnostic, DiagnosticSeverity, DiagnosticStore};
+use crate::tx::BufferVersion;
 use crate::visible_text::visible_grapheme;
 
 /// Before the first line of a message, under the line's first character.
 const LEAD: &str = "╰─ ";
-/// Before continuation lines when [`LEAD`] and a severity prefix are shown.
-const MORE: &str = "      ";
-/// Before continuation lines when only the severity prefix is shown.
-const COMPACT_MORE: &str = "   ";
 /// Narrowest text a message wraps to before it gives up its indent.
 const MIN_TEXT: usize = 20;
 /// Most lines of one message.
 const MAX_LINES: usize = 6;
 
+/// What the lines under a window's lines are computed from.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct LinesKey {
+    buffer: BufferId,
+    version: BufferVersion,
+    plugin_generation: u64,
+    cols: u16,
+    tabstop: u8,
+    problem: Option<(usize, String)>,
+}
+
 impl EditorState {
-    /// Brings the plugin messages drawn under lines up to date with the
+    /// Brings the messages drawn under lines up to date with the
     /// diagnostics, the text and the window sizes, keeping each cursor on
     /// screen. Call before drawing: plugins mark lines at any time.
     pub fn sync_diagnostic_lines(&mut self) {
@@ -36,7 +46,12 @@ impl EditorState {
         for wid in window_ids {
             if let Some(win) = self.windows.get_mut(&wid)
                 && let Some(buf) = self.buffers.get(&win.buffer_id)
-                && refresh(win, buf, &self.diagnostics)
+                && refresh(
+                    win,
+                    buf,
+                    &self.diagnostics,
+                    Self::stop_problem(self.debug_view.as_ref(), buf),
+                )
             {
                 ensure_cursor_visible_in_window(win, buf);
             }
@@ -46,20 +61,27 @@ impl EditorState {
 
 /// Computes again what `win` draws under its lines. Returns whether that
 /// changed.
-fn refresh(win: &mut WindowState, buf: &Buffer, store: &DiagnosticStore) -> bool {
-    let key = (
-        win.buffer_id,
-        buf.version(),
-        store.plugin_generation(),
-        win.viewport.0,
-        win.options.tabstop,
-    );
-    if win.diagnostic_lines_cache == Some(key) {
+fn refresh(
+    win: &mut WindowState,
+    buf: &Buffer,
+    store: &DiagnosticStore,
+    problem: Option<(usize, String)>,
+) -> bool {
+    let key = LinesKey {
+        buffer: win.buffer_id,
+        version: buf.version(),
+        plugin_generation: store.plugin_generation(),
+        cols: win.viewport.0,
+        tabstop: win.options.tabstop,
+        problem,
+    };
+    if win.diagnostic_lines_cache.as_ref() == Some(&key) {
         return false;
     }
+    let problem = key.problem.clone();
     win.diagnostic_lines_cache = Some(key);
 
-    if !store.has_plugin_sets(win.buffer_id) {
+    if !store.has_plugin_sets(win.buffer_id) && problem.is_none() {
         if win.diagnostic_lines.is_empty() {
             return false;
         }
@@ -72,7 +94,15 @@ fn refresh(win: &mut WindowState, buf: &Buffer, store: &DiagnosticStore) -> bool
         usize::from(win.viewport.0),
         usize::from(win.options.tabstop),
     );
-    let lines = lines_under(&found, buf, size);
+    let mut lines = lines_under(&found, buf, size);
+    if let Some((row, message)) = problem {
+        let own = message_lines((row, DiagnosticSeverity::Error), "", &message, buf, size);
+        // Right under the line, over what plugins say about it.
+        lines
+            .entry(BufferRow(row + 1))
+            .or_default()
+            .splice(0..0, own);
+    }
     let changed = *win.diagnostic_lines != lines;
     if changed {
         win.diagnostic_lines = Arc::new(lines);
@@ -85,47 +115,59 @@ fn refresh(win: &mut WindowState, buf: &Buffer, store: &DiagnosticStore) -> bool
 fn lines_under(
     found: &[Diagnostic],
     buf: &Buffer,
-    (width, tabstop): (usize, usize),
+    size: (usize, usize),
 ) -> BTreeMap<BufferRow, Vec<VirtualLine>> {
     let rope = buf.rope();
     let mut out: BTreeMap<BufferRow, Vec<VirtualLine>> = BTreeMap::new();
     for diagnostic in found.iter().filter(|d| d.from_plugin()) {
         let row = rope.byte_to_line(diagnostic.range.start.min(rope.len_bytes()));
-        let prefix = diagnostic.severity.prefix();
-        let full_first = format!("{LEAD}{prefix} ");
-        let (first, more) = if width > full_first.width() {
-            (full_first, MORE)
-        } else {
-            (format!("{prefix} "), COMPACT_MORE)
-        };
-        let lead = first.width();
-        let mut indent = indent_of(rope.line(row).chars(), tabstop.max(1));
-        if indent + lead + MIN_TEXT > width {
-            indent = 0;
-        }
-        let text_width = width.saturating_sub(indent + lead).max(1);
-        let kind = VirtualLineKind::Diagnostic {
-            indent: u16::try_from(indent).unwrap_or(0),
-            severity: diagnostic.severity,
-        };
-        let mut wrapped = Vec::new();
-        for line in diagnostic.message.lines() {
-            let remaining = MAX_LINES - wrapped.len();
-            if remaining == 0 {
-                break;
-            }
-            wrap_into(line.trim_end(), text_width, remaining, &mut wrapped);
-        }
-        let lines = wrapped
-            .into_iter()
-            .enumerate()
-            .map(|(at, text)| VirtualLine {
-                text: format!("{}{text}", if at == 0 { first.as_str() } else { more }),
-                kind,
-            });
+        let prefix = format!("{} ", diagnostic.severity.prefix());
+        let about = (row, diagnostic.severity);
+        let lines = message_lines(about, &prefix, &diagnostic.message, buf, size);
         out.entry(BufferRow(row + 1)).or_default().extend(lines);
     }
     out
+}
+
+/// `message` after `prefix`, wrapped to a window `width` columns wide.
+fn message_lines(
+    (row, severity): (usize, DiagnosticSeverity),
+    prefix: &str,
+    message: &str,
+    buf: &Buffer,
+    (width, tabstop): (usize, usize),
+) -> Vec<VirtualLine> {
+    let full = format!("{LEAD}{prefix}");
+    let first = if width > full.width() {
+        full
+    } else {
+        prefix.to_owned()
+    };
+    let lead = first.width();
+    let more = " ".repeat(lead);
+    let mut indent = indent_of(buf.rope().line(row).chars(), tabstop.max(1));
+    if indent + lead + MIN_TEXT > width {
+        indent = 0;
+    }
+    let text_width = width.saturating_sub(indent + lead).max(1);
+    let kind = VirtualLineKind::Diagnostic {
+        indent: u16::try_from(indent).unwrap_or(0),
+        severity,
+    };
+    let mut wrapped = Vec::new();
+    for line in message.lines() {
+        let remaining = MAX_LINES - wrapped.len();
+        if remaining == 0 {
+            break;
+        }
+        wrap_into(line.trim_end(), text_width, remaining, &mut wrapped);
+    }
+    let lines = wrapped.into_iter().enumerate();
+    let lines = lines.map(|(at, text)| VirtualLine {
+        text: format!("{}{text}", if at == 0 { &first } else { &more }),
+        kind,
+    });
+    lines.collect()
 }
 
 /// Display columns of the blanks a line starts with.

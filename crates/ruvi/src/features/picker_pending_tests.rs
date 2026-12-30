@@ -21,7 +21,12 @@ fn item(tab: u64, block: u64, kind: &'static str, text: &str) -> PendingItem {
 
 fn open_with(items: Vec<PendingItem>) -> PluginHost {
     let mut host = PluginHost::new();
-    host.register(plugin_spec(std::env::temp_dir(), false, Hooks::default()));
+    host.register(plugin_spec(
+        std::env::temp_dir(),
+        false,
+        PickerLayout::default(),
+        Hooks::default(),
+    ));
     assert!(host.load(PLUGIN_NAME));
     host.get_mut::<Picker>().unwrap().open_pending(items);
     host

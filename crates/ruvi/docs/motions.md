@@ -21,7 +21,7 @@ A motion takes a count: `[count]<motion>`. A text object follows an operator: `<
 - `{` / `}` — Previous / next paragraph
 - `(` / `)` — Previous / next sentence
 - `%` — Matching bracket; `{count}%` goes to that percentage of the file
-- `gg` / `G` — First / last line, or line `[count]`
+- `gg` / `G` — First / last line, or line `[count]`. The line break at the end of a file starts no line, as in Vim
 - `H` / `M` / `L` — Top, middle, bottom of the window
 
 ## Marks and jumps
@@ -35,6 +35,7 @@ A motion takes a count: `[count]<motion>`. A text object follows an operator: `<
 
 `i` is inner, `a` is around.
 
+- `gn` / `gN` — The next / previous search match (`cgn`, then `.` changes the one after). In Normal mode it selects the match
 - `iw` / `aw`, `iW` / `aW` — Word
 - `ip` / `ap`, `is` / `as` — Paragraph, sentence
 - `i(` / `a(` (`ib`/`ab`), `i[` / `a[`, `i{` / `a{` (`iB`/`aB`), `i<` / `a<` — Brackets
