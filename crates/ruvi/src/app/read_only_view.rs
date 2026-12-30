@@ -2,11 +2,14 @@
 
 use crate::*;
 use ruvi_core::file_lines::line_count;
+use ruvi_core::view_look::ViewLook;
 
 /// Filetype of the `:messages` view; reopening `:messages` reuses its window.
 pub(crate) const MESSAGES_FILETYPE: &str = "messages";
 /// Name of the `:messages` view, where a file has its own.
 const MESSAGES_NAME: &str = "Messages";
+/// Filetype of the `:checkhealth` view, as in Neovim.
+pub(crate) const HEALTH_FILETYPE: &str = "checkhealth";
 /// Filetype of the `:lspinfo` view; reopening `:lspinfo` reuses its window.
 pub(crate) const LSP_INFO_FILETYPE: &str = "lspinfo";
 /// Filetype of the `:plugins` view; reopening `:plugins` reuses its window.
@@ -136,6 +139,24 @@ pub(crate) fn open_messages(editor: &mut EditorState, modal: &ModalEngine, grid:
     }
 }
 
+/// `:checkhealth`: `text` with its colors, and its folds closed. Line numbers
+/// would say nothing here.
+pub(crate) fn open_health(
+    (text, look): &(String, ViewLook),
+    editor: &mut EditorState,
+    grid: &CellGrid,
+) {
+    open_view("Health", text, HEALTH_FILETYPE, editor, grid);
+    let options = editor.window_options_mut();
+    (options.number, options.relativenumber) = (false, false);
+    (options.signcolumn, options.foldcolumn) = (false, true);
+    let id = editor.active_buffer_id();
+    if let Some(buffer) = editor.buffer_mut(id) {
+        buffer.set_look(look.clone());
+    }
+    editor.fold_close_all();
+}
+
 /// The history as text: one message per line (a multi-line message keeps its
 /// lines), oldest first.
 fn messages_text(modal: &ModalEngine) -> String {
@@ -168,6 +189,23 @@ mod tests {
 
         open_messages(&mut editor, &modal, &grid);
         assert_eq!(editor.tabs()[&editor.active_tab_id()].len(), windows);
+    }
+
+    #[test]
+    fn open_health_shows_the_text_with_its_folds_closed() {
+        let mut editor = EditorState::new();
+        editor.open_text("text\n", None);
+        let look = ViewLook {
+            folds: vec![(1, 2)],
+            ..ViewLook::default()
+        };
+        let page = ("title\nfold\ninside\n".to_owned(), look);
+        for _ in 0..2 {
+            open_health(&page, &mut editor, &CellGrid::new(40, 10));
+            assert_eq!(editor.closed_folds(), [(1, 2)]);
+            assert_eq!(editor.active_buffer().filetype(), Some(HEALTH_FILETYPE));
+            assert_eq!(editor.tab_snapshots()[0].label, "Health");
+        }
     }
 
     /// Like Vim, `:messages` with nothing recorded opens no window.
