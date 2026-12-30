@@ -7,11 +7,9 @@ use ruvi_core::persistence::PersistentState;
 
 use crate::app::history::History;
 
-use crate::features::picker::{self, Picker};
+use crate::features::picker::{self, Picker, RECENT_COMMAND};
 use crate::*;
 
-/// Command that lists the recently used files.
-const RECENT_COMMAND: &str = "picker.recent";
 /// Said when the list is asked for and no file names are kept.
 const OFF_MESSAGE: &str =
     "Recent files are off: set enabled = true under [history.files] in config.toml";
