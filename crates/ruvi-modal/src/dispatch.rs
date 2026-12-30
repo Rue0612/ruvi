@@ -41,7 +41,7 @@ impl ModalEngine {
                 Ok(outcome)
             }
             Err(err) => {
-                self.status_message.show(err.to_string());
+                self.show_error(err.to_string());
                 self.last_buffer_id = Some(editor.active_buffer_id());
                 self.last_cursor = Some(editor.cursor());
                 Err(err)

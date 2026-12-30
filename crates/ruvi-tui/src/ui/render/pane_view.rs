@@ -37,6 +37,8 @@ pub(super) struct PaneView<'a> {
     pub(super) binary_guard: bool,
     pub(super) encoding_lossy: bool,
     pub(super) file_name: Option<&'a str>,
+    /// What its statusline shows in place of the file's name.
+    pub(super) instead_of_name: Option<&'a str>,
     pub(super) view: bool,
     pub(super) active: bool,
     pub(super) diff_highlights: Option<&'a BTreeMap<BufferRow, DiffRowKind>>,

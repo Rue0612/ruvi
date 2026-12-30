@@ -98,12 +98,12 @@ Completion keys: `:help cmdline-completion`.
 
 ## Long messages
 
-A message that doesn't fit wraps over the rows above:
+A message that doesn't fit on the last row is in a box over the rows above. An error is in the error color, with `▲`.
 
 - `<CR>` / `<Esc>` / `<C-c>` — Close
 - Any other key, `<leader>` too — Close and run the key
 
-One taller than the screen shows pages, with `-- More --`:
+One taller than the screen has pages:
 
 - `<Space>` / `f` / `<PageDown>` / `<C-f>` — Next page
 - `b` / `<PageUp>` / `<C-b>` — Previous page
@@ -112,7 +112,7 @@ One taller than the screen shows pages, with `-- More --`:
 - `g` / `G` — First / last page
 - `q` / `<Esc>` / `<C-c>` — Close; `:` — close and open the command line
 
-Theme key: `more_msg_fg`.
+Theme keys: `plugin_error_fg` for errors; the box has the colors of every dialog (`:help theme`).
 
 ## Lists
 

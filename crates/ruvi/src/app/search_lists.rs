@@ -173,7 +173,7 @@ pub(crate) fn accept(
             if let Err(err) = super::actions::execute_single_action(
                 action, editor, modal, config, grid, None, services,
             ) {
-                modal.set_status_message(Some(err.to_string()));
+                modal.show_error(err.to_string());
             }
         }
         _ => {}
