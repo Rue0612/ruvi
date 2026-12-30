@@ -19,7 +19,8 @@
 //! `<leader><leader>` lists the open tabs, given by the host
 //! ([`Picker::open_tabs`]). It opens ready to choose; `/` searches.
 //!
-//! `<leader>/` lists the lines of the active buffer, `<leader>sr` the files of
+//! `<leader>sd` lists the problems of the open files, `<leader>/` the lines of
+//! the active buffer, `<leader>sr` the files of
 //! Ruvi's config folder, `<leader>sw` searches the word under the cursor, and
 //! `<leader>sh`, `<leader>sk` and `<leader>sc` list the help tags, the keys and the commands,
 //! all given by the host.
@@ -52,6 +53,7 @@ use self::grep::GrepSource;
 use self::lines::LinesSource;
 use self::list::ListSource;
 use self::pending::PendingSource;
+use self::problems::ProblemsSource;
 use self::recent::RecentSource;
 use self::source::PickerSource;
 use self::worker::PickerWorker;
@@ -248,6 +250,13 @@ impl Picker {
         self.selected = self.source_as().map_or(0, LinesSource::start);
     }
 
+    /// Shows the picker over the problems of the open files.
+    pub(crate) fn open_problems(&mut self, editor: &EditorState) {
+        self.worker.cancel_grep();
+        self.show(ProblemsSource::new(editor, &self.root, self.have_nerd_font));
+        self.refilter();
+    }
+
     /// Shows the picker over what waits for the user.
     pub(crate) fn open_pending(&mut self, items: Vec<PendingItem>) {
         self.worker.cancel_grep();
@@ -403,6 +412,9 @@ mod lines;
 
 #[path = "picker_pending.rs"]
 mod pending;
+
+#[path = "picker_problems.rs"]
+mod problems;
 
 #[path = "picker_open.rs"]
 mod open;

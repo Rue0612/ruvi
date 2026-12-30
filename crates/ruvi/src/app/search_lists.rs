@@ -1,5 +1,6 @@
 //! The picker's lists that need the editor or the modal engine: the word under
-//! the cursor (`<leader>sw`), the buffer's lines (`<leader>/`), help (`<leader>sh`), keys (`<leader>sk`) and
+//! the cursor (`<leader>sw`), the buffer's lines (`<leader>/`), the problems
+//! of the open files (`<leader>sd`), help (`<leader>sh`), keys (`<leader>sk`) and
 //! commands (`<leader>sc`), and what choosing from them does. Also the files of
 //! Ruvi's config folder (`<leader>sr`), as the host knows where it is.
 
@@ -16,6 +17,7 @@ use crate::*;
 
 const WORD: &str = "picker.word";
 const LINES: &str = "picker.lines";
+const PROBLEMS: &str = "picker.problems";
 const HELP: &str = "picker.help";
 const KEYMAPS: &str = "picker.keymaps";
 const COMMANDS: &str = "picker.commands";
@@ -28,7 +30,7 @@ const NO_WORD: &str = "No word under the cursor";
 
 /// Whether `id` is a list this module opens.
 pub(crate) fn is_command(id: &str) -> bool {
-    [WORD, LINES, HELP, KEYMAPS, COMMANDS, CONFIG].contains(&id)
+    [WORD, LINES, PROBLEMS, HELP, KEYMAPS, COMMANDS, CONFIG].contains(&id)
 }
 
 /// Opens the list `id` names.
@@ -74,6 +76,7 @@ pub(crate) fn open(
             None => modal.set_status_message(Some(NO_WORD.to_owned())),
         },
         LINES => picker.open_lines(editor),
+        PROBLEMS => picker.open_problems(editor),
         HELP => picker.open_list("Help", help_items()),
         KEYMAPS => picker.open_list("Keymaps", key_items(modal.registry())),
         COMMANDS => {

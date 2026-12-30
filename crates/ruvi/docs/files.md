@@ -68,6 +68,10 @@ The same window and keys, searching text as you type. The text is literal, not a
 
 The lines of the open file that aren't blank, also when it isn't saved, starting at the cursor's line. The match is fuzzy, and an uppercase letter makes it case-sensitive. `<CR>` goes to the match, and `<C-o>` goes back. Of a very long line, the first 1000 characters after its indent are searched.
 
+## Problems (`<leader>sd`)
+
+What the language servers and plugins found in the open files, the active file's first and then the worst. Type part of a message, a file or a code such as `E0308`; `<CR>` goes to the place. For the active file alone, `<leader>q` shows them in a panel (`:help lsp`).
+
 ## Word Under the Cursor (`<leader>sw`)
 
 The text search, already holding the word under the cursor and matching it as a whole word only. Once you edit the text, it searches as `<leader>sg` does.

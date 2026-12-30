@@ -26,6 +26,7 @@ use self::cmdline::{cmdline_top_row, render_cmdline};
 use self::cursor_float::{render_cursor_float, render_signature};
 use self::debug_draw::render_debug;
 pub use self::debug_draw::{debug_line_width, draw_debug_line};
+pub use self::diagnostic_draw::{diagnostic_fg, diagnostic_sign};
 use self::message::render_messages;
 use self::numbers::{format_cursor_pos, format_usize_to_buf};
 pub(crate) use self::pane::invisible_colors;
