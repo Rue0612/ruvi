@@ -147,7 +147,7 @@ When the review comes with a map, opening it shows the map, and you can answer f
 
 ## Chat tab (`harness-chat`)
 
-A plugin's chat has its own tab, drawn by Ruvi. Your messages, reviews, questions and permission asks are panels; the agent's text is plain; tools and turn ends start with a mark. The chat follows new blocks until you move. Sending a message goes back to the end, so the chat follows the answer. Keys are in `[keymaps.chat]`. The mouse wheel scrolls, a click selects a message (on a review it also opens it), and a click in the text box writes there.
+A plugin's chat has its own tab, drawn by Ruvi. Your messages, reviews, questions and permission asks are panels; the agent's text, tools and turn ends start with a mark. Work that goes on apart from the chat, such as another agent, is one line with its state at the right: `●` goes on (in the warning color while it waits for you), `✓` ended, `✗` failed, `■` was stopped. It hangs from the answer that started it, or stands alone. The chat follows new blocks until you move. Sending a message goes back to the end, so the chat follows the answer. Keys are in `[keymaps.chat]`. The mouse wheel scrolls, a click selects a message (on a review or a task it also opens it), and a click in the text box writes there.
 
 There are three modes, named in the statusline: **Normal** moves over messages, **Insert** writes in the text box, and **Visual** has messages marked, which your next message replies to.
 
@@ -156,7 +156,7 @@ There are three modes, named in the statusline: **Normal** moves over messages, 
 | `i`, `a`, `I`, `A` | Write a message (Insert); `<Esc>` leaves the box |
 | `v`, `V`, `<C-v>` | Mark or unmark the message (Visual) |
 | `<Esc>` | Unmark all and clear the search highlight |
-| `<CR>` | Open the message: its review, file or question |
+| `<CR>` | Open the message: its review, file, question or task |
 | `j`, `<Down>` | Next message (`chat_move`, `:help options`) |
 | `k`, `<Up>` | Previous message |
 | `gg` | First message |

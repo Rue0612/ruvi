@@ -9,7 +9,8 @@ use ruvi_protocols::plugin::{
     ChatPendingParams, UiPendingItem, UiPendingOpenParams, UiPendingParams, methods,
 };
 
-use super::{ChatTab, ChatTabs, Notice, bad};
+use super::blocks::bad;
+use super::{ChatTabs, Notice};
 use crate::external_plugins::{invalid, to_value};
 pub(crate) use crate::plugin::PendingTarget;
 
@@ -69,6 +70,7 @@ const fn kind_name(kind: ChatBlockKind) -> &'static str {
         ChatBlockKind::Notice => "notice",
         ChatBlockKind::Warning => "warning",
         ChatBlockKind::Image => "image",
+        ChatBlockKind::Task | ChatBlockKind::Subtask => "task",
     }
 }
 
@@ -186,7 +188,7 @@ impl ChatTabs {
         let notice = match target {
             PendingTarget::Block { tab, .. } => {
                 let chat = self.tabs.iter().find(|t| t.tab == *tab);
-                chat.map(ChatTab::map_notice)
+                chat.map(|chat| chat.map_notice(None))
             }
             PendingTarget::Item { plugin, id } => {
                 let id = id.clone();

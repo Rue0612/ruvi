@@ -2,9 +2,9 @@
 //! opening one and clicking. Ruvi only says which block: the plugin decides
 //! what opening it shows.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
-use ruvi_core::chat::ChatBlockKind;
+use ruvi_core::chat::{ChatBlockKind, ChatTask};
 use ruvi_core::editor::{EditorState, TabId};
 use ruvi_protocols::plugin::{ChatOpenParams, TabRef, methods};
 
@@ -17,6 +17,17 @@ impl ChatTab {
         let blocks = self.log.blocks().iter().enumerate();
         blocks
             .filter_map(|(index, b)| self.marked.contains(&b.id).then_some(index))
+            .collect()
+    }
+
+    /// The line of each task, by the index of its block.
+    pub(super) fn shown_tasks(&self) -> BTreeMap<usize, &ChatTask> {
+        if self.tasks.is_empty() {
+            return BTreeMap::new();
+        }
+        let blocks = self.log.blocks().iter().enumerate();
+        blocks
+            .filter_map(|(index, b)| Some((index, self.tasks.get(&b.id)?)))
             .collect()
     }
 
@@ -103,14 +114,26 @@ impl ChatTabs {
         None
     }
 
+    /// The id of the selected message in the chat of the active tab, when it
+    /// is a task.
+    pub(super) fn selected_task(&mut self, editor: &mut EditorState) -> Option<u64> {
+        let chat = self.active_mut(editor)?;
+        let index = chat.selected(editor)?;
+        let id = chat.log.blocks().get(index)?.id;
+        chat.tasks.contains_key(&id).then_some(id)
+    }
+
     /// A click on screen row `row` of the chat: selects the message there,
-    /// and opens it when it is a review or an image.
+    /// and opens it when it is a review, an image or a task.
     pub(crate) fn click(&mut self, editor: &mut EditorState, row: u16) -> Option<String> {
         let index = self.select_row(editor, row)?;
         let chat = self.active_mut(editor)?;
         let block = &chat.log.blocks()[index];
         match block.kind {
-            ChatBlockKind::Review | ChatBlockKind::Image => self.open_selected(editor),
+            ChatBlockKind::Review
+            | ChatBlockKind::Image
+            | ChatBlockKind::Task
+            | ChatBlockKind::Subtask => self.open_selected(editor),
             _ => None,
         }
     }
