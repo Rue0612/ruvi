@@ -501,11 +501,10 @@ pub struct WindowState {
     pub qf_origin_window: Option<WindowId>,
     /// Rows drawn between the buffer's lines (a review's deleted text).
     virtual_lines: Option<Arc<WindowVirtualLines>>,
-    /// The messages of plugin diagnostics, by the row they are drawn above.
+    /// The messages of plugin diagnostics and of the debugger, by the row they are drawn above.
     diagnostic_lines: Arc<BTreeMap<BufferRow, Vec<VirtualLine>>>,
-    /// Cache key for [`Self::diagnostic_lines`]:
-    /// `(buffer_id, buffer_version, plugin_generation, viewport_cols, tabstop)`.
-    diagnostic_lines_cache: Option<(BufferId, BufferVersion, u64, u16, u8)>,
+    /// What [`Self::diagnostic_lines`] was computed from.
+    diagnostic_lines_cache: Option<diagnostic_lines::LinesKey>,
     /// A filetype whose keys this window uses on top of its buffer's.
     key_layer: Option<CompactString>,
     /// Set by [`EditorState::hide_window_gutter`]: the next buffer brings it back.
