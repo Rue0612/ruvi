@@ -7,6 +7,7 @@ mod debug_draw;
 mod diagnostic_draw;
 mod gutter;
 mod inlay_draw;
+mod line_blame;
 mod list_draw;
 pub(crate) mod message;
 mod pane;
@@ -49,6 +50,7 @@ use ruvi_core::editor::{
     VisualSelectionSnapshot, WindowOptions, tabline_visible,
 };
 use ruvi_core::file_lines::line_count;
+use ruvi_core::git_signs::GitCounts;
 use ruvi_core::highlight::HighlightGroup;
 use ruvi_core::indent_guides::GuideColor;
 use ruvi_core::layout::Rect;
@@ -206,6 +208,8 @@ pub fn render_snapshot_with_panel(
             todo_comments: win0.map(|w| &w.todo_comments),
             diagnostics: win0.map(|w| &w.diagnostics),
             diagnostic_counts: win0.map_or([0; 4], |w| w.diagnostic_counts),
+            git_counts: win0.map_or_else(GitCounts::default, |w| w.git_counts),
+            line_blame: win0.and_then(|w| w.line_blame.as_ref()),
             filetype: win0.and_then(|w| w.filetype.as_deref()),
             line_ending: win0.map_or(LineEnding::Lf, |w| w.line_ending),
         };
@@ -260,6 +264,8 @@ pub fn render_snapshot_with_panel(
                 todo_comments: None,
                 diagnostics: None,
                 diagnostic_counts: [0; 4],
+                git_counts: GitCounts::default(),
+                line_blame: None,
                 filetype: None,
                 line_ending: LineEnding::Lf,
             };
@@ -302,6 +308,8 @@ pub fn render_snapshot_with_panel(
                     todo_comments: Some(&win.todo_comments),
                     diagnostics: Some(&win.diagnostics),
                     diagnostic_counts: win.diagnostic_counts,
+                    git_counts: win.git_counts,
+                    line_blame: win.line_blame.as_ref(),
                     filetype: win.filetype.as_deref(),
                     line_ending: win.line_ending,
                 };

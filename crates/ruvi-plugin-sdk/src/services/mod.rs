@@ -16,7 +16,7 @@ mod lines;
 mod sign_in_port;
 
 #[cfg(all(feature = "services", target_os = "linux"))]
-pub use client::{Files, Sandbox, StartError, WaitError};
+pub use client::{AtWork, Files, Sandbox, StartError, WaitError};
 #[cfg(all(feature = "services", target_os = "linux"))]
 pub use lines::{Line, Lines, MAX_DESCRIPTORS, MAX_LINE_LEN, Wait, send_line};
 pub use sandbox::{Limits, Mount, SandboxAnswer, SandboxRequest, ServiceEvent, ServiceRequest};
