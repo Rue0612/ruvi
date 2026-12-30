@@ -17,6 +17,7 @@ mod git_signs;
 mod inlay_hints;
 mod key_hints;
 mod layout_hold;
+mod list_layout;
 mod marks;
 mod message_area;
 mod open_files;
@@ -521,6 +522,9 @@ pub struct WindowState {
     pub diff_mode: bool,
     /// Quickfix or location-list window classification, if this is a `"qf"` window.
     pub qf_kind: Option<QfWindowKind>,
+    /// Its statusline is at the foot of the screen, under a list's panel,
+    /// so its own rectangle holds only text.
+    pub statusline_below: bool,
     /// Origin window ID to jump back into from a `"qf"` window.
     pub qf_origin_window: Option<WindowId>,
     /// Rows drawn between the buffer's lines (a review's deleted text).
@@ -571,6 +575,7 @@ impl WindowState {
             scrollbind: false,
             diff_mode: false,
             qf_kind: None,
+            statusline_below: false,
             qf_origin_window: None,
             virtual_lines: None,
             diagnostic_lines: Arc::default(),

@@ -324,7 +324,7 @@ Each line shows a `•` beside the code in the color of its worst diagnostic, an
 
 - `]d` / `[d` — Next / previous, with a float
 - `<C-w>d` — All of this line in a float
-- `<leader>q` — All of the buffer in the location list
+- `<leader>q` — All of the buffer in the location list, shown as the "Problems" panel (`:help window-placement`)
 
 The float is a small box at the cursor: a bar in the severity's color and the message, its first line in that color too. It closes when you move or type.
 
