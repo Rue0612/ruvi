@@ -19,8 +19,8 @@ use ruvi_core::project::{
 };
 use ruvi_core::tx::{ChangeSet, Edit, Transaction, TxOrigin};
 use ruvi_core::watcher::{
-    DEFAULT_DEBOUNCE, DEFAULT_SELF_SAVE_SUPPRESS, DebounceQueue, FileChangeDecision, FileWatcher,
-    WatchCategory, WatchEvent, evaluate_external_change, normalize_watch_path,
+    DEFAULT_DEBOUNCE, DebounceQueue, FileChangeDecision, FileWatcher, WatchCategory, WatchEvent,
+    evaluate_external_change, normalize_watch_path,
 };
 
 fn wait_for_watch_events<F>(
@@ -256,46 +256,16 @@ fn watcher_git_and_themes_dirs_filter_strictly_and_missing_dirs_noop() {
 }
 
 #[test]
-fn self_save_suppression_exceeds_debounce_and_filters_own_writes() {
-    const {
-        assert!(DEFAULT_SELF_SAVE_SUPPRESS.as_millis() > DEFAULT_DEBOUNCE.as_millis());
-    }
-    assert_eq!(DEFAULT_SELF_SAVE_SUPPRESS, Duration::from_millis(750));
-
-    let dir = tempdir().unwrap();
-    let file = dir.path().join("notes.md");
-    fs::write(&file, "initial\n").unwrap();
-
-    let mut watcher = FileWatcher::new(Duration::from_millis(50), None).unwrap();
-    watcher.watch_buffer_file(&file).unwrap();
-
-    let now = Instant::now();
-    watcher.suppress_self_save_at(&file, now, DEFAULT_SELF_SAVE_SUPPRESS);
-    assert!(watcher.is_suppressed(&file, now + Duration::from_millis(200)));
-    assert!(watcher.is_suppressed(&file, now + Duration::from_millis(700)));
-    assert!(!watcher.is_suppressed(&file, now + Duration::from_millis(750)));
-
-    // Perform a real write while suppressed and poll after debounce (> 50ms) but < 750ms.
-    fs::write(&file, "self saved\n").unwrap();
-    thread::sleep(Duration::from_millis(180));
-    let events = watcher.poll_events(Instant::now());
-    assert!(
-        events.is_empty(),
-        "suppressed self-save leaked event: {events:?}"
-    );
-}
-
-#[test]
 fn evaluate_external_change_implements_autoread_and_dirty_policy() {
     let p = Path::new("src/lib.rs");
 
     assert_eq!(
         evaluate_external_change(p, false, true, true),
-        FileChangeDecision::IgnoreSelfSave
+        FileChangeDecision::Unchanged
     );
     assert_eq!(
         evaluate_external_change(p, true, true, true),
-        FileChangeDecision::IgnoreSelfSave
+        FileChangeDecision::Unchanged
     );
     assert_eq!(
         evaluate_external_change(p, false, true, false),

@@ -2,7 +2,9 @@
 //! from, and a size that follows the text.
 
 use ruvi_protocols::plugin::{Style, View, ViewField, ViewKind};
-use ruvi_tui::ui::{CellGrid, CellModifiers};
+use ruvi_tui::ui::{CellGrid, CellModifiers, Color, UiTheme};
+
+use crate::plugin::Plugin as _;
 
 use super::{PluginViews, SIZES, TERM, key, list_view, screen, screen_sized, span, text};
 
@@ -141,4 +143,21 @@ fn a_field_is_a_darker_panel() {
     assert_eq!(row, label.0 + 1);
     assert_eq!(grid.get(row, col).unwrap().bg, theme.float_bg);
     assert_eq!(grid.get(row, label.1).unwrap().bg, theme.float_bg);
+}
+
+/// Why: Ruvi draws a plugin's window, so its colors give way as in any list.
+#[test]
+fn the_selected_row_takes_the_text_color_of_the_theme() {
+    let views = opened(list_view(3));
+    let night = Color::Rgb(21, 21, 21);
+    let theme = UiTheme {
+        dialog_selected_bg: Color::Rgb(174, 167, 152),
+        dialog_selected_fg: Some(night),
+        ..UiTheme::default()
+    };
+    let mut grid = CellGrid::new(80, 24);
+    views.render(&mut grid, &theme);
+    let (chosen, other) = (find(&grid, "item 0"), find(&grid, "item 1"));
+    assert_eq!(grid.get(chosen.0, chosen.1).unwrap().fg, night);
+    assert_ne!(grid.get(other.0, other.1).unwrap().fg, night);
 }

@@ -333,6 +333,8 @@ pub struct UiTheme {
     pub dialog_key_fg: Color,
     /// Choice dialog: background of the selected answer (`PmenuSel`).
     pub dialog_selected_bg: Color,
+    /// Text of the selected row of a list, which then is a full block of color.
+    pub dialog_selected_fg: Option<Color>,
     /// Hit-enter and more prompts under a long message (`MoreMsg`).
     pub more_msg_fg: Color,
     /// Statusline mode color in Insert mode.
@@ -445,7 +447,8 @@ impl UiTheme {
             progress_done_fg: Color::Rgb(250, 179, 135), // Peach #FAB387 (Constant)
             dialog_key_fg: Color::Rgb(250, 179, 135), // Peach #FAB387
             dialog_selected_bg: Color::Rgb(69, 71, 90), // Surface1 #45475A (PmenuSel)
-            more_msg_fg: Color::Rgb(166, 227, 161),  // Green #A6E3A1 (MoreMsg)
+            dialog_selected_fg: None,
+            more_msg_fg: Color::Rgb(166, 227, 161), // Green #A6E3A1 (MoreMsg)
             statusline_insert_bg: Color::Rgb(166, 227, 161), // Green #A6E3A1
             statusline_visual_bg: Color::Rgb(203, 166, 247), // Mauve #CBA6F7
             statusline_replace_bg: Color::Rgb(243, 139, 168), // Red #F38BA8

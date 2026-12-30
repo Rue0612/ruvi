@@ -52,7 +52,8 @@ rust = "#fab387"
 - `progress_done_fg` — Finished job in the progress window
 - `dialog_key_fg` — Shortcut letters and keys in a dialog or menu
 - `more_msg_fg` — Which lines of a long question or window are shown
-- `dialog_selected_bg` — Selected answer in a dialog
+- `dialog_selected_bg` — Selected row of a list, menu or dialog
+- `dialog_selected_fg` — Text of that row. With it the row is a full block of color, set apart by a stripe and a gap at its left: all its text is bold and in this color, and only the letters a search found keep their hue, made dark or light enough to read. Pick one with a contrast of 4.5:1 or more. Left out, as in the built-in themes, every text keeps its own color and the row has a thin bar
 - `mark_sign_fg` — Marks in the sign column
 - `git_add_fg`, `git_change_fg`, `git_delete_fg` — Git signs (`:help git-signs`)
 - `debug_breakpoint_fg`, `debug_condition_fg`, `debug_log_fg` — Breakpoints: plain, with a condition, that print (`:help debug`)
@@ -69,13 +70,11 @@ rust = "#fab387"
 - `diagnostic_hint_bg` — Not used; kept so that older themes still load
 - `inlay_hint_fg`, `inlay_hint_bg` — Types and parameter names inside lines (`:help lsp`)
 - `tabline_fill_bg` — Tabline between and after the tabs
-- `tabline_count_fg` — Window count in a tab
 - `tabline_hidden_fg` — Counts of the tabs that don't fit (`‹3`, `5›`)
-- `tabline_indicator_fg` — `┃` mark of the current tab
-- `tabline_inactive_indicator_fg` — `┃` mark of the other tabs
 - `tabline_hover_bg` — Background of the tab under the mouse, unless it's the current one
+- `tabline_hover_fg` — Its text. Left out, it is `tabline_active_fg`
 - `tabline_close_fg` — Close icon of a tab
-- `tabline_preview_fg` — `┋` mark of the current tab when it is the preview tab. Unset, it is `tabline_active_fg` faded toward `tabline_active_bg`, still readable
+- `tabline_preview_fg` — The word `preview` on the current tab (`:help preview-tab`). Unset, it is `tabline_active_fg` faded toward `tabline_active_bg`, still readable
 - `statusline_insert_bg` — Mode background in Insert mode
 - `statusline_visual_bg` — Mode background in Visual modes
 - `statusline_replace_bg` — Mode background in Replace mode
@@ -153,4 +152,6 @@ A group keeps its style, such as italic comments. `"none"` uses the normal text 
 
 `default`, `rust`, `config`, `markdown`, `json`, `lock`,
 `shell`, `python`, `lua`, `javascript`, `typescript`, `html`, `css`, `c`, `go`,
-`nix`, `git`, `image`, `text`, `license`.
+`nix`, `git`, `image`, `text`, `license`, `folder`.
+
+`folder` colors the folder icons of the file tree. A theme that leaves it out gives them `statusline_mode_bg`.
