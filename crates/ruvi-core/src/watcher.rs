@@ -14,9 +14,6 @@ use thiserror::Error;
 /// Default debounce window for coalescing filesystem notifications (`250 ms`).
 pub const DEFAULT_DEBOUNCE: Duration = Duration::from_millis(250);
 
-/// Default self-save suppression window (`750 ms`, strictly greater than [`DEFAULT_DEBOUNCE`]).
-pub const DEFAULT_SELF_SAVE_SUPPRESS: Duration = Duration::from_millis(750);
-
 /// Errors returned by [`FileWatcher`] operations.
 #[derive(Debug, Error)]
 pub enum WatcherError {
@@ -70,7 +67,7 @@ pub use path::normalize_watch_path;
 pub use policy::{FileChangeDecision, evaluate_external_change};
 
 /// Ignore-safe, non-recursive filesystem watcher with reference-counted directory
-/// watches, deterministic debouncing, and self-save suppression.
+/// watches and deterministic debouncing.
 pub struct FileWatcher {
     dirs: DirWatches,
     raw_rx: Receiver<notify::Result<notify::Event>>,
@@ -79,7 +76,6 @@ pub struct FileWatcher {
     watched_git_dirs: BTreeSet<PathBuf>,
     watched_themes_dirs: BTreeSet<PathBuf>,
     watched_config_files: BTreeSet<PathBuf>,
-    suppressed_saves: BTreeMap<PathBuf, Instant>,
 }
 
 impl std::fmt::Debug for FileWatcher {
@@ -119,7 +115,6 @@ impl FileWatcher {
             watched_git_dirs: BTreeSet::new(),
             watched_themes_dirs: BTreeSet::new(),
             watched_config_files: BTreeSet::new(),
-            suppressed_saves: BTreeMap::new(),
         })
     }
 
@@ -205,30 +200,6 @@ impl FileWatcher {
         Ok(())
     }
 
-    /// Suppresses external change events for `path` for `duration` (used after Ruvi's own saves).
-    pub fn suppress_self_save(&mut self, path: &Path, duration: Duration) {
-        self.suppress_self_save_at(path, Instant::now(), duration);
-    }
-
-    /// Suppresses external change events for `path` starting from an explicit `now` timestamp.
-    pub fn suppress_self_save_at(&mut self, path: &Path, now: Instant, duration: Duration) {
-        let norm = normalize_watch_path(path);
-        self.suppressed_saves.insert(norm, now + duration);
-    }
-
-    /// Returns `true` if `path` is currently within an active self-save suppression window at `now`.
-    #[must_use]
-    pub fn is_suppressed(&self, path: &Path, now: Instant) -> bool {
-        let norm = normalize_watch_path(path);
-        self.is_suppressed_norm(&norm, now)
-    }
-
-    fn is_suppressed_norm(&self, norm_path: &Path, now: Instant) -> bool {
-        self.suppressed_saves
-            .get(norm_path)
-            .is_some_and(|&until| now < until)
-    }
-
     /// Returns the number of OS directory watches currently active (useful for diagnostics/tests).
     #[must_use]
     pub fn active_dir_watch_count(&self) -> usize {
@@ -242,10 +213,9 @@ impl FileWatcher {
     }
 
     /// Drains pending raw `notify` events, coalesces them through the debounce queue,
-    /// and returns all ready [`WatchEvent`]s at `now` (filtering out suppressed self-saves).
+    /// and returns all ready [`WatchEvent`]s at `now`. Ruvi's own saves are among them:
+    /// [`evaluate_external_change`] tells them apart.
     pub fn poll_events(&mut self, now: Instant) -> Vec<WatchEvent> {
-        self.suppressed_saves.retain(|_, &mut until| now < until);
-
         while let Ok(res) = self.raw_rx.try_recv() {
             let Ok(event) = res else {
                 continue;
@@ -253,14 +223,7 @@ impl FileWatcher {
             self.ingest_raw_event(&event, now);
         }
 
-        self.debounce
-            .drain_ready(now)
-            .into_iter()
-            .filter(|ev| match ev {
-                WatchEvent::BufferFileChanged(path) => !self.is_suppressed_norm(path, now),
-                _ => true,
-            })
-            .collect()
+        self.debounce.drain_ready(now)
     }
 
     /// The name `path` of an event has here. A watched file keeps its own,
@@ -369,9 +332,6 @@ impl FileWatcher {
                 .push(WatchCategory::ConfigFile, norm.clone(), removed, now);
         }
         if self.watched_files.contains_key(&norm) {
-            if !removed && self.is_suppressed_norm(&norm, now) {
-                return;
-            }
             self.debounce
                 .push(WatchCategory::BufferFile, norm, removed, now);
             return;
