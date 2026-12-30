@@ -10,9 +10,10 @@ use std::fs::{self, OpenOptions};
 use std::io::{self, ErrorKind, Write};
 use std::path::Path;
 
+use ruvi_core::persistence::ensure_secure_dir;
 use ruvi_core::sandbox::Unsandboxed;
 
-use super::{RuviConfig, ensure_secure_dir};
+use super::RuviConfig;
 
 /// The text of the shipped `config.toml` on Linux (where the plugin sandbox
 /// is available).

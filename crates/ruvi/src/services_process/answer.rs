@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 
 use ruvi_core::packages::PackageError;
 use ruvi_core::packages::manager::Manager;
+use ruvi_core::persistence::{ensure_secure_dir, write_secure_atomic};
 use ruvi_core::plugin_env::plugin_env;
 use ruvi_core::sandbox::{
     BUBBLEWRAP_PROGRAM, SandboxLauncher, ServiceBubblewrap, ServiceGrants, Trampoline,
@@ -27,7 +28,7 @@ use super::request::{Reply, Request, StartParams, send};
 use super::server::note;
 use super::table::{Claim, Slot, Table};
 use super::work::{self, Failed, Job, WorkLimits};
-use crate::config::{XdgPaths, ensure_secure_dir, write_secure_file};
+use crate::config::XdgPaths;
 use crate::service::{Found, Services, explain, with_disk};
 
 /// How long after a service had to be gone Ruvi still waits for it.
@@ -256,7 +257,7 @@ impl Start {
             self.paths
                 .state_dir
                 .join(format!("{}-{}-service.log", slot.plugin(), folders.key()));
-        let written = write_secure_file(&log, b"")
+        let written = write_secure_atomic(&log, b"")
             .and_then(|()| File::options().append(true).open(&log))
             .map_err(|err| format!("cannot write {}: {err}", log.display()))?;
         let job = Job {

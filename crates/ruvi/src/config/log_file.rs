@@ -11,9 +11,10 @@ use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use log::{LevelFilter, Log, Metadata, Record};
+use ruvi_core::persistence::ensure_secure_dir;
 use ruvi_core::visible_text::is_invisible;
 
-use super::{ConfigError, XdgPaths, ensure_secure_dir};
+use super::{ConfigError, XdgPaths};
 
 /// Picks what is written, as `RUVI_LOG=warn,ruvi::lsp=debug`.
 const LEVEL_VARIABLE: &str = "RUVI_LOG";
