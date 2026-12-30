@@ -1,7 +1,6 @@
 //! Drawing one frame: syncs the viewports and syntax, snapshots the editor
 //! and hands the grid to the frontend.
 
-use ruvi_core::editor::diagnostics::FloatMode;
 use ruvi_tui::ui::dialog_window;
 
 use crate::features::packages::Packages;
@@ -48,13 +47,13 @@ fn draw_frame<F: Frontend>(
     }
     editor.sync_syntax(SYNTAX_FRAME_BUDGET);
     editor.sync_diagnostic_lines();
-    editor.prune_cursor_float(match modal.mode().label() {
-        "NORMAL" => Some(FloatMode::Normal),
-        "INSERT" => Some(FloatMode::Insert),
-        _ => None,
-    });
-    if modal.mode().label() != "INSERT" {
+    let mode = modal.mode();
+    editor.prune_cursor_float(mode == Mode::Normal);
+    if mode != Mode::Insert {
         editor.set_completion_menu(None);
+    }
+    if !matches!(mode, Mode::Insert | Mode::Select) {
+        editor.set_signature(None);
     }
     editor.set_visual_selection(modal.visual_selection_snapshot(editor));
     let chat_label = overlay

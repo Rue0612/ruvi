@@ -26,6 +26,7 @@ pub(crate) fn lsp_tick(
         redraw |= lsp.sync(editor, typing);
         redraw |= lsp.update_snippets(editor, modal);
         redraw |= lsp.completion_tick(editor, &config.completion, typing);
+        redraw |= lsp.signature_tick(editor, modal, config.completion.signature);
         for event in lsp.drain_progress() {
             if config.lsp_progress.enabled {
                 services.progress.apply(event, now);

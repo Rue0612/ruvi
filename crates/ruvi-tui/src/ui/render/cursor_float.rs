@@ -17,17 +17,57 @@ use crate::ui::sanitize::sanitize_text;
 /// Widest text of a float, in columns.
 const MAX_WIDTH: usize = 80;
 
+/// Where a float is from the cursor.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Side {
+    Above,
+    Below,
+}
+
 /// Draws the float anchored at the cursor: below it when it fits there,
-/// above it otherwise, and shifted left to stay on screen.
+/// above it otherwise, and shifted left to stay on screen. Returns where it
+/// is, when there was room.
 pub(super) fn render_cursor_float(
     float: &CursorFloatSnapshot,
-    (cursor_row, cursor_col): (u16, u16),
+    cursor: (u16, u16),
+    grid: &mut CellGrid,
+    theme: &UiTheme,
+) -> Option<Side> {
+    render_at(float, cursor, None, grid, theme)
+}
+
+/// Draws the signature of a call above the cursor, or below it when the
+/// `other` float is above or there is no room. With no room left it waits.
+pub(super) fn render_signature(
+    signature: &CursorFloatSnapshot,
+    cursor: (u16, u16),
+    other: Option<Side>,
     grid: &mut CellGrid,
     theme: &UiTheme,
 ) {
+    let sides = match other {
+        Some(Side::Above) => [Side::Below].as_slice(),
+        Some(Side::Below) => &[Side::Above],
+        None => &[Side::Above, Side::Below],
+    };
+    for &side in sides {
+        if render_at(signature, cursor, Some(side), grid, theme).is_some() {
+            return;
+        }
+    }
+}
+
+/// Draws `float` on `side`, or where it fits best.
+fn render_at(
+    float: &CursorFloatSnapshot,
+    (cursor_row, cursor_col): (u16, u16),
+    side: Option<Side>,
+    grid: &mut CellGrid,
+    theme: &UiTheme,
+) -> Option<Side> {
     let (cols, rows) = (grid.width(), grid.height());
     if cols <= TEXT_AT + RIGHT_PAD || rows < 5 {
-        return;
+        return None;
     }
     let room = MAX_WIDTH.min(usize::from(cols - TEXT_AT - RIGHT_PAD));
     let lines = shown_lines(float, room, theme);
@@ -53,11 +93,17 @@ pub(super) fn render_cursor_float(
     };
     let (width, wanted) = block.size(text_width, lines.len());
     let width = width.min(cols);
-    let (row, height) = if wanted <= below || below >= above {
-        (cursor_row + 1, wanted.min(below))
+    let side = side.unwrap_or(if wanted <= below || below >= above {
+        Side::Below
     } else {
-        let h = wanted.min(above);
-        (cursor_row - h, h)
+        Side::Above
+    });
+    let (row, height) = match side {
+        Side::Below => (cursor_row + 1, wanted.min(below)),
+        Side::Above => {
+            let h = wanted.min(above);
+            (cursor_row - h, h)
+        }
     };
     let area = Rect {
         row,
@@ -66,13 +112,14 @@ pub(super) fn render_cursor_float(
         height,
     };
     if block.content(area).height == 0 {
-        return;
+        return None;
     }
     let inner = draw_block(grid, area, &block, theme);
     for head in area.row..inner.row {
         put_bar(grid, (head, area.col), theme.float_border_fg, theme);
     }
     put_lines(grid, (area, inner), &lines, float.selected, theme);
+    Some(side)
 }
 
 /// One row of the float as it is written.

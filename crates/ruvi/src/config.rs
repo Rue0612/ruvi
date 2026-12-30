@@ -258,6 +258,8 @@ pub struct CompletionConfig {
     pub min_chars: usize,
     /// List the folder of a file path that is being typed (`true`).
     pub paths: bool,
+    /// Show the signature of a call while its arguments are typed (`true`).
+    pub signature: bool,
 }
 
 impl Default for CompletionConfig {
@@ -267,6 +269,7 @@ impl Default for CompletionConfig {
             max_items: DEFAULT_COMPLETION_ROWS,
             min_chars: DEFAULT_COMPLETION_MIN_CHARS,
             paths: true,
+            signature: true,
         }
     }
 }

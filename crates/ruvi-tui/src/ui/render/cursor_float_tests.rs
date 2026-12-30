@@ -159,3 +159,48 @@ fn marks_stay_on_their_letters_when_a_line_wraps() {
     assert_eq!(underlined, "second_value: usize", "{}", grid_text(&grid));
     assert_eq!(grid.get(2, 2).unwrap().fg, theme.float_fg);
 }
+
+/// The row of `grid` where `text` starts.
+fn row_of(grid: &CellGrid, text: &str) -> Option<u16> {
+    (0..grid.height()).find(|&row| grid.row_text(row).contains(text))
+}
+
+fn draw_signature(cursor: (u16, u16), other: Option<Side>, size: (u16, u16)) -> CellGrid {
+    let mut grid = CellGrid::new(size.0, size.1);
+    let signature = float("", &[(FloatInk::Plain, "fn f(a: u8)")], None);
+    render_signature(&signature, cursor, other, &mut grid, &UiTheme::default());
+    grid
+}
+
+#[test]
+fn a_signature_is_above_the_cursor_or_below_it_on_the_first_row() {
+    let above = draw_signature((5, 2), None, (40, 12));
+    assert_eq!(row_of(&above, "fn f("), Some(4));
+    let first_row = draw_signature((0, 2), None, (40, 12));
+    assert_eq!(row_of(&first_row, "fn f("), Some(1));
+}
+
+#[test]
+fn a_signature_never_covers_the_menu() {
+    let menu = float("", &[(FloatInk::Plain, "alpha")], Some(0));
+    let theme = UiTheme::default();
+    // The menu is below the cursor when there is room, above it otherwise.
+    for (cursor, side) in [((5, 2), Side::Below), ((8, 2), Side::Above)] {
+        let lines = vec![menu.lines[0].clone(); 4];
+        let menu = CursorFloatSnapshot {
+            lines,
+            ..menu.clone()
+        };
+        let mut grid = CellGrid::new(40, 12);
+        assert_eq!(
+            render_cursor_float(&menu, cursor, &mut grid, &theme),
+            Some(side)
+        );
+        let other = draw_signature(cursor, Some(side), (40, 12));
+        let row = row_of(&other, "fn f(").unwrap();
+        assert_eq!(row < cursor.0, side == Side::Below);
+    }
+    // No row is left above the first one, where the menu is below.
+    let grid = draw_signature((0, 2), Some(Side::Below), (40, 12));
+    assert_eq!(row_of(&grid, "fn f("), None);
+}

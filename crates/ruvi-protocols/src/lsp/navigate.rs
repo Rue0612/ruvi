@@ -50,6 +50,9 @@ pub enum NavKind {
     Hover,
     /// `<C-k>` in Insert mode: the signature of the call being typed.
     SignatureHelp,
+    /// The same after typing this character, asked only of the servers that
+    /// want it then.
+    SignatureAfter(char),
     /// `grd`, `gd`.
     Definition,
     /// `grD`.
@@ -68,7 +71,7 @@ impl NavKind {
     pub const fn label(self) -> &'static str {
         match self {
             Self::Hover => "hover information",
-            Self::SignatureHelp => "signature help",
+            Self::SignatureHelp | Self::SignatureAfter(_) => "signature help",
             Self::Definition => "definition",
             Self::Declaration => "declaration",
             Self::TypeDefinition => "type definition",
@@ -80,7 +83,7 @@ impl NavKind {
     const fn method(self) -> &'static str {
         match self {
             Self::Hover => HoverRequest::METHOD.as_str(),
-            Self::SignatureHelp => SignatureHelpRequest::METHOD.as_str(),
+            Self::SignatureHelp | Self::SignatureAfter(_) => SignatureHelpRequest::METHOD.as_str(),
             Self::Definition => DefinitionRequest::METHOD.as_str(),
             Self::Declaration => DeclarationRequest::METHOD.as_str(),
             Self::TypeDefinition => TypeDefinitionRequest::METHOD.as_str(),
@@ -182,6 +185,11 @@ fn supports(client: &LspClient, kind: NavKind) -> bool {
     let static_on = match kind {
         NavKind::Hover => on(caps.hover_provider.as_ref()),
         NavKind::SignatureHelp => caps.signature_help_provider.is_some(),
+        NavKind::SignatureAfter(typed) => {
+            let help = caps.signature_help_provider.as_ref();
+            let triggers = help.and_then(|help| help.trigger_characters.as_ref());
+            return triggers.is_some_and(|all| all.iter().any(|t| t.chars().eq([typed])));
+        }
         NavKind::Definition => on(caps.definition_provider.as_ref()),
         NavKind::Declaration => on(caps.declaration_provider.as_ref()),
         NavKind::TypeDefinition => on(caps.type_definition_provider.as_ref()),
@@ -281,7 +289,7 @@ async fn query(
                 .and_then(|h| hover_markdown(&h))
                 .map_or(NavOutcome::Nothing, NavOutcome::Hover));
         }
-        NavKind::SignatureHelp => {
+        NavKind::SignatureHelp | NavKind::SignatureAfter(_) => {
             let params = SignatureHelpParams {
                 context: None,
                 text_document_position_params: at.clone(),
