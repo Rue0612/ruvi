@@ -11,7 +11,7 @@ use crate::buffer::{Buffer, FileIdentity, LineEnding};
 use crate::disk_stamp::DiskStamp;
 use crate::no_links::Folder;
 use crate::sandbox::{real_path_and_link, through_process};
-use crate::tx::InputEdit;
+use crate::tx::{InputEdit, apply_changeset_unchecked};
 
 mod load;
 mod write;
@@ -430,7 +430,10 @@ fn write_to(
         return Err(IoError::ChangedOnDisk(target_arg));
     }
 
-    let (temp, stamp) = write_temp(buffer, &target)?;
+    let changes = buffer.save_edits();
+    let mut text = buffer.rope().clone();
+    apply_changeset_unchecked(&mut text, &changes);
+    let (temp, stamp) = write_temp(buffer, &text, &target)?;
     // Dropping the error removes the temporary file while the folder is open.
     let file = temp
         .persist(&target)
@@ -438,7 +441,7 @@ fn write_to(
     if own.is_some() && !is_own_file {
         return Ok((target_arg, Vec::new()));
     }
-    let edits = buffer.add_last_break();
+    let edits = buffer.commit_save_edits(changes);
     mark_written(buffer, &file, stamp)?;
     if own.is_none() {
         buffer.set_path(Some(target_arg.clone()));

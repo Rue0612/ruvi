@@ -116,3 +116,54 @@ fn a_copy_gets_the_break_and_the_buffer_stays() {
     assert_eq!(fs::read_to_string(copy).expect("reads"), "a\n");
     assert_eq!(file.text(), "a");
 }
+
+/// [`open`], with `trim_trailing_whitespace` on too.
+fn open_trimming(bytes: &[u8]) -> Opened {
+    let mut opened = open(bytes);
+    opened.buffer().options_mut().trim_trailing_whitespace = true;
+    opened
+}
+
+#[test]
+fn a_save_takes_the_blanks_at_the_end_of_lines() {
+    for (before, after) in [
+        ("a  \n\tb\t \nc", "a\n\tb\nc\n"),
+        ("a b\n", "a b\n"),
+        ("a\r\nb \r\n", "a\r\nb\r\n"),
+        ("a\n  \n\nb\n", "a\n\n\nb\n"),
+        ("a\n  ", "a\n"),
+        ("a  ", "a\n"),
+        // No Unicode space, as in Neovim.
+        ("a\u{a0}\n", "a\u{a0}\n"),
+        ("", ""),
+    ] {
+        let mut file = open_trimming(before.as_bytes());
+        assert_eq!(file.save(), after, "{before:?}");
+        assert_eq!(file.save(), after, "{before:?}");
+    }
+}
+
+#[test]
+fn without_the_option_the_blanks_stay() {
+    let mut file = open(b"a  \n");
+    assert_eq!(file.save(), "a  \n");
+}
+
+#[test]
+fn undo_brings_the_blanks_back_with_the_edit_before_the_save() {
+    let mut file = open_trimming(b"a  \nb\n");
+    file.insert(4, "x");
+    assert_eq!(file.save(), "a\nxb\n");
+    file.editor.undo_active().expect("undoes");
+    assert_eq!(file.text(), "a  \nb\n");
+    // While there is something to redo, a save leaves the text as it is.
+    assert_eq!(file.save(), "a  \nb\n");
+}
+
+#[test]
+fn blanks_a_save_took_without_an_edit_come_back_with_undo() {
+    let mut file = open_trimming(b"a  \n");
+    assert_eq!(file.save(), "a\n");
+    file.editor.undo_active().expect("undoes");
+    assert_eq!(file.text(), "a  \n");
+}

@@ -6,7 +6,9 @@
 //! on (decision 0070).
 
 use std::fs::File;
-use std::io::{self, Read as _};
+use std::io;
+#[cfg(feature = "treesitter")]
+use std::io::Read as _;
 #[cfg(target_os = "linux")]
 use std::path::Component;
 use std::path::{Path, PathBuf};
@@ -58,6 +60,7 @@ pub(crate) fn reopen(_found: Option<File>, real: &Path) -> io::Result<File> {
 ///
 /// # Errors
 /// Why it can't be read, for the user.
+#[cfg(feature = "treesitter")]
 pub(crate) fn read_plain(real: &Path, most: u64) -> Result<Option<Vec<u8>>, String> {
     let found = match find(real) {
         Ok(found) => found,
