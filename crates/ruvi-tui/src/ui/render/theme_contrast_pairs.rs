@@ -52,6 +52,11 @@ pub(super) fn audited_editor_text_pairs(theme: &UiTheme) -> Vec<(&'static str, C
             theme.cursearch_bg,
         ),
         ("yank_fg on yank_bg", theme.yank_fg, theme.yank_bg),
+        (
+            "inlay_hint_fg on inlay_hint_bg",
+            theme.inlay_hint_fg,
+            theme.inlay_hint_bg,
+        ),
     ]
 }
 

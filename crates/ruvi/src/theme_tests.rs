@@ -1,4 +1,5 @@
-use ruvi_tui::ui::PluginRole;
+use ruvi_core::highlight::HighlightGroup;
+use ruvi_tui::ui::{CellModifiers, PluginRole};
 use tempfile::tempdir;
 
 use super::*;

@@ -20,6 +20,7 @@
 //! that library, and only when a file of that language is opened. Removing the directory uninstalls the language;
 //! listing it in `disabled` turns it off without removing it.
 
+use super::highlights::{Highlights, additions_for};
 use super::library;
 use super::manifest::{GrammarManifest, read_manifest, valid_ident, validate_manifest};
 use super::queries::Indents;
@@ -69,7 +70,7 @@ pub enum GrammarError {
 pub struct LanguageConfig {
     name: String,
     language: Language,
-    highlights: Query,
+    pub(super) highlights: Highlights,
     pub(super) folds: Option<Query>,
     pub(super) indents: Indents,
 }
@@ -80,10 +81,11 @@ impl LanguageConfig {
     /// # Errors
     /// Returns [`GrammarError::Query`] when the query does not compile.
     pub fn new(name: &str, language: Language, highlights: &str) -> Result<Self, GrammarError> {
-        let highlights = Query::new(&language, highlights).map_err(|err| GrammarError::Query {
-            name: name.to_owned(),
-            message: err.to_string(),
-        })?;
+        let highlights =
+            Highlights::new(&language, highlights).map_err(|err| GrammarError::Query {
+                name: name.to_owned(),
+                message: err.to_string(),
+            })?;
         Ok(Self {
             name: name.to_owned(),
             language,
@@ -108,7 +110,7 @@ impl LanguageConfig {
     /// The compiled `highlights.scm` query.
     #[must_use]
     pub const fn highlights(&self) -> &Query {
-        &self.highlights
+        self.highlights.query()
     }
 }
 
@@ -364,26 +366,48 @@ fn load_package(package: &Package) -> Result<LanguageConfig, GrammarError> {
         .clone()
         .unwrap_or_else(|| name.replace('-', "_"));
     let language = library::open_parser(&package.dir, &symbol, name).map_err(load_err)?;
-    // Own patterns first so they take precedence over inherited ones.
-    let read_highlights =
-        |dir: &Path| std::fs::read_to_string(dir.join("queries").join("highlights.scm"));
-    let mut highlights = read_highlights(&package.dir).unwrap_or_default();
-    for parent in &package.manifest.inherits {
-        let parent_dir = package.dir.parent().unwrap_or(&package.dir).join(parent);
-        match read_highlights(&parent_dir) {
-            Ok(text) => {
-                highlights.push('\n');
-                highlights.push_str(&text);
-            }
-            Err(_) => {
-                log::warn!("grammar `{name}` inherits `{parent}`, which is not installed");
-            }
-        }
-    }
+    let highlights = highlights_source(package);
     let read_query = |file: &str| {
         std::fs::read_to_string(package.dir.join("queries").join(file)).unwrap_or_default()
     };
-    Ok(LanguageConfig::new(name, language, &highlights)?
+    Ok(with_additions(package, &language, &highlights)
+        .map_or_else(|| LanguageConfig::new(name, language, &highlights), Ok)?
         .with_folds(&read_query("folds.scm"))
         .with_indents(&read_query("indents.scm")))
+}
+
+/// The highlights of a package. The last pattern of a node wins, so what the
+/// package inherits comes first and its own patterns after it.
+fn highlights_source(package: &Package) -> String {
+    let read = |dir: &Path| std::fs::read_to_string(dir.join("queries").join("highlights.scm"));
+    let mut source = String::new();
+    for parent in &package.manifest.inherits {
+        if let Ok(text) = read(&package.dir.with_file_name(parent)) {
+            source.push_str(&text);
+            source.push('\n');
+        } else {
+            let name = &package.manifest.name;
+            log::warn!("grammar `{name}` inherits `{parent}`, which is not installed");
+        }
+    }
+    source.push_str(&read(&package.dir).unwrap_or_default());
+    source
+}
+
+/// The package with Ruvi's own patterns after its `highlights`. `None` when
+/// Ruvi has none for its repository, or they don't fit this version of it.
+fn with_additions(
+    package: &Package,
+    language: &Language,
+    highlights: &str,
+) -> Option<LanguageConfig> {
+    let GrammarManifest { name, url, .. } = &package.manifest;
+    let additions = additions_for(url.as_deref()?)?;
+    LanguageConfig::new(
+        name,
+        language.clone(),
+        &format!("{highlights}\n{additions}"),
+    )
+    .map_err(|err| log::warn!("coloring `{name}` without Ruvi's own patterns: {err}"))
+    .ok()
 }

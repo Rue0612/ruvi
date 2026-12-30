@@ -68,13 +68,17 @@ impl SyntaxPalette {
     /// A palette that leaves all text in the default color.
     pub const EMPTY: Self = Self([None; HighlightGroup::ALL.len()]);
 
-    /// Style for `group`, if the theme defines one.
+    /// Style for `group`, or for the group it follows when it has none.
     #[must_use]
     pub const fn get(&self, group: HighlightGroup) -> Option<SyntaxStyle> {
-        self.0[group as usize]
+        match (self.0[group as usize], group.fallback()) {
+            (None, Some(followed)) => self.0[followed as usize],
+            (style, _) => style,
+        }
     }
 
-    /// Sets (or clears) the style for `group`.
+    /// Sets (or clears) the style for `group`. Without one, a group that
+    /// follows another has that one's; any other has the default text color.
     pub const fn set(&mut self, group: HighlightGroup, style: Option<SyntaxStyle>) {
         self.0[group as usize] = style;
     }
@@ -397,7 +401,7 @@ impl UiTheme {
             diagnostic_info_bg: Color::Rgb(40, 48, 64),
             diagnostic_hint_bg: Color::Rgb(41, 49, 62),
             diagnostic_blocks: DiagnosticBlocks::UNSET,
-            inlay_hint_fg: Color::Rgb(127, 132, 156),
+            inlay_hint_fg: Color::Rgb(166, 173, 200), // Subtext0 #A6ADC8
             inlay_hint_bg: Color::Rgb(42, 43, 60),
             statusline_fg: Color::Rgb(205, 214, 244), // Text #CDD6F4
             statusline_bg: Color::Rgb(24, 24, 37),    // Mantle #181825

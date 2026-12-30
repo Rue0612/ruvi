@@ -407,3 +407,18 @@ fn substitute_preview_meets_wcag_aa_contrast() {
         assert_min_contrast("substitute preview", &pairs, WCAG_AA_TEXT);
     }
 }
+
+#[test]
+fn inlay_hints_meet_wcag_aa_contrast() {
+    for (name, t) in [
+        ("catppuccin-mocha", UiTheme::catppuccin_mocha_transparent()),
+        ("high-contrast", opaque_high_contrast()),
+    ] {
+        let pairs = [(
+            "inlay_hint_fg on inlay_hint_bg",
+            t.inlay_hint_fg,
+            t.inlay_hint_bg,
+        )];
+        assert_min_contrast(name, &pairs, WCAG_AA_TEXT);
+    }
+}

@@ -25,6 +25,7 @@ mod word_draw;
 
 use self::bars::{render_dividers, render_statusline, render_tabline};
 use self::cmdline::{cmdline_top_row, render_cmdline};
+pub use self::cursor_float::{CursorFloatLayout, cursor_float_layout};
 use self::cursor_float::{render_cursor_float, render_signature};
 use self::debug_draw::render_debug;
 pub use self::debug_draw::{debug_line_width, draw_debug_line};
