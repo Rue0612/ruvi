@@ -6,8 +6,8 @@ use ruvi_core::overlays::{DialogChoice, DialogKind, DialogSnapshot, DialogWindow
 
 use crate::ui::block::{
     CARE_MARK, KeyHint, RIGHT_PAD, TEXT_AT, fill_block, head_width, keys_width, put_head, put_keys,
-    select_block_row,
 };
+use crate::ui::block_row::{BlockRow, select_block_row};
 use crate::ui::grid::{CellGrid, CellModifiers, CursorShape};
 use crate::ui::overlays::{put_spans, render_compact_fallback, width};
 use crate::ui::render::UiTheme;
@@ -455,11 +455,11 @@ fn draw_choice(
         let muted = theme.block_muted_fg();
         (muted, muted)
     };
-    let (bg, state) = if answerable && index == dialog.selected {
-        let bg = select_block_row(grid, row, layout.area, theme);
-        (bg, CellModifiers::BOLD | CellModifiers::MARKED)
+    let (look, state) = if answerable && index == dialog.selected {
+        let look = select_block_row(grid, row, layout.area, theme);
+        (look, CellModifiers::BOLD | CellModifiers::MARKED)
     } else {
-        (theme.block_bg(), CellModifiers::NONE)
+        (BlockRow::plain(theme.block_bg()), CellModifiers::NONE)
     };
     let key = choice.shortcut.map(String::from).unwrap_or_default();
     let gap = layout.key_cols.saturating_sub(width(&key));
@@ -468,7 +468,7 @@ fn draw_choice(
         (" ".repeat(gap), label_fg, state),
         (choice.label.clone(), label_fg, state),
     ];
-    put_spans(grid, row, layout.text_col(), &spans, layout.text_width, bg);
+    look.put(grid, (row, layout.text_col()), &spans, layout.text_width);
 }
 
 #[cfg(test)]

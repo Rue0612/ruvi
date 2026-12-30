@@ -133,7 +133,11 @@ impl UiTheme {
 /// Fills `area` as an empty block whose bar is `bar`.
 pub(super) fn fill_block(grid: &mut CellGrid, area: Rect, bar: Color, theme: &UiTheme) {
     for row in area.row..area.row.saturating_add(area.height) {
-        fill_block_row(grid, row, area, bar, theme.block_bg(), theme);
+        let bg = theme.block_bg();
+        for col in area.col..area.col.saturating_add(area.width) {
+            grid.set_cell_with_char(row, col, ' ', theme.float_fg, bg, None, CellModifiers::NONE);
+        }
+        grid.set_cell(row, area.col, BAR, bar, bg, None, CellModifiers::NONE);
     }
 }
 
@@ -144,34 +148,6 @@ pub fn tint_bar(grid: &mut CellGrid, area: Rect, bar: Color, theme: &UiTheme) {
         let bg = theme.block_bg();
         grid.set_cell(row, area.col, BAR, bar, bg, None, CellModifiers::NONE);
     }
-}
-
-/// Fills `row` of the block in `area` as the selected one: another
-/// background, and the bar in the color of the keys. Without colors the row
-/// is in reverse video. Answers the background for the row's text.
-pub fn select_block_row(grid: &mut CellGrid, row: u16, area: Rect, theme: &UiTheme) -> Color {
-    let bar = theme.float_border_fg;
-    fill_block_row(grid, row, area, bar, theme.dialog_selected_bg, theme);
-    theme.dialog_selected_bg
-}
-
-fn fill_block_row(
-    grid: &mut CellGrid,
-    row: u16,
-    area: Rect,
-    bar: Color,
-    bg: Color,
-    theme: &UiTheme,
-) {
-    let modifiers = if bg == theme.dialog_selected_bg {
-        CellModifiers::MARKED
-    } else {
-        CellModifiers::NONE
-    };
-    for col in area.col..area.col.saturating_add(area.width) {
-        grid.set_cell_with_char(row, col, ' ', theme.float_fg, bg, None, modifiers);
-    }
-    grid.set_cell(row, area.col, BAR, bar, bg, None, modifiers);
 }
 
 /// Columns of [`put_head`] with nothing cut off.

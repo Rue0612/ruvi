@@ -5,7 +5,7 @@ use ruvi_core::layout::Rect;
 use ruvi_core::list_scroll::list_scroll;
 use ruvi_core::packages::manager::Kind;
 use ruvi_core::packages::status::{Entry, State};
-use ruvi_tui::ui::{CellGrid, CellModifiers, Color, UiTheme, select_block_row};
+use ruvi_tui::ui::{BlockRow, CellGrid, CellModifiers, UiTheme, select_block_row};
 
 use super::super::file_tree::display_width;
 use super::layout::wrap;
@@ -186,7 +186,7 @@ impl Packages {
                         ..area
                     };
                     if let Some(entry) = frame.rows.get(*i) {
-                        let bg = if selected {
+                        let look = if selected {
                             // The bar and the fill stop where the list does,
                             // so the details keep their own color.
                             let window = frame.layout.window;
@@ -196,9 +196,9 @@ impl Packages {
                             };
                             select_block_row(grid, row, part, theme)
                         } else {
-                            theme.block_bg()
+                            BlockRow::plain(theme.block_bg())
                         };
-                        render_row(grid, area, entry, names, (selected, bg), shared, theme);
+                        render_row(grid, area, entry, names, look, shared, theme);
                     }
                 }
             }
@@ -212,23 +212,25 @@ fn render_row(
     area: Rect,
     row: &Row,
     names: usize,
-    (selected, bg): (bool, Color),
+    look: BlockRow,
     shared: &Shared,
     theme: &UiTheme,
 ) {
     let (y, col, end) = (area.row, area.col + 1, area.col + area.width);
-    let mods = if selected {
+    let bg = look.bg;
+    let mods = if look.is_selected() {
         CellModifiers::BOLD | CellModifiers::MARKED
     } else {
         CellModifiers::NONE
     };
-    let plain = (theme.float_fg, bg, CellModifiers::NONE);
-    let muted = (theme.block_muted_fg(), bg, CellModifiers::NONE);
+    let ink = |fg| (look.fg(fg), bg, look.weight(CellModifiers::NONE));
+    let (plain, muted) = (ink(theme.float_fg), ink(theme.block_muted_fg()));
+    let name_ink = (look.fg(theme.float_fg), bg, mods);
     let failed = |e: &Entry| shared.failures.contains_key(&key(e));
     let offset = |n: usize| col.saturating_add(u16::try_from(n).unwrap_or(u16::MAX));
     match row {
         Row::Language(l) => {
-            put(grid, y, col, end, &row.title(), (theme.float_fg, bg, mods));
+            put(grid, y, col, end, &row.title(), name_ink);
             // The worst state of the grammars speaks for the syntax column.
             let grammar = l
                 .grammars
@@ -237,27 +239,13 @@ fn render_row(
                 .or(l.grammars.first());
             if let Some(e) = grammar {
                 let (glyph, color) = mark(e, failed(e), theme);
-                put(
-                    grid,
-                    y,
-                    offset(names),
-                    end,
-                    glyph,
-                    (color, bg, CellModifiers::NONE),
-                );
+                put(grid, y, offset(names), end, glyph, ink(color));
             }
             let server = offset(names + SYNTAX_WIDTH);
             let (name, note) = server_name(l);
             if let Some(e) = l.servers.iter().find(|e| name.starts_with(&e.name)) {
                 let (glyph, color) = mark(e, failed(e), theme);
-                put(
-                    grid,
-                    y,
-                    server,
-                    end,
-                    glyph,
-                    (color, bg, CellModifiers::NONE),
-                );
+                put(grid, y, server, end, glyph, ink(color));
             }
             let missing = l.servers.iter().all(|e| e.state == State::Available);
             let style = if note || missing { muted } else { plain };
@@ -265,8 +253,8 @@ fn render_row(
         }
         Row::Plugin(e) => {
             let (glyph, color) = mark(e, failed(e), theme);
-            put(grid, y, col, end, glyph, (color, bg, CellModifiers::NONE));
-            put(grid, y, col + 2, end, &e.name, (theme.float_fg, bg, mods));
+            put(grid, y, col, end, glyph, ink(color));
+            put(grid, y, col + 2, end, &e.name, name_ink);
             let version = version_text(e);
             let width = u16::try_from(display_width(&version) + 1).unwrap_or(u16::MAX);
             let after = col + 2 + u16::try_from(display_width(&e.name) + 2).unwrap_or(0);
