@@ -35,9 +35,10 @@ impl Picker {
     }
 
     /// Goes back to the text and the row of `last`, in the search that just
-    /// opened.
+    /// opened, or once it opens: a language server may have to answer first.
     pub(crate) fn restore(&mut self, last: &LastSearch) {
         if !self.is_open() {
+            self.coming_back = Some(last.clone());
             return;
         }
         self.query.clone_from(&last.query);
@@ -45,6 +46,11 @@ impl Picker {
         self.choosing.searching = self.chooses() && !self.query.is_empty();
         self.restoring = Some(last.selected);
         self.select_first();
+    }
+
+    /// Forgets the search that waits for its answer.
+    pub(crate) fn start_afresh(&mut self) {
+        self.coming_back = None;
     }
 
     /// Selects the first row of new matches, or the one to go back to.

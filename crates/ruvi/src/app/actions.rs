@@ -180,7 +180,7 @@ pub(crate) fn execute_single_action(
                     if cmd_id.as_str() == lsp::hints::TOGGLE_COMMAND =>
                 {
                     let message = if services.lsp.is_none() {
-                        "Language servers are turned off (lsp = false)"
+                        lsp::nav::TURNED_OFF
                     } else if editor.toggle_inlay_hints() {
                         "Inlay hints on"
                     } else {
@@ -196,7 +196,7 @@ pub(crate) fn execute_single_action(
                 {
                     let message = match services.lsp.as_mut() {
                         Some(lsp) => lsp.format(editor),
-                        None => Some("Language servers are turned off (lsp = false)".to_owned()),
+                        None => Some(lsp::nav::TURNED_OFF.to_owned()),
                     };
                     if let Some(message) = message {
                         modal.set_status_message(Some(message));
@@ -208,9 +208,7 @@ pub(crate) fn execute_single_action(
                     if let Some(kind) = lsp::nav::kind_of_command(cmd_id.as_str()) {
                         let message = match services.lsp.as_mut() {
                             Some(lsp) => lsp.request(editor, kind),
-                            None => {
-                                Some("Language servers are turned off (lsp = false)".to_owned())
-                            }
+                            None => Some(lsp::nav::TURNED_OFF.to_owned()),
                         };
                         if let Some(message) = message {
                             modal.set_status_message(Some(message));
