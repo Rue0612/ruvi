@@ -9,7 +9,7 @@ use ropey::Rope;
 use super::highlights::additions_for;
 use super::{GrammarRegistry, LanguageConfig, Syntax, install_package, read_manifest};
 use crate::highlight::HighlightGroup;
-use crate::packages::{Catalog, install_grammar};
+use crate::packages::{Catalog, install_grammar_pinned};
 
 const BUDGET: Duration = Duration::from_secs(10);
 
@@ -307,7 +307,7 @@ fn catalog_grammars_color_real_code() {
     let packages = tempfile::tempdir().unwrap();
     for (name, ..) in CODE {
         if !packages.path().join(name).exists() {
-            install_grammar(&catalog, packages.path(), name)
+            install_grammar_pinned(&catalog, packages.path(), name, None)
                 .unwrap_or_else(|e| panic!("{name}: {e}"));
         }
     }

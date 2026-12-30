@@ -9,6 +9,7 @@ fn float(title: &str, lines: &[(FloatInk, &str)], selected: Option<usize>) -> Cu
         title: title.into(),
         lines: lines.iter().map(|&(i, l)| (i, l.to_owned())).collect(),
         selected,
+        scroll_offset: 0,
         spans: Vec::new(),
     }
 }
@@ -105,6 +106,8 @@ fn a_float_too_tall_says_how_much_it_shows_and_stays_above_the_status() {
         "{}",
         grid_text(&grid)
     );
+    // Narrow float falls back to range without key hint.
+    assert!(!grid.row_text(7).contains("C-d/C-u"));
     assert_eq!(grid.row_text(8).trim(), "");
     let grid = draw(&float("", &lines, Some(9)), (1, 0), (40, 10));
     assert!(
@@ -133,6 +136,107 @@ fn without_colors_the_severity_is_written() {
     let mut grid = CellGrid::new(30, 8);
     render_cursor_float(&float("", &[(ink, "tip")], None), (1, 0), &mut grid, &theme);
     assert!(grid.row_text(2).contains("H: tip"), "{}", grid_text(&grid));
+}
+
+#[test]
+fn non_selectable_float_scrolls_and_updates_bottom_indicator() {
+    let mut snap = CursorFloatSnapshot {
+        title: "Hunk 1 of 1".into(),
+        lines: (0..12)
+            .map(|i| {
+                let ink = if i < 6 {
+                    FloatInk::Removed
+                } else {
+                    FloatInk::Added
+                };
+                let prefix = if i < 6 { '-' } else { '+' };
+                (ink, format!("{prefix}change line number {i:02}"))
+            })
+            .collect(),
+        selected: None,
+        scroll_offset: 0,
+        spans: Vec::new(),
+    };
+
+    // At cursor row 1 on a 40x10 terminal: below = 6 rows (1 title + 4 content + 1 indicator).
+    let layout = cursor_float_layout(&snap, (1, 2), (40, 10)).unwrap();
+    assert!(layout.overflows());
+    assert_eq!(layout.max_lines, 4);
+    assert_eq!(layout.total_lines, 12);
+    assert_eq!(layout.max_scroll_offset(), 8);
+    assert!(layout.contains(layout.col, layout.top));
+    assert!(!layout.contains(layout.col.saturating_sub(1), layout.top));
+
+    let grid = draw(&snap, (1, 2), (40, 10));
+    let top_view = grid_text(&grid);
+    assert!(top_view.contains("-change line number 00"), "{top_view}");
+    assert!(!top_view.contains("+change line number 06"), "{top_view}");
+    assert!(
+        grid.row_text(7).contains("1\u{2013}4 of 12 · C-d/C-u"),
+        "{}",
+        grid.row_text(7)
+    );
+
+    // Scroll down to reveal added lines.
+    snap.scroll_offset = 6;
+    let grid = draw(&snap, (1, 2), (40, 10));
+    let mid_view = grid_text(&grid);
+    assert!(mid_view.contains("+change line number 06"), "{mid_view}");
+    assert!(mid_view.contains("+change line number 09"), "{mid_view}");
+    assert!(
+        grid.row_text(7).contains("7\u{2013}10 of 12 · C-d/C-u"),
+        "{}",
+        grid.row_text(7)
+    );
+
+    // Out-of-bounds scroll_offset clamps to max_scroll_offset without blank rows.
+    snap.scroll_offset = 99;
+    let grid = draw(&snap, (1, 2), (40, 10));
+    let bottom_view = grid_text(&grid);
+    assert!(
+        bottom_view.contains("+change line number 08"),
+        "{bottom_view}"
+    );
+    assert!(
+        bottom_view.contains("+change line number 11"),
+        "{bottom_view}"
+    );
+    assert!(
+        grid.row_text(7).contains("9\u{2013}12 of 12 · C-d/C-u"),
+        "{}",
+        grid.row_text(7)
+    );
+}
+
+#[test]
+fn resizing_wider_rewraps_and_clamps_scroll_offset_without_blank_rows() {
+    let snap = CursorFloatSnapshot {
+        title: "Hover".into(),
+        lines: vec![
+            (FloatInk::Plain, "a".repeat(60)),
+            (FloatInk::Plain, "b".repeat(60)),
+            (FloatInk::Plain, "c".repeat(60)),
+        ],
+        selected: None,
+        scroll_offset: 10,
+        spans: Vec::new(),
+    };
+
+    // Narrow 24x10 terminal (room = 20) wraps each 60-char line into 3 segments (9 total).
+    let narrow_layout = cursor_float_layout(&snap, (1, 0), (24, 10)).unwrap();
+    assert_eq!(narrow_layout.total_lines, 9);
+    assert!(narrow_layout.overflows());
+
+    // Widening to 80x24 rewraps back to 3 lines: fits completely, no blank rows.
+    let wide_layout = cursor_float_layout(&snap, (1, 0), (80, 24)).unwrap();
+    assert_eq!(wide_layout.total_lines, 3);
+    assert!(!wide_layout.overflows());
+    assert_eq!(wide_layout.max_scroll_offset(), 0);
+
+    let wide_grid = draw(&snap, (1, 0), (80, 24));
+    assert!(wide_grid.row_text(3).contains("aaa"));
+    assert!(wide_grid.row_text(4).contains("bbb"));
+    assert!(wide_grid.row_text(5).contains("ccc"));
 }
 
 #[test]
