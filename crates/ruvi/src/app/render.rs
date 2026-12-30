@@ -40,6 +40,9 @@ fn draw_frame<F: Frontend>(
     if term_cols != grid.width() || term_rows != grid.height() {
         grid.resize(term_cols, term_rows);
     }
+    if let Some(services) = overlay {
+        crate::app::side_panel::place(editor, services, (term_cols, term_rows));
+    }
     if viewports_need_sync(editor, term_cols, term_rows) {
         sync_viewport(editor, term_cols, term_rows);
     }
@@ -59,10 +62,11 @@ fn draw_frame<F: Frontend>(
         .and_then(|ext| ext.plugin_ui().chat_mode_label(editor))
         .filter(|_| modal.mode() == Mode::Normal);
     let mut snapshot = editor.render_snapshot(
-        chat_label.unwrap_or_else(|| modal.mode().label()),
+        chat_label.unwrap_or_else(|| modal.mode_label()),
         modal.cmdline_snapshot(),
         modal.status_message(),
     );
+    snapshot.status_msg_error = modal.message_is_error();
     snapshot.macro_recording = modal.recording_register();
     snapshot.pending_cmd = modal.pending_command();
     snapshot.statusline.pending = overlay
@@ -78,7 +82,11 @@ fn draw_frame<F: Frontend>(
     }) {
         snapshot.progress = None;
     }
-    render_snapshot_to_grid(&snapshot, grid, theme);
+    render_snapshot_with_panel(&snapshot, grid, theme, |grid| {
+        if let Some(services) = overlay {
+            crate::app::side_panel::draw(services, grid, theme);
+        }
+    });
     if let Some(services) = overlay {
         app::plugin_ui::render(services, editor, grid, theme);
     }

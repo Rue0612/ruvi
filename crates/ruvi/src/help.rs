@@ -39,6 +39,8 @@ const TOPICS: &[HelpTopic] = &[
             "redo",
             "surround",
             "autopairs",
+            "syntax_indent",
+            "indent",
             "invisible",
         ],
         markdown: include_str!("../docs/editing.md"),
@@ -60,7 +62,8 @@ const TOPICS: &[HelpTopic] = &[
         name: "ex",
         title: "Ex Commands, :confirm, :cq & :set",
         aliases: &[
-            "ex", "commands", "confirm", "cq", "cquit", "set", "bn", "bp", "bd",
+            "ex", "commands", "confirm", "cq", "cquit", "set", "bn", "bp", "bd", "global", "g",
+            "normal", "norm", "sort", "ranges", "!", "shell", "read", "cd", "pwd",
         ],
         markdown: include_str!("../docs/ex.md"),
     },
@@ -95,6 +98,12 @@ const TOPICS: &[HelpTopic] = &[
         markdown: include_str!("../docs/files.md"),
     },
     HelpTopic {
+        name: "debug",
+        title: "Debugging",
+        aliases: &["debug", "debugger", "breakpoint", "breakpoints", "logpoint"],
+        markdown: include_str!("../docs/debug.md"),
+    },
+    HelpTopic {
         name: "config",
         title: "Configuration, Themes & Keymaps",
         aliases: &[
@@ -113,6 +122,7 @@ const TOPICS: &[HelpTopic] = &[
             "ibl",
             "git-signs",
             "git_signs",
+            "git_signs.blame_line",
             "todo_comments",
             "todo-comments",
             "todo",
@@ -170,6 +180,8 @@ const TOPICS: &[HelpTopic] = &[
             "landlock",
             "plugin-env",
             "plugin-config-file",
+            "plugin-field",
+            "plugin-copy",
             "plugin-sites",
             "sites",
             "plugin-keys",
@@ -185,6 +197,7 @@ const TOPICS: &[HelpTopic] = &[
             "service-sandbox",
             "service-protocol",
             "service-sign-in",
+            "tray-icon",
         ],
         markdown: include_str!("../docs/plugin-api.md"),
     },
@@ -197,7 +210,15 @@ const TOPICS: &[HelpTopic] = &[
     HelpTopic {
         name: "cli",
         title: "Command Line",
-        aliases: &["command-line", "flags", "install-grammar", "grammars"],
+        aliases: &[
+            "command-line",
+            "flags",
+            "install-grammar",
+            "grammars",
+            "debuggers",
+            "install-debugger",
+            "codelldb",
+        ],
         markdown: include_str!("../docs/cli.md"),
     },
     HelpTopic {

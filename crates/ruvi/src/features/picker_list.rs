@@ -4,11 +4,13 @@
 
 use std::ops::Range;
 
-use super::source::{DisplayState, PickerSource, Role, Row, Span};
+use super::source::{DisplayState, PickerSource, Role, Row, Span, count_of};
+use crate::features::file_preview::Subject;
 use crate::file_index::Ranker;
 use crate::plugin::HostRequest;
+use ruvi_tui::ui::KeyHint;
 
-const LIST_FOOTER: &str = "Enter choose · Ctrl-n/p move · Ctrl-u/w clear · Esc close";
+const LIST_KEYS: &[KeyHint] = &[("Enter", "choose"), ("Ctrl-n/p", "move"), ("Esc", "close")];
 
 /// One entry of a list.
 pub(crate) struct ListItem {
@@ -77,7 +79,7 @@ impl PickerSource for ListSource {
     }
 
     fn count(&self) -> String {
-        format!("{}/{}", self.hits.len(), self.items.len())
+        count_of(self.hits.len(), self.items.len())
     }
 
     fn len(&self) -> usize {
@@ -88,8 +90,8 @@ impl PickerSource for ListSource {
         DisplayState::Ready
     }
 
-    fn footer(&self) -> &'static str {
-        LIST_FOOTER
+    fn keys(&self) -> &'static [KeyHint<'static>] {
+        LIST_KEYS
     }
 
     /// Matches on the name come before matches on what the entry does.
@@ -128,5 +130,18 @@ impl PickerSource for ListSource {
     fn accept(&self, index: usize) -> Option<HostRequest> {
         let item = self.items.get(*self.hits.get(index)?)?;
         Some(item.request.clone())
+    }
+
+    /// Only the help has a text; a key and a command are all in their row.
+    fn previews(&self) -> bool {
+        let first = self.items.first();
+        first.is_some_and(|item| matches!(item.request, HostRequest::Help(_)))
+    }
+
+    fn preview(&self, index: usize) -> Option<Subject> {
+        match &self.items.get(*self.hits.get(index)?)?.request {
+            HostRequest::Help(tag) => Some(Subject::Help(tag.clone())),
+            _ => None,
+        }
     }
 }

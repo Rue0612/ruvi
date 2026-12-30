@@ -10,6 +10,8 @@ pub mod cli;
 pub mod clipboard;
 pub mod cmdline_completion;
 pub mod config;
+pub mod debugger;
+mod debuggers;
 pub mod external_plugins;
 pub mod features;
 pub mod file_index;
@@ -20,6 +22,7 @@ mod ignore_rules;
 pub mod images;
 pub mod keymaps;
 pub mod lsp;
+mod package_commands;
 pub mod packages;
 pub mod plugin;
 pub mod sandbox_exec;
@@ -38,7 +41,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
-use compact_str::CompactString;
 use ruvi_core::buffer::Buffer;
 use ruvi_core::coords::{BufferRow, CharIdx, DisplayCol, VisualRow};
 use ruvi_core::editor::FloatId;
@@ -69,7 +71,7 @@ use ruvi_tui::tui::{TerminalFrontend, send_sigtstp};
 use ruvi_tui::ui::{
     CellGrid, Frontend, InputEvent, KeyCode as UiKeyCode, KeyEvent as UiKeyEvent, KeyEventKind,
     KeyModifiers as UiKeyModifiers, MouseButton, MouseEvent, MouseKind, UiError, UiTheme,
-    fold_marker_offset, gutter_width, render_snapshot_to_grid, tabline_hit_test,
+    fold_marker_offset, gutter_parts, gutter_width, render_snapshot_with_panel, tabline_hit_test,
     tabline_tab_close_hit,
 };
 
@@ -82,6 +84,7 @@ use crate::app::buffers::{
 use crate::app::input::{
     build_scope_context, coalesce_events, input_to_app_event, map_ui_key_event,
 };
+use crate::app::input_permits::InputPermits;
 use crate::app::messages::PromptOutcome;
 use crate::app::mouse::{handle_mouse_event, rect_contains, window_click_to_char_idx};
 use crate::app::render::render_frame_with_tree;
@@ -146,78 +149,7 @@ fn main() {
     // `ruvi --help | cat` and `ruvi --version | cat` succeed cleanly.
     let parsed_cli = cli::parse_cli();
 
-    if let Some(command) = &parsed_cli.grammar_command {
-        let code = match XdgPaths::resolve() {
-            Ok(paths) => {
-                let config = RuviConfig::load_for_cli(&paths);
-                grammars::run(
-                    command,
-                    &paths,
-                    &config,
-                    &mut std::io::stdout(),
-                    &mut std::io::stderr(),
-                )
-            }
-            Err(err) => {
-                eprintln!("ruvi: {err}");
-                1
-            }
-        };
-        std::process::exit(code);
-    }
-
-    if parsed_cli.sync_packages {
-        let code = match XdgPaths::resolve() {
-            Ok(paths) => {
-                let config = RuviConfig::load_for_cli(&paths);
-                packages::run_sync(
-                    &paths,
-                    &config,
-                    &mut std::io::stdout(),
-                    &mut std::io::stderr(),
-                )
-            }
-            Err(err) => {
-                eprintln!("ruvi: {err}");
-                1
-            }
-        };
-        std::process::exit(code);
-    }
-
-    if let Some(command) = &parsed_cli.plugin_command {
-        let code = match XdgPaths::resolve() {
-            Ok(paths) => {
-                let config = RuviConfig::load_for_cli(&paths);
-                packages::run_plugins(
-                    command,
-                    &paths,
-                    &config,
-                    &mut std::io::stdout(),
-                    &mut std::io::stderr(),
-                )
-            }
-            Err(err) => {
-                eprintln!("ruvi: {err}");
-                1
-            }
-        };
-        std::process::exit(code);
-    }
-
-    if let Some(command) = &parsed_cli.server_command {
-        let code = match XdgPaths::resolve() {
-            Ok(paths) => servers::run(
-                command,
-                &paths,
-                &mut std::io::stdout(),
-                &mut std::io::stderr(),
-            ),
-            Err(err) => {
-                eprintln!("ruvi: {err}");
-                1
-            }
-        };
+    if let Some(code) = package_commands::run(&parsed_cli) {
         std::process::exit(code);
     }
 
@@ -284,6 +216,8 @@ struct RuntimeServices {
     dialog: app::dialog::DialogState,
     /// Keeps typing from answering a question that opens by itself.
     questions: app::questions::Questions,
+    /// Copies what the user chose to copy in a window.
+    copier: app::copy::Copier,
     /// Loads the plugins the background sync installs after startup.
     late_plugins: app::late_plugins::PluginLoader,
     /// What a `config.toml` reload needs from startup.
@@ -361,7 +295,9 @@ fn run(parsed_cli: &ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiEr
     }
 
     let (event_tx, event_rx) = mpsc::sync_channel::<AppEvent>(512);
-    let (permit_tx, permit_rx) = mpsc::sync_channel::<()>(1);
+    let (permits, permit_rx) = InputPermits::new();
+    modal.set_interrupt_source(Arc::clone(&permits) as _);
+    modal.set_program_runner(Box::new(app::programs::Shell::new(permits.clone())));
     let tty_stop = Arc::new(AtomicBool::new(false));
 
     let mut services = init_post_frame1_services(
@@ -401,7 +337,7 @@ fn run(parsed_cli: &ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiEr
             &config,
             packages::WhenBusy::Skip,
             event_tx.clone(),
-            app::services::sync_events(),
+            app::package_events::sync_events(),
         );
     }
 
@@ -423,6 +359,7 @@ fn run(parsed_cli: &ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiEr
     let input = frontend.input_reader();
     let tty_tx = event_tx;
     let tty_stop_flag = Arc::clone(&tty_stop);
+    let tty_permits = Arc::clone(&permits);
     let _tty_handle = std::thread::Builder::new()
         .name("ruvi-tty-input".to_owned())
         .spawn(move || {
@@ -436,6 +373,7 @@ fn run(parsed_cli: &ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiEr
                     }
                     match input.poll(IDLE_POLL_TIMEOUT) {
                         Ok(Some(ev)) => {
+                            tty_permits.note_read(&ev);
                             let app_ev = input_to_app_event(ev);
                             if tty_tx.try_send(app_ev.clone()).is_err()
                                 && tty_tx.send(app_ev).is_err()
@@ -459,12 +397,12 @@ fn run(parsed_cli: &ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiEr
         &mut frontend,
         &mut services,
         &event_rx,
-        &permit_tx,
+        &permits,
     );
     app::pending_save::finish(&mut editor, &mut modal, &config, &mut grid, &mut services);
 
     tty_stop.store(true, Ordering::SeqCst);
-    drop(permit_tx);
+    permits.close();
     drop(frontend);
     exit_code
 }
@@ -479,11 +417,12 @@ fn event_loop(
     frontend: &mut TerminalFrontend,
     services: &mut RuntimeServices,
     event_rx: &mpsc::Receiver<AppEvent>,
-    permit_tx: &mpsc::SyncSender<()>,
+    permits: &InputPermits,
 ) -> Result<i32, UiError> {
     let mut raw_burst: Vec<AppEvent> = Vec::with_capacity(32);
     let mut coalesced: Vec<AppEvent> = Vec::with_capacity(32);
-    let mut tty_permit_held = permit_tx.try_send(()).is_ok();
+    permits.grant();
+    let mut tty_permit_held = true;
     let mut cursor_hold_fired = false;
     let mut last_mode = modal.mode();
 
@@ -519,6 +458,7 @@ fn event_loop(
             app::pending_save::wait(services, now),
             services.questions.wait(now),
             services.recovery.wait(now),
+            debugger::wait(&services.plugins, now),
         ]
         .into_iter()
         .flatten()
@@ -590,12 +530,6 @@ fn event_loop(
                                 needs_redraw |= prompt != PromptOutcome::NoPrompt;
                                 if prompt == PromptOutcome::Took {
                                     // The prompt under a long message took the key.
-                                } else if let Some(redraw) = services
-                                    .lsp
-                                    .as_mut()
-                                    .and_then(|lsp| lsp.menu_key(editor, kp))
-                                {
-                                    needs_redraw |= redraw;
                                 } else if asked {
                                     // The dialog blocks the editor: it takes every key.
                                     if let Some(input) = answer {
@@ -603,6 +537,12 @@ fn event_loop(
                                             input, editor, modal, config, services,
                                         );
                                     }
+                                } else if let Some(redraw) = services
+                                    .lsp
+                                    .as_mut()
+                                    .and_then(|lsp| lsp.menu_key(editor, kp))
+                                {
+                                    needs_redraw |= redraw;
                                 } else if let Some(redraw) =
                                     app::plugin_ui::key(kp, editor, modal, services)
                                 {
@@ -610,9 +550,11 @@ fn event_loop(
                                 } else if services
                                     .plugins
                                     .get_mut::<WhichKey>()
-                                    .is_some_and(|wk| wk.scroll_key(kp, term))
+                                    .is_some_and(|wk| wk.scroll_key(kp, key_hints_screen(grid)))
                                 {
                                     needs_redraw = true;
+                                } else if !app::questions::window_takes_input(services) {
+                                    // Likely typed for something else.
                                 } else if let Some(requests) =
                                     services
                                         .plugins
@@ -642,8 +584,8 @@ fn event_loop(
                                 )? {
                                     return Ok(exit_code);
                                 }
-                                needs_redraw = true;
                             }
+                            needs_redraw = true;
                         }
                         InputEvent::Mouse(mouse) => {
                             if !config.mouse {
@@ -656,7 +598,19 @@ fn event_loop(
                                     needs_redraw |=
                                         app::dialog::feed(input, editor, modal, config, services);
                                 }
-                            } else if app::plugin_ui::mouse(mouse, editor, grid, services) {
+                            } else if services
+                                .plugins
+                                .get_mut::<WhichKey>()
+                                .is_some_and(|wk| wk.wheel(mouse, key_hints_screen(grid)))
+                            {
+                                needs_redraw = true;
+                            } else if let Some(redraw) =
+                                app::side_panel::mouse(mouse, editor, modal, config, grid, services)
+                            {
+                                needs_redraw |= redraw;
+                            } else if app::plugin_ui::mouse(mouse, editor, grid, services)
+                                || debugger::mouse(mouse, editor, modal, config, grid, services)
+                            {
                                 needs_redraw = true;
                             } else if services.plugins.has_focus() {
                                 let term = (grid.width(), grid.height());
@@ -710,9 +664,11 @@ fn event_loop(
                 services.plugin_events.push(PluginEvent::CursorHold);
             }
         }
+        needs_redraw |= app::side_panel::follow_tab(editor, services);
         note_key_hints(last_mode, modal, services);
         note_mode_change(&mut last_mode, modal, services);
         needs_redraw |= flush_plugin_events(editor, modal, config, grid, services);
+        needs_redraw |= debugger::tick(editor, modal, config, grid, services);
         needs_redraw |= app::recovery::tick(editor, modal, config, services);
         if let Some(code) = app::pending_save::tick_with_lsp(
             editor,
@@ -726,6 +682,9 @@ fn event_loop(
             return Ok(code);
         }
 
+        if let Some(text) = services.copier.take_for_terminal() {
+            frontend.copy(&text)?;
+        }
         if needs_redraw {
             render_frame_with_tree(
                 editor,
@@ -737,7 +696,8 @@ fn event_loop(
             )?;
         }
 
-        if !tty_permit_held && permit_tx.try_send(()).is_ok() {
+        if !tty_permit_held {
+            permits.grant();
             tty_permit_held = true;
         }
     }
@@ -757,11 +717,7 @@ fn viewports_need_sync(editor: &EditorState, term_cols: u16, term_rows: u16) -> 
         };
         let gutter = gutter_width(buf.len_lines(), &win.options);
         let text_cols = wr.rect.width.saturating_sub(gutter).max(1);
-        let text_rows = if wr.rect.height >= 2 {
-            wr.rect.height - 1
-        } else {
-            1
-        };
+        let text_rows = win.text_rows(wr.rect.height);
         if win.viewport() != (text_cols, text_rows) {
             return true;
         }
@@ -773,6 +729,15 @@ fn viewports_need_sync(editor: &EditorState, term_cols: u16, term_rows: u16) -> 
 const SYNTAX_FRAME_BUDGET: Duration = Duration::from_millis(8);
 /// Delay before resuming an unfinished parse when no input arrives.
 const SYNTAX_RETRY_DELAY: Duration = Duration::from_millis(1);
+
+/// The screen as the key hints panel sees it.
+fn key_hints_screen(grid: &CellGrid) -> which_key::Screen {
+    which_key::Screen {
+        cols: grid.width(),
+        rows: grid.height(),
+        cursor: grid.cursor_pos(),
+    }
+}
 
 fn sync_viewport(editor: &mut EditorState, term_cols: u16, term_rows: u16) {
     editor.sync_visible_viewports(term_cols, term_rows, gutter_width);

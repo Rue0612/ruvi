@@ -5,17 +5,21 @@
 //! conversions, extmarks, display mapping, editor state, and safe file I/O
 //! without any terminal or async-runtime dependencies.
 
+pub mod breakpoints;
 pub mod buffer;
 pub mod chat;
 pub mod coords;
+pub mod debug_view;
 pub mod diagnostics;
 pub mod diff;
 pub mod disk_base;
 pub mod disk_stamp;
 pub mod display_map;
 pub mod editor;
+mod editorconfig;
 mod editorconfig_glob;
 pub mod extmarks;
+pub mod file_lines;
 pub mod flow;
 pub mod foldtext;
 pub mod git_ignored;
@@ -30,7 +34,10 @@ pub mod inlay;
 #[cfg(test)]
 mod inlay_tests;
 pub mod io;
+mod last_break;
 pub mod layout;
+mod layout_neighbor;
+pub mod list_panel;
 pub mod list_scroll;
 pub mod message_pager;
 pub(crate) mod no_links;
@@ -47,6 +54,7 @@ pub mod quickfix;
 pub mod registers;
 pub mod review;
 pub mod sandbox;
+pub mod side_panel;
 pub mod site;
 pub mod statusline;
 #[cfg(feature = "treesitter")]
@@ -59,6 +67,8 @@ pub mod trash;
 #[cfg(feature = "treesitter")]
 pub mod treesitter;
 pub mod tx;
+mod undo_block;
+mod undo_cursor;
 pub mod visible_text;
 pub mod watcher;
 pub mod window_mru;

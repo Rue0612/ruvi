@@ -8,19 +8,26 @@ use ruvi_tui::ui::{
     CursorShape, MouseButton, MouseEvent, MouseKind, pending_badge_width, render_dialog,
 };
 
+use super::dialog::DialogOwner;
 use crate::external_plugins::{Externals, PluginUi, dock_area, docked_status};
+use crate::features::picker::Picker;
+use crate::lsp::rename_box::RenameBox;
 use crate::plugin::PluginHost;
 use crate::*;
 
-/// The time until the next frame of an animation: the preview tab's word or
-/// the map's glide.
+/// The time until the next frame of an animation (the preview tab's word or the
+/// map's glide), or until a list's preview says that a file is late.
 pub(crate) fn animation_wait(
     editor: &EditorState,
     services: &RuntimeServices,
     now: Instant,
 ) -> Option<std::time::Duration> {
     let glide = services.externals.as_ref().and_then(Externals::glide_wait);
-    [editor.animation_wait(now), glide]
+    let picker = services.plugins.get::<Picker>();
+    let preview = picker.and_then(|picker| picker.preview_wait(now));
+    let tree = services.plugins.get::<FileTree>();
+    let tree = tree.and_then(|tree| tree.preview_wait(now));
+    [editor.animation_wait(now), glide, preview, tree]
         .into_iter()
         .flatten()
         .min()
@@ -84,17 +91,24 @@ pub(crate) fn tab_key(
         || ui.menu_key(kp, editor)
         || ui.typing_key(kp, editor)
         || (normal && ui.card_key(kp, editor, modal.registry()))
+        // After `f` or `"`, the next key is the one they wait for.
+        || (normal
+            && !modal.waits_for_key()
+            && ui.whole_map_key(kp, editor, modal.registry()))
 }
 
 /// Whether the editor takes a paste: not when the docked input or the map's
 /// text box of the active tab has the focus (it takes the text) or a plugin
-/// view does.
+/// view does, whose field takes it unless a question is over the view.
 pub(crate) fn editor_takes_paste(
     text: &str,
     editor: &mut EditorState,
     services: &mut RuntimeServices,
 ) -> bool {
     if services.plugins.has_focus() {
+        if editor.dialog().is_none() && super::questions::window_takes_paste(services) {
+            services.plugins.handle_paste(text);
+        }
         return false;
     }
     let taken = services.externals.as_mut().is_some_and(|ext| {
@@ -115,9 +129,11 @@ pub(crate) fn mouse(
     if super::context_menu::right_click(mouse, services) {
         return true;
     }
-    // A window over the tab, such as a menu, takes the mouse.
+    // A window over the tab, such as a menu, takes the mouse. A click that
+    // came before the window was seen goes nowhere.
     if services.plugins.has_focus() {
-        return false;
+        let click = matches!(mouse.kind, MouseKind::Down(_));
+        return click && !super::questions::window_takes_click(services);
     }
     let Some(externals) = services.externals.as_mut() else {
         return false;
@@ -180,11 +196,40 @@ pub(crate) fn tick(
     externals
         .plugin_ui_mut()
         .sync_card_keys(editor, modal.registry());
-    if super::questions::may_open(editor, modal, services)
-        && let Some(externals) = services.externals.as_mut()
-        && services
-            .dialog
-            .try_present_confirm(editor, &mut externals.plugin_ui_mut().confirms)
+    redraw |= ask_next(editor, modal, services);
+    redraw | super::questions::show_windows(editor, modal, services)
+}
+
+/// Shows the next queued `ui/confirm` when it may open
+/// ([`super::questions`]), and puts one back whose window is gone while the
+/// user has a text under it. Returns whether the screen changed.
+fn ask_next(editor: &mut EditorState, modal: &ModalEngine, services: &mut RuntimeServices) -> bool {
+    use super::questions::{lost_its_window, may_open, may_open_over_window};
+
+    let mut redraw = false;
+    if let Some(DialogOwner::PluginConfirm(asked)) = services.dialog.owner() {
+        let plugin = asked.plugin.clone();
+        if lost_its_window(&plugin, editor, modal, services)
+            && let Some(externals) = services.externals.as_mut()
+        {
+            externals.plugin_ui_mut().confirms.put_back();
+            redraw = services.dialog.close_if_plugin(editor, &plugin);
+        }
+    }
+    let of = if may_open(editor, modal, services) {
+        None
+    } else {
+        let Some(plugin) = may_open_over_window(editor, modal, services) else {
+            return redraw;
+        };
+        Some(plugin)
+    };
+    if let Some(externals) = services.externals.as_mut()
+        && services.dialog.try_present_confirm(
+            editor,
+            &mut externals.plugin_ui_mut().confirms,
+            of.as_deref(),
+        )
     {
         services.questions.opened(Instant::now());
         redraw = true;
@@ -253,6 +298,9 @@ pub(crate) fn draw_layers(
         }
     }
     if plugins.has_focus() {
+        if let Some(rename) = plugins.get::<RenameBox>() {
+            rename.open_at(grid.cursor_pos());
+        }
         // The text box below no longer has the keyboard.
         grid.set_cursor(None, CursorShape::Block);
     }

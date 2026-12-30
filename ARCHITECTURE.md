@@ -5,7 +5,7 @@
 - Rust 2024, MIT or Apache-2.0, no `unsafe`, no Lua, no Vimscript.
 - Only Linux is checked and released for now (decision 0080); macOS and Windows come later. OS-specific code sits behind `#[cfg]`, with a safe fallback.
 - Config: `~/.config/ruvi/`. Data: `~/.local/share/ruvi/`. State and logs: `~/.local/state/ruvi/`. Full list: `:help xdg`.
-- Tree-sitter grammars are packages, not part of the binary. A C compiler builds each one once, on install.
+- Tree-sitter grammars are packages, not part of the binary. They come compiled, with their hashes inside Ruvi (decision 0083), or a C compiler builds each one once, on install.
 - Dependencies: `[workspace.dependencies]` in `Cargo.toml`.
 
 ## 2. Crates
@@ -52,6 +52,7 @@ flowchart TD
 - No shell: programs run with `Command::new`, never `sh -c`.
 - Control, BiDi and other invisible characters show their code ([0037](./docs/decisions/0037-invisible-characters-show-their-code.md)).
 - Language servers start only in trusted folders (`trusted_roots.toml`), and never in a plugin's folder ([0035](./docs/decisions/0035-language-servers-and-worktrees.md)).
+- The debugger follows the same rule, and each expression is asked about ([0059](./docs/decisions/0059-the-debugger-talks-over-pipes.md)).
 - Downloads use HTTPS and a SHA-256 check.
 - A plugin gets a capability only if it asks for it and the user allows it.
 - A plugin's service has its own list of capabilities and its own sandbox, one for each project ([0069](./docs/decisions/0069-the-sandbox-of-a-plugins-service.md)).

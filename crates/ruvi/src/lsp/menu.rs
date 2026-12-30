@@ -2,9 +2,11 @@
 //! selected. Pure data; [`super::sync_completion`] feeds it and applies the
 //! chosen entry, and the editor draws [`CompletionMenu::snapshot`].
 
+use std::ops::Range;
+
 use ruvi_core::buffer::Buffer;
 use ruvi_core::coords::CharIdx;
-use ruvi_core::editor::{BufferId, CursorFloatSnapshot, FloatInk};
+use ruvi_core::editor::{BufferId, CursorFloatSnapshot, FloatInk, FloatSpan, FloatStyle};
 use ruvi_protocols::lsp::PositionEncoding;
 use ruvi_protocols::lsp::completion::CompletionEntry;
 use ruvi_protocols::lsp::lsp_types::CompletionItemKind;
@@ -14,27 +16,28 @@ use crate::file_index::Ranker;
 /// Longest menu line, in characters (the label, then the detail).
 const LINE_CHARS: usize = 60;
 
-/// Title of the menu's border.
-const TITLE: &str = "Completion";
+/// The widest name the details are lined up after, and the space between.
+const NAME_CHARS: usize = 32;
+const DETAIL_GAP: usize = 2;
 
 /// What the menu shows for an entry of `kind`: three characters.
 fn kind_tag(kind: Option<CompletionItemKind>) -> &'static str {
     match kind {
-        Some(CompletionItemKind::METHOD | CompletionItemKind::FUNCTION) => "fn ",
-        Some(CompletionItemKind::CONSTRUCTOR) => "new",
-        Some(CompletionItemKind::FIELD | CompletionItemKind::PROPERTY) => "fld",
-        Some(CompletionItemKind::VARIABLE) => "var",
-        Some(CompletionItemKind::CLASS) => "cls",
-        Some(CompletionItemKind::INTERFACE) => "ifc",
-        Some(CompletionItemKind::STRUCT) => "str",
-        Some(CompletionItemKind::ENUM) => "enm",
-        Some(CompletionItemKind::ENUM_MEMBER) => "var",
-        Some(CompletionItemKind::MODULE) => "mod",
-        Some(CompletionItemKind::KEYWORD) => "kw ",
-        Some(CompletionItemKind::SNIPPET) => "snp",
-        Some(CompletionItemKind::CONSTANT) => "cst",
-        Some(CompletionItemKind::FILE | CompletionItemKind::FOLDER) => "fil",
-        Some(CompletionItemKind::TYPE_PARAMETER) => "typ",
+        Some(CompletionItemKind::Method | CompletionItemKind::Function) => "fn ",
+        Some(CompletionItemKind::Constructor) => "new",
+        Some(CompletionItemKind::Field | CompletionItemKind::Property) => "fld",
+        Some(CompletionItemKind::Variable) => "var",
+        Some(CompletionItemKind::Class) => "cls",
+        Some(CompletionItemKind::Interface) => "ifc",
+        Some(CompletionItemKind::Struct) => "str",
+        Some(CompletionItemKind::Enum) => "enm",
+        Some(CompletionItemKind::EnumMember) => "var",
+        Some(CompletionItemKind::Module) => "mod",
+        Some(CompletionItemKind::Keyword) => "kw ",
+        Some(CompletionItemKind::Snippet) => "snp",
+        Some(CompletionItemKind::Constant) => "cst",
+        Some(CompletionItemKind::File | CompletionItemKind::Folder) => "fil",
+        Some(CompletionItemKind::TypeParameter) => "typ",
         _ => "   ",
     }
 }
@@ -55,6 +58,8 @@ pub struct CompletionMenu {
     shown: Vec<usize>,
     /// Position in `shown` of the selected entry.
     selected: usize,
+    /// For each of `shown`, the chars of its label the typed word matched.
+    matched: Vec<Vec<usize>>,
     ranker: Ranker,
 }
 
@@ -77,6 +82,7 @@ impl CompletionMenu {
             buffer,
             shown: Vec::new(),
             selected: 0,
+            matched: Vec::new(),
             ranker: Ranker::new(),
         }
     }
@@ -98,6 +104,14 @@ impl CompletionMenu {
         // Stable: equal scores keep the server's order.
         scored.sort_by_key(|&(score, _)| std::cmp::Reverse(score));
         self.shown = scored.into_iter().map(|(_, i)| i).collect();
+        self.matched = self
+            .shown
+            .iter()
+            .map(|&i| {
+                let label = &self.entries[i].label;
+                self.ranker.match_positions(label, typed)
+            })
+            .collect();
         self.selected = 0;
     }
 
@@ -138,40 +152,80 @@ impl CompletionMenu {
     pub fn snapshot(&self, rows: usize) -> CursorFloatSnapshot {
         let rows = rows.max(1);
         let top = (self.selected + 1).saturating_sub(rows);
-        let lines = self
+        let visible: Vec<(&CompletionEntry, &[usize])> = self
             .shown
             .iter()
+            .zip(&self.matched)
             .skip(top)
             .take(rows)
-            .filter_map(|&i| self.entries.get(i))
-            .map(|e| (FloatInk::Plain, line(e)))
+            .filter_map(|(&i, matched)| Some((self.entries.get(i)?, matched.as_slice())))
             .collect();
+        // The types start in one column, after the longest of the names.
+        let names = visible.iter().map(|(e, _)| e.label.chars().count()).max();
+        let names = names.unwrap_or(0).min(NAME_CHARS);
+        let mut lines = Vec::new();
+        let mut spans = Vec::new();
+        for (row, (entry, matched)) in visible.into_iter().enumerate() {
+            let (text, marks) = line(entry, matched, names);
+            spans.extend(marks.into_iter().map(|(bytes, style)| FloatSpan {
+                line: row,
+                bytes,
+                style,
+            }));
+            lines.push((FloatInk::Plain, text));
+        }
         CursorFloatSnapshot {
-            title: TITLE.to_owned(),
+            title: String::new(),
             lines,
             selected: Some(self.selected - top),
+            spans,
         }
     }
 }
 
-fn line(entry: &CompletionEntry) -> String {
-    let mut text = format!("{} {}", kind_tag(entry.kind), entry.label);
-    if let Some(detail) = entry.detail.as_deref().filter(|d| !d.is_empty()) {
-        text.push(' ');
-        text.push_str(detail);
-    }
+/// The line of `entry`, its name padded to `names` chars, and what marks it:
+/// the chars `matched` of the name and the detail, which is muted.
+fn line(
+    entry: &CompletionEntry,
+    matched: &[usize],
+    names: usize,
+) -> (String, Vec<(Range<usize>, FloatStyle)>) {
+    let tag = kind_tag(entry.kind);
     // One line only: servers sometimes put a signature over several.
-    let one_line: String = text
-        .chars()
-        .map(|c| if c.is_control() { ' ' } else { c })
+    let plain = |text: &str| -> String {
+        text.chars()
+            .map(|c| if c.is_control() { ' ' } else { c })
+            .collect()
+    };
+    let name = plain(&entry.label);
+    let mut text = format!("{tag} {name}");
+    let start = tag.len() + 1;
+    let mut marks: Vec<(Range<usize>, FloatStyle)> = name
+        .char_indices()
+        .enumerate()
+        .filter(|(n, _)| matched.binary_search(n).is_ok())
+        .map(|(_, (at, ch))| (start + at..start + at + ch.len_utf8(), FloatStyle::Match))
         .collect();
-    if one_line.chars().count() > LINE_CHARS {
-        let mut cut: String = one_line.chars().take(LINE_CHARS - 1).collect();
-        cut.push('…');
-        cut
-    } else {
-        one_line
+    if let Some(detail) = entry.detail.as_deref().filter(|d| !d.is_empty()) {
+        let pad = names.saturating_sub(name.chars().count()) + DETAIL_GAP;
+        text.push_str(&" ".repeat(pad));
+        let from = text.len();
+        text.push_str(&plain(detail));
+        marks.push((from..text.len(), FloatStyle::Muted));
     }
+    if let Some((cut, _)) = text.char_indices().nth(LINE_CHARS)
+        && cut < text.len()
+    {
+        let end = text.char_indices().nth(LINE_CHARS - 1).map_or(cut, |c| c.0);
+        text.truncate(end);
+        text.push('…');
+        for (bytes, _) in &mut marks {
+            bytes.start = bytes.start.min(end);
+            bytes.end = bytes.end.min(end);
+        }
+        marks.retain(|(bytes, _)| !bytes.is_empty());
+    }
+    (text, marks)
 }
 
 /// The word before char index `cursor` of `buffer`: where it starts and its text.
@@ -207,7 +261,7 @@ mod tests {
                 ..CompletionItem::default()
             })
             .collect();
-        let (found, incomplete) = entries(CompletionResponse::Array(items));
+        let (found, incomplete) = entries(CompletionResponse::CompletionItemList(items));
         CompletionMenu::new(
             found,
             PositionEncoding::Utf8,
@@ -283,8 +337,8 @@ mod tests {
             detail: Some(format!("fn(\n{})", "x".repeat(200))),
             ..CompletionItem::default()
         };
-        let (found, _) = entries(CompletionResponse::Array(vec![item]));
-        let text = line(&found[0]);
+        let (found, _) = entries(CompletionResponse::CompletionItemList(vec![item]));
+        let (text, _) = line(&found[0], &[], 0);
         assert_eq!(text.chars().count(), LINE_CHARS);
         assert!(text.ends_with('…') && !text.contains('\n'));
     }
@@ -301,5 +355,39 @@ mod tests {
             word_before(&buf, CharIdx(9)),
             (CharIdx(4), "foo_1".to_owned())
         );
+    }
+
+    #[test]
+    fn typed_letters_are_marked_and_types_are_muted_in_one_column() {
+        let items = [("count_lines", "fn()"), ("count", "usize")]
+            .map(|(label, detail)| CompletionItem {
+                label: label.to_owned(),
+                detail: Some(detail.to_owned()),
+                ..CompletionItem::default()
+            })
+            .to_vec();
+        let (found, incomplete) = entries(CompletionResponse::CompletionItemList(items));
+        let mut menu = CompletionMenu::new(
+            found,
+            PositionEncoding::Utf8,
+            incomplete,
+            CharIdx(0),
+            BufferId::default(),
+        );
+        menu.filter("co");
+        let shown = menu.snapshot(10);
+        let column = |row: usize, detail: &str| shown.lines[row].1.find(detail);
+        let other = |row: usize| shown.lines[row].1.contains("usize");
+        let (short, long) = if other(0) { (0, 1) } else { (1, 0) };
+        assert_eq!(column(short, "usize"), column(long, "fn()"));
+        let marked = |style| {
+            let span = shown
+                .spans
+                .iter()
+                .find(|s| s.line == short && s.style == style);
+            span.map(|s| &shown.lines[short].1[s.bytes.clone()])
+        };
+        assert_eq!(marked(FloatStyle::Match), Some("c"));
+        assert_eq!(marked(FloatStyle::Muted), Some("usize"));
     }
 }

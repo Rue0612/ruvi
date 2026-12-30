@@ -71,11 +71,11 @@ pub(crate) fn open(
             Some(word) => picker.open_word(word),
             None => modal.set_status_message(Some(NO_WORD.to_owned())),
         },
-        HELP => picker.open_list(" Help ", help_items()),
-        KEYMAPS => picker.open_list(" Keymaps ", key_items(modal.registry())),
+        HELP => picker.open_list("Help", help_items()),
+        KEYMAPS => picker.open_list("Keymaps", key_items(modal.registry())),
         COMMANDS => {
             let items = command_items(modal);
-            picker.open_list(" Commands ", items);
+            picker.open_list("Commands", items);
         }
         _ => {}
     }
@@ -132,7 +132,7 @@ fn key_items(registry: &KeymapRegistry) -> Vec<ListItem> {
         let about = if entry.description.is_empty() {
             name_of_action(&entry.action).unwrap_or_default()
         } else {
-            entry.description.to_string()
+            entry.description.clone()
         };
         // The three kinds of Visual mode share their keys.
         if !rows.iter().any(|r| r.0 == label && r.1 == keys) {
@@ -163,13 +163,17 @@ pub(crate) fn accept(
         HostRequest::Help(tag) => {
             open_help_topic(Some(&tag), editor, modal, services.tree_float);
         }
-        HostRequest::CommandLine(line) => modal.open_command_line(&line, editor),
+        HostRequest::CommandLine(line) => {
+            if services.plugins.release_keys() {
+                modal.open_command_line(&line, editor);
+            }
+        }
         HostRequest::Run(action) => {
             // Only commands come here, and no command quits.
             if let Err(err) = super::actions::execute_single_action(
                 action, editor, modal, config, grid, None, services,
             ) {
-                modal.set_status_message(Some(err.to_string()));
+                modal.show_error(err.to_string());
             }
         }
         _ => {}
