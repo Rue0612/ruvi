@@ -7,17 +7,21 @@ mod board;
 mod card_beside;
 mod card_folder;
 mod card_joints;
+mod card_keys;
 mod card_links;
 mod card_menu;
 mod card_more;
+mod card_moving;
 mod card_pen;
 mod card_route;
+mod card_text;
 mod card_typing;
 mod cards;
 mod layers;
 mod map;
 mod place;
 mod step_card;
+mod views;
 
 use crate::ui::PluginRole;
 use ruvi_core::flow::FlowNodeKind;
@@ -27,12 +31,11 @@ pub(super) use crate::ui::overlays::ELLIPSIS;
 use crate::ui::overlays::Span;
 use crate::ui::render::UiTheme;
 
-pub use self::board::{ViewKeys, hit_test_views};
+pub use self::card_keys::keys_fit;
 pub use self::card_menu::{CardMenuHit, hit_test_card_menu, render_card_menu};
+pub use self::card_moving::MovingCard;
 pub use self::card_typing::render_card_typing;
-pub use self::cards::{
-    CardsFrame, GlidingCard, cards_canvas, hit_test_cards, keys_fit, render_cards,
-};
+pub use self::cards::{CardsFrame, GlidingCard, cards_canvas, hit_test_cards, render_cards};
 pub use self::layers::FlowMapHit;
 pub use self::map::{
     MAP_HEADER_ROWS, hit_test_map_tab, map_canvas, render_map_tab, render_minimap,
@@ -40,6 +43,7 @@ pub use self::map::{
 
 pub use self::place::{PLACE_ROWS, render_place};
 pub use self::step_card::render_flow;
+pub use self::views::{ViewNames, WaitingCards, hit_test_views};
 
 pub(super) const RESERVED_BOTTOM_ROWS: u16 = 2;
 pub(super) const MIN_OVERLAY_COLS: u16 = 20;

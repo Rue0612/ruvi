@@ -187,7 +187,7 @@ pub(super) fn validate_groups(raw: Vec<FlowGroupState>) -> Result<Vec<FlowGroupS
     Ok(out)
 }
 
-/// Checks the columns of a board: each has a heading of its own.
+/// Checks the columns of a board or timeline: each has a heading of its own.
 pub(super) fn validate_columns(
     raw: Vec<FlowColumnState>,
 ) -> Result<Vec<FlowColumnState>, FlowError> {
@@ -373,6 +373,9 @@ pub(super) fn apply_update(
     }
     if let Some(columns) = spec.columns {
         session.columns = validate_columns(columns)?;
+    }
+    if let Some(stages) = spec.stages {
+        session.stages = validate_columns(stages)?;
     }
     if let Some(summary) = spec.summary {
         session.summary = validate_line(summary, "summary")?;
