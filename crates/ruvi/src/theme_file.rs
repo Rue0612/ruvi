@@ -134,6 +134,8 @@ pub struct ThemeFile {
     pub undercurl_hint: Option<String>,
     /// Active Visual selection highlight background color.
     pub visual_bg: Option<String>,
+    /// Background of the other uses of what is under the cursor (`LspReferenceText`).
+    pub word_bg: Option<String>,
     /// Split pane divider (`│` / `─`) foreground color.
     pub divider_fg: Option<String>,
     /// Inactive tabline text foreground color.
@@ -260,11 +262,21 @@ pub struct ThemeFile {
 }
 
 impl ThemeFile {
-    /// The plugin colors (`plugin_*_fg`, `[plugin.<name>]`, decision 0033)
-    /// and the colors of the map tab.
+    /// The plugin colors (`plugin_*_fg`, `[plugin.<name>]`, decision 0033),
+    /// `word_bg` and the colors of the map tab.
     pub(super) fn apply_plugin_colors(&self, theme: &mut UiTheme) -> Result<(), ThemeError> {
         super::theme_plugin::apply_plugin_colors(theme, self)?;
+        self.apply_word_color(theme)?;
         self.apply_map_colors(theme)
+    }
+
+    /// Applies `word_bg`. A file that leaves it out and sets `visual_bg` gets
+    /// that one, as with the map's colors.
+    fn apply_word_color(&self, theme: &mut UiTheme) -> Result<(), ThemeError> {
+        if self.visual_bg.is_some() {
+            theme.word_bg = theme.visual_bg;
+        }
+        apply_color(&mut theme.word_bg, self.word_bg.as_deref(), "word_bg")
     }
 
     /// Applies the `map_*` colors. A key the file leaves out follows the

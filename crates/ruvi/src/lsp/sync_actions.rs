@@ -110,6 +110,9 @@ impl LspSync {
 
     /// Shows an answer, unless the cursor or the text moved since the question.
     pub(super) fn finish_nav(&mut self, editor: &mut EditorState, reply: NavReply) -> bool {
+        if reply.kind == NavKind::Uses {
+            return self.finish_word_uses(editor, reply);
+        }
         let Some(pending) = self.pending_nav.take_if(|p| p.id == reply.id) else {
             return self.finish_signature(editor, reply);
         };

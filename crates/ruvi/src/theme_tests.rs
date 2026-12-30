@@ -216,6 +216,22 @@ fn plugin_brand_colors_come_from_the_theme_file() {
     );
 }
 
+/// Why: a light theme from before `word_bg` must not get a dark box in it.
+#[test]
+fn the_word_color_follows_the_selection_of_a_theme_that_does_not_name_it() {
+    let builtin = builtin_catppuccin_mocha(true);
+    assert_eq!(builtin.word_bg, builtin.visual_bg);
+    let dir = tempfile::tempdir().unwrap();
+    let load = |text: &str| {
+        fs::write(dir.path().join("mine.toml"), text).unwrap();
+        load_theme("mine", dir.path(), true).unwrap()
+    };
+    let light = Color::Rgb(0xAC, 0xB0, 0xBE);
+    assert_eq!(load("visual_bg = \"#ACB0BE\"").word_bg, light);
+    let both = load("visual_bg = \"#112233\"\nword_bg = \"#ACB0BE\"");
+    assert_eq!(both.word_bg, light);
+}
+
 /// The built-in map colors are general colors of the same theme, so a theme
 /// that sets those general colors but no `map_*` key draws the map in its
 /// own colors; a `map_*` key it sets wins.

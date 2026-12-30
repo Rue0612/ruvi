@@ -7,17 +7,18 @@
 //! or fill a list.
 
 use std::collections::HashMap;
+use std::ops::Range;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
 use lsp_types::{
     Declaration, DeclarationParams, DeclarationRequest, DeclarationResponse, Definition,
-    DefinitionParams, DefinitionRequest, DefinitionResponse, DocumentSymbolParams,
-    DocumentSymbolRequest, HoverParams, HoverRequest, ImplementationParams, ImplementationRequest,
-    ImplementationResponse, Location, PartialResultParams, Position, ReferenceContext,
-    ReferenceParams, ReferencesRequest, Request, SignatureHelpParams, SignatureHelpRequest,
-    TextDocumentIdentifier, TextDocumentPositionParams, TypeDefinitionParams,
+    DefinitionParams, DefinitionRequest, DefinitionResponse, DocumentHighlightRequest,
+    DocumentSymbolParams, DocumentSymbolRequest, HoverParams, HoverRequest, ImplementationParams,
+    ImplementationRequest, ImplementationResponse, Location, PartialResultParams, Position,
+    ReferenceContext, ReferenceParams, ReferencesRequest, Request, SignatureHelpParams,
+    SignatureHelpRequest, TextDocumentIdentifier, TextDocumentPositionParams, TypeDefinitionParams,
     TypeDefinitionRequest, TypeDefinitionResponse, WorkDoneProgressParams,
 };
 use ropey::Rope;
@@ -34,6 +35,7 @@ pub use super::signature::SignatureLine;
 use super::signature::signature_line;
 use super::symbols::{Symbol, symbols};
 use super::uri::{path_to_uri, uri_to_path};
+use super::uses;
 use super::{PositionEncoding, RequestError};
 
 /// How long one server may take to answer.
@@ -67,6 +69,8 @@ pub enum NavKind {
     References,
     /// `gO`: what the whole file defines.
     Symbols,
+    /// The cursor rests: where this file uses what is under it.
+    Uses,
 }
 
 impl NavKind {
@@ -82,6 +86,7 @@ impl NavKind {
             Self::Implementation => "implementation",
             Self::References => "references",
             Self::Symbols => "symbols",
+            Self::Uses => "uses",
         }
     }
 
@@ -95,6 +100,7 @@ impl NavKind {
             Self::Implementation => ImplementationRequest::METHOD.as_str(),
             Self::References => ReferencesRequest::METHOD.as_str(),
             Self::Symbols => DocumentSymbolRequest::METHOD.as_str(),
+            Self::Uses => DocumentHighlightRequest::METHOD.as_str(),
         }
     }
 }
@@ -140,6 +146,8 @@ pub enum NavOutcome {
     Locations(Vec<NavLocation>),
     /// What the file defines (never empty).
     Symbols(Vec<Symbol>),
+    /// Bytes of the request's text (never empty).
+    Uses(Vec<Range<usize>>),
     /// A server answered but had nothing.
     Nothing,
     /// The text moved on, or the server gave up because it learned more about
@@ -207,6 +215,7 @@ fn supports(client: &LspClient, kind: NavKind) -> bool {
         NavKind::Implementation => on(caps.implementation_provider.as_ref()),
         NavKind::References => on(caps.references_provider.as_ref()),
         NavKind::Symbols => on(caps.document_symbol_provider.as_ref()),
+        NavKind::Uses => on(caps.document_highlight_provider.as_ref()),
     };
     static_on || client.is_registered(kind.method())
 }
@@ -331,6 +340,7 @@ async fn query(
                 NavOutcome::Symbols(found)
             });
         }
+        NavKind::Uses => return uses::ask(client, uri, request, at).await,
         NavKind::Definition => goto!(DefinitionRequest, DefinitionParams),
         NavKind::Declaration => goto!(DeclarationRequest, DeclarationParams),
         NavKind::TypeDefinition => goto!(TypeDefinitionRequest, TypeDefinitionParams),

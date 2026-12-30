@@ -28,6 +28,10 @@ pub(crate) fn lsp_tick(
         redraw |= lsp.update_snippets(editor, modal);
         redraw |= lsp.completion_tick(editor, &config.completion, typing);
         redraw |= lsp.signature_tick(editor, modal, config.completion.signature);
+        let delay = config
+            .highlight_word
+            .then(|| Duration::from_millis(config.updatetime));
+        redraw |= lsp.word_tick(editor, modal.mode(), delay, now);
         for event in lsp.drain_progress() {
             if config.lsp_progress.enabled {
                 services.progress.apply(event, now);
