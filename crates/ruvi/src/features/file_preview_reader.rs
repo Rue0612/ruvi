@@ -119,11 +119,29 @@ impl Reader {
         }
         self.shared.changed.notify_all();
         if !self.started {
-            let shared = Arc::clone(&self.shared);
-            let thread = thread::Builder::new().name("ruvi-file-preview".to_owned());
-            // Without a thread the file is late, and the next one tries again.
-            self.started = thread.spawn(move || work(&shared)).is_ok();
+            self.start();
         }
+    }
+
+    fn start(&mut self) {
+        let shared = Arc::clone(&self.shared);
+        let thread = thread::Builder::new().name("ruvi-file-preview".to_owned());
+        // Without a thread the file is late, and the next one tries again.
+        self.started = thread.spawn(move || work(&shared)).is_ok();
+    }
+
+    /// One that answers nothing until [`Self::let_go`], as if the system held
+    /// each read.
+    #[cfg(test)]
+    pub(super) fn held(wake: Arc<dyn Fn() + Send + Sync>) -> Self {
+        let mut reader = Self::new(wake);
+        reader.started = true;
+        reader
+    }
+
+    #[cfg(test)]
+    pub(super) fn let_go(&mut self) {
+        self.start();
     }
 
     /// Reads nothing until the next [`Self::ask`].
@@ -168,13 +186,13 @@ fn work(shared: &Shared) {
         drop(desk);
         let answer = answer(&job, &|| shared.is_latest(number));
         desk = shared.desk();
-        desk.busy = false;
         if let Some(answer) = answer.filter(|_| shared.is_latest(number)) {
             desk.answer = Some((number, answer));
             drop(desk);
             (shared.wake)();
             desk = shared.desk();
         }
+        desk.busy = false;
         shared.changed.notify_all();
     }
 }

@@ -113,12 +113,14 @@ impl Rig {
         }
     }
 
+    /// Waits until no worker thread is left. One shows its result before it
+    /// tells the hooks, and lets go of `env` after that.
     pub(super) fn wait_idle(&self) {
         let start = Instant::now();
         loop {
             let idle = {
                 let s = lock(&self.screen.shared);
-                s.busy.is_none() && s.loaded
+                s.busy.is_none() && s.loaded && Arc::strong_count(&self.screen.env) == 1
             };
             if idle {
                 return;
