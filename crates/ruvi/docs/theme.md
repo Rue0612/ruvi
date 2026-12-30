@@ -52,7 +52,8 @@ rust = "#fab387"
 - `progress_done_fg` — Finished job in the progress window
 - `dialog_key_fg` — Shortcut letters and keys in a dialog or menu
 - `more_msg_fg` — Which lines of a long question or window are shown
-- `dialog_selected_bg` — Selected answer in a dialog
+- `dialog_selected_bg` — Selected row of a list, menu or dialog
+- `dialog_selected_fg` — Text of that row. With it the row is a full block of color, set apart by a stripe and a gap at its left: all its text is bold and in this color, and only the letters a search found keep their hue, made dark or light enough to read. Pick one with a contrast of 4.5:1 or more. Left out, as in the built-in themes, every text keeps its own color and the row has a thin bar
 - `mark_sign_fg` — Marks in the sign column
 - `git_add_fg`, `git_change_fg`, `git_delete_fg` — Git signs (`:help git-signs`)
 - `debug_breakpoint_fg`, `debug_condition_fg`, `debug_log_fg` — Breakpoints: plain, with a condition, that print (`:help debug`)
@@ -69,13 +70,11 @@ rust = "#fab387"
 - `diagnostic_hint_bg` — Not used; kept so that older themes still load
 - `inlay_hint_fg`, `inlay_hint_bg` — Types and parameter names inside lines (`:help lsp`)
 - `tabline_fill_bg` — Tabline between and after the tabs
-- `tabline_count_fg` — Window count in a tab
 - `tabline_hidden_fg` — Counts of the tabs that don't fit (`‹3`, `5›`)
-- `tabline_indicator_fg` — `┃` mark of the current tab
-- `tabline_inactive_indicator_fg` — `┃` mark of the other tabs
 - `tabline_hover_bg` — Background of the tab under the mouse, unless it's the current one
+- `tabline_hover_fg` — Its text. Left out, it is `tabline_active_fg`
 - `tabline_close_fg` — Close icon of a tab
-- `tabline_preview_fg` — `┋` mark of the current tab when it is the preview tab. Unset, it is `tabline_active_fg` faded toward `tabline_active_bg`, still readable
+- `tabline_preview_fg` — The word `preview` on the current tab (`:help preview-tab`). Unset, it is `tabline_active_fg` faded toward `tabline_active_bg`, still readable
 - `statusline_insert_bg` — Mode background in Insert mode
 - `statusline_visual_bg` — Mode background in Visual modes
 - `statusline_replace_bg` — Mode background in Replace mode
@@ -107,6 +106,8 @@ rust = "#fab387"
 - `yank_bg` — Yanked text background
 - `packages_ok_fg`, `packages_outdated_fg`, `packages_failed_fg`, `packages_busy_fg` — `:packages`: installed, update available, failed, running
 - `map_node_bg`, `map_selected_bg`, `map_selected_fg`, `map_group_fg`, `map_link_fg` — Map tab: box, selected box, its line and title, groups, links. Left out of a theme, each takes a general color the theme sets: `cursorline_bg`, `visual_bg`, `float_border_fg`, `diagnostic_hint_fg` and `whitespace_fg`, in that order
+- `map_blocks` — `true` draws the cards of maps, boards and reviews as flat blocks: color is only in the bar at their left, in the tab over a column, and in the whole card when it waits for you. `map_selected_fg` is then all the text of the selected card, and nothing else. The built-in themes keep `false`
+- `map_waiting_bg` — With `map_blocks`, a card that waits for you, and how many do. Its text is the theme color that reads best on it. Unset, it is `plugin_warn_fg`
 - `plugin_accent_fg`, `plugin_key_fg`, `plugin_muted_fg`, `plugin_ok_fg`, `plugin_warn_fg`, `plugin_error_fg`, `plugin_info_fg`, `plugin_brand_fg`, `plugin_brand_dark_fg` — Plugin styles, in windows, home, map and review: `accent`, `key`, `muted`, `ok`, `warn`, `error`, `info`, `brand`, `brand-dark`. `normal` and `title` use `float_fg` and `float_title_fg`. See "Plugin colors" below
 - `transcript_panel_bg`, `transcript_selected_bg` — Chat (`:help harness-chat`): panels, and the selected block. Set both or neither. With neither, they are `float_bg` moved 5% and 12% toward `fg`; with only one, Ruvi warns and ignores it
 - `indent_guide_fg` — Indent guides
@@ -151,4 +152,6 @@ A group keeps its style, such as italic comments. `"none"` uses the normal text 
 
 `default`, `rust`, `config`, `markdown`, `json`, `lock`,
 `shell`, `python`, `lua`, `javascript`, `typescript`, `html`, `css`, `c`, `go`,
-`nix`, `git`, `image`, `text`, `license`.
+`nix`, `git`, `image`, `text`, `license`, `folder`.
+
+`folder` colors the folder icons of the file tree. A theme that leaves it out gives them `statusline_mode_bg`.

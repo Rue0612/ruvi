@@ -219,7 +219,7 @@ impl ExCommand {
             }),
             Self::Close => Some(Action::CloseWindow),
             Self::Only => Some(Action::OnlyWindow),
-            Self::TabNext => Some(Action::NextTab(1)),
+            Self::TabNext => Some(Action::NextTab(None)),
             Self::TabPrev => Some(Action::PrevTab(1)),
             Self::ForceWrite(_) | Self::ForceWriteQuit | Self::Exit | Self::ForceExit => None,
             other => Some(Action::RunEx(other.clone())),

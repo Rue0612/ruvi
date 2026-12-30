@@ -146,6 +146,10 @@ Options (`:help options`): `textwidth`, `default_minimap`, `max_minimaps`, `map_
 | List of texts: rule and `not kept yet`; heading; title | `plugin_muted_fg`; `fg`; `fg`, bold |
 | Diff | `diff_add_bg`, `diff_delete_bg`, `diff_change_bg`, `diff_text_bg`, `diff_filler_bg` |
 
+A theme with `map_blocks = true` draws the boxes of the map as flat blocks, as on [the board](board.md#colors) ([0129](../decisions/0129-a-strong-color-on-a-map-needs-you.md)): the color of a box is only in its bar, what warns is bold, and the selected box is one block in `map_selected_bg` and `map_selected_fg`.
+
+![The map as blocks](https://raw.githubusercontent.com/Rue0612/ruvi-media/d613c36dd0d0ee9295b0ec59b2ac34ac3939e31f/ruvi/map-blocks/review-map.png)
+
 ## Idea or terminal
 
 **Keep in any front end:**

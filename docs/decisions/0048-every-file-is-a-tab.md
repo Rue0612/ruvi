@@ -1,6 +1,6 @@
 # 0048. Every open file is a tab, with one preview tab
 
-Accepted, 2026-12-26
+Accepted, 2026-12-26. The look of the tabs is now in [0127](./0127-one-mark-per-tab.md).
 
 **Decision:** as in VS Code, an open file always has a tab, and no file stays open out of sight. It is open while a window shows it.
 - Opening a file that is already open goes to its tab.

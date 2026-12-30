@@ -4,7 +4,8 @@ use ruvi_core::flow::map::{MapLayout, MapPlacement};
 use ruvi_core::flow::{CardMenu, CardMenuLine, CardMenuRow};
 use ruvi_core::layout::Rect;
 
-use crate::ui::block::{Block, draw_block, select_block_row};
+use crate::ui::block::{Block, draw_block};
+use crate::ui::block_row::{BlockRow, select_block_row};
 use crate::ui::grid::{CellGrid, CellModifiers, CursorShape};
 use crate::ui::overlays::{put_spans, width};
 use crate::ui::render::{PluginRole, UiTheme};
@@ -172,12 +173,12 @@ pub fn render_card_menu(
             }
             CardMenuLine::Row(index) => {
                 let selected = index == menu.selected;
-                let (bg, weight) = if selected {
-                    let bg = select_block_row(grid, row, place.rect, theme);
+                let (look, weight) = if selected {
+                    let look = select_block_row(grid, row, place.rect, theme);
                     grid.set_cursor(Some((row, inner.col)), CursorShape::Block);
-                    (bg, CellModifiers::BOLD)
+                    (look, CellModifiers::BOLD)
                 } else {
-                    (theme.block_bg(), CellModifiers::NONE)
+                    (BlockRow::plain(theme.block_bg()), CellModifiers::NONE)
                 };
                 let line = &menu.rows[index];
                 let key = key_of(line, index, enter);
@@ -187,7 +188,7 @@ pub fn render_card_menu(
                     (pad, theme.float_fg, CellModifiers::NONE),
                     (line.label.clone(), theme.float_fg, weight),
                 ];
-                put_spans(grid, row, inner.col, &spans, text, bg);
+                look.put(grid, (row, inner.col), &spans, text);
             }
         }
     }
