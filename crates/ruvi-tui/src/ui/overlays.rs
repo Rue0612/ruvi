@@ -7,6 +7,7 @@ use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
 use crate::ui::block::{Block, RIGHT_PAD, TEXT_AT, draw_block};
+use crate::ui::block_row::BlockRow;
 use crate::ui::grid::{CellGrid, CellModifiers, Color, CursorShape};
 use crate::ui::render::UiTheme;
 use crate::ui::sanitize::sanitize_text;
@@ -212,10 +213,11 @@ pub fn render_compact_fallback(grid: &mut CellGrid, label: &str, exit_hint: &str
     for r in 0..rows {
         fill_row(grid, r, theme.float_fg, theme.float_bg);
     }
-    let banner_bg = theme.dialog_selected_bg;
+    let banner = BlockRow::selected(theme);
+    let (text_fg, key_fg) = (banner.fg(theme.float_fg), banner.fg(theme.dialog_key_fg));
     let banner_rows = rows.min(2);
     for r in 0..banner_rows {
-        fill_row(grid, r, theme.float_fg, banner_bg);
+        fill_row(grid, r, text_fg, banner.bg);
     }
     let max_cols = usize::from(cols);
     let clean_label = sanitize_text(label);
@@ -233,8 +235,8 @@ pub fn render_compact_fallback(grid: &mut CellGrid, label: &str, exit_hint: &str
                 0,
                 max_cols,
                 clean_label.as_ref(),
-                theme.float_fg,
-                banner_bg,
+                text_fg,
+                banner.bg,
                 CellModifiers::BOLD,
             );
             let used = used
@@ -244,8 +246,8 @@ pub fn render_compact_fallback(grid: &mut CellGrid, label: &str, exit_hint: &str
                     u16::try_from(used).unwrap_or(u16::MAX),
                     max_cols.saturating_sub(used),
                     sep,
-                    theme.float_fg,
-                    banner_bg,
+                    text_fg,
+                    banner.bg,
                     CellModifiers::NONE,
                 );
             let _ = write_clamped(
@@ -254,8 +256,8 @@ pub fn render_compact_fallback(grid: &mut CellGrid, label: &str, exit_hint: &str
                 u16::try_from(used).unwrap_or(u16::MAX),
                 max_cols.saturating_sub(used),
                 clean_hint.as_ref(),
-                theme.dialog_key_fg,
-                banner_bg,
+                key_fg,
+                banner.bg,
                 CellModifiers::BOLD,
             );
         } else {
@@ -265,9 +267,9 @@ pub fn render_compact_fallback(grid: &mut CellGrid, label: &str, exit_hint: &str
                 clean_hint.as_ref()
             };
             let fg = if clean_hint.is_empty() {
-                theme.float_fg
+                text_fg
             } else {
-                theme.dialog_key_fg
+                key_fg
             };
             let _ = write_clamped(
                 grid,
@@ -276,7 +278,7 @@ pub fn render_compact_fallback(grid: &mut CellGrid, label: &str, exit_hint: &str
                 max_cols,
                 primary,
                 fg,
-                banner_bg,
+                banner.bg,
                 CellModifiers::BOLD,
             );
         }
@@ -287,8 +289,8 @@ pub fn render_compact_fallback(grid: &mut CellGrid, label: &str, exit_hint: &str
             0,
             max_cols,
             clean_label.as_ref(),
-            theme.float_fg,
-            banner_bg,
+            text_fg,
+            banner.bg,
             CellModifiers::BOLD,
         );
         let _ = write_clamped(
@@ -297,8 +299,8 @@ pub fn render_compact_fallback(grid: &mut CellGrid, label: &str, exit_hint: &str
             0,
             max_cols,
             clean_hint.as_ref(),
-            theme.dialog_key_fg,
-            banner_bg,
+            key_fg,
+            banner.bg,
             CellModifiers::BOLD,
         );
     }

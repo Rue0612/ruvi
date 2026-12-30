@@ -52,7 +52,8 @@ rust = "#fab387"
 - `progress_done_fg` — Finished job in the progress window
 - `dialog_key_fg` — Shortcut letters and keys in a dialog or menu
 - `more_msg_fg` — Which lines of a long question or window are shown
-- `dialog_selected_bg` — Selected answer in a dialog
+- `dialog_selected_bg` — Selected row of a list, menu or dialog
+- `dialog_selected_fg` — Text of that row. With it the row is a full block of color, set apart by a stripe and a gap at its left: all its text is bold and in this color, and only the letters a search found keep their hue, made dark or light enough to read. Pick one with a contrast of 4.5:1 or more. Left out, as in the built-in themes, every text keeps its own color and the row has a thin bar
 - `mark_sign_fg` — Marks in the sign column
 - `git_add_fg`, `git_change_fg`, `git_delete_fg` — Git signs (`:help git-signs`)
 - `debug_breakpoint_fg`, `debug_condition_fg`, `debug_log_fg` — Breakpoints: plain, with a condition, that print (`:help debug`)
