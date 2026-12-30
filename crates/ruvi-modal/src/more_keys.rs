@@ -315,6 +315,32 @@ impl ModalEngine {
             && self.registry.resolve_exact(&scopes, seq).is_none()
     }
 
+    /// Fails when `action` starts typing (`i`, `s`, `cc`, `.`) in a text the
+    /// user can't change: a map, a chat, `:help`. Insert mode would have
+    /// nothing to do there. The other edits fail by themselves.
+    pub(crate) fn check_typing_allowed(
+        action: &Action,
+        editor: &EditorState,
+    ) -> Result<(), ModalError> {
+        let starts_typing = matches!(
+            action,
+            Action::EnterInsert(_)
+                | Action::EnterInsertCount(..)
+                | Action::SubstituteChars { .. }
+                | Action::SubstituteLines { .. }
+                | Action::VisualBlockInsert { .. }
+                | Action::RepeatLastChange(_)
+                | Action::ApplyOperator {
+                    op: OperatorKind::Change,
+                    ..
+                }
+        );
+        if starts_typing && editor.is_scratch(editor.active_buffer_id()) {
+            return Err(ruvi_core::tx::TxError::NotModifiable.into());
+        }
+        Ok(())
+    }
+
     /// Drops keys that are no command, all of them, and says so. Running the
     /// last ones by themselves would edit the text (`<leader>u` + `x`).
     pub(crate) fn drop_unknown_keys(&mut self, keys: &KeySequence) {

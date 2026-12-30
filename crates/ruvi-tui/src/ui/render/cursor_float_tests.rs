@@ -1,6 +1,7 @@
 //! Tests of the float at the cursor.
 
 use super::*;
+use crate::ui::grid::CellGrapheme;
 use ruvi_core::diagnostics::DiagnosticSeverity;
 
 fn float(title: &str, lines: &[(FloatInk, &str)], selected: Option<usize>) -> CursorFloatSnapshot {
@@ -8,6 +9,7 @@ fn float(title: &str, lines: &[(FloatInk, &str)], selected: Option<usize>) -> Cu
         title: title.into(),
         lines: lines.iter().map(|&(i, l)| (i, l.to_owned())).collect(),
         selected,
+        spans: Vec::new(),
     }
 }
 
@@ -131,4 +133,29 @@ fn without_colors_the_severity_is_written() {
     let mut grid = CellGrid::new(30, 8);
     render_cursor_float(&float("", &[(ink, "tip")], None), (1, 0), &mut grid, &theme);
     assert!(grid.row_text(2).contains("H: tip"), "{}", grid_text(&grid));
+}
+
+#[test]
+fn marks_stay_on_their_letters_when_a_line_wraps() {
+    let theme = UiTheme::default();
+    let line = "  fn count(first_value: usize, second_value: usize)";
+    let mut shown = float("", &[(FloatInk::Plain, line)], None);
+    let from = line.find("second_value").unwrap();
+    shown.spans = vec![FloatSpan {
+        line: 0,
+        bytes: from..from + "second_value: usize".len(),
+        style: FloatStyle::Current,
+    }];
+    let grid = draw(&shown, (1, 0), (34, 12));
+    let underlined: String = (0..grid.height())
+        .flat_map(|row| (0..grid.width()).map(move |col| (row, col)))
+        .filter_map(|(row, col)| grid.get(row, col))
+        .filter(|cell| cell.modifiers.contains(CellModifiers::UNDERLINE))
+        .filter_map(|cell| match &cell.grapheme {
+            CellGrapheme::Inline(text) => Some(text.as_str()),
+            CellGrapheme::Interned(_) => None,
+        })
+        .collect();
+    assert_eq!(underlined, "second_value: usize", "{}", grid_text(&grid));
+    assert_eq!(grid.get(2, 2).unwrap().fg, theme.float_fg);
 }
