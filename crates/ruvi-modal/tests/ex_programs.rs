@@ -177,13 +177,13 @@ fn a_paste_into_the_command_line_runs_nothing_until_enter() {
 fn a_literal_enter_does_not_run_the_line() {
     let mut session = Session::printing("a");
     session.keys(":!ls<C-v><CR>").unwrap();
-    assert!(session.ran().is_empty());
+    assert_eq!(session.ran(), Vec::<String>::new());
     session.keys("<Esc>:<C-v>").unwrap();
     for action in session.modal.handle_paste("!ls\r".to_owned()) {
         session.run(action).unwrap();
     }
     session.keys("<CR>").unwrap();
-    assert!(session.ran().is_empty());
+    assert_eq!(session.ran(), Vec::<String>::new());
 }
 
 #[test]
