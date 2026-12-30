@@ -116,6 +116,9 @@ impl EditorMenu {
         at: (u16, u16),
         screen: (u16, u16),
     ) -> bool {
+        if offered.is_empty() {
+            return false;
+        }
         let (groups, actions) = build_debug_menu(offered);
         self.open(groups, actions, at, screen)
     }
@@ -360,14 +363,20 @@ pub(crate) fn run(
             let ui = externals.plugin_ui_mut();
             ui.right_click_offer(editor, modal.registry(), at)
         });
+        let debug = debugger::panel_menu(at, editor, &mut services.plugins);
         if let Some(plugin) = services.plugins.get_mut::<EditorMenu>() {
-            match offer {
-                Some(offer) => {
+            match (debug, offer) {
+                (Some(offered), _) => {
+                    if !offered.is_empty() && !plugin.open_debug(offered, at, screen) {
+                        modal.set_status_message(Some(TOO_SMALL_MSG.to_owned()));
+                    }
+                }
+                (None, Some(offer)) => {
                     if !plugin.offer(offer, at, screen) {
                         modal.set_status_message(Some(TOO_SMALL_MSG.to_owned()));
                     }
                 }
-                None => open_at(plugin, at, editor, modal, screen, code),
+                (None, None) => open_at(plugin, at, editor, modal, screen, code),
             }
         }
     }

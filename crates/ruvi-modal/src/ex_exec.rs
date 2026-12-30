@@ -377,7 +377,7 @@ impl ModalEngine {
                         entries.push(format!("{} {marker}{dirty}{ro} \"{name}\"", bid.0));
                     }
                 }
-                self.status_message.show(entries.join(" | "));
+                self.status_message.show(entries.join("\n"));
                 Ok(DispatchOutcome::Continue)
             }
             ExCommand::Substitute(spec) => self.execute_substitute_ex(spec, editor),

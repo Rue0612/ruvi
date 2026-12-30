@@ -10,13 +10,14 @@ const BADGE: &str = " Debug ";
 /// Columns from the output's edge to its text.
 const OUTPUT_PAD: u16 = 1;
 
-const fn ink_fg(ink: DebugInk, theme: &UiTheme) -> (Color, CellModifiers) {
+pub(super) const fn ink_fg(ink: DebugInk, theme: &UiTheme) -> (Color, CellModifiers) {
     match ink {
         DebugInk::Heading => (theme.float_border_fg, CellModifiers::BOLD),
         DebugInk::Group => (theme.debug.log, CellModifiers::NONE),
         DebugInk::Plain => (theme.fg, CellModifiers::NONE),
         DebugInk::Faint => (theme.gutter_fg, CellModifiers::NONE),
         DebugInk::Value => (theme.debug.value, CellModifiers::NONE),
+        DebugInk::Changed => (theme.debug.changed, CellModifiers::BOLD),
         DebugInk::Breakpoint(kind) => (theme.debug.sign_fg(kind), CellModifiers::NONE),
     }
 }

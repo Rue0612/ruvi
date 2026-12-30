@@ -973,6 +973,8 @@ pub fn translate_vim_replacement(tmpl: &str) -> String {
         match ch {
             '&' => out.push_str("${0}"),
             '$' => out.push_str("$$"),
+            // Typed with `<C-v><CR>`: a new line, as `\r`.
+            '\r' => out.push('\n'),
             '\\' => match chars.next() {
                 Some('0') => out.push_str("${0}"),
                 Some(d @ '1'..='9') => {
@@ -1068,7 +1070,12 @@ fn compute_post_edit_line_cursor(buf: &Buffer, edits: &[Edit], target_row: usize
         let tx = Transaction::new(cs, None, None, None, TxOrigin::User);
         let _ = tx.apply(&mut working);
     }
-    let clamped_row = target_row.min(line_count(&working).saturating_sub(1));
+    // A replacement with a line break moves the last line down.
+    let added: usize = edits
+        .iter()
+        .map(|edit| edit.replacement.matches('\n').count())
+        .sum();
+    let clamped_row = (target_row + added).min(line_count(&working).saturating_sub(1));
     let row_start_byte = working.line_to_byte(clamped_row);
     let slice = working.line(clamped_row);
     let mut len = slice.len_bytes();

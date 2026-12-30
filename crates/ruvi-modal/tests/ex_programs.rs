@@ -120,6 +120,11 @@ fn nothing_but_a_typed_line_runs_a_program() {
         ":g/a/r !ls<CR>",
         ":g/a/s/a/b/|!ls<CR>",
         ":norm :!ls<lt>CR><CR>",
+        ":norm :!ls<C-v><CR><CR>",
+        ":norm :r !ls<C-v><CR><CR>",
+        ":%norm :%!ls<C-v><CR><CR>",
+        ":g/a/norm :!ls<C-v><CR><CR>",
+        "qq:norm :!ls<C-v><CR><CR>q@q",
     ] {
         let mut session = Session::printing("a");
         let _ = session.keys(keys);
@@ -165,6 +170,20 @@ fn a_paste_into_the_command_line_runs_nothing_until_enter() {
     assert_eq!(session.ran(), Vec::<String>::new());
     let line = session.modal.cmdline_snapshot().expect("still typing");
     assert_eq!(line.text, "!ls!rm -rf x:!id");
+}
+
+/// `<C-v>` makes the `<CR>` after it part of the line, also after a paste.
+#[test]
+fn a_literal_enter_does_not_run_the_line() {
+    let mut session = Session::printing("a");
+    session.keys(":!ls<C-v><CR>").unwrap();
+    assert_eq!(session.ran(), Vec::<String>::new());
+    session.keys("<Esc>:<C-v>").unwrap();
+    for action in session.modal.handle_paste("!ls\r".to_owned()) {
+        session.run(action).unwrap();
+    }
+    session.keys("<CR>").unwrap();
+    assert_eq!(session.ran(), Vec::<String>::new());
 }
 
 #[test]
