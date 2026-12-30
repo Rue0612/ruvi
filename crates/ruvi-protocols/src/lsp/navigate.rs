@@ -29,7 +29,8 @@ use super::client::LspClient;
 use super::fanout::{self, Step};
 use super::hover::hover_markdown;
 use super::position::{byte_to_position, position_to_byte};
-use super::signature::signature_markdown;
+pub use super::signature::SignatureLine;
+use super::signature::signature_line;
 use super::uri::{path_to_uri, uri_to_path};
 use super::{PositionEncoding, RequestError};
 
@@ -124,6 +125,8 @@ pub struct NavLocation {
 pub enum NavOutcome {
     /// Hover contents as Markdown.
     Hover(String),
+    /// The signature of the call being typed.
+    Signature(SignatureLine),
     /// Sorted, de-duplicated locations (never empty).
     Locations(Vec<NavLocation>),
     /// A server answered but had nothing.
@@ -288,8 +291,8 @@ async fn query(
                 .document_request::<SignatureHelpRequest>(uri, version, params)
                 .await?;
             return Ok(help
-                .and_then(|h| signature_markdown(&h))
-                .map_or(NavOutcome::Nothing, NavOutcome::Hover));
+                .and_then(|h| signature_line(&h))
+                .map_or(NavOutcome::Nothing, NavOutcome::Signature));
         }
         NavKind::Definition => goto!(DefinitionRequest, DefinitionParams),
         NavKind::Declaration => goto!(DeclarationRequest, DeclarationParams),

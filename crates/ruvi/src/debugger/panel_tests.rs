@@ -1,6 +1,7 @@
-use ruvi_protocols::dap::types::{Scope, Source};
-use ruvi_protocols::dap::worker::FrameView;
+use ruvi_protocols::dap::types::{Scope, Source, StackFrame};
+use ruvi_protocols::dap::worker::{FrameView, Stop};
 
+use super::super::changes::Seen;
 use super::*;
 
 const ROOT: &str = "/project";
@@ -27,13 +28,13 @@ fn frame(name: &str, path: Option<&str>, line: u32) -> StackFrame {
     }
 }
 
-fn stopped() -> Stopped {
+fn stop() -> Stop {
     let scope = |name: &str, variables_reference| Scope {
         name: name.to_owned(),
         variables_reference,
         expensive: false,
     };
-    Stopped::new(Stop {
+    Stop {
         reason: "breakpoint".to_owned(),
         description: None,
         frames: vec![
@@ -52,7 +53,11 @@ fn stopped() -> Stopped {
                 variable("", "{}", 0),
             ],
         },
-    })
+    }
+}
+
+fn stopped() -> Stopped {
+    Stopped::new(stop(), Seen::default())
 }
 
 fn texts(lines: &Lines) -> Vec<String> {
@@ -140,24 +145,70 @@ fn names_of_functions_are_short() {
     }
 }
 
+fn path(names: &[&str]) -> VariablePath {
+    names.iter().map(|&name| name.to_owned()).collect()
+}
+
+/// The lines whose value changed.
+fn changed(lines: &Lines) -> Vec<String> {
+    let changed = lines.lines.iter().filter(|(line, _)| {
+        let mut inks = line.pieces.iter().map(|(ink, _)| *ink);
+        inks.any(|ink| ink == DebugInk::Changed)
+    });
+    let text = |(line, _): &(DebugLine, Entry)| line.pieces[1].1.trim().to_owned();
+    changed.map(text).collect()
+}
+
 #[test]
-fn values_are_next_to_the_first_line_that_names_them() {
-    let code = [
-        "fn address() {}",
-        "fn add(a: i32, b: i32) -> i32 { // sum",
-        "    let sum = a + b;",
-        "    let later = sum;",
-        "}",
-    ];
-    let locals = [
+fn what_changed_since_the_last_stop_stands_out() {
+    let mut panel = Panel::default();
+    let point = path(&["Local", "point"]);
+    panel.toggle(point);
+    let show = |stopped: &Stopped| changed(&panel.lines(Some(stopped), &[], Path::new(ROOT)));
+    let mut first = stopped();
+    first.keep_parts(5, vec![variable("x", "3", 0), variable("y", "1", 0)]);
+    assert_eq!(show(&first), Vec::<String>::new());
+
+    let mut later = stop();
+    later.view.locals = vec![
         variable("a", "3", 0),
-        variable("b", "4", 0),
-        variable("sum", &"7".repeat(50), 0),
-        variable("later", "0", 0),
+        variable("point", "{x:4}", 8),
+        variable("sum", "7", 0),
     ];
-    let values = inline_values("demo::add", &locals, 0..=3, |row| code[row].to_owned());
-    let long = format!("sum = {}\u{2026}", "7".repeat(INLINE_CHARS));
-    let expected = BTreeMap::from([(1, "a = 3, b = 4".to_owned()), (2, long)]);
-    assert_eq!(values, expected);
-    assert!(inline_values("demo::other", &locals, 0..=3, |row| code[row].to_owned()).is_empty());
+    let mut second = Stopped::new(later, first.into_seen());
+    second.keep_parts(8, vec![variable("x", "4", 0), variable("y", "1", 0)]);
+    assert_eq!(show(&second), ["point", "x", "sum"]);
+
+    // Another call and back: still what changed since the stop before.
+    let view = second.stop.view.clone();
+    let mut caller = view.clone();
+    caller.index = 1;
+    caller.locals.clear();
+    second.show_call(caller);
+    assert_eq!(show(&second), Vec::<String>::new());
+    second.show_call(view);
+    assert_eq!(show(&second), ["point", "x", "sum"]);
+}
+
+#[test]
+fn a_watched_variable_is_read_where_it_is() {
+    let mut stopped = stopped();
+    let mut panel = Panel::default();
+    let x = path(&["Local", "point", "x"]);
+    panel.toggle_watch(x.clone());
+    panel.toggle_watch(path(&["Local", "gone"]));
+    let watch = |stopped: &Stopped| {
+        let lines = panel.lines(Some(stopped), &[], Path::new(ROOT));
+        (texts(&lines)[6..9].to_vec(), lines.wanted)
+    };
+    let (text, wanted) = watch(&stopped);
+    let gone = "    gone    not in this call|";
+    assert_eq!(text, [" Watch|", "    point.x \u{2026}|", gone]);
+    assert_eq!(wanted, [5]);
+    stopped.keep_parts(5, vec![variable("x", "3", 0)]);
+    let (text, wanted) = watch(&stopped);
+    assert_eq!(text, [" Watch|", "    point.x = 3|", gone]);
+    assert_eq!(wanted, Vec::<i64>::new());
+    panel.toggle_watch(x.clone());
+    assert!(!panel.is_watched(&x));
 }

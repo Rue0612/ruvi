@@ -61,6 +61,7 @@ The keys are fixed. The plugin's own keys are listed in the window.
 | `y`, or a click on the text | Copy the line the window offers, if it has one |
 | `<Tab>` | Between the field and the choices |
 | `q` / `<Esc>` | Close |
+| `:` | Close and open the command line, unless the window has a text field or a key `:` of its own |
 
 ## Colors
 

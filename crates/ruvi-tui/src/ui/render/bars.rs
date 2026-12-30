@@ -4,6 +4,7 @@
 use std::path::Path;
 
 use super::*;
+use ruvi_core::debug_view::DebugView;
 use ruvi_core::file_lines::line_count;
 
 pub(super) fn render_dividers(
@@ -261,7 +262,7 @@ fn render_pane_statusline(
         && let Some((view, _)) = &snapshot.debug
     {
         let at = (row, col + 1, left_limit);
-        write_debug_status(&view.status, at, grid, theme);
+        write_debug_status(view, at, grid, theme);
     }
 
     if pos_len < pane_width {
@@ -279,14 +280,32 @@ fn render_pane_statusline(
     }
 }
 
+/// The color of what the debugger is doing.
+fn debug_status_fg(view: Option<&DebugView>, theme: &UiTheme) -> Color {
+    let failed = view.and_then(|view| view.stop.as_ref()?.problem.as_ref());
+    match failed {
+        Some(_) => theme.diagnostic_error_fg,
+        None => theme.debug.stopped_fg,
+    }
+}
+
 fn write_debug_status(
-    status: &str,
+    view: &DebugView,
     (row, col, end): (u16, u16, u16),
     grid: &mut CellGrid,
     theme: &UiTheme,
 ) {
-    let (fg, bg) = (theme.debug.stopped_fg, theme.statusline_bg);
-    let _ = write_span(grid, row, col, end, status, fg, bg, CellModifiers::NONE);
+    let (fg, bg) = (debug_status_fg(Some(view), theme), theme.statusline_bg);
+    let _ = write_span(
+        grid,
+        row,
+        col,
+        end,
+        &view.status,
+        fg,
+        bg,
+        CellModifiers::NONE,
+    );
 }
 
 /// Draws one window's statusline in the `modern` style (see [`crate::ui::statusline`]).
@@ -404,7 +423,7 @@ pub(super) fn render_modern_statusline(
                 CellModifiers::NONE,
             ),
             Role::Debug => (
-                theme.debug.stopped_fg,
+                debug_status_fg(snapshot.debug.as_ref().map(|(view, _)| view), theme),
                 theme.statusline_bg,
                 CellModifiers::NONE,
             ),

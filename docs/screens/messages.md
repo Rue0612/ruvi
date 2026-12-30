@@ -12,13 +12,13 @@ To report a result or an error without taking the keyboard.
 
 It stays until the next message or command, and takes no key.
 
-![An error on the bottom line](https://raw.githubusercontent.com/Rue0612/ruvi-media/a7da5d9a97d50e91b8167a2806aee2a9177d4b56/ruvi/screens-main-command-messages-2/n-error.png)
+![An error on the bottom line](https://raw.githubusercontent.com/Rue0612/ruvi-media/0960e2d2e5bf287e26f5ccfecd8d82e1989e3c91/ruvi/message-fixes/m-save.png)
 
 ### Longer than the line
 
-It wraps over the rows above, statusline included, and waits for a key.
+It takes the rows above too, statusline included, and waits for a key. A line that doesn't fit wraps, and a list such as `:ls` has one entry per row.
 
-![A message of two rows](https://raw.githubusercontent.com/Rue0612/ruvi-media/a7da5d9a97d50e91b8167a2806aee2a9177d4b56/ruvi/screens-main-command-messages-2/n-hit.png)
+![A message of two rows](https://raw.githubusercontent.com/Rue0612/ruvi-media/0960e2d2e5bf287e26f5ccfecd8d82e1989e3c91/ruvi/message-fixes/m-ls.png)
 
 ### Taller than the screen
 
@@ -30,7 +30,7 @@ It takes the whole screen, one page at a time, with `-- More --`.
 
 `:messages` opens the last 500 messages in a read-only tab, newest last. Questions aren't kept, and nothing is saved to disk.
 
-![The message history](https://raw.githubusercontent.com/Rue0612/ruvi-media/a7da5d9a97d50e91b8167a2806aee2a9177d4b56/ruvi/screens-main-command-messages-2/n-messages.png)
+![The message history](https://raw.githubusercontent.com/Rue0612/ruvi-media/0960e2d2e5bf287e26f5ccfecd8d82e1989e3c91/ruvi/message-fixes/m-messages.png)
 
 ### What a program printed
 
@@ -74,5 +74,3 @@ These keys are fixed. `:messages clear` empties the history.
 
 - These don't have the shared look of [0099](../decisions/0099-one-look-for-every-box.md).
 - An error has the same color as any other message.
-- `:ls` joins its entries with `|` instead of giving each its own row.
-- The history's tab is called `[No Name]`.

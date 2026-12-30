@@ -116,7 +116,9 @@ fn open_files_and_the_tree_stay_the_same_after_cd() {
             (b"__IDLE__", b"ichanged \x1b"),
             (b"__IDLE__", b":w\r"),
             (b"written", b":w b.txt\r"),
-            (b"b.txt", b":q\r"),
+            // Not the name: letters of the command still on screen are not
+            // drawn again, so it may never come in one piece.
+            (b"written", b":q\r"),
         ],
     );
     let read = |path: &Path| fs::read_to_string(path).ok();
