@@ -125,6 +125,7 @@ impl BreakpointForm {
                 condition,
                 hits,
                 message,
+                waiting: false,
             },
         });
         self.0 = None;

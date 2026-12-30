@@ -1,5 +1,6 @@
 //! Persistence helpers for undo history, crash recovery, and editor state (`T2.3`).
 
+pub mod breakpoints;
 pub mod history;
 mod limits;
 pub mod recovery;
@@ -24,7 +25,8 @@ pub use crate::path_util::strip_windows_verbatim_str;
 
 use limits::Limits;
 
-pub use history::{Keep, Stored, prune_undo_files};
+pub use breakpoints::{BREAKPOINTS_EXTENSION, load_breakpoints, save_breakpoints};
+pub use history::{Keep, Stored, UNDO_EXTENSION, prune_files};
 pub use recovery::{
     RecoveryLiveness, RecoveryRecord, RopeText, current_hostname, new_recovery_path,
     read_recovery_record, recovery_copies_of, remove_recovery_copy, unix_now_secs,
@@ -81,6 +83,8 @@ pub struct PersistencePaths {
     pub state_file: PathBuf,
     /// Path to `history.bin` (when each entry of `state.bin` was last used).
     pub ages_file: PathBuf,
+    /// Directory storing the breakpoints of each project.
+    pub breakpoints_dir: PathBuf,
 }
 
 impl PersistencePaths {
@@ -92,6 +96,7 @@ impl PersistencePaths {
             recovery_dir: data_dir.join("recovery"),
             state_file: data_dir.join("state.bin"),
             ages_file: data_dir.join("history.bin"),
+            breakpoints_dir: data_dir.join("breakpoints"),
         }
     }
 }

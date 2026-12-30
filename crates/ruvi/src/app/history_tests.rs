@@ -95,3 +95,30 @@ fn turning_one_off_while_running_erases_and_forgets_it() {
     assert_eq!(disk.command_history.len(), 0);
     assert_eq!(disk.search_history, ["needle"]);
 }
+
+#[test]
+fn breakpoints_come_back_only_while_they_are_kept() {
+    const ON: &str = "[breakpoints]\nenabled = true\n";
+    let rig = Rig::old("");
+    let project = tempdir().unwrap();
+    let file = project.path().join("a.rs");
+    std::fs::write(&file, "a\n").unwrap();
+    // How many come back with `config`; it then quits with one.
+    let back = |config| {
+        let mut history = rig.start(config);
+        let mut editor = EditorState::new();
+        editor.open_file(&file).unwrap();
+        history.restore_breakpoints(project.path(), &mut editor);
+        let back = editor.breakpoints().len();
+        if back == 0 {
+            editor.toggle_breakpoint();
+        }
+        history.save_breakpoints(&editor);
+        back
+    };
+    assert_eq!(back(""), 0);
+    assert_eq!(back(ON), 0, "off wrote nothing");
+    assert_eq!(back(ON), 1);
+    assert_eq!(back(""), 0);
+    assert_eq!(back(ON), 0, "off erased it");
+}

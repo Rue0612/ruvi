@@ -12,6 +12,7 @@ Every task follows `AGENTS.md` and updates `:help` in the same PR. Code cites th
 - `T3.6`: `:help` reference, checked by tests
 - `T4.1`: LSP client
 - `T5.1`: debug protocol client for `codelldb` (decision 0059)
+- `T5.2`: debugger UI (`docs/screens/debug.md`)
 - `T7.1`: external plugin API v1
 - `T7.2`: plugin supervisor and Linux sandbox
 - `T7.3`: package manager with prebuilt plugin releases, and `:packages`
@@ -23,7 +24,6 @@ Every task follows `AGENTS.md` and updates `:help` in the same PR. Code cites th
 - `T3.3` Pickers. Done: files, text search and recent files, open tabs, word, help, keymaps and commands. Missing: diagnostics, Git status and themes with live preview. **In progress:** finding what is missing compared with Neovim, here and in `T4.2a` and `T4.2b`.
 - `T4.2a` LSP in the editor. Done: hover, go to, references, rename, code actions, diagnostics, trust dialog, inlay hints. Missing: symbols, semantic tokens in folds, diagnostics and LSP renames in the file tree, `:CheckHealth`.
 - `T4.2b` Completion and format. Done: completion menu, fields of snippets, file paths, format, format on save, work progress window. Missing: signature help while typing, `markdownlint`.
-- `T5.2` Debugger UI. Done: breakpoints in the editor, and running a program with its panel, output, steps, expressions, changed and watched values, the stop at a panic, the value at the cursor, and the test at the cursor. What is left is in its row under Beta 0.2.
 
 ## Now
 
@@ -57,8 +57,7 @@ Approved after the list below was written.
 | Task | What | Keys |
 | :--- | :--- | :--- |
 | `T3.7` | Options to save automatically and to close old files automatically, never one with unsaved changes. The rest is done: every open file is a tab, with a preview tab (decision 0048), and a picker for the open ones. | |
-| `T5.2` | Debugger UI: saved breakpoints. Screens approved, with Visual Studio and JetBrains as the model. | `<F5>`, `<F1>` to `<F3>`, `<F7>`, `<leader>d`, `<leader>b` |
-| `T5.3` | Local socket for other programs: `0700` directory, same user only, 8 MB messages, `debug.*` refused until approved. Needs `T5.2`. | a key to choose: `<leader>dp` pauses |
+| `T5.3` | Local socket for other programs: `0700` directory, same user only, 8 MB messages, `debug.*` refused until approved. | a key to choose: `<leader>dp` pauses |
 | `T6.1` | Inspect other branches and worktrees without touching the working tree. | `<leader>gB`, `<leader>gw` |
 | `T6.3` | Animations that any key interrupts: smooth scroll, cursor, yank, jump, floats, tabs. No CPU use when idle. | |
 | `T6.4` | `:WhySlow`, `:FlightRecorder`, and benchmarks: cold start under 15 ms, key to frame under 4 ms at p99. Needs `T5.3`, `T6.1` and `T6.3`. | |

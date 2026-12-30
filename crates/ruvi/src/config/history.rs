@@ -56,6 +56,7 @@ pub struct HistoryConfig {
     pub marks: Kept,
     pub cursors: Kept,
     pub undo: Kept,
+    pub breakpoints: Kept,
 }
 
 impl HistoryConfig {
@@ -69,6 +70,7 @@ impl HistoryConfig {
             marks: self.marks.duration(),
             cursors: self.cursors.duration(),
             undo: self.undo.duration(),
+            breakpoints: self.breakpoints.duration(),
         }
     }
 }
