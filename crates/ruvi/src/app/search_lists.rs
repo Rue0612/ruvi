@@ -1,10 +1,11 @@
 //! The picker's lists that need the editor or the modal engine: the word under
-//! the cursor (`<leader>sw`), help (`<leader>sh`), keys (`<leader>sk`) and
+//! the cursor (`<leader>sw`), the buffer's lines (`<leader>/`), help (`<leader>sh`), keys (`<leader>sk`) and
 //! commands (`<leader>sc`), and what choosing from them does. Also the files of
 //! Ruvi's config folder (`<leader>sr`), as the host knows where it is.
 
 use std::path::Path;
 
+use ruvi_core::coords::BufferPoint;
 use ruvi_modal::keymap_spec::name_of_action;
 use ruvi_modal::{KeyScope, KeymapRegistry, word_under_cursor};
 
@@ -14,6 +15,7 @@ use crate::features::picker::{self, ListItem, Picker};
 use crate::*;
 
 const WORD: &str = "picker.word";
+const LINES: &str = "picker.lines";
 const HELP: &str = "picker.help";
 const KEYMAPS: &str = "picker.keymaps";
 const COMMANDS: &str = "picker.commands";
@@ -26,7 +28,7 @@ const NO_WORD: &str = "No word under the cursor";
 
 /// Whether `id` is a list this module opens.
 pub(crate) fn is_command(id: &str) -> bool {
-    [WORD, HELP, KEYMAPS, COMMANDS, CONFIG].contains(&id)
+    [WORD, LINES, HELP, KEYMAPS, COMMANDS, CONFIG].contains(&id)
 }
 
 /// Opens the list `id` names.
@@ -71,6 +73,7 @@ pub(crate) fn open(
             Some(word) => picker.open_word(word),
             None => modal.set_status_message(Some(NO_WORD.to_owned())),
         },
+        LINES => picker.open_lines(editor),
         HELP => picker.open_list("Help", help_items()),
         KEYMAPS => picker.open_list("Keymaps", key_items(modal.registry())),
         COMMANDS => {
@@ -160,6 +163,13 @@ pub(crate) fn accept(
     services: &mut RuntimeServices,
 ) {
     match chosen {
+        HostRequest::GoToLine { buffer, row, col } if editor.active_buffer_id() == buffer => {
+            let to = BufferPoint::new(BufferRow(row), col);
+            let pos = editor.active_buffer().point_to_char(to);
+            editor.record_jump();
+            editor.set_cursor(pos);
+            sync_viewport(editor, grid.width(), grid.height());
+        }
         HostRequest::Help(tag) => {
             open_help_topic(Some(&tag), editor, modal, services.tree_float);
         }

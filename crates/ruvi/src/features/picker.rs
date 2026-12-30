@@ -19,8 +19,9 @@
 //! `<leader><leader>` lists the open tabs, given by the host
 //! ([`Picker::open_tabs`]). It opens ready to choose; `/` searches.
 //!
-//! `<leader>sr` lists the files of Ruvi's config folder, `<leader>sw` searches the word under the cursor, and `<leader>sh`,
-//! `<leader>sk` and `<leader>sc` list the help tags, the keys and the commands,
+//! `<leader>/` lists the lines of the active buffer, `<leader>sr` the files of
+//! Ruvi's config folder, `<leader>sw` searches the word under the cursor, and
+//! `<leader>sh`, `<leader>sk` and `<leader>sc` list the help tags, the keys and the commands,
 //! all given by the host.
 //!
 //! `<leader>hp` lists what waits for the user in the plugins' chats
@@ -39,6 +40,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use ruvi_core::editor::EditorState;
 use ruvi_core::list_scroll::{default_scrolloff, list_scroll};
 use ruvi_modal::{KeyCode, KeyPress};
 #[cfg(test)]
@@ -47,6 +49,7 @@ use ruvi_tui::ui::{CellGrid, UiTheme};
 use self::choose::Choosing;
 use self::files::FilesSource;
 use self::grep::GrepSource;
+use self::lines::LinesSource;
 use self::list::ListSource;
 use self::pending::PendingSource;
 use self::recent::RecentSource;
@@ -236,6 +239,15 @@ impl Picker {
         self.refilter();
     }
 
+    /// Shows the picker over the lines of the active buffer, from the
+    /// cursor's line.
+    pub(crate) fn open_lines(&mut self, editor: &EditorState) {
+        self.worker.cancel_grep();
+        self.show(LinesSource::new(editor));
+        self.refilter();
+        self.selected = self.source_as().map_or(0, LinesSource::start);
+    }
+
     /// Shows the picker over what waits for the user.
     pub(crate) fn open_pending(&mut self, items: Vec<PendingItem>) {
         self.worker.cancel_grep();
@@ -385,6 +397,9 @@ mod grep;
 
 #[path = "picker_list.rs"]
 mod list;
+
+#[path = "picker_lines.rs"]
+mod lines;
 
 #[path = "picker_pending.rs"]
 mod pending;

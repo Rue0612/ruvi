@@ -64,6 +64,10 @@ Theme keys: `float_bg` behind the text, `gutter_fg` for the numbers, and the syn
 
 The same window and keys, searching text as you type. The text is literal, not a regex, and an uppercase letter makes it case-sensitive. `<CR>` opens the file at the match. While a new search runs, the last matches stay in `gutter_fg` and can't be opened. It skips files over 1 MiB, binary files and files that aren't UTF-8, and stops at 1000 lines (`1000+`).
 
+## Lines of This File (`<leader>/`)
+
+The lines of the open file that aren't blank, also when it isn't saved, starting at the cursor's line. The match is fuzzy, and an uppercase letter makes it case-sensitive. `<CR>` goes to the match, and `<C-o>` goes back. Of a very long line, the first 1000 characters after its indent are searched.
+
 ## Word Under the Cursor (`<leader>sw`)
 
 The text search, already holding the word under the cursor and matching it as a whole word only. Once you edit the text, it searches as `<leader>sg` does.

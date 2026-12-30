@@ -5,6 +5,7 @@ Every default key by mode. `<leader>` is Space. Any key here can be changed or d
 ## Normal mode
 
 - `<leader>sf` / `<leader>sg` — Find files / text (`:help picker`)
+- `<leader>/` — Find a line of this file (`:help picker`)
 - `<leader>sw` — Find the word under the cursor (`:help picker`)
 - `<leader>sh` / `<leader>sk` / `<leader>sc` — Find help / keys / commands (`:help picker`)
 - `<leader>sr` — Find files in Ruvi's config folder (`:help picker`)

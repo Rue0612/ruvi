@@ -77,6 +77,12 @@ const PICKER: &[DefaultBinding] = &[
         "picker.commands",
         "[S]earch [C]ommands",
     ),
+    row(
+        "normal",
+        "<leader>/",
+        "picker.lines",
+        "[/] Search the lines of this file",
+    ),
     row("normal", "<leader>sf", "picker.files", "[S]earch [F]iles"),
     row("normal", "<leader>sg", "picker.grep", "[S]earch by [G]rep"),
     row(
