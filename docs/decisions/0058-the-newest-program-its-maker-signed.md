@@ -1,6 +1,6 @@
 # 0058. Ruvi installs the newest program that a sidecar needs, if its maker signed it
 
-Accepted, 2026-12-26. Adds to [0025](./0025-plugin-sidecars.md).
+Accepted, 2026-12-26. Adds to [0025](./0025-plugin-sidecars.md). For a maker that doesn't sign, see [0084](./0084-a-program-its-maker-does-not-sign-is-pinned.md).
 
 **Decision:**
 - A sidecar can declare a `[program]` in `ruvi-sidecar.toml`: where its maker publishes it, the maker's public key and that key's fingerprint.

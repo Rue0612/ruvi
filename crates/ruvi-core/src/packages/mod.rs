@@ -27,6 +27,7 @@ pub mod plugin_manifest;
 pub mod plugins;
 pub mod prebuilt;
 pub mod programs;
+mod programs_pinned;
 mod queries;
 pub mod servers;
 pub mod service_access;
