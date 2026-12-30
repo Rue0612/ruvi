@@ -73,6 +73,8 @@ pub struct ThemeFile {
     pub dialog_key_fg: Option<String>,
     /// Choice dialog background of the selected answer.
     pub dialog_selected_bg: Option<String>,
+    /// Text of the selected row of a list, which then is a full block.
+    pub dialog_selected_fg: Option<String>,
     /// Hit-enter and more prompts under a long message.
     pub more_msg_fg: Option<String>,
     /// Mark letters in the sign column.
@@ -190,14 +192,16 @@ pub struct ThemeFile {
     pub debug_value_fg: Option<String>,
     /// Value of a variable that changed since the last stop.
     pub debug_changed_fg: Option<String>,
-    /// Search match foreground color (`Search`).
+    /// Search match text, or `"syntax"` to keep the hue of its code.
     pub search_fg: Option<String>,
     /// Search match background color (`Search`).
     pub search_bg: Option<String>,
-    /// Current focused search match foreground color (`CurSearch`).
+    /// Current match text, or `"syntax"` to keep the hue of its code.
     pub cursearch_fg: Option<String>,
     /// Current focused search match background color (`CurSearch`).
     pub cursearch_bg: Option<String>,
+    /// The terminal's cursor, or `"none"` for the terminal's own color.
+    pub cursor_bg: Option<String>,
     /// Just-yanked text foreground (`IncSearch`).
     pub yank_fg: Option<String>,
     /// Just-yanked text background (`IncSearch`).
@@ -273,10 +277,11 @@ pub struct ThemeFile {
 
 impl ThemeFile {
     /// The plugin colors (`plugin_*_fg`, `[plugin.<name>]`, decision 0033),
-    /// `word_bg` and the colors of the map tab.
+    /// `word_bg`, the selected row's text and the colors of the map tab.
     pub(super) fn apply_plugin_colors(&self, theme: &mut UiTheme) -> Result<(), ThemeError> {
         super::theme_plugin::apply_plugin_colors(theme, self)?;
         self.apply_word_color(theme)?;
+        self.apply_selected_text(theme)?;
         self.apply_map_colors(theme)
     }
 
@@ -287,6 +292,17 @@ impl ThemeFile {
             theme.word_bg = theme.visual_bg;
         }
         apply_color(&mut theme.word_bg, self.word_bg.as_deref(), "word_bg")
+    }
+
+    /// Applies `dialog_selected_fg`. A file that leaves it out and sets
+    /// `dialog_selected_bg` has none: its parent's was for another background.
+    fn apply_selected_text(&self, theme: &mut UiTheme) -> Result<(), ThemeError> {
+        if let Some(raw) = &self.dialog_selected_fg {
+            theme.dialog_selected_fg = Some(super::parse_color(raw, "dialog_selected_fg")?);
+        } else if self.dialog_selected_bg.is_some() {
+            theme.dialog_selected_fg = None;
+        }
+        Ok(())
     }
 
     /// Applies the `map_*` colors. A key the file leaves out follows the

@@ -11,6 +11,7 @@ To get to a file, a line, a help topic, a key, a command or a tab by typing part
 | `<leader>sf` | Files of the project | Opens |
 | `<leader>sg`, `<leader>sw` | Text in the project, or the word under the cursor | Opens at the line |
 | `<leader>sd` | Problems of the open files, each with the mark of its severity | Goes to the place |
+| `<leader>s/` | Text in the open files, also what isn't saved | Goes to the match |
 | `<leader>/` | Lines of the open file, from the cursor's | Goes to the match |
 | `gO` | Symbols of the open file, indented by what holds them, each with its kind | Goes to the name |
 | `gW` | Symbols of the project, each with its kind, what holds it, its file and line | Goes to the name |
@@ -53,6 +54,10 @@ Files:
 Text:
 
 ![Searching text](https://raw.githubusercontent.com/Rue0612/ruvi-media/16a9136825be923c4b7ab92b19684e792dca221f/ruvi/search-palette-2/grep.png)
+
+Text in the open files, also a line that isn't saved:
+
+![Searching text in the open files](https://raw.githubusercontent.com/Rue0612/ruvi-media/5889e721de070903832d11a32f840ef1a1b0f55d/ruvi/open-grep/open-files.png)
 
 Help:
 
@@ -148,7 +153,7 @@ The lists open with the actions `picker.files`, `picker.grep`, `picker.word`, `p
 | Box | `float_bg` mixed toward `fg` |
 | Box's bar | `gutter_fg` |
 | Search field | `float_bg` |
-| Selected row and its bar | `dialog_selected_bg`, `float_border_fg` |
+| Selected row and its bar | `dialog_selected_bg`, `dialog_selected_fg` if the theme sets it ([decision 0128](../decisions/0128-the-selected-row-can-be-a-full-block.md)), `float_border_fg` |
 | Text | `float_fg` |
 | Matched letters | `statusline_mode_bg` |
 | Count, folders, what keys do | `plugin_muted_fg` (`sign_fg` when not set) |

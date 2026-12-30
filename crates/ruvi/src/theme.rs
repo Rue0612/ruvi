@@ -40,7 +40,10 @@ use self::theme_inlay::apply_inlay;
 mod theme_load;
 #[path = "theme_plugin.rs"]
 mod theme_plugin;
+#[path = "theme_search.rs"]
+mod theme_search;
 pub use self::theme_load::{load_theme, load_theme_or_default, load_theme_reporting};
+use self::theme_search::apply_search;
 #[path = "theme_syntax.rs"]
 mod theme_syntax;
 #[path = "theme_tabline.rs"]
@@ -192,6 +195,7 @@ fn apply_theme_file(theme: &mut UiTheme, file: &ThemeFile) -> Result<(), ThemeEr
     apply_git(theme, file)?;
     apply_debug(theme, file)?;
     apply_inlay(theme, file)?;
+    apply_search(theme, file)?;
     apply_diagnostics(theme, file)?;
     apply_color(&mut theme.fg, file.fg.as_deref(), "fg")?;
     apply_color(&mut theme.bg, file.bg.as_deref(), "bg")?;
@@ -387,18 +391,6 @@ fn apply_theme_file(theme: &mut UiTheme, file: &ThemeFile) -> Result<(), ThemeEr
         &mut theme.statusline_inactive_bg,
         file.statusline_inactive_bg.as_deref(),
         "statusline_inactive_bg",
-    )?;
-    apply_color(&mut theme.search_fg, file.search_fg.as_deref(), "search_fg")?;
-    apply_color(&mut theme.search_bg, file.search_bg.as_deref(), "search_bg")?;
-    apply_color(
-        &mut theme.cursearch_fg,
-        file.cursearch_fg.as_deref(),
-        "cursearch_fg",
-    )?;
-    apply_color(
-        &mut theme.cursearch_bg,
-        file.cursearch_bg.as_deref(),
-        "cursearch_bg",
     )?;
     apply_color(&mut theme.yank_fg, file.yank_fg.as_deref(), "yank_fg")?;
     apply_color(&mut theme.yank_bg, file.yank_bg.as_deref(), "yank_bg")?;

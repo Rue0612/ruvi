@@ -76,7 +76,7 @@ The keys are fixed, except the approve key: `[keymaps.dialog]`, `y` by default. 
 | Text and ordinary title | `float_fg` |
 | Bar of an ordinary box | `gutter_fg` |
 | Bar and title: permission, can't be undone | `plugin_warn_fg`, `plugin_error_fg` |
-| Selected row and its bar | `dialog_selected_bg`, `float_border_fg` |
+| Selected row and its bar | `dialog_selected_bg`, `dialog_selected_fg` if the theme sets it ([decision 0128](../decisions/0128-the-selected-row-can-be-a-full-block.md)), `float_border_fg` |
 | Letters and keys | `dialog_key_fg` |
 | Who asks, what a key does, answers that wait | `plugin_muted_fg` |
 | Which lines are shown | `more_msg_fg` |

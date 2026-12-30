@@ -77,7 +77,8 @@ impl EditorState {
     /// scratch buffer (a plugin's chat) highlights.
     #[must_use]
     pub fn search_matches(&self) -> (&SearchRows, Option<(BufferRow, usize, usize)>) {
-        (&self.search_highlights, self.current_search_match)
+        let (row, byte_col) = self.cursor_row_byte_col();
+        (&self.search_highlights, self.search_match_at(row, byte_col))
     }
 
     /// Whether buffer `id` is a scratch buffer.
