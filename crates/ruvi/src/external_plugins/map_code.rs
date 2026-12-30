@@ -13,9 +13,9 @@
 use std::collections::BTreeMap;
 use std::ops::Range;
 
-use compact_str::CompactString;
 use ruvi_core::coords::{BufferRow, CharIdx};
 use ruvi_core::editor::{BufferId, EditorState, WindowId};
+use ruvi_core::file_lines::line_count;
 use ruvi_core::flow::{FlowNodeState, FlowSession};
 use ruvi_core::review::{ReviewFile, ReviewSession};
 use ruvi_core::statusline::guess_filetype;
@@ -103,18 +103,18 @@ fn open_copy(
     };
     let copy = editor.open_text(&text, None);
     let _ = editor.set_scratch(copy);
-    let name = CompactString::from(file.path.display().to_string());
+    let name = file.path.display().to_string();
     let _ = editor.set_unsaved_name(copy, Some(name));
     if let Some(buf) = editor.buffer_mut(copy) {
         buf.set_readonly(true);
-        buf.set_filetype(guess_filetype(&file.path).map(CompactString::from));
+        buf.set_filetype(guess_filetype(&file.path));
     }
     (copy, version)
 }
 
 fn put_cursor_on_row(editor: &mut EditorState, row: usize) {
     let rope = editor.active_buffer().rope();
-    let line = row.min(rope.len_lines().saturating_sub(1));
+    let line = row.min(line_count(rope).saturating_sub(1));
     editor.set_cursor(CharIdx(rope.line_to_char(line)));
 }
 
@@ -173,7 +173,7 @@ pub(crate) fn show(
         return None;
     }
     let (copy, drawn) = open_copy(editor, draft, shown.file);
-    let _ = editor.set_window_key_layer(win, Some(CompactString::new(MAP_FILETYPE)));
+    let _ = editor.set_window_key_layer(win, Some(String::from(MAP_FILETYPE)));
     // A line cut at the window's edge would hide part of a change.
     editor.window_options_mut().wrap = true;
     let mut code = MapCode {
@@ -234,11 +234,11 @@ pub(crate) fn toggle_editing(
         let old = code.copy;
         (code.copy, code.drawn) = open_copy(editor, draft, shown.file);
         let _ = editor.delete_buffer(old, true);
-        let _ = editor.set_window_key_layer(win, Some(CompactString::new(MAP_FILETYPE)));
+        let _ = editor.set_window_key_layer(win, Some(String::from(MAP_FILETYPE)));
         code.draw_marks(editor, (win, code.copy), shown);
     } else {
         let _ = editor.switch_buffer(draft);
-        let _ = editor.set_window_key_layer(win, Some(CompactString::new(MAP_EDIT_FILETYPE)));
+        let _ = editor.set_window_key_layer(win, Some(String::from(MAP_EDIT_FILETYPE)));
         code.draw_marks(editor, (win, draft), shown);
     }
     code.editing = !code.editing;

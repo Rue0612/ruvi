@@ -2,21 +2,35 @@
 
 ## Floating File Tree Explorer (`\`)
 
-`\` or `ruvi <dir>` opens it. `file_tree = false` turns it off.
+`\` or `ruvi <dir>` opens it. `file_tree = false` turns it off. It is a box over the dimmed editor, with the keys at its foot.
+
+`file_tree_layout = "preview"` makes the box wider, with the text of the selected file beside the list, as in the searches (`:help search-preview`). It is only read, never opened: the wheel over it scrolls it. A folder shows no text, and on a screen under 90 columns or 16 rows the box is the plain one.
+
+`file_tree_layout = "sidebar"` puts it at the left instead, with the code in sight. It stays open while you edit and after a file is opened.
+
+- `\` opens it, or gives it the keys; inside it, `\` or `q` closes it
+- `<C-Left>` or `<C-w>h` from the leftmost window goes to it; `<C-Right>`, `<C-w>l`, `<C-w>w` or `<Esc>` go back to the code
+- `:` opens the command line and the sidebar stays; from the box, it closes the box
+- A click on it or on the code moves the keys there; the wheel scrolls what is under the pointer
+- Drag its last column to make it wider or narrower (`file_tree_width` sets where it starts)
+
+On a screen under 60 columns, and in a plugin's view, `\` shows the box.
+
+A file that differs from the last commit has a mark at the right, and its name the same color: `M` changed, `A` staged and new, `?` not tracked by Git. The marks never run the repository's filters, so a file whose line endings Git converts may show `M`.
 
 - `j` / `k`, `gg` / `G` — Move
 - `<CR>` / `l` / `o` — Open a file or folder
 - `h` / `<BS>` — Close the folder, or go to its parent
 - `a` — Create a file (a folder when the name ends with `/`)
 - `r` — Rename; open buffers follow
-- `d` — Move to the trash (`y` confirms, `<CR>` cancels)
+- `d` — Move to the trash (`y` confirms, `<CR>` cancels). A file that can't go there stays where it is, and a message says why: Ruvi never deletes it for good. Only Linux for now
 - `c` / `x` / `p` — Copy / cut / paste
 - `y` — Copy the full path
 - `H` — Show or hide dotfiles
-- `/` — Filter as you type (`<CR>` keeps it, `<Esc>` clears it)
+- `/` — Show the filter field and filter as you type (`<C-n>` / `<C-p>` move, `<CR>` keeps it, `<Esc>` clears it). It also finds files in closed folders, and shows them open, up to 500 matches. Ignored files are found only in folders that are open
 - `R` — Refresh
 - `\` / `q` — Close
-- `<Esc>` — Clear the filter or the message; close when there is neither
+- `<Esc>` — Clear the filter or the message; with neither, leave the sidebar or close the box
 - A right click — A menu with these actions for that entry
 
 ## File Picker (`<leader>sf`)
@@ -29,11 +43,44 @@ A fuzzy finder over the project's files. It follows `.gitignore`, `.ignore` and 
 - `<C-u>` / `<C-w>` — Clear the text / delete a word
 - `<Esc>` / `<C-c>` — Close
 
-Theme keys: `float_*`, `cursorline_bg`, `gutter_fg`, `statusline_mode_bg`.
+Every search on this page opens in the same window: a palette near the top of the screen, only as tall as its results (`:help search-preview` for the ones with the file's text). The first row is the search field, with the list's name and count at its right; a longer list says which part is shown (`1–8 of 12`), and the last row says what the keys do. The code behind is dimmed.
+
+Theme keys: `float_bg` mixed toward `fg` for the window, `float_bg` for the search field, `dialog_selected_bg` and `float_border_fg` for the selected row and its bar, `dialog_key_fg` for the keys, `plugin_muted_fg` for the count, folders and what the keys do, `gutter_fg` for the window's bar, `statusline_mode_bg` for the matched letters.
+
+## Preview in Searches (`search-preview`)
+
+`picker_layout = "side"` shows the text of the selected file at the right of the list, and `"stacked"` under it. The default, `"palette"`, shows no text and reads no file. With a preview the window takes most of the screen. Under 90 columns or 16 rows, `"side"` becomes `"stacked"`, and under 50 columns or 20 rows that becomes the palette. The searches of keys and commands, and what waits for you in chats, are always a palette.
+
+- The mouse wheel over the text moves the text; over the list it moves the selection.
+- The text search starts near the line it found, with `cursorline_bg` behind it. `<leader>sh` shows the help at the topic.
+- An open file shows its text in the editor, also when it isn't saved.
+- Colors come from the grammars you installed. The preview starts no language server and compiles no grammar.
+- Only plain text files of up to 1 MiB inside the project are read. A link that leads out of the project isn't followed, and the area says why there is no text. Files the search leaves out, such as dotfiles and what Git ignores, have no preview either.
+- Files are read apart from the keys: the list never waits for one. After 2 seconds the area says that the file takes too long.
+
+Theme keys: `float_bg` behind the text, `gutter_fg` for the numbers, and the syntax colors.
 
 ## Project Text Search (`<leader>sg`)
 
 The same window and keys, searching text as you type. The text is literal, not a regex, and an uppercase letter makes it case-sensitive. `<CR>` opens the file at the match. While a new search runs, the last matches stay in `gutter_fg` and can't be opened. It skips files over 1 MiB, binary files and files that aren't UTF-8, and stops at 1000 lines (`1000+`).
+
+## Lines of This File (`<leader>/`)
+
+The lines of the open file that aren't blank, also when it isn't saved, starting at the cursor's line. The match is fuzzy, and an uppercase letter makes it case-sensitive. `<CR>` goes to the match, and `<C-o>` goes back. Of a very long line, the first 1000 characters after its indent are searched.
+
+## Symbols of This File (`gO`)
+
+The functions, types and other names that the file defines, as its language server tells them, starting at the one the cursor is in. What is inside another symbol is indented under it; while you search, the right side names what holds each match. `<CR>` goes to the name, and `<C-o>` goes back. The list opens when the server answers, unless you moved or typed meanwhile, and holds up to 10,000 symbols.
+
+## Symbols of the Project (`gW`)
+
+The same over the whole project, from the language server of the open file. Type part of a name: the server searches as you type and decides what matches, and the best match of the name comes first. Beside it is what it is, what holds it, and its file and line. `<CR>` goes to the name.
+
+rust-analyzer finds types and modules only. End the text with `#` for functions too, with `*` to look in libraries too, or with `#*` for both.
+
+## Problems (`<leader>sd`)
+
+What the language servers and plugins found in the open files, the active file's first and then the worst. Type part of a message, a file or a code such as `E0308`; `<CR>` goes to the place. For the active file alone, `<leader>q` shows them in a panel (`:help lsp`).
 
 ## Word Under the Cursor (`<leader>sw`)
 
@@ -47,7 +94,15 @@ The same window over a list, matching names first and then what they do:
 - `<leader>sk` lists the keys in effect, Normal mode first; keys that only work inside their own window are left out. `<CR>` runs a Normal mode key that runs a command, and for any other names the keys to press.
 - `<leader>sc` lists the `:` commands, plugin commands included; `<CR>` puts the command on the command line, where another `<CR>` runs it.
 
-## Config Files (`<leader>sr`)
+## All the Searches (`<leader>ss`)
+
+Every search with the key that opens it, for when you forget one. `<CR>` opens it.
+
+## The Last Search Again (`<leader>sr`)
+
+Opens the search you closed last, with its text and its row, and lists what is there now. It is only in memory: nothing is saved, and it is gone when Ruvi closes.
+
+## Config Files (`<leader>sn`)
 
 The file picker over Ruvi's config folder (`~/.config/ruvi` on Linux), where `config.toml` and your themes are. With no `config.toml` yet, it opens a new one instead.
 
@@ -95,6 +150,7 @@ keep_days = 90
 | `[history.marks]` | Marks `A`-`Z` and `0`-`9` |
 | `[history.cursors]` | Where the cursor was in each file |
 | `[history.undo]` | Undo history of each file, which holds text of the file. Used only if the file on disk hasn't changed since |
+| `[history.breakpoints]` | Breakpoints of each project (`:help breakpoints`). Its days count from the last time Ruvi closed in that project |
 
 Within one session they all work whether on or off. What is off is not written, and what was saved before is erased: at once in a running Ruvi, otherwise the next time it starts. What expired is erased when Ruvi starts or quits. While `config.toml` cannot be understood, nothing saved is read, written or erased.
 

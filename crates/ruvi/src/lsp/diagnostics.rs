@@ -12,8 +12,8 @@ use std::path::Path;
 use ruvi_core::buffer::Buffer;
 use ruvi_core::diagnostics::Diagnostic;
 use ruvi_core::editor::{BufferId, EditorState};
-use ruvi_protocols::lsp::diagnostics::severity_from_lsp;
-use ruvi_protocols::lsp::lsp_types::NumberOrString;
+use ruvi_protocols::lsp::diagnostics::{message_text, severity_from_lsp};
+use ruvi_protocols::lsp::lsp_types::Code;
 use ruvi_protocols::lsp::position::range_to_bytes;
 use ruvi_protocols::lsp::sync::DiagnosticsUpdate;
 
@@ -57,11 +57,11 @@ fn convert(buf: &Buffer, update: &DiagnosticsUpdate) -> Option<Vec<Diagnostic>> 
             .map(|d| Diagnostic {
                 range: range_to_bytes(&text, d.range, update.encoding),
                 severity: severity_from_lsp(d.severity),
-                message: d.message.clone(),
+                message: message_text(&d.message),
                 source: d.source.clone(),
                 code: d.code.as_ref().map(|c| match c {
-                    NumberOrString::Number(n) => n.to_string(),
-                    NumberOrString::String(s) => s.clone(),
+                    Code::Int(n) => n.to_string(),
+                    Code::String(s) => s.clone(),
                 }),
                 server: update.server.clone(),
             })
@@ -76,7 +76,6 @@ mod tests {
     use ruvi_core::coords::ByteIdx;
     use ruvi_core::diagnostics::DiagnosticSeverity;
     use ruvi_core::editor::MemoryClipboard;
-    use ruvi_core::editor::diagnostics::FloatMode;
     use ruvi_core::tx::{ChangeSet, Edit, Transaction, TxOrigin};
     use ruvi_protocols::lsp::PositionEncoding;
     use ruvi_protocols::lsp::lsp_types::{self, DiagnosticSeverity as Lsp, Position, Range};
@@ -87,7 +86,7 @@ mod tests {
         lsp_types::Diagnostic {
             range: Range::new(Position::new(line, c0), Position::new(line, c1)),
             severity: Some(severity),
-            message: msg.to_owned(),
+            message: msg.to_owned().into(),
             ..lsp_types::Diagnostic::default()
         }
     }
@@ -114,7 +113,7 @@ mod tests {
             version: seen,
             encoding: PositionEncoding::Utf16,
             // `héllo` on line 1 (UTF-16 columns 4..9).
-            items: vec![lsp_diag(1, 4, 9, Lsp::WARNING, "unused")],
+            items: vec![lsp_diag(1, 4, 9, Lsp::Warning, "unused")],
         };
         assert!(apply(&mut ed, &update));
         let diags = ed.active_diagnostics();
@@ -138,7 +137,7 @@ mod tests {
             server: "ls".to_owned(),
             version: ed.buffer(id).unwrap().version(),
             encoding: PositionEncoding::Utf8,
-            items: vec![lsp_diag(0, 0, 1, Lsp::ERROR, "e")],
+            items: vec![lsp_diag(0, 0, 1, Lsp::Error, "e")],
         };
         assert!(!apply(&mut ed, &update));
         update.path = PathBuf::from("/work/a.rs");
@@ -160,8 +159,8 @@ mod tests {
             version: ed.buffer(id).unwrap().version(),
             encoding: PositionEncoding::Utf8,
             items: vec![
-                lsp_diag(0, 4, 5, Lsp::WARNING, "unused a"),
-                lsp_diag(1, 4, 5, Lsp::ERROR, "bad b\nsecond line"),
+                lsp_diag(0, 4, 5, Lsp::Warning, "unused a"),
+                lsp_diag(1, 4, 5, Lsp::Error, "bad b\nsecond line"),
             ],
         };
         assert!(apply(&mut ed, &update));
@@ -175,16 +174,16 @@ mod tests {
         let snap = ed.render_snapshot("NORMAL", None, None);
         let float = snap.cursor_float.expect("float after ]d");
         assert_eq!(float.lines.len(), 2, "message lines: {float:?}");
-        assert_eq!(float.lines[0].1, "E: bad b");
-        assert_eq!(float.lines[1].1, "   second line");
-        ed.prune_cursor_float(Some(FloatMode::Normal));
+        assert_eq!(float.lines[0].1, "bad b");
+        assert_eq!(float.lines[1].1, "second line");
+        ed.prune_cursor_float(true);
         assert!(
             ed.render_snapshot("NORMAL", None, None)
                 .cursor_float
                 .is_some()
         );
         ed.set_cursor(ruvi_core::coords::CharIdx(0));
-        ed.prune_cursor_float(Some(FloatMode::Normal));
+        ed.prune_cursor_float(true);
         assert!(
             ed.render_snapshot("NORMAL", None, None)
                 .cursor_float
@@ -196,7 +195,7 @@ mod tests {
     fn the_float_closes_outside_normal_mode_and_line_scope_lists_the_line() {
         let (mut ed, _) = editor_with_two_diagnostics();
         assert!(ed.open_diagnostic_float(true));
-        ed.prune_cursor_float(Some(FloatMode::Insert));
+        ed.prune_cursor_float(false);
         assert!(
             ed.render_snapshot("INSERT", None, None)
                 .cursor_float

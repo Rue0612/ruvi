@@ -11,12 +11,16 @@ use ruvi_core::editor::{EditorState, VirtualLine, VirtualLineKind, WindowVirtual
 use ruvi_core::layout::SplitAxis;
 use ruvi_core::review::{ReviewFile, ReviewLayout, ReviewSession};
 
+use super::super::review_list::list_lines;
 use super::ReviewView;
 
 impl ReviewView {
-    /// The view on screen. A file that goes has no lines of its own, so its
+    /// The view on screen. A list of texts has one view. A file that goes has no lines of its own, so its
     /// old text always has its window.
     pub(crate) fn layout(&self, session: &ReviewSession) -> ReviewLayout {
+        if session.list.is_some() {
+            return ReviewLayout::Inline;
+        }
         if self.shows_deletion(session) {
             return ReviewLayout::SideBySide;
         }
@@ -49,6 +53,26 @@ impl ReviewView {
     pub(super) fn focus_text(&self, editor: &mut EditorState, session: &ReviewSession) {
         let base = self.base_win.filter(|_| self.shows_deletion(session));
         let _ = editor.focus_window(base.unwrap_or(self.draft_win));
+    }
+
+    /// The next (or previous) hunk of the file on screen from the cursor, in
+    /// the inline view: Vim's own jump needs the two windows of a diff.
+    pub(crate) fn inline_step(
+        &self,
+        editor: &EditorState,
+        session: &ReviewSession,
+        forward: bool,
+    ) -> Option<usize> {
+        if self.base_win.is_some() || editor.active_window().id != self.draft_win {
+            return None;
+        }
+        let row = editor.cursor_row_byte_col().0.0;
+        let hunks = &session.files.get(self.shown)?.hunks;
+        if forward {
+            hunks.iter().position(|h| h.diff.new_start > row)
+        } else {
+            hunks.iter().rposition(|h| h.diff.new_start < row)
+        }
     }
 
     /// Opens or closes the base window so the tab shows the view it should,
@@ -103,13 +127,23 @@ impl ReviewView {
         let Some(version) = version else {
             return;
         };
-        if self.drawn == Some((self.shown, version)) {
+        // Only a list shows the answers between the lines.
+        let answers = match session.list {
+            Some(_) => file.hunks.iter().map(|h| h.decision).collect(),
+            None => Vec::new(),
+        };
+        let now = Some((self.shown, version, answers));
+        if self.drawn == now {
             return;
         }
-        let mut lines = inline_lines(file);
+        let mut lines = if session.list.is_some() {
+            list_lines(file)
+        } else {
+            inline_lines(file)
+        };
         lines.buffer = buffers.draft;
         let _ = editor.set_window_virtual_lines(self.draft_win, Some(lines));
-        self.drawn = Some((self.shown, version));
+        self.drawn = now;
     }
 }
 

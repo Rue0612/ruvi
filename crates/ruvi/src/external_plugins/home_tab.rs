@@ -3,7 +3,6 @@
 //! its keys are ordinary `[keymaps]` of the `home` context. The plugin says
 //! what it shows; Ruvi draws it (`home_draw`) around the tab's text box.
 
-use compact_str::CompactString;
 use ruvi_core::editor::{BufferId, EditorState, TabId};
 use ruvi_modal::KeyPress;
 use ruvi_modal::keymap_spec::HOME_FILETYPE;
@@ -78,10 +77,10 @@ impl HomeTabs {
             return;
         };
         let _ = editor.set_scratch(buffer);
-        let _ = editor.set_unsaved_name(buffer, title.map(CompactString::from));
+        let _ = editor.set_unsaved_name(buffer, title.map(String::from));
         let _ = editor.set_view_buffer(buffer);
         if let Some(buf) = editor.buffer_mut(buffer) {
-            buf.set_filetype(Some(CompactString::new(HOME_FILETYPE)));
+            buf.set_filetype(Some(String::from(HOME_FILETYPE)));
         }
         let _ = editor.hide_window_gutter(window);
         self.tabs.push(HomeTab {

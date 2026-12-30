@@ -14,7 +14,7 @@ use super::{invalid, to_value};
 
 /// What a key does in a text box.
 #[derive(Clone, Copy, Debug)]
-pub(super) enum InputKey {
+pub(crate) enum InputKey {
     Submit,
     Leave,
     /// Cursor movement that never changes the text.
@@ -26,7 +26,7 @@ pub(super) enum InputKey {
     Ignore,
 }
 
-pub(super) fn input_key(key: KeyPress) -> InputKey {
+pub(crate) fn input_key(key: KeyPress) -> InputKey {
     let m = key.modifiers;
     let plain = !m.ctrl && !m.alt;
     match key.code {

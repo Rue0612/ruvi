@@ -1,11 +1,10 @@
 //! Navigation, rename and code-action requests handled by [`LspSync`].
 
 use ruvi_core::coords::CharIdx;
-use ruvi_core::editor::diagnostics::FloatMode;
 use ruvi_core::editor::{BufferId, EditorState};
 use ruvi_core::tx::BufferVersion;
-use ruvi_modal::KeyPress;
-use ruvi_protocols::lsp::navigate::{NavKind, NavReply, NavRequest};
+use ruvi_modal::{KeyPress, ModalEngine};
+use ruvi_protocols::lsp::navigate::{NavKind, NavOutcome, NavReply, NavRequest};
 use ruvi_protocols::lsp::refactor::{RefactorOp, RefactorOutcome, RefactorReply, RefactorRequest};
 use ruvi_protocols::lsp::sync::SyncCommand;
 
@@ -13,10 +12,12 @@ use super::nav;
 use super::refactor::{self, ActionMenu, MenuKey};
 use super::sync::LspSync;
 
+pub(super) const NO_SERVER: &str = "No language server for this buffer";
+
 /// The question the user is waiting on, and where it was asked.
 #[derive(Debug)]
 pub(super) struct PendingNav {
-    id: u64,
+    pub(super) id: u64,
     buffer: BufferId,
     cursor: CharIdx,
     version: BufferVersion,
@@ -59,45 +60,68 @@ impl LspSync {
     /// Asks the servers about the symbol under the cursor (`K`, `grd`, ...).
     /// The answer is shown by a later [`sync`](Self::sync); a message to show
     /// right away is returned.
-    pub fn request(&mut self, editor: &EditorState, kind: NavKind) -> Option<String> {
+    pub fn request(&mut self, editor: &mut EditorState, kind: NavKind) -> Option<String> {
+        if kind == NavKind::SignatureHelp {
+            return self.toggle_signature(editor);
+        }
+        let byte = editor
+            .active_buffer()
+            .rope()
+            .char_to_byte(editor.cursor().0);
+        match self.ask_nav(editor, kind, byte) {
+            Some(pending) => {
+                self.pending_nav = Some(pending);
+                None
+            }
+            None => Some(NO_SERVER.to_owned()),
+        }
+    }
+
+    /// Sends the question `kind` about `byte` of the active buffer. `None`
+    /// when no server has the file.
+    pub(super) fn ask_nav(
+        &mut self,
+        editor: &EditorState,
+        kind: NavKind,
+        byte: usize,
+    ) -> Option<PendingNav> {
         for command in self.tracker.poll(editor) {
             self.handle.send(command);
         }
         let id = editor.active_buffer_id();
-        let Some(doc) = self.tracker.docs.get(&id) else {
-            return Some("No language server for this buffer".to_owned());
-        };
+        let doc = self.tracker.docs.get(&id)?;
         let buf = editor.active_buffer();
-        let rope = buf.rope();
-        let cursor = editor.cursor();
         self.next_nav_id += 1;
-        self.pending_nav = Some(PendingNav {
-            id: self.next_nav_id,
-            buffer: id,
-            cursor,
-            version: buf.version(),
-        });
         self.handle.send(SyncCommand::Nav(NavRequest {
             id: self.next_nav_id,
             kind,
             path: doc.path.clone(),
             version: buf.version(),
-            text: rope.clone(),
-            byte: rope.char_to_byte(cursor.0.min(rope.len_chars())),
+            text: buf.rope().clone(),
+            byte,
         }));
-        None
+        Some(PendingNav {
+            id: self.next_nav_id,
+            buffer: id,
+            cursor: editor.cursor(),
+            version: buf.version(),
+        })
     }
 
     /// Shows an answer, unless the cursor or the text moved since the question.
     pub(super) fn finish_nav(&mut self, editor: &mut EditorState, reply: NavReply) -> bool {
         let Some(pending) = self.pending_nav.take_if(|p| p.id == reply.id) else {
-            return false;
+            return self.finish_signature(editor, reply);
         };
         if pending.buffer != editor.active_buffer_id()
             || pending.cursor != editor.cursor()
             || pending.version != editor.active_buffer().version()
         {
             return false;
+        }
+        if let NavOutcome::Symbols(symbols) = reply.outcome {
+            self.symbols.of_file = Some(symbols);
+            return true;
         }
         self.message = nav::show(editor, reply.kind, reply.outcome);
         true
@@ -147,7 +171,7 @@ impl LspSync {
         }
         let id = editor.active_buffer_id();
         let Some(doc) = self.tracker.docs.get(&id) else {
-            return Some("No language server for this buffer".to_owned());
+            return Some(NO_SERVER.to_owned());
         };
         let buf = editor.active_buffer();
         self.next_refactor_id += 1;
@@ -190,7 +214,7 @@ impl LspSync {
             RefactorOutcome::Actions(_) if moved => return false,
             RefactorOutcome::Actions(items) => {
                 let menu = ActionMenu::new(items);
-                editor.open_text_float("Code actions", menu.lines(), FloatMode::Normal);
+                editor.open_menu_float("Code actions", menu.lines(), menu.selected);
                 self.menu = Some(OpenMenu {
                     menu,
                     buffer: pending.buffer,
@@ -245,17 +269,33 @@ impl LspSync {
         self.pending_refactor.take_if(|p| p.id == id).is_some()
     }
 
+    /// Keeps the fields of the snippets being filled up to date with the text.
+    /// Returns whether the screen needs a redraw.
+    pub fn update_snippets(&mut self, editor: &mut EditorState, modal: &ModalEngine) -> bool {
+        self.snippets.update(editor, modal)
+    }
+
     /// Whether the code action list is on the screen.
     #[must_use]
     pub const fn menu_open(&self) -> bool {
         self.menu.is_some()
     }
 
-    /// Feeds a key to the code action list. `None` when there is no list
-    /// (the key is not for us); otherwise whether the screen needs a redraw.
-    pub fn menu_key(&mut self, editor: &mut EditorState, key: KeyPress) -> Option<bool> {
+    /// Feeds a key to the code action list, the completion menu or the fields
+    /// of a snippet. `None` when the key is not for them; otherwise whether
+    /// the screen needs a redraw.
+    pub fn menu_key(
+        &mut self,
+        editor: &mut EditorState,
+        modal: &mut ModalEngine,
+        key: KeyPress,
+    ) -> Option<bool> {
         let Some(open) = self.menu.as_mut() else {
-            return self.completion_key(editor, key);
+            let fields_changed = self.snippets.update(editor, modal);
+            return self
+                .completion_key(editor, modal, key)
+                .or_else(|| self.snippets.key(editor, modal, key))
+                .map(|redraw| redraw || fields_changed);
         };
         let still_here = open.buffer == editor.active_buffer_id()
             && open.cursor == editor.cursor()
@@ -268,15 +308,15 @@ impl LspSync {
         match action {
             MenuKey::Stay => {}
             MenuKey::Moved => {
-                editor.open_text_float("Code actions", open.menu.lines(), FloatMode::Normal);
+                editor.open_menu_float("Code actions", open.menu.lines(), open.menu.selected);
             }
             MenuKey::Close => {
                 self.menu = None;
-                editor.prune_cursor_float(None);
+                editor.close_cursor_float();
             }
             MenuKey::Pick(index) => {
                 let open = self.menu.take()?;
-                editor.prune_cursor_float(None);
+                editor.close_cursor_float();
                 let item = open.menu.item(index)?.clone();
                 let kind = RefactorKind::Run(item.title.clone());
                 self.message = self.ask_refactor(

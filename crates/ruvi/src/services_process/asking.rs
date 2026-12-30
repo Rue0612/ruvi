@@ -1,6 +1,5 @@
 //! What the editor asks the process, each on a connection of its own.
 
-use std::fs::File;
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -9,7 +8,7 @@ use ruvi_core::sandbox::{ProjectRoot, ServiceFolders};
 use ruvi_protocols::plugin::ServiceStartResult;
 
 use super::Env;
-use super::place::Place;
+use super::place::{Place, ServicesLock};
 use super::request::{Reply, Request, StartParams, receive, send};
 use super::window::{POLL_EVERY, ServicesProcess, Try};
 
@@ -32,7 +31,7 @@ enum By {
     /// The process, while this connection is open.
     Process(UnixStream),
     /// Its lock: it doesn't run, and can't start.
-    Nobody(File),
+    Nobody(ServicesLock),
 }
 
 impl ServicesProcess {
@@ -116,7 +115,7 @@ impl ServicesProcess {
         match sockets {
             Ok(sockets) => Some(sockets.client),
             Err(err) => {
-                tracing::warn!(target: "ruvi::plugin", "{plugin}: its service: {err}");
+                log::warn!(target: "ruvi::plugin", "{plugin}: its service: {err}");
                 None
             }
         }
@@ -125,7 +124,7 @@ impl ServicesProcess {
 
 fn ask(stream: &UnixStream, request: &Request) -> Result<Reply, String> {
     let fail = |err: std::io::Error| {
-        tracing::warn!(target: "ruvi::plugin", "services: {err}");
+        log::warn!(target: "ruvi::plugin", "services: {err}");
         GONE.to_owned()
     };
     stream.set_read_timeout(Some(REPLY_LIMIT)).map_err(fail)?;

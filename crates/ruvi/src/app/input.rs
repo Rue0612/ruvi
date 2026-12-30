@@ -92,7 +92,7 @@ pub fn map_ui_key_event(ev: UiKeyEvent) -> Option<KeyPress> {
         UiKeyCode::Char(c) => {
             if ctrl && !shift && c.is_ascii_uppercase() {
                 // Kitty `REPORT_ALTERNATE_KEYS` emits `CSI 97:65;6u` as `Char('A') + CONTROL`
-                // with `SHIFT` cleared by `crossterm`; promote back to `<C-S-a>`.
+                // with `SHIFT` cleared by `termina`; promote back to `<C-S-a>`.
                 shift = true;
                 ModalKeyCode::Char(c.to_ascii_lowercase())
             } else {

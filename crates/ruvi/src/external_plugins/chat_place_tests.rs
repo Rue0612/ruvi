@@ -33,6 +33,7 @@ impl Rig {
             id,
             kind: wire::ChatBlockKind::Agent,
             text: text.to_owned(),
+            task: None,
         };
         let blocks = vec![block(1, "one"), block(2, "two")];
         let params = ChatAppendParams {
@@ -150,6 +151,7 @@ fn a_chat_has_the_minimap_of_the_map_tab() {
         id: 3,
         kind: wire::ChatBlockKind::Agent,
         text: "word ".repeat(400),
+        task: None,
     };
     let params = ChatAppendParams {
         tab: TabRef(rig.tab.0),

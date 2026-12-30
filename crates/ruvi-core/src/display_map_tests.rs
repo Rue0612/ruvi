@@ -14,8 +14,8 @@ fn narrow_viewport_cjk_emoji_terminates_and_places_one_grapheme() {
 
     // Width 1 with 2-col emoji and CJK chars must still terminate cleanly
     dm.rebuild(&rope, 1, true, true, 8);
-    // Line 0 ("    🦀界a"): 4 spaces + 🦀 + 界 + a = 7 visual rows, line 1 ("") = 1 row -> 8 total
-    assert_eq!(dm.visual_line_count(), 8);
+    // Line 0 ("    🦀界a"): 4 spaces + 🦀 + 界 + a = 7 visual rows
+    assert_eq!(dm.visual_line_count(), 7);
     for vidx in 0..dm.visual_line_count() {
         let entry = dm.visual_row(VisualRow(vidx)).unwrap();
         assert_eq!(entry.breakindent_cols, 0);
@@ -83,7 +83,7 @@ proptest! {
         dm.rebuild(&rope, width, wrap, breakindent, tabstop);
 
         let effective_width = usize::from(width).max(1);
-        prop_assert!(dm.visual_line_count() >= rope.len_lines());
+        prop_assert!(dm.visual_line_count() >= line_count(&rope));
 
         for vidx in 0..dm.visual_line_count() {
             let entry = dm.visual_row(VisualRow(vidx)).unwrap();
@@ -115,7 +115,7 @@ proptest! {
         }
 
         // Every char boundary on every buffer row maps to a valid visual point
-        for row_idx in 0..rope.len_lines() {
+        for row_idx in 0..line_count(&rope) {
             let line_cow = line_content_str(rope.line(row_idx));
             let line = line_cow.as_ref();
             for (b_idx, _) in line.char_indices() {
@@ -245,7 +245,7 @@ proptest! {
         };
         let (mut fast, mut slow) = (Vec::new(), Vec::new());
         DisplayMap::layout_printable_ascii(&line, 3, layout, &mut fast);
-        DisplayMap::layout_graphemes(&line, 3, layout, &mut slow);
+        DisplayMap::layout_graphemes(&line, 3, layout, (0, &[]), &mut slow);
         prop_assert_eq!(fast, slow);
     }
 }
@@ -276,8 +276,8 @@ fn closed_folds_collapse_to_one_visual_row() {
     // Nested fold 2..=3 is hidden by the outer closed fold 1..=4.
     dm.set_folds(vec![fold(2, 3), fold(1, 4)]);
     dm.rebuild(&rope, 80, true, true, 8);
-    // rows: a, [fold b..e], f, "" (trailing empty line)
-    assert_eq!(dm.visual_line_count(), 4);
+    // rows: a, [fold b..e], f
+    assert_eq!(dm.visual_line_count(), 3);
     let entry = dm.visual_row(VisualRow(1)).unwrap();
     assert_eq!(entry.buffer_row, BufferRow(1));
     assert_eq!(entry.fold_end, Some(BufferRow(4)));

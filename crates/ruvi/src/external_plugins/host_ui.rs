@@ -164,8 +164,7 @@ impl PluginUi {
                 .and_then(|p| self.flows.handle_close(&plugin, p))
                 .map(|()| Value::Null),
             methods::REVIEW_PROPOSE | methods::REVIEW_UPDATE | methods::REVIEW_FOCUS => {
-                let roots = self.allowed_roots(&plugin, scope);
-                self.serve_review(&plugin, &call.method, params, editor, &roots)
+                self.serve_review(&plugin, &call.method, params, editor, scope)
             }
             methods::TAB_OPEN => take_params::<TabOpenParams>(params)
                 .and_then(|p| {
@@ -204,7 +203,7 @@ impl PluginUi {
                 .and_then(|p| self.chats.write(editor, &plugin, &p))
                 .map(|()| Value::Null),
             methods::CHAT_UPDATE => take_params::<ChatUpdateParams>(params)
-                .and_then(|p| self.chats.update(editor, &plugin, &p))
+                .and_then(|p| self.chats.update(editor, &plugin, p))
                 .map(|()| Value::Null),
             methods::CHAT_PENDING => take_params::<ChatPendingParams>(params)
                 .and_then(|p| self.chats.set_pending(&plugin, &p))
@@ -262,7 +261,7 @@ impl PluginUi {
                     Some(scope.project_root.real()),
                     &roots,
                 ) {
-                    tracing::debug!(target: "ruvi::plugin", "flow jump refused: {}", err.message);
+                    log::debug!(target: "ruvi::plugin", "flow jump refused: {}", err.message);
                 }
                 self.anchor_probe = line.map(|l| (path, l));
             }

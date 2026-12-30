@@ -1,0 +1,19 @@
+# A macro stops at the first key that fails, and all its repeats with it.
+
+text 1\n2\n3
+qaA!<Esc>jq9@a => 1!\n2!\n3! @2,1
+qaA!<Esc>jq@a@@ => 1!\n2!\n3! @2,1
+
+text a=1\nb\nc=3
+qa0f=xjq@a => a1\nb\nc=3 @1,0
+
+text x\ny
+qbjqkqa@bA!<Esc>q@a => x\ny! @1,1
+qajqk:norm @aA!<CR>:norm @aA!<CR> => x\ny! @1,1
+jqa:norm j<CR>A!<Esc>q@a => x\ny!! @1,2
+
+text (a)\nb
+qa%xjq@a => (a\n @1,0
+
+text ab
+qa0lq0@ax => a @0,0

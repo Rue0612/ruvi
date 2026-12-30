@@ -3,22 +3,12 @@
 
 use super::*;
 
-/// The mode a cursor float belongs to; it closes when that mode ends.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FloatMode {
-    /// Hover, diagnostics and the code action menu.
-    Normal,
-    /// Signature help, opened while typing.
-    Insert,
-}
-
 /// The cursor float and what it was opened for; it closes when any of that changes.
 #[derive(Clone, Debug)]
 pub(super) struct CursorFloatState {
     buffer: BufferId,
     cursor: CharIdx,
     version: BufferVersion,
-    mode: FloatMode,
     pub(super) float: CursorFloatSnapshot,
 }
 
@@ -181,51 +171,49 @@ impl EditorState {
             self.cursor_float = None;
             return false;
         }
-        self.cursor_float = Some(CursorFloatState {
-            buffer: self.active_buffer_id(),
-            cursor: self.cursor(),
-            version: buf.version(),
-            mode: FloatMode::Normal,
-            float: CursorFloatSnapshot {
-                title: "Diagnostics".to_owned(),
-                lines: crate::diagnostics::float_lines(&shown),
-                plain: false,
-                selected: None,
-            },
-        });
+        let lines = crate::diagnostics::float_lines(&shown);
+        self.open_float(String::new(), lines, None);
         true
     }
 
     /// Opens a plain text float at the cursor, such as the LSP hover on `K`. It
-    /// closes when the cursor or the text changes or `mode` ends.
-    pub fn open_text_float(&mut self, title: &str, lines: Vec<String>, mode: FloatMode) {
+    /// closes when the cursor or the text changes or Normal mode ends.
+    pub fn open_text_float(&mut self, lines: Vec<String>) {
+        let lines = lines.into_iter().map(|l| (FloatInk::Plain, l)).collect();
+        self.open_float(String::new(), lines, None);
+    }
+
+    /// Opens a menu at the cursor, such as the code actions, with the row
+    /// `selected` marked. It closes as [`Self::open_text_float`] does.
+    pub fn open_menu_float(&mut self, title: &str, lines: Vec<String>, selected: usize) {
+        let lines = lines.into_iter().map(|l| (FloatInk::Plain, l)).collect();
+        self.open_float(title.to_owned(), lines, Some(selected));
+    }
+
+    /// Opens a float at the cursor, as [`Self::open_text_float`] does.
+    pub(super) fn open_float(
+        &mut self,
+        title: String,
+        lines: Vec<(FloatInk, String)>,
+        selected: Option<usize>,
+    ) {
         let buf = self.active_buffer();
         self.cursor_float = Some(CursorFloatState {
             buffer: self.active_buffer_id(),
             cursor: self.cursor(),
             version: buf.version(),
-            mode,
             float: CursorFloatSnapshot {
-                title: title.to_owned(),
-                lines: lines
-                    .into_iter()
-                    .map(|l| (crate::diagnostics::DiagnosticSeverity::Info, l))
-                    .collect(),
-                plain: true,
-                selected: None,
+                title,
+                lines,
+                selected,
+                spans: Vec::new(),
             },
         });
     }
 
-    /// Closes the cursor float of `mode` if it is the one on screen (the
-    /// completion menu covers it). Returns whether it closed.
-    pub fn close_cursor_float(&mut self, mode: FloatMode) -> bool {
-        let shown = self.completion_menu.is_none()
-            && self.cursor_float.as_ref().is_some_and(|f| f.mode == mode);
-        if shown {
-            self.cursor_float = None;
-        }
-        shown
+    /// Closes the cursor float.
+    pub fn close_cursor_float(&mut self) {
+        self.cursor_float = None;
     }
 
     /// Shows (`Some`) or hides (`None`) the completion menu under the cursor.
@@ -234,12 +222,12 @@ impl EditorState {
     }
 
     /// Closes the cursor float when the cursor, buffer or text moved since it
-    /// opened, or when `mode` is not the one it belongs to.
-    pub fn prune_cursor_float(&mut self, mode: Option<FloatMode>) {
+    /// opened, or outside Normal mode.
+    pub fn prune_cursor_float(&mut self, normal: bool) {
         let stale = match &self.cursor_float {
             None => return,
             Some(f) => {
-                mode != Some(f.mode)
+                !normal
                     || f.buffer != self.active_buffer_id()
                     || f.cursor != self.cursor()
                     || f.version != self.active_buffer().version()
@@ -278,13 +266,14 @@ impl EditorState {
                         Sev::Info => DiagSeverity::Info,
                         Sev::Hint => DiagSeverity::Hint,
                     },
+                    code: d.code.clone(),
                 }
             })
             .collect();
         let count = entries.len();
         let list = self.active_loclist_mut();
         list.set_entries(entries);
-        list.set_title(Some("Diagnostics".to_owned()));
+        list.set_title(Some(crate::list_panel::PROBLEMS_TITLE.to_owned()));
         self.open_quickfix_window(QfWindowKind::Location(self.active_window));
         count
     }

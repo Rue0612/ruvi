@@ -132,6 +132,7 @@ fn quickfix_and_location_list_qf_cr_contract() {
             col: 3,
             text: "first err".to_owned(),
             severity: DiagSeverity::Error,
+            code: None,
         },
         QuickfixEntry {
             path: fb.clone(),
@@ -140,6 +141,7 @@ fn quickfix_and_location_list_qf_cr_contract() {
             col: 4,
             text: "second err".to_owned(),
             severity: DiagSeverity::Warning,
+            code: None,
         },
     ]);
 
@@ -183,6 +185,7 @@ fn quickfix_and_location_list_qf_cr_contract() {
         col: 3,
         text: "loc err".to_owned(),
         severity: DiagSeverity::Info,
+        code: None,
     }]);
     press(&mut engine, &mut editor, ":lopen<CR>");
     assert_eq!(editor.active_tab_window_count(), 2);

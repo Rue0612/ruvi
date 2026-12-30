@@ -8,15 +8,21 @@ use ruvi_core::tx::BufferVersion;
 
 use super::LspClient;
 use super::complete::CompletionRequest;
+use super::inlay::InlayRequest;
 use super::manager::ServerKey;
 use super::navigate::NavRequest;
+use super::project_symbols::FindRequest;
 use super::refactor::RefactorRequest;
-use super::sync::Notifier;
+use super::resolve::ResolveRequest;
+use super::sync::{Notifier, SyncNotice};
+use super::{complete, inlay, navigate, project_symbols, resolve};
 
 /// A question about a file, with where its answer goes.
 pub(super) enum Question {
     Nav(NavRequest, Notifier),
     Completion(CompletionRequest, Notifier),
+    InlayHints(InlayRequest, Notifier),
+    Find(FindRequest, Notifier),
     Refactor(Box<RefactorRequest>, Notifier),
 }
 
@@ -25,6 +31,8 @@ impl Question {
         match self {
             Self::Nav(request, _) => &request.path,
             Self::Completion(request, _) => &request.path,
+            Self::InlayHints(request, _) => &request.path,
+            Self::Find(request, _) => &request.path,
             Self::Refactor(request, _) => &request.path,
         }
     }
@@ -64,4 +72,61 @@ impl PendingDoc {
         }
         self.questions.push(question);
     }
+}
+
+/// Asks `clients` for hover or a "go to" answer, in the background.
+pub(super) fn spawn_nav(clients: Vec<Arc<LspClient>>, request: NavRequest, notices: &Notifier) {
+    let notices = notices.clone();
+    tokio::spawn(async move {
+        let reply = navigate::run(clients, request).await;
+        notices.send(SyncNotice::Nav(reply));
+    });
+}
+
+/// Asks `clients` for completion, in the background.
+pub(super) fn spawn_completion(
+    clients: Vec<Arc<LspClient>>,
+    request: CompletionRequest,
+    notices: &Notifier,
+) {
+    let notices = notices.clone();
+    tokio::spawn(async move {
+        let reply = complete::run(clients, request).await;
+        notices.send(SyncNotice::Completion(reply));
+    });
+}
+
+/// Asks the entry's server among `clients` for its import, in the background.
+pub(super) fn spawn_resolve(
+    clients: Vec<Arc<LspClient>>,
+    request: ResolveRequest,
+    notices: &Notifier,
+) {
+    let notices = notices.clone();
+    tokio::spawn(async move {
+        let reply = resolve::run(clients, request).await;
+        notices.send(SyncNotice::Resolved(reply));
+    });
+}
+
+/// Searches the project's symbols with `clients`, in the background.
+pub(super) fn spawn_find(clients: Vec<Arc<LspClient>>, request: FindRequest, notices: &Notifier) {
+    let notices = notices.clone();
+    tokio::spawn(async move {
+        let reply = project_symbols::run(clients, request).await;
+        notices.send(SyncNotice::Found(reply));
+    });
+}
+
+/// Asks `clients` for inlay hints, in the background.
+pub(super) fn spawn_inlay_hints(
+    clients: Vec<Arc<LspClient>>,
+    request: InlayRequest,
+    notices: &Notifier,
+) {
+    let notices = notices.clone();
+    tokio::spawn(async move {
+        let reply = inlay::run(clients, request).await;
+        notices.send(SyncNotice::InlayHints(reply));
+    });
 }

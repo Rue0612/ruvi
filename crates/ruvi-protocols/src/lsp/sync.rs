@@ -25,7 +25,7 @@ use super::progress;
 pub(super) use super::sync_docs::Documents;
 #[cfg(not(test))]
 use super::sync_docs::Documents;
-use super::sync_pending::Question;
+use super::sync_pending::{Question, spawn_resolve};
 
 /// How long [`SyncHandle::shutdown`] waits for servers to exit.
 pub const SHUTDOWN_WAIT: Duration = Duration::from_secs(2);
@@ -173,7 +173,7 @@ fn run(
         .enable_all()
         .build()
     else {
-        tracing::warn!(target: "ruvi::lsp", "cannot start the async runtime");
+        log::warn!(target: "ruvi::lsp", "cannot start the async runtime");
         return;
     };
     runtime.block_on(async move {
@@ -188,8 +188,17 @@ fn run(
                     Some(Msg::Doc(SyncCommand::Nav(request))) => {
                         docs.ask(Question::Nav(request, notices.clone()));
                     }
+                    Some(Msg::Doc(SyncCommand::InlayHints(request))) => {
+                        docs.ask(Question::InlayHints(request, notices.clone()));
+                    }
                     Some(Msg::Doc(SyncCommand::Completion(request))) => {
                         docs.ask(Question::Completion(request, notices.clone()));
+                    }
+                    Some(Msg::Doc(SyncCommand::Find(request))) => {
+                        docs.ask(Question::Find(request, notices.clone()));
+                    }
+                    Some(Msg::Doc(SyncCommand::Resolve(request))) => {
+                        spawn_resolve(docs.attached_clients(&request.path), *request, notices);
                     }
                     Some(Msg::Doc(SyncCommand::Refactor(request))) => {
                         docs.ask(Question::Refactor(request, notices.clone()));
@@ -240,7 +249,7 @@ fn run(
                         }
                     }
                     Incoming::Request(req) => {
-                        tracing::debug!(target: "ruvi::lsp", "{}: unhandled request {}", key.name, req.method);
+                        log::debug!(target: "ruvi::lsp", "{}: unhandled request {}", key.name, req.method);
                     }
                     Incoming::Notification(_) => {}
                 },

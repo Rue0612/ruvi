@@ -354,3 +354,18 @@ fn a_plugin_is_not_told_where_a_link_leads() {
     assert!(moved.to_string().contains("secret"));
     assert!(!moved.for_plugin().contains("secret"));
 }
+
+/// A save that fails says which file and why, once.
+#[test]
+fn a_save_into_a_missing_folder_names_the_file() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("no-such-folder/notes.txt");
+    let mut buf = Buffer::from_text("text\n");
+    let err = save_file(&mut buf, Some(&path), false).unwrap_err();
+    assert!(matches!(err, IoError::NotSaved { .. }), "{err:?}");
+    let said = format!(
+        "E212: Cannot save {}: its folder does not exist",
+        path.display()
+    );
+    assert_eq!(err.to_string(), said);
+}

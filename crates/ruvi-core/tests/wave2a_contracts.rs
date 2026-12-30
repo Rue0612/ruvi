@@ -14,7 +14,7 @@ use ruvi_core::editor::{
 use ruvi_core::layout::{
     JumpEntry, JumpList, LayoutError, LayoutNode, NavDirection, Rect, SplitAxis,
 };
-use ruvi_core::quickfix::{DiagSeverity, LocationList, QuickfixEntry, QuickfixList};
+use ruvi_core::quickfix::{DiagSeverity, QuickfixEntry};
 use ruvi_core::registers::{RegisterEntry, RegisterKind, RegisterName, RegisterStore};
 use ruvi_core::tx::{ChangeSet, Edit, Transaction, TxOrigin};
 use tempfile::tempdir;
@@ -275,30 +275,6 @@ fn jumplist_skips_duplicate_tail_and_preserves_forward_history() {
 }
 
 #[test]
-fn quickfix_and_location_list_push_first_last_prev_next() {
-    let mut qf: LocationList = QuickfixList::new();
-    assert!(qf.is_empty());
-    assert_eq!(qf.first(), None);
-    assert_eq!(qf.last(), None);
-
-    for i in 0..3 {
-        qf.push(QuickfixEntry {
-            path: format!("f{i}.rs").into(),
-            buffer_id: None,
-            row: BufferRow(i),
-            col: i,
-            text: format!("err {i}"),
-            severity: DiagSeverity::Error,
-        });
-    }
-    assert_eq!(qf.len(), 3);
-    assert_eq!(qf.first().unwrap().row, BufferRow(0));
-    assert_eq!(qf.next().unwrap().row, BufferRow(1));
-    assert_eq!(qf.last().unwrap().row, BufferRow(2));
-    assert_eq!(qf.prev().unwrap().row, BufferRow(1));
-}
-
-#[test]
 fn buffer_marks_shift_and_restore_across_undo_redo_and_changelist_coalesces() {
     let mut buf = Buffer::from_text("first line\nsecond line\nthird line\n");
     assert!(!buf.set_mark('Z', BufferPoint::new(BufferRow(0), 0)));
@@ -496,6 +472,7 @@ fn editor_state_splits_tabs_global_marks_registers_quickfix_scrollbind_and_diff(
         col: 1,
         text: "sample match".to_owned(),
         severity: DiagSeverity::Warning,
+        code: None,
     }]);
     let qf_win = editor.open_quickfix_window(QfWindowKind::Quickfix);
     assert_eq!(editor.active_window_id(), qf_win);

@@ -5,7 +5,7 @@ use ruvi_core::overlays::{
     ProgressSnapshot,
 };
 use ruvi_core::packages::manager::Wanted;
-use ruvi_protocols::lsp::navigate::{NavKind, NavOutcome};
+use ruvi_protocols::lsp::navigate::{NavKind, NavOutcome, SignatureLine};
 use ruvi_tui::ui::CellGrapheme;
 
 use super::*;
@@ -29,6 +29,10 @@ impl Frontend for FixedSize {
         Ok(())
     }
     fn invalidate_all(&mut self) {}
+
+    fn copy(&mut self, _text: &str) -> Result<(), UiError> {
+        Ok(())
+    }
     fn suspend_prepare(&mut self) -> Result<(), UiError> {
         Ok(())
     }
@@ -62,7 +66,15 @@ impl Screen {
     }
 
     fn answer(&mut self, kind: NavKind, text: &str) {
-        nav::show(&mut self.editor, kind, NavOutcome::Hover(text.to_owned()));
+        let answer = if kind == NavKind::SignatureHelp {
+            NavOutcome::Signature(SignatureLine {
+                label: text.to_owned(),
+                current: None,
+            })
+        } else {
+            NavOutcome::Hover(text.to_owned())
+        };
+        nav::show(&mut self.editor, kind, answer);
     }
 
     /// Draws two frames, as the main loop does, and returns the second as text.
@@ -83,23 +95,22 @@ impl Screen {
         (0..ROWS)
             .flat_map(|row| (0..COLS).map(move |col| (row, col)))
             .map(|(row, col)| match &grid.get(row, col).unwrap().grapheme {
-                CellGrapheme::Inline(text) => text.to_string(),
+                CellGrapheme::Inline(text) => text.as_str().to_owned(),
                 CellGrapheme::Interned(_) => String::new(),
             })
             .collect()
     }
 }
 
-/// The signature stays on screen while the user is in Insert mode, and typing
-/// closes it.
+/// The signature stays on screen while the user types the arguments.
 #[test]
-fn signature_help_is_drawn_in_insert_mode_until_the_text_changes() {
+fn signature_help_stays_while_typing() {
     let mut screen = Screen::new();
     screen.press(KeyPress::char('i'));
     screen.answer(NavKind::SignatureHelp, "fn call(first: u8)");
     assert!(screen.frame().contains("fn call(first: u8)"));
     screen.press(KeyPress::char('x'));
-    assert!(!screen.frame().contains("fn call(first: u8)"));
+    assert!(screen.frame().contains("fn call(first: u8)"));
 }
 
 /// Leaving Insert mode closes the signature even when the cursor stays put
@@ -167,6 +178,7 @@ fn the_packages_screen_hides_the_progress_window() {
     plugins.register(packages::plugin_spec(
         paths,
         Wanted::default(),
+        true,
         packages::Hooks {
             wake: Arc::new(|| {}),
             on_changed: Arc::new(|_| {}),

@@ -22,11 +22,14 @@ use crate::external_plugins::confirm::sanitize_line;
 use crate::external_plugins::own_files;
 use crate::services_process::socket_folders;
 
-/// An installed service and what it may do in one project.
+/// An installed service and what it may do in one project. Elsewhere than on
+/// Linux nothing starts it, so only its access counts.
 #[derive(Clone, Debug)]
 pub(crate) struct Found {
+    #[cfg(target_os = "linux")]
     pub service: Service,
     pub access: ServiceAccess,
+    #[cfg(target_os = "linux")]
     parts: Parts,
 }
 
@@ -36,7 +39,7 @@ struct Parts {
     spec: PluginSpec,
     opened: ProjectRoot,
     sites: Vec<Site>,
-    sidecars: Option<String>,
+    sidecars: Vec<String>,
     plugins_dir: PathBuf,
     data_dir: PathBuf,
     private: Vec<PathBuf>,
@@ -56,7 +59,7 @@ impl Parts {
             program: &service.command.program,
             requested: &service.request,
             sites: &self.sites,
-            sidecars: self.sidecars.as_deref(),
+            sidecars: &self.sidecars,
             plugins_dir: &self.plugins_dir,
             data_dir: &self.data_dir,
             private: &private,
@@ -137,7 +140,7 @@ impl Services {
             spec: spec.clone(),
             opened: opened.clone(),
             sites: manifest.permissions.sites,
-            sidecars: manifest.sidecars.map(|decl| decl.config),
+            sidecars: manifest.sidecars.unwrap_or_default().config,
             data_dir: self.paths.plugin_data_dir(plugin),
             private,
             own_files: own_files(&self.paths, names),
@@ -151,7 +154,9 @@ impl Services {
         let access = parts.request(&service, ServiceAccess::resolve);
         Ok(Found {
             access: access.map_err(|err| err.to_string())?,
+            #[cfg(target_os = "linux")]
             service,
+            #[cfg(target_os = "linux")]
             parts,
         })
     }

@@ -13,6 +13,7 @@ fn all(days: u64) -> Keep {
         marks: keep,
         cursors: keep,
         undo: keep,
+        breakpoints: keep,
     }
 }
 
@@ -83,13 +84,13 @@ fn undo_files_are_removed_when_old_or_off() {
     fs::write(&undo, "x").unwrap();
     fs::write(&other, "x").unwrap();
     let day = Some(Duration::from_secs(DAY));
-    prune_undo_files(dir.path(), day, SystemTime::now()).unwrap();
+    prune_files(dir.path(), UNDO_EXTENSION, day, SystemTime::now()).unwrap();
     assert!(undo.exists());
     let tomorrow = SystemTime::now() + Duration::from_secs(2 * DAY);
-    prune_undo_files(dir.path(), day, tomorrow).unwrap();
+    prune_files(dir.path(), UNDO_EXTENSION, day, tomorrow).unwrap();
     assert!(!undo.exists());
     fs::write(&undo, "x").unwrap();
-    prune_undo_files(dir.path(), None, SystemTime::now()).unwrap();
+    prune_files(dir.path(), UNDO_EXTENSION, None, SystemTime::now()).unwrap();
     assert!(!undo.exists());
     assert!(other.exists());
 }

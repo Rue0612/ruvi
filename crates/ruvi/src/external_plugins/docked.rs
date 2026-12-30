@@ -25,6 +25,7 @@ use ruvi_tui::ui::docked_input::{DockedInputView, docked_input_rows};
 use ruvi_tui::ui::sanitize_text;
 
 use super::docked_keys::{plugin_keys, refresh_input_images};
+use super::editor::check_not_draft;
 use super::host_ui::Notice;
 use super::roots::Root;
 use super::{invalid, to_value};
@@ -127,7 +128,7 @@ impl Docked {
 
     /// Whether `plugin`, granted `granted`, may open a stream in `buffer`:
     /// a transcript only by its own plugin, any other buffer only with
-    /// `editor-write`.
+    /// `editor-write`, and the text of a review never.
     pub(crate) fn may_stream(
         &self,
         editor: &EditorState,
@@ -150,7 +151,7 @@ impl Docked {
             };
         }
         if granted.contains(&Capability::EditorWrite) {
-            Ok(())
+            check_not_draft(editor, buffer)
         } else {
             Err(denied(
                 "streams need the `editor-write` permission, except into the plugin's transcript",

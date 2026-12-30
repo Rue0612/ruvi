@@ -7,9 +7,11 @@ use std::any::Any;
 use std::borrow::Cow;
 use std::ops::Range;
 
+use ruvi_core::diagnostics::DiagnosticSeverity;
 use ruvi_core::editor::TabId;
-use ruvi_tui::ui::{FileIconKind, file_icon};
+use ruvi_tui::ui::{FileIconKind, KeyHint, file_icon};
 
+use crate::features::file_preview::Subject;
 use crate::plugin::HostRequest;
 
 /// What the list area shows when there are no rows to draw.
@@ -30,10 +32,10 @@ pub(crate) enum DisplayState {
 /// One use of the picker. The picker owns the query, the selection, the scroll
 /// and the keys; the source owns the items.
 pub(crate) trait PickerSource: Any {
-    /// Title of the float.
+    /// Name of the list, shown in the search field.
     fn title(&self) -> &'static str;
 
-    /// Matches and items, as shown right of the query.
+    /// Matches and items, as shown after the name.
     fn count(&self) -> String;
 
     /// Number of matches.
@@ -42,8 +44,8 @@ pub(crate) trait PickerSource: Any {
     /// Current display state for rendering empty/loading messages.
     fn display_state(&self, query: &str) -> DisplayState;
 
-    /// Muted keybinding hint line shown at the bottom of the float.
-    fn footer(&self) -> &'static str;
+    /// What the keys do, shown at the bottom of the box.
+    fn keys(&self) -> &'static [KeyHint<'static>];
 
     /// Matches the items against `query` again.
     fn filter(&mut self, query: &str);
@@ -66,9 +68,13 @@ pub(crate) trait PickerSource: Any {
         None
     }
 
-    /// How many rows a list that only takes the room it needs has, so what
-    /// is behind it stays in sight; `None` for the usual large float.
-    fn fitted_rows(&self) -> Option<usize> {
+    /// Whether the list is of things with a text to show beside it.
+    fn previews(&self) -> bool {
+        false
+    }
+
+    /// Whose text to show while the match at `index` is selected.
+    fn preview(&self, _index: usize) -> Option<Subject> {
         None
     }
 
@@ -76,6 +82,15 @@ pub(crate) trait PickerSource: Any {
     /// it is, such as in the file tree.
     fn reveal(&self, _index: usize) -> Option<HostRequest> {
         None
+    }
+}
+
+/// `3 of 12`, or only `12` when nothing is left out.
+pub(crate) fn count_of(matches: usize, total: usize) -> String {
+    if matches == total {
+        total.to_string()
+    } else {
+        format!("{matches} of {total}")
     }
 }
 
@@ -103,16 +118,19 @@ impl<'a> Span<'a> {
         }
     }
 
-    /// The icon of the file `name` and the blank after it.
+    /// The icon of the file `name` and the blanks after it: two, because many
+    /// fonts draw the icon wider than its cell.
     pub(crate) fn file_icon(name: &str) -> Self {
         let (glyph, kind) = file_icon(name);
-        Self::new(format!("{glyph} "), Role::Icon(kind))
+        Self::new(format!("{glyph}  "), Role::Icon(kind))
     }
 }
 
 /// One match in the list.
 #[derive(Default)]
 pub(crate) struct Row<'a> {
+    /// The mark of a problem, before all the rest.
+    pub(crate) severity: Option<DiagnosticSeverity>,
     /// A first column of fixed width.
     pub(crate) label: Option<Span<'a>>,
     /// The row itself, after the label.

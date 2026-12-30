@@ -1,12 +1,6 @@
 #![forbid(unsafe_code)]
 //! Integration tests for `T2.6` floating rounded File Tree explorer (`crates/ruvi/src/features/file_tree.rs`).
 
-#[cfg(target_os = "linux")]
-#[path = "../../test-support/needs.rs"]
-mod needs;
-
-#[cfg(target_os = "linux")]
-use needs::Need;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -150,7 +144,7 @@ fn backslash_toggle_close_and_popup_isolation_from_modal_engine() {
     );
     assert_eq!(
         tree.handle_popup_key(KeyPress::char(':'), modal.registry()),
-        FileTreeOutcome::None
+        FileTreeOutcome::CommandLine
     );
     assert_eq!(modal.mode(), Mode::Normal);
     assert_eq!(modal.count(), None);
@@ -490,9 +484,6 @@ fn delete_uses_mock_trash_backend_and_handles_cancel_and_errors() {
 #[cfg(target_os = "linux")]
 #[test]
 fn os_trash_backend_deletes_into_isolated_xdg_trash() {
-    if !needs::available(&[Need::MountList]) {
-        return;
-    }
     if let (Some(target), Some(xdg)) = (
         std::env::var_os("RUVI_OS_TRASH_TARGET"),
         std::env::var_os("RUVI_OS_TRASH_XDG"),
@@ -559,10 +550,10 @@ fn rendering_and_control_bidi_sanitization_in_cell_grid() {
 
     let theme = UiTheme::default();
 
-    // Direct FileTree::render_into_grid: cursor hidden when browsing
+    // Direct FileTree::render_into_grid: the cursor is on the selected row
     let mut direct_grid = CellGrid::new(80, 24);
     tree.render_into_grid(&mut direct_grid, &theme);
-    assert_eq!(direct_grid.cursor_pos(), None);
+    assert!(direct_grid.cursor_pos().is_some());
     assert_eq!(direct_grid.cursor_shape(), CursorShape::Block);
 
     for r in 0..direct_grid.height() {
