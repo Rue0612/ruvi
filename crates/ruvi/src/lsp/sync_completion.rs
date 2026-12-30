@@ -9,28 +9,26 @@
 //! Keys while the menu is open follow Rue's blink.cmp `super-tab` setup:
 //! `<Tab>` or `<C-y>` accept, `<C-n>` / `<C-p>` / `<Down>` / `<Up>` move,
 //! `<C-e>` hides the menu until the next typed character. `<C-space>` asks
-//! at any time.
+//! at any time. The fields of an accepted snippet are in
+//! [`snippet_fields`](super::snippet_fields).
 
 use std::collections::HashSet;
 
-use ruvi_core::coords::{ByteIdx, CharIdx};
+use ruvi_core::coords::CharIdx;
 use ruvi_core::editor::{BufferId, EditorState};
-use ruvi_core::tx::{BufferVersion, ChangeSet, Edit, Transaction, TxOrigin};
-use ruvi_modal::{KeyCode, KeyPress};
-use ruvi_protocols::lsp::PositionEncoding;
+use ruvi_core::tx::BufferVersion;
+use ruvi_modal::{KeyCode, KeyPress, ModalEngine};
 use ruvi_protocols::lsp::complete::{CompletionOutcome, CompletionReply, CompletionRequest};
-use ruvi_protocols::lsp::completion::accept;
-use ruvi_protocols::lsp::lsp_types::{CompletionItem, CompletionItemTextEdit, Position};
-use ruvi_protocols::lsp::position::byte_to_position;
 use ruvi_protocols::lsp::sync::SyncCommand;
 
 use super::menu::{CompletionMenu, word_before};
 use super::sync::LspSync;
+use super::sync_paths::{Listed, path_before, path_name_start};
 use crate::config::CompletionConfig;
 
 /// The question in flight and where it was asked.
 #[derive(Debug)]
-struct PendingCompletion {
+pub(super) struct PendingCompletion {
     id: u64,
     buffer: BufferId,
     cursor: CharIdx,
@@ -40,13 +38,13 @@ struct PendingCompletion {
 /// Everything the completion menu needs between two ticks.
 #[derive(Debug, Default)]
 pub(super) struct CompletionState {
-    menu: Option<CompletionMenu>,
-    pending: Option<PendingCompletion>,
+    pub(super) menu: Option<CompletionMenu>,
+    pub(super) pending: Option<PendingCompletion>,
     next_id: u64,
     /// The text last asked about; no new question until it changes.
-    last_asked: Option<(BufferId, BufferVersion)>,
+    pub(super) last_asked: Option<(BufferId, BufferVersion)>,
     /// What the menu was last narrowed for.
-    shown_for: Option<(BufferVersion, CharIdx)>,
+    pub(super) shown_for: Option<(BufferVersion, CharIdx)>,
     /// Buffers no attached server completes for.
     unsupported: HashSet<BufferId>,
     /// Questions up to this one were asked before the servers changed.
@@ -106,10 +104,17 @@ impl LspSync {
         let buffer = editor.active_buffer_id();
         let version = editor.active_buffer().version();
         let cursor = editor.cursor();
-        let (start, word) = word_before(editor.active_buffer(), cursor);
+        let path = config.paths.then(|| path_before(editor)).flatten();
+        let of_folder = self.completion.menu.as_ref();
+        let of_folder = of_folder.is_some_and(CompletionMenu::is_of_folder);
+        let (start, word) = match &path {
+            Some(path) if of_folder => (path_name_start(cursor, path), path.name.clone()),
+            _ => word_before(editor.active_buffer(), cursor),
+        };
         let mut changed = false;
         if let Some(menu) = self.completion.menu.as_mut() {
-            if menu.buffer != buffer || menu.anchor != start {
+            let ended = of_folder && path.is_none();
+            if ended || menu.buffer != buffer || menu.anchor != start {
                 changed |= self.close_completion(editor);
             } else if self.completion.shown_for != Some((version, cursor)) {
                 menu.filter(&word);
@@ -123,6 +128,17 @@ impl LspSync {
             }
         }
         let wanted = self.completion.last_asked != Some((buffer, version));
+        match &path {
+            Some(path) if wanted && self.completion.menu.is_none() => {
+                match self.list_folder(editor, path) {
+                    Listed::Shown => return true,
+                    Listed::Waiting => return changed,
+                    Listed::Nothing => {}
+                }
+            }
+            Some(_) => {}
+            None => self.folders.forget(),
+        }
         if self.completion.pending.is_some()
             || !wanted
             || self.completion.unsupported.contains(&buffer)
@@ -186,6 +202,7 @@ impl LspSync {
             entries,
             incomplete,
             encoding,
+            resolver,
         } = reply.outcome
         else {
             if reply.outcome == CompletionOutcome::Unsupported {
@@ -207,6 +224,7 @@ impl LspSync {
         }
         let (start, word) = word_before(editor.active_buffer(), pending.cursor);
         let mut menu = CompletionMenu::new(entries, encoding, incomplete, start, pending.buffer);
+        menu.made_by = resolver.map(|server| (server, pending.version));
         menu.filter(&word);
         state.shown_for = Some((pending.version, pending.cursor));
         if menu.is_empty() {
@@ -217,7 +235,7 @@ impl LspSync {
         true
     }
 
-    fn show_completion(&self, editor: &mut EditorState) {
+    pub(super) fn show_completion(&self, editor: &mut EditorState) {
         let float = self
             .completion
             .menu
@@ -241,6 +259,7 @@ impl LspSync {
     pub(super) fn completion_key(
         &mut self,
         editor: &mut EditorState,
+        modal: &mut ModalEngine,
         key: KeyPress,
     ) -> Option<bool> {
         if !self.completion.active {
@@ -251,14 +270,20 @@ impl LspSync {
             if self.completion.menu.is_none() {
                 self.completion.last_asked = None;
                 self.ask_completion(editor, None);
+                if path_before(editor).is_some() {
+                    // The next tick lists the folder first.
+                    self.completion.last_asked = None;
+                }
             }
             return Some(false);
         }
         let menu = self.completion.menu.as_mut()?;
         let plain = !modifiers.ctrl && !modifiers.alt && !modifiers.shift;
         match code {
-            KeyCode::Tab if plain => return Some(self.accept_completion(editor)),
-            KeyCode::Char('y') if modifiers.ctrl => return Some(self.accept_completion(editor)),
+            KeyCode::Tab if plain => return Some(self.accept_completion(editor, modal)),
+            KeyCode::Char('y') if modifiers.ctrl => {
+                return Some(self.accept_completion(editor, modal));
+            }
             KeyCode::Down if plain => menu.step(1),
             KeyCode::Char('n') if modifiers.ctrl => menu.step(1),
             KeyCode::Up if plain => menu.step(-1),
@@ -275,26 +300,6 @@ impl LspSync {
         self.show_completion(editor);
         Some(true)
     }
-
-    /// Applies the selected entry at the cursor and closes the menu.
-    fn accept_completion(&mut self, editor: &mut EditorState) -> bool {
-        let Some(menu) = self.completion.menu.take() else {
-            return false;
-        };
-        editor.set_completion_menu(None);
-        let Some(entry) = menu.selected() else {
-            return true;
-        };
-        match apply_entry(editor, &entry.item, menu.encoding) {
-            Ok(()) => {
-                // The new text is not a question until the user types again.
-                self.completion.last_asked =
-                    Some((editor.active_buffer_id(), editor.active_buffer().version()));
-            }
-            Err(why) => self.message = Some(format!("Completion not applied: {why}")),
-        }
-        true
-    }
 }
 
 fn chars_before(editor: &EditorState, cursor: CharIdx) -> Vec<char> {
@@ -302,40 +307,4 @@ fn chars_before(editor: &EditorState, cursor: CharIdx) -> Vec<char> {
     let end = cursor.0.min(rope.len_chars());
     let start = end.saturating_sub(TRIGGER_LOOKBEHIND);
     rope.slice(start..end).chars().collect()
-}
-
-/// The item with its text edit ending at the cursor: the server made it for
-/// the text at the time it was asked, and the user may have typed since.
-fn retarget(mut item: CompletionItem, end: Position) -> CompletionItem {
-    match item.text_edit.as_mut() {
-        Some(CompletionItemTextEdit::TextEdit(edit)) => edit.range.end = end,
-        Some(CompletionItemTextEdit::InsertReplaceEdit(edit)) => edit.insert.end = end,
-        None => {}
-    }
-    item
-}
-
-fn apply_entry(
-    editor: &mut EditorState,
-    item: &CompletionItem,
-    encoding: PositionEncoding,
-) -> Result<(), String> {
-    let cursor = editor.cursor();
-    let rope = editor.active_buffer().rope().clone();
-    let cursor_byte = rope.char_to_byte(cursor.0.min(rope.len_chars()));
-    let end = byte_to_position(&rope, cursor_byte, encoding);
-    let item = retarget(item.clone(), end);
-    let plan = accept(&item, &rope, cursor_byte, encoding).map_err(|e| e.to_string())?;
-    let edits = plan
-        .edits
-        .into_iter()
-        .map(|e| Edit::new(ByteIdx(e.range.start), ByteIdx(e.range.end), e.new_text))
-        .collect();
-    let changes = ChangeSet::from_edits(edits, &rope).map_err(|e| e.to_string())?;
-    let tx = Transaction::new(changes, Some(cursor), None, None, TxOrigin::User);
-    editor.commit_active(tx).map_err(|e| e.to_string())?;
-    let rope = editor.active_buffer().rope();
-    let byte = plan.cursor.min(rope.len_bytes());
-    editor.set_cursor(CharIdx(rope.byte_to_char(byte)));
-    Ok(())
 }

@@ -223,7 +223,7 @@ pub fn put_keys(
 
 /// [`put_keys`] on a box that has a background of its own, such as a card
 /// of the chat.
-pub(super) fn put_keys_on(
+pub fn put_keys_on(
     grid: &mut CellGrid,
     (row, col): (u16, u16),
     keys: &[KeyHint],

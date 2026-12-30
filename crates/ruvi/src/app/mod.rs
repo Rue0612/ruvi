@@ -8,6 +8,7 @@ pub(crate) mod buffers;
 mod change_dir;
 pub(crate) mod context_menu;
 pub(crate) mod copy;
+pub(crate) mod cursor_float;
 pub(crate) mod dialog;
 pub(crate) mod git_changes;
 pub(crate) mod history;

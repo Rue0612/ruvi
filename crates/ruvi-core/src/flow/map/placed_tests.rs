@@ -1,3 +1,4 @@
+use super::super::MapBox;
 use super::super::around::{CARD_COLUMN_GAP, MAX_CARD_WIDTH};
 use super::super::columns::{BEYOND_WIDTH, COMFORTABLE_WIDTH};
 use super::*;

@@ -10,8 +10,11 @@ mod inline;
 mod output;
 mod panel;
 mod run;
+mod rust_code;
+mod saved;
 mod screen;
 mod stopped;
+mod test_at;
 mod value;
 mod variable;
 mod view;
@@ -94,7 +97,8 @@ pub(crate) const GROUPS: &[(&str, &str)] = &[("<leader>d", "[D]ebug")];
 const WATCH_SELECTED: &str = "debug.watch_selected";
 const NO_FILE: &str = "Save this text to a file to set a breakpoint";
 
-/// Adds the debugger to `plugins`. `wake` gets an event for each of its news.
+/// Adds the debugger to `plugins`, before the right-click menu, which opens
+/// over its panel. `wake` gets an event for each of its news.
 pub(crate) fn register(
     plugins: &mut PluginHost,
     paths: Option<XdgPaths>,
@@ -221,7 +225,7 @@ pub(crate) fn tick(
     // The file of the stop opens first, so its values show with it.
     apply_host_requests(requests, editor, modal, config, grid, services);
     changed |= show(editor, modal.registry(), &mut services.plugins);
-    changed | evaluate::ask(editor, services)
+    changed | saved::ask(editor, services) | evaluate::ask(editor, services)
 }
 
 fn show(editor: &mut EditorState, registry: &KeymapRegistry, plugins: &mut PluginHost) -> bool {
@@ -289,11 +293,20 @@ pub(crate) fn mouse(
     taken
 }
 
-/// Runs the expression the user was asked about, if they said yes to it.
-pub(crate) fn answer_expression(resolution: DialogResolution, plugins: &mut PluginHost) {
+/// Takes the answer to a question of the debugger: about the saved
+/// breakpoints, or about an expression, which runs only after a yes.
+pub(crate) fn answer(
+    resolution: DialogResolution,
+    editor: &mut EditorState,
+    plugins: &mut PluginHost,
+) {
     let Some(screen) = plugins.get_mut::<DebugScreen>() else {
         return;
     };
+    if let Some(id) = screen.after_saved.take() {
+        saved::answer(resolution, editor);
+        return screen.command(&id, editor);
+    }
     let run = &mut screen.run;
     let Some(question) = run.question.take() else {
         return;

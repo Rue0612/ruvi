@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 use std::fs;
 use std::io::ErrorKind;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
 use ruvi_core::project::{holds_home, repository_root};
 use serde::{Deserialize, Serialize};
@@ -79,21 +79,9 @@ impl TrustedRoots {
     }
 }
 
-fn normalize_trust_path(path: &Path) -> PathBuf {
+pub(super) fn normalize_trust_path(path: &Path) -> PathBuf {
     if let Ok(canon) = fs::canonicalize(path) {
         return canon;
     }
-    let mut out = PathBuf::new();
-    for comp in path.components() {
-        match comp {
-            Component::CurDir => {}
-            Component::ParentDir => {
-                if !out.pop() {
-                    out.push(comp.as_os_str());
-                }
-            }
-            other => out.push(other.as_os_str()),
-        }
-    }
-    out
+    ruvi_core::path_util::lexical_normalize(path)
 }

@@ -225,7 +225,9 @@ fn box_styles(b: &MapBox, theme: &UiTheme) -> (Style, Style, Style) {
             GroupTone::Ok => kind_color(FlowNodeKind::Tip, theme),
             GroupTone::Risk => kind_color(FlowNodeKind::Risk, theme),
         },
-        MapBoxKind::Node(FlowNodeKind::Explain) => theme.plugin_fg(PluginRole::Muted),
+        MapBoxKind::More | MapBoxKind::Open | MapBoxKind::Node(FlowNodeKind::Explain) => {
+            theme.plugin_fg(PluginRole::Muted)
+        }
         MapBoxKind::Node(kind) => kind_color(kind, theme),
     };
     let title = if b.selected {

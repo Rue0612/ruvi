@@ -20,7 +20,7 @@ version = "0.1"
 allow   = ["ui"]
 
 # What Ruvi remembers between sessions. Nothing, unless turned on here. The
-# others: commands, search, files, marks, cursors (`:help persistence`).
+# others: commands, search, files, marks, cursors, breakpoints (`:help persistence`).
 # [history.undo]
 # enabled   = true
 # keep_days = 30

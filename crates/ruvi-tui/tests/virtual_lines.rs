@@ -42,6 +42,7 @@ fn virtual_lines_are_drawn_between_the_lines_and_after_the_last() {
             (BufferRow(3), vec![deleted("four")]),
         ]),
         row_kinds: BTreeMap::from([(BufferRow(0), DiffRowKind::Added)]),
+        ..WindowVirtualLines::default()
     };
     assert!(editor.set_window_virtual_lines(win, Some(lines)));
     let snapshot = editor.render_snapshot("NORMAL", None, None);

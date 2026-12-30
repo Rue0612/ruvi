@@ -340,15 +340,10 @@ impl Places {
         })
     }
 
-    /// A folder of programs from `$PATH`, or `None` when it can't be opened or
-    /// a link in a folder that plugins may change leads there. A folder that
-    /// holds `home` isn't one of programs.
-    pub fn programs(
-        &self,
-        path: &Path,
-        home: Option<&Path>,
-        own_files: &OwnFiles,
-    ) -> Option<Place> {
+    /// A folder of the user's outside the project, such as one of `$PATH`.
+    /// `None` when it can't be opened, a link in a folder that plugins may
+    /// change leads there, or it holds `home`.
+    pub fn of_user(&self, path: &Path, home: Option<&Path>, own_files: &OwnFiles) -> Option<Place> {
         let way = follow(path);
         let plugin_made = |link: &PathBuf| {
             let known = self.known.iter().map(|(_, real)| real);

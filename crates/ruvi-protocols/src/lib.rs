@@ -35,3 +35,6 @@ pub const fn protocols_version() -> &'static str {
 #[cfg(test)]
 #[path = "../../test-support/needs.rs"]
 mod needs;
+#[cfg(all(test, target_os = "linux"))]
+#[path = "../../test-support/port.rs"]
+mod port;

@@ -7,15 +7,12 @@ use ruvi_core::editor::TabId;
 use ruvi_modal::{ConfirmChoice, ExCommand};
 
 use crate::app::services::finish_open_file;
-use crate::features::picker::{self, Picker};
+use crate::features::picker::{self, Picker, TABS_COMMAND};
 use crate::*;
-
-/// Command that lists the open tabs.
-const COMMAND: &str = "picker.buffers";
 
 /// Whether `id` is the list this module opens.
 pub(crate) fn is_command(id: &str) -> bool {
-    id == COMMAND
+    id == TABS_COMMAND
 }
 
 /// Opens the open tabs in the picker.

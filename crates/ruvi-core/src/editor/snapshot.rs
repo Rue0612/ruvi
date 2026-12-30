@@ -68,6 +68,8 @@ pub struct WindowRenderSnapshot {
     pub diff_highlights: Arc<BTreeMap<BufferRow, DiffRowKind>>,
     /// Virtual lines drawn before each visible buffer row.
     pub virtual_lines: BTreeMap<BufferRow, Vec<VirtualLine>>,
+    /// The headings and titles of a list of texts.
+    pub list_rows: BTreeMap<BufferRow, ListRow>,
     /// Per-row inline changed byte ranges `(start, end)` for visible modified rows in diff mode.
     pub diff_inline: BTreeMap<BufferRow, Vec<(usize, usize)>>,
     /// Number of virtual filler rows inserted immediately before each buffer row.
@@ -80,6 +82,8 @@ pub struct WindowRenderSnapshot {
     pub search_match_count: Option<(usize, usize)>,
     /// Just-yanked text byte ranges `(start, end)` per buffer row (flash).
     pub yank_highlights: BTreeMap<BufferRow, Vec<(usize, usize)>>,
+    /// Uses of what is under the cursor: byte ranges `(start, end)` per visible row.
+    pub word_uses: BTreeMap<BufferRow, Vec<(usize, usize)>>,
     /// Focused search match `(row, start_byte, end_byte)` for `CurSearch` highlight.
     pub current_search_match: Option<(BufferRow, usize, usize)>,
     /// Tree-sitter highlight spans for the visible rows.
@@ -370,6 +374,8 @@ impl EditorState {
                     active: is_active_win,
                     diff_highlights,
                     virtual_lines,
+                    list_rows: shown_virtual_lines(w)
+                        .map_or_else(BTreeMap::new, |lines| lines.list_rows.clone()),
                     diff_inline,
                     diff_filler_before,
                     diff_filler_eof,
@@ -377,6 +383,7 @@ impl EditorState {
                     search_match_count,
                     current_search_match,
                     yank_highlights,
+                    word_uses: self.window_word_uses(w, b, wr.rect.height),
                     syntax_highlights,
                     fold_markers,
                     mark_signs,
@@ -423,6 +430,7 @@ impl EditorState {
                 .completion_menu
                 .clone()
                 .or_else(|| self.cursor_float.as_ref().map(|f| f.float.clone())),
+            signature: self.signature.clone(),
             mode: mode.to_owned(),
             tabs,
             windows,

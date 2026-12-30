@@ -6,7 +6,6 @@ use std::time::Duration;
 use ropey::Rope;
 
 use super::EditorState;
-use super::diagnostics::FloatMode;
 use crate::highlight::HighlightGroup;
 use crate::treesitter::Syntax;
 
@@ -44,6 +43,8 @@ pub struct CursorFloatSnapshot {
     pub lines: Vec<(FloatInk, String)>,
     /// The line drawn as selected (the completion menu's choice).
     pub selected: Option<usize>,
+    /// First visible wrapped line index for non-selectable floats.
+    pub scroll_offset: usize,
     /// The parts of lines drawn unlike the rest of them.
     pub spans: Vec<FloatSpan>,
 }
@@ -70,6 +71,10 @@ pub enum FloatStyle {
     Match,
     /// What matters less, such as a type beside a name.
     Muted,
+    /// The icon of a file, by its kind in a theme's `[file_icons]`.
+    FileIcon(&'static str),
+    /// The icon of a folder.
+    FolderIcon,
 }
 
 /// A line of documentation to show in a float.
@@ -87,7 +92,7 @@ pub struct DocLine {
 impl EditorState {
     /// Opens documentation or a signature at the cursor, its code in the
     /// colors of its language. It closes as [`Self::open_text_float`] does.
-    pub fn open_doc_float(&mut self, lines: Vec<DocLine>, mode: FloatMode) {
+    pub fn open_doc_float(&mut self, lines: Vec<DocLine>) {
         let mut spans = self.code_spans(&lines);
         // The current parameter keeps its colors and is marked over them.
         spans.extend(lines.iter().enumerate().filter_map(|(line, doc)| {
@@ -102,10 +107,45 @@ impl EditorState {
             .into_iter()
             .map(|doc| (FloatInk::Plain, doc.text))
             .collect();
-        self.open_float(String::new(), lines, None, mode);
+        self.open_float(String::new(), lines, None);
         if let Some(open) = &mut self.cursor_float {
             open.float.spans = spans;
         }
+    }
+
+    /// Shows (`Some`) or hides (`None`) the signature of the call being typed.
+    pub fn set_signature(&mut self, signature: Option<DocLine>) {
+        let Some(doc) = signature else {
+            self.signature = None;
+            return;
+        };
+        let text = (FloatInk::Plain, doc.text.clone());
+        // Each letter typed shows the same signature again: its colors stay.
+        let shown = self.signature.take();
+        let shown = shown.filter(|shown| shown.lines.first() == Some(&text));
+        let mut spans = match shown {
+            Some(shown) => shown.spans,
+            None => self.code_spans(std::slice::from_ref(&doc)),
+        };
+        spans.retain(|span| span.style != FloatStyle::Current);
+        spans.extend(doc.current.map(|bytes| FloatSpan {
+            line: 0,
+            bytes,
+            style: FloatStyle::Current,
+        }));
+        self.signature = Some(CursorFloatSnapshot {
+            title: String::new(),
+            lines: vec![text],
+            selected: None,
+            scroll_offset: 0,
+            spans,
+        });
+    }
+
+    /// Whether the signature of a call shows.
+    #[must_use]
+    pub const fn signature_shown(&self) -> bool {
+        self.signature.is_some()
     }
 
     /// The syntax colors of the blocks of code among `lines`.

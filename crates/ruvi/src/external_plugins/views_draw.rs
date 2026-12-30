@@ -17,6 +17,8 @@ use legend::{draw_legend, layout_legend};
 #[path = "views_layout.rs"]
 mod layout;
 pub(super) use layout::Layout;
+#[path = "views_details.rs"]
+pub(super) mod details;
 
 use super::view_style::{selected_span_cell, span_cell, style_color};
 use super::views::copy;
@@ -151,6 +153,7 @@ pub(super) fn draw_view(
     let scroll = shown_scroll(shown, index, shown.scroll, layout.rows());
     draw_content(shown, index, scroll, layout, grid, theme);
     draw_field(shown, index, scroll, layout, grid, theme);
+    details::draw(shown, layout, grid, theme);
     let place = place(shown, index, scroll, layout.rows());
     let legend = layout_legend(view, shown.in_field(), layout.cols(), layout.key_rows);
     draw_legend(&legend, place.as_deref(), layout, grid, theme);

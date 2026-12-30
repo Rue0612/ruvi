@@ -7,11 +7,15 @@ use std::ops::Range;
 use ruvi_core::buffer::Buffer;
 use ruvi_core::coords::CharIdx;
 use ruvi_core::editor::{BufferId, CursorFloatSnapshot, FloatInk, FloatSpan, FloatStyle};
+use ruvi_core::tx::BufferVersion;
 use ruvi_protocols::lsp::PositionEncoding;
 use ruvi_protocols::lsp::completion::CompletionEntry;
 use ruvi_protocols::lsp::lsp_types::CompletionItemKind;
+use ruvi_tui::ui::file_icon;
 
 use crate::file_index::Ranker;
+
+const FOLDER_ICON: &str = "\u{e5ff}";
 
 /// Longest menu line, in characters (the label, then the detail).
 const LINE_CHARS: usize = 60;
@@ -36,13 +40,26 @@ fn kind_tag(kind: Option<CompletionItemKind>) -> &'static str {
         Some(CompletionItemKind::Keyword) => "kw ",
         Some(CompletionItemKind::Snippet) => "snp",
         Some(CompletionItemKind::Constant) => "cst",
-        Some(CompletionItemKind::File | CompletionItemKind::Folder) => "fil",
+        Some(CompletionItemKind::File) => "fil",
+        Some(CompletionItemKind::Folder) => "dir",
         Some(CompletionItemKind::TypeParameter) => "typ",
         _ => "   ",
     }
 }
 
-/// The entries a server offered at one place, and how they are shown.
+/// The icon of a file or folder, as wide as a [`kind_tag`], and its color.
+fn file_tag(entry: &CompletionEntry) -> (String, Option<FloatStyle>) {
+    let (icon, style) = if entry.kind == Some(CompletionItemKind::Folder) {
+        (FOLDER_ICON, FloatStyle::FolderIcon)
+    } else {
+        let (icon, kind) = file_icon(&entry.label);
+        (icon, FloatStyle::FileIcon(kind.name()))
+    };
+    // Two blanks: many terminals draw the icon wider than its cell.
+    (format!("{icon}  "), Some(style))
+}
+
+/// The entries a server or a folder offered at one place, and how they are shown.
 #[derive(Debug)]
 pub struct CompletionMenu {
     entries: Vec<CompletionEntry>,
@@ -54,6 +71,9 @@ pub struct CompletionMenu {
     pub anchor: CharIdx,
     /// The buffer the menu belongs to.
     pub buffer: BufferId,
+    /// The server that knows the rest of an entry, and the text the list is
+    /// for. `None` when the entries are complete.
+    pub made_by: Option<(String, BufferVersion)>,
     /// Indices into `entries` that match the typed word, best first.
     shown: Vec<usize>,
     /// Position in `shown` of the selected entry.
@@ -61,6 +81,8 @@ pub struct CompletionMenu {
     /// For each of `shown`, the chars of its label the typed word matched.
     matched: Vec<Vec<usize>>,
     ranker: Ranker,
+    /// Set when the entries are of a folder: whether they have icons.
+    icons: Option<bool>,
 }
 
 impl CompletionMenu {
@@ -80,11 +102,26 @@ impl CompletionMenu {
             incomplete,
             anchor,
             buffer,
+            made_by: None,
             shown: Vec::new(),
             selected: 0,
             matched: Vec::new(),
             ranker: Ranker::new(),
+            icons: None,
         }
+    }
+
+    /// The same menu for the entries of a folder, with file `icons` or not.
+    #[must_use]
+    pub const fn of_folder(mut self, icons: bool) -> Self {
+        self.icons = Some(icons);
+        self
+    }
+
+    /// Whether the entries are of a folder.
+    #[must_use]
+    pub const fn is_of_folder(&self) -> bool {
+        self.icons.is_some()
     }
 
     /// Keeps the entries that match `typed` (the word so far): fuzzy, best
@@ -166,7 +203,7 @@ impl CompletionMenu {
         let mut lines = Vec::new();
         let mut spans = Vec::new();
         for (row, (entry, matched)) in visible.into_iter().enumerate() {
-            let (text, marks) = line(entry, matched, names);
+            let (text, marks) = line(entry, matched, names, self.icons == Some(true));
             spans.extend(marks.into_iter().map(|(bytes, style)| FloatSpan {
                 line: row,
                 bytes,
@@ -178,6 +215,7 @@ impl CompletionMenu {
             title: String::new(),
             lines,
             selected: Some(self.selected - top),
+            scroll_offset: 0,
             spans,
         }
     }
@@ -189,8 +227,13 @@ fn line(
     entry: &CompletionEntry,
     matched: &[usize],
     names: usize,
+    icons: bool,
 ) -> (String, Vec<(Range<usize>, FloatStyle)>) {
-    let tag = kind_tag(entry.kind);
+    let (tag, icon) = if icons {
+        file_tag(entry)
+    } else {
+        (kind_tag(entry.kind).to_owned(), None)
+    };
     // One line only: servers sometimes put a signature over several.
     let plain = |text: &str| -> String {
         text.chars()
@@ -200,12 +243,13 @@ fn line(
     let name = plain(&entry.label);
     let mut text = format!("{tag} {name}");
     let start = tag.len() + 1;
-    let mut marks: Vec<(Range<usize>, FloatStyle)> = name
+    let icon = icon.map(|style| (0..tag.len(), style));
+    let letters = name
         .char_indices()
         .enumerate()
         .filter(|(n, _)| matched.binary_search(n).is_ok())
-        .map(|(_, (at, ch))| (start + at..start + at + ch.len_utf8(), FloatStyle::Match))
-        .collect();
+        .map(|(_, (at, ch))| (start + at..start + at + ch.len_utf8(), FloatStyle::Match));
+    let mut marks: Vec<(Range<usize>, FloatStyle)> = icon.into_iter().chain(letters).collect();
     if let Some(detail) = entry.detail.as_deref().filter(|d| !d.is_empty()) {
         let pad = names.saturating_sub(name.chars().count()) + DETAIL_GAP;
         text.push_str(&" ".repeat(pad));
@@ -338,7 +382,7 @@ mod tests {
             ..CompletionItem::default()
         };
         let (found, _) = entries(CompletionResponse::CompletionItemList(vec![item]));
-        let (text, _) = line(&found[0], &[], 0);
+        let (text, _) = line(&found[0], &[], 0, false);
         assert_eq!(text.chars().count(), LINE_CHARS);
         assert!(text.ends_with('…') && !text.contains('\n'));
     }

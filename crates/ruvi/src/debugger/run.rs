@@ -14,12 +14,13 @@ use ruvi_protocols::lsp::WorkspaceTrust;
 use ruvi_protocols::lsp::sync::Waker;
 
 use super::breakpoints::{SentBreakpoints, by_file};
-use super::cargo::{Job, JobNews, Kind, Project, Target, package_dir};
+use super::cargo::{Job, JobNews, Project, Target, package_dir};
 use super::changes::Seen;
 use super::choose::Chooser;
 use super::output::Output;
 use super::panel::{Panel, short_name};
 use super::stopped::Stopped;
+use super::test_at::TestAt;
 use crate::config::XdgPaths;
 use crate::debuggers::debuggers_dir;
 use crate::lsp::trust::{ServerGate, real_path};
@@ -36,9 +37,6 @@ const NO_CARGO_PROJECT: &str = "No Cargo.toml here or in a folder above";
 const NOTHING_TO_RUN: &str = "This project has no program, test or example to run";
 pub(super) const NOT_STOPPED: &str = "The program is not stopped";
 const NOT_RUNNING: &str = "Nothing is being debugged";
-/// Tests run one at a time, or a step could jump from one to another, and
-/// print as they go.
-const TEST_ARGUMENTS: [&str; 2] = ["--test-threads=1", "--nocapture"];
 /// Most news read at once, so a program that prints without end leaves time
 /// for the keys.
 const NEWS_AT_ONCE: usize = 2000;
@@ -170,14 +168,18 @@ impl Run {
             return self.say(format!("{}: stop it first", self.status));
         }
         let file = editor.active_buffer().path().map(|path| real_path(path));
-        let near = file.or_else(|| std::env::current_dir().ok());
+        let test = file.clone().and_then(|file| {
+            let code = editor.active_buffer().rope().to_string();
+            TestAt::find(file, &code, editor.cursor_row_byte_col().0.0)
+        });
+        let near = file.clone().or_else(|| std::env::current_dir().ok());
         let Some(dir) = near.as_deref().and_then(package_dir) else {
             return self.say(NO_CARGO_PROJECT);
         };
         let looking = self
             .trust(dir)
             .map_err(str::to_owned)
-            .and_then(|_| Job::look(dir, Arc::clone(&self.hooks.wake)));
+            .and_then(|_| Job::look(dir, file.clone(), test, Arc::clone(&self.hooks.wake)));
         match looking {
             Ok(job) => {
                 "Asking Cargo what can run".clone_into(&mut self.status);
@@ -188,10 +190,7 @@ impl Run {
     }
 
     /// Opens the window with the targets of `project`.
-    fn found(&mut self, mut project: Project, editor: &EditorState) {
-        if let Some(file) = editor.active_buffer().path() {
-            project.near(&real_path(file));
-        }
+    fn found(&mut self, project: Project) {
         if project.targets.is_empty() {
             return self.say(NOTHING_TO_RUN);
         }
@@ -238,14 +237,12 @@ impl Run {
                 path: path.clone(),
                 breakpoints: points.clone(),
             });
-            let tests = target.kind == Kind::Tests;
-            let arguments = TEST_ARGUMENTS.iter().filter(|_| tests);
             let start = Start {
                 adapter,
                 launch: Launch {
                     root: root.clone(),
                     program,
-                    args: arguments.map(|&word| word.to_owned()).collect(),
+                    args: target.arguments(),
                     env: BTreeMap::new(),
                     cwd: target.working_dir(root),
                 },
@@ -339,7 +336,7 @@ impl Run {
             }
             self.phase = Phase::Off;
             match news {
-                JobNews::Found(project) => self.found(project, editor),
+                JobNews::Found(project) => self.found(project),
                 JobNews::Built(program) => self.launch(program, editor),
                 JobNews::Failed(why) => {
                     self.output.line(OutputKind::Error, &why);

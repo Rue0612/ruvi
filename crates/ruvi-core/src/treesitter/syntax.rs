@@ -1,7 +1,5 @@
 //! Incremental parsing with a time budget and viewport-bounded highlighting.
 
-use std::cmp::Reverse;
-use std::collections::BinaryHeap;
 use std::ops::ControlFlow;
 use std::ops::Range;
 use std::sync::Arc;
@@ -12,6 +10,7 @@ use tree_sitter::{
     Node, ParseOptions, Parser, Point, QueryCursor, QueryCursorOptions, StreamingIterator, Tree,
 };
 
+use super::highlights::{Found, resolve_overlaps};
 use super::language::LanguageConfig;
 use crate::tx::InputEdit;
 
@@ -196,8 +195,9 @@ impl Syntax {
     ///
     /// Only the given range is queried, so callers should pass the visible
     /// viewport. When captures overlap, the innermost node wins; for the same
-    /// node, the earliest pattern in `highlights.scm` wins. Querying stops
-    /// after `budget`, returning whatever was collected.
+    /// node, the last pattern in `highlights.scm` wins, as in Tree-sitter and
+    /// Neovim. A pattern's `priority` comes before both. Querying stops after
+    /// `budget`, returning whatever was collected.
     #[must_use]
     pub fn highlights(
         &self,
@@ -232,15 +232,24 @@ impl Syntax {
         let options = QueryCursorOptions::new().progress_callback(&mut timed_out);
         let mut captures = cursor.captures_with_options(query, tree.root_node(), text, options);
 
-        // (start, end, pattern_index, capture_index)
-        let mut found: Vec<(usize, usize, usize, u32)> = Vec::new();
+        let mut found: Vec<Found> = Vec::new();
         while let Some((query_match, capture_ix)) = captures.next() {
             let capture = query_match.captures()[*capture_ix];
+            if !self.config.highlights.is_color(capture.index) {
+                continue;
+            }
             let node_range = capture.node.byte_range();
             let start = node_range.start.max(range.start);
             let end = node_range.end.min(range.end);
             if start < end {
-                found.push((start, end, query_match.pattern_index, capture.index));
+                found.push(Found {
+                    start,
+                    end,
+                    priority: self.config.highlights.priority(query_match.pattern_index),
+                    node_len: node_range.len(),
+                    pattern: query_match.pattern_index,
+                    capture: capture.index,
+                });
             }
         }
         resolve_overlaps(found)
@@ -318,63 +327,4 @@ impl Syntax {
             .map(|(start_row, end_row)| FoldRange { start_row, end_row })
             .collect()
     }
-}
-
-type CapturePriority = (Reverse<usize>, Reverse<usize>, usize);
-
-/// Flattens overlapping captures into disjoint spans with a sweep line.
-pub(super) fn resolve_overlaps(found: Vec<(usize, usize, usize, u32)>) -> Vec<HighlightSpan> {
-    if found.is_empty() {
-        return Vec::new();
-    }
-
-    let mut starts: Vec<(usize, usize, CapturePriority, u32)> = Vec::with_capacity(found.len());
-    let mut boundaries: Vec<usize> = Vec::with_capacity(found.len() * 2);
-    for (order_idx, (start, end, pattern_index, capture)) in found.into_iter().enumerate() {
-        if start >= end {
-            continue;
-        }
-        // Shortest clamped span wins, then earliest pattern, then last capture in `found`.
-        let priority = (Reverse(end - start), Reverse(pattern_index), order_idx);
-        starts.push((start, end, priority, capture));
-        boundaries.push(start);
-        boundaries.push(end);
-    }
-    if starts.is_empty() {
-        return Vec::new();
-    }
-
-    starts.sort_unstable_by_key(|&(start, _, _, _)| start);
-    boundaries.sort_unstable();
-    boundaries.dedup();
-
-    let mut active: BinaryHeap<(CapturePriority, usize, u32)> = BinaryHeap::new();
-    let mut spans: Vec<HighlightSpan> = Vec::new();
-    let mut next_start = 0;
-
-    for pair in boundaries.windows(2) {
-        let seg_start = pair[0];
-        let seg_end = pair[1];
-        while next_start < starts.len() && starts[next_start].0 == seg_start {
-            let (_, end, priority, capture) = starts[next_start];
-            active.push((priority, end, capture));
-            next_start += 1;
-        }
-        while active.peek().is_some_and(|&(_, end, _)| end <= seg_start) {
-            active.pop();
-        }
-        if let Some(&(_, _, capture)) = active.peek() {
-            match spans.last_mut() {
-                Some(last) if last.end_byte == seg_start && last.capture == capture => {
-                    last.end_byte = seg_end;
-                }
-                _ => spans.push(HighlightSpan {
-                    start_byte: seg_start,
-                    end_byte: seg_end,
-                    capture,
-                }),
-            }
-        }
-    }
-    spans
 }

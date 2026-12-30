@@ -27,6 +27,7 @@ mod capability;
 mod chat;
 mod editor;
 mod flow;
+mod flow_card;
 mod flow_layout;
 mod help;
 mod home;
@@ -60,11 +61,11 @@ pub use self::editor::{
     TabFocusParams, TabOpenParams, TabOpenResult, TabRef, TextEdit,
 };
 pub use self::flow::{
-    FlowAction, FlowBorder, FlowCard, FlowEdge, FlowEdgeEnds, FlowFilter, FlowFilterUpdate,
-    FlowGroup, FlowId, FlowNode, FlowNodeKind, FlowPlace, FlowProgress, FlowSpan, FlowStyle,
-    FlowTarget, FlowViewMode, UiFlowActionParams, UiFlowCloseParams, UiFlowClosedParams,
-    UiFlowFocusParams, UiFlowOpenParams, UiFlowOpenResult, UiFlowUpdateParams,
+    FlowAction, FlowEdge, FlowEdgeEnds, FlowFilter, FlowFilterUpdate, FlowGroup, FlowId, FlowNode,
+    FlowNodeKind, FlowStyle, FlowTarget, FlowViewMode, UiFlowActionParams, UiFlowCloseParams,
+    UiFlowClosedParams, UiFlowFocusParams, UiFlowOpenParams, UiFlowOpenResult, UiFlowUpdateParams,
 };
+pub use self::flow_card::{FlowBorder, FlowCard, FlowDetail, FlowPlace, FlowProgress, FlowSpan};
 pub use self::flow_layout::{FlowColumn, FlowLayout, FlowMapAction};
 pub use self::help::{HelpCommand, HelpKey, HelpKeysResult, HelpTopic, HelpTopicsResult};
 pub use self::home::{
@@ -80,15 +81,16 @@ pub use self::packages::{
 };
 pub use self::pending::{UiPendingItem, UiPendingOpenParams, UiPendingParams};
 pub use self::review::{
-    RejectionReason, ReviewAppliedFile, ReviewDecision, ReviewFileChange, ReviewFocusParams,
-    ReviewId, ReviewLayout, ReviewProposeParams, ReviewProposeResult, ReviewResolvedParams,
-    ReviewSide, ReviewUndoneFile, ReviewUndoneParams, ReviewUpdateParams,
+    MAX_LIST_NAME, RejectionReason, ReviewAppliedFile, ReviewDecision, ReviewFileChange,
+    ReviewFocusParams, ReviewId, ReviewLayout, ReviewProposeParams, ReviewProposeResult,
+    ReviewResolvedParams, ReviewSide, ReviewUndoneFile, ReviewUndoneParams, ReviewUpdateParams,
 };
 pub use self::service::{ServiceStartResult, ServiceState};
 pub use self::ui::{
     ConfirmChoice, ConfirmKind, FieldMask, HomeCommand, HomeShowParams, Level, MessageParams, Span,
     Style, UiConfirmParams, UiConfirmResult, UiFieldSubmitParams, UiKeyParams, UiOpenResult,
-    UiResizedParams, UiUpdateParams, View, ViewCopy, ViewField, ViewId, ViewKey, ViewKind, ViewRef,
+    UiResizedParams, UiUpdateParams, View, ViewCopy, ViewDetail, ViewField, ViewId, ViewKey,
+    ViewKind, ViewRef,
 };
 
 /// JSON-RPC error code: invalid JSON was received.

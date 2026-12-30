@@ -88,6 +88,16 @@ At 70 cells the map keeps the selected box and says what is hidden to the side (
 
 ![Narrow code](https://raw.githubusercontent.com/Rue0612/ruvi-media/99377dc91d2f2c15f80c779e0884d18b57d363c3/ruvi/screens-review-framed-2/13-narrow-code.png)
 
+### 9. A list of texts
+
+A plugin can ask about texts and not code, such as notes that an agent wrote ([0118](../decisions/0118-a-review-can-be-a-list-of-texts.md)). There is no map and no diff: one window with plain text, which you edit as any text. A rule over each one has its heading, and says at its end `not kept yet`, `✓ kept` or `✗ left out`. The first line of a text is its title, in bold. The keys are at the bottom, with what they do now for the text under the cursor.
+
+![Two notes, one kept and one being changed](https://raw.githubusercontent.com/Rue0612/ruvi-media/94279b93725039265c3d3f852115123f84f1d3ae/ruvi/list-of-texts/notes.png)
+
+![A note left out](https://raw.githubusercontent.com/Rue0612/ruvi-media/94279b93725039265c3d3f852115123f84f1d3ae/ruvi/list-of-texts/left-out.png)
+
+Leaving one out asks for no reason. A text you change after your answer waits for one again. `review.finish` ends it with those you kept, and the others stay unanswered.
+
 ### When something is wrong
 
 Not pictured; see `:help plugin-review`.
@@ -133,6 +143,7 @@ Options (`:help options`): `textwidth`, `default_minimap`, `max_minimaps`, `map_
 | Bars | `statusline_fg`, `statusline_bg` |
 | Step card | `float_bg` mixed toward `fg`, `float_fg`, `dialog_key_fg`, `plugin_muted_fg`; its field `float_bg` |
 | Step card: bar and kind | `plugin_info_fg`, `plugin_error_fg`, `plugin_warn_fg`, `plugin_ok_fg` |
+| List of texts: rule and `not kept yet`; heading; title | `plugin_muted_fg`; `fg`; `fg`, bold |
 | Diff | `diff_add_bg`, `diff_delete_bg`, `diff_change_bg`, `diff_text_bg`, `diff_filler_bg` |
 
 ## Idea or terminal
@@ -166,6 +177,7 @@ Options (`:help options`): `textwidth`, `default_minimap`, `max_minimaps`, `map_
 | Never overwrite a changed file; never change Git's files | [0039](../decisions/0039-a-review-never-overwrites-a-changed-file.md), [0040](../decisions/0040-a-review-never-changes-git-files.md) |
 | Open behind; follow your files | [0047](../decisions/0047-reviews-open-behind.md), [0050](../decisions/0050-an-open-review-follows-your-files.md) |
 | Save open files too | [0063](../decisions/0063-a-review-saves-open-files-too.md) |
+| A review can be a list of texts | [0118](../decisions/0118-a-review-can-be-a-list-of-texts.md) |
 | Deleted files | [0029](../decisions/0029-review-file-deletion.md) |
 | The agent explains the review | [harness 0068](https://github.com/Rue0612/ruvi-harness/blob/main/docs/decisions/0068-the-agent-explains-its-review.md) |
 

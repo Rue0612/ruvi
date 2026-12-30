@@ -8,17 +8,33 @@ use std::time::{Duration, Instant};
 use proptest::prelude::*;
 use ropey::Rope;
 
-use super::syntax::resolve_overlaps;
+use super::highlights::{Found, resolve_overlaps};
 use super::{
     GrammarRegistry, HighlightSpan, LanguageConfig, Syntax, install_package, read_manifest,
 };
 
-/// Reference per-byte painter matching the pre-sweep-line implementation.
+/// A capture `(start, end, pattern, capture)` of a node that ends with it.
+const fn found((start, end, pattern, capture): (usize, usize, usize, u32)) -> Found {
+    Found {
+        start,
+        end,
+        priority: 0,
+        node_len: end.saturating_sub(start),
+        pattern,
+        capture,
+    }
+}
+
+fn resolve(captures: &[(usize, usize, usize, u32)]) -> Vec<HighlightSpan> {
+    resolve_overlaps(captures.iter().copied().map(found).collect())
+}
+
+/// Reference painter: goes over the captures byte by byte, the winner last.
 fn reference_resolve_overlaps(
     range: Range<usize>,
     mut found: Vec<(usize, usize, usize, u32)>,
 ) -> Vec<HighlightSpan> {
-    found.sort_by(|a, b| (b.1 - b.0).cmp(&(a.1 - a.0)).then(b.2.cmp(&a.2)));
+    found.sort_by(|a, b| (b.1 - b.0).cmp(&(a.1 - a.0)).then(a.2.cmp(&b.2)));
     let mut paint: Vec<Option<u32>> = vec![None; range.len()];
     for (start, end, _, capture) in found {
         paint[start - range.start..end - range.start].fill(Some(capture));
@@ -58,24 +74,21 @@ fn json_config() -> Arc<LanguageConfig> {
 
 #[test]
 fn resolve_overlaps_empty_and_degenerate_inputs() {
-    assert_eq!(resolve_overlaps(Vec::new()), Vec::new());
-    assert_eq!(
-        resolve_overlaps(vec![(5, 5, 0, 1), (8, 4, 0, 2)]),
-        Vec::new()
-    );
+    assert_eq!(resolve(&[]), Vec::new());
+    assert_eq!(resolve(&[(5, 5, 0, 1), (8, 4, 0, 2)]), Vec::new());
 }
 
 #[test]
 fn resolve_overlaps_nested_and_partial_overlaps() {
     let range = 0..20;
     let found = vec![
-        (0, 16, 0, 1),  // outer
-        (3, 9, 2, 2),   // inner nested (shorter -> wins despite higher pattern_index)
+        (0, 16, 3, 1),  // outer
+        (3, 9, 0, 2),   // inner nested (shorter -> wins despite the earlier pattern)
         (7, 14, 1, 3),  // partial overlap (len 7 > len 6 -> loses on [7, 9), wins on [9, 14))
-        (16, 20, 0, 1), // adjacent to outer [14, 16) with same capture -> coalesces
+        (16, 20, 3, 1), // adjacent to outer [14, 16) with same capture -> coalesces
     ];
     let expected = reference_resolve_overlaps(range, found.clone());
-    assert_eq!(resolve_overlaps(found), expected);
+    assert_eq!(resolve(&found), expected);
     assert_eq!(
         expected,
         vec![
@@ -107,9 +120,9 @@ fn resolve_overlaps_nested_and_partial_overlaps() {
 fn resolve_overlaps_equal_length_pattern_and_last_write_ties() {
     let range = 0..12;
     let found = vec![
-        // Equal length (4), different pattern_index -> lower pattern_index wins.
-        (0, 4, 2, 10),
-        (0, 4, 1, 20),
+        // Equal length (4), different pattern_index -> the later pattern wins.
+        (0, 4, 2, 20),
+        (0, 4, 1, 10),
         // Equal length (4), equal pattern_index -> later entry in `found` wins (last-write-wins).
         (6, 10, 3, 30),
         (6, 10, 3, 40),
@@ -117,7 +130,7 @@ fn resolve_overlaps_equal_length_pattern_and_last_write_ties() {
         (8, 12, 3, 50),
     ];
     let expected = reference_resolve_overlaps(range, found.clone());
-    assert_eq!(resolve_overlaps(found), expected);
+    assert_eq!(resolve(&found), expected);
     assert_eq!(
         expected,
         vec![
@@ -141,21 +154,39 @@ fn resolve_overlaps_equal_length_pattern_and_last_write_ties() {
 }
 
 #[test]
-fn resolve_overlaps_coalesces_adjacent_and_clamped_spans() {
-    let range = 10..20;
-    // Simulates captures already clamped to `range = 10..20`:
-    // Original (0..15) clamped to (10..15) has clamped len 5, beating (10..18) of len 8.
-    let found = vec![(10, 18, 0, 1), (10, 15, 5, 2), (15, 20, 0, 2)];
-    let expected = reference_resolve_overlaps(range, found.clone());
-    assert_eq!(resolve_overlaps(found), expected);
+fn resolve_overlaps_coalesces_adjacent_spans() {
+    let captures = vec![(10, 18, 0, 1), (10, 15, 5, 2), (15, 20, 0, 2)];
     assert_eq!(
-        expected,
+        resolve(&captures),
         vec![HighlightSpan {
             start_byte: 10,
             end_byte: 20,
             capture: 2,
         }]
     );
+}
+
+#[test]
+fn a_node_cut_by_the_viewport_keeps_its_length() {
+    // Both nodes cover all the bytes asked for: the smaller one is inside.
+    let whole = |node_len, pattern, capture| Found {
+        node_len,
+        ..found((10, 20, pattern, capture))
+    };
+    let spans = resolve_overlaps(vec![whole(50, 0, 1), whole(90, 7, 2)]);
+    assert_eq!(spans.len(), 1);
+    assert_eq!(spans[0].capture, 1);
+}
+
+#[test]
+fn priority_comes_before_the_smaller_node() {
+    let low = Found {
+        priority: -1,
+        ..found((0, 2, 9, 1))
+    };
+    let spans = resolve_overlaps(vec![low, found((0, 8, 0, 2))]);
+    assert_eq!(spans.len(), 1);
+    assert_eq!((spans[0].end_byte, spans[0].capture), (8, 2));
 }
 
 proptest! {
@@ -175,7 +206,7 @@ proptest! {
             })
             .collect();
         let expected = reference_resolve_overlaps(range, found.clone());
-        let actual = resolve_overlaps(found);
+        let actual = resolve(&found);
         prop_assert_eq!(actual, expected);
     }
 }

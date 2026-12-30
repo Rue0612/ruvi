@@ -3,7 +3,7 @@
 use super::super::lock::{LockedGrammar, Lockfile};
 use super::super::servers::{current_platform, sha256_file};
 use super::super::tests::{catalog_of, grammar_repo, spec};
-use super::super::{Catalog, PackageError, install_grammar, install_grammar_pinned};
+use super::super::{Catalog, PackageError, install_grammar_pinned};
 use super::{builtin, pack};
 use crate::treesitter::{GrammarDownload, read_manifest};
 use std::path::{Path, PathBuf};
@@ -21,7 +21,7 @@ impl World {
         let (tmp, repo, rev) = grammar_repo();
         let catalog = catalog_of(vec![spec("json", &repo, &rev)]);
         let built = tmp.path().join("built");
-        install_grammar(&catalog, &built, "json").unwrap();
+        install_grammar_pinned(&catalog, &built, "json", None).unwrap();
         let archive = tmp.path().join("json.tar.gz");
         pack(
             &built.join("json"),
@@ -60,7 +60,7 @@ fn download(archive: &Path) -> GrammarDownload {
 #[test]
 fn a_compiled_grammar_installs_without_its_repository() {
     let world = World::new();
-    install_grammar(&world.catalog, &world.packages(), "json").unwrap();
+    install_grammar_pinned(&world.catalog, &world.packages(), "json", None).unwrap();
     let dir = world.packages().join("json");
     assert!(dir.join("queries/highlights.scm").is_file());
     assert!(dir.join("licenses/repo-LICENSE").is_file());
@@ -91,7 +91,7 @@ fn a_lock_only_downloads_over_https() {
 fn a_changed_archive_is_refused() {
     let world = World::new();
     std::fs::write(world.tmp.path().join("json.tar.gz"), "changed").unwrap();
-    let err = install_grammar(&world.catalog, &world.packages(), "json").unwrap_err();
+    let err = install_grammar_pinned(&world.catalog, &world.packages(), "json", None).unwrap_err();
     assert!(err.to_string().contains("checksum mismatch"), "{err}");
     assert!(!world.packages().join("json").exists());
 }
@@ -112,7 +112,7 @@ fn an_archive_with_a_link_for_a_parser_is_refused() {
     let mut entry = world.entry.clone();
     entry.download = [(current_platform(), download(&archive))].into();
     let catalog = world.catalog.clone().with_prebuilt(vec![entry]);
-    let err = install_grammar(&catalog, &world.packages(), "json").unwrap_err();
+    let err = install_grammar_pinned(&catalog, &world.packages(), "json", None).unwrap_err();
     assert!(err.to_string().contains("it has no lib/json.so"), "{err}");
 }
 
@@ -167,7 +167,7 @@ fn anything_else_is_compiled() {
 #[test]
 fn the_same_package_packs_to_the_same_bytes() {
     let world = World::new();
-    install_grammar(&world.catalog, &world.packages(), "json").unwrap();
+    install_grammar_pinned(&world.catalog, &world.packages(), "json", None).unwrap();
     let again = world.tmp.path().join("again.tar.gz");
     pack(&world.packages().join("json"), &[&world.entry.url], &again).unwrap();
     let first = &world.entry.download[&current_platform()].sha256;
@@ -177,7 +177,7 @@ fn the_same_package_packs_to_the_same_bytes() {
 #[test]
 fn a_package_without_every_license_is_not_packed() {
     let world = World::new();
-    install_grammar(&world.catalog, &world.packages(), "json").unwrap();
+    install_grammar_pinned(&world.catalog, &world.packages(), "json", None).unwrap();
     let archive = world.tmp.path().join("unlicensed.tar.gz");
     let queries = "https://example.com/queries";
     let sources = [world.entry.url.as_str(), queries];
@@ -190,7 +190,7 @@ fn a_package_without_every_license_is_not_packed() {
 #[test]
 fn a_package_without_highlights_is_not_packed() {
     let world = World::new();
-    install_grammar(&world.catalog, &world.packages(), "json").unwrap();
+    install_grammar_pinned(&world.catalog, &world.packages(), "json", None).unwrap();
     let package = world.packages().join("json");
     let queries = package.join("queries");
     std::fs::create_dir(queries.join("json")).unwrap();

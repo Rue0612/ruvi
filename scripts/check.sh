@@ -133,6 +133,9 @@ else
   ./scripts/only-standard-files.sh cargo test --workspace --locked
 fi
 
+step "Colors of real code (fetches grammars from GitHub)"
+cargo test -p ruvi-core --features treesitter --lib --locked catalog_grammars_color_real_code -- --ignored
+
 step "ruvi-plugin-sdk tests (--all-features)"
 cargo test -p ruvi-plugin-sdk --all-features --locked
 

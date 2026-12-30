@@ -22,7 +22,7 @@ pub struct GrammarManifest {
     /// C symbol suffix when it differs from `name` (`tree_sitter_<symbol>`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub symbol: Option<String>,
-    /// Installed grammars whose `highlights.scm` is appended to this one's
+    /// Installed grammars whose `highlights.scm` comes before this one's
     /// (C++ reuses C, TypeScript reuses JavaScript).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub inherits: Vec<String>,
