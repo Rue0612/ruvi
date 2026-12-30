@@ -10,7 +10,8 @@ use super::*;
 use crate::config::RuviConfig;
 use crate::external_plugins::PluginUi;
 
-const GLIDE_MS: u64 = 160;
+const GLIDE_MS: u64 = 80;
+const TRAVEL_MS: u64 = 320;
 
 struct Screen {
     ui: PluginUi,
@@ -48,6 +49,7 @@ fn screen(smooth: bool) -> Screen {
     ui.maps.set_motion_options(&RuviConfig {
         map_smooth_scroll: smooth,
         map_smooth_scroll_duration: GLIDE_MS,
+        map_transition_duration: TRAVEL_MS,
         ..RuviConfig::default()
     });
     let mut screen = Screen {
@@ -109,7 +111,7 @@ fn tasks_come_out_of_their_team_and_go_back_into_it() {
     let ids: Vec<_> = first.iter().map(|c| (c.0.as_str(), c.2)).collect();
     assert_eq!(ids, [("keys", false), ("accents", true)]);
     assert!(first[0].1.0 > first[1].1.0, "{first:?}");
-    let _ = screen.after(GLIDE_MS * 2);
+    let _ = screen.after(TRAVEL_MS);
     assert_eq!(screen.moving(), []);
     screen.show(FlowLayout::Around);
     let back = screen.moving();
@@ -164,6 +166,21 @@ fn without_smooth_scroll_the_cards_are_there_at_once() {
 }
 
 #[test]
+fn the_cards_take_their_own_time_and_none_with_zero() {
+    let mut screen = screen(true);
+    screen.show(FlowLayout::Columns);
+    assert!(screen.after(2 * GLIDE_MS));
+    assert_ne!(screen.moving(), []);
+    screen.ui.maps.set_motion_options(&RuviConfig {
+        map_transition_duration: 0,
+        ..RuviConfig::default()
+    });
+    let _ = screen.after(0);
+    screen.show(FlowLayout::Stages);
+    assert_eq!(screen.moving(), []);
+}
+
+#[test]
 fn the_way_is_slow_at_both_ends_and_whole_at_the_end() {
     let at = |ms| eased(Duration::from_millis(ms), Duration::from_millis(300));
     assert_eq!((at(0), at(150), at(300), at(900)), (0, 500, 1000, 1000));
@@ -184,7 +201,7 @@ fn versions() -> Screen {
     let _ = screen.ui.flows.handle_open("harness", params).unwrap();
     let _ = screen.ui.sync_maps(&mut screen.editor);
     let _ = screen.after(0);
-    let _ = screen.after(2 * GLIDE_MS);
+    let _ = screen.after(TRAVEL_MS);
     screen
 }
 

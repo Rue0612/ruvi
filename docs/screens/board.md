@@ -56,7 +56,7 @@ A card can open its own map. The first line then shows the way to it, and the ot
 | Folder selected | It is filled as a selected card, and `<CR>` goes to its first card |
 | Only one view | The first line names none |
 | Nothing waits | The first line doesn't say so; `Ctrl-n` answers "Nothing here waits for you" |
-| On the way to another view | Each card is its box and its title. With `map_smooth_scroll = false` they are at once in their places |
+| On the way to another view | Each card is its box and its title. `map_transition_duration` is how long it takes. With `0`, or `map_smooth_scroll = false`, they are at once in their places |
 
 ![A narrow window](https://raw.githubusercontent.com/Rue0612/ruvi-media/9eb168a3f6d08bb6ab797e06584f1db7e9aba083/ruvi/three-views/narrow.png)
 
