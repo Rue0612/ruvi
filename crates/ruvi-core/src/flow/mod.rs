@@ -7,6 +7,7 @@
 mod card;
 mod error;
 mod host_nodes;
+mod input;
 pub mod map;
 mod map_actions;
 mod menu;
@@ -20,8 +21,8 @@ use std::path::Path;
 
 pub use self::card::{
     FlowBorder, FlowCardState, FlowColumnState, FlowLayout, FlowPlace, FlowProgress, FlowSpan,
-    MAX_CARD_LABEL_CHARS, MAX_CARD_LINES, MAX_LINE_SPANS, MAX_MAP_NAME_CHARS, MAX_PLACE,
-    MAX_SPAN_CHARS,
+    MAX_CARD_AFTER, MAX_CARD_LABEL_CHARS, MAX_CARD_LINES, MAX_LINE_SPANS, MAX_MAP_NAME_CHARS,
+    MAX_PLACE, MAX_SPAN_CHARS, MAX_VIEW_NAME_CHARS,
 };
 pub use self::error::FlowError;
 pub use self::map_actions::FlowMapActionState;
@@ -91,6 +92,9 @@ impl FlowStore {
         let active_filter = validate_active_filter(spec.active_filter, &filters)?;
         let groups = validate_groups(spec.groups)?;
         let columns = validate_columns(spec.columns)?;
+        let stages = validate_columns(spec.stages)?;
+        let map_name = spec.map_name.unwrap_or_default();
+        let map_name = sanitize_checked_single(&map_name, "mapName", MAX_VIEW_NAME_CHARS)?;
         let summary = validate_line(spec.summary, "summary")?;
         let active_node = match spec.active {
             Some(id) => {
@@ -115,7 +119,7 @@ impl FlowStore {
             asked: None,
             mode: match spec.layout {
                 FlowLayout::Tree => spec.mode,
-                FlowLayout::Around | FlowLayout::Columns => FlowViewMode::Map,
+                FlowLayout::Around | FlowLayout::Columns | FlowLayout::Stages => FlowViewMode::Map,
             },
             input: None,
             filters,
@@ -123,6 +127,8 @@ impl FlowStore {
             groups,
             layout: spec.layout,
             columns,
+            stages,
+            map_name,
             summary,
             revision: 1,
             back: spec.back,

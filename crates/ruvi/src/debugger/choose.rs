@@ -181,8 +181,13 @@ impl Chooser {
         };
         let kind = place.width - KIND_COLS;
         put(0, kind - 1, target.name.clone(), theme.float_fg);
-        let label = target.kind.label().to_owned();
-        put(kind, KIND_COLS - NUMBER_COLS - 1, label, theme.gutter_fg);
+        let label = target.label().to_owned();
+        let label_fg = if target.is_one_test() {
+            theme.debug.log
+        } else {
+            theme.gutter_fg
+        };
+        put(kind, KIND_COLS - NUMBER_COLS - 1, label, label_fg);
         if index < NUMBERED {
             let number = (index + 1).to_string();
             let at = place.width - NUMBER_COLS;

@@ -17,12 +17,16 @@ pub enum FlowLayout {
     /// A board: the cards of each [`FlowColumn`] one under the other. Like
     /// `around`, it has no step cards.
     Columns,
+    /// A timeline: a board whose columns are the flow's stages, with an arrow
+    /// from each card to those that wait for it to end.
+    Stages,
 }
 
-/// A column of a flow's board. It is there also with no card in it.
+/// A column of a flow's board or timeline. It is there also with no card in
+/// it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FlowColumn {
-    /// Its heading, and the `group` of the nodes in it.
+    /// Its heading, and the `group` or `stage` of the cards in it.
     pub label: String,
     /// Style of the heading.
     #[serde(default)]

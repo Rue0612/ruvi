@@ -51,14 +51,14 @@ pub(crate) const ENTER: &str = "map.enter";
 pub(crate) const UP: &str = "map.up";
 /// Opens the menu of the selected card.
 pub(crate) const ACTIONS: &str = "map.actions";
-/// Shows a map of cards as a board, when its flow has both.
-pub(crate) const BOARD: &str = "map.board";
+/// Goes to the next card that waits for the user.
+pub(crate) const NEXT_WAITING: &str = "map.next_waiting";
 /// Goes back from the map: to the review it belongs to, or out of a map of
 /// cards, which closes.
 pub(crate) const BACK: &str = "map.back";
-/// Shows the next layer filter.
+/// Shows the next layer filter, or the next view of a map of cards.
 pub(crate) const NEXT_FILTER: &str = "map.next_filter";
-/// Shows the previous layer filter.
+/// Shows the previous layer filter, or the view before.
 pub(crate) const PREV_FILTER: &str = "map.prev_filter";
 /// Switches between a flow's map tab and its code (the review's tab).
 pub(crate) const TOGGLE_MAP: &str = "review.toggle_map";
@@ -103,18 +103,26 @@ pub(crate) const KEYS: &[DefaultBinding] = &[
     key("[n", PREV_NODE, "Previous node in the lesson order"),
     key("<CR>", ENTER, "Enter the selected node"),
     key("a", ACTIONS, "Show what the selected card can do"),
-    key("b", BOARD, "Show the map as a board"),
+    key("<C-n>", NEXT_WAITING, "Next card that waits for you"),
     key("-", UP, "Go up one level"),
     key("q", BACK, "Go back"),
-    key("<Tab>", NEXT_FILTER, "Next layer filter"),
-    key("<S-Tab>", PREV_FILTER, "Previous layer filter"),
+    key(
+        "<Tab>",
+        NEXT_FILTER,
+        "Next view of the cards, or layer filter",
+    ),
+    key(
+        "<S-Tab>",
+        PREV_FILTER,
+        "Previous view of the cards, or layer filter",
+    ),
 ];
 
 /// Told when the code on the screen is of a file the review deletes.
 pub(super) const NOTHING_TO_EDIT: &str = "This file goes to the trash: there is nothing to edit";
 
 /// What `m` does in the map tab.
-const TOGGLE_DESC: &str = "Switch to the code, or from cards to the chat or map";
+const TOGGLE_DESC: &str = "Switch to the code, or from cards to the chat";
 
 /// The keys that switch between the map and the code: `<leader>htm` in
 /// every tab, and `m` in the map tab, also while its code is edited (there
@@ -152,8 +160,8 @@ pub(crate) fn is_map_command(id: &str) -> bool {
 
 /// Told when a map key runs outside a map tab.
 const NO_MAP: &str = "No map in this tab";
-/// Told when a map can't be seen as a board.
-const NO_BOARD: &str = "This map has no board";
+/// Told when no card of the map waits for the user.
+const NOTHING_WAITS: &str = "Nothing here waits for you";
 /// Told when a map of cards has no chat to go back to.
 const NO_OPEN_CHAT: &str = "No chat open yet";
 
@@ -177,14 +185,16 @@ impl PluginUi {
         if id == ACTIONS {
             return self.open_card_menu(editor);
         }
-        if id == BOARD {
-            let _ = self
+        if id == NEXT_WAITING {
+            let went = self.maps.next_waiting(&mut self.flows, editor);
+            return (!went).then(|| NOTHING_WAITS.to_owned());
+        }
+        if (id == NEXT_FILTER || id == PREV_FILTER)
+            && self
                 .maps
-                .show_as(FlowLayout::Columns, &mut self.flows, editor);
-            let flow = self.maps.flow_in(editor.active_tab_id())?;
-            let session = self.flows.sessions().iter().find(|s| s.id == flow)?;
-            let is_board = session.layout == FlowLayout::Columns;
-            return (!is_board).then(|| NO_BOARD.to_owned());
+                .cycle_view(id == NEXT_FILTER, &mut self.flows, editor)
+        {
+            return None;
         }
         let coding = self.maps.code_in(editor.active_tab_id()).is_some();
         if coding && self.code_command(id, editor) {
@@ -203,7 +213,7 @@ impl PluginUi {
         match id {
             SELECT_LEFT | SELECT_DOWN | SELECT_UP | SELECT_RIGHT => {
                 let moved = view.select_toward(session, map_sizes, direction(id));
-                if !moved && is_cards(session) {
+                if !moved && session.layout == FlowLayout::Around {
                     let _ = view.leave_group(session);
                 }
             }
@@ -366,13 +376,6 @@ impl PluginUi {
         }
         let here = editor.active_tab_id();
         if self.maps.shows_cards(here, &self.flows) {
-            // From a board, the map comes first.
-            if self
-                .maps
-                .show_as(FlowLayout::Around, &mut self.flows, editor)
-            {
-                return None;
-            }
             return self.back_to_chat(editor);
         }
         if let Some(flow) = self.maps.flow_in(here) {

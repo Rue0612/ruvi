@@ -3,7 +3,7 @@
 use ruvi_core::coords::CharIdx;
 use ruvi_core::editor::{BufferId, EditorState};
 use ruvi_core::tx::BufferVersion;
-use ruvi_modal::KeyPress;
+use ruvi_modal::{KeyPress, ModalEngine};
 use ruvi_protocols::lsp::navigate::{NavKind, NavReply, NavRequest};
 use ruvi_protocols::lsp::refactor::{RefactorOp, RefactorOutcome, RefactorReply, RefactorRequest};
 use ruvi_protocols::lsp::sync::SyncCommand;
@@ -244,17 +244,33 @@ impl LspSync {
         self.pending_refactor.take_if(|p| p.id == id).is_some()
     }
 
+    /// Keeps the fields of the snippets being filled up to date with the text.
+    /// Returns whether the screen needs a redraw.
+    pub fn update_snippets(&mut self, editor: &mut EditorState, modal: &ModalEngine) -> bool {
+        self.snippets.update(editor, modal)
+    }
+
     /// Whether the code action list is on the screen.
     #[must_use]
     pub const fn menu_open(&self) -> bool {
         self.menu.is_some()
     }
 
-    /// Feeds a key to the code action list. `None` when there is no list
-    /// (the key is not for us); otherwise whether the screen needs a redraw.
-    pub fn menu_key(&mut self, editor: &mut EditorState, key: KeyPress) -> Option<bool> {
+    /// Feeds a key to the code action list, the completion menu or the fields
+    /// of a snippet. `None` when the key is not for them; otherwise whether
+    /// the screen needs a redraw.
+    pub fn menu_key(
+        &mut self,
+        editor: &mut EditorState,
+        modal: &mut ModalEngine,
+        key: KeyPress,
+    ) -> Option<bool> {
         let Some(open) = self.menu.as_mut() else {
-            return self.completion_key(editor, key);
+            let fields_changed = self.snippets.update(editor, modal);
+            return self
+                .completion_key(editor, modal, key)
+                .or_else(|| self.snippets.key(editor, modal, key))
+                .map(|redraw| redraw || fields_changed);
         };
         let still_here = open.buffer == editor.active_buffer_id()
             && open.cursor == editor.cursor()
