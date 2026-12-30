@@ -28,6 +28,8 @@ pub(crate) struct MacroRecorder {
     last_played: Option<char>,
     replay_depth: usize,
     replay_steps: usize,
+    /// The last macro stopped at a command that failed.
+    pub stopped: bool,
 }
 
 impl MacroRecorder {
