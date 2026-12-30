@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use super::{EditorState, WindowState, visible_buffer_rows};
 use crate::buffer::Buffer;
 use crate::coords::BufferRow;
-use crate::debug_view::{DebugAreas, DebugView};
+use crate::debug_view::{DebugAreas, DebugInk, DebugView};
 use crate::layout::Rect;
 
 /// Where the program stopped, on the rows a window shows.
@@ -14,7 +14,7 @@ pub struct WindowStop {
     /// The line that runs next.
     pub row: Option<BufferRow>,
     /// Values to show after the end of each line.
-    pub values: BTreeMap<BufferRow, String>,
+    pub values: BTreeMap<BufferRow, Vec<(DebugInk, String)>>,
 }
 
 impl EditorState {
@@ -99,7 +99,7 @@ mod tests {
         let mut stop = DebugStop {
             path,
             row: 1,
-            values: [(0, "a = 1".to_owned())].into(),
+            values: [(0, vec![(DebugInk::Faint, "a = 1".to_owned())])].into(),
         };
         let view = |stop: &DebugStop| {
             Some(DebugView {
@@ -112,7 +112,7 @@ mod tests {
         editor.sync_visible_viewports(80, 24, |_, _| 0);
         let shown = editor.render_snapshot("NORMAL", None, None);
         assert_eq!(shown.windows[0].stop.row, Some(BufferRow(1)));
-        assert_eq!(shown.windows[0].stop.values[&BufferRow(0)], "a = 1");
+        assert_eq!(shown.windows[0].stop.values[&BufferRow(0)][0].1, "a = 1");
         stop.path = dir.path().join("b.rs");
         assert!(editor.set_debug_view(view(&stop)));
         let shown = editor.render_snapshot("NORMAL", None, None);

@@ -56,6 +56,15 @@ impl ModalEngine {
         }
     }
 
+    pub(crate) fn type_in_cmdline(&mut self, ch: char, editor: &mut EditorState) {
+        let pos = self.cmdline_cursor.min(self.cmdline.len());
+        self.cmdline.insert(pos, ch);
+        self.cmdline_cursor = pos + ch.len_utf8();
+        self.history_cursor = None;
+        self.refresh_completion(editor);
+        self.on_cmdline_changed(editor);
+    }
+
     pub(crate) fn incsearch_origin_byte(&self, editor: &EditorState) -> usize {
         let rope = editor.active_buffer().rope();
         let origin_char = self

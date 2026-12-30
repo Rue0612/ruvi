@@ -49,7 +49,14 @@ fn stopped() -> EditorState {
         stop: Some(DebugStop {
             path,
             row: 1,
-            values: [(0, "a = 3".to_owned())].into(),
+            values: [(
+                0,
+                vec![
+                    (DebugInk::Faint, "a = 3, ".to_owned()),
+                    (DebugInk::Changed, "b = 4".to_owned()),
+                ],
+            )]
+            .into(),
         }),
         status: "Stopped at line 2".to_owned(),
         hints: "F5 go on".to_owned(),
@@ -76,7 +83,10 @@ fn the_stop_shows_in_the_code_the_panel_the_output_and_the_statusline() {
     let text = rows(&grid);
     let theme = UiTheme::default();
     assert!(text[0].starts_with("   a = 3 "), "{text:#?}");
-    assert!(text[0].contains("fn add() {    a = 3"), "{text:#?}");
+    assert!(text[0].contains("fn add() {    a = 3, b = 4"), "{text:#?}");
+    let changed = text[0].chars().position(|c| c == 'b').unwrap();
+    let changed = grid.get(0, u16::try_from(changed).unwrap()).unwrap();
+    assert_eq!(changed.fg, theme.debug.changed);
     assert!(text[1].starts_with(" add "), "{text:#?}");
     assert!(text[1].contains(" f.rs:2 │▶"), "{text:#?}");
 

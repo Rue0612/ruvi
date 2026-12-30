@@ -1,7 +1,8 @@
-//! Insert mode's control keys: deleting words and lines, registers, one
+//! Insert mode's control keys, and the `<C-v>` of the command line: deleting words and lines, registers, one
 //! Normal command, indent, characters by their code.
 
 use super::*;
+use crate::fed_keys::control_char_of;
 use crate::motions::{CharClass, char_class};
 use crate::normal_once::NormalOnce;
 use crate::replace_mode::Replaced;
@@ -15,7 +16,8 @@ pub enum InsertKey {
     Register(RegisterName),
     /// Insert the text of the last insert again (`<C-a>`).
     LastInserted,
-    /// Insert a character as it is, without pairs or indent (`<C-v>`).
+    /// Insert a character as it is, without pairs or indent (`<C-v>`). In the
+    /// command line too, where it may be a control character.
     Literal(char),
     /// Delete the word before the cursor (`<C-w>`).
     DeleteWord,
@@ -172,6 +174,9 @@ impl ModalEngine {
             InsertPrefix::Code { radix, left, value } => {
                 return self.complete_code(radix, left, value, key, ctx);
             }
+            InsertPrefix::Literal if self.mode == Mode::Command => {
+                return self.complete_literal(key, is_plain);
+            }
             _ if key == KeyPress::new(KeyCode::Esc, KeyModifiers::NONE) => {}
             InsertPrefix::Register if is_plain => match ch.and_then(RegisterName::parse) {
                 Some(name) => return insert(InsertKey::Register(name)),
@@ -222,8 +227,12 @@ impl ModalEngine {
                 ch
             }
             _ => {
-                self.say_unknown("<C-v>", key);
-                return Vec::new();
+                let control = control_char_of(key).filter(|_| self.mode == Mode::Command);
+                let Some(ch) = control else {
+                    self.say_unknown("<C-v>", key);
+                    return Vec::new();
+                };
+                ch
             }
         };
         vec![Action::InsertKey(InsertKey::Literal(ch))]
@@ -250,7 +259,9 @@ impl ModalEngine {
             return Vec::new();
         }
         let mut actions = Vec::new();
-        match char::from_u32(value).filter(|&ch| ch != '\0' && ch != '\r') {
+        let in_command = self.mode == Mode::Command;
+        let not_typed = if in_command { '\n' } else { '\r' };
+        match char::from_u32(value).filter(|&ch| ch != '\0' && ch != not_typed) {
             Some('\n') => actions.push(Action::Newline),
             Some(ch) => actions.push(Action::InsertKey(InsertKey::Literal(ch))),
             None => self
@@ -259,7 +270,11 @@ impl ModalEngine {
         }
         if digit.is_none() {
             // The key only ended the code, so it still does its own work.
-            actions.extend(self.insert_mode_key(key, ctx));
+            actions.extend(if in_command {
+                self.command_mode_key(key, ctx)
+            } else {
+                self.insert_mode_key(key, ctx)
+            });
         }
         actions
     }
@@ -280,6 +295,9 @@ impl ModalEngine {
                 if let Some(text) = self.last_inserted.clone() {
                     self.type_text(&text, editor)?;
                 }
+            }
+            InsertKey::Literal(ch) if self.mode == Mode::Command => {
+                self.type_in_cmdline(ch, editor);
             }
             InsertKey::Literal(ch) => self.type_text(ch.encode_utf8(&mut [0; 4]), editor)?,
             InsertKey::DeleteWord => self.delete_before_cursor(editor, chars_of_word)?,
