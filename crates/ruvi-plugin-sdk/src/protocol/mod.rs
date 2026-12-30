@@ -27,6 +27,7 @@ mod capability;
 mod chat;
 mod editor;
 mod flow;
+mod flow_card;
 mod flow_layout;
 mod help;
 mod home;
@@ -60,11 +61,11 @@ pub use self::editor::{
     TabFocusParams, TabOpenParams, TabOpenResult, TabRef, TextEdit,
 };
 pub use self::flow::{
-    FlowAction, FlowBorder, FlowCard, FlowEdge, FlowEdgeEnds, FlowFilter, FlowFilterUpdate,
-    FlowGroup, FlowId, FlowNode, FlowNodeKind, FlowPlace, FlowProgress, FlowSpan, FlowStyle,
-    FlowTarget, FlowViewMode, UiFlowActionParams, UiFlowCloseParams, UiFlowClosedParams,
-    UiFlowFocusParams, UiFlowOpenParams, UiFlowOpenResult, UiFlowUpdateParams,
+    FlowAction, FlowEdge, FlowEdgeEnds, FlowFilter, FlowFilterUpdate, FlowGroup, FlowId, FlowNode,
+    FlowNodeKind, FlowStyle, FlowTarget, FlowViewMode, UiFlowActionParams, UiFlowCloseParams,
+    UiFlowClosedParams, UiFlowFocusParams, UiFlowOpenParams, UiFlowOpenResult, UiFlowUpdateParams,
 };
+pub use self::flow_card::{FlowBorder, FlowCard, FlowPlace, FlowProgress, FlowSpan};
 pub use self::flow_layout::{FlowColumn, FlowLayout, FlowMapAction};
 pub use self::help::{HelpCommand, HelpKey, HelpKeysResult, HelpTopic, HelpTopicsResult};
 pub use self::home::{

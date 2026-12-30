@@ -3,29 +3,12 @@
 use ruvi_protocols::plugin::View;
 use ruvi_tui::ui::{CellGrid, KeyHint, PluginRole, UiTheme, put_keys};
 
+use super::super::key_hints::key_name;
 use super::super::views::copy::copy_legend;
 use super::super::views::field::{choice_legend, field_legend};
 use super::super::views::{CLOSE_DESC, CLOSE_KEY, LEGEND_GAP};
 use super::{Layout, put_text};
 use crate::features::file_tree::display_width;
-
-/// Keys whose notation reads better as a word.
-const KEY_NAMES: [(&str, &str); 5] = [
-    ("<CR>", "Enter"),
-    ("<BS>", "Backspace"),
-    ("<Space>", "Space"),
-    ("<Tab>", "Tab"),
-    ("<Del>", "Del"),
-];
-
-/// The key a plugin declared as `notation`, as a person reads it.
-fn key_name(notation: &str) -> &str {
-    let named = |(key, _): &&(&str, &str)| key.eq_ignore_ascii_case(notation);
-    KEY_NAMES
-        .iter()
-        .find(named)
-        .map_or(notation, |&(_, name)| name)
-}
 
 /// The keys of `view`, and Ruvi's own, or those of its field when it has the
 /// keyboard, in rows of `cols` columns. When there are more than `max_rows`,

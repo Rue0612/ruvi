@@ -3,7 +3,7 @@
 
 use ruvi_core::editor::{EditorState, TabId};
 use ruvi_core::flow::map::MapLayout;
-use ruvi_core::flow::{FlowActionState, FlowLayout, FlowSession};
+use ruvi_core::flow::{FlowActionState, FlowSession};
 use ruvi_modal::KeymapRegistry;
 use ruvi_modal::keymap_spec::{CHAT_FILETYPE, DefaultBinding, MAP_FILETYPE};
 use ruvi_tui::ui::flow::{FlowMapHit, hit_test_map_tab};
@@ -14,7 +14,7 @@ use super::docked::dock_area;
 use super::host_ui::PluginUi;
 use super::key_hints::keys_of;
 use super::map_actions as map;
-use super::map_cards::{self, is_cards, is_taken};
+use super::map_cards::{self, is_bound, is_cards};
 use super::map_tab::{canvas_size, layout_here, map_area};
 use super::map_whole::{self, kept_keys};
 
@@ -175,11 +175,11 @@ impl PluginUi {
         if layout.level.is_some() || (session.back && cards) {
             whole.push(("Go up", map::UP));
         }
-        if session.has_map_and_board() {
-            whole.push(match session.layout {
-                FlowLayout::Columns => ("Show the map", map::TOGGLE_MAP),
-                _ => ("Show the board", map::BOARD),
-            });
+        if !session.views().is_empty() {
+            whole.push(("Show the next view", map::NEXT_FILTER));
+        }
+        if session.waiting() > 0 {
+            whole.push(("Next that needs you", map::NEXT_WAITING));
         }
         whole.push(("Show the whole map", map::WHOLE));
         if node.is_some() && !cards {
@@ -266,7 +266,7 @@ fn node_groups(
     };
     let enter = keys_of(commands.registry, MAP_FILETYPE, map::KEYS, &[map::ENTER]).pop();
     for (index, action) in node.actions.iter().enumerate() {
-        let key = card_key(action, session, commands.registry)
+        let key = card_key(action, commands.registry)
             // `<CR>` runs the first action of a card that opens no map.
             .or_else(|| enter.clone().filter(|_| index == 0 && !goes_in));
         let offered = Offered {
@@ -287,14 +287,10 @@ fn node_groups(
 }
 
 /// The key of a card's action, unless `[keymaps]` uses it on the map.
-fn card_key(
-    action: &FlowActionState,
-    session: &FlowSession,
-    registry: &KeymapRegistry,
-) -> Option<String> {
+fn card_key(action: &FlowActionState, registry: &KeymapRegistry) -> Option<String> {
     let key = action.key?;
     let pressed = ruvi_modal::KeyPress::char(key);
-    (!is_taken(registry, session, pressed)).then(|| key.to_string())
+    (!is_bound(registry, MAP_FILETYPE, pressed)).then(|| key.to_string())
 }
 
 #[cfg(test)]

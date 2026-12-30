@@ -74,6 +74,8 @@ pub(crate) struct MapTabs {
     pub(super) minimap: MinimapScope,
     /// The keys shown under a map of cards.
     pub(super) card_keys: CardKeys,
+    /// Whether a chat is open to go to from the map on screen.
+    pub(super) has_chat: bool,
     /// The glide and the drag of the map on screen.
     pub(super) motion: Motion,
     /// Active card-map tab and keymap registry revision last synced into `card_keys`.
@@ -305,8 +307,9 @@ impl MapTabs {
         grid.set_cursor(None, grid.cursor_shape());
         if is_cards(session) {
             let cards = (session, &*map, tab.over.as_ref());
-            let placement = (placement, self.motion.gliding());
-            map_cards::render(cards, placement, &self.card_keys, editor, grid, &theme);
+            let placement = (placement, &self.motion);
+            let keys = (&self.card_keys, self.has_chat);
+            map_cards::render(cards, placement, keys, editor, grid, &theme);
         } else {
             render_map_tab(&session.snapshot(), &map, placement, area, grid, &theme);
             let keys = &self.card_keys;

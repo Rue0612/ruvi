@@ -18,6 +18,7 @@ mod nav;
 mod place;
 mod placed;
 mod tidy;
+mod views;
 mod wrap;
 
 use std::cell::RefCell;
@@ -334,6 +335,9 @@ pub struct MapView {
     /// The map cell at the view's top left after the user dragged the map,
     /// which may be off the map. It holds until the view is framed again.
     pub dragged: Option<(isize, isize)>,
+    /// The last selected card that is on the board or timeline, to go back to
+    /// from the card that holds it.
+    pub kept: Option<String>,
     /// Cached layout reused while flow revision, view state, and sizes match.
     pub cache: MapLayoutCache,
 }
@@ -345,6 +349,7 @@ impl PartialEq for MapView {
             && self.scroll == other.scroll
             && self.level == other.level
             && self.came == other.came
+            && self.kept == other.kept
             && self.scrolled == other.scrolled
             && self.dragged == other.dragged
     }
