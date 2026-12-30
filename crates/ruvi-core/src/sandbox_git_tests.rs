@@ -343,3 +343,77 @@ fn a_git_dir_that_does_not_check_out_is_no_repository() {
         assert!(with_project.protected.contains(&root.join(GIT_DIR)));
     }
 }
+
+/// Multi-line or NUL-containing pointer files (`.git`, `commondir`, `gitdir`)
+/// are rejected by `GitDirs::find` and `GitDirs::find_linked_worktree`.
+#[test]
+fn multiline_and_nul_pointers_are_rejected() {
+    let fx = Fixture::new();
+    let main_git = fx.path("main").join(GIT_DIR);
+    fake_git_dir(&main_git);
+
+    let cases: &[(&str, &str, Vec<u8>)] = &[
+        (
+            "dotgit-multiline",
+            GIT_DIR,
+            format!(
+                "{GITDIR_PREFIX} {}\nextra\n",
+                main_git
+                    .join(GIT_WORKTREES_DIR)
+                    .join("dotgit-multiline")
+                    .display()
+            )
+            .into_bytes(),
+        ),
+        (
+            "dotgit-nul",
+            GIT_DIR,
+            format!(
+                "{GITDIR_PREFIX} {}\0\n",
+                main_git
+                    .join(GIT_WORKTREES_DIR)
+                    .join("dotgit-nul")
+                    .display()
+            )
+            .into_bytes(),
+        ),
+        (
+            "commondir-multiline",
+            COMMONDIR_FILE,
+            b"../..\nextra\n".to_vec(),
+        ),
+        ("commondir-nul", COMMONDIR_FILE, b"../..\0\n".to_vec()),
+        (
+            "backptr-multiline",
+            GITDIR_FILE,
+            format!(
+                "{}\nextra\n",
+                fx.path("backptr-multiline").join(GIT_DIR).display()
+            )
+            .into_bytes(),
+        ),
+        (
+            "backptr-nul",
+            GITDIR_FILE,
+            format!("{}\0\n", fx.path("backptr-nul").join(GIT_DIR).display()).into_bytes(),
+        ),
+    ];
+
+    for (name, target_file, content) in cases {
+        let wt = fx.path(name);
+        link_worktree(&main_git, name, &wt);
+        let admin = main_git.join(GIT_WORKTREES_DIR).join(name);
+        let path = if *target_file == GIT_DIR {
+            wt.join(GIT_DIR)
+        } else {
+            admin.join(target_file)
+        };
+        std::fs::write(&path, content).expect("write malformed pointer");
+        assert_eq!(GitDirs::find(&ProjectRoot::new(&wt)), None, "{name}");
+        assert_eq!(GitDirs::find_linked_worktree(&wt), None, "{name}");
+        if *target_file == GIT_DIR {
+            let refused = fx.try_policy(&wt, &[Capability::ProjectWrite]);
+            assert!(matches!(refused, Err(Refused::GitData)), "{name}");
+        }
+    }
+}
