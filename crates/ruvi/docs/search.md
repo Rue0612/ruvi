@@ -8,6 +8,7 @@ Patterns use Rust's `regex` syntax. `^` and `$` match at every line.
 - `?pattern<CR>` — Search backward
 - `n` / `N` — Next match, same / opposite direction
 - `*` / `#` — The whole word under the cursor, forward / backward
+- The match under the cursor has its own color, however you got there. Between matches no match has it
 - `<Esc>` / `:noh` (`:nohlsearch`) — Clear the highlight
 
 ## Options

@@ -95,6 +95,7 @@ fn draw_frame<F: Frontend>(
     if let Some(services) = overlay {
         app::plugin_ui::render(services, editor, grid, theme);
     }
+    theme.color_cursor(grid);
     frontend.render(grid)?;
     // Only what reached the screen counts as read.
     if editor.dialog().is_none()
