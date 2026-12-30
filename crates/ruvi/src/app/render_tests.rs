@@ -29,6 +29,10 @@ impl Frontend for FixedSize {
         Ok(())
     }
     fn invalidate_all(&mut self) {}
+
+    fn copy(&mut self, _text: &str) -> Result<(), UiError> {
+        Ok(())
+    }
     fn suspend_prepare(&mut self) -> Result<(), UiError> {
         Ok(())
     }
@@ -167,6 +171,7 @@ fn the_packages_screen_hides_the_progress_window() {
     plugins.register(packages::plugin_spec(
         paths,
         Wanted::default(),
+        true,
         packages::Hooks {
             wake: Arc::new(|| {}),
             on_changed: Arc::new(|_| {}),

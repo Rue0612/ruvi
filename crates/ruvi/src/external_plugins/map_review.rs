@@ -23,6 +23,7 @@ use super::map_code;
 use super::map_marks::Shown;
 use super::map_owners::{Asked, Asking, HunkKey, rest_nodes};
 use super::map_tab::{MapTab, bar_area};
+use super::map_whole::bar_keys;
 use super::review::PluginReviews;
 use super::review_actions::{
     ACCEPT_HUNK, FINISH, QUIT, REJECT_HUNK, REJECT_HUNK_BECAUSE, ReviewCommand,
@@ -74,7 +75,8 @@ pub(super) fn answer_keys(registry: &KeymapRegistry) -> Vec<(String, &'static st
 }
 
 /// Draws the bar under the map of a review: the selected node, the answers
-/// so far, and the key that opens the node or, on the first one, starts.
+/// so far, the key that opens the node or, on the first one, starts, and
+/// what the plugin can do with the whole map.
 pub(super) fn render_map_bar(
     (session, map): (&FlowSession, &MapLayout),
     keys: &CardKeys,
@@ -88,12 +90,14 @@ pub(super) fn render_map_bar(
     };
     let is_first = session.nodes.first().is_some_and(|n| n.id == selected.id);
     let does = if is_first { STARTS } else { OPENS };
-    let keys = [(keys.enter.clone(), does)];
+    let mut shown = vec![(keys.enter.clone(), does)];
+    shown.extend(bar_keys(session, &keys.kept));
+    shown.retain(|(key, _)| !key.is_empty());
     let bar = MapCodeBar {
         node: &selected.title,
         file: None,
         counts: review_of(session).map_or((0, 0, 0), |id| map_code::tally(id, reviews)),
-        keys: if keys[0].0.is_empty() { &[] } else { &keys },
+        keys: &shown,
     };
     render_map_code_bar(bar, bar_area(editor), grid, theme);
 }

@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use super::virtual_lines::shown_virtual_lines;
 use super::{BufferId, BufferRow, EditorState, WindowId, WindowState, visible_buffer_rows};
 use crate::coords::CharIdx;
+use crate::file_lines::line_count;
 use crate::git_signs::blame::{NOT_COMMITTED, ago};
 use crate::git_signs::{GitCell, GitCounts, GitMarks};
 
@@ -117,7 +118,7 @@ impl EditorState {
             (first + total - steps) % total
         };
         let rope = self.active_buffer().rope();
-        let target = changes[at].min(rope.len_lines().saturating_sub(1));
+        let target = changes[at].min(line_count(rope).saturating_sub(1));
         let index = CharIdx(rope.line_to_char(target));
         self.set_cursor(index);
         Some(format!("Hunk {} of {total}", at + 1))

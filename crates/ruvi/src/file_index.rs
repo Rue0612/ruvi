@@ -134,6 +134,12 @@ impl FileIndex {
     }
 }
 
+/// The files of `root` as the pickers list them, for the file tree's filter.
+#[must_use]
+pub fn list_files(root: &Path, show_hidden: bool) -> Vec<String> {
+    FileIndex::scan(root, show_hidden).files
+}
+
 /// Score for a matched char right after the previous matched char.
 const CONSECUTIVE: i32 = 6;
 /// Bonus for a match at the start of the path or of a path component.

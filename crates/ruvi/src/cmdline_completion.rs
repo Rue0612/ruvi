@@ -16,9 +16,11 @@ use ruvi_modal::{
 use crate::file_index::Ranker;
 use crate::help;
 
+mod line_commands;
 mod listed;
 mod plugin_args;
 
+use line_commands::all_commands;
 pub(crate) use listed::listed_commands;
 
 /// What a command takes after its name.
@@ -53,7 +55,7 @@ const fn cmd(
     }
 }
 
-/// Every Ex command the parser knows (a test keeps this in step with it).
+/// The Ex commands, but for the ones that work on lines.
 const COMMANDS: &[Command] = &[
     cmd("quit", &["q"], "Close the window or quit", Args::None),
     cmd("quit!", &["q!"], "Quit, discarding changes", Args::None),
@@ -195,7 +197,7 @@ const COMMANDS: &[Command] = &[
 /// Every built-in command name and alias, with its description (the home
 /// screen's `home/show`, decision 0024).
 pub(crate) fn builtin_commands() -> impl Iterator<Item = (&'static str, &'static str)> {
-    COMMANDS.iter().flat_map(|c| {
+    all_commands().flat_map(|c| {
         std::iter::once(c.name)
             .chain(c.aliases.iter().copied())
             .map(|name| (name, c.desc))
@@ -309,7 +311,7 @@ impl ExCompleter {
         user: &UserCommands,
         max_items: usize,
     ) -> Option<CompletionResult> {
-        let builtin = COMMANDS.iter().map(|c| {
+        let builtin = all_commands().map(|c| {
             let detail = if c.aliases.is_empty() {
                 c.desc.to_owned()
             } else {
@@ -422,9 +424,7 @@ fn expand_dir(dir_part: &str) -> PathBuf {
 /// Looks a typed command name up, by name or alias.
 pub(crate) fn find_command(name: &str) -> Option<&'static Command> {
     let name = &*canonical_ex_name(name);
-    COMMANDS
-        .iter()
-        .find(|c| c.name == name || c.aliases.contains(&name))
+    all_commands().find(|c| c.name == name || c.aliases.contains(&name))
 }
 
 impl CmdlineCompleter for ExCompleter {

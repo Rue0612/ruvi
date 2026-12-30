@@ -33,7 +33,7 @@ seccompiler = { workspace = true }
 zbus = { workspace = true }
 
 [target.'cfg(unix)'.dependencies]
-rustix = { workspace = true, features = ["event", "net"] }
+rustix = { workspace = true, features = ["event", "net", "process"] }
 
 [dev-dependencies]
 tempfile = { workspace = true }

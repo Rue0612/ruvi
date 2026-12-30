@@ -32,7 +32,7 @@ impl EditorState {
             None => vec![NOT_COMMITTED.to_owned()],
         };
         let lines = lines.into_iter().map(|line| (FloatInk::Plain, line));
-        self.open_float("Blame".to_owned(), lines.collect(), FloatMode::Normal);
+        self.open_float("Blame".to_owned(), lines.collect(), None, FloatMode::Normal);
     }
 
     /// Shows `text`, the file of the active window as `base` has it, at its

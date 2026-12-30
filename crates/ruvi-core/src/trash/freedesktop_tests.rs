@@ -323,3 +323,22 @@ fn the_home_trash_follows_the_specification() {
     assert_eq!(trash(var("relative"), var("/me")), default);
     assert_eq!(trash(None, None), None);
 }
+
+/// Why: the user waits for the date, and it comes from a program.
+#[test]
+fn a_date_that_does_not_come_in_time_is_an_error() {
+    let date = |script: &str, limit: Duration| {
+        let mut program = Command::new("sh");
+        program.args(["-c", script]);
+        date_from(program, Instant::now() + limit)
+    };
+    let long = Duration::from_secs(20);
+    let start = Instant::now();
+    let err = date("sleep 60", Duration::from_millis(200)).unwrap_err();
+    assert!(err.to_string().contains("`date`"), "{err}");
+    assert!(start.elapsed() < long);
+
+    assert_eq!(date(&format!("echo {DATE}"), long).unwrap(), DATE);
+    assert!(date("echo today", long).is_err());
+    assert!(date(&format!("echo {DATE}; exit 1"), long).is_err());
+}

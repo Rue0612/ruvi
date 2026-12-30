@@ -3,6 +3,9 @@
 
 use super::*;
 
+#[path = "debug_theme.rs"]
+mod debug_theme;
+pub use self::debug_theme::DebugTheme;
 #[path = "diff_theme.rs"]
 mod diff_theme;
 pub use self::diff_theme::DiffTheme;
@@ -186,6 +189,9 @@ impl MapTheme {
 /// Color palette used by [`render_snapshot_to_grid`] and UI chrome primitives.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UiTheme {
+    /// Whether the frontend drops the colors (`NO_COLOR`): what a color
+    /// alone would tell is then written in letters.
+    pub no_color: bool,
     /// Normal buffer text foreground color.
     pub fg: Color,
     /// Normal buffer background color (`Color::Reset` preserves terminal transparency).
@@ -266,6 +272,8 @@ pub struct UiTheme {
     pub diff: DiffTheme,
     /// The colors of the Git signs, `git_*` in theme files.
     pub git: GitTheme,
+    /// The colors of the debugger, `debug_*` in theme files.
+    pub debug: DebugTheme,
     /// Search match foreground color (`Search`).
     pub search_fg: Color,
     /// Search match background color (`Search`).
@@ -389,23 +397,25 @@ impl UiTheme {
             statusline_mode_bg: Color::Rgb(137, 180, 250), // Blue #89B4FA
             cmdline_fg: Color::Rgb(205, 214, 244),    // Text #CDD6F4
             cmdline_bg: Color::Reset,                 // Transparent terminal bg
+            no_color: false,
             float_border_fg: Color::Rgb(137, 180, 250), // Blue #89B4FA
-            float_title_fg: Color::Rgb(180, 190, 254), // Lavender #B4BEFE
-            float_fg: Color::Rgb(205, 214, 244),      // Text #CDD6F4
-            float_bg: Color::Rgb(24, 24, 37),         // Mantle #181825
-            whitespace_fg: Color::Rgb(88, 91, 112),   // Surface2 #585B70
-            tilde_fg: Color::Rgb(69, 71, 90),         // Surface1 #45475A
-            undercurl_warn: Color::Rgb(249, 226, 175), // Yellow #F9E2AF
+            float_title_fg: Color::Rgb(180, 190, 254),  // Lavender #B4BEFE
+            float_fg: Color::Rgb(205, 214, 244),        // Text #CDD6F4
+            float_bg: Color::Rgb(24, 24, 37),           // Mantle #181825
+            whitespace_fg: Color::Rgb(88, 91, 112),     // Surface2 #585B70
+            tilde_fg: Color::Rgb(69, 71, 90),           // Surface1 #45475A
+            undercurl_warn: Color::Rgb(249, 226, 175),  // Yellow #F9E2AF
             undercurl_error: Color::Rgb(243, 139, 168), // Red #F38BA8
-            undercurl_info: Color::Rgb(137, 220, 235), // Sky #89DCEB
-            undercurl_hint: Color::Rgb(148, 226, 213), // Teal #94E2D5
-            visual_bg: Color::Rgb(69, 71, 90),        // Surface1 #45475A
-            divider_fg: Color::Rgb(69, 71, 90),       // Surface1 #45475A
+            undercurl_info: Color::Rgb(137, 220, 235),  // Sky #89DCEB
+            undercurl_hint: Color::Rgb(148, 226, 213),  // Teal #94E2D5
+            visual_bg: Color::Rgb(69, 71, 90),          // Surface1 #45475A
+            divider_fg: Color::Rgb(69, 71, 90),         // Surface1 #45475A
             tabline: TablineTheme::catppuccin_mocha(),
             statusline_inactive_fg: Color::Rgb(137, 180, 250), // Blue #89B4FA
             statusline_inactive_bg: Color::Rgb(24, 24, 37),    // Mantle #181825
             diff: DiffTheme::catppuccin_mocha(),
             git: GitTheme::catppuccin_mocha(),
+            debug: DebugTheme::catppuccin_mocha(),
             search_fg: Color::Rgb(205, 214, 244), // Text #CDD6F4
             search_bg: Color::Rgb(62, 87, 103),   // Teal-tinted match bg
             cursearch_fg: Color::Rgb(17, 17, 27), // Crust #11111B
@@ -438,7 +448,7 @@ impl UiTheme {
             folded_fg: Color::Rgb(137, 180, 250),    // Blue #89B4FA
             folded_bg: Color::Reset,                 // Transparent terminal bg
             which_key_group_fg: Color::Rgb(137, 180, 250), // Blue #89B4FA
-            which_key_desc_fg: Color::Rgb(245, 194, 231), // Pink #F5C2E7
+            which_key_desc_fg: Color::Rgb(205, 214, 244), // Text #CDD6F4
             which_key_separator_fg: Color::Rgb(108, 112, 134), // Overlay0 #6C7086
             progress_title_fg: Color::Rgb(137, 180, 250), // Blue #89B4FA (Title)
             progress_icon_fg: Color::Rgb(137, 180, 250), // Blue #89B4FA (Question)

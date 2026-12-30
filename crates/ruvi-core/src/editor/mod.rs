@@ -1,8 +1,10 @@
 //! Editor state management, window options, clipboard abstraction, and immutable render snapshots.
 
 mod background;
+mod breakpoints;
 mod buffers;
 mod close;
+mod debug_view;
 mod decorations;
 mod diagnostic_lines;
 pub mod diagnostics;
@@ -15,6 +17,9 @@ mod git_signs;
 mod git_views;
 mod indent;
 mod inlay_hints;
+mod key_hints;
+mod layout_hold;
+mod list_layout;
 mod marks;
 mod message_area;
 mod open_files;
@@ -24,6 +29,7 @@ mod preview_word;
 mod quickfix;
 mod registers;
 mod scratch;
+mod side_panel;
 mod snapshot;
 mod substitute_preview;
 mod tab_close;
@@ -33,6 +39,8 @@ mod viewport;
 mod virtual_lines;
 mod windows;
 
+pub use self::breakpoints::PlacedBreakpoint;
+pub use self::debug_view::WindowStop;
 pub use self::preview_word::PREVIEW_WORD;
 pub use self::scratch::SearchRows;
 pub use self::substitute_preview::{
@@ -43,6 +51,7 @@ pub use self::substitute_preview::{
 use self::diff::map_diff_row;
 use self::folds::{BufferEdits, live_closed_folds, outermost_closed_fold, shift_closed_folds};
 pub use self::indent::IndentWidths;
+pub use self::key_hints::{KeyHintsPanel, KeyHintsPosition};
 pub use self::tab_close::{
     TAB_CLOSE_DEFAULT_PADDING, TAB_CLOSE_ICON_NERD, TAB_CLOSE_ICON_PLAIN, TabClose, TabCloseButton,
 };
@@ -61,6 +70,7 @@ use std::sync::Arc;
 use compact_str::CompactString;
 use thiserror::Error;
 
+use crate::breakpoints::Breakpoints;
 use crate::buffer::{Buffer, UndoOutcome};
 use crate::coords::{BufferPoint, BufferRow, CharIdx, DisplayCol, VisualPoint, VisualRow};
 use crate::diff::{
@@ -285,8 +295,16 @@ pub struct FloatSnapshot {
 pub enum FloatInk {
     /// The float's own color.
     Plain,
-    /// The color of a diagnostic.
-    Severity(crate::diagnostics::DiagnosticSeverity),
+    /// A line of a diagnostic, which colors the bar beside it. The lines of
+    /// the message's first one are its `head`, written in that color too.
+    Diagnostic {
+        /// Of the diagnostic.
+        severity: crate::diagnostics::DiagnosticSeverity,
+        /// Whether it is part of the message's first line.
+        head: bool,
+    },
+    /// The empty row between two diagnostics.
+    Gap,
     /// A line a change adds.
     Added,
     /// A line a change removes.
@@ -466,6 +484,10 @@ pub struct RenderSnapshot {
     pub showtabline: u8,
     /// Rows kept free under the windows for a docked box.
     pub dock_rows: u16,
+    /// Whether a panel at the left takes columns from the windows.
+    pub side_panel: bool,
+    /// The debugger's screen and where its parts go, while it shows.
+    pub debug: Option<(crate::debug_view::DebugView, crate::debug_view::DebugAreas)>,
     /// Close button after each tab's label.
     pub tab_close: TabClose,
     /// Active macro recording register (`q{reg}`), if recording.
@@ -503,6 +525,9 @@ pub struct WindowState {
     pub diff_mode: bool,
     /// Quickfix or location-list window classification, if this is a `"qf"` window.
     pub qf_kind: Option<QfWindowKind>,
+    /// Its statusline is at the foot of the screen, under a list's panel,
+    /// so its own rectangle holds only text.
+    pub statusline_below: bool,
     /// Origin window ID to jump back into from a `"qf"` window.
     pub qf_origin_window: Option<WindowId>,
     /// Rows drawn between the buffer's lines (a review's deleted text).
@@ -529,6 +554,7 @@ pub struct WindowState {
     cached_buffer_id: BufferId,
     cached_version: BufferVersion,
     cached_params: (u16, bool, bool, u8, u64, u64),
+    held_layout: Option<layout_hold::HeldLayout>,
 }
 
 impl WindowState {
@@ -552,6 +578,7 @@ impl WindowState {
             scrollbind: false,
             diff_mode: false,
             qf_kind: None,
+            statusline_below: false,
             qf_origin_window: None,
             virtual_lines: None,
             diagnostic_lines: Arc::default(),
@@ -566,6 +593,7 @@ impl WindowState {
             cached_buffer_id: BufferId(0),
             cached_version: BufferVersion(u64::MAX),
             cached_params: (0, false, false, 0, 0, 0),
+            held_layout: None,
         }
     }
 
@@ -643,6 +671,9 @@ pub struct EditorState {
     last_layout_area: Rect,
     unsaved: scratch::Unsaved,
     dock_rows: BTreeMap<TabId, u16>,
+    side_panel: side_panel::SidePanelState,
+    debug_view: Option<crate::debug_view::DebugView>,
+    last_debug_areas: crate::debug_view::DebugAreas,
     diff_cache: RefCell<Option<Arc<DiffPairCache>>>,
     diff_dirty: Cell<bool>,
     #[cfg(test)]
@@ -651,6 +682,8 @@ pub struct EditorState {
     git_marks: BTreeMap<BufferId, crate::git_signs::GitMarks>,
     /// The earlier text shown beside a file (`git_views`).
     git_diff: Option<git_views::GitDiff>,
+    /// Breakpoints of files that are not open.
+    closed_breakpoints: BTreeMap<PathBuf, Breakpoints>,
     default_options: WindowOptions,
     #[cfg(feature = "treesitter")]
     syntax_map: crate::syntax_map::SyntaxMap,
@@ -658,6 +691,7 @@ pub struct EditorState {
     syntax_pending: bool,
     statusline: crate::statusline::StatuslineSettings,
     showtabline: u8,
+    key_hints_panel: KeyHintsPanel,
     tab_close: TabClose,
     preview_word: preview_word::PreviewWord,
     hovered_tab: Option<TabId>,
@@ -756,12 +790,16 @@ impl EditorState {
             },
             unsaved: scratch::Unsaved::default(),
             dock_rows: BTreeMap::new(),
+            side_panel: side_panel::SidePanelState::default(),
+            debug_view: None,
+            last_debug_areas: crate::debug_view::DebugAreas::default(),
             diff_cache: RefCell::new(None),
             diff_dirty: Cell::new(false),
             #[cfg(test)]
             diff_compute_count: Cell::new(0),
             git_marks: BTreeMap::new(),
             git_diff: None,
+            closed_breakpoints: BTreeMap::new(),
             default_options: options,
             #[cfg(feature = "treesitter")]
             syntax_map: crate::syntax_map::SyntaxMap::default(),
@@ -770,6 +808,7 @@ impl EditorState {
             statusline: crate::statusline::StatuslineSettings::default(),
             showtabline: 1,
             tab_close: TabClose::hidden(),
+            key_hints_panel: KeyHintsPanel::default(),
             preview_word: preview_word::PreviewWord::default(),
             hovered_tab: None,
             clicked_tab: None,
@@ -783,6 +822,13 @@ impl EditorState {
     #[cfg(feature = "treesitter")]
     pub fn set_grammar_registry(&mut self, registry: Arc<crate::treesitter::GrammarRegistry>) {
         self.syntax_map.set_registry(registry);
+    }
+
+    /// The grammars that color the buffers.
+    #[cfg(feature = "treesitter")]
+    #[must_use]
+    pub const fn grammar_registry(&self) -> Option<&Arc<crate::treesitter::GrammarRegistry>> {
+        self.syntax_map.registry()
     }
 
     /// Grammar name highlighting buffer `id`, if any.
@@ -1072,7 +1118,7 @@ impl EditorState {
     /// Sets the active window's cursor (clamped to `buffer.len_chars()`) and ensures visibility.
     pub fn set_cursor(&mut self, pos: CharIdx) {
         let bid = self.active_buffer_id();
-        let max_char = self.buffers[&bid].len_chars();
+        let max_char = self.buffers[&bid].text_end().0;
         let clamped = CharIdx(pos.0.min(max_char));
         let win = self.windows.get_mut(&self.active_window).unwrap();
         let old_top = win.top_visual_row;
@@ -1210,7 +1256,7 @@ impl EditorState {
 
 fn cursor_row_byte_col_for(cursor: CharIdx, buf: &Buffer) -> (BufferRow, usize) {
     let rope = buf.rope();
-    let clamped_char = cursor.0.min(rope.len_chars());
+    let clamped_char = cursor.0.min(buf.text_end().0);
     let row = rope.char_to_line(clamped_char);
     let line_start_byte = rope.line_to_byte(row);
     let cursor_byte = rope.char_to_byte(clamped_char);
@@ -1243,7 +1289,6 @@ fn visible_buffer_rows(win: &WindowState, height: u16) -> std::ops::Range<usize>
 
 /// Coalesced visible buffer row ranges shown by `win`, excluding hidden rows
 /// inside closed folds (while keeping each closed fold's visible header row).
-#[cfg(feature = "treesitter")]
 fn visible_highlight_row_ranges(win: &WindowState, height: u16) -> Vec<std::ops::Range<usize>> {
     let dm = &win.display_map;
     let start_vrow = win.top_visual_row.0;

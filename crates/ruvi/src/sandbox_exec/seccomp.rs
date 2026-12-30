@@ -60,6 +60,12 @@ const X32_BIT: c_long = 0x4000_0000;
 /// `setsockopt` has a number of its own there.
 #[cfg(target_arch = "x86_64")]
 const X32_SETSOCKOPT: c_long = X32_BIT + 541;
+/// So does `ioctl`.
+#[cfg(target_arch = "x86_64")]
+const X32_IOCTL: c_long = X32_BIT + 514;
+
+/// `TIOCSETD`, the same on every processor of the sandbox.
+const SET_LINE_DISCIPLINE: u32 = 0x5423;
 
 type Rules = BTreeMap<c_long, Vec<SeccompRule>>;
 
@@ -99,7 +105,9 @@ fn always(calls: &[c_long]) -> Rules {
     calls.iter().map(|call| (*call, Vec::new())).collect()
 }
 
-/// [`FORBIDDEN`], new user namespaces, and kernel TLS, which shares the error.
+/// [`FORBIDDEN`], new user namespaces, kernel TLS, and another line discipline
+/// for a terminal, which share the error. The last one is how a program loads
+/// old serial protocols into the kernel.
 fn namespaces_and_mounts() -> Result<Rules, BackendError> {
     let new_user = u64::from(libc::CLONE_NEWUSER.unsigned_abs());
     let mut rules = always(&FORBIDDEN);
@@ -109,6 +117,8 @@ fn namespaces_and_mounts() -> Result<Rules, BackendError> {
     }
     let kernel_tls = vec![equals(1, libc::IPPROTO_TCP)?, equals(2, libc::TCP_ULP)?];
     rules.insert(libc::SYS_setsockopt, vec![SeccompRule::new(kernel_tls)?]);
+    let discipline = argument(1, SeccompCmpOp::Eq, u64::from(SET_LINE_DISCIPLINE))?;
+    rules.insert(libc::SYS_ioctl, vec![SeccompRule::new(vec![discipline])?]);
     Ok(rules)
 }
 
@@ -144,10 +154,10 @@ fn with_x32(mut rules: Rules) -> Rules {
     let second: Vec<_> = rules
         .iter()
         .map(|(call, rule)| {
-            let number = if *call == libc::SYS_setsockopt {
-                X32_SETSOCKOPT
-            } else {
-                call | X32_BIT
+            let number = match *call {
+                libc::SYS_setsockopt => X32_SETSOCKOPT,
+                libc::SYS_ioctl => X32_IOCTL,
+                call => call | X32_BIT,
             };
             (number, rule.clone())
         })
@@ -192,5 +202,6 @@ mod tests {
         }
         let both = with_x32(namespaces_and_mounts().unwrap());
         assert!(both.contains_key(&X32_SETSOCKOPT));
+        assert!(both.contains_key(&X32_IOCTL));
     }
 }
