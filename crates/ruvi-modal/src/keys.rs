@@ -4,6 +4,7 @@
 use super::*;
 use crate::insert_keys::insert_key;
 use crate::more_keys::{multi_key, single_key, waits_for_more};
+use crate::select_mode::select_single_key;
 
 impl ModalEngine {
     /// Returns the remaining duration until the pending key sequence times out,
@@ -61,12 +62,15 @@ impl ModalEngine {
                 }
                 Vec::new()
             }
-            Mode::Insert | Mode::Select => self.flush_pending_simple_keys(
+            Mode::Insert => self.flush_pending_simple_keys(
                 seq.as_slice(),
                 &scopes,
                 &ctx,
                 builtin_insert_single_key,
             ),
+            Mode::Select => {
+                self.flush_pending_simple_keys(seq.as_slice(), &scopes, &ctx, select_single_key)
+            }
             Mode::Command => self.flush_pending_simple_keys(
                 seq.as_slice(),
                 &scopes,
@@ -89,7 +93,8 @@ impl ModalEngine {
             Mode::Normal | Mode::Visual(_) | Mode::OperatorPending => {
                 self.handle_normal_key(key, ctx)
             }
-            Mode::Insert | Mode::Select => self.insert_mode_key(key, ctx),
+            Mode::Insert => self.insert_mode_key(key, ctx),
+            Mode::Select => self.handle_simple_mode_key(key, ctx, select_single_key),
             Mode::Command => self.command_mode_key(key, ctx),
         };
         let mut actions = self.take_surround_add_target(actions);
@@ -111,6 +116,9 @@ impl ModalEngine {
             Mode::Insert | Mode::Select => {
                 if text.is_empty() {
                     Vec::new()
+                } else if self.mode == Mode::Select {
+                    let delete = Action::InsertKey(InsertKey::Selected(SelectKey::Delete));
+                    vec![delete, Action::InsertPaste(text)]
                 } else {
                     vec![Action::InsertPaste(text)]
                 }

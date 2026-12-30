@@ -62,6 +62,7 @@ More: `:help motions`, `:help editing`.
 - `<Esc>` / `<C-[>` — Normal mode
 - `<BS>` / `<CR>` — Delete back (one `shiftwidth` in the indent) / new line with indent
 - `<Tab>` / `<C-y>` — Accept the completion (menu open)
+- `<Tab>` / `<S-Tab>` — Next / previous field of a completion that has them (`:help lsp`)
 - `<Tab>` — Indent to the next stop (menu closed): `shiftwidth` before the text, `tabstop` after it
 - `<C-n>` / `<C-p>` / `<Down>` / `<Up>` — Next / previous completion (menu open)
 - `<C-e>` — Hide the menu until you type
