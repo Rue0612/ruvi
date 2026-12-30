@@ -120,15 +120,20 @@ fn audited_tabline_text_pairs(theme: &UiTheme) -> Vec<(&'static str, Color, Colo
     let tl = &theme.tabline;
     vec![
         ("tabline.fg on tabline.bg", tl.fg, tl.bg),
-        ("tabline.fg on tabline.hover_bg", tl.fg, tl.hover_bg),
+        ("tabline.fg on tabline.fill_bg", tl.fg, tl.fill_bg),
         (
-            "tabline.active_fg on tabline.active_bg",
-            tl.active_fg,
+            "tabline.preview_gray on tabline.active_bg",
+            tl.preview_gray(),
             tl.active_bg,
         ),
         (
-            "tabline.count_fg on tabline.active_bg",
-            tl.count_fg,
+            "tabline.hover_text on tabline.hover_bg",
+            tl.hover_text(),
+            tl.hover_bg,
+        ),
+        (
+            "tabline.active_fg on tabline.active_bg",
+            tl.active_fg,
             tl.active_bg,
         ),
         (
@@ -273,16 +278,6 @@ fn audited_nontext_pairs(theme: &UiTheme) -> Vec<(&'static str, Color, Color)> {
             t.tabline.hover_bg,
             t.tabline.bg,
         ),
-        (
-            "tabline.indicator_fg on tabline.active_bg",
-            t.tabline.indicator_fg,
-            t.tabline.active_bg,
-        ),
-        (
-            "tabline.inactive_indicator_fg on tabline.bg",
-            t.tabline.inactive_indicator_fg,
-            t.tabline.bg,
-        ),
         ("float_border_fg on bg", t.float_border_fg, t.bg),
         ("chat_selected_bg on float_bg", chat_selected, t.float_bg),
         ("chat_selected_bg on bg", chat_selected, t.bg),
@@ -397,11 +392,6 @@ fn high_contrast_meets_wcag_aa_and_aaa_targets() {
             tl.active_fg,
             tl.active_bg,
         ),
-        (
-            "tabline.count_fg on tabline.active_bg",
-            tl.count_fg,
-            tl.active_bg,
-        ),
         ("search_fg on search_bg", t.search_fg, t.search_bg),
         (
             "cursearch_fg on cursearch_bg",
@@ -423,16 +413,6 @@ fn high_contrast_meets_wcag_aa_and_aaa_targets() {
         ("map.link_fg on bg", t.map.link_fg, t.bg),
         ("float_border_fg on bg", t.float_border_fg, t.bg),
         ("tabline.active_bg on tabline.bg", tl.active_bg, tl.bg),
-        (
-            "tabline.indicator_fg on tabline.active_bg",
-            tl.indicator_fg,
-            tl.active_bg,
-        ),
-        (
-            "tabline.inactive_indicator_fg on tabline.bg",
-            tl.inactive_indicator_fg,
-            tl.bg,
-        ),
     ];
     assert_min_contrast("high-contrast boundaries", &hc_boundaries, WCAG_HC_BOUNDARY);
 }
