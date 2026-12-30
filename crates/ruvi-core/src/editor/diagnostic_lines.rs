@@ -23,6 +23,9 @@ use crate::visible_text::visible_grapheme;
 const LEAD: &str = "╰─ ";
 /// Narrowest text a message wraps to before it gives up its indent.
 const MIN_TEXT: usize = 20;
+/// Column left free at the edge, for the blank that ends a block. Plain text
+/// leaves it free too, so that both wrap the same.
+const MARGIN: u16 = 1;
 /// Most lines of one message.
 const MAX_LINES: usize = 6;
 
@@ -32,6 +35,7 @@ pub(super) struct LinesKey {
     buffer: BufferId,
     version: BufferVersion,
     plugin_generation: u64,
+    /// The columns a message wraps to.
     cols: u16,
     tabstop: u8,
     problem: Option<(usize, String)>,
@@ -71,7 +75,7 @@ fn refresh(
         buffer: win.buffer_id,
         version: buf.version(),
         plugin_generation: store.plugin_generation(),
-        cols: win.viewport.0,
+        cols: win.viewport.0.saturating_sub(MARGIN),
         tabstop: win.options.tabstop,
         problem,
     };
@@ -79,6 +83,7 @@ fn refresh(
         return false;
     }
     let problem = key.problem.clone();
+    let size = (usize::from(key.cols), usize::from(key.tabstop));
     win.diagnostic_lines_cache = Some(key);
 
     if !store.has_plugin_sets(win.buffer_id) && problem.is_none() {
@@ -90,10 +95,6 @@ fn refresh(
     }
 
     let found = store.plugin_diagnostics_for_buffer(win.buffer_id, buf);
-    let size = (
-        usize::from(win.viewport.0),
-        usize::from(win.options.tabstop),
-    );
     let mut lines = lines_under(&found, buf, size);
     if let Some((row, message)) = problem {
         let own = message_lines((row, DiagnosticSeverity::Error), "", &message, buf, size);
@@ -138,10 +139,10 @@ fn message_lines(
     (width, tabstop): (usize, usize),
 ) -> Vec<VirtualLine> {
     let full = format!("{LEAD}{prefix}");
-    let first = if width > full.width() {
-        full
+    let (first, before) = if width > full.width() {
+        (full, LEAD.width())
     } else {
-        prefix.to_owned()
+        (prefix.to_owned(), 0)
     };
     let lead = first.width();
     let more = " ".repeat(lead);
@@ -150,10 +151,6 @@ fn message_lines(
         indent = 0;
     }
     let text_width = width.saturating_sub(indent + lead).max(1);
-    let kind = VirtualLineKind::Diagnostic {
-        indent: u16::try_from(indent).unwrap_or(0),
-        severity,
-    };
     let mut wrapped = Vec::new();
     for line in message.lines() {
         let remaining = MAX_LINES - wrapped.len();
@@ -162,6 +159,14 @@ fn message_lines(
         }
         wrap_into(line.trim_end(), text_width, remaining, &mut wrapped);
     }
+    let longest = wrapped.iter().map(|text| text.width()).max().unwrap_or(0);
+    let cells = |count: usize| u16::try_from(count).unwrap_or(0);
+    let kind = VirtualLineKind::Diagnostic {
+        indent: cells(indent),
+        lead: cells(before),
+        width: cells(lead - before + longest),
+        severity,
+    };
     let lines = wrapped.into_iter().enumerate();
     let lines = lines.map(|(at, text)| VirtualLine {
         text: format!("{}{text}", if at == 0 { &first } else { &more }),
