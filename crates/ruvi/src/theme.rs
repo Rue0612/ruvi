@@ -22,12 +22,21 @@ pub use self::theme_file::ThemeFile;
 mod theme_color;
 use self::theme_color::apply_color;
 pub use self::theme_color::parse_color;
+#[path = "theme_debug.rs"]
+mod theme_debug;
+#[path = "theme_diagnostic.rs"]
+mod theme_diagnostic;
 #[path = "theme_diff.rs"]
 mod theme_diff;
 #[path = "theme_git.rs"]
 mod theme_git;
+#[path = "theme_inlay.rs"]
+mod theme_inlay;
+use self::theme_debug::apply_debug;
+use self::theme_diagnostic::apply_diagnostics;
 use self::theme_diff::apply_diff;
 use self::theme_git::apply_git;
+use self::theme_inlay::apply_inlay;
 #[path = "theme_load.rs"]
 mod theme_load;
 #[path = "theme_plugin.rs"]
@@ -179,6 +188,9 @@ fn apply_theme_file(theme: &mut UiTheme, file: &ThemeFile) -> Result<(), ThemeEr
     apply_tabline(theme, file)?;
     apply_diff(theme, file)?;
     apply_git(theme, file)?;
+    apply_debug(theme, file)?;
+    apply_inlay(theme, file)?;
+    apply_diagnostics(theme, file)?;
     apply_color(&mut theme.fg, file.fg.as_deref(), "fg")?;
     apply_color(&mut theme.bg, file.bg.as_deref(), "bg")?;
     apply_color(
@@ -302,46 +314,6 @@ fn apply_theme_file(theme: &mut UiTheme, file: &ThemeFile) -> Result<(), ThemeEr
         &mut theme.mark_sign_fg,
         file.mark_sign_fg.as_deref(),
         "mark_sign_fg",
-    )?;
-    apply_color(
-        &mut theme.diagnostic_error_fg,
-        file.diagnostic_error_fg.as_deref(),
-        "diagnostic_error_fg",
-    )?;
-    apply_color(
-        &mut theme.diagnostic_warn_fg,
-        file.diagnostic_warn_fg.as_deref(),
-        "diagnostic_warn_fg",
-    )?;
-    apply_color(
-        &mut theme.diagnostic_info_fg,
-        file.diagnostic_info_fg.as_deref(),
-        "diagnostic_info_fg",
-    )?;
-    apply_color(
-        &mut theme.diagnostic_hint_fg,
-        file.diagnostic_hint_fg.as_deref(),
-        "diagnostic_hint_fg",
-    )?;
-    apply_color(
-        &mut theme.diagnostic_error_bg,
-        file.diagnostic_error_bg.as_deref(),
-        "diagnostic_error_bg",
-    )?;
-    apply_color(
-        &mut theme.diagnostic_warn_bg,
-        file.diagnostic_warn_bg.as_deref(),
-        "diagnostic_warn_bg",
-    )?;
-    apply_color(
-        &mut theme.diagnostic_info_bg,
-        file.diagnostic_info_bg.as_deref(),
-        "diagnostic_info_bg",
-    )?;
-    apply_color(
-        &mut theme.diagnostic_hint_bg,
-        file.diagnostic_hint_bg.as_deref(),
-        "diagnostic_hint_bg",
     )?;
     apply_color(
         &mut theme.statusline_insert_bg,

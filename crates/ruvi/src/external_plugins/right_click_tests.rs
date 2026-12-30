@@ -52,12 +52,15 @@ fn chat_tab() -> (PluginUi, EditorState) {
         id,
         kind: wire::ChatBlockKind::Agent,
         text: text.to_owned(),
+        task: None,
     };
     let params = ChatAppendParams {
         tab: TabRef(tab.0),
         blocks: vec![block(10, "first"), block(11, "second")],
     };
-    ui.chats.append(&mut editor, "harness", params).unwrap();
+    ui.chats
+        .append(&mut editor, "harness", params, &[])
+        .unwrap();
     (ui, editor)
 }
 
@@ -186,7 +189,7 @@ fn a_card_offers_its_actions_then_the_maps() {
     let sent: Vec<_> = ui.flows.take_outgoing().into_iter().collect();
     assert!(matches!(
         &sent[..],
-        [FlowOutgoing::Action { params, .. }] if params.node == "a" && params.action == "pause"
+        [FlowOutgoing::Action { params, .. }] if params.node.as_deref() == Some("a") && params.action == "pause"
     ));
 }
 

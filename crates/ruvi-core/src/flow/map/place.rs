@@ -8,7 +8,8 @@ use super::build::{Item, Tree, build};
 use super::tidy::{TidyTree, tidy_rows};
 use super::wrap::{width, wrap};
 use super::{
-    GROUP_ID_PREFIX, GroupTone, MapBox, MapBoxKind, MapLayout, MapLink, MapSizes, MapView, MapZoom,
+    GROUP_ID_PREFIX, GroupTone, MapBox, MapBoxKind, MapFolders, MapLayout, MapLink, MapSizes,
+    MapView, MapZoom,
 };
 use crate::flow::card::FlowSpan;
 use crate::flow::{FlowLayout, FlowNodeKind, FlowStyle, FlowTarget};
@@ -112,9 +113,15 @@ pub(super) fn layout(
         boxes,
         links,
         level: level.map(str::to_owned),
+        columns: Vec::new(),
+        folders: MapFolders::default(),
+        list: false,
         shape: FlowLayout::Tree,
         line_detour: sizes.line_detour,
         can_enter_hub: false,
+        block: None,
+        detail: None,
+        captions: Vec::new(),
     }
 }
 

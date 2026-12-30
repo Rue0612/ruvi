@@ -1,0 +1,113 @@
+# A map of cards, its board and its timeline
+
+The same cards seen three ways. A plugin sends them once; Ruvi draws them and does the moving. Pictures: the default theme, 88×26 cells (60×20 for the narrow one), in a terminal window frame, with a stand-in plugin and example data.
+
+## What it is for
+
+One question for each view of the same work. The map: what belongs to what, such as the tasks of each team. The board: where each thing stands. The timeline: what comes first.
+
+## States
+
+`Tab` goes from one view to the next, on the same card. The first line names them, and the cards move to their new places.
+
+![Going through the views, into a team, to the card that needs you and out](https://raw.githubusercontent.com/Rue0612/ruvi-media/9eb168a3f6d08bb6ab797e06584f1db7e9aba083/ruvi/three-views/movement.gif)
+
+![The map](https://raw.githubusercontent.com/Rue0612/ruvi-media/9eb168a3f6d08bb6ab797e06584f1db7e9aba083/ruvi/three-views/teams.png)
+
+![The board](https://raw.githubusercontent.com/Rue0612/ruvi-media/9eb168a3f6d08bb6ab797e06584f1db7e9aba083/ruvi/three-views/board.png)
+
+On the timeline, an arrow goes from a card to the one that can only start after it.
+
+![The timeline](https://raw.githubusercontent.com/Rue0612/ruvi-media/9eb168a3f6d08bb6ab797e06584f1db7e9aba083/ruvi/three-views/timeline.png)
+
+A timeline can have folders, such as the versions of a project. The line under them meets the open one, and only its cards show: what is left to do, each to the right of what it waits for.
+
+![The open version](https://raw.githubusercontent.com/Rue0612/ruvi-media/11e35d907f2740eed245f75771dc72ecd6fc7e82/ruvi/timeline-folders/version.png)
+
+Opening another folder puts the cards in theirs and takes the new ones out.
+
+![Going along the folders, and through the views](https://raw.githubusercontent.com/Rue0612/ruvi-media/11e35d907f2740eed245f75771dc72ecd6fc7e82/ruvi/timeline-folders/folders.gif)
+
+A folder whose cards have no stage lists them: decisions, or a version that is done.
+
+![The decisions](https://raw.githubusercontent.com/Rue0612/ruvi-media/11e35d907f2740eed245f75771dc72ecd6fc7e82/ruvi/timeline-folders/decisions.png)
+
+![A version that is done](https://raw.githubusercontent.com/Rue0612/ruvi-media/11e35d907f2740eed245f75771dc72ecd6fc7e82/ruvi/timeline-folders/done.png)
+
+A card can open its own map. The first line then shows the way to it, and the other two views show only its cards.
+
+![Inside a team](https://raw.githubusercontent.com/Rue0612/ruvi-media/9eb168a3f6d08bb6ab797e06584f1db7e9aba083/ruvi/three-views/inside.png)
+
+`▲ 1 needs you` counts the cards that wait for the user on every map. `Ctrl-n` goes to the next one, here from one team to another.
+
+![The card that needs you, in another team](https://raw.githubusercontent.com/Rue0612/ruvi-media/9eb168a3f6d08bb6ab797e06584f1db7e9aba083/ruvi/three-views/needs-you.png)
+
+`a` opens the menu of a card.
+
+![The menu of a card](https://raw.githubusercontent.com/Rue0612/ruvi-media/9eb168a3f6d08bb6ab797e06584f1db7e9aba083/ruvi/three-views/actions.png)
+
+| State | On screen |
+| --- | --- |
+| Narrow window | As many columns of 20 cells or more as fit; the others over the headings with their number (`Done 1 ▸`). The first line shortens the count of what waits (`▲ 1`), and names only the view on screen |
+| Long column | The headings stay; the line under each says how many cards are above and below (`▴ 2 ▾ 3`) |
+| Empty column | Its heading, with 0 |
+| Narrow window, folders | As many of 12 cells or more as fit, the open one among them; the others are named over them (`Decisions ▸`) |
+| Low window, folders | Under 18 rows, only their tab and title |
+| Folder selected | It is filled as a selected card, and `<CR>` goes to its first card |
+| Only one view | The first line names none |
+| Nothing waits | The first line doesn't say so; `Ctrl-n` answers "Nothing here waits for you" |
+| On the way to another view | Each card is its box and its title. `map_transition_duration` is how long it takes. With `0`, or `map_smooth_scroll = false`, they are at once in their places |
+
+![A narrow window](https://raw.githubusercontent.com/Rue0612/ruvi-media/9eb168a3f6d08bb6ab797e06584f1db7e9aba083/ruvi/three-views/narrow.png)
+
+![Folders in a narrow window](https://raw.githubusercontent.com/Rue0612/ruvi-media/11e35d907f2740eed245f75771dc72ecd6fc7e82/ruvi/timeline-folders/narrow.png)
+
+![Folders in a low window](https://raw.githubusercontent.com/Rue0612/ruvi-media/11e35d907f2740eed245f75771dc72ecd6fc7e82/ruvi/timeline-folders/short.png)
+
+![A long column](https://raw.githubusercontent.com/Rue0612/ruvi-media/9eb168a3f6d08bb6ab797e06584f1db7e9aba083/ruvi/three-views/long-column.png)
+
+## Actions
+
+| Action | Default key |
+| --- | --- |
+| `map.next_filter`, `map.prev_filter` | `<Tab>`, `<S-Tab>`: the next or previous view |
+| `map.next_waiting` | `<C-n>`: the next card that waits for the user |
+| `review.toggle_map` | `m`: to the plugin's chat |
+| `map.select_down`, `map.select_up` | `j`, `k`: along the column |
+| `map.select_left`, `map.select_right` | `h`, `l`: the nearest card of the next column that has one |
+| `map.select_up`, `map.up` | `k` from the top card, `-` from any: to its folder |
+| `map.select_left`, `map.select_right`, on a folder | `h`, `l`: open the one before or after it |
+| `map.whole`, `map.next_node`, `map.prev_node` | `gg`, `]n`, `[n` |
+| `map.enter`, `map.up` | `<CR>`, `-`: into the map of a card, and out |
+| `map.actions`, `map.back` | `a`, `q` |
+
+A click selects a card or a view, a right click opens the card's menu, and dragging an empty space moves the view. A card can have keys of its own.
+
+## Colors
+
+| On screen | Theme key |
+| --- | --- |
+| Card, selected card or view | `map_node_bg`, `map_selected_bg` |
+| Bar of a card, text with a style, heading with a style | The color of that style |
+| Counts, names not in use, a card's label | `plugin_muted_fg` |
+| Line under a heading | `indent_scope_fg` |
+| Keys | `plugin_key_fg` |
+| `▲ 2 needs you` | The color of `warn` |
+| Line under the folders, arrow of the timeline | The color of `accent` |
+| What is off the screen | The color of `ok` |
+
+## Idea or terminal
+
+- **Keep:** the same cards in every view and the selected one kept; that they move there, and that it can be turned off; the count in each heading; what waits for the user and what is off the screen are always said.
+- **Only the terminal:** columns that share the width in whole cells, one card per row of a column, and cards that move by whole cells.
+
+## Choices
+
+- Three views of one flow, and why `Tab`: [0116](../decisions/0116-one-flow-seen-three-ways.md).
+- A layout of the map, not a screen of its own: [0107](../decisions/0107-a-map-can-be-a-board.md), on top of [0042](../decisions/0042-one-map-two-layouts.md).
+
+## Not built yet
+
+- A column that scrolls alone: in a long one, the others scroll with it.
+- Moving a card with the mouse or a key. The plugin decides the column of each card.
+- The cards don't move between the chat and the project.

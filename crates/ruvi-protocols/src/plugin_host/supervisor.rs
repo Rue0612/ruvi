@@ -21,7 +21,8 @@ pub struct PluginDef {
     /// How to start it (and what it is granted).
     pub launch: Launch,
     /// Events that start the plugin when it is not running (`[activation]
-    /// events` in its manifest). They are delivered without `subscribe`.
+    /// events` in its manifest). With `editor-read` they are also delivered,
+    /// without `subscribe`; without it they only start the plugin.
     pub activation_events: BTreeSet<String>,
     /// Capabilities the manifest asked for that `config.toml` does not
     /// allow. The user is told once, when the plugin first starts.
@@ -182,7 +183,7 @@ impl Out {
 // ---------------------------------------------------------------------------
 // The supervisor: routes commands to the plugin tasks
 
-enum Cmd {
+pub(super) enum Cmd {
     Register(Box<PluginDef>),
     To { plugin: String, msg: Msg },
     Event { event: String, params: Value },
@@ -352,7 +353,7 @@ impl PluginHost {
         self.running.as_ref().map(|r| &r.cmds)
     }
 
-    fn send(&mut self, cmd: Cmd) {
+    pub(super) fn send(&mut self, cmd: Cmd) {
         if let Some(cmds) = self.cmds() {
             let _ = cmds.send(cmd);
         }
@@ -395,7 +396,7 @@ impl PluginHost {
         });
     }
 
-    /// Sets the events a plugin receives besides its activation events
+    /// Replaces the events a running plugin receives besides its activation events
     /// (`editor/subscribe`).
     pub fn set_subscription(&mut self, plugin: &str, events: BTreeSet<String>) {
         self.send(Cmd::To {
@@ -424,8 +425,8 @@ impl PluginHost {
     }
 
     /// Sends an `editor/event` (`params` is its body) to every plugin that
-    /// activates on or subscribed to `event`. Does nothing when
-    /// [`PluginHost::wants_event`] is false.
+    /// activates on or subscribed to `event`. A plugin without `editor-read`
+    /// only starts. Does nothing when [`PluginHost::wants_event`] is false.
     pub fn emit(&mut self, event: &str, params: Value) {
         if self.wants_event(event) {
             self.send(Cmd::Event {
@@ -459,7 +460,7 @@ impl PluginHost {
             if wait.recv_timeout(limit).is_ok() {
                 let _ = thread.join();
             } else {
-                tracing::warn!(target: "ruvi::plugin", "plugins did not stop in time");
+                log::warn!(target: "ruvi::plugin", "plugins did not stop in time");
             }
         }
     }

@@ -5,7 +5,7 @@ use super::Color;
 /// The colors of the Git signs, `git_*` in theme files.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GitTheme {
-    /// Added and untracked lines (`git_add_fg`).
+    /// Added lines, and new files in the file tree (`git_add_fg`).
     pub added: Color,
     /// Changed lines (`git_change_fg`).
     pub changed: Color,

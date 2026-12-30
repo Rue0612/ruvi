@@ -2,6 +2,7 @@
 //! that must be told apart in every built-in theme.
 
 use super::*;
+use crate::ui::render::substitute_preview;
 
 #[path = "theme_contrast_pairs.rs"]
 mod pairs;
@@ -391,8 +392,18 @@ fn context_menu_meets_wcag_aa_contrast() {
             ("float_border_fg on float_bg", t.float_border_fg, t.float_bg),
             ("float_border_fg on sel", t.float_border_fg, sel),
             ("float_border_fg on base", t.float_border_fg, base),
-            ("marker on sel", t.dialog_key_fg, sel),
         ];
         assert_min_contrast(name, &nontext, WCAG_AA_NON_TEXT);
+    }
+}
+
+#[test]
+fn substitute_preview_meets_wcag_aa_contrast() {
+    for t in [UiTheme::default(), opaque_high_contrast()] {
+        let pairs = [
+            ("quiet text", substitute_preview::quiet(&t), t.float_bg),
+            ("new text", t.float_bg, t.git.added),
+        ];
+        assert_min_contrast("substitute preview", &pairs, WCAG_AA_TEXT);
     }
 }

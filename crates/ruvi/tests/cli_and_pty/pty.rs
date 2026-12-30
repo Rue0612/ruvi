@@ -7,11 +7,22 @@ pub(crate) struct PtyRunOutput {
     pub(crate) pty_bytes: Vec<u8>,
 }
 
-/// Runs `ruvi` under a real PTY (with `setsid` + `TIOCSCTTY` so `/dev/tty` works)
+/// Runs `ruvi` in a terminal of 80 columns and 24 rows: see [`run_ruvi_in_sized_pty`].
+pub(crate) fn run_ruvi_in_pty(
+    args: &[&str],
+    xdg_root: &Path,
+    stdin_pipe: Option<&[u8]>,
+    interactions: &[(&[u8], &[u8])],
+) -> PtyRunOutput {
+    run_ruvi_in_sized_pty((80, 24), args, xdg_root, stdin_pipe, interactions)
+}
+
+/// Runs `ruvi` under a real PTY of `(cols, rows)` (with `setsid` + `TIOCSCTTY` so `/dev/tty` works)
 /// using Python's stdlib `pty` module. Sends each step's bytes after waiting for
 /// `wait_for` (or Frame 1 end marker `\x1b[?2026l` for the initial wait).
 #[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
-pub(crate) fn run_ruvi_in_pty(
+pub(crate) fn run_ruvi_in_sized_pty(
+    (cols, rows): (u16, u16),
     args: &[&str],
     xdg_root: &Path,
     stdin_pipe: Option<&[u8]>,
@@ -42,7 +53,7 @@ stdin_b64 = os.environ.get("TEST_STDIN_B64", "")
 steps_raw = os.environ.get("TEST_STEPS", "")
 
 master, slave = pty.openpty()
-fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 80, 0, 0))
+fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", int(os.environ["TEST_ROWS"]), int(os.environ["TEST_COLS"]), 0, 0))
 
 def setup_ctty():
     os.setsid()
@@ -69,8 +80,9 @@ cursor = 0
 def read_until(needle, start_pos, timeout=5.0):
     deadline = time.monotonic() + timeout
     while True:
-        if needle and needle in captured[start_pos:]:
-            return
+        found = captured.find(needle, start_pos)
+        if found >= 0:
+            return found + len(needle)
         rem = deadline - time.monotonic()
         if rem <= 0:
             raise TimeoutError(f"timed out waiting for {needle!r}; got {bytes(captured)!r}")
@@ -80,9 +92,9 @@ def read_until(needle, start_pos, timeout=5.0):
         try:
             chunk = os.read(master, 65536)
         except OSError:
-            return
+            return len(captured)
         if not chunk:
-            return
+            return len(captured)
         captured.extend(chunk)
 
 for pair in steps_raw.split(";"):
@@ -91,9 +103,9 @@ for pair in steps_raw.split(";"):
     wait_b64, send_b64 = pair.split(":")
     wait_bytes = base64.b64decode(wait_b64)
     send_bytes = base64.b64decode(send_b64)
-    if wait_bytes:
-        read_until(wait_bytes, cursor)
-    cursor = len(captured)
+    found_end = read_until(wait_bytes, cursor) if wait_bytes else len(captured)
+    # A step that sends nothing leaves the rest of its frame to the next one.
+    cursor = len(captured) if send_bytes else found_end
     if send_bytes:
         os.write(master, send_bytes)
 
@@ -142,6 +154,11 @@ sys.stdout.buffer.write(captured)
         .env("XDG_CONFIG_HOME", &config_home)
         .env("XDG_DATA_HOME", &data_home)
         .env("XDG_STATE_HOME", &state_home)
+        .env("TEST_COLS", cols.to_string())
+        .env("TEST_ROWS", rows.to_string())
+        // A shell may export these; they would hide a terminal without a size.
+        .env_remove("COLUMNS")
+        .env_remove("LINES")
         .env("TEST_STEPS", &encoded_steps);
 
     if let Some(bytes) = stdin_pipe {

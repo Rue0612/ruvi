@@ -3,12 +3,14 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use lsp_types::notification::{
-    DidChangeTextDocument, DidOpenTextDocument, DidSaveTextDocument, Notification,
+use lsp_types::{
+    DidChangeTextDocumentNotification, DidOpenTextDocumentNotification,
+    DidSaveTextDocumentNotification, Notification,
 };
 use lsp_types::{
     DidChangeTextDocumentParams, DidOpenTextDocumentParams, DidSaveTextDocumentParams, Range,
-    TextDocumentContentChangeEvent, TextDocumentIdentifier, TextDocumentItem, Uri,
+    TextDocumentContentChangeEvent, TextDocumentContentChangePartial,
+    TextDocumentContentChangeWholeDocument, TextDocumentIdentifier, TextDocumentItem, Uri,
     VersionedTextDocumentIdentifier,
 };
 use ropey::Rope;
@@ -18,11 +20,14 @@ use ruvi_core::tx::BufferVersion;
 use super::PositionEncoding;
 use super::client::lsp_version;
 use super::complete::{CompletionReply, CompletionRequest};
+use super::inlay::{InlayReply, InlayRequest};
 use super::manager::ServerDefinition;
 use super::navigate::{NavReply, NavRequest};
 use super::position::byte_to_position;
 use super::progress::ProgressEvent;
+use super::project_symbols::{FindReply, FindRequest};
 use super::refactor::{RefactorReply, RefactorRequest};
+use super::resolve::{ResolveReply, ResolveRequest};
 use crate::jsonrpc::encode_notification;
 
 /// What changed in a document since the servers last saw it.
@@ -72,9 +77,17 @@ pub enum SyncCommand {
     /// Hover or a "go to" question about the cursor; answered with
     /// [`SyncNotice::Nav`].
     Nav(NavRequest),
+    /// Asks for the inlay hints of a file; answered with
+    /// [`SyncNotice::InlayHints`].
+    InlayHints(InlayRequest),
     /// Asks for completion at the cursor; answered with
     /// [`SyncNotice::Completion`].
     Completion(CompletionRequest),
+    /// Asks for the import of the completion entry being accepted; answered
+    /// with [`SyncNotice::Resolved`].
+    Resolve(Box<ResolveRequest>),
+    /// Searches the project's symbols; answered with [`SyncNotice::Found`].
+    Find(FindRequest),
     /// A rename or code action about the cursor; answered with
     /// [`SyncNotice::Refactor`]. The `diagnostics` and `versions` of the
     /// request are filled in by the sync thread.
@@ -100,13 +113,13 @@ pub(super) fn encode_did_open(
     let params = DidOpenTextDocumentParams {
         text_document: TextDocumentItem {
             uri: uri.clone(),
-            language_id: language.to_owned(),
+            language_id: language.to_owned().into(),
             version: lsp_version(version),
             text: text.to_string(),
         },
     };
     Arc::from(encode_notification(
-        DidOpenTextDocument::METHOD,
+        DidOpenTextDocumentNotification::METHOD.as_str(),
         Some(&params),
     ))
 }
@@ -115,17 +128,17 @@ pub(super) fn encode_did_open(
 pub(super) fn encode_did_change_full(uri: &Uri, version: BufferVersion, text: &Rope) -> Arc<[u8]> {
     let params = DidChangeTextDocumentParams {
         text_document: VersionedTextDocumentIdentifier {
-            uri: uri.clone(),
+            text_document_identifier: TextDocumentIdentifier { uri: uri.clone() },
             version: lsp_version(version),
         },
-        content_changes: vec![TextDocumentContentChangeEvent {
-            range: None,
-            range_length: None,
-            text: text.to_string(),
-        }],
+        content_changes: vec![
+            TextDocumentContentChangeEvent::TextDocumentContentChangeWholeDocument(
+                TextDocumentContentChangeWholeDocument::new(text.to_string()),
+            ),
+        ],
     };
     Arc::from(encode_notification(
-        DidChangeTextDocument::METHOD,
+        DidChangeTextDocumentNotification::METHOD.as_str(),
         Some(&params),
     ))
 }
@@ -137,7 +150,7 @@ pub(super) fn encode_did_save(uri: &Uri, text: Option<&Rope>) -> Arc<[u8]> {
         text: text.map(ToString::to_string),
     };
     Arc::from(encode_notification(
-        DidSaveTextDocument::METHOD,
+        DidSaveTextDocumentNotification::METHOD.as_str(),
         Some(&params),
     ))
 }
@@ -159,14 +172,18 @@ pub fn content_changes(
             if edit.is_no_op() {
                 continue;
             }
-            events.push(TextDocumentContentChangeEvent {
-                range: Some(Range::new(
-                    byte_to_position(&change.pre_image, edit.start.0, encoding),
-                    byte_to_position(&change.pre_image, edit.old_end.0, encoding),
-                )),
-                range_length: None,
-                text: edit.replacement.clone(),
-            });
+            events.push(
+                TextDocumentContentChangeEvent::TextDocumentContentChangePartial(
+                    TextDocumentContentChangePartial::new(
+                        Range::new(
+                            byte_to_position(&change.pre_image, edit.start.0, encoding),
+                            byte_to_position(&change.pre_image, edit.old_end.0, encoding),
+                        ),
+                        None,
+                        edit.replacement.clone(),
+                    ),
+                ),
+            );
         }
     }
     events
@@ -192,8 +209,14 @@ pub enum SyncNotice {
     Diagnostics(DiagnosticsUpdate),
     /// The answer to a [`SyncCommand::Nav`].
     Nav(NavReply),
+    /// The answer to a [`SyncCommand::InlayHints`].
+    InlayHints(InlayReply),
     /// The answer to a [`SyncCommand::Completion`].
     Completion(CompletionReply),
+    /// The answer to a [`SyncCommand::Resolve`].
+    Resolved(ResolveReply),
+    /// The answer to a [`SyncCommand::Find`].
+    Found(FindReply),
     /// The answer to a [`SyncCommand::Refactor`].
     Refactor(RefactorReply),
     /// A [`SyncCommand::Reload`] was applied: announce every open file again.

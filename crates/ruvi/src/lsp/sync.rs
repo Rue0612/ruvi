@@ -31,10 +31,17 @@ use ruvi_protocols::lsp::{ServerCommand, lsp_types};
 
 use super::diagnostics;
 pub use super::doc_tracker::DocTracker;
+use super::hints::HintRequests;
+use super::signature::SignatureState;
+use super::snippet_fields::SnippetFields;
+use super::sync_accept::Accepting;
 use super::sync_actions::{OpenMenu, PendingNav, PendingRefactor};
 use super::sync_completion::CompletionState;
+use super::sync_symbols::SymbolAnswers;
 use super::trust::{ServerGate, TrustAnswer, TrustPrompts};
+use super::word_uses::WordState;
 use crate::config::{TrustedRoots, XdgPaths};
+use crate::path_completion::PathLister;
 use crate::servers::load_catalog;
 
 /// Shown once per folder that belongs to a plugin.
@@ -68,6 +75,20 @@ pub struct LspSync {
     pub(super) menu: Option<OpenMenu>,
     /// The completion menu and its question in flight.
     pub(super) completion: CompletionState,
+    /// The entry that was accepted and waits for its import.
+    pub(super) accepting: Accepting,
+    /// The signature of the call being typed.
+    pub(super) signature: SignatureState,
+    /// Folders of the paths being typed.
+    pub(super) folders: PathLister,
+    /// The snippets being filled in.
+    pub(super) snippets: SnippetFields,
+    /// Which inlay hints were asked for.
+    pub(super) hints: HintRequests,
+    /// The uses of what is under the cursor.
+    pub(super) word: WordState,
+    /// Symbols for the picker to list.
+    pub(super) symbols: SymbolAnswers,
     /// A message for the command line, taken by [`take_message`](Self::take_message).
     pub(super) message: Option<String>,
     /// `$/progress` notifications received since the last [`drain_progress`](Self::drain_progress).
@@ -77,8 +98,10 @@ pub struct LspSync {
 impl LspSync {
     /// Starts the sync thread. `None` when it cannot start. `wake` is
     /// called (from that thread) whenever a server has news for the editor.
+    /// Files show with `icons` in the completion menu, or without.
     #[must_use]
-    pub fn start(paths: XdgPaths, trusted: TrustedRoots, wake: Waker) -> Option<Self> {
+    pub fn start(paths: XdgPaths, trusted: TrustedRoots, icons: bool, wake: Waker) -> Option<Self> {
+        let lister = PathLister::new(icons, Arc::clone(&wake));
         let trusted = Arc::new(RwLock::new(trusted));
         let trusted_file = paths.trusted_roots_file();
         let gate = Arc::new(ServerGate {
@@ -106,6 +129,13 @@ impl LspSync {
             next_refactor_id: 0,
             menu: None,
             completion: CompletionState::default(),
+            accepting: Accepting::default(),
+            signature: SignatureState::default(),
+            folders: lister,
+            snippets: SnippetFields::default(),
+            hints: HintRequests::default(),
+            word: WordState::default(),
+            symbols: SymbolAnswers::default(),
             message: None,
             pending_progress: Vec::new(),
         })
@@ -137,6 +167,13 @@ impl LspSync {
             next_refactor_id: 0,
             menu: None,
             completion: CompletionState::default(),
+            accepting: Accepting::default(),
+            signature: SignatureState::default(),
+            folders: PathLister::new(false, Arc::new(|| {})),
+            snippets: SnippetFields::default(),
+            hints: HintRequests::default(),
+            word: WordState::default(),
+            symbols: SymbolAnswers::default(),
             message: None,
             pending_progress: Vec::new(),
         }
@@ -166,15 +203,26 @@ impl LspSync {
                 SyncNotice::Nav(reply) => changed |= self.finish_nav(editor, reply),
                 SyncNotice::Refactor(reply) => changed |= self.finish_refactor(editor, reply),
                 SyncNotice::Completion(reply) => changed |= self.finish_completion(editor, reply),
+                SyncNotice::Found(reply) => self.symbols.of_project = Some(reply),
+                SyncNotice::Resolved(reply) => {
+                    self.accepting.answer(reply);
+                }
+                SyncNotice::InlayHints(reply) => {
+                    changed |= self.finish_inlay_hints(editor, reply);
+                }
                 SyncNotice::Reloaded => {
                     self.tracker.forget_all();
                     self.completion.forget_unsupported();
+                    self.hints.forget();
+                    self.word = WordState::default();
                 }
                 SyncNotice::Progress(event) => {
+                    self.hints.on_progress(&event);
                     self.pending_progress.push(event);
                 }
             }
         }
+        changed |= self.request_inlay_hints(editor, typing);
         if !typing {
             for update in std::mem::take(&mut self.pending_diagnostics) {
                 diagnostics::apply(editor, &update);
@@ -310,6 +358,7 @@ impl LspSync {
             .send(SyncCommand::Restart(server.map(str::to_owned)));
         self.tracker.forget_all();
         self.completion.forget_unsupported();
+        self.hints.forget();
         match server {
             Some(name) => format!("Restarting language server {name}"),
             None => "Restarting language servers".to_owned(),
@@ -324,10 +373,11 @@ impl LspSync {
         }
         self.tracker.forget_under(root);
         self.completion.forget_unsupported();
+        self.hints.forget();
         match saved {
             Ok(()) => format!("Trusted {}", root.display()),
             Err(err) => {
-                tracing::warn!(target: "ruvi::lsp", "cannot save trusted_roots.toml: {err}");
+                log::warn!(target: "ruvi::lsp", "cannot save trusted_roots.toml: {err}");
                 format!("Trusted {} for this session only: {err}", root.display())
             }
         }
@@ -371,7 +421,7 @@ fn definition(spec: &ServerSpec, servers_dir: &Path) -> Option<ServerDefinition>
     })
 }
 
-fn table_to_json(table: &toml::Table) -> Option<lsp_types::LSPAny> {
+fn table_to_json(table: &toml::Table) -> Option<lsp_types::LspAny> {
     serde_json::to_value(table).ok()
 }
 
@@ -392,3 +442,7 @@ fn expand_tilde(path: &str) -> PathBuf {
 #[cfg(test)]
 #[path = "sync_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "sync_symbols_tests.rs"]
+mod symbols_tests;

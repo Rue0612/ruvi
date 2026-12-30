@@ -23,6 +23,7 @@ fn chat(ui: &mut PluginUi, editor: &mut EditorState, title: &str) -> TabId {
         id,
         kind,
         text: text.to_owned(),
+        task: None,
     };
     let blocks = vec![
         block(1, wire::ChatBlockKind::Review, "1 file to review\nmore"),
@@ -33,7 +34,7 @@ fn chat(ui: &mut PluginUi, editor: &mut EditorState, title: &str) -> TabId {
         tab: TabRef(tab.0),
         blocks,
     };
-    ui.chats.append(editor, "harness", params).unwrap();
+    ui.chats.append(editor, "harness", params, &[]).unwrap();
     tab
 }
 

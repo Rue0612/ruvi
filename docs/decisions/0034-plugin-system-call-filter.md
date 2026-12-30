@@ -7,7 +7,7 @@ Accepted, 2026-12-23
 | Refused | Answer |
 | --- | --- |
 | `io_uring`, kernel keyrings, `perf_event_open`, `userfaultfd`, `bpf`, `clone3` | not implemented |
-| New user namespaces, `setns`, mounts, kernel TLS | not permitted |
+| New user namespaces, `setns`, mounts, kernel TLS, another line discipline for a terminal ([0108](./0108-a-sandbox-can-open-its-own-terminals.md)) | not permitted |
 | Socket families other than Unix, IPv4, IPv6 and netlink | not supported |
 
 - The filter is built with `seccompiler` 0.5 (rust-vmm, `Apache-2.0 OR BSD-3-Clause`), whose only dependency is `libc`.
@@ -19,7 +19,7 @@ Accepted, 2026-12-23
 
 0009 rejected seccomp as a replacement for bubblewrap. This is an extra layer under it.
 
-It doesn't replace kernel updates, and a deny list lets new calls through: check it when Linux gains a risky one.
+It doesn't replace kernel updates, and a deny list lets new calls through: check it when Linux gains a risky one. (2026-12-28: `open_tree_attr` of Linux 6.15 joined the mounts.)
 
 **Rejected:**
 - An allow list: stricter, but plugins run any program, and it breaks when a C library starts to use a new call.

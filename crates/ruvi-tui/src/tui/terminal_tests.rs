@@ -1,5 +1,14 @@
 use super::*;
 
+const fn window(cols: u16, rows: u16) -> termina::WindowSize {
+    termina::WindowSize {
+        cols,
+        rows,
+        pixel_width: None,
+        pixel_height: None,
+    }
+}
+
 #[test]
 fn frame_serializer_emits_dec2026_reset_bg_and_colored_undercurl() {
     let mut grid = CellGrid::new(4, 1);
@@ -170,33 +179,33 @@ fn frame_serializer_steady_state_identical_frame_emits_minimal_wrapper() {
 }
 
 #[test]
-fn map_crossterm_events_handles_keys_paste_mouse_resize_focus() {
-    let key_ev = CtEvent::Key(crossterm::event::KeyEvent::new(
-        CtKeyCode::Char('z'),
-        CtKeyModifiers::CONTROL,
+fn map_terminal_events_handles_keys_paste_mouse_resize_focus() {
+    let key_ev = TermEvent::Key(termina::event::KeyEvent::new(
+        TermKeyCode::Char('z'),
+        TermModifiers::CONTROL,
     ));
     assert_eq!(
-        map_crossterm_event(key_ev),
+        map_terminal_event(key_ev),
         Some(InputEvent::Key(KeyEvent::new(
             KeyCode::Char('z'),
             KeyModifiers::CONTROL,
         )))
     );
 
-    let paste_ev = CtEvent::Paste("hello\nworld".to_owned());
+    let paste_ev = TermEvent::Paste("hello\nworld".to_owned());
     assert_eq!(
-        map_crossterm_event(paste_ev),
+        map_terminal_event(paste_ev),
         Some(InputEvent::Paste("hello\nworld".to_owned()))
     );
 
-    let mouse_ev = CtEvent::Mouse(crossterm::event::MouseEvent {
-        kind: CtMouseEventKind::Down(CtMouseButton::Left),
+    let mouse_ev = TermEvent::Mouse(termina::event::MouseEvent {
+        kind: TermMouseEventKind::Down(TermMouseButton::Left),
         column: 12,
         row: 5,
-        modifiers: CtKeyModifiers::SHIFT,
+        modifiers: TermModifiers::SHIFT,
     });
     assert_eq!(
-        map_crossterm_event(mouse_ev),
+        map_terminal_event(mouse_ev),
         Some(InputEvent::Mouse(MouseEvent {
             kind: MouseKind::Down(MouseButton::Left),
             column: 12,
@@ -206,18 +215,18 @@ fn map_crossterm_events_handles_keys_paste_mouse_resize_focus() {
     );
 
     assert_eq!(
-        map_crossterm_event(CtEvent::Resize(120, 40)),
+        map_terminal_event(TermEvent::WindowResized(window(120, 40))),
         Some(InputEvent::Resize {
             cols: 120,
             rows: 40
         })
     );
     assert_eq!(
-        map_crossterm_event(CtEvent::FocusGained),
+        map_terminal_event(TermEvent::FocusIn),
         Some(InputEvent::FocusGained)
     );
     assert_eq!(
-        map_crossterm_event(CtEvent::FocusLost),
+        map_terminal_event(TermEvent::FocusOut),
         Some(InputEvent::FocusLost)
     );
 }
@@ -278,20 +287,23 @@ fn poll_event_skips_modifier_and_media_events_without_premature_none() {
     use std::cell::RefCell;
     use std::collections::VecDeque;
 
-    use crossterm::event::{KeyEvent as CtKeyEvent, MediaKeyCode, ModifierKeyCode};
+    use termina::event::{KeyEvent as TermKeyEvent, MediaKeyCode, ModifierKeyCode};
 
     // 1. Non-zero timeout: Modifier + Media followed by real key 'G' must return 'G'
     // and continue polling with remaining timeout rather than returning Ok(None).
     let queue = RefCell::new(VecDeque::from([
-        CtEvent::Key(CtKeyEvent::new(
-            CtKeyCode::Modifier(ModifierKeyCode::LeftShift),
-            CtKeyModifiers::SHIFT,
+        TermEvent::Key(TermKeyEvent::new(
+            TermKeyCode::Modifier(ModifierKeyCode::LeftShift),
+            TermModifiers::SHIFT,
         )),
-        CtEvent::Key(CtKeyEvent::new(
-            CtKeyCode::Media(MediaKeyCode::PlayPause),
-            CtKeyModifiers::NONE,
+        TermEvent::Key(TermKeyEvent::new(
+            TermKeyCode::Media(MediaKeyCode::PlayPause),
+            TermModifiers::NONE,
         )),
-        CtEvent::Key(CtKeyEvent::new(CtKeyCode::Char('G'), CtKeyModifiers::NONE)),
+        TermEvent::Key(TermKeyEvent::new(
+            TermKeyCode::Char('G'),
+            TermModifiers::NONE,
+        )),
     ]));
     let mut poll_calls = Vec::new();
     let res = poll_event_with(
@@ -319,11 +331,14 @@ fn poll_event_skips_modifier_and_media_events_without_premature_none() {
     // 2. Zero timeout (burst draining): Modifier event before another buffered event
     // must NOT break burst draining with Ok(None).
     let burst_queue = RefCell::new(VecDeque::from([
-        CtEvent::Key(CtKeyEvent::new(
-            CtKeyCode::Modifier(ModifierKeyCode::RightControl),
-            CtKeyModifiers::CONTROL,
+        TermEvent::Key(TermKeyEvent::new(
+            TermKeyCode::Modifier(ModifierKeyCode::RightControl),
+            TermModifiers::CONTROL,
         )),
-        CtEvent::Key(CtKeyEvent::new(CtKeyCode::Char('j'), CtKeyModifiers::NONE)),
+        TermEvent::Key(TermKeyEvent::new(
+            TermKeyCode::Char('j'),
+            TermModifiers::NONE,
+        )),
     ]));
     let mut zero_polls = Vec::new();
     let burst_res = poll_event_with(
@@ -345,9 +360,9 @@ fn poll_event_skips_modifier_and_media_events_without_premature_none() {
     assert_eq!(zero_polls, vec![Duration::ZERO, Duration::ZERO]);
 
     // 3. Only ignored events before timeout expires -> returns Ok(None) once poll returns false.
-    let only_ignored = RefCell::new(VecDeque::from([CtEvent::Key(CtKeyEvent::new(
-        CtKeyCode::Modifier(ModifierKeyCode::LeftAlt),
-        CtKeyModifiers::ALT,
+    let only_ignored = RefCell::new(VecDeque::from([TermEvent::Key(TermKeyEvent::new(
+        TermKeyCode::Modifier(ModifierKeyCode::LeftAlt),
+        TermModifiers::ALT,
     ))]));
     let none_res = poll_event_with(
         Duration::from_millis(50),
@@ -356,4 +371,71 @@ fn poll_event_skips_modifier_and_media_events_without_premature_none() {
     )
     .unwrap();
     assert_eq!(none_res, None);
+}
+
+fn typed(bytes: &[u8]) -> Vec<InputEvent> {
+    let mut parser = termina::Parser::default();
+    parser.parse(bytes, false);
+    std::iter::from_fn(|| parser.pop())
+        .filter_map(map_terminal_event)
+        .collect()
+}
+
+/// Regression: with crossterm, the reply to a color query was typed into the open file.
+#[test]
+fn replies_of_the_terminal_are_never_typed() {
+    let j = InputEvent::Key(KeyEvent::new(KeyCode::Char('j'), KeyModifiers::NONE));
+    for reply in [
+        "\x1b]11;rgb:1e1e/1e1e/2e2e\x07",
+        "\x1b]11;rgb:1e1e/1e1e/2e2e\x1b\\",
+        "\x1b]52;c;Om0K\x07",
+        "\x1bP1$r0m\x1b\\",
+        "\x1b[?62;22c",
+        "\x1b[12;5R",
+        "\x1b[?7u",
+    ] {
+        assert_eq!(
+            typed(format!("{reply}j").as_bytes()),
+            std::slice::from_ref(&j),
+            "{reply:?}"
+        );
+    }
+}
+
+#[test]
+fn mouse_reports_are_zero_based_and_never_wrap() {
+    for (report, column, row) in [("\x1b[<0;13;6M", 12, 5), ("\x1b[<0;0;0M", 0, 0)] {
+        assert_eq!(
+            typed(report.as_bytes()),
+            [InputEvent::Mouse(MouseEvent {
+                kind: MouseKind::Down(MouseButton::Left),
+                column,
+                row,
+                modifiers: KeyModifiers::NONE,
+            })]
+        );
+    }
+}
+
+#[test]
+fn leaving_undoes_every_mode_that_entering_sets() {
+    let (enter, leave) = (
+        std::str::from_utf8(ENTER_MODES).unwrap(),
+        std::str::from_utf8(LEAVE_MODES).unwrap(),
+    );
+    let modes: Vec<&str> = enter
+        .split("\x1b[?")
+        .filter_map(|part| part.split_once('h').map(|(mode, _)| mode))
+        .collect();
+    assert_eq!(modes.len(), 8);
+    for mode in modes {
+        assert!(leave.contains(&format!("\x1b[?{mode}l")), "{mode}");
+    }
+    assert!(enter.ends_with("\x1b[>7u") && leave.contains("\x1b[<1u"));
+}
+
+#[test]
+fn a_copy_through_the_terminal_carries_the_text_in_base64() {
+    let command = copy_command("a\x1b\\b").to_string();
+    assert_eq!(command, "\x1b]52;c;YRtcYg==\x1b\\");
 }

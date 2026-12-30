@@ -1,19 +1,36 @@
 //! Ex command parsing, `:substitute` with `inccommand=split`, `:confirm`, and `:set` (`T2.4`).
 
+mod bars;
+mod line_commands;
 mod names;
 mod preview;
+mod programs;
+mod range;
+pub(crate) mod sort;
+mod typed_substitute;
 
+pub(crate) use self::bars::{split_bar, without_colons};
+pub use self::line_commands::{LineCommand, LineOp, RepeatSubstitute};
 pub(crate) use self::names::lifecycle_command_id;
 pub use self::names::{EX_COMMAND_NAMES, canonical_ex_name};
 pub use self::preview::{
     SubstitutePreview, SubstitutePreviewLine, compute_substitute_preview,
     compute_substitute_preview_at,
 };
+pub use self::programs::{DirCommand, ProgramCommand, Typed};
+pub(crate) use self::programs::{ProgramOp, names_file_with_percent};
+pub(crate) use self::range::{Addresses, last_text_row};
+pub use self::range::{LineAddr, LineRange, resolve_line_range};
+pub use self::typed_substitute::parse_live_substitute;
+pub(crate) use self::typed_substitute::typing_substitute;
+pub(crate) use preview::{PreviewLimits, live_substitute};
+use range::parse_leading_range;
 
 use regex::Regex;
 use ruvi_core::buffer::Buffer;
 use ruvi_core::coords::{BufferRow, ByteIdx, CharIdx};
-use ruvi_core::editor::EditorState;
+use ruvi_core::editor::{EditorState, ReplaceQuestion};
+use ruvi_core::file_lines::line_count;
 use ruvi_core::tx::{ChangeSet, Edit, Transaction, TxOrigin};
 
 use crate::actions::{
@@ -21,30 +38,6 @@ use crate::actions::{
 };
 use crate::scopes::{KeyCode, KeyPress};
 use crate::search::{SearchOptions, compile_search_regex};
-
-/// Single Ex line address (`12`, `.`, `$`, `'a`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum LineAddr {
-    /// 1-based line number.
-    Line(usize),
-    /// Current cursor line (`.`).
-    Current,
-    /// Last line in buffer (`$`).
-    Last,
-    /// Buffer or visual mark (`'a`, `'<`, `'>`).
-    Mark(char),
-}
-
-/// Ex line range specification (`%`, single line, or `start,end` span).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum LineRange {
-    /// Entire buffer (`%`).
-    WholeBuffer,
-    /// Single line address (e.g. `:12` or `:.s/...`).
-    Single(LineAddr),
-    /// Inclusive line range (e.g. `:1,5` or `:'<,'>` or `:.,$`).
-    Span(LineAddr, LineAddr),
-}
 
 /// Flags for `:substitute` (`g`, `i`, `I`, `c`, `n`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -188,18 +181,14 @@ impl ConfirmSubstituteSession {
         self.finished
     }
 
-    /// Returns the statusline prompt shown for the active candidate.
+    /// What is asked about the active candidate, if any remains.
     #[must_use]
-    pub fn prompt_message(&self) -> String {
-        match self.current_candidate() {
-            Some(c) => format!(
-                "replace with \"{}\" ({}/{})? (y/n/a/q/l)",
-                c.replacement,
-                self.current_idx + 1,
-                self.candidates.len()
-            ),
-            None => String::new(),
-        }
+    pub fn question(&self) -> Option<ReplaceQuestion> {
+        self.current_candidate().map(|candidate| ReplaceQuestion {
+            replacement: candidate.replacement.clone(),
+            at: self.current_idx + 1,
+            total: self.candidates.len(),
+        })
     }
 
     /// Processes a key press during `:s/.../.../c` confirmation (`y`/`n`/`a`/`q`/`l`/`<Esc>`).
@@ -378,20 +367,53 @@ impl ConfirmPrompt {
     }
 }
 
-/// Parses an Ex command line (with or without leading `':'`) into an [`ExCommand`].
-#[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
+/// Parses an Ex command line (with or without leading `':'`) into an
+/// [`ExCommand`]. With a `|` it is an [`ExCommand::Sequence`], whose rest is
+/// parsed once the first command ran.
 pub fn parse_ex_command(input: &str) -> Result<ExCommand, ModalError> {
-    let trimmed = input.trim();
-    let body = trimmed.strip_prefix(':').unwrap_or(trimmed).trim();
+    // Blanks at the end count for `:norm A ` and `:s/a/b `.
+    let body = without_colons(input);
     if body.is_empty() {
         return Ok(ExCommand::NoOp);
     }
-
-    // Try ranged or standalone `:substitute` first because delimiters attach directly to `s`.
-    if let Some(sub_res) = try_parse_substitute_command(body) {
-        return sub_res.map(ExCommand::Substitute);
+    // These read their own arguments, where a `|` may be text.
+    if let Some(command) = programs::try_parse(body) {
+        return command;
     }
+    let own_arguments = try_parse_substitute_command(body)
+        .or_else(|| line_commands::try_parse(body))
+        .transpose()?;
+    let (command, rest) = if let Some(parsed) = own_arguments {
+        parsed
+    } else if let Some(command) = parse_help_on_bar(body) {
+        (command, "")
+    } else {
+        let (command, rest) = split_bar(body);
+        (parse_plain_command(command.trim())?, rest)
+    };
+    if without_colons(rest).is_empty() {
+        return Ok(command);
+    }
+    Ok(ExCommand::Sequence {
+        first: Box::new(command),
+        rest: rest.to_owned(),
+        typed: Typed::default(),
+    })
+}
 
+/// `:help |` is about the `|` itself.
+fn parse_help_on_bar(body: &str) -> Option<ExCommand> {
+    let (name, topic) = body.split_once(char::is_whitespace)?;
+    let asks = matches!(&*canonical_ex_name(name), "h" | "help") && topic.trim() == "|";
+    asks.then(|| ExCommand::Help(Some("|".to_owned())))
+}
+
+/// Parses one command that takes no range and has no `|` after it.
+#[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
+fn parse_plain_command(body: &str) -> Result<ExCommand, ModalError> {
+    if body.is_empty() {
+        return Ok(ExCommand::NoOp);
+    }
     let (typed, rest) = match body.find(char::is_whitespace) {
         Some(idx) => (&body[..idx], body[idx..].trim()),
         None => (body, ""),
@@ -464,6 +486,13 @@ pub fn parse_ex_command(input: &str) -> Result<ExCommand, ModalError> {
                 ));
             }
             Ok(ExCommand::LspRename(name.to_owned()))
+        }
+        "cd" | "cd!" | "chd" | "chdir" => {
+            Ok(ExCommand::WorkingDir(DirCommand::Change(opt_arg(rest))))
+        }
+        "pw" | "pwd" => {
+            no_args(cmd, rest)?;
+            Ok(ExCommand::WorkingDir(DirCommand::Print))
         }
         "trust" => Ok(ExCommand::Trust(opt_arg(rest))),
         "lspinfo" => {
@@ -770,58 +799,8 @@ fn parse_bool_option_name(name: &str) -> Option<BoolOption> {
     }
 }
 
-/// Parses an optional leading [`LineRange`] prefix and returns `(range, remainder)`.
-fn parse_leading_range(input: &str) -> Result<(Option<LineRange>, &str), ModalError> {
-    let s = input.trim_start();
-    if let Some(rest) = s.strip_prefix('%') {
-        return Ok((Some(LineRange::WholeBuffer), rest));
-    }
-
-    let Some((first, after_first)) = parse_line_addr(s)? else {
-        return Ok((None, s));
-    };
-
-    let after_first_trimmed = after_first.trim_start();
-    if let Some(after_comma) = after_first_trimmed.strip_prefix(',') {
-        let after_comma_trimmed = after_comma.trim_start();
-        let (second, rest) = parse_line_addr(after_comma_trimmed)?.ok_or_else(|| {
-            ModalError::InvalidCommandArgs(format!("invalid Ex range after comma: {input}"))
-        })?;
-        Ok((Some(LineRange::Span(first, second)), rest))
-    } else {
-        Ok((Some(LineRange::Single(first)), after_first))
-    }
-}
-
-fn parse_line_addr(s: &str) -> Result<Option<(LineAddr, &str)>, ModalError> {
-    if let Some(rest) = s.strip_prefix('.') {
-        return Ok(Some((LineAddr::Current, rest)));
-    }
-    if let Some(rest) = s.strip_prefix('$') {
-        return Ok(Some((LineAddr::Last, rest)));
-    }
-    if let Some(after_tick) = s.strip_prefix('\'') {
-        let mut chars = after_tick.chars();
-        let mark = chars.next().ok_or_else(|| {
-            ModalError::InvalidCommandArgs("missing mark name after '".to_owned())
-        })?;
-        let rest = &after_tick[mark.len_utf8()..];
-        return Ok(Some((LineAddr::Mark(mark), rest)));
-    }
-
-    let digit_bytes = s.bytes().take_while(u8::is_ascii_digit).count();
-    if digit_bytes > 0 {
-        let num = s[..digit_bytes].parse::<usize>().map_err(|_| {
-            ModalError::InvalidCommandArgs(format!("line number overflow: {}", &s[..digit_bytes]))
-        })?;
-        return Ok(Some((LineAddr::Line(num), &s[digit_bytes..])));
-    }
-
-    Ok(None)
-}
-
 fn is_valid_sub_delimiter(ch: char) -> bool {
-    !ch.is_alphanumeric() && !ch.is_whitespace() && ch != '\\'
+    !ch.is_alphanumeric() && !ch.is_whitespace() && !matches!(ch, '\\' | '|' | '&' | '"')
 }
 
 /// `text` after the command word `name`, typed in any case.
@@ -831,155 +810,70 @@ fn strip_command<'a>(text: &'a str, name: &str) -> Option<&'a str> {
         .map(|_| &text[name.len()..])
 }
 
-fn try_parse_substitute_command(body: &str) -> Option<Result<SubstituteSpec, ModalError>> {
+fn try_parse_substitute_command(body: &str) -> Option<Result<(ExCommand, &str), ModalError>> {
     let (range, after_range) = match parse_leading_range(body) {
         Ok(res) => res,
         Err(err) => return Some(Err(err)),
     };
-    let rest = after_range.trim_start();
+    let args = substitute_args(after_range.trim_start())?;
+    let typed = args.trim_start();
+    if typed.starts_with(is_valid_sub_delimiter) {
+        let parsed = parse_substitute_body(range, typed);
+        return Some(parsed.map(|(spec, rest)| (ExCommand::Substitute(spec), rest)));
+    }
+    // Without a pattern it repeats the last one, with these flags.
+    let parsed = line_commands::parse_repeat_flags(typed, false);
+    Some(parsed.map(|(op, rest)| (ExCommand::Lines(Box::new(LineCommand { range, op })), rest)))
+}
 
-    let after_cmd = if let Some(tail) = strip_command(rest, "substitute") {
-        // Must not be part of a longer identifier.
-        if tail.chars().next().is_some_and(char::is_alphanumeric) {
-            return None;
-        }
-        tail
-    } else {
-        let tail = strip_command(rest, "s")?;
-        let next = tail.chars().next();
-        match next {
-            Some(ch) if is_valid_sub_delimiter(ch) => tail,
-            Some(ch) if ch.is_whitespace() => {
-                let trimmed_tail = tail.trim_start();
-                if trimmed_tail
-                    .chars()
-                    .next()
-                    .is_some_and(is_valid_sub_delimiter)
-                    || (trimmed_tail.is_empty() && range.is_some())
-                {
-                    trimmed_tail
-                } else {
-                    return None;
-                }
-            }
-            None if range.is_some() => "",
-            _ => return None,
-        }
-    };
-
-    Some(parse_substitute_body(range, after_cmd, false))
+/// What follows `:s` or `:substitute`, when `text` is that command. Flags may
+/// touch the short name (`:sg`), if no other command has the name.
+fn substitute_args(text: &str) -> Option<&str> {
+    let letters = text.bytes().take_while(u8::is_ascii_alphabetic).count();
+    let (word, after) = text.split_at(letters);
+    if word.eq_ignore_ascii_case("s") || word.eq_ignore_ascii_case("substitute") {
+        // `:s_x` and `:s1` are no substitutes.
+        let glued = after.starts_with(|c: char| c.is_alphanumeric());
+        return (!glued).then_some(after);
+    }
+    let flags = strip_command(word, "s")?;
+    let only_flags = flags
+        .chars()
+        .all(|c| matches!(c, 'g' | 'c' | 'i' | 'I' | 'n'));
+    let taken = EX_COMMAND_NAMES.contains(&&*canonical_ex_name(word));
+    (only_flags && !taken).then(|| &text[1..])
 }
 
 /// Parses a complete `:substitute` command line (with or without leading `':'`).
 pub fn parse_substitute(input: &str) -> Result<SubstituteSpec, ModalError> {
-    let body = input
-        .trim()
-        .strip_prefix(':')
-        .unwrap_or(input.trim())
-        .trim();
+    let body = without_colons(input).trim_end();
     match try_parse_substitute_command(body) {
-        Some(res) => res,
-        None => Err(ModalError::UnknownCommand(body.to_owned())),
+        Some(Ok((ExCommand::Substitute(spec), _))) => Ok(spec),
+        Some(Err(err)) => Err(err),
+        _ => Err(ModalError::UnknownCommand(body.to_owned())),
     }
 }
 
-/// Parses an incomplete `:substitute` command line for `inccommand=split` live preview
-/// (e.g. `:%s/foo/bar` without a closing `/`).
-///
-/// Returns `None` until at least the pattern delimiter and separator before replacement
-/// are present (e.g. `%s/foo/` or `%s/foo/bar`).
-#[must_use]
-pub fn parse_live_substitute(cmdline: &str) -> Option<SubstituteSpec> {
-    let body = cmdline.trim_start();
-    let body = body.strip_prefix(':').unwrap_or(body).trim_start();
-    let (range, after_range) = parse_leading_range(body).ok()?;
-    let rest = after_range.trim_start();
-
-    let after_cmd = if let Some(tail) = strip_command(rest, "substitute") {
-        if tail.chars().next().is_some_and(char::is_alphanumeric) {
-            return None;
-        }
-        tail
-    } else {
-        let tail = strip_command(rest, "s")?;
-        let next = tail.chars().next()?;
-        if is_valid_sub_delimiter(next) {
-            tail
-        } else if next.is_whitespace() {
-            let trimmed_tail = tail.trim_start();
-            if trimmed_tail
-                .chars()
-                .next()
-                .is_some_and(is_valid_sub_delimiter)
-            {
-                trimmed_tail
-            } else {
-                return None;
-            }
-        } else {
-            return None;
-        }
-    };
-
-    parse_substitute_body(range, after_cmd, true).ok()
-}
-
+/// Parses `/pattern/replacement/flags`: the command, and what follows a `|`
+/// after the flags.
 fn parse_substitute_body(
     range: Option<LineRange>,
-    after_cmd: &str,
-    allow_incomplete: bool,
-) -> Result<SubstituteSpec, ModalError> {
-    let trimmed = after_cmd.trim_start();
-    let mut chars = trimmed.chars();
-    let Some(delim) = chars.next() else {
-        return if allow_incomplete {
-            Err(ModalError::InvalidCommandArgs("incomplete".to_owned()))
-        } else {
-            Ok(SubstituteSpec {
-                range,
-                pattern: String::new(),
-                replacement: String::new(),
-                flags: SubstituteFlags::default(),
-            })
-        };
-    };
-
-    if !is_valid_sub_delimiter(delim) {
-        return Err(ModalError::InvalidCommandArgs(format!(
-            "invalid :substitute delimiter '{delim}'"
-        )));
-    }
-
-    let (pattern, rest_after_pat, found_pat_delim) = scan_delimited_segment(chars.as_str(), delim);
-    if !found_pat_delim {
-        if allow_incomplete {
-            return Err(ModalError::InvalidCommandArgs(
-                "missing replacement delimiter in :substitute".to_owned(),
-            ));
-        }
-        return Ok(SubstituteSpec {
-            range,
-            pattern,
-            replacement: String::new(),
-            flags: SubstituteFlags::default(),
-        });
-    }
-
-    let (replacement, rest_after_repl, found_repl_delim) =
-        scan_delimited_segment(rest_after_pat, delim);
-
-    let flags = if found_repl_delim {
-        parse_substitute_flags(rest_after_repl.trim())?
-    } else {
-        SubstituteFlags::default()
-    };
-
-    Ok(SubstituteSpec {
+    args: &str,
+) -> Result<(SubstituteSpec, &str), ModalError> {
+    let mut chars = args.chars();
+    let delim = chars.next().unwrap_or('/');
+    let (pattern, rest_after_pat, _) = scan_delimited_segment(chars.as_str(), delim);
+    let (replacement, rest_after_repl, _) = scan_delimited_segment(rest_after_pat, delim);
+    let (flags, rest) = rest_after_repl
+        .split_once('|')
+        .unwrap_or((rest_after_repl, ""));
+    let spec = SubstituteSpec {
         range,
         pattern,
         replacement,
-        flags,
-    })
+        flags: parse_substitute_flags(flags.trim())?,
+    };
+    Ok((spec, rest))
 }
 
 /// Scans until an unescaped `delim` (unescaping `\<delim>` to `<delim>`, preserving `\\`).
@@ -1050,6 +944,8 @@ pub fn translate_vim_replacement(tmpl: &str) -> String {
         match ch {
             '&' => out.push_str("${0}"),
             '$' => out.push_str("$$"),
+            // Typed with `<C-v><CR>`: a new line, as `\r`.
+            '\r' => out.push('\n'),
             '\\' => match chars.next() {
                 Some('0') => out.push_str("${0}"),
                 Some(d @ '1'..='9') => {
@@ -1072,7 +968,7 @@ pub fn translate_vim_replacement(tmpl: &str) -> String {
     out
 }
 
-fn compile_substitute_regex(
+pub(crate) fn compile_substitute_regex(
     spec: &SubstituteSpec,
     last_search: Option<&str>,
     base_opts: SearchOptions,
@@ -1103,60 +999,6 @@ fn compile_substitute_regex(
     Ok((effective_pattern, regex))
 }
 
-fn resolve_line_addr(buf: &Buffer, addr: LineAddr, cursor_row: usize) -> Result<usize, ModalError> {
-    let total_lines = buf.len_lines().max(1);
-    let last_row = total_lines - 1;
-
-    match addr {
-        LineAddr::Line(n) => {
-            if n == 0 || n > total_lines {
-                return Err(ModalError::InvalidCommandArgs(format!(
-                    "E16: Invalid range: line {n}"
-                )));
-            }
-            Ok(n - 1)
-        }
-        LineAddr::Current => Ok(cursor_row.min(last_row)),
-        LineAddr::Last => Ok(last_row),
-        LineAddr::Mark(m) => buf
-            .mark(m)
-            .map(|pt| pt.row.0.min(last_row))
-            .ok_or_else(|| ModalError::InvalidCommandArgs(format!("E20: Mark '{m}' not set"))),
-    }
-}
-
-/// Resolves `range` against `buf` and `cursor_row` into inclusive 0-based `(start_row, end_row)`.
-pub fn resolve_line_range(
-    buf: &Buffer,
-    range: Option<LineRange>,
-    cursor_row: usize,
-) -> Result<(usize, usize), ModalError> {
-    let total_lines = buf.len_lines().max(1);
-    let last_row = total_lines - 1;
-
-    match range {
-        None => {
-            let r = cursor_row.min(last_row);
-            Ok((r, r))
-        }
-        Some(LineRange::WholeBuffer) => Ok((0, last_row)),
-        Some(LineRange::Single(addr)) => {
-            let r = resolve_line_addr(buf, addr, cursor_row)?;
-            Ok((r, r))
-        }
-        Some(LineRange::Span(a, b)) => {
-            let ra = resolve_line_addr(buf, a, cursor_row)?;
-            let rb = resolve_line_addr(buf, b, cursor_row)?;
-            if ra > rb {
-                return Err(ModalError::InvalidCommandArgs(
-                    "E16: Invalid range: start > end".to_owned(),
-                ));
-            }
-            Ok((ra, rb))
-        }
-    }
-}
-
 fn line_content_str_and_start(buf: &Buffer, row: usize) -> (usize, String) {
     let rope = buf.rope();
     let row_start_byte = rope.line_to_byte(row);
@@ -1174,7 +1016,7 @@ fn line_content_str_and_start(buf: &Buffer, row: usize) -> (usize, String) {
     (row_start_byte, text)
 }
 
-fn format_sub_summary(total_matches: usize, affected_lines: usize) -> String {
+pub(crate) fn format_sub_summary(total_matches: usize, affected_lines: usize) -> String {
     let sub_word = if total_matches == 1 {
         "substitution"
     } else {
@@ -1199,7 +1041,12 @@ fn compute_post_edit_line_cursor(buf: &Buffer, edits: &[Edit], target_row: usize
         let tx = Transaction::new(cs, None, None, None, TxOrigin::User);
         let _ = tx.apply(&mut working);
     }
-    let clamped_row = target_row.min(working.len_lines().saturating_sub(1));
+    // A replacement with a line break moves the last line down.
+    let added: usize = edits
+        .iter()
+        .map(|edit| edit.replacement.matches('\n').count())
+        .sum();
+    let clamped_row = (target_row + added).min(line_count(&working).saturating_sub(1));
     let row_start_byte = working.line_to_byte(clamped_row);
     let slice = working.line(clamped_row);
     let mut len = slice.len_bytes();
@@ -1220,22 +1067,33 @@ fn compute_post_edit_line_cursor(buf: &Buffer, edits: &[Edit], target_row: usize
 ///
 /// Non-confirm substitutions build a single [`ChangeSet`] and commit one
 /// [`Transaction`] (`TxOrigin::User`) so a single `u` undoes the entire command.
-#[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
 pub fn execute_substitute(
     editor: &mut EditorState,
     spec: &SubstituteSpec,
     last_search: Option<&str>,
     opts: SearchOptions,
 ) -> Result<SubstituteOutcome, ModalError> {
+    let compiled = compile_substitute_regex(spec, last_search, opts)?;
+    run_substitute(editor, spec, last_search, opts, &compiled)
+}
+
+/// [`execute_substitute`] with the pattern [`compile_substitute_regex`] gave.
+#[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
+pub(crate) fn run_substitute(
+    editor: &mut EditorState,
+    spec: &SubstituteSpec,
+    last_search: Option<&str>,
+    opts: SearchOptions,
+    (effective_pattern, regex): &(String, Regex),
+) -> Result<SubstituteOutcome, ModalError> {
     let cursor_before = editor.cursor();
     let (cursor_row, _) = editor.cursor_row_byte_col();
-
-    let (effective_pattern, regex) = compile_substitute_regex(spec, last_search, opts)?;
     let rust_repl = translate_vim_replacement(&spec.replacement);
 
     let (start_row, end_row, edits, candidates, total_matches, affected_lines, last_affected_row) = {
         let buf = editor.active_buffer();
-        let (start_row, end_row) = resolve_line_range(buf, spec.range, cursor_row.0)?;
+        let (start_row, end_row) =
+            resolve_line_range(buf, spec.range.as_ref(), cursor_row.0, last_search, opts)?;
 
         let mut edits = Vec::new();
         let mut candidates = Vec::new();
@@ -1314,7 +1172,7 @@ pub fn execute_substitute(
     let _ = (start_row, end_row);
 
     if total_matches == 0 {
-        return Err(ModalError::PatternNotFound(effective_pattern));
+        return Err(ModalError::PatternNotFound(effective_pattern.clone()));
     }
 
     if spec.flags.count_only {

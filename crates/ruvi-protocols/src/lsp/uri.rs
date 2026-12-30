@@ -6,7 +6,6 @@
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
-use std::str::FromStr;
 
 use lsp_types::Uri;
 
@@ -35,7 +34,7 @@ pub fn path_to_uri(path: &Path) -> Option<Uri> {
         use std::os::unix::ffi::OsStrExt;
         encode_into(path.as_os_str().as_bytes(), &mut out);
     }
-    Uri::from_str(&out).ok()
+    Some(Uri::from(out))
 }
 
 fn encode_into(bytes: &[u8], out: &mut String) {
@@ -51,7 +50,12 @@ fn encode_into(bytes: &[u8], out: &mut String) {
 /// Converts a `file://` URI back to a path. Returns `None` for other schemes.
 #[must_use]
 pub fn uri_to_path(uri: &Uri) -> Option<PathBuf> {
-    let rest = uri.as_str().strip_prefix("file://")?;
+    // A URI is plain ASCII with no spaces or control characters; a server
+    // that sends anything else names no file.
+    if !uri.0.bytes().all(|byte| byte.is_ascii_graphic()) {
+        return None;
+    }
+    let rest = uri.0.strip_prefix("file://")?;
     // Skip an authority such as `localhost`.
     let path = &rest[rest.find('/')?..];
     let path = path.split(['?', '#']).next().unwrap_or(path);
@@ -98,25 +102,32 @@ mod tests {
             "/x/%41/[y]",
         ] {
             let uri = path_to_uri(Path::new(path)).unwrap();
-            assert!(uri.as_str().starts_with("file:///"), "{}", uri.as_str());
-            assert_eq!(
-                uri_to_path(&uri).unwrap(),
-                PathBuf::from(path),
-                "{}",
-                uri.as_str()
-            );
+            assert!(uri.0.starts_with("file:///"), "{}", uri.0);
+            assert_eq!(uri_to_path(&uri).unwrap(), PathBuf::from(path), "{}", uri.0);
         }
         let uri = path_to_uri(Path::new("/tmp/a b")).unwrap();
-        assert_eq!(uri.as_str(), "file:///tmp/a%20b");
+        assert_eq!(uri.0, "file:///tmp/a%20b");
     }
 
     #[test]
     fn rejects_relative_paths_and_other_schemes() {
         assert!(path_to_uri(Path::new("src/main.rs")).is_none());
-        assert!(uri_to_path(&Uri::from_str("https://example.com/x").unwrap()).is_none());
+        assert!(uri_to_path(&Uri::from("https://example.com/x")).is_none());
         assert_eq!(
-            uri_to_path(&Uri::from_str("file://localhost/etc/hosts").unwrap()),
+            uri_to_path(&Uri::from("file://localhost/etc/hosts")),
             Some(PathBuf::from("/etc/hosts"))
         );
+    }
+
+    #[test]
+    fn rejects_text_that_is_not_a_uri() {
+        for text in [
+            "file:///a b",
+            "file:///a\u{1b}[2J",
+            "file:///a\n",
+            "file:///ção",
+        ] {
+            assert!(uri_to_path(&Uri::from(text)).is_none(), "{text:?}");
+        }
     }
 }

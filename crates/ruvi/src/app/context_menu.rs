@@ -5,9 +5,10 @@ use std::cell::Cell;
 
 use ruvi_core::editor::TabId;
 use ruvi_core::overlays::{ContextMenu, MenuGroup, MenuInput, MenuItem, MenuOutcome};
-use ruvi_modal::KeySequence;
+use ruvi_modal::{CommandId, KeySequence};
 use ruvi_tui::ui::{context_menu_area, context_menu_item_at, draw_context_menu};
 
+use crate::app::mouse::breakpoint_row_at;
 use crate::external_plugins::{MenuRun, Offer};
 use crate::plugin::{HostRequest, LoadOn, Plugin, PluginContext, PluginSpec};
 use crate::*;
@@ -58,6 +59,8 @@ enum Target {
     #[default]
     Text,
     Tab(TabId),
+    /// The line of a breakpoint, whose items run [`EditorMenu::commands`].
+    Debug,
     /// The chat or map of a tab, whose items run [`EditorMenu::runs`].
     View(TabId),
 }
@@ -72,6 +75,8 @@ pub(crate) struct EditorMenu {
     typed: Option<String>,
     /// What each item of a chat's or map's menu does.
     runs: Vec<MenuRun>,
+    /// The command of each item of a line's menu.
+    commands: Vec<&'static str>,
     /// The chosen one, for the event loop to run.
     chosen: Option<(TabId, MenuRun)>,
     /// Keys so far of an item whose key is longer than one.
@@ -122,6 +127,21 @@ impl EditorMenu {
         self.open(Target::View(offer.tab), groups, at);
     }
 
+    /// Opens the menu of a line's signs and number.
+    fn open_debug(&mut self, offered: Vec<debugger::Offered>, at: (u16, u16)) {
+        if offered.is_empty() {
+            return;
+        }
+        self.commands = offered.iter().map(|offered| offered.command).collect();
+        let items = offered.into_iter();
+        let items = items.map(|offered| MenuItem::new(offered.label, offered.key));
+        self.open(
+            Target::Debug,
+            vec![MenuGroup::new(None, items.collect())],
+            at,
+        );
+    }
+
     fn input(&mut self, input: &MenuInput, cx: &mut PluginContext<'_>) {
         let Some(menu) = self.menu.as_mut() else {
             return;
@@ -138,6 +158,11 @@ impl EditorMenu {
                 match self.target {
                     Target::View(tab) => {
                         self.chosen = self.runs.get(index).map(|run| (tab, run.clone()));
+                    }
+                    Target::Debug => {
+                        if let Some(&id) = self.commands.get(index) {
+                            cx.request(HostRequest::Run(Action::Custom(CommandId::new(id))));
+                        }
                     }
                     Target::Text => self.typed = Some(keys),
                     Target::Tab(tab) if keys == "<CR>" => cx.request(HostRequest::GoToTab(tab)),
@@ -273,7 +298,7 @@ pub(crate) fn run(
     modal: &mut ModalEngine,
     config: &RuviConfig,
     grid: &mut CellGrid,
-    frontend: &mut CrosstermFrontend,
+    frontend: &mut TerminalFrontend,
     services: &mut RuntimeServices,
 ) -> Result<Option<i32>, UiError> {
     let code = services.lsp.is_some();
@@ -299,8 +324,10 @@ pub(crate) fn run(
             let ui = externals.plugin_ui_mut();
             ui.right_click_offer(editor, modal.registry(), at)
         });
+        let debug = debugger::panel_menu(at, editor, &mut services.plugins);
         if let Some(plugin) = services.plugins.get_mut::<EditorMenu>() {
             match offer {
+                _ if debug.is_some() => plugin.open_debug(debug.unwrap_or_default(), at),
                 Some(offer) => plugin.offer(offer, at),
                 None => open_at(plugin, at, editor, modal, screen, code),
             }
@@ -365,6 +392,13 @@ fn open_at(
     }
     let visual = modal.mode().is_visual();
     if !visual && modal.mode() != Mode::Normal {
+        return;
+    }
+    if let Some(line) = breakpoint_row_at(editor, wr.rect, col, row) {
+        modal.exit_visual_on_focus_change();
+        let start = editor.active_buffer().rope().line_to_char(line);
+        editor.set_cursor(CharIdx(start));
+        plugin.open_debug(debugger::line_menu(editor, modal.registry()), (row, col));
         return;
     }
     if !visual {

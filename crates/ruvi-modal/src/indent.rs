@@ -3,16 +3,19 @@
 //! `shiftwidth` in a line's indent, `<Tab>` works by `tabstop` after text.
 
 use ruvi_core::display_map::grapheme_display_width;
+use ruvi_core::file_lines::text_end;
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::*;
+
+mod syntax;
 
 /// The options that shape indentation in the active window's buffer.
 #[derive(Clone, Copy)]
 pub(crate) struct IndentOptions {
     expandtab: bool,
-    tabstop: usize,
-    shiftwidth: usize,
+    pub(super) tabstop: usize,
+    pub(super) shiftwidth: usize,
 }
 
 impl IndentOptions {
@@ -60,6 +63,26 @@ impl IndentOptions {
         };
         self.blanks(0, target)
     }
+
+    /// The indent moved to the next multiple of `shiftwidth`.
+    pub(crate) fn rounded(self, indent: &str, deeper: bool) -> String {
+        let cols = self.columns(indent);
+        let stop = if deeper {
+            cols / self.shiftwidth + 1
+        } else {
+            cols.saturating_sub(1) / self.shiftwidth
+        };
+        self.blanks(0, stop * self.shiftwidth)
+    }
+
+    /// What `<Tab>` types after the text `before`.
+    pub(crate) fn tab_after(self, before: &str) -> String {
+        if !self.expandtab {
+            return "\t".to_owned();
+        }
+        let col = self.columns(before);
+        " ".repeat(self.tabstop - col % self.tabstop)
+    }
 }
 
 fn is_blank(ch: char) -> bool {
@@ -67,7 +90,7 @@ fn is_blank(ch: char) -> bool {
 }
 
 /// The cursor line up to the cursor.
-fn text_before_cursor(editor: &EditorState) -> String {
+pub(crate) fn text_before_cursor(editor: &EditorState) -> String {
     let (row, col) = cursor_row_char_col(editor);
     editor
         .active_buffer()
@@ -92,7 +115,7 @@ impl ModalEngine {
         }
         let cursor = editor.cursor();
         let rope = editor.active_buffer().rope();
-        let clamped = cursor.0.min(rope.len_chars());
+        let clamped = cursor.0.min(text_end(rope).0);
         let start = clamped.saturating_sub(count);
         let inserted_chars = text.chars().count();
         let new_cursor = CharIdx(start + inserted_chars);
@@ -115,23 +138,6 @@ impl ModalEngine {
         editor.commit_active(tx)?;
         self.motion_state.curswant = None;
         Ok(())
-    }
-
-    /// The screen column Neovim remembers for the cursor. On a tab in Normal
-    /// mode that is the tab's last cell, not its first.
-    pub(crate) fn column_to_keep(&self, editor: &EditorState) -> usize {
-        let (row, col) = cursor_row_char_col(editor);
-        let line = LineGraphemes::for_line(editor.active_buffer(), row);
-        let tabstop = editor.active_window().options.tabstop;
-        let grapheme = line.char_col_to_grapheme(col);
-        let (start, end) = line.grapheme_display_bounds(grapheme, tabstop);
-        let want = self.motion_state.curswant.unwrap_or(start);
-        let on_tab = editor.active_buffer().rope().line(row).get_char(col) == Some('\t');
-        if on_tab && want == start {
-            end.saturating_sub(1)
-        } else {
-            want
-        }
     }
 
     /// `<Tab>` in Insert mode.

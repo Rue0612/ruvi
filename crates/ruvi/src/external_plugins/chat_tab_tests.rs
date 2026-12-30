@@ -18,6 +18,7 @@ fn block(id: u64, kind: wire::ChatBlockKind, text: &str) -> ChatBlock {
         id,
         kind,
         text: text.to_owned(),
+        task: None,
     }
 }
 
@@ -46,9 +47,10 @@ fn only_the_owner_changes_its_chat() {
                 tab,
                 blocks: blocks.clone(),
             },
+            &[],
         )
         .unwrap();
-    let other = chats.append(&mut editor, "other", ChatAppendParams { tab, blocks });
+    let other = chats.append(&mut editor, "other", ChatAppendParams { tab, blocks }, &[]);
     assert_eq!(other.unwrap_err().code, PERMISSION_DENIED);
     chats
         .write(
@@ -65,8 +67,9 @@ fn only_the_owner_changes_its_chat() {
         .update(
             &mut editor,
             "harness",
-            &ChatUpdateParams {
+            ChatUpdateParams {
                 tab,
+                task: None,
                 block: 1,
                 text: "Done".into(),
             },
@@ -85,7 +88,12 @@ fn a_bad_block_adds_none_of_the_batch() {
     ];
     assert!(
         chats
-            .append(&mut editor, "harness", ChatAppendParams { tab, blocks })
+            .append(
+                &mut editor,
+                "harness",
+                ChatAppendParams { tab, blocks },
+                &[]
+            )
             .is_err()
     );
     assert_eq!(chats.tabs[0].log.blocks(), []);
@@ -99,7 +107,12 @@ fn steps_move_only_in_a_chat_tab() {
         .map(|id| block(id, wire::ChatBlockKind::Agent, "line"))
         .collect();
     chats
-        .append(&mut editor, "harness", ChatAppendParams { tab, blocks })
+        .append(
+            &mut editor,
+            "harness",
+            ChatAppendParams { tab, blocks },
+            &[],
+        )
         .unwrap();
     assert!(chats.step(&mut editor, ChatStep::First));
     assert!(chats.step(&mut editor, ChatStep::Down));
@@ -120,7 +133,12 @@ fn yy_copies_the_selected_message_line_wise() {
         block(2, wire::ChatBlockKind::Agent, "last"),
     ];
     ui.chats
-        .append(&mut editor, "harness", ChatAppendParams { tab, blocks })
+        .append(
+            &mut editor,
+            "harness",
+            ChatAppendParams { tab, blocks },
+            &[],
+        )
         .unwrap();
     assert!(ui.chats.step(&mut editor, ChatStep::First));
     let told = ui.chat_command(super::super::chat_actions::COPY_MESSAGE, &mut editor);
@@ -142,7 +160,12 @@ fn a_search_in_the_chat_buffer_selects_the_block_it_found() {
         block(3, wire::ChatBlockKind::Agent, "Done"),
     ];
     chats
-        .append(&mut editor, "harness", ChatAppendParams { tab, blocks })
+        .append(
+            &mut editor,
+            "harness",
+            ChatAppendParams { tab, blocks },
+            &[],
+        )
         .unwrap();
     assert_eq!(editor.cursor().0, 33, "following: on the last block");
     editor.set_cursor(ruvi_core::coords::CharIdx(21));
@@ -165,7 +188,12 @@ fn a_search_keeps_its_place_while_the_agent_writes() {
         block(2, wire::ChatBlockKind::Agent, "Reading"),
     ];
     chats
-        .append(&mut editor, "harness", ChatAppendParams { tab, blocks })
+        .append(
+            &mut editor,
+            "harness",
+            ChatAppendParams { tab, blocks },
+            &[],
+        )
         .unwrap();
     // A search lands on "words", in the first block.
     editor.set_cursor(CharIdx(6));
@@ -238,6 +266,7 @@ fn streaming_write_and_render_reuse_cached_layout() {
                 tab,
                 blocks: initial,
             },
+            &[],
         )
         .unwrap();
 
@@ -327,6 +356,7 @@ fn streaming_1000_chunks_into_1000_blocks_is_sublinear_and_fast() {
             &mut editor,
             "harness",
             ChatAppendParams { tab, blocks: seed },
+            &[],
         )
         .unwrap();
     chats.render(&editor, &mut grid, &theme, false);

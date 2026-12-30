@@ -11,7 +11,7 @@ use std::process::Command;
 use ruvi_core::editor::{BufferId, EditorState};
 use ruvi_modal::{KeySequence, ModalEngine, ScopeContext};
 
-use super::harness::{EditorOutcomeSnapshot, TempOracleDir};
+use super::harness::{EditorOutcomeSnapshot, TempOracleDir, run_ruvi_prepared};
 
 /// (name, text, keys, expected text, row, byte col, mode)
 const CASES: &[(&str, &str, &str, &str, usize, usize, &str)] = &[
@@ -786,24 +786,11 @@ const SURROUND_CASES: &[(&str, &str, &str, &str, usize, usize, &str)] = &[
 ];
 
 fn run_ruvi_ai(text: &str, keys: &str) -> EditorOutcomeSnapshot {
-    let mut engine = ModalEngine::new();
-    engine.set_ai_textobjects(Some(500));
-    engine.set_surround(Some(20));
-    let mut editor = EditorState::new();
-    editor.open_text(text, None);
-    let ctx = ScopeContext::new(BufferId(1));
-    for &kp in KeySequence::parse(keys).expect("valid keys").as_slice() {
-        for action in engine.handle_key(kp, &ctx) {
-            let _ = engine.execute_action(action, &mut editor);
-        }
-    }
-    let (row, byte_col) = editor.cursor_row_byte_col();
-    EditorOutcomeSnapshot {
-        text: editor.active_buffer().rope().to_string(),
-        row: row.0,
-        byte_col,
-        mode: engine.mode().label(),
-    }
+    let (snap, _, _) = run_ruvi_prepared(text, keys, |engine, _| {
+        engine.set_ai_textobjects(Some(500));
+        engine.set_surround(Some(20));
+    });
+    snap
 }
 
 const NVIM_SCRIPT: &str = r"

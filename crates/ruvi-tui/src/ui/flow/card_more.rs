@@ -25,7 +25,7 @@ struct Hidden {
 
 /// A card as `(column, row, width, height)` of `canvas`, negative off its
 /// left and top.
-fn on_canvas(b: &MapBox, canvas: Canvas) -> (isize, isize, isize, isize) {
+pub(super) fn on_canvas(b: &MapBox, canvas: Canvas) -> (isize, isize, isize, isize) {
     let (left, top) = canvas.origin();
     (
         b.x.cast_signed() + left,

@@ -1,37 +1,31 @@
-//! The thread that reads the index and compares buffers with it, so that
-//! typing never waits for `git` or for a diff. It sleeps until a buffer
-//! changes.
+//! The thread that reads the index, compares buffers with it and stages
+//! changes, so that typing never waits for `git` or for a diff. It sleeps
+//! until a buffer changes.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::mpsc::Receiver;
+use std::sync::mpsc::Sender;
 
-use ropey::Rope;
-
-use super::base::{self, Base};
-use super::{GitMarks, compare, untracked};
+use super::{GitMarks, GitPick};
 use crate::editor::{BufferId, EditorState};
 use crate::tx::BufferVersion;
+
+mod thread;
+
+use thread::{Done, Job, start};
 
 /// Wakes the event loop when marks are ready.
 type Wake = Arc<dyn Fn() + Send + Sync>;
 
-enum Job {
-    Compare {
-        buffer: BufferId,
-        path: PathBuf,
-        text: Rope,
-        /// Read the index again, not only compare.
-        reload: bool,
-    },
-    Forget(BufferId),
-}
-
-struct Done {
-    buffer: BufferId,
-    path: PathBuf,
-    marks: GitMarks,
+/// Which earlier text of a file a diff compares with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DiffBase {
+    /// The staged text.
+    Index,
+    /// The text of the last commit.
+    Head,
 }
 
 struct Thread {
@@ -48,7 +42,18 @@ pub struct GitSignsWorker {
     sent: HashMap<BufferId, (BufferVersion, PathBuf)>,
     /// Buffers whose indexed text may have changed.
     stale: HashSet<BufferId>,
+    /// What the last command did, until it is shown.
+    message: Option<String>,
+    /// Whether the user turned the blame of the line over from its setting.
+    line_blame_toggled: bool,
+    /// Whether the marks were last asked to carry the blame.
+    line_blame: bool,
 }
+
+/// Told when a buffer is not a file `git` could have.
+const NO_FILE: &str = "No Git signs in this buffer";
+/// Told for a file whose bytes the buffer doesn't hold.
+const NOT_UTF8: &str = "This file is not UTF-8: stage it with git add";
 
 impl GitSignsWorker {
     /// A worker that calls `wake` when there are new marks to apply.
@@ -59,7 +64,80 @@ impl GitSignsWorker {
             thread: None,
             sent: HashMap::new(),
             stale: HashSet::new(),
+            message: None,
+            line_blame_toggled: false,
+            line_blame: false,
         }
+    }
+
+    /// What a finished command has to tell.
+    pub fn take_message(&mut self) -> Option<String> {
+        self.message.take()
+    }
+
+    /// Stages what `pick` chooses of the active buffer, as it is on screen,
+    /// saved or not. Returns why it can't; the thread tells the rest.
+    pub fn stage(&self, editor: &EditorState, pick: GitPick) -> Option<String> {
+        let buffer = editor.active_buffer_id();
+        let buf = editor.active_buffer();
+        let job = |path| Job::Stage {
+            buffer,
+            path,
+            text: buf.rope().clone(),
+            ending: buf.line_ending(),
+            pick,
+        };
+        if buf.encoding_lossy() {
+            return Some(NOT_UTF8.to_owned());
+        }
+        self.command(buffer, job)
+    }
+
+    /// Takes back the last [`Self::stage`] of the active buffer. Returns why
+    /// it can't; the thread tells the rest.
+    pub fn undo_stage(&self, editor: &EditorState) -> Option<String> {
+        let buffer = editor.active_buffer_id();
+        let text = editor.active_buffer().rope().clone();
+        self.command(buffer, |path| Job::UndoStage { buffer, path, text })
+    }
+
+    /// Shows who last changed the line under the cursor in a float. Returns
+    /// why it can't.
+    pub fn blame_line(&self, editor: &EditorState) -> Option<String> {
+        let buffer = editor.active_buffer_id();
+        let row = editor.cursor_row_byte_col().0.0;
+        let text = editor.active_buffer().rope().clone();
+        self.command(buffer, |path| Job::Blame {
+            buffer,
+            path,
+            text,
+            row,
+        })
+    }
+
+    /// Opens the diff of the active buffer against `base`. Returns why it
+    /// can't.
+    pub fn diff(&self, editor: &EditorState, base: DiffBase) -> Option<String> {
+        let buffer = editor.active_buffer_id();
+        self.command(buffer, |path| Job::Diff { buffer, path, base })
+    }
+
+    /// Turns the blame at the end of the cursor's line on or off. Returns the
+    /// message to show.
+    pub fn toggle_line_blame(&mut self) -> String {
+        self.line_blame_toggled = !self.line_blame_toggled;
+        let state = if self.line_blame { "off" } else { "on" };
+        format!("Line blame {state}")
+    }
+
+    /// Sends the job of a command on `buffer`.
+    fn command(&self, buffer: BufferId, job: impl FnOnce(PathBuf) -> Job) -> Option<String> {
+        let known = self.thread.as_ref().zip(self.sent.get(&buffer));
+        let sent = known.is_some_and(|(thread, (_, path))| {
+            let job = job(path.clone());
+            thread.jobs.send(job).is_ok()
+        });
+        (!sent).then(|| NO_FILE.to_owned())
     }
 
     /// The index may have changed (a commit, a `git add`): read it again.
@@ -73,16 +151,24 @@ impl GitSignsWorker {
     }
 
     /// Applies the marks that are ready and sends the buffers that changed.
-    /// With `enabled` off, removes every mark. Returns `true` when the
-    /// screen needs a redraw.
-    pub fn sync(&mut self, editor: &mut EditorState, enabled: bool) -> bool {
+    /// With `enabled` off, removes every mark. `line_blame` is the setting of
+    /// the blame at the end of the line. Returns `true` when the screen needs
+    /// a redraw.
+    pub fn sync(&mut self, editor: &mut EditorState, enabled: bool, line_blame: bool) -> bool {
         if !enabled {
             self.thread = None;
             self.sent.clear();
             self.stale.clear();
-            return editor.clear_git_marks();
+            let closed = editor.close_git_diff();
+            return editor.clear_git_marks() | closed;
         }
-        let mut redraw = self.apply(editor);
+        let line_blame = line_blame != self.line_blame_toggled;
+        if line_blame != self.line_blame {
+            self.line_blame = line_blame;
+            self.stale.extend(self.sent.keys().copied());
+        }
+        let mut redraw = editor.tidy_git_diff();
+        redraw |= self.apply(editor);
         redraw |= self.send(editor);
         redraw
     }
@@ -93,9 +179,34 @@ impl GitSignsWorker {
         };
         let mut redraw = false;
         while let Ok(done) = thread.done.try_recv() {
-            let current = self.sent.get(&done.buffer);
-            if current.is_some_and(|(_, path)| *path == done.path) {
-                redraw |= editor.set_git_marks(done.buffer, done.marks);
+            match done {
+                Done::Marks {
+                    buffer,
+                    path,
+                    marks,
+                } => {
+                    let current = self.sent.get(&buffer);
+                    if current.is_some_and(|(_, sent)| *sent == path) {
+                        redraw |= editor.set_git_marks(buffer, marks);
+                    }
+                }
+                Done::Message(message) => {
+                    self.message = Some(message);
+                    redraw = true;
+                }
+                // Too late once the user has moved on.
+                Done::Blame { buffer, row, told }
+                    if buffer == editor.active_buffer_id()
+                        && row == editor.cursor_row_byte_col().0.0 =>
+                {
+                    editor.open_blame_float(told.as_ref());
+                    redraw = true;
+                }
+                Done::View { buffer, base, text } if buffer == editor.active_buffer_id() => {
+                    editor.open_git_diff(base, &text);
+                    redraw = true;
+                }
+                Done::Blame { .. } | Done::View { .. } => {}
             }
         }
         redraw
@@ -127,6 +238,7 @@ impl GitSignsWorker {
                 path: path.clone(),
                 text: buf.rope().clone(),
                 reload,
+                blame: self.line_blame,
             };
             self.sent.insert(id, (buf.version(), path.clone()));
             let thread = self.thread.get_or_insert_with(|| start(self.wake.clone()));
@@ -146,72 +258,5 @@ impl GitSignsWorker {
             redraw |= editor.set_git_marks(id, GitMarks::default());
         }
         redraw
-    }
-}
-
-fn start(wake: Wake) -> Thread {
-    let (jobs, job_rx) = mpsc::channel();
-    let (done_tx, done) = mpsc::channel();
-    // Without a thread the jobs go nowhere and no signs show.
-    let spawned = std::thread::Builder::new()
-        .name("git-signs".to_owned())
-        .spawn(move || work(&job_rx, &done_tx, &wake));
-    if let Err(error) = spawned {
-        tracing::warn!("git signs are off: {error}");
-    }
-    Thread { jobs, done }
-}
-
-/// What the thread knows about a buffer.
-struct Known {
-    path: PathBuf,
-    base: Base,
-    marks: GitMarks,
-}
-
-fn work(jobs: &Receiver<Job>, done: &Sender<Done>, wake: &Wake) {
-    let mut known: HashMap<BufferId, Known> = HashMap::new();
-    while let Ok(first) = jobs.recv() {
-        // Only the newest text of each buffer matters.
-        let mut waiting: BTreeMap<BufferId, (PathBuf, Rope, bool)> = BTreeMap::new();
-        for job in std::iter::once(first).chain(jobs.try_iter()) {
-            match job {
-                Job::Compare {
-                    buffer,
-                    path,
-                    text,
-                    reload,
-                } => {
-                    let reload = reload || waiting.get(&buffer).is_some_and(|w| w.2);
-                    waiting.insert(buffer, (path, text, reload));
-                }
-                Job::Forget(buffer) => {
-                    known.remove(&buffer);
-                    waiting.remove(&buffer);
-                }
-            }
-        }
-        for (buffer, (path, text, reload)) in waiting {
-            let fresh = reload || known.get(&buffer).is_none_or(|k| k.path != path);
-            let (base, last) = match known.remove(&buffer) {
-                Some(k) if !fresh => (k.base, Some(k.marks)),
-                Some(k) => (base::read(&path), Some(k.marks)),
-                None => (base::read(&path), None),
-            };
-            let marks = match &base {
-                Base::Indexed(indexed) => compare(indexed, &text.to_string()),
-                Base::Untracked => untracked(&text.to_string()),
-                Base::Nothing => GitMarks::default(),
-            };
-            if last.as_ref() != Some(&marks) {
-                let _ = done.send(Done {
-                    buffer,
-                    path: path.clone(),
-                    marks: marks.clone(),
-                });
-                wake();
-            }
-            known.insert(buffer, Known { path, base, marks });
-        }
     }
 }

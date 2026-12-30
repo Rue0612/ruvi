@@ -15,11 +15,10 @@
 //! - **One at a time:** a [`Manager`] holds an exclusive file lock, so two
 //!   Ruvi instances never change packages at once.
 
-use crate::persistence::create_private_dir;
 use std::fmt;
-use std::fs::File;
 use std::path::PathBuf;
 
+use super::guard::PackageGuard;
 use super::lock::{LockedPlugin, Lockfile};
 use super::plugins::{self, PluginSpec};
 use super::servers::{
@@ -208,23 +207,12 @@ pub struct Manager<'a> {
     servers: &'a ServerCatalog,
     platform: String,
     plugin_specs: Vec<PluginSpec>,
-    guard: File,
+    _guard: PackageGuard,
 }
 
 impl fmt::Debug for Manager<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Manager").field("dirs", self.dirs).finish()
-    }
-}
-
-impl Drop for Manager<'_> {
-    /// Unlocks explicitly instead of relying on closing the file. `flock`
-    /// locks belong to the open file description, so a child process forked
-    /// by another thread (for example a `git` spawned by a parallel install)
-    /// can hold a copy of the descriptor for a moment and keep the lock alive
-    /// after this manager is gone, making the next `open` fail with `Busy`.
-    fn drop(&mut self) {
-        let _ = self.guard.unlock();
     }
 }
 
@@ -255,32 +243,14 @@ impl<'a> Manager<'a> {
         wait: bool,
         platform: String,
     ) -> Result<Self, PackageError> {
-        let lock_err =
-            |e: std::io::Error| PackageError::Lock(format!("{}: {e}", dirs.guard.display()));
-        if let Some(parent) = dirs.guard.parent() {
-            create_private_dir(parent).map_err(lock_err)?;
-        }
-        let guard = File::options()
-            .create(true)
-            .truncate(false)
-            .write(true)
-            .open(&dirs.guard)
-            .map_err(lock_err)?;
-        if wait {
-            guard.lock().map_err(lock_err)?;
-        } else {
-            guard.try_lock().map_err(|e| match e {
-                std::fs::TryLockError::WouldBlock => PackageError::Busy,
-                std::fs::TryLockError::Error(e) => lock_err(e),
-            })?;
-        }
+        let guard = PackageGuard::take(&dirs.guard, wait)?;
         Ok(Self {
             dirs,
             grammars,
             servers,
             platform,
             plugin_specs: Vec::new(),
-            guard,
+            _guard: guard,
         })
     }
 
@@ -613,7 +583,7 @@ impl<'a> Manager<'a> {
         let root = &self.dirs.grammars;
         for dir in [root.join(name), store::prev_path(root, name)] {
             if let Err(err) = drop_source(&dir) {
-                tracing::warn!("cannot remove the source of grammar `{name}`: {err}");
+                log::warn!("cannot remove the source of grammar `{name}`: {err}");
             }
         }
     }

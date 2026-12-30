@@ -8,7 +8,7 @@ fn paths(home: &Path) -> XdgPaths {
 
 fn runtime(home: &Path) -> OsString {
     let dir = home.join("run");
-    std::fs::create_dir_all(&dir).unwrap();
+    ruvi_core::persistence::create_private_dir(&dir).unwrap();
     dir.into_os_string()
 }
 
@@ -50,6 +50,19 @@ fn one_holds_the_lock_and_nobody_can_read_it() {
     assert!(place.lock().unwrap().is_some());
     let mode = place.lock.metadata().unwrap().permissions().mode();
     assert_eq!(mode & 0o777, LOCK_MODE);
+}
+
+/// Why: a program that another thread is starting holds a copy of the file for
+/// an instant, and a service that starts then would find the lock taken.
+#[test]
+fn the_lock_is_free_at_once_while_a_copy_is_held() {
+    let tmp = tempfile::tempdir().unwrap();
+    let place = Place::find(&paths(tmp.path()), Some(runtime(tmp.path()))).unwrap();
+    let held = place.lock().unwrap().unwrap();
+    let copy = held.0.try_clone().unwrap();
+    drop(held);
+    assert!(place.lock().unwrap().is_some());
+    drop(copy);
 }
 
 #[test]

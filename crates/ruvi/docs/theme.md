@@ -37,7 +37,7 @@ rust = "#fab387"
 - `float_border_fg` — Float border
 - `float_title_fg` — Float title
 - `float_fg` — Float text
-- `float_bg` — Float background
+- `float_bg` — Float background. Dialogs and menus mix a little of `fg` into it
 - `whitespace_fg` — Visible whitespace (`listchars`)
 - `tilde_fg` — `~` after the end of the file
 - `foldcolumn_fg` — Fold markers
@@ -50,19 +50,24 @@ rust = "#fab387"
 - `progress_icon_fg` — Spinner and `✔` in the progress window
 - `progress_running_fg` — Running job in the progress window
 - `progress_done_fg` — Finished job in the progress window
-- `dialog_key_fg` — Shortcut letters and `❯` in a dialog
-- `more_msg_fg` — Prompts under a long message or question
+- `dialog_key_fg` — Shortcut letters and keys in a dialog or menu
+- `more_msg_fg` — Which lines of a long question or window are shown
 - `dialog_selected_bg` — Selected answer in a dialog
 - `mark_sign_fg` — Marks in the sign column
 - `git_add_fg`, `git_change_fg`, `git_delete_fg` — Git signs (`:help git-signs`)
+- `debug_breakpoint_fg`, `debug_condition_fg`, `debug_log_fg` — Breakpoints: plain, with a condition, that print (`:help debug`)
+- `debug_stopped_fg`, `debug_stopped_bg`, `debug_value_fg`, `debug_changed_fg` — The line where a debugged program stopped, the values of its variables, and those that changed since the last stop
 - `diagnostic_error_fg` — Error sign, underline and message, and codes of invisible characters (`:help invisible`)
 - `diagnostic_warn_fg` — Warning sign, underline and message
 - `diagnostic_info_fg` — Info sign and message
 - `diagnostic_hint_fg` — Hint sign and message
-- `diagnostic_error_bg` — Background of error messages and of codes of invisible characters
-- `diagnostic_warn_bg` — Warning message background
-- `diagnostic_info_bg` — Info message background
-- `diagnostic_hint_bg` — Hint message background
+- `diagnostic_blocks` — `true` draws the messages of diagnostics on filled blocks, `false` as plain text. `diagnostic_style` in `config.toml` wins over it. The built-in themes use plain text
+- `diagnostic_error_block_bg`, `diagnostic_warn_block_bg`, `diagnostic_info_block_bg`, `diagnostic_hint_block_bg` — Fill of a message drawn as a block. Left out, each is the `diagnostic_*_fg` of its kind. Ruvi picks the text: whichever of `fg`, `bg` and `statusline_mode_fg` reads best, moved toward black or white if none reaches a contrast of 4.5:1
+- `diagnostic_error_bg` — Background of codes of invisible characters
+- `diagnostic_warn_bg` — Not used; kept so that older themes still load
+- `diagnostic_info_bg` — Not used; kept so that older themes still load
+- `diagnostic_hint_bg` — Not used; kept so that older themes still load
+- `inlay_hint_fg`, `inlay_hint_bg` — Types and parameter names inside lines (`:help lsp`)
 - `tabline_fill_bg` — Tabline between and after the tabs
 - `tabline_count_fg` — Window count in a tab
 - `tabline_hidden_fg` — Counts of the tabs that don't fit (`‹3`, `5›`)
@@ -80,6 +85,7 @@ rust = "#fab387"
 - `statusline_devinfo_bg` — Git, diagnostics and file info background
 - `undercurl_warn`, `undercurl_error`, `undercurl_info`, `undercurl_hint` — File tree badges, which nothing shows yet. Underlines in the text use `diagnostic_error_fg` and `diagnostic_warn_fg`
 - `visual_bg` — Selection background
+- `word_bg` — Uses of what the cursor rests on (`:help lsp`). Left out of a theme that sets `visual_bg`, it takes that color
 - `divider_fg` — Line between windows
 - `tabline_fg` — Other tabs, text
 - `tabline_bg` — Other tabs, background

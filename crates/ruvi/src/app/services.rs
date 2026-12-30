@@ -1,9 +1,8 @@
 //! Services that start after the first frame (LSP, external plugins,
 //! package sync, ...) and the ticks the event loop gives them.
 
-use crate::app::buffers::git_signs_worker;
+use crate::app::buffers::{git_signs_worker, redraw_wake};
 use crate::*;
-
 pub(crate) fn grammar_registry(paths: &XdgPaths, config: &RuviConfig) -> Arc<GrammarRegistry> {
     Arc::new(
         GrammarRegistry::new(Some(paths.grammars_dir()))
@@ -25,7 +24,14 @@ pub(crate) fn lsp_tick(
     if let Some(lsp) = services.lsp.as_mut() {
         let typing = modal.mode() == Mode::Insert;
         redraw |= lsp.sync(editor, typing);
+        redraw |= lsp.accept_tick(editor, modal, now);
+        redraw |= lsp.update_snippets(editor, modal);
         redraw |= lsp.completion_tick(editor, &config.completion, typing);
+        redraw |= lsp.signature_tick(editor, modal, config.completion.signature);
+        let delay = config
+            .highlight_word
+            .then(|| Duration::from_millis(config.updatetime));
+        redraw |= lsp.word_tick(editor, modal.mode(), delay, now);
         for event in lsp.drain_progress() {
             if config.lsp_progress.enabled {
                 services.progress.apply(event, now);
@@ -36,6 +42,8 @@ pub(crate) fn lsp_tick(
             redraw = true;
         }
     }
+    redraw |= app::search_lists::show_symbols(editor, modal, services);
+    redraw |= app::search_lists::find_symbols(editor, modal, services);
     if app::questions::may_open(editor, modal, services)
         && let Some(dialog) = services
             .lsp
@@ -47,37 +55,8 @@ pub(crate) fn lsp_tick(
         redraw = true;
     }
     redraw |= services.progress.update(editor, now);
-    redraw |= services.git_signs.sync(editor, config.git_signs.enabled);
+    redraw |= super::git_changes::sync(config, editor, modal, services);
     redraw
-}
-
-/// Event mapping table used by [`packages::spawn_sync`].
-pub(crate) type AppSyncEvents = packages::SyncEvents<
-    AppEvent,
-    fn(Vec<String>) -> AppEvent,
-    fn(String) -> AppEvent,
-    fn(ruvi_protocols::lsp::progress::ProgressEvent) -> AppEvent,
->;
-
-/// The event mappings [`packages::spawn_sync`] uses for the main event loop.
-pub(crate) fn sync_events() -> AppSyncEvents {
-    packages::SyncEvents {
-        grammars: AppEvent::GrammarsChanged,
-        servers: AppEvent::ServersChanged,
-        plugins: AppEvent::PluginsInstalled,
-        message: AppEvent::StatusMessage,
-        progress: AppEvent::Progress,
-    }
-}
-
-/// What the editor does after packages of `kind` changed on disk.
-pub(crate) fn packages_changed_event(kind: ruvi_core::packages::manager::Kind) -> AppEvent {
-    use ruvi_core::packages::manager::Kind;
-    match kind {
-        Kind::Grammar => AppEvent::GrammarsChanged,
-        Kind::Server => AppEvent::ServersChanged,
-        Kind::Plugin => AppEvent::Redraw,
-    }
 }
 
 /// What a background job reported: packages changed on disk, or a message.
@@ -151,7 +130,11 @@ pub(crate) fn externals_tick(
     let mut redraw = services
         .plugins
         .get_mut::<crate::features::picker::Picker>()
-        .is_some_and(crate::features::picker::Picker::poll);
+        .is_some_and(|picker| picker.tick(editor, Instant::now()));
+    redraw |= services
+        .plugins
+        .get_mut::<FileTree>()
+        .is_some_and(|tree| tree.tick(editor, Instant::now()));
     // Files changed in the background, by a rename or a plugin.
     redraw |= editor.show_hidden_changes();
     // The next letter of the preview tab's word, when it is due.
@@ -231,7 +214,7 @@ pub(crate) fn init_post_frame1_services(
     let persistence = xdg_paths
         .as_ref()
         .map(|p| PersistencePaths::from_data_dir(&p.data_dir));
-    let history = app::history::History::start(
+    let mut history = app::history::History::start(
         &config.history,
         xdg_paths.as_ref().map(XdgPaths::config_file).as_deref(),
         persistence.clone(),
@@ -261,21 +244,21 @@ pub(crate) fn init_post_frame1_services(
         .clone()
         .or_else(|| parsed_cli.files.first().map(|f| f.path.clone()))
         .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")));
+    // Whole, so that it stays the same folder after `:cd`.
+    let tree_start = std::path::absolute(&tree_start).unwrap_or(tree_start);
     let project_root = if parsed_cli.pending_tree_dir.is_some() {
         tree_start.clone()
     } else {
         detect_project_root(&tree_start)
     };
 
+    history.restore_breakpoints(&project_root, editor);
     let project_git_dir = find_git_dir(&project_root);
     {
         let cwd = std::env::current_dir().ok();
         let mut statusline = editor.statusline_settings().clone();
         statusline.git_head = project_git_dir.as_deref().and_then(read_git_head);
-        statusline.git_root = project_git_dir.as_ref().map(|_| match cwd.as_deref() {
-            Some(cwd) if project_root.is_relative() => cwd.join(&project_root),
-            _ => project_root.clone(),
-        });
+        statusline.git_root = project_git_dir.as_ref().map(|_| project_root.clone());
         statusline.cwd = cwd;
         editor.set_statusline_settings(statusline);
     }
@@ -314,7 +297,7 @@ pub(crate) fn init_post_frame1_services(
         external_warnings.extend(loaded.bind(modal));
     }
     for warning in &keymap_warnings {
-        tracing::warn!("{warning}");
+        log::warn!("{warning}");
     }
     if let Some(first) = keymap_warnings.first() {
         modal.set_status_message(Some(format!(
@@ -327,7 +310,7 @@ pub(crate) fn init_post_frame1_services(
         )));
     }
     if let Some(first) = external_warnings.first() {
-        tracing::warn!("{}", external_warnings.join("; "));
+        log::warn!("{}", external_warnings.join("; "));
         modal.set_status_message(Some(first.clone()));
     }
     if externals.is_some() {
@@ -335,27 +318,19 @@ pub(crate) fn init_post_frame1_services(
             &config.plugin_host,
         )));
     }
-    if config.file_tree {
-        plugins.register(file_tree::plugin_spec(
-            project_root.clone(),
-            tree_float_id,
-            config.have_nerd_font,
-        ));
-    }
+    app::tree::register(&mut plugins, config, &project_root, tree_float_id, &wake_tx);
     if !config.external_terminal.is_empty() {
         plugins.register(features::external_term::plugin_spec(
             config.external_terminal.clone(),
         ));
     }
     {
-        let picker_wake = wake_tx.clone();
         plugins.register(features::picker::plugin_spec(
             project_root.clone(),
             config.have_nerd_font,
+            config.picker_layout,
             features::picker::Hooks {
-                wake: Arc::new(move || {
-                    let _ = picker_wake.try_send(AppEvent::Redraw);
-                }),
+                wake: redraw_wake(wake_tx.clone()),
             },
         ));
     }
@@ -364,12 +339,13 @@ pub(crate) fn init_post_frame1_services(
         plugins.register(features::packages::plugin_spec(
             paths,
             packages::wanted(config),
+            config.packages.details,
             features::packages::Hooks {
                 wake: Arc::new(move || {
                     let _ = wake_tx.try_send(AppEvent::Redraw);
                 }),
                 on_changed: Arc::new(move |kind| {
-                    let _ = change_tx.try_send(packages_changed_event(kind));
+                    let _ = change_tx.try_send(app::package_events::packages_changed_event(kind));
                 }),
                 on_progress: Arc::new(move |event| {
                     let _ = progress_tx.send(AppEvent::Progress(event));
@@ -377,16 +353,17 @@ pub(crate) fn init_post_frame1_services(
             },
         ));
     }
+    debugger::register(&mut plugins, xdg_paths.clone(), wake_tx.clone());
+    plugins.register(crate::lsp::rename_box::plugin_spec());
+    // The menu opens over the debugger's panel, so it comes after.
     plugins.register(app::context_menu::plugin_spec());
     if config.which_key {
         plugins.register(which_key::plugin_spec(config.have_nerd_font));
     }
-    if let Some(ref dir) = parsed_cli.pending_tree_dir
-        && config.file_tree
-    {
+    if parsed_cli.pending_tree_dir.is_some() && config.file_tree {
         plugins.load(file_tree::PLUGIN_NAME);
         if let Some(tree) = plugins.get_mut::<FileTree>() {
-            tree.open(Some(dir.clone()));
+            tree.open(Some(tree_start.clone()));
         }
     }
 
@@ -417,6 +394,7 @@ pub(crate) fn init_post_frame1_services(
         recovery: app::recovery::Recovery::new(recovery_dir, event_tx.clone()),
         tree_float: config.file_tree.then_some(tree_float_id),
         dialog: app::dialog::DialogState::new(config.approve_key()),
+        copier: app::copy::Copier::default(),
         questions: app::questions::Questions::new(config.question_delay(), Instant::now()),
         xdg_paths,
         persistence,

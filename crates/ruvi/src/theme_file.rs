@@ -85,6 +85,16 @@ pub struct ThemeFile {
     pub diagnostic_info_fg: Option<String>,
     /// Hint sign and virtual text color (`DiagnosticHint`).
     pub diagnostic_hint_fg: Option<String>,
+    /// Draw the messages of diagnostics as blocks.
+    pub diagnostic_blocks: Option<bool>,
+    /// Fill of an error's message drawn as a block.
+    pub diagnostic_error_block_bg: Option<String>,
+    /// Fill of a warning's message drawn as a block.
+    pub diagnostic_warn_block_bg: Option<String>,
+    /// Fill of an info's message drawn as a block.
+    pub diagnostic_info_block_bg: Option<String>,
+    /// Fill of a hint's message drawn as a block.
+    pub diagnostic_hint_block_bg: Option<String>,
     /// Error virtual text background (`DiagnosticVirtualTextError`).
     pub diagnostic_error_bg: Option<String>,
     /// Warning virtual text background.
@@ -93,6 +103,8 @@ pub struct ThemeFile {
     pub diagnostic_info_bg: Option<String>,
     /// Hint virtual text background.
     pub diagnostic_hint_bg: Option<String>,
+    pub inlay_hint_fg: Option<String>,
+    pub inlay_hint_bg: Option<String>,
     /// Tabline background after the last tab.
     pub tabline_fill_bg: Option<String>,
     /// Tabline window-count color.
@@ -132,6 +144,8 @@ pub struct ThemeFile {
     pub undercurl_hint: Option<String>,
     /// Active Visual selection highlight background color.
     pub visual_bg: Option<String>,
+    /// Background of the other uses of what is under the cursor (`LspReferenceText`).
+    pub word_bg: Option<String>,
     /// Split pane divider (`│` / `─`) foreground color.
     pub divider_fg: Option<String>,
     /// Inactive tabline text foreground color.
@@ -156,12 +170,26 @@ pub struct ThemeFile {
     pub diff_text_bg: Option<String>,
     /// Background of the empty rows that keep the two sides of a diff aligned.
     pub diff_filler_bg: Option<String>,
-    /// Added and untracked lines in the sign column.
+    /// Added lines in the sign column, and new files in the file tree.
     pub git_add_fg: Option<String>,
     /// Changed lines in the sign column.
     pub git_change_fg: Option<String>,
     /// Deleted lines in the sign column.
     pub git_delete_fg: Option<String>,
+    /// A breakpoint that stops every time.
+    pub debug_breakpoint_fg: Option<String>,
+    /// A breakpoint with a condition.
+    pub debug_condition_fg: Option<String>,
+    /// A breakpoint that prints a message.
+    pub debug_log_fg: Option<String>,
+    /// The line where the debugged program stopped.
+    pub debug_stopped_fg: Option<String>,
+    /// Background of that line.
+    pub debug_stopped_bg: Option<String>,
+    /// Value of a variable in the debugger's panel.
+    pub debug_value_fg: Option<String>,
+    /// Value of a variable that changed since the last stop.
+    pub debug_changed_fg: Option<String>,
     /// Search match foreground color (`Search`).
     pub search_fg: Option<String>,
     /// Search match background color (`Search`).
@@ -244,11 +272,21 @@ pub struct ThemeFile {
 }
 
 impl ThemeFile {
-    /// The plugin colors (`plugin_*_fg`, `[plugin.<name>]`, decision 0033)
-    /// and the colors of the map tab.
+    /// The plugin colors (`plugin_*_fg`, `[plugin.<name>]`, decision 0033),
+    /// `word_bg` and the colors of the map tab.
     pub(super) fn apply_plugin_colors(&self, theme: &mut UiTheme) -> Result<(), ThemeError> {
         super::theme_plugin::apply_plugin_colors(theme, self)?;
+        self.apply_word_color(theme)?;
         self.apply_map_colors(theme)
+    }
+
+    /// Applies `word_bg`. A file that leaves it out and sets `visual_bg` gets
+    /// that one, as with the map's colors.
+    fn apply_word_color(&self, theme: &mut UiTheme) -> Result<(), ThemeError> {
+        if self.visual_bg.is_some() {
+            theme.word_bg = theme.visual_bg;
+        }
+        apply_color(&mut theme.word_bg, self.word_bg.as_deref(), "word_bg")
     }
 
     /// Applies the `map_*` colors. A key the file leaves out follows the

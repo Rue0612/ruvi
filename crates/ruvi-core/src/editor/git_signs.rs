@@ -6,19 +6,32 @@ use std::collections::BTreeMap;
 use super::virtual_lines::shown_virtual_lines;
 use super::{BufferId, BufferRow, EditorState, WindowId, WindowState, visible_buffer_rows};
 use crate::coords::CharIdx;
-use crate::git_signs::{GitCell, GitMarks};
+use crate::file_lines::line_count;
+use crate::git_signs::blame::{NOT_COMMITTED, ago};
+use crate::git_signs::{GitCell, GitCounts, GitMarks};
+
+/// Whether `win` shows a diff or a review.
+pub(super) fn draws_own_changes(win: &WindowState) -> bool {
+    win.diff_mode || shown_virtual_lines(win).is_some()
+}
 
 impl EditorState {
-    /// Replaces the marks of `buffer`. Returns `true` when they changed.
+    /// Replaces the marks of `buffer`. Returns `true` when what they draw changed.
     pub fn set_git_marks(&mut self, buffer: BufferId, marks: GitMarks) -> bool {
-        if marks == GitMarks::default() {
-            return self.git_marks.remove(&buffer).is_some();
+        let none = GitMarks::default();
+        let same = marks.same_look(self.git_marks.get(&buffer).unwrap_or(&none));
+        if marks == none {
+            self.git_marks.remove(&buffer);
+        } else {
+            self.git_marks.insert(buffer, marks);
         }
-        if self.git_marks.get(&buffer) == Some(&marks) {
-            return false;
-        }
-        self.git_marks.insert(buffer, marks);
-        true
+        !same
+    }
+
+    /// The marks of `buffer`.
+    #[cfg(test)]
+    pub(crate) fn git_marks_of(&self, buffer: BufferId) -> GitMarks {
+        self.git_marks.get(&buffer).cloned().unwrap_or_default()
     }
 
     /// Removes every mark. Returns `true` when there was one.
@@ -28,18 +41,43 @@ impl EditorState {
         any
     }
 
-    /// The signs of the rows `win` shows. Diffs and reviews draw their own.
+    /// The marks `win` shows, if any. Diffs and reviews draw their own.
+    pub(super) fn shown_git_marks(&self, win: &WindowState) -> Option<&GitMarks> {
+        let marks = self.git_marks.get(&win.buffer_id);
+        marks.filter(|_| !draws_own_changes(win))
+    }
+
+    /// The counts of the file `win` shows.
+    pub(super) fn git_counts(&self, win: &WindowState) -> GitCounts {
+        let marks = self.git_marks.get(&win.buffer_id);
+        marks.map(|marks| marks.counts).unwrap_or_default()
+    }
+
+    /// Who last changed the row of the cursor of `win`, when that is asked
+    /// for.
+    pub(super) fn line_blame(&self, win: &WindowState) -> Option<(BufferRow, String)> {
+        let blame = self.shown_git_marks(win)?.blame.as_deref()?;
+        let rope = self.buffers.get(&win.buffer_id)?.rope();
+        let row = rope.char_to_line(win.cursor.0.min(rope.len_chars()));
+        let text = match blame.commit(row) {
+            Some(commit) => {
+                let age = ago(commit.time);
+                format!("{}, {age} - {}", commit.author, commit.summary)
+            }
+            None => NOT_COMMITTED.to_owned(),
+        };
+        Some((BufferRow(row), text))
+    }
+
+    /// The signs of the rows `win` shows.
     pub(super) fn window_git_signs(
         &self,
         win: &WindowState,
         height: u16,
     ) -> BTreeMap<BufferRow, GitCell> {
-        let Some(marks) = self.git_marks.get(&win.buffer_id) else {
+        let Some(marks) = self.shown_git_marks(win) else {
             return BTreeMap::new();
         };
-        if win.diff_mode || shown_virtual_lines(win).is_some() {
-            return BTreeMap::new();
-        }
         let rows = visible_buffer_rows(win, height);
         marks
             .signs
@@ -62,10 +100,7 @@ impl EditorState {
             return None;
         }
         let win = self.windows.get(&self.active_window)?;
-        if win.diff_mode || shown_virtual_lines(win).is_some() {
-            return None;
-        }
-        let changes = &self.git_marks.get(&win.buffer_id)?.changes;
+        let changes = &self.shown_git_marks(win)?.changes;
         let total = changes.len();
         if total == 0 {
             return None;
@@ -83,7 +118,7 @@ impl EditorState {
             (first + total - steps) % total
         };
         let rope = self.active_buffer().rope();
-        let target = changes[at].min(rope.len_lines().saturating_sub(1));
+        let target = changes[at].min(line_count(rope).saturating_sub(1));
         let index = CharIdx(rope.line_to_char(target));
         self.set_cursor(index);
         Some(format!("Hunk {} of {total}", at + 1))

@@ -23,6 +23,7 @@ fn chat() -> (PluginUi, EditorState, TabId) {
         id,
         kind,
         text: text.to_owned(),
+        task: None,
     };
     let blocks = vec![
         block(10, wire::ChatBlockKind::User, "count words"),
@@ -33,7 +34,9 @@ fn chat() -> (PluginUi, EditorState, TabId) {
         tab: TabRef(tab.0),
         blocks,
     };
-    ui.chats.append(&mut editor, "harness", params).unwrap();
+    ui.chats
+        .append(&mut editor, "harness", params, &[])
+        .unwrap();
     assert!(ui.chats.step(&mut editor, ChatStep::First));
     (ui, editor, tab)
 }
@@ -82,9 +85,10 @@ fn answer(ui: &mut PluginUi, editor: &mut EditorState, tab: TabId, id: u64, text
             id,
             kind: wire::ChatBlockKind::Agent,
             text: text.to_owned(),
+            task: None,
         }],
     };
-    ui.chats.append(editor, "harness", params).unwrap();
+    ui.chats.append(editor, "harness", params, &[]).unwrap();
 }
 
 /// The screen row of the chat that shows block `index`.

@@ -126,9 +126,10 @@ pub(super) fn not_applied(err: &ResponseError) -> String {
 }
 
 impl PluginUi {
-    /// The roots `editor/open` and `review/propose` may reach for a plugin:
-    /// the project root, its data directory and the roots of the tabs it opened.
-    fn allowed_roots(&self, plugin: &str, scope: &CallScope) -> Vec<Root> {
+    /// The roots `editor/open`, `review/propose` and `chat/append` may reach for
+    /// a plugin: the project root, its data directory and the roots of the tabs
+    /// it opened.
+    pub(super) fn allowed_roots(&self, plugin: &str, scope: &CallScope) -> Vec<Root> {
         let mut roots = vec![scope.project_root.clone(), scope.data_dir.clone()];
         roots.extend(tabs::tab_roots(&self.tabs, plugin).map(Root::at_real));
         roots
@@ -163,8 +164,7 @@ impl PluginUi {
                 .and_then(|p| self.flows.handle_close(&plugin, p))
                 .map(|()| Value::Null),
             methods::REVIEW_PROPOSE | methods::REVIEW_UPDATE | methods::REVIEW_FOCUS => {
-                let roots = self.allowed_roots(&plugin, scope);
-                self.serve_review(&plugin, &call.method, params, editor, &roots)
+                self.serve_review(&plugin, &call.method, params, editor, scope)
             }
             methods::TAB_OPEN => take_params::<TabOpenParams>(params)
                 .and_then(|p| {
@@ -197,13 +197,13 @@ impl PluginUi {
                 .and_then(|p| self.docked.set_status(&plugin, p))
                 .map(|()| Value::Null),
             methods::CHAT_APPEND => take_params::<ChatAppendParams>(params)
-                .and_then(|p| self.chats.append(editor, &plugin, p))
+                .and_then(|p| self.append_chat(editor, &plugin, p, scope))
                 .map(|()| Value::Null),
             methods::CHAT_WRITE => take_params::<ChatWriteParams>(params)
                 .and_then(|p| self.chats.write(editor, &plugin, &p))
                 .map(|()| Value::Null),
             methods::CHAT_UPDATE => take_params::<ChatUpdateParams>(params)
-                .and_then(|p| self.chats.update(editor, &plugin, &p))
+                .and_then(|p| self.chats.update(editor, &plugin, p))
                 .map(|()| Value::Null),
             methods::CHAT_PENDING => take_params::<ChatPendingParams>(params)
                 .and_then(|p| self.chats.set_pending(&plugin, &p))
@@ -261,7 +261,7 @@ impl PluginUi {
                     Some(scope.project_root.real()),
                     &roots,
                 ) {
-                    tracing::debug!(target: "ruvi::plugin", "flow jump refused: {}", err.message);
+                    log::debug!(target: "ruvi::plugin", "flow jump refused: {}", err.message);
                 }
                 self.anchor_probe = line.map(|l| (path, l));
             }

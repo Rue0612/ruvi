@@ -6,6 +6,7 @@ use std::sync::Arc;
 use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
+use ruvi_core::persistence::create_private_dir;
 use ruvi_modal::ModalEngine;
 
 use super::super::plugin_ui_tests::FIXTURE;
@@ -65,11 +66,11 @@ impl Rig {
         let base = tmp.path().canonicalize().unwrap();
         let paths = process::paths(&base);
         let root = base.join("project");
-        std::fs::create_dir_all(&root).unwrap();
+        create_private_dir(&root).unwrap();
         let package = paths.plugins_dir().join("demo");
         let source = package.join("source");
         for dir in [&source.join("bin"), &base.join("config"), &base.join("run")] {
-            std::fs::create_dir_all(dir).unwrap();
+            create_private_dir(dir).unwrap();
         }
         let write = |path: PathBuf, text: &str| std::fs::write(path, text).unwrap();
         write(

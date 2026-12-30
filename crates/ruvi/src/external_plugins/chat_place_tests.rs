@@ -33,13 +33,16 @@ impl Rig {
             id,
             kind: wire::ChatBlockKind::Agent,
             text: text.to_owned(),
+            task: None,
         };
         let blocks = vec![block(1, "one"), block(2, "two")];
         let params = ChatAppendParams {
             tab: TabRef(tab.0),
             blocks,
         };
-        ui.chats.append(&mut editor, "harness", params).unwrap();
+        ui.chats
+            .append(&mut editor, "harness", params, &[])
+            .unwrap();
         ui.chats.place_keys = vec![
             ("-".to_owned(), "map".to_owned()),
             ("<C-n>".to_owned(), "next pending".to_owned()),
@@ -148,13 +151,16 @@ fn a_chat_has_the_minimap_of_the_map_tab() {
         id: 3,
         kind: wire::ChatBlockKind::Agent,
         text: "word ".repeat(400),
+        task: None,
     };
     let params = ChatAppendParams {
         tab: TabRef(rig.tab.0),
         blocks: vec![block],
     };
     let chats = &mut rig.ui.chats;
-    chats.append(&mut rig.editor, "harness", params).unwrap();
+    chats
+        .append(&mut rig.editor, "harness", params, &[])
+        .unwrap();
     chats.render(&rig.editor, &mut long, &theme, false);
     let before = long.snapshot_text();
     let shown = chats.map_here(&rig.editor).unwrap();

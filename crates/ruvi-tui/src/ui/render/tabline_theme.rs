@@ -2,6 +2,7 @@
 //! theme stays small.
 
 use super::Color;
+use super::contrast::{LEAST_CONTRAST, contrast};
 
 /// Colors of the tabline (Neovim's `TabLine`, `TabLineSel` and `TabLineFill`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -59,10 +60,9 @@ impl TablineTheme {
     /// `fg` has higher contrast on `hover_bg`.
     #[must_use]
     pub fn hover_fg(&self) -> Color {
-        match rgb_contrast(self.active_fg, self.hover_bg) {
-            Some(active_ratio) if active_ratio < READABLE_CONTRAST => {
-                if rgb_contrast(self.fg, self.hover_bg)
-                    .is_some_and(|fg_ratio| fg_ratio > active_ratio)
+        match contrast(self.active_fg, self.hover_bg) {
+            Some(active_ratio) if active_ratio < LEAST_CONTRAST => {
+                if contrast(self.fg, self.hover_bg).is_some_and(|fg_ratio| fg_ratio > active_ratio)
                 {
                     self.fg
                 } else {
@@ -77,8 +77,8 @@ impl TablineTheme {
     /// is non-RGB), and falls back to `fallback` otherwise.
     #[must_use]
     pub fn readable_fg(preferred: Color, fallback: Color, bg: Color) -> Color {
-        match rgb_contrast(preferred, bg) {
-            Some(ratio) if ratio < READABLE_CONTRAST => fallback,
+        match contrast(preferred, bg) {
+            Some(ratio) if ratio < LEAST_CONTRAST => fallback,
             _ => preferred,
         }
     }
@@ -95,7 +95,7 @@ impl TablineTheme {
         (1..=MOST_FADED_PERCENT)
             .rev()
             .filter_map(|percent| mix(fg, bg, percent))
-            .find(|&gray| contrast(gray, bg) >= READABLE_CONTRAST)
+            .find(|&gray| contrast(gray, bg).is_some_and(|found| found >= LEAST_CONTRAST))
             .unwrap_or(fg)
     }
 
@@ -109,8 +109,6 @@ impl TablineTheme {
 
 /// How far the gray goes from the text color to the background, at most.
 const MOST_FADED_PERCENT: u16 = 20;
-/// Least contrast of the gray on its background (WCAG 2.2 AA for text).
-const READABLE_CONTRAST: f64 = 4.5;
 
 /// `from` moved `percent` of the way to `to`. `None` unless both are RGB.
 fn mix(from: Color, to: Color, percent: u16) -> Option<Color> {
@@ -128,31 +126,6 @@ fn mix(from: Color, to: Color, percent: u16) -> Option<Color> {
     ))
 }
 
-/// WCAG 2.2 contrast ratio of two RGB colors, `None` if either is non-RGB.
-fn rgb_contrast(first: Color, second: Color) -> Option<f64> {
-    let luminance = |color| {
-        let Color::Rgb(red, green, blue) = color else {
-            return None;
-        };
-        let linear = |channel: u8| {
-            let c = f64::from(channel) / 255.0;
-            if c <= 0.04045 {
-                c / 12.92
-            } else {
-                ((c + 0.055) / 1.055).powf(2.4)
-            }
-        };
-        Some(0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue))
-    };
-    let (one, other) = (luminance(first)?, luminance(second)?);
-    Some((one.max(other) + 0.05) / (one.min(other) + 0.05))
-}
-
-/// WCAG 2.2 contrast ratio of two RGB colors, 1 for any other.
-fn contrast(first: Color, second: Color) -> f64 {
-    rgb_contrast(first, second).unwrap_or(1.0)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -162,7 +135,7 @@ mod tests {
         let theme = TablineTheme::catppuccin_mocha();
         let gray = theme.preview_gray();
         assert_ne!(gray, theme.active_fg);
-        assert!(contrast(gray, theme.active_bg) >= READABLE_CONTRAST);
+        assert!(contrast(gray, theme.active_bg).unwrap() >= LEAST_CONTRAST);
     }
 
     #[test]

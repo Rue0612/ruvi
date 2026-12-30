@@ -29,8 +29,8 @@ pub struct FormatSettings {
 /// Whether `client` advertises whole-document formatting.
 pub(super) fn supports(client: &LspClient) -> bool {
     match &client.capabilities().document_formatting_provider {
-        Some(lsp_types::OneOf::Left(enabled)) => *enabled,
-        Some(lsp_types::OneOf::Right(_)) => true,
+        Some(lsp_types::DocumentFormattingProvider::Bool(enabled)) => *enabled,
+        Some(lsp_types::DocumentFormattingProvider::DocumentFormattingOptions(_)) => true,
         None => false,
     }
 }

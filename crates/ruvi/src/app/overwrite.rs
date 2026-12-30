@@ -1,7 +1,8 @@
 //! The question before a write replaces a file that changed on disk, and
 //! what the app does about the buffers a command saved.
 
-use ruvi_core::overlays::{DialogChoice, DialogSnapshot};
+use ruvi_core::overlays::{DialogChoice, DialogKind, DialogSnapshot};
+use ruvi_core::project::shown_from_cwd;
 use ruvi_modal::{ExCommand, OverwriteAnswer};
 
 use super::dialog::{DialogOwner, DialogResolution};
@@ -32,6 +33,7 @@ fn dialog(file: &str, more: bool) -> DialogSnapshot {
         cancel,
     )
     .select(cancel)
+    .of_kind(DialogKind::Danger)
 }
 
 /// Opens the question the last command stopped at, if there is one. It takes
@@ -45,9 +47,7 @@ pub(crate) fn ask(
     let Some(path) = modal.overwrite_question() else {
         return;
     };
-    let cwd = std::env::current_dir().ok();
-    let shown = cwd.and_then(|cwd| path.strip_prefix(cwd).ok());
-    let file = shown.unwrap_or(path).display().to_string();
+    let file = shown_from_cwd(path).display().to_string();
     let question = dialog(&file, modal.overwrite_has_more(editor));
     if services
         .dialog
@@ -75,7 +75,7 @@ pub(crate) fn run_answer(
     modal: &mut ModalEngine,
     config: &RuviConfig,
     grid: &mut CellGrid,
-    frontend: &mut CrosstermFrontend,
+    frontend: &mut TerminalFrontend,
     services: &mut RuntimeServices,
 ) -> Result<Option<i32>, UiError> {
     // An answer already given (by a key of the open tabs) is not asked for.

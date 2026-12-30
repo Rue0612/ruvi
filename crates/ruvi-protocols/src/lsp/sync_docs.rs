@@ -10,14 +10,14 @@ use ruvi_core::tx::BufferVersion;
 use tokio::sync::mpsc as async_mpsc;
 
 use super::LspClient;
-use super::complete::{self, CompletionRequest};
 use super::manager::{
     AttachState, LspManager, ServerDefinition, ServerKey, StartComplete, StartFinished,
 };
-use super::navigate::{self, NavRequest};
 use super::refactor::{self, RefactorRequest};
 use super::sync::Notifier;
-use super::sync_pending::{PendingDoc, Question};
+use super::sync_pending::{
+    PendingDoc, Question, spawn_completion, spawn_find, spawn_inlay_hints, spawn_nav,
+};
 use super::sync_status::LspStatus;
 use super::sync_types::{
     DiagnosticsUpdate, DocUpdate, SyncCommand, SyncNotice, absolute, content_changes,
@@ -99,6 +99,9 @@ impl Documents {
             // Handled by `run`, which needs the notice channel.
             SyncCommand::Nav(_)
             | SyncCommand::Completion(_)
+            | SyncCommand::Resolve(_)
+            | SyncCommand::InlayHints(_)
+            | SyncCommand::Find(_)
             | SyncCommand::Refactor(_)
             | SyncCommand::Reload(_)
             | SyncCommand::Restart(_) => {}
@@ -206,6 +209,12 @@ impl Documents {
                 Question::Nav(request, notices) => {
                     spawn_nav(clients.to_vec(), request, &notices);
                 }
+                Question::InlayHints(request, notices) => {
+                    spawn_inlay_hints(clients.to_vec(), request, &notices);
+                }
+                Question::Find(request, notices) => {
+                    spawn_find(clients.to_vec(), request, &notices);
+                }
                 Question::Completion(request, notices) => {
                     spawn_completion(clients.to_vec(), request, &notices);
                 }
@@ -252,7 +261,7 @@ impl Documents {
         });
     }
 
-    fn attached_clients(&self, path: &Path) -> Vec<Arc<LspClient>> {
+    pub(super) fn attached_clients(&self, path: &Path) -> Vec<Arc<LspClient>> {
         absolute(path)
             .and_then(|abs| self.open.get(&abs))
             .map(|keys| {
@@ -329,12 +338,12 @@ impl Documents {
                     }
                 }
                 AttachState::Untrusted(key) => {
-                    tracing::info!(target: "ruvi::lsp", "{} not started: {} is not trusted", key.name, key.root.display());
+                    log::info!(target: "ruvi::lsp", "{} not started: {} is not trusted", key.name, key.root.display());
                     self.seen_untrusted.insert(key.clone());
                     self.untrusted.push(key);
                 }
                 AttachState::OffLimits(key) => {
-                    tracing::info!(target: "ruvi::lsp", "{} not started: {} is off limits", key.name, key.root.display());
+                    log::info!(target: "ruvi::lsp", "{} not started: {} is off limits", key.name, key.root.display());
                     self.seen_off_limits.insert(key.clone());
                     self.off_limits.push(key);
                 }
@@ -401,7 +410,7 @@ impl Documents {
                 without_text.get_or_insert_with(|| encode_did_save(&uri, None))
             };
             if let Err(err) = client.connection().notify_raw(Arc::clone(frame)) {
-                tracing::debug!(target: "ruvi::lsp", "{}: {err}", key.name);
+                log::debug!(target: "ruvi::lsp", "{}: {err}", key.name);
             }
         }
     }
@@ -433,8 +442,8 @@ impl Documents {
                 continue;
             };
             let result = match (client.change_kind(), update) {
-                (TextDocumentSyncKind::NONE, _) => Ok(()),
-                (TextDocumentSyncKind::INCREMENTAL, DocUpdate::Incremental(changes)) => {
+                (TextDocumentSyncKind::None, _) => Ok(()),
+                (TextDocumentSyncKind::Incremental, DocUpdate::Incremental(changes)) => {
                     let events = content_changes(changes, client.position_encoding());
                     client.did_change(uri.clone(), version, events)
                 }
@@ -454,7 +463,7 @@ impl Documents {
                 }
             };
             if let Err(err) = result {
-                tracing::debug!(target: "ruvi::lsp", "{}: {err}", key.name);
+                log::debug!(target: "ruvi::lsp", "{}: {err}", key.name);
             }
         }
     }
@@ -475,24 +484,8 @@ impl Documents {
             if let Some(client) = self.manager.client(key)
                 && let Err(err) = f(client, uri.clone())
             {
-                tracing::debug!(target: "ruvi::lsp", "{}: {err}", key.name);
+                log::debug!(target: "ruvi::lsp", "{}: {err}", key.name);
             }
         }
     }
-}
-
-fn spawn_nav(clients: Vec<Arc<LspClient>>, request: NavRequest, notices: &Notifier) {
-    let notices = notices.clone();
-    tokio::spawn(async move {
-        let reply = navigate::run(clients, request).await;
-        notices.send(SyncNotice::Nav(reply));
-    });
-}
-
-fn spawn_completion(clients: Vec<Arc<LspClient>>, request: CompletionRequest, notices: &Notifier) {
-    let notices = notices.clone();
-    tokio::spawn(async move {
-        let reply = complete::run(clients, request).await;
-        notices.send(SyncNotice::Completion(reply));
-    });
 }
