@@ -16,7 +16,7 @@ Errors have `▲` and the error color. Other messages have the color of the comm
 
 ### Longer than the line
 
-A box over the bottom rows, as wide as the screen, with the keys that close it. A list such as `:ls` has one entry per row, and an error has the bar in the error color. One taller than the screen has pages: the box takes the screen, and says which lines are shown.
+A box over the bottom rows, as wide as the screen, with the keys that close it. It goes over a chat, a map or a start screen too. A list such as `:ls` has one entry per row, and an error has the bar in the error color. One taller than the screen has pages: the box takes the screen, and says which lines are shown.
 
 ![A list](https://raw.githubusercontent.com/Rue0612/ruvi-media/72bba9a9408ee0194630105413626c7cf205c566/ruvi/messages-and-substitute/ls.png)
 

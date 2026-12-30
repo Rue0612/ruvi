@@ -339,6 +339,7 @@ impl ModalEngine {
                 crate::LSP_RENAME_TO_PREFIX
             )))),
             cmd @ (ExCommand::Trust(_)
+            | ExCommand::CheckHealth
             | ExCommand::LspInfo
             | ExCommand::LspRestart(_)
             | ExCommand::Plugins

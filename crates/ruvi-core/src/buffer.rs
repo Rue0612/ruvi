@@ -187,6 +187,7 @@ pub struct Buffer {
     breakpoints: Breakpoints,
     inlays: Inlays,
     undo_block: Option<UndoBlock>,
+    pub(crate) look: Option<Box<crate::view_look::LookOfVersion>>,
 }
 
 /// Number of [`BufferChange`]s a [`Buffer`] keeps for [`Buffer::changes_since`].
@@ -347,6 +348,7 @@ impl Buffer {
             breakpoints: Breakpoints::default(),
             inlays: Inlays::default(),
             undo_block: None,
+            look: None,
         }
     }
 
@@ -1123,6 +1125,7 @@ impl Buffer {
             if !edits.is_empty() {
                 steps.push((pre_undo, inv.changes.clone()));
             }
+            self.extmarks.apply_changes(&inv.changes);
             all_edits.append(&mut edits);
             redo_inverses.push(redo_step);
         }
@@ -1176,6 +1179,7 @@ impl Buffer {
             if !edits.is_empty() {
                 steps.push((pre_redo, redo_step.changes.clone()));
             }
+            self.extmarks.apply_changes(&redo_step.changes);
             all_edits.append(&mut edits);
             undo_inverses.push(undo_step);
         }

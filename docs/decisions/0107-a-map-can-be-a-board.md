@@ -1,6 +1,6 @@
 # 0107. A map can be a board
 
-Accepted, 2026-12-29 (Rue). Adds to [0042](./0042-one-map-two-layouts.md).
+Accepted, 2026-12-29 (Rue). Adds to [0042](./0042-one-map-two-layouts.md). [0116](./0116-one-flow-seen-three-ways.md) changes the keys (`<Tab>` in place of `b` and `m`) and gives a board the levels of the map.
 
 **Decision:** `ui/flow` has a third `layout`, `columns`: a board, with the same cards, actions, menu, colors and mouse as an `around` map.
 - **Columns:** the flow lists them, so an empty one shows and the order is the plugin's. A node's `group` says its column. A group that isn't listed comes last instead of hiding its cards.

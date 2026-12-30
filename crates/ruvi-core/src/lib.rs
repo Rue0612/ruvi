@@ -44,7 +44,7 @@ pub(crate) mod no_links;
 pub mod overlays;
 #[cfg(feature = "treesitter")]
 pub mod packages;
-pub(crate) mod path_util;
+pub mod path_util;
 pub mod persistence;
 pub mod placement;
 pub mod plugin_api;
@@ -69,6 +69,7 @@ pub mod treesitter;
 pub mod tx;
 mod undo_block;
 mod undo_cursor;
+pub mod view_look;
 pub mod visible_text;
 pub mod watcher;
 pub mod window_mru;

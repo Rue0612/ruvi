@@ -65,13 +65,13 @@ You can click the markers too. Theme keys: `folded_fg`, `folded_bg`, `foldcolumn
 
 ## Gutter (`statuscolumn`)
 
-From left to right: signs and marks, line number, fold marker or Git sign (`:help git-signs`), as in `q   12 ▾ fn main() {`. Options: `[statuscolumn]`. Theme keys: `mark_sign_fg`, `sign_fg`, `gutter_fg`, `gutter_active_fg`, `foldcolumn_fg`.
+From left to right: signs and marks, line number, fold marker, Git sign (`:help git-signs`), as in `q   12 ▾+ fn main() {`. Options: `[statuscolumn]`. Theme keys: `mark_sign_fg`, `sign_fg`, `gutter_fg`, `gutter_active_fg`, `foldcolumn_fg`.
 
 ## Git signs (`git-signs`)
 
-Works like gitsigns.nvim. In a file of a Git repository, each line that differs from the index has a sign, updated as you type: `+` added, `~` changed (also when more lines went than came), `_` lines deleted below, `‾` lines deleted above the first line, `┆` a file Git doesn't track. Ignored and unmerged files, diffs and reviews have none.
+Works like gitsigns.nvim. In a file of a Git repository, each line that differs from the index has a sign, updated as you type: `+` added, `~` changed (also when more lines went than came), `_` lines deleted below, `‾` lines deleted above the first line. In a file Git doesn't track every line is new, so there is no sign and the numbers keep their color; `untracked = "┆"` in `[git_signs.chars]` shows a faint one. Ignored and unmerged files, diffs and reviews have none.
 
-The sign shares the column of the fold marker, which wins. With no fold column it goes in the sign column, and `signcolumn = "no"` hides it.
+The sign has its own column, after the fold marker. With `foldcolumn = false` it goes in the last cell of the sign column, where another sign of the line comes first, and with no sign column either, in the space after the number.
 
 - `]c` / `[c` — Next / previous change, from the last to the first too. In a diff, the next / previous diff hunk
 - `git.next_change` / `git.prev_change` — The same, to bind other keys in `[keymaps]`
@@ -249,7 +249,7 @@ Theme keys: `which_key_group_fg` (groups), `which_key_desc_fg`, `which_key_separ
 | `cmdline.complete_dismiss` | Close the `:` popup |
 | `file_tree.close` / `down` / `up` / `top` / `bottom` / `activate` / `collapse_or_parent` / `create` / `rename` / `delete` / `copy` / `cut` / `paste` / `yank_path` / `toggle_hidden` / `filter` / `refresh` / `dismiss` / `leave` / `command_line` / `menu` | File tree keys |
 | `review.accept_hunk` / `reject_hunk` / `accept_file` / `reject_file` / `finish` / `quit` / `toggle_view` / `toggle_map` | Plugin review |
-| `map.select_left` / `select_down` / `select_up` / `select_right` / `pan_left` / `pan_down` / `pan_up` / `pan_right` / `zoom_in` / `zoom_out` / `whole` / `frame` / `next_node` / `prev_node` / `enter` / `next_filter` / `prev_filter` | Map tab |
+| `map.select_left` / `select_down` / `select_up` / `select_right` / `pan_left` / `pan_down` / `pan_up` / `pan_right` / `zoom_in` / `zoom_out` / `whole` / `frame` / `next_node` / `prev_node` / `enter` / `next_filter` / `prev_filter` / `next_waiting` | Map tab |
 | `none` | Nothing |
 
 ## Language Servers
@@ -299,11 +299,16 @@ A small window in the bottom-right corner shows what a server is doing, and whic
 ### Hover and go to
 
 - `K` — Documentation in a float; it closes when you move
-- `<C-k>` in Insert mode — Signature of the call you are typing, on one line with the current parameter underlined; it closes when you type, move or press `<C-k>` again
+- `<C-k>` in Insert mode — Shows or hides the signature of the call you are typing
 - `grd` / `gd` / `grD` / `grt` / `gri` — Definition, definition, declaration, type, implementation
 - `grr` — References
+- `gO` / `gW` — A search over what this file, or the whole project, defines (`:help picker`)
 
 One result jumps there (`<C-o>` goes back). Several open the quickfix list. An answer that arrives after you moved or typed is dropped, and Ruvi waits 5 seconds at most.
+
+### Signature
+
+As you type the arguments of a call, its signature shows above the line, with the current parameter underlined. It closes at the end of the call. `<C-k>` hides it, and shows it again. To have it only with `<C-k>`, set `completion.signature = false`.
 
 ### Rename and code actions
 
@@ -311,6 +316,10 @@ One result jumps there (`<C-o>` goes back). Several open the quickfix list. An a
 - `gra` — Lists the code actions, also for a selection; `<CR>` or a digit runs one
 
 A change applies to all files or to none, as one undo step per file. Files that weren't open get a tab at the end of the bar, unsaved: `:wa` writes them. Ruvi refuses changes that create, rename or delete files, and edits a server sends later with `workspace/applyEdit`.
+
+### Uses of a word
+
+When the cursor rests on a name for `updatetime`, every place where this file uses the same thing lights up, in Normal and Insert mode. It is the thing that counts, not its letters: another variable of the same name stays dark. Moving the cursor or changing the text puts the light out. With some servers other words light their partners too, such as `return` and the places where its function ends. To turn it off, set `highlight_word = false`.
 
 ### Inlay hints
 
@@ -322,18 +331,32 @@ A change applies to all files or to none, as one undo step per file. Files that 
 
 ### Completion
 
-The menu opens as you type a word, `.`, `::` or `->`. The match is fuzzy.
+The menu opens as you type a word, `.`, `::` or `->`. The match is fuzzy. Names that still need an import are listed too, with their path beside them.
 
-- `<Tab>` / `<C-y>` — Accept, with any import the server adds
+- `<Tab>` / `<C-y>` — Accept, and import the name if it needs it: one `u` takes back both
 - `<C-n>` / `<Down>`, `<C-p>` / `<Up>` — Next / previous
 - `<C-e>` — Hide until you type
 - `<C-space>` — Open
 
-Only language servers give candidates for now: no buffer words, paths or snippets. Options: `[completion]`.
+If the server doesn't give the import within half a second, the name goes in alone and a message says so. What you type meanwhile comes after the name.
+
+Some entries bring fields to fill in, such as a function's arguments. The first one is selected, in Select mode, and what you type takes its place:
+
+- `<Tab>` / `<S-Tab>` — Next / previous field; with the menu open, `<Tab>` accepts first
+- `<BS>` — Empty the selected field
+- `<Esc>` — Normal mode; back in Insert mode inside that text, `<Tab>` still goes on
+
+A field that appears more than once changes everywhere as you type. The fields end at the last one, or when the cursor leaves that text; `<Tab>` then indents again.
+
+A path with a `/` lists its folder instead, folders first, even in files with no language server: `./`, `../`, `~/`, `$NAME/`, `/`, and in quotes any relative path. Relative ones start at the folder of the file. Accepting a folder goes on with what is in it. Hidden files show after a `.`.
+
+Words of the file aren't candidates. Options: `[completion]`.
 
 ### Diagnostics
 
 Each line shows a `•` beside the code in the color of its worst diagnostic, an underline for errors and warnings, and the message after the text, in the same color. New ones wait until you leave Insert mode. The statusline counts them. Without colors (`NO_COLOR`) the letter `E`, `W`, `I` or `H` stands for the `•`, and messages start with `E:`, `W:`, `I:` or `H:`.
+
+The theme says whether messages are plain text or on a filled block. `diagnostic_style = "blocks"` or `"text"` chooses one for every theme. It also changes the messages under a line: those of plugins, and why a debugged program stopped.
 
 - `]d` / `[d` — Next / previous, with a float
 - `<C-w>d` — All of this line in a float
@@ -341,7 +364,7 @@ Each line shows a `•` beside the code in the color of its worst diagnostic, an
 
 The float is a small box at the cursor: a bar in the severity's color and the message, its first line in that color too. It closes when you move or type.
 
-Theme keys: `diagnostic_error_fg`, `diagnostic_warn_fg`, `diagnostic_info_fg`, `diagnostic_hint_fg`.
+Theme keys: `diagnostic_error_fg`, `diagnostic_warn_fg`, `diagnostic_info_fg`, `diagnostic_hint_fg`, and for blocks `diagnostic_blocks`, `diagnostic_error_block_bg`, `diagnostic_warn_block_bg`, `diagnostic_info_block_bg`, `diagnostic_hint_block_bg` (`:help theme`).
 
 ### Add a server
 

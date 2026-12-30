@@ -4,18 +4,22 @@
 
 use std::borrow::Cow;
 use std::collections::BTreeMap;
+use std::ops::Range;
 
 use ruvi_core::coords::BufferRow;
-use ruvi_core::editor::{VirtualLine, VirtualLineKind, WindowRenderSnapshot};
+use ruvi_core::editor::{
+    ListRow, VirtualLine, VirtualLineKind, WindowOptions, WindowRenderSnapshot,
+};
 use ruvi_core::flow::FlowNodeKind;
 use ruvi_core::visible_text::visible_grapheme;
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
 use super::UiTheme;
-use super::pane::{diagnostic_fg, invisible_colors};
+use super::diagnostic_draw::{BLOCK_PAD, MessageInk};
+use super::pane::invisible_colors;
 use crate::ui::flow::kind_color;
-use crate::ui::grid::{CellGrid, CellModifiers, Color};
+use crate::ui::grid::{CellGrid, CellModifiers};
 use crate::ui::sanitize::sanitize_text;
 
 /// A tab in a virtual line's text.
@@ -33,6 +37,8 @@ pub(super) struct Between<'a> {
     /// Virtual lines before each buffer row (a row past the end holds those
     /// after the last line).
     pub(super) virtual_lines: Option<&'a BTreeMap<BufferRow, Vec<VirtualLine>>>,
+    /// The headings and titles of a list of texts.
+    pub(super) list_rows: Option<&'a BTreeMap<BufferRow, ListRow>>,
 }
 
 impl<'a> Between<'a> {
@@ -41,6 +47,7 @@ impl<'a> Between<'a> {
         filler_before: None,
         filler_eof: 0,
         virtual_lines: None,
+        list_rows: None,
     };
 
     /// The rows between the lines of window `win`.
@@ -49,6 +56,7 @@ impl<'a> Between<'a> {
             filler_before: Some(&win.diff_filler_before),
             filler_eof: win.diff_filler_eof,
             virtual_lines: Some(&win.virtual_lines),
+            list_rows: Some(&win.list_rows),
         }
     }
 
@@ -58,6 +66,11 @@ impl<'a> Between<'a> {
             .and_then(|m| m.get(&row))
             .copied()
             .unwrap_or(0)
+    }
+
+    /// What buffer row `row` is in a list of texts.
+    pub(super) fn list_row(&self, row: BufferRow) -> Option<ListRow> {
+        self.list_rows.and_then(|m| m.get(&row)).copied()
     }
 
     /// Virtual lines before buffer row `row`.
@@ -75,6 +88,27 @@ pub(super) struct RowCols {
     pub(super) start: u16,
     pub(super) text: u16,
     pub(super) end: u16,
+}
+
+/// How a window shows its virtual lines.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct VirtualView {
+    /// Display columns scrolled off to the left.
+    left_col: usize,
+    tabstop: usize,
+    /// Whether the user wants messages as blocks, if they said.
+    blocks: Option<bool>,
+}
+
+impl VirtualView {
+    /// The view of a window with `options`, scrolled sideways by `left_col`.
+    pub(super) fn of(options: &WindowOptions, left_col: usize) -> Self {
+        Self {
+            left_col,
+            tabstop: usize::from(options.tabstop.max(1)),
+            blocks: options.diagnostic_blocks,
+        }
+    }
 }
 
 /// Draws one filler row: blank, in `diff_filler_bg`, across the text
@@ -198,18 +232,19 @@ fn cell_pieces(grapheme: &str) -> Vec<(String, bool)> {
 }
 
 /// Draws virtual line `line` in `row`: a deleted line, or a line of a
-/// note. `left_col` display columns are scrolled off to the left.
+/// note or of a message.
 pub(super) fn render_virtual_line(
     grid: &mut CellGrid,
     row: u16,
     cols: RowCols,
     line: &VirtualLine,
-    (left_col, tabstop): (usize, usize),
+    view: VirtualView,
     theme: &UiTheme,
 ) {
+    let left_col = view.left_col;
     match line.kind {
         VirtualLineKind::Deleted => {
-            render_deleted_line(grid, row, cols, line, (left_col, tabstop), theme);
+            render_deleted_line(grid, row, cols, line, (left_col, view.tabstop), theme);
         }
         VirtualLineKind::Note {
             indent,
@@ -225,38 +260,45 @@ pub(super) fn render_virtual_line(
             };
             render_note_line(grid, row, cols, &line.text, note, left_col, theme);
         }
-        VirtualLineKind::Diagnostic { indent, severity } => {
-            let color = diagnostic_fg(severity, theme);
-            render_message_line(
-                grid,
-                row,
-                cols,
-                &line.text,
-                (indent, left_col),
-                color,
-                theme,
-            );
+        VirtualLineKind::Diagnostic {
+            indent,
+            lead,
+            width,
+            severity,
+        } => {
+            let skip = u16::try_from(left_col).unwrap_or(u16::MAX);
+            let start = cols.text.saturating_add(indent.saturating_sub(skip));
+            let ink = MessageInk::new(severity, view.blocks, theme);
+            let block = ink.filled.then(|| {
+                let text = start.saturating_add(lead);
+                // The blank at each side of the message.
+                let left = text.saturating_sub(BLOCK_PAD).max(start);
+                left..text.saturating_add(width + BLOCK_PAD).min(cols.end)
+            });
+            render_message_line(grid, row, cols, &line.text, (start, block), ink, theme);
         }
     }
 }
 
-/// Draws one line of a plugin diagnostic's message: the gutter blank, then,
-/// `indent` columns into the text (less what the window scrolled sideways),
-/// `text` in the severity's color.
+/// Draws one line of a plugin diagnostic's message: the gutter blank, then
+/// `text` from column `start`, filled over the columns of `block`.
 fn render_message_line(
     grid: &mut CellGrid,
     row: u16,
     cols: RowCols,
     text: &str,
-    (indent, left_col): (u16, usize),
-    fg: Color,
+    (start, block): (u16, Option<Range<u16>>),
+    ink: MessageInk,
     theme: &UiTheme,
 ) {
     for c in cols.start..cols.end {
         grid.set_cell_with_char(row, c, ' ', theme.fg, theme.bg, None, CellModifiers::NONE);
     }
-    let skip = u16::try_from(left_col).unwrap_or(u16::MAX);
-    let mut col = cols.text.saturating_add(indent.saturating_sub(skip));
+    let block = block.unwrap_or_default();
+    for c in block.clone() {
+        grid.set_cell_with_char(row, c, ' ', ink.fg, ink.bg, None, CellModifiers::NONE);
+    }
+    let mut col = start;
     for grapheme in sanitize_text(text).graphemes(true) {
         let Ok(w) = u16::try_from(grapheme.width()) else {
             return;
@@ -267,7 +309,12 @@ fn render_message_line(
         if col.saturating_add(w) > cols.end {
             return;
         }
-        grid.set_cell(row, col, grapheme, fg, theme.bg, None, CellModifiers::NONE);
+        let (fg, bg) = if block.contains(&col) {
+            (ink.fg, ink.bg)
+        } else {
+            (ink.plain, theme.bg)
+        };
+        grid.set_cell(row, col, grapheme, fg, bg, None, CellModifiers::NONE);
         col += w;
     }
 }
@@ -350,7 +397,14 @@ mod tests {
         text: 3,
         end: 12,
     };
-    const TABSTOP: usize = 4;
+
+    fn view(left_col: usize) -> VirtualView {
+        let options = WindowOptions {
+            tabstop: 4,
+            ..WindowOptions::default()
+        };
+        VirtualView::of(&options, left_col)
+    }
 
     fn draw(text: &str, left_col: usize) -> String {
         let mut grid = CellGrid::new(COLS.end, 1);
@@ -363,7 +417,7 @@ mod tests {
             0,
             COLS,
             &line,
-            (left_col, TABSTOP),
+            view(left_col),
             &UiTheme::default(),
         );
         grid.row_text(0)
@@ -391,7 +445,7 @@ mod tests {
             },
         };
         let theme = UiTheme::default();
-        render_virtual_line(&mut grid, 0, COLS, &line, (0, TABSTOP), &theme);
+        render_virtual_line(&mut grid, 0, COLS, &line, view(0), &theme);
         assert_eq!(grid.row_text(0), "     ┃ why");
         assert_eq!(
             grid.get(0, 5).unwrap().fg,

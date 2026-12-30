@@ -14,7 +14,7 @@ Ruvi runs a Rust program or its tests under `codelldb`. Install it once with `ru
 - `<leader>dq` — End the program (`debug.stop`)
 - `<leader>dn` — Choose another program or test (`debug.choose`)
 
-The first `<F5>` asks what to run: the programs, tests and examples of the Cargo project of the open file. The next ones run the same again. Cargo builds it first, from the saved files: the output says when a file has changes that are not saved.
+The first `<F5>` asks what to run: the programs, tests and examples of the Cargo project of the open file. With the cursor in a test, that test alone is the first choice. The next ones run the same again: `<leader>dn` asks again. Cargo builds it first, from the saved files: the output says when a file has changes that are not saved.
 
 Debugging runs the project's code, `build.rs` included, so it works only in a folder you trust (`:trust`). It never works in the folders where plugins and agents write.
 
@@ -69,7 +69,15 @@ The signs: `●` stops every time, `◆` stops when a condition is met, `◇` pr
 
 A condition and a message run as code inside the debugger, each time the line is reached. Ruvi uses only what you type or paste in this form: it never reads one from the project, a plugin or an agent.
 
-Breakpoints stay while Ruvi is open, also those of files you close. They are not saved to disk.
+Breakpoints stay while Ruvi is open, also those of files you close. They are not saved to disk, unless you turn it on:
+
+```toml
+[history.breakpoints]
+enabled = true
+keep_days = 30
+```
+
+Then the project's breakpoints come back the next time. One with a condition or a message comes back turned off, with a gray sign, because it runs as code. The first time you start the debugger, Ruvi shows them all and asks: turn them on, leave them off (chosen first) or delete them. Saving one in the form of `<leader>dB` turns it on too. They are kept in Ruvi's own data folder (`:help xdg`), which plugins in the sandbox can't change.
 
 ## Colors (`debug-colors`)
 

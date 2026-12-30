@@ -9,6 +9,7 @@ use std::sync::Arc;
 use super::{BufferId, BufferRow, EditorState, WindowId, WindowState};
 use crate::diagnostics::DiagnosticSeverity;
 use crate::diff::DiffRowKind;
+use crate::review::HunkDecision;
 
 /// What a virtual line shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -19,6 +20,10 @@ pub enum VirtualLineKind {
     Diagnostic {
         /// Display columns from the start of the text.
         indent: u16,
+        /// Columns from there to the message, after the line that leads to it.
+        lead: u16,
+        /// Width of the message: its longest line.
+        width: u16,
         /// Whose color it has.
         severity: DiagnosticSeverity,
     },
@@ -35,6 +40,16 @@ pub enum VirtualLineKind {
         /// The node's kind, whose color the note's left line has.
         kind: crate::flow::FlowNodeKind,
     },
+}
+
+/// What a row of a list of texts is, in a review that shows one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ListRow {
+    /// The heading of a text, with the user's answer to it; `None` when
+    /// nothing is left of the text.
+    Heading(Option<HunkDecision>),
+    /// The first line of a text.
+    Title,
 }
 
 /// One virtual line.
@@ -57,6 +72,8 @@ pub struct WindowVirtualLines {
     pub before: BTreeMap<BufferRow, Vec<VirtualLine>>,
     /// How each buffer row is highlighted, as in diff mode.
     pub row_kinds: BTreeMap<BufferRow, DiffRowKind>,
+    /// The headings and titles of a list of texts.
+    pub list_rows: BTreeMap<BufferRow, ListRow>,
 }
 
 impl EditorState {

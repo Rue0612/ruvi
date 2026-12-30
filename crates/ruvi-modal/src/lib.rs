@@ -42,6 +42,7 @@ pub mod macros;
 mod messages;
 mod more_keys;
 pub mod motions;
+mod mouse;
 mod nohlsearch;
 mod normal_once;
 mod numbers;
@@ -54,6 +55,7 @@ mod replace_mode;
 pub mod scopes;
 pub mod search;
 mod search_cache;
+mod select_mode;
 mod set_options;
 mod substitute_live;
 mod text_operators;
@@ -115,6 +117,7 @@ pub use search::{
     find_next, project_matches_to_highlights, strip_case_flags, whole_word_pattern,
     word_under_cursor,
 };
+pub use select_mode::{SelectKey, indent_step};
 pub use user_commands::{UserCommand, UserCommands, find_user_command};
 
 use grammar::{
@@ -137,6 +140,8 @@ use motions::{
 pub const LSP_RENAME_TO_PREFIX: &str = "lsp.rename_to ";
 /// Custom command id `:trust [path]` produces (`"lsp.trust"` or `"lsp.trust <path>"`).
 pub const LSP_TRUST_COMMAND: &str = "lsp.trust";
+/// Custom command id `:checkhealth` produces.
+pub const CHECK_HEALTH_COMMAND: &str = "health.check";
 /// Custom command id `:lspinfo` produces.
 pub const LSP_INFO_COMMAND: &str = "lsp.info";
 /// Custom command id `:lsprestart [server]` produces (`"lsp.restart"` or `"lsp.restart <server>"`).
@@ -561,7 +566,7 @@ impl ModalEngine {
         &self,
         editor: &EditorState,
     ) -> Option<VisualSelectionSnapshot> {
-        if !self.mode.is_visual() {
+        if !self.mode.is_visual() && self.mode != Mode::Select {
             return None;
         }
         let vis = self.visual?;
@@ -576,69 +581,6 @@ impl ModalEngine {
             cursor: editor.cursor(),
             block_want_eol: vis.block_want_eol,
         })
-    }
-
-    /// Exits Visual mode to Normal mode when window or tab focus changes externally (e.g. mouse click).
-    pub fn exit_visual_on_focus_change(&mut self) {
-        self.visual = None;
-        self.grammar.clear();
-        if self.mode.is_visual() || self.mode == Mode::OperatorPending {
-            self.mode = Mode::Normal;
-        }
-    }
-
-    /// Handles a left-button mouse press inside the active window (`mouse=a`).
-    ///
-    /// Like Neovim's `<LeftMouse>`, a press ends any active Visual selection (recording
-    /// `'<`/`'>` and `gv` state) and cancels a pending operator. The caller then moves the
-    /// cursor to the clicked position.
-    pub fn mouse_press(&mut self, editor: &mut EditorState) {
-        if self.mode.is_visual() {
-            self.grammar.clear();
-            self.finish_visual_to_normal(editor);
-        } else if self.mode == Mode::OperatorPending {
-            self.grammar.clear();
-            self.mode = Mode::Normal;
-        }
-    }
-
-    /// Handles a left-button mouse drag to `target` inside the active window (`mouse=a`).
-    ///
-    /// Like Neovim's `<LeftDrag>`: from Normal (or Insert, which is left first) it starts a
-    /// characterwise Visual selection anchored where the button was pressed (the current
-    /// cursor); in Visual mode it only extends the selection. The cursor follows `target`.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ModalError`] when leaving Insert mode fails.
-    pub fn mouse_drag(
-        &mut self,
-        editor: &mut EditorState,
-        target: CharIdx,
-    ) -> Result<(), ModalError> {
-        match self.mode {
-            Mode::Visual(_) => {}
-            // A drag that has not left the pressed cell does not start a selection.
-            _ if target == editor.cursor() => return Ok(()),
-            Mode::Normal | Mode::OperatorPending | Mode::Insert => {
-                let anchor = editor.cursor();
-                if self.mode == Mode::Insert {
-                    self.exit_insert(editor)?;
-                }
-                self.grammar.clear();
-                let max_char = editor.active_buffer().text_end().0;
-                let anchor = CharIdx(anchor.0.min(max_char));
-                self.mode = Mode::Visual(VisualKind::Char);
-                self.visual = Some(VisualState {
-                    kind: VisualKind::Char,
-                    anchor,
-                    block_want_eol: false,
-                });
-            }
-            Mode::Command | Mode::Select => return Ok(()),
-        }
-        editor.set_cursor(target);
-        Ok(())
     }
 
     /// Returns a shared reference to the [`KeymapRegistry`].

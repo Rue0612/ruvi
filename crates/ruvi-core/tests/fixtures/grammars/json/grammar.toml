@@ -2,3 +2,4 @@
 name = "json"
 file_types = ["json", "jsonc"]
 file_names = [".prettierrc"]
+url = "https://github.com/tree-sitter/tree-sitter-json"

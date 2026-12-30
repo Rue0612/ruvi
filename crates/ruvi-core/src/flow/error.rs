@@ -2,8 +2,10 @@
 
 use thiserror::Error;
 
+use super::card::MAX_CARD_AFTER;
 use super::types::{
-    MAX_FLOW_ACTIONS, MAX_FLOW_COLUMNS, MAX_FLOW_FILTERS, MAX_FLOW_TAGS, MAX_FLOWS_PER_PLUGIN,
+    MAX_FLOW_ACTIONS, MAX_FLOW_COLUMNS, MAX_FLOW_FILTERS, MAX_FLOW_FOLDERS, MAX_FLOW_TAGS,
+    MAX_FLOWS_PER_PLUGIN,
 };
 
 /// Validation and ownership errors for flow store operations.
@@ -61,6 +63,9 @@ pub enum FlowError {
     /// A card or summary has more lines or runs of text than allowed.
     #[error("{0} has too many lines or runs of text")]
     TooMuchText(&'static str),
+    /// A card named more than [`MAX_CARD_AFTER`] others that end first.
+    #[error("a card may come after at most {MAX_CARD_AFTER} others")]
+    TooManyBefore,
     /// Reference to a node id that does not exist in the flow.
     #[error("unknown node `{0}`")]
     UnknownNode(String),
@@ -70,6 +75,9 @@ pub enum FlowError {
     /// Column count exceeded [`MAX_FLOW_COLUMNS`].
     #[error("flow may have at most {MAX_FLOW_COLUMNS} columns")]
     TooManyColumns,
+    /// Folder count exceeded [`MAX_FLOW_FOLDERS`].
+    #[error("flow may have at most {MAX_FLOW_FOLDERS} folders")]
+    TooManyFolders,
     /// Tag count on a node or edge exceeded [`MAX_FLOW_TAGS`].
     #[error("`{0}` may have at most {MAX_FLOW_TAGS} tags")]
     TooManyTags(String),

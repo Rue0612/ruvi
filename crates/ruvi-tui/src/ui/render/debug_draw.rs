@@ -18,7 +18,10 @@ pub(super) const fn ink_fg(ink: DebugInk, theme: &UiTheme) -> (Color, CellModifi
         DebugInk::Faint => (theme.gutter_fg, CellModifiers::NONE),
         DebugInk::Value => (theme.debug.value, CellModifiers::NONE),
         DebugInk::Changed => (theme.debug.changed, CellModifiers::BOLD),
-        DebugInk::Breakpoint(kind) => (theme.debug.sign_fg(kind), CellModifiers::NONE),
+        DebugInk::Breakpoint(kind) => (
+            theme.debug.sign_fg(kind, theme.gutter_fg),
+            CellModifiers::NONE,
+        ),
     }
 }
 

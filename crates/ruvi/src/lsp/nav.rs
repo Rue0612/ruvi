@@ -7,7 +7,6 @@
 //! [`LspSync::request`]: crate::lsp::sync::LspSync::request
 
 use ruvi_core::coords::BufferRow;
-use ruvi_core::editor::diagnostics::FloatMode;
 use ruvi_core::editor::{DocLine, EditorState, QfWindowKind};
 use ruvi_core::quickfix::{DiagSeverity, QuickfixEntry};
 use ruvi_protocols::lsp::navigate::{NavKind, NavLocation, NavOutcome};
@@ -17,6 +16,9 @@ const HOVER_WIDTH: usize = 76;
 
 /// Tallest hover float, in lines.
 const HOVER_LINES: usize = 30;
+
+/// Said when the config turns the language servers off.
+pub(crate) const TURNED_OFF: &str = "Language servers are turned off (lsp = false)";
 
 /// The key commands this module answers (their keys are in [`crate::keymaps`]).
 const COMMANDS: [(&str, NavKind); 7] = [
@@ -36,12 +38,6 @@ pub fn kind_of_command(command: &str) -> Option<NavKind> {
         .iter()
         .find(|(id, _)| *id == command)
         .map(|(_, kind)| *kind)
-}
-
-/// A second signature request closes the signature window, as in Neovim.
-/// Returns whether `kind` was handled that way, so no server is asked.
-pub fn close_signature(editor: &mut EditorState, kind: NavKind) -> bool {
-    kind == NavKind::SignatureHelp && editor.close_cursor_float(FloatMode::Insert)
 }
 
 /// Hover Markdown as float lines: code fences are dropped and mark their
@@ -127,20 +123,27 @@ fn wrap(line: &str, out: &mut Vec<DocLine>) {
 pub fn show(editor: &mut EditorState, kind: NavKind, outcome: NavOutcome) -> Option<String> {
     match outcome {
         NavOutcome::Hover(markdown) => {
-            editor.open_doc_float(hover_lines(&markdown), FloatMode::Normal);
+            editor.open_doc_float(hover_lines(&markdown));
             None
         }
         NavOutcome::Signature(signature) => {
-            let line = DocLine {
+            editor.set_signature(Some(DocLine {
                 text: signature.label,
                 code: Some(String::new()),
                 current: signature.current,
-            };
-            editor.open_doc_float(vec![line], FloatMode::Insert);
+            }));
             None
         }
         NavOutcome::Locations(found) => show_locations(editor, kind, &found),
+        // A list of the picker, not something of the editor.
+        NavOutcome::Symbols(_) => None,
+        // Lit where they are, by `word_uses`.
+        NavOutcome::Uses(_) => None,
         NavOutcome::Nothing => Some(format!("No {} found", kind.label())),
+        NavOutcome::Stale => Some(format!(
+            "The language server was busy: ask for the {} again",
+            kind.label()
+        )),
         NavOutcome::Unsupported => Some(format!("No language server gives {}", kind.label())),
         NavOutcome::Failed(why) => Some(format!("Language server: {why}")),
     }
@@ -179,7 +182,6 @@ fn show_locations(
 
 #[cfg(test)]
 mod tests {
-    use ruvi_protocols::lsp::navigate::SignatureLine;
 
     use super::*;
 
@@ -243,36 +245,6 @@ mod tests {
             }
             assert_eq!(got, Some(want), "{keys}");
         }
-    }
-
-    #[test]
-    fn a_second_signature_request_closes_the_window() {
-        let mut editor = EditorState::new();
-        editor.open_text("f(\n", None);
-        let kind = NavKind::SignatureHelp;
-        assert!(!close_signature(&mut editor, kind), "nothing is open yet");
-        let signature = SignatureLine {
-            label: "fn f()".to_owned(),
-            current: None,
-        };
-        show(&mut editor, kind, NavOutcome::Signature(signature));
-        assert!(!close_signature(&mut editor, NavKind::Hover));
-        assert!(close_signature(&mut editor, kind));
-        assert!(
-            !close_signature(&mut editor, kind),
-            "the next one asks again"
-        );
-    }
-
-    #[test]
-    fn a_hover_window_is_not_a_signature_window() {
-        let mut editor = EditorState::new();
-        show(
-            &mut editor,
-            NavKind::Hover,
-            NavOutcome::Hover("docs".to_owned()),
-        );
-        assert!(!close_signature(&mut editor, NavKind::SignatureHelp));
     }
 
     #[test]

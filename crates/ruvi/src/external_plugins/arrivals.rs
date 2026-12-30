@@ -11,7 +11,7 @@ use ruvi_protocols::plugin::{
 
 use serde_json::Value;
 
-use super::host_ui::PluginUi;
+use super::host_ui::{CallScope, PluginUi};
 use super::map_tab::{self, MapTab};
 use super::review::PluginReviews;
 use super::roots::Root;
@@ -29,20 +29,33 @@ impl PluginUi {
         method: &str,
         params: Value,
         editor: &mut EditorState,
-        roots: &[Root],
+        scope: &CallScope,
     ) -> Result<Value, ResponseError> {
         match method {
             methods::REVIEW_PROPOSE => {
-                let params = take_params(params)?;
-                let result = self.propose_review(plugin, &params, editor, roots)?;
+                let params: ReviewProposeParams = take_params(params)?;
+                let roots = self.review_roots(plugin, params.list.is_some(), scope);
+                let result = self.propose_review(plugin, &params, editor, &roots)?;
                 return Ok(to_value(&result));
             }
             methods::REVIEW_UPDATE => {
-                self.update_review(plugin, &take_params(params)?, editor, roots)?;
+                let params: ReviewUpdateParams = take_params(params)?;
+                let is_list = self.reviews.is_list(params.review.0);
+                let roots = self.review_roots(plugin, is_list, scope);
+                self.update_review(plugin, &params, editor, &roots)?;
             }
             _ => self.focus_review(plugin, &take_params(params)?, editor)?,
         }
         Ok(Value::Null)
+    }
+
+    /// The folders whose files a review of `plugin` may change. A list of
+    /// texts is only for the plugin's own files (decision 0118).
+    fn review_roots(&self, plugin: &str, is_list: bool, scope: &CallScope) -> Vec<Root> {
+        if is_list {
+            return vec![scope.data_dir.clone()];
+        }
+        self.allowed_roots(plugin, scope)
     }
 
     /// Serves `review/propose`: the review opens behind the current tab, and

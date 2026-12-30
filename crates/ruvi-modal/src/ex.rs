@@ -495,6 +495,10 @@ fn parse_plain_command(body: &str) -> Result<ExCommand, ModalError> {
             Ok(ExCommand::WorkingDir(DirCommand::Print))
         }
         "trust" => Ok(ExCommand::Trust(opt_arg(rest))),
+        "che" | "checkhealth" => {
+            no_args(cmd, rest)?;
+            Ok(ExCommand::CheckHealth)
+        }
         "lspinfo" => {
             no_args(cmd, rest)?;
             Ok(ExCommand::LspInfo)

@@ -122,6 +122,11 @@ fn only_the_owner_streams_into_its_transcript() {
         Err(PERMISSION_DENIED)
     );
     assert!(rig.docked.may_stream(e, "spy", other, &write).is_ok());
+    rig.editor.set_draft(other);
+    assert_eq!(
+        denied(rig.docked.may_stream(&rig.editor, "spy", other, &write)),
+        Err(PERMISSION_DENIED)
+    );
 
     // The stream lands although the user cannot edit the buffer, and the
     // buffer stays clean so `:q` never asks to save it.

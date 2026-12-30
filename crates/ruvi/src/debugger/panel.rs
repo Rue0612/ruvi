@@ -357,7 +357,12 @@ fn add_breakpoint(placed: &PlacedBreakpoint<'_>, lines: &mut Lines) {
         condition,
         hits,
         message,
+        waiting,
     } = placed.breakpoint;
+    if *waiting {
+        let off = "    off since Ruvi closed".to_owned();
+        lines.add(vec![(DebugInk::Faint, off)], Entry::Text);
+    }
     let details = [("if", condition), ("hits", hits), ("print", message)];
     for (word, text) in details {
         if let Some(text) = text {

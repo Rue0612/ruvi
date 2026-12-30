@@ -14,6 +14,16 @@ fn percent_of(total: u16, part: u8, min: u16) -> u16 {
     u16::try_from(value).unwrap_or(total).max(min).min(total)
 }
 
+impl OpenView {
+    /// The parts of the window when it takes all of `area`.
+    fn parts_in(&self, area: Rect) -> Layout {
+        let layout = Layout::new(&self.view, &self.asker, area);
+        let mut wrapped = self.wrapped.borrow_mut();
+        let index = row_index(&mut wrapped, &self.view, layout.cols());
+        layout.with_detail(index.details(), index.total())
+    }
+}
+
 impl PluginViews {
     /// The most room `view` takes on a screen of `cols` x `rows`, or `None`
     /// when the screen is too small.
@@ -73,7 +83,7 @@ impl PluginViews {
     /// floating window is only as tall as its text needs.
     pub(super) fn layout_of(&self, open: &OpenView, term: (u16, u16)) -> Option<Layout> {
         let area = self.rect_of(&open.view, term.0, term.1)?;
-        let layout = Layout::new(&open.view, &open.asker, area);
+        let layout = open.parts_in(area);
         if open.view.kind != ViewKind::Float {
             return Some(layout);
         }
@@ -86,7 +96,7 @@ impl PluginViews {
     fn room_of(&self, open: &OpenView) -> Option<(u16, u16)> {
         let (cols, rows) = self.screen?;
         let area = self.rect_of(&open.view, cols, rows)?;
-        let text = Layout::new(&open.view, &open.asker, area).text;
+        let text = open.parts_in(area).text;
         Some((text.width, text.height))
     }
 

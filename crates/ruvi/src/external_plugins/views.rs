@@ -28,7 +28,7 @@ use ruvi_protocols::plugin::{
 use ruvi_tui::ui::{CellGrid, MouseButton, MouseEvent, MouseKind, UiTheme};
 
 use super::confirm::asker;
-use super::views_draw::{Layout, RowIndex, Shown, draw_too_small, draw_view, row_index};
+use super::views_draw::{Layout, RowIndex, Shown, details, draw_too_small, draw_view, row_index};
 use crate::config::PluginHostConfig;
 use crate::plugin::{HostRequest, LoadOn, Plugin, PluginContext, PluginSpec};
 
@@ -191,10 +191,10 @@ impl PluginViews {
         if view.kind == ViewKind::Home {
             return Err("a home view is opened with ui/open, never turned into one".to_owned());
         }
-        if view.lines.len() > MAX_VIEW_LINES {
+        let lines = view.lines.len() + details::lines_of(view);
+        if lines > MAX_VIEW_LINES {
             return Err(format!(
-                "a view may have at most {MAX_VIEW_LINES} lines, this one has {}",
-                view.lines.len()
+                "a view may have at most {MAX_VIEW_LINES} lines, this one has {lines}"
             ));
         }
         for (name, percent) in [("width", view.width), ("height", view.height)] {
@@ -204,6 +204,7 @@ impl PluginViews {
         }
         field::check(view)?;
         copy::check(view)?;
+        details::check(view)?;
         let mut keys = Vec::with_capacity(view.keys.len());
         for (index, key) in view.keys.iter().enumerate() {
             let press = match KeySequence::parse(&key.key) {

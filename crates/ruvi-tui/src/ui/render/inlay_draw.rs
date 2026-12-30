@@ -57,9 +57,10 @@ impl<'a> RowHints<'a> {
                 if width > 0 && vis_col >= left && vis_col + width <= right {
                     let col = screen + u16::try_from(vis_col - left).unwrap_or(0);
                     let (fg, bg) = (theme.inlay_hint_fg, theme.inlay_hint_bg);
-                    grid.set_cell(row, col, g, fg, bg, None, CellModifiers::NONE);
+                    let mods = CellModifiers::ITALIC.union(CellModifiers::MARKED_SUBTLE);
+                    grid.set_cell(row, col, g, fg, bg, None, mods);
                     if width == 2 {
-                        grid.set_continuation(row, col + 1, fg, bg, None, CellModifiers::NONE);
+                        grid.set_continuation(row, col + 1, fg, bg, None, mods);
                     }
                 }
                 vis_col += width;

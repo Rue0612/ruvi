@@ -3,6 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::flow_card::{FlowCard, FlowSpan};
 use super::flow_layout::{FlowColumn, FlowLayout, FlowMapAction};
 use super::review::{ReviewId, ReviewLayout, ReviewSide};
 use super::ui::ViewId;
@@ -46,92 +47,6 @@ pub enum FlowStyle {
     Risk,
     /// Secondary, dimmed text.
     Muted,
-}
-
-/// The border of a [`FlowCard`].
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum FlowBorder {
-    /// A filled card with a bar on its left.
-    #[default]
-    None,
-    /// Two lines.
-    Double,
-    /// Round corners.
-    Rounded,
-    /// A dashed line.
-    Dashed,
-    /// One plain line, square corners.
-    Square,
-    /// A folder: a tab with the card's label over a tinted body, no line
-    /// around it.
-    Folder,
-}
-
-/// A run of text of a [`FlowCard`] with one style.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct FlowSpan {
-    /// Text; control characters are dropped.
-    #[serde(default)]
-    pub text: String,
-    /// Style of the text.
-    #[serde(default)]
-    pub style: FlowStyle,
-    /// In a card's lines: it and what follows go to the right end.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub right: bool,
-    /// In a card's lines: a bar before the text, in the line's free room.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub progress: Option<FlowProgress>,
-}
-
-/// How far something is, drawn as a bar.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct FlowProgress {
-    /// Steps done.
-    pub done: u32,
-    /// All steps.
-    pub total: u32,
-}
-
-/// What a node of an `around` map shows beside its title.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct FlowCard {
-    /// What the node is (`PROJECT`).
-    #[serde(default)]
-    pub label: String,
-    /// The border, which tells one kind of node from another.
-    #[serde(default)]
-    pub border: FlowBorder,
-    /// Style of the border or bar.
-    #[serde(default)]
-    pub style: FlowStyle,
-    /// Shown at the right end of the title.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub status: Option<FlowSpan>,
-    /// The lines under the title.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub lines: Vec<Vec<FlowSpan>>,
-    /// Name of the map the card is on; without one, the outer map.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub map: Option<String>,
-    /// Its fixed place on that map. Without one it takes the free place
-    /// nearest to the middle.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub place: Option<FlowPlace>,
-    /// Name of the map it opens. Several cards may open the same one.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub opens: Option<String>,
-}
-
-/// A place on an `around` map, counted from the card in the middle.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct FlowPlace {
-    /// Columns to the right; negative to the left.
-    pub column: i16,
-    /// Rows down; negative up.
-    pub row: i16,
 }
 
 /// The two ends of an edge to remove.
@@ -377,6 +292,20 @@ pub struct UiFlowOpenParams {
     /// that has them can also be seen as a board.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub columns: Vec<FlowColumn>,
+    /// The stages of the flow's timeline, from left to right. An `around`
+    /// map that has them can also be seen as a timeline.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stages: Vec<FlowColumn>,
+    /// The nodes that are folders, in order: those of a `modules` map, or
+    /// those over the timeline, such as the versions of a project. The
+    /// timeline shows the cards of one at a time. A card says which is its
+    /// own with `folder`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub folders: Vec<String>,
+    /// What the map is called beside the names of the other ways to see the
+    /// flow; `Map` when left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub map_name: Option<String>,
     /// The line over an `around` map, such as its counts.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub summary: Vec<FlowSpan>,
@@ -444,6 +373,12 @@ pub struct UiFlowUpdateParams {
     /// Replace the columns of the board when `Some`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub columns: Option<Vec<FlowColumn>>,
+    /// Replace the stages of the timeline when `Some`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stages: Option<Vec<FlowColumn>>,
+    /// Replace the folders over the timeline when `Some`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folders: Option<Vec<String>>,
     /// Replace the line over an `around` map when `Some`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub summary: Option<Vec<FlowSpan>>,

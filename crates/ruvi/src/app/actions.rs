@@ -1,11 +1,11 @@
 //! Carrying out what the modal engine and the built-in features ask for:
 //! actions, help topics, host requests and plugin events.
 
+pub(crate) use super::host_requests::apply_host_requests;
 use super::pending_save::{Step, run_action, run_queued};
 use super::read_only_view::{open_help_topic, open_messages};
-use super::services::finish_open_file;
 use crate::*;
-use ruvi_modal::ex_run::PROGRAM_OUTPUT_COMMAND;
+use ruvi_modal::ex_run::{PROGRAM_OUTPUT_COMMAND, PROGRAM_START_COMMAND};
 
 pub(crate) fn execute_actions(
     actions: Vec<Action>,
@@ -149,6 +149,9 @@ pub(crate) fn execute_single_action(
                         sync_viewport(editor, grid.width(), grid.height());
                     }
                 }
+                DispatchOutcome::Custom(cmd_id) if cmd_id.as_str() == PROGRAM_START_COMMAND => {
+                    super::programs::start(modal, services);
+                }
                 DispatchOutcome::Custom(cmd_id) if cmd_id.as_str() == PROGRAM_OUTPUT_COMMAND => {
                     super::programs::show_output(editor, modal, grid);
                 }
@@ -180,7 +183,7 @@ pub(crate) fn execute_single_action(
                     if cmd_id.as_str() == lsp::hints::TOGGLE_COMMAND =>
                 {
                     let message = if services.lsp.is_none() {
-                        "Language servers are turned off (lsp = false)"
+                        lsp::nav::TURNED_OFF
                     } else if editor.toggle_inlay_hints() {
                         "Inlay hints on"
                     } else {
@@ -196,7 +199,7 @@ pub(crate) fn execute_single_action(
                 {
                     let message = match services.lsp.as_mut() {
                         Some(lsp) => lsp.format(editor),
-                        None => Some("Language servers are turned off (lsp = false)".to_owned()),
+                        None => Some(lsp::nav::TURNED_OFF.to_owned()),
                     };
                     if let Some(message) = message {
                         modal.set_status_message(Some(message));
@@ -205,14 +208,10 @@ pub(crate) fn execute_single_action(
                 DispatchOutcome::Custom(cmd_id)
                     if lsp::nav::kind_of_command(cmd_id.as_str()).is_some() =>
                 {
-                    if let Some(kind) = lsp::nav::kind_of_command(cmd_id.as_str())
-                        && !lsp::nav::close_signature(editor, kind)
-                    {
+                    if let Some(kind) = lsp::nav::kind_of_command(cmd_id.as_str()) {
                         let message = match services.lsp.as_mut() {
                             Some(lsp) => lsp.request(editor, kind),
-                            None => {
-                                Some("Language servers are turned off (lsp = false)".to_owned())
-                            }
+                            None => Some(lsp::nav::TURNED_OFF.to_owned()),
                         };
                         if let Some(message) = message {
                             modal.set_status_message(Some(message));
@@ -320,102 +319,6 @@ pub(crate) fn execute_single_action(
         }
     }
     Ok(None)
-}
-
-pub(crate) fn apply_host_requests(
-    requests: Vec<HostRequest>,
-    editor: &mut EditorState,
-    modal: &mut ModalEngine,
-    config: &RuviConfig,
-    grid: &mut CellGrid,
-    services: &mut RuntimeServices,
-) {
-    for request in requests {
-        match request {
-            HostRequest::OpenFile(path) => match editor.open_file(&path) {
-                Ok(_) => finish_open_file(editor, modal, config, grid, services),
-                Err(err) => modal.show_error(err.to_string()),
-            },
-            HostRequest::GoToTab(tab) => {
-                if editor.switch_tab(tab) {
-                    modal.exit_visual_on_focus_change();
-                    finish_open_file(editor, modal, config, grid, services);
-                }
-            }
-            HostRequest::CloseTab { tab, save } => {
-                super::open_list::close(tab, save, editor, modal, config, grid, services);
-            }
-            HostRequest::OpenFileAt { path, row, col } => match editor.open_file(&path) {
-                Ok(_) => {
-                    let pos = editor
-                        .active_buffer()
-                        .point_to_char(ruvi_core::coords::BufferPoint::new(BufferRow(row), col));
-                    editor.set_cursor(pos);
-                    finish_open_file(editor, modal, config, grid, services);
-                }
-                Err(err) => modal.show_error(err.to_string()),
-            },
-            HostRequest::OpenPending { target, map } => {
-                super::pending::go_to(&target, map, editor, grid, services);
-                sync_buffer_services(editor, modal, services, config);
-            }
-            HostRequest::RevealInTree(path) => {
-                if config.file_tree {
-                    services.plugins.load(file_tree::PLUGIN_NAME);
-                    if let Some(tree) = services.plugins.get_mut::<FileTree>() {
-                        let root = services.externals.as_ref();
-                        tree.follow_tab_root(root.and_then(|ext| ext.active_tab_root(editor)));
-                        tree.reveal(&path);
-                    }
-                } else {
-                    modal.set_status_message(Some("The file tree is turned off".to_owned()));
-                }
-            }
-            HostRequest::Yank(text) => {
-                editor.yank_to_register(
-                    None,
-                    RegisterEntry {
-                        text,
-                        kind: RegisterKind::Charwise,
-                        block_width: None,
-                    },
-                );
-                // A path yanked by a plugin is not a `TextYankPost`.
-                let _ = editor.take_yank_event();
-            }
-            HostRequest::SetBreakpoint {
-                buffer,
-                row,
-                breakpoint,
-            } => editor.set_breakpoint(buffer, row, Some(breakpoint)),
-            HostRequest::Copy(text) => {
-                let done = services.copier.copy(text);
-                modal.set_status_message(Some(done));
-            }
-            HostRequest::Message(msg) => modal.set_status_message(Some(msg)),
-            chosen @ (HostRequest::Help(_) | HostRequest::CommandLine(_) | HostRequest::Run(_)) => {
-                super::search_lists::accept(chosen, editor, modal, config, grid, services);
-            }
-            HostRequest::PathRenamed { old_path, new_path } => {
-                editor.rename_open_buffer_path(&old_path, &new_path);
-                if let Some(ref mut w) = services.watcher {
-                    let _ = w.unwatch_buffer_file(&old_path);
-                    let _ = w.watch_buffer_file(&new_path);
-                }
-                sync_buffer_services(editor, modal, services, config);
-                crate::app::buffers::invalidate_picker_paths(services, &[&old_path, &new_path]);
-                services
-                    .plugin_events
-                    .push(PluginEvent::FileDidRename { old_path, new_path });
-            }
-            HostRequest::PathRemoved(path) => {
-                if let Some(ref mut w) = services.watcher {
-                    let _ = w.unwatch_buffer_file(&path);
-                }
-                crate::app::buffers::invalidate_picker_paths(services, &[&path]);
-            }
-        }
-    }
 }
 
 /// Queues a [`PluginEvent::KeyHints`] when what can follow the typed keys
