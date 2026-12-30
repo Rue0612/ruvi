@@ -1,5 +1,5 @@
 use ruvi_protocols::plugin::{Span, Style, ViewKey};
-use ruvi_tui::ui::{CellModifiers, Color, PluginRole, SELECTION_GLYPH};
+use ruvi_tui::ui::{Color, PluginRole};
 
 use super::*;
 
@@ -209,21 +209,21 @@ fn long_lists_scroll_with_the_cursor() {
 fn placement_follows_the_kind_and_defaults_come_from_the_options() {
     let views = PluginViews::new(SIZES);
     let float = views.rect_of(&View::default(), 100, 32).unwrap();
-    assert_eq!((float.width, float.left), (60, 20));
+    assert_eq!((float.width, float.col), (60, 20));
     let right = View {
         kind: ViewKind::PanelRight,
         ..View::default()
     };
     let right = views.rect_of(&right, 100, 32).unwrap();
-    assert_eq!((right.width, right.left, right.top), (40, 60, 0));
+    assert_eq!((right.width, right.col, right.row), (40, 60, 0));
     let bottom = View {
         kind: ViewKind::PanelBottom,
         height: Some(20),
         ..View::default()
     };
     let bottom = views.rect_of(&bottom, 100, 32).unwrap();
-    assert_eq!((bottom.width, bottom.left), (100, 0));
-    assert_eq!(bottom.top + bottom.height, 30, "above the status rows");
+    assert_eq!((bottom.width, bottom.col), (100, 0));
+    assert_eq!(bottom.row + bottom.height, 30, "above the status rows");
     assert!(views.rect_of(&View::default(), 10, 32).is_none());
 }
 
@@ -264,58 +264,7 @@ fn contrast_ratio(a: Color, b: Color) -> f64 {
 }
 
 #[test]
-fn list_view_draws_selection_marker_bold_text_and_aligned_padding() {
-    let mut views = PluginViews::new(SIZES);
-    views.open("store", list_view(3)).unwrap();
-    let (grid, theme) = screen(&views);
-
-    let sel_row = (0..grid.height())
-        .find(|&r| grid.row_text(r).contains("item 0"))
-        .expect("selected row");
-    let unsel_row = (0..grid.height())
-        .find(|&r| grid.row_text(r).contains("item 1"))
-        .expect("unselected row");
-
-    let sel_text = grid.row_text(sel_row);
-    let unsel_text = grid.row_text(unsel_row);
-    assert!(
-        sel_text.contains(&format!(" {SELECTION_GLYPH} item 0")),
-        "expected selection marker before item 0:\n{sel_text}"
-    );
-    assert!(
-        unsel_text.contains("   item 1"),
-        "expected matching padding spaces before item 1:\n{unsel_text}"
-    );
-
-    let marker_col = u16::try_from(sel_text.chars().position(|c| c == '❯').unwrap()).unwrap();
-    let marker_cell = grid.get(sel_row, marker_col).unwrap();
-    assert_eq!(marker_cell.fg, theme.dialog_key_fg);
-    assert_eq!(marker_cell.bg, theme.cursorline_bg);
-    assert!(marker_cell.modifiers.contains(CellModifiers::BOLD));
-
-    let item0_col = u16::try_from(sel_text.chars().position(|c| c == 'i').unwrap()).unwrap();
-    let item1_col = u16::try_from(unsel_text.chars().position(|c| c == 'i').unwrap()).unwrap();
-    assert_eq!(
-        item0_col, item1_col,
-        "selected and unselected text columns must stay aligned"
-    );
-    assert!(
-        grid.get(sel_row, item0_col)
-            .unwrap()
-            .modifiers
-            .contains(CellModifiers::BOLD)
-    );
-    assert!(
-        !grid
-            .get(unsel_row, item1_col)
-            .unwrap()
-            .modifiers
-            .contains(CellModifiers::BOLD)
-    );
-}
-
-#[test]
-fn selected_muted_text_meets_wcag_aa_contrast_over_cursorline_bg() {
+fn selected_muted_text_meets_wcag_aa_contrast_on_the_selected_row() {
     let mut views = PluginViews::new(SIZES);
     let view = View {
         title: Some("Chats".to_owned()),
@@ -346,7 +295,7 @@ fn selected_muted_text_meets_wcag_aa_contrast_over_cursorline_bg() {
     )
     .unwrap();
     let cell = grid.get(sel_row, col).unwrap();
-    assert_eq!(cell.bg, theme.cursorline_bg);
+    assert_eq!(cell.bg, theme.dialog_selected_bg);
     let ratio = contrast_ratio(cell.fg, cell.bg);
     assert!(
         ratio >= 4.5,
@@ -494,3 +443,6 @@ fn small_viewports_draw_close_notice_while_focused_and_close_on_esc_or_q() {
 
 #[path = "views_pointer_tests.rs"]
 mod pointer;
+
+#[path = "views_look_tests.rs"]
+mod look;

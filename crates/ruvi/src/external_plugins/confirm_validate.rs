@@ -3,10 +3,10 @@
 
 use std::collections::BTreeSet;
 
-use ruvi_core::overlays::{DialogChoice, DialogSnapshot};
+use ruvi_core::overlays::{DialogChoice, DialogKind, DialogSnapshot};
 use ruvi_core::visible_text::is_invisible;
 use ruvi_protocols::jsonrpc::ResponseError;
-use ruvi_protocols::plugin::{ConfirmChoice, UiConfirmParams};
+use ruvi_protocols::plugin::{ConfirmChoice, ConfirmKind, UiConfirmParams};
 use ruvi_tui::ui::{is_unsafe_control, sanitize_text};
 
 use super::{
@@ -63,7 +63,8 @@ pub fn validate_confirm(
         choices,
         cancel_index,
     )
-    .asked_by(asker(plugin));
+    .asked_by(asker(plugin))
+    .of_kind(dialog_kind(params.kind));
     if let Some(default_id) = params.default_id.as_deref() {
         validate_identifier(default_id, "default_id")?;
         let Some(default_index) = choice_ids.iter().position(|cid| cid == default_id) else {
@@ -167,12 +168,43 @@ fn validate_identifier(id: &str, field: &str) -> Result<(), ResponseError> {
     Ok(())
 }
 
-/// The title as the dialog shows it.
+const fn dialog_kind(kind: ConfirmKind) -> DialogKind {
+    match kind {
+        ConfirmKind::Plain => DialogKind::Plain,
+        ConfirmKind::Caution => DialogKind::Caution,
+        ConfirmKind::Danger => DialogKind::Danger,
+    }
+}
+
+/// The title as the dialog shows it. A start that reads as Ruvi's own words
+/// for who asks (`Plugin <name>:`) is left out: only [`asker`] says that.
 fn clean_title(raw_title: &str) -> String {
-    if draws_nothing(raw_title) {
+    let title = without_asker(raw_title);
+    if draws_nothing(raw_title) || title.is_empty() {
         return DEFAULT_CONFIRM_TITLE.to_owned();
     }
-    sanitize_line(raw_title).trim().to_owned()
+    title
+}
+
+/// `raw_title` as Ruvi shows it, without a start that reads as its own words
+/// for who asks.
+pub(in crate::external_plugins) fn without_asker(raw_title: &str) -> String {
+    let clean = sanitize_line(raw_title);
+    let mut title = clean.trim();
+    while let Some(rest) = after_asker(title) {
+        title = rest;
+    }
+    title.to_owned()
+}
+
+/// What follows `Plugin <name>:` at the start of `title`, in any case and
+/// with any blanks, if it starts so.
+fn after_asker(title: &str) -> Option<&str> {
+    let word = PLUGIN_ASKER_PREFIX.trim_end();
+    let start = title.get(..word.len())?;
+    let (name, rest) = title[word.len()..].split_once(':')?;
+    let one_name = name.starts_with(char::is_whitespace) && name.split_whitespace().count() == 1;
+    (start.eq_ignore_ascii_case(word) && one_name).then(|| rest.trim_start())
 }
 
 /// Who asks, as the dialog shows it apart from the title, so the user knows
@@ -207,9 +239,7 @@ mod tests {
             message: "Allow action?".to_owned(),
             choices: vec![choice("allow", "Allow"), choice("deny", "Deny")],
             cancel_id: Some("deny".to_owned()),
-            default_id: None,
-            approve_id: None,
-            chat: None,
+            ..UiConfirmParams::default()
         };
         let validated = validate_confirm("demo", &params).unwrap();
         assert_eq!(validated.snapshot().selected, 1);
@@ -264,9 +294,8 @@ mod tests {
             message: "M".to_owned(),
             choices: vec![choice("no", Some('y')), choice("yes", None)],
             cancel_id: Some("no".to_owned()),
-            default_id: None,
             approve_id: Some(approve.to_owned()),
-            chat: None,
+            ..UiConfirmParams::default()
         };
         let validated = validate_confirm("demo", &params("yes")).unwrap();
         let mut snapshot = validated.snapshot().clone();
@@ -276,6 +305,43 @@ mod tests {
         for bad in ["no", "missing"] {
             let err = validate_confirm("demo", &params(bad)).unwrap_err();
             assert_eq!(err.code, error_codes::INVALID_PARAMS, "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_question_of_any_kind_still_names_its_plugin() {
+        for (kind, shown) in [
+            (ConfirmKind::Plain, DialogKind::Plain),
+            (ConfirmKind::Caution, DialogKind::Caution),
+            (ConfirmKind::Danger, DialogKind::Danger),
+        ] {
+            let params = UiConfirmParams {
+                title: "Delete the chat?".to_owned(),
+                choices: vec![choice("yes", "Delete"), choice("no", "Keep it")],
+                kind,
+                ..UiConfirmParams::default()
+            };
+            let valid = validate_confirm("demo", &params).unwrap();
+            assert_eq!(valid.snapshot().kind, shown);
+            assert_eq!(valid.snapshot().asker.as_deref(), Some("Plugin demo"));
+        }
+    }
+
+    #[test]
+    fn a_title_cannot_start_with_the_name_of_an_asker() {
+        for (raw, shown) in [
+            ("Plugin ruvi-harness: Delete it?", "Delete it?"),
+            ("  plugin \t other : PLUGIN more:Go on?", "Go on?"),
+            ("Plugin other:", DEFAULT_CONFIRM_TITLE),
+            (
+                "Plugin update ready: install?",
+                "Plugin update ready: install?",
+            ),
+            ("Plugins: update all?", "Plugins: update all?"),
+            ("Plugin", "Plugin"),
+            ("Ação: continuar?", "Ação: continuar?"),
+        ] {
+            assert_eq!(clean_title(raw), shown, "{raw:?}");
         }
     }
 }

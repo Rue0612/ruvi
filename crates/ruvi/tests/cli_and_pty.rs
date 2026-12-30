@@ -157,11 +157,11 @@ fn pty_dirty_quit_asks_and_cquit_exits_with_code_1() {
             (b"\x1b[?2026l", b"ix"),
             (b"[+]", b"\x1b"),
             (b"NORMAL", b":q\r"),
-            // The whole frame must be there first, or its end passes for the
-            // redraw after <Esc> and `:` arrives as part of the same escape.
-            (b"Save changes?", b""),
-            (b"\x1b[?2026l", b"\x1b"),
-            (b"\x1b[?2026l", b":cq\r"),
+            (b"Save changes?", b"\x1b"),
+            // The cursor is back in the text only once <Esc> closed the
+            // question. Any other redraw, such as a progress spinner, would
+            // send `:` too early, as part of the same escape.
+            (b"\x1b[1;7H\x1b[?25h", b":cq\r"),
         ],
     );
     assert_eq!(res.exit_code, 1);

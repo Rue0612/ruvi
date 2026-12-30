@@ -1,0 +1,22 @@
+# `u` puts the cursor where the command began. `<C-r>` does too when the change
+# is there, else it goes to the first line that changed.
+
+text a\nb\nc\nd\ne
+ox<Esc>u<C-r> => a\nx\nb\nc\nd\ne @0,0
+jOx<Esc>u<C-r> => a\nx\nb\nc\nd\ne @1,0
+jddu<C-r> => a\nc\nd\ne @1,0
+Gddu<C-r> => a\nb\nc\nd @3,0
+jyypu<C-r> => a\nb\nb\nc\nd\ne @1,0
+jAxy<Esc>u<C-r> => a\nbxy\nc\nd\ne @1,0
+ddGpgguu<C-r><C-r> => b\nc\nd\ne\na @3,0
+G:1d<CR>u => a\nb\nc\nd\ne @4,0
+G:1d<CR>u<C-r> => b\nc\nd\ne @0,0
+:4d<CR>u => a\nb\nc\nd\ne @0,0
+:4d<CR>u<C-r> => a\nb\nc\ne @3,0
+jj:%d<CR>u<C-r> =>  @0,0
+
+text one two three\n  four
+wcwx<Esc>u<C-r> => one x three\n  four @0,4
+$xu<C-r> => one two thre\n  four @0,11
+wDu<C-r> => one \n  four @0,3
+jwdwu<C-r> => one two three\n   @1,1

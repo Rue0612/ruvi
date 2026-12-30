@@ -7,6 +7,7 @@
 use std::time::{Duration, Instant};
 
 use ruvi_core::editor::{EditorState, TabId};
+use ruvi_core::flow::FlowLayout;
 use ruvi_core::flow::map::{MapLayout, MapPlacement};
 use ruvi_tui::ui::flow::{FlowMapHit, GlidingCard, hit_test_map_tab};
 
@@ -47,11 +48,14 @@ impl Shot {
         let (x, y) = at.origin();
         let cell =
             |b: &ruvi_core::flow::map::MapBox| (b.x.cast_signed() - x, b.y.cast_signed() - y);
+        let boxes = map.boxes.iter().map(|b| (b.id.clone(), cell(b)));
+        // On a board it is the board itself, under an id no card has.
+        let board = (map.shape == FlowLayout::Columns).then(|| (String::new(), (-x, -y)));
         Self {
             tab,
             size,
             cards,
-            boxes: map.boxes.iter().map(|b| (b.id.clone(), cell(b))).collect(),
+            boxes: board.into_iter().chain(boxes).collect(),
             selected: map.selected().map(|b| b.id.clone()),
         }
     }
@@ -282,6 +286,10 @@ impl MapTabs {
         let tab = editor.active_tab_id();
         if self.code_in(tab).is_some() {
             return false;
+        }
+        if let Some(layout) = self.view_at(flows, editor, at) {
+            let _ = self.show_as(layout, flows, editor);
+            return true;
         }
         let Some((flow, view)) = self.view_mut(tab) else {
             return false;

@@ -28,6 +28,7 @@ impl RuntimeServices {
             ),
             tree_float: None,
             dialog: app::dialog::DialogState::default(),
+            copier: app::copy::Copier::default(),
             questions: app::questions::Questions::new(
                 RuviConfig::default().question_delay(),
                 Instant::now(),

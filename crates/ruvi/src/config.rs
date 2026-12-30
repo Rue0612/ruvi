@@ -6,7 +6,6 @@
 //!   files (`trusted_roots.toml`, `ruvi.log`) written with `0o600`.
 
 use std::collections::BTreeMap;
-use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -179,54 +178,8 @@ impl Default for ListCharsConfig {
     }
 }
 
-/// Statusline layout name (`style` in `[statusline]`).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum StatuslineStyleName {
-    /// Like `mini.statusline`: mode, git, file name, file info, search count, `LINE:COL`.
-    #[default]
-    Modern,
-    /// One bar with the mode, file name and `row:col`.
-    Classic,
-}
-
-impl From<StatuslineStyleName> for ruvi_core::statusline::StatuslineStyle {
-    fn from(name: StatuslineStyleName) -> Self {
-        match name {
-            StatuslineStyleName::Modern => Self::Modern,
-            StatuslineStyleName::Classic => Self::Classic,
-        }
-    }
-}
-
-/// The minimap full-screen code in the map tab starts with
-/// (`default_minimap`).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum DefaultMinimap {
-    /// The map of the level the user is in.
-    #[default]
-    CurrentLevel,
-    /// The whole flow's map.
-    WholeMap,
-}
-
 /// The default `chat_block_max_height`: half the chat's height.
 pub const DEFAULT_CHAT_BLOCK_MAX_HEIGHT: f64 = 0.5;
-
-/// How j and k move in a plugin's chat (`chat_move`, decision 0032).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ChatMoveName {
-    /// A block that fits in `chat_block_max_height` is one step; a taller
-    /// one is walked line by line.
-    #[default]
-    Mixed,
-    /// Always one block.
-    Block,
-    /// Always one line.
-    Line,
-}
 
 /// Statusline settings (`[statusline]` in `config.toml`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -480,25 +433,6 @@ impl Default for SurroundConfig {
     }
 }
 
-/// Indent guides (`[indent_guides]` in `config.toml`), like indent-blankline.nvim.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct IndentGuidesConfig {
-    /// Draw `▎` guides on indent levels (`true`).
-    pub enabled: bool,
-    /// Highlight the tree-sitter scope around the cursor (`true`).
-    pub scope: bool,
-}
-
-impl Default for IndentGuidesConfig {
-    fn default() -> Self {
-        Self {
-            enabled: true,
-            scope: true,
-        }
-    }
-}
-
 /// Todo comment highlights (`[todo_comments]` in `config.toml`), like todo-comments.nvim.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -618,6 +552,10 @@ pub struct RuviConfig {
     pub autopairs: bool,
     /// Detect tabs vs spaces and the indent width on open, like guess-indent.nvim (`true`).
     pub guess_indent: bool,
+    /// Indent new lines by the grammar's syntax tree (`true`).
+    pub syntax_indent: bool,
+    /// End the last line with a line break on save (`true`, like Vim).
+    pub fixendofline: bool,
     /// Tabline: `0` never, `1` only with 2+ tabs, `2` always (`1`, like Vim).
     pub showtabline: u8,
     /// Which tabs show a close button after the label (`"hover"`).
@@ -632,6 +570,15 @@ pub struct RuviConfig {
     pub tab_preview_hold: u64,
     /// Enable the built-in file tree (`\` key and `ruvi <dir>`) (`true`).
     pub file_tree: bool,
+    /// While the services of plugins run, show an icon in the system's tray
+    /// (`true`). Linux only.
+    pub tray_icon: bool,
+    /// The file tree as a box or a sidebar (`"float"`).
+    pub file_tree_layout: FileTreeLayout,
+    /// Columns of the file tree's sidebar (`35`).
+    pub file_tree_width: u16,
+    /// Where a search shows the text of the selected file (`"palette"`: nowhere).
+    pub picker_layout: PickerLayout,
     /// Tell installed language servers about the open files (`true`).
     pub lsp: bool,
     /// Show types and parameter names inside lines; `<leader>uh` flips one buffer (`false`).
@@ -768,7 +715,13 @@ impl Default for RuviConfig {
             yank_highlight: 150,
             autopairs: true,
             guess_indent: true,
+            syntax_indent: true,
+            fixendofline: true,
             file_tree: true,
+            tray_icon: true,
+            file_tree_layout: FileTreeLayout::Float,
+            file_tree_width: FILE_TREE_WIDTH,
+            picker_layout: PickerLayout::default(),
             lsp: true,
             inlay_hints: false,
             external_terminal: vec![
@@ -947,11 +900,13 @@ impl RuviConfig {
         }
     }
 
-    /// Gives a new buffer the `expandtab` and `shiftwidth` defaults; an
-    /// `.editorconfig` or the indent guess may still change them per file.
-    pub const fn apply_indent_defaults(&self, options: &mut BufferOptions) {
+    /// Gives a new buffer the `expandtab`, `shiftwidth` and `fixendofline`
+    /// defaults; an `.editorconfig` or the indent guess may still change them
+    /// per file.
+    pub const fn apply_buffer_defaults(&self, options: &mut BufferOptions) {
         options.expandtab = self.expandtab;
         options.shiftwidth = self.shiftwidth;
+        options.insert_final_newline = self.fixendofline;
     }
 
     /// Converts `inccommand` string into [`ruvi_modal::IncCommandMode`].
@@ -965,22 +920,23 @@ impl RuviConfig {
     }
 }
 
-fn normalize_trust_path(path: &Path) -> PathBuf {
-    if let Ok(canon) = fs::canonicalize(path) {
-        return canon;
-    }
-    ruvi_core::path_util::lexical_normalize(path)
-}
-
 mod approve;
+mod choices;
+mod file_tree;
+mod statusline;
+pub use self::choices::{ChatMoveName, DefaultMinimap, PickerLayout};
 pub use approve::{
     APPROVE_ACTION, DEFAULT_APPROVE_KEY, DIALOG_CONTEXT, approve_letter, is_approve,
 };
 mod git_signs;
 pub mod history;
+mod indent_guides;
 pub mod report;
 pub mod shipped;
+pub use self::file_tree::{FILE_TREE_WIDTH, FileTreeLayout};
 pub use self::git_signs::GitSignsConfig;
+pub use self::indent_guides::IndentGuidesConfig;
+pub use self::statusline::StatuslineStyleName;
 mod log_file;
 mod lsp_progress;
 mod packages;

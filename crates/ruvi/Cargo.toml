@@ -30,9 +30,10 @@ libc = { workspace = true }
 nix = { workspace = true }
 ruvi-plugin-sdk = { workspace = true, features = ["services"] }
 seccompiler = { workspace = true }
+zbus = { workspace = true }
 
 [target.'cfg(unix)'.dependencies]
-rustix = { workspace = true, features = ["event", "net"] }
+rustix = { workspace = true, features = ["event", "net", "process"] }
 
 [dev-dependencies]
 tempfile = { workspace = true }
