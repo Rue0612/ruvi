@@ -26,7 +26,7 @@ use ruvi_protocols::plugin::{
 
 use super::editor::{MAX_EDITS_PER_CALL, byte_at};
 use super::invalid;
-use super::review_list::{ListKeys, close_unseen, list_name};
+use super::review_list::{ListKeys, check_files, close_unseen, list_name};
 use super::review_view::ReviewView;
 use super::roots::{Root, lead};
 
@@ -79,6 +79,9 @@ impl PluginReviews {
             .enumerate()
             .map(|(i, c)| prepare_review_file(i, c, &*editor, allowed_roots))
             .collect::<Result<Vec<_>, _>>()?;
+        if list.is_some() {
+            check_files(&files, editor)?;
+        }
         let title = params
             .title
             .as_deref()
@@ -396,10 +399,15 @@ fn refuse_git(name: &str, led: &Led) -> Result<(), ResponseError> {
 
 fn find_open_buffer_by_path(editor: &EditorState, target: &Path) -> Option<BufferId> {
     editor.buffer_ids().find(|&id| {
-        editor.buffer(id).is_some_and(|buf| {
-            buf.is_same_file(target) || buf.path().is_some_and(|path| path == target)
-        })
+        editor
+            .buffer(id)
+            .is_some_and(|buf| is_buffer_of(buf, target))
     })
+}
+
+/// Whether `buf` holds the file at `target`, by this or another name.
+pub(super) fn is_buffer_of(buf: &Buffer, target: &Path) -> bool {
+    buf.is_same_file(target) || buf.path().is_some_and(|path| path == target)
 }
 
 fn check_version(id: BufferId, buf: &Buffer, expected: Option<u64>) -> Result<(), ResponseError> {

@@ -8,6 +8,7 @@
 //! other: it joins the hunk under it, which then waits for an answer again.
 
 use std::collections::BTreeMap;
+use std::path::Path;
 
 use ruvi_core::coords::BufferRow;
 use ruvi_core::editor::{BufferId, EditorState, ListRow, WindowVirtualLines};
@@ -24,12 +25,15 @@ use super::invalid;
 use super::key_hints::keys_in;
 use super::key_name::key_name;
 use super::map_tab::bar_area;
+use super::review::is_buffer_of;
 use super::review_actions::{ACCEPT_HUNK, FINISH, KEYS, REJECT_FILE, REJECT_HUNK, Tally};
 
 /// Rows under the list: a blank one, then the keys.
 pub(super) const LIST_BAR_ROWS: u16 = 2;
 /// Goes to the next text. It is Vim's own key for the next change.
 const NEXT_KEY: &str = "]c";
+/// Why a file can't be in a list. Follows its name.
+pub(super) const OPEN_ELSEWHERE: &str = "is open as another file: a `list` can't change it";
 
 /// The name of one text in `params`, when they are a list. Refuses a name
 /// that can't be shown, and the changes of [`check_changes`].
@@ -57,6 +61,24 @@ pub(super) fn check_changes(changes: &[ReviewFileChange]) -> Result<(), Response
         return Err(invalid("a `list` names its files by `path`"));
     }
     Ok(())
+}
+
+/// Whether the file at `path`, one of a list, is also open as another file: by
+/// another name of the same file on disk. The list would change that one too.
+pub(super) fn is_open_elsewhere(path: &Path, editor: &EditorState) -> bool {
+    editor
+        .buffer_ids()
+        .filter_map(|id| editor.buffer(id))
+        .any(|buf| is_buffer_of(buf, path) && !buf.holds_file(path))
+}
+
+/// Refuses a list with a file that [`is_open_elsewhere`].
+pub(super) fn check_files(files: &[ReviewFile], editor: &EditorState) -> Result<(), ResponseError> {
+    let open = |file: &&ReviewFile| is_open_elsewhere(&file.path, editor);
+    files.iter().find(open).map_or(Ok(()), |file| {
+        let path = file.path.display();
+        Err(invalid(format!("`{path}` {OPEN_ELSEWHERE}")))
+    })
 }
 
 /// The rows of `file` that are a heading or the title of a text.

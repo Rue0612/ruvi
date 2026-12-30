@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 
 use ruvi_core::coords::ByteIdx;
 use ruvi_core::editor::EditorState;
+use ruvi_core::review::HunkDecision;
 use ruvi_core::sandbox::ProjectRoot;
 use ruvi_core::tx::{ChangeSet, Edit, Transaction, TxOrigin};
 use ruvi_protocols::jsonrpc::ResponseError;
@@ -177,6 +178,42 @@ fn a_list_changes_only_the_plugins_own_files() {
     }
     let params = json!({ "review": opened["review"], "changes": [own] });
     ask(methods::REVIEW_UPDATE, params).unwrap();
+}
+
+/// A name in the data directory can be the user's own file: what they have
+/// open isn't the plugin's, when the list opens and when it finishes.
+#[test]
+fn a_list_leaves_a_file_open_by_another_name_alone() {
+    let mut rig = Rig::new();
+    let (project, own) = (rig.path("project/a.rs"), rig.path("data/work/a.rs"));
+    let linked = rig.path("data/linked.rs");
+    fs::hard_link(&project, &linked).unwrap();
+    rig.editor.open_file(&project).unwrap();
+    let theirs = rig.editor.active_buffer_id();
+    let list = |path: &Path| {
+        json!({ "list": "note", "changes": [{ "path": path, "edits": [{
+            "start": { "line": 1, "col": 0 }, "end": { "line": 1, "col": 0 },
+            "text": "NEW\n" }] }] })
+    };
+    let mut ask = |method: &str, params: serde_json::Value| {
+        let (editor, scope) = (&mut rig.editor, &rig.scope);
+        rig.ui.serve_review(PLUGIN, method, params, editor, scope)
+    };
+    assert!(ask(methods::REVIEW_PROPOSE, list(&linked)).is_err());
+    let opened = ask(methods::REVIEW_PROPOSE, list(&own)).unwrap();
+    let mut update = list(&linked);
+    update["review"] = opened["review"].clone();
+    assert!(ask(methods::REVIEW_UPDATE, update).is_err());
+
+    fs::remove_file(&own).unwrap();
+    fs::hard_link(&project, &own).unwrap();
+    let id = opened["review"].as_u64().unwrap();
+    let session = rig.ui.reviews.store_mut().get_mut(id).unwrap();
+    session.files[0].decide(0, HunkDecision::Accepted, None);
+    let why = rig.ui.finish_review(id, &mut rig.editor).unwrap();
+    assert!(why.contains("open as another file"), "{why}");
+    assert_eq!(rig.editor.buffer(theirs).unwrap().rope(), TEXT);
+    assert_eq!(fs::read_to_string(&project).unwrap(), TEXT);
 }
 
 #[test]
