@@ -21,6 +21,7 @@ use crate::config::{
     APPROVE_ACTION, DIALOG_CONTEXT, KeymapValue, KeymapsConfig, approve_letter, is_approve,
 };
 
+use crate::debugger;
 use crate::external_plugins::{KEY_TABLES, REVIEW_GROUPS};
 use crate::features::file_tree::{CONTEXT as FILE_TREE_CONTEXT, KEYS_GLOBAL, KEYS_POPUP};
 use crate::features::picker::choose::{
@@ -181,6 +182,7 @@ fn all_tables() -> Vec<&'static [DefaultBinding]> {
         LSP,
         KEYS_TAB_LIST,
         git_changes::KEYS,
+        debugger::KEYS,
     ];
     own.into_iter().chain(KEY_TABLES).collect()
 }
@@ -212,6 +214,7 @@ pub fn register_feature_defaults(registry: &mut KeymapRegistry, features: Featur
     }
     register_groups(registry, REVIEW_GROUPS);
     register_groups(registry, git_changes::GROUPS);
+    register_groups(registry, debugger::GROUPS);
     if features.file_tree.is_some() {
         register_defaults(registry, KEYS_GLOBAL, &env);
         register_defaults(registry, KEYS_POPUP, &env);

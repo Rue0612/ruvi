@@ -482,7 +482,6 @@ fn context_menu_meets_wcag_aa_contrast() {
             ("float_border_fg on float_bg", t.float_border_fg, t.float_bg),
             ("float_border_fg on sel", t.float_border_fg, sel),
             ("float_border_fg on base", t.float_border_fg, base),
-            ("marker on sel", t.dialog_key_fg, sel),
         ];
         assert_min_contrast(name, &nontext, WCAG_AA_NON_TEXT);
     }

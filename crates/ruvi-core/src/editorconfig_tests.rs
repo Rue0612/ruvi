@@ -3,8 +3,9 @@ use std::fs;
 use tempfile::tempdir;
 
 use super::{Line, is_root, read_line};
-use crate::buffer::LineEnding;
-use crate::project::{IndentStyle, ProjectError, resolve_editorconfig};
+use crate::buffer::{Buffer, LineEnding};
+use crate::editor::WindowOptions;
+use crate::project::{IndentStyle, ProjectError, apply_editorconfig, resolve_editorconfig};
 
 #[test]
 fn each_line_is_one_thing() {
@@ -81,4 +82,30 @@ fn a_bad_line_in_a_section_is_an_error_with_its_place() {
         matches!(error, ProjectError::EditorConfig { line: 5, .. }),
         "{error}"
     );
+}
+
+/// A save adds the last line break by this value, over `fixendofline`
+/// (decision 0112): none must stay apart from `false`.
+#[test]
+fn insert_final_newline_wins_over_the_default_only_when_it_says_so() {
+    for (setting, said) in [
+        ("insert_final_newline = TRUE", Some(true)),
+        ("insert_final_newline = false", Some(false)),
+        ("insert_final_newline = unset", None),
+        ("insert_final_newline = no", None),
+        ("", None),
+    ] {
+        let dir = tempdir().unwrap();
+        let rules = format!("root = true\n[*]\n{setting}\n");
+        fs::write(dir.path().join(".editorconfig"), rules).unwrap();
+        let options = resolve_editorconfig(&dir.path().join("a.rs")).unwrap();
+        assert_eq!(options.insert_final_newline, said, "{setting:?}");
+        for default in [false, true] {
+            let mut buf = Buffer::new();
+            buf.options_mut().insert_final_newline = default;
+            apply_editorconfig(&options, &mut WindowOptions::default(), &mut buf);
+            let got = buf.options().insert_final_newline;
+            assert_eq!(got, said.unwrap_or(default), "{setting:?}");
+        }
+    }
 }

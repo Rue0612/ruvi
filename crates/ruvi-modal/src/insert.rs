@@ -19,8 +19,17 @@ impl ModalEngine {
         self.motion_state.curswant = None;
         self.motion_state.visual_curswant = None;
 
+        self.typing = insert_keys::Typing::default();
+        self.typing.replaced = (pos == InsertPos::Replace).then(Vec::new);
+
         match pos {
-            InsertPos::Before => {
+            InsertPos::ColumnZero => set_cursor_row_char_col(editor, row, 0),
+            InsertPos::LastInsert => {
+                if let Some(last) = editor.active_buffer().mark(insert_keys::LAST_INSERT_MARK) {
+                    editor.set_cursor(editor.active_buffer().point_to_char(last));
+                }
+            }
+            InsertPos::Before | InsertPos::Replace => {
                 let lg = LineGraphemes::for_line(editor.active_buffer(), row);
                 let g_col = lg.char_col_to_grapheme(cur_char_col);
                 let char_col = lg.grapheme_to_char_col(g_col, true);
@@ -142,6 +151,8 @@ impl ModalEngine {
 
         let ai_row = self.pending_autoindent_row.take();
         self.mode = Mode::Normal;
+        self.typing = insert_keys::Typing::default();
+        insert_keys::mark_last_insert(editor);
 
         if !insert_text.is_empty() && !self.replaying_dot {
             self.last_inserted = Some(insert_text.clone());
@@ -453,7 +464,7 @@ impl ModalEngine {
     }
 
     pub(crate) fn insert_backspace(&mut self, editor: &mut EditorState) -> Result<(), ModalError> {
-        let clamped = editor.cursor().0.min(editor.active_buffer().len_chars());
+        let clamped = editor.cursor().0.min(editor.active_buffer().text_end().0);
         if clamped == 0 {
             self.pending_autoindent_row = None;
             return Ok(());

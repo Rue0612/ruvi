@@ -7,8 +7,7 @@ use ruvi_modal::keymap_spec::DefaultBinding;
 use ruvi_modal::{Action, ModalEngine};
 
 use crate::RuntimeServices;
-use crate::config::{GitSignsConfig, RuviConfig};
-use crate::features::FileTree;
+use crate::config::RuviConfig;
 
 const STAGE_HUNK: &str = "git.stage_hunk";
 const STAGE_BUFFER: &str = "git.stage_buffer";
@@ -95,23 +94,7 @@ pub(crate) fn sync(
     if told {
         modal.set_status_message(message);
     }
-    let tree = services.plugins.get_mut::<FileTree>();
-    let marked = tree.is_some_and(|tree| mark_tree(signs, tree, worker));
-    redraw || told || marked
-}
-
-/// Gives the open file tree the Git state of its folder. Returns `true` when
-/// its marks changed.
-fn mark_tree(signs: &GitSignsConfig, tree: &mut FileTree, worker: &mut GitSignsWorker) -> bool {
-    let wanted = signs.enabled && signs.file_tree && tree.is_open();
-    let status = if wanted {
-        worker.tree_status(tree.root(), tree.listing())
-    } else if signs.enabled && signs.file_tree {
-        return false;
-    } else {
-        std::sync::Arc::default()
-    };
-    tree.set_git_status(status)
+    redraw || told
 }
 
 /// The rows `selection` covers, or the change on the cursor's row.

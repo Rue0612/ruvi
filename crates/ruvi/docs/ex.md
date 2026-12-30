@@ -53,7 +53,60 @@ Ranges and `:s/…/…/` show no popup.
 - `<S-Tab>` / `<C-p>` — Previous one; past the first, your text comes back. With no popup, `<C-n>` / `<C-p>` go through history
 - `<C-e>` — Close the popup until the next edit
 
-Options: `:help cmdline_completion.enabled`, then `max_items`, `visible_rows` and `min_chars`. Theme keys: `float_bg`, `cursorline_bg`, `which_key_group_fg`, `which_key_separator_fg`.
+Options: `:help cmdline_completion.enabled`, then `max_items`, `visible_rows` and `min_chars`. Theme keys: `float_bg`, `float_fg`, `dialog_selected_bg`, `plugin_muted_fg`.
+
+## Commands on Lines (`:g`, `:norm`, `:sort`)
+
+They work as in Neovim, on the lines of a range or on the cursor's line. `u` undoes a whole command line at once. `<C-c>` stops a long `:g` or `:norm`; what it did so far stays, and `u` takes it back.
+
+- `:d [reg] [count]` / `:y [reg] [count]` — Delete / yank
+- `:m {line}` / `:t {line}` (`:co`) — Move / copy below that line (`:m0` is the top, `:m$` the end)
+- `:>` / `:<` — Indent / dedent; `:>>` goes two levels
+- `:j[!] [count]` — Join lines; `!` leaves the blanks alone
+- `:pu[!] [reg]` — Put a register below the line, or above with `!`
+- `:norm[!] {keys}` — Type Normal mode keys, on each line when there is a range (`:%norm A;`). `!` leaves out your own shortcuts
+- `:sort[!] [i][u][n][f][x][o][b] [/pattern/ [r]]` — Sort lines, all of them without a range. `!` reverses, `i` ignores case, `u` drops repeated lines, `n` sorts by number, `f` by decimal, `x` / `o` / `b` by hexadecimal, octal or binary. It skips what the pattern matches, or sorts by it with `r`
+- `:g/pattern/command` — Run a command on every line that matches (`:g/TODO/d`)
+- `:v/pattern/command` or `:g!` — On every line that doesn't
+
+A command in `:g` works on the text: it can't open screens or run plugin commands.
+
+### Ranges
+
+`:12` goes to line 12. One address or two before a command choose its lines:
+
+- `5`, `.` (this line), `$` (last line), `%` (all), `'a` (mark), `'<,'>` or `*` (selection)
+- `/pattern/` / `?pattern?` — The next / previous line that matches
+- `+2` / `-2` after an address, or alone from the cursor
+- `2,5` — From one to the other. With `;` the second counts from the first (`/fn/;+3`)
+
+### Several commands (`|`)
+
+`:g/a/d | w` and `:1d | $d` run one command after the other, up to the first error. In `:g`, `:norm` and `:!` the `|` belongs to them, as it does in a plugin's command. Write `\|` for a `|` in an argument.
+
+## Programs (`:!`)
+
+A line you type at the `:` prompt can run a program. It takes the whole line, `|` included.
+
+- `:!{command}` — Run it and show what it prints, errors included, in a read-only view
+- `:[range]!{command}` — Give it those lines and put what it prints in their place (`:%!sort`, `:'<,'>!column -t`)
+- `:[range]r !{command}` (`:read`) — Put what it prints below the line (`:r !date`, `:0r !cat header`)
+- `:!!` — Run the last one again; `:!! -l` adds to it
+
+It runs with `$SHELL -c`, or `/bin/sh` without one, in the working directory (`:pwd`). It is your own program, as in a terminal: outside the sandbox of plugins and agents, with your files, environment and network.
+
+- **Only what you type and confirm with `<CR>` runs.** A plugin, an agent, a shortcut, a macro, `:g` and `:norm` can't run a program, and a paste waits for your `<CR>`
+- **`<C-c>` stops it** and what it started. Until then Ruvi waits for it
+- **It has no keyboard.** One that asks for it, such as `sudo` for a password, is stopped: use a terminal (`<leader>tt`)
+- **When it fails, is stopped or prints more than 64 MiB, `:%!` and `:r !` leave the text as it was** and say why. A search with no match also counts as failing: `:r !grep x file || true`
+- `%` is not replaced by the file's name. Ruvi says so when a command has one by itself
+
+## Working Directory (`:cd`, `:pwd`)
+
+- `:cd {folder}` (`:chdir`) — Start relative names, `:!` and `<Tab>` completion from this folder. `:cd` alone goes home and `:cd -` goes back
+- `:pwd` — Show it
+
+Open files stay the same files. The file tree, the pickers and the plugins stay in the project Ruvi started in, and going to a folder doesn't trust it (`:help :trust`).
 
 ## `:confirm` Interactive Prompt
 
@@ -87,7 +140,10 @@ When a save that was waiting for the formatter fails while you type a command, `
 - `:mes` (`:messages`) — `:help :messages`
 - `:conf` (`:confirm`) — Ask about unsaved changes
 - `:noh` (`:nohlsearch`) — Clear the search highlight
-- `:s` (`:substitute`) — `:help search`; takes a range
+- `:s` (`:substitute`), `:&`, `:&&`, `:~` — `:help search`; they take a range
+- `:d` (`:delete`), `:y` (`:yank`), `:m` (`:move`), `:t` (`:co`, `:copy`), `:>`, `:<`, `:j` (`:join`), `:pu` (`:put`), `:norm` (`:normal`), `:sor` (`:sort`), `:g` (`:global`), `:v` (`:vglobal`) — They take a range
+- `:!`, `:r !` (`:read`) — Run a program; they take a range
+- `:cd` (`:chd`, `:chdir`), `:pw` (`:pwd`) — The working directory
 - `:sp` (`:split`), `:vs` (`:vsplit`), `:clo` (`:close`), `:on` (`:only`)
 - `:tabnew` (`:tabe`, `:tabedit`), `:tabc` (`:tabclose`), `:tabn` (`:tabnext`), `:tabp` (`:tabprev`, `:tabprevious`, `:tabN`)
 - `:cn` (`:cnext`), `:cp` (`:cprev`, `:cprevious`), `:cfir` (`:cfirst`), `:cla` (`:clast`), `:cc`, `:cope` (`:copen`), `:ccl` (`:cclose`)

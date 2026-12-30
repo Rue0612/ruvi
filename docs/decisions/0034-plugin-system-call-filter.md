@@ -7,7 +7,7 @@ Accepted, 2026-12-23
 | Refused | Answer |
 | --- | --- |
 | `io_uring`, kernel keyrings, `perf_event_open`, `userfaultfd`, `bpf`, `clone3` | not implemented |
-| New user namespaces, `setns`, mounts, kernel TLS | not permitted |
+| New user namespaces, `setns`, mounts, kernel TLS, another line discipline for a terminal ([0108](./0108-a-sandbox-can-open-its-own-terminals.md)) | not permitted |
 | Socket families other than Unix, IPv4, IPv6 and netlink | not supported |
 
 - The filter is built with `seccompiler` 0.5 (rust-vmm, `Apache-2.0 OR BSD-3-Clause`), whose only dependency is `libc`.

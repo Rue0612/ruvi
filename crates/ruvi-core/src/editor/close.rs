@@ -164,6 +164,7 @@ impl EditorState {
                 win.alternate_buffer = None;
             }
         }
+        self.keep_breakpoints(id);
         self.buffers.remove(&id);
         self.unsaved.scratch.remove(&id);
         self.unsaved.drafts.remove(&id);

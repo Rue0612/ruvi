@@ -301,7 +301,7 @@ pub enum MenuKey {
 #[derive(Clone, Debug)]
 pub struct ActionMenu {
     items: Vec<ActionItem>,
-    selected: usize,
+    pub(crate) selected: usize,
 }
 
 impl ActionMenu {
@@ -317,8 +317,8 @@ impl ActionMenu {
         self.items.get(index)
     }
 
-    /// The float's lines: a number, a marker on the selected entry, the title
-    /// and the server when there is more than one.
+    /// The float's lines: a number, the title and the server when there is
+    /// more than one.
     #[must_use]
     pub fn lines(&self) -> Vec<String> {
         let several = self.items.iter().any(|i| i.server != self.items[0].server);
@@ -326,7 +326,6 @@ impl ActionMenu {
             .iter()
             .enumerate()
             .map(|(i, item)| {
-                let marker = if i == self.selected { '>' } else { ' ' };
                 let mut title: String = item.title.chars().take(MENU_TITLE_CHARS).collect();
                 if item.title.chars().count() > MENU_TITLE_CHARS {
                     title.push('…');
@@ -336,7 +335,7 @@ impl ActionMenu {
                 } else {
                     String::new()
                 };
-                format!("{marker} {}. {title}{server}", i + 1)
+                format!("{}. {title}{server}", i + 1)
             })
             .collect()
     }
@@ -431,11 +430,11 @@ mod tests {
     fn the_menu_moves_picks_and_closes() {
         let mut menu =
             ActionMenu::new(vec![item("a", "One"), item("a", "Two"), item("a", "Three")]);
-        assert_eq!(menu.lines()[0], "> 1. One");
+        assert_eq!(menu.lines()[0], "1. One");
         assert_eq!(menu.key(press(KeyCode::Char('j'))), MenuKey::Moved);
         assert_eq!(menu.key(press(KeyCode::Down)), MenuKey::Moved);
         assert_eq!(menu.key(press(KeyCode::Down)), MenuKey::Stay);
-        assert_eq!(menu.lines()[2], "> 3. Three");
+        assert_eq!(menu.lines()[2], "3. Three");
         assert_eq!(menu.key(press(KeyCode::Char('k'))), MenuKey::Moved);
         assert_eq!(menu.key(press(KeyCode::Enter)), MenuKey::Pick(1));
         assert_eq!(menu.key(press(KeyCode::Char('3'))), MenuKey::Pick(2));
@@ -450,7 +449,7 @@ mod tests {
         let one = ActionMenu::new(vec![item("a", "One"), item("a", "Two")]);
         assert!(!one.lines()[0].contains('['));
         let two = ActionMenu::new(vec![item("a", "One"), item("b", "Two")]);
-        assert_eq!(two.lines()[1], "  2. Two [b]");
+        assert_eq!(two.lines()[1], "2. Two [b]");
     }
 
     #[test]
