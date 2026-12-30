@@ -192,7 +192,7 @@ fn the_keys_under_the_cards_are_the_users() {
     let mut editor = editor;
     editor.sync_visible_viewports(100, 28, |_, _| 0);
     let all = draw(&ui, &editor);
-    let hub = "hjkl move   <CR> go in   n new agent   q back";
+    let hub = "hjkl move   Enter go in   n new agent   q back";
     assert!(all.contains(hub), "{all}");
     let _ = ui.map_command(ENTER, &mut editor);
     let inside = draw(&ui, &editor);

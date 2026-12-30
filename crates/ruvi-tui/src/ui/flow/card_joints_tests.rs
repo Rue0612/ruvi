@@ -6,6 +6,7 @@ fn a_border_reaches_out_to_the_link_on_every_side() {
         side,
         rank,
         color: Color::Reset,
+        ends: false,
     };
     let sides = [Side::Above, Side::Below, Side::Left, Side::Right];
     let all = |borders: [&str; 4], rank| {

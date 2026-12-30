@@ -358,6 +358,10 @@ pub struct FlowOpenSpec {
     pub layout: FlowLayout,
     /// The columns of the board, from left to right.
     pub columns: Vec<FlowColumnState>,
+    /// The stages of the timeline, from left to right.
+    pub stages: Vec<FlowColumnState>,
+    /// What the map is called beside the other views.
+    pub map_name: Option<String>,
     /// The line over an [`FlowLayout::Around`] map.
     pub summary: Vec<FlowSpan>,
     /// Going out of the outer map of an [`FlowLayout::Around`] flow closes it.
@@ -395,6 +399,8 @@ pub struct FlowUpdateSpec {
     pub groups: Option<Vec<FlowGroupState>>,
     /// Replace the columns of the board when `Some`.
     pub columns: Option<Vec<FlowColumnState>>,
+    /// Replace the stages of the timeline when `Some`.
+    pub stages: Option<Vec<FlowColumnState>>,
     /// Replace the line over an [`FlowLayout::Around`] map when `Some`.
     pub summary: Option<Vec<FlowSpan>>,
     /// Replace the actions of the whole map when `Some`.
@@ -415,7 +421,9 @@ pub struct FlowGroupState {
 pub(super) const fn limits(layout: FlowLayout) -> (usize, usize) {
     match layout {
         FlowLayout::Tree => (MAX_FLOW_NODES, MAX_FLOW_EDGES),
-        FlowLayout::Around | FlowLayout::Columns => (MAX_CARD_NODES, MAX_CARD_EDGES),
+        FlowLayout::Around | FlowLayout::Columns | FlowLayout::Stages => {
+            (MAX_CARD_NODES, MAX_CARD_EDGES)
+        }
     }
 }
 
@@ -423,6 +431,6 @@ pub(super) const fn limits(layout: FlowLayout) -> (usize, usize) {
 pub(super) const fn max_actions(layout: FlowLayout) -> usize {
     match layout {
         FlowLayout::Tree => MAX_FLOW_ACTIONS,
-        FlowLayout::Around | FlowLayout::Columns => MAX_CARD_ACTIONS,
+        FlowLayout::Around | FlowLayout::Columns | FlowLayout::Stages => MAX_CARD_ACTIONS,
     }
 }
