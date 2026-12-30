@@ -133,15 +133,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "776dfebd015e2d8732c684a2c71003674ccb49457b539b9e82151ba38e96dd7c"
 
 [[package]]
-name = "castaway"
-version = "0.2.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "dec551ab6e7578819132c713a93c022a05d60159dc86e7a7050223577484c55a"
-dependencies = [
- "rustversion",
-]
-
-[[package]]
 name = "cc"
 version = "1.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -229,19 +220,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0fa961b519f0b462e3a3b4a34b64d119eeaca1d59af726fe450bbba07a9fc0a1"
 dependencies = [
  "thiserror",
-]
-
-[[package]]
-name = "compact_str"
-version = "0.10.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "79fcda08c33bb58b97008b2cdada6622500e949e060f5913361763121abd2416"
-dependencies = [
- "castaway",
- "cfg-if",
- "itoa",
- "static_assertions",
- "zmij",
 ]
 
 [[package]]
@@ -1148,7 +1126,6 @@ version = "0.4.0"
 dependencies = [
  "arboard",
  "clap",
- "compact_str",
  "etcetera",
  "ignore",
  "landlock",
@@ -1176,7 +1153,6 @@ dependencies = [
 name = "ruvi-core"
 version = "0.4.0"
 dependencies = [
- "compact_str",
  "log",
  "lz4_flex",
  "notify",
@@ -1203,7 +1179,6 @@ dependencies = [
 name = "ruvi-modal"
 version = "0.4.0"
 dependencies = [
- "compact_str",
  "regex",
  "ruvi-core",
  "tempfile",
@@ -1243,7 +1218,6 @@ dependencies = [
 name = "ruvi-tui"
 version = "0.4.0"
 dependencies = [
- "compact_str",
  "ropey",
  "rustix 1.1.7",
  "ruvi-core",
@@ -1409,12 +1383,6 @@ name = "smallvec"
 version = "1.16.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59"
-
-[[package]]
-name = "static_assertions"
-version = "1.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
 
 [[package]]
 name = "str_indices"

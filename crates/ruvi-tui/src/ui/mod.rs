@@ -14,6 +14,7 @@ pub mod flow;
 pub mod frontend;
 pub mod grid;
 pub mod icons;
+mod inline_text;
 mod overlays;
 mod pending_badge;
 pub mod render;
@@ -38,6 +39,7 @@ pub use grid::{
     InternedGraphemeId,
 };
 pub use icons::file_icon;
+pub use inline_text::InlineText;
 pub use overlays::{Span, put_spans, render_compact_fallback};
 pub(crate) use pending_badge::draw_pending_badge;
 pub use pending_badge::pending_badge_width;

@@ -8,7 +8,6 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use compact_str::CompactString;
 use ruvi_core::chat::{ChatLayout, ChatLog, ChatMove, ChatRowKind, ChatTask, ChatView};
 use ruvi_core::editor::{BufferId, EditorState, TabId};
 use ruvi_core::flow::FlowSession;
@@ -375,10 +374,10 @@ pub(crate) use self::pending::{PendingItem, PendingTarget};
 /// Makes `buffer` the chat's empty scratch buffer, named `title`.
 fn chat_buffer(editor: &mut EditorState, buffer: BufferId, title: Option<&str>) {
     let _ = editor.set_scratch(buffer);
-    let _ = editor.set_unsaved_name(buffer, title.map(CompactString::from));
+    let _ = editor.set_unsaved_name(buffer, title.map(String::from));
     let _ = editor.set_view_buffer(buffer);
     if let Some(buf) = editor.buffer_mut(buffer) {
-        buf.set_filetype(Some(CompactString::new(CHAT_FILETYPE)));
+        buf.set_filetype(Some(String::from(CHAT_FILETYPE)));
     }
 }
 

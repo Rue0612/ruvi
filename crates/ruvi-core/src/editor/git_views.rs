@@ -1,8 +1,6 @@
 //! What the Git commands put on screen: who wrote a line, and an earlier text
 //! of a file beside it.
 
-use compact_str::CompactString;
-
 use super::diagnostics::FloatMode;
 use super::{BufferId, EditorState, FloatInk, SplitAxis, WindowId};
 use crate::git_signs::blame::{NOT_COMMITTED, ago};
@@ -52,10 +50,10 @@ impl EditorState {
 
         let view = self.add_unsaved(text);
         self.set_scratch(view);
-        self.set_unsaved_name(view, Some(CompactString::from(name)));
+        self.set_unsaved_name(view, Some(name));
         if let Some(buf) = self.buffers.get_mut(&view) {
             buf.set_readonly(true);
-            buf.set_filetype(filetype.map(CompactString::from));
+            buf.set_filetype(filetype);
         }
         // Side by side, the lines of both sides stay level without wrapping.
         let wrap = self.set_wrap(file_window, false);
