@@ -10,10 +10,14 @@ To get to a file, a line, a help topic, a key, a command or a tab by typing part
 | --- | --- | --- |
 | `<leader>sf` | Files of the project | Opens |
 | `<leader>sg`, `<leader>sw` | Text in the project, or the word under the cursor | Opens at the line |
+| `<leader>sd` | Problems of the open files, each with the mark of its severity | Goes to the place |
+| `<leader>/` | Lines of the open file, from the cursor's | Goes to the match |
 | `<leader>sh` | Help topics | Opens the help |
 | `<leader>sk` | Keys | Runs the key, or says which to press |
 | `<leader>sc` | Commands | Puts the command on the command line |
-| `<leader>sr` | Ruvi's config files | Opens |
+| `<leader>ss` | All the searches, each with its key | Opens the search |
+| `<leader>sr` | The last search, with its text and row | As in that list |
+| `<leader>sn` | Ruvi's config files | Opens |
 | `<leader>s.` | Recent files, only with that history on | Opens |
 | `<leader><leader>` | Open tabs | Goes to the tab |
 | `<leader>hp` | What waits for you in the plugins' chats | Goes to it |
@@ -55,6 +59,18 @@ Help:
 Commands:
 
 ![The commands search](https://raw.githubusercontent.com/Rue0612/ruvi-media/16a9136825be923c4b7ab92b19684e792dca221f/ruvi/search-palette-2/commands.png)
+
+Lines of the open file:
+
+![The lines of the open file](https://raw.githubusercontent.com/Rue0612/ruvi-media/7e40bda6b85c26657b7a34a466458cec68d2ef4f/ruvi/search-keys/lines.png)
+
+Problems of the open files:
+
+![The problems of the open files](https://raw.githubusercontent.com/Rue0612/ruvi-media/7e40bda6b85c26657b7a34a466458cec68d2ef4f/ruvi/search-keys/problems.png)
+
+All the searches, with the key that opens each:
+
+![The list of searches](https://raw.githubusercontent.com/Rue0612/ruvi-media/7e40bda6b85c26657b7a34a466458cec68d2ef4f/ruvi/search-keys/searches.png)
 
 A list longer than the room:
 
@@ -109,7 +125,7 @@ While the files are being listed or searched, the count says `scanning...` or `s
 
 The keys of the open tabs are under `[keymaps.tab_list]`: `<CR>`, `d`, `x`, `/`, `j`, `k`, `q`, `<Esc>`. A right click on a tab opens a menu with them.
 
-The lists open with the actions `picker.files`, `picker.grep`, `picker.word`, `picker.help`, `picker.keymaps`, `picker.commands`, `picker.config`, `picker.recent` and `picker.buffers`.
+The lists open with the actions `picker.files`, `picker.grep`, `picker.word`, `picker.lines`, `picker.problems`, `picker.help`, `picker.keymaps`, `picker.commands`, `picker.config`, `picker.searches`, `picker.resume`, `picker.recent` and `picker.buffers`.
 
 ## Colors
 

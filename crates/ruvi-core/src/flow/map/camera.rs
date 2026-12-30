@@ -2,7 +2,8 @@
 //! dragged freely with the mouse.
 
 use super::nav::{MapDirection, PAN_ROWS};
-use super::{MapLayout, MapView};
+use super::{MapLayout, MapView, grid, modules};
+use crate::flow::FlowLayout;
 
 /// Columns one pan step moves the view.
 const PAN_COLS: usize = 8;
@@ -89,6 +90,9 @@ impl MapView {
                 y + to_y.cast_signed() - from.1.cast_signed(),
             ));
         }
+        if map.shape == FlowLayout::Grid && self.scrolled.is_none() {
+            return grid::framed(map, (cols, rows), None);
+        }
         let centered = map.middle.is_some() && self.scrolled.is_none();
         let from = self.scrolled.or(map.middle).unwrap_or_default();
         let to = map.middle.unwrap_or(from);
@@ -165,7 +169,20 @@ impl MapView {
     /// Puts the selected box in the middle of the view, stopping at the
     /// map's edges, so near one the box is off the middle instead of empty
     /// space showing. A map that fits the view stays centered as a whole.
+    /// A [`FlowLayout::Grid`] map shows its links instead, and one of
+    /// [`FlowLayout::Modules`] moves as little as it can.
     pub fn center_selected(&mut self, map: &MapLayout, (cols, rows): (usize, usize)) {
+        if map.shape == FlowLayout::Grid {
+            let now = self.scrolled.map(|_| self.placement(map, (cols, rows)));
+            let to = grid::framed(map, (cols, rows), now);
+            self.scroll = (to.scroll_x, to.scroll_y);
+            self.scrolled = Some((0, 0));
+            self.dragged = None;
+            return;
+        }
+        if map.shape == FlowLayout::Modules {
+            return self.keep_visible(map, (cols, rows));
+        }
         let Some(b) = map.selected_card() else {
             // A folder is always on screen, and its cards show from the top.
             return self.reframe();
@@ -196,9 +213,14 @@ impl MapView {
             }
         };
         let now = self.placement(map, (cols, rows));
+        let top = if map.shape == FlowLayout::Modules {
+            b.y.saturating_sub(modules::AIR)
+        } else {
+            b.y
+        };
         let wanted = (
             fit(now.scroll_x, b.x, b.width, cols),
-            fit(now.scroll_y, b.y, b.height, rows),
+            fit(now.scroll_y, top, b.y + b.height - top, rows),
         );
         if self.scrolled.is_some() || wanted != (now.scroll_x, now.scroll_y) {
             self.scrolled = Some(map.middle.unwrap_or_default());

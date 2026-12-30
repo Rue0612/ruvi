@@ -7,7 +7,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use ruvi_core::flow::map::{MapBox, MapLayout, MapPlacement};
+use ruvi_core::flow::map::{MapBox, MapBoxKind, MapLayout, MapPlacement};
 use ruvi_core::flow::{FlowLayout, FlowNodeState, FlowSession};
 use ruvi_tui::ui::flow::MovingCard;
 
@@ -61,6 +61,22 @@ impl Scene {
         Some([b.x, b.y, b.width, b.height].map(usize::cast_signed))
     }
 
+    /// The folder that `node` comes out of, or goes into, on a map of parts:
+    /// the open one, or its card.
+    fn part_holder(&self, node: &FlowNodeState) -> Option<&MapBox> {
+        if !self.layout.is_code() {
+            return None;
+        }
+        let folder = node.card.as_ref()?.folder.as_ref()?;
+        self.map.boxes.iter().find(|b| b.id == *folder)
+    }
+
+    /// The open folder of a map of parts, and where it is.
+    fn block(&self) -> Option<(&MapBox, Place)> {
+        let block = self.map.block.as_ref()?;
+        Some((block, self.place(block)))
+    }
+
     fn place(&self, b: &MapBox) -> Place {
         [
             b.x.cast_signed() - self.origin.0,
@@ -73,6 +89,9 @@ impl Scene {
     /// Where the closest card of this scene that holds `id` is.
     fn holder(&self, session: &FlowSession, id: &str) -> Option<Place> {
         let node = session.nodes.iter().position(|n| n.id == id)?;
+        if let Some(b) = self.part_holder(&session.nodes[node]) {
+            return Some(self.place(b));
+        }
         let mut holders = session.holders(node).skip(1);
         let holder = holders.find_map(|at| self.map.find(&session.nodes[at].id));
         holder
@@ -109,6 +128,35 @@ impl Travel {
                 });
             }
         }
+        // An open folder grows out of its card, and shrinks back into it.
+        let card_of = |scene: &Scene, id: &str| scene.map.find(id).map(|b| scene.place(b));
+        let was = before.block().filter(|_| after.block().is_none());
+        for (block, place, opens) in [(after.block(), true), (was, false)]
+            .into_iter()
+            .filter_map(|(block, opens)| block.map(|(b, place)| (b, place, opens)))
+        {
+            let other = if opens { before } else { after };
+            if let Some(card) = card_of(other, &block.id) {
+                let (from, to) = if opens { (card, place) } else { (place, card) };
+                cards.insert(
+                    0,
+                    Traveller {
+                        card: block.clone(),
+                        from,
+                        to,
+                    },
+                );
+            } else if opens {
+                cards.insert(
+                    0,
+                    Traveller {
+                        card: block.clone(),
+                        from: place,
+                        to: place,
+                    },
+                );
+            }
+        }
         let same_rows = before.layout.is_board() == after.layout.is_board();
         for b in &after.map.boxes {
             let to = after.place(b);
@@ -132,7 +180,8 @@ impl Travel {
             });
         }
         for traveller in &mut cards {
-            traveller.card.selected = Some(&traveller.card.id) == top.as_ref();
+            let is_open = traveller.card.kind == MapBoxKind::Open;
+            traveller.card.selected = !is_open && Some(&traveller.card.id) == top.as_ref();
         }
         cards.sort_by_key(|traveller| traveller.card.selected);
         Self(cards)

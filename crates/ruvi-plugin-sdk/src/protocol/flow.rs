@@ -296,9 +296,10 @@ pub struct UiFlowOpenParams {
     /// map that has them can also be seen as a timeline.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub stages: Vec<FlowColumn>,
-    /// The nodes that are folders over the timeline, such as the versions of
-    /// a project, in order. The timeline shows the cards of one at a time: a
-    /// card says which with its own `folder`.
+    /// The nodes that are folders, in order: those of a `modules` map, or
+    /// those over the timeline, such as the versions of a project. The
+    /// timeline shows the cards of one at a time. A card says which is its
+    /// own with `folder`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub folders: Vec<String>,
     /// What the map is called beside the names of the other ways to see the

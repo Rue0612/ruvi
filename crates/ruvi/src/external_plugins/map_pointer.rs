@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use ruvi_core::editor::{EditorState, TabId};
 use ruvi_core::flow::FlowSession;
 use ruvi_core::flow::map::{MapLayout, MapPlacement};
-use ruvi_tui::ui::flow::{FlowMapHit, GlidingCard, MovingCard, hit_test_map_tab};
+use ruvi_tui::ui::flow::{FlowMapHit, GlidingCard, MovingCard, cards_canvas, hit_test_map_tab};
 
 use super::flow::PluginFlows;
 use super::map_cards::{self, is_cards};
@@ -53,8 +53,10 @@ impl Shot {
         let cell =
             |b: &ruvi_core::flow::map::MapBox| (b.x.cast_signed() - x, b.y.cast_signed() - y);
         let boxes = map.boxes.iter().map(|b| (b.id.clone(), cell(b)));
-        // On a board it is the board itself, under an id no card has.
-        let board = map.shape.is_board().then(|| (String::new(), (-x, -y)));
+        // On a board, or a map of parts, it is the map itself, under an id
+        // no card has.
+        let still = map.shape.is_board() || map.shape.is_code();
+        let board = still.then(|| (String::new(), (-x, -y)));
         Self {
             tab,
             size,
@@ -368,6 +370,10 @@ impl MapTabs {
         if is_cards(session) {
             if let Some(id) = map_cards::card_at(&map, placement, editor, at) {
                 let _ = view.select(session, &id);
+                let screen = usize::from(at.1.saturating_sub(cards_canvas(area).row));
+                if let Some((_, row)) = placement.to_map((0, screen)) {
+                    view.choose_row(&map, row);
+                }
             } else {
                 empty = inside;
             }

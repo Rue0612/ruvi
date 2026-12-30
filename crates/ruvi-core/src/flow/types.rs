@@ -427,9 +427,7 @@ pub struct FlowGroupState {
 pub(super) const fn limits(layout: FlowLayout) -> (usize, usize) {
     match layout {
         FlowLayout::Tree => (MAX_FLOW_NODES, MAX_FLOW_EDGES),
-        FlowLayout::Around | FlowLayout::Columns | FlowLayout::Stages => {
-            (MAX_CARD_NODES, MAX_CARD_EDGES)
-        }
+        _ => (MAX_CARD_NODES, MAX_CARD_EDGES),
     }
 }
 
@@ -437,6 +435,6 @@ pub(super) const fn limits(layout: FlowLayout) -> (usize, usize) {
 pub(super) const fn max_actions(layout: FlowLayout) -> usize {
     match layout {
         FlowLayout::Tree => MAX_FLOW_ACTIONS,
-        FlowLayout::Around | FlowLayout::Columns | FlowLayout::Stages => MAX_CARD_ACTIONS,
+        _ => MAX_CARD_ACTIONS,
     }
 }

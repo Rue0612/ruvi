@@ -32,6 +32,17 @@ fn usual() -> (PluginUi, EditorState, u64) {
     ]))
 }
 
+/// Gives `ui` the keys nobody changed.
+fn sync_usual_keys(ui: &mut PluginUi, editor: &EditorState) {
+    let mut registry = ruvi_modal::KeymapRegistry::new();
+    let features = crate::keymaps::Features {
+        file_tree: None,
+        terminal: false,
+    };
+    crate::keymaps::register_feature_defaults(&mut registry, features);
+    ui.sync_card_keys(editor, &registry);
+}
+
 fn sent(ui: &mut PluginUi) -> Vec<(String, String)> {
     let sent = ui.flows.take_outgoing().into_iter();
     sent.filter_map(|out| match out {
@@ -150,13 +161,7 @@ fn the_last_row_folds_the_keys_that_do_not_fit_into_the_menus() {
         .map(|key| json!({ "id": key, "label": "A rather long label", "key": key }))
         .collect();
     let (mut ui, mut editor, _) = with_agent(&json!(many));
-    let mut registry = ruvi_modal::KeymapRegistry::new();
-    let features = crate::keymaps::Features {
-        file_tree: None,
-        terminal: false,
-    };
-    crate::keymaps::register_feature_defaults(&mut registry, features);
-    ui.sync_card_keys(&editor, &registry);
+    sync_usual_keys(&mut ui, &editor);
     let keys = |ui: &PluginUi, editor: &EditorState| screen(ui, editor).join("\n");
     let shown = keys(&ui, &editor);
     assert!(shown.contains("hjkl move   a actions   q back"), "{shown}");
@@ -166,4 +171,30 @@ fn the_last_row_folds_the_keys_that_do_not_fit_into_the_menus() {
         shown.contains("jk move   Enter choose   Esc close"),
         "{shown}"
     );
+}
+
+#[test]
+fn enter_is_beside_no_line_where_it_opens_the_card() {
+    let file = json!([{ "id": "file", "label": "open the file" }]);
+    let params = json!({ "layout": "modules", "nodes": [
+        { "id": "a", "title": "agent", "card": {}, "actions": file },
+        { "id": "b", "title": "backend", "card": {}, "actions": file },
+    ], "edges": [] });
+    let params: UiFlowOpenParams = serde_json::from_value(params).unwrap();
+    let mut editor = EditorState::new();
+    let mut ui = PluginUi::default();
+    ui.flows.handle_open("harness", params).unwrap();
+    let _ = ui.sync_maps(&mut editor);
+    editor.sync_visible_viewports(100, 28, |_, _| 0);
+    sync_usual_keys(&mut ui, &editor);
+    let line = |ui: &PluginUi, editor: &EditorState| {
+        let mut rows = screen(ui, editor).into_iter();
+        rows.find(|row| row.contains("open the file")).unwrap()
+    };
+    let _ = ui.map_command(ACTIONS, &mut editor);
+    assert!(!line(&ui, &editor).contains("Enter"));
+    assert!(press(&mut ui, &editor, KeyCode::Esc));
+    let _ = ui.map_command(super::super::map_actions::ENTER, &mut editor);
+    let _ = ui.map_command(ACTIONS, &mut editor);
+    assert!(line(&ui, &editor).contains("Enter"));
 }
