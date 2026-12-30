@@ -24,6 +24,7 @@ const CPU_FLAG: &str = "--limit-cpu";
 const FILE_FLAG: &str = "--limit-file";
 const OPEN_FILES_FLAG: &str = "--limit-open-files";
 const ADDRESS_SPACE_FLAG: &str = "--limit-address-space";
+const NICE_FLAG: &str = "--nice";
 
 /// Rules that only a sandbox made for a service has. The trampoline then also
 /// says nothing when all is well: the program's stderr belongs to the service.
@@ -60,6 +61,7 @@ impl ChildRules {
             (FILE_FLAG, limits.file_bytes),
             (OPEN_FILES_FLAG, limits.open_files),
             (ADDRESS_SPACE_FLAG, limits.address_space_bytes),
+            (NICE_FLAG, limits.nice.map(u64::from)),
         ] {
             if let Some(limit) = limit {
                 args.extend([flag.into(), limit.to_string().into()]);
@@ -99,6 +101,7 @@ impl ChildRules {
             FILE_FLAG,
             OPEN_FILES_FLAG,
             ADDRESS_SPACE_FLAG,
+            NICE_FLAG,
             ENV_FLAG,
         ]
         .contains(&flag)
@@ -111,6 +114,10 @@ impl ChildRules {
         if flag == ENV_FLAG {
             let (name, value) = value.split_once('=').ok_or_else(bad)?;
             self.env.insert(name.to_owned(), value.to_owned());
+            return Ok(true);
+        }
+        if flag == NICE_FLAG {
+            self.limits.nice = Some(value.parse().map_err(|_| bad())?);
             return Ok(true);
         }
         let limit = Some(value.parse().map_err(|_| bad())?);
@@ -138,6 +145,7 @@ mod tests {
                 file_bytes: Some(2),
                 open_files: Some(3),
                 address_space_bytes: Some(4),
+                nice: Some(5),
             },
             loopback: true,
             terminals: true,
