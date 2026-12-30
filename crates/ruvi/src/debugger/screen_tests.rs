@@ -6,11 +6,15 @@ use ruvi_protocols::dap::worker::{FrameView, News, Stop};
 
 use super::super::breakpoints::by_file;
 use super::super::cargo::{Kind, Target};
+use super::super::variable::NO_VARIABLE;
 use super::*;
 use crate::plugin::PluginHost;
 
 const TERM: (u16, u16) = (100, 28);
 const CODE: &str = "fn add(a: i32, b: i32) -> i32 {\n    let sum = a + b;\n    sum\n}\n";
+
+#[path = "screen_command_line_tests.rs"]
+mod command_line;
 
 struct Rig {
     host: PluginHost,
@@ -489,3 +493,6 @@ fn the_selected_line_stays_when_the_ones_over_it_change() {
     rig.show();
     assert_eq!(rig.selected(), selected);
 }
+
+#[path = "value_tests.rs"]
+mod value;

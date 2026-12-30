@@ -8,7 +8,9 @@ mod view;
 
 /// Cells before a block's text, for frontends that draw the chat.
 pub mod layout_cols {
-    pub use super::layout::{CARE_COLS, GAP_ROWS, LEAD_COLS, MARK_COLS, text_col, title_end};
+    pub use super::layout::{
+        BRANCH_COLS, CARE_COLS, GAP_ROWS, LEAD_COLS, MARK_COLS, text_col, title_end,
+    };
 }
 
 pub use self::layout::{ChatLayout, ChatRow, ChatRowKind};
@@ -74,6 +76,10 @@ pub enum ChatBlockKind {
     Warning,
     /// A card of an image file.
     Image,
+    /// Work that goes on apart from the chat, on one line.
+    Task,
+    /// Such work, drawn as a branch of the message above it.
+    Subtask,
 }
 
 impl ChatBlockKind {
@@ -90,6 +96,40 @@ impl ChatBlockKind {
                 | Self::Image
         )
     }
+
+    /// Whether the block is the line of a [`ChatTask`].
+    #[must_use]
+    pub const fn is_task(self) -> bool {
+        matches!(self, Self::Task | Self::Subtask)
+    }
+}
+
+/// How work that goes on apart from the chat is going.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ChatTaskState {
+    /// It goes on.
+    Working,
+    /// It waits for the user.
+    Waiting,
+    /// It ended well.
+    Done,
+    /// It ended with an error.
+    Failed,
+    /// Somebody stopped it.
+    Stopped,
+}
+
+/// What the line of a task shows beside its title, the block's text.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChatTask {
+    /// How it is going.
+    pub state: ChatTaskState,
+    /// Who does it.
+    pub name: String,
+    /// The state in words.
+    pub note: String,
+    /// What opening the block does.
+    pub open: String,
 }
 
 /// A search match in a chat: a byte range of one block's text.

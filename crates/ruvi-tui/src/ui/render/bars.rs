@@ -1,6 +1,7 @@
 //! Drawing of the bars around the windows: dividers, the tabline, the
 //! statuslines, and the message line.
 
+use std::ops::Range;
 use std::path::Path;
 
 use super::*;
@@ -97,6 +98,8 @@ pub(super) fn render_tabline(
     }
 }
 
+/// Draws the statusline of `pane` and answers the columns that the file's
+/// name and the empty part after it have.
 pub(super) fn render_statusline(
     pane: &PaneView<'_>,
     snapshot: &RenderSnapshot,
@@ -105,11 +108,11 @@ pub(super) fn render_statusline(
     col_start: u16,
     col_end: u16,
     theme: &UiTheme,
-) {
+) -> Range<u16> {
     if snapshot.statusline.style == StatuslineStyle::Modern {
-        render_modern_statusline(pane, snapshot, grid, row, col_start, col_end, theme);
+        render_modern_statusline(pane, snapshot, grid, row, col_start, col_end, theme)
     } else {
-        render_pane_statusline(pane, snapshot, grid, row, col_start, col_end, theme);
+        render_pane_statusline(pane, snapshot, grid, row, col_start, col_end, theme)
     }
 }
 
@@ -122,9 +125,9 @@ fn render_pane_statusline(
     col_start: u16,
     col_end: u16,
     theme: &UiTheme,
-) {
+) -> Range<u16> {
     if col_start >= col_end || row >= grid.height() {
-        return;
+        return 0..0;
     }
     let pane_width = col_end - col_start;
     let (fg, bg) = if pane.active {
@@ -205,6 +208,7 @@ fn render_pane_statusline(
         }
     }
 
+    let name_at = col;
     let raw_name = pane.file_name.map_or("[No Name]", |name| {
         snapshot
             .statusline
@@ -278,6 +282,7 @@ fn render_pane_statusline(
             CellModifiers::NONE,
         );
     }
+    name_at..left_limit
 }
 
 /// The color of what the debugger is doing.
@@ -318,9 +323,9 @@ pub(super) fn render_modern_statusline(
     col_start: u16,
     col_end: u16,
     theme: &UiTheme,
-) {
+) -> Range<u16> {
     if col_start >= col_end || row >= grid.height() {
-        return;
+        return 0..0;
     }
     let settings = &snapshot.statusline;
     let full_path = pane.file_name.map(|name| {
@@ -382,6 +387,7 @@ pub(super) fn render_modern_statusline(
         git_counts: pane.git_counts,
         full_path: full_clean.as_deref(),
         relative_path: relative_clean.as_deref(),
+        instead_of_name: pane.instead_of_name,
         view: pane.view,
         debug: snapshot.debug.as_ref().map_or("", |(view, _)| &view.status),
         dirty: pane.dirty,
@@ -399,7 +405,10 @@ pub(super) fn render_modern_statusline(
     };
 
     let mut col = col_start;
+    let mut name = col_end..col_start;
     for piece in modern_pieces(&input) {
+        let named = matches!(piece.role, Role::Filename | Role::Debug);
+        let from = col;
         let (fg, bg, modifiers) = match piece.role {
             Role::Mode(kind) => {
                 let bg = match kind {
@@ -439,6 +448,9 @@ pub(super) fn render_modern_statusline(
             ),
         };
         col = write_span(grid, row, col, col_end, &piece.text, fg, bg, modifiers);
+        if named {
+            name = name.start.min(from)..col;
+        }
     }
     // Wide glyphs that did not fit leave cells behind; paint them like the fill.
     for c in col..col_end {
@@ -452,46 +464,5 @@ pub(super) fn render_modern_statusline(
             CellModifiers::NONE,
         );
     }
-}
-
-pub(super) fn format_usize_to_buf(buf: &mut [u8; 24], mut n: usize) -> usize {
-    if n == 0 {
-        buf[0] = b'0';
-        return 1;
-    }
-    let mut rev = [0u8; 24];
-    let mut count = 0usize;
-    while n > 0 && count < rev.len() {
-        rev[count] = b'0' + u8::try_from(n % 10).unwrap_or(0);
-        n /= 10;
-        count += 1;
-    }
-    for i in 0..count {
-        buf[i] = rev[count - 1 - i];
-    }
-    count
-}
-
-pub(super) fn format_cursor_pos(buf: &mut [u8; 48], line: usize, col: usize) -> &str {
-    let mut tmp = [0u8; 24];
-    let mut pos = 0usize;
-
-    buf[pos] = b' ';
-    pos += 1;
-
-    let l_len = format_usize_to_buf(&mut tmp, line);
-    buf[pos..pos + l_len].copy_from_slice(&tmp[..l_len]);
-    pos += l_len;
-
-    buf[pos] = b':';
-    pos += 1;
-
-    let c_len = format_usize_to_buf(&mut tmp, col);
-    buf[pos..pos + c_len].copy_from_slice(&tmp[..c_len]);
-    pos += c_len;
-
-    buf[pos] = b' ';
-    pos += 1;
-
-    std::str::from_utf8(&buf[..pos]).unwrap_or(" ")
+    name
 }

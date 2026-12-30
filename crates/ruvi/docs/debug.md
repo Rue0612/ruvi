@@ -27,15 +27,16 @@ When the program panics, it stops on the line that caused it, with the reason un
 - `<F7>` — Show or hide the panel and the output (`debug.toggle_panel`)
 - `<leader>df` — Go to the panel (`debug.focus_panel`)
 - `<leader>dw` — Watch the variable at the cursor, or no longer (`debug.watch`)
+- `<leader>dv` — Show the value of the variable at the cursor in a small window (`debug.value`). `<CR>` opens a part of it, `w` watches it and `<Esc>` closes the window. It also shows when the mouse rests on a variable
 
-In the panel, `j` and `k` move, `<CR>` opens what is selected and `<Esc>` goes back to the code. `l` and `h` open and close a variable. A click and the wheel work too, and a click on a key in the last line (`F2 over`) does the same as the key.
+In the panel, `j` and `k` move, `<CR>` opens what is selected `<Esc>` goes back to the code, and `:` does too, with the command line open. `l` and `h` open and close a variable. A click and the wheel work too, and a click on a key in the last line (`F2 over`) does the same as the key.
 
 - **Variables** — Those of the selected call. `▸` has parts inside
 - **Watch** — The variables you follow, in the call that shows. `w` on a variable adds it or takes it away, and so does a right click
 - **Stack** — The calls, the innermost first. `<CR>` on one shows its line and its variables
 - **Breakpoints** — `<CR>` on one goes to its line
 
-A watched variable is a name, a field or a numbered item, as in `items[1].price`. Ruvi only reads it from the program's memory: it never runs code for it. The list stays while Ruvi is open.
+A variable shown or watched this way is a name, a field or a numbered item, as in `items[1].price`. Ruvi only reads it from the program's memory: it never runs code for it. The list of the watched ones stays while Ruvi is open.
 
 While the panel is open, the file tree opens in its box, not in the sidebar.
 

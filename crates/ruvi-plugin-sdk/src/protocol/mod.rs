@@ -50,7 +50,7 @@ pub use self::capability::{
 };
 pub use self::chat::{
     ChatAppendParams, ChatBlock, ChatBlockKind, ChatBlockRef, ChatMapParams, ChatOpenParams,
-    ChatPendingParams, ChatPlaceParams, ChatUpdateParams, ChatWriteParams,
+    ChatPendingParams, ChatPlaceParams, ChatTask, ChatTaskState, ChatUpdateParams, ChatWriteParams,
 };
 pub use self::editor::{
     BufferInfo, BufferRef, DiagnosticSeverity, EditorDiagnosticsParams, EditorDiagnosticsResult,

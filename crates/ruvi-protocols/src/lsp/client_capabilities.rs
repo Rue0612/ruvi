@@ -1,23 +1,34 @@
 //! What Ruvi tells language servers it supports (`initialize`).
 
 use lsp_types::{
-    ClientCapabilities, CodeActionCapabilityResolveSupport, CodeActionClientCapabilities,
-    CodeActionKindLiteralSupport, CodeActionLiteralSupport, CompletionClientCapabilities,
-    CompletionItemCapability, GeneralClientCapabilities, GotoCapability, HoverClientCapabilities,
-    InlayHintClientCapabilities, MarkupKind, ParameterInformationSettings,
-    PublishDiagnosticsClientCapabilities, ReferenceClientCapabilities, RenameClientCapabilities,
-    SignatureHelpClientCapabilities, SignatureInformationSettings, TextDocumentClientCapabilities,
-    TextDocumentSyncClientCapabilities, WindowClientCapabilities, WorkspaceClientCapabilities,
-    WorkspaceEditClientCapabilities,
+    ClientCapabilities, ClientCodeActionKindOptions, ClientCodeActionLiteralOptions,
+    ClientCodeActionResolveOptions, ClientCompletionItemOptions, ClientInfo,
+    ClientSignatureInformationOptions, ClientSignatureParameterInformationOptions,
+    CodeActionClientCapabilities, CodeActionKind, CompletionClientCapabilities,
+    DeclarationClientCapabilities, DefinitionClientCapabilities, GeneralClientCapabilities,
+    HoverClientCapabilities, ImplementationClientCapabilities, InitializeParams,
+    InlayHintClientCapabilities, MarkupKind, PublishDiagnosticsClientCapabilities,
+    ReferenceClientCapabilities, RenameClientCapabilities, SignatureHelpClientCapabilities,
+    TextDocumentClientCapabilities, TextDocumentSyncClientCapabilities,
+    TypeDefinitionClientCapabilities, Uri, WindowClientCapabilities, WorkspaceClientCapabilities,
+    WorkspaceEditClientCapabilities, WorkspaceFolder, WorkspaceFoldersInitializeParams,
 };
+
+use std::path::Path;
+
+use serde_json::Value;
 
 use super::PositionEncoding;
 
-fn goto() -> GotoCapability {
-    GotoCapability {
-        dynamic_registration: Some(false),
-        link_support: Some(false),
-    }
+/// The same answer for each of the four "go to" capabilities, whose types
+/// differ only in name.
+macro_rules! goto {
+    ($capability:ident) => {
+        $capability {
+            dynamic_registration: Some(false),
+            link_support: Some(false),
+        }
+    };
 }
 
 /// What Ruvi tells servers it supports. Grows as features land (T4.2a/b).
@@ -41,32 +52,33 @@ pub fn client_capabilities() -> ClientCapabilities {
             }),
             signature_help: Some(SignatureHelpClientCapabilities {
                 dynamic_registration: Some(false),
-                signature_information: Some(SignatureInformationSettings {
+                signature_information: Some(ClientSignatureInformationOptions {
                     documentation_format: Some(vec![MarkupKind::Markdown, MarkupKind::PlainText]),
-                    parameter_information: Some(ParameterInformationSettings {
+                    parameter_information: Some(ClientSignatureParameterInformationOptions {
                         label_offset_support: Some(true),
                     }),
                     active_parameter_support: Some(true),
+                    no_active_parameter_support: None,
                 }),
                 context_support: Some(false),
             }),
             completion: Some(CompletionClientCapabilities {
                 dynamic_registration: Some(false),
-                completion_item: Some(CompletionItemCapability {
+                completion_item: Some(ClientCompletionItemOptions {
                     // Tabstop navigation is not built yet: servers send plain text.
                     snippet_support: Some(false),
                     deprecated_support: Some(true),
                     label_details_support: Some(true),
-                    ..CompletionItemCapability::default()
+                    ..ClientCompletionItemOptions::default()
                 }),
                 context_support: Some(true),
                 ..CompletionClientCapabilities::default()
             }),
             inlay_hint: Some(InlayHintClientCapabilities::default()),
-            definition: Some(goto()),
-            declaration: Some(goto()),
-            type_definition: Some(goto()),
-            implementation: Some(goto()),
+            definition: Some(goto!(DefinitionClientCapabilities)),
+            declaration: Some(goto!(DeclarationClientCapabilities)),
+            type_definition: Some(goto!(TypeDefinitionClientCapabilities)),
+            implementation: Some(goto!(ImplementationClientCapabilities)),
             references: Some(ReferenceClientCapabilities::default()),
             rename: Some(RenameClientCapabilities {
                 dynamic_registration: Some(false),
@@ -78,22 +90,20 @@ pub fn client_capabilities() -> ClientCapabilities {
                 is_preferred_support: Some(true),
                 disabled_support: Some(true),
                 data_support: Some(true),
-                resolve_support: Some(CodeActionCapabilityResolveSupport {
+                resolve_support: Some(ClientCodeActionResolveOptions {
                     properties: vec!["edit".to_owned()],
                 }),
-                code_action_literal_support: Some(CodeActionLiteralSupport {
-                    code_action_kind: CodeActionKindLiteralSupport {
-                        value_set: [
-                            "quickfix",
-                            "refactor",
-                            "refactor.extract",
-                            "refactor.inline",
-                            "refactor.rewrite",
-                            "source",
-                            "source.organizeImports",
-                        ]
-                        .map(str::to_owned)
-                        .to_vec(),
+                code_action_literal_support: Some(ClientCodeActionLiteralOptions {
+                    code_action_kind: ClientCodeActionKindOptions {
+                        value_set: vec![
+                            CodeActionKind::QuickFix,
+                            CodeActionKind::Refactor,
+                            CodeActionKind::RefactorExtract,
+                            CodeActionKind::RefactorInline,
+                            CodeActionKind::RefactorRewrite,
+                            CodeActionKind::Source,
+                            CodeActionKind::SourceOrganizeImports,
+                        ],
                     },
                 }),
                 ..CodeActionClientCapabilities::default()
@@ -121,5 +131,36 @@ pub fn client_capabilities() -> ClientCapabilities {
             ..WorkspaceClientCapabilities::default()
         }),
         ..ClientCapabilities::default()
+    }
+}
+
+/// The `initialize` request for a server of the project at `root`.
+pub(super) fn initialize_params(
+    root: &Path,
+    root_uri: Uri,
+    initialization_options: Option<Value>,
+) -> InitializeParams {
+    let folder_name = root.file_name().map_or_else(
+        || root.display().to_string(),
+        |n| n.to_string_lossy().into_owned(),
+    );
+    InitializeParams {
+        process_id: i32::try_from(std::process::id()).ok(),
+        initialization_options,
+        capabilities: client_capabilities(),
+        workspace_folders_initialize_params: WorkspaceFoldersInitializeParams {
+            workspace_folders: Some(
+                vec![WorkspaceFolder {
+                    uri: root_uri,
+                    name: folder_name,
+                }]
+                .into(),
+            ),
+        },
+        client_info: Some(ClientInfo {
+            name: "ruvi".into(),
+            version: Some(crate::protocols_version().into()),
+        }),
+        ..InitializeParams::default()
     }
 }

@@ -128,7 +128,7 @@ impl Lines<'_> {
                 .iter()
                 .map(|p| (p.key.to_string(), p.value.as_ref().map(ToString::to_string)))
                 .collect();
-            let capture = found.captures[*index];
+            let capture = found.captures()[*index];
             let name = query.capture_names()[capture.index as usize];
             captures
                 .entry(name.to_owned())

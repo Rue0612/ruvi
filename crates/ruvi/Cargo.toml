@@ -9,7 +9,6 @@ rust-version.workspace = true
 [dependencies]
 arboard = { workspace = true }
 clap = { workspace = true }
-compact_str = { workspace = true }
 ignore = { workspace = true }
 etcetera = { workspace = true }
 ropey = { workspace = true }

@@ -14,7 +14,6 @@
 use std::cell::RefCell;
 use std::sync::Arc;
 
-use compact_str::CompactString;
 use ruvi_core::editor::{BufferId, EditorState, TabId, WindowId};
 use ruvi_core::flow::map::{MapLayout, MapSizes, MapView};
 use ruvi_core::flow::{FlowSession, FlowViewMode};
@@ -414,9 +413,9 @@ pub(super) fn open_tab(
     let win = editor.active_window().id;
     let buffer = editor.active_buffer_id();
     let _ = editor.set_scratch(buffer);
-    let _ = editor.set_unsaved_name(buffer, Some(CompactString::from(&session.title)));
+    let _ = editor.set_unsaved_name(buffer, Some(String::from(&session.title)));
     if let Some(buf) = editor.buffer_mut(buffer) {
-        buf.set_filetype(Some(CompactString::new(MAP_FILETYPE)));
+        buf.set_filetype(Some(String::from(MAP_FILETYPE)));
     }
     let label = if is_cards(session) {
         name.to_owned()

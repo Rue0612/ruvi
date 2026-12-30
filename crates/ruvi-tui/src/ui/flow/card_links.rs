@@ -422,7 +422,7 @@ pub(super) fn draw_labels(map: &MapLayout, canvas: Canvas, grid: &mut CellGrid, 
             (x..x + wide).all(|x| {
                 let cell = canvas.cell(x, y).and_then(|(row, col)| grid.get(row, col));
                 let along =
-                    |g: &CellGrapheme| matches!(g, CellGrapheme::Inline(g) if g == "━" || g == "─");
+                    |g: &CellGrapheme| matches!(g, CellGrapheme::Inline(g) if matches!(g.as_str(), "━" | "─"));
                 cell.is_none_or(|cell| !along(&cell.grapheme))
             })
         };

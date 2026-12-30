@@ -7,6 +7,7 @@ mod preview;
 mod programs;
 mod range;
 pub(crate) mod sort;
+mod typed_substitute;
 
 pub(crate) use self::bars::{split_bar, without_colons};
 pub use self::line_commands::{LineCommand, LineOp, RepeatSubstitute};
@@ -20,13 +21,15 @@ pub use self::programs::{DirCommand, ProgramCommand, Typed};
 pub(crate) use self::programs::{ProgramOp, names_file_with_percent};
 pub(crate) use self::range::{Addresses, last_text_row};
 pub use self::range::{LineAddr, LineRange, resolve_line_range};
+pub use self::typed_substitute::parse_live_substitute;
+pub(crate) use self::typed_substitute::typing_substitute;
 pub(crate) use preview::{PreviewLimits, live_substitute};
 use range::parse_leading_range;
 
 use regex::Regex;
 use ruvi_core::buffer::Buffer;
 use ruvi_core::coords::{BufferRow, ByteIdx, CharIdx};
-use ruvi_core::editor::EditorState;
+use ruvi_core::editor::{EditorState, ReplaceQuestion};
 use ruvi_core::file_lines::line_count;
 use ruvi_core::tx::{ChangeSet, Edit, Transaction, TxOrigin};
 
@@ -178,18 +181,14 @@ impl ConfirmSubstituteSession {
         self.finished
     }
 
-    /// Returns the statusline prompt shown for the active candidate.
+    /// What is asked about the active candidate, if any remains.
     #[must_use]
-    pub fn prompt_message(&self) -> String {
-        match self.current_candidate() {
-            Some(c) => format!(
-                "replace with \"{}\" ({}/{})? (y/n/a/q/l)",
-                c.replacement,
-                self.current_idx + 1,
-                self.candidates.len()
-            ),
-            None => String::new(),
-        }
+    pub fn question(&self) -> Option<ReplaceQuestion> {
+        self.current_candidate().map(|candidate| ReplaceQuestion {
+            replacement: candidate.replacement.clone(),
+            at: self.current_idx + 1,
+            total: self.candidates.len(),
+        })
     }
 
     /// Processes a key press during `:s/.../.../c` confirmation (`y`/`n`/`a`/`q`/`l`/`<Esc>`).
@@ -819,7 +818,7 @@ fn try_parse_substitute_command(body: &str) -> Option<Result<(ExCommand, &str), 
     let args = substitute_args(after_range.trim_start())?;
     let typed = args.trim_start();
     if typed.starts_with(is_valid_sub_delimiter) {
-        let parsed = parse_substitute_body(range, typed, false);
+        let parsed = parse_substitute_body(range, typed);
         return Some(parsed.map(|(spec, rest)| (ExCommand::Substitute(spec), rest)));
     }
     // Without a pattern it repeats the last one, with these flags.
@@ -855,39 +854,15 @@ pub fn parse_substitute(input: &str) -> Result<SubstituteSpec, ModalError> {
     }
 }
 
-/// Parses an incomplete `:substitute` command line for `inccommand=split` live preview
-/// (e.g. `:%s/foo/bar` without a closing `/`).
-///
-/// Returns `None` until at least the pattern delimiter and separator before replacement
-/// are present (e.g. `%s/foo/` or `%s/foo/bar`).
-#[must_use]
-pub fn parse_live_substitute(cmdline: &str) -> Option<SubstituteSpec> {
-    let body = cmdline.trim_start();
-    let body = body.strip_prefix(':').unwrap_or(body).trim_start();
-    let (range, after_range) = parse_leading_range(body).ok()?;
-    let args = substitute_args(after_range.trim_start())?.trim_start();
-    if !args.starts_with(is_valid_sub_delimiter) {
-        return None;
-    }
-    let parsed = parse_substitute_body(range, args, true).ok()?;
-    Some(parsed.0)
-}
-
 /// Parses `/pattern/replacement/flags`: the command, and what follows a `|`
 /// after the flags.
 fn parse_substitute_body(
     range: Option<LineRange>,
     args: &str,
-    allow_incomplete: bool,
 ) -> Result<(SubstituteSpec, &str), ModalError> {
     let mut chars = args.chars();
     let delim = chars.next().unwrap_or('/');
-    let (pattern, rest_after_pat, found_pat_delim) = scan_delimited_segment(chars.as_str(), delim);
-    if !found_pat_delim && allow_incomplete {
-        return Err(ModalError::InvalidCommandArgs(
-            "missing replacement delimiter in :substitute".to_owned(),
-        ));
-    }
+    let (pattern, rest_after_pat, _) = scan_delimited_segment(chars.as_str(), delim);
     let (replacement, rest_after_repl, _) = scan_delimited_segment(rest_after_pat, delim);
     let (flags, rest) = rest_after_repl
         .split_once('|')
