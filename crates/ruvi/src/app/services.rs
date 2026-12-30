@@ -24,7 +24,14 @@ pub(crate) fn lsp_tick(
     if let Some(lsp) = services.lsp.as_mut() {
         let typing = modal.mode() == Mode::Insert;
         redraw |= lsp.sync(editor, typing);
+        redraw |= lsp.accept_tick(editor, modal, now);
+        redraw |= lsp.update_snippets(editor, modal);
         redraw |= lsp.completion_tick(editor, &config.completion, typing);
+        redraw |= lsp.signature_tick(editor, modal, config.completion.signature);
+        let delay = config
+            .highlight_word
+            .then(|| Duration::from_millis(config.updatetime));
+        redraw |= lsp.word_tick(editor, modal.mode(), delay, now);
         for event in lsp.drain_progress() {
             if config.lsp_progress.enabled {
                 services.progress.apply(event, now);
@@ -35,6 +42,8 @@ pub(crate) fn lsp_tick(
             redraw = true;
         }
     }
+    redraw |= app::search_lists::show_symbols(editor, modal, services);
+    redraw |= app::search_lists::find_symbols(editor, modal, services);
     if app::questions::may_open(editor, modal, services)
         && let Some(dialog) = services
             .lsp
@@ -46,7 +55,7 @@ pub(crate) fn lsp_tick(
         redraw = true;
     }
     redraw |= services.progress.update(editor, now);
-    redraw |= super::git_changes::sync(config, editor, modal, &mut services.git_signs);
+    redraw |= super::git_changes::sync(config, editor, modal, services);
     redraw
 }
 
@@ -125,7 +134,7 @@ pub(crate) fn externals_tick(
     redraw |= services
         .plugins
         .get_mut::<FileTree>()
-        .is_some_and(FileTree::poll);
+        .is_some_and(|tree| tree.tick(editor, Instant::now()));
     // Files changed in the background, by a rename or a plugin.
     redraw |= editor.show_hidden_changes();
     // The next letter of the preview tab's word, when it is due.
@@ -205,7 +214,7 @@ pub(crate) fn init_post_frame1_services(
     let persistence = xdg_paths
         .as_ref()
         .map(|p| PersistencePaths::from_data_dir(&p.data_dir));
-    let history = app::history::History::start(
+    let mut history = app::history::History::start(
         &config.history,
         xdg_paths.as_ref().map(XdgPaths::config_file).as_deref(),
         persistence.clone(),
@@ -235,21 +244,21 @@ pub(crate) fn init_post_frame1_services(
         .clone()
         .or_else(|| parsed_cli.files.first().map(|f| f.path.clone()))
         .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")));
+    // Whole, so that it stays the same folder after `:cd`.
+    let tree_start = std::path::absolute(&tree_start).unwrap_or(tree_start);
     let project_root = if parsed_cli.pending_tree_dir.is_some() {
         tree_start.clone()
     } else {
         detect_project_root(&tree_start)
     };
 
+    history.restore_breakpoints(&project_root, editor);
     let project_git_dir = find_git_dir(&project_root);
     {
         let cwd = std::env::current_dir().ok();
         let mut statusline = editor.statusline_settings().clone();
         statusline.git_head = project_git_dir.as_deref().and_then(read_git_head);
-        statusline.git_root = project_git_dir.as_ref().map(|_| match cwd.as_deref() {
-            Some(cwd) if project_root.is_relative() => cwd.join(&project_root),
-            _ => project_root.clone(),
-        });
+        statusline.git_root = project_git_dir.as_ref().map(|_| project_root.clone());
         statusline.cwd = cwd;
         editor.set_statusline_settings(statusline);
     }
@@ -344,17 +353,17 @@ pub(crate) fn init_post_frame1_services(
             },
         ));
     }
+    debugger::register(&mut plugins, xdg_paths.clone(), wake_tx.clone());
+    plugins.register(crate::lsp::rename_box::plugin_spec());
+    // The menu opens over the debugger's panel, so it comes after.
     plugins.register(app::context_menu::plugin_spec());
-    plugins.register(debugger::form::plugin_spec());
     if config.which_key {
         plugins.register(which_key::plugin_spec(config.have_nerd_font));
     }
-    if let Some(ref dir) = parsed_cli.pending_tree_dir
-        && config.file_tree
-    {
+    if parsed_cli.pending_tree_dir.is_some() && config.file_tree {
         plugins.load(file_tree::PLUGIN_NAME);
         if let Some(tree) = plugins.get_mut::<FileTree>() {
-            tree.open(Some(dir.clone()));
+            tree.open(Some(tree_start.clone()));
         }
     }
 
@@ -403,6 +412,7 @@ pub(crate) fn init_post_frame1_services(
         last_used: app::recent::LastUsed::default(),
         lsp: None,
         pending_save: None,
+        programs: app::programs::ProgramState::default(),
         progress: lsp::progress::ProgressOverlay::new(
             Duration::from_millis(config.lsp_progress.linger_ms),
             Instant::now(),

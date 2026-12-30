@@ -46,6 +46,7 @@ impl FileTree {
             grid.dim();
         }
         draw_block(grid, layout.area, &block, theme);
+        self.preview.draw(grid, layout.text, theme);
         self.render_filter(grid, theme, &layout);
         self.render_entries(grid, theme, &layout);
         self.render_notes(grid, theme, &layout);
@@ -70,7 +71,7 @@ impl FileTree {
         for (row, (index, entry)) in (list.row..list.row + list.height).zip(shown) {
             let selected = index == self.selected;
             let bg = if selected {
-                let bg = select_block_row(grid, row, layout.area, theme);
+                let bg = select_block_row(grid, row, layout.row, theme);
                 if self.prompt.is_none() && self.side.has_keys() {
                     grid.set_cursor(Some((row, list.col)), CursorShape::Block);
                 }

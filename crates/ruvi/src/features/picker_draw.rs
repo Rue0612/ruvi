@@ -4,8 +4,8 @@
 
 use ruvi_core::layout::Rect;
 use ruvi_tui::ui::{
-    CellGrid, CellModifiers, Color, CursorShape, PluginRole, Span as Cells, UiTheme, draw_block,
-    put_spans, select_block_row,
+    CellGrid, CellModifiers, Color, CursorShape, PluginRole, Span as Cells, UiTheme, diagnostic_fg,
+    diagnostic_sign, draw_block, put_spans, select_block_row,
 };
 
 use super::super::file_tree::display_width;
@@ -82,6 +82,10 @@ fn row_texts(row: &Row<'_>, theme: &UiTheme, selected: bool) -> (Text, Option<Te
         (fg, bold | mark)
     };
     let mut text = Text::new();
+    if let Some(severity) = row.severity {
+        let sign = diagnostic_sign(severity, theme);
+        text.push(&format!("{sign}  "), diagnostic_fg(severity, theme), mark);
+    }
     if let Some(label) = &row.label {
         let (fg, modifiers) = style(label.role);
         let pad = LABEL_COLS.saturating_sub(display_width(&label.text));

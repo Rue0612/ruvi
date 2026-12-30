@@ -59,20 +59,22 @@ fn failure(case: &Case) -> Option<String> {
         error,
     } = case;
     let (got, outcome, _) = run_ruvi(text, keys);
-    if got != *want {
-        return Some(format!("{text:?} {keys}\n  want {want:?}\n  ruvi {got:?}"));
-    }
     let told = outcome.err().map(|e| e.to_string()).unwrap_or_default();
     if !error.is_empty() && !told.contains(error) {
         return Some(format!("{text:?} {keys}\n  want {error}\n  told {told:?}"));
     }
+    // Both, since only CI has the Neovim.
+    let mut wrong = String::new();
+    if got != *want {
+        wrong = format!("\n  ruvi {got:?}");
+    }
     if oracle_enabled() {
         let nvim = run_nvim(text, keys);
         if nvim != *want {
-            return Some(format!("{text:?} {keys}\n  want {want:?}\n  nvim {nvim:?}"));
+            wrong = format!("{wrong}\n  nvim {nvim:?}");
         }
     }
-    None
+    (!wrong.is_empty()).then(|| format!("{text:?} {keys}\n  want {want:?}{wrong}"))
 }
 
 fn check(file: &'static str) {
@@ -121,6 +123,26 @@ fn oracle_sort() {
 #[test]
 fn oracle_global() {
     check(include_str!("ex_cases/global.txt"));
+}
+
+#[test]
+fn oracle_programs() {
+    check(include_str!("ex_cases/programs.txt"));
+}
+
+#[test]
+fn oracle_macros() {
+    check(include_str!("ex_cases/macros.txt"));
+}
+
+#[test]
+fn oracle_undo_and_redo_cursor() {
+    check(include_str!("ex_cases/redo.txt"));
+}
+
+#[test]
+fn oracle_literal_keys() {
+    check(include_str!("ex_cases/literal_keys.txt"));
 }
 
 #[test]

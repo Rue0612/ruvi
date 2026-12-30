@@ -3,7 +3,7 @@
 use std::os::unix::fs::{PermissionsExt as _, symlink};
 
 use super::*;
-use crate::sandbox::{SandboxLauncher, SandboxReport};
+use crate::sandbox::{HOME_LOOK_DIRS, SandboxLauncher, SandboxReport};
 
 struct World {
     _dir: tempfile::TempDir,
@@ -380,4 +380,52 @@ fn a_smaller_sandbox_gets_no_more_than_this_policy() {
         assert!(ask(&[], &[], &[not_run], &[]).is_err(), "{not_run:?}");
         assert!(ask(&[], &[], &[], &[not_run]).is_err(), "{not_run:?}");
     }
+}
+
+#[test]
+fn the_look_of_the_terminal_is_a_few_folders_to_read() {
+    let world = World::new();
+    let look = HOME_LOOK_DIRS.map(|dir| world.at("home").join(dir));
+    for dir in [".config/alacritty", ".local/share/fonts", ".config/other"] {
+        std::fs::create_dir_all(world.at("home").join(dir)).unwrap();
+    }
+    let without = world.policy(&[Capability::Exec]);
+    let with = world.policy(&[Capability::Exec, Capability::TerminalLook]);
+    let added: Vec<_> = with
+        .read
+        .iter()
+        .filter(|p| !without.read.contains(p))
+        .collect();
+    assert_eq!(added, look.iter().collect::<Vec<_>>());
+    assert_eq!(with.execute, without.execute);
+    assert_eq!(with.write, without.write);
+}
+
+#[test]
+fn the_look_goes_through_the_users_links_and_not_through_a_plugins() {
+    let world = World::new();
+    let config = world.at("home/.config");
+    std::fs::create_dir_all(&config).unwrap();
+    std::fs::create_dir_all(world.at("dotfiles/alacritty")).unwrap();
+    let dir = config.join("alacritty");
+    let reads = |world: &World| {
+        world
+            .policy(&[Capability::TerminalLook])
+            .read
+            .contains(&dir)
+    };
+
+    symlink(world.at("dotfiles/alacritty"), &dir).unwrap();
+    assert!(reads(&world));
+
+    // A plugin could point its own link anywhere later.
+    let hop = world.at("plugin-data/demo/hop");
+    symlink(world.at("dotfiles/alacritty"), &hop).unwrap();
+    std::fs::remove_file(&dir).unwrap();
+    symlink(&hop, &dir).unwrap();
+    assert!(!reads(&world));
+
+    std::fs::remove_file(&dir).unwrap();
+    symlink(world.at("home"), &dir).unwrap();
+    assert!(!reads(&world), "the whole home folder");
 }

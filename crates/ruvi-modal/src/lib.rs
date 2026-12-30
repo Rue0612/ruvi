@@ -22,7 +22,8 @@ mod editing_kit;
 mod edits;
 pub mod ex;
 mod ex_exec;
-mod ex_run;
+pub mod ex_run;
+mod fed_keys;
 pub mod grammar;
 mod hint_tables;
 pub mod hints;
@@ -35,11 +36,13 @@ mod key_conflicts;
 pub mod keymap_spec;
 mod keys;
 mod lists;
+mod literal_arg;
 pub(crate) mod lua_pattern;
 pub mod macros;
 mod messages;
 mod more_keys;
 pub mod motions;
+mod mouse;
 mod nohlsearch;
 mod normal_once;
 mod numbers;
@@ -52,6 +55,7 @@ mod replace_mode;
 pub mod scopes;
 pub mod search;
 mod search_cache;
+mod select_mode;
 mod set_options;
 mod substitute_live;
 mod text_operators;
@@ -69,6 +73,7 @@ use ruvi_core::editor::{
     BufferId, CmdlineSnapshot, EditorState, QfWindowKind, VisualSelectionKind,
     VisualSelectionSnapshot, WindowId,
 };
+use ruvi_core::file_lines::line_count;
 use ruvi_core::layout::{LayoutError, NavDirection, SplitAxis};
 use ruvi_core::placement::{WindowKind, WindowOpen};
 use ruvi_core::quickfix::{QuickfixEntry, QuickfixList};
@@ -112,6 +117,7 @@ pub use search::{
     find_next, project_matches_to_highlights, strip_case_flags, whole_word_pattern,
     word_under_cursor,
 };
+pub use select_mode::{SelectKey, indent_step};
 pub use user_commands::{UserCommand, UserCommands, find_user_command};
 
 use grammar::{
@@ -558,7 +564,7 @@ impl ModalEngine {
         &self,
         editor: &EditorState,
     ) -> Option<VisualSelectionSnapshot> {
-        if !self.mode.is_visual() {
+        if !self.mode.is_visual() && self.mode != Mode::Select {
             return None;
         }
         let vis = self.visual?;
@@ -573,69 +579,6 @@ impl ModalEngine {
             cursor: editor.cursor(),
             block_want_eol: vis.block_want_eol,
         })
-    }
-
-    /// Exits Visual mode to Normal mode when window or tab focus changes externally (e.g. mouse click).
-    pub fn exit_visual_on_focus_change(&mut self) {
-        self.visual = None;
-        self.grammar.clear();
-        if self.mode.is_visual() || self.mode == Mode::OperatorPending {
-            self.mode = Mode::Normal;
-        }
-    }
-
-    /// Handles a left-button mouse press inside the active window (`mouse=a`).
-    ///
-    /// Like Neovim's `<LeftMouse>`, a press ends any active Visual selection (recording
-    /// `'<`/`'>` and `gv` state) and cancels a pending operator. The caller then moves the
-    /// cursor to the clicked position.
-    pub fn mouse_press(&mut self, editor: &mut EditorState) {
-        if self.mode.is_visual() {
-            self.grammar.clear();
-            self.finish_visual_to_normal(editor);
-        } else if self.mode == Mode::OperatorPending {
-            self.grammar.clear();
-            self.mode = Mode::Normal;
-        }
-    }
-
-    /// Handles a left-button mouse drag to `target` inside the active window (`mouse=a`).
-    ///
-    /// Like Neovim's `<LeftDrag>`: from Normal (or Insert, which is left first) it starts a
-    /// characterwise Visual selection anchored where the button was pressed (the current
-    /// cursor); in Visual mode it only extends the selection. The cursor follows `target`.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ModalError`] when leaving Insert mode fails.
-    pub fn mouse_drag(
-        &mut self,
-        editor: &mut EditorState,
-        target: CharIdx,
-    ) -> Result<(), ModalError> {
-        match self.mode {
-            Mode::Visual(_) => {}
-            // A drag that has not left the pressed cell does not start a selection.
-            _ if target == editor.cursor() => return Ok(()),
-            Mode::Normal | Mode::OperatorPending | Mode::Insert => {
-                let anchor = editor.cursor();
-                if self.mode == Mode::Insert {
-                    self.exit_insert(editor)?;
-                }
-                self.grammar.clear();
-                let max_char = editor.active_buffer().len_chars();
-                let anchor = CharIdx(anchor.0.min(max_char));
-                self.mode = Mode::Visual(VisualKind::Char);
-                self.visual = Some(VisualState {
-                    kind: VisualKind::Char,
-                    anchor,
-                    block_want_eol: false,
-                });
-            }
-            Mode::Command | Mode::Select => return Ok(()),
-        }
-        editor.set_cursor(target);
-        Ok(())
     }
 
     /// Returns a shared reference to the [`KeymapRegistry`].
@@ -783,7 +726,7 @@ fn visual_linear_range(
             let lg = LineGraphemes::for_line(buf, er);
             let end_char = if lg.is_empty() {
                 // Selecting an empty line in Visual Char includes its newline if not last line
-                if er + 1 < rope.len_lines() {
+                if er + 1 < line_count(rope) {
                     CharIdx(rope.line_to_char(er + 1))
                 } else {
                     e

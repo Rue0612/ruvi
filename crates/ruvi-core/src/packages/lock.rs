@@ -7,6 +7,7 @@
 //! another machine installs exactly the same commits and releases.
 
 use crate::persistence::create_private_dir;
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -15,7 +16,7 @@ use super::PackageError;
 use super::plugins;
 use super::servers::{CargoSource, Download, installed_servers};
 use super::sidecars::{installed_sidecars, sidecars_root};
-use crate::treesitter::read_manifest;
+use crate::treesitter::{GrammarDownload, read_manifest};
 
 /// File name of the lockfile in Ruvi's config directory.
 pub const LOCK_FILE: &str = "packages.lock";
@@ -42,6 +43,9 @@ pub struct LockedGrammar {
     /// Commit of the shared query repository, when queries came from it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub queries_rev: Option<String>,
+    /// The compiled package of this commit, per platform.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub download: BTreeMap<String, GrammarDownload>,
 }
 
 /// A language server pinned to one version and its checksummed downloads.
@@ -53,8 +57,8 @@ pub struct LockedServer {
     /// Exact version.
     pub version: String,
     /// Prebuilt releases with their SHA-256, per platform.
-    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
-    pub download: std::collections::BTreeMap<String, Download>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub download: BTreeMap<String, Download>,
     /// Exact crate, when there is no prebuilt release.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cargo: Option<CargoSource>,
@@ -76,11 +80,11 @@ pub struct LockedPlugin {
     /// SHA-256 of the release executable per platform (`x86_64-linux`), for a
     /// plugin that ships prebuilt executables (decision 0014). Each machine
     /// adds the platform it installed.
-    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
-    pub binaries: std::collections::BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub binaries: BTreeMap<String, String>,
     /// SHA-256 per platform of each file of its service.
-    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
-    pub service: std::collections::BTreeMap<String, std::collections::BTreeMap<String, String>>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub service: BTreeMap<String, BTreeMap<String, String>>,
 }
 
 impl LockedPlugin {
@@ -114,8 +118,8 @@ pub struct LockedSidecar {
     /// Full commit hash of that release.
     pub rev: String,
     /// SHA-256 of the release executable per platform.
-    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
-    pub binaries: std::collections::BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub binaries: BTreeMap<String, String>,
 }
 
 impl LockedSidecar {
@@ -410,6 +414,7 @@ fn installed_grammar_pins(grammars_dir: &Path) -> Vec<LockedGrammar> {
                 url: m.url?,
                 rev: m.rev?,
                 queries_rev: m.queries_rev,
+                download: m.download,
                 name: m.name,
             })
         })

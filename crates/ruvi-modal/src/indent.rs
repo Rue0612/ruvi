@@ -3,16 +3,19 @@
 //! `shiftwidth` in a line's indent, `<Tab>` works by `tabstop` after text.
 
 use ruvi_core::display_map::grapheme_display_width;
+use ruvi_core::file_lines::text_end;
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::*;
+
+mod syntax;
 
 /// The options that shape indentation in the active window's buffer.
 #[derive(Clone, Copy)]
 pub(crate) struct IndentOptions {
     expandtab: bool,
-    tabstop: usize,
-    shiftwidth: usize,
+    pub(super) tabstop: usize,
+    pub(super) shiftwidth: usize,
 }
 
 impl IndentOptions {
@@ -112,7 +115,7 @@ impl ModalEngine {
         }
         let cursor = editor.cursor();
         let rope = editor.active_buffer().rope();
-        let clamped = cursor.0.min(rope.len_chars());
+        let clamped = cursor.0.min(text_end(rope).0);
         let start = clamped.saturating_sub(count);
         let inserted_chars = text.chars().count();
         let new_cursor = CharIdx(start + inserted_chars);

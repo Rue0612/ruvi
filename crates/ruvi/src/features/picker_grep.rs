@@ -72,6 +72,11 @@ impl GrepSource {
         self
     }
 
+    /// The word it was opened with.
+    pub(crate) fn word(&self) -> Option<&str> {
+        self.word.as_deref()
+    }
+
     /// Installs a completed background scan and queues a grep if a query is typed.
     pub(crate) fn set_index(&mut self, index: Arc<FileIndex>, query: &str) {
         self.index = Some(index);

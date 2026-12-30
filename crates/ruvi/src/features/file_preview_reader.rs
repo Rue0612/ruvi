@@ -1,15 +1,9 @@
-//! Reads and colors the file of a preview, on a thread that starts with the
-//! first one. Only the file asked for last matters: a new one takes the place
-//! of the one that waits, and stops the one that is being read.
-//!
-//! A read that the system holds, such as on a network folder that is gone,
-//! can't be stopped. It holds this thread only: the next files wait and say
-//! that they are late, and leaving Ruvi doesn't wait for it.
+//! Reads and colors the file of a preview, on a thread of its own
+//! ([`LatestJob`]). While the system holds a read, the next files say that they
+//! are late.
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
-use std::thread;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use ropey::Rope;
@@ -19,6 +13,7 @@ use ruvi_core::treesitter::{ColorSpan, GrammarRegistry, colors_of_text};
 use super::{LATE, READ_LIMIT, Subject};
 use crate::grep::MAX_FILE_BYTES;
 use crate::help::resolve_help;
+use crate::latest_job::LatestJob;
 
 /// How long coloring may hold the text back, each for its two steps.
 const COLOR_LIMIT: Duration = Duration::from_millis(40);
@@ -59,124 +54,11 @@ pub(super) enum Answer {
     Why(&'static str),
 }
 
-#[derive(Default)]
-struct Desk {
-    job: Option<(u64, Job)>,
-    answer: Option<(u64, Answer)>,
-    busy: bool,
-    closed: bool,
-}
+/// The reader of one preview.
+pub(super) type Reader = LatestJob<Job, Answer>;
 
-struct Shared {
-    desk: Mutex<Desk>,
-    changed: Condvar,
-    /// Number of the job asked for last.
-    latest: AtomicU64,
-    wake: Arc<dyn Fn() + Send + Sync>,
-}
-
-impl Shared {
-    fn desk(&self) -> MutexGuard<'_, Desk> {
-        self.desk.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    fn sleep<'a>(&self, desk: MutexGuard<'a, Desk>) -> MutexGuard<'a, Desk> {
-        let woken = self.changed.wait(desk);
-        woken.unwrap_or_else(PoisonError::into_inner)
-    }
-
-    fn is_latest(&self, number: u64) -> bool {
-        self.latest.load(Ordering::Acquire) == number
-    }
-}
-
-pub(super) struct Reader {
-    shared: Arc<Shared>,
-    started: bool,
-}
-
-impl Reader {
-    pub(super) fn new(wake: Arc<dyn Fn() + Send + Sync>) -> Self {
-        let shared = Shared {
-            desk: Mutex::default(),
-            changed: Condvar::new(),
-            latest: AtomicU64::new(0),
-            wake,
-        };
-        Self {
-            shared: Arc::new(shared),
-            started: false,
-        }
-    }
-
-    /// Reads `job` next, instead of any other.
-    pub(super) fn ask(&mut self, job: Job) {
-        let number = self.shared.latest.fetch_add(1, Ordering::AcqRel) + 1;
-        {
-            let mut desk = self.shared.desk();
-            desk.job = Some((number, job));
-            desk.answer = None;
-        }
-        self.shared.changed.notify_all();
-        if !self.started {
-            let shared = Arc::clone(&self.shared);
-            let thread = thread::Builder::new().name("ruvi-file-preview".to_owned());
-            // Without a thread the file is late, and the next one tries again.
-            self.started = thread.spawn(move || work(&shared)).is_ok();
-        }
-    }
-
-    /// Reads nothing until the next [`Self::ask`].
-    pub(super) fn cancel(&self) {
-        self.shared.latest.fetch_add(1, Ordering::AcqRel);
-        let mut desk = self.shared.desk();
-        desk.job = None;
-        desk.answer = None;
-    }
-
-    /// The answer to the last [`Self::ask`], once.
-    pub(super) fn take(&self) -> Option<Answer> {
-        let (number, answer) = self.shared.desk().answer.take()?;
-        self.shared.is_latest(number).then_some(answer)
-    }
-
-    #[cfg(test)]
-    pub(super) fn wait_idle(&self) {
-        let mut desk = self.shared.desk();
-        while desk.busy || desk.job.is_some() {
-            desk = self.shared.sleep(desk);
-        }
-    }
-}
-
-impl Drop for Reader {
-    fn drop(&mut self) {
-        self.cancel();
-        self.shared.desk().closed = true;
-        self.shared.changed.notify_all();
-    }
-}
-
-fn work(shared: &Shared) {
-    let mut desk = shared.desk();
-    while !desk.closed {
-        let Some((number, job)) = desk.job.take() else {
-            desk = shared.sleep(desk);
-            continue;
-        };
-        desk.busy = true;
-        drop(desk);
-        let answer = answer(&job, &|| shared.is_latest(number));
-        desk = shared.desk();
-        desk.busy = false;
-        if let Some(answer) = answer.filter(|_| shared.is_latest(number)) {
-            desk.answer = Some((number, answer));
-            drop(desk);
-            (shared.wake)();
-            desk = shared.desk();
-        }
-        shared.changed.notify_all();
-    }
+pub(super) fn reader(wake: Arc<dyn Fn() + Send + Sync>) -> Reader {
+    LatestJob::new("ruvi-file-preview", answer, wake)
 }
 
 /// What to show for `job`; `None` once it is no longer `wanted`.

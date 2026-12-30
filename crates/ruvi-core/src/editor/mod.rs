@@ -4,20 +4,27 @@ mod background;
 mod breakpoints;
 mod buffers;
 mod close;
+mod debug_view;
 mod decorations;
 mod diagnostic_lines;
 pub mod diagnostics;
 mod diff;
 #[cfg(test)]
 mod diff_tests;
+mod float;
 mod folds;
 mod git_changes;
 mod git_signs;
+mod git_views;
+mod indent;
 mod inlay_hints;
 mod key_hints;
 mod layout_hold;
+pub use self::float::{CursorFloatSnapshot, DocLine, FloatInk, FloatSpan, FloatStyle};
+mod list_layout;
 mod marks;
 mod message_area;
+pub use message_area::ReplaceQuestion;
 mod open_files;
 mod peek;
 mod preview;
@@ -34,17 +41,20 @@ pub use tab_label::OpenTab;
 mod viewport;
 mod virtual_lines;
 mod windows;
+mod word_uses;
 
 pub use self::breakpoints::PlacedBreakpoint;
+pub use self::debug_view::WindowStop;
 pub use self::preview_word::PREVIEW_WORD;
 pub use self::scratch::SearchRows;
 pub use self::substitute_preview::{
-    SubstitutePreviewRow, SubstitutePreviewSnapshot, SubstituteReplacementSpan,
+    SubstitutePreviewRow, SubstitutePreviewSnapshot, SubstituteReplacementSpan, TypedSubstitute,
     project_syntax_spans,
 };
 
 use self::diff::map_diff_row;
 use self::folds::{BufferEdits, live_closed_folds, outermost_closed_fold, shift_closed_folds};
+pub use self::indent::IndentWidths;
 pub use self::key_hints::{KeyHintsPanel, KeyHintsPosition};
 pub use self::tab_close::{
     TAB_CLOSE_DEFAULT_PADDING, TAB_CLOSE_ICON_NERD, TAB_CLOSE_ICON_PLAIN, TabClose, TabCloseButton,
@@ -53,7 +63,7 @@ use self::viewport::{
     ensure_cursor_visible_in_window, rebuild_window_display_map,
     rebuild_window_display_map_with_edits,
 };
-pub use self::virtual_lines::{VirtualLine, VirtualLineKind, WindowVirtualLines};
+pub use self::virtual_lines::{ListRow, VirtualLine, VirtualLineKind, WindowVirtualLines};
 
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
@@ -61,7 +71,6 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use compact_str::CompactString;
 use thiserror::Error;
 
 use crate::breakpoints::Breakpoints;
@@ -149,7 +158,7 @@ impl Clipboard for MemoryClipboard {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ListChars {
     /// Representation of a horizontal tab (`\t`), defaulting to `"» "`.
-    pub tab: CompactString,
+    pub tab: String,
     /// Representation of trailing spaces, defaulting to `'·'`.
     pub trail: char,
     /// Representation of non-breaking spaces (`U+00A0`), defaulting to `'␣'`.
@@ -159,7 +168,7 @@ pub struct ListChars {
 impl Default for ListChars {
     fn default() -> Self {
         Self {
-            tab: CompactString::const_new("» "),
+            tab: String::from("» "),
             trail: '·',
             nbsp: '␣',
         }
@@ -199,6 +208,9 @@ pub struct WindowOptions {
     pub indent_guides: bool,
     /// With `indent_guides`, highlight the tree-sitter scope around the cursor (`false`).
     pub indent_scope: bool,
+    /// Draw the messages of diagnostics as filled blocks. `None`: as the
+    /// theme says.
+    pub diagnostic_blocks: Option<bool>,
     /// Highlight `TODO:`, `FIXME:`, ... in comments like todo-comments.nvim (`false`).
     pub todo_comments: bool,
     /// How lines that differ from the Git index look.
@@ -230,6 +242,7 @@ impl Default for WindowOptions {
             mark_signs: false,
             indent_guides: false,
             indent_scope: false,
+            diagnostic_blocks: None,
             todo_comments: false,
             git_style: crate::git_signs::GitSignStyle::default(),
             scrolloff: 10,
@@ -282,39 +295,6 @@ pub struct FloatSnapshot {
     pub width: u16,
     /// Outer height in terminal cells.
     pub height: u16,
-}
-
-/// What colors a line of a [`CursorFloatSnapshot`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FloatInk {
-    /// The float's own color.
-    Plain,
-    /// A line of a diagnostic, which colors the bar beside it. The lines of
-    /// the message's first one are its `head`, written in that color too.
-    Diagnostic {
-        /// Of the diagnostic.
-        severity: crate::diagnostics::DiagnosticSeverity,
-        /// Whether it is part of the message's first line.
-        head: bool,
-    },
-    /// The empty row between two diagnostics.
-    Gap,
-    /// A line a change adds.
-    Added,
-    /// A line a change removes.
-    Removed,
-}
-
-/// A float anchored below (or above) the cursor, such as the diagnostics
-/// float that `]d` opens. The renderer places it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CursorFloatSnapshot {
-    /// Border title.
-    pub title: String,
-    /// Lines, each with what colors it.
-    pub lines: Vec<(FloatInk, String)>,
-    /// The line drawn as selected (the completion menu's choice).
-    pub selected: Option<usize>,
 }
 
 /// Visual selection shape rendered for the active window.
@@ -448,12 +428,16 @@ pub struct RenderSnapshot {
     pub cmdline: Option<CmdlineSnapshot>,
     /// Optional status/error message.
     pub status_msg: Option<String>,
-    /// First row of `status_msg` on the more prompt's page.
+    /// Whether `status_msg` says that something went wrong.
+    pub status_msg_error: bool,
+    /// First row of `status_msg` on its page.
     pub status_msg_top: usize,
     /// Floating window overlays.
     pub floats: Vec<FloatSnapshot>,
     /// Float anchored at the cursor of the active window, if any.
     pub cursor_float: Option<CursorFloatSnapshot>,
+    /// The signature of the call being typed, above the cursor.
+    pub signature: Option<CursorFloatSnapshot>,
     /// Current modal mode label (e.g., `"NORMAL"`, `"INSERT"`, `"COMMAND"`).
     pub mode: String,
     /// Open tabpages in display order.
@@ -468,6 +452,8 @@ pub struct RenderSnapshot {
     pub substitute_preview: Option<SubstitutePreviewSnapshot>,
     /// Active `:confirm` prompt text displayed on the command-line row, if any.
     pub confirm_prompt: Option<String>,
+    /// The match `:s///c` asks about, if any.
+    pub replace_question: Option<ReplaceQuestion>,
     /// Work progress window in the bottom-right corner, if any work runs.
     pub progress: Option<crate::overlays::ProgressSnapshot>,
     /// Centered dialog waiting for an answer, if any.
@@ -480,6 +466,8 @@ pub struct RenderSnapshot {
     pub dock_rows: u16,
     /// Whether a panel at the left takes columns from the windows.
     pub side_panel: bool,
+    /// The debugger's screen and where its parts go, while it shows.
+    pub debug: Option<(crate::debug_view::DebugView, crate::debug_view::DebugAreas)>,
     /// Close button after each tab's label.
     pub tab_close: TabClose,
     /// Active macro recording register (`q{reg}`), if recording.
@@ -517,17 +505,19 @@ pub struct WindowState {
     pub diff_mode: bool,
     /// Quickfix or location-list window classification, if this is a `"qf"` window.
     pub qf_kind: Option<QfWindowKind>,
+    /// Its statusline is at the foot of the screen, under a list's panel,
+    /// so its own rectangle holds only text.
+    pub statusline_below: bool,
     /// Origin window ID to jump back into from a `"qf"` window.
     pub qf_origin_window: Option<WindowId>,
     /// Rows drawn between the buffer's lines (a review's deleted text).
     virtual_lines: Option<Arc<WindowVirtualLines>>,
-    /// The messages of plugin diagnostics, by the row they are drawn above.
+    /// The messages of plugin diagnostics and of the debugger, by the row they are drawn above.
     diagnostic_lines: Arc<BTreeMap<BufferRow, Vec<VirtualLine>>>,
-    /// Cache key for [`Self::diagnostic_lines`]:
-    /// `(buffer_id, buffer_version, plugin_generation, viewport_cols, tabstop)`.
-    diagnostic_lines_cache: Option<(BufferId, BufferVersion, u64, u16, u8)>,
+    /// What [`Self::diagnostic_lines`] was computed from.
+    diagnostic_lines_cache: Option<diagnostic_lines::LinesKey>,
     /// A filetype whose keys this window uses on top of its buffer's.
-    key_layer: Option<CompactString>,
+    key_layer: Option<String>,
     /// Set by [`EditorState::hide_window_gutter`]: the next buffer brings it back.
     gutter_hidden: bool,
     /// Text viewport dimensions `(cols, rows)`.
@@ -567,6 +557,7 @@ impl WindowState {
             scrollbind: false,
             diff_mode: false,
             qf_kind: None,
+            statusline_below: false,
             qf_origin_window: None,
             virtual_lines: None,
             diagnostic_lines: Arc::default(),
@@ -642,6 +633,8 @@ pub struct EditorState {
     cursor_float: Option<diagnostics::CursorFloatState>,
     /// The completion menu; unlike `cursor_float` it stays while typing.
     completion_menu: Option<CursorFloatSnapshot>,
+    /// The signature of the call being typed; it stays while typing too.
+    signature: Option<CursorFloatSnapshot>,
     floats: Vec<FloatSnapshot>,
     visual_selection: Option<VisualSelectionSnapshot>,
     search_highlights: Arc<SearchRows>,
@@ -653,6 +646,7 @@ pub struct EditorState {
     yank_flash_duration: Option<std::time::Duration>,
     substitute_preview: Option<SubstitutePreviewSnapshot>,
     confirm_prompt: Option<String>,
+    replace_question: Option<ReplaceQuestion>,
     message_pager: crate::message_pager::MessagePager,
     progress: Option<crate::overlays::ProgressSnapshot>,
     dialog: Option<crate::overlays::DialogSnapshot>,
@@ -660,17 +654,22 @@ pub struct EditorState {
     unsaved: scratch::Unsaved,
     dock_rows: BTreeMap<TabId, u16>,
     side_panel: side_panel::SidePanelState,
+    debug_view: Option<crate::debug_view::DebugView>,
+    last_debug_areas: crate::debug_view::DebugAreas,
     diff_cache: RefCell<Option<Arc<DiffPairCache>>>,
     diff_dirty: Cell<bool>,
     #[cfg(test)]
     diff_compute_count: Cell<usize>,
     /// Lines that differ from the Git index, per buffer.
     git_marks: BTreeMap<BufferId, crate::git_signs::GitMarks>,
+    /// The earlier text shown beside a file (`git_views`).
+    git_diff: Option<git_views::GitDiff>,
     /// Breakpoints of files that are not open.
     closed_breakpoints: BTreeMap<PathBuf, Breakpoints>,
     default_options: WindowOptions,
     #[cfg(feature = "treesitter")]
     syntax_map: crate::syntax_map::SyntaxMap,
+    syntax_indent: bool,
     syntax_pending: bool,
     statusline: crate::statusline::StatuslineSettings,
     showtabline: u8,
@@ -690,6 +689,7 @@ pub struct EditorState {
     inlay_hints_default: bool,
     /// Buffers toggled with `<leader>uh`.
     inlay_hint_toggles: BTreeMap<BufferId, bool>,
+    word_uses: Option<word_uses::WordUses>,
 }
 
 impl Default for EditorState {
@@ -734,6 +734,7 @@ impl EditorState {
             tabs,
             inlay_hints_default: false,
             inlay_hint_toggles: BTreeMap::new(),
+            word_uses: None,
             tab_pages,
             tab_order: vec![tab_id],
             active_window: win_id,
@@ -751,6 +752,7 @@ impl EditorState {
             quickfix: QuickfixList::new(),
             diagnostics: crate::diagnostics::DiagnosticStore::default(),
             cursor_float: None,
+            signature: None,
             completion_menu: None,
             floats: Vec::new(),
             visual_selection: None,
@@ -762,6 +764,7 @@ impl EditorState {
             yank_flash_duration: None,
             substitute_preview: None,
             confirm_prompt: None,
+            replace_question: None,
             message_pager: crate::message_pager::MessagePager::default(),
             progress: None,
             dialog: None,
@@ -774,15 +777,19 @@ impl EditorState {
             unsaved: scratch::Unsaved::default(),
             dock_rows: BTreeMap::new(),
             side_panel: side_panel::SidePanelState::default(),
+            debug_view: None,
+            last_debug_areas: crate::debug_view::DebugAreas::default(),
             diff_cache: RefCell::new(None),
             diff_dirty: Cell::new(false),
             #[cfg(test)]
             diff_compute_count: Cell::new(0),
             git_marks: BTreeMap::new(),
+            git_diff: None,
             closed_breakpoints: BTreeMap::new(),
             default_options: options,
             #[cfg(feature = "treesitter")]
             syntax_map: crate::syntax_map::SyntaxMap::default(),
+            syntax_indent: true,
             syntax_pending: false,
             statusline: crate::statusline::StatuslineSettings::default(),
             showtabline: 1,
@@ -1062,11 +1069,6 @@ impl EditorState {
         self.substitute_preview = preview;
     }
 
-    /// Sets or clears the interactive `:confirm` prompt projected into [`RenderSnapshot`].
-    pub fn set_confirm_prompt(&mut self, prompt: Option<String>) {
-        self.confirm_prompt = prompt;
-    }
-
     /// Sets or clears the work progress window (bottom-right corner).
     pub fn set_progress(&mut self, progress: Option<crate::overlays::ProgressSnapshot>) {
         self.progress = progress;
@@ -1097,7 +1099,7 @@ impl EditorState {
     /// Sets the active window's cursor (clamped to `buffer.len_chars()`) and ensures visibility.
     pub fn set_cursor(&mut self, pos: CharIdx) {
         let bid = self.active_buffer_id();
-        let max_char = self.buffers[&bid].len_chars();
+        let max_char = self.buffers[&bid].text_end().0;
         let clamped = CharIdx(pos.0.min(max_char));
         let win = self.windows.get_mut(&self.active_window).unwrap();
         let old_top = win.top_visual_row;
@@ -1235,7 +1237,7 @@ impl EditorState {
 
 fn cursor_row_byte_col_for(cursor: CharIdx, buf: &Buffer) -> (BufferRow, usize) {
     let rope = buf.rope();
-    let clamped_char = cursor.0.min(rope.len_chars());
+    let clamped_char = cursor.0.min(buf.text_end().0);
     let row = rope.char_to_line(clamped_char);
     let line_start_byte = rope.line_to_byte(row);
     let cursor_byte = rope.char_to_byte(clamped_char);

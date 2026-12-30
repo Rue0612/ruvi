@@ -8,7 +8,7 @@ use super::ChatBlockRef;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum ViewKind {
-    /// Centered floating window with a rounded border.
+    /// Centered floating window.
     #[default]
     Float,
     /// Panel along the right edge, beside the editor.
@@ -88,14 +88,15 @@ pub struct View {
     /// Placement.
     #[serde(default)]
     pub kind: ViewKind,
-    /// Title in the border.
+    /// Title, on the first row. Ruvi writes the plugin's name beside it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
     /// Width as a percentage of the screen (1-100). Omitted: Ruvi's
     /// configured default for this kind of view.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub width: Option<u8>,
-    /// Height as a percentage of the screen (1-100).
+    /// Height as a percentage of the screen (1-100). A float is only as tall
+    /// as its lines need, and never taller than this.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub height: Option<u8>,
     /// Content, one entry per line.
@@ -125,6 +126,22 @@ pub struct View {
     /// A line the user can copy whole. An older Ruvi ignores it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub copy: Option<ViewCopy>,
+    /// What shows under a list while its cursor is on a line. Ruvi changes it
+    /// as the cursor moves, and doesn't tell the plugin. An older Ruvi
+    /// ignores it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub details: Vec<ViewDetail>,
+}
+
+/// More about one line of a [`View`] that is a list, such as the text that
+/// the line is the title of.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ViewDetail {
+    /// The line it is about, counted from 0.
+    pub line: usize,
+    /// What it says, one entry per line.
+    pub lines: Vec<Vec<Span>>,
 }
 
 /// The line of a [`View`] that the user can copy, such as a web address. Ruvi

@@ -20,6 +20,9 @@ pub struct Breakpoint {
     pub hits: Option<String>,
     /// Prints this and goes on, instead of stopping. `{name}` prints a value.
     pub message: Option<String>,
+    /// It came back from disk and runs code, so it is off until the user says
+    /// yes to it.
+    pub waiting: bool,
 }
 
 /// How a breakpoint is drawn.
@@ -31,6 +34,10 @@ pub enum BreakpointKind {
     Conditional,
     /// Prints a message and goes on.
     Log,
+    /// A conditional one that is off.
+    ConditionalOff,
+    /// One with a message that is off.
+    LogOff,
 }
 
 impl BreakpointKind {
@@ -39,8 +46,8 @@ impl BreakpointKind {
     pub const fn sign(self) -> char {
         match self {
             Self::Plain => '●',
-            Self::Conditional => '◆',
-            Self::Log => '◇',
+            Self::Conditional | Self::ConditionalOff => '◆',
+            Self::Log | Self::LogOff => '◇',
         }
     }
 }
@@ -49,12 +56,13 @@ impl Breakpoint {
     /// How it is drawn.
     #[must_use]
     pub const fn kind(&self) -> BreakpointKind {
-        if self.message.is_some() {
-            BreakpointKind::Log
-        } else if self.condition.is_some() || self.hits.is_some() {
-            BreakpointKind::Conditional
-        } else {
-            BreakpointKind::Plain
+        let conditional = self.condition.is_some() || self.hits.is_some();
+        match (self.message.is_some(), conditional, self.waiting) {
+            (true, _, false) => BreakpointKind::Log,
+            (true, _, true) => BreakpointKind::LogOff,
+            (false, true, false) => BreakpointKind::Conditional,
+            (false, true, true) => BreakpointKind::ConditionalOff,
+            (false, false, _) => BreakpointKind::Plain,
         }
     }
 }
@@ -100,6 +108,14 @@ impl Breakpoints {
     /// Every row and its breakpoint, from the top.
     pub fn iter(&self) -> impl Iterator<Item = (usize, &Breakpoint)> {
         self.0.iter().map(|(&row, point)| (row, point))
+    }
+
+    /// Turns on those that wait for the user's yes, or takes them away.
+    pub(crate) fn settle_waiting(&mut self, turn_on: bool) {
+        self.0.retain(|_, point| turn_on || !point.waiting);
+        for point in self.0.values_mut() {
+            point.waiting = false;
+        }
     }
 
     /// Follows `changes` made to the text `before`. A breakpoint goes when

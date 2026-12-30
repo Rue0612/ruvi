@@ -34,12 +34,16 @@ pub(super) use install::{install, restore};
 pub const SERVICES_DIR: &str = "plugin-services";
 /// What a service can ask for and be allowed. The other capabilities are calls
 /// to Ruvi, which only the plugin makes.
-pub const SERVICE_CAPABILITIES: [Capability; 4] = [
+pub const SERVICE_CAPABILITIES: [Capability; 5] = [
     Capability::ProjectRead,
     Capability::ProjectWrite,
     Capability::Exec,
     Capability::ListenLocal,
+    Capability::TerminalLook,
 ];
+/// The one that a service also starts without: it only makes what the service
+/// shows look like the user's terminal (decision 0113).
+const OPTIONAL_CAPABILITY: Capability = Capability::TerminalLook;
 /// Most files one service may have.
 pub const MAX_SERVICE_FILES: usize = 16;
 
@@ -49,8 +53,9 @@ pub const MAX_SERVICE_FILES: usize = 16;
 pub struct ServiceDecl {
     /// Program and arguments that start it. The program is one of `files`.
     pub command: Vec<String>,
-    /// What it needs, among [`SERVICE_CAPABILITIES`]. Without all of them in
-    /// the user's `[plugin.<name>.service]` section it doesn't start.
+    /// What it asks for, among [`SERVICE_CAPABILITIES`]. Without all of them
+    /// but `terminal-look` in the user's `[plugin.<name>.service]` section it
+    /// doesn't start.
     #[serde(default)]
     pub request: Vec<Capability>,
     /// Its executables by file name, each with its release asset per
@@ -100,6 +105,13 @@ pub(super) fn check_capabilities(list: &[Capability]) -> Result<(), String> {
         "a service can't have `{wrong}`, only {}",
         known.join(", ")
     ))
+}
+
+/// Those of `requested` that a service can't start without.
+pub(super) fn needed(requested: &[Capability]) -> Vec<Capability> {
+    let mut needed = requested.to_vec();
+    needed.retain(|capability| *capability != OPTIONAL_CAPABILITY);
+    needed
 }
 
 fn as_release(assets: &BTreeMap<String, String>) -> Release {

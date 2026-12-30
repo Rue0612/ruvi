@@ -1,10 +1,11 @@
-//! The commands that work on lines, and all the built-in ones together.
+//! The commands that work on lines or run programs, and all the built-in
+//! ones together.
 
 use super::{Args, COMMANDS, Command, cmd};
 
 /// Every Ex command the parser knows (a test keeps this in step with it).
 pub(super) fn all_commands() -> impl Iterator<Item = &'static Command> {
-    COMMANDS.iter().chain(LINE_COMMANDS)
+    COMMANDS.iter().chain(LINE_COMMANDS).chain(HOST_COMMANDS)
 }
 
 const LINE_COMMANDS: &[Command] = &[
@@ -35,4 +36,17 @@ const LINE_COMMANDS: &[Command] = &[
         "Run a command on lines that don't match",
         Args::None,
     ),
+];
+
+/// Programs and the folder they run in.
+const HOST_COMMANDS: &[Command] = &[
+    cmd("!", &[], "Run a program and show its output", Args::None),
+    cmd("read", &["r"], "Put a program's output below", Args::None),
+    cmd(
+        "cd",
+        &["cd!", "chdir", "chd"],
+        "Change the working directory",
+        Args::File,
+    ),
+    cmd("pwd", &["pw"], "Show the working directory", Args::None),
 ];

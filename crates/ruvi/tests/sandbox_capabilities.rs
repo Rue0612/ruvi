@@ -19,12 +19,13 @@ mod needs;
 use needs::Need;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::Path;
 use std::process::Stdio;
 
 use ruvi_core::plugin_api::Capability;
 use sandbox_support::{
-    ALLOWED, CLIENT_PING, DENIED, ECHO_PREFIX, READY_LINE, World, blocked, landlock_abi, launchers,
-    layered, path,
+    ALLOWED, CLIENT_PING, DENIED, ECHO_PREFIX, LEAVES_FOLDER, LINK_TO, READY_LINE, World, blocked,
+    landlock_abi, launchers, layered, path,
 };
 
 /// Runs inside the sandbox when the probe variable is set; no-op otherwise.
@@ -62,6 +63,28 @@ fn listen_local_controls_unix_socket_creation() {
             "bind_unix",
             &outside_sock
         )));
+    }
+}
+
+/// A plugin that only reads the project can't give one of its files a second
+/// name in `data_dir`, where it writes.
+#[test]
+fn a_project_file_is_not_linked_into_the_data_directory() {
+    if landlock_abi().is_none() {
+        return;
+    }
+    let w = World::new();
+    let own = w.data.join("own");
+    std::fs::write(&own, "own").unwrap();
+    let theirs = w.project.join("file.txt");
+    for (at, l) in launchers().iter().enumerate() {
+        let link = |from: &Path, name: &str| {
+            let to = w.data.join(format!("{name}{at}"));
+            let both = format!("hard_link:{}{LINK_TO}{}", path(from), path(&to));
+            w.verdict(l, &[Capability::ProjectRead], &both)
+        };
+        assert_eq!(link(&own, "own"), ALLOWED, "launcher {at}");
+        assert_eq!(link(&theirs, "theirs"), LEAVES_FOLDER, "launcher {at}");
     }
 }
 

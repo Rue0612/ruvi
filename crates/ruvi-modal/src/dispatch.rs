@@ -41,7 +41,7 @@ impl ModalEngine {
                 Ok(outcome)
             }
             Err(err) => {
-                self.status_message.show(err.to_string());
+                self.show_error(err.to_string());
                 self.last_buffer_id = Some(editor.active_buffer_id());
                 self.last_cursor = Some(editor.cursor());
                 Err(err)
@@ -55,8 +55,10 @@ impl ModalEngine {
         action: Action,
         editor: &mut EditorState,
     ) -> Result<DispatchOutcome, ModalError> {
+        Self::check_typing_allowed(&action, editor)?;
         let vkind = match self.mode {
             Mode::Visual(k) => Some(k),
+            Mode::Select => Some(VisualKind::Char),
             _ => None,
         };
         let allow_eol = self.mode == Mode::Insert;
@@ -228,19 +230,7 @@ impl ModalEngine {
                 Ok(DispatchOutcome::Continue)
             }
             Action::InsertChar(ch) => {
-                if ch == '\t' {
-                    self.insert_tab(editor)?;
-                    return Ok(DispatchOutcome::Continue);
-                }
-                if self.autopairs_char(ch, editor)? {
-                    return Ok(DispatchOutcome::Continue);
-                }
-                let mut buf = [0u8; 4];
-                let text = ch.encode_utf8(&mut buf);
-                self.insert_text(text, editor)?;
-                if !self.replaying_dot {
-                    self.active_insert_text.push(ch);
-                }
+                self.insert_typed(ch, editor)?;
                 Ok(DispatchOutcome::Continue)
             }
             Action::InsertPaste(text) => {
@@ -440,7 +430,7 @@ impl ModalEngine {
             }
             Action::ReselectVisual => {
                 if let Some(last) = self.last_visual {
-                    let max_char = editor.active_buffer().len_chars();
+                    let max_char = editor.active_buffer().text_end().0;
                     let anchor = CharIdx(last.anchor.0.min(max_char));
                     let cursor = CharIdx(last.cursor.0.min(max_char));
                     editor.set_cursor(cursor);
@@ -634,12 +624,7 @@ impl ModalEngine {
             }
             Action::CommandInput(ch) => {
                 if self.mode == Mode::Command && !ch.is_control() {
-                    let pos = self.cmdline_cursor.min(self.cmdline.len());
-                    self.cmdline.insert(pos, ch);
-                    self.cmdline_cursor = pos + ch.len_utf8();
-                    self.history_cursor = None;
-                    self.refresh_completion(editor);
-                    self.on_cmdline_changed(editor);
+                    self.type_in_cmdline(ch, editor);
                 }
                 Ok(DispatchOutcome::Continue)
             }

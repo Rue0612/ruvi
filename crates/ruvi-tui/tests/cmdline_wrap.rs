@@ -129,6 +129,7 @@ fn completion_popup_sits_above_the_grown_area() {
     // The command line takes rows 6-7; ":" + 22 "a" + " " puts "wr" at row 7, col 4.
     assert_eq!(grid.row_text(6), format!(":{}", "a".repeat(19)));
     assert_eq!(grid.row_text(7), "aaa wr");
-    assert_eq!(grid.row_raw_text(4).get(4..10), Some(" wrap "));
-    assert_eq!(grid.row_raw_text(5).get(4..14), Some(" wrapscan "));
+    // The bar and a blank stand before the candidates, in line with "wr".
+    assert_eq!(grid.row_text(4), "  \u{258e} wrap");
+    assert_eq!(grid.row_text(5), "  \u{258e} wrapscan");
 }
