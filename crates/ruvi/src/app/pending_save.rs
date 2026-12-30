@@ -164,6 +164,7 @@ pub(crate) fn run_queued(
 ) -> Result<Option<Step>, UiError> {
     let mut done = None;
     while services.pending_save.is_none()
+        && !services.programs.is_running()
         && !services.dialog.is_open()
         && let Some(action) = modal.take_queued_ex()
     {

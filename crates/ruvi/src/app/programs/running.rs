@@ -3,7 +3,10 @@
 
 use std::io::{PipeReader, Read, Write};
 use std::os::unix::process::CommandExt as _;
+use std::path::Path;
 use std::process::{Child, Command, Stdio};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, sync_channel};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -11,7 +14,9 @@ use std::time::{Duration, Instant};
 use rustix::process::{
     Pid, Signal, WaitId, WaitIdOptions, WaitIdStatus, kill_process_group, waitid,
 };
-use ruvi_modal::ex_run::{ProgramEnd, ProgramOutput, ProgramRunner};
+#[cfg(test)]
+use ruvi_modal::ex_run::ProgramRunner;
+use ruvi_modal::ex_run::{ProgramEnd, ProgramOutput};
 
 use super::Shell;
 
@@ -33,23 +38,66 @@ struct Running {
     max_printed: usize,
 }
 
+impl Shell {
+    /// Runs `command` on a background worker thread and invokes `done` once it
+    /// finishes, stops on `cancel`, hits the output limit, or asks for the
+    /// keyboard.
+    pub(super) fn spawn(
+        &self,
+        command: String,
+        input: Option<String>,
+        cancel: Arc<AtomicBool>,
+        done: impl FnOnce(Result<ProgramOutput, String>) + Send + 'static,
+    ) -> std::io::Result<()> {
+        let path = self.path.clone();
+        let max_printed = self.max_printed;
+        thread::Builder::new()
+            .name("ruvi-program".to_owned())
+            .spawn(move || {
+                let result = run_command(&path, max_printed, &command, input, || {
+                    cancel.load(Ordering::SeqCst)
+                });
+                done(result);
+            })?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
 impl ProgramRunner for Shell {
     fn run(&self, command: &str, input: Option<String>) -> Result<ProgramOutput, String> {
-        let mut running = Running::start(self, command, input)
-            .map_err(|err| format!("Cannot run {}: {err}", self.path.display()))?;
-        let ended = running.follow(self).map_err(|err| err.to_string())?;
-        Ok(ProgramOutput {
-            printed: running.printed,
-            ended,
+        run_command(&self.path, self.max_printed, command, input, || {
+            self.interrupt.interrupted()
         })
     }
 }
 
+fn run_command(
+    path: &Path,
+    max_printed: usize,
+    command: &str,
+    input: Option<String>,
+    interrupted: impl Fn() -> bool,
+) -> Result<ProgramOutput, String> {
+    let mut running = Running::start(path, max_printed, command, input)
+        .map_err(|err| format!("Cannot run {}: {err}", path.display()))?;
+    let ended = running.follow(interrupted).map_err(|err| err.to_string())?;
+    Ok(ProgramOutput {
+        printed: running.printed,
+        ended,
+    })
+}
+
 impl Running {
-    fn start(shell: &Shell, command: &str, input: Option<String>) -> std::io::Result<Self> {
+    fn start(
+        shell_path: &Path,
+        max_printed: usize,
+        command: &str,
+        input: Option<String>,
+    ) -> std::io::Result<Self> {
         let (reader, writer) = std::io::pipe()?;
         // The command goes away here, and with it Ruvi's end of the pipe.
-        let mut child = Command::new(&shell.path)
+        let mut child = Command::new(shell_path)
             .arg("-c")
             .arg(command)
             .stdin(if input.is_some() {
@@ -70,12 +118,12 @@ impl Running {
             child,
             chunks: read_chunks(reader),
             printed: Vec::new(),
-            max_printed: shell.max_printed,
+            max_printed,
         })
     }
 
     /// Waits until the program and whatever else prints for it are done.
-    fn follow(&mut self, shell: &Shell) -> std::io::Result<ProgramEnd> {
+    fn follow(&mut self, interrupted: impl Fn() -> bool) -> std::io::Result<ProgramEnd> {
         let mut prints = true;
         loop {
             if prints {
@@ -88,7 +136,7 @@ impl Running {
             let stop = if self.printed.len() > self.max_printed {
                 self.printed.truncate(self.max_printed);
                 ProgramEnd::TooMuch
-            } else if shell.interrupt.interrupted() {
+            } else if interrupted() {
                 ProgramEnd::Stopped
             } else if self.waits_for_keyboard() {
                 ProgramEnd::WantedKeyboard

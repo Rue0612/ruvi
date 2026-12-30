@@ -18,6 +18,7 @@ use std::process::Command;
 use tempfile::tempdir;
 
 #[path = "wave2b_e2e/pty.rs"]
+#[expect(dead_code, reason = "programs_and_folders.rs uses Resize")]
 mod pty;
 
 use pty::{PtyStep, run_ruvi_pty, run_ruvi_pty_steps};

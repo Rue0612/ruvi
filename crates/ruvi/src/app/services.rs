@@ -408,6 +408,7 @@ pub(crate) fn init_post_frame1_services(
         last_used: app::recent::LastUsed::default(),
         lsp: None,
         pending_save: None,
+        programs: app::programs::ProgramState::default(),
         progress: lsp::progress::ProgressOverlay::new(
             Duration::from_millis(config.lsp_progress.linger_ms),
             Instant::now(),
