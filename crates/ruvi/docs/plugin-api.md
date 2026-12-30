@@ -526,7 +526,7 @@ A view is a window Ruvi draws for the plugin, in the theme's colors:
 
 `cols` is how many columns a line has before it wraps and `rows` how many rows of content can show at once, above the keys. Lay lines out for them; without them, as from an older Ruvi, don't assume a size. A column is a terminal cell: a wide character, such as `漢`, takes two.
 
-Ruvi scrolls (`j`/`k`, arrows, `<C-d>`/`<C-u>`, `g`/`G`, wheel), closes with `q`/`<Esc>`, closes with `:` too and opens the command line (not a view with a `field`, nor one whose `keys` have `:`), lists the keys at the bottom, and says which part of a long list shows. A left click on a line of a list that the cursor may stop on moves it there, and presses the view's `<CR>` key if it declares one. Panels cover the editor. The newest view has the keyboard. `ui/update` replaces everything. Control and invisible characters show their code (`:help invisible`). Limits: 8 views per plugin and 10,000 lines per view.
+Ruvi scrolls (`j`/`k`, arrows, `<C-d>`/`<C-u>`, `g`/`G`, wheel), closes with `q`/`<Esc>`, closes with `:` too and opens the command line (not a view with a `field`, nor one whose `keys` have `:`), lists the keys at the bottom (`<CR>` as `Enter`, `<C-r>` as `Ctrl-r`), and says which part of a long list shows. A left click on a line of a list that the cursor may stop on moves it there, and presses the view's `<CR>` key if it declares one. Panels cover the editor. The newest view has the keyboard. `ui/update` replaces everything. Control and invisible characters show their code (`:help invisible`). Limits: 8 views per plugin and 10,000 lines per view.
 
 #### A text field (`plugin-field`)
 
@@ -588,7 +588,7 @@ It fills the editor area and centers its lines. It has no border, title or keys,
 `tab/open` with `"home": true` opens a start screen the user can write in, which Ruvi draws. A plugin has one: asking again goes to it.
 
 1. `home/update` sends all it shows. `logo` is a list of lines of styled text, as in a view. `status` is one such line, inside the box. `accent` is the style of the bar on the left. `message` is one styled text shown under the box, such as why something failed.
-2. `ui/input/open` adds the text box, drawn inside the home.
+2. `ui/input/open` adds the text box, drawn inside the home. Its `keys` with a `desc` show under it, `<CR>` as `Enter` and `<C-o>` as `Ctrl-o`.
 3. When the box loses the keys (`<Esc>`), the `menu` takes its place, up to 12 lines: `{ "key", "desc", "kind"?, "action"?, "note"?, "noteStyle"? }`. `kind` is `action` (sends `home/action`), `write` (goes to the box) or `pending` (opens the list of what waits for the user, which Ruvi counts). A menu key wins over the same key in Normal mode.
 
 The other keys of the menu are the `home` table of `[keymaps]`:

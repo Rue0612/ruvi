@@ -1,30 +1,23 @@
 //! The keys at the bottom of a plugin's window.
 
+use std::borrow::Cow;
+
 use ruvi_protocols::plugin::View;
 use ruvi_tui::ui::{CellGrid, KeyHint, PluginRole, UiTheme, put_keys};
 
+use super::super::key_name::key_name;
 use super::super::views::copy::copy_legend;
 use super::super::views::field::{choice_legend, field_legend};
 use super::super::views::{CLOSE_DESC, CLOSE_KEY, LEGEND_GAP};
 use super::{Layout, put_text};
 use crate::features::file_tree::display_width;
 
-/// Keys whose notation reads better as a word.
-const KEY_NAMES: [(&str, &str); 5] = [
-    ("<CR>", "Enter"),
-    ("<BS>", "Backspace"),
-    ("<Space>", "Space"),
-    ("<Tab>", "Tab"),
-    ("<Del>", "Del"),
-];
+/// A key as a person reads it, and what it does.
+type Named<'a> = (Cow<'a, str>, &'a str);
 
-/// The key a plugin declared as `notation`, as a person reads it.
-fn key_name(notation: &str) -> &str {
-    let named = |(key, _): &&(&str, &str)| key.eq_ignore_ascii_case(notation);
-    KEY_NAMES
-        .iter()
-        .find(named)
-        .map_or(notation, |&(_, name)| name)
+/// A key Ruvi names itself.
+fn own<'a>((key, does): (&'static str, &'static str)) -> Named<'a> {
+    (Cow::Borrowed(key), does)
 }
 
 /// The keys of `view`, and Ruvi's own, or those of its field when it has the
@@ -35,27 +28,27 @@ pub(super) fn layout_legend(
     in_field: bool,
     cols: usize,
     max_rows: usize,
-) -> Vec<Vec<KeyHint<'_>>> {
-    let entries: Vec<KeyHint<'_>> = if in_field {
-        field_legend(view)
+) -> Vec<Vec<Named<'_>>> {
+    let entries: Vec<Named<'_>> = if in_field {
+        field_legend(view).into_iter().map(own).collect()
     } else {
         let keys = view.keys.iter();
         keys.map(|k| (key_name(&k.key), k.desc.as_str()))
-            .chain(copy_legend(view))
-            .chain(choice_legend(view))
-            .chain(std::iter::once((CLOSE_KEY, CLOSE_DESC)))
+            .chain(copy_legend(view).into_iter().map(own))
+            .chain(choice_legend(view).into_iter().map(own))
+            .chain(std::iter::once(own((CLOSE_KEY, CLOSE_DESC))))
             .collect()
     };
-    let mut rows: Vec<Vec<KeyHint<'_>>> = Vec::new();
+    let mut rows: Vec<Vec<Named<'_>>> = Vec::new();
     for entry in entries {
+        let mut entry = Some(entry);
         if let Some(row) = rows.last_mut() {
-            row.push(entry);
-            if row_width(row) <= cols {
-                continue;
+            row.extend(entry.take());
+            if row_width(row) > cols {
+                entry = row.pop();
             }
-            row.pop();
         }
-        rows.push(vec![entry]);
+        rows.extend(entry.map(|entry| vec![entry]));
     }
     if rows.len() > max_rows {
         let last = rows.pop();
@@ -76,7 +69,7 @@ pub(super) fn legend_rows(view: &View, cols: usize, max_rows: usize) -> usize {
 /// Draws `legend` at the bottom of the window, and `place`, which part of the
 /// text shows, at the end of its last row when there is room.
 pub(super) fn draw_legend(
-    legend: &[Vec<KeyHint<'_>>],
+    legend: &[Vec<Named<'_>>],
     place: Option<&str>,
     layout: &Layout,
     grid: &mut CellGrid,
@@ -84,7 +77,8 @@ pub(super) fn draw_legend(
 ) {
     let (col, cols) = (layout.text.col, layout.cols());
     for (row, keys) in (layout.keys..).zip(legend) {
-        put_keys(grid, (row, col), keys, cols, theme);
+        let keys: Vec<KeyHint<'_>> = keys.iter().map(|(k, does)| (k.as_ref(), *does)).collect();
+        put_keys(grid, (row, col), &keys, cols, theme);
     }
     let (Some(place), Some(last)) = (place, legend.last()) else {
         return;
@@ -107,8 +101,8 @@ pub(super) fn draw_legend(
 }
 
 /// Columns of a row of keys.
-fn row_width(keys: &[KeyHint<'_>]) -> usize {
-    let entry = |(key, desc): &KeyHint<'_>| display_width(key) + 1 + display_width(desc);
+fn row_width(keys: &[Named<'_>]) -> usize {
+    let entry = |(key, desc): &Named<'_>| display_width(key) + 1 + display_width(desc);
     let gaps = keys.len().saturating_sub(1) * LEGEND_GAP.len();
     keys.iter().map(entry).sum::<usize>() + gaps
 }
