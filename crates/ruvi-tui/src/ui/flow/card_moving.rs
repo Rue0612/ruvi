@@ -8,7 +8,7 @@ use ruvi_core::flow::map::{MapBox, MapPlacement};
 use crate::ui::grid::CellGrid;
 use crate::ui::render::UiTheme;
 
-use super::cards::draw_card;
+use super::cards::{CardPlace, draw_card};
 use super::map::Canvas;
 
 /// A card on its way.
@@ -41,7 +41,7 @@ impl MovingCard {
 /// Draws `cards`, the last one on top.
 pub(super) fn draw_moving(
     cards: &[MovingCard],
-    is_board: bool,
+    place: CardPlace,
     canvas: Canvas,
     grid: &mut CellGrid,
     theme: &UiTheme,
@@ -56,6 +56,6 @@ pub(super) fn draw_moving(
             placement: MapPlacement::at(origin),
             ..canvas
         };
-        draw_card((card, is_board), canvas, grid, theme);
+        draw_card((card, place), canvas, grid, theme);
     }
 }

@@ -70,6 +70,12 @@ impl MapView {
         if !board::can_follow(session, &id) {
             return false;
         }
+        if session.layout == FlowLayout::Modules {
+            self.show_part(session, node);
+            let map = self.layout_cached(session, sizes);
+            self.center_selected(&map, view);
+            return true;
+        }
         let card = session.nodes[node].card.as_ref();
         let map = card.and_then(|c| c.map.clone());
         let level = if session.layout.is_board() {

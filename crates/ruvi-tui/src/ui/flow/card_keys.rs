@@ -68,6 +68,25 @@ pub fn keys_fit(keys: &[(String, String)], area: Rect) -> bool {
     keys_cells(keys) <= keys_width(area)
 }
 
+/// Marks what changed, on a card and in what a key does.
+const CHANGED: &str = "●";
+
+/// Colors the [`CHANGED`] mark of `desc`, written from `(row, col)` on, as
+/// the cards do.
+fn color_mark(desc: &str, (row, col): (u16, u16), grid: &mut CellGrid, theme: &UiTheme) {
+    let desc = sanitize_text(desc);
+    let Some(at) = desc.as_ref().find(CHANGED) else {
+        return;
+    };
+    let before = u16::try_from(desc.as_ref()[..at].width()).unwrap_or(0);
+    let style = (
+        text_color(FlowStyle::Warn, theme),
+        theme.bg,
+        CellModifiers::NONE,
+    );
+    let _ = put_text(grid, (row, col + before), CHANGED, 1, style);
+}
+
 /// The keys at the right end of the last row. When they don't all fit, the
 /// first ones go.
 pub(super) fn draw_keys(
@@ -116,6 +135,9 @@ pub(super) fn draw_keys_in(
             let col = area.col + EDGE + u16::try_from(used).unwrap_or(0);
             let max = u16::try_from(width.saturating_sub(used)).unwrap_or(0);
             used += put_text(grid, (row, col), text, max, style) + gap;
+            if text == desc {
+                color_mark(desc, (row, col), grid, theme);
+            }
         }
     }
 }
