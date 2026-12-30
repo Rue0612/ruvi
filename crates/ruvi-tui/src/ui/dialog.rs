@@ -15,7 +15,7 @@ use crate::ui::responsive::wrap_text as wrap;
 
 #[path = "dialog_text.rs"]
 mod text;
-use text::{Line, question};
+use text::{Line, plain, question};
 
 /// Widest dialog text, without the block's edges.
 const DIALOG_MAX_TEXT_WIDTH: usize = 64;
@@ -95,14 +95,19 @@ fn marked_title(dialog: &DialogSnapshot) -> String {
         DialogKind::Plain => "",
         DialogKind::Caution | DialogKind::Danger => CARE_MARK,
     };
-    format!("{mark}{}", dialog.title)
+    format!("{mark}{}", plain(&dialog.title))
+}
+
+/// Who asks, or nothing when Ruvi does.
+fn asker(dialog: &DialogSnapshot) -> String {
+    dialog.asker.as_deref().map(plain).unwrap_or_default()
 }
 
 /// The rows of the title. Who asks is never cut off: without room beside the
 /// title it comes first, on its own row when the dialog is `airy`.
 fn head(dialog: &DialogSnapshot, text_width: usize, airy: bool) -> Vec<HeadRow> {
     let title = marked_title(dialog);
-    let asker = dialog.asker.clone().unwrap_or_default();
+    let asker = asker(dialog);
     if head_width(&title, &asker) <= text_width {
         return vec![HeadRow { title, asker }];
     }
@@ -221,13 +226,13 @@ fn dialog_layout(dialog: &DialogSnapshot, cols: u16, rows: u16) -> Option<Dialog
     }
     let key_cols = key_cols(&dialog.choices);
     let title = marked_title(dialog);
-    let asker = dialog.asker.as_deref().unwrap_or_default();
+    let asker = asker(dialog);
     let longest = dialog
         .body
         .iter()
         .map(|p| text::widest(p))
         .chain(dialog.choices.iter().map(|c| key_cols + width(&c.label)))
-        .chain([keys_width(&DIALOG_KEYS), head_width(&title, asker)])
+        .chain([keys_width(&DIALOG_KEYS), head_width(&title, &asker)])
         .max()
         .unwrap_or(0);
     let text_width = longest

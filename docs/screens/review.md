@@ -78,19 +78,19 @@ The bar says which file and change, whether it is accepted, rejected or pending,
 
 After the last answer, or on `review.finish`, Ruvi may ask a question before it writes. In a project on GitHub it offers a pull request, and shows all that would leave the computer: where it goes, the branch, every file, what stays out, and the title last, because others may have written it. It starts on `Keep reviewing`.
 
-![The question at the end](https://raw.githubusercontent.com/Rue0612/ruvi-media/d206ef2a09436e9a9a9d455e6a4c466b9d8c72e1/ruvi/review-to-pull-request/1-question.png)
+![The question at the end](https://raw.githubusercontent.com/Rue0612/ruvi-media/e1fb1e5ff9026de0e1e2d43a03921a92f2a6e809/ruvi/review-to-pull-request/1-question.png)
 
 Sent, a message names the branch, and your files are as they were:
 
-![After sending](https://raw.githubusercontent.com/Rue0612/ruvi-media/d206ef2a09436e9a9a9d455e6a4c466b9d8c72e1/ruvi/review-to-pull-request/2-sent.png)
+![After sending](https://raw.githubusercontent.com/Rue0612/ruvi-media/e1fb1e5ff9026de0e1e2d43a03921a92f2a6e809/ruvi/review-to-pull-request/2-sent.png)
 
 If it can't be sent, nothing is, and the review stays open with the reason:
 
-![The review stays open](https://raw.githubusercontent.com/Rue0612/ruvi-media/d206ef2a09436e9a9a9d455e6a4c466b9d8c72e1/ruvi/review-to-pull-request/3-refused.png)
+![The review stays open](https://raw.githubusercontent.com/Rue0612/ruvi-media/e1fb1e5ff9026de0e1e2d43a03921a92f2a6e809/ruvi/review-to-pull-request/3-refused.png)
 
 A later review from the same chat goes to the same pull request, and the question says so:
 
-![The question of a second review](https://raw.githubusercontent.com/Rue0612/ruvi-media/d206ef2a09436e9a9a9d455e6a4c466b9d8c72e1/ruvi/review-to-pull-request/4-same.png)
+![The question of a second review](https://raw.githubusercontent.com/Rue0612/ruvi-media/e1fb1e5ff9026de0e1e2d43a03921a92f2a6e809/ruvi/review-to-pull-request/4-same.png)
 
 Then the review's tabs close, and the chat keeps what happened:
 

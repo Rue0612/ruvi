@@ -57,3 +57,17 @@ fn a_list_has_no_empty_rows_and_every_row_of_it_is_indented() {
     assert_eq!(row(2), format!("  {}", "x".repeat(8)));
     assert_eq!((row(3), row(4), row(5)), ("  b.rs", "", "The end."));
 }
+
+/// A title can have more than one row too.
+#[test]
+fn blanks_do_not_make_rows_in_the_title() {
+    let title = format!("Open it?{}Nothing else", "\u{a0}\u{2800} ".repeat(40));
+    let no = DialogChoice::new("No", None);
+    let asker = format!("Plugin a{}b", "\u{2800}".repeat(40));
+    let d = DialogSnapshot::new(title, Vec::new(), vec![no], 0).asked_by(asker);
+    let mut grid = CellGrid::new(100, 30);
+    render_dialog(&d, &mut grid, &UiTheme::default());
+    let text = screen(&grid).join("\n");
+    assert!(text.contains("Open it? Nothing else"), "{text}");
+    assert!(text.contains("Plugin a b"), "{text}");
+}

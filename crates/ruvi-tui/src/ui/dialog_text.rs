@@ -14,7 +14,7 @@ const BLANK_PATTERN: char = '\u{2800}';
 /// `paragraph` as it is drawn: a character that can't be seen is its code,
 /// and any run of blanks is one space. Its width is the one on the screen, and
 /// it begins a new row only where the last one is full.
-fn plain(paragraph: &str) -> String {
+pub(super) fn plain(paragraph: &str) -> String {
     let shown = sanitize_text(paragraph);
     let words = shown.split(|c: char| c.is_whitespace() || c == BLANK_PATTERN);
     let words: Vec<_> = words.filter(|word| !word.is_empty()).collect();
