@@ -212,7 +212,7 @@ impl EditorState {
                     label,
                     active: *tid == self.active_tab,
                     dirty,
-                    window_count: tp.root.window_ids().len(),
+                    errors: self.tab_errors(tp),
                     hovered,
                     preview,
                     preview_word: if preview {

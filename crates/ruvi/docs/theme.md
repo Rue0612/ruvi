@@ -70,13 +70,11 @@ rust = "#fab387"
 - `diagnostic_hint_bg` — Not used; kept so that older themes still load
 - `inlay_hint_fg`, `inlay_hint_bg` — Types and parameter names inside lines (`:help lsp`)
 - `tabline_fill_bg` — Tabline between and after the tabs
-- `tabline_count_fg` — Window count in a tab
 - `tabline_hidden_fg` — Counts of the tabs that don't fit (`‹3`, `5›`)
-- `tabline_indicator_fg` — `┃` mark of the current tab
-- `tabline_inactive_indicator_fg` — `┃` mark of the other tabs
 - `tabline_hover_bg` — Background of the tab under the mouse, unless it's the current one
+- `tabline_hover_fg` — Its text. Left out, it is `tabline_active_fg`
 - `tabline_close_fg` — Close icon of a tab
-- `tabline_preview_fg` — `┋` mark of the current tab when it is the preview tab. Unset, it is `tabline_active_fg` faded toward `tabline_active_bg`, still readable
+- `tabline_preview_fg` — The word `preview` on the current tab (`:help preview-tab`). Unset, it is `tabline_active_fg` faded toward `tabline_active_bg`, still readable
 - `statusline_insert_bg` — Mode background in Insert mode
 - `statusline_visual_bg` — Mode background in Visual modes
 - `statusline_replace_bg` — Mode background in Replace mode
@@ -152,4 +150,6 @@ A group keeps its style, such as italic comments. `"none"` uses the normal text 
 
 `default`, `rust`, `config`, `markdown`, `json`, `lock`,
 `shell`, `python`, `lua`, `javascript`, `typescript`, `html`, `css`, `c`, `go`,
-`nix`, `git`, `image`, `text`, `license`.
+`nix`, `git`, `image`, `text`, `license`, `folder`.
+
+`folder` colors the folder icons of the file tree. A theme that leaves it out gives them `statusline_mode_bg`.

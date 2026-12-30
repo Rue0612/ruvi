@@ -109,17 +109,14 @@ pub struct ThemeFile {
     pub inlay_hint_bg: Option<String>,
     /// Tabline background after the last tab.
     pub tabline_fill_bg: Option<String>,
-    /// Tabline window-count color.
-    pub tabline_count_fg: Option<String>,
     /// Color of the counts of tabs that don't fit.
     pub tabline_hidden_fg: Option<String>,
-    pub tabline_preview_fg: Option<String>,
-    /// Mark before the current tab's label.
-    pub tabline_indicator_fg: Option<String>,
-    /// Mark before every other tab's label.
-    pub tabline_inactive_indicator_fg: Option<String>,
     /// Background of a tab under the mouse.
     pub tabline_hover_bg: Option<String>,
+    /// Text of a tab under the mouse.
+    pub tabline_hover_fg: Option<String>,
+    /// The word `preview` on the current tab.
+    pub tabline_preview_fg: Option<String>,
     /// Color of a tab's close icon.
     pub tabline_close_fg: Option<String>,
     /// Statusline mode color in Insert mode.

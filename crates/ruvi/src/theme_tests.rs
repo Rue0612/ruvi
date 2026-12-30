@@ -185,6 +185,11 @@ fn file_icons_table_overrides_kinds() {
         Color::Rgb(1, 2, 3)
     );
     assert_eq!(theme.file_icons.get(FileIconKind::Markdown), default_md);
+    assert_eq!(theme.file_icons.folder, None);
+
+    let folder: ThemeFile = toml::from_str("[file_icons]\nfolder = \"#FFFFFF\"\n").unwrap();
+    apply_theme_file(&mut theme, &folder).unwrap();
+    assert_eq!(theme.file_icons.folder, Some(Color::Rgb(255, 255, 255)));
 
     let bad: ThemeFile = toml::from_str("[file_icons]\nnope = \"#000000\"\n").unwrap();
     assert_eq!(
