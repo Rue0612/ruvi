@@ -64,6 +64,7 @@ impl Accepted {
             description: None,
             layout: ReviewLayout::SideBySide,
             changes,
+            list: None,
         };
         let roots = [Root::at_real(self.dir.path().to_path_buf())];
         let ReviewId(id) = self

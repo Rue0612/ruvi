@@ -12,7 +12,7 @@ use ruvi_protocols::plugin_host::HostCall;
 #[path = "confirm_validate.rs"]
 mod validate;
 
-pub(super) use validate::asker;
+pub(super) use validate::{asker, without_asker};
 pub use validate::{sanitize_line, validate_confirm};
 
 use super::invalid;

@@ -16,7 +16,7 @@
 //! `g`/`G` and the mouse wheel move the cursor line (a `list` view) or scroll
 //! the text. The cursor stops only on the lines the view says are choices, and
 //! a left click on one takes it. In a view with a field ([`field`]), the field
-//! has the keys first.
+//! has the keys first. The line a view lets the user copy is in [`copy`].
 
 use std::cell::RefCell;
 use std::collections::BTreeSet;
@@ -27,9 +27,10 @@ use ruvi_protocols::plugin::{
 };
 use ruvi_tui::ui::{CellGrid, MouseButton, MouseEvent, MouseKind, UiTheme};
 
-use super::views_draw::{RowIndex, Shown, content_rows, draw_too_small, draw_view};
+use super::confirm::asker;
+use super::views_draw::{Layout, RowIndex, Shown, details, draw_too_small, draw_view, row_index};
 use crate::config::PluginHostConfig;
-use crate::plugin::{LoadOn, Plugin, PluginContext, PluginSpec};
+use crate::plugin::{HostRequest, LoadOn, Plugin, PluginContext, PluginSpec};
 
 /// Name of the plugin in the [`crate::plugin::PluginHost`].
 pub const PLUGIN_NAME: &str = "plugin_views";
@@ -39,18 +40,16 @@ pub const MAX_VIEWS_PER_PLUGIN: usize = 8;
 pub const MAX_VIEW_LINES: usize = 10_000;
 /// Smallest window drawn; on a smaller screen a compact close notice is shown.
 const MIN_COLS: u16 = 20;
-/// Smallest window height drawn, in rows, with its border.
+/// Smallest window height drawn, in rows.
 const MIN_ROWS: u16 = 5;
 /// Rows under the windows: the statusline and the command line.
 pub(super) const RESERVED_BOTTOM_ROWS: u16 = 2;
-/// Blank columns between the border and the text.
-pub(super) const TEXT_PADDING: usize = 1;
 /// Rows moved per mouse wheel notch.
 const WHEEL_ROWS: isize = 3;
 /// Percent of the whole screen.
 const FULL: u8 = 100;
 /// Separator between legend entries.
-pub(super) const LEGEND_GAP: &str = "  ";
+pub(super) const LEGEND_GAP: &str = "   ";
 /// Legend entry Ruvi adds itself.
 pub(super) const CLOSE_KEY: &str = "q";
 /// Text of the legend entry Ruvi adds itself.
@@ -126,12 +125,16 @@ pub fn plugin_spec(sizes: ViewSizes) -> PluginSpec {
 struct OpenView {
     id: ViewId,
     owner: String,
+    /// Says that it is from `owner`, on the window itself.
+    asker: String,
     view: View,
     /// The keys of `view.keys`, parsed: `(key, index into view.keys)`.
     keys: Vec<(KeyPress, usize)>,
     cursor: usize,
     /// The text of `view.field`.
     field: Option<Field>,
+    /// The line of `view.copy` was just copied, and shows as selected.
+    copied: bool,
     scroll: usize,
     /// How `view.lines` wrap, filled when first needed.
     wrapped: RefCell<Option<RowIndex>>,
@@ -139,13 +142,18 @@ struct OpenView {
     told: Option<(u16, u16)>,
 }
 
-/// Where a view is drawn, in screen cells.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct Rect {
-    pub(super) top: u16,
-    pub(super) left: u16,
-    pub(super) width: u16,
-    pub(super) height: u16,
+impl OpenView {
+    /// What of it is drawn.
+    fn shown(&self) -> Shown<'_> {
+        Shown {
+            view: &self.view,
+            asker: &self.asker,
+            field: self.field.as_ref(),
+            cursor: self.cursor,
+            copied: self.copied,
+            scroll: self.scroll,
+        }
+    }
 }
 
 /// The open views of all plugins.
@@ -159,6 +167,8 @@ pub struct PluginViews {
     /// The terminal's size, once known.
     screen: Option<(u16, u16)>,
     outbox: Vec<Outgoing>,
+    /// What the user asked to copy, or why it can't be.
+    to_copy: Option<HostRequest>,
 }
 
 impl PluginViews {
@@ -172,6 +182,7 @@ impl PluginViews {
             next_id: 1,
             screen: None,
             outbox: Vec::new(),
+            to_copy: None,
         }
     }
 
@@ -180,10 +191,10 @@ impl PluginViews {
         if view.kind == ViewKind::Home {
             return Err("a home view is opened with ui/open, never turned into one".to_owned());
         }
-        if view.lines.len() > MAX_VIEW_LINES {
+        let lines = view.lines.len() + details::lines_of(view);
+        if lines > MAX_VIEW_LINES {
             return Err(format!(
-                "a view may have at most {MAX_VIEW_LINES} lines, this one has {}",
-                view.lines.len()
+                "a view may have at most {MAX_VIEW_LINES} lines, this one has {lines}"
             ));
         }
         for (name, percent) in [("width", view.width), ("height", view.height)] {
@@ -192,6 +203,8 @@ impl PluginViews {
             }
         }
         field::check(view)?;
+        copy::check(view)?;
+        details::check(view)?;
         let mut keys = Vec::with_capacity(view.keys.len());
         for (index, key) in view.keys.iter().enumerate() {
             let press = match KeySequence::parse(&key.key) {
@@ -200,6 +213,9 @@ impl PluginViews {
             };
             if view.field.is_some() && field::is_move_key(press) {
                 return Err(format!("the view's field already uses `{}`", key.key));
+            }
+            if view.copy.is_some() && copy::is_copy_key(press) {
+                return Err(format!("the view's copy already uses `{}`", key.key));
             }
             keys.push((press, index));
         }
@@ -225,10 +241,12 @@ impl PluginViews {
         let open = OpenView {
             id,
             owner: owner.to_owned(),
+            asker: asker(owner),
             cursor: line_in(&view, 0),
             field: view.field.as_ref().map(|_| Field::default()),
             view,
             keys,
+            copied: false,
             scroll: 0,
             wrapped: RefCell::default(),
             told: None,
@@ -255,6 +273,7 @@ impl PluginViews {
         let open = self.find(owner, id)?;
         open.cursor = line_in(&view, open.cursor);
         open.field = field::updated(open.field.take(), &open.view, &view);
+        open.copied &= copy::text(&open.view) == copy::text(&view);
         if view.lines.is_empty() {
             open.scroll = 0;
         }
@@ -314,11 +333,23 @@ impl PluginViews {
         }
     }
 
+    /// Whether `key` is the `:` of the editor: not one the plugin has given
+    /// to the view, nor a character for a field.
+    fn opens_command_line(&self, key: KeyPress) -> bool {
+        key == KeyPress::char(':')
+            && self.views.last().is_some_and(|top| {
+                top.view.field.is_none() && !top.keys.iter().any(|(press, _)| *press == key)
+            })
+    }
+
     /// Handles a key for the topmost view.
     pub(crate) fn handle_key_inner(&mut self, key: KeyPress, term: (u16, u16)) {
         let key = key.normalized();
         // What is typed never goes into a field that isn't on the screen.
         if self.is_drawn(Some(term)) && self.field_key(key) {
+            return;
+        }
+        if self.copy_key(key, term) {
             return;
         }
         let Some(top) = self.views.last() else {
@@ -341,9 +372,7 @@ impl PluginViews {
             });
             return;
         }
-        let rows = self
-            .rect_of(&top.view, term.0, term.1)
-            .map_or(1, |r| content_rows(&top.view, r));
+        let rows = self.layout_of(top, term).map_or(1, |l| l.rows());
         let half = isize::try_from(rows / 2).unwrap_or(1).max(1);
         let page = isize::try_from(rows).unwrap_or(1).max(1);
         match (key.code, key.modifiers.ctrl, plain) {
@@ -377,8 +406,22 @@ impl Plugin for PluginViews {
         !self.views.is_empty()
     }
 
+    fn release_keys(&mut self) -> bool {
+        // A window with a field asks for something: only `q` or `<Esc>` closes it.
+        let asks = self.views.iter().any(|open| open.view.field.is_some());
+        while !asks && self.has_open() {
+            self.close_top();
+        }
+        !asks
+    }
+
     fn handle_key(&mut self, key: KeyPress, cx: &mut PluginContext<'_>) {
+        if self.opens_command_line(key) {
+            cx.request(HostRequest::CommandLine(String::new()));
+            return;
+        }
         self.handle_key_inner(key, cx.term_size);
+        self.request_copy(cx);
     }
 
     fn handle_paste(&mut self, text: &str) -> bool {
@@ -389,7 +432,11 @@ impl Plugin for PluginViews {
         match mouse.kind {
             MouseKind::ScrollDown => self.move_by(WHEEL_ROWS, cx.term_size),
             MouseKind::ScrollUp => self.move_by(-WHEEL_ROWS, cx.term_size),
-            MouseKind::Down(MouseButton::Left) => return self.click(mouse, cx.term_size),
+            MouseKind::Down(MouseButton::Left) => {
+                let taken = self.click(mouse, cx.term_size);
+                self.request_copy(cx);
+                return taken;
+            }
             _ => return false,
         }
         true
@@ -400,23 +447,14 @@ impl Plugin for PluginViews {
         for open in &self.views {
             // Only the view on top, with the keyboard, may show a cursor.
             grid.set_cursor(None, grid.cursor_shape());
-            let plugin_theme = theme.for_plugin(&open.owner);
-            if let Some(rect) = self.rect_of(&open.view, cols, rows) {
-                draw_view(
-                    Shown {
-                        view: &open.view,
-                        field: open.field.as_ref(),
-                        cursor: open.cursor,
-                        scroll: open.scroll,
-                    },
-                    &mut open.wrapped.borrow_mut(),
-                    rect,
-                    grid,
-                    &plugin_theme,
-                );
-            } else {
-                draw_too_small(open.view.title.as_deref(), grid, &plugin_theme);
-            }
+            let theme = &theme.for_plugin(&open.owner);
+            let Some(layout) = self.layout_of(open, (cols, rows)) else {
+                draw_too_small(&open.view, grid, theme);
+                continue;
+            };
+            let mut wrapped = open.wrapped.borrow_mut();
+            let index = row_index(&mut wrapped, &open.view, layout.cols());
+            draw_view(open.shown(), index, &layout, grid, theme);
         }
     }
 }
@@ -426,6 +464,8 @@ mod cursor;
 pub(super) use cursor::can_stop;
 use cursor::line_in;
 
+#[path = "views_copy.rs"]
+pub(super) mod copy;
 #[path = "views_field.rs"]
 pub(super) mod field;
 use field::Field;

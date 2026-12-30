@@ -10,18 +10,24 @@ use ruvi_tui::ui::{
 
 use super::dialog::DialogOwner;
 use crate::external_plugins::{Externals, PluginUi, dock_area, docked_status};
+use crate::features::picker::Picker;
+use crate::lsp::rename_box::RenameBox;
 use crate::plugin::PluginHost;
 use crate::*;
 
-/// The time until the next frame of an animation: the preview tab's word or
-/// the map's glide.
+/// The time until the next frame of an animation (the preview tab's word or the
+/// map's glide), or until a list's preview says that a file is late.
 pub(crate) fn animation_wait(
     editor: &EditorState,
     services: &RuntimeServices,
     now: Instant,
 ) -> Option<std::time::Duration> {
     let glide = services.externals.as_ref().and_then(Externals::glide_wait);
-    [editor.animation_wait(now), glide]
+    let picker = services.plugins.get::<Picker>();
+    let preview = picker.and_then(|picker| picker.preview_wait(now));
+    let tree = services.plugins.get::<FileTree>();
+    let tree = tree.and_then(|tree| tree.preview_wait(now));
+    [editor.animation_wait(now), glide, preview, tree]
         .into_iter()
         .flatten()
         .min()
@@ -85,6 +91,10 @@ pub(crate) fn tab_key(
         || ui.menu_key(kp, editor)
         || ui.typing_key(kp, editor)
         || (normal && ui.card_key(kp, editor, modal.registry()))
+        // After `f` or `"`, the next key is the one they wait for.
+        || (normal
+            && !modal.waits_for_key()
+            && ui.whole_map_key(kp, editor, modal.registry()))
 }
 
 /// Whether the editor takes a paste: not when the docked input or the map's
@@ -186,6 +196,7 @@ pub(crate) fn tick(
     externals
         .plugin_ui_mut()
         .sync_card_keys(editor, modal.registry());
+    externals.plugin_ui_mut().sync_list_keys(modal.registry());
     redraw |= ask_next(editor, modal, services);
     redraw | super::questions::show_windows(editor, modal, services)
 }
@@ -255,9 +266,8 @@ pub(crate) fn home_plugin<'a>(
     (asked && !config.home.is_empty()).then_some(config.home.as_str())
 }
 
-/// Draws the home screen, the review bar or the chat, then the plugin views
-/// and the flow over the editor. The dialog goes on top again, so a question
-/// is never hidden.
+/// Draws the plugin views and the flow over the editor. The dialog goes on
+/// top again, so a question is never hidden.
 pub(crate) fn render(
     services: &RuntimeServices,
     editor: &EditorState,
@@ -268,9 +278,21 @@ pub(crate) fn render(
     draw_layers(ui, &services.plugins, editor, grid, theme);
 }
 
-/// The layers of [`render`], bottom to top. The chat and the map are the
-/// tab's content, so plugin windows and ruvi's own floats (the pickers) go
-/// over them.
+/// Draws what takes the place of the active tab's text: the home screen, the
+/// review bar, the chat or the map. It goes under the messages and the
+/// command line, whose boxes are taller than the last row.
+pub(crate) fn draw_tab(ui: &PluginUi, editor: &EditorState, grid: &mut CellGrid, theme: &UiTheme) {
+    render_docked(ui, editor, grid, theme);
+    ui.home.render(grid, theme);
+    render_chat_tab(ui, editor, grid, theme);
+    ui.render_home(editor, grid, theme);
+    if ui.in_map_tab(editor) {
+        ui.maps.render(&ui.flows, &ui.reviews, editor, grid, theme);
+    }
+}
+
+/// The layers of [`render`], bottom to top: plugin windows and ruvi's own
+/// floats (the pickers) go over [`draw_tab`].
 pub(crate) fn draw_layers(
     ui: Option<&PluginUi>,
     plugins: &PluginHost,
@@ -278,16 +300,10 @@ pub(crate) fn draw_layers(
     grid: &mut CellGrid,
     theme: &UiTheme,
 ) {
-    if let Some(ui) = ui {
-        render_docked(ui, editor, grid, theme);
-        ui.home.render(grid, theme);
-        render_chat_tab(ui, editor, grid, theme);
-        ui.render_home(editor, grid, theme);
-        if ui.in_map_tab(editor) {
-            ui.maps.render(&ui.flows, &ui.reviews, editor, grid, theme);
-        }
-    }
     if plugins.has_focus() {
+        if let Some(rename) = plugins.get::<RenameBox>() {
+            rename.open_at(grid.cursor_pos());
+        }
         // The text box below no longer has the keyboard.
         grid.set_cursor(None, CursorShape::Block);
     }
@@ -321,6 +337,9 @@ pub(crate) fn render_docked(
 ) {
     let tab = editor.active_tab_id();
     let area = dock_area(editor);
+    if ui.render_list_bar(editor, grid, theme) {
+        return;
+    }
     if let Some(snapshot) = ui.reviews.snapshot_in_tab(tab) {
         let owner = ui.reviews.owner_in_tab(tab).unwrap_or_default();
         render_review_bar(&snapshot, area, grid, &theme.for_plugin(owner));

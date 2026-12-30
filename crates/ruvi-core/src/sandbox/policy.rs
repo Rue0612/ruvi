@@ -8,8 +8,8 @@ use super::child::ChildRules;
 use super::places::{Place, Places, ProjectRoot, Refused};
 use super::programs::script_interpreters;
 use super::{
-    DEVICE_READ_PATHS, DEVICE_WRITE_PATHS, HOME_TOOLCHAIN_DIRS, LOADER_DIRS, OwnFiles, PROC_SELF,
-    SYSTEM_EXEC_DIRS, SYSTEM_READ_DIRS,
+    DEVICE_READ_PATHS, DEVICE_WRITE_PATHS, HOME_LOOK_DIRS, HOME_TOOLCHAIN_DIRS, LOADER_DIRS,
+    OwnFiles, PROC_SELF, SYSTEM_EXEC_DIRS, SYSTEM_READ_DIRS,
     git::{self, GitDirs},
 };
 use crate::plugin_api::Capability;
@@ -207,6 +207,12 @@ impl Rules<'_> {
         if has(Capability::Exec) {
             self.add_programs(&mut policy, &places);
         }
+        if has(Capability::TerminalLook) {
+            let look = self.in_home(&HOME_LOOK_DIRS);
+            policy
+                .read
+                .extend(self.add_places(&mut policy.places, &places, look));
+        }
         dedup(&mut policy.read);
         dedup(&mut policy.write);
         dedup(&mut policy.execute);
@@ -221,17 +227,34 @@ impl Rules<'_> {
         policy.execute.extend(paths(SYSTEM_EXEC_DIRS));
         let search = self.path_var.map(std::env::split_paths);
         let dirs = search.into_iter().flatten().filter(|d| d.is_absolute());
-        let toolchains = self
-            .home
-            .into_iter()
-            .flat_map(|home| HOME_TOOLCHAIN_DIRS.iter().map(move |d| home.join(d)));
-        for dir in dirs.chain(toolchains) {
-            if let Some(place) = places.programs(&dir, self.home, self.own_files) {
-                policy.places.entry(dir.clone()).or_insert(place);
-                policy.read.push(dir.clone());
-                policy.execute.push(dir);
+        let dirs = dirs.chain(self.in_home(HOME_TOOLCHAIN_DIRS));
+        let dirs = self.add_places(&mut policy.places, places, dirs);
+        policy.read.extend(dirs.iter().cloned());
+        policy.execute.extend(dirs);
+    }
+
+    fn in_home(&self, dirs: &'static [&str]) -> impl Iterator<Item = PathBuf> + use<> {
+        let home = self.home.map(Path::to_path_buf);
+        let dirs = dirs.iter().map(PathBuf::from);
+        dirs.filter_map(move |dir| Some(home.as_ref()?.join(dir)))
+    }
+
+    /// Adds those of the user's `dirs` that a plugin may read to `found`, and
+    /// gives them.
+    fn add_places(
+        &self,
+        found: &mut BTreeMap<PathBuf, Place>,
+        places: &Places,
+        dirs: impl Iterator<Item = PathBuf>,
+    ) -> Vec<PathBuf> {
+        let mut added = Vec::new();
+        for dir in dirs {
+            if let Some(place) = places.of_user(&dir, self.home, self.own_files) {
+                found.entry(dir.clone()).or_insert(place);
+                added.push(dir);
             }
         }
+        added
     }
 }
 

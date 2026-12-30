@@ -1,7 +1,6 @@
 //! Drawing one frame: syncs the viewports and syntax, snapshots the editor
 //! and hands the grid to the frontend.
 
-use ruvi_core::editor::diagnostics::FloatMode;
 use ruvi_tui::ui::dialog_window;
 
 use crate::features::packages::Packages;
@@ -40,29 +39,34 @@ fn draw_frame<F: Frontend>(
     if term_cols != grid.width() || term_rows != grid.height() {
         grid.resize(term_cols, term_rows);
     }
+    if let Some(services) = overlay {
+        crate::app::side_panel::place(editor, services, (term_cols, term_rows));
+    }
     if viewports_need_sync(editor, term_cols, term_rows) {
         sync_viewport(editor, term_cols, term_rows);
     }
     editor.sync_syntax(SYNTAX_FRAME_BUDGET);
     editor.sync_diagnostic_lines();
-    editor.prune_cursor_float(match modal.mode().label() {
-        "NORMAL" => Some(FloatMode::Normal),
-        "INSERT" => Some(FloatMode::Insert),
-        _ => None,
-    });
-    if modal.mode().label() != "INSERT" {
+    let mode = modal.mode();
+    editor.prune_cursor_float(mode == Mode::Normal);
+    if mode != Mode::Insert {
         editor.set_completion_menu(None);
+    }
+    if !matches!(mode, Mode::Insert | Mode::Select) {
+        editor.set_signature(None);
     }
     editor.set_visual_selection(modal.visual_selection_snapshot(editor));
     let chat_label = overlay
         .and_then(|services| services.externals.as_ref())
         .and_then(|ext| ext.plugin_ui().chat_mode_label(editor))
         .filter(|_| modal.mode() == Mode::Normal);
+    let program_status = overlay.and_then(|services| services.programs.status_line(term_cols));
     let mut snapshot = editor.render_snapshot(
-        chat_label.unwrap_or_else(|| modal.mode().label()),
+        chat_label.unwrap_or_else(|| modal.mode_label()),
         modal.cmdline_snapshot(),
-        modal.status_message(),
+        program_status.as_deref().or_else(|| modal.status_message()),
     );
+    snapshot.status_msg_error = program_status.is_none() && modal.message_is_error();
     snapshot.macro_recording = modal.recording_register();
     snapshot.pending_cmd = modal.pending_command();
     snapshot.statusline.pending = overlay
@@ -78,7 +82,16 @@ fn draw_frame<F: Frontend>(
     }) {
         snapshot.progress = None;
     }
-    render_snapshot_to_grid(&snapshot, grid, theme);
+    render_snapshot_with_panel(&snapshot, grid, theme, |grid| {
+        let Some(services) = overlay else { return };
+        // The panel keeps its cursor for later; here it stays the text's.
+        let (cursor, shape) = (grid.cursor_pos(), grid.cursor_shape());
+        crate::app::side_panel::draw(services, grid, theme);
+        grid.set_cursor(cursor, shape);
+        if let Some(externals) = services.externals.as_ref() {
+            app::plugin_ui::draw_tab(externals.plugin_ui(), editor, grid, theme);
+        }
+    });
     if let Some(services) = overlay {
         app::plugin_ui::render(services, editor, grid, theme);
     }

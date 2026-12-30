@@ -3,15 +3,16 @@
 use std::collections::{BTreeMap, VecDeque, vec_deque};
 use std::path::{Path, PathBuf};
 
-use compact_str::CompactString;
 use ropey::{Rope, RopeSlice};
 
+use crate::breakpoints::Breakpoints;
 use crate::coords::{
     BufferPoint, BufferRow, ByteIdx, CharIdx, Utf16Col, byte_to_utf16_col, utf16_col_to_byte,
 };
 use crate::disk_stamp::DiskStamp;
 use crate::display_map::InlaySpan;
 use crate::extmarks::{ExtmarkSnapshot, ExtmarkStore};
+use crate::file_lines::{line_count, text_end};
 use crate::inlay::Inlays;
 use crate::io::{IoError, identity_from_metadata};
 use crate::layout::ChangeList;
@@ -20,6 +21,8 @@ use crate::tx::{
     BufferVersion, ChangeSet, Edit, InputEdit, Transaction, TxError, TxOrigin, UndoGroupId,
     apply_changeset_unchecked,
 };
+use crate::undo_block::UndoBlock;
+use crate::undo_cursor::cursor_after;
 
 /// Line ending style detected on load and preserved on save.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -100,7 +103,8 @@ pub struct BufferOptions {
     pub tab_width: Option<u8>,
     /// Strip trailing whitespace before saving (`false`).
     pub trim_trailing_whitespace: bool,
-    /// Ensure a final newline on save (`false`).
+    /// End the last line with a line break on save (`false` here; `fixendofline`
+    /// in config.toml sets it for each new buffer).
     pub insert_final_newline: bool,
 }
 
@@ -170,7 +174,7 @@ pub struct Buffer {
     binary_guard: bool,
     file_identity: Option<FileIdentity>,
     disk_stamp: DiskStamp,
-    filetype: Option<CompactString>,
+    filetype: Option<String>,
     options: BufferOptions,
     undo_stack: Vec<UndoEntry>,
     redo_stack: Vec<UndoEntry>,
@@ -180,7 +184,9 @@ pub struct Buffer {
     next_undo_group: u64,
     syntax_journal: SyntaxJournal,
     change_history: ChangeHistory,
+    breakpoints: Breakpoints,
     inlays: Inlays,
+    undo_block: Option<UndoBlock>,
 }
 
 /// Number of [`BufferChange`]s a [`Buffer`] keeps for [`Buffer::changes_since`].
@@ -338,7 +344,9 @@ impl Buffer {
             next_undo_group: 1,
             syntax_journal: SyntaxJournal::default(),
             change_history: ChangeHistory::default(),
+            breakpoints: Breakpoints::default(),
             inlays: Inlays::default(),
+            undo_block: None,
         }
     }
 
@@ -362,6 +370,7 @@ impl Buffer {
     fn record_steps(&mut self, steps: Vec<(Rope, ChangeSet)>) {
         for (pre_image, changes) in steps {
             self.inlays.apply(&changes);
+            self.breakpoints.follow(&changes, &pre_image);
             self.change_history.record(BufferChange {
                 version: self.version,
                 pre_image,
@@ -403,12 +412,23 @@ impl Buffer {
         &self.extmarks
     }
 
+    /// Where the debugger stops in this file.
+    #[must_use]
+    pub const fn breakpoints(&self) -> &Breakpoints {
+        &self.breakpoints
+    }
+
+    /// The breakpoints, to change them.
+    pub const fn breakpoints_mut(&mut self) -> &mut Breakpoints {
+        &mut self.breakpoints
+    }
+
     /// Returns a mutable reference to the buffer's [`ExtmarkStore`].
     pub const fn extmarks_mut(&mut self) -> &mut ExtmarkStore {
         &mut self.extmarks
     }
 
-    /// Sets a local (`'a'..='z'`) or special (`'`, `` ` ``, `.`, `[`, `]`, `<`, `>`) mark.
+    /// Sets a local (`'a'..='z'`) or special (`'`, `` ` ``, `.`, `[`, `]`, `<`, `>`, `^`) mark.
     ///
     /// Returns `false` if `name` is not a valid buffer mark name.
     pub fn set_mark(&mut self, name: char, point: BufferPoint) -> bool {
@@ -460,6 +480,10 @@ impl Buffer {
         &mut self.changelist
     }
 
+    pub(crate) const fn undo_block_mut(&mut self) -> &mut Option<UndoBlock> {
+        &mut self.undo_block
+    }
+
     fn buffer_point_to_byte(&self, point: BufferPoint) -> ByteIdx {
         let total_lines = self.rope.len_lines().max(1);
         let row = point.row.0.min(total_lines - 1);
@@ -488,10 +512,11 @@ impl Buffer {
         self.path.as_ref()
     }
 
-    /// Sets the bound file path.
+    /// Sets the bound file path. It is kept whole, so that it names the same
+    /// file after `:cd`.
     pub fn set_path(&mut self, path: Option<PathBuf>) {
         let led = path.as_deref().map(real_path_and_link);
-        self.path = path;
+        self.path = path.map(|path| std::path::absolute(&path).unwrap_or(path));
         self.real_path = None;
         self.named_by_link = false;
         if let Some((real, link)) = led {
@@ -678,7 +703,7 @@ impl Buffer {
     }
 
     /// Sets the buffer's filetype.
-    pub fn set_filetype(&mut self, filetype: Option<CompactString>) {
+    pub fn set_filetype(&mut self, filetype: Option<String>) {
         self.filetype = filetype;
     }
 
@@ -736,6 +761,7 @@ impl Buffer {
         self.version = self.version.next();
         self.change_history.reset(self.version);
         self.inlays.replace(Vec::new());
+        self.breakpoints.clamp(self.len_lines());
     }
 
     /// The inlay hints at the current text.
@@ -856,16 +882,22 @@ impl Buffer {
         self.rope.len_chars()
     }
 
-    /// Returns the total number of lines in the buffer.
+    /// How many lines the file has: see [`crate::file_lines`].
     #[must_use]
     pub fn len_lines(&self) -> usize {
-        self.rope.len_lines()
+        line_count(&self.rope)
+    }
+
+    /// The end of the last line: see [`crate::file_lines::text_end`].
+    #[must_use]
+    pub fn text_end(&self) -> CharIdx {
+        text_end(&self.rope)
     }
 
     /// Returns a slice for `row`, or `None` if `row` is out of bounds.
     #[must_use]
     pub fn line(&self, row: BufferRow) -> Option<RopeSlice<'_>> {
-        if row.0 < self.rope.len_lines() {
+        if row.0 < self.len_lines() {
             Some(self.rope.line(row.0))
         } else {
             None
@@ -985,11 +1017,16 @@ impl Buffer {
         self.next_state_id = self.next_state_id.saturating_add(1);
         self.current_state_id = state_after;
 
-        let can_coalesce = tx.origin == TxOrigin::InsertGroup
-            && tx.group_id.is_some()
-            && self.undo_stack.last().is_some_and(|top| {
-                top.origin == TxOrigin::InsertGroup && top.group_id == tx.group_id
-            });
+        let can_coalesce = self.undo_stack.last().is_some_and(|top| {
+            let same_insert = tx.origin == TxOrigin::InsertGroup
+                && tx.group_id.is_some()
+                && top.origin == TxOrigin::InsertGroup
+                && top.group_id == tx.group_id;
+            same_insert || UndoBlock::joins(self.undo_block.as_ref(), top.state_after)
+        });
+        if let Some(block) = self.undo_block.as_mut() {
+            block.note(state_after, &input_edits);
+        }
 
         if matches!(tx.origin, TxOrigin::User | TxOrigin::InsertGroup)
             && let (Some(first_edit), Some(last_edit)) = (input_edits.first(), input_edits.last())
@@ -1023,7 +1060,7 @@ impl Buffer {
 
         if can_coalesce && let Some(top) = self.undo_stack.last_mut() {
             top.inverses.push(inverse);
-            top.cursor_after = tx.cursor_after;
+            top.cursor_after = tx.cursor_after.or(top.cursor_after);
             top.state_after = state_after;
         } else {
             self.undo_stack.push(UndoEntry {
@@ -1040,6 +1077,7 @@ impl Buffer {
         }
 
         self.inlays.apply(&tx.changes);
+        self.breakpoints.follow(&tx.changes, &pre_image);
         self.change_history.record(BufferChange {
             version: self.version,
             pre_image,
@@ -1085,6 +1123,7 @@ impl Buffer {
             if !edits.is_empty() {
                 steps.push((pre_undo, inv.changes.clone()));
             }
+            self.extmarks.apply_changes(&inv.changes);
             all_edits.append(&mut edits);
             redo_inverses.push(redo_step);
         }
@@ -1108,6 +1147,9 @@ impl Buffer {
         });
 
         self.syntax_journal.record(&all_edits);
+        if let Some(block) = self.undo_block.as_mut() {
+            block.journal(&all_edits);
+        }
         Ok(Some(UndoOutcome {
             input_edits: all_edits,
             cursor: entry.cursor_before,
@@ -1123,6 +1165,7 @@ impl Buffer {
 
         let extmarks_before_redo = self.extmarks.capture_snapshot();
         let marks_before_redo = self.local_marks.clone();
+        let before = self.rope.clone();
         let mut all_edits = Vec::new();
         let mut undo_inverses = Vec::with_capacity(entry.inverses.len());
         let mut steps = Vec::with_capacity(entry.inverses.len());
@@ -1134,6 +1177,7 @@ impl Buffer {
             if !edits.is_empty() {
                 steps.push((pre_redo, redo_step.changes.clone()));
             }
+            self.extmarks.apply_changes(&redo_step.changes);
             all_edits.append(&mut edits);
             undo_inverses.push(undo_step);
         }
@@ -1141,6 +1185,9 @@ impl Buffer {
         self.extmarks.restore(&entry.extmarks_before);
         self.restore_local_marks(&entry.marks_before);
         self.version = self.version.next();
+        let cursor = entry
+            .cursor_after
+            .map(|found| cursor_after(found, &before, &steps, &self.rope));
         self.record_steps(steps);
         self.current_state_id = entry.state_before;
 
@@ -1157,9 +1204,12 @@ impl Buffer {
         });
 
         self.syntax_journal.record(&all_edits);
+        if let Some(block) = self.undo_block.as_mut() {
+            block.journal(&all_edits);
+        }
         Ok(Some(UndoOutcome {
             input_edits: all_edits,
-            cursor: entry.cursor_before,
+            cursor,
         }))
     }
 
@@ -1180,7 +1230,7 @@ impl Buffer {
 }
 
 const fn is_valid_buffer_mark(name: char) -> bool {
-    name.is_ascii_lowercase() || matches!(name, '\'' | '`' | '.' | '[' | ']' | '<' | '>')
+    name.is_ascii_lowercase() || matches!(name, '\'' | '`' | '.' | '[' | ']' | '<' | '>' | '^')
 }
 
 fn shift_byte_left(pos: usize, edit: &Edit) -> usize {

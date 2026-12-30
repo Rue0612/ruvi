@@ -5,6 +5,8 @@
 mod autopairs;
 #[path = "oracle/editing_and_ex.rs"]
 mod editing_and_ex;
+#[path = "oracle/ex_commands.rs"]
+mod ex_commands;
 #[path = "oracle/folds.rs"]
 mod folds;
 #[path = "oracle/grammar_and_visual.rs"]
@@ -13,8 +15,12 @@ mod grammar_and_visual;
 mod harness;
 #[path = "oracle/indent.rs"]
 mod indent;
+#[path = "oracle/last_line.rs"]
+mod last_line;
 #[path = "oracle/mini_nvim.rs"]
 mod mini_nvim;
+#[path = "oracle/more_keys.rs"]
+mod more_keys;
 #[path = "oracle/motions.rs"]
 mod motions;
 #[path = "oracle/scopes_and_bindings.rs"]

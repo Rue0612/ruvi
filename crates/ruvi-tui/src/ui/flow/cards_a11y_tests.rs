@@ -1,5 +1,5 @@
 use super::*;
-use crate::ui::selection::SELECTION_GLYPH;
+use crate::ui::flow::card_text::{PROGRESS_EMPTY, PROGRESS_FILLED};
 
 fn linearize(channel: u8) -> f64 {
     let s = f64::from(channel) / 255.0;
@@ -25,70 +25,34 @@ fn contrast_ratio(a: Color, b: Color) -> f64 {
 }
 
 #[test]
-fn selected_bordered_and_borderless_cards_render_marker_and_bold_title() {
+fn the_selected_card_has_another_background_and_a_bold_title_without_a_marker() {
     let mut store = store(vec![project("wordcount"), agent("claude-1")], "wordcount");
     let theme = UiTheme::default();
+    let selected = CellModifiers::BOLD | CellModifiers::MARKED;
 
     // Default selection is the bordered project card ("wordcount").
     let drawn = draw(&store, &MapView::default(), AREA, &keys());
-    let text = drawn.text();
-    assert!(text.contains("❯ wordcount"), "{text}");
-    assert!(!text.contains("❯ AGENT claude-1"), "{text}");
-
-    let marker = drawn.cell(SELECTION_GLYPH);
-    assert_eq!(marker.fg, theme.dialog_key_fg);
-    assert_eq!(marker.bg, theme.map.selected_bg);
-    assert_eq!(marker.modifiers, CellModifiers::BOLD);
-
-    let selected_title = drawn.cell("wordcount");
-    assert_eq!(selected_title.fg, theme.fg);
-    assert_eq!(selected_title.modifiers, CellModifiers::BOLD);
-
-    let unselected_title = drawn.cell("claude-1");
-    assert_eq!(unselected_title.fg, theme.fg);
-    assert_eq!(unselected_title.modifiers, CellModifiers::NONE);
+    assert!(!drawn.text().contains('❯'), "{}", drawn.text());
+    let title = drawn.cell("wordcount");
+    assert_eq!(title.bg, theme.map.selected_bg);
+    assert_eq!(title.modifiers, selected);
+    assert_eq!(drawn.cell("claude-1").modifiers, CellModifiers::NONE);
 
     // Switch selection to the borderless agent card ("claude-1").
     let flow_id = store.sessions()[0].id;
     assert!(store.activate_node(flow_id, "claude-1"));
     let drawn = draw(&store, &MapView::default(), AREA, &keys());
     let text = drawn.text();
-    assert!(text.contains("❯ AGENT claude-1"), "{text}");
+    assert!(!text.contains('❯'), "{text}");
     assert!(text.contains("waiting"), "{text}");
-    assert!(!text.contains("❯ wordcount"), "{text}");
-
-    let marker = drawn.cell(SELECTION_GLYPH);
-    assert_eq!(marker.fg, theme.dialog_key_fg);
-    assert_eq!(marker.bg, theme.map.selected_bg);
-    assert_eq!(marker.modifiers, CellModifiers::BOLD);
-
-    let selected_title = drawn.cell("claude-1");
-    assert_eq!(selected_title.fg, theme.fg);
-    assert_eq!(selected_title.modifiers, CellModifiers::BOLD);
-
-    let unselected_title = drawn.cell("wordcount");
-    assert_eq!(unselected_title.fg, theme.fg);
-    assert_eq!(unselected_title.modifiers, CellModifiers::NONE);
+    let title = drawn.cell("claude-1");
+    assert_eq!(title.bg, theme.map.selected_bg);
+    assert_eq!(title.modifiers, selected);
+    assert_eq!(drawn.cell("wordcount").modifiers, CellModifiers::NONE);
 }
 
 #[test]
-fn plain_text_output_distinguishes_selection_under_no_color() {
-    let mut store = store(vec![project("wordcount"), agent("claude-1")], "wordcount");
-    let first_plain = draw(&store, &MapView::default(), AREA, &keys()).text();
-
-    let flow_id = store.sessions()[0].id;
-    assert!(store.activate_node(flow_id, "claude-1"));
-    let second_plain = draw(&store, &MapView::default(), AREA, &keys()).text();
-
-    assert_ne!(first_plain, second_plain);
-    assert!(first_plain.contains("❯ wordcount"));
-    assert!(!first_plain.contains("❯ AGENT claude-1"));
-    assert!(second_plain.contains("❯ AGENT claude-1"));
-    assert!(!second_plain.contains("❯ wordcount"));
-}
-
-#[test]
-fn borderless_labels_and_selection_marker_meet_wcag_contrast() {
+fn borderless_labels_meet_wcag_contrast() {
     let mut store = store(vec![project("wordcount"), agent("claude-1")], "wordcount");
     let theme = UiTheme::default();
 
@@ -103,7 +67,7 @@ fn borderless_labels_and_selection_marker_meet_wcag_contrast() {
         "unselected borderless label contrast was {ratio_unsel:.2}:1, expected >= 4.5:1"
     );
 
-    // Selected borderless card label and selection marker.
+    // Selected borderless card label.
     let flow_id = store.sessions()[0].id;
     assert!(store.activate_node(flow_id, "claude-1"));
     let selected = draw(&store, &MapView::default(), AREA, &keys());
@@ -114,12 +78,6 @@ fn borderless_labels_and_selection_marker_meet_wcag_contrast() {
     assert!(
         ratio_sel >= 4.5,
         "selected borderless label contrast was {ratio_sel:.2}:1, expected >= 4.5:1"
-    );
-
-    let marker_ratio = contrast_ratio(theme.dialog_key_fg, theme.map.selected_bg);
-    assert!(
-        marker_ratio >= 3.0,
-        "selection marker contrast was {marker_ratio:.2}:1, expected >= 3.0:1"
     );
 }
 
@@ -142,6 +100,9 @@ fn draw_with_theme(
     let placement = view.placement(&map, size);
     let mut grid = CellGrid::new(area.width, area.row + area.height);
     let frame = CardsFrame {
+        views: None,
+        waiting: None,
+        moving: None,
         gliding: &[],
         title: &session.title,
         summary: &session.summary,

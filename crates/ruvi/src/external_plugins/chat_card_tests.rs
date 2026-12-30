@@ -67,6 +67,7 @@ impl Rig {
             id,
             kind,
             text: "hi".to_owned(),
+            task: None,
         };
         let params = wire::ChatAppendParams {
             tab: TabRef(self.tab.0),
@@ -287,8 +288,7 @@ fn a_click_on_an_answer_picks_it() {
             .chats
             .click_answer(&mut rig.editor, (area.col + col, row), rig.now)
     };
-    assert!(!click(50), "beside the answer");
-    assert!(click(4));
+    assert!(click(50), "the whole row is the answer");
     assert_eq!(choice(&answered), "allow");
 }
 
@@ -299,11 +299,12 @@ fn a_question_that_leaves_the_chat_is_cancelled() {
     let params = wire::ChatUpdateParams {
         tab: TabRef(rig.tab.0),
         block: QUESTION,
+        task: None,
         text: "rm -rf".to_owned(),
     };
     rig.ui
         .chats
-        .update(&mut rig.editor, PLUGIN, &params)
+        .update(&mut rig.editor, PLUGIN, params)
         .unwrap();
     assert!(cancelled(&answered), "its text changed");
     assert_eq!(rig.ui.chats.tabs[0].log.blocks()[1].answers, 0);

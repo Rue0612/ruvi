@@ -4,6 +4,7 @@
 use std::borrow::Cow;
 
 use super::*;
+use crate::file_lines::line_count;
 
 impl EditorState {
     /// Enables `diff_mode` and `scrollbind` on `left` and `right` windows and refreshes diff cache.
@@ -79,7 +80,7 @@ impl EditorState {
             return false;
         };
         let rope = self.active_buffer().rope();
-        let clamped_row = dest_row.min(rope.len_lines().saturating_sub(1));
+        let clamped_row = dest_row.min(line_count(rope).saturating_sub(1));
         let char_idx = CharIdx(rope.line_to_char(clamped_row));
         self.set_cursor(char_idx);
         true

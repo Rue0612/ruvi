@@ -209,7 +209,7 @@ fn highlights_source() {
 }
 
 #[test]
-fn spans_are_disjoint_inner_nodes_win_then_earliest_pattern() {
+fn spans_are_disjoint_and_inner_nodes_win() {
     let rope = Rope::from_str("{\"key\": \"a\\nb\"}\n");
     let mut syntax = json_syntax();
     syntax.parse(&rope, BUDGET).unwrap();
@@ -218,7 +218,7 @@ fn spans_are_disjoint_inner_nodes_win_then_earliest_pattern() {
         assert!(pair[0].end_byte <= pair[1].start_byte, "{raw:?}");
     }
     let spans = spans(&syntax, &rope);
-    // `(pair key: _) @string.special.key` comes before `(string) @string`.
+    // The key's pattern comes after the one for any string.
     assert!(has(&spans, "\"key\"", "string.special.key"), "{spans:?}");
     // The escape sequence is nested inside the string node and keeps its own capture.
     assert!(has(&spans, "\\n", "escape"), "{spans:?}");

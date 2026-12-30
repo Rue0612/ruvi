@@ -32,12 +32,12 @@ pub(crate) fn sync_buffer_services(
     }
 
     for (&bid, maybe_path) in &current_ids {
-        // A new buffer starts with the config.toml indent; `:set` changes it
+        // A new buffer starts with the config.toml options; `:set` changes it
         // for this session only, and `.editorconfig`/guess-indent run below.
         if !services.known_buffers.contains_key(&bid)
             && let Some(buf) = editor.buffer_mut(bid)
         {
-            config.apply_indent_defaults(buf.options_mut());
+            config.apply_buffer_defaults(buf.options_mut());
         }
         let prev_path = services.known_buffers.get(&bid).cloned().flatten();
         let Some(ref path) = *maybe_path else {
@@ -234,6 +234,7 @@ pub(crate) fn persist_state_on_exit(
     }
 
     services.history.save(&services.persistent_state);
+    services.history.save_breakpoints(editor);
 }
 
 pub(crate) fn process_watcher_events(
@@ -252,6 +253,7 @@ pub(crate) fn process_watcher_events(
         return false;
     }
 
+    crate::app::side_panel::reload(&mut services.plugins);
     let mut changed = false;
     for ev in events {
         invalidate_picker_for_watch_event(services, &ev);
@@ -399,5 +401,13 @@ impl RuntimeServices {
     /// The terminal gained or lost the focus: Git may run meanwhile, or has.
     pub(crate) fn focus_changed(&mut self) {
         self.git_signs.refresh_all();
+        crate::app::side_panel::reload(&mut self.plugins);
     }
+}
+
+/// A call that asks the event loop to draw again, for work done elsewhere.
+pub(crate) fn redraw_wake(wake_tx: mpsc::SyncSender<AppEvent>) -> Arc<dyn Fn() + Send + Sync> {
+    Arc::new(move || {
+        let _ = wake_tx.try_send(AppEvent::Redraw);
+    })
 }

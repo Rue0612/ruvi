@@ -1,11 +1,11 @@
 //! Rendering, soft-wrap reflow, legend layout, and small-viewport fallback for
 //! [`super::views::PluginViews`].
 
-use ruvi_protocols::plugin::{Span, Style, View};
+use ruvi_core::layout::Rect;
+use ruvi_protocols::plugin::{Span, Style, View, ViewKind};
 use ruvi_tui::ui::responsive::{wrap_styled_spans, wrap_text};
 use ruvi_tui::ui::{
-    CellGrid, CellModifiers, Color, SELECTION_MARKER_WIDTH, UiTheme, draw_rounded_box,
-    draw_selection_marker,
+    Block, CellGrid, CellModifiers, Color, PluginRole, UiTheme, draw_block, select_block_row,
 };
 
 #[path = "views_rows.rs"]
@@ -13,12 +13,17 @@ mod rows;
 pub(super) use rows::{RowIndex, row_index};
 #[path = "views_legend.rs"]
 mod legend;
-pub(in crate::external_plugins) use legend::legend_rows;
 use legend::{draw_legend, layout_legend};
+#[path = "views_layout.rs"]
+mod layout;
+pub(super) use layout::Layout;
+#[path = "views_details.rs"]
+pub(super) mod details;
 
 use super::view_style::{selected_span_cell, span_cell, style_color};
-use super::views::field::{FIELD_ROWS, Field, is_choice, line_width, lines_above};
-use super::views::{RESERVED_BOTTOM_ROWS, Rect, TEXT_PADDING, can_stop};
+use super::views::copy;
+use super::views::field::{FIELD_ROWS, Field, lines_above};
+use super::views::{RESERVED_BOTTOM_ROWS, can_stop};
 use crate::features::file_tree::{display_width, write_sanitized_graphemes};
 
 /// Full notice shown when the terminal is too small for the normal plugin view.
@@ -27,21 +32,20 @@ pub(super) const TOO_SMALL_NOTICE: &str = "Too small: Esc/q closes";
 const TOO_SMALL_SHORT: &str = "Esc/q closes";
 /// Minimal fallback notice for tiny viewports.
 const TOO_SMALL_TINY: &str = "Esc/q";
-
-/// Available text columns inside a view border, excluding padding and (for
-/// `list` views) the leading selection marker gutter.
-pub(super) fn text_width(inner_cols: usize, is_list: bool) -> usize {
-    let gutter = if is_list { SELECTION_MARKER_WIDTH } else { 0 };
-    inner_cols.saturating_sub(2 * TEXT_PADDING + gutter).max(1)
-}
+/// Fewest columns of a block that has room for [`TOO_SMALL_TINY`].
+const TOO_SMALL_COLS: u16 = 9;
 
 /// What [`draw_view`] shows of an open view.
 #[derive(Clone, Copy)]
 pub(super) struct Shown<'a> {
     pub(super) view: &'a View,
+    /// Says which plugin it is from.
+    pub(super) asker: &'a str,
     /// The text of the view's field.
     pub(super) field: Option<&'a Field>,
     pub(super) cursor: usize,
+    /// The view's text to copy shows as selected.
+    pub(super) copied: bool,
     pub(super) scroll: usize,
 }
 
@@ -50,15 +54,6 @@ impl Shown<'_> {
     fn in_field(&self) -> bool {
         self.field.is_some_and(Field::has_keys)
     }
-}
-
-/// Number of inner rows available for content above the wrapped key legend.
-pub(super) fn content_rows(view: &View, rect: Rect) -> usize {
-    let inner_cols = usize::from(rect.width.saturating_sub(2));
-    let inner_rows = usize::from(rect.height.saturating_sub(2));
-    inner_rows
-        .saturating_sub(legend_rows(view, inner_cols, inner_rows))
-        .max(1)
 }
 
 type SpanStyle = (Style, Option<Style>);
@@ -123,47 +118,85 @@ pub(super) fn shown_scroll(
     }
 }
 
-/// Draws a full plugin view inside `rect` with soft-wrapped content, selection
-/// markers for list views, and a multi-row key legend.
+/// Draws a view in the parts of `layout`: its title and the plugin it is
+/// from, the wrapped lines with the field, and the keys.
 pub(super) fn draw_view(
     shown: Shown<'_>,
-    cache: &mut Option<RowIndex>,
-    rect: Rect,
+    index: &RowIndex,
+    layout: &Layout,
     grid: &mut CellGrid,
     theme: &UiTheme,
 ) {
-    let Shown { view, scroll, .. } = shown;
-    draw_rounded_box(
-        grid,
-        rect.top,
-        rect.left,
-        rect.width,
-        rect.height,
-        view.title.as_deref(),
-        theme.float_border_fg,
-        theme.float_bg,
-    );
-    let inner_cols = usize::from(rect.width.saturating_sub(2));
-    let inner_rows = usize::from(rect.height.saturating_sub(2));
-    let base_col = rect.left + 1;
-    let legend = layout_legend(view, shown.in_field(), inner_cols, inner_rows);
-    let rows = inner_rows.saturating_sub(legend_rows(view, inner_cols, inner_rows));
+    let view = shown.view;
+    // A panel stands beside the text, which stays readable.
+    if view.kind == ViewKind::Float {
+        grid.dim();
+    }
+    let title = layout::title(view);
+    let block = Block {
+        title: &title,
+        beside: if layout.asker.is_none() {
+            shown.asker
+        } else {
+            ""
+        },
+        airy: layout.airy,
+        ..Block::default()
+    };
+    draw_block(grid, layout.area, &block, theme);
+    if let Some(row) = layout.asker {
+        let muted = theme.plugin_fg(PluginRole::Muted);
+        let at = (row, layout.text.col);
+        put_text(grid, at, layout.cols(), shown.asker, muted, theme);
+    }
 
-    let index = row_index(cache, view, inner_cols);
-    let display_scroll = shown_scroll(shown, index, scroll, rows);
+    let scroll = shown_scroll(shown, index, shown.scroll, layout.rows());
+    draw_content(shown, index, scroll, layout, grid, theme);
+    draw_field(shown, index, scroll, layout, grid, theme);
+    details::draw(shown, layout, grid, theme);
+    let place = place(shown, index, scroll, layout.rows());
+    let legend = layout_legend(view, shown.in_field(), layout.cols(), layout.key_rows);
+    draw_legend(&legend, place.as_deref(), layout, grid, theme);
+}
 
-    draw_content(shown, index, display_scroll, rect, rows, grid, theme);
-    draw_field(shown, index, display_scroll, rect, rows, grid, theme);
-    draw_legend(&legend, rect, base_col, inner_cols, grid, theme);
+/// Which part of a list, or of a long text, is on the screen (`1–10 of 24`).
+/// `None` when all of it is.
+fn place(shown: Shown<'_>, index: &RowIndex, scroll: usize, rows: usize) -> Option<String> {
+    let total = index.total();
+    if total <= rows {
+        return None;
+    }
+    let end = scroll + rows;
+    let view = shown.view;
+    if !view.list {
+        return Some(format!("{}\u{2013}{end} of {total}", scroll + 1));
+    }
+    let (from, to) = (index.line_at(scroll), index.line_at(end - 1));
+    let choices = |lines: std::ops::Range<usize>| lines.filter(|&l| can_stop(view, l)).count();
+    let (before, seen) = (choices(0..from), choices(from..to + 1));
+    let all = before + seen + choices(to + 1..view.lines.len());
+    (seen > 0 && seen < all).then(|| format!("{}\u{2013}{} of {all}", before + 1, before + seen))
+}
+
+/// Writes `text` at `(row, col)`, in at most `cols` columns of a block.
+fn put_text(
+    grid: &mut CellGrid,
+    (row, col): (u16, u16),
+    cols: usize,
+    text: &str,
+    fg: Color,
+    theme: &UiTheme,
+) {
+    let bg = theme.block_bg();
+    write_sanitized_graphemes(grid, row, col, 0, cols, text, fg, bg, CellModifiers::NONE);
 }
 
 /// Draws the rows of the view's field that are on the screen.
 fn draw_field(
     shown: Shown<'_>,
     index: &RowIndex,
-    display_scroll: usize,
-    rect: Rect,
-    rows: usize,
+    scroll: usize,
+    layout: &Layout,
     grid: &mut CellGrid,
     theme: &UiTheme,
 ) {
@@ -174,15 +207,11 @@ fn draw_field(
     else {
         return;
     };
-    let inner_cols = usize::from(rect.width.saturating_sub(2));
     for row in 0..FIELD_ROWS {
-        let Some(painted) = (start + row).checked_sub(display_scroll) else {
-            continue;
-        };
-        if painted < rows {
-            let screen_row = rect.top + 1 + u16::try_from(painted).unwrap_or(0);
-            let at = (screen_row, rect.left + 1);
-            state.draw_row(field, row, at, inner_cols, grid, theme);
+        let painted = (start + row).checked_sub(scroll);
+        if let Some(screen_row) = painted.and_then(|below| layout.row_of(below)) {
+            let at = (screen_row, layout.text.col);
+            state.draw_row(field, row, at, layout.cols(), grid, theme);
         }
     }
 }
@@ -190,71 +219,45 @@ fn draw_field(
 fn draw_content(
     shown: Shown<'_>,
     index: &RowIndex,
-    display_scroll: usize,
-    rect: Rect,
-    rows: usize,
+    scroll: usize,
+    layout: &Layout,
     grid: &mut CellGrid,
     theme: &UiTheme,
 ) {
-    let inner_cols = usize::from(rect.width.saturating_sub(2));
-    let base_col = rect.left + 1;
     let Shown { view, cursor, .. } = shown;
-    let first = index.line_at(display_scroll);
-    let end = display_scroll + rows;
+    let end = scroll + layout.rows();
 
-    for (line_idx, line) in view.lines.iter().enumerate().skip(first) {
+    for (line_idx, line) in view.lines.iter().enumerate().skip(index.line_at(scroll)) {
         let line_start = index.span(line_idx).0;
         if line_start >= end {
             break;
         }
-        let wrapped = wrap_line(line, line_width(view, line_idx, inner_cols));
-        let is_list = is_choice(view, line_idx);
         let is_selected = line_idx == cursor && !shown.in_field() && can_stop(view, line_idx);
-        let row_bg = if is_selected {
-            theme.cursorline_bg
-        } else {
-            theme.float_bg
+        let look = match (copy::is_text(view, line_idx), shown.copied) {
+            (true, true) => Look::Copied,
+            (true, false) => Look::Copyable,
+            _ if is_selected => Look::Selected,
+            _ => Look::Plain,
         };
-
-        for (sub_idx, segments) in wrapped.into_iter().enumerate() {
-            let abs_row = line_start + sub_idx;
-            if abs_row < display_scroll {
+        for (sub_idx, segments) in wrap_line(line, layout.cols()).into_iter().enumerate() {
+            let painted = (line_start + sub_idx).checked_sub(scroll);
+            let Some(row) = painted.and_then(|below| layout.row_of(below)) else {
                 continue;
-            }
-            if abs_row >= end {
-                break;
-            }
-            let painted = abs_row - display_scroll;
-            let screen_row = rect.top + 1 + u16::try_from(painted).unwrap_or(0);
-            fill_row(grid, screen_row, base_col, inner_cols, row_bg, theme);
-            let mut off = TEXT_PADDING;
-            if is_list {
-                let marker_col = base_col.saturating_add(u16::try_from(off).unwrap_or(0));
-                let marker_budget = inner_cols.saturating_sub(off);
-                off += draw_selection_marker(
-                    grid,
-                    screen_row,
-                    marker_col,
-                    marker_budget,
-                    is_selected && sub_idx == 0,
-                    row_bg,
-                    theme,
-                );
-            }
-            let write_limit = inner_cols.saturating_sub(TEXT_PADDING).max(off);
-            for (text, (style, bg)) in segments {
-                let span = Span { text, style, bg };
-                off = put_span(
-                    grid,
-                    screen_row,
-                    base_col,
-                    off,
-                    write_limit,
-                    &span,
-                    row_bg,
-                    is_selected,
-                    theme,
-                );
+            };
+            let bg = if is_selected {
+                select_block_row(grid, row, layout.area, theme)
+            } else {
+                theme.block_bg()
+            };
+            let mut off = 0;
+            for (text, (style, span_bg)) in segments {
+                let span = Span {
+                    text,
+                    style,
+                    bg: span_bg,
+                };
+                let at = (row, layout.text.col);
+                off = put_span(grid, at, off, layout.cols(), &span, bg, look, theme);
             }
         }
     }
@@ -262,93 +265,64 @@ fn draw_content(
 
 /// Draws a compact fallback notice when the viewport is smaller than the
 /// minimum view size so keyboard focus is never invisible.
-pub(super) fn draw_too_small(title: Option<&str>, grid: &mut CellGrid, theme: &UiTheme) {
+pub(super) fn draw_too_small(view: &View, grid: &mut CellGrid, theme: &UiTheme) {
     let (cols, rows) = (grid.width(), grid.height());
     if cols == 0 || rows == 0 {
         return;
     }
-    let cols_usize = usize::from(cols);
-    if rows < 3 || cols < 4 {
-        let notice = if cols_usize >= display_width(TOO_SMALL_NOTICE) {
-            TOO_SMALL_NOTICE
-        } else if cols_usize >= display_width(TOO_SMALL_SHORT) {
-            TOO_SMALL_SHORT
-        } else {
-            TOO_SMALL_TINY
-        };
-        fill_row(grid, 0, 0, cols_usize, theme.float_bg, theme);
-        write_sanitized_graphemes(
-            grid,
-            0,
-            0,
-            0,
-            cols_usize,
-            notice,
-            theme.more_msg_fg,
-            theme.float_bg,
-            CellModifiers::BOLD,
-        );
+    let title = layout::title(view);
+    let block = Block {
+        title: &title,
+        ..Block::default()
+    };
+    let (_, needed) = block.size(0, 1);
+    if rows < needed || cols < TOO_SMALL_COLS {
+        let room = usize::from(cols);
+        let notice = [TOO_SMALL_NOTICE, TOO_SMALL_SHORT]
+            .into_iter()
+            .find(|notice| display_width(notice) <= room)
+            .unwrap_or(TOO_SMALL_TINY);
+        fill_row(grid, 0, 0, room, theme.block_bg(), theme);
+        put_text(grid, (0, 0), room, notice, theme.more_msg_fg, theme);
         return;
     }
 
-    let usable = if rows > RESERVED_BOTTOM_ROWS && rows - RESERVED_BOTTOM_ROWS >= 3 {
+    let usable = if rows >= RESERVED_BOTTOM_ROWS + needed {
         rows - RESERVED_BOTTOM_ROWS
     } else {
         rows
     };
-    let max_inner_rows = usize::from(usable - 2);
-    let inner_cols = cols_usize.saturating_sub(2);
-    let pad = usize::from(inner_cols >= 4);
-    let text_w = inner_cols.saturating_sub(2 * pad).max(1);
-
+    let all = Rect {
+        row: 0,
+        col: 0,
+        width: cols,
+        height: usable,
+    };
+    let room = block.content(all);
     let wrapped = [TOO_SMALL_NOTICE, TOO_SMALL_SHORT, TOO_SMALL_TINY]
+        .map(|notice| wrap_text(notice, usize::from(room.width)))
         .into_iter()
-        .map(|msg| wrap_text(msg, text_w))
-        .find(|lines| lines.len() <= max_inner_rows)
-        .unwrap_or_else(|| wrap_text(TOO_SMALL_TINY, text_w));
-
-    let shown_rows = wrapped.len().min(max_inner_rows).max(1);
-    let max_line_w = wrapped
-        .iter()
-        .take(shown_rows)
-        .map(|l| display_width(l))
-        .max()
-        .unwrap_or(1);
-    let title_w = title.map_or(0, |t| display_width(t) + 2);
-    let box_w = u16::try_from(max_line_w.max(title_w) + 2 + 2 * pad)
-        .unwrap_or(cols)
-        .min(cols)
-        .max(4);
-    let box_h = u16::try_from(shown_rows + 2).unwrap_or(usable).min(usable);
-    let left = (cols - box_w) / 2;
-    let top = (usable - box_h) / 2;
-
-    draw_rounded_box(
-        grid,
-        top,
-        left,
-        box_w,
-        box_h,
-        title,
-        theme.float_border_fg,
-        theme.float_bg,
-    );
-    let box_inner = usize::from(box_w.saturating_sub(2));
-    let base_col = left + 1;
-    let limit = box_inner.saturating_sub(pad).max(pad);
-    for (idx, line) in wrapped.iter().take(shown_rows).enumerate() {
-        let row = top + 1 + u16::try_from(idx).unwrap_or(0);
-        fill_row(grid, row, base_col, box_inner, theme.float_bg, theme);
-        write_sanitized_graphemes(
+        .find(|lines| lines.len() <= usize::from(room.height))
+        .unwrap_or_default();
+    let widest = wrapped.iter().map(|line| display_width(line)).max();
+    let (width, height) = block.size(widest.unwrap_or(0), wrapped.len());
+    let (width, height) = (width.min(cols), height.min(usable));
+    let area = Rect {
+        row: (usable - height) / 2,
+        col: (cols - width) / 2,
+        width,
+        height,
+    };
+    let text = draw_block(grid, area, &block, theme);
+    for (row, line) in (text.row..).zip(&wrapped) {
+        let at = (row, text.col);
+        put_text(
             grid,
-            row,
-            base_col,
-            pad,
-            limit,
+            at,
+            usize::from(text.width),
             line,
             theme.more_msg_fg,
-            theme.float_bg,
-            CellModifiers::BOLD,
+            theme,
         );
     }
 }
@@ -374,27 +348,39 @@ pub(super) fn fill_row(
     }
 }
 
+/// How the text of a line is drawn.
+#[derive(Clone, Copy)]
+enum Look {
+    /// In the plugin's styles.
+    Plain,
+    /// The same, on the cursor's line.
+    Selected,
+    /// The text to copy: always in Ruvi's own style, so that the plugin can't
+    /// hide what the user copies.
+    Copyable,
+    /// The text to copy, just copied.
+    Copied,
+}
+
 #[expect(
     clippy::too_many_arguments,
     reason = "thin wrapper forwarding grid coordinates, span, selection state, and theme"
 )]
 fn put_span(
     grid: &mut CellGrid,
-    row: u16,
-    base_col: u16,
+    (row, col): (u16, u16),
     off: usize,
     max_cols: usize,
     span: &Span,
     bg: Color,
-    selected: bool,
+    look: Look,
     theme: &UiTheme,
 ) -> usize {
-    let (fg, bg, modifiers) = if selected {
-        selected_span_cell(span, bg, theme)
-    } else {
-        span_cell(span, bg, theme, style_color)
+    let (fg, bg, modifiers) = match look {
+        Look::Plain => span_cell(span, bg, theme, style_color),
+        Look::Selected => selected_span_cell(span, bg, theme),
+        Look::Copyable => (style_color(Style::Accent, theme), bg, CellModifiers::NONE),
+        Look::Copied => (theme.float_fg, theme.visual_bg, CellModifiers::MARKED),
     };
-    write_sanitized_graphemes(
-        grid, row, base_col, off, max_cols, &span.text, fg, bg, modifiers,
-    )
+    write_sanitized_graphemes(grid, row, col, off, max_cols, &span.text, fg, bg, modifiers)
 }

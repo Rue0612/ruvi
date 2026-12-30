@@ -15,7 +15,9 @@ use super::manager::{
 };
 use super::refactor::{self, RefactorRequest};
 use super::sync::Notifier;
-use super::sync_pending::{PendingDoc, Question, spawn_completion, spawn_inlay_hints, spawn_nav};
+use super::sync_pending::{
+    PendingDoc, Question, spawn_completion, spawn_find, spawn_inlay_hints, spawn_nav,
+};
 use super::sync_status::LspStatus;
 use super::sync_types::{
     DiagnosticsUpdate, DocUpdate, SyncCommand, SyncNotice, absolute, content_changes,
@@ -97,7 +99,9 @@ impl Documents {
             // Handled by `run`, which needs the notice channel.
             SyncCommand::Nav(_)
             | SyncCommand::Completion(_)
+            | SyncCommand::Resolve(_)
             | SyncCommand::InlayHints(_)
+            | SyncCommand::Find(_)
             | SyncCommand::Refactor(_)
             | SyncCommand::Reload(_)
             | SyncCommand::Restart(_) => {}
@@ -208,6 +212,9 @@ impl Documents {
                 Question::InlayHints(request, notices) => {
                     spawn_inlay_hints(clients.to_vec(), request, &notices);
                 }
+                Question::Find(request, notices) => {
+                    spawn_find(clients.to_vec(), request, &notices);
+                }
                 Question::Completion(request, notices) => {
                     spawn_completion(clients.to_vec(), request, &notices);
                 }
@@ -254,7 +261,7 @@ impl Documents {
         });
     }
 
-    fn attached_clients(&self, path: &Path) -> Vec<Arc<LspClient>> {
+    pub(super) fn attached_clients(&self, path: &Path) -> Vec<Arc<LspClient>> {
         absolute(path)
             .and_then(|abs| self.open.get(&abs))
             .map(|keys| {
@@ -435,8 +442,8 @@ impl Documents {
                 continue;
             };
             let result = match (client.change_kind(), update) {
-                (TextDocumentSyncKind::NONE, _) => Ok(()),
-                (TextDocumentSyncKind::INCREMENTAL, DocUpdate::Incremental(changes)) => {
+                (TextDocumentSyncKind::None, _) => Ok(()),
+                (TextDocumentSyncKind::Incremental, DocUpdate::Incremental(changes)) => {
                     let events = content_changes(changes, client.position_encoding());
                     client.did_change(uri.clone(), version, events)
                 }

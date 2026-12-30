@@ -60,6 +60,25 @@ impl std::fmt::Display for WaitError {
 
 impl std::error::Error for WaitError {}
 
+/// Tells Ruvi that the service is at work, until it is dropped. Keep one while
+/// there is work: a newer one replaces the one before it.
+#[derive(Debug)]
+pub struct AtWork {
+    _open: UnixStream,
+}
+
+impl AtWork {
+    /// Says so over the service's `socket`.
+    ///
+    /// # Errors
+    /// When Ruvi can't be reached.
+    pub fn start(socket: &Path) -> io::Result<Self> {
+        let open = UnixStream::connect(socket)?;
+        send_line(&open, &ServiceRequest::Work {}, &[])?;
+        Ok(Self { _open: open })
+    }
+}
+
 /// The standard input, output and error of the program, each a pipe or a
 /// plain file. A missing one is `/dev/null`.
 #[derive(Debug, Default)]

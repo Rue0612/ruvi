@@ -13,13 +13,13 @@ The options below run and exit, without opening the editor. More in `:help packa
 
 ## Grammar packages
 
-- `--install-grammar <LANG>...` — Build and install grammars (`rust,lua`)
+- `--install-grammar <LANG>...` — Install grammars (`rust,lua`)
 - `--remove-grammar <LANG>...` — Remove grammars
 - `--update-grammar <LANG|all>...` — Update to the catalog's version
 - `--rollback-grammar <LANG>...` — Back to the previous version
 - `--list-grammars` — List grammars
 
-They are installed in `~/.local/share/ruvi/grammars` and need a C compiler. Add or replace catalog entries in `~/.config/ruvi/grammars.toml`.
+They are compiled on your machine, which needs `git` and a C compiler, and installed in `~/.local/share/ruvi/grammars`. Add or replace catalog entries in `~/.config/ruvi/grammars.toml`.
 
 ## Language servers
 
@@ -28,6 +28,12 @@ They are installed in `~/.local/share/ruvi/grammars` and need a C compiler. Add 
 - `--update-server <SERVER|all>...` — Update to the catalog's version
 - `--rollback-server <SERVER>...` — Back to the previous version
 - `--list-servers` — List servers and where each was found
+
+## Debuggers
+
+- `--install-debugger <DEBUGGER>...` — Install (`codelldb`), or update to the version this Ruvi uses
+- `--remove-debugger <DEBUGGER>...` — Delete it
+- `--list-debuggers` — List debuggers and what is installed
 
 ## External plugins
 

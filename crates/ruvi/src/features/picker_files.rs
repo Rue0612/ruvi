@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use super::Picker;
 use super::source::{DisplayState, PickerSource, Role, Row, Span, count_of};
+use crate::features::file_preview::Subject;
 use crate::file_index::{FileIndex, Ranker};
 use crate::plugin::HostRequest;
 use ruvi_tui::ui::KeyHint;
@@ -156,6 +157,15 @@ impl PickerSource for FilesSource {
 
     fn accept(&self, index: usize) -> Option<HostRequest> {
         self.path(index).map(HostRequest::OpenFile)
+    }
+
+    fn previews(&self) -> bool {
+        true
+    }
+
+    fn preview(&self, index: usize) -> Option<Subject> {
+        let path = self.path(index)?;
+        Some(Subject::File { path, row: None })
     }
 
     fn reveal(&self, index: usize) -> Option<HostRequest> {

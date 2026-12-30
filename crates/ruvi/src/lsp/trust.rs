@@ -7,7 +7,7 @@ use std::sync::{Arc, RwLock};
 use ruvi_core::overlays::{DialogChoice, DialogKind, DialogSnapshot};
 use ruvi_protocols::lsp::WorkspaceTrust;
 
-use crate::config::TrustedRoots;
+use crate::config::{TrustedRoots, XdgPaths};
 
 /// Index of "Trust" in the trust dialog.
 pub(super) const TRUST_CHOICE: usize = 0;
@@ -107,11 +107,21 @@ impl TrustPrompts {
 /// Decides where language servers may run: they execute code of the project
 /// (build scripts, macros) outside any sandbox (decision 0035).
 #[derive(Debug)]
-pub(super) struct ServerGate {
+pub(crate) struct ServerGate {
     /// The folders the user trusted, shared with the dialog's answers.
     pub(super) roots: Arc<RwLock<TrustedRoots>>,
     /// Where plugins keep their files, agents' worktrees included.
     pub(super) plugin_data: PathBuf,
+}
+
+impl ServerGate {
+    /// The folders trusted so far, as saved to disk.
+    pub(crate) fn read(paths: &XdgPaths) -> Self {
+        Self {
+            roots: Arc::new(RwLock::new(TrustedRoots::load_or_default(paths))),
+            plugin_data: paths.plugin_data_root(),
+        }
+    }
 }
 
 impl WorkspaceTrust for ServerGate {
@@ -130,7 +140,7 @@ impl WorkspaceTrust for ServerGate {
 }
 
 /// `path` without symlinks or `..`, also when its last parts do not exist yet.
-fn real_path(path: &Path) -> PathBuf {
+pub(crate) fn real_path(path: &Path) -> PathBuf {
     for existing in path.ancestors() {
         if let Ok(real) = std::fs::canonicalize(existing)
             && let Ok(rest) = path.strip_prefix(existing)
@@ -138,7 +148,7 @@ fn real_path(path: &Path) -> PathBuf {
             return real.join(rest);
         }
     }
-    path.to_path_buf()
+    std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
 #[cfg(test)]

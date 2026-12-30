@@ -144,7 +144,7 @@ fn backslash_toggle_close_and_popup_isolation_from_modal_engine() {
     );
     assert_eq!(
         tree.handle_popup_key(KeyPress::char(':'), modal.registry()),
-        FileTreeOutcome::None
+        FileTreeOutcome::CommandLine
     );
     assert_eq!(modal.mode(), Mode::Normal);
     assert_eq!(modal.count(), None);
@@ -550,10 +550,10 @@ fn rendering_and_control_bidi_sanitization_in_cell_grid() {
 
     let theme = UiTheme::default();
 
-    // Direct FileTree::render_into_grid: cursor hidden when browsing
+    // Direct FileTree::render_into_grid: the cursor is on the selected row
     let mut direct_grid = CellGrid::new(80, 24);
     tree.render_into_grid(&mut direct_grid, &theme);
-    assert_eq!(direct_grid.cursor_pos(), None);
+    assert!(direct_grid.cursor_pos().is_some());
     assert_eq!(direct_grid.cursor_shape(), CursorShape::Block);
 
     for r in 0..direct_grid.height() {

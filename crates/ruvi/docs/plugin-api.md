@@ -18,8 +18,9 @@ A plugin can do nothing by default. It gets a capability only if its manifest re
 - `project-write` — Create and change the project's files
 - `exec` — Start other programs
 - `listen-local` — Listen on a Unix socket in its data directory
+- `terminal-look` — Read the settings of your terminal and your fonts, to make a picture that looks like it (`:help plugin-sandbox`)
 
-Ruvi checks the first eight on every call. The sandbox enforces the last four, on Linux only. None is for changing the project's `.git`. No capability gives the internet: see `:help plugin-sites`.
+Ruvi checks the first eight on every call. The sandbox enforces the last five, on Linux only. None is for changing the project's `.git`. No capability gives the internet: see `:help plugin-sites`.
 
 ## `ruvi-plugin.toml`
 
@@ -76,14 +77,14 @@ Platforms: `x86_64-linux`, `aarch64-linux`, `x86_64-macos`, `aarch64-macos`, `x8
 
 ### Sidecars (`plugin-sidecars`)
 
-Helper programs that users list in the plugin's config. The manifest names the key that holds them:
+Helper programs that users list in the plugin's config. The manifest names the key that holds them, or a list of keys (`config = ["agents", "tools"]`):
 
 ```toml
 [sidecars]
 config = "agents"
 ```
 
-Every table in `[plugin.<name>.config.agents]` with a `url` is then a sidecar, and needs a `version`. A `rev` is refused, and project overrides never add one. Its repository has a `ruvi-sidecar.toml`, where other tables are the plugin's own:
+Every table in `[plugin.<name>.config.agents]` with a `url` is then a sidecar, and needs a `version`. Its name can be under only one of the keys. A `rev` is refused, and project overrides never add one. Its repository has a `ruvi-sidecar.toml`, where other tables are the plugin's own:
 
 ```toml
 [sidecar]
@@ -107,6 +108,21 @@ platforms = { x86_64-linux = "linux-x64" }  # the maker's names
 ```
 
 `manifest.json` gives the SHA-256 of each platform's file, and `manifest.json.sig` is its signature. Ruvi checks both, with `gpgv` from GnuPG, and installs nothing when one is wrong. It never goes back to an older version. The program is in `~/.local/share/ruvi/plugin-programs/<plugin>/<name>/`: `bin/<executable>` and `installed.toml` (`url`, `version`, `sha256`). With `download = false` in the sidecar's table, the user installs it instead.
+
+For a maker that doesn't sign, the sidecar pins one version and the SHA-256 of each platform's archive, a `.tar.gz`:
+
+```toml
+[program]
+executable = "tool"   # the name it gets in bin/
+version = "1.2.3"
+
+[program.downloads.x86_64-linux]
+url = "https://downloads.example.com/tool/1.2.3/linux-x64.tar.gz"
+sha256 = "..."        # of the archive
+member = "tool"       # the executable in the archive
+```
+
+Ruvi installs that version and no other, older or newer than the installed one, so a new version waits for a new release of the plugin's sidecar.
 
 ### A service (`plugin-service`)
 
@@ -138,7 +154,7 @@ allow = ["project-read", "exec"]
 ```
 
 - Its list and the plugin's `allow` are apart: neither gets what is in the other. `env` and `sites` count for both, so the service gets the variables you list there too, such as an API key. The `sites` of a sidecar are for the service alone.
-- The words are `project-read`, `project-write`, `exec` and `listen-local`. It gets those that `request` names too. When one is missing it doesn't start, and Ruvi shows the line to write.
+- The words are `project-read`, `project-write`, `exec`, `listen-local` and `terminal-look`. It gets those that `request` names too. When one is missing it doesn't start, and Ruvi shows the line to write. Only `terminal-look` can be missing: the service then starts without it.
 - An entry of `[[plugin.<name>.projects]]` can have its own `service = { allow = [...] }`. It replaces the list there, and can't add a service that the plugin's table doesn't have. An entry with an `allow` and no `service` turns the service off there.
 
 #### Its sandbox (`service-sandbox`)
@@ -152,7 +168,7 @@ There is one service for each plugin and project, and each runs in its own sandb
 | `shared/` in the plugin's data directory, for all its services | read and write | |
 | The rest of the plugin's data, with the folders of other projects | nothing | |
 | `config.toml` | only the plugin's table, as it counts in this project | |
-| The project, its Git data, other programs | nothing | `project-read`, `project-write` and `exec` as for a plugin (`:help plugin-sandbox`). `.git` is always read-only. In a linked worktree, `project-read` also reads the main repository's `.git` |
+| The project, its Git data, other programs, the look of your terminal | nothing | `project-read`, `project-write`, `exec` and `terminal-look` as for a plugin (`:help plugin-sandbox`). `.git` is always read-only. In a linked worktree, `project-read` also reads the main repository's `.git` |
 | Your home and everything else | nothing | |
 
 - It needs bubblewrap 0.12 or newer and Landlock. Without one of them it doesn't start, and no key changes that, not even `allow_unsandboxed`. Ruvi uses only a `bwrap` that nobody but root can replace, so one in your home folder doesn't count. A Ruvi that was open before you installed it must be opened again.
@@ -202,7 +218,14 @@ The service gets those connections from Ruvi, over the Unix socket in `RUVI_SERV
   - When Ruvi closes first, the service has to end.
   - A connection that the service has no room for is closed. So read them all the time.
 - `{ "method": "sandbox/run", "params": { … } }`: runs a program in a smaller sandbox, with no more than the service has. The connection is the sandbox: when it closes, everything in it ends.
+- `{ "method": "service/work", "params": {} }`: the service is at work, for as long as this connection is open. Keep one while there is work. The tray icon shows it (`:help tray-icon`). A service that never says shows as running.
 - `{ "method": "sign-in/listen", "params": { "port", "path" } }`: opens a port of this computer for the answer of a sign-in (`:help service-sign-in`). The connection is the port: when it closes, so does the port.
+
+#### The tray icon (`tray-icon`)
+
+While a service runs, Ruvi shows its icon in the system's tray. The menu has one row for each project with a service, which says `working`, `idle` or `running`, and `Quit`. With something still running, `Quit…` asks once more: it ends every service, and what they were doing stops.
+
+It needs a bar that shows `StatusNotifierItem` icons, such as those of KDE Plasma or Noctalia. GNOME needs the AppIndicator extension. `tray_icon = false` turns it off. Linux only.
 
 #### Signing in with the browser (`service-sign-in`)
 
@@ -264,12 +287,13 @@ On Linux, plugins run under [Landlock](https://docs.kernel.org/userspace-api/lan
 | The project's `.git` | nothing | `project-read`; no grant lets it write there, not even `project-write` (bubblewrap) |
 | Unix sockets in its data directory | can't create | `listen-local`; programs outside the sandbox can connect |
 | Other Unix sockets (D-Bus, ssh agent, Wayland, X11) | blocked (bubblewrap) | |
+| The look of your terminal: `~/.config/alacritty`, `~/.config/fontconfig`, `~/.local/share/fonts` and `~/.fonts` | nothing | `terminal-look`, to read |
 | Your home and everything else | nothing | |
 | Other programs | only its own and its `#!` interpreter | `exec`: system programs, `$PATH`, `~/.rustup`, and `bin`, `registry` and `git` in `~/.cargo`, never its `config.toml` or `credentials.toml` |
 | TCP | blocked | only to `sites` (`:help plugin-sites`) |
 | UDP and DNS | blocked (bubblewrap) | |
 | Signals to other processes | blocked | |
-| `io_uring`, kernel keyrings, `perf_event_open`, `userfaultfd`, `bpf`, mounts, user namespaces, kernel TLS, and sockets other than Unix, IP and netlink | blocked | |
+| `io_uring`, kernel keyrings, `perf_event_open`, `userfaultfd`, `bpf`, mounts, user namespaces, kernel TLS, another line discipline for a terminal (`TIOCSETD`), and sockets other than Unix, IP and netlink | blocked | |
 
 It can never gain privileges, read other processes' environment or write core dumps. With bubblewrap it can't see them at all, and it dies with Ruvi. Programs that need a blocked kernel feature don't work in a plugin: `perf`, 32-bit programs, and those with their own sandbox (another `bwrap`, Chromium).
 
@@ -284,7 +308,8 @@ It can never gain privileges, read other processes' environment or write core du
 - In a project that holds your `config.toml`, such as your dotfiles, `project-write` only reads: a plugin that changed the file would give itself permissions. The same goes for a project that holds, or is in, the folders of Ruvi's logs and of the plugins, services, language servers and grammars it installed, and for one that holds the plugins' data directories or the `ruvi` you are running, such as Ruvi's own repository with `target/release/ruvi`.
 - A plugin gets the project's folder as it was when Ruvi opened it. If the folder is replaced by a link, the plugin doesn't start again until you restart Ruvi. You can open a project through a link of your own, but not through one in a plugin's data directory: there the plugin gets no access to the project.
 - Ruvi opens and writes files for a plugin only in the folders it got: the project, its data directory and the tabs it opened, not those of other plugins. If one is replaced by a link, a call that names a file behind the link gets `PERMISSION_DENIED`, also when the plugin opened the folder before.
-- With `exec`, a folder of your `$PATH` is left out when a link in the project or in a plugin's data directory leads to it, or when it is or holds your home folder.
+- With `terminal-look`, a folder that is a link of yours works, such as one to your dotfiles. A file in it that is a link to somewhere else can't be read. Don't keep a password in your terminal's settings if you allow it.
+- With `exec` or `terminal-look`, a folder of your `$PATH` or of your terminal's look is left out when a link in the project or in a plugin's data directory leads to it, or when it is or holds your home folder.
 - If `.git` itself is a link, `project-write` only reads. So it does in a project that is in Git's own data, such as a bare repository, or that holds this data, or a part of the way to it, outside `.git` (`gitdir: ./.bare`, or a link), or whose `.git` file Ruvi can't read clearly. A linked worktree may hold its repository in its first level.
 - `cargo` in a plugin doesn't get your `~/.cargo/config.toml`: with bubblewrap it uses its defaults, without it it stops with "Permission denied" if the file exists. Use the project's `.cargo/config.toml`.
 
@@ -328,6 +353,7 @@ One connection is one sandbox. The first line is the request, and the answers ar
 - `sockets` — Folders where it may create Unix sockets
 - `mounts` — `{ "source", "dest", "write" }` shows something at another path. Without `source`, `dest` is an empty folder, which hides everything there, other mounts too; `/dev/null` covers a file. List `dest` in `read`, `write` or `execute` too, or it can be seen but not used
 - `loopback` — `true` lets it use TCP with itself. It never reaches anything else
+- `terminals` — `true` lets it open terminals (`/dev/ptmx`), to run a program that needs one and read its screen. They are the sandbox's own: it never sees yours, and they end with it
 - `limits` — `cpuSeconds`, `fileBytes`, `openFiles`, `addressSpaceBytes`
 - `stdin`, `stdout`, `stderr` — `true` for each one sent beside the line, in this order, as `SCM_RIGHTS`: only pipes and plain files. The others are `/dev/null`
 
@@ -407,11 +433,11 @@ rules = { file = "~/rules.md" }
 - `ui/closed` — `{ "view" }`. The user closed the view
 - `ui/resized` — `{ "view", "cols", "rows" }`. The room of an open view changed, because the terminal or the view did. Sent once for each new size, and not while the screen is too small to draw the view
 - `home/show` — `{ "commands": [{ "name", "desc" }], "cols"?, "rows"? }`. The plugin may open the home; lists every command the user can type and the available editor area (`cols`, `rows`), and is sent again if the terminal resizes while the home is open
-- `ui/flow/action` — `{ "flow", "node", "action", "text"? }`. An action was chosen; `text` only with `input: true`
+- `ui/flow/action` — `{ "flow", "node"?, "action", "text"? }`. An action was chosen; `text` only with `input: true`, and no `node` for an action of the whole map
 - `ui/flow/closed` — `{ "flow" }`. The user closed the flow
 - `ui/input/submit` — `{ "input", "text", "marked"?: [id], "images"?: [path] }`. The user sent the text box. `images` are PNG, JPEG, GIF or WebP files, checked by content; a pasted one is `[image N]` in the text, in the order of the list. `marked` lists the chat blocks marked to reply to, in chat order
 - `chat/open` — `{ "tab", "block" }`. The user opened a chat block (`<CR>`, or a click on a `review`). Show what it stands for
-- `chat/map` — `{ "tab" }`. The user wants your map (`m`, or `-` when the chat has a place): show it, on the chat's card when it has one
+- `chat/map` — `{ "tab", "block"? }`. The user wants your map (`m`, or `-` when the chat has a place): show it, on the chat's card when it has one, or on that of the task `block`, the selected message
 - `ui/pending/open` — `{ "id", "map"?: true }`. The user chose an item of `ui/pending`: open it where they answer, or show its card with `map`
 - `ui/input/key` — `{ "input", "action" }`. The user pressed one of the box's `keys`
 - `home/action` — `{ "tab", "action" }`. The user chose a menu line of a home tab
@@ -444,11 +470,11 @@ All but the first two are notifications. A plugin that isn't running misses them
 | `editor/stream/close` | `editor-write` * | `{ "stream", "cancel"?: false }` → `null` |
 | `editor/open` | `ui` + `project-read` | `{ "path", "line"?, "col"?, "target"?: "current"\|"tab"\|"split", "focus"?: true }` → `{ "buffer" }`. `current` goes to the file's tab, or opens one; `tab` never takes over an empty tab; `split` does the same as `tab` in the terminal, which never splits the screen. Only in the project, the data directory or a tab the plugin opened |
 | `tab/open` | `ui` | `{ "root", "title"?, "focus"?: true, "transcript"?: false, "chat"?: false, "home"?: false, "atStart"?: false }` → `{ "tab", "buffer"? }`. `root` is in the project or the data directory, or, with `project-read`, one of the project's worktrees; anything else fails with `-32010`, also when it doesn't exist. A `..` counts only inside those folders: name a worktree by its full path. The tab closes when the plugin stops |
-| `chat/append` | `ui` | `{ "tab", "blocks": [{ "id", "kind", "text" }] }` → `null`. All blocks or none |
+| `chat/append` | `ui` | `{ "tab", "blocks": [{ "id", "kind", "text", "task"? }] }` → `null`. All blocks or none |
 | `chat/write` | `ui` | `{ "tab", "block", "text" }` → `null`. Adds text to the end of a block |
-| `chat/update` | `ui` | `{ "tab", "block", "text" }` → `null`. Replaces a block's text |
+| `chat/update` | `ui` | `{ "tab", "block", "text", "task"? }` → `null`. Replaces a block's text, and the `task` of a block that has one |
 | `chat/pending` | `ui` | `{ "tab", "blocks": [id] }` → `null`. The blocks that wait for the user, replacing the last set; an empty list clears it. They are counted in the statusline and listed by `<leader>hp` |
-| `chat/place` | `ui` | `{ "tab", "trail": [text], "name"?, "map"? }` → `null`. Where the chat is on your map: Ruvi shows the steps over the chat (up to 8, the outermost first), and `-` asks for its card with `chat/map` (`m` sends it from any chat). `name` is what the pending list calls the chat. An empty `trail` takes the line away. `map` has the fields of `ui/flow/open`, with the chat's node `active`: Ruvi draws it as the chat's minimap (`:help map-minimap`) and opens no flow. Send it again when it changes; without it, the minimap goes |
+| `chat/place` | `ui` | `{ "tab", "trail": [text], "name"?, "map"? }` → `null`. Where the chat is on your map: Ruvi shows the steps over the chat (up to 8, the outermost first), and `-` asks for its card with `chat/map` (`m` sends it from any chat, with `block` when the selected message is a task). `name` is what the pending list calls the chat. An empty `trail` takes the line away. `map` has the fields of `ui/flow/open`, with the chat's node `active`: Ruvi draws it as the chat's minimap (`:help map-minimap`) and opens no flow. Send it again when it changes; without it, the minimap goes |
 | `ui/pending` | `ui` | `{ "items": [{ "id", "kind", "text", "place"? }] }` → `null`. What waits for the user outside your open chats, replacing the last set (up to 200). `kind` is one word of up to 12 characters, and the others one line of up to 256. List nothing that `chat/pending` already has |
 | `tab/focus` | `ui` | `{ "tab", "block"? }` → `null`. `block` also selects that block of the tab's chat. Goes to a tab the plugin opened |
 | `browser/open` | `open-links` | `{ "url" }` → `{ "opened" }`. Asks the user to open a web page in their browser, showing the site and the address. `opened` is `false` when they say no, and `true` once the browser's command started. Only `https://`, up to 1,000 characters, and the site is a plain host name: no user, port or IP in brackets |
@@ -459,13 +485,13 @@ All but the first two are notifications. A plugin that isn't running misses them
 | `ui/input/restore` | `ui` | `{ "input", "text" }` → `null`. Gives back a text that could not be used, unless the user already wrote another |
 | `ui/input/status` | `ui` | `{ "input", "status": [{ "text", "style" }] }` → `null`. One line of styled text for the statusline, after the tab's name, such as a mode. Replaces the last one; empty shows nothing |
 | `ui/input/close` | `ui` | `{ "input" }` → `null` |
-| `ui/confirm` | `ui` | `{ "title", "message", "choices": [{ "id", "label", "shortcut"? }], "cancelId"?, "defaultId"?, "approveId"?, "chat"?: { "tab", "block" } }` → `{ "choice" }` |
+| `ui/confirm` | `ui` | `{ "title", "message", "choices": [{ "id", "label", "shortcut"? }], "kind"?, "cancelId"?, "defaultId"?, "approveId"?, "chat"?: { "tab", "block" } }` → `{ "choice" }` |
 | `ui/flow/open` | `ui` | a flow → `{ "flow" }` |
-| `ui/flow/update` | `ui` | `{ "flow", "title"?, "nodes"?, "edges"?, "upsertNodes"?, "upsertEdges"?, "removeNodes"?, "removeEdges"?: [{ "from", "to" }], "active"?, "mode"?, "filters"?, "activeFilter"?, "groups"?, "summary"? }` → `null` |
+| `ui/flow/update` | `ui` | `{ "flow", "title"?, "nodes"?, "edges"?, "upsertNodes"?, "upsertEdges"?, "removeNodes"?, "removeEdges"?: [{ "from", "to" }], "active"?, "mode"?, "filters"?, "activeFilter"?, "groups"?, "columns"?, "summary"? }` → `null` |
 | `ui/flow/focus` | `ui` | `{ "flow", "node"?, "mode"? }` → `null` |
 | `ui/flow/close` | `ui` | `{ "flow" }` → `null` |
-| `review/propose` | `review` + `project-read` | `{ "title"?, "description"?, "layout"?: "side_by_side"\|"inline", "changes": [{ "path"? \| "buffer"?, "version"?, "edits": [...] } \| { "path", "delete": true }] }` → `{ "review" }` |
-| `review/update` | `review` + `project-read` | `{ "review", "description"?, "changes": [...] }` → `null`. Proposes an open review again, against the user's files as they are now. Edits of the proposal stay, and so does the answer to each change that still does the same; the others wait again. A file left out stays, with nothing proposed |
+| `review/propose` | `review` + `project-read` | `{ "title"?, "description"?, "layout"?: "side_by_side"\|"inline", "list"?, "changes": [{ "path"? \| "buffer"?, "version"?, "edits": [...] } \| { "path", "delete": true }] }` → `{ "review" }` |
+| `review/update` | `review` + `project-read` | `{ "review", "description"?, "changes": [...] }` → `null`. Proposes an open review again, against the user's files as they are now. Edits of the proposal stay, and so does the answer to each change that still does the same in the same place; the others wait again. A file left out stays, with nothing proposed |
 | `review/focus` | `review` | `{ "review", "file"?, "hunk"?, "layout"?, "note"? }` → `null` |
 | `packages/list` | `packages-read` | → `{ "packages": [{ "kind", "name", "status", "installed"?, "wanted"? }] }` |
 | `packages/run` | `packages-write` | `{ "op": "install"\|"update"\|"remove"\|"rollback", "kind": "grammar"\|"server"\|"plugin", "names": [...] }` → `{ "changes": [{ "name", "ok", "message" }] }` |
@@ -491,17 +517,20 @@ A view is a window Ruvi draws for the plugin, in the theme's colors:
 ```
 
 - `kind` — `float`, `panel-right`, `panel-bottom` or `home`
-- `width` / `height` — Percent of the screen
+- `title` — On the first row. Ruvi writes `Plugin <name>` beside it, and leaves out a title's own `Plugin <name>:` start
+- `width` / `height` — Percent of the screen. A `float` is only as tall as its lines need, and `height` is the most it takes
 - `style` / `bg` — Text and background: `normal`, `title`, `muted`, `accent`, `key`, `ok`, `warn`, `error`, `info`, `brand`, `brand-dark` or `background` (the screen's, for text on a color). Colors are refused
 - `list` — `true` adds a cursor line, sent as `line` in `ui/key`
 - `cursor` — Line to move the cursor line to, from 0. Without it, a new view starts on the first line and an update keeps the line
 - `selectable` — Lines of a list the cursor may stop on, from 0, in rising order: the choices. Headings, notes and empty lines stay out; the view still scrolls to show them. Without it, every line. An older Ruvi ignores it
 - `keys` — One key each, such as `i`, `<CR>` or `<C-r>`; no sequences
 - `field` — A box for one line of text (`:help plugin-field`)
+- `copy` — A line the user can copy whole (`:help plugin-copy`)
+- `details` — What shows under a list about the line the cursor is on (`:help plugin-details`)
 
-`cols` is how many columns a line has before it wraps (a list view's cursor mark is already taken off) and `rows` how many rows of content show at once, above the keys. Lay lines out for them; without them, as from an older Ruvi, don't assume a size. A column is a terminal cell: a wide character, such as `漢`, takes two.
+`cols` is how many columns a line has before it wraps and `rows` how many rows of content can show at once, above the keys. Lay lines out for them; without them, as from an older Ruvi, don't assume a size. A column is a terminal cell: a wide character, such as `漢`, takes two.
 
-Ruvi scrolls (`j`/`k`, arrows, `<C-d>`/`<C-u>`, `g`/`G`, wheel), closes with `q`/`<Esc>`, and lists the keys at the bottom. A left click on a line of a list that the cursor may stop on moves it there, and presses the view's `<CR>` key if it declares one. Panels cover the editor. The newest view has the keyboard. `ui/update` replaces everything. Control and invisible characters show their code (`:help invisible`). Limits: 8 views per plugin and 10,000 lines per view.
+Ruvi scrolls (`j`/`k`, arrows, `<C-d>`/`<C-u>`, `g`/`G`, wheel), closes with `q`/`<Esc>`, closes with `:` too and opens the command line (not a view with a `field`, nor one whose `keys` have `:`), lists the keys at the bottom (`<CR>` as `Enter`, `<C-r>` as `Ctrl-r`), and says which part of a long list shows. A left click on a line of a list that the cursor may stop on moves it there, and presses the view's `<CR>` key if it declares one. Panels cover the editor. The newest view has the keyboard. `ui/update` replaces everything. Control and invisible characters show their code (`:help invisible`). Limits: 8 views per plugin and 10,000 lines per view.
 
 #### A text field (`plugin-field`)
 
@@ -531,6 +560,36 @@ Pasted text goes in the field and waits for `<CR>`; line breaks in it become spa
 
 You get the text only when the user sends it, and Ruvi keeps no copy. `ui/update` keeps what is typed while `label` and `mask` stay the same, and empties the field otherwise. While a field has the keyboard, a view that another plugin opens goes under it. An older Ruvi ignores `field`.
 
+#### Text to copy (`plugin-copy`)
+
+A view can let the user copy one of its lines, such as a web address too long to select by hand:
+
+```json
+"copy": { "text": 5, "choice": 8 }
+```
+
+- `text` — The line to copy, from 0. Send it as one line, however long: Ruvi wraps it, and copies it without the wraps or the spaces around it. The cursor doesn't stop on it
+- `choice` — Line of a list that copies it when the user chooses it. You still get its `ui/key`
+
+A click on the text copies it too, and so does `y` when no field has the keyboard, so `keys` can't have `y`. Some of the text must be on the screen, so put the choice near it. Ruvi marks the text as selected, and says in the message line that it copied it. Without a system clipboard, as over SSH, it asks the terminal to copy it (OSC 52), which gives no answer. This works with any value of `clipboard` in `config.toml`.
+
+The text has at most 4096 characters, none of them control or invisible, and shows in Ruvi's own style. A view that breaks this is refused. An older Ruvi ignores `copy`.
+
+Only the user copies and pastes. No message lets a plugin put text in the clipboard, read the clipboard or a register, or make Ruvi paste. You aren't told whether the user copied.
+
+#### More about the chosen line (`plugin-details`)
+
+A list can show more about the line its cursor is on, such as the text that the line is the title of:
+
+```json
+"details": [{ "line": 2, "lines": [[{ "text": "The lock is taken in chats.rs." }]] }]
+```
+
+- `line` — The line it is about, from 0: one the cursor may stop on. In rising order, each at most once
+- `lines` — What it says, as the view's own `lines`. The cursor never goes there
+
+Ruvi shows them under the list, below a rule, and changes them as the cursor moves. You send them all with the view and aren't told where the cursor is. The longest one sets the room, so nothing moves, but a long list keeps half of the window. A longer one ends in `…`, and a window with too little room shows only the list. Their lines count for the 10,000 of the view. An older Ruvi ignores `details`.
+
 ### Home screen
 
 Only the plugin that `home` names can draw it, once, after `home/show`:
@@ -546,7 +605,7 @@ It fills the editor area and centers its lines. It has no border, title or keys,
 `tab/open` with `"home": true` opens a start screen the user can write in, which Ruvi draws. A plugin has one: asking again goes to it.
 
 1. `home/update` sends all it shows. `logo` is a list of lines of styled text, as in a view. `status` is one such line, inside the box. `accent` is the style of the bar on the left. `message` is one styled text shown under the box, such as why something failed.
-2. `ui/input/open` adds the text box, drawn inside the home.
+2. `ui/input/open` adds the text box, drawn inside the home. Its `keys` with a `desc` show under it, `<CR>` as `Enter` and `<C-o>` as `Ctrl-o`.
 3. When the box loses the keys (`<Esc>`), the `menu` takes its place, up to 12 lines: `{ "key", "desc", "kind"?, "action"?, "note"?, "noteStyle"? }`. `kind` is `action` (sends `home/action`), `write` (goes to the box) or `pending` (opens the list of what waits for the user, which Ruvi counts). A menu key wins over the same key in Normal mode.
 
 The other keys of the menu are the `home` table of `[keymaps]`:
@@ -564,7 +623,7 @@ To be the first screen, the plugin `home` names answers `home/show` with `"atSta
 ### Chat screens
 
 1. `tab/open` with `"transcript": true` opens a buffer the plugin owns. The user can move, search and copy in it, not edit it. It isn't saved or listed, and goes away with the tab. The plugin writes it with `editor/stream/*`, and no other plugin can.
-2. `tab/open` with `"chat": true` opens a chat that Ruvi draws (`:help harness-chat`). The plugin sends typed blocks of plain text, then only what changed, with `chat/*`. `kind` is `user`, `agent`, `tool`, `turn_meta`, `review`, `review_ended`, `question`, `permission`, `notice` or `warning` (drawn in the theme's warning color) or `image` (`text` is an absolute path; Ruvi draws a card and opens the file in the user's viewer; the file must be in the project, your data folder, the root of a tab you opened, or be an image the user sent you), and `id` is unique in the chat. Control characters but newlines are dropped, a block holds up to 65536 characters, and the chat keeps its last 2000. No other plugin can change it.
+2. `tab/open` with `"chat": true` opens a chat that Ruvi draws (`:help harness-chat`). The plugin sends typed blocks of plain text, then only what changed, with `chat/*`. `kind` is `user`, `agent`, `tool`, `turn_meta`, `review`, `review_ended`, `question`, `permission`, `notice` or `warning` (drawn in the theme's warning color) or `image` (`text` is an absolute path; Ruvi draws a card and opens the file in the user's viewer; the file must be in the project, your data folder, the root of a tab you opened, or be an image the user sent you), and `id` is unique in the chat. `task` and `subtask` are work that goes on apart from the chat, on one line each: `text` is its title and `task` is `{ "state": "working"|"waiting"|"done"|"failed"|"stopped", "name", "note"?, "open"? }`. Ruvi draws a mark for the state, the name, the title cut to the room left, and `note` (the state in your words) at the right. A `subtask` is a branch of the message above it. A selected `task` shows what `<CR>` does, which is `open`, and `m`. Control characters but newlines are dropped, a block holds up to 65536 characters, and the chat keeps its last 2000. No other plugin can change it.
 3. `ui/input/open` docks a text box at the bottom of that tab, one per tab. It grows up to 8 rows. When the plugin stops, the box goes and the transcript or chat stays.
 
 | Key | Does |
@@ -578,7 +637,7 @@ To be the first screen, the plugin `home` names answers `home/show` with `"atSta
 
 ### Questions
 
-`ui/confirm` uses Ruvi's own dialog and answers `{ "choice": "<id>" }`. `<Esc>` answers `cancelId`, or `null`. By default the cancel choice (or the last choice if `cancelId` is omitted) is selected initially; pass `defaultId` to pre-select another choice. `approveId` names the yes, such as "allow once" or the answer you recommend: the user's approve key picks it and shows on it. It can't be the cancel choice, so never name "always", nor a yes that deletes. A `shortcut` is one letter; numbers and `j`, `k`, `q` are dropped. Ruvi writes `Plugin <name>` beside the title. It waits for Normal mode, for other dialogs, for a text box the user is writing in, and until no key was pressed for `question_delay`. Over a window of the same plugin it needs neither Normal mode nor an empty text box, and waits again if that window closes first. The question of `browser/open` waits the same way. The user can answer only after the whole message was on the screen; a long one scrolls. Limits: 1 to 9 choices, 16 questions waiting per plugin, 80 characters in the title and in a label, 64 in an id and 2000 in the message.
+`ui/confirm` uses Ruvi's own dialog and answers `{ "choice": "<id>" }`. `<Esc>` answers `cancelId`, or `null`. By default the cancel choice (or the last choice if `cancelId` is omitted) is selected initially; pass `defaultId` to pre-select another choice. `approveId` names the yes, such as "allow once" or the answer you recommend: the user's approve key picks it and shows on it. It can't be the cancel choice, so never name "always", nor a yes that deletes. A `shortcut` is one letter; numbers and `j`, `k`, `q` are dropped. `kind` says what an answer risks and only changes the look: `plain` (default), `caution` for a permission, in the warning color, or `danger` for something destroyed for good, in the error color with `Can't be undone` over the message. Ruvi 0.3.3 and older ignore it. Ruvi writes `Plugin <name>` beside the title, and leaves out a title's own `Plugin <name>:` start. It waits for Normal mode, for other dialogs, for a text box the user is writing in, and until no key was pressed for `question_delay`. Over a window of the same plugin it needs neither Normal mode nor an empty text box, and waits again if that window closes first. The question of `browser/open` waits the same way. The user can answer only after the whole message was on the screen; a long one scrolls. Limits: 1 to 9 choices, 16 questions waiting per plugin, 80 characters in the title and in a label, 64 in an id and 2000 in the message.
 
 With `chat`, the question goes in that block of the plugin's own chat instead of a dialog, and takes no key until the user goes to it. Ruvi shows the title, the message and the answers in the block, so its old text goes. The block must exist, and has one question at a time. When the plugin changes the block, the question ends with a cancelled error; do so when you stop waiting. `:help harness-chat` has the keys.
 
@@ -602,17 +661,32 @@ A flow is a graph of cards, for a tour or a review:
 - **`kind`:** `explain`, `risk`, `question` or `tip`.
 - **`target`:** `buffer` (`path`, `line`, `endLine`; opens the file with the permissions and limits of `editor/open`, so without `project-read` the card shows, nothing opens and Ruvi tells the user), `review` (`review`, `file`, `hunk` or `line` and `endLine`, `side`, `layout`), `view` (`view`, `line`) or `none`. Moving onto a target's line selects its card. Lines are 0-based and inclusive, of the proposal, or of the old text with `side: "old"`; Ruvi finds the changes they touch.
 - **`id`:** can't start with `ruvi:`. Those are the nodes Ruvi adds to a review's map for the changes that no node of the plugin is about (`:help map-review`).
+- **`title`:** Ruvi writes your plugin's name beside it. A title that starts with `Plugin <name>:` loses those words.
 - **`mode`:** `step` shows one card at a time; `map` shows the graph in its own tab (`:help map-tab`).
 - **Moving around a map** is Ruvi's, the same for every plugin, with no code of its own: dragging an empty space with the mouse, keeping the box selected by the keys in the middle up to the map's edges, and gliding there (`:help map-tab`).
 - **`active`:** the first card shown; the first node by default. On an open map of cards, `active` in `ui/flow/update` and `node` in `ui/flow/focus` select that card and go to the map it is on, once no menu or text box is open. Leave them out to keep the card the user is on.
 - **`actions`:** `input: true` asks for a line of text first, with an optional `placeholder`. On a map of cards, the text box opens beside the card and never sends an empty text.
+- **Actions of a whole map, optional, for `tree`:** `actions: [{ id, label, hint?, key? }]` on the flow, for what is about the map and not one node, such as running its tests. They are in the bar under the map, with `hint` or else the label, and in its right-click menu, with the label. A `key` runs one from any node, but not over a node's code; it must be a letter or digit that `[keymaps.map]` doesn't use, else the action is only in the menu. `ui/flow/action` then has no `node`. `ui/flow/update` replaces the list, so a `hint` can say that it is running. A map of cards refuses them: give them to its cards. Ruvi 0.3.3 and older ignore them.
 - **Layers, optional:** nodes have `group` and `tags`; edges have `tags` and `style` (`default`, `accent`, `ok`, `info`, `warn`, `risk`); the flow has `filters: [{ id, label, style? }]` and `activeFilter` (`null` shows all).
 - **Group counts, optional:** `groups: [{ label, countLabel }]` makes a group's box read `Tests · 5/6 Red→Green`. Ruvi counts the nodes that aren't `risk`; the plugin only gives the label. The box is red with a `risk` in it, and green when it counts and has none. `ui/flow/update` replaces the list.
-- **`layout`, optional:** `tree` (the default) or `around`: each node no edge reaches in the middle of its map, with its nodes around it (`:help map-cards`). An `around` flow is always a map, and only in its own tab, which `ui/flow/focus` goes to.
+- **`layout`, optional:** `tree` (the default), `around`: each node no edge reaches in the middle of its map, with its nodes around it (`:help map-cards`), `columns`: a board, `stages`: a timeline (`:help map-board`), or `modules` and `grid`: the parts of a program (`:help map-parts`). A flow with any of them but `tree` is always a map, and only in its own tab, which `ui/flow/focus` goes to.
+- **A board:** `columns: [{ label, style? }]` names its columns from left to right, also the empty ones, and the `group` of a node is the label of its column. The cards of a column are in the order of `nodes`. A `group` that is no column gets one after them, and a node with no `group` is only on the map. Everything said here of the cards of an `around` map holds for those of a board, but edges and `place` are for the map only. While the user is on a card's `map`, the board shows the cards of that map. `ui/flow/update` replaces `columns`; send a node with another `group` to move its card.
+- **A timeline:** `stages: [{ label, style? }]` names its columns, and a card's `stage` is the label of its own. It works as a board does, and `ui/flow/update` replaces `stages`. `after` on a card lists the ids that have to end before it: Ruvi draws an arrow from each one that is on the timeline.
+- **Folders over a timeline, optional:** `folders: [id]` names the nodes that are folders, such as the versions of a project, in order, and `folder` on a card is the id of its own. The timeline shows the cards of one folder at a time. The folders have a tab with their `label`, then their title and `lines`, which are for you to count. An edge between two that are side by side draws a line there.
+  - An open folder shows its cards with a `stage`, each to the right of those in its `after`. The others it holds, such as the done ones, don't show. When none has a `stage`, it lists them all, one row each: `label`, title and `status`.
+  - A folder is on no map or board. Nor is a card with a `folder` but no `map` or `place` on a map: give a task one of them. A card with a `stage` and no known `folder` is in the first folder. An id that is no node doesn't show until it is.
+  - `ui/flow/update` replaces `folders`. Ruvi 0.4.0 and older ignore it, and put the folders on the outer map as cards.
+- **Several views of the same cards:** give the flow `columns` or `stages`, and also edges or places. `<Tab>` goes through them, with the plugin told nothing, and `layout` is the one shown first. `mapName` on `ui/flow/open` is what the map is called beside the other views (`Map` by default). Ruvi 0.4.0 and older ignore `stages`, `mapName`, `stage`, `after` and `waits`, and refuse `layout: "stages"`, so send `around` with `stages`.
+- **The parts of a program:** `layout: "modules"` with a node for each part, and an edge from each part to those that it uses, in the order their cards should have. `folders: [id]` names the nodes that are folders and `folder` on a card is the id of its own; a part without one is beside the folders. Ruvi goes from the folders to what is in one, then to one part with those around it.
+  - `detail: [{ label, style?, text }]` on a card is the explanation beside the part the user is on: up to 8 texts, each under its `label`, or going on with the one before without it.
+  - `grid` is the other way to see them, without the folders, for cards with a `place`: a cell counted from the first card. Give every part a place, or none.
+  - `layout` is the one shown first, and `<Tab>` goes to the other, with the plugin told nothing.
+  - Ruvi 0.4.0 and older refuse both layouts.
+- **`waits: true` on a card:** it waits for the user. The first line counts these cards over all the maps, and `<C-n>` goes to the next one. Set it on the card to answer, not also on the team that holds it.
 - **`card` on a node, for `around`:** `{ label, border, style, status?, lines }`. `label` says what the node is (`PROJECT`). `border` is `none`, `double`, `rounded`, `dashed`, `square` or `folder`: a tab with the label, then a line in the card's color to its width, over a body tinted with that color and no line around it. A folder with no `style` has the theme's group color (`map_group_fg`). `status` and each run of text in `lines` are `{ text, style }`, with the edge styles or `muted`. In `lines`, `progress: { done, total }` draws a bar before the text, in the room the line has left, and `right: true` moves that text and what follows to the right end. A `warn` card needs the user: opening its hub starts there.
 - **`card` on a node, for `tree`:** only the first of its `lines` is used, as the second line of the box: a few words on what the node is, such as `+ new fn` in `ok`.
 - **Links in an `around` map:** an edge with a `style` is a thick line in that color. One more edge between two nodes of the same hub links their cards on that hub's own map, with its `label` under the line, such as a conflict. A node belongs to the first edge that reaches it, so list the hubs' edges first. A `muted` card is fainter, for something that has not started.
-- **Actions of a card:** `<CR>` runs the first one, and `a` lists them all, those with the same `section` under it as a heading. A `key` must be a letter or digit that `[keymaps.map]` doesn't use.
+- **Actions of a card:** `<CR>` runs the first one, and `a` lists them all, those with the same `section` under it as a heading. A `key` must be a letter or digit that `[keymaps.map]` doesn't use, except for its keys that do nothing on cards: those that answer a review, and `o`, the minimap.
 - **Several maps in one `around` flow:** send them all at once, then only what changes. In a `card`:
   - `map`: the name of the map it is on. Without it, the outer map.
   - `place`: `{ column, row }`, counted from the card in the middle, which is `0, 0`. Negative is left and up, and 64 is the furthest. The card stays there whatever happens to the others. Without a place, or in one that is taken, it takes the free one nearest to the middle.
@@ -626,11 +700,15 @@ A flow is a graph of cards, for a tour or a review:
 - **`back`, optional, for `around`:** `true` when there is something behind this map, such as another map it was opened from. `-` on the outer map then closes it, as `q` does, and the plugin gets `ui/flow/closed`; it shows what was behind. It is set on `ui/flow/open` only. An older Ruvi ignores it, and `q` still closes.
 - **Where a card shows:** a review's flow only in that review's tab, any other flow in every tab but a map.
 - **Keys of a card, in Normal mode:** `j`/`n`/`l`/`<Down>`/`<Right>` next, `k`/`p`/`h`/`<Up>`/`<Left>` previous (both in the order of `nodes`, whatever the edges say), `1`-`9` a branch, `m` the map, `q`/`<Esc>` close.
-- **Limits:** 8 flows per plugin, 64 nodes and 128 edges (512 and 1024 in an `around` flow, over all its maps), 8 actions (16 on a card) and 8 tags per node, 12 filters. Characters: title 80, body and typed text 512, action label, its section and group 48, edge label and tag 32, filter and count label 24. A card: 4 lines, 12 runs of text per line (and in `summary`) of up to 120 characters, label 24, name of a map 80.
+- **Limits:** 8 flows per plugin, 64 nodes and 128 edges (512 and 1024 in any other layout than `tree`, over all its maps), 8 actions (16 on a card) and 8 tags per node, 8 actions of a whole map, 12 filters, 12 columns, 12 stages, 32 folders, 16 ids in `after`. Characters: title 80, body and typed text 512, action label, its hint, its section and group 48, edge label and tag 32, filter and count label 24, label of a column or stage 48, `mapName` 16. A card: 4 lines, 12 runs of text per line (and in `summary`) of up to 120 characters, label 24, name of a map 80, 8 texts in `detail` of up to 512.
 
 ### Reviews
 
 `review/propose` shows edits as a diff in its own tab, which opens behind the current one: a message says so, and the user goes there when they want (`review/focus` takes them when they open it). The user accepts or rejects each change, and can edit the proposal first; nothing is written until they finish, and nothing at all while a file with accepted changes is no longer what it was at `review/propose`, or is read-only. Finishing writes every file with accepted changes, also the ones the user has open. If one has unsaved changes of the user, Ruvi asks first and saves them too. Only a buffer without a file, or with one outside those folders, is left for the user to save. Keys: `:help keys`, Plugin review. Paths must be in the project, the data directory or a tab the plugin opened. A change to Git's own files (anything in `.git`, or in a repository's data under another name) refuses the whole review with `-32010`, also by `buffer`. A change with `"delete": true` deletes a file: it has no `edits` or `buffer`, its path can't go through a link, and the file can't have unsaved changes. The user reads its old text and answers it like any change, and it goes to the trash only when they finish. A rename is a new file and a deletion. `layout` is the view it opens in. A `ui/flow/open` that points into a review doesn't move the user either. The plugin then gets `review/resolved`, and `review/undone` each time the user undoes or redoes what they accepted.
+
+The proposed text on screen is the user's: `editor/edit` and `editor/stream/open` answer `-32010` on it. A plugin changes its proposal with `review/update`.
+
+With `list`, the changes are texts to keep or leave out, such as notes, and not code. `list` is what one is called, in the singular and at most 24 characters (`"note"`). The lines the file has already are the headings, and the text added under each is one item: a file with `Note 1 of 2` and `Note 2 of 2`, with a note added under each. Ruvi shows plain text the user can edit, with no diff: each heading is a rule that says `✓ kept`, `✗ left out` or `not kept yet`, the first line under it is bold, and the keys are at the bottom. Leaving one out asks for no reason: `rejectionReasons` in `review/resolved` names each one left out by its line, with an empty `reason`. One that is neither kept nor left out isn't there, nor is any when the user quits. The user can edit or delete a heading too, and its text then waits for an answer again, so check what comes back. The file isn't left open once the review finishes, so you may delete it. An older Ruvi ignores `list` and shows a diff. It can't delete files. Its files are in your data directory and named by `path`: any other file needs a review with its diff, and so does one that is open by another name of the same file on disk.
 
 ### Editor access
 
@@ -653,7 +731,7 @@ No text from `config.toml` is sent, because it can hold paths and secrets. A key
 
 `editor/diagnostics/set` replaces everything your plugin marked in one buffer; an empty list clears it. Another plugin's marks and the language server's stay.
 
-- Ruvi shows them like other diagnostics: a sign, an underline for errors and warnings, `]d`, `[d` and the float. The message is drawn under the line it is about, wrapped to the window, in up to 6 lines.
+- Ruvi shows them like other diagnostics: a sign, an underline for errors and warnings, `]d`, `[d` and the float. The message is drawn under the line it is about, wrapped to the window, in up to 6 lines. The theme and the user choose between plain text and a filled block (`diagnostic_style`).
 - `source` is your plugin's name. You can't set it.
 - Without `col`, the mark starts at the line's first non-blank; without `endCol`, it ends at the end of the line.
 - With `version`, positions must be for the buffer as it is now, or the call fails like `editor/edit`.

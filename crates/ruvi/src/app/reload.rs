@@ -17,6 +17,7 @@ use ruvi_core::packages::plugins::{self, PluginSpec};
 use ruvi_modal::KeymapRegistry;
 
 use crate::external_plugins::sites::{PluginTables, same_sites, without_sites};
+use crate::features::picker::{self, Picker};
 use crate::*;
 
 /// Shown after a reload that changed something and had no problem to report.
@@ -130,6 +131,7 @@ pub(crate) fn apply_live(config: &RuviConfig, editor: &mut EditorState, modal: &
         },
     );
     modal.set_autopairs(config.autopairs);
+    editor.set_syntax_indent(config.syntax_indent);
     modal.set_ai_textobjects(config.textobjects.ai.then_some(config.textobjects.n_lines));
     modal.set_surround(config.surround.enabled.then_some(config.surround.n_lines));
     editor.set_yank_highlight(
@@ -276,7 +278,7 @@ fn activate_newly_allowed(
             config,
             packages::WhenBusy::Wait,
             services.event_tx.clone(),
-            app::services::sync_events(),
+            app::package_events::sync_events(),
         );
     }
 }
@@ -308,7 +310,7 @@ fn reload_config_with(
     };
     let (mut new, mut warnings) = match RuviConfig::load_for_reload_warnings(&paths) {
         Err(message) => {
-            modal.set_status_message(Some(message));
+            modal.show_error(message);
             return true;
         }
         Ok(loaded) => loaded,
@@ -358,6 +360,7 @@ fn apply_changes(
     apply_live(new, editor, modal);
     services.questions.set_delay(new.question_delay());
     services.dialog.approve_key = new.approve_key();
+    super::side_panel::configure(new, &mut services.plugins);
     let config_file = services.xdg_paths.as_ref().map(XdgPaths::config_file);
     services.history.configure(
         &new.history,
@@ -366,6 +369,13 @@ fn apply_changes(
     );
     if let Some(ext) = services.externals.as_mut() {
         ext.apply_config(new);
+    }
+    if old.picker_layout != new.picker_layout {
+        // One that isn't loaded yet would start with the layout of the start.
+        services.plugins.load(picker::PLUGIN_NAME);
+        if let Some(picker) = services.plugins.get_mut::<Picker>() {
+            picker.set_layout(new.picker_layout);
+        }
     }
     editor.apply_options_to_all_windows(old.tabstop, &new.to_window_options());
     if old.clipboard != new.clipboard {

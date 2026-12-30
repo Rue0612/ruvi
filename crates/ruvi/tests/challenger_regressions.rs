@@ -355,6 +355,7 @@ fn wave2a_layout_degenerate_diff_scrollbind_and_sanitization() {
         col: 0,
         text: "qf\x1b[31m\u{009B}msg\u{202E}".to_owned(),
         severity: DiagSeverity::Error,
+        code: None,
     }]);
     let _qf_w = ed_sec.open_quickfix_window(QfWindowKind::Quickfix);
     ed_sec.sync_visible_viewports(100, 30, gutter_width);

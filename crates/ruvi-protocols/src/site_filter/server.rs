@@ -1,7 +1,7 @@
 //! The listener of [`SiteFilter`].
 
 use std::io::{self, Read, Write};
-use std::net::{Shutdown, TcpStream, ToSocketAddrs};
+use std::net::{Shutdown, TcpStream};
 use std::os::unix::fs::{FileTypeExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
@@ -13,17 +13,15 @@ use std::time::{Duration, Instant};
 use ruvi_core::site::Site;
 
 use super::OnDenied;
-use super::address::is_public;
+use super::dial::dial_public;
 use super::live::{LiveSites, OpenTunnel};
 use super::request::{Refusal, read_connect};
 
-const HTTPS_PORT: u16 = 443;
 const SOCKET_MODE: u32 = 0o600;
 /// Connections served at once; more are told to try again.
 const MAX_CONNECTIONS: usize = 64;
 /// Time a client has to send its whole request.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
-const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 /// How long a site may say nothing to a client that is done sending, before
 /// the tunnel ends: the client may have left. Also how long a site may take
 /// nothing of what it is sent, which hides whether the client is there.
@@ -290,22 +288,6 @@ impl Read for Timed<'_> {
         self.stream.set_read_timeout(Some(left))?;
         self.stream.read(buf)
     }
-}
-
-/// Connects to a public address of `site` on port 443. The address checked is
-/// the one connected to, so a second DNS answer can't redirect the tunnel.
-fn dial_public(site: &Site) -> io::Result<TcpStream> {
-    let mut last = io::Error::from(io::ErrorKind::AddrNotAvailable);
-    for address in (site.as_str(), HTTPS_PORT).to_socket_addrs()? {
-        if !is_public(address.ip()) {
-            continue;
-        }
-        match TcpStream::connect_timeout(&address, CONNECT_TIMEOUT) {
-            Ok(stream) => return Ok(stream),
-            Err(error) => last = error,
-        }
-    }
-    Err(last)
 }
 
 #[cfg(test)]

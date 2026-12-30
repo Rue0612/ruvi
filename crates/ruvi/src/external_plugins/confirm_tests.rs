@@ -92,9 +92,7 @@ fn mcp_connect_params(cancel_id: Option<&str>) -> UiConfirmParams {
             choice("no", "Deny", Some('n')),
         ],
         cancel_id: cancel_id.map(str::to_owned),
-        default_id: None,
-        approve_id: None,
-        chat: None,
+        ..UiConfirmParams::default()
     }
 }
 
@@ -103,10 +101,7 @@ fn simple_params(title: &str) -> UiConfirmParams {
         title: title.to_owned(),
         message: "Proceed?".to_owned(),
         choices: vec![choice("yes", "Yes", None), choice("no", "No", None)],
-        cancel_id: None,
-        default_id: None,
-        approve_id: None,
-        chat: None,
+        ..UiConfirmParams::default()
     }
 }
 
@@ -274,10 +269,7 @@ fn anti_spoofing_asker_and_control_bidi_sanitization() {
         title: "\x1b[31mTrust this folder?\u{202E}\x07\nFake".to_owned(),
         message: "Line 1\x1b]0;pwn\x07\r\nLine 2\u{2066}bidi\u{009B}2J\n\n\tIndented".to_owned(),
         choices: vec![choice("ok", "\x1b[1mAllow\u{202E}\x7f", None)],
-        cancel_id: None,
-        default_id: None,
-        approve_id: None,
-        chat: None,
+        ..UiConfirmParams::default()
     };
     let validated = validate_confirm("evil\n\u{202E}plugin", &params).unwrap();
     let snap = validated.snapshot();
