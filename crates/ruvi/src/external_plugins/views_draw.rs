@@ -101,8 +101,8 @@ pub(super) const fn scroll_for_span(
 }
 
 /// The first display row on screen, in a window of `rows` content rows: the
-/// stored `scroll`, moved so the field with the keyboard, or else the cursor
-/// line of a list, stays visible.
+/// stored `scroll`, moved so the field with the keyboard (unless manually
+/// scrolled away), or else the cursor line of a list, stays visible.
 pub(super) fn shown_scroll(
     shown: Shown<'_>,
     index: &RowIndex,
@@ -110,9 +110,13 @@ pub(super) fn shown_scroll(
     rows: usize,
 ) -> usize {
     let total = index.total();
-    let in_field = index.field().filter(|_| shown.in_field());
-    let on_cursor = || can_stop(shown.view, shown.cursor).then(|| index.span(shown.cursor));
-    match in_field.or_else(on_cursor) {
+    let pin = if shown.in_field() {
+        let scrolled_away = shown.field.is_some_and(Field::is_scrolled_away);
+        (!scrolled_away).then(|| index.field()).flatten()
+    } else {
+        can_stop(shown.view, shown.cursor).then(|| index.span(shown.cursor))
+    };
+    match pin {
         Some((start, height)) => scroll_for_span(scroll, start, height, total, rows),
         None => scroll.min(total.saturating_sub(rows)),
     }
