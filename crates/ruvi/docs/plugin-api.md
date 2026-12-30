@@ -108,6 +108,21 @@ platforms = { x86_64-linux = "linux-x64" }  # the maker's names
 
 `manifest.json` gives the SHA-256 of each platform's file, and `manifest.json.sig` is its signature. Ruvi checks both, with `gpgv` from GnuPG, and installs nothing when one is wrong. It never goes back to an older version. The program is in `~/.local/share/ruvi/plugin-programs/<plugin>/<name>/`: `bin/<executable>` and `installed.toml` (`url`, `version`, `sha256`). With `download = false` in the sidecar's table, the user installs it instead.
 
+For a maker that doesn't sign, the sidecar pins one version and the SHA-256 of each platform's archive, a `.tar.gz`:
+
+```toml
+[program]
+executable = "tool"   # the name it gets in bin/
+version = "1.2.3"
+
+[program.downloads.x86_64-linux]
+url = "https://downloads.example.com/tool/1.2.3/linux-x64.tar.gz"
+sha256 = "..."        # of the archive
+member = "tool"       # the executable in the archive
+```
+
+Ruvi installs that version and no other, older or newer than the installed one, so a new version waits for a new release of the plugin's sidecar.
+
 ### A service (`plugin-service`)
 
 A plugin whose work must go on after Ruvi closes can bring one program of its own. The plugin declares it:
@@ -202,7 +217,14 @@ The service gets those connections from Ruvi, over the Unix socket in `RUVI_SERV
   - When Ruvi closes first, the service has to end.
   - A connection that the service has no room for is closed. So read them all the time.
 - `{ "method": "sandbox/run", "params": { … } }`: runs a program in a smaller sandbox, with no more than the service has. The connection is the sandbox: when it closes, everything in it ends.
+- `{ "method": "service/work", "params": {} }`: the service is at work, for as long as this connection is open. Keep one while there is work. The tray icon shows it (`:help tray-icon`). A service that never says shows as running.
 - `{ "method": "sign-in/listen", "params": { "port", "path" } }`: opens a port of this computer for the answer of a sign-in (`:help service-sign-in`). The connection is the port: when it closes, so does the port.
+
+#### The tray icon (`tray-icon`)
+
+While a service runs, Ruvi shows its icon in the system's tray. The menu has one row for each project with a service, which says `working`, `idle` or `running`, and `Quit`. With something still running, `Quit…` asks once more: it ends every service, and what they were doing stops.
+
+It needs a bar that shows `StatusNotifierItem` icons, such as those of KDE Plasma or Noctalia. GNOME needs the AppIndicator extension. `tray_icon = false` turns it off. Linux only.
 
 #### Signing in with the browser (`service-sign-in`)
 

@@ -1,6 +1,7 @@
-use ruvi_protocols::dap::types::{Scope, Source};
-use ruvi_protocols::dap::worker::FrameView;
+use ruvi_protocols::dap::types::{Scope, Source, StackFrame};
+use ruvi_protocols::dap::worker::{FrameView, Stop};
 
+use super::super::changes::Seen;
 use super::*;
 
 const ROOT: &str = "/project";
