@@ -205,9 +205,7 @@ pub(crate) fn execute_single_action(
                 DispatchOutcome::Custom(cmd_id)
                     if lsp::nav::kind_of_command(cmd_id.as_str()).is_some() =>
                 {
-                    if let Some(kind) = lsp::nav::kind_of_command(cmd_id.as_str())
-                        && !lsp::nav::close_signature(editor, kind)
-                    {
+                    if let Some(kind) = lsp::nav::kind_of_command(cmd_id.as_str()) {
                         let message = match services.lsp.as_mut() {
                             Some(lsp) => lsp.request(editor, kind),
                             None => {

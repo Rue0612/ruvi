@@ -426,6 +426,7 @@ impl EditorState {
                 .completion_menu
                 .clone()
                 .or_else(|| self.cursor_float.as_ref().map(|f| f.float.clone())),
+            signature: self.signature.clone(),
             mode: mode.to_owned(),
             tabs,
             windows,

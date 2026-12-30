@@ -298,11 +298,15 @@ A small window in the bottom-right corner shows what a server is doing, and whic
 ### Hover and go to
 
 - `K` — Documentation in a float; it closes when you move
-- `<C-k>` in Insert mode — Signature of the call you are typing, on one line with the current parameter underlined; it closes when you type, move or press `<C-k>` again
+- `<C-k>` in Insert mode — Shows or hides the signature of the call you are typing
 - `grd` / `gd` / `grD` / `grt` / `gri` — Definition, definition, declaration, type, implementation
 - `grr` — References
 
 One result jumps there (`<C-o>` goes back). Several open the quickfix list. An answer that arrives after you moved or typed is dropped, and Ruvi waits 5 seconds at most.
+
+### Signature
+
+As you type the arguments of a call, its signature shows above the line, with the current parameter underlined. It closes at the end of the call. `<C-k>` hides it, and shows it again. To have it only with `<C-k>`, set `completion.signature = false`.
 
 ### Rename and code actions
 
