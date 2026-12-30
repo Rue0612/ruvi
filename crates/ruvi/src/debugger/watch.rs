@@ -1,7 +1,8 @@
 //! The variables the user watches. A watched one is a path of names, fields
 //! and numbered items that is read from the program's memory: nothing runs.
 
-use super::panel::{LOCAL, VariablePath, is_word};
+use super::panel::is_word;
+use super::stopped::{LOCAL, VariablePath};
 
 /// First name of the panel's path to what is under a watched variable, so it
 /// opens apart from the same one in its group.

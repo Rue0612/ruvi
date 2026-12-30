@@ -11,6 +11,7 @@ mod output;
 mod panel;
 mod run;
 mod screen;
+mod stopped;
 mod view;
 mod watch;
 
