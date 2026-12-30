@@ -51,7 +51,13 @@ impl Panel {
         u16::try_from(self.pieces.len() + 4).unwrap_or(u16::MAX)
     }
 
-    pub(super) fn render(&self, grid: &mut CellGrid, area: Rect, theme: &UiTheme) {
+    pub(super) fn render(
+        &self,
+        grid: &mut CellGrid,
+        area: Rect,
+        scroll: usize,
+        theme: &UiTheme,
+    ) -> (usize, usize) {
         let bg = theme.float_bg;
         fill(grid, area, theme.float_fg, bg);
         let left = area.col + MARGIN;
@@ -60,8 +66,24 @@ impl Panel {
         let muted = (theme.block_muted_fg(), bg, CellModifiers::NONE);
         let bottom = area.row + area.height;
         // The last two rows are a blank line and the keys.
-        let rows = area.row + 1..bottom.saturating_sub(2);
-        for (piece, row) in self.pieces.iter().zip(rows) {
+        let content_start = area.row + 1;
+        let content_end = bottom.saturating_sub(2).max(content_start);
+        let visible_rows = usize::from(content_end.saturating_sub(content_start));
+        let clamped = scroll.min(self.pieces.len().saturating_sub(visible_rows));
+        if width > 0 && visible_rows > 0 && self.pieces.len() > visible_rows {
+            let first = clamped + 1;
+            let last = (clamped + visible_rows).min(self.pieces.len());
+            let cue = cut(&format!("{first}–{last} of {}", self.pieces.len()), width);
+            let cue_w = u16::try_from(display_width(&cue)).unwrap_or(0);
+            let col = end.saturating_sub(cue_w).max(left);
+            put(grid, area.row, col, end, &cue, muted);
+        }
+        for (piece, row) in self
+            .pieces
+            .iter()
+            .skip(clamped)
+            .zip(content_start..content_end)
+        {
             match piece {
                 Piece::Blank => {}
                 Piece::Heading(title) => {
@@ -98,6 +120,7 @@ impl Panel {
             put(grid, row, left + 11, end, "r", strong);
             put(grid, row, left + 13, end, "go back a version", muted);
         }
+        (clamped, visible_rows)
     }
 }
 

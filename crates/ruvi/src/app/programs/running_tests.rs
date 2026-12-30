@@ -147,3 +147,38 @@ fn the_shell_is_a_full_path() {
     assert_eq!(path(""), PathBuf::from("/bin/sh"));
     assert_eq!(super::super::shell_path(None), PathBuf::from("/bin/sh"));
 }
+
+#[test]
+fn spawn_runs_on_a_worker_thread_and_stops_on_cancel_flag() {
+    let start = Instant::now();
+    let dir = tempfile::tempdir().unwrap();
+    let ready = dir.path().join("ready");
+    let cancel = Arc::new(AtomicBool::new(false));
+    let (tx, rx) = std::sync::mpsc::channel();
+    let command = format!("echo > {}; sleep 1000", ready.display());
+    shell(None)
+        .spawn(command, None, Arc::clone(&cancel), move |res| {
+            let _ = tx.send(res);
+        })
+        .unwrap();
+    while !ready.exists() {
+        assert!(start.elapsed() < SOON, "worker never started");
+        thread::sleep(CHECK);
+    }
+    cancel.store(true, Ordering::SeqCst);
+    let output = rx.recv_timeout(SOON).unwrap().unwrap();
+    ended_soon(start);
+    assert_eq!(output.ended, ProgramEnd::Stopped);
+}
+
+#[test]
+fn fit_status_shows_running_hint_and_truncates_long_commands() {
+    let short = super::super::fit_status("Running !", "sleep 10", " (Ctrl-C to stop)", 80);
+    assert_eq!(short, "Running !sleep 10 (Ctrl-C to stop)");
+
+    let long = "a".repeat(80);
+    let fitted = super::super::fit_status("Running !", &long, " (Ctrl-C to stop)", 40);
+    assert_eq!(fitted.chars().count(), 40);
+    assert!(fitted.starts_with("Running !"));
+    assert!(fitted.ends_with("… (Ctrl-C to stop)"));
+}

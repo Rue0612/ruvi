@@ -198,3 +198,74 @@ fn rules_that_say_nothing_hide_nothing() {
     let listed = ["README.md", "src/deep/mod.rs", "src/lib.rs", "src/main.rs"];
     assert_eq!(FileIndex::scan(root, false).files, listed);
 }
+
+#[test]
+fn oversized_gitignore_hides_subdirectory_and_empty_gitignore_is_allowed() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    for (rel, body) in [
+        ("a.rs", ""),
+        ("empty/.gitignore", ""),
+        ("empty/keep.rs", ""),
+        ("huge/skip.rs", ""),
+    ] {
+        let p = root.join(rel);
+        fs::create_dir_all(p.parent().unwrap()).unwrap();
+        fs::write(p, body).unwrap();
+    }
+    let oversized = vec![b'#'; 1024 * 1024 + 1];
+    fs::write(root.join("huge/.gitignore"), oversized).unwrap();
+
+    assert_eq!(
+        FileIndex::scan(root, false).files,
+        ["a.rs", "empty/keep.rs"]
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn worktree_commondir_exclude_fifo_does_not_hold_scan() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let common_git = root.join("common-git");
+    let wt_git = common_git.join("worktrees/wt");
+    let wt_dir = root.join("sub");
+    fs::create_dir_all(common_git.join("info")).unwrap();
+    fs::create_dir_all(&wt_git).unwrap();
+    fs::create_dir_all(&wt_dir).unwrap();
+    fs::write(root.join("a.rs"), "x").unwrap();
+    fs::write(wt_dir.join("b.rs"), "x").unwrap();
+    fs::write(
+        wt_dir.join(".git"),
+        format!("gitdir: {}\n", wt_git.display()),
+    )
+    .unwrap();
+    fs::write(wt_git.join("commondir"), "../..\n").unwrap();
+
+    let made = std::process::Command::new("mkfifo")
+        .arg(common_git.join("info/exclude"))
+        .status();
+    assert!(made.unwrap().success());
+
+    let (done, result) = std::sync::mpsc::channel();
+    let scan_root = root.to_path_buf();
+    std::thread::spawn(move || {
+        let _ = done.send(FileIndex::scan(&scan_root, false).files);
+    });
+    let listed = result
+        .recv_timeout(std::time::Duration::from_secs(10))
+        .unwrap_or_else(|_| panic!("held by worktree info/exclude fifo"));
+    assert!(listed.contains(&"a.rs".to_owned()));
+    assert!(!listed.contains(&"sub/b.rs".to_owned()));
+}
+
+#[cfg(unix)]
+#[test]
+fn dot_git_symlink_to_dev_null_hides_nothing() {
+    let dir = project();
+    let root = dir.path();
+    std::os::unix::fs::symlink("/dev/null", root.join("src/.git")).unwrap();
+    std::os::unix::fs::symlink("/dev/null", root.join("src/deep/.git")).unwrap();
+    let listed = ["README.md", "src/deep/mod.rs", "src/lib.rs", "src/main.rs"];
+    assert_eq!(FileIndex::scan(root, false).files, listed);
+}

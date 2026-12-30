@@ -338,6 +338,8 @@ fn cache_invalidates_on_edit_switch_resize_tabstop_and_clear() {
         arc_tabstop[&BufferRow(1)][0].kind,
         VirtualLineKind::Diagnostic {
             indent: 4,
+            lead: 3,
+            width: 44,
             severity: DiagnosticSeverity::Error,
         }
     );

@@ -1,6 +1,7 @@
 //! Running a program from the command line: `:!`, `:[range]!` and `:r !`.
 
-use ruvi_core::tx::TxError;
+use ruvi_core::editor::BufferId;
+use ruvi_core::tx::{BufferVersion, TxError};
 
 use super::lines::{commit, insert_lines, remove_lines, replace_lines, text_of};
 use super::*;
@@ -13,16 +14,62 @@ const QUOTED_CHARS: usize = 200;
 
 /// Custom command id of a `:!` whose output waits to be shown.
 pub const PROGRAM_OUTPUT_COMMAND: &str = "program.output";
+/// Custom command id of a validated program waiting for the host to start it.
+pub const PROGRAM_START_COMMAND: &str = "program.start";
 
 /// What the engine keeps for programs.
 #[derive(Default)]
 pub(super) struct Programs {
     runner: Option<Box<dyn ProgramRunner>>,
+    /// When `true`, `run_program` parks a [`PendingProgram`] for the host
+    /// instead of blocking on `runner`.
+    async_host: bool,
+    /// Validated program waiting for [`ModalEngine::take_pending_program`].
+    pending: Option<PendingProgram>,
     /// The last command, for `:!!`.
     last: Option<String>,
     output: Option<String>,
     /// Whether one ran since the host last asked.
     ran: bool,
+}
+
+/// A validated `:!`, `:[range]!`, or `:r !` command ready for the host to run
+/// asynchronously. Can only be created by [`ModalEngine`] after `Typed`
+/// validation (decision 0105).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PendingProgram {
+    command: String,
+    input: Option<String>,
+    target: ProgramTarget,
+}
+
+impl PendingProgram {
+    /// The shell command to run (after `:!!` expansion).
+    #[must_use]
+    pub fn command(&self) -> &str {
+        &self.command
+    }
+
+    /// Takes the stdin text to feed to the program (`Some` for `:[range]!`).
+    pub fn take_input(&mut self) -> Option<String> {
+        self.input.take()
+    }
+}
+
+/// Where a finished program's output goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ProgramTarget {
+    Show,
+    Filter {
+        buffer_id: BufferId,
+        version: BufferVersion,
+        rows: (usize, usize),
+    },
+    Read {
+        buffer_id: BufferId,
+        version: BufferVersion,
+        to: usize,
+    },
 }
 
 /// Runs programs for the engine, which starts none itself.
@@ -109,9 +156,22 @@ fn printed_lines(output: ProgramOutput) -> Result<Option<String>, ModalError> {
 }
 
 impl ModalEngine {
-    /// Sets what runs programs. Without one, `:!` is refused.
+    /// Sets what runs programs synchronously. Without one (or
+    /// [`Self::enable_async_programs`]), `:!` is refused.
     pub fn set_program_runner(&mut self, runner: Box<dyn ProgramRunner>) {
         self.ex_run.programs.runner = Some(runner);
+    }
+
+    /// Tells the engine that the host runs validated programs asynchronously
+    /// via [`PROGRAM_START_COMMAND`], [`Self::take_pending_program`], and
+    /// [`Self::finish_program`].
+    pub const fn enable_async_programs(&mut self) {
+        self.ex_run.programs.async_host = true;
+    }
+
+    /// Takes the validated program parked by [`PROGRAM_START_COMMAND`].
+    pub fn take_pending_program(&mut self) -> Option<PendingProgram> {
+        self.ex_run.programs.pending.take()
     }
 
     /// What the last `:!` printed, for the host to show.
@@ -125,6 +185,30 @@ impl ModalEngine {
         std::mem::take(&mut self.ex_run.programs.ran)
     }
 
+    /// Finishes an asynchronous program previously returned by
+    /// [`Self::take_pending_program`]. Commits filter/read edits as a single
+    /// undo step, or opens [`PROGRAM_OUTPUT_COMMAND`] for `:!`.
+    ///
+    /// # Errors
+    /// Returns [`ModalError::Program`] when the program failed, was stopped, or
+    /// the target buffer changed while it ran, leaving buffer text unchanged.
+    pub fn finish_program(
+        &mut self,
+        pending: PendingProgram,
+        result: Result<ProgramOutput, String>,
+        editor: &mut EditorState,
+    ) -> Result<DispatchOutcome, ModalError> {
+        let PendingProgram {
+            command, target, ..
+        } = pending;
+        let outcome = self.finish_program_inner(&command, target, result, editor);
+        if let Err(err) = &outcome {
+            self.drop_queued_ex();
+            self.show_error(err.to_string());
+        }
+        outcome
+    }
+
     pub(crate) fn run_program(
         &mut self,
         ProgramCommand { op, command, typed }: ProgramCommand,
@@ -136,18 +220,103 @@ impl ModalEngine {
             ));
         }
         let command = self.with_last_program(command)?;
-        let result = self.as_one_change(editor, |engine, editor| match op {
-            ProgramOp::Show => engine.show_program(&command),
-            ProgramOp::Filter(range) => engine.filter_lines(&range, &command, editor),
-            ProgramOp::Read(range) => engine.read_program(range.as_ref(), &command, editor),
-        });
         let note = names_file_with_percent(&command).then_some(PERCENT_NOTE);
-        match result {
+        let pending = match self.prepare_program(op, command, editor) {
+            Ok(pending) => pending,
+            Err(ModalError::Program(message)) => {
+                return Err(ModalError::Program(joined(&message, note)));
+            }
+            Err(err) => return Err(err),
+        };
+        if self.ex_run.programs.async_host {
+            self.ex_run.programs.pending = Some(pending);
+            return Ok(DispatchOutcome::Custom(CommandId::new(
+                PROGRAM_START_COMMAND,
+            )));
+        }
+        let PendingProgram {
+            command,
+            input,
+            target,
+        } = pending;
+        let result = self.run_sync_program(&command, input);
+        self.finish_program_inner(&command, target, result, editor)
+    }
+
+    fn prepare_program(
+        &self,
+        op: ProgramOp,
+        command: String,
+        editor: &EditorState,
+    ) -> Result<PendingProgram, ModalError> {
+        let (input, target) = match op {
+            ProgramOp::Show => (None, ProgramTarget::Show),
+            ProgramOp::Filter(range) => {
+                refuse_scratch(editor)?;
+                let rows = self.rows_and_folds(Some(&range), editor)?;
+                let mut input = text_of(rows, editor.active_buffer());
+                input.push('\n');
+                (
+                    Some(input),
+                    ProgramTarget::Filter {
+                        buffer_id: editor.active_buffer_id(),
+                        version: editor.active_buffer().version(),
+                        rows,
+                    },
+                )
+            }
+            ProgramOp::Read(range) => {
+                refuse_scratch(editor)?;
+                let to = self.row_below(range.as_ref(), editor)?;
+                (
+                    None,
+                    ProgramTarget::Read {
+                        buffer_id: editor.active_buffer_id(),
+                        version: editor.active_buffer().version(),
+                        to,
+                    },
+                )
+            }
+        };
+        Ok(PendingProgram {
+            command,
+            input,
+            target,
+        })
+    }
+
+    fn finish_program_inner(
+        &mut self,
+        command: &str,
+        target: ProgramTarget,
+        result: Result<ProgramOutput, String>,
+        editor: &mut EditorState,
+    ) -> Result<DispatchOutcome, ModalError> {
+        let note = names_file_with_percent(command).then_some(PERCENT_NOTE);
+        let outcome = self.as_one_change(editor, |engine, editor| {
+            let output = result.map_err(ModalError::Program)?;
+            match target {
+                ProgramTarget::Show => Ok(engine.finish_show(&output)),
+                ProgramTarget::Filter {
+                    buffer_id,
+                    version,
+                    rows,
+                } => engine.finish_filter(buffer_id, version, rows, output, editor),
+                ProgramTarget::Read {
+                    buffer_id,
+                    version,
+                    to,
+                } => engine.finish_read(buffer_id, version, to, output, editor),
+            }
+        });
+        match outcome {
             Err(ModalError::Program(message)) => Err(ModalError::Program(joined(&message, note))),
             Err(err) => Err(err),
             Ok(message) => {
                 let message = joined(message.as_deref().unwrap_or_default(), note);
-                if !message.is_empty() {
+                if message.is_empty() {
+                    self.status_message.clear();
+                } else {
                     self.status_message.show(message);
                 }
                 Ok(match self.ex_run.programs.output {
@@ -173,44 +342,42 @@ impl ModalEngine {
         Ok(command)
     }
 
-    fn start_program(
+    fn run_sync_program(
         &mut self,
         command: &str,
         input: Option<String>,
-    ) -> Result<ProgramOutput, ModalError> {
+    ) -> Result<ProgramOutput, String> {
         let programs = &mut self.ex_run.programs;
         let runner = programs
             .runner
             .as_ref()
-            .ok_or_else(|| ModalError::Program("Programs can't be run from here".to_owned()))?;
+            .ok_or_else(|| "Programs can't be run from here".to_owned())?;
         programs.ran = true;
-        runner.run(command, input).map_err(ModalError::Program)
+        runner.run(command, input)
     }
 
-    fn show_program(&mut self, command: &str) -> Result<Option<String>, ModalError> {
-        let output = self.start_program(command, None)?;
+    fn finish_show(&mut self, output: &ProgramOutput) -> Option<String> {
         let problem = output.ended.problem();
         let text = String::from_utf8_lossy(&output.printed);
         if text.trim().is_empty() {
-            return Ok(problem.or_else(|| Some("The program printed nothing".to_owned())));
+            return problem.or_else(|| Some("The program printed nothing".to_owned()));
         }
         self.ex_run.programs.output = Some(text.into_owned());
-        Ok(problem)
+        problem
     }
 
-    fn filter_lines(
+    fn finish_filter(
         &mut self,
-        range: &LineRange,
-        command: &str,
+        buffer_id: BufferId,
+        version: BufferVersion,
+        rows: (usize, usize),
+        output: ProgramOutput,
         editor: &mut EditorState,
     ) -> Result<Option<String>, ModalError> {
-        refuse_scratch(editor)?;
-        let rows = self.rows_and_folds(Some(range), editor)?;
-        let mut input = text_of(rows, editor.active_buffer());
-        input.push('\n');
-        let output = self.start_program(command, Some(input))?;
+        let printed = printed_lines(output)?;
+        check_target_buffer(editor, buffer_id, version)?;
         let buf = editor.active_buffer();
-        let edit = match printed_lines(output)? {
+        let edit = match printed {
             Some(text) => replace_lines(&text, rows, buf),
             None => remove_lines(rows, buf),
         };
@@ -219,23 +386,43 @@ impl ModalEngine {
         Ok(None)
     }
 
-    fn read_program(
+    fn finish_read(
         &mut self,
-        range: Option<&LineRange>,
-        command: &str,
+        buffer_id: BufferId,
+        version: BufferVersion,
+        to: usize,
+        output: ProgramOutput,
         editor: &mut EditorState,
     ) -> Result<Option<String>, ModalError> {
-        refuse_scratch(editor)?;
-        let to = self.row_below(range, editor)?;
-        let output = self.start_program(command, None)?;
         let Some(text) = printed_lines(output)? else {
             return Ok(Some("The program printed nothing".to_owned()));
         };
+        check_target_buffer(editor, buffer_id, version)?;
         let edit = insert_lines(&text, to, editor.active_buffer());
         commit(vec![edit], editor)?;
         self.first_non_blank_of(to + text.matches('\n').count(), editor);
         Ok(None)
     }
+}
+
+/// Ensures the buffer targeted by `:[range]!` or `:r !` is still active and
+/// unmodified since the command started.
+fn check_target_buffer(
+    editor: &EditorState,
+    buffer_id: BufferId,
+    version: BufferVersion,
+) -> Result<(), ModalError> {
+    let Some(buf) = editor.buffer(buffer_id) else {
+        return Err(ModalError::Program(
+            "The text was not changed. The buffer was closed".to_owned(),
+        ));
+    };
+    if editor.active_buffer_id() != buffer_id || buf.version() != version {
+        return Err(ModalError::Program(
+            "The text was not changed. The buffer changed while the program ran".to_owned(),
+        ));
+    }
+    refuse_scratch(editor)
 }
 
 /// Fails before the program runs, not after.

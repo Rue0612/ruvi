@@ -5,7 +5,7 @@ use super::pending_save::{Step, run_action, run_queued};
 use super::read_only_view::{open_help_topic, open_messages};
 use super::services::finish_open_file;
 use crate::*;
-use ruvi_modal::ex_run::PROGRAM_OUTPUT_COMMAND;
+use ruvi_modal::ex_run::{PROGRAM_OUTPUT_COMMAND, PROGRAM_START_COMMAND};
 
 pub(crate) fn execute_actions(
     actions: Vec<Action>,
@@ -149,6 +149,9 @@ pub(crate) fn execute_single_action(
                         sync_viewport(editor, grid.width(), grid.height());
                     }
                 }
+                DispatchOutcome::Custom(cmd_id) if cmd_id.as_str() == PROGRAM_START_COMMAND => {
+                    super::programs::start(modal, services);
+                }
                 DispatchOutcome::Custom(cmd_id) if cmd_id.as_str() == PROGRAM_OUTPUT_COMMAND => {
                     super::programs::show_output(editor, modal, grid);
                 }
@@ -180,7 +183,7 @@ pub(crate) fn execute_single_action(
                     if cmd_id.as_str() == lsp::hints::TOGGLE_COMMAND =>
                 {
                     let message = if services.lsp.is_none() {
-                        "Language servers are turned off (lsp = false)"
+                        lsp::nav::TURNED_OFF
                     } else if editor.toggle_inlay_hints() {
                         "Inlay hints on"
                     } else {
@@ -196,7 +199,7 @@ pub(crate) fn execute_single_action(
                 {
                     let message = match services.lsp.as_mut() {
                         Some(lsp) => lsp.format(editor),
-                        None => Some("Language servers are turned off (lsp = false)".to_owned()),
+                        None => Some(lsp::nav::TURNED_OFF.to_owned()),
                     };
                     if let Some(message) = message {
                         modal.set_status_message(Some(message));
@@ -208,9 +211,7 @@ pub(crate) fn execute_single_action(
                     if let Some(kind) = lsp::nav::kind_of_command(cmd_id.as_str()) {
                         let message = match services.lsp.as_mut() {
                             Some(lsp) => lsp.request(editor, kind),
-                            None => {
-                                Some("Language servers are turned off (lsp = false)".to_owned())
-                            }
+                            None => Some(lsp::nav::TURNED_OFF.to_owned()),
                         };
                         if let Some(message) = message {
                             modal.set_status_message(Some(message));

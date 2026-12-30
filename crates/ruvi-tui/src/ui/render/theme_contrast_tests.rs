@@ -75,7 +75,12 @@ fn audited_ui_text_pairs(theme: &UiTheme) -> Vec<(&'static str, Color, Color)> {
 
 fn audited_editor_text_pairs(theme: &UiTheme) -> Vec<(&'static str, Color, Color)> {
     let t = theme;
-    let (cl, muted) = (t.cursorline_bg, t.plugin_fg(PluginRole::Muted));
+    let (cl, fb, sep) = (t.cursorline_bg, t.float_bg, t.which_key_separator_fg);
+    let (muted, cp, cs) = (
+        t.plugin_fg(PluginRole::Muted),
+        t.chat_panel_bg(),
+        t.chat_selected_bg(),
+    );
     vec![
         ("fg on bg", t.fg, t.bg),
         ("fg on cursorline_bg", t.fg, cl),
@@ -84,24 +89,12 @@ fn audited_editor_text_pairs(theme: &UiTheme) -> Vec<(&'static str, Color, Color
         ("gutter_fg on cursorline_bg", t.gutter_fg, cl),
         ("gutter_active_fg on cursorline_bg", t.gutter_active_fg, cl),
         ("sign_fg on bg", t.sign_fg, t.bg),
-        ("sign_fg on float_bg", t.sign_fg, t.float_bg),
-        (
-            "PluginRole::Muted on chat_panel_bg",
-            muted,
-            t.chat_panel_bg(),
-        ),
-        (
-            "PluginRole::Muted on chat_selected_bg",
-            muted,
-            t.chat_selected_bg(),
-        ),
+        ("sign_fg on float_bg", t.sign_fg, fb),
+        ("PluginRole::Muted on chat_panel_bg", muted, cp),
+        ("PluginRole::Muted on chat_selected_bg", muted, cs),
         ("foldcolumn_fg on bg", t.foldcolumn_fg, t.bg),
         ("foldcolumn_fg on cursorline_bg", t.foldcolumn_fg, cl),
-        (
-            "which_key_separator_fg on float_bg",
-            t.which_key_separator_fg,
-            t.float_bg,
-        ),
+        ("which_key_separator_fg on float_bg", sep, fb),
         ("folded_fg on folded_bg", t.folded_fg, t.folded_bg),
         ("search_fg on search_bg", t.search_fg, t.search_bg),
         (
@@ -110,6 +103,11 @@ fn audited_editor_text_pairs(theme: &UiTheme) -> Vec<(&'static str, Color, Color
             t.cursearch_bg,
         ),
         ("yank_fg on yank_bg", t.yank_fg, t.yank_bg),
+        (
+            "inlay_hint_fg on inlay_hint_bg",
+            t.inlay_hint_fg,
+            t.inlay_hint_bg,
+        ),
     ]
 }
 
@@ -481,5 +479,17 @@ fn substitute_preview_meets_wcag_aa_contrast() {
             ("new text", t.float_bg, t.git.added),
         ];
         assert_min_contrast("substitute preview", &pairs, WCAG_AA_TEXT);
+    }
+}
+
+#[test]
+fn inlay_hints_meet_wcag_aa_contrast() {
+    for (name, t) in [
+        ("catppuccin-mocha", UiTheme::catppuccin_mocha_transparent()),
+        ("high-contrast", opaque_high_contrast()),
+    ] {
+        let (fg, bg) = (t.inlay_hint_fg, t.inlay_hint_bg);
+        let pairs = [("inlay_hint_fg on inlay_hint_bg", fg, bg)];
+        assert_min_contrast(name, &pairs, WCAG_AA_TEXT);
     }
 }
