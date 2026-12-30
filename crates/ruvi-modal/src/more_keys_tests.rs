@@ -126,3 +126,24 @@ fn a_command_after_ctrl_o_that_does_not_exist_goes_back_to_insert() {
     let (text, engine) = run("one", "ia<C-o>gyb");
     assert_eq!((text.as_str(), engine.mode()), ("abone", Mode::Insert));
 }
+
+/// On a text the user can't change, a key that starts typing leaves Normal
+/// mode alone and says why, even when the text is empty, as under a map.
+#[test]
+fn no_key_starts_typing_in_a_text_that_cannot_change() {
+    for text in ["", "one two\nthree\n"] {
+        for keys in [
+            "i", "a", "I", "A", "o", "O", "s", "S", "C", "cc", "cw", "ciw", "R", "gi", "gI", "3i",
+            "vc", "<C-v>I", "<C-v>A", ".",
+        ] {
+            let mut engine = ModalEngine::new();
+            let mut editor = EditorState::new();
+            let id = editor.open_text(text, None);
+            assert!(editor.set_scratch(id));
+            type_keys(&mut engine, &mut editor, keys);
+            assert_ne!(engine.mode(), Mode::Insert, "{keys} on {text:?}");
+            let said = engine.status_message().unwrap_or_default();
+            assert!(said.starts_with("E21"), "{keys} on {text:?}: {said:?}");
+        }
+    }
+}
