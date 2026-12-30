@@ -1,0 +1,18 @@
+# `<C-v>` in the command line types the next key as it is.
+
+text one\ntwo\nthree
+:norm A!<C-v><Esc>0x<CR> => ne!\ntwo\nthree @0,0
+:norm ox<C-v><CR>y<CR> => one\nx\ny\ntwo\nthree @2,0
+:s/n/<C-v><CR>/<CR> => o\ne\ntwo\nthree @1,0
+:s/n/\r/<CR> => o\ne\ntwo\nthree @1,0
+:s/n/<C-v>u00e9/<CR> => oée\ntwo\nthree @0,0
+:s/n/<C-v>65/<CR> => oAe\ntwo\nthree @0,0
+:s/n/<C-q>x41/<CR> => oAe\ntwo\nthree @0,0
+/<C-v>116h<CR>x => one\ntwo\nhree @2,0
+
+text a\tb
+:norm f<C-v><Tab>x<CR> => ab @0,1
+:s/<C-v><Tab>/-/<CR> => a-b @0,0
+lr<Tab> => a\tb @0,1
+f<Tab>x => ab @0,1
+:%s/\t/\r/<CR> => a\nb @1,0
