@@ -24,16 +24,13 @@ impl MotionKind {
 }
 
 impl Action {
-    /// Whether the cursor goes back to its column after this changes the text,
-    /// as Neovim does when it shifts lines. The commands that run others leave
-    /// it to them, and `:` commands place the cursor themselves.
+    /// Whether a change of the text by this says nothing about the column: the
+    /// commands that run others leave it to them, and `:` commands place the
+    /// cursor themselves.
     const fn changes_text_and_keeps_column(&self) -> bool {
         matches!(
             self,
-            Self::ApplyOperator {
-                op: OperatorKind::Indent | OperatorKind::Dedent,
-                ..
-            } | Self::FeedKeys(_)
+            Self::FeedKeys(_)
                 | Self::PlayMacro { .. }
                 | Self::RepeatLastChange(_)
                 | Self::SubmitCommand

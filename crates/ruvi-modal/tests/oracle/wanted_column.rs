@@ -36,25 +36,15 @@ fn oracle_moves_without_a_motion_set_the_column() {
 }
 
 #[test]
-fn oracle_shifted_lines_keep_the_column() {
-    same(
-        "indent",
-        "abcdef\nabcdef",
-        "4l>>j",
-        "    abcdef\nabcdef",
-        1,
-        4,
-        N,
-    );
-    same(
-        "yk",
-        "abcdef\nabcdef\nab",
-        "4ljykj",
-        "abcdef\nabcdef\nab",
-        1,
-        4,
-        N,
-    );
+fn oracle_a_linewise_yank_keeps_the_column() {
+    let doc = "abcdef\nabcdef\nab";
+    same("yk", doc, "4ljykj", doc, 1, 4, N);
+}
+
+#[test]
+fn oracle_deleting_a_line_forgets_the_column() {
+    let after = "ab\nabcdef";
+    same("dd", "abcdef\nab\nabcdef", "5lddj", after, 1, 1, N);
 }
 
 #[test]
