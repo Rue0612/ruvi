@@ -28,6 +28,10 @@ The same box, with the bar in the accent color. Code in it has the colors of its
 
 ![Documentation](https://raw.githubusercontent.com/Rue0612/ruvi-media/d9e5bf29703742b203ae19b51365a154147176b1/ruvi/float-details/1-hover-f.png)
 
+A box by the cursor with more lines than fit says which ones it shows and `C-d/C-u`, the keys that scroll it without entering it.
+
+![A long box by the cursor, scrolled](https://raw.githubusercontent.com/Rue0612/ruvi-media/ca62c63929a1da6e3cef564f469e08ec0803e1c7/ruvi/stitch-20261230/466-depois-2.png)
+
 The signature is one line, above the cursor's. It opens as the arguments of a call are typed, and stays with the completion menu, which is below. With no room above, it goes below; with no room left beside the menu, it waits. The parameter being typed is underlined and bold.
 
 ![Signature](https://raw.githubusercontent.com/Rue0612/ruvi-media/0ac35e2e4fe6e643dbefa25b7677241d96ccdcad/ruvi/signature-while-typing/1-typing.png)
