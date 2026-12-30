@@ -35,8 +35,8 @@ pub use self::types::{
     FlowUpdateSpec, FlowViewMode, HOST_NODE_PREFIX, MAX_ACTION_LABEL_CHARS, MAX_CARD_ACTIONS,
     MAX_CARD_EDGES, MAX_CARD_NODES, MAX_COUNT_LABEL_CHARS, MAX_EDGE_LABEL_CHARS,
     MAX_FILTER_LABEL_CHARS, MAX_FLOW_ACTIONS, MAX_FLOW_COLUMNS, MAX_FLOW_EDGES, MAX_FLOW_FILTERS,
-    MAX_FLOW_NODES, MAX_FLOW_TAGS, MAX_FLOW_TITLE_CHARS, MAX_FLOWS_PER_PLUGIN, MAX_GROUP_CHARS,
-    MAX_INPUT_CHARS, MAX_NODE_BODY_CHARS, MAX_NODE_TITLE_CHARS, MAX_TAG_CHARS,
+    MAX_FLOW_FOLDERS, MAX_FLOW_NODES, MAX_FLOW_TAGS, MAX_FLOW_TITLE_CHARS, MAX_FLOWS_PER_PLUGIN,
+    MAX_GROUP_CHARS, MAX_INPUT_CHARS, MAX_NODE_BODY_CHARS, MAX_NODE_TITLE_CHARS, MAX_TAG_CHARS,
 };
 pub use self::validate::format_flow_title;
 
@@ -44,7 +44,8 @@ use self::card::validate_line;
 use self::map_actions::validate_map_actions;
 use self::validate::{
     apply_update, sanitize_checked_single, sanitize_single_line, validate_active_filter,
-    validate_columns, validate_edges, validate_filters, validate_groups, validate_nodes,
+    validate_columns, validate_edges, validate_filters, validate_folders, validate_groups,
+    validate_nodes,
 };
 
 pub use self::typing::CardTyping;
@@ -93,6 +94,7 @@ impl FlowStore {
         let groups = validate_groups(spec.groups)?;
         let columns = validate_columns(spec.columns)?;
         let stages = validate_columns(spec.stages)?;
+        let folders = validate_folders(&spec.folders)?;
         let map_name = spec.map_name.unwrap_or_default();
         let map_name = sanitize_checked_single(&map_name, "mapName", MAX_VIEW_NAME_CHARS)?;
         let summary = validate_line(spec.summary, "summary")?;
@@ -128,6 +130,7 @@ impl FlowStore {
             layout: spec.layout,
             columns,
             stages,
+            folders,
             map_name,
             summary,
             revision: 1,

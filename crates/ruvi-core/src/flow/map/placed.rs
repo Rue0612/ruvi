@@ -10,7 +10,7 @@ use super::super::session::FlowSession;
 use super::around::{ROWS, around_slot, behind, card_box, card_rows, row_step};
 use super::columns::Columns;
 use super::follow::way_to;
-use super::{MapLayout, MapLink, MapSizes, MapStep, MapView, MapZoom, afar};
+use super::{MapLayout, MapLink, MapSizes, MapStep, MapView, MapZoom, afar, folders};
 use crate::flow::FlowStyle;
 
 /// The middle of a map.
@@ -27,13 +27,17 @@ fn card(session: &FlowSession, node: usize) -> Option<&FlowCardState> {
 pub(super) fn is_placed(session: &FlowSession) -> bool {
     let cards = session.nodes.iter().filter_map(|n| n.card.as_ref());
     let mut cards = cards;
-    cards.any(|c| c.map.is_some() || c.place.is_some() || c.opens.is_some())
+    !session.folders.is_empty()
+        || cards.any(|c| c.map.is_some() || c.place.is_some() || c.opens.is_some())
 }
 
 /// The nodes on map `name`; `None` is the outer one.
 pub(super) fn nodes_on(session: &FlowSession, name: Option<&str>) -> Vec<usize> {
     let on = |n: &usize| card(session, *n).and_then(|c| c.map.as_deref()) == name;
-    (0..session.nodes.len()).filter(on).collect()
+    let nodes = (0..session.nodes.len()).filter(on);
+    nodes
+        .filter(|n| !folders::only_on_timeline(session, *n))
+        .collect()
 }
 
 /// Whether map `name` has cards.

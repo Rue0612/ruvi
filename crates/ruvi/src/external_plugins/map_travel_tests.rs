@@ -170,3 +170,36 @@ fn the_way_is_slow_at_both_ends_and_whole_at_the_end() {
     assert!(at(30) < 100 && at(270) > 900);
     assert_eq!((part(-7, 500), part(7, 500), part(7, 0)), (-4, 4, 0));
 }
+
+/// Two versions with a task each, on the timeline of a 100x24 screen.
+fn versions() -> Screen {
+    let mut screen = screen(true);
+    let version =
+        |id: &str| json!({ "id": id, "title": id, "card": { "label": id, "border": "folder" } });
+    let task = |id: &str, folder: &str| json!({ "id": id, "title": id, "card": { "stage": "Now", "folder": folder } });
+    let params = json!({ "title": "Versions", "layout": "stages",
+        "stages": [{ "label": "Now" }], "folders": ["v1", "v2"],
+        "nodes": [version("v1"), version("v2"), task("sort", "v1"), task("history", "v2")] });
+    let params: UiFlowOpenParams = serde_json::from_value(params).unwrap();
+    let _ = screen.ui.flows.handle_open("harness", params).unwrap();
+    let _ = screen.ui.sync_maps(&mut screen.editor);
+    let _ = screen.after(0);
+    let _ = screen.after(2 * GLIDE_MS);
+    screen
+}
+
+#[test]
+fn another_folder_takes_its_cards_out_and_puts_the_others_in() {
+    let mut screen = versions();
+    let here = layout_here(&mut screen.ui.maps, &mut screen.ui.flows, &screen.editor);
+    let (view, session, _) = here.unwrap();
+    let _ = view.select(session, "v2");
+    let _ = screen.after(0);
+    let moving = screen.moving();
+    let ids: Vec<_> = moving.iter().map(|(id, ..)| id.as_str()).collect();
+    assert_eq!(ids.len(), 2, "{ids:?}");
+    assert!(ids.contains(&"sort") && ids.contains(&"history"));
+    // `history` starts at the folder it comes out of, over the headings.
+    let (_, at, _) = moving.iter().find(|(id, ..)| id == "history").unwrap();
+    assert!(at.1 < 4, "{at:?}");
+}

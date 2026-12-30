@@ -39,9 +39,12 @@ fn center(b: &MapBox) -> (usize, usize) {
 
 impl MapLayout {
     /// Whether the selected card is a hub that opens its own map: on the
-    /// whole map, when there is more than one.
+    /// whole map, when there is more than one. Or a folder that has cards.
     #[must_use]
     pub fn goes_in(&self, session: &FlowSession) -> bool {
+        if self.folders.open().is_some_and(|open| open.selected) {
+            return !self.boxes.is_empty();
+        }
         if placed::is_placed(session) {
             let opens = self
                 .selected()
@@ -141,7 +144,7 @@ impl MapView {
     ) -> bool {
         let map = self.layout_cached(session, sizes);
         if session.layout.is_board() {
-            let to = board::toward(&map, direction);
+            let to = board::toward(session, &map, direction);
             return to.is_some_and(|id| self.select(session, &id));
         }
         let Some(from) = map.selected() else {
@@ -342,6 +345,9 @@ impl MapView {
         match session.layout {
             FlowLayout::Around => return self.enter_hub(session, map),
             FlowLayout::Columns | FlowLayout::Stages => {
+                if self.enter_folder(session, map) {
+                    return true;
+                }
                 let card = map.selected().map(|b| b.id.clone());
                 return card.is_some_and(|card| self.enter_placed(session, &card));
             }
@@ -391,7 +397,7 @@ impl MapView {
     /// it selected. Returns whether there was a level to leave.
     pub fn leave_group(&mut self, session: &mut FlowSession) -> bool {
         if session.layout != FlowLayout::Tree && placed::is_placed(session) {
-            return self.leave_placed(session);
+            return self.leave_placed(session) || self.leave_folder(session);
         }
         let Some(label) = self.level.take() else {
             return false;
