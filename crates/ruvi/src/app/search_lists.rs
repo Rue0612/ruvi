@@ -10,12 +10,14 @@ use ruvi_core::coords::BufferPoint;
 use ruvi_modal::keymap_spec::name_of_action;
 use ruvi_modal::{CommandId, KeyScope, KeymapRegistry, word_under_cursor};
 
+use ruvi_protocols::lsp::navigate::NavKind;
+
 use crate::app::read_only_view::open_help_topic;
 use crate::cmdline_completion::listed_commands;
 use crate::external_plugins::PENDING;
 use crate::features::picker::{
-    self, FILES_COMMAND, GREP_COMMAND, LINES_COMMAND, ListItem, PROBLEMS_COMMAND, Picker,
-    RECENT_COMMAND, TABS_COMMAND,
+    self, FILES_COMMAND, GREP_COMMAND, LINES_COMMAND, ListItem, PROBLEMS_COMMAND,
+    PROJECT_SYMBOLS_COMMAND, Picker, RECENT_COMMAND, SYMBOLS_COMMAND, TABS_COMMAND,
 };
 use crate::*;
 
@@ -28,11 +30,13 @@ const COMMANDS: &str = "picker.commands";
 const CONFIG: &str = "picker.config";
 
 /// The searches `<leader>ss` lists, by command.
-const LISTED: [(&str, &str); 12] = [
+const LISTED: [(&str, &str); 14] = [
     (FILES_COMMAND, "Files of the project"),
     (GREP_COMMAND, "Text in the project"),
     (WORD, "Word under the cursor"),
     (LINES_COMMAND, "Lines of this file"),
+    (SYMBOLS_COMMAND, "Symbols of this file"),
+    (PROJECT_SYMBOLS_COMMAND, "Symbols of the project"),
     (PROBLEMS_COMMAND, "Problems of the open files"),
     (TABS_COMMAND, "Open tabs"),
     (RECENT_COMMAND, "Recent files"),
@@ -56,6 +60,8 @@ pub(crate) fn is_command(id: &str) -> bool {
         WORD,
         LINES_COMMAND,
         PROBLEMS_COMMAND,
+        SYMBOLS_COMMAND,
+        PROJECT_SYMBOLS_COMMAND,
         SEARCHES,
         RESUME,
         HELP,
@@ -75,6 +81,10 @@ pub(crate) fn open(
     grid: &mut CellGrid,
     services: &mut RuntimeServices,
 ) {
+    if id == SYMBOLS_COMMAND {
+        ask_symbols(editor, modal, services);
+        return;
+    }
     if id == RESUME {
         resume(editor, modal, config, grid, services);
         return;
@@ -102,6 +112,16 @@ pub(crate) fn open(
         }
         return;
     }
+    if id == PROJECT_SYMBOLS_COMMAND {
+        let problem = match services.lsp.as_mut() {
+            Some(lsp) => lsp.cannot_find_symbols(editor),
+            None => Some(lsp::nav::TURNED_OFF),
+        };
+        if let Some(problem) = problem {
+            modal.set_status_message(Some(problem.to_owned()));
+            return;
+        }
+    }
     services.plugins.load(picker::PLUGIN_NAME);
     let Some(picker) = services.plugins.get_mut::<Picker>() else {
         return;
@@ -113,6 +133,7 @@ pub(crate) fn open(
             None => modal.set_status_message(Some(NO_WORD.to_owned())),
         },
         LINES_COMMAND => picker.open_lines(editor),
+        PROJECT_SYMBOLS_COMMAND => picker.open_project_symbols(),
         PROBLEMS_COMMAND => picker.open_problems(editor),
         SEARCHES => picker.open_list(SEARCHES, "Searches", search_items(modal.registry())),
         HELP => picker.open_list(HELP, "Help", help_items()),
@@ -123,6 +144,67 @@ pub(crate) fn open(
         }
         _ => {}
     }
+}
+
+/// Asks the language server what the file defines. [`show_symbols`] opens the
+/// list when the answer comes.
+fn ask_symbols(editor: &mut EditorState, modal: &mut ModalEngine, services: &mut RuntimeServices) {
+    if let Some(picker) = services.plugins.get_mut::<Picker>() {
+        picker.start_afresh();
+    }
+    let message = match services.lsp.as_mut() {
+        Some(lsp) => lsp.request(editor, NavKind::Symbols),
+        None => Some(lsp::nav::TURNED_OFF.to_owned()),
+    };
+    if let Some(message) = message {
+        modal.set_status_message(Some(message));
+    }
+}
+
+/// Opens the list of symbols that a server just gave, unless the user went on
+/// to something else meanwhile. Returns whether the screen changed.
+pub(crate) fn show_symbols(
+    editor: &EditorState,
+    modal: &ModalEngine,
+    services: &mut RuntimeServices,
+) -> bool {
+    let lsp = services.lsp.as_mut();
+    let Some(symbols) = lsp.and_then(lsp::sync::LspSync::take_symbols) else {
+        return false;
+    };
+    let busy = modal.mode() != Mode::Normal
+        || modal.waits_for_key()
+        || editor.dialog().is_some()
+        || services.plugins.focused().is_some();
+    if busy || !services.plugins.load(picker::PLUGIN_NAME) {
+        return false;
+    }
+    if let Some(picker) = services.plugins.get_mut::<Picker>() {
+        picker.open_symbols(editor, symbols);
+    }
+    true
+}
+
+/// Brings the text typed in the list of the project's symbols to the language
+/// server, and the answer back. Returns whether the screen changed.
+pub(crate) fn find_symbols(
+    editor: &EditorState,
+    modal: &mut ModalEngine,
+    services: &mut RuntimeServices,
+) -> bool {
+    let (Some(lsp), Some(picker)) = (services.lsp.as_mut(), services.plugins.get_mut::<Picker>())
+    else {
+        return false;
+    };
+    let reply = lsp.take_found_symbols();
+    let changed = reply.is_some();
+    if let Some(failure) = reply.and_then(|reply| picker.answer_symbols(reply)) {
+        modal.set_status_message(Some(failure));
+    }
+    if let Some(query) = picker.next_symbol_search() {
+        lsp.find_symbols(editor, query);
+    }
+    changed
 }
 
 /// Opens the last search again, with its text and its row.

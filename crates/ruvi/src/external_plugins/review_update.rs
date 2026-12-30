@@ -7,7 +7,7 @@ use ruvi_protocols::jsonrpc::ResponseError;
 use ruvi_protocols::plugin::{ReviewBase, ReviewFileChange, ReviewUpdateParams};
 
 use super::super::invalid;
-use super::super::review_list::check_changes;
+use super::super::review_list::{check_changes, check_files};
 use super::super::review_pull::check_bases;
 use super::super::roots::Root;
 use super::{PluginReviews, prepare_review_file};
@@ -63,6 +63,9 @@ impl PluginReviews {
         let mut fresh = changes
             .map(|(i, change)| prepare_review_file(i, change, editor, allowed_roots))
             .collect::<Result<Vec<ReviewFile>, _>>()?;
+        if session.list.is_some() {
+            check_files(&fresh, editor)?;
+        }
         let (mut files, mut same) = (Vec::new(), Vec::new());
         for old in &session.files {
             let again = fresh.iter().position(|f| f.path == old.path);

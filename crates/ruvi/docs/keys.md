@@ -25,6 +25,8 @@ Every default key by mode. `<leader>` is Space. Any key here can be changed or d
 - `<leader>hp` — List what waits for you in the chats (`:help keys`, Chat tab)
 - `K` — Documentation (`:help lsp`)
 - `grd` / `gd` / `grD` / `grt` / `gri` / `grr` — Definition / definition / declaration / type / implementation / references (`:help lsp`)
+- `gO` — Find a function, type or other symbol of this file (`:help picker`)
+- `gW` — The same in the whole project (`:help picker`)
 - `grn` — Rename the symbol (`:help lsp`)
 - `<leader>uh` — Toggle inlay hints (`:help lsp`)
 - `gra` — Code actions, also in Visual mode (`:help lsp`)

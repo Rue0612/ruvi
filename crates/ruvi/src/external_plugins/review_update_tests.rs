@@ -147,6 +147,22 @@ fn an_updated_review_applies_to_the_changed_file() {
     assert_eq!(applied, "top\nA\nb\nc\nd\ne\n");
 }
 
+/// What the user accepted goes only where they read it.
+#[test]
+fn an_accepted_line_is_not_applied_elsewhere() {
+    let mut fx = Fixture::new();
+    let path = fx.file("x.rs");
+    fx.update(vec![change(&path, BEFORE, "a\nnew\nb\nc\nd\ne\n")])
+        .unwrap();
+    fx.go_to_review();
+    fx.cursor_to(1);
+    assert_eq!(fx.run(ACCEPT_HUNK), ReviewCommand::Done(None));
+    assert_eq!(fx.decisions(0), [Accepted]);
+    fx.update(vec![change(&path, BEFORE, "a\nb\nc\nd\nnew\ne\n")])
+        .unwrap();
+    assert_eq!(fx.decisions(0), [Pending]);
+}
+
 /// The tab, the windows and the line under the cursor stay; the old text is
 /// not one `u` away; both sides show the new texts.
 #[test]
