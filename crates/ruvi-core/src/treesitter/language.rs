@@ -21,6 +21,7 @@
 //! listing it in `disabled` turns it off without removing it.
 
 use super::library;
+use super::queries::Indents;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -69,7 +70,8 @@ pub struct LanguageConfig {
     name: String,
     language: Language,
     highlights: Query,
-    folds: Option<Query>,
+    pub(super) folds: Option<Query>,
+    pub(super) indents: Indents,
 }
 
 impl LanguageConfig {
@@ -87,28 +89,8 @@ impl LanguageConfig {
             language,
             highlights,
             folds: None,
+            indents: Indents::default(),
         })
-    }
-
-    /// Adds a `folds.scm` query. A query that does not compile (for example
-    /// one written for another grammar version) is logged and ignored, so
-    /// highlighting still works without folds.
-    #[must_use]
-    pub fn with_folds(mut self, folds: &str) -> Self {
-        if folds.trim().is_empty() {
-            return self;
-        }
-        match Query::new(&self.language, folds) {
-            Ok(query) => self.folds = Some(query),
-            Err(err) => log::warn!("ignoring folds.scm for `{}`: {err}", self.name),
-        }
-        self
-    }
-
-    /// The compiled `folds.scm` query, if the package has a valid one.
-    #[must_use]
-    pub const fn folds(&self) -> Option<&Query> {
-        self.folds.as_ref()
     }
 
     /// The grammar's name (also its filetype, e.g. `rust`).
@@ -494,7 +476,10 @@ fn load_package(package: &Package) -> Result<LanguageConfig, GrammarError> {
             }
         }
     }
-    let folds =
-        std::fs::read_to_string(package.dir.join("queries").join("folds.scm")).unwrap_or_default();
-    Ok(LanguageConfig::new(name, language, &highlights)?.with_folds(&folds))
+    let read_query = |file: &str| {
+        std::fs::read_to_string(package.dir.join("queries").join(file)).unwrap_or_default()
+    };
+    Ok(LanguageConfig::new(name, language, &highlights)?
+        .with_folds(&read_query("folds.scm"))
+        .with_indents(&read_query("indents.scm")))
 }

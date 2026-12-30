@@ -76,6 +76,7 @@ Every key, with its type, default and use. Keys in a `[table]` are written `tabl
 - `yank_highlight` — Integer ms, `150`. Flash yanked text; `0` turns it off
 - `autopairs` — Bool, `true`. Close brackets and quotes (`:help autopairs`)
 - `guess_indent` — Bool, `true`. Detect the indent when a file opens
+- `syntax_indent` — Bool, `true`. Indent new lines by the grammar's syntax tree
 - `fixendofline` — Bool, `true`. A save ends the last line with a line break if it has none. An empty file stays empty, and `insert_final_newline` in `.editorconfig` wins
 - `which_key` — Bool, `true`. Key hints panel (`:help which-key`)
 - `which_key_position` — `"bottom"` or `"corner"`, `"bottom"`. Where the key hints panel sits

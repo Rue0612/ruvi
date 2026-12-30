@@ -39,6 +39,8 @@ const TOPICS: &[HelpTopic] = &[
             "redo",
             "surround",
             "autopairs",
+            "syntax_indent",
+            "indent",
             "invisible",
         ],
         markdown: include_str!("../docs/editing.md"),

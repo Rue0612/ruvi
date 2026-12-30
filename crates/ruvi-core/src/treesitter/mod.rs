@@ -5,9 +5,11 @@
 //! the binary: every language is an installable grammar package, see
 //! [`GrammarRegistry`].
 
+mod indent;
 mod language;
 mod library;
 mod once;
+mod queries;
 mod syntax;
 
 pub use language::{
@@ -18,6 +20,8 @@ pub use library::drop_source;
 pub use once::{ColorSpan, colors_of_text};
 pub use syntax::{FoldRange, HighlightSpan, Syntax, SyntaxError};
 
+#[cfg(test)]
+mod indent_tests;
 #[cfg(test)]
 mod library_tests;
 #[cfg(test)]

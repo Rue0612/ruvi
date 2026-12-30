@@ -434,25 +434,6 @@ impl Default for SurroundConfig {
     }
 }
 
-/// Indent guides (`[indent_guides]` in `config.toml`), like indent-blankline.nvim.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct IndentGuidesConfig {
-    /// Draw `▎` guides on indent levels (`true`).
-    pub enabled: bool,
-    /// Highlight the tree-sitter scope around the cursor (`true`).
-    pub scope: bool,
-}
-
-impl Default for IndentGuidesConfig {
-    fn default() -> Self {
-        Self {
-            enabled: true,
-            scope: true,
-        }
-    }
-}
-
 /// Todo comment highlights (`[todo_comments]` in `config.toml`), like todo-comments.nvim.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -572,6 +553,8 @@ pub struct RuviConfig {
     pub autopairs: bool,
     /// Detect tabs vs spaces and the indent width on open, like guess-indent.nvim (`true`).
     pub guess_indent: bool,
+    /// Indent new lines by the grammar's syntax tree (`true`).
+    pub syntax_indent: bool,
     /// End the last line with a line break on save (`true`, like Vim).
     pub fixendofline: bool,
     /// Tabline: `0` never, `1` only with 2+ tabs, `2` always (`1`, like Vim).
@@ -730,6 +713,7 @@ impl Default for RuviConfig {
             yank_highlight: 150,
             autopairs: true,
             guess_indent: true,
+            syntax_indent: true,
             fixendofline: true,
             file_tree: true,
             file_tree_layout: FileTreeLayout::Float,
@@ -962,10 +946,12 @@ pub use approve::{
 };
 mod git_signs;
 pub mod history;
+mod indent_guides;
 pub mod report;
 pub mod shipped;
 pub use self::file_tree::{FILE_TREE_WIDTH, FileTreeLayout};
 pub use self::git_signs::GitSignsConfig;
+pub use self::indent_guides::IndentGuidesConfig;
 pub use self::statusline::StatuslineStyleName;
 mod log_file;
 mod lsp_progress;
