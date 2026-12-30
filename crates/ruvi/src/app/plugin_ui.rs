@@ -196,6 +196,7 @@ pub(crate) fn tick(
     externals
         .plugin_ui_mut()
         .sync_card_keys(editor, modal.registry());
+    externals.plugin_ui_mut().sync_list_keys(modal.registry());
     redraw |= ask_next(editor, modal, services);
     redraw | super::questions::show_windows(editor, modal, services)
 }
@@ -336,6 +337,9 @@ pub(crate) fn render_docked(
 ) {
     let tab = editor.active_tab_id();
     let area = dock_area(editor);
+    if ui.render_list_bar(editor, grid, theme) {
+        return;
+    }
     if let Some(snapshot) = ui.reviews.snapshot_in_tab(tab) {
         let owner = ui.reviews.owner_in_tab(tab).unwrap_or_default();
         render_review_bar(&snapshot, area, grid, &theme.for_plugin(owner));

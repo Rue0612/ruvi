@@ -62,7 +62,7 @@ use self::viewport::{
     ensure_cursor_visible_in_window, rebuild_window_display_map,
     rebuild_window_display_map_with_edits,
 };
-pub use self::virtual_lines::{VirtualLine, VirtualLineKind, WindowVirtualLines};
+pub use self::virtual_lines::{ListRow, VirtualLine, VirtualLineKind, WindowVirtualLines};
 
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};

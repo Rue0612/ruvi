@@ -148,6 +148,8 @@ When the review comes with a map, opening it shows the map, and you can answer f
 - A plugin can update an open review when your files change, such as after you accept another one. Your answers stay on the changes that are still the same, and so do your edits. Any other change waits for you again
 - `<leader>hq` — Quit, applying nothing; closing a window does the same
 
+A plugin can also show a list of texts, such as notes that an agent wrote, for you to keep or leave out. It opens as plain text you can edit, with no diff. The line above each text says whether it is kept: `<leader>hah` keeps the one under the cursor, `<leader>hrh` leaves it out and asks for no reason, `]c` goes to the next one, and `<leader>hf` finishes with those you kept. The bottom of the screen shows these keys.
+
 ## Chat tab (`harness-chat`)
 
 A plugin's chat has its own tab, drawn by Ruvi. Your messages, reviews, questions and permission asks are panels; the agent's text, tools and turn ends start with a mark. Work that goes on apart from the chat, such as another agent, is one line with its state at the right: `●` goes on (in the warning color while it waits for you), `✓` ended, `✗` failed, `■` was stopped. It hangs from the answer that started it, or stands alone. The chat follows new blocks until you move. Sending a message goes back to the end, so the chat follows the answer. Keys are in `[keymaps.chat]`. The mouse wheel scrolls, a click selects a message (on a review or a task it also opens it), and a click in the text box writes there.

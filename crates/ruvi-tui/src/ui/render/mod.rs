@@ -17,6 +17,7 @@ mod pane_view;
 mod rounded_box;
 mod substitute_preview;
 mod tab_draw;
+mod text_list;
 mod theme;
 mod virtual_rows;
 
