@@ -44,6 +44,8 @@ pub(crate) enum DialogOwner {
     /// Closing a file, or quitting, with unsaved changes. `can_save` says the
     /// question offered to save them.
     SaveChanges { can_save: bool },
+    /// Running an expression in the debugged program (decision 0059).
+    Expression,
     /// First-run consent prompt to enable `ruvi-home` without a sandbox on
     /// macOS/Windows (decision 0006 & decision 0019).
     UnsandboxedHome(Unsandboxed),
@@ -117,7 +119,6 @@ impl DialogState {
         self.owner.is_some()
     }
 
-    #[cfg(test)]
     /// Current dialog owner, if any.
     #[must_use]
     pub(crate) const fn owner(&self) -> Option<&DialogOwner> {
@@ -213,21 +214,24 @@ impl DialogState {
                     | DialogOwner::Recovery
                     | DialogOwner::Overwrite
                     | DialogOwner::SaveChanges { .. }
+                    | DialogOwner::Expression
                     | DialogOwner::UnsandboxedHome(_)
             )
         )
     }
 
-    /// Presents the next queued plugin confirm dialog if no dialog is open.
+    /// Presents the next queued plugin confirm dialog, of the plugin `of` when
+    /// given, if no dialog is open.
     pub(crate) fn try_present_confirm<R>(
         &mut self,
         editor: &mut EditorState,
         queue: &mut ConfirmQueue<R>,
+        of: Option<&str>,
     ) -> bool {
         if self.is_open() || editor.dialog().is_some() {
             return false;
         }
-        let Some((active, snapshot)) = queue.activate_next() else {
+        let Some((active, snapshot)) = queue.activate_next(of) else {
             return false;
         };
         self.open_plugin_confirm(editor, active, snapshot)
@@ -350,6 +354,7 @@ pub(crate) fn feed_with_state<R>(
             | DialogOwner::Recovery
             | DialogOwner::Overwrite
             | DialogOwner::SaveChanges { .. }
+            | DialogOwner::Expression
             | DialogOwner::UnsandboxedHome(_) => (true, None),
         },
     }
@@ -427,6 +432,9 @@ pub(crate) fn feed(
                     DialogOwner::SaveChanges { can_save } => {
                         let answer = super::save_question::answer(resolution, can_save);
                         services.dialog.answered = Some(answer);
+                    }
+                    DialogOwner::Expression => {
+                        debugger::answer_expression(resolution, &mut services.plugins);
                     }
                     DialogOwner::UnsandboxedHome(os) => {
                         super::unsandboxed_home::answer(

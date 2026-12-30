@@ -80,8 +80,9 @@ cursor = 0
 def read_until(needle, start_pos, timeout=5.0):
     deadline = time.monotonic() + timeout
     while True:
-        if needle and needle in captured[start_pos:]:
-            return
+        found = captured.find(needle, start_pos)
+        if found >= 0:
+            return found + len(needle)
         rem = deadline - time.monotonic()
         if rem <= 0:
             raise TimeoutError(f"timed out waiting for {needle!r}; got {bytes(captured)!r}")
@@ -91,9 +92,9 @@ def read_until(needle, start_pos, timeout=5.0):
         try:
             chunk = os.read(master, 65536)
         except OSError:
-            return
+            return len(captured)
         if not chunk:
-            return
+            return len(captured)
         captured.extend(chunk)
 
 for pair in steps_raw.split(";"):
@@ -102,9 +103,9 @@ for pair in steps_raw.split(";"):
     wait_b64, send_b64 = pair.split(":")
     wait_bytes = base64.b64decode(wait_b64)
     send_bytes = base64.b64decode(send_b64)
-    if wait_bytes:
-        read_until(wait_bytes, cursor)
-    cursor = len(captured)
+    found_end = read_until(wait_bytes, cursor) if wait_bytes else len(captured)
+    # A step that sends nothing leaves the rest of its frame to the next one.
+    cursor = len(captured) if send_bytes else found_end
     if send_bytes:
         os.write(master, send_bytes)
 

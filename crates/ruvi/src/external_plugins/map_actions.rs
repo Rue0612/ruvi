@@ -9,7 +9,7 @@
 
 use ruvi_core::editor::EditorState;
 use ruvi_core::flow::map::{MapDirection, PAN_ROWS};
-use ruvi_core::flow::{FlowTarget, FlowViewMode};
+use ruvi_core::flow::{FlowLayout, FlowTarget, FlowViewMode};
 use ruvi_modal::keymap_spec::{DefaultBinding, MAP_CONTEXT, MAP_EDIT_CONTEXT};
 use ruvi_protocols::plugin::{ReviewFocusParams, ReviewId};
 
@@ -51,6 +51,8 @@ pub(crate) const ENTER: &str = "map.enter";
 pub(crate) const UP: &str = "map.up";
 /// Opens the menu of the selected card.
 pub(crate) const ACTIONS: &str = "map.actions";
+/// Shows a map of cards as a board, when its flow has both.
+pub(crate) const BOARD: &str = "map.board";
 /// Goes back from the map: to the review it belongs to, or out of a map of
 /// cards, which closes.
 pub(crate) const BACK: &str = "map.back";
@@ -101,6 +103,7 @@ pub(crate) const KEYS: &[DefaultBinding] = &[
     key("[n", PREV_NODE, "Previous node in the lesson order"),
     key("<CR>", ENTER, "Enter the selected node"),
     key("a", ACTIONS, "Show what the selected card can do"),
+    key("b", BOARD, "Show the map as a board"),
     key("-", UP, "Go up one level"),
     key("q", BACK, "Go back"),
     key("<Tab>", NEXT_FILTER, "Next layer filter"),
@@ -111,7 +114,7 @@ pub(crate) const KEYS: &[DefaultBinding] = &[
 pub(super) const NOTHING_TO_EDIT: &str = "This file goes to the trash: there is nothing to edit";
 
 /// What `m` does in the map tab.
-const TOGGLE_DESC: &str = "Switch to the code, or from cards to the chat";
+const TOGGLE_DESC: &str = "Switch to the code, or from cards to the chat or map";
 
 /// The keys that switch between the map and the code: `<leader>htm` in
 /// every tab, and `m` in the map tab, also while its code is edited (there
@@ -149,6 +152,8 @@ pub(crate) fn is_map_command(id: &str) -> bool {
 
 /// Told when a map key runs outside a map tab.
 const NO_MAP: &str = "No map in this tab";
+/// Told when a map can't be seen as a board.
+const NO_BOARD: &str = "This map has no board";
 /// Told when a map of cards has no chat to go back to.
 const NO_OPEN_CHAT: &str = "No chat open yet";
 
@@ -171,6 +176,15 @@ impl PluginUi {
         }
         if id == ACTIONS {
             return self.open_card_menu(editor);
+        }
+        if id == BOARD {
+            let _ = self
+                .maps
+                .show_as(FlowLayout::Columns, &mut self.flows, editor);
+            let flow = self.maps.flow_in(editor.active_tab_id())?;
+            let session = self.flows.sessions().iter().find(|s| s.id == flow)?;
+            let is_board = session.layout == FlowLayout::Columns;
+            return (!is_board).then(|| NO_BOARD.to_owned());
         }
         let coding = self.maps.code_in(editor.active_tab_id()).is_some();
         if coding && self.code_command(id, editor) {
@@ -213,7 +227,7 @@ impl PluginUi {
                 return None;
             }
             NEXT_NODE | PREV_NODE => {
-                let _ = view.select_in_lesson(session, id == NEXT_NODE);
+                let _ = view.select_in_lesson(session, map_sizes, id == NEXT_NODE);
             }
             UP => {
                 if !view.leave_group(session) && session.back && is_cards(session) {
@@ -352,6 +366,13 @@ impl PluginUi {
         }
         let here = editor.active_tab_id();
         if self.maps.shows_cards(here, &self.flows) {
+            // From a board, the map comes first.
+            if self
+                .maps
+                .show_as(FlowLayout::Around, &mut self.flows, editor)
+            {
+                return None;
+            }
             return self.back_to_chat(editor);
         }
         if let Some(flow) = self.maps.flow_in(here) {

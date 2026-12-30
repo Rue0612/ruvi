@@ -1,7 +1,8 @@
 //! The cards of an [`FlowLayout::Around`] map: what a node shows beside its
 //! title, and the limits that keep a card small.
 
-use super::types::{FlowError, FlowStyle};
+use super::error::FlowError;
+use super::types::FlowStyle;
 use super::validate::sanitize_checked_single;
 
 /// Most lines under a card's title.
@@ -27,6 +28,18 @@ pub enum FlowLayout {
     /// Each hub (a node no edge reaches) in the middle, with its nodes
     /// around it. The flow has no step cards.
     Around,
+    /// A board: the nodes of each column in cards one under the other. The
+    /// flow has no step cards.
+    Columns,
+}
+
+/// A column of a flow's board.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FlowColumnState {
+    /// Its heading, and the group of the nodes in it.
+    pub label: String,
+    /// Theme role of the heading.
+    pub style: FlowStyle,
 }
 
 /// The border of a card.
