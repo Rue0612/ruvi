@@ -98,7 +98,9 @@ impl Picker {
             self.select_first();
             return true;
         }
-        if let Some(grep) = self.source_as_mut::<GrepSource>() {
+        if let Some(grep) = self.source_as_mut::<GrepSource>()
+            && !grep.is_of_open_files()
+        {
             grep.set_index(index, &query);
             self.dispatch_pending_grep(true);
             return true;
