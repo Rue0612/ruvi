@@ -100,7 +100,14 @@ impl FileWatcher {
         on_raw_event: Option<Arc<dyn Fn() + Send + Sync>>,
     ) -> Result<Self, WatcherError> {
         let (tx, raw_rx) = mpsc::channel();
-        let watcher = notify::recommended_watcher(move |res| {
+        let watcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
+            // Someone only read a file, as Git and Cargo do all the time.
+            if res
+                .as_ref()
+                .is_ok_and(|event| matches!(event.kind, EventKind::Access(_)))
+            {
+                return;
+            }
             let _ = tx.send(res);
             if let Some(cb) = &on_raw_event {
                 cb();
@@ -237,10 +244,6 @@ impl FileWatcher {
     }
 
     fn ingest_raw_event(&mut self, event: &notify::Event, now: Instant) {
-        if matches!(event.kind, EventKind::Access(_)) {
-            return;
-        }
-
         self.follow_dirs(event, now);
 
         match event.kind {
