@@ -58,6 +58,7 @@ mod sync_pending;
 mod sync_status;
 mod sync_types;
 pub mod uri;
+mod uses;
 
 #[cfg(test)]
 mod complete_tests;

@@ -470,6 +470,7 @@ fn event_loop(
             progress_wait,
             app::pending_save::wait(services, now),
             services.lsp.as_ref().and_then(|lsp| lsp.accept_wait(now)),
+            services.lsp.as_ref().and_then(|lsp| lsp.word_wait(now)),
             services.questions.wait(now),
             services.recovery.wait(now),
             debugger::wait(&services.plugins, now),

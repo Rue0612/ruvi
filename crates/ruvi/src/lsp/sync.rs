@@ -39,6 +39,7 @@ use super::sync_actions::{OpenMenu, PendingNav, PendingRefactor};
 use super::sync_completion::CompletionState;
 use super::sync_symbols::SymbolAnswers;
 use super::trust::{ServerGate, TrustAnswer, TrustPrompts};
+use super::word_uses::WordState;
 use crate::config::{TrustedRoots, XdgPaths};
 use crate::path_completion::PathLister;
 use crate::servers::load_catalog;
@@ -84,6 +85,8 @@ pub struct LspSync {
     pub(super) snippets: SnippetFields,
     /// Which inlay hints were asked for.
     pub(super) hints: HintRequests,
+    /// The uses of what is under the cursor.
+    pub(super) word: WordState,
     /// Symbols for the picker to list.
     pub(super) symbols: SymbolAnswers,
     /// A message for the command line, taken by [`take_message`](Self::take_message).
@@ -131,6 +134,7 @@ impl LspSync {
             folders: lister,
             snippets: SnippetFields::default(),
             hints: HintRequests::default(),
+            word: WordState::default(),
             symbols: SymbolAnswers::default(),
             message: None,
             pending_progress: Vec::new(),
@@ -168,6 +172,7 @@ impl LspSync {
             folders: PathLister::new(false, Arc::new(|| {})),
             snippets: SnippetFields::default(),
             hints: HintRequests::default(),
+            word: WordState::default(),
             symbols: SymbolAnswers::default(),
             message: None,
             pending_progress: Vec::new(),
@@ -209,6 +214,7 @@ impl LspSync {
                     self.tracker.forget_all();
                     self.completion.forget_unsupported();
                     self.hints.forget();
+                    self.word = WordState::default();
                 }
                 SyncNotice::Progress(event) => {
                     self.hints.on_progress(&event);
