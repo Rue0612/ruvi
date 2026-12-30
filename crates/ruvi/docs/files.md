@@ -64,6 +64,24 @@ Theme keys: `float_bg` behind the text, `gutter_fg` for the numbers, and the syn
 
 The same window and keys, searching text as you type. The text is literal, not a regex, and an uppercase letter makes it case-sensitive. `<CR>` opens the file at the match. While a new search runs, the last matches stay in `gutter_fg` and can't be opened. It skips files over 1 MiB, binary files and files that aren't UTF-8, and stops at 1000 lines (`1000+`).
 
+## Lines of This File (`<leader>/`)
+
+The lines of the open file that aren't blank, also when it isn't saved, starting at the cursor's line. The match is fuzzy, and an uppercase letter makes it case-sensitive. `<CR>` goes to the match, and `<C-o>` goes back. Of a very long line, the first 1000 characters after its indent are searched.
+
+## Symbols of This File (`gO`)
+
+The functions, types and other names that the file defines, as its language server tells them, starting at the one the cursor is in. What is inside another symbol is indented under it; while you search, the right side names what holds each match. `<CR>` goes to the name, and `<C-o>` goes back. The list opens when the server answers, unless you moved or typed meanwhile, and holds up to 10,000 symbols.
+
+## Symbols of the Project (`gW`)
+
+The same over the whole project, from the language server of the open file. Type part of a name: the server searches as you type and decides what matches, and the best match of the name comes first. Beside it is what it is, what holds it, and its file and line. `<CR>` goes to the name.
+
+rust-analyzer finds types and modules only. End the text with `#` for functions too, with `*` to look in libraries too, or with `#*` for both.
+
+## Problems (`<leader>sd`)
+
+What the language servers and plugins found in the open files, the active file's first and then the worst. Type part of a message, a file or a code such as `E0308`; `<CR>` goes to the place. For the active file alone, `<leader>q` shows them in a panel (`:help lsp`).
+
 ## Word Under the Cursor (`<leader>sw`)
 
 The text search, already holding the word under the cursor and matching it as a whole word only. Once you edit the text, it searches as `<leader>sg` does.
@@ -76,7 +94,15 @@ The same window over a list, matching names first and then what they do:
 - `<leader>sk` lists the keys in effect, Normal mode first; keys that only work inside their own window are left out. `<CR>` runs a Normal mode key that runs a command, and for any other names the keys to press.
 - `<leader>sc` lists the `:` commands, plugin commands included; `<CR>` puts the command on the command line, where another `<CR>` runs it.
 
-## Config Files (`<leader>sr`)
+## All the Searches (`<leader>ss`)
+
+Every search with the key that opens it, for when you forget one. `<CR>` opens it.
+
+## The Last Search Again (`<leader>sr`)
+
+Opens the search you closed last, with its text and its row, and lists what is there now. It is only in memory: nothing is saved, and it is gone when Ruvi closes.
+
+## Config Files (`<leader>sn`)
 
 The file picker over Ruvi's config folder (`~/.config/ruvi` on Linux), where `config.toml` and your themes are. With no `config.toml` yet, it opens a new one instead.
 

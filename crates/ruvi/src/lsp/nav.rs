@@ -17,6 +17,9 @@ const HOVER_WIDTH: usize = 76;
 /// Tallest hover float, in lines.
 const HOVER_LINES: usize = 30;
 
+/// Said when the config turns the language servers off.
+pub(crate) const TURNED_OFF: &str = "Language servers are turned off (lsp = false)";
+
 /// The key commands this module answers (their keys are in [`crate::keymaps`]).
 const COMMANDS: [(&str, NavKind); 7] = [
     ("lsp.hover", NavKind::Hover),
@@ -132,6 +135,10 @@ pub fn show(editor: &mut EditorState, kind: NavKind, outcome: NavOutcome) -> Opt
             None
         }
         NavOutcome::Locations(found) => show_locations(editor, kind, &found),
+        // A list of the picker, not something of the editor.
+        NavOutcome::Symbols(_) => None,
+        // Lit where they are, by `word_uses`.
+        NavOutcome::Uses(_) => None,
         NavOutcome::Nothing => Some(format!("No {} found", kind.label())),
         NavOutcome::Stale => Some(format!(
             "The language server was busy: ask for the {} again",

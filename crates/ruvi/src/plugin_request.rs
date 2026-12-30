@@ -21,6 +21,14 @@ pub enum HostRequest {
         /// 0-based byte column.
         col: usize,
     },
+    /// Put the cursor on this line, when its buffer is still the active one.
+    GoToLine {
+        buffer: BufferId,
+        /// 0-based row.
+        row: usize,
+        /// 0-based byte column.
+        col: usize,
+    },
     /// Go to this tab.
     GoToTab(TabId),
     /// Close this tab, asking first when unsaved changes would be lost.

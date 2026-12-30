@@ -18,6 +18,10 @@ pub const MAX_CARD_LABEL_CHARS: usize = 24;
 pub const MAX_CARD_AFTER: usize = 16;
 /// Maximum character length of the name of a map among a flow's views.
 pub const MAX_VIEW_NAME_CHARS: usize = 16;
+/// Most texts of the explanation beside a card.
+pub const MAX_DETAILS: usize = 8;
+/// Maximum character length of one of them.
+pub const MAX_DETAIL_CHARS: usize = 512;
 /// Maximum character length of the name of a map.
 pub const MAX_MAP_NAME_CHARS: usize = 80;
 /// The furthest a card can be from the middle, in columns or rows.
@@ -37,6 +41,12 @@ pub enum FlowLayout {
     Columns,
     /// A timeline: a board of the flow's stages, with arrows between cards.
     Stages,
+    /// The parts of a program by module: folders, what is in one, and one
+    /// part with those linked to it. The flow has no step cards.
+    Modules,
+    /// The same parts from above: each in its own cell, with the links of the
+    /// selected one. The flow has no step cards.
+    Grid,
 }
 
 impl FlowLayout {
@@ -44,6 +54,13 @@ impl FlowLayout {
     #[must_use]
     pub const fn is_board(self) -> bool {
         matches!(self, Self::Columns | Self::Stages)
+    }
+
+    /// Whether the cards are the parts of a program, where an edge says that
+    /// one uses another.
+    #[must_use]
+    pub const fn is_code(self) -> bool {
+        matches!(self, Self::Modules | Self::Grid)
     }
 }
 
@@ -143,6 +160,19 @@ pub struct FlowCardState {
     pub after: Vec<String>,
     /// Whether it waits for the user.
     pub waits: bool,
+    /// What a wide box beside the card says, on a map whose middle it is.
+    pub detail: Vec<FlowDetail>,
+}
+
+/// One text of the explanation beside a card.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FlowDetail {
+    /// A heading over the text. Empty goes on with the text before it.
+    pub label: String,
+    /// Theme role of the heading.
+    pub style: FlowStyle,
+    /// The text, which wraps.
+    pub text: String,
 }
 
 /// A place on a map of cards, counted from the card in the middle.
@@ -168,6 +198,20 @@ pub(super) fn validate_line(
         return Err(FlowError::TooMuchText(field));
     }
     raw.into_iter().map(|s| validate_span(s, field)).collect()
+}
+
+fn validate_detail(raw: Vec<FlowDetail>) -> Result<Vec<FlowDetail>, FlowError> {
+    if raw.len() > MAX_DETAILS {
+        return Err(FlowError::TooMuchText("card.detail"));
+    }
+    let checked = raw.into_iter().map(|detail| {
+        Ok(FlowDetail {
+            label: sanitize_checked_single(&detail.label, "card.detail", MAX_CARD_LABEL_CHARS)?,
+            text: sanitize_checked_single(&detail.text, "card.detail", MAX_DETAIL_CHARS)?,
+            style: detail.style,
+        })
+    });
+    checked.collect()
 }
 
 pub(super) fn validate_card(raw: FlowCardState) -> Result<FlowCardState, FlowError> {
@@ -202,6 +246,7 @@ pub(super) fn validate_card(raw: FlowCardState) -> Result<FlowCardState, FlowErr
         stage: name(raw.stage, "card.stage", MAX_GROUP_CHARS)?,
         folder,
         after,
+        detail: validate_detail(raw.detail)?,
         ..raw
     })
 }

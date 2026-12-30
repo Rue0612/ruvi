@@ -82,8 +82,8 @@ pub struct FlowCard {
     /// The stage of the timeline the card is in.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stage: Option<String>,
-    /// The folder of the timeline the card is in: the id of one of the
-    /// flow's `folders`.
+    /// The folder of the timeline, or of a `modules` map, the card is in: the
+    /// id of one of the flow's `folders`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub folder: Option<String>,
     /// The nodes that have to end before this one can start: the arrows of
@@ -94,6 +94,26 @@ pub struct FlowCard {
     /// goes from one to the next.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub waits: bool,
+    /// An explanation in a wide box beside the card, for what is too long for
+    /// a card. A `modules` map shows it beside the one part it is on. The
+    /// cursor never goes to the box.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub detail: Vec<FlowDetail>,
+}
+
+/// One text of the explanation beside a card.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FlowDetail {
+    /// A heading over the text (`what changed`). Empty goes on with the text
+    /// before it.
+    #[serde(default)]
+    pub label: String,
+    /// Style of the heading.
+    #[serde(default)]
+    pub style: FlowStyle,
+    /// The text, which wraps.
+    #[serde(default)]
+    pub text: String,
 }
 
 /// A place on an `around` map, counted from the card in the middle.

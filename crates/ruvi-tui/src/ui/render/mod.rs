@@ -2,6 +2,7 @@
 
 mod bars;
 mod cmdline;
+pub(crate) mod contrast;
 mod cursor_float;
 mod debug_draw;
 mod diagnostic_draw;
@@ -20,12 +21,14 @@ mod tab_draw;
 mod text_list;
 mod theme;
 mod virtual_rows;
+mod word_draw;
 
 use self::bars::{render_dividers, render_statusline, render_tabline};
 use self::cmdline::{cmdline_top_row, render_cmdline};
 use self::cursor_float::{render_cursor_float, render_signature};
 use self::debug_draw::render_debug;
 pub use self::debug_draw::{debug_line_width, draw_debug_line};
+pub use self::diagnostic_draw::{diagnostic_fg, diagnostic_sign};
 use self::message::render_messages;
 use self::numbers::{format_cursor_pos, format_usize_to_buf};
 pub(crate) use self::pane::invisible_colors;
@@ -35,8 +38,8 @@ pub use self::rounded_box::draw_rounded_box;
 use self::substitute_preview::render_substitute_preview;
 pub(crate) use self::theme::mix;
 pub use self::theme::{
-    ChatColors, DiffTheme, FileIconKind, FileIconPalette, MapTheme, PluginColors, PluginRole,
-    SyntaxPalette, SyntaxStyle, TablineTheme, UiTheme,
+    ChatColors, DiagnosticBlocks, DiffTheme, FileIconKind, FileIconPalette, MapTheme, PluginColors,
+    PluginRole, SyntaxPalette, SyntaxStyle, TablineTheme, UiTheme,
 };
 use self::virtual_rows::Between;
 
@@ -77,11 +80,11 @@ pub fn gutter_width(line_count: usize, options: &WindowOptions) -> u16 {
 
 /// Widths of the gutter parts, left to right, like snacks.nvim's statuscolumn:
 /// sign column (marks and signs, 2), line number (with a trailing space), and
-/// fold markers (marker + space, 2).
+/// fold markers (marker + Git sign + space, 3).
 #[must_use]
 pub fn gutter_parts(line_count: usize, options: &WindowOptions) -> (u16, u16, u16) {
     let sign_cols: u16 = if options.signcolumn { 2 } else { 0 };
-    let fold_cols: u16 = if options.foldcolumn { 2 } else { 0 };
+    let fold_cols: u16 = if options.foldcolumn { 3 } else { 0 };
     let num_cols: u16 = if options.number || options.relativenumber {
         let digits = u16::try_from(line_count.max(1).ilog10() + 1).unwrap_or(6);
         digits.max(3) + 1
@@ -204,6 +207,7 @@ pub fn render_snapshot_with_panel(
             search_highlights: win0.map(|w| &w.search_highlights),
             search_match_count: win0.and_then(|w| w.search_match_count),
             yank_highlights: win0.map(|w| &w.yank_highlights),
+            word_uses: win0.map(|w| &w.word_uses),
             current_search_match: win0.and_then(|w| w.current_search_match),
             syntax_highlights: win0.map(|w| &w.syntax_highlights),
             fold_markers: win0.map(|w| &w.fold_markers),
@@ -262,6 +266,7 @@ pub fn render_snapshot_with_panel(
                 search_highlights: None,
                 search_match_count: None,
                 yank_highlights: None,
+                word_uses: None,
                 current_search_match: None,
                 syntax_highlights: None,
                 fold_markers: None,
@@ -308,6 +313,7 @@ pub fn render_snapshot_with_panel(
                     search_highlights: Some(&win.search_highlights),
                     search_match_count: win.search_match_count,
                     yank_highlights: Some(&win.yank_highlights),
+                    word_uses: Some(&win.word_uses),
                     current_search_match: win.current_search_match,
                     syntax_highlights: Some(&win.syntax_highlights),
                     fold_markers: Some(&win.fold_markers),

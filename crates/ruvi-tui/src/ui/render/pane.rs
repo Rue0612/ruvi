@@ -16,7 +16,8 @@ use super::line_blame;
 use super::list_draw::render_list;
 use super::pane_ranges::RowHighlightCache;
 use super::text_list::render_list_row;
-use super::virtual_rows::{RowCols, render_diff_filler_row, render_virtual_line};
+use super::virtual_rows::{RowCols, VirtualView, render_diff_filler_row, render_virtual_line};
+use super::word_draw::draw_word_uses;
 use super::*;
 use crate::ui::draw_pending_badge;
 
@@ -361,7 +362,7 @@ pub(super) fn render_pane(
         text: text_start_col,
         end: col_end,
     };
-    let virtual_cols = (left_col, tabstop);
+    let virtual_view = VirtualView::of(pane.options, left_col);
     let mut cursor_rendered_row: Option<u16> = None;
     let mut highlight_cache = RowHighlightCache::default();
     let mut wrap_prefix: Option<(BufferRow, usize, usize)> = None;
@@ -377,7 +378,7 @@ pub(super) fn render_pane(
                 continue;
             }
             if let Some((line, rest)) = eof_virtual.split_first() {
-                render_virtual_line(grid, abs_row, row_cols, line, virtual_cols, theme);
+                render_virtual_line(grid, abs_row, row_cols, line, virtual_view, theme);
                 eof_virtual = rest;
                 screen_offset += 1;
                 continue;
@@ -411,7 +412,7 @@ pub(super) fn render_pane(
             continue;
         }
         if let Some((line, rest)) = pending_virtual.split_first() {
-            render_virtual_line(grid, abs_row, row_cols, line, virtual_cols, theme);
+            render_virtual_line(grid, abs_row, row_cols, line, virtual_view, theme);
             pending_virtual = rest;
             screen_offset += 1;
             continue;
@@ -999,13 +1000,16 @@ pub(super) fn render_pane(
         }
 
         let notes = RowNotes {
+            blocks: pane.options.diagnostic_blocks,
             diagnostics: pane.diagnostics.and_then(|m| m.get(&entry.buffer_row)),
             values: pane
                 .stop
                 .and_then(|stop| stop.values.get(&entry.buffer_row))
                 .map_or(&[], Vec::as_slice),
         };
-        if (notes.diagnostics.is_some() || !notes.values.is_empty())
+        let has_notes = notes.diagnostics.is_some() || !notes.values.is_empty();
+        let uses = pane.word_uses.and_then(|m| m.get(&entry.buffer_row));
+        if (has_notes || uses.is_some())
             && entry.fold_end.is_none()
             && entry.buffer_row.0 < line_count(pane.rope)
         {
@@ -1013,23 +1017,22 @@ pub(super) fn render_pane(
             let seg_dcol = row_seg_dcol.unwrap_or_else(|| {
                 display_width_prefix(line, entry.byte_range.start.min(line.len()), tabstop)
             });
-            render_row_notes(
-                grid,
-                abs_row,
-                entry,
-                &notes,
-                line,
-                DiagnosticLayout {
-                    text_start_col,
-                    col_end,
-                    left_col,
-                    text_cols: text_cols_usize,
-                    tabstop,
-                    seg_dcol,
-                    hints: &hints,
-                },
-                theme,
-            );
+            let layout = DiagnosticLayout {
+                text_start_col,
+                col_end,
+                left_col,
+                text_cols: text_cols_usize,
+                tabstop,
+                seg_dcol,
+                hints: &hints,
+            };
+            if let Some(uses) = uses {
+                let colors = (base_text_bg, theme.word_bg);
+                draw_word_uses(grid, abs_row, entry, (line, uses), layout, colors);
+            }
+            if has_notes {
+                render_row_notes(grid, abs_row, entry, &notes, line, layout, theme);
+            }
         }
         if let Some((row, message)) = pane.line_blame
             && *row == entry.buffer_row

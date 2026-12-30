@@ -593,15 +593,15 @@ fn closed_fold_renders_as_rues_foldtext_with_marker() {
     render_snapshot_to_grid(&snap, &mut grid, &theme);
 
     // Line numbers, then the fold marker (like snacks.nvim's statuscolumn).
-    assert_eq!(grid.row_text(0).trim_end(), "  1   a");
-    assert_eq!(grid.row_text(1).trim_end(), "  2 \u{25b8}   fn b() {...}");
-    assert_eq!(grid.row_text(2).trim_end(), "  5   d");
+    assert_eq!(grid.row_text(0).trim_end(), "  1    a");
+    assert_eq!(grid.row_text(1).trim_end(), "  2 \u{25b8}    fn b() {...}");
+    assert_eq!(grid.row_text(2).trim_end(), "  5    d");
     let cell = |col| grid.get(1, col).unwrap().clone();
     assert_eq!(cell(4).fg, theme.foldcolumn_fg);
-    assert_eq!(cell(8).fg, keyword.fg.unwrap(), "syntax color kept");
-    assert_eq!(cell(11).fg, theme.folded_fg, "plain text in Folded");
-    assert_eq!(cell(15).fg, comment.fg.unwrap(), "summary in Comment");
-    assert_eq!(cell(15).modifiers, comment.modifiers);
+    assert_eq!(cell(9).fg, keyword.fg.unwrap(), "syntax color kept");
+    assert_eq!(cell(12).fg, theme.folded_fg, "plain text in Folded");
+    assert_eq!(cell(16).fg, comment.fg.unwrap(), "summary in Comment");
+    assert_eq!(cell(16).modifiers, comment.modifiers);
     assert_eq!(
         grid.resolve_grapheme(&cell(29).grapheme),
         " ",
@@ -632,10 +632,10 @@ fn statuscolumn_shows_marks_then_numbers_then_fold_markers() {
     let theme = UiTheme::default();
     render_snapshot_to_grid(&snap, &mut grid, &theme);
 
-    // [mark sign 2][number 4][fold marker 2][text]
-    assert_eq!(grid.row_text(0).trim_end(), "q   1   a");
-    assert_eq!(grid.row_text(1).trim_end(), "    2 \u{25b8}   b {...}");
-    assert_eq!(grid.row_text(2).trim_end(), "B   5   d");
+    // [mark sign 2][number 4][fold marker, Git sign and space 3][text]
+    assert_eq!(grid.row_text(0).trim_end(), "q   1    a");
+    assert_eq!(grid.row_text(1).trim_end(), "    2 \u{25b8}    b {...}");
+    assert_eq!(grid.row_text(2).trim_end(), "B   5    d");
     assert_eq!(grid.get(0, 0).unwrap().fg, theme.mark_sign_fg);
     assert_eq!(grid.get(1, 6).unwrap().fg, theme.foldcolumn_fg);
 

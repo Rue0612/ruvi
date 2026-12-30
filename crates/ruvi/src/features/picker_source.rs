@@ -7,6 +7,7 @@ use std::any::Any;
 use std::borrow::Cow;
 use std::ops::Range;
 
+use ruvi_core::diagnostics::DiagnosticSeverity;
 use ruvi_core::editor::TabId;
 use ruvi_tui::ui::{FileIconKind, KeyHint, file_icon};
 
@@ -128,6 +129,8 @@ impl<'a> Span<'a> {
 /// One match in the list.
 #[derive(Default)]
 pub(crate) struct Row<'a> {
+    /// The mark of a problem, before all the rest.
+    pub(crate) severity: Option<DiagnosticSeverity>,
     /// A first column of fixed width.
     pub(crate) label: Option<Span<'a>>,
     /// The row itself, after the label.
