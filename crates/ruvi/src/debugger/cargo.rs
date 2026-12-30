@@ -169,7 +169,8 @@ impl Project {
     /// Puts the test at the cursor first, when one of the targets has it.
     fn add_test(&mut self, test: &TestAt) {
         let mut tests = self.targets.iter().filter(|t| t.kind == Kind::Tests);
-        let found = tests.find_map(|target| Some((target, test.name_in(&target.source)?)));
+        let found =
+            tests.find_map(|target| Some((target, test.name_in(&self.root, &target.source)?)));
         if let Some((target, name)) = found {
             let target = Target {
                 name: test.name().to_owned(),
