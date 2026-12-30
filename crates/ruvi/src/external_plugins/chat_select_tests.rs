@@ -23,6 +23,7 @@ fn chat() -> (PluginUi, EditorState, TabId) {
         id,
         kind,
         text: text.to_owned(),
+        task: None,
     };
     let blocks = vec![
         block(10, wire::ChatBlockKind::User, "count words"),
@@ -84,6 +85,7 @@ fn answer(ui: &mut PluginUi, editor: &mut EditorState, tab: TabId, id: u64, text
             id,
             kind: wire::ChatBlockKind::Agent,
             text: text.to_owned(),
+            task: None,
         }],
     };
     ui.chats.append(editor, "harness", params, &[]).unwrap();

@@ -246,7 +246,7 @@ Theme keys: `which_key_group_fg` (groups), `which_key_desc_fg`, `which_key_separ
 | `cmdline.complete_next` / `complete_prev` | Next / previous `:` candidate |
 | `cmdline.complete_next_or_history` / `complete_prev_or_history` | The same, or history with no popup |
 | `cmdline.complete_dismiss` | Close the `:` popup |
-| `file_tree.close` / `down` / `up` / `top` / `bottom` / `activate` / `collapse_or_parent` / `create` / `rename` / `delete` / `copy` / `cut` / `paste` / `yank_path` / `toggle_hidden` / `filter` / `refresh` / `dismiss` / `leave` | File tree keys |
+| `file_tree.close` / `down` / `up` / `top` / `bottom` / `activate` / `collapse_or_parent` / `create` / `rename` / `delete` / `copy` / `cut` / `paste` / `yank_path` / `toggle_hidden` / `filter` / `refresh` / `dismiss` / `leave` / `command_line` | File tree keys |
 | `review.accept_hunk` / `reject_hunk` / `accept_file` / `reject_file` / `finish` / `quit` / `toggle_view` / `toggle_map` | Plugin review |
 | `map.select_left` / `select_down` / `select_up` / `select_right` / `pan_left` / `pan_down` / `pan_up` / `pan_right` / `zoom_in` / `zoom_out` / `whole` / `frame` / `next_node` / `prev_node` / `enter` / `next_filter` / `prev_filter` | Map tab |
 | `none` | Nothing |
@@ -306,7 +306,7 @@ One result jumps there (`<C-o>` goes back). Several open the quickfix list. An a
 
 ### Rename and code actions
 
-- `grn` — Opens `:lsprename` with the word under the cursor; `<CR>` renames it in every file
+- `grn` — Opens a box at the name, with the name in it; `<CR>` renames it in every file, `<Esc>` cancels. `:lsprename {name}` does it without the box
 - `gra` — Lists the code actions, also for a selection; `<CR>` or a digit runs one
 
 A change applies to all files or to none, as one undo step per file. Files that weren't open get a tab at the end of the bar, unsaved: `:wa` writes them. Ruvi refuses changes that create, rename or delete files, and edits a server sends later with `workspace/applyEdit`.

@@ -20,7 +20,7 @@ const MIN_NUMBER_COLS: usize = 2;
 const NUMBER_GAP: usize = 2;
 /// Characters looked at for each column of a line. One column can hold several
 /// that join, but a line of a million of them must not hold up the screen.
-const CHARS_PER_COL: usize = 4;
+pub(super) const CHARS_PER_COL: usize = 4;
 
 /// What [`draw_file_text`] shows.
 #[derive(Clone, Copy, Debug)]
@@ -101,13 +101,23 @@ fn head_of(line: RopeSlice<'_>, room: usize) -> (String, bool) {
 }
 
 /// What goes in one cell of a line, or in two.
-struct Piece {
+pub(super) struct Piece {
+    /// Where its text starts, counted as the colors are.
+    pub(super) byte: usize,
     /// Columns before it.
     at: usize,
     text: String,
     width: usize,
-    colors: (Color, Color),
-    modifiers: CellModifiers,
+    /// Text and background.
+    pub(super) colors: (Color, Color),
+    pub(super) modifiers: CellModifiers,
+}
+
+/// A line cut into the cells it takes.
+pub(super) struct Line {
+    pub(super) pieces: Vec<Piece>,
+    /// Whether it goes on after the last column.
+    cut: bool,
 }
 
 fn draw_line(
@@ -119,26 +129,42 @@ fn draw_line(
     theme: &UiTheme,
 ) {
     let start = file.text.line_to_byte(line);
-    let (head, whole) = head_of(file.text.line(line), room);
-    let mut drawn: Vec<Piece> = Vec::new();
+    let head = head_of(file.text.line(line), room);
+    let look = (file.colors, file.tabstop);
+    let line = line_pieces((&head.0, head.1), start, look, room, bg, theme);
+    put_line(grid, (row, col), line, room, bg, theme);
+}
+
+/// The colored cells of `head`, the start of a line or all of it (`whole`),
+/// that fit in `room` columns. `start` is where it is in what `colors` count.
+pub(super) fn line_pieces(
+    (head, whole): (&str, bool),
+    start: usize,
+    (colors, tabstop): (&[(usize, usize, HighlightGroup)], usize),
+    room: usize,
+    bg: Color,
+    theme: &UiTheme,
+) -> Line {
+    let mut pieces: Vec<Piece> = Vec::new();
     let mut used = 0;
-    let mut color = file.colors.partition_point(|span| span.1 <= start);
+    let mut color = colors.partition_point(|span| span.1 <= start);
     'line: for (at, grapheme) in head.grapheme_indices(true) {
         if grapheme == "\t" {
-            let stop = file.tabstop.max(1);
+            let stop = tabstop.max(1);
             used += stop - used % stop;
         } else {
             let byte = start + at;
-            while file.colors.get(color).is_some_and(|span| span.1 <= byte) {
+            while colors.get(color).is_some_and(|span| span.1 <= byte) {
                 color += 1;
             }
-            let group = file.colors.get(color).filter(|span| span.0 <= byte);
+            let group = colors.get(color).filter(|span| span.0 <= byte);
             let style = group.and_then(|span| theme.syntax.get(span.2));
             let fg = style.and_then(|style| style.fg).unwrap_or(theme.fg);
             let modifiers = style.map_or(CellModifiers::NONE, |style| style.modifiers);
             let (shown, colors) = shown_cells(grapheme, (fg, bg), theme);
             for (_, piece, width) in cells(&shown) {
-                drawn.push(Piece {
+                pieces.push(Piece {
+                    byte,
                     at: used,
                     text: piece.to_owned(),
                     width,
@@ -155,11 +181,26 @@ fn draw_line(
             break;
         }
     }
-    let cut = used > room || !whole;
-    let limit = if cut { room - 1 } else { room };
+    Line {
+        pieces,
+        cut: used > room || !whole,
+    }
+}
+
+/// Draws `line` from `col` on, with an ellipsis where it is cut.
+pub(super) fn put_line(
+    grid: &mut CellGrid,
+    (row, col): (u16, u16),
+    line: Line,
+    room: usize,
+    bg: Color,
+    theme: &UiTheme,
+) {
+    let Line { pieces, cut } = line;
+    let limit = if cut { room.saturating_sub(1) } else { room };
     let column = |at: usize| col.saturating_add(u16::try_from(at).unwrap_or(u16::MAX));
     let mut end = 0;
-    for piece in drawn {
+    for piece in pieces {
         let (at, width, modifiers) = (piece.at, piece.width, piece.modifiers);
         let (fg, bg) = piece.colors;
         if width == 0 || at + width > limit {

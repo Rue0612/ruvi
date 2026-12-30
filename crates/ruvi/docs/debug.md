@@ -29,7 +29,7 @@ When the program panics, it stops on the line that caused it, with the reason un
 - `<leader>dw` — Watch the variable at the cursor, or no longer (`debug.watch`)
 - `<leader>dv` — Show the value of the variable at the cursor in a small window (`debug.value`). `<CR>` opens a part of it, `w` watches it and `<Esc>` closes the window. It also shows when the mouse rests on a variable
 
-In the panel, `j` and `k` move, `<CR>` opens what is selected and `<Esc>` goes back to the code. `l` and `h` open and close a variable. A click and the wheel work too, and a click on a key in the last line (`F2 over`) does the same as the key.
+In the panel, `j` and `k` move, `<CR>` opens what is selected `<Esc>` goes back to the code, and `:` does too, with the command line open. `l` and `h` open and close a variable. A click and the wheel work too, and a click on a key in the last line (`F2 over`) does the same as the key.
 
 - **Variables** — Those of the selected call. `▸` has parts inside
 - **Watch** — The variables you follow, in the call that shows. `w` on a variable adds it or takes it away, and so does a right click

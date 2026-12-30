@@ -1,6 +1,5 @@
 //! Drawing of the command line and its Ex completion popup.
 
-use compact_str::CompactString;
 use ruvi_core::visible_text::visible_grapheme;
 
 use super::*;
@@ -31,7 +30,7 @@ struct PlacedGlyph {
     /// Byte offset of the grapheme in the command-line text.
     byte: usize,
     pos: LayoutPos,
-    glyph: CompactString,
+    glyph: String,
     width: usize,
 }
 

@@ -7,7 +7,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write as _;
 
-use lsp_types::{DiagnosticSeverity, NumberOrString, PublishDiagnosticsParams, Uri};
+use lsp_types::{Code, DiagnosticSeverity, Message, PublishDiagnosticsParams, Uri};
 use ropey::Rope;
 
 use super::encoding::PositionEncoding;
@@ -15,14 +15,23 @@ use super::position::range_to_bytes;
 
 pub use ruvi_core::diagnostics::DiagnosticSeverity as Severity;
 
+/// The words of a diagnostic's message, plain or marked up.
+#[must_use]
+pub fn message_text(message: &Message) -> String {
+    match message {
+        Message::String(text) => text.clone(),
+        Message::MarkupContent(markup) => markup.value.clone(),
+    }
+}
+
 /// Converts an LSP diagnostic severity to [`Severity`]. A missing or
 /// unrecognized severity counts as an error, as the spec says clients should.
 #[must_use]
 pub fn severity_from_lsp(severity: Option<DiagnosticSeverity>) -> Severity {
     match severity {
-        Some(DiagnosticSeverity::WARNING) => Severity::Warn,
-        Some(DiagnosticSeverity::INFORMATION) => Severity::Info,
-        Some(DiagnosticSeverity::HINT) => Severity::Hint,
+        Some(DiagnosticSeverity::Warning) => Severity::Warn,
+        Some(DiagnosticSeverity::Information) => Severity::Info,
+        Some(DiagnosticSeverity::Hint) => Severity::Hint,
         _ => Severity::Error,
     }
 }
@@ -117,11 +126,11 @@ impl DiagnosticStore {
                     line: d.range.start.line,
                     range,
                     severity: severity_from_lsp(d.severity),
-                    message: d.message.clone(),
+                    message: message_text(&d.message),
                     source: d.source.clone(),
                     code: d.code.as_ref().map(|c| match c {
-                        NumberOrString::Number(n) => n.to_string(),
-                        NumberOrString::String(s) => s.clone(),
+                        Code::Int(n) => n.to_string(),
+                        Code::String(s) => s.clone(),
                     }),
                     server: server.clone(),
                 });
@@ -219,7 +228,6 @@ pub fn jump_target(
 
 #[cfg(test)]
 mod tests {
-    use std::str::FromStr;
 
     use lsp_types::{Position, Range};
 
@@ -243,7 +251,7 @@ mod tests {
     }
 
     fn uri() -> Uri {
-        Uri::from_str("file:///p/src/main.rs").unwrap()
+        Uri::from("file:///p/src/main.rs")
     }
 
     fn publish(store: &mut DiagnosticStore, server: &str, items: Vec<lsp_types::Diagnostic>) {
@@ -266,12 +274,12 @@ mod tests {
             &mut store,
             "ra",
             vec![
-                diag(2, 12, 1, Some(DiagnosticSeverity::HINT), "hint", "rustc"),
+                diag(2, 12, 1, Some(DiagnosticSeverity::Hint), "hint", "rustc"),
                 diag(
                     1,
                     8,
                     1,
-                    Some(DiagnosticSeverity::WARNING),
+                    Some(DiagnosticSeverity::Warning),
                     "unused `x`",
                     "rustc",
                 ),
@@ -285,7 +293,7 @@ mod tests {
                 1,
                 4,
                 3,
-                Some(DiagnosticSeverity::INFORMATION),
+                Some(DiagnosticSeverity::Information),
                 "info",
                 "clippy",
             )],
@@ -350,7 +358,7 @@ mod tests {
                 1,
                 8,
                 1,
-                Some(DiagnosticSeverity::WARNING),
+                Some(DiagnosticSeverity::Warning),
                 "unused",
                 "rustc",
             )],
@@ -364,7 +372,7 @@ mod tests {
                 1,
                 4,
                 3,
-                Some(DiagnosticSeverity::ERROR),
+                Some(DiagnosticSeverity::Error),
                 "bad",
                 "clippy",
             )],
@@ -383,7 +391,7 @@ mod tests {
             &mut store,
             "ra",
             vec![
-                diag(1, 8, 1, Some(DiagnosticSeverity::WARNING), "a", "rustc"),
+                diag(1, 8, 1, Some(DiagnosticSeverity::Warning), "a", "rustc"),
                 diag(2, 12, 1, None, "b", "rustc"),
             ],
         );
@@ -409,23 +417,32 @@ mod tests {
     #[test]
     fn severity_from_lsp_maps_all_variants_and_defaults_to_error() {
         assert_eq!(
-            severity_from_lsp(Some(DiagnosticSeverity::ERROR)),
+            severity_from_lsp(Some(DiagnosticSeverity::Error)),
             Severity::Error
         );
         assert_eq!(
-            severity_from_lsp(Some(DiagnosticSeverity::WARNING)),
+            severity_from_lsp(Some(DiagnosticSeverity::Warning)),
             Severity::Warn
         );
         assert_eq!(
-            severity_from_lsp(Some(DiagnosticSeverity::INFORMATION)),
+            severity_from_lsp(Some(DiagnosticSeverity::Information)),
             Severity::Info
         );
         assert_eq!(
-            severity_from_lsp(Some(DiagnosticSeverity::HINT)),
+            severity_from_lsp(Some(DiagnosticSeverity::Hint)),
             Severity::Hint
         );
         assert_eq!(severity_from_lsp(None), Severity::Error);
         let unknown: DiagnosticSeverity = serde_json::from_str("99").unwrap();
         assert_eq!(severity_from_lsp(Some(unknown)), Severity::Error);
+    }
+
+    #[test]
+    fn a_marked_up_message_gives_its_words() {
+        let message = Message::MarkupContent(lsp_types::MarkupContent {
+            kind: lsp_types::MarkupKind::Markdown,
+            value: "`x` is unused".to_owned(),
+        });
+        assert_eq!(message_text(&message), "`x` is unused");
     }
 }
