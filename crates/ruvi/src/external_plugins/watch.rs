@@ -50,7 +50,7 @@ impl Externals {
         }
     }
 
-    /// Sends what the views queued (`ui/key`, `ui/closed`) to the plugins, and
+    /// Sends what the views queued (`ui/key`, `ui/field/submit`, `ui/closed`) to the plugins, and
     /// closes the views of plugins that are no longer running. Returns `true`
     /// when a view was closed, so the screen needs a redraw.
     pub fn flush_views(&mut self, views: &mut PluginViews) -> bool {
@@ -75,6 +75,10 @@ impl Externals {
                 Outgoing::Key { plugin, params } => {
                     self.host
                         .notify(&plugin, methods::UI_KEY, super::to_value(&params));
+                }
+                Outgoing::Field { plugin, params } => {
+                    self.host
+                        .notify(&plugin, methods::UI_FIELD_SUBMIT, super::to_value(&params));
                 }
                 Outgoing::Resized { plugin, params } => {
                     self.host

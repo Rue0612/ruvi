@@ -33,6 +33,7 @@ impl Rig {
         host.register(plugin_spec(
             root.clone(),
             false,
+            PickerLayout::default(),
             Hooks {
                 wake: Arc::new(move || {
                     wake_count.fetch_add(1, Ordering::Relaxed);
@@ -208,9 +209,9 @@ fn renders_input_list_and_theme_colors_only() {
     rig.host.render(&mut grid, &theme);
     let text: Vec<String> = (0..30).map(|r| grid.row_text(r)).collect();
     let joined = text.join("\n");
-    assert!(joined.contains("> lib"), "{joined}");
+    assert!(joined.contains("▎  lib "), "{joined}");
     assert!(joined.contains("src/lib.rs"), "{joined}");
-    assert!(joined.contains("1/4"), "{joined}");
+    assert!(joined.contains("Files  1 of 4"), "{joined}");
     assert!(!joined.contains("Cargo.toml"), "{joined}");
 }
 
@@ -401,7 +402,7 @@ fn open_grep_typing_while_scanning_searches_once_scan_completes() {
 
 #[test]
 fn selected_row_renders_marker_bold_text_and_keeps_match_color() {
-    use ruvi_tui::ui::{CellModifiers, SELECTION_GLYPH};
+    use ruvi_tui::ui::CellModifiers;
 
     let mut rig = Rig::new();
     rig.open();
@@ -419,15 +420,14 @@ fn selected_row_renders_marker_bold_text_and_keeps_match_color() {
     let row1 = find_row("docs/guide.md");
     let text0 = grid.row_text(row0);
     let text1 = grid.row_text(row1);
-    assert!(text0.contains("│  Cargo.toml"), "{text0:?}");
-    assert!(text1.contains("│❯ docs/guide.md"), "{text1:?}");
-
-    let marker_col = u16::try_from(text1.chars().position(|c| c == '❯').unwrap()).unwrap();
-    let marker = grid.get(row1, marker_col).unwrap();
-    assert_eq!(grid.resolve_grapheme(&marker.grapheme), SELECTION_GLYPH);
-    assert_eq!(marker.fg, theme.dialog_key_fg);
-    assert_eq!(marker.bg, theme.cursorline_bg);
-    assert!(marker.modifiers.contains(CellModifiers::BOLD));
+    // No marker: the selected row has its own background and bar.
+    assert!(text0.contains("▎ Cargo.toml"), "{text0:?}");
+    assert!(text1.contains("▎ docs/guide.md"), "{text1:?}");
+    let bar_col = u16::try_from(text1.chars().position(|c| c == '▎').unwrap()).unwrap();
+    let bar = grid.get(row1, bar_col).unwrap();
+    assert_eq!(bar.fg, theme.float_border_fg);
+    assert_eq!(bar.bg, theme.dialog_selected_bg);
+    assert_eq!(grid.get(row0, bar_col).unwrap().bg, theme.block_bg());
 
     // Primary filename text ("guide.md") is bold on the selected row; unselected row is not.
     let sel_text_col = u16::try_from(text1.chars().position(|c| c == 'g').unwrap()).unwrap();
@@ -451,10 +451,47 @@ fn selected_row_renders_marker_bold_text_and_keeps_match_color() {
         .find(|&r| grid.row_text(r).contains("src/lib.rs"))
         .unwrap();
     let lib_text = grid.row_text(row_lib);
-    assert!(lib_text.contains("│❯ src/lib.rs"), "{lib_text:?}");
+    assert!(lib_text.contains("▎ src/lib.rs"), "{lib_text:?}");
     let l_col = u16::try_from(lib_text.chars().position(|c| c == 'l').unwrap()).unwrap();
     assert_eq!(
         grid.get(row_lib, l_col).unwrap().fg,
         theme.statusline_mode_bg
     );
+}
+
+/// The rows of the screen that the palette covers.
+fn palette_rows(rig: &mut Rig, (cols, rows): (u16, u16)) -> Vec<String> {
+    let mut grid = CellGrid::new(cols, rows);
+    rig.host.render(&mut grid, &UiTheme::default());
+    (0..rows)
+        .map(|r| grid.row_text(r))
+        .filter(|row| row.contains('▎'))
+        .collect()
+}
+
+#[test]
+fn the_palette_is_only_as_tall_as_its_results() {
+    let mut rig = Rig::new();
+    rig.open();
+    let all = palette_rows(&mut rig, (100, 30)).len();
+    rig.type_text("lib");
+    let one = palette_rows(&mut rig, (100, 30)).len();
+    // Four files, then one.
+    assert_eq!(all - one, 3);
+}
+
+#[test]
+fn a_longer_list_says_which_part_is_shown() {
+    let mut rig = Rig::new();
+    for i in 0..30 {
+        fs::write(rig.root.join(format!("f{i:02}.txt")), "").unwrap();
+    }
+    rig.open();
+    let shown = palette_rows(&mut rig, (100, 20)).join("\n");
+    assert!(shown.contains("1–7 of 34"), "{shown}");
+    for _ in 0..33 {
+        rig.key(KeyPress::ctrl('n'));
+    }
+    let shown = palette_rows(&mut rig, (100, 20)).join("\n");
+    assert!(shown.contains("28–34 of 34"), "{shown}");
 }

@@ -15,8 +15,10 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 pub mod config_files;
+pub mod debuggers;
 mod download;
 mod git;
+pub mod guard;
 mod licenses;
 mod limits;
 pub mod lock;

@@ -10,7 +10,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.3.2"
+version = "0.4.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 rust-version = "1.90"
@@ -53,11 +53,11 @@ strip = "symbols"
 
 [workspace.dependencies]
 # Workspace crates
-ruvi-core = { version = "0.3.2", path = "crates/ruvi-core" }
-ruvi-modal = { version = "0.3.2", path = "crates/ruvi-modal" }
-ruvi-tui = { version = "0.3.2", path = "crates/ruvi-tui" }
-ruvi-protocols = { version = "0.3.2", path = "crates/ruvi-protocols" }
-ruvi-plugin-sdk = { version = "0.3.2", path = "crates/ruvi-plugin-sdk" }
+ruvi-core = { version = "0.4.0", path = "crates/ruvi-core" }
+ruvi-modal = { version = "0.4.0", path = "crates/ruvi-modal" }
+ruvi-tui = { version = "0.4.0", path = "crates/ruvi-tui" }
+ruvi-protocols = { version = "0.4.0", path = "crates/ruvi-protocols" }
+ruvi-plugin-sdk = { version = "0.4.0", path = "crates/ruvi-plugin-sdk" }
 
 # Text / Diff / Unicode
 # Without `unicode_lines`, only LF, CR and CRLF end a line, as in the LSP
@@ -88,7 +88,7 @@ semver = { version = "1", default-features = false, features = ["std"] }
 sha2 = { version = "0.11", default-features = false }
 log = { version = "0.4", features = ["std"] }
 # The tray icon (D-Bus). Without its `tracing`: Ruvi logs through `log`.
-zbus = { version = "6.9.0", default-features = false, features = ["default-rt", "proxy", "service"] }
+zbus = { version = "6.10.0", default-features = false, features = ["default-rt", "proxy", "service"] }
 rustix = { version = "1.1.7", features = ["process"] }
 # Only to close files by their number, which rustix does in `unsafe` alone.
 nix = { version = "0.32", default-features = false }

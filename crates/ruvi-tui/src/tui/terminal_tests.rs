@@ -433,3 +433,9 @@ fn leaving_undoes_every_mode_that_entering_sets() {
     }
     assert!(enter.ends_with("\x1b[>7u") && leave.contains("\x1b[<1u"));
 }
+
+#[test]
+fn a_copy_through_the_terminal_carries_the_text_in_base64() {
+    let command = copy_command("a\x1b\\b").to_string();
+    assert_eq!(command, "\x1b]52;c;YRtcYg==\x1b\\");
+}

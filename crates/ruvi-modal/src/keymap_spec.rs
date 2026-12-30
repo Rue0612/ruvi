@@ -142,6 +142,12 @@ pub const BUILTIN_DEFAULTS: &[DefaultBinding] = &[
         "quickfix.select",
         "Jump to quickfix/location entry",
     ),
+    row(
+        "filetype.qf.normal",
+        "<Esc>",
+        "window.close",
+        "Close the list",
+    ),
 ];
 
 /// Which-key group names of the editing core (`prefix`, `label`).
@@ -353,6 +359,11 @@ pub fn resolve_action(name: &str, env: &BindEnv<'_>) -> Result<Action, String> {
     }
     if let Some(ex) = name.strip_prefix(':') {
         let cmd = ExCommand::parse(ex).map_err(|e| format!("bad Ex command `{name}`: {e}"))?;
+        if cmd.runs_program() {
+            return Err(format!(
+                "`{name}` runs a program, which only a line typed at the : prompt may do"
+            ));
+        }
         return cmd
             .to_action()
             .ok_or_else(|| format!("`{name}` cannot be bound to a key"));

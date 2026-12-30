@@ -175,8 +175,8 @@ mod tests {
         let snap = ed.render_snapshot("NORMAL", None, None);
         let float = snap.cursor_float.expect("float after ]d");
         assert_eq!(float.lines.len(), 2, "message lines: {float:?}");
-        assert_eq!(float.lines[0].1, "E: bad b");
-        assert_eq!(float.lines[1].1, "   second line");
+        assert_eq!(float.lines[0].1, "bad b");
+        assert_eq!(float.lines[1].1, "second line");
         ed.prune_cursor_float(Some(FloatMode::Normal));
         assert!(
             ed.render_snapshot("NORMAL", None, None)

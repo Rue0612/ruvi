@@ -51,6 +51,8 @@ pub(crate) enum Role {
     Devinfo,
     /// File name and the fill after it.
     Filename,
+    /// Where the debugged program stopped.
+    Debug,
     /// File type, encoding, format and size block.
     Fileinfo,
     /// Whole bar of a window without focus.
@@ -86,6 +88,8 @@ pub(crate) struct ModernInput<'a> {
     /// A view ruvi draws (a plugin's chat): only its name shows, no file
     /// details or cursor position.
     pub view: bool,
+    /// What the debugger is doing, after the file name; empty for nothing.
+    pub debug: &'a str,
     pub dirty: bool,
     pub readonly: bool,
     pub truncated: bool,
@@ -344,7 +348,9 @@ pub(crate) fn modern_pieces(input: &ModernInput<'_>) -> Vec<Piece> {
     } else {
         String::new()
     };
-    let fill = room.saturating_sub(text_width(&filename));
+    let left_over = room.saturating_sub(text_width(&filename));
+    let debug = keep_if(text_width(input.debug) <= left_over, input.debug.to_owned());
+    let fill = left_over - text_width(&debug);
 
     let left = text_width(&mode) + text_width(&macro_rec) + text_width(&devinfo);
     let right_room = width.saturating_sub(left);
@@ -370,7 +376,15 @@ pub(crate) fn modern_pieces(input: &ModernInput<'_>) -> Vec<Piece> {
             role: Role::Devinfo,
         },
         Piece {
-            text: format!("{filename}{}", " ".repeat(fill)),
+            text: filename,
+            role: Role::Filename,
+        },
+        Piece {
+            text: debug,
+            role: Role::Debug,
+        },
+        Piece {
+            text: " ".repeat(fill),
             role: Role::Filename,
         },
         Piece {

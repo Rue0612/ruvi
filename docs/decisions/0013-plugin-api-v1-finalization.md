@@ -7,7 +7,7 @@ Accepted, 2026-12-13. Settles the `tab/open` question of 0008. Where language se
 - **`editor/open`** needs `ui` and `project-read`. The path must be in the project, the plugin's data directory, one of its tabs or an open buffer. A flow card that opens a file needs the same.
 - **`review/*`** needs `review`. Proposing or updating a review also needs `project-read`, because Ruvi loads the files it names (changed 2026-12-27; it was only `review`). Side by side and inline share one state. Each accepted file is one undoable transaction, refused if the file changed.
 - **`ui/flow/*`** needs `ui`. One primitive covers tutorials (`step`) and maps (`map`), with cards that point at code and text answers.
-- **`ui/confirm`** needs `ui`, with 1 to 9 choices. The title always starts with `Plugin <name>: `, so it can't pose as Ruvi.
+- **`ui/confirm`** needs `ui`, with 1 to 9 choices. The title always starts with `Plugin <name>: `, so it can't pose as Ruvi. (Since [0099](0099-one-look-for-every-box.md), `Plugin <name>` is beside the title.)
 - **`listen-local`** is the only way to create a Unix socket, and only in the data directory (`0700`).
 - **`git-write`** opened the data directories of `.git`. Removed by [0072](./0072-plugins-never-change-git-data.md).
 - **Project overrides** (`[[plugin.<name>.projects]]`) live only in the user's `config.toml`. A file in the repository can't grant anything.

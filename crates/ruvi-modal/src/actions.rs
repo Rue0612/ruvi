@@ -1,6 +1,9 @@
 //! Typed modal editing modes, actions, Ex commands, errors, and extensible operator hooks.
 
+use crate::case::CaseChange;
+use crate::edit_commands::EditCommand;
 use crate::ex::SubstituteSpec;
+use crate::insert_keys::InsertKey;
 use crate::scopes::KeyPress;
 use crate::search::SearchDirection;
 use ruvi_core::coords::CharIdx;
@@ -33,10 +36,10 @@ pub enum ModalError {
     #[error("{0}")]
     Layout(#[from] LayoutError),
     /// Underlying transaction error while mutating a buffer.
-    #[error("transaction failed: {0}")]
+    #[error(transparent)]
     Tx(#[from] TxError),
     /// Underlying file I/O error (e.g. `:w` failure).
-    #[error("I/O error: {0}")]
+    #[error(transparent)]
     Io(#[from] IoError),
     /// Error returned by a custom [`OperatorHook`].
     #[error("operator hook error: {0}")]
@@ -65,6 +68,12 @@ pub enum ModalError {
     /// No fold under the cursor (`E490`).
     #[error("E490: No fold found")]
     NoFoldFound,
+    /// A program was refused, failed or was stopped.
+    #[error("{0}")]
+    Program(String),
+    /// The user stopped a long command with `<C-c>`.
+    #[error("Interrupted")]
+    Interrupted,
 }
 
 /// Visual selection sub-mode.
@@ -170,6 +179,12 @@ pub enum InsertPos {
     NewLineBelow,
     /// Open a new line above the current line (`O`).
     NewLineAbove,
+    /// Insert at the start of the line, before its indent (`gI`).
+    ColumnZero,
+    /// Insert where the last insert ended (`gi`).
+    LastInsert,
+    /// Replace the characters from the cursor on (`R`).
+    Replace,
 }
 
 /// Cardinal direction for window focus navigation.
@@ -211,6 +226,13 @@ pub enum OperatorKind {
     Indent,
     /// Shift left (`<`).
     Dedent,
+    /// Change the case (`gu`, `gU`, `g~`, `g?`).
+    Case(CaseChange),
+    /// Comment lines out or back in (`gc`).
+    Comment,
+    /// An operator of Vim that Ruvi doesn't have, by its keys: it takes its
+    /// motion and only says so.
+    Missing(&'static str),
     /// Host/plugin-defined [`OperatorHook`].
     Hook(OperatorHookId),
 }
@@ -399,6 +421,13 @@ pub enum OperatorTarget {
     },
     /// Active Visual mode selection (`v`/`V`/`<C-v>` + operator).
     VisualSelection,
+    /// The comment lines around the cursor (`dgc`).
+    CommentLines,
+    /// The search match at the cursor or the next one (`dgn`, `dgN`).
+    SearchMatch {
+        /// `true` for `gn`, `false` for `gN`.
+        forward: bool,
+    },
 }
 
 pub use crate::set_options::{BoolOption, IncCommandMode, NumberOption, SetOptionOp};
@@ -542,6 +571,21 @@ pub enum ExCommand {
     Packages,
     /// Configure a window/buffer/search option (`:set ...`).
     SetOption(SetOptionOp),
+    /// A command on lines (`:d`, `:m`, `:g`, `:12`).
+    Lines(Box<crate::ex::LineCommand>),
+    /// Runs a program (`:!`, `:%!sort`, `:r !date`).
+    Program(Box<crate::ex::ProgramCommand>),
+    /// Change or show the working directory (`:cd [folder]`, `:pwd`).
+    WorkingDir(crate::ex::DirCommand),
+    /// Commands with `|` between them. The rest is parsed after the first ran.
+    Sequence {
+        /// The command that runs first.
+        first: Box<ExCommand>,
+        /// The text after the `|`.
+        rest: String,
+        /// Whether they may run programs.
+        typed: crate::ex::Typed,
+    },
 }
 
 /// Typed editor actions dispatched by [`crate::ModalEngine`] and [`crate::scopes::KeymapRegistry`].
@@ -760,6 +804,12 @@ pub enum Action {
     },
     /// Re-select the previous Visual selection (`gv`).
     ReselectVisual,
+
+    // --- One-edit commands and Insert mode's control keys ---
+    /// `<C-a>`, `gp`, `gn`, `]<Space>`.
+    Edit(EditCommand),
+    /// `<C-w>`, `<C-r>`, `<C-o>` and the other control keys of Insert mode.
+    InsertKey(InsertKey),
 
     // --- Marks, JumpList, ChangeList, Macros ---
     /// Set local or global mark (`m{mark}`).

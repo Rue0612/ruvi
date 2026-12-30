@@ -25,6 +25,7 @@ Read `ARCHITECTURE.md` and `docs/decisions/` before changing an area. Code cites
 - Show a screenshot of every UI change before opening its PR, and include those screenshots in the PR description. Screenshots in a PR, captions included, are always in English.
 - When a change on screen is hard to judge from still pictures, such as an animation, record a short GIF or video for the PR, whichever costs fewer tokens. Otherwise screenshots are enough.
 - Keymaps read as English sentences. Keep `:help` current.
+- Unknown keys do nothing: keys that are no command never run or type their leftovers (decision 0106).
 - A PR that changes a screen updates its page in `docs/screens/` and the pictures that changed (`docs/screens/README.md`).
 - Sign every commit. Hand over a PR only when CI is green.
 

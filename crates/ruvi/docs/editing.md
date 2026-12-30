@@ -3,12 +3,17 @@
 ## Insert and Normal edits
 
 - `i` / `a` / `I` / `A` / `o` / `O` — Enter Insert mode (`<Esc>` or `<C-[>` leaves it)
+- `gi` / `gI` — Insert where you last left Insert mode / in the first column
+- `R` — Replace mode: each character replaces one, and `<BS>` brings the old one back
+- `]<Space>` / `[<Space>` — Add an empty line below / above
 - `x` / `X` — Delete the character under / before the cursor (`<Del>` is `x`)
 - `D` / `C` / `Y` — Delete / change / yank to the end of the line
 - `r{char}` — Replace a character
 - `s` / `S` — Replace characters / lines
 - `J` / `gJ` — Join lines with / without a space
 - `~` — Toggle case
+- `<C-a>` / `<C-x>` — Add / subtract `[count]` on the next number of the line (decimal, `0x`, `0b`)
+- `p` / `P` — Paste after / before; `gp` / `gP` also go after the pasted text
 - `.` — Repeat the last change
 
 ## Operators
@@ -19,6 +24,10 @@
 - `c` — Change (`cc` a line)
 - `y` — Yank (`yy` a line)
 - `>` / `<` — Indent / dedent (`>>`, `<<`) by `shiftwidth`; in Visual mode a count gives the levels (`2>`)
+- `gu` / `gU` / `g~` — Lowercase / uppercase / toggle case (`guu`, `gUU`, `g~~` a line); `g?` is Rot13
+- `gc` — Comment or uncomment (`gcc` a line). After another operator, `gc` is the comment block around the cursor (`dgc`)
+
+The file type gives the comment style. In a kind of file without comments, or that Ruvi doesn't know, `gc` says so and changes nothing. Ruvi doesn't have `=`, `!`, `gq`, `gw`, `g@` and `zf` yet: they take their motion and say so.
 
 ## Visual Mode
 
@@ -27,6 +36,10 @@
 - `<C-v>` — Block (`I` / `A` insert on every row)
 - `d` `x` / `c` `s` / `y` — Delete / change / yank (`Y`, `S`: whole lines)
 - `r{char}`, `~`, `J`, `>`, `<`, `p` — As in Normal mode, on the selection
+- `u` / `U`, `gc` — Lowercase / uppercase, comment
+- `D` / `X`, `C` / `R` — Delete / change whole lines (`D` and `C` of a block reach the ends of its lines)
+- `<C-a>` / `<C-x>` — Add to / subtract from the first number of each line; `g<C-a>` / `g<C-x>` add one more on each line
+- `gn` / `gN` — Extend to the next / previous search match
 - `o` / `O` — Swap the two ends
 - `gv` — Select the last selection again
 
@@ -36,12 +49,13 @@
 - `""`, `"0`, `"1`..`"9`, `"+`, `"*`, `"_`, `"/`, `":`, `".`, `"%` — Special registers
 - `clipboard = "unnamedplus"` (default) — Yanks go to the system clipboard
 - `q{reg}` — Record a macro (`q` stops); `@{reg}` / `@@` replays it
+- A macro stops at the first command that fails, such as `j` on the last line or `f;` where there is no `;`, and its repeats stop with it. So `99@q` runs `@q` as far as it goes
 - After `q`, a key that names no register (`<leader>`, `]c`) does its own work
 
 ## Undo & Redo
 
 - `u` — Undo
-- `<C-r>` — Redo
+- `<C-r>` — Redo. The cursor goes where the change found it, or to the first line that changed
 
 A whole `:s` is one undo step.
 

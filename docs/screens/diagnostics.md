@@ -1,0 +1,90 @@
+# Diagnostics and the boxes at the cursor
+
+What a language server says about the code, and the small boxes that open at the cursor. `:help config`, under Diagnostics and Language servers, says what each key does. Pictures: default theme, 100×28 cells, with a scripted stand-in language server.
+
+## What it is for
+
+To read a problem, a function's documentation or its signature without leaving the line you are on.
+
+## States
+
+### Beside the code
+
+A line with a problem has a `•` in the sign column, the range is underlined for errors and warnings, and the message follows the text in the same color, with no fill. A message that doesn't fit ends in `…`.
+
+### A problem (`]d`, `[d`, `<C-w>d`)
+
+A box with a bar in the severity's color and the message, nothing else. Its first line is bold in that color.
+
+![A problem](https://raw.githubusercontent.com/Rue0612/ruvi-media/07d9100d5b17e29b6bf896cca776940a112781e0/ruvi/diagnostics-cursor-box/1-diagnostic-f.png)
+
+Several problems come one under the other, an empty row between them, each with its own color. Long ones wrap at words.
+
+![Several problems](https://raw.githubusercontent.com/Rue0612/ruvi-media/07d9100d5b17e29b6bf896cca776940a112781e0/ruvi/diagnostics-cursor-box/6-several-f.png)
+
+### Documentation (`K`) and signature (`<C-k>`)
+
+The same box, with the bar in the accent color. Code in it has the colors of its language: the one its block names, or the file's.
+
+![Documentation](https://raw.githubusercontent.com/Rue0612/ruvi-media/d9e5bf29703742b203ae19b51365a154147176b1/ruvi/float-details/1-hover-f.png)
+
+The signature is one line. The parameter being typed is underlined and bold.
+
+![Signature](https://raw.githubusercontent.com/Rue0612/ruvi-media/d9e5bf29703742b203ae19b51365a154147176b1/ruvi/float-details/2-signature-f.png)
+
+### Menus: code actions and completion
+
+The selected row has its own background. There is no mark before it. In completion, the letters the typed word matched stand out, and the types are muted and start in one column.
+
+![Code actions](https://raw.githubusercontent.com/Rue0612/ruvi-media/07d9100d5b17e29b6bf896cca776940a112781e0/ruvi/diagnostics-cursor-box/3-actions-f.png)
+
+![Completion](https://raw.githubusercontent.com/Rue0612/ruvi-media/d9e5bf29703742b203ae19b51365a154147176b1/ruvi/float-details/3-completion-f.png)
+
+### All of a file's problems (`<leader>q`)
+
+A panel under the code, above the statusline. It says "Problems" and how many there are of each severity, then one row for each: the mark, the line and column, the message and its code. Below the rows are the keys. It is as tall as its entries need, up to 10, and never more than half the screen. A longer list scrolls.
+
+![The problems panel](https://raw.githubusercontent.com/Rue0612/ruvi-media/7d7e7d54632125366686d11e5808c9dd1453a67b/ruvi/diagnostics-panel/1-problems-f.png)
+
+`<CR>` goes to the entry and leaves the panel open.
+
+![After going to an entry](https://raw.githubusercontent.com/Rue0612/ruvi-media/7d7e7d54632125366686d11e5808c9dd1453a67b/ruvi/diagnostics-panel/2-after-enter-f.png)
+
+### The other lists (quickfix and location)
+
+The same panel. The title is what filled the list, the count is of entries and files, and each row has the file, the line and column, and the text.
+
+![References](https://raw.githubusercontent.com/Rue0612/ruvi-media/7d7e7d54632125366686d11e5808c9dd1453a67b/ruvi/diagnostics-panel/3-references-f.png)
+
+## Actions
+
+| Action (`config.toml`) | Key | Does |
+| --- | --- | --- |
+| `diagnostics.float` | `<C-w>d` | All the problems of the line in a box |
+| `lsp.hover` | `K` | Documentation |
+| `lsp.signature_help` | `<C-k>` in Insert mode | Signature |
+| `lsp.code_action` | `gra` | Code actions |
+| `diagnostics.to_loclist` | `<leader>q` | The problems panel |
+| | `j` / `k` in a panel | Move between entries |
+| | `<CR>` in a panel | Go to the entry |
+| `window.close` | `<Esc>` in a panel | Close it |
+
+A box closes when the cursor or the text changes, or when its mode ends. A list too tall for the screen says how much of it shows, as `1–10 of 24`.
+
+## Colors
+
+`diagnostic_error_fg`, `diagnostic_warn_fg`, `diagnostic_info_fg`, `diagnostic_hint_fg`: the mark, the underline, the messages and the bar. `float_border_fg`: the bar of the other boxes. `cursorline_bg`: the fill. `syntax.*`: code in a box. `statusline_mode_bg`: matched letters. `plugin_muted_fg`: types in completion. `dialog_selected_bg`: the selected row.
+
+## Idea or terminal
+
+A list is a fixed panel, not a split ([decision 0051](../decisions/0051-no-splits-in-the-terminal.md)): Ruvi places it, and the screen keeps one statusline. `[windows] lists = "tab"` opens it in its own tab instead. A front end keeps the title, the counts, the rows and the keys.
+
+Any front end keeps: the box holds only its text, sits at the cursor and takes no key; severity is told by color beside the code and in the box. Only the terminal forces the one-cell bar and the mark being a character.
+
+Without colors (`NO_COLOR`) the severity is written: `E`, `W`, `I` or `H` beside the code, and `E:` and so on before a message.
+
+## Choices
+
+- The box is the shared one of [decision 0099](../decisions/0099-one-look-for-every-box.md), with no title and no keys.
+- `•` and not `●`, so that an error doesn't look like a breakpoint.
+- The message's code (`E0308`) and source are left out of the box. The command line says the code after `]d`.

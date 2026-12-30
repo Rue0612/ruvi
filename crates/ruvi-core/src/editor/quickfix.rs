@@ -1,6 +1,7 @@
 //! The quickfix and location lists and their windows.
 
 use super::*;
+use crate::list_panel::{ListPanel, list_chrome};
 
 impl EditorState {
     /// Returns a shared reference to the global [`QuickfixList`].
@@ -98,10 +99,28 @@ impl EditorState {
             win.top_visual_row = VisualRow(0);
             win.left_col = DisplayCol(0);
             win.qf_kind = Some(kind);
+            win.options.wrap = false;
             win.qf_origin_window = Some(origin_win);
             rebuild_window_display_map(win, &self.buffers[&qf_buf_id]);
         }
         qf_win_id
+    }
+
+    /// What the panel of list window `win` shows, `height` rows tall.
+    pub(super) fn list_panel(&self, win: &WindowState, height: u16) -> Option<ListPanel> {
+        let (list, fallback) = match win.qf_kind? {
+            QfWindowKind::Quickfix => (&self.quickfix, "Quickfix"),
+            QfWindowKind::Location(owner) => (&self.windows.get(&owner)?.loclist, "Location list"),
+        };
+        let (above, below) = list_chrome(height);
+        let count = usize::from(height.saturating_sub(above + below));
+        let root = std::env::current_dir().ok();
+        Some(ListPanel::new(
+            list.title().unwrap_or(fallback),
+            list.entries(),
+            (win.top_visual_row.0, count),
+            root.as_deref(),
+        ))
     }
 
     /// The open quickfix or location-list window of `kind`: in the active tab
@@ -109,7 +128,7 @@ impl EditorState {
     pub(super) fn find_quickfix_window(&self, kind: QfWindowKind) -> Option<WindowId> {
         let is_match = |wid: &WindowId| self.windows.get(wid).and_then(|w| w.qf_kind) == Some(kind);
         match self.window_placement.mode_for(WindowKind::List) {
-            WindowOpen::Split => self.tab_pages[&self.active_tab]
+            WindowOpen::Split | WindowOpen::Panel => self.tab_pages[&self.active_tab]
                 .root
                 .window_ids()
                 .into_iter()

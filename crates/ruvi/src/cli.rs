@@ -10,6 +10,8 @@ use std::path::{Path, PathBuf};
 
 use clap::Parser;
 
+use crate::debuggers::{DebuggerArgs, DebuggerCommand};
+
 /// Runs one of the modes in which Ruvi starts a program for itself, when the
 /// first of `args` asks for one. Returns its exit code; `None` starts the editor.
 #[must_use]
@@ -86,6 +88,8 @@ pub struct CliArgs {
     /// List known language servers and where each one was found, then exit.
     #[arg(long)]
     pub list_servers: bool,
+    #[command(flatten)]
+    pub debuggers: DebuggerArgs,
 }
 
 /// A grammar-package command that runs instead of the editor.
@@ -157,6 +161,8 @@ pub struct ParsedCli {
     pub grammar_command: Option<GrammarCommand>,
     /// Language-server command to run instead of opening the editor.
     pub server_command: Option<ServerCommand>,
+    /// Debugger command to run instead of opening the editor.
+    pub debugger_command: Option<DebuggerCommand>,
     /// External-plugin command to run instead of opening the editor.
     pub plugin_command: Option<PluginCommand>,
     /// `--sync`: install what `config.toml` and `packages.lock` ask for, then exit.
@@ -288,6 +294,7 @@ pub fn resolve_cli_args(args: &CliArgs) -> ParsedCli {
         initial_line,
         grammar_command,
         server_command,
+        debugger_command: args.debuggers.command(),
         plugin_command,
         sync_packages: args.sync,
     }

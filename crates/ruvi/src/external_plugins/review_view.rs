@@ -12,6 +12,7 @@ use std::path::Path;
 
 use ruvi_core::buffer::Buffer;
 use ruvi_core::editor::{BufferId, EditorState, TabId, WindowId};
+use ruvi_core::file_lines::line_count;
 use ruvi_core::flow::FlowLines;
 use ruvi_core::layout::SplitAxis;
 use ruvi_core::review::{
@@ -179,7 +180,7 @@ impl ReviewView {
             && let Some(buf) = editor.buffer(buffer)
         {
             let rope = buf.rope();
-            let line = row.min(rope.len_lines().saturating_sub(1));
+            let line = row.min(line_count(rope).saturating_sub(1));
             editor.set_cursor(ruvi_core::coords::CharIdx(rope.line_to_char(line)));
         }
     }
