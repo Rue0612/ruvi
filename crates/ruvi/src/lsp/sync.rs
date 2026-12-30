@@ -24,6 +24,7 @@ use ruvi_core::overlays::DialogSnapshot;
 use ruvi_core::packages::servers::{ServerSpec, locate_server};
 use ruvi_protocols::lsp::manager::{ServerDefinition, WorkspaceTrust};
 use ruvi_protocols::lsp::progress::ProgressEvent;
+use ruvi_protocols::lsp::symbols::Symbol;
 use ruvi_protocols::lsp::sync::{
     DiagnosticsUpdate, LspStatus, Setup, SyncCommand, SyncHandle, SyncNotice, Waker,
 };
@@ -83,6 +84,8 @@ pub struct LspSync {
     pub(super) snippets: SnippetFields,
     /// Which inlay hints were asked for.
     pub(super) hints: HintRequests,
+    /// What the active file defines, taken by [`take_symbols`](Self::take_symbols).
+    pub(super) symbols: Option<Vec<Symbol>>,
     /// A message for the command line, taken by [`take_message`](Self::take_message).
     pub(super) message: Option<String>,
     /// `$/progress` notifications received since the last [`drain_progress`](Self::drain_progress).
@@ -128,6 +131,7 @@ impl LspSync {
             folders: lister,
             snippets: SnippetFields::default(),
             hints: HintRequests::default(),
+            symbols: None,
             message: None,
             pending_progress: Vec::new(),
         })
@@ -164,6 +168,7 @@ impl LspSync {
             folders: PathLister::new(false, Arc::new(|| {})),
             snippets: SnippetFields::default(),
             hints: HintRequests::default(),
+            symbols: None,
             message: None,
             pending_progress: Vec::new(),
         }
@@ -235,6 +240,11 @@ impl LspSync {
     /// A message for the command line, once.
     pub fn take_message(&mut self) -> Option<String> {
         self.message.take()
+    }
+
+    /// The symbols a server just gave for the active buffer, once.
+    pub fn take_symbols(&mut self) -> Option<Vec<Symbol>> {
+        self.symbols.take()
     }
 
     /// The trust dialog to show now, once; `None` when nothing is new.
@@ -430,3 +440,7 @@ fn expand_tilde(path: &str) -> PathBuf {
 #[cfg(test)]
 #[path = "sync_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "sync_symbols_tests.rs"]
+mod symbols_tests;

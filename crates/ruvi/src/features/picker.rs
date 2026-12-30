@@ -80,6 +80,8 @@ pub const GREP_COMMAND: &str = "picker.grep";
 pub(crate) const LINES_COMMAND: &str = "picker.lines";
 /// Command that lists the problems of the open files.
 pub(crate) const PROBLEMS_COMMAND: &str = "picker.problems";
+/// Command that lists what the active file defines.
+pub(crate) const SYMBOLS_COMMAND: &str = "picker.symbols";
 /// Command that lists the recently used files.
 pub(crate) const RECENT_COMMAND: &str = "picker.recent";
 /// Command that lists the open tabs.
@@ -145,6 +147,8 @@ pub struct Picker {
     command: &'static str,
     /// The search that closed last.
     last: Option<LastSearch>,
+    /// The search to go back to when its answer comes.
+    coming_back: Option<LastSearch>,
     /// The row to go back to, until the text or the row changes.
     restoring: Option<usize>,
 }
@@ -172,6 +176,7 @@ impl Picker {
             active_scan_gen: 0,
             command: FILES_COMMAND,
             last: None,
+            coming_back: None,
             restoring: None,
         }
     }
@@ -220,6 +225,7 @@ impl Picker {
     /// `command` opens the same list again.
     fn show(&mut self, command: &'static str, source: impl PickerSource) {
         self.command = command;
+        self.coming_back = None;
         self.restoring = None;
         self.source = Some(Box::new(source));
         self.query.clear();
@@ -456,6 +462,9 @@ mod lines;
 
 #[path = "picker_pending.rs"]
 mod pending;
+
+#[path = "picker_symbols.rs"]
+mod symbols;
 
 #[path = "picker_problems.rs"]
 mod problems;

@@ -68,6 +68,10 @@ The same window and keys, searching text as you type. The text is literal, not a
 
 The lines of the open file that aren't blank, also when it isn't saved, starting at the cursor's line. The match is fuzzy, and an uppercase letter makes it case-sensitive. `<CR>` goes to the match, and `<C-o>` goes back. Of a very long line, the first 1000 characters after its indent are searched.
 
+## Symbols of This File (`gO`)
+
+The functions, types and other names that the file defines, as its language server tells them, starting at the one the cursor is in. What is inside another symbol is indented under it; while you search, the right side names what holds each match. `<CR>` goes to the name, and `<C-o>` goes back. The list opens when the server answers, unless you moved or typed meanwhile, and holds up to 10,000 symbols.
+
 ## Problems (`<leader>sd`)
 
 What the language servers and plugins found in the open files, the active file's first and then the worst. Type part of a message, a file or a code such as `E0308`; `<CR>` goes to the place. For the active file alone, `<leader>q` shows them in a panel (`:help lsp`).

@@ -92,6 +92,12 @@ const PICKER: &[DefaultBinding] = &[
     ),
     row(
         "normal",
+        "gO",
+        "picker.symbols",
+        "LSP: Open Document Symbols",
+    ),
+    row(
+        "normal",
         "<leader>sd",
         "picker.problems",
         "[S]earch [D]iagnostics",

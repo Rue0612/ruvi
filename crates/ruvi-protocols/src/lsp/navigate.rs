@@ -13,11 +13,12 @@ use std::time::Duration;
 
 use lsp_types::{
     Declaration, DeclarationParams, DeclarationRequest, DeclarationResponse, Definition,
-    DefinitionParams, DefinitionRequest, DefinitionResponse, HoverParams, HoverRequest,
-    ImplementationParams, ImplementationRequest, ImplementationResponse, Location,
-    PartialResultParams, Position, ReferenceContext, ReferenceParams, ReferencesRequest, Request,
-    SignatureHelpParams, SignatureHelpRequest, TextDocumentIdentifier, TextDocumentPositionParams,
-    TypeDefinitionParams, TypeDefinitionRequest, TypeDefinitionResponse, WorkDoneProgressParams,
+    DefinitionParams, DefinitionRequest, DefinitionResponse, DocumentSymbolParams,
+    DocumentSymbolRequest, HoverParams, HoverRequest, ImplementationParams, ImplementationRequest,
+    ImplementationResponse, Location, PartialResultParams, Position, ReferenceContext,
+    ReferenceParams, ReferencesRequest, Request, SignatureHelpParams, SignatureHelpRequest,
+    TextDocumentIdentifier, TextDocumentPositionParams, TypeDefinitionParams,
+    TypeDefinitionRequest, TypeDefinitionResponse, WorkDoneProgressParams,
 };
 use ropey::Rope;
 use ruvi_core::io::MAX_NORMAL_FILE_BYTES;
@@ -31,6 +32,7 @@ use super::hover::hover_markdown;
 use super::position::{byte_to_position, position_to_byte};
 pub use super::signature::SignatureLine;
 use super::signature::signature_line;
+use super::symbols::{Symbol, symbols};
 use super::uri::{path_to_uri, uri_to_path};
 use super::{PositionEncoding, RequestError};
 
@@ -63,6 +65,8 @@ pub enum NavKind {
     Implementation,
     /// `grr`: all uses.
     References,
+    /// `gO`: what the whole file defines.
+    Symbols,
 }
 
 impl NavKind {
@@ -77,6 +81,7 @@ impl NavKind {
             Self::TypeDefinition => "type definition",
             Self::Implementation => "implementation",
             Self::References => "references",
+            Self::Symbols => "symbols",
         }
     }
 
@@ -89,11 +94,12 @@ impl NavKind {
             Self::TypeDefinition => TypeDefinitionRequest::METHOD.as_str(),
             Self::Implementation => ImplementationRequest::METHOD.as_str(),
             Self::References => ReferencesRequest::METHOD.as_str(),
+            Self::Symbols => DocumentSymbolRequest::METHOD.as_str(),
         }
     }
 }
 
-/// A question about the cursor position of an open file.
+/// A question about an open file, mostly about the cursor's place in it.
 #[derive(Clone, Debug)]
 pub struct NavRequest {
     /// Chosen by the editor; echoed in the [`NavReply`].
@@ -132,6 +138,8 @@ pub enum NavOutcome {
     Signature(SignatureLine),
     /// Sorted, de-duplicated locations (never empty).
     Locations(Vec<NavLocation>),
+    /// What the file defines (never empty).
+    Symbols(Vec<Symbol>),
     /// A server answered but had nothing.
     Nothing,
     /// The text moved on, or the server gave up because it learned more about
@@ -198,6 +206,7 @@ fn supports(client: &LspClient, kind: NavKind) -> bool {
         NavKind::TypeDefinition => on(caps.type_definition_provider.as_ref()),
         NavKind::Implementation => on(caps.implementation_provider.as_ref()),
         NavKind::References => on(caps.references_provider.as_ref()),
+        NavKind::Symbols => on(caps.document_symbol_provider.as_ref()),
     };
     static_on || client.is_registered(kind.method())
 }
@@ -304,6 +313,23 @@ async fn query(
             return Ok(help
                 .and_then(|h| signature_line(&h))
                 .map_or(NavOutcome::Nothing, NavOutcome::Signature));
+        }
+        NavKind::Symbols => {
+            let params = DocumentSymbolParams {
+                text_document: TextDocumentIdentifier::new(uri.clone()),
+                work_done_progress_params: WorkDoneProgressParams::default(),
+                partial_result_params: PartialResultParams::default(),
+            };
+            let found = client
+                .document_request::<DocumentSymbolRequest>(uri, version, params)
+                .await?
+                .map(|found| symbols(found, &request.text, client.position_encoding()))
+                .unwrap_or_default();
+            return Ok(if found.is_empty() {
+                NavOutcome::Nothing
+            } else {
+                NavOutcome::Symbols(found)
+            });
         }
         NavKind::Definition => goto!(DefinitionRequest, DefinitionParams),
         NavKind::Declaration => goto!(DeclarationRequest, DeclarationParams),
@@ -431,65 +457,5 @@ fn preview(line: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use lsp_types::{LocationLink, Range};
-
-    use super::*;
-
-    fn uri(path: &str) -> lsp_types::Uri {
-        path_to_uri(std::path::Path::new(path)).unwrap()
-    }
-
-    #[test]
-    fn every_response_shape_gives_locations() {
-        let range = Range::new(Position::new(1, 2), Position::new(1, 5));
-        let one = Location::new(uri("/w/a.rs"), range);
-        assert_eq!(
-            DefinitionResponse::Definition(Definition::Location(one.clone())).locations(),
-            vec![one.clone()]
-        );
-        assert_eq!(
-            DeclarationResponse::Declaration(Declaration::LocationList(vec![one.clone()]))
-                .locations(),
-            vec![one]
-        );
-        let link = LocationLink {
-            origin_selection_range: None,
-            target_uri: uri("/w/b.rs"),
-            target_range: Range::default(),
-            target_selection_range: range,
-        };
-        assert_eq!(
-            DefinitionResponse::DefinitionLinkList(vec![link]).locations(),
-            vec![Location::new(uri("/w/b.rs"), range)]
-        );
-    }
-
-    #[test]
-    fn locations_use_the_open_text_and_are_sorted_without_duplicates() {
-        let own = (
-            PathBuf::from("/w/a.rs"),
-            Rope::from_str("fn a() {}\n  let é = a();\n"),
-        );
-        let at = |line, ch| {
-            Location::new(
-                uri("/w/a.rs"),
-                Range::new(Position::new(line, ch), Position::new(line, ch + 1)),
-            )
-        };
-        // UTF-16 column 7 is after "  let é" (the é is 2 bytes, 1 unit).
-        let found = vec![at(1, 7), at(0, 3), at(1, 7), at(9, 0)];
-        let out = convert(&found, PositionEncoding::Utf16, &own);
-        let spots: Vec<_> = out.iter().map(|l| (l.row, l.col)).collect();
-        assert_eq!(spots, vec![(0, 3), (1, 8), (2, 0)]);
-        assert_eq!(out[1].preview, "let é = a();");
-    }
-
-    #[test]
-    fn capability_flags_are_read_from_bools_and_objects() {
-        assert!(!on::<bool>(None));
-        assert!(!on(Some(&false)));
-        assert!(on(Some(&true)));
-        assert!(on(Some(&serde_json::json!({"workDoneProgress": true}))));
-    }
-}
+#[path = "navigate_tests.rs"]
+mod tests;

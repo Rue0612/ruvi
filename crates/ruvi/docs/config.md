@@ -301,6 +301,7 @@ A small window in the bottom-right corner shows what a server is doing, and whic
 - `<C-k>` in Insert mode — Shows or hides the signature of the call you are typing
 - `grd` / `gd` / `grD` / `grt` / `gri` — Definition, definition, declaration, type, implementation
 - `grr` — References
+- `gO` — A search over what this file defines (`:help picker`)
 
 One result jumps there (`<C-o>` goes back). Several open the quickfix list. An answer that arrives after you moved or typed is dropped, and Ruvi waits 5 seconds at most.
 

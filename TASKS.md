@@ -47,7 +47,7 @@ Approved after the list below was written.
 | `T8.16` | Claude's sign-in also offers "Paste a code instead". **In progress.** |
 | `T8.17` | Everyday keys that are missing compared with Neovim, such as `<C-w>`, `<C-u>` and `<C-r>` in Insert mode, `gcc`, `gU` and `<C-a>`, and `:` commands such as `:d`, `:g`, `:norm`, `:sort` and `:!`. Done. |
 | `T8.18` | The end of a file behaves as in Vim, with no extra empty last line, and saving adds a missing final line break, as Neovim does, with a `config.toml` option to turn it off (decisions 0110 and 0112). Done. |
-| `T8.19` | Later: the missing search keys (`gO`, `gW`), the word under the cursor highlighted, `markdownlint`, `:CheckHealth` and a built-in terminal. |
+| `T8.19` | Later: the missing search key `gW`, the word under the cursor highlighted, `markdownlint`, `:CheckHealth` and a built-in terminal. |
 | `T8.20` | A columns layout for the map, to show a board (kanban): the same cards, actions and mouse, open to any plugin. Done. |
 | `T8.21` | Ruvi's part of the harness's tool plugins, the terminal one first: two pull requests. Done: both are merged. The screens are being redrawn: watching the agent opens a new terminal window. Testing a program together with the agent, in a shared terminal, comes after the terminal tool. |
 | `T8.22` | Actions for a whole map, so a plugin can give the map itself a key, not only its cards (decision 0111). The harness's review map uses it first. Done in Ruvi. |

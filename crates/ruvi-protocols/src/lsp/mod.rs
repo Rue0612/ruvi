@@ -20,6 +20,7 @@
 //! - [`completion`]: menu entries, accepting items.
 //! - [`resolve`]: the import of an accepted entry.
 //! - [`snippet`]: a snippet's text and the places the cursor goes through.
+//! - [`symbols`]: what a file defines, for the `gO` list.
 //! - [`encoding`]: `positionEncoding` negotiation and column conversion.
 //! - [`uri`]: `file://` URIs for local paths.
 //!
@@ -48,6 +49,7 @@ pub mod refactor;
 pub mod resolve;
 pub mod signature;
 pub mod snippet;
+pub mod symbols;
 pub mod sync;
 mod sync_docs;
 mod sync_pending;
