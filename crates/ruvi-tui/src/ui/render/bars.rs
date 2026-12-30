@@ -5,6 +5,7 @@ use std::ops::Range;
 use std::path::Path;
 
 use super::*;
+use ruvi_core::debug_view::DebugView;
 use ruvi_core::file_lines::line_count;
 
 pub(super) fn render_dividers(
@@ -265,7 +266,7 @@ fn render_pane_statusline(
         && let Some((view, _)) = &snapshot.debug
     {
         let at = (row, col + 1, left_limit);
-        write_debug_status(&view.status, at, grid, theme);
+        write_debug_status(view, at, grid, theme);
     }
 
     if pos_len < pane_width {
@@ -284,14 +285,32 @@ fn render_pane_statusline(
     name_at..left_limit
 }
 
+/// The color of what the debugger is doing.
+fn debug_status_fg(view: Option<&DebugView>, theme: &UiTheme) -> Color {
+    let failed = view.and_then(|view| view.stop.as_ref()?.problem.as_ref());
+    match failed {
+        Some(_) => theme.diagnostic_error_fg,
+        None => theme.debug.stopped_fg,
+    }
+}
+
 fn write_debug_status(
-    status: &str,
+    view: &DebugView,
     (row, col, end): (u16, u16, u16),
     grid: &mut CellGrid,
     theme: &UiTheme,
 ) {
-    let (fg, bg) = (theme.debug.stopped_fg, theme.statusline_bg);
-    let _ = write_span(grid, row, col, end, status, fg, bg, CellModifiers::NONE);
+    let (fg, bg) = (debug_status_fg(Some(view), theme), theme.statusline_bg);
+    let _ = write_span(
+        grid,
+        row,
+        col,
+        end,
+        &view.status,
+        fg,
+        bg,
+        CellModifiers::NONE,
+    );
 }
 
 /// Draws one window's statusline in the `modern` style (see [`crate::ui::statusline`]).
@@ -365,6 +384,7 @@ pub(super) fn render_modern_statusline(
         icons: settings.icons,
         git_head: settings.git_head.as_deref().filter(|_| in_repo),
         diagnostics: pane.diagnostic_counts,
+        git_counts: pane.git_counts,
         full_path: full_clean.as_deref(),
         relative_path: relative_clean.as_deref(),
         instead_of_name: pane.instead_of_name,
@@ -412,7 +432,7 @@ pub(super) fn render_modern_statusline(
                 CellModifiers::NONE,
             ),
             Role::Debug => (
-                theme.debug.stopped_fg,
+                debug_status_fg(snapshot.debug.as_ref().map(|(view, _)| view), theme),
                 theme.statusline_bg,
                 CellModifiers::NONE,
             ),
@@ -445,46 +465,4 @@ pub(super) fn render_modern_statusline(
         );
     }
     name
-}
-
-pub(super) fn format_usize_to_buf(buf: &mut [u8; 24], mut n: usize) -> usize {
-    if n == 0 {
-        buf[0] = b'0';
-        return 1;
-    }
-    let mut rev = [0u8; 24];
-    let mut count = 0usize;
-    while n > 0 && count < rev.len() {
-        rev[count] = b'0' + u8::try_from(n % 10).unwrap_or(0);
-        n /= 10;
-        count += 1;
-    }
-    for i in 0..count {
-        buf[i] = rev[count - 1 - i];
-    }
-    count
-}
-
-pub(super) fn format_cursor_pos(buf: &mut [u8; 48], line: usize, col: usize) -> &str {
-    let mut tmp = [0u8; 24];
-    let mut pos = 0usize;
-
-    buf[pos] = b' ';
-    pos += 1;
-
-    let l_len = format_usize_to_buf(&mut tmp, line);
-    buf[pos..pos + l_len].copy_from_slice(&tmp[..l_len]);
-    pos += l_len;
-
-    buf[pos] = b':';
-    pos += 1;
-
-    let c_len = format_usize_to_buf(&mut tmp, col);
-    buf[pos..pos + c_len].copy_from_slice(&tmp[..c_len]);
-    pos += c_len;
-
-    buf[pos] = b' ';
-    pos += 1;
-
-    std::str::from_utf8(&buf[..pos]).unwrap_or(" ")
 }

@@ -94,6 +94,10 @@ pub struct WindowRenderSnapshot {
     pub stop: WindowStop,
     /// Visible rows that differ from the Git index (`git_signs`).
     pub git_signs: BTreeMap<BufferRow, crate::git_signs::GitCell>,
+    /// Lines of the buffer added, changed and removed since the index.
+    pub git_counts: crate::git_signs::GitCounts,
+    /// Who last changed the cursor's row, to show after its text.
+    pub line_blame: Option<(BufferRow, String)>,
     /// Indent guide cells per visible row (`indent_guides`), drawn over the
     /// line from display column 0.
     pub indent_guides: BTreeMap<BufferRow, crate::indent_guides::GuideRow>,
@@ -325,6 +329,8 @@ impl EditorState {
                 let breakpoints = window_breakpoints(w, b, wr.rect.height);
                 let stop = self.window_stop(w, b, wr.rect.height);
                 let git_signs = self.window_git_signs(w, wr.rect.height);
+                let git_counts = self.git_counts(w);
+                let line_blame = is_active_win.then(|| self.line_blame(w)).flatten();
                 let indent_guides = self.window_indent_guides(w, b, wr.rect.height);
                 let todo_comments = self.window_todo_comments(
                     w,
@@ -377,6 +383,8 @@ impl EditorState {
                     breakpoints,
                     stop,
                     git_signs,
+                    git_counts,
+                    line_blame,
                     indent_guides,
                     todo_comments,
                     diagnostics,

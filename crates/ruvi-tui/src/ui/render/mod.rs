@@ -7,8 +7,10 @@ mod debug_draw;
 mod diagnostic_draw;
 mod gutter;
 mod inlay_draw;
+mod line_blame;
 mod list_draw;
 pub(crate) mod message;
+mod numbers;
 mod pane;
 mod pane_ranges;
 mod pane_view;
@@ -18,11 +20,12 @@ mod tab_draw;
 mod theme;
 mod virtual_rows;
 
-use self::bars::{format_usize_to_buf, render_dividers, render_statusline, render_tabline};
+use self::bars::{render_dividers, render_statusline, render_tabline};
 use self::cmdline::{cmdline_top_row, render_cmdline};
 use self::cursor_float::render_cursor_float;
 use self::debug_draw::render_debug;
 use self::message::render_messages;
+use self::numbers::{format_cursor_pos, format_usize_to_buf};
 pub(crate) use self::pane::invisible_colors;
 use self::pane::{display_width_prefix, render_pane};
 use self::pane_view::PaneView;
@@ -48,6 +51,7 @@ use ruvi_core::editor::{
     VisualSelectionSnapshot, WindowOptions, tabline_visible,
 };
 use ruvi_core::file_lines::line_count;
+use ruvi_core::git_signs::GitCounts;
 use ruvi_core::highlight::HighlightGroup;
 use ruvi_core::indent_guides::GuideColor;
 use ruvi_core::layout::Rect;
@@ -207,6 +211,8 @@ pub fn render_snapshot_with_panel(
             todo_comments: win0.map(|w| &w.todo_comments),
             diagnostics: win0.map(|w| &w.diagnostics),
             diagnostic_counts: win0.map_or([0; 4], |w| w.diagnostic_counts),
+            git_counts: win0.map_or_else(GitCounts::default, |w| w.git_counts),
+            line_blame: win0.and_then(|w| w.line_blame.as_ref()),
             filetype: win0.and_then(|w| w.filetype.as_deref()),
             line_ending: win0.map_or(LineEnding::Lf, |w| w.line_ending),
         };
@@ -263,6 +269,8 @@ pub fn render_snapshot_with_panel(
                 todo_comments: None,
                 diagnostics: None,
                 diagnostic_counts: [0; 4],
+                git_counts: GitCounts::default(),
+                line_blame: None,
                 filetype: None,
                 line_ending: LineEnding::Lf,
             };
@@ -307,6 +315,8 @@ pub fn render_snapshot_with_panel(
                     todo_comments: Some(&win.todo_comments),
                     diagnostics: Some(&win.diagnostics),
                     diagnostic_counts: win.diagnostic_counts,
+                    git_counts: win.git_counts,
+                    line_blame: win.line_blame.as_ref(),
                     filetype: win.filetype.as_deref(),
                     line_ending: win.line_ending,
                 };

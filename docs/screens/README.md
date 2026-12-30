@@ -6,8 +6,12 @@ A page doesn't repeat what [`docs/decisions/`](../decisions/README.md) and `:hel
 
 | Screen | Page |
 | --- | --- |
+| Main window | [main-window.md](main-window.md) |
+| Command line and search | [command-line.md](command-line.md) |
+| Earlier messages, and what a program printed | [messages.md](messages.md) |
+| Comparing two files | [diff.md](diff.md) |
 | Questions, and the box every screen uses | [questions.md](questions.md) |
-| Windows of plugins | [plugin-windows.md](plugin-windows.md) |
+| Windows of plugins, and the home screen | [plugin-windows.md](plugin-windows.md) |
 | Review of an agent's work | [review.md](review.md) |
 | File tree | [file-tree.md](file-tree.md) |
 | Diagnostics, documentation, signature, completion and lists | [diagnostics.md](diagnostics.md) |
@@ -17,6 +21,7 @@ A page doesn't repeat what [`docs/decisions/`](../decisions/README.md) and `:hel
 | Board: a map of cards in columns | [board.md](board.md) |
 | Search | [pickers.md](pickers.md) |
 | Messages, `:s` and rename | [messages-and-substitute.md](messages-and-substitute.md) |
+| Tray icon of the services | [tray-icon.md](tray-icon.md) |
 
 ## What a page holds
 

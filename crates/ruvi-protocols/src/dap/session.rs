@@ -20,7 +20,8 @@ use super::connection::{Connection, EventReceiver, RequestError};
 use super::evaluate::ApprovedExpression;
 use super::message::Event;
 use super::types::{
-    Breakpoint, Evaluated, Launch, Scope, SourceBreakpoint, StackFrame, Thread, Variable,
+    Breakpoint, Evaluated, Launch, NewCapabilities, Scope, SourceBreakpoint, StackFrame, Thread,
+    Variable,
 };
 use crate::lsp::WorkspaceTrust;
 
@@ -29,6 +30,9 @@ pub const INITIALIZE_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// How long [`Session::stop`] waits for each step before killing the adapter.
 pub const STOP_TIMEOUT: Duration = Duration::from_secs(2);
+
+/// The adapter's name for a stop at the start of a Rust panic.
+const RUST_PANIC: &str = "rust_panic";
 
 /// Why a session did not start.
 #[derive(Debug, Error)]
@@ -203,11 +207,16 @@ impl Session {
         let mut launched = std::pin::pin!(launched.wait());
         let mut early = VecDeque::new();
         let mut answered = false;
+        let mut stops_on_panic = false;
         loop {
             tokio::select! {
                 biased;
                 event = later.recv() => match event {
                     Some(event) if event.name == "initialized" => break,
+                    // Known once the adapter reads the program's language.
+                    Some(event) if event.name == "capabilities" => {
+                        stops_on_panic |= NewCapabilities::read(&event.body).stops_on(RUST_PANIC);
+                    }
                     Some(event) => early.push_back(event),
                     None => return Err(RequestError::Closed.into()),
                 },
@@ -221,6 +230,10 @@ impl Session {
         for file in files {
             let placed = session.set_breakpoints(&file.path, &file.breakpoints);
             breakpoints.push(placed.await?);
+        }
+        if stops_on_panic {
+            let filters = json!({"filters": [RUST_PANIC]});
+            session.send("setExceptionBreakpoints", &filters).await?;
         }
         session.send("configurationDone", &json!({})).await?;
         if !answered {

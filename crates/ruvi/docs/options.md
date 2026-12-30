@@ -76,11 +76,13 @@ Every key, with its type, default and use. Keys in a `[table]` are written `tabl
 - `yank_highlight` — Integer ms, `150`. Flash yanked text; `0` turns it off
 - `autopairs` — Bool, `true`. Close brackets and quotes (`:help autopairs`)
 - `guess_indent` — Bool, `true`. Detect the indent when a file opens
+- `syntax_indent` — Bool, `true`. Indent new lines by the grammar's syntax tree
 - `fixendofline` — Bool, `true`. A save ends the last line with a line break if it has none. An empty file stays empty, and `insert_final_newline` in `.editorconfig` wins
 - `which_key` — Bool, `true`. Key hints panel (`:help which-key`), and the letters in the preview of `:s`
 - `which_key_position` — `"bottom"` or `"corner"`, `"bottom"`. Where the key hints panel sits
 - `which_key_rows` — Number, `0`. Rows of keys in the panel; `0` is 4 at the bottom and 12 in the corner
 - `file_tree` — Bool, `true`. The `\` file tree
+- `tray_icon` — Bool, `true`. An icon in the system's tray while the services of plugins run (`:help tray-icon`). Linux only
 - `file_tree_layout` — Text, `"float"`. `"float"` is a box over the editor, `"preview"` a wider box with the selected file's text beside the list, `"sidebar"` a column at the left (`:help file_tree`)
 - `file_tree_width` — Number, `35`. Columns of the sidebar; at least 16, at most half the screen
 - `picker_layout` — String, `"palette"`. Where a search shows the text of the selected file: `"palette"` nowhere, `"side"` at the right, or `"stacked"` under the list (`:help search-preview`)
