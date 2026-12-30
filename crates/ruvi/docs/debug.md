@@ -24,6 +24,7 @@ While the program is stopped, `▶` marks the line that runs next, and the value
 
 - `<F7>` — Show or hide the panel and the output (`debug.toggle_panel`)
 - `<leader>df` — Go to the panel (`debug.focus_panel`)
+- `<leader>dw` — Watch the variable at the cursor, or no longer (`debug.watch`)
 
 In the panel, `j` and `k` move, `<CR>` opens what is selected and `<Esc>` goes back to the code. `l` and `h` open and close a variable. A click and the wheel work too, and a click on a key in the last line (`F2 over`) does the same as the key.
 
@@ -31,8 +32,6 @@ In the panel, `j` and `k` move, `<CR>` opens what is selected and `<Esc>` goes b
 - **Watch** — The variables you follow, in the call that shows. `w` on a variable adds it or takes it away, and so does a right click
 - **Stack** — The calls, the innermost first. `<CR>` on one shows its line and its variables
 - **Breakpoints** — `<CR>` on one goes to its line
-
-- `<leader>dw` — Watch the variable at the cursor, or no longer (`debug.watch`)
 
 A watched variable is a name, a field or a numbered item, as in `items[1].price`. Ruvi only reads it from the program's memory: it never runs code for it. The list stays while Ruvi is open.
 
