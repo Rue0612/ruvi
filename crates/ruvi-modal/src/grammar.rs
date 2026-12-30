@@ -643,7 +643,7 @@ pub(crate) fn builtin_multi_key_sequence(
 
         if matches!(*mode, Mode::Normal | Mode::Visual(_)) {
             let tab_act = match k2.code {
-                KeyCode::Char('t') => Some(Action::NextTab(count.take().unwrap_or(1).max(1))),
+                KeyCode::Char('t') => Some(Action::NextTab(count.take())),
                 KeyCode::Char('T') => Some(Action::PrevTab(count.take().unwrap_or(1).max(1))),
                 _ => None,
             };
