@@ -80,6 +80,10 @@ After the last answer, or on `review.finish`, Ruvi may ask a question before it 
 
 ![Ended review](https://raw.githubusercontent.com/Rue0612/ruvi-media/99377dc91d2f2c15f80c779e0884d18b57d363c3/ruvi/screens-review-framed-2/11-ended.png)
 
+While a change has no answer, `review.finish` always asks, and says how many have none:
+
+![Question with one change not answered](https://raw.githubusercontent.com/Rue0612/ruvi-media/1754cd2a126e295a55394aeebd73d3baf6007f4c/ruvi/finish-asks/one-not-answered.png)
+
 ### 8. Narrow window
 
 At 70 cells the map keeps the selected box and says what is hidden to the side (`10 more ▸`). The bars drop words and cut titles before they drop the counts or keys.
