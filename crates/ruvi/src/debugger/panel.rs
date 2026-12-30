@@ -9,7 +9,7 @@ use ruvi_core::editor::PlacedBreakpoint;
 use ruvi_protocols::dap::types::Variable;
 
 use super::stopped::{Found, LOCAL, Stopped, VariablePath};
-use super::watch::{WATCH, key_of_watched, variable_of, written};
+use super::watch::{VALUE, WATCH, key_in, variable_of, written};
 
 /// The groups of variables to show. The others, such as the registers, are
 /// about the machine and not about the program.
@@ -90,6 +90,14 @@ impl Lines {
 fn name_cols<'a>(names: impl Iterator<Item = &'a str>) -> usize {
     let lengths = names.map(|name| name.chars().count());
     lengths.filter(|&n| n <= NAME_COLS).max().unwrap_or(0)
+}
+
+fn value_ink(stopped: &Stopped, path: &VariablePath, variable: &Variable) -> DebugInk {
+    if stopped.changed(path, &variable.value) {
+        DebugInk::Changed
+    } else {
+        DebugInk::Value
+    }
 }
 
 const fn marker(open: bool) -> char {
@@ -204,7 +212,7 @@ impl Panel {
         let names: Vec<String> = self.watched.iter().map(|path| written(path)).collect();
         let cols = name_cols(names.iter().map(String::as_str));
         for (path, name) in self.watched.iter().zip(&names) {
-            let key = key_of_watched(path);
+            let key = key_in(WATCH, path);
             let why = match stopped.find(path) {
                 Found::Variable(variable) => {
                     self.add_variable(stopped, (name, cols), variable, (key, 1), lines);
@@ -219,6 +227,35 @@ impl Panel {
             let pieces = vec![(DebugInk::Faint, format!("    {name:cols$} {why}"))];
             lines.add(pieces, Entry::Value(key));
         }
+    }
+
+    /// The type of the variable at `path`, and the lines with its parts or its
+    /// value. `None` when the current call doesn't have it.
+    pub(super) fn value_lines(
+        &self,
+        stopped: &Stopped,
+        path: &VariablePath,
+    ) -> Option<(String, Lines)> {
+        let mut lines = Lines::default();
+        let variable = match stopped.find(path) {
+            Found::Variable(variable) => variable,
+            Found::NotRead(reference) => {
+                lines.wanted.push(reference);
+                return Some((READING.to_owned(), lines));
+            }
+            Found::Missing => return None,
+        };
+        let key = key_in(VALUE, path);
+        if variable.variables_reference > 0 {
+            let reference = variable.variables_reference;
+            self.add_parts(stopped, reference, (&key, 0), &mut lines);
+        }
+        if lines.lines.is_empty() {
+            let ink = value_ink(stopped, path, variable);
+            let value = vec![(ink, variable.value.clone())];
+            lines.add(value, Entry::Value(key));
+        }
+        Some((variable.kind.clone().unwrap_or_default(), lines))
     }
 
     /// Adds the parts of the group or variable at the panel's path `key`,
@@ -259,11 +296,7 @@ impl Panel {
         let mark = if has_parts { marker(open) } else { ' ' };
         let indent = " ".repeat(2 * depth);
         let path = variable_of(&key).unwrap_or_default();
-        let value = if stopped.changed(&path, &variable.value) {
-            DebugInk::Changed
-        } else {
-            DebugInk::Value
-        };
+        let value = value_ink(stopped, &path, variable);
         let pieces = vec![
             (DebugInk::Faint, format!("{indent}{mark} ")),
             (DebugInk::Plain, format!("{name:cols$} ")),

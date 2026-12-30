@@ -149,7 +149,7 @@ impl WhichKey {
             desc: if hint.group {
                 format!("+{}", hint.description)
             } else {
-                hint.description.to_string()
+                hint.description.clone()
             },
             group: hint.group,
             value: false,

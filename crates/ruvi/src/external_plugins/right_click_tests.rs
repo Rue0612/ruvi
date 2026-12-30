@@ -52,6 +52,7 @@ fn chat_tab() -> (PluginUi, EditorState) {
         id,
         kind: wire::ChatBlockKind::Agent,
         text: text.to_owned(),
+        task: None,
     };
     let params = ChatAppendParams {
         tab: TabRef(tab.0),

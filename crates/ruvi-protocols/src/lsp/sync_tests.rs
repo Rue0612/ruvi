@@ -11,6 +11,7 @@ use ruvi_core::tx::{BufferVersion, ChangeSet, Edit, Transaction, TxOrigin};
 use super::startup_tests::{FAKE_SERVER, TIMED_SERVER};
 use super::*;
 use crate::lsp::complete::CompletionRequest;
+use crate::lsp::diagnostics::message_text;
 use crate::lsp::manager::StartOutcome;
 use crate::lsp::navigate::{self, NavRequest};
 use crate::lsp::progress::ProgressKind;
@@ -133,7 +134,7 @@ fn server_diagnostics_reach_the_editor_thread() {
     assert_eq!(update.server, "fake");
     assert_eq!(update.path, std::path::absolute(&file).unwrap());
     assert_eq!(update.version, buf.version());
-    assert_eq!(update.items[0].message, "fake warning");
+    assert_eq!(message_text(&update.items[0].message), "fake warning");
 
     // Hover and go-to-definition on the second line, column 2.
     let text = Rope::from_str("fn main() {}\nlet x = 1;\n");
@@ -437,7 +438,7 @@ fn opening_a_slow_server_does_not_stall_an_already_running_server() {
             }
             Some(SyncNotice::Completion(_)) => got_comp = true,
             Some(SyncNotice::Diagnostics(u))
-                if u.server == "fast" && u.items[0].message == "changed" =>
+                if u.server == "fast" && message_text(&u.items[0].message) == "changed" =>
             {
                 got_diag = true;
             }

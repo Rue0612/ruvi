@@ -85,6 +85,8 @@ pub(crate) struct ModernInput<'a> {
     pub full_path: Option<&'a str>,
     /// Path relative to the working directory (`%f`).
     pub relative_path: Option<&'a str>,
+    /// What to show where the file's name goes.
+    pub instead_of_name: Option<&'a str>,
     /// A view ruvi draws (a plugin's chat): only its name shows, no file
     /// details or cursor position.
     pub view: bool,
@@ -197,14 +199,14 @@ fn keep_if(fits: bool, text: String) -> String {
     if fits { text } else { String::new() }
 }
 
-fn filename_budget(raw_filename: &str) -> (usize, usize) {
+fn filename_budget(raw_filename: &str, preferred: usize) -> (usize, usize) {
     let full = if raw_filename.is_empty() {
         0
     } else {
         text_width(raw_filename) + 2
     };
     let min = full.min(FILENAME_MIN);
-    let pref = full.min(FILENAME_PREFERRED).saturating_sub(min);
+    let pref = full.min(preferred).saturating_sub(min);
     (min, pref)
 }
 
@@ -231,8 +233,12 @@ fn select_modern_sections(input: &ModernInput<'_>) -> ModernSections {
         .unwrap_or_default();
 
     let diff = format_git_counts(input.git_counts);
-    let raw_filename = format_raw_filename(input);
-    let (fn_min, fn_pref) = filename_budget(&raw_filename);
+    // What stands in for the name matters more than Git and the file type.
+    let (raw_filename, preferred) = match input.instead_of_name {
+        Some(text) => (text.to_owned(), width),
+        None => (format_raw_filename(input), FILENAME_PREFERRED),
+    };
+    let (fn_min, fn_pref) = filename_budget(&raw_filename, preferred);
     let fileinfo_short = format_fileinfo(input, false);
     let fileinfo_full = format_fileinfo(input, true);
     let search_str = format_search(input);

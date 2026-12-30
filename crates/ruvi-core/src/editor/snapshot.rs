@@ -415,6 +415,7 @@ impl EditorState {
             view: self.is_view_buffer(win.buffer_id),
             cmdline,
             status_msg: status_msg.map(str::to_owned),
+            status_msg_error: false,
             status_msg_top: status_msg.map_or(0, |msg| self.message_pager.top_for(msg)),
             floats: self.floats.clone(),
             cursor_float: self
@@ -428,6 +429,7 @@ impl EditorState {
             visual_selection: self.visual_selection.clone(),
             substitute_preview: self.substitute_preview_snapshot(win, buf),
             confirm_prompt: self.confirm_prompt.clone(),
+            replace_question: self.replace_question.clone(),
             progress: self.progress.clone(),
             dialog: self.dialog.clone(),
             statusline: self.statusline.clone(),

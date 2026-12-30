@@ -3,7 +3,6 @@
 
 use std::collections::BTreeMap;
 
-use compact_str::CompactString;
 use ruvi_core::coords::ByteIdx;
 use ruvi_core::display_map::InlaySpan;
 use ruvi_core::editor::{BufferId, EditorState};
@@ -96,7 +95,7 @@ impl LspSync {
             .into_iter()
             .map(|hint| InlaySpan {
                 pos: ByteIdx(hint.byte),
-                text: CompactString::from(hint.text),
+                text: hint.text,
             })
             .collect();
         editor.set_inlay_hints(id, reply.version, spans)

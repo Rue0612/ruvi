@@ -4,7 +4,6 @@ use std::borrow::Cow;
 use std::ops::Range;
 use std::sync::Arc;
 
-use compact_str::CompactString;
 use ropey::{Rope, RopeSlice};
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
@@ -30,7 +29,7 @@ pub struct InlaySpan {
     /// Byte offset in the buffer where this inlay appears.
     pub pos: ByteIdx,
     /// Virtual text rendered inline.
-    pub text: CompactString,
+    pub text: String,
 }
 
 /// Metadata describing a single visual row in [`DisplayMap`].
