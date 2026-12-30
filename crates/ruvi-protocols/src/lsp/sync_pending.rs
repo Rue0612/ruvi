@@ -41,10 +41,6 @@ impl Question {
         matches!(self, Self::Completion(..))
     }
 
-    pub(super) const fn is_inlay_hints(&self) -> bool {
-        matches!(self, Self::InlayHints(..))
-    }
-
     /// Whether `clients` can answer although other servers of the file are
     /// still starting. Completion is asked while typing, so any server that
     /// offers it will do. The rest wait: a jump or a rename from the wrong
@@ -69,13 +65,19 @@ pub(super) struct PendingDoc {
 }
 
 impl PendingDoc {
-    /// Queues `question`. Only the newest completion or inlay-hint question
-    /// matters.
+    /// Queues `question`. Only the newest completion question matters. Hint
+    /// questions add up, one for each range of lines that shows: a newer one
+    /// replaces only the same range, or one about an older text.
     pub(super) fn queue(&mut self, question: Question) {
         if question.is_completion() {
             self.questions.retain(|q| !q.is_completion());
-        } else if question.is_inlay_hints() {
-            self.questions.retain(|q| !q.is_inlay_hints());
+        } else if let Question::InlayHints(new, _) = &question {
+            self.questions.retain(|q| match q {
+                Question::InlayHints(old, _) => {
+                    old.version == new.version && old.lines != new.lines
+                }
+                _ => true,
+            });
         }
         self.questions.push(question);
     }

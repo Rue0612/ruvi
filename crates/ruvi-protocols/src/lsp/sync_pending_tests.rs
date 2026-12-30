@@ -10,7 +10,9 @@ use super::startup_tests::{FAKE_SERVER, TIMED_SERVER};
 use super::tests::{python_def, which_python};
 use super::*;
 use crate::lsp::complete::{CompletionOutcome, CompletionRequest};
+use crate::lsp::inlay::InlayRequest;
 use crate::lsp::navigate::{NavKind, NavOutcome, NavRequest};
+use crate::lsp::sync_pending::{PendingDoc, Question};
 
 const VERSION: BufferVersion = BufferVersion(1);
 const TEXT: &str = "abc\n";
@@ -112,4 +114,41 @@ fn servers_answer_in_the_configured_order_whichever_starts_first() {
     assert_eq!(hover(&handle, path.clone()), slow, "asked during startup");
     assert_eq!(hover(&handle, path), slow, "asked after it");
     handle.shutdown();
+}
+
+/// Why: two splits of one file show two ranges, and both wait for the server.
+#[test]
+fn waiting_hint_questions_keep_every_range_of_the_newest_text() {
+    let (tx, _rx) = std::sync::mpsc::channel();
+    let notices = Notifier {
+        tx,
+        wake: Arc::new(|| {}),
+    };
+    let mut doc = PendingDoc {
+        language: "rust".into(),
+        version: VERSION,
+        text: Rope::from_str(TEXT),
+        servers: Vec::new(),
+        questions: Vec::new(),
+    };
+    let mut ask = |version: u64, lines: std::ops::Range<usize>| {
+        let request = InlayRequest {
+            path: PathBuf::from("a.rs"),
+            version: BufferVersion(version),
+            text: Rope::from_str(TEXT),
+            lines,
+        };
+        doc.queue(Question::InlayHints(request, notices.clone()));
+        doc.questions
+            .iter()
+            .filter_map(|q| match q {
+                Question::InlayHints(r, _) => Some(r.lines.clone()),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(ask(1, 0..10), [0..10]);
+    assert_eq!(ask(1, 50..60), [0..10, 50..60]);
+    assert_eq!(ask(1, 0..10), [50..60, 0..10]);
+    assert_eq!(ask(2, 0..10), [0..10]);
 }
