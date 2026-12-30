@@ -1,21 +1,19 @@
 //! The panel: the variables, the calls and the breakpoints.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use ruvi_core::breakpoints::Breakpoint;
 use ruvi_core::debug_view::{DebugInk, DebugLine};
 use ruvi_core::editor::PlacedBreakpoint;
-use ruvi_protocols::dap::types::{StackFrame, Variable};
-use ruvi_protocols::dap::worker::{FrameView, Stop};
+use ruvi_protocols::dap::types::Variable;
 
-use super::changes::{Seen, Values};
-use super::watch::{WATCH, key_of_watched, variable_of, written};
+use super::stopped::{Found, LOCAL, Stopped, VariablePath};
+use super::watch::{VALUE, WATCH, key_in, variable_of, written};
 
 /// The groups of variables to show. The others, such as the registers, are
 /// about the machine and not about the program.
 const SCOPES: [&str; 2] = [LOCAL, "Static"];
-pub(super) const LOCAL: &str = "Local";
 /// The entry that shows a value without the way Rust shows it.
 const RAW: &str = "[raw]";
 /// Widest name that moves the values of its neighbors to the right.
@@ -23,148 +21,6 @@ const NAME_COLS: usize = 16;
 /// Shown for a watched variable that the current call doesn't have.
 const NOT_HERE: &str = "not in this call";
 const READING: &str = "\u{2026}";
-
-/// The names from a group to a variable in it.
-pub(super) type VariablePath = Vec<String>;
-
-/// The program while it is stopped.
-#[derive(Debug)]
-pub(super) struct Stopped {
-    pub(super) stop: Stop,
-    /// The parts of what was opened, by reference.
-    parts: BTreeMap<i64, Vec<Variable>>,
-    /// The values at the stops before, to show what changed.
-    before: Seen,
-    /// The values of the calls that were shown at this one.
-    now: Seen,
-}
-
-/// What is known about a variable that is looked for by its names.
-enum Found<'a> {
-    Variable(&'a Variable),
-    /// These parts must be read first.
-    NotRead(i64),
-    /// The current call doesn't have it.
-    Missing,
-}
-
-impl Stopped {
-    pub(super) fn new(stop: Stop, before: Seen) -> Self {
-        let mut stopped = Self {
-            stop,
-            parts: BTreeMap::new(),
-            before,
-            now: Seen::default(),
-        };
-        stopped.keep_locals();
-        stopped
-    }
-
-    /// Keeps the variables that came with the current call.
-    pub(super) fn keep_locals(&mut self) {
-        let view = &self.stop.view;
-        if let Some(scope) = view.scopes.first() {
-            let locals = view.locals.clone();
-            self.parts.insert(scope.variables_reference, locals);
-        }
-    }
-
-    pub(super) fn keep_parts(&mut self, reference: i64, variables: Vec<Variable>) {
-        self.parts.insert(reference, variables);
-    }
-
-    /// Shows the variables of another call.
-    pub(super) fn show_call(&mut self, view: FrameView) {
-        self.keep_values();
-        self.stop.view = view;
-        self.keep_locals();
-    }
-
-    /// What was seen until now, for the next stop.
-    pub(super) fn into_seen(mut self) -> Seen {
-        self.keep_values();
-        let mut seen = self.before;
-        seen.update(self.now, self.stop.frames.len());
-        seen
-    }
-
-    fn keep_values(&mut self) {
-        let mut values = Values::new();
-        for scope in &self.stop.view.scopes {
-            let path = vec![scope.name.clone()];
-            self.add_values(scope.variables_reference, &path, &mut values);
-        }
-        if let Some((depth, function)) = self.call() {
-            let function = function.to_owned();
-            self.now.keep(depth, &function, values);
-        }
-    }
-
-    fn add_values(&self, reference: i64, path: &VariablePath, values: &mut Values) {
-        for part in self.parts.get(&reference).into_iter().flatten() {
-            let mut own = path.clone();
-            own.push(part.name.clone());
-            if part.variables_reference > 0 {
-                self.add_values(part.variables_reference, &own, values);
-            }
-            values.entry(own).or_default().push(part.value.clone());
-        }
-    }
-
-    /// How deep the current call is, and its function.
-    fn call(&self) -> Option<(usize, &str)> {
-        let depth = self.stop.frames.len() - self.stop.view.index;
-        self.frame().map(|frame| (depth, frame.name.as_str()))
-    }
-
-    /// Whether the current call has a local variable of this name.
-    pub(super) fn has_local(&self, name: &str) -> bool {
-        self.stop.view.locals.iter().any(|local| local.name == name)
-    }
-
-    /// Whether the variable at `path` changed since the last stop.
-    pub(super) fn changed(&self, path: &VariablePath, value: &str) -> bool {
-        self.call()
-            .is_some_and(|call| self.before.differs(call, path, value))
-    }
-
-    /// Looks for the variable at `path` in the current call.
-    fn find(&self, path: &[String]) -> Found<'_> {
-        let mut scopes = self.stop.view.scopes.iter();
-        let scope = scopes.find(|scope| path.first() == Some(&scope.name));
-        let Some(mut reference) = scope.map(|scope| scope.variables_reference) else {
-            return Found::Missing;
-        };
-        let mut found = Found::Missing;
-        for name in &path[1..] {
-            if reference <= 0 {
-                return Found::Missing;
-            }
-            let Some(parts) = self.parts.get(&reference) else {
-                return Found::NotRead(reference);
-            };
-            // The last one hides the others of the same name.
-            let Some(part) = parts.iter().rfind(|part| part.name == *name) else {
-                return Found::Missing;
-            };
-            reference = part.variables_reference;
-            found = Found::Variable(part);
-        }
-        found
-    }
-
-    /// The current call.
-    pub(super) fn frame(&self) -> Option<&StackFrame> {
-        self.stop.frames.get(self.stop.view.index)
-    }
-
-    /// The file and the 0-based row of `frame`.
-    pub(super) fn place(frame: &StackFrame) -> Option<(&Path, usize)> {
-        let path = frame.source.as_ref()?.path.as_deref()?;
-        let row = usize::try_from(frame.line).ok()?.checked_sub(1)?;
-        Some((path, row))
-    }
-}
 
 /// What a line of the panel does.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -234,6 +90,14 @@ impl Lines {
 fn name_cols<'a>(names: impl Iterator<Item = &'a str>) -> usize {
     let lengths = names.map(|name| name.chars().count());
     lengths.filter(|&n| n <= NAME_COLS).max().unwrap_or(0)
+}
+
+fn value_ink(stopped: &Stopped, path: &VariablePath, variable: &Variable) -> DebugInk {
+    if stopped.changed(path, &variable.value) {
+        DebugInk::Changed
+    } else {
+        DebugInk::Value
+    }
 }
 
 const fn marker(open: bool) -> char {
@@ -348,7 +212,7 @@ impl Panel {
         let names: Vec<String> = self.watched.iter().map(|path| written(path)).collect();
         let cols = name_cols(names.iter().map(String::as_str));
         for (path, name) in self.watched.iter().zip(&names) {
-            let key = key_of_watched(path);
+            let key = key_in(WATCH, path);
             let why = match stopped.find(path) {
                 Found::Variable(variable) => {
                     self.add_variable(stopped, (name, cols), variable, (key, 1), lines);
@@ -365,6 +229,35 @@ impl Panel {
         }
     }
 
+    /// The type of the variable at `path`, and the lines with its parts or its
+    /// value. `None` when the current call doesn't have it.
+    pub(super) fn value_lines(
+        &self,
+        stopped: &Stopped,
+        path: &VariablePath,
+    ) -> Option<(String, Lines)> {
+        let mut lines = Lines::default();
+        let variable = match stopped.find(path) {
+            Found::Variable(variable) => variable,
+            Found::NotRead(reference) => {
+                lines.wanted.push(reference);
+                return Some((READING.to_owned(), lines));
+            }
+            Found::Missing => return None,
+        };
+        let key = key_in(VALUE, path);
+        if variable.variables_reference > 0 {
+            let reference = variable.variables_reference;
+            self.add_parts(stopped, reference, (&key, 0), &mut lines);
+        }
+        if lines.lines.is_empty() {
+            let ink = value_ink(stopped, path, variable);
+            let value = vec![(ink, variable.value.clone())];
+            lines.add(value, Entry::Value(key));
+        }
+        Some((variable.kind.clone().unwrap_or_default(), lines))
+    }
+
     /// Adds the parts of the group or variable at the panel's path `key`,
     /// `depth` levels inside.
     fn add_parts(
@@ -374,7 +267,7 @@ impl Panel {
         (key, depth): (&VariablePath, usize),
         out: &mut Lines,
     ) {
-        let Some(parts) = stopped.parts.get(&reference) else {
+        let Some(parts) = stopped.parts(reference) else {
             out.wanted.push(reference);
             return;
         };
@@ -403,11 +296,7 @@ impl Panel {
         let mark = if has_parts { marker(open) } else { ' ' };
         let indent = " ".repeat(2 * depth);
         let path = variable_of(&key).unwrap_or_default();
-        let value = if stopped.changed(&path, &variable.value) {
-            DebugInk::Changed
-        } else {
-            DebugInk::Value
-        };
+        let value = value_ink(stopped, &path, variable);
         let pieces = vec![
             (DebugInk::Faint, format!("{indent}{mark} ")),
             (DebugInk::Plain, format!("{name:cols$} ")),

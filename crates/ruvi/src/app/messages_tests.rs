@@ -1,5 +1,4 @@
-//! Keys on the hit-enter and more prompts, checked against what Neovim does
-//! on a 20x8 screen (see `ruvi-core/tests/message_pager_oracle.rs`).
+//! Keys on the box of a long message, which are Vim's.
 
 use ruvi_core::editor::EditorState;
 use ruvi_modal::scopes::{KeymapRegistry, Leaders};

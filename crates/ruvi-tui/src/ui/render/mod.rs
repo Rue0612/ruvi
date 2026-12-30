@@ -7,8 +7,10 @@ mod debug_draw;
 mod diagnostic_draw;
 mod gutter;
 mod inlay_draw;
+mod line_blame;
 mod list_draw;
 pub(crate) mod message;
+mod numbers;
 mod pane;
 mod pane_ranges;
 mod pane_view;
@@ -18,12 +20,14 @@ mod tab_draw;
 mod theme;
 mod virtual_rows;
 
-use self::bars::{format_usize_to_buf, render_dividers, render_statusline, render_tabline};
+use self::bars::{render_dividers, render_statusline, render_tabline};
 use self::cmdline::{cmdline_top_row, render_cmdline};
 use self::cursor_float::render_cursor_float;
 pub use self::cursor_float::{CursorFloatLayout, cursor_float_layout};
 use self::debug_draw::render_debug;
+pub use self::debug_draw::{debug_line_width, draw_debug_line};
 use self::message::render_messages;
+use self::numbers::{format_cursor_pos, format_usize_to_buf};
 pub(crate) use self::pane::invisible_colors;
 use self::pane::{display_width_prefix, render_pane};
 use self::pane_view::PaneView;
@@ -49,6 +53,7 @@ use ruvi_core::editor::{
     VisualSelectionSnapshot, WindowOptions, tabline_visible,
 };
 use ruvi_core::file_lines::line_count;
+use ruvi_core::git_signs::GitCounts;
 use ruvi_core::highlight::HighlightGroup;
 use ruvi_core::indent_guides::GuideColor;
 use ruvi_core::layout::Rect;
@@ -153,6 +158,7 @@ pub fn render_snapshot_with_panel(
     }
 
     let mut active_cursor_pos: Option<(u16, u16)> = None;
+    let mut focused = None;
 
     let show_tabline = tabline_visible(snapshot.showtabline, snapshot.tabs.len(), term_rows);
     let beside = snapshot.side_panel || snapshot.debug.is_some();
@@ -185,6 +191,7 @@ pub fn render_snapshot_with_panel(
             binary_guard: snapshot.binary_guard,
             encoding_lossy: snapshot.encoding_lossy,
             file_name: snapshot.file_name.as_deref(),
+            instead_of_name: None,
             view: snapshot.view,
             list: win0.and_then(|w| w.list.as_deref()),
             active: true,
@@ -206,10 +213,13 @@ pub fn render_snapshot_with_panel(
             todo_comments: win0.map(|w| &w.todo_comments),
             diagnostics: win0.map(|w| &w.diagnostics),
             diagnostic_counts: win0.map_or([0; 4], |w| w.diagnostic_counts),
+            git_counts: win0.map_or_else(GitCounts::default, |w| w.git_counts),
+            line_blame: win0.and_then(|w| w.line_blame.as_ref()),
             filetype: win0.and_then(|w| w.filetype.as_deref()),
             line_ending: win0.map_or(LineEnding::Lf, |w| w.line_ending),
         };
         active_cursor_pos = render_pane(&pane, snapshot, grid, theme);
+        focused = Some(pane);
     } else {
         if show_tabline {
             render_tabline(&snapshot.tabs, &snapshot.tab_close, grid, theme);
@@ -239,6 +249,7 @@ pub fn render_snapshot_with_panel(
                 binary_guard: snapshot.binary_guard,
                 encoding_lossy: snapshot.encoding_lossy,
                 file_name: snapshot.file_name.as_deref(),
+                instead_of_name: None,
                 view: snapshot.view,
                 list: None,
                 active: true,
@@ -260,10 +271,13 @@ pub fn render_snapshot_with_panel(
                 todo_comments: None,
                 diagnostics: None,
                 diagnostic_counts: [0; 4],
+                git_counts: GitCounts::default(),
+                line_blame: None,
                 filetype: None,
                 line_ending: LineEnding::Lf,
             };
             active_cursor_pos = render_pane(&pane, snapshot, grid, theme);
+            focused = Some(pane);
         } else {
             for win in &snapshot.windows {
                 let pane = PaneView {
@@ -281,6 +295,7 @@ pub fn render_snapshot_with_panel(
                     binary_guard: win.binary_guard,
                     encoding_lossy: win.encoding_lossy,
                     file_name: win.file_name.as_deref(),
+                    instead_of_name: None,
                     view: win.view,
                     list: win.list.as_deref(),
                     active: win.active,
@@ -302,12 +317,15 @@ pub fn render_snapshot_with_panel(
                     todo_comments: Some(&win.todo_comments),
                     diagnostics: Some(&win.diagnostics),
                     diagnostic_counts: win.diagnostic_counts,
+                    git_counts: win.git_counts,
+                    line_blame: win.line_blame.as_ref(),
                     filetype: win.filetype.as_deref(),
                     line_ending: win.line_ending,
                 };
                 let pos = render_pane(&pane, snapshot, grid, theme);
                 if win.active {
                     active_cursor_pos = pos;
+                    focused = Some(pane);
                 }
             }
         }
@@ -322,20 +340,19 @@ pub fn render_snapshot_with_panel(
     // Command line, confirm prompt, or status message on bottom row (when term_rows >= 2)
     let cmd_row = (term_rows >= 2).then(|| term_rows - 1);
 
-    if let (Some(preview), Some(bottom_row)) = (&snapshot.substitute_preview, cmd_row)
-        && term_rows >= 3
-    {
+    if let (Some(bottom_row), Some(pane)) = (cmd_row, focused) {
         let top = cmdline_top_row(snapshot.cmdline.as_ref(), grid.width(), bottom_row);
-        render_substitute_preview(preview, grid, top, theme);
+        render_substitute_preview(snapshot, &pane, grid, top, theme);
     }
 
     let mut cmd_cursor: Option<(u16, u16)> = None;
+    let mut boxed_message = false;
 
     if let Some(row) = cmd_row {
         if let Some(cmd) = &snapshot.cmdline {
             cmd_cursor = Some(render_cmdline(cmd, grid, row, theme));
         } else {
-            cmd_cursor = render_messages(snapshot, grid, row, theme);
+            boxed_message = render_messages(snapshot, grid, row, theme);
         }
     }
 
@@ -429,7 +446,8 @@ pub fn render_snapshot_with_panel(
         if let Some(pos) = cmd_cursor {
             grid.set_cursor(Some(pos), CursorShape::Bar);
         } else {
-            grid.set_cursor(active_cursor_pos, shape);
+            let pos = active_cursor_pos.filter(|_| !boxed_message);
+            grid.set_cursor(pos, shape);
         }
     }
 }

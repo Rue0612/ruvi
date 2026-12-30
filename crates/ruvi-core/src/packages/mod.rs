@@ -1,8 +1,8 @@
 //! Package layer: a catalog of known packages, pinned git fetching, and
 //! installation into Ruvi's data directory.
 //!
-//! Kinds: Tree-sitter grammars ([`GrammarSpec`], pinned commits, compiled),
-//! language servers ([`servers`], pinned downloads or `cargo install`),
+//! Kinds: Tree-sitter grammars ([`GrammarSpec`], pinned commits, [`prebuilt`]
+//! or compiled here), language servers ([`servers`], pinned downloads or `cargo install`),
 //! [`plugins`] and their [`sidecars`] (pinned releases, never built).
 //! Fetching only ever runs `git` through [`std::process::Command`] (no
 //! shell, not in the open folder), checks out the exact pinned commit, and
@@ -19,12 +19,16 @@ pub mod debuggers;
 mod download;
 mod git;
 pub mod guard;
+mod licenses;
 mod limits;
 pub mod lock;
 pub mod manager;
 pub mod plugin_manifest;
 pub mod plugins;
+pub mod prebuilt;
 pub mod programs;
+mod programs_pinned;
+mod queries;
 pub mod servers;
 pub mod service_access;
 pub mod service_ignore;
@@ -34,8 +38,10 @@ pub mod status;
 pub mod store;
 
 use crate::treesitter::{
-    GrammarManifest, GrammarRegistry, PACKAGE_FORMAT, drop_source, install_package, read_manifest,
+    GrammarDownload, GrammarManifest, GrammarRegistry, PACKAGE_FORMAT, drop_source,
+    install_package, read_manifest,
 };
+use queries::ExtraQueries;
 
 /// Errors from reading catalogs, fetching or installing packages.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -200,6 +206,7 @@ impl GrammarSpec {
             url: Some(self.git.url.clone()),
             rev: Some(self.git.rev.clone()),
             queries_rev: None,
+            download: BTreeMap::new(),
         }
     }
 }
@@ -232,13 +239,24 @@ struct CatalogFile {
 pub struct Catalog {
     queries: Option<QuerySource>,
     grammars: BTreeMap<String, GrammarSpec>,
+    prebuilt: Vec<lock::LockedGrammar>,
 }
 
 impl Catalog {
     /// Ruvi's built-in catalog (`catalog.toml`, pinned commits of official grammars).
     #[must_use]
     pub fn builtin() -> Self {
-        Self::from_toml(include_str!("catalog.toml")).unwrap_or_default()
+        Self::from_toml(include_str!("catalog.toml"))
+            .unwrap_or_default()
+            .with_prebuilt(prebuilt::builtin())
+    }
+
+    /// Uses `prebuilt` as the list of compiled packages; an empty one means
+    /// that every grammar is compiled here.
+    #[must_use]
+    pub fn with_prebuilt(mut self, prebuilt: Vec<lock::LockedGrammar>) -> Self {
+        self.prebuilt = prebuilt;
+        self
     }
 
     /// Parses a catalog in the `catalog.toml` format.
@@ -274,6 +292,9 @@ impl Catalog {
         if other.queries.is_some() {
             self.queries = other.queries;
         }
+        // A compiled package was built from the entry that `other` replaces.
+        self.prebuilt
+            .retain(|p| !other.grammars.contains_key(&p.name));
         self.grammars.extend(other.grammars);
     }
 
@@ -330,8 +351,9 @@ impl Catalog {
 
 /// Fetches, installs and compiles grammar `name` (and its dependencies) into `packages_dir`.
 ///
-/// Returns the names that were installed, dependencies first. Each grammar
-/// is compiled right away so opening a file never waits on the C compiler.
+/// Returns the names that were installed, dependencies first. A grammar with
+/// no [`prebuilt`] package is compiled right away, so opening a file never
+/// waits on the C compiler.
 ///
 /// # Errors
 /// Fails if a grammar is unknown, cannot be fetched, or does not compile.
@@ -347,7 +369,7 @@ pub fn install_grammar(
 /// has one (so a lockfile reproduces exact versions) and from the catalog
 /// otherwise.
 ///
-/// Atomic: everything is fetched, assembled and compiled in a staging
+/// Atomic: everything is fetched, checked, assembled and compiled in a staging
 /// directory first. Only when every grammar of the batch built does each one
 /// replace its installed version, which is kept as the previous version
 /// (see [`store`]). Any failure leaves the installed grammars untouched.
@@ -376,17 +398,23 @@ pub fn install_grammar_pinned(
             spec.git.rev.clone_from(&locked.rev);
             spec.git.tag = None;
         }
-        let dir = install_one(&spec, staging.path())?;
-        let queries_rev = extra.add_missing(
-            &spec.name,
-            &dir.join("queries"),
-            locked.and_then(|l| l.queries_rev.as_deref()),
-        )?;
-        stamp_current_format(&spec, &dir, queries_rev)?;
+        let known = prebuilt::find(catalog, &spec, locked);
+        let download = known.as_ref().map(|k| k.download.clone());
+        let download = download.unwrap_or_default();
+        let (dir, queries_rev) = if let Some(here) = download.get(&servers::current_platform()) {
+            let dir = prebuilt::install(&spec, here, staging.path())?;
+            (dir, known.and_then(|k| k.queries_rev))
+        } else {
+            let dir = install_one(&spec, staging.path())?;
+            let rev = locked.and_then(|l| l.queries_rev.as_deref());
+            let queries_rev = extra.add_missing(&spec.name, &dir, rev)?;
+            (dir, queries_rev)
+        };
+        stamp_current_format(&spec, &dir, queries_rev, download)?;
         built.push(spec.name.clone());
     }
-    // Compile in the staging directory so a grammar that does not build is
-    // never installed.
+    // Compile and open in the staging directory, so a grammar that does not
+    // build or open is never installed.
     let registry = GrammarRegistry::new(Some(staging.path().to_path_buf()));
     for built_name in &built {
         registry
@@ -488,10 +516,12 @@ fn stamp_current_format(
     spec: &GrammarSpec,
     dir: &Path,
     queries_rev: Option<String>,
+    download: BTreeMap<String, GrammarDownload>,
 ) -> Result<(), PackageError> {
     let manifest = GrammarManifest {
         format: PACKAGE_FORMAT,
         queries_rev,
+        download,
         ..spec.manifest()
     };
     let install_err = |message: String| PackageError::Install {
@@ -534,127 +564,11 @@ fn install_one(spec: &GrammarSpec, packages_dir: &Path) -> Result<PathBuf, Packa
     };
     let source = inside(spec.path.as_deref(), checkout.path())?;
     let queries = inside(spec.queries.as_deref(), &source.join("queries"))?;
-    install_package(packages_dir, &source, Some(&queries), &spec.manifest())
-        .map_err(|e| install_err(e.to_string()))
-}
-
-/// Lazily fetched [`QuerySource`] checkouts (one per commit), shared by
-/// one install batch.
-struct ExtraQueries<'a> {
-    source: Option<&'a QuerySource>,
-    packages_dir: &'a Path,
-    checkouts: BTreeMap<String, tempfile::TempDir>,
-}
-
-impl<'a> ExtraQueries<'a> {
-    const fn new(source: Option<&'a QuerySource>, packages_dir: &'a Path) -> Self {
-        Self {
-            source,
-            packages_dir,
-            checkouts: BTreeMap::new(),
-        }
-    }
-
-    /// Copies the source's query files for `grammar` into `queries_dir`
-    /// unless the grammar repository already shipped them. `rev` overrides
-    /// the source's pinned commit (from a lockfile).
-    ///
-    /// Returns the commit the files came from, or `None` when nothing was needed.
-    fn add_missing(
-        &mut self,
-        grammar: &str,
-        queries_dir: &Path,
-        rev: Option<&str>,
-    ) -> Result<Option<String>, PackageError> {
-        let Some(source) = self.source else {
-            return Ok(None);
-        };
-        let missing: Vec<&String> = source
-            .files
-            .iter()
-            .filter(|f| is_plain_file_name(f) && !queries_dir.join(f).exists())
-            .collect();
-        if missing.is_empty() {
-            return Ok(None);
-        }
-        let install_err = |message: String| PackageError::Install {
-            name: grammar.to_owned(),
-            message,
-        };
-        let git = GitSource {
-            rev: rev.unwrap_or(&source.git.rev).to_owned(),
-            ..source.git.clone()
-        };
-        if !self.checkouts.contains_key(&git.rev) {
-            let dir = tempfile::Builder::new()
-                .prefix(".fetch-queries-")
-                .tempdir_in(self.packages_dir)
-                .map_err(|e| install_err(e.to_string()))?;
-            git.fetch(dir.path())?;
-            self.checkouts.insert(git.rev.clone(), dir);
-        }
-        let Some(checkout) = self.checkouts.get(&git.rev) else {
-            return Ok(None);
-        };
-        let rel = Path::new(&source.path);
-        if rel.is_absolute()
-            || rel
-                .components()
-                .any(|c| matches!(c, std::path::Component::ParentDir))
-        {
-            return Err(install_err(format!(
-                "query path `{}` escapes the repository",
-                rel.display()
-            )));
-        }
-        let root = checkout.path().join(rel);
-        std::fs::create_dir_all(queries_dir).map_err(|e| install_err(e.to_string()))?;
-        for file in missing {
-            if let Some(text) = resolve_inherited_query(&root, grammar, file, 0) {
-                std::fs::write(queries_dir.join(file), text)
-                    .map_err(|e| install_err(e.to_string()))?;
-            }
-        }
-        Ok(Some(git.rev))
-    }
-}
-
-#[expect(
-    clippy::case_sensitive_file_extension_comparisons,
-    reason = "query files must end in lowercase `.scm`, exactly"
-)]
-fn is_plain_file_name(name: &str) -> bool {
-    !name.is_empty()
-        && name.ends_with(".scm")
-        && name
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
-        && !name.starts_with('.')
-}
-
-/// Reads `<root>/<lang>/<file>` and prepends every `; inherits: a,(b)` parent,
-/// recursively, so the installed query is self-contained.
-fn resolve_inherited_query(root: &Path, lang: &str, file: &str, depth: usize) -> Option<String> {
-    let valid = !lang.is_empty() && lang.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
-    if depth > 8 || !valid {
-        return None;
-    }
-    let own = std::fs::read_to_string(root.join(lang).join(file)).ok()?;
-    let mut out = String::new();
-    for line in own.lines().take_while(|l| l.starts_with(';')) {
-        let Some(list) = line.strip_prefix("; inherits:") else {
-            continue;
-        };
-        for parent in list.split(',') {
-            let parent = parent.trim().trim_start_matches('(').trim_end_matches(')');
-            if let Some(text) = resolve_inherited_query(root, parent, file, depth + 1) {
-                out.push_str(&text);
-                out.push('\n');
-            }
-        }
-    }
-    out.push_str(&own);
-    Some(out)
+    let package = install_package(packages_dir, &source, Some(&queries), &spec.manifest())
+        .map_err(|e| install_err(e.to_string()))?;
+    licenses::keep(checkout.path(), &spec.git.url, &package)
+        .map_err(|e| install_err(e.to_string()))?;
+    Ok(package)
 }
 
 #[cfg(test)]

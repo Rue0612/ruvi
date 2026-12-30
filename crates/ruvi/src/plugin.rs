@@ -146,6 +146,12 @@ pub trait Plugin: Any {
     /// Handles a key while the plugin has focus.
     fn handle_key(&mut self, _key: KeyPress, _cx: &mut PluginContext<'_>) {}
 
+    /// Gives up the keys so that the `:` command line gets them. `false`, and
+    /// nothing changes, while the plugin waits for an answer.
+    fn release_keys(&mut self) -> bool {
+        false
+    }
+
     /// Takes pasted text while the plugin has focus. Returns `true` when it
     /// had a place for it; otherwise the text is dropped.
     fn handle_paste(&mut self, _text: &str) -> bool {
@@ -382,51 +388,6 @@ impl PluginHost {
         Some(requests)
     }
 
-    /// `true` while a loaded plugin captures input.
-    #[must_use]
-    pub fn has_focus(&self) -> bool {
-        self.focused_index().is_some()
-    }
-
-    /// The name of the plugin that [`Self::handle_key`] gives the keys to.
-    #[must_use]
-    pub fn focused(&self) -> Option<&'static str> {
-        self.slots[self.focused_index()?].plugin().map(Plugin::name)
-    }
-
-    fn focused_index(&self) -> Option<usize> {
-        self.slots
-            .iter()
-            .rposition(|s| s.plugin().is_some_and(Plugin::has_focus))
-    }
-
-    /// Sends `key` to the focused plugin. Returns `None` when none has focus.
-    pub fn handle_key(
-        &mut self,
-        key: KeyPress,
-        editor: &EditorState,
-        registry: &KeymapRegistry,
-        term_size: (u16, u16),
-    ) -> Option<Vec<HostRequest>> {
-        let idx = self.focused_index()?;
-        let mut requests = Vec::new();
-        let mut cx = PluginContext {
-            editor,
-            registry,
-            term_size,
-            tab_root: self.tab_root.as_deref(),
-            requests: &mut requests,
-        };
-        self.slots[idx].load().handle_key(key, &mut cx);
-        Some(requests)
-    }
-
-    /// Gives pasted `text` to the focused plugin. Returns whether it took it.
-    pub fn handle_paste(&mut self, text: &str) -> bool {
-        let idx = self.focused_index();
-        idx.is_some_and(|idx| self.slots[idx].load().handle_paste(text))
-    }
-
     /// Sends `mouse` to the focused plugin. Returns `None` when none has
     /// focus, else whether a redraw is needed and the plugin's requests.
     pub fn handle_mouse(
@@ -474,6 +435,8 @@ impl PluginHost {
     }
 }
 
+#[path = "plugin_keys.rs"]
+mod keys;
 #[path = "plugin_request.rs"]
 mod request;
 pub use request::HostRequest;

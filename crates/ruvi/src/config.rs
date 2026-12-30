@@ -6,11 +6,9 @@
 //!   files (`trusted_roots.toml`, `ruvi.log`) written with `0o600`.
 
 use std::collections::BTreeMap;
-use std::fs::{self};
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use compact_str::CompactString;
 use etcetera::{BaseStrategy, choose_base_strategy};
 use ruvi_core::buffer::BufferOptions;
 use ruvi_core::editor::{ListChars, WindowOptions};
@@ -434,25 +432,6 @@ impl Default for SurroundConfig {
     }
 }
 
-/// Indent guides (`[indent_guides]` in `config.toml`), like indent-blankline.nvim.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct IndentGuidesConfig {
-    /// Draw `▎` guides on indent levels (`true`).
-    pub enabled: bool,
-    /// Highlight the tree-sitter scope around the cursor (`true`).
-    pub scope: bool,
-}
-
-impl Default for IndentGuidesConfig {
-    fn default() -> Self {
-        Self {
-            enabled: true,
-            scope: true,
-        }
-    }
-}
-
 /// Todo comment highlights (`[todo_comments]` in `config.toml`), like todo-comments.nvim.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -572,6 +551,8 @@ pub struct RuviConfig {
     pub autopairs: bool,
     /// Detect tabs vs spaces and the indent width on open, like guess-indent.nvim (`true`).
     pub guess_indent: bool,
+    /// Indent new lines by the grammar's syntax tree (`true`).
+    pub syntax_indent: bool,
     /// End the last line with a line break on save (`true`, like Vim).
     pub fixendofline: bool,
     /// Tabline: `0` never, `1` only with 2+ tabs, `2` always (`1`, like Vim).
@@ -588,6 +569,9 @@ pub struct RuviConfig {
     pub tab_preview_hold: u64,
     /// Enable the built-in file tree (`\` key and `ruvi <dir>`) (`true`).
     pub file_tree: bool,
+    /// While the services of plugins run, show an icon in the system's tray
+    /// (`true`). Linux only.
+    pub tray_icon: bool,
     /// The file tree as a box or a sidebar (`"float"`).
     pub file_tree_layout: FileTreeLayout,
     /// Columns of the file tree's sidebar (`35`).
@@ -730,8 +714,10 @@ impl Default for RuviConfig {
             yank_highlight: 150,
             autopairs: true,
             guess_indent: true,
+            syntax_indent: true,
             fixendofline: true,
             file_tree: true,
+            tray_icon: true,
             file_tree_layout: FileTreeLayout::Float,
             file_tree_width: FILE_TREE_WIDTH,
             picker_layout: PickerLayout::default(),
@@ -849,7 +835,7 @@ impl RuviConfig {
             tabstop: self.tabstop.max(1),
             list: self.list,
             listchars: ListChars {
-                tab: CompactString::new(&self.listchars.tab),
+                tab: String::from(&self.listchars.tab),
                 trail: self.listchars.trail,
                 nbsp: self.listchars.nbsp,
             },
@@ -933,25 +919,6 @@ impl RuviConfig {
     }
 }
 
-fn normalize_trust_path(path: &Path) -> PathBuf {
-    if let Ok(canon) = fs::canonicalize(path) {
-        return canon;
-    }
-    let mut out = PathBuf::new();
-    for comp in path.components() {
-        match comp {
-            Component::CurDir => {}
-            Component::ParentDir => {
-                if !out.pop() {
-                    out.push(comp.as_os_str());
-                }
-            }
-            other => out.push(other.as_os_str()),
-        }
-    }
-    out
-}
-
 mod approve;
 mod choices;
 mod file_tree;
@@ -962,10 +929,12 @@ pub use approve::{
 };
 mod git_signs;
 pub mod history;
+mod indent_guides;
 pub mod report;
 pub mod shipped;
 pub use self::file_tree::{FILE_TREE_WIDTH, FileTreeLayout};
 pub use self::git_signs::GitSignsConfig;
+pub use self::indent_guides::IndentGuidesConfig;
 pub use self::statusline::StatuslineStyleName;
 mod log_file;
 mod lsp_progress;
