@@ -8,6 +8,7 @@
 use std::path::{Path, PathBuf};
 
 use ignore::WalkBuilder;
+use ropey::Rope;
 
 use crate::ignore_rules::has_endless_rules;
 
@@ -48,9 +49,36 @@ pub struct FileIndex {
     root: PathBuf,
     files: Vec<String>,
     truncated: bool,
+    /// The texts of `files` in the editor, when these are the open files.
+    open: Option<Vec<Rope>>,
 }
 
 impl FileIndex {
+    /// The files open in the editor, by how each reads from `root`, with their
+    /// texts.
+    #[must_use]
+    pub fn of_open(root: &Path, open: Vec<(String, Rope)>) -> Self {
+        let (files, texts) = open.into_iter().unzip();
+        Self {
+            root: root.to_path_buf(),
+            files,
+            truncated: false,
+            open: Some(texts),
+        }
+    }
+
+    /// Whether these are the files open in the editor.
+    #[must_use]
+    pub const fn is_open_files(&self) -> bool {
+        self.open.is_some()
+    }
+
+    /// The text of file `idx` in the editor, when these are the open files.
+    #[must_use]
+    pub fn open_text(&self, idx: usize) -> Option<&Rope> {
+        self.open.as_ref()?.get(idx)
+    }
+
     /// Walks `root` and collects its files (not directories), sorted by path.
     #[must_use]
     pub fn scan(root: &Path, show_hidden: bool) -> Self {
@@ -94,6 +122,7 @@ impl FileIndex {
             root: root.to_path_buf(),
             files,
             truncated,
+            open: None,
         })
     }
 
