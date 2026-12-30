@@ -6,13 +6,14 @@ use std::fmt::Write as _;
 use std::time::Instant;
 
 use ruvi_modal::{
-    LSP_INFO_COMMAND, LSP_RESTART_COMMAND, LSP_TRUST_COMMAND, PLUGIN_RESTART_COMMAND,
-    PLUGINS_INFO_COMMAND,
+    CHECK_HEALTH_COMMAND, LSP_INFO_COMMAND, LSP_RESTART_COMMAND, LSP_TRUST_COMMAND,
+    PLUGIN_RESTART_COMMAND, PLUGINS_INFO_COMMAND,
 };
 use ruvi_protocols::lsp::sync::LspStatus;
 use ruvi_protocols::plugin_host::{PluginState, PluginStatus};
 
-use super::read_only_view::{LSP_INFO_FILETYPE, PLUGINS_FILETYPE, open_view};
+use super::read_only_view::{LSP_INFO_FILETYPE, PLUGINS_FILETYPE, open_health, open_view};
+use crate::health::{Facts, check, page};
 use crate::*;
 
 const LSP_DISABLED_MESSAGE: &str = "Language servers are turned off (lsp = false)";
@@ -20,6 +21,7 @@ const LSP_DISABLED_MESSAGE: &str = "Language servers are turned off (lsp = false
 /// Whether `cmd` is one of the lifecycle Ex commands handled by this module.
 pub(crate) fn is_lifecycle_command(cmd: &str) -> bool {
     matches_cmd(cmd, LSP_TRUST_COMMAND).is_some()
+        || cmd == CHECK_HEALTH_COMMAND
         || cmd == LSP_INFO_COMMAND
         || matches_cmd(cmd, LSP_RESTART_COMMAND).is_some()
         || cmd == PLUGINS_INFO_COMMAND
@@ -40,6 +42,20 @@ pub(crate) fn run_command(
             None => LSP_DISABLED_MESSAGE.to_owned(),
         };
         modal.set_status_message(Some(message));
+        return;
+    }
+    if cmd == CHECK_HEALTH_COMMAND {
+        let lsp = services.lsp.as_ref().map(lsp::sync::LspSync::status);
+        let plugins = services
+            .externals
+            .as_ref()
+            .map(external_plugins::Externals::status);
+        let facts = Facts::gather(
+            services.xdg_paths.as_ref(),
+            lsp,
+            plugins.unwrap_or_default(),
+        );
+        open_health(&page(&check(&facts)), editor, grid);
         return;
     }
     if cmd == LSP_INFO_COMMAND {

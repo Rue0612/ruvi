@@ -21,6 +21,7 @@ fn lookup_resolves_default_aliases_case_insensitively_and_reports_e149() {
     assert_eq!(lookup_help(Some("inccommand")).unwrap().name, "search");
     assert_eq!(lookup_help(Some(":s")).unwrap().name, "search");
     assert_eq!(lookup_help(Some("cquit")).unwrap().name, "ex");
+    assert_eq!(lookup_help(Some("checkhealth")).unwrap().name, "ex");
     assert_eq!(lookup_help(Some("quickfix")).unwrap().name, "splits");
     assert_eq!(lookup_help(Some("file_tree")).unwrap().name, "files");
     assert_eq!(lookup_help(Some("themes")).unwrap().name, "config");

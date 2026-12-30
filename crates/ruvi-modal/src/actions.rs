@@ -537,9 +537,10 @@ pub enum ExCommand {
     /// Rename the symbol under the cursor through the language server
     /// (`:lsprename {name}`).
     LspRename(String),
-    /// Trust the active workspace root or an explicit folder for language servers
-    /// (`:trust [path]`).
+    /// Trust the active workspace root, or a folder (`:trust [path]`).
     Trust(Option<String>),
+    /// Say what doesn't work and how to fix it (`:checkhealth`).
+    CheckHealth,
     /// Show running, untrusted, off-limits, and failed language servers (`:lspinfo`).
     LspInfo,
     /// Restart language servers and clear failed-start records (`:lsprestart [server]`).

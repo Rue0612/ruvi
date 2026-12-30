@@ -17,6 +17,7 @@ pub mod features;
 pub mod file_index;
 pub mod grammars;
 pub mod grep;
+mod health;
 pub mod help;
 mod ignore_rules;
 pub mod images;
