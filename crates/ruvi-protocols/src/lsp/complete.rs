@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use lsp_types::request::Completion;
+use lsp_types::CompletionRequest as Completion;
 use lsp_types::{
     CompletionContext, CompletionParams, CompletionTriggerKind, PartialResultParams,
     TextDocumentIdentifier, TextDocumentPositionParams, WorkDoneProgressParams,
@@ -124,7 +124,7 @@ async fn ask(clients: &[Arc<LspClient>], request: &CompletionRequest) -> Complet
             let encoding = client.position_encoding();
             let position = byte_to_position(&request.text, request.byte, encoding);
             let params = CompletionParams {
-                text_document_position: TextDocumentPositionParams::new(
+                text_document_position_params: TextDocumentPositionParams::new(
                     TextDocumentIdentifier::new(uri.clone()),
                     position,
                 ),
@@ -132,9 +132,9 @@ async fn ask(clients: &[Arc<LspClient>], request: &CompletionRequest) -> Complet
                 partial_result_params: PartialResultParams::default(),
                 context: Some(CompletionContext {
                     trigger_kind: if request.trigger.is_some() {
-                        CompletionTriggerKind::TRIGGER_CHARACTER
+                        CompletionTriggerKind::TriggerCharacter
                     } else {
-                        CompletionTriggerKind::INVOKED
+                        CompletionTriggerKind::Invoked
                     },
                     trigger_character: request.trigger.map(String::from),
                 }),

@@ -6,7 +6,6 @@ use crate::ex::SubstituteSpec;
 use crate::insert_keys::InsertKey;
 use crate::scopes::KeyPress;
 use crate::search::SearchDirection;
-use compact_str::CompactString;
 use ruvi_core::coords::CharIdx;
 use ruvi_core::editor::{BufferId, EditorState};
 use ruvi_core::io::IoError;
@@ -131,12 +130,12 @@ impl Mode {
 
 /// Identifier for a host-handled custom command bound in [`crate::scopes::KeymapRegistry`].
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct CommandId(pub CompactString);
+pub struct CommandId(pub String);
 
 impl CommandId {
     /// Creates a new [`CommandId`].
     #[must_use]
-    pub fn new(id: impl Into<CompactString>) -> Self {
+    pub fn new(id: impl Into<String>) -> Self {
         Self(id.into())
     }
 
@@ -149,12 +148,12 @@ impl CommandId {
 
 /// Identifier for an extensible [`OperatorHook`].
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct OperatorHookId(pub CompactString);
+pub struct OperatorHookId(pub String);
 
 impl OperatorHookId {
     /// Creates a new [`OperatorHookId`].
     #[must_use]
-    pub fn new(id: impl Into<CompactString>) -> Self {
+    pub fn new(id: impl Into<String>) -> Self {
         Self(id.into())
     }
 

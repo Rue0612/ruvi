@@ -11,6 +11,7 @@ use ruvi_tui::ui::{
 use super::dialog::DialogOwner;
 use crate::external_plugins::{Externals, PluginUi, dock_area, docked_status};
 use crate::features::picker::Picker;
+use crate::lsp::rename_box::RenameBox;
 use crate::plugin::PluginHost;
 use crate::*;
 
@@ -297,6 +298,9 @@ pub(crate) fn draw_layers(
         }
     }
     if plugins.has_focus() {
+        if let Some(rename) = plugins.get::<RenameBox>() {
+            rename.open_at(grid.cursor_pos());
+        }
         // The text box below no longer has the keyboard.
         grid.set_cursor(None, CursorShape::Block);
     }

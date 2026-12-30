@@ -386,7 +386,7 @@ impl LspManager {
         settings: Option<Value>,
     ) -> Arc<LspClient> {
         if let Some(settings) = &settings {
-            let _ = client.notify::<lsp_types::notification::DidChangeConfiguration>(
+            let _ = client.notify::<lsp_types::DidChangeConfigurationNotification>(
                 &lsp_types::DidChangeConfigurationParams {
                     settings: settings.clone(),
                 },

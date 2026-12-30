@@ -3,10 +3,14 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
+use ruvi_core::sandbox::read_inside;
+
 use super::rust_code::{self, FileModule};
 
 /// Most files read to find out in which module one is.
 const MAX_FILES: usize = 5000;
+/// Longest file read for it.
+const MAX_FILE_BYTES: u64 = 1024 * 1024;
 
 /// The test at the cursor.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -36,9 +40,10 @@ impl TestAt {
     }
 
     /// Its full name in the tests of the target whose main file is `source`,
-    /// if that target has the file.
-    pub(super) fn name_in(&self, source: &Path) -> Option<String> {
-        let mut path = modules_of(source, &self.file)?;
+    /// if that target has the file. Only files in the project's folder `root`
+    /// are read.
+    pub(super) fn name_in(&self, root: &Path, source: &Path) -> Option<String> {
+        let mut path = modules_of(root, source, &self.file)?;
         path.extend_from_slice(&self.path);
         Some(path.join("::"))
     }
@@ -55,7 +60,7 @@ struct Known {
 
 /// The modules from the main file `source` to `file`, as the compiler finds
 /// them. `None` when the target doesn't have it.
-fn modules_of(source: &Path, file: &Path) -> Option<Vec<String>> {
+fn modules_of(root: &Path, source: &Path, file: &Path) -> Option<Vec<String>> {
     let mut left = vec![Known {
         file: source.to_owned(),
         modules: Vec::new(),
@@ -72,7 +77,10 @@ fn modules_of(source: &Path, file: &Path) -> Option<Vec<String>> {
         if read.len() == MAX_FILES || !read.insert(real) {
             continue;
         }
-        let Ok(code) = std::fs::read_to_string(&known.file) else {
+        let Ok(code) = read_inside(root, &known.file, MAX_FILE_BYTES, &|| true) else {
+            continue;
+        };
+        let Ok(code) = String::from_utf8(code) else {
             continue;
         };
         for module in rust_code::read(&code).modules {
@@ -141,7 +149,7 @@ mod tests {
         let name = |file: &str| {
             let test = TestAt::find(root.join(file), TEST, 2).unwrap();
             assert_eq!(test.name(), "works");
-            test.name_in(&root.join("lib.rs"))
+            test.name_in(&root, &root.join("lib.rs"))
         };
         assert_eq!(name("a/a.rs").as_deref(), Some("a::a::works"));
         let deep = name("a/inner/deep.rs");
@@ -150,6 +158,34 @@ mod tests {
         assert_eq!(name("else/near.rs").as_deref(), Some("c::near::works"));
         assert_eq!(name("lib.rs").as_deref(), Some("works"));
         assert_eq!(name("unused.rs"), None);
+    }
+
+    #[test]
+    fn files_outside_the_project_and_huge_ones_are_not_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let top = dir.path().canonicalize().unwrap();
+        let root = top.join("project");
+        std::fs::create_dir(&root).unwrap();
+        let huge = " ".repeat(usize::try_from(MAX_FILE_BYTES).unwrap());
+        for (path, code) in [
+            ("outside.rs", "#[path = \"project/a.rs\"]\nmod a;"),
+            ("project/a.rs", TEST),
+            ("project/b.rs", TEST),
+            (
+                "project/huge.rs",
+                &format!("#[path = \"b.rs\"]\nmod b;{huge}"),
+            ),
+            (
+                "project/lib.rs",
+                "#[path = \"../outside.rs\"]\nmod outside;\nmod huge;",
+            ),
+        ] {
+            std::fs::write(top.join(path), code).unwrap();
+        }
+        for file in ["a.rs", "b.rs"] {
+            let test = TestAt::find(root.join(file), TEST, 2).unwrap();
+            assert_eq!(test.name_in(&root, &root.join("lib.rs")), None, "{file}");
+        }
     }
 
     #[test]

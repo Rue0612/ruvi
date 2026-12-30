@@ -10,6 +10,7 @@
 
 - `\` opens it, or gives it the keys; inside it, `\` or `q` closes it
 - `<C-Left>` or `<C-w>h` from the leftmost window goes to it; `<C-Right>`, `<C-w>l`, `<C-w>w` or `<Esc>` go back to the code
+- `:` opens the command line and the sidebar stays; from the box, it closes the box
 - A click on it or on the code moves the keys there; the wheel scrolls what is under the pointer
 - Drag its last column to make it wider or narrower (`file_tree_width` sets where it starts)
 
