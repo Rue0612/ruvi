@@ -194,6 +194,9 @@ fn run(
                     Some(Msg::Doc(SyncCommand::Completion(request))) => {
                         docs.ask(Question::Completion(request, notices.clone()));
                     }
+                    Some(Msg::Doc(SyncCommand::Find(request))) => {
+                        docs.ask(Question::Find(request, notices.clone()));
+                    }
                     Some(Msg::Doc(SyncCommand::Resolve(request))) => {
                         spawn_resolve(docs.attached_clients(&request.path), *request, notices);
                     }
