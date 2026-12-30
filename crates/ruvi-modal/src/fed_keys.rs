@@ -54,7 +54,8 @@ impl Place {
     }
 }
 
-/// Motions that fail when they go nowhere, with an operator too.
+/// Motions that fail when they go nowhere, with an operator too. `%` is not
+/// one: in Neovim the keys after it go on.
 const fn must_move(motion: &MotionKind) -> bool {
     matches!(
         motion,
@@ -68,7 +69,6 @@ const fn must_move(motion: &MotionKind) -> bool {
             | MotionKind::BigWordBack
             | MotionKind::WordEndBack
             | MotionKind::BigWordEndBack
-            | MotionKind::MatchBracket
             | MotionKind::FindChar { .. }
             | MotionKind::RepeatFindChar { .. }
     )

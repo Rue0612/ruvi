@@ -13,7 +13,7 @@ qajqk:norm @aA!<CR>:norm @aA!<CR> => x\ny! @1,1
 jqa:norm j<CR>A!<Esc>q@a => x\ny!! @1,2
 
 text (a)\nb
-qa%xjq@a => (a\nb @1,0
+qa%xjq@a => (a\n @1,0
 
 text ab
 qa0lq0@ax => a @0,0
