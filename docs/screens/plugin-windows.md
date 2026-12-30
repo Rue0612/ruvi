@@ -26,7 +26,7 @@ It scrolls, and the last row of keys says which choices show. A long text counts
 
 A list may have a text for each line. The one of the selected row shows under the list, below a rule, and changes with the cursor. The room for it stays the same, so nothing moves. A text that is too long ends in `…`.
 
-DETAILS_PICTURE
+![The notes of a project in the harness](https://raw.githubusercontent.com/Rue0612/ruvi-media/45e5eab4eac7548512213ed7efb814a378aa8f16/ruvi/list-details/list.png)
 
 ### With a text field
 
