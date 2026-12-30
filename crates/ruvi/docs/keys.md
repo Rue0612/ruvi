@@ -229,7 +229,7 @@ A card can have keys of its own. The last line shows every key that works on the
 
 ### A board and a timeline (`map-board`)
 
-A map of cards can have a board too, with a column for each state, such as what waits, what is being done and what is done. It can also have a timeline, with a column for each step, such as what is being done now and what comes after. They are the same cards. The first line names the views, with the one on screen marked, and a click there changes it. The selected card stays the same, and the cards move to their new places (`map_smooth_scroll`, `:help options`).
+A map of cards can have a board too, with a column for each state, such as what waits, what is being done and what is done. It can also have a timeline, with a column for each step, such as what is being done now and what comes after. They are the same cards. The first line names the views, with the one on screen marked, and a click there changes it. The selected card stays the same, and the cards move to their new places (`map_transition_duration`, `:help options`).
 
 - `<Tab>` / `<S-Tab>` — Next / previous view
 - `<C-n>` — Next card that waits for you

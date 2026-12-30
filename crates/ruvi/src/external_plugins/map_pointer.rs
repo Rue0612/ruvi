@@ -21,9 +21,6 @@ use crate::config::RuviConfig;
 /// The time between two frames of a glide.
 const FRAME: Duration = Duration::from_millis(16);
 
-/// How many glides long the way of the cards to another view is.
-const TRAVEL_GLIDES: u32 = 2;
-
 /// A screen cell, or a distance in cells.
 type Cells = (isize, isize);
 
@@ -119,6 +116,8 @@ struct Glide {
 pub(super) struct Motion {
     /// How long a glide takes; zero jumps.
     duration: Duration,
+    /// How long cards take to go to another view; zero jumps.
+    travel_duration: Duration,
     last: Option<Shot>,
     /// How far behind its place the map shows now.
     offset: Cells,
@@ -137,6 +136,7 @@ impl Default for Motion {
     fn default() -> Self {
         Self {
             duration: Duration::ZERO,
+            travel_duration: Duration::ZERO,
             last: None,
             offset: (0, 0),
             cards: Vec::new(),
@@ -151,10 +151,9 @@ impl Default for Motion {
 impl Motion {
     pub(super) fn set_options(&mut self, config: &RuviConfig) {
         let smooth = config.map_smooth_scroll;
-        self.duration = Duration::from_millis(config.map_smooth_scroll_duration);
-        if !smooth {
-            self.duration = Duration::ZERO;
-        }
+        let time = |ms| Duration::from_millis(if smooth { ms } else { 0 });
+        self.duration = time(config.map_smooth_scroll_duration);
+        self.travel_duration = time(config.map_transition_duration);
     }
 
     /// `at` as the glide shows it now.
@@ -176,12 +175,6 @@ impl Motion {
         self.moving.as_deref()
     }
 
-    /// How long cards take to go to another view: more than a glide, since
-    /// each goes its own way.
-    fn travel_time(&self) -> Duration {
-        self.duration * TRAVEL_GLIDES
-    }
-
     /// Sends the cards on their way when `shot` shows another view than the
     /// frame before did. Else ends that way when the user did something.
     /// Returns whether the cards travel.
@@ -189,7 +182,7 @@ impl Motion {
         let before = self.last.as_ref().zip(shot).filter(|(before, shot)| {
             shot.cards && before.tab == shot.tab && before.size == shot.size
         });
-        let Some((before, shot)) = before.filter(|_| !self.duration.is_zero()) else {
+        let Some((before, shot)) = before.filter(|_| !self.travel_duration.is_zero()) else {
             self.travel = None;
             return false;
         };
@@ -199,7 +192,7 @@ impl Motion {
         } else if before.selected != shot.selected || before.boxes != shot.boxes {
             self.travel = None;
         }
-        let total = self.travel_time();
+        let total = self.travel_duration;
         let done = |start: Instant| now.saturating_duration_since(start) + FRAME >= total;
         if self.travel.as_ref().is_some_and(|(_, start)| done(*start)) {
             self.travel = None;
@@ -245,7 +238,7 @@ impl Motion {
             self.glide = None;
             (self.offset, self.cards) = ((0, 0), Vec::new());
             self.last = shot;
-            let total = self.travel_time();
+            let total = self.travel_duration;
             self.moving = self
                 .travel
                 .as_ref()
@@ -315,7 +308,7 @@ fn left(from: Cells, passed: Duration, duration: Duration) -> Cells {
 }
 
 impl MapTabs {
-    /// Takes `map_smooth_scroll` and its duration from `config.toml`.
+    /// Takes `map_smooth_scroll` and the durations from `config.toml`.
     pub(crate) fn set_motion_options(&mut self, config: &RuviConfig) {
         self.motion.set_options(config);
     }
