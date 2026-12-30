@@ -131,6 +131,10 @@ impl EditorState {
                 buf.set_file_identity(new_identity);
             }
         }
+        if let Some(points) = self.closed_breakpoints.remove(old_path) {
+            self.closed_breakpoints
+                .insert(new_path.to_path_buf(), points);
+        }
         for gm in self.global_marks.values_mut() {
             if gm.path.as_deref() == Some(old_path) {
                 gm.path = Some(new_path.to_path_buf());
@@ -140,7 +144,19 @@ impl EditorState {
 
     /// Saves the active buffer atomically to `path` (or its bound path if `None`).
     pub fn save_active(&mut self, path: Option<&Path>, force: bool) -> Result<PathBuf, IoError> {
-        let bid = self.active_buffer_id();
+        self.save_buffer(self.active_buffer_id(), path, force)
+    }
+
+    /// Saves buffer `bid` atomically to `path` (or its bound path if `None`).
+    ///
+    /// # Errors
+    /// Why it was not saved; nothing changed then.
+    pub fn save_buffer(
+        &mut self,
+        bid: BufferId,
+        path: Option<&Path>,
+        force: bool,
+    ) -> Result<PathBuf, IoError> {
         if self.unsaved.scratch.contains(&bid) {
             return Err(IoError::Io(std::io::Error::other(
                 "E382: Cannot write, this is a scratch buffer",
@@ -152,11 +168,13 @@ impl EditorState {
         if let Some(path) = path.filter(|path| self.open_elsewhere(bid, path)) {
             return Err(IoError::OpenElsewhere(path.to_path_buf()));
         }
-        let buf = self
-            .buffers
-            .get_mut(&bid)
-            .expect("active buffer must exist");
-        io::save_file(buf, path, force)
+        let buf = self.buffers.get_mut(&bid).ok_or(IoError::NoFileName)?;
+        let (path, edits) = io::save_and_complete(buf, path, force)?;
+        if !edits.is_empty() {
+            self.sync_windows_for_buffer(bid, BufferEdits::Incremental(&edits));
+            self.invalidate_diff_cache_for_buffer(bid);
+        }
+        Ok(path)
     }
 
     /// Whether `path` is the file of a buffer other than `bid`, and not also
@@ -169,10 +187,14 @@ impl EditorState {
                 .any(|(&id, other)| id != bid && io::is_own_file(other, path))
     }
 
-    /// Commits a [`Transaction`] to the active buffer, updates the cursor, and syncs
-    /// the active window's [`DisplayMap`] and scroll offset.
-    pub fn commit_active(&mut self, tx: Transaction) -> Result<Vec<InputEdit>, TxError> {
+    /// Commits an edit that the user makes to the lines of the active buffer,
+    /// updates the cursor, and syncs the active window's [`DisplayMap`] and
+    /// scroll offset. The edit keeps the file's last line break
+    /// ([`crate::tx::ChangeSet::keeping_lines`]); [`Self::commit_buffer`] changes exactly
+    /// the bytes it is given.
+    pub fn commit_active(&mut self, mut tx: Transaction) -> Result<Vec<InputEdit>, TxError> {
         let bid = self.active_buffer_id();
+        tx.changes = tx.changes.keeping_lines(self.active_buffer().rope());
         self.commit_buffer(bid, tx)
     }
 
@@ -215,7 +237,7 @@ impl EditorState {
 
         let old_top = self.windows[&self.active_window].top_visual_row;
         let active_wid = self.active_window;
-        let max_char = self.buffers[&buffer_id].len_chars();
+        let max_char = self.buffers[&buffer_id].text_end().0;
         if let Some(win) = self.windows.get_mut(&active_wid)
             && win.buffer_id == buffer_id
             && let Some(c) = cursor_after
@@ -262,7 +284,7 @@ impl EditorState {
             buf.undo()?
         };
         if let Some(ref out) = outcome {
-            let max_char = self.buffers[&bid].len_chars();
+            let max_char = self.buffers[&bid].text_end().0;
             if let Some(c) = out.cursor
                 && let Some(win) = self.windows.get_mut(&self.active_window)
             {
@@ -291,7 +313,7 @@ impl EditorState {
             buf.redo()?
         };
         if let Some(ref out) = outcome {
-            let max_char = self.buffers[&bid].len_chars();
+            let max_char = self.buffers[&bid].text_end().0;
             if let Some(c) = out.cursor
                 && let Some(win) = self.windows.get_mut(&self.active_window)
             {
@@ -354,7 +376,7 @@ impl EditorState {
         let buf = &self.buffers[&buffer_id];
         self.unsaved.unseen.remove(&buffer_id);
         if win.buffer_id == buffer_id {
-            win.cursor = CharIdx(win.cursor.0.min(buf.len_chars()));
+            win.cursor = CharIdx(win.cursor.0.min(buf.text_end().0));
         } else {
             if self.buffers.contains_key(&win.buffer_id) {
                 win.alternate_buffer = Some(win.buffer_id);
@@ -375,13 +397,15 @@ impl EditorState {
         let Some(buf) = self.buffers.get(&buffer_id) else {
             return;
         };
-        let max_char = buf.len_chars();
+        let max_char = buf.text_end().0;
         let line_count = buf.len_lines();
         for win in self.windows.values_mut() {
             if win.buffer_id == buffer_id {
                 win.cursor = CharIdx(win.cursor.0.min(max_char));
                 if !win.closed_folds.is_empty() {
-                    let changed = if win.folds_buffer_version == win.cached_version {
+                    let followed =
+                        win.held_layout.is_some() || win.folds_buffer_version == win.cached_version;
+                    let changed = if followed {
                         shift_closed_folds(&mut win.closed_folds, edits, line_count)
                     } else {
                         win.closed_folds.clear();

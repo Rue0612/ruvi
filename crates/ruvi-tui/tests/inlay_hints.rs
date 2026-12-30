@@ -49,7 +49,7 @@ fn hints_sit_inside_the_line_and_shift_what_follows() {
     render_snapshot_to_grid(&snapshot, &mut grid, &theme);
 
     let line = row(&grid, 0);
-    assert!(line.contains("let x: u8 = f(n: 1);    E: boom"), "{line:?}");
+    assert!(line.contains("let x: u8 = f(n: 1);    boom"), "{line:?}");
     let at = |needle: &str| u16::try_from(line[..line.find(needle).unwrap()].chars().count());
     let cell = |col: u16| grid.get(0, col).unwrap();
     let hint_cell = cell(at(": u8").unwrap());

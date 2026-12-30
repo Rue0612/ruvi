@@ -2,7 +2,8 @@
 
 use std::path::Path;
 
-use super::card::{FlowLayout, FlowSpan};
+use super::card::{FlowColumnState, FlowLayout, FlowSpan};
+use super::map_actions::FlowMapActionState;
 use super::types::{
     CodeAnchor, FlowActionEvent, FlowBranch, FlowEdgeState, FlowFilterState, FlowGroupState,
     FlowInputState, FlowNodeState, FlowSnapshot, FlowTarget, FlowViewMode, MAX_INPUT_CHARS,
@@ -38,10 +39,14 @@ pub struct FlowSession {
     pub groups: Vec<FlowGroupState>,
     /// How the map places the nodes.
     pub layout: FlowLayout,
+    /// The columns of the board, from left to right.
+    pub columns: Vec<FlowColumnState>,
     /// The line over an [`FlowLayout::Around`] map.
     pub summary: Vec<FlowSpan>,
     /// Going out of the outer map of an [`FlowLayout::Around`] flow closes it.
     pub back: bool,
+    /// What can be done with the whole map.
+    pub map_actions: Vec<FlowMapActionState>,
     /// Monotonic revision incremented on every state mutation.
     pub(crate) revision: u64,
 }
@@ -61,8 +66,10 @@ impl PartialEq for FlowSession {
             && self.active_filter == other.active_filter
             && self.groups == other.groups
             && self.layout == other.layout
+            && self.columns == other.columns
             && self.summary == other.summary
             && self.back == other.back
+            && self.map_actions == other.map_actions
     }
 }
 

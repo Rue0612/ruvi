@@ -14,13 +14,19 @@ pub(super) const fn diagnostic_fg(severity: DiagnosticSeverity, theme: &UiTheme)
     }
 }
 
-/// Virtual text background of a diagnostic severity.
-pub(super) const fn diagnostic_bg(severity: DiagnosticSeverity, theme: &UiTheme) -> Color {
-    match severity {
-        DiagnosticSeverity::Error => theme.diagnostic_error_bg,
-        DiagnosticSeverity::Warn => theme.diagnostic_warn_bg,
-        DiagnosticSeverity::Info => theme.diagnostic_info_bg,
-        DiagnosticSeverity::Hint => theme.diagnostic_hint_bg,
+/// The mark of a diagnostic beside the code.
+const DIAGNOSTIC_SIGN: char = '\u{2022}';
+
+/// Ends a message cut at the edge of its pane.
+const CUT_MARK: char = '\u{2026}';
+
+/// What the sign column shows of a diagnostic: a mark in its color, or
+/// its letter where there are no colors.
+pub(super) const fn diagnostic_sign(severity: DiagnosticSeverity, theme: &UiTheme) -> char {
+    if theme.no_color {
+        severity.sign()
+    } else {
+        DIAGNOSTIC_SIGN
     }
 }
 
@@ -41,15 +47,42 @@ pub(super) struct DiagnosticLayout<'a> {
 /// (`vim.diagnostic.config` `virtual_text.spacing`).
 pub(super) const VIRTUAL_TEXT_SPACING: usize = 4;
 
-/// Draws the diagnostics of one visual row over its text: an undercurl
-/// (colored like the severity) under WARN and ERROR ranges, then, on the last
-/// visual row of the line, the first line of each message after the text
-/// (`virtual_text = true`), worst first.
-pub(super) fn render_diagnostics(
+/// What a line shows over and after its text.
+pub(super) struct RowNotes<'a> {
+    pub(super) diagnostics: Option<&'a DiagnosticRow>,
+    /// Values of the program being debugged.
+    pub(super) values: Option<&'a str>,
+}
+
+impl RowNotes<'_> {
+    /// The texts after the end of the line, with their colors: the values,
+    /// then the first line of each message, worst first.
+    fn after_line(&self, theme: &UiTheme) -> Vec<(String, Color)> {
+        let values = self
+            .values
+            .map(|text| (sanitize_text(text).into_owned(), theme.gutter_fg));
+        let messages = self.diagnostics.map_or(&[][..], |diag| &diag.virtual_text);
+        let messages = messages.iter().map(|(severity, message)| {
+            let text = sanitize_text(message);
+            let text = if theme.no_color {
+                format!("{} {text}", severity.prefix())
+            } else {
+                text.into_owned()
+            };
+            (text, diagnostic_fg(*severity, theme))
+        });
+        values.into_iter().chain(messages).collect()
+    }
+}
+
+/// Draws the notes of one visual row: an undercurl (colored like the
+/// severity) under WARN and ERROR ranges, then, on the last visual row of the
+/// line, the texts after it.
+pub(super) fn render_row_notes(
     grid: &mut CellGrid,
     abs_row: u16,
     entry: &ruvi_core::display_map::VisualRowEntry,
-    diag: &DiagnosticRow,
+    notes: &RowNotes<'_>,
     line: &str,
     layout: DiagnosticLayout<'_>,
     theme: &UiTheme,
@@ -62,7 +95,8 @@ pub(super) fn render_diagnostics(
         (rel < layout.text_cols)
             .then(|| layout.text_start_col + u16::try_from(rel).unwrap_or(u16::MAX))
     };
-    for &(from, to, severity) in &diag.underlines {
+    let underlines = notes.diagnostics.map_or(&[][..], |diag| &diag.underlines);
+    for &(from, to, severity) in underlines {
         let (from, to) = (from.max(seg_start), to.min(seg_end));
         if from >= to || !line.is_char_boundary(from) || !line.is_char_boundary(to) {
             continue;
@@ -84,43 +118,48 @@ pub(super) fn render_diagnostics(
         }
     }
 
-    if seg_end < line.len() || diag.virtual_text.is_empty() {
+    if seg_end < line.len() {
         return;
     }
     let end_dcol = display_width_advance(line, seg_start, seg_dcol, seg_end, layout.tabstop);
     let mut vcol = entry.breakindent_cols + end_dcol - seg_dcol
         + layout.hints.width_before(line.len() + 1)
         + VIRTUAL_TEXT_SPACING;
-    for (i, (severity, message)) in diag.virtual_text.iter().enumerate() {
+    // The last cell written, which a text that does not fit ends in.
+    let mut last = None;
+    for (i, (text, fg)) in notes.after_line(theme).into_iter().enumerate() {
         if i > 0 {
             vcol += 1;
         }
-        let (fg, bg) = (
-            diagnostic_fg(*severity, theme),
-            diagnostic_bg(*severity, theme),
-        );
-        for ch in severity
-            .prefix()
-            .chars()
-            .chain(std::iter::once(' '))
-            .chain(sanitize_text(message).chars())
-        {
+        for ch in text.chars() {
             let w = UnicodeWidthChar::width(ch).unwrap_or(0);
             if w == 0 {
                 continue;
             }
             // Stop at the pane edge; never draw half of a wide character.
-            let Some(sc) = screen_col(vcol) else {
+            let fits =
+                screen_col(vcol).filter(|sc| sc + u16::try_from(w).unwrap_or(1) <= layout.col_end);
+            let Some(sc) = fits else {
+                if let Some((col, fg)) = last {
+                    put_over(grid, abs_row, col, CUT_MARK, fg);
+                }
                 return;
             };
-            if sc + u16::try_from(w).unwrap_or(1) > layout.col_end {
+            let Some(bg) = put_over(grid, abs_row, sc, ch, fg) else {
                 return;
-            }
-            grid.set_cell_with_char(abs_row, sc, ch, fg, bg, None, CellModifiers::NONE);
+            };
             if w == 2 {
                 grid.set_continuation(abs_row, sc + 1, fg, bg, None, CellModifiers::NONE);
             }
+            last = Some((sc, fg));
             vcol += w;
         }
     }
+}
+
+/// Writes `ch` over a cell, keeping the background it has.
+fn put_over(grid: &mut CellGrid, row: u16, col: u16, ch: char, fg: Color) -> Option<Color> {
+    let bg = grid.get(row, col)?.bg;
+    grid.set_cell_with_char(row, col, ch, fg, bg, None, CellModifiers::NONE);
+    Some(bg)
 }

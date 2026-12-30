@@ -71,6 +71,21 @@ fn a_compiled_grammar_installs_without_its_repository() {
     assert_eq!(manifest.download, world.entry.download);
 }
 
+#[test]
+fn a_lock_only_downloads_over_https() {
+    let world = World::new();
+    let mut entry = world.entry.clone();
+    let here = entry.download.get_mut(&current_platform()).unwrap();
+    here.url = "http://example.com/json.tar.gz".into();
+    let lock = Lockfile {
+        grammars: vec![entry],
+        ..Lockfile::default()
+    };
+    let result = install_grammar_pinned(&world.catalog, &world.packages(), "json", Some(&lock));
+    let err = result.unwrap_err().to_string();
+    assert!(err.contains("url must be https://"), "{err}");
+}
+
 /// Compiling instead would hide that somebody changed the file.
 #[test]
 fn a_changed_archive_is_refused() {

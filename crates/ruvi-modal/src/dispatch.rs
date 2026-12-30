@@ -15,6 +15,7 @@ impl ModalEngine {
         if self.last_buffer_id != Some(active_buf) || self.last_cursor != Some(entry_cursor) {
             self.motion_state.curswant = None;
             self.motion_state.visual_curswant = None;
+            self.typing.moved();
             if self.last_buffer_id != Some(active_buf) {
                 self.pending_autoindent_row = None;
             }
@@ -59,8 +60,19 @@ impl ModalEngine {
             _ => None,
         };
         let allow_eol = self.mode == Mode::Insert;
+        if allow_eol && self.before_insert_action(&action, editor)? {
+            return Ok(DispatchOutcome::Continue);
+        }
 
         match action {
+            Action::Edit(command) => {
+                self.run_edit_command(command, editor)?;
+                Ok(DispatchOutcome::Continue)
+            }
+            Action::InsertKey(key) => {
+                self.run_insert_key(key, editor)?;
+                Ok(DispatchOutcome::Continue)
+            }
             // --- Motions ---
             Action::MoveLeft(count) => {
                 self.apply_motion_action(MotionKind::Left, count, editor, allow_eol, vkind);
@@ -416,7 +428,7 @@ impl ModalEngine {
             }
             Action::ReselectVisual => {
                 if let Some(last) = self.last_visual {
-                    let max_char = editor.active_buffer().len_chars();
+                    let max_char = editor.active_buffer().text_end().0;
                     let anchor = CharIdx(last.anchor.0.min(max_char));
                     let cursor = CharIdx(last.cursor.0.min(max_char));
                     editor.set_cursor(cursor);
@@ -588,7 +600,7 @@ impl ModalEngine {
                 self.history_cursor = None;
                 self.history_draft.clear();
                 self.status_message.clear();
-                editor.set_substitute_preview(None);
+                self.end_substitute_preview(editor);
                 self.open_completion(editor);
                 Ok(DispatchOutcome::Continue)
             }
@@ -720,6 +732,7 @@ impl ModalEngine {
         );
         if self.mode == Mode::Insert {
             self.pending_autoindent_row = None;
+            self.typing.moved();
         }
         if vkind == Some(VisualKind::Block)
             && let Some(ref mut vis) = self.visual
