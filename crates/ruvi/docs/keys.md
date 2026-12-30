@@ -9,6 +9,7 @@ Every default key by mode. `<leader>` is Space. Any key here can be changed or d
 - `<leader>/` — Find a line of this file (`:help picker`)
 - `<leader>sw` — Find the word under the cursor (`:help picker`)
 - `<leader>sh` / `<leader>sk` / `<leader>sc` — Find help / keys / commands (`:help picker`)
+- `<leader>ss` — Choose among all the searches (`:help picker`)
 - `<leader>sr` — Open the last search again (`:help picker`)
 - `<leader>sn` — Find files in Ruvi's config folder (`:help picker`)
 - `<leader>s.` — Recent files (`:help picker`)

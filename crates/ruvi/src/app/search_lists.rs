@@ -1,7 +1,7 @@
 //! The picker's lists that need the editor or the modal engine: the word under
 //! the cursor (`<leader>sw`), the buffer's lines (`<leader>/`), the problems
-//! of the open files (`<leader>sd`), help (`<leader>sh`), keys (`<leader>sk`) and
-//! commands (`<leader>sc`), and what choosing from them does. Also the files of
+//! of the open files (`<leader>sd`), help (`<leader>sh`), keys (`<leader>sk`),
+//! commands (`<leader>sc`) and the searches themselves (`<leader>ss`), and what choosing from them does. Also the files of
 //! Ruvi's config folder (`<leader>sn`), as the host knows where it is.
 
 use std::path::Path;
@@ -12,15 +12,36 @@ use ruvi_modal::{CommandId, KeyScope, KeymapRegistry, word_under_cursor};
 
 use crate::app::read_only_view::open_help_topic;
 use crate::cmdline_completion::listed_commands;
-use crate::features::picker::{self, LINES_COMMAND, ListItem, PROBLEMS_COMMAND, Picker};
+use crate::external_plugins::PENDING;
+use crate::features::picker::{
+    self, FILES_COMMAND, GREP_COMMAND, LINES_COMMAND, ListItem, PROBLEMS_COMMAND, Picker,
+    RECENT_COMMAND, TABS_COMMAND,
+};
 use crate::*;
 
 const WORD: &str = "picker.word";
+const SEARCHES: &str = "picker.searches";
 const RESUME: &str = "picker.resume";
 const HELP: &str = "picker.help";
 const KEYMAPS: &str = "picker.keymaps";
 const COMMANDS: &str = "picker.commands";
 const CONFIG: &str = "picker.config";
+
+/// The searches `<leader>ss` lists, by command.
+const LISTED: [(&str, &str); 12] = [
+    (FILES_COMMAND, "Files of the project"),
+    (GREP_COMMAND, "Text in the project"),
+    (WORD, "Word under the cursor"),
+    (LINES_COMMAND, "Lines of this file"),
+    (PROBLEMS_COMMAND, "Problems of the open files"),
+    (TABS_COMMAND, "Open tabs"),
+    (RECENT_COMMAND, "Recent files"),
+    (HELP, "Help"),
+    (KEYMAPS, "Keys"),
+    (COMMANDS, "Commands"),
+    (CONFIG, "Ruvi's config files"),
+    (PENDING, "What waits for you in the chats"),
+];
 
 /// Said when the system names no folder for the config.
 const NO_CONFIG_DIR: &str = "No config folder on this system";
@@ -35,6 +56,7 @@ pub(crate) fn is_command(id: &str) -> bool {
         WORD,
         LINES_COMMAND,
         PROBLEMS_COMMAND,
+        SEARCHES,
         RESUME,
         HELP,
         KEYMAPS,
@@ -92,6 +114,7 @@ pub(crate) fn open(
         },
         LINES_COMMAND => picker.open_lines(editor),
         PROBLEMS_COMMAND => picker.open_problems(editor),
+        SEARCHES => picker.open_list(SEARCHES, "Searches", search_items(modal.registry())),
         HELP => picker.open_list(HELP, "Help", help_items()),
         KEYMAPS => picker.open_list(KEYMAPS, "Keymaps", key_items(modal.registry())),
         COMMANDS => {
@@ -132,6 +155,26 @@ fn resume(
     if let Some(picker) = services.plugins.get_mut::<Picker>() {
         picker.restore(&last);
     }
+}
+
+/// Every search but the last one again, each with the key that opens it now.
+fn search_items(registry: &KeymapRegistry) -> Vec<ListItem> {
+    let entries = registry.all_entries();
+    LISTED
+        .iter()
+        .map(|&(command, name)| {
+            let action = Action::Custom(CommandId::new(command));
+            let normal = KeyScope::Global(Mode::Normal);
+            let key = entries
+                .iter()
+                .find(|(scope, entry)| *scope == normal && entry.action == action);
+            ListItem {
+                name: name.to_owned(),
+                about: key.map_or_else(String::new, |(_, entry)| entry.sequence.to_notation()),
+                request: HostRequest::Run(action),
+            }
+        })
+        .collect()
 }
 
 fn help_items() -> Vec<ListItem> {

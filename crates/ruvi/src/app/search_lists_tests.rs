@@ -50,6 +50,36 @@ fn a_command_goes_to_the_command_line() {
 }
 
 #[test]
+fn the_searches_are_listed_with_the_key_in_effect() {
+    let modal = modal();
+    let items = search_items(modal.registry());
+    let files = item(&items, "Files of the project");
+    assert_eq!(files.about, "<Space>sf");
+    let run = |id: &str| HostRequest::Run(Action::Custom(CommandId::new(id)));
+    assert_eq!(files.request, run("picker.files"));
+
+    // A search with no key stays, as this list can still open it.
+    let items = search_items(&KeymapRegistry::new());
+    assert_eq!(item(&items, "Files of the project").about, "");
+}
+
+/// Why: a search added later must not be forgotten here.
+#[test]
+fn every_search_with_a_key_is_listed() {
+    let modal = modal();
+    let items = search_items(modal.registry());
+    for (_, entry) in modal.registry().all_entries() {
+        let Action::Custom(id) = &entry.action else {
+            continue;
+        };
+        if id.as_str().starts_with("picker.") && ![SEARCHES, RESUME].contains(&id.as_str()) {
+            let request = HostRequest::Run(entry.action.clone());
+            assert!(items.iter().any(|i| i.request == request), "{id:?}");
+        }
+    }
+}
+
+#[test]
 fn every_help_tag_is_listed() {
     let items = help_items();
     assert_eq!(items.len(), help::all_tags().len());
