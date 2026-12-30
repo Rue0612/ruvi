@@ -74,7 +74,7 @@ impl Columns {
 /// Draws the strip whose last row is right above `cmd_row`.
 pub(super) fn render_substitute_preview(
     snapshot: &RenderSnapshot,
-    pane: PaneView<'_>,
+    pane: &PaneView<'_>,
     grid: &mut CellGrid,
     cmd_row: u16,
     theme: &UiTheme,
@@ -85,7 +85,7 @@ pub(super) fn render_substitute_preview(
     let Some(status_row) = cmd_row.checked_sub(1) else {
         return;
     };
-    let columns = Columns::of(&pane, grid.width());
+    let columns = Columns::of(pane, grid.width());
     let tabstop = usize::from(pane.options.tabstop);
     if !preview.command.find.is_empty() {
         render_change(&preview.command, snapshot, pane, grid, status_row, theme);
@@ -289,7 +289,7 @@ fn render_options(
 fn render_change(
     command: &TypedSubstitute,
     snapshot: &RenderSnapshot,
-    pane: PaneView<'_>,
+    pane: &PaneView<'_>,
     grid: &mut CellGrid,
     row: u16,
     theme: &UiTheme,
@@ -306,7 +306,7 @@ fn render_change(
     let pane = PaneView {
         active: true,
         instead_of_name: Some(&whole),
-        ..pane
+        ..*pane
     };
     let pending = snapshot.statusline.pending;
     let end = draw_pending_badge(pending, grid, row, (0, grid.width()), theme);

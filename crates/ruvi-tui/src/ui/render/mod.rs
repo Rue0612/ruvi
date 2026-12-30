@@ -330,7 +330,7 @@ pub fn render_snapshot_with_panel(
 
     if let (Some(bottom_row), Some(pane)) = (cmd_row, focused) {
         let top = cmdline_top_row(snapshot.cmdline.as_ref(), grid.width(), bottom_row);
-        render_substitute_preview(snapshot, pane, grid, top, theme);
+        render_substitute_preview(snapshot, &pane, grid, top, theme);
     }
 
     let mut cmd_cursor: Option<(u16, u16)> = None;

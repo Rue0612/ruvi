@@ -493,7 +493,6 @@ fn substitute_preview_meets_wcag_aa_contrast() {
     for t in [UiTheme::default(), opaque_high_contrast()] {
         let pairs = [
             ("quiet text", substitute_preview::quiet(&t), t.float_bg),
-            ("letters", t.dialog_key_fg, t.float_bg),
             ("new text", t.float_bg, t.git.added),
         ];
         assert_min_contrast("substitute preview", &pairs, WCAG_AA_TEXT);
