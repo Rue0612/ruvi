@@ -4,7 +4,7 @@ use ruvi_core::coords::CharIdx;
 use ruvi_core::editor::{BufferId, EditorState};
 use ruvi_core::tx::BufferVersion;
 use ruvi_modal::{KeyPress, ModalEngine};
-use ruvi_protocols::lsp::navigate::{NavKind, NavReply, NavRequest};
+use ruvi_protocols::lsp::navigate::{NavKind, NavOutcome, NavReply, NavRequest};
 use ruvi_protocols::lsp::refactor::{RefactorOp, RefactorOutcome, RefactorReply, RefactorRequest};
 use ruvi_protocols::lsp::sync::SyncCommand;
 
@@ -118,6 +118,10 @@ impl LspSync {
             || pending.version != editor.active_buffer().version()
         {
             return false;
+        }
+        if let NavOutcome::Symbols(symbols) = reply.outcome {
+            self.symbols.of_file = Some(symbols);
+            return true;
         }
         self.message = nav::show(editor, reply.kind, reply.outcome);
         true

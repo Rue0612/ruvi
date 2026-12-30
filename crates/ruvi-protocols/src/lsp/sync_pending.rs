@@ -11,16 +11,18 @@ use super::complete::CompletionRequest;
 use super::inlay::InlayRequest;
 use super::manager::ServerKey;
 use super::navigate::NavRequest;
+use super::project_symbols::FindRequest;
 use super::refactor::RefactorRequest;
 use super::resolve::ResolveRequest;
 use super::sync::{Notifier, SyncNotice};
-use super::{complete, inlay, navigate, resolve};
+use super::{complete, inlay, navigate, project_symbols, resolve};
 
 /// A question about a file, with where its answer goes.
 pub(super) enum Question {
     Nav(NavRequest, Notifier),
     Completion(CompletionRequest, Notifier),
     InlayHints(InlayRequest, Notifier),
+    Find(FindRequest, Notifier),
     Refactor(Box<RefactorRequest>, Notifier),
 }
 
@@ -30,6 +32,7 @@ impl Question {
             Self::Nav(request, _) => &request.path,
             Self::Completion(request, _) => &request.path,
             Self::InlayHints(request, _) => &request.path,
+            Self::Find(request, _) => &request.path,
             Self::Refactor(request, _) => &request.path,
         }
     }
@@ -103,6 +106,15 @@ pub(super) fn spawn_resolve(
     tokio::spawn(async move {
         let reply = resolve::run(clients, request).await;
         notices.send(SyncNotice::Resolved(reply));
+    });
+}
+
+/// Searches the project's symbols with `clients`, in the background.
+pub(super) fn spawn_find(clients: Vec<Arc<LspClient>>, request: FindRequest, notices: &Notifier) {
+    let notices = notices.clone();
+    tokio::spawn(async move {
+        let reply = project_symbols::run(clients, request).await;
+        notices.send(SyncNotice::Found(reply));
     });
 }
 

@@ -12,6 +12,8 @@ To get to a file, a line, a help topic, a key, a command or a tab by typing part
 | `<leader>sg`, `<leader>sw` | Text in the project, or the word under the cursor | Opens at the line |
 | `<leader>sd` | Problems of the open files, each with the mark of its severity | Goes to the place |
 | `<leader>/` | Lines of the open file, from the cursor's | Goes to the match |
+| `gO` | Symbols of the open file, indented by what holds them, each with its kind | Goes to the name |
+| `gW` | Symbols of the project, each with its kind, what holds it, its file and line | Goes to the name |
 | `<leader>sh` | Help topics | Opens the help |
 | `<leader>sk` | Keys | Runs the key, or says which to press |
 | `<leader>sc` | Commands | Puts the command on the command line |
@@ -64,13 +66,25 @@ Lines of the open file:
 
 ![The lines of the open file](https://raw.githubusercontent.com/Rue0612/ruvi-media/7e40bda6b85c26657b7a34a466458cec68d2ef4f/ruvi/search-keys/lines.png)
 
+Symbols of the open file, indented by what holds them:
+
+![The symbols of the open file](https://raw.githubusercontent.com/Rue0612/ruvi-media/f2dbc4fa1451f7007982de366ffe7505a6c3a7e3/ruvi/search-symbols/file.png)
+
+While searching, what holds each one is named beside its kind:
+
+![Searching the symbols of the open file](https://raw.githubusercontent.com/Rue0612/ruvi-media/f2dbc4fa1451f7007982de366ffe7505a6c3a7e3/ruvi/search-symbols/file-search.png)
+
+Symbols of the project:
+
+![The symbols of the project](https://raw.githubusercontent.com/Rue0612/ruvi-media/f2dbc4fa1451f7007982de366ffe7505a6c3a7e3/ruvi/search-symbols/project.png)
+
 Problems of the open files:
 
 ![The problems of the open files](https://raw.githubusercontent.com/Rue0612/ruvi-media/7e40bda6b85c26657b7a34a466458cec68d2ef4f/ruvi/search-keys/problems.png)
 
 All the searches, with the key that opens each:
 
-![The list of searches](https://raw.githubusercontent.com/Rue0612/ruvi-media/7e40bda6b85c26657b7a34a466458cec68d2ef4f/ruvi/search-keys/searches.png)
+![The list of searches](https://raw.githubusercontent.com/Rue0612/ruvi-media/f2dbc4fa1451f7007982de366ffe7505a6c3a7e3/ruvi/search-symbols/searches.png)
 
 A list longer than the room:
 
@@ -125,7 +139,7 @@ While the files are being listed or searched, the count says `scanning...` or `s
 
 The keys of the open tabs are under `[keymaps.tab_list]`: `<CR>`, `d`, `x`, `/`, `j`, `k`, `q`, `<Esc>`. A right click on a tab opens a menu with them.
 
-The lists open with the actions `picker.files`, `picker.grep`, `picker.word`, `picker.lines`, `picker.problems`, `picker.help`, `picker.keymaps`, `picker.commands`, `picker.config`, `picker.searches`, `picker.resume`, `picker.recent` and `picker.buffers`.
+The lists open with the actions `picker.files`, `picker.grep`, `picker.word`, `picker.lines`, `picker.symbols`, `picker.project_symbols`, `picker.problems`, `picker.help`, `picker.keymaps`, `picker.commands`, `picker.config`, `picker.searches`, `picker.resume`, `picker.recent` and `picker.buffers`.
 
 ## Colors
 
