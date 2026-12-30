@@ -10,6 +10,8 @@ use crate::ui::PluginRole;
 use crate::ui::grid::{CellGrid, CellModifiers, Color};
 use crate::ui::render::UiTheme;
 
+use super::card_folder::TAB_LINE;
+use super::card_ink::Ink;
 use super::card_pen::Pen;
 use super::cards::{EDGE, text_color};
 use super::folders::draw_folders;
@@ -115,18 +117,40 @@ pub(super) fn draw_headings(map: &MapLayout, canvas: Canvas, grid: &mut CellGrid
             at: (column.x, HEADING_ROW),
             end: column.x + column.width,
             bg: theme.bg,
+            ink: Ink::Styled,
         };
-        let color = text_color(column.style, theme);
-        pen.write(&column.label, color, CellModifiers::BOLD);
-        pen.write(&format!(" {}", column.cards), muted, CellModifiers::NONE);
         let more = more_text(hidden_in(column, map, canvas));
-        pen.at = (column.x, HEADING_ROW + 1);
         let rule = column.width.saturating_sub(more.width());
-        let line: Color = theme.indent_scope_fg;
-        pen.write(&RULE.repeat(rule), line, CellModifiers::NONE);
+        if theme.map.blocks {
+            draw_tab(&mut pen, column, theme);
+            pen.at = (column.x + rule, HEADING_ROW + 1);
+        } else {
+            let color = text_color(column.style, theme);
+            pen.write(&column.label, color, CellModifiers::BOLD);
+            pen.write(&format!(" {}", column.cards), muted, CellModifiers::NONE);
+            pen.at = (column.x, HEADING_ROW + 1);
+            let line: Color = theme.indent_scope_fg;
+            pen.write(&RULE.repeat(rule), line, CellModifiers::NONE);
+        }
         let green = text_color(FlowStyle::Ok, theme);
         pen.write(&more, green, CellModifiers::BOLD);
     }
+}
+
+/// The heading of `column` as a tab in the color of its style, with a line to
+/// the column's end.
+fn draw_tab(pen: &mut Pen<'_>, column: &MapColumn, theme: &UiTheme) {
+    let color = match column.style {
+        FlowStyle::Default => theme.plugin_fg(PluginRole::Muted),
+        style => text_color(style, theme),
+    };
+    let (ink, fill) = theme.block(color);
+    let ground = std::mem::replace(&mut pen.bg, fill);
+    let heading = format!(" {} {} ", column.label, column.cards);
+    pen.write(&heading, ink, CellModifiers::BOLD);
+    pen.bg = ground;
+    let rest = pen.end.saturating_sub(pen.at.0);
+    pen.write(&TAB_LINE.repeat(rest), color, CellModifiers::NONE);
 }
 
 /// `▴ 2 ▾ 3`, for the cards of a column off the screen.
