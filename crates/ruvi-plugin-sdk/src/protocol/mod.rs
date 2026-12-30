@@ -65,7 +65,7 @@ pub use self::flow::{
     FlowNodeKind, FlowStyle, FlowTarget, FlowViewMode, UiFlowActionParams, UiFlowCloseParams,
     UiFlowClosedParams, UiFlowFocusParams, UiFlowOpenParams, UiFlowOpenResult, UiFlowUpdateParams,
 };
-pub use self::flow_card::{FlowBorder, FlowCard, FlowPlace, FlowProgress, FlowSpan};
+pub use self::flow_card::{FlowBorder, FlowCard, FlowDetail, FlowPlace, FlowProgress, FlowSpan};
 pub use self::flow_layout::{FlowColumn, FlowLayout, FlowMapAction};
 pub use self::help::{HelpCommand, HelpKey, HelpKeysResult, HelpTopic, HelpTopicsResult};
 pub use self::home::{

@@ -223,7 +223,7 @@ Some plugins send a map with a project in the middle and its cards around it, su
 - `-` on the outer map — Close a map that was opened from another one (the last line then shows `- out`)
 - `zo` / `zi` — See the map from afar, with narrower cards that say less, or close again. Only on a map that plugins divide into inner maps
 - `m` — Go to the chat of that plugin you were in last (`m` in a chat comes back to the map)
-- `<Tab>` / `<S-Tab>` — See the same cards as a board or a timeline, when the plugin has them (`:help map-board`)
+- `<Tab>` / `<S-Tab>` — See the same cards as a board or a timeline, when the plugin has them (`:help map-board`), or a program's parts in another way (`:help map-parts`)
 - `<C-n>` — Next card that waits for you, also on another map
 - `q` — Close the map
 
@@ -250,6 +250,21 @@ A timeline can have folders over it, such as the versions of a project. One is o
 - `<CR>` or `j` — On a folder: to its first card
 
 A line joins the folders that follow one another. A folder whose cards have no step, such as one that is all done, shows them as a list. The cards a folder counts but doesn't show are done. `<C-n>` opens the folder of the card that waits for you. Folders that don't fit are named over the others.
+
+### A map of a program's parts (`map-parts`)
+
+Some plugins map the parts of a program, such as `:Harness code-map` of `ruvi-harness`. The first line names two ways to see them, and `<Tab>` goes from one to the other, on the same part.
+
+**By module** goes in one step at a time:
+
+- `<CR>` — On a folder: what is in it. On a part: that part alone, with those that use it over it, those it uses under it, and what the plugin says about it in a box beside it. On one of these: go to it
+- `-` — Back out, one step
+
+A dashed line comes from a part that uses this one, and a solid line goes to a part that it uses. A folder has a tab, and `/` after its name; a part has a bar on its left.
+
+**From above** shows every part, without the folders. Only the lines of the selected part show, and the view goes where most of them are. The last line says what the two kinds of line are, and how many of the cards they go to are off the screen (`+3 off screen`).
+
+`a`, `q`, the keys of a card and the mouse work as on a map of cards. There is no minimap, so `o` is free for the plugin.
 
 ### Reviewing on the map (`map-review`)
 

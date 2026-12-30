@@ -15,7 +15,10 @@ mod camera;
 mod columns;
 mod folders;
 mod follow;
+mod grid;
+mod modules;
 mod nav;
+mod one_part;
 mod place;
 mod placed;
 mod tidy;
@@ -30,6 +33,7 @@ pub use self::board::{BOARD_HEAD_ROWS, MapColumn, has_top_row};
 pub use self::camera::MapPlacement;
 pub use self::folders::MapFolders;
 pub use self::nav::{MapDirection, PAN_ROWS};
+pub use self::one_part::{MapCaption, MapDetail};
 pub use self::place::hidden_label;
 pub use self::wrap::{width as text_width, wrap as wrap_text};
 
@@ -90,6 +94,10 @@ pub enum MapBoxKind {
         /// The color its nodes give it.
         tone: GroupTone,
     },
+    /// A card that counts those a row has no room for.
+    More,
+    /// An open folder, around the cards of its parts.
+    Open,
 }
 
 /// The color a group box gets from its nodes, never from the plugin, so a
@@ -207,7 +215,8 @@ pub struct MapLayout {
     /// the hub is behind itself.
     pub behind: Vec<MapShape>,
     /// The titles of the maps on the way to this one, itself last, on a map
-    /// whose cards say where they go.
+    /// whose cards say where they go. On a map of a program's parts, the
+    /// folder of the selected card and that card.
     pub trail: Vec<String>,
     /// The cell the view centers on while the user has not moved it. It
     /// depends only on the cards next to the middle, so one that comes
@@ -231,6 +240,13 @@ pub struct MapLayout {
     /// The columns a link between two cards may go round, beyond half as
     /// long again as the straight way, before it is left out.
     pub line_detour: usize,
+    /// The folder whose parts the cards are, around them.
+    pub block: Option<MapBox>,
+    /// The explanation beside the card of the one part the map is of. That
+    /// card is the first one.
+    pub detail: Option<MapDetail>,
+    /// What the cards over and under that one are; empty on any other map.
+    pub captions: Vec<MapCaption>,
 }
 
 impl MapLayout {
@@ -306,6 +322,7 @@ pub(super) struct LayoutKey {
     pub(super) zoom: MapZoom,
     pub(super) selected: Option<String>,
     pub(super) level: Option<String>,
+    pub(super) is_under: bool,
     pub(super) came: Vec<MapStep>,
     pub(super) sizes: MapSizes,
 }
@@ -366,6 +383,9 @@ pub struct MapView {
     /// The last selected card that is on the board or timeline, to go back to
     /// from the card that holds it.
     pub kept: Option<String>,
+    /// Whether the selected card is among those the part on screen uses. A
+    /// part linked both ways is also among those that use it.
+    pub is_under: bool,
     /// Cached layout reused while flow revision, view state, and sizes match.
     pub cache: MapLayoutCache,
 }
@@ -378,6 +398,7 @@ impl PartialEq for MapView {
             && self.level == other.level
             && self.came == other.came
             && self.kept == other.kept
+            && self.is_under == other.is_under
             && self.scrolled == other.scrolled
             && self.dragged == other.dragged
     }

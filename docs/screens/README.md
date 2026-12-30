@@ -19,6 +19,7 @@ A page doesn't repeat what [`docs/decisions/`](../decisions/README.md) and `:hel
 | Key hints | [key-hints.md](key-hints.md) |
 | Packages (`:packages`) | [packages.md](packages.md) |
 | A map of cards, its board and its timeline | [board.md](board.md) |
+| The parts of a program | [program-parts.md](program-parts.md) |
 | Search | [pickers.md](pickers.md) |
 | Messages, `:s` and rename | [messages-and-substitute.md](messages-and-substitute.md) |
 | Tray icon of the services | [tray-icon.md](tray-icon.md) |

@@ -20,6 +20,18 @@ pub enum FlowLayout {
     /// A timeline: a board whose columns are the flow's stages, with an arrow
     /// from each card to those that wait for it to end.
     Stages,
+    /// The parts of a program by module: the flow's `folders`, then what is
+    /// in one, then one part with those that use it over it, those it uses
+    /// under it, and its `detail` beside it. An edge says that `from` uses
+    /// `to`, and the edges' order is the order of the cards in those rows.
+    /// Cards that have a `place` can also be seen as `grid`. Like `around`,
+    /// it has no step cards.
+    Modules,
+    /// The same parts from above, without the folders: each card in the cell
+    /// its `place` says, counted from the first one. Only the links of the
+    /// selected card show, dashed into it and solid out of it, and the view
+    /// goes where most of them are. It can also be seen as `modules`.
+    Grid,
 }
 
 /// A column of a flow's board or timeline. It is there also with no card in
