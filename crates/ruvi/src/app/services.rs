@@ -344,6 +344,7 @@ pub(crate) fn init_post_frame1_services(
         ));
     }
     debugger::register(&mut plugins, xdg_paths.clone(), wake_tx.clone());
+    plugins.register(crate::lsp::rename_box::plugin_spec());
     // The menu opens over the debugger's panel, so it comes after.
     plugins.register(app::context_menu::plugin_spec());
     if config.which_key {

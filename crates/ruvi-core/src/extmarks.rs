@@ -2,8 +2,6 @@
 
 use std::collections::BTreeMap;
 
-use compact_str::CompactString;
-
 use crate::coords::ByteIdx;
 use crate::tx::ChangeSet;
 pub use crate::tx::Gravity;
@@ -32,9 +30,9 @@ pub struct Extmark {
     /// Gravity for `end`.
     pub end_gravity: Gravity,
     /// Optional highlight group name.
-    pub hl_group: Option<CompactString>,
+    pub hl_group: Option<String>,
     /// Optional inline/EOL virtual text.
-    pub virt_text: Option<CompactString>,
+    pub virt_text: Option<String>,
 }
 
 /// Snapshot of extmark byte positions captured before a transaction for exact undo/redo.
@@ -98,8 +96,8 @@ impl ExtmarkStore {
         end: Option<ByteIdx>,
         start_gravity: Gravity,
         end_gravity: Gravity,
-        hl_group: Option<CompactString>,
-        virt_text: Option<CompactString>,
+        hl_group: Option<String>,
+        virt_text: Option<String>,
     ) -> ExtmarkId {
         let id = ExtmarkId(self.next_id);
         self.next_id = self.next_id.saturating_add(1);

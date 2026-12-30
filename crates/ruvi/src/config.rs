@@ -9,7 +9,6 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use compact_str::CompactString;
 use etcetera::{BaseStrategy, choose_base_strategy};
 use ruvi_core::buffer::BufferOptions;
 use ruvi_core::editor::{ListChars, WindowOptions};
@@ -836,7 +835,7 @@ impl RuviConfig {
             tabstop: self.tabstop.max(1),
             list: self.list,
             listchars: ListChars {
-                tab: CompactString::new(&self.listchars.tab),
+                tab: String::from(&self.listchars.tab),
                 trail: self.listchars.trail,
                 nbsp: self.listchars.nbsp,
             },
