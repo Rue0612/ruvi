@@ -7,7 +7,7 @@ use ruvi_core::editor::{CursorFloatSnapshot, FloatInk, FloatSpan, FloatStyle};
 use ruvi_core::layout::Rect;
 
 use super::pane::diagnostic_fg;
-use super::{PluginRole, UiTheme};
+use super::{FileIconKind, PluginRole, UiTheme};
 use crate::ui::block::{BAR, Block, RIGHT_PAD, TEXT_AT, draw_block, select_block_row};
 use crate::ui::grid::{CellGrid, CellModifiers, Color};
 use crate::ui::overlays::put_spans;
@@ -266,6 +266,11 @@ fn pieces(
                         modifiers |= CellModifiers::BOLD;
                     }
                     FloatStyle::Muted => fg = theme.plugin_fg(PluginRole::Muted),
+                    FloatStyle::FileIcon(kind) => {
+                        let kind = FileIconKind::from_name(kind).unwrap_or(FileIconKind::Default);
+                        fg = theme.file_icons.get(kind);
+                    }
+                    FloatStyle::FolderIcon => fg = theme.statusline_mode_bg,
                 }
             }
             (line.text[pair[0]..pair[1]].to_owned(), fg, modifiers)

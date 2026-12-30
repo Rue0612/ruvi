@@ -256,6 +256,8 @@ pub struct CompletionConfig {
     /// Characters of a word typed before the menu opens by itself (`1`);
     /// `<C-space>` and `.` open it at any time.
     pub min_chars: usize,
+    /// List the folder of a file path that is being typed (`true`).
+    pub paths: bool,
 }
 
 impl Default for CompletionConfig {
@@ -264,6 +266,7 @@ impl Default for CompletionConfig {
             enabled: true,
             max_items: DEFAULT_COMPLETION_ROWS,
             min_chars: DEFAULT_COMPLETION_MIN_CHARS,
+            paths: true,
         }
     }
 }

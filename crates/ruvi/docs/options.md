@@ -105,6 +105,7 @@ Every key, with its type, default and use. Keys in a `[table]` are written `tabl
 - `completion.enabled` — Bool, `true`. Completion menu in Insert mode (`:help lsp`)
 - `completion.max_items` — Integer, `10`. Rows shown at once
 - `completion.min_chars` — Integer, `1`. Letters typed before it opens (`0` counts as `1`); `.`, `::`, `->` and `<C-space>` always open it
+- `completion.paths` — Bool, `true`. List the folder of a file path as you type it
 - `lsp` — Bool, `true`. Use language servers (`:help lsp`)
 - `inlay_hints` — Bool, `false`. Types and parameter names inside lines (`:help lsp`)
 - `lsp_progress.enabled` — Bool, `true`. Window with what a server or a package install is doing
