@@ -25,6 +25,8 @@ mod more_keys;
 mod motion_edges;
 #[path = "oracle/motions.rs"]
 mod motions;
+#[path = "oracle/paste_cursor.rs"]
+mod paste_cursor;
 #[path = "oracle/scopes_and_bindings.rs"]
 mod scopes_and_bindings;
 #[path = "oracle/search_and_ex.rs"]
