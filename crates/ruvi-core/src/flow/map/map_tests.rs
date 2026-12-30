@@ -167,13 +167,13 @@ fn the_lesson_order_follows_the_flow() {
         zoom: MapZoom::Groups,
         ..MapView::default()
     };
-    assert!(view.select_in_lesson(&mut session, true));
+    assert!(view.select_in_lesson(&mut session, SIZES, true));
     assert_eq!(view.selected.as_deref(), Some("max_words"));
     assert_eq!(session.active_node, "max_words");
     assert_eq!(view.zoom, MapZoom::Part);
-    assert!(view.select_in_lesson(&mut session, false));
+    assert!(view.select_in_lesson(&mut session, SIZES, false));
     assert_eq!(view.selected.as_deref(), Some("summary"));
-    assert!(!view.select_in_lesson(&mut session, false));
+    assert!(!view.select_in_lesson(&mut session, SIZES, false));
 }
 
 /// The whole map shows titles only, and collapses the groups when the
@@ -252,9 +252,9 @@ fn the_lesson_order_leaves_a_group_after_its_last_node() {
     assert!(view.select(&mut session, &format!("{GROUP_ID_PREFIX}Core")));
     let map = view.layout(&session, SIZES);
     assert!(view.enter_group(&mut session, &map));
-    assert!(view.select_in_lesson(&mut session, true));
+    assert!(view.select_in_lesson(&mut session, SIZES, true));
     assert_eq!(view.level.as_deref(), Some("Core"));
-    assert!(view.select_in_lesson(&mut session, true));
+    assert!(view.select_in_lesson(&mut session, SIZES, true));
     assert_eq!(view.level, None);
     assert_eq!(
         view.layout(&session, SIZES).selected().unwrap().id,

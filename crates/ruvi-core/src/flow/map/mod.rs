@@ -9,8 +9,10 @@
 
 mod afar;
 mod around;
+mod board;
 mod build;
 mod camera;
+mod columns;
 mod follow;
 mod nav;
 mod place;
@@ -22,6 +24,7 @@ use std::cell::RefCell;
 use std::sync::Arc;
 
 pub use self::around::{CARD_COLUMN_GAP, around_layout_calls};
+pub use self::board::{BOARD_HEAD_ROWS, MapColumn, has_top_row};
 pub use self::camera::MapPlacement;
 pub use self::nav::{MapDirection, PAN_ROWS};
 pub use self::place::hidden_label;
@@ -205,6 +208,8 @@ pub struct MapLayout {
     /// The group or hub whose own map this is, for the breadcrumb trail;
     /// `None` on the whole flow's map.
     pub level: Option<String>,
+    /// The columns of a board, from left to right; empty on any other map.
+    pub columns: Vec<MapColumn>,
     /// Whether it is a map of cards seen from afar.
     pub from_afar: bool,
     /// How the boxes are placed, and so how the links run.

@@ -1,7 +1,10 @@
 //! Drawing of the bars around the windows: dividers, the tabline, the
 //! statuslines, and the message line.
 
+use std::path::Path;
+
 use super::*;
+use ruvi_core::file_lines::line_count;
 
 pub(super) fn render_dividers(
     dividers: &[ruvi_core::layout::Divider],
@@ -103,40 +106,16 @@ pub(super) fn render_statusline(
     theme: &UiTheme,
 ) {
     if snapshot.statusline.style == StatuslineStyle::Modern {
-        render_modern_statusline(
-            pane,
-            &snapshot.mode,
-            snapshot.macro_recording,
-            &snapshot.statusline,
-            grid,
-            row,
-            col_start,
-            col_end,
-            theme,
-        );
+        render_modern_statusline(pane, snapshot, grid, row, col_start, col_end, theme);
     } else {
-        render_pane_statusline(
-            pane,
-            &snapshot.mode,
-            snapshot.macro_recording,
-            grid,
-            row,
-            col_start,
-            col_end,
-            theme,
-        );
+        render_pane_statusline(pane, snapshot, grid, row, col_start, col_end, theme);
     }
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "statusline renderer receives pane, mode, macro state, bounds, and theme directly"
-)]
 #[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
 fn render_pane_statusline(
     pane: &PaneView<'_>,
-    mode: &str,
-    macro_recording: Option<char>,
+    snapshot: &RenderSnapshot,
     grid: &mut CellGrid,
     row: u16,
     col_start: u16,
@@ -160,7 +139,7 @@ fn render_pane_statusline(
     // Right-aligned 1-based cursor coordinates (row:col)
     let buf_row = pane.cursor.0.0;
     let line_1 = buf_row + 1;
-    let line_start_char = if buf_row < pane.rope.len_lines() {
+    let line_start_char = if buf_row < line_count(pane.rope) {
         pane.rope.line_to_char(buf_row)
     } else {
         0
@@ -178,7 +157,7 @@ fn render_pane_statusline(
 
     let mut col = col_start;
     if pane.active {
-        let mode_clean = sanitize_text(mode);
+        let mode_clean = sanitize_text(&snapshot.mode);
         col = write_span(
             grid,
             row,
@@ -209,7 +188,7 @@ fn render_pane_statusline(
             theme.statusline_mode_bg,
             CellModifiers::BOLD,
         );
-        if let Some(reg) = macro_recording {
+        if let Some(reg) = snapshot.macro_recording {
             let rec_raw = format!(" REC @{reg} ");
             let rec_clean = sanitize_text(&rec_raw);
             col = write_span(
@@ -225,7 +204,14 @@ fn render_pane_statusline(
         }
     }
 
-    let raw_name = pane.file_name.unwrap_or("[No Name]");
+    let raw_name = pane.file_name.map_or("[No Name]", |name| {
+        snapshot
+            .statusline
+            .cwd
+            .as_deref()
+            .and_then(|cwd| Path::new(name).strip_prefix(cwd).ok()?.to_str())
+            .unwrap_or(name)
+    });
     let clean_name = sanitize_text(raw_name);
     col = write_span(grid, row, col, left_limit, " ", fg, bg, CellModifiers::NONE);
     col = write_span(
@@ -271,6 +257,13 @@ fn render_pane_statusline(
         }
     }
 
+    if pane.active
+        && let Some((view, _)) = &snapshot.debug
+    {
+        let at = (row, col + 1, left_limit);
+        write_debug_status(&view.status, at, grid, theme);
+    }
+
     if pos_len < pane_width {
         let start_col = col_end - pos_len;
         let _ = write_span(
@@ -286,17 +279,21 @@ fn render_pane_statusline(
     }
 }
 
+fn write_debug_status(
+    status: &str,
+    (row, col, end): (u16, u16, u16),
+    grid: &mut CellGrid,
+    theme: &UiTheme,
+) {
+    let (fg, bg) = (theme.debug.stopped_fg, theme.statusline_bg);
+    let _ = write_span(grid, row, col, end, status, fg, bg, CellModifiers::NONE);
+}
+
 /// Draws one window's statusline in the `modern` style (see [`crate::ui::statusline`]).
-#[expect(
-    clippy::too_many_arguments,
-    reason = "statusline renderer receives pane, bounds, settings, and theme directly"
-)]
 #[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
 pub(super) fn render_modern_statusline(
     pane: &PaneView<'_>,
-    mode: &str,
-    macro_recording: Option<char>,
-    settings: &StatuslineSettings,
+    snapshot: &RenderSnapshot,
     grid: &mut CellGrid,
     row: u16,
     col_start: u16,
@@ -306,8 +303,9 @@ pub(super) fn render_modern_statusline(
     if col_start >= col_end || row >= grid.height() {
         return;
     }
+    let settings = &snapshot.statusline;
     let full_path = pane.file_name.map(|name| {
-        let path = std::path::Path::new(name);
+        let path = Path::new(name);
         match settings.cwd.as_deref() {
             Some(cwd) if path.is_relative() && !pane.view => cwd.join(path),
             _ => path.to_path_buf(),
@@ -332,7 +330,7 @@ pub(super) fn render_modern_statusline(
     let relative_clean = relative_text.as_deref().map(sanitize_text);
 
     let buf_row = pane.cursor.0.0;
-    let (line_text, cursor_byte) = if buf_row < pane.rope.len_lines() {
+    let (line_text, cursor_byte) = if buf_row < line_count(pane.rope) {
         let line = pane.rope.line(buf_row);
         let line_start = pane.rope.line_to_char(buf_row);
         let char_in_line = pane
@@ -357,8 +355,8 @@ pub(super) fn render_modern_statusline(
     let input = ModernInput {
         width: col_end - col_start,
         active: pane.active,
-        mode,
-        macro_recording,
+        mode: &snapshot.mode,
+        macro_recording: snapshot.macro_recording,
         icons: settings.icons,
         git_head: settings.git_head.as_deref().filter(|_| in_repo),
         diagnostics: pane.diagnostic_counts,
@@ -366,6 +364,7 @@ pub(super) fn render_modern_statusline(
         full_path: full_clean.as_deref(),
         relative_path: relative_clean.as_deref(),
         view: pane.view,
+        debug: snapshot.debug.as_ref().map_or("", |(view, _)| &view.status),
         dirty: pane.dirty,
         readonly: pane.readonly,
         truncated: pane.truncated,
@@ -402,6 +401,11 @@ pub(super) fn render_modern_statusline(
             Role::Devinfo | Role::Fileinfo => (
                 theme.statusline_devinfo_fg,
                 theme.statusline_devinfo_bg,
+                CellModifiers::NONE,
+            ),
+            Role::Debug => (
+                theme.debug.stopped_fg,
+                theme.statusline_bg,
                 CellModifiers::NONE,
             ),
             Role::Filename => (

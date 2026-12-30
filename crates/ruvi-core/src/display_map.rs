@@ -10,6 +10,7 @@ use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use crate::coords::{BufferPoint, BufferRow, ByteIdx, DisplayCol, VisualPoint, VisualRow};
+use crate::file_lines::line_count;
 use crate::tx::InputEdit;
 
 /// Folded range of logical buffer lines (Stage 1 hook for M3 Tree-sitter folds).
@@ -133,7 +134,7 @@ impl DisplayMap {
     /// the byte where the row starts.
     #[must_use]
     pub fn row_inlays(&self, rope: &Rope, row: usize) -> (usize, &[InlaySpan]) {
-        if self.inlays.is_empty() || row >= rope.len_lines() {
+        if self.inlays.is_empty() || row >= line_count(rope) {
             return (0, &[]);
         }
         let start = rope.line_to_byte(row);
@@ -235,16 +236,16 @@ impl DisplayMap {
         self.breakindent = layout.breakindent;
         self.tabstop = ts_u8;
 
-        let line_count = rope.len_lines().max(1);
+        let lines = line_count(rope);
         self.rows.clear();
         self.line_to_first_vrow.clear();
-        self.line_to_first_vrow.reserve(line_count);
+        self.line_to_first_vrow.reserve(lines);
 
-        let effective = effective_closed_folds(&self.folds, line_count);
+        let effective = effective_closed_folds(&self.folds, lines);
         let mut next_fold = 0usize;
         let mut fold_until: Option<usize> = None;
 
-        for row_idx in 0..line_count {
+        for row_idx in 0..lines {
             if let Some(end) = fold_until {
                 if row_idx <= end {
                     // Hidden row inside a closed fold: maps to the fold's visual row.
@@ -290,8 +291,8 @@ impl DisplayMap {
         let Some(built) = self.built.as_ref() else {
             return false;
         };
-        let old_lines = built.rope.len_lines().max(1);
-        let new_lines = rope.len_lines().max(1);
+        let old_lines = line_count(&built.rope);
+        let new_lines = line_count(rope);
         if self.line_to_first_vrow.len() != old_lines {
             return false;
         }
@@ -337,8 +338,8 @@ impl DisplayMap {
             return false;
         }
         let old = &built.rope;
-        let old_lines = old.len_lines().max(1);
-        let new_lines = rope.len_lines().max(1);
+        let old_lines = line_count(old);
+        let new_lines = line_count(rope);
         if self.line_to_first_vrow.len() != old_lines {
             return false;
         }
@@ -358,8 +359,12 @@ impl DisplayMap {
             .byte_to_line(prefix)
             .min(rope.byte_to_line(prefix))
             .saturating_sub(1);
-        let old_end = old.byte_to_line((old_len - suffix + 1).min(old_len));
-        let new_end = rope.byte_to_line((new_len - suffix + 1).min(new_len));
+        let old_end = old
+            .byte_to_line((old_len - suffix + 1).min(old_len))
+            .min(old_lines - 1);
+        let new_end = rope
+            .byte_to_line((new_len - suffix + 1).min(new_len))
+            .min(new_lines - 1);
         if old_end < first || new_end < first || old_lines - old_end != new_lines - new_end {
             return false;
         }
@@ -649,11 +654,11 @@ impl DisplayMap {
     /// Maps a buffer `(row, byte_col)` position to its [`VisualPoint`].
     #[must_use]
     pub fn buffer_to_visual(&self, row: BufferRow, byte_col: usize, rope: &Rope) -> VisualPoint {
-        if self.rows.is_empty() || rope.len_lines() == 0 {
+        if self.rows.is_empty() {
             return VisualPoint::default();
         }
 
-        let clamped_row = row.0.min(rope.len_lines().saturating_sub(1));
+        let clamped_row = row.0.min(line_count(rope).saturating_sub(1));
         let vrange = self.visual_rows_for_buffer_row(BufferRow(clamped_row));
         if vrange.is_empty() {
             return VisualPoint::default();
@@ -703,13 +708,13 @@ impl DisplayMap {
     /// Maps a visual `(vrow, vcol)` position back to its [`BufferPoint`].
     #[must_use]
     pub fn visual_to_buffer(&self, vrow: VisualRow, vcol: DisplayCol, rope: &Rope) -> BufferPoint {
-        if self.rows.is_empty() || rope.len_lines() == 0 {
+        if self.rows.is_empty() {
             return BufferPoint::default();
         }
 
         let clamped_vrow = vrow.0.min(self.rows.len() - 1);
         let entry = &self.rows[clamped_vrow];
-        let row_idx = entry.buffer_row.0.min(rope.len_lines().saturating_sub(1));
+        let row_idx = entry.buffer_row.0.min(line_count(rope).saturating_sub(1));
         let line_cow = line_content_str(rope.line(row_idx));
         let line = line_cow.as_ref();
 

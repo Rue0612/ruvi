@@ -11,9 +11,6 @@ use super::flow::PluginFlows;
 use super::host_ui::PluginUi;
 use super::map_tab::MapTabs;
 
-/// The keys of the text box, and what they do.
-const TYPING_KEYS: [(&str, &str); 2] = [("<CR>", "send"), ("<Esc>", "cancel")];
-
 /// What is open over a map, for one of its cards.
 #[derive(Clone, Debug)]
 pub(super) enum OverCard {
@@ -31,12 +28,6 @@ impl OverCard {
             Self::Typing(typing) => &typing.node,
         }
     }
-}
-
-/// The keys shown under the cards while a text box is open.
-pub(super) fn typing_keys() -> Vec<(String, String)> {
-    let owned = |(key, does): (&str, &str)| (key.to_owned(), does.to_owned());
-    TYPING_KEYS.map(owned).to_vec()
 }
 
 impl MapTabs {

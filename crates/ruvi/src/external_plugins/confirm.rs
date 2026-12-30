@@ -12,8 +12,7 @@ use ruvi_protocols::plugin_host::HostCall;
 #[path = "confirm_validate.rs"]
 mod validate;
 
-use validate::build_prefix;
-pub(super) use validate::build_prefixed_title;
+pub(super) use validate::{asker, without_asker};
 pub use validate::{sanitize_line, validate_confirm};
 
 use super::invalid;
@@ -33,8 +32,8 @@ pub const MAX_ID_CHARS: usize = 64;
 /// Most pending + active `ui/confirm` requests one plugin may hold at once.
 pub const MAX_PENDING_PER_PLUGIN: usize = 16;
 
-/// Mandatory prefix prepended to every plugin confirmation dialog title.
-pub const PLUGIN_TITLE_PREFIX: &str = "Plugin ";
+/// What comes before the plugin's name where a dialog says who asks.
+pub const PLUGIN_ASKER_PREFIX: &str = "Plugin ";
 
 /// Monotonic identifier pairing [`ActivePluginConfirm`] with [`ConfirmQueue`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -47,7 +46,7 @@ pub struct ActivePluginConfirm {
     pub token: ConfirmToken,
     /// Owning plugin name.
     pub plugin: String,
-    /// Sanitized dialog title (always prefixed with `Plugin <name>: `).
+    /// Sanitized dialog title (without the plugin's name).
     pub title: String,
 }
 
@@ -76,7 +75,7 @@ impl ValidatedConfirm {
     }
 
     #[cfg(test)]
-    /// Prefixed and sanitized dialog title.
+    /// Sanitized dialog title.
     #[must_use]
     pub fn title(&self) -> &str {
         &self.snapshot.title
@@ -90,11 +89,9 @@ impl ValidatedConfirm {
     }
 
     /// The question for the plugin's own chat, title first. The chat names
-    /// the plugin, so its title needs no prefix.
+    /// the plugin.
     pub(super) fn chat_text(&self) -> String {
-        let title = &self.snapshot.title;
-        let prefix = build_prefix(&self.plugin);
-        let title = title.strip_prefix(&prefix).unwrap_or(title);
+        let title = self.snapshot.title.as_str();
         let lines = std::iter::once(title).chain(self.snapshot.body.iter().map(String::as_str));
         lines.collect::<Vec<_>>().join("\n")
     }
@@ -247,12 +244,18 @@ impl<R> ConfirmQueue<R> {
         Ok(())
     }
 
-    /// Pops the oldest queued confirmation and marks it active when idle.
-    pub fn activate_next(&mut self) -> Option<(ActivePluginConfirm, DialogSnapshot)> {
+    /// Takes the oldest queued confirmation, of the plugin `of` when given,
+    /// and marks it active when idle.
+    pub fn activate_next(
+        &mut self,
+        of: Option<&str>,
+    ) -> Option<(ActivePluginConfirm, DialogSnapshot)> {
         if self.active.is_some() {
             return None;
         }
-        let (request_id, validated) = self.pending.pop_front()?;
+        let mut waiting = self.pending.iter();
+        let next = waiting.position(|(_, asked)| of.is_none_or(|of| asked.plugin == of))?;
+        let (request_id, validated) = self.pending.remove(next)?;
         let token = ConfirmToken(self.next_token);
         self.next_token = self.next_token.wrapping_add(1).max(1);
         let snapshot = validated.snapshot.clone();
@@ -262,6 +265,14 @@ impl<R> ConfirmQueue<R> {
             validated,
         });
         Some((entry.metadata(), snapshot))
+    }
+
+    /// Puts the active confirmation back at the front of the queue, to be
+    /// asked again later.
+    pub fn put_back(&mut self) {
+        if let Some(entry) = self.active.take() {
+            self.pending.push_front((entry.request_id, entry.validated));
+        }
     }
 
     /// Completes the active confirmation matching `token` with `choice_index`.

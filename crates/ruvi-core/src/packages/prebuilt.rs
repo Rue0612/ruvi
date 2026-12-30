@@ -7,14 +7,14 @@
 //! instead, because somebody may have changed the file.
 
 use std::env::consts::DLL_EXTENSION;
-use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use super::download::{check, fetch, start_error, verify_sha256};
+use super::download::check;
 use super::licenses::{self, LICENSES_DIR};
 use super::limits::{self, PACKAGE_LIMITS};
 use super::lock::{LockedGrammar, Lockfile};
+use super::servers::{Archive, Download};
 use super::{Catalog, GrammarSpec, PackageError};
 use crate::treesitter::{GrammarDownload, copy_dir};
 
@@ -81,30 +81,25 @@ pub(super) fn install(
         .prefix(".fetch-")
         .tempdir_in(staging)
         .map_err(io)?;
-    let archive = work.path().join("package.tar.gz");
-    fetch(&download.url, &archive).map_err(fail)?;
-    verify_sha256(&archive, &download.sha256).map_err(fail)?;
-
-    let files = work.path().join("files");
-    std::fs::create_dir(&files).map_err(io)?;
-    let args = [
-        OsStr::new("-xzf"),
-        archive.as_os_str(),
-        OsStr::new("-C"),
-        files.as_os_str(),
-    ];
-    limits::unpack("tar", &args, &files, &PACKAGE_LIMITS).map_err(fail)?;
-
     let symbol = spec
         .symbol
         .clone()
         .unwrap_or_else(|| spec.name.replace('-', "_"));
-    let parser = Path::new(LIB_DIR)
-        .join(symbol)
-        .with_extension(DLL_EXTENSION);
+    let parser = format!("{LIB_DIR}/{symbol}.{DLL_EXTENSION}");
+    // Checked as a server's: a lock comes from the user's dotfiles.
+    let release = Download {
+        url: download.url.clone(),
+        sha256: download.sha256.clone(),
+        archive: Archive::TarGz,
+        bin: parser.clone(),
+    };
+    release.validate().map_err(fail)?;
+    let files = work.path().join("files");
+    std::fs::create_dir(&files).map_err(io)?;
+    release.install_into(work.path(), &files).map_err(fail)?;
     let is_file = std::fs::symlink_metadata(files.join(&parser)).is_ok_and(|m| m.is_file());
     if !is_file {
-        return Err(fail(format!("it has no {}", parser.display())));
+        return Err(fail(format!("it has no {parser}")));
     }
     // Only what a package needs, and no links: `copy_dir` skips them.
     let package = staging.join(&spec.name);
@@ -124,8 +119,8 @@ pub(super) fn install(
 ///
 /// # Errors
 /// Fails when the package has no highlights, which means that the catalog
-/// looks for them in the wrong folder, when it lacks the license of one of `repositories`, the
-/// addresses it was made from, or when `tar` can't write the archive.
+/// looks for them in the wrong folder, when it lacks the license of one of
+/// `repositories`, the addresses it was made from, or when `tar` can't write the archive.
 pub fn pack(package: &Path, repositories: &[&str], archive: &Path) -> Result<(), String> {
     if let Some(url) = repositories.iter().find(|url| !licenses::has(package, url)) {
         return Err(format!("{url} has no license file"));
@@ -144,7 +139,8 @@ pub fn pack(package: &Path, repositories: &[&str], archive: &Path) -> Result<(),
         .arg(package)
         .arg("--")
         .args([LIB_DIR, LICENSES_DIR, QUERIES_DIR]);
-    let output = command.output().map_err(|e| start_error(program, &e))?;
+    let dir = archive.parent().ok_or("the archive has no folder")?;
+    let output = limits::run(&mut command, program, dir, &PACKAGE_LIMITS)?;
     check(program, &output)
 }
 

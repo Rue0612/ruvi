@@ -3,12 +3,11 @@
 //! until a buffer changes.
 
 use std::collections::{HashMap, HashSet};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::Receiver;
 use std::sync::mpsc::Sender;
 
-use super::status::{GitStatus, TreeStatus};
 use super::{GitMarks, GitPick};
 use crate::editor::{BufferId, EditorState};
 use crate::tx::BufferVersion;
@@ -49,8 +48,6 @@ pub struct GitSignsWorker {
     line_blame_toggled: bool,
     /// Whether the marks were last asked to carry the blame.
     line_blame: bool,
-    /// What the file tree shows.
-    tree: TreeStatus,
 }
 
 /// Told when a buffer is not a file `git` could have.
@@ -70,7 +67,6 @@ impl GitSignsWorker {
             message: None,
             line_blame_toggled: false,
             line_blame: false,
-            tree: TreeStatus::default(),
         }
     }
 
@@ -147,20 +143,11 @@ impl GitSignsWorker {
     /// The index may have changed (a commit, a `git add`): read it again.
     pub fn refresh_all(&mut self) {
         self.stale.extend(self.sent.keys().copied());
-        self.tree.forget();
-    }
-
-    /// The files under `root` that differ from Git, for the file tree. They
-    /// are read again when `root` or `listing` changes, after a save and when
-    /// the index may have changed.
-    pub fn tree_status(&mut self, root: &Path, listing: u64) -> Arc<GitStatus> {
-        self.tree.of(root, listing, &self.wake)
     }
 
     /// `buffer` was saved: its file may be new to Git, or ignored by it.
     pub fn refresh(&mut self, buffer: BufferId) {
         self.stale.insert(buffer);
-        self.tree.forget();
     }
 
     /// Applies the marks that are ready and sends the buffers that changed.
