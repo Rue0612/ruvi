@@ -49,12 +49,13 @@ The file type gives the comment style. In a kind of file without comments, or th
 - `""`, `"0`, `"1`..`"9`, `"+`, `"*`, `"_`, `"/`, `":`, `".`, `"%` — Special registers
 - `clipboard = "unnamedplus"` (default) — Yanks go to the system clipboard
 - `q{reg}` — Record a macro (`q` stops); `@{reg}` / `@@` replays it
+- A macro stops at the first command that fails, such as `j` on the last line or `f;` where there is no `;`, and its repeats stop with it. So `99@q` runs `@q` as far as it goes
 - After `q`, a key that names no register (`<leader>`, `]c`) does its own work
 
 ## Undo & Redo
 
 - `u` — Undo
-- `<C-r>` — Redo
+- `<C-r>` — Redo. The cursor goes where the change found it, or to the first line that changed
 
 A whole `:s` is one undo step.
 

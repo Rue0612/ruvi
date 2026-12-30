@@ -1,6 +1,7 @@
 //! Tests of the float at the cursor.
 
 use super::*;
+use crate::ui::grid::CellGrapheme;
 use ruvi_core::diagnostics::DiagnosticSeverity;
 
 fn float(title: &str, lines: &[(FloatInk, &str)], selected: Option<usize>) -> CursorFloatSnapshot {
@@ -9,6 +10,7 @@ fn float(title: &str, lines: &[(FloatInk, &str)], selected: Option<usize>) -> Cu
         lines: lines.iter().map(|&(i, l)| (i, l.to_owned())).collect(),
         selected,
         scroll_offset: 0,
+        spans: Vec::new(),
     }
 }
 
@@ -153,6 +155,7 @@ fn non_selectable_float_scrolls_and_updates_bottom_indicator() {
             .collect(),
         selected: None,
         scroll_offset: 0,
+        spans: Vec::new(),
     };
 
     // At cursor row 1 on a 40x10 terminal: below = 6 rows (1 title + 4 content + 1 indicator).
@@ -216,6 +219,7 @@ fn resizing_wider_rewraps_and_clamps_scroll_offset_without_blank_rows() {
         ],
         selected: None,
         scroll_offset: 10,
+        spans: Vec::new(),
     };
 
     // Narrow 24x10 terminal (room = 20) wraps each 60-char line into 3 segments (9 total).
@@ -233,4 +237,29 @@ fn resizing_wider_rewraps_and_clamps_scroll_offset_without_blank_rows() {
     assert!(wide_grid.row_text(3).contains("aaa"));
     assert!(wide_grid.row_text(4).contains("bbb"));
     assert!(wide_grid.row_text(5).contains("ccc"));
+}
+
+#[test]
+fn marks_stay_on_their_letters_when_a_line_wraps() {
+    let theme = UiTheme::default();
+    let line = "  fn count(first_value: usize, second_value: usize)";
+    let mut shown = float("", &[(FloatInk::Plain, line)], None);
+    let from = line.find("second_value").unwrap();
+    shown.spans = vec![FloatSpan {
+        line: 0,
+        bytes: from..from + "second_value: usize".len(),
+        style: FloatStyle::Current,
+    }];
+    let grid = draw(&shown, (1, 0), (34, 12));
+    let underlined: String = (0..grid.height())
+        .flat_map(|row| (0..grid.width()).map(move |col| (row, col)))
+        .filter_map(|(row, col)| grid.get(row, col))
+        .filter(|cell| cell.modifiers.contains(CellModifiers::UNDERLINE))
+        .filter_map(|cell| match &cell.grapheme {
+            CellGrapheme::Inline(text) => Some(text.as_str()),
+            CellGrapheme::Interned(_) => None,
+        })
+        .collect();
+    assert_eq!(underlined, "second_value: usize", "{}", grid_text(&grid));
+    assert_eq!(grid.get(2, 2).unwrap().fg, theme.float_fg);
 }

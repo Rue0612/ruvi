@@ -3,11 +3,11 @@
 
 use unicode_width::UnicodeWidthStr;
 
-use ruvi_core::editor::{CursorFloatSnapshot, FloatInk};
+use ruvi_core::editor::{CursorFloatSnapshot, FloatInk, FloatSpan, FloatStyle};
 use ruvi_core::layout::Rect;
 
-use super::UiTheme;
 use super::pane::diagnostic_fg;
+use super::{PluginRole, UiTheme};
 use crate::ui::block::{BAR, Block, RIGHT_PAD, TEXT_AT, draw_block, select_block_row};
 use crate::ui::grid::{CellGrid, CellModifiers, Color};
 use crate::ui::overlays::put_spans;
@@ -63,7 +63,7 @@ struct PreparedFloat<'a> {
     layout: CursorFloatLayout,
     block: Block<'a>,
     area: Rect,
-    lines: Vec<(FloatInk, String)>,
+    lines: Vec<Line<'a>>,
 }
 
 /// Computes the rendered screen geometry and wrapped line metrics for `float`
@@ -90,7 +90,7 @@ fn prepare_cursor_float(
     let lines = shown_lines(float, room, no_color);
     let mut text_width = lines
         .iter()
-        .map(|(_, line)| line.width())
+        .map(|line| line.text.width())
         .max()
         .unwrap_or(0)
         .min(room);
@@ -177,34 +177,56 @@ pub(super) fn render_cursor_float(
     );
 }
 
+/// One row of the float as it is written.
+struct Line<'a> {
+    ink: FloatInk,
+    text: String,
+    /// The float's line it is a part of.
+    of: usize,
+    /// Where in that line it starts, and the length of the indentation that
+    /// was put before it again.
+    from: usize,
+    indent: usize,
+    spans: &'a [FloatSpan],
+}
+
 /// The float's lines as they are written: wrapped to `room`, except those of
 /// a menu, which keeps one row for each entry.
-fn shown_lines(
-    float: &CursorFloatSnapshot,
-    room: usize,
-    no_color: bool,
-) -> Vec<(FloatInk, String)> {
-    let clean = float.lines.iter().map(|(ink, line)| {
+fn shown_lines(float: &CursorFloatSnapshot, room: usize, no_color: bool) -> Vec<Line<'_>> {
+    let mut out = Vec::new();
+    for (of, (ink, line)) in float.lines.iter().enumerate() {
         let line = sanitize_text(line).into_owned();
-        match *ink {
+        let line = match *ink {
             // Without colors the severity is written.
             FloatInk::Diagnostic {
                 severity,
                 head: true,
-            } if no_color => (*ink, format!("{} {line}", severity.prefix())),
-            _ => (*ink, line),
-        }
-    });
-    if float.selected.is_some() {
-        return clean.collect();
-    }
-    clean
-        .flat_map(|(ink, line)| {
+            } if no_color => format!("{} {line}", severity.prefix()),
+            _ => line,
+        };
+        let parts = if float.selected.is_some() {
+            vec![line.clone()]
+        } else {
             wrap_indented(&line, room)
-                .into_iter()
-                .map(move |part| (ink, part))
-        })
-        .collect()
+        };
+        let mut searched = 0;
+        for text in parts {
+            let trimmed = text.trim_start_matches(' ');
+            let from = line[searched..]
+                .find(trimmed)
+                .map_or(searched, |at| searched + at);
+            searched = from + trimmed.len();
+            out.push(Line {
+                ink: *ink,
+                indent: text.len() - trimmed.len(),
+                text,
+                of,
+                from,
+                spans: &float.spans,
+            });
+        }
+    }
+    out
 }
 
 /// Wraps `line` at its words, each part keeping the line's indentation.
@@ -227,7 +249,7 @@ fn wrap_indented(line: &str, room: usize) -> Vec<String> {
 fn put_lines(
     grid: &mut CellGrid,
     (area, inner): (Rect, Rect),
-    lines: &[(FloatInk, String)],
+    lines: &[Line<'_>],
     (selected, scroll_offset): (Option<usize>, usize),
     theme: &UiTheme,
 ) {
@@ -281,14 +303,14 @@ fn format_scroll_indicator(
 fn put_line(
     grid: &mut CellGrid,
     (area, inner, row): (Rect, Rect, u16),
-    (ink, line): &(FloatInk, String),
+    line: &Line<'_>,
     selected: bool,
     theme: &UiTheme,
 ) {
     let (mut fg, mut bg) = (theme.float_fg, theme.block_bg());
     let mut modifiers = CellModifiers::NONE;
     let mut bar = Some(theme.float_border_fg);
-    match *ink {
+    match line.ink {
         FloatInk::Plain => {}
         FloatInk::Gap => bar = None,
         FloatInk::Diagnostic { severity, head } => {
@@ -313,9 +335,63 @@ fn put_line(
             grid.set_cell(row, col, " ", fg, bg, None, CellModifiers::NONE);
         }
     }
-    let span = [(line.clone(), fg, modifiers)];
+    let spans = pieces(line, (fg, modifiers), theme);
     let room = usize::from(inner.width);
-    put_spans(grid, row, inner.col, &span, room, bg);
+    put_spans(grid, row, inner.col, &spans, room, bg);
+}
+
+/// The row cut where its marks start and end, each piece in its look.
+fn pieces(
+    line: &Line<'_>,
+    base: (Color, CellModifiers),
+    theme: &UiTheme,
+) -> Vec<(String, Color, CellModifiers)> {
+    // Marks count bytes of the whole line; move them into this row.
+    let marks: Vec<(usize, usize, FloatStyle)> = line
+        .spans
+        .iter()
+        .filter(|span| span.line == line.of)
+        .filter_map(|span| {
+            let at = |byte: usize| {
+                byte.checked_sub(line.from)
+                    .map_or(0, |b| (b + line.indent).min(line.text.len()))
+            };
+            let (start, end) = (at(span.bytes.start), at(span.bytes.end));
+            (start < end).then_some((start, end, span.style))
+        })
+        .collect();
+    let mut cuts: Vec<usize> = marks.iter().flat_map(|m| [m.0, m.1]).collect();
+    cuts.extend([0, line.text.len()]);
+    cuts.retain(|&cut| line.text.is_char_boundary(cut));
+    cuts.sort_unstable();
+    cuts.dedup();
+    cuts.windows(2)
+        .map(|pair| {
+            let (mut fg, mut modifiers) = base;
+            for &(start, end, style) in &marks {
+                if start > pair[0] || end < pair[1] {
+                    continue;
+                }
+                match style {
+                    FloatStyle::Syntax(group) => {
+                        if let Some(look) = theme.syntax.get(group) {
+                            fg = look.fg.unwrap_or(fg);
+                            modifiers |= look.modifiers;
+                        }
+                    }
+                    FloatStyle::Current => {
+                        modifiers |= CellModifiers::UNDERLINE | CellModifiers::BOLD;
+                    }
+                    FloatStyle::Match => {
+                        fg = theme.statusline_mode_bg;
+                        modifiers |= CellModifiers::BOLD;
+                    }
+                    FloatStyle::Muted => fg = theme.plugin_fg(PluginRole::Muted),
+                }
+            }
+            (line.text[pair[0]..pair[1]].to_owned(), fg, modifiers)
+        })
+        .collect()
 }
 
 fn put_bar(grid: &mut CellGrid, (row, col): (u16, u16), fg: Color, theme: &UiTheme) {

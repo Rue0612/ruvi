@@ -2,87 +2,10 @@
 
 use super::*;
 use crate::ex::last_text_row;
+use crate::fed_keys::key_for;
 
 /// Deepest `:norm` inside `:norm`, as a macro that runs itself makes.
 const MAX_NORMAL_DEPTH: usize = 16;
-
-/// The key that types `ch`: control characters are keys such as `<Esc>`.
-fn key_for(ch: char) -> KeyPress {
-    /// From a control character to the letter typed with `<C-…>`.
-    const CONTROL_TO_LETTER: u8 = 0x60;
-    let key = match ch {
-        '\u{1b}' => KeyPress::new(KeyCode::Esc, KeyModifiers::NONE),
-        '\r' | '\n' => KeyPress::new(KeyCode::Enter, KeyModifiers::NONE),
-        '\t' => KeyPress::new(KeyCode::Tab, KeyModifiers::NONE),
-        '\u{8}' | '\u{7f}' => KeyPress::new(KeyCode::Backspace, KeyModifiers::NONE),
-        '\u{1}'..='\u{1a}' => {
-            let letter = u8::try_from(ch).map_or('@', |c| char::from(c + CONTROL_TO_LETTER));
-            KeyPress::new(KeyCode::Char(letter), KeyModifiers::CTRL)
-        }
-        _ => KeyPress::char(ch),
-    };
-    key.normalized()
-}
-
-/// Where the cursor and the text are, to tell a key that did nothing.
-#[derive(Clone, Copy, PartialEq, Eq)]
-struct Place {
-    cursor: CharIdx,
-    version: ruvi_core::tx::BufferVersion,
-    mode: Mode,
-}
-
-impl Place {
-    fn of(mode: Mode, editor: &EditorState) -> Self {
-        Self {
-            cursor: editor.cursor(),
-            version: editor.active_buffer().version(),
-            mode,
-        }
-    }
-}
-
-/// Whether `action` fails in Vim when it goes nowhere, which drops the keys
-/// after it: `:%norm f=D` leaves the lines without a `=` alone.
-fn fails_in_place(action: &Action) -> bool {
-    let must_move = |kind: &MotionKind| {
-        matches!(
-            kind,
-            MotionKind::Left
-                | MotionKind::Right
-                | MotionKind::Up
-                | MotionKind::Down
-                | MotionKind::WordForward
-                | MotionKind::BigWordForward
-                | MotionKind::WordBack
-                | MotionKind::BigWordBack
-                | MotionKind::WordEnd
-                | MotionKind::BigWordEnd
-                | MotionKind::FindChar { .. }
-                | MotionKind::RepeatFindChar { .. }
-        )
-    };
-    match action {
-        Action::MoveLeft(_)
-        | Action::MoveRight(_)
-        | Action::MoveUp(_)
-        | Action::MoveDown(_)
-        | Action::WordForward(_)
-        | Action::WordBack(_)
-        | Action::WordEnd(_) => true,
-        Action::Motion { kind, .. } => must_move(kind),
-        Action::ApplyOperator {
-            op: OperatorKind::Delete | OperatorKind::Change,
-            target,
-            ..
-        } => match target {
-            OperatorTarget::Motion { motion, .. } => must_move(motion),
-            OperatorTarget::TextObject { .. } => true,
-            _ => false,
-        },
-        _ => false,
-    }
-}
 
 impl ModalEngine {
     /// Types `keys` at the cursor, or at the start of each line of `rows`.
@@ -170,13 +93,9 @@ impl ModalEngine {
         for &key in keys {
             let ctx = build_scope_ctx(editor);
             for action in self.handle_key(key, &ctx) {
-                let before = Place::of(self.mode, editor);
-                let may_fail = fails_in_place(&action);
-                outcome = self.dispatch_action(action, editor)?;
-                let failed = may_fail
-                    && before.mode != Mode::Insert
-                    && before == Place::of(self.mode, editor);
-                if leaves(&outcome) || failed {
+                let fed = self.feed_action(action, editor, Self::dispatch_action)?;
+                outcome = fed.outcome;
+                if leaves(&outcome) || fed.failed {
                     return Ok(outcome);
                 }
             }

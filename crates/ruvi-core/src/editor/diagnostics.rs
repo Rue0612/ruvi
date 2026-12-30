@@ -219,6 +219,7 @@ impl EditorState {
                 lines,
                 selected,
                 scroll_offset: 0,
+                spans: Vec::new(),
             },
         });
     }
@@ -401,6 +402,7 @@ mod tests {
             lines: vec![(FloatInk::Plain, "item".into())],
             selected: Some(0),
             scroll_offset: 0,
+            spans: Vec::new(),
         }));
         assert!(editor.cursor_float_for(FloatMode::Normal).is_none());
         assert!(!editor.scroll_cursor_float(1, 5));
