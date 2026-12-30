@@ -137,9 +137,12 @@ info_fg = "#1E66F5"
 `comment`, `keyword`, `operator`, `punctuation`,
 `punctuation_special`, `string`, `escape`, `string_special`, `number`,
 `constant`, `constant_builtin`, `function`, `function_builtin`, `macro`,
-`type`, `type_builtin`, `constructor`, `variable`, `variable_builtin`,
-`parameter`, `property`, `attribute`, `label`, `module`, `tag`, `tag_error`,
-`heading`, `strong`, `emphasis`, `link`, `raw`, `diff_plus`, `diff_minus`.
+`type`, `type_builtin`, `constructor`, `enum_variant`, `variable`,
+`variable_builtin`, `parameter`, `property`, `attribute`, `attribute_derive`,
+`label`, `module`, `tag`, `tag_error`, `heading`, `strong`, `emphasis`,
+`link`, `raw`, `diff_plus`, `diff_minus`.
+
+Two groups follow another one when a theme leaves them out, and only Rust uses them for now: `enum_variant` (`None`, `Kind::Small`) follows `constructor`, and `attribute_derive` (the word `derive`) follows `attribute`.
 
 A group keeps its style, such as italic comments. `"none"` uses the normal text color.
 
