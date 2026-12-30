@@ -135,6 +135,17 @@ impl DiffTheme {
     }
 }
 
+impl ChatColors {
+    /// The chat's colors in the high contrast theme.
+    #[must_use]
+    pub const fn high_contrast() -> Self {
+        Self {
+            panel_bg: Some(Color::Rgb(36, 40, 54)),     // #242836
+            selected_bg: Some(Color::Rgb(82, 90, 124)), // #525A7C (2.2:1 vs panel_bg)
+        }
+    }
+}
+
 impl UiTheme {
     /// Returns the built-in dark `high-contrast` theme with transparent (`Color::Reset`) background.
     #[must_use]
@@ -201,10 +212,7 @@ impl UiTheme {
                 ..PluginColors::UNSET
             },
             plugin_themes: BTreeMap::new(),
-            transcript: ChatColors {
-                panel_bg: Some(Color::Rgb(36, 40, 54)),     // #242836
-                selected_bg: Some(Color::Rgb(82, 90, 124)), // #525A7C (2.2:1 vs panel_bg)
-            },
+            transcript: ChatColors::high_contrast(),
             map: MapTheme::high_contrast(),
             indent_guide_fg: Color::Rgb(176, 184, 204), // #B0B8CC (10.3:1)
             indent_scope_fg: Color::Rgb(255, 255, 255), // #FFFFFF (21:1)
@@ -228,6 +236,7 @@ impl UiTheme {
             progress_done_fg: Color::Rgb(166, 255, 178),
             dialog_key_fg: Color::Rgb(255, 240, 128),
             dialog_selected_bg: Color::Rgb(82, 90, 124), // #525A7C (3.10:1 vs black)
+            dialog_selected_fg: None,
             more_msg_fg: Color::Rgb(166, 255, 178),
             statusline_insert_bg: Color::Rgb(166, 255, 178),
             statusline_visual_bg: Color::Rgb(245, 212, 255),

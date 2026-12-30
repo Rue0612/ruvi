@@ -69,7 +69,7 @@ A click opens an entry, a right click opens its menu, and a click beside the box
 | What | Theme key |
 | --- | --- |
 | Box and its bar | the shared box (decision 0099) |
-| Selected row | `dialog_selected_bg` |
+| Selected row | `dialog_selected_bg`, `dialog_selected_fg` if the theme sets it ([decision 0128](../decisions/0128-the-selected-row-can-be-a-full-block.md)) |
 | Filter field and the text beside the list | `float_bg` |
 | Folder names and icons | `float_title_fg`, `statusline_mode_bg` |
 | File icons | the `[file_icons]` table |
