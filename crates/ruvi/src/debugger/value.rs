@@ -234,8 +234,9 @@ impl ValueWindow {
         if self.keys {
             let selected = self.selected.and_then(|at| at.checked_sub(self.top));
             let row = selected.and_then(|at| u16::try_from(at).ok());
-            let cursor = row.map(|row| (values.row + row, start));
-            grid.set_cursor(cursor, CursorShape::Block);
+            // On the name of the variable itself while no part is selected.
+            let row = row.map_or(area.row, |row| values.row + row);
+            grid.set_cursor(Some((row, start)), CursorShape::Block);
         }
     }
 }

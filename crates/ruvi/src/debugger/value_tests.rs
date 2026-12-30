@@ -49,7 +49,7 @@ fn shows_the_parts_of_the_variable_at_the_cursor() {
     assert!(update(&mut rig, Instant::now()));
     parts(&mut rig);
     let text = drawn(&mut rig);
-    assert!(text.contains(" sum "), "{text}");
+    assert!(text.contains("\u{258e} sum"), "{text}");
     assert!(text.contains("x = 6"), "{text}");
     assert!(!update(&mut rig, Instant::now()), "nothing new");
     // The variable itself, then the selected part.
