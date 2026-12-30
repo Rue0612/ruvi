@@ -20,7 +20,7 @@ It also completes arguments, such as files, help topics and options.
 
 ### Searching
 
-Every match is highlighted, and the statusline says which one the cursor is on and how many there are.
+Every match is highlighted, and the statusline says which one the cursor is on and how many there are. The match under the cursor is the current one, and has its own colors. Between matches there is none.
 
 ![Searching](https://raw.githubusercontent.com/Rue0612/ruvi-media/a7da5d9a97d50e91b8167a2806aee2a9177d4b56/ruvi/screens-main-command-messages-2/c-search.png)
 
