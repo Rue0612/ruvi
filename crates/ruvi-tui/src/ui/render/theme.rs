@@ -21,6 +21,9 @@ pub use self::file_icons::{FileIconKind, FileIconPalette};
 #[path = "tabline_theme.rs"]
 mod tabline_theme;
 pub use self::tabline_theme::TablineTheme;
+#[path = "map_theme.rs"]
+mod map_theme;
+pub use self::map_theme::MapTheme;
 #[path = "plugin_colors.rs"]
 mod plugin_colors;
 pub use self::plugin_colors::{PluginColors, PluginRole};
@@ -160,36 +163,6 @@ impl SyntaxPalette {
         p.set(HighlightGroup::DiffPlus, Some(SyntaxStyle::fg(GREEN)));
         p.set(HighlightGroup::DiffMinus, Some(SyntaxStyle::fg(RED)));
         p
-    }
-}
-
-/// The colors of the map tab (decision 0031), `map_*` in theme files.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct MapTheme {
-    /// The background of a box (`map_node_bg`).
-    pub node_bg: Color,
-    /// The background of the selected box (`map_selected_bg`).
-    pub selected_bg: Color,
-    /// The selected box's line and title, and the tab's title
-    /// (`map_selected_fg`).
-    pub selected_fg: Color,
-    /// The line of a group box and its node count (`map_group_fg`).
-    pub group_fg: Color,
-    /// The links between boxes (`map_link_fg`).
-    pub link_fg: Color,
-}
-
-impl MapTheme {
-    /// The map colors of the built-in Catppuccin Mocha theme.
-    #[must_use]
-    pub const fn catppuccin_mocha() -> Self {
-        Self {
-            node_bg: Color::Rgb(49, 50, 68),        // Surface0 #313244
-            selected_bg: Color::Rgb(69, 71, 90),    // Surface1 #45475A
-            selected_fg: Color::Rgb(180, 190, 254), // Lavender #B4BEFE
-            group_fg: Color::Rgb(148, 226, 213),    // Teal #94E2D5
-            link_fg: Color::Rgb(108, 112, 134),     // Overlay0 #6C7086
-        }
     }
 }
 

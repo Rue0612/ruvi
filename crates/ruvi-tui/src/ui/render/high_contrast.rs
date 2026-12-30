@@ -96,6 +96,8 @@ impl MapTheme {
             selected_fg: Color::Rgb(255, 255, 255), // #FFFFFF
             group_fg: Color::Rgb(186, 255, 232), // #BAFFE8
             link_fg: Color::Rgb(176, 184, 204), // #B0B8CC (10.3:1 vs black)
+            blocks: false,
+            waiting_bg: None,
         }
     }
 }

@@ -244,6 +244,10 @@ pub struct ThemeFile {
     pub map_group_fg: Option<String>,
     /// Map tab: the links between boxes.
     pub map_link_fg: Option<String>,
+    /// Maps of cards: cards are flat blocks (decision 0129).
+    pub map_blocks: Option<bool>,
+    /// Maps of cards: the fill of one that waits for the user, in blocks.
+    pub map_waiting_bg: Option<String>,
     /// Indent guide color (`IblIndent`).
     pub indent_guide_fg: Option<String>,
     /// Scope guide and underline color (`IblScope`).
@@ -324,6 +328,18 @@ impl ThemeFile {
                 *target = color;
             }
             apply_color(target, raw.as_deref(), field)?;
+        }
+        if let Some(blocks) = self.map_blocks {
+            map.blocks = blocks;
+        }
+        // The parent's fill stood for the parent's own warnings.
+        if self.plugin_warn_fg.is_some() {
+            map.waiting_bg = None;
+        }
+        if let Some(raw) = self.map_waiting_bg.as_deref() {
+            let mut fill = map.node_bg;
+            apply_color(&mut fill, Some(raw), "map_waiting_bg")?;
+            map.waiting_bg = Some(fill);
         }
         Ok(())
     }

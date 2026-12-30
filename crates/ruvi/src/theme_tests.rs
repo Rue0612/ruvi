@@ -264,6 +264,28 @@ fn map_colors_follow_a_theme_that_does_not_name_them() {
 }
 
 #[test]
+fn a_theme_draws_cards_as_blocks_and_fills_the_one_that_waits() {
+    let dir = tempfile::tempdir().unwrap();
+    let write = |name: &str, text: &str| fs::write(dir.path().join(name), text).unwrap();
+    write(
+        "solid.toml",
+        "map_blocks = true\nmap_waiting_bg = \"#FEB100\"\n",
+    );
+    write(
+        "child.toml",
+        "inherits = \"solid\"\nplugin_warn_fg = \"#00D878\"\n",
+    );
+    write("plain.toml", "inherits = \"solid\"\nmap_blocks = false\n");
+    let map = |name: &str| load_theme(name, dir.path(), true).unwrap().map;
+    assert!(!builtin_catppuccin_mocha(true).map.blocks);
+    assert!(map("solid").blocks);
+    assert_eq!(map("solid").waiting_bg, Some(Color::Rgb(0xFE, 0xB1, 0x00)));
+    assert!(map("child").blocks, "inherited");
+    assert_eq!(map("child").waiting_bg, None, "follows its own warnings");
+    assert!(!map("plain").blocks);
+}
+
+#[test]
 fn builtin_high_contrast_loads_without_theme_file_and_supports_inherits() {
     let dir = tempdir().unwrap();
     let transparent = load_theme("high-contrast", dir.path(), true).unwrap();
