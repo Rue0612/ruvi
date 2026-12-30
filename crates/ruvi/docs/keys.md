@@ -67,7 +67,7 @@ More: `:help motions`, `:help editing`.
 - `<C-n>` / `<C-p>` / `<Down>` / `<Up>` — Next / previous completion (menu open)
 - `<C-e>` — Hide the menu until you type
 - `<C-space>` — Open the menu
-- `<C-k>` — Signature of the call you are typing; again closes it (`:help lsp`)
+- `<C-k>` — Show or hide the signature of the call you are typing (`:help lsp`)
 - `<C-w>` / `<C-u>` / `<C-h>` / `<Del>` — Delete the word before / the text before / the character before / the character under the cursor. The first two stop once where you began to type
 - `<C-r>{reg}` — Insert a register, as it is (`:help registers`)
 - `<C-o>` — Run one Normal command, then go on typing

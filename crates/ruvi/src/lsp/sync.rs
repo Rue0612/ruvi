@@ -32,6 +32,7 @@ use ruvi_protocols::lsp::{ServerCommand, lsp_types};
 use super::diagnostics;
 pub use super::doc_tracker::DocTracker;
 use super::hints::HintRequests;
+use super::signature::SignatureState;
 use super::snippet_fields::SnippetFields;
 use super::sync_actions::{OpenMenu, PendingNav, PendingRefactor};
 use super::sync_completion::CompletionState;
@@ -71,6 +72,8 @@ pub struct LspSync {
     pub(super) menu: Option<OpenMenu>,
     /// The completion menu and its question in flight.
     pub(super) completion: CompletionState,
+    /// The signature of the call being typed.
+    pub(super) signature: SignatureState,
     /// Folders of the paths being typed.
     pub(super) folders: PathLister,
     /// The snippets being filled in.
@@ -117,6 +120,7 @@ impl LspSync {
             next_refactor_id: 0,
             menu: None,
             completion: CompletionState::default(),
+            signature: SignatureState::default(),
             folders: lister,
             snippets: SnippetFields::default(),
             hints: HintRequests::default(),
@@ -151,6 +155,7 @@ impl LspSync {
             next_refactor_id: 0,
             menu: None,
             completion: CompletionState::default(),
+            signature: SignatureState::default(),
             folders: PathLister::new(false, Arc::new(|| {})),
             snippets: SnippetFields::default(),
             hints: HintRequests::default(),

@@ -1,7 +1,6 @@
 //! What the Git commands put on screen: who wrote a line, and an earlier text
 //! of a file beside it.
 
-use super::diagnostics::FloatMode;
 use super::{BufferId, EditorState, FloatInk, SplitAxis, WindowId};
 use crate::git_signs::blame::{NOT_COMMITTED, ago};
 use crate::git_signs::{BlameCommit, DiffBase};
@@ -30,7 +29,7 @@ impl EditorState {
             None => vec![NOT_COMMITTED.to_owned()],
         };
         let lines = lines.into_iter().map(|line| (FloatInk::Plain, line));
-        self.open_float("Blame".to_owned(), lines.collect(), None, FloatMode::Normal);
+        self.open_float("Blame".to_owned(), lines.collect(), None);
     }
 
     /// Shows `text`, the file of the active window as `base` has it, at its

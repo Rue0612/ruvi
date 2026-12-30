@@ -22,7 +22,7 @@ mod virtual_rows;
 
 use self::bars::{render_dividers, render_statusline, render_tabline};
 use self::cmdline::{cmdline_top_row, render_cmdline};
-use self::cursor_float::render_cursor_float;
+use self::cursor_float::{render_cursor_float, render_signature};
 use self::debug_draw::render_debug;
 pub use self::debug_draw::{debug_line_width, draw_debug_line};
 use self::message::render_messages;
@@ -436,8 +436,12 @@ pub fn render_snapshot_with_panel(
         crate::ui::overlays::render_progress(progress, grid, theme);
     }
 
-    if let (Some(float), Some(anchor)) = (&snapshot.cursor_float, active_cursor_pos) {
-        render_cursor_float(float, anchor, grid, theme);
+    if let Some(anchor) = active_cursor_pos {
+        let float = snapshot.cursor_float.as_ref();
+        let side = float.and_then(|float| render_cursor_float(float, anchor, grid, theme));
+        if let Some(signature) = &snapshot.signature {
+            render_signature(signature, anchor, side, grid, theme);
+        }
     }
 
     // The dialog asks a question that blocks other keys, so it stays on top

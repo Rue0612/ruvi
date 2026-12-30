@@ -2,7 +2,6 @@
 //! on the text of the index the signs were drawn from; neither runs `git`
 //! nor writes a file.
 
-use super::diagnostics::FloatMode;
 use super::git_signs::draws_own_changes;
 use super::{EditorState, FloatInk};
 use crate::buffer::LineEnding;
@@ -88,7 +87,7 @@ impl EditorState {
             .contents(change.buffer)
             .map(|line| (FloatInk::Added, format!("+{line}")))
             .collect::<Vec<_>>();
-        self.open_float(title, [removed, added].concat(), None, FloatMode::Normal);
+        self.open_float(title, [removed, added].concat(), None);
         None
     }
 }
