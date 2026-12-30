@@ -588,6 +588,8 @@ pub struct RuviConfig {
     pub lsp: bool,
     /// Show types and parameter names inside lines; `<leader>uh` flips one buffer (`false`).
     pub inlay_hints: bool,
+    /// Light the uses of what the cursor rests on (`true`).
+    pub highlight_word: bool,
     /// Command for `<leader>tt`; `{dir}` is the current file's directory (empty turns the key off).
     pub external_terminal: Vec<String>,
     /// Command that opens a web page; `{url}` is its address (`xdg-open`, or `open` on macOS).
@@ -732,6 +734,7 @@ impl Default for RuviConfig {
             picker_layout: PickerLayout::default(),
             lsp: true,
             inlay_hints: false,
+            highlight_word: true,
             external_terminal: vec![
                 "alacritty".to_owned(),
                 "--working-directory={dir}".to_owned(),

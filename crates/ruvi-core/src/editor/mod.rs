@@ -41,6 +41,7 @@ pub use tab_label::OpenTab;
 mod viewport;
 mod virtual_lines;
 mod windows;
+mod word_uses;
 
 pub use self::breakpoints::PlacedBreakpoint;
 pub use self::debug_view::WindowStop;
@@ -684,6 +685,7 @@ pub struct EditorState {
     inlay_hints_default: bool,
     /// Buffers toggled with `<leader>uh`.
     inlay_hint_toggles: BTreeMap<BufferId, bool>,
+    word_uses: Option<word_uses::WordUses>,
 }
 
 impl Default for EditorState {
@@ -728,6 +730,7 @@ impl EditorState {
             tabs,
             inlay_hints_default: false,
             inlay_hint_toggles: BTreeMap::new(),
+            word_uses: None,
             tab_pages,
             tab_order: vec![tab_id],
             active_window: win_id,

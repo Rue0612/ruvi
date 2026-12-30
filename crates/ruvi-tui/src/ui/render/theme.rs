@@ -260,6 +260,8 @@ pub struct UiTheme {
     pub undercurl_hint: Color,
     /// Active Visual selection highlight background color.
     pub visual_bg: Color,
+    /// Background of the other uses of what is under the cursor.
+    pub word_bg: Color,
     /// Split pane divider (`│` / `─`) foreground color.
     pub divider_fg: Color,
     /// Tabline colors.
@@ -409,6 +411,7 @@ impl UiTheme {
             undercurl_info: Color::Rgb(137, 220, 235),  // Sky #89DCEB
             undercurl_hint: Color::Rgb(148, 226, 213),  // Teal #94E2D5
             visual_bg: Color::Rgb(69, 71, 90),          // Surface1 #45475A
+            word_bg: Color::Rgb(69, 71, 90),            // Surface1 #45475A
             divider_fg: Color::Rgb(69, 71, 90),         // Surface1 #45475A
             tabline: TablineTheme::catppuccin_mocha(),
             statusline_inactive_fg: Color::Rgb(137, 180, 250), // Blue #89B4FA

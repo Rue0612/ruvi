@@ -175,6 +175,7 @@ impl UiTheme {
             undercurl_info: Color::Rgb(166, 248, 255),
             undercurl_hint: Color::Rgb(186, 255, 232),
             visual_bg: Color::Rgb(82, 90, 124), // #525A7C (3.10:1 vs black)
+            word_bg: Color::Rgb(82, 90, 124),   // #525A7C (3.10:1 vs black)
             divider_fg: Color::Rgb(255, 255, 255), // #FFFFFF (21:1)
             tabline: TablineTheme::high_contrast(),
             statusline_inactive_fg: Color::Rgb(224, 230, 240), // #E0E6F0

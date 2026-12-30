@@ -316,6 +316,10 @@ As you type the arguments of a call, its signature shows above the line, with th
 
 A change applies to all files or to none, as one undo step per file. Files that weren't open get a tab at the end of the bar, unsaved: `:wa` writes them. Ruvi refuses changes that create, rename or delete files, and edits a server sends later with `workspace/applyEdit`.
 
+### Uses of a word
+
+When the cursor rests on a name for `updatetime`, every place where this file uses the same thing lights up, in Normal and Insert mode. It is the thing that counts, not its letters: another variable of the same name stays dark. Moving the cursor or changing the text puts the light out. With some servers other words light their partners too, such as `return` and the places where its function ends. To turn it off, set `highlight_word = false`.
+
 ### Inlay hints
 
 `<leader>uh` shows or hides, in this buffer, the types and parameter names the server infers, such as `let total`**`: u32`** `= add(`**`a:`** `1, 2)`. They aren't part of the file: the cursor skips them, and they are never saved or copied. To have them on from the start, set `inlay_hints = true`. They update when you leave Insert mode.

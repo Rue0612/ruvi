@@ -83,6 +83,7 @@ rust = "#fab387"
 - `statusline_devinfo_bg` — Git, diagnostics and file info background
 - `undercurl_warn`, `undercurl_error`, `undercurl_info`, `undercurl_hint` — File tree badges, which nothing shows yet. Underlines in the text use `diagnostic_error_fg` and `diagnostic_warn_fg`
 - `visual_bg` — Selection background
+- `word_bg` — Uses of what the cursor rests on (`:help lsp`). Left out of a theme that sets `visual_bg`, it takes that color
 - `divider_fg` — Line between windows
 - `tabline_fg` — Other tabs, text
 - `tabline_bg` — Other tabs, background
