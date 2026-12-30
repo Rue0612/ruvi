@@ -165,7 +165,7 @@ fn a_shape_of_the_map_behind_never_sticks_out_from_under_a_card() {
         ..MapView::default()
     };
     let drawn = draw(&store(nodes, "team"), &inside, AREA, &[]);
-    assert!(!drawn.map.behind.is_empty());
+    assert_ne!(drawn.map.behind, []);
     let shade = faint(
         &UiTheme::default(),
         crate::ui::flow::card_links::SHADOW_STRENGTH,

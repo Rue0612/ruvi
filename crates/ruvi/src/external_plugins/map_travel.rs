@@ -156,7 +156,7 @@ fn top(before: &Scene, after: &Scene, session: &FlowSession) -> Option<String> {
 /// How much of the way is done after `passed` of `total`, in thousandths:
 /// slow at both ends.
 fn eased(passed: Duration, total: Duration) -> i64 {
-    let share = passed.as_micros() * WHOLE.unsigned_abs() as u128 / total.as_micros().max(1);
+    let share = passed.as_micros() * u128::from(WHOLE.unsigned_abs()) / total.as_micros().max(1);
     let time = i64::try_from(share).unwrap_or(WHOLE).min(WHOLE);
     let square = WHOLE * WHOLE;
     if time * 2 < WHOLE {

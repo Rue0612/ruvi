@@ -259,11 +259,11 @@ impl Motion {
     /// Moves the glide on, starting one when `shot` is somewhere else on the
     /// same view.
     fn glide_to(&mut self, shot: Option<Shot>, turned: bool, now: Instant) -> bool {
-        let dragging = self.grab.is_some();
+        let cards = shot.as_ref().is_some_and(|shot| shot.cards);
+        let jumps = self.grab.is_some() || (turned && cards);
         match (&self.last, &shot) {
             (Some(before), Some(shot))
-                if !dragging
-                    && !(turned && shot.cards)
+                if !jumps
                     && !self.duration.is_zero()
                     && before.tab == shot.tab
                     && before.size == shot.size =>
