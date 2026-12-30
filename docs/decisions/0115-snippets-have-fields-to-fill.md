@@ -1,6 +1,6 @@
 # 0115. Snippets have fields to fill
 
-Proposed, 2026-12-30
+Accepted, 2026-12-30
 
 **Decision:** Ruvi tells language servers that it takes snippets, and `<Tab>` / `<S-Tab>` go through the fields of an accepted one.
 - `ruvi-protocols` reads the snippet and returns plain text and the places of its fields. The snippet comes from a program Ruvi doesn't control, so its nesting, its fields and the text they repeat have limits.
@@ -12,7 +12,11 @@ Proposed, 2026-12-30
 
 **Why:** servers send a function's arguments and whole blocks only to editors that take snippets. Rue's Neovim (blink.cmp `super-tab` with LuaSnip) works like this.
 
-**Waits for Rue:** where the field's old text goes, `<BS>` on a selected field, when a snippet ends, and when a repeated field is updated.
+**Differences from Neovim:** cheap to change, and not confirmed by Rue yet. The first was checked in Vim's manual; the other three were not compared with LuaSnip.
+- Text typed over a field goes to no register, so it never reaches the clipboard. Vim puts it in the unnamed one.
+- `<BS>` on a selected field empties it and stays in Insert mode. In Neovim it ends in Normal mode without a mapping.
+- A snippet ends when the cursor leaves it. LuaSnip can still jump back into it.
+- A repeated field changes everywhere while it is typed. LuaSnip does it when the field is left.
 
 **Limits:**
 - A choice (`${1|a,b|}`) starts with its first option and shows no list. Changes to repeated text (`${1/a/b/}`) and variables without a default give nothing.
