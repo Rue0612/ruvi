@@ -83,6 +83,8 @@ pub struct DebugStop {
     pub row: usize,
     /// Pieces of text to show after the end of a row.
     pub values: BTreeMap<usize, Vec<(DebugInk, String)>>,
+    /// Why the program can't go on from there, shown under the row.
+    pub problem: Option<String>,
 }
 
 /// Everything the debugger shows.

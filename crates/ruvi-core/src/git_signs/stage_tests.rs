@@ -49,7 +49,7 @@ impl Rig {
     fn message(&mut self) -> String {
         let end = Instant::now() + WAIT;
         while Instant::now() < end {
-            self.worker.sync(&mut self.editor, true);
+            self.worker.sync(&mut self.editor, true, false);
             if let Some(message) = self.worker.take_message() {
                 return message;
             }
@@ -72,7 +72,7 @@ impl Rig {
     fn shows(&mut self, rows: &[(usize, GitSign)]) {
         let end = Instant::now() + WAIT;
         loop {
-            self.worker.sync(&mut self.editor, true);
+            self.worker.sync(&mut self.editor, true, false);
             let now: Vec<_> = self.marks().signs.into_iter().collect();
             if now == rows {
                 return;
@@ -188,7 +188,7 @@ fn a_new_file_is_added_and_undo_removes_it_from_the_index_only() {
         let text = if name == "empty" { "" } else { "x\r\ny\r\n" };
         fs::write(&path, text).unwrap();
         let mut rig = Rig::open(&path);
-        rig.worker.sync(&mut rig.editor, true);
+        rig.worker.sync(&mut rig.editor, true, false);
         assert_eq!(rig.stage(GitPick::All), "1 change staged", "{name}");
         let listed = told(dir.path(), &["ls-files", "-z", "sub"]);
         assert_eq!(listed, format!("sub/{name}\0"));
@@ -297,7 +297,7 @@ fn files_git_rewrites_and_other_encodings_are_refused() {
     git(dir.path(), &["add", FILE]);
     let mut lossy = rig;
     lossy.worker.refresh_all();
-    lossy.worker.sync(&mut lossy.editor, true);
+    lossy.worker.sync(&mut lossy.editor, true, false);
     assert!(lossy.stage(GitPick::All).contains("not UTF-8"));
 }
 
