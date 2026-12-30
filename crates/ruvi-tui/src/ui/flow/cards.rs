@@ -2,7 +2,7 @@
 //! text on top, the cards and their links, and the keys at the bottom. Every
 //! color comes from the theme (AGENTS.md rule 4).
 
-use ruvi_core::flow::map::{BOARD_HEAD_ROWS, MapBox, MapLayout, MapPlacement, has_top_row};
+use ruvi_core::flow::map::{MapBox, MapLayout, MapPlacement, has_top_row};
 use ruvi_core::flow::{FlowBorder, FlowCardState, FlowSpan, FlowStyle};
 use ruvi_core::layout::Rect;
 use unicode_width::UnicodeWidthStr;
@@ -114,7 +114,7 @@ pub fn render_cards(
         if is_board {
             draw_headings(map, canvas, grid, theme);
         }
-        draw_moving(moving, is_board, canvas, grid, theme);
+        draw_moving(moving, map.has_top_rows(), canvas, grid, theme);
     } else {
         draw_at_rest(map, frame, (canvas, area), grid, theme);
     }
@@ -138,7 +138,7 @@ fn draw_at_rest(
     let is_board = map.shape.is_board();
     for b in &map.boxes {
         let canvas = on_the_way(&b.id, frame.gliding, canvas);
-        draw_card((b, is_board), canvas, grid, theme);
+        draw_card((b, map.has_top_rows()), canvas, grid, theme);
     }
     if let Some(joints) = joints {
         joints.draw(canvas, grid);
@@ -179,11 +179,11 @@ pub fn hit_test_cards(
     if at.0 >= canvas.width || at.1 >= canvas.height {
         return None;
     }
-    let under_headings = usize::from(at.1) < BOARD_HEAD_ROWS;
-    if map.shape.is_board() && under_headings {
-        return None;
+    let at = (usize::from(at.0), usize::from(at.1));
+    if map.shape.is_board() && at.1 < map.head_rows() {
+        return map.folders.hit_test(at.0, at.1);
     }
-    let (x, y) = placement.to_map((usize::from(at.0), usize::from(at.1)))?;
+    let (x, y) = placement.to_map(at)?;
     map.hit_test(x, y)
 }
 

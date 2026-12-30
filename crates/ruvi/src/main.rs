@@ -21,9 +21,11 @@ pub mod help;
 mod ignore_rules;
 pub mod images;
 pub mod keymaps;
+mod latest_job;
 pub mod lsp;
 mod package_commands;
 pub mod packages;
+mod path_completion;
 pub mod plugin;
 pub mod sandbox_exec;
 pub mod servers;
@@ -318,7 +320,7 @@ fn run(parsed_cli: &ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiEr
             // A full queue already holds a wakeup.
             let _ = wake_tx.try_send(AppEvent::Tick);
         });
-        services.lsp = lsp::sync::LspSync::start(paths, trusted_roots, wake);
+        services.lsp = lsp::sync::LspSync::start(paths, trusted_roots, config.have_nerd_font, wake);
         if let Some(lsp) = services.lsp.as_mut() {
             lsp.sync(&mut editor, false);
         }

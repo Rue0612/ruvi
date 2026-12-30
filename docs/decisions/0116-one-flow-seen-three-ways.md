@@ -9,7 +9,7 @@ Accepted, 2026-12-30 (Rue). Changes [0107](./0107-a-map-can-be-a-board.md) and a
 - **A board or timeline keeps the map the user is in:** inside a team it shows only that team's cards, and `-` goes out as on the map. 0107 had no levels on a board.
 - **The first line** is the way to this map, what waits for the user, and the names of the views. `mapName` lets a plugin call the map what it shows, such as `Teams`.
 - **`▲ 2 needs you`** counts every card with `waits`, also on other maps, and is hidden at zero. `<C-n>` goes to the next one, into another map if it is there.
-- **The cards move to their new places** when the view or the map changes, to guide the eye. A card that shows nowhere on the other side goes into the card that holds it, or comes out of it. On the way a card is only its box and its title, since its text can differ between views. It takes twice `map_smooth_scroll_duration`, and `map_smooth_scroll = false` turns it off.
+- **The cards move to their new places** when the view or the map changes, to guide the eye. A card that shows nowhere on the other side goes into the card that holds it, or comes out of it. On the way a card is only its box and its title, since its text can differ between views. It takes `map_transition_duration` (300 ms), apart from the glide of the view since each card goes its own way (Rue, 2026-12-30). `map_smooth_scroll = false` turns both off.
 
 **Why:** teams, states and order are three questions about the same work. With three screens, the user would have to find the same card again in each.
 

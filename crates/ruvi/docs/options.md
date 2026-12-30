@@ -43,7 +43,8 @@ Every key, with its type, default and use. Keys in a `[table]` are written `tabl
 - `map_line_detour` — Integer, `30`. On a map of cards, a line between two cards whose way round is longer than half as long again as the straight one, and this many columns more, shows only while the cursor is on one of them. A larger number shows more lines, with longer ways
 - `max_minimaps` — Integer, `1`. Minimaps shown at once: `0`, `1` or `2`
 - `map_smooth_scroll` — Boolean, `true`. The map tab glides when its view or one of its cards moves, instead of jumping (`:help map-tab`)
-- `map_smooth_scroll_duration` — Integer, `150`. How long that glide takes, in milliseconds. The cards of a map take twice as long to go to their places in another view (`:help map-board`)
+- `map_smooth_scroll_duration` — Integer, `150`. How long that glide takes, in milliseconds
+- `map_transition_duration` — Integer, `300`. How long the cards of a map take to go to their places in another view, map or folder, in milliseconds. `0` puts them there at once, and so does `map_smooth_scroll = false` (`:help map-board`)
 - `signcolumn` — String, `"yes"`. `"no"` hides the sign column
 - `foldcolumn` — Bool, `true`. Clickable fold markers (`▾` open, `▸` closed)
 - `foldlevel` — Integer, `99`. No effect; folds start open
@@ -104,6 +105,7 @@ Every key, with its type, default and use. Keys in a `[table]` are written `tabl
 - `completion.enabled` — Bool, `true`. Completion menu in Insert mode (`:help lsp`)
 - `completion.max_items` — Integer, `10`. Rows shown at once
 - `completion.min_chars` — Integer, `1`. Letters typed before it opens (`0` counts as `1`); `.`, `::`, `->` and `<C-space>` always open it
+- `completion.paths` — Bool, `true`. List the folder of a file path as you type it
 - `lsp` — Bool, `true`. Use language servers (`:help lsp`)
 - `inlay_hints` — Bool, `false`. Types and parameter names inside lines (`:help lsp`)
 - `lsp_progress.enabled` — Bool, `true`. Window with what a server or a package install is doing

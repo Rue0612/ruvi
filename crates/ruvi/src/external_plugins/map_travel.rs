@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ruvi_core::flow::map::{MapBox, MapLayout, MapPlacement};
-use ruvi_core::flow::{FlowLayout, FlowSession};
+use ruvi_core::flow::{FlowLayout, FlowNodeState, FlowSession};
 use ruvi_tui::ui::flow::MovingCard;
 
 /// The whole way, in thousandths.
@@ -44,7 +44,21 @@ impl Scene {
 
     /// Whether the cards are arranged in another way than in `other`.
     pub(super) fn is_another(&self, other: &Self) -> bool {
-        (self.layout, &self.level) != (other.layout, &other.level)
+        let seen = |scene: &Self| (scene.layout, scene.level.clone(), scene.open_folder());
+        seen(self) != seen(other)
+    }
+
+    /// The folder whose cards show, on a timeline that has folders.
+    fn open_folder(&self) -> Option<String> {
+        self.map.folders.open().map(|folder| folder.id.clone())
+    }
+
+    /// Where the folder of `node` is, when it is on screen. The folders don't
+    /// move with the view.
+    fn folder_of(&self, node: &FlowNodeState) -> Option<Place> {
+        let id = node.card.as_ref()?.folder.as_ref()?;
+        let b = self.map.folders.boxes.iter().find(|b| b.id == *id)?;
+        Some([b.x, b.y, b.width, b.height].map(usize::cast_signed))
     }
 
     fn place(&self, b: &MapBox) -> Place {
@@ -61,7 +75,9 @@ impl Scene {
         let node = session.nodes.iter().position(|n| n.id == id)?;
         let mut holders = session.holders(node).skip(1);
         let holder = holders.find_map(|at| self.map.find(&session.nodes[at].id));
-        holder.map(|b| self.place(b))
+        holder
+            .map(|b| self.place(b))
+            .or_else(|| self.folder_of(&session.nodes[node]))
     }
 }
 

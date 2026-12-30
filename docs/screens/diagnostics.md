@@ -40,6 +40,10 @@ The selected row has its own background. There is no mark before it. In completi
 
 ![Completion](https://raw.githubusercontent.com/Rue0612/ruvi-media/d9e5bf29703742b203ae19b51365a154147176b1/ruvi/float-details/3-completion-f.png)
 
+A file path lists its folder, folders first, each entry with its file icon. Without a Nerd Font, `dir` and `fil` take their place.
+
+![The folder of a path](https://raw.githubusercontent.com/Rue0612/ruvi-media/c834b1973c8d7d060ec87a3c7be785b75f1f7759/ruvi/path-completion/1-folder.png)
+
 ### All of a file's problems (`<leader>q`)
 
 A panel under the code, above the statusline. It says "Problems" and how many there are of each severity, then one row for each: the mark, the line and column, the message and its code. Below the rows are the keys. It is as tall as its entries need, up to 10, and never more than half the screen. A longer list scrolls.

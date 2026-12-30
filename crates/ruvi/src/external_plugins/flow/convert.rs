@@ -114,6 +114,7 @@ fn from_proto_card(card: ProtoFlowCard) -> FlowCardState {
         }),
         opens: card.opens,
         stage: card.stage,
+        folder: card.folder,
         after: card.after,
         waits: card.waits,
     }

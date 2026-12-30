@@ -3,7 +3,7 @@
 //!
 //! The owner calls [`FilePreview::show`] at every tick with what is selected
 //! and [`FilePreview::draw`] with the area it goes in. The reading is in
-//! [`reader`], on a thread of its own: neither call waits for a file.
+//! [`mod@reader`], on a thread of its own: neither call waits for a file.
 
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
@@ -19,7 +19,7 @@ use ruvi_tui::ui::{
     CellGrid, FileText, MouseEvent, UiTheme, draw_file_text, draw_no_file_text, fill_file_text,
 };
 
-use self::reader::{Answer, Job, OpenFile, Reader};
+use self::reader::{Answer, Job, OpenFile, Reader, reader};
 
 #[path = "file_preview_reader.rs"]
 mod reader;
@@ -101,7 +101,7 @@ impl FilePreview {
     /// An empty preview. `wake` asks the event loop for a tick.
     pub(crate) fn new(wake: Arc<dyn Fn() + Send + Sync>) -> Self {
         Self {
-            reader: Reader::new(wake),
+            reader: reader(wake),
             subject: None,
             shown: Shown::Nothing,
             asked: None,

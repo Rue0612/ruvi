@@ -2,7 +2,7 @@
 //! column, which stays on screen, and how many cards are off it.
 
 use ruvi_core::flow::FlowStyle;
-use ruvi_core::flow::map::{BOARD_HEAD_ROWS, MapBox, MapColumn, MapLayout, MapPlacement};
+use ruvi_core::flow::map::{MapBox, MapColumn, MapLayout, MapPlacement};
 use ruvi_core::layout::Rect;
 use unicode_width::UnicodeWidthStr;
 
@@ -12,6 +12,7 @@ use crate::ui::render::UiTheme;
 
 use super::card_pen::Pen;
 use super::cards::{EDGE, text_color};
+use super::folders::draw_folders;
 use super::map::{Canvas, clear, put_text};
 
 /// The row of the headings, from the top of the board. Their line is under it.
@@ -64,8 +65,9 @@ fn off_screen(map: &MapLayout, canvas: Canvas) -> String {
 fn hidden_in(column: &MapColumn, map: &MapLayout, canvas: Canvas) -> (usize, usize) {
     let (_, top) = canvas.origin();
     let row = |b: &MapBox| b.middle_row().cast_signed() + top;
-    let cards = || map.boxes.iter().filter(|b| b.x == column.x);
-    let above = cards().filter(|b| row(b) < BOARD_HEAD_ROWS.cast_signed());
+    let columns = column.x..column.x + column.width;
+    let cards = || map.boxes.iter().filter(|b| columns.contains(&b.x));
+    let above = cards().filter(|b| row(b) < map.head_rows().cast_signed());
     let rows = isize::from(canvas.rect.height.cast_signed());
     let below = cards().filter(|b| row(b) >= rows);
     (above.count(), below.count())
@@ -74,13 +76,32 @@ fn hidden_in(column: &MapColumn, map: &MapLayout, canvas: Canvas) -> (usize, usi
 /// Draws the heading of each column at the top of `canvas`, over the cards
 /// that scrolled under it.
 pub(super) fn draw_headings(map: &MapLayout, canvas: Canvas, grid: &mut CellGrid, theme: &UiTheme) {
-    let rows = u16::try_from(BOARD_HEAD_ROWS).unwrap_or(u16::MAX);
-    let head = Rect {
-        height: rows.min(canvas.rect.height),
+    let rows = |rows: usize| u16::try_from(rows).unwrap_or(u16::MAX);
+    let whole = Rect {
+        height: rows(map.head_rows()).min(canvas.rect.height),
         ..canvas.rect
     };
-    clear(grid, head, theme);
-    draw_off_screen(map, canvas, grid, theme);
+    clear(grid, whole, theme);
+    let folders = rows(map.folders.rows()).min(whole.height);
+    draw_folders(
+        &map.folders,
+        Canvas {
+            rect: whole,
+            ..canvas
+        },
+        grid,
+        theme,
+    );
+    let head = Rect {
+        row: whole.row + folders,
+        height: whole.height - folders,
+        ..whole
+    };
+    let over = Canvas {
+        rect: head,
+        ..canvas
+    };
+    draw_off_screen(map, over, grid, theme);
     let (x, _) = canvas.placement.origin();
     let canvas_of_head = Canvas {
         rect: head,
