@@ -5,7 +5,7 @@
 //! the servers answer into editor changes: [`diagnostics`] for published
 //! diagnostics, [`nav`] for hover and the "go to" keys, [`refactor`] and
 //! [`rename_box`] for rename and code actions, [`menu`] and [`sync_completion`] for the
-//! completion menu, [`snippet_fields`] for the fields of an accepted snippet,
+//! completion menu, [`sync_paths`] for file paths in it, [`snippet_fields`] for the fields of an accepted snippet,
 //! and [`progress`] for the work progress window.
 //! The protocol itself lives in [`ruvi_protocols::lsp`].
 
@@ -24,4 +24,5 @@ mod sync_actions;
 mod sync_completion;
 #[cfg(test)]
 mod sync_completion_tests;
+mod sync_paths;
 pub(crate) mod trust;

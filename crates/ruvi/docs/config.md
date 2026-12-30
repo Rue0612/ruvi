@@ -336,7 +336,9 @@ Some entries bring fields to fill in, such as a function's arguments. The first 
 
 A field that appears more than once changes everywhere as you type. The fields end at the last one, or when the cursor leaves that text; `<Tab>` then indents again.
 
-Only language servers give candidates for now: no buffer words or paths. Options: `[completion]`.
+A path with a `/` lists its folder instead, folders first, even in files with no language server: `./`, `../`, `~/`, `$NAME/`, `/`, and in quotes any relative path. Relative ones start at the folder of the file. Accepting a folder goes on with what is in it. Hidden files show after a `.`.
+
+Words of the file aren't candidates. Options: `[completion]`.
 
 ### Diagnostics
 

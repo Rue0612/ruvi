@@ -70,6 +70,10 @@ pub enum FloatStyle {
     Match,
     /// What matters less, such as a type beside a name.
     Muted,
+    /// The icon of a file, by its kind in a theme's `[file_icons]`.
+    FileIcon(&'static str),
+    /// The icon of a folder.
+    FolderIcon,
 }
 
 /// A line of documentation to show in a float.

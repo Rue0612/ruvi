@@ -37,6 +37,7 @@ use super::sync_actions::{OpenMenu, PendingNav, PendingRefactor};
 use super::sync_completion::CompletionState;
 use super::trust::{ServerGate, TrustAnswer, TrustPrompts};
 use crate::config::{TrustedRoots, XdgPaths};
+use crate::path_completion::PathLister;
 use crate::servers::load_catalog;
 
 /// Shown once per folder that belongs to a plugin.
@@ -70,6 +71,8 @@ pub struct LspSync {
     pub(super) menu: Option<OpenMenu>,
     /// The completion menu and its question in flight.
     pub(super) completion: CompletionState,
+    /// Folders of the paths being typed.
+    pub(super) folders: PathLister,
     /// The snippets being filled in.
     pub(super) snippets: SnippetFields,
     /// Which inlay hints were asked for.
@@ -83,8 +86,10 @@ pub struct LspSync {
 impl LspSync {
     /// Starts the sync thread. `None` when it cannot start. `wake` is
     /// called (from that thread) whenever a server has news for the editor.
+    /// Files show with `icons` in the completion menu, or without.
     #[must_use]
-    pub fn start(paths: XdgPaths, trusted: TrustedRoots, wake: Waker) -> Option<Self> {
+    pub fn start(paths: XdgPaths, trusted: TrustedRoots, icons: bool, wake: Waker) -> Option<Self> {
+        let lister = PathLister::new(icons, Arc::clone(&wake));
         let trusted = Arc::new(RwLock::new(trusted));
         let trusted_file = paths.trusted_roots_file();
         let gate = Arc::new(ServerGate {
@@ -112,6 +117,7 @@ impl LspSync {
             next_refactor_id: 0,
             menu: None,
             completion: CompletionState::default(),
+            folders: lister,
             snippets: SnippetFields::default(),
             hints: HintRequests::default(),
             message: None,
@@ -145,6 +151,7 @@ impl LspSync {
             next_refactor_id: 0,
             menu: None,
             completion: CompletionState::default(),
+            folders: PathLister::new(false, Arc::new(|| {})),
             snippets: SnippetFields::default(),
             hints: HintRequests::default(),
             message: None,
