@@ -23,7 +23,7 @@ Every task follows `AGENTS.md` and updates `:help` in the same PR. Code cites th
 
 - `T3.3` Pickers. Done: files, text search and recent files, open tabs, word, help, keymaps and commands. Missing: diagnostics, Git status and themes with live preview. **In progress:** finding what is missing compared with Neovim, here and in `T4.2a` and `T4.2b`.
 - `T4.2a` LSP in the editor. Done: hover, go to, references, rename, code actions, diagnostics, trust dialog, inlay hints. Missing: symbols, semantic tokens in folds, diagnostics and LSP renames in the file tree, `:CheckHealth`.
-- `T4.2b` Completion and format. Done: completion menu, fields of snippets, file paths, signature while typing, format, format on save, work progress window. Missing: `markdownlint`.
+- `T4.2b` Completion and format. Done: completion menu, fields of snippets, file paths, automatic imports, signature while typing, format, format on save, work progress window. Missing: `markdownlint`.
 
 ## Now
 

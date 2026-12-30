@@ -34,6 +34,7 @@ pub use super::doc_tracker::DocTracker;
 use super::hints::HintRequests;
 use super::signature::SignatureState;
 use super::snippet_fields::SnippetFields;
+use super::sync_accept::Accepting;
 use super::sync_actions::{OpenMenu, PendingNav, PendingRefactor};
 use super::sync_completion::CompletionState;
 use super::trust::{ServerGate, TrustAnswer, TrustPrompts};
@@ -72,6 +73,8 @@ pub struct LspSync {
     pub(super) menu: Option<OpenMenu>,
     /// The completion menu and its question in flight.
     pub(super) completion: CompletionState,
+    /// The entry that was accepted and waits for its import.
+    pub(super) accepting: Accepting,
     /// The signature of the call being typed.
     pub(super) signature: SignatureState,
     /// Folders of the paths being typed.
@@ -120,6 +123,7 @@ impl LspSync {
             next_refactor_id: 0,
             menu: None,
             completion: CompletionState::default(),
+            accepting: Accepting::default(),
             signature: SignatureState::default(),
             folders: lister,
             snippets: SnippetFields::default(),
@@ -155,6 +159,7 @@ impl LspSync {
             next_refactor_id: 0,
             menu: None,
             completion: CompletionState::default(),
+            accepting: Accepting::default(),
             signature: SignatureState::default(),
             folders: PathLister::new(false, Arc::new(|| {})),
             snippets: SnippetFields::default(),
@@ -188,6 +193,9 @@ impl LspSync {
                 SyncNotice::Nav(reply) => changed |= self.finish_nav(editor, reply),
                 SyncNotice::Refactor(reply) => changed |= self.finish_refactor(editor, reply),
                 SyncNotice::Completion(reply) => changed |= self.finish_completion(editor, reply),
+                SyncNotice::Resolved(reply) => {
+                    self.accepting.answer(reply);
+                }
                 SyncNotice::InlayHints(reply) => {
                     changed |= self.finish_inlay_hints(editor, reply);
                 }

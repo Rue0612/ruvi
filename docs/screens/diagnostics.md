@@ -36,7 +36,7 @@ The signature is one line, above the cursor's. It opens as the arguments of a ca
 
 ### Menus: code actions and completion
 
-The selected row has its own background. There is no mark before it. In completion, the letters the typed word matched stand out, and the types are muted and start in one column.
+The selected row has its own background. There is no mark before it. In completion, the letters the typed word matched stand out, and the types are muted and start in one column. A name that still needs an import has its path there instead of the type.
 
 ![Code actions](https://raw.githubusercontent.com/Rue0612/ruvi-media/07d9100d5b17e29b6bf896cca776940a112781e0/ruvi/diagnostics-cursor-box/3-actions-f.png)
 

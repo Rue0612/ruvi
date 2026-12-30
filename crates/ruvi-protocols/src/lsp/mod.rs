@@ -18,6 +18,7 @@
 //! - [`inlay`]: inlay hints of a file.
 //! - [`complete`]: the completion request sent while typing.
 //! - [`completion`]: menu entries, accepting items.
+//! - [`resolve`]: the import of an accepted entry.
 //! - [`snippet`]: a snippet's text and the places the cursor goes through.
 //! - [`encoding`]: `positionEncoding` negotiation and column conversion.
 //! - [`uri`]: `file://` URIs for local paths.
@@ -44,6 +45,7 @@ pub mod navigate;
 pub mod position;
 pub mod progress;
 pub mod refactor;
+pub mod resolve;
 pub mod signature;
 pub mod snippet;
 pub mod sync;
