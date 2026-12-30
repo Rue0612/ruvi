@@ -1,6 +1,6 @@
 //! Which display rows each line of a plugin view takes.
 
-use ruvi_protocols::plugin::{Span, View};
+use ruvi_protocols::plugin::{Span, View, ViewDetail};
 use ruvi_tui::ui::responsive::wrapped_styled_row_count;
 
 use super::SpanStyle;
@@ -16,6 +16,8 @@ pub(in crate::external_plugins) struct RowIndex {
     starts: Vec<usize>,
     /// First row of the view's field.
     field: Option<usize>,
+    /// Rows of the longest detail.
+    details: usize,
 }
 
 impl RowIndex {
@@ -38,16 +40,26 @@ impl RowIndex {
             total += FIELD_ROWS;
         }
         starts.push(total);
+        let rows = |detail: &ViewDetail| -> usize {
+            let lines = detail.lines.iter();
+            lines.map(|line| line_wrapped_count(line, cols)).sum()
+        };
         Self {
             cols,
             starts,
             field,
+            details: view.details.iter().map(rows).max().unwrap_or(0),
         }
     }
 
     /// `(first_row, height)` of the field.
     pub(in crate::external_plugins) fn field(&self) -> Option<(usize, usize)> {
         self.field.map(|start| (start, FIELD_ROWS))
+    }
+
+    /// Rows of the longest detail, so that nothing moves with the cursor.
+    pub(in crate::external_plugins) fn details(&self) -> usize {
+        self.details
     }
 
     pub(in crate::external_plugins) fn total(&self) -> usize {
