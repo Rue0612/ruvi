@@ -176,6 +176,8 @@ pub struct ThemeFile {
     pub debug_stopped_bg: Option<String>,
     /// Value of a variable in the debugger's panel.
     pub debug_value_fg: Option<String>,
+    /// Value of a variable that changed since the last stop.
+    pub debug_changed_fg: Option<String>,
     /// Search match foreground color (`Search`).
     pub search_fg: Option<String>,
     /// Search match background color (`Search`).
