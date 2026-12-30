@@ -206,14 +206,50 @@ impl EditorState {
                 title,
                 lines,
                 selected,
+                scroll_offset: 0,
                 spans: Vec::new(),
             },
         });
     }
 
-    /// Closes the cursor float.
-    pub fn close_cursor_float(&mut self) {
-        self.cursor_float = None;
+    /// Returns the active non-selectable cursor float, if it is the one on
+    /// screen (the completion menu covers it).
+    #[must_use]
+    pub fn cursor_float(&self) -> Option<&CursorFloatSnapshot> {
+        if self.completion_menu.is_some() {
+            return None;
+        }
+        self.cursor_float
+            .as_ref()
+            .filter(|f| f.float.selected.is_none())
+            .map(|f| &f.float)
+    }
+
+    /// Scrolls the active non-selectable cursor float by `delta` wrapped rows,
+    /// clamping both the starting offset and the result to `0..=max_offset`.
+    /// Returns `false` when no non-selectable cursor float is shown.
+    pub fn scroll_cursor_float(&mut self, delta: isize, max_offset: usize) -> bool {
+        if self.completion_menu.is_some() {
+            return false;
+        }
+        let Some(state) = self.cursor_float.as_mut() else {
+            return false;
+        };
+        if state.float.selected.is_some() {
+            return false;
+        }
+        let current = state.float.scroll_offset.min(max_offset);
+        state.float.scroll_offset = if delta >= 0 {
+            current.saturating_add(delta.unsigned_abs()).min(max_offset)
+        } else {
+            current.saturating_sub(delta.unsigned_abs())
+        };
+        true
+    }
+
+    /// Closes the cursor float. Returns whether one was open.
+    pub fn close_cursor_float(&mut self) -> bool {
+        self.cursor_float.take().is_some()
     }
 
     /// Shows (`Some`) or hides (`None`) the completion menu under the cursor.
@@ -276,5 +312,55 @@ impl EditorState {
         list.set_title(Some(crate::list_panel::PROBLEMS_TITLE.to_owned()));
         self.open_quickfix_window(QfWindowKind::Location(self.active_window));
         count
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scroll_cursor_float_clamps_and_survives_prune() {
+        let mut editor = EditorState::new();
+        editor.open_text("hello world\n", None);
+        let lines: Vec<String> = (0..12).map(|i| format!("line {i}")).collect();
+        editor.open_text_float(lines);
+
+        assert_eq!(editor.cursor_float().unwrap().scroll_offset, 0);
+
+        assert!(editor.scroll_cursor_float(4, 6));
+        assert_eq!(editor.cursor_float().unwrap().scroll_offset, 4);
+
+        // Scrolling past bottom clamps to max_offset.
+        assert!(editor.scroll_cursor_float(10, 6));
+        assert_eq!(editor.cursor_float().unwrap().scroll_offset, 6);
+
+        // Shrinking max_offset (e.g. wider terminal on resize) clamps before applying delta.
+        assert!(editor.scroll_cursor_float(-1, 3));
+        assert_eq!(editor.cursor_float().unwrap().scroll_offset, 2);
+
+        // Scrolling past top clamps to 0.
+        assert!(editor.scroll_cursor_float(-10, 3));
+        assert_eq!(editor.cursor_float().unwrap().scroll_offset, 0);
+
+        // Cursor, buffer, and version did not change, so prune in Normal mode keeps the float open.
+        editor.prune_cursor_float(true);
+        assert!(editor.cursor_float().is_some());
+
+        // Completion menu covers cursor_float.
+        editor.set_completion_menu(Some(CursorFloatSnapshot {
+            title: "Completion".into(),
+            lines: vec![(FloatInk::Plain, "item".into())],
+            selected: Some(0),
+            scroll_offset: 0,
+            spans: Vec::new(),
+        }));
+        assert!(editor.cursor_float().is_none());
+        assert!(!editor.scroll_cursor_float(1, 5));
+        editor.set_completion_menu(None);
+
+        assert!(editor.close_cursor_float());
+        assert!(editor.cursor_float().is_none());
+        assert!(!editor.scroll_cursor_float(1, 5));
     }
 }
