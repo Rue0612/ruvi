@@ -8,6 +8,7 @@
 //! [`crate::external_plugins`].
 
 pub mod external_term;
+pub(crate) mod file_preview;
 pub mod file_tree;
 pub mod packages;
 pub mod picker;

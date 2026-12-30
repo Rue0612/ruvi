@@ -63,6 +63,19 @@ fn the_text_is_saved_as_the_buffer_would_be() {
     assert_eq!(fs::read_to_string(&path).unwrap(), "\u{feff}b\r\nc\r\n");
 }
 
+/// What was accepted is what is written: `fixendofline` is for the user's own
+/// saves (decision 0112).
+#[test]
+fn a_text_without_a_last_break_is_saved_without_one() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("a.rs");
+    fs::write(&path, "a\n").unwrap();
+    let (base, mut buffer) = opened(&path);
+    buffer.options_mut().insert_final_newline = true;
+    let _ = base.save(&buffer, "b", &path).unwrap();
+    assert_eq!(fs::read_to_string(&path).unwrap(), "b");
+}
+
 /// A name given to text that was never read from it is not a base.
 #[test]
 fn a_file_that_was_never_read_is_not_replaced() {

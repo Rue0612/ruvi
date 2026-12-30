@@ -1,0 +1,37 @@
+# {keys} => {text after} @{row},{column} {error}; `text` starts the ones below it.
+
+text one\n  two\nthree\n\tfour\nfive
+:norm Ax<CR> => onex\n  two\nthree\n\tfour\nfive @0,3
+:2,3norm Ax<CR> => one\n  twox\nthreex\n\tfour\nfive @2,5
+:%norm I# <CR> => # one\n  # two\n# three\n\t# four\n# five @4,1
+l:norm ix<CR> => oxne\n  two\nthree\n\tfour\nfive @0,1
+:%norm Ax<CR>u => one\n  two\nthree\n\tfour\nfive @0,0
+:norm d<CR>x => ne\n  two\nthree\n\tfour\nfive @0,0
+:%norm xx<CR> => e\ntwo\nree\nour\nve @4,0
+:norm Aa|b<CR> => onea|b\n  two\nthree\n\tfour\nfive @0,5
+:%norm fwD<CR> => one\n  t\nthree\n\tfour\nfive @4,0
+:1,2norm ox<CR> => one\nx\nx\n  two\nthree\n\tfour\nfive @2,0
+qqA!<Esc>q:2,3norm @q<CR> => one!\n  two!\nthree!\n\tfour\nfive @2,5
+A!<Esc>:2,3norm .<CR> => one!\n  two!\nthree!\n\tfour\nfive @2,5
+:norm! Ax<CR> => onex\n  two\nthree\n\tfour\nfive @0,3
+:norm  x<CR> => ne\n  two\nthree\n\tfour\nfive @0,0
+
+text abc\nx\nabc
+:%norm lx<CR> => ac\nx\nac @2,1
+
+text ab cd\nab\nab cd
+:%norm wx<CR> => ab d\nab\nb d @2,2
+
+text abx cd\nab\nabx cd
+:%norm dfxx<CR> => cd\nab\ncd @2,0
+
+text one\n  two\nthree\n\tfour\nfive
+:norm :d<CR> => one\n  two\nthree\n\tfour\nfive @0,0
+:norm x<CR>:norm x<CR> => e\n  two\nthree\n\tfour\nfive @0,0
+:norm Vj<CR>d => three\n\tfour\nfive @0,0
+:norm fo<CR>x => ne\n  two\nthree\n\tfour\nfive @0,0
+:2norm g<CR>x => one\n two\nthree\n\tfour\nfive @1,0
+
+text a\nb\nc\nd\ne
+:1,3norm dd<CR> => b\nd @1,0
+:2norm Vjd<CR> => a\nd\ne @1,0

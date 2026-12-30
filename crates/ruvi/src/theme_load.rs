@@ -38,7 +38,7 @@ pub fn load_theme_or_default(
     transparent_background: bool,
 ) -> (UiTheme, Option<String>) {
     match load_theme_reporting(name, themes_dir, transparent_background) {
-        Ok(loaded) => loaded,
+        Ok((theme, warning)) => (for_this_terminal(theme), warning),
         Err(err) => {
             log::warn!("failed to load theme `{name}` (falling back to catppuccin-mocha): {err}");
             let warning = if let ThemeError::NotFound(_) = &err {
@@ -49,11 +49,17 @@ pub fn load_theme_or_default(
                 format!("theme `{name}`: {reason} (using catppuccin-mocha)")
             };
             (
-                builtin_catppuccin_mocha(transparent_background),
+                for_this_terminal(builtin_catppuccin_mocha(transparent_background)),
                 Some(warning),
             )
         }
     }
+}
+
+/// `theme` as this terminal shows it.
+pub(super) fn for_this_terminal(mut theme: UiTheme) -> UiTheme {
+    theme.no_color = ruvi_tui::tui::no_color_enabled();
+    theme
 }
 
 #[cfg(test)]

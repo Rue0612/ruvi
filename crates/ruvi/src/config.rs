@@ -6,8 +6,7 @@
 //!   files (`trusted_roots.toml`, `ruvi.log`) written with `0o600`.
 
 use std::collections::BTreeMap;
-use std::fs::{self, OpenOptions};
-use std::io::Write;
+use std::fs::{self};
 use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
 
@@ -180,89 +179,8 @@ impl Default for ListCharsConfig {
     }
 }
 
-/// Tree-sitter grammar package settings (`[treesitter]` in `config.toml`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct TreesitterConfig {
-    /// Grammars installed automatically when missing (`["rust"]`).
-    pub ensure_installed: Vec<String>,
-    /// Installed grammars to keep turned off (`[]`).
-    pub disabled: Vec<String>,
-}
-
-impl Default for TreesitterConfig {
-    fn default() -> Self {
-        Self {
-            ensure_installed: vec!["rust".to_owned()],
-            disabled: Vec::new(),
-        }
-    }
-}
-
-/// Language servers Ruvi keeps installed (`[servers]` in `config.toml`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct ServersConfig {
-    /// Servers installed automatically when missing and not found in `$PATH` (`["rust_analyzer", "taplo"]`).
-    pub ensure_installed: Vec<String>,
-}
-
-impl Default for ServersConfig {
-    fn default() -> Self {
-        Self {
-            ensure_installed: vec!["rust_analyzer".to_owned(), "taplo".to_owned()],
-        }
-    }
-}
-
-/// Statusline layout name (`style` in `[statusline]`).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum StatuslineStyleName {
-    /// Like `mini.statusline`: mode, git, file name, file info, search count, `LINE:COL`.
-    #[default]
-    Modern,
-    /// One bar with the mode, file name and `row:col`.
-    Classic,
-}
-
-impl From<StatuslineStyleName> for ruvi_core::statusline::StatuslineStyle {
-    fn from(name: StatuslineStyleName) -> Self {
-        match name {
-            StatuslineStyleName::Modern => Self::Modern,
-            StatuslineStyleName::Classic => Self::Classic,
-        }
-    }
-}
-
-/// The minimap full-screen code in the map tab starts with
-/// (`default_minimap`).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum DefaultMinimap {
-    /// The map of the level the user is in.
-    #[default]
-    CurrentLevel,
-    /// The whole flow's map.
-    WholeMap,
-}
-
 /// The default `chat_block_max_height`: half the chat's height.
 pub const DEFAULT_CHAT_BLOCK_MAX_HEIGHT: f64 = 0.5;
-
-/// How j and k move in a plugin's chat (`chat_move`, decision 0032).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ChatMoveName {
-    /// A block that fits in `chat_block_max_height` is one step; a taller
-    /// one is walked line by line.
-    #[default]
-    Mixed,
-    /// Always one block.
-    Block,
-    /// Always one line.
-    Line,
-}
 
 /// Statusline settings (`[statusline]` in `config.toml`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -625,6 +543,10 @@ pub struct RuviConfig {
     pub foldcolumn: bool,
     /// Show the key hints popup for multi-key commands, like which-key (`true`).
     pub which_key: bool,
+    /// Where the key hints panel sits (`"bottom"`).
+    pub which_key_position: WhichKeyPositionName,
+    /// Rows of keys in the panel (`0`: 4 at the bottom, 12 in the corner).
+    pub which_key_rows: u16,
     /// Flash yanked text for this many milliseconds, like `vim.hl.on_yank()` (`150`; `0` off).
     pub yank_highlight: u64,
     /// Close brackets and quotes as you type, like nvim-autopairs (`true`).
@@ -633,6 +555,8 @@ pub struct RuviConfig {
     pub guess_indent: bool,
     /// Indent new lines by the grammar's syntax tree (`true`).
     pub syntax_indent: bool,
+    /// End the last line with a line break on save (`true`, like Vim).
+    pub fixendofline: bool,
     /// Tabline: `0` never, `1` only with 2+ tabs, `2` always (`1`, like Vim).
     pub showtabline: u8,
     /// Which tabs show a close button after the label (`"hover"`).
@@ -647,6 +571,12 @@ pub struct RuviConfig {
     pub tab_preview_hold: u64,
     /// Enable the built-in file tree (`\` key and `ruvi <dir>`) (`true`).
     pub file_tree: bool,
+    /// The file tree as a box or a sidebar (`"float"`).
+    pub file_tree_layout: FileTreeLayout,
+    /// Columns of the file tree's sidebar (`35`).
+    pub file_tree_width: u16,
+    /// Where a search shows the text of the selected file (`"palette"`: nowhere).
+    pub picker_layout: PickerLayout,
     /// Tell installed language servers about the open files (`true`).
     pub lsp: bool,
     /// Show types and parameter names inside lines; `<leader>uh` flips one buffer (`false`).
@@ -714,6 +644,8 @@ pub struct RuviConfig {
     pub treesitter: TreesitterConfig,
     /// Language servers kept installed (`[servers]`).
     pub servers: ServersConfig,
+    /// The `:packages` screen (`[packages]`).
+    pub packages: PackagesConfig,
     /// The plugins to install, one `[plugin.<name>]` table each. The name is
     /// the table key, so `name` is not written inside (decision 0023).
     pub plugin: BTreeMap<String, PluginSpec>,
@@ -776,11 +708,17 @@ impl Default for RuviConfig {
             signcolumn: "yes".to_owned(),
             foldcolumn: true,
             which_key: true,
+            which_key_position: WhichKeyPositionName::Bottom,
+            which_key_rows: 0,
             yank_highlight: 150,
             autopairs: true,
             guess_indent: true,
             syntax_indent: true,
+            fixendofline: true,
             file_tree: true,
+            file_tree_layout: FileTreeLayout::Float,
+            file_tree_width: FILE_TREE_WIDTH,
+            picker_layout: PickerLayout::default(),
             lsp: true,
             inlay_hints: false,
             external_terminal: vec![
@@ -822,6 +760,7 @@ impl Default for RuviConfig {
             transparent_background: true,
             treesitter: TreesitterConfig::default(),
             servers: ServersConfig::default(),
+            packages: PackagesConfig::default(),
             plugin: BTreeMap::new(),
             plugin_host: PluginHostConfig::default(),
             statusline: StatuslineConfig::default(),
@@ -958,11 +897,13 @@ impl RuviConfig {
         }
     }
 
-    /// Gives a new buffer the `expandtab` and `shiftwidth` defaults; an
-    /// `.editorconfig` or the indent guess may still change them per file.
-    pub const fn apply_indent_defaults(&self, options: &mut BufferOptions) {
+    /// Gives a new buffer the `expandtab`, `shiftwidth` and `fixendofline`
+    /// defaults; an `.editorconfig` or the indent guess may still change them
+    /// per file.
+    pub const fn apply_buffer_defaults(&self, options: &mut BufferOptions) {
         options.expandtab = self.expandtab;
         options.shiftwidth = self.shiftwidth;
+        options.insert_final_newline = self.fixendofline;
     }
 
     /// Converts `inccommand` string into [`ruvi_modal::IncCommandMode`].
@@ -974,38 +915,6 @@ impl RuviConfig {
             ruvi_modal::IncCommandMode::Split
         }
     }
-}
-
-/// Creates `dir` and any missing parent directories with `0o700` permissions on Unix.
-pub fn ensure_secure_dir(dir: &Path) -> Result<(), std::io::Error> {
-    ruvi_core::persistence::create_private_dir(dir)
-}
-
-/// Writes `bytes` to `path`, creating parent dirs (`0o700`) and file mode (`0o600`).
-pub fn write_secure_file(path: &Path, bytes: &[u8]) -> Result<(), std::io::Error> {
-    if let Some(parent) = path.parent()
-        && !parent.as_os_str().is_empty()
-    {
-        ensure_secure_dir(parent)?;
-    }
-
-    let mut opts = OpenOptions::new();
-    opts.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.mode(0o600);
-    }
-
-    let mut file = opts.open(path)?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        file.set_permissions(fs::Permissions::from_mode(0o600))?;
-    }
-    file.write_all(bytes)?;
-    file.flush()?;
-    Ok(())
 }
 
 fn normalize_trust_path(path: &Path) -> PathBuf {
@@ -1028,6 +937,10 @@ fn normalize_trust_path(path: &Path) -> PathBuf {
 }
 
 mod approve;
+mod choices;
+mod file_tree;
+mod statusline;
+pub use self::choices::{ChatMoveName, DefaultMinimap, PickerLayout};
 pub use approve::{
     APPROVE_ACTION, DEFAULT_APPROVE_KEY, DIALOG_CONTEXT, approve_letter, is_approve,
 };
@@ -1036,16 +949,24 @@ pub mod history;
 mod indent_guides;
 pub mod report;
 pub mod shipped;
+pub use self::file_tree::{FILE_TREE_WIDTH, FileTreeLayout};
 pub use self::git_signs::GitSignsConfig;
 pub use self::indent_guides::IndentGuidesConfig;
+pub use self::statusline::StatuslineStyleName;
 mod log_file;
 mod lsp_progress;
+mod packages;
+mod secure_file;
 mod tab_close;
 mod trusted_roots;
+mod which_key;
 pub use self::log_file::{init_logging, init_logging_to_path};
 pub use self::lsp_progress::LspProgressConfig;
+pub use self::packages::{PackagesConfig, ServersConfig, TreesitterConfig};
+pub use self::secure_file::{ensure_secure_dir, write_secure_file};
 pub use self::tab_close::TabCloseButtonName;
 pub use self::trusted_roots::TrustedRoots;
+pub use self::which_key::WhichKeyPositionName;
 #[cfg(test)]
 mod tests;
 mod validate;

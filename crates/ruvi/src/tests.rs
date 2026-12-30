@@ -277,22 +277,20 @@ impl Frontend for MockFrontend {
     fn size(&self) -> Result<(u16, u16), UiError> {
         Ok((self.cols, self.rows))
     }
-
     fn poll_event(&mut self, _timeout: Duration) -> Result<Option<InputEvent>, UiError> {
         Ok(None)
     }
-
     fn render(&mut self, _grid: &CellGrid) -> Result<(), UiError> {
         self.renders += 1;
         Ok(())
     }
-
     fn invalidate_all(&mut self) {}
-
+    fn copy(&mut self, _text: &str) -> Result<(), UiError> {
+        Ok(())
+    }
     fn suspend_prepare(&mut self) -> Result<(), UiError> {
         Ok(())
     }
-
     fn resume_rearm(&mut self) -> Result<(), UiError> {
         Ok(())
     }
