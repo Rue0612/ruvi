@@ -20,6 +20,10 @@ pub enum VirtualLineKind {
     Diagnostic {
         /// Display columns from the start of the text.
         indent: u16,
+        /// Columns from there to the message, after the line that leads to it.
+        lead: u16,
+        /// Width of the message: its longest line.
+        width: u16,
         /// Whose color it has.
         severity: DiagnosticSeverity,
     },

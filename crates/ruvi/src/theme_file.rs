@@ -85,6 +85,14 @@ pub struct ThemeFile {
     pub diagnostic_info_fg: Option<String>,
     /// Hint sign and virtual text color (`DiagnosticHint`).
     pub diagnostic_hint_fg: Option<String>,
+    /// Fill of an error's message drawn as a block.
+    pub diagnostic_error_block_bg: Option<String>,
+    /// Fill of a warning's message drawn as a block.
+    pub diagnostic_warn_block_bg: Option<String>,
+    /// Fill of an info's message drawn as a block.
+    pub diagnostic_info_block_bg: Option<String>,
+    /// Fill of a hint's message drawn as a block.
+    pub diagnostic_hint_block_bg: Option<String>,
     /// Error virtual text background (`DiagnosticVirtualTextError`).
     pub diagnostic_error_bg: Option<String>,
     /// Warning virtual text background.

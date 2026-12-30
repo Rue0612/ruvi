@@ -10,23 +10,33 @@ To read a problem, a function's documentation or its signature without leaving t
 
 ### Beside the code
 
-A line with a problem has a `•` in the sign column, the range is underlined for errors and warnings, and the message follows the text in the same color, with no fill. A message that doesn't fit ends in `…`.
+A line with a problem has a `•` in the sign column, the range is underlined for errors and warnings, and the message follows the text on a flat block of the severity's color, with a blank at each side. Several messages are several blocks, worst first, with a blank between them. A message that doesn't fit ends in `…` at the edge.
+
+![Messages after the lines](https://raw.githubusercontent.com/Rue0612/ruvi-media/2b34a8a77b8c91460e84e15ed969244b5a664406/ruvi/diagnostic-blocks/1-blocks.png)
+
+A plugin's message, or why a debugged program stopped, is under its line and wraps to the window. All its lines are one block, as wide as the longest; the `╰─` that leads to it is outside.
+
+![Messages under the lines](https://raw.githubusercontent.com/Rue0612/ruvi-media/2b34a8a77b8c91460e84e15ed969244b5a664406/ruvi/diagnostic-blocks/5-under-blocks.png)
+
+With `diagnostic_blocks = false` the messages are plain text in the severity's color.
+
+![Without blocks](https://raw.githubusercontent.com/Rue0612/ruvi-media/2b34a8a77b8c91460e84e15ed969244b5a664406/ruvi/diagnostic-blocks/2-plain.png)
 
 ### A problem (`]d`, `[d`, `<C-w>d`)
 
 A box with a bar in the severity's color and the message, nothing else. Its first line is bold in that color.
 
-![A problem](https://raw.githubusercontent.com/Rue0612/ruvi-media/07d9100d5b17e29b6bf896cca776940a112781e0/ruvi/diagnostics-cursor-box/1-diagnostic-f.png)
+![A problem](https://raw.githubusercontent.com/Rue0612/ruvi-media/02fd133ad671a5836c00d683a57ce0d05f430056/ruvi/diagnostic-blocks/cursor.png)
 
 Several problems come one under the other, an empty row between them, each with its own color. Long ones wrap at words.
 
-![Several problems](https://raw.githubusercontent.com/Rue0612/ruvi-media/07d9100d5b17e29b6bf896cca776940a112781e0/ruvi/diagnostics-cursor-box/6-several-f.png)
+![Several problems](https://raw.githubusercontent.com/Rue0612/ruvi-media/02fd133ad671a5836c00d683a57ce0d05f430056/ruvi/diagnostic-blocks/several.png)
 
 ### Documentation (`K`) and signature (`<C-k>`)
 
 The same box, with the bar in the accent color. Code in it has the colors of its language: the one its block names, or the file's.
 
-![Documentation](https://raw.githubusercontent.com/Rue0612/ruvi-media/d9e5bf29703742b203ae19b51365a154147176b1/ruvi/float-details/1-hover-f.png)
+![Documentation](https://raw.githubusercontent.com/Rue0612/ruvi-media/02fd133ad671a5836c00d683a57ce0d05f430056/ruvi/diagnostic-blocks/hover.png)
 
 The signature is one line, above the cursor's. It opens as the arguments of a call are typed, and stays with the completion menu, which is below. With no room above, it goes below; with no room left beside the menu, it waits. The parameter being typed is underlined and bold.
 
@@ -38,9 +48,9 @@ The signature is one line, above the cursor's. It opens as the arguments of a ca
 
 The selected row has its own background. There is no mark before it. In completion, the letters the typed word matched stand out, and the types are muted and start in one column. A name that still needs an import has its path there instead of the type.
 
-![Code actions](https://raw.githubusercontent.com/Rue0612/ruvi-media/07d9100d5b17e29b6bf896cca776940a112781e0/ruvi/diagnostics-cursor-box/3-actions-f.png)
+![Code actions](https://raw.githubusercontent.com/Rue0612/ruvi-media/02fd133ad671a5836c00d683a57ce0d05f430056/ruvi/diagnostic-blocks/actions.png)
 
-![Completion](https://raw.githubusercontent.com/Rue0612/ruvi-media/d9e5bf29703742b203ae19b51365a154147176b1/ruvi/float-details/3-completion-f.png)
+![Completion](https://raw.githubusercontent.com/Rue0612/ruvi-media/02fd133ad671a5836c00d683a57ce0d05f430056/ruvi/diagnostic-blocks/completion.png)
 
 ![Names that need an import, among others that don't](https://raw.githubusercontent.com/Rue0612/ruvi-media/b05c3d21ab3ef77e47d7b1c7586571f4ae10aec3/ruvi/automatic-imports/1-menu.png)
 
@@ -52,17 +62,17 @@ A file path lists its folder, folders first, each entry with its file icon. With
 
 A panel under the code, above the statusline. It says "Problems" and how many there are of each severity, then one row for each: the mark, the line and column, the message and its code. Below the rows are the keys. It is as tall as its entries need, up to 10, and never more than half the screen. A longer list scrolls.
 
-![The problems panel](https://raw.githubusercontent.com/Rue0612/ruvi-media/7d7e7d54632125366686d11e5808c9dd1453a67b/ruvi/diagnostics-panel/1-problems-f.png)
+![The problems panel](https://raw.githubusercontent.com/Rue0612/ruvi-media/02fd133ad671a5836c00d683a57ce0d05f430056/ruvi/diagnostic-blocks/problems.png)
 
 `<CR>` goes to the entry and leaves the panel open.
 
-![After going to an entry](https://raw.githubusercontent.com/Rue0612/ruvi-media/7d7e7d54632125366686d11e5808c9dd1453a67b/ruvi/diagnostics-panel/2-after-enter-f.png)
+![After going to an entry](https://raw.githubusercontent.com/Rue0612/ruvi-media/02fd133ad671a5836c00d683a57ce0d05f430056/ruvi/diagnostic-blocks/after-enter.png)
 
 ### The other lists (quickfix and location)
 
 The same panel. The title is what filled the list, the count is of entries and files, and each row has the file, the line and column, and the text.
 
-![References](https://raw.githubusercontent.com/Rue0612/ruvi-media/7d7e7d54632125366686d11e5808c9dd1453a67b/ruvi/diagnostics-panel/3-references-f.png)
+![References](https://raw.githubusercontent.com/Rue0612/ruvi-media/02fd133ad671a5836c00d683a57ce0d05f430056/ruvi/diagnostic-blocks/references.png)
 
 ## Actions
 
@@ -81,7 +91,7 @@ A box closes when the cursor or the text changes, or when its mode ends. The sig
 
 ## Colors
 
-`diagnostic_error_fg`, `diagnostic_warn_fg`, `diagnostic_info_fg`, `diagnostic_hint_fg`: the mark, the underline, the messages and the bar. `float_border_fg`: the bar of the other boxes. `cursorline_bg`: the fill. `syntax.*`: code in a box. `statusline_mode_bg`: matched letters. `plugin_muted_fg`: types in completion. `dialog_selected_bg`: the selected row.
+`diagnostic_error_fg`, `diagnostic_warn_fg`, `diagnostic_info_fg`, `diagnostic_hint_fg`: the mark, the underline, the bar and the block of a message (its text without one). `diagnostic_*_block_bg`: a block of another color than the mark. Its text is the color of the theme that reads best on it, 4.5:1 or more. `float_border_fg`: the bar of the other boxes. `cursorline_bg`: the fill. `syntax.*`: code in a box. `statusline_mode_bg`: matched letters. `plugin_muted_fg`: types in completion. `dialog_selected_bg`: the selected row.
 
 ## Idea or terminal
 
@@ -89,10 +99,11 @@ A list is a fixed panel, not a split ([decision 0051](../decisions/0051-no-split
 
 Any front end keeps: the box holds only its text, sits at the cursor and takes no key; severity is told by color beside the code and in the box. Only the terminal forces the one-cell bar and the mark being a character.
 
-Without colors (`NO_COLOR`) the severity is written: `E`, `W`, `I` or `H` beside the code, and `E:` and so on before a message.
+Without colors (`NO_COLOR`) the severity is written: `E`, `W`, `I` or `H` beside the code, and `E:` and so on before a message, which has no block.
 
 ## Choices
 
+- Messages are flat blocks by default ([decision 0123](../decisions/0123-messages-of-diagnostics-are-blocks.md)).
 - The box is the shared one of [decision 0099](../decisions/0099-one-look-for-every-box.md), with no title and no keys.
 - `•` and not `●`, so that an error doesn't look like a breakpoint.
 - The message's code (`E0308`) and source are left out of the box. The command line says the code after `]d`.

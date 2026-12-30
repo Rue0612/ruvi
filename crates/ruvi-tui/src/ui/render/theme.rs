@@ -6,6 +6,9 @@ use super::*;
 #[path = "debug_theme.rs"]
 mod debug_theme;
 pub use self::debug_theme::DebugTheme;
+#[path = "diagnostic_theme.rs"]
+mod diagnostic_theme;
+pub use self::diagnostic_theme::DiagnosticBlocks;
 #[path = "diff_theme.rs"]
 mod diff_theme;
 pub use self::diff_theme::DiffTheme;
@@ -222,6 +225,8 @@ pub struct UiTheme {
     pub diagnostic_info_bg: Color,
     /// Hint virtual text background.
     pub diagnostic_hint_bg: Color,
+    /// Fills of the messages drawn as blocks (`diagnostic_*_block_bg`).
+    pub diagnostic_blocks: DiagnosticBlocks,
     /// Text of inlay hints (types and parameter names inside lines).
     pub inlay_hint_fg: Color,
     /// Background of inlay hints.
@@ -391,6 +396,7 @@ impl UiTheme {
             diagnostic_warn_bg: Color::Rgb(51, 49, 58),
             diagnostic_info_bg: Color::Rgb(40, 48, 64),
             diagnostic_hint_bg: Color::Rgb(41, 49, 62),
+            diagnostic_blocks: DiagnosticBlocks::UNSET,
             inlay_hint_fg: Color::Rgb(127, 132, 156),
             inlay_hint_bg: Color::Rgb(42, 43, 60),
             statusline_fg: Color::Rgb(205, 214, 244), // Text #CDD6F4

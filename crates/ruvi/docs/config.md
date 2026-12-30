@@ -353,7 +353,9 @@ Words of the file aren't candidates. Options: `[completion]`.
 
 ### Diagnostics
 
-Each line shows a `•` beside the code in the color of its worst diagnostic, an underline for errors and warnings, and the message after the text, in the same color. New ones wait until you leave Insert mode. The statusline counts them. Without colors (`NO_COLOR`) the letter `E`, `W`, `I` or `H` stands for the `•`, and messages start with `E:`, `W:`, `I:` or `H:`.
+Each line shows a `•` beside the code in the color of its worst diagnostic, an underline for errors and warnings, and the message after the text, on a block of the same color. New ones wait until you leave Insert mode. The statusline counts them. Without colors (`NO_COLOR`) the letter `E`, `W`, `I` or `H` stands for the `•`, and messages start with `E:`, `W:`, `I:` or `H:`, with no block.
+
+With `diagnostic_blocks = false` messages are plain text in that color, with no block. It also changes the messages under a line: those of plugins, and why a debugged program stopped.
 
 - `]d` / `[d` — Next / previous, with a float
 - `<C-w>d` — All of this line in a float
@@ -361,7 +363,7 @@ Each line shows a `•` beside the code in the color of its worst diagnostic, an
 
 The float is a small box at the cursor: a bar in the severity's color and the message, its first line in that color too. It closes when you move or type.
 
-Theme keys: `diagnostic_error_fg`, `diagnostic_warn_fg`, `diagnostic_info_fg`, `diagnostic_hint_fg`.
+Theme keys: `diagnostic_error_fg`, `diagnostic_warn_fg`, `diagnostic_info_fg`, `diagnostic_hint_fg`, and for a block of another color `diagnostic_error_block_bg`, `diagnostic_warn_block_bg`, `diagnostic_info_block_bg`, `diagnostic_hint_block_bg` (`:help theme`).
 
 ### Add a server
 

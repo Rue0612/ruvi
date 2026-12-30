@@ -61,6 +61,7 @@ rust = "#fab387"
 - `diagnostic_warn_fg` — Warning sign, underline and message
 - `diagnostic_info_fg` — Info sign and message
 - `diagnostic_hint_fg` — Hint sign and message
+- `diagnostic_error_block_bg`, `diagnostic_warn_block_bg`, `diagnostic_info_block_bg`, `diagnostic_hint_block_bg` — Fill of a message drawn as a block (`diagnostic_blocks`). Left out, each is the `diagnostic_*_fg` of its kind. Ruvi picks the text: whichever of `fg`, `bg` and `statusline_mode_fg` reads best, moved toward black or white if none reaches a contrast of 4.5:1
 - `diagnostic_error_bg` — Background of codes of invisible characters
 - `diagnostic_warn_bg` — Not used; kept so that older themes still load
 - `diagnostic_info_bg` — Not used; kept so that older themes still load

@@ -590,6 +590,8 @@ pub struct RuviConfig {
     pub inlay_hints: bool,
     /// Light the uses of what the cursor rests on (`true`).
     pub highlight_word: bool,
+    /// Draw the messages of diagnostics as filled blocks (`true`).
+    pub diagnostic_blocks: bool,
     /// Command for `<leader>tt`; `{dir}` is the current file's directory (empty turns the key off).
     pub external_terminal: Vec<String>,
     /// Command that opens a web page; `{url}` is its address (`xdg-open`, or `open` on macOS).
@@ -735,6 +737,7 @@ impl Default for RuviConfig {
             lsp: true,
             inlay_hints: false,
             highlight_word: true,
+            diagnostic_blocks: true,
             external_terminal: vec![
                 "alacritty".to_owned(),
                 "--working-directory={dir}".to_owned(),
@@ -859,6 +862,7 @@ impl RuviConfig {
             mark_signs: self.statuscolumn.marks,
             indent_guides: self.indent_guides.enabled,
             indent_scope: self.indent_guides.enabled && self.indent_guides.scope,
+            diagnostic_blocks: self.diagnostic_blocks,
             todo_comments: self.todo_comments.enabled,
             git_style: self.git_signs.style(),
             scrolloff: self.scrolloff,
