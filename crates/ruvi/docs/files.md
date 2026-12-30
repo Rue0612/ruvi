@@ -164,7 +164,7 @@ Within one session they all work whether on or off. What is off is not written, 
 
 Everything is saved in Ruvi's own folders (`:help xdg`), private to your user. Nothing is written next to your files.
 
-With `swapfile = true` (the default), Ruvi keeps a copy of your unsaved changes, at most 2 seconds old, in case it or the computer stops. Saving, closing the file or quitting removes it. Files over 64 MiB and buffers without a file have none.
+With `swapfile = true` (the default), Ruvi keeps a copy of your unsaved changes, at most 2 seconds old, in case it or the computer stops. If the terminal closes or the computer's session ends, it is written at once. Saving, closing the file or quitting removes it. Files over 64 MiB and buffers without a file have none.
 
 When you open a file that has a copy, Ruvi asks what to do:
 
