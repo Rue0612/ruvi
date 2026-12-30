@@ -136,6 +136,28 @@ fn file_icons_use_theme_colors_per_type() {
     }
 }
 
+/// A folder's icon has the mode's color unless the theme gives it its own.
+#[test]
+fn a_theme_can_color_folders() {
+    let dir = tempdir().unwrap();
+    fs::create_dir(dir.path().join("src")).unwrap();
+    fs::create_dir(dir.path().join("tests")).unwrap();
+    for nerd in [true, false] {
+        let mut tree = FileTree::new(dir.path().to_path_buf(), FloatId(1), nerd);
+        tree.open(None);
+        let icon_fg = |theme: &UiTheme| {
+            let grid = render(&tree, theme);
+            let (row, col) = find_name(&grid, "tests");
+            let icon = if nerd { col - 3 } else { col - 2 };
+            grid.get(row, u16::try_from(icon).unwrap()).unwrap().fg
+        };
+        let mut theme = UiTheme::default();
+        assert_eq!(icon_fg(&theme), theme.statusline_mode_bg);
+        theme.file_icons.folder = Some(Color::Rgb(1, 2, 3));
+        assert_eq!(icon_fg(&theme), Color::Rgb(1, 2, 3));
+    }
+}
+
 #[test]
 fn special_file_names_and_extensions() {
     assert_eq!(file_icon("Cargo.toml").1, FileIconKind::Rust);

@@ -71,7 +71,8 @@ A click opens an entry, a right click opens its menu, and a click beside the box
 | Box and its bar | the shared box (decision 0099) |
 | Selected row | `dialog_selected_bg` |
 | Filter field and the text beside the list | `float_bg` |
-| Folder names and icons | `float_title_fg`, `statusline_mode_bg` |
+| Folder names | `float_title_fg` |
+| Folder icons | `folder` in `[file_icons]`, or else `statusline_mode_bg` |
 | File icons | the `[file_icons]` table |
 | Changed, new | `git_change_fg`, `git_add_fg` |
 | Lines and count | `gutter_fg` |

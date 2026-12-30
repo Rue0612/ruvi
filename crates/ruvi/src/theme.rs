@@ -48,6 +48,8 @@ mod theme_tabline;
 use self::theme_syntax::apply_syntax;
 use self::theme_tabline::apply_tabline;
 
+/// The key of folders in the `[file_icons]` table, beside the kinds of files.
+const FOLDER_ICON: &str = "folder";
 const MAX_INHERIT_DEPTH: usize = 32;
 
 /// Errors produced while loading or resolving a theme file.
@@ -477,6 +479,10 @@ fn apply_theme_file(theme: &mut UiTheme, file: &ThemeFile) -> Result<(), ThemeEr
         apply_syntax(&mut theme.syntax, syntax)?;
     }
     for (name, value) in file.file_icons.iter().flatten() {
+        if name == FOLDER_ICON {
+            theme.file_icons.folder = Some(parse_color(value, "file_icons")?);
+            continue;
+        }
         let kind = FileIconKind::from_name(name)
             .ok_or_else(|| ThemeError::UnknownFileIconKind(name.clone()))?;
         theme
