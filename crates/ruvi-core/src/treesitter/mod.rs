@@ -8,15 +8,17 @@
 mod indent;
 mod language;
 mod library;
+mod manifest;
 mod once;
 mod queries;
 mod syntax;
 
+pub(crate) use language::copy_dir;
 pub use language::{
-    GrammarError, GrammarManifest, GrammarRegistry, LanguageConfig, PACKAGE_FORMAT,
-    install_package, read_manifest, remove_package,
+    GrammarError, GrammarRegistry, LanguageConfig, install_package, remove_package,
 };
 pub use library::drop_source;
+pub use manifest::{GrammarDownload, GrammarManifest, PACKAGE_FORMAT, read_manifest};
 pub use once::{ColorSpan, colors_of_text};
 pub use syntax::{FoldRange, HighlightSpan, Syntax, SyntaxError};
 

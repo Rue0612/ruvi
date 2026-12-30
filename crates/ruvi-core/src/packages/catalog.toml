@@ -124,6 +124,7 @@ name = "query"
 url = "https://github.com/tree-sitter-grammars/tree-sitter-query"
 rev = "a225e21d81201be77da58de614e2b7851735677a"
 tag = "v0.8.0"
+queries = "queries/query"
 file_types = ["scm"]
 
 [[grammar]]
