@@ -13,7 +13,7 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use thiserror::Error;
-use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, BufReader};
+use tokio::io::{AsyncRead, AsyncWrite, BufReader};
 use tokio::process::{Child, ChildStderr, Command};
 
 use super::connection::{Connection, EventReceiver, RequestError};
@@ -23,6 +23,7 @@ use super::types::{
     Breakpoint, Evaluated, Launch, NewCapabilities, Scope, SourceBreakpoint, StackFrame, Thread,
     Variable,
 };
+use crate::error_lines::log_error_lines;
 use crate::lsp::WorkspaceTrust;
 
 /// How long the adapter may take to answer `initialize`.
@@ -453,8 +454,6 @@ fn launch_arguments(launch: &Launch) -> Result<Value, RequestError> {
 }
 
 async fn log_errors(stderr: ChildStderr) {
-    let mut lines = BufReader::new(stderr).lines();
-    while let Ok(Some(line)) = lines.next_line().await {
-        log::debug!("codelldb stderr: {line}");
-    }
+    let log = |line: std::fmt::Arguments<'_>| log::debug!("codelldb stderr: {line}");
+    log_error_lines(BufReader::new(stderr), log).await;
 }

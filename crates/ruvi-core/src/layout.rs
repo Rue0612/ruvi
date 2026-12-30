@@ -532,6 +532,11 @@ impl JumpList {
         Self::default()
     }
 
+    /// All of them, to follow the text.
+    pub(crate) const fn entries_mut(&mut self) -> &mut [JumpEntry] {
+        self.entries.as_mut_slice()
+    }
+
     /// Records `entry` at the current position, truncating forward history and capping at [`MAX_JUMPS`].
     pub fn push(&mut self, entry: JumpEntry) {
         if self.cursor < self.entries.len() {
@@ -609,6 +614,11 @@ impl ChangeList {
     #[must_use]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// The rows of all of them, to follow the text.
+    pub(crate) fn rows_mut(&mut self) -> impl Iterator<Item = &mut BufferRow> {
+        self.entries.iter_mut().map(|point| &mut point.row)
     }
 
     /// Appends a change location, capping history at [`MAX_CHANGES`].

@@ -43,8 +43,8 @@ pub use self::rounded_box::draw_rounded_box;
 use self::substitute_preview::render_substitute_preview;
 pub(crate) use self::theme::mix;
 pub use self::theme::{
-    ChatColors, DiagnosticBlocks, DiffTheme, FileIconKind, FileIconPalette, MapTheme, PluginColors,
-    PluginRole, SyntaxPalette, SyntaxStyle, TablineTheme, UiTheme,
+    BoxColors, ChatColors, DiagnosticBlocks, DiffTheme, FileIconKind, FileIconPalette, MapTheme,
+    PluginColors, PluginRole, SyntaxPalette, SyntaxStyle, TablineTheme, UiTheme,
 };
 use self::virtual_rows::Between;
 

@@ -9,6 +9,7 @@ Accepted, 2026-12-27
 - **Ruvi, not the plugin, decides what is asked.** A change that no node is about goes to a node Ruvi makes, in the group `Not on the map`. Its ids start with `ruvi:`, which plugins can't use.
 - A change that several nodes are about needs a yes on each. The last one asks about the whole change, so the lines between them are asked about too.
 - The map closes with its review.
+- Finishing by a key also asks while a change has no answer, and says how many (added 2026-12-30). The review ends for those changes too, and there is no way back to it.
 
 **Why:** accepting one change took `<leader>hah`, and a review with 3 files and 6 changes took 39 keys. The map already shows the changes in reading order, with the explanation on the code. One key is safe because it can't accept what wasn't shown.
 

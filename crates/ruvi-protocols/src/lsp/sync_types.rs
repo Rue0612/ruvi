@@ -205,6 +205,12 @@ pub enum SyncNotice {
         /// Workspace root a server would run in.
         root: PathBuf,
     },
+    /// A server stopped by itself. It stays off until a
+    /// [`SyncCommand::Restart`].
+    Stopped {
+        /// Server name.
+        server: String,
+    },
     /// A server published diagnostics for an open file.
     Diagnostics(DiagnosticsUpdate),
     /// The answer to a [`SyncCommand::Nav`].

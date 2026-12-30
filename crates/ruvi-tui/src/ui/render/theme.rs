@@ -29,8 +29,8 @@ mod plugin_colors;
 pub use self::plugin_colors::{PluginColors, PluginRole};
 #[path = "chat_colors.rs"]
 mod chat_colors;
-pub use self::chat_colors::ChatColors;
 pub(crate) use self::chat_colors::mix;
+pub use self::chat_colors::{BoxColors, ChatColors};
 #[path = "high_contrast.rs"]
 mod high_contrast;
 
@@ -333,8 +333,8 @@ pub struct UiTheme {
     pub dialog_key_fg: Color,
     /// Choice dialog: background of the selected answer (`PmenuSel`).
     pub dialog_selected_bg: Color,
-    /// Text of the selected row of a list, which then is a full block of color.
-    pub dialog_selected_fg: Option<Color>,
+    /// The colors of boxes that a theme may leave out.
+    pub boxes: BoxColors,
     /// Hit-enter and more prompts under a long message (`MoreMsg`).
     pub more_msg_fg: Color,
     /// Statusline mode color in Insert mode.
@@ -447,7 +447,7 @@ impl UiTheme {
             progress_done_fg: Color::Rgb(250, 179, 135), // Peach #FAB387 (Constant)
             dialog_key_fg: Color::Rgb(250, 179, 135), // Peach #FAB387
             dialog_selected_bg: Color::Rgb(69, 71, 90), // Surface1 #45475A (PmenuSel)
-            dialog_selected_fg: None,
+            boxes: BoxColors::UNSET,
             more_msg_fg: Color::Rgb(166, 227, 161), // Green #A6E3A1 (MoreMsg)
             statusline_insert_bg: Color::Rgb(166, 227, 161), // Green #A6E3A1
             statusline_visual_bg: Color::Rgb(203, 166, 247), // Mauve #CBA6F7

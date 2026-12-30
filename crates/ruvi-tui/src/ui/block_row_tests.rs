@@ -1,5 +1,8 @@
 use super::*;
+use ruvi_core::overlays::{DialogChoice, DialogKind, DialogSnapshot};
+
 use crate::ui::render::contrast::{LEAST_CONTRAST, contrast};
+use crate::ui::{BoxColors, PluginRole};
 
 const AREA: Rect = Rect {
     row: 0,
@@ -15,7 +18,10 @@ const NIGHT: Color = Color::Rgb(21, 21, 21);
 fn full_block() -> (UiTheme, CellGrid) {
     let theme = UiTheme {
         dialog_selected_bg: SAND,
-        dialog_selected_fg: Some(NIGHT),
+        boxes: BoxColors {
+            selected_fg: Some(NIGHT),
+            ..BoxColors::UNSET
+        },
         ..UiTheme::default()
     };
     let grid = box_in(&theme);
@@ -38,7 +44,7 @@ fn without_a_text_color_a_row_keeps_the_colors_of_its_texts() {
         UiTheme::catppuccin_mocha_transparent(),
         UiTheme::high_contrast_transparent(),
     ] {
-        assert_eq!(theme.dialog_selected_fg, None);
+        assert_eq!(theme.boxes.selected_fg, None);
         let mut grid = box_in(&theme);
         let look = select_block_row(&mut grid, 0, AREA, &theme);
         let bar = grid.get(0, 1).unwrap();
@@ -87,4 +93,47 @@ fn a_row_over_the_terminals_own_background_has_no_gap() {
     assert_eq!(grid.get(0, 1).unwrap().bg, Color::Reset);
     select_block_row(&mut grid, 0, AREA, &theme);
     assert_eq!(grid.row_text(0).trim(), "");
+}
+
+#[test]
+fn a_theme_picks_the_color_of_found_letters_and_a_full_block_keeps_it_readable() {
+    let (mut theme, _) = full_block();
+    theme.boxes.match_fg = Some(NIGHT);
+    let look = BlockRow::selected(&theme);
+    assert_eq!(look.found_fg(SAND), NIGHT);
+    theme.boxes.match_fg = Some(SAND);
+    let found = BlockRow::selected(&theme).found_fg(SAND);
+    assert!(contrast(found, SAND).unwrap() >= LEAST_CONTRAST);
+}
+
+/// Why: the bar says that the question needs care, on every row of it.
+#[test]
+fn a_full_block_leaves_the_bar_of_a_question_that_needs_care() {
+    let (theme, _) = full_block();
+    let bar_of_choice = |kind: DialogKind| {
+        let choices = vec![DialogChoice::new("Quit", Some('q'))];
+        let dialog = DialogSnapshot::new("Quit?", vec![], choices, 0).of_kind(kind);
+        let mut grid = CellGrid::new(60, 20);
+        crate::ui::render_dialog(&dialog, &mut grid, &theme);
+        let mut at = (0..20).flat_map(|row| (1..60).map(move |col| (row, col)));
+        // The first column of the block, and the bar's before it.
+        let block = at.find(|&(row, col)| {
+            let cell = |col| grid.get(row, col).unwrap();
+            cell(col).bg == SAND && cell(col + 1).bg == SAND
+        });
+        let (row, first) = block.unwrap();
+        let col = if kind == DialogKind::Plain {
+            first
+        } else {
+            first - 1
+        };
+        let cell = grid.get(row, col).unwrap();
+        let mark = grid.resolve_grapheme(&cell.grapheme).to_owned();
+        (cell.fg, cell.bg, mark)
+    };
+    let warn = theme.plugin_fg(PluginRole::Warn);
+    let kept = (warn, theme.block_bg(), BAR.to_owned());
+    assert_eq!(bar_of_choice(DialogKind::Caution), kept);
+    let gap = (theme.block_bg(), SAND, GAP.to_owned());
+    assert_eq!(bar_of_choice(DialogKind::Plain), gap);
 }

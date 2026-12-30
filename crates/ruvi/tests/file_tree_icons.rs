@@ -18,7 +18,7 @@ mod plugin;
 
 use file_tree::{FileTree, file_icon};
 use ruvi_core::editor::FloatId;
-use ruvi_tui::ui::{CellGrid, CellModifiers, Color, FileIconKind, UiTheme};
+use ruvi_tui::ui::{BoxColors, CellGrid, CellModifiers, Color, FileIconKind, UiTheme};
 use tempfile::tempdir;
 
 /// Graphemes of `row`, one per grid column.
@@ -226,7 +226,10 @@ fn the_selected_row_takes_the_text_color_of_the_theme() {
     let (sand, night) = (Color::Rgb(174, 167, 152), Color::Rgb(21, 21, 21));
     let theme = UiTheme {
         dialog_selected_bg: sand,
-        dialog_selected_fg: Some(night),
+        boxes: BoxColors {
+            selected_fg: Some(night),
+            ..BoxColors::UNSET
+        },
         ..UiTheme::default()
     };
     let grid = render(&tree, &theme);

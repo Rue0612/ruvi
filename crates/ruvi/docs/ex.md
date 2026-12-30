@@ -15,7 +15,7 @@ A command's name works in any case: `:packages` and `:Packages` are the same, an
 - `:wa` (`:wall`) — Save every changed file. One without a name can't be written: the others are, then an error says so (`:wqa` doesn't quit)
 - `:cq` / `:cquit` — Quit at once with exit code `1`, saving nothing
 - `:e [file]` — Open a file in its own tab, or go to the tab it has
-- `:e!` — Reload from disk, dropping unsaved changes
+- `:e!` — Reload from disk, dropping unsaved changes. `u` brings them back
 - `:lsprename {name}` — Rename the symbol under the cursor (`:help lsp`)
 - `:checkhealth` / `:che` — Find what doesn't work, and how to fix it. Problems come first, errors before warnings; what works is folded below, one line for each part of Ruvi (`za` opens it). It looks at your settings, terminal and clipboard, the programs Ruvi uses, language servers and plugins. It starts no program and uses no network
 - `:lspinfo` — Show the language servers: running, starting, failed, untrusted and off-limits
@@ -94,6 +94,7 @@ A line you type at the `:` prompt can run a program. It takes the whole line, `|
 - `:!{command}` — Run it and show what it prints, errors included, in a read-only view
 - `:[range]!{command}` — Give it those lines and put what it prints in their place (`:%!sort`, `:'<,'>!column -t`)
 - `:[range]r !{command}` (`:read`) — Put what it prints below the line (`:r !date`, `:0r !cat header`)
+- `:!{command} &` — Leave it running and go on at once
 - `:!!` — Run the last one again; `:!! -l` adds to it
 
 It runs with `$SHELL -c`, or `/bin/sh` without one, in the working directory (`:pwd`). It is your own program, as in a terminal: outside the sandbox of plugins and agents, with your files, environment and network.

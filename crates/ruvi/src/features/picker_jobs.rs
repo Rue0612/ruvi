@@ -93,9 +93,14 @@ impl Picker {
 
     fn apply_scanned_index(&mut self, index: Arc<FileIndex>) -> bool {
         let query = self.query.clone();
+        let chosen = self.selected;
         if let Some(files) = self.source_as_mut::<FilesSource>() {
-            files.set_index(index, &query);
-            self.select_first();
+            let row = files.set_index(index, &query, chosen);
+            // On the first row nothing was chosen yet: the best match stays there.
+            match row.filter(|_| chosen > 0 && self.restoring.is_none()) {
+                Some(row) => self.selected = row,
+                None => self.select_first(),
+            }
             return true;
         }
         if let Some(grep) = self.source_as_mut::<GrepSource>()
