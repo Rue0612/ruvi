@@ -12,8 +12,9 @@ use super::inlay::InlayRequest;
 use super::manager::ServerKey;
 use super::navigate::NavRequest;
 use super::refactor::RefactorRequest;
+use super::resolve::ResolveRequest;
 use super::sync::{Notifier, SyncNotice};
-use super::{complete, inlay, navigate};
+use super::{complete, inlay, navigate, resolve};
 
 /// A question about a file, with where its answer goes.
 pub(super) enum Question {
@@ -89,6 +90,19 @@ pub(super) fn spawn_completion(
     tokio::spawn(async move {
         let reply = complete::run(clients, request).await;
         notices.send(SyncNotice::Completion(reply));
+    });
+}
+
+/// Asks the entry's server among `clients` for its import, in the background.
+pub(super) fn spawn_resolve(
+    clients: Vec<Arc<LspClient>>,
+    request: ResolveRequest,
+    notices: &Notifier,
+) {
+    let notices = notices.clone();
+    tokio::spawn(async move {
+        let reply = resolve::run(clients, request).await;
+        notices.send(SyncNotice::Resolved(reply));
     });
 }
 

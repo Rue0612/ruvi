@@ -36,11 +36,13 @@ The signature is one line, above the cursor's. It opens as the arguments of a ca
 
 ### Menus: code actions and completion
 
-The selected row has its own background. There is no mark before it. In completion, the letters the typed word matched stand out, and the types are muted and start in one column.
+The selected row has its own background. There is no mark before it. In completion, the letters the typed word matched stand out, and the types are muted and start in one column. A name that still needs an import has its path there instead of the type.
 
 ![Code actions](https://raw.githubusercontent.com/Rue0612/ruvi-media/07d9100d5b17e29b6bf896cca776940a112781e0/ruvi/diagnostics-cursor-box/3-actions-f.png)
 
 ![Completion](https://raw.githubusercontent.com/Rue0612/ruvi-media/d9e5bf29703742b203ae19b51365a154147176b1/ruvi/float-details/3-completion-f.png)
+
+![Names that need an import, among others that don't](https://raw.githubusercontent.com/Rue0612/ruvi-media/b05c3d21ab3ef77e47d7b1c7586571f4ae10aec3/ruvi/automatic-imports/1-menu.png)
 
 A file path lists its folder, folders first, each entry with its file icon. Without a Nerd Font, `dir` and `fil` take their place.
 
