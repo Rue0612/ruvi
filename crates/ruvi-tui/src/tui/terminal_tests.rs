@@ -439,3 +439,47 @@ fn a_copy_through_the_terminal_carries_the_text_in_base64() {
     let command = copy_command("a\x1b\\b").to_string();
     assert_eq!(command, "\x1b]52;c;YRtcYg==\x1b\\");
 }
+
+fn shown(serializer: &mut FrameSerializer, color: Option<Color>) -> String {
+    let mut grid = CellGrid::new(2, 1);
+    grid.set_cursor_color(color);
+    String::from_utf8_lossy(serializer.serialize(&grid)).into_owned()
+}
+
+#[test]
+fn the_cursors_color_is_sent_when_it_changes_and_given_back() {
+    let (white, red) = (Color::Rgb(255, 255, 255), Color::Rgb(255, 0, 10));
+    let mut serializer = FrameSerializer::new();
+    assert!(!shown(&mut serializer, None).contains("\x1b]"));
+    let first = shown(&mut serializer, Some(white));
+    assert!(first.contains("\x1b]12;#ffffff\x1b\\"), "{first:?}");
+    assert!(!shown(&mut serializer, Some(white)).contains("\x1b]"));
+    let next = shown(&mut serializer, Some(red));
+    assert!(next.contains("\x1b]12;#ff000a\x1b\\"), "{next:?}");
+    // After a suspend the terminal has its own color again.
+    serializer.invalidate_all();
+    let again = shown(&mut serializer, Some(red));
+    assert!(again.contains("\x1b]12;#ff000a\x1b\\"), "{again:?}");
+    let back = shown(&mut serializer, None);
+    assert!(back.contains("\x1b]112\x1b\\"), "{back:?}");
+    assert!(!shown(&mut serializer, None).contains("\x1b]"));
+}
+
+#[test]
+fn a_cursor_without_a_color_of_its_own_sends_nothing() {
+    let mut no_color = FrameSerializer::with_no_color(true);
+    assert!(!shown(&mut no_color, Some(Color::Rgb(1, 2, 3))).contains("\x1b]"));
+    let mut serializer = FrameSerializer::new();
+    assert!(!shown(&mut serializer, Some(Color::Reset)).contains("\x1b]"));
+}
+
+#[test]
+fn leaving_gives_the_cursors_color_back_only_if_it_was_changed() {
+    let leave = |colored| {
+        let mut out = Vec::new();
+        write_leave(&mut out, colored).unwrap();
+        String::from_utf8(out).unwrap()
+    };
+    assert_eq!(leave(false).as_bytes(), LEAVE_MODES);
+    assert!(leave(true).contains("\x1b]112\x1b\\"));
+}

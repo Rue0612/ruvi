@@ -9,7 +9,7 @@ use crate::ui::block::BAR;
 use crate::ui::grid::{CellGrid, CellModifiers, Color};
 use crate::ui::overlays::{Span, put_spans};
 use crate::ui::render::UiTheme;
-use crate::ui::render::contrast::readable_on;
+use crate::ui::render::contrast::{LEAST_CONTRAST, readable_on};
 
 /// The gap between the stripe and the block of a selected row, drawn in the
 /// middle of the bar's column: what is left of it is the stripe, what is
@@ -49,7 +49,7 @@ impl BlockRow {
         let bg = theme.dialog_selected_bg;
         let ink = theme.dialog_selected_fg.map(|text| Ink {
             text,
-            found: readable_on(theme.statusline_mode_bg, bg),
+            found: readable_on(theme.statusline_mode_bg, bg, LEAST_CONTRAST),
         });
         Self {
             bg,

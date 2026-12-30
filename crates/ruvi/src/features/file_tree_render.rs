@@ -73,7 +73,8 @@ impl FileTree {
             let look = if selected {
                 let look = select_block_row(grid, row, layout.row, theme);
                 if self.prompt.is_none() && self.side.has_keys() {
-                    grid.set_cursor(Some((row, list.col)), CursorShape::Block);
+                    let name = self.name_col(entry).min(list.width.saturating_sub(1));
+                    grid.set_cursor(Some((row, list.col + name)), CursorShape::Block);
                 }
                 look
             } else {
@@ -94,6 +95,14 @@ impl FileTree {
                 look.put(grid, (row, list.col + list.width - 1), &span, 1);
             }
         }
+    }
+
+    /// Columns before the name of an entry. The cursor goes after them: an icon
+    /// may be drawn wider than its cell, and the cursor would cut it.
+    fn name_col(&self, entry: &FileTreeEntry) -> u16 {
+        let lines = entry.depth.saturating_mul(display_width(GUIDE));
+        let before = lines.saturating_add(display_width(&self.entry_icon(entry)));
+        u16::try_from(before).unwrap_or(u16::MAX)
     }
 
     /// The lines, icon and name of an entry, with what the filter found.

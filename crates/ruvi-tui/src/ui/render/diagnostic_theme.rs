@@ -2,7 +2,7 @@
 
 use ruvi_core::diagnostics::DiagnosticSeverity;
 
-use super::contrast::{contrast, readable_on};
+use super::contrast::{LEAST_CONTRAST, contrast, readable_on};
 use super::{Color, UiTheme, diagnostic_fg};
 
 /// Whether a theme draws messages as blocks, and the fills it sets for them
@@ -46,7 +46,7 @@ impl UiTheme {
         };
         let fill = set.unwrap_or_else(|| diagnostic_fg(severity, self));
         let text = if matches!(fill, Color::Rgb(..)) {
-            self.text_on(fill)
+            self.text_on(fill, LEAST_CONTRAST)
         } else {
             // The terminal's own background, as behind a message with no fill.
             diagnostic_fg(severity, self)
@@ -56,8 +56,8 @@ impl UiTheme {
 
     /// The theme's color that reads best on `fill`: its text, its background
     /// or the text of the statusline's mode, which is on a fill too. When none
-    /// has enough contrast, that one moves toward black or white until it has.
-    fn text_on(&self, fill: Color) -> Color {
+    /// has `least` contrast, that one moves toward black or white until it has.
+    pub(in crate::ui::render) fn text_on(&self, fill: Color, least: f64) -> Color {
         let on_fill = |color: Color| contrast(color, fill).unwrap_or_default();
         let mut own = self.statusline_mode_fg;
         for color in [self.fg, self.bg] {
@@ -65,13 +65,12 @@ impl UiTheme {
                 own = color;
             }
         }
-        readable_on(own, fill)
+        readable_on(own, fill, least)
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::super::contrast::LEAST_CONTRAST;
     use super::*;
 
     const SEVERITIES: [DiagnosticSeverity; 4] = [

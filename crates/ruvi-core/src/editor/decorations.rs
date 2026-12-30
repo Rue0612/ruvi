@@ -7,6 +7,9 @@ use super::*;
 #[cfg(feature = "treesitter")]
 const TODO_CONTEXT_ROWS: usize = 10;
 
+/// Row and byte range of the match a search is on.
+pub(super) type CurrentMatch = Option<(BufferRow, usize, usize)>;
+
 impl EditorState {
     /// Syntax highlights for the rows a window currently shows, plus (when
     /// `todo_comments` is enabled and the viewport starts below row 0) the
@@ -384,6 +387,21 @@ impl EditorState {
             self.search_match_starts = Arc::new(Vec::new());
         }
         self.current_search_match = None;
+    }
+
+    /// The match a search is on: the one at the cursor's row and byte, so none
+    /// between matches. What marks matches without their positions, such as
+    /// the questions of `:s///c`, names the current one itself.
+    pub(super) fn search_match_at(&self, row: BufferRow, byte_col: usize) -> CurrentMatch {
+        if self.search_match_starts.is_empty() {
+            return self.current_search_match;
+        }
+        let found = self.search_highlights.get(&row)?;
+        let holds = |&&(start, end): &&(usize, usize)| (start..end).contains(&byte_col);
+        found
+            .iter()
+            .find(holds)
+            .map(|&(start, end)| (row, start, end))
     }
 
     /// Search highlights intersecting the rows `win` currently shows.

@@ -135,6 +135,17 @@ impl DiffTheme {
     }
 }
 
+impl ChatColors {
+    /// The chat's colors in the high contrast theme.
+    #[must_use]
+    pub const fn high_contrast() -> Self {
+        Self {
+            panel_bg: Some(Color::Rgb(36, 40, 54)),     // #242836
+            selected_bg: Some(Color::Rgb(82, 90, 124)), // #525A7C (2.2:1 vs panel_bg)
+        }
+    }
+}
+
 impl UiTheme {
     /// Returns the built-in dark `high-contrast` theme with transparent (`Color::Reset`) background.
     #[must_use]
@@ -184,12 +195,13 @@ impl UiTheme {
             diff: DiffTheme::high_contrast(),
             git: GitTheme::high_contrast(),
             debug: DebugTheme::high_contrast(),
-            search_fg: Color::Rgb(0, 0, 0),          // #000000
+            search_fg: Some(Color::Rgb(0, 0, 0)),    // #000000
             search_bg: Color::Rgb(166, 248, 255),    // #A6F8FF (17.5:1)
-            cursearch_fg: Color::Rgb(0, 0, 0),       // #000000
+            cursearch_fg: Some(Color::Rgb(0, 0, 0)), // #000000
             cursearch_bg: Color::Rgb(255, 240, 128), // #FFF080 (18.6:1)
-            yank_fg: Color::Rgb(0, 0, 0),            // #000000
-            yank_bg: Color::Rgb(166, 255, 178),      // #A6FFB2 (17.4:1)
+            cursor_bg: None,
+            yank_fg: Color::Rgb(0, 0, 0),       // #000000
+            yank_bg: Color::Rgb(166, 255, 178), // #A6FFB2 (17.4:1)
             packages_ok_fg: Color::Rgb(166, 255, 178),
             packages_outdated_fg: Color::Rgb(255, 240, 128),
             packages_failed_fg: Color::Rgb(255, 196, 208),
@@ -200,10 +212,7 @@ impl UiTheme {
                 ..PluginColors::UNSET
             },
             plugin_themes: BTreeMap::new(),
-            transcript: ChatColors {
-                panel_bg: Some(Color::Rgb(36, 40, 54)),     // #242836
-                selected_bg: Some(Color::Rgb(82, 90, 124)), // #525A7C (2.2:1 vs panel_bg)
-            },
+            transcript: ChatColors::high_contrast(),
             map: MapTheme::high_contrast(),
             indent_guide_fg: Color::Rgb(176, 184, 204), // #B0B8CC (10.3:1)
             indent_scope_fg: Color::Rgb(255, 255, 255), // #FFFFFF (21:1)
