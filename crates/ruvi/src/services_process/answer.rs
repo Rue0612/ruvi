@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use ruvi_core::packages::PackageError;
 use ruvi_core::packages::manager::Manager;
-use ruvi_core::persistence::{create_private_dir, write_private_atomic};
+use ruvi_core::persistence::{create_private_dir, write_private_transient};
 use ruvi_core::plugin_env::plugin_env;
 use ruvi_core::sandbox::{
     BUBBLEWRAP_PROGRAM, SandboxLauncher, ServiceBubblewrap, ServiceGrants, Trampoline,
@@ -257,7 +257,7 @@ impl Start {
             self.paths
                 .state_dir
                 .join(format!("{}-{}-service.log", slot.plugin(), folders.key()));
-        let written = write_private_atomic(&log, b"")
+        let written = write_private_transient(&log, b"")
             .and_then(|()| File::options().append(true).open(&log))
             .map_err(|err| format!("cannot write {}: {err}", log.display()))?;
         let job = Job {

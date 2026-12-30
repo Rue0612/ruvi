@@ -134,7 +134,7 @@ pub fn ensure_secure_dir(dir: &Path) -> io::Result<()> {
 /// The folder of `path` becomes private (`0o700`); for a folder that is Ruvi's own data.
 pub fn write_secure_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     ensure_secure_dir(parent_of(path))?;
-    replace_private(path, bytes)
+    replace_private(path, bytes, Sync::ToDisk)
 }
 
 /// Like [`write_secure_atomic`], but a folder that is there keeps its
@@ -144,7 +144,25 @@ pub fn write_secure_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
 /// When the folder or the file can't be written.
 pub fn write_private_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     create_private_dir(parent_of(path))?;
-    replace_private(path, bytes)
+    replace_private(path, bytes, Sync::ToDisk)
+}
+
+/// Like [`write_private_atomic`], for a file that a crash may lose, such as the
+/// key of a running process. It doesn't wait for the disk, which can take
+/// seconds while a large file written just before is still on its way there.
+///
+/// # Errors
+/// When the folder or the file can't be written.
+pub fn write_private_transient(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    create_private_dir(parent_of(path))?;
+    replace_private(path, bytes, Sync::Later)
+}
+
+/// Whether a write waits until the disk has the file.
+#[derive(Clone, Copy, PartialEq)]
+enum Sync {
+    ToDisk,
+    Later,
 }
 
 fn parent_of(path: &Path) -> &Path {
@@ -153,7 +171,7 @@ fn parent_of(path: &Path) -> &Path {
         .unwrap_or_else(|| Path::new("."))
 }
 
-fn replace_private(path: &Path, bytes: &[u8]) -> io::Result<()> {
+fn replace_private(path: &Path, bytes: &[u8], sync: Sync) -> io::Result<()> {
     let mut temp = NamedTempFile::new_in(parent_of(path))?;
     #[cfg(unix)]
     {
@@ -163,7 +181,9 @@ fn replace_private(path: &Path, bytes: &[u8]) -> io::Result<()> {
     }
 
     temp.as_file_mut().write_all(bytes)?;
-    temp.as_file().sync_all()?;
+    if sync == Sync::ToDisk {
+        temp.as_file().sync_all()?;
+    }
     temp.persist(path).map_err(|e| e.error)?;
     Ok(())
 }

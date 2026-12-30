@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::io::Errno;
 use rustix::process::{Resource, Rlimit, getrlimit, setrlimit, setsid};
-use ruvi_core::persistence::write_private_atomic;
+use ruvi_core::persistence::write_private_transient;
 
 use super::answer::Answers;
 use super::peer::is_same_user;
@@ -166,7 +166,7 @@ fn new_key(place: &Place) -> Result<String, String> {
         let _ = write!(key, "{byte:02x}");
         key
     });
-    write_private_atomic(&place.key, key.as_bytes())
+    write_private_transient(&place.key, key.as_bytes())
         .map_err(|err| format!("cannot write {}: {err}", place.key.display()))?;
     Ok(key)
 }
