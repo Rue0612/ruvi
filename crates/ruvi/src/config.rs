@@ -6,8 +6,7 @@
 //!   files (`trusted_roots.toml`, `ruvi.log`) written with `0o600`.
 
 use std::collections::BTreeMap;
-use std::fs::{self};
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use compact_str::CompactString;
@@ -571,6 +570,9 @@ pub struct RuviConfig {
     pub tab_preview_hold: u64,
     /// Enable the built-in file tree (`\` key and `ruvi <dir>`) (`true`).
     pub file_tree: bool,
+    /// While the services of plugins run, show an icon in the system's tray
+    /// (`true`). Linux only.
+    pub tray_icon: bool,
     /// The file tree as a box or a sidebar (`"float"`).
     pub file_tree_layout: FileTreeLayout,
     /// Columns of the file tree's sidebar (`35`).
@@ -716,6 +718,7 @@ impl Default for RuviConfig {
             syntax_indent: true,
             fixendofline: true,
             file_tree: true,
+            tray_icon: true,
             file_tree_layout: FileTreeLayout::Float,
             file_tree_width: FILE_TREE_WIDTH,
             picker_layout: PickerLayout::default(),
@@ -915,25 +918,6 @@ impl RuviConfig {
             ruvi_modal::IncCommandMode::Split
         }
     }
-}
-
-fn normalize_trust_path(path: &Path) -> PathBuf {
-    if let Ok(canon) = fs::canonicalize(path) {
-        return canon;
-    }
-    let mut out = PathBuf::new();
-    for comp in path.components() {
-        match comp {
-            Component::CurDir => {}
-            Component::ParentDir => {
-                if !out.pop() {
-                    out.push(comp.as_os_str());
-                }
-            }
-            other => out.push(other.as_os_str()),
-        }
-    }
-    out
 }
 
 mod approve;

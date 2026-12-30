@@ -20,6 +20,7 @@ A page doesn't repeat what [`docs/decisions/`](../decisions/README.md) and `:hel
 | Packages (`:packages`) | [packages.md](packages.md) |
 | Board: a map of cards in columns | [board.md](board.md) |
 | Search | [pickers.md](pickers.md) |
+| Tray icon of the services | [tray-icon.md](tray-icon.md) |
 
 ## What a page holds
 
