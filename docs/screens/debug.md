@@ -74,6 +74,16 @@ First the text, then a question that shows all of it, with Cancel selected. The 
 
 ![The question](https://raw.githubusercontent.com/Rue0612/ruvi-media/3f7389924b078b484b6bfe7a7331178c8160f60c/ruvi/debugger-run/5-ask.png)
 
+### 10. Saved breakpoints
+
+Only with `[history.breakpoints]` on. Those with a condition or a message come back turned off, with a gray sign:
+
+![Breakpoints that came back](https://raw.githubusercontent.com/Rue0612/ruvi-media/6c7f253cc5148fafbce1f589a3a86ce74013c65d/ruvi/debugger-saved/back.png)
+
+The first start shows all of them and asks, with "Leave them off" selected:
+
+![The question about saved breakpoints](https://raw.githubusercontent.com/Rue0612/ruvi-media/6c7f253cc5148fafbce1f589a3a86ce74013c65d/ruvi/debugger-saved/ask.png)
+
 ## Actions
 
 | `config.toml` name | Key | What it does |
@@ -96,6 +106,7 @@ Everything takes the mouse too: the panel, the wheel over the output, the window
 | What | Theme key |
 | --- | --- |
 | Signs: plain, with a condition, that print | `debug_breakpoint_fg`, `debug_condition_fg`, `debug_log_fg` |
+| The sign of a saved one that is off | `gutter_fg` |
 | The line that runs next | `debug_stopped_fg`, `debug_stopped_bg` |
 | "this test" in the choices | `debug_log_fg` |
 | Values after the code | `debug_value_fg` |
@@ -114,7 +125,4 @@ Any front end keeps the parts, the values beside the code and the question befor
 - It always stops at a panic, before the values are gone. No option turns it off: `<F5>` goes on.
 - A variable that is watched or shown at the cursor is only read from the program's memory. It never runs code, so it needs no question, and `total(x)` can't be watched.
 - Conditions, messages and expressions run code, so they come only from what the user types in these windows ([decision 0059](../decisions/0059-the-debugger-talks-over-pipes.md)).
-
-## Not built yet
-
-Saving the breakpoints.
+- Breakpoints are kept between sessions only when the user turns it on, for 30 days, in Ruvi's own folder ([decision 0049](../decisions/0049-histories-are-opt-in.md)).
