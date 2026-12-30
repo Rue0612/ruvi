@@ -198,6 +198,7 @@ A plugin's walkthrough has its own tab: a tree drawn left to right, with a box p
 - `y` / `n` — Accept / reject the changes on screen (`:help map-review`)
 - `-` — Back from a group to the whole map
 - `q` — Back to the review
+- A letter or digit in the bar at the bottom — What the plugin can do with the whole map. The keys above come first; a right click on the map shows them all
 - `<Tab>` / `<S-Tab>` — Next / previous filter
 - `m` — Same as `<leader>htm`
 - `o` — Same as `<leader>hto`

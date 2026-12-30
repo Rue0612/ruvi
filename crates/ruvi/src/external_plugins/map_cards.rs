@@ -25,6 +25,7 @@ use super::map_menu::menu_keys;
 use super::map_review;
 use super::map_tab::{MapTabs, canvas_size, layout_here, map_area, sizes};
 use super::map_typing::OverCard;
+use super::map_whole;
 
 /// Word for the keys that move between cards.
 const MOVE: &str = "move";
@@ -57,6 +58,8 @@ pub(crate) struct CardKeys {
     pub(super) views: ViewKeys,
     /// The keys that answer a review's node, and what they do.
     pub(super) answers: Vec<(String, &'static str)>,
+    /// The characters no action of a whole map can have.
+    pub(super) kept: Vec<char>,
 }
 
 #[cfg(test)]
@@ -86,6 +89,7 @@ impl CardKeys {
                 board: keys(&[BOARD]),
             },
             answers: map_review::answer_keys(registry),
+            kept: map_whole::kept_keys(registry),
         }
     }
 

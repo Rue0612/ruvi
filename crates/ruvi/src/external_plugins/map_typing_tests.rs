@@ -51,7 +51,9 @@ fn write(ui: &mut PluginUi, editor: &EditorState, text: &str) {
 fn sent(ui: &mut PluginUi) -> Vec<(String, String, Option<String>)> {
     let sent = ui.flows.take_outgoing().into_iter();
     sent.filter_map(|out| match out {
-        FlowOutgoing::Action { params, .. } => Some((params.node, params.action, params.text)),
+        FlowOutgoing::Action { params, .. } => {
+            Some((params.node.unwrap(), params.action, params.text))
+        }
         FlowOutgoing::Closed { .. } => None,
     })
     .collect()

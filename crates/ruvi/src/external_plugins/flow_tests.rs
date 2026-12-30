@@ -138,6 +138,7 @@ fn open_params() -> UiFlowOpenParams {
         layout: ruvi_protocols::plugin::FlowLayout::default(),
         summary: Vec::new(),
         back: false,
+        actions: Vec::new(),
     }
 }
 
@@ -226,7 +227,7 @@ fn inline_reply_submits_action_without_closing_and_live_updates() {
             plugin: "ai".into(),
             params: UiFlowActionParams {
                 flow: res.flow,
-                node: "entry".into(),
+                node: Some("entry".into()),
                 action: "fix".into(),
                 text: None,
             },
@@ -249,7 +250,7 @@ fn inline_reply_submits_action_without_closing_and_live_updates() {
             plugin: "ai".into(),
             params: UiFlowActionParams {
                 flow: res.flow,
-                node: "entry".into(),
+                node: Some("entry".into()),
                 action: "reply".into(),
                 text: Some("check alg".into()),
             },
@@ -289,6 +290,7 @@ fn inline_reply_submits_action_without_closing_and_live_updates() {
                 active_filter: FlowFilterUpdate::Keep,
                 groups: None,
                 columns: None,
+                actions: None,
                 summary: None,
             },
         )

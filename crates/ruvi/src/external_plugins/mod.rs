@@ -53,6 +53,7 @@ mod map_read;
 mod map_review;
 mod map_tab;
 mod map_typing;
+mod map_whole;
 pub(crate) mod open;
 pub mod packages;
 pub(crate) mod review;

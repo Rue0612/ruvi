@@ -26,8 +26,8 @@ use ruvi_tui::ui::{CellGrid, UiTheme};
 
 use self::convert::{
     flow_err_to_rpc, from_proto_filter_update, from_proto_layout, from_proto_mode,
-    jump_target_from, map_columns, map_edges, map_ends, map_filters, map_groups, map_nodes,
-    map_spans,
+    jump_target_from, map_actions, map_columns, map_edges, map_ends, map_filters, map_groups,
+    map_nodes, map_spans,
 };
 
 /// Editor navigation target requested when a flow activates or switches nodes.
@@ -160,6 +160,7 @@ impl PluginFlows {
             groups: params.groups.map(map_groups),
             columns: params.columns.map(map_columns),
             summary: params.summary.map(map_spans),
+            map_actions: params.actions.map(map_actions),
         };
         self.store
             .update(plugin, params.flow.0, spec)
@@ -306,6 +307,24 @@ impl PluginFlows {
         }
     }
 
+    /// Tells the plugin of flow `id` to run action `action` of its whole
+    /// map, if it still offers it.
+    pub fn trigger_on_map(&mut self, id: u64, action: &str) {
+        let session = self.store.get(id);
+        let offers = |s: &&FlowSession| s.map_actions.iter().any(|a| a.id == action);
+        if let Some(session) = session.filter(offers) {
+            self.outbox.push(FlowOutgoing::Action {
+                plugin: session.plugin.clone(),
+                params: UiFlowActionParams {
+                    flow: FlowId(id),
+                    node: None,
+                    action: action.to_owned(),
+                    text: None,
+                },
+            });
+        }
+    }
+
     /// Sends `text` to action `action` of node `node` of flow `id`, which
     /// asked for it.
     pub fn send_text(&mut self, id: u64, (node, action): (&str, &str), text: &str) {
@@ -421,7 +440,7 @@ impl PluginFlows {
             plugin: event.plugin,
             params: UiFlowActionParams {
                 flow: FlowId(event.flow),
-                node: event.node,
+                node: Some(event.node),
                 action: event.action,
                 text: event.text,
             },
@@ -461,6 +480,7 @@ fn open_spec(params: UiFlowOpenParams) -> FlowOpenSpec {
         columns: map_columns(params.columns),
         summary: map_spans(params.summary),
         back: params.back,
+        map_actions: map_actions(params.actions),
     }
 }
 

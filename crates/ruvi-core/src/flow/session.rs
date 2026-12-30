@@ -3,6 +3,7 @@
 use std::path::Path;
 
 use super::card::{FlowColumnState, FlowLayout, FlowSpan};
+use super::map_actions::FlowMapActionState;
 use super::types::{
     CodeAnchor, FlowActionEvent, FlowBranch, FlowEdgeState, FlowFilterState, FlowGroupState,
     FlowInputState, FlowNodeState, FlowSnapshot, FlowTarget, FlowViewMode, MAX_INPUT_CHARS,
@@ -44,6 +45,8 @@ pub struct FlowSession {
     pub summary: Vec<FlowSpan>,
     /// Going out of the outer map of an [`FlowLayout::Around`] flow closes it.
     pub back: bool,
+    /// What can be done with the whole map.
+    pub map_actions: Vec<FlowMapActionState>,
     /// Monotonic revision incremented on every state mutation.
     pub(crate) revision: u64,
 }
@@ -66,6 +69,7 @@ impl PartialEq for FlowSession {
             && self.columns == other.columns
             && self.summary == other.summary
             && self.back == other.back
+            && self.map_actions == other.map_actions
     }
 }
 
