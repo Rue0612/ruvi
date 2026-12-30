@@ -198,7 +198,7 @@ fn horizontal_prompt_scrolling_and_bar_cursor_in_narrow_terminal() {
         "expected start visible: {home_line:?}"
     );
     assert!(
-        home_line.contains("…│"),
+        home_line.trim_end().ends_with('…'),
         "expected trailing ellipsis: {home_line:?}"
     );
     let cur_cell = grid.get(row, col).expect("cell at cursor");
@@ -221,7 +221,7 @@ fn horizontal_prompt_scrolling_and_bar_cursor_in_narrow_terminal() {
         "expected edited char visible: {mid_line:?}"
     );
     assert!(
-        mid_line.contains("…│"),
+        mid_line.trim_end().ends_with('…'),
         "expected trailing ellipsis: {mid_line:?}"
     );
     let prev_cell = grid.get(row, col - 1).expect("cell before cursor");
@@ -250,7 +250,7 @@ fn empty_directory_and_zero_match_filter_render_muted_placeholders() {
     let mut grid = CellGrid::new(60, 16);
     tree.render_into_grid(&mut grid, &theme);
 
-    let empty_row = find_text_row(&grid, "  Empty directory").expect("empty placeholder rendered");
+    let empty_row = find_text_row(&grid, "Empty directory").expect("empty placeholder rendered");
     assert_eq!(
         row_fg_for_substring(&grid, empty_row, "Empty"),
         Some(theme.gutter_fg)

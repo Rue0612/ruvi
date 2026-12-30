@@ -6,7 +6,7 @@
 use std::fmt::Write as _;
 use std::path::Path;
 
-use ruvi_core::overlays::{DialogChoice, DialogSnapshot};
+use ruvi_core::overlays::{DialogChoice, DialogKind, DialogSnapshot};
 
 use super::dialog::{DialogOwner, DialogResolution};
 use crate::external_plugins::review_runs::RunningFile;
@@ -160,6 +160,7 @@ fn accept_file_dialog(path: &str, unopened: usize) -> DialogSnapshot {
         KEEP_REVIEWING,
     )
     .select(KEEP_REVIEWING)
+    .of_kind(DialogKind::Caution)
 }
 
 /// What a review's answers were, in words.
@@ -199,6 +200,11 @@ fn finish_dialog(
     }
     body.extend(unsaved.iter().cloned());
     body.push("Apply the review?".to_owned());
+    let kind = if files.is_empty() {
+        DialogKind::Plain
+    } else {
+        DialogKind::Caution
+    };
     DialogSnapshot::new(
         FINISH_TITLE,
         body,
@@ -209,6 +215,7 @@ fn finish_dialog(
         KEEP_REVIEWING,
     )
     .select(KEEP_REVIEWING)
+    .of_kind(kind)
 }
 
 /// Carries out the answer to the question before applying `review`.

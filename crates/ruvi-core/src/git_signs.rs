@@ -14,10 +14,10 @@ use crate::diff::{compute_hunks, diff_line_count};
 mod base;
 pub mod blame;
 mod counts;
+mod files;
 mod git;
 pub(crate) mod hunks;
 mod index;
-pub mod status;
 mod style;
 mod worker;
 
@@ -27,13 +27,14 @@ pub(crate) use git::safe_git;
 
 pub use blame::{Blame, BlameCommit};
 pub use counts::GitCounts;
+pub use files::{FileState, file_states};
 pub use hunks::GitPick;
 pub use style::{GitCell, GitSignChars, GitSignStyle};
 pub use worker::{DiffBase, GitSignsWorker};
 
 #[cfg(test)]
 #[path = "git_signs/tests.rs"]
-mod tests;
+pub(crate) mod tests;
 
 #[cfg(test)]
 #[path = "git_signs/stage_tests.rs"]

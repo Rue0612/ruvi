@@ -69,6 +69,9 @@ pub(crate) fn write_temp(
                 writer.write_all(chunk.as_bytes())?;
             }
         }
+        if buffer.lacks_last_break() {
+            writer.write_all(if use_crlf { b"\r\n" } else { b"\n" })?;
+        }
         writer.flush()?;
     }
 

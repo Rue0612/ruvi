@@ -5,7 +5,7 @@ use ruvi_modal::{CommandId, KeyPress};
 use ruvi_tui::ui::{CellGrid, MouseEvent, UiTheme, draw_context_menu};
 
 use super::{FileTree, FileTreeOutcome, PLUGIN_NAME};
-use crate::plugin::{HostRequest, Plugin, PluginContext};
+use crate::plugin::{HostRequest, Plugin, PluginContext, PluginEvent};
 
 impl FileTree {
     /// Turns an action outcome into requests for the host.
@@ -13,7 +13,7 @@ impl FileTree {
         match outcome {
             FileTreeOutcome::None | FileTreeOutcome::Close => {}
             FileTreeOutcome::OpenFile(path) => {
-                self.close();
+                self.leave_or_close();
                 cx.request(HostRequest::OpenFile(path));
             }
             FileTreeOutcome::YankPath(path) => {
@@ -40,13 +40,21 @@ impl Plugin for FileTree {
     fn handle_command(&mut self, cmd: &CommandId, cx: &mut PluginContext<'_>) -> bool {
         self.follow_tab_root(cx.tab_root);
         let outcome = Self::handle_command(self, cmd);
+        self.read_hints(cx.registry);
         self.sync_scroll(cx);
         self.request_outcome(outcome, cx);
         true
     }
 
     fn has_focus(&self) -> bool {
-        self.is_open()
+        self.is_open() && self.side.has_keys()
+    }
+
+    fn on_event(&mut self, _event: &PluginEvent, _cx: &mut PluginContext<'_>) {
+        // A sidebar stays open while files are written.
+        if self.is_open() {
+            self.reread();
+        }
     }
 
     fn handle_key(&mut self, key: KeyPress, cx: &mut PluginContext<'_>) {
@@ -56,6 +64,7 @@ impl Plugin for FileTree {
         } else {
             self.handle_popup_key(key, cx.registry)
         };
+        self.read_hints(cx.registry);
         self.sync_scroll(cx);
         self.request_outcome(outcome, cx);
     }
@@ -74,7 +83,12 @@ impl Plugin for FileTree {
 
     fn render(&self, grid: &mut CellGrid, theme: &UiTheme) {
         if self.is_open() {
-            self.render_into_grid(grid, theme);
+            // The sidebar itself is drawn with the windows, under what floats.
+            if self.side.is_docked() {
+                self.show_sidebar_cursor(grid);
+            } else {
+                self.render_into_grid(grid, theme);
+            }
             if let Some(menu) = self.menu() {
                 draw_context_menu(grid, theme, menu);
             }

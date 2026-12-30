@@ -1,92 +1,68 @@
 # Key hints
 
-A panel that lists the keys that can come next, in the style of [which-key.nvim](https://github.com/folke/which-key.nvim). `which_key = false` turns it off. Pictures: Ruvi at `ede6406`, except motions at `fd81e1e`, default theme, 100×28 cells, without a Nerd Font, in a terminal window frame.
+The panel that lists the keys that can come next. It follows Rue's which-key setup in Neovim. Pictures: default theme, no Nerd Font.
 
 ## What it is for
 
-To finish a command you only remember the start of, and to learn the keys as you use them. It takes no decision and runs nothing by itself: the keys you type go on to the editor as usual.
+To see what you can type after a key that starts a longer command, without leaving the file.
 
-## When it opens
+## States
 
-| After | What it lists |
-| --- | --- |
-| `<leader>`, `g`, `z`, `Z`, `[`, `]`, `<C-w>`, and any longer unfinished shortcut | The next keys |
-| An operator (`d`, `c`, `y`, `>`, `<`) | Motions and text objects |
-| `i` or `a` after an operator or in Visual | Text objects |
-| `"` | Registers that hold something, with their text |
-| `'` or `` ` `` | Marks that are set, with their line or file |
-| `v` (charwise Visual) | Motions, until the next key |
+### 1. Low band (default)
 
-While it lists the keys after a prefix that does nothing alone, the prefix doesn't time out: it waits for you.
+Across the whole bottom, over the status line, with four rows of keys. Above them: the keys typed so far, what they wait for (`Delete inside`), how many keys there are, and `Bksp back`, `Esc close`.
 
-Keys after `<leader>`:
+![Low band](https://raw.githubusercontent.com/Rue0612/ruvi-media/1f01fefbf5cc09237946a251ef12f9b15ecddf5d/ruvi/key-hints/band.png)
 
-![Key hints after the leader key](https://raw.githubusercontent.com/Rue0612/ruvi-media/244a311a5dc9d7a13ad4ad19aac0954594448027/ruvi/screens-hints-menu/leader.png)
+Groups come last, as `+Name`:
 
-Text objects, after `di`:
+![Leader keys](https://raw.githubusercontent.com/Rue0612/ruvi-media/1f01fefbf5cc09237946a251ef12f9b15ecddf5d/ruvi/key-hints/leader.png)
 
-![Text objects after di](https://raw.githubusercontent.com/Rue0612/ruvi-media/244a311a5dc9d7a13ad4ad19aac0954594448027/ruvi/screens-hints-menu/textobj.png)
+### 2. Corner box
 
-Registers, after `"`:
+At the bottom right, above the status line, in one or two columns, with up to 12 rows of keys.
 
-![Registers](https://raw.githubusercontent.com/Rue0612/ruvi-media/244a311a5dc9d7a13ad4ad19aac0954594448027/ruvi/screens-hints-menu/registers.png)
+![Corner box](https://raw.githubusercontent.com/Rue0612/ruvi-media/1f01fefbf5cc09237946a251ef12f9b15ecddf5d/ruvi/key-hints/corner.png)
 
-Motions, after `d`:
+![Corner box on a small screen](https://raw.githubusercontent.com/Rue0612/ruvi-media/1f01fefbf5cc09237946a251ef12f9b15ecddf5d/ruvi/key-hints/small-corner.png)
 
-![Motions after d](https://raw.githubusercontent.com/Rue0612/ruvi-media/6e0e020828ccd3bf5502aafdb040de1d4ae49b18/ruvi/screens-hints-menu-2/motions.png)
+### 3. The list doesn't fit
 
-## Layout
+The title row says how much is shown and which key shows more. On the last screenful it names the key back.
 
-- Full width, at the bottom, right above the command line.
-- It moves to the top when it would cover the cursor.
-- Entries are `key ➜ description`, in columns, filled top to bottom and then left to right. Keys are aligned on the right so the arrows line up.
-- Order: letters and digits (lowercase before uppercase of the same letter), then other characters, then special keys. **Groups come last,** as `key ➜ +Name`. A group without a name says how many shortcuts it holds.
-- 4 to 25 rows, and never over the command line. A description that doesn't fit ends in `…`.
-- The command line shows what was typed, as `<leader> » u`, and on the right `<esc> close`, `<bs> back` and, when the list scrolls, `<c-d> scroll down`, `<c-u> scroll up`. In a narrow window the help on the right is dropped from its end, so what you typed stays.
-- With `have_nerd_font`, special keys are drawn as icons.
-- Registers and marks are shown on one line each, with `↵` for a line break.
+![First screenful](https://raw.githubusercontent.com/Rue0612/ruvi-media/1f01fefbf5cc09237946a251ef12f9b15ecddf5d/ruvi/key-hints/small.png)
+
+![Last screenful](https://raw.githubusercontent.com/Rue0612/ruvi-media/1f01fefbf5cc09237946a251ef12f9b15ecddf5d/ruvi/key-hints/scrolled.png)
+
+### 4. Cursor near the bottom
+
+The panel never covers the cursor's row: it moves to the top or gets shorter.
+
+![Cursor in the middle of a short screen](https://raw.githubusercontent.com/Rue0612/ruvi-media/1f01fefbf5cc09237946a251ef12f9b15ecddf5d/ruvi/key-hints/low-cursor.png)
 
 ## Actions
 
-These keys are fixed, not set in `[keymaps]`.
-
-| Key | What it does |
+| Action | Key |
 | --- | --- |
-| `<BS>` | Go back one key |
-| `<C-d>`, `<C-u>` | Scroll half a panel, when the list doesn't fit |
-| `<Esc>` | Close, and drop what was typed |
+| Run one of the listed keys | that key |
+| Go back one key | `<BS>` |
+| Next / previous screenful | `<C-d>` / `<C-u>`, mouse wheel over the panel |
+| Close | `<Esc>` |
 
-The list itself follows your `[keymaps]`: a shortcut you add shows with its `desc`, and one you turn off is left out. Where you bind a key that Vim already uses, your description wins.
+Settings: `which_key`, `which_key_position` (`bottom` or `corner`), `which_key_rows` (`0` is 4 at the bottom, 12 in the corner).
 
 ## Colors
 
-| On screen | Theme key |
-| --- | --- |
-| Panel | `bg` |
-| Key | `float_fg` |
-| Arrow, `»`, register and mark text, help words | `which_key_separator_fg` |
-| Description | `which_key_desc_fg` |
-| Group name, help keys | `which_key_group_fg` |
-| Command line | `cmdline_fg`, `cmdline_bg` |
+The box, the typed keys, the title and the key names are those of every dialog. `which_key_desc_fg` for descriptions, `which_key_group_fg` for groups, `which_key_separator_fg` for register and mark contents.
 
 ## Idea or terminal
 
-**Keep in any front end:**
-
-- It opens by itself, only for commands of more than one key, and never needs to be closed to go on typing.
-- It shows your shortcuts, not a fixed list.
-- Groups are told apart from actions by a mark, not only by color.
-- It never covers the cursor.
-
-**Only because of the terminal:**
-
-- A strip across the whole bottom with columns of cells. A graphical version could float a smaller box.
-- Using the command line for what was typed and for the help.
+Any front end keeps: the two places, the number of rows, the count of what is hidden, never covering the cursor's line. The terminal forces whole cells and columns that flow downwards.
 
 ## Choices
 
-The layout and behaviour follow the which-key setup Ruvi's author used in Neovim (classic preset, no delay). There is no record in `docs/decisions/`.
+- Low band by default, corner box as an option, rows configurable (Rue, 2026-12-29).
+- The panel takes at most half of the screen's height.
+- A column is as wide as its own widest entry, at least 14 cells. Neovim uses one width, at least 20, which would hide keys that the picked drawing shows.
+- Scrolling moves a whole screenful, so `13–24 of 24` is exact.
 
-## Not built yet
-
-- No mouse: a click on an entry does nothing.

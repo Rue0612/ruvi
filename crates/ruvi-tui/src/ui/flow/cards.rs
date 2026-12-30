@@ -2,21 +2,23 @@
 //! text on top, the cards and their links, and the keys at the bottom. Every
 //! color comes from the theme (AGENTS.md rule 4).
 
-use ruvi_core::flow::map::{MapBox, MapLayout, MapPlacement, wrap_text};
-use ruvi_core::flow::{FlowBorder, FlowCardState, FlowSpan, FlowStyle};
+use ruvi_core::flow::map::{
+    BOARD_HEAD_ROWS, MapBox, MapLayout, MapPlacement, has_top_row, wrap_text,
+};
+use ruvi_core::flow::{FlowBorder, FlowCardState, FlowLayout, FlowSpan, FlowStyle};
 use ruvi_core::layout::Rect;
-use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
 use crate::ui::PluginRole;
 use crate::ui::grid::{CellGrid, CellModifiers, Color};
 use crate::ui::render::UiTheme;
 use crate::ui::sanitize::sanitize_text;
-use crate::ui::selection::SELECTION_MARKER;
 
+use super::board::{ViewKeys, draw_headings, draw_right_end};
 use super::card_folder::{draw_tab, folder_tint};
 use super::card_links::{draw_labels, draw_links, draw_shapes, faint};
 use super::card_more::draw_more;
+use super::card_pen::Pen;
 use super::layers::style_color;
 use super::map::{Canvas, MAP_HEADER_ROWS, Style, clear, put, put_text};
 
@@ -27,7 +29,7 @@ pub(super) const EDGE: u16 = 1;
 /// Empty columns between two keys.
 pub(super) const KEY_GAP: usize = 3;
 /// The bar on the left of a card with no border.
-const BAR: &str = "▎";
+pub(super) const BAR: &str = "▎";
 /// One filled cell of a progress bar.
 const PROGRESS_FILLED: &str = "━";
 /// One unfilled cell of a progress bar.
@@ -76,12 +78,14 @@ pub struct CardsFrame<'a> {
     /// Cards on their way to their places, with how many columns and rows
     /// from them they show. No line is drawn until they arrive.
     pub gliding: &'a [GlidingCard],
+    /// The keys of the switch between map and board, on a flow with both.
+    pub views: Option<&'a ViewKeys>,
 }
 
 /// A card's id, and how many columns and rows from its place it shows.
 pub type GlidingCard = (String, (isize, isize));
 
-fn text_color(style: FlowStyle, theme: &UiTheme) -> Color {
+pub(super) fn text_color(style: FlowStyle, theme: &UiTheme) -> Color {
     match style {
         FlowStyle::Default => theme.fg,
         style => style_color(style, theme),
@@ -98,24 +102,31 @@ pub fn render_cards(
     theme: &UiTheme,
 ) {
     clear(grid, area, theme);
-    draw_header(map, frame, area, grid, theme);
     let canvas = Canvas {
         rect: cards_canvas(area),
         placement,
     };
+    let end = draw_right_end((map, canvas), frame.views, area, grid, theme);
+    draw_header(map, frame, (area, end), grid, theme);
     draw_shapes(map, canvas, grid, theme);
     let joints = frame.gliding.is_empty().then(|| {
         let joints = draw_links(map, canvas, grid, theme);
         draw_labels(map, canvas, grid, theme);
         joints
     });
+    let is_board = map.shape == FlowLayout::Columns;
     for b in &map.boxes {
-        draw_card(b, on_the_way(&b.id, frame.gliding, canvas), grid, theme);
+        let canvas = on_the_way(&b.id, frame.gliding, canvas);
+        draw_card((b, is_board), canvas, grid, theme);
     }
     if let Some(joints) = joints {
         joints.draw(canvas, grid);
     }
-    draw_more(map, canvas, grid, theme);
+    if is_board {
+        draw_headings(map, canvas, grid, theme);
+    } else {
+        draw_more(map, canvas, grid, theme);
+    }
     draw_keys(frame.keys, area, grid, theme);
 }
 
@@ -144,6 +155,10 @@ pub fn hit_test_cards(
     if at.0 >= canvas.width || at.1 >= canvas.height {
         return None;
     }
+    let under_headings = usize::from(at.1) < BOARD_HEAD_ROWS;
+    if map.shape == FlowLayout::Columns && under_headings {
+        return None;
+    }
     let (x, y) = placement.to_map((usize::from(at.0), usize::from(at.1)))?;
     map.hit_test(x, y)
 }
@@ -165,7 +180,7 @@ pub(super) fn trail_runs<'a>(trail: &'a [String], theme: &UiTheme) -> Vec<(&'a s
 fn draw_header(
     map: &MapLayout,
     frame: CardsFrame<'_>,
-    area: Rect,
+    (area, end): (Rect, u16),
     grid: &mut CellGrid,
     theme: &UiTheme,
 ) {
@@ -181,7 +196,7 @@ fn draw_header(
         runs.extend(summary.map(|s| (s.text.as_str(), text_color(s.style, theme))));
     }
     let mut col = area.col + EDGE;
-    let end = area.col + area.width.saturating_sub(EDGE);
+    let end = end.saturating_sub(EDGE);
     for (text, fg) in runs {
         let style = (fg, theme.bg, CellModifiers::NONE);
         let used = put_text(grid, (area.row, col), text, end.saturating_sub(col), style);
@@ -255,40 +270,8 @@ pub(super) fn draw_keys_in(
     }
 }
 
-/// Text inside a card, cut with `…` at its end.
-struct Pen<'a> {
-    grid: &'a mut CellGrid,
-    canvas: Canvas,
-    at: (usize, usize),
-    /// The column after the last one it may use.
-    end: usize,
-    bg: Color,
-}
-
-impl Pen<'_> {
-    fn write(&mut self, text: &str, fg: Color, weight: CellModifiers) {
-        let clean = sanitize_text(text);
-        let style = (fg, self.bg, weight);
-        let mut left = clean.as_ref().width();
-        for g in clean.graphemes(true) {
-            let cells = g.width();
-            let room = self.end.saturating_sub(self.at.0);
-            if cells == 0 || room == 0 {
-                continue;
-            }
-            if left > room && cells + super::ELLIPSIS.width() > room {
-                put(self.grid, self.canvas, self.at, super::ELLIPSIS, style);
-                self.at.0 = self.end;
-                return;
-            }
-            put(self.grid, self.canvas, self.at, g, style);
-            self.at.0 += cells;
-            left -= cells;
-        }
-    }
-}
-
-fn draw_card(b: &MapBox, canvas: Canvas, grid: &mut CellGrid, theme: &UiTheme) {
+/// Draws card `b`. On a board, its label and status have a row over its title.
+fn draw_card((b, is_board): (&MapBox, bool), canvas: Canvas, grid: &mut CellGrid, theme: &UiTheme) {
     let Some(card) = &b.card else {
         return;
     };
@@ -315,7 +298,7 @@ fn draw_card(b: &MapBox, canvas: Canvas, grid: &mut CellGrid, theme: &UiTheme) {
         }
     }
     // Columns before the text and rows above it.
-    let (indent, top) = if let Some(glyphs) = border {
+    let (indent, mut top) = if let Some(glyphs) = border {
         draw_border(b, glyphs, canvas, grid, line);
         (2, 1)
     } else if folder {
@@ -336,22 +319,31 @@ fn draw_card(b: &MapBox, canvas: Canvas, grid: &mut CellGrid, theme: &UiTheme) {
         bg,
     };
     let end = pen.end;
+    let has_top_row = is_board && has_top_row(b);
     if border.is_some() {
         draw_on_border(&mut pen, b, card, line.0, theme);
-        if b.selected {
-            pen.write(SELECTION_MARKER, theme.dialog_key_fg, CellModifiers::BOLD);
-        }
     } else {
         let label = if folder { "" } else { &card.label };
-        draw_beside_title(&mut pen, card, label, b.selected, theme);
+        let label_fg = if has_top_row {
+            theme.plugin_fg(PluginRole::Muted)
+        } else {
+            theme.fg
+        };
+        draw_beside_title(&mut pen, card, (label, label_fg), theme);
+    }
+    if has_top_row {
+        top += 1;
+        (pen.at, pen.end) = ((left, b.y + top), end);
     }
     let title_fg = if muted_card {
         theme.plugin_fg(PluginRole::Muted)
     } else {
         theme.fg
     };
+    // No marker: the card's background shows the selection, and without
+    // colors its title is in reverse video.
     let title_weight = if b.selected {
-        CellModifiers::BOLD
+        CellModifiers::BOLD | CellModifiers::MARKED
     } else {
         CellModifiers::NONE
     };
@@ -415,8 +407,7 @@ fn draw_on_border(pen: &mut Pen<'_>, b: &MapBox, card: &FlowCardState, fg: Color
 fn draw_beside_title(
     pen: &mut Pen<'_>,
     card: &FlowCardState,
-    label: &str,
-    selected: bool,
+    (label, label_fg): (&str, Color),
     theme: &UiTheme,
 ) {
     let (left, row) = pen.at;
@@ -428,16 +419,13 @@ fn draw_beside_title(
         pen.end = start.saturating_sub(STATUS_GAP).max(left);
         pen.at = (left, row);
     }
-    if selected {
-        pen.write(SELECTION_MARKER, theme.dialog_key_fg, CellModifiers::BOLD);
-    }
     if !label.is_empty() {
-        pen.write(&format!("{label} "), theme.fg, CellModifiers::NONE);
+        pen.write(&format!("{label} "), label_fg, CellModifiers::NONE);
     }
 }
 
 /// The title of a card with `first` columns beside its label and status, and
-/// `room` in the rows under it. One that doesn't fgoes on in the empty
+/// `room` in the rows under it. One that doesn't fit goes on in the empty
 /// lines at the top of the card.
 fn title_rows(title: &str, card: &FlowCardState, room: usize, first: usize) -> Vec<String> {
     let empty = card.lines.iter().take_while(|line| line.is_empty()).count();

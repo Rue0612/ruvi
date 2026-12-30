@@ -6,6 +6,7 @@ use std::sync::Arc;
 use ruvi_core::buffer::Buffer;
 use ruvi_core::coords::BufferRow;
 use ruvi_core::editor::{BufferId, SearchRows};
+use ruvi_core::file_lines::text_end_byte;
 use ruvi_core::tx::BufferVersion;
 
 use crate::actions::ModalError;
@@ -172,7 +173,7 @@ pub(crate) fn project_matches_with_starts(
             continue;
         }
         let start_row = m.row.0;
-        let end_byte_clamped = m.end_byte.min(rope.len_bytes());
+        let end_byte_clamped = m.end_byte.min(text_end_byte(rope).0);
         let end_row = if end_byte_clamped > m.start_byte {
             rope.byte_to_line(end_byte_clamped.saturating_sub(1))
         } else {

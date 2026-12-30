@@ -1,0 +1,143 @@
+# {keys} => {text after} @{row},{column} {error}; `text` starts the ones below it.
+
+text one\n  two\nthree\n\tfour\nfive
+:2,3d<CR> => one\n\tfour\nfive @1,1
+:$d<CR> => one\n  two\nthree\n\tfour @3,1
+:%d<CR> =>  @0,0
+:2d3<CR> => one\nfive @1,0
+:4d 9<CR> => one\n  two\nthree @2,0
+:1d a<CR>:1d A<CR>G"ap => three\n\tfour\nfive\none\n  two @3,0
+:d x 2<CR>G"xp => three\n\tfour\nfive\none\n  two @3,0
+jj$:2d<CR> => one\nthree\n\tfour\nfive @1,0
+:1d<CR>:1d<CR>"2p => three\none\n\tfour\nfive @1,0
+jj:%d<CR>u => one\n  two\nthree\n\tfour\nfive @2,0
+:2delete<CR> => one\nthree\n\tfour\nfive @1,0
+yy:3d _<CR>p => one\n  two\n\tfour\none\nfive @3,0
+jj:-1,+1d<CR> => one\nfive @1,0
+:$-1,$d<CR> => one\n  two\nthree @2,0
+:/three/d<CR> => one\n  two\n\tfour\nfive @2,1
+G:?two?,.d<CR> => one @0,0
+:/two/+1d<CR> => one\n  two\n\tfour\nfive @2,1
+:/two/,/four/d<CR> => one\nfive @1,0
+jj:,4d<CR> => one\n  two\nfive @2,0
+jjj:2,d<CR> => one\nfive @1,0
+:2;+1d<CR> => one\n\tfour\nfive @1,1
+jmajjmbgg:'a,'bd<CR> => one\nfive @1,0
+jVj<Esc>gg:*d<CR> => one\n\tfour\nfive @1,1
+jVj:d<CR> => one\n\tfour\nfive @1,1
+:++d<CR> => one\n  two\n\tfour\nfive @2,1
+:.2d<CR> => one\n  two\n\tfour\nfive @2,1
+:3<CR> => one\n  two\nthree\n\tfour\nfive @2,0
+:2<CR> => one\n  two\nthree\n\tfour\nfive @1,0
+:99<CR> => one\n  two\nthree\n\tfour\nfive @4,0
+jj:0<CR> => one\n  two\nthree\n\tfour\nfive @0,0
+:/four<CR> => one\n  two\nthree\n\tfour\nfive @3,0
+:$<CR> => one\n  two\nthree\n\tfour\nfive @4,0
+:1,3<CR> => one\n  two\nthree\n\tfour\nfive @2,0
+:+2<CR> => one\n  two\nthree\n\tfour\nfive @2,0
+j:4<CR>'' => one\n  two\nthree\n\tfour\nfive @3,0
+:2,3y<CR>Gp => one\n  two\nthree\n\tfour\nfive\n  two\nthree @5,2
+jl:4y<CR> => one\n  two\nthree\n\tfour\nfive @1,1
+:1y b<CR>:3y B<CR>G"bp => one\n  two\nthree\n\tfour\nfive\none\nthree @5,0
+:3y<CR>:1d<CR>"0p =>   two\nthree\nthree\n\tfour\nfive @1,0
+:m 2<CR> =>   two\none\nthree\n\tfour\nfive @1,0
+:m+1<CR> =>   two\none\nthree\n\tfour\nfive @1,0
+jj:m-2<CR> => one\nthree\n  two\n\tfour\nfive @1,0
+jj:m0<CR> => three\none\n  two\n\tfour\nfive @0,0
+:1,2m$<CR> => three\n\tfour\nfive\none\n  two @4,0
+j:m.<CR> => one\n  two\nthree\n\tfour\nfive @1,0
+j:m1<CR> => one\n  two\nthree\n\tfour\nfive @1,0
+:4,5m1<CR> => one\n\tfour\nfive\n  two\nthree @2,0
+:1,3m2<CR> => one\n  two\nthree\n\tfour\nfive @0,0 E134
+:1m$<CR>u => one\n  two\nthree\n\tfour\nfive @0,0
+jma:2m$<CR>gg'a => one\nthree\n\tfour\nfive\n  two @4,2
+jjjmagg:m'a<CR> =>   two\nthree\n\tfour\none\nfive @3,0
+:m/four/<CR> =>   two\nthree\n\tfour\none\nfive @3,0
+j:t.<CR> => one\n  two\n  two\nthree\n\tfour\nfive @2,0
+:1,2t$<CR> => one\n  two\nthree\n\tfour\nfive\none\n  two @6,0
+jj:t0<CR> => three\none\n  two\nthree\n\tfour\nfive @0,0
+:2copy 4<CR> => one\n  two\nthree\n\tfour\n  two\nfive @4,0
+:co 1<CR> => one\none\n  two\nthree\n\tfour\nfive @1,0
+yyjj:t.<CR>p => one\n  two\nthree\nthree\none\n\tfour\nfive @4,0
+:1,3t$<CR>u => one\n  two\nthree\n\tfour\nfive @0,0
+:set sw=2<CR>:set et<CR>:2,3><CR> => one\n    two\n  three\n\tfour\nfive @2,2
+:set sw=2<CR>:set et<CR>:>><CR> =>     one\n  two\nthree\n\tfour\nfive @0,4
+:set sw=2<CR>:set et<CR>:> 3<CR> =>   one\n    two\n  three\n\tfour\nfive @2,2
+:set sw=2<CR>:set et<CR>:1,2> ><CR> =>     one\n      two\nthree\n\tfour\nfive @1,6
+:set sw=2<CR>:set et<CR>:%><CR>u => one\n  two\nthree\n\tfour\nfive @0,0
+:2,3m0<CR> =>   two\nthree\none\n\tfour\nfive @1,0
+: 2 , 3 d<CR> => one\n\tfour\nfive @1,1
+::2d<CR> => one\nthree\n\tfour\nfive @1,0
+:9d<CR> => one\n  two\nthree\n\tfour\nfive @0,0 E16
+:0d<CR> =>   two\nthree\n\tfour\nfive @0,2
+:%y<CR>P => one\n  two\nthree\n\tfour\nfive\none\n  two\nthree\n\tfour\nfive @0,0
+:'zd<CR> => one\n  two\nthree\n\tfour\nfive @0,0 E20
+x:2d<CR>. => ne\nhree\n\tfour\nfive @1,0
+jjll:m 1<CR> => one\nthree\n  two\n\tfour\nfive @1,2
+ll:4<CR> => one\n  two\nthree\n\tfour\nfive @3,0
+jjll:t1<CR> => one\nthree\n  two\nthree\n\tfour\nfive @1,2
+$:3<CR> => one\n  two\nthree\n\tfour\nfive @2,4
+
+text abcd\nefgh\nijkl
+ll:2d<CR> => abcd\nijkl @1,0
+
+text a\n  b\nc
+:j<CR> => a b\nc @0,0
+
+text a\nb\nc\nd
+:1,3j<CR> => a b c\nd @0,0
+
+text a\n  b\nc
+:j!<CR> => a  b\nc @0,0
+
+text a\nb\nc\nd
+:j3<CR> => a b c\nd @0,0
+
+text a\nb\nc\nd\ne
+:1,2j3<CR> => a\nb c d\ne @1,0
+
+text a\nb\na\nb
+:g/a/j<CR> => a b\na b @1,0
+
+text a\nb
+j:j<CR> => a\nb @1,0
+
+text a\nb\nc
+:2,2j<CR> => a\nb\nc @1,0
+
+text a\n b\nc
+jyyG:pu<CR> => a\n b\nc\n b @3,1
+
+text a\nb\nc
+yyG:pu!<CR> => a\nb\na\nc @2,0
+"xyy:$pu x<CR> => a\nb\nc\na @3,0
+jyy:0pu<CR> => b\na\nb\nc @0,0
+
+text ab\nc
+yl:pu<CR> => ab\na\nc @1,0
+
+text a
+:pu z<CR> => a @0,0 E353
+
+text one\n  two\nthree\n\tfour\nfive
+:d!<CR> => one\n  two\nthree\n\tfour\nfive @0,0 E477
+:2noh<CR>x => ne\n  two\nthree\n\tfour\nfive @0,0
+:m<CR>x => ne\n  two\nthree\n\tfour\nfive @0,0
+:d 2 3<CR>x => ne\n  two\nthree\n\tfour\nfive @0,0
+
+text a\nb\nc\nd
+:g/a/s/a/x/<CR>:2,3d<CR>u => x\nb\nc\nd @0,0
+
+text one\n  two\nthree\n\tfour\nfive
+:set sw=2<CR>:set et<CR>:2<lt><CR> => one\ntwo\nthree\n\tfour\nfive @1,0
+:set sw=2<CR>:set et<CR>:1,3<lt><lt><CR> => one\ntwo\nthree\n\tfour\nfive @2,0
+:set sw=2<CR>:set et<CR>:2<lt> 3<CR> => one\ntwo\nthree\n      four\nfive @3,6
+
+text a\nb
+j:t0<CR> => b\na\nb @0,0
+
+text a\nb\nc
+G:m0<CR>u => a\nb\nc @2,0
+
+text abc
+:d<CR> =>  @0,0

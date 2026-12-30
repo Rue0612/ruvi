@@ -21,7 +21,12 @@ fn item(tab: u64, block: u64, kind: &'static str, text: &str) -> PendingItem {
 
 fn open_with(items: Vec<PendingItem>) -> PluginHost {
     let mut host = PluginHost::new();
-    host.register(plugin_spec(std::env::temp_dir(), false, Hooks::default()));
+    host.register(plugin_spec(
+        std::env::temp_dir(),
+        false,
+        PickerLayout::default(),
+        Hooks::default(),
+    ));
     assert!(host.load(PLUGIN_NAME));
     host.get_mut::<Picker>().unwrap().open_pending(items);
     host
@@ -80,14 +85,14 @@ fn rows_show_the_kind_the_text_and_the_chat() {
     let mut grid = CellGrid::new(100, 30);
     host.render(&mut grid, &UiTheme::default());
     let screen: String = (0..30).map(|r| grid.row_text(r) + "\n").collect();
-    assert!(screen.contains(" Pending "), "{screen}");
+    assert!(screen.contains("Pending  "), "{screen}");
     assert!(
         screen.contains("review        2 files to review"),
         "{screen}"
     );
     assert!(screen.contains("demo-1"), "{screen}");
     assert!(
-        screen.contains("Enter open · Ctrl-t map · Ctrl-n/p move · Ctrl-u/w clear · Esc close"),
+        screen.contains("Enter open   Ctrl-t map   Ctrl-n/p move   Esc close"),
         "{screen}"
     );
 }
