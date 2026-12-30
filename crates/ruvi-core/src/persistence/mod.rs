@@ -131,14 +131,30 @@ pub fn ensure_secure_dir(dir: &Path) -> io::Result<()> {
 }
 
 /// Atomically writes `bytes` to `path` via a same-directory temp file with `0o600` mode on Unix.
+/// The folder of `path` becomes private (`0o700`); for a folder that is Ruvi's own data.
 pub fn write_secure_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    let parent = path
-        .parent()
-        .filter(|p| !p.as_os_str().is_empty())
-        .unwrap_or_else(|| Path::new("."));
-    ensure_secure_dir(parent)?;
+    ensure_secure_dir(parent_of(path))?;
+    replace_private(path, bytes)
+}
 
-    let mut temp = NamedTempFile::new_in(parent)?;
+/// Like [`write_secure_atomic`], but a folder that is there keeps its
+/// permissions: it may be the user's, such as a link into their dotfiles.
+///
+/// # Errors
+/// When the folder or the file can't be written.
+pub fn write_private_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    create_private_dir(parent_of(path))?;
+    replace_private(path, bytes)
+}
+
+fn parent_of(path: &Path) -> &Path {
+    path.parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."))
+}
+
+fn replace_private(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let mut temp = NamedTempFile::new_in(parent_of(path))?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;

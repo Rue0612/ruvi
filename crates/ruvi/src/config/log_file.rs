@@ -11,7 +11,7 @@ use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use log::{LevelFilter, Log, Metadata, Record};
-use ruvi_core::persistence::ensure_secure_dir;
+use ruvi_core::persistence::create_private_dir;
 use ruvi_core::visible_text::is_invisible;
 
 use super::{ConfigError, XdgPaths};
@@ -50,7 +50,7 @@ fn open_private(log_path: &Path) -> Result<File, ConfigError> {
     if let Some(parent) = log_path.parent()
         && !parent.as_os_str().is_empty()
     {
-        ensure_secure_dir(parent)?;
+        create_private_dir(parent)?;
     }
 
     let mut opts = OpenOptions::new();

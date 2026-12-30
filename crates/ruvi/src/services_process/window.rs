@@ -208,7 +208,7 @@ impl ServicesProcess {
         let fail = |err: std::io::Error| format!("cannot start it: {err}");
         let (program, args) = self.launcher.split_first().ok_or("nothing to start")?;
         if !place.log.exists() {
-            ruvi_core::persistence::write_secure_atomic(&place.log, b"").map_err(fail)?;
+            ruvi_core::persistence::write_private_atomic(&place.log, b"").map_err(fail)?;
         }
         let log = std::fs::File::options().append(true).open(&place.log);
         Command::new(program)

@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use ruvi_core::packages::PackageError;
 use ruvi_core::packages::manager::Manager;
-use ruvi_core::persistence::{ensure_secure_dir, write_secure_atomic};
+use ruvi_core::persistence::{create_private_dir, write_private_atomic};
 use ruvi_core::plugin_env::plugin_env;
 use ruvi_core::sandbox::{
     BUBBLEWRAP_PROGRAM, SandboxLauncher, ServiceBubblewrap, ServiceGrants, Trampoline,
@@ -215,7 +215,7 @@ impl Start {
         let mut never = Vec::new();
         for folder in [&sockets.client, &sockets.inside].map(|socket| socket.parent()) {
             let folder = folder.ok_or("its sockets have no folder")?;
-            ensure_secure_dir(folder).map_err(|err| format!("{}: {err}", folder.display()))?;
+            create_private_dir(folder).map_err(|err| format!("{}: {err}", folder.display()))?;
             never.push(folder.to_path_buf());
         }
         let mut policy = found.prepare()?;
@@ -257,7 +257,7 @@ impl Start {
             self.paths
                 .state_dir
                 .join(format!("{}-{}-service.log", slot.plugin(), folders.key()));
-        let written = write_secure_atomic(&log, b"")
+        let written = write_private_atomic(&log, b"")
             .and_then(|()| File::options().append(true).open(&log))
             .map_err(|err| format!("cannot write {}: {err}", log.display()))?;
         let job = Job {
