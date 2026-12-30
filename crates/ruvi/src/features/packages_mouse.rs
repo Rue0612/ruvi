@@ -50,15 +50,18 @@ impl ListArea {
 impl Packages {
     /// Returns `true` when the event changed the screen.
     pub(super) fn mouse(&mut self, mouse: MouseEvent) -> bool {
+        let full = self.details_full.get();
         match mouse.kind {
+            MouseKind::ScrollDown if full => self.scroll_details(WHEEL_ROWS.cast_signed()),
+            MouseKind::ScrollUp if full => self.scroll_details(-WHEEL_ROWS.cast_signed()),
             MouseKind::ScrollDown => self.move_selection(WHEEL_ROWS.cast_signed()),
             MouseKind::ScrollUp => self.move_selection(-WHEEL_ROWS.cast_signed()),
             // A question waits for its answer before the selection may move.
-            MouseKind::Down(MouseButton::Left) if self.confirm.is_none() => {
+            MouseKind::Down(MouseButton::Left) if !full && self.confirm.is_none() => {
                 let Some(index) = self.list.row_at(mouse.row, mouse.column) else {
                     return false;
                 };
-                self.selected = index;
+                self.select(index);
             }
             _ => return false,
         }

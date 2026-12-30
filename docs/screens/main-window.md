@@ -45,6 +45,10 @@ Only a comparison and a review show two files side by side ([diff.md](diff.md), 
 | Inside lines | Types and parameter names, off by default | `inlay_hints` |
 | Statusline | Mode, Git branch, number of problems, file, file type and `line:column` | `statusline.style` |
 
+Inlay hints are italic, so they differ from the code without depending on color:
+
+![Inlay hints](https://raw.githubusercontent.com/Rue0612/ruvi-media/ca62c63929a1da6e3cef564f469e08ec0803e1c7/ruvi/stitch-20261230/545-depois.png)
+
 ## Actions
 
 | Action | Default key |

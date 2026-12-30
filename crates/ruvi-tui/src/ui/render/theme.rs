@@ -403,7 +403,7 @@ impl UiTheme {
             diagnostic_info_bg: Color::Rgb(40, 48, 64),
             diagnostic_hint_bg: Color::Rgb(41, 49, 62),
             diagnostic_blocks: DiagnosticBlocks::UNSET,
-            inlay_hint_fg: Color::Rgb(127, 132, 156),
+            inlay_hint_fg: Color::Rgb(166, 173, 200), // Subtext0 #A6ADC8
             inlay_hint_bg: Color::Rgb(42, 43, 60),
             statusline_fg: Color::Rgb(205, 214, 244), // Text #CDD6F4
             statusline_bg: Color::Rgb(24, 24, 37),    // Mantle #181825

@@ -6,6 +6,7 @@ pub(crate) enum PtyStep<'a> {
     WaitAndSend { wait: &'a [u8], send: &'a [u8] },
     SleepMs(u64),
     WriteFile { path: &'a Path, content: &'a str },
+    Resize { rows: u16, cols: u16 },
 }
 
 #[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
@@ -110,6 +111,13 @@ for step in steps:
             fh.write(content)
             fh.flush()
             os.fsync(fh.fileno())
+    elif kind == "resize":
+        fcntl.ioctl(
+            master,
+            termios.TIOCSWINSZ,
+            struct.pack("HHHH", step["rows"], step["cols"], 0, 0),
+        )
+        drain_quiet(0.05, 0.3)
 
 deadline = time.monotonic() + 5.0
 while time.monotonic() < deadline:
@@ -153,6 +161,11 @@ sys.stdout.buffer.write(captured)
                     r#"{{"kind":"write_file","path":{},"content":{}}}"#,
                     json_escape(path.to_str().expect("utf8 path")),
                     json_escape(content),
+                ));
+            }
+            PtyStep::Resize { rows, cols } => {
+                json_items.push(format!(
+                    r#"{{"kind":"resize","rows":{rows},"cols":{cols}}}"#
                 ));
             }
         }
