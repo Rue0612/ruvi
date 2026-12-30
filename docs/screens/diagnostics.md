@@ -30,7 +30,9 @@ The same box, with the bar in the accent color. Code in it has the colors of its
 
 The signature is one line, above the cursor's. It opens as the arguments of a call are typed, and stays with the completion menu, which is below. With no room above, it goes below; with no room left beside the menu, it waits. The parameter being typed is underlined and bold.
 
-![Signature](https://raw.githubusercontent.com/Rue0612/ruvi-media/d9e5bf29703742b203ae19b51365a154147176b1/ruvi/float-details/2-signature-f.png)
+![Signature](https://raw.githubusercontent.com/Rue0612/ruvi-media/0ac35e2e4fe6e643dbefa25b7677241d96ccdcad/ruvi/signature-while-typing/1-typing.png)
+
+![Signature above, completion menu below](https://raw.githubusercontent.com/Rue0612/ruvi-media/0ac35e2e4fe6e643dbefa25b7677241d96ccdcad/ruvi/signature-while-typing/2-with-menu.png)
 
 ### Menus: code actions and completion
 
