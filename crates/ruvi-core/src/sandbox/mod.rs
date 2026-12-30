@@ -166,6 +166,14 @@ pub const DEVICE_WRITE_PATHS: &[&str] = &["/dev/null"];
 /// which keeps that pid when it runs the program). Other processes' `/proc`
 /// entries, with their environment, stay hidden.
 pub const PROC_SELF: &str = "/proc/self";
+/// What `terminal-look` lets a plugin read under `$HOME`: the settings of the
+/// terminals Ruvi knows, and the user's fonts with how they are chosen.
+pub const HOME_LOOK_DIRS: [&str; 4] = [
+    ".config/alacritty",
+    ".config/fontconfig",
+    ".local/share/fonts",
+    ".fonts",
+];
 /// Toolchain directories under `$HOME` readable and runnable with the `exec`
 /// grant, so agents can build (`cargo` is a `rustup` proxy that reads both).
 /// Not all of `.cargo`: its `credentials.toml` and `config.toml` can hold
