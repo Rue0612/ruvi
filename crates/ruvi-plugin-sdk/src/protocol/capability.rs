@@ -47,13 +47,16 @@ pub enum Capability {
     /// Listen on a local Unix socket in the plugin's own data directory
     /// (enforced by the sandbox).
     ListenLocal,
+    /// Read the settings of the user's terminal and their fonts (enforced by
+    /// the sandbox).
+    TerminalLook,
     /// Propose file edits for the user to review and accept or reject.
     Review,
 }
 
 impl Capability {
     /// Every capability, in documentation order.
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 13] = [
         Self::Ui,
         Self::EditorRead,
         Self::HelpRead,
@@ -65,6 +68,7 @@ impl Capability {
         Self::ProjectWrite,
         Self::Exec,
         Self::ListenLocal,
+        Self::TerminalLook,
         Self::Review,
     ];
 
@@ -94,6 +98,7 @@ impl Capability {
             Self::ProjectWrite => "project-write",
             Self::Exec => "exec",
             Self::ListenLocal => "listen-local",
+            Self::TerminalLook => "terminal-look",
             Self::Review => "review",
         }
     }
@@ -114,6 +119,7 @@ impl Capability {
             Self::ProjectWrite => "create and change files in the project",
             Self::Exec => "start other programs",
             Self::ListenLocal => "listen on a local Unix socket in its data directory",
+            Self::TerminalLook => "read the settings of your terminal and your fonts",
             Self::Review => "propose file edits for you to review and accept or reject",
         }
     }

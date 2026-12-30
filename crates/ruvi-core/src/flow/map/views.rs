@@ -5,7 +5,7 @@
 
 use super::super::card::FlowLayout;
 use super::super::session::FlowSession;
-use super::{MapSizes, MapView, MapZoom, board, placed};
+use super::{MapSizes, MapView, MapZoom, board, folders, placed};
 
 impl FlowSession {
     /// The ways the user can see this flow, in the order they go through
@@ -92,7 +92,14 @@ impl FlowSession {
         if is_shown(&from) {
             return Some(from);
         }
-        let held = |at: &usize| self.holders(*at).any(|holder| holder == from);
+        if let Some(folder) = folders::of_card(self, from) {
+            return Some(folder);
+        }
+        let in_folder = |at: usize| {
+            let card = self.nodes[at].card.as_ref();
+            card.is_some_and(|card| card.folder.as_ref() == Some(&self.nodes[from].id))
+        };
+        let held = |at: &usize| in_folder(*at) || self.holders(*at).any(|holder| holder == from);
         before
             .filter(held)
             .or_else(|| shown.iter().copied().find(held))

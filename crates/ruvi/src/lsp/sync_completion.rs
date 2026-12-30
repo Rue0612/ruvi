@@ -27,6 +27,7 @@ use ruvi_protocols::lsp::sync::SyncCommand;
 
 use super::menu::{CompletionMenu, word_before};
 use super::sync::LspSync;
+use super::sync_paths::{Listed, is_folder, path_before, path_name_start};
 use crate::config::CompletionConfig;
 
 /// The question in flight and where it was asked.
@@ -41,13 +42,13 @@ struct PendingCompletion {
 /// Everything the completion menu needs between two ticks.
 #[derive(Debug, Default)]
 pub(super) struct CompletionState {
-    menu: Option<CompletionMenu>,
+    pub(super) menu: Option<CompletionMenu>,
     pending: Option<PendingCompletion>,
     next_id: u64,
     /// The text last asked about; no new question until it changes.
-    last_asked: Option<(BufferId, BufferVersion)>,
+    pub(super) last_asked: Option<(BufferId, BufferVersion)>,
     /// What the menu was last narrowed for.
-    shown_for: Option<(BufferVersion, CharIdx)>,
+    pub(super) shown_for: Option<(BufferVersion, CharIdx)>,
     /// Buffers no attached server completes for.
     unsupported: HashSet<BufferId>,
     /// Questions up to this one were asked before the servers changed.
@@ -107,10 +108,17 @@ impl LspSync {
         let buffer = editor.active_buffer_id();
         let version = editor.active_buffer().version();
         let cursor = editor.cursor();
-        let (start, word) = word_before(editor.active_buffer(), cursor);
+        let path = config.paths.then(|| path_before(editor)).flatten();
+        let of_folder = self.completion.menu.as_ref();
+        let of_folder = of_folder.is_some_and(CompletionMenu::is_of_folder);
+        let (start, word) = match &path {
+            Some(path) if of_folder => (path_name_start(cursor, path), path.name.clone()),
+            _ => word_before(editor.active_buffer(), cursor),
+        };
         let mut changed = false;
         if let Some(menu) = self.completion.menu.as_mut() {
-            if menu.buffer != buffer || menu.anchor != start {
+            let ended = of_folder && path.is_none();
+            if ended || menu.buffer != buffer || menu.anchor != start {
                 changed |= self.close_completion(editor);
             } else if self.completion.shown_for != Some((version, cursor)) {
                 menu.filter(&word);
@@ -124,6 +132,17 @@ impl LspSync {
             }
         }
         let wanted = self.completion.last_asked != Some((buffer, version));
+        match &path {
+            Some(path) if wanted && self.completion.menu.is_none() => {
+                match self.list_folder(editor, path) {
+                    Listed::Shown => return true,
+                    Listed::Waiting => return changed,
+                    Listed::Nothing => {}
+                }
+            }
+            Some(_) => {}
+            None => self.folders.forget(),
+        }
         if self.completion.pending.is_some()
             || !wanted
             || self.completion.unsupported.contains(&buffer)
@@ -218,7 +237,7 @@ impl LspSync {
         true
     }
 
-    fn show_completion(&self, editor: &mut EditorState) {
+    pub(super) fn show_completion(&self, editor: &mut EditorState) {
         let float = self
             .completion
             .menu
@@ -253,6 +272,10 @@ impl LspSync {
             if self.completion.menu.is_none() {
                 self.completion.last_asked = None;
                 self.ask_completion(editor, None);
+                if path_before(editor).is_some() {
+                    // The next tick lists the folder first.
+                    self.completion.last_asked = None;
+                }
             }
             return Some(false);
         }
@@ -294,9 +317,10 @@ impl LspSync {
                 if !accepted.stops.is_empty() {
                     self.snippets.start(editor, modal, &accepted);
                 }
-                // The new text is not a question until the user types again.
-                self.completion.last_asked =
-                    Some((editor.active_buffer_id(), editor.active_buffer().version()));
+                // The new text is not a question until the user types again,
+                // except a folder, whose entries come next.
+                self.completion.last_asked = (!is_folder(&menu))
+                    .then(|| (editor.active_buffer_id(), editor.active_buffer().version()));
             }
             Err(why) => self.message = Some(format!("Completion not applied: {why}")),
         }

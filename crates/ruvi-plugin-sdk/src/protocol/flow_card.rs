@@ -82,6 +82,10 @@ pub struct FlowCard {
     /// The stage of the timeline the card is in.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stage: Option<String>,
+    /// The folder of the timeline the card is in: the id of one of the
+    /// flow's `folders`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder: Option<String>,
     /// The nodes that have to end before this one can start: the arrows of
     /// the timeline. An id that is not there draws none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

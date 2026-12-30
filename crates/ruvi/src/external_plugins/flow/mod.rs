@@ -160,6 +160,7 @@ impl PluginFlows {
             groups: params.groups.map(map_groups),
             columns: params.columns.map(map_columns),
             stages: params.stages.map(map_columns),
+            folders: params.folders,
             summary: params.summary.map(map_spans),
             map_actions: params.actions.map(map_actions),
         };
@@ -480,6 +481,7 @@ fn open_spec(params: UiFlowOpenParams) -> FlowOpenSpec {
         layout: from_proto_layout(params.layout),
         columns: map_columns(params.columns),
         stages: map_columns(params.stages),
+        folders: params.folders,
         map_name: params.map_name,
         summary: map_spans(params.summary),
         back: params.back,

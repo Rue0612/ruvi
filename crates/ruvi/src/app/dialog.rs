@@ -44,8 +44,8 @@ pub(crate) enum DialogOwner {
     /// Closing a file, or quitting, with unsaved changes. `can_save` says the
     /// question offered to save them.
     SaveChanges { can_save: bool },
-    /// Running an expression in the debugged program (decision 0059).
-    Expression,
+    /// What the debugger may run as code (decision 0059).
+    Debugger,
     /// First-run consent prompt to enable `ruvi-home` without a sandbox on
     /// macOS/Windows (decision 0006 & decision 0019).
     UnsandboxedHome(Unsandboxed),
@@ -214,7 +214,7 @@ impl DialogState {
                     | DialogOwner::Recovery
                     | DialogOwner::Overwrite
                     | DialogOwner::SaveChanges { .. }
-                    | DialogOwner::Expression
+                    | DialogOwner::Debugger
                     | DialogOwner::UnsandboxedHome(_)
             )
         )
@@ -354,7 +354,7 @@ pub(crate) fn feed_with_state<R>(
             | DialogOwner::Recovery
             | DialogOwner::Overwrite
             | DialogOwner::SaveChanges { .. }
-            | DialogOwner::Expression
+            | DialogOwner::Debugger
             | DialogOwner::UnsandboxedHome(_) => (true, None),
         },
     }
@@ -433,8 +433,8 @@ pub(crate) fn feed(
                         let answer = super::save_question::answer(resolution, can_save);
                         services.dialog.answered = Some(answer);
                     }
-                    DialogOwner::Expression => {
-                        debugger::answer_expression(resolution, &mut services.plugins);
+                    DialogOwner::Debugger => {
+                        debugger::answer(resolution, editor, &mut services.plugins);
                     }
                     DialogOwner::UnsandboxedHome(os) => {
                         super::unsandboxed_home::answer(

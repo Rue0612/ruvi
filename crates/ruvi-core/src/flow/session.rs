@@ -43,6 +43,8 @@ pub struct FlowSession {
     pub columns: Vec<FlowColumnState>,
     /// The stages of the timeline, from left to right.
     pub stages: Vec<FlowColumnState>,
+    /// The nodes that are the folders over the timeline, in order.
+    pub folders: Vec<String>,
     /// What the map is called beside the other views; empty for its usual
     /// name.
     pub map_name: String,
@@ -73,6 +75,7 @@ impl PartialEq for FlowSession {
             && self.layout == other.layout
             && self.columns == other.columns
             && self.stages == other.stages
+            && self.folders == other.folders
             && self.map_name == other.map_name
             && self.summary == other.summary
             && self.back == other.back

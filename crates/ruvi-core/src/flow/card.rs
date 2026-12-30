@@ -136,6 +136,9 @@ pub struct FlowCardState {
     pub opens: Option<String>,
     /// The stage of the timeline it is in.
     pub stage: Option<String>,
+    /// The folder of the timeline it is in: the id of one of
+    /// [`super::FlowSession::folders`].
+    pub folder: Option<String>,
     /// The nodes that have to end before this one starts.
     pub after: Vec<String>,
     /// Whether it waits for the user.
@@ -179,6 +182,7 @@ pub(super) fn validate_card(raw: FlowCardState) -> Result<FlowCardState, FlowErr
     if raw.after.len() > MAX_CARD_AFTER {
         return Err(FlowError::TooManyBefore);
     }
+    let folder = raw.folder.as_deref().map(sanitize_single_line);
     let after = raw.after.iter().map(|id| sanitize_single_line(id));
     let after = after.collect();
     let name = |raw: Option<String>, field, max| {
@@ -196,6 +200,7 @@ pub(super) fn validate_card(raw: FlowCardState) -> Result<FlowCardState, FlowErr
         map: name(raw.map, "card.map", MAX_MAP_NAME_CHARS)?,
         opens: name(raw.opens, "card.opens", MAX_MAP_NAME_CHARS)?,
         stage: name(raw.stage, "card.stage", MAX_GROUP_CHARS)?,
+        folder,
         after,
         ..raw
     })
