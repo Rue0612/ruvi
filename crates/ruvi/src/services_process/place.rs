@@ -23,6 +23,20 @@ const LOCK_MODE: u32 = 0o200;
 /// Permission of the group and of others to write.
 const WRITABLE_BY_OTHERS: u32 = 0o022;
 
+/// The lock that only one process holds, until this is dropped.
+#[derive(Debug)]
+pub(crate) struct ServicesLock(File);
+
+impl Drop for ServicesLock {
+    /// Closing the file isn't enough. A program that another thread is
+    /// starting holds a copy of it until it has started, and the lock would
+    /// stay taken until then.
+    fn drop(&mut self) {
+        // A failure leaves only the close, and there is nobody to tell.
+        let _ = self.0.unlock();
+    }
+}
+
 /// The files of the process.
 #[derive(Clone, Debug)]
 pub(super) struct Place {
@@ -99,7 +113,7 @@ impl Place {
 
     /// Takes the lock that only one process holds, for as long as it lives.
     /// `None` when another one has it.
-    pub(super) fn lock(&self) -> Result<Option<File>, String> {
+    pub(super) fn lock(&self) -> Result<Option<ServicesLock>, String> {
         let fail = |err: std::io::Error| format!("cannot lock {}: {err}", self.lock.display());
         let file = File::options()
             .create(true)
@@ -109,7 +123,7 @@ impl Place {
             .open(&self.lock)
             .map_err(fail)?;
         match file.try_lock() {
-            Ok(()) => Ok(Some(file)),
+            Ok(()) => Ok(Some(ServicesLock(file))),
             Err(TryLockError::WouldBlock) => Ok(None),
             Err(TryLockError::Error(err)) => Err(fail(err)),
         }
