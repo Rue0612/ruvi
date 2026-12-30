@@ -15,6 +15,7 @@ mod float;
 mod folds;
 mod git_changes;
 mod git_signs;
+mod git_views;
 mod indent;
 mod inlay_hints;
 mod key_hints;
@@ -648,6 +649,8 @@ pub struct EditorState {
     diff_compute_count: Cell<usize>,
     /// Lines that differ from the Git index, per buffer.
     git_marks: BTreeMap<BufferId, crate::git_signs::GitMarks>,
+    /// The earlier text shown beside a file (`git_views`).
+    git_diff: Option<git_views::GitDiff>,
     /// Breakpoints of files that are not open.
     closed_breakpoints: BTreeMap<PathBuf, Breakpoints>,
     default_options: WindowOptions,
@@ -764,6 +767,7 @@ impl EditorState {
             #[cfg(test)]
             diff_compute_count: Cell::new(0),
             git_marks: BTreeMap::new(),
+            git_diff: None,
             closed_breakpoints: BTreeMap::new(),
             default_options: options,
             #[cfg(feature = "treesitter")]
