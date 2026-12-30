@@ -8,7 +8,8 @@ use super::pane::{curl_cell, display_width_advance, underline_cell};
 use super::*;
 
 /// Foreground color of a diagnostic severity.
-pub(super) const fn diagnostic_fg(severity: DiagnosticSeverity, theme: &UiTheme) -> Color {
+#[must_use]
+pub const fn diagnostic_fg(severity: DiagnosticSeverity, theme: &UiTheme) -> Color {
     match severity {
         DiagnosticSeverity::Error => theme.diagnostic_error_fg,
         DiagnosticSeverity::Warn => theme.diagnostic_warn_fg,
@@ -25,7 +26,8 @@ const CUT_MARK: char = '\u{2026}';
 
 /// What the sign column shows of a diagnostic: a mark in its color, or
 /// its letter where there are no colors.
-pub(super) const fn diagnostic_sign(severity: DiagnosticSeverity, theme: &UiTheme) -> char {
+#[must_use]
+pub const fn diagnostic_sign(severity: DiagnosticSeverity, theme: &UiTheme) -> char {
     if theme.no_color {
         severity.sign()
     } else {

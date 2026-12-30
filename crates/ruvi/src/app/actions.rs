@@ -386,7 +386,10 @@ pub(crate) fn apply_host_requests(
                 modal.set_status_message(Some(done));
             }
             HostRequest::Message(msg) => modal.set_status_message(Some(msg)),
-            chosen @ (HostRequest::Help(_) | HostRequest::CommandLine(_) | HostRequest::Run(_)) => {
+            chosen @ (HostRequest::GoToLine { .. }
+            | HostRequest::Help(_)
+            | HostRequest::CommandLine(_)
+            | HostRequest::Run(_)) => {
                 super::search_lists::accept(chosen, editor, modal, config, grid, services);
             }
             HostRequest::PathRenamed { old_path, new_path } => {
