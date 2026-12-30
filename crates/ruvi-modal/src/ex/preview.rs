@@ -8,7 +8,7 @@ use std::ops::Range;
 use ruvi_core::buffer::Buffer;
 use ruvi_core::coords::BufferRow;
 use ruvi_core::editor::{
-    SubstitutePreviewRow, SubstitutePreviewSnapshot, SubstituteReplacementSpan,
+    SubstitutePreviewRow, SubstitutePreviewSnapshot, SubstituteReplacementSpan, TypedSubstitute,
 };
 
 use super::{
@@ -47,6 +47,7 @@ impl SubstitutePreview {
     #[must_use]
     pub fn to_snapshot(&self) -> SubstitutePreviewSnapshot {
         SubstitutePreviewSnapshot {
+            command: TypedSubstitute::default(),
             lines: self
                 .lines
                 .iter()

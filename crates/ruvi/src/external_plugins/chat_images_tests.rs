@@ -125,6 +125,7 @@ fn chat_append_confines_image_blocks_and_mirror_buffer() {
         id,
         kind: ChatBlockKind::Image,
         text: path.display().to_string(),
+        task: None,
     };
     let mut blocks = vec![image_block(1, &inside_png), image_block(2, &outside_png)];
     #[cfg(unix)]
@@ -224,6 +225,7 @@ fn user_submitted_image_can_be_echoed_only_by_receiving_plugin() {
             id: 1,
             kind: ChatBlockKind::Image,
             text: attached.display().to_string(),
+            task: None,
         }],
     };
     ui.append_chat(&mut editor, "harness", echo, &scope)
@@ -243,6 +245,7 @@ fn user_submitted_image_can_be_echoed_only_by_receiving_plugin() {
             id: 1,
             kind: ChatBlockKind::Image,
             text: attached.display().to_string(),
+            task: None,
         }],
     };
     ui.append_chat(&mut editor, "other", probe, &scope).unwrap();

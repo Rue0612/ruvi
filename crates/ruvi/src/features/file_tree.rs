@@ -79,6 +79,8 @@ pub enum FileTreeOutcome {
     Close,
     /// User activated a file to open in the active editor window.
     OpenFile(PathBuf),
+    /// User asked for the `:` command line.
+    CommandLine,
     /// User yanked an entry's path (`y`) for clipboard/register storage.
     YankPath(String),
     /// An entry was renamed or moved on disk.
@@ -155,6 +157,7 @@ const TREE_OPEN: &str = "Open file or toggle folder";
 const TREE_PARENT: &str = "Collapse folder or go to parent";
 const TREE_CLOSE: &str = "Close file tree";
 const TREE_LEAVE: &str = "Go from the sidebar to the code";
+const TREE_COMMAND: &str = "Open the command line";
 const TREE_DOWN: &str = "Move down";
 const TREE_UP: &str = "Move up";
 
@@ -173,6 +176,7 @@ pub(crate) const KEYS_POPUP: &[DefaultBinding] = &[
     row(CONTEXT, "<C-Right>", "file_tree.leave", TREE_LEAVE),
     row(CONTEXT, "<C-w>l", "file_tree.leave", TREE_LEAVE),
     row(CONTEXT, "<C-w>w", "file_tree.leave", TREE_LEAVE),
+    row(CONTEXT, ":", "file_tree.command_line", TREE_COMMAND),
     row(
         CONTEXT,
         "<Esc>",
@@ -639,6 +643,7 @@ impl FileTree {
                 }
                 FileTreeOutcome::None
             }
+            "file_tree.command_line" => FileTreeOutcome::CommandLine,
             "file_tree.down" => {
                 self.clear_status();
                 if !self.entries.is_empty() && self.selected + 1 < self.entries.len() {

@@ -1,7 +1,7 @@
 //! What `:packages` jobs report while they run and after they end.
 
 use super::jobs::{Op, execute};
-use super::tests::{Rig, both_wanted};
+use super::tests::{Rig, both_wanted, install_alpha};
 use super::*;
 use ruvi_core::packages::manager::Manager;
 use ruvi_protocols::lsp::progress::ProgressKind;
@@ -54,4 +54,23 @@ fn updating_all_counts_only_finished_packages_as_done() {
         })
         .collect();
     assert_eq!(percentages, [Some(0), Some(50)]);
+}
+
+#[test]
+fn a_colon_leaves_the_screen_but_not_a_filter_or_a_question() {
+    let colon = KeyPress::char(':');
+    let mut rig = Rig::new(both_wanted());
+    rig.open();
+    assert!(rig.screen.opens_command_line(colon));
+    rig.press('/');
+    assert!(!rig.screen.opens_command_line(colon));
+    rig.screen.close();
+
+    install_alpha(&rig.dirs);
+    rig.open();
+    rig.press('X');
+    assert!(!rig.screen.opens_command_line(colon));
+    assert!(!rig.screen.release_keys() && rig.screen.has_focus());
+    rig.press('n');
+    assert!(rig.screen.release_keys() && !rig.screen.has_focus());
 }

@@ -31,7 +31,7 @@ use ruvi_protocols::lsp::progress::ProgressEvent;
 use ruvi_tui::ui::{CellGrid, MouseEvent, UiTheme};
 
 use crate::config::XdgPaths;
-use crate::plugin::{LoadOn, Plugin, PluginContext, PluginSpec};
+use crate::plugin::{HostRequest, LoadOn, Plugin, PluginContext, PluginSpec};
 use crate::service::Services;
 
 #[path = "packages_actions.rs"]
@@ -398,8 +398,20 @@ impl Plugin for Packages {
         self.open
     }
 
-    fn handle_key(&mut self, key: KeyPress, _cx: &mut PluginContext<'_>) {
-        self.handle_key_inner(key);
+    fn release_keys(&mut self) -> bool {
+        let asks = self.confirm.is_some();
+        if !asks {
+            self.close();
+        }
+        !asks
+    }
+
+    fn handle_key(&mut self, key: KeyPress, cx: &mut PluginContext<'_>) {
+        if self.opens_command_line(key) {
+            cx.request(HostRequest::CommandLine(String::new()));
+        } else {
+            self.handle_key_inner(key);
+        }
     }
 
     fn handle_mouse(&mut self, mouse: MouseEvent, _cx: &mut PluginContext<'_>) -> bool {

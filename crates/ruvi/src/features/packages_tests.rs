@@ -54,7 +54,7 @@ fn dirs(root: &Path) -> Dirs {
     }
 }
 
-fn install_alpha(dirs: &Dirs) {
+pub(super) fn install_alpha(dirs: &Dirs) {
     let pkg = dirs.servers.join("alpha");
     std::fs::create_dir_all(&pkg).unwrap();
     std::fs::write(pkg.join("alpha"), "").unwrap();

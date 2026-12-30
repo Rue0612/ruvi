@@ -170,6 +170,7 @@ pub(crate) fn execute_single_action(
                         editor,
                         modal,
                         services.lsp.as_mut(),
+                        &mut services.plugins,
                     );
                     if let Some(message) = message {
                         modal.set_status_message(Some(message));
@@ -245,10 +246,10 @@ pub(crate) fn execute_single_action(
                         .as_mut()
                         .is_some_and(|ext| ext.run_command(&cmd_id, args));
                     if !ran {
-                        modal.set_status_message(Some(format!(
+                        modal.show_error(format!(
                             "Plugin command {} is not available",
                             cmd_id.as_str()
-                        )));
+                        ));
                     }
                 }
                 DispatchOutcome::Custom(cmd_id)
@@ -267,7 +268,7 @@ pub(crate) fn execute_single_action(
                         config.git_signs.enabled,
                         editor,
                         modal,
-                        &services.git_signs,
+                        &mut services.git_signs,
                     );
                 }
                 DispatchOutcome::Custom(cmd_id) if debugger::is_command(cmd_id.as_str()) => {
@@ -333,7 +334,7 @@ pub(crate) fn apply_host_requests(
         match request {
             HostRequest::OpenFile(path) => match editor.open_file(&path) {
                 Ok(_) => finish_open_file(editor, modal, config, grid, services),
-                Err(err) => modal.set_status_message(Some(err.to_string())),
+                Err(err) => modal.show_error(err.to_string()),
             },
             HostRequest::GoToTab(tab) => {
                 if editor.switch_tab(tab) {
@@ -352,7 +353,7 @@ pub(crate) fn apply_host_requests(
                     editor.set_cursor(pos);
                     finish_open_file(editor, modal, config, grid, services);
                 }
-                Err(err) => modal.set_status_message(Some(err.to_string())),
+                Err(err) => modal.show_error(err.to_string()),
             },
             HostRequest::OpenPending { target, map } => {
                 super::pending::go_to(&target, map, editor, grid, services);

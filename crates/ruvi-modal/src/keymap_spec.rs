@@ -19,7 +19,6 @@
 //! | `chat` | in a plugin's chat tab (Normal mode, filetype [`CHAT_FILETYPE`]) |
 //! | `home` | in a plugin's home tab (Normal mode, filetype [`HOME_FILETYPE`]) |
 
-use compact_str::CompactString;
 use ruvi_core::editor::FloatId;
 
 use crate::actions::{
@@ -266,7 +265,7 @@ pub fn context_scopes(context: &str, env: &BindEnv<'_>) -> Result<Vec<KeyScope>,
     if let Some(filetype) = layer {
         return Ok(vec![KeyScope::ModeFiletype {
             mode: Mode::Normal,
-            filetype: CompactString::from(filetype),
+            filetype: String::from(filetype),
         }]);
     }
     if let Some(rest) = context.strip_prefix("filetype.") {
@@ -279,7 +278,7 @@ pub fn context_scopes(context: &str, env: &BindEnv<'_>) -> Result<Vec<KeyScope>,
             .into_iter()
             .map(|mode| KeyScope::ModeFiletype {
                 mode,
-                filetype: CompactString::from(ft),
+                filetype: String::from(ft),
             })
             .collect());
     }
@@ -354,7 +353,7 @@ pub fn bind(
                         .all_entries()
                         .into_iter()
                         .find(|(_, e)| e.action == resolved)
-                        .map_or_else(|| action.to_owned(), |(_, e)| e.description.to_string())
+                        .map_or_else(|| action.to_owned(), |(_, e)| e.description.clone())
                 },
                 str::to_owned,
             );

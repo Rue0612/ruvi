@@ -36,7 +36,10 @@ pub(super) fn run_command(cmd: &str, editor: &mut EditorState, modal: &mut Modal
             .map(|dir| dir.display().to_string())
             .map_err(|err| format!("Cannot tell the working directory: {err}"))
     });
-    modal.set_status_message(Some(message.unwrap_or_else(|err| err)));
+    match message {
+        Ok(dir) => modal.set_status_message(Some(dir)),
+        Err(err) => modal.show_error(err),
+    }
 }
 
 fn change_to(to: &str, editor: &mut EditorState) -> Result<(), String> {

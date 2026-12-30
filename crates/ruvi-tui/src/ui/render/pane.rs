@@ -12,6 +12,7 @@ use super::gutter::{
     RightColumn, draw_right_column, git_line_bg, gutter_bg, number_fg, row_signs, stops_at,
 };
 use super::inlay_draw::RowHints;
+use super::line_blame;
 use super::list_draw::render_list;
 use super::pane_ranges::RowHighlightCache;
 use super::virtual_rows::{RowCols, render_diff_filler_row, render_virtual_line};
@@ -1029,6 +1030,19 @@ pub(super) fn render_pane(
                 theme,
             );
         }
+        if let Some((row, message)) = pane.line_blame
+            && *row == entry.buffer_row
+            && entry.fold_end.is_none()
+            && entry.buffer_row.0 < pane.rope.len_lines()
+            && entry.byte_range.end >= line_end_byte(pane.rope, entry.buffer_row.0)
+        {
+            let room = line_blame::Room {
+                row: abs_row,
+                start: text_start_col,
+                end: col_end,
+            };
+            line_blame::render(grid, room, message, theme);
+        }
 
         vrow_idx += 1;
         screen_offset += 1;
@@ -1060,7 +1074,7 @@ pub(super) fn render_pane(
             active: shown_active,
             ..*pane
         };
-        render_statusline(&footer, snapshot, grid, status_row, span.0, span.1, theme);
+        let _ = render_statusline(&footer, snapshot, grid, status_row, span.0, span.1, theme);
     }
 
     if pane.active
@@ -1214,6 +1228,14 @@ pub(super) fn line_content_str(slice: RopeSlice<'_>) -> Cow<'_, str> {
 pub(super) fn trim_line_ending(s: &str) -> &str {
     let s = s.strip_suffix('\n').unwrap_or(s);
     s.strip_suffix('\r').unwrap_or(s)
+}
+
+/// The length in bytes of line `row` without its line break.
+fn line_end_byte(rope: &ropey::Rope, row: usize) -> usize {
+    let line = rope.line(row);
+    let breaks = line.chars_at(line.len_chars()).reversed();
+    let breaks = breaks.take_while(|&c| c == '\n' || c == '\r').count();
+    line.len_bytes() - breaks
 }
 
 /// Gives the cell an undercurl in `color`, keeping its text and colors.

@@ -256,6 +256,8 @@ impl ModalEngine {
         self.insert_text(&format!("\n{middle}\n{indent}"), editor)?;
         set_cursor_row_char_col(editor, row + 1, middle_chars);
         self.pending_autoindent_row = (!middle.is_empty()).then_some(row + 1);
+        self.indent_new_line(row + 1, editor)?;
+        self.indent_by_syntax(row + 2, editor)?;
         if !self.replaying_dot {
             self.active_insert_text.push('\n');
         }

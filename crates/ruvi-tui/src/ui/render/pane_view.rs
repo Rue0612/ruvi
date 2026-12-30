@@ -10,6 +10,7 @@ use ruvi_core::diff::DiffRowKind;
 use ruvi_core::display_map::DisplayMap;
 use ruvi_core::editor::{WindowOptions, WindowStop};
 use ruvi_core::git_signs::GitCell;
+use ruvi_core::git_signs::GitCounts;
 use ruvi_core::highlight::RowHighlights;
 use ruvi_core::indent_guides::GuideRow;
 use ruvi_core::layout::Rect;
@@ -36,6 +37,8 @@ pub(super) struct PaneView<'a> {
     pub(super) binary_guard: bool,
     pub(super) encoding_lossy: bool,
     pub(super) file_name: Option<&'a str>,
+    /// What its statusline shows in place of the file's name.
+    pub(super) instead_of_name: Option<&'a str>,
     pub(super) view: bool,
     pub(super) active: bool,
     pub(super) diff_highlights: Option<&'a BTreeMap<BufferRow, DiffRowKind>>,
@@ -55,6 +58,9 @@ pub(super) struct PaneView<'a> {
     pub(super) todo_comments: Option<&'a BTreeMap<BufferRow, TodoRow>>,
     pub(super) diagnostics: Option<&'a BTreeMap<BufferRow, DiagnosticRow>>,
     pub(super) diagnostic_counts: [usize; 4],
+    pub(super) git_counts: GitCounts,
+    /// Who last changed the cursor's row, shown after its text.
+    pub(super) line_blame: Option<&'a (BufferRow, String)>,
     pub(super) filetype: Option<&'a str>,
     pub(super) line_ending: LineEnding,
 }

@@ -35,10 +35,7 @@ fn mode_scopes(editor: &EditorState, mode: Mode) -> Vec<KeyScope> {
             .and_then(|path| ruvi_core::statusline::guess_filetype(path))
     });
     if let Some(filetype) = ft {
-        scopes.push(KeyScope::ModeFiletype {
-            mode,
-            filetype: filetype.into(),
-        });
+        scopes.push(KeyScope::ModeFiletype { mode, filetype });
     }
     scopes.push(KeyScope::Global(mode));
     scopes

@@ -16,6 +16,9 @@ impl FileTree {
                 self.leave_or_close();
                 cx.request(HostRequest::OpenFile(path));
             }
+            FileTreeOutcome::CommandLine => {
+                cx.request(HostRequest::CommandLine(String::new()));
+            }
             FileTreeOutcome::YankPath(path) => {
                 cx.request(HostRequest::Message(format!("Yanked {path}")));
                 cx.request(HostRequest::Yank(path));
@@ -53,6 +56,11 @@ impl Plugin for FileTree {
 
     fn has_focus(&self) -> bool {
         self.is_open() && self.side.has_keys()
+    }
+
+    fn release_keys(&mut self) -> bool {
+        self.leave_or_close();
+        true
     }
 
     fn on_event(&mut self, _event: &PluginEvent, _cx: &mut PluginContext<'_>) {
