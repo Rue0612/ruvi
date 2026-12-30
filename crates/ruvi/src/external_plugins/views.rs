@@ -332,6 +332,15 @@ impl PluginViews {
         }
     }
 
+    /// Whether `key` is the `:` of the editor: not one the plugin has given
+    /// to the view, nor a character for a field.
+    fn opens_command_line(&self, key: KeyPress) -> bool {
+        key == KeyPress::char(':')
+            && self.views.last().is_some_and(|top| {
+                top.view.field.is_none() && !top.keys.iter().any(|(press, _)| *press == key)
+            })
+    }
+
     /// Handles a key for the topmost view.
     pub(crate) fn handle_key_inner(&mut self, key: KeyPress, term: (u16, u16)) {
         let key = key.normalized();
@@ -396,7 +405,20 @@ impl Plugin for PluginViews {
         !self.views.is_empty()
     }
 
+    fn release_keys(&mut self) -> bool {
+        // A window with a field asks for something: only `q` or `<Esc>` closes it.
+        let asks = self.views.iter().any(|open| open.view.field.is_some());
+        while !asks && self.has_open() {
+            self.close_top();
+        }
+        !asks
+    }
+
     fn handle_key(&mut self, key: KeyPress, cx: &mut PluginContext<'_>) {
+        if self.opens_command_line(key) {
+            cx.request(HostRequest::CommandLine(String::new()));
+            return;
+        }
         self.handle_key_inner(key, cx.term_size);
         self.request_copy(cx);
     }

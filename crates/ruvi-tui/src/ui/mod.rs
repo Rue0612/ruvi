@@ -5,6 +5,7 @@ mod block;
 mod cell_modifiers;
 pub mod chat;
 pub mod chat_card;
+pub mod chat_task;
 mod context_menu;
 mod dialog;
 pub mod docked_input;
