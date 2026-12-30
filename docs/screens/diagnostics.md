@@ -42,6 +42,8 @@ The selected row has its own background. There is no mark before it. In completi
 
 ![Completion](https://raw.githubusercontent.com/Rue0612/ruvi-media/d9e5bf29703742b203ae19b51365a154147176b1/ruvi/float-details/3-completion-f.png)
 
+![Names that need an import, among others that don't](https://raw.githubusercontent.com/Rue0612/ruvi-media/b05c3d21ab3ef77e47d7b1c7586571f4ae10aec3/ruvi/automatic-imports/1-menu.png)
+
 A file path lists its folder, folders first, each entry with its file icon. Without a Nerd Font, `dir` and `fil` take their place.
 
 ![The folder of a path](https://raw.githubusercontent.com/Rue0612/ruvi-media/c834b1973c8d7d060ec87a3c7be785b75f1f7759/ruvi/path-completion/1-folder.png)
