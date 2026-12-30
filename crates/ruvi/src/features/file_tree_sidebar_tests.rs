@@ -5,6 +5,7 @@ use ruvi_tui::ui::{CellGrid, KeyModifiers, UiTheme};
 
 use super::super::FileTreeOutcome;
 use super::*;
+use crate::plugin::Plugin;
 
 const PANEL: Rect = Rect {
     row: 0,
@@ -185,4 +186,16 @@ fn a_file_saved_beside_a_filtered_sidebar_gets_its_mark() {
 
     read();
     assert!(tree.marks.of(&file).is_some());
+}
+
+#[test]
+fn the_command_line_leaves_a_sidebar_open_and_closes_the_box() {
+    let (_dir, mut tree) = sidebar(&["alpha.rs"]);
+    assert!(tree.release_keys());
+    assert!(tree.is_open() && !tree.has_focus());
+
+    tree.set_sidebar(None);
+    assert!(tree.has_focus());
+    assert!(tree.release_keys());
+    assert!(!tree.is_open());
 }

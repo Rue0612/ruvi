@@ -295,6 +295,7 @@ impl DebugScreen {
             KeyCode::Char(WATCH_KEY) => self.watch_selected(),
             KeyCode::Enter | KeyCode::Char('o' | ' ') => self.enter(cx),
             KeyCode::Esc | KeyCode::Char('q') => self.focused = false,
+            KeyCode::Char(':') => cx.request(HostRequest::CommandLine(String::new())),
             _ => Self::debug_key(key, cx),
         }
     }
@@ -393,6 +394,14 @@ impl Plugin for DebugScreen {
 
     fn has_focus(&self) -> bool {
         self.focused || self.expression.is_some() || self.run.chooser.is_some()
+    }
+
+    fn release_keys(&mut self) -> bool {
+        let asks = self.expression.is_some() || self.run.chooser.is_some();
+        if !asks {
+            self.focused = false;
+        }
+        !asks
     }
 
     fn handle_key(&mut self, key: KeyPress, cx: &mut PluginContext<'_>) {

@@ -45,6 +45,7 @@ The command is `packages.open` (`:packages`). The keys inside are fixed.
 | `/` | Filter by name, kind or state |
 | `<Esc>` | Clear the filter, then the message, then close |
 | `q` | Close; the work goes on |
+| `:` | Close and open the command line |
 
 ## Colors
 

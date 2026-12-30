@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use super::{EditorState, TabId, TabPage};
+use super::{EditorState, TabId, TabPage, WindowState};
 
 /// One tab, as a list of the open tabs shows it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -33,8 +33,7 @@ impl EditorState {
                 (Some(label), _) => label.clone(),
                 (None, Some(path)) => short_name(path, paths.iter().copied().flatten()),
                 (None, None) => self
-                    .windows
-                    .get(&tab.active_window)
+                    .named_window(tab)
                     .and_then(|win| self.unsaved_name(win.buffer_id))
                     .unwrap_or("[No Name]")
                     .to_owned(),
@@ -59,7 +58,7 @@ impl EditorState {
             .into_iter()
             .map(|snap| {
                 let tab = &self.tab_pages[&snap.id];
-                let window = self.windows.get(&tab.active_window);
+                let window = self.named_window(tab);
                 let buffer = window.and_then(|win| self.buffers.get(&win.buffer_id));
                 let file = buffer.and_then(|buf| buf.path().cloned());
                 OpenTab {
@@ -72,13 +71,23 @@ impl EditorState {
             .collect()
     }
 
+    /// The window that names `tab`: the current one, or the one a list was
+    /// opened from while the list's panel under it is the current one.
+    fn named_window(&self, tab: &TabPage) -> Option<&WindowState> {
+        let current = self.windows.get(&tab.active_window)?;
+        let under = current
+            .qf_origin_window
+            .filter(|&id| tab.root.contains_window(id));
+        under.and_then(|id| self.windows.get(&id)).or(Some(current))
+    }
+
     /// The file in `tab`'s current window, relative to the working directory
     /// when inside it. `None` for a tab whose label a plugin set.
     fn tab_path(&self, tab: &TabPage) -> Option<&Path> {
         if tab.label.is_some() {
             return None;
         }
-        let win = self.windows.get(&tab.active_window)?;
+        let win = self.named_window(tab)?;
         let path = self.buffers.get(&win.buffer_id)?.path()?;
         let cwd = self.statusline.cwd.as_deref();
         Some(
@@ -108,6 +117,7 @@ fn short_name<'a>(path: &Path, paths: impl Iterator<Item = &'a Path>) -> String 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::editor::QfWindowKind;
 
     fn labels(files: &[&str]) -> Vec<String> {
         let mut editor = EditorState::new();
@@ -164,5 +174,17 @@ mod tests {
         assert!(editor.set_tab_label(tab, Some("lib.rs".to_owned())));
         editor.open_text("x", Some(PathBuf::from("core/lib.rs")));
         assert_eq!(editor.tab_labels(), ["[No Name]", "lib.rs"]);
+    }
+
+    #[test]
+    fn a_tab_keeps_its_file_while_a_list_under_it_has_the_keys() {
+        let mut editor = EditorState::new();
+        editor.open_text("x", Some(PathBuf::from("/work/main.rs")));
+        let file = editor.active_window().id;
+        let list = editor.open_quickfix_window(QfWindowKind::Location(file));
+        assert_eq!(editor.active_window().id, list);
+        assert_eq!(editor.tab_labels(), ["main.rs"]);
+        let tabs = editor.open_tabs_by_use();
+        assert_eq!(tabs[0].file.as_deref(), Some(Path::new("/work/main.rs")));
     }
 }

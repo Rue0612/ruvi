@@ -438,3 +438,14 @@ fn a_right_click_on_a_variable_offers_to_watch_it() {
     let screen = rig.host.get_mut::<DebugScreen>().unwrap();
     assert!(screen.panel_menu((top, TERM.0 - 1), &rig.editor).is_none());
 }
+
+#[test]
+fn a_colon_in_the_panel_opens_the_command_line_and_gives_the_keys_back() {
+    let mut rig = Rig::stopped();
+    rig.command("debug.focus_panel");
+    assert!(rig.screen().has_focus());
+    let requests = rig.key(KeyCode::Char(':'));
+    assert!(matches!(&requests[..], [HostRequest::CommandLine(text)] if text.is_empty()));
+    assert!(rig.host.release_keys());
+    assert!(!rig.screen().has_focus());
+}
