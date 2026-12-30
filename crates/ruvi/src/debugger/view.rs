@@ -8,14 +8,16 @@ use ruvi_core::debug_view::{DebugStop, DebugView};
 use ruvi_core::editor::EditorState;
 use ruvi_core::file_lines::line_count;
 use ruvi_modal::KeymapRegistry;
+use ruvi_protocols::dap::types::Variable;
 
-use super::panel::{Entry, Stopped, inline_values};
+use super::inline::{RowValues, inline_values};
+use super::panel::{Entry, LOCAL, Stopped};
 use super::run::Run;
 use super::{
     CONTINUE, PAUSE, STEP_INTO, STEP_OUT, STEP_OVER, STOP, TOGGLE_BREAKPOINT, TOGGLE_PANEL, key_of,
 };
 
-const PANEL_HINTS: &str = "j/k move · Enter open · Esc back to the code";
+const PANEL_HINTS: &str = "j/k move · Enter open · w watch · Esc back to the code";
 const SEPARATOR: &str = " · ";
 /// How far over the stop a function's first line is looked for.
 const FUNCTION_ROWS: usize = 2000;
@@ -77,16 +79,24 @@ fn stop(stopped: &Stopped, editor: &EditorState) -> Option<DebugStop> {
     })
 }
 
-fn values(stopped: &Stopped, function: &str, rope: &Rope, row: usize) -> BTreeMap<usize, String> {
+fn values(
+    stopped: &Stopped,
+    function: &str,
+    rope: &Rope,
+    row: usize,
+) -> BTreeMap<usize, RowValues> {
     // The file can be shorter than when it was built.
     if row >= line_count(rope) {
         return BTreeMap::new();
     }
     let first = row.saturating_sub(FUNCTION_ROWS);
     let locals = &stopped.stop.view.locals;
-    inline_values(function, locals, first..=row, |row| {
-        rope.line(row).to_string()
-    })
+    let changed = |local: &Variable| {
+        let path = vec![LOCAL.to_owned(), local.name.clone()];
+        stopped.changed(&path, &local.value)
+    };
+    let line = |row| rope.line(row).to_string();
+    inline_values(function, locals, changed, first..=row, line)
 }
 
 impl Run {

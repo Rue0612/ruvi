@@ -61,6 +61,14 @@ pub enum IoError {
     /// Atomic temp-file persist error.
     #[error("atomic persist failed: {0}")]
     Persist(#[source] io::Error),
+    /// The system refused to write the file at the path the user gave.
+    #[error("E212: Cannot save {}: {}", .path.display(), save_failure(.source))]
+    NotSaved {
+        /// The path as the user gave it.
+        path: PathBuf,
+        /// Why.
+        source: io::Error,
+    },
     /// Save refused because the path goes through what a process has open.
     #[error("cannot save here, it leads to what a process has open (use the file's own path): {}", .0.display())]
     ThroughProcess(PathBuf),
@@ -73,6 +81,15 @@ pub enum IoError {
     /// Save refused because another buffer has the file it names open.
     #[error("E139: File is loaded in another buffer")]
     OpenElsewhere(PathBuf),
+}
+
+/// Why a save failed. The folder is all that can be missing, since a save
+/// makes the file.
+fn save_failure(err: &io::Error) -> String {
+    if err.kind() == io::ErrorKind::NotFound {
+        return "its folder does not exist".to_owned();
+    }
+    err.to_string()
 }
 
 impl IoError {
@@ -340,6 +357,21 @@ pub fn save_file(
 
 /// [`save_file`], with the edits that made `buffer` what its file now holds.
 pub(crate) fn save_and_complete(
+    buffer: &mut Buffer,
+    path: Option<&Path>,
+    force: bool,
+) -> Result<(PathBuf, Vec<InputEdit>), IoError> {
+    let named = path.or(buffer.path().map(PathBuf::as_path));
+    let named = named.map(Path::to_path_buf);
+    write_to(buffer, path, force).map_err(|err| match (err, named) {
+        (IoError::Io(source) | IoError::Persist(source), Some(path)) => {
+            IoError::NotSaved { path, source }
+        }
+        (err, _) => err,
+    })
+}
+
+fn write_to(
     buffer: &mut Buffer,
     path: Option<&Path>,
     force: bool,

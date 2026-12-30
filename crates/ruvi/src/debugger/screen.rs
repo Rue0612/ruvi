@@ -11,12 +11,14 @@ use ruvi_protocols::dap::{ExpressionQuestion, Step};
 use ruvi_tui::ui::{CellGrid, MouseButton, MouseEvent, MouseKind, UiTheme};
 
 use super::choose::Choice;
-use super::panel::{Entry, Stopped};
+use super::panel::{Entry, Stopped, VariablePath};
 use super::run::{Hooks, Run};
+use super::watch::{named_at, variable_of, written};
 use super::{
-    CHOOSE, CONTINUE, EVALUATE, FOCUS_PANEL, KEYS, PAUSE, RESTART, RUN_TO_CURSOR, STEP_INTO,
-    STEP_OUT, STEP_OVER, STOP, TOGGLE_PANEL, evaluate, key_of,
+    CHOOSE, CONTINUE, EVALUATE, FOCUS_PANEL, KEYS, Offered, PAUSE, RESTART, RUN_TO_CURSOR,
+    STEP_INTO, STEP_OUT, STEP_OVER, STOP, TOGGLE_PANEL, WATCH, WATCH_SELECTED, evaluate, key_of,
 };
+use crate::app::mouse::rect_contains;
 use crate::external_plugins::{InputKey, input_key};
 use crate::plugin::{HostRequest, LoadOn, Plugin, PluginContext, PluginSpec};
 
@@ -24,6 +26,10 @@ use crate::plugin::{HostRequest, LoadOn, Plugin, PluginContext, PluginSpec};
 pub(crate) const PLUGIN_NAME: &str = "debugger";
 
 const NOT_STOPPED: &str = "Stop the program first, to evaluate an expression in it";
+const NOT_STOPPED_YET: &str = "Stop the program first, to watch a variable of it";
+const NO_VARIABLE: &str = "No variable of this call at the cursor";
+/// Watches the selected variable, in the panel.
+const WATCH_KEY: char = 'w';
 const NO_PANEL: &str = "Nothing is being debugged";
 const NO_SOURCE: &str = "The source of this call is not on this computer";
 /// Lines of the panel or the output that a turn of the wheel moves.
@@ -50,6 +56,8 @@ pub(crate) struct DebugScreen {
     selected: usize,
     /// First line of the panel on the screen.
     top: usize,
+    /// The entry to select again when the lines over it change.
+    moved: Option<Entry>,
     /// The expression being typed.
     expression: Option<TextInput>,
 }
@@ -75,6 +83,7 @@ impl DebugScreen {
             focused: false,
             selected: 0,
             top: 0,
+            moved: None,
             expression: None,
         }
     }
@@ -93,6 +102,8 @@ impl DebugScreen {
             STOP => self.run.stop(),
             TOGGLE_PANEL => self.toggle_panel(),
             FOCUS_PANEL => self.focus_panel(),
+            WATCH => self.watch_at_cursor(editor),
+            WATCH_SELECTED => self.watch_selected(),
             EVALUATE if self.run.stopped.is_some() => {
                 self.expression = Some(TextInput::default());
             }
@@ -136,6 +147,10 @@ impl DebugScreen {
             return None;
         };
         self.entries = entries;
+        if let Some(entry) = self.moved.take() {
+            let found = self.entries.iter().position(|e| *e == entry);
+            self.selected = found.unwrap_or(self.selected);
+        }
         let total = self.entries.len();
         self.selected = self.selected.min(total.saturating_sub(1));
         let rows = editor.shown_debug_areas().panel;
@@ -170,23 +185,92 @@ impl DebugScreen {
                 self.focused = false;
                 cx.request(HostRequest::OpenFileAt { path, row, col: 0 });
             }
-            Some(Entry::Text) | None => {}
+            Some(Entry::Text | Entry::Value(_)) | None => {}
         }
     }
 
     /// Opens (`l`) or closes (`h`) the selected variable; `h` on a closed one
     /// goes to the variable that has it.
     fn open_variable(&mut self, open: bool) {
-        let Some(Entry::Variable(path)) = self.entries.get(self.selected).cloned() else {
+        let selected = self.entries.get(self.selected).cloned();
+        let Some(Entry::Variable(path) | Entry::Value(path)) = selected.clone() else {
             return;
         };
-        if self.run.panel.is_open(&path) != open {
+        let has_parts = matches!(selected, Some(Entry::Variable(_)));
+        if has_parts && self.run.panel.is_open(&path) != open {
             self.run.panel.toggle(path);
         } else if !open {
             let parent = Entry::Variable(path[..path.len() - 1].to_vec());
             let found = self.entries.iter().position(|entry| *entry == parent);
             self.selected = found.unwrap_or(self.selected);
         }
+    }
+
+    /// The variable of the selected line.
+    fn selected_variable(&self) -> Option<VariablePath> {
+        match self.entries.get(self.selected)? {
+            Entry::Variable(key) | Entry::Value(key) => variable_of(key),
+            _ => None,
+        }
+    }
+
+    /// Watches the selected variable, or no longer.
+    fn watch_selected(&mut self) {
+        let watched = self.entries.get(self.selected).cloned();
+        if let Some(path) = self.selected_variable() {
+            self.run.panel.toggle_watch(path);
+            self.moved = watched;
+        }
+    }
+
+    /// Watches the variable at the cursor, or no longer.
+    fn watch_at_cursor(&mut self, editor: &EditorState) {
+        let Some(stopped) = &self.run.stopped else {
+            return self.run.say(NOT_STOPPED_YET);
+        };
+        let (row, byte) = editor.cursor_row_byte_col();
+        let line = editor.active_buffer().rope().line(row.0).to_string();
+        let named = named_at(&line, byte).filter(|path| stopped.has_local(&path[1]));
+        let Some(path) = named else {
+            return self.run.say(NO_VARIABLE);
+        };
+        let name = written(&path);
+        self.run.panel.toggle_watch(path.clone());
+        self.run.say(if self.run.panel.is_watched(&path) {
+            format!("Watching {name}")
+        } else {
+            format!("No longer watching {name}")
+        });
+    }
+
+    /// What a right click at `(row, col)` offers for a line of the panel,
+    /// which it selects.
+    pub(crate) fn panel_menu(
+        &mut self,
+        (row, col): (u16, u16),
+        editor: &EditorState,
+    ) -> Option<Vec<Offered>> {
+        let panel = editor.shown_debug_areas().panel?;
+        if !rect_contains(panel, col, row) {
+            return None;
+        }
+        let line = self.top + usize::from(row - panel.row);
+        if self.entries.get(line).is_some_and(|e| *e != Entry::Text) {
+            self.selected = line;
+            self.focused = true;
+        }
+        let path = self.selected_variable().filter(|_| self.selected == line);
+        let watched = path.map(|path| self.run.panel.is_watched(&path));
+        let offered = watched.map(|watched| Offered {
+            label: if watched {
+                "Remove from Watch"
+            } else {
+                "Add to Watch"
+            },
+            key: WATCH_KEY.to_string(),
+            command: WATCH_SELECTED,
+        });
+        Some(offered.into_iter().collect())
     }
 
     fn panel_key(&mut self, key: KeyPress, cx: &mut PluginContext<'_>) {
@@ -208,6 +292,7 @@ impl DebugScreen {
             }
             KeyCode::Char('l') | KeyCode::Right => self.open_variable(true),
             KeyCode::Char('h') | KeyCode::Left => self.open_variable(false),
+            KeyCode::Char(WATCH_KEY) => self.watch_selected(),
             KeyCode::Enter | KeyCode::Char('o' | ' ') => self.enter(cx),
             KeyCode::Esc | KeyCode::Char('q') => self.focused = false,
             _ => Self::debug_key(key, cx),
@@ -266,10 +351,7 @@ impl DebugScreen {
     /// A click or a turn of the wheel over the panel or the output. Returns
     /// whether it was there.
     pub(super) fn click(&mut self, mouse: MouseEvent, cx: &mut PluginContext<'_>) -> bool {
-        let inside = |area: &Rect| {
-            (area.col..area.col + area.width).contains(&mouse.column)
-                && (area.row..area.row + area.height).contains(&mouse.row)
-        };
+        let inside = |area: &Rect| rect_contains(*area, mouse.column, mouse.row);
         let wheel = match mouse.kind {
             MouseKind::ScrollDown => WHEEL_LINES,
             MouseKind::ScrollUp => -WHEEL_LINES,

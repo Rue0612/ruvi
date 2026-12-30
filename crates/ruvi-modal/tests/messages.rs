@@ -4,7 +4,7 @@
 
 use ruvi_core::editor::{BufferId, EditorState};
 use ruvi_modal::{
-    DispatchOutcome, ExCommand, KeySequence, ModalEngine, ScopeContext, parse_ex_command,
+    Action, DispatchOutcome, ExCommand, KeySequence, ModalEngine, ScopeContext, parse_ex_command,
 };
 
 /// Feeds `keys` to a fresh engine and returns it with the last dispatch outcome.
@@ -123,4 +123,23 @@ fn ex_edit_surfaces_guard_warning_and_blocks_force_write_on_truncated_file() {
     assert_eq!(editor.active_buffer().path(), Some(&big_path));
     assert_eq!(std::fs::read(&new_path).unwrap().len(), limit);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// `:ls` has a row for each file, however wide the screen is.
+#[test]
+fn ls_shows_one_file_on_each_row() {
+    let mut engine = ModalEngine::new();
+    let mut editor = EditorState::new();
+    editor.open_text("aaa\n", None);
+    editor.open_text("bbb\n", None);
+    engine
+        .execute_action(Action::RunEx(ExCommand::BufList), &mut editor)
+        .unwrap();
+    let shown = engine.status_message().expect("the list");
+    let rows: Vec<_> = shown.lines().collect();
+    assert_eq!(rows.len(), editor.listed_buffer_ids().count(), "{shown}");
+    assert!(
+        rows.iter().all(|row| row.ends_with("\"[No Name]\"")),
+        "{shown}"
+    );
 }
