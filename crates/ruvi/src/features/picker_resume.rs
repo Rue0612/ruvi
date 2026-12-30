@@ -42,7 +42,7 @@ impl Picker {
         }
         self.query.clone_from(&last.query);
         self.refilter();
-        self.choosing.searching = !self.query.is_empty();
+        self.choosing.searching = self.chooses() && !self.query.is_empty();
         self.restoring = Some(last.selected);
         self.select_first();
     }

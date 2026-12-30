@@ -86,3 +86,17 @@ fn moving_after_coming_back_starts_at_the_row() {
     picker.move_selection(1);
     assert_eq!(picker.selected(), 2);
 }
+
+/// Why: only the open tabs have rows to choose without searching. In the
+/// others `<Esc>` went back to that instead of closing.
+#[test]
+fn a_list_that_only_searches_does_not_start_choosing() {
+    let mut picker = picker(PathBuf::from("/p"));
+    list(&mut picker);
+    picker.query = "a".to_owned();
+    picker.close();
+    let last = picker.last_search().unwrap();
+    list(&mut picker);
+    picker.restore(&last);
+    assert!(!picker.choosing.searching);
+}
