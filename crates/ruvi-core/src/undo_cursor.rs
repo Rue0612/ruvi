@@ -61,7 +61,7 @@ impl ChangedRows {
 }
 
 /// Bytes of the pairs of equal characters that come first.
-fn same_bytes(pairs: impl Iterator<Item = (char, char)>) -> usize {
+pub(crate) fn same_bytes(pairs: impl Iterator<Item = (char, char)>) -> usize {
     pairs
         .take_while(|(old, new)| old == new)
         .map(|(ch, _)| ch.len_utf8())

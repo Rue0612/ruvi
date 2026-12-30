@@ -194,7 +194,7 @@ If a file's text on disk is no longer what Ruvi last read or wrote, `:w`, `:wq`,
 ## File Watcher & `.editorconfig`
 
 - **Watcher:** follows open files, `.git` and your themes, never whole folders such as `target/` or `node_modules/`.
-- **`autoread = true`:** reloads a file changed on disk, also right after you saved it (`:w | !cargo fmt`); with unsaved changes it only warns. When a link now leads its path to another file, Ruvi says which one and keeps your text: `:e!` reads the other file.
+- **`autoread = true`:** reloads a file changed on disk, also right after you saved it (`:w | !cargo fmt`); with unsaved changes it only warns. The cursor and the marks stay on their text, and `u` brings back the text from before, also after `:e!`. When a link now leads its path to another file, Ruvi says which one and keeps your text: `:e!` reads the other file.
 - **`:w` asks for `!`** when a link now leads the path to another file than the one you opened, and says which one.
 - **`.editorconfig`:** `indent_style`, `indent_size`, `tab_width`, `end_of_line`, `charset`, `trim_trailing_whitespace` and `insert_final_newline`. Those around one file count up to 256 KiB together, the nearest first.
 - **`trim_trailing_whitespace = true`** (in `.editorconfig`): a save takes the spaces and tabs at the end of every line. `u` brings them back with your last edit. While there is something to redo, a save leaves them, because the redo would be lost.

@@ -24,6 +24,8 @@ use crate::tx::{
 use crate::undo_block::UndoBlock;
 use crate::undo_cursor::cursor_after;
 
+mod reload;
+
 /// Line ending style detected on load and preserved on save.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum LineEnding {
@@ -174,6 +176,7 @@ pub struct Buffer {
     binary_guard: bool,
     file_identity: Option<FileIdentity>,
     disk_stamp: DiskStamp,
+    reloads: u64,
     filetype: Option<String>,
     options: BufferOptions,
     undo_stack: Vec<UndoEntry>,
@@ -335,6 +338,7 @@ impl Buffer {
             binary_guard: false,
             file_identity: None,
             disk_stamp: DiskStamp::Unknown,
+            reloads: 0,
             filetype: None,
             options: BufferOptions::default(),
             undo_stack: Vec::new(),
@@ -744,34 +748,6 @@ impl Buffer {
     #[must_use]
     pub const fn local_marks(&self) -> &BTreeMap<char, ByteIdx> {
         &self.local_marks
-    }
-
-    /// Replaces the buffer's disk-backed contents and guards from a freshly loaded [`Buffer`],
-    /// clearing stale undo history, marks, and change list while bumping [`BufferVersion`].
-    pub fn replace_from_disk(&mut self, reloaded: Buffer) {
-        self.rope = reloaded.rope;
-        self.syntax_journal.mark_reset();
-        self.line_ending = reloaded.line_ending;
-        self.has_bom = reloaded.has_bom;
-        self.encoding_lossy = reloaded.encoding_lossy;
-        self.truncated = reloaded.truncated;
-        self.large_file_guard = reloaded.large_file_guard;
-        self.binary_guard = reloaded.binary_guard;
-        self.readonly = reloaded.readonly;
-        self.file_identity = reloaded.file_identity;
-        self.real_path = reloaded.real_path;
-        self.named_by_link = reloaded.named_by_link;
-        self.disk_stamp = reloaded.disk_stamp;
-        self.undo_stack.clear();
-        self.redo_stack.clear();
-        self.local_marks.clear();
-        self.special_marks.clear();
-        self.changelist = ChangeList::new();
-        self.saved_state_id = Some(self.current_state_id);
-        self.version = self.version.next();
-        self.change_history.reset(self.version);
-        self.inlays.replace(Vec::new());
-        self.breakpoints.clamp(self.len_lines());
     }
 
     /// The inlay hints at the current text.
