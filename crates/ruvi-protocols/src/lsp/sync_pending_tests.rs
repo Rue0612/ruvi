@@ -142,13 +142,13 @@ fn waiting_hint_questions_keep_every_range_of_the_newest_text() {
         doc.questions
             .iter()
             .filter_map(|q| match q {
-                Question::InlayHints(r, _) => Some(r.lines.clone()),
+                Question::InlayHints(r, _) => Some((r.lines.start, r.lines.end)),
                 _ => None,
             })
             .collect::<Vec<_>>()
     };
-    assert_eq!(ask(1, 0..10), [0..10]);
-    assert_eq!(ask(1, 50..60), [0..10, 50..60]);
-    assert_eq!(ask(1, 0..10), [50..60, 0..10]);
-    assert_eq!(ask(2, 0..10), [0..10]);
+    assert_eq!(ask(1, 0..10), [(0, 10)]);
+    assert_eq!(ask(1, 50..60), [(0, 10), (50, 60)]);
+    assert_eq!(ask(1, 0..10), [(50, 60), (0, 10)]);
+    assert_eq!(ask(2, 0..10), [(0, 10)]);
 }

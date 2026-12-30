@@ -300,9 +300,8 @@ fn draw_row_renders_high_contrast_prefix_underline_and_no_color_cues() {
     field.draw_row(&view_field, 1, (1, 2), 20, &mut grid, &theme);
 
     let prefix_cell = grid.get(1, 3).expect("focused prefix cell");
-    assert_eq!(grid.resolve_grapheme(&prefix_cell.grapheme), ">");
+    assert_eq!(grid.resolve_grapheme(&prefix_cell.grapheme), "\u{258e}");
     assert_eq!(prefix_cell.fg, theme.float_border_fg);
-    assert!(prefix_cell.modifiers.contains(CellModifiers::BOLD));
     assert_eq!(grid.cursor_pos(), Some((1, 5)));
     assert_eq!(grid.cursor_shape(), CursorShape::Bar);
 
@@ -314,14 +313,12 @@ fn draw_row_renders_high_contrast_prefix_underline_and_no_color_cues() {
         );
     }
 
-    // Unfocused empty field keeps the bar prefix and underline cue.
+    // Without the keys the bar goes and the underline stays.
     field.focus(false);
     let mut unfocused = CellGrid::new(40, 4);
     field.draw_row(&view_field, 1, (1, 2), 20, &mut unfocused, &theme);
     let bar_cell = unfocused.get(1, 3).expect("unfocused prefix cell");
-    assert_eq!(unfocused.resolve_grapheme(&bar_cell.grapheme), "\u{258e}");
-    assert_eq!(bar_cell.fg, theme.float_border_fg);
-    assert!(!bar_cell.modifiers.contains(CellModifiers::BOLD));
+    assert_eq!(unfocused.resolve_grapheme(&bar_cell.grapheme), " ");
     assert_eq!(unfocused.cursor_pos(), None);
     for c in 5..21 {
         assert!(
@@ -333,7 +330,7 @@ fn draw_row_renders_high_contrast_prefix_underline_and_no_color_cues() {
         );
     }
 
-    // Under NO_COLOR, both the prefix glyph and underline/bold SGR survive.
+    // Under NO_COLOR, both the prefix glyph and the underline survive.
     let no_color = UiTheme {
         no_color: true,
         ..UiTheme::default()
@@ -343,14 +340,7 @@ fn draw_row_renders_high_contrast_prefix_underline_and_no_color_cues() {
     field.draw_row(&view_field, 1, (1, 2), 20, &mut nc_grid, &no_color);
     assert_eq!(
         nc_grid.resolve_grapheme(&nc_grid.get(1, 3).unwrap().grapheme),
-        ">"
-    );
-    assert!(
-        nc_grid
-            .get(1, 3)
-            .unwrap()
-            .modifiers
-            .contains(CellModifiers::BOLD)
+        "\u{258e}"
     );
     assert!(
         nc_grid
@@ -361,8 +351,10 @@ fn draw_row_renders_high_contrast_prefix_underline_and_no_color_cues() {
     );
     let mut serializer = ruvi_tui::tui::terminal::FrameSerializer::with_no_color(true);
     let serialized = String::from_utf8_lossy(serializer.serialize(&nc_grid)).into_owned();
-    assert!(serialized.contains('>'), "prefix glyph in NO_COLOR output");
-    assert!(serialized.contains(";1") || serialized.contains("\x1b[1"));
+    assert!(
+        serialized.contains('\u{258e}'),
+        "prefix glyph in NO_COLOR output"
+    );
     assert!(serialized.contains(";4") || serialized.contains("\x1b[4"));
 
     // Narrow widths never underflow or panic.

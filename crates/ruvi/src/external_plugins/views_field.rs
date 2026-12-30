@@ -30,12 +30,12 @@ const START_CHARS: usize = 10;
 const START_PART: usize = 3;
 /// Blank columns on each side of the text in a field's box.
 const PADDING: usize = 1;
-/// Columns taken by the field's left prompt prefix (`"> "` or `"▎ "`).
+/// Columns taken by the field's left bar and the blank after it.
 const PREFIX_COLS: usize = 2;
 /// Left prefix when the field has the keyboard.
-const FOCUSED_PREFIX: &str = "> ";
+const FOCUSED_PREFIX: &str = "\u{258e} ";
 /// Left prefix when the field does not have the keyboard.
-const UNFOCUSED_PREFIX: &str = "\u{258e} ";
+const UNFOCUSED_PREFIX: &str = "  ";
 /// The keys of a field, as the view's legend names them.
 const SEND: (&str, &str) = ("Enter", "send");
 const MOVE: (&str, &str) = ("Tab", "move");
@@ -202,15 +202,15 @@ impl Field {
             );
             return;
         }
-        // A darker panel than the window around it, with a high-contrast
-        // left prompt and underlined editable span that survive `NO_COLOR`.
+        // A darker panel than the window around it. The bar of the field that
+        // has the keys and the underlined span survive `NO_COLOR`.
         let bg = theme.float_bg;
         fill_row(grid, screen_row, col, cols, bg, theme);
         let input_end = cols.saturating_sub(PADDING);
-        let (prefix, prefix_mod) = if self.has_keys() {
-            (FOCUSED_PREFIX, CellModifiers::BOLD)
+        let prefix = if self.has_keys() {
+            FOCUSED_PREFIX
         } else {
-            (UNFOCUSED_PREFIX, CellModifiers::NONE)
+            UNFOCUSED_PREFIX
         };
         write_sanitized_graphemes(
             grid,
@@ -221,7 +221,7 @@ impl Field {
             prefix,
             theme.float_border_fg,
             bg,
-            prefix_mod,
+            CellModifiers::NONE,
         );
         let input_start = PADDING + PREFIX_COLS;
         let room = input_end.saturating_sub(input_start);
