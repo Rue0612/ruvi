@@ -22,6 +22,7 @@ use crate::tx::{
     apply_changeset_unchecked,
 };
 use crate::undo_block::UndoBlock;
+use crate::undo_cursor::cursor_after;
 
 /// Line ending style detected on load and preserved on save.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -1163,6 +1164,7 @@ impl Buffer {
 
         let extmarks_before_redo = self.extmarks.capture_snapshot();
         let marks_before_redo = self.local_marks.clone();
+        let before = self.rope.clone();
         let mut all_edits = Vec::new();
         let mut undo_inverses = Vec::with_capacity(entry.inverses.len());
         let mut steps = Vec::with_capacity(entry.inverses.len());
@@ -1181,6 +1183,9 @@ impl Buffer {
         self.extmarks.restore(&entry.extmarks_before);
         self.restore_local_marks(&entry.marks_before);
         self.version = self.version.next();
+        let cursor = entry
+            .cursor_after
+            .map(|found| cursor_after(found, &before, &steps, &self.rope));
         self.record_steps(steps);
         self.current_state_id = entry.state_before;
 
@@ -1202,7 +1207,7 @@ impl Buffer {
         }
         Ok(Some(UndoOutcome {
             input_edits: all_edits,
-            cursor: entry.cursor_before,
+            cursor,
         }))
     }
 

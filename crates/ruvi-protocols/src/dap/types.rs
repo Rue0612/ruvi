@@ -5,6 +5,36 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
+/// The body of the event with what the adapter can do, of what Ruvi asks for.
+#[derive(Debug, Default, Deserialize)]
+pub(super) struct NewCapabilities {
+    capabilities: Capabilities,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+struct Capabilities {
+    exception_breakpoint_filters: Vec<ExceptionFilter>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ExceptionFilter {
+    filter: String,
+}
+
+impl NewCapabilities {
+    /// One that isn't understood has nothing that Ruvi needs.
+    pub(super) fn read(body: &serde_json::Value) -> Self {
+        Self::deserialize(body).unwrap_or_default()
+    }
+
+    /// Whether it can stop on errors of the kind `filter`.
+    pub(super) fn stops_on(&self, filter: &str) -> bool {
+        let mut known = self.capabilities.exception_breakpoint_filters.iter();
+        known.any(|known| known.filter == filter)
+    }
+}
+
 /// The program to debug and where.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Launch {

@@ -218,6 +218,7 @@ impl EditorState {
                 title,
                 lines,
                 selected,
+                spans: Vec::new(),
             },
         });
     }

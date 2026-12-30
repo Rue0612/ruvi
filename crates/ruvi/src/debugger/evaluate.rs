@@ -10,7 +10,8 @@ use ruvi_tui::ui::docked_input::DockedInputView;
 use ruvi_tui::ui::{Block, CellGrid, CursorShape, UiTheme, draw_block, render_compact_fallback};
 
 use super::form::draw::draw_field;
-use super::panel::{Stopped, place, short_name};
+use super::panel::{place, short_name};
+use super::stopped::Stopped;
 
 const FIELD_TITLE: &str = "Evaluate an expression";
 const PLACEHOLDER: &str = "total + 1";

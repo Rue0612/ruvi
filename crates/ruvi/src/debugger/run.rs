@@ -15,9 +15,11 @@ use ruvi_protocols::lsp::sync::Waker;
 
 use super::breakpoints::{SentBreakpoints, by_file};
 use super::cargo::{Job, JobNews, Kind, Project, Target, package_dir};
+use super::changes::Seen;
 use super::choose::Chooser;
 use super::output::Output;
-use super::panel::{Panel, Stopped, short_name};
+use super::panel::{Panel, short_name};
+use super::stopped::Stopped;
 use crate::config::XdgPaths;
 use crate::debuggers::debuggers_dir;
 use crate::lsp::trust::{ServerGate, real_path};
@@ -68,6 +70,8 @@ pub(crate) struct Run {
     /// The workspace's folder of the open question.
     pub(super) chooser: Option<(PathBuf, Chooser)>,
     pub(super) stopped: Option<Stopped>,
+    /// The values at the last stop.
+    seen: Seen,
     /// Parts of variables already asked for.
     asked: BTreeSet<i64>,
     /// The breakpoints the debugger has.
@@ -103,6 +107,7 @@ impl Run {
             last: None,
             chooser: None,
             stopped: None,
+            seen: Seen::default(),
             asked: BTreeSet::new(),
             sent: BTreeMap::new(),
             until: None,
@@ -197,6 +202,7 @@ impl Run {
     pub(super) fn build(&mut self, root: &Path, target: Target, editor: &EditorState) {
         self.output.clear();
         self.stopped = None;
+        self.seen = Seen::default();
         // The answer is read again before each run: `:trust` can change it.
         if let Err(why) = self.trust(root) {
             return self.say(why);
@@ -268,6 +274,7 @@ impl Run {
 
     pub(super) fn step(&mut self, step: Step) {
         if self.stopped.is_some() {
+            self.output.go_on();
             self.order(Order::Step(step));
         } else {
             self.say(NOT_STOPPED);
@@ -373,18 +380,18 @@ impl Run {
         match news {
             News::Running => {
                 self.status = format!("Running {name}");
-                self.stopped = None;
+                self.leave_stop();
             }
             News::Stopped(stop) => {
                 self.asked.clear();
-                self.stopped = Some(Stopped::new(*stop));
+                self.leave_stop();
+                self.stopped = Some(Stopped::new(*stop, std::mem::take(&mut self.seen)));
                 self.status = self.stop_status();
                 self.go_to_frame();
             }
             News::Frame(view) => {
                 if let Some(stopped) = &mut self.stopped {
-                    stopped.stop.view = view;
-                    stopped.keep_locals();
+                    stopped.show_call(view);
                     self.go_to_frame();
                 }
             }
@@ -430,6 +437,13 @@ impl Run {
         }
     }
 
+    /// Keeps the values of the stop that is over.
+    fn leave_stop(&mut self) {
+        if let Some(stopped) = self.stopped.take() {
+            self.seen = stopped.into_seen();
+        }
+    }
+
     /// Where the program stopped and why, in a few words.
     fn stop_status(&self) -> String {
         let Some(stopped) = &self.stopped else {
@@ -440,9 +454,12 @@ impl Run {
         };
         let place = Stopped::place(frame);
         let at = place.map_or_else(
-            || format!("Stopped in {}", short_name(&frame.name)),
-            |(_, row)| format!("Stopped at line {}", row + 1),
+            || format!("{} in {}", stopped.verb(), short_name(&frame.name)),
+            |(_, row)| format!("{} at line {}", stopped.verb(), row + 1),
         );
+        if stopped.panicked() {
+            return at;
+        }
         let points = place.and_then(|(path, _)| self.sent.get(path));
         let point = points.and_then(|points| points.iter().find(|p| p.line == frame.line));
         let why = match stopped.stop.reason.as_str() {

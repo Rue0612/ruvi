@@ -11,6 +11,7 @@ pub mod diagnostics;
 mod diff;
 #[cfg(test)]
 mod diff_tests;
+mod float;
 mod folds;
 mod git_changes;
 mod git_signs;
@@ -19,6 +20,7 @@ mod indent;
 mod inlay_hints;
 mod key_hints;
 mod layout_hold;
+pub use self::float::{CursorFloatSnapshot, DocLine, FloatInk, FloatSpan, FloatStyle};
 mod list_layout;
 mod marks;
 mod message_area;
@@ -289,39 +291,6 @@ pub struct FloatSnapshot {
     pub height: u16,
 }
 
-/// What colors a line of a [`CursorFloatSnapshot`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FloatInk {
-    /// The float's own color.
-    Plain,
-    /// A line of a diagnostic, which colors the bar beside it. The lines of
-    /// the message's first one are its `head`, written in that color too.
-    Diagnostic {
-        /// Of the diagnostic.
-        severity: crate::diagnostics::DiagnosticSeverity,
-        /// Whether it is part of the message's first line.
-        head: bool,
-    },
-    /// The empty row between two diagnostics.
-    Gap,
-    /// A line a change adds.
-    Added,
-    /// A line a change removes.
-    Removed,
-}
-
-/// A float anchored below (or above) the cursor, such as the diagnostics
-/// float that `]d` opens. The renderer places it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CursorFloatSnapshot {
-    /// Border title.
-    pub title: String,
-    /// Lines, each with what colors it.
-    pub lines: Vec<(FloatInk, String)>,
-    /// The line drawn as selected (the completion menu's choice).
-    pub selected: Option<usize>,
-}
-
 /// Visual selection shape rendered for the active window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum VisualSelectionKind {
@@ -531,11 +500,10 @@ pub struct WindowState {
     pub qf_origin_window: Option<WindowId>,
     /// Rows drawn between the buffer's lines (a review's deleted text).
     virtual_lines: Option<Arc<WindowVirtualLines>>,
-    /// The messages of plugin diagnostics, by the row they are drawn above.
+    /// The messages of plugin diagnostics and of the debugger, by the row they are drawn above.
     diagnostic_lines: Arc<BTreeMap<BufferRow, Vec<VirtualLine>>>,
-    /// Cache key for [`Self::diagnostic_lines`]:
-    /// `(buffer_id, buffer_version, plugin_generation, viewport_cols, tabstop)`.
-    diagnostic_lines_cache: Option<(BufferId, BufferVersion, u64, u16, u8)>,
+    /// What [`Self::diagnostic_lines`] was computed from.
+    diagnostic_lines_cache: Option<diagnostic_lines::LinesKey>,
     /// A filetype whose keys this window uses on top of its buffer's.
     key_layer: Option<String>,
     /// Set by [`EditorState::hide_window_gutter`]: the next buffer brings it back.
