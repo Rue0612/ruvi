@@ -10,7 +10,7 @@ use crate::ui::PluginRole;
 use crate::ui::grid::{CellGrid, CellModifiers, Color};
 use crate::ui::render::UiTheme;
 
-use super::cards::{BAR, CardsFrame, EDGE, text_color, trail_runs};
+use super::cards::{BAR, CardsFrame, EDGE, TRAIL_SEPARATOR, text_color, trail_runs};
 use super::map::put_text;
 
 /// Marks what waits for the user.
@@ -206,22 +206,30 @@ pub(super) fn draw_first_row(
     );
 }
 
-/// The summary, or the way to the map on screen.
+/// The summary, or the way to the map on screen. On a map of a program's
+/// parts, the summary names the program and the way goes on to the card.
 fn path<'a>(map: &'a MapLayout, frame: CardsFrame<'a>, theme: &UiTheme) -> Vec<(&'a str, Color)> {
+    let summary = frame.summary.iter();
+    let summary = summary.map(|s| (s.text.as_str(), text_color(s.style, theme)));
+    if map.shape.is_code() {
+        let before = (TRAIL_SEPARATOR, theme.plugin_fg(PluginRole::Muted));
+        let steps = map.trail.iter().map(|step| (step.as_str(), theme.fg));
+        return summary
+            .chain(steps.flat_map(|step| [before, step]))
+            .collect();
+    }
     if map.trail.len() > 1 {
         return trail_runs(&map.trail, theme);
     }
     if let Some(level) = &map.level {
         let muted = theme.plugin_fg(PluginRole::Muted);
-        let title = [(frame.title, muted), (super::cards::TRAIL_SEPARATOR, muted)];
+        let title = [(frame.title, muted), (TRAIL_SEPARATOR, muted)];
         return title
             .into_iter()
             .chain([(level.as_str(), theme.fg)])
             .collect();
     }
-    let summary = frame.summary.iter();
-    let runs = summary.map(|s| (s.text.as_str(), text_color(s.style, theme)));
-    runs.collect()
+    summary.collect()
 }
 
 #[cfg(test)]

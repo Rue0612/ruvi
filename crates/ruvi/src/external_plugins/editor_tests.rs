@@ -81,6 +81,18 @@ fn text_of_an_unknown_buffer_is_invalid_params() {
     assert_eq!(err.code, error_codes::INVALID_PARAMS);
 }
 
+// Why: what a review applies is what the user read, so its text is theirs.
+#[test]
+fn the_text_of_a_review_is_edited_by_the_user_alone() {
+    let (mut editor, id) = open("one\n");
+    editor.set_draft(id);
+    let v = editor.buffer(id).unwrap().version().0;
+    let edits = vec![replace(at(0, 0), at(0, 3), "two")];
+    let err = edit(&mut editor, &params(id, v, edits)).unwrap_err();
+    assert_eq!(err.code, PERMISSION_DENIED);
+    assert_eq!(content(&editor, id), "one\n");
+}
+
 // Why: columns count characters, not bytes: `é` is one column.
 #[test]
 fn edit_columns_count_characters() {

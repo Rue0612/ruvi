@@ -27,4 +27,6 @@ mod sync_completion;
 #[cfg(test)]
 mod sync_completion_tests;
 mod sync_paths;
+mod sync_symbols;
 pub(crate) mod trust;
+mod word_uses;

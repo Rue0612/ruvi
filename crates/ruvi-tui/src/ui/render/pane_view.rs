@@ -47,6 +47,7 @@ pub(super) struct PaneView<'a> {
     pub(super) search_highlights: Option<&'a BTreeMap<BufferRow, Vec<(usize, usize)>>>,
     pub(super) search_match_count: Option<(usize, usize)>,
     pub(super) yank_highlights: Option<&'a BTreeMap<BufferRow, Vec<(usize, usize)>>>,
+    pub(super) word_uses: Option<&'a BTreeMap<BufferRow, Vec<(usize, usize)>>>,
     pub(super) current_search_match: Option<(BufferRow, usize, usize)>,
     pub(super) syntax_highlights: Option<&'a BTreeMap<BufferRow, RowHighlights>>,
     pub(super) fold_markers: Option<&'a BTreeMap<BufferRow, bool>>,

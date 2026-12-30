@@ -61,6 +61,8 @@ rust = "#fab387"
 - `diagnostic_warn_fg` — Warning sign, underline and message
 - `diagnostic_info_fg` — Info sign and message
 - `diagnostic_hint_fg` — Hint sign and message
+- `diagnostic_blocks` — `true` draws the messages of diagnostics on filled blocks, `false` as plain text. `diagnostic_style` in `config.toml` wins over it. The built-in themes use plain text
+- `diagnostic_error_block_bg`, `diagnostic_warn_block_bg`, `diagnostic_info_block_bg`, `diagnostic_hint_block_bg` — Fill of a message drawn as a block. Left out, each is the `diagnostic_*_fg` of its kind. Ruvi picks the text: whichever of `fg`, `bg` and `statusline_mode_fg` reads best, moved toward black or white if none reaches a contrast of 4.5:1
 - `diagnostic_error_bg` — Background of codes of invisible characters
 - `diagnostic_warn_bg` — Not used; kept so that older themes still load
 - `diagnostic_info_bg` — Not used; kept so that older themes still load
@@ -83,6 +85,7 @@ rust = "#fab387"
 - `statusline_devinfo_bg` — Git, diagnostics and file info background
 - `undercurl_warn`, `undercurl_error`, `undercurl_info`, `undercurl_hint` — File tree badges, which nothing shows yet. Underlines in the text use `diagnostic_error_fg` and `diagnostic_warn_fg`
 - `visual_bg` — Selection background
+- `word_bg` — Uses of what the cursor rests on (`:help lsp`). Left out of a theme that sets `visual_bg`, it takes that color
 - `divider_fg` — Line between windows
 - `tabline_fg` — Other tabs, text
 - `tabline_bg` — Other tabs, background

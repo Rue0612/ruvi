@@ -12,6 +12,8 @@ pub mod map;
 mod map_actions;
 mod menu;
 mod session;
+#[cfg(test)]
+mod test_parts;
 mod types;
 mod typing;
 mod validate;
@@ -20,9 +22,9 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 pub use self::card::{
-    FlowBorder, FlowCardState, FlowColumnState, FlowLayout, FlowPlace, FlowProgress, FlowSpan,
-    MAX_CARD_AFTER, MAX_CARD_LABEL_CHARS, MAX_CARD_LINES, MAX_LINE_SPANS, MAX_MAP_NAME_CHARS,
-    MAX_PLACE, MAX_SPAN_CHARS, MAX_VIEW_NAME_CHARS,
+    FlowBorder, FlowCardState, FlowColumnState, FlowDetail, FlowLayout, FlowPlace, FlowProgress,
+    FlowSpan, MAX_CARD_AFTER, MAX_CARD_LABEL_CHARS, MAX_CARD_LINES, MAX_LINE_SPANS,
+    MAX_MAP_NAME_CHARS, MAX_PLACE, MAX_SPAN_CHARS, MAX_VIEW_NAME_CHARS,
 };
 pub use self::error::FlowError;
 pub use self::map_actions::FlowMapActionState;
@@ -121,7 +123,7 @@ impl FlowStore {
             asked: None,
             mode: match spec.layout {
                 FlowLayout::Tree => spec.mode,
-                FlowLayout::Around | FlowLayout::Columns | FlowLayout::Stages => FlowViewMode::Map,
+                _ => FlowViewMode::Map,
             },
             input: None,
             filters,

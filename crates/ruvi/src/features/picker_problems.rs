@@ -13,6 +13,7 @@ use ruvi_tui::ui::KeyHint;
 
 use super::recent::shown_path;
 use super::source::{DisplayState, PickerSource, Role, Row, Span, count_of};
+use super::{PROBLEMS_COMMAND, Picker};
 use crate::features::file_preview::Subject;
 use crate::file_index::Ranker;
 use crate::plugin::HostRequest;
@@ -23,6 +24,18 @@ const KEYS: &[KeyHint] = &[
     ("Ctrl-t", "tree"),
     ("Esc", "close"),
 ];
+
+impl Picker {
+    /// Shows the picker over the problems of the open files.
+    pub(crate) fn open_problems(&mut self, editor: &EditorState) {
+        self.worker.cancel_grep();
+        self.show(
+            PROBLEMS_COMMAND,
+            ProblemsSource::new(editor, &self.root, self.have_nerd_font),
+        );
+        self.refilter();
+    }
+}
 
 struct Problem {
     path: PathBuf,

@@ -6,6 +6,9 @@ use super::*;
 #[path = "debug_theme.rs"]
 mod debug_theme;
 pub use self::debug_theme::DebugTheme;
+#[path = "diagnostic_theme.rs"]
+mod diagnostic_theme;
+pub use self::diagnostic_theme::DiagnosticBlocks;
 #[path = "diff_theme.rs"]
 mod diff_theme;
 pub use self::diff_theme::DiffTheme;
@@ -222,6 +225,8 @@ pub struct UiTheme {
     pub diagnostic_info_bg: Color,
     /// Hint virtual text background.
     pub diagnostic_hint_bg: Color,
+    /// Messages as blocks (`diagnostic_blocks`, `diagnostic_*_block_bg`).
+    pub diagnostic_blocks: DiagnosticBlocks,
     /// Text of inlay hints (types and parameter names inside lines).
     pub inlay_hint_fg: Color,
     /// Background of inlay hints.
@@ -260,6 +265,8 @@ pub struct UiTheme {
     pub undercurl_hint: Color,
     /// Active Visual selection highlight background color.
     pub visual_bg: Color,
+    /// Background of the other uses of what is under the cursor.
+    pub word_bg: Color,
     /// Split pane divider (`│` / `─`) foreground color.
     pub divider_fg: Color,
     /// Tabline colors.
@@ -389,6 +396,7 @@ impl UiTheme {
             diagnostic_warn_bg: Color::Rgb(51, 49, 58),
             diagnostic_info_bg: Color::Rgb(40, 48, 64),
             diagnostic_hint_bg: Color::Rgb(41, 49, 62),
+            diagnostic_blocks: DiagnosticBlocks::UNSET,
             inlay_hint_fg: Color::Rgb(127, 132, 156),
             inlay_hint_bg: Color::Rgb(42, 43, 60),
             statusline_fg: Color::Rgb(205, 214, 244), // Text #CDD6F4
@@ -409,6 +417,7 @@ impl UiTheme {
             undercurl_info: Color::Rgb(137, 220, 235),  // Sky #89DCEB
             undercurl_hint: Color::Rgb(148, 226, 213),  // Teal #94E2D5
             visual_bg: Color::Rgb(69, 71, 90),          // Surface1 #45475A
+            word_bg: Color::Rgb(69, 71, 90),            // Surface1 #45475A
             divider_fg: Color::Rgb(69, 71, 90),         // Surface1 #45475A
             tabline: TablineTheme::catppuccin_mocha(),
             statusline_inactive_fg: Color::Rgb(137, 180, 250), // Blue #89B4FA

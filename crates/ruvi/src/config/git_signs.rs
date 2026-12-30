@@ -52,7 +52,7 @@ pub struct GitSignCharsConfig {
     pub topdelete: String,
     /// A changed line, with more lines deleted than added (`~`).
     pub changedelete: String,
-    /// A line of an untracked file (`┆`).
+    /// A line of an untracked file (none).
     pub untracked: String,
 }
 

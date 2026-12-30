@@ -47,7 +47,7 @@ pub(super) fn heading(layout: FlowLayout, node: &FlowNodeState) -> Option<&str> 
     match layout {
         FlowLayout::Columns => node.group.as_deref(),
         FlowLayout::Stages => node.card.as_ref()?.stage.as_deref(),
-        FlowLayout::Tree | FlowLayout::Around => None,
+        FlowLayout::Tree | FlowLayout::Around | FlowLayout::Modules | FlowLayout::Grid => None,
     }
 }
 
