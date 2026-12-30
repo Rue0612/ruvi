@@ -111,6 +111,7 @@ Keys:
 - `r` — Roll back, or bring back what you just removed. It says which packages of the row have no previous version
 - `/` — Filter by name, kind or state (`update`, `failed`); `<CR>` keeps the filter
 - `<Esc>` — Clear the filter, then the message, then close
+- `:` — Close and open the command line
 - `q` — Close; changes go on in the background, and what they say at the end waits for you here
 
 New plugin releases are only checked when you press `u` or `U`. A package in `ensure_installed` comes back at the next start if you remove it. After you close the screen, `ruvi --rollback-grammar`, `--rollback-server` or `--rollback-plugin` brings back a removed package. Theme keys: `packages_ok_fg`, `packages_outdated_fg`, `packages_failed_fg`, `packages_busy_fg`.

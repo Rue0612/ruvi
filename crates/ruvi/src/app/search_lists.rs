@@ -132,7 +132,7 @@ fn key_items(registry: &KeymapRegistry) -> Vec<ListItem> {
         let about = if entry.description.is_empty() {
             name_of_action(&entry.action).unwrap_or_default()
         } else {
-            entry.description.to_string()
+            entry.description.clone()
         };
         // The three kinds of Visual mode share their keys.
         if !rows.iter().any(|r| r.0 == label && r.1 == keys) {
@@ -163,7 +163,11 @@ pub(crate) fn accept(
         HostRequest::Help(tag) => {
             open_help_topic(Some(&tag), editor, modal, services.tree_float);
         }
-        HostRequest::CommandLine(line) => modal.open_command_line(&line, editor),
+        HostRequest::CommandLine(line) => {
+            if services.plugins.release_keys() {
+                modal.open_command_line(&line, editor);
+            }
+        }
         HostRequest::Run(action) => {
             // Only commands come here, and no command quits.
             if let Err(err) = super::actions::execute_single_action(

@@ -70,7 +70,6 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use compact_str::CompactString;
 use thiserror::Error;
 
 use crate::breakpoints::Breakpoints;
@@ -158,7 +157,7 @@ impl Clipboard for MemoryClipboard {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ListChars {
     /// Representation of a horizontal tab (`\t`), defaulting to `"» "`.
-    pub tab: CompactString,
+    pub tab: String,
     /// Representation of trailing spaces, defaulting to `'·'`.
     pub trail: char,
     /// Representation of non-breaking spaces (`U+00A0`), defaulting to `'␣'`.
@@ -168,7 +167,7 @@ pub struct ListChars {
 impl Default for ListChars {
     fn default() -> Self {
         Self {
-            tab: CompactString::const_new("» "),
+            tab: String::from("» "),
             trail: '·',
             nbsp: '␣',
         }
@@ -511,7 +510,7 @@ pub struct WindowState {
     /// What [`Self::diagnostic_lines`] was computed from.
     diagnostic_lines_cache: Option<diagnostic_lines::LinesKey>,
     /// A filetype whose keys this window uses on top of its buffer's.
-    key_layer: Option<CompactString>,
+    key_layer: Option<String>,
     /// Set by [`EditorState::hide_window_gutter`]: the next buffer brings it back.
     gutter_hidden: bool,
     /// Text viewport dimensions `(cols, rows)`.

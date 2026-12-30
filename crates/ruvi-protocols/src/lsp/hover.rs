@@ -1,11 +1,14 @@
 //! `textDocument/hover` results as Markdown for the `K` float.
 
-use lsp_types::{Hover, HoverContents, MarkedString, MarkupKind};
+#[expect(deprecated, reason = "servers still answer with `MarkedString`")]
+use lsp_types::MarkedString;
+use lsp_types::{Contents, Hover, MarkupKind};
 
+#[expect(deprecated, reason = "servers still answer with `MarkedString`")]
 fn marked_to_markdown(marked: &MarkedString) -> String {
     match marked {
         MarkedString::String(text) => text.clone(),
-        MarkedString::LanguageString(code) => {
+        MarkedString::MarkedStringWithLanguage(code) => {
             format!("```{}\n{}\n```", code.language, code.value)
         }
     }
@@ -18,12 +21,15 @@ fn marked_to_markdown(marked: &MarkedString) -> String {
 #[must_use]
 pub fn hover_markdown(hover: &Hover) -> Option<String> {
     let text = match &hover.contents {
-        HoverContents::Markup(markup) => match markup.kind {
+        Contents::MarkupContent(markup) => match markup.kind {
             MarkupKind::Markdown => markup.value.clone(),
-            MarkupKind::PlainText => format!("```text\n{}\n```", markup.value),
+            // A kind the protocol does not name is shown as plain text.
+            MarkupKind::PlainText | MarkupKind::Custom(_) => {
+                format!("```text\n{}\n```", markup.value)
+            }
         },
-        HoverContents::Scalar(marked) => marked_to_markdown(marked),
-        HoverContents::Array(items) => items
+        Contents::MarkedString(marked) => marked_to_markdown(marked),
+        Contents::MarkedStringList(items) => items
             .iter()
             .map(marked_to_markdown)
             .filter(|s| !s.trim().is_empty())
@@ -35,12 +41,13 @@ pub fn hover_markdown(hover: &Hover) -> Option<String> {
 }
 
 #[cfg(test)]
+#[expect(deprecated, reason = "servers still answer with `MarkedString`")]
 mod tests {
-    use lsp_types::{LanguageString, MarkupContent};
+    use lsp_types::{MarkedStringWithLanguage, MarkupContent};
 
     use super::*;
 
-    fn hover(contents: HoverContents) -> Hover {
+    fn hover(contents: Contents) -> Hover {
         Hover {
             contents,
             range: None,
@@ -49,7 +56,7 @@ mod tests {
 
     #[test]
     fn every_content_shape_becomes_markdown() {
-        let md = hover(HoverContents::Markup(MarkupContent {
+        let md = hover(Contents::MarkupContent(MarkupContent {
             kind: MarkupKind::Markdown,
             value: "\n```rust\nfn main()\n```\n\n---\n\nDocs.\n".into(),
         }));
@@ -58,14 +65,14 @@ mod tests {
             "```rust\nfn main()\n```\n\n---\n\nDocs."
         );
 
-        let plain = hover(HoverContents::Markup(MarkupContent {
+        let plain = hover(Contents::MarkupContent(MarkupContent {
             kind: MarkupKind::PlainText,
             value: "x: *int".into(),
         }));
         assert_eq!(hover_markdown(&plain).unwrap(), "```text\nx: *int\n```");
 
-        let array = hover(HoverContents::Array(vec![
-            MarkedString::LanguageString(LanguageString {
+        let array = hover(Contents::MarkedStringList(vec![
+            MarkedString::MarkedStringWithLanguage(MarkedStringWithLanguage {
                 language: "lua".into(),
                 value: "local x: integer".into(),
             }),
@@ -77,7 +84,7 @@ mod tests {
             "```lua\nlocal x: integer\n```\n---\nA number."
         );
 
-        let empty = hover(HoverContents::Scalar(MarkedString::String("  \n".into())));
+        let empty = hover(Contents::MarkedString(MarkedString::String("  \n".into())));
         assert_eq!(hover_markdown(&empty), None);
     }
 }

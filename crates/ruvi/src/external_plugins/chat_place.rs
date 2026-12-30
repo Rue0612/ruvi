@@ -9,12 +9,13 @@ use ruvi_modal::KeymapRegistry;
 use ruvi_modal::keymap_spec::CHAT_FILETYPE;
 use ruvi_protocols::jsonrpc::ResponseError;
 use ruvi_protocols::plugin::{ChatMapParams, ChatPlaceParams, TabRef, methods};
+use ruvi_tui::ui::chat_task::ChatTaskKeys;
 use ruvi_tui::ui::flow::{PLACE_ROWS, render_place};
 use ruvi_tui::ui::{CellGrid, UiTheme};
 
 use super::pending::check_text;
 use super::{ChatTab, ChatTabs, Notice, chat_area};
-use crate::external_plugins::chat_actions::{KEYS, MAP, NEXT_PENDING};
+use crate::external_plugins::chat_actions::{KEYS, MAP, NEXT_PENDING, OPEN_MAP, OPEN_MESSAGE};
 use crate::external_plugins::flow::session_of;
 use crate::external_plugins::invalid;
 use crate::external_plugins::key_hints::keys_of;
@@ -23,6 +24,9 @@ use crate::external_plugins::key_hints::keys_of;
 const MAX_STEPS: usize = 8;
 /// A chat with fewer rows keeps them all.
 const MIN_ROWS: u16 = 6;
+/// The notation of the Enter key, and how hints call it.
+const ENTER_KEY: &str = "<CR>";
+const ENTER_SHOWN: &str = "Enter";
 /// The commands named on the line.
 const HINTS: [(&str, &str); 2] = [(MAP, "map"), (NEXT_PENDING, "next pending")];
 
@@ -40,10 +44,12 @@ impl ChatTab {
         }
     }
 
-    /// Asks the plugin to show its map, on the chat's card when it has one.
-    pub(super) fn map_notice(&self) -> Notice {
+    /// Asks the plugin to show its map, on the chat's card when it has one, or
+    /// on that of the task `block`.
+    pub(super) fn map_notice(&self, block: Option<u64>) -> Notice {
         let params = ChatMapParams {
             tab: TabRef(self.tab.0),
+            block,
         };
         Notice {
             plugin: self.plugin.clone(),
@@ -96,15 +102,16 @@ impl ChatTabs {
     /// chat has one.
     pub(crate) fn show_on_map(&mut self, editor: &EditorState) -> bool {
         let chat = self.active_mut(editor).filter(|c| !c.trail.is_empty());
-        let notice = chat.map(|chat| chat.map_notice());
+        let notice = chat.map(|chat| chat.map_notice(None));
         let has_card = notice.is_some();
         self.outgoing.extend(notice);
         has_card
     }
 
     /// Asks the plugin for its map, from a chat with a card there or not.
-    pub(crate) fn ask_for_map(&mut self, editor: &EditorState) {
-        let notice = self.active_mut(editor).map(|chat| chat.map_notice());
+    pub(crate) fn ask_for_map(&mut self, editor: &mut EditorState) {
+        let task = self.selected_task(editor);
+        let notice = self.active_mut(editor).map(|chat| chat.map_notice(task));
         self.outgoing.extend(notice);
     }
 
@@ -138,6 +145,11 @@ impl ChatTabs {
             Some((key, name.to_owned()))
         };
         self.place_keys = HINTS.into_iter().filter_map(key).collect();
+        let key = |id| keys_of(registry, CHAT_FILETYPE, KEYS, &[id]).pop();
+        self.task_keys = ChatTaskKeys {
+            open: key(OPEN_MESSAGE).map(|key| key.replace(ENTER_KEY, ENTER_SHOWN)),
+            map: key(OPEN_MAP),
+        };
     }
 
     /// Draws the place of `chat` over its blocks.

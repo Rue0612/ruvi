@@ -31,6 +31,8 @@ fn draw_found(
     let frame = ChatFrame {
         marked: &std::collections::BTreeSet::new(),
         cards: &BTreeMap::new(),
+        tasks: &BTreeMap::new(),
+        task_keys: &ChatTaskKeys::default(),
         blocks: log.blocks(),
         layout: &layout,
         view: &view,
@@ -93,7 +95,7 @@ fn plugin_text_cannot_draw_escapes() {
     let mut log = ChatLog::default();
     log.append(1, ChatBlockKind::Agent, "\x1b[2Jboom").unwrap();
     let (grid, _) = draw(&log, ChatView::default(), 30, 2);
-    assert_eq!(grid.row_text(0).trim_end(), "▎ [2Jboom");
+    assert_eq!(grid.row_text(0).trim_end(), "▎ ● [2Jboom");
 }
 
 #[test]
@@ -109,13 +111,13 @@ fn search_matches_use_the_search_colors() {
     };
     let matches = BTreeMap::from([(0, vec![found(0, 5, true), found(13, 18, false)])]);
     let (grid, theme) = draw_found(&log, ChatView::default(), (40, 2), &matches);
-    assert_eq!(grid.get(0, 2).unwrap().bg, theme.cursearch_bg);
-    assert_eq!(grid.get(0, 15).unwrap().bg, theme.search_bg);
-    assert_eq!(grid.get(0, 8).unwrap().bg, theme.chat_selected_bg());
+    assert_eq!(grid.get(0, 4).unwrap().bg, theme.cursearch_bg);
+    assert_eq!(grid.get(0, 17).unwrap().bg, theme.search_bg);
+    assert_eq!(grid.get(0, 10).unwrap().bg, theme.chat_selected_bg());
 
-    let cur_mods = grid.get(0, 2).unwrap().modifiers;
+    let cur_mods = grid.get(0, 4).unwrap().modifiers;
     assert!(cur_mods.contains(CellModifiers::MARKED | CellModifiers::MARKED_SUBTLE));
-    let other_mods = grid.get(0, 15).unwrap().modifiers;
+    let other_mods = grid.get(0, 17).unwrap().modifiers;
     assert!(other_mods.contains(CellModifiers::MARKED_SUBTLE));
     assert!(!other_mods.contains(CellModifiers::MARKED));
 }
@@ -180,10 +182,10 @@ fn invisible_characters_show_their_code_in_the_error_colors() {
     let mut log = ChatLog::default();
     log.append(1, ChatBlockKind::Agent, "a\u{202E}b").unwrap();
     let (grid, theme) = draw(&log, ChatView::default(), 30, 2);
-    assert_eq!(grid.row_text(0).trim_end(), "▎ a<U+202E>b");
-    assert_eq!(grid.get(0, 3).unwrap().fg, theme.diagnostic_error_fg);
-    assert_eq!(grid.get(0, 3).unwrap().bg, theme.diagnostic_error_bg);
-    assert_eq!(grid.get(0, 11).unwrap().fg, theme.fg);
+    assert_eq!(grid.row_text(0).trim_end(), "▎ ● a<U+202E>b");
+    assert_eq!(grid.get(0, 5).unwrap().fg, theme.diagnostic_error_fg);
+    assert_eq!(grid.get(0, 5).unwrap().bg, theme.diagnostic_error_bg);
+    assert_eq!(grid.get(0, 13).unwrap().fg, theme.fg);
 }
 
 #[test]
@@ -205,6 +207,8 @@ fn marked_selected_block_keeps_mark_bar_and_focus_glyph_distinct() {
     let marked = BTreeSet::from([0usize]);
     let frame = ChatFrame {
         cards: &BTreeMap::new(),
+        tasks: &BTreeMap::new(),
+        task_keys: &ChatTaskKeys::default(),
         marked: &marked,
         blocks: log.blocks(),
         layout: &layout,
@@ -224,8 +228,8 @@ fn marked_selected_block_keeps_mark_bar_and_focus_glyph_distinct() {
             .contains(CellModifiers::BOLD)
     );
     // Unselected plain block has no bar and non-bold text.
-    assert_eq!(grid.row_text(4).trim_end(), "  unselected");
-    assert_eq!(grid.get(4, 2).unwrap().modifiers, CellModifiers::NONE);
+    assert_eq!(grid.row_text(4).trim_end(), "  ● unselected");
+    assert_eq!(grid.get(4, 4).unwrap().modifiers, CellModifiers::NONE);
 }
 
 #[test]
@@ -263,6 +267,8 @@ fn waiting(kind: ChatBlockKind, width: u16) -> (CellGrid, UiTheme) {
     let frame = ChatFrame {
         marked: &BTreeSet::new(),
         cards: &BTreeMap::from([(0, card)]),
+        tasks: &BTreeMap::new(),
+        task_keys: &ChatTaskKeys::default(),
         blocks: log.blocks(),
         layout: &layout,
         view: &ChatView::default(),
