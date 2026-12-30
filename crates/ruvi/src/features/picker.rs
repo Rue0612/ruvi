@@ -55,7 +55,6 @@ use self::grep::GrepSource;
 use self::lines::LinesSource;
 use self::list::ListSource;
 use self::pending::PendingSource;
-use self::problems::ProblemsSource;
 use self::recent::RecentSource;
 use self::resume::LastSearch;
 use self::source::PickerSource;
@@ -82,6 +81,8 @@ pub(crate) const LINES_COMMAND: &str = "picker.lines";
 pub(crate) const PROBLEMS_COMMAND: &str = "picker.problems";
 /// Command that lists what the active file defines.
 pub(crate) const SYMBOLS_COMMAND: &str = "picker.symbols";
+/// Command that searches what the project defines.
+pub(crate) const PROJECT_SYMBOLS_COMMAND: &str = "picker.project_symbols";
 /// Command that lists the recently used files.
 pub(crate) const RECENT_COMMAND: &str = "picker.recent";
 /// Command that lists the open tabs.
@@ -292,16 +293,6 @@ impl Picker {
         self.selected = self.source_as().map_or(0, LinesSource::start);
     }
 
-    /// Shows the picker over the problems of the open files.
-    pub(crate) fn open_problems(&mut self, editor: &EditorState) {
-        self.worker.cancel_grep();
-        self.show(
-            PROBLEMS_COMMAND,
-            ProblemsSource::new(editor, &self.root, self.have_nerd_font),
-        );
-        self.refilter();
-    }
-
     /// Shows the picker over what waits for the user.
     pub(crate) fn open_pending(&mut self, items: Vec<PendingItem>) {
         self.worker.cancel_grep();
@@ -468,6 +459,8 @@ mod symbols;
 
 #[path = "picker_problems.rs"]
 mod problems;
+#[path = "picker_project_symbols.rs"]
+mod project_symbols;
 
 #[path = "picker_open.rs"]
 mod open;

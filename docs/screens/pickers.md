@@ -13,6 +13,7 @@ To get to a file, a line, a help topic, a key, a command or a tab by typing part
 | `<leader>sd` | Problems of the open files, each with the mark of its severity | Goes to the place |
 | `<leader>/` | Lines of the open file, from the cursor's | Goes to the match |
 | `gO` | Symbols of the open file, indented by what holds them, each with its kind | Goes to the name |
+| `gW` | Symbols of the project, each with its kind, what holds it, its file and line | Goes to the name |
 | `<leader>sh` | Help topics | Opens the help |
 | `<leader>sk` | Keys | Runs the key, or says which to press |
 | `<leader>sc` | Commands | Puts the command on the command line |
@@ -126,7 +127,7 @@ While the files are being listed or searched, the count says `scanning...` or `s
 
 The keys of the open tabs are under `[keymaps.tab_list]`: `<CR>`, `d`, `x`, `/`, `j`, `k`, `q`, `<Esc>`. A right click on a tab opens a menu with them.
 
-The lists open with the actions `picker.files`, `picker.grep`, `picker.word`, `picker.lines`, `picker.symbols`, `picker.problems`, `picker.help`, `picker.keymaps`, `picker.commands`, `picker.config`, `picker.searches`, `picker.resume`, `picker.recent` and `picker.buffers`.
+The lists open with the actions `picker.files`, `picker.grep`, `picker.word`, `picker.lines`, `picker.symbols`, `picker.project_symbols`, `picker.problems`, `picker.help`, `picker.keymaps`, `picker.commands`, `picker.config`, `picker.searches`, `picker.resume`, `picker.recent` and `picker.buffers`.
 
 ## Colors
 

@@ -120,7 +120,7 @@ impl LspSync {
             return false;
         }
         if let NavOutcome::Symbols(symbols) = reply.outcome {
-            self.symbols = Some(symbols);
+            self.symbols.of_file = Some(symbols);
             return true;
         }
         self.message = nav::show(editor, reply.kind, reply.outcome);

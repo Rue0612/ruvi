@@ -16,8 +16,8 @@ use crate::app::read_only_view::open_help_topic;
 use crate::cmdline_completion::listed_commands;
 use crate::external_plugins::PENDING;
 use crate::features::picker::{
-    self, FILES_COMMAND, GREP_COMMAND, LINES_COMMAND, ListItem, PROBLEMS_COMMAND, Picker,
-    RECENT_COMMAND, SYMBOLS_COMMAND, TABS_COMMAND,
+    self, FILES_COMMAND, GREP_COMMAND, LINES_COMMAND, ListItem, PROBLEMS_COMMAND,
+    PROJECT_SYMBOLS_COMMAND, Picker, RECENT_COMMAND, SYMBOLS_COMMAND, TABS_COMMAND,
 };
 use crate::*;
 
@@ -30,12 +30,13 @@ const COMMANDS: &str = "picker.commands";
 const CONFIG: &str = "picker.config";
 
 /// The searches `<leader>ss` lists, by command.
-const LISTED: [(&str, &str); 13] = [
+const LISTED: [(&str, &str); 14] = [
     (FILES_COMMAND, "Files of the project"),
     (GREP_COMMAND, "Text in the project"),
     (WORD, "Word under the cursor"),
     (LINES_COMMAND, "Lines of this file"),
     (SYMBOLS_COMMAND, "Symbols of this file"),
+    (PROJECT_SYMBOLS_COMMAND, "Symbols of the project"),
     (PROBLEMS_COMMAND, "Problems of the open files"),
     (TABS_COMMAND, "Open tabs"),
     (RECENT_COMMAND, "Recent files"),
@@ -60,6 +61,7 @@ pub(crate) fn is_command(id: &str) -> bool {
         LINES_COMMAND,
         PROBLEMS_COMMAND,
         SYMBOLS_COMMAND,
+        PROJECT_SYMBOLS_COMMAND,
         SEARCHES,
         RESUME,
         HELP,
@@ -110,6 +112,16 @@ pub(crate) fn open(
         }
         return;
     }
+    if id == PROJECT_SYMBOLS_COMMAND {
+        let problem = match services.lsp.as_mut() {
+            Some(lsp) => lsp.cannot_find_symbols(editor),
+            None => Some(lsp::nav::TURNED_OFF),
+        };
+        if let Some(problem) = problem {
+            modal.set_status_message(Some(problem.to_owned()));
+            return;
+        }
+    }
     services.plugins.load(picker::PLUGIN_NAME);
     let Some(picker) = services.plugins.get_mut::<Picker>() else {
         return;
@@ -121,6 +133,7 @@ pub(crate) fn open(
             None => modal.set_status_message(Some(NO_WORD.to_owned())),
         },
         LINES_COMMAND => picker.open_lines(editor),
+        PROJECT_SYMBOLS_COMMAND => picker.open_project_symbols(),
         PROBLEMS_COMMAND => picker.open_problems(editor),
         SEARCHES => picker.open_list(SEARCHES, "Searches", search_items(modal.registry())),
         HELP => picker.open_list(HELP, "Help", help_items()),
@@ -170,6 +183,28 @@ pub(crate) fn show_symbols(
         picker.open_symbols(editor, symbols);
     }
     true
+}
+
+/// Brings the text typed in the list of the project's symbols to the language
+/// server, and the answer back. Returns whether the screen changed.
+pub(crate) fn find_symbols(
+    editor: &EditorState,
+    modal: &mut ModalEngine,
+    services: &mut RuntimeServices,
+) -> bool {
+    let (Some(lsp), Some(picker)) = (services.lsp.as_mut(), services.plugins.get_mut::<Picker>())
+    else {
+        return false;
+    };
+    let reply = lsp.take_found_symbols();
+    let changed = reply.is_some();
+    if let Some(failure) = reply.and_then(|reply| picker.answer_symbols(reply)) {
+        modal.set_status_message(Some(failure));
+    }
+    if let Some(query) = picker.next_symbol_search() {
+        lsp.find_symbols(editor, query);
+    }
+    changed
 }
 
 /// Opens the last search again, with its text and its row.

@@ -65,9 +65,9 @@ pub(super) fn symbols(
 }
 
 /// Turns the server's places into places in `text`.
-struct Reader<'a> {
-    text: &'a Rope,
-    encoding: PositionEncoding,
+pub(super) struct Reader<'a> {
+    pub(super) text: &'a Rope,
+    pub(super) encoding: PositionEncoding,
 }
 
 impl Reader<'_> {
@@ -101,7 +101,7 @@ impl Reader<'_> {
     }
 
     /// `None` when it has no name to show.
-    fn symbol(&self, name: &str, kind: SymbolKind, start: Position) -> Option<Symbol> {
+    pub(super) fn symbol(&self, name: &str, kind: SymbolKind, start: Position) -> Option<Symbol> {
         let name = one_line(name);
         if name.is_empty() {
             return None;
@@ -120,7 +120,7 @@ impl Reader<'_> {
     }
 }
 
-fn one_line(text: &str) -> String {
+pub(super) fn one_line(text: &str) -> String {
     let shown = text.trim().chars().filter(|c| !c.is_control());
     shown.take(MAX_TEXT_CHARS).collect()
 }

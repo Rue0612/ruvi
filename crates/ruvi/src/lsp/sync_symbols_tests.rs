@@ -10,9 +10,11 @@ use ruvi_protocols::lsp::sync::SyncHandle;
 use ruvi_protocols::lsp::{ServerCommand, symbols::Symbol};
 
 use super::*;
+use crate::lsp::sync_actions::NO_SERVER;
 
 /// Gives a tree only to an editor that says it can read one, and one function
-/// per line that starts with `fn `.
+/// per line that starts with `fn `. It gives up the first search of the
+/// project, as rust-analyzer does when it learns more meanwhile.
 const FAKE_SERVER: &str = r#"
 import json, sys
 def read():
@@ -30,7 +32,7 @@ def send(m):
     b = json.dumps(m).encode()
     sys.stdout.buffer.write(b"Content-Length: %d\r\n\r\n" % len(b) + b)
     sys.stdout.buffer.flush()
-text, tree = "", False
+text, tree, busy = "", False, True
 at = lambda row, col: {"line": row, "character": col}
 while True:
     m = read()
@@ -42,9 +44,9 @@ while True:
         tree = doc.get("hierarchicalDocumentSymbolSupport", False)
         send({"jsonrpc": "2.0", "id": m["id"], "result": {"capabilities": {
             "positionEncoding": "utf-8", "textDocumentSync": {"openClose": True, "change": 1},
-            "documentSymbolProvider": True}}})
+            "documentSymbolProvider": True, "workspaceSymbolProvider": True}}})
     elif method == "textDocument/didOpen":
-        text = p["textDocument"]["text"]
+        text, uri = p["textDocument"]["text"], p["textDocument"]["uri"]
     elif method == "textDocument/documentSymbol":
         found = []
         for row, line in enumerate(text.splitlines()):
@@ -52,6 +54,12 @@ while True:
                 spot = {"start": at(row, 3), "end": at(row, 4)}
                 found.append({"name": line[3:4], "kind": 12, "range": spot, "selectionRange": spot})
         send({"jsonrpc": "2.0", "id": m["id"], "result": found})
+    elif method == "workspace/symbol" and busy:
+        busy = False
+        send({"jsonrpc": "2.0", "id": m["id"], "error": {"code": -32801, "message": "content modified"}})
+    elif method == "workspace/symbol":
+        spot = {"uri": uri, "range": {"start": at(0, 3), "end": at(0, 4)}}
+        send({"jsonrpc": "2.0", "id": m["id"], "result": [{"name": p["query"], "kind": 12, "location": spot}]})
     elif method == "shutdown":
         send({"jsonrpc": "2.0", "id": m["id"], "result": None})
 "#;
@@ -126,4 +134,34 @@ fn an_answer_after_the_cursor_moved_is_dropped() {
     sync.request(&mut editor, NavKind::Symbols);
     editor.set_cursor(CharIdx(1));
     assert!(answer(&mut editor, &mut sync).is_none());
+}
+
+#[test]
+fn a_search_of_the_project_is_asked_again_when_the_server_gave_up() {
+    let Some((dir, mut editor, mut sync)) = rig("fn a() {}\n") else {
+        return;
+    };
+    assert_eq!(sync.cannot_find_symbols(&editor), None);
+    sync.find_symbols(&editor, "a".to_owned());
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let reply = loop {
+        sync.sync(&mut editor, false);
+        if let Some(reply) = sync.take_found_symbols() {
+            break reply;
+        }
+        assert!(Instant::now() < deadline, "no answer in 10 s");
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    let found = reply.found.unwrap();
+    assert_eq!(found[0].symbol.name, "a");
+    assert_eq!(found[0].path, dir.path().join("a.rs"));
+}
+
+#[test]
+fn a_file_without_a_language_cannot_search_the_project() {
+    let Some((_dir, mut editor, mut sync)) = rig("fn a() {}\n") else {
+        return;
+    };
+    editor.open_text("notes", None);
+    assert_eq!(sync.cannot_find_symbols(&editor), Some(NO_SERVER));
 }

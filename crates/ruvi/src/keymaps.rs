@@ -98,6 +98,12 @@ const PICKER: &[DefaultBinding] = &[
     ),
     row(
         "normal",
+        "gW",
+        "picker.project_symbols",
+        "LSP: Open Workspace Symbols",
+    ),
+    row(
+        "normal",
         "<leader>sd",
         "picker.problems",
         "[S]earch [D]iagnostics",

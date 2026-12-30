@@ -72,6 +72,12 @@ The lines of the open file that aren't blank, also when it isn't saved, starting
 
 The functions, types and other names that the file defines, as its language server tells them, starting at the one the cursor is in. What is inside another symbol is indented under it; while you search, the right side names what holds each match. `<CR>` goes to the name, and `<C-o>` goes back. The list opens when the server answers, unless you moved or typed meanwhile, and holds up to 10,000 symbols.
 
+## Symbols of the Project (`gW`)
+
+The same over the whole project, from the language server of the open file. Type part of a name: the server searches as you type and decides what matches, and the best match of the name comes first. Beside it is what it is, what holds it, and its file and line. `<CR>` goes to the name.
+
+rust-analyzer finds types and modules only. End the text with `#` for functions too, with `*` to look in libraries too, or with `#*` for both.
+
 ## Problems (`<leader>sd`)
 
 What the language servers and plugins found in the open files, the active file's first and then the worst. Type part of a message, a file or a code such as `E0308`; `<CR>` goes to the place. For the active file alone, `<leader>q` shows them in a panel (`:help lsp`).

@@ -39,6 +39,7 @@ pub(crate) fn lsp_tick(
         }
     }
     redraw |= app::search_lists::show_symbols(editor, modal, services);
+    redraw |= app::search_lists::find_symbols(editor, modal, services);
     if app::questions::may_open(editor, modal, services)
         && let Some(dialog) = services
             .lsp

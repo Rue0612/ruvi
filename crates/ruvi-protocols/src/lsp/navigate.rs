@@ -185,7 +185,7 @@ impl NavReply {
 }
 
 /// Whether a capability field (`true`, an options object, `null`/`false`) is on.
-fn on<T: Serialize>(capability: Option<&T>) -> bool {
+pub(super) fn on<T: Serialize>(capability: Option<&T>) -> bool {
     capability
         .and_then(|c| serde_json::to_value(c).ok())
         .is_some_and(|v| !matches!(v, serde_json::Value::Null | serde_json::Value::Bool(false)))
@@ -411,6 +411,28 @@ answer!(
     Definition
 );
 
+/// The texts of the files an answer names, each read once.
+pub(super) struct Texts(HashMap<PathBuf, Option<Rope>>);
+
+impl Texts {
+    /// `own` is the file the request came from, with its current text (the
+    /// disk copy may be older).
+    pub(super) fn new(own: &(PathBuf, Rope)) -> Self {
+        Self(HashMap::from([(own.0.clone(), Some(own.1.clone()))]))
+    }
+
+    /// The path of `uri` and its text. `None` when it can't be read.
+    pub(super) fn of(&mut self, uri: &lsp_types::Uri) -> Option<(PathBuf, &Rope)> {
+        let path = uri_to_path(uri)?;
+        let path = std::path::absolute(&path).unwrap_or(path);
+        let text = self.0.entry(path.clone()).or_insert_with(|| {
+            let text = read_small(&path, MAX_NORMAL_FILE_BYTES).ok()?;
+            Some(Rope::from_str(std::str::from_utf8(&text).ok()?))
+        });
+        Some((path, text.as_ref()?))
+    }
+}
+
 /// Rows, byte columns and line previews for `found`. `own` is the file the
 /// request came from, with its current text (the disk copy may be older).
 fn convert(
@@ -418,19 +440,12 @@ fn convert(
     encoding: PositionEncoding,
     own: &(PathBuf, Rope),
 ) -> Vec<NavLocation> {
-    let mut texts: HashMap<PathBuf, Option<Rope>> = HashMap::new();
-    texts.insert(own.0.clone(), Some(own.1.clone()));
+    let mut texts = Texts::new(own);
     let mut out = Vec::new();
     for location in found.iter().take(MAX_LOCATIONS) {
-        let Some(path) = uri_to_path(&location.uri) else {
+        let Some((path, text)) = texts.of(&location.uri) else {
             continue;
         };
-        let path = std::path::absolute(&path).unwrap_or(path);
-        let text = texts.entry(path.clone()).or_insert_with(|| {
-            let text = read_small(&path, MAX_NORMAL_FILE_BYTES).ok()?;
-            Some(Rope::from_str(std::str::from_utf8(&text).ok()?))
-        });
-        let Some(text) = text else { continue };
         let byte = position_to_byte(text, location.range.start, encoding);
         let row = text.byte_to_line(byte);
         let line_start = text.line_to_byte(row);
