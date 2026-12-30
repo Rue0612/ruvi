@@ -319,13 +319,14 @@ impl EditorState {
                         Sev::Info => DiagSeverity::Info,
                         Sev::Hint => DiagSeverity::Hint,
                     },
+                    code: d.code.clone(),
                 }
             })
             .collect();
         let count = entries.len();
         let list = self.active_loclist_mut();
         list.set_entries(entries);
-        list.set_title(Some("Diagnostics".to_owned()));
+        list.set_title(Some(crate::list_panel::PROBLEMS_TITLE.to_owned()));
         self.open_quickfix_window(QfWindowKind::Location(self.active_window));
         count
     }

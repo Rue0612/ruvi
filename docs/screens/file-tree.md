@@ -42,6 +42,14 @@ After a file is opened, the code has the keys:
 
 ![Code beside the sidebar](https://raw.githubusercontent.com/Rue0612/ruvi-media/f7ff8ef946763f98a1ccb8f300923161007ac28d/ruvi/file-tree-sidebar/code.png)
 
+### 6. With the file beside the list
+
+With `file_tree_layout = "preview"` the box takes most of the screen and stays as tall whatever the list holds. The text of the selected file is at the right, with its line numbers and colors; a folder leaves it empty. The wheel over the text scrolls it. On a screen under 90 columns or 16 rows it is the plain box.
+
+![The tree with the preview](https://raw.githubusercontent.com/Rue0612/ruvi-media/3754994b4193f8f3c751a0c507b945a53d59b50c/ruvi/file-tree-preview/preview.png)
+
+![Filtering with the preview](https://raw.githubusercontent.com/Rue0612/ruvi-media/3754994b4193f8f3c751a0c507b945a53d59b50c/ruvi/file-tree-preview/filter.png)
+
 ## Actions
 
 | `config.toml` name | Key | What it does |
@@ -61,7 +69,7 @@ A click opens an entry, a right click opens its menu, and a click beside the box
 | --- | --- |
 | Box and its bar | the shared box (decision 0099) |
 | Selected row | `dialog_selected_bg` |
-| Filter field | `float_bg` |
+| Filter field and the text beside the list | `float_bg` |
 | Folder names and icons | `float_title_fg`, `statusline_mode_bg` |
 | File icons | the `[file_icons]` table |
 | Changed, new | `git_change_fg`, `git_add_fg` |
@@ -79,9 +87,6 @@ Any front end keeps the box, the order, the marks and the field that is only the
 - Rue picked the sidebar as an option beside the box, which is the default.
 - `<C-Left>` and `<C-w>h` enter the sidebar as if it were a window, and `<Esc>` leaves it without closing it.
 - It starts 35 columns wide, never takes more than half the screen, and under 60 columns the box shows instead.
-- It is not drawn beside a plugin's view, such as a chat. The debugger's panel uses the same columns (`ruvi_core::side_panel`).
+- It is not drawn beside a plugin's view, such as a chat. The debugger's panel takes its place while it is open, and the tree then opens in the box.
+- The preview is the one of the searches: the same shape of box, the same reading and limits (decision 0103).
 - It reads the folders again when a file is saved, when Git or an open file changes, and when the terminal gets the focus back. Any other change made outside Ruvi shows after `R`.
-
-## Not built yet
-
-A preview of the selected file.

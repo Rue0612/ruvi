@@ -131,6 +131,7 @@ fn show_locations(
             col: l.col,
             text: l.preview.clone(),
             severity: DiagSeverity::Info,
+            code: None,
         })
         .collect();
     if let [only] = entries.as_slice() {

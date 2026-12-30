@@ -97,7 +97,7 @@ impl EditorState {
             .path()
             .and_then(|path| self.closed_breakpoints.remove(path));
         if let Some(mut points) = points {
-            points.clamp(buffer.rope().len_lines());
+            points.clamp(buffer.len_lines());
             *buffer.breakpoints_mut() = points;
         }
     }

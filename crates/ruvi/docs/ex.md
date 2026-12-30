@@ -53,7 +53,7 @@ Ranges and `:s/…/…/` show no popup.
 - `<S-Tab>` / `<C-p>` — Previous one; past the first, your text comes back. With no popup, `<C-n>` / `<C-p>` go through history
 - `<C-e>` — Close the popup until the next edit
 
-Options: `:help cmdline_completion.enabled`, then `max_items`, `visible_rows` and `min_chars`. Theme keys: `float_bg`, `cursorline_bg`, `which_key_group_fg`, `which_key_separator_fg`.
+Options: `:help cmdline_completion.enabled`, then `max_items`, `visible_rows` and `min_chars`. Theme keys: `float_bg`, `float_fg`, `dialog_selected_bg`, `plugin_muted_fg`.
 
 ## Commands on Lines (`:g`, `:norm`, `:sort`)
 
@@ -82,7 +82,31 @@ A command in `:g` works on the text: it can't open screens or run plugin command
 
 ### Several commands (`|`)
 
-`:g/a/d | w` and `:1d | $d` run one command after the other, up to the first error. In `:g` and `:norm` the `|` belongs to them, as it does in a plugin's command. Write `\|` for a `|` in an argument.
+`:g/a/d | w` and `:1d | $d` run one command after the other, up to the first error. In `:g`, `:norm` and `:!` the `|` belongs to them, as it does in a plugin's command. Write `\|` for a `|` in an argument.
+
+## Programs (`:!`)
+
+A line you type at the `:` prompt can run a program. It takes the whole line, `|` included.
+
+- `:!{command}` — Run it and show what it prints, errors included, in a read-only view
+- `:[range]!{command}` — Give it those lines and put what it prints in their place (`:%!sort`, `:'<,'>!column -t`)
+- `:[range]r !{command}` (`:read`) — Put what it prints below the line (`:r !date`, `:0r !cat header`)
+- `:!!` — Run the last one again; `:!! -l` adds to it
+
+It runs with `$SHELL -c`, or `/bin/sh` without one, in the working directory (`:pwd`). It is your own program, as in a terminal: outside the sandbox of plugins and agents, with your files, environment and network.
+
+- **Only what you type and confirm with `<CR>` runs.** A plugin, an agent, a shortcut, a macro, `:g` and `:norm` can't run a program, and a paste waits for your `<CR>`
+- **`<C-c>` stops it** and what it started. Until then Ruvi waits for it
+- **It has no keyboard.** One that asks for it, such as `sudo` for a password, is stopped: use a terminal (`<leader>tt`)
+- **When it fails, is stopped or prints more than 64 MiB, `:%!` and `:r !` leave the text as it was** and say why. A search with no match also counts as failing: `:r !grep x file || true`
+- `%` is not replaced by the file's name. Ruvi says so when a command has one by itself
+
+## Working Directory (`:cd`, `:pwd`)
+
+- `:cd {folder}` (`:chdir`) — Start relative names, `:!` and `<Tab>` completion from this folder. `:cd` alone goes home and `:cd -` goes back
+- `:pwd` — Show it
+
+Open files stay the same files. The file tree, the pickers and the plugins stay in the project Ruvi started in, and going to a folder doesn't trust it (`:help :trust`).
 
 ## `:confirm` Interactive Prompt
 
@@ -118,6 +142,8 @@ When a save that was waiting for the formatter fails while you type a command, `
 - `:noh` (`:nohlsearch`) — Clear the search highlight
 - `:s` (`:substitute`), `:&`, `:&&`, `:~` — `:help search`; they take a range
 - `:d` (`:delete`), `:y` (`:yank`), `:m` (`:move`), `:t` (`:co`, `:copy`), `:>`, `:<`, `:j` (`:join`), `:pu` (`:put`), `:norm` (`:normal`), `:sor` (`:sort`), `:g` (`:global`), `:v` (`:vglobal`) — They take a range
+- `:!`, `:r !` (`:read`) — Run a program; they take a range
+- `:cd` (`:chd`, `:chdir`), `:pw` (`:pwd`) — The working directory
 - `:sp` (`:split`), `:vs` (`:vsplit`), `:clo` (`:close`), `:on` (`:only`)
 - `:tabnew` (`:tabe`, `:tabedit`), `:tabc` (`:tabclose`), `:tabn` (`:tabnext`), `:tabp` (`:tabprev`, `:tabprevious`, `:tabN`)
 - `:cn` (`:cnext`), `:cp` (`:cprev`, `:cprevious`), `:cfir` (`:cfirst`), `:cla` (`:clast`), `:cc`, `:cope` (`:copen`), `:ccl` (`:cclose`)

@@ -15,6 +15,8 @@ mod grammar_and_visual;
 mod harness;
 #[path = "oracle/indent.rs"]
 mod indent;
+#[path = "oracle/last_line.rs"]
+mod last_line;
 #[path = "oracle/mini_nvim.rs"]
 mod mini_nvim;
 #[path = "oracle/more_keys.rs"]

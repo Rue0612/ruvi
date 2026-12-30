@@ -73,6 +73,12 @@ pub struct SessionEvents {
 }
 
 impl SessionEvents {
+    /// Those that came during the start, which [`Self::recv`] then leaves
+    /// out.
+    pub(super) fn take_early(&mut self) -> VecDeque<Event> {
+        std::mem::take(&mut self.early)
+    }
+
     /// The next event, or `None` once the adapter is gone.
     pub async fn recv(&mut self) -> Option<Event> {
         match self.early.pop_front() {
@@ -427,6 +433,9 @@ fn launch_arguments(launch: &Launch) -> Result<Value, RequestError> {
         "relativePathBase": utf8(&launch.root)?,
         // The program's output comes as events; it gets no terminal.
         "terminal": "console",
+        // Shows a `String` or a `Vec` as Rust does. The adapter reads how
+        // from the user's Rust, which `rustc` finds.
+        "sourceLanguages": ["rust"],
     }))
 }
 

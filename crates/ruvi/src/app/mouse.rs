@@ -250,12 +250,7 @@ fn gutter_row(win: &WindowState, rect: Rect, row: u16) -> Option<usize> {
         return None;
     }
     let rel_row = usize::from(row - rect.row);
-    let text_rows = if rect.height >= 2 {
-        rect.height - 1
-    } else {
-        rect.height
-    };
-    if rel_row >= usize::from(text_rows) {
+    if rel_row >= usize::from(win.text_rows(rect.height)) {
         return None;
     }
     let entry = win
@@ -277,13 +272,15 @@ pub(crate) fn window_click_to_char_idx(
         return None;
     }
 
-    let rel_row = mouse_row - win_rect.row;
-    let rel_col = mouse_col - win_rect.col;
-    let text_rows = if win_rect.height >= 2 {
-        win_rect.height - 1
+    // A list's entries start under its panel's title; a click takes the row.
+    let (above, below) = win.rows_around(win_rect.height);
+    let rel_row = (mouse_row - win_rect.row).checked_sub(above)?;
+    let rel_col = if win.qf_kind.is_some() {
+        0
     } else {
-        win_rect.height
+        mouse_col - win_rect.col
     };
+    let text_rows = win_rect.height.saturating_sub(above + below);
     if rel_row >= text_rows {
         return None;
     }

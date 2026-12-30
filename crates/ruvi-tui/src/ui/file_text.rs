@@ -2,6 +2,7 @@
 //! line numbers and its lines, colored, each cut at the edge.
 
 use ropey::{Rope, RopeSlice};
+use ruvi_core::file_lines::line_count;
 use ruvi_core::highlight::HighlightGroup;
 use ruvi_core::layout::Rect;
 use unicode_segmentation::UnicodeSegmentation;
@@ -34,18 +35,6 @@ pub struct FileText<'a> {
     pub tabstop: usize,
 }
 
-/// Lines of `text` as an editor counts them: the end of the last line starts
-/// no other.
-#[must_use]
-pub fn file_text_lines(text: &Rope) -> usize {
-    let lines = text.len_lines();
-    if lines > 1 && text.line(lines - 1).len_chars() == 0 {
-        lines - 1
-    } else {
-        lines
-    }
-}
-
 /// Fills `area` with the background a preview has.
 pub fn fill_file_text(grid: &mut CellGrid, area: Rect, theme: &UiTheme) {
     for row in area.row..area.row.saturating_add(area.height) {
@@ -67,7 +56,7 @@ pub fn draw_no_file_text(grid: &mut CellGrid, area: Rect, why: &str, theme: &UiT
 /// Draws the lines of `file` from its top one over `area`.
 pub fn draw_file_text(grid: &mut CellGrid, area: Rect, file: &FileText<'_>, theme: &UiTheme) {
     fill_file_text(grid, area, theme);
-    let lines = file_text_lines(file.text);
+    let lines = line_count(file.text);
     let number_cols = lines.to_string().len().max(MIN_NUMBER_COLS);
     let gutter = number_cols + NUMBER_GAP;
     let room = usize::from(area.width.saturating_sub(2 * PAD));

@@ -298,6 +298,7 @@ fn run(parsed_cli: &ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiEr
     let (event_tx, event_rx) = mpsc::sync_channel::<AppEvent>(512);
     let (permits, permit_rx) = InputPermits::new();
     modal.set_interrupt_source(Arc::clone(&permits) as _);
+    modal.set_program_runner(Box::new(app::programs::Shell::new(permits.clone())));
     let tty_stop = Arc::new(AtomicBool::new(false));
 
     let mut services = init_post_frame1_services(
@@ -609,7 +610,9 @@ fn event_loop(
                                 app::side_panel::mouse(mouse, editor, modal, config, grid, services)
                             {
                                 needs_redraw |= redraw;
-                            } else if app::plugin_ui::mouse(mouse, editor, grid, services) {
+                            } else if app::plugin_ui::mouse(mouse, editor, grid, services)
+                                || debugger::mouse(mouse, editor, modal, config, grid, services)
+                            {
                                 needs_redraw = true;
                             } else if services.plugins.has_focus() {
                                 let term = (grid.width(), grid.height());
@@ -667,6 +670,7 @@ fn event_loop(
         note_key_hints(last_mode, modal, services);
         note_mode_change(&mut last_mode, modal, services);
         needs_redraw |= flush_plugin_events(editor, modal, config, grid, services);
+        needs_redraw |= debugger::tick(editor, modal, config, grid, services);
         needs_redraw |= app::recovery::tick(editor, modal, config, services);
         if let Some(code) = app::pending_save::tick_with_lsp(
             editor,
@@ -715,11 +719,7 @@ fn viewports_need_sync(editor: &EditorState, term_cols: u16, term_rows: u16) -> 
         };
         let gutter = gutter_width(buf.len_lines(), &win.options);
         let text_cols = wr.rect.width.saturating_sub(gutter).max(1);
-        let text_rows = if wr.rect.height >= 2 {
-            wr.rect.height - 1
-        } else {
-            1
-        };
+        let text_rows = win.text_rows(wr.rect.height);
         if win.viewport() != (text_cols, text_rows) {
             return true;
         }

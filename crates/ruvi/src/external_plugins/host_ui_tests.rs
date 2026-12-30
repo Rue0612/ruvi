@@ -43,6 +43,7 @@ fn anchored_flow(path: &str) -> UiFlowOpenParams {
         layout: ruvi_protocols::plugin::FlowLayout::default(),
         summary: Vec::new(),
         back: false,
+        actions: Vec::new(),
     }
 }
 

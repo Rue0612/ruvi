@@ -4,6 +4,7 @@ mod bars;
 mod line_commands;
 mod names;
 mod preview;
+mod programs;
 mod range;
 pub(crate) mod sort;
 
@@ -15,6 +16,8 @@ pub use self::preview::{
     SubstitutePreview, SubstitutePreviewLine, compute_substitute_preview,
     compute_substitute_preview_at,
 };
+pub use self::programs::{DirCommand, ProgramCommand, Typed};
+pub(crate) use self::programs::{ProgramOp, names_file_with_percent};
 pub(crate) use self::range::{Addresses, last_text_row};
 pub use self::range::{LineAddr, LineRange, resolve_line_range};
 pub(crate) use preview::{PreviewLimits, live_substitute};
@@ -24,6 +27,7 @@ use regex::Regex;
 use ruvi_core::buffer::Buffer;
 use ruvi_core::coords::{BufferRow, ByteIdx, CharIdx};
 use ruvi_core::editor::EditorState;
+use ruvi_core::file_lines::line_count;
 use ruvi_core::tx::{ChangeSet, Edit, Transaction, TxOrigin};
 
 use crate::actions::{
@@ -374,6 +378,9 @@ pub fn parse_ex_command(input: &str) -> Result<ExCommand, ModalError> {
         return Ok(ExCommand::NoOp);
     }
     // These read their own arguments, where a `|` may be text.
+    if let Some(command) = programs::try_parse(body) {
+        return command;
+    }
     let own_arguments = try_parse_substitute_command(body)
         .or_else(|| line_commands::try_parse(body))
         .transpose()?;
@@ -391,6 +398,7 @@ pub fn parse_ex_command(input: &str) -> Result<ExCommand, ModalError> {
     Ok(ExCommand::Sequence {
         first: Box::new(command),
         rest: rest.to_owned(),
+        typed: Typed::default(),
     })
 }
 
@@ -479,6 +487,13 @@ fn parse_plain_command(body: &str) -> Result<ExCommand, ModalError> {
                 ));
             }
             Ok(ExCommand::LspRename(name.to_owned()))
+        }
+        "cd" | "cd!" | "chd" | "chdir" => {
+            Ok(ExCommand::WorkingDir(DirCommand::Change(opt_arg(rest))))
+        }
+        "pw" | "pwd" => {
+            no_args(cmd, rest)?;
+            Ok(ExCommand::WorkingDir(DirCommand::Print))
         }
         "trust" => Ok(ExCommand::Trust(opt_arg(rest))),
         "lspinfo" => {
@@ -1049,7 +1064,7 @@ fn compute_post_edit_line_cursor(buf: &Buffer, edits: &[Edit], target_row: usize
         let tx = Transaction::new(cs, None, None, None, TxOrigin::User);
         let _ = tx.apply(&mut working);
     }
-    let clamped_row = target_row.min(working.len_lines().saturating_sub(1));
+    let clamped_row = target_row.min(line_count(&working).saturating_sub(1));
     let row_start_byte = working.line_to_byte(clamped_row);
     let slice = working.line(clamped_row);
     let mut len = slice.len_bytes();

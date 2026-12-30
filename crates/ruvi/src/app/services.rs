@@ -125,7 +125,7 @@ pub(crate) fn externals_tick(
     redraw |= services
         .plugins
         .get_mut::<FileTree>()
-        .is_some_and(FileTree::poll);
+        .is_some_and(|tree| tree.tick(editor, Instant::now()));
     // Files changed in the background, by a rename or a plugin.
     redraw |= editor.show_hidden_changes();
     // The next letter of the preview tab's word, when it is due.
@@ -235,6 +235,8 @@ pub(crate) fn init_post_frame1_services(
         .clone()
         .or_else(|| parsed_cli.files.first().map(|f| f.path.clone()))
         .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")));
+    // Whole, so that it stays the same folder after `:cd`.
+    let tree_start = std::path::absolute(&tree_start).unwrap_or(tree_start);
     let project_root = if parsed_cli.pending_tree_dir.is_some() {
         tree_start.clone()
     } else {
@@ -246,10 +248,7 @@ pub(crate) fn init_post_frame1_services(
         let cwd = std::env::current_dir().ok();
         let mut statusline = editor.statusline_settings().clone();
         statusline.git_head = project_git_dir.as_deref().and_then(read_git_head);
-        statusline.git_root = project_git_dir.as_ref().map(|_| match cwd.as_deref() {
-            Some(cwd) if project_root.is_relative() => cwd.join(&project_root),
-            _ => project_root.clone(),
-        });
+        statusline.git_root = project_git_dir.as_ref().map(|_| project_root.clone());
         statusline.cwd = cwd;
         editor.set_statusline_settings(statusline);
     }
@@ -344,17 +343,15 @@ pub(crate) fn init_post_frame1_services(
             },
         ));
     }
+    debugger::register(&mut plugins, xdg_paths.clone(), wake_tx.clone());
     plugins.register(app::context_menu::plugin_spec());
-    plugins.register(debugger::form::plugin_spec());
     if config.which_key {
         plugins.register(which_key::plugin_spec(config.have_nerd_font));
     }
-    if let Some(ref dir) = parsed_cli.pending_tree_dir
-        && config.file_tree
-    {
+    if parsed_cli.pending_tree_dir.is_some() && config.file_tree {
         plugins.load(file_tree::PLUGIN_NAME);
         if let Some(tree) = plugins.get_mut::<FileTree>() {
-            tree.open(Some(dir.clone()));
+            tree.open(Some(tree_start.clone()));
         }
     }
 

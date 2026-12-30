@@ -1,7 +1,8 @@
 //! The cards of an [`FlowLayout::Around`] map: what a node shows beside its
 //! title, and the limits that keep a card small.
 
-use super::types::{FlowError, FlowStyle};
+use super::error::FlowError;
+use super::types::FlowStyle;
 use super::validate::sanitize_checked_single;
 
 /// Most lines under a card's title.

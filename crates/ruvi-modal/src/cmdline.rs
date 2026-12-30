@@ -1,6 +1,10 @@
 //! Command-line editing, history, incsearch and search jumps.
 
+use ruvi_core::file_lines::text_end;
+use ruvi_core::project::shown_from_cwd;
+
 use super::*;
+use crate::ex::Typed;
 
 impl ModalEngine {
     pub(crate) fn on_cmdline_changed(&mut self, editor: &mut EditorState) {
@@ -58,7 +62,7 @@ impl ModalEngine {
             .search_engine
             .incsearch_origin()
             .map_or_else(|| editor.cursor(), |(c, _)| c);
-        rope.char_to_byte(origin_char.0.min(rope.len_chars()))
+        rope.char_to_byte(origin_char.0.min(text_end(rope).0))
     }
 
     pub(crate) fn step_cmdline_history(&mut self, older: bool, editor: &mut EditorState) {
@@ -157,7 +161,8 @@ impl ModalEngine {
         if self.user_command(&self.cmdline).is_some() {
             return None;
         }
-        let cmd = ExCommand::parse(&self.cmdline).ok()?;
+        let typed = Typed::new(self.host_follows());
+        let cmd = ExCommand::parse(&self.cmdline).ok()?.typed(typed);
         let raw = std::mem::take(&mut self.cmdline);
         self.cmdline_cursor = 0;
         self.history_cursor = None;
@@ -200,7 +205,7 @@ impl ModalEngine {
         if let Some((orig_cursor, _)) = origin {
             editor.set_cursor(orig_cursor);
         }
-        let rope_len = editor.active_buffer().len_chars();
+        let rope_len = editor.active_buffer().text_end().0;
         let orig_cursor =
             origin.map_or_else(|| editor.cursor(), |(c, _)| CharIdx(c.0.min(rope_len)));
         let from_byte = editor
@@ -254,7 +259,7 @@ impl ModalEngine {
     ) -> Result<(), ModalError> {
         let orig_cursor = editor.cursor();
         let rope = editor.active_buffer().rope();
-        let from_byte = rope.char_to_byte(orig_cursor.0.min(rope.len_chars()));
+        let from_byte = rope.char_to_byte(orig_cursor.0.min(text_end(rope).0));
         let dir = if reverse {
             self.search_engine.last_dir().reversed()
         } else {
@@ -437,7 +442,7 @@ impl ModalEngine {
                 let bytes = buf.len_bytes();
                 self.status_message.show(format!(
                     "\"{}\" {}L, {}B written",
-                    saved_path.display(),
+                    shown_from_cwd(&saved_path).display(),
                     lines,
                     bytes
                 ));

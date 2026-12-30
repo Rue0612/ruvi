@@ -6,8 +6,10 @@ Accepted, 2026-12-29.
 - The title is inside, and the keys that work are the last row. A box is as large as its content needs.
 - Shortcut letters come first. The selected row has another background and bar, with no mark such as `❯`.
 - The bar says what kind of box it is: gray for an ordinary one, the warning color and `▲` for one that asks for a permission, the error color, `▲` and the words `Can't be undone` for one that destroys something. The color is never the only sign.
-- A box that takes the keyboard dims the screen behind it.
-- Ruvi writes who asks (`Plugin <name>`) at the right end of the title's row. When both don't fit it goes on a row of its own, or first on a small screen. This replaces the `Plugin <name>: ` in front of the title from [0013](0013-plugin-api-v1-finalization.md). A title that starts with such words loses them.
+- On a walkthrough's step card the bar says the kind of the step instead, beside its word (`Risk`), and the box selected on a map keeps the bar of its kind.
+- A box that takes the keyboard dims the screen behind it, except the map's text box and the step card's field, since you write about what is behind them.
+- Ruvi writes who asks (`Plugin <name>`) at the right end of the title's row. When both don't fit it goes on a row of its own, or first on a small screen. This replaces the `Plugin <name>: ` in front of the title from [0013](0013-plugin-api-v1-finalization.md). A title that starts with such words loses them. A plugin's windows have the name too.
+- A plugin's floating window is as tall as its lines need. The height it asks for is the most it gets, and is still the room it is told ([0076](0076-a-plugin-is-told-the-room-of-its-view.md)). Its top doesn't move when lines are added.
 - A screen computes where its box goes, says in a `Block` what is around the content, and draws only in the area it gets back. Clicks read the same area.
 
 **Why:** boxes had grown apart: some with a border and some without, letters on either side, keys named or not. One look is learned once, and another front end builds it once. Without a border, a box takes less room and text never touches an edge.

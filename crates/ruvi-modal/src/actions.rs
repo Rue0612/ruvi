@@ -69,6 +69,9 @@ pub enum ModalError {
     /// No fold under the cursor (`E490`).
     #[error("E490: No fold found")]
     NoFoldFound,
+    /// A program was refused, failed or was stopped.
+    #[error("{0}")]
+    Program(String),
     /// The user stopped a long command with `<C-c>`.
     #[error("Interrupted")]
     Interrupted,
@@ -571,12 +574,18 @@ pub enum ExCommand {
     SetOption(SetOptionOp),
     /// A command on lines (`:d`, `:m`, `:g`, `:12`).
     Lines(Box<crate::ex::LineCommand>),
+    /// Runs a program (`:!`, `:%!sort`, `:r !date`).
+    Program(Box<crate::ex::ProgramCommand>),
+    /// Change or show the working directory (`:cd [folder]`, `:pwd`).
+    WorkingDir(crate::ex::DirCommand),
     /// Commands with `|` between them. The rest is parsed after the first ran.
     Sequence {
         /// The command that runs first.
         first: Box<ExCommand>,
         /// The text after the `|`.
         rest: String,
+        /// Whether they may run programs.
+        typed: crate::ex::Typed,
     },
 }
 
