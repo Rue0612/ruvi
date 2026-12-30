@@ -38,6 +38,7 @@ mod home_draw;
 mod home_tab;
 mod host_ui;
 mod key_hints;
+mod key_name;
 mod keybind;
 mod load;
 pub(crate) use load::own_files;

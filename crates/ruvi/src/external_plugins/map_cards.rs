@@ -16,7 +16,8 @@ use ruvi_tui::ui::{CellGrid, CursorShape, UiTheme};
 
 use super::flow::PluginFlows;
 use super::host_ui::PluginUi;
-use super::key_hints::{keys_of, spoken_key};
+use super::key_hints::keys_of;
+use super::key_name::key_name;
 use super::map_actions::{
     ACTIONS, BACK, ENTER, KEYS, NEXT_FILTER, NEXT_WAITING, SELECT_DOWN, SELECT_LEFT, SELECT_RIGHT,
     SELECT_UP, TOGGLE_KEYS, TOGGLE_MAP, UP, ZOOM_IN,
@@ -85,7 +86,7 @@ impl CardKeys {
         CARD_KEYS_READS.with(|c| c.set(c.get() + 1));
         let keys = |ids: &[&str]| {
             let keys = keys_of(registry, MAP_FILETYPE, KEYS, ids);
-            keys.iter().map(|key| spoken_key(key)).collect::<String>()
+            keys.iter().map(|key| key_name(key)).collect::<String>()
         };
         Self {
             moves: keys(&[SELECT_LEFT, SELECT_DOWN, SELECT_UP, SELECT_RIGHT]),

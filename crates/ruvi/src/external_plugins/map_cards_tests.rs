@@ -5,7 +5,7 @@ use super::super::flow::FlowOutgoing;
 use super::super::map_actions::{TOGGLE_MAP, UP, WHOLE};
 use super::super::views::{self, PluginViews, ViewSizes};
 use super::*;
-use crate::app::plugin_ui::draw_layers;
+use crate::app::plugin_ui::{draw_layers, draw_tab};
 use crate::plugin::PluginHost;
 
 /// A map as the harness sends it: `projects`, each with that many agents.
@@ -431,6 +431,7 @@ fn a_plugin_window_draws_over_the_map() {
     let open = windows.get_mut::<PluginViews>().unwrap();
     open.open("harness", view).unwrap();
     let mut grid = CellGrid::new(80, 24);
+    draw_tab(&ui, &editor, &mut grid, &UiTheme::default());
     draw_layers(Some(&ui), &windows, &editor, &mut grid, &UiTheme::default());
     let screen: String = (0..24).map(|row| grid.row_text(row) + "\n").collect();
     assert!(screen.contains("in the window"), "{screen}");

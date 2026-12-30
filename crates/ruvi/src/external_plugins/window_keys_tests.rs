@@ -6,7 +6,7 @@ use ruvi_protocols::plugin::{Span, View};
 use ruvi_tui::ui::{CellGrid, UiTheme};
 
 use super::*;
-use crate::app::plugin_ui::{draw_layers, tab_key};
+use crate::app::plugin_ui::{draw_layers, draw_tab, tab_key};
 use crate::external_plugins::views::{self, PluginViews, ViewSizes};
 use crate::plugin::PluginHost;
 
@@ -64,6 +64,7 @@ fn the_cursor_of_the_box_is_hidden_under_the_window() {
     let cursor = |windows: &PluginHost| {
         let mut grid = CellGrid::new(80, 24);
         let theme = UiTheme::default();
+        draw_tab(&r.ui, &r.editor, &mut grid, &theme);
         draw_layers(Some(&r.ui), windows, &r.editor, &mut grid, &theme);
         grid.cursor_pos()
     };
