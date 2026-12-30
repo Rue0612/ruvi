@@ -105,42 +105,16 @@ pub(super) fn render_statusline(
     theme: &UiTheme,
 ) {
     if snapshot.statusline.style == StatuslineStyle::Modern {
-        render_modern_statusline(
-            pane,
-            &snapshot.mode,
-            snapshot.macro_recording,
-            &snapshot.statusline,
-            grid,
-            row,
-            col_start,
-            col_end,
-            theme,
-        );
+        render_modern_statusline(pane, snapshot, grid, row, col_start, col_end, theme);
     } else {
-        render_pane_statusline(
-            pane,
-            &snapshot.mode,
-            snapshot.macro_recording,
-            snapshot.statusline.cwd.as_deref(),
-            grid,
-            row,
-            col_start,
-            col_end,
-            theme,
-        );
+        render_pane_statusline(pane, snapshot, grid, row, col_start, col_end, theme);
     }
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "statusline renderer receives pane, mode, macro state, bounds, and theme directly"
-)]
 #[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
 fn render_pane_statusline(
     pane: &PaneView<'_>,
-    mode: &str,
-    macro_recording: Option<char>,
-    cwd: Option<&Path>,
+    snapshot: &RenderSnapshot,
     grid: &mut CellGrid,
     row: u16,
     col_start: u16,
@@ -182,7 +156,7 @@ fn render_pane_statusline(
 
     let mut col = col_start;
     if pane.active {
-        let mode_clean = sanitize_text(mode);
+        let mode_clean = sanitize_text(&snapshot.mode);
         col = write_span(
             grid,
             row,
@@ -213,7 +187,7 @@ fn render_pane_statusline(
             theme.statusline_mode_bg,
             CellModifiers::BOLD,
         );
-        if let Some(reg) = macro_recording {
+        if let Some(reg) = snapshot.macro_recording {
             let rec_raw = format!(" REC @{reg} ");
             let rec_clean = sanitize_text(&rec_raw);
             col = write_span(
@@ -230,7 +204,11 @@ fn render_pane_statusline(
     }
 
     let raw_name = pane.file_name.map_or("[No Name]", |name| {
-        cwd.and_then(|cwd| Path::new(name).strip_prefix(cwd).ok()?.to_str())
+        snapshot
+            .statusline
+            .cwd
+            .as_deref()
+            .and_then(|cwd| Path::new(name).strip_prefix(cwd).ok()?.to_str())
             .unwrap_or(name)
     });
     let clean_name = sanitize_text(raw_name);
@@ -278,6 +256,13 @@ fn render_pane_statusline(
         }
     }
 
+    if pane.active
+        && let Some((view, _)) = &snapshot.debug
+    {
+        let at = (row, col + 1, left_limit);
+        write_debug_status(&view.status, at, grid, theme);
+    }
+
     if pos_len < pane_width {
         let start_col = col_end - pos_len;
         let _ = write_span(
@@ -293,17 +278,21 @@ fn render_pane_statusline(
     }
 }
 
+fn write_debug_status(
+    status: &str,
+    (row, col, end): (u16, u16, u16),
+    grid: &mut CellGrid,
+    theme: &UiTheme,
+) {
+    let (fg, bg) = (theme.debug.stopped_fg, theme.statusline_bg);
+    let _ = write_span(grid, row, col, end, status, fg, bg, CellModifiers::NONE);
+}
+
 /// Draws one window's statusline in the `modern` style (see [`crate::ui::statusline`]).
-#[expect(
-    clippy::too_many_arguments,
-    reason = "statusline renderer receives pane, bounds, settings, and theme directly"
-)]
 #[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
 pub(super) fn render_modern_statusline(
     pane: &PaneView<'_>,
-    mode: &str,
-    macro_recording: Option<char>,
-    settings: &StatuslineSettings,
+    snapshot: &RenderSnapshot,
     grid: &mut CellGrid,
     row: u16,
     col_start: u16,
@@ -313,6 +302,7 @@ pub(super) fn render_modern_statusline(
     if col_start >= col_end || row >= grid.height() {
         return;
     }
+    let settings = &snapshot.statusline;
     let full_path = pane.file_name.map(|name| {
         let path = Path::new(name);
         match settings.cwd.as_deref() {
@@ -364,14 +354,15 @@ pub(super) fn render_modern_statusline(
     let input = ModernInput {
         width: col_end - col_start,
         active: pane.active,
-        mode,
-        macro_recording,
+        mode: &snapshot.mode,
+        macro_recording: snapshot.macro_recording,
         icons: settings.icons,
         git_head: settings.git_head.as_deref().filter(|_| in_repo),
         diagnostics: pane.diagnostic_counts,
         full_path: full_clean.as_deref(),
         relative_path: relative_clean.as_deref(),
         view: pane.view,
+        debug: snapshot.debug.as_ref().map_or("", |(view, _)| &view.status),
         dirty: pane.dirty,
         readonly: pane.readonly,
         truncated: pane.truncated,
@@ -408,6 +399,11 @@ pub(super) fn render_modern_statusline(
             Role::Devinfo | Role::Fileinfo => (
                 theme.statusline_devinfo_fg,
                 theme.statusline_devinfo_bg,
+                CellModifiers::NONE,
+            ),
+            Role::Debug => (
+                theme.debug.stopped_fg,
+                theme.statusline_bg,
                 CellModifiers::NONE,
             ),
             Role::Filename => (

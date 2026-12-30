@@ -84,6 +84,8 @@ pub struct WindowRenderSnapshot {
     pub mark_signs: BTreeMap<BufferRow, char>,
     /// Visible rows with a breakpoint (`:help debug`).
     pub breakpoints: BTreeMap<BufferRow, crate::breakpoints::BreakpointKind>,
+    /// Where the debugged program stopped, and the values next to the code.
+    pub stop: WindowStop,
     /// Visible rows that differ from the Git index (`git_signs`).
     pub git_signs: BTreeMap<BufferRow, crate::git_signs::GitCell>,
     /// Indent guide cells per visible row (`indent_guides`), drawn over the
@@ -125,7 +127,11 @@ impl EditorState {
         term_rows: u16,
     ) -> (Vec<WindowRect>, Vec<Divider>, Rect) {
         let content = self.screen_content(term_cols, term_rows);
-        let content_area = self.split_side_panel(content).0;
+        let content_area = if self.debug_panel_open() {
+            self.debug_areas(content).0
+        } else {
+            self.split_side_panel(content).0
+        };
         let active_tab = &self.tab_pages[&self.active_tab];
         let (rects, dividers) = active_tab
             .root
@@ -143,6 +149,9 @@ impl EditorState {
     ) {
         let (rects, _, content_area) = self.compute_tab_layout(term_cols, term_rows);
         self.last_layout_area = content_area;
+        self.last_debug_areas = self
+            .debug_areas(self.screen_content(term_cols, term_rows))
+            .1;
         let old_active_top = self.windows[&self.active_window].top_visual_row;
 
         for wr in rects {
@@ -314,6 +323,7 @@ impl EditorState {
                 let fold_markers = self.window_fold_markers(w, b, wr.rect.height);
                 let mark_signs = self.window_mark_signs(w, b, wr.rect.height);
                 let breakpoints = window_breakpoints(w, b, wr.rect.height);
+                let stop = self.window_stop(w, b, wr.rect.height);
                 let git_signs = self.window_git_signs(w, wr.rect.height);
                 let indent_guides = self.window_indent_guides(w, b, wr.rect.height);
                 let todo_comments = self.window_todo_comments(
@@ -363,6 +373,7 @@ impl EditorState {
                     fold_markers,
                     mark_signs,
                     breakpoints,
+                    stop,
                     git_signs,
                     indent_guides,
                     todo_comments,
@@ -413,6 +424,9 @@ impl EditorState {
             showtabline: self.showtabline,
             dock_rows: self.tab_dock_rows(self.active_tab),
             side_panel: self.side_panel_shown(),
+            debug: self
+                .shown_debug_view()
+                .map(|view| (view.clone(), self.last_debug_areas)),
             tab_close: self.tab_close.clone(),
             macro_recording: None,
             pending_cmd: None,
