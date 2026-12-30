@@ -15,7 +15,7 @@ use crate::app::dialog::input_for_key;
 /// Told when the selected card has no actions.
 const NO_ACTIONS: &str = "This card has no actions";
 /// The keys of the menu itself, and what they do.
-const MENU_KEYS: [(&str, &str); 3] = [("jk", "move"), ("<CR>", "choose"), ("<Esc>", "close")];
+const MENU_KEYS: [(&str, &str); 3] = [("jk", "move"), ("Enter", "choose"), ("Esc", "close")];
 
 /// The keys shown under the cards while a menu is open.
 pub(super) fn menu_keys() -> Vec<(String, String)> {

@@ -1,9 +1,10 @@
 use super::*;
+use crate::ui::flow::ViewNames;
 use crate::ui::flow::{CardsFrame, cards_canvas, hit_test_cards, render_cards};
 use ruvi_core::flow::map::{MapSizes, MapView};
 use ruvi_core::flow::{
-    FlowCardState, FlowColumnState, FlowNodeKind, FlowNodeState, FlowOpenSpec, FlowSession,
-    FlowSpan, FlowStore, FlowTarget,
+    FlowCardState, FlowColumnState, FlowLayout, FlowNodeKind, FlowNodeState, FlowOpenSpec,
+    FlowSession, FlowSpan, FlowStore, FlowTarget,
 };
 
 const WIDE: Rect = Rect {
@@ -87,7 +88,9 @@ fn draw(session: &FlowSession, view: &MapView, area: Rect) -> Drawn {
     let placement = view.placement(&map, size);
     let mut grid = CellGrid::new(area.width, area.row + area.height);
     let frame = CardsFrame {
-        views: Some(&keys()),
+        views: Some(&names(session.layout)),
+        waiting: None,
+        moving: None,
         gliding: &[],
         title: &session.title,
         summary: &session.summary,
@@ -109,10 +112,16 @@ fn draw(session: &FlowSession, view: &MapView, area: Rect) -> Drawn {
     }
 }
 
-fn keys() -> ViewKeys {
-    ViewKeys {
-        map: "m".to_owned(),
-        board: "b".to_owned(),
+fn names(shown: FlowLayout) -> ViewNames {
+    let views = [
+        (FlowLayout::Around, "Teams".to_owned()),
+        (FlowLayout::Columns, "Board".to_owned()),
+        (FlowLayout::Stages, "Timeline".to_owned()),
+    ];
+    ViewNames {
+        views: views.to_vec(),
+        shown,
+        key: "Tab".to_owned(),
     }
 }
 
@@ -130,22 +139,22 @@ fn a_board_has_headings_with_counts_over_the_cards() {
     let theme = UiTheme::default();
     let head = &drawn.lines[3];
     for (text, col) in [
-        ("Waits 1", 0),
+        ("Waits 1", 1),
         ("Free 0", 26),
-        ("Doing 1", 52),
-        ("Needs you 0", 78),
-        ("Done 1", 104),
+        ("Doing 1", 51),
+        ("Needs you 0", 76),
+        ("Done 1", 101),
     ] {
         assert_eq!(at(head, text), col, "{text}");
     }
     let warn = text_color(FlowStyle::Warn, &theme);
-    assert_eq!(drawn.grid.get(3, 78).unwrap().fg, warn);
-    assert!(drawn.lines[4].starts_with(&RULE.repeat(25)));
+    assert_eq!(drawn.grid.get(3, 76).unwrap().fg, warn);
+    assert!(drawn.lines[4].starts_with(&format!(" {}", RULE.repeat(24))));
     // The number and the time, the title, then the line under it.
-    assert_eq!(at(&drawn.lines[6], "T1"), 53);
+    assert_eq!(at(&drawn.lines[6], "T1"), 52);
     assert_eq!(at(&drawn.lines[6], "12 min"), 18);
-    assert_eq!(at(&drawn.lines[7], "Review to PR"), 53);
-    assert_eq!(at(&drawn.lines[8], "rue with claude-2"), 1);
+    assert_eq!(at(&drawn.lines[7], "Review to PR"), 52);
+    assert_eq!(at(&drawn.lines[8], "rue with claude-2"), 2);
 }
 
 #[test]
@@ -154,10 +163,10 @@ fn a_column_off_the_screen_leaves_its_name_and_count_on_top() {
     let area = Rect { width: 88, ..WIDE };
     let mut view = MapView::opening(&session);
     let drawn = draw(&session, &view, area);
-    assert!(drawn.lines[1].contains("Done 1 ▸"), "{}", drawn.lines[1]);
-    view.selected = Some("T3".to_owned());
+    assert!(drawn.lines[2].contains("◂ Waits 1"), "{}", drawn.lines[2]);
+    view.selected = Some("T2".to_owned());
     let drawn = draw(&session, &view, area);
-    assert!(drawn.lines[1].contains("◂ Waits 1"), "{}", drawn.lines[1]);
+    assert!(drawn.lines[2].contains("Done 1 ▸"), "{}", drawn.lines[2]);
     assert!(drawn.lines[1].contains(" 2 agents working"));
 }
 
@@ -173,26 +182,35 @@ fn headings_stay_while_the_cards_scroll_under_them() {
     assert!(drawn.lines[3].contains("Doing 12"));
     assert!(drawn.lines[4].contains("▴ 4 ▾ 3"), "{}", drawn.lines[4]);
     // The card under a heading takes no click; the one below it does.
-    let hit = |row| hit_test_cards(&drawn.map, drawn.placement, WIDE, (55, row));
+    let hit = |row| hit_test_cards(&drawn.map, drawn.placement, WIDE, (54, row));
     assert_eq!((hit(3), hit(4)), (None, None));
     let row = drawn.lines.iter().position(|l| l.contains("T6"));
     assert_eq!(hit(u16::try_from(row.unwrap()).unwrap()), Some("T6"));
 }
 
 #[test]
-fn the_switch_shows_and_takes_clicks_on_both_views() {
-    let session = plan();
+fn a_timeline_draws_an_arrow_to_what_waits_and_says_what_it_means() {
+    let mut nodes = vec![node("T1", "First", "Doing"), node("T2", "Second", "Free")];
+    for (node, stage) in nodes.iter_mut().zip(["Now", "Next"]) {
+        node.card.as_mut().unwrap().stage = Some(stage.to_owned());
+    }
+    nodes[1].card.as_mut().unwrap().after = vec!["T1".to_owned()];
+    let mut session = board(nodes);
+    session.layout = FlowLayout::Stages;
+    session.stages = ["Now", "Next"]
+        .map(|label| FlowColumnState {
+            label: label.to_owned(),
+            style: FlowStyle::Default,
+        })
+        .to_vec();
     let drawn = draw(&session, &MapView::opening(&session), WIDE);
-    let first = &drawn.lines[1];
-    let (map, board) = (at(first, "m Map"), at(first, "b Board"));
-    let hit = |col, row| hit_test_views(&keys(), WIDE, (col, row));
-    assert_eq!(hit(map + 2, 1), Some(FlowLayout::Around));
-    assert_eq!(hit(board, 1), Some(FlowLayout::Columns));
-    assert_eq!((hit(map - 2, 1), hit(board, 2)), (None, None));
-    // The one on screen has the look of a selected card.
-    let theme = UiTheme::default();
-    let bg = |col| drawn.grid.get(1, col).unwrap().bg;
-    assert_eq!((bg(board), bg(map)), (theme.map.selected_bg, theme.bg));
+    let row = &drawn.lines[7];
+    assert!(row.contains("━━━▸▎Second"), "{row}");
+    assert!(drawn.lines[26].contains(" ━▸ has to end first"));
+    // The same cards as a board have no arrow, and nothing to explain.
+    session.layout = FlowLayout::Columns;
+    let drawn = draw(&session, &MapView::opening(&session), WIDE);
+    assert!(!drawn.lines.concat().contains('▸'));
 }
 
 #[test]
