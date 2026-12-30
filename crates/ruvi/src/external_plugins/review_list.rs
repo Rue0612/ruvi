@@ -10,16 +10,17 @@
 use std::collections::BTreeMap;
 
 use ruvi_core::coords::BufferRow;
-use ruvi_core::editor::{EditorState, ListRow, WindowVirtualLines};
+use ruvi_core::editor::{BufferId, EditorState, ListRow, WindowVirtualLines};
 use ruvi_core::review::{HunkDecision, ReviewFile, ReviewSession};
-use ruvi_modal::KeymapRegistry;
+use ruvi_modal::{KeyScope, KeymapRegistry, Mode};
 use ruvi_protocols::jsonrpc::ResponseError;
-use ruvi_protocols::plugin::{MAX_LIST_NAME, ReviewProposeParams};
+use ruvi_protocols::plugin::{MAX_LIST_NAME, ReviewAppliedFile, ReviewProposeParams};
 use ruvi_tui::ui::{CellGrid, KeyHint, UiTheme, gutter_width, put_keys_on, sanitize_text};
 
 use super::host_ui::PluginUi;
 use super::invalid;
-use super::key_hints::keys_of;
+use super::key_hints::keys_in;
+use super::key_name::key_name;
 use super::map_tab::bar_area;
 use super::review_actions::{ACCEPT_HUNK, FINISH, KEYS, REJECT_FILE, REJECT_HUNK, Tally};
 
@@ -83,6 +84,26 @@ pub(super) fn hunk_of_heading(file: &ReviewFile, row: usize) -> Option<usize> {
         .position(|h| h.diff.new_count > 0 && h.diff.new_start == row + 1)
 }
 
+/// Closes the buffers that a finished list was saved through, but for those
+/// in `open`: its file is the plugin's own, which the user never opened.
+pub(super) fn close_unseen(
+    applied: &mut [ReviewAppliedFile],
+    saved: &mut Vec<BufferId>,
+    open: &[BufferId],
+    editor: &mut EditorState,
+) {
+    for file in applied {
+        let unseen = file.buffer.map(|buffer| BufferId(buffer.0));
+        let Some(id) = unseen.filter(|id| !open.contains(id)) else {
+            continue;
+        };
+        if editor.delete_buffer(id, true).is_ok() {
+            saved.retain(|other| *other != id);
+            (file.buffer, file.version) = (None, None);
+        }
+    }
+}
+
 /// The user's keys that answer a list, as a person reads them.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct ListKeys {
@@ -93,7 +114,8 @@ pub(crate) struct ListKeys {
 
 impl ListKeys {
     fn read(registry: &KeymapRegistry) -> Self {
-        let key = |id| spaced(&keys_of(registry, "", KEYS, &[id]).concat());
+        let scope = KeyScope::Global(Mode::Normal);
+        let key = |id| spaced(&keys_in(registry, &scope, KEYS, &[id]).concat());
         Self {
             keep: key(ACCEPT_HUNK),
             leave: key(REJECT_HUNK),
@@ -127,20 +149,16 @@ impl ListKeys {
     }
 }
 
-/// `keys` with a space between them and the names of keys without their
-/// brackets: `<Space>hah` is `Space h a h`.
+/// `keys` as a person reads them, with a space between: `<Space>hah` is
+/// `Space h a h`.
 fn spaced(keys: &str) -> String {
-    let mut out: Vec<String> = Vec::new();
+    let mut out = Vec::new();
     let mut rest = keys;
     while let Some(first) = rest.chars().next() {
-        let named = rest.strip_prefix('<').and_then(|name| name.split_once('>'));
-        if let Some((name, after)) = named {
-            out.push(name.to_owned());
-            rest = after;
-        } else {
-            out.push(first.to_string());
-            rest = &rest[first.len_utf8()..];
-        }
+        let named = rest.starts_with('<').then(|| rest.find('>')).flatten();
+        let (key, after) = rest.split_at(named.map_or(first.len_utf8(), |end| end + 1));
+        out.push(key_name(key));
+        rest = after;
     }
     out.join(" ")
 }

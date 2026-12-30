@@ -163,7 +163,28 @@ fn the_keys_say_what_they_do_now() {
         ["leave this note out", "finish, keeping 1", "next note"]
     );
     assert_eq!(spaced("<Space>hah"), "Space h a h");
-    assert_eq!(spaced("<C-x>é<"), "C-x é <");
+    assert_eq!(spaced("<C-x>é<"), "Ctrl-x é <");
+}
+
+/// The keys that Ruvi registers by itself are found, and the name shown is the
+/// list's and not the place of its file.
+#[test]
+fn the_users_keys_and_the_name_are_shown() {
+    let (mut ui, editor, _) = open();
+    let mut registry = KeymapRegistry::new();
+    let features = crate::keymaps::Features {
+        file_tree: None,
+        terminal: false,
+    };
+    crate::keymaps::register_feature_defaults(&mut registry, features);
+    ui.sync_list_keys(&registry);
+    let (_, keys) = ui.reviews.list_keys.as_ref().unwrap();
+    assert!(keys.keep.ends_with("h a h"), "{}", keys.keep);
+    assert!(keys.leave.ends_with("h r h") && keys.finish.ends_with("h f"));
+    assert_eq!(
+        editor.unsaved_name(editor.active_buffer_id()),
+        Some("Notes")
+    );
 }
 
 #[test]

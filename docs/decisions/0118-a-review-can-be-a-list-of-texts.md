@@ -6,8 +6,9 @@ Accepted, 2026-12-30 (Rue). Adds to [0031](./0031-review-code-and-map-views.md).
 - **Plain text:** one window, no green and no `+`, edited with Vim's keys as any proposal. There is no other view.
 - **The headings are real lines** of the file, and each hunk is the text under one. Ruvi draws a heading as a rule that ends in `✓ kept`, `✗ left out` or `not kept yet`, and makes the first line of the text bold.
 - **The keys are the review's,** shown at the bottom with what they do now.
-- **Leaving a text out asks for no reason,** since no agent works on it again.
+- **Leaving a text out asks for no reason,** since no agent works on it again. `rejectionReasons` still names it, with an empty reason, so that the plugin can tell a no from no answer.
 - **A changed or deleted heading** joins the text under it, which waits for an answer again.
+- **The file isn't left open** when the review finishes, unless the user had it open: it is the plugin's own.
 
 **Why:** the harness's agents write notes that the user reads, corrects and keeps. Rue wanted them to open as text, to edit by hand, "like the review mode". The review already has the editing, the answers and the finish.
 
