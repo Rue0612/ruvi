@@ -18,18 +18,24 @@ The first `<F5>` asks what to run: the programs, tests and examples of the Cargo
 
 Debugging runs the project's code, `build.rs` included, so it works only in a folder you trust (`:trust`). It never works in the folders where plugins and agents write.
 
-While the program is stopped, `▶` marks the line that runs next, and the values of the variables show at the end of the lines above it.
+While the program is stopped, `▶` marks the line that runs next, and the values of the variables show at the end of the lines above it. A value that changed since the last stop has another color, there and in the panel.
+
+When the program panics, it stops on the line that caused it, with the reason under the line. The variables still have the values they had there. A panic that the program catches, such as one that a test expects, stops too. `<F5>` lets it go on.
 
 ## Panel (`debug-panel`)
 
 - `<F7>` — Show or hide the panel and the output (`debug.toggle_panel`)
 - `<leader>df` — Go to the panel (`debug.focus_panel`)
+- `<leader>dw` — Watch the variable at the cursor, or no longer (`debug.watch`)
 
 In the panel, `j` and `k` move, `<CR>` opens what is selected and `<Esc>` goes back to the code. `l` and `h` open and close a variable. A click and the wheel work too, and a click on a key in the last line (`F2 over`) does the same as the key.
 
 - **Variables** — Those of the selected call. `▸` has parts inside
+- **Watch** — The variables you follow, in the call that shows. `w` on a variable adds it or takes it away, and so does a right click
 - **Stack** — The calls, the innermost first. `<CR>` on one shows its line and its variables
 - **Breakpoints** — `<CR>` on one goes to its line
+
+A watched variable is a name, a field or a numbered item, as in `items[1].price`. Ruvi only reads it from the program's memory: it never runs code for it. The list stays while Ruvi is open.
 
 While the panel is open, the file tree opens in its box, not in the sidebar.
 
@@ -66,4 +72,4 @@ Breakpoints stay while Ruvi is open, also those of files you close. They are not
 
 ## Colors (`debug-colors`)
 
-Theme keys: `debug_breakpoint_fg`, `debug_condition_fg`, `debug_log_fg`, `debug_stopped_fg`, `debug_stopped_bg`, `debug_value_fg`.
+Theme keys: `debug_breakpoint_fg`, `debug_condition_fg`, `debug_log_fg`, `debug_stopped_fg`, `debug_stopped_bg`, `debug_value_fg`, `debug_changed_fg`.

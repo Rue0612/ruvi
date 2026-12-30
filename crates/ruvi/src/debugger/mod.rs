@@ -2,14 +2,18 @@
 
 mod breakpoints;
 mod cargo;
+mod changes;
 mod choose;
 mod evaluate;
 pub mod form;
+mod inline;
 mod output;
 mod panel;
 mod run;
 mod screen;
+mod stopped;
 mod view;
+mod watch;
 
 use std::sync::Arc;
 
@@ -39,6 +43,7 @@ const RUN_TO_CURSOR: &str = "debug.run_to_cursor";
 const RESTART: &str = "debug.restart";
 const PAUSE: &str = "debug.pause";
 const STOP: &str = "debug.stop";
+const WATCH: &str = "debug.watch";
 const EVALUATE: &str = "debug.evaluate";
 
 const fn key(keys: &'static str, action: &'static str, desc: &'static str) -> DefaultBinding {
@@ -74,11 +79,14 @@ pub(crate) const KEYS: &[DefaultBinding] = &[
     key("<leader>dp", PAUSE, "[D]ebug: [P]ause the program"),
     key("<leader>dq", STOP, "[D]ebug: [Q]uit the program"),
     key("<leader>df", FOCUS_PANEL, "[D]ebug: [F]ocus the panel"),
+    key("<leader>dw", WATCH, "[D]ebug: [W]atch the variable here"),
     key("<leader>de", EVALUATE, "[D]ebug: [E]valuate an expression"),
 ];
 /// Which-key name of the keys.
 pub(crate) const GROUPS: &[(&str, &str)] = &[("<leader>d", "[D]ebug")];
 
+/// Watches the variable selected in the panel, which has its own keys.
+const WATCH_SELECTED: &str = "debug.watch_selected";
 const NO_FILE: &str = "Save this text to a file to set a breakpoint";
 
 /// Adds the debugger to `plugins`. `wake` gets an event for each of its news.
@@ -96,10 +104,10 @@ pub(crate) fn register(
     }));
 }
 
-/// Whether `id` is one of the commands of [`KEYS`].
+/// Whether `id` is one of the debugger's commands.
 #[must_use]
 pub(crate) fn is_command(id: &str) -> bool {
-    KEYS.iter().any(|key| key.action == id)
+    id == WATCH_SELECTED || KEYS.iter().any(|key| key.action == id)
 }
 
 /// The key of the command `id` in Normal mode, as the user set it.
@@ -143,6 +151,16 @@ pub(crate) fn focus_panel(plugins: &mut PluginHost) {
     if let Some(screen) = plugins.get_mut::<DebugScreen>() {
         screen.focus_panel();
     }
+}
+
+/// What a right click over the panel offers. `None` when it was elsewhere.
+pub(crate) fn panel_menu(
+    at: (u16, u16),
+    editor: &EditorState,
+    plugins: &mut PluginHost,
+) -> Option<Vec<Offered>> {
+    editor.debug_view()?;
+    plugins.get_mut::<DebugScreen>()?.panel_menu(at, editor)
 }
 
 /// Runs command `id`.

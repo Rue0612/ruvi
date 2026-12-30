@@ -21,6 +21,9 @@ pub struct DebugTheme {
     pub stopped_bg: Color,
     /// The value of a variable (`debug_value_fg`).
     pub value: Color,
+    /// The value of a variable that changed since the last stop
+    /// (`debug_changed_fg`).
+    pub changed: Color,
 }
 
 impl DebugTheme {
@@ -35,6 +38,7 @@ impl DebugTheme {
             stopped_fg: Color::Rgb(249, 226, 175),
             stopped_bg: Color::Rgb(58, 56, 46),
             value: Color::Rgb(166, 227, 161),
+            changed: Color::Rgb(250, 179, 135),
         }
     }
 
@@ -48,6 +52,7 @@ impl DebugTheme {
             stopped_fg: Color::Rgb(255, 255, 85),
             stopped_bg: Color::Rgb(64, 64, 0),
             value: Color::Rgb(80, 250, 123),
+            changed: Color::Rgb(255, 184, 108),
         }
     }
 

@@ -23,7 +23,7 @@ Every task follows `AGENTS.md` and updates `:help` in the same PR. Code cites th
 - `T4.2a` LSP in the editor. Done: hover, go to, references, rename, code actions, diagnostics, trust dialog, inlay hints. Missing: symbols, semantic tokens in folds, diagnostics and LSP renames in the file tree, `:CheckHealth`.
 - `T4.2b` Completion and format. Done: completion menu, format, format on save, work progress window. Missing: snippets, buffer and path sources, signature help, `markdownlint`.
 - `T3.5` Git signs. Done: signs in the sign column, `]c` `[c`, and stage, undo, reset and preview of hunks. What is left is in its row under Beta 0.2.
-- `T5.2` Debugger UI. Done: breakpoints in the editor, and running a program with its panel, output, steps, expressions, changed and watched values. What is left is in its row under Beta 0.2.
+- `T5.2` Debugger UI. Done: breakpoints in the editor, and running a program with its panel, output, steps, expressions, changed and watched values, and the stop at a panic. What is left is in its row under Beta 0.2.
 
 ## Now
 
@@ -59,7 +59,7 @@ Approved after the list below was written.
 | :--- | :--- | :--- |
 | `T3.7` | Options to save automatically and to close old files automatically, never one with unsaved changes. The rest is done: every open file is a tab, with a preview tab (decision 0048), and a picker for the open ones. | |
 | `T3.5` | Git signs: blame hunks, diff against the index or the last commit, Git badges in the file tree. Checked on a temporary repository. | under `<leader>g`, `]c` `[c` |
-| `T5.2` | Debugger UI: the value at the cursor, the test at the cursor, stopping at a panic, saved breakpoints. Screens approved, with Visual Studio and JetBrains as the model. | `<F5>`, `<F1>` to `<F3>`, `<F7>`, `<leader>d`, `<leader>b` |
+| `T5.2` | Debugger UI: the value at the cursor, the test at the cursor, saved breakpoints. Screens approved, with Visual Studio and JetBrains as the model. | `<F5>`, `<F1>` to `<F3>`, `<F7>`, `<leader>d`, `<leader>b` |
 | `T5.3` | Local socket for other programs: `0700` directory, same user only, 8 MB messages, `debug.*` refused until approved. Needs `T5.2`. | a key to choose: `<leader>dp` pauses |
 | `T6.1` | Inspect other branches and worktrees without touching the working tree. | `<leader>gb`, `<leader>gw` |
 | `T6.3` | Animations that any key interrupts: smooth scroll, cursor, yank, jump, floats, tabs. No CPU use when idle. | |
