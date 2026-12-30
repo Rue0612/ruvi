@@ -12,17 +12,17 @@ To read and change files.
 
 With three tabs, one of them the preview tab, a mark, Git changes, folds and two problems. A file Git doesn't track has no signs, as all its lines are new.
 
-![Normal mode](https://raw.githubusercontent.com/Rue0612/ruvi-media/568ea0e1b8bf50e98c937e32579c4baf020d4a46/ruvi/tabs-one-mark/normal.png)
+![Normal mode](https://raw.githubusercontent.com/Rue0612/ruvi-media/43fbe175de9518124726c355dfba6159d943cca1/ruvi/statusline-mode-apart/normal.png)
 
 ### Visual mode
 
-![Lines selected](https://raw.githubusercontent.com/Rue0612/ruvi-media/568ea0e1b8bf50e98c937e32579c4baf020d4a46/ruvi/tabs-one-mark/visual.png)
+![Lines selected](https://raw.githubusercontent.com/Rue0612/ruvi-media/43fbe175de9518124726c355dfba6159d943cca1/ruvi/statusline-mode-apart/visual.png)
 
 ### Insert mode
 
 The `●` in the tab and in the statusline says that the file has unsaved changes.
 
-![Insert mode](https://raw.githubusercontent.com/Rue0612/ruvi-media/568ea0e1b8bf50e98c937e32579c4baf020d4a46/ruvi/tabs-one-mark/insert.png)
+![Insert mode](https://raw.githubusercontent.com/Rue0612/ruvi-media/43fbe175de9518124726c355dfba6159d943cca1/ruvi/statusline-mode-apart/insert.png)
 
 ### Uses of a word
 
