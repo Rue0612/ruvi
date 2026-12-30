@@ -4,9 +4,7 @@ use std::path::PathBuf;
 
 use ruvi_core::coords::{ByteIdx, CharIdx};
 use ruvi_core::tx::{ChangeSet, Edit, Transaction, TxOrigin};
-use ruvi_protocols::plugin::{
-    ReviewFileChange, ReviewId, ReviewLayout, ReviewPullRequestPlan, ReviewUpdateParams,
-};
+use ruvi_protocols::plugin::{ReviewId, ReviewLayout, ReviewPullRequestPlan, ReviewUpdateParams};
 
 use super::*;
 use crate::external_plugins::review_actions::{ReviewCommand, TOGGLE_VIEW};

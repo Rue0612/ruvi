@@ -164,8 +164,7 @@ impl PluginUi {
                 .and_then(|p| self.flows.handle_close(&plugin, p))
                 .map(|()| Value::Null),
             methods::REVIEW_PROPOSE | methods::REVIEW_UPDATE | methods::REVIEW_FOCUS => {
-                let roots = self.allowed_roots(&plugin, scope);
-                self.serve_review(&plugin, &call.method, params, editor, &roots)
+                self.serve_review(&plugin, &call.method, params, editor, scope)
             }
             methods::TAB_OPEN => take_params::<TabOpenParams>(params)
                 .and_then(|p| {

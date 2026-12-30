@@ -14,7 +14,9 @@ use ruvi_core::editor::{BufferId, EditorState, ListRow, WindowVirtualLines};
 use ruvi_core::review::{HunkDecision, ReviewFile, ReviewSession};
 use ruvi_modal::{KeyScope, KeymapRegistry, Mode};
 use ruvi_protocols::jsonrpc::ResponseError;
-use ruvi_protocols::plugin::{MAX_LIST_NAME, ReviewAppliedFile, ReviewProposeParams};
+use ruvi_protocols::plugin::{
+    MAX_LIST_NAME, ReviewAppliedFile, ReviewFileChange, ReviewProposeParams,
+};
 use ruvi_tui::ui::{CellGrid, KeyHint, UiTheme, gutter_width, put_keys_on, sanitize_text};
 
 use super::host_ui::PluginUi;
@@ -30,7 +32,8 @@ pub(super) const LIST_BAR_ROWS: u16 = 2;
 const NEXT_KEY: &str = "]c";
 
 /// The name of one text in `params`, when they are a list. Refuses a name
-/// that can't be shown, and a list that deletes files or plans a pull request.
+/// that can't be shown, the changes of [`check_changes`], and a plan for a pull
+/// request.
 pub(super) fn list_name(params: &ReviewProposeParams) -> Result<Option<String>, ResponseError> {
     let Some(name) = params.list.as_deref() else {
         return Ok(None);
@@ -42,13 +45,22 @@ pub(super) fn list_name(params: &ReviewProposeParams) -> Result<Option<String>, 
             "`list` is what one text is called, in 1 to {MAX_LIST_NAME} characters"
         )));
     }
-    if params.changes.iter().any(|change| change.delete) {
-        return Err(invalid("a `list` can't delete files"));
-    }
+    check_changes(&params.changes)?;
     if params.pull_request.is_some() {
         return Err(invalid("a `list` can't become a pull request"));
     }
     Ok(Some(shown.to_owned()))
+}
+
+/// Refuses what a list can't do: delete a file, or name one by its buffer.
+pub(super) fn check_changes(changes: &[ReviewFileChange]) -> Result<(), ResponseError> {
+    if changes.iter().any(|change| change.delete) {
+        return Err(invalid("a `list` can't delete files"));
+    }
+    if changes.iter().any(|change| change.buffer.is_some()) {
+        return Err(invalid("a `list` names its files by `path`"));
+    }
+    Ok(())
 }
 
 /// The rows of `file` that are a heading or the title of a text.
