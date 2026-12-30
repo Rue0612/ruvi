@@ -4,22 +4,27 @@
 //! exactly fill the window width; the renderer only paints them.
 
 use ruvi_core::buffer::LineEnding;
+use ruvi_core::diagnostics::DiagnosticSeverity;
 use ruvi_core::git_signs::GitCounts;
 
 use crate::ui::responsive::{BudgetItem, WidthTier, allocate_horizontal_budget};
 
+#[path = "statusline_counts.rs"]
+mod counts;
 #[path = "statusline_format.rs"]
 mod format;
+
+use self::counts::{git_pieces, problem_pieces};
 
 #[cfg(test)]
 pub(crate) use self::format::format_size;
 use self::format::{
-    format_diagnostics, format_fileinfo, format_location, format_macro_recording,
-    format_raw_filename, format_search, group, text_width, truncate_start,
+    format_fileinfo, format_location, format_macro_recording, format_raw_filename, format_search,
+    group, text_width, truncate_start,
 };
 
-/// Width at or above which diagnostics include the `Diag`/icon prefix.
-const DIAG_LABEL_MIN: u16 = 75;
+/// After the mode's block: the gap and the stripe in the mode's color.
+const STRIPE: &str = "┃";
 /// Fewest columns kept for the file name, with its padding.
 const FILENAME_MIN: usize = 6;
 /// Columns the file name gets before Git and the file type.
@@ -40,20 +45,34 @@ pub(crate) enum ModeKind {
     Other,
 }
 
+/// Which lines a Git count is of.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum GitCount {
+    Added,
+    Changed,
+    Removed,
+}
+
 /// What a piece of the statusline is, which decides its colors.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Role {
-    /// Mode block and the search + location block, in the mode color.
+    /// Mode block and the location block, in the mode color.
     Mode(ModeKind),
+    /// The stripe that sets the mode apart from the bar, in the mode color.
+    Stripe(ModeKind),
     /// Active macro recording badge (`REC @a`).
     Recording,
-    /// Git, diff, diagnostics and LSP block.
+    /// The Git branch.
     Devinfo,
+    /// How many problems of a severity the file has, as a block.
+    Problems(DiagnosticSeverity),
+    /// Lines of the file that changed since the index.
+    Git(GitCount),
     /// File name and the fill after it.
     Filename,
     /// Where the debugged program stopped.
     Debug,
-    /// File type, encoding, format and size block.
+    /// The search count, and the file's type, encoding, format and size.
     Fileinfo,
     /// Whole bar of a window without focus.
     Inactive,
@@ -81,6 +100,8 @@ pub(crate) struct ModernInput<'a> {
     pub git_counts: GitCounts,
     /// Diagnostics of the buffer by severity (`E`, `W`, `I`, `H`).
     pub diagnostics: [usize; 4],
+    /// There are no colors: letters say the severity of a count.
+    pub letters: bool,
     /// Absolute path (`%F`), `None` for an unnamed buffer.
     pub full_path: Option<&'a str>,
     /// Path relative to the working directory (`%f`).
@@ -137,14 +158,11 @@ pub(crate) fn mode_info(mode: &str) -> (String, String, ModeKind) {
     (long, short, ModeKind::Other)
 }
 
-fn group_delta(item: &str, sibling_empty: bool) -> usize {
-    if item.is_empty() {
-        0
-    } else if sibling_empty {
-        text_width(item) + 2
-    } else {
-        text_width(item) + 1
-    }
+/// The blanks around a group.
+const GROUP_PADDING: usize = 2;
+
+fn pieces_width(pieces: &[Piece]) -> usize {
+    pieces.iter().map(|piece| text_width(&piece.text)).sum()
 }
 
 struct ModernSections {
@@ -153,8 +171,11 @@ struct ModernSections {
     macro_rec: String,
     devinfo: String,
     raw_filename: String,
+    /// Problems and Git counts, after the name.
+    counts: Vec<Piece>,
+    search: String,
     fileinfo: String,
-    right_mode: String,
+    location: String,
 }
 
 fn compact_git(
@@ -163,35 +184,18 @@ fn compact_git(
     prefix: &str,
     admitted: bool,
     width: u16,
-    diag_empty: bool,
     remaining: usize,
 ) -> String {
     if admitted && !full.is_empty() {
         return full;
     }
     if let Some(head) = head.filter(|_| width >= GIT_CUT_MIN) {
-        let pad = if diag_empty { 2 } else { 1 };
-        let avail = remaining.saturating_sub(text_width(prefix) + pad);
+        let avail = remaining.saturating_sub(text_width(prefix) + GROUP_PADDING);
         if avail >= GIT_HEAD_MIN {
             return format!("{prefix}{}", truncate_start(head, avail));
         }
     }
     String::new()
-}
-
-/// `+1 ~2 -3`, without the zeros, as `mini.statusline` shows what gitsigns
-/// counts.
-fn format_git_counts(counts: GitCounts) -> String {
-    let parts = [
-        ('+', counts.added),
-        ('~', counts.changed),
-        ('-', counts.removed),
-    ];
-    let shown = parts.into_iter().filter(|&(_, count)| count > 0);
-    let shown: Vec<String> = shown
-        .map(|(sign, count)| format!("{sign}{count}"))
-        .collect();
-    shown.join(" ")
 }
 
 /// `text` when it fits, else nothing.
@@ -224,15 +228,14 @@ fn select_modern_sections(input: &ModernInput<'_>) -> ModernSections {
     let (long, short, kind) = mode_info(input.mode);
     let (mode_short, mode_long) = (group(&[short]), group(&[long]));
     let macro_rec_full = format_macro_recording(input.macro_recording);
-    let diag_compact = format_diagnostics(input.diagnostics);
-    let diag_prefix = if input.icons { "\u{f0536} " } else { "Diag " };
+    let problems = problem_pieces(input.diagnostics, input.letters);
     let git_prefix = if input.icons { "\u{e725} " } else { "Git " };
     let git_head = input.git_head.map(|h| if h.is_empty() { "-" } else { h });
     let git_full = git_head
         .map(|h| format!("{git_prefix}{h}"))
         .unwrap_or_default();
 
-    let diff = format_git_counts(input.git_counts);
+    let changes = git_pieces(input.git_counts);
     // What stands in for the name matters more than Git and the file type.
     let (raw_filename, preferred) = match input.instead_of_name {
         Some(text) => (text.to_owned(), width),
@@ -241,29 +244,23 @@ fn select_modern_sections(input: &ModernInput<'_>) -> ModernSections {
     let (fn_min, fn_pref) = filename_budget(&raw_filename, preferred);
     let fileinfo_short = format_fileinfo(input, false);
     let fileinfo_full = format_fileinfo(input, true);
-    let search_str = format_search(input);
-    let location = format_location(input);
+    let search = group(&[format_search(input)]);
+    let location = group(&[format_location(input)]);
 
-    let diag_lbl_w = if diag_compact.is_empty() || input.width < DIAG_LABEL_MIN {
-        0
-    } else {
-        text_width(diag_prefix)
-    };
     let mode_ext = extension_width(tier, &mode_long, &mode_short);
     let fi_ext = extension_width(tier, &fileinfo_full, &fileinfo_short);
 
     let items = [
-        BudgetItem::new(0, text_width(&mode_short)),
-        BudgetItem::new(0, group_delta(&location, true)),
+        BudgetItem::new(0, text_width(&mode_short) + text_width(STRIPE)),
+        BudgetItem::new(0, text_width(&location)),
         BudgetItem::new(1, text_width(&macro_rec_full)),
-        BudgetItem::new(1, group_delta(&search_str, location.is_empty())),
-        BudgetItem::new(2, group_delta(&diag_compact, true)),
+        BudgetItem::new(1, text_width(&search)),
+        BudgetItem::new(2, pieces_width(&problems)),
         BudgetItem::new(3, fn_min),
         BudgetItem::new(3, fn_pref),
-        BudgetItem::new(4, group_delta(&git_full, diag_compact.is_empty())),
-        BudgetItem::new(4, group_delta(&diff, false)),
+        BudgetItem::new(4, text_width(&group(std::slice::from_ref(&git_full)))),
+        BudgetItem::new(4, pieces_width(&changes)),
         BudgetItem::new(5, text_width(&fileinfo_short)),
-        BudgetItem::new(6, diag_lbl_w),
         BudgetItem::new(7, mode_ext),
         BudgetItem::new(8, fi_ext),
     ];
@@ -273,13 +270,12 @@ fn select_modern_sections(input: &ModernInput<'_>) -> ModernSections {
         _,
         macro_fits,
         search_fits,
-        diag_fits,
+        problems_fit,
         _,
         _,
         git_fits,
-        diff_fits,
+        changes_fit,
         fileinfo_fits,
-        diag_label_fits,
         mode_long_fits,
         fileinfo_full_fits,
     ] = fits;
@@ -290,19 +286,12 @@ fn select_modern_sections(input: &ModernInput<'_>) -> ModernSections {
         mode_short
     };
     let macro_rec = keep_if(macro_fits, macro_rec_full);
-    let diag = if diag_label_fits && diag_lbl_w > 0 {
-        format!("{diag_prefix}{diag_compact}")
-    } else {
-        diag_compact
-    };
-    let diag = keep_if(diag_fits, diag);
     let git = compact_git(
         git_full,
         git_head,
         git_prefix,
         git_fits,
         input.width,
-        diag.is_empty(),
         remaining,
     );
     let fileinfo = if fileinfo_full_fits && fi_ext > 0 {
@@ -310,15 +299,32 @@ fn select_modern_sections(input: &ModernInput<'_>) -> ModernSections {
     } else {
         fileinfo_short
     };
+    let mut counts = if problems_fit { problems } else { Vec::new() };
+    if changes_fit {
+        counts.extend(changes);
+    }
     ModernSections {
         kind,
         mode,
         macro_rec,
-        devinfo: group(&[git, keep_if(diff_fits, diff), diag]),
+        devinfo: group(&[git]),
         raw_filename,
+        counts,
+        search: keep_if(search_fits, search),
         fileinfo: keep_if(fileinfo_fits, fileinfo),
-        right_mode: group(&[keep_if(search_fits, search_str), location]),
+        location,
     }
+}
+
+/// Cuts what doesn't fit on a bar too narrow even for the mode and the
+/// location, which are always there.
+fn cut_to(pieces: &mut Vec<Piece>, width: usize) {
+    let mut room = width;
+    for piece in pieces.iter_mut() {
+        piece.text = truncate_start(&piece.text, room);
+        room -= text_width(&piece.text);
+    }
+    pieces.retain(|p| !p.text.is_empty());
 }
 
 /// Builds the pieces of one window's statusline; their widths add up to `width`.
@@ -339,70 +345,45 @@ pub(crate) fn modern_pieces(input: &ModernInput<'_>) -> Vec<Piece> {
         macro_rec,
         devinfo,
         raw_filename,
-        mut fileinfo,
-        mut right_mode,
+        counts,
+        search,
+        fileinfo,
+        location,
     } = select_modern_sections(input);
 
-    let fixed = text_width(&mode)
-        + text_width(&macro_rec)
-        + text_width(&devinfo)
-        + text_width(&fileinfo)
-        + text_width(&right_mode);
-    let room = width.saturating_sub(fixed);
+    let stripe = keep_if(width > text_width(&mode), STRIPE.to_owned());
+    let left = [&mode, &stripe, &macro_rec, &devinfo].map(|text| text_width(text));
+    let left: usize = left.iter().sum();
+    let right = text_width(&search) + text_width(&fileinfo) + text_width(&location);
+    let room = width.saturating_sub(left + pieces_width(&counts) + right);
     let filename = if room >= 3 {
         format!(" {} ", truncate_start(&raw_filename, room - 2))
     } else {
         String::new()
     };
     let left_over = room.saturating_sub(text_width(&filename));
-    let debug = keep_if(text_width(input.debug) <= left_over, input.debug.to_owned());
+    let debug = keep_if(!input.debug.is_empty(), format!("{} ", input.debug));
+    let debug = keep_if(text_width(&debug) <= left_over, debug);
     let fill = left_over - text_width(&debug);
 
-    let left = text_width(&mode) + text_width(&macro_rec) + text_width(&devinfo);
-    let right_room = width.saturating_sub(left);
-    if text_width(&fileinfo) + text_width(&right_mode) > right_room {
-        let keep_info = right_room.saturating_sub(text_width(&right_mode));
-        fileinfo = truncate_start(&fileinfo, keep_info);
-        if keep_info == 0 {
-            right_mode = truncate_start(&right_mode, right_room);
-        }
-    }
-
+    let piece = |text: String, role: Role| Piece { text, role };
     let mut pieces = vec![
-        Piece {
-            text: mode,
-            role: Role::Mode(kind),
-        },
-        Piece {
-            text: macro_rec,
-            role: Role::Recording,
-        },
-        Piece {
-            text: devinfo,
-            role: Role::Devinfo,
-        },
-        Piece {
-            text: filename,
-            role: Role::Filename,
-        },
-        Piece {
-            text: debug,
-            role: Role::Debug,
-        },
-        Piece {
-            text: " ".repeat(fill),
-            role: Role::Filename,
-        },
-        Piece {
-            text: fileinfo,
-            role: Role::Fileinfo,
-        },
-        Piece {
-            text: right_mode,
-            role: Role::Mode(kind),
-        },
+        piece(mode, Role::Mode(kind)),
+        piece(stripe, Role::Stripe(kind)),
+        piece(macro_rec, Role::Recording),
+        piece(devinfo, Role::Devinfo),
+        piece(filename, Role::Filename),
+        piece(debug, Role::Debug),
     ];
+    pieces.extend(counts);
+    pieces.extend([
+        piece(" ".repeat(fill), Role::Filename),
+        piece(search, Role::Fileinfo),
+        piece(fileinfo, Role::Fileinfo),
+        piece(location, Role::Mode(kind)),
+    ]);
     pieces.retain(|p| !p.text.is_empty());
+    cut_to(&mut pieces, width);
     pieces
 }
 
