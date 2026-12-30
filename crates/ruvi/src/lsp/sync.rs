@@ -32,6 +32,7 @@ use ruvi_protocols::lsp::{ServerCommand, lsp_types};
 use super::diagnostics;
 pub use super::doc_tracker::DocTracker;
 use super::hints::HintRequests;
+use super::snippet_fields::SnippetFields;
 use super::sync_actions::{OpenMenu, PendingNav, PendingRefactor};
 use super::sync_completion::CompletionState;
 use super::trust::{ServerGate, TrustAnswer, TrustPrompts};
@@ -69,6 +70,8 @@ pub struct LspSync {
     pub(super) menu: Option<OpenMenu>,
     /// The completion menu and its question in flight.
     pub(super) completion: CompletionState,
+    /// The snippets being filled in.
+    pub(super) snippets: SnippetFields,
     /// Which inlay hints were asked for.
     pub(super) hints: HintRequests,
     /// A message for the command line, taken by [`take_message`](Self::take_message).
@@ -109,6 +112,7 @@ impl LspSync {
             next_refactor_id: 0,
             menu: None,
             completion: CompletionState::default(),
+            snippets: SnippetFields::default(),
             hints: HintRequests::default(),
             message: None,
             pending_progress: Vec::new(),
@@ -141,6 +145,7 @@ impl LspSync {
             next_refactor_id: 0,
             menu: None,
             completion: CompletionState::default(),
+            snippets: SnippetFields::default(),
             hints: HintRequests::default(),
             message: None,
             pending_progress: Vec::new(),

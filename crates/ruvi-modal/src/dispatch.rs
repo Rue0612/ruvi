@@ -58,6 +58,7 @@ impl ModalEngine {
         Self::check_typing_allowed(&action, editor)?;
         let vkind = match self.mode {
             Mode::Visual(k) => Some(k),
+            Mode::Select => Some(VisualKind::Char),
             _ => None,
         };
         let allow_eol = self.mode == Mode::Insert;

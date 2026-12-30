@@ -24,6 +24,7 @@ pub(crate) fn lsp_tick(
     if let Some(lsp) = services.lsp.as_mut() {
         let typing = modal.mode() == Mode::Insert;
         redraw |= lsp.sync(editor, typing);
+        redraw |= lsp.update_snippets(editor, modal);
         redraw |= lsp.completion_tick(editor, &config.completion, typing);
         for event in lsp.drain_progress() {
             if config.lsp_progress.enabled {

@@ -4,18 +4,21 @@
 //! Matches Rue's blink.cmp setup where it touches data: LSP items keep the
 //! server's `sortText` order (fuzzy filtering happens in the UI), and
 //! accepting an item applies its `textEdit` (or replaces the word before
-//! the cursor), expands snippet syntax to plain text with the cursor on the
-//! first tabstop, and applies `additionalTextEdits` such as auto-imports.
+//! the cursor), expands snippet syntax to plain text and the places the
+//! cursor goes through, and applies `additionalTextEdits` such as auto-imports.
+
+use std::ops::Range;
 
 use lsp_types::{
     CompletionItem, CompletionItemKind, CompletionResponse, CompletionTextEdit, InsertTextFormat,
-    TextEdit,
+    InsertTextMode, TextEdit,
 };
 
 use ropey::Rope;
 
 use super::edits::{ByteEdit, EditError, resolve_edits};
 use super::encoding::PositionEncoding;
+use super::snippet::{Snippet, SnippetStop};
 
 /// One row of the completion menu.
 #[derive(Clone, Debug, PartialEq)]
@@ -80,13 +83,16 @@ pub fn entries(response: CompletionResponse) -> (Vec<CompletionEntry>, bool) {
 }
 
 /// What accepting an entry does: edits of the original text (sorted, not
-/// overlapping) and the cursor byte offset in the text after applying them.
+/// overlapping) and where the cursor goes in the text after applying them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Accept {
     /// Edits to apply, in document order.
     pub edits: Vec<ByteEdit>,
-    /// Cursor position after the edits.
-    pub cursor: usize,
+    /// Where the inserted text is, after the edits.
+    pub inserted: Range<usize>,
+    /// A snippet's stops, as bytes of the text after the edits. Empty for
+    /// plain text.
+    pub stops: Vec<SnippetStop>,
 }
 
 fn is_word_byte(c: char) -> bool {
@@ -94,7 +100,7 @@ fn is_word_byte(c: char) -> bool {
 }
 
 /// Computes the edits for accepting `item` with the cursor at byte `cursor`
-/// of `text`.
+/// of `text`. `step` is one level of the file's indent.
 ///
 /// # Errors
 /// [`EditError`] if the item's edits are invalid or overlap.
@@ -102,6 +108,7 @@ pub fn accept(
     item: &CompletionItem,
     text: &Rope,
     cursor: usize,
+    step: &str,
     encoding: PositionEncoding,
 ) -> Result<Accept, EditError> {
     // Clamp to the text, then back to a character boundary.
@@ -119,15 +126,12 @@ pub fn accept(
                 .unwrap_or_else(|| item.label.clone()),
         ),
     };
-    let (new_text, tabstop) = if snippet {
-        expand_snippet(&raw)
-    } else {
-        let len = raw.len();
-        (raw, len)
-    };
-
-    let main_edit = if let Some(range) = range {
-        resolve_edits(text, &[TextEdit { range, new_text }], encoding)?.remove(0)
+    let mut main_edit = if let Some(range) = range {
+        let edit = TextEdit {
+            range,
+            new_text: raw,
+        };
+        resolve_edits(text, &[edit], encoding)?.remove(0)
     } else {
         // Replace the word before the cursor.
         let word: usize = text
@@ -139,9 +143,19 @@ pub fn accept(
         let start = cursor - word;
         ByteEdit {
             range: start..cursor,
-            new_text,
+            new_text: raw,
         }
     };
+    let mut stops = Vec::new();
+    if snippet {
+        if item.insert_text_mode != Some(InsertTextMode::AS_IS) {
+            let base = indent_before(text, main_edit.range.start);
+            main_edit.new_text = indented(&main_edit.new_text, &base, step);
+        }
+        let read = Snippet::parse(&main_edit.new_text);
+        main_edit.new_text = read.text;
+        stops = read.stops;
+    }
     let additional = item.additional_text_edits.as_deref().unwrap_or_default();
     let mut edits = resolve_edits(text, additional, encoding)?;
     for e in &edits {
@@ -150,115 +164,52 @@ pub fn accept(
             return Err(EditError::Overlap { line: 0 });
         }
     }
-    // Cursor: inside the main edit, shifted by edits before it.
+    // The main edit starts later by what the edits before it added.
     let shift: isize = edits
         .iter()
         .filter(|e| e.range.end <= main_edit.range.start)
         .map(|e| e.new_text.len().cast_signed() - e.range.len().cast_signed())
         .sum();
-    let cursor = (main_edit.range.start.cast_signed() + shift).cast_unsigned() + tabstop;
+    let start = main_edit.range.start.saturating_add_signed(shift);
+    for stop in &mut stops {
+        stop.range = stop.range.start + start..stop.range.end + start;
+    }
+    let inserted = start..start + main_edit.new_text.len();
     edits.push(main_edit);
     edits.sort_by_key(|e| (e.range.start, e.range.end));
-    Ok(Accept { edits, cursor })
+    Ok(Accept {
+        edits,
+        inserted,
+        stops,
+    })
 }
 
-/// Expands LSP snippet syntax to plain text. Returns the text and the byte
-/// offset of the first tabstop (`$1`, else `$0`, else the end).
-///
-/// Placeholders keep their default text (`${1:name}` → `name`), choices
-/// their first option, variables their default or nothing. Full tabstop
-/// navigation comes with snippet support (T4.2b).
-#[must_use]
-pub fn expand_snippet(snippet: &str) -> (String, usize) {
-    let mut out = String::with_capacity(snippet.len());
-    let mut stops: Vec<(u32, usize)> = Vec::new();
-    expand_into(snippet, &mut out, &mut stops);
-    let first = stops
-        .iter()
-        .filter(|(n, _)| *n > 0)
-        .min_by_key(|(n, _)| *n)
-        .or_else(|| stops.iter().find(|(n, _)| *n == 0))
-        .map_or(out.len(), |(_, at)| *at);
-    (out, first)
-}
-
-fn expand_into(s: &str, out: &mut String, stops: &mut Vec<(u32, usize)>) {
-    let chars: Vec<char> = s.chars().collect();
-    let mut i = 0;
-    while i < chars.len() {
-        let c = chars[i];
-        if c == '\\' && i + 1 < chars.len() && matches!(chars[i + 1], '$' | '}' | '\\' | ',' | '|')
-        {
-            out.push(chars[i + 1]);
-            i += 2;
-            continue;
+/// `source` with each line after the first as deep as the line it goes into
+/// (`base`), and its own tabs as steps of `step`: what the protocol asks for
+/// snippets, whose lines are written as if they started at the margin.
+fn indented(source: &str, base: &str, step: &str) -> String {
+    let mut lines = source.split('\n');
+    let mut out = lines.next().unwrap_or_default().to_owned();
+    for line in lines {
+        out.push('\n');
+        let text = line.trim_start_matches('\t');
+        if !text.is_empty() {
+            out.push_str(base);
         }
-        if c != '$' {
-            out.push(c);
-            i += 1;
-            continue;
-        }
-        // `$1`, `$name`
-        if i + 1 < chars.len() && (chars[i + 1].is_ascii_alphanumeric() || chars[i + 1] == '_') {
-            let start = i + 1;
-            let mut j = start;
-            while j < chars.len() && (chars[j].is_ascii_alphanumeric() || chars[j] == '_') {
-                j += 1;
-            }
-            let name: String = chars[start..j].iter().collect();
-            if let Ok(n) = name.parse::<u32>() {
-                stops.push((n, out.len()));
-            }
-            i = j;
-            continue;
-        }
-        // `${...}`
-        if i + 1 < chars.len() && chars[i + 1] == '{' {
-            let Some(close) = matching_brace(&chars, i + 1) else {
-                out.push(c);
-                i += 1;
-                continue;
-            };
-            let inner: String = chars[i + 2..close].iter().collect();
-            let name_end = inner
-                .find(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '_'))
-                .unwrap_or(inner.len());
-            let (name, rest) = inner.split_at(name_end);
-            if let Ok(n) = name.parse::<u32>() {
-                stops.push((n, out.len()));
-            }
-            if let Some(default) = rest.strip_prefix(':') {
-                expand_into(default, out, stops);
-            } else if let Some(choices) = rest.strip_prefix('|').and_then(|r| r.strip_suffix('|')) {
-                let first = choices.split(',').next().unwrap_or("");
-                out.push_str(first);
-            }
-            i = close + 1;
-            continue;
-        }
-        out.push(c);
-        i += 1;
+        out.push_str(&step.repeat(line.len() - text.len()));
+        out.push_str(text);
     }
+    out
 }
 
-fn matching_brace(chars: &[char], open: usize) -> Option<usize> {
-    let mut depth = 0usize;
-    let mut i = open;
-    while i < chars.len() {
-        match chars[i] {
-            '\\' => i += 1,
-            '{' => depth += 1,
-            '}' => {
-                depth -= 1;
-                if depth == 0 {
-                    return Some(i);
-                }
-            }
-            _ => {}
-        }
-        i += 1;
-    }
-    None
+/// The blanks that start the line of byte `at`, up to `at`.
+fn indent_before(text: &Rope, at: usize) -> String {
+    let at = text.byte_to_char(at);
+    let start = text.line_to_char(text.char_to_line(at));
+    let line = text.slice(start..at);
+    line.chars()
+        .take_while(|c| matches!(c, ' ' | '\t'))
+        .collect()
 }
 
 #[cfg(test)]
@@ -309,17 +260,19 @@ mod tests {
             &item("push"),
             &Rope::from_str(text),
             text.len(),
+            "",
             PositionEncoding::Utf16,
         )
         .unwrap();
         assert_eq!(apply(text, &accepted), "let v = vec.push");
-        assert_eq!(accepted.cursor, "let v = vec.push".len());
+        assert_eq!(accepted.inserted.end, "let v = vec.push".len());
 
         let text = "ação.";
         let accepted = accept(
             &item("len"),
             &Rope::from_str(text),
             text.len(),
+            "",
             PositionEncoding::Utf16,
         )
         .unwrap();
@@ -340,14 +293,14 @@ mod tests {
             range: Range::new(Position::new(0, 0), Position::new(0, 0)),
             new_text: "use std::collections::HashMap;\n\n".into(),
         }]);
-        let accepted = accept(&it, &Rope::from_str(text), 28, PositionEncoding::Utf8).unwrap();
+        let accepted = accept(&it, &Rope::from_str(text), 28, "", PositionEncoding::Utf8).unwrap();
         let after = apply(text, &accepted);
         assert_eq!(
             after,
             "use std::collections::HashMap;\n\nfn main() {\n    let m = HashMap::new()\n}\n"
         );
         assert_eq!(
-            &after[..accepted.cursor],
+            &after[..accepted.stops[0].range.start],
             "use std::collections::HashMap;\n\nfn main() {\n    let m = HashMap::new("
         );
 
@@ -359,33 +312,30 @@ mod tests {
             insert: Range::new(Position::new(0, 4), Position::new(0, 7)),
             replace: Range::new(Position::new(0, 4), Position::new(0, 10)),
         }));
-        let accepted = accept(&it, &Rope::from_str(text), 7, PositionEncoding::Utf16).unwrap();
+        let accepted = accept(&it, &Rope::from_str(text), 7, "", PositionEncoding::Utf16).unwrap();
         assert_eq!(apply(text, &accepted), "foo.bar_xbaz");
     }
 
     #[test]
-    fn snippets_expand_to_plain_text() {
+    fn a_snippet_takes_the_indent_of_its_line_and_of_the_file() {
+        // Why: servers write a snippet's lines from the margin, with tabs.
+        let text = "fn main() {\n    fo\n}\n";
+        let mut it = item("for");
+        it.insert_text_format = Some(InsertTextFormat::SNIPPET);
+        it.insert_text = Some("for ${1:i} in $2 {\n\t$0\n\n}".into());
+        let rope = Rope::from_str(text);
+        let accepted = accept(&it, &rope, 18, "    ", PositionEncoding::Utf8).unwrap();
+        let after = apply(text, &accepted);
         assert_eq!(
-            expand_snippet("println!(\"$1\")$0"),
-            ("println!(\"\")".into(), 10)
+            after,
+            "fn main() {\n    for i in  {\n        \n\n    }\n}\n"
         );
-        assert_eq!(
-            expand_snippet("for ${1:i} in ${2:iter} {\n\t$0\n}"),
-            ("for i in iter {\n\t\n}".into(), 4)
-        );
-        assert_eq!(
-            expand_snippet("${1|pub,pub(crate)|} fn"),
-            ("pub fn".into(), 0)
-        );
-        assert_eq!(
-            expand_snippet("a \\$1 \\} ${TM_FILENAME:x}"),
-            ("a $1 } x".into(), 8)
-        );
-        assert_eq!(
-            expand_snippet("${1:outer ${2:inner}}"),
-            ("outer inner".into(), 0)
-        );
-        assert_eq!(expand_snippet("plain"), ("plain".into(), 5));
-        assert_eq!(expand_snippet("${unclosed"), ("${unclosed".into(), 10));
+        let stops = accepted.stops.iter();
+        let stops: Vec<_> = stops.map(|s| (s.number, s.range.clone())).collect();
+        assert_eq!(stops, [(1, 20..21), (2, 25..25), (0, 36..36)]);
+
+        it.insert_text_mode = Some(InsertTextMode::AS_IS);
+        let accepted = accept(&it, &rope, 18, "    ", PositionEncoding::Utf8).unwrap();
+        assert!(apply(text, &accepted).contains("{\n\t\n\n}\n"));
     }
 }

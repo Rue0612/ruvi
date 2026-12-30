@@ -1124,6 +1124,7 @@ impl Buffer {
             if !edits.is_empty() {
                 steps.push((pre_undo, inv.changes.clone()));
             }
+            self.extmarks.apply_changes(&inv.changes);
             all_edits.append(&mut edits);
             redo_inverses.push(redo_step);
         }
@@ -1177,6 +1178,7 @@ impl Buffer {
             if !edits.is_empty() {
                 steps.push((pre_redo, redo_step.changes.clone()));
             }
+            self.extmarks.apply_changes(&redo_step.changes);
             all_edits.append(&mut edits);
             undo_inverses.push(undo_step);
         }

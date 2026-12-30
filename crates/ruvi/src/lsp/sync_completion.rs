@@ -9,17 +9,18 @@
 //! Keys while the menu is open follow Rue's blink.cmp `super-tab` setup:
 //! `<Tab>` or `<C-y>` accept, `<C-n>` / `<C-p>` / `<Down>` / `<Up>` move,
 //! `<C-e>` hides the menu until the next typed character. `<C-space>` asks
-//! at any time.
+//! at any time. The fields of an accepted snippet are in
+//! [`snippet_fields`](super::snippet_fields).
 
 use std::collections::HashSet;
 
 use ruvi_core::coords::{ByteIdx, CharIdx};
 use ruvi_core::editor::{BufferId, EditorState};
 use ruvi_core::tx::{BufferVersion, ChangeSet, Edit, Transaction, TxOrigin};
-use ruvi_modal::{KeyCode, KeyPress};
+use ruvi_modal::{KeyCode, KeyPress, ModalEngine, indent_step};
 use ruvi_protocols::lsp::PositionEncoding;
 use ruvi_protocols::lsp::complete::{CompletionOutcome, CompletionReply, CompletionRequest};
-use ruvi_protocols::lsp::completion::accept;
+use ruvi_protocols::lsp::completion::{Accept, accept};
 use ruvi_protocols::lsp::lsp_types::{CompletionItem, CompletionTextEdit, Position};
 use ruvi_protocols::lsp::position::byte_to_position;
 use ruvi_protocols::lsp::sync::SyncCommand;
@@ -241,6 +242,7 @@ impl LspSync {
     pub(super) fn completion_key(
         &mut self,
         editor: &mut EditorState,
+        modal: &mut ModalEngine,
         key: KeyPress,
     ) -> Option<bool> {
         if !self.completion.active {
@@ -257,8 +259,10 @@ impl LspSync {
         let menu = self.completion.menu.as_mut()?;
         let plain = !modifiers.ctrl && !modifiers.alt && !modifiers.shift;
         match code {
-            KeyCode::Tab if plain => return Some(self.accept_completion(editor)),
-            KeyCode::Char('y') if modifiers.ctrl => return Some(self.accept_completion(editor)),
+            KeyCode::Tab if plain => return Some(self.accept_completion(editor, modal)),
+            KeyCode::Char('y') if modifiers.ctrl => {
+                return Some(self.accept_completion(editor, modal));
+            }
             KeyCode::Down if plain => menu.step(1),
             KeyCode::Char('n') if modifiers.ctrl => menu.step(1),
             KeyCode::Up if plain => menu.step(-1),
@@ -277,7 +281,7 @@ impl LspSync {
     }
 
     /// Applies the selected entry at the cursor and closes the menu.
-    fn accept_completion(&mut self, editor: &mut EditorState) -> bool {
+    fn accept_completion(&mut self, editor: &mut EditorState, modal: &mut ModalEngine) -> bool {
         let Some(menu) = self.completion.menu.take() else {
             return false;
         };
@@ -286,7 +290,10 @@ impl LspSync {
             return true;
         };
         match apply_entry(editor, &entry.item, menu.encoding) {
-            Ok(()) => {
+            Ok(accepted) => {
+                if !accepted.stops.is_empty() {
+                    self.snippets.start(editor, modal, &accepted);
+                }
                 // The new text is not a question until the user types again.
                 self.completion.last_asked =
                     Some((editor.active_buffer_id(), editor.active_buffer().version()));
@@ -319,15 +326,15 @@ fn apply_entry(
     editor: &mut EditorState,
     item: &CompletionItem,
     encoding: PositionEncoding,
-) -> Result<(), String> {
+) -> Result<Accept, String> {
     let cursor = editor.cursor();
     let rope = editor.active_buffer().rope().clone();
     let cursor_byte = rope.char_to_byte(cursor.0.min(rope.len_chars()));
     let end = byte_to_position(&rope, cursor_byte, encoding);
     let item = retarget(item.clone(), end);
-    let plan = accept(&item, &rope, cursor_byte, encoding).map_err(|e| e.to_string())?;
-    let edits = plan
-        .edits
+    let mut plan = accept(&item, &rope, cursor_byte, &indent_step(editor), encoding)
+        .map_err(|e| e.to_string())?;
+    let edits = std::mem::take(&mut plan.edits)
         .into_iter()
         .map(|e| Edit::new(ByteIdx(e.range.start), ByteIdx(e.range.end), e.new_text))
         .collect();
@@ -335,7 +342,7 @@ fn apply_entry(
     let tx = Transaction::new(changes, Some(cursor), None, None, TxOrigin::User);
     editor.commit_active(tx).map_err(|e| e.to_string())?;
     let rope = editor.active_buffer().rope();
-    let byte = plan.cursor.min(rope.len_bytes());
+    let byte = plan.inserted.end.min(rope.len_bytes());
     editor.set_cursor(CharIdx(rope.byte_to_char(byte)));
-    Ok(())
+    Ok(plan)
 }
