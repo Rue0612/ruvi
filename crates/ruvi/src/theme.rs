@@ -5,8 +5,7 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::Path;
 
-use ruvi_core::highlight::HighlightGroup;
-use ruvi_tui::ui::{CellModifiers, Color, FileIconKind, SyntaxStyle, UiTheme};
+use ruvi_tui::ui::{Color, FileIconKind, UiTheme};
 use thiserror::Error;
 
 #[path = "theme_builtin.rs"]
@@ -42,8 +41,11 @@ mod theme_load;
 #[path = "theme_plugin.rs"]
 mod theme_plugin;
 pub use self::theme_load::{load_theme, load_theme_or_default, load_theme_reporting};
+#[path = "theme_syntax.rs"]
+mod theme_syntax;
 #[path = "theme_tabline.rs"]
 mod theme_tabline;
+use self::theme_syntax::apply_syntax;
 use self::theme_tabline::apply_tabline;
 
 const MAX_INHERIT_DEPTH: usize = 32;
@@ -471,19 +473,8 @@ fn apply_theme_file(theme: &mut UiTheme, file: &ThemeFile) -> Result<(), ThemeEr
         file.todo_keyword_fg.as_deref(),
         "todo_keyword_fg",
     )?;
-    for (name, value) in file.syntax.iter().flatten() {
-        let group = HighlightGroup::from_name(name)
-            .ok_or_else(|| ThemeError::UnknownSyntaxGroup(name.clone()))?;
-        let style = if value.trim().eq_ignore_ascii_case("none") {
-            None
-        } else {
-            let modifiers = theme
-                .syntax
-                .get(group)
-                .map_or(CellModifiers::NONE, |st| st.modifiers);
-            Some(SyntaxStyle::with(parse_color(value, "syntax")?, modifiers))
-        };
-        theme.syntax.set(group, style);
+    if let Some(syntax) = &file.syntax {
+        apply_syntax(&mut theme.syntax, syntax)?;
     }
     for (name, value) in file.file_icons.iter().flatten() {
         let kind = FileIconKind::from_name(name)
