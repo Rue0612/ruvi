@@ -1,5 +1,8 @@
 //! Draws a row's diagnostics over its text.
 
+use ruvi_core::debug_view::DebugInk;
+
+use super::debug_draw::ink_fg;
 use super::inlay_draw::RowHints;
 use super::pane::{curl_cell, display_width_advance, underline_cell};
 use super::*;
@@ -51,16 +54,17 @@ pub(super) const VIRTUAL_TEXT_SPACING: usize = 4;
 pub(super) struct RowNotes<'a> {
     pub(super) diagnostics: Option<&'a DiagnosticRow>,
     /// Values of the program being debugged.
-    pub(super) values: Option<&'a str>,
+    pub(super) values: &'a [(DebugInk, String)],
 }
 
 impl RowNotes<'_> {
     /// The texts after the end of the line, with their colors: the values,
     /// then the first line of each message, worst first.
     fn after_line(&self, theme: &UiTheme) -> Vec<(String, Color)> {
-        let values = self
-            .values
-            .map(|text| (sanitize_text(text).into_owned(), theme.gutter_fg));
+        let values = self.values.iter().map(|(ink, text)| {
+            let (fg, _) = ink_fg(*ink, theme);
+            (sanitize_text(text).into_owned(), fg)
+        });
         let messages = self.diagnostics.map_or(&[][..], |diag| &diag.virtual_text);
         let messages = messages.iter().map(|(severity, message)| {
             let text = sanitize_text(message);
@@ -71,7 +75,7 @@ impl RowNotes<'_> {
             };
             (text, diagnostic_fg(*severity, theme))
         });
-        values.into_iter().chain(messages).collect()
+        values.chain(messages).collect()
     }
 }
 
@@ -128,7 +132,8 @@ pub(super) fn render_row_notes(
     // The last cell written, which a text that does not fit ends in.
     let mut last = None;
     for (i, (text, fg)) in notes.after_line(theme).into_iter().enumerate() {
-        if i > 0 {
+        // The values are pieces of one text.
+        if i > 0 && i >= notes.values.len() {
             vcol += 1;
         }
         for ch in text.chars() {
