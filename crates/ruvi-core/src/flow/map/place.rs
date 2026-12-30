@@ -119,6 +119,9 @@ pub(super) fn layout(
         shape: FlowLayout::Tree,
         line_detour: sizes.line_detour,
         can_enter_hub: false,
+        block: None,
+        detail: None,
+        captions: Vec::new(),
     }
 }
 

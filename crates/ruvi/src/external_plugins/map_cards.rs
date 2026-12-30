@@ -7,7 +7,7 @@ use ruvi_core::editor::{EditorState, TabId};
 use ruvi_core::flow::map::{MapLayout, MapPlacement, MapView};
 use ruvi_core::flow::{FlowLayout, FlowSession};
 use ruvi_modal::keymap_spec::MAP_FILETYPE;
-use ruvi_modal::{KeyCode, KeyPress, KeyScope, KeymapRegistry, Mode};
+use ruvi_modal::{Action, KeyCode, KeyPress, KeyScope, KeymapRegistry, Mode};
 use ruvi_tui::ui::flow::{
     CardsFrame, ViewNames, WaitingCards, hit_test_cards, hit_test_views, keys_fit,
     render_card_menu, render_card_typing, render_cards,
@@ -20,7 +20,7 @@ use super::key_hints::keys_of;
 use super::key_name::key_name;
 use super::map_actions::{
     ACTIONS, BACK, ENTER, KEYS, NEXT_FILTER, NEXT_WAITING, SELECT_DOWN, SELECT_LEFT, SELECT_RIGHT,
-    SELECT_UP, TOGGLE_KEYS, TOGGLE_MAP, UP, ZOOM_IN,
+    SELECT_UP, TOGGLE_KEYS, TOGGLE_MAP, TOGGLE_OVERVIEW, UP, ZOOM_IN,
 };
 use super::map_menu::menu_keys;
 use super::map_pointer::Motion;
@@ -35,12 +35,16 @@ const MOVE: &str = "move";
 const CLOSER: &str = "closer";
 /// Word for `<CR>` on a card that opens its own map.
 const GO_IN: &str = "go in";
+/// The same on a map of the parts of a program.
+const OPEN: &str = "open";
 /// Word for the key that opens the menu of a card.
 const SHOW_ACTIONS: &str = "actions";
 /// Word for the key that leaves a hub's own map.
 const GO_OUT: &str = "out";
 /// Word for the key that closes the map.
 const GO_BACK: &str = "back";
+/// The same on a map of the parts of a program.
+const CLOSE: &str = "close";
 /// Word for the key that goes to the chat, on a map with several views.
 const CHAT: &str = "chat";
 
@@ -114,6 +118,12 @@ impl CardKeys {
         })
     }
 
+    /// The key beside the first line of a card's menu: none where it opens
+    /// the card's own map instead (`goes_in`).
+    pub(super) fn first_line(&self, goes_in: bool) -> &str {
+        if goes_in { "" } else { &self.enter }
+    }
+
     /// The keys that do something on the selected card, in reading order.
     /// When they don't `fit`, the key of the card's menu stands for those of
     /// its actions.
@@ -124,6 +134,7 @@ impl CardKeys {
         (goes_in, has_chat): (bool, bool),
         fit: impl Fn(&[(String, String)]) -> bool,
     ) -> Vec<(String, String)> {
+        let is_code = session.layout.is_code();
         let mut keys = vec![(self.moves.clone(), MOVE.to_owned())];
         if map.from_afar {
             keys.push((self.zoom_in.clone(), CLOSER.to_owned()));
@@ -132,7 +143,8 @@ impl CardKeys {
         let node = selected.and_then(|b| session.nodes.iter().find(|n| n.id == b.id));
         let actions = node.map_or(&[][..], |n| &n.actions);
         if goes_in {
-            keys.push((self.enter.clone(), GO_IN.to_owned()));
+            let word = if is_code { OPEN } else { GO_IN };
+            keys.push((self.enter.clone(), word.to_owned()));
         } else if let Some(first) = actions.first().filter(|a| a.key.is_none()) {
             keys.push((self.enter.clone(), first.label.clone()));
         }
@@ -144,11 +156,14 @@ impl CardKeys {
         if map.level.is_some() || session.back {
             keys.push((self.up.clone(), GO_OUT.to_owned()));
         }
-        if let Some(next) = session.next_view(true) {
+        // The first row says that key on a map of parts.
+        if let Some(next) = session.next_view(true).filter(|_| !is_code) {
             let name = session.view_name(next).to_lowercase();
             keys.push((self.next_view.clone(), name));
         }
-        if has_chat && !session.views().is_empty() {
+        if is_code {
+            keys.push((self.back.clone(), CLOSE.to_owned()));
+        } else if has_chat && !session.views().is_empty() {
             keys.push((self.chat.clone(), CHAT.to_owned()));
         } else {
             keys.push((self.back.clone(), GO_BACK.to_owned()));
@@ -201,7 +216,7 @@ pub(super) fn render(
     let placed = (map, placement);
     match over {
         Some(OverCard::Menu(menu)) => {
-            render_card_menu(menu, placed, &keys.enter, area, grid, theme);
+            render_card_menu(menu, placed, keys.first_line(goes_in), area, grid, theme);
         }
         Some(OverCard::Typing(typing)) => {
             let cursor = render_card_typing(typing, placed, area, grid, theme);
@@ -229,8 +244,13 @@ pub(super) fn is_bound(registry: &KeymapRegistry, filetype: &str, key: KeyPress)
         filetype: filetype.into(),
     };
     let entries = registry.entries_for_scope(&scope);
-    // On a map of cards, the keys that answer a review are free.
-    let used = entries.iter().filter(|e| !map_review::is_answer(&e.action));
+    // On a map of cards, the keys that answer a review and the one that shows
+    // the minimap over its code do nothing there, so they are free.
+    let free = |action: &Action| {
+        let is_minimap = matches!(action, Action::Custom(id) if id.as_str() == TOGGLE_OVERVIEW);
+        map_review::is_answer(action) || (filetype == MAP_FILETYPE && is_minimap)
+    };
+    let used = entries.iter().filter(|e| !free(&e.action));
     let mut keys = used.filter_map(|e| e.sequence.0.first());
     keys.any(|first| first.normalized() == key)
 }
@@ -366,12 +386,15 @@ impl PluginUi {
         true
     }
 
-    /// Runs the first action of the selected card.
+    /// Runs the first action of the selected card. On a map of parts, that is
+    /// the first with no key of its own.
     pub(super) fn open_card(&mut self, editor: &EditorState) {
         let Some(session) = self.cards_here(editor) else {
             return;
         };
-        let first = session.active().and_then(|n| n.actions.first());
+        let actions = session.active().map_or(&[][..], |n| &n.actions);
+        let is_code = session.layout.is_code();
+        let first = actions.iter().find(|a| !is_code || a.key.is_none());
         if let Some(action) = first.map(|a| a.id.clone()) {
             let flow = session.id;
             self.run_card_action(flow, &action, editor);

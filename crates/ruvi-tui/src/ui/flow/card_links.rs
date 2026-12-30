@@ -25,7 +25,7 @@ pub(super) const SHADOW_STRENGTH: u16 = 560;
 const LABEL_ROWS: usize = 3;
 
 /// The pipe glyphs of a link with a style, indexed like [`PIPE_GLYPHS`].
-const HEAVY_GLYPHS: [Option<&str>; 16] = [
+pub(super) const HEAVY_GLYPHS: [Option<&str>; 16] = [
     None,
     Some("┃"),
     Some("┃"),

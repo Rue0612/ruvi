@@ -53,7 +53,7 @@ pub(super) fn opened_by<'a>(session: &'a FlowSession, id: &str) -> Option<&'a st
 
 /// The nodes of map `name`, each in its place. One without a place, or whose
 /// place is taken, gets the free one nearest to the middle.
-fn cards_of(session: &FlowSession, name: Option<&str>) -> Vec<(usize, FlowPlace)> {
+pub(super) fn cards_of(session: &FlowSession, name: Option<&str>) -> Vec<(usize, FlowPlace)> {
     let nodes = nodes_on(session, name);
     let mut taken = BTreeSet::new();
     let mut placed = BTreeMap::new();
