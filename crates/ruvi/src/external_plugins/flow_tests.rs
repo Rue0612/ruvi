@@ -39,6 +39,27 @@ fn sample_edges() -> Vec<FlowEdge> {
     ]
 }
 
+fn entry_actions() -> Vec<FlowAction> {
+    vec![
+        FlowAction {
+            id: "reply".into(),
+            label: "Reply".into(),
+            key: Some('r'),
+            input: true,
+            placeholder: Some("Ask AI...".into()),
+            section: None,
+        },
+        FlowAction {
+            id: "fix".into(),
+            label: "Propose Fix".into(),
+            key: Some('f'),
+            input: false,
+            placeholder: None,
+            section: None,
+        },
+    ]
+}
+
 fn open_params() -> UiFlowOpenParams {
     UiFlowOpenParams {
         title: Some("Auth Bug Hunt".into()),
@@ -53,24 +74,7 @@ fn open_params() -> UiFlowOpenParams {
                     line: Some(10),
                     end_line: Some(18),
                 },
-                actions: vec![
-                    FlowAction {
-                        id: "reply".into(),
-                        label: "Reply".into(),
-                        key: Some('r'),
-                        input: true,
-                        placeholder: Some("Ask AI...".into()),
-                        section: None,
-                    },
-                    FlowAction {
-                        id: "fix".into(),
-                        label: "Propose Fix".into(),
-                        key: Some('f'),
-                        input: false,
-                        placeholder: None,
-                        section: None,
-                    },
-                ],
+                actions: entry_actions(),
                 group: None,
                 tags: Vec::new(),
                 card: None,
@@ -135,6 +139,8 @@ fn open_params() -> UiFlowOpenParams {
         active_filter: None,
         groups: Vec::new(),
         columns: Vec::new(),
+        stages: Vec::new(),
+        map_name: None,
         layout: ruvi_protocols::plugin::FlowLayout::default(),
         summary: Vec::new(),
         back: false,
@@ -290,6 +296,7 @@ fn inline_reply_submits_action_without_closing_and_live_updates() {
                 active_filter: FlowFilterUpdate::Keep,
                 groups: None,
                 columns: None,
+                stages: None,
                 actions: None,
                 summary: None,
             },

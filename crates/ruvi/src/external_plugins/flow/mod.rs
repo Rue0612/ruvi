@@ -159,6 +159,7 @@ impl PluginFlows {
             active_filter: from_proto_filter_update(params.active_filter),
             groups: params.groups.map(map_groups),
             columns: params.columns.map(map_columns),
+            stages: params.stages.map(map_columns),
             summary: params.summary.map(map_spans),
             map_actions: params.actions.map(map_actions),
         };
@@ -455,7 +456,7 @@ pub(super) fn session_of(
 ) -> Result<FlowSession, ResponseError> {
     let mut store = FlowStore::new();
     let mut spec = open_spec(params);
-    if spec.layout == FlowLayout::Columns {
+    if spec.layout.is_board() {
         // A minimap says where something is, which a board doesn't.
         spec.layout = FlowLayout::Around;
     }
@@ -478,6 +479,8 @@ fn open_spec(params: UiFlowOpenParams) -> FlowOpenSpec {
         active_filter: params.active_filter,
         layout: from_proto_layout(params.layout),
         columns: map_columns(params.columns),
+        stages: map_columns(params.stages),
+        map_name: params.map_name,
         summary: map_spans(params.summary),
         back: params.back,
         map_actions: map_actions(params.actions),

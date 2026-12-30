@@ -248,7 +248,7 @@ Theme keys: `which_key_group_fg` (groups), `which_key_desc_fg`, `which_key_separ
 | `cmdline.complete_dismiss` | Close the `:` popup |
 | `file_tree.close` / `down` / `up` / `top` / `bottom` / `activate` / `collapse_or_parent` / `create` / `rename` / `delete` / `copy` / `cut` / `paste` / `yank_path` / `toggle_hidden` / `filter` / `refresh` / `dismiss` / `leave` / `command_line` | File tree keys |
 | `review.accept_hunk` / `reject_hunk` / `accept_file` / `reject_file` / `finish` / `quit` / `toggle_view` / `toggle_map` | Plugin review |
-| `map.select_left` / `select_down` / `select_up` / `select_right` / `pan_left` / `pan_down` / `pan_up` / `pan_right` / `zoom_in` / `zoom_out` / `whole` / `frame` / `next_node` / `prev_node` / `enter` / `next_filter` / `prev_filter` | Map tab |
+| `map.select_left` / `select_down` / `select_up` / `select_right` / `pan_left` / `pan_down` / `pan_up` / `pan_right` / `zoom_in` / `zoom_out` / `whole` / `frame` / `next_node` / `prev_node` / `enter` / `next_filter` / `prev_filter` / `next_waiting` | Map tab |
 | `none` | Nothing |
 
 ## Language Servers
@@ -328,7 +328,15 @@ The menu opens as you type a word, `.`, `::` or `->`. The match is fuzzy.
 - `<C-e>` — Hide until you type
 - `<C-space>` — Open
 
-Only language servers give candidates for now: no buffer words, paths or snippets. Options: `[completion]`.
+Some entries bring fields to fill in, such as a function's arguments. The first one is selected, in Select mode, and what you type takes its place:
+
+- `<Tab>` / `<S-Tab>` — Next / previous field; with the menu open, `<Tab>` accepts first
+- `<BS>` — Empty the selected field
+- `<Esc>` — Normal mode; back in Insert mode inside that text, `<Tab>` still goes on
+
+A field that appears more than once changes everywhere as you type. The fields end at the last one, or when the cursor leaves that text; `<Tab>` then indents again.
+
+Only language servers give candidates for now: no buffer words or paths. Options: `[completion]`.
 
 ### Diagnostics
 

@@ -1,0 +1,179 @@
+//! The cards of a map on their way from one view to another, or in and out of
+//! a card that opens its own map. It guides the eye: a card on both sides
+//! goes from its old place to its new one, one that is only on the new side
+//! comes out of the card that held it, and one that is only on the old side
+//! goes into the card that holds it. One with neither is just there.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use ruvi_core::flow::map::{MapBox, MapLayout, MapPlacement};
+use ruvi_core::flow::{FlowLayout, FlowSession};
+use ruvi_tui::ui::flow::MovingCard;
+
+/// The whole way, in thousandths.
+const WHOLE: i64 = 1000;
+
+/// What a tab showed of a map of cards.
+#[derive(Clone, Debug)]
+pub(super) struct Scene {
+    layout: FlowLayout,
+    /// The map the user is in.
+    level: Option<String>,
+    map: Arc<MapLayout>,
+    origin: (isize, isize),
+}
+
+/// The left column, the top row, the width and the height of a card.
+type Place = [isize; 4];
+
+impl Scene {
+    pub(super) fn new(
+        layout: FlowLayout,
+        level: Option<String>,
+        map: Arc<MapLayout>,
+        at: MapPlacement,
+    ) -> Self {
+        Self {
+            layout,
+            level,
+            map,
+            origin: at.origin(),
+        }
+    }
+
+    /// Whether the cards are arranged in another way than in `other`.
+    pub(super) fn is_another(&self, other: &Self) -> bool {
+        (self.layout, &self.level) != (other.layout, &other.level)
+    }
+
+    fn place(&self, b: &MapBox) -> Place {
+        [
+            b.x.cast_signed() - self.origin.0,
+            b.y.cast_signed() - self.origin.1,
+            b.width.cast_signed(),
+            b.height.cast_signed(),
+        ]
+    }
+
+    /// Where the closest card of this scene that holds `id` is.
+    fn holder(&self, session: &FlowSession, id: &str) -> Option<Place> {
+        let node = session.nodes.iter().position(|n| n.id == id)?;
+        let mut holders = session.holders(node).skip(1);
+        let holder = holders.find_map(|at| self.map.find(&session.nodes[at].id));
+        holder.map(|b| self.place(b))
+    }
+}
+
+/// One card and its way.
+#[derive(Clone, Debug)]
+struct Traveller {
+    card: MapBox,
+    from: Place,
+    to: Place,
+}
+
+/// All the cards on their way, the one the user is on last.
+#[derive(Clone, Debug)]
+pub(super) struct Travel(Vec<Traveller>);
+
+impl Travel {
+    /// The way from `before` to `after`.
+    pub(super) fn new(before: &Scene, after: &Scene, session: &FlowSession) -> Self {
+        let top = top(before, after, session);
+        let mut cards = Vec::new();
+        for b in &before.map.boxes {
+            if after.map.find(&b.id).is_none()
+                && let Some(to) = after.holder(session, &b.id)
+            {
+                cards.push(Traveller {
+                    card: MovingCard::plain(b),
+                    from: before.place(b),
+                    to,
+                });
+            }
+        }
+        let same_rows = before.layout.is_board() == after.layout.is_board();
+        for b in &after.map.boxes {
+            let to = after.place(b);
+            let was = before.map.find(&b.id);
+            let from = was.map(|was| before.place(was));
+            let from = from.or_else(|| before.holder(session, &b.id));
+            // The same card on both sides goes whole.
+            let whole = match (was, from) {
+                (Some(was), Some(from)) => from[2..] == to[2..] && was.card == b.card && same_rows,
+                (None, Some(_)) => false,
+                (_, None) => true,
+            };
+            cards.push(Traveller {
+                card: if whole {
+                    b.clone()
+                } else {
+                    MovingCard::plain(b)
+                },
+                from: from.unwrap_or(to),
+                to,
+            });
+        }
+        for traveller in &mut cards {
+            traveller.card.selected = Some(&traveller.card.id) == top.as_ref();
+        }
+        cards.sort_by_key(|traveller| traveller.card.selected);
+        Self(cards)
+    }
+
+    /// The cards after `passed` of `total`.
+    pub(super) fn at(&self, passed: Duration, total: Duration) -> Vec<MovingCard> {
+        let done = eased(passed, total);
+        let cards = self.0.iter().map(|traveller| {
+            let on_the_way = |side: usize| {
+                let (from, to) = (traveller.from[side], traveller.to[side]);
+                from + part(to - from, done)
+            };
+            let size = |side| on_the_way(side).max(1).unsigned_abs();
+            MovingCard {
+                card: MapBox {
+                    width: size(2),
+                    height: size(3),
+                    ..traveller.card.clone()
+                },
+                at: (on_the_way(0), on_the_way(1)),
+            }
+        });
+        cards.collect()
+    }
+}
+
+/// The one card that shows as selected on the way: the one the user was on
+/// while it goes into another, else the one they are going to.
+fn top(before: &Scene, after: &Scene, session: &FlowSession) -> Option<String> {
+    let was = before.map.selected().map(|b| b.id.clone());
+    let goes_in = |id: &String| after.map.find(id).is_none() && after.holder(session, id).is_some();
+    was.filter(goes_in)
+        .or_else(|| after.map.selected().map(|b| b.id.clone()))
+}
+
+/// How much of the way is done after `passed` of `total`, in thousandths:
+/// slow at both ends.
+fn eased(passed: Duration, total: Duration) -> i64 {
+    let share = passed.as_micros() * u128::from(WHOLE.unsigned_abs()) / total.as_micros().max(1);
+    let time = i64::try_from(share).unwrap_or(WHOLE).min(WHOLE);
+    let square = WHOLE * WHOLE;
+    if time * 2 < WHOLE {
+        4 * time * time * time / square
+    } else {
+        let left = 2 * (WHOLE - time);
+        WHOLE - left * left * left / (2 * square)
+    }
+}
+
+/// `done` thousandths of `way`, to the nearest cell.
+fn part(way: isize, done: i64) -> isize {
+    let way = i64::try_from(way).unwrap_or(0) * done;
+    let cells = (way.abs() + WHOLE / 2) / WHOLE * way.signum();
+    isize::try_from(cells).unwrap_or(0)
+}
+
+#[cfg(test)]
+#[path = "map_travel_tests.rs"]
+mod tests;

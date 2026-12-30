@@ -83,8 +83,13 @@ fn draw_frame<F: Frontend>(
         snapshot.progress = None;
     }
     render_snapshot_with_panel(&snapshot, grid, theme, |grid| {
-        if let Some(services) = overlay {
-            crate::app::side_panel::draw(services, grid, theme);
+        let Some(services) = overlay else { return };
+        // The panel keeps its cursor for later; here it stays the text's.
+        let (cursor, shape) = (grid.cursor_pos(), grid.cursor_shape());
+        crate::app::side_panel::draw(services, grid, theme);
+        grid.set_cursor(cursor, shape);
+        if let Some(externals) = services.externals.as_ref() {
+            app::plugin_ui::draw_tab(externals.plugin_ui(), editor, grid, theme);
         }
     });
     if let Some(services) = overlay {

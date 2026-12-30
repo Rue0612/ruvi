@@ -2,6 +2,8 @@
 
 Accepted, 2026-12-28. Does what 0062 left for later.
 
+**Status, 2026-12-30:** on hold until other people use Ruvi (`T7.7`). `ruvi-grammars` has published nothing and `prebuilt.toml` is empty, so Ruvi compiles every grammar on the user's machine. The code that installs compiled ones stays.
+
 **Decision:**
 - GitHub builds the catalog's grammars in a repository of its own, `ruvi-grammars`, with `scripts/pack-grammars.sh` of this one. Each archive has the compiled parser, its queries and the license of each repository they come from; without one, nothing is packed.
 - `prebuilt.toml`, inside Ruvi, has the address and the SHA-256 of each archive. It changes only in a reviewed pull request. `packages.lock` keeps both with the version.
