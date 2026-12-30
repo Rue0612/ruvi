@@ -1,6 +1,6 @@
 # 0121. The parts of a program, seen two ways
 
-Proposed, 2026-12-30. The look is accepted (Rue). Adds to [0116](./0116-one-flow-seen-three-ways.md) and [0117](./0117-a-timeline-has-folders.md).
+Accepted, 2026-12-30. Adds to [0116](./0116-one-flow-seen-three-ways.md) and [0117](./0117-a-timeline-has-folders.md).
 
 **Decision:** a plugin can send the parts of a program, with who uses whom, and Ruvi shows them in two ways that `<Tab>` switches between.
 - **By module** (`layout: "modules"`): the folders, then what is in one, then one part. Each step shows one kind of thing, and `-` goes back.
