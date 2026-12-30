@@ -29,3 +29,5 @@ mod scopes_and_bindings;
 mod search_and_ex;
 #[path = "oracle/splits_jumplist_diff.rs"]
 mod splits_jumplist_diff;
+#[path = "oracle/wanted_column.rs"]
+mod wanted_column;
