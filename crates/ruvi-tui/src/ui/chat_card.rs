@@ -6,7 +6,8 @@ use ruvi_core::chat::layout_cols::LEAD_COLS;
 use ruvi_core::layout::Rect;
 use ruvi_core::overlays::DialogChoice;
 
-use crate::ui::block::{KeyHint, put_keys_on, select_block_row};
+use crate::ui::block::{KeyHint, put_keys_on};
+use crate::ui::block_row::{BlockRow, select_block_row};
 use crate::ui::grid::{CellGrid, CellModifiers};
 use crate::ui::overlays::{put_spans, width};
 use crate::ui::{Color, PluginRole, UiTheme};
@@ -96,16 +97,16 @@ pub(super) fn render_card_row(
             } else {
                 (muted, muted)
             };
-            let (bg, mods) = if live && card.state == ChatCardState::Choosing(index) {
+            let (look, mods) = if live && card.state == ChatCardState::Choosing(index) {
                 let line = Rect {
                     row,
                     height: 1,
                     ..area
                 };
-                let bg = select_block_row(grid, row, line, theme);
-                (bg, CellModifiers::BOLD)
+                let look = select_block_row(grid, row, line, theme);
+                (look, CellModifiers::BOLD)
             } else {
-                (bg, CellModifiers::NONE)
+                (BlockRow::plain(bg), CellModifiers::NONE)
             };
             let key = choice.shortcut.map(String::from).unwrap_or_default();
             let pad = key_cols(card.choices).saturating_sub(width(&key)) + KEY_GAP;
@@ -114,7 +115,7 @@ pub(super) fn render_card_row(
                 (" ".repeat(pad), fg, CellModifiers::NONE),
                 (choice.label.clone(), fg, mods),
             ];
-            put_spans(grid, row, col, &spans, room, bg);
+            look.put(grid, (row, col), &spans, room);
         }
         _ => {}
     }

@@ -3,7 +3,7 @@
 
 use ruvi_protocols::plugin::{Span, Style};
 use ruvi_tui::ui::PluginRole;
-use ruvi_tui::ui::{CellModifiers, Color, UiTheme};
+use ruvi_tui::ui::{BlockRow, CellModifiers, Color, UiTheme};
 
 /// The theme color of a text style.
 pub(super) const fn style_color(style: Style, theme: &UiTheme) -> Color {
@@ -61,21 +61,21 @@ pub(super) fn span_cell(
     (fg, bg, modifiers)
 }
 
-/// Like [`span_cell`], for a selected list row: promotes `Style::Muted` over
-/// `theme.cursorline_bg` to an AA-contrast foreground and adds
-/// [`CellModifiers::BOLD`].
+/// Like [`span_cell`], for a selected list row: promotes `Style::Muted` to an
+/// AA-contrast foreground and adds [`CellModifiers::BOLD`]. Text with a
+/// background of its own keeps both of its colors.
 pub(super) fn selected_span_cell(
     span: &Span,
-    bg: Color,
+    look: BlockRow,
     theme: &UiTheme,
 ) -> (Color, Color, CellModifiers) {
     let fg = if span.bg.is_none() {
-        selected_style_color(span.style, theme)
+        look.fg(selected_style_color(span.style, theme))
     } else {
         style_color(span.style, theme)
     };
     let modifiers = span_modifiers(span.style) | CellModifiers::BOLD;
-    let bg = span.bg.map_or(bg, |style| style_color(style, theme));
+    let bg = span.bg.map_or(look.bg, |style| style_color(style, theme));
     if span.style == Style::Background && fg == Color::Reset {
         return (bg, Color::Reset, modifiers | CellModifiers::REVERSE);
     }
@@ -112,9 +112,9 @@ mod tests {
             style: Style::Muted,
             bg: None,
         };
-        let (fg, bg, modifiers) = selected_span_cell(&span, theme.cursorline_bg, &theme);
+        let (fg, bg, modifiers) = selected_span_cell(&span, BlockRow::selected(&theme), &theme);
         assert_eq!(fg, theme.float_fg);
-        assert_eq!(bg, theme.cursorline_bg);
+        assert_eq!(bg, theme.dialog_selected_bg);
         assert!(modifiers.contains(CellModifiers::BOLD));
     }
 }

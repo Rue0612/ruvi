@@ -103,6 +103,7 @@ cargo test --quiet --locked -p ruvi --test file_size_limits
 step "Clippy"
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo clippy -p ruvi-plugin-sdk --all-targets --all-features --locked -- -D warnings
+cargo clippy -p ruvi-core -p ruvi-modal -p ruvi-protocols -p ruvi-tui --locked -- -D warnings
 
 if [ "$mode" = "fast" ]; then
   printf '\nFast checks passed.\n'

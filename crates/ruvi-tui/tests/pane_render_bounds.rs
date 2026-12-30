@@ -56,7 +56,7 @@ fn long_unwrapped_line_with_horizontal_scroll_renders_visible_slice() {
     assert_eq!(grid.row_text(0), line[left..left + 40].trim_end());
     for col in 0..10 {
         let cell = grid.get(0, col).unwrap();
-        assert_eq!((cell.fg, cell.bg), (theme.search_fg, theme.search_bg));
+        assert_eq!((Some(cell.fg), cell.bg), (theme.search_fg, theme.search_bg));
     }
     assert_ne!(grid.get(0, 10).unwrap().bg, theme.search_bg);
 }

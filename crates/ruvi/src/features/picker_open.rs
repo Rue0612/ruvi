@@ -153,7 +153,7 @@ impl PickerSource for OpenSource {
                 let icon = self.have_nerd_font && tab.file.is_some();
                 let mut spans = path_spans(shown, query, &mut ranker, icon);
                 if tab.unsaved {
-                    spans.push(Span::new(" +", Role::Text));
+                    spans.push(Span::new(" ●", Role::Text));
                 }
                 Row {
                     spans,

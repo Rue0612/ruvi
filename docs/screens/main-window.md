@@ -10,19 +10,19 @@ To read and change files.
 
 ### Normal mode
 
-With two tabs, a mark, Git changes, folds and two problems. A file Git doesn't track has no signs, as all its lines are new.
+With three tabs, one of them the preview tab, a mark, Git changes, folds and two problems. A file Git doesn't track has no signs, as all its lines are new.
 
-![Normal mode](https://raw.githubusercontent.com/Rue0612/ruvi-media/613529d465485cda9d02c61b9c1a4469de0df895/ruvi/gutter/normal.png)
+![Normal mode](https://raw.githubusercontent.com/Rue0612/ruvi-media/568ea0e1b8bf50e98c937e32579c4baf020d4a46/ruvi/tabs-one-mark/normal.png)
 
 ### Visual mode
 
-![Lines selected](https://raw.githubusercontent.com/Rue0612/ruvi-media/a7da5d9a97d50e91b8167a2806aee2a9177d4b56/ruvi/screens-main-command-messages-2/mw-visual.png)
+![Lines selected](https://raw.githubusercontent.com/Rue0612/ruvi-media/568ea0e1b8bf50e98c937e32579c4baf020d4a46/ruvi/tabs-one-mark/visual.png)
 
 ### Insert mode
 
-The `+` in the tab and `[+]` in the statusline say that the file has unsaved changes.
+The `●` in the tab and `[+]` in the statusline say that the file has unsaved changes.
 
-![Insert mode](https://raw.githubusercontent.com/Rue0612/ruvi-media/a7da5d9a97d50e91b8167a2806aee2a9177d4b56/ruvi/screens-main-command-messages-2/mw-insert.png)
+![Insert mode](https://raw.githubusercontent.com/Rue0612/ruvi-media/568ea0e1b8bf50e98c937e32579c4baf020d4a46/ruvi/tabs-one-mark/insert.png)
 
 ### Uses of a word
 
@@ -38,7 +38,7 @@ Only a comparison and a review show two files side by side ([diff.md](diff.md), 
 
 | Part | What it shows | Options |
 | --- | --- | --- |
-| Tabs | One per open file, with the folders that tell equal names apart. `┃` starts a tab, `┋` the preview tab, `+` is unsaved. `‹3` and `5›` count the tabs that don't fit | `showtabline`, `tab_close_button`, `tab_preview_animation` |
+| Tabs | One per open file, with the folders that tell equal names apart. The current one stands apart behind a stripe and a gap, the preview tab has a dotted `┋` and an italic name. After the name: the number of errors, or else `●` for unsaved changes. `‹3` and `5›` count the tabs that don't fit | `showtabline`, `tab_close_button`, `tab_preview_animation` |
 | Gutter | Marks and problems, line numbers, folds, Git changes, each in its own column | `signcolumn`, `foldcolumn`, `statuscolumn.marks`, `git_signs.enabled` |
 | Text | Syntax colors, indent guides, cursor line, and the messages of problems | `cursorline`, `scrolloff` |
 | Uses of a word | A background behind each use of what the cursor rests on; a selection or a search match covers it | `highlight_word`, `updatetime` |
@@ -65,7 +65,7 @@ A click opens a tab or a fold. Editing keys are in `:help keys` and `:help motio
 | On screen | Theme key |
 | --- | --- |
 | Line numbers | `gutter_fg`, `gutter_active_fg` |
-| Cursor line, selection | `cursorline_bg`, `visual_bg` |
+| Cursor, its line, selection | `cursor_bg` (the terminal's own color without it), `cursorline_bg`, `visual_bg` |
 | Uses of a word | `word_bg` |
 | Marks, folds | `mark_sign_fg`, `foldcolumn_fg`, `folded_fg`, `folded_bg` |
 | Git changes | `git_add_fg`, `git_change_fg`, `git_delete_fg` |
@@ -83,4 +83,5 @@ A click opens a tab or a fold. Editing keys are in `:help keys` and `:help motio
 ## Choices
 
 - Every open file is a tab, with one preview tab: [0048](../decisions/0048-every-file-is-a-tab.md)
+- The current tab stands apart, and a tab has one mark: [0127](../decisions/0127-one-mark-per-tab.md)
 - The terminal never splits the screen: [0051](../decisions/0051-no-splits-in-the-terminal.md)

@@ -586,6 +586,14 @@ impl Buffer {
         }
     }
 
+    /// Whether the file still holds what was last read or written there. Then
+    /// nobody else changed it, such as right after a save.
+    #[must_use]
+    pub fn is_file_unchanged(&self) -> bool {
+        self.same_real_path()
+            .is_ok_and(|real| real.is_some_and(|real| self.disk_stamp.is_at(real)))
+    }
+
     /// Returns the detected or configured [`LineEnding`].
     #[must_use]
     pub const fn line_ending(&self) -> LineEnding {

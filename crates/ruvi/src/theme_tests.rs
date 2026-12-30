@@ -185,6 +185,11 @@ fn file_icons_table_overrides_kinds() {
         Color::Rgb(1, 2, 3)
     );
     assert_eq!(theme.file_icons.get(FileIconKind::Markdown), default_md);
+    assert_eq!(theme.file_icons.folder, None);
+
+    let folder: ThemeFile = toml::from_str("[file_icons]\nfolder = \"#FFFFFF\"\n").unwrap();
+    apply_theme_file(&mut theme, &folder).unwrap();
+    assert_eq!(theme.file_icons.folder, Some(Color::Rgb(255, 255, 255)));
 
     let bad: ThemeFile = toml::from_str("[file_icons]\nnope = \"#000000\"\n").unwrap();
     assert_eq!(
@@ -286,4 +291,22 @@ fn builtin_high_contrast_loads_without_theme_file_and_supports_inherits() {
     assert_eq!(child.bg, Color::Rgb(0, 0, 0));
     assert_eq!(child.fg, Color::Rgb(255, 255, 255));
     assert_eq!(child.float_border_fg, Color::Rgb(0, 255, 0));
+}
+
+/// Why: a parent's text was chosen for the parent's background.
+#[test]
+fn the_selected_row_has_a_text_color_only_when_its_theme_names_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let load = |name: &str, text: &str| {
+        fs::write(dir.path().join(format!("{name}.toml")), text).unwrap();
+        load_theme(name, dir.path(), true).map(|theme| theme.dialog_selected_fg)
+    };
+    let block = "dialog_selected_bg = \"#AEA798\"\ndialog_selected_fg = \"#151515\"";
+    let night = Some(Color::Rgb(0x15, 0x15, 0x15));
+    assert_eq!(load("block", block).unwrap(), night);
+    let child = |rest: &str| format!("inherits = \"block\"\n{rest}");
+    assert_eq!(load("same", &child("")).unwrap(), night);
+    let other = child("dialog_selected_bg = \"#003634\"");
+    assert_eq!(load("other", &other).unwrap(), None);
+    assert!(load("wrong", "dialog_selected_fg = \"sand\"").is_err());
 }
