@@ -213,3 +213,31 @@ fn selected_directory_is_distinguished_from_unselected_directory_by_its_row() {
         tree.render_into_grid(&mut narrow, &theme);
     }
 }
+
+/// Why: on a full block of one tone the colors of Git and of the kind of file
+/// can't be read, and the letter alone already says the state.
+#[test]
+fn the_selected_row_takes_the_text_color_of_the_theme() {
+    let dir = tempdir().unwrap();
+    fs::write(dir.path().join("a.rs"), "").unwrap();
+    fs::write(dir.path().join("b.rs"), "").unwrap();
+    let mut tree = FileTree::new(dir.path().to_path_buf(), FloatId(1), true);
+    tree.open(None);
+    let (sand, night) = (Color::Rgb(174, 167, 152), Color::Rgb(21, 21, 21));
+    let theme = UiTheme {
+        dialog_selected_bg: sand,
+        dialog_selected_fg: Some(night),
+        ..UiTheme::default()
+    };
+    let grid = render(&tree, &theme);
+    let (row, col) = find_name(&grid, "a.rs");
+    let (other, _) = find_name(&grid, "b.rs");
+    let fg = |row: u16, col: usize| grid.get(row, u16::try_from(col).unwrap()).unwrap().fg;
+    let icon = row_cells(&grid, row)[..col]
+        .iter()
+        .rposition(|text| text != " ")
+        .unwrap();
+    assert_eq!([fg(row, icon), fg(row, col)], [night, night]);
+    assert_eq!(fg(other, icon), theme.file_icons.get(FileIconKind::Rust));
+    assert_eq!(fg(other, col), theme.float_fg);
+}

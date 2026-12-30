@@ -12,7 +12,7 @@ To find a file by where it is, and to change the folders without leaving Ruvi. `
 
 A box over the dimmed editor, titled with the folder's name. Folders come first. A line runs down from each open folder to its entries. A file that differs from the last commit has a mark at the right and its name the same color.
 
-![The tree in its box](https://raw.githubusercontent.com/Rue0612/ruvi-media/a3443a08bc9164e4bb8ca35748a69671a5dcf397/ruvi/file-tree-box-2/box.png)
+![The tree in its box](https://raw.githubusercontent.com/Rue0612/ruvi-media/91e56c6634940fd171987a8d9785a5fb2da45b49/ruvi/search-and-cursor/tree-box.png)
 
 ### 2. Filtering
 
@@ -32,9 +32,9 @@ The field appears after `/` and is gone once it is cleared. It says how many ent
 
 ### 5. In the sidebar
 
-With `file_tree_layout = "sidebar"` the tree is at the left, over the whole height, and nothing is dimmed. It stays while files are edited. Its keys show at the foot only while it has them, and then the cursor is in it.
+With `file_tree_layout = "sidebar"` the tree is at the left, over the whole height, and nothing is dimmed. It stays while files are edited. Its keys show at the foot only while it has them, and then the cursor is in it, on the first letter of the selected name.
 
-![The sidebar](https://raw.githubusercontent.com/Rue0612/ruvi-media/f7ff8ef946763f98a1ccb8f300923161007ac28d/ruvi/file-tree-sidebar/tree.png)
+![The sidebar](https://raw.githubusercontent.com/Rue0612/ruvi-media/91e56c6634940fd171987a8d9785a5fb2da45b49/ruvi/search-and-cursor/tree-sidebar.png)
 
 ![Filtering in the sidebar](https://raw.githubusercontent.com/Rue0612/ruvi-media/f7ff8ef946763f98a1ccb8f300923161007ac28d/ruvi/file-tree-sidebar/filter.png)
 
@@ -69,7 +69,7 @@ A click opens an entry, a right click opens its menu, and a click beside the box
 | What | Theme key |
 | --- | --- |
 | Box and its bar | the shared box (decision 0099) |
-| Selected row | `dialog_selected_bg` |
+| Selected row | `dialog_selected_bg`, `dialog_selected_fg` if the theme sets it ([decision 0128](../decisions/0128-the-selected-row-can-be-a-full-block.md)) |
 | Filter field and the text beside the list | `float_bg` |
 | Folder names | `float_title_fg` |
 | Folder icons | `folder` in `[file_icons]`, or else `statusline_mode_bg` |

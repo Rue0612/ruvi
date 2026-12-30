@@ -18,6 +18,7 @@ use crate::ui::chat_card::{ChatCard, render_card_row};
 use crate::ui::chat_task::{ChatTaskKeys, DOT, TaskRow, render_task_row};
 use crate::ui::grid::{CellGrid, CellModifiers};
 use crate::ui::overlays::put_spans;
+use crate::ui::render::match_colors::MatchColors;
 use crate::ui::shown_text::{cells, shown_cells};
 use crate::ui::{Color, PluginRole, UiTheme};
 
@@ -273,18 +274,15 @@ pub(super) fn put_text(
     theme: &UiTheme,
 ) -> usize {
     let mut used = 0usize;
+    let mut search = MatchColors::new(theme);
     for (at, g) in text[range.clone()].grapheme_indices(true) {
         let at = range.start + at;
         let hit = found.iter().find(|m| m.start <= at && at < m.end);
         let (colors, mods) = match hit {
-            Some(m) if m.current => (
-                (theme.cursearch_fg, theme.cursearch_bg),
-                mods | CellModifiers::MARKED | CellModifiers::MARKED_SUBTLE,
-            ),
-            Some(_) => (
-                (theme.search_fg, theme.search_bg),
-                mods | CellModifiers::MARKED_SUBTLE,
-            ),
+            Some(m) => {
+                let (letter, block, marks) = search.of(m.current, fg);
+                ((letter, block), mods | marks)
+            }
             None => ((fg, bg), mods),
         };
         let (shown, (fg, bg)) = shown_cells(g, colors, theme);

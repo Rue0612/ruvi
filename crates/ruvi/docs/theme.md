@@ -52,7 +52,8 @@ rust = "#fab387"
 - `progress_done_fg` — Finished job in the progress window
 - `dialog_key_fg` — Shortcut letters and keys in a dialog or menu
 - `more_msg_fg` — Which lines of a long question or window are shown
-- `dialog_selected_bg` — Selected answer in a dialog
+- `dialog_selected_bg` — Selected row of a list, menu or dialog
+- `dialog_selected_fg` — Text of that row. With it the row is a full block of color, set apart by a stripe and a gap at its left: all its text is bold and in this color, and only the letters a search found keep their hue, made dark or light enough to read. Pick one with a contrast of 4.5:1 or more. Left out, as in the built-in themes, every text keeps its own color and the row has a thin bar
 - `mark_sign_fg` — Marks in the sign column
 - `git_add_fg`, `git_change_fg`, `git_delete_fg` — Git signs (`:help git-signs`)
 - `debug_breakpoint_fg`, `debug_condition_fg`, `debug_log_fg` — Breakpoints: plain, with a condition, that print (`:help debug`)
@@ -96,10 +97,11 @@ rust = "#fab387"
 - `diff_filler_bg` — Empty rows that keep the two sides of a diff aligned
 - `diff_change_bg` — Changed lines
 - `diff_text_bg` — Changed text inside a line
-- `search_fg` — Search match text
+- `search_fg` — Search match text. `"syntax"` keeps the hue of the code: each letter gets darker or lighter until it reads 7:1 on `search_bg`, and bold. Text in the color of `fg` becomes `fg`, `bg` or `statusline_mode_fg`, whichever reads best
 - `search_bg` — Search match background
-- `cursearch_fg` — Current match text
-- `cursearch_bg` — Current match background
+- `cursearch_fg` — Text of the match under the cursor. `"syntax"` works as in `search_fg`
+- `cursearch_bg` — Background of the match under the cursor
+- `cursor_bg` — The cursor. Unset or `"none"`, it keeps the terminal's color, which also comes back when Ruvi exits or is suspended. A letter that wouldn't read under a block cursor gets another background
 - `yank_fg` — Yanked text
 - `yank_bg` — Yanked text background
 - `packages_ok_fg`, `packages_outdated_fg`, `packages_failed_fg`, `packages_busy_fg` — `:packages`: installed, update available, failed, running
