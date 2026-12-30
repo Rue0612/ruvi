@@ -12,6 +12,7 @@ use std::sync::Arc;
 use crate::diff::{compute_hunks, diff_line_count};
 
 mod base;
+mod files;
 mod git;
 pub(crate) mod hunks;
 mod index;
@@ -22,13 +23,14 @@ mod worker;
 pub(crate) use base::{Base, read as read_base};
 pub(crate) use git::safe_git;
 
+pub use files::{FileState, file_states};
 pub use hunks::GitPick;
 pub use style::{GitCell, GitSignChars, GitSignStyle};
 pub use worker::GitSignsWorker;
 
 #[cfg(test)]
 #[path = "git_signs/tests.rs"]
-mod tests;
+pub(crate) mod tests;
 
 #[cfg(test)]
 #[path = "git_signs/stage_tests.rs"]

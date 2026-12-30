@@ -145,7 +145,7 @@ impl Default for Cell {
 pub struct CellGrid {
     width: u16,
     height: u16,
-    cells: Vec<Cell>,
+    pub(super) cells: Vec<Cell>,
     interner: GraphemeInterner,
     cursor_pos: Option<(u16, u16)>,
     cursor_shape: CursorShape,

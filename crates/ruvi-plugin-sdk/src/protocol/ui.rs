@@ -8,7 +8,7 @@ use super::ChatBlockRef;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum ViewKind {
-    /// Centered floating window with a rounded border.
+    /// Centered floating window.
     #[default]
     Float,
     /// Panel along the right edge, beside the editor.
@@ -88,14 +88,15 @@ pub struct View {
     /// Placement.
     #[serde(default)]
     pub kind: ViewKind,
-    /// Title in the border.
+    /// Title, on the first row. Ruvi writes the plugin's name beside it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
     /// Width as a percentage of the screen (1-100). Omitted: Ruvi's
     /// configured default for this kind of view.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub width: Option<u8>,
-    /// Height as a percentage of the screen (1-100).
+    /// Height as a percentage of the screen (1-100). A float is only as tall
+    /// as its lines need, and never taller than this.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub height: Option<u8>,
     /// Content, one entry per line.
@@ -110,9 +111,92 @@ pub struct View {
     /// Ruvi ignores it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cursor: Option<usize>,
+    /// Lines of a list the cursor may stop on, counted from 0, in rising
+    /// order: the choices, not the headings, notes or empty lines. Omitted:
+    /// every line. An older Ruvi ignores it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub selectable: Option<Vec<usize>>,
     /// Keys the view reacts to.
     #[serde(default)]
     pub keys: Vec<ViewKey>,
+    /// A box for one line of text between the lines. It has the keyboard
+    /// first. An older Ruvi ignores it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub field: Option<ViewField>,
+    /// A line the user can copy whole. An older Ruvi ignores it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub copy: Option<ViewCopy>,
+}
+
+/// The line of a [`View`] that the user can copy, such as a web address. Ruvi
+/// copies it, only when the user asks, and doesn't tell the plugin.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ViewCopy {
+    /// The line to copy, counted from 0. The cursor doesn't stop on it.
+    pub text: usize,
+    /// Line of a list that copies it when chosen, counted from 0.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub choice: Option<usize>,
+}
+
+/// The text field of a [`View`]. `<CR>` sends its text as `ui/field/submit`
+/// and empties it. The plugin never gets the text before that.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ViewField {
+    /// What to write, shown over the field.
+    pub label: String,
+    /// How the screen hides the text. Omitted: it shows the text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mask: Option<FieldMask>,
+    /// How many of the view's lines go above the field, as plain text. In a
+    /// `list` view the lines below are the ones to choose from. Omitted: all
+    /// lines are above.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<usize>,
+}
+
+/// How a [`ViewField`] hides its text on the screen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum FieldMask {
+    /// A dot for each character, as for a password.
+    All,
+    /// The first characters stay readable, so that you can tell whether you
+    /// pasted the right code: at most 10, and never over a third of the text.
+    AllButStart,
+}
+
+/// `ui/field/submit` notification (Ruvi → plugin): the user pressed `<CR>` in
+/// the view's field. The text may be a secret, so `Debug` leaves it out.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UiFieldSubmitParams {
+    /// The view.
+    pub view: ViewId,
+    /// What the user wrote: one line, never empty.
+    pub text: String,
+}
+
+impl std::fmt::Debug for UiFieldSubmitParams {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("UiFieldSubmitParams")
+            .field("view", &self.view)
+            .finish_non_exhaustive()
+    }
+}
+
+impl View {
+    /// Whether the cursor of a list may stop on line `line`.
+    #[must_use]
+    pub fn can_select(&self, line: usize) -> bool {
+        line < self.lines.len()
+            && self.copy.is_none_or(|copy| copy.text != line)
+            && self
+                .selectable
+                .as_ref()
+                .is_none_or(|choices| choices.binary_search(&line).is_ok())
+    }
 }
 
 /// `ui/open` result and the `window` of other `ui/*` calls.
@@ -243,17 +327,43 @@ pub struct HomeCommand {
     pub desc: String,
 }
 
+/// What answering a [`UiConfirmParams`] question risks. It only changes how
+/// the question looks.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ConfirmKind {
+    /// An ordinary question.
+    #[default]
+    Plain,
+    /// An answer gives a permission or needs care: in the warning color.
+    Caution,
+    /// An answer destroys something for good: in the error color, and the
+    /// question says that it can't be undone.
+    Danger,
+}
+
+impl ConfirmKind {
+    /// Whether this is an ordinary question, which the message leaves out.
+    #[must_use]
+    pub fn is_plain(&self) -> bool {
+        *self == Self::Plain
+    }
+}
+
 /// `ui/confirm` parameters (Plugin → Ruvi): ask the user a choice question
 /// through Ruvi's standard choice dialog.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UiConfirmParams {
-    /// Short dialog title (Ruvi prefixes it with `Plugin <name>: `).
+    /// Short dialog title (Ruvi writes `Plugin <name>` beside it).
     pub title: String,
     /// Question body shown to the user.
     pub message: String,
     /// Ordered answers (1..=9).
     pub choices: Vec<ConfirmChoice>,
+    /// What the question risks.
+    #[serde(default, skip_serializing_if = "ConfirmKind::is_plain")]
+    pub kind: ConfirmKind,
     /// Choice id returned if the user cancels; `None` returns `null`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cancel_id: Option<String>,

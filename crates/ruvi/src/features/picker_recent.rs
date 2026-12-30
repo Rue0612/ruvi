@@ -4,11 +4,18 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use super::files::path_spans;
-use super::source::{DisplayState, PickerSource, Row};
+use super::source::{DisplayState, PickerSource, Row, count_of};
+use crate::features::file_preview::Subject;
 use crate::file_index::Ranker;
 use crate::plugin::HostRequest;
+use ruvi_tui::ui::KeyHint;
 
-const RECENT_FOOTER: &str = "Enter open · Ctrl-n/p move · Ctrl-t tree · Ctrl-u/w clear · Esc close";
+const RECENT_KEYS: &[KeyHint] = &[
+    ("Enter", "open"),
+    ("Ctrl-n/p", "move"),
+    ("Ctrl-t", "tree"),
+    ("Esc", "close"),
+];
 
 /// How `path` reads in a list: from the project's root when it is inside it.
 pub(super) fn shown_path(path: &Path, root: &Path) -> String {
@@ -56,11 +63,11 @@ impl RecentSource {
 
 impl PickerSource for RecentSource {
     fn title(&self) -> &'static str {
-        " Recent Files "
+        "Recent files"
     }
 
     fn count(&self) -> String {
-        format!("{}/{}", self.hits.len(), self.files.len())
+        count_of(self.hits.len(), self.files.len())
     }
 
     fn len(&self) -> usize {
@@ -75,8 +82,8 @@ impl PickerSource for RecentSource {
         }
     }
 
-    fn footer(&self) -> &'static str {
-        RECENT_FOOTER
+    fn keys(&self) -> &'static [KeyHint<'static>] {
+        RECENT_KEYS
     }
 
     fn filter(&mut self, query: &str) {
@@ -109,6 +116,15 @@ impl PickerSource for RecentSource {
 
     fn accept(&self, index: usize) -> Option<HostRequest> {
         self.path(index).map(HostRequest::OpenFile)
+    }
+
+    fn previews(&self) -> bool {
+        true
+    }
+
+    fn preview(&self, index: usize) -> Option<Subject> {
+        let path = self.path(index)?;
+        Some(Subject::File { path, row: None })
     }
 
     fn reveal(&self, index: usize) -> Option<HostRequest> {

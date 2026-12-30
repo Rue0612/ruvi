@@ -261,9 +261,15 @@ fn search_and_indent_settings_come_from_config_toml() {
     assert!(!cfg.to_search_options().hlsearch);
     assert!(!cfg.to_search_options().wrapscan);
     let mut options = BufferOptions::default();
-    cfg.apply_indent_defaults(&mut options);
+    cfg.apply_buffer_defaults(&mut options);
     assert!(!options.expandtab);
     assert_eq!(options.shiftwidth, 2);
+
+    for (toml, ends_last_line) in [("", true), ("fixendofline = false", false)] {
+        let cfg: RuviConfig = toml::from_str(toml).unwrap();
+        cfg.apply_buffer_defaults(&mut options);
+        assert_eq!(options.insert_final_newline, ends_last_line, "{toml:?}");
+    }
 }
 
 /// New buffers get the config.toml indent, and a later `:set` on a buffer is
