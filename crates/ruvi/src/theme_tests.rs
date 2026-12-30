@@ -274,7 +274,7 @@ fn a_theme_draws_cards_as_blocks_and_fills_the_one_that_waits() {
     let write = |name: &str, text: &str| fs::write(dir.path().join(name), text).unwrap();
     write(
         "solid.toml",
-        "map_blocks = true\nmap_waiting_bg = \"#FEB100\"\n",
+        "map_blocks = true\nmap_waiting_bg = \"#FEB100\"\nmap_rejected_bg = \"#B43C45\"\n",
     );
     write(
         "child.toml",
@@ -287,6 +287,9 @@ fn a_theme_draws_cards_as_blocks_and_fills_the_one_that_waits() {
     assert_eq!(map("solid").waiting_bg, Some(Color::Rgb(0xFE, 0xB1, 0x00)));
     assert!(map("child").blocks, "inherited");
     assert_eq!(map("child").waiting_bg, None, "follows its own warnings");
+    let wine = Some(Color::Rgb(0xB4, 0x3C, 0x45));
+    assert_eq!(map("child").rejected_bg, wine, "inherited");
+    assert_eq!(map("child").accepted_bg, None);
     assert!(!map("plain").blocks);
 }
 

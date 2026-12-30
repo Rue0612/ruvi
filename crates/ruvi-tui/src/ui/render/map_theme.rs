@@ -24,6 +24,12 @@ pub struct MapTheme {
     /// The fill of a card that waits for the user, with [`Self::blocks`]
     /// (`map_waiting_bg`); the plugin color `warn` when unset.
     pub waiting_bg: Option<Color>,
+    /// The fill of `accepted` on a change of a review, with [`Self::blocks`]
+    /// (`map_accepted_bg`); the plugin color `ok` when unset.
+    pub accepted_bg: Option<Color>,
+    /// The same for `rejected` (`map_rejected_bg`); the plugin color `error`
+    /// when unset.
+    pub rejected_bg: Option<Color>,
 }
 
 impl MapTheme {
@@ -38,6 +44,8 @@ impl MapTheme {
             link_fg: Color::Rgb(108, 112, 134),     // Overlay0 #6C7086
             blocks: false,
             waiting_bg: None,
+            accepted_bg: None,
+            rejected_bg: None,
         }
     }
 }
@@ -47,6 +55,18 @@ impl UiTheme {
     pub(in crate::ui) fn waiting_block(&self) -> (Color, Color) {
         let warn = self.plugin_fg(PluginRole::Warn);
         self.block(self.map.waiting_bg.unwrap_or(warn))
+    }
+
+    /// Text and fill of `accepted` on a change.
+    pub(in crate::ui) fn accepted_block(&self) -> (Color, Color) {
+        let ok = self.plugin_fg(PluginRole::Ok);
+        self.block(self.map.accepted_bg.unwrap_or(ok))
+    }
+
+    /// Text and fill of `rejected` on a change.
+    pub(in crate::ui) fn rejected_block(&self) -> (Color, Color) {
+        let error = self.plugin_fg(PluginRole::Error);
+        self.block(self.map.rejected_bg.unwrap_or(error))
     }
 
     /// `fill` with the text that reads best on it before it.

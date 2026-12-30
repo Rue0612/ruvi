@@ -38,6 +38,17 @@ const LEAVE_MODES: &[u8] = b"\x1b[?2026l\x1b[0m\x1b[0 q\x1b[?25h\
 /// Gives the cursor the terminal's own color again (OSC 112).
 const RESET_CURSOR_COLOR: &[u8] = b"\x1b]112\x1b\\";
 
+/// What turns each modifier on.
+const MODIFIER_SGR: &[(CellModifiers, &[u8])] = &[
+    (CellModifiers::BOLD, b"\x1b[1m"),
+    (CellModifiers::DIM, b"\x1b[2m"),
+    (CellModifiers::ITALIC, b"\x1b[3m"),
+    (CellModifiers::UNDERLINE, b"\x1b[4m"),
+    (CellModifiers::UNDERCURL, b"\x1b[4:3m"),
+    (CellModifiers::REVERSE, b"\x1b[7m"),
+    (CellModifiers::CROSSED, b"\x1b[9m"),
+];
+
 /// Undoes [`ENTER_MODES`], and the cursor's color if it was changed.
 fn write_leave(out: &mut impl Write, colored: bool) -> std::io::Result<()> {
     if colored {
@@ -315,18 +326,7 @@ impl FrameSerializer {
                 }
 
                 let mods = self.shown_modifiers(cell.modifiers);
-                let need_full_reset = (cur_mods.contains(CellModifiers::BOLD)
-                    && !mods.contains(CellModifiers::BOLD))
-                    || (cur_mods.contains(CellModifiers::DIM)
-                        && !mods.contains(CellModifiers::DIM))
-                    || (cur_mods.contains(CellModifiers::ITALIC)
-                        && !mods.contains(CellModifiers::ITALIC))
-                    || (cur_mods.contains(CellModifiers::UNDERLINE)
-                        && !mods.contains(CellModifiers::UNDERLINE))
-                    || (cur_mods.contains(CellModifiers::UNDERCURL)
-                        && !mods.contains(CellModifiers::UNDERCURL))
-                    || (cur_mods.contains(CellModifiers::REVERSE)
-                        && !mods.contains(CellModifiers::REVERSE))
+                let need_full_reset = !mods.contains(cur_mods)
                     || (!self.no_color && cur_ul.is_some() && cell.underline_color.is_none());
 
                 if need_full_reset {
@@ -338,32 +338,10 @@ impl FrameSerializer {
                 }
 
                 if mods != cur_mods {
-                    if mods.contains(CellModifiers::BOLD) && !cur_mods.contains(CellModifiers::BOLD)
-                    {
-                        self.buf.extend_from_slice(b"\x1b[1m");
-                    }
-                    if mods.contains(CellModifiers::DIM) && !cur_mods.contains(CellModifiers::DIM) {
-                        self.buf.extend_from_slice(b"\x1b[2m");
-                    }
-                    if mods.contains(CellModifiers::ITALIC)
-                        && !cur_mods.contains(CellModifiers::ITALIC)
-                    {
-                        self.buf.extend_from_slice(b"\x1b[3m");
-                    }
-                    if mods.contains(CellModifiers::UNDERLINE)
-                        && !cur_mods.contains(CellModifiers::UNDERLINE)
-                    {
-                        self.buf.extend_from_slice(b"\x1b[4m");
-                    }
-                    if mods.contains(CellModifiers::UNDERCURL)
-                        && !cur_mods.contains(CellModifiers::UNDERCURL)
-                    {
-                        self.buf.extend_from_slice(b"\x1b[4:3m");
-                    }
-                    if mods.contains(CellModifiers::REVERSE)
-                        && !cur_mods.contains(CellModifiers::REVERSE)
-                    {
-                        self.buf.extend_from_slice(b"\x1b[7m");
+                    for (modifier, sgr) in MODIFIER_SGR {
+                        if mods.contains(*modifier) && !cur_mods.contains(*modifier) {
+                            self.buf.extend_from_slice(sgr);
+                        }
                     }
                     cur_mods = mods;
                     sgr_dirty = true;

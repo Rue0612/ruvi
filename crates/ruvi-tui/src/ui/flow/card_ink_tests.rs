@@ -1,7 +1,7 @@
 use ruvi_core::flow::map::{MapSizes, MapView, MapZoom};
 use ruvi_core::flow::{
-    FlowCardState, FlowColumnState, FlowLayout, FlowNodeKind, FlowNodeState, FlowOpenSpec,
-    FlowSpan, FlowStore, FlowTarget,
+    FlowCardState, FlowColumnState, FlowLayout, FlowMark, FlowNodeKind, FlowNodeState,
+    FlowOpenSpec, FlowSpan, FlowStore, FlowTarget,
 };
 use ruvi_core::layout::Rect;
 use unicode_width::UnicodeWidthStr;
@@ -224,42 +224,40 @@ fn without_blocks_each_text_keeps_the_color_of_its_style() {
     assert_eq!(drawn.glyph("Asks", 1), BAR);
 }
 
-/// The title of the tab is on the map's background, where the text of the
-/// selected box may not be read.
-#[test]
-fn the_boxes_of_a_tree_are_blocks_too() {
-    let theme = blocks();
-    let mut nodes = vec![
-        node("First", "", FlowStyle::Warn, false),
-        node("Second", "", FlowStyle::Warn, false),
-    ];
+/// A map of `First`, selected, `Second` and `Third`, with Ruvi's `marks`.
+fn tree(theme: &UiTheme, marks: &[(&str, FlowMark)]) -> Drawn {
+    let mut nodes = ["First", "Second", "Third"].map(|t| node(t, "", FlowStyle::Warn, false));
     for node in &mut nodes {
         node.group = None;
     }
     let spec = FlowOpenSpec {
         title: Some("Walkthrough".to_owned()),
-        nodes,
+        nodes: nodes.to_vec(),
         ..FlowOpenSpec::default()
     };
     let mut store = FlowStore::new();
     let id = store.open("plan", spec).unwrap();
+    let flow = store.get_mut(id).unwrap();
+    let _ = flow.set_marks(marks.iter().map(|(t, m)| ((*t).to_owned(), *m)).collect());
     let canvas = map_canvas(AREA);
     let size = (usize::from(canvas.width), usize::from(canvas.height));
     let view = MapView {
         zoom: MapZoom::Part,
         ..MapView::default()
     };
-    let map = view.layout(store.get(id).unwrap(), sizes(size));
+    let map = view.layout(flow, sizes(size));
     let mut grid = CellGrid::new(AREA.width, AREA.height);
-    render_map_tab(
-        &store.get(id).unwrap().snapshot(),
-        &map,
-        view.placement(&map, size),
-        AREA,
-        &mut grid,
-        &theme,
-    );
-    let drawn = Drawn(grid);
+    let placement = view.placement(&map, size);
+    render_map_tab(&flow.snapshot(), &map, placement, AREA, &mut grid, theme);
+    Drawn(grid)
+}
+
+/// The title of the tab is on the map's background, where the text of the
+/// selected box may not be read.
+#[test]
+fn the_boxes_of_a_tree_are_blocks_too() {
+    let theme = blocks();
+    let drawn = tree(&theme, &[]);
     assert_eq!(drawn.cell("Walkthrough", 0).fg, theme.fg);
     let first = drawn.cell("First state", 0);
     assert_eq!((first.fg, first.bg), (DARK, CREAM));
@@ -267,4 +265,40 @@ fn the_boxes_of_a_tree_are_blocks_too() {
     let second = drawn.cell("Second state", 0);
     assert_eq!((second.fg, second.bg), (theme.fg, theme.map.node_bg));
     assert_eq!(drawn.glyph("Second", 2), BLOCK_BAR);
+    let bar = drawn.cell("Second", 2).fg;
+    assert_eq!(bar, theme.plugin_fg(PluginRole::Warn), "its card's style");
+}
+
+/// What can run and waits is one block; an answer is a block in its card.
+#[test]
+fn answers_and_what_can_run_stand_out_on_a_tree() {
+    let mut theme = blocks();
+    theme.map.rejected_bg = Some(Color::Rgb(180, 60, 69));
+    let marks = [
+        ("First", FlowMark::Accepted),
+        ("Second", FlowMark::CanRun),
+        ("Third", FlowMark::Rejected),
+    ];
+    let drawn = tree(&theme, &marks);
+    let waiting = theme.waiting_block().1;
+    for text in ["Second", "Second state", "can run"] {
+        assert_eq!(drawn.cell(text, 0).bg, waiting, "{text}");
+    }
+    let third = drawn.cell("Third", 0);
+    assert_eq!(third.bg, theme.map.node_bg);
+    assert!(third.modifiers.contains(CellModifiers::CROSSED));
+    for (word, fill) in [
+        ("accepted", theme.plugin_fg(PluginRole::Ok)),
+        ("rejected", Color::Rgb(180, 60, 69)),
+    ] {
+        let tag = drawn.cell(word, 0);
+        assert_eq!(tag.bg, fill, "{word}, also on the selected box");
+        assert!(contrast(tag.fg, fill).unwrap() >= LEAST_CONTRAST, "{word}");
+    }
+
+    let plain = UiTheme::default();
+    let drawn = tree(&plain, &marks);
+    let second = drawn.cell("can run", 0);
+    assert_eq!(second.bg, plain.map.node_bg, "no block in this theme");
+    assert_eq!(second.fg, plain.plugin_fg(PluginRole::Warn));
 }
