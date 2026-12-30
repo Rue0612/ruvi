@@ -5,20 +5,25 @@ use super::Color;
 /// The least contrast of text and its background (WCAG 2.2, level AA).
 pub(crate) const LEAST_CONTRAST: f64 = 4.5;
 
+/// Up to this share of a byte, sRGB is a straight line.
+pub(super) const LUMINANCE_CUT: f64 = 0.04045;
+
+/// The amount of light, from 0 to 1, of a channel of an sRGB color.
+pub(super) fn to_linear(channel: u8) -> f64 {
+    let share = f64::from(channel) / f64::from(u8::MAX);
+    if share <= LUMINANCE_CUT {
+        share / 12.92
+    } else {
+        ((share + 0.055) / 1.055).powf(2.4)
+    }
+}
+
 /// The relative luminance of a color that is known, as WCAG defines it.
 fn luminance(color: Color) -> Option<f64> {
     let Color::Rgb(red, green, blue) = color else {
         return None;
     };
-    let linear = |channel: u8| {
-        let share = f64::from(channel) / f64::from(u8::MAX);
-        if share <= 0.04045 {
-            share / 12.92
-        } else {
-            ((share + 0.055) / 1.055).powf(2.4)
-        }
-    };
-    Some(0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue))
+    Some(0.2126 * to_linear(red) + 0.7152 * to_linear(green) + 0.0722 * to_linear(blue))
 }
 
 /// The contrast of two colors; `None` when one is the terminal's own.
