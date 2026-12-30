@@ -55,6 +55,7 @@ impl ModalEngine {
         action: Action,
         editor: &mut EditorState,
     ) -> Result<DispatchOutcome, ModalError> {
+        Self::check_typing_allowed(&action, editor)?;
         let vkind = match self.mode {
             Mode::Visual(k) => Some(k),
             _ => None,
@@ -622,12 +623,7 @@ impl ModalEngine {
             }
             Action::CommandInput(ch) => {
                 if self.mode == Mode::Command && !ch.is_control() {
-                    let pos = self.cmdline_cursor.min(self.cmdline.len());
-                    self.cmdline.insert(pos, ch);
-                    self.cmdline_cursor = pos + ch.len_utf8();
-                    self.history_cursor = None;
-                    self.refresh_completion(editor);
-                    self.on_cmdline_changed(editor);
+                    self.type_in_cmdline(ch, editor);
                 }
                 Ok(DispatchOutcome::Continue)
             }

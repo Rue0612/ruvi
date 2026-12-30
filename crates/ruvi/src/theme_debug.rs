@@ -35,5 +35,10 @@ pub(super) fn apply_debug(theme: &mut UiTheme, file: &ThemeFile) -> Result<(), T
         &mut theme.debug.value,
         file.debug_value_fg.as_deref(),
         "debug_value_fg",
+    )?;
+    apply_color(
+        &mut theme.debug.changed,
+        file.debug_changed_fg.as_deref(),
+        "debug_changed_fg",
     )
 }
