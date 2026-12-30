@@ -336,16 +336,19 @@ impl ModalEngine {
                     let ctx = build_scope_ctx(editor);
                     let actions = self.handle_key(kp, &ctx);
                     for action in actions {
-                        let outcome = self.execute_action(action, editor)?;
-                        if matches!(
-                            outcome,
-                            DispatchOutcome::Quit
-                                | DispatchOutcome::CQuit
-                                | DispatchOutcome::Suspend
-                        ) {
-                            return Ok(outcome);
+                        let fed = self.feed_action(action, editor, Self::execute_action)?;
+                        self.macro_recorder.stopped = fed.failed;
+                        if fed.failed
+                            || matches!(
+                                fed.outcome,
+                                DispatchOutcome::Quit
+                                    | DispatchOutcome::CQuit
+                                    | DispatchOutcome::Suspend
+                            )
+                        {
+                            return Ok(fed.outcome);
                         }
-                        final_outcome = outcome;
+                        final_outcome = fed.outcome;
                     }
                 }
             }

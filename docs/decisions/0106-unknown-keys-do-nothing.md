@@ -6,6 +6,7 @@ Accepted, 2026-12-29
 - The last ones never run or type by themselves. `<leader>u` and then `x` doesn't delete a character.
 - Vim's own prefixes (`g`, `z`, `Z`, `[`, `]`, `<C-w>`) wait for the next key with no time limit, as in Vim. `timeoutlen` counts for mappings only.
 - A command of Vim that Ruvi doesn't have yet takes the same keys as in Vim, and says that it is missing. So `gqip` doesn't start to record or paste.
+- A key that starts typing (`i`, `s`, `cc`) stays in Normal mode where the text can't change, such as a map or `:help`, and says `E21`, as in Vim.
 
 **Why:** before, the leftovers ran as commands of their own and edited the text. A slow `gu` was an undo, and `gcc` changed the line.
 
