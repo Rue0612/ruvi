@@ -526,6 +526,7 @@ A view is a window Ruvi draws for the plugin, in the theme's colors:
 - `keys` — One key each, such as `i`, `<CR>` or `<C-r>`; no sequences
 - `field` — A box for one line of text (`:help plugin-field`)
 - `copy` — A line the user can copy whole (`:help plugin-copy`)
+- `details` — What shows under a list about the line the cursor is on (`:help plugin-details`)
 
 `cols` is how many columns a line has before it wraps and `rows` how many rows of content can show at once, above the keys. Lay lines out for them; without them, as from an older Ruvi, don't assume a size. A column is a terminal cell: a wide character, such as `漢`, takes two.
 
@@ -575,6 +576,19 @@ A click on the text copies it too, and so does `y` when no field has the keyboar
 The text has at most 4096 characters, none of them control or invisible, and shows in Ruvi's own style. A view that breaks this is refused. An older Ruvi ignores `copy`.
 
 Only the user copies and pastes. No message lets a plugin put text in the clipboard, read the clipboard or a register, or make Ruvi paste. You aren't told whether the user copied.
+
+#### More about the chosen line (`plugin-details`)
+
+A list can show more about the line its cursor is on, such as the text that the line is the title of:
+
+```json
+"details": [{ "line": 2, "lines": [[{ "text": "The lock is taken in chats.rs." }]] }]
+```
+
+- `line` — The line it is about, from 0: one the cursor may stop on. In rising order, each at most once
+- `lines` — What it says, as the view's own `lines`. The cursor never goes there
+
+Ruvi shows them under the list, below a rule, and changes them as the cursor moves. You send them all with the view and aren't told where the cursor is. The longest one sets the room, so nothing moves, but a long list keeps half of the window. A longer one ends in `…`, and a window with too little room shows only the list. Their lines count for the 10,000 of the view. An older Ruvi ignores `details`.
 
 ### Home screen
 

@@ -21,6 +21,7 @@ pub(crate) mod rename_box;
 mod signature;
 mod snippet_fields;
 pub mod sync;
+mod sync_accept;
 mod sync_actions;
 mod sync_completion;
 #[cfg(test)]

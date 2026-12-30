@@ -2,16 +2,17 @@
 
 use lsp_types::{
     ClientCapabilities, ClientCodeActionKindOptions, ClientCodeActionLiteralOptions,
-    ClientCodeActionResolveOptions, ClientCompletionItemOptions, ClientInfo,
-    ClientSignatureInformationOptions, ClientSignatureParameterInformationOptions,
-    CodeActionClientCapabilities, CodeActionKind, CompletionClientCapabilities,
-    DeclarationClientCapabilities, DefinitionClientCapabilities, GeneralClientCapabilities,
-    HoverClientCapabilities, ImplementationClientCapabilities, InitializeParams,
-    InlayHintClientCapabilities, MarkupKind, PublishDiagnosticsClientCapabilities,
-    ReferenceClientCapabilities, RenameClientCapabilities, SignatureHelpClientCapabilities,
-    TextDocumentClientCapabilities, TextDocumentSyncClientCapabilities,
-    TypeDefinitionClientCapabilities, Uri, WindowClientCapabilities, WorkspaceClientCapabilities,
-    WorkspaceEditClientCapabilities, WorkspaceFolder, WorkspaceFoldersInitializeParams,
+    ClientCodeActionResolveOptions, ClientCompletionItemOptions,
+    ClientCompletionItemResolveOptions, ClientInfo, ClientSignatureInformationOptions,
+    ClientSignatureParameterInformationOptions, CodeActionClientCapabilities, CodeActionKind,
+    CompletionClientCapabilities, DeclarationClientCapabilities, DefinitionClientCapabilities,
+    GeneralClientCapabilities, HoverClientCapabilities, ImplementationClientCapabilities,
+    InitializeParams, InlayHintClientCapabilities, MarkupKind,
+    PublishDiagnosticsClientCapabilities, ReferenceClientCapabilities, RenameClientCapabilities,
+    SignatureHelpClientCapabilities, TextDocumentClientCapabilities,
+    TextDocumentSyncClientCapabilities, TypeDefinitionClientCapabilities, Uri,
+    WindowClientCapabilities, WorkspaceClientCapabilities, WorkspaceEditClientCapabilities,
+    WorkspaceFolder, WorkspaceFoldersInitializeParams,
 };
 
 use std::path::Path;
@@ -62,17 +63,7 @@ pub fn client_capabilities() -> ClientCapabilities {
                 }),
                 context_support: Some(false),
             }),
-            completion: Some(CompletionClientCapabilities {
-                dynamic_registration: Some(false),
-                completion_item: Some(ClientCompletionItemOptions {
-                    snippet_support: Some(true),
-                    deprecated_support: Some(true),
-                    label_details_support: Some(true),
-                    ..ClientCompletionItemOptions::default()
-                }),
-                context_support: Some(true),
-                ..CompletionClientCapabilities::default()
-            }),
+            completion: Some(completion()),
             inlay_hint: Some(InlayHintClientCapabilities::default()),
             definition: Some(goto!(DefinitionClientCapabilities)),
             declaration: Some(goto!(DeclarationClientCapabilities)),
@@ -161,5 +152,27 @@ pub(super) fn initialize_params(
             version: Some(crate::protocols_version().into()),
         }),
         ..InitializeParams::default()
+    }
+}
+
+/// What the completion menu takes.
+fn completion() -> CompletionClientCapabilities {
+    CompletionClientCapabilities {
+        dynamic_registration: Some(false),
+        completion_item: Some(ClientCompletionItemOptions {
+            snippet_support: Some(true),
+            deprecated_support: Some(true),
+            label_details_support: Some(true),
+            // Without the first, rust-analyzer offers no names to
+            // import. The menu shows no documentation, and leaving it
+            // out of the list is what makes that server answer for
+            // single entries.
+            resolve_support: Some(ClientCompletionItemResolveOptions {
+                properties: vec!["additionalTextEdits".to_owned(), "documentation".to_owned()],
+            }),
+            ..ClientCompletionItemOptions::default()
+        }),
+        context_support: Some(true),
+        ..CompletionClientCapabilities::default()
     }
 }

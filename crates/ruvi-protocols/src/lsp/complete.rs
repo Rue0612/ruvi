@@ -59,6 +59,9 @@ pub enum CompletionOutcome {
         incomplete: bool,
         /// How the server counts columns, needed to accept an entry.
         encoding: PositionEncoding,
+        /// The server to ask for the rest of an entry, when it takes that
+        /// question (see [`resolve`](super::resolve)).
+        resolver: Option<String>,
     },
     /// A server answered but had nothing.
     Nothing,
@@ -96,6 +99,12 @@ impl CompletionReply {
             outcome,
         }
     }
+}
+
+/// The name of `client`, when it answers `completionItem/resolve`.
+fn resolver(client: &LspClient) -> Option<String> {
+    let offer = client.capabilities().completion_provider.as_ref()?;
+    (offer.resolve_provider == Some(true)).then(|| client.name().to_owned())
 }
 
 /// Asks `clients` (the servers the file is attached to) about `request`.
@@ -154,6 +163,7 @@ async fn ask(clients: &[Arc<LspClient>], request: &CompletionRequest) -> Complet
                                 entries: found,
                                 incomplete,
                                 encoding,
+                                resolver: resolver(&client),
                             });
                         }
                         Step::Fallback(CompletionOutcome::Nothing)
