@@ -9,20 +9,22 @@ pub enum FileChangeDecision {
     Reload,
     /// Keep current buffer contents and display a non-destructive warning.
     WarnDirty(String),
-    /// Ignore the event because it falls within a self-save suppression window.
-    IgnoreSelfSave,
+    /// The file holds what the buffer last read or wrote: there is nothing to do.
+    Unchanged,
 }
 
-/// Evaluates Ruvi's `autoread` policy when an external modification is observed for `path`.
+/// Evaluates Ruvi's `autoread` policy when an event is observed for `path`.
+/// `unchanged` says that the file still holds what the buffer last read or
+/// wrote, as after Ruvi's own save.
 #[must_use]
 pub fn evaluate_external_change(
     path: &Path,
     buffer_dirty: bool,
     autoread: bool,
-    suppressed: bool,
+    unchanged: bool,
 ) -> FileChangeDecision {
-    if suppressed {
-        return FileChangeDecision::IgnoreSelfSave;
+    if unchanged {
+        return FileChangeDecision::Unchanged;
     }
     if buffer_dirty {
         return FileChangeDecision::WarnDirty(format!(
