@@ -26,6 +26,7 @@ use ruvi_protocols::plugin::{
 
 use super::editor::{MAX_EDITS_PER_CALL, byte_at};
 use super::invalid;
+use super::review_list::{ListKeys, list_name};
 use super::review_view::ReviewView;
 use super::roots::{Root, lead};
 
@@ -52,6 +53,9 @@ pub(crate) struct PluginReviews {
     trashed: Vec<PathBuf>,
     /// Buffers whose file a review wrote, until the event loop takes them.
     saved: Vec<BufferId>,
+    /// The keys shown under a list of texts, and the revision of the keymaps
+    /// they were read from.
+    pub(super) list_keys: Option<(u64, ListKeys)>,
 }
 
 impl PluginReviews {
@@ -68,6 +72,7 @@ impl PluginReviews {
         if params.changes.is_empty() {
             return Err(invalid("review/propose requires at least one file change"));
         }
+        let list = list_name(params)?;
         let files = params
             .changes
             .iter()
@@ -89,6 +94,7 @@ impl PluginReviews {
                 .unwrap_or_default(),
             layout: from_proto_layout(params.layout),
             files,
+            list,
             ..ReviewSession::default()
         });
         self.open_view(editor, id);
@@ -222,6 +228,10 @@ impl PluginReviews {
         std::mem::take(&mut self.saved)
     }
     #[must_use]
+    /// Whether an open review is a list of texts.
+    pub(super) fn has_list(&self) -> bool {
+        self.store.sessions().iter().any(|s| s.list.is_some())
+    }
     pub(crate) fn store(&self) -> &ReviewStore {
         &self.store
     }

@@ -110,6 +110,7 @@ fn a_stopped_plugin_loses_its_flows_and_reviews() {
             delete: false,
             edits: Vec::new(),
         }],
+        list: None,
     };
     ui.reviews
         .propose(

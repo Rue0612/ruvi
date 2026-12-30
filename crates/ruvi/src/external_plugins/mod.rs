@@ -58,6 +58,7 @@ pub(crate) mod open;
 pub mod packages;
 pub(crate) mod review;
 mod review_actions;
+mod review_list;
 mod review_reasons;
 pub(crate) mod review_runs;
 pub(crate) mod review_view;

@@ -68,6 +68,8 @@ pub struct WindowRenderSnapshot {
     pub diff_highlights: Arc<BTreeMap<BufferRow, DiffRowKind>>,
     /// Virtual lines drawn before each visible buffer row.
     pub virtual_lines: BTreeMap<BufferRow, Vec<VirtualLine>>,
+    /// The headings and titles of a list of texts.
+    pub list_rows: BTreeMap<BufferRow, ListRow>,
     /// Per-row inline changed byte ranges `(start, end)` for visible modified rows in diff mode.
     pub diff_inline: BTreeMap<BufferRow, Vec<(usize, usize)>>,
     /// Number of virtual filler rows inserted immediately before each buffer row.
@@ -370,6 +372,8 @@ impl EditorState {
                     active: is_active_win,
                     diff_highlights,
                     virtual_lines,
+                    list_rows: shown_virtual_lines(w)
+                        .map_or_else(BTreeMap::new, |lines| lines.list_rows.clone()),
                     diff_inline,
                     diff_filler_before,
                     diff_filler_eof,

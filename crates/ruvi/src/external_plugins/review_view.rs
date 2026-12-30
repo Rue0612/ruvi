@@ -16,13 +16,14 @@ use ruvi_core::file_lines::line_count;
 use ruvi_core::flow::FlowLines;
 use ruvi_core::layout::SplitAxis;
 use ruvi_core::review::{
-    BaseLines, DiffSide, ReviewFile, ReviewLayout, ReviewSession, ReviewSnapshot,
+    BaseLines, DiffSide, HunkDecision, ReviewFile, ReviewLayout, ReviewSession, ReviewSnapshot,
 };
 use ruvi_core::statusline::guess_filetype;
 use ruvi_core::tx::BufferVersion;
 use ruvi_protocols::jsonrpc::ResponseError;
 
 use super::review::{PluginReviews, req_failed};
+use super::review_list::{LIST_BAR_ROWS, hunk_of_heading};
 
 /// Rows the review bar takes under the windows of a review tab.
 pub(crate) const REVIEW_BAR_ROWS: u16 = 1;
@@ -50,8 +51,8 @@ pub(crate) struct ReviewView {
     /// The view the user picked; `None` follows the recommended one.
     chosen: Option<ReviewLayout>,
     /// File and draft version the inline view's virtual lines were drawn
-    /// for.
-    drawn: Option<(usize, BufferVersion)>,
+    /// for, with the answers they show.
+    drawn: Option<(usize, BufferVersion, Vec<HunkDecision>)>,
     /// Hunks the cursor has been on, as `(file, first base line, base line
     /// count)`: the base text never changes, so edits to the proposal that
     /// renumber the hunks cannot mark an unseen hunk as seen.
@@ -118,7 +119,11 @@ impl ReviewView {
         let base_win = editor.active_window().id;
         let draft_win = editor.split_active(SplitAxis::Vertical, true);
         let _ = editor.delete_buffer(placeholder, true);
-        let _ = editor.set_tab_dock_rows(tab, REVIEW_BAR_ROWS);
+        let bar_rows = match session.list {
+            Some(_) => LIST_BAR_ROWS,
+            None => REVIEW_BAR_ROWS,
+        };
+        let _ = editor.set_tab_dock_rows(tab, bar_rows);
         let mut view = Self {
             tab,
             came_from,
@@ -281,7 +286,12 @@ impl ReviewView {
             return None;
         };
         let row = editor.cursor_row_byte_col().0.0;
-        let hunk = session.files.get(self.shown)?.hunk_at_row(side, row)?;
+        let file = session.files.get(self.shown)?;
+        let heading = || {
+            session.list.as_ref()?;
+            hunk_of_heading(file, row)
+        };
+        let hunk = file.hunk_at_row(side, row).or_else(heading)?;
         Some((self.shown, hunk))
     }
 
