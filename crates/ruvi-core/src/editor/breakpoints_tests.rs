@@ -112,3 +112,64 @@ fn saved_breakpoints_reach_open_files_and_those_opened_later() {
     assert!(editor.active_buffer().breakpoints().get(1).is_some());
     assert_eq!(editor.breakpoints().len(), 2);
 }
+
+#[test]
+fn breakpoints_revision_advances_on_mutations_and_shifts() {
+    let dir = tempfile::tempdir().unwrap();
+    let (file, renamed) = (dir.path().join("a.rs"), dir.path().join("b.rs"));
+    fs::write(&file, "one\ntwo\nthree\nfour\n").unwrap();
+    let mut editor = EditorState::new();
+    let id = editor.open_file(&file).unwrap();
+    let r0 = editor.breakpoints_revision();
+
+    // Setting and removing breakpoints advances revision; no-op removal does not.
+    editor.set_breakpoint(id, 2, None);
+    assert_eq!(editor.breakpoints_revision(), r0);
+    editor.set_breakpoint(id, 2, Some(Breakpoint::default()));
+    let r1 = editor.breakpoints_revision();
+    assert!(r1 > r0);
+    editor.set_breakpoint(id, 2, Some(Breakpoint::default()));
+    assert_eq!(editor.breakpoints_revision(), r1);
+
+    // Editing below the breakpoint does not move it or advance revision.
+    let end = editor.active_buffer().len_bytes();
+    let edits = vec![crate::tx::Edit::new(ByteIdx(end), ByteIdx(end), "five\n")];
+    let changes = crate::tx::ChangeSet::from_sorted_edits(edits).unwrap();
+    let tx = Transaction::new(changes, None, None, None, TxOrigin::User);
+    editor.commit_buffer(id, tx).unwrap();
+    assert_eq!(editor.breakpoints_revision(), r1);
+
+    // Inserting a line above the breakpoint shifts it and advances revision.
+    let edits = vec![crate::tx::Edit::new(ByteIdx(0), ByteIdx(0), "zero\n")];
+    let changes = crate::tx::ChangeSet::from_sorted_edits(edits).unwrap();
+    let tx = Transaction::new(changes, None, None, None, TxOrigin::User);
+    editor.commit_buffer(id, tx).unwrap();
+    let r2 = editor.breakpoints_revision();
+    assert!(r2 > r1);
+
+    // Undo shifts it back and advances revision; redo shifts it forward again.
+    editor.undo_active().unwrap();
+    let r3 = editor.breakpoints_revision();
+    assert!(r3 > r2);
+    editor.redo_active().unwrap();
+    let r4 = editor.breakpoints_revision();
+    assert!(r4 > r3);
+
+    // Reloading a shorter file clamps the breakpoint and advances revision.
+    fs::write(&file, "only\n").unwrap();
+    editor.reload_buffer_from_disk(id).unwrap();
+    let r5 = editor.breakpoints_revision();
+    assert!(r5 > r4);
+
+    // Closing (keep_breakpoints), renaming, and reopening (restore_breakpoints) advance revision.
+    editor.drop_buffer(id);
+    let r6 = editor.breakpoints_revision();
+    assert!(r6 > r5);
+    fs::rename(&file, &renamed).unwrap();
+    editor.rename_open_buffer_path(&file, &renamed);
+    let r7 = editor.breakpoints_revision();
+    assert!(r7 > r6);
+    editor.open_file(&renamed).unwrap();
+    let r8 = editor.breakpoints_revision();
+    assert!(r8 > r7);
+}

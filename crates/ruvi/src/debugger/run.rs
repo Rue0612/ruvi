@@ -18,9 +18,10 @@ use super::cargo::{Job, JobNews, Project, Target, package_dir};
 use super::changes::Seen;
 use super::choose::Chooser;
 use super::output::Output;
-use super::panel::{Panel, short_name};
+use super::panel::Panel;
 use super::stopped::Stopped;
 use super::test_at::TestAt;
+use super::view::StopCache;
 use crate::config::XdgPaths;
 use crate::debuggers::debuggers_dir;
 use crate::lsp::trust::{ServerGate, real_path};
@@ -57,6 +58,8 @@ pub(super) enum Phase {
     Building(Job),
     /// The program runs or is stopped.
     On(Debugger),
+    #[cfg(test)]
+    Mock(std::sync::mpsc::Sender<Order>),
 }
 
 /// The current run, or the last one.
@@ -74,13 +77,18 @@ pub(crate) struct Run {
     asked: BTreeSet<i64>,
     /// The breakpoints the debugger has.
     pub(super) sent: SentBreakpoints,
+    pub(super) synced_breakpoints: Option<(u64, u64)>,
     /// The line to run to, which is a breakpoint until the next stop.
     pub(super) until: Option<(PathBuf, u32)>,
+    pub(super) until_revision: u64,
     pub(super) output: Output,
     pub(super) panel: Panel,
     /// Whether the panel shows (`None` before the first run).
     pub(super) shown: Option<bool>,
     pub(super) status: String,
+    pub(super) revision: u64,
+    pub(super) stop_revision: u64,
+    pub(super) stop_cache: StopCache,
     /// The expression that waits for the user's yes.
     pub(super) question: Option<ExpressionQuestion>,
     /// For the command line.
@@ -108,11 +116,16 @@ impl Run {
             seen: Seen::default(),
             asked: BTreeSet::new(),
             sent: BTreeMap::new(),
+            synced_breakpoints: None,
             until: None,
+            until_revision: 0,
             output: Output::default(),
             panel: Panel::default(),
             shown: None,
             status: String::new(),
+            revision: 0,
+            stop_revision: 0,
+            stop_cache: StopCache::default(),
             question: None,
             message: None,
             requests: Vec::new(),
@@ -184,6 +197,7 @@ impl Run {
             Ok(job) => {
                 "Asking Cargo what can run".clone_into(&mut self.status);
                 self.phase = Phase::Looking(job);
+                self.bump_revision();
             }
             Err(why) => self.say(why),
         }
@@ -200,7 +214,10 @@ impl Run {
     /// Builds `target` of the project at `root`, to run it next.
     pub(super) fn build(&mut self, root: &Path, target: Target, editor: &EditorState) {
         self.output.clear();
-        self.stopped = None;
+        if self.stopped.take().is_some() {
+            self.bump_stop_revision();
+        }
+        self.set_until(None);
         self.seen = Seen::default();
         // The answer is read again before each run: `:trust` can change it.
         if let Err(why) = self.trust(root) {
@@ -220,6 +237,7 @@ impl Run {
                 self.last = Some((root.to_owned(), target));
                 self.shown = Some(true);
                 self.phase = Phase::Building(job);
+                self.bump_revision();
             }
             Err(why) => self.say(why),
         }
@@ -257,15 +275,23 @@ impl Run {
             Ok((debugger, sent)) => {
                 self.status = format!("Starting {}", target.name);
                 self.sent = sent;
+                self.synced_breakpoints =
+                    Some((editor.breakpoints_revision(), self.until_revision));
                 self.phase = Phase::On(debugger);
+                self.bump_revision();
             }
             Err(why) => self.say(why),
         }
     }
 
     pub(super) fn order(&self, order: Order) {
-        if let Phase::On(debugger) = &self.phase {
-            debugger.order(order);
+        match &self.phase {
+            Phase::On(debugger) => debugger.order(order),
+            #[cfg(test)]
+            Phase::Mock(tx) => {
+                let _ = tx.send(order);
+            }
+            _ => {}
         }
     }
 
@@ -280,8 +306,10 @@ impl Run {
 
     /// Ends the program and runs it again.
     pub(super) fn restart(&mut self, editor: &EditorState) {
-        self.phase = Phase::Off;
-        self.stopped = None;
+        self.set_off();
+        if self.stopped.take().is_some() {
+            self.bump_stop_revision();
+        }
         self.go(editor);
     }
 
@@ -298,8 +326,11 @@ impl Run {
         if !self.is_on() {
             return self.say(NOT_RUNNING);
         }
-        self.phase = Phase::Off;
-        self.stopped = None;
+        self.set_off();
+        if self.stopped.take().is_some() {
+            self.bump_stop_revision();
+        }
+        self.set_until(None);
         self.question = None;
         "Ended by you".clone_into(&mut self.status);
     }
@@ -334,7 +365,7 @@ impl Run {
                 self.output.line(OutputKind::Build, &line);
                 continue;
             }
-            self.phase = Phase::Off;
+            self.set_off();
             match news {
                 JobNews::Found(project) => self.found(project),
                 JobNews::Built(program) => self.launch(program, editor),
@@ -342,6 +373,7 @@ impl Run {
                     self.output.line(OutputKind::Error, &why);
                     self.shown = Some(true);
                     self.status = why;
+                    self.bump_revision();
                 }
                 JobNews::Line(_) => {}
             }
@@ -363,7 +395,10 @@ impl Run {
     }
 
     pub(super) fn hear(&mut self, news: News) {
-        let name = self.last.as_ref().map_or("", |(_, target)| &target.name);
+        let name = self
+            .last
+            .as_ref()
+            .map_or_else(String::new, |(_, target)| target.name.clone());
         if matches!(
             news,
             News::Running | News::Stopped(_) | News::Ended(_) | News::Failed(_)
@@ -372,23 +407,26 @@ impl Run {
             self.question = None;
         }
         if matches!(news, News::Stopped(_) | News::Ended(_) | News::Failed(_)) {
-            self.until = None;
+            self.set_until(None);
         }
         match news {
             News::Running => {
                 self.status = format!("Running {name}");
                 self.leave_stop();
+                self.bump_revision();
             }
             News::Stopped(stop) => {
                 self.asked.clear();
                 self.leave_stop();
                 self.stopped = Some(Stopped::new(*stop, std::mem::take(&mut self.seen)));
+                self.bump_stop_revision();
                 self.status = self.stop_status();
                 self.go_to_frame();
             }
             News::Frame(view) => {
                 if let Some(stopped) = &mut self.stopped {
                     stopped.show_call(view);
+                    self.bump_stop_revision();
                     self.go_to_frame();
                 }
             }
@@ -398,6 +436,7 @@ impl Run {
             } => {
                 if let Some(stopped) = &mut self.stopped {
                     stopped.keep_parts(reference, variables);
+                    self.bump_revision();
                 }
             }
             News::Evaluated(answer) => {
@@ -419,15 +458,17 @@ impl Run {
             }
             News::Refused(why) => self.say(why),
             News::Ended(code) => {
-                self.phase = Phase::Off;
-                self.stopped = None;
+                self.set_off();
+                if self.stopped.take().is_some() {
+                    self.bump_stop_revision();
+                }
                 self.status = code.map_or_else(
                     || format!("{name} ended"),
                     |code| format!("{name} ended with code {code}"),
                 );
             }
             News::Failed(why) => {
-                self.phase = Phase::Off;
+                self.set_off();
                 self.output.line(OutputKind::Error, &why);
                 "The debugger did not start".clone_into(&mut self.status);
             }
@@ -438,36 +479,8 @@ impl Run {
     fn leave_stop(&mut self) {
         if let Some(stopped) = self.stopped.take() {
             self.seen = stopped.into_seen();
+            self.bump_stop_revision();
         }
-    }
-
-    /// Where the program stopped and why, in a few words.
-    fn stop_status(&self) -> String {
-        let Some(stopped) = &self.stopped else {
-            return String::new();
-        };
-        let Some(frame) = stopped.frame() else {
-            return "Stopped".to_owned();
-        };
-        let place = Stopped::place(frame);
-        let at = place.map_or_else(
-            || format!("{} in {}", stopped.verb(), short_name(&frame.name)),
-            |(_, row)| format!("{} at line {}", stopped.verb(), row + 1),
-        );
-        if stopped.panicked() {
-            return at;
-        }
-        let points = place.and_then(|(path, _)| self.sent.get(path));
-        let point = points.and_then(|points| points.iter().find(|p| p.line == frame.line));
-        let why = match stopped.stop.reason.as_str() {
-            "breakpoint" => point.and_then(|p| {
-                let hits = p.hit_condition.as_ref().map(|hits| format!("hits {hits}"));
-                p.condition.clone().or(hits)
-            }),
-            "step" => None,
-            _ => stopped.stop.description.clone(),
-        };
-        why.map_or_else(|| at.clone(), |why| format!("{at}: {why}"))
     }
 
     /// Shows the line of the current call.

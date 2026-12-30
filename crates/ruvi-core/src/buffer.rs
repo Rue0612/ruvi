@@ -185,6 +185,7 @@ pub struct Buffer {
     syntax_journal: SyntaxJournal,
     change_history: ChangeHistory,
     breakpoints: Breakpoints,
+    breakpoints_revision: u64,
     inlays: Inlays,
     undo_block: Option<UndoBlock>,
 }
@@ -345,6 +346,7 @@ impl Buffer {
             syntax_journal: SyntaxJournal::default(),
             change_history: ChangeHistory::default(),
             breakpoints: Breakpoints::default(),
+            breakpoints_revision: 0,
             inlays: Inlays::default(),
             undo_block: None,
         }
@@ -370,7 +372,9 @@ impl Buffer {
     fn record_steps(&mut self, steps: Vec<(Rope, ChangeSet)>) {
         for (pre_image, changes) in steps {
             self.inlays.apply(&changes);
-            self.breakpoints.follow(&changes, &pre_image);
+            if self.breakpoints.follow(&changes, &pre_image) {
+                self.breakpoints_revision = self.breakpoints_revision.wrapping_add(1);
+            }
             self.change_history.record(BufferChange {
                 version: self.version,
                 pre_image,
@@ -416,6 +420,12 @@ impl Buffer {
     #[must_use]
     pub const fn breakpoints(&self) -> &Breakpoints {
         &self.breakpoints
+    }
+
+    /// Monotonic revision advanced whenever buffer edits shift or clamp breakpoints.
+    #[must_use]
+    pub(crate) const fn breakpoints_revision(&self) -> u64 {
+        self.breakpoints_revision
     }
 
     /// The breakpoints, to change them.
@@ -761,7 +771,9 @@ impl Buffer {
         self.version = self.version.next();
         self.change_history.reset(self.version);
         self.inlays.replace(Vec::new());
-        self.breakpoints.clamp(self.len_lines());
+        if self.breakpoints.clamp(self.len_lines()) {
+            self.breakpoints_revision = self.breakpoints_revision.wrapping_add(1);
+        }
     }
 
     /// The inlay hints at the current text.
@@ -1077,7 +1089,9 @@ impl Buffer {
         }
 
         self.inlays.apply(&tx.changes);
-        self.breakpoints.follow(&tx.changes, &pre_image);
+        if self.breakpoints.follow(&tx.changes, &pre_image) {
+            self.breakpoints_revision = self.breakpoints_revision.wrapping_add(1);
+        }
         self.change_history.record(BufferChange {
             version: self.version,
             pre_image,

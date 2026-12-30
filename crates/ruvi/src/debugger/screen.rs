@@ -1,11 +1,9 @@
 //! The debugger's windows and panel: their keys, clicks and drawing.
 
-use ruvi_core::debug_view::DebugView;
 use ruvi_core::editor::EditorState;
 use ruvi_core::layout::Rect;
-use ruvi_core::list_scroll::list_scroll;
 use ruvi_core::text_input::TextInput;
-use ruvi_modal::{Action, CommandId, KeyCode, KeyModifiers, KeyPress, KeymapRegistry};
+use ruvi_modal::{Action, CommandId, KeyCode, KeyModifiers, KeyPress};
 use ruvi_protocols::dap::worker::Order;
 use ruvi_protocols::dap::{ExpressionQuestion, Step};
 use ruvi_tui::ui::{CellGrid, MouseButton, MouseEvent, MouseKind, UiTheme};
@@ -15,6 +13,7 @@ use super::panel::Entry;
 use super::run::{Hooks, Run};
 use super::stopped::{Stopped, VariablePath};
 use super::value::{Did, Hover, ValueWindow};
+use super::view::ViewKey;
 use super::watch::variable_of;
 use super::{
     CHOOSE, CONTINUE, EVALUATE, FOCUS_PANEL, KEYS, Offered, PAUSE, RESTART, RUN_TO_CURSOR,
@@ -51,12 +50,12 @@ pub(super) fn plugin_spec(hooks: Hooks) -> PluginSpec {
 pub(crate) struct DebugScreen {
     pub(super) run: Run,
     /// What each line of the panel does, as last shown.
-    entries: Vec<Entry>,
+    pub(super) entries: Vec<Entry>,
     /// Whether the panel has the keys.
-    focused: bool,
-    selected: usize,
+    pub(super) focused: bool,
+    pub(super) selected: usize,
     /// First line of the panel on the screen.
-    top: usize,
+    pub(super) top: usize,
     /// The value of the variable at the cursor or under the mouse.
     pub(super) value: Option<ValueWindow>,
     pub(super) hover: Hover,
@@ -68,6 +67,8 @@ pub(crate) struct DebugScreen {
     asked_saved: bool,
     /// The expression being typed.
     expression: Option<TextInput>,
+    pub(super) revision: u64,
+    pub(super) last_view_key: Option<ViewKey>,
 }
 
 /// The next line from `from` that does something, `by` entries away.
@@ -97,7 +98,13 @@ impl DebugScreen {
             after_saved: None,
             asked_saved: false,
             expression: None,
+            revision: 0,
+            last_view_key: None,
         }
+    }
+
+    const fn bump_revision(&mut self) {
+        self.revision = self.revision.wrapping_add(1);
     }
 
     /// Runs the command `id`.
@@ -135,9 +142,10 @@ impl DebugScreen {
     fn toggle_panel(&mut self) {
         match self.run.shown {
             None => self.run.message = Some(NO_PANEL.to_owned()),
-            Some(shown) => self.run.shown = Some(!shown),
+            Some(shown) => self.run.set_shown(Some(!shown)),
         }
         self.focused = false;
+        self.bump_revision();
     }
 
     pub(super) fn focus_panel(&mut self) {
@@ -145,7 +153,7 @@ impl DebugScreen {
             self.run.message = Some(NO_PANEL.to_owned());
             return;
         }
-        self.run.shown = Some(true);
+        self.run.set_shown(Some(true));
         self.focused = true;
         if self
             .entries
@@ -154,38 +162,7 @@ impl DebugScreen {
         {
             self.selected = step_over_text(&self.entries, 0, 1);
         }
-    }
-
-    /// What the debugger shows now. `rows` is the height of the panel.
-    pub(super) fn view(
-        &mut self,
-        editor: &EditorState,
-        registry: &KeymapRegistry,
-    ) -> Option<DebugView> {
-        let Some((mut view, entries)) = self.run.view(editor, registry, self.focused) else {
-            self.focused = false;
-            return None;
-        };
-        let before = std::mem::replace(&mut self.entries, entries);
-        // The selected line can be somewhere else now.
-        if let Some(entry) = before.get(self.selected)
-            && let Some(at) = self.entries.iter().position(|new| new == entry)
-            && self.entries.get(self.selected) != Some(entry)
-        {
-            self.selected = at;
-        }
-        let total = self.entries.len();
-        self.selected = self.selected.min(total.saturating_sub(1));
-        let rows = editor.shown_debug_areas().panel;
-        let rows = rows.map_or(total, |panel| usize::from(panel.height));
-        self.top = if self.focused {
-            list_scroll(self.top, self.selected, total, rows, 0)
-        } else {
-            self.top.min(total.saturating_sub(rows))
-        };
-        view.panel_top = self.top;
-        view.selected = self.focused.then_some(self.selected);
-        Some(view)
+        self.bump_revision();
     }
 
     /// Does what the selected line of the panel says.
@@ -206,6 +183,7 @@ impl DebugScreen {
             }
             Some(Entry::Breakpoint(path, row)) => {
                 self.focused = false;
+                self.bump_revision();
                 cx.request(HostRequest::OpenFileAt { path, row, col: 0 });
             }
             Some(Entry::Text | Entry::Value(_)) | None => {}
@@ -226,6 +204,7 @@ impl DebugScreen {
             let parent = Entry::Variable(path[..path.len() - 1].to_vec());
             let found = self.entries.iter().position(|entry| *entry == parent);
             self.selected = found.unwrap_or(self.selected);
+            self.bump_revision();
         }
     }
 
@@ -259,6 +238,7 @@ impl DebugScreen {
         if self.entries.get(line).is_some_and(|e| *e != Entry::Text) {
             self.selected = line;
             self.focused = true;
+            self.bump_revision();
         }
         let path = self.selected_variable().filter(|_| self.selected == line);
         let watched = path.map(|path| self.run.panel.is_watched(&path));
@@ -299,6 +279,7 @@ impl DebugScreen {
             KeyCode::Char(':') => cx.request(HostRequest::CommandLine(String::new())),
             _ => Self::debug_key(key, cx),
         }
+        self.bump_revision();
     }
 
     /// The debugger's keys of one press, such as `<F5>`, work from the panel.
@@ -368,6 +349,7 @@ impl DebugScreen {
         let Some(panel) = areas.panel.filter(inside) else {
             if pressed {
                 self.focused = false;
+                self.bump_revision();
             }
             return false;
         };
@@ -376,11 +358,13 @@ impl DebugScreen {
             self.top = self.top.saturating_add_signed(wheel).min(most);
             let last = (self.top + usize::from(panel.height)).saturating_sub(1);
             self.selected = self.selected.clamp(self.top, last);
+            self.bump_revision();
         } else if pressed {
             let line = self.top + usize::from(mouse.row - panel.row);
             if self.entries.get(line).is_some_and(|e| *e != Entry::Text) {
                 self.selected = line;
                 self.focused = true;
+                self.bump_revision();
                 self.enter(cx);
             }
         }
@@ -402,6 +386,7 @@ impl Plugin for DebugScreen {
         let asks = self.expression.is_some() || self.run.chooser.is_some();
         if !asks {
             self.focused = false;
+            self.bump_revision();
         }
         !asks
     }

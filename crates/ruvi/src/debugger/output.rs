@@ -19,6 +19,7 @@ pub(super) struct Output {
     up: usize,
     /// How many of the lines came since the program last went on.
     new: usize,
+    revision: u64,
 }
 
 /// What a panic prints between its thread and its place.
@@ -27,8 +28,16 @@ const PANICKED: &str = " panicked at ";
 const AFTER_PANIC: [&str; 2] = ["note: ", "stack backtrace:"];
 
 impl Output {
+    pub(super) const fn revision(&self) -> u64 {
+        self.revision
+    }
+
     pub(super) fn clear(&mut self) {
-        *self = Self::default();
+        let revision = self.revision.wrapping_add(1);
+        *self = Self {
+            revision,
+            ..Self::default()
+        };
     }
 
     /// Adds `text`, which can end in the middle of a line.
@@ -78,11 +87,15 @@ impl Output {
             self.lines.pop_front();
             self.scroll(0);
         }
+        self.revision = self.revision.wrapping_add(1);
     }
 
     /// The program goes on.
     pub(super) const fn go_on(&mut self) {
-        self.new = 0;
+        if self.new != 0 {
+            self.new = 0;
+            self.revision = self.revision.wrapping_add(1);
+        }
     }
 
     /// The message of the panic the program printed since it last went on.
@@ -101,7 +114,11 @@ impl Output {
     /// Scrolls the view, up when `lines` is positive.
     pub(super) fn scroll(&mut self, lines: isize) {
         let most = self.lines.len().saturating_sub(1);
-        self.up = self.up.saturating_add_signed(lines).min(most);
+        let next = self.up.saturating_add_signed(lines).min(most);
+        if next != self.up {
+            self.up = next;
+            self.revision = self.revision.wrapping_add(1);
+        }
     }
 
     /// The lines to show.

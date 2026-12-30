@@ -165,7 +165,9 @@ impl EditorState {
             }
         }
         self.keep_breakpoints(id);
-        self.buffers.remove(&id);
+        if self.buffers.remove(&id).is_some() {
+            self.bump_buffers_revision();
+        }
         self.unsaved.scratch.remove(&id);
         self.unsaved.drafts.remove(&id);
         self.unsaved.names.remove(&id);

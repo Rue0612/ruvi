@@ -203,6 +203,7 @@ impl EditorState {
         self.next_buffer_id = self.next_buffer_id.saturating_add(1);
         self.restore_breakpoints(&mut buf);
         self.buffers.insert(id, buf);
+        self.bump_buffers_revision();
         id
     }
 

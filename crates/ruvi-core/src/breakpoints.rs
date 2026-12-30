@@ -111,31 +111,52 @@ impl Breakpoints {
     }
 
     /// Turns on those that wait for the user's yes, or takes them away.
-    pub(crate) fn settle_waiting(&mut self, turn_on: bool) {
-        self.0.retain(|_, point| turn_on || !point.waiting);
-        for point in self.0.values_mut() {
-            point.waiting = false;
+    /// Returns whether any breakpoint changed.
+    pub(crate) fn settle_waiting(&mut self, turn_on: bool) -> bool {
+        let mut changed = false;
+        if !turn_on {
+            let before = self.0.len();
+            self.0.retain(|_, point| !point.waiting);
+            changed = self.0.len() != before;
         }
+        for point in self.0.values_mut() {
+            if point.waiting {
+                point.waiting = false;
+                changed = true;
+            }
+        }
+        changed
     }
 
     /// Follows `changes` made to the text `before`. A breakpoint goes when
     /// its whole line is deleted. Two that end on one line leave the first.
-    pub(crate) fn follow(&mut self, changes: &ChangeSet, before: &Rope) {
-        self.move_rows(|row| row_after(row, changes.edits(), before));
+    /// Returns whether any breakpoint moved or was removed.
+    pub(crate) fn follow(&mut self, changes: &ChangeSet, before: &Rope) -> bool {
+        self.move_rows(|row| row_after(row, changes.edits(), before))
     }
 
     /// Keeps every breakpoint inside a text of `lines` lines that replaced
-    /// the old one whole.
-    pub(crate) fn clamp(&mut self, lines: usize) {
-        self.move_rows(|row| Some(row.min(lines.saturating_sub(1))));
+    /// the old one whole. Returns whether any breakpoint moved.
+    pub(crate) fn clamp(&mut self, lines: usize) -> bool {
+        self.move_rows(|row| Some(row.min(lines.saturating_sub(1))))
     }
 
-    fn move_rows(&mut self, to: impl Fn(usize) -> Option<usize>) {
+    fn move_rows(&mut self, to: impl Fn(usize) -> Option<usize>) -> bool {
+        if self.0.is_empty() {
+            return false;
+        }
+        let mut changed = false;
         for (row, point) in std::mem::take(&mut self.0) {
-            if let Some(row) = to(row) {
-                self.0.entry(row).or_insert(point);
+            if let Some(next) = to(row) {
+                if next != row || self.0.contains_key(&next) {
+                    changed = true;
+                }
+                self.0.entry(next).or_insert(point);
+            } else {
+                changed = true;
             }
         }
+        changed
     }
 }
 

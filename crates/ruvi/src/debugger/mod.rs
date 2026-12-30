@@ -229,9 +229,13 @@ pub(crate) fn tick(
 }
 
 fn show(editor: &mut EditorState, registry: &KeymapRegistry, plugins: &mut PluginHost) -> bool {
-    let screen = plugins.get_mut::<DebugScreen>();
-    let view = screen.and_then(|screen| screen.view(editor, registry));
-    editor.set_debug_view(view)
+    let Some(screen) = plugins.get_mut::<DebugScreen>() else {
+        return false;
+    };
+    match screen.view_if_changed(editor, registry) {
+        view::ViewUpdate::Unchanged => false,
+        view::ViewUpdate::Changed(view) => editor.set_debug_view(view),
+    }
 }
 
 /// The command whose hint is under a click, in the row of the messages.
@@ -318,5 +322,7 @@ pub(crate) fn answer(
     }
 }
 
+#[cfg(test)]
+mod cache_tests;
 #[cfg(test)]
 mod tests;

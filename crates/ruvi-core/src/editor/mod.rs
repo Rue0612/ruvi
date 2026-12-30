@@ -661,6 +661,10 @@ pub struct EditorState {
     git_diff: Option<git_views::GitDiff>,
     /// Breakpoints of files that are not open.
     closed_breakpoints: BTreeMap<PathBuf, Breakpoints>,
+    /// Monotonic revision advanced whenever any breakpoint changes.
+    breakpoints_revision: u64,
+    /// Monotonic revision advanced whenever the set of open buffers or their paths changes.
+    buffers_revision: u64,
     default_options: WindowOptions,
     #[cfg(feature = "treesitter")]
     syntax_map: crate::syntax_map::SyntaxMap,
@@ -779,6 +783,8 @@ impl EditorState {
             git_marks: BTreeMap::new(),
             git_diff: None,
             closed_breakpoints: BTreeMap::new(),
+            breakpoints_revision: 0,
+            buffers_revision: 0,
             default_options: options,
             #[cfg(feature = "treesitter")]
             syntax_map: crate::syntax_map::SyntaxMap::default(),

@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use ruvi_modal::KeymapRegistry;
 use ruvi_protocols::dap::types::{Scope, Source, StackFrame, Variable};
 use ruvi_protocols::dap::worker::{FrameView, News, Stop};
 

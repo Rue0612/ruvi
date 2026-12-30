@@ -46,6 +46,7 @@ pub(super) struct Panel {
     others: bool,
     /// The variables the user watches.
     watched: Vec<VariablePath>,
+    revision: u64,
 }
 
 impl Default for Panel {
@@ -54,6 +55,7 @@ impl Default for Panel {
             open: BTreeSet::from([vec![LOCAL.to_owned()]]),
             others: false,
             watched: Vec::new(),
+            revision: 0,
         }
     }
 }
@@ -139,14 +141,20 @@ pub(super) fn short_name(name: &str) -> &str {
 }
 
 impl Panel {
+    pub(super) const fn revision(&self) -> u64 {
+        self.revision
+    }
+
     pub(super) fn toggle(&mut self, path: VariablePath) {
         if !self.open.remove(&path) {
             self.open.insert(path);
         }
+        self.revision = self.revision.wrapping_add(1);
     }
 
     pub(super) const fn toggle_others(&mut self) {
         self.others = !self.others;
+        self.revision = self.revision.wrapping_add(1);
     }
 
     pub(super) fn is_open(&self, path: &VariablePath) -> bool {
@@ -160,6 +168,7 @@ impl Panel {
         } else {
             self.watched.push(path);
         }
+        self.revision = self.revision.wrapping_add(1);
     }
 
     pub(super) fn is_watched(&self, path: &VariablePath) -> bool {
@@ -173,6 +182,8 @@ impl Panel {
         breakpoints: &[PlacedBreakpoint<'_>],
         root: &Path,
     ) -> Lines {
+        #[cfg(test)]
+        super::view::metrics::record_panel_lines();
         let mut lines = Lines::default();
         if let Some(stopped) = stopped {
             lines.title("Variables");

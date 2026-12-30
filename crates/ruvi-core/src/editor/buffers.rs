@@ -5,6 +5,16 @@ use super::scratch::DRAFT_WRITE_ERROR;
 use super::*;
 
 impl EditorState {
+    /// Monotonic revision advanced whenever the set of open buffers or their paths changes.
+    #[must_use]
+    pub const fn buffers_revision(&self) -> u64 {
+        self.buffers_revision
+    }
+
+    pub(super) const fn bump_buffers_revision(&mut self) {
+        self.buffers_revision = self.buffers_revision.wrapping_add(1);
+    }
+
     /// Whether buffer `id` holds nothing of the user's: it was loaded by
     /// [`Self::open_file_hidden`], no window has shown it since, and it has
     /// no unsaved change.
@@ -115,9 +125,16 @@ impl EditorState {
     }
 
     fn take_reloaded(&mut self, id: BufferId, reloaded: Buffer) {
+        let mut breakpoints_moved = false;
         if let Some(buf) = self.buffers.get_mut(&id) {
+            let before = buf.breakpoints_revision();
             buf.replace_from_disk(reloaded);
+            breakpoints_moved = buf.breakpoints_revision() != before;
         }
+        if breakpoints_moved {
+            self.bump_breakpoints_revision();
+        }
+        self.bump_buffers_revision();
         self.sync_windows_for_buffer(id, BufferEdits::Reset);
         self.invalidate_diff_cache_for_buffer(id);
     }
@@ -125,15 +142,30 @@ impl EditorState {
     /// Updates open buffer path and file identity when a file is renamed on disk.
     pub fn rename_open_buffer_path(&mut self, old_path: &Path, new_path: &Path) {
         let new_identity = io::file_identity(new_path);
+        let mut renamed_buffer = false;
+        let mut breakpoints_changed = false;
         for buf in self.buffers.values_mut() {
             if buf.path().is_some_and(|p| p == old_path) {
                 buf.set_path(Some(new_path.to_path_buf()));
                 buf.set_file_identity(new_identity);
+                renamed_buffer = true;
+                if !buf.breakpoints().is_empty() {
+                    breakpoints_changed = true;
+                }
             }
         }
         if let Some(points) = self.closed_breakpoints.remove(old_path) {
+            if !points.is_empty() {
+                breakpoints_changed = true;
+            }
             self.closed_breakpoints
                 .insert(new_path.to_path_buf(), points);
+        }
+        if renamed_buffer {
+            self.bump_buffers_revision();
+        }
+        if breakpoints_changed {
+            self.bump_breakpoints_revision();
         }
         for gm in self.global_marks.values_mut() {
             if gm.path.as_deref() == Some(old_path) {
@@ -169,7 +201,13 @@ impl EditorState {
             return Err(IoError::OpenElsewhere(path.to_path_buf()));
         }
         let buf = self.buffers.get_mut(&bid).ok_or(IoError::NoFileName)?;
+        let before_bp = buf.breakpoints_revision();
         let (path, edits) = io::save_and_complete(buf, path, force)?;
+        let bp_moved = buf.breakpoints_revision() != before_bp;
+        self.bump_buffers_revision();
+        if bp_moved {
+            self.bump_breakpoints_revision();
+        }
         if !edits.is_empty() {
             self.sync_windows_for_buffer(bid, BufferEdits::Incremental(&edits));
             self.invalidate_diff_cache_for_buffer(bid);
@@ -227,13 +265,18 @@ impl EditorState {
             self.undo_origin = None;
         }
         let cursor_after = tx.cursor_after;
-        let edits = {
+        let (edits, bp_moved) = {
             let buf = self
                 .buffers
                 .get_mut(&buffer_id)
                 .ok_or(TxError::OutOfBounds { offset: 0, len: 0 })?;
-            buf.commit(tx)?
+            let before = buf.breakpoints_revision();
+            let edits = buf.commit(tx)?;
+            (edits, buf.breakpoints_revision() != before)
         };
+        if bp_moved {
+            self.bump_breakpoints_revision();
+        }
 
         let old_top = self.windows[&self.active_window].top_visual_row;
         let active_wid = self.active_window;
@@ -276,13 +319,18 @@ impl EditorState {
         if self.unsaved.scratch.contains(&bid) {
             return Err(TxError::NotModifiable);
         }
-        let outcome = {
+        let (outcome, bp_moved) = {
             let buf = self
                 .buffers
                 .get_mut(&bid)
                 .expect("active buffer must exist");
-            buf.undo()?
+            let before = buf.breakpoints_revision();
+            let outcome = buf.undo()?;
+            (outcome, buf.breakpoints_revision() != before)
         };
+        if bp_moved {
+            self.bump_breakpoints_revision();
+        }
         if let Some(ref out) = outcome {
             let max_char = self.buffers[&bid].text_end().0;
             if let Some(c) = out.cursor
@@ -305,13 +353,18 @@ impl EditorState {
         if self.unsaved.scratch.contains(&bid) {
             return Err(TxError::NotModifiable);
         }
-        let outcome = {
+        let (outcome, bp_moved) = {
             let buf = self
                 .buffers
                 .get_mut(&bid)
                 .expect("active buffer must exist");
-            buf.redo()?
+            let before = buf.breakpoints_revision();
+            let outcome = buf.redo()?;
+            (outcome, buf.breakpoints_revision() != before)
         };
+        if bp_moved {
+            self.bump_breakpoints_revision();
+        }
         if let Some(ref out) = outcome {
             let max_char = self.buffers[&bid].text_end().0;
             if let Some(c) = out.cursor
@@ -359,6 +412,7 @@ impl EditorState {
             let referenced_elsewhere = self.windows.values().any(|w| w.buffer_id == old_id);
             if !referenced_elsewhere {
                 self.buffers.remove(&old_id);
+                self.bump_buffers_revision();
                 for win in self.windows.values_mut() {
                     if win.alternate_buffer == Some(old_id) {
                         win.alternate_buffer = None;

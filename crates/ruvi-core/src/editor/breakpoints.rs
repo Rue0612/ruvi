@@ -40,15 +40,32 @@ impl EditorState {
         file && !self.is_scratch(id) && !self.is_draft(id)
     }
 
+    /// Monotonic revision advanced whenever any breakpoint changes.
+    #[must_use]
+    pub const fn breakpoints_revision(&self) -> u64 {
+        self.breakpoints_revision
+    }
+
+    pub(super) const fn bump_breakpoints_revision(&mut self) {
+        self.breakpoints_revision = self.breakpoints_revision.wrapping_add(1);
+    }
+
     /// Sets or takes away the breakpoint of `row` in buffer `id`.
     pub fn set_breakpoint(&mut self, id: BufferId, row: usize, breakpoint: Option<Breakpoint>) {
         let Some(buffer) = self.buffers.get_mut(&id) else {
             return;
         };
         let points = buffer.breakpoints_mut();
-        match breakpoint {
-            Some(breakpoint) => points.set(row, breakpoint),
-            None => drop(points.remove(row)),
+        let changed = match breakpoint {
+            Some(breakpoint) => {
+                let differs = points.get(row) != Some(&breakpoint);
+                points.set(row, breakpoint);
+                differs
+            }
+            None => points.remove(row).is_some(),
+        };
+        if changed {
+            self.bump_breakpoints_revision();
         }
     }
 
@@ -90,25 +107,39 @@ impl EditorState {
     /// The user's answer about the breakpoints that wait: turns them on, or
     /// takes them away.
     pub fn settle_waiting_breakpoints(&mut self, turn_on: bool) {
+        let mut changed = false;
         let open = self.buffers.values_mut().map(Buffer::breakpoints_mut);
         for points in open.chain(self.closed_breakpoints.values_mut()) {
-            points.settle_waiting(turn_on);
+            changed |= points.settle_waiting(turn_on);
+        }
+        if changed {
+            self.bump_breakpoints_revision();
         }
     }
 
     /// Puts back the breakpoints of `files`, by their real paths, as they were
     /// saved. A file that has some already keeps its own.
     pub fn add_saved_breakpoints(&mut self, mut files: BTreeMap<PathBuf, Breakpoints>) {
+        let mut changed = false;
         for buffer in self.buffers.values_mut() {
             let real = buffer.path().map(|path| normalize_persistence_path(path));
             let saved = real.and_then(|real| files.remove(&real));
             if let Some(mut points) = saved.filter(|_| buffer.breakpoints().is_empty()) {
                 points.clamp(buffer.rope().len_lines());
+                if !points.is_empty() {
+                    changed = true;
+                }
                 *buffer.breakpoints_mut() = points;
             }
         }
         for (path, points) in files {
+            if !self.closed_breakpoints.contains_key(&path) && !points.is_empty() {
+                changed = true;
+            }
             self.closed_breakpoints.entry(path).or_insert(points);
+        }
+        if changed {
+            self.bump_breakpoints_revision();
         }
     }
 
@@ -120,6 +151,7 @@ impl EditorState {
         {
             let points = std::mem::take(buffer.breakpoints_mut());
             self.closed_breakpoints.insert(path, points);
+            self.bump_breakpoints_revision();
         }
     }
 
@@ -139,6 +171,7 @@ impl EditorState {
         if let Some(mut points) = points {
             points.clamp(buffer.len_lines());
             *buffer.breakpoints_mut() = points;
+            self.bump_breakpoints_revision();
         }
     }
 }
