@@ -133,6 +133,10 @@ pub fn show(editor: &mut EditorState, kind: NavKind, outcome: NavOutcome) -> Opt
         }
         NavOutcome::Locations(found) => show_locations(editor, kind, &found),
         NavOutcome::Nothing => Some(format!("No {} found", kind.label())),
+        NavOutcome::Stale => Some(format!(
+            "The language server was busy: ask for the {} again",
+            kind.label()
+        )),
         NavOutcome::Unsupported => Some(format!("No language server gives {}", kind.label())),
         NavOutcome::Failed(why) => Some(format!("Language server: {why}")),
     }

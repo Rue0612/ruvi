@@ -133,8 +133,9 @@ impl LspSync {
             return true;
         }
         let moved_on = question.place.version != editor.active_buffer().version();
-        if moved_on && reply.outcome != NavOutcome::Unsupported {
-            // The server saw a newer text than the question: ask about that.
+        let unknown = moved_on && reply.outcome != NavOutcome::Unsupported;
+        if unknown || reply.outcome == NavOutcome::Stale {
+            // This says nothing about the call: ask again at the next place.
             state.follows = true;
             return false;
         }

@@ -134,6 +134,9 @@ pub enum NavOutcome {
     Locations(Vec<NavLocation>),
     /// A server answered but had nothing.
     Nothing,
+    /// The text moved on, or the server gave up because it learned more about
+    /// the project meanwhile. The same question may get an answer now.
+    Stale,
     /// No attached server can answer this.
     Unsupported,
     /// The request failed or timed out.
@@ -237,7 +240,7 @@ async fn ask(clients: &[Arc<LspClient>], request: &Arc<NavRequest>) -> NavOutcom
                     Ok(Ok(NavOutcome::Nothing)) => Step::Fallback(NavOutcome::Nothing),
                     Ok(Ok(found)) => Step::Ready(found),
                     Ok(Err(RequestError::Stale)) => {
-                        Step::stale(&client, &uri, request.version, NavOutcome::Nothing)
+                        Step::stale(&client, &uri, request.version, NavOutcome::Stale)
                     }
                     Ok(Err(err)) => Step::Fallback(NavOutcome::Failed(err.to_string())),
                     Err(_) => {

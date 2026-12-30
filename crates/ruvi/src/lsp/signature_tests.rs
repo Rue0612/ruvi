@@ -14,7 +14,8 @@ use ruvi_protocols::lsp::sync::{Setup, SyncHandle};
 use super::*;
 
 /// Knows one function, `f`, on a line of ASCII text: the current parameter is
-/// how many commas are between its `(` and the cursor.
+/// how many commas are between its `(` and the cursor. It gives up after a
+/// `9`, as rust-analyzer does when it learns more about the project meanwhile.
 const FAKE_SERVER: &str = r#"
 import json, sys
 def read():
@@ -53,6 +54,8 @@ while True:
         text = p["textDocument"]["text"]
     elif method == "textDocument/didChange":
         text = p["contentChanges"][-1]["text"]
+    elif method == "textDocument/signatureHelp" and text[:p["position"]["character"]].endswith("9"):
+        send({"jsonrpc": "2.0", "id": m["id"], "error": {"code": -32801, "message": "content modified"}})
     elif method == "textDocument/signatureHelp":
         send({"jsonrpc": "2.0", "id": m["id"], "result": help(text[:p["position"]["character"]])})
     elif method == "shutdown":
@@ -180,6 +183,26 @@ fn an_answer_to_an_older_text_is_followed_by_the_right_one() {
     let Some(mut rig) = Rig::new("f") else { return };
     rig.type_text("(1, 2");
     rig.wait_for(Some("b: u8"));
+}
+
+/// Regression: the signature closed, and stayed closed until the next `,`.
+#[test]
+fn a_server_that_gives_up_closes_nothing() {
+    let Some(mut rig) = Rig::new("f") else { return };
+    rig.type_text("(");
+    rig.wait_for(Some("a: u8"));
+    rig.type_text("9");
+    rig.settle();
+    assert_eq!(rig.current().as_deref(), Some("a: u8"));
+    // Also when it was the first question.
+    rig.press(KeyCode::Esc);
+    rig.tick();
+    rig.editor.set_signature(None);
+    rig.press(KeyCode::Char('S'));
+    rig.type_text("f(9");
+    rig.settle();
+    rig.type_text("1");
+    rig.wait_for(Some("a: u8"));
 }
 
 #[test]
