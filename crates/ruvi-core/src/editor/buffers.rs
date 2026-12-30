@@ -407,6 +407,7 @@ impl EditorState {
     /// at `places` still on their text.
     fn sync_windows_with(&mut self, buffer_id: BufferId, edits: &[InputEdit], places: &[Place]) {
         self.follow_text(places, edits);
+        self.follow_places(buffer_id, edits);
         self.sync_windows_for_buffer(buffer_id, BufferEdits::Incremental(edits));
         self.keep_heights(places);
     }

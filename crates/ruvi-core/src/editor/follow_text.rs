@@ -1,9 +1,13 @@
 //! The cursors of the windows that show a changed text: each stays on the
 //! text it was on, and that text at the same height of the window.
 
+use std::path::PathBuf;
+
 use super::{BufferId, EditorState, WindowId, WindowState, cursor_row_byte_col_for};
 use crate::buffer::Buffer;
 use crate::coords::{CharIdx, VisualRow};
+use crate::moved_lines::follow_lines;
+use crate::quickfix::QuickfixList;
 use crate::tx::InputEdit;
 
 /// Where the cursor of a window was before a change.
@@ -39,6 +43,33 @@ impl EditorState {
             let rope = self.buffers[&win.buffer_id].rope();
             let byte = place.after(edits).min(rope.len_bytes());
             win.cursor = CharIdx(rope.byte_to_char(byte));
+        }
+    }
+
+    /// Moves the global marks, the jumps and the lists of errors in `buffer`
+    /// along with `edits`.
+    pub(super) fn follow_places(&mut self, buffer: BufferId, edits: &[InputEdit]) {
+        let file = self.buffers.get(&buffer).and_then(Buffer::path);
+        // One kept from another session, or from before the file was closed,
+        // only has the path.
+        let is_here = |id: Option<BufferId>, path: Option<&PathBuf>| {
+            id == Some(buffer) || (path.is_some() && path == file)
+        };
+        let marks = self.global_marks.values_mut();
+        let marks = marks.filter(|mark| is_here(mark.buffer_id, mark.path.as_ref()));
+        follow_lines(marks.map(|mark| &mut mark.row), edits);
+
+        let error_rows = |list: &'_ mut QuickfixList| {
+            let entries = list.entries_mut().iter_mut();
+            let entries = entries.filter(|e| is_here(e.buffer_id, Some(&e.path)));
+            follow_lines(entries.map(|entry| &mut entry.row), edits);
+        };
+        error_rows(&mut self.quickfix);
+        for win in self.windows.values_mut() {
+            error_rows(&mut win.loclist);
+            let jumps = win.jumplist.entries_mut().iter_mut();
+            let jumps = jumps.filter(|jump| is_here(Some(jump.buffer_id), jump.path.as_ref()));
+            follow_lines(jumps.map(|jump| &mut jump.row), edits);
         }
     }
 

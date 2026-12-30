@@ -8,7 +8,7 @@ Accepted, 2026-12-30
 - A file that Ruvi doesn't read whole as text, before or after, is replaced whole and has no history.
 - A plugin's review that was followed through undo (0050) stops being followed, as before: what counts is what the disk has.
 
-The cursors of the other windows also follow every other change of the text, and their view doesn't scroll.
+The cursors of the other windows also follow every other change of the text, and their view doesn't scroll. So do the places kept by line: `<C-o>`, `g;`, `'A`, `gi` and the lists of errors, as in Vim.
 
 **Why:** formatting with `:w | !cargo fmt`, a `git checkout` or an agent's edit threw away the whole undo history and the marks, and left the cursor on other text. Neovim keeps the undo (`undoreload`).
 
