@@ -65,13 +65,13 @@ You can click the markers too. Theme keys: `folded_fg`, `folded_bg`, `foldcolumn
 
 ## Gutter (`statuscolumn`)
 
-From left to right: signs and marks, line number, fold marker or Git sign (`:help git-signs`), as in `q   12 ▾ fn main() {`. Options: `[statuscolumn]`. Theme keys: `mark_sign_fg`, `sign_fg`, `gutter_fg`, `gutter_active_fg`, `foldcolumn_fg`.
+From left to right: signs and marks, line number, fold marker, Git sign (`:help git-signs`), as in `q   12 ▾+ fn main() {`. Options: `[statuscolumn]`. Theme keys: `mark_sign_fg`, `sign_fg`, `gutter_fg`, `gutter_active_fg`, `foldcolumn_fg`.
 
 ## Git signs (`git-signs`)
 
-Works like gitsigns.nvim. In a file of a Git repository, each line that differs from the index has a sign, updated as you type: `+` added, `~` changed (also when more lines went than came), `_` lines deleted below, `‾` lines deleted above the first line, `┆` a file Git doesn't track. Ignored and unmerged files, diffs and reviews have none.
+Works like gitsigns.nvim. In a file of a Git repository, each line that differs from the index has a sign, updated as you type: `+` added, `~` changed (also when more lines went than came), `_` lines deleted below, `‾` lines deleted above the first line. In a file Git doesn't track every line is new, so there is no sign and the numbers keep their color; `untracked = "┆"` in `[git_signs.chars]` shows a faint one. Ignored and unmerged files, diffs and reviews have none.
 
-The sign shares the column of the fold marker, which wins. With no fold column it goes in the sign column, and `signcolumn = "no"` hides it.
+The sign has its own column, after the fold marker. With `foldcolumn = false` it goes in the last cell of the sign column, where another sign of the line comes first, and with no sign column either, in the space after the number.
 
 - `]c` / `[c` — Next / previous change, from the last to the first too. In a diff, the next / previous diff hunk
 - `git.next_change` / `git.prev_change` — The same, to bind other keys in `[keymaps]`
