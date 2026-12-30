@@ -28,11 +28,11 @@ A plugin's message, or why a debugged program stopped, is under its line and wra
 
 A box with a bar in the severity's color and the message, nothing else. Its first line is bold, in the color of ordinary text.
 
-![A problem](https://raw.githubusercontent.com/Rue0612/ruvi-media/8da97e94e014d37a1178b59ebab177557f036922/ruvi/box-colors/problem.png)
+![A problem](https://raw.githubusercontent.com/Rue0612/ruvi-media/05418c5dc28dee2be10506f795a3d3c796b4f97b/ruvi/box-colors/problem.png)
 
 Several problems come one under the other, an empty row between them, each with its own bar. Long ones wrap at words.
 
-![Several problems](https://raw.githubusercontent.com/Rue0612/ruvi-media/8da97e94e014d37a1178b59ebab177557f036922/ruvi/box-colors/several-problems.png)
+![Several problems](https://raw.githubusercontent.com/Rue0612/ruvi-media/05418c5dc28dee2be10506f795a3d3c796b4f97b/ruvi/box-colors/several-problems.png)
 
 ### Documentation (`K`) and signature (`<C-k>`)
 
