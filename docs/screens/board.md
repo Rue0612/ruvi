@@ -1,48 +1,64 @@
-# Board
+# A map of cards, its board and its timeline
 
-A map of cards seen as columns. A plugin sends the cards; Ruvi draws them and does the moving. Pictures: the default theme, 133×33 cells (88×28 for the narrow one), in a terminal window frame, with a stand-in plugin and example data.
+The same cards seen three ways. A plugin sends them once; Ruvi draws them and does the moving. Pictures: the default theme, 88×26 cells (60×20 for the narrow one), in a terminal window frame, with a stand-in plugin and example data.
 
 ## What it is for
 
-To see where each thing stands: what waits, what is being done, what needs you. The map of the same cards shows what depends on what.
+One question for each view of the same work. The map: what belongs to what, such as the tasks of each team. The board: where each thing stands. The timeline: what comes first.
 
 ## States
 
-A column for each state, also an empty one, with its name and number of cards. The selected card has another background.
+`Tab` goes from one view to the next, on the same card. The first line names them, and the cards move to their new places.
 
-![A board with five columns](https://raw.githubusercontent.com/Rue0612/ruvi-media/7fcacc13b5d4b87920b29997e85289627238eab4/ruvi/map-board/board.png)
+![Going through the views, into a team, to the card that needs you and out](https://raw.githubusercontent.com/Rue0612/ruvi-media/9eb168a3f6d08bb6ab797e06584f1db7e9aba083/ruvi/three-views/movement.gif)
 
-`m` shows the map of the same cards, on the same card. The first line names both views.
+![The map](https://raw.githubusercontent.com/Rue0612/ruvi-media/9eb168a3f6d08bb6ab797e06584f1db7e9aba083/ruvi/three-views/teams.png)
 
-![The map of the same cards](https://raw.githubusercontent.com/Rue0612/ruvi-media/7fcacc13b5d4b87920b29997e85289627238eab4/ruvi/map-board/map.png)
+![The board](https://raw.githubusercontent.com/Rue0612/ruvi-media/9eb168a3f6d08bb6ab797e06584f1db7e9aba083/ruvi/three-views/board.png)
 
-`a` opens the menu of a card, as on the map.
+On the timeline, an arrow goes from a card to the one that can only start after it.
 
-![The menu of a card](https://raw.githubusercontent.com/Rue0612/ruvi-media/7fcacc13b5d4b87920b29997e85289627238eab4/ruvi/map-board/actions.png)
+![The timeline](https://raw.githubusercontent.com/Rue0612/ruvi-media/9eb168a3f6d08bb6ab797e06584f1db7e9aba083/ruvi/three-views/timeline.png)
+
+A card can open its own map. The first line then shows the way to it, and the other two views show only its cards.
+
+![Inside a team](https://raw.githubusercontent.com/Rue0612/ruvi-media/9eb168a3f6d08bb6ab797e06584f1db7e9aba083/ruvi/three-views/inside.png)
+
+`▲ 1 needs you` counts the cards that wait for the user on every map. `Ctrl-n` goes to the next one, here from one team to another.
+
+![The card that needs you, in another team](https://raw.githubusercontent.com/Rue0612/ruvi-media/9eb168a3f6d08bb6ab797e06584f1db7e9aba083/ruvi/three-views/needs-you.png)
+
+`a` opens the menu of a card.
+
+![The menu of a card](https://raw.githubusercontent.com/Rue0612/ruvi-media/9eb168a3f6d08bb6ab797e06584f1db7e9aba083/ruvi/three-views/actions.png)
 
 | State | On screen |
 | --- | --- |
-| Narrow window | As many columns of 20 cells or more as fit; the others on the first line with their number (`Done 1 ▸`) |
+| Narrow window | As many columns of 20 cells or more as fit; the others over the headings with their number (`Done 1 ▸`). The first line shortens the count of what waits (`▲ 1`), and names only the view on screen |
 | Long column | The headings stay; the line under each says how many cards are above and below (`▴ 2 ▾ 3`) |
 | Empty column | Its heading, with 0 |
-| Only a board | The first line names no views |
+| Only one view | The first line names none |
+| Nothing waits | The first line doesn't say so; `Ctrl-n` answers "Nothing here waits for you" |
+| On the way to another view | Each card is its box and its title. With `map_smooth_scroll = false` they are at once in their places |
 
-![A narrow window](https://raw.githubusercontent.com/Rue0612/ruvi-media/7fcacc13b5d4b87920b29997e85289627238eab4/ruvi/map-board/narrow.png)
+![A narrow window](https://raw.githubusercontent.com/Rue0612/ruvi-media/9eb168a3f6d08bb6ab797e06584f1db7e9aba083/ruvi/three-views/narrow.png)
 
-![A long column](https://raw.githubusercontent.com/Rue0612/ruvi-media/7fcacc13b5d4b87920b29997e85289627238eab4/ruvi/map-board/long-column.png)
+![A long column](https://raw.githubusercontent.com/Rue0612/ruvi-media/9eb168a3f6d08bb6ab797e06584f1db7e9aba083/ruvi/three-views/long-column.png)
 
 ## Actions
 
 | Action | Default key |
 | --- | --- |
-| `map.board` | `b`: the map as a board |
-| `review.toggle_map` | `m`: the board as a map |
+| `map.next_filter`, `map.prev_filter` | `<Tab>`, `<S-Tab>`: the next or previous view |
+| `map.next_waiting` | `<C-n>`: the next card that waits for the user |
+| `review.toggle_map` | `m`: to the plugin's chat |
 | `map.select_down`, `map.select_up` | `j`, `k`: along the column |
 | `map.select_left`, `map.select_right` | `h`, `l`: the nearest card of the next column that has one |
 | `map.whole`, `map.next_node`, `map.prev_node` | `gg`, `]n`, `[n` |
-| `map.enter`, `map.actions`, `map.back` | `<CR>`, `a`, `q` |
+| `map.enter`, `map.up` | `<CR>`, `-`: into the map of a card, and out |
+| `map.actions`, `map.back` | `a`, `q` |
 
-A click selects a card or a view, a right click opens the card's menu, and dragging an empty space moves the board. A card can have keys of its own.
+A click selects a card or a view, a right click opens the card's menu, and dragging an empty space moves the view. A card can have keys of its own.
 
 ## Colors
 
@@ -53,18 +69,22 @@ A click selects a card or a view, a right click opens the card's menu, and dragg
 | Counts, names not in use, a card's label | `plugin_muted_fg` |
 | Line under a heading | `indent_scope_fg` |
 | Keys | `plugin_key_fg` |
+| `▲ 2 needs you` | The color of `warn` |
+| Arrow of the timeline | The color of `accent` |
 | What is off the screen | The color of `ok` |
 
 ## Idea or terminal
 
-- **Keep:** the same cards as the map and the selected one kept between the two; the count in each heading; what is off the screen is always said.
-- **Only the terminal:** columns that share the width in whole cells, and one card per row of a column.
+- **Keep:** the same cards in every view and the selected one kept; that they move there, and that it can be turned off; the count in each heading; what waits for the user and what is off the screen are always said.
+- **Only the terminal:** columns that share the width in whole cells, one card per row of a column, and cards that move by whole cells.
 
 ## Choices
 
-- A third layout of the map, not a screen of its own: [0107](../decisions/0107-a-map-can-be-a-board.md), on top of [0042](../decisions/0042-one-map-two-layouts.md).
+- Three views of one flow, and why `Tab`: [0116](../decisions/0116-one-flow-seen-three-ways.md).
+- A layout of the map, not a screen of its own: [0107](../decisions/0107-a-map-can-be-a-board.md), on top of [0042](../decisions/0042-one-map-two-layouts.md).
 
 ## Not built yet
 
 - A column that scrolls alone: in a long one, the others scroll with it.
 - Moving a card with the mouse or a key. The plugin decides the column of each card.
+- The cards don't move between the chat and the project.
