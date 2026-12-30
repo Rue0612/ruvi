@@ -46,16 +46,23 @@ fn a_list_has_no_empty_rows_and_every_row_of_it_is_indented() {
         0,
     );
     let long = "x".repeat(70);
-    d.body = vec!["2 files:".into(), long, "b.rs".into(), "The end.".into()];
+    d.body = ["2 files:", &long, "b.rs", "One more:", "c.rs"]
+        .map(String::from)
+        .into();
     let mut grid = CellGrid::new(100, 30);
-    render_dialog(&d.with_list(1..3), &mut grid, &UiTheme::default());
+    render_dialog(
+        &d.with_lists(vec![1..3, 4..5]),
+        &mut grid,
+        &UiTheme::default(),
+    );
     let text = screen(&grid);
     let first = text.iter().position(|l| l.contains("2 files:")).unwrap();
     let left = text[first].find("2 files:").unwrap();
     let row = |n: usize| text[first + n][left..].trim_end();
     assert_eq!(row(1), format!("  {}", "x".repeat(62)));
     assert_eq!(row(2), format!("  {}", "x".repeat(8)));
-    assert_eq!((row(3), row(4), row(5)), ("  b.rs", "", "The end."));
+    assert_eq!((row(3), row(4)), ("  b.rs", ""));
+    assert_eq!((row(5), row(6)), ("One more:", "  c.rs"));
 }
 
 /// A title can have more than one row too.

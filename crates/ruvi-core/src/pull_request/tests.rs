@@ -84,7 +84,10 @@ impl World {
             repository: "o/r".to_owned(),
             base: "main".to_owned(),
             gets_from: None,
-            identity: Some("T <t@t>".to_owned()),
+            identity: Some(Identity {
+                name: "T".to_owned(),
+                email: "t@t".to_owned(),
+            }),
         }
     }
 

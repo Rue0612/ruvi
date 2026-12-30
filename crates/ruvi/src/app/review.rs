@@ -4,6 +4,7 @@
 //! `]c` / `[c` going on to the next or previous file.
 
 use std::fmt::Write as _;
+use std::ops::Range;
 use std::path::Path;
 
 use ruvi_core::overlays::{DialogChoice, DialogKind, DialogSnapshot};
@@ -176,6 +177,27 @@ fn answers(tally: Tally) -> String {
     text + "."
 }
 
+/// The text of a question: Ruvi's own paragraphs, and lists of what others
+/// wrote, such as the names of files.
+#[derive(Debug, Default)]
+pub(super) struct Body {
+    pub(super) paragraphs: Vec<String>,
+    pub(super) lists: Vec<Range<usize>>,
+}
+
+impl Body {
+    pub(super) fn say(&mut self, paragraph: impl Into<String>) {
+        self.paragraphs.push(paragraph.into());
+    }
+
+    /// Adds `items` as a list under the last paragraph.
+    pub(super) fn list(&mut self, items: impl IntoIterator<Item = String>) {
+        let first = self.paragraphs.len();
+        self.paragraphs.extend(items);
+        self.lists.push(first..self.paragraphs.len());
+    }
+}
+
 /// The question before applying a review that writes `files`, which can run
 /// on their own, moves the ones `going` to the trash and saves the user's own
 /// changes of the ones `unsaved`. After the last answer it says what was
@@ -188,42 +210,42 @@ fn finish_dialog(
     after_last: Option<Tally>,
     pull: Option<&PullRequest>,
 ) -> DialogSnapshot {
-    let mut body = Vec::from_iter(after_last.map(answers));
-    let mut list = 0..0;
+    let mut body = Body::default();
+    if let Some(tally) = after_last {
+        body.say(answers(tally));
+    }
     if let Some(pull) = pull {
-        let (lines, files) = review_pull::describe(pull);
-        list = body.len() + files.start..body.len() + files.end;
-        body.extend(lines);
+        review_pull::describe(pull, &mut body);
     }
     match files.len() {
         0 => {}
-        1 => body.push("This file can run without you calling it:".to_owned()),
-        _ => body.push("These files can run without you calling them:".to_owned()),
+        1 => body.say("This file can run without you calling it:"),
+        _ => body.say("These files can run without you calling them:"),
     }
-    body.extend(files.iter().map(|f| format!("{} ({})", f.path, f.when)));
+    body.list(files.iter().map(|f| format!("{} ({})", f.path, f.when)));
     if pull.is_some() && !(going.is_empty() && unsaved.is_empty()) {
-        body.push("If you only change your files:".to_owned());
+        body.say("If you only change your files:");
     }
     match going.len() {
         0 => {}
-        1 => body.push("This file goes to the trash, where you can get it back:".to_owned()),
-        _ => body.push("These files go to the trash, where you can get them back:".to_owned()),
+        1 => body.say("This file goes to the trash, where you can get it back:"),
+        _ => body.say("These files go to the trash, where you can get them back:"),
     }
-    body.extend(going.iter().cloned());
+    body.list(going.iter().cloned());
     if !unsaved.is_empty() {
-        body.push("This also saves your own unsaved changes in:".to_owned());
+        body.say("This also saves your own unsaved changes in:");
     }
-    body.extend(unsaved.iter().cloned());
+    body.list(unsaved.iter().cloned());
     if let Some(pull) = pull {
         let choices = review_pull::choices(pull);
         // The last one keeps reviewing: a stray `<CR>` sends nothing.
         let keep = choices.len() - 1;
-        return DialogSnapshot::new(FINISH_TITLE, body, choices, keep)
-            .with_list(list)
+        return DialogSnapshot::new(FINISH_TITLE, body.paragraphs, choices, keep)
+            .with_lists(body.lists)
             .select(keep)
             .of_kind(DialogKind::Caution);
     }
-    body.push("Apply the review?".to_owned());
+    body.say("Apply the review?");
     let kind = if files.is_empty() {
         DialogKind::Plain
     } else {
@@ -231,13 +253,14 @@ fn finish_dialog(
     };
     DialogSnapshot::new(
         FINISH_TITLE,
-        body,
+        body.paragraphs,
         vec![
             DialogChoice::approve("Apply"),
             DialogChoice::new("Keep reviewing", Some('r')),
         ],
         KEEP_REVIEWING,
     )
+    .with_lists(body.lists)
     .select(KEEP_REVIEWING)
     .of_kind(kind)
 }

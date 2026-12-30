@@ -251,6 +251,8 @@ impl ReviewView {
                     file.set_after_text(&draft.rope().to_string());
                 }
                 buffers.synced = draft.version();
+                // An open question was about the text before.
+                session.revision += 1;
                 changed = true;
             }
         }
@@ -415,6 +417,8 @@ impl PluginReviews {
             };
             match view.sync(editor, session) {
                 ViewSync::Open(c) => changed |= c,
+                // It ends with what comes of the sending.
+                ViewSync::Broken if self.sending.contains_key(id) => {}
                 ViewSync::Broken => broken.push(*id),
             }
         }

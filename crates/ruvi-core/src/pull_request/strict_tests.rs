@@ -79,7 +79,7 @@ fn who_commits_is_who_the_question_said() {
     let github = "git@github.com:o/r.git";
     world.git("project", &["remote", "set-url", "origin", github]);
     let found = Destination::find(&to.root).unwrap();
-    assert_eq!(found.identity.as_deref(), Some("T <other@t>"));
+    assert_eq!(found.identity.unwrap().email, "other@t");
 
     world.git("project", &["config", "user.signingkey", "other"]);
     let why = to.send("T", &change, None).unwrap_err();
@@ -191,4 +191,7 @@ fn a_project_with_its_files_elsewhere_has_no_destination() {
         git(&["config", "core.worktree", elsewhere.to_str().unwrap()]);
         assert_eq!(Destination::find(&project), None);
     }
+    // Also when that folder says that the repository is its own.
+    fs::write(project.join("in/.git"), "gitdir: ../.git\n").unwrap();
+    assert_eq!(Destination::find(&project), None);
 }

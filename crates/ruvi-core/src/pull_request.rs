@@ -20,6 +20,7 @@ mod ticket;
 pub use folder::discard_all;
 use git::Scratch;
 use project::{check_filters, is_ignored, project_git};
+pub use settings::Identity;
 use settings::Settings;
 pub use ticket::{Continued, Tickets};
 
@@ -72,7 +73,7 @@ pub struct Destination {
     /// Where the project gets its code from, when it is not `repository`.
     pub gets_from: Option<String>,
     /// Who the project says that the user is.
-    pub identity: Option<String>,
+    pub identity: Option<Identity>,
 }
 
 /// One accepted file.
@@ -296,8 +297,9 @@ impl Destination {
 }
 
 /// The root of the project that `folder` is in, without links. `None` when its
-/// configuration puts the files anywhere but beside its repository: the paths
-/// in the commit would not be those that the user knows.
+/// configuration puts the files anywhere but beside its repository, or in a
+/// place without `folder`: the paths in the commit would not be those that the
+/// user knows.
 fn root_of(folder: &Path, deadline: Instant) -> Option<PathBuf> {
     let git_dir = |dir: &Path| project_git(dir, &["rev-parse", "--absolute-git-dir"], deadline);
     let root = PathBuf::from(project_git(
@@ -306,6 +308,9 @@ fn root_of(folder: &Path, deadline: Instant) -> Option<PathBuf> {
         deadline,
     )?);
     let root = root.canonicalize().ok()?;
+    if !folder.canonicalize().ok()?.starts_with(&root) {
+        return None;
+    }
     let beside = root.join(".git").exists() && git_dir(&root)? == git_dir(folder)?;
     beside.then_some(root)
 }

@@ -184,15 +184,6 @@ fn the_title_is_the_users() {
     assert_eq!(empty, ReviewCommand::Done(Some(NEEDS_TITLE.to_owned())));
 }
 
-#[test]
-fn a_question_about_an_older_review_sends_nothing() {
-    let mut rig = rig(GITHUB);
-    let (review, pull) = rig.asked(FINISH, "");
-    rig.ui.reviews.store.get_mut(rig.review).unwrap().revision += 1;
-    let refused = rig.ui.start_sending(review, pull);
-    assert_eq!(refused, Err(REVIEW_CHANGED.to_owned()));
-}
-
 /// Without a place on GitHub, a review ends as it always did.
 #[test]
 fn other_reviews_only_change_the_files() {
@@ -497,3 +488,6 @@ fn files_are_named_from_the_root_of_the_project() {
     assert_eq!(pull.unwrap().files, [".github/workflows/x.yml"]);
     assert_eq!(files[0].path, ".github/workflows/x.yml");
 }
+
+#[path = "review_sending_tests.rs"]
+mod sending;

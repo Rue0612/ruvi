@@ -24,8 +24,8 @@ pub struct DialogSnapshot {
     pub kind: DialogKind,
     /// Paragraphs of the question; the renderer wraps them.
     pub body: Vec<String>,
-    /// Which paragraphs are a list under the one before them.
-    pub list: Range<usize>,
+    /// Which paragraphs are lists, each under the one before it.
+    pub lists: Vec<Range<usize>>,
     /// The answers, in order. Never empty.
     pub choices: Vec<DialogChoice>,
     /// Index of the selected answer.
@@ -267,7 +267,7 @@ impl DialogSnapshot {
             asker: None,
             kind: DialogKind::Plain,
             body,
-            list: 0..0,
+            lists: Vec::new(),
             choices,
             selected: cancel,
             cancel,
@@ -275,10 +275,10 @@ impl DialogSnapshot {
         }
     }
 
-    /// The same dialog with the paragraphs of `list` as a list.
+    /// The same dialog with the paragraphs of each of `lists` as a list.
     #[must_use]
-    pub fn with_list(mut self, list: Range<usize>) -> Self {
-        self.list = list;
+    pub fn with_lists(mut self, lists: Vec<Range<usize>>) -> Self {
+        self.lists = lists;
         self
     }
 

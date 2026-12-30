@@ -41,7 +41,8 @@ pub(super) fn widest(paragraph: &str) -> usize {
 pub(super) fn question(dialog: &DialogSnapshot, text_width: usize) -> Vec<Line> {
     let danger = (dialog.kind == DialogKind::Danger).then_some((DIALOG_DANGER, true, false));
     let body = dialog.body.iter().enumerate();
-    let body = body.map(|(at, text)| (text.as_str(), false, dialog.list.contains(&at)));
+    let in_a_list = |at: usize| dialog.lists.iter().any(|list| list.contains(&at));
+    let body = body.map(|(at, text)| (text.as_str(), false, in_a_list(at)));
     let mut lines = Vec::new();
     for (paragraph, warns, listed) in danger.into_iter().chain(body) {
         if listed {

@@ -278,6 +278,7 @@ impl PluginUi {
         review: ReviewAt,
         editor: &mut EditorState,
     ) -> Option<String> {
+        let _ = self.sync_reviews(editor);
         if !self.is_current(review) {
             return Some(REVIEW_CHANGED.to_owned());
         }

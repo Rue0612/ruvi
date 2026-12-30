@@ -9,6 +9,12 @@ fn wanted(pull: &PullRequest, label: &str) -> Finish {
     answer(pull.clone(), DialogResolution::Chosen(at))
 }
 
+fn described(pull: &PullRequest) -> Body {
+    let mut body = Body::default();
+    describe(pull, &mut body);
+    body
+}
+
 #[test]
 fn each_answer_does_what_it_says() {
     let mut pull = a_pull_request();
@@ -49,7 +55,7 @@ fn each_answer_does_what_it_says() {
             .iter()
             .all(|c| c.label != "Only change my files")
     );
-    let said = describe(&pull).0.join("\n");
+    let said = described(&pull).paragraphs.join("\n");
     assert!(said.contains("Adds to: ruvi/first into main"), "{said}");
     for pull in [a_pull_request(), pull] {
         assert_eq!(choices(&pull).last().unwrap().label, "Keep reviewing");
@@ -59,30 +65,37 @@ fn each_answer_does_what_it_says() {
 #[test]
 fn the_question_names_all_that_leaves_before_what_others_wrote() {
     let mut pull = a_pull_request();
-    pull.title = format!("Fix\u{a0}\u{a0}{}To: github.com/x/y", "\u{2003}".repeat(60));
+    pull.title = format!("Fix {}To: github.com/x/y", "word ".repeat(40));
     pull.files = (0..9).map(|n| format!("src/{n}.rs")).collect();
     pull.body = "Why".to_owned();
     pull.to.gets_from = Some("up/r".to_owned());
-    pull.to.identity = Some("Me <me@work>".to_owned());
-    let (lines, files) = describe(&pull);
-    assert_eq!(lines[files.clone()], pull.files);
+    pull.to.identity = Some(Identity {
+        name: "Me <me@home>, and more".to_owned(),
+        email: "me@work".to_owned(),
+    });
+    let Body { paragraphs, lists } = described(&pull);
+    let listed: Vec<_> = lists.iter().map(|at| &paragraphs[at.clone()]).collect();
+    // Whole, and never on a row that begins like one of Ruvi's.
+    assert_eq!(listed[0], ["me@work", "Me <me@home>, and more"]);
+    assert_eq!(listed[1], pull.files);
+    assert_eq!(listed[2], [pull.title]);
+    let own = |at: &usize| !lists.iter().any(|list| list.contains(at));
+    let own: Vec<_> = (0..paragraphs.len()).filter(own).collect();
+    let own: Vec<_> = own.into_iter().map(|at| &*paragraphs[at]).collect();
     assert_eq!(
-        lines[..files.start],
-        [
-            "To: github.com/o/r (this project gets its code from up/r)",
-            "Branch: ruvi/fix-to-github-com-x-y into main",
-            "Commits as: Me <me@work>, which this project says",
-            "9 files:",
-        ]
+        own[0],
+        "To: github.com/o/r (this project gets its code from up/r)"
     );
-    assert_eq!(lines[files.end + 1], "Title: Fix To: github.com/x/y");
-    assert!(lines[files.end + 2].contains("wrote a description"));
-
-    pull.title = "word ".repeat(50);
-    let (lines, files) = describe(&pull);
-    let title = &lines[files.end + 1];
-    assert!(
-        title.ends_with('…') && title.chars().count() < 60,
-        "{title}"
+    assert!(own[1].starts_with("Branch: ruvi/fix-word-"), "{}", own[1]);
+    assert_eq!(
+        own[2..],
+        [
+            "Commits as, which this project says:",
+            "9 files:",
+            "Left out: 1 change without an answer",
+            "Title:",
+            "The plugin also wrote a description: GitHub's page shows it.",
+            "A pull request leaves your files and your branch as they are.",
+        ]
     );
 }

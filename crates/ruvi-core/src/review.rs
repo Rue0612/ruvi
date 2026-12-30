@@ -183,7 +183,7 @@ pub struct ReviewSession {
     /// a change: what one of them is called, such as `note`. The lines of
     /// the base are their headings, and each hunk is the text under one.
     pub list: Option<String>,
-    /// Grows each time the plugin updates the review, so that a question
+    /// Grows each time the plugin updates the review or its text changes, so that a question
     /// about what it was is not taken for an answer about what it is.
     pub revision: u64,
 }
