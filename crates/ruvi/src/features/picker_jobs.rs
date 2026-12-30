@@ -82,8 +82,7 @@ impl Picker {
                     if let Some(grep) = self.source_as_mut::<GrepSource>()
                         && grep.apply_results(needle, results, generation)
                     {
-                        self.selected = 0;
-                        self.scroll.set(0);
+                        self.select_first();
                         changed = true;
                     }
                 }
@@ -96,8 +95,7 @@ impl Picker {
         let query = self.query.clone();
         if let Some(files) = self.source_as_mut::<FilesSource>() {
             files.set_index(index, &query);
-            self.selected = 0;
-            self.scroll.set(0);
+            self.select_first();
             return true;
         }
         if let Some(grep) = self.source_as_mut::<GrepSource>() {
