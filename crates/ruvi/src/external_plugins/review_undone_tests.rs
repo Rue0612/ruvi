@@ -49,6 +49,7 @@ impl Fixture {
                 delete: false,
                 edits: vec![edit],
             }],
+            list: None,
         };
         let review = reviews.propose("demo", &params, &mut editor, &[Root::at_real(root)]);
         let review = review.unwrap().review.0;

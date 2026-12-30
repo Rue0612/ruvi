@@ -10,10 +10,16 @@ To get to a file, a line, a help topic, a key, a command or a tab by typing part
 | --- | --- | --- |
 | `<leader>sf` | Files of the project | Opens |
 | `<leader>sg`, `<leader>sw` | Text in the project, or the word under the cursor | Opens at the line |
+| `<leader>sd` | Problems of the open files, each with the mark of its severity | Goes to the place |
+| `<leader>/` | Lines of the open file, from the cursor's | Goes to the match |
+| `gO` | Symbols of the open file, indented by what holds them, each with its kind | Goes to the name |
+| `gW` | Symbols of the project, each with its kind, what holds it, its file and line | Goes to the name |
 | `<leader>sh` | Help topics | Opens the help |
 | `<leader>sk` | Keys | Runs the key, or says which to press |
 | `<leader>sc` | Commands | Puts the command on the command line |
-| `<leader>sr` | Ruvi's config files | Opens |
+| `<leader>ss` | All the searches, each with its key | Opens the search |
+| `<leader>sr` | The last search, with its text and row | As in that list |
+| `<leader>sn` | Ruvi's config files | Opens |
 | `<leader>s.` | Recent files, only with that history on | Opens |
 | `<leader><leader>` | Open tabs | Goes to the tab |
 | `<leader>hp` | What waits for you in the plugins' chats | Goes to it |
@@ -27,6 +33,16 @@ Near the top and centered, three fifths of the screen wide (64 to 100 columns), 
 3. **The keys,** and what each does.
 
 The code behind is dimmed. On a small screen the empty rows go first, then the keys.
+
+`picker_layout` in `config.toml` adds the text of the selected file ([decision 0103](../decisions/0103-a-search-can-show-the-selected-file.md)):
+
+| Value | Where the text is | Needs |
+| --- | --- | --- |
+| `"palette"` (default) | Nowhere, and no file is read | |
+| `"side"` | At the right of the list | 90×16 cells, or else it is stacked |
+| `"stacked"` | Under the list | 50×20 cells, or else it is the palette |
+
+With a text, the window takes most of the screen, and the list's name is the window's title. Keys, commands and what waits in chats have no text: they are always a palette.
 
 ## States
 
@@ -46,6 +62,30 @@ Commands:
 
 ![The commands search](https://raw.githubusercontent.com/Rue0612/ruvi-media/16a9136825be923c4b7ab92b19684e792dca221f/ruvi/search-palette-2/commands.png)
 
+Lines of the open file:
+
+![The lines of the open file](https://raw.githubusercontent.com/Rue0612/ruvi-media/7e40bda6b85c26657b7a34a466458cec68d2ef4f/ruvi/search-keys/lines.png)
+
+Symbols of the open file, indented by what holds them:
+
+![The symbols of the open file](https://raw.githubusercontent.com/Rue0612/ruvi-media/f2dbc4fa1451f7007982de366ffe7505a6c3a7e3/ruvi/search-symbols/file.png)
+
+While searching, what holds each one is named beside its kind:
+
+![Searching the symbols of the open file](https://raw.githubusercontent.com/Rue0612/ruvi-media/f2dbc4fa1451f7007982de366ffe7505a6c3a7e3/ruvi/search-symbols/file-search.png)
+
+Symbols of the project:
+
+![The symbols of the project](https://raw.githubusercontent.com/Rue0612/ruvi-media/f2dbc4fa1451f7007982de366ffe7505a6c3a7e3/ruvi/search-symbols/project.png)
+
+Problems of the open files:
+
+![The problems of the open files](https://raw.githubusercontent.com/Rue0612/ruvi-media/7e40bda6b85c26657b7a34a466458cec68d2ef4f/ruvi/search-keys/problems.png)
+
+All the searches, with the key that opens each:
+
+![The list of searches](https://raw.githubusercontent.com/Rue0612/ruvi-media/f2dbc4fa1451f7007982de366ffe7505a6c3a7e3/ruvi/search-symbols/searches.png)
+
 A list longer than the room:
 
 ![A longer list](https://raw.githubusercontent.com/Rue0612/ruvi-media/16a9136825be923c4b7ab92b19684e792dca221f/ruvi/search-palette-2/long.png)
@@ -58,6 +98,32 @@ Nothing found:
 
 ![No matches](https://raw.githubusercontent.com/Rue0612/ruvi-media/16a9136825be923c4b7ab92b19684e792dca221f/ruvi/search-palette-2/nomatch.png)
 
+With the text at the side:
+
+![The selected file's text beside the list](https://raw.githubusercontent.com/Rue0612/ruvi-media/4fed1d34caf29db22f639e38cffdf19a86a5b771/ruvi/search-preview/side.png)
+
+With the text under the list:
+
+![The selected file's text under the list](https://raw.githubusercontent.com/Rue0612/ruvi-media/4fed1d34caf29db22f639e38cffdf19a86a5b771/ruvi/search-preview/stacked.png)
+
+A text search shows the line it found, marked:
+
+![A text search with the line it found](https://raw.githubusercontent.com/Rue0612/ruvi-media/4fed1d34caf29db22f639e38cffdf19a86a5b771/ruvi/search-preview/side-text.png)
+
+Help shows the topic:
+
+![The help search with the topic's text](https://raw.githubusercontent.com/Rue0612/ruvi-media/4fed1d34caf29db22f639e38cffdf19a86a5b771/ruvi/search-preview/side-help.png)
+
+An open file shows the editor's text, also when it isn't saved:
+
+![An open file with a line that isn't saved](https://raw.githubusercontent.com/Rue0612/ruvi-media/4fed1d34caf29db22f639e38cffdf19a86a5b771/ruvi/search-preview/unsaved.png)
+
+When a file isn't shown, the area says why, such as `Larger than 1 MiB`, `Not a text file` or that it takes too long:
+
+![A file that is too large to show](https://raw.githubusercontent.com/Rue0612/ruvi-media/4fed1d34caf29db22f639e38cffdf19a86a5b771/ruvi/search-preview/large.png)
+
+While a file is read, the last text stays for a moment, so moving fast doesn't flicker. The list never waits for it.
+
 While the files are being listed or searched, the count says `scanning...` or `searching...`.
 
 ## Actions
@@ -69,10 +135,11 @@ While the files are being listed or searched, the count says `scanning...` or `s
 | `<C-t>` | Show the file in the file tree, or a waiting item on its map |
 | `<C-u>` / `<C-w>` | Clear the text / delete a word |
 | `<Esc>` / `<C-c>` | Close |
+| Mouse wheel | Over the text, moves the text; over the list, moves the selection |
 
 The keys of the open tabs are under `[keymaps.tab_list]`: `<CR>`, `d`, `x`, `/`, `j`, `k`, `q`, `<Esc>`. A right click on a tab opens a menu with them.
 
-The lists open with the actions `picker.files`, `picker.grep`, `picker.word`, `picker.help`, `picker.keymaps`, `picker.commands`, `picker.config`, `picker.recent` and `picker.buffers`.
+The lists open with the actions `picker.files`, `picker.grep`, `picker.word`, `picker.lines`, `picker.symbols`, `picker.project_symbols`, `picker.problems`, `picker.help`, `picker.keymaps`, `picker.commands`, `picker.config`, `picker.searches`, `picker.resume`, `picker.recent` and `picker.buffers`.
 
 ## Colors
 
@@ -87,6 +154,10 @@ The lists open with the actions `picker.files`, `picker.grep`, `picker.word`, `p
 | Count, folders, what keys do | `plugin_muted_fg` (`sign_fg` when not set) |
 | Keys | `dialog_key_fg` |
 | File icons | `[file_icons]` of the theme |
+| Behind the file's text | `float_bg` |
+| Line that was found | `cursorline_bg` |
+| Line numbers | `gutter_fg` |
+| The file's text | The syntax colors |
 
 ## Idea or terminal
 
@@ -94,11 +165,12 @@ The lists open with the actions `picker.files`, `picker.grep`, `picker.word`, `p
 
 - One search window for every list.
 - A field with the list's name and count, the list, the keys, and why a list is empty.
-- The window is only as tall as its results.
+- The palette is only as tall as its results.
+- The list never waits for a file's text, and selecting a file starts nothing.
 
 **Only because of the terminal:**
 
-- The sizes in cells.
+- The sizes in cells, and the smallest screen for each layout.
 
 ## Choices
 
@@ -107,5 +179,4 @@ The lists open with the actions `picker.files`, `picker.grep`, `picker.word`, `p
 
 ## Not built yet
 
-- A preview of the selected file, at the side or under the list.
 - The keys list shows keys that only work in a chat or a map, although `:help` says those are left out. Seen on screen, not looked into.

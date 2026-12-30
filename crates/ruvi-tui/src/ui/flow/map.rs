@@ -18,7 +18,6 @@ use unicode_width::UnicodeWidthStr;
 use crate::ui::grid::{CellGrid, CellModifiers, Color};
 use crate::ui::render::UiTheme;
 use crate::ui::sanitize::sanitize_text;
-use crate::ui::selection::SELECTION_GLYPH;
 
 use super::card_more::draw_more;
 use super::kind_color;
@@ -226,7 +225,9 @@ fn box_styles(b: &MapBox, theme: &UiTheme) -> (Style, Style, Style) {
             GroupTone::Ok => kind_color(FlowNodeKind::Tip, theme),
             GroupTone::Risk => kind_color(FlowNodeKind::Risk, theme),
         },
-        MapBoxKind::Node(FlowNodeKind::Explain) => theme.plugin_fg(PluginRole::Muted),
+        MapBoxKind::More | MapBoxKind::Open | MapBoxKind::Node(FlowNodeKind::Explain) => {
+            theme.plugin_fg(PluginRole::Muted)
+        }
         MapBoxKind::Node(kind) => kind_color(kind, theme),
     };
     let title = if b.selected {
@@ -255,14 +256,6 @@ fn draw_box(b: &MapBox, canvas: Canvas, grid: &mut CellGrid, theme: &UiTheme) {
             put(grid, canvas, (b.x + dx, b.y + dy), " ", line);
         }
         put(grid, canvas, (b.x, b.y + dy), border, line);
-    }
-    if b.selected && b.width > 1 && b.height > 0 {
-        let marker = (
-            theme.dialog_key_fg,
-            line.1,
-            CellModifiers::BOLD | CellModifiers::MARKED,
-        );
-        put(grid, canvas, (b.x + 1, b.y), SELECTION_GLYPH, marker);
     }
     let text_x = b.x + TEXT_INSET;
     let end = put_map_text(grid, canvas, (text_x, b.y), &b.title, title);

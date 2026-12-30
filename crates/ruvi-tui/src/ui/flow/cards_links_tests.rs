@@ -1,6 +1,7 @@
 //! The links between cards that are not the middle one.
 
 use super::*;
+use ruvi_core::flow::map::MapStep;
 
 /// A goal card at `(column, row)` of the map.
 fn at(id: &str, border: FlowBorder, (column, row): (i16, i16)) -> FlowNodeState {
@@ -105,6 +106,9 @@ fn thin_line(style: FlowStyle, theme: &UiTheme) -> Color {
     let map = view.layout(&session, sizes);
     let mut grid = CellGrid::new(AREA.width, AREA.row + AREA.height);
     let frame = CardsFrame {
+        views: None,
+        waiting: None,
+        moving: None,
         gliding: &[],
         title: "Map",
         summary: &[],
@@ -130,4 +134,43 @@ fn kept_lines_follow_a_new_style_or_theme() {
     let warn = theme.plugin_fg(PluginRole::Warn);
     assert_eq!(thin_line(FlowStyle::Warn, &theme), warn);
     assert_eq!(thin_line(FlowStyle::Default, &theme), theme.map.link_fg);
+}
+
+#[test]
+fn a_shape_of_the_map_behind_never_sticks_out_from_under_a_card() {
+    let outer = |id: &str, place| {
+        let mut team = at(id, FlowBorder::Folder, place);
+        let card = team.card.as_mut().unwrap();
+        card.lines = vec![Vec::new(); 3];
+        card.opens = (id == "team").then(|| "inside".to_owned());
+        team
+    };
+    let inner = |id: &str, place| {
+        let mut task = at(id, FlowBorder::None, place);
+        task.card.as_mut().unwrap().map = Some("inside".to_owned());
+        task
+    };
+    let nodes = vec![
+        outer("team", (0, 0)),
+        outer("next", (1, 0)),
+        inner("hub", (0, 0)),
+        inner("task", (1, 0)),
+    ];
+    let inside = MapView {
+        level: Some("inside".to_owned()),
+        came: vec![MapStep {
+            map: None,
+            card: "team".to_owned(),
+        }],
+        ..MapView::default()
+    };
+    let drawn = draw(&store(nodes, "team"), &inside, AREA, &[]);
+    assert_ne!(drawn.map.behind, []);
+    let shade = faint(
+        &UiTheme::default(),
+        crate::ui::flow::card_links::SHADOW_STRENGTH,
+    );
+    let cells = (0..AREA.height).flat_map(|r| (0..AREA.width).map(move |c| (r + AREA.row, c)));
+    let shaded = cells.filter(|&(r, c)| drawn.grid.get(r, c).unwrap().bg == shade);
+    assert_eq!(shaded.count(), 0, "{}", drawn.text());
 }

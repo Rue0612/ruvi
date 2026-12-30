@@ -32,6 +32,7 @@ impl AsyncRig {
         host.register(plugin_spec(
             root,
             false,
+            PickerLayout::default(),
             Hooks {
                 wake: Arc::new(move || {
                     wakes_cb.fetch_add(1, Ordering::Relaxed);

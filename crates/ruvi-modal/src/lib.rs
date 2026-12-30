@@ -10,39 +10,55 @@
 pub mod actions;
 pub(crate) mod ai;
 pub(crate) mod autopairs;
+mod case;
 mod closing;
 mod cmdline;
+mod comments;
 mod completion;
 mod dispatch;
 mod doubled;
+mod edit_commands;
 mod editing_kit;
 mod edits;
 pub mod ex;
 mod ex_exec;
+pub mod ex_run;
+mod fed_keys;
 pub mod grammar;
+mod hint_tables;
 pub mod hints;
 mod indent;
 mod insert;
+mod insert_keys;
 mod jumps;
+mod kept_column;
 mod key_conflicts;
 pub mod keymap_spec;
 mod keys;
 mod lists;
+mod literal_arg;
 pub(crate) mod lua_pattern;
 pub mod macros;
 mod messages;
+mod more_keys;
 pub mod motions;
+mod mouse;
 mod nohlsearch;
+mod normal_once;
+mod numbers;
 mod operators;
 mod overwrite;
 pub use overwrite::OverwriteAnswer;
 mod pending_cmd;
 mod repeat;
+mod replace_mode;
 pub mod scopes;
 pub mod search;
 mod search_cache;
+mod select_mode;
 mod set_options;
 mod substitute_live;
+mod text_operators;
 mod user_commands;
 mod visual;
 
@@ -57,6 +73,7 @@ use ruvi_core::editor::{
     BufferId, CmdlineSnapshot, EditorState, QfWindowKind, VisualSelectionKind,
     VisualSelectionSnapshot, WindowId,
 };
+use ruvi_core::file_lines::line_count;
 use ruvi_core::layout::{LayoutError, NavDirection, SplitAxis};
 use ruvi_core::placement::{WindowKind, WindowOpen};
 use ruvi_core::quickfix::{QuickfixEntry, QuickfixList};
@@ -69,10 +86,12 @@ pub use actions::{
     OperatorHookId, OperatorKind, OperatorTarget, SetOptionOp, TextObjectKind, TextObjectSpec,
     VisualKind,
 };
+pub use case::CaseChange;
 pub use completion::{
     CmdlineCompleter, CmdlineCompletionSettings, CompletionContext, CompletionItem,
     CompletionQuery, CompletionResult,
 };
+pub use edit_commands::EditCommand;
 pub use ex::{
     ConfirmChoice, ConfirmPrompt, ConfirmSubStep, ConfirmSubstituteSession, EX_COMMAND_NAMES,
     LineAddr, LineRange, SubstituteFlags, SubstituteOutcome, SubstitutePreview,
@@ -80,8 +99,10 @@ pub use ex::{
     compute_substitute_preview_at, execute_substitute, parse_ex_command, parse_live_substitute,
     parse_set_option, parse_substitute, resolve_line_range, translate_vim_replacement,
 };
+pub use ex_run::InterruptSource;
 pub use hints::{KeyHintKind, KeyHints, is_hint_trigger};
 use indent::IndentOptions;
+pub use insert_keys::{InsertKey, InsertPrefix};
 pub use key_conflicts::KeyTaken;
 pub use macros::{MAX_MACRO_DEPTH, MAX_MACRO_STEPS};
 pub use messages::MESSAGE_HISTORY_LEN;
@@ -96,13 +117,13 @@ pub use search::{
     find_next, project_matches_to_highlights, strip_case_flags, whole_word_pattern,
     word_under_cursor,
 };
+pub use select_mode::{SelectKey, indent_step};
 pub use user_commands::{UserCommand, UserCommands, find_user_command};
 
 use grammar::{
     BlockInsertSession, GrammarState, LastVisualState, RepeatableEdit, VisualRepeatOp, VisualState,
-    apply_count_to_action, builtin_multi_key_sequence, builtin_normal_single_key_or_substate,
-    count_digit_for, is_builtin_prefix, longest_exact_prefix, resolve_literal_arg,
-    resolve_registry_step,
+    apply_count_to_action, count_digit_for, is_builtin_prefix, longest_exact_prefix,
+    resolve_literal_arg, resolve_registry_step,
 };
 use keys::normalize_paste_newlines;
 use macros::MacroRecorder;
@@ -274,11 +295,12 @@ pub struct ModalEngine {
     history_cursor: Option<usize>,
     history_draft: String,
     inccommand: IncCommandMode,
-    /// The search highlight is showing what a `:s` being typed would replace.
-    substitute_marked: bool,
+    /// The rows highlighted with what a `:s` being typed would replace.
+    substitute_marked: Option<Vec<std::ops::Range<usize>>>,
     confirm_on_ex: bool,
     overwrite: overwrite::Overwrite,
     autoread: bool,
+    ex_run: ex_run::ExRun,
     pending_confirm: Option<ConfirmPrompt>,
     pending_sub_confirm: Option<ConfirmSubstituteSession>,
     insert_undo_group: Option<UndoGroupId>,
@@ -306,6 +328,7 @@ pub struct ModalEngine {
     active_insert_kind: Option<ActiveInsertKind>,
     active_insert_keys: Vec<KeyPress>,
     active_insert_text: String,
+    typing: insert_keys::Typing,
     last_change: Option<RepeatableEdit>,
     replaying_dot: bool,
     key_hints_enabled: bool,
@@ -364,10 +387,11 @@ impl ModalEngine {
             history_cursor: None,
             history_draft: String::new(),
             inccommand: IncCommandMode::Split,
-            substitute_marked: false,
+            substitute_marked: None,
             confirm_on_ex: false,
             overwrite: overwrite::Overwrite::default(),
             autoread: true,
+            ex_run: ex_run::ExRun::default(),
             pending_confirm: None,
             pending_sub_confirm: None,
             insert_undo_group: None,
@@ -391,6 +415,7 @@ impl ModalEngine {
             active_insert_kind: None,
             active_insert_keys: Vec::new(),
             active_insert_text: String::new(),
+            typing: insert_keys::Typing::default(),
             last_change: None,
             replaying_dot: false,
             key_hints_enabled: false,
@@ -539,7 +564,7 @@ impl ModalEngine {
         &self,
         editor: &EditorState,
     ) -> Option<VisualSelectionSnapshot> {
-        if !self.mode.is_visual() {
+        if !self.mode.is_visual() && self.mode != Mode::Select {
             return None;
         }
         let vis = self.visual?;
@@ -554,69 +579,6 @@ impl ModalEngine {
             cursor: editor.cursor(),
             block_want_eol: vis.block_want_eol,
         })
-    }
-
-    /// Exits Visual mode to Normal mode when window or tab focus changes externally (e.g. mouse click).
-    pub fn exit_visual_on_focus_change(&mut self) {
-        self.visual = None;
-        self.grammar.clear();
-        if self.mode.is_visual() || self.mode == Mode::OperatorPending {
-            self.mode = Mode::Normal;
-        }
-    }
-
-    /// Handles a left-button mouse press inside the active window (`mouse=a`).
-    ///
-    /// Like Neovim's `<LeftMouse>`, a press ends any active Visual selection (recording
-    /// `'<`/`'>` and `gv` state) and cancels a pending operator. The caller then moves the
-    /// cursor to the clicked position.
-    pub fn mouse_press(&mut self, editor: &mut EditorState) {
-        if self.mode.is_visual() {
-            self.grammar.clear();
-            self.finish_visual_to_normal(editor);
-        } else if self.mode == Mode::OperatorPending {
-            self.grammar.clear();
-            self.mode = Mode::Normal;
-        }
-    }
-
-    /// Handles a left-button mouse drag to `target` inside the active window (`mouse=a`).
-    ///
-    /// Like Neovim's `<LeftDrag>`: from Normal (or Insert, which is left first) it starts a
-    /// characterwise Visual selection anchored where the button was pressed (the current
-    /// cursor); in Visual mode it only extends the selection. The cursor follows `target`.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ModalError`] when leaving Insert mode fails.
-    pub fn mouse_drag(
-        &mut self,
-        editor: &mut EditorState,
-        target: CharIdx,
-    ) -> Result<(), ModalError> {
-        match self.mode {
-            Mode::Visual(_) => {}
-            // A drag that has not left the pressed cell does not start a selection.
-            _ if target == editor.cursor() => return Ok(()),
-            Mode::Normal | Mode::OperatorPending | Mode::Insert => {
-                let anchor = editor.cursor();
-                if self.mode == Mode::Insert {
-                    self.exit_insert(editor)?;
-                }
-                self.grammar.clear();
-                let max_char = editor.active_buffer().len_chars();
-                let anchor = CharIdx(anchor.0.min(max_char));
-                self.mode = Mode::Visual(VisualKind::Char);
-                self.visual = Some(VisualState {
-                    kind: VisualKind::Char,
-                    anchor,
-                    block_want_eol: false,
-                });
-            }
-            Mode::Command | Mode::Select => return Ok(()),
-        }
-        editor.set_cursor(target);
-        Ok(())
     }
 
     /// Returns a shared reference to the [`KeymapRegistry`].
@@ -718,24 +680,6 @@ fn map_layout_error(err: LayoutError) -> ModalError {
     }
 }
 
-fn toggle_case_str(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for ch in s.chars() {
-        if ch.is_lowercase() {
-            for uc in ch.to_uppercase() {
-                out.push(uc);
-            }
-        } else if ch.is_uppercase() {
-            for lc in ch.to_lowercase() {
-                out.push(lc);
-            }
-        } else {
-            out.push(ch);
-        }
-    }
-    out
-}
-
 fn record_visual_marks(editor: &mut EditorState, anchor: CharIdx, cursor: CharIdx) {
     let bid = editor.active_buffer_id();
     let Some(buf) = editor.buffer_mut(bid) else {
@@ -782,7 +726,7 @@ fn visual_linear_range(
             let lg = LineGraphemes::for_line(buf, er);
             let end_char = if lg.is_empty() {
                 // Selecting an empty line in Visual Char includes its newline if not last line
-                if er + 1 < rope.len_lines() {
+                if er + 1 < line_count(rope) {
                     CharIdx(rope.line_to_char(er + 1))
                 } else {
                     e

@@ -19,12 +19,19 @@
 //! `<leader><leader>` lists the open tabs, given by the host
 //! ([`Picker::open_tabs`]). It opens ready to choose; `/` searches.
 //!
-//! `<leader>sr` lists the files of Ruvi's config folder, `<leader>sw` searches the word under the cursor, and `<leader>sh`,
-//! `<leader>sk` and `<leader>sc` list the help tags, the keys and the commands,
+//! `<leader>sd` lists the problems of the open files, `<leader>/` the lines of
+//! the active buffer, `<leader>sn` the files of
+//! Ruvi's config folder, `<leader>sw` searches the word under the cursor, and
+//! `<leader>sh`, `<leader>sk` and `<leader>sc` list the help tags, the keys and the commands,
 //! all given by the host.
 //!
 //! `<leader>hp` lists what waits for the user in the plugins' chats
 //! ([`crate::external_plugins::PendingItem`]); `<CR>` goes there.
+//!
+//! `<leader>sr` opens the last search again.
+//!
+//! `picker_layout` shows the text of the selected file beside or under the list
+//! ([`crate::features::file_preview`]).
 //!
 //! Keys: type to filter, `<C-n>`/`<C-p>` or `<Down>`/`<Up>` to move, `<CR>` to
 //! open, `<C-t>` to reveal the file in the file tree, `<C-u>` clears the query,
@@ -36,6 +43,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use ruvi_core::editor::EditorState;
 use ruvi_core::list_scroll::{default_scrolloff, list_scroll};
 use ruvi_modal::{KeyCode, KeyPress};
 #[cfg(test)]
@@ -44,12 +52,16 @@ use ruvi_tui::ui::{CellGrid, UiTheme};
 use self::choose::Choosing;
 use self::files::FilesSource;
 use self::grep::GrepSource;
+use self::lines::LinesSource;
 use self::list::ListSource;
 use self::pending::PendingSource;
 use self::recent::RecentSource;
+use self::resume::LastSearch;
 use self::source::PickerSource;
 use self::worker::PickerWorker;
-use crate::external_plugins::PendingItem;
+use crate::config::PickerLayout;
+use crate::external_plugins::{PENDING, PendingItem};
+use crate::features::file_preview::FilePreview;
 use crate::file_index::FileIndex;
 use crate::plugin::TabRootFollower;
 use crate::plugin::{HostRequest, LoadOn, PluginContext, PluginSpec};
@@ -63,16 +75,37 @@ pub const PLUGIN_NAME: &str = "picker";
 pub const FILES_COMMAND: &str = "picker.files";
 /// Command that opens the live text search.
 pub const GREP_COMMAND: &str = "picker.grep";
+/// Command that lists the lines of the active buffer.
+pub(crate) const LINES_COMMAND: &str = "picker.lines";
+/// Command that lists the problems of the open files.
+pub(crate) const PROBLEMS_COMMAND: &str = "picker.problems";
+/// Command that lists what the active file defines.
+pub(crate) const SYMBOLS_COMMAND: &str = "picker.symbols";
+/// Command that searches what the project defines.
+pub(crate) const PROJECT_SYMBOLS_COMMAND: &str = "picker.project_symbols";
+/// Command that lists the recently used files.
+pub(crate) const RECENT_COMMAND: &str = "picker.recent";
+/// Command that lists the open tabs.
+pub(crate) const TABS_COMMAND: &str = "picker.buffers";
 
 /// Lifecycle spec: loaded on the first `picker.*` command.
 #[must_use]
-pub fn plugin_spec(root: PathBuf, have_nerd_font: bool, hooks: Hooks) -> PluginSpec {
+pub fn plugin_spec(
+    root: PathBuf,
+    have_nerd_font: bool,
+    layout: PickerLayout,
+    hooks: Hooks,
+) -> PluginSpec {
     PluginSpec {
         name: PLUGIN_NAME,
         load_on: LoadOn::Lazy,
         events: &[],
         command_prefix: Some("picker"),
-        factory: Box::new(move || Box::new(Picker::new(root, have_nerd_font, hooks))),
+        factory: Box::new(move || {
+            let mut picker = Picker::new(root, have_nerd_font, hooks);
+            picker.set_layout(layout);
+            Box::new(picker)
+        }),
     }
 }
 
@@ -108,6 +141,17 @@ pub struct Picker {
     scanning_root: Option<PathBuf>,
     /// Generation of the latest submitted scan job.
     active_scan_gen: u64,
+    /// Where the text of the selected file goes.
+    layout: PickerLayout,
+    preview: FilePreview,
+    /// The command that opened the search.
+    command: &'static str,
+    /// The search that closed last.
+    last: Option<LastSearch>,
+    /// The search to go back to when its answer comes.
+    coming_back: Option<LastSearch>,
+    /// The row to go back to, until the text or the row changes.
+    restoring: Option<usize>,
 }
 
 impl Picker {
@@ -124,11 +168,17 @@ impl Picker {
             selected: 0,
             scroll: Cell::new(0),
             scrolloff: default_scrolloff(),
+            preview: FilePreview::new(Arc::clone(&hooks.wake)),
+            layout: PickerLayout::default(),
             worker: PickerWorker::new(hooks),
             index_cache: HashMap::new(),
             choosing: Choosing::default(),
             scanning_root: None,
             active_scan_gen: 0,
+            command: FILES_COMMAND,
+            last: None,
+            coming_back: None,
+            restoring: None,
         }
     }
 
@@ -173,7 +223,11 @@ impl Picker {
     }
 
     /// Shows the picker over `source`, with an empty query.
-    fn show(&mut self, source: impl PickerSource) {
+    /// `command` opens the same list again.
+    fn show(&mut self, command: &'static str, source: impl PickerSource) {
+        self.command = command;
+        self.coming_back = None;
+        self.restoring = None;
         self.source = Some(Box::new(source));
         self.query.clear();
         self.selected = 0;
@@ -185,42 +239,64 @@ impl Picker {
     pub fn open(&mut self) {
         self.poll();
         let (index, scanning) = self.prepare_index();
-        self.show(FilesSource::new(index, scanning, self.have_nerd_font));
+        self.show(
+            FILES_COMMAND,
+            FilesSource::new(index, scanning, self.have_nerd_font),
+        );
     }
 
     /// Shows the file picker over `dir` instead of the project, until closed.
-    pub(crate) fn open_in(&mut self, dir: PathBuf) {
+    pub(crate) fn open_in(&mut self, command: &'static str, dir: PathBuf) {
         self.project_root = Some(std::mem::replace(&mut self.root, dir));
         self.open();
+        self.command = command;
     }
 
     /// Shows live text search immediately, scanning the project in the background if needed.
     pub fn open_grep(&mut self) {
         self.poll();
         let (index, scanning) = self.prepare_index();
-        self.show(GrepSource::new(index, scanning, self.have_nerd_font));
+        self.show(
+            GREP_COMMAND,
+            GrepSource::new(index, scanning, self.have_nerd_font),
+        );
     }
 
     /// Shows the text search over the whole word `word`.
     pub(crate) fn open_word(&mut self, word: String) {
         self.poll();
         let (index, scanning) = self.prepare_index();
-        self.show(GrepSource::new(index, scanning, self.have_nerd_font).of_word(word.clone()));
+        let source = GrepSource::new(index, scanning, self.have_nerd_font);
+        self.show(GREP_COMMAND, source.of_word(word.clone()));
         self.query = word;
         self.refilter();
     }
 
     /// Shows the picker over a fixed list: help, keys or commands.
-    pub(crate) fn open_list(&mut self, title: &'static str, items: Vec<ListItem>) {
+    pub(crate) fn open_list(
+        &mut self,
+        command: &'static str,
+        title: &'static str,
+        items: Vec<ListItem>,
+    ) {
         self.worker.cancel_grep();
-        self.show(ListSource::new(title, items));
+        self.show(command, ListSource::new(title, items));
         self.refilter();
+    }
+
+    /// Shows the picker over the lines of the active buffer, from the
+    /// cursor's line.
+    pub(crate) fn open_lines(&mut self, editor: &EditorState) {
+        self.worker.cancel_grep();
+        self.show(LINES_COMMAND, LinesSource::new(editor));
+        self.refilter();
+        self.selected = self.source_as().map_or(0, LinesSource::start);
     }
 
     /// Shows the picker over what waits for the user.
     pub(crate) fn open_pending(&mut self, items: Vec<PendingItem>) {
         self.worker.cancel_grep();
-        self.show(PendingSource::new(items));
+        self.show(PENDING, PendingSource::new(items));
         self.refilter();
     }
 
@@ -234,13 +310,18 @@ impl Picker {
     /// Shows the picker over the recently used files.
     pub(crate) fn open_recent(&mut self, files: Vec<PathBuf>) {
         self.worker.cancel_grep();
-        self.show(RecentSource::new(files, &self.root, self.have_nerd_font));
+        self.show(
+            RECENT_COMMAND,
+            RecentSource::new(files, &self.root, self.have_nerd_font),
+        );
         self.refilter();
     }
 
     /// Hides the picker and cancels any in-flight scan or grep while keeping completed caches.
     pub fn close(&mut self) {
+        self.remember();
         self.source = None;
+        self.preview.clear();
         if let Some(root) = self.project_root.take() {
             self.root = root;
         }
@@ -256,8 +337,8 @@ impl Picker {
             source.filter(&self.query);
         }
         self.dispatch_pending_grep(false);
-        self.selected = 0;
-        self.scroll.set(0);
+        self.restoring = None;
+        self.select_first();
     }
 
     fn move_selection(&mut self, delta: isize) {
@@ -265,6 +346,7 @@ impl Picker {
         if len == 0 {
             return;
         }
+        self.restoring = None;
         self.selected = self.selected.saturating_add_signed(delta).min(len - 1);
     }
 
@@ -345,6 +427,12 @@ mod plugin;
 #[path = "picker_draw.rs"]
 mod draw;
 
+#[path = "picker_layout.rs"]
+mod layout;
+
+#[path = "picker_preview.rs"]
+mod preview;
+
 #[path = "picker_source.rs"]
 mod source;
 
@@ -360,11 +448,25 @@ mod grep;
 #[path = "picker_list.rs"]
 mod list;
 
+#[path = "picker_lines.rs"]
+mod lines;
+
 #[path = "picker_pending.rs"]
 mod pending;
 
+#[path = "picker_symbols.rs"]
+mod symbols;
+
+#[path = "picker_problems.rs"]
+mod problems;
+#[path = "picker_project_symbols.rs"]
+mod project_symbols;
+
 #[path = "picker_open.rs"]
 mod open;
+
+#[path = "picker_resume.rs"]
+mod resume;
 
 #[path = "picker_jobs.rs"]
 mod jobs;

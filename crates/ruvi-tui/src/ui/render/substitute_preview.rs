@@ -1,20 +1,216 @@
-//! Rendering of the live `:substitute` preview split (`inccommand=split`),
-//! combining right-aligned line numbers, projected Tree-sitter syntax colors,
-//! and highlighted replacement spans.
+//! What a `:s` that is being typed will do: a strip over the command line
+//! with the first lines it changes, the letters it takes, and a statusline
+//! that says what becomes what. It is a part of the editor's screen, not a
+//! box over it, so it has no bar and keeps the columns of the file.
 
 use ruvi_core::editor::{
-    SubstitutePreviewRow, SubstitutePreviewSnapshot, SubstituteReplacementSpan,
+    SubstitutePreviewRow, SubstitutePreviewSnapshot, SubstituteReplacementSpan, TypedSubstitute,
 };
 
-use super::pane::syntax_style_at;
 use super::*;
+use crate::ui::file_text::{CHARS_PER_COL, fill_file_text, line_pieces, put_line};
+use crate::ui::overlays::{ELLIPSIS, Span, put_spans, width};
+use crate::ui::pending_badge::draw_pending_badge;
 
-/// Maximum fraction of screen height occupied by the preview split (`height / 3`).
-const MAX_PANEL_HEIGHT_DIVISOR: u16 = 3;
-/// Minimum preview panel height in terminal rows (header + at least one row).
-const MIN_PANEL_HEIGHT: u16 = 2;
-/// Tab expansion width inside preview lines.
-const PREVIEW_TAB_WIDTH: u16 = 4;
+/// Most changed lines shown.
+const MAX_LINES: usize = 2;
+/// Blank columns at the right end.
+const RIGHT_PAD: u16 = 2;
+/// Fewest columns a line keeps to the right of its first change.
+const AFTER_CHANGE: usize = 24;
+/// Columns shown before the change of a line whose start is cut off.
+const BEFORE_CHANGE: usize = 13;
+/// How far quiet text is from the background to the text, in thousandths:
+/// enough for a contrast of 4.5:1 in the built-in themes.
+const QUIET_PERMILLE: u16 = 680;
+const TITLE: &str = "Preview";
+const RULE: &str = "─";
+/// Before a letter that is on, so that not only its color says so.
+const ON: &str = "✓ ";
+const OPTIONS_GAP: &str = "   ";
+/// Between the text looked for and the new one.
+const BECOMES: &str = "  →  ";
+/// Fewest common characters worth leaving out of two long texts.
+const MIN_COMMON: usize = 5;
+
+/// Text that is less important, but still easy to read.
+pub(super) fn quiet(theme: &UiTheme) -> Color {
+    mix(theme.float_bg, theme.float_fg, QUIET_PERMILLE)
+}
+
+/// The columns of the strip.
+struct Columns {
+    /// Where the line numbers end.
+    number_end: u16,
+    /// Where the code starts, and the title with it.
+    code: u16,
+    /// Columns for the code.
+    room: usize,
+}
+
+impl Columns {
+    /// Those of the file in `pane`, unless too little is left right of them.
+    fn of(pane: &PaneView<'_>, screen: u16) -> Self {
+        let options = WindowOptions {
+            number: true,
+            ..pane.options.clone()
+        };
+        let (signs, numbers, folds) = gutter_parts(line_count(pane.rope), &options);
+        let gutter = signs + numbers + folds;
+        let left = if pane.rect.col > screen / 2 {
+            0
+        } else {
+            pane.rect.col
+        };
+        let code = left + gutter;
+        Self {
+            number_end: code - folds - 1,
+            code,
+            room: usize::from(screen.saturating_sub(code + 1)),
+        }
+    }
+}
+
+/// Draws the strip whose last row is right above `cmd_row`.
+pub(super) fn render_substitute_preview(
+    snapshot: &RenderSnapshot,
+    pane: &PaneView<'_>,
+    grid: &mut CellGrid,
+    cmd_row: u16,
+    theme: &UiTheme,
+) {
+    let Some(preview) = &snapshot.substitute_preview else {
+        return;
+    };
+    let Some(status_row) = cmd_row.checked_sub(1) else {
+        return;
+    };
+    let columns = Columns::of(pane, grid.width());
+    let tabstop = usize::from(pane.options.tabstop);
+    if !preview.command.find.is_empty() {
+        render_change(&preview.command, snapshot, pane, grid, status_row, theme);
+    }
+
+    // The file keeps a row at least.
+    let room = status_row.saturating_sub(1);
+    if room == 0 || columns.room == 0 {
+        return;
+    }
+    let options = u16::from(preview.command.hints && room > 1);
+    let blank = u16::from(!preview.lines.is_empty() && room > 2 + options);
+    let lines = usize::from(room - 1 - options - blank).min(MAX_LINES);
+    let lines = &preview.lines[..lines.min(preview.lines.len())];
+    let height = 1 + u16::try_from(lines.len()).unwrap_or(0) + blank + options;
+    let area = Rect {
+        row: status_row - height,
+        col: 0,
+        width: grid.width(),
+        height,
+    };
+    fill_file_text(grid, area, theme);
+    render_title(preview, grid, area.row, &columns, theme);
+    for (row, line) in (area.row + 1..).zip(lines) {
+        let shown = (line, preview.command.replaces);
+        render_line(grid, row, shown, &columns, tabstop, theme);
+    }
+    if options > 0 {
+        render_options(&preview.command, grid, status_row - 1, &columns, theme);
+    }
+}
+
+/// The title and the totals, in a line that parts the strip from the file.
+fn render_title(
+    preview: &SubstitutePreviewSnapshot,
+    grid: &mut CellGrid,
+    row: u16,
+    columns: &Columns,
+    theme: &UiTheme,
+) {
+    let (bg, end) = (theme.float_bg, grid.width());
+    for col in 0..end {
+        let fg = theme.gutter_fg;
+        grid.set_cell(row, col, RULE, fg, bg, None, CellModifiers::NONE);
+    }
+    let title = [(format!(" {TITLE} "), theme.float_fg, CellModifiers::BOLD)];
+    put_spans(grid, row, columns.code - 1, &title, columns.room, bg);
+    if !preview.command.counted {
+        return;
+    }
+    let more = if preview.more { "+" } else { "" };
+    let count = |n: usize, one: &str, many: &str| {
+        let word = if n == 1 && !preview.more { one } else { many };
+        format!("{n}{more} {word}")
+    };
+    let matches = count(preview.total_matches, "match", "matches");
+    let lines = count(preview.affected_lines, "line", "lines");
+    let from = usize::from(columns.code) + width(TITLE) + 1;
+    let room = usize::from(end - RIGHT_PAD.min(end)) + 1;
+    let texts = [format!(" {matches}, {lines} "), format!(" {matches} ")];
+    let fits = |text: &String| from + width(text) <= room;
+    if let Some(text) = texts.into_iter().find(fits) {
+        let col = u16::try_from(room - width(&text)).unwrap_or(end);
+        let span = [(text, quiet(theme), CellModifiers::NONE)];
+        put_spans(grid, row, col, &span, usize::from(end), bg);
+    }
+}
+
+/// One changed line under its number. A long one starts shortly before its
+/// first change.
+fn render_line(
+    grid: &mut CellGrid,
+    row: u16,
+    (line, replaces): (&SubstitutePreviewRow, bool),
+    columns: &Columns,
+    tabstop: usize,
+    theme: &UiTheme,
+) {
+    let bg = theme.float_bg;
+    let number = (line.row.0 + 1).to_string();
+    let col = usize::from(columns.number_end).saturating_sub(width(&number));
+    let number = [(number, quiet(theme), CellModifiers::NONE)];
+    let at = u16::try_from(col).unwrap_or(0);
+    put_spans(grid, row, at, &number, usize::from(columns.code), bg);
+
+    let start = first_shown(line, columns.room);
+    let (mut col, mut room) = (columns.code, columns.room);
+    if start > 0 {
+        grid.set_cell(
+            row,
+            col,
+            ELLIPSIS,
+            quiet(theme),
+            bg,
+            None,
+            CellModifiers::NONE,
+        );
+        (col, room) = (col + 1, room - 1);
+    }
+    let rest = &line.after[start..];
+    let most = (room + 1).saturating_mul(CHARS_PER_COL);
+    let end = rest
+        .char_indices()
+        .nth(most)
+        .map_or(rest.len(), |(at, _)| at);
+    let head = (&rest[..end], end == rest.len());
+    let mut shown = line_pieces(head, start, (&line.syntax, tabstop), room, bg, theme);
+    let (colors, modifiers) = if replaces {
+        (
+            (theme.float_bg, theme.git.added),
+            CellModifiers::BOLD | CellModifiers::MARKED,
+        )
+    } else {
+        (
+            (theme.search_fg, theme.search_bg),
+            CellModifiers::MARKED_SUBTLE,
+        )
+    };
+    for piece in &mut shown.pieces {
+        if in_replacement(&line.replacements, piece.byte) {
+            (piece.colors, piece.modifiers) = (colors, modifiers);
+        }
+    }
+    put_line(grid, (row, col), shown, room, bg, theme);
+}
 
 /// Returns whether `byte` lies inside any sorted, non-overlapping replacement span.
 fn in_replacement(replacements: &[SubstituteReplacementSpan], byte: usize) -> bool {
@@ -24,234 +220,157 @@ fn in_replacement(replacements: &[SubstituteReplacementSpan], byte: usize) -> bo
         .is_some_and(|span| span.after_start <= byte && byte < span.after_end)
 }
 
-/// Counts decimal digits of a positive 1-based line number.
-fn decimal_digits(mut n: usize) -> usize {
-    let mut digits = 1usize;
-    while n >= 10 {
-        n /= 10;
-        digits += 1;
+/// Where to start `line` so that its first change shows in `room` columns.
+fn first_shown(line: &SubstitutePreviewRow, room: usize) -> usize {
+    let change = line.replacements.first().map_or(0, |span| span.after_start);
+    let before = &line.after[..change];
+    if width(before) <= room.saturating_sub(AFTER_CHANGE) {
+        return 0;
     }
-    digits
+    let mut used = 0;
+    let mut start = change;
+    for (at, grapheme) in before.grapheme_indices(true).rev() {
+        used += width(grapheme).max(1);
+        if used > BEFORE_CHANGE {
+            break;
+        }
+        start = at;
+    }
+    start
 }
 
-/// Renders one preview row: right-aligned line number, divider, and syntax +
-/// replacement highlighted proposed line text.
-fn render_preview_row(
+/// The letters the command takes, and which of them are on. Without room for
+/// the words only the letters show.
+fn render_options(
+    command: &TypedSubstitute,
     grid: &mut CellGrid,
     row: u16,
-    width: u16,
-    gutter_digits: usize,
-    line: &SubstitutePreviewRow,
+    columns: &Columns,
     theme: &UiTheme,
 ) {
-    let line_num = format!(" {:>gutter_digits$} ", line.row.0 + 1);
-    let col = write_span(
-        grid,
-        row,
-        0,
-        width,
-        &line_num,
-        theme.gutter_fg,
-        theme.float_bg,
-        CellModifiers::NONE,
-    );
-    let mut col = write_span(
-        grid,
-        row,
-        col,
-        width,
-        "│ ",
-        theme.divider_fg,
-        theme.float_bg,
-        CellModifiers::NONE,
-    );
-
-    let text_origin = col;
-    for (byte, grapheme) in line.after.grapheme_indices(true) {
-        if col >= width {
-            break;
+    let options = [
+        ("%", "whole file", command.whole_file),
+        ("g", "every match", command.every_match),
+        ("c", "ask first", command.ask_first),
+        ("i", "any case", command.any_case),
+    ];
+    let spans = |words: bool| {
+        let mut spans: Vec<Span> = Vec::new();
+        for (letter, does, on) in options {
+            let (key_fg, fg, weight, mark) = if on {
+                let key = theme.dialog_key_fg;
+                (key, theme.float_fg, CellModifiers::BOLD, ON.to_owned())
+            } else {
+                let fg = quiet(theme);
+                (fg, fg, CellModifiers::NONE, " ".repeat(width(ON)))
+            };
+            spans.push((mark, fg, weight));
+            spans.push((letter.to_owned(), key_fg, weight));
+            if words {
+                spans.push((format!(" {does}"), fg, weight));
+            }
+            spans.push((OPTIONS_GAP.to_owned(), fg, CellModifiers::NONE));
         }
-        let (fg, bg, mods) = if in_replacement(&line.replacements, byte) {
-            (theme.cursearch_fg, theme.cursearch_bg, CellModifiers::BOLD)
-        } else if let Some(style) = syntax_style_at(&line.syntax, byte, &theme.syntax) {
-            (
-                style.fg.unwrap_or(theme.float_fg),
-                theme.float_bg,
-                style.modifiers,
-            )
-        } else {
-            (theme.float_fg, theme.float_bg, CellModifiers::NONE)
-        };
-
-        if grapheme == "\t" {
-            let offset = col.saturating_sub(text_origin);
-            let spaces = PREVIEW_TAB_WIDTH - (offset % PREVIEW_TAB_WIDTH);
-            for _ in 0..spaces {
-                if col >= width {
-                    break;
-                }
-                grid.set_cell_with_char(row, col, ' ', fg, bg, None, mods);
-                col += 1;
-            }
-            continue;
-        }
-
-        let clean = sanitize_text(grapheme);
-        for piece in clean.as_ref().graphemes(true) {
-            let w = u16::try_from(piece.width()).unwrap_or(1);
-            if w == 0 {
-                continue;
-            }
-            if col + w > width {
-                col = width;
-                break;
-            }
-            grid.set_cell(row, col, piece, fg, bg, None, mods);
-            if w == 2 {
-                grid.set_continuation(row, col + 1, fg, bg, None, mods);
-            }
-            col += w;
-        }
-    }
+        spans.pop();
+        spans
+    };
+    // The letters are in line with the code, so their marks are before it.
+    let marks = u16::try_from(width(ON)).unwrap_or(0);
+    let room = columns.room + usize::from(marks);
+    let long = spans(true);
+    let wide: usize = long.iter().map(|span| width(&span.0)).sum();
+    let shown = if wide <= room { long } else { spans(false) };
+    let col = columns.code.saturating_sub(marks);
+    put_spans(grid, row, col, &shown, room, theme.float_bg);
 }
 
-/// Draws the `inccommand=split` live `:substitute` preview above `cmd_row`.
-pub(super) fn render_substitute_preview(
-    preview: &SubstitutePreviewSnapshot,
+/// The statusline across the screen, with what becomes what in place of the
+/// file's name.
+fn render_change(
+    command: &TypedSubstitute,
+    snapshot: &RenderSnapshot,
+    pane: &PaneView<'_>,
     grid: &mut CellGrid,
-    cmd_row: u16,
+    row: u16,
     theme: &UiTheme,
 ) {
-    let width = grid.width();
-    if width == 0 || cmd_row < MIN_PANEL_HEIGHT {
-        return;
+    let find = sanitize_text(&command.find).into_owned();
+    let with = command
+        .with
+        .as_deref()
+        .map(|with| sanitize_text(with).into_owned());
+    let whole = match &with {
+        Some(with) => format!("{find}{BECOMES}{with}"),
+        None => find.clone(),
+    };
+    let pane = PaneView {
+        active: true,
+        instead_of_name: Some(&whole),
+        ..*pane
+    };
+    let pending = snapshot.statusline.pending;
+    let end = draw_pending_badge(pending, grid, row, (0, grid.width()), theme);
+    let name = render_statusline(&pane, snapshot, grid, row, 0, end, theme);
+
+    let (fg, bg) = (theme.statusline_fg, theme.statusline_bg);
+    for col in name.clone() {
+        grid.set_cell_with_char(row, col, ' ', fg, bg, None, CellModifiers::NONE);
     }
-    let max_panel_height = (grid.height() / MAX_PANEL_HEIGHT_DIVISOR)
-        .max(MIN_PANEL_HEIGHT)
-        .min(cmd_row);
-    let desired_height = u16::try_from(preview.lines.len().saturating_add(1)).unwrap_or(u16::MAX);
-    let panel_height = desired_height.min(max_panel_height);
-    let panel_top = cmd_row.saturating_sub(panel_height);
-
-    for r in panel_top..cmd_row {
-        for c in 0..width {
-            grid.set_cell_with_char(
-                r,
-                c,
-                ' ',
-                theme.float_fg,
-                theme.float_bg,
-                None,
-                CellModifiers::NONE,
-            );
-        }
+    let room = usize::from(name.end.saturating_sub(name.start)).saturating_sub(2);
+    let (find, with) = fit(&find, with.as_deref(), room);
+    let mut spans = vec![(find, fg, CellModifiers::BOLD)];
+    if let Some(with) = with {
+        let arrow = mix(bg, fg, QUIET_PERMILLE);
+        spans.push((BECOMES.to_owned(), arrow, CellModifiers::NONE));
+        spans.push((with, fg, CellModifiers::BOLD));
     }
+    put_spans(grid, row, name.start.saturating_add(1), &spans, room, bg);
+}
 
-    let raw_header = format!(
-        "─ :substitute preview ({} matches, {} lines) ─",
-        preview.total_matches, preview.affected_lines
-    );
-    let header = sanitize_text(&raw_header);
-    let header_end = write_span(
-        grid,
-        panel_top,
-        0,
-        width,
-        header.as_ref(),
-        theme.float_title_fg,
-        theme.float_bg,
-        CellModifiers::BOLD,
-    );
-    for c in header_end..width {
-        grid.set_cell_with_char(
-            panel_top,
-            c,
-            '─',
-            theme.float_border_fg,
-            theme.float_bg,
-            None,
-            CellModifiers::NONE,
-        );
+/// Both texts cut so that they fit in `room` columns with the arrow. Two long
+/// ones that start alike leave that part out, since it doesn't change.
+fn fit(find: &str, with: Option<&str>, room: usize) -> (String, Option<String>) {
+    let Some(with) = with else {
+        return (cut(find, room), None);
+    };
+    let room = room.saturating_sub(width(BECOMES));
+    if width(find) + width(with) <= room {
+        return (find.to_owned(), Some(with.to_owned()));
     }
+    let same = find.graphemes(true).zip(with.graphemes(true));
+    let same: Vec<usize> = same
+        .take_while(|(a, b)| a == b)
+        .map(|(a, _)| a.len())
+        .collect();
+    let (mut find, mut with) = (Cow::Borrowed(find), Cow::Borrowed(with));
+    if let Some((_, left_out)) = same.split_last().filter(|_| same.len() >= MIN_COMMON) {
+        let from: usize = left_out.iter().sum();
+        find = format!("{ELLIPSIS}{}", &find[from..]).into();
+        with = format!("{ELLIPSIS}{}", &with[from..]).into();
+    }
+    // A short one leaves the rest of its half to the other.
+    let half = room / 2;
+    let find_room = half.max(room.saturating_sub(width(&with)));
+    let find = cut(&find, find_room);
+    let with = cut(&with, room.saturating_sub(width(&find)));
+    (find, Some(with))
+}
 
-    let max_rows = usize::from(panel_height.saturating_sub(1));
-    let gutter_digits = preview
-        .lines
-        .iter()
-        .take(max_rows)
-        .map(|line| decimal_digits(line.row.0 + 1))
-        .max()
-        .unwrap_or(1);
-
-    for (idx, line) in preview.lines.iter().take(max_rows).enumerate() {
-        let r = panel_top + 1 + u16::try_from(idx).unwrap_or(0);
-        if r >= cmd_row {
+/// `text`, with an ellipsis at its end when it is wider than `room`.
+fn cut(text: &str, room: usize) -> String {
+    if width(text) <= room {
+        return text.to_owned();
+    }
+    let mut kept = String::new();
+    for grapheme in text.graphemes(true) {
+        if width(&kept) + width(grapheme) + width(ELLIPSIS) > room {
             break;
         }
-        render_preview_row(grid, r, width, gutter_digits, line, theme);
+        kept.push_str(grapheme);
     }
+    kept + ELLIPSIS
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use ruvi_core::coords::BufferRow;
-    use ruvi_core::highlight::HighlightGroup;
-
-    #[test]
-    fn renders_gutter_syntax_and_replacement_highlights() {
-        let theme = UiTheme::catppuccin_mocha_transparent();
-        let mut grid = CellGrid::new(60, 12);
-        // "pub enum Permission {"
-        //  0..3     4..8    9..19  20..21
-        let preview = SubstitutePreviewSnapshot {
-            lines: vec![SubstitutePreviewRow {
-                row: BufferRow(31), // 1-based line 32
-                before: "pub enum Capability {".to_owned(),
-                after: "pub enum Permission {".to_owned(),
-                replacements: vec![SubstituteReplacementSpan {
-                    before_start: 9,
-                    before_end: 19,
-                    after_start: 9,
-                    after_end: 19,
-                }],
-                syntax: vec![
-                    (0, 3, HighlightGroup::Keyword),
-                    (4, 8, HighlightGroup::Keyword),
-                    (20, 21, HighlightGroup::PunctuationSpecial),
-                ],
-            }],
-            total_matches: 1,
-            affected_lines: 1,
-        };
-
-        render_substitute_preview(&preview, &mut grid, 11, &theme);
-
-        // Panel sits at rows 9 (header) and 10 (row 32): " 32 │ pub enum Permission {"
-        let content_row = 10;
-        // Gutter digits "32" at cols 1..3 use gutter_fg.
-        let gutter_cell = grid.get(content_row, 1).unwrap();
-        assert_eq!(grid.resolve_grapheme(&gutter_cell.grapheme), "3");
-        assert_eq!(gutter_cell.fg, theme.gutter_fg);
-        // Divider "│" at col 4 uses divider_fg.
-        let div_cell = grid.get(content_row, 4).unwrap();
-        assert_eq!(grid.resolve_grapheme(&div_cell.grapheme), "│");
-        assert_eq!(div_cell.fg, theme.divider_fg);
-        // Keyword "pub" starts at col 6 and receives syntax keyword color.
-        let kw_fg = theme
-            .syntax
-            .get(HighlightGroup::Keyword)
-            .unwrap()
-            .fg
-            .unwrap();
-        let kw_cell = grid.get(content_row, 6).unwrap();
-        assert_eq!(grid.resolve_grapheme(&kw_cell.grapheme), "p");
-        assert_eq!(kw_cell.fg, kw_fg);
-        // Replaced span "Permission" starts at col 6 + 9 = 15 with cursearch colors.
-        let repl_cell = grid.get(content_row, 15).unwrap();
-        assert_eq!(grid.resolve_grapheme(&repl_cell.grapheme), "P");
-        assert_eq!(repl_cell.fg, theme.cursearch_fg);
-        assert_eq!(repl_cell.bg, theme.cursearch_bg);
-        assert!(repl_cell.modifiers.contains(CellModifiers::BOLD));
-    }
-}
+#[path = "substitute_preview_tests.rs"]
+mod tests;

@@ -29,6 +29,10 @@ A mark says where each package stands: `✓` installed or found in PATH, `↑` u
 
 A language or a plugin is listed when one of its packages is installed, found in PATH, asked for by `config.toml`, failed, or was removed since the screen was opened.
 
+With too few rows for the list and the details together, `<Tab>` gives the details the whole window, and `<Tab>` again goes back to the list.
+
+![The details in the whole window of a short terminal](https://raw.githubusercontent.com/Rue0612/ruvi-media/ca62c63929a1da6e3cef564f469e08ec0803e1c7/ruvi/stitch-20261230/546-depois-2.png)
+
 ## Actions
 
 The command is `packages.open` (`:packages`). The keys inside are fixed.
@@ -45,6 +49,7 @@ The command is `packages.open` (`:packages`). The keys inside are fixed.
 | `/` | Filter by name, kind or state |
 | `<Esc>` | Clear the filter, then the message, then close |
 | `q` | Close; the work goes on |
+| `:` | Close and open the command line |
 
 ## Colors
 

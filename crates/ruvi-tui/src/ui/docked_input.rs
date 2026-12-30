@@ -89,10 +89,49 @@ pub fn render_docked_input(
     grid: &mut CellGrid,
     theme: &UiTheme,
 ) -> Option<(u16, u16)> {
+    render_input_box(view, area, theme.float_bg, grid, theme)
+}
+
+/// Space inside a field, before its text and after it.
+const FIELD_PAD: u16 = 1;
+
+/// The part of a field's row for its text.
+#[must_use]
+pub const fn field_text(area: Rect) -> Rect {
+    Rect {
+        col: area.col + FIELD_PAD,
+        width: area.width.saturating_sub(2 * FIELD_PAD),
+        ..area
+    }
+}
+
+/// Draws the field of a window: a darker row with the text a little inside.
+/// Returns where the cursor is when the field is focused.
+pub fn render_field(
+    view: &DockedInputView<'_>,
+    area: Rect,
+    grid: &mut CellGrid,
+    theme: &UiTheme,
+) -> Option<(u16, u16)> {
+    let (fg, bg) = (theme.float_fg, theme.float_bg);
+    for col in area.col..area.col + area.width {
+        grid.set_cell(area.row, col, " ", fg, bg, None, CellModifiers::NONE);
+    }
+    render_input_box(view, field_text(area), bg, grid, theme)
+}
+
+/// [`render_docked_input`] over `bg`, for a field of a form.
+pub fn render_input_box(
+    view: &DockedInputView<'_>,
+    area: Rect,
+    bg: Color,
+    grid: &mut CellGrid,
+    theme: &UiTheme,
+) -> Option<(u16, u16)> {
     if area.width == 0 || area.height == 0 {
         return None;
     }
-    let (fg, bg) = (theme.float_fg, theme.float_bg);
+    let fg = theme.float_fg;
     let end = area.col + area.width;
     for row in area.row..area.row + area.height {
         for col in area.col..end {

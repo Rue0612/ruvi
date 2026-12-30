@@ -65,7 +65,7 @@ impl HomeScreen {
         if view.kind != ViewKind::Home {
             return Err("the home view stays a home view".to_owned());
         }
-        if !view.keys.is_empty() || view.list || view.field.is_some() {
+        if !view.keys.is_empty() || view.list || view.field.is_some() || view.copy.is_some() {
             return Err("a home view takes no keys and has no cursor line".to_owned());
         }
         if view.lines.len() > MAX_VIEW_LINES {

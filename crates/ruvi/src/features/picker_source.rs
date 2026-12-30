@@ -7,9 +7,11 @@ use std::any::Any;
 use std::borrow::Cow;
 use std::ops::Range;
 
+use ruvi_core::diagnostics::DiagnosticSeverity;
 use ruvi_core::editor::TabId;
 use ruvi_tui::ui::{FileIconKind, KeyHint, file_icon};
 
+use crate::features::file_preview::Subject;
 use crate::plugin::HostRequest;
 
 /// What the list area shows when there are no rows to draw.
@@ -66,6 +68,16 @@ pub(crate) trait PickerSource: Any {
         None
     }
 
+    /// Whether the list is of things with a text to show beside it.
+    fn previews(&self) -> bool {
+        false
+    }
+
+    /// Whose text to show while the match at `index` is selected.
+    fn preview(&self, _index: usize) -> Option<Subject> {
+        None
+    }
+
     /// What `<C-t>` on the match at `index` asks the host to do: show where
     /// it is, such as in the file tree.
     fn reveal(&self, _index: usize) -> Option<HostRequest> {
@@ -117,6 +129,8 @@ impl<'a> Span<'a> {
 /// One match in the list.
 #[derive(Default)]
 pub(crate) struct Row<'a> {
+    /// The mark of a problem, before all the rest.
+    pub(crate) severity: Option<DiagnosticSeverity>,
     /// A first column of fixed width.
     pub(crate) label: Option<Span<'a>>,
     /// The row itself, after the label.

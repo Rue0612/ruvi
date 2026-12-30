@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::io::Errno;
+use rustix::net::{Shutdown as Stop, shutdown};
 use ruvi_plugin_sdk::services::{Lines, SignInAnswer, SignInListen, send_line};
 
 use super::request::{answer, check};
@@ -124,7 +125,7 @@ impl SignInPorts {
             }
             let ready = wait(
                 [service.as_fd(), self.closing.as_fd()],
-                &listeners,
+                &listeners.0,
                 &guests,
                 left.min(LOOK_EVERY),
             )?;
@@ -133,7 +134,7 @@ impl SignInPorts {
                 return Ok(());
             }
             guests = hear(guests, &ready.guests, asked, &say)?;
-            for listener in &listeners {
+            for listener in &listeners.0 {
                 welcome(listener, &mut guests, self.limits.request)?;
             }
         }
@@ -199,17 +200,32 @@ struct Guest {
     read: Vec<u8>,
 }
 
+/// The listeners of one port, which stops answering when they are dropped.
+struct Listeners(Vec<TcpListener>);
+
+impl Drop for Listeners {
+    fn drop(&mut self) {
+        for listener in &self.0 {
+            // Why: closing alone isn't enough. A program that another thread
+            // is starting holds a copy of the listener until it has started,
+            // and the port would answer until then. A failure leaves only the
+            // close, and there is nobody to tell.
+            let _ = shutdown(listener, Stop::Both);
+        }
+    }
+}
+
 /// Listens on `port` of this computer alone. `localhost` may be either
 /// address, so a program that has one of them keeps the port.
-fn listen(port: u16) -> io::Result<Vec<TcpListener>> {
+fn listen(port: u16) -> io::Result<Listeners> {
     let v4 = TcpListener::bind((Ipv4Addr::LOCALHOST, port))?;
-    let mut listeners = vec![v4];
+    let mut listeners = Listeners(vec![v4]);
     match TcpListener::bind((Ipv6Addr::LOCALHOST, port)) {
-        Ok(v6) => listeners.push(v6),
+        Ok(v6) => listeners.0.push(v6),
         Err(error) if has_no_ipv6(&error) => {}
         Err(error) => return Err(error),
     }
-    for listener in &listeners {
+    for listener in &listeners.0 {
         listener.set_nonblocking(true)?;
     }
     Ok(listeners)

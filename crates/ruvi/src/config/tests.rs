@@ -1,6 +1,7 @@
 use tempfile::tempdir;
 
 use super::*;
+use std::fs;
 
 #[test]
 fn packages_run_gets_its_own_longer_timeout() {
@@ -261,9 +262,15 @@ fn search_and_indent_settings_come_from_config_toml() {
     assert!(!cfg.to_search_options().hlsearch);
     assert!(!cfg.to_search_options().wrapscan);
     let mut options = BufferOptions::default();
-    cfg.apply_indent_defaults(&mut options);
+    cfg.apply_buffer_defaults(&mut options);
     assert!(!options.expandtab);
     assert_eq!(options.shiftwidth, 2);
+
+    for (toml, ends_last_line) in [("", true), ("fixendofline = false", false)] {
+        let cfg: RuviConfig = toml::from_str(toml).unwrap();
+        cfg.apply_buffer_defaults(&mut options);
+        assert_eq!(options.insert_final_newline, ends_last_line, "{toml:?}");
+    }
 }
 
 /// New buffers get the config.toml indent, and a later `:set` on a buffer is
@@ -464,4 +471,20 @@ inccommand = "bogus"
     let summary = summary.unwrap();
     assert!(summary.contains("(+3 more, see the log)"), "{summary}");
     assert!(!summary.contains('\n'), "{summary}");
+}
+
+#[test]
+fn normalize_trust_path_clamps_root_parent_traversal() {
+    assert_eq!(
+        trusted_roots::normalize_trust_path(Path::new("/..")),
+        PathBuf::from("/")
+    );
+    assert_eq!(
+        trusted_roots::normalize_trust_path(Path::new("/nonexistent_ruvi_root/../..")),
+        PathBuf::from("/")
+    );
+    assert_eq!(
+        trusted_roots::normalize_trust_path(Path::new("/../nonexistent_ruvi_dir")),
+        PathBuf::from("/nonexistent_ruvi_dir")
+    );
 }

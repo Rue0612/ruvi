@@ -4,6 +4,7 @@ use std::io::Write;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
+use termina::escape::osc::{Osc, Selection};
 use termina::event::{
     Event as TermEvent, KeyCode as TermKeyCode, KeyEventKind as TermKeyEventKind,
     Modifiers as TermModifiers, MouseButton as TermMouseButton,
@@ -614,6 +615,12 @@ impl Frontend for TerminalFrontend {
         self.serializer.invalidate_all();
     }
 
+    fn copy(&mut self, text: &str) -> Result<(), UiError> {
+        write!(self.terminal, "{}", copy_command(text))?;
+        self.terminal.flush()?;
+        Ok(())
+    }
+
     fn suspend_prepare(&mut self) -> Result<(), UiError> {
         self.disarm_terminal()
     }
@@ -623,6 +630,12 @@ impl Frontend for TerminalFrontend {
         self.invalidate_all();
         Ok(())
     }
+}
+
+/// What asks the terminal to copy `text` (OSC 52). In base64, so nothing in it
+/// can end the command.
+const fn copy_command(text: &str) -> Osc<'_> {
+    Osc::SetSelection(Selection::CLIPBOARD, text)
 }
 
 fn poll_event_with<P, R>(

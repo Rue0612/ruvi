@@ -12,6 +12,9 @@ use std::sync::Arc;
 use crate::diff::{compute_hunks, diff_line_count};
 
 mod base;
+pub mod blame;
+mod counts;
+mod files;
 mod git;
 pub(crate) mod hunks;
 mod index;
@@ -22,17 +25,24 @@ mod worker;
 pub(crate) use base::{Base, read as read_base};
 pub(crate) use git::safe_git;
 
+pub use blame::{Blame, BlameCommit};
+pub use counts::GitCounts;
+pub use files::{FileState, file_states};
 pub use hunks::GitPick;
 pub use style::{GitCell, GitSignChars, GitSignStyle};
-pub use worker::GitSignsWorker;
+pub use worker::{DiffBase, GitSignsWorker};
 
 #[cfg(test)]
 #[path = "git_signs/tests.rs"]
-mod tests;
+pub(crate) mod tests;
 
 #[cfg(test)]
 #[path = "git_signs/stage_tests.rs"]
 mod stage_tests;
+
+#[cfg(test)]
+#[path = "git_signs/history_tests.rs"]
+mod history_tests;
 
 /// The mark some files start with; buffers don't hold it.
 const BOM: char = '\u{feff}';
@@ -71,13 +81,17 @@ pub struct GitMarks {
     pub changes: Vec<usize>,
     /// The text of the index; `None` for a file that is not in it.
     pub indexed: Option<Arc<str>>,
+    /// How many lines were added, changed and removed.
+    pub counts: GitCounts,
+    /// Who wrote each line; only while it is asked for.
+    pub blame: Option<Arc<Blame>>,
 }
 
 impl GitMarks {
-    /// Whether both draw the same signs.
+    /// Whether both draw the same things on screen.
     #[must_use]
-    pub fn same_signs(&self, other: &Self) -> bool {
-        self.signs == other.signs
+    pub fn same_look(&self, other: &Self) -> bool {
+        self.signs == other.signs && self.counts == other.counts && self.blame == other.blame
     }
 }
 
@@ -96,6 +110,7 @@ fn with_unix_breaks(text: &str) -> Cow<'_, str> {
 pub fn compare(indexed: &str, text: &str) -> GitMarks {
     let mut marks = GitMarks::default();
     for hunk in compute_hunks(&with_unix_breaks(indexed), &with_unix_breaks(text)) {
+        marks.counts.add(&hunk);
         if hunk.new_count == 0 {
             let (row, sign) = match hunk.new_start.checked_sub(1) {
                 Some(row) => (row, GitSign::Delete),
@@ -127,6 +142,7 @@ pub fn untracked(text: &str) -> GitMarks {
     GitMarks {
         changes: if rows.is_empty() { Vec::new() } else { vec![0] },
         signs: rows.map(|row| (row, GitSign::Untracked)).collect(),
-        indexed: None,
+        counts: GitCounts::all_added(diff_line_count(&with_unix_breaks(text))),
+        ..GitMarks::default()
     }
 }

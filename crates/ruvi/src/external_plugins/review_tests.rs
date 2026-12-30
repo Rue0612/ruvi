@@ -38,6 +38,7 @@ fn propose_never_mutates_rope_and_validates_inputs_and_boundaries() {
         description: None,
         layout: ReviewLayout::SideBySide,
         changes: vec![],
+        list: None,
     };
     let err = reviews
         .propose("agent", &empty, &mut editor, std::slice::from_ref(&root))
@@ -56,6 +57,7 @@ fn propose_never_mutates_rope_and_validates_inputs_and_boundaries() {
             delete: false,
             edits: vec![],
         }],
+        list: None,
     };
     let err = reviews
         .propose("agent", &escape, &mut editor, std::slice::from_ref(&root))
@@ -74,6 +76,7 @@ fn propose_never_mutates_rope_and_validates_inputs_and_boundaries() {
             delete: false,
             edits: vec![edit(0, 0, 0, 3, "ONE")],
         }],
+        list: None,
     };
     let err = reviews
         .propose("agent", &stale, &mut editor, std::slice::from_ref(&root))
@@ -92,6 +95,7 @@ fn propose_never_mutates_rope_and_validates_inputs_and_boundaries() {
             delete: false,
             edits: vec![edit(0, 0, 0, 3, "ONE"), edit(2, 0, 2, 5, "THREE")],
         }],
+        list: None,
     };
     let res = reviews
         .propose("agent", &valid, &mut editor, std::slice::from_ref(&root))
@@ -128,6 +132,7 @@ fn apply_commits_single_undoable_transaction_across_multiple_hunks() {
             delete: false,
             edits: vec![edit(0, 0, 0, 5, "ALPHA"), edit(3, 0, 3, 5, "DELTA")],
         }],
+        list: None,
     };
     let res = reviews
         .propose("agent", &params, &mut editor, std::slice::from_ref(&root))
@@ -176,6 +181,7 @@ fn stale_version_guard_refuses_apply_when_buffer_modified_mid_review() {
             delete: false,
             edits: vec![edit(0, 0, 0, 5, "HELLO")],
         }],
+        list: None,
     };
     let res = reviews
         .propose("agent", &params, &mut editor, std::slice::from_ref(&root))
@@ -235,6 +241,7 @@ fn review_focus_updates_file_hunk_layout_note_and_enforces_owner() {
                 edits: vec![edit(0, 0, 0, 2, "B1")],
             },
         ],
+        list: None,
     };
     let res = reviews
         .propose("agent", &params, &mut editor, std::slice::from_ref(&root))
@@ -335,6 +342,7 @@ fn cancel_unopened_file_save_and_plugin_drop() {
                     delete: false,
                     edits: vec![edit(0, 0, 0, 4, "CHANGED")],
                 }],
+                list: None,
             },
             &mut editor,
             std::slice::from_ref(&root),
@@ -356,6 +364,7 @@ fn cancel_unopened_file_save_and_plugin_drop() {
                 description: None,
                 layout: ReviewLayout::Inline,
                 changes: vec![disk_change(edit(0, 0, 0, 3, "NEW"))],
+                list: None,
             },
             &mut editor,
             std::slice::from_ref(&root),
@@ -376,6 +385,7 @@ fn cancel_unopened_file_save_and_plugin_drop() {
                 description: None,
                 layout: ReviewLayout::SideBySide,
                 changes: vec![disk_change(edit(0, 0, 0, 3, "X"))],
+                list: None,
             },
             &mut editor,
             std::slice::from_ref(&root),
@@ -389,6 +399,7 @@ fn cancel_unopened_file_save_and_plugin_drop() {
                 description: None,
                 layout: ReviewLayout::SideBySide,
                 changes: vec![disk_change(edit(0, 0, 0, 3, "Y"))],
+                list: None,
             },
             &mut editor,
             std::slice::from_ref(&root),

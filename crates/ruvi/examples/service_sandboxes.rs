@@ -92,6 +92,7 @@ mod linux {
             ServiceRequest::Run(request) => broker.serve(&lines, request, line.descriptors)?,
             ServiceRequest::TakeConnections => return Err("it has no windows to give".into()),
             ServiceRequest::SignIn(asked) => sign_ins.serve(&lines, &asked)?,
+            ServiceRequest::Work {} => {}
         }
         Ok(())
     }

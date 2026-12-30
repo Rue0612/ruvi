@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use super::Picker;
 use super::source::{DisplayState, PickerSource, Role, Row, Span};
+use crate::features::file_preview::Subject;
 use crate::file_index::FileIndex;
 use crate::grep::{GrepHit, GrepResults, Needle};
 use crate::plugin::HostRequest;
@@ -69,6 +70,11 @@ impl GrepSource {
     pub(crate) fn of_word(mut self, word: String) -> Self {
         self.word = Some(word);
         self
+    }
+
+    /// The word it was opened with.
+    pub(crate) fn word(&self) -> Option<&str> {
+        self.word.as_deref()
     }
 
     /// Installs a completed background scan and queues a grep if a query is typed.
@@ -270,6 +276,18 @@ impl PickerSource for GrepSource {
             row: hit.row,
             col: hit.col,
         })
+    }
+
+    fn previews(&self) -> bool {
+        true
+    }
+
+    fn preview(&self, index: usize) -> Option<Subject> {
+        let finished = self.finished.as_ref()?;
+        let hit = finished.results.hits.get(index)?;
+        let path = finished.index.path(hit.file)?;
+        let row = Some(hit.row);
+        Some(Subject::File { path, row })
     }
 
     fn reveal(&self, index: usize) -> Option<HostRequest> {

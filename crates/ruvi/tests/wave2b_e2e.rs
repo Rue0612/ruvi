@@ -229,13 +229,13 @@ fn pty_search_and_substitute_inccommand_split() {
         &[
             (b"\x1b[?2026l", b"/two\r"),
             (b"__IDLE__", b":%s/foo/bar/g"),
-            (b":substitute preview", b"\r"),
+            (b"Preview", b"\r"),
             (b"ubstitutions", b":wq\r"),
         ],
     );
     assert_eq!(rc, 0);
     let text = String::from_utf8_lossy(&raw_bytes);
-    assert!(text.contains(":substitute preview"));
+    assert!(text.contains("Preview"));
     assert_eq!(fs::read_to_string(&file).unwrap(), "bar one\nbar two\n");
 }
 

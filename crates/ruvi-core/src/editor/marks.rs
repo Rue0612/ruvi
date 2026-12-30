@@ -1,6 +1,19 @@
 //! Marks and the jump list (`<C-o>`, `<C-i>`).
 
 use super::*;
+use crate::path_util::shown_from_cwd;
+
+impl GlobalMark {
+    /// Where the mark is, for the user: `src/main.rs:12`.
+    #[must_use]
+    pub fn place(&self) -> String {
+        let line = self.row.0 + 1;
+        match &self.path {
+            Some(path) => format!("{}:{line}", shown_from_cwd(path).display()),
+            None => format!("line {line}"),
+        }
+    }
+}
 
 impl EditorState {
     /// Sets a local (`'a'..='z'`, special) or global (`'A'..='Z'`, `'0'..='9'`) mark at the

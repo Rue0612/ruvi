@@ -32,6 +32,7 @@ fn snapshot(title: &str) -> ReviewSnapshot {
         recommended: true,
         active_reason: None,
         note: Some("check the error path".to_owned()),
+        list: None,
     }
 }
 
@@ -89,6 +90,7 @@ fn a_rejected_hunk_shows_its_reason_in_the_bar() {
         recommended: false,
         active_reason: Some("breaks the parser".to_owned()),
         note: None,
+        list: None,
     };
     let mut grid = CellGrid::new(100, 1);
     let area = Rect {
@@ -170,6 +172,7 @@ fn realistic_review_snapshot() -> ReviewSnapshot {
         recommended: true,
         active_reason: None,
         note: Some("verify narrow reflow".to_owned()),
+        list: None,
     }
 }
 

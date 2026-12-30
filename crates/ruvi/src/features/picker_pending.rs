@@ -95,6 +95,7 @@ impl PickerSource for PendingSource {
             .take(range.len())
             .filter_map(|&i| self.items.get(i))
             .map(|item| Row {
+                severity: None,
                 label: Some(Span::new(item.kind.as_str(), Role::Muted)),
                 spans: vec![Span::new(item.text.as_str(), Role::Text)],
                 right: Some(Span::new(item.place.as_str(), Role::Muted)),

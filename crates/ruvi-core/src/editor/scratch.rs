@@ -12,9 +12,6 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use compact_str::CompactString;
-use ropey::Rope;
-
 use super::{
     BufferId, BufferRow, EditorState, InputEdit, TabId, Transaction, TxError, WindowId,
     WindowOptions, WindowState,
@@ -22,6 +19,7 @@ use super::{
 use crate::buffer::Buffer;
 use crate::coords::{ByteIdx, CharIdx};
 use crate::diff::{DiffHunk, compute_hunks};
+use crate::file_lines::line_count;
 use crate::tx::{ChangeSet, Edit, TxOrigin};
 
 /// Search matches as byte ranges per buffer row.
@@ -35,7 +33,7 @@ pub(super) struct Unsaved {
     /// Draft buffers: the user changes them, nothing writes them.
     pub(super) drafts: BTreeSet<BufferId>,
     /// What scratch and draft buffers show where a file name goes.
-    pub(super) names: BTreeMap<BufferId, CompactString>,
+    pub(super) names: BTreeMap<BufferId, String>,
     /// Scratch buffers that stand for a view ruvi draws (a plugin's chat):
     /// the statusline shows only their name, no file details.
     pub(super) views: BTreeSet<BufferId>,
@@ -112,7 +110,7 @@ impl EditorState {
     /// file name; `None` goes back to `[No Name]`. The name is only shown:
     /// the buffer still has no file and is never written. Returns `false`
     /// when `id` is not a scratch or draft buffer.
-    pub fn set_unsaved_name(&mut self, id: BufferId, name: Option<CompactString>) -> bool {
+    pub fn set_unsaved_name(&mut self, id: BufferId, name: Option<String>) -> bool {
         if !self.is_scratch(id) && !self.is_draft(id) {
             return false;
         }
@@ -143,7 +141,7 @@ impl EditorState {
     /// The name scratch or draft buffer `id` shows in place of a file name.
     #[must_use]
     pub fn unsaved_name(&self, id: BufferId) -> Option<&str> {
-        self.unsaved.names.get(&id).map(CompactString::as_str)
+        self.unsaved.names.get(&id).map(String::as_str)
     }
 
     /// What buffer `id` shows where a file name goes: its file, else the
@@ -262,9 +260,7 @@ impl EditorState {
         let Some(rope) = self.buffers.get(&win.buffer_id).map(Buffer::rope) else {
             return;
         };
-        // A last new line ends its line; it does not start another.
-        let lines = rope.len_lines() - usize::from(rope.len_chars() > 0 && ends_line(rope));
-        let row = row.min(lines.saturating_sub(1));
+        let row = row.min(line_count(rope).saturating_sub(1));
         let line = rope.line(row);
         let ends = line.chars().filter(|c| matches!(c, '\n' | '\r')).count();
         let last = (line.len_chars() - ends).saturating_sub(1);
@@ -320,7 +316,7 @@ impl EditorState {
     /// buffer's (`None`: its buffer's alone), whatever buffer it shows: the
     /// map tab keeps its keys while it shows a node's code (decision 0031).
     /// Returns `false` when there is no such window.
-    pub fn set_window_key_layer(&mut self, win: WindowId, layer: Option<CompactString>) -> bool {
+    pub fn set_window_key_layer(&mut self, win: WindowId, layer: Option<String>) -> bool {
         let Some(window) = self.windows.get_mut(&win) else {
             return false;
         };
@@ -334,10 +330,6 @@ impl EditorState {
     pub fn active_key_layer(&self) -> Option<&str> {
         self.active_window().key_layer.as_deref()
     }
-}
-
-fn ends_line(rope: &Rope) -> bool {
-    rope.line(rope.len_lines() - 1).len_chars() == 0
 }
 
 /// Where row `row` of the old text is after `hunks`. A changed row goes to the

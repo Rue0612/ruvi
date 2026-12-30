@@ -7,8 +7,7 @@
 //! [`LspSync::request`]: crate::lsp::sync::LspSync::request
 
 use ruvi_core::coords::BufferRow;
-use ruvi_core::editor::diagnostics::FloatMode;
-use ruvi_core::editor::{EditorState, QfWindowKind};
+use ruvi_core::editor::{DocLine, EditorState, QfWindowKind};
 use ruvi_core::quickfix::{DiagSeverity, QuickfixEntry};
 use ruvi_protocols::lsp::navigate::{NavKind, NavLocation, NavOutcome};
 
@@ -17,6 +16,9 @@ const HOVER_WIDTH: usize = 76;
 
 /// Tallest hover float, in lines.
 const HOVER_LINES: usize = 30;
+
+/// Said when the config turns the language servers off.
+pub(crate) const TURNED_OFF: &str = "Language servers are turned off (lsp = false)";
 
 /// The key commands this module answers (their keys are in [`crate::keymaps`]).
 const COMMANDS: [(&str, NavKind); 7] = [
@@ -38,80 +40,110 @@ pub fn kind_of_command(command: &str) -> Option<NavKind> {
         .map(|(_, kind)| *kind)
 }
 
-/// A second signature request closes the signature window, as in Neovim.
-/// Returns whether `kind` was handled that way, so no server is asked.
-pub fn close_signature(editor: &mut EditorState, kind: NavKind) -> bool {
-    kind == NavKind::SignatureHelp && editor.close_cursor_float(FloatMode::Insert)
-}
-
-/// Hover Markdown as float lines: code fences are dropped, rules become a
-/// line of dashes and long lines wrap at word boundaries.
+/// Hover Markdown as float lines: code fences are dropped and mark their
+/// lines as code, rules become a line of dashes and long lines wrap at word
+/// boundaries.
 #[must_use]
-pub fn hover_lines(markdown: &str) -> Vec<String> {
+pub fn hover_lines(markdown: &str) -> Vec<DocLine> {
     let mut out = Vec::new();
-    let mut in_code = false;
+    // The language of the fence the line is in.
+    let mut fence: Option<String> = None;
     for line in markdown.lines() {
         let trimmed = line.trim_end();
-        if trimmed.trim_start().starts_with("```") {
-            in_code = !in_code;
+        if let Some(tag) = trimmed.trim_start().strip_prefix("```") {
+            fence = match fence {
+                Some(_) => None,
+                None => Some(language_of(tag)),
+            };
             continue;
         }
-        if !in_code && matches!(trimmed.trim(), "---" | "***" | "___") {
-            out.push("─".repeat(HOVER_WIDTH.min(20)));
-        } else if in_code {
-            out.push(trimmed.to_owned());
+        if fence.is_some() {
+            out.push(DocLine {
+                text: trimmed.to_owned(),
+                code: fence.clone(),
+                current: None,
+            });
+        } else if matches!(trimmed.trim(), "---" | "***" | "___") {
+            out.push(prose("─".repeat(HOVER_WIDTH.min(20))));
         } else {
             wrap(trimmed, &mut out);
         }
     }
-    while out.first().is_some_and(String::is_empty) {
+    let blank = |line: &DocLine| line.text.is_empty();
+    while out.first().is_some_and(blank) {
         out.remove(0);
     }
-    while out.last().is_some_and(String::is_empty) {
+    while out.last().is_some_and(blank) {
         out.pop();
     }
     // Two blank lines in a row add nothing.
-    out.dedup_by(|a, b| a.is_empty() && b.is_empty());
+    out.dedup_by(|a, b| blank(a) && blank(b));
     if out.len() > HOVER_LINES {
         out.truncate(HOVER_LINES - 1);
-        out.push("…".to_owned());
+        out.push(prose("…".to_owned()));
     }
     out
 }
 
-fn wrap(line: &str, out: &mut Vec<String>) {
+/// The language a fence's tag names: `rust` of `rust,ignore`, and nothing for
+/// a fence with no tag, which is taken for the file's.
+fn language_of(tag: &str) -> String {
+    let name = tag.trim().split([',', ' ', '{']).next().unwrap_or_default();
+    name.to_ascii_lowercase()
+}
+
+const fn prose(text: String) -> DocLine {
+    DocLine {
+        text,
+        code: None,
+        current: None,
+    }
+}
+
+fn wrap(line: &str, out: &mut Vec<DocLine>) {
     if line.chars().count() <= HOVER_WIDTH {
-        out.push(line.to_owned());
+        out.push(prose(line.to_owned()));
         return;
     }
     let mut current = String::new();
     for word in line.split(' ') {
         let width = current.chars().count();
         if width > 0 && width + 1 + word.chars().count() > HOVER_WIDTH {
-            out.push(std::mem::take(&mut current));
+            out.push(prose(std::mem::take(&mut current)));
         }
         if !current.is_empty() {
             current.push(' ');
         }
         current.push_str(word);
     }
-    out.push(current);
+    out.push(prose(current));
 }
 
 /// Applies an answer to the editor. Returns the message to show, if any.
 pub fn show(editor: &mut EditorState, kind: NavKind, outcome: NavOutcome) -> Option<String> {
     match outcome {
         NavOutcome::Hover(markdown) => {
-            let mode = if kind == NavKind::SignatureHelp {
-                FloatMode::Insert
-            } else {
-                FloatMode::Normal
-            };
-            editor.open_text_float(hover_lines(&markdown), mode);
+            editor.open_doc_float(hover_lines(&markdown));
+            None
+        }
+        NavOutcome::Signature(signature) => {
+            editor.set_signature(Some(DocLine {
+                text: signature.label,
+                code: Some(String::new()),
+                current: signature.current,
+            }));
             None
         }
         NavOutcome::Locations(found) => show_locations(editor, kind, &found),
+        // A list of the picker, not something of the editor.
+        NavOutcome::Symbols(_) => None,
+        // Lit where they are, by `word_uses`.
+        NavOutcome::Uses(_) => None,
         NavOutcome::Nothing => Some(format!("No {} found", kind.label())),
+        NavOutcome::Stale => Some(format!(
+            "The language server was busy: ask for the {} again",
+            kind.label()
+        )),
         NavOutcome::Unsupported => Some(format!("No language server gives {}", kind.label())),
         NavOutcome::Failed(why) => Some(format!("Language server: {why}")),
     }
@@ -131,6 +163,7 @@ fn show_locations(
             col: l.col,
             text: l.preview.clone(),
             severity: DiagSeverity::Info,
+            code: None,
         })
         .collect();
     if let [only] = entries.as_slice() {
@@ -149,13 +182,17 @@ fn show_locations(
 
 #[cfg(test)]
 mod tests {
+
     use super::*;
 
     #[test]
     fn hover_drops_fences_and_wraps() {
         let md =
             "```rust\nfn main()\n```\n\n---\n\nShort docs.\n\n".to_owned() + &"word ".repeat(40);
-        let lines = hover_lines(&md);
+        let found = hover_lines(&md);
+        assert_eq!(found[0].code.as_deref(), Some("rust"));
+        assert_eq!(found[4].code, None);
+        let lines: Vec<&str> = found.iter().map(|l| l.text.as_str()).collect();
         assert_eq!(lines[0], "fn main()");
         assert_eq!(lines[1], "");
         assert!(lines[2].starts_with('─'));
@@ -169,7 +206,7 @@ mod tests {
         let md = (0..100).map(|i| format!("line {i}\n")).collect::<String>();
         let lines = hover_lines(&md);
         assert_eq!(lines.len(), HOVER_LINES);
-        assert_eq!(lines.last().unwrap(), "…");
+        assert_eq!(lines.last().unwrap().text, "…");
     }
 
     #[test]
@@ -208,32 +245,6 @@ mod tests {
             }
             assert_eq!(got, Some(want), "{keys}");
         }
-    }
-
-    #[test]
-    fn a_second_signature_request_closes_the_window() {
-        let mut editor = EditorState::new();
-        editor.open_text("f(\n", None);
-        let kind = NavKind::SignatureHelp;
-        assert!(!close_signature(&mut editor, kind), "nothing is open yet");
-        show(&mut editor, kind, NavOutcome::Hover("fn f()".to_owned()));
-        assert!(!close_signature(&mut editor, NavKind::Hover));
-        assert!(close_signature(&mut editor, kind));
-        assert!(
-            !close_signature(&mut editor, kind),
-            "the next one asks again"
-        );
-    }
-
-    #[test]
-    fn a_hover_window_is_not_a_signature_window() {
-        let mut editor = EditorState::new();
-        show(
-            &mut editor,
-            NavKind::Hover,
-            NavOutcome::Hover("docs".to_owned()),
-        );
-        assert!(!close_signature(&mut editor, NavKind::SignatureHelp));
     }
 
     #[test]

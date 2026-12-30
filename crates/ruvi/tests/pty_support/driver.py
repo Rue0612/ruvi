@@ -115,6 +115,13 @@ for step in steps:
             fh.write(content)
             fh.flush()
             os.fsync(fh.fileno())
+    elif kind == "resize":
+        fcntl.ioctl(
+            master,
+            termios.TIOCSWINSZ,
+            struct.pack("HHHH", step["rows"], step["cols"], 0, 0),
+        )
+        drain_quiet(0.05, 0.3)
     else:
         raise ValueError(f"unknown PTY step kind: {kind!r}")
 
