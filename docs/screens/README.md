@@ -6,21 +6,16 @@ A page doesn't repeat what [`docs/decisions/`](../decisions/README.md) and `:hel
 
 | Screen | Page |
 | --- | --- |
+| Questions, and the box every screen uses | [questions.md](questions.md) |
+| Windows of plugins | [plugin-windows.md](plugin-windows.md) |
 | Review of an agent's work | [review.md](review.md) |
+| File tree | [file-tree.md](file-tree.md) |
+| Diagnostics, documentation, signature, completion and lists | [diagnostics.md](diagnostics.md) |
+| Debugger | [debug.md](debug.md) |
 | Key hints | [key-hints.md](key-hints.md) |
-| Right-click menu | [right-click-menu.md](right-click-menu.md) |
-
-Screens of Ruvi that don't have a page yet:
-
-- Main window: tabs, gutter, windows, statusline and what is drawn inside lines
-- File tree
-- Pickers: files, text search, help, keys, commands, config files, recent files and open tabs
-- Command line, completion, search and the `:substitute` preview
-- Messages and questions: notices, `:messages`, long messages, dialogs and work progress
-- Language server: hover, completion, rename, code actions and diagnostics
-- Quickfix and location lists, and diff mode
-- Packages (`:packages`)
-- What a plugin draws: chat tab, map tab, home tab
+| Packages (`:packages`) | [packages.md](packages.md) |
+| Board: a map of cards in columns | [board.md](board.md) |
+| Search | [pickers.md](pickers.md) |
 
 ## What a page holds
 

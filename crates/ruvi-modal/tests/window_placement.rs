@@ -105,6 +105,7 @@ fn set_quickfix(editor: &mut EditorState, buf: BufferId) {
         col: 0,
         text: "three".to_owned(),
         severity: DiagSeverity::Warning,
+        code: None,
     }]);
 }
 
@@ -113,7 +114,7 @@ fn set_quickfix(editor: &mut EditorState, buf: BufferId) {
 /// closes the list's tab and returns to the origin window.
 #[test]
 fn quickfix_in_tab_round_trip() {
-    let (mut editor, buf) = editor_with(WindowPlacement::default());
+    let (mut editor, buf) = editor_with(WindowPlacement::uniform(WindowOpen::Tab));
     let mut engine = ModalEngine::new();
     set_quickfix(&mut editor, buf);
     let origin_win = editor.active_window_id();

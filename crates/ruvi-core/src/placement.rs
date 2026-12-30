@@ -16,6 +16,9 @@ pub enum WindowOpen {
     Tab,
     /// As a split of the current window, like Vim.
     Split,
+    /// As a fixed panel under the windows, sized to what it holds. Only lists
+    /// open this way.
+    Panel,
 }
 
 /// The kinds of windows the editor opens.
@@ -50,12 +53,15 @@ pub struct WindowPlacement {
 /// Default for `diff`: a diff is only useful with both windows side by side.
 pub const DEFAULT_DIFF_OPEN: WindowOpen = WindowOpen::Split;
 
+/// Default for `lists`: a list is a panel under the code it leads to.
+pub const DEFAULT_LISTS_OPEN: WindowOpen = WindowOpen::Panel;
+
 impl Default for WindowPlacement {
     fn default() -> Self {
         Self {
             open: WindowOpen::Tab,
             help: None,
-            lists: None,
+            lists: Some(DEFAULT_LISTS_OPEN),
             split: None,
             diff: Some(DEFAULT_DIFF_OPEN),
         }
@@ -97,7 +103,7 @@ mod tests {
     fn default_opens_tabs_except_diff() {
         let p = WindowPlacement::default();
         assert_eq!(p.mode_for(WindowKind::Help), WindowOpen::Tab);
-        assert_eq!(p.mode_for(WindowKind::List), WindowOpen::Tab);
+        assert_eq!(p.mode_for(WindowKind::List), WindowOpen::Panel);
         assert_eq!(p.mode_for(WindowKind::Split), WindowOpen::Tab);
         assert_eq!(p.mode_for(WindowKind::Diff), WindowOpen::Split);
     }

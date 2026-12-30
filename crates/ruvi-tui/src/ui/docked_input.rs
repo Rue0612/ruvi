@@ -89,10 +89,21 @@ pub fn render_docked_input(
     grid: &mut CellGrid,
     theme: &UiTheme,
 ) -> Option<(u16, u16)> {
+    render_input_box(view, area, theme.float_bg, grid, theme)
+}
+
+/// [`render_docked_input`] over `bg`, for a field of a form.
+pub fn render_input_box(
+    view: &DockedInputView<'_>,
+    area: Rect,
+    bg: Color,
+    grid: &mut CellGrid,
+    theme: &UiTheme,
+) -> Option<(u16, u16)> {
     if area.width == 0 || area.height == 0 {
         return None;
     }
-    let (fg, bg) = (theme.float_fg, theme.float_bg);
+    let fg = theme.float_fg;
     let end = area.col + area.width;
     for row in area.row..area.row + area.height {
         for col in area.col..end {

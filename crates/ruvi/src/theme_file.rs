@@ -164,6 +164,18 @@ pub struct ThemeFile {
     pub git_change_fg: Option<String>,
     /// Deleted lines in the sign column.
     pub git_delete_fg: Option<String>,
+    /// A breakpoint that stops every time.
+    pub debug_breakpoint_fg: Option<String>,
+    /// A breakpoint with a condition.
+    pub debug_condition_fg: Option<String>,
+    /// A breakpoint that prints a message.
+    pub debug_log_fg: Option<String>,
+    /// The line where the debugged program stopped.
+    pub debug_stopped_fg: Option<String>,
+    /// Background of that line.
+    pub debug_stopped_bg: Option<String>,
+    /// Value of a variable in the debugger's panel.
+    pub debug_value_fg: Option<String>,
     /// Search match foreground color (`Search`).
     pub search_fg: Option<String>,
     /// Search match background color (`Search`).

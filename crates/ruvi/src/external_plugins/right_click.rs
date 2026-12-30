@@ -3,7 +3,7 @@
 
 use ruvi_core::editor::{EditorState, TabId};
 use ruvi_core::flow::map::MapLayout;
-use ruvi_core::flow::{FlowActionState, FlowSession};
+use ruvi_core::flow::{FlowActionState, FlowLayout, FlowSession};
 use ruvi_modal::KeymapRegistry;
 use ruvi_modal::keymap_spec::{CHAT_FILETYPE, DefaultBinding, MAP_FILETYPE};
 use ruvi_tui::ui::flow::{FlowMapHit, hit_test_map_tab};
@@ -14,8 +14,9 @@ use super::docked::dock_area;
 use super::host_ui::PluginUi;
 use super::key_hints::keys_of;
 use super::map_actions as map;
-use super::map_cards::{self, is_bound, is_cards};
+use super::map_cards::{self, is_cards, is_taken};
 use super::map_tab::{canvas_size, layout_here, map_area};
+use super::map_whole::{self, kept_keys};
 
 /// What taking an action of the menu does.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -30,6 +31,8 @@ pub(crate) enum MenuRun {
         node: String,
         action: String,
     },
+    /// An action of the whole map of flow `flow`.
+    OnMap { flow: u64, action: String },
 }
 
 /// One action of the menu: its label, its key (none for some card actions)
@@ -166,10 +169,17 @@ impl PluginUi {
         if let Some(id) = &node {
             groups.extend(node_groups(session, &layout, id, &commands));
         }
+        groups.extend(map_whole::menu_group(session, &kept_keys(registry)));
         let cards = is_cards(session);
         let mut whole = Vec::new();
         if layout.level.is_some() || (session.back && cards) {
             whole.push(("Go up", map::UP));
+        }
+        if session.has_map_and_board() {
+            whole.push(match session.layout {
+                FlowLayout::Columns => ("Show the map", map::TOGGLE_MAP),
+                _ => ("Show the board", map::BOARD),
+            });
         }
         whole.push(("Show the whole map", map::WHOLE));
         if node.is_some() && !cards {
@@ -214,6 +224,10 @@ impl PluginUi {
         match run {
             MenuRun::Chat(id) => self.chat_command(id, editor),
             MenuRun::Map(id) => self.map_command(id, editor),
+            MenuRun::OnMap { flow, action } => {
+                self.flows.trigger_on_map(*flow, action);
+                None
+            }
             MenuRun::Card { flow, node, action } => {
                 let session = self.flows.session_mut(*flow);
                 let offered = session.is_some_and(|session| {
@@ -252,7 +266,7 @@ fn node_groups(
     };
     let enter = keys_of(commands.registry, MAP_FILETYPE, map::KEYS, &[map::ENTER]).pop();
     for (index, action) in node.actions.iter().enumerate() {
-        let key = card_key(action, commands.registry)
+        let key = card_key(action, session, commands.registry)
             // `<CR>` runs the first action of a card that opens no map.
             .or_else(|| enter.clone().filter(|_| index == 0 && !goes_in));
         let offered = Offered {
@@ -273,10 +287,14 @@ fn node_groups(
 }
 
 /// The key of a card's action, unless `[keymaps]` uses it on the map.
-fn card_key(action: &FlowActionState, registry: &KeymapRegistry) -> Option<String> {
+fn card_key(
+    action: &FlowActionState,
+    session: &FlowSession,
+    registry: &KeymapRegistry,
+) -> Option<String> {
     let key = action.key?;
     let pressed = ruvi_modal::KeyPress::char(key);
-    (!is_bound(registry, MAP_FILETYPE, pressed)).then(|| key.to_string())
+    (!is_taken(registry, session, pressed)).then(|| key.to_string())
 }
 
 #[cfg(test)]

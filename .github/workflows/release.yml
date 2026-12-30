@@ -260,7 +260,8 @@ jobs:
           "$dir/ruvi" --version
           sh dist/install.sh --dir "$dir"
           cp -R dist "$RUNNER_TEMP/bad"
-          sed -i.orig 's/^./0/' "$RUNNER_TEMP/bad/SHA256SUMS"
+          # Another first digit in every checksum, also when it is a 0 already.
+          sed -i.orig -e 's/^0/1/' -e t -e 's/^./0/' "$RUNNER_TEMP/bad/SHA256SUMS"
           if RUVI_INSTALL_BASE_URL="file://$RUNNER_TEMP/bad" sh dist/install.sh --dir "$RUNNER_TEMP/bad-bin"; then
             echo "::error::a bad checksum was accepted"; exit 1
           fi

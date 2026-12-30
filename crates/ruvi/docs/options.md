@@ -18,8 +18,8 @@ Every key, with its type, default and use. Keys in a `[table]` are written `tabl
 - `confirm` — Bool, `true`. Ask what to do when quitting, or `:e` with no file, would lose unsaved changes; `false` makes them fail (`E37`). Closing one file always asks (`:help confirm`)
 - `autoread` — Bool, `true`. Reload files changed on disk when they have no unsaved changes
 - `updatetime` — Integer ms, `250`. Idle time before plugins get `CursorHold`
-- `timeoutlen` — Integer ms, `300`. Wait for the next key of a mapping. Key hints show at once
-- `question_delay` — Integer ms, `500`. A question that opens by itself (from a plugin, a package change, a language server or a recovery copy) waits until you stopped typing for this long, and takes its first key or click only after the same time. `0` turns both off
+- `timeoutlen` — Integer ms, `300`. Wait for the next key of a mapping, and before key hints show. Vim's own prefixes (`g`, `z`, `Z`, `[`, `]`, `<C-w>`) wait with no limit
+- `question_delay` — Integer ms, `500`. A question that opens by itself (from a plugin, a package change, a language server or a recovery copy) waits until you stopped typing for this long, and takes its first key or click only after the same time. A window of a plugin with a text field waits the same way. `0` turns this off
 - `theme` — String, `"catppuccin-mocha"`. Theme name (`:help theme`). Built-in themes are `"catppuccin-mocha"` and `"high-contrast"`. Setting the `NO_COLOR` environment variable to a non-empty value suppresses all ANSI color codes while keeping bold, underline, undercurl, and reverse-video modifiers
 - `transparent_background` — Bool, `true`. Use the terminal's background
 - `home` — String, `""` (none). Plugin that draws the home screen when Ruvi starts with no file. It must also be listed as `[plugin.<name>]` with `allow = ["ui"]`. The `config.toml` Ruvi writes on the first start uses `"ruvi-home"`
@@ -62,7 +62,7 @@ Every key, with its type, default and use. Keys in a `[table]` are written `tabl
 - `tab_preview_hold` — Integer, `2000`. Milliseconds the typed word stays before it is erased
 - `windows.open` — String, `"tab"`. Where new windows open. `"tab"` is the only value: the terminal never splits the screen (`:help window-placement`)
 - `windows.help` — String, follows `windows.open`. The same for `:help`
-- `windows.lists` — String, follows `windows.open`. The same for quickfix, location and LSP lists
+- `windows.lists` — String, `"panel"`. Quickfix, location and LSP lists open in a panel under the code, or in a tab with `"tab"` (`:help window-placement`)
 - `windows.split` — String, follows `windows.open`. The same for `:split`, `:vsplit`, `<C-w>s`, `<C-w>v` and plugins, which go to the file's tab
 - `windows.diff` — String, `"split"`. `:diffsplit` shows both files side by side; `"tab"` puts the second one in a tab
 
@@ -72,15 +72,22 @@ Every key, with its type, default and use. Keys in a `[table]` are written `tabl
 - `smartcase` — Bool, `true`. An uppercase letter makes the search case-sensitive
 - `hlsearch` — Bool, `true`. Highlight all matches
 - `wrapscan` — Bool, `true`. Search wraps around the file
-- `inccommand` — String, `"split"`. Preview `:s` in a split; `"nosplit"` turns the preview off
+- `inccommand` — String, `"split"`. Preview `:s` in a split and highlight what it replaces; `"nosplit"` turns the preview off
 - `yank_highlight` — Integer ms, `150`. Flash yanked text; `0` turns it off
 - `autopairs` — Bool, `true`. Close brackets and quotes (`:help autopairs`)
 - `guess_indent` — Bool, `true`. Detect the indent when a file opens
+- `fixendofline` — Bool, `true`. A save ends the last line with a line break if it has none. An empty file stays empty, and `insert_final_newline` in `.editorconfig` wins
 - `which_key` — Bool, `true`. Key hints panel (`:help which-key`)
+- `which_key_position` — `"bottom"` or `"corner"`, `"bottom"`. Where the key hints panel sits
+- `which_key_rows` — Number, `0`. Rows of keys in the panel; `0` is 4 at the bottom and 12 in the corner
 - `file_tree` — Bool, `true`. The `\` file tree
+- `file_tree_layout` — Text, `"float"`. `"float"` is a box over the editor, `"preview"` a wider box with the selected file's text beside the list, `"sidebar"` a column at the left (`:help file_tree`)
+- `file_tree_width` — Number, `35`. Columns of the sidebar; at least 16, at most half the screen
+- `picker_layout` — String, `"palette"`. Where a search shows the text of the selected file: `"palette"` nowhere, `"side"` at the right, or `"stacked"` under the list (`:help search-preview`)
 
 ## Tables
 
+- `packages.details` — Bool, `true`. `:packages` opens with the details of the selected row (`<Tab>` hides and shows them)
 - `treesitter.ensure_installed` — Array of strings, `["rust"]`. Grammars installed when missing
 - `treesitter.disabled` — Array of strings, `[]`. Installed grammars to turn off
 - `servers.ensure_installed` — Array of strings, `["rust_analyzer", "taplo"]`. Servers installed when missing, unless already in `$PATH`
@@ -128,10 +135,10 @@ How Ruvi runs plugins (`:help plugin-api`). Times are in milliseconds, view size
 - `plugin_host.startup_timeout_ms` — Integer, `10000`. Time to answer `initialize`
 - `plugin_host.shutdown_timeout_ms` — Integer, `2000`. Time to exit before it is killed
 - `plugin_host.request_timeout_ms` — Integer, `30000`. Time to finish a command or answer a call
-- `plugin_host.long_request_timeout_ms` — Integer, `600000`. The same for `packages/run`, which waits for you
+- `plugin_host.long_request_timeout_ms` — Integer, `600000`. The same for `ui/confirm`, `browser/open` and `packages/run`, which wait for you
 - `plugin_host.max_message_len` — Integer, `8388608`. Largest message in bytes; a bigger one ends the connection
 - `plugin_host.view_float_width` — Integer, `60`. Width of a float that doesn't set its own
-- `plugin_host.view_float_height` — Integer, `70`. Its height
+- `plugin_host.view_float_height` — Integer, `70`. The most it takes in height; a float is only as tall as its lines need
 - `plugin_host.view_panel_width` — Integer, `40`. Width of a right panel
 - `plugin_host.view_panel_height` — Integer, `40`. Height of a bottom panel
 

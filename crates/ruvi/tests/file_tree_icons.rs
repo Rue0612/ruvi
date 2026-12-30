@@ -18,7 +18,7 @@ mod plugin;
 
 use file_tree::{FileTree, file_icon};
 use ruvi_core::editor::FloatId;
-use ruvi_tui::ui::{CellGrid, Color, FileIconKind, UiTheme};
+use ruvi_tui::ui::{CellGrid, CellModifiers, Color, FileIconKind, UiTheme};
 use tempfile::tempdir;
 
 /// Graphemes of `row`, one per grid column.
@@ -73,11 +73,9 @@ fn files_line_up_with_sibling_folders() {
             let (row, col) = find_name(&grid, file);
             assert_eq!(col, folder_col, "{file} name misaligned (nerd={nerd})");
             if nerd {
-                // Icon sits two columns before the name, in the folder-icon column;
-                // the folder's arrow column stays blank for files.
+                // Icon sits three columns before the name, in the folder-icon column.
                 let cells = row_cells(&grid, row);
-                assert_ne!(cells[col - 2], " ", "{file} has no icon");
-                assert_eq!(cells[col - 4], " ", "{file} drew in the arrow column");
+                assert_ne!(cells[col - 3], " ", "{file} has no icon");
             }
         }
     }
@@ -102,7 +100,7 @@ fn file_icons_use_theme_colors_per_type() {
 
     let icon_fg = |name: &str| {
         let (row, col) = find_name(&grid, name);
-        grid.get(row, u16::try_from(col - 2).unwrap()).unwrap().fg
+        grid.get(row, u16::try_from(col - 3).unwrap()).unwrap().fg
     };
     assert_eq!(icon_fg("main.rs"), Color::Rgb(1, 2, 3));
     assert_eq!(
@@ -161,9 +159,7 @@ fn file_icon_kind_names_round_trip() {
 }
 
 #[test]
-fn selected_directory_is_distinguished_from_unselected_directory_by_marker() {
-    use ruvi_tui::ui::{CellModifiers, SELECTION_GLYPH};
-
+fn selected_directory_is_distinguished_from_unselected_directory_by_its_row() {
     let dir = tempdir().unwrap();
     fs::create_dir(dir.path().join("alpha_dir")).unwrap();
     fs::create_dir(dir.path().join("beta_dir")).unwrap();
@@ -177,32 +173,17 @@ fn selected_directory_is_distinguished_from_unselected_directory_by_marker() {
     let (row_unsel, col_unsel) = find_name(&grid, "beta_dir");
     assert_eq!(col_sel, col_unsel, "directory names stay aligned");
 
-    // Both directories are bold, so the leading marker distinguishes selection.
-    assert!(
-        grid.get(row_sel, u16::try_from(col_sel).unwrap())
-            .unwrap()
-            .modifiers
-            .contains(CellModifiers::BOLD)
-    );
-    assert!(
-        grid.get(row_unsel, u16::try_from(col_unsel).unwrap())
-            .unwrap()
-            .modifiers
-            .contains(CellModifiers::BOLD)
-    );
-
-    let sel_text = grid.row_text(row_sel);
-    let unsel_text = grid.row_text(row_unsel);
-    assert!(sel_text.contains("│❯ "), "{sel_text:?}");
-    assert!(unsel_text.contains("│  "), "{unsel_text:?}");
-    assert!(!unsel_text.contains(SELECTION_GLYPH), "{unsel_text:?}");
-
-    let marker_col = u16::try_from(sel_text.chars().position(|c| c == '❯').unwrap()).unwrap();
-    let marker = grid.get(row_sel, marker_col).unwrap();
-    assert_eq!(grid.resolve_grapheme(&marker.grapheme), SELECTION_GLYPH);
-    assert_eq!(marker.fg, theme.dialog_key_fg);
-    assert_eq!(marker.bg, theme.cursorline_bg);
-    assert!(marker.modifiers.contains(CellModifiers::BOLD));
+    // Color and bold, not a marker, show the selection.
+    let selected = grid.get(row_sel, u16::try_from(col_sel).unwrap()).unwrap();
+    let other = grid
+        .get(row_unsel, u16::try_from(col_unsel).unwrap())
+        .unwrap();
+    assert_eq!(selected.bg, theme.dialog_selected_bg);
+    assert_eq!(other.bg, theme.block_bg());
+    assert!(selected.modifiers.contains(CellModifiers::MARKED));
+    assert!(!other.modifiers.contains(CellModifiers::MARKED));
+    assert!(!grid.row_text(row_sel).contains('\u{276f}'));
+    assert_eq!(grid.cursor_pos().map(|(row, _)| row), Some(row_sel));
 
     // Narrow terminals render without panicking.
     for (w, h) in [(10, 6), (16, 8), (19, 10)] {
