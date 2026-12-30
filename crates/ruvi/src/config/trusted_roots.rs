@@ -3,12 +3,12 @@
 use std::collections::BTreeSet;
 use std::fs;
 use std::io::ErrorKind;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use ruvi_core::project::{holds_home, repository_root};
 use serde::{Deserialize, Serialize};
 
-use super::{ConfigError, XdgPaths, normalize_trust_path, write_secure_file};
+use super::{ConfigError, XdgPaths, write_secure_file};
 
 /// Persisted list of workspace directories trusted by the user (`trusted_roots.toml`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -77,4 +77,23 @@ impl TrustedRoots {
             .iter()
             .any(|root| target == *root || covers(root))
     }
+}
+
+fn normalize_trust_path(path: &Path) -> PathBuf {
+    if let Ok(canon) = fs::canonicalize(path) {
+        return canon;
+    }
+    let mut out = PathBuf::new();
+    for comp in path.components() {
+        match comp {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                if !out.pop() {
+                    out.push(comp.as_os_str());
+                }
+            }
+            other => out.push(other.as_os_str()),
+        }
+    }
+    out
 }

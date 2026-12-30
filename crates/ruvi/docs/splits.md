@@ -12,9 +12,9 @@ The terminal never splits the screen. Only `:diffsplit` and a review of an agent
 
 ## Where New Windows Open (`window-placement`)
 
-`:help` and lists open in a new tab after the current one. `:sp file` and `:vs file` go to the file's tab, and with no file `:sp`, `:vs`, `<C-w>s` and `<C-w>v` only say that the file is already open.
+`:help` opens in a new tab after the current one. A quickfix or location list opens in a panel under the code: its title and counts, one row for each entry, and its keys. `<CR>` goes to the entry, `j` and `k` move, `<Esc>` closes it. `:sp file` and `:vs file` go to the file's tab, and with no file `:sp`, `:vs`, `<C-w>s` and `<C-w>v` only say that the file is already open.
 
-`[windows]` sets this for all windows (`open`) or per kind (`help`, `lists`, `split`). `"tab"` is their only value in the terminal. `diff` is `"split"`, side by side, unless set to `"tab"`.
+`[windows]` sets this for all windows (`open`) or per kind (`help`, `lists`, `split`). `"tab"` is their only value in the terminal, except `lists`, which is `"panel"` unless set to `"tab"`. `diff` is `"split"`, side by side, unless set to `"tab"`.
 
 `<CR>` in a list goes back to the window it came from. An open help window is reused.
 

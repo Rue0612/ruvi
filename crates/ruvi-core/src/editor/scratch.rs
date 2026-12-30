@@ -13,7 +13,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use compact_str::CompactString;
-use ropey::Rope;
 
 use super::{
     BufferId, BufferRow, EditorState, InputEdit, TabId, Transaction, TxError, WindowId,
@@ -22,6 +21,7 @@ use super::{
 use crate::buffer::Buffer;
 use crate::coords::{ByteIdx, CharIdx};
 use crate::diff::{DiffHunk, compute_hunks};
+use crate::file_lines::line_count;
 use crate::tx::{ChangeSet, Edit, TxOrigin};
 
 /// Search matches as byte ranges per buffer row.
@@ -262,9 +262,7 @@ impl EditorState {
         let Some(rope) = self.buffers.get(&win.buffer_id).map(Buffer::rope) else {
             return;
         };
-        // A last new line ends its line; it does not start another.
-        let lines = rope.len_lines() - usize::from(rope.len_chars() > 0 && ends_line(rope));
-        let row = row.min(lines.saturating_sub(1));
+        let row = row.min(line_count(rope).saturating_sub(1));
         let line = rope.line(row);
         let ends = line.chars().filter(|c| matches!(c, '\n' | '\r')).count();
         let last = (line.len_chars() - ends).saturating_sub(1);
@@ -334,10 +332,6 @@ impl EditorState {
     pub fn active_key_layer(&self) -> Option<&str> {
         self.active_window().key_layer.as_deref()
     }
-}
-
-fn ends_line(rope: &Rope) -> bool {
-    rope.line(rope.len_lines() - 1).len_chars() == 0
 }
 
 /// Where row `row` of the old text is after `hunks`. A changed row goes to the

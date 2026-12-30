@@ -96,7 +96,8 @@ pub struct Session {
     /// The JSON-RPC connection to the plugin.
     pub conn: Arc<Connection>,
     child: Child,
-    /// Editor events the plugin asked for in `initialize`.
+    /// Editor events the plugin asked for, in `initialize` or, later, with
+    /// `editor/subscribe`.
     pub subscribed: BTreeSet<String>,
     /// What the user should know about the sandbox (none, or weaker than
     /// asked), when the kernel could not enforce all of it.

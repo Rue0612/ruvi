@@ -81,10 +81,12 @@ impl Maker {
     fn decl(&self, key: &str, fingerprint: &str) -> ProgramDecl {
         ProgramDecl {
             executable: "tool".to_owned(),
-            url: format!("file://{}", self.path("site").display()),
-            key: key.to_owned(),
-            fingerprint: fingerprint.to_owned(),
-            platforms: [(current_platform(), "theirs".to_owned())].into(),
+            source: ProgramSource::Signed(Signed {
+                url: format!("file://{}", self.path("site").display()),
+                key: key.to_owned(),
+                fingerprint: fingerprint.to_owned(),
+                platforms: [(current_platform(), "theirs".to_owned())].into(),
+            }),
         }
     }
 
@@ -210,12 +212,16 @@ fn a_declaration_is_checked() {
     let maker = Maker::new();
     let good = maker.decl("maker.gpg", &"A".repeat(FINGERPRINT_LEN));
     assert_eq!(good.check(), Ok(()));
-    let bad = |change: fn(&mut ProgramDecl)| {
+    let bad = |change: fn(&mut Signed)| {
         let mut decl = good.clone();
-        change(&mut decl);
+        if let ProgramSource::Signed(signed) = &mut decl.source {
+            change(signed);
+        }
         decl.check().is_err()
     };
-    assert!(bad(|d| d.executable = "../tool".to_owned()));
+    let mut named = good.clone();
+    named.executable = "../tool".to_owned();
+    assert!(named.check().is_err());
     assert!(bad(|d| d.url = "http://example.invalid".to_owned()));
     assert!(bad(|d| d.key = "../key.gpg".to_owned()));
     assert!(bad(|d| d.key = "/key.gpg".to_owned()));

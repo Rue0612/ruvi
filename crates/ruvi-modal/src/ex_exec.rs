@@ -342,7 +342,8 @@ impl ModalEngine {
             | ExCommand::LspInfo
             | ExCommand::LspRestart(_)
             | ExCommand::Plugins
-            | ExCommand::PluginRestart(_)) => Ok(DispatchOutcome::Custom(
+            | ExCommand::PluginRestart(_)
+            | ExCommand::WorkingDir(_)) => Ok(DispatchOutcome::Custom(
                 ex::lifecycle_command_id(&cmd).unwrap_or_else(|| CommandId::new("")),
             )),
             ExCommand::WriteQuitAll => {
@@ -369,13 +370,14 @@ impl ModalEngine {
                         let marker = if bid == active_id { "%a" } else { "  " };
                         let dirty = if buf.is_dirty() { "+" } else { " " };
                         let ro = if buf.readonly() { "RO" } else { "  " };
-                        let name = buf
-                            .path()
-                            .map_or_else(|| "[No Name]".to_owned(), |p| p.display().to_string());
+                        let name = buf.path().map_or_else(
+                            || "[No Name]".to_owned(),
+                            |p| ruvi_core::project::shown_from_cwd(p).display().to_string(),
+                        );
                         entries.push(format!("{} {marker}{dirty}{ro} \"{name}\"", bid.0));
                     }
                 }
-                self.status_message.show(entries.join(" | "));
+                self.status_message.show(entries.join("\n"));
                 Ok(DispatchOutcome::Continue)
             }
             ExCommand::Substitute(spec) => self.execute_substitute_ex(spec, editor),
@@ -394,6 +396,11 @@ impl ModalEngine {
             ExCommand::Messages(true) => Ok(self.clear_message_history_outcome()),
             ExCommand::Messages(false) => Ok(DispatchOutcome::OpenMessages),
             ExCommand::Packages => Ok(DispatchOutcome::Custom(CommandId::new("packages.open"))),
+            ExCommand::Lines(command) => self.run_line_command(*command, editor),
+            ExCommand::Program(program) => self.run_program(*program, editor),
+            ExCommand::Sequence { first, rest, typed } => {
+                self.run_sequence(*first, rest, typed, editor)
+            }
             ExCommand::SetOption(op) => {
                 self.apply_set_option(op, editor);
                 Ok(DispatchOutcome::Continue)
@@ -406,17 +413,19 @@ impl ModalEngine {
         spec: SubstituteSpec,
         editor: &mut EditorState,
     ) -> Result<DispatchOutcome, ModalError> {
-        let outcome = ex::execute_substitute(
-            editor,
-            &spec,
-            self.search_engine.last_pattern(),
-            self.search_engine.options(),
-        )?;
-        if !spec.pattern.is_empty() {
-            self.search_engine
-                .set_last_pattern(spec.pattern.clone(), SearchDirection::Forward);
-            self.last_search = Some(spec.pattern);
+        let in_global = self.substitutes_in_global();
+        let outcome = if in_global {
+            self.substitute_in_global(&spec, editor).map(|()| None)
+        } else {
+            let last = self.search_engine.last_pattern();
+            ex::execute_substitute(editor, &spec, last, self.search_engine.options()).map(Some)
+        };
+        if matches!(outcome, Ok(_) | Err(ModalError::PatternNotFound(_))) {
+            self.remember_substitute(spec);
         }
+        let Some(outcome) = outcome? else {
+            return Ok(DispatchOutcome::Continue);
+        };
 
         match outcome {
             SubstituteOutcome::Applied { message, .. }

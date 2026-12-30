@@ -1,15 +1,15 @@
 //! Plugin sidecars (decision 0025): helper executables, such as an AI harness
 //! driver, that a plugin's config lists by `url` and `version`.
 //!
-//! A plugin names the key of its config that holds them in
-//! `ruvi-plugin.toml` (`[sidecars] config = "agents"`). Each table under it
-//! with a `url` is a sidecar. Its repository has a [`SIDECAR_MANIFEST`] with
+//! A plugin names the keys of its config that hold them in
+//! `ruvi-plugin.toml` (`[sidecars] config = ["agents", "tools"]`). Each table
+//! under them with a `url` is a sidecar. Its repository has a [`SIDECAR_MANIFEST`] with
 //! the executable's name and the release assets; Ruvi installs it like a
 //! plugin's executable (decision 0014): the source at the release commit plus
 //! the asset for this platform, checked by SHA-256. Ruvi never runs a sidecar:
 //! the plugin finds it at `<data>/plugin-sidecars/<plugin>/<name>/bin/<executable>`.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -148,55 +148,77 @@ pub struct InstalledSidecar {
     pub binary: InstalledBinary,
 }
 
-/// The sidecars `spec`'s config lists under `decl.config`, in name order.
-/// Tables without a `url` are not sidecars and are skipped.
+/// The sidecars `spec`'s config lists under the keys of `decl`, in the order of
+/// the keys and then of their names. Tables without a `url` are not sidecars
+/// and are skipped. A name counts once, since it names the sidecar's folder:
+/// the same one under a later key is an error.
 #[must_use]
 pub fn sidecar_specs(
     spec: &PluginSpec,
     decl: &SidecarsDecl,
 ) -> Vec<Result<SidecarSpec, PackageError>> {
-    let Some(toml::Value::Table(tables)) = spec.config.get(&decl.config) else {
-        return Vec::new();
-    };
-    tables
-        .iter()
-        .filter_map(|(name, value)| {
-            let table = value.as_table()?;
-            let url = table.get(URL_KEY)?;
-            let bad = |message: &str| PackageError::Plugin {
-                name: format!("{}/{name}", spec.name),
-                message: message.to_owned(),
+    let mut first_key = BTreeMap::new();
+    let mut found = Vec::new();
+    for key in &decl.config {
+        let tables = spec.config.get(key).and_then(toml::Value::as_table);
+        for (name, value) in tables.into_iter().flatten() {
+            let Some(sidecar) = sidecar_spec(spec, name, value) else {
+                continue;
             };
-            let download = table
-                .get(DOWNLOAD_KEY)
-                .map_or(Some(true), toml::Value::as_bool);
-            Some(match (url.as_str(), table.get(VERSION_KEY)) {
-                _ if download.is_none() => Err(bad("`download` must be `true` or `false`")),
-                _ if !valid_name(name) => Err(bad(
-                    "the table name must be ASCII letters, digits, `_` or `-`",
-                )),
-                (None, _) => Err(bad("`url` must be a string")),
-                (Some(_), None) => Err(bad(
-                    "needs `version = \"1.2\"`: a sidecar comes from a release",
-                )),
-                (Some(url), Some(version)) => version.as_str().map_or_else(
-                    || Err(bad("`version` must be a string")),
-                    |version| {
-                        Ok(SidecarSpec {
-                            plugin: spec.name.clone(),
-                            name: name.clone(),
-                            url: url.to_owned(),
-                            version: version.to_owned(),
-                            download: download.unwrap_or(true),
-                        })
-                    },
-                ),
-            })
-        })
-        .collect()
+            let first = *first_key.entry(name).or_insert(key);
+            found.push(if first == key {
+                sidecar
+            } else {
+                Err(PackageError::Plugin {
+                    name: format!("{}/{name}", spec.name),
+                    message: format!("`{first}` and `{key}` both have a `{name}`: rename one"),
+                })
+            });
+        }
+    }
+    found
 }
 
-/// The sites that `tables`, a value of `decl.config`, list for the sidecars of
+/// The sidecar `name` that the table `value` describes. `None` without a `url`.
+fn sidecar_spec(
+    spec: &PluginSpec,
+    name: &str,
+    value: &toml::Value,
+) -> Option<Result<SidecarSpec, PackageError>> {
+    let table = value.as_table()?;
+    let url = table.get(URL_KEY)?;
+    let bad = |message: &str| PackageError::Plugin {
+        name: format!("{}/{name}", spec.name),
+        message: message.to_owned(),
+    };
+    let download = table
+        .get(DOWNLOAD_KEY)
+        .map_or(Some(true), toml::Value::as_bool);
+    Some(match (url.as_str(), table.get(VERSION_KEY)) {
+        _ if download.is_none() => Err(bad("`download` must be `true` or `false`")),
+        _ if !valid_name(name) => Err(bad(
+            "the table name must be ASCII letters, digits, `_` or `-`",
+        )),
+        (None, _) => Err(bad("`url` must be a string")),
+        (Some(_), None) => Err(bad(
+            "needs `version = \"1.2\"`: a sidecar comes from a release",
+        )),
+        (Some(url), Some(version)) => version.as_str().map_or_else(
+            || Err(bad("`version` must be a string")),
+            |version| {
+                Ok(SidecarSpec {
+                    plugin: spec.name.clone(),
+                    name: name.to_owned(),
+                    url: url.to_owned(),
+                    version: version.to_owned(),
+                    download: download.unwrap_or(true),
+                })
+            },
+        ),
+    })
+}
+
+/// The sites that `tables`, under a key of `decl.config`, list for the sidecars of
 /// `plugin`, all together. A table without a `url` counts too: it is for a
 /// program that the user installed, which the service runs like the others.
 ///

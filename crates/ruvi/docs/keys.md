@@ -29,6 +29,9 @@ Every default key by mode. `<leader>` is Space. Any key here can be changed or d
 - `]c` / `[c` — Next / previous Git change, or diff hunk in a diff (`:help git-signs`)
 - `<leader>gs` / `<leader>gr` / `<leader>gp` — Stage / reset / preview a Git change; the first two also in Visual mode (`:help git-signs`)
 - `<leader>gS` / `<leader>gR` / `<leader>gu` — Stage / reset every change of the file, undo the last stage
+- `<leader>gb` / `<leader>ub` — Who changed this line, in a float / at the end of the cursor's line (`:help git-signs`)
+- `<leader>gd` / `<leader>gD` — Diff against the index / the last commit
+- `<leader>db` / `<leader>dB` — Put or take away a breakpoint / say when it stops (`:help debug`)
 - `<Esc>` — Clear the search highlight
 - `/` / `?` / `n` / `N` / `*` / `#` — Search (`:help search`)
 - `:` — Command line (`:help ex`)
@@ -43,10 +46,14 @@ Every default key by mode. `<leader>` is Space. Any key here can be changed or d
 - `q{reg}` / `@{reg}` / `@@` — Record / replay a macro
 - `p` / `P` — Paste after / before
 - `sa` / `sd` / `sr` — Surround: add / delete / replace (`:help surround`)
+- `gc` / `gcc` — Comment or uncomment (`:help operators`)
+- `ZZ` / `ZQ` — Save and close / close without saving
 - `zz` / `zt` / `zb` — Put the line at the center / top / bottom
 - `<C-d>` / `<C-u>` / `<C-f>` / `<C-b>` — Scroll half / a full page
 - `<C-e>` / `<C-y>` — Scroll one line down / up
 - `<C-z>` — Suspend Ruvi
+
+Keys that are no command (`gy`, or `<leader>` and a key it doesn't have) do nothing, all of them, and the message line says so.
 
 More: `:help motions`, `:help editing`.
 
@@ -60,6 +67,14 @@ More: `:help motions`, `:help editing`.
 - `<C-e>` — Hide the menu until you type
 - `<C-space>` — Open the menu
 - `<C-k>` — Signature of the call you are typing; again closes it (`:help lsp`)
+- `<C-w>` / `<C-u>` / `<C-h>` / `<Del>` — Delete the word before / the text before / the character before / the character under the cursor. The first two stop once where you began to type
+- `<C-r>{reg}` — Insert a register, as it is (`:help registers`)
+- `<C-o>` — Run one Normal command, then go on typing
+- `<C-t>` / `<C-d>` — Indent the line one level more / less
+- `<C-v>` — Type the next key as it is, or a character by its code: `<C-v>u00e9`, `<C-v>233`
+- `<C-a>` — Insert again what you last typed
+- `<C-g>u` — Start a new undo step
+- `<Home>` / `<End>` / `<C-Left>` / `<C-Right>` — Start / end of the line, a word back / forward
 
 Pairs: `:help autopairs`.
 
@@ -101,11 +116,15 @@ Theme key: `more_msg_fg`.
 
 ## Lists
 
+A quickfix or location list is a panel under the code (`:help window-placement`).
+
+- `j` / `k` — Move down and up the entries
 - `<CR>` — Go to the entry under the cursor
+- `<Esc>` — Close the list
 
 ## Key hints
 
-After `<leader>`, a panel shows the next keys (`:help which-key`). Groups: `<leader>s` Search, `<leader>t` Terminal, `<leader>o` Opencode, `<leader>a` Antigravity, `<leader>u` UI toggle, `<leader>g` Git, `<leader>h` Harness, `gr` LSP.
+After `<leader>`, a panel shows the next keys; `<C-d>` / `<C-u>` or the mouse wheel scroll it (`:help which-key`). Groups: `<leader>s` Search, `<leader>t` Terminal, `<leader>o` Opencode, `<leader>a` Antigravity, `<leader>u` UI toggle, `<leader>g` Git, `<leader>d` Debug, `<leader>h` Harness, `gr` LSP.
 
 ## Plugin review
 
@@ -161,7 +180,9 @@ There are three modes, named in the statusline: **Normal** moves over messages, 
 
 - An answer's letter picks it, unless `[keymaps.chat]` uses that key. `y` says yes (`[keymaps.dialog]`, `:help config`): on the selected question it wins over copying, and a started copy (`"+`, `3`, Visual mode) keeps its `y`. Numbers pick nothing.
 - `<CR>` starts choosing: `j` and `k` move, `<CR>` picks and `<Esc>` goes back.
-- A click on an answer picks it.
+- A click anywhere on an answer's row picks it.
+
+An answer's letter comes before it. A question that asks for a permission has a warning bar and `▲` before its title. The selected message has another background; a plain one also gets a bar.
 
 You can answer once the whole question was on the screen for `question_delay` (`:help options`).
 
@@ -179,6 +200,7 @@ A plugin's walkthrough has its own tab: a tree drawn left to right, with a box p
 - `y` / `n` — Accept / reject the changes on screen (`:help map-review`)
 - `-` — Back from a group to the whole map
 - `q` — Back to the review
+- A letter or digit in the bar at the bottom — What the plugin can do with the whole map. The keys above come first; a right click on the map shows them all
 - `<Tab>` / `<S-Tab>` — Next / previous filter
 - `m` — Same as `<leader>htm`
 - `o` — Same as `<leader>hto`
@@ -193,14 +215,27 @@ Some plugins send a map with a project in the middle and its cards around it, su
 
 - `<CR>` — Open the card. A project, a team or a goal can open its own map. The first line then shows the way to it, and a card there can open a map you came through
 - `a` — Everything the card can do, each line with its key. `j` `k` `<CR>` or a click pick one, `<Esc>` closes
-- An action that asks for text opens a box beside the card: `<CR>` sends it, `<Esc>` cancels, and it edits like the text box of a chat
+- An action that asks for text opens a box beside the card, with its keys on its last line: `<CR>` sends it, `<Esc>` cancels, and it edits like the text box of a chat
 - `-`, `gg`, or moving past the edge — Back to all projects
 - `-` on the outer map — Close a map that was opened from another one (the last line then shows `- out`)
 - `zo` / `zi` — See the map from afar, with narrower cards that say less, or close again. Only on a map that plugins divide into inner maps
 - `m` — Go to the chat of that plugin you were in last (`m` in a chat comes back to the map)
+- `b` — Show the same cards as a board, when the plugin has one (`:help map-board`)
 - `q` — Close the map
 
 A card can have keys of its own. The last line shows every key that works on the selected card, or only `a` when they don't fit. Filters do nothing here. When cards are off the screen, each side says how many (`3 more ▸`).
+
+### A board (`map-board`)
+
+A map of cards can have a board too: the same cards in columns, such as what waits, what is being done and what is done. The first line then names both views, `m Map` and `b Board`, with the one on screen marked. A click there changes the view as well. The selected card stays the same.
+
+- `b` — From the map to its board
+- `m` — From the board to its map; with no map, to the chat of that plugin
+- `j` / `k` — The next or previous card of the column
+- `h` / `l` — The nearest card of the next column that has one
+- `gg` — The first card. `]n` and `[n` go through the cards, column by column
+
+`<CR>`, `a`, `q`, the keys of a card and the mouse work as on a map of cards. Each heading has the number of its cards and stays on screen while they scroll; `▴ 2 ▾ 3` under it are those above and below the screen. A column that doesn't fit is named on the first line, with its number (`Done 4 ▸`).
 
 ### Reviewing on the map (`map-review`)
 

@@ -98,22 +98,24 @@ fn pty_leader_shows_key_hints_and_escape_closes_them() {
         "config_version = 2\nfoldcolumn = false\nhave_nerd_font = false\n[statusline]\nstyle = \"classic\"\n",
     )
     .unwrap();
-    let res = run_ruvi_in_pty(
+    // 120 columns, so the whole `<leader>` list fits in the four rows.
+    let res = run_ruvi_in_sized_pty(
+        (120, 24),
         &[],
         xdg.path(),
         None,
         &[
             (b"\x1b[?2026l", b" "),
             (b"Toggle [Z]fold", b"u"),
-            // The breadcrumb `<leader> » u` (frames are cell diffs, so wait on new text).
-            ("»".as_bytes(), b"\x1b"),
+            // A key of the `u` group (frames are cell diffs, so wait on new text).
+            (b"wrap", b"\x1b"),
             (b"NORMAL", b":q\r"),
         ],
     );
     assert_eq!(res.exit_code, 0);
     let text = String::from_utf8_lossy(&res.pty_bytes);
     assert!(text.contains("+[U]I toggle"), "{text:?}");
-    assert!(text.contains("<esc>"), "{text:?}");
+    assert!(text.contains("Esc"), "{text:?}");
 }
 
 #[test]
@@ -156,7 +158,10 @@ fn pty_dirty_quit_asks_and_cquit_exits_with_code_1() {
             (b"[+]", b"\x1b"),
             (b"NORMAL", b":q\r"),
             (b"Save changes?", b"\x1b"),
-            (b"\x1b[?2026l", b":cq\r"),
+            // The cursor is back in the text only once <Esc> closed the
+            // question. Any other redraw, such as a progress spinner, would
+            // send `:` too early, as part of the same escape.
+            (b"\x1b[1;7H\x1b[?25h", b":cq\r"),
         ],
     );
     assert_eq!(res.exit_code, 1);

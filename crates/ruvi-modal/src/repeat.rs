@@ -133,6 +133,9 @@ impl ModalEngine {
                 let c = override_count.unwrap_or(count).max(1);
                 self.execute_toggle_case(editor, c)?;
             }
+            RepeatableEdit::Command(command) => {
+                self.repeat_edit_command(command, override_count, editor)?;
+            }
             RepeatableEdit::VisualEdit {
                 kind,
                 row_span,
@@ -172,19 +175,10 @@ impl ModalEngine {
                             want_eol,
                             keys,
                         } => {
-                            let end_lg = LineGraphemes::for_line(editor.active_buffer(), end_row);
-                            let end_g = end_lg.display_col_to_grapheme(max_dcol, tabstop);
-                            let end_c = end_lg.grapheme_to_char_col(end_g, false);
-                            let end_cursor = CharIdx(
-                                editor.active_buffer().rope().line_to_char(end_row) + end_c,
-                            );
-                            self.mode = Mode::Visual(VisualKind::Block);
-                            self.visual = Some(VisualState {
-                                kind: VisualKind::Block,
-                                anchor,
-                                block_want_eol: want_eol,
-                            });
-                            editor.set_cursor(end_cursor);
+                            self.reselect_block(editor, &geom, anchor);
+                            if let Some(vis) = &mut self.visual {
+                                vis.block_want_eol = want_eol;
+                            }
                             self.enter_visual_block_insert(editor, after)?;
                             self.replay_insert_keys(&keys, editor)?;
                         }
@@ -206,6 +200,17 @@ impl ModalEngine {
                             )?;
                             self.replay_insert_keys(&keys, editor)?;
                         }
+                        VisualRepeatOp::Text(op) => {
+                            self.reselect_block(editor, &geom, anchor);
+                            self.apply_visual_text_operator(editor, op)?;
+                        }
+                        VisualRepeatOp::AddToNumber {
+                            amount,
+                            progressive,
+                        } => {
+                            self.reselect_block(editor, &geom, anchor);
+                            self.add_to_selected_numbers(editor, amount, progressive)?;
+                        }
                         _ => {}
                     }
                 } else {
@@ -214,7 +219,7 @@ impl ModalEngine {
                     } else {
                         CharIdx(
                             (anchor.0 + col_span.saturating_sub(1))
-                                .min(editor.active_buffer().len_chars()),
+                                .min(editor.active_buffer().text_end().0),
                         )
                     };
                     self.mode = Mode::Visual(kind);
@@ -244,9 +249,13 @@ impl ModalEngine {
                                 levels,
                             )?;
                         }
-                        VisualRepeatOp::ToggleCase => {
-                            self.execute_toggle_case(editor, 1)?;
+                        VisualRepeatOp::Text(op) => {
+                            self.apply_visual_text_operator(editor, op)?;
                         }
+                        VisualRepeatOp::AddToNumber {
+                            amount,
+                            progressive,
+                        } => self.add_to_selected_numbers(editor, amount, progressive)?,
                         VisualRepeatOp::Join { preserve_spaces } => {
                             self.execute_join_lines(editor, 1, preserve_spaces)?;
                         }
@@ -264,6 +273,21 @@ impl ModalEngine {
             }
         }
         Ok(())
+    }
+
+    /// Selects the block from `anchor` to the last corner of `geom`.
+    fn reselect_block(&mut self, editor: &mut EditorState, geom: &BlockGeometry, anchor: CharIdx) {
+        let tabstop = editor.active_window().options.tabstop;
+        let line = LineGraphemes::for_line(editor.active_buffer(), geom.max_row);
+        let grapheme = line.display_col_to_grapheme(geom.max_dcol, tabstop);
+        let col = line.grapheme_to_char_col(grapheme, false);
+        self.mode = Mode::Visual(VisualKind::Block);
+        self.visual = Some(VisualState {
+            kind: VisualKind::Block,
+            anchor,
+            block_want_eol: false,
+        });
+        set_cursor_row_char_col(editor, geom.max_row, col);
     }
 
     pub(crate) fn replay_insert_keys(
@@ -312,16 +336,19 @@ impl ModalEngine {
                     let ctx = build_scope_ctx(editor);
                     let actions = self.handle_key(kp, &ctx);
                     for action in actions {
-                        let outcome = self.execute_action(action, editor)?;
-                        if matches!(
-                            outcome,
-                            DispatchOutcome::Quit
-                                | DispatchOutcome::CQuit
-                                | DispatchOutcome::Suspend
-                        ) {
-                            return Ok(outcome);
+                        let fed = self.feed_action(action, editor, Self::execute_action)?;
+                        self.macro_recorder.stopped = fed.failed;
+                        if fed.failed
+                            || matches!(
+                                fed.outcome,
+                                DispatchOutcome::Quit
+                                    | DispatchOutcome::CQuit
+                                    | DispatchOutcome::Suspend
+                            )
+                        {
+                            return Ok(fed.outcome);
                         }
-                        final_outcome = outcome;
+                        final_outcome = fed.outcome;
                     }
                 }
             }

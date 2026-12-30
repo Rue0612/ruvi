@@ -4,6 +4,7 @@
 //! exactly fill the window width; the renderer only paints them.
 
 use ruvi_core::buffer::LineEnding;
+use ruvi_core::git_signs::GitCounts;
 
 use crate::ui::responsive::{BudgetItem, WidthTier, allocate_horizontal_budget};
 
@@ -50,6 +51,8 @@ pub(crate) enum Role {
     Devinfo,
     /// File name and the fill after it.
     Filename,
+    /// Where the debugged program stopped.
+    Debug,
     /// File type, encoding, format and size block.
     Fileinfo,
     /// Whole bar of a window without focus.
@@ -74,6 +77,8 @@ pub(crate) struct ModernInput<'a> {
     pub macro_recording: Option<char>,
     pub icons: bool,
     pub git_head: Option<&'a str>,
+    /// Lines of the file added, changed and removed since the index.
+    pub git_counts: GitCounts,
     /// Diagnostics of the buffer by severity (`E`, `W`, `I`, `H`).
     pub diagnostics: [usize; 4],
     /// Absolute path (`%F`), `None` for an unnamed buffer.
@@ -83,6 +88,8 @@ pub(crate) struct ModernInput<'a> {
     /// A view ruvi draws (a plugin's chat): only its name shows, no file
     /// details or cursor position.
     pub view: bool,
+    /// What the debugger is doing, after the file name; empty for nothing.
+    pub debug: &'a str,
     pub dirty: bool,
     pub readonly: bool,
     pub truncated: bool,
@@ -170,6 +177,21 @@ fn compact_git(
     String::new()
 }
 
+/// `+1 ~2 -3`, without the zeros, as `mini.statusline` shows what gitsigns
+/// counts.
+fn format_git_counts(counts: GitCounts) -> String {
+    let parts = [
+        ('+', counts.added),
+        ('~', counts.changed),
+        ('-', counts.removed),
+    ];
+    let shown = parts.into_iter().filter(|&(_, count)| count > 0);
+    let shown: Vec<String> = shown
+        .map(|(sign, count)| format!("{sign}{count}"))
+        .collect();
+    shown.join(" ")
+}
+
 /// `text` when it fits, else nothing.
 fn keep_if(fits: bool, text: String) -> String {
     if fits { text } else { String::new() }
@@ -208,6 +230,7 @@ fn select_modern_sections(input: &ModernInput<'_>) -> ModernSections {
         .map(|h| format!("{git_prefix}{h}"))
         .unwrap_or_default();
 
+    let diff = format_git_counts(input.git_counts);
     let raw_filename = format_raw_filename(input);
     let (fn_min, fn_pref) = filename_budget(&raw_filename);
     let fileinfo_short = format_fileinfo(input, false);
@@ -232,6 +255,7 @@ fn select_modern_sections(input: &ModernInput<'_>) -> ModernSections {
         BudgetItem::new(3, fn_min),
         BudgetItem::new(3, fn_pref),
         BudgetItem::new(4, group_delta(&git_full, diag_compact.is_empty())),
+        BudgetItem::new(4, group_delta(&diff, false)),
         BudgetItem::new(5, text_width(&fileinfo_short)),
         BudgetItem::new(6, diag_lbl_w),
         BudgetItem::new(7, mode_ext),
@@ -247,6 +271,7 @@ fn select_modern_sections(input: &ModernInput<'_>) -> ModernSections {
         _,
         _,
         git_fits,
+        diff_fits,
         fileinfo_fits,
         diag_label_fits,
         mode_long_fits,
@@ -283,7 +308,7 @@ fn select_modern_sections(input: &ModernInput<'_>) -> ModernSections {
         kind,
         mode,
         macro_rec,
-        devinfo: group(&[git, diag]),
+        devinfo: group(&[git, keep_if(diff_fits, diff), diag]),
         raw_filename,
         fileinfo: keep_if(fileinfo_fits, fileinfo),
         right_mode: group(&[keep_if(search_fits, search_str), location]),
@@ -323,7 +348,9 @@ pub(crate) fn modern_pieces(input: &ModernInput<'_>) -> Vec<Piece> {
     } else {
         String::new()
     };
-    let fill = room.saturating_sub(text_width(&filename));
+    let left_over = room.saturating_sub(text_width(&filename));
+    let debug = keep_if(text_width(input.debug) <= left_over, input.debug.to_owned());
+    let fill = left_over - text_width(&debug);
 
     let left = text_width(&mode) + text_width(&macro_rec) + text_width(&devinfo);
     let right_room = width.saturating_sub(left);
@@ -349,7 +376,15 @@ pub(crate) fn modern_pieces(input: &ModernInput<'_>) -> Vec<Piece> {
             role: Role::Devinfo,
         },
         Piece {
-            text: format!("{filename}{}", " ".repeat(fill)),
+            text: filename,
+            role: Role::Filename,
+        },
+        Piece {
+            text: debug,
+            role: Role::Debug,
+        },
+        Piece {
+            text: " ".repeat(fill),
             role: Role::Filename,
         },
         Piece {
