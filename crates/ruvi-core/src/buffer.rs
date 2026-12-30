@@ -187,6 +187,7 @@ pub struct Buffer {
     breakpoints: Breakpoints,
     inlays: Inlays,
     undo_block: Option<UndoBlock>,
+    pub(crate) look: Option<Box<crate::view_look::LookOfVersion>>,
 }
 
 /// Number of [`BufferChange`]s a [`Buffer`] keeps for [`Buffer::changes_since`].
@@ -347,6 +348,7 @@ impl Buffer {
             breakpoints: Breakpoints::default(),
             inlays: Inlays::default(),
             undo_block: None,
+            look: None,
         }
     }
 
