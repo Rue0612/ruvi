@@ -63,12 +63,20 @@ fn draw_panel(
         let style = CellModifiers::NONE;
         grid.set_cell_with_char(row, end, '│', theme.divider_fg, theme.bg, None, style);
         if let Some((_, line)) = line {
-            draw_line(line, (row, area.col, end), bg, grid, theme);
+            draw_debug_line(line, (row, area.col, end), bg, grid, theme);
         }
     }
 }
 
-fn draw_line(
+/// The columns that the left part of `line` takes.
+#[must_use]
+pub fn debug_line_width(line: &DebugLine) -> usize {
+    let texts = line.pieces.iter().map(|(_, text)| sanitize_text(text));
+    texts.map(|text| text.width()).sum()
+}
+
+/// Draws `line` on `row`, from the column `start` to before `end`.
+pub fn draw_debug_line(
     line: &DebugLine,
     (row, start, end): (u16, u16, u16),
     bg: Color,
@@ -91,6 +99,10 @@ fn draw_line(
         let (fg, mut style) = ink_fg(*ink, theme);
         if line.current {
             style |= CellModifiers::BOLD;
+        }
+        // The selected row of a window, which shows without colors too.
+        if bg == theme.dialog_selected_bg {
+            style |= CellModifiers::BOLD | CellModifiers::MARKED;
         }
         col = write_span(grid, row, col, limit, &sanitize_text(text), fg, bg, style);
     }

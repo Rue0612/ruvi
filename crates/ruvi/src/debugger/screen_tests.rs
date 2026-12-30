@@ -6,6 +6,7 @@ use ruvi_protocols::dap::worker::{FrameView, News, Stop};
 
 use super::super::breakpoints::by_file;
 use super::super::cargo::{Kind, Target};
+use super::super::variable::NO_VARIABLE;
 use super::*;
 use crate::plugin::PluginHost;
 
@@ -492,3 +493,6 @@ fn the_selected_line_stays_when_the_ones_over_it_change() {
     rig.show();
     assert_eq!(rig.selected(), selected);
 }
+
+#[path = "value_tests.rs"]
+mod value;

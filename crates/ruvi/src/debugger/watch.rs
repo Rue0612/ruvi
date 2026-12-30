@@ -8,18 +8,21 @@ use super::stopped::{LOCAL, VariablePath};
 /// opens apart from the same one in its group.
 pub(super) const WATCH: &str = "Watch";
 
+/// The same, for the window with the value at the cursor.
+pub(super) const VALUE: &str = "Value";
+
 /// The path of a variable from the panel's path to it. `None` for a group.
 pub(super) fn variable_of(key: &[String]) -> Option<VariablePath> {
     let path = match key {
-        [first, rest @ ..] if first == WATCH => rest,
+        [first, rest @ ..] if [WATCH, VALUE].contains(&first.as_str()) => rest,
         _ => key,
     };
     (path.len() > 1).then(|| path.to_vec())
 }
 
-/// The panel's path to a watched variable.
-pub(super) fn key_of_watched(path: &[String]) -> VariablePath {
-    let mut key = vec![WATCH.to_owned()];
+/// The path to a variable in the list `list`, [`WATCH`] or [`VALUE`].
+pub(super) fn key_in(list: &str, path: &[String]) -> VariablePath {
+    let mut key = vec![list.to_owned()];
     key.extend_from_slice(path);
     key
 }
@@ -118,7 +121,7 @@ mod tests {
     #[test]
     fn a_watched_variable_opens_apart() {
         let path = named_at("point.x", 6).unwrap();
-        let key = key_of_watched(&path);
+        let key = key_in(WATCH, &path);
         assert_ne!(key, path);
         assert_eq!(variable_of(&key), Some(path.clone()));
         assert_eq!(variable_of(&path), Some(path));
