@@ -30,6 +30,9 @@ impl EditorState {
         BTreeMap<BufferRow, crate::highlight::RowHighlights>,
         BTreeMap<BufferRow, crate::highlight::RowHighlights>,
     ) {
+        if let Some(look) = buf.look() {
+            return (look.highlights.clone(), BTreeMap::new());
+        }
         #[cfg(feature = "treesitter")]
         {
             let mut ranges = visible_highlight_row_ranges(win, height);
@@ -88,6 +91,11 @@ impl EditorState {
             .fold_ranges_starting_in(win.buffer_id, buf.rope(), rows.clone())
         {
             markers.entry(BufferRow(f.start_row)).or_insert(false);
+        }
+        for &(start, _) in buf.look().map_or(&[][..], |look| &look.folds) {
+            if rows.contains(&start) {
+                markers.entry(BufferRow(start)).or_insert(false);
+            }
         }
         // A closed fold hides the markers of the folds inside it.
         markers

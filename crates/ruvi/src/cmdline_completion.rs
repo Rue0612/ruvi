@@ -180,6 +180,12 @@ const COMMANDS: &[Command] = &[
     ),
     cmd("help", &["h"], "Open the help", Args::HelpTag),
     cmd("lsprename", &[], "Rename symbol under cursor", Args::None),
+    cmd(
+        "checkhealth",
+        &["che"],
+        "Find what doesn't work",
+        Args::None,
+    ),
     cmd("lspinfo", &[], "Show language server status", Args::None),
     cmd("lsprestart", &[], "Restart language servers", Args::None),
     cmd("trust", &[], "Trust workspace for LSP", Args::File),
