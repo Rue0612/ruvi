@@ -21,6 +21,7 @@ mod card_route;
 mod card_text;
 mod card_typing;
 mod cards;
+mod folder_row;
 mod folders;
 mod grid_links;
 mod layers;

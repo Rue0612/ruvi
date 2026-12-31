@@ -29,15 +29,29 @@ const TALL_VIEW: usize = 18;
 /// Rows of a folder without its lines: its tab and its title.
 const SHORT_FOLDER: usize = 2;
 
-/// The row of folders over a timeline, in cells of the view. Empty when the
-/// flow has none.
+/// Where the folders that stay on screen stand.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FoldersPlace {
+    /// Over a timeline, joined by lines.
+    #[default]
+    Timeline,
+    /// Over an open folder, whose tabs they are.
+    Tabs,
+    /// Beside an open folder, which is not among them.
+    Side,
+}
+
+/// The folders that stay on screen, in cells of the view. Empty when the flow
+/// has none.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MapFolders {
+    /// Where they stand.
+    pub place: FoldersPlace,
     /// The folders on screen, in order.
     pub boxes: Vec<MapBox>,
     /// Whether a line joins each of them to the next one.
     pub joined: Vec<bool>,
-    /// Which of them is open.
+    /// Which of them is open. None of those beside an open folder is.
     pub open: usize,
     /// The names of the folders before the first one on screen.
     pub before: Vec<String>,
@@ -50,6 +64,9 @@ impl MapFolders {
     /// around them.
     #[must_use]
     pub fn rows(&self) -> usize {
+        if self.place == FoldersPlace::Side {
+            return 0;
+        }
         let tall = self.boxes.first().map(|b| b.height);
         tall.map_or(0, |tall| NAMES_ROWS + tall + LINE_ROWS)
     }
@@ -254,6 +271,7 @@ fn lay_out(session: &FlowSession, folders: &[usize], open: usize, sizes: MapSize
         folders.iter().map(label).collect()
     };
     MapFolders {
+        place: FoldersPlace::Timeline,
         boxes: boxes.collect(),
         joined: joined.collect(),
         open: open - start,

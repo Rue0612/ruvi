@@ -6,13 +6,14 @@ use std::ffi::OsStr;
 use std::fs::File;
 use std::io::Read;
 use std::path::Path;
-use std::process::{Child, Command, Output, Stdio};
+use std::process::{Child, Output, Stdio};
 use std::sync::mpsc::channel;
 use std::time::{Duration, Instant};
 
 use sha2::{Digest, Sha256};
 
 use super::limits::{printed, read_in_background, receive, wait_within};
+use crate::sandbox::system_command;
 
 /// Largest file a download or a `.gz` may produce. The largest package today
 /// is about 120 MB.
@@ -33,7 +34,7 @@ const MAX_RUN_TIME: Duration = Duration::from_secs(3660);
 /// (rustup's `cargo` reads `rust-toolchain.toml`): the open folder is not
 /// trusted.
 pub(super) fn run_in(dir: &Path, program: &str, args: &[&OsStr]) -> Result<(), String> {
-    let output = Command::new(program)
+    let output = system_command(program)
         .args(args)
         .current_dir(dir)
         .stdin(Stdio::null())
@@ -57,7 +58,7 @@ fn run_capped(
     (max, time): (u64, Duration),
 ) -> Result<(), String> {
     let file = File::create(dest).map_err(|e| e.to_string())?;
-    let mut child = Command::new(program)
+    let mut child = system_command(program)
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())

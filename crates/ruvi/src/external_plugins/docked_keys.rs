@@ -128,14 +128,13 @@ impl Docked {
             InputKey::Submit => self.submit(tab, marked),
             InputKey::Leave => input.focused = false,
             InputKey::Move(move_cursor) => move_cursor(&mut input.text),
-            InputKey::Edit(_) if is_backspace(key) => {
-                let before = input.text.text().to_owned();
-                input.backspace(Instant::now());
-                text_changed = input.text.text() != before;
-            }
             InputKey::Edit(edit) => {
                 let before = input.text.text().to_owned();
-                edit(&mut input.text);
+                if is_backspace(key) {
+                    input.backspace(Instant::now());
+                } else {
+                    edit(&mut input.text);
+                }
                 text_changed = input.text.text() != before;
             }
             InputKey::Insert(ch) => {

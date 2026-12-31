@@ -322,7 +322,7 @@ fn info_text(origin: &Path, date: &str) -> String {
 /// Now, in the user's time zone. Rust's standard library knows no time zones,
 /// and every Linux system has `date`.
 fn local_date() -> io::Result<String> {
-    let mut date = Command::new("date");
+    let mut date = crate::sandbox::system_command("date");
     date.arg(DATE_FORMAT);
     date_from(date, Instant::now() + DATE_LIMIT)
 }

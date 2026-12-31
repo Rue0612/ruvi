@@ -181,9 +181,13 @@ impl MapCode {
         self.deleted.clear();
         let hunks = file.hunks.iter().map(|h| h.diff);
         self.added = hunks.map(|d| own_rows(file, d)).collect();
-        self.keys = (0..file.hunks.len())
+        let keys: Vec<_> = (0..file.hunks.len())
             .map(|hunk| HunkKey::of(self.file, file, hunk))
             .collect();
+        // Nothing was read of a change that an edit made or moved there.
+        let same = |hunk: usize| self.keys.get(hunk) == keys.get(hunk);
+        self.passed = self.passed.filter(|&(hunk, _)| same(hunk));
+        self.keys = keys;
         let first = BufferRow(shown.row);
         if self.passed.is_none() {
             let note = note_lines(shown, (textwidth, cols), tabstop);

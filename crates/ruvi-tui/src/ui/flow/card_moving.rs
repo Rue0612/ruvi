@@ -2,7 +2,7 @@
 //! eye: a card that looks different on the two views shows as its box and its
 //! title until it arrives.
 
-use ruvi_core::flow::map::{MapBox, MapPlacement};
+use ruvi_core::flow::map::{MapBox, MapBoxKind, MapPlacement};
 use ruvi_core::flow::{FlowBorder, FlowCardState};
 
 use crate::ui::grid::CellGrid;
@@ -59,7 +59,8 @@ pub(super) fn draw_moving(
         if is_folder(card) {
             in_folder = Some(inside(card, outer));
         }
-        let theme = in_folder.as_ref().filter(|_| !is_folder(card));
+        let is_tab = matches!(card.kind, MapBoxKind::Tab | MapBoxKind::OpenTab);
+        let theme = in_folder.as_ref().filter(|_| !is_folder(card) && !is_tab);
         let theme = theme.unwrap_or(outer);
         let origin = (
             card.x.cast_signed() - moving.at.0,

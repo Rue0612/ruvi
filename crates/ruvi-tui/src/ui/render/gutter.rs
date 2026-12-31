@@ -49,7 +49,7 @@ pub(super) fn row_signs(
     let stopped = stops_at(pane, row).then_some((STOPPED_SIGN, stop_fg(pane, theme)));
     [
         stopped.or_else(|| {
-            breakpoint.map(|&kind| (kind.sign(), theme.debug.sign_fg(kind, theme.gutter_fg)))
+            breakpoint.map(|&kind| (kind.sign(), theme.debug.sign_fg(kind, theme.debug.faint)))
         }),
         diagnostic.map(|severity| {
             (

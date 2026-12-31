@@ -328,9 +328,13 @@ pub(super) fn put_text(
 ) -> usize {
     let mut used = 0usize;
     let mut search = MatchColors::new(theme);
+    let mut match_idx = found.partition_point(|m| m.end <= range.start);
     for (at, g) in text[range.clone()].grapheme_indices(true) {
         let at = range.start + at;
-        let hit = found.iter().find(|m| m.start <= at && at < m.end);
+        while found.get(match_idx).is_some_and(|m| m.end <= at) {
+            match_idx += 1;
+        }
+        let hit = found.get(match_idx).filter(|m| m.start <= at && at < m.end);
         let (colors, mods) = match hit {
             Some(m) => {
                 let (letter, block, marks) = search.of(m.current, fg);

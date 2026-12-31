@@ -2,8 +2,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use super::{
-    Catalog, GitSource, GrammarSpec, PackageError, QuerySource, install_grammar_pinned,
-    outdated_grammars, plugins, store, valid_name,
+    Catalog, ExtraQueries, GitSource, GrammarSpec, PackageError, QuerySource, grammar_is_current,
+    install_grammar_pinned, install_grammars_pinned, install_grammars_staged, outdated_grammars,
+    plugins, store, valid_name,
 };
 use crate::treesitter::{GrammarRegistry, PACKAGE_FORMAT, install_package, read_manifest};
 
@@ -400,6 +401,79 @@ fn failed_install_leaves_no_package_behind() {
     });
     assert!(install_grammar_pinned(&catalog, packages.path(), "json", None).is_err());
     assert!(!packages.path().join("json").exists());
+}
+
+#[test]
+fn batch_install_deduplicates_deps_and_reuses_extra_queries() {
+    let (tmp, repo, rev) = grammar_repo();
+    let (qrepo, qrev) = query_repo(tmp.path());
+    let packages = tempfile::tempdir().unwrap();
+    let mk = |name: &str, inherits: Vec<String>| GrammarSpec {
+        symbol: Some("json".into()),
+        queries: Some("none".into()),
+        inherits,
+        ..spec(name, &repo, &rev)
+    };
+    let mut catalog = catalog_of(vec![
+        mk("base", vec![]),
+        mk("jsonx", vec!["base".into()]),
+        mk("jsony", vec!["base".into()]),
+    ]);
+    catalog.queries = Some(QuerySource {
+        git: GitSource {
+            url: qrepo.display().to_string(),
+            rev: qrev,
+            tag: None,
+        },
+        path: "runtime/queries".into(),
+        files: vec!["folds.scm".into()],
+    });
+    let order = catalog
+        .grammar_install_order_many(&["base", "jsonx", "jsony", "base"])
+        .unwrap();
+    assert_eq!(
+        order.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(),
+        ["base", "jsonx", "jsony"]
+    );
+    let staging = store::staging_dir(packages.path()).unwrap();
+    let mut extra = ExtraQueries::new(catalog.query_source(), staging.path());
+    let built = install_grammars_staged(
+        &catalog,
+        packages.path(),
+        staging.path(),
+        &order,
+        None,
+        &mut extra,
+    )
+    .unwrap();
+    assert_eq!(built, ["base", "jsonx", "jsony"]);
+    assert_eq!(extra.fetch_count(), 1);
+}
+
+#[test]
+fn stale_cache_is_invalidated_when_catalog_rev_changes() {
+    let (_tmp, repo, rev1) = grammar_repo();
+    let packages = tempfile::tempdir().unwrap();
+    let catalog_v1 = catalog_of(vec![spec("json", &repo, &rev1)]);
+    install_grammars_pinned(&catalog_v1, packages.path(), &["json"], None).unwrap();
+    assert!(grammar_is_current(&catalog_v1, packages.path(), "json"));
+
+    std::fs::write(repo.join("README"), "v2").unwrap();
+    git(&repo, &["add", "."]);
+    git(&repo, &["commit", "--quiet", "-m", "v2"]);
+    let rev2 = git(&repo, &["rev-parse", "HEAD"]);
+    let catalog_v2 = catalog_of(vec![spec("json", &repo, &rev2)]);
+    assert!(!grammar_is_current(&catalog_v2, packages.path(), "json"));
+
+    install_grammars_pinned(&catalog_v2, packages.path(), &["json"], None).unwrap();
+    assert!(grammar_is_current(&catalog_v2, packages.path(), "json"));
+    assert_eq!(
+        read_manifest(&packages.path().join("json"))
+            .unwrap()
+            .rev
+            .as_deref(),
+        Some(rev2.as_str())
+    );
 }
 
 /// Installs every built-in catalog grammar from GitHub and checks it compiles

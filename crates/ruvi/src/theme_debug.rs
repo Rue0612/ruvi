@@ -40,5 +40,37 @@ pub(super) fn apply_debug(theme: &mut UiTheme, file: &ThemeFile) -> Result<(), T
         &mut theme.debug.changed,
         file.debug_changed_fg.as_deref(),
         "debug_changed_fg",
+    )?;
+    apply_color(
+        &mut theme.debug.faint,
+        file.debug_faint_fg.as_deref(),
+        "debug_faint_fg",
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use ruvi_tui::ui::Color;
+
+    use super::*;
+
+    #[test]
+    fn omitted_debug_faint_fg_keeps_builtin_default() {
+        let mut theme = UiTheme::default();
+        let builtin = theme.debug.faint;
+        let file = ThemeFile::default();
+        apply_debug(&mut theme, &file).unwrap();
+        assert_eq!(theme.debug.faint, builtin);
+    }
+
+    #[test]
+    fn explicit_debug_faint_fg_overrides_builtin_default() {
+        let mut theme = UiTheme::default();
+        let file = ThemeFile {
+            debug_faint_fg: Some("#D0D8E8".to_owned()),
+            ..ThemeFile::default()
+        };
+        apply_debug(&mut theme, &file).unwrap();
+        assert_eq!(theme.debug.faint, Color::Rgb(0xD0, 0xD8, 0xE8));
+    }
 }

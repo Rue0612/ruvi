@@ -352,7 +352,16 @@ pub fn save_file(
     path: Option<&Path>,
     force: bool,
 ) -> Result<PathBuf, IoError> {
-    save_and_complete(buffer, path, force).map(|(path, _)| path)
+    save_and_complete(buffer, path, force, WriteAs::Copy).map(|(path, _)| path)
+}
+
+/// What writing to a file other than the buffer's own makes of the buffer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum WriteAs {
+    /// The buffer keeps its name (`:w {file}`).
+    Copy,
+    /// The buffer goes on in the new file (`:saveas`).
+    NewName,
 }
 
 /// [`save_file`], with the edits that made `buffer` what its file now holds.
@@ -360,10 +369,11 @@ pub(crate) fn save_and_complete(
     buffer: &mut Buffer,
     path: Option<&Path>,
     force: bool,
+    write_as: WriteAs,
 ) -> Result<(PathBuf, Vec<InputEdit>), IoError> {
     let named = path.or(buffer.path().map(PathBuf::as_path));
     let named = named.map(Path::to_path_buf);
-    write_to(buffer, path, force).map_err(|err| match (err, named) {
+    write_to(buffer, path, force, write_as).map_err(|err| match (err, named) {
         (IoError::Io(source) | IoError::Persist(source), Some(path)) => {
             IoError::NotSaved { path, source }
         }
@@ -375,6 +385,7 @@ fn write_to(
     buffer: &mut Buffer,
     path: Option<&Path>,
     force: bool,
+    write_as: WriteAs,
 ) -> Result<(PathBuf, Vec<InputEdit>), IoError> {
     let own = buffer.path().cloned();
     let other = path.filter(|&path| !is_own_file(buffer, path));
@@ -438,12 +449,13 @@ fn write_to(
     let file = temp
         .persist(&target)
         .map_err(|err| IoError::Persist(err.error))?;
-    if own.is_some() && !is_own_file {
+    let takes_name = own.is_none() || (!is_own_file && write_as == WriteAs::NewName);
+    if !is_own_file && !takes_name {
         return Ok((target_arg, Vec::new()));
     }
     let edits = buffer.commit_save_edits(changes);
     mark_written(buffer, &file, stamp)?;
-    if own.is_none() {
+    if takes_name {
         buffer.set_path(Some(target_arg.clone()));
         // Text cut short on load (from a pipe) is whole in its new file.
         if buffer.truncated() {

@@ -161,7 +161,6 @@ fn render_pane_statusline(
 
     let mut col = col_start;
     if pane.active {
-        let mode_clean = sanitize_text(&snapshot.mode);
         col = write_span(
             grid,
             row,
@@ -177,7 +176,7 @@ fn render_pane_statusline(
             row,
             col,
             left_limit,
-            mode_clean.as_ref(),
+            &snapshot.mode,
             theme.statusline_mode_fg,
             theme.statusline_mode_bg,
             CellModifiers::BOLD,
@@ -194,13 +193,12 @@ fn render_pane_statusline(
         );
         if let Some(reg) = snapshot.macro_recording {
             let rec_raw = format!(" REC @{reg} ");
-            let rec_clean = sanitize_text(&rec_raw);
             col = write_span(
                 grid,
                 row,
                 col,
                 left_limit,
-                rec_clean.as_ref(),
+                &rec_raw,
                 theme.statusline_mode_fg,
                 theme.statusline_replace_bg,
                 CellModifiers::BOLD,
@@ -217,14 +215,13 @@ fn render_pane_statusline(
             .and_then(|cwd| Path::new(name).strip_prefix(cwd).ok()?.to_str())
             .unwrap_or(name)
     });
-    let clean_name = sanitize_text(raw_name);
     col = write_span(grid, row, col, left_limit, " ", fg, bg, CellModifiers::NONE);
     col = write_span(
         grid,
         row,
         col,
         left_limit,
-        clean_name.as_ref(),
+        raw_name,
         fg,
         bg,
         CellModifiers::NONE,

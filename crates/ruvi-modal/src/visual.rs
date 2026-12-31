@@ -4,6 +4,22 @@
 use super::*;
 
 impl ModalEngine {
+    /// Whether `kind` may put the cursor on the line break. As in Vim, `v$`
+    /// selects it, and so do `l` there and `j` after `$`.
+    pub(crate) fn reaches_line_break(&self, kind: MotionKind) -> bool {
+        if self.mode != Mode::Visual(VisualKind::Char) {
+            return false;
+        }
+        match kind {
+            MotionKind::LineEnd | MotionKind::Right => true,
+            MotionKind::Down
+            | MotionKind::Up
+            | MotionKind::BufferStart(_)
+            | MotionKind::BufferEnd(_) => self.motion_state.curswant == Some(usize::MAX),
+            _ => false,
+        }
+    }
+
     pub(crate) fn take_visual_selection(
         &mut self,
         editor: &mut EditorState,

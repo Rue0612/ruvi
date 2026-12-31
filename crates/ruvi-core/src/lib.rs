@@ -67,6 +67,7 @@ pub mod todo_comments;
 pub mod trash;
 #[cfg(feature = "treesitter")]
 pub mod treesitter;
+pub mod truncate;
 pub mod tx;
 mod undo_block;
 mod undo_cursor;
@@ -74,6 +75,7 @@ pub mod view_look;
 pub mod visible_text;
 pub mod watcher;
 pub mod window_mru;
+pub mod word_wrap;
 
 #[cfg(test)]
 #[path = "../../test-support/needs.rs"]

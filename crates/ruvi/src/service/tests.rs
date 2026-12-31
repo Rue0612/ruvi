@@ -11,7 +11,6 @@ use ruvi_core::packages::services::service_dir;
 use ruvi_core::packages::{Catalog, PackageError};
 use ruvi_core::persistence::create_private_dir;
 use ruvi_core::sandbox::ProjectRoot;
-use ruvi_protocols::plugin::ServiceStartResult;
 use tempfile::TempDir;
 
 use super::*;
@@ -93,7 +92,7 @@ impl Rig {
         fs::write(self.services.paths.config_file(), config).unwrap();
     }
 
-    fn start(&self) -> Result<ServiceStartResult, String> {
+    fn start(&self) -> Result<crate::services_process::Started, String> {
         let project = ProjectRoot::new(&self.tmp.path().join("project"));
         self.services.start(PLUGIN, &project)
     }

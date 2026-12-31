@@ -175,3 +175,56 @@ fn a_selected_task_takes_the_text_color_of_the_theme() {
         }
     }
 }
+
+#[test]
+fn task_rows_highlight_search_matches_via_put_text() {
+    let mut log = ChatLog::default();
+    let work = task(ChatTaskState::Working, "a-4", "working");
+    log.append(1, ChatBlockKind::Task, "alpha beta alpha")
+        .unwrap();
+    let layout = ChatLayout::new(log.blocks(), 60);
+    let view = ChatView::default();
+    let tasks = BTreeMap::from([(0usize, &work)]);
+    let matches = BTreeMap::from([(
+        0usize,
+        vec![
+            ChatMatch {
+                block: 0,
+                start: 0,
+                end: 5,
+                current: true,
+            },
+            ChatMatch {
+                block: 0,
+                start: 11,
+                end: 16,
+                current: false,
+            },
+        ],
+    )]);
+    let theme = UiTheme::default();
+    let mut grid = CellGrid::new(60, 2);
+    let area = Rect {
+        row: 0,
+        col: 0,
+        width: 60,
+        height: 2,
+    };
+    let frame = ChatFrame {
+        marked: &BTreeSet::new(),
+        cards: &BTreeMap::new(),
+        tasks: &tasks,
+        task_keys: &ChatTaskKeys::default(),
+        blocks: log.blocks(),
+        layout: &layout,
+        view: &view,
+        matches: &matches,
+    };
+    render_chat(&mut grid, area, &frame, &theme);
+
+    let row = grid.row_text(0);
+    let first = u16::try_from(row.find("alpha").unwrap()).unwrap();
+    let second = u16::try_from(row.rfind("alpha").unwrap()).unwrap();
+    assert_eq!(grid.get(0, first).unwrap().bg, theme.cursearch_bg);
+    assert_eq!(grid.get(0, second).unwrap().bg, theme.search_bg);
+}

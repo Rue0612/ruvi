@@ -54,6 +54,20 @@ A project without teams has its agents in its folder.
 
 ![A project without teams](https://raw.githubusercontent.com/Rue0612/ruvi-media/34e81c75cba3ff3eabc8c36949124307e29b0a72/ruvi/open-folder-in-project/dark-project.png)
 
+Several open folders can stay on the screen, such as the projects that are open ([0145](../decisions/0145-open-folders-stay-side-by-side.md)). One shows its cards. The others are tabs over it, or closed folders beside it: `map_folders_layout`.
+
+![Four projects, as tabs](https://raw.githubusercontent.com/Rue0612/ruvi-media/08b93651ebb078e6e12d0c60ca2818c16d2139a3/ruvi/open-folders-together/dark-tabs-open.png)
+
+![The same, side by side](https://raw.githubusercontent.com/Rue0612/ruvi-media/08b93651ebb078e6e12d0c60ca2818c16d2139a3/ruvi/open-folders-together/dark-side-open.png)
+
+![The same, in a light theme](https://raw.githubusercontent.com/Rue0612/ruvi-media/08b93651ebb078e6e12d0c60ca2818c16d2139a3/ruvi/open-folders-together/light-tabs-open.png)
+
+The cards go into their tab and the others come out of theirs. A team fills the tab, and `-` brings the projects back.
+
+![Going along the projects, into a team and out, with tabs](https://raw.githubusercontent.com/Rue0612/ruvi-media/08b93651ebb078e6e12d0c60ca2818c16d2139a3/ruvi/open-folders-together/dark-tabs.gif)
+
+![The same, side by side](https://raw.githubusercontent.com/Rue0612/ruvi-media/08b93651ebb078e6e12d0c60ca2818c16d2139a3/ruvi/open-folders-together/dark-side.gif)
+
 `▲ 1 needs you` counts the cards that wait for the user on every map. `Ctrl-n` goes to the next one, here from one team to another.
 
 ![The card that needs you, in another team](https://raw.githubusercontent.com/Rue0612/ruvi-media/9eb168a3f6d08bb6ab797e06584f1db7e9aba083/ruvi/three-views/needs-you.png)
@@ -76,6 +90,10 @@ A project without teams has its agents in its folder.
 | Narrow window, open folder | Fewer cards side by side, of 28 cells or more, so that a name fits beside its state; one alone takes the whole row; a heading loses its bar, then the end of its line, never what waits |
 | Low window, open folder | It scrolls as a whole. The heading of the selected card stays with it when both fit |
 | Empty open folder | Its tab and title; the folder is selected if it can do something |
+| One of several open folders selected | Its tab is filled, or its first row when they are side by side |
+| Narrow window, several open folders | Under 80 columns, always tabs. As many of 16 cells or more as fit, the open one among them; the others are named over them. A text that has no room is left out whole |
+| Low window, several open folders | The tabs stay and the cards scroll under them. In a column, those that don't fit are named over it |
+| Several open folders, one closes while the user is in it | The outer map, on its folder |
 | `<CR>` on a goal, on the board or the timeline | The folder of its team, on the first of its agents that waits, or else the first |
 | Only one view | The first line names none |
 | Nothing waits | The first line doesn't say so; `Ctrl-n` answers "Nothing here waits for you" |
@@ -88,6 +106,12 @@ A project without teams has its agents in its folder.
 ![A selected card that waits](https://raw.githubusercontent.com/Rue0612/ruvi-media/34e81c75cba3ff3eabc8c36949124307e29b0a72/ruvi/open-folder-in-project/dark-waits.png)
 
 ![An open folder in a narrow window](https://raw.githubusercontent.com/Rue0612/ruvi-media/879e9c89ed37819172162d10d5bd3069a885b91b/ruvi/open-folder-narrow/dark-narrow.png)
+
+![Several open folders in a narrow window](https://raw.githubusercontent.com/Rue0612/ruvi-media/08b93651ebb078e6e12d0c60ca2818c16d2139a3/ruvi/open-folders-together/dark-tabs-narrow-end.png)
+
+![A project selected, as a tab](https://raw.githubusercontent.com/Rue0612/ruvi-media/08b93651ebb078e6e12d0c60ca2818c16d2139a3/ruvi/open-folders-together/dark-tabs-next.png)
+
+![A project selected, side by side](https://raw.githubusercontent.com/Rue0612/ruvi-media/08b93651ebb078e6e12d0c60ca2818c16d2139a3/ruvi/open-folders-together/dark-side-next.png)
 
 ![Folders in a narrow window](https://raw.githubusercontent.com/Rue0612/ruvi-media/11e35d907f2740eed245f75771dc72ecd6fc7e82/ruvi/timeline-folders/narrow.png)
 
@@ -107,6 +131,7 @@ A project without teams has its agents in its folder.
 | `map.select_up`, `map.up` | `k` from the top card, `-` from any: to its folder |
 | `map.select_left`, `map.select_right`, on a folder | `h`, `l`: open the one before or after it |
 | `map.select_up`, in an open folder | `k` from the first row: to the folder, when it can do something |
+| `map.select_left`, `map.select_right`, on one of several open folders | `h`, `l`: open the one before or after it |
 | `map.whole`, `map.next_node`, `map.prev_node` | `gg`, `]n`, `[n` |
 | `map.enter`, `map.up` | `<CR>`, `-`: into the map of a card, and out |
 | `map.actions`, `map.back` | `a`, `q` |
@@ -136,6 +161,7 @@ A theme with `map_blocks = true` draws the same cards as flat blocks ([0129](../
 | Heading, and the line beside it | The color of its style |
 | View on screen | `cursorline_bg` |
 | Tab and line of an open folder | The color of its style, `map_group_fg` without one |
+| Closed folder, as a tab or in a column | `map_node_bg`. Without `map_blocks`, one in a column: `bg` tinted with the folder's color |
 | Ground of an open folder | Halfway from `bg` to `map_node_bg`. Without `map_blocks`: `bg` tinted with the folder's color |
 
 ![The board as blocks](https://raw.githubusercontent.com/Rue0612/ruvi-media/d613c36dd0d0ee9295b0ec59b2ac34ac3939e31f/ruvi/map-blocks/board.png)
@@ -150,6 +176,7 @@ A theme with `map_blocks = true` draws the same cards as flat blocks ([0129](../
 ## Choices
 
 - A map that is one open folder: [0140](../decisions/0140-a-map-can-be-an-open-folder.md).
+- Several of them on one map, and both layouts: [0145](../decisions/0145-open-folders-stay-side-by-side.md).
 - Three views of one flow, and why `Tab`: [0116](../decisions/0116-one-flow-seen-three-ways.md).
 - Cards as flat blocks, and what a strong color means: [0129](../decisions/0129-a-strong-color-on-a-map-needs-you.md).
 - A layout of the map, not a screen of its own: [0107](../decisions/0107-a-map-can-be-a-board.md), on top of [0042](../decisions/0042-one-map-two-layouts.md).

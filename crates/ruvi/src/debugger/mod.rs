@@ -44,6 +44,7 @@ const STEP_INTO: &str = "debug.step_into";
 const STEP_OUT: &str = "debug.step_out";
 const TOGGLE_PANEL: &str = "debug.toggle_panel";
 const FOCUS_PANEL: &str = "debug.focus_panel";
+const FOCUS_OUTPUT: &str = "debug.focus_output";
 const CHOOSE: &str = "debug.choose";
 const RUN_TO_CURSOR: &str = "debug.run_to_cursor";
 const RESTART: &str = "debug.restart";
@@ -86,6 +87,7 @@ pub(crate) const KEYS: &[DefaultBinding] = &[
     key("<leader>dp", PAUSE, "[D]ebug: [P]ause the program"),
     key("<leader>dq", STOP, "[D]ebug: [Q]uit the program"),
     key("<leader>df", FOCUS_PANEL, "[D]ebug: [F]ocus the panel"),
+    key("<leader>do", FOCUS_OUTPUT, "[D]ebug: focus the [O]utput"),
     key("<leader>dv", VALUE, "[D]ebug: show the [V]alue here"),
     key("<leader>dw", WATCH, "[D]ebug: [W]atch the variable here"),
     key("<leader>de", EVALUATE, "[D]ebug: [E]valuate an expression"),

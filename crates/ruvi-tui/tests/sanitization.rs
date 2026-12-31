@@ -4,13 +4,11 @@
 use std::borrow::Cow;
 use std::path::PathBuf;
 
-use ruvi_core::editor::{
-    CmdlineSnapshot, EditorState, FloatId, FloatSnapshot, ListChars, WindowOptions,
-};
+use ruvi_core::editor::{CmdlineSnapshot, EditorState, ListChars, WindowOptions};
 use ruvi_tui::tui::FrameSerializer;
 use ruvi_tui::ui::{
-    CellGrid, CellModifiers, Color, UiTheme, draw_rounded_box, is_unsafe_control,
-    render_snapshot_to_grid, sanitize_char, sanitize_grapheme, sanitize_text, viewport_text_size,
+    CellGrid, CellModifiers, Color, UiTheme, is_unsafe_control, render_snapshot_to_grid,
+    sanitize_char, sanitize_grapheme, sanitize_text, viewport_text_size,
 };
 
 const MALICIOUS_PAYLOAD: &str = concat!(
@@ -165,20 +163,6 @@ fn injection_across_all_ui_surfaces_never_reaches_grid_or_ansi_stream() {
     let (vcols, vrows) = viewport_text_size(term_cols, term_rows, 2, &opts);
     editor.set_viewport(vcols, vrows);
 
-    // Inject into float title and float lines
-    editor.set_floats(vec![FloatSnapshot {
-        id: FloatId(1),
-        title: Some(format!("FloatTitle{MALICIOUS_PAYLOAD}")),
-        lines: vec![
-            format!("FloatLine1{MALICIOUS_PAYLOAD}"),
-            format!("FloatLine2{MALICIOUS_PAYLOAD}"),
-        ],
-        row: 2,
-        col: 8,
-        width: 50,
-        height: 6,
-    }]);
-
     let theme = UiTheme::default();
     let mut grid = CellGrid::new(term_cols, term_rows);
     let mut serializer = FrameSerializer::new();
@@ -218,7 +202,7 @@ fn injection_across_all_ui_surfaces_never_reaches_grid_or_ansi_stream() {
 }
 
 #[test]
-fn direct_cell_grid_and_draw_rounded_box_sanitize_control_and_bidi() {
+fn direct_cell_grid_sanitizes_control_and_bidi() {
     let mut grid = CellGrid::new(30, 5);
     grid.set_cell(
         0,
@@ -246,16 +230,6 @@ fn direct_cell_grid_and_draw_rounded_box_sanitize_control_and_bidi() {
         Color::Reset,
         None,
         CellModifiers::NONE,
-    );
-    draw_rounded_box(
-        &mut grid,
-        1,
-        0,
-        28,
-        4,
-        Some(MALICIOUS_PAYLOAD),
-        Color::Rgb(137, 180, 250),
-        Color::Reset,
     );
 
     assert_grid_contains_no_unsafe_controls(&grid);
