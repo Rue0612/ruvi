@@ -35,6 +35,8 @@ Every open file has a tab (`:help open-files`).
 - `:bd` — Close the file and its windows; asks first with unsaved changes
 - `:bd!` — Close it and drop the changes
 - `:ls` / `:buffers` — List the open files, one on each row
+- `:b {name}` / `:buffer` — Go to the open file with that in its name. When several have it, it must start the name, end it, or be all of it
+- `:b {number}` — By the number in `:ls`; `:b #` goes to the file before this one
 
 ## Message History (`:messages`)
 
@@ -48,6 +50,7 @@ Ruvi keeps the last 500 messages, except questions.
 `:` opens a popup with matching commands, built-in ones first, then plugin ones (`:help plugin-commands`). The match is fuzzy; exact and prefix matches come first. It also completes:
 
 - files for `:e`, `:w`, `:sp`, `:vs`, `:tabnew`, `:diffsplit` (`~/` works; hidden files after a leading `.`)
+- open files for `:b`
 - `:help` tags, `:set` options, and commands after `:confirm`
 - arguments of plugin commands (`:help plugin-completion`)
 

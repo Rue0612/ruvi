@@ -30,6 +30,8 @@ A motion takes a count: `[count]<motion>`. A text object follows an operator: `<
 - `'{mark}` / `` `{mark} `` — Go to the line / exact place of a mark
 - `<C-o>` / `<C-i>` — Older / newer jump
 - `g;` / `g,` — Older / newer change
+- `gf` — Open the file whose name is under the cursor, or the next one on the line. Ruvi looks beside the open file, then in the working directory; `~/` works. `<C-o>` comes back
+- `gF` — The same, at the line after the name (`src/main.rs:12`)
 
 These places stay on their line when lines come or go above it.
 
