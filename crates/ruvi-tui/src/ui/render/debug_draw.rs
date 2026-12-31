@@ -16,11 +16,11 @@ pub(super) const fn ink_fg(ink: DebugInk, theme: &UiTheme) -> (Color, CellModifi
         DebugInk::Heading => (theme.float_border_fg, CellModifiers::BOLD),
         DebugInk::Group => (theme.debug.log, CellModifiers::NONE),
         DebugInk::Plain => (theme.fg, CellModifiers::NONE),
-        DebugInk::Faint => (theme.gutter_fg, CellModifiers::NONE),
+        DebugInk::Faint => (theme.debug.faint, CellModifiers::NONE),
         DebugInk::Value => (theme.debug.value, CellModifiers::NONE),
         DebugInk::Changed => (theme.debug.changed, CellModifiers::BOLD),
         DebugInk::Breakpoint(kind) => (
-            theme.debug.sign_fg(kind, theme.gutter_fg),
+            theme.debug.sign_fg(kind, theme.debug.faint),
             CellModifiers::NONE,
         ),
     }
@@ -117,8 +117,11 @@ pub fn draw_debug_line(
     let mut limit = end;
     if width > 0 {
         let at = end - 1 - width;
-        let fg = look.fg(theme.gutter_fg);
+        let fg = look.fg(theme.debug.faint);
         let mut style = look.weight(CellModifiers::NONE);
+        if line.current {
+            style |= CellModifiers::BOLD;
+        }
         if selected {
             style |= CellModifiers::BOLD | CellModifiers::MARKED;
         }
@@ -188,7 +191,7 @@ fn draw_output(
             OutputKind::Program => theme.fg,
             OutputKind::Error => theme.diagnostic_error_fg,
             OutputKind::Debugger => theme.debug.log,
-            OutputKind::Build => theme.gutter_fg,
+            OutputKind::Build => theme.debug.faint,
         };
         let col = area.col + OUTPUT_PAD;
         write_span(grid, row, col, end, &line.text, fg, theme.bg, none);

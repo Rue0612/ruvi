@@ -8,6 +8,9 @@ use crate::ui::render::substitute_preview;
 mod pairs;
 use pairs::{audited_chrome_text_pairs, audited_editor_text_pairs, audited_syntax_pairs};
 
+#[path = "theme_debug_contrast_tests.rs"]
+mod debug_contrast;
+
 const WCAG_AA_TEXT: f64 = 4.5;
 const WCAG_AA_NON_TEXT: f64 = 3.0;
 const WCAG_AAA_TEXT: f64 = 7.0;
@@ -249,6 +252,11 @@ fn high_contrast_meets_wcag_aa_and_aaa_targets() {
         WCAG_AA_TEXT,
     );
     assert_min_contrast(
+        "high-contrast debug text",
+        &debug_contrast::audited_debug_text_pairs(&t),
+        WCAG_AA_TEXT,
+    );
+    assert_min_contrast(
         "high-contrast syntax",
         &audited_syntax_pairs(&t),
         WCAG_AA_TEXT,
@@ -256,6 +264,11 @@ fn high_contrast_meets_wcag_aa_and_aaa_targets() {
     assert_min_contrast(
         "high-contrast non-text",
         &audited_nontext_pairs(&t),
+        WCAG_AA_NON_TEXT,
+    );
+    assert_min_contrast(
+        "high-contrast debug non-text",
+        &debug_contrast::audited_debug_nontext_pairs(&t),
         WCAG_AA_NON_TEXT,
     );
 
