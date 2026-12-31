@@ -283,6 +283,40 @@ out_f:close()
     }
 }
 
+/// Name, lines, keys, lines after, row, column. All end in Normal mode.
+pub type Case = (
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    usize,
+    usize,
+);
+
+/// Tells every difference at once: only CI has the Neovim to compare with.
+pub fn assert_cases(cases: &[Case]) {
+    let mut failures = Vec::new();
+    for &(name, lines, keys, want, row, col) in cases {
+        let want = EditorOutcomeSnapshot {
+            text: want.to_owned(),
+            row,
+            byte_col: col,
+            mode: "NORMAL",
+        };
+        let (ruvi, _, _) = run_ruvi(lines, keys);
+        if ruvi != want {
+            failures.push(format!("{name}: want {want:?}\n  ruvi {ruvi:?}"));
+        }
+        if oracle_enabled() {
+            let nvim = run_nvim(lines, keys);
+            if nvim != want {
+                failures.push(format!("{name}: want {want:?}\n  nvim {nvim:?}"));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
 /// Runs `ruvi-modal` deterministically against expected values AND, when `RUVI_VIM_ORACLE=1`,
 /// asserts exact parity with headless Neovim (`text`, 0-based `row`, 0-based `byte_col`, `mode`).
 pub fn assert_matches_oracle(

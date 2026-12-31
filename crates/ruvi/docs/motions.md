@@ -43,6 +43,8 @@ These places stay on their line when lines come or go above it.
 - `i(` / `a(` (`ib`/`ab`), `i[` / `a[`, `i{` / `a{` (`iB`/`aB`), `i<` / `a<` — Brackets
 - `i"` / `a"`, `i'` / `a'`, `` i` `` / `` a` `` — Quotes
 
+A count takes more words, sentences or paragraphs (`d2aw`). In Visual mode, so does typing the object again (`vapap`).
+
 ## mini.ai Text Objects (`[textobjects] ai = true`, the default)
 
 They work like mini.ai: the cursor line first, then `n_lines` around it. The smallest object around the cursor wins, or else the next one. A count picks an outer object (`d2i)`). In Visual mode, repeating `i)` / `a)` grows the selection.

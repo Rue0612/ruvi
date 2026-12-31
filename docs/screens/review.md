@@ -24,7 +24,7 @@ The review opens in tabs behind the one you're in, so it never takes your typing
 
 ### 2. Map
 
-A tree from left to right: the whole change, its groups, then each change. A box has a title and one line that says what kind of change it is, with warnings (`can run`, `no test`). Only the selected box grows, to show the explanation. Text from the agent comes first and says whose it is; facts that were checked follow under `Checked, not from the agent`. Sides with hidden boxes say how many (`▾ 2 more`). On top: filters. At the bottom: the node, accepted `✓`, rejected `✗`, waiting `·`, and the next key.
+A tree from left to right: the whole change, its groups, then each change. A box has a title and one line that says what kind of change it is, with warnings such as `no test`, then Ruvi's own mark ([0130](../decisions/0130-ruvi-marks-the-changes-of-a-review.md)): `▲ can run` while it has no answer and its file can run by itself, `✓ accepted`, or `✗ rejected` with the title crossed out. Only the selected box grows, to show the explanation. Text from the agent comes first and says whose it is; facts that were checked follow under `Checked, not from the agent`. Sides with hidden boxes say how many (`▾ 2 more`). On top: filters. At the bottom: the node, accepted `✓`, rejected `✗`, waiting `·`, and the next key.
 
 ![Map](https://raw.githubusercontent.com/Rue0612/ruvi-media/99377dc91d2f2c15f80c779e0884d18b57d363c3/ruvi/screens-review-framed-2/02-map.png)
 
@@ -36,7 +36,7 @@ A plugin can add actions for the whole map ([0111](../decisions/0111-a-plugin-ca
 
 The group `Not on the map` is made by Ruvi, for changes that the plugin's map leaves out. They need an answer too.
 
-Zoomed all the way out, only titles stay:
+Zoomed all the way out, only titles stay, each with the sign of its mark. A closed group has `▲` while one of its changes can run and waits:
 
 ![Whole map](https://raw.githubusercontent.com/Rue0612/ruvi-media/99377dc91d2f2c15f80c779e0884d18b57d363c3/ruvi/screens-review-framed-2/03-whole-map.png)
 
@@ -150,9 +150,13 @@ Options (`:help options`): `textwidth`, `default_minimap`, `max_minimaps`, `map_
 | List of texts: rule and `not kept yet`; heading; title | `plugin_muted_fg`; `fg`; `fg`, bold |
 | Diff | `diff_add_bg`, `diff_delete_bg`, `diff_change_bg`, `diff_text_bg`, `diff_filler_bg` |
 
-A theme with `map_blocks = true` draws the boxes of the map as flat blocks, as on [the board](board.md#colors) ([0129](../decisions/0129-a-strong-color-on-a-map-needs-you.md)): the color of a box is only in its bar, what warns is bold, and the selected box is one block in `map_selected_bg` and `map_selected_fg`.
+A theme with `map_blocks = true` draws the boxes of the map as flat blocks, as on [the board](board.md#colors) ([0129](../decisions/0129-a-strong-color-on-a-map-needs-you.md)): the color of a box is in its bar and in the words that say what kind of change it is, gray once it is answered. What warns is bold, and the selected box is one block in `map_selected_bg` and `map_selected_fg`.
 
-![The map as blocks](https://raw.githubusercontent.com/Rue0612/ruvi-media/d613c36dd0d0ee9295b0ec59b2ac34ac3939e31f/ruvi/map-blocks/review-map.png)
+A change that can run and has no answer yet is one block in `map_waiting_bg`; the answers are blocks in `map_accepted_bg` and `map_rejected_bg`.
+
+![The map as blocks](https://raw.githubusercontent.com/Rue0612/ruvi-media/43377e6719aa4e0a9e43c0f9cd9c50cab167a2c7/ruvi/review-marks/review-map.png)
+
+![Closed groups](https://raw.githubusercontent.com/Rue0612/ruvi-media/43377e6719aa4e0a9e43c0f9cd9c50cab167a2c7/ruvi/review-marks/closed-groups.png)
 
 ## Idea or terminal
 

@@ -1,7 +1,8 @@
 //! What a card and its texts are painted with. With the theme's `map_blocks`
-//! (decision 0129), a color is a flat block or a bar, never a text: a calm
-//! card has plain text, and the selected one and those that wait for the user
-//! are one solid block with one color of text.
+//! (decision 0129), a color is a flat block or a bar, never a text but the
+//! kind of a change (decision 0130): a calm card has plain text, and the
+//! selected one and those that wait for the user are one solid block with one
+//! color of text.
 
 use ruvi_core::flow::map::{MapBox, MapBoxKind};
 use ruvi_core::flow::{FlowBorder, FlowCardState, FlowStyle};

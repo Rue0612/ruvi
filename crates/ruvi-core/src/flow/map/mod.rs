@@ -38,6 +38,7 @@ pub use self::place::hidden_label;
 pub use self::wrap::{width as text_width, wrap as wrap_text};
 
 use super::card::{FlowCardState, FlowLayout, FlowSpan};
+use super::mark::BoxMark;
 use super::types::{FlowNodeKind, FlowStyle};
 
 /// The id of the box Ruvi draws for group `label` starts with this, so it
@@ -123,6 +124,11 @@ pub struct MapBox {
     /// The second line: what changed, or how much a group holds. Empty when
     /// there is nothing to say, or only titles show.
     pub note: Vec<FlowSpan>,
+    /// Ruvi's own mark on it. A group has one while a node that is hidden in
+    /// it can run.
+    pub mark: Option<BoxMark>,
+    /// Theme role of its bar, when the plugin gave it one.
+    pub style: FlowStyle,
     /// The explanation lines under those, wrapped (empty unless the box
     /// grew). An empty first line parts them from [`Self::note`].
     pub body: Vec<String>,
@@ -145,6 +151,12 @@ pub struct MapBox {
 }
 
 impl MapBox {
+    /// Whether it has a line between its title and its explanation.
+    #[must_use]
+    pub fn has_note(&self) -> bool {
+        !self.note.is_empty() || self.mark.as_ref().is_some_and(|m| m.on_note)
+    }
+
     /// The row at the middle of the box, where links meet it.
     #[must_use]
     pub const fn middle_row(&self) -> usize {

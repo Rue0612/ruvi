@@ -253,6 +253,10 @@ pub struct ThemeFile {
     pub map_blocks: Option<bool>,
     /// Maps of cards: the fill of one that waits for the user, in blocks.
     pub map_waiting_bg: Option<String>,
+    /// Map of a review, in blocks: the fill of `accepted`.
+    pub map_accepted_bg: Option<String>,
+    /// Map of a review, in blocks: the fill of `rejected`.
+    pub map_rejected_bg: Option<String>,
     /// Indent guide color (`IblIndent`).
     pub indent_guide_fg: Option<String>,
     /// Scope guide and underline color (`IblScope`).
@@ -338,14 +342,37 @@ impl ThemeFile {
         if let Some(blocks) = self.map_blocks {
             map.blocks = blocks;
         }
-        // The parent's fill stood for the parent's own warnings.
-        if self.plugin_warn_fg.is_some() {
-            map.waiting_bg = None;
-        }
-        if let Some(raw) = self.map_waiting_bg.as_deref() {
-            let mut fill = map.node_bg;
-            apply_color(&mut fill, Some(raw), "map_waiting_bg")?;
-            map.waiting_bg = Some(fill);
+        let node_bg = map.node_bg;
+        let fills = [
+            (
+                &mut map.waiting_bg,
+                &self.map_waiting_bg,
+                "map_waiting_bg",
+                &self.plugin_warn_fg,
+            ),
+            (
+                &mut map.accepted_bg,
+                &self.map_accepted_bg,
+                "map_accepted_bg",
+                &self.plugin_ok_fg,
+            ),
+            (
+                &mut map.rejected_bg,
+                &self.map_rejected_bg,
+                "map_rejected_bg",
+                &self.plugin_error_fg,
+            ),
+        ];
+        for (fill, raw, field, general) in fills {
+            // The parent's fill stood for the parent's own color.
+            if general.is_some() {
+                *fill = None;
+            }
+            if let Some(raw) = raw.as_deref() {
+                let mut color = node_bg;
+                apply_color(&mut color, Some(raw), field)?;
+                *fill = Some(color);
+            }
         }
         Ok(())
     }

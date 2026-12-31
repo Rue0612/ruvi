@@ -4,7 +4,7 @@ use std::ops::{BitOr, BitOrAssign};
 
 /// Bitmask of cell text styling attributes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub struct CellModifiers(u8);
+pub struct CellModifiers(u16);
 
 impl CellModifiers {
     /// No text styling modifiers.
@@ -27,6 +27,8 @@ impl CellModifiers {
     /// A secondary state that only colors show, such as a non-current search
     /// match. Drawn as underline when colors are off, and ignored otherwise.
     pub const MARKED_SUBTLE: Self = Self(1 << 7);
+    /// Crossed-out text (`SGR 9`).
+    pub const CROSSED: Self = Self(1 << 8);
 
     /// Returns `true` if no modifiers are enabled.
     #[must_use]
