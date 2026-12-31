@@ -42,17 +42,17 @@ A map can be an open folder that fills the tab, with its cards in rows. The proj
 
 ![A project with its teams](https://raw.githubusercontent.com/Rue0612/ruvi-media/34e81c75cba3ff3eabc8c36949124307e29b0a72/ruvi/open-folder-in-project/dark-project-with-teams.png)
 
-![A team opened](https://raw.githubusercontent.com/Rue0612/ruvi-media/34e81c75cba3ff3eabc8c36949124307e29b0a72/ruvi/open-folder-in-project/dark-team.png)
+![A team opened](https://raw.githubusercontent.com/Rue0612/ruvi-media/595f83a911b8b6aa1001b9e166ca5d3ccc6c6e36/ruvi/waiting-gap/dark-team.png)
 
-![A team opened, in a light theme](https://raw.githubusercontent.com/Rue0612/ruvi-media/34e81c75cba3ff3eabc8c36949124307e29b0a72/ruvi/open-folder-in-project/light-team.png)
+![A team opened, in a light theme](https://raw.githubusercontent.com/Rue0612/ruvi-media/595f83a911b8b6aa1001b9e166ca5d3ccc6c6e36/ruvi/waiting-gap/light-team.png)
 
 The team's folder grows out of its card, over the project, and shrinks back into it.
 
-![A team growing into its folder, and back](https://raw.githubusercontent.com/Rue0612/ruvi-media/34e81c75cba3ff3eabc8c36949124307e29b0a72/ruvi/open-folder-in-project/dark-open.gif)
+![A team growing into its folder, and back](https://raw.githubusercontent.com/Rue0612/ruvi-media/595f83a911b8b6aa1001b9e166ca5d3ccc6c6e36/ruvi/waiting-gap/dark-open.gif)
 
 A project without teams has its agents in its folder.
 
-![A project without teams](https://raw.githubusercontent.com/Rue0612/ruvi-media/34e81c75cba3ff3eabc8c36949124307e29b0a72/ruvi/open-folder-in-project/dark-project.png)
+![A project without teams](https://raw.githubusercontent.com/Rue0612/ruvi-media/595f83a911b8b6aa1001b9e166ca5d3ccc6c6e36/ruvi/waiting-gap/dark-project.png)
 
 Several open folders can stay on the screen, such as the projects that are open ([0145](../decisions/0145-open-folders-stay-side-by-side.md)). One shows its cards. The others are tabs over it, or closed folders beside it: `map_folders_layout`.
 
@@ -101,11 +101,11 @@ The cards go into their tab and the others come out of theirs. A team fills the 
 
 ![A narrow window](https://raw.githubusercontent.com/Rue0612/ruvi-media/9eb168a3f6d08bb6ab797e06584f1db7e9aba083/ruvi/three-views/narrow.png)
 
-![A goal selected](https://raw.githubusercontent.com/Rue0612/ruvi-media/34e81c75cba3ff3eabc8c36949124307e29b0a72/ruvi/open-folder-in-project/dark-goal.png)
+![A goal selected](https://raw.githubusercontent.com/Rue0612/ruvi-media/595f83a911b8b6aa1001b9e166ca5d3ccc6c6e36/ruvi/waiting-gap/dark-goal.png)
 
-![A selected card that waits](https://raw.githubusercontent.com/Rue0612/ruvi-media/34e81c75cba3ff3eabc8c36949124307e29b0a72/ruvi/open-folder-in-project/dark-waits.png)
+![A selected card that waits](https://raw.githubusercontent.com/Rue0612/ruvi-media/595f83a911b8b6aa1001b9e166ca5d3ccc6c6e36/ruvi/waiting-gap/dark-waits.png)
 
-![An open folder in a narrow window](https://raw.githubusercontent.com/Rue0612/ruvi-media/879e9c89ed37819172162d10d5bd3069a885b91b/ruvi/open-folder-narrow/dark-narrow.png)
+![An open folder in a narrow window](https://raw.githubusercontent.com/Rue0612/ruvi-media/595f83a911b8b6aa1001b9e166ca5d3ccc6c6e36/ruvi/waiting-gap/dark-narrow.png)
 
 ![Several open folders in a narrow window](https://raw.githubusercontent.com/Rue0612/ruvi-media/08b93651ebb078e6e12d0c60ca2818c16d2139a3/ruvi/open-folders-together/dark-tabs-narrow-end.png)
 
@@ -164,9 +164,9 @@ A theme with `map_blocks = true` draws the same cards as flat blocks ([0129](../
 | Closed folder, as a tab or in a column | `map_node_bg`. Without `map_blocks`, one in a column: `bg` tinted with the folder's color |
 | Ground of an open folder | Halfway from `bg` to `map_node_bg`. Without `map_blocks`: `bg` tinted with the folder's color |
 
-![The board as blocks](https://raw.githubusercontent.com/Rue0612/ruvi-media/d613c36dd0d0ee9295b0ec59b2ac34ac3939e31f/ruvi/map-blocks/board.png)
+![The board as blocks](https://raw.githubusercontent.com/Rue0612/ruvi-media/595f83a911b8b6aa1001b9e166ca5d3ccc6c6e36/ruvi/waiting-gap/board.png)
 
-![The timeline as blocks](https://raw.githubusercontent.com/Rue0612/ruvi-media/d613c36dd0d0ee9295b0ec59b2ac34ac3939e31f/ruvi/map-blocks/timeline.png)
+![The timeline as blocks](https://raw.githubusercontent.com/Rue0612/ruvi-media/595f83a911b8b6aa1001b9e166ca5d3ccc6c6e36/ruvi/waiting-gap/timeline.png)
 
 ## Idea or terminal
 
