@@ -7,7 +7,7 @@ use ruvi_core::breakpoints::Breakpoint;
 use ruvi_core::debug_view::{DebugInk, DebugLine, DebugStop, DebugView, OutputKind, OutputLine};
 use ruvi_core::editor::{EditorState, WindowOptions};
 use ruvi_core::layout::SplitAxis;
-use ruvi_tui::ui::{CellGrid, UiTheme, gutter_width, render_snapshot_to_grid};
+use ruvi_tui::ui::{CellGrid, CellModifiers, UiTheme, gutter_width, render_snapshot_to_grid};
 
 const COLS: u16 = 80;
 const ROWS: u16 = 24;
@@ -67,10 +67,14 @@ fn stopped() -> EditorState {
 }
 
 fn draw(editor: &mut EditorState) -> CellGrid {
+    draw_with_theme(editor, &UiTheme::default())
+}
+
+fn draw_with_theme(editor: &mut EditorState, theme: &UiTheme) -> CellGrid {
     editor.sync_visible_viewports(COLS, ROWS, gutter_width);
     let snapshot = editor.render_snapshot("NORMAL", None, None);
     let mut grid = CellGrid::new(COLS, ROWS);
-    render_snapshot_to_grid(&snapshot, &mut grid, &UiTheme::default());
+    render_snapshot_to_grid(&snapshot, &mut grid, theme);
     grid
 }
 
@@ -149,4 +153,120 @@ fn a_problem_shows_under_its_line_in_the_color_of_errors() {
         let cell = grid.get(row, u16::try_from(at).unwrap()).unwrap();
         assert_eq!(cell.fg, error, "{ch}");
     }
+}
+
+#[test]
+fn inline_values_preserve_modifiers_and_add_no_color_delimiter() {
+    let mut editor = stopped();
+    let theme = UiTheme::default();
+    let grid = draw_with_theme(&mut editor, &theme);
+    let row0 = grid.row_text(0);
+
+    let unchanged_col = u16::try_from(row0.find("a = 3, ").unwrap()).unwrap();
+    let unchanged = grid.get(0, unchanged_col).unwrap();
+    assert_eq!(unchanged.fg, theme.debug.faint);
+    assert_eq!(
+        unchanged.modifiers,
+        CellModifiers::ITALIC | CellModifiers::MARKED_SUBTLE
+    );
+
+    let changed_col = u16::try_from(row0.find("b = 4").unwrap()).unwrap();
+    let changed = grid.get(0, changed_col).unwrap();
+    assert_eq!(changed.fg, theme.debug.changed);
+    assert_eq!(
+        changed.modifiers,
+        CellModifiers::BOLD | CellModifiers::ITALIC | CellModifiers::MARKED_SUBTLE
+    );
+
+    let no_color_theme = UiTheme {
+        no_color: true,
+        ..UiTheme::default()
+    };
+    let no_color_grid = draw_with_theme(&mut editor, &no_color_theme);
+    let no_color_row = no_color_grid.row_text(0);
+    assert!(
+        no_color_row.contains("fn add() {     │  a = 3, b = 4"),
+        "{no_color_row:?}"
+    );
+}
+
+#[test]
+fn inline_values_propagate_modifiers_to_wide_chars_and_truncation_mark() {
+    let mut editor = stopped();
+    let mut view = editor.debug_view().unwrap().clone();
+    view.stop.as_mut().unwrap().values = [(
+        0,
+        vec![(
+            DebugInk::Changed,
+            "名 = 日本語テスト長い文字列で切り詰められる値".to_owned(),
+        )],
+    )]
+    .into();
+    editor.set_debug_view(Some(view));
+    let grid = draw(&mut editor);
+    let expected = CellModifiers::BOLD | CellModifiers::ITALIC | CellModifiers::MARKED_SUBTLE;
+
+    let wide_col = (0..COLS)
+        .find(|&c| {
+            grid.get(0, c)
+                .is_some_and(|cell| grid.resolve_grapheme(&cell.grapheme) == "名")
+        })
+        .expect("wide char should render");
+    assert_eq!(grid.get(0, wide_col).unwrap().modifiers, expected);
+    assert_eq!(grid.get(0, wide_col + 1).unwrap().modifiers, expected);
+
+    let cut_col = (0..COLS)
+        .find(|&c| {
+            grid.get(0, c)
+                .is_some_and(|cell| grid.resolve_grapheme(&cell.grapheme) == "\u{2026}")
+        })
+        .expect("truncated inline value should end with ellipsis");
+    assert_eq!(grid.get(0, cut_col).unwrap().modifiers, expected);
+}
+
+#[test]
+fn panel_selection_and_faint_text_use_debug_theme_and_non_color_markers() {
+    let mut editor = stopped();
+    let mut view = editor.debug_view().unwrap().clone();
+    view.selected = Some(1);
+    view.output.push(OutputLine {
+        kind: OutputKind::Build,
+        text: "compiling".to_owned(),
+    });
+    editor.set_debug_view(Some(view));
+
+    let theme = UiTheme::default();
+    let grid = draw_with_theme(&mut editor, &theme);
+    let row1 = grid.row_text(1);
+
+    let name_col = u16::try_from(row1.find("add").unwrap()).unwrap();
+    let name_cell = grid.get(1, name_col).unwrap();
+    assert_eq!(name_cell.bg, theme.visual_bg);
+    assert!(
+        name_cell
+            .modifiers
+            .contains(CellModifiers::BOLD | CellModifiers::MARKED)
+    );
+
+    let right_col = u16::try_from(row1.find("f.rs:2").unwrap()).unwrap();
+    let right_cell = grid.get(1, right_col).unwrap();
+    assert_eq!(right_cell.fg, theme.debug.faint);
+    assert_eq!(right_cell.bg, theme.visual_bg);
+    assert!(
+        right_cell
+            .modifiers
+            .contains(CellModifiers::BOLD | CellModifiers::MARKED)
+    );
+
+    let build_row = (0..ROWS)
+        .find(|&r| grid.row_text(r).contains("compiling"))
+        .expect("build output row should render");
+    let build_col = u16::try_from(grid.row_text(build_row).find("compiling").unwrap()).unwrap();
+    assert_eq!(
+        grid.get(build_row, build_col).unwrap().fg,
+        theme.debug.faint
+    );
+
+    let hint_cell = grid.get(ROWS - 1, 0).unwrap();
+    assert_eq!(hint_cell.fg, theme.debug.faint);
 }

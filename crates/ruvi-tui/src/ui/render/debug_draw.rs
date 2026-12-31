@@ -16,11 +16,11 @@ pub(super) const fn ink_fg(ink: DebugInk, theme: &UiTheme) -> (Color, CellModifi
         DebugInk::Heading => (theme.float_border_fg, CellModifiers::BOLD),
         DebugInk::Group => (theme.debug.log, CellModifiers::NONE),
         DebugInk::Plain => (theme.fg, CellModifiers::NONE),
-        DebugInk::Faint => (theme.gutter_fg, CellModifiers::NONE),
+        DebugInk::Faint => (theme.debug.faint, CellModifiers::NONE),
         DebugInk::Value => (theme.debug.value, CellModifiers::NONE),
         DebugInk::Changed => (theme.debug.changed, CellModifiers::BOLD),
         DebugInk::Breakpoint(kind) => (
-            theme.debug.sign_fg(kind, theme.gutter_fg),
+            theme.debug.sign_fg(kind, theme.debug.faint),
             CellModifiers::NONE,
         ),
     }
@@ -61,8 +61,13 @@ fn draw_panel(
         } else {
             theme.float_bg
         };
+        let fill_style = if selected {
+            CellModifiers::MARKED
+        } else {
+            CellModifiers::NONE
+        };
         for col in area.col..end {
-            grid.set_cell_with_char(row, col, ' ', theme.fg, bg, None, CellModifiers::NONE);
+            grid.set_cell_with_char(row, col, ' ', theme.fg, bg, None, fill_style);
         }
         let style = CellModifiers::NONE;
         grid.set_cell_with_char(row, end, '│', theme.divider_fg, theme.bg, None, style);
@@ -90,6 +95,7 @@ pub fn draw_debug_line(
     theme: &UiTheme,
 ) {
     let bg = look.bg;
+    let selected = look.is_selected() || bg == theme.visual_bg;
     let right = sanitize_text(&line.right);
     let width = u16::try_from(right.width()).unwrap_or(u16::MAX);
     // Never more than half of the line: its name matters more.
@@ -97,8 +103,14 @@ pub fn draw_debug_line(
     let mut limit = end;
     if width > 0 {
         let at = end - 1 - width;
-        let fg = look.fg(theme.gutter_fg);
-        let style = look.weight(CellModifiers::NONE);
+        let fg = look.fg(theme.debug.faint);
+        let mut style = look.weight(CellModifiers::NONE);
+        if line.current {
+            style |= CellModifiers::BOLD;
+        }
+        if selected {
+            style |= CellModifiers::BOLD | CellModifiers::MARKED;
+        }
         write_span(grid, row, at, end - 1, &right, fg, bg, style);
         limit = at - 1;
     }
@@ -108,8 +120,8 @@ pub fn draw_debug_line(
         if line.current {
             style |= CellModifiers::BOLD;
         }
-        // The selected row of a window, which shows without colors too.
-        if look.is_selected() {
+        // The selected row of a window or panel, which shows without colors too.
+        if selected {
             style |= CellModifiers::BOLD | CellModifiers::MARKED;
         }
         let fg = look.fg(fg);
@@ -146,7 +158,7 @@ fn draw_output(view: &DebugView, area: Rect, grid: &mut CellGrid, theme: &UiThem
             OutputKind::Program => theme.fg,
             OutputKind::Error => theme.diagnostic_error_fg,
             OutputKind::Debugger => theme.debug.log,
-            OutputKind::Build => theme.gutter_fg,
+            OutputKind::Build => theme.debug.faint,
         };
         let text = sanitize_text(&line.text);
         let col = area.col + OUTPUT_PAD;

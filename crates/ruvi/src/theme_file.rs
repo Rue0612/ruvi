@@ -193,6 +193,8 @@ pub struct ThemeFile {
     pub debug_value_fg: Option<String>,
     /// Value of a variable that changed since the last stop.
     pub debug_changed_fg: Option<String>,
+    /// Secondary text in the debugger.
+    pub debug_faint_fg: Option<String>,
     /// Search match text, or `"syntax"` to keep the hue of its code.
     pub search_fg: Option<String>,
     /// Search match background color (`Search`).

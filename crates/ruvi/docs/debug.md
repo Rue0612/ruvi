@@ -81,4 +81,4 @@ Then the project's breakpoints come back the next time. One with a condition or 
 
 ## Colors (`debug-colors`)
 
-Theme keys: `debug_breakpoint_fg`, `debug_condition_fg`, `debug_log_fg`, `debug_stopped_fg`, `debug_stopped_bg`, `debug_value_fg`, `debug_changed_fg`.
+Theme keys: `debug_breakpoint_fg`, `debug_condition_fg`, `debug_log_fg`, `debug_stopped_fg`, `debug_stopped_bg`, `debug_value_fg`, `debug_changed_fg`, `debug_faint_fg`.
