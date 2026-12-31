@@ -16,7 +16,7 @@ Accepted, 2026-12-31. Rue approved the look, from drawings of a project with tea
 
 **Why:** a hub with lines suits a few teams, but inside one the lines only repeat that every agent belongs to it, and they cost the room of the cards. Rows use all of the screen, and a heading says what the hub couldn't: which goal each agent works for.
 
-**Cost:** Ruvi 0.4.0 and older refuse a map with a border they don't know. A plugin that sends one needs a newer Ruvi.
+**Cost:** Ruvi 0.5.0 and older refuse a map with a border they don't know. A plugin that sends one needs a newer Ruvi.
 
 **Rejected:**
 - A layout of its own (`layout: "rows"`): the layout is of the whole flow, and the outer map, the board and the timeline would stop being views of the same cards.

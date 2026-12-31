@@ -700,7 +700,7 @@ A flow is a graph of cards, for a tour or a review:
   - A card in it with `border: "folder"` that `opens` another open folder is a folder in a folder, such as a team in its project.
   - A heading can also be on the board or the timeline, with a `group` or a `stage`. With `opens` set to the map it is on, `<CR>` there goes to the first card under it that waits, or else the first. On its own map a card like that has nothing to enter, so `<CR>` runs its first action.
   - A folder grows out of the card with its id or, on another map, the one that `opens` its map.
-  - On a board, a timeline or any other map, both borders are drawn as `none`. Ruvi 0.4.0 and older refuse a flow with either, so ask for a newer Ruvi in your manifest. They ignore `under`.
+  - On a board, a timeline or any other map, both borders are drawn as `none`. Ruvi 0.5.0 and older refuse a flow with either, so ask for a newer Ruvi in your manifest. They ignore `under`.
 - **From afar (`zo`)**, a card with a `place` keeps its title, the bar and first lines, and any line with a `warn` or `risk` text.
 - **`status`** is on the top border of a card with one, else at the right end of its title.
 - **A card's title** that doesn't fit goes on in the empty lines (`[]`) at the top of `lines`.
