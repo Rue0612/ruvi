@@ -6,7 +6,7 @@ use ruvi_core::buffer::Buffer;
 use ruvi_core::coords::CharIdx;
 
 use crate::motion_edges::{charwise_range, range_as_moved};
-use crate::motions::ResolvedRange;
+use crate::motions::{RangeShape, ResolvedRange, char_idx_to_row_char_col};
 use crate::prose::{Piece, pieces, step_over};
 
 /// The text as a cursor walks it: over the letters and the empty lines, and
@@ -188,11 +188,24 @@ pub(crate) fn sentence_object(
 ) -> Option<ResolvedRange> {
     let walk = Walk::of(buf);
     let (start, last) = walk.object(cursor.0, count, inner);
-    match walk.after(last) {
+    let range = match walk.after(last) {
         Some(end) if end < walk.chars.len() || walk.chars.last() == Some(&'\n') => {
             charwise_range(buf, CharIdx(start), CharIdx(end), false)
         }
         _ => range_as_moved(buf, CharIdx(start), CharIdx(last), true),
+    };
+    range.or_else(|| Some(empty_range(buf, CharIdx(start))))
+}
+
+/// Nothing, but the cursor goes to `at`.
+fn empty_range(buf: &Buffer, at: CharIdx) -> ResolvedRange {
+    let (row, _) = char_idx_to_row_char_col(buf, at);
+    ResolvedRange {
+        start: at,
+        end: at,
+        start_row: row,
+        end_row: row,
+        shape: RangeShape::Charwise,
     }
 }
 

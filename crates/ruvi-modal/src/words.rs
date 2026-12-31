@@ -90,6 +90,12 @@ pub(crate) fn words_after(
     let (mut row, col) = char_idx_to_row_char_col(buf, cursor);
     let mut letters = LineGraphemes::for_line(buf, row);
     let mut at = letters.char_col_to_grapheme(col) + 1;
+    // From a selected line break, the next line follows as if on the same one.
+    if at > letters.len() && !letters.is_empty() && row + 1 < total {
+        row += 1;
+        letters = LineGraphemes::for_line(buf, row);
+        at = 0;
+    }
     for _ in 0..count {
         let mut after_blanks = false;
         loop {

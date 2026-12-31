@@ -438,7 +438,10 @@ impl ModalEngine {
                     let anchor = CharIdx(last.anchor.0.min(max_char));
                     let cursor = CharIdx(last.cursor.0.min(max_char));
                     editor.set_cursor(cursor);
-                    if last.kind != VisualKind::Line {
+                    let (row, col) = cursor_row_char_col(editor);
+                    let on_break = col >= line_content_char_len(editor.active_buffer(), row);
+                    let keeps_break = last.kind == VisualKind::Char && on_break;
+                    if last.kind != VisualKind::Line && !keeps_break {
                         clamp_cursor_to_normal_grapheme(editor);
                     }
                     self.mode = Mode::Visual(last.kind);

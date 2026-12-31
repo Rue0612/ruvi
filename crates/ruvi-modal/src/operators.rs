@@ -71,10 +71,13 @@ impl ModalEngine {
                         .show("Textobject region is empty. Nothing is done.".to_owned());
                     return Ok(());
                 }
-                // `d` on an empty `mini.ai` region deletes nothing but moves inside it.
+                // `d` on an empty region deletes nothing but moves inside it.
                 if let Some(r) = range
                     && r.start == r.end
-                    && matches!(spec.kind, TextObjectKind::Ai { .. })
+                    && matches!(
+                        spec.kind,
+                        TextObjectKind::Ai { .. } | TextObjectKind::Sentence
+                    )
                     && op == OperatorKind::Delete
                 {
                     editor.set_cursor(r.start);
@@ -141,15 +144,7 @@ impl ModalEngine {
                 }
             }
             OperatorKind::Delete => {
-                // `d}` from a line's start takes whole lines too, but goes to the text.
-                // So does `dis` on an empty line.
-                let keeps_column = match target {
-                    Some(OperatorTarget::Motion { motion, .. }) => motion.is_linewise(),
-                    Some(OperatorTarget::TextObject { spec, .. }) => {
-                        spec.kind != TextObjectKind::Sentence
-                    }
-                    _ => true,
-                };
+                let keeps_column = target.as_ref().is_none_or(OperatorTarget::keeps_column);
                 self.delete_and_place_cursor(editor, register, range, keeps_column)?;
                 if !self.replaying_dot
                     && let Some(t) = target

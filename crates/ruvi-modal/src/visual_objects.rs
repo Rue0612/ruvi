@@ -90,7 +90,11 @@ impl ModalEngine {
             Some(match range.shape {
                 RangeShape::Linewise => Selection {
                     anchor: CharIdx(buf.rope().line_to_char(range.start_row)),
-                    cursor: last_letter(buf, range.end_row),
+                    cursor: if spec.kind == TextObjectKind::Paragraph {
+                        CharIdx(buf.rope().line_to_char(range.end_row))
+                    } else {
+                        last_letter(buf, range.end_row)
+                    },
                     shape: Some(RangeShape::Linewise),
                 },
                 RangeShape::Charwise => Selection {

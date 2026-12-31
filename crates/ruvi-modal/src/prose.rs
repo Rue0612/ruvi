@@ -250,8 +250,30 @@ pub(crate) fn step_over(
     let stops = (0..pieces.len())
         .filter(|&at| is_stop(at))
         .map(|at| pieces[at].start);
+    // As in Neovim, the blanks a paragraph starts with are part of its first
+    // sentence for a cursor in them.
+    let at = pieces.partition_point(|piece| piece.start <= cursor.0);
+    let in_first_blanks = matches!(
+        pieces[..at],
+        [
+            ..,
+            Piece {
+                kind: Kind::EmptyLine,
+                ..
+            },
+            Piece {
+                kind: Kind::Gap,
+                ..
+            }
+        ] | [Piece {
+            kind: Kind::Gap,
+            ..
+        }]
+    );
     let (mut stops, edge): (Vec<usize>, usize) = if forward {
-        let after = stops.filter(|&stop| stop > cursor.0);
+        let after = stops
+            .filter(|&stop| stop > cursor.0)
+            .skip(usize::from(in_first_blanks));
         (after.collect(), total)
     } else {
         let before = stops.filter(|&stop| stop < cursor.0);
