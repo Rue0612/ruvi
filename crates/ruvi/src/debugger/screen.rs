@@ -80,7 +80,7 @@ pub(crate) struct DebugScreen {
     /// Whether that was asked: once is enough.
     asked_saved: bool,
     /// The expression being typed.
-    expression: Option<TextInput>,
+    pub(super) expression: Option<TextInput>,
 }
 
 /// The next line from `from` that does something, `by` entries away.
@@ -420,11 +420,11 @@ impl Plugin for DebugScreen {
     }
 
     fn has_focus(&self) -> bool {
-        let value = self.value.as_ref().is_some_and(|value| value.keys);
-        self.focus != Focus::None
-            || value
-            || self.expression.is_some()
-            || self.run.chooser.is_some()
+        self.focus != Focus::None || self.has_box_keys()
+    }
+
+    fn keeps_cursor(&self) -> bool {
+        self.focus != Focus::None && !self.has_box_keys()
     }
 
     fn release_keys(&mut self) -> bool {

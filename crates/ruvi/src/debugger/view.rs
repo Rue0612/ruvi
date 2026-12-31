@@ -14,7 +14,7 @@ use super::inline::{RowValues, inline_values};
 use super::output::Output;
 use super::panel::Entry;
 use super::run::Run;
-use super::screen::Focus;
+use super::screen::{DebugScreen, Focus};
 use super::stopped::{LOCAL, Stopped};
 use super::{
     CONTINUE, PAUSE, STEP_INTO, STEP_OUT, STEP_OVER, STOP, TOGGLE_BREAKPOINT, TOGGLE_PANEL, key_of,
@@ -174,5 +174,14 @@ impl Run {
             },
         };
         Some((view, entries))
+    }
+}
+
+impl DebugScreen {
+    /// Whether a box over the frame (a value, a question, a list) has the
+    /// keys.
+    pub(super) fn has_box_keys(&self) -> bool {
+        let value = self.value.as_ref().is_some_and(|value| value.keys);
+        value || self.expression.is_some() || self.run.chooser.is_some()
     }
 }

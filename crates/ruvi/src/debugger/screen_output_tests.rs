@@ -1,7 +1,9 @@
 //! Output-pane focus, keyboard scrolling, and narrow-viewport guardrails.
 
 use ruvi_core::debug_view::OutputKind;
-use ruvi_tui::ui::{CursorShape, gutter_width, render_snapshot_to_grid};
+use ruvi_tui::ui::{CellGrid, CursorShape, UiTheme, gutter_width, render_snapshot_to_grid};
+
+use crate::app::plugin_ui::draw_layers;
 
 use super::*;
 
@@ -197,4 +199,22 @@ fn value_window_takes_cursor_priority_over_focused_panel() {
     assert_ne!(value_cursor, panel_cursor);
     assert!(value_cursor.1 >= panel.width);
     assert_eq!(grid.cursor_shape(), CursorShape::Block);
+}
+
+/// The panel and the output are part of the editor's frame: having the keys
+/// there must not take the cursor off the screen, as a box over it does.
+#[test]
+fn the_cursor_stays_on_the_focused_panel_and_output() {
+    let mut rig = Rig::stopped();
+    fill_output(&mut rig, 3);
+    for focus in [FOCUS_OUTPUT, FOCUS_PANEL] {
+        rig.command(focus);
+        let snapshot = rig.editor.render_snapshot("NORMAL", None, None);
+        let mut grid = CellGrid::new(TERM.0, TERM.1);
+        render_snapshot_to_grid(&snapshot, &mut grid, &UiTheme::default());
+        let drawn = grid.cursor_pos();
+        assert!(drawn.is_some(), "{focus}");
+        draw_layers(None, &rig.host, &rig.editor, &mut grid, &UiTheme::default());
+        assert_eq!(grid.cursor_pos(), drawn, "{focus}");
+    }
 }
