@@ -16,7 +16,7 @@
 //! (`ui/confirm`, `ui/flow/*`, `review/*`, `tab/open`, `editor/open`).
 
 mod arrivals;
-mod browser;
+pub(crate) mod browser;
 mod chat_actions;
 mod chat_images;
 mod chat_mirror;
@@ -29,6 +29,7 @@ mod dispatch;
 mod docked;
 mod docked_keys;
 pub(crate) mod docked_status;
+mod docked_subject;
 pub mod editor;
 pub(crate) mod flow;
 mod help_read;
@@ -36,6 +37,7 @@ pub(crate) mod home;
 mod home_actions;
 mod home_draw;
 mod home_tab;
+mod host_input;
 mod host_ui;
 mod key_hints;
 mod key_name;

@@ -20,6 +20,7 @@ fn chat() -> (PluginUi, EditorState, TabId) {
     ui.chats.open(&mut editor, tab, "harness", None);
     let _ = editor.compute_tab_layout(40, 20);
     let block = |id, kind, text: &str| ChatBlock {
+        subject: None,
         id,
         kind,
         text: text.to_owned(),
@@ -82,6 +83,7 @@ fn answer(ui: &mut PluginUi, editor: &mut EditorState, tab: TabId, id: u64, text
     let params = ChatAppendParams {
         tab: TabRef(tab.0),
         blocks: vec![ChatBlock {
+            subject: None,
             id,
             kind: wire::ChatBlockKind::Agent,
             text: text.to_owned(),

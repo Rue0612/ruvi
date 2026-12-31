@@ -69,7 +69,7 @@ fn input_params(tab: TabRef, keys: &[&str]) -> UiInputOpenParams {
     let key = |k: &&str| ViewKey {
         key: (*k).into(),
         action: format!("key-{k}"),
-        desc: String::new(),
+        ..ViewKey::default()
     };
     UiInputOpenParams {
         images: false,

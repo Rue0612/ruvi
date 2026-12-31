@@ -13,6 +13,7 @@ A page doesn't repeat what [`docs/decisions/`](../decisions/README.md) and `:hel
 | Comparing two files | [diff.md](diff.md) |
 | Questions, and the box every screen uses | [questions.md](questions.md) |
 | Windows of plugins, and the home screen | [plugin-windows.md](plugin-windows.md) |
+| Chat of a plugin | [chat.md](chat.md) |
 | Review of an agent's work | [review.md](review.md) |
 | File tree | [file-tree.md](file-tree.md) |
 | Diagnostics, documentation, signature, completion and lists | [diagnostics.md](diagnostics.md) |

@@ -5,8 +5,8 @@ use ruvi_core::layout::Rect;
 use ruvi_protocols::plugin::{Span, Style, View, ViewKind};
 use ruvi_tui::ui::responsive::{wrap_styled_spans, wrap_text};
 use ruvi_tui::ui::{
-    Block, BlockRow, CellGrid, CellModifiers, Color, PluginRole, UiTheme, draw_block,
-    select_block_row,
+    Block, BlockRow, CellGrid, CellModifiers, Color, PluginRole, UiTheme, card_block_row,
+    draw_block, select_block_row,
 };
 
 #[path = "views_rows.rs"]
@@ -21,10 +21,10 @@ pub(super) use layout::Layout;
 #[path = "views_details.rs"]
 pub(super) mod details;
 
-use super::view_style::{selected_span_cell, span_cell, style_color};
-use super::views::copy;
+use super::view_style::{card_span_cell, selected_span_cell, span_cell, style_color};
 use super::views::field::{FIELD_ROWS, Field, lines_above};
 use super::views::{RESERVED_BOTTOM_ROWS, can_stop};
+use super::views::{cards, copy};
 use crate::features::file_tree::{display_width, write_sanitized_graphemes};
 
 /// Full notice shown when the terminal is too small for the normal plugin view.
@@ -115,9 +115,13 @@ pub(super) fn shown_scroll(
         let scrolled_away = shown.field.is_some_and(Field::is_scrolled_away);
         (!scrolled_away).then(|| index.field()).flatten()
     } else {
-        can_stop(shown.view, shown.cursor).then(|| index.span(shown.cursor))
+        can_stop(shown.view, shown.cursor)
+            .then(|| cards::chosen_rows(shown.view, index, shown.cursor))
     };
     match pin {
+        Some(card) if !shown.view.cards.is_empty() => {
+            cards::scroll_for_card(scroll, card, total, rows)
+        }
         Some((start, height)) => scroll_for_span(scroll, start, height, total, rows),
         None => scroll.min(total.saturating_sub(rows)),
     }
@@ -173,7 +177,8 @@ fn place(shown: Shown<'_>, index: &RowIndex, scroll: usize, rows: usize) -> Opti
     }
     let end = scroll + rows;
     let view = shown.view;
-    if !view.list {
+    let chosen = cards::chosen_rows(view, index, shown.cursor);
+    if !view.list || (!view.cards.is_empty() && chosen.1 > rows) {
         return Some(format!("{}\u{2013}{end} of {total}", scroll + 1));
     }
     let (from, to) = (index.line_at(scroll), index.line_at(end - 1));
@@ -237,10 +242,14 @@ fn draw_content(
         if line_start >= end {
             break;
         }
-        let is_selected = line_idx == cursor && !shown.in_field() && can_stop(view, line_idx);
+        let card = view.card_at(line_idx);
+        let is_selected = !shown.in_field()
+            && can_stop(view, cursor)
+            && card.map_or(line_idx, |card| card.first) == cursor;
         let look = match (copy::is_text(view, line_idx), shown.copied) {
             (true, true) => Look::Copied,
             (true, false) => Look::Copyable,
+            _ if card.is_some() => Look::Card,
             _ if is_selected => Look::Selected,
             _ => Look::Plain,
         };
@@ -249,7 +258,10 @@ fn draw_content(
             let Some(row) = painted.and_then(|below| layout.row_of(below)) else {
                 continue;
             };
-            let row_look = if is_selected {
+            let row_look = if let Some(card) = card {
+                let state = (is_selected, card.waits);
+                card_block_row(grid, row, layout.area, state, theme)
+            } else if is_selected {
                 select_block_row(grid, row, layout.area, theme)
             } else {
                 BlockRow::plain(theme.block_bg())
@@ -360,6 +372,9 @@ enum Look {
     Plain,
     /// The same, on the cursor's line.
     Selected,
+    /// In the plugin's styles on a card. The cursor's can be long, so only its
+    /// titles are bold.
+    Card,
     /// The text to copy: always in Ruvi's own style, so that the plugin can't
     /// hide what the user copies.
     Copyable,
@@ -384,7 +399,8 @@ fn put_span(
     let bg = row_look.bg;
     let (fg, bg, modifiers) = match look {
         Look::Plain => span_cell(span, bg, theme, style_color),
-        Look::Selected => selected_span_cell(span, row_look, theme),
+        Look::Selected => selected_span_cell(span, row_look, CellModifiers::BOLD, theme),
+        Look::Card => card_span_cell(span, row_look, theme),
         Look::Copyable => (
             row_look.fg(style_color(Style::Accent, theme)),
             bg,

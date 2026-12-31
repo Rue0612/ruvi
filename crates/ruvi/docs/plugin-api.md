@@ -378,6 +378,31 @@ There, a plugin can do everything you can, so it doesn't start unless its table 
 - **Windows:** use WSL to get the Linux sandbox.
 - **Linux:** only with neither Landlock nor bubblewrap. Otherwise the key changes nothing.
 
+## Limits of memory and processor (`plugin-limits`)
+
+Each plugin has a limit, and its service another. They count all of its processes together.
+
+| Key | For the plugin | For its service |
+| --- | --- | --- |
+| `memory_mb` | `256` | `1024` |
+| `cpu_cores` | `1` | `2` |
+
+```toml
+[plugin.my-plugin]
+memory_mb = 512
+
+[plugin.my-plugin.service]
+memory_mb = 2048
+cpu_cores = 4
+```
+
+- **Memory:** over the limit, all of its processes end. Ruvi says so, and the plugin starts again on its next use, as after any crash. For a service, it says so when the service starts again.
+- **Processor:** at the limit it gets slower, and nothing ends.
+- Both are whole numbers from 1. Only you can set them: a plugin that needs more has to say so in its README. An entry of `[[plugin.<name>.projects]]` can't change them. A change counts from the next start of Ruvi, or of the service.
+- The sandboxes that a service asks for don't count, such as the harness's agents and their builds. They have limits of their own (`:help plugin-service-sandboxes`).
+- A plugin also has at most 2048 processes and threads.
+- The user's systemd sets the limits. Where there is none, or it can't, plugins run without them and Ruvi says so. For a service, the reason is in the log of `ruvi --services`.
+
 ## Environment (`plugin-env`)
 
 A plugin doesn't inherit Ruvi's environment. API keys, tokens and the D-Bus and ssh agent addresses stay out. It gets only:
@@ -435,7 +460,7 @@ rules = { file = "~/rules.md" }
 - `home/show` — `{ "commands": [{ "name", "desc" }], "cols"?, "rows"? }`. The plugin may open the home; lists every command the user can type and the available editor area (`cols`, `rows`), and is sent again if the terminal resizes while the home is open
 - `ui/flow/action` — `{ "flow", "node"?, "action", "text"? }`. An action was chosen; `text` only with `input: true`, and no `node` for an action of the whole map
 - `ui/flow/closed` — `{ "flow" }`. The user closed the flow
-- `ui/input/submit` — `{ "input", "text", "marked"?: [id], "images"?: [path] }`. The user sent the text box. `images` are PNG, JPEG, GIF or WebP files, checked by content; a pasted one is `[image N]` in the text, in the order of the list. `marked` lists the chat blocks marked to reply to, in chat order
+- `ui/input/submit` — `{ "input", "text", "marked"?: [id], "subject"?: id, "images"?: [path] }`. The user sent the text box. `subject` is the `id` of the line over it (`ui/input/subject`), missing when there is none or the user dropped it. `images` are PNG, JPEG, GIF or WebP files, checked by content; a pasted one is `[image N]` in the text, in the order of the list. `marked` lists the chat blocks marked to reply to, in chat order
 - `chat/open` — `{ "tab", "block" }`. The user opened a chat block (`<CR>`, or a click on a `review`). Show what it stands for
 - `chat/map` — `{ "tab", "block"? }`. The user wants your map (`m`, or `-` when the chat has a place): show it, on the chat's card when it has one, or on that of the task `block`, the selected message
 - `ui/pending/open` — `{ "id", "map"?: true }`. The user chose an item of `ui/pending`: open it where they answer, or show its card with `map`
@@ -470,7 +495,7 @@ All but the first two are notifications. A plugin that isn't running misses them
 | `editor/stream/close` | `editor-write` * | `{ "stream", "cancel"?: false }` → `null` |
 | `editor/open` | `ui` + `project-read` | `{ "path", "line"?, "col"?, "target"?: "current"\|"tab"\|"split", "focus"?: true }` → `{ "buffer" }`. `current` goes to the file's tab, or opens one; `tab` never takes over an empty tab; `split` does the same as `tab` in the terminal, which never splits the screen. Only in the project, the data directory or a tab the plugin opened |
 | `tab/open` | `ui` | `{ "root", "title"?, "focus"?: true, "transcript"?: false, "chat"?: false, "home"?: false, "atStart"?: false }` → `{ "tab", "buffer"? }`. `root` is in the project or the data directory, or, with `project-read`, one of the project's worktrees; anything else fails with `-32010`, also when it doesn't exist. A `..` counts only inside those folders: name a worktree by its full path. The tab closes when the plugin stops |
-| `chat/append` | `ui` | `{ "tab", "blocks": [{ "id", "kind", "text", "task"? }] }` → `null`. All blocks or none |
+| `chat/append` | `ui` | `{ "tab", "blocks": [{ "id", "kind", "text", "task"?, "subject"? }] }` → `null`. All blocks or none |
 | `chat/write` | `ui` | `{ "tab", "block", "text" }` → `null`. Adds text to the end of a block |
 | `chat/update` | `ui` | `{ "tab", "block", "text", "task"? }` → `null`. Replaces a block's text, and the `task` of a block that has one |
 | `chat/pending` | `ui` | `{ "tab", "blocks": [id] }` → `null`. The blocks that wait for the user, replacing the last set; an empty list clears it. They are counted in the statusline and listed by `<leader>hp` |
@@ -484,6 +509,7 @@ All but the first two are notifications. A plugin that isn't running misses them
 | `ui/input/open` | `ui` | `{ "tab", "prompt"?, "placeholder"?, "keys"?: [{ "key", "action", "desc"? }], "images"?: false }` → `{ "input" }`. With `images`, the user can add images (`:help images`), and `ui/input/submit` lists them. `keys` are the plugin's own keys while the user writes, one key each, and none the box uses |
 | `ui/input/restore` | `ui` | `{ "input", "text" }` → `null`. Gives back a text that could not be used, unless the user already wrote another |
 | `ui/input/status` | `ui` | `{ "input", "status": [{ "text", "style" }] }` → `null`. One line of styled text for the statusline, after the tab's name, such as a mode. Replaces the last one; empty shows nothing |
+| `ui/input/subject` | `ui` | `{ "input", "subject"?: { "id", "label", "text", "without" } }` → `null`. A line over the box that says what its messages are about, such as `About GOAL Save big files faster`. It stays after sending. `<BS>` in the empty box takes it away without asking you, and the next `ui/input/submit` has no `subject`; `without` says what that does, after the key. Replaces the last one; leave `subject` out to take it away. Each is one line: `id` of 1 to 128 characters, `label` up to 12, `text` up to 256, `without` up to 60 |
 | `ui/input/close` | `ui` | `{ "input" }` → `null` |
 | `ui/confirm` | `ui` | `{ "title", "message", "choices": [{ "id", "label", "shortcut"? }], "kind"?, "cancelId"?, "defaultId"?, "approveId"?, "chat"?: { "tab", "block" } }` → `{ "choice" }` |
 | `ui/flow/open` | `ui` | a flow → `{ "flow" }` |
@@ -523,10 +549,11 @@ A view is a window Ruvi draws for the plugin, in the theme's colors:
 - `list` — `true` adds a cursor line, sent as `line` in `ui/key`
 - `cursor` — Line to move the cursor line to, from 0. Without it, a new view starts on the first line and an update keeps the line
 - `selectable` — Lines of a list the cursor may stop on, from 0, in rising order: the choices. Headings, notes and empty lines stay out; the view still scrolls to show them. Without it, every line. An older Ruvi ignores it
-- `keys` — One key each, such as `i`, `<CR>` or `<C-r>`; no sequences
+- `keys` — One key each, such as `i`, `<CR>` or `<C-r>`; no sequences. One with `"reads": true` works only on a card that the user could read (`:help plugin-cards`)
 - `field` — A box for one line of text (`:help plugin-field`)
 - `copy` — A line the user can copy whole (`:help plugin-copy`)
 - `details` — What shows under a list about the line the cursor is on (`:help plugin-details`)
+- `cards` — Lines of a list that are one choice, such as a question with its answers (`:help plugin-cards`)
 
 `cols` is how many columns a line has before it wraps and `rows` how many rows of content can show at once, above the keys. Lay lines out for them; without them, as from an older Ruvi, don't assume a size. A column is a terminal cell: a wide character, such as `漢`, takes two.
 
@@ -551,7 +578,7 @@ The field has the keyboard first:
 | `<CR>` | Send the text as `ui/field/submit`, and empty the field. An empty one sends nothing |
 | `<Tab>`, `<S-Tab>`, `<Down>` | Go to the choices; `<Tab>`, or `<Up>` on the first one, comes back |
 | `<Left>`, `<Right>`, `<Home>`, `<End>`, `<C-b>`, `<C-e>` | Move |
-| `<BS>`, `<C-h>`, `<Del>`, `<C-w>`, `<C-u>` | Delete, as on the command line |
+| `<BS>`, `<C-h>`, `<Del>`, `<C-w>`, `<C-u>` | Delete, as on the command line. `<BS>` in the empty box drops the subject over it |
 | `<Esc>`, `<C-[>`, `<C-c>` | Close the view |
 
 A window with a field opens as a question does: once the user stopped typing for `question_delay`, and not while they write in a file or a chat. Over a window of your own it only waits for the pause. `ui/open` answers at once even so. The field takes its first key or paste after another pause, once it was on the screen for `question_delay`. So does a field that `ui/update` adds or whose `label` or `mask` it changes. A click on the window does nothing until it was on the screen for `question_delay`.
@@ -590,6 +617,28 @@ A list can show more about the line its cursor is on, such as the text that the 
 
 Ruvi shows them under the list, below a rule, and changes them as the cursor moves. You send them all with the view and aren't told where the cursor is. The longest one sets the room, so nothing moves, but a long list keeps half of the window. A longer one ends in `…`, and a window with too little room shows only the list. Their lines count for the 10,000 of the view. An older Ruvi ignores `details`.
 
+#### Lines that are one card (`plugin-cards`)
+
+A list can have cards: some lines that belong together and are chosen as one, such as a question, its reason and its answers.
+
+```json
+"cards": [{ "id": "ask-41", "first": 1, "last": 4, "waits": true }],
+"keys": [
+  { "key": "y", "action": "allow", "desc": "allow once", "reads": true },
+  { "key": "o", "action": "open", "desc": "open its chat" }
+]
+```
+
+- `id` — Your name for the card, no other card's. `ui/key` sends it back as `card`. Use it and not `line`: a key can be on its way while you send an update, and then the line is another card's
+- `first` / `last` — Its lines, from 0. Cards are in rising order and share no line
+- `waits` — The card needs the user, and its bar has the color for that. Say it in the text too
+
+Ruvi draws each card as a block with a bar. The cursor goes from card to card and nowhere else, so a view with `cards` can't have `selectable`, `field` or `copy`. `j` and `k` go to the next card, and `<C-d>` and `<C-u>` half a window of rows. A card taller than the window scrolls to its end first. A click anywhere on a card chooses it. After an update without `cursor`, the cursor stays on the card with the same `id`.
+
+A key with `"reads": true` answers the chosen card, so it works only once the user could read it: every row of the card was drawn, the last one `question_delay` ago, with nothing over the window. Until then you get no `ui/key`, and Ruvi scrolls to the first row that wasn't drawn. The user must read a card again when its text changes, or when an update puts it under the cursor in place of another. One that only moves must stand still for `question_delay`. Without a chosen card the key does nothing. Put all that the user has to know in the card: Ruvi doesn't check `details` or other lines.
+
+An older Ruvi ignores `cards` and `reads`, and sends the key at once. If an answer matters, require a Ruvi that has them.
+
 ### Home screen
 
 Only the plugin that `home` names can draw it, once, after `home/show`:
@@ -623,7 +672,7 @@ To be the first screen, the plugin `home` names answers `home/show` with `"atSta
 ### Chat screens
 
 1. `tab/open` with `"transcript": true` opens a buffer the plugin owns. The user can move, search and copy in it, not edit it. It isn't saved or listed, and goes away with the tab. The plugin writes it with `editor/stream/*`, and no other plugin can.
-2. `tab/open` with `"chat": true` opens a chat that Ruvi draws (`:help harness-chat`). The plugin sends typed blocks of plain text, then only what changed, with `chat/*`. `kind` is `user`, `agent`, `tool`, `turn_meta`, `review`, `review_ended`, `question`, `permission`, `notice` or `warning` (drawn in the theme's warning color) or `image` (`text` is an absolute path; Ruvi draws a card and opens the file in the user's viewer; the file must be in the project, your data folder, the root of a tab you opened, or be an image the user sent you), and `id` is unique in the chat. `task` and `subtask` are work that goes on apart from the chat, on one line each: `text` is its title and `task` is `{ "state": "working"|"waiting"|"done"|"failed"|"stopped", "name", "note"?, "open"? }`. Ruvi draws a mark for the state, the name, the title cut to the room left, and `note` (the state in your words) at the right. A `subtask` is a branch of the message above it. A selected `task` shows what `<CR>` does, which is `open`, and `m`. Control characters but newlines are dropped, a block holds up to 65536 characters, and the chat keeps its last 2000. No other plugin can change it.
+2. `tab/open` with `"chat": true` opens a chat that Ruvi draws (`:help harness-chat`). The plugin sends typed blocks of plain text, then only what changed, with `chat/*`. `kind` is `user`, `agent`, `tool`, `turn_meta`, `review`, `review_ended`, `question`, `permission`, `notice` or `warning` (drawn in the theme's warning color) or `image` (`text` is an absolute path; Ruvi draws a card and opens the file in the user's viewer; the file must be in the project, your data folder, the root of a tab you opened, or be an image the user sent you), and `id` is unique in the chat. `task` and `subtask` are work that goes on apart from the chat, on one line each: `text` is its title and `task` is `{ "state": "working"|"waiting"|"done"|"failed"|"stopped", "name", "note"?, "open"? }`. Ruvi draws a mark for the state, the name, the title cut to the room left, and `note` (the state in your words) at the right. A `subtask` is a branch of the message above it. A selected `task` shows what `<CR>` does, which is `open`, and `m`. A `user` block may have `subject`, `{ "label", "text" }`: what the message was about, on one line over its text, with the limits of `ui/input/subject`. Control characters but newlines are dropped, a block holds up to 65536 characters, and the chat keeps its last 2000. No other plugin can change it.
 3. `ui/input/open` docks a text box at the bottom of that tab, one per tab. It grows up to 8 rows. When the plugin stops, the box goes and the transcript or chat stays.
 
 | Key | Does |
@@ -683,7 +732,7 @@ A flow is a graph of cards, for a tour or a review:
   - `layout` is the one shown first, and `<Tab>` goes to the other, with the plugin told nothing.
   - Ruvi 0.4.0 and older refuse both layouts.
 - **`waits: true` on a card:** it waits for the user. The first line counts these cards over all the maps, and `<C-n>` goes to the next one. Set it on the card to answer, not also on the team that holds it.
-- **`card` on a node, for `around`:** `{ label, border, style, status?, lines }`. `label` says what the node is (`PROJECT`). `border` is `none`, `double`, `rounded`, `dashed`, `square` or `folder`: a tab with the label, then a line in the card's color to its width, over a body tinted with that color and no line around it. A folder with no `style` has the theme's group color (`map_group_fg`). `status` and each run of text in `lines` are `{ text, style }`, with the edge styles or `muted`. In `lines`, `progress: { done, total }` draws a bar before the text, in the room the line has left, and `right: true` moves that text and what follows to the right end. A `warn` card needs the user: opening its hub starts there.
+- **`card` on a node, for `around`:** `{ label, border, style, status?, lines }`. `label` says what the node is (`PROJECT`). `border` is `none`, `double`, `rounded`, `dashed`, `square`, `open-folder` or `heading` (below), or `folder`: a tab with the label, then a line in the card's color to its width, over a body tinted with that color and no line around it. A folder with no `style` has the theme's group color (`map_group_fg`). `status` and each run of text in `lines` are `{ text, style }`, with the edge styles or `muted`. In `lines`, `progress: { done, total }` draws a bar before the text, in the room the line has left, and `right: true` moves that text and what follows to the right end. A `warn` card needs the user: opening its hub starts there.
 - **`card` on a node, for `tree`:** only the first of its `lines` is used, as the second line of the box: a few words on what the node is, such as `+ new fn` in `ok`.
 - **Links in an `around` map:** an edge with a `style` is a thick line in that color. One more edge between two nodes of the same hub links their cards on that hub's own map, with its `label` under the line, such as a conflict. A node belongs to the first edge that reaches it, so list the hubs' edges first. A `muted` card is fainter, for something that has not started.
 - **Actions of a card:** `<CR>` runs the first one, and `a` lists them all, those with the same `section` under it as a heading. A `key` must be a letter or digit that `[keymaps.map]` doesn't use, except for its keys that do nothing on cards: those that answer a review, and `o`, the minimap.
@@ -693,6 +742,14 @@ A flow is a graph of cards, for a tour or a review:
   - `opens`: the name of the map `<CR>` enters. Several cards can open the same one. A name with no cards opens nothing, and `<CR>` runs the first action.
 
   With any of these, the edges don't decide where cards go. Ids are unique in the whole flow, so something shown on two maps is two nodes. A card linked to the middle only through others has a column of its own, which is narrow when the map would not fit the screen with every column at least 24 cells wide, and selecting it on a map opened from another leaves only what it shares with the middle. A link with a style between two such or other cards goes round the cards and other links, also outside the outer ones: the outer map keeps a free lane around it. Such a link is left out when it would cross another card's, or only fits a long way round (`map_line_detour`), until the cursor is on a card it touches.
+- **An open folder, in `around`:** a card with `border: "open-folder"` makes its `map`, or the outer one, a folder that fills the tab. The other cards of that map stand inside it in rows, in the order of `nodes`. Their `place` isn't used, and no line is drawn. The folder shows its `label`, title and `status`, not its `lines`. A second one on the same map is a plain card.
+  - A card with `border: "heading"` is a line across the folder: `label`, title, the first of its `lines`, then `status`. A `progress` there is 12 columns wide.
+  - `under: "<node id>"` puts a card under that heading. A card without it, or with an id that is no heading of that folder, comes before the headings.
+  - The cursor goes on the folder or on a heading only when it has `actions`, `opens` or `waits`. Going in starts on the first that waits, else on the first card; send `active` to start elsewhere.
+  - A card in it with `border: "folder"` that `opens` another open folder is a folder in a folder, such as a team in its project.
+  - A heading can also be on the board or the timeline, with a `group` or a `stage`. With `opens` set to the map it is on, `<CR>` there goes to the first card under it that waits, or else the first. On its own map a card like that has nothing to enter, so `<CR>` runs its first action.
+  - A folder grows out of the card with its id or, on another map, the one that `opens` its map.
+  - On a board, a timeline or any other map, both borders are drawn as `none`. Ruvi 0.5.0 and older refuse a flow with either, so ask for a newer Ruvi in your manifest. They ignore `under`.
 - **From afar (`zo`)**, a card with a `place` keeps its title, the bar and first lines, and any line with a `warn` or `risk` text.
 - **`status`** is on the top border of a card with one, else at the right end of its title.
 - **A card's title** that doesn't fit goes on in the empty lines (`[]`) at the top of `lines`.

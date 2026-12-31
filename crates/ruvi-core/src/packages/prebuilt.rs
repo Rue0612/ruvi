@@ -8,7 +8,6 @@
 
 use std::env::consts::DLL_EXTENSION;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use super::download::check;
 use super::licenses::{self, LICENSES_DIR};
@@ -16,6 +15,7 @@ use super::limits::{self, PACKAGE_LIMITS};
 use super::lock::{LockedGrammar, Lockfile};
 use super::servers::{Archive, Download};
 use super::{Catalog, GrammarSpec, PackageError};
+use crate::sandbox::system_command;
 use crate::treesitter::{GrammarDownload, copy_dir};
 
 /// Directory of the compiled parser in a package.
@@ -129,7 +129,7 @@ pub fn pack(package: &Path, repositories: &[&str], archive: &Path) -> Result<(),
         return Err(format!("the package has no {HIGHLIGHTS}"));
     }
     let program = "tar";
-    let mut command = Command::new(program);
+    let mut command = system_command(program);
     command
         .args(SAME_BYTES)
         // Without a name or a time in the header.
