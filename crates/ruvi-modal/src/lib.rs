@@ -41,6 +41,7 @@ pub(crate) mod lua_pattern;
 pub mod macros;
 mod messages;
 mod more_keys;
+mod motion_edges;
 pub mod motions;
 mod mouse;
 mod nohlsearch;
@@ -50,6 +51,7 @@ mod operators;
 mod overwrite;
 pub use overwrite::OverwriteAnswer;
 mod pending_cmd;
+mod prose;
 mod repeat;
 mod replace_mode;
 pub mod scopes;
@@ -61,6 +63,8 @@ mod substitute_live;
 mod text_operators;
 mod user_commands;
 mod visual;
+mod visual_objects;
+mod words;
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
@@ -140,6 +144,8 @@ use motions::{
 pub const LSP_RENAME_TO_PREFIX: &str = "lsp.rename_to ";
 /// Custom command id `:trust [path]` produces (`"lsp.trust"` or `"lsp.trust <path>"`).
 pub const LSP_TRUST_COMMAND: &str = "lsp.trust";
+/// Custom command id `:checkhealth` produces.
+pub const CHECK_HEALTH_COMMAND: &str = "health.check";
 /// Custom command id `:lspinfo` produces.
 pub const LSP_INFO_COMMAND: &str = "lsp.info";
 /// Custom command id `:lsprestart [server]` produces (`"lsp.restart"` or `"lsp.restart <server>"`).
@@ -217,7 +223,7 @@ impl ExCommand {
             }),
             Self::Close => Some(Action::CloseWindow),
             Self::Only => Some(Action::OnlyWindow),
-            Self::TabNext => Some(Action::NextTab(1)),
+            Self::TabNext => Some(Action::NextTab(None)),
             Self::TabPrev => Some(Action::PrevTab(1)),
             Self::ForceWrite(_) | Self::ForceWriteQuit | Self::Exit | Self::ForceExit => None,
             other => Some(Action::RunEx(other.clone())),

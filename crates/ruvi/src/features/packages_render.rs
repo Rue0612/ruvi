@@ -247,7 +247,7 @@ impl Packages {
         }
         let shared = lock(&self.shared);
         let frame = self.frame(&shared, cols, rows, theme);
-        grid.dim();
+        grid.dim(theme);
         let beside = self.beside(&frame, &shared);
         let title = Block {
             beside: &beside,

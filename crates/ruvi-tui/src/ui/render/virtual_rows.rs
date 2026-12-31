@@ -351,7 +351,12 @@ fn render_note_line(
     let skip = u16::try_from(left_col).unwrap_or(u16::MAX);
     let left = cols.text.saturating_add(note.indent.saturating_sub(skip));
     let right = left.saturating_add(note.width).min(cols.end);
-    let bg = theme.map.selected_bg;
+    // A note is no selection, which with blocks is one bright block.
+    let bg = if theme.map.blocks {
+        theme.map.node_bg
+    } else {
+        theme.map.selected_bg
+    };
     for c in left..right {
         grid.set_cell_with_char(row, c, ' ', theme.fg, bg, None, CellModifiers::NONE);
     }
@@ -367,7 +372,12 @@ fn render_note_line(
         );
     }
     let (fg, mods) = if note.title {
-        (theme.map.selected_fg, CellModifiers::BOLD)
+        let own = if theme.map.blocks {
+            theme.fg
+        } else {
+            theme.map.selected_fg
+        };
+        (own, CellModifiers::BOLD)
     } else {
         (theme.fg, CellModifiers::NONE)
     };

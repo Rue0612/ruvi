@@ -34,7 +34,7 @@ pub enum PtyStep<'a> {
     SleepMs(u64),
     /// Write `content` to `path` with `fsync` to trigger file watchers.
     WriteFile { path: &'a Path, content: &'a str },
-    /// Resize the PTY to `(rows, cols)` via `TIOCSWINSZ` and drain briefly.
+    /// Give the terminal a new size.
     Resize { rows: u16, cols: u16 },
 }
 
@@ -99,12 +99,12 @@ pub fn run_pty_steps(
     options: &PtyOptions<'_>,
     steps: &[PtyStep<'_>],
 ) -> PtyRunOutput {
-    run_pty_bin_steps(RUVI_BIN, args, xdg_root, options, steps)
+    run_program_steps(RUVI_BIN, args, xdg_root, options, steps)
 }
 
-/// Runs an arbitrary executable inside a real PTY with structured [`PtyStep`] actions.
-pub fn run_pty_bin_steps(
-    bin_path: &str,
+/// Like [`run_pty_steps`], for a test that starts Ruvi through another program.
+pub fn run_program_steps(
+    program: &str,
     args: &[&str],
     xdg_root: &Path,
     options: &PtyOptions<'_>,
@@ -129,7 +129,7 @@ pub fn run_pty_bin_steps(
     let mut cmd = Command::new("python3");
     cmd.arg("-c")
         .arg(DRIVER_PY)
-        .arg(bin_path)
+        .arg(program)
         .arg(options.rows.to_string())
         .arg(options.cols.to_string())
         .args(args)

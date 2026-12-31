@@ -9,7 +9,7 @@ use ruvi_protocols::lsp::refactor::{RefactorOp, RefactorOutcome, RefactorReply, 
 use ruvi_protocols::lsp::sync::SyncCommand;
 
 use super::nav;
-use super::refactor::{self, ActionMenu, MenuKey};
+use super::refactor::{ActionMenu, MenuKey};
 use super::sync::LspSync;
 
 pub(super) const NO_SERVER: &str = "No language server for this buffer";
@@ -229,7 +229,7 @@ impl LspSync {
             }
             // Edits carry the versions they were made for, so moving the
             // cursor while the server worked does not matter.
-            RefactorOutcome::Edit(plan) => Some(match refactor::apply_plan(editor, &plan) {
+            RefactorOutcome::Edit(plan) => Some(match self.apply_edits(editor, &plan) {
                 Ok(done) => done.summary(&match &pending.kind {
                     RefactorKind::Rename(name) => format!("Renamed to {name}"),
                     RefactorKind::Run(title) => title.clone(),
@@ -276,12 +276,6 @@ impl LspSync {
     /// Returns whether the screen needs a redraw.
     pub fn update_snippets(&mut self, editor: &mut EditorState, modal: &ModalEngine) -> bool {
         self.snippets.update(editor, modal)
-    }
-
-    /// Whether the code action list is on the screen.
-    #[must_use]
-    pub const fn menu_open(&self) -> bool {
-        self.menu.is_some()
     }
 
     /// Feeds a key to the code action list, the completion menu or the fields

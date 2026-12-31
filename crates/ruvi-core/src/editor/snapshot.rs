@@ -212,7 +212,7 @@ impl EditorState {
                     label,
                     active: *tid == self.active_tab,
                     dirty,
-                    window_count: tp.root.window_ids().len(),
+                    errors: self.tab_errors(tp),
                     hovered,
                     preview,
                     preview_word: if preview {
@@ -313,7 +313,7 @@ impl EditorState {
                 let (search_highlights, current_search_match, search_match_count) = if searched {
                     (
                         self.window_search_highlights(w, wr.rect.height),
-                        self.current_search_match,
+                        self.search_match_at(w_row, w_col),
                         self.window_search_match_count(w_row, w_col),
                     )
                 } else {

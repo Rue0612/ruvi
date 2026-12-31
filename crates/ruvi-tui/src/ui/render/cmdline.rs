@@ -4,8 +4,9 @@ use ruvi_core::visible_text::visible_grapheme;
 
 use super::*;
 use crate::ui::PluginRole;
-use crate::ui::block::{Block, TEXT_AT, draw_block, select_block_row};
-use crate::ui::overlays::{put_spans, width};
+use crate::ui::block::{Block, TEXT_AT, draw_block};
+use crate::ui::block_row::{BlockRow, select_block_row};
+use crate::ui::overlays::width;
 
 /// Drawn in the last column when a double-width glyph does not fit there and
 /// wraps to the next row, as Vim and Neovim do.
@@ -224,13 +225,13 @@ fn render_cmdline_completion(
     let muted = theme.plugin_fg(PluginRole::Muted);
     for (index, (row, (label, detail))) in (inner.row..cmd_row).zip(&completion.items).enumerate() {
         let selected = completion.selected == Some(index);
-        let (bg, weight) = if selected {
+        let (look, weight) = if selected {
             (
                 select_block_row(grid, row, area, theme),
                 CellModifiers::BOLD,
             )
         } else {
-            (theme.block_bg(), CellModifiers::NONE)
+            (BlockRow::plain(theme.block_bg()), CellModifiers::NONE)
         };
         let pad = " ".repeat(label_width + gap - width(label));
         let spans = [
@@ -244,6 +245,6 @@ fn render_cmdline_completion(
         } else {
             &spans
         };
-        put_spans(grid, row, inner.col, spans, room, bg);
+        look.put(grid, (row, inner.col), spans, room);
     }
 }

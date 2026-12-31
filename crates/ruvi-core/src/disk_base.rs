@@ -146,7 +146,7 @@ impl DiskBase {
         let mut file = Buffer::from_rope(Rope::from_str(text));
         file.set_has_bom(buffer.has_bom());
         file.set_line_ending(buffer.line_ending());
-        let (temp, stamp) = io::write_temp(&file, path)?;
+        let (temp, stamp) = io::write_temp(&file, file.rope(), path)?;
         self.check_held(path)?;
         let file = if self.held == DiskStamp::Absent {
             temp.persist_noclobber(path)

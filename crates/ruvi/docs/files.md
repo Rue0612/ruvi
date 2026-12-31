@@ -64,6 +64,10 @@ Theme keys: `float_bg` behind the text, `gutter_fg` for the numbers, and the syn
 
 The same window and keys, searching text as you type. The text is literal, not a regex, and an uppercase letter makes it case-sensitive. `<CR>` opens the file at the match. While a new search runs, the last matches stay in `gutter_fg` and can't be opened. It skips files over 1 MiB, binary files and files that aren't UTF-8, and stops at 1000 lines (`1000+`).
 
+## Text of the Open Files (`<leader>s/`)
+
+The same search over the open files only (those of `:ls`), the one you used last first. It searches the text as it is in the editor, so it finds what you haven't saved too, also in files over 1 MiB.
+
 ## Lines of This File (`<leader>/`)
 
 The lines of the open file that aren't blank, also when it isn't saved, starting at the cursor's line. The match is fuzzy, and an uppercase letter makes it case-sensitive. `<CR>` goes to the match, and `<C-o>` goes back. Of a very long line, the first 1000 characters after its indent are searched.
@@ -112,7 +116,7 @@ The same window and keys, over the files used lately, the latest first. It needs
 
 ## Open Tabs (`<leader><leader>`)
 
-Every tab, chats and help included, the one used last first. The current tab is at the top. `+` marks unsaved changes, as on the tabline. It opens ready to choose, so keys act on the selected row instead of typing. The selected tab shows behind the list as you move; `<CR>` stays on it, and `<Esc>` leaves you on the tab you were on. Looking at a tab this way doesn't count as visiting it (`<S-Tab>`).
+Every tab, chats and help included, the one used last first. The current tab is at the top. `●` marks unsaved changes, as on the tabline. It opens ready to choose, so keys act on the selected row instead of typing. The selected tab shows behind the list as you move; `<CR>` stays on it, and `<Esc>` leaves you on the tab you were on. Looking at a tab this way doesn't count as visiting it (`<S-Tab>`).
 
 - `j` / `k`, `<Down>` / `<Up>`, `<C-n>` / `<C-p>` — Move
 - `<CR>` or a click — Go to the tab
@@ -160,7 +164,7 @@ Within one session they all work whether on or off. What is off is not written, 
 
 Everything is saved in Ruvi's own folders (`:help xdg`), private to your user. Nothing is written next to your files.
 
-With `swapfile = true` (the default), Ruvi keeps a copy of your unsaved changes, at most 2 seconds old, in case it or the computer stops. Saving, closing the file or quitting removes it. Files over 64 MiB and buffers without a file have none.
+With `swapfile = true` (the default), Ruvi keeps a copy of your unsaved changes, at most 2 seconds old, in case it or the computer stops. If the terminal closes or the computer's session ends, it is written at once. Saving, closing the file or quitting removes it. Files over 64 MiB and buffers without a file have none.
 
 When you open a file that has a copy, Ruvi asks what to do:
 
@@ -190,7 +194,8 @@ If a file's text on disk is no longer what Ruvi last read or wrote, `:w`, `:wq`,
 ## File Watcher & `.editorconfig`
 
 - **Watcher:** follows open files, `.git` and your themes, never whole folders such as `target/` or `node_modules/`.
-- **`autoread = true`:** reloads a file changed on disk; with unsaved changes it only warns. When a link now leads its path to another file, Ruvi says which one and keeps your text: `:e!` reads the other file.
+- **`autoread = true`:** reloads a file changed on disk, also right after you saved it (`:w | !cargo fmt`); with unsaved changes it only warns. The cursor and the marks stay on their text, and `u` brings back the text from before, also after `:e!`. When a link now leads its path to another file, Ruvi says which one and keeps your text: `:e!` reads the other file.
 - **`:w` asks for `!`** when a link now leads the path to another file than the one you opened, and says which one.
 - **`.editorconfig`:** `indent_style`, `indent_size`, `tab_width`, `end_of_line`, `charset`, `trim_trailing_whitespace` and `insert_final_newline`. Those around one file count up to 256 KiB together, the nearest first.
+- **`trim_trailing_whitespace = true`** (in `.editorconfig`): a save takes the spaces and tabs at the end of every line. `u` brings them back with your last edit. While there is something to redo, a save leaves them, because the redo would be lost.
 - **Guess indent** (`guess_indent = true`, the default): reads the first 1028 lines to pick tabs or spaces and their width. It sets `expandtab`, `shiftwidth` and `tabstop`. `.editorconfig` wins, and nothing changes without a clear majority.

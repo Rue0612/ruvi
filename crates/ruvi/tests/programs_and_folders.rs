@@ -18,18 +18,54 @@ use tempfile::tempdir;
 )]
 mod pty_support;
 
-use pty_support::{E2E_V6_CONFIG, PtyOptions, PtyStep, SettleMode, run_pty_bin_steps};
+use pty_support::{E2E_V6_CONFIG, PtyOptions, PtyStep, SettleMode, run_program_steps};
 
 /// Starts Ruvi in a folder and with an environment of the test's own.
+const RUVI_BIN: &str = "env";
 const RUVI: &str = env!("CARGO_BIN_EXE_ruvi");
 
-/// Runs Ruvi in `dir` with `args` and returns what it drew.
-fn ruvi_in(dir: &Path, xdg: &Path, path: &str, args: &[&str], steps: &[(&[u8], &[u8])]) -> String {
-    let converted: Vec<PtyStep<'_>> = steps
+fn run_ruvi_pty_steps(
+    args: &[&str],
+    xdg_root: &Path,
+    rows: u16,
+    cols: u16,
+    steps: &[PtyStep<'_>],
+) -> (i32, Vec<u8>) {
+    let options = PtyOptions {
+        rows,
+        cols,
+        default_config: E2E_V6_CONFIG,
+        stdin_pipe: None,
+        settle: SettleMode::DrainQuiet,
+    };
+    let output = run_program_steps(RUVI_BIN, args, xdg_root, &options, steps);
+    (output.exit_code, output.pty_bytes)
+}
+
+fn run_ruvi_pty(
+    args: &[&str],
+    xdg_root: &Path,
+    rows: u16,
+    cols: u16,
+    steps: &[(&[u8], &[u8])],
+) -> (i32, Vec<u8>) {
+    let steps: Vec<PtyStep<'_>> = steps
         .iter()
         .map(|&(wait, send)| PtyStep::WaitAndSend { wait, send })
         .collect();
-    ruvi_in_steps(dir, xdg, path, args, &converted)
+    run_ruvi_pty_steps(args, xdg_root, rows, cols, &steps)
+}
+
+/// Runs Ruvi in `dir` with `args` and returns what it drew.
+fn ruvi_in(dir: &Path, xdg: &Path, path: &str, args: &[&str], steps: &[(&[u8], &[u8])]) -> String {
+    let dir = format!("--chdir={}", dir.display());
+    let path = format!("PATH={path}");
+    let mut all = vec![dir.as_str(), "SHELL=/bin/sh", path.as_str(), RUVI];
+    all.extend(args);
+    let (code, drawn) = run_ruvi_pty(&all, xdg, 24, 100, steps);
+    let drawn = String::from_utf8_lossy(&drawn).into_owned();
+    assert_eq!(code, 0, "{drawn:?}");
+    drawn
 }
 
 fn system_path() -> String {
@@ -210,16 +246,9 @@ fn ruvi_in_steps(
     let path = format!("PATH={path}");
     let mut all = vec![dir.as_str(), "SHELL=/bin/sh", path.as_str(), RUVI];
     all.extend(args);
-    let options = PtyOptions {
-        rows: 24,
-        cols: 100,
-        default_config: E2E_V6_CONFIG,
-        stdin_pipe: None,
-        settle: SettleMode::DrainQuiet,
-    };
-    let output = run_pty_bin_steps("env", &all, xdg, &options, steps);
-    let drawn = String::from_utf8_lossy(&output.pty_bytes).into_owned();
-    assert_eq!(output.exit_code, 0, "{drawn:?}");
+    let (code, drawn) = run_ruvi_pty_steps(&all, xdg, 24, 100, steps);
+    let drawn = String::from_utf8_lossy(&drawn).into_owned();
+    assert_eq!(code, 0, "{drawn:?}");
     drawn
 }
 

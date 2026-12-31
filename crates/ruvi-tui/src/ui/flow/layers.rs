@@ -2,6 +2,7 @@
 //! for `ui/flow` `Map` mode (ADR 0018, AGENTS.md rules 4 and 10).
 
 use crate::ui::PluginRole;
+use crate::ui::block_row::BlockRow;
 use ruvi_core::flow::{FlowSnapshot, FlowStyle};
 use unicode_width::UnicodeWidthStr;
 
@@ -103,7 +104,8 @@ pub(super) fn render_filter_bar(
         let width = pill.end - pill.start;
         let (fg, bg, mods) = if pill.selected {
             let mods = CellModifiers::BOLD | CellModifiers::MARKED;
-            (theme.fg, theme.dialog_selected_bg, mods)
+            let look = BlockRow::selected(theme);
+            (look.fg(theme.fg), look.bg, mods)
         } else {
             let muted = theme.plugin_fg(PluginRole::Muted);
             (muted, theme.float_bg, CellModifiers::NONE)

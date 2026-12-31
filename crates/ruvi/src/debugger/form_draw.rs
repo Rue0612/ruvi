@@ -33,7 +33,7 @@ pub(super) fn draw(open: &Open, grid: &mut CellGrid, theme: &UiTheme) {
     let Some(area) = area(&block, (grid.width(), grid.height())) else {
         return render_compact_fallback(grid, &open.title, HINTS_SMALL, theme);
     };
-    grid.dim();
+    grid.dim(theme);
     let inner = draw_block(grid, area, &block, theme);
     let line = |grid: &mut CellGrid, row: u16, text: &str, fg: Color, bold: bool| {
         let style = if bold {

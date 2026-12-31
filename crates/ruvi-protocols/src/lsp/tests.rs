@@ -662,7 +662,10 @@ mod manager_tests {
             .await;
         let (from, message) = events.recv().await.unwrap();
         assert_eq!(from, key);
-        assert!(matches!(message, Incoming::Notification(n) if n.method == "window/logMessage"));
+        assert!(matches!(
+            message,
+            crate::lsp::ServerEvent::Message(Incoming::Notification(n)) if n.method == "window/logMessage"
+        ));
 
         drop(outcomes);
         drop(shared);
