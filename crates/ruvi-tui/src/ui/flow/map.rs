@@ -10,7 +10,7 @@ use ruvi_core::layout::Rect;
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
-use crate::ui::grid::{CellGrid, CellModifiers, Color};
+use crate::ui::grid::{CellGrid, CellModifiers, CellStyle, Color};
 use crate::ui::render::UiTheme;
 use crate::ui::sanitize::sanitize_text;
 
@@ -350,18 +350,11 @@ pub(super) fn put_text(
     max: u16,
     style: Style,
 ) -> usize {
-    let mut used = 0usize;
-    for g in sanitize_text(text).graphemes(true) {
-        let w = UnicodeWidthStr::width(g);
-        if w == 0 {
-            continue;
-        }
-        if used + w > usize::from(max) {
-            break;
-        }
-        let c = col + u16::try_from(used).unwrap_or(u16::MAX);
-        grid.set_cell(row, c, g, style.0, style.1, None, style.2);
-        used += w;
-    }
-    used
+    grid.write_text(
+        row,
+        col,
+        usize::from(max),
+        text,
+        CellStyle::new(style.0, style.1, style.2),
+    )
 }

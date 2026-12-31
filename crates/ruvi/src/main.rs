@@ -309,7 +309,6 @@ fn run(parsed_cli: &ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiEr
     let (event_tx, event_rx) = mpsc::sync_channel::<AppEvent>(512);
     let (permits, permit_rx) = InputPermits::new();
     modal.set_interrupt_source(Arc::clone(&permits) as _);
-    modal.enable_async_programs();
     let tty_stop = Arc::new(AtomicBool::new(false));
 
     let mut services = init_post_frame1_services(
@@ -529,6 +528,9 @@ fn event_loop(
             coalesce_events(&raw_burst, &mut coalesced);
 
             for event in coalesced.drain(..) {
+                if let AppEvent::Input(input) = &event {
+                    needs_redraw |= app::mouse::leave_tab(input, editor);
+                }
                 match event {
                     AppEvent::Resize { cols, rows } => {
                         app::services::apply_resize(editor, grid, frontend, services, cols, rows);

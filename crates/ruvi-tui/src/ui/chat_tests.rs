@@ -56,6 +56,9 @@ fn draw_themed(
     grid
 }
 
+#[path = "chat_found_tests.rs"]
+mod found;
+
 #[test]
 fn panels_have_a_bar_and_plain_blocks_an_indent() {
     let mut log = ChatLog::default();

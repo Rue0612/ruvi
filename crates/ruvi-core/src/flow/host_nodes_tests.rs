@@ -47,3 +47,23 @@ fn a_plugin_cannot_use_a_reserved_id() {
     assert!(store(vec![node("ruvi:0")]).is_err());
     assert!(store(vec![node("a"), node("ruvi:x")]).is_err());
 }
+
+/// A flow always keeps a node of its plugin, so there is one to be on when
+/// Ruvi's go.
+#[test]
+fn a_plugin_cannot_leave_only_ruvis_nodes() {
+    let mut store = store(vec![node("a"), node("b")]).unwrap();
+    let session = store.active_mut().unwrap();
+    let id = session.id;
+    assert!(session.set_host_nodes(vec![node("ruvi:0")]));
+    let remove = |ids: &[&str]| FlowUpdateSpec {
+        remove_nodes: ids.iter().map(|id| (*id).to_owned()).collect(),
+        ..FlowUpdateSpec::default()
+    };
+    let refused = store.update("agent", id, remove(&["a", "b"]));
+    assert_eq!(refused, Err(FlowError::EmptyNodes));
+    store.update("agent", id, remove(&["a"])).unwrap();
+    let session = store.active_mut().unwrap();
+    assert!(session.set_host_nodes(Vec::new()));
+    assert_eq!(session.active_node, "b");
+}

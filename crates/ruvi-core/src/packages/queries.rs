@@ -12,6 +12,8 @@ pub(super) struct ExtraQueries<'a> {
     source: Option<&'a QuerySource>,
     packages_dir: &'a Path,
     checkouts: BTreeMap<String, tempfile::TempDir>,
+    #[cfg(test)]
+    fetches: usize,
 }
 
 impl<'a> ExtraQueries<'a> {
@@ -20,7 +22,14 @@ impl<'a> ExtraQueries<'a> {
             source,
             packages_dir,
             checkouts: BTreeMap::new(),
+            #[cfg(test)]
+            fetches: 0,
         }
+    }
+
+    #[cfg(test)]
+    pub(super) const fn fetch_count(&self) -> usize {
+        self.fetches
     }
 
     /// Copies the source's query files for `grammar` into its
@@ -61,6 +70,10 @@ impl<'a> ExtraQueries<'a> {
                 .tempdir_in(self.packages_dir)
                 .map_err(|e| install_err(e.to_string()))?;
             git.fetch(dir.path())?;
+            #[cfg(test)]
+            {
+                self.fetches += 1;
+            }
             self.checkouts.insert(git.rev.clone(), dir);
         }
         let Some(checkout) = self.checkouts.get(&git.rev) else {

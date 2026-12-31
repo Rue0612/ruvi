@@ -3,12 +3,18 @@
 
 use std::path::Path;
 use std::process::Command;
+use std::time::Duration;
 
 use super::PackageError;
 use super::download::{BYTES_PER_MIB, STALL_BYTES_PER_SEC, STALL_SECS};
 use super::limits::{self, Limits, PACKAGE_LIMITS};
 use crate::git_internals::REPOSITORY_ENV;
 use crate::sandbox::system_command;
+
+/// Maximum number of attempts for a `git fetch` call.
+const FETCH_ATTEMPTS: usize = 3;
+/// Base delay between `git fetch` retry attempts (doubles on each retry).
+const FETCH_BACKOFF: Duration = Duration::from_millis(250);
 
 /// Settings that win over every config file: no hooks and no `ext::`
 /// transport, which runs commands.
@@ -80,6 +86,56 @@ pub(super) fn git_within(
         Err(git_err(
             String::from_utf8_lossy(&output.stderr).trim().to_owned(),
         ))
+    }
+}
+
+/// Fetches a single pinned commit with bounded retries on transient failures.
+pub(super) fn fetch_within(
+    dir: &Path,
+    url: &str,
+    rev: &str,
+    limits: &Limits,
+) -> Result<String, PackageError> {
+    let args = ["fetch", "--quiet", "--depth", "1", "--", url, rev];
+    retry_with_backoff(FETCH_ATTEMPTS, FETCH_BACKOFF, || {
+        git_within(dir, url, &args, limits)
+    })
+}
+
+fn is_non_transient(err: &PackageError) -> bool {
+    match err {
+        PackageError::RevMismatch { .. } => true,
+        PackageError::Git { message, .. } => {
+            message.contains("the download is larger than")
+                || message.contains("the package takes more than")
+                || message.contains("the package has more than")
+                || message.contains("it printed too much")
+                || message.contains("is not installed")
+                || message.contains("is not a full commit hash")
+        }
+        _ => false,
+    }
+}
+
+fn retry_with_backoff<T>(
+    attempts: usize,
+    base_delay: Duration,
+    mut op: impl FnMut() -> Result<T, PackageError>,
+) -> Result<T, PackageError> {
+    let mut delay = base_delay;
+    let mut attempt = 0;
+    loop {
+        attempt += 1;
+        match op() {
+            Ok(value) => return Ok(value),
+            Err(err) if attempt >= attempts || is_non_transient(&err) => return Err(err),
+            Err(_) => {
+                if !delay.is_zero() {
+                    std::thread::sleep(delay);
+                    delay = delay.saturating_mul(2);
+                }
+            }
+        }
     }
 }
 

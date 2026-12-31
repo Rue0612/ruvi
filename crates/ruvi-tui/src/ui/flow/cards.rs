@@ -23,6 +23,7 @@ use super::card_moving::{MovingCard, draw_moving};
 use super::card_open_folder::{draw_heading, draw_in_folder, draw_open_folder};
 use super::card_pen::Pen;
 use super::card_text::{draw_line, title_rows};
+use super::folder_row::draw_tab_of_row;
 use super::grid_links::{draw_grid_links, draw_line_key, draw_part_links};
 use super::layers::style_color;
 use super::map::{Canvas, MAP_HEADER_ROWS, Style, clear, put};
@@ -237,8 +238,14 @@ pub fn hit_test_cards(
         return None;
     }
     let at = (usize::from(at.0), usize::from(at.1));
-    if map.shape.is_board() && at.1 < map.head_rows() {
-        return map.folders.hit_test(at.0, at.1);
+    let head = if map.shape.is_board() {
+        map.head_rows()
+    } else {
+        map.folders.rows()
+    };
+    let folder = map.folders.hit_test(at.0, at.1);
+    if folder.is_some() || at.1 < head {
+        return folder;
     }
     let (x, y) = placement.to_map(at)?;
     map.hit_test(x, y)
@@ -290,6 +297,9 @@ pub(super) fn draw_card(
     let Some(card) = &b.card else {
         return;
     };
+    if matches!(b.kind, MapBoxKind::Tab | MapBoxKind::OpenTab) {
+        return draw_tab_of_row(b, card, canvas, grid, theme);
+    }
     match card.border {
         FlowBorder::OpenFolder => return draw_open_folder(b, card, canvas, grid, theme),
         FlowBorder::Heading => return draw_heading(b, card, canvas, grid, theme),

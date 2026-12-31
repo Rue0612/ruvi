@@ -295,7 +295,9 @@ fn classic_statusline_renders_guard_badges_from_snapshot() {
     let mut settings = editor.statusline_settings().clone();
     settings.style = StatuslineStyle::Classic;
     editor.set_statusline_settings(settings);
-    editor.open_bytes(b"abc\0\xFFdef", Some(std::path::PathBuf::from("data.bin")));
+    // A full path: a relative one is shown with the current folder, and a long
+    // one leaves no room for the badges.
+    editor.open_bytes(b"abc\0\xFFdef", Some(std::path::PathBuf::from("/data.bin")));
     let mut snap = editor.render_snapshot("NORMAL", None, None);
     snap.truncated = true;
     if let Some(win) = snap.windows.first_mut() {

@@ -16,7 +16,7 @@
 //! (`ui/confirm`, `ui/flow/*`, `review/*`, `tab/open`, `editor/open`).
 
 mod arrivals;
-mod browser;
+pub(crate) mod browser;
 mod chat_actions;
 mod chat_images;
 mod chat_mirror;
@@ -220,9 +220,9 @@ impl Externals {
     pub fn apply_config(&mut self, config: &RuviConfig) {
         let options = map_minimap::MinimapOptions::of(config);
         self.ui.maps.set_minimap_options(options);
-        self.ui.maps.set_motion_options(config);
+        self.ui.maps.set_options(config);
         self.ui.browser.clone_from(&config.browser);
-        self.ui.docked.image_options.clone_from(&config.images);
+        self.ui.docked.set_image_options(&config.images);
         self.ui.chats.set_image_options(&config.images);
         self.ui.chats.options = chat_tab::ChatOptions::of(config);
     }

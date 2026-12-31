@@ -3,10 +3,9 @@
 
 use ruvi_core::plugin_env::plugin_env;
 use ruvi_core::sandbox::ProjectRoot;
-use ruvi_protocols::plugin::ServiceStartResult;
 
 use super::{Services, with_disk};
-use crate::services_process::SERVICES_FLAG;
+use crate::services_process::{SERVICES_FLAG, Started};
 
 /// Ends the reason why none starts, when an earlier one is at work.
 const STILL_RUNS: &str = ". The one that already runs keeps what it had until its work ends";
@@ -20,11 +19,7 @@ impl Services {
     ///
     /// # Errors
     /// Why it doesn't run, for the user.
-    pub(crate) fn start(
-        &self,
-        plugin: &str,
-        opened: &ProjectRoot,
-    ) -> Result<ServiceStartResult, String> {
+    pub(crate) fn start(&self, plugin: &str, opened: &ProjectRoot) -> Result<Started, String> {
         let (services, name, folder) = (self.clone(), plugin.to_owned(), opened.clone());
         let found = with_disk(move || {
             let path_var = std::env::var_os("PATH");

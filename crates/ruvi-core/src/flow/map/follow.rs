@@ -5,13 +5,17 @@ use std::collections::{BTreeSet, VecDeque};
 
 use super::super::card::FlowLayout;
 use super::super::session::FlowSession;
-use super::{MapSizes, MapStep, MapView, MapZoom, around, board, placed};
+use super::{MapSizes, MapStep, MapView, MapZoom, around, board, folder_row, placed};
 
-/// The cards to open, one after the other, to get from the outer map to map
-/// `name`. Empty when no cards lead there.
+/// The cards to open, one after the other, to get from the outer map, or from
+/// that of a folder that stays on screen, to map `name`. Empty when no cards
+/// lead there.
 pub(super) fn way_to(session: &FlowSession, name: &str) -> Vec<MapStep> {
     let mut seen: BTreeSet<&str> = BTreeSet::new();
-    let mut next: VecDeque<(Option<&str>, Vec<MapStep>)> = VecDeque::from([(None, Vec::new())]);
+    let folders = folder_row::maps(session).into_iter();
+    let starts = std::iter::once(None).chain(folders.flatten().map(Some));
+    let mut next: VecDeque<(Option<&str>, Vec<MapStep>)> =
+        starts.map(|map| (map, Vec::new())).collect();
     while let Some((map, way)) = next.pop_front() {
         for node in placed::nodes_on(session, map) {
             let id = &session.nodes[node].id;

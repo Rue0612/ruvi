@@ -152,7 +152,7 @@ impl Plugin for BreakpointForm {
             _ => match input_key(key) {
                 InputKey::Submit => self.save(cx),
                 InputKey::Leave => self.0 = None,
-                InputKey::Edit(edit) => {
+                InputKey::Move(edit) | InputKey::Edit(edit) => {
                     edit(field);
                     open.error = None;
                 }
