@@ -3,7 +3,7 @@
 use ruvi_core::display_map::char_display_width;
 use ruvi_core::layout::Rect;
 use ruvi_tui::ui::{
-    Block, CellGrid, CellModifiers, Color, PluginRole, UiTheme, draw_block, put_keys,
+    Block, CellGrid, CellModifiers, CellStyle, Color, PluginRole, UiTheme, draw_block, put_keys,
 };
 
 use super::entries::Entry;
@@ -204,20 +204,14 @@ fn put(
     bg: Color,
     style: CellModifiers,
 ) -> usize {
-    let mut cx = x;
-    for ch in text.chars() {
-        let w = char_display_width(ch).max(1);
-        if cx + w > end {
-            break;
-        }
-        let col = column(cx);
-        grid.set_cell_with_char(row, col, ch, fg, bg, None, style);
-        if w == 2 {
-            grid.set_continuation(row, col + 1, fg, bg, None, style);
-        }
-        cx += w;
-    }
-    cx
+    let used = grid.write_text(
+        row,
+        column(x),
+        end.saturating_sub(x),
+        text,
+        CellStyle::new(fg, bg, style),
+    );
+    x.saturating_add(used)
 }
 
 fn column(x: usize) -> u16 {

@@ -273,7 +273,7 @@ fn render_message_row(
         row,
         0,
         max_col.min(grid.width()),
-        sanitize_text(text).as_ref(),
+        text,
         fg,
         theme.cmdline_bg,
         CellModifiers::NONE,

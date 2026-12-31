@@ -10,13 +10,12 @@ use std::time::Instant;
 use ruvi_core::text_input::TextInput;
 use ruvi_modal::{KeyCode, KeyPress};
 use ruvi_protocols::plugin::{FieldMask, Style, UiFieldSubmitParams, View, ViewField};
-use ruvi_tui::ui::{CellGrid, CellModifiers, CursorShape, UiTheme};
+use ruvi_tui::ui::{CellGrid, CellModifiers, CellStyle, CursorShape, UiTheme};
 
 use super::super::docked_keys::{InputKey, input_key};
 use super::super::view_style::style_color;
 use super::super::views_draw::fill_row;
 use super::{Outgoing, PluginViews};
-use crate::features::file_tree::write_sanitized_graphemes;
 
 /// Rows a field takes: its label and its box.
 pub(in crate::external_plugins) const FIELD_ROWS: usize = 2;
@@ -189,16 +188,12 @@ impl Field {
         if row == 0 {
             let bg = theme.block_bg();
             fill_row(grid, screen_row, col, cols, bg, theme);
-            write_sanitized_graphemes(
-                grid,
+            let _ = grid.write_text(
                 screen_row,
                 col,
-                0,
                 cols,
                 &field.label,
-                style_color(Style::Muted, theme),
-                bg,
-                CellModifiers::NONE,
+                CellStyle::new(style_color(Style::Muted, theme), bg, CellModifiers::NONE),
             );
             return;
         }
@@ -212,16 +207,13 @@ impl Field {
         } else {
             UNFOCUSED_PREFIX
         };
-        write_sanitized_graphemes(
-            grid,
+        let prefix_col = col.saturating_add(u16::try_from(PADDING).unwrap_or(u16::MAX));
+        let _ = grid.write_text(
             screen_row,
-            col,
-            PADDING,
-            input_end,
+            prefix_col,
+            input_end.saturating_sub(PADDING),
             prefix,
-            theme.float_border_fg,
-            bg,
-            CellModifiers::NONE,
+            CellStyle::new(theme.float_border_fg, bg, CellModifiers::NONE),
         );
         let input_start = PADDING + PREFIX_COLS;
         let room = input_end.saturating_sub(input_start);
@@ -250,16 +242,13 @@ impl Field {
             let at = (screen_row, col.saturating_add(cursor));
             grid.set_cursor(Some(at), CursorShape::Bar);
         }
-        write_sanitized_graphemes(
-            grid,
+        let text_col = col.saturating_add(u16::try_from(input_start).unwrap_or(u16::MAX));
+        let _ = grid.write_text(
             screen_row,
-            col,
-            input_start,
-            input_end,
+            text_col,
+            input_end.saturating_sub(input_start),
             &text,
-            fg,
-            bg,
-            CellModifiers::UNDERLINE,
+            CellStyle::new(fg, bg, CellModifiers::UNDERLINE),
         );
     }
 }
