@@ -9,6 +9,7 @@ use crate::ui::render::UiTheme;
 
 fn view<'a>(input: &'a TextInput, prompt: &'a str) -> DockedInputView<'a> {
     DockedInputView {
+        subject: None,
         notes: &[],
         prompt,
         placeholder: "Ask",

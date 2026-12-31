@@ -35,7 +35,7 @@ pub(super) fn width(text: &str) -> usize {
     UnicodeWidthStr::width(text)
 }
 
-fn spans_width(spans: &[Span]) -> usize {
+pub(super) fn spans_width(spans: &[Span]) -> usize {
     spans
         .iter()
         .map(|(text, ..)| width(sanitize_text(text).as_ref()))

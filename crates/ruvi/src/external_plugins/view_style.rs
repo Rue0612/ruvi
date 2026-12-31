@@ -75,11 +75,12 @@ fn background_text(
 }
 
 /// Like [`span_cell`], for a selected list row: promotes `Style::Muted` to an
-/// AA-contrast foreground and adds [`CellModifiers::BOLD`]. Text with a
+/// AA-contrast foreground and adds `weight`. Text with a
 /// background of its own keeps both of its colors.
 pub(super) fn selected_span_cell(
     span: &Span,
     look: BlockRow,
+    weight: CellModifiers,
     theme: &UiTheme,
 ) -> (Color, Color, CellModifiers) {
     let fg = if span.bg.is_none() {
@@ -87,11 +88,27 @@ pub(super) fn selected_span_cell(
     } else {
         style_color(span.style, theme)
     };
-    let modifiers = span_modifiers(span.style) | CellModifiers::BOLD;
+    let modifiers = span_modifiers(span.style) | weight;
     let bg = span.bg.map_or(look.bg, |style| style_color(style, theme));
     if span.style == Style::Background {
         return background_text(bg, theme, modifiers);
     }
+    (fg, bg, modifiers)
+}
+
+/// Like [`span_cell`], for a row of a card. A text without a background of its
+/// own is as light or dark as it takes to read it on the card's ground.
+pub(super) fn card_span_cell(
+    span: &Span,
+    look: BlockRow,
+    theme: &UiTheme,
+) -> (Color, Color, CellModifiers) {
+    if look.is_selected() {
+        return selected_span_cell(span, look, CellModifiers::NONE, theme);
+    }
+    let (fg, bg, modifiers) = span_cell(span, look.bg, theme, style_color);
+    let own_colors = span.bg.is_some() || span.style == Style::Background;
+    let fg = if own_colors { fg } else { look.readable_fg(fg) };
     (fg, bg, modifiers)
 }
 
@@ -142,7 +159,12 @@ mod tests {
             style: Style::Muted,
             bg: None,
         };
-        let (fg, bg, modifiers) = selected_span_cell(&span, BlockRow::selected(&theme), &theme);
+        let (fg, bg, modifiers) = selected_span_cell(
+            &span,
+            BlockRow::selected(&theme),
+            CellModifiers::BOLD,
+            &theme,
+        );
         assert_eq!(fg, theme.float_fg);
         assert_eq!(bg, theme.dialog_selected_bg);
         assert!(modifiers.contains(CellModifiers::BOLD));

@@ -69,7 +69,7 @@ pub struct Span {
 }
 
 /// A key a view reacts to. Pressing it sends `ui/key` with `action`.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ViewKey {
     /// Key in Vim notation (`i`, `<CR>`, `<C-r>`).
     pub key: String,
@@ -78,6 +78,12 @@ pub struct ViewKey {
     /// Shown in the view's key legend and which-key.
     #[serde(default)]
     pub desc: String,
+    /// The key answers what the chosen card ([`View::cards`]) asks, so it
+    /// works only once the user could read all of the card. Until then, and
+    /// without a card, Ruvi keeps it. An older Ruvi ignores this and always
+    /// sends the key.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub reads: bool,
 }
 
 /// Everything Ruvi needs to draw a view. Ruvi owns scrolling, the cursor
@@ -131,6 +137,29 @@ pub struct View {
     /// ignores it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub details: Vec<ViewDetail>,
+    /// Lines of a list that belong together, in rising order. The cursor
+    /// goes from card to card and nowhere else, so there is no `selectable`,
+    /// `field` or `copy`. An older Ruvi ignores it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cards: Vec<ViewCard>,
+}
+
+/// Some lines of a [`View`] that are one choice, such as a question with its
+/// reason and its answers. Ruvi draws them as one block.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ViewCard {
+    /// Plugin-chosen name sent back in `ui/key`, no other card's. Line
+    /// numbers can change while a key is on its way; this can't.
+    pub id: String,
+    /// Its first line, counted from 0.
+    pub first: usize,
+    /// Its last line.
+    pub last: usize,
+    /// It waits for the user: its bar has the color of what needs them. Say
+    /// it in the text too, as a color is never the only sign.
+    #[serde(default)]
+    pub waits: bool,
 }
 
 /// More about one line of a [`View`] that is a list, such as the text that
@@ -203,10 +232,19 @@ impl std::fmt::Debug for UiFieldSubmitParams {
 }
 
 impl View {
+    /// The card that line `line` is in.
+    #[must_use]
+    pub fn card_at(&self, line: usize) -> Option<&ViewCard> {
+        let after = self.cards.partition_point(|card| card.first <= line);
+        let card = self.cards.get(after.checked_sub(1)?)?;
+        (line <= card.last).then_some(card)
+    }
+
     /// Whether the cursor of a list may stop on line `line`.
     #[must_use]
     pub fn can_select(&self, line: usize) -> bool {
         line < self.lines.len()
+            && (self.cards.is_empty() || self.card_at(line).is_some_and(|c| c.first == line))
             && self.copy.is_none_or(|copy| copy.text != line)
             && self
                 .selectable
@@ -271,9 +309,12 @@ pub struct UiKeyParams {
     pub view: ViewId,
     /// The `action` of the [`ViewKey`].
     pub action: String,
-    /// Selected line (0-based) of a `list` view.
+    /// Selected line (0-based) of a `list` view: the first one of a card.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub line: Option<usize>,
+    /// The `id` of the selected card ([`View::cards`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub card: Option<String>,
 }
 
 /// Severity of `ui/notify` and `log`.
