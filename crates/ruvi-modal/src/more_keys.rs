@@ -163,6 +163,11 @@ fn new_single_key(
         let n = take_count(count);
         return Some(vec![Action::EnterInsertCount(InsertPos::Before, n)]);
     }
+    if *mode == Mode::Normal && key == KeyPress::ctrl('g') {
+        grammar.clear();
+        let count = count.take().unwrap_or(0);
+        return Some(vec![Action::RunEx(ExCommand::FileInfo(count))]);
+    }
     let ch = plain_char(key)?;
     if let Some(op) = missing_operator(ch) {
         return Some(start_operator(op, mode, count, grammar));
@@ -288,6 +293,8 @@ fn two_key_action(
             count: take_count(count),
         }),
         ('g', 'f' | 'F') => Action::RunEx(ExCommand::OpenNamed { line: key == 'F' }),
+        ('g', 'x') => Action::RunEx(ExCommand::OpenPage),
+        ('g', 'a') => Action::RunEx(ExCommand::CharCode),
         ('Z', 'Z') => Action::RunEx(ExCommand::Exit),
         ('Z', 'Q') => Action::ForceQuit,
         _ => return None,

@@ -384,6 +384,13 @@ impl ModalEngine {
             ExCommand::Buffer(which) => self.go_to_open_file(which.as_deref(), editor),
             ExCommand::OpenNamed { line } => self.open_named_file(line, editor),
             ExCommand::Registers(names) => Ok(self.show_registers(&names, editor)),
+            ExCommand::Marks(names) => self.show_marks(&names, editor),
+            ExCommand::Jumps => Ok(self.show_jumps(editor)),
+            ExCommand::SaveAs { path, force } => self.save_as(&path, force, editor),
+            ExCommand::NewEmpty => Ok(self.open_empty(editor)),
+            ExCommand::CharCode => Ok(self.show_char_code(editor)),
+            ExCommand::FileInfo(count) => Ok(self.show_file_info(count, editor)),
+            ExCommand::OpenPage => Self::open_page(editor),
             ExCommand::TextState { back, distance } => self.go_to_text(back, distance, editor),
             ExCommand::Substitute(spec) => self.execute_substitute_ex(spec, editor),
             ExCommand::Confirm(inner) => {

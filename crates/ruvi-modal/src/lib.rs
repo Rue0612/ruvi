@@ -104,7 +104,7 @@ pub use ex::{
     compute_substitute_preview_at, execute_substitute, parse_ex_command, parse_live_substitute,
     parse_set_option, parse_substitute, resolve_line_range, translate_vim_replacement,
 };
-pub use ex_run::InterruptSource;
+pub use ex_run::{InterruptSource, OPEN_PAGE_COMMAND};
 pub use hints::{KeyHintKind, KeyHints, is_hint_trigger};
 use indent::IndentOptions;
 pub use insert_keys::{InsertKey, InsertPrefix};

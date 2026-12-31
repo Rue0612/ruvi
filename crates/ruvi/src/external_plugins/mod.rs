@@ -16,7 +16,7 @@
 //! (`ui/confirm`, `ui/flow/*`, `review/*`, `tab/open`, `editor/open`).
 
 mod arrivals;
-mod browser;
+pub(crate) mod browser;
 mod chat_actions;
 mod chat_images;
 mod chat_mirror;
