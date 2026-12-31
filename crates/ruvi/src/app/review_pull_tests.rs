@@ -92,7 +92,6 @@ fn the_question_names_all_that_leaves_before_what_others_wrote() {
         [
             "Commits as, which this project says:",
             "9 files:",
-            "Left out: 1 change without an answer",
             "Title:",
             "The plugin also wrote a description: GitHub's page shows it.",
             "A pull request leaves your files and your branch as they are.",

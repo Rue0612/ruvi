@@ -81,11 +81,6 @@ pub(super) fn describe(pull: &PullRequest, body: &mut Body) {
         n => format!("{n} files:"),
     });
     body.list(pull.files.iter().cloned());
-    match pull.waiting {
-        0 => {}
-        1 => body.say("Left out: 1 change without an answer"),
-        n => body.say(format!("Left out: {n} changes without an answer")),
-    }
     body.say("Title:");
     body.list([pull.title.clone()]);
     if !pull.body.is_empty() {

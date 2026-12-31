@@ -40,8 +40,6 @@ pub(crate) struct PullRequest {
     pub(crate) body: String,
     /// The earlier one that gets this review.
     pub(crate) continued: Option<Continued>,
-    /// Changes without an answer, which are left out.
-    pub(crate) waiting: usize,
 }
 
 /// A review on its way to GitHub.
@@ -133,7 +131,6 @@ fn pull_of(
         files,
         body: body_of(session, &plan.body),
         continued: None,
-        waiting: session.files.iter().map(|file| file.hunk_counts().2).sum(),
         to,
     })
 }
