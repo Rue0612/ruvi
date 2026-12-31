@@ -121,6 +121,16 @@ fn oracle_sort() {
 }
 
 #[test]
+fn oracle_retab() {
+    check(include_str!("ex_cases/retab.txt"));
+}
+
+#[test]
+fn oracle_rare_selections() {
+    check(include_str!("ex_cases/rare_selections.txt"));
+}
+
+#[test]
 fn oracle_global() {
     check(include_str!("ex_cases/global.txt"));
 }

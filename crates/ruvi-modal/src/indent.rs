@@ -13,7 +13,7 @@ mod syntax;
 /// The options that shape indentation in the active window's buffer.
 #[derive(Clone, Copy)]
 pub(crate) struct IndentOptions {
-    expandtab: bool,
+    pub(super) expandtab: bool,
     pub(super) tabstop: usize,
     pub(super) shiftwidth: usize,
 }
@@ -35,13 +35,18 @@ impl IndentOptions {
 
     /// Screen columns that `text` takes from the start of a line.
     fn columns(self, text: &str) -> usize {
-        text.graphemes(true).fold(0, |col, grapheme| {
+        self.column_after(0, text)
+    }
+
+    /// The screen column after `text`, which starts at column `from`.
+    pub(crate) fn column_after(self, from: usize, text: &str) -> usize {
+        text.graphemes(true).fold(from, |col, grapheme| {
             col + grapheme_display_width(grapheme, col, self.tabstop)
         })
     }
 
     /// Blanks that cover the columns `from..to`: tabs first, unless `expandtab`.
-    fn blanks(self, from: usize, to: usize) -> String {
+    pub(crate) fn blanks(self, from: usize, to: usize) -> String {
         let mut col = from;
         let mut blanks = String::new();
         while !self.expandtab && col - col % self.tabstop + self.tabstop <= to {
@@ -85,7 +90,7 @@ impl IndentOptions {
     }
 }
 
-fn is_blank(ch: char) -> bool {
+pub(crate) fn is_blank(ch: char) -> bool {
     ch == ' ' || ch == '\t'
 }
 
