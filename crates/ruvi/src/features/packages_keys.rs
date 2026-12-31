@@ -58,6 +58,47 @@ impl Packages {
         }
     }
 
+    /// Whether `key` is the `:` of the editor, not a character for the filter.
+    pub(super) fn opens_command_line(&self, key: KeyPress) -> bool {
+        key == KeyPress::char(':') && self.confirm.is_none() && !self.filtering
+    }
+
+    fn handle_esc(&mut self) {
+        if self.details_full.get() {
+            if lock(&self.shared).notice.is_some() {
+                self.clear_notice();
+            } else {
+                self.details_full.set(false);
+                self.details_scroll.set(0);
+            }
+        } else if !self.filter.is_empty() {
+            self.filter.clear();
+            self.clamp_selection();
+        } else if lock(&self.shared).notice.is_some() {
+            self.clear_notice();
+        } else {
+            self.close();
+        }
+    }
+
+    fn handle_tab(&mut self) {
+        if self.can_split.get() {
+            self.details = !self.details;
+            self.details_scroll.set(0);
+        } else if self.visible_len() > 0 {
+            self.details_full.set(!self.details_full.get());
+            self.details_scroll.set(0);
+        }
+    }
+
+    fn move_or_scroll(&mut self, delta: isize) {
+        if self.details_full.get() {
+            self.scroll_details(delta);
+        } else {
+            self.move_selection(delta);
+        }
+    }
+
     pub(super) fn handle_key_inner(&mut self, key: KeyPress) {
         if self.confirm.is_some() {
             self.handle_confirm_key(key);
@@ -69,28 +110,35 @@ impl Packages {
         }
         let ctrl = key.modifiers.ctrl;
         match key.code {
-            KeyCode::Esc => {
-                if !self.filter.is_empty() {
-                    self.filter.clear();
-                    self.clamp_selection();
-                } else if lock(&self.shared).notice.is_some() {
-                    self.clear_notice();
-                } else {
-                    self.close();
-                }
-            }
+            KeyCode::Esc => self.handle_esc(),
             KeyCode::Char('c' | 'q') if ctrl => self.close(),
-            KeyCode::Down => self.move_selection(1),
-            KeyCode::Up => self.move_selection(-1),
-            KeyCode::Char('n' | 'j') if ctrl => self.move_selection(1),
-            KeyCode::Char('p' | 'k') if ctrl => self.move_selection(-1),
+            KeyCode::Down => self.move_or_scroll(1),
+            KeyCode::Up => self.move_or_scroll(-1),
+            KeyCode::Char('n' | 'j') if ctrl => self.move_or_scroll(1),
+            KeyCode::Char('p' | 'k') if ctrl => self.move_or_scroll(-1),
+            KeyCode::Char('d') if ctrl => self.scroll_details_half_page(1),
+            KeyCode::Char('u') if ctrl => self.scroll_details_half_page(-1),
+            KeyCode::PageDown => self.scroll_details_page(1),
+            KeyCode::PageUp => self.scroll_details_page(-1),
             KeyCode::Char(_) if ctrl || key.modifiers.alt => {}
             KeyCode::Char('q') => self.close(),
-            KeyCode::Char('j') => self.move_selection(1),
-            KeyCode::Char('k') => self.move_selection(-1),
-            KeyCode::Char('g') => self.selected = 0,
-            KeyCode::Char('G') => self.selected = self.visible_len().saturating_sub(1),
-            KeyCode::Tab => self.details = !self.details,
+            KeyCode::Char('j') => self.move_or_scroll(1),
+            KeyCode::Char('k') => self.move_or_scroll(-1),
+            KeyCode::Char('g') => {
+                if self.details_full.get() {
+                    self.details_scroll.set(0);
+                } else {
+                    self.select(0);
+                }
+            }
+            KeyCode::Char('G') => {
+                if self.details_full.get() {
+                    self.details_scroll.set(usize::MAX);
+                } else {
+                    self.select(self.visible_len().saturating_sub(1));
+                }
+            }
+            KeyCode::Tab => self.handle_tab(),
             KeyCode::Char('/') => {
                 self.clear_notice();
                 self.filtering = true;

@@ -3,7 +3,6 @@
 use std::collections::{BTreeMap, VecDeque, vec_deque};
 use std::path::{Path, PathBuf};
 
-use compact_str::CompactString;
 use ropey::{Rope, RopeSlice};
 
 use crate::breakpoints::Breakpoints;
@@ -13,15 +12,20 @@ use crate::coords::{
 use crate::disk_stamp::DiskStamp;
 use crate::display_map::InlaySpan;
 use crate::extmarks::{ExtmarkSnapshot, ExtmarkStore};
+use crate::file_lines::{line_count, text_end};
 use crate::inlay::Inlays;
 use crate::io::{IoError, identity_from_metadata};
 use crate::layout::ChangeList;
+use crate::moved_lines::follow_lines;
 use crate::sandbox::{Led, metadata_without_links, real_path, real_path_and_link};
 use crate::tx::{
     BufferVersion, ChangeSet, Edit, InputEdit, Transaction, TxError, TxOrigin, UndoGroupId,
     apply_changeset_unchecked,
 };
 use crate::undo_block::UndoBlock;
+use crate::undo_cursor::cursor_after;
+
+mod reload;
 
 /// Line ending style detected on load and preserved on save.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -102,7 +106,8 @@ pub struct BufferOptions {
     pub tab_width: Option<u8>,
     /// Strip trailing whitespace before saving (`false`).
     pub trim_trailing_whitespace: bool,
-    /// Ensure a final newline on save (`false`).
+    /// End the last line with a line break on save (`false` here; `fixendofline`
+    /// in config.toml sets it for each new buffer).
     pub insert_final_newline: bool,
 }
 
@@ -172,7 +177,8 @@ pub struct Buffer {
     binary_guard: bool,
     file_identity: Option<FileIdentity>,
     disk_stamp: DiskStamp,
-    filetype: Option<CompactString>,
+    reloads: u64,
+    filetype: Option<String>,
     options: BufferOptions,
     undo_stack: Vec<UndoEntry>,
     redo_stack: Vec<UndoEntry>,
@@ -185,6 +191,7 @@ pub struct Buffer {
     breakpoints: Breakpoints,
     inlays: Inlays,
     undo_block: Option<UndoBlock>,
+    pub(crate) look: Option<Box<crate::view_look::LookOfVersion>>,
 }
 
 /// Number of [`BufferChange`]s a [`Buffer`] keeps for [`Buffer::changes_since`].
@@ -332,6 +339,7 @@ impl Buffer {
             binary_guard: false,
             file_identity: None,
             disk_stamp: DiskStamp::Unknown,
+            reloads: 0,
             filetype: None,
             options: BufferOptions::default(),
             undo_stack: Vec::new(),
@@ -345,6 +353,7 @@ impl Buffer {
             breakpoints: Breakpoints::default(),
             inlays: Inlays::default(),
             undo_block: None,
+            look: None,
         }
     }
 
@@ -510,10 +519,11 @@ impl Buffer {
         self.path.as_ref()
     }
 
-    /// Sets the bound file path.
+    /// Sets the bound file path. It is kept whole, so that it names the same
+    /// file after `:cd`.
     pub fn set_path(&mut self, path: Option<PathBuf>) {
         let led = path.as_deref().map(real_path_and_link);
-        self.path = path;
+        self.path = path.map(|path| std::path::absolute(&path).unwrap_or(path));
         self.real_path = None;
         self.named_by_link = false;
         if let Some((real, link)) = led {
@@ -579,6 +589,14 @@ impl Buffer {
         } else {
             Err(IoError::Moved(path.clone(), now))
         }
+    }
+
+    /// Whether the file still holds what was last read or written there. Then
+    /// nobody else changed it, such as right after a save.
+    #[must_use]
+    pub fn is_file_unchanged(&self) -> bool {
+        self.same_real_path()
+            .is_ok_and(|real| real.is_some_and(|real| self.disk_stamp.is_at(real)))
     }
 
     /// Returns the detected or configured [`LineEnding`].
@@ -700,7 +718,7 @@ impl Buffer {
     }
 
     /// Sets the buffer's filetype.
-    pub fn set_filetype(&mut self, filetype: Option<CompactString>) {
+    pub fn set_filetype(&mut self, filetype: Option<String>) {
         self.filetype = filetype;
     }
 
@@ -731,34 +749,6 @@ impl Buffer {
     #[must_use]
     pub const fn local_marks(&self) -> &BTreeMap<char, ByteIdx> {
         &self.local_marks
-    }
-
-    /// Replaces the buffer's disk-backed contents and guards from a freshly loaded [`Buffer`],
-    /// clearing stale undo history, marks, and change list while bumping [`BufferVersion`].
-    pub fn replace_from_disk(&mut self, reloaded: Buffer) {
-        self.rope = reloaded.rope;
-        self.syntax_journal.mark_reset();
-        self.line_ending = reloaded.line_ending;
-        self.has_bom = reloaded.has_bom;
-        self.encoding_lossy = reloaded.encoding_lossy;
-        self.truncated = reloaded.truncated;
-        self.large_file_guard = reloaded.large_file_guard;
-        self.binary_guard = reloaded.binary_guard;
-        self.readonly = reloaded.readonly;
-        self.file_identity = reloaded.file_identity;
-        self.real_path = reloaded.real_path;
-        self.named_by_link = reloaded.named_by_link;
-        self.disk_stamp = reloaded.disk_stamp;
-        self.undo_stack.clear();
-        self.redo_stack.clear();
-        self.local_marks.clear();
-        self.special_marks.clear();
-        self.changelist = ChangeList::new();
-        self.saved_state_id = Some(self.current_state_id);
-        self.version = self.version.next();
-        self.change_history.reset(self.version);
-        self.inlays.replace(Vec::new());
-        self.breakpoints.clamp(self.rope.len_lines());
     }
 
     /// The inlay hints at the current text.
@@ -879,16 +869,22 @@ impl Buffer {
         self.rope.len_chars()
     }
 
-    /// Returns the total number of lines in the buffer.
+    /// How many lines the file has: see [`crate::file_lines`].
     #[must_use]
     pub fn len_lines(&self) -> usize {
-        self.rope.len_lines()
+        line_count(&self.rope)
+    }
+
+    /// The end of the last line: see [`crate::file_lines::text_end`].
+    #[must_use]
+    pub fn text_end(&self) -> CharIdx {
+        text_end(&self.rope)
     }
 
     /// Returns a slice for `row`, or `None` if `row` is out of bounds.
     #[must_use]
     pub fn line(&self, row: BufferRow) -> Option<RopeSlice<'_>> {
-        if row.0 < self.rope.len_lines() {
+        if row.0 < self.len_lines() {
             Some(self.rope.line(row.0))
         } else {
             None
@@ -949,7 +945,6 @@ impl Buffer {
     ///
     /// Empty / no-op transactions succeed without bumping [`BufferVersion`] or pushing
     /// onto the undo stack.
-    #[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
     pub fn commit(&mut self, tx: Transaction) -> Result<Vec<InputEdit>, TxError> {
         tx.changes.validate_against(&self.rope)?;
         if tx.changes.is_empty() {
@@ -964,31 +959,8 @@ impl Buffer {
         apply_changeset_unchecked(&mut self.rope, &tx.changes);
         self.syntax_journal.record(&input_edits);
         let extmarks_before = self.extmarks.apply_changes(&tx.changes);
-        for edit in tx.changes.edits().iter().rev() {
-            if edit.is_no_op() {
-                continue;
-            }
-            for pos in self.local_marks.values_mut() {
-                pos.0 = shift_byte_left(pos.0, edit);
-            }
-            for (&name, pos) in &mut self.special_marks {
-                if matches!(name, '\'' | '`' | '<' | '>') {
-                    pos.0 = shift_byte_left(pos.0, edit);
-                }
-            }
-        }
-        // Clamp only once every edit has been applied: positions are still in
-        // intermediate coordinates while the loop runs, so clamping inside it
-        // would collapse marks that sit past the final buffer length mid-way.
-        let max_bytes = self.rope.len_bytes();
-        for pos in self.local_marks.values_mut() {
-            pos.0 = pos.0.min(max_bytes);
-        }
-        for (&name, pos) in &mut self.special_marks {
-            if matches!(name, '\'' | '`' | '<' | '>') {
-                pos.0 = pos.0.min(max_bytes);
-            }
-        }
+        shift_marks(&mut self.local_marks, &tx.changes);
+        self.follow_change(&tx.changes, &input_edits);
         self.version = self.version.next();
 
         // Any redo history whose state_id matches saved_state_id is no longer reachable.
@@ -1024,7 +996,7 @@ impl Buffer {
         {
             let change_start = ByteIdx(self.snap_char_boundary_down(first_edit.start_byte));
             let last_start = self.snap_char_boundary_down(last_edit.start_byte);
-            let change_end_raw = last_edit.new_end_byte.min(max_bytes);
+            let change_end_raw = last_edit.new_end_byte.min(self.rope.len_bytes());
             let change_end = if change_end_raw > last_start {
                 ByteIdx(
                     self.snap_char_boundary_down(change_end_raw - 1)
@@ -1051,7 +1023,7 @@ impl Buffer {
 
         if can_coalesce && let Some(top) = self.undo_stack.last_mut() {
             top.inverses.push(inverse);
-            top.cursor_after = tx.cursor_after;
+            top.cursor_after = tx.cursor_after.or(top.cursor_after);
             top.state_after = state_after;
         } else {
             self.undo_stack.push(UndoEntry {
@@ -1114,6 +1086,8 @@ impl Buffer {
             if !edits.is_empty() {
                 steps.push((pre_undo, inv.changes.clone()));
             }
+            self.extmarks.apply_changes(&inv.changes);
+            self.follow_change(&inv.changes, &edits);
             all_edits.append(&mut edits);
             redo_inverses.push(redo_step);
         }
@@ -1155,6 +1129,7 @@ impl Buffer {
 
         let extmarks_before_redo = self.extmarks.capture_snapshot();
         let marks_before_redo = self.local_marks.clone();
+        let before = self.rope.clone();
         let mut all_edits = Vec::new();
         let mut undo_inverses = Vec::with_capacity(entry.inverses.len());
         let mut steps = Vec::with_capacity(entry.inverses.len());
@@ -1166,6 +1141,8 @@ impl Buffer {
             if !edits.is_empty() {
                 steps.push((pre_redo, redo_step.changes.clone()));
             }
+            self.extmarks.apply_changes(&redo_step.changes);
+            self.follow_change(&redo_step.changes, &edits);
             all_edits.append(&mut edits);
             undo_inverses.push(undo_step);
         }
@@ -1173,6 +1150,9 @@ impl Buffer {
         self.extmarks.restore(&entry.extmarks_before);
         self.restore_local_marks(&entry.marks_before);
         self.version = self.version.next();
+        let cursor = entry
+            .cursor_after
+            .map(|found| cursor_after(found, &before, &steps, &self.rope));
         self.record_steps(steps);
         self.current_state_id = entry.state_before;
 
@@ -1194,8 +1174,15 @@ impl Buffer {
         }
         Ok(Some(UndoOutcome {
             input_edits: all_edits,
-            cursor: entry.cursor_before,
+            cursor,
         }))
+    }
+
+    /// Moves what an undo doesn't restore along with a change: the marks that
+    /// Ruvi sets itself, and the places of `g;`.
+    fn follow_change(&mut self, changes: &ChangeSet, edits: &[InputEdit]) {
+        shift_marks(&mut self.special_marks, changes);
+        follow_lines(self.changelist.rows_mut(), edits);
     }
 
     fn restore_local_marks(&mut self, snapshot: &BTreeMap<char, ByteIdx>) {
@@ -1210,6 +1197,15 @@ impl Buffer {
         }
         for pos in self.special_marks.values_mut() {
             pos.0 = pos.0.min(max_bytes);
+        }
+    }
+}
+
+/// Moves `marks` along with `changes`.
+fn shift_marks(marks: &mut BTreeMap<char, ByteIdx>, changes: &ChangeSet) {
+    for edit in changes.edits().iter().rev().filter(|e| !e.is_no_op()) {
+        for pos in marks.values_mut() {
+            pos.0 = shift_byte_left(pos.0, edit);
         }
     }
 }

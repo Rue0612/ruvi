@@ -19,7 +19,6 @@
 //! | `chat` | in a plugin's chat tab (Normal mode, filetype [`CHAT_FILETYPE`]) |
 //! | `home` | in a plugin's home tab (Normal mode, filetype [`HOME_FILETYPE`]) |
 
-use compact_str::CompactString;
 use ruvi_core::editor::FloatId;
 
 use crate::actions::{Action, Direction, ExCommand, Mode, VisualKind};
@@ -143,6 +142,12 @@ pub const BUILTIN_DEFAULTS: &[DefaultBinding] = &[
         "quickfix.select",
         "Jump to quickfix/location entry",
     ),
+    row(
+        "filetype.qf.normal",
+        "<Esc>",
+        "window.close",
+        "Close the list",
+    ),
 ];
 
 /// Which-key group names of the editing core (`prefix`, `label`).
@@ -196,7 +201,7 @@ pub fn action_names() -> Vec<(&'static str, Action)> {
         ("window.equalize", Action::EqualizeWindows),
         ("window.switch_recent", Action::SwitchRecentWindow),
         ("tab.pin", Action::PinTab),
-        ("tab.next", Action::NextTab(1)),
+        ("tab.next", Action::NextTab(None)),
         ("tab.prev", Action::PrevTab(1)),
         ("scroll.center", Action::ScrollCursorCenter),
         ("scroll.top", Action::ScrollCursorTop),
@@ -321,7 +326,7 @@ pub fn context_scopes(context: &str, env: &BindEnv<'_>) -> Result<Vec<KeyScope>,
     if let Some(filetype) = layer {
         return Ok(vec![KeyScope::ModeFiletype {
             mode: Mode::Normal,
-            filetype: CompactString::from(filetype),
+            filetype: String::from(filetype),
         }]);
     }
     if let Some(rest) = context.strip_prefix("filetype.") {
@@ -334,7 +339,7 @@ pub fn context_scopes(context: &str, env: &BindEnv<'_>) -> Result<Vec<KeyScope>,
             .into_iter()
             .map(|mode| KeyScope::ModeFiletype {
                 mode,
-                filetype: CompactString::from(ft),
+                filetype: String::from(ft),
             })
             .collect());
     }
@@ -354,6 +359,11 @@ pub fn resolve_action(name: &str, env: &BindEnv<'_>) -> Result<Action, String> {
     }
     if let Some(ex) = name.strip_prefix(':') {
         let cmd = ExCommand::parse(ex).map_err(|e| format!("bad Ex command `{name}`: {e}"))?;
+        if cmd.runs_program() {
+            return Err(format!(
+                "`{name}` runs a program, which only a line typed at the : prompt may do"
+            ));
+        }
         return cmd
             .to_action()
             .ok_or_else(|| format!("`{name}` cannot be bound to a key"));
@@ -404,7 +414,7 @@ pub fn bind(
                         .all_entries()
                         .into_iter()
                         .find(|(_, e)| e.action == resolved)
-                        .map_or_else(|| action.to_owned(), |(_, e)| e.description.to_string())
+                        .map_or_else(|| action.to_owned(), |(_, e)| e.description.clone())
                 },
                 str::to_owned,
             );

@@ -18,7 +18,7 @@ Accepted, 2026-12-29.
 - Nothing is written in a field that the screen is too small to show.
 
 **Limits:**
-- The plugin has the text once you send it, and `ui` is enough to ask for one, as for a chat's box. The window doesn't say which plugin it is from.
+- The plugin has the text once you send it, and `ui` is enough to ask for one, as for a chat's box. The window says which plugin it is from ([0099](0099-one-look-for-every-box.md)).
 - The memory that held the text is not wiped.
 
 **Rejected:**

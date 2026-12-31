@@ -18,8 +18,8 @@ use unicode_width::UnicodeWidthStr;
 use crate::ui::grid::{CellGrid, CellModifiers, Color};
 use crate::ui::render::UiTheme;
 use crate::ui::sanitize::sanitize_text;
-use crate::ui::selection::SELECTION_GLYPH;
 
+use super::card_ink::{BLOCK_BAR, Ink, Paint};
 use super::card_more::draw_more;
 use super::kind_color;
 use super::layers::{FlowMapHit, hit_test_filter_bar, render_filter_bar, style_color};
@@ -40,6 +40,8 @@ const TITLE_PILLS_GAP: usize = 2;
 const TRAIL_SEPARATOR: &str = " › ";
 /// Columns from a box's left line to its text.
 const TEXT_INSET: usize = 3;
+/// The same for boxes drawn as blocks, as in the cards of a board.
+const BLOCK_TEXT_INSET: usize = 2;
 
 /// The part of `area` the map itself takes, under the header.
 #[must_use]
@@ -103,7 +105,7 @@ pub fn render_map_tab(
 ) {
     clear(grid, area, theme);
     let title = heading_text(snapshot, map);
-    let heading = (theme.map.selected_fg, theme.bg, CellModifiers::BOLD);
+    let heading = (heading_fg(theme), theme.bg, CellModifiers::BOLD);
     let title_w = put_text(grid, (area.row, area.col), &title, area.width, heading);
     if let Ok(offset) = u16::try_from(title_w + TITLE_PILLS_GAP)
         && offset < area.width
@@ -204,12 +206,18 @@ pub fn hit_test_map_tab<'a>(
     map.hit_test(x, y).map(FlowMapHit::Node)
 }
 
-fn box_styles(b: &MapBox, theme: &UiTheme) -> (Style, Style, Style) {
-    let bg = if b.selected {
-        theme.map.selected_bg
+/// The color of the tab's title. The selected box's isn't for the map's own
+/// background when boxes are blocks.
+const fn heading_fg(theme: &UiTheme) -> Color {
+    if theme.map.blocks {
+        theme.fg
     } else {
-        theme.map.node_bg
-    };
+        theme.map.selected_fg
+    }
+}
+
+fn box_styles(b: &MapBox, paint: Paint, theme: &UiTheme) -> (Style, Style, Style) {
+    let bg = paint.bg;
     let mut base_mods = CellModifiers::NONE;
     if b.selected {
         base_mods.insert(CellModifiers::MARKED);
@@ -226,7 +234,9 @@ fn box_styles(b: &MapBox, theme: &UiTheme) -> (Style, Style, Style) {
             GroupTone::Ok => kind_color(FlowNodeKind::Tip, theme),
             GroupTone::Risk => kind_color(FlowNodeKind::Risk, theme),
         },
-        MapBoxKind::Node(FlowNodeKind::Explain) => theme.plugin_fg(PluginRole::Muted),
+        MapBoxKind::More | MapBoxKind::Open | MapBoxKind::Node(FlowNodeKind::Explain) => {
+            theme.plugin_fg(PluginRole::Muted)
+        }
         MapBoxKind::Node(kind) => kind_color(kind, theme),
     };
     let title = if b.selected {
@@ -244,27 +254,31 @@ fn box_styles(b: &MapBox, theme: &UiTheme) -> (Style, Style, Style) {
         };
         (theme.fg, bg, base_mods | bold)
     };
-    ((line_fg, bg, base_mods), title, (theme.fg, bg, base_mods))
+    let body = (paint.ink.plain(theme), bg, base_mods);
+    ((line_fg, bg, base_mods), title, body)
 }
 
 fn draw_box(b: &MapBox, canvas: Canvas, grid: &mut CellGrid, theme: &UiTheme) {
-    let (line, title, body) = box_styles(b, theme);
-    let border = if b.dimmed { BOX_LINE_DIMMED } else { BOX_LINE };
+    let paint = Paint::new(b.selected, false, theme.map.node_bg, theme);
+    let (line, title, body) = box_styles(b, paint, theme);
+    let (bar, inset) = match paint.ink {
+        Ink::Styled => (BOX_LINE, TEXT_INSET),
+        Ink::Calm | Ink::Block(_) => (BLOCK_BAR, BLOCK_TEXT_INSET),
+    };
+    let border = if b.dimmed { BOX_LINE_DIMMED } else { bar };
     for dy in 0..b.height {
         for dx in 0..b.width {
             put(grid, canvas, (b.x + dx, b.y + dy), " ", line);
         }
-        put(grid, canvas, (b.x, b.y + dy), border, line);
-    }
-    if b.selected && b.width > 1 && b.height > 0 {
-        let marker = (
-            theme.dialog_key_fg,
-            line.1,
-            CellModifiers::BOLD | CellModifiers::MARKED,
+        put(
+            grid,
+            canvas,
+            (b.x, b.y + dy),
+            border,
+            (line.0, paint.bar_bg, line.2),
         );
-        put(grid, canvas, (b.x + 1, b.y), SELECTION_GLYPH, marker);
     }
-    let text_x = b.x + TEXT_INSET;
+    let text_x = b.x + inset;
     let end = put_map_text(grid, canvas, (text_x, b.y), &b.title, title);
     if let MapBoxKind::Group { hidden, .. } = b.kind
         && hidden > 0
@@ -275,21 +289,26 @@ fn draw_box(b: &MapBox, canvas: Canvas, grid: &mut CellGrid, theme: &UiTheme) {
         } else if b.dimmed {
             count_mods.insert(CellModifiers::DIM);
         }
-        let count = (theme.map.group_fg, line.1, count_mods);
+        let count_fg = match paint.ink {
+            Ink::Styled => theme.map.group_fg,
+            ink => ink.plain(theme),
+        };
+        let count = (count_fg, line.1, count_mods);
         let _ = put_map_text(grid, canvas, (end, b.y), &hidden_label(hidden), count);
     }
     let mut at = text_x;
     for span in &b.note {
-        let fg = match span.style {
-            FlowStyle::Default => body.0,
-            style => style_color(style, theme),
+        let (fg, weight) = match (paint.ink, span.style) {
+            (Ink::Styled, FlowStyle::Default) => (body.0, CellModifiers::NONE),
+            (Ink::Styled, style) => (style_color(style, theme), CellModifiers::NONE),
+            (ink, style) => ink.of(style, paint.bg, theme),
         };
         at = put_map_text(
             grid,
             canvas,
             (at, b.y + 1),
             &span.text,
-            (fg, body.1, body.2),
+            (fg, body.1, body.2 | weight),
         );
     }
     let first = b.y + 1 + usize::from(!b.note.is_empty());

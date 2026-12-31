@@ -44,6 +44,8 @@ pub(crate) enum DialogOwner {
     /// Closing a file, or quitting, with unsaved changes. `can_save` says the
     /// question offered to save them.
     SaveChanges { can_save: bool },
+    /// What the debugger may run as code (decision 0059).
+    Debugger,
     /// First-run consent prompt to enable `ruvi-home` without a sandbox on
     /// macOS/Windows (decision 0006 & decision 0019).
     UnsandboxedHome(Unsandboxed),
@@ -212,6 +214,7 @@ impl DialogState {
                     | DialogOwner::Recovery
                     | DialogOwner::Overwrite
                     | DialogOwner::SaveChanges { .. }
+                    | DialogOwner::Debugger
                     | DialogOwner::UnsandboxedHome(_)
             )
         )
@@ -274,35 +277,27 @@ impl DialogState {
             self.owner = None;
             return None;
         };
-        if input == DialogInput::Cancel {
-            let fallback_choice = dialog.cancel;
-            editor.set_dialog(None);
-            let owner = self
-                .owner
-                .take()
-                .unwrap_or(DialogOwner::LspTrust(LspTrustPrompt));
-            return Some(DialogAction::Resolved {
-                owner,
-                resolution: DialogResolution::Cancelled { fallback_choice },
-            });
-        }
-        let before = dialog.clone();
-        match dialog.input(input) {
-            DialogOutcome::Open => Some(DialogAction::StillOpen {
-                changed: *dialog != before,
-            }),
-            DialogOutcome::Chosen(index) => {
-                editor.set_dialog(None);
-                let owner = self
-                    .owner
-                    .take()
-                    .unwrap_or(DialogOwner::LspTrust(LspTrustPrompt));
-                Some(DialogAction::Resolved {
-                    owner,
-                    resolution: DialogResolution::Chosen(index),
-                })
+        let resolution = if input == DialogInput::Cancel {
+            DialogResolution::Cancelled {
+                fallback_choice: dialog.cancel,
             }
-        }
+        } else {
+            let before = dialog.clone();
+            match dialog.input(input) {
+                DialogOutcome::Open => {
+                    return Some(DialogAction::StillOpen {
+                        changed: *dialog != before,
+                    });
+                }
+                DialogOutcome::Chosen(index) => DialogResolution::Chosen(index),
+            }
+        };
+        editor.set_dialog(None);
+        let owner = self
+            .owner
+            .take()
+            .unwrap_or(DialogOwner::LspTrust(LspTrustPrompt));
+        Some(DialogAction::Resolved { owner, resolution })
     }
 }
 
@@ -351,6 +346,7 @@ pub(crate) fn feed_with_state<R>(
             | DialogOwner::Recovery
             | DialogOwner::Overwrite
             | DialogOwner::SaveChanges { .. }
+            | DialogOwner::Debugger
             | DialogOwner::UnsandboxedHome(_) => (true, None),
         },
     }
@@ -429,6 +425,9 @@ pub(crate) fn feed(
                     DialogOwner::SaveChanges { can_save } => {
                         let answer = super::save_question::answer(resolution, can_save);
                         services.dialog.answered = Some(answer);
+                    }
+                    DialogOwner::Debugger => {
+                        debugger::answer(resolution, editor, &mut services.plugins);
                     }
                     DialogOwner::UnsandboxedHome(os) => {
                         super::unsandboxed_home::answer(

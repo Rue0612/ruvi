@@ -1,6 +1,7 @@
 //! The panel at the left of the windows: keeps the editor's layout in step
 //! with the file tree's sidebar, and hands it its keys and mouse.
 
+use crate::config::FileTreeLayout;
 use crate::features::file_tree::{self, sidebar::SidebarMouse};
 use crate::*;
 
@@ -45,11 +46,15 @@ pub(crate) fn reload(plugins: &mut PluginHost) {
     }
 }
 
-/// Focuses the sidebar when a window move to the left ran into it.
+/// Focuses the sidebar, or the debugger's panel in its place, when a window
+/// move to the left ran into it.
 pub(crate) fn enter(editor: &mut EditorState, services: &mut RuntimeServices) {
-    if editor.take_side_panel_entry()
-        && let Some(tree) = services.plugins.get_mut::<FileTree>()
-    {
+    if !editor.take_side_panel_entry() {
+        return;
+    }
+    if editor.shown_debug_areas().panel.is_some() {
+        debugger::focus_panel(&mut services.plugins);
+    } else if let Some(tree) = services.plugins.get_mut::<FileTree>() {
         tree.focus();
     }
 }
@@ -57,12 +62,14 @@ pub(crate) fn enter(editor: &mut EditorState, services: &mut RuntimeServices) {
 /// Takes `file_tree_layout` and `file_tree_width` from a saved config.
 pub(crate) fn configure(config: &RuviConfig, plugins: &mut PluginHost) {
     let sidebar = config.file_tree_sidebar().filter(|_| config.file_tree);
+    let preview = config.file_tree && config.file_tree_layout == FileTreeLayout::Preview;
     // The box is the tree's own default, so it can still load when it opens.
-    if sidebar.is_some() {
+    if sidebar.is_some() || preview {
         plugins.load(file_tree::PLUGIN_NAME);
     }
     if let Some(tree) = plugins.get_mut::<FileTree>() {
         tree.set_sidebar(sidebar);
+        tree.set_preview(preview);
     }
 }
 

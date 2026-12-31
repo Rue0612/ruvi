@@ -20,12 +20,15 @@ use serde_json::Value;
 use tokio::sync::mpsc as async_mpsc;
 
 use super::client::{ClientOptions, INITIALIZE_TIMEOUT, LspClient, ServerCommand};
-use super::connection::Incoming;
-use super::mailbox::{self, IncomingKey, IncomingReceiver};
+use super::mailbox;
 use super::manager_roots::{ResolvedRoot, StartingServer, resolve_roots, shutdown_all_concurrent};
 
 pub(super) use super::manager_roots::{AttachState, StartComplete, StartFinished};
 pub use super::manager_roots::{default_response, find_root};
+
+mod events;
+use events::EventSender;
+pub use events::{ServerEvent, ServerEvents};
 
 /// How to start one kind of server (built from Ruvi's server catalog).
 #[derive(Clone, Debug, PartialEq)]
@@ -75,11 +78,6 @@ impl<F: Fn(&Path) -> bool + Send + Sync> WorkspaceTrust for F {
         self(root)
     }
 }
-
-/// Messages from every running server, tagged with the server they came from.
-pub type ServerEvents = mailbox::Receiver<(ServerKey, IncomingKey), (ServerKey, Incoming)>;
-
-type EventSender = mailbox::Sender<(ServerKey, IncomingKey), (ServerKey, Incoming)>;
 
 /// Outcome of driving [`LspManager::start_attach`] and [`LspManager::finish_start`]
 /// to completion in tests.
@@ -374,62 +372,6 @@ impl LspManager {
                 },
             })
             .collect()
-    }
-
-    /// Adds an already started client (a TCP server, or a test double),
-    /// sends it `settings` and starts routing its messages.
-    pub fn insert_client(
-        &mut self,
-        key: ServerKey,
-        client: LspClient,
-        incoming: IncomingReceiver,
-        settings: Option<Value>,
-    ) -> Arc<LspClient> {
-        if let Some(settings) = &settings {
-            let _ = client.notify::<lsp_types::notification::DidChangeConfiguration>(
-                &lsp_types::DidChangeConfigurationParams {
-                    settings: settings.clone(),
-                },
-            );
-        }
-        let client = Arc::new(client);
-        self.forward(key.clone(), Arc::clone(&client), incoming, settings);
-        self.clients.insert(key, Arc::clone(&client));
-        client
-    }
-
-    fn forward(
-        &self,
-        key: ServerKey,
-        client: Arc<LspClient>,
-        mut incoming: IncomingReceiver,
-        settings: Option<Value>,
-    ) {
-        let events = self.events.clone();
-        // Holds only a weak handle so a stopped server's client can drop.
-        let weak = Arc::downgrade(&client);
-        drop(client);
-        tokio::spawn(async move {
-            while let Some(message) = incoming.recv().await {
-                if let Incoming::Request(req) = &message {
-                    let client = weak.upgrade();
-                    let answer = client
-                        .as_ref()
-                        .and_then(|c| c.handle_registration(&req.method, req.params.as_ref()))
-                        .or_else(|| default_response(req, settings.as_ref()));
-                    if let Some(answer) = answer {
-                        if let Some(client) = client {
-                            let _ = client.respond(&req.id, answer.as_ref());
-                        }
-                        continue;
-                    }
-                }
-                let delivery = mailbox::delivery(&message).map(|k| (key.clone(), k));
-                if events.send(delivery, (key.clone(), message)).is_err() {
-                    break;
-                }
-            }
-        });
     }
 
     /// Replaces the server definitions (a server was installed, updated,

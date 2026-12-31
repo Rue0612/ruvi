@@ -27,6 +27,8 @@ use ruvi_tui::ui::{
     CellGrid, CellModifiers, Color, MouseButton, MouseEvent, MouseKind, sanitize_text,
 };
 
+#[path = "file_tree_copy.rs"]
+mod copy;
 #[path = "file_tree_found.rs"]
 mod found;
 #[path = "file_tree_hints.rs"]
@@ -41,6 +43,8 @@ mod marks;
 mod menu;
 #[path = "file_tree_plugin.rs"]
 mod plugin;
+#[path = "file_tree_preview.rs"]
+pub mod preview;
 #[path = "file_tree_render.rs"]
 mod render;
 #[path = "file_tree_sidebar.rs"]
@@ -76,6 +80,8 @@ pub enum FileTreeOutcome {
     Close,
     /// User activated a file to open in the active editor window.
     OpenFile(PathBuf),
+    /// User asked for the `:` command line.
+    CommandLine,
     /// User yanked an entry's path (`y`) for clipboard/register storage.
     YankPath(String),
     /// An entry was renamed or moved on disk.
@@ -152,6 +158,7 @@ const TREE_OPEN: &str = "Open file or toggle folder";
 const TREE_PARENT: &str = "Collapse folder or go to parent";
 const TREE_CLOSE: &str = "Close file tree";
 const TREE_LEAVE: &str = "Go from the sidebar to the code";
+const TREE_COMMAND: &str = "Open the command line";
 const TREE_DOWN: &str = "Move down";
 const TREE_UP: &str = "Move up";
 
@@ -170,6 +177,7 @@ pub(crate) const KEYS_POPUP: &[DefaultBinding] = &[
     row(CONTEXT, "<C-Right>", "file_tree.leave", TREE_LEAVE),
     row(CONTEXT, "<C-w>l", "file_tree.leave", TREE_LEAVE),
     row(CONTEXT, "<C-w>w", "file_tree.leave", TREE_LEAVE),
+    row(CONTEXT, ":", "file_tree.command_line", TREE_COMMAND),
     row(
         CONTEXT,
         "<Esc>",
@@ -240,6 +248,8 @@ pub struct FileTree {
     side: sidebar::Side,
     /// The files of closed folders, for the filter.
     search: found::Search,
+    /// The selected file's text (`file_tree_layout = "preview"`).
+    preview: preview::Preview,
 }
 
 impl FileTree {
@@ -272,6 +282,7 @@ impl FileTree {
             unfiltered: 0,
             side: sidebar::Side::default(),
             search: found::Search::default(),
+            preview: preview::Preview::default(),
         }
     }
 
@@ -325,6 +336,7 @@ impl FileTree {
         self.prompt = None;
         self.clear_status();
         self.menu = None;
+        self.preview.clear();
     }
 
     /// Toggles the file tree open or closed.
@@ -614,6 +626,7 @@ impl FileTree {
                 }
                 FileTreeOutcome::None
             }
+            "file_tree.command_line" => FileTreeOutcome::CommandLine,
             "file_tree.down" => {
                 self.clear_status();
                 if !self.entries.is_empty() && self.selected + 1 < self.entries.len() {
@@ -801,6 +814,16 @@ impl FileTree {
                 Some(FileTreeOutcome::None)
             }
             MouseKind::ScrollDown | MouseKind::ScrollUp if inside => {
+                // Over the file's text, the wheel moves the text.
+                let lines = MOUSE_WHEEL_ENTRIES.cast_signed();
+                let lines = if mouse.kind == MouseKind::ScrollDown {
+                    lines
+                } else {
+                    -lines
+                };
+                if self.preview.wheel(mouse, lines) {
+                    return Some(FileTreeOutcome::None);
+                }
                 if self.entries.is_empty() {
                     return None;
                 }
@@ -849,7 +872,7 @@ impl FileTree {
     /// current scroll so selecting a visible entry never makes the list jump.
     fn entry_at(&mut self, col: u16, row: u16, term_cols: u16, term_rows: u16) -> Option<usize> {
         let layout = self.layout(term_cols, term_rows);
-        let (area, list) = (layout.area, layout.list);
+        let (area, list) = (layout.row, layout.list);
         if col < area.col || col >= area.col.saturating_add(area.width) || row < list.row {
             return None;
         }
@@ -1158,7 +1181,7 @@ impl FileTree {
         if is_cut {
             if let Err(err) = fs::rename(&src, &dest) {
                 if err.kind() == ErrorKind::CrossesDevices {
-                    if let Err(copy_err) = copy_entry_safely(&src, &dest, src_meta.is_dir()) {
+                    if let Err(copy_err) = copy::copy_entry(&src, &dest) {
                         return self.set_error(format!("Move failed: {copy_err}"));
                     }
                     let rm_res = if src_meta.is_dir() {
@@ -1184,7 +1207,7 @@ impl FileTree {
                 new_path: dest,
             }
         } else {
-            if let Err(err) = copy_entry_safely(&src, &dest, src_meta.is_dir()) {
+            if let Err(err) = copy::copy_entry(&src, &dest) {
                 return self.set_error(format!("Copy failed: {err}"));
             }
             self.expand_ancestors(&dest);
@@ -1496,6 +1519,7 @@ pub fn plugin_spec(
     have_nerd_font: bool,
     wake: Wake,
     lister: Lister,
+    pane: Box<dyn preview::Pane>,
 ) -> PluginSpec {
     PluginSpec {
         name: PLUGIN_NAME,
@@ -1506,6 +1530,7 @@ pub fn plugin_spec(
             let mut tree = FileTree::new(root, float_id, have_nerd_font);
             tree.set_search(lister, Arc::clone(&wake));
             tree.set_wake(wake);
+            tree.set_pane(pane);
             Box::new(tree)
         }),
     }
@@ -1655,47 +1680,34 @@ fn is_self_or_descendant(src_dir: &Path, dest_dir: &Path) -> bool {
     {
         return true;
     }
-    let norm_src = lexical_normalize(src_dir);
-    let norm_dest = lexical_normalize(dest_dir);
+    let norm_src = ruvi_core::path_util::lexical_normalize(src_dir);
+    let norm_dest = ruvi_core::path_util::lexical_normalize(dest_dir);
     norm_dest == norm_src || norm_dest.starts_with(&norm_src)
 }
 
-fn lexical_normalize(path: &Path) -> PathBuf {
-    let mut out = PathBuf::new();
-    for comp in path.components() {
-        match comp {
-            Component::CurDir => {}
-            Component::ParentDir => {
-                if !out.pop() {
-                    out.push(comp.as_os_str());
-                }
-            }
-            other => out.push(other.as_os_str()),
-        }
-    }
-    out
-}
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
 
-fn copy_entry_safely(src: &Path, dest: &Path, is_dir: bool) -> std::io::Result<()> {
-    if !is_dir {
-        fs::copy(src, dest)?;
-        return Ok(());
-    }
+    use super::is_self_or_descendant;
 
-    fs::create_dir_all(dest)?;
-    for entry_res in fs::read_dir(src)? {
-        let entry = entry_res?;
-        let child_src = entry.path();
-        let child_meta = fs::symlink_metadata(&child_src)?;
-        if child_meta.file_type().is_symlink() {
-            continue;
-        }
-        let child_dest = dest.join(entry.file_name());
-        if child_meta.is_dir() {
-            copy_entry_safely(&child_src, &child_dest, true)?;
-        } else if child_meta.is_file() {
-            fs::copy(&child_src, &child_dest)?;
-        }
+    #[test]
+    fn is_self_or_descendant_clamps_root_parent_traversal() {
+        assert!(is_self_or_descendant(
+            Path::new("/nonexistent_ruvi_src"),
+            Path::new("/../nonexistent_ruvi_src/child"),
+        ));
+        assert!(is_self_or_descendant(
+            Path::new("/nonexistent_ruvi_src/../.."),
+            Path::new("/nonexistent_ruvi_other"),
+        ));
+        assert!(is_self_or_descendant(
+            Path::new("/.."),
+            Path::new("/nonexistent_ruvi_other"),
+        ));
+        assert!(!is_self_or_descendant(
+            Path::new("/../nonexistent_ruvi_a"),
+            Path::new("/../nonexistent_ruvi_b"),
+        ));
     }
-    Ok(())
 }

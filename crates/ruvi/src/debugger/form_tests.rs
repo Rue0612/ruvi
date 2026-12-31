@@ -74,6 +74,7 @@ fn enter_saves_what_was_typed_in_each_field() {
         condition: Some("b == 3".to_owned()),
         hits: Some(">= 5".to_owned()),
         message: Some("b={b}".to_owned()),
+        waiting: false,
     };
     assert_eq!(saved(&requests), &expected);
     assert!(!rig.host.has_focus());
@@ -127,11 +128,12 @@ fn a_paste_goes_to_the_field_on_one_line() {
 #[test]
 fn a_click_chooses_the_field() {
     let mut rig = Rig::open(None);
-    let area = area(TERM).unwrap();
+    let block = block("Breakpoint at main.rs:3");
+    let area = block.content(area(&block, TERM).unwrap());
     let click = MouseEvent {
         kind: MouseKind::Down(MouseButton::Left),
         column: area.col + 30,
-        row: area.row + FIRST_FIELD + 2 * FIELD_STEP,
+        row: area.row + 2 * FIELD_STEP,
         modifiers: ruvi_tui::ui::KeyModifiers::default(),
     };
     rig.host

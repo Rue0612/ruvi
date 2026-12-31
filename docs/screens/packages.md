@@ -29,6 +29,10 @@ A mark says where each package stands: `✓` installed or found in PATH, `↑` u
 
 A language or a plugin is listed when one of its packages is installed, found in PATH, asked for by `config.toml`, failed, or was removed since the screen was opened.
 
+With too few rows for the list and the details together, `<Tab>` gives the details the whole window, and `<Tab>` again goes back to the list.
+
+![The details in the whole window of a short terminal](https://raw.githubusercontent.com/Rue0612/ruvi-media/ca62c63929a1da6e3cef564f469e08ec0803e1c7/ruvi/stitch-20261230/546-depois-2.png)
+
 ## Actions
 
 The command is `packages.open` (`:packages`). The keys inside are fixed.
@@ -45,13 +49,14 @@ The command is `packages.open` (`:packages`). The keys inside are fixed.
 | `/` | Filter by name, kind or state |
 | `<Esc>` | Clear the filter, then the message, then close |
 | `q` | Close; the work goes on |
+| `:` | Close and open the command line |
 
 ## Colors
 
 | On screen | Theme key |
 | --- | --- |
-| Box | The shared block: `float_bg` mixed with `fg`, bar in `gutter_fg` |
-| Selected row | `dialog_selected_bg`, bar in `float_border_fg` |
+| Box | The shared block: `dialog_bg`, or `float_bg` mixed with `fg`, bar in `gutter_fg` |
+| Selected row | `dialog_selected_bg`, `dialog_selected_fg` if the theme sets it ([decision 0128](../decisions/0128-the-selected-row-can-be-a-full-block.md)), bar in `float_border_fg` |
 | Details panel | `float_bg`; its title in `float_title_fg` |
 | Text, quiet text, keys | `float_fg`, `gutter_fg`, `dialog_key_fg` |
 | Installed, update available, failed, running | `packages_ok_fg`, `packages_outdated_fg`, `packages_failed_fg`, `packages_busy_fg` |

@@ -144,17 +144,9 @@ fn parse_base_addr(s: &str) -> Result<Option<(LineAddr, &str)>, ModalError> {
     }))
 }
 
-/// The last row a command may name. A text that ends with a newline has no
-/// line after it, though the cursor can go there.
+/// The last row a command may name.
 pub(crate) fn last_text_row(buf: &Buffer) -> usize {
-    let rows = buf.len_lines().max(1);
-    let rope = buf.rope();
-    let ends_with_newline = rows > 1 && rope.line_to_byte(rows - 1) == rope.len_bytes();
-    if ends_with_newline {
-        rows - 2
-    } else {
-        rows - 1
-    }
+    buf.len_lines() - 1
 }
 
 /// What addresses are read against.

@@ -3,7 +3,7 @@
 //!
 //! The owner calls [`FilePreview::show`] at every tick with what is selected
 //! and [`FilePreview::draw`] with the area it goes in. The reading is in
-//! [`reader`], on a thread of its own: neither call waits for a file.
+//! [`mod@reader`], on a thread of its own: neither call waits for a file.
 
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
@@ -12,14 +12,14 @@ use std::time::{Duration, Instant};
 
 use ropey::Rope;
 use ruvi_core::editor::EditorState;
+use ruvi_core::file_lines::line_count;
 use ruvi_core::layout::Rect;
 use ruvi_core::treesitter::ColorSpan;
 use ruvi_tui::ui::{
-    CellGrid, FileText, MouseEvent, UiTheme, draw_file_text, draw_no_file_text, file_text_lines,
-    fill_file_text,
+    CellGrid, FileText, MouseEvent, UiTheme, draw_file_text, draw_no_file_text, fill_file_text,
 };
 
-use self::reader::{Answer, Job, OpenFile, Reader};
+use self::reader::{Answer, Job, OpenFile, Reader, reader};
 
 #[path = "file_preview_reader.rs"]
 mod reader;
@@ -101,7 +101,7 @@ impl FilePreview {
     /// An empty preview. `wake` asks the event loop for a tick.
     pub(crate) fn new(wake: Arc<dyn Fn() + Send + Sync>) -> Self {
         Self {
-            reader: Reader::new(wake),
+            reader: reader(wake),
             subject: None,
             shown: Shown::Nothing,
             asked: None,
@@ -242,7 +242,7 @@ impl FilePreview {
     /// The first line to show, with no more empty rows than needed.
     fn top_of(&self, shown: &Text, rows: usize) -> usize {
         let from_row = || shown.row.unwrap_or(0).saturating_sub(rows / ABOVE_ROW);
-        let last = file_text_lines(&shown.rope).saturating_sub(rows);
+        let last = line_count(&shown.rope).saturating_sub(rows);
         self.top.get().unwrap_or_else(from_row).min(last)
     }
 

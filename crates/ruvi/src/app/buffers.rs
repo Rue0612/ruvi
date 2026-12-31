@@ -32,12 +32,12 @@ pub(crate) fn sync_buffer_services(
     }
 
     for (&bid, maybe_path) in &current_ids {
-        // A new buffer starts with the config.toml indent; `:set` changes it
+        // A new buffer starts with the config.toml options; `:set` changes it
         // for this session only, and `.editorconfig`/guess-indent run below.
         if !services.known_buffers.contains_key(&bid)
             && let Some(buf) = editor.buffer_mut(bid)
         {
-            config.apply_indent_defaults(buf.options_mut());
+            config.apply_buffer_defaults(buf.options_mut());
         }
         let prev_path = services.known_buffers.get(&bid).cloned().flatten();
         let Some(ref path) = *maybe_path else {
@@ -150,7 +150,6 @@ pub(crate) fn on_buffer_saved(
     };
 
     if let Some(ref mut w) = services.watcher {
-        w.suppress_self_save(path, DEFAULT_SELF_SAVE_SUPPRESS);
         let _ = w.watch_buffer_file(path);
     }
 
@@ -234,6 +233,7 @@ pub(crate) fn persist_state_on_exit(
     }
 
     services.history.save(&services.persistent_state);
+    services.history.save_breakpoints(editor);
 }
 
 pub(crate) fn process_watcher_events(
@@ -289,32 +289,7 @@ pub(crate) fn process_watcher_events(
                     .collect();
 
                 for bid in matching_ids {
-                    let is_dirty = editor.buffer(bid).is_some_and(Buffer::is_dirty);
-                    let suppressed = services
-                        .watcher
-                        .as_ref()
-                        .is_some_and(|w| w.is_suppressed(&changed_path, now));
-                    match evaluate_external_change(
-                        &changed_path,
-                        is_dirty,
-                        modal.autoread(),
-                        suppressed,
-                    ) {
-                        FileChangeDecision::IgnoreSelfSave => {}
-                        FileChangeDecision::Reload => {
-                            let shown = match editor.reload_same_file(bid) {
-                                Ok(_) => format!("Reloaded {}", changed_path.display()),
-                                Err(err @ IoError::Moved(..)) => format!("WARN: {err}"),
-                                Err(_) => continue,
-                            };
-                            modal.set_status_message(Some(shown));
-                            changed = true;
-                        }
-                        FileChangeDecision::WarnDirty(msg) => {
-                            modal.set_status_message(Some(msg));
-                            changed = true;
-                        }
-                    }
+                    changed |= file_changed(&changed_path, bid, editor, modal);
                 }
             }
             WatchEvent::BufferFileRemoved(removed_path) => {
@@ -339,6 +314,32 @@ pub(crate) fn process_watcher_events(
     }
 
     changed
+}
+
+/// The file of buffer `bid`, at `path`, was written, by Ruvi or by someone
+/// else. Returns `true` when the screen changed.
+fn file_changed(
+    path: &std::path::Path,
+    bid: BufferId,
+    editor: &mut EditorState,
+    modal: &mut ModalEngine,
+) -> bool {
+    let Some(buffer) = editor.buffer(bid) else {
+        return false;
+    };
+    let unchanged = buffer.is_file_unchanged();
+    let decision = evaluate_external_change(path, buffer.is_dirty(), modal.autoread(), unchanged);
+    let message = match decision {
+        FileChangeDecision::Unchanged => return false,
+        FileChangeDecision::WarnDirty(message) => message,
+        FileChangeDecision::Reload => match editor.reload_same_file(bid) {
+            Ok(_) => format!("Reloaded {}", path.display()),
+            Err(err @ IoError::Moved(..)) => format!("WARN: {err}"),
+            Err(_) => return false,
+        },
+    };
+    modal.set_status_message(Some(message));
+    true
 }
 
 /// The repository's `HEAD` or index changed. Returns `true` when the branch shown did.
@@ -410,3 +411,7 @@ pub(crate) fn redraw_wake(wake_tx: mpsc::SyncSender<AppEvent>) -> Arc<dyn Fn() +
         let _ = wake_tx.try_send(AppEvent::Redraw);
     })
 }
+
+#[cfg(test)]
+#[path = "buffers_tests.rs"]
+mod tests;

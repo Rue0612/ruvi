@@ -90,3 +90,25 @@ fn a_window_shows_the_breakpoints_of_its_rows() {
         BTreeMap::from([(BufferRow(1), BreakpointKind::Plain)])
     );
 }
+
+#[test]
+fn saved_breakpoints_reach_open_files_and_those_opened_later() {
+    let dir = tempfile::tempdir().unwrap();
+    let real = dir.path().canonicalize().unwrap();
+    let (open, later) = (real.join("a.rs"), real.join("b.rs"));
+    fs::write(&open, "a\nb\n").unwrap();
+    fs::write(&later, "a\nb\n").unwrap();
+    let link = real.join("link.rs");
+    std::os::unix::fs::symlink(&later, &link).unwrap();
+    let mut editor = EditorState::new();
+    editor.open_file(&open).unwrap();
+    let mut points = Breakpoints::default();
+    points.set(1, Breakpoint::default());
+    let files = [open.clone(), later].map(|path| (path, points.clone()));
+    editor.add_saved_breakpoints(files.into());
+    let id = editor.active_buffer_id();
+    assert!(editor.buffer(id).unwrap().breakpoints().get(1).is_some());
+    editor.open_file(&link).unwrap();
+    assert!(editor.active_buffer().breakpoints().get(1).is_some());
+    assert_eq!(editor.breakpoints().len(), 2);
+}

@@ -39,6 +39,15 @@ impl Adapter {
         self.send(json!({"seq": 0, "type": "event", "event": name, "body": body}))
             .await;
     }
+
+    /// Receives `command`, answers it, and returns its arguments.
+    pub(super) async fn answer(&mut self, command: &str, body: Value) -> Value {
+        let mut request = self.receive().await;
+        assert_eq!(request["command"], command);
+        self.send(success(request["seq"].as_i64().unwrap(), &body))
+            .await;
+        request["arguments"].take()
+    }
 }
 
 /// The client's two halves of a stream, and the adapter at its other end.

@@ -10,6 +10,7 @@ mod convert;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
+use crate::external_plugins::confirm::without_asker;
 use ruvi_core::flow::{
     FlowActionEvent, FlowLayout, FlowLines, FlowOpenSpec, FlowSession, FlowSnapshot, FlowStore,
     FlowUpdateSpec,
@@ -25,8 +26,8 @@ use ruvi_tui::ui::{CellGrid, UiTheme};
 
 use self::convert::{
     flow_err_to_rpc, from_proto_filter_update, from_proto_layout, from_proto_mode,
-    jump_target_from, map_columns, map_edges, map_ends, map_filters, map_groups, map_nodes,
-    map_spans,
+    jump_target_from, map_actions, map_columns, map_edges, map_ends, map_filters, map_groups,
+    map_nodes, map_spans,
 };
 
 /// Editor navigation target requested when a flow activates or switches nodes.
@@ -145,7 +146,7 @@ impl PluginFlows {
             .get(params.flow.0)
             .map(|s| (s.active_node.clone(), s.active_target().clone()));
         let spec = FlowUpdateSpec {
-            title: params.title,
+            title: params.title.as_deref().map(without_asker),
             nodes: params.nodes.map(map_nodes),
             edges: params.edges.map(map_edges),
             upsert_nodes: map_nodes(params.upsert_nodes),
@@ -158,7 +159,10 @@ impl PluginFlows {
             active_filter: from_proto_filter_update(params.active_filter),
             groups: params.groups.map(map_groups),
             columns: params.columns.map(map_columns),
+            stages: params.stages.map(map_columns),
+            folders: params.folders,
             summary: params.summary.map(map_spans),
+            map_actions: params.actions.map(map_actions),
         };
         self.store
             .update(plugin, params.flow.0, spec)
@@ -305,6 +309,24 @@ impl PluginFlows {
         }
     }
 
+    /// Tells the plugin of flow `id` to run action `action` of its whole
+    /// map, if it still offers it.
+    pub fn trigger_on_map(&mut self, id: u64, action: &str) {
+        let session = self.store.get(id);
+        let offers = |s: &&FlowSession| s.map_actions.iter().any(|a| a.id == action);
+        if let Some(session) = session.filter(offers) {
+            self.outbox.push(FlowOutgoing::Action {
+                plugin: session.plugin.clone(),
+                params: UiFlowActionParams {
+                    flow: FlowId(id),
+                    node: None,
+                    action: action.to_owned(),
+                    text: None,
+                },
+            });
+        }
+    }
+
     /// Sends `text` to action `action` of node `node` of flow `id`, which
     /// asked for it.
     pub fn send_text(&mut self, id: u64, (node, action): (&str, &str), text: &str) {
@@ -420,7 +442,7 @@ impl PluginFlows {
             plugin: event.plugin,
             params: UiFlowActionParams {
                 flow: FlowId(event.flow),
-                node: event.node,
+                node: Some(event.node),
                 action: event.action,
                 text: event.text,
             },
@@ -435,7 +457,7 @@ pub(super) fn session_of(
 ) -> Result<FlowSession, ResponseError> {
     let mut store = FlowStore::new();
     let mut spec = open_spec(params);
-    if spec.layout == FlowLayout::Columns {
+    if spec.layout.is_board() {
         // A minimap says where something is, which a board doesn't.
         spec.layout = FlowLayout::Around;
     }
@@ -448,7 +470,7 @@ pub(super) fn session_of(
 
 fn open_spec(params: UiFlowOpenParams) -> FlowOpenSpec {
     FlowOpenSpec {
-        title: params.title,
+        title: params.title.as_deref().map(without_asker),
         nodes: map_nodes(params.nodes),
         edges: map_edges(params.edges),
         active: params.active,
@@ -458,8 +480,12 @@ fn open_spec(params: UiFlowOpenParams) -> FlowOpenSpec {
         active_filter: params.active_filter,
         layout: from_proto_layout(params.layout),
         columns: map_columns(params.columns),
+        stages: map_columns(params.stages),
+        folders: params.folders,
+        map_name: params.map_name,
         summary: map_spans(params.summary),
         back: params.back,
+        map_actions: map_actions(params.actions),
     }
 }
 

@@ -20,6 +20,10 @@ After the first screen, Ruvi installs what `ensure_installed`, the `[plugin.<nam
 
 Versions change only when you ask: `ruvi --update-grammar all`, `ruvi --update-server all`, `ruvi --update-plugin all`, or `u` in `:packages`.
 
+## Grammars
+
+A grammar is code that runs inside Ruvi. Ruvi fetches its source with `git`, at the commit in `packages.lock`, and compiles it on your machine. That needs `git` and a C compiler. No grammar comes already compiled for now.
+
 ## External plugins
 
 ```toml
@@ -103,6 +107,7 @@ Keys:
 - `r` — Roll back, or bring back what you just removed. It says which packages of the row have no previous version
 - `/` — Filter by name, kind or state (`update`, `failed`); `<CR>` keeps the filter
 - `<Esc>` — Clear the filter, then the message, then close
+- `:` — Close and open the command line
 - `q` — Close; changes go on in the background, and what they say at the end waits for you here
 
 New plugin releases are only checked when you press `u` or `U`. A package in `ensure_installed` comes back at the next start if you remove it. After you close the screen, `ruvi --rollback-grammar`, `--rollback-server` or `--rollback-plugin` brings back a removed package. Theme keys: `packages_ok_fg`, `packages_outdated_fg`, `packages_failed_fg`, `packages_busy_fg`.
@@ -117,7 +122,7 @@ The others are in `:help cli`.
 ## Files
 
 - `~/.config/ruvi/packages.lock` — Locked versions
-- `~/.local/share/ruvi/grammars/<lang>/` — Grammars: the compiled parser and its queries. The C source is removed once it compiles; `ruvi --update-grammar all` also removes it from grammars installed by an earlier Ruvi
+- `~/.local/share/ruvi/grammars/<lang>/` — Grammars: the compiled parser, its queries and their licenses. The C source is removed after compiling; `ruvi --update-grammar all` also removes it from grammars installed by an earlier Ruvi
 - `~/.local/share/ruvi/servers/<name>/` — Servers
 - `~/.local/share/ruvi/plugins/<name>/` — Plugins
 - `~/.local/share/ruvi/plugin-sidecars/<plugin>/<name>/` — Sidecars

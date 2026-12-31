@@ -11,6 +11,7 @@ use regex::{Regex, RegexBuilder};
 use ruvi_core::buffer::Buffer;
 use ruvi_core::coords::{BufferRow, CharIdx, VisualRow};
 use ruvi_core::editor::BufferId;
+use ruvi_core::file_lines::text_end_byte;
 use thiserror::Error;
 
 use crate::actions::ModalError;
@@ -259,9 +260,12 @@ pub(crate) fn forward_effective_start(buf: &Buffer, m: &SearchMatch) -> usize {
 pub fn find_all_matches(buf: &Buffer, regex: &Regex) -> Vec<SearchMatch> {
     let rope = buf.rope();
     let text = rope.to_string();
+    let text_end = text_end_byte(rope).0;
     let mut out = Vec::new();
 
-    for m in regex.find_iter(&text) {
+    // No line starts after the last line break.
+    let in_lines = |m: &regex::Match<'_>| m.start() <= text_end;
+    for m in regex.find_iter(&text).take_while(in_lines) {
         let start_byte = m.start();
         let end_byte = m.end();
         let start_char = CharIdx(rope.byte_to_char(start_byte));
@@ -587,19 +591,7 @@ impl SearchEngine {
     }
 
     /// Compiles and executes a committed search for `pattern` (or `last_pattern` if empty),
-    /// recording history, direction, and activating `hlsearch`.
-    pub fn execute_search(
-        &mut self,
-        buf: &Buffer,
-        from_byte: usize,
-        pattern: &str,
-        dir: SearchDirection,
-        count: usize,
-    ) -> Result<SearchJump, ModalError> {
-        self.execute_search_in(BufferId(0), buf, from_byte, pattern, dir, count)
-    }
-
-    /// Buffer-ID-keyed variant of [`Self::execute_search`] that populates and reuses the cache.
+    /// recording history, direction, and activating `hlsearch`. Reuses the cached matches.
     pub fn execute_search_in(
         &mut self,
         buffer_id: BufferId,
@@ -646,17 +638,6 @@ impl SearchEngine {
     }
 
     /// Evaluates a live `incsearch` preview without mutating history or `last_pattern`.
-    pub fn preview_incsearch(
-        &mut self,
-        buf: &Buffer,
-        origin_byte: usize,
-        pattern: &str,
-        dir: SearchDirection,
-    ) -> Result<SearchJump, ModalError> {
-        self.preview_incsearch_in(BufferId(0), buf, origin_byte, pattern, dir)
-    }
-
-    /// Buffer-ID-keyed variant of [`Self::preview_incsearch`] that populates the search cache.
     pub fn preview_incsearch_in(
         &mut self,
         buffer_id: BufferId,

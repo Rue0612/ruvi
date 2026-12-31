@@ -16,16 +16,18 @@
 //! ```
 //!
 //! The parser is compiled once with the system C compiler and cached in
-//! `lib/`; later loads just open the cached library, and only when a file of
-//! that language is opened. Removing the directory uninstalls the language;
+//! `lib/`, or comes already compiled (decision 0083). Later loads just open
+//! that library, and only when a file of that language is opened. Removing the directory uninstalls the language;
 //! listing it in `disabled` turns it off without removing it.
 
+use super::highlights::{Highlights, additions_for};
 use super::library;
+use super::manifest::{GrammarManifest, read_manifest, valid_ident, validate_manifest};
+use super::queries::Indents;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
-use serde::{Deserialize, Serialize};
 use tree_sitter::{Language, Query};
 
 /// Errors raised while finding, compiling or loading a grammar.
@@ -68,8 +70,9 @@ pub enum GrammarError {
 pub struct LanguageConfig {
     name: String,
     language: Language,
-    highlights: Query,
-    folds: Option<Query>,
+    pub(super) highlights: Highlights,
+    pub(super) folds: Option<Query>,
+    pub(super) indents: Indents,
 }
 
 impl LanguageConfig {
@@ -78,37 +81,18 @@ impl LanguageConfig {
     /// # Errors
     /// Returns [`GrammarError::Query`] when the query does not compile.
     pub fn new(name: &str, language: Language, highlights: &str) -> Result<Self, GrammarError> {
-        let highlights = Query::new(&language, highlights).map_err(|err| GrammarError::Query {
-            name: name.to_owned(),
-            message: err.to_string(),
-        })?;
+        let highlights =
+            Highlights::new(&language, highlights).map_err(|err| GrammarError::Query {
+                name: name.to_owned(),
+                message: err.to_string(),
+            })?;
         Ok(Self {
             name: name.to_owned(),
             language,
             highlights,
             folds: None,
+            indents: Indents::default(),
         })
-    }
-
-    /// Adds a `folds.scm` query. A query that does not compile (for example
-    /// one written for another grammar version) is logged and ignored, so
-    /// highlighting still works without folds.
-    #[must_use]
-    pub fn with_folds(mut self, folds: &str) -> Self {
-        if folds.trim().is_empty() {
-            return self;
-        }
-        match Query::new(&self.language, folds) {
-            Ok(query) => self.folds = Some(query),
-            Err(err) => log::warn!("ignoring folds.scm for `{}`: {err}", self.name),
-        }
-        self
-    }
-
-    /// The compiled `folds.scm` query, if the package has a valid one.
-    #[must_use]
-    pub const fn folds(&self) -> Option<&Query> {
-        self.folds.as_ref()
     }
 
     /// The grammar's name (also its filetype, e.g. `rust`).
@@ -126,56 +110,8 @@ impl LanguageConfig {
     /// The compiled `highlights.scm` query.
     #[must_use]
     pub const fn highlights(&self) -> &Query {
-        &self.highlights
+        self.highlights.query()
     }
-}
-
-/// `grammar.toml` contents of an installed grammar package.
-#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
-pub struct GrammarManifest {
-    /// Grammar / filetype name, e.g. `python`.
-    pub name: String,
-    /// File extensions without the dot, e.g. `["py", "pyi"]`.
-    #[serde(default)]
-    pub file_types: Vec<String>,
-    /// Exact file names, e.g. `["SConstruct"]`.
-    #[serde(default)]
-    pub file_names: Vec<String>,
-    /// C symbol suffix when it differs from `name` (`tree_sitter_<symbol>`).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub symbol: Option<String>,
-    /// Installed grammars whose `highlights.scm` is appended to this one's
-    /// (C++ reuses C, TypeScript reuses JavaScript).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub inherits: Vec<String>,
-    /// Package layout version the package was installed with. Packages from
-    /// before stamping read as `0`; anything below [`PACKAGE_FORMAT`] is
-    /// outdated and gets reinstalled.
-    #[serde(default, skip_serializing_if = "is_zero")]
-    pub format: u32,
-    /// Repository the grammar was fetched from (recorded in `packages.lock`).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub url: Option<String>,
-    /// Exact commit the grammar was built from.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub rev: Option<String>,
-    /// Commit of the shared query repository used for missing queries.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub queries_rev: Option<String>,
-}
-
-/// Current grammar package layout version.
-///
-/// Bump it whenever installs start producing something old packages lack,
-/// so those packages are reinstalled: `2` added the catalog's extra queries
-/// (`folds.scm`, `indents.scm`); `3` records the exact source commits
-/// (`url`, `rev`, `queries_rev`) for `packages.lock`.
-pub const PACKAGE_FORMAT: u32 = 3;
-
-#[expect(clippy::trivially_copy_pass_by_ref, reason = "serde signature")]
-const fn is_zero(n: &u32) -> bool {
-    *n == 0
 }
 
 #[derive(Debug)]
@@ -385,7 +321,8 @@ pub fn remove_package(packages_dir: &Path, name: &str) -> Result<bool, GrammarEr
     Ok(true)
 }
 
-fn copy_dir(src: &Path, dst: &Path) -> std::io::Result<()> {
+/// Copies the files and directories of `src` into `dst`.
+pub(crate) fn copy_dir(src: &Path, dst: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(dst)?;
     for entry in std::fs::read_dir(src)? {
         let entry = entry?;
@@ -409,55 +346,6 @@ fn is_hidden(path: &Path) -> bool {
         .is_some_and(|n| n.starts_with('.'))
 }
 
-fn valid_ident(s: &str) -> bool {
-    !s.is_empty()
-        && s.chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
-}
-
-fn validate_manifest(manifest: &GrammarManifest) -> Result<(), String> {
-    if !valid_ident(&manifest.name) {
-        return Err(format!("invalid grammar name `{}`", manifest.name));
-    }
-    if let Some(symbol) = &manifest.symbol
-        && !valid_ident(symbol)
-    {
-        return Err(format!("invalid symbol `{symbol}`"));
-    }
-    if let Some(bad) = manifest.inherits.iter().find(|n| !valid_ident(n)) {
-        return Err(format!("invalid inherited grammar `{bad}`"));
-    }
-    Ok(())
-}
-
-/// Reads and validates `<dir>/grammar.toml`.
-///
-/// # Errors
-/// Returns [`GrammarError::Manifest`] when the file is missing or invalid.
-pub fn read_manifest(dir: &Path) -> Result<GrammarManifest, GrammarError> {
-    let path = dir.join("grammar.toml");
-    let err = |message: String| GrammarError::Manifest {
-        path: path.clone(),
-        message,
-    };
-    let text = std::fs::read_to_string(&path).map_err(|e| err(e.to_string()))?;
-    let manifest: GrammarManifest = toml::from_str(&text).map_err(|e| err(e.to_string()))?;
-    let valid_ident = |s: &str| {
-        !s.is_empty()
-            && s.chars()
-                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
-    };
-    if !valid_ident(&manifest.name) {
-        return Err(err(format!("invalid grammar name `{}`", manifest.name)));
-    }
-    if let Some(symbol) = &manifest.symbol
-        && !valid_ident(symbol)
-    {
-        return Err(err(format!("invalid symbol `{symbol}`")));
-    }
-    Ok(manifest)
-}
-
 /// Opens a package's parser and compiles its queries.
 fn load_package(package: &Package) -> Result<LanguageConfig, GrammarError> {
     // `tree-sitter-loader` guards compiles with a lock file keyed only by the
@@ -478,23 +366,48 @@ fn load_package(package: &Package) -> Result<LanguageConfig, GrammarError> {
         .clone()
         .unwrap_or_else(|| name.replace('-', "_"));
     let language = library::open_parser(&package.dir, &symbol, name).map_err(load_err)?;
-    // Own patterns first so they take precedence over inherited ones.
-    let read_highlights =
-        |dir: &Path| std::fs::read_to_string(dir.join("queries").join("highlights.scm"));
-    let mut highlights = read_highlights(&package.dir).unwrap_or_default();
+    let highlights = highlights_source(package);
+    let read_query = |file: &str| {
+        std::fs::read_to_string(package.dir.join("queries").join(file)).unwrap_or_default()
+    };
+    Ok(with_additions(package, &language, &highlights)
+        .map_or_else(|| LanguageConfig::new(name, language, &highlights), Ok)?
+        .with_folds(&read_query("folds.scm"))
+        .with_indents(&read_query("indents.scm")))
+}
+
+/// The highlights of a package. The last pattern of a node wins, so what the
+/// package inherits comes first and its own patterns after it.
+fn highlights_source(package: &Package) -> String {
+    let read = |dir: &Path| std::fs::read_to_string(dir.join("queries").join("highlights.scm"));
+    let mut source = String::new();
     for parent in &package.manifest.inherits {
-        let parent_dir = package.dir.parent().unwrap_or(&package.dir).join(parent);
-        match read_highlights(&parent_dir) {
-            Ok(text) => {
-                highlights.push('\n');
-                highlights.push_str(&text);
-            }
-            Err(_) => {
-                log::warn!("grammar `{name}` inherits `{parent}`, which is not installed");
-            }
+        if let Ok(text) = read(&package.dir.with_file_name(parent)) {
+            source.push_str(&text);
+            source.push('\n');
+        } else {
+            let name = &package.manifest.name;
+            log::warn!("grammar `{name}` inherits `{parent}`, which is not installed");
         }
     }
-    let folds =
-        std::fs::read_to_string(package.dir.join("queries").join("folds.scm")).unwrap_or_default();
-    Ok(LanguageConfig::new(name, language, &highlights)?.with_folds(&folds))
+    source.push_str(&read(&package.dir).unwrap_or_default());
+    source
+}
+
+/// The package with Ruvi's own patterns after its `highlights`. `None` when
+/// Ruvi has none for its repository, or they don't fit this version of it.
+fn with_additions(
+    package: &Package,
+    language: &Language,
+    highlights: &str,
+) -> Option<LanguageConfig> {
+    let GrammarManifest { name, url, .. } = &package.manifest;
+    let additions = additions_for(url.as_deref()?)?;
+    LanguageConfig::new(
+        name,
+        language.clone(),
+        &format!("{highlights}\n{additions}"),
+    )
+    .map_err(|err| log::warn!("coloring `{name}` without Ruvi's own patterns: {err}"))
+    .ok()
 }

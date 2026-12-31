@@ -13,6 +13,8 @@ use super::{LspStatus, Setup, SyncCommand, SyncHandle, SyncNotice};
 use crate::lsp::complete::CompletionRequest;
 
 const SERVER: &str = "timed";
+/// Where the server writes its process id.
+const LOG: &str = "server.log";
 const VERSION: BufferVersion = BufferVersion(1);
 
 /// Opens a file whose only server takes `delay` seconds to start.
@@ -20,8 +22,10 @@ fn open_with_server(dir: &Path, delay: &'static str) -> Option<(SyncHandle, Path
     let python = which_python().ok()?;
     let script = dir.join("server.py");
     std::fs::write(&script, TIMED_SERVER).unwrap();
+    let log = dir.join(LOG).display().to_string();
     let setup: Setup = Box::new(move || {
-        let definition = python_def(SERVER, &python, &script, "rust", &[delay]);
+        let args = [delay, "0", &log];
+        let definition = python_def(SERVER, &python, &script, "rust", &args);
         (vec![definition], Arc::new(|_: &Path| true))
     });
     let handle = SyncHandle::spawn(setup).unwrap();
@@ -112,5 +116,57 @@ fn restart_reaches_a_starting_server_and_keeps_the_question() {
         assert!(Instant::now() < deadline, "the question got no answer");
         std::thread::sleep(Duration::from_millis(5));
     }
+    handle.shutdown();
+}
+
+#[cfg(unix)]
+/// Kills the only running server, from outside.
+fn kill_server(log: &Path) {
+    let log = std::fs::read_to_string(log).unwrap();
+    let pid = log.lines().rev().find_map(|l| l.strip_prefix("START "));
+    let killed = std::process::Command::new("kill")
+        .args(["-9", pid.unwrap()])
+        .status();
+    assert!(killed.unwrap().success());
+}
+
+// Why: a crashed server stayed "running", so every file, also one opened
+// later, asked a server that was gone, and nothing told the user.
+#[cfg(unix)]
+#[test]
+fn a_server_that_stops_by_itself_is_told_and_can_be_restarted() {
+    let tmp = tempfile::tempdir().unwrap();
+    let Some((handle, file)) = open_with_server(tmp.path(), "0") else {
+        return;
+    };
+    wait_status(&handle, |s| !s.running.is_empty());
+    kill_server(&tmp.path().join(LOG));
+
+    let stopped = wait_status(&handle, |s| !s.failed.is_empty());
+    assert_eq!(stopped.running, []);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        match handle.try_notice() {
+            Some(SyncNotice::Stopped { server }) => {
+                assert_eq!(server, SERVER);
+                break;
+            }
+            Some(_) => {}
+            None => std::thread::sleep(Duration::from_millis(5)),
+        }
+        assert!(Instant::now() < deadline, "nobody was told");
+    }
+
+    handle.send(SyncCommand::Restart(Some(SERVER.into())));
+    announce(&handle, &file);
+    let again = wait_status(&handle, |s| !s.running.is_empty());
+    assert_eq!((again.running[0].1, again.failed.len()), (1, 0));
+
+    // A stop that was asked for is no crash.
+    handle.send(SyncCommand::Restart(None));
+    wait_status(&handle, |s| s.running.is_empty());
+    std::thread::sleep(Duration::from_millis(100));
+    let crash = |n: &SyncNotice| matches!(n, SyncNotice::Stopped { .. });
+    assert!(!std::iter::from_fn(|| handle.try_notice()).any(|n| crash(&n)));
     handle.shutdown();
 }

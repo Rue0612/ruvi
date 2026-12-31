@@ -1,13 +1,21 @@
 //! Read-only text views in a split: `:help` and `:messages`.
 
 use crate::*;
+use ruvi_core::file_lines::line_count;
+use ruvi_core::view_look::ViewLook;
 
 /// Filetype of the `:messages` view; reopening `:messages` reuses its window.
 pub(crate) const MESSAGES_FILETYPE: &str = "messages";
+/// Name of the `:messages` view, where a file has its own.
+const MESSAGES_NAME: &str = "Messages";
+/// Filetype of the `:checkhealth` view, as in Neovim.
+pub(crate) const HEALTH_FILETYPE: &str = "checkhealth";
 /// Filetype of the `:lspinfo` view; reopening `:lspinfo` reuses its window.
 pub(crate) const LSP_INFO_FILETYPE: &str = "lspinfo";
 /// Filetype of the `:plugins` view; reopening `:plugins` reuses its window.
 pub(crate) const PLUGINS_FILETYPE: &str = "plugins";
+/// Filetype of what `:!` printed; the next one reuses its window.
+pub(crate) const PROGRAM_FILETYPE: &str = "program";
 
 /// Shows `text` in a reusable read-only `filetype` split window and syncs the
 /// viewport. `name` stands where a file name goes (the tab, the statusline).
@@ -22,7 +30,7 @@ pub(crate) fn open_view(
     open(text, filetype, editor);
     let id = editor.active_buffer_id();
     editor.set_scratch(id);
-    editor.set_unsaved_name(id, Some(CompactString::const_new(name)));
+    editor.set_unsaved_name(id, Some(String::from(name)));
     editor.set_cursor(CharIdx(0));
     if viewports_need_sync(editor, grid.width(), grid.height()) {
         sync_viewport(editor, grid.width(), grid.height());
@@ -48,7 +56,7 @@ pub(crate) fn open_help_topic(
     let target = match help::resolve_help(query) {
         Ok(t) => t,
         Err(err_msg) => {
-            modal.set_status_message(Some(err_msg));
+            modal.show_error(err_msg);
             return;
         }
     };
@@ -110,7 +118,7 @@ pub(crate) fn open(text: &str, filetype: &'static str, editor: &mut EditorState)
     }
     if let Some(buf) = editor.buffer_mut(buf_id) {
         buf.set_readonly(true);
-        buf.set_filetype(Some(CompactString::const_new(filetype)));
+        buf.set_filetype(Some(String::from(filetype)));
         buf.mark_saved();
     }
 }
@@ -122,13 +130,31 @@ pub(crate) fn open_messages(editor: &mut EditorState, modal: &ModalEngine, grid:
         return;
     }
     let text = messages_text(modal);
-    open(&text, MESSAGES_FILETYPE, editor);
+    open_view(MESSAGES_NAME, &text, MESSAGES_FILETYPE, editor, grid);
     let rope = editor.active_buffer().rope();
-    let newest = rope.line_to_char(rope.len_lines().saturating_sub(1));
+    let newest = rope.line_to_char(line_count(rope).saturating_sub(1));
     editor.set_cursor(CharIdx(newest));
     if viewports_need_sync(editor, grid.width(), grid.height()) {
         sync_viewport(editor, grid.width(), grid.height());
     }
+}
+
+/// `:checkhealth`: `text` with its colors, and its folds closed. Line numbers
+/// would say nothing here.
+pub(crate) fn open_health(
+    (text, look): &(String, ViewLook),
+    editor: &mut EditorState,
+    grid: &CellGrid,
+) {
+    open_view("Health", text, HEALTH_FILETYPE, editor, grid);
+    let options = editor.window_options_mut();
+    (options.number, options.relativenumber) = (false, false);
+    (options.signcolumn, options.foldcolumn) = (false, true);
+    let id = editor.active_buffer_id();
+    if let Some(buffer) = editor.buffer_mut(id) {
+        buffer.set_look(look.clone());
+    }
+    editor.fold_close_all();
 }
 
 /// The history as text: one message per line (a multi-line message keeps its
@@ -158,10 +184,28 @@ mod tests {
         assert_eq!(buf.rope().to_string(), "first\nsecond");
         assert_eq!(buf.filetype(), Some(MESSAGES_FILETYPE));
         assert!(buf.readonly());
+        assert_eq!(editor.tab_snapshots()[0].label, "Messages");
         assert_eq!(editor.cursor(), CharIdx("first\n".len()));
 
         open_messages(&mut editor, &modal, &grid);
         assert_eq!(editor.tabs()[&editor.active_tab_id()].len(), windows);
+    }
+
+    #[test]
+    fn open_health_shows_the_text_with_its_folds_closed() {
+        let mut editor = EditorState::new();
+        editor.open_text("text\n", None);
+        let look = ViewLook {
+            folds: vec![(1, 2)],
+            ..ViewLook::default()
+        };
+        let page = ("title\nfold\ninside\n".to_owned(), look);
+        for _ in 0..2 {
+            open_health(&page, &mut editor, &CellGrid::new(40, 10));
+            assert_eq!(editor.closed_folds(), [(1, 2)]);
+            assert_eq!(editor.active_buffer().filetype(), Some(HEALTH_FILETYPE));
+            assert_eq!(editor.tab_snapshots()[0].label, "Health");
+        }
     }
 
     /// Like Vim, `:messages` with nothing recorded opens no window.

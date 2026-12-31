@@ -2,6 +2,7 @@
 //! what the app does about the buffers a command saved.
 
 use ruvi_core::overlays::{DialogChoice, DialogKind, DialogSnapshot};
+use ruvi_core::project::shown_from_cwd;
 use ruvi_modal::{ExCommand, OverwriteAnswer};
 
 use super::dialog::{DialogOwner, DialogResolution};
@@ -46,9 +47,7 @@ pub(crate) fn ask(
     let Some(path) = modal.overwrite_question() else {
         return;
     };
-    let cwd = std::env::current_dir().ok();
-    let shown = cwd.and_then(|cwd| path.strip_prefix(cwd).ok());
-    let file = shown.unwrap_or(path).display().to_string();
+    let file = shown_from_cwd(path).display().to_string();
     let question = dialog(&file, modal.overwrite_has_more(editor));
     if services
         .dialog

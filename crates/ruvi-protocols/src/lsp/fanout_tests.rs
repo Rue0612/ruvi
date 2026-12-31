@@ -350,7 +350,7 @@ async fn rename_and_format_fan_out_concurrently_and_cancel_secondary() {
     let uri = path_to_uri(&test_path()).unwrap();
     let edit_json = json!({
         "changes": {
-            uri.as_str(): [{
+            uri.0: [{
                 "range": {"start": {"line": 0, "character": 3}, "end": {"line": 0, "character": 7}},
                 "newText": "renamed"
             }]
@@ -408,7 +408,7 @@ async fn stale_error_aborts_secondary_and_sends_cancel() {
     )
     .await;
     let elapsed = start.elapsed();
-    assert_eq!(reply.outcome, NavOutcome::Nothing);
+    assert_eq!(reply.outcome, NavOutcome::Stale);
     assert!(elapsed < Duration::from_millis(150), "took {elapsed:?}");
     wait_cancelled(&s1).await;
 }

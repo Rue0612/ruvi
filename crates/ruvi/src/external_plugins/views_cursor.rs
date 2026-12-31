@@ -5,12 +5,10 @@ use ruvi_modal::{KeyCode, KeyModifiers, KeyPress};
 use ruvi_protocols::plugin::{UiKeyParams, View};
 use ruvi_tui::ui::MouseEvent;
 
-use super::super::views_draw::{
-    Shown, content_rows, legend_rows, row_index, scroll_for_span, shown_scroll,
-};
+use super::super::views_draw::{Layout, row_index, scroll_for_span, shown_scroll};
 use super::copy;
 use super::field::{first_choice, is_choice};
-use super::{MIN_COLS, OpenView, Outgoing, PluginViews, Rect};
+use super::{MIN_COLS, OpenView, Outgoing, PluginViews};
 
 /// Whether the cursor of `view` may be on line `line`: a choice of the list,
 /// below the field if there is one.
@@ -59,15 +57,12 @@ fn step(view: &View, from: usize, delta: isize) -> (usize, usize) {
 }
 
 impl OpenView {
-    /// Moves the cursor `delta` choices in a window drawn at `rect`. Past the
+    /// Moves the cursor `delta` choices in a window drawn as `layout`. Past the
     /// first and the last one the text scrolls, with the cursor still on
     /// screen.
-    fn move_cursor(&mut self, delta: isize, rect: Option<Rect>) {
-        let rows = rect.map_or(1, |r| content_rows(&self.view, r));
-        let inner_cols = rect.map_or(usize::from(MIN_COLS - 2), |r| {
-            usize::from(r.width.saturating_sub(2))
-        });
-        let index = row_index(self.wrapped.get_mut(), &self.view, inner_cols);
+    fn move_cursor(&mut self, delta: isize, layout: Option<Layout>) {
+        let (rows, cols) = layout.map_or((1, usize::from(MIN_COLS)), |l| (l.rows(), l.cols()));
+        let index = row_index(self.wrapped.get_mut(), &self.view, cols);
         let total = index.total();
         let max_scroll = total.saturating_sub(rows);
         if !can_stop(&self.view, self.cursor) {
@@ -88,27 +83,21 @@ impl OpenView {
         self.scroll = if left > 0 { beyond } else { scroll };
     }
 
-    /// What is drawn at screen cell (`column`, `row`) of a window at `rect`.
-    fn hit(&mut self, rect: Rect, column: u16, row: u16) -> Option<Hit> {
-        if column <= rect.left || column + 1 >= rect.left + rect.width {
+    /// What is drawn at screen cell (`column`, `row`) of a window drawn as
+    /// `layout`.
+    fn hit(&mut self, layout: &Layout, column: u16, row: u16) -> Option<Hit> {
+        let area = layout.area;
+        if !(area.col..area.col + area.width).contains(&column) {
             return None;
         }
-        let inner_cols = usize::from(rect.width.saturating_sub(2));
-        let inner_rows = usize::from(rect.height.saturating_sub(2));
-        let rows = inner_rows.saturating_sub(legend_rows(&self.view, inner_cols, inner_rows));
-        let below = usize::from(row.checked_sub(rect.top + 1)?);
+        let rows = layout.rows();
+        let below = usize::from(row.checked_sub(layout.text.row)?);
         if below >= rows {
             return None;
         }
-        let index = row_index(self.wrapped.get_mut(), &self.view, inner_cols);
-        let shown = Shown {
-            view: &self.view,
-            field: self.field.as_ref(),
-            cursor: self.cursor,
-            copied: self.copied,
-            scroll: self.scroll,
-        };
-        let first = shown_scroll(shown, index, self.scroll, rows);
+        let mut wrapped = self.wrapped.borrow_mut();
+        let index = row_index(&mut wrapped, &self.view, layout.cols());
+        let first = shown_scroll(self.shown(), index, self.scroll, rows);
         let at = first + below;
         if at >= index.total() {
             return None;
@@ -119,6 +108,7 @@ impl OpenView {
         } else {
             Hit::Line(index.line_at(at))
         };
+        drop(wrapped);
         // Keep what is on screen where it is.
         self.scroll = first;
         Some(hit)
@@ -128,12 +118,9 @@ impl OpenView {
 impl PluginViews {
     /// Moves the cursor line (a `list` view) or scrolls the topmost view.
     pub(super) fn move_by(&mut self, delta: isize, term: (u16, u16)) {
-        let rect = self
-            .views
-            .last()
-            .and_then(|v| self.rect_of(&v.view, term.0, term.1));
+        let layout = self.views.last().and_then(|v| self.layout_of(v, term));
         if let Some(open) = self.views.last_mut() {
-            open.move_cursor(delta, rect);
+            open.move_cursor(delta, layout);
         }
     }
 
@@ -142,14 +129,11 @@ impl PluginViews {
     /// On the text to copy it copies it. Returns whether the click was on one
     /// of them.
     pub(crate) fn click(&mut self, mouse: MouseEvent, term: (u16, u16)) -> bool {
-        let rect = self
-            .views
-            .last()
-            .and_then(|v| self.rect_of(&v.view, term.0, term.1));
-        let Some((open, rect)) = self.views.last_mut().zip(rect) else {
+        let layout = self.views.last().and_then(|v| self.layout_of(v, term));
+        let Some((open, layout)) = self.views.last_mut().zip(layout) else {
             return false;
         };
-        let line = match open.hit(rect, mouse.column, mouse.row) {
+        let line = match open.hit(&layout, mouse.column, mouse.row) {
             Some(Hit::Field) => {
                 if let Some(field) = open.field.as_mut() {
                     field.focus(true);

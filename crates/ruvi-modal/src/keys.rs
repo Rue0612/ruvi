@@ -4,6 +4,7 @@
 use super::*;
 use crate::insert_keys::insert_key;
 use crate::more_keys::{multi_key, single_key, waits_for_more};
+use crate::select_mode::select_single_key;
 
 impl ModalEngine {
     /// Returns the remaining duration until the pending key sequence times out,
@@ -61,12 +62,15 @@ impl ModalEngine {
                 }
                 Vec::new()
             }
-            Mode::Insert | Mode::Select => self.flush_pending_simple_keys(
+            Mode::Insert => self.flush_pending_simple_keys(
                 seq.as_slice(),
                 &scopes,
                 &ctx,
                 builtin_insert_single_key,
             ),
+            Mode::Select => {
+                self.flush_pending_simple_keys(seq.as_slice(), &scopes, &ctx, select_single_key)
+            }
             Mode::Command => self.flush_pending_simple_keys(
                 seq.as_slice(),
                 &scopes,
@@ -89,8 +93,9 @@ impl ModalEngine {
             Mode::Normal | Mode::Visual(_) | Mode::OperatorPending => {
                 self.handle_normal_key(key, ctx)
             }
-            Mode::Insert | Mode::Select => self.insert_mode_key(key, ctx),
-            Mode::Command => self.handle_simple_mode_key(key, ctx, builtin_command_single_key),
+            Mode::Insert => self.insert_mode_key(key, ctx),
+            Mode::Select => self.handle_simple_mode_key(key, ctx, select_single_key),
+            Mode::Command => self.command_mode_key(key, ctx),
         };
         let mut actions = self.take_surround_add_target(actions);
         if self.typing.normal_once.is_some() && !self.replaying_dot && !self.feeding_keys {
@@ -111,6 +116,9 @@ impl ModalEngine {
             Mode::Insert | Mode::Select => {
                 if text.is_empty() {
                     Vec::new()
+                } else if self.mode == Mode::Select {
+                    let delete = Action::InsertKey(InsertKey::Selected(SelectKey::Delete));
+                    vec![delete, Action::InsertPaste(text)]
                 } else {
                     vec![Action::InsertPaste(text)]
                 }
@@ -305,6 +313,15 @@ impl ModalEngine {
         }
     }
 
+    /// A key in the command line: what a `<C-v>` before it waits for, or a key
+    /// of its own.
+    pub(crate) fn command_mode_key(&mut self, key: KeyPress, ctx: &ScopeContext) -> Vec<Action> {
+        match self.typing.prefix.take() {
+            Some(prefix) => self.complete_insert_prefix(prefix, key, ctx),
+            None => self.handle_simple_mode_key(key, ctx, builtin_command_single_key),
+        }
+    }
+
     fn handle_simple_mode_key(
         &mut self,
         key: KeyPress,
@@ -441,6 +458,9 @@ pub(crate) fn builtin_command_single_key(key: KeyPress) -> Option<Action> {
         }
         KeyCode::Char('e') if key.modifiers == KeyModifiers::CTRL => {
             Some(Action::CommandCompleteDismiss)
+        }
+        KeyCode::Char('v' | 'q') if key.modifiers == KeyModifiers::CTRL => {
+            Some(Action::InsertKey(InsertKey::Prefix(InsertPrefix::Literal)))
         }
         KeyCode::Char(ch) if !key.modifiers.ctrl && !key.modifiers.alt && !ch.is_control() => {
             Some(Action::CommandInput(ch))

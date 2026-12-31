@@ -129,6 +129,7 @@ fn run(job: Job, tell: &Sender<Result<(), Failed>>) {
                 tell,
                 limits,
                 silent: Vec::new(),
+                busy: None,
                 windows: Windows::Untaken,
                 end_by: Instant::now() + limits.ready,
                 asked_to_end: false,
@@ -186,6 +187,8 @@ struct Work<'a> {
     limits: WorkLimits,
     /// The service's connections that haven't said what they are for.
     silent: Vec<(Lines, Instant)>,
+    /// Open while the service says that it is at work.
+    busy: Option<Lines>,
     windows: Windows,
     /// When Ruvi ends it, unless it takes the connections and keeps them.
     end_by: Instant,
@@ -200,6 +203,7 @@ struct Woken {
     taker: bool,
     window: bool,
     silent: Vec<bool>,
+    busy: bool,
 }
 
 impl Work<'_> {
@@ -249,6 +253,11 @@ impl Work<'_> {
                 } else {
                     self.end_by = Instant::now();
                 }
+            }
+            if woken.busy {
+                // It says nothing after its first line, so it closed.
+                self.busy = None;
+                self.slot.working(false);
             }
             if woken.taker {
                 // It says nothing after its first line, so it closed.
@@ -302,6 +311,9 @@ impl Work<'_> {
         }
         let taken_end = fds.len();
         fds.extend(ends_flags);
+        // Last, so that the places of the others stay.
+        let busy = self.busy.as_ref().map(Lines::stream);
+        fds.extend(busy.map(|stream| PollFd::new(stream, PollFlags::IN)));
         match poll(&mut fds, left.as_ref()) {
             Ok(_) | Err(Errno::INTR) => {}
             Err(err) => return Err(err.into()),
@@ -314,7 +326,9 @@ impl Work<'_> {
             silent: happened[2..silent_end].to_vec(),
             taker: taken.first().copied().unwrap_or_default(),
             window: taken.get(1).copied().unwrap_or_default(),
-            asked_to_end: happened.get(taken_end).copied().unwrap_or_default(),
+            asked_to_end: !self.asked_to_end
+                && happened.get(taken_end).copied().unwrap_or_default(),
+            busy: self.busy.is_some() && happened.last().copied().unwrap_or_default(),
         })
     }
 
@@ -369,6 +383,12 @@ impl Work<'_> {
                 let ports = Arc::clone(&self.sign_ins);
                 let thread = std::thread::Builder::new().name("service-sign-in".to_owned());
                 let _ = thread.spawn(move || ports.serve(&lines, &asked));
+            }
+            Ok(ServiceRequest::Work {}) if line.descriptors.is_empty() => {
+                if lines.stream().set_nonblocking(true).is_ok() {
+                    self.busy = Some(lines);
+                    self.slot.working(true);
+                }
             }
             Ok(ServiceRequest::TakeConnections) if line.descriptors.is_empty() => self.take(lines),
             _ => {}

@@ -3,9 +3,10 @@
 use std::path::Path;
 
 use super::card::{FlowColumnState, FlowLayout, FlowSpan};
+use super::map_actions::FlowMapActionState;
 use super::types::{
     CodeAnchor, FlowActionEvent, FlowBranch, FlowEdgeState, FlowFilterState, FlowGroupState,
-    FlowInputState, FlowNodeState, FlowSnapshot, FlowTarget, FlowViewMode, MAX_INPUT_CHARS,
+    FlowInputState, FlowNodeState, FlowSnapshot, FlowTarget, FlowViewMode,
 };
 use super::validate::{format_flow_title, paths_match};
 
@@ -40,10 +41,19 @@ pub struct FlowSession {
     pub layout: FlowLayout,
     /// The columns of the board, from left to right.
     pub columns: Vec<FlowColumnState>,
+    /// The stages of the timeline, from left to right.
+    pub stages: Vec<FlowColumnState>,
+    /// The nodes that are the folders over the timeline, in order.
+    pub folders: Vec<String>,
+    /// What the map is called beside the other views; empty for its usual
+    /// name.
+    pub map_name: String,
     /// The line over an [`FlowLayout::Around`] map.
     pub summary: Vec<FlowSpan>,
     /// Going out of the outer map of an [`FlowLayout::Around`] flow closes it.
     pub back: bool,
+    /// What can be done with the whole map.
+    pub map_actions: Vec<FlowMapActionState>,
     /// Monotonic revision incremented on every state mutation.
     pub(crate) revision: u64,
 }
@@ -64,8 +74,12 @@ impl PartialEq for FlowSession {
             && self.groups == other.groups
             && self.layout == other.layout
             && self.columns == other.columns
+            && self.stages == other.stages
+            && self.folders == other.folders
+            && self.map_name == other.map_name
             && self.summary == other.summary
             && self.back == other.back
+            && self.map_actions == other.map_actions
     }
 }
 
@@ -261,85 +275,6 @@ impl FlowSession {
         self.trigger_action(&action_id)
     }
 
-    /// Inserts a printable character at the inline input cursor.
-    pub fn input_insert_char(&mut self, ch: char) -> bool {
-        let Some(input) = self.input.as_mut() else {
-            return false;
-        };
-        if ch.is_control() || input.buffer.chars().count() >= MAX_INPUT_CHARS {
-            return false;
-        }
-        let byte_idx = char_to_byte_idx(&input.buffer, input.cursor);
-        input.buffer.insert(byte_idx, ch);
-        input.cursor += 1;
-        self.bump_revision();
-        true
-    }
-
-    /// Deletes the character before the inline input cursor.
-    pub fn input_backspace(&mut self) -> bool {
-        let Some(input) = self.input.as_mut() else {
-            return false;
-        };
-        if input.cursor == 0 {
-            return false;
-        }
-        let end = char_to_byte_idx(&input.buffer, input.cursor);
-        let start = char_to_byte_idx(&input.buffer, input.cursor - 1);
-        input.buffer.replace_range(start..end, "");
-        input.cursor -= 1;
-        self.bump_revision();
-        true
-    }
-
-    /// Moves the inline input cursor one character left.
-    pub fn input_move_left(&mut self) -> bool {
-        let Some(input) = self.input.as_mut() else {
-            return false;
-        };
-        if input.cursor == 0 {
-            return false;
-        }
-        input.cursor -= 1;
-        self.bump_revision();
-        true
-    }
-
-    /// Moves the inline input cursor one character right.
-    pub fn input_move_right(&mut self) -> bool {
-        let Some(input) = self.input.as_mut() else {
-            return false;
-        };
-        if input.cursor >= input.buffer.chars().count() {
-            return false;
-        }
-        input.cursor += 1;
-        self.bump_revision();
-        true
-    }
-
-    /// Submits the inline reply, closing only the input box while keeping the flow open.
-    pub fn input_submit(&mut self) -> Option<FlowActionEvent> {
-        let input = self.input.take()?;
-        self.bump_revision();
-        Some(FlowActionEvent {
-            flow: self.id,
-            plugin: self.plugin.clone(),
-            node: self.active_node.clone(),
-            action: input.action_id,
-            text: Some(input.buffer),
-        })
-    }
-
-    /// Cancels the inline reply prompt without closing the flow.
-    pub fn input_cancel(&mut self) -> bool {
-        let cancelled = self.input.take().is_some();
-        if cancelled {
-            self.bump_revision();
-        }
-        cancelled
-    }
-
     /// Returns all buffer code anchors belonging to `path`.
     #[must_use]
     pub fn anchors_for_buffer(&self, path: &Path) -> Vec<CodeAnchor> {
@@ -484,10 +419,4 @@ impl FlowSession {
         self.bump_revision();
         true
     }
-}
-
-fn char_to_byte_idx(text: &str, char_idx: usize) -> usize {
-    text.char_indices()
-        .nth(char_idx)
-        .map_or(text.len(), |(idx, _)| idx)
 }

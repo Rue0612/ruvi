@@ -85,6 +85,20 @@ impl Fixture {
     }
 }
 
+/// Regression: a terminal that closed lost what was typed since the last copy.
+#[test]
+fn a_ruvi_that_has_to_end_writes_the_copies_at_once() {
+    let mut f = Fixture::new("one\n");
+    f.type_text("two\n");
+    f.sync(Duration::ZERO);
+    assert_eq!(f.copies(&f.file).len(), 0);
+
+    f.recovery.write_now(&f.editor, true);
+    let copies = f.copies(&f.file);
+    assert_eq!(copies.len(), 1);
+    assert_eq!(copies[0].content, "one\ntwo\n");
+}
+
 /// Regression: nothing ever wrote the copies, so a crash lost the changes.
 #[test]
 fn unsaved_changes_are_copied_after_the_delay() {

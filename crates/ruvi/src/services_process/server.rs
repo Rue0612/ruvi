@@ -20,9 +20,10 @@ use super::place::{Place, runtime_dir};
 use super::program::OwnCopy;
 use super::request::{MAX_LINE_BYTES, Request};
 use super::table::Table;
+use super::tray;
 use super::work::WorkLimits;
 use super::{Answer, Greeting, Hello, MAX_HELLO_BYTES, Speaker, State};
-use crate::config::{XdgPaths, write_secure_file};
+use crate::config::{RuviConfig, XdgPaths, write_secure_file};
 use crate::sandbox_exec::open_files::close_open_files;
 
 /// Its name in a list of processes.
@@ -52,6 +53,8 @@ struct Limits {
     /// Until the first window, or it ends.
     first_window: Duration,
     work: WorkLimits,
+    /// Whether it shows an icon in the system's tray.
+    tray: bool,
 }
 
 impl Default for Limits {
@@ -60,6 +63,7 @@ impl Default for Limits {
             hello: Duration::from_secs(5),
             first_window: Duration::from_secs(10),
             work: WorkLimits::default(),
+            tray: false,
         }
     }
 }
@@ -78,7 +82,12 @@ pub(super) fn run() -> Result<(), String> {
     let _ = std::fs::write(NAME_FILE, PROCESS_NAME);
 
     let paths = XdgPaths::resolve().map_err(|err| err.to_string())?;
-    run_at(&paths, runtime_dir(), Limits::default())
+    let (config, _) = RuviConfig::load_from_path(&paths.config_file());
+    let limits = Limits {
+        tray: config.tray_icon,
+        ..Limits::default()
+    };
+    run_at(&paths, runtime_dir(), limits)
 }
 
 fn run_at(paths: &XdgPaths, runtime: Option<OsString>, limits: Limits) -> Result<(), String> {
@@ -96,6 +105,9 @@ fn run_at(paths: &XdgPaths, runtime: Option<OsString>, limits: Limits) -> Result
     raise_file_limit();
     let copy = OwnCopy::make(paths).map_err(|err| format!("cannot copy Ruvi's program: {err}"))?;
     let (table, woken) = Table::new().map_err(|err| err.to_string())?;
+    if limits.tray {
+        tray::show(Arc::clone(&table));
+    }
     let answers = Arc::new(Answers {
         paths: paths.clone(),
         sockets: place.services.clone(),
@@ -258,6 +270,9 @@ impl Server {
     }
 
     fn is_done(&self) -> bool {
+        if self.answers.table.has_quit() {
+            return true;
+        }
         let waits = !self.had_window && self.started.elapsed() < self.limits.first_window;
         !waits && self.answers.table.is_idle() && self.windows() == 0
     }

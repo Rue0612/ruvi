@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use lsp_types::request::Completion;
+use lsp_types::CompletionRequest as Completion;
 use lsp_types::{
     CompletionContext, CompletionParams, CompletionTriggerKind, PartialResultParams,
     TextDocumentIdentifier, TextDocumentPositionParams, WorkDoneProgressParams,
@@ -59,6 +59,9 @@ pub enum CompletionOutcome {
         incomplete: bool,
         /// How the server counts columns, needed to accept an entry.
         encoding: PositionEncoding,
+        /// The server to ask for the rest of an entry, when it takes that
+        /// question (see [`resolve`](super::resolve)).
+        resolver: Option<String>,
     },
     /// A server answered but had nothing.
     Nothing,
@@ -98,6 +101,12 @@ impl CompletionReply {
     }
 }
 
+/// The name of `client`, when it answers `completionItem/resolve`.
+fn resolver(client: &LspClient) -> Option<String> {
+    let offer = client.capabilities().completion_provider.as_ref()?;
+    (offer.resolve_provider == Some(true)).then(|| client.name().to_owned())
+}
+
 /// Asks `clients` (the servers the file is attached to) about `request`.
 pub async fn run(clients: Vec<Arc<LspClient>>, request: CompletionRequest) -> CompletionReply {
     let outcome = ask(&clients, &request).await;
@@ -124,7 +133,7 @@ async fn ask(clients: &[Arc<LspClient>], request: &CompletionRequest) -> Complet
             let encoding = client.position_encoding();
             let position = byte_to_position(&request.text, request.byte, encoding);
             let params = CompletionParams {
-                text_document_position: TextDocumentPositionParams::new(
+                text_document_position_params: TextDocumentPositionParams::new(
                     TextDocumentIdentifier::new(uri.clone()),
                     position,
                 ),
@@ -132,9 +141,9 @@ async fn ask(clients: &[Arc<LspClient>], request: &CompletionRequest) -> Complet
                 partial_result_params: PartialResultParams::default(),
                 context: Some(CompletionContext {
                     trigger_kind: if request.trigger.is_some() {
-                        CompletionTriggerKind::TRIGGER_CHARACTER
+                        CompletionTriggerKind::TriggerCharacter
                     } else {
-                        CompletionTriggerKind::INVOKED
+                        CompletionTriggerKind::Invoked
                     },
                     trigger_character: request.trigger.map(String::from),
                 }),
@@ -154,6 +163,7 @@ async fn ask(clients: &[Arc<LspClient>], request: &CompletionRequest) -> Complet
                                 entries: found,
                                 incomplete,
                                 encoding,
+                                resolver: resolver(&client),
                             });
                         }
                         Step::Fallback(CompletionOutcome::Nothing)

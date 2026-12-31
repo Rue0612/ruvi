@@ -16,6 +16,8 @@ fn a_view_shows_only_its_name() {
 
 fn input(width: u16) -> ModernInput<'static> {
     ModernInput {
+        instead_of_name: None,
+        git_counts: GitCounts::default(),
         width,
         active: true,
         mode: "NORMAL",
@@ -23,9 +25,11 @@ fn input(width: u16) -> ModernInput<'static> {
         icons: false,
         git_head: Some("main"),
         diagnostics: [0; 4],
+        letters: false,
         full_path: Some("/home/rue/ruvi/src/main.rs"),
         relative_path: Some("src/main.rs"),
         view: false,
+        debug: "",
         dirty: false,
         readonly: false,
         truncated: false,
@@ -45,17 +49,46 @@ fn line(pieces: &[Piece]) -> String {
     pieces.iter().map(|p| p.text.as_str()).collect()
 }
 
+fn roles(pieces: &[Piece], role: Role) -> Vec<&str> {
+    let of_role = pieces.iter().filter(|p| p.role == role);
+    of_role.map(|p| p.text.as_str()).collect()
+}
+
+/// The counts of errors and warnings are blocks after the file's name, with a
+/// blank between them; the other two are plain text.
 #[test]
-fn diagnostics_counts_show_after_git_when_there_is_room() {
+fn problems_are_blocks_after_the_name() {
     let mut i = input(150);
-    i.diagnostics = [2, 0, 1, 0];
-    assert!(line(&modern_pieces(&i)).contains(" Git main Diag E2 I1 "));
-    i.diagnostics = [0; 4];
-    assert!(!line(&modern_pieces(&i)).contains("Diag"));
-    i.diagnostics = [1, 0, 0, 0];
-    i.width = 60;
-    assert!(!line(&modern_pieces(&i)).contains("Diag"));
-    assert!(line(&modern_pieces(&i)).contains("E1"));
+    i.diagnostics = [2, 1, 3, 0];
+    let pieces = modern_pieces(&i);
+    let text = line(&pieces);
+    assert!(text.contains("/main.rs  2   1  I3 "), "{text:?}");
+    assert_eq!(
+        roles(&pieces, Role::Problems(DiagnosticSeverity::Error)),
+        [" 2 "]
+    );
+    assert_eq!(
+        roles(&pieces, Role::Problems(DiagnosticSeverity::Warn)),
+        [" 1 "]
+    );
+    i.letters = true;
+    let text = line(&modern_pieces(&i));
+    assert!(text.contains("/main.rs  E2   W1  I3 "), "{text:?}");
+}
+
+#[test]
+fn git_counts_follow_the_name_each_in_its_color() {
+    let mut i = input(150);
+    i.git_counts = GitCounts {
+        added: 4,
+        changed: 0,
+        removed: 1,
+    };
+    let pieces = modern_pieces(&i);
+    assert!(line(&pieces).contains("/main.rs  +4 -1 "));
+    assert_eq!(roles(&pieces, Role::Git(GitCount::Added)), ["+4"]);
+    assert_eq!(roles(&pieces, Role::Git(GitCount::Removed)), ["-1"]);
+    assert_eq!(roles(&pieces, Role::Git(GitCount::Changed)), [""; 0]);
 }
 
 #[test]
@@ -67,15 +100,18 @@ fn wide_window_shows_every_section() {
     let text = line(&pieces);
     assert_eq!(text_width(&text), 150);
     assert!(
-        text.starts_with(" Normal  Git main  /home/rue/ruvi/src/main.rs[+] "),
+        text.starts_with(" Normal ┃ Git main  /home/rue/ruvi/src/main.rs ● "),
         "{text:?}"
     );
     assert!(
-        text.ends_with(" rust utf-8[unix] 4.21KiB  3/7 12:5  "),
+        text.ends_with(" 3/7  rust utf-8[unix] 4.21KiB  12:5  "),
         "{text:?}"
     );
     assert_eq!(pieces[0].role, Role::Mode(ModeKind::Normal));
-    assert_eq!(pieces.last().unwrap().role, Role::Mode(ModeKind::Normal));
+    assert_eq!(pieces[1].role, Role::Stripe(ModeKind::Normal));
+    let last = pieces.last().unwrap();
+    assert_eq!(last.role, Role::Mode(ModeKind::Normal));
+    assert_eq!(last.text, " 12:5  ");
 }
 
 #[test]
@@ -83,31 +119,51 @@ fn narrow_window_shortens_and_hides_sections() {
     let mut i = input(80);
     i.search = Some((3, 7));
     let text = line(&modern_pieces(&i));
-    assert!(text.starts_with(" N  Git main  src/main.rs "), "{text:?}");
-    assert!(text.ends_with(" rust  3/7 12:5  "), "{text:?}");
+    assert!(text.starts_with(" N ┃ Git main  src/main.rs "), "{text:?}");
+    assert!(text.ends_with(" 3/7  rust  12:5  "), "{text:?}");
 
     let mut i = input(60);
     i.search = Some((3, 7));
     let text = line(&modern_pieces(&i));
-    assert!(text.ends_with(" rust  3/7 12:5  "), "{text:?}");
+    assert!(text.ends_with(" 3/7  rust  12:5  "), "{text:?}");
     assert_eq!(text_width(&text), 60);
 
     let text = line(&modern_pieces(&input(30)));
-    assert!(text.starts_with(" N  src/main.rs"), "{text:?}");
+    assert!(text.starts_with(" N ┃ src/main.rs"), "{text:?}");
     assert_eq!(text_width(&text), 30);
 }
 
 #[test]
-fn narrow_windows_keep_compact_diagnostics_and_search_counts() {
+fn narrow_windows_keep_problems_and_search_counts() {
     for width in [30, 50, 70] {
         let mut i = input(width);
         i.diagnostics = [2, 1, 0, 0];
         i.search = Some((3, 7));
         let text = line(&modern_pieces(&i));
         assert_eq!(text_width(&text), usize::from(width), "{width}: {text:?}");
-        assert!(text.contains("E2 W1"), "{width}: {text:?}");
-        assert!(text.contains("3/7"), "{width}: {text:?}");
-        assert!(text.ends_with(" 3/7 12:5  "), "{width}: {text:?}");
+        assert!(text.contains(" 2   1  "), "{width}: {text:?}");
+        assert!(text.contains(" 3/7 "), "{width}: {text:?}");
+        assert!(text.ends_with(" 12:5  "), "{width}: {text:?}");
+    }
+}
+
+/// Whatever there is to say, the pieces fill the bar and nothing more.
+#[test]
+fn every_width_is_filled_exactly() {
+    for width in 0..200 {
+        let mut i = input(width);
+        i.dirty = true;
+        i.diagnostics = [12, 3, 1, 1];
+        i.search = Some((3, 7));
+        i.macro_recording = Some('a');
+        i.debug = "Stopped at line 3";
+        i.git_counts = GitCounts {
+            added: 4,
+            changed: 2,
+            removed: 1,
+        };
+        let text = line(&modern_pieces(&i));
+        assert_eq!(text_width(&text), usize::from(width), "{text:?}");
     }
 }
 
@@ -153,7 +209,7 @@ fn unnamed_buffer_and_no_filetype_and_no_repo() {
     i.git_head = None;
     let pieces = modern_pieces(&i);
     let text = line(&pieces);
-    assert!(text.starts_with(" Normal  [No Name] "), "{text:?}");
+    assert!(text.starts_with(" Normal ┃ [No Name] "), "{text:?}");
     assert!(text.ends_with(" 12:5  "), "{text:?}");
     assert!(
         !pieces
@@ -378,4 +434,15 @@ fn bottom_row_renders_right_aligned_pending_cmd_without_overlapping() {
     render_snapshot_to_grid(&snap, &mut grid, &UiTheme::default());
     let bottom = grid.row_text(5);
     assert!(!bottom.contains("2d"), "{bottom:?}");
+}
+
+#[test]
+fn what_the_debugger_does_follows_the_file_name() {
+    let mut i = input(150);
+    i.debug = "Stopped at line 3: b == 3";
+    let pieces = modern_pieces(&i);
+    assert!(line(&pieces).contains("/src/main.rs Stopped at line 3: b == 3 "));
+    assert_eq!(text_width(&line(&pieces)), 150);
+    i.width = 60;
+    assert_eq!(text_width(&line(&modern_pieces(&i))), 60);
 }

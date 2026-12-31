@@ -15,7 +15,7 @@ use crate::app::dialog::input_for_key;
 /// Told when the selected card has no actions.
 const NO_ACTIONS: &str = "This card has no actions";
 /// The keys of the menu itself, and what they do.
-const MENU_KEYS: [(&str, &str); 3] = [("jk", "move"), ("<CR>", "choose"), ("<Esc>", "close")];
+const MENU_KEYS: [(&str, &str); 3] = [("jk", "move"), ("Enter", "choose"), ("Esc", "close")];
 
 /// The keys shown under the cards while a menu is open.
 pub(super) fn menu_keys() -> Vec<(String, String)> {
@@ -112,13 +112,14 @@ impl PluginUi {
         if !over_map {
             return false;
         }
-        let enter = self.maps.card_keys.enter.clone();
+        let keys = self.maps.card_keys.clone();
         let Some((view, session, map)) = layout_here(&mut self.maps, &mut self.flows, editor)
         else {
             return false;
         };
         let placement = view.placement(&map, canvas_size(area, session));
-        match hit_test_card_menu(&menu, (&map, placement), &enter, area, at) {
+        let enter = keys.first_line(map.goes_in(session));
+        match hit_test_card_menu(&menu, (&map, placement), enter, area, at) {
             CardMenuHit::Row(row) => self.run_menu_row(row, editor),
             CardMenuHit::Border => {}
             CardMenuHit::Outside => {

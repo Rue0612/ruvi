@@ -5,10 +5,10 @@ use std::path::Path;
 
 use ruvi_core::editor::{OpenTab, TabId};
 
-use super::Picker;
 use super::files::path_spans;
 use super::recent::shown_path;
 use super::source::{DisplayState, PickerSource, Role, Row, Span, count_of};
+use super::{Picker, TABS_COMMAND};
 use crate::features::file_preview::Subject;
 use crate::file_index::Ranker;
 use crate::plugin::HostRequest;
@@ -40,7 +40,10 @@ impl Picker {
     /// Shows the picker over the open tabs, the one used last first.
     pub(crate) fn open_tabs(&mut self, tabs: Vec<OpenTab>) {
         self.worker.cancel_grep();
-        self.show(OpenSource::new(tabs, &self.root, self.have_nerd_font));
+        self.show(
+            TABS_COMMAND,
+            OpenSource::new(tabs, &self.root, self.have_nerd_font),
+        );
         self.refilter();
     }
 
@@ -150,7 +153,7 @@ impl PickerSource for OpenSource {
                 let icon = self.have_nerd_font && tab.file.is_some();
                 let mut spans = path_spans(shown, query, &mut ranker, icon);
                 if tab.unsaved {
-                    spans.push(Span::new(" +", Role::Text));
+                    spans.push(Span::new(" ●", Role::Text));
                 }
                 Row {
                     spans,

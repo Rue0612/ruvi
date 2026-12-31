@@ -15,6 +15,8 @@ mod grammar_and_visual;
 mod harness;
 #[path = "oracle/indent.rs"]
 mod indent;
+#[path = "oracle/last_line.rs"]
+mod last_line;
 #[path = "oracle/mini_nvim.rs"]
 mod mini_nvim;
 #[path = "oracle/more_keys.rs"]
@@ -27,3 +29,5 @@ mod scopes_and_bindings;
 mod search_and_ex;
 #[path = "oracle/splits_jumplist_diff.rs"]
 mod splits_jumplist_diff;
+#[path = "oracle/wanted_column.rs"]
+mod wanted_column;

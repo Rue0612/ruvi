@@ -78,7 +78,7 @@ fn multiline_anchors_and_zero_width_matches_are_safe() {
 
     let re_start = compile_search_regex("^", opts, false).unwrap();
     let start_matches = find_all_matches(&buf, &re_start);
-    assert_eq!(start_matches.len(), 4);
+    assert_eq!(start_matches.len(), 3);
     assert_eq!(start_matches[0].row, BufferRow(0));
     assert_eq!(start_matches[1].row, BufferRow(1));
     assert_eq!(start_matches[2].row, BufferRow(2));
@@ -177,6 +177,7 @@ fn utf8_highlights_word_under_cursor_and_search_engine_lifecycle() {
     // Project highlights onto EditorState -> RenderSnapshot
     let (hl, cur) = engine.project_highlights(editor.active_buffer(), Some(j_star.match_info));
     editor.set_search_highlights(hl, cur);
+    editor.set_cursor(j_star.match_info.start_char);
     let snap = editor.render_snapshot("NORMAL", None, None);
     assert_eq!(snap.windows[0].search_highlights[&BufferRow(0)].len(), 1);
     assert_eq!(snap.windows[0].search_highlights[&BufferRow(1)].len(), 2);
@@ -422,7 +423,8 @@ fn confirm_substitute_session_steps_y_n_a_l_q_and_commits_atomically() {
 
     assert_eq!(session.candidates().len(), 4);
     assert_eq!(session.current_highlight(), Some((BufferRow(0), 0, 3)));
-    assert!(session.prompt_message().contains("replace with \"dog\""));
+    let question = session.question().unwrap();
+    assert_eq!((question.replacement.as_str(), question.at), ("dog", 1));
 
     // 1: y (accept)
     assert_eq!(

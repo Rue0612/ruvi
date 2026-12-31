@@ -5,7 +5,7 @@ use super::super::flow::FlowOutgoing;
 use super::super::map_actions::{TOGGLE_MAP, UP, WHOLE};
 use super::super::views::{self, PluginViews, ViewSizes};
 use super::*;
-use crate::app::plugin_ui::draw_layers;
+use crate::app::plugin_ui::{draw_layers, draw_tab};
 use crate::plugin::PluginHost;
 
 /// A map as the harness sends it: `projects`, each with that many agents.
@@ -22,6 +22,7 @@ fn open(ui: &mut PluginUi, editor: &mut EditorState, projects: &[usize]) -> u64 
             nodes.push(json!({ "id": id, "title": id, "card": { "label": "AGENT" },
                 "actions": [{ "id": "open", "label": "open" },
                             { "id": "new", "label": "new agent", "key": "n" },
+                            { "id": "sort", "label": "sort", "key": "o" },
                             { "id": "bad", "label": "steal", "key": "j" }] }));
             edges.push(json!({ "from": format!("p{p}"), "to": id }));
         }
@@ -61,7 +62,7 @@ fn selected(ui: &mut PluginUi, editor: &EditorState) -> String {
 fn actions(ui: &mut PluginUi) -> Vec<(String, String)> {
     let sent = ui.flows.take_outgoing().into_iter();
     sent.filter_map(|out| match out {
-        FlowOutgoing::Action { params, .. } => Some((params.node, params.action)),
+        FlowOutgoing::Action { params, .. } => Some((params.node.unwrap(), params.action)),
         FlowOutgoing::Closed { .. } => None,
     })
     .collect()
@@ -106,6 +107,15 @@ fn a_card_cannot_take_the_keys_of_the_map_or_of_vim() {
     assert_eq!(actions(&mut ui), []);
     let _ = editor.prev_tab();
     assert!(!press(&mut ui, &editor, 'n'), "only in the map's tab");
+}
+
+/// The minimap is over a review's code and over a chat, never over cards.
+#[test]
+fn the_key_of_the_minimap_is_free_on_a_map_of_cards() {
+    let (mut ui, mut editor) = with_map(&[2]);
+    let _ = ui.map_command(SELECT_UP, &mut editor);
+    assert!(press(&mut ui, &editor, 'o'));
+    assert_eq!(actions(&mut ui)[0].1, "sort");
 }
 
 #[test]
@@ -192,7 +202,7 @@ fn the_keys_under_the_cards_are_the_users() {
     let mut editor = editor;
     editor.sync_visible_viewports(100, 28, |_, _| 0);
     let all = draw(&ui, &editor);
-    let hub = "hjkl move   <CR> go in   n new agent   q back";
+    let hub = "hjkl move   Enter go in   n new agent   q back";
     assert!(all.contains(hub), "{all}");
     let _ = ui.map_command(ENTER, &mut editor);
     let inside = draw(&ui, &editor);
@@ -431,6 +441,7 @@ fn a_plugin_window_draws_over_the_map() {
     let open = windows.get_mut::<PluginViews>().unwrap();
     open.open("harness", view).unwrap();
     let mut grid = CellGrid::new(80, 24);
+    draw_tab(&ui, &editor, &mut grid, &UiTheme::default());
     draw_layers(Some(&ui), &windows, &editor, &mut grid, &UiTheme::default());
     let screen: String = (0..24).map(|row| grid.row_text(row) + "\n").collect();
     assert!(screen.contains("in the window"), "{screen}");

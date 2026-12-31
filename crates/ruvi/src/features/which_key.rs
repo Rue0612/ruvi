@@ -65,12 +65,6 @@ impl WhichKey {
         }
     }
 
-    /// `true` while the panel is shown.
-    #[must_use]
-    pub fn is_visible(&self) -> bool {
-        !self.entries.is_empty()
-    }
-
     /// Shows `hints` (or hides the panel for `None`), reading register and
     /// mark contents and the panel's settings from `editor`.
     pub fn show(&mut self, hints: Option<&KeyHints>, editor: &EditorState) {
@@ -149,7 +143,7 @@ impl WhichKey {
             desc: if hint.group {
                 format!("+{}", hint.description)
             } else {
-                hint.description.to_string()
+                hint.description.clone()
             },
             group: hint.group,
             value: false,

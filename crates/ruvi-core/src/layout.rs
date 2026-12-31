@@ -375,60 +375,7 @@ impl LayoutNode {
     #[must_use]
     pub fn navigate(&self, from: WindowId, dir: NavDirection, area: Rect) -> Option<WindowId> {
         let (rects, _) = self.compute_layout_for_active(area, from);
-        let cur = rects.iter().find(|r| r.window_id == from)?.rect;
-
-        let cur_right = cur.col.saturating_add(cur.width);
-        let cur_bottom = cur.row.saturating_add(cur.height);
-        let cur_cx2 = i32::from(cur.col) * 2 + i32::from(cur.width);
-        let cur_cy2 = i32::from(cur.row) * 2 + i32::from(cur.height);
-
-        rects
-            .iter()
-            .filter(|cand| cand.window_id != from)
-            .filter_map(|cand| {
-                let r = cand.rect;
-                let r_right = r.col.saturating_add(r.width);
-                let r_bottom = r.row.saturating_add(r.height);
-                let (matches, primary_dist, overlap, perp_center_dist) = match dir {
-                    NavDirection::Left => {
-                        let ok = r_right <= cur.col;
-                        let dist = cur.col.saturating_sub(r_right);
-                        let ov = cur_bottom.min(r_bottom).saturating_sub(cur.row.max(r.row));
-                        let cdist = cur_cy2.abs_diff(i32::from(r.row) * 2 + i32::from(r.height));
-                        (ok, dist, ov, cdist)
-                    }
-                    NavDirection::Right => {
-                        let ok = r.col >= cur_right;
-                        let dist = r.col.saturating_sub(cur_right);
-                        let ov = cur_bottom.min(r_bottom).saturating_sub(cur.row.max(r.row));
-                        let cdist = cur_cy2.abs_diff(i32::from(r.row) * 2 + i32::from(r.height));
-                        (ok, dist, ov, cdist)
-                    }
-                    NavDirection::Up => {
-                        let ok = r_bottom <= cur.row;
-                        let dist = cur.row.saturating_sub(r_bottom);
-                        let ov = cur_right.min(r_right).saturating_sub(cur.col.max(r.col));
-                        let cdist = cur_cx2.abs_diff(i32::from(r.col) * 2 + i32::from(r.width));
-                        (ok, dist, ov, cdist)
-                    }
-                    NavDirection::Down => {
-                        let ok = r.row >= cur_bottom;
-                        let dist = r.row.saturating_sub(cur_bottom);
-                        let ov = cur_right.min(r_right).saturating_sub(cur.col.max(r.col));
-                        let cdist = cur_cx2.abs_diff(i32::from(r.col) * 2 + i32::from(r.width));
-                        (ok, dist, ov, cdist)
-                    }
-                };
-                if !matches {
-                    return None;
-                }
-                Some((
-                    (overlap == 0, primary_dist, perp_center_dist, cand.window_id),
-                    cand.window_id,
-                ))
-            })
-            .min_by_key(|(key, _)| *key)
-            .map(|(_, id)| id)
+        crate::layout_neighbor::neighbor(&rects, from, dir)
     }
 
     /// Cycles through windows in DFS order (`<C-w>w` / `<C-w>W`).
@@ -585,6 +532,11 @@ impl JumpList {
         Self::default()
     }
 
+    /// All of them, to follow the text.
+    pub(crate) const fn entries_mut(&mut self) -> &mut [JumpEntry] {
+        self.entries.as_mut_slice()
+    }
+
     /// Records `entry` at the current position, truncating forward history and capping at [`MAX_JUMPS`].
     pub fn push(&mut self, entry: JumpEntry) {
         if self.cursor < self.entries.len() {
@@ -662,6 +614,11 @@ impl ChangeList {
     #[must_use]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// The rows of all of them, to follow the text.
+    pub(crate) fn rows_mut(&mut self) -> impl Iterator<Item = &mut BufferRow> {
+        self.entries.iter_mut().map(|point| &mut point.row)
     }
 
     /// Appends a change location, capping history at [`MAX_CHANGES`].

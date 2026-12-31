@@ -6,7 +6,6 @@ use crate::ex::SubstituteSpec;
 use crate::insert_keys::InsertKey;
 use crate::scopes::KeyPress;
 use crate::search::SearchDirection;
-use compact_str::CompactString;
 use ruvi_core::coords::CharIdx;
 use ruvi_core::editor::{BufferId, EditorState};
 use ruvi_core::io::IoError;
@@ -37,10 +36,10 @@ pub enum ModalError {
     #[error("{0}")]
     Layout(#[from] LayoutError),
     /// Underlying transaction error while mutating a buffer.
-    #[error("transaction failed: {0}")]
+    #[error(transparent)]
     Tx(#[from] TxError),
     /// Underlying file I/O error (e.g. `:w` failure).
-    #[error("I/O error: {0}")]
+    #[error(transparent)]
     Io(#[from] IoError),
     /// Error returned by a custom [`OperatorHook`].
     #[error("operator hook error: {0}")]
@@ -69,6 +68,9 @@ pub enum ModalError {
     /// No fold under the cursor (`E490`).
     #[error("E490: No fold found")]
     NoFoldFound,
+    /// A program was refused, failed or was stopped.
+    #[error("{0}")]
+    Program(String),
     /// The user stopped a long command with `<C-c>`.
     #[error("Interrupted")]
     Interrupted,
@@ -128,12 +130,12 @@ impl Mode {
 
 /// Identifier for a host-handled custom command bound in [`crate::scopes::KeymapRegistry`].
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct CommandId(pub CompactString);
+pub struct CommandId(pub String);
 
 impl CommandId {
     /// Creates a new [`CommandId`].
     #[must_use]
-    pub fn new(id: impl Into<CompactString>) -> Self {
+    pub fn new(id: impl Into<String>) -> Self {
         Self(id.into())
     }
 
@@ -146,12 +148,12 @@ impl CommandId {
 
 /// Identifier for an extensible [`OperatorHook`].
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct OperatorHookId(pub CompactString);
+pub struct OperatorHookId(pub String);
 
 impl OperatorHookId {
     /// Creates a new [`OperatorHookId`].
     #[must_use]
-    pub fn new(id: impl Into<CompactString>) -> Self {
+    pub fn new(id: impl Into<String>) -> Self {
         Self(id.into())
     }
 
@@ -535,9 +537,10 @@ pub enum ExCommand {
     /// Rename the symbol under the cursor through the language server
     /// (`:lsprename {name}`).
     LspRename(String),
-    /// Trust the active workspace root or an explicit folder for language servers
-    /// (`:trust [path]`).
+    /// Trust the active workspace root, or a folder (`:trust [path]`).
     Trust(Option<String>),
+    /// Say what doesn't work and how to fix it (`:checkhealth`).
+    CheckHealth,
     /// Show running, untrusted, off-limits, and failed language servers (`:lspinfo`).
     LspInfo,
     /// Restart language servers and clear failed-start records (`:lsprestart [server]`).
@@ -571,12 +574,18 @@ pub enum ExCommand {
     SetOption(SetOptionOp),
     /// A command on lines (`:d`, `:m`, `:g`, `:12`).
     Lines(Box<crate::ex::LineCommand>),
+    /// Runs a program (`:!`, `:%!sort`, `:r !date`).
+    Program(Box<crate::ex::ProgramCommand>),
+    /// Change or show the working directory (`:cd [folder]`, `:pwd`).
+    WorkingDir(crate::ex::DirCommand),
     /// Commands with `|` between them. The rest is parsed after the first ran.
     Sequence {
         /// The command that runs first.
         first: Box<ExCommand>,
         /// The text after the `|`.
         rest: String,
+        /// Whether they may run programs.
+        typed: crate::ex::Typed,
     },
 }
 
@@ -859,8 +868,8 @@ pub enum Action {
     SwitchRecentWindow,
     /// Keep the preview tab: make it a normal one (`<leader>k`, `:pin`).
     PinTab,
-    /// Switch to next tabpage (`gt`).
-    NextTab(usize),
+    /// Switch to the tabpage of this number, from 1, or to the next one (`gt`).
+    NextTab(Option<usize>),
     /// Switch to previous tabpage (`gT`).
     PrevTab(usize),
     /// Jump `count` diff hunks forward (`]c`) or backward (`[c`).

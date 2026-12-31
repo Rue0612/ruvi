@@ -7,6 +7,7 @@
 use ruvi_core::layout::Rect;
 use ruvi_core::overlays::DialogKind;
 
+use crate::ui::block_row::BlockRow;
 use crate::ui::grid::{CellGrid, CellModifiers, Color, CursorShape};
 use crate::ui::overlays::{Span, put_spans, width};
 use crate::ui::render::{PluginRole, UiTheme};
@@ -128,36 +129,21 @@ impl UiTheme {
 /// Fills `area` as an empty block whose bar is `bar`.
 pub(super) fn fill_block(grid: &mut CellGrid, area: Rect, bar: Color, theme: &UiTheme) {
     for row in area.row..area.row.saturating_add(area.height) {
-        fill_block_row(grid, row, area, bar, theme.block_bg(), theme);
+        let bg = theme.block_bg();
+        for col in area.col..area.col.saturating_add(area.width) {
+            grid.set_cell_with_char(row, col, ' ', theme.float_fg, bg, None, CellModifiers::NONE);
+        }
+        grid.set_cell(row, area.col, BAR, bar, bg, None, CellModifiers::NONE);
     }
 }
 
-/// Fills `row` of the block in `area` as the selected one: another
-/// background, and the bar in the color of the keys. Without colors the row
-/// is in reverse video. Answers the background for the row's text.
-pub fn select_block_row(grid: &mut CellGrid, row: u16, area: Rect, theme: &UiTheme) -> Color {
-    let bar = theme.float_border_fg;
-    fill_block_row(grid, row, area, bar, theme.dialog_selected_bg, theme);
-    theme.dialog_selected_bg
-}
-
-fn fill_block_row(
-    grid: &mut CellGrid,
-    row: u16,
-    area: Rect,
-    bar: Color,
-    bg: Color,
-    theme: &UiTheme,
-) {
-    let modifiers = if bg == theme.dialog_selected_bg {
-        CellModifiers::MARKED
-    } else {
-        CellModifiers::NONE
-    };
-    for col in area.col..area.col.saturating_add(area.width) {
-        grid.set_cell_with_char(row, col, ' ', theme.float_fg, bg, None, modifiers);
+/// Colors the bar of the block drawn in `area`, for a box whose bar says more
+/// than its title does.
+pub fn tint_bar(grid: &mut CellGrid, area: Rect, bar: Color, theme: &UiTheme) {
+    for row in area.row..area.row.saturating_add(area.height) {
+        let bg = theme.block_bg();
+        grid.set_cell(row, area.col, BAR, bar, bg, None, CellModifiers::NONE);
     }
-    grid.set_cell(row, area.col, BAR, bar, bg, None, modifiers);
 }
 
 /// Columns of [`put_head`] with nothing cut off.
@@ -214,12 +200,24 @@ pub fn put_keys(
 
 /// [`put_keys`] on a box that has a background of its own, such as a card
 /// of the chat.
-pub(super) fn put_keys_on(
+pub fn put_keys_on(
     grid: &mut CellGrid,
     (row, col): (u16, u16),
     keys: &[KeyHint],
     room: usize,
     bg: Color,
+    theme: &UiTheme,
+) {
+    put_keys_in(grid, (row, col), keys, room, BlockRow::plain(bg), theme);
+}
+
+/// [`put_keys`] in the colors of `look`.
+pub(super) fn put_keys_in(
+    grid: &mut CellGrid,
+    (row, col): (u16, u16),
+    keys: &[KeyHint],
+    room: usize,
+    look: BlockRow,
     theme: &UiTheme,
 ) {
     let words = keys_width(keys) <= room;
@@ -235,7 +233,7 @@ pub(super) fn put_keys_on(
             spans.push((format!(" {does}"), muted, CellModifiers::NONE));
         }
     }
-    put_spans(grid, row, col, &spans, room, bg);
+    look.put(grid, (row, col), &spans, room);
 }
 
 impl CellGrid {

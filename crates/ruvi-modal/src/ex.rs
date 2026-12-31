@@ -4,8 +4,10 @@ mod bars;
 mod line_commands;
 mod names;
 mod preview;
+mod programs;
 mod range;
 pub(crate) mod sort;
+mod typed_substitute;
 
 pub(crate) use self::bars::{split_bar, without_colons};
 pub use self::line_commands::{LineCommand, LineOp, RepeatSubstitute};
@@ -15,15 +17,20 @@ pub use self::preview::{
     SubstitutePreview, SubstitutePreviewLine, compute_substitute_preview,
     compute_substitute_preview_at,
 };
+pub use self::programs::{DirCommand, ProgramCommand, Typed};
+pub(crate) use self::programs::{ProgramOp, names_file_with_percent};
 pub(crate) use self::range::{Addresses, last_text_row};
 pub use self::range::{LineAddr, LineRange, resolve_line_range};
+pub use self::typed_substitute::parse_live_substitute;
+pub(crate) use self::typed_substitute::typing_substitute;
 pub(crate) use preview::{PreviewLimits, live_substitute};
 use range::parse_leading_range;
 
 use regex::Regex;
 use ruvi_core::buffer::Buffer;
 use ruvi_core::coords::{BufferRow, ByteIdx, CharIdx};
-use ruvi_core::editor::EditorState;
+use ruvi_core::editor::{EditorState, ReplaceQuestion};
+use ruvi_core::file_lines::line_count;
 use ruvi_core::tx::{ChangeSet, Edit, Transaction, TxOrigin};
 
 use crate::actions::{
@@ -174,18 +181,14 @@ impl ConfirmSubstituteSession {
         self.finished
     }
 
-    /// Returns the statusline prompt shown for the active candidate.
+    /// What is asked about the active candidate, if any remains.
     #[must_use]
-    pub fn prompt_message(&self) -> String {
-        match self.current_candidate() {
-            Some(c) => format!(
-                "replace with \"{}\" ({}/{})? (y/n/a/q/l)",
-                c.replacement,
-                self.current_idx + 1,
-                self.candidates.len()
-            ),
-            None => String::new(),
-        }
+    pub fn question(&self) -> Option<ReplaceQuestion> {
+        self.current_candidate().map(|candidate| ReplaceQuestion {
+            replacement: candidate.replacement.clone(),
+            at: self.current_idx + 1,
+            total: self.candidates.len(),
+        })
     }
 
     /// Processes a key press during `:s/.../.../c` confirmation (`y`/`n`/`a`/`q`/`l`/`<Esc>`).
@@ -374,6 +377,9 @@ pub fn parse_ex_command(input: &str) -> Result<ExCommand, ModalError> {
         return Ok(ExCommand::NoOp);
     }
     // These read their own arguments, where a `|` may be text.
+    if let Some(command) = programs::try_parse(body) {
+        return command;
+    }
     let own_arguments = try_parse_substitute_command(body)
         .or_else(|| line_commands::try_parse(body))
         .transpose()?;
@@ -391,6 +397,7 @@ pub fn parse_ex_command(input: &str) -> Result<ExCommand, ModalError> {
     Ok(ExCommand::Sequence {
         first: Box::new(command),
         rest: rest.to_owned(),
+        typed: Typed::default(),
     })
 }
 
@@ -480,7 +487,18 @@ fn parse_plain_command(body: &str) -> Result<ExCommand, ModalError> {
             }
             Ok(ExCommand::LspRename(name.to_owned()))
         }
+        "cd" | "cd!" | "chd" | "chdir" => {
+            Ok(ExCommand::WorkingDir(DirCommand::Change(opt_arg(rest))))
+        }
+        "pw" | "pwd" => {
+            no_args(cmd, rest)?;
+            Ok(ExCommand::WorkingDir(DirCommand::Print))
+        }
         "trust" => Ok(ExCommand::Trust(opt_arg(rest))),
+        "che" | "checkhealth" => {
+            no_args(cmd, rest)?;
+            Ok(ExCommand::CheckHealth)
+        }
         "lspinfo" => {
             no_args(cmd, rest)?;
             Ok(ExCommand::LspInfo)
@@ -804,7 +822,7 @@ fn try_parse_substitute_command(body: &str) -> Option<Result<(ExCommand, &str), 
     let args = substitute_args(after_range.trim_start())?;
     let typed = args.trim_start();
     if typed.starts_with(is_valid_sub_delimiter) {
-        let parsed = parse_substitute_body(range, typed, false);
+        let parsed = parse_substitute_body(range, typed);
         return Some(parsed.map(|(spec, rest)| (ExCommand::Substitute(spec), rest)));
     }
     // Without a pattern it repeats the last one, with these flags.
@@ -840,39 +858,15 @@ pub fn parse_substitute(input: &str) -> Result<SubstituteSpec, ModalError> {
     }
 }
 
-/// Parses an incomplete `:substitute` command line for `inccommand=split` live preview
-/// (e.g. `:%s/foo/bar` without a closing `/`).
-///
-/// Returns `None` until at least the pattern delimiter and separator before replacement
-/// are present (e.g. `%s/foo/` or `%s/foo/bar`).
-#[must_use]
-pub fn parse_live_substitute(cmdline: &str) -> Option<SubstituteSpec> {
-    let body = cmdline.trim_start();
-    let body = body.strip_prefix(':').unwrap_or(body).trim_start();
-    let (range, after_range) = parse_leading_range(body).ok()?;
-    let args = substitute_args(after_range.trim_start())?.trim_start();
-    if !args.starts_with(is_valid_sub_delimiter) {
-        return None;
-    }
-    let parsed = parse_substitute_body(range, args, true).ok()?;
-    Some(parsed.0)
-}
-
 /// Parses `/pattern/replacement/flags`: the command, and what follows a `|`
 /// after the flags.
 fn parse_substitute_body(
     range: Option<LineRange>,
     args: &str,
-    allow_incomplete: bool,
 ) -> Result<(SubstituteSpec, &str), ModalError> {
     let mut chars = args.chars();
     let delim = chars.next().unwrap_or('/');
-    let (pattern, rest_after_pat, found_pat_delim) = scan_delimited_segment(chars.as_str(), delim);
-    if !found_pat_delim && allow_incomplete {
-        return Err(ModalError::InvalidCommandArgs(
-            "missing replacement delimiter in :substitute".to_owned(),
-        ));
-    }
+    let (pattern, rest_after_pat, _) = scan_delimited_segment(chars.as_str(), delim);
     let (replacement, rest_after_repl, _) = scan_delimited_segment(rest_after_pat, delim);
     let (flags, rest) = rest_after_repl
         .split_once('|')
@@ -954,6 +948,8 @@ pub fn translate_vim_replacement(tmpl: &str) -> String {
         match ch {
             '&' => out.push_str("${0}"),
             '$' => out.push_str("$$"),
+            // Typed with `<C-v><CR>`: a new line, as `\r`.
+            '\r' => out.push('\n'),
             '\\' => match chars.next() {
                 Some('0') => out.push_str("${0}"),
                 Some(d @ '1'..='9') => {
@@ -1049,7 +1045,12 @@ fn compute_post_edit_line_cursor(buf: &Buffer, edits: &[Edit], target_row: usize
         let tx = Transaction::new(cs, None, None, None, TxOrigin::User);
         let _ = tx.apply(&mut working);
     }
-    let clamped_row = target_row.min(working.len_lines().saturating_sub(1));
+    // A replacement with a line break moves the last line down.
+    let added: usize = edits
+        .iter()
+        .map(|edit| edit.replacement.matches('\n').count())
+        .sum();
+    let clamped_row = (target_row + added).min(line_count(&working).saturating_sub(1));
     let row_start_byte = working.line_to_byte(clamped_row);
     let slice = working.line(clamped_row);
     let mut len = slice.len_bytes();

@@ -1,10 +1,9 @@
 //! Tests against a scripted in-memory language server.
 
 use std::path::PathBuf;
-use std::str::FromStr;
 use std::time::Duration;
 
-use lsp_types::request::HoverRequest;
+use lsp_types::HoverRequest;
 use lsp_types::{
     HoverParams, Position, TextDocumentIdentifier, TextDocumentPositionParams, Uri,
     WorkDoneProgressParams,
@@ -94,7 +93,7 @@ pub async fn connect(capabilities: Value) -> (LspClient, IncomingReceiver, MockS
 }
 
 fn uri() -> Uri {
-    Uri::from_str("file:///work/proj/src/main.rs").unwrap()
+    Uri::from("file:///work/proj/src/main.rs")
 }
 
 fn hover_params() -> HoverParams {
@@ -146,7 +145,7 @@ async fn typed_request_round_trip() {
     let hover = hover.unwrap().unwrap();
     assert!(matches!(
         hover.contents,
-        lsp_types::HoverContents::Markup(ref m) if m.value == "`fn main()`"
+        lsp_types::Contents::MarkupContent(ref m) if m.value == "`fn main()`"
     ));
 
     // `null` results decode to `None`.
@@ -267,11 +266,9 @@ async fn document_requests_drop_results_for_old_versions() {
             .did_change(
                 uri(),
                 BufferVersion(2),
-                vec![lsp_types::TextDocumentContentChangeEvent {
-                    range: None,
-                    range_length: None,
-                    text: "fn main() { }\n".into(),
-                }],
+                vec![lsp_types::TextDocumentContentChangeEvent::TextDocumentContentChangeWholeDocument(
+                    lsp_types::TextDocumentContentChangeWholeDocument::new("fn main() { }\n".into()),
+                )],
             )
             .unwrap();
         let changed = server
@@ -367,7 +364,7 @@ async fn did_save_follows_the_static_save_option() {
     // No save option: nothing is sent, so the next message is the marker.
     let (client, _incoming, mut server, _) = connect(json!({"textDocumentSync": 2})).await;
     client.did_save(uri(), &text).unwrap();
-    client.notify::<lsp_types::notification::Exit>(&()).unwrap();
+    client.notify::<lsp_types::ExitNotification>(&()).unwrap();
     server.expect_notification("exit").await;
 
     let (client, _incoming, mut server, _) =
@@ -377,7 +374,7 @@ async fn did_save_follows_the_static_save_option() {
         .expect_notification("textDocument/didSave")
         .await
         .unwrap();
-    assert_eq!(params["textDocument"]["uri"], uri().as_str());
+    assert_eq!(params["textDocument"]["uri"], uri().0);
     assert_eq!(params["text"], "fn main() {}\n");
 
     let (client, _incoming, mut server, _) =
@@ -665,7 +662,10 @@ mod manager_tests {
             .await;
         let (from, message) = events.recv().await.unwrap();
         assert_eq!(from, key);
-        assert!(matches!(message, Incoming::Notification(n) if n.method == "window/logMessage"));
+        assert!(matches!(
+            message,
+            crate::lsp::ServerEvent::Message(Incoming::Notification(n)) if n.method == "window/logMessage"
+        ));
 
         drop(outcomes);
         drop(shared);
@@ -766,7 +766,7 @@ async fn editor_events_reach_the_server_as_open_change_save_close() {
         root: options().root,
     };
     let mut params = json!({
-        "uri": super::uri::path_to_uri(&path).unwrap().as_str(),
+        "uri": super::uri::path_to_uri(&path).unwrap().0,
         "diagnostics": [{"range": {"start": {"line": 0, "character": 3}, "end": {"line": 0, "character": 7}},
                          "severity": 2, "message": "m"}]
     });

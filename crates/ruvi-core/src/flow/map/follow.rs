@@ -9,7 +9,7 @@ use super::{MapSizes, MapStep, MapView, MapZoom, around, board, placed};
 
 /// The cards to open, one after the other, to get from the outer map to map
 /// `name`. Empty when no cards lead there.
-fn way_to(session: &FlowSession, name: &str) -> Vec<MapStep> {
+pub(super) fn way_to(session: &FlowSession, name: &str) -> Vec<MapStep> {
     let mut seen: BTreeSet<&str> = BTreeSet::new();
     let mut next: VecDeque<(Option<&str>, Vec<MapStep>)> = VecDeque::from([(None, Vec::new())]);
     while let Some((map, way)) = next.pop_front() {
@@ -70,11 +70,19 @@ impl MapView {
         if !board::can_follow(session, &id) {
             return false;
         }
-        let level = if session.layout == FlowLayout::Columns {
-            None
+        if session.layout == FlowLayout::Modules {
+            self.show_part(session, node);
+            let map = self.layout_cached(session, sizes);
+            self.center_selected(&map, view);
+            return true;
+        }
+        let card = session.nodes[node].card.as_ref();
+        let map = card.and_then(|c| c.map.clone());
+        let level = if session.layout.is_board() {
+            // The whole board has every card.
+            self.level.as_ref().and(map)
         } else if placed::is_placed(session) {
-            let card = session.nodes[node].card.as_ref();
-            card.and_then(|c| c.map.clone())
+            map
         } else {
             let hub = around::hub_id(session, &id);
             self.level

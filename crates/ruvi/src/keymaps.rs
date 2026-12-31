@@ -54,9 +54,16 @@ const TERMINAL: &[DefaultBinding] = &[row(
 const PICKER: &[DefaultBinding] = &[
     row(
         "normal",
-        "<leader>sr",
+        "<leader>ss",
+        "picker.searches",
+        "[S]earch and [S]elect a search",
+    ),
+    row("normal", "<leader>sr", "picker.resume", "[S]earch [R]esume"),
+    row(
+        "normal",
+        "<leader>sn",
         "picker.config",
-        "[S]earch [R]uvi config files",
+        "[S]earch Ruvi co[N]fig files",
     ),
     row("normal", "<leader>sh", "picker.help", "[S]earch [H]elp"),
     row(
@@ -77,8 +84,38 @@ const PICKER: &[DefaultBinding] = &[
         "picker.commands",
         "[S]earch [C]ommands",
     ),
+    row(
+        "normal",
+        "<leader>/",
+        "picker.lines",
+        "[/] Search the lines of this file",
+    ),
+    row(
+        "normal",
+        "gO",
+        "picker.symbols",
+        "LSP: Open Document Symbols",
+    ),
+    row(
+        "normal",
+        "gW",
+        "picker.project_symbols",
+        "LSP: Open Workspace Symbols",
+    ),
+    row(
+        "normal",
+        "<leader>sd",
+        "picker.problems",
+        "[S]earch [D]iagnostics",
+    ),
     row("normal", "<leader>sf", "picker.files", "[S]earch [F]iles"),
     row("normal", "<leader>sg", "picker.grep", "[S]earch by [G]rep"),
+    row(
+        "normal",
+        "<leader>s/",
+        "picker.grep_open",
+        "[S]earch [/] in Open Files",
+    ),
     row(
         "normal",
         "<leader>s.",
@@ -331,7 +368,7 @@ pub fn describe(registry: &KeymapRegistry, tree: Option<FloatId>) -> String {
         );
         // Visual scopes repeat for `v`, `V` and `<C-v>`; show one row.
         if !rows.iter().any(|(k, a, _)| *k == keys && *a == action) {
-            rows.push((keys, action, entry.description.to_string()));
+            rows.push((keys, action, entry.description.clone()));
         }
     }
     let leaders = registry.leaders();

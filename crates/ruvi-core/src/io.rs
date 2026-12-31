@@ -11,6 +11,7 @@ use crate::buffer::{Buffer, FileIdentity, LineEnding};
 use crate::disk_stamp::DiskStamp;
 use crate::no_links::Folder;
 use crate::sandbox::{real_path_and_link, through_process};
+use crate::tx::{InputEdit, apply_changeset_unchecked};
 
 mod load;
 mod write;
@@ -60,6 +61,14 @@ pub enum IoError {
     /// Atomic temp-file persist error.
     #[error("atomic persist failed: {0}")]
     Persist(#[source] io::Error),
+    /// The system refused to write the file at the path the user gave.
+    #[error("E212: Cannot save {}: {}", .path.display(), save_failure(.source))]
+    NotSaved {
+        /// The path as the user gave it.
+        path: PathBuf,
+        /// Why.
+        source: io::Error,
+    },
     /// Save refused because the path goes through what a process has open.
     #[error("cannot save here, it leads to what a process has open (use the file's own path): {}", .0.display())]
     ThroughProcess(PathBuf),
@@ -72,6 +81,15 @@ pub enum IoError {
     /// Save refused because another buffer has the file it names open.
     #[error("E139: File is loaded in another buffer")]
     OpenElsewhere(PathBuf),
+}
+
+/// Why a save failed. The folder is all that can be missing, since a save
+/// makes the file.
+fn save_failure(err: &io::Error) -> String {
+    if err.kind() == io::ErrorKind::NotFound {
+        return "its folder does not exist".to_owned();
+    }
+    err.to_string()
 }
 
 impl IoError {
@@ -334,6 +352,30 @@ pub fn save_file(
     path: Option<&Path>,
     force: bool,
 ) -> Result<PathBuf, IoError> {
+    save_and_complete(buffer, path, force).map(|(path, _)| path)
+}
+
+/// [`save_file`], with the edits that made `buffer` what its file now holds.
+pub(crate) fn save_and_complete(
+    buffer: &mut Buffer,
+    path: Option<&Path>,
+    force: bool,
+) -> Result<(PathBuf, Vec<InputEdit>), IoError> {
+    let named = path.or(buffer.path().map(PathBuf::as_path));
+    let named = named.map(Path::to_path_buf);
+    write_to(buffer, path, force).map_err(|err| match (err, named) {
+        (IoError::Io(source) | IoError::Persist(source), Some(path)) => {
+            IoError::NotSaved { path, source }
+        }
+        (err, _) => err,
+    })
+}
+
+fn write_to(
+    buffer: &mut Buffer,
+    path: Option<&Path>,
+    force: bool,
+) -> Result<(PathBuf, Vec<InputEdit>), IoError> {
     let own = buffer.path().cloned();
     let other = path.filter(|&path| !is_own_file(buffer, path));
     let is_own_file = other.is_none();
@@ -388,14 +430,18 @@ pub fn save_file(
         return Err(IoError::ChangedOnDisk(target_arg));
     }
 
-    let (temp, stamp) = write_temp(buffer, &target)?;
+    let changes = buffer.save_edits();
+    let mut text = buffer.rope().clone();
+    apply_changeset_unchecked(&mut text, &changes);
+    let (temp, stamp) = write_temp(buffer, &text, &target)?;
     // Dropping the error removes the temporary file while the folder is open.
     let file = temp
         .persist(&target)
         .map_err(|err| IoError::Persist(err.error))?;
     if own.is_some() && !is_own_file {
-        return Ok(target_arg);
+        return Ok((target_arg, Vec::new()));
     }
+    let edits = buffer.commit_save_edits(changes);
     mark_written(buffer, &file, stamp)?;
     if own.is_none() {
         buffer.set_path(Some(target_arg.clone()));
@@ -408,7 +454,7 @@ pub fn save_file(
         }
     }
     buffer.set_real_path(&real);
-    Ok(target_arg)
+    Ok((target_arg, edits))
 }
 
 #[cfg(test)]

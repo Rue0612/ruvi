@@ -10,8 +10,8 @@ use ruvi_core::visible_text::is_invisible;
 use ruvi_modal::{KeyCode, KeyPress};
 use ruvi_protocols::plugin::View;
 
-use super::super::views_draw::{Shown, content_rows, row_index, shown_scroll};
-use super::{OpenView, PluginViews, Rect, can_stop};
+use super::super::views_draw::{Layout, row_index, shown_scroll};
+use super::{OpenView, PluginViews, can_stop};
 use crate::plugin::{HostRequest, PluginContext};
 
 /// Most characters of the text to copy.
@@ -74,23 +74,16 @@ pub(super) fn check(view: &View) -> Result<(), String> {
 }
 
 impl OpenView {
-    /// Whether some of the text to copy is on the screen, in a window at
-    /// `rect`. Not all of it: a long one may never fit.
-    fn shows_text(&mut self, rect: Rect) -> bool {
+    /// Whether some of the text to copy is on the screen, in a window drawn as
+    /// `layout`. Not all of it: a long one may never fit.
+    fn shows_text(&self, layout: &Layout) -> bool {
         let Some(copy) = self.view.copy else {
             return false;
         };
-        let inner_cols = usize::from(rect.width.saturating_sub(2));
-        let rows = content_rows(&self.view, rect);
-        let index = row_index(self.wrapped.get_mut(), &self.view, inner_cols);
-        let shown = Shown {
-            view: &self.view,
-            field: self.field.as_ref(),
-            cursor: self.cursor,
-            copied: self.copied,
-            scroll: self.scroll,
-        };
-        let first = shown_scroll(shown, index, self.scroll, rows);
+        let rows = layout.rows();
+        let mut wrapped = self.wrapped.borrow_mut();
+        let index = row_index(&mut wrapped, &self.view, layout.cols());
+        let first = shown_scroll(self.shown(), index, self.scroll, rows);
         let (start, height) = index.span(copy.text);
         start < first + rows && start + height > first
     }
@@ -100,14 +93,11 @@ impl PluginViews {
     /// Copies the text of the topmost view, on a screen of size `term`, and
     /// shows it as selected. Nothing the user can't see is copied.
     pub(super) fn copy_top(&mut self, term: (u16, u16)) {
-        let rect = self
-            .views
-            .last()
-            .and_then(|v| self.rect_of(&v.view, term.0, term.1));
+        let layout = self.views.last().and_then(|v| self.layout_of(v, term));
         let Some(open) = self.views.last_mut() else {
             return;
         };
-        open.copied = rect.is_some_and(|rect| open.shows_text(rect));
+        open.copied = layout.is_some_and(|layout| open.shows_text(&layout));
         self.to_copy = if open.copied {
             text(&open.view).map(HostRequest::Copy)
         } else {

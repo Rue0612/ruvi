@@ -3,20 +3,21 @@
 use std::path::PathBuf;
 
 use ruvi_core::flow::{
-    FlowActionState, FlowBorder, FlowCardState, FlowColumnState, FlowEdgeState, FlowError,
-    FlowFilterState, FlowFilterUpdate, FlowGroupState, FlowLayout, FlowLines, FlowNodeKind,
-    FlowNodeState, FlowPlace, FlowProgress, FlowReviewLayout, FlowSpan, FlowStyle, FlowTarget,
-    FlowViewMode,
+    FlowActionState, FlowBorder, FlowCardState, FlowColumnState, FlowDetail, FlowEdgeState,
+    FlowError, FlowFilterState, FlowFilterUpdate, FlowGroupState, FlowLayout, FlowLines,
+    FlowMapActionState, FlowNodeKind, FlowNodeState, FlowPlace, FlowProgress, FlowReviewLayout,
+    FlowSpan, FlowStyle, FlowTarget, FlowViewMode,
 };
 use ruvi_core::review::DiffSide;
 use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
 use ruvi_protocols::plugin::{
     FlowAction as ProtoFlowAction, FlowBorder as ProtoFlowBorder, FlowCard as ProtoFlowCard,
-    FlowColumn, FlowEdge as ProtoFlowEdge, FlowEdgeEnds, FlowFilter as ProtoFlowFilter,
-    FlowFilterUpdate as ProtoFlowFilterUpdate, FlowGroup as ProtoFlowGroup,
-    FlowLayout as ProtoFlowLayout, FlowNode as ProtoFlowNode, FlowNodeKind as ProtoFlowNodeKind,
-    FlowSpan as ProtoFlowSpan, FlowStyle as ProtoFlowStyle, FlowTarget as ProtoFlowTarget,
-    FlowViewMode as ProtoFlowViewMode, ReviewId, ReviewLayout, ReviewSide, ViewId,
+    FlowColumn, FlowDetail as ProtoFlowDetail, FlowEdge as ProtoFlowEdge, FlowEdgeEnds,
+    FlowFilter as ProtoFlowFilter, FlowFilterUpdate as ProtoFlowFilterUpdate,
+    FlowGroup as ProtoFlowGroup, FlowLayout as ProtoFlowLayout, FlowMapAction,
+    FlowNode as ProtoFlowNode, FlowNodeKind as ProtoFlowNodeKind, FlowSpan as ProtoFlowSpan,
+    FlowStyle as ProtoFlowStyle, FlowTarget as ProtoFlowTarget, FlowViewMode as ProtoFlowViewMode,
+    ReviewId, ReviewLayout, ReviewSide, ViewId,
 };
 
 use super::FlowJumpTarget;
@@ -49,6 +50,9 @@ pub(super) const fn from_proto_layout(layout: ProtoFlowLayout) -> FlowLayout {
         ProtoFlowLayout::Tree => FlowLayout::Tree,
         ProtoFlowLayout::Around => FlowLayout::Around,
         ProtoFlowLayout::Columns => FlowLayout::Columns,
+        ProtoFlowLayout::Stages => FlowLayout::Stages,
+        ProtoFlowLayout::Modules => FlowLayout::Modules,
+        ProtoFlowLayout::Grid => FlowLayout::Grid,
     }
 }
 
@@ -58,6 +62,16 @@ pub(super) fn map_columns(columns: Vec<FlowColumn>) -> Vec<FlowColumnState> {
         style: from_proto_style(column.style),
     });
     columns.collect()
+}
+
+pub(super) fn map_actions(actions: Vec<FlowMapAction>) -> Vec<FlowMapActionState> {
+    let actions = actions.into_iter().map(|action| FlowMapActionState {
+        id: action.id,
+        label: action.label,
+        hint: action.hint,
+        key: action.key,
+    });
+    actions.collect()
 }
 
 fn from_proto_span(span: ProtoFlowSpan) -> FlowSpan {
@@ -81,6 +95,14 @@ pub(super) fn map_spans(spans: Vec<ProtoFlowSpan>) -> Vec<FlowSpan> {
     spans.into_iter().map(from_proto_span).collect()
 }
 
+fn from_proto_detail(detail: ProtoFlowDetail) -> FlowDetail {
+    FlowDetail {
+        label: detail.label,
+        style: from_proto_style(detail.style),
+        text: detail.text,
+    }
+}
+
 fn from_proto_card(card: ProtoFlowCard) -> FlowCardState {
     FlowCardState {
         label: card.label,
@@ -101,6 +123,11 @@ fn from_proto_card(card: ProtoFlowCard) -> FlowCardState {
             row: place.row,
         }),
         opens: card.opens,
+        stage: card.stage,
+        folder: card.folder,
+        after: card.after,
+        waits: card.waits,
+        detail: card.detail.into_iter().map(from_proto_detail).collect(),
     }
 }
 

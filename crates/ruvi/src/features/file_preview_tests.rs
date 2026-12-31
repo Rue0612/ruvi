@@ -24,16 +24,20 @@ struct Rig {
     wakes: Arc<AtomicUsize>,
 }
 
+fn wake_into(wakes: &Arc<AtomicUsize>) -> Arc<dyn Fn() + Send + Sync> {
+    let count = Arc::clone(wakes);
+    Arc::new(move || {
+        count.fetch_add(1, Ordering::Relaxed);
+    })
+}
+
 impl Rig {
     fn new() -> Self {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("project");
         fs::create_dir(&root).unwrap();
         let wakes = Arc::new(AtomicUsize::new(0));
-        let count = Arc::clone(&wakes);
-        let wake = Arc::new(move || {
-            count.fetch_add(1, Ordering::Relaxed);
-        });
+        let wake = wake_into(&wakes);
         Self {
             root,
             dir,
@@ -42,6 +46,11 @@ impl Rig {
             now: Instant::now(),
             wakes,
         }
+    }
+
+    /// From here on nothing is read until [`LatestJob::let_go`](crate::latest_job::LatestJob::let_go).
+    fn hold_reads(&mut self) {
+        self.preview.reader = reader(wake_into(&self.wakes)).held();
     }
 
     fn write(&self, name: &str, text: impl AsRef<[u8]>) -> PathBuf {
@@ -91,8 +100,10 @@ impl Rig {
 fn shows_the_text_once_it_is_read() {
     let mut rig = Rig::new();
     let file = rig.write("a.rs", "one\ntwo\n");
+    rig.hold_reads();
     assert!(rig.show(&file, None));
     assert_eq!(rig.drawn(), [""; 0]);
+    rig.preview.reader.let_go();
     rig.preview.wait_read();
     assert_eq!(rig.wakes.load(Ordering::Relaxed), 1);
     assert!(rig.show(&file, None));
@@ -177,9 +188,8 @@ fn a_file_that_takes_long_leaves_the_area_empty_and_then_says_so() {
     let mut rig = Rig::new();
     let (first, next) = (rig.write("a", "a\n"), rig.write("b", "b\n"));
     rig.read(&first, None);
-    // As if the thread never answered.
+    rig.hold_reads();
     rig.show(&next, None);
-    rig.preview.reader.cancel();
     assert_eq!(rig.drawn(), ["1  a"]);
     assert_eq!(rig.preview.wait(rig.now), Some(KEEP_OLD));
     rig.now += KEEP_OLD;
