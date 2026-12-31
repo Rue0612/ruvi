@@ -298,6 +298,11 @@ pub(super) fn validate_edges(
     raw.into_iter().map(|e| validate_edge(e, nodes)).collect()
 }
 
+/// Whether `node` is the plugin's, not one that Ruvi added.
+fn is_sent(node: &FlowNodeState) -> bool {
+    !node.id.starts_with(HOST_NODE_PREFIX)
+}
+
 pub(super) fn apply_update(
     session: &mut FlowSession,
     spec: FlowUpdateSpec,
@@ -323,8 +328,7 @@ pub(super) fn apply_update(
         if let Some(existing) = session.nodes.iter_mut().find(|n| n.id == node.id) {
             *existing = node;
         } else {
-            let sent = |n: &&FlowNodeState| !n.id.starts_with(HOST_NODE_PREFIX);
-            if session.nodes.iter().filter(sent).count() >= max_nodes {
+            if session.nodes.iter().filter(|n| is_sent(n)).count() >= max_nodes {
                 return Err(FlowError::TooManyNodes(max_nodes));
             }
             session.nodes.push(node);
@@ -337,7 +341,8 @@ pub(super) fn apply_update(
             .map(|id| sanitize_single_line(&id))
             .collect();
         session.nodes.retain(|n| !removed.contains(&n.id));
-        if session.nodes.is_empty() {
+        // Ruvi's own nodes come and go with the plugin's.
+        if !session.nodes.iter().any(is_sent) {
             return Err(FlowError::EmptyNodes);
         }
         session
