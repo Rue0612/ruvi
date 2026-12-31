@@ -112,10 +112,11 @@ fn board(theme: &UiTheme, picked_waits: bool) -> Drawn {
     let size = (usize::from(canvas.width), usize::from(canvas.height));
     let view = MapView::default();
     let map = view.layout(store.get(id).unwrap(), sizes(size));
+    let keys = [("n".to_owned(), "next ● changed".to_owned())];
     let frame = CardsFrame {
         title: "",
         summary: &[],
-        keys: &[],
+        keys: &keys,
         gliding: &[],
         moving: None,
         views: None,
@@ -155,6 +156,18 @@ fn a_calm_card_has_color_only_in_its_bar() {
     assert_eq!(drawn.cell("Calm", 0).fg, theme.fg);
     let state = drawn.cell("Calm state", 0);
     assert_eq!(state.fg, muted_on(theme.map.node_bg, &theme));
+}
+
+/// In the key that goes to the next one, a mark looks as it does on a card.
+#[test]
+fn a_mark_in_a_key_has_the_color_it_has_on_the_cards() {
+    let theme = blocks();
+    let mark = board(&theme, false).cell("● changed", 0).clone();
+    let on_card = Ink::Calm.of(FlowStyle::Warn, theme.map.node_bg, &theme);
+    assert_eq!((mark.fg, mark.modifiers), on_card);
+    let plain = UiTheme::default();
+    let mark = board(&plain, false).cell("● changed", 0).clone();
+    assert_eq!(mark.fg, plain.plugin_fg(PluginRole::Warn));
 }
 
 /// The light theme writes warnings darker than it fills what waits.
