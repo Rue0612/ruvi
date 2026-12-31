@@ -37,6 +37,7 @@ fn append(
     task: Option<wire::ChatTask>,
 ) -> Result<(), ResponseError> {
     let block = wire::ChatBlock {
+        subject: None,
         id: TASK,
         kind,
         text: "Accents".to_owned(),
@@ -123,4 +124,30 @@ fn the_keys_under_a_task_are_the_users() {
     let keys = &ui.chats.task_keys;
     assert_eq!(keys.open.as_deref(), Some("Enter"));
     assert_eq!(keys.map.as_deref(), Some("m"));
+}
+
+#[test]
+fn only_a_message_of_the_user_has_a_subject() {
+    let (mut ui, mut editor, tab) = chat();
+    let mut add = |id, kind, label: &str| {
+        let block = wire::ChatBlock {
+            subject: Some(wire::ChatSubject {
+                label: label.to_owned(),
+                text: "Save faster".to_owned(),
+            }),
+            id,
+            kind,
+            text: "why?".to_owned(),
+            task: None,
+        };
+        let params = wire::ChatAppendParams {
+            tab: TabRef(tab.0),
+            blocks: vec![block],
+        };
+        ui.chats.append(&mut editor, PLUGIN, params, &[])
+    };
+    add(1, wire::ChatBlockKind::User, "GOAL").unwrap();
+    assert!(add(2, wire::ChatBlockKind::Agent, "GOAL").is_err());
+    assert!(add(3, wire::ChatBlockKind::User, "NOT\nA WORD").is_err());
+    assert!(add(4, wire::ChatBlockKind::User, "MUCH TOO LONG").is_err());
 }

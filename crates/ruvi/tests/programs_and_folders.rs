@@ -168,10 +168,11 @@ fn open_files_and_the_tree_stay_the_same_after_cd() {
         &system_path(),
         &["."],
         &[
-            (b"inner", b"\\"),
+            // Not its first letter: the cursor is on it, in a color of its own.
+            (b"nner", b"\\"),
             (b"__IDLE__", cd.as_bytes()),
             (b"__IDLE__", b"\\"),
-            (b"inner", b"\r"),
+            (b"nner", b"\r"),
             (b"deep.txt", b"\\"),
             (b"__IDLE__", b":q\r"),
         ],

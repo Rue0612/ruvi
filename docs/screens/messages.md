@@ -1,6 +1,6 @@
 # Messages
 
-The list of earlier messages, and what a program printed. The message itself, an error, a long one and the question of `:s` are in [messages-and-substitute.md](messages-and-substitute.md). Questions and the progress window are in [questions.md](questions.md). Pictures: Ruvi 0.3.3, default theme, 100×28 cells, in a terminal window frame.
+The list of earlier messages, and what a program printed. The message itself, an error, a long one and the question of `:s` are in [messages-and-substitute.md](messages-and-substitute.md). Questions and the progress window are in [questions.md](questions.md). Pictures: Ruvi 0.3.3, the `catppuccin-mocha` theme, 100×28 cells, in a terminal window frame.
 
 ## What it is for
 
@@ -19,6 +19,12 @@ To read again what Ruvi said, and to read what a program said.
 `:!` shows it in a read-only tab too, errors included.
 
 ![What a program printed](https://raw.githubusercontent.com/Rue0612/ruvi-media/a7da5d9a97d50e91b8167a2806aee2a9177d4b56/ruvi/screens-main-command-messages-2/n-program.png)
+
+### What the registers hold
+
+`:reg` shows them in the box of a long message, not in a tab ([decision 0138](../decisions/0138-registers-are-shown-and-not-kept.md)).
+
+![The registers](https://raw.githubusercontent.com/Rue0612/ruvi-media/34fd8729b57d73cf30ac731fd52e38a3a6b97026/ruvi/registers/reg.png)
 
 ## Actions
 

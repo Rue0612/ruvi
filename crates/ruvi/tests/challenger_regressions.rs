@@ -37,7 +37,7 @@ fn pty_theme_cycle_missing_parent_and_malformed_config_fall_back_gracefully() {
     // open over the statusline row when the screen is captured.
     assert!(scr1[8].contains("[No Name]") || scr1[8].contains("quit"));
 
-    // Valid config pointing at cyclic theme -> falls back to builtin catppuccin-mocha
+    // Valid config pointing at cyclic theme -> falls back to the default theme
     fs::write(
         cfg_dir.join("config.toml"),
         "config_version = 2\ntheme = \"a\"\n[cmdline_completion]\nenabled = false\n",

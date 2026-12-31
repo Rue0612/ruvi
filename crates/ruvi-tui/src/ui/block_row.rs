@@ -99,6 +99,13 @@ impl BlockRow {
         }
     }
 
+    /// The color of a text that is `own` elsewhere, as light or dark as it
+    /// takes to read it on this row.
+    #[must_use]
+    pub fn readable_fg(self, own: Color) -> Color {
+        readable_on(self.fg(own), self.bg, LEAST_CONTRAST)
+    }
+
     /// The color of the letters that a search found, `own` in the other rows.
     /// On a full block they keep the hue of found letters, as dark or light
     /// as it takes to read them.
@@ -166,6 +173,46 @@ pub(super) fn select_care_row(
             grid.set_cell(row, area.col, BAR, bar, look.bg, None, marked);
         }
     }
+    look
+}
+
+/// Fills `row` of the block in `area` as a row of a card, some lines that are
+/// one choice (decision 0142). `chosen`: the cursor is on the card. `waits`:
+/// it needs the user, and its bar says so in the color of what does. Answers
+/// the colors for the row's texts.
+pub fn card_block_row(
+    grid: &mut CellGrid,
+    row: u16,
+    area: Rect,
+    (chosen, waits): (bool, bool),
+    theme: &UiTheme,
+) -> BlockRow {
+    let look = if chosen {
+        BlockRow::selected(theme)
+    } else {
+        BlockRow::plain(theme.card_bg())
+    };
+    let behind = grid.get(row, area.col).map_or(look.bg, |cell| cell.bg);
+    let mark = if chosen {
+        CellModifiers::MARKED
+    } else {
+        CellModifiers::NONE
+    };
+    for col in area.col..area.col.saturating_add(area.width) {
+        grid.set_cell_with_char(row, col, ' ', theme.float_fg, look.bg, None, mark);
+    }
+    if look.is_full() && !waits {
+        put_gap(grid, (row, area.col), look, behind);
+        return look;
+    }
+    let bar = match (waits, chosen) {
+        (true, _) => theme.waiting_block().1,
+        (false, true) => theme.float_border_fg,
+        (false, false) => theme.gutter_fg,
+    };
+    // Beside a full block, the bar stands on what is behind it.
+    let bg = if look.is_full() { behind } else { look.bg };
+    grid.set_cell(row, area.col, BAR, bar, bg, None, CellModifiers::NONE);
     look
 }
 

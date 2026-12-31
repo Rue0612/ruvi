@@ -1,6 +1,6 @@
 # Search
 
-One palette for every search: type to filter, move, and choose. Pictures: default theme, 100×28 cells, with a Nerd Font, in a terminal window frame.
+One palette for every search: type to filter, move, and choose. Pictures: the `catppuccin-mocha` theme, 100×28 cells, with a Nerd Font, in a terminal window frame.
 
 ## What it is for
 

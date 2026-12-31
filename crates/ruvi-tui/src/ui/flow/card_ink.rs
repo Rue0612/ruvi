@@ -115,8 +115,22 @@ pub(super) fn card_paint(
         FlowBorder::None | FlowBorder::Folder => theme.map.node_bg,
         _ => theme.bg,
     };
-    let waits = card.waits && card.border == FlowBorder::None;
-    Paint::new(b.selected, waits, own, theme)
+    Paint::new(b.selected, is_filled(card), own, theme)
+}
+
+/// Whether `card` waits for the user and is one block for it.
+fn is_filled(card: &FlowCardState) -> bool {
+    card.waits && card.border == FlowBorder::None
+}
+
+/// The bar of `card` of `color`. In blocks, one that waits has the color of
+/// that block: it is one piece with it, and still says so when the card is
+/// selected.
+pub(super) fn bar_color(card: &FlowCardState, color: Color, theme: &UiTheme) -> Color {
+    if theme.map.blocks && is_filled(card) {
+        return theme.waiting_block().1;
+    }
+    color
 }
 
 /// The color and weight of the title of card `b`. No marker says that it is

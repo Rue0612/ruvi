@@ -17,8 +17,7 @@ use ruvi_protocols::plugin::{
     ChatAppendParams, ChatPendingParams, ChatPlaceParams, ChatUpdateParams, ChatWriteParams,
     EditorOpenParams, HomeCloseParams, HomeUpdateParams, OpenTarget, ReviewFocusParams, ReviewId,
     TabFocusParams, TabOpenParams, UiFlowCloseParams, UiFlowFocusParams, UiFlowOpenParams,
-    UiFlowUpdateParams, UiInputOpenParams, UiInputRefParams, UiInputRestoreParams,
-    UiInputStatusParams, UiPendingParams, ViewRef, methods,
+    UiFlowUpdateParams, UiPendingParams, ViewRef, methods,
 };
 use ruvi_protocols::plugin_host::HostCall;
 use serde_json::Value;
@@ -54,6 +53,7 @@ pub(super) fn handles(method: &str) -> bool {
             | methods::UI_INPUT_OPEN
             | methods::UI_INPUT_CLOSE
             | methods::UI_INPUT_RESTORE
+            | methods::UI_INPUT_SUBJECT
             | methods::UI_INPUT_STATUS
             | methods::HOME_UPDATE
             | methods::HOME_CLOSE
@@ -187,15 +187,11 @@ impl PluginUi {
             methods::HOME_CLOSE => take_params::<HomeCloseParams>(params)
                 .and_then(|p| self.close_home(editor, &plugin, p))
                 .map(|()| Value::Null),
-            methods::UI_INPUT_OPEN => take_params::<UiInputOpenParams>(params)
-                .and_then(|p| self.open_input(editor, &plugin, p))
-                .map(|result| to_value(&result)),
-            methods::UI_INPUT_RESTORE => take_params::<UiInputRestoreParams>(params)
-                .and_then(|p| self.docked.restore(&plugin, &p))
-                .map(|()| Value::Null),
-            methods::UI_INPUT_STATUS => take_params::<UiInputStatusParams>(params)
-                .and_then(|p| self.docked.set_status(&plugin, p))
-                .map(|()| Value::Null),
+            methods::UI_INPUT_OPEN
+            | methods::UI_INPUT_RESTORE
+            | methods::UI_INPUT_SUBJECT
+            | methods::UI_INPUT_STATUS
+            | methods::UI_INPUT_CLOSE => self.serve_input(&plugin, &call.method, params, editor),
             methods::CHAT_APPEND => take_params::<ChatAppendParams>(params)
                 .and_then(|p| self.append_chat(editor, &plugin, p, scope))
                 .map(|()| Value::Null),
@@ -213,9 +209,6 @@ impl PluginUi {
                 .map(|()| Value::Null),
             methods::UI_PENDING => take_params::<UiPendingParams>(params)
                 .and_then(|p| self.chats.set_items(&plugin, p))
-                .map(|()| Value::Null),
-            methods::UI_INPUT_CLOSE => take_params::<UiInputRefParams>(params)
-                .and_then(|p| self.docked.close(editor, &plugin, p.input))
                 .map(|()| Value::Null),
             methods::EDITOR_OPEN => take_params::<EditorOpenParams>(params)
                 .and_then(|p| {
