@@ -3,6 +3,7 @@
 use lsp_types::{LocationLink, Range};
 
 use super::*;
+use crate::lsp::PositionEncoding;
 
 fn uri(path: &str) -> lsp_types::Uri {
     path_to_uri(std::path::Path::new(path)).unwrap()
