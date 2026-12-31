@@ -26,6 +26,7 @@ When the program panics, it stops on the line that caused it, with the reason un
 
 - `<F7>` — Show or hide the panel and the output (`debug.toggle_panel`)
 - `<leader>df` — Go to the panel (`debug.focus_panel`)
+- `<leader>do` — Go to the output (`debug.focus_output`)
 - `<leader>dw` — Watch the variable at the cursor, or no longer (`debug.watch`)
 - `<leader>dv` — Show the value of the variable at the cursor in a small window (`debug.value`). `<CR>` opens a part of it, `w` watches it and `<Esc>` closes the window. It also shows when the mouse rests on a variable
 
@@ -40,7 +41,7 @@ A variable shown or watched this way is a name, a field or a numbered item, as i
 
 While the panel is open, the file tree opens in its box, not in the sidebar.
 
-The output, under the code, shows what Cargo, the program and the debugger print. The wheel scrolls it.
+The output, under the code, shows what Cargo, the program and the debugger print. Press `<leader>do` (or `<Tab>` from the panel) to focus it, then scroll with `j`/`k`, arrows, `<C-u>`/`<C-d>`, `<PageUp>`/`<PageDown>`, `g`/`<Home>` and `G`/`<End>`. Press `<Tab>` to return to the panel, or `<Esc>`/`q` to go back to the code. The wheel also scrolls it.
 
 ## Evaluate an expression (`evaluate`)
 

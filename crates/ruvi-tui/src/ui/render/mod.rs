@@ -168,6 +168,7 @@ pub fn render_snapshot_with_panel(
     }
 
     let mut active_cursor_pos: Option<(u16, u16)> = None;
+    let mut debug_cursor: Option<(u16, u16)> = None;
     let mut focused = None;
 
     let show_tabline = tabline_visible(snapshot.showtabline, snapshot.tabs.len(), term_rows);
@@ -345,20 +346,20 @@ pub fn render_snapshot_with_panel(
 
         render_dividers(&snapshot.dividers, grid, theme);
         if let Some((view, areas)) = &snapshot.debug {
-            render_debug(view, *areas, grid, theme);
+            debug_cursor = render_debug(view, *areas, grid, theme);
         }
     }
     // Terminal cursor position and mode-appropriate shape.
     let mode_upper = snapshot.mode.trim();
-    let shape = if mode_upper.eq_ignore_ascii_case("INSERT")
+    let is_bar = mode_upper.eq_ignore_ascii_case("INSERT")
         || mode_upper.eq_ignore_ascii_case("COMMAND")
-        || snapshot.cmdline.is_some()
-    {
+        || snapshot.cmdline.is_some();
+    let shape = if is_bar && debug_cursor.is_none() {
         CursorShape::Bar
     } else {
         CursorShape::Block
     };
-    grid.set_cursor(active_cursor_pos, shape);
+    grid.set_cursor(debug_cursor.or(active_cursor_pos), shape);
     panel(grid);
     let (under_pos, under_shape) = (grid.cursor_pos(), grid.cursor_shape());
 

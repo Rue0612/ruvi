@@ -5,9 +5,12 @@ use std::path::PathBuf;
 
 use ruvi_core::breakpoints::Breakpoint;
 use ruvi_core::debug_view::{DebugInk, DebugLine, DebugStop, DebugView, OutputKind, OutputLine};
-use ruvi_core::editor::{EditorState, WindowOptions};
+use ruvi_core::editor::{CmdlineSnapshot, EditorState, WindowOptions};
 use ruvi_core::layout::SplitAxis;
-use ruvi_tui::ui::{CellGrid, UiTheme, gutter_width, render_snapshot_to_grid};
+use ruvi_tui::ui::{
+    BlockRow, CellGrid, CellModifiers, Color, CursorShape, UiTheme, draw_debug_line, gutter_width,
+    render_snapshot_to_grid,
+};
 
 const COLS: u16 = 80;
 const ROWS: u16 = 24;
@@ -149,4 +152,116 @@ fn a_problem_shows_under_its_line_in_the_color_of_errors() {
         let cell = grid.get(row, u16::try_from(at).unwrap()).unwrap();
         assert_eq!(cell.fg, error, "{ch}");
     }
+}
+
+#[test]
+fn hardware_cursor_tracks_panel_row_and_output_pane_and_yields_to_cmdline() {
+    let mut editor = stopped();
+    let mut view = editor.debug_view().unwrap().clone();
+    view.selected = Some(1);
+    editor.set_debug_view(Some(view));
+    let grid = draw(&mut editor);
+    let areas = editor.shown_debug_areas();
+    let panel = areas.panel.unwrap();
+    assert_eq!(grid.cursor_pos(), Some((panel.row + 1, panel.col)));
+    assert_eq!(grid.cursor_shape(), CursorShape::Block);
+
+    // Output focus moves the cursor into the output pane and shows header cues.
+    let mut view = editor.debug_view().unwrap().clone();
+    view.selected = None;
+    view.output_focused = true;
+    view.output_scroll_up = 12;
+    editor.set_debug_view(Some(view));
+    let grid = draw(&mut editor);
+    let output = editor.shown_debug_areas().output.unwrap();
+    assert_eq!(grid.cursor_pos(), Some((output.row, output.col + 1)));
+    assert_eq!(grid.cursor_shape(), CursorShape::Block);
+    let header = grid.row_text(output.row);
+    assert!(header.contains("▸ Output [focused] (+12)"), "{header}");
+    assert!(
+        grid.get(output.row, output.col + 2)
+            .unwrap()
+            .modifiers
+            .contains(CellModifiers::MARKED)
+    );
+
+    // Command line input takes cursor priority over the focused debugger pane.
+    let cmd = CmdlineSnapshot {
+        prompt: ':',
+        text: "help".to_owned(),
+        cursor_byte: 4,
+        completion: None,
+    };
+    let snapshot = editor.render_snapshot("COMMAND", Some(cmd), None);
+    let mut cmd_grid = CellGrid::new(COLS, ROWS);
+    render_snapshot_to_grid(&snapshot, &mut cmd_grid, &UiTheme::default());
+    assert_eq!(cmd_grid.cursor_pos(), Some((ROWS - 1, 5)));
+    assert_eq!(cmd_grid.cursor_shape(), CursorShape::Bar);
+}
+
+#[test]
+fn selected_debug_row_marks_padding_left_and_right_under_custom_theme() {
+    let mut editor = stopped();
+    let mut view = editor.debug_view().unwrap().clone();
+    view.selected = Some(1);
+    editor.set_debug_view(Some(view));
+    editor.sync_visible_viewports(COLS, ROWS, gutter_width);
+    let snapshot = editor.render_snapshot("NORMAL", None, None);
+
+    let theme = UiTheme {
+        visual_bg: Color::Rgb(10, 20, 30),
+        dialog_selected_bg: Color::Rgb(80, 90, 100),
+        ..UiTheme::default()
+    };
+    assert_ne!(theme.visual_bg, theme.dialog_selected_bg);
+
+    let mut grid = CellGrid::new(COLS, ROWS);
+    render_snapshot_to_grid(&snapshot, &mut grid, &theme);
+    let panel = editor.shown_debug_areas().panel.unwrap();
+    let row = panel.row + 1;
+    let row_text = grid.row_text(row);
+    assert!(row_text.starts_with(" add "), "{row_text}");
+    assert!(row_text.contains("f.rs:2"), "{row_text}");
+
+    // Every cell of the selected row up to the divider (left, padding, right)
+    // must carry CellModifiers::MARKED for NO_COLOR legibility.
+    for col in panel.col..panel.col + panel.width - 1 {
+        let cell = grid.get(row, col).unwrap();
+        assert!(
+            cell.modifiers.contains(CellModifiers::MARKED),
+            "col {col} ({:?}) missing MARKED in {row_text:?}",
+            cell.grapheme
+        );
+    }
+
+    // Direct draw_debug_line call with explicit selected=true also marks left and right.
+    let line = DebugLine {
+        pieces: vec![(DebugInk::Plain, "x = 1".to_owned())],
+        right: "i32".to_owned(),
+        current: false,
+    };
+    let mut direct = CellGrid::new(30, 1);
+    draw_debug_line(
+        &line,
+        (0, 0, 30),
+        BlockRow::plain(theme.visual_bg),
+        true,
+        &mut direct,
+        &theme,
+    );
+    assert!(
+        direct
+            .get(0, 0)
+            .unwrap()
+            .modifiers
+            .contains(CellModifiers::MARKED)
+    );
+    let right_col = direct.row_text(0).find("i32").unwrap();
+    assert!(
+        direct
+            .get(0, u16::try_from(right_col).unwrap())
+            .unwrap()
+            .modifiers
+            .contains(CellModifiers::MARKED)
+    );
 }
