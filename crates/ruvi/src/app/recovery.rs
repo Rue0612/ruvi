@@ -264,6 +264,15 @@ impl Recovery {
         }
     }
 
+    /// Ruvi has to end now: writes the changes since the last copies and waits
+    /// for the disk.
+    pub(crate) fn write_now(&mut self, editor: &EditorState, enabled: bool) {
+        let now = Instant::now();
+        self.due = Some(now);
+        self.sync(editor, enabled, now);
+        self.writer.flush();
+    }
+
     /// Ruvi is quitting on purpose: whatever is unsaved was given up.
     pub(crate) fn finish(&mut self) {
         for copy in std::mem::take(&mut self.copies).into_values() {

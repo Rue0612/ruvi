@@ -60,6 +60,17 @@ fn output_and_errors_come_in_order_with_the_exit_code() {
 }
 
 #[test]
+fn a_program_left_behind_goes_on_without_being_waited_for() {
+    let start = Instant::now();
+    let (printed, ended) = run("sleep 1000 & echo $!", None);
+    ended_soon(start);
+    assert_eq!(ended, ProgramEnd::Code(0));
+    assert!(is_alive(&printed));
+    let pid = printed.trim().parse().ok().and_then(Pid::from_raw).unwrap();
+    rustix::process::kill_process(pid, Signal::KILL).unwrap();
+}
+
+#[test]
 fn it_reads_its_input_and_nothing_without_one() {
     let long = "a line\n".repeat(100_000);
     assert_eq!(run("cat", Some(&long)), (long.clone(), ProgramEnd::Code(0)));

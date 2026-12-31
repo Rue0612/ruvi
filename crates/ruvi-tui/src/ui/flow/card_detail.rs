@@ -8,8 +8,8 @@ use crate::ui::grid::{CellGrid, CellModifiers};
 use crate::ui::render::UiTheme;
 
 use super::card_contrast::muted_on;
+use super::card_ink::{Ink, Paint};
 use super::card_pen::Pen;
-use super::cards::{BAR, text_color};
 use super::layers::style_color;
 use super::map::{Canvas, put};
 
@@ -26,9 +26,10 @@ pub(super) fn draw_detail(
         return;
     };
     let bar = style_color(FlowStyle::Info, theme);
-    let style = (bar, theme.map.node_bg, CellModifiers::NONE);
+    let paint = Paint::new(false, false, theme.map.node_bg, theme);
+    let style = (bar, paint.bg, CellModifiers::NONE);
     for y in detail.y..detail.y + detail.height {
-        put(grid, canvas, (detail.x, y), BAR, style);
+        put(grid, canvas, (detail.x, y), paint.bar, style);
         for x in detail.x + 1..detail.x + detail.width {
             put(grid, canvas, (x, y), " ", style);
         }
@@ -40,10 +41,10 @@ pub(super) fn draw_detail(
             canvas,
             at: (detail.text_x(), y),
             end: detail.x + detail.width,
-            bg: theme.map.node_bg,
+            bg: paint.bg,
+            ink: paint.ink,
         };
-        let color = text_color(row.style, theme);
-        pen.write(&row.text, color, CellModifiers::NONE);
+        pen.write_as(&row.text, row.style, theme);
     }
 }
 
@@ -56,6 +57,7 @@ pub(super) fn draw_captions(map: &MapLayout, canvas: Canvas, grid: &mut CellGrid
             at: (caption.x, caption.y),
             end: map.width,
             bg: theme.bg,
+            ink: Ink::Styled,
         };
         let color = muted_on(theme.bg, theme);
         pen.write(&caption.text, color, CellModifiers::NONE);

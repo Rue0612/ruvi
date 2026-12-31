@@ -360,7 +360,7 @@ fn put_line(
     selected: bool,
     theme: &UiTheme,
 ) {
-    let (mut fg, mut bg) = (theme.float_fg, theme.block_bg());
+    let (fg, mut bg) = (theme.float_fg, theme.block_bg());
     let mut modifiers = CellModifiers::NONE;
     let mut bar = Some(theme.float_border_fg);
     match line.ink {
@@ -369,7 +369,6 @@ fn put_line(
         FloatInk::Diagnostic { severity, head } => {
             bar = Some(diagnostic_fg(severity, theme));
             if head {
-                fg = diagnostic_fg(severity, theme);
                 modifiers = CellModifiers::BOLD;
             }
         }
@@ -439,7 +438,7 @@ fn pieces(
                         modifiers |= CellModifiers::UNDERLINE | CellModifiers::BOLD;
                     }
                     FloatStyle::Match => {
-                        fg = theme.statusline_mode_bg;
+                        fg = theme.found_fg(theme.statusline_mode_bg);
                         found = true;
                         modifiers |= CellModifiers::BOLD;
                     }

@@ -80,6 +80,9 @@ jobs:
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Clippy (ruvi-plugin-sdk --all-features)
         run: cargo clippy -p ruvi-plugin-sdk --all-targets --all-features --locked -- -D warnings
+      # A workspace build turns on the `treesitter` feature of ruvi-core everywhere.
+      - name: Clippy (the crates that build without grammars)
+        run: cargo clippy -p ruvi-core -p ruvi-modal -p ruvi-protocols -p ruvi-tui --locked -- -D warnings
       # Runs after Clippy so it reuses the dependency metadata already built.
       - name: Rustdoc
         env:

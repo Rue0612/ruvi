@@ -72,7 +72,7 @@ The keys are fixed, except the approve key: `[keymaps.dialog]`, `y` by default. 
 
 | What | Theme key |
 | --- | --- |
-| Box | `float_bg` mixed with `fg` |
+| Box | `dialog_bg`, or `float_bg` mixed with `fg` |
 | Text and ordinary title | `float_fg` |
 | Bar of an ordinary box | `gutter_fg` |
 | Bar and title: permission, can't be undone | `plugin_warn_fg`, `plugin_error_fg` |

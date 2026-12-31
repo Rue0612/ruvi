@@ -3,6 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use ruvi_core::chat::{ChatLayout, ChatLog, ChatView};
 
 use super::*;
+use crate::ui::Color;
 use crate::ui::chat::{ChatFrame, render_chat};
 
 fn task(state: ChatTaskState, name: &str, note: &str) -> ChatTask {
@@ -18,8 +19,18 @@ fn task(state: ChatTaskState, name: &str, note: &str) -> ChatTask {
 fn draw(
     blocks: &[(ChatBlockKind, &str, Option<ChatTask>)],
     at: usize,
-    (width, height): (u16, u16),
+    size: (u16, u16),
 ) -> (CellGrid, UiTheme) {
+    let theme = UiTheme::default();
+    (draw_themed(blocks, at, size, &theme), theme)
+}
+
+fn draw_themed(
+    blocks: &[(ChatBlockKind, &str, Option<ChatTask>)],
+    at: usize,
+    (width, height): (u16, u16),
+    theme: &UiTheme,
+) -> CellGrid {
     let mut log = ChatLog::default();
     for (id, (kind, text, _)) in (0u64..).zip(blocks) {
         log.append(id, *kind, text).unwrap();
@@ -52,9 +63,8 @@ fn draw(
         view: &view,
         matches: &BTreeMap::new(),
     };
-    let theme = UiTheme::default();
-    render_chat(&mut grid, area, &frame, &theme);
-    (grid, theme)
+    render_chat(&mut grid, area, &frame, theme);
+    grid
 }
 
 fn rows(grid: &CellGrid, count: u16) -> Vec<String> {
@@ -145,4 +155,23 @@ fn what_waits_for_the_user_is_in_the_color_of_a_warning() {
     let warn = theme.plugin_fg(PluginRole::Warn);
     assert_eq!(grid.get(0, 5).unwrap().fg, warn);
     assert_eq!(grid.get(0, 32).unwrap().fg, warn);
+}
+
+#[test]
+fn a_selected_task_takes_the_text_color_of_the_theme() {
+    let night = Color::Rgb(21, 21, 21);
+    let sand = Color::Rgb(174, 167, 152);
+    let mut theme = UiTheme::default();
+    theme.transcript.selected_bg = Some(sand);
+    theme.transcript.selected_fg = Some(night);
+    let work = task(ChatTaskState::Failed, "Tester", "failed");
+    let blocks = [(ChatBlockKind::Task, "Run the tests", Some(work))];
+    let grid = draw_themed(&blocks, 0, (60, 3), &theme);
+    let row = (0..3).find(|&row| grid.row_text(row).contains("Tester"));
+    for col in 1..60 {
+        let cell = grid.get(row.unwrap(), col).unwrap();
+        if !grid.resolve_grapheme(&cell.grapheme).trim().is_empty() {
+            assert_eq!((cell.fg, cell.bg), (night, sand), "column {col}");
+        }
+    }
 }

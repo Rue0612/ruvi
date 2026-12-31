@@ -13,6 +13,7 @@ use termina::event::{
 use termina::{EventReader, PlatformTerminal, Terminal};
 use unicode_width::UnicodeWidthStr;
 
+use super::doubtful_width;
 use crate::ui::frontend::{
     Frontend, InputEvent, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent,
     MouseKind, UiError,
@@ -293,12 +294,15 @@ impl FrameSerializer {
         let height = grid.height();
 
         for row in 0..height {
+            // Cells before this column are written whatever they held.
+            let mut spoiled = 0;
             for col in 0..width {
                 let Some(cell) = grid.get(row, col) else {
                     continue;
                 };
 
                 if !full_redraw
+                    && col >= spoiled
                     && let Some(prev) = self.prev_grid.get(row, col)
                     && cells_equal(grid, cell, &self.prev_grid, prev)
                 {
@@ -392,6 +396,11 @@ impl FrameSerializer {
                 }
 
                 let text = grid.resolve_grapheme(&cell.grapheme);
+                if let Some(end) = doubtful_width::put(&mut self.buf, (row, col), width, text) {
+                    spoiled = end;
+                    cursor_at = None;
+                    continue;
+                }
                 self.buf.extend_from_slice(text.as_bytes());
                 let w = u16::try_from(UnicodeWidthStr::width(text)).unwrap_or(1);
                 if w == 0 || col.saturating_add(w) >= width {
@@ -442,7 +451,7 @@ fn cells_equal(a_grid: &CellGrid, a: &Cell, b_grid: &CellGrid, b: &Cell) -> bool
         && a_grid.resolve_grapheme(&a.grapheme) == b_grid.resolve_grapheme(&b.grapheme)
 }
 
-fn push_cup(buf: &mut Vec<u8>, row: u16, col: u16) {
+pub(super) fn push_cup(buf: &mut Vec<u8>, row: u16, col: u16) {
     buf.extend_from_slice(b"\x1b[");
     push_u16(buf, row.saturating_add(1));
     buf.push(b';');

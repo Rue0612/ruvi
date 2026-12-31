@@ -76,4 +76,6 @@ pub use connection::{Connection, Incoming, RequestError};
 pub use encoding::PositionEncoding;
 pub use lsp_types;
 pub use mailbox::IncomingReceiver;
-pub use manager::{LspManager, ServerDefinition, ServerEvents, ServerKey, WorkspaceTrust};
+pub use manager::{
+    LspManager, ServerDefinition, ServerEvent, ServerEvents, ServerKey, WorkspaceTrust,
+};

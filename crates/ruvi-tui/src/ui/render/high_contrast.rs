@@ -96,6 +96,8 @@ impl MapTheme {
             selected_fg: Color::Rgb(255, 255, 255), // #FFFFFF
             group_fg: Color::Rgb(186, 255, 232), // #BAFFE8
             link_fg: Color::Rgb(176, 184, 204), // #B0B8CC (10.3:1 vs black)
+            blocks: false,
+            waiting_bg: None,
         }
     }
 }
@@ -105,17 +107,15 @@ impl TablineTheme {
     #[must_use]
     pub const fn high_contrast() -> Self {
         Self {
-            fg: Color::Rgb(255, 255, 255),                    // #FFFFFF
-            bg: Color::Rgb(0, 0, 0),                          // #000000
-            active_fg: Color::Rgb(0, 0, 0),                   // #000000
-            active_bg: Color::Rgb(255, 255, 255),             // #FFFFFF (21:1)
-            fill_bg: Color::Rgb(0, 0, 0),                     // #000000
-            count_fg: Color::Rgb(0, 0, 0),                    // #000000 on active_bg
-            hidden_fg: Color::Rgb(255, 255, 255),             // #FFFFFF on fill_bg
-            indicator_fg: Color::Rgb(0, 0, 0),                // #000000 on active_bg
-            inactive_indicator_fg: Color::Rgb(176, 184, 204), // #B0B8CC (10.3:1 vs black)
-            hover_bg: Color::Rgb(86, 90, 112),                // #565A70 (3.08:1 vs black)
-            close_fg: Color::Rgb(0, 0, 0),                    // #000000 on active_bg
+            fg: Color::Rgb(255, 255, 255),             // #FFFFFF
+            bg: Color::Rgb(0, 0, 0),                   // #000000
+            active_fg: Color::Rgb(0, 0, 0),            // #000000
+            active_bg: Color::Rgb(255, 255, 255),      // #FFFFFF (21:1)
+            fill_bg: Color::Rgb(0, 0, 0),              // #000000
+            hidden_fg: Color::Rgb(255, 255, 255),      // #FFFFFF on fill_bg
+            hover_bg: Color::Rgb(86, 90, 112),         // #565A70 (3.08:1 vs black)
+            close_fg: Color::Rgb(0, 0, 0),             // #000000 on active_bg
+            hover_fg: Some(Color::Rgb(255, 255, 255)), // #FFFFFF (6.8:1 vs hover_bg)
             preview_fg: None,
         }
     }
@@ -142,6 +142,7 @@ impl ChatColors {
         Self {
             panel_bg: Some(Color::Rgb(36, 40, 54)),     // #242836
             selected_bg: Some(Color::Rgb(82, 90, 124)), // #525A7C (2.2:1 vs panel_bg)
+            selected_fg: None,
         }
     }
 }
@@ -236,7 +237,7 @@ impl UiTheme {
             progress_done_fg: Color::Rgb(166, 255, 178),
             dialog_key_fg: Color::Rgb(255, 240, 128),
             dialog_selected_bg: Color::Rgb(82, 90, 124), // #525A7C (3.10:1 vs black)
-            dialog_selected_fg: None,
+            boxes: BoxColors::UNSET,
             more_msg_fg: Color::Rgb(166, 255, 178),
             statusline_insert_bg: Color::Rgb(166, 255, 178),
             statusline_visual_bg: Color::Rgb(245, 212, 255),

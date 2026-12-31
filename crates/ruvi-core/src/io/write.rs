@@ -5,6 +5,7 @@ use std::fs;
 use std::io::{self, BufWriter, Read, Seek, Write};
 use std::path::Path;
 
+use ropey::Rope;
 use tempfile::NamedTempFile;
 
 use super::{IoError, UTF8_BOM, identity_from_metadata};
@@ -27,10 +28,11 @@ fn new_temp_file(dir: &Path) -> io::Result<NamedTempFile> {
     NamedTempFile::new_in(dir)
 }
 
-/// Writes `buffer`, synced, to a temporary file beside `target` with the
-/// permissions `target` has.
+/// Writes `text`, with the encoding and line breaks of `buffer`, synced, to a
+/// temporary file beside `target` with the permissions `target` has.
 pub(crate) fn write_temp(
     buffer: &Buffer,
+    text: &Rope,
     target: &Path,
 ) -> Result<(NamedTempFile, DiskStamp), IoError> {
     let parent_dir = match target.parent() {
@@ -55,7 +57,7 @@ pub(crate) fn write_temp(
         let use_crlf = buffer.line_ending() == LineEnding::CrLf;
         let mut prev_was_cr = false;
 
-        for chunk in buffer.rope().chunks() {
+        for chunk in text.chunks() {
             if use_crlf {
                 for byte in chunk.as_bytes() {
                     if *byte == b'\n' && !prev_was_cr {
@@ -68,9 +70,6 @@ pub(crate) fn write_temp(
             } else {
                 writer.write_all(chunk.as_bytes())?;
             }
-        }
-        if buffer.lacks_last_break() {
-            writer.write_all(if use_crlf { b"\r\n" } else { b"\n" })?;
         }
         writer.flush()?;
     }

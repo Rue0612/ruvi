@@ -114,7 +114,7 @@ impl FileTree {
         theme: &UiTheme,
     ) -> Vec<Span> {
         let icon_fg = if entry.is_dir {
-            theme.statusline_mode_bg
+            theme.file_icons.folder.unwrap_or(theme.statusline_mode_bg)
         } else {
             theme.file_icons.get(file_icon(&entry.name).1)
         };
@@ -146,7 +146,7 @@ impl FileTree {
                 (entry.name[..start].to_owned(), name_fg, mods),
                 (
                     entry.name[start..end].to_owned(),
-                    look.found_fg(theme.float_border_fg),
+                    look.found_fg(theme.found_fg(theme.float_border_fg)),
                     mods | CellModifiers::BOLD,
                 ),
                 (entry.name[end..].to_owned(), name_fg, mods),

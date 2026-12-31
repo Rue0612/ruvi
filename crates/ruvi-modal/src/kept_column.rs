@@ -23,7 +23,68 @@ impl MotionKind {
     }
 }
 
+impl Action {
+    /// Whether a change of the text by this says nothing about the column: the
+    /// commands that run others leave it to them, and `:` commands place the
+    /// cursor themselves.
+    const fn changes_text_and_keeps_column(&self) -> bool {
+        matches!(
+            self,
+            Self::FeedKeys(_)
+                | Self::PlayMacro { .. }
+                | Self::RepeatLastChange(_)
+                | Self::SubmitCommand
+                | Self::RunEx(_)
+        )
+    }
+}
+
 impl ModalEngine {
+    /// Runs `action`, then forgets the column `j` and `k` go back to when the
+    /// action left the cursor somewhere else without saying so.
+    pub(crate) fn dispatch_action(
+        &mut self,
+        action: Action,
+        editor: &mut EditorState,
+    ) -> Result<DispatchOutcome, ModalError> {
+        let state = |engine: &Self, editor: &EditorState| {
+            let version = editor.active_buffer().version();
+            (engine.motion_state.curswant, version, editor.cursor())
+        };
+        let keeps_column = action.changes_text_and_keeps_column();
+        // A search showed its match before `<CR>`, so the cursor may stay there.
+        let submits = action == Action::SubmitCommand;
+        let (want, version, cursor) = state(self, editor);
+        let outcome = self.run_action(action, editor);
+        let (want_after, version_after, cursor_after) = state(self, editor);
+        // The command line shows matches as you type: the cursor is not there yet.
+        if want.is_none() || want_after != want || self.mode == Mode::Command {
+            return outcome;
+        }
+        let changed = version_after != version;
+        let moved = changed || submits || cursor_after != cursor;
+        if (changed && !keeps_column) || (moved && !self.is_at_wanted_column(editor)) {
+            self.motion_state.curswant = None;
+            self.motion_state.visual_curswant = None;
+        }
+        outcome
+    }
+
+    /// Whether the cursor is where the remembered column falls on its line.
+    fn is_at_wanted_column(&self, editor: &EditorState) -> bool {
+        let Some(want) = self.motion_state.curswant else {
+            return true;
+        };
+        let (row, col) = cursor_row_char_col(editor);
+        let line = LineGraphemes::for_line(editor.active_buffer(), row);
+        let tabstop = editor.active_window().options.tabstop;
+        let at = line.char_col_to_grapheme(col);
+        let wanted = line.display_col_to_grapheme(want, tabstop);
+        // Past the end of the line, in Insert mode.
+        let past_end = at > wanted && want >= line.total_display_width(tabstop);
+        at == wanted || past_end
+    }
+
     /// The screen column Neovim remembers for the cursor. On a tab in Normal
     /// mode that is the tab's last cell, not its first.
     pub(crate) fn column_to_keep(&self, editor: &EditorState) -> usize {
