@@ -53,6 +53,38 @@ fn hover_then_click_on_the_icon_closes_that_tab() {
     assert_ne!(first, second);
 }
 
+/// Regression: a terminal says nothing when the pointer leaves its window, so
+/// the tab stayed lit. A box that takes the mouse kept it lit too.
+#[test]
+fn a_tab_goes_dark_once_the_pointer_may_be_elsewhere() {
+    let mut editor = EditorState::new();
+    let tab = editor.active_tab_id();
+    let key = InputEvent::Key(UiKeyEvent::new(UiKeyCode::Char('j'), UiKeyModifiers::NONE));
+    let mut below = mouse(MouseKind::Moved, 2);
+    below.row = 1;
+    let leaves = [
+        key,
+        InputEvent::Paste("x".to_owned()),
+        InputEvent::FocusLost,
+        InputEvent::Mouse(below),
+    ];
+    for input in leaves {
+        let _ = editor.set_hovered_tab(Some(tab));
+        assert!(leave_tab(&input, &mut editor), "{input:?}");
+        assert!(!editor.tab_snapshots()[0].hovered, "{input:?}");
+        assert!(!leave_tab(&input, &mut editor), "nothing left to redraw");
+    }
+    let _ = editor.set_hovered_tab(Some(tab));
+    let stays = [
+        InputEvent::Mouse(mouse(MouseKind::Moved, 3)),
+        InputEvent::FocusGained,
+    ];
+    for input in stays {
+        assert!(!leave_tab(&input, &mut editor), "{input:?}");
+        assert!(editor.tab_snapshots()[0].hovered, "{input:?}");
+    }
+}
+
 /// The icon of a tab with unsaved changes goes to that tab and asks.
 #[test]
 fn the_icon_of_an_unsaved_file_asks_first() {

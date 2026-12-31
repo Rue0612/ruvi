@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::io::Errno;
-use ruvi_core::sandbox::ServiceSockets;
+use ruvi_core::sandbox::{Limits, Scope, ServiceSockets};
 use ruvi_plugin_sdk::services::{Line, Lines, ServiceRequest, Wait};
 use ruvi_protocols::service_sandbox::{MAX_SANDBOXES, Running, SandboxBroker};
 use ruvi_protocols::sign_in_port::SignInPorts;
@@ -63,6 +63,10 @@ pub(super) struct Job {
     /// Its command, which begins with bubblewrap.
     pub line: Vec<OsString>,
     pub env: Vec<(OsString, OsString)>,
+    /// The most that it may use, and the group for that. The group is `None`
+    /// where the system can't set limits.
+    pub most: Limits,
+    pub scope: Option<Scope>,
     pub log: File,
     /// Their folders are there.
     pub sockets: ServiceSockets,
@@ -105,6 +109,8 @@ fn run(job: Job, tell: &Sender<Result<(), Failed>>) {
     let Job {
         line,
         env,
+        most,
+        scope,
         log,
         sockets,
         broker,
@@ -114,8 +120,8 @@ fn run(job: Job, tell: &Sender<Result<(), Failed>>) {
         ends,
         limits,
     } = job;
-    let started =
-        listen(&sockets.inside).and_then(|inside| Ok((inside, Running::service(&line, env, log)?)));
+    let started = listen(&sockets.inside)
+        .and_then(|inside| Ok((inside, Running::service(&line, env, scope.as_ref(), log)?)));
     let result = match started {
         Ok((inside, running)) => {
             let work = Work {
@@ -148,6 +154,10 @@ fn run(job: Job, tell: &Sender<Result<(), Failed>>) {
     broker.close();
     sign_ins.close();
     let plugin = slot.plugin().to_owned();
+    let ran_out = scope.is_some_and(|scope| scope.ran_out_of_memory());
+    if ran_out {
+        slot.ended_for(most.exceeded());
+    }
     drop(slot);
     match &result {
         Ok(status) => note(&format!("{plugin}: ended, {status}")),

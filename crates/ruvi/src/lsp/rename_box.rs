@@ -192,7 +192,7 @@ impl Plugin for RenameBox {
         match input_key(key) {
             InputKey::Submit => self.submit(cx),
             InputKey::Leave => self.open = None,
-            InputKey::Edit(edit) => edit(&mut open.field),
+            InputKey::Move(edit) | InputKey::Edit(edit) => edit(&mut open.field),
             InputKey::Insert('\n') | InputKey::Ignore => {}
             InputKey::Insert(ch) => {
                 let text = ch.encode_utf8(&mut [0; 4]).to_owned();

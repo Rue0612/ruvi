@@ -16,6 +16,16 @@ fn run_end(letters: &LineGraphemes, at: usize, big: bool) -> usize {
         .map_or(at, |last| last + 1)
 }
 
+/// Where that run starts.
+fn run_start(letters: &LineGraphemes, at: usize, big: bool) -> usize {
+    let class = letters.class_at(at);
+    (0..=at)
+        .rev()
+        .take_while(|&at| same_word_class(letters.class_at(at), class, big))
+        .last()
+        .unwrap_or(at)
+}
+
 fn is_blank(letters: &LineGraphemes, at: usize) -> bool {
     at < letters.len() && letters.class_at(at) == CharClass::Whitespace
 }
@@ -38,11 +48,7 @@ pub(crate) fn word_object(
         .char_col_to_grapheme(col)
         .min(letters.max_normal_grapheme());
     let class = letters.class_at(at);
-    let mut start = (0..=at)
-        .rev()
-        .take_while(|&at| same_word_class(letters.class_at(at), class, big))
-        .last()
-        .unwrap_or(at);
+    let mut start = run_start(&letters, at, big);
     let mut end = run_end(&letters, at, big);
     // `aw` takes the blanks after the word, or the word after the blanks.
     if !inner && end < letters.len() && (is_blank(&letters, end) || is_blank(&letters, at)) {
@@ -84,6 +90,12 @@ pub(crate) fn words_after(
     let (mut row, col) = char_idx_to_row_char_col(buf, cursor);
     let mut letters = LineGraphemes::for_line(buf, row);
     let mut at = letters.char_col_to_grapheme(col) + 1;
+    // From a selected line break, the next line follows as if on the same one.
+    if at > letters.len() && !letters.is_empty() && row + 1 < total {
+        row += 1;
+        letters = LineGraphemes::for_line(buf, row);
+        at = 0;
+    }
     for _ in 0..count {
         let mut after_blanks = false;
         loop {
@@ -121,4 +133,54 @@ pub(crate) fn words_after(
     } else {
         line_start + letters.grapheme_char_end(at - 1)
     }))
+}
+
+/// Where the `count` words before the letter at `cursor` start, for a
+/// selection that grows backwards. `None` when the file starts after.
+pub(crate) fn words_before(
+    buf: &Buffer,
+    cursor: CharIdx,
+    count: usize,
+    inner: bool,
+    big: bool,
+) -> Option<CharIdx> {
+    let (mut row, col) = char_idx_to_row_char_col(buf, cursor);
+    let mut letters = LineGraphemes::for_line(buf, row);
+    // The letters before this one are still to be taken.
+    let mut at = letters.char_col_to_grapheme(col);
+    for _ in 0..count {
+        // `aw` takes the blanks and the word before them, or the word and
+        // the blanks before it.
+        let runs = if inner { 1 } else { 2 };
+        let mut started_blank = false;
+        for run in 0..runs {
+            if at == 0 {
+                // The line's start counts as blanks.
+                if run > 0 && !started_blank {
+                    break;
+                }
+                row = row.checked_sub(1)?;
+                letters = LineGraphemes::for_line(buf, row);
+                at = letters.len();
+                if at == 0 {
+                    break;
+                }
+            }
+            let blank = is_blank(&letters, at - 1);
+            if run > 0 && !started_blank && !blank {
+                break;
+            }
+            started_blank = blank;
+            at = run_start(&letters, at - 1, big);
+        }
+    }
+    let line_start = buf.rope().line_to_char(row);
+    Some(CharIdx(
+        line_start
+            + if letters.is_empty() {
+                0
+            } else {
+                letters.grapheme_char_start(at)
+            },
+    ))
 }

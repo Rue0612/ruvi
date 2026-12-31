@@ -98,6 +98,13 @@ impl Paint {
     }
 }
 
+/// The color and weight that a text of `style` has on a calm card, for the
+/// map's own background.
+pub(super) fn beside_cards(style: FlowStyle, theme: &UiTheme) -> (Color, CellModifiers) {
+    let calm = Paint::new(false, false, theme.bg, theme);
+    calm.ink.of(style, theme.bg, theme)
+}
+
 /// What card `b` of `color` is painted with.
 pub(super) fn card_paint(
     b: &MapBox,

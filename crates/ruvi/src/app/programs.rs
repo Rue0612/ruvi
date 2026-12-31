@@ -7,8 +7,6 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-#[cfg(test)]
-use ruvi_modal::InterruptSource;
 use ruvi_modal::ex_run::{PROGRAM_OUTPUT_COMMAND, PendingProgram, ProgramOutput};
 
 use super::read_only_view::{PROGRAM_FILETYPE, open_view};
@@ -27,21 +25,7 @@ const VIEW_NAME: &str = "Program output";
 /// The user's shell.
 pub(crate) struct Shell {
     path: PathBuf,
-    #[cfg(test)]
-    interrupt: Arc<dyn InterruptSource>,
     max_printed: usize,
-}
-
-#[cfg(test)]
-struct NeverInterrupt;
-
-#[cfg(test)]
-impl InterruptSource for NeverInterrupt {
-    fn reset(&self) {}
-
-    fn interrupted(&self) -> bool {
-        false
-    }
 }
 
 impl Shell {
@@ -49,8 +33,6 @@ impl Shell {
     pub(crate) fn new() -> Self {
         Self {
             path: shell_path(std::env::var_os("SHELL")),
-            #[cfg(test)]
-            interrupt: Arc::new(NeverInterrupt),
             max_printed: MAX_PRINTED_BYTES,
         }
     }

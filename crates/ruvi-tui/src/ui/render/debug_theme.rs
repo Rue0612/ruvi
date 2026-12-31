@@ -24,6 +24,8 @@ pub struct DebugTheme {
     /// The value of a variable that changed since the last stop
     /// (`debug_changed_fg`).
     pub changed: Color,
+    /// Secondary text in the debugger (`debug_faint_fg`).
+    pub faint: Color,
 }
 
 impl DebugTheme {
@@ -32,13 +34,14 @@ impl DebugTheme {
     #[must_use]
     pub const fn catppuccin_mocha() -> Self {
         Self {
-            breakpoint: Color::Rgb(243, 139, 168),
+            breakpoint: Color::Rgb(248, 168, 190),
             condition: Color::Rgb(250, 179, 135),
             log: Color::Rgb(148, 226, 213),
             stopped_fg: Color::Rgb(249, 226, 175),
             stopped_bg: Color::Rgb(58, 56, 46),
             value: Color::Rgb(166, 227, 161),
             changed: Color::Rgb(250, 179, 135),
+            faint: Color::Rgb(186, 194, 222),
         }
     }
 
@@ -46,13 +49,14 @@ impl DebugTheme {
     #[must_use]
     pub const fn high_contrast() -> Self {
         Self {
-            breakpoint: Color::Rgb(255, 85, 85),
-            condition: Color::Rgb(255, 184, 108),
+            breakpoint: Color::Rgb(255, 206, 214),
+            condition: Color::Rgb(255, 220, 176),
             log: Color::Rgb(139, 233, 253),
             stopped_fg: Color::Rgb(255, 255, 85),
-            stopped_bg: Color::Rgb(64, 64, 0),
+            stopped_bg: Color::Rgb(98, 92, 0),
             value: Color::Rgb(80, 250, 123),
-            changed: Color::Rgb(255, 184, 108),
+            changed: Color::Rgb(255, 220, 176),
+            faint: Color::Rgb(224, 230, 240),
         }
     }
 

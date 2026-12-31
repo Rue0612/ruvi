@@ -1,6 +1,6 @@
 //! Which pattern colors a word, with small queries and with real code.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -9,7 +9,7 @@ use ropey::Rope;
 use super::highlights::additions_for;
 use super::{GrammarRegistry, LanguageConfig, Syntax, install_package, read_manifest};
 use crate::highlight::HighlightGroup;
-use crate::packages::{Catalog, install_grammar_pinned};
+use crate::packages::{Catalog, grammar_is_current, install_grammars_pinned};
 
 const BUDGET: Duration = Duration::from_secs(10);
 
@@ -300,18 +300,36 @@ const CODE: [(&str, &str, &[Word]); 14] = [
 ];
 
 /// Needs the network and a C compiler: CI runs it in a step of its own.
+/// Set `RUVI_TEST_GRAMMAR_CACHE` to reuse compiled grammars across runs.
 #[test]
 #[ignore = "network: fetches the catalog's grammars from GitHub"]
 fn catalog_grammars_color_real_code() {
     let catalog = Catalog::builtin();
-    let packages = tempfile::tempdir().unwrap();
-    for (name, ..) in CODE {
-        if !packages.path().join(name).exists() {
-            install_grammar_pinned(&catalog, packages.path(), name, None)
-                .unwrap_or_else(|e| panic!("{name}: {e}"));
-        }
+    let cache_env = std::env::var_os("RUVI_TEST_GRAMMAR_CACHE").filter(|v| !v.is_empty());
+    let tempdir;
+    let packages_dir: PathBuf = if let Some(dir) = cache_env {
+        let dir = PathBuf::from(dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    } else {
+        tempdir = tempfile::tempdir().unwrap();
+        tempdir.path().to_path_buf()
+    };
+
+    let requested: Vec<&str> = CODE.iter().map(|(name, ..)| *name).collect();
+    let missing: Vec<&str> = catalog
+        .grammar_install_order_many(&requested)
+        .unwrap()
+        .into_iter()
+        .map(|spec| spec.name.as_str())
+        .filter(|name| !grammar_is_current(&catalog, &packages_dir, name))
+        .collect();
+    if !missing.is_empty() {
+        install_grammars_pinned(&catalog, &packages_dir, &missing, None)
+            .unwrap_or_else(|e| panic!("install {missing:?}: {e}"));
     }
-    let registry = GrammarRegistry::new(Some(packages.path().to_path_buf()));
+
+    let registry = GrammarRegistry::new(Some(packages_dir));
     for (name, code, words) in CODE {
         let config = registry.load(name).unwrap();
         // Ruvi's own patterns still fit the grammar.

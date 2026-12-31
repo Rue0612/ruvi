@@ -13,7 +13,8 @@ use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::io::{Errno, FdFlags, fcntl_setfd};
 use rustix::process::{Pid, PidfdFlags, Signal, pidfd_open, pidfd_send_signal};
 use ruvi_core::sandbox::{
-    BWRAP_BLOCK_FD, BWRAP_INFO_FD, ChildSandbox, ServiceBubblewrap, Trampoline, one_start_at_a_time,
+    BWRAP_BLOCK_FD, BWRAP_INFO_FD, ChildSandbox, Scope, ServiceBubblewrap, Trampoline,
+    one_start_at_a_time,
 };
 
 use super::handover::{Report, hand_over};
@@ -117,27 +118,35 @@ pub fn spawn_with_files(command: &mut Command, files: &[BorrowedFd<'_>]) -> io::
 
 impl Running {
     /// Starts a service with `line`, which begins with bubblewrap
-    /// (`SandboxLauncher::service_command_line`), and nothing but `env`. What
-    /// it says goes to `log`. It ends when the thread that calls this ends.
+    /// (`SandboxLauncher::service_command_line`), and nothing but `env`, in
+    /// `scope` when there is one. What it says goes to `log`. It ends when the thread that calls this ends.
     ///
     /// # Errors
     /// When bubblewrap can't be started or watched.
     pub fn service(
         line: &[OsString],
         env: impl IntoIterator<Item = (OsString, OsString)>,
+        scope: Option<&Scope>,
         log: File,
     ) -> io::Result<Self> {
         let (bubblewrap, args) = line.split_first().ok_or(io::ErrorKind::InvalidInput)?;
         let (info, info_inside) = io::pipe()?;
         let (go_inside, go) = io::pipe()?;
         let number = |file: &dyn AsRawFd| file.as_raw_fd().to_string();
-        let mut command = Command::new(bubblewrap);
+        let mut line = vec![bubblewrap.clone()];
+        line.extend([BWRAP_INFO_FD, &number(&info_inside)].map(OsString::from));
+        line.extend([BWRAP_BLOCK_FD, &number(&go_inside)].map(OsString::from));
+        line.extend_from_slice(args);
+        let line = match scope {
+            Some(scope) => scope.wrap(line),
+            None => line,
+        };
+        let mut command = Command::new(&line[0]);
         command
-            .args([BWRAP_INFO_FD, &number(&info_inside)])
-            .args([BWRAP_BLOCK_FD, &number(&go_inside)])
-            .args(args)
+            .args(&line[1..])
             .env_clear()
             .envs(env)
+            .envs(scope.map(Scope::var))
             .current_dir("/")
             .stdin(Stdio::null())
             .stdout(Stdio::null())

@@ -1,4 +1,5 @@
-//! Parsing `:b`, `:reg`, `:earlier` and `:later`.
+//! Parsing `:b`, `:reg`, `:marks`, `:jumps`, `:saveas`, `:enew`, `:earlier`
+//! and `:later`.
 
 use ruvi_core::buffer::StateDistance;
 
@@ -14,6 +15,15 @@ pub(super) fn try_parse(cmd: &str, rest: &str) -> Option<Result<ExCommand, Modal
     Some(match cmd {
         "b" | "buffer" | "b!" | "buffer!" => Ok(ExCommand::Buffer(argument())),
         "reg" | "registers" | "di" | "display" => Ok(ExCommand::Registers(rest.to_owned())),
+        "marks" => Ok(ExCommand::Marks(rest.to_owned())),
+        "ju" | "jumps" => alone(rest, ExCommand::Jumps),
+        "sav" | "saveas" | "sav!" | "saveas!" => argument()
+            .map(|path| ExCommand::SaveAs {
+                path,
+                force: cmd.ends_with('!'),
+            })
+            .ok_or_else(|| ModalError::InvalidCommandArgs("E471: Argument required".to_owned())),
+        "ene" | "enew" | "ene!" | "enew!" => alone(rest, ExCommand::NewEmpty),
         "ea" | "earlier" => text_state(cmd, rest, true),
         "lat" | "later" => text_state(cmd, rest, false),
         // `:b2` and `:b#`, without a space.
@@ -28,6 +38,16 @@ pub(super) fn try_parse(cmd: &str, rest: &str) -> Option<Result<ExCommand, Modal
             Ok(ExCommand::Buffer(Some(which.to_owned())))
         }
     })
+}
+
+/// `command`, which takes no arguments.
+fn alone(rest: &str, command: ExCommand) -> Result<ExCommand, ModalError> {
+    if rest.is_empty() {
+        return Ok(command);
+    }
+    Err(ModalError::InvalidCommandArgs(format!(
+        "E488: Trailing characters: {rest}"
+    )))
 }
 
 fn is_number(text: &str) -> bool {
@@ -92,6 +112,23 @@ mod tests {
         for text in ["later x", "later 2x", "later -1", "later 1 s", "later é"] {
             assert!(parse_ex_command(text).is_err(), "{text}");
         }
+    }
+
+    #[test]
+    fn commands_refuse_arguments_they_do_not_take() {
+        for (text, code) in [
+            ("jumps x", "E488"),
+            ("enew x", "E488"),
+            ("saveas", "E471"),
+            ("retab x", "E475"),
+            ("retab -4", "E475"),
+            ("retab 65", "E475"),
+        ] {
+            let error = parse_ex_command(text).unwrap_err().to_string();
+            assert!(error.contains(code), "{text}: {error}");
+        }
+        let kept = parse_ex_command("retab").unwrap();
+        assert_eq!(parse_ex_command("RET 0").unwrap(), kept);
     }
 
     #[test]

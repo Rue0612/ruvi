@@ -91,7 +91,7 @@ impl PluginUi {
                 }
             }
             InputKey::Leave => *open = None,
-            InputKey::Edit(edit) => edit(&mut typing.input),
+            InputKey::Move(edit) | InputKey::Edit(edit) => edit(&mut typing.input),
             // One line, so a key that starts another does nothing.
             InputKey::Insert('\n') | InputKey::Ignore => {}
             InputKey::Insert(ch) => typing.insert(ch.encode_utf8(&mut [0; 4])),
