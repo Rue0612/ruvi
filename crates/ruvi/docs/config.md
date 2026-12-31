@@ -308,7 +308,7 @@ A small window in the bottom-right corner shows what a server is doing, and whic
 
 ### Hover and go to
 
-- `K` — Documentation in a float; it closes when you move
+- `K` — Documentation in a float; it closes when you move. Links show their text, not their address
 - `<C-k>` in Insert mode — Shows or hides the signature of the call you are typing
 - `grd` / `gd` / `grD` / `grt` / `gri` — Definition, definition, declaration, type, implementation
 - `grr` — References

@@ -12,11 +12,16 @@ use ruvi_core::quickfix::{DiagSeverity, QuickfixEntry};
 use ruvi_core::word_wrap::{LongWordPolicy, WrapOptions, wrap_line_ranges};
 use ruvi_protocols::lsp::navigate::{NavKind, NavLocation, NavOutcome};
 
+use super::doc_links::{LinkNames, without_addresses};
+
 /// Widest hover line before it wraps.
 const HOVER_WIDTH: usize = 76;
 
 /// Tallest hover float, in lines.
 const HOVER_LINES: usize = 30;
+
+/// Starts and ends a block of code in Markdown.
+const FENCE: &str = "```";
 
 /// Said when the config turns the language servers off.
 pub(crate) const TURNED_OFF: &str = "Language servers are turned off (lsp = false)";
@@ -42,16 +47,20 @@ pub fn kind_of_command(command: &str) -> Option<NavKind> {
 }
 
 /// Hover Markdown as float lines: code fences are dropped and mark their
-/// lines as code, rules become a line of dashes and long lines wrap at word
-/// boundaries.
+/// lines as code, rules become a line of dashes, links are their text alone
+/// and long lines wrap at word boundaries.
 #[must_use]
 pub fn hover_lines(markdown: &str) -> Vec<DocLine> {
+    let names = link_names(markdown);
     let mut out = Vec::new();
+    // Lines of prose in a row: a link may start in one and end in the next.
+    let mut paragraph = String::new();
     // The language of the fence the line is in.
     let mut fence: Option<String> = None;
     for line in markdown.lines() {
         let trimmed = line.trim_end();
-        if let Some(tag) = trimmed.trim_start().strip_prefix("```") {
+        if let Some(tag) = trimmed.trim_start().strip_prefix(FENCE) {
+            end_paragraph(&mut paragraph, &names, &mut out);
             fence = match fence {
                 Some(_) => None,
                 None => Some(language_of(tag)),
@@ -65,11 +74,17 @@ pub fn hover_lines(markdown: &str) -> Vec<DocLine> {
                 current: None,
             });
         } else if matches!(trimmed.trim(), "---" | "***" | "___") {
+            end_paragraph(&mut paragraph, &names, &mut out);
             out.push(prose("─".repeat(HOVER_WIDTH.min(20))));
-        } else {
-            wrap(trimmed, &mut out);
+        } else if trimmed.is_empty() {
+            end_paragraph(&mut paragraph, &names, &mut out);
+            out.push(prose(String::new()));
+        } else if !LinkNames::default().take(trimmed) {
+            paragraph.push_str(trimmed);
+            paragraph.push('\n');
         }
     }
+    end_paragraph(&mut paragraph, &names, &mut out);
     let blank = |line: &DocLine| line.text.is_empty();
     while out.first().is_some_and(blank) {
         out.remove(0);
@@ -84,6 +99,28 @@ pub fn hover_lines(markdown: &str) -> Vec<DocLine> {
         out.push(prose("…".to_owned()));
     }
     out
+}
+
+/// The names the prose of `markdown` gives an address to.
+fn link_names(markdown: &str) -> LinkNames {
+    let mut names = LinkNames::default();
+    let mut in_code = false;
+    for line in markdown.lines() {
+        if line.trim_start().starts_with(FENCE) {
+            in_code = !in_code;
+        } else if !in_code {
+            names.take(line);
+        }
+    }
+    names
+}
+
+/// Moves the lines of `paragraph` to `out`, wrapped.
+fn end_paragraph(paragraph: &mut String, names: &LinkNames, out: &mut Vec<DocLine>) {
+    for line in without_addresses(paragraph, names).lines() {
+        wrap(line, out);
+    }
+    paragraph.clear();
 }
 
 /// The language a fence's tag names: `rust` of `rust,ignore`, and nothing for
@@ -191,6 +228,23 @@ mod tests {
         assert_eq!(lines[4], "Short docs.");
         assert!(lines.iter().all(|l| l.chars().count() <= HOVER_WIDTH));
         assert!(lines.len() > 6, "the long paragraph wrapped: {lines:?}");
+    }
+
+    #[test]
+    fn hover_links_are_their_text() {
+        let md = "A [map] with [`Eq`](https://a.org/Eq) and the [module\nlevel](https://a.org).\n\n\
+                  ```rust\nlet a = [b](c);\n[map]: x\n```\n\n[map]: https://a.org/map";
+        let lines: Vec<String> = hover_lines(md).into_iter().map(|l| l.text).collect();
+        assert_eq!(
+            lines,
+            [
+                "A map with `Eq` and the module",
+                "level.",
+                "",
+                "let a = [b](c);",
+                "[map]: x",
+            ]
+        );
     }
 
     #[test]
