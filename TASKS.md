@@ -22,7 +22,7 @@ Every task follows `AGENTS.md` and updates `:help` in the same PR. Code cites th
 ## Partly done
 
 - `T3.3` Pickers. Done: files, text search and recent files, open tabs, word, lines of the open file, diagnostics, help, keymaps and commands. Missing: Git status and themes with live preview. **In progress:** finding what is missing compared with Neovim, here and in `T4.2a` and `T4.2b`.
-- `T4.2a` LSP in the editor. Done: hover, go to, references, rename, code actions, diagnostics, trust dialog, inlay hints. Missing: symbols, semantic tokens in folds, diagnostics and LSP renames in the file tree, `:CheckHealth`.
+- `T4.2a` LSP in the editor. Done: hover, go to, references, rename, code actions, diagnostics, trust dialog, inlay hints. Missing: symbols, semantic tokens in folds, diagnostics and LSP renames in the file tree.
 - `T4.2b` Completion and format. Done: completion menu, fields of snippets, file paths, automatic imports, signature while typing, format, format on save, work progress window. Missing: `markdownlint`.
 
 ## Now
@@ -47,7 +47,7 @@ Approved after the list below was written.
 | `T8.16` | Claude's sign-in also offers "Paste a code instead". **In progress.** |
 | `T8.17` | Everyday keys that are missing compared with Neovim, such as `<C-w>`, `<C-u>` and `<C-r>` in Insert mode, `gcc`, `gU` and `<C-a>`, and `:` commands such as `:d`, `:g`, `:norm`, `:sort` and `:!`. Done. |
 | `T8.18` | The end of a file behaves as in Vim, with no extra empty last line, and saving adds a missing final line break, as Neovim does, with a `config.toml` option to turn it off (decisions 0110 and 0112). Done. |
-| `T8.19` | Later: `markdownlint`, `:CheckHealth` and a built-in terminal. |
+| `T8.19` | `:checkhealth` done. Later: `markdownlint` and a built-in terminal. |
 | `T8.20` | A columns layout for the map, to show a board (kanban): the same cards, actions and mouse, open to any plugin. Done. |
 | `T8.21` | Ruvi's part of the harness's tool plugins, the terminal one first: two pull requests. Done: both are merged. The screens are being redrawn: watching the agent opens a new terminal window. Testing a program together with the agent, in a shared terminal, comes after the terminal tool. |
 | `T8.22` | Actions for a whole map, so a plugin can give the map itself a key, not only its cards (decision 0111). The harness's review map uses it first. Done in Ruvi. |

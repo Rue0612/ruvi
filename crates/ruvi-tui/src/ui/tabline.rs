@@ -1,10 +1,10 @@
 //! Layout of the tabline, following Neovim's built-in tabline (`draw_tabline`).
 //!
-//! Each tab shows `|[window count][+] label [padding icon] `. Every tab keeps
-//! room for its close icon ([`TabClose`]), shown or not, so nothing moves when
-//! the mouse passes over a tab.
-//!
-//! The preview tab also types the word `preview` between its mark and label.
+//! Each tab shows its label between blanks, and at most one mark after it: the
+//! count of errors, or a dot when it is unsaved. Under the mouse the close icon
+//! ([`TabClose`]) takes the mark's place. Every tab keeps the icon's room, shown
+//! or not, so nothing moves when the mouse passes over a tab. The preview tab
+//! types the word `preview` before its label (decision 0048).
 //!
 //! Tabs that do not fit are split into even pages of whole tabs, and the row shows
 //! the page of the current tab, with the number of hidden tabs at each end
@@ -26,8 +26,34 @@ const MIN_COLS: usize = 5;
 const MIN_PAGE_COLS: usize = 12;
 /// Blank, arrow and blank around a count of hidden tabs.
 const HIDDEN_PADDING: usize = 3;
-/// Columns of the `+` of an unsaved tab and of the blank before its label.
-const MODIFIED_COLS: usize = 2;
+/// Columns before a label: the stripe's and a blank.
+pub(crate) const LEAD_COLS: u16 = 2;
+/// Columns after a label: a blank, the dot or the close icon, and a blank.
+/// Icons are often drawn wider than their column, so they need the last one.
+const TAIL_COLS: usize = 3;
+/// Marks an unsaved tab.
+const UNSAVED: &str = "●";
+/// The highest count of errors that a tab shows; more are `9+`, so that a tab
+/// never grows much.
+const MOST_ERRORS: usize = 9;
+
+/// What a [`TabMark`] tells.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum MarkKind {
+    /// The tab has unsaved changes.
+    Unsaved,
+    /// The errors in the tab's files.
+    Errors,
+}
+
+/// The one mark after a tab's label.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct TabMark {
+    pub kind: MarkKind,
+    pub text: String,
+    /// First column of the text.
+    pub start: u16,
+}
 
 /// One tab's place and text on the tabline row.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -38,17 +64,19 @@ pub(crate) struct TabSpan {
     pub start: u16,
     /// Column after the tab (exclusive).
     pub end: u16,
-    /// Window count, drawn in the title color when the tab has 2+ windows.
-    pub count: Option<String>,
-    pub modified: bool,
+    /// What shows of the word `preview`, empty on a row without room for it.
+    pub word: &'static str,
+    /// Columns from the tab's start to its label.
+    pub label_at: u16,
     /// Label after cutting it to the room the tab has.
     pub label: String,
     /// The mouse is over this tab.
     pub hovered: bool,
-    /// The preview tab: a dotted mark and an italic label.
+    /// The preview tab: a dotted stripe and an italic label.
     pub preview: bool,
-    /// What shows of the word `preview`, empty on a row without room for it.
-    pub word: &'static str,
+    /// What the tab says about its files. `None` under the mouse, where the
+    /// close icon is, and without room for it.
+    pub mark: Option<TabMark>,
     /// Column of the close icon, when the tab kept room for it.
     pub close: Option<u16>,
 }
@@ -95,7 +123,7 @@ pub(crate) fn layout_tabline(
         hidden_cols = 0;
     }
     let page_cols = columns - 2 * hidden_cols;
-    let page = current_page(tabs, &widths, page_cols);
+    let page = current_page(tabs, &widths, page_cols, tab_close);
     let show_counts = hidden_cols > 0;
     let before = (show_counts && page.start > 0).then(|| {
         let text = format!(" ‹{} ", page.start);
@@ -128,13 +156,19 @@ fn hidden_tabs(text: String, start: usize, nearest: TabId) -> HiddenTabs {
     }
 }
 
-/// The page of `tabs` that holds the current tab. Every tab counts as
-/// unsaved, so a tab does not change pages when its `+` shows up.
-fn current_page(tabs: &[TabSnapshot], widths: &[usize], page_cols: usize) -> Range<usize> {
+/// The page of `tabs` that holds the current tab. Every tab counts as having
+/// the widest mark, so a tab does not change pages when its mark shows up.
+fn current_page(
+    tabs: &[TabSnapshot],
+    widths: &[usize],
+    page_cols: usize,
+    tab_close: &TabClose,
+) -> Range<usize> {
+    let widest = tail_width(MOST_ERRORS + 1, false, tab_close);
     let widths: Vec<usize> = tabs
         .iter()
         .zip(widths)
-        .map(|(tab, width)| width + if tab.dirty { 0 } else { MODIFIED_COLS })
+        .map(|(tab, width)| width + widest - tail_width(tab.errors, tab.dirty, tab_close))
         .collect();
     let active = tabs.iter().position(|tab| tab.active).unwrap_or(0);
     even_pages(&widths, page_cols)
@@ -169,16 +203,30 @@ fn even_pages(widths: &[usize], page_cols: usize) -> Vec<Range<usize>> {
     pages
 }
 
-/// The window count shown on a tab with more than one window.
-fn window_count(tab: &TabSnapshot) -> Option<String> {
-    (tab.window_count > 1).then(|| tab.window_count.to_string())
+/// The mark of a tab with these errors and unsaved changes: only one, so a
+/// tab is read at a glance. Errors come first, since closing a tab asks about
+/// what is unsaved anyway.
+fn mark(errors: usize, unsaved: bool) -> Option<(MarkKind, String)> {
+    if errors > MOST_ERRORS {
+        Some((MarkKind::Errors, format!(" {MOST_ERRORS}+ ")))
+    } else if errors > 0 {
+        Some((MarkKind::Errors, format!(" {errors} ")))
+    } else {
+        unsaved.then(|| (MarkKind::Unsaved, UNSAVED.to_owned()))
+    }
 }
 
-/// Columns before the label: the mark, the window count, `+` and a blank.
-fn lead_width(tab: &TabSnapshot) -> usize {
-    let count = window_count(tab).map_or(0, |count| count.len());
-    let blank = usize::from(count > 0 || tab.dirty);
-    1 + count + usize::from(tab.dirty) + blank
+/// Columns after the label: the count of errors between blanks, or else
+/// [`TAIL_COLS`]. The close icon, with a blank after it, has its room there.
+fn tail_width(errors: usize, unsaved: bool, tab_close: &TabClose) -> usize {
+    let width = match mark(errors, unsaved) {
+        Some((MarkKind::Errors, text)) => text.width() + 2,
+        Some((MarkKind::Unsaved, _)) | None => TAIL_COLS,
+    };
+    match tab_close.reserved_width() {
+        0 => width,
+        icon => width.max(icon + 1),
+    }
 }
 
 /// Columns of the preview tab's word and of the blank after it.
@@ -190,11 +238,10 @@ fn word_width(word: &str) -> usize {
 /// word, so tabs do not change pages while it is typed or erased.
 fn tab_width(tab: &TabSnapshot, tab_close: &TabClose) -> usize {
     let word = if tab.preview { PREVIEW_WORD } else { "" };
-    lead_width(tab)
+    usize::from(LEAD_COLS)
         + word_width(word)
         + sanitize_text(&tab.label).width()
-        + tab_close.reserved_width()
-        + 1
+        + tail_width(tab.errors, tab.dirty, tab_close)
 }
 
 /// The end of `label` that fits in `room` columns.
@@ -220,17 +267,14 @@ fn place_tabs(
     room: usize,
     tab_close: &TabClose,
 ) -> Vec<TabSpan> {
-    let reserve = tab_close.reserved_width();
+    let lead = usize::from(LEAD_COLS);
     let mut col = start;
     tabs.iter()
         .map(|tab| {
-            let lead = lead_width(tab);
-            let reserve = if lead + reserve + 1 < room {
-                reserve
-            } else {
-                0
-            };
-            let label_room = room.saturating_sub(lead + reserve + 1);
+            let tail = tail_width(tab.errors, tab.dirty, tab_close);
+            // A row too narrow for the tail drops it, not the name.
+            let tail = if lead + tail < room { tail } else { 0 };
+            let label_room = room.saturating_sub(lead + tail);
             let name = sanitize_text(&tab.label);
             // The word gives way to the file's name.
             let word = if word_width(tab.preview_word) + name.width() <= label_room {
@@ -240,20 +284,29 @@ fn place_tabs(
             };
             let label = cut_start(&name, label_room);
             let start = col;
-            let label_end = start + lead + word_width(word) + label.width();
-            col = label_end + reserve + 1;
+            let label_at = lead + word_width(word);
+            let label_end = start + label_at + label.width();
+            col = label_end + tail;
+            let icon = tail > 0 && tab_close.reserved_width() > 0;
+            let mark = mark(tab.errors, tab.dirty)
+                .filter(|_| tail > 0 && !(icon && tab.hovered))
+                .map(|(kind, text)| TabMark {
+                    kind,
+                    text,
+                    start: to_col(label_end + 1),
+                });
             TabSpan {
                 id: tab.id,
                 active: tab.active,
                 start: to_col(start),
                 end: to_col(col),
-                count: window_count(tab),
-                modified: tab.dirty,
+                word,
+                label_at: to_col(label_at),
                 label,
                 hovered: tab.hovered,
                 preview: tab.preview,
-                word,
-                close: (reserve > 0).then(|| to_col(label_end + usize::from(tab_close.padding))),
+                mark,
+                close: icon.then(|| to_col(label_end + usize::from(tab_close.padding))),
             }
         })
         .collect()

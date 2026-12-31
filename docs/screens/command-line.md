@@ -20,9 +20,13 @@ It also completes arguments, such as files, help topics and options.
 
 ### Searching
 
-Every match is highlighted, and the statusline says which one the cursor is on and how many there are.
+Every match is highlighted, and the statusline says which one the cursor is on and how many there are. The match under the cursor is the current one, and has its own colors. Between matches there is none.
 
 ![Searching](https://raw.githubusercontent.com/Rue0612/ruvi-media/a7da5d9a97d50e91b8167a2806aee2a9177d4b56/ruvi/screens-main-command-messages-2/c-search.png)
+
+While a `:!` line runs, the message line says so, and `<C-c>` stops it.
+
+![A program running](https://raw.githubusercontent.com/Rue0612/ruvi-media/ca62c63929a1da6e3cef564f469e08ec0803e1c7/ruvi/stitch-20261230/549-depois.png)
 
 ## Actions
 
@@ -39,10 +43,10 @@ Every match is highlighted, and the statusline says which one the cursor is on a
 | On screen | Theme key |
 | --- | --- |
 | Line | `cmdline_fg`, `cmdline_bg` |
-| List | `float_bg` mixed with `fg`, with a bar in `gutter_fg` |
-| Selected row and its bar | `dialog_selected_bg`, `float_border_fg` |
+| List | `dialog_bg`, or `float_bg` mixed with `fg`, with a bar in `gutter_fg` |
+| Selected row and its bar | `dialog_selected_bg`, `dialog_selected_fg` if the theme sets it ([decision 0128](../decisions/0128-the-selected-row-can-be-a-full-block.md)), `float_border_fg` |
 | Name, description | `float_fg`, `plugin_muted_fg` |
-| Matches in the text, the current one | `search_fg`, `search_bg`, `cursearch_fg`, `cursearch_bg` |
+| Matches in the text, the current one | `search_fg`, `search_bg`, `cursearch_fg`, `cursearch_bg`. The text can keep the hue of the code |
 
 ## Idea or terminal
 

@@ -139,7 +139,10 @@ fn an_updated_review_applies_to_the_changed_file() {
     fx.move_file();
     assert_eq!(fx.decisions(0), [Accepted, Pending]);
     assert!(fx.ui.take_announcement().is_some());
-    assert_eq!(fx.run(FINISH), ReviewCommand::Done(None));
+    let ReviewCommand::ConfirmFinish { review, .. } = fx.run(FINISH) else {
+        panic!("one change has no answer");
+    };
+    assert_eq!(fx.ui.confirm_finish(review, &mut fx.editor), None);
     let applied = std::fs::read_to_string(&path).unwrap();
     assert_eq!(applied, "top\nA\nb\nc\nd\ne\n");
 }

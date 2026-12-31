@@ -200,6 +200,7 @@ fn finishing_closes_the_tab_and_its_buffers() {
     let (mut ui, mut editor, _) = open(&[("src/lib.rs", BEFORE, AFTER)]);
     let tabs = editor.tabs().len();
     let draft = editor.active_buffer_id();
+    let _ = ui.review_command(REJECT_FILE_BECAUSE, "no", &mut editor);
     let _ = ui.review_command(FINISH, "", &mut editor);
     assert_eq!(editor.tabs().len(), tabs - 1);
     assert!(editor.buffer(draft).is_none());
@@ -321,10 +322,30 @@ fn finishing_asks_first_when_an_accepted_file_can_run() {
     assert!(ui.finish_review(id, &mut editor).is_some());
 }
 
+/// One key must not end a review whose changes wait for an answer: the plugin
+/// doesn't offer them again.
+#[test]
+fn finishing_asks_first_while_a_change_has_no_answer() {
+    let (mut ui, mut editor, _) = open(&[("src/lib.rs", BEFORE, AFTER)]);
+    let _ = ui.review_command(REJECT_HUNK_BECAUSE, "no", &mut editor);
+    let asked = ui.review_command(FINISH, "", &mut editor);
+    let ReviewCommand::ConfirmFinish {
+        answers, by_itself, ..
+    } = asked
+    else {
+        panic!("no question: {asked:?}");
+    };
+    let answers = answers.unwrap();
+    assert_eq!((answers.rejected, answers.pending), (1, 1));
+    assert!(!by_itself);
+    assert_eq!(ui.reviews.store.sessions().len(), 1);
+}
+
 /// With the change rejected there is nothing to ask.
 #[test]
 fn finishing_does_not_ask_about_a_rejected_file() {
     let (mut ui, mut editor, _) = open(&[("build.rs", BEFORE, AFTER)]);
+    let _ = ui.review_command(REJECT_FILE_BECAUSE, "no", &mut editor);
     let done = ui.review_command(FINISH, "", &mut editor);
     assert_eq!(done, ReviewCommand::Done(None));
     assert_eq!(ui.reviews.store.sessions().len(), 0);
@@ -335,6 +356,7 @@ fn finishing_does_not_ask_about_a_rejected_file() {
 #[test]
 fn finishing_keeps_a_file_opened_beside_the_review() {
     let (mut ui, mut editor, _) = open(&[("src/lib.rs", BEFORE, AFTER)]);
+    let _ = ui.review_command(REJECT_FILE_BECAUSE, "no", &mut editor);
     let tab = editor.active_tab_id();
     editor.split_active(SplitAxis::Vertical, true);
     let notes = editor.open_text("notes", Some(PathBuf::from("/work/notes")));

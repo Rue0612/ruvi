@@ -17,6 +17,7 @@ pub mod features;
 pub mod file_index;
 pub mod grammars;
 pub mod grep;
+mod health;
 pub mod help;
 mod ignore_rules;
 pub mod images;
@@ -62,8 +63,8 @@ use ruvi_core::registers::{RegisterEntry, RegisterKind};
 use ruvi_core::statusline::read_git_head;
 use ruvi_core::treesitter::GrammarRegistry;
 use ruvi_core::watcher::{
-    DEFAULT_DEBOUNCE, DEFAULT_SELF_SAVE_SUPPRESS, FileChangeDecision, FileWatcher, WatchEvent,
-    evaluate_external_change, normalize_watch_path,
+    DEFAULT_DEBOUNCE, FileChangeDecision, FileWatcher, WatchEvent, evaluate_external_change,
+    normalize_watch_path,
 };
 use ruvi_modal::{
     Action, DispatchOutcome, KeyCode as ModalKeyCode, KeyHints, KeyModifiers as ModalKeyModifiers,
@@ -80,9 +81,7 @@ use ruvi_tui::ui::{
 use crate::app::actions::{
     apply_host_requests, execute_actions, flush_plugin_events, note_key_hints, note_mode_change,
 };
-use crate::app::buffers::{
-    on_buffer_saved, persist_state_on_exit, process_watcher_events, sync_buffer_services,
-};
+use crate::app::buffers::{on_buffer_saved, process_watcher_events, sync_buffer_services};
 use crate::app::input::{
     build_scope_context, coalesce_events, input_to_app_event, map_ui_key_event,
 };
@@ -121,6 +120,8 @@ pub enum AppEvent {
     },
     /// Timer tick (disarmed at `0.0%` idle CPU when no animation/pending key is active).
     Tick,
+    /// The terminal closed, or the system asked Ruvi to end.
+    End,
     /// Explicit full-frame redraw request.
     Redraw,
     /// Filesystem watcher wakeup notification.
@@ -137,6 +138,13 @@ pub enum AppEvent {
     StatusMessage(String),
     /// Progress update for the shared bottom-right progress overlay.
     Progress(ruvi_protocols::lsp::progress::ProgressEvent),
+    /// A foreground shell command (`:!`, `:[range]!`, `:r !`) finished running.
+    ProgramFinished {
+        /// Identifier matching the in-flight foreground program run.
+        id: u64,
+        /// Captured output and exit status, or a start/wait error.
+        result: Result<ruvi_modal::ex_run::ProgramOutput, String>,
+    },
 }
 
 fn main() {
@@ -210,6 +218,8 @@ struct RuntimeServices {
     /// Keeps language servers in step with the open files (`lsp = false` turns it off).
     lsp: Option<lsp::sync::LspSync>,
     pending_save: Option<app::pending_save::PendingSave>,
+    /// Foreground shell command (`:!`, `:[range]!`, `:r !`) running on a worker thread.
+    programs: app::programs::ProgramState,
     /// Shared bottom-right progress overlay for LSP servers and package jobs.
     progress: lsp::progress::ProgressOverlay,
     /// The file tree's popup id, when the tree is on (names its keymap context).
@@ -299,7 +309,7 @@ fn run(parsed_cli: &ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiEr
     let (event_tx, event_rx) = mpsc::sync_channel::<AppEvent>(512);
     let (permits, permit_rx) = InputPermits::new();
     modal.set_interrupt_source(Arc::clone(&permits) as _);
-    modal.set_program_runner(Box::new(app::programs::Shell::new(permits.clone())));
+    modal.enable_async_programs();
     let tty_stop = Arc::new(AtomicBool::new(false));
 
     let mut services = init_post_frame1_services(
@@ -358,6 +368,7 @@ fn run(parsed_cli: &ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiEr
         )?;
     }
 
+    app::end_request::watch(event_tx.clone());
     let input = frontend.input_reader();
     let tty_tx = event_tx;
     let tty_stop_flag = Arc::clone(&tty_stop);
@@ -385,7 +396,10 @@ fn run(parsed_cli: &ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiEr
                             break;
                         }
                         Ok(None) => {}
-                        Err(_) => return,
+                        Err(_) => {
+                            let _ = tty_tx.send(AppEvent::End);
+                            return;
+                        }
                     }
                 }
             }
@@ -401,6 +415,10 @@ fn run(parsed_cli: &ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiEr
         &event_rx,
         &permits,
     );
+    if exit_code.is_err() {
+        services.recovery.write_now(&editor, config.swapfile);
+    }
+    app::programs::cancel_pending(&mut services);
     app::pending_save::finish(&mut editor, &mut modal, &config, &mut grid, &mut services);
 
     tty_stop.store(true, Ordering::SeqCst);
@@ -427,6 +445,8 @@ fn event_loop(
     let mut tty_permit_held = true;
     let mut cursor_hold_fired = false;
     let mut last_mode = modal.mode();
+    // The first turn waits for nothing: a question may be due already.
+    let mut first_turn = Some(Duration::ZERO);
 
     loop {
         raw_burst.clear();
@@ -434,6 +454,7 @@ fn event_loop(
 
         let now = Instant::now();
         let hold_armed = !cursor_hold_fired
+            && !services.programs.is_running()
             && matches!(modal.mode(), Mode::Normal)
             && services.plugins.wants(EventKind::CursorHold);
         let updatetime = Duration::from_millis(config.updatetime);
@@ -451,6 +472,7 @@ fn event_loop(
             .deadline(now)
             .map(|dl| dl.saturating_duration_since(now));
         let wait_timeout = [
+            first_turn.take(),
             pending_wait,
             watcher_wait,
             syntax_wait,
@@ -507,6 +529,9 @@ fn event_loop(
                         app::services::apply_resize(editor, grid, frontend, services, cols, rows);
                         needs_redraw = true;
                     }
+                    AppEvent::End => {
+                        return Ok(app::end_request::finish(editor, modal, config, services));
+                    }
                     AppEvent::Redraw | AppEvent::Tick => {
                         needs_redraw = true;
                     }
@@ -521,6 +546,15 @@ fn event_loop(
                     | AppEvent::StatusMessage(_)
                     | AppEvent::Progress(_) => {
                         needs_redraw |= background_event(event, editor, modal, config, services);
+                    }
+                    AppEvent::ProgramFinished { id, result } => {
+                        needs_redraw |= app::programs::finish(
+                            id, result, editor, modal, config, grid, frontend, services,
+                        );
+                    }
+                    AppEvent::Input(input) if services.programs.is_running() => {
+                        needs_redraw |=
+                            app::programs::handle_input(&input, editor, grid, frontend, services);
                     }
                     AppEvent::Input(input) => match input {
                         InputEvent::Key(key_ev) => {
@@ -653,7 +687,9 @@ fn event_loop(
             }
             needs_redraw |= process_watcher_events(editor, modal, config, frontend, services);
         } else {
-            if modal.pending_timeout().is_some_and(|d| d.is_zero()) {
+            if !services.programs.is_running()
+                && modal.pending_timeout().is_some_and(|d| d.is_zero())
+            {
                 let actions = modal.on_timeout();
                 if let Some(exit_code) =
                     execute_actions(actions, editor, modal, config, grid, frontend, services)?

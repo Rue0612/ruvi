@@ -5,7 +5,9 @@
 use std::sync::{Arc, Mutex};
 
 use ruvi_core::editor::{BufferId, EditorState};
-use ruvi_modal::ex_run::{PROGRAM_OUTPUT_COMMAND, ProgramEnd, ProgramOutput, ProgramRunner};
+use ruvi_modal::ex_run::{
+    PROGRAM_OUTPUT_COMMAND, PROGRAM_START_COMMAND, ProgramEnd, ProgramOutput, ProgramRunner,
+};
 use ruvi_modal::keymap_spec::{BindEnv, resolve_action};
 use ruvi_modal::{
     Action, CommandId, DispatchOutcome, ExCommand, KeySequence, ModalEngine, ModalError,
@@ -301,4 +303,89 @@ fn a_shortcut_with_a_program_after_a_bar_does_not_run_it() {
     }
     assert!(told.unwrap_err().to_string().contains("you type"));
     assert_eq!(session.ran(), Vec::<String>::new());
+}
+
+fn starts() -> DispatchOutcome {
+    DispatchOutcome::Custom(CommandId::new(PROGRAM_START_COMMAND))
+}
+
+#[test]
+fn async_mode_parks_validated_program_and_applies_result_as_one_undo_step() {
+    let mut editor = EditorState::new();
+    editor.open_text("pear\napple\n", None);
+    let mut modal = ModalEngine::new();
+    modal.enable_async_programs();
+
+    let ctx = ScopeContext::new(editor.active_buffer_id());
+    let mut outcome = Ok(DispatchOutcome::Continue);
+    for &key in KeySequence::parse(":%!sort<CR>").unwrap().as_slice() {
+        for action in modal.handle_key(key, &ctx) {
+            outcome = modal.execute_action(action, &mut editor);
+        }
+    }
+    assert_eq!(outcome.unwrap(), starts());
+    let mut pending = modal.take_pending_program().expect("pending program");
+    assert_eq!(pending.command(), "sort");
+    assert_eq!(pending.take_input().as_deref(), Some("pear\napple\n"));
+
+    let done = modal
+        .finish_program(
+            pending,
+            Ok(ProgramOutput {
+                printed: b"apple\npear\n".to_vec(),
+                ended: ProgramEnd::Code(0),
+            }),
+            &mut editor,
+        )
+        .unwrap();
+    assert_eq!(done, DispatchOutcome::Continue);
+    assert_eq!(editor.active_buffer().rope().to_string(), "apple\npear\n");
+
+    for &key in KeySequence::parse("u").unwrap().as_slice() {
+        for action in modal.handle_key(key, &ctx) {
+            modal.execute_action(action, &mut editor).unwrap();
+        }
+    }
+    assert_eq!(editor.active_buffer().rope().to_string(), "pear\napple\n");
+}
+
+#[test]
+fn async_finish_refuses_if_buffer_changed_and_drops_queued_commands_on_error() {
+    let mut editor = EditorState::new();
+    editor.open_text("one\ntwo\n", None);
+    let mut modal = ModalEngine::new();
+    modal.enable_async_programs();
+
+    let ctx = ScopeContext::new(editor.active_buffer_id());
+    let mut outcome = Ok(DispatchOutcome::Continue);
+    for &key in KeySequence::parse(":%!sort | 1d<CR>").unwrap().as_slice() {
+        for action in modal.handle_key(key, &ctx) {
+            outcome = modal.execute_action(action, &mut editor);
+        }
+    }
+    assert_eq!(outcome.unwrap(), starts());
+    let pending = modal.take_pending_program().expect("pending program");
+
+    // Mutate buffer while program is in flight.
+    for &key in KeySequence::parse("dd").unwrap().as_slice() {
+        for action in modal.handle_key(key, &ctx) {
+            modal.execute_action(action, &mut editor).unwrap();
+        }
+    }
+    let err = modal
+        .finish_program(
+            pending,
+            Ok(ProgramOutput {
+                printed: b"one\ntwo\n".to_vec(),
+                ended: ProgramEnd::Code(0),
+            }),
+            &mut editor,
+        )
+        .unwrap_err();
+    assert!(err.to_string().contains("changed while the program ran"));
+    assert_eq!(editor.active_buffer().rope().to_string(), "two\n");
+    assert!(
+        modal.take_queued_ex().is_none(),
+        "queued | command must be dropped on failure"
+    );
 }

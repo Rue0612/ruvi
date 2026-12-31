@@ -27,15 +27,7 @@ impl EditorState {
     /// when the grammar has nothing to say about it, and always without the
     /// `treesitter` feature.
     #[must_use]
-    #[cfg_attr(
-        not(feature = "treesitter"),
-        expect(
-            clippy::missing_const_for_fn,
-            clippy::unused_self,
-            unused_variables,
-            reason = "stub"
-        )
-    )]
+    #[cfg_attr(not(feature = "treesitter"), expect(unused_variables, reason = "stub"))]
     pub fn syntax_indent(&mut self, row: usize, widths: IndentWidths) -> Option<usize> {
         #[cfg(feature = "treesitter")]
         {

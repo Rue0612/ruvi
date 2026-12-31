@@ -2,9 +2,12 @@
 //!
 //! Searches the files of a [`FileIndex`] (so ignore rules and hidden-file
 //! handling are shared with the file picker and the tree) for a literal string.
+//! Of the open files (`<leader>s/`) it searches the text in the editor.
 //! Nothing runs until a query is given. The search is plain and bounded: files
 //! over [`MAX_FILE_BYTES`], files that look binary and files that are not UTF-8
 //! are skipped, and the result list stops at [`MAX_HITS`].
+
+use std::borrow::Cow;
 
 use ruvi_core::sandbox::read_small;
 
@@ -203,43 +206,58 @@ pub fn search_cancellable(
         all = (0..index.len()).collect();
         &all
     };
-    'files: for &file in candidates {
+    for &file in candidates {
         if cancelled() {
             return None;
         }
-        let Some(path) = index.path(file) else {
-            continue;
-        };
-        let Some(text) = read_text(&path) else {
-            continue;
-        };
-        let mut found = false;
-        for (row, line) in text.lines().enumerate() {
-            if row > 0 && row.trailing_zeros() >= 8 && cancelled() {
-                return None;
-            }
-            let Some(col) = needle.find(line) else {
-                continue;
-            };
-            if out.hits.len() >= MAX_HITS {
-                out.truncated = true;
-                break 'files;
-            }
-            if !found {
-                found = true;
-                out.files.push(file);
-            }
-            let (text, match_start) = display_text(line, col, needle.len());
-            out.hits.push(GrepHit {
-                file,
-                row,
-                col,
-                text,
-                match_start,
-            });
+        if let Some(open) = index.open_text(file) {
+            let lines = open.lines().map(Cow::from);
+            search_lines(lines, file, needle, &mut out, &cancelled)?;
+        } else if let Some(text) = index.path(file).and_then(|path| read_text(&path)) {
+            let lines = text.lines().map(Cow::from);
+            search_lines(lines, file, needle, &mut out, &cancelled)?;
+        }
+        if out.truncated {
+            break;
         }
     }
     Some(out)
+}
+
+/// Adds the matching `lines` of `file` to `out`; `None` when superseded.
+fn search_lines<'a>(
+    lines: impl Iterator<Item = Cow<'a, str>>,
+    file: usize,
+    needle: &Needle,
+    out: &mut GrepResults,
+    cancelled: &impl Fn() -> bool,
+) -> Option<()> {
+    let mut found = false;
+    for (row, line) in lines.enumerate() {
+        if row > 0 && row.trailing_zeros() >= 8 && cancelled() {
+            return None;
+        }
+        let Some(col) = needle.find(&line) else {
+            continue;
+        };
+        if out.hits.len() >= MAX_HITS {
+            out.truncated = true;
+            break;
+        }
+        if !found {
+            found = true;
+            out.files.push(file);
+        }
+        let (text, match_start) = display_text(&line, col, needle.len());
+        out.hits.push(GrepHit {
+            file,
+            row,
+            col,
+            text,
+            match_start,
+        });
+    }
+    Some(())
 }
 
 #[cfg(test)]

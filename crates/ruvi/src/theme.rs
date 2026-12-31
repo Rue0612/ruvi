@@ -5,8 +5,7 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::Path;
 
-use ruvi_core::highlight::HighlightGroup;
-use ruvi_tui::ui::{CellModifiers, Color, FileIconKind, SyntaxStyle, UiTheme};
+use ruvi_tui::ui::{Color, FileIconKind, UiTheme};
 use thiserror::Error;
 
 #[path = "theme_builtin.rs"]
@@ -22,6 +21,8 @@ pub use self::theme_file::ThemeFile;
 mod theme_color;
 use self::theme_color::apply_color;
 pub use self::theme_color::parse_color;
+#[path = "theme_boxes.rs"]
+mod theme_boxes;
 #[path = "theme_debug.rs"]
 mod theme_debug;
 #[path = "theme_diagnostic.rs"]
@@ -41,11 +42,19 @@ use self::theme_inlay::apply_inlay;
 mod theme_load;
 #[path = "theme_plugin.rs"]
 mod theme_plugin;
+#[path = "theme_search.rs"]
+mod theme_search;
 pub use self::theme_load::{load_theme, load_theme_or_default, load_theme_reporting};
+use self::theme_search::apply_search;
+#[path = "theme_syntax.rs"]
+mod theme_syntax;
 #[path = "theme_tabline.rs"]
 mod theme_tabline;
+use self::theme_syntax::apply_syntax;
 use self::theme_tabline::apply_tabline;
 
+/// The key of folders in the `[file_icons]` table, beside the kinds of files.
+const FOLDER_ICON: &str = "folder";
 const MAX_INHERIT_DEPTH: usize = 32;
 
 /// Errors produced while loading or resolving a theme file.
@@ -190,6 +199,7 @@ fn apply_theme_file(theme: &mut UiTheme, file: &ThemeFile) -> Result<(), ThemeEr
     apply_git(theme, file)?;
     apply_debug(theme, file)?;
     apply_inlay(theme, file)?;
+    apply_search(theme, file)?;
     apply_diagnostics(theme, file)?;
     apply_color(&mut theme.fg, file.fg.as_deref(), "fg")?;
     apply_color(&mut theme.bg, file.bg.as_deref(), "bg")?;
@@ -386,18 +396,6 @@ fn apply_theme_file(theme: &mut UiTheme, file: &ThemeFile) -> Result<(), ThemeEr
         file.statusline_inactive_bg.as_deref(),
         "statusline_inactive_bg",
     )?;
-    apply_color(&mut theme.search_fg, file.search_fg.as_deref(), "search_fg")?;
-    apply_color(&mut theme.search_bg, file.search_bg.as_deref(), "search_bg")?;
-    apply_color(
-        &mut theme.cursearch_fg,
-        file.cursearch_fg.as_deref(),
-        "cursearch_fg",
-    )?;
-    apply_color(
-        &mut theme.cursearch_bg,
-        file.cursearch_bg.as_deref(),
-        "cursearch_bg",
-    )?;
     apply_color(&mut theme.yank_fg, file.yank_fg.as_deref(), "yank_fg")?;
     apply_color(&mut theme.yank_bg, file.yank_bg.as_deref(), "yank_bg")?;
     apply_color(
@@ -471,21 +469,14 @@ fn apply_theme_file(theme: &mut UiTheme, file: &ThemeFile) -> Result<(), ThemeEr
         file.todo_keyword_fg.as_deref(),
         "todo_keyword_fg",
     )?;
-    for (name, value) in file.syntax.iter().flatten() {
-        let group = HighlightGroup::from_name(name)
-            .ok_or_else(|| ThemeError::UnknownSyntaxGroup(name.clone()))?;
-        let style = if value.trim().eq_ignore_ascii_case("none") {
-            None
-        } else {
-            let modifiers = theme
-                .syntax
-                .get(group)
-                .map_or(CellModifiers::NONE, |st| st.modifiers);
-            Some(SyntaxStyle::with(parse_color(value, "syntax")?, modifiers))
-        };
-        theme.syntax.set(group, style);
+    if let Some(syntax) = &file.syntax {
+        apply_syntax(&mut theme.syntax, syntax)?;
     }
     for (name, value) in file.file_icons.iter().flatten() {
+        if name == FOLDER_ICON {
+            theme.file_icons.folder = Some(parse_color(value, "file_icons")?);
+            continue;
+        }
         let kind = FileIconKind::from_name(name)
             .ok_or_else(|| ThemeError::UnknownFileIconKind(name.clone()))?;
         theme

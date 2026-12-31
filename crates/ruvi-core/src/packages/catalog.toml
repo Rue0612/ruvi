@@ -3,7 +3,7 @@
 # `rev` pins an exact commit (checked after fetching); `tag` is informational.
 # `path` is where `src/parser.c` lives inside the repository, `queries` where
 # `highlights.scm` lives (both default to the repository root / `queries`).
-# `inherits` appends another grammar's highlights (e.g. C++ reuses C) and
+# `inherits` starts from another grammar's highlights (e.g. C++ reuses C) and
 # installs it too; `requires` only installs it (e.g. Markdown's inline grammar).
 # TypeScript/TSX are not listed yet: their scanners include `../../common/`,
 # which needs repository layout support in packages.

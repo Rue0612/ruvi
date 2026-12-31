@@ -13,6 +13,7 @@ mod diff;
 mod diff_tests;
 mod float;
 mod folds;
+mod follow_text;
 mod git_changes;
 mod git_signs;
 mod git_views;
@@ -332,8 +333,8 @@ pub struct TabSnapshot {
     pub active: bool,
     /// `true` if any window in this tabpage displays a modified buffer.
     pub dirty: bool,
-    /// Number of windows in this tabpage (shown before the label when above 1).
-    pub window_count: usize,
+    /// Errors in the files of this tabpage, each file counted once.
+    pub errors: usize,
     /// `true` if the mouse is over this tab.
     pub hovered: bool,
     /// `true` if this is the preview tab, which the next file only looked
@@ -1361,7 +1362,7 @@ mod tests {
     }
 
     #[test]
-    fn tabline_shows_by_option_and_counts_windows() {
+    fn tabline_shows_by_option() {
         assert!(!tabline_visible(1, 1, 24));
         assert!(tabline_visible(1, 2, 24));
         assert!(tabline_visible(2, 1, 24));
@@ -1376,7 +1377,7 @@ mod tests {
         ed.split_active(SplitAxis::Vertical, true);
         let tabs = ed.tab_snapshots();
         assert_eq!(tabs[0].label, "lib.rs");
-        assert_eq!(tabs[0].window_count, 2);
+        assert_eq!(ed.active_tab_window_count(), 2);
 
         assert!(!ed.tabline_shown(24));
         ed.set_showtabline(2);

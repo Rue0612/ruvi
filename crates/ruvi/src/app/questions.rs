@@ -215,6 +215,7 @@ fn is_free(editor: &EditorState, modal: &ModalEngine, services: &RuntimeServices
         && !modal.has_pending_confirm()
         && !services.dialog.is_open()
         && editor.dialog().is_none()
+        && !services.programs.is_running()
         && services.questions.is_idle(services.questions.delay)
 }
 
