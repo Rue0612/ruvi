@@ -494,5 +494,7 @@ fn the_selected_line_stays_when_the_ones_over_it_change() {
     assert_eq!(rig.selected(), selected);
 }
 
+#[path = "screen_output_tests.rs"]
+mod output;
 #[path = "value_tests.rs"]
 mod value;
