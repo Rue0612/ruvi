@@ -45,6 +45,7 @@ Every key, with its type, default and use. Keys in a `[table]` are written `tabl
 - `map_smooth_scroll` — Boolean, `true`. The map tab glides when its view or one of its cards moves, instead of jumping (`:help map-tab`)
 - `map_smooth_scroll_duration` — Integer, `150`. How long that glide takes, in milliseconds
 - `map_transition_duration` — Integer, `300`. How long the cards of a map take to go to their places in another view, map or folder, in milliseconds. `0` puts them there at once, and so does `map_smooth_scroll = false` (`:help map-board`)
+- `map_folders_layout` — String, `"tabs"`. Where a map with several open projects has the closed ones (`:help map-cards`): `"tabs"` over the open one, in an order that never changes; `"side"` in a column beside it, with more about each. A window with fewer than 80 columns always has tabs
 - `signcolumn` — String, `"yes"`. `"no"` hides the sign column
 - `foldcolumn` — Bool, `true`. Clickable fold markers (`▾` open, `▸` closed)
 - `foldlevel` — Integer, `99`. No effect; folds start open

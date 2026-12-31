@@ -117,6 +117,7 @@ pub(super) fn card_paint(
         FlowBorder::None | FlowBorder::Folder if b.kind == MapBoxKind::Open => {
             faint(theme, FAINT_CARD)
         }
+        FlowBorder::Folder if b.kind == MapBoxKind::Beside && theme.map.blocks => theme.map.node_bg,
         FlowBorder::Folder if !card.label.is_empty() => folder_tint(color, theme),
         FlowBorder::None | FlowBorder::Folder if is_faint => faint(theme, FAINT_CARD),
         FlowBorder::None | FlowBorder::Folder => theme.map.node_bg,
