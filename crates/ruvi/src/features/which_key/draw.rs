@@ -1,6 +1,5 @@
 //! Draws the placed key hints panel.
 
-use ruvi_core::display_map::char_display_width;
 use ruvi_core::layout::Rect;
 use ruvi_core::truncate::truncate_end;
 use ruvi_tui::ui::{
