@@ -40,10 +40,12 @@ mod fanout;
 pub mod format;
 pub mod hover;
 pub mod inlay;
+mod library_files;
 pub mod mailbox;
 pub mod manager;
 mod manager_roots;
 pub mod navigate;
+mod places;
 pub mod position;
 pub mod progress;
 pub mod project_symbols;
@@ -58,6 +60,7 @@ mod sync_pending;
 mod sync_status;
 mod sync_types;
 pub mod uri;
+mod uses;
 
 #[cfg(test)]
 mod complete_tests;
@@ -65,6 +68,8 @@ mod complete_tests;
 mod fanout_tests;
 #[cfg(test)]
 mod frame_sharing_tests;
+#[cfg(test)]
+mod library_files_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -75,4 +80,6 @@ pub use connection::{Connection, Incoming, RequestError};
 pub use encoding::PositionEncoding;
 pub use lsp_types;
 pub use mailbox::IncomingReceiver;
-pub use manager::{LspManager, ServerDefinition, ServerEvents, ServerKey, WorkspaceTrust};
+pub use manager::{
+    LspManager, ServerDefinition, ServerEvent, ServerEvents, ServerKey, WorkspaceTrust,
+};

@@ -467,6 +467,10 @@ pub struct RuviConfig {
     pub lsp: bool,
     /// Show types and parameter names inside lines; `<leader>uh` flips one buffer (`false`).
     pub inlay_hints: bool,
+    /// Light the uses of what the cursor rests on (`true`).
+    pub highlight_word: bool,
+    /// The messages of diagnostics as blocks or as text (`"theme"`: as it says).
+    pub diagnostic_style: DiagnosticStyle,
     /// Command for `<leader>tt`; `{dir}` is the current file's directory (empty turns the key off).
     pub external_terminal: Vec<String>,
     /// Command that opens a web page; `{url}` is its address (`xdg-open`, or `open` on macOS).
@@ -524,13 +528,13 @@ pub struct RuviConfig {
     pub confirm: bool,
     /// Automatically reload externally modified clean buffers (`true`).
     pub autoread: bool,
-    /// Active theme name (`"catppuccin-mocha"`).
+    /// Active theme name (`"ruvi-dark"`).
     pub theme: String,
     /// Plugin that draws the home screen when Ruvi starts without a file
     /// (`""`: none; the shipped config sets `"ruvi-home"`).
     pub home: String,
-    /// Use `Color::Reset` for transparent terminal backgrounds (`true`).
-    pub transparent_background: bool,
+    /// Whether the terminal's background shows. Unset, the theme decides.
+    pub transparent_background: Option<bool>,
     /// Tree-sitter grammar packages (`[treesitter]`).
     pub treesitter: TreesitterConfig,
     /// Language servers kept installed (`[servers]`).
@@ -613,6 +617,8 @@ impl Default for RuviConfig {
             picker_layout: PickerLayout::default(),
             lsp: true,
             inlay_hints: false,
+            highlight_word: true,
+            diagnostic_style: DiagnosticStyle::Theme,
             external_terminal: vec![
                 "alacritty".to_owned(),
                 "--working-directory={dir}".to_owned(),
@@ -649,9 +655,9 @@ impl Default for RuviConfig {
             chat_block_max_height: DEFAULT_CHAT_BLOCK_MAX_HEIGHT,
             confirm: true,
             autoread: true,
-            theme: "catppuccin-mocha".to_owned(),
+            theme: crate::theme::DEFAULT_THEME.to_owned(),
             home: String::new(),
-            transparent_background: true,
+            transparent_background: None,
             treesitter: TreesitterConfig::default(),
             servers: ServersConfig::default(),
             packages: PackagesConfig::default(),
@@ -738,6 +744,7 @@ impl RuviConfig {
             mark_signs: self.statuscolumn.marks,
             indent_guides: self.indent_guides.enabled,
             indent_scope: self.indent_guides.enabled && self.indent_guides.scope,
+            diagnostic_blocks: self.diagnostic_style.blocks(),
             todo_comments: self.todo_comments.enabled,
             git_style: self.git_signs.style(),
             scrolloff: self.scrolloff,
@@ -815,7 +822,7 @@ mod approve;
 mod choices;
 mod file_tree;
 mod statusline;
-pub use self::choices::{ChatMoveName, DefaultMinimap, PickerLayout};
+pub use self::choices::{ChatMoveName, DefaultMinimap, DiagnosticStyle, PickerLayout};
 pub use approve::{
     APPROVE_ACTION, DEFAULT_APPROVE_KEY, DIALOG_CONTEXT, approve_letter, is_approve,
 };
@@ -832,7 +839,6 @@ mod log_file;
 mod lsp_progress;
 mod packages;
 mod paths;
-mod secure_file;
 mod tab_close;
 mod trusted_roots;
 mod which_key;
@@ -840,7 +846,6 @@ pub use self::log_file::{init_logging, init_logging_to_path};
 pub use self::lsp_progress::LspProgressConfig;
 pub use self::packages::{PackagesConfig, ServersConfig, TreesitterConfig};
 pub use self::paths::XdgPaths;
-pub use self::secure_file::{ensure_secure_dir, write_secure_file};
 pub use self::tab_close::TabCloseButtonName;
 pub use self::trusted_roots::TrustedRoots;
 pub use self::which_key::WhichKeyPositionName;

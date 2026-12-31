@@ -6,8 +6,8 @@ use ruvi_core::overlays::{DialogChoice, DialogKind, DialogSnapshot, DialogWindow
 
 use crate::ui::block::{
     CARE_MARK, KeyHint, RIGHT_PAD, TEXT_AT, fill_block, head_width, keys_width, put_head, put_keys,
-    select_block_row,
 };
+use crate::ui::block_row::{BlockRow, select_care_row};
 use crate::ui::grid::{CellGrid, CellModifiers, CursorShape};
 use crate::ui::overlays::{put_spans, render_compact_fallback, width};
 use crate::ui::render::{PluginRole, UiTheme};
@@ -340,7 +340,7 @@ pub fn render_dialog(dialog: &DialogSnapshot, grid: &mut CellGrid, theme: &UiThe
         render_compact_fallback(grid, label, "Esc", theme);
         return;
     };
-    grid.dim();
+    grid.dim(theme);
     let bar = theme.care_fg(dialog.kind).unwrap_or(theme.gutter_fg);
     fill_block(grid, layout.area, bar, theme);
     let title_fg = theme.care_fg(dialog.kind).unwrap_or(theme.float_fg);
@@ -434,11 +434,12 @@ fn draw_choice(
         let muted = theme.plugin_fg(PluginRole::Muted);
         (muted, muted)
     };
-    let (bg, state) = if answerable && index == dialog.selected {
-        let bg = select_block_row(grid, row, layout.area, theme);
-        (bg, CellModifiers::BOLD | CellModifiers::MARKED)
+    let (look, state) = if answerable && index == dialog.selected {
+        let care = theme.care_fg(dialog.kind);
+        let look = select_care_row(grid, row, layout.area, care, theme);
+        (look, CellModifiers::BOLD | CellModifiers::MARKED)
     } else {
-        (theme.block_bg(), CellModifiers::NONE)
+        (BlockRow::plain(theme.block_bg()), CellModifiers::NONE)
     };
     let key = choice.shortcut.map(String::from).unwrap_or_default();
     let gap = layout.key_cols.saturating_sub(width(&key));
@@ -447,7 +448,7 @@ fn draw_choice(
         (" ".repeat(gap), label_fg, state),
         (choice.label.clone(), label_fg, state),
     ];
-    put_spans(grid, row, layout.text_col(), &spans, layout.text_width, bg);
+    look.put(grid, (row, layout.text_col()), &spans, layout.text_width);
 }
 
 #[cfg(test)]

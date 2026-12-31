@@ -21,11 +21,19 @@ mod last_line;
 mod mini_nvim;
 #[path = "oracle/more_keys.rs"]
 mod more_keys;
+#[path = "oracle/motion_edges.rs"]
+mod motion_edges;
 #[path = "oracle/motions.rs"]
 mod motions;
+#[path = "oracle/paste_cursor.rs"]
+mod paste_cursor;
 #[path = "oracle/scopes_and_bindings.rs"]
 mod scopes_and_bindings;
 #[path = "oracle/search_and_ex.rs"]
 mod search_and_ex;
 #[path = "oracle/splits_jumplist_diff.rs"]
 mod splits_jumplist_diff;
+#[path = "oracle/visual_objects.rs"]
+mod visual_objects;
+#[path = "oracle/wanted_column.rs"]
+mod wanted_column;

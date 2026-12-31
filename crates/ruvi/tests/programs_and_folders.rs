@@ -12,15 +12,49 @@ use std::process::Command;
 
 use tempfile::tempdir;
 
-#[path = "wave2b_e2e/pty.rs"]
-#[expect(dead_code, reason = "wave2b_e2e.rs uses the rest")]
-mod pty;
+#[expect(
+    dead_code,
+    reason = "each PTY test binary uses a subset of pty_support"
+)]
+mod pty_support;
 
-use pty::run_ruvi_pty;
+use pty_support::{E2E_V6_CONFIG, PtyOptions, PtyStep, SettleMode, run_program_steps};
 
 /// Starts Ruvi in a folder and with an environment of the test's own.
 const RUVI_BIN: &str = "env";
 const RUVI: &str = env!("CARGO_BIN_EXE_ruvi");
+
+fn run_ruvi_pty_steps(
+    args: &[&str],
+    xdg_root: &Path,
+    rows: u16,
+    cols: u16,
+    steps: &[PtyStep<'_>],
+) -> (i32, Vec<u8>) {
+    let options = PtyOptions {
+        rows,
+        cols,
+        default_config: E2E_V6_CONFIG,
+        stdin_pipe: None,
+        settle: SettleMode::DrainQuiet,
+    };
+    let output = run_program_steps(RUVI_BIN, args, xdg_root, &options, steps);
+    (output.exit_code, output.pty_bytes)
+}
+
+fn run_ruvi_pty(
+    args: &[&str],
+    xdg_root: &Path,
+    rows: u16,
+    cols: u16,
+    steps: &[(&[u8], &[u8])],
+) -> (i32, Vec<u8>) {
+    let steps: Vec<PtyStep<'_>> = steps
+        .iter()
+        .map(|&(wait, send)| PtyStep::WaitAndSend { wait, send })
+        .collect();
+    run_ruvi_pty_steps(args, xdg_root, rows, cols, &steps)
+}
 
 /// Runs Ruvi in `dir` with `args` and returns what it drew.
 fn ruvi_in(dir: &Path, xdg: &Path, path: &str, args: &[&str], steps: &[(&[u8], &[u8])]) -> String {
@@ -134,10 +168,11 @@ fn open_files_and_the_tree_stay_the_same_after_cd() {
         &system_path(),
         &["."],
         &[
-            (b"inner", b"\\"),
+            // Not its first letter: the cursor is on it, in a color of its own.
+            (b"nner", b"\\"),
             (b"__IDLE__", cd.as_bytes()),
             (b"__IDLE__", b"\\"),
-            (b"inner", b"\r"),
+            (b"nner", b"\r"),
             (b"deep.txt", b"\\"),
             (b"__IDLE__", b":q\r"),
         ],
@@ -199,4 +234,105 @@ fn cd_does_not_trust_the_folder() {
     assert!(drawn.contains("Trust"), "{drawn:?}");
     let started = fs::read_to_string(&started).unwrap_or_default();
     assert_eq!(started, format!("{}\n", trusted.display()));
+}
+
+fn ruvi_in_steps(
+    dir: &Path,
+    xdg: &Path,
+    path: &str,
+    args: &[&str],
+    steps: &[PtyStep<'_>],
+) -> String {
+    let dir = format!("--chdir={}", dir.display());
+    let path = format!("PATH={path}");
+    let mut all = vec![dir.as_str(), "SHELL=/bin/sh", path.as_str(), RUVI];
+    all.extend(args);
+    let (code, drawn) = run_ruvi_pty_steps(&all, xdg, 24, 100, steps);
+    let drawn = String::from_utf8_lossy(&drawn).into_owned();
+    assert_eq!(code, 0, "{drawn:?}");
+    drawn
+}
+
+#[test]
+fn running_status_and_key_suppression_work_for_bang_filter_and_read() {
+    if !needs::available(&[Need::Terminal]) {
+        return;
+    }
+    let (xdg, work) = (tempdir().unwrap(), tempdir().unwrap());
+    let file = work.path().join("a.txt");
+    let initial = "alpha\nbeta\ngamma\n";
+    fs::write(&file, initial).unwrap();
+
+    let drawn = ruvi_in(
+        work.path(),
+        xdg.path(),
+        &system_path(),
+        &["a.txt"],
+        &[
+            // 1. `:!sleep 10`: shows live running status, drops editing keys, stops on Ctrl-C.
+            (b"alpha", b":!sleep 10\r"),
+            (b"(Ctrl-C", b"ddihello\x1b:q\r"),
+            (b"__IDLE__", b"\x03"),
+            (b"Stopped with Ctrl-C", b":%!sleep 10\r"),
+            // 2. `:%!sleep 10`: shows live running status, drops editing keys, stops on Ctrl-C.
+            (b"(Ctrl-C", b"ddihello\x1b:q\r"),
+            (b"__IDLE__", b"\x03"),
+            (b"Stopped with Ctrl-C", b":r !sleep 10\r"),
+            // 3. `:r !sleep 10`: shows live running status, drops editing keys, stops on Ctrl-C.
+            (b"(Ctrl-C", b"ddihello\x1b:q\r"),
+            (b"__IDLE__", b"\x03"),
+            // 4. Short `:!` command: keys typed while running do not replay into Program output.
+            (b"Stopped with Ctrl-C", b":!sleep 0.3; echo finished_ok\r"),
+            (b"(Ctrl-C", b"dd:q\r"),
+            (b"finished_ok", b":q\r"),
+            // 5. Save and quit: buffer must be completely untouched.
+            (b"__IDLE__", b":wq\r"),
+        ],
+    );
+    assert!(drawn.contains("Running"), "{drawn:?}");
+    assert!(drawn.contains("(Ctrl-C"), "{drawn:?}");
+    assert!(drawn.contains("stop)"), "{drawn:?}");
+    assert!(drawn.contains("finished_ok"), "{drawn:?}");
+    assert_eq!(fs::read_to_string(&file).unwrap(), initial);
+}
+
+#[test]
+fn resizing_the_terminal_while_a_shell_command_runs_redraws_cleanly() {
+    if !needs::available(&[Need::Terminal]) {
+        return;
+    }
+    let (xdg, work) = (tempdir().unwrap(), tempdir().unwrap());
+    let file = work.path().join("a.txt");
+    fs::write(&file, "first line\nsecond line\n").unwrap();
+
+    let drawn = ruvi_in_steps(
+        work.path(),
+        xdg.path(),
+        &system_path(),
+        &["a.txt"],
+        &[
+            PtyStep::WaitAndSend {
+                wait: b"first line",
+                send: b":!sleep 10\r",
+            },
+            PtyStep::WaitAndSend {
+                wait: b"(Ctrl-C",
+                send: b"",
+            },
+            PtyStep::Resize { rows: 20, cols: 70 },
+            PtyStep::WaitAndSend {
+                wait: b"__IDLE__",
+                send: b"\x03",
+            },
+            PtyStep::WaitAndSend {
+                wait: b"Stopped with Ctrl-C",
+                send: b":q\r",
+            },
+        ],
+    );
+    assert!(
+        drawn.contains("Running !sleep 10 (Ctrl-C to stop)"),
+        "resize should redraw full running indicator cleanly: {drawn:?}"
+    );
+    assert!(drawn.contains("Stopped with Ctrl-C"), "{drawn:?}");
 }

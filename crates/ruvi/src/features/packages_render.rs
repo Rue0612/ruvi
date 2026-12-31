@@ -12,7 +12,7 @@ use ruvi_tui::ui::{
 
 use super::super::file_tree::{display_width, write_sanitized_graphemes};
 use super::details::{self, Panel};
-use super::layout::{Content, Layout, MIN_COLS, MIN_ROWS, block, layout, side_width, wrap};
+use super::layout::{Content, Layout, MIN_COLS, MIN_ROWS, Mode, block, layout, side_width, wrap};
 use super::list::{EMPTY, lines, list_width};
 use super::rows::{Row, key};
 use super::{Packages, Shared, lock};
@@ -118,7 +118,7 @@ impl Packages {
         shared: &Shared,
         row: Option<&Row>,
         width: usize,
-        panel: bool,
+        mode: Mode,
         theme: &UiTheme,
     ) -> Footer {
         let message = |text: &str, color| {
@@ -156,10 +156,10 @@ impl Packages {
         if let Some(failure) = failure {
             return message(failure, theme.packages_failed_fg);
         }
-        let tab = if self.details {
-            "hide details"
-        } else {
-            "show details"
+        let tab = match mode {
+            Mode::SideBySide | Mode::Stacked => "hide details",
+            Mode::FullDetails => "back to list",
+            Mode::ListOnly => "show details",
         };
         let mut keys = vec![("Tab", tab), ("u", "update"), ("U", "update all")];
         let installable =
@@ -168,7 +168,7 @@ impl Packages {
             keys.insert(0, ("i", "install"));
         }
         // The panel has its own line for these two.
-        if !panel {
+        if mode == Mode::ListOnly {
             keys.extend([("X", "remove"), ("r", "go back")]);
         }
         keys.extend([("/", "filter"), ("q", "close")]);
@@ -177,6 +177,9 @@ impl Packages {
 
     fn frame(&self, shared: &Shared, cols: u16, rows: u16, theme: &UiTheme) -> Frame {
         let visible = self.visible_rows(shared);
+        if visible.is_empty() {
+            self.details_full.set(false);
+        }
         let selected = self.selected.min(visible.len().saturating_sub(1));
         let current = visible.get(selected);
         let width = list_width(&visible);
@@ -186,28 +189,45 @@ impl Packages {
         } else {
             lines(&visible).len()
         };
-        let details_width = side_width(cols, super::layout::inner_width(cols, width))
-            .unwrap_or_else(|| super::layout::inner_width(cols, width));
+        let inner_list_w = super::layout::inner_width(cols, width);
+        let details_width = side_width(cols, inner_list_w).unwrap_or(inner_list_w);
         let panel = |row| details::panel(row, shared, usize::from(details_width));
+        let want_details = self.details || self.details_full.get();
         // The window keeps the height of the longest details, so it does not
         // jump as the selection moves.
         let details_rows = visible.iter().map(|row| panel(row).rows()).max();
-        let details_rows = details_rows.filter(|_| self.details);
-        let panel = current.filter(|_| self.details).map(panel);
+        let details_rows = details_rows.filter(|_| want_details);
+        let panel = current.filter(|_| want_details).map(panel);
         let mut content = Content {
             list_width: width,
             list_rows: u16::try_from(list_rows).unwrap_or(u16::MAX),
             details_rows,
+            details_full: self.details_full.get(),
             footer_rows: 1,
         };
         // The keys that fit depend on the width, and whether the panel is
         // there to show some of them depends on the keys' height.
         let first = layout(cols, rows, content);
         let inner = usize::from(block().content(first.window).width);
-        let footer = self.footer(shared, current, inner, first.details.is_some(), theme);
+        let mut footer = self.footer(shared, current, inner, first.mode, theme);
         content.footer_rows = footer.rows();
+        let mut final_layout = layout(cols, rows, content);
+        if final_layout.details.is_some() != first.details.is_some()
+            || final_layout.mode != first.mode
+        {
+            let second_inner = usize::from(block().content(final_layout.window).width);
+            footer = self.footer(shared, current, second_inner, final_layout.mode, theme);
+            if footer.rows() != content.footer_rows {
+                content.footer_rows = footer.rows();
+                final_layout = layout(cols, rows, content);
+            }
+        }
+        self.can_split.set(final_layout.can_split);
+        if final_layout.can_split && self.details_full.get() {
+            self.details_full.set(false);
+        }
         Frame {
-            layout: layout(cols, rows, content),
+            layout: final_layout,
             rows: visible,
             selected,
             panel,
@@ -227,16 +247,26 @@ impl Packages {
         }
         let shared = lock(&self.shared);
         let frame = self.frame(&shared, cols, rows, theme);
-        grid.dim();
+        grid.dim(theme);
         let beside = self.beside(&frame, &shared);
         let title = Block {
             beside: &beside,
             ..block()
         };
         draw_block(grid, frame.layout.window, &title, theme);
-        let selected_row = self.render_list(grid, &frame, &shared, theme);
+        let selected_row = if frame.layout.mode == Mode::FullDetails {
+            self.list.clear(0, 0, 0);
+            None
+        } else {
+            self.render_list(grid, &frame, &shared, theme)
+        };
         if let (Some(area), Some(panel)) = (frame.layout.details, &frame.panel) {
-            panel.render(grid, area, theme);
+            let (clamped, visible_rows) =
+                panel.render(grid, area, self.details_scroll.get(), theme);
+            self.details_scroll.set(clamped);
+            self.details_page.set(visible_rows);
+        } else {
+            self.details_page.set(0);
         }
         self.render_footer(grid, &frame, theme, selected_row);
     }
@@ -263,7 +293,9 @@ impl Packages {
             let total = self.listed_count(shared);
             let _ = write!(text, "  [/{}: {}/{total}]", self.filter, frame.rows.len());
         }
-        if let Some((first, last, of)) = self.list.shown() {
+        if frame.layout.mode != Mode::FullDetails
+            && let Some((first, last, of)) = self.list.shown()
+        {
             let _ = write!(text, "  {first}–{last} of {of}");
         }
         text
@@ -311,6 +343,10 @@ impl Packages {
             grid.set_cursor(Some((top, col)), CursorShape::Bar);
         } else if self.confirm.is_some() {
             grid.set_cursor(Some((top, left)), CursorShape::Block);
+        } else if frame.layout.mode == Mode::FullDetails
+            && let Some(details) = frame.layout.details
+        {
+            grid.set_cursor(Some((details.row, details.col)), CursorShape::Block);
         } else {
             let row = selected_row.unwrap_or(frame.layout.list.row);
             // On the first cell of the row's text, after its blank.

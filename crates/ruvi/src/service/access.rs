@@ -149,7 +149,7 @@ impl Services {
             config_home: std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from),
             plugins_dir,
         };
-        crate::config::ensure_secure_dir(&parts.data_dir)
+        ruvi_core::persistence::create_private_dir(&parts.data_dir)
             .map_err(|err| format!("cannot make {}: {err}", parts.data_dir.display()))?;
         let access = parts.request(&service, ServiceAccess::resolve);
         Ok(Found {

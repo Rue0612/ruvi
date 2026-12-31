@@ -3,6 +3,7 @@
 
 use ruvi_tui::ui::dialog_window;
 
+use crate::external_plugins::views::{self, PluginViews};
 use crate::features::packages::Packages;
 use crate::features::picker::Picker;
 use crate::*;
@@ -60,12 +61,13 @@ fn draw_frame<F: Frontend>(
         .and_then(|services| services.externals.as_ref())
         .and_then(|ext| ext.plugin_ui().chat_mode_label(editor))
         .filter(|_| modal.mode() == Mode::Normal);
+    let program_status = overlay.and_then(|services| services.programs.status_line(term_cols));
     let mut snapshot = editor.render_snapshot(
         chat_label.unwrap_or_else(|| modal.mode_label()),
         modal.cmdline_snapshot(),
-        modal.status_message(),
+        program_status.as_deref().or_else(|| modal.status_message()),
     );
-    snapshot.status_msg_error = modal.message_is_error();
+    snapshot.status_msg_error = program_status.is_none() && modal.message_is_error();
     snapshot.macro_recording = modal.recording_register();
     snapshot.pending_cmd = modal.pending_command();
     snapshot.statusline.pending = overlay
@@ -94,6 +96,7 @@ fn draw_frame<F: Frontend>(
     if let Some(services) = overlay {
         app::plugin_ui::render(services, editor, grid, theme);
     }
+    theme.color_cursor(grid);
     frontend.render(grid)?;
     // Only what reached the screen counts as read.
     if editor.dialog().is_none()
@@ -104,6 +107,14 @@ fn draw_frame<F: Frontend>(
         let now = std::time::Instant::now();
         externals.plugin_ui().chats.note_shown(editor, now);
         externals.plugin_ui().note_code_shown(editor, now);
+    }
+    if let Some(services) = overlay
+        && let Some(views) = services.plugins.get::<PluginViews>()
+    {
+        let front = services.plugins.focused() == Some(views::PLUGIN_NAME);
+        let clear = front && editor.dialog().is_none();
+        let size = (grid.width(), grid.height());
+        views.note_shown(size, clear, std::time::Instant::now());
     }
     if let Some(dialog) = editor.dialog_mut()
         && let Some(window) = dialog_window(dialog, grid.width(), grid.height())

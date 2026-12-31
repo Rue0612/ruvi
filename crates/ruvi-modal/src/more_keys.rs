@@ -287,6 +287,7 @@ fn two_key_action(
             above: prefix == '[',
             count: take_count(count),
         }),
+        ('g', 'f' | 'F') => Action::RunEx(ExCommand::OpenNamed { line: key == 'F' }),
         ('Z', 'Z') => Action::RunEx(ExCommand::Exit),
         ('Z', 'Q') => Action::ForceQuit,
         _ => return None,
@@ -328,7 +329,7 @@ impl ModalEngine {
                 | Action::EnterInsertCount(..)
                 | Action::SubstituteChars { .. }
                 | Action::SubstituteLines { .. }
-                | Action::VisualBlockInsert { .. }
+                | Action::VisualInsert(..)
                 | Action::RepeatLastChange(_)
                 | Action::ApplyOperator {
                     op: OperatorKind::Change,

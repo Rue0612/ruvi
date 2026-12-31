@@ -1,49 +1,47 @@
 //! Hover and "go to" requests (`K`, definition, declaration, type
 //! definition, implementation, references) for the editor.
 //!
-//! [`run`] asks every server that supports a request, in order, and takes the
+//! `run` asks every server that supports a request, in order, and takes the
 //! first answer that has something in it. Locations are converted to rows and
 //! byte columns here, off the editor thread, so the editor only has to jump
 //! or fill a list.
 
-use std::collections::HashMap;
+use std::ops::Range;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
 use lsp_types::{
     Declaration, DeclarationParams, DeclarationRequest, DeclarationResponse, Definition,
-    DefinitionParams, DefinitionRequest, DefinitionResponse, DocumentSymbolParams,
-    DocumentSymbolRequest, HoverParams, HoverRequest, ImplementationParams, ImplementationRequest,
-    ImplementationResponse, Location, PartialResultParams, Position, ReferenceContext,
-    ReferenceParams, ReferencesRequest, Request, SignatureHelpParams, SignatureHelpRequest,
-    TextDocumentIdentifier, TextDocumentPositionParams, TypeDefinitionParams,
+    DefinitionParams, DefinitionRequest, DefinitionResponse, DocumentHighlightRequest,
+    DocumentSymbolParams, DocumentSymbolRequest, HoverParams, HoverRequest, ImplementationParams,
+    ImplementationRequest, ImplementationResponse, Location, PartialResultParams, Position,
+    ReferenceContext, ReferenceParams, ReferencesRequest, Request, SignatureHelpParams,
+    SignatureHelpRequest, TextDocumentIdentifier, TextDocumentPositionParams, TypeDefinitionParams,
     TypeDefinitionRequest, TypeDefinitionResponse, WorkDoneProgressParams,
 };
 use ropey::Rope;
-use ruvi_core::io::MAX_NORMAL_FILE_BYTES;
-use ruvi_core::sandbox::read_small;
 use ruvi_core::tx::BufferVersion;
 use serde::Serialize;
 
+use super::RequestError;
 use super::client::LspClient;
 use super::fanout::{self, Step};
 use super::hover::hover_markdown;
-use super::position::{byte_to_position, position_to_byte};
+use super::library_files::LibraryFiles;
+use super::places::convert;
+use super::position::byte_to_position;
 pub use super::signature::SignatureLine;
 use super::signature::signature_line;
 use super::symbols::{Symbol, symbols};
-use super::uri::{path_to_uri, uri_to_path};
-use super::{PositionEncoding, RequestError};
+use super::uri::path_to_uri;
+use super::uses;
 
 /// How long one server may take to answer.
 pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Most locations one request returns (a reference list can be huge).
 pub const MAX_LOCATIONS: usize = 1000;
-
-/// Longest preview kept for a location, in bytes.
-const MAX_PREVIEW: usize = 200;
 
 /// What the user asked about the symbol under the cursor.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -67,6 +65,8 @@ pub enum NavKind {
     References,
     /// `gO`: what the whole file defines.
     Symbols,
+    /// The cursor rests: where this file uses what is under it.
+    Uses,
 }
 
 impl NavKind {
@@ -82,6 +82,7 @@ impl NavKind {
             Self::Implementation => "implementation",
             Self::References => "references",
             Self::Symbols => "symbols",
+            Self::Uses => "uses",
         }
     }
 
@@ -95,6 +96,7 @@ impl NavKind {
             Self::Implementation => ImplementationRequest::METHOD.as_str(),
             Self::References => ReferencesRequest::METHOD.as_str(),
             Self::Symbols => DocumentSymbolRequest::METHOD.as_str(),
+            Self::Uses => DocumentHighlightRequest::METHOD.as_str(),
         }
     }
 }
@@ -140,6 +142,8 @@ pub enum NavOutcome {
     Locations(Vec<NavLocation>),
     /// What the file defines (never empty).
     Symbols(Vec<Symbol>),
+    /// Bytes of the request's text (never empty).
+    Uses(Vec<Range<usize>>),
     /// A server answered but had nothing.
     Nothing,
     /// The text moved on, or the server gave up because it learned more about
@@ -207,18 +211,28 @@ fn supports(client: &LspClient, kind: NavKind) -> bool {
         NavKind::Implementation => on(caps.implementation_provider.as_ref()),
         NavKind::References => on(caps.references_provider.as_ref()),
         NavKind::Symbols => on(caps.document_symbol_provider.as_ref()),
+        NavKind::Uses => on(caps.document_highlight_provider.as_ref()),
     };
     static_on || client.is_registered(kind.method())
 }
 
-/// Asks `clients` (the servers the file is attached to) about `request`.
-pub async fn run(clients: Vec<Arc<LspClient>>, request: NavRequest) -> NavReply {
+/// Asks `clients` (the servers the file is attached to) about `request`, and
+/// keeps the files they name outside their project in `library`.
+pub(super) async fn run(
+    clients: Vec<Arc<LspClient>>,
+    request: NavRequest,
+    library: LibraryFiles,
+) -> NavReply {
     let request = Arc::new(request);
-    let outcome = ask(&clients, &request).await;
+    let outcome = ask(&clients, &request, &library).await;
     NavReply::new(&request, outcome)
 }
 
-async fn ask(clients: &[Arc<LspClient>], request: &Arc<NavRequest>) -> NavOutcome {
+async fn ask(
+    clients: &[Arc<LspClient>],
+    request: &Arc<NavRequest>,
+    library: &LibraryFiles,
+) -> NavOutcome {
     let Some(path) = std::path::absolute(&request.path).ok() else {
         return NavOutcome::Unsupported;
     };
@@ -237,6 +251,7 @@ async fn ask(clients: &[Arc<LspClient>], request: &Arc<NavRequest>) -> NavOutcom
             let uri = uri.clone();
             let path = Arc::clone(&path);
             let request = Arc::clone(request);
+            let library = library.clone();
             async move {
                 let position =
                     byte_to_position(&request.text, request.byte, client.position_encoding());
@@ -247,7 +262,12 @@ async fn ask(clients: &[Arc<LspClient>], request: &Arc<NavRequest>) -> NavOutcom
                 .await;
                 match asked {
                     Ok(Ok(NavOutcome::Nothing)) => Step::Fallback(NavOutcome::Nothing),
-                    Ok(Ok(found)) => Step::Ready(found),
+                    Ok(Ok(found)) => {
+                        if let NavOutcome::Locations(places) = &found {
+                            library.keep(&client, places);
+                        }
+                        Step::Ready(found)
+                    }
                     Ok(Err(RequestError::Stale)) => {
                         Step::stale(&client, &uri, request.version, NavOutcome::Stale)
                     }
@@ -331,6 +351,7 @@ async fn query(
                 NavOutcome::Symbols(found)
             });
         }
+        NavKind::Uses => return uses::ask(client, uri, request, at).await,
         NavKind::Definition => goto!(DefinitionRequest, DefinitionParams),
         NavKind::Declaration => goto!(DeclarationRequest, DeclarationParams),
         NavKind::TypeDefinition => goto!(TypeDefinitionRequest, TypeDefinitionParams),
@@ -410,66 +431,6 @@ answer!(
     DefinitionLinkList,
     Definition
 );
-
-/// The texts of the files an answer names, each read once.
-pub(super) struct Texts(HashMap<PathBuf, Option<Rope>>);
-
-impl Texts {
-    /// `own` is the file the request came from, with its current text (the
-    /// disk copy may be older).
-    pub(super) fn new(own: &(PathBuf, Rope)) -> Self {
-        Self(HashMap::from([(own.0.clone(), Some(own.1.clone()))]))
-    }
-
-    /// The path of `uri` and its text. `None` when it can't be read.
-    pub(super) fn of(&mut self, uri: &lsp_types::Uri) -> Option<(PathBuf, &Rope)> {
-        let path = uri_to_path(uri)?;
-        let path = std::path::absolute(&path).unwrap_or(path);
-        let text = self.0.entry(path.clone()).or_insert_with(|| {
-            let text = read_small(&path, MAX_NORMAL_FILE_BYTES).ok()?;
-            Some(Rope::from_str(std::str::from_utf8(&text).ok()?))
-        });
-        Some((path, text.as_ref()?))
-    }
-}
-
-/// Rows, byte columns and line previews for `found`. `own` is the file the
-/// request came from, with its current text (the disk copy may be older).
-fn convert(
-    found: &[Location],
-    encoding: PositionEncoding,
-    own: &(PathBuf, Rope),
-) -> Vec<NavLocation> {
-    let mut texts = Texts::new(own);
-    let mut out = Vec::new();
-    for location in found.iter().take(MAX_LOCATIONS) {
-        let Some((path, text)) = texts.of(&location.uri) else {
-            continue;
-        };
-        let byte = position_to_byte(text, location.range.start, encoding);
-        let row = text.byte_to_line(byte);
-        let line_start = text.line_to_byte(row);
-        let line = text.line(row).to_string();
-        out.push(NavLocation {
-            path,
-            row,
-            col: byte - line_start,
-            preview: preview(&line),
-        });
-    }
-    out.sort_by(|a, b| (&a.path, a.row, a.col).cmp(&(&b.path, b.row, b.col)));
-    out.dedup();
-    out
-}
-
-fn preview(line: &str) -> String {
-    let line = line.trim();
-    let mut end = line.len().min(MAX_PREVIEW);
-    while !line.is_char_boundary(end) {
-        end -= 1;
-    }
-    line[..end].to_owned()
-}
 
 #[cfg(test)]
 #[path = "navigate_tests.rs"]

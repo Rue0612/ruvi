@@ -77,6 +77,7 @@ pub use self::child::{
     ServiceGrants, Trampoline, TrampolineError, sign_of_life, starter_lives,
 };
 pub use self::git::GitDirs;
+#[cfg(feature = "treesitter")]
 pub(crate) use self::git::is_git_data;
 pub use self::inside::{NotRead, read_inside};
 pub use self::own_files::OwnFiles;
@@ -91,6 +92,8 @@ pub use self::service::{
     ServiceFolders, ServiceSandbox, ServiceSockets, SocketTooLong, service_project,
 };
 pub use self::trusted::find_system_program;
+#[cfg(test)]
+pub(crate) use self::untrusted::MAX_UNTRUSTED_BYTES;
 pub use self::untrusted::{LastLink, open_plain, read_small};
 pub(crate) use self::way::real_path_and_link;
 pub(crate) use self::way::through_process;

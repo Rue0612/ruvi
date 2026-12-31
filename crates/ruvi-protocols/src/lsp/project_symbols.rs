@@ -12,7 +12,8 @@ use lsp_types::{
 use ropey::Rope;
 
 use super::client::LspClient;
-use super::navigate::{REQUEST_TIMEOUT, Texts, on};
+use super::navigate::{REQUEST_TIMEOUT, on};
+use super::places::Texts;
 use super::symbols::{Reader, Symbol, one_line};
 use super::{PositionEncoding, RequestError};
 

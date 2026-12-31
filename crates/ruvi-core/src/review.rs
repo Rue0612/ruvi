@@ -55,6 +55,8 @@ pub struct ReviewFile {
     /// Why the user rejected hunks, by the hunk's base lines
     /// `(first, count)` (decision 0031).
     pub reasons: BTreeMap<(usize, usize), String>,
+    /// How many times the user changed the proposed text.
+    pub(crate) edits: u64,
     /// The proposal as the plugin sent it, without the user's edits.
     proposed: String,
     trailing_nl: (bool, bool),
@@ -87,6 +89,7 @@ impl ReviewFile {
                 .map(|diff| ReviewHunk { diff, decision })
                 .collect(),
             reasons: BTreeMap::new(),
+            edits: 0,
             proposed: String::new(),
             trailing_nl: (before.ends_with('\n'), after.ends_with('\n')),
             deletion: None,

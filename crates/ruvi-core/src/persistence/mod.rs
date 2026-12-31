@@ -10,7 +10,7 @@ pub mod undofile;
 use std::fmt::Write as _;
 use std::fs;
 use std::io::{self, Write};
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
 use ropey::Rope;
 use sha2::{Digest, Sha256};
@@ -131,14 +131,91 @@ pub fn ensure_secure_dir(dir: &Path) -> io::Result<()> {
 }
 
 /// Atomically writes `bytes` to `path` via a same-directory temp file with `0o600` mode on Unix.
+/// The folder of `path` becomes private (`0o700`); for a folder that is Ruvi's own data.
 pub fn write_secure_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    let parent = path
-        .parent()
-        .filter(|p| !p.as_os_str().is_empty())
-        .unwrap_or_else(|| Path::new("."));
-    ensure_secure_dir(parent)?;
+    ensure_secure_dir(parent_of(path))?;
+    replace_private(path, bytes, Sync::ToDisk)
+}
 
-    let mut temp = NamedTempFile::new_in(parent)?;
+/// Like [`write_secure_atomic`], but a folder that is there keeps its
+/// permissions: it may be the user's, such as a link into their dotfiles. A
+/// `path` that is a link stays one, and the file it leads to is replaced.
+///
+/// # Errors
+/// When the folder or the file can't be written, or `path` is a link to what
+/// is not a file of the user's.
+pub fn write_private_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    create_private_dir(parent_of(path))?;
+    replace_private(&linked_file(path)?, bytes, Sync::ToDisk)
+}
+
+/// Like [`write_private_atomic`], for a file that a crash may lose, such as the
+/// key of a running process. It doesn't wait for the disk, which can take
+/// seconds while a large file written just before is still on its way there.
+///
+/// # Errors
+/// When the folder or the file can't be written.
+pub fn write_private_transient(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    create_private_dir(parent_of(path))?;
+    replace_private(path, bytes, Sync::Later)
+}
+
+/// Whether a write waits until the disk has the file.
+#[derive(Clone, Copy, PartialEq)]
+enum Sync {
+    ToDisk,
+    Later,
+}
+
+fn parent_of(path: &Path) -> &Path {
+    path.parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."))
+}
+
+/// The file that writing to `path` reaches: `path` itself, or what the links
+/// there lead to. Through a link, only a regular file of the user's is
+/// written, or a new one in a folder of theirs.
+fn linked_file(path: &Path) -> io::Result<PathBuf> {
+    /// As many as Linux follows in one path.
+    const MOST_LINKS: usize = 40;
+
+    let mut file = path.to_path_buf();
+    for _ in 0..=MOST_LINKS {
+        match fs::symlink_metadata(&file) {
+            Ok(found) if found.is_symlink() => {
+                file = parent_of(&file).join(fs::read_link(&file)?);
+                continue;
+            }
+            Err(err) if err.kind() != io::ErrorKind::NotFound => return Err(err),
+            _ if file == path => {}
+            Ok(found) => ensure_users(&found, found.is_file(), path)?,
+            Err(_) => ensure_users(&fs::metadata(parent_of(&file))?, true, path)?,
+        }
+        return Ok(file);
+    }
+    Err(io::Error::other("too many links"))
+}
+
+/// Refuses what the link at `path` leads to unless it `fits` and is the user's.
+fn ensure_users(found: &fs::Metadata, fits: bool, path: &Path) -> io::Result<()> {
+    #[cfg(unix)]
+    let fits = {
+        use std::os::unix::fs::MetadataExt as _;
+        // A file that was just made says who the user is.
+        fits && found.uid() == tempfile::tempfile_in(parent_of(path))?.metadata()?.uid()
+    };
+    if fits {
+        return Ok(());
+    }
+    Err(io::Error::new(
+        io::ErrorKind::PermissionDenied,
+        "the link does not lead to a file of yours",
+    ))
+}
+
+fn replace_private(path: &Path, bytes: &[u8], sync: Sync) -> io::Result<()> {
+    let mut temp = NamedTempFile::new_in(parent_of(path))?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -147,7 +224,9 @@ pub fn write_secure_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     }
 
     temp.as_file_mut().write_all(bytes)?;
-    temp.as_file().sync_all()?;
+    if sync == Sync::ToDisk {
+        temp.as_file().sync_all()?;
+    }
     temp.persist(path).map_err(|e| e.error)?;
     Ok(())
 }
@@ -191,23 +270,7 @@ fn canonicalize_with_tail(resolved: &Path) -> PathBuf {
         }
         if let Ok(canon_ancestor) = fs::canonicalize(ancestor) {
             let tail = resolved.strip_prefix(ancestor).unwrap_or(Path::new(""));
-            let mut out = canon_ancestor;
-            for comp in tail.components() {
-                match comp {
-                    Component::Normal(seg) => out.push(seg),
-                    Component::CurDir => {}
-                    Component::ParentDir => {
-                        if !matches!(
-                            out.components().next_back(),
-                            Some(Component::RootDir | Component::Prefix(_)) | None
-                        ) {
-                            out.pop();
-                        }
-                    }
-                    Component::RootDir | Component::Prefix(_) => {}
-                }
-            }
-            return out;
+            return lexical_normalize(&canon_ancestor.join(tail));
         }
     }
 

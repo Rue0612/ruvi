@@ -8,7 +8,9 @@ use ruvi_core::display_map::char_display_width;
 use ruvi_core::layout::Rect;
 use ruvi_protocols::plugin::{HomeItem, HomeItemKind, Span, Style};
 use ruvi_tui::ui::docked_input::{docked_input_rows, render_docked_input};
-use ruvi_tui::ui::{CellGrid, CellModifiers, Color, CursorShape, UiTheme, sanitize_text};
+use ruvi_tui::ui::{
+    BlockRow, CellGrid, CellModifiers, Color, CursorShape, UiTheme, sanitize_text, select_block_row,
+};
 
 use super::docked::DockedInput;
 use super::home::{home_color, line_width};
@@ -322,18 +324,23 @@ fn draw_menu(layout: &HomeLayout, shown: &Shown<'_>, grid: &mut CellGrid, theme:
     let lines = content.menu.iter().enumerate().skip(layout.first);
     for (row, (index, item)) in (block.row..layout.under()).zip(lines) {
         let selected = index == shown.home.selected;
-        let mut bg = theme.bg;
+        let mut look = BlockRow::plain(theme.bg);
         let mut weight = CellModifiers::NONE;
         if selected {
-            bg = theme.chat_selected_bg();
             weight = CellModifiers::BOLD;
             let line = Rect {
                 row,
                 height: 1,
                 ..block
             };
-            fill(grid, line, theme, bg);
-            bar(layout, row, grid, home_color(content.accent, theme), bg);
+            if theme.boxes.selected_fg.is_some() {
+                look = select_block_row(grid, row, line, theme);
+            } else {
+                look = BlockRow::message(theme);
+                fill(grid, line, theme, look.bg);
+                let accent = look.fg(home_color(content.accent, theme));
+                bar(layout, row, grid, accent, look.bg);
+            }
         }
         let max = usize::from(text_width(block.width));
         let (note, style) = note(item, shown.pending);
@@ -344,18 +351,19 @@ fn draw_menu(layout: &HomeLayout, shown: &Shown<'_>, grid: &mut CellGrid, theme:
             col: block.col + PAD,
             max: note_at,
             used: 0,
-            bg,
+            bg: look.bg,
         };
         pen.put(
             &key_name(&item.key),
-            home_color(Style::Key, theme),
+            look.fg(home_color(Style::Key, theme)),
             CellModifiers::BOLD,
         );
         pen.used = pen.used.max(KEY_COLUMN);
-        pen.put(&item.desc, theme.fg, weight);
+        pen.put(&item.desc, look.fg(theme.fg), weight);
         pen.max = max;
         pen.used = note_at;
-        pen.put(&note, home_color(style, theme), CellModifiers::NONE);
+        let note_fg = look.fg(home_color(style, theme));
+        pen.put(&note, note_fg, look.weight(CellModifiers::NONE));
     }
 }
 

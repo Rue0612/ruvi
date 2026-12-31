@@ -18,6 +18,7 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
+use std::time::{Duration, Instant};
 
 use ruvi_core::editor::{BufferId, EditorState};
 use ruvi_core::overlays::DialogSnapshot;
@@ -32,6 +33,7 @@ use ruvi_protocols::lsp::{ServerCommand, lsp_types};
 use super::diagnostics;
 pub use super::doc_tracker::DocTracker;
 use super::hints::HintRequests;
+use super::libraries::{LIBRARIES_ARG, LibraryPrompt};
 use super::signature::SignatureState;
 use super::snippet_fields::SnippetFields;
 use super::sync_accept::Accepting;
@@ -39,7 +41,8 @@ use super::sync_actions::{OpenMenu, PendingNav, PendingRefactor};
 use super::sync_completion::CompletionState;
 use super::sync_symbols::SymbolAnswers;
 use super::trust::{ServerGate, TrustAnswer, TrustPrompts};
-use crate::config::{TrustedRoots, XdgPaths};
+use super::word_uses::WordState;
+use crate::config::{ConfigError, TrustedRoots, XdgPaths};
 use crate::path_completion::PathLister;
 use crate::servers::load_catalog;
 
@@ -53,10 +56,10 @@ pub struct LspSync {
     pub(super) tracker: DocTracker,
     pub(super) handle: SyncHandle,
     trusted: Arc<RwLock<TrustedRoots>>,
-    gate: Arc<ServerGate>,
+    pub(super) gate: Arc<ServerGate>,
     trusted_file: PathBuf,
     paths: XdgPaths,
-    prompts: TrustPrompts,
+    pub(super) prompts: TrustPrompts,
     /// Folders where Ruvi already said that no server runs.
     off_limits: BTreeSet<PathBuf>,
     /// Whether the current prompt is on the screen.
@@ -84,6 +87,8 @@ pub struct LspSync {
     pub(super) snippets: SnippetFields,
     /// Which inlay hints were asked for.
     pub(super) hints: HintRequests,
+    /// The uses of what is under the cursor.
+    pub(super) word: WordState,
     /// Symbols for the picker to list.
     pub(super) symbols: SymbolAnswers,
     /// A message for the command line, taken by [`take_message`](Self::take_message).
@@ -131,6 +136,7 @@ impl LspSync {
             folders: lister,
             snippets: SnippetFields::default(),
             hints: HintRequests::default(),
+            word: WordState::default(),
             symbols: SymbolAnswers::default(),
             message: None,
             pending_progress: Vec::new(),
@@ -144,7 +150,7 @@ impl LspSync {
         let trusted = Arc::new(RwLock::new(TrustedRoots::default()));
         let gate = Arc::new(ServerGate {
             roots: Arc::clone(&trusted),
-            plugin_data: PathBuf::new(),
+            plugin_data: PathBuf::from("/ruvi-test-no-plugins"),
         });
         Self {
             tracker: DocTracker::default(),
@@ -168,10 +174,16 @@ impl LspSync {
             folders: PathLister::new(false, Arc::new(|| {})),
             snippets: SnippetFields::default(),
             hints: HintRequests::default(),
+            word: WordState::default(),
             symbols: SymbolAnswers::default(),
             message: None,
             pending_progress: Vec::new(),
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn save_trust_in(&mut self, file: &Path) {
+        self.trusted_file = file.to_path_buf();
     }
 
     /// Sends what changed in the buffers since the last call, collects the
@@ -185,10 +197,19 @@ impl LspSync {
         while let Some(notice) = self.handle.try_notice() {
             match notice {
                 SyncNotice::Untrusted { server, root } => self.prompts.push(server, root),
+                SyncNotice::Libraries { server, root, file } => {
+                    let opened = Some((server, file));
+                    self.prompts.push_libraries(LibraryPrompt { root, opened });
+                }
                 SyncNotice::OffLimits { root } => {
                     if self.off_limits.insert(root) {
                         self.message = Some(OFF_LIMITS_MESSAGE.to_owned());
                     }
+                }
+                SyncNotice::Stopped { server } => {
+                    self.message = Some(format!(
+                        "{server} stopped by itself (:lsprestart starts it again)"
+                    ));
                 }
                 SyncNotice::Diagnostics(update) => {
                     self.pending_diagnostics
@@ -209,6 +230,7 @@ impl LspSync {
                     self.tracker.forget_all();
                     self.completion.forget_unsupported();
                     self.hints.forget();
+                    self.word = WordState::default();
                 }
                 SyncNotice::Progress(event) => {
                     self.hints.on_progress(&event);
@@ -216,7 +238,7 @@ impl LspSync {
                 }
             }
         }
-        changed |= self.request_inlay_hints(editor, typing);
+        changed |= self.request_inlay_hints(editor, typing, Instant::now());
         if !typing {
             for update in std::mem::take(&mut self.pending_diagnostics) {
                 diagnostics::apply(editor, &update);
@@ -224,6 +246,13 @@ impl LspSync {
         }
         editor.rebase_diagnostics();
         changed
+    }
+
+    /// Time until the next debounced scroll or coalesced progress inlay hint
+    /// refresh is due, or `None` when none is scheduled.
+    #[must_use]
+    pub fn next_hint_wait(&self, typing: bool, now: Instant) -> Option<Duration> {
+        self.hints.next_wait(typing, now)
     }
 
     /// A server was installed, updated, removed or rolled back: reads the
@@ -270,14 +299,19 @@ impl LspSync {
                     .to_owned()
             }
             TrustAnswer::Yes(root) => self.trust(&root),
+            TrustAnswer::Libraries { root, allowed } => self.set_libraries(&root, allowed),
         })
     }
 
-    /// Trusts the active buffer's workspace root or an explicit folder (`:trust [path]`).
+    /// Trusts the active buffer's workspace root or an explicit folder
+    /// (`:trust [path]`), or asks about the libraries again (`:trust libraries`).
     ///
     /// Refuses paths inside the plugin data directory (`ServerGate::is_off_limits`)
     /// and returns the existing off-limits notice.
     pub fn trust_path(&mut self, editor: &EditorState, arg: Option<&str>) -> String {
+        if arg == Some(LIBRARIES_ARG) {
+            return self.ask_libraries(editor);
+        }
         let (raw_path, root) = match self.resolve_trust_target(editor, arg) {
             Ok(pair) => pair,
             Err(msg) => return msg,
@@ -359,22 +393,29 @@ impl LspSync {
         }
     }
 
-    pub(super) fn trust(&mut self, root: &Path) -> String {
-        let mut saved = Ok(());
-        if let Ok(mut roots) = self.trusted.write() {
-            roots.trust(root);
-            saved = roots.save_to_path(&self.trusted_file);
-        }
+    pub(crate) fn trust(&mut self, root: &Path) -> String {
+        let saved = self.change_trust(|roots| roots.trust(root));
         self.tracker.forget_under(root);
         self.completion.forget_unsupported();
         self.hints.forget();
         match saved {
             Ok(()) => format!("Trusted {}", root.display()),
-            Err(err) => {
-                log::warn!(target: "ruvi::lsp", "cannot save trusted_roots.toml: {err}");
-                format!("Trusted {} for this session only: {err}", root.display())
-            }
+            Err(err) => format!("Trusted {} for this session only: {err}", root.display()),
         }
+    }
+
+    /// Changes what the user trusts, and saves it.
+    pub(super) fn change_trust(
+        &self,
+        change: impl FnOnce(&mut TrustedRoots),
+    ) -> Result<(), ConfigError> {
+        let Ok(mut roots) = self.trusted.write() else {
+            return Ok(());
+        };
+        change(&mut roots);
+        roots.save_to_path(&self.trusted_file).inspect_err(|err| {
+            log::warn!(target: "ruvi::lsp", "cannot save trusted_roots.toml: {err}");
+        })
     }
 
     /// Sends pending changes and `didSave` for a buffer that was written.

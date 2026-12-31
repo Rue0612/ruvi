@@ -19,6 +19,7 @@ mod grid;
 mod modules;
 mod nav;
 mod one_part;
+mod open_folder;
 mod place;
 mod placed;
 mod tidy;
@@ -38,6 +39,7 @@ pub use self::place::hidden_label;
 pub use self::wrap::{width as text_width, wrap as wrap_text};
 
 use super::card::{FlowCardState, FlowLayout, FlowSpan};
+use super::mark::BoxMark;
 use super::types::{FlowNodeKind, FlowStyle};
 
 /// The id of the box Ruvi draws for group `label` starts with this, so it
@@ -123,6 +125,11 @@ pub struct MapBox {
     /// The second line: what changed, or how much a group holds. Empty when
     /// there is nothing to say, or only titles show.
     pub note: Vec<FlowSpan>,
+    /// Ruvi's own mark on it. A group has one while a node that is hidden in
+    /// it can run.
+    pub mark: Option<BoxMark>,
+    /// Theme role of its bar, when the plugin gave it one.
+    pub style: FlowStyle,
     /// The explanation lines under those, wrapped (empty unless the box
     /// grew). An empty first line parts them from [`Self::note`].
     pub body: Vec<String>,
@@ -140,11 +147,19 @@ pub struct MapBox {
     pub selected: bool,
     /// Whether the active layer filter leaves the box out.
     pub dimmed: bool,
+    /// Whether the cursor skips it: it only says what is around or under it.
+    pub is_label: bool,
     /// What the box shows as a card of an [`FlowLayout::Around`] map.
     pub card: Option<FlowCardState>,
 }
 
 impl MapBox {
+    /// Whether it has a line between its title and its explanation.
+    #[must_use]
+    pub fn has_note(&self) -> bool {
+        !self.note.is_empty() || self.mark.as_ref().is_some_and(|m| m.on_note)
+    }
+
     /// The row at the middle of the box, where links meet it.
     #[must_use]
     pub const fn middle_row(&self) -> usize {
@@ -240,7 +255,8 @@ pub struct MapLayout {
     /// The columns a link between two cards may go round, beyond half as
     /// long again as the straight way, before it is left out.
     pub line_detour: usize,
-    /// The folder whose parts the cards are, around them.
+    /// The folder around the cards: the one whose parts they are, or the
+    /// open one that the map is.
     pub block: Option<MapBox>,
     /// The explanation beside the card of the one part the map is of. That
     /// card is the first one.
@@ -254,6 +270,8 @@ impl MapLayout {
     #[must_use]
     pub fn hit_test(&self, col: usize, row: usize) -> Option<&str> {
         let hit = self.boxes.iter().find(|b| b.holds(col, row));
+        let hit = hit.filter(|b| !b.is_label);
+        let hit = hit.or_else(|| self.folder_at((col, row)));
         hit.map(|b| b.id.as_str())
     }
 
@@ -263,11 +281,13 @@ impl MapLayout {
         self.boxes.iter().find(|b| b.id == id)
     }
 
-    /// The selected box, or the selected folder.
+    /// The selected box, or the selected folder: one over a timeline, or the
+    /// open one around the cards.
     #[must_use]
     pub fn selected(&self) -> Option<&MapBox> {
         let folders = self.folders.boxes.iter();
-        self.boxes.iter().chain(folders).find(|b| b.selected)
+        let boxes = self.boxes.iter().chain(folders).chain(&self.block);
+        boxes.into_iter().find(|b| b.selected)
     }
 
     /// The selected box, unless it is a folder, which is always on screen.

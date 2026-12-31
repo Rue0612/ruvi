@@ -113,7 +113,8 @@ pub(crate) enum ReviewCommand {
     },
     /// Applying the review waits for the user to confirm it, because
     /// `files` were accepted and can run on their own (decision 0038), files
-    /// go to the trash, or unsaved changes of the user are saved too.
+    /// go to the trash, unsaved changes of the user are saved too, or changes
+    /// have no answer: finishing ends the review for them too.
     ConfirmFinish {
         review: ReviewAt,
         files: Vec<RunningFile>,
@@ -121,9 +122,11 @@ pub(crate) enum ReviewCommand {
         going: Vec<String>,
         /// The files with unsaved changes of the user (decision 0063).
         unsaved: Vec<String>,
-        /// How the review was answered, when the question opens by itself
-        /// after the last answer (decision 0061).
-        after_last: Option<Tally>,
+        /// How the review was answered, after the last answer (decision 0061)
+        /// and while changes have none.
+        answers: Option<Tally>,
+        /// Whether no key asked for the question.
+        by_itself: bool,
         /// What the review can become instead of a change of the user's
         /// files (decision 0122). It leaves the computer, so this is always
         /// asked about.
@@ -224,8 +227,9 @@ impl PluginUi {
     }
 
     /// Applies review `review`, or asks first: when an accepted file can run
-    /// on its own or goes to the trash, when the review can become a pull
-    /// request, and always `after_last`, when no key asked to finish.
+    /// on its own or goes to the trash, when a change has no answer, when the
+    /// review can become a pull request, and always `after_last`, when no key
+    /// asked to finish.
     pub(super) fn ask_or_finish(
         &mut self,
         review: u64,
@@ -240,7 +244,7 @@ impl PluginUi {
             return ReviewCommand::Done(Some(not_applied(&why)));
         }
         let asked = self.reviews.store.get_mut(review).map(|s| {
-            let tally = after_last.then(|| Tally::of(s));
+            let tally = Some(Tally::of(s)).filter(|tally| after_last || tally.pending > 0);
             let unsaved = unsaved_files(s, editor);
             // On GitHub the whole project counts.
             let root = pull.as_ref().map_or(&*s.root, |pull| pull.to.root());
@@ -253,9 +257,9 @@ impl PluginUi {
             )
         });
         match asked {
-            Some((review, files, going, unsaved, after_last))
+            Some((review, files, going, unsaved, answers))
                 if !(files.is_empty() && going.is_empty() && unsaved.is_empty())
-                    || after_last.is_some()
+                    || answers.is_some()
                     || pull.is_some() =>
             {
                 ReviewCommand::ConfirmFinish {
@@ -263,7 +267,8 @@ impl PluginUi {
                     files,
                     going,
                     unsaved,
-                    after_last,
+                    answers,
+                    by_itself: after_last,
                     pull,
                 }
             }

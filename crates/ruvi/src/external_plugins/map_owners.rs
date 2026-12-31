@@ -3,12 +3,12 @@
 //! node of a whole file owns what is left there. What no node of the plugin
 //! owns gets a node of Ruvi's own, so no change can go unasked.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use ruvi_core::flow::{
-    FlowCardState, FlowLines, FlowNodeKind, FlowNodeState, FlowSession, FlowSpan, FlowStyle,
-    FlowTarget, HOST_NODE_PREFIX, MAX_NODE_TITLE_CHARS,
+    FlowCardState, FlowLines, FlowMark, FlowNodeKind, FlowNodeState, FlowSession, FlowSpan,
+    FlowStyle, FlowTarget, HOST_NODE_PREFIX, MAX_NODE_TITLE_CHARS,
 };
 use ruvi_core::review::{HunkDecision, ReviewFile, ReviewSession};
 
@@ -175,6 +175,32 @@ impl Asking<'_> {
             // All said yes and it still waits: the nodes changed since.
             pending && (!self.answered.contains(&said) || self.is_agreed(index, a.hunk))
         })
+    }
+
+    /// Ruvi's mark on each node (decision 0130). `running` are the files that
+    /// can run once accepted, by index.
+    pub(super) fn marks(&self, running: &BTreeSet<usize>) -> BTreeMap<String, FlowMark> {
+        let ids = self.flow.nodes.iter().map(|n| &n.id);
+        ids.filter_map(|id| Some((id.clone(), self.mark(id, running)?)))
+            .collect()
+    }
+
+    fn mark(&self, id: &str, running: &BTreeSet<usize>) -> Option<FlowMark> {
+        let (index, asked) = self.asked(id)?;
+        if asked.is_empty() {
+            return None;
+        }
+        let hunks = &self.review.files[index].hunks;
+        let is_rejected = |a: &Asked| hunks[a.hunk].decision == HunkDecision::Rejected;
+        let waits = self.waits(id);
+        if waits && running.contains(&index) {
+            // Before a rejection of another part: this one could still run.
+            Some(FlowMark::CanRun)
+        } else if asked.iter().any(is_rejected) {
+            Some(FlowMark::Rejected)
+        } else {
+            (!waits).then_some(FlowMark::Accepted)
+        }
     }
 
     /// The first node that waits for an answer after `from`, in the order of

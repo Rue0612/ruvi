@@ -21,10 +21,10 @@ use std::path::{Component, Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use super::PackageError;
 pub use super::download::sha256_file;
 use super::download::{fetch, make_executable, run_in, run_to_file, verify_sha256};
 use super::limits::{self, PACKAGE_LIMITS};
+use super::{PackageError, valid_name};
 
 /// File name of the manifest inside an installed server package.
 pub const SERVER_MANIFEST: &str = "server.toml";
@@ -220,12 +220,6 @@ pub struct ServerCatalog {
     servers: BTreeMap<String, ServerSpec>,
 }
 
-pub(super) fn valid_name(s: &str) -> bool {
-    !s.is_empty()
-        && s.chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
-}
-
 /// The command line that installs `package` with `manager`, for the message
 /// shown to the user. Unknown managers are not shown.
 fn system_install_command(manager: &str, package: &str) -> Option<String> {
@@ -341,15 +335,6 @@ impl ServerCatalog {
     /// All entries, sorted by name.
     pub fn iter(&self) -> impl Iterator<Item = &ServerSpec> {
         self.servers.values()
-    }
-
-    /// Servers that handle `language`, sorted by name.
-    #[must_use]
-    pub fn for_language(&self, language: &str) -> Vec<&ServerSpec> {
-        self.servers
-            .values()
-            .filter(|s| s.languages.iter().any(|l| l == language))
-            .collect()
     }
 }
 
@@ -488,47 +473,22 @@ pub fn locate_server(
 }
 
 /// Downloads and installs server `name` from `catalog` into
-/// `<servers_dir>/<name>/`, replacing any previous install.
+/// `<servers_dir>/<name>/` for `platform`, at the version pinned in `lock`
+/// when it has one (with that version's recorded downloads and checksums),
+/// else at the catalog's version.
 ///
-/// Uses the prebuilt release for [`current_platform`] when the catalog has
-/// one, otherwise `cargo install --locked` of the pinned crate. A server with
+/// Uses the prebuilt release for `platform` when the catalog has one,
+/// otherwise `cargo install --locked` of the pinned crate. A server with
 /// neither fails with [`PackageError::NotInstallable`].
-///
-/// # Errors
-/// Fails if the server is unknown, has no build for this platform, a tool
-/// (`curl`, `tar`, `unzip`, `gzip`, `cargo`) is missing or fails, or the
-/// checksum does not match.
-pub fn install_server(
-    catalog: &ServerCatalog,
-    servers_dir: &Path,
-    name: &str,
-) -> Result<ServerManifest, PackageError> {
-    install_server_for(catalog, servers_dir, name, &current_platform())
-}
-
-/// [`install_server`] for an explicit platform key (used by tests).
-///
-/// # Errors
-/// See [`install_server`].
-pub fn install_server_for(
-    catalog: &ServerCatalog,
-    servers_dir: &Path,
-    name: &str,
-    platform: &str,
-) -> Result<ServerManifest, PackageError> {
-    install_server_pinned(catalog, servers_dir, name, platform, None)
-}
-
-/// Installs server `name`, at the version pinned in `lock` when it has one
-/// (with that version's recorded downloads and checksums), else at the
-/// catalog's version.
 ///
 /// Atomic: the server is downloaded, checked and unpacked in a staging
 /// directory, and replaces the installed version (kept as the previous
 /// version, see [`super::store`]) only once it is complete.
 ///
 /// # Errors
-/// See [`install_server`].
+/// Fails if the server is unknown, has no build for this platform, a tool
+/// (`curl`, `tar`, `unzip`, `gzip`, `cargo`) is missing or fails, or the
+/// checksum does not match.
 pub fn install_server_pinned(
     catalog: &ServerCatalog,
     servers_dir: &Path,

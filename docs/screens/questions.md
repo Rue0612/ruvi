@@ -1,6 +1,6 @@
 # Questions and the box they are in
 
-The standard dialog, and the box that every other screen is moving to ([0099](../decisions/0099-one-look-for-every-box.md)). Pictures: Ruvi 0.3.3 with that change, default theme, 100×28 cells, without a Nerd Font, in a terminal window frame.
+The standard dialog, and the box that every other screen is moving to ([0099](../decisions/0099-one-look-for-every-box.md)). Pictures: Ruvi 0.3.3 with that change, the `catppuccin-mocha` theme, 100×28 cells, without a Nerd Font, in a terminal window frame.
 
 ## What it is for
 
@@ -25,6 +25,10 @@ Ruvi writes the plugin's name at the right end of the title's row, so a plugin c
 The bar and title have the warning color, and the title starts with `▲`.
 
 ![Trust this folder?](https://raw.githubusercontent.com/Rue0612/ruvi-media/d6eff46b332aa2c8f333fc460d0b748686f5f023/ruvi/one-look/trust.png)
+
+The question about the libraries that `gd` opens has "Don't allow" chosen from the start ([decision 0136](../decisions/0136-a-server-answers-in-the-libraries-it-names.md)).
+
+![Let the server read libraries?](https://raw.githubusercontent.com/Rue0612/ruvi-media/c4db5b6c2369beb2fe24b1e5151836ca2137d86f/ruvi/library-question/question.png)
 
 ### Can't be undone
 
@@ -72,11 +76,11 @@ The keys are fixed, except the approve key: `[keymaps.dialog]`, `y` by default. 
 
 | What | Theme key |
 | --- | --- |
-| Box | `float_bg` mixed with `fg` |
+| Box | `dialog_bg`, or `float_bg` mixed with `fg` |
 | Text and ordinary title | `float_fg` |
 | Bar of an ordinary box | `gutter_fg` |
 | Bar and title: permission, can't be undone | `plugin_warn_fg`, `plugin_error_fg` |
-| Selected row and its bar | `dialog_selected_bg`, `float_border_fg` |
+| Selected row and its bar | `dialog_selected_bg`, `dialog_selected_fg` if the theme sets it ([decision 0128](../decisions/0128-the-selected-row-can-be-a-full-block.md)), `float_border_fg` |
 | Letters and keys | `dialog_key_fg` |
 | Who asks, what a key does, answers that wait | `plugin_muted_fg` |
 | Which lines are shown | `more_msg_fg` |

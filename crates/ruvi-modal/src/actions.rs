@@ -2,79 +2,16 @@
 
 use crate::case::CaseChange;
 use crate::edit_commands::EditCommand;
+pub use crate::errors::ModalError;
 use crate::ex::SubstituteSpec;
 use crate::insert_keys::InsertKey;
 use crate::scopes::KeyPress;
 use crate::search::SearchDirection;
+use ruvi_core::buffer::StateDistance;
 use ruvi_core::coords::CharIdx;
 use ruvi_core::editor::{BufferId, EditorState};
-use ruvi_core::io::IoError;
-use ruvi_core::layout::{LayoutError, SplitAxis};
+use ruvi_core::layout::SplitAxis;
 use ruvi_core::registers::RegisterName;
-use ruvi_core::tx::TxError;
-use thiserror::Error;
-
-/// Errors produced by keymap parsing, command execution, or modal operations.
-#[derive(Debug, Error)]
-pub enum ModalError {
-    /// Failed to parse a key notation string (e.g. unclosed `<...>` or unknown key name).
-    #[error("invalid key notation: {0}")]
-    InvalidKeyNotation(String),
-    /// Unknown Ex command in Command mode.
-    #[error("E492: Not an editor command: {0}")]
-    UnknownCommand(String),
-    /// Invalid or missing arguments for an Ex command.
-    #[error("invalid command arguments: {0}")]
-    InvalidCommandArgs(String),
-    /// Refused to quit because one or more buffers have unsaved modifications.
-    #[error("E37: No write since last change (add ! to override)")]
-    DirtyBuffer,
-    /// Refused to close the final remaining window (`E444`).
-    #[error("E444: Cannot close last window")]
-    CannotCloseLastWindow,
-    /// Layout operation error.
-    #[error("{0}")]
-    Layout(#[from] LayoutError),
-    /// Underlying transaction error while mutating a buffer.
-    #[error(transparent)]
-    Tx(#[from] TxError),
-    /// Underlying file I/O error (e.g. `:w` failure).
-    #[error(transparent)]
-    Io(#[from] IoError),
-    /// Error returned by a custom [`OperatorHook`].
-    #[error("operator hook error: {0}")]
-    HookError(String),
-    /// Invalid register name (`E354`).
-    #[error("E354: Invalid register name: '{0}'")]
-    InvalidRegister(char),
-    /// Macro recursion depth or step limit exceeded.
-    #[error("macro execution limit exceeded")]
-    MacroLimitExceeded,
-    /// Quickfix or location list has no matching entry (`E42` / `E553`).
-    #[error("E42: No Errors")]
-    NoQuickfixEntry,
-    /// Invalid regular expression in search or `:substitute`.
-    #[error("invalid regex pattern: {0}")]
-    InvalidRegex(String),
-    /// Search pattern was not found in the buffer (`E486`).
-    #[error("E486: Pattern not found: {0}")]
-    PatternNotFound(String),
-    /// Backward search hit the top of the buffer with `nowrapscan` (`E384`).
-    #[error("E384: search hit TOP without match")]
-    HitTop,
-    /// Forward search hit the bottom of the buffer with `nowrapscan` (`E385`).
-    #[error("E385: search hit BOTTOM without match")]
-    HitBottom,
-    /// No fold under the cursor (`E490`).
-    #[error("E490: No fold found")]
-    NoFoldFound,
-    /// A program was refused, failed or was stopped.
-    #[error("{0}")]
-    Program(String),
-    /// The user stopped a long command with `<C-c>`.
-    #[error("Interrupted")]
-    Interrupted,
-}
 
 /// Visual selection sub-mode.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -537,9 +474,10 @@ pub enum ExCommand {
     /// Rename the symbol under the cursor through the language server
     /// (`:lsprename {name}`).
     LspRename(String),
-    /// Trust the active workspace root or an explicit folder for language servers
-    /// (`:trust [path]`).
+    /// Trust the active workspace root, or a folder (`:trust [path]`).
     Trust(Option<String>),
+    /// Say what doesn't work and how to fix it (`:checkhealth`).
+    CheckHealth,
     /// Show running, untrusted, off-limits, and failed language servers (`:lspinfo`).
     LspInfo,
     /// Restart language servers and clear failed-start records (`:lsprestart [server]`).
@@ -559,6 +497,23 @@ pub enum ExCommand {
     },
     /// List open buffers (`:ls` / `:buffers`).
     BufList,
+    /// Go to an open file by its number or a part of its name (`:b`).
+    Buffer(Option<String>),
+    /// Open the file whose name is under the cursor (`gf`), at the line after
+    /// the name when `line` (`gF`).
+    OpenNamed {
+        /// Whether the line number counts.
+        line: bool,
+    },
+    /// Show the registers, or only the named ones (`:reg [names]`).
+    Registers(String),
+    /// Go to an older or a newer text (`:earlier`, `:later`).
+    TextState {
+        /// To an older one.
+        back: bool,
+        /// How far.
+        distance: StateDistance,
+    },
     /// Show the message history (`:messages`); `true` empties it (`:messages clear`).
     Messages(bool),
     /// Search-and-replace command (`:[range]s/.../.../[flags]`).
@@ -797,11 +752,9 @@ pub enum Action {
         /// `true` for `O` (horizontal swap only in `VisualKind::Block`).
         horizontal_only_in_block: bool,
     },
-    /// Enter multi-row Block Insert (`I`) or Append (`A`) from Visual mode.
-    VisualBlockInsert {
-        /// `true` for `A` (append), `false` for `I` (insert).
-        after: bool,
-    },
+    /// `I` ([`InsertPos::ColumnZero`]) or `A` ([`InsertPos::After`]) in Visual
+    /// mode, with its count. In a block they insert on every row.
+    VisualInsert(InsertPos, usize),
     /// Re-select the previous Visual selection (`gv`).
     ReselectVisual,
 
@@ -867,8 +820,8 @@ pub enum Action {
     SwitchRecentWindow,
     /// Keep the preview tab: make it a normal one (`<leader>k`, `:pin`).
     PinTab,
-    /// Switch to next tabpage (`gt`).
-    NextTab(usize),
+    /// Switch to the tabpage of this number, from 1, or to the next one (`gt`).
+    NextTab(Option<usize>),
     /// Switch to previous tabpage (`gT`).
     PrevTab(usize),
     /// Jump `count` diff hunks forward (`]c`) or backward (`[c`).

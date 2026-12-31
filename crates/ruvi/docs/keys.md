@@ -6,6 +6,7 @@ Every default key by mode. `<leader>` is Space. Any key here can be changed or d
 
 - `<leader>sf` / `<leader>sg` — Find files / text (`:help picker`)
 - `<leader>sd` — Find a problem in the open files (`:help picker`)
+- `<leader>s/` — Find text in the open files (`:help picker`)
 - `<leader>/` — Find a line of this file (`:help picker`)
 - `<leader>sw` — Find the word under the cursor (`:help picker`)
 - `<leader>sh` / `<leader>sk` / `<leader>sc` — Find help / keys / commands (`:help picker`)
@@ -47,7 +48,7 @@ Every default key by mode. `<leader>` is Space. Any key here can be changed or d
 - `<C-w>s` / `<C-w>v` — Only say the file is already open: there are no splits (`:help window-placement`)
 - `<C-w>w` / `<C-w>W` / `<C-w>h` / `<C-w>j` / `<C-w>k` / `<C-w>l` — Move between windows
 - `<C-w>=` / `<C-w><` / `<C-w>>` / `<C-w>+` / `<C-w>-` — Resize windows
-- `gt` / `gT` — Next / previous tab
+- `gt` / `gT` — Next / previous tab; `3gt` goes to the third tab, and `3gT` goes three back
 - `u` / `<C-r>` / `.` — Undo / redo / repeat
 - `q{reg}` / `@{reg}` / `@@` — Record / replay a macro
 - `p` / `P` — Paste after / before
@@ -148,7 +149,7 @@ When the review comes with a map, opening it shows the map, and you can answer f
 - `<leader>htv` — Next view: side by side, inline, recommended
 - `<leader>htm` — Switch between the map and the code; in the map tab's code, between browsing and editing (`:help map-code`)
 - `<leader>hto` — Switch the minimap between this level and the whole map (`:help map-minimap`)
-- `<leader>hf` — Finish. In a project on GitHub, offers to open a pull request with what you accepted (`:help review-pull-request`). Otherwise applies it to your files. Asks first, naming the files, when one can run without you calling it: build scripts, macros and settings, git hooks, editor and AI agent settings, CI jobs. Also asks when files go to the trash, and names them. Every file you accepted changes in is saved, also the ones you have open. If one has unsaved changes of yours, they are saved too, and the question names the file first. Undo takes the change back in the file you have open: save to write that. Nothing is applied when a file changed on disk or is read-only
+- `<leader>hf` — Finish. In a project on GitHub, offers to open a pull request with what you accepted (`:help review-pull-request`). Otherwise applies it to your files. Asks first, naming the files, when one can run without you calling it: build scripts, macros and settings, git hooks, editor and AI agent settings, CI jobs. Also asks when files go to the trash, and names them. While a change has no answer, it says how many have none and asks too, because the review ends for them. Every file you accepted changes in is saved, also the ones you have open. If one has unsaved changes of yours, they are saved too, and the question names the file first. Undo takes the change back in the file you have open: save to write that. Nothing is applied when a file changed on disk or is read-only
   - If a file with accepted changes is no longer what the review showed (changed, deleted, created, or now behind a link), nothing is applied and the review stays open. Reject that file to apply the rest
   - A deleted file also stays when it has unsaved changes, when Git ignores it (so has no copy of it), or when it can't be shown whole (binary or too large)
 - A plugin can update an open review when your files change, such as after you accept another one. Your answers stay on the changes that are still the same, and so do your edits. Any other change waits for you again
@@ -184,6 +185,8 @@ There are three modes, named in the statusline: **Normal** moves over messages, 
 **What waits for you:** the plugin says which messages wait: a review, a question, a permission. A plugin can also list what waits outside the open chats, such as an agent of a team. The statusline shows how many as "N pending"; a click on it, `<leader>hp` or `p` in the chat lists them from every chat. The list filters and moves as the file picker does (`:help picker`), `<CR>` goes to the message and opens it, and `<C-t>` shows its card on the map.
 
 **Where a chat is:** the chat of an agent on a map has one line on top with the way to it, and the keys to the map and to the next thing that waits.
+
+**What a message is about:** a plugin can put a line over the text box that names a subject, such as a goal of the project. Your messages are about it until you drop it: press `<BS>` or `<C-h>` in the empty box. Holding the key to delete your text stops there; press it once more. A message you sent keeps its subject over its text. Search and copy take the text only.
 
 **Questions in the chat:** a plugin's question can show its answers under it, each with its key. It takes no key while you write or while another message is selected. Go to it (`<Esc>` leaves the text box), then:
 
@@ -235,11 +238,21 @@ Some plugins send a map with a project in the middle and its cards around it, su
 
 A card can have keys of its own. The last line shows every key that works on the selected card, or only `a` when they don't fit. The first line counts the cards that wait for you (`▲ 2 needs you`), those on other maps too. When cards are off the screen, each side says how many (`3 more ▸`).
 
+A project, or a team you went into, can be an open folder that fills the tab. Its cards, such as the teams of a project, stand in rows, and a line over some of them can name what they are for, such as a goal:
+
+- `h` / `l` — The card beside, in the same row. `j` / `k` — The nearest one in the row below or above
+- `k` from the first row — The folder itself, when it can do something, such as starting an agent
+- `<CR>` on a folder in it — That folder grows and fills the tab
+- `-` — Out of the folder. Moving past the edge stays in it, and `zo` does nothing there
+
+The lines are on the way of `j` and `k` when they can do something or wait for you. A click on one, or on the name of the folder, selects it.
+
 ### A board and a timeline (`map-board`)
 
 A map of cards can have a board too, with a column for each state, such as what waits, what is being done and what is done. It can also have a timeline, with a column for each step, such as what is being done now and what comes after. They are the same cards. The first line names the views, with the one on screen marked, and a click there changes it. The selected card stays the same, and the cards move to their new places (`map_transition_duration`, `:help options`).
 
 - `<Tab>` / `<S-Tab>` — Next / previous view
+- `<CR>` — Open the card. On a goal, that is the folder of its team, on the goal's agents
 - `<C-n>` — Next card that waits for you
 - `m` — To the chat of that plugin
 - `j` / `k` — The next or previous card of the column
@@ -274,12 +287,12 @@ A dashed line comes from a part that uses this one, and a solid line goes to a p
 
 ### Reviewing on the map (`map-review`)
 
-Each node of a review's map asks about its own changes. The bar at the bottom shows how many you accepted (`✓`) and rejected (`✗`) and how many wait (`·`), with the keys.
+Each node of a review's map asks about its own changes. The bar at the bottom shows how many you accepted (`✓`) and rejected (`✗`) and how many wait (`·`), with the keys. On the map, each box has its answer: `✓ accepted`, or `✗ rejected` with its title crossed out. `▲ can run` is on a change that has no answer yet, in a file that can run without you calling it. Ruvi finds these files itself. A closed group with one of them has `▲`.
 
 - `<CR>` on the first box — Start: shows the code of the first change that waits
 - `y` — Accept what this node is about, and go to the next node that waits
 - `n` — Reject it; asks for a reason, as `<leader>hrh` does, and goes to the next
-- After the last answer, Ruvi asks whether to open a pull request or change your files. `<leader>hf` finishes earlier and `<leader>hq` quits, applying nothing
+- After the last answer, Ruvi asks whether to open a pull request or change your files. `<leader>hf` finishes earlier, after asking, and `<leader>hq` quits, applying nothing
 
 `y` counts only once the whole change was on the screen, for `question_delay` (`:help options`). If part of it is further down, `y` scrolls there instead, and you answer when you have read it. When the text of a change is different from what you read, you have to see it again.
 

@@ -2,8 +2,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use super::{
-    Catalog, GitSource, GrammarSpec, PackageError, QuerySource, install_grammar, outdated_grammars,
-    store, update_grammars,
+    Catalog, GitSource, GrammarSpec, PackageError, QuerySource, install_grammar_pinned,
+    outdated_grammars, plugins, store, valid_name,
 };
 use crate::treesitter::{GrammarRegistry, PACKAGE_FORMAT, install_package, read_manifest};
 
@@ -127,9 +127,22 @@ file_types = ["rs"]
         catalog.grammar("rust").unwrap().git.url,
         "https://example.invalid/rust"
     );
-    assert!(
-        Catalog::from_toml("[[grammar]]\nname = \"../x\"\nurl = \"u\"\nrev = \"r\"\n").is_err()
-    );
+    for bad_name in [
+        "", ".", "..", "...", "a.b", "-foo", "../x", "a b", "a/b", "né",
+    ] {
+        assert!(!valid_name(bad_name), "valid_name({bad_name:?})");
+        assert!(
+            !plugins::valid_name(bad_name),
+            "plugins::valid_name({bad_name:?})"
+        );
+        let toml = format!("[[grammar]]\nname = \"{bad_name}\"\nurl = \"u\"\nrev = \"r\"\n");
+        assert!(
+            matches!(Catalog::from_toml(&toml), Err(PackageError::Catalog(_))),
+            "Catalog::from_toml({bad_name:?})"
+        );
+    }
+    assert!(valid_name("rust_analyzer"));
+    assert!(plugins::valid_name("lua-ls"));
     assert!(Catalog::from_toml("[[grammar]]\nname = \"x\"\nbogus = 1\n").is_err());
 }
 
@@ -161,7 +174,7 @@ fn installs_a_pinned_grammar_from_git_and_compiles_it() {
     let packages = tempfile::tempdir().unwrap();
     let catalog = catalog_of(vec![spec("json", &repo, &rev)]);
 
-    let installed = install_grammar(&catalog, packages.path(), "json").unwrap();
+    let installed = install_grammar_pinned(&catalog, packages.path(), "json", None).unwrap();
     assert_eq!(installed, ["json"]);
     let dir = packages.path().join("json");
     assert_eq!(read_manifest(&dir).unwrap().file_types, ["json"]);
@@ -191,13 +204,13 @@ fn reinstalling_drops_the_source_the_previous_version_kept() {
     let (_tmp, repo, rev) = grammar_repo();
     let packages = tempfile::tempdir().unwrap();
     let catalog = catalog_of(vec![spec("json", &repo, &rev)]);
-    install_grammar(&catalog, packages.path(), "json").unwrap();
+    install_grammar_pinned(&catalog, packages.path(), "json", None).unwrap();
     // As installed by an earlier Ruvi, which kept `src/`.
     let old_src = packages.path().join("json/src");
     std::fs::create_dir(&old_src).unwrap();
     std::fs::write(old_src.join("parser.c"), "").unwrap();
 
-    install_grammar(&catalog, packages.path(), "json").unwrap();
+    install_grammar_pinned(&catalog, packages.path(), "json", None).unwrap();
 
     let previous = store::prev_path(packages.path(), "json");
     assert!(previous.join("lib").is_dir());
@@ -217,7 +230,7 @@ fn inherited_highlights_are_appended() {
         ..spec("jsonx", &repo, &rev)
     };
     let catalog = catalog_of(vec![spec("json", &repo, &rev), child]);
-    let installed = install_grammar(&catalog, packages.path(), "jsonx").unwrap();
+    let installed = install_grammar_pinned(&catalog, packages.path(), "jsonx", None).unwrap();
     assert_eq!(installed, ["json", "jsonx"]);
 
     let registry = GrammarRegistry::new(Some(packages.path().to_path_buf()));
@@ -232,19 +245,19 @@ fn rejects_wrong_revisions_and_escaping_paths() {
 
     let short = catalog_of(vec![spec("json", &repo, "HEAD")]);
     assert!(matches!(
-        install_grammar(&short, packages.path(), "json"),
+        install_grammar_pinned(&short, packages.path(), "json", None),
         Err(PackageError::Git { .. })
     ));
 
     let missing = catalog_of(vec![spec("json", &repo, &"0".repeat(40))]);
-    assert!(install_grammar(&missing, packages.path(), "json").is_err());
+    assert!(install_grammar_pinned(&missing, packages.path(), "json", None).is_err());
 
     let escaping = GrammarSpec {
         path: Some("../../etc".into()),
         ..spec("json", &repo, &git(&repo, &["rev-parse", "HEAD"]))
     };
     assert!(matches!(
-        install_grammar(&catalog_of(vec![escaping]), packages.path(), "json"),
+        install_grammar_pinned(&catalog_of(vec![escaping]), packages.path(), "json", None),
         Err(PackageError::Install { .. })
     ));
     assert!(!packages.path().join("json").exists());
@@ -292,7 +305,7 @@ fn missing_fold_queries_come_from_the_query_source_with_inherits() {
         path: "runtime/queries".into(),
         files: vec!["folds.scm".into(), "../evil.scm".into()],
     });
-    install_grammar(&catalog, packages.path(), "jsonx").unwrap();
+    install_grammar_pinned(&catalog, packages.path(), "jsonx", None).unwrap();
 
     // The grammar repo's own folds.scm wins over the query source.
     let own = std::fs::read_to_string(packages.path().join("json/queries/folds.scm")).unwrap();
@@ -354,11 +367,7 @@ fn old_format_packages_are_detected_and_updated() {
     assert!(!old.join("queries/folds.scm").exists());
     assert_eq!(outdated_grammars(&catalog, packages.path()), vec!["jsonx"]);
 
-    assert!(matches!(
-        update_grammars(&catalog, packages.path(), &["lua".into()]),
-        Err(PackageError::NotInstalled(name)) if name == "lua"
-    ));
-    let updated = update_grammars(&catalog, packages.path(), &["all".into()]).unwrap();
+    let updated = install_grammar_pinned(&catalog, packages.path(), "jsonx", None).unwrap();
     assert_eq!(updated, vec!["jsonx"]);
     assert_eq!(read_manifest(&old).unwrap().format, PACKAGE_FORMAT);
     assert!(old.join("queries/folds.scm").is_file());
@@ -389,7 +398,7 @@ fn failed_install_leaves_no_package_behind() {
         path: "runtime/queries".into(),
         files: vec!["folds.scm".into()],
     });
-    assert!(install_grammar(&catalog, packages.path(), "json").is_err());
+    assert!(install_grammar_pinned(&catalog, packages.path(), "json", None).is_err());
     assert!(!packages.path().join("json").exists());
 }
 
@@ -402,7 +411,8 @@ fn builtin_catalog_installs_from_network() {
     let catalog = Catalog::builtin();
     let packages = tempfile::tempdir().unwrap();
     for name in catalog.grammar_names() {
-        install_grammar(&catalog, packages.path(), name).unwrap_or_else(|e| panic!("{name}: {e}"));
+        install_grammar_pinned(&catalog, packages.path(), name, None)
+            .unwrap_or_else(|e| panic!("{name}: {e}"));
     }
     let registry = GrammarRegistry::new(Some(packages.path().to_path_buf()));
     for name in catalog.grammar_names() {

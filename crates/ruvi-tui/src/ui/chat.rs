@@ -7,17 +7,19 @@ use ruvi_core::chat::layout_cols::{CARE_COLS, LEAD_COLS, text_col, title_end};
 use std::collections::{BTreeMap, BTreeSet};
 
 use ruvi_core::chat::{
-    ChatBlock, ChatBlockKind, ChatLayout, ChatMatch, ChatRowKind, ChatTask, ChatView,
+    ChatBlock, ChatBlockKind, ChatLayout, ChatMatch, ChatRowKind, ChatSubject, ChatTask, ChatView,
 };
 use ruvi_core::layout::Rect;
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
 use crate::ui::block::CARE_MARK;
-use crate::ui::chat_card::{ChatCard, render_card_row};
+use crate::ui::block_row::{BlockRow, put_gap};
+use crate::ui::chat_card::{ChatCard, ChatCardState, render_card_row};
 use crate::ui::chat_task::{ChatTaskKeys, DOT, TaskRow, render_task_row};
 use crate::ui::grid::{CellGrid, CellModifiers};
 use crate::ui::overlays::put_spans;
+use crate::ui::render::match_colors::MatchColors;
 use crate::ui::shown_text::{cells, shown_cells};
 use crate::ui::{Color, PluginRole, UiTheme};
 
@@ -114,32 +116,32 @@ pub fn render_chat(grid: &mut CellGrid, area: Rect, frame: &ChatFrame<'_>, theme
         if line.kind == ChatRowKind::Gap || (task.is_some() && line.kind == ChatRowKind::Hint) {
             fill(grid, row, area, theme.bg);
             if let Some(task) = task {
-                render_task_row(grid, (row, area), line.kind, &task, theme.bg, theme);
+                let look = BlockRow::plain(theme.bg);
+                render_task_row(grid, (row, area), line.kind, &task, look, theme);
             }
             continue;
         }
-        let bg = if is_selected {
-            theme.chat_selected_bg()
-        } else if block.kind.is_panel() {
-            theme.chat_panel_bg()
-        } else {
-            theme.bg
-        };
-        fill(grid, row, area, bg);
+        let card = frame.cards.get(&line.block);
+        let look = message_look(block.kind, is_selected, card, theme);
+        fill(grid, row, area, look.bg);
         put_bar(
             grid,
             (row, area),
-            (block.kind, bg),
-            is_selected,
+            (block.kind, look),
             frame.marked.contains(&line.block),
             theme,
         );
         if let Some(task) = task {
-            render_task_row(grid, (row, area), line.kind, &task, bg, theme);
+            render_task_row(grid, (row, area), line.kind, &task, look, theme);
             continue;
         }
-        if let Some(card) = frame.cards.get(&line.block) {
-            render_card_row(grid, (row, area), line.kind, card, bg, theme);
+        if let Some(card) = card {
+            let care = block.kind == ChatBlockKind::Permission;
+            let look = (look, care.then(|| panel_bar(block.kind, theme)));
+            render_card_row(grid, (row, area), line.kind, card, look, theme);
+        }
+        if let (ChatRowKind::Subject, Some(subject)) = (line.kind, &block.subject) {
+            put_subject(grid, (row, area), subject, look, theme);
         }
         if let ChatRowKind::Text { first, start, end } = line.kind {
             put_row(
@@ -147,10 +149,30 @@ pub fn render_chat(grid: &mut CellGrid, area: Rect, frame: &ChatFrame<'_>, theme
                 (row, area),
                 frame,
                 (line.block, first, start..end),
-                (bg, is_selected),
+                look,
                 theme,
             );
         }
+    }
+}
+
+/// What a message was about, over its text.
+fn put_subject(
+    grid: &mut CellGrid,
+    (row, area): (u16, Rect),
+    subject: &ChatSubject,
+    look: BlockRow,
+    theme: &UiTheme,
+) {
+    let accent = look.fg(theme.plugin_fg(PluginRole::Accent));
+    let muted = look.fg(theme.plugin_fg(PluginRole::Muted));
+    let spans = [
+        (format!("{} ", subject.label), accent, CellModifiers::BOLD),
+        (subject.text.clone(), muted, CellModifiers::NONE),
+    ];
+    let room = usize::from(area.width.saturating_sub(LEAD_COLS));
+    if room > 0 {
+        put_spans(grid, row, area.col + LEAD_COLS, &spans, room, look.bg);
     }
 }
 
@@ -170,15 +192,37 @@ fn task_row<'a>(frame: &ChatFrame<'a>, index: usize, selected: bool) -> Option<T
     })
 }
 
+/// The colors of a message of `kind`. While the user picks an answer on a full
+/// block of color, that answer is the block, and not the message around it.
+fn message_look(
+    kind: ChatBlockKind,
+    selected: bool,
+    card: Option<&ChatCard<'_>>,
+    theme: &UiTheme,
+) -> BlockRow {
+    let chosen = BlockRow::message(theme);
+    let choosing = card.is_some_and(|card| matches!(card.state, ChatCardState::Choosing(_)));
+    if selected && !(choosing && chosen.is_full()) {
+        chosen
+    } else if kind.is_panel() {
+        BlockRow::plain(theme.chat_panel_bg())
+    } else {
+        BlockRow::plain(theme.bg)
+    }
+}
+
 /// The bar on the left of a panel, of a selected block and of a marked one.
 fn put_bar(
     grid: &mut CellGrid,
     (row, area): (u16, Rect),
-    (kind, bg): (ChatBlockKind, Color),
-    selected: bool,
+    (kind, look): (ChatBlockKind, BlockRow),
     marked: bool,
     theme: &UiTheme,
 ) {
+    let selected = look.is_selected();
+    if look.is_full() && !marked && area.width > 0 {
+        return put_gap(grid, (row, area.col), look, theme.bg);
+    }
     let bar = if marked {
         Some((MARK_BAR, theme.plugin_fg(PluginRole::Warn)))
     } else if kind.is_panel() {
@@ -196,7 +240,7 @@ fn put_bar(
         } else {
             CellModifiers::NONE
         };
-        grid.set_cell(row, area.col, bar, color, bg, None, mods);
+        grid.set_cell(row, area.col, bar, look.fg(color), look.bg, None, mods);
     }
 }
 
@@ -206,9 +250,10 @@ fn put_row(
     (row, area): (u16, Rect),
     frame: &ChatFrame<'_>,
     (index, first, range): (usize, bool, std::ops::Range<usize>),
-    (bg, selected): (Color, bool),
+    look: BlockRow,
     theme: &UiTheme,
 ) {
+    let bg = look.bg;
     let block = &frame.blocks[index];
     let title = frame.cards.contains_key(&index) && range.start < title_end(&block.text);
     let care = title && block.kind == ChatBlockKind::Permission;
@@ -223,10 +268,19 @@ fn put_row(
         && area.width > LEAD_COLS
     {
         let col = area.col.saturating_add(LEAD_COLS);
-        grid.set_cell(row, col, mark, color, bg, None, CellModifiers::NONE);
+        grid.set_cell(
+            row,
+            col,
+            mark,
+            look.fg(color),
+            bg,
+            None,
+            CellModifiers::NONE,
+        );
     }
     let (fg, mut mods) = text_style(block.kind, first || title, theme);
-    if selected && first {
+    let fg = look.fg(fg);
+    if look.is_selected() && first {
         mods |= CellModifiers::BOLD;
     }
     let mut lead = text_col(block.kind);
@@ -273,18 +327,15 @@ pub(super) fn put_text(
     theme: &UiTheme,
 ) -> usize {
     let mut used = 0usize;
+    let mut search = MatchColors::new(theme);
     for (at, g) in text[range.clone()].grapheme_indices(true) {
         let at = range.start + at;
         let hit = found.iter().find(|m| m.start <= at && at < m.end);
         let (colors, mods) = match hit {
-            Some(m) if m.current => (
-                (theme.cursearch_fg, theme.cursearch_bg),
-                mods | CellModifiers::MARKED | CellModifiers::MARKED_SUBTLE,
-            ),
-            Some(_) => (
-                (theme.search_fg, theme.search_bg),
-                mods | CellModifiers::MARKED_SUBTLE,
-            ),
+            Some(m) => {
+                let (letter, block, marks) = search.of(m.current, fg);
+                ((letter, block), mods | marks)
+            }
             None => ((fg, bg), mods),
         };
         let (shown, (fg, bg)) = shown_cells(g, colors, theme);

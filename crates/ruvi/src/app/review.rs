@@ -83,16 +83,17 @@ pub(crate) fn run_command(
             files,
             going,
             unsaved,
-            after_last,
+            answers,
+            by_itself,
             pull,
         } => {
-            let dialog = finish_dialog(&files, &going, &unsaved, after_last, pull.as_deref());
+            let dialog = finish_dialog(&files, &going, &unsaved, answers, pull.as_deref());
             let owner = DialogOwner::ReviewFinish(FinishTarget { review, pull });
             if services.dialog.is_open() {
                 modal.set_status_message(Some(OTHER_QUESTION.to_owned()));
                 return;
             }
-            if after_last.is_some() {
+            if by_itself {
                 // It opens by itself: a key meant for the code is not its answer.
                 services.questions.opened(Instant::now());
             }
@@ -169,7 +170,7 @@ fn accept_file_dialog(path: &str, unopened: usize) -> DialogSnapshot {
 }
 
 /// What a review's answers were, in words.
-fn answers(tally: Tally) -> String {
+fn answers_text(tally: Tally) -> String {
     let mut text = format!("{} accepted, {} rejected", tally.accepted, tally.rejected);
     if tally.pending > 0 {
         let _ = write!(text, ", {} not answered", tally.pending);
@@ -200,19 +201,18 @@ impl Body {
 
 /// The question before applying a review that writes `files`, which can run
 /// on their own, moves the ones `going` to the trash and saves the user's own
-/// changes of the ones `unsaved`. After the last answer it says what was
-/// answered. One that can become `pull` says all that would leave the
-/// computer.
+/// changes of the ones `unsaved`. `answers` is how the review was answered.
+/// One that can become `pull` says all that would leave the computer.
 fn finish_dialog(
     files: &[RunningFile],
     going: &[String],
     unsaved: &[String],
-    after_last: Option<Tally>,
+    answers: Option<Tally>,
     pull: Option<&PullRequest>,
 ) -> DialogSnapshot {
     let mut body = Body::default();
-    if let Some(tally) = after_last {
-        body.say(answers(tally));
+    if let Some(tally) = answers {
+        body.say(answers_text(tally));
     }
     if let Some(pull) = pull {
         review_pull::describe(pull, &mut body);
@@ -245,7 +245,12 @@ fn finish_dialog(
             .select(keep)
             .of_kind(DialogKind::Caution);
     }
-    body.say("Apply the review?");
+    let nothing = answers.is_some_and(|tally| tally.accepted == 0);
+    body.say(if nothing {
+        "Finish the review and apply nothing?"
+    } else {
+        "Apply the review?"
+    });
     let kind = if files.is_empty() {
         DialogKind::Plain
     } else {
@@ -255,7 +260,7 @@ fn finish_dialog(
         FINISH_TITLE,
         body.paragraphs,
         vec![
-            DialogChoice::approve("Apply"),
+            DialogChoice::approve(if nothing { "Finish" } else { "Apply" }),
             DialogChoice::new("Keep reviewing", Some('r')),
         ],
         KEEP_REVIEWING,

@@ -4,9 +4,12 @@
 mod global;
 mod lines;
 mod marked_rows;
+mod named_files;
 mod normal;
 mod programs;
+mod registers;
 mod repeat_keys;
+mod text_states;
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -16,7 +19,10 @@ use regex::Regex;
 use super::*;
 use crate::ex::Typed;
 
-pub use self::programs::{PROGRAM_OUTPUT_COMMAND, ProgramEnd, ProgramOutput, ProgramRunner};
+pub use self::programs::{
+    PROGRAM_OUTPUT_COMMAND, PROGRAM_START_COMMAND, PendingProgram, ProgramEnd, ProgramOutput,
+    ProgramRunner,
+};
 
 /// How often a long command looks for a `<C-c>`.
 const INTERRUPT_CHECK: Duration = Duration::from_millis(20);

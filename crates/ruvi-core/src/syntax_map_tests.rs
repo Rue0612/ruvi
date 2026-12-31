@@ -230,7 +230,7 @@ fn closed_folds_follow_edits() {
     editor
         .buffer_mut(id)
         .unwrap()
-        .replace_from_disk(Buffer::from_text("{\n}\n"));
+        .replace_from_disk(Buffer::from_text("{\n}\n"), None);
     editor.sync_syntax(BUDGET);
     assert_eq!(editor.closed_folds(), []);
 }
@@ -247,7 +247,7 @@ fn reload_reparses_from_scratch() {
     editor
         .buffer_mut(id)
         .unwrap()
-        .replace_from_disk(Buffer::from_text("[null]\n"));
+        .replace_from_disk(Buffer::from_text("[null]\n"), None);
     editor.sync_syntax(BUDGET);
     let row0 = groups_on_row(&editor, 0);
     assert!(

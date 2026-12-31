@@ -137,6 +137,8 @@ pub fn show(editor: &mut EditorState, kind: NavKind, outcome: NavOutcome) -> Opt
         NavOutcome::Locations(found) => show_locations(editor, kind, &found),
         // A list of the picker, not something of the editor.
         NavOutcome::Symbols(_) => None,
+        // Lit where they are, by `word_uses`.
+        NavOutcome::Uses(_) => None,
         NavOutcome::Nothing => Some(format!("No {} found", kind.label())),
         NavOutcome::Stale => Some(format!(
             "The language server was busy: ask for the {} again",

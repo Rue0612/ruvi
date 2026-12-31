@@ -7,6 +7,7 @@ mod preview;
 mod programs;
 mod range;
 pub(crate) mod sort;
+mod text_and_files;
 mod typed_substitute;
 
 pub(crate) use self::bars::{split_bar, without_colons};
@@ -419,6 +420,9 @@ fn parse_plain_command(body: &str) -> Result<ExCommand, ModalError> {
         None => (body, ""),
     };
     let cmd = &*canonical_ex_name(typed);
+    if let Some(command) = text_and_files::try_parse(cmd, rest) {
+        return command;
+    }
 
     let no_args = |cmd_name: &str, rest_str: &str| -> Result<(), ModalError> {
         if rest_str.is_empty() {
@@ -495,6 +499,10 @@ fn parse_plain_command(body: &str) -> Result<ExCommand, ModalError> {
             Ok(ExCommand::WorkingDir(DirCommand::Print))
         }
         "trust" => Ok(ExCommand::Trust(opt_arg(rest))),
+        "che" | "checkhealth" => {
+            no_args(cmd, rest)?;
+            Ok(ExCommand::CheckHealth)
+        }
         "lspinfo" => {
             no_args(cmd, rest)?;
             Ok(ExCommand::LspInfo)

@@ -64,7 +64,6 @@ const LEGACY_FILES: &[(&str, usize)] = &[
     ("ruvi/src/lsp/refactor.rs", 641),
     ("ruvi/src/main.rs", 885),
     ("ruvi/src/tests.rs", 672),
-    ("ruvi/src/theme.rs", 537),
     ("ruvi/tests/wave2b_file_tree.rs", 930),
 ];
 
