@@ -13,6 +13,7 @@ pub mod diagnostics;
 mod doc_tracker;
 pub mod format;
 pub mod hints;
+mod libraries;
 pub mod menu;
 pub mod nav;
 pub mod progress;

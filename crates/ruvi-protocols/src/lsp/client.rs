@@ -2,7 +2,7 @@
 //! document versions and shutdown.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -97,6 +97,7 @@ pub fn lsp_version(version: BufferVersion) -> i32 {
 #[derive(Debug)]
 pub struct LspClient {
     name: String,
+    root: PathBuf,
     conn: Connection,
     child: Option<Child>,
     capabilities: ServerCapabilities,
@@ -217,6 +218,7 @@ impl LspClient {
         );
         let client = Self {
             name: options.server_name,
+            root: options.root,
             conn,
             child: None,
             capabilities: result.capabilities,
@@ -226,6 +228,12 @@ impl LspClient {
             documents: Mutex::default(),
         };
         Ok((client, incoming))
+    }
+
+    /// The folder it runs in, from [`ClientOptions::root`].
+    #[must_use]
+    pub fn root(&self) -> &Path {
+        &self.root
     }
 
     /// Server name from [`ClientOptions::server_name`].

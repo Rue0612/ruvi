@@ -21,6 +21,7 @@ A command's name works in any case: `:packages` and `:Packages` are the same, an
 - `:lspinfo` — Show the language servers: running, starting, failed, untrusted and off-limits
 - `:lsprestart [server]` — Stop and start the language servers (or one), also one that failed to start
 - `:trust [path]` — Trust the active workspace folder, or the existing folder `path`, so language servers can start
+- `:trust libraries` — Ask again whether this project's servers can answer in library files (`:trust ./libraries` is a folder)
 - `:plugins` — Show external plugin states, crash counts, and last errors
 - `:pluginrestart [name]` — Stop and start an external plugin, or all that ran, also one turned off after crashes
 - `:reviewrejecthunk {reason}` / `:reviewrejectfile {reason}` — Reject a change / a whole file in a plugin review, with the reason for its agent (`:help keys`)

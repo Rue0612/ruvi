@@ -103,6 +103,8 @@ fn rejects_unsafe_catalog_entries() {
         download("https://e.invalid/x", &good_sha, "/usr/bin/x"),
         entry("[server.cargo]\ncrate = \"--evil\"\nversion = \"1\"\n"),
         "[[server]]\nname = \"a b\"\ncommand = [\"x\"]\nversion = \"1\"\n".into(),
+        "[[server]]\nname = \"-foo\"\ncommand = [\"x\"]\nversion = \"1\"\n".into(),
+        "[[server]]\nname = \"a.b\"\ncommand = [\"x\"]\nversion = \"1\"\n".into(),
         "[[server]]\nname = \"x\"\ncommand = []\nversion = \"1\"\n".into(),
         entry("unknown = 1\n"),
     ] {
@@ -372,4 +374,28 @@ fn system_hints_list_known_managers() {
     let message = catalog.get("x").unwrap().missing_message();
     assert!(message.contains("winget install Pkg.X"), "{message}");
     assert!(!message.contains("unknown-pm"), "{message}");
+}
+
+#[test]
+fn read_server_manifest_rejects_leading_hyphen_and_dot_names() {
+    let tmp = tempfile::tempdir().unwrap();
+    for bad in ["-foo", "a.b"] {
+        let dir = tmp.path().join(bad);
+        std::fs::create_dir_all(&dir).unwrap();
+        let manifest = ServerManifest {
+            name: bad.into(),
+            version: "1.0.0".into(),
+            bin: "bin".into(),
+            download: BTreeMap::new(),
+            cargo: None,
+        };
+        std::fs::write(
+            dir.join(SERVER_MANIFEST),
+            toml::to_string(&manifest).unwrap(),
+        )
+        .unwrap();
+        assert!(read_server_manifest(tmp.path(), bad).is_none(), "{bad}");
+    }
+    assert!(read_server_manifest(tmp.path(), ".").is_none());
+    assert!(read_server_manifest(tmp.path(), "..").is_none());
 }
