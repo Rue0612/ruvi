@@ -635,9 +635,10 @@ pub struct RuviConfig {
     pub map_smooth_scroll: bool,
     /// How long that glide takes, in milliseconds (`150`).
     pub map_smooth_scroll_duration: u64,
-    /// How long the cards of a map take to go to their places in another view
-    /// or map, in milliseconds. 0 puts them there at once.
+    /// How long cards take to go to another view or map, in ms (0 at once).
     pub map_transition_duration: u64,
+    /// Where the closed folders of a map stand (`"tabs"`).
+    pub map_folders_layout: ruvi_core::flow::map::MapFoldersLayout,
     /// How j and k move in a plugin's chat (`"mixed"`).
     pub chat_move: ChatMoveName,
     /// The tallest block j and k skip in one step with `"mixed"`, as a
@@ -769,6 +770,7 @@ impl Default for RuviConfig {
             map_smooth_scroll: true,
             map_smooth_scroll_duration: 150,
             map_transition_duration: 300,
+            map_folders_layout: ruvi_core::flow::map::MapFoldersLayout::Tabs,
             chat_move: ChatMoveName::Mixed,
             chat_block_max_height: DEFAULT_CHAT_BLOCK_MAX_HEIGHT,
             confirm: true,

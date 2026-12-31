@@ -411,14 +411,16 @@ pub fn find_program(program: &str, extra_paths: &[PathBuf]) -> Option<PathBuf> {
     let dirs = extra_paths
         .iter()
         .cloned()
-        .chain(std::env::split_paths(&path_var));
-    let exts: Vec<String> = if cfg!(windows) {
-        vec![String::new(), ".exe".into(), ".cmd".into(), ".bat".into()]
+        .chain(std::env::split_paths(&path_var))
+        // A relative one could come from the project.
+        .filter(|dir| dir.is_absolute());
+    let exts: &[&str] = if cfg!(windows) {
+        &["", ".exe", ".cmd", ".bat"]
     } else {
-        vec![String::new()]
+        &[""]
     };
     for dir in dirs {
-        for ext in &exts {
+        for ext in exts {
             let candidate = dir.join(format!("{program}{ext}"));
             if is_executable(&candidate) {
                 return Some(candidate);

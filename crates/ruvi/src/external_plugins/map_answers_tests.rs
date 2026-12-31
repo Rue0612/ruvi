@@ -57,7 +57,10 @@ fn mark(
         review,
         answered,
     };
-    asking.marks(&waiting_files(review)).get(id).copied()
+    asking
+        .marks(&waiting_files(review, &BuildFiles::default()))
+        .get(id)
+        .copied()
 }
 
 #[test]

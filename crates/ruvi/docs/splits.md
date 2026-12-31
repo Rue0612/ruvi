@@ -48,7 +48,7 @@ A file keeps its tab once you edit it or pin it with `<leader>k`, `:pin` or a do
 
 With `mouse = true`, click a tab to open it. The tab under the mouse shows a close icon (`tab_close_button`), and clicking it closes that tab. Closing a tab closes its files (`:help open-files`).
 
-The current tab stands apart: a thin stripe, a gap and a block in one color. The tab under the mouse has the same shape in its own color. After the name, a tab has one mark:
+The current tab stands apart: a thin stripe, a gap and a block in one color. The tab under the mouse has the same shape in its own color. Terminals don't say when the pointer leaves their window, so the color then stays until the next key or until the window loses the focus. After the name, a tab has one mark:
 
 - A small block with a number — Errors in the file (`9+` above nine)
 - `●` — Unsaved changes. A file with errors shows only their number; closing it still asks first

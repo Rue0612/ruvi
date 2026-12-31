@@ -99,6 +99,7 @@ impl FlowStore {
         let columns = validate_columns(spec.columns)?;
         let stages = validate_columns(spec.stages)?;
         let folders = validate_folders(&spec.folders)?;
+        let map_folders = validate_folders(&spec.map_folders)?;
         let map_name = spec.map_name.unwrap_or_default();
         let map_name = sanitize_checked_single(&map_name, "mapName", MAX_VIEW_NAME_CHARS)?;
         let summary = validate_line(spec.summary, "summary")?;
@@ -135,6 +136,7 @@ impl FlowStore {
             columns,
             stages,
             folders,
+            map_folders,
             map_name,
             summary,
             revision: 1,

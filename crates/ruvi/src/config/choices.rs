@@ -73,6 +73,20 @@ mod tests {
     use crate::config::RuviConfig;
 
     #[test]
+    fn the_layout_of_the_folders_of_a_map_has_two_names() {
+        use ruvi_core::flow::map::MapFoldersLayout;
+        for (text, layout) in [
+            ("", MapFoldersLayout::Tabs),
+            ("map_folders_layout = \"tabs\"", MapFoldersLayout::Tabs),
+            ("map_folders_layout = \"side\"", MapFoldersLayout::Side),
+        ] {
+            let config: RuviConfig = toml::from_str(text).unwrap();
+            assert_eq!(config.map_folders_layout, layout);
+        }
+        assert!(toml::from_str::<RuviConfig>("map_folders_layout = \"no\"").is_err());
+    }
+
+    #[test]
     fn the_style_of_diagnostics_reaches_the_windows() {
         for (text, blocks) in [
             ("", None),

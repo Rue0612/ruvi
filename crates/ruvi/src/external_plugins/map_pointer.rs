@@ -310,9 +310,14 @@ fn left(from: Cells, passed: Duration, duration: Duration) -> Cells {
 }
 
 impl MapTabs {
-    /// Takes `map_smooth_scroll` and the durations from `config.toml`.
-    pub(crate) fn set_motion_options(&mut self, config: &RuviConfig) {
+    /// Takes `map_smooth_scroll`, the durations and `map_folders_layout` from
+    /// `config.toml`.
+    pub(crate) fn set_options(&mut self, config: &RuviConfig) {
         self.motion.set_options(config);
+        self.folders = config.map_folders_layout;
+        for tab in &mut self.tabs {
+            tab.view.folders = self.folders;
+        }
     }
 
     /// Moves the glide of the map on screen on to `now`, starting one when

@@ -46,19 +46,21 @@ impl Kind {
         }
     }
 
-    /// Whether `path` is named as this format is. A viewer may be picked by
-    /// name, so the name and the bytes must agree.
-    fn is_named(self, path: &Path) -> bool {
-        let Some(extension) = path.extension().and_then(|e| e.to_str()) else {
-            return false;
-        };
-        let names: &[&str] = match self {
-            Self::Png => &["png"],
-            Self::Jpeg => &["jpg", "jpeg"],
-            Self::Gif => &["gif"],
-            Self::Webp => &["webp"],
-        };
-        names.iter().any(|n| extension.eq_ignore_ascii_case(n))
+    /// The format `path`'s extension names, if Ruvi takes it. A viewer may be
+    /// picked by name, so the name and the bytes must agree.
+    fn from_path(path: &Path) -> Option<Self> {
+        let extension = path.extension()?.to_str()?;
+        if extension.eq_ignore_ascii_case("png") {
+            Some(Self::Png)
+        } else if extension.eq_ignore_ascii_case("jpg") || extension.eq_ignore_ascii_case("jpeg") {
+            Some(Self::Jpeg)
+        } else if extension.eq_ignore_ascii_case("gif") {
+            Some(Self::Gif)
+        } else if extension.eq_ignore_ascii_case("webp") {
+            Some(Self::Webp)
+        } else {
+            None
+        }
     }
 }
 
@@ -137,8 +139,11 @@ pub(crate) fn shown_size(bytes: u64) -> String {
 ///
 /// Returns [`InspectError`] describing why `path` was not accepted.
 pub fn inspect(path: &Path, max_bytes: u64) -> Result<Info, InspectError> {
+    let expected = Kind::from_path(path).ok_or(InspectError::UnsupportedFormat)?;
+    #[cfg(test)]
+    OPEN_COUNT.with(|count| count.set(count.get() + 1));
     let file = open_plain(path, LastLink::Follow).map_err(|err| open_error(&err))?;
-    inspect_file(file, path, max_bytes)
+    inspect_file(file, expected, max_bytes)
 }
 
 /// Like [`inspect`], for a resolved path without links. Nothing is read behind
@@ -148,8 +153,11 @@ pub fn inspect(path: &Path, max_bytes: u64) -> Result<Info, InspectError> {
 ///
 /// Returns [`InspectError`] describing why `real` was not accepted.
 pub fn inspect_without_links(real: &Path, max_bytes: u64) -> Result<Info, InspectError> {
+    let expected = Kind::from_path(real).ok_or(InspectError::UnsupportedFormat)?;
+    #[cfg(test)]
+    OPEN_COUNT.with(|count| count.set(count.get() + 1));
     let file = open_without_links(real).map_err(|err| open_error(&err))?;
-    inspect_file(file, real, max_bytes)
+    inspect_file(file, expected, max_bytes)
 }
 
 fn open_error(err: &io::Error) -> InspectError {
@@ -160,7 +168,7 @@ fn open_error(err: &io::Error) -> InspectError {
     }
 }
 
-fn inspect_file(file: File, path: &Path, max_bytes: u64) -> Result<Info, InspectError> {
+fn inspect_file(file: File, expected: Kind, max_bytes: u64) -> Result<Info, InspectError> {
     let meta = file.metadata().map_err(|_| InspectError::Unreadable)?;
     if meta.len() > max_bytes {
         return Err(InspectError::TooLarge {
@@ -173,7 +181,7 @@ fn inspect_file(file: File, path: &Path, max_bytes: u64) -> Result<Info, Inspect
         .read_to_end(&mut head)
         .map_err(|_| InspectError::Unreadable)?;
     let (kind, width, height) = parse(&head).ok_or(InspectError::UnsupportedFormat)?;
-    if !kind.is_named(path) {
+    if kind != expected {
         return Err(InspectError::ExtensionMismatch { kind });
     }
     Ok(Info {
@@ -260,6 +268,21 @@ fn webp(head: &[u8]) -> Option<(u32, u32)> {
         }
         _ => None,
     }
+}
+
+#[cfg(test)]
+thread_local! {
+    static OPEN_COUNT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Runs `action` and returns its result alongside the number of `open_plain`
+/// calls `inspect` made on this thread.
+#[cfg(test)]
+pub(crate) fn count_opens<R>(action: impl FnOnce() -> R) -> (R, usize) {
+    let before = OPEN_COUNT.with(std::cell::Cell::get);
+    let result = action();
+    let after = OPEN_COUNT.with(std::cell::Cell::get);
+    (result, after - before)
 }
 
 #[cfg(test)]

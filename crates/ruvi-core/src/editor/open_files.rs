@@ -118,6 +118,15 @@ impl EditorState {
         true
     }
 
+    /// Shows an empty buffer without a name in a tab of its own (`:enew`),
+    /// unless the active one is that already.
+    pub fn open_empty(&mut self) {
+        if !self.is_blank(self.active_buffer_id()) {
+            let id = self.insert_buffer(Buffer::new());
+            self.show_in_new_tab(id);
+        }
+    }
+
     /// Takes the user to buffer `id` like [`Self::go_to_buffer`], but never in
     /// place of an empty buffer.
     pub fn go_to_tab_of(&mut self, id: BufferId) {

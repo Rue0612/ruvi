@@ -17,6 +17,7 @@ use super::card_more::draw_more;
 use super::card_pen::Pen;
 use super::card_text::draw_line;
 use super::cards::{BAR, CardPlace, CardsFrame, draw_card, on_the_way};
+use super::folder_row::{around, draw_around};
 use super::layers::style_color;
 use super::map::{Canvas, Style, put};
 
@@ -25,7 +26,7 @@ use super::map::{Canvas, Style, put};
 const GROUND: u16 = 500;
 /// The line under the tab and the title, at the top of the row after them, so
 /// that it goes on under both.
-const LINE: &str = "▔";
+pub(super) const LINE: &str = "▔";
 /// Empty columns at both sides of the label in its tab, and before the title.
 const TAB_PAD: usize = 2;
 /// Empty columns between two parts of a heading.
@@ -40,7 +41,7 @@ fn cells(text: &str) -> usize {
 }
 
 /// The color of a folder: without a style, that of any other folder.
-fn color_of(card: &FlowCardState, theme: &UiTheme) -> Color {
+pub(super) fn color_of(card: &FlowCardState, theme: &UiTheme) -> Color {
     match card.style {
         FlowStyle::Default => theme.map.group_fg,
         style => style_color(style, theme),
@@ -68,6 +69,8 @@ pub(super) fn draw_in_folder(
     grid: &mut CellGrid,
     theme: &UiTheme,
 ) {
+    draw_around(map, canvas, grid, theme);
+    let canvas = around(map, canvas);
     draw_card((folder, CardPlace::Map), canvas, grid, theme);
     let theme = &inside(folder, theme);
     for b in &map.boxes {

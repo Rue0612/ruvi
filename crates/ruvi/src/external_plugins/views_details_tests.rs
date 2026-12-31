@@ -116,3 +116,42 @@ fn details_are_about_choices_in_order() {
     view.list = false;
     assert!(check(&view).is_err());
 }
+
+#[test]
+fn one_row_detail_shows_truncated_first_line_with_ellipsis() {
+    // 60x13 terminal with 70% float height gives a 7-row float (non-airy,
+    // above_detail == 1): 3 list rows + 1 rule + 1 detail row.
+    let long = "First detail line that is much longer than the detail pane width";
+    let first = [long, "second line"];
+    let items: Vec<(&str, &[&str])> = vec![
+        ("item 1", &first),
+        ("item 2", &["Short title", "body line"]),
+        ("item 3", &[]),
+        ("item 4", &[]),
+    ];
+    let mut views = opened(notes(&items));
+    let size = (60, 13);
+    let shown = rows(&views, size);
+    let rule = shown
+        .iter()
+        .position(|row| row.contains("\u{2500}\u{2500}"))
+        .expect("detail rule should render");
+    let detail_row = &shown[rule + 1];
+    assert!(
+        detail_row.contains("First detail") && detail_row.contains(MORE),
+        "one-row detail should show truncated text plus ellipsis: {shown:#?}"
+    );
+    assert!(
+        !detail_row.contains("second line"),
+        "only first row should fit: {shown:#?}"
+    );
+
+    // Moving to a note with a short first line + second line appends ellipsis right after it.
+    views.handle_key_inner(KeyPress::char('j'), size);
+    let after = rows(&views, size);
+    let detail_row = &after[rule + 1];
+    assert!(
+        detail_row.contains(&format!("Short title{MORE}")),
+        "short first line should be followed by ellipsis: {after:#?}"
+    );
+}

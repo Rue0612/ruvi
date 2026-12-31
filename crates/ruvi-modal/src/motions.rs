@@ -14,9 +14,8 @@ use crate::actions::{
 };
 use crate::ai::{self, AiFind, AiPos, AiRegion, AiSearch};
 use crate::motion_edges::{charwise_range, motion_fails, range_as_moved};
-use crate::prose::{
-    jump_in_prose, paragraph_object, sentence_object, step_paragraph, step_sentence,
-};
+use crate::prose::{jump_in_prose, paragraph_object, step_paragraph, step_sentence};
+use crate::sentences::sentence_object;
 use crate::words::word_object;
 
 /// Shape of a resolved motion or text object range.

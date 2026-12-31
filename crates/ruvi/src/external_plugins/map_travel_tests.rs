@@ -46,7 +46,7 @@ fn screen(smooth: bool) -> Screen {
     let params: UiFlowOpenParams = serde_json::from_value(params).unwrap();
     let _ = ui.flows.handle_open("harness", params).unwrap();
     let _ = ui.sync_maps(&mut editor);
-    ui.maps.set_motion_options(&RuviConfig {
+    ui.maps.set_options(&RuviConfig {
         map_smooth_scroll: smooth,
         map_smooth_scroll_duration: GLIDE_MS,
         map_transition_duration: TRAVEL_MS,
@@ -171,7 +171,7 @@ fn the_cards_take_their_own_time_and_none_with_zero() {
     screen.show(FlowLayout::Columns);
     assert!(screen.after(2 * GLIDE_MS));
     assert_ne!(screen.moving(), []);
-    screen.ui.maps.set_motion_options(&RuviConfig {
+    screen.ui.maps.set_options(&RuviConfig {
         map_transition_duration: 0,
         ..RuviConfig::default()
     });

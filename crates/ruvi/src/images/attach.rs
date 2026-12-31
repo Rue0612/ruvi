@@ -1,6 +1,7 @@
 //! The images of one text box: the pasted ones, marked `[image N]` in the
 //! text, and the files the text names by path.
 
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use super::info::{self, Info, InspectError, shown_size};
@@ -19,6 +20,10 @@ pub struct Attachments {
     found: Vec<PathBuf>,
     notes: Vec<String>,
     warnings: Vec<String>,
+    /// Cached `info::inspect` outcomes for candidate paths in the current
+    /// draft, keyed by path and valid for `cached_max_bytes`.
+    cache: HashMap<PathBuf, Result<Info, InspectError>>,
+    cached_max_bytes: Option<u64>,
 }
 
 impl Attachments {
@@ -34,8 +39,18 @@ impl Attachments {
         self.found.len() >= MAX_IMAGES
     }
 
+    /// Drops cached inspection results so subsequent refreshes re-read disk.
+    pub fn clear_cache(&mut self) {
+        self.cache.clear();
+        self.cached_max_bytes = None;
+    }
+
     /// Looks again at which images `text` carries.
     pub fn refresh(&mut self, text: &str, home: Option<&Path>, max_bytes: u64) {
+        if self.cached_max_bytes != Some(max_bytes) {
+            self.cache.clear();
+            self.cached_max_bytes = Some(max_bytes);
+        }
         self.found.clear();
         self.notes.clear();
         self.warnings.clear();
@@ -48,13 +63,12 @@ impl Attachments {
             let name = path.file_name().unwrap_or_default();
             (name.to_string_lossy().into_owned(), path, false)
         });
-        let mut seen = Vec::new();
+        let mut seen = HashSet::new();
         for (label, path, is_marked) in marked.chain(named).collect::<Vec<_>>() {
-            if seen.contains(&path) {
+            if !seen.insert(path.clone()) {
                 continue;
             }
-            seen.push(path.clone());
-            match info::inspect(&path, max_bytes) {
+            match self.inspect_cached(&path, max_bytes) {
                 Ok(found) => {
                     if self.found.len() >= MAX_IMAGES {
                         self.warnings.push(format!(
@@ -74,6 +88,15 @@ impl Attachments {
         }
     }
 
+    fn inspect_cached(&mut self, path: &Path, max_bytes: u64) -> Result<Info, InspectError> {
+        if let Some(&cached) = self.cache.get(path) {
+            return cached;
+        }
+        let inspected = info::inspect(path, max_bytes);
+        self.cache.insert(path.to_path_buf(), inspected);
+        inspected
+    }
+
     fn note(&mut self, label: &str, info: &Info) {
         self.notes.push(format!("{label} · {}", info.summary()));
     }
@@ -90,12 +113,18 @@ impl Attachments {
         &self.warnings
     }
 
-    /// The files to send, leaving the box without any.
-    pub fn take(&mut self) -> Vec<String> {
+    /// The files to send, re-checked against disk and `max_bytes`, leaving the
+    /// box without any attachments or cached inspections.
+    pub fn take(&mut self, max_bytes: u64) -> Vec<String> {
         self.notes.clear();
         self.warnings.clear();
+        self.clear_cache();
         let found = std::mem::take(&mut self.found);
-        found.iter().map(|p| p.display().to_string()).collect()
+        found
+            .into_iter()
+            .filter(|path| info::inspect(path, max_bytes).is_ok())
+            .map(|path| path.display().to_string())
+            .collect()
     }
 }
 
@@ -133,15 +162,17 @@ fn mark(number: usize) -> String {
     format!("[image {number}]")
 }
 
-/// The absolute paths in `text`: a whole line (a name may have spaces), or one
-/// word of it, quoted or not, `~/` or `file://`.
+/// The unique absolute paths in `text`, in first-seen order: a whole line (a
+/// name may have spaces), or one word of it, quoted or not, `~/` or `file://`.
 fn named_paths<'a>(text: &'a str, home: Option<&'a Path>) -> impl Iterator<Item = PathBuf> + 'a {
+    let mut seen = HashSet::new();
     text.lines()
         .flat_map(|line| {
             let whole = std::iter::once(line.trim());
             whole.chain(line.split_whitespace())
         })
         .filter_map(move |word| as_path(word, home))
+        .filter(move |path| seen.insert(path.clone()))
 }
 
 fn as_path(word: &str, home: Option<&Path>) -> Option<PathBuf> {

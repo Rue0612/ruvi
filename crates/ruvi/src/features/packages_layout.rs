@@ -1,9 +1,8 @@
 //! Where the parts of the `:packages` window go, and how text is made to fit.
 
 use ruvi_core::layout::Rect;
+use ruvi_core::word_wrap::{WhitespacePolicy, WrapOptions, wrap_line};
 use ruvi_tui::ui::Block;
-
-use super::super::file_tree::display_width;
 
 /// Columns of the box before and after its content (the shared block).
 const BOX_COLS: u16 = 4;
@@ -147,28 +146,9 @@ pub(super) const fn block() -> Block<'static> {
 
 /// `text` cut into lines of at most `width` columns, at spaces where possible.
 pub(super) fn wrap(text: &str, width: usize) -> Vec<String> {
-    let width = width.max(1);
-    let mut lines: Vec<String> = Vec::new();
-    let mut line = String::new();
-    for word in text.split_whitespace() {
-        let gap = usize::from(!line.is_empty());
-        if !line.is_empty() && display_width(&line) + gap + display_width(word) > width {
-            lines.push(std::mem::take(&mut line));
-        }
-        if !line.is_empty() {
-            line.push(' ');
-        }
-        for c in word.chars() {
-            let mut next = line.clone();
-            next.push(c);
-            if display_width(&next) > width {
-                lines.push(std::mem::take(&mut line));
-            }
-            line.push(c);
-        }
-    }
-    if !line.is_empty() {
-        lines.push(line);
-    }
-    lines
+    let options = WrapOptions {
+        whitespace: WhitespacePolicy::Collapse,
+        ..WrapOptions::default()
+    };
+    wrap_line(text, width.max(1), options)
 }

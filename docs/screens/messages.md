@@ -26,6 +26,14 @@ To read again what Ruvi said, and to read what a program said.
 
 ![The registers](https://raw.githubusercontent.com/Rue0612/ruvi-media/34fd8729b57d73cf30ac731fd52e38a3a6b97026/ruvi/registers/reg.png)
 
+### Marks and jumps
+
+`:marks` and `:jumps` use the same box, and `:messages` doesn't keep them either.
+
+![The marks](https://raw.githubusercontent.com/Rue0612/ruvi-media/af22c30e65f76b3dc4fb2f9d97c58fb42be3d87e/ruvi/marks-jumps-pages/marks.png)
+
+![The jump list](https://raw.githubusercontent.com/Rue0612/ruvi-media/af22c30e65f76b3dc4fb2f9d97c58fb42be3d87e/ruvi/marks-jumps-pages/jumps.png)
+
 ## Actions
 
 Both are read-only tabs with the keys of any file. `:messages clear` empties the history. Colors are the editor's.

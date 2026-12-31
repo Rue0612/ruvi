@@ -51,17 +51,19 @@ fn cut_or_foreign_bytes_are_not_an_image() {
 fn name_and_bytes_must_agree_and_the_size_must_fit() {
     let dir = tempfile::tempdir().unwrap();
     let png = dir.path().join("a.PNG");
-    let disguised = dir.path().join("a.sh");
+    let mismatched = dir.path().join("a.jpg");
     let svg = dir.path().join("icon.svg");
     let missing = dir.path().join("missing.png");
+    let unreadable_dir = dir.path().join("folder.png");
     let data = png_bytes(4, 5);
     std::fs::write(&png, &data).unwrap();
-    std::fs::write(&disguised, &data).unwrap();
+    std::fs::write(&mismatched, &data).unwrap();
     std::fs::write(&svg, "<svg xmlns='http://www.w3.org/2000/svg'/>").unwrap();
+    std::fs::create_dir(&unreadable_dir).unwrap();
     let info = inspect(&png, 1024).unwrap();
     assert_eq!(info.summary(), "PNG · 4×5 · 1 KB");
     assert_eq!(
-        inspect(&disguised, 1024),
+        inspect(&mismatched, 1024),
         Err(InspectError::ExtensionMismatch { kind: Kind::Png })
     );
     assert_eq!(
@@ -73,5 +75,41 @@ fn name_and_bytes_must_agree_and_the_size_must_fit() {
     );
     assert_eq!(inspect(&svg, 1024), Err(InspectError::UnsupportedFormat));
     assert_eq!(inspect(&missing, 1024), Err(InspectError::NotFound));
-    assert_eq!(inspect(dir.path(), 1024), Err(InspectError::Unreadable));
+    assert_eq!(
+        inspect(&unreadable_dir, 1024),
+        Err(InspectError::Unreadable)
+    );
+}
+
+#[test]
+fn non_image_extensions_never_open_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let rs_file = dir.path().join("main.rs");
+    let svg_file = dir.path().join("icon.svg");
+    let no_ext = dir.path().join("README");
+    let disguised = dir.path().join("script.sh");
+    for path in [&rs_file, &svg_file, &no_ext, &disguised] {
+        std::fs::write(path, png_bytes(4, 5)).unwrap();
+    }
+
+    let ((), opens) = count_opens(|| {
+        for path in [&rs_file, &svg_file, &no_ext, &disguised] {
+            assert_eq!(inspect(path, 1024), Err(InspectError::UnsupportedFormat));
+        }
+        assert_eq!(
+            inspect(dir.path(), 1024),
+            Err(InspectError::UnsupportedFormat)
+        );
+    });
+    assert_eq!(opens, 0, "unsupported extensions must not open files");
+
+    // A mismatched supported extension still opens once and rejects on bytes.
+    let wrong_ext = dir.path().join("photo.JPEG");
+    std::fs::write(&wrong_ext, png_bytes(4, 5)).unwrap();
+    let (res, opens) = count_opens(|| inspect(&wrong_ext, 1024));
+    assert_eq!(
+        res,
+        Err(InspectError::ExtensionMismatch { kind: Kind::Png })
+    );
+    assert_eq!(opens, 1);
 }

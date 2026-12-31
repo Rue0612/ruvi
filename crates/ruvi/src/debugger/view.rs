@@ -14,12 +14,14 @@ use super::inline::{RowValues, inline_values};
 use super::output::Output;
 use super::panel::Entry;
 use super::run::Run;
+use super::screen::{DebugScreen, Focus};
 use super::stopped::{LOCAL, Stopped};
 use super::{
     CONTINUE, PAUSE, STEP_INTO, STEP_OUT, STEP_OVER, STOP, TOGGLE_BREAKPOINT, TOGGLE_PANEL, key_of,
 };
 
-const PANEL_HINTS: &str = "j/k move · Enter open · w watch · Esc back to the code";
+const PANEL_HINTS: &str = "j/k move · Enter open · w watch · Tab output · Esc back";
+const OUTPUT_HINTS: &str = "j/k scroll · Ctrl-u/d page · g/G top/bottom · Tab panel · Esc back";
 const PANIC: &str = "panic";
 const SEPARATOR: &str = " · ";
 /// How far over the stop a function's first line is looked for.
@@ -135,7 +137,7 @@ impl Run {
         &mut self,
         editor: &EditorState,
         registry: &KeymapRegistry,
-        focused: bool,
+        focus: Focus,
     ) -> Option<(DebugView, Vec<Entry>)> {
         let shown = self.shown == Some(true);
         if !shown && !self.is_on() {
@@ -158,17 +160,28 @@ impl Run {
             } else {
                 Vec::new()
             },
+            output_focused: shown && focus == Focus::Output,
+            output_scroll_up: if shown { self.output.up() } else { 0 },
             stop: self
                 .stopped
                 .as_ref()
                 .and_then(|s| stop(s, &self.output, editor)),
             status: self.status.clone(),
-            hints: if focused {
-                PANEL_HINTS.to_owned()
-            } else {
-                self.hints(registry)
+            hints: match focus {
+                Focus::Panel => PANEL_HINTS.to_owned(),
+                Focus::Output => OUTPUT_HINTS.to_owned(),
+                Focus::None => self.hints(registry),
             },
         };
         Some((view, entries))
+    }
+}
+
+impl DebugScreen {
+    /// Whether a box over the frame (a value, a question, a list) has the
+    /// keys.
+    pub(super) fn has_box_keys(&self) -> bool {
+        let value = self.value.as_ref().is_some_and(|value| value.keys);
+        value || self.expression.is_some() || self.run.chooser.is_some()
     }
 }

@@ -11,9 +11,10 @@ use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 
 use ruvi_core::sandbox::ProjectRoot;
-use ruvi_protocols::plugin::ServiceStartResult;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+
+use super::Started;
 
 /// The most a request or an answer may be: room for all the variables.
 pub(super) const MAX_LINE_BYTES: usize = 4 * 1024 * 1024;
@@ -111,7 +112,7 @@ impl StartParams {
 #[serde(rename_all = "camelCase")]
 pub(super) enum Reply {
     /// The service runs and takes connections.
-    Runs(ServiceStartResult),
+    Runs(Started),
     /// None of the plugin's services runs, nor will while the window waits.
     Held,
     /// It wasn't done, for the reason the user reads.

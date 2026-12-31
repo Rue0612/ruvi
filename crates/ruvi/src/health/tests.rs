@@ -1,16 +1,21 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
+use ruvi_core::packages::debuggers;
+use ruvi_core::sandbox::Unsandboxed;
 use ruvi_protocols::lsp::ServerKey;
 use ruvi_protocols::lsp::sync::LspStatus;
 use ruvi_protocols::plugin_host::{PluginState, PluginStatus};
 
-use super::checks::{LanguageFacts, RuviFacts};
+use super::checks::{DebuggerState, LanguageFacts, RuviFacts};
 use super::*;
+use crate::config::XdgPaths;
+use crate::debuggers::debuggers_dir;
 
 /// A system where everything works.
 fn healthy() -> Facts {
     Facts {
+        platform: None,
         ruvi: RuviFacts {
             config: Some("~/.config/ruvi/config.toml".to_owned()),
             config_problem: None,
@@ -18,6 +23,7 @@ fn healthy() -> Facts {
             desktop: true,
         },
         missing: BTreeSet::new(),
+        codelldb: DebuggerState::Installed("1.12.3".to_owned()),
         languages: LanguageFacts {
             grammars: vec!["lua".to_owned(), "rust".to_owned()],
             servers: vec![
@@ -71,13 +77,15 @@ All good
   settings    ~/.config/ruvi/config.toml
   colors      24-bit
   clipboard   of the desktop
-✓ Programs    git, curl, tar, gzip, unzip, cc
+✓ Programs    git, curl, tar, gzip, unzip, cc and 2 more
   git         Git signs, blame and comparisons
   curl        downloads
   tar         unpacks downloads
   gzip        unpacks downloads
   unzip       unpacks downloads
   cc          compiles the grammars
+  gpgv        verifies signed plugin programs
+  codelldb    debugging (1.12.3)
 ✓ Languages   lua, rust, toml
   lua         grammar
   rust        grammar, rust_analyzer running
@@ -182,4 +190,152 @@ fn each_part_is_a_fold_and_the_marks_have_their_colors() {
     let fix = look.highlights[&BufferRow(4)].last().unwrap();
     assert_eq!(&rows[4][fix.0..fix.1], "unzip");
     assert_eq!(fix.2, HighlightGroup::Raw);
+}
+
+#[test]
+fn macos_and_windows_do_not_warn_about_desktop_or_bubblewrap() {
+    for (platform, sandbox_line) in [
+        (
+            Unsandboxed::Other,
+            "  sandbox     none on this system yet\n",
+        ),
+        (
+            Unsandboxed::Windows,
+            "  sandbox     none on Windows (run under WSL for the Linux sandbox)\n",
+        ),
+    ] {
+        let mut facts = healthy();
+        facts.platform = Some(platform);
+        facts.ruvi.desktop = false;
+        facts.bubblewrap = false;
+        facts.plugins = BTreeMap::from([("demo".to_owned(), plugin(PluginState::Running, None))]);
+
+        let shown = text(&facts);
+        assert!(shown.starts_with("No problems found\n"), "{shown}");
+        assert!(!shown.contains("No desktop found"), "{shown}");
+        assert!(!shown.contains("bubblewrap not found"), "{shown}");
+        assert!(shown.contains("  clipboard   of the desktop\n"), "{shown}");
+        assert!(shown.contains(sandbox_line), "{shown}");
+    }
+}
+
+#[test]
+fn linux_warns_when_desktop_or_bubblewrap_is_missing() {
+    let mut facts = healthy();
+    facts.platform = None;
+    facts.ruvi.desktop = false;
+    facts.bubblewrap = false;
+    facts.plugins = BTreeMap::from([("demo".to_owned(), plugin(PluginState::Running, None))]);
+
+    let shown = text(&facts);
+    assert!(shown.starts_with("2 warnings\n"), "{shown}");
+    assert!(shown.contains("▲ No desktop found\n"), "{shown}");
+    assert!(
+        shown.contains("Set by the desktop: WAYLAND_DISPLAY or DISPLAY\n"),
+        "{shown}"
+    );
+    assert!(shown.contains("▲ bubblewrap not found\n"), "{shown}");
+    assert!(
+        shown.contains("Install it with your system's package manager: bubblewrap\n"),
+        "{shown}"
+    );
+}
+
+#[test]
+fn missing_gpgv_warns_under_programs() {
+    let mut facts = healthy();
+    facts.missing = BTreeSet::from(["gpgv"]);
+
+    let shown = text(&facts);
+    assert!(shown.starts_with("1 warning\n"), "{shown}");
+    assert!(shown.contains("▲ gpgv not found\n"), "{shown}");
+    assert!(
+        shown.contains("Install it with your system's package manager: gpgv\n"),
+        "{shown}"
+    );
+    let good = shown.split("All good\n").nth(1).unwrap();
+    assert!(!good.contains("gpgv"), "{good}");
+}
+
+#[test]
+fn codelldb_reports_installed_outdated_and_missing_states() {
+    let mut facts = healthy();
+    facts.codelldb = DebuggerState::Missing;
+    let shown = text(&facts);
+    assert!(shown.starts_with("1 warning\n"), "{shown}");
+    assert!(shown.contains("▲ codelldb not installed\n"), "{shown}");
+    assert!(
+        shown.contains("Install it in a terminal: ruvi --install-debugger codelldb\n"),
+        "{shown}"
+    );
+
+    facts.codelldb = DebuggerState::Outdated {
+        installed: "1.10.0".to_owned(),
+        expected: "1.12.3".to_owned(),
+    };
+    let shown = text(&facts);
+    assert!(shown.starts_with("1 warning\n"), "{shown}");
+    assert!(
+        shown.contains("▲ codelldb 1.10.0 is installed, this Ruvi uses 1.12.3\n"),
+        "{shown}"
+    );
+    assert!(
+        shown.contains("Update it in a terminal: ruvi --install-debugger codelldb\n"),
+        "{shown}"
+    );
+
+    facts.codelldb = DebuggerState::Installed("1.12.3".to_owned());
+    let shown = text(&facts);
+    assert!(shown.starts_with("No problems found\n"), "{shown}");
+    assert!(
+        shown.contains("  codelldb    debugging (1.12.3)\n"),
+        "{shown}"
+    );
+}
+
+#[test]
+fn gather_codelldb_reads_manifest_and_executable_from_disk() {
+    let tmp = tempfile::tempdir().unwrap();
+    let paths = XdgPaths::from_dirs(
+        tmp.path().join("config"),
+        tmp.path().join("data"),
+        tmp.path().join("state"),
+    );
+    let pinned = debuggers::catalog()
+        .into_iter()
+        .find(|spec| spec.name == "codelldb")
+        .unwrap()
+        .version;
+
+    assert_eq!(DebuggerState::gather(None), DebuggerState::Missing);
+    assert_eq!(DebuggerState::gather(Some(&paths)), DebuggerState::Missing);
+
+    let dir = debuggers_dir(&paths).join("codelldb");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("adapter"), "").unwrap();
+    std::fs::write(
+        dir.join("debugger.toml"),
+        "version = \"0.1\"\nbin = \"adapter\"\n",
+    )
+    .unwrap();
+    assert_eq!(
+        DebuggerState::gather(Some(&paths)),
+        DebuggerState::Outdated {
+            installed: "0.1".to_owned(),
+            expected: pinned.clone(),
+        }
+    );
+
+    std::fs::write(
+        dir.join("debugger.toml"),
+        format!("version = \"{pinned}\"\nbin = \"adapter\"\n"),
+    )
+    .unwrap();
+    assert_eq!(
+        DebuggerState::gather(Some(&paths)),
+        DebuggerState::Installed(pinned)
+    );
+
+    std::fs::remove_file(dir.join("adapter")).unwrap();
+    assert_eq!(DebuggerState::gather(Some(&paths)), DebuggerState::Missing);
 }

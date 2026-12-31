@@ -14,6 +14,7 @@ use super::{
 use crate::flow::card::FlowSpan;
 use crate::flow::mark::{BoxMark, FlowMark};
 use crate::flow::{FlowLayout, FlowNodeKind, FlowStyle, FlowTarget};
+use crate::truncate::truncate_end;
 
 /// Cells a box takes beside its title: the left line, the cell of the
 /// selection marker, and one space of padding on each side of the text.
@@ -34,8 +35,6 @@ const MINI_TITLE_CELLS: usize = 12;
 /// The narrowest a growing box wraps its explanation, in cells: below it,
 /// the map is wider than the view instead.
 const MIN_GROWN_CELLS: usize = 32;
-/// What ends a title a minimap cuts.
-const CUT_MARK: char = '…';
 
 /// How tightly a map is laid out.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -311,7 +310,7 @@ fn cut_note(note: Vec<FlowSpan>, most: usize) -> Vec<FlowSpan> {
     let mut kept = Vec::new();
     for mut span in note {
         if width(&span.text) > left {
-            span.text = cut(&span.text, left);
+            span.text = truncate_end(&span.text, left);
             kept.push(span);
             break;
         }
@@ -319,19 +318,6 @@ fn cut_note(note: Vec<FlowSpan>, most: usize) -> Vec<FlowSpan> {
         kept.push(span);
     }
     kept
-}
-
-/// `text` cut to `most` cells, with a mark at its end.
-fn cut(text: &str, most: usize) -> String {
-    let mut cut = String::new();
-    for ch in text.chars() {
-        if width(&cut) + width(&ch.to_string()) >= most {
-            break;
-        }
-        cut.push(ch);
-    }
-    cut.push(CUT_MARK);
-    cut
 }
 
 /// A group box's title and color, both from its nodes: with a count label
@@ -365,7 +351,7 @@ fn cut_title(b: &mut MapBox) {
     if width(&b.title) <= MINI_TITLE_CELLS {
         return;
     }
-    let cut = cut(&b.title, MINI_TITLE_CELLS);
+    let cut = truncate_end(&b.title, MINI_TITLE_CELLS);
     let mark = b.mark.as_ref().filter(|mark| !mark.on_note);
     b.width = width(&cut) + mark.map_or(0, BoxMark::cells) + BOX_FRAME_CELLS;
     b.title = cut;

@@ -6,7 +6,6 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
 use super::{
@@ -17,7 +16,8 @@ use crate::buffer::Buffer;
 use crate::coords::BufferRow;
 use crate::diagnostics::{Diagnostic, DiagnosticSeverity, DiagnosticStore};
 use crate::tx::BufferVersion;
-use crate::visible_text::visible_grapheme;
+use crate::visible_text::visible_text;
+use crate::word_wrap::{WrapOptions, wrap_line_into};
 
 /// Before the first line of a message, under the line's first character.
 const LEAD: &str = "╰─ ";
@@ -190,45 +190,12 @@ fn wrap_into(text: &str, width: usize, max_lines: usize, out: &mut Vec<String>) 
     if max_lines == 0 {
         return;
     }
-    let limit = out.len().saturating_add(max_lines);
-    let mut line = String::new();
-    let mut line_width = 0usize;
-    for word in text.split_inclusive(' ') {
-        let shown: String = word
-            .graphemes(true)
-            .map(|g| {
-                if g == "\t" {
-                    " ".into()
-                } else {
-                    visible_grapheme(g)
-                }
-            })
-            .collect();
-        if !line.is_empty() && line_width + shown.trim_end().width() > width {
-            out.push(line.trim_end().to_owned());
-            if out.len() >= limit {
-                return;
-            }
-            line.clear();
-            line_width = 0;
-        }
-        for grapheme in shown.graphemes(true) {
-            let g_width = grapheme.width();
-            if !line.is_empty() && line_width + g_width > width && grapheme != " " {
-                out.push(line.trim_end().to_owned());
-                if out.len() >= limit {
-                    return;
-                }
-                line.clear();
-                line_width = 0;
-            }
-            line.push_str(grapheme);
-            line_width += g_width;
-        }
-    }
-    if out.len() < limit {
-        out.push(line.trim_end().to_owned());
-    }
+    let shown = visible_text(text.trim_end());
+    let options = WrapOptions {
+        max_lines: Some(max_lines),
+        ..WrapOptions::default()
+    };
+    wrap_line_into(&shown, width, options, out);
 }
 
 /// `text` on lines of `width` columns, broken after a space where there is

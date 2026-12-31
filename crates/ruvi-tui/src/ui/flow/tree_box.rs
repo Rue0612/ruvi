@@ -110,9 +110,12 @@ impl BoxPen<'_> {
                 GroupTone::Ok => kind_color(FlowNodeKind::Tip, theme),
                 GroupTone::Risk => kind_color(FlowNodeKind::Risk, theme),
             },
-            MapBoxKind::More | MapBoxKind::Open | MapBoxKind::Node(FlowNodeKind::Explain) => {
-                theme.plugin_fg(PluginRole::Muted)
-            }
+            MapBoxKind::More
+            | MapBoxKind::Open
+            | MapBoxKind::Tab
+            | MapBoxKind::OpenTab
+            | MapBoxKind::Beside
+            | MapBoxKind::Node(FlowNodeKind::Explain) => theme.plugin_fg(PluginRole::Muted),
             MapBoxKind::Node(kind) => kind_color(kind, theme),
         }
     }
