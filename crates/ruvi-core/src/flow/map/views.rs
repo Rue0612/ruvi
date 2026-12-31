@@ -5,7 +5,7 @@
 
 use super::super::card::FlowLayout;
 use super::super::session::FlowSession;
-use super::{MapSizes, MapView, MapZoom, board, folders, modules, placed};
+use super::{MapSizes, MapView, MapZoom, board, folders, modules, open_folder, placed};
 
 impl FlowSession {
     /// The ways the user can see this flow, in the order they go through
@@ -66,7 +66,8 @@ impl FlowSession {
         if self.layout.is_board() {
             board::in_order(self, level)
         } else {
-            placed::nodes_on(self, level)
+            let nodes = open_folder::in_order(self, level);
+            nodes.unwrap_or_else(|| placed::nodes_on(self, level))
         }
     }
 

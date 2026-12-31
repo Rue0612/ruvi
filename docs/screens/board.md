@@ -38,6 +38,20 @@ A card can open its own map. The first line then shows the way to it, and the ot
 
 ![Inside a team](https://raw.githubusercontent.com/Rue0612/ruvi-media/9eb168a3f6d08bb6ab797e06584f1db7e9aba083/ruvi/three-views/inside.png)
 
+That map can be the card's folder, open: it fills the tab, with its cards in rows and a line for each goal. The plugin's choice, for each map ([0140](../decisions/0140-a-map-can-be-an-open-folder.md)). These pictures have a theme with `map_blocks`, dark and light, and 100×27 cells.
+
+![A team opened](https://raw.githubusercontent.com/Rue0612/ruvi-media/a3465ed41c103753544899b127b367d73ab8c0d5/ruvi/open-folder/dark-team.png)
+
+![A team opened, in a light theme](https://raw.githubusercontent.com/Rue0612/ruvi-media/a3465ed41c103753544899b127b367d73ab8c0d5/ruvi/open-folder/light-team.png)
+
+The folder grows out of the card and shrinks back into it.
+
+![A team growing into its folder, and back](https://raw.githubusercontent.com/Rue0612/ruvi-media/a3465ed41c103753544899b127b367d73ab8c0d5/ruvi/open-folder/dark-open.gif)
+
+A project without teams is its own folder.
+
+![A project without teams](https://raw.githubusercontent.com/Rue0612/ruvi-media/a3465ed41c103753544899b127b367d73ab8c0d5/ruvi/open-folder/dark-project.png)
+
 `▲ 1 needs you` counts the cards that wait for the user on every map. `Ctrl-n` goes to the next one, here from one team to another.
 
 ![The card that needs you, in another team](https://raw.githubusercontent.com/Rue0612/ruvi-media/9eb168a3f6d08bb6ab797e06584f1db7e9aba083/ruvi/three-views/needs-you.png)
@@ -54,11 +68,23 @@ A card can open its own map. The first line then shows the way to it, and the ot
 | Narrow window, folders | As many of 12 cells or more as fit, the open one among them; the others are named over them (`Decisions ▸`) |
 | Low window, folders | Under 18 rows, only their tab and title |
 | Folder selected | It is filled as a selected card, and `<CR>` goes to its first card |
+| Card in an open folder that waits | One block in the color of what waits, with no bar. Selected: as any card, with the bar in that color |
+| Heading of an open folder | A line of text. What waits on it, such as a plan, is a block after the text. Selected: the whole line is filled, and its bar goes on beside its cards |
+| Open folder selected | Only its first row is filled |
+| Narrow window, open folder | Fewer cards side by side, of 20 cells or more; a heading loses its bar, then the end of its line, never what waits |
+| Low window, open folder | It scrolls as a whole. The heading of the selected card stays with it when both fit |
+| Empty open folder | Its tab and title; the folder is selected if it can do something |
 | Only one view | The first line names none |
 | Nothing waits | The first line doesn't say so; `Ctrl-n` answers "Nothing here waits for you" |
 | On the way to another view | Each card is its box and its title. `map_transition_duration` is how long it takes. With `0`, or `map_smooth_scroll = false`, they are at once in their places |
 
 ![A narrow window](https://raw.githubusercontent.com/Rue0612/ruvi-media/9eb168a3f6d08bb6ab797e06584f1db7e9aba083/ruvi/three-views/narrow.png)
+
+![A goal selected](https://raw.githubusercontent.com/Rue0612/ruvi-media/a3465ed41c103753544899b127b367d73ab8c0d5/ruvi/open-folder/dark-goal.png)
+
+![A selected card that waits](https://raw.githubusercontent.com/Rue0612/ruvi-media/a3465ed41c103753544899b127b367d73ab8c0d5/ruvi/open-folder/dark-waits.png)
+
+![An open folder in a narrow window](https://raw.githubusercontent.com/Rue0612/ruvi-media/a3465ed41c103753544899b127b367d73ab8c0d5/ruvi/open-folder/dark-narrow.png)
 
 ![Folders in a narrow window](https://raw.githubusercontent.com/Rue0612/ruvi-media/11e35d907f2740eed245f75771dc72ecd6fc7e82/ruvi/timeline-folders/narrow.png)
 
@@ -77,6 +103,7 @@ A card can open its own map. The first line then shows the way to it, and the ot
 | `map.select_left`, `map.select_right` | `h`, `l`: the nearest card of the next column that has one |
 | `map.select_up`, `map.up` | `k` from the top card, `-` from any: to its folder |
 | `map.select_left`, `map.select_right`, on a folder | `h`, `l`: open the one before or after it |
+| `map.select_up`, in an open folder | `k` from the first row: to the folder, when it can do something |
 | `map.whole`, `map.next_node`, `map.prev_node` | `gg`, `]n`, `[n` |
 | `map.enter`, `map.up` | `<CR>`, `-`: into the map of a card, and out |
 | `map.actions`, `map.back` | `a`, `q` |
@@ -105,6 +132,8 @@ A theme with `map_blocks = true` draws the same cards as flat blocks ([0129](../
 | Text of any other card | `fg` for its title and what warns, which is bold; `plugin_muted_fg` for the rest |
 | Heading, and the line beside it | The color of its style |
 | View on screen | `cursorline_bg` |
+| Tab and line of an open folder | The color of its style, `map_group_fg` without one |
+| Ground of an open folder | Halfway from `bg` to `map_node_bg`. Without `map_blocks`: `bg` tinted with the folder's color |
 
 ![The board as blocks](https://raw.githubusercontent.com/Rue0612/ruvi-media/d613c36dd0d0ee9295b0ec59b2ac34ac3939e31f/ruvi/map-blocks/board.png)
 
@@ -117,6 +146,7 @@ A theme with `map_blocks = true` draws the same cards as flat blocks ([0129](../
 
 ## Choices
 
+- A map that is one open folder: [0140](../decisions/0140-a-map-can-be-an-open-folder.md).
 - Three views of one flow, and why `Tab`: [0116](../decisions/0116-one-flow-seen-three-ways.md).
 - Cards as flat blocks, and what a strong color means: [0129](../decisions/0129-a-strong-color-on-a-map-needs-you.md).
 - A layout of the map, not a screen of its own: [0107](../decisions/0107-a-map-can-be-a-board.md), on top of [0042](../decisions/0042-one-map-two-layouts.md).
@@ -125,4 +155,5 @@ A theme with `map_blocks = true` draws the same cards as flat blocks ([0129](../
 
 - A column that scrolls alone: in a long one, the others scroll with it.
 - Moving a card with the mouse or a key. The plugin decides the column of each card.
+- Several open folders on one map.
 - The cards don't move between the chat and the project.

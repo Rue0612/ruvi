@@ -236,6 +236,14 @@ Some plugins send a map with a project in the middle and its cards around it, su
 
 A card can have keys of its own. The last line shows every key that works on the selected card, or only `a` when they don't fit. The first line counts the cards that wait for you (`▲ 2 needs you`), those on other maps too. When cards are off the screen, each side says how many (`3 more ▸`).
 
+A project, or a team you went into, can be an open folder that fills the tab. Its cards stand in rows, and a line over some of them can name what they are for, such as a goal:
+
+- `h` / `l` — The card beside, in the same row. `j` / `k` — The nearest one in the row below or above
+- `k` from the first row — The folder itself, when it can do something, such as starting an agent
+- `-` — Out of the folder. Moving past the edge stays in it, and `zo` does nothing there
+
+The lines are on the way of `j` and `k` when they can do something or wait for you. A click on one, or on the name of the folder, selects it.
+
 ### A board and a timeline (`map-board`)
 
 A map of cards can have a board too, with a column for each state, such as what waits, what is being done and what is done. It can also have a timeline, with a column for each step, such as what is being done now and what comes after. They are the same cards. The first line names the views, with the one on screen marked, and a click there changes it. The selected card stays the same, and the cards move to their new places (`map_transition_duration`, `:help options`).

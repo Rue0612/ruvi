@@ -2,7 +2,8 @@
 //! a card that opens its own map. It guides the eye: a card on both sides
 //! goes from its old place to its new one, one that is only on the new side
 //! comes out of the card that held it, and one that is only on the old side
-//! goes into the card that holds it. One with neither is just there.
+//! goes into the card that holds it. One with neither is just there, under an
+//! open folder that grows or shrinks over it.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -117,52 +118,38 @@ impl Travel {
     pub(super) fn new(before: &Scene, after: &Scene, session: &FlowSession) -> Self {
         let top = top(before, after, session);
         let mut cards = Vec::new();
+        // What an open folder covers as it grows, and uncovers as it shrinks.
+        let mut under = Vec::new();
+        let still = |b: &MapBox, place| Traveller {
+            card: b.clone(),
+            from: place,
+            to: place,
+        };
         for b in &before.map.boxes {
-            if after.map.find(&b.id).is_none()
-                && let Some(to) = after.holder(session, &b.id)
-            {
+            if after.map.find(&b.id).is_some() {
+                continue;
+            }
+            if let Some(to) = after.holder(session, &b.id) {
                 cards.push(Traveller {
                     card: MovingCard::plain(b),
                     from: before.place(b),
                     to,
                 });
+            } else if after.map.open_folder().is_some() {
+                under.push(still(b, before.place(b)));
             }
         }
-        // An open folder grows out of its card, and shrinks back into it.
-        let card_of = |scene: &Scene, id: &str| scene.map.find(id).map(|b| scene.place(b));
-        let was = before.block().filter(|_| after.block().is_none());
-        for (block, place, opens) in [(after.block(), true), (was, false)]
-            .into_iter()
-            .filter_map(|(block, opens)| block.map(|(b, place)| (b, place, opens)))
-        {
-            let other = if opens { before } else { after };
-            if let Some(card) = card_of(other, &block.id) {
-                let (from, to) = if opens { (card, place) } else { (place, card) };
-                cards.insert(
-                    0,
-                    Traveller {
-                        card: block.clone(),
-                        from,
-                        to,
-                    },
-                );
-            } else if opens {
-                cards.insert(
-                    0,
-                    Traveller {
-                        card: block.clone(),
-                        from: place,
-                        to: place,
-                    },
-                );
-            }
-        }
+        under.extend(folders(before, after, session));
         let same_rows = before.layout.is_board() == after.layout.is_board();
         for b in &after.map.boxes {
             let to = after.place(b);
             let was = before.map.find(&b.id);
             let from = was.map(|was| before.place(was));
             let from = from.or_else(|| before.holder(session, &b.id));
+            if from.is_none() && before.map.open_folder().is_some() {
+                under.insert(0, still(b, to));
+                continue;
+            }
             // The same card on both sides goes whole.
             let whole = match (was, from) {
                 (Some(was), Some(from)) => from[2..] == to[2..] && was.card == b.card && same_rows,
@@ -179,6 +166,7 @@ impl Travel {
                 to,
             });
         }
+        cards.splice(0..0, under);
         for traveller in &mut cards {
             let is_open = traveller.card.kind == MapBoxKind::Open;
             traveller.card.selected = !is_open && Some(&traveller.card.id) == top.as_ref();
@@ -207,6 +195,33 @@ impl Travel {
         });
         cards.collect()
     }
+}
+
+/// The open folders on their way, the lowest one first. One grows out of its
+/// card, or of the card that opens its map, and shrinks back into it. The one
+/// that the cards end up in stays where it is when it has no such card.
+fn folders(before: &Scene, after: &Scene, session: &FlowSession) -> Vec<Traveller> {
+    let card_in = |scene: &Scene, id: &str| {
+        let card = scene.map.find(id).map(|b| scene.place(b));
+        card.or_else(|| scene.holder(session, id))
+    };
+    let traveller = |block: &MapBox, from, to| Traveller {
+        card: block.clone(),
+        from,
+        to,
+    };
+    let is = after.block();
+    let left = before.block();
+    let left = left.filter(|(was, _)| is.is_none_or(|(is, _)| is.id != was.id));
+    let grows = is.map(|(block, place)| {
+        let from = card_in(before, &block.id).unwrap_or(place);
+        traveller(block, from, place)
+    });
+    let shrinks = left.and_then(|(block, place)| {
+        let to = card_in(after, &block.id)?;
+        Some(traveller(block, place, to))
+    });
+    grows.into_iter().chain(shrinks).collect()
 }
 
 /// The one card that shows as selected on the way: the one the user was on
