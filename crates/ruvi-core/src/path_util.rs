@@ -1,4 +1,4 @@
-//! Shared crate-private path normalization helpers for `ruvi-core`.
+//! Shared path normalization helpers for `ruvi-core` and downstream crates.
 
 use std::borrow::Cow;
 use std::path::{Component, Path, PathBuf};
@@ -6,7 +6,8 @@ use std::path::{Component, Path, PathBuf};
 /// Lexically normalizes `path` by removing `.` segments and clamping `..` at
 /// root, prefix, or empty boundaries. Returns `"."` when the normalized path
 /// would otherwise be empty.
-pub(crate) fn lexical_normalize(path: &Path) -> PathBuf {
+#[must_use]
+pub fn lexical_normalize(path: &Path) -> PathBuf {
     let mut out = PathBuf::new();
     for comp in path.components() {
         match comp {
@@ -44,6 +45,17 @@ pub(crate) fn resolve_against_cwd(path: &Path) -> PathBuf {
     }
 }
 
+/// `path` as the user is told of it: short when it is under the working
+/// directory.
+#[must_use]
+pub fn shown_from_cwd(path: &Path) -> &Path {
+    std::env::current_dir()
+        .ok()
+        .and_then(|cwd| path.strip_prefix(cwd).ok())
+        .filter(|short| !short.as_os_str().is_empty())
+        .unwrap_or(path)
+}
+
 /// Strips Windows `\\?\` and `\\?\UNC\` verbatim path prefixes from a string path.
 #[must_use]
 pub fn strip_windows_verbatim_str(raw: &str) -> Cow<'_, str> {
@@ -73,7 +85,18 @@ mod tests {
     use std::borrow::Cow;
     use std::path::{Path, PathBuf};
 
-    use super::{lexical_normalize, resolve_against_cwd, strip_windows_verbatim_str};
+    use super::{
+        lexical_normalize, resolve_against_cwd, shown_from_cwd, strip_windows_verbatim_str,
+    };
+
+    #[test]
+    fn a_path_is_shown_short_only_under_the_working_directory() {
+        let cwd = std::env::current_dir().expect("current_dir");
+        assert_eq!(shown_from_cwd(&cwd.join("src/a.rs")), Path::new("src/a.rs"));
+        for whole in [cwd.as_path(), Path::new("/"), Path::new("a.rs")] {
+            assert_eq!(shown_from_cwd(whole), whole);
+        }
+    }
 
     #[test]
     fn lexical_normalize_handles_dot_segments_and_normal_components() {

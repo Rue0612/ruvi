@@ -15,6 +15,23 @@ pub(super) fn apply_color(
     Ok(())
 }
 
+/// [`apply_color`] for a color that may be missing: the word `nothing` takes
+/// it away.
+pub(super) fn apply_color_or(
+    target: &mut Option<Color>,
+    raw: Option<&str>,
+    (nothing, field): (&str, &'static str),
+) -> Result<(), ThemeError> {
+    if let Some(raw) = raw {
+        *target = if raw.trim().eq_ignore_ascii_case(nothing) {
+            None
+        } else {
+            Some(parse_color(raw, field)?)
+        };
+    }
+    Ok(())
+}
+
 /// Parses a color string (`"#RRGGBB"`, `"reset"`, or `"transparent"`) into [`Color`].
 pub fn parse_color(raw: &str, field: &'static str) -> Result<Color, ThemeError> {
     let trimmed = raw.trim();

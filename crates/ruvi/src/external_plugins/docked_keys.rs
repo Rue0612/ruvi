@@ -2,6 +2,8 @@
 //! line, `<CR>` sends, `<C-j>` adds a line, `<Up>`/`<Down>` recall, `<Esc>`
 //! goes to the transcript, and `i`, `a` or `<CR>` there come back.
 
+use std::time::Instant;
+
 use ruvi_core::editor::EditorState;
 use ruvi_core::text_input::TextInput;
 use ruvi_modal::{KeyCode, KeyModifiers, KeyPress, KeySequence};
@@ -14,7 +16,7 @@ use super::{invalid, to_value};
 
 /// What a key does in a text box.
 #[derive(Clone, Copy, Debug)]
-pub(super) enum InputKey {
+pub(crate) enum InputKey {
     Submit,
     Leave,
     Edit(fn(&mut TextInput)),
@@ -23,7 +25,7 @@ pub(super) enum InputKey {
     Ignore,
 }
 
-pub(super) fn input_key(key: KeyPress) -> InputKey {
+pub(crate) fn input_key(key: KeyPress) -> InputKey {
     let m = key.modifiers;
     let plain = !m.ctrl && !m.alt;
     match key.code {
@@ -50,6 +52,12 @@ pub(super) fn input_key(key: KeyPress) -> InputKey {
         KeyCode::Char(ch) if plain && !ch.is_control() => InputKey::Insert(ch),
         _ => InputKey::Ignore,
     }
+}
+
+/// Whether `key` deletes the character before the cursor.
+fn is_backspace(key: KeyPress) -> bool {
+    key.code == KeyCode::Backspace
+        || (key.code == KeyCode::Char('h') && key.modifiers == KeyModifiers::CTRL)
 }
 
 /// Whether `key` in the transcript focuses the box again (`i`, `a`, `<CR>`).
@@ -115,6 +123,7 @@ impl Docked {
         match input_key(key) {
             InputKey::Submit => self.submit(tab, marked),
             InputKey::Leave => input.focused = false,
+            InputKey::Edit(_) if is_backspace(key) => input.backspace(Instant::now()),
             InputKey::Edit(edit) => edit(&mut input.text),
             InputKey::Insert(ch) => input.text.insert(ch.encode_utf8(&mut [0; 4])),
             InputKey::Ignore => {

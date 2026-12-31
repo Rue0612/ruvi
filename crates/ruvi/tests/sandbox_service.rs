@@ -46,7 +46,7 @@ version = "1.0"
 allow = ["ui"]
 
 [service]
-allow = ["project-read", "exec", "listen-local"]
+allow = ["project-read", "exec", "listen-local", "terminal-look"]
 "#;
 
 /// Runs inside the sandbox when the probe variable is set; no-op otherwise.
@@ -88,6 +88,8 @@ impl Service {
             ".bashrc",
             ".cargo/credentials.toml",
             ".config/ruvi/config.toml",
+            ".config/alacritty/alacritty.toml",
+            ".local/share/fonts/font.ttf",
             "code/other/secret.txt",
             "code/mine/main.rs",
             "code/mine/sub/lib.rs",
@@ -122,7 +124,7 @@ impl Service {
             program: &me,
             requested,
             sites: &[],
-            sidecars: None,
+            sidecars: &[],
             plugins_dir: &home.join("ruvi/plugins"),
             data_dir: &home.join("ruvi/plugin-data/demo"),
             private: &[&home.join(".config/ruvi/config.toml")],
@@ -423,5 +425,25 @@ fn it_does_not_run_once_ruvi_is_gone() {
         let out = Command::new(&line[0]).args(&line[1..]).output().unwrap();
         let said = String::from_utf8_lossy(&out.stderr);
         assert!(!out.status.success() && said.contains("is gone"), "{said}");
+    }
+}
+
+#[test]
+fn it_reads_the_look_of_the_terminal_only_when_allowed() {
+    if !can_run() {
+        return;
+    }
+    let look = [
+        ".config/alacritty/alacritty.toml",
+        ".local/share/fonts/font.ttf",
+    ];
+    let without = Service::new();
+    let with = Service::open("code/mine", &[Capability::TerminalLook]);
+    let files = look.map(|file| with.home.join(file));
+    for launcher in &launchers() {
+        without.assert_blocked(launcher, "read", &look);
+        with.assert_allowed(launcher, "read", &files);
+        with.assert_blocked(launcher, "write", &look);
+        with.assert_blocked(launcher, "read", &[".bashrc", ".ssh/id_ed25519"]);
     }
 }

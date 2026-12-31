@@ -24,6 +24,11 @@ pub(super) enum AttachState {
     Untrusted(ServerKey),
     /// Nothing may run for this file.
     OffLimits(ServerKey),
+    /// This server named the file, and the user has not said yet whether it
+    /// may answer in library files.
+    AskLibraries(ServerKey),
+    /// The user keeps servers out of the libraries of the project.
+    NoLibraries,
     /// Startup already failed and has not been forgotten.
     Failed,
 }
@@ -139,7 +144,7 @@ pub(super) async fn shutdown_shared(client: Arc<LspClient>) {
         // Someone still holds it (an in-flight request); dropping the last
         // handle kills the process.
         Err(client) => {
-            let _ = client.notify::<lsp_types::notification::Exit>(&());
+            let _ = client.notify::<lsp_types::ExitNotification>(&());
         }
     }
 }

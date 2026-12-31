@@ -3,7 +3,7 @@
 # `rev` pins an exact commit (checked after fetching); `tag` is informational.
 # `path` is where `src/parser.c` lives inside the repository, `queries` where
 # `highlights.scm` lives (both default to the repository root / `queries`).
-# `inherits` appends another grammar's highlights (e.g. C++ reuses C) and
+# `inherits` starts from another grammar's highlights (e.g. C++ reuses C) and
 # installs it too; `requires` only installs it (e.g. Markdown's inline grammar).
 # TypeScript/TSX are not listed yet: their scanners include `../../common/`,
 # which needs repository layout support in packages.
@@ -124,6 +124,7 @@ name = "query"
 url = "https://github.com/tree-sitter-grammars/tree-sitter-query"
 rev = "a225e21d81201be77da58de614e2b7851735677a"
 tag = "v0.8.0"
+queries = "queries/query"
 file_types = ["scm"]
 
 [[grammar]]

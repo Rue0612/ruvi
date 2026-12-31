@@ -1,5 +1,4 @@
 use std::fs;
-use std::io::Read as _;
 use std::os::unix::fs::symlink;
 use std::path::PathBuf;
 
@@ -23,10 +22,8 @@ fn a_file_is_opened_only_without_links() {
     let (_dir, base) = world();
     symlink(base.join("real"), base.join("folder")).unwrap();
     symlink(base.join("real/a.txt"), base.join("file")).unwrap();
-    let mut text = String::new();
-    let mut file = open_file(&base.join("real/a.txt")).unwrap().unwrap();
-    file.read_to_string(&mut text).unwrap();
-    assert_eq!(text, "real");
+    let file = open_file(&base.join("real/a.txt")).unwrap().unwrap();
+    assert_eq!(io::read_to_string(file).unwrap(), "real");
     assert!(open_file(&base.join("folder/a.txt")).unwrap().is_none());
     assert!(open_file(&base.join("file")).unwrap().is_none());
     let missing = open_file(&base.join("real/none/a.txt")).unwrap_err();

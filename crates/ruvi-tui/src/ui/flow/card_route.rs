@@ -237,7 +237,7 @@ impl Pipes<'_> {
         let joints = mem::take(&mut self.joints);
         self.link(from, to, Rank::BetweenCards, color);
         let usual = mem::replace(&mut self.cells, lines);
-        let usual_joints = mem::replace(&mut self.joints, joints);
+        let mut usual_joints = mem::replace(&mut self.joints, joints);
         let straight = direct(from, to);
         if !self.is_clean(&usual, (from, to), (own, apart)) {
             if let Some(path) = self.around(from, to, (own, apart)) {
@@ -257,6 +257,7 @@ impl Pipes<'_> {
             self.add(at, pipe);
             own.insert(at);
         }
+        usual_joints.end_all(to);
         self.joints.merge(&usual_joints);
         Some(cost.saturating_sub(straight))
     }
@@ -285,6 +286,8 @@ impl Pipes<'_> {
         for (card, (side, at)) in [(from, path.leaves), (to, path.enters)] {
             self.joints.add(card, at, side, rank, color);
         }
+        let (side, at) = path.enters;
+        self.joints.end(to, at, side);
     }
 
     /// Whether `path` runs behind no card but its two, and along no line but

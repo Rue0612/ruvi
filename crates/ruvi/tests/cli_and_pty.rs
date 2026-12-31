@@ -13,12 +13,43 @@ use std::process::{Command, Stdio};
 
 use tempfile::tempdir;
 
-#[path = "cli_and_pty/pty.rs"]
-mod pty;
+#[expect(
+    dead_code,
+    reason = "each PTY test binary uses a subset of pty_support"
+)]
+mod pty_support;
 
-use pty::run_ruvi_in_pty;
+use pty_support::{CLASSIC_V6_CONFIG, PtyOptions, PtyRunOutput, SettleMode, run_pty_pairs};
 
 const RUVI_BIN: &str = env!("CARGO_BIN_EXE_ruvi");
+
+/// Runs `ruvi` in a terminal of 80 columns and 24 rows: see [`run_ruvi_in_sized_pty`].
+fn run_ruvi_in_pty(
+    args: &[&str],
+    xdg_root: &Path,
+    stdin_pipe: Option<&[u8]>,
+    interactions: &[(&[u8], &[u8])],
+) -> PtyRunOutput {
+    run_ruvi_in_sized_pty((80, 24), args, xdg_root, stdin_pipe, interactions)
+}
+
+/// Runs `ruvi` under a real PTY of `(cols, rows)`.
+fn run_ruvi_in_sized_pty(
+    (cols, rows): (u16, u16),
+    args: &[&str],
+    xdg_root: &Path,
+    stdin_pipe: Option<&[u8]>,
+    interactions: &[(&[u8], &[u8])],
+) -> PtyRunOutput {
+    let options = PtyOptions {
+        rows,
+        cols,
+        default_config: CLASSIC_V6_CONFIG,
+        stdin_pipe,
+        settle: SettleMode::None,
+    };
+    run_pty_pairs(args, xdg_root, &options, interactions)
+}
 
 #[test]
 fn help_and_version_succeed_even_when_stdout_is_piped() {
@@ -98,22 +129,24 @@ fn pty_leader_shows_key_hints_and_escape_closes_them() {
         "config_version = 2\nfoldcolumn = false\nhave_nerd_font = false\n[statusline]\nstyle = \"classic\"\n",
     )
     .unwrap();
-    let res = run_ruvi_in_pty(
+    // 120 columns, so the whole `<leader>` list fits in the four rows.
+    let res = run_ruvi_in_sized_pty(
+        (120, 24),
         &[],
         xdg.path(),
         None,
         &[
             (b"\x1b[?2026l", b" "),
             (b"Toggle [Z]fold", b"u"),
-            // The breadcrumb `<leader> » u` (frames are cell diffs, so wait on new text).
-            ("»".as_bytes(), b"\x1b"),
+            // A key of the `u` group (frames are cell diffs, so wait on new text).
+            (b"wrap", b"\x1b"),
             (b"NORMAL", b":q\r"),
         ],
     );
     assert_eq!(res.exit_code, 0);
     let text = String::from_utf8_lossy(&res.pty_bytes);
     assert!(text.contains("+[U]I toggle"), "{text:?}");
-    assert!(text.contains("<esc>"), "{text:?}");
+    assert!(text.contains("Esc"), "{text:?}");
 }
 
 #[test]
@@ -156,7 +189,10 @@ fn pty_dirty_quit_asks_and_cquit_exits_with_code_1() {
             (b"[+]", b"\x1b"),
             (b"NORMAL", b":q\r"),
             (b"Save changes?", b"\x1b"),
-            (b"\x1b[?2026l", b":cq\r"),
+            // The cursor is back in the text only once <Esc> closed the
+            // question. Any other redraw, such as a progress spinner, would
+            // send `:` too early, as part of the same escape.
+            (b"\x1b[1;7H\x1b[?25h", b":cq\r"),
         ],
     );
     assert_eq!(res.exit_code, 1);
@@ -313,4 +349,39 @@ fn pty_kitty_alternate_keys_super_rejection_and_modifier_non_timeout() {
 
     let saved = fs::read_to_string(&f).unwrap();
     assert_eq!(saved, "A:line1\nline2\nline3\n");
+}
+
+/// A serial line, for example, reports no size.
+#[test]
+fn pty_without_a_size_still_opens() {
+    if !needs::available(&[Need::Terminal]) {
+        return;
+    }
+    let xdg = tempdir().unwrap();
+    let res = run_ruvi_in_sized_pty((0, 0), &[], xdg.path(), None, &[(b"NORMAL", b":q\r")]);
+    assert_eq!(res.exit_code, 0);
+}
+
+/// Regression: a late reply to a color query was typed into the open file.
+#[test]
+fn pty_reply_of_the_terminal_is_not_typed() {
+    if !needs::available(&[Need::Terminal]) {
+        return;
+    }
+    let xdg = tempdir().unwrap();
+    let work = tempdir().unwrap();
+    let f = work.path().join("reply.txt");
+    fs::write(&f, "line1\n").unwrap();
+    let res = run_ruvi_in_pty(
+        &[f.to_str().unwrap()],
+        xdg.path(),
+        None,
+        &[
+            (b"\x1b[?2026l", b"i"),
+            (b"INSERT", b"\x1b]11;rgb:1e1e/1e1e/2e2e\x07X\x1b"),
+            (b"NORMAL", b":wq\r"),
+        ],
+    );
+    assert_eq!(res.exit_code, 0);
+    assert_eq!(fs::read_to_string(&f).unwrap(), "Xline1\n");
 }

@@ -7,30 +7,32 @@ use std::process::Stdio;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use lsp_types::notification::{
-    DidChangeTextDocument, DidCloseTextDocument, DidOpenTextDocument, DidSaveTextDocument, Exit,
-    Initialized, Notification,
-};
-use lsp_types::request::{Initialize, Request, Shutdown};
 use lsp_types::{
-    ClientInfo, DidChangeTextDocumentParams, DidCloseTextDocumentParams, DidOpenTextDocumentParams,
-    DidSaveTextDocumentParams, InitializeParams, InitializeResult, InitializedParams,
-    ServerCapabilities, ServerInfo, TextDocumentContentChangeEvent, TextDocumentIdentifier,
-    TextDocumentItem, Uri, VersionedTextDocumentIdentifier, WorkspaceFolder,
+    DidChangeTextDocumentNotification, DidCloseTextDocumentNotification,
+    DidOpenTextDocumentNotification, DidSaveTextDocumentNotification, ExitNotification,
+    InitializedNotification, Notification,
 };
+use lsp_types::{
+    DidChangeTextDocumentParams, DidCloseTextDocumentParams, DidOpenTextDocumentParams,
+    DidSaveTextDocumentParams, InitializeResult, InitializedParams, ServerCapabilities, ServerInfo,
+    TextDocumentContentChangeEvent, TextDocumentIdentifier, TextDocumentItem, Uri,
+    VersionedTextDocumentIdentifier,
+};
+use lsp_types::{InitializeRequest, Request, ShutdownRequest};
 use ropey::Rope;
 use ruvi_core::tx::BufferVersion;
 use serde_json::Value;
 use thiserror::Error;
-use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, BufReader};
+use tokio::io::{AsyncRead, AsyncWrite, BufReader};
 use tokio::process::{Child, Command};
 
 use super::capabilities::{self, Registrations, SavePolicy, save_policy};
-use super::client_capabilities::client_capabilities;
+use super::client_capabilities::initialize_params;
 use super::connection::{Connection, RequestError};
 use super::encoding::PositionEncoding;
 use super::mailbox::IncomingReceiver;
 use super::uri::path_to_uri;
+use crate::error_lines::log_error_lines;
 use crate::jsonrpc::{RequestId, ResponseError};
 
 /// How long `initialize` waits for the server to reply before giving up.
@@ -95,6 +97,7 @@ pub fn lsp_version(version: BufferVersion) -> i32 {
 #[derive(Debug)]
 pub struct LspClient {
     name: String,
+    root: PathBuf,
     conn: Connection,
     child: Option<Child>,
     capabilities: ServerCapabilities,
@@ -142,10 +145,10 @@ impl LspClient {
         if let Some(stderr) = child.stderr.take() {
             let name = options.server_name.clone();
             tokio::spawn(async move {
-                let mut lines = BufReader::new(stderr).lines();
-                while let Ok(Some(line)) = lines.next_line().await {
-                    tracing::debug!(target: "ruvi::lsp", "{name} stderr: {line}");
-                }
+                let log = |line: std::fmt::Arguments<'_>| {
+                    log::debug!(target: "ruvi::lsp", "{name} stderr: {line}");
+                };
+                log_error_lines(BufReader::new(stderr), log).await;
             });
         }
         let (mut client, incoming) =
@@ -194,17 +197,20 @@ impl LspClient {
         let params = initialize_params(&options.root, root_uri, options.initialization_options);
         let value = tokio::time::timeout(
             initialize_timeout,
-            conn.request_typed(Initialize::METHOD, Some(&params)),
+            conn.request_typed(InitializeRequest::METHOD.as_str(), Some(&params)),
         )
         .await
         .map_err(|_| StartError::Timeout(initialize_timeout))??;
         let result: InitializeResult =
             serde_json::from_value(value).map_err(|err| RequestError::Decode(err.to_string()))?;
-        conn.notify_typed(Initialized::METHOD, Some(&InitializedParams {}))?;
+        conn.notify_typed(
+            InitializedNotification::METHOD.as_str(),
+            Some(&InitializedParams {}),
+        )?;
 
         let encoding =
             PositionEncoding::from_server(result.capabilities.position_encoding.as_ref());
-        tracing::info!(
+        log::info!(
             target: "ruvi::lsp",
             "{} initialized ({:?}, position encoding {encoding:?})",
             options.server_name,
@@ -212,6 +218,7 @@ impl LspClient {
         );
         let client = Self {
             name: options.server_name,
+            root: options.root,
             conn,
             child: None,
             capabilities: result.capabilities,
@@ -221,6 +228,12 @@ impl LspClient {
             documents: Mutex::default(),
         };
         Ok((client, incoming))
+    }
+
+    /// The folder it runs in, from [`ClientOptions::root`].
+    #[must_use]
+    pub fn root(&self) -> &Path {
+        &self.root
     }
 
     /// Server name from [`ClientOptions::server_name`].
@@ -288,7 +301,10 @@ impl LspClient {
     ///
     /// See [`RequestError`].
     pub async fn request<R: Request>(&self, params: R::Params) -> Result<R::Result, RequestError> {
-        let value = self.conn.request_typed(R::METHOD, Some(&params)).await?;
+        let value = self
+            .conn
+            .request_typed(R::METHOD.as_str(), Some(&params))
+            .await?;
         serde_json::from_value(value).map_err(|err| RequestError::Decode(err.to_string()))
     }
 
@@ -325,7 +341,7 @@ impl LspClient {
     ///
     /// [`RequestError::Closed`] if the connection is gone.
     pub fn notify<N: Notification>(&self, params: &N::Params) -> Result<(), RequestError> {
-        self.conn.notify_typed(N::METHOD, Some(params))
+        self.conn.notify_typed(N::METHOD.as_str(), Some(params))
     }
 
     /// Answers a server-to-client request from the [`IncomingReceiver`] mailbox.
@@ -361,10 +377,10 @@ impl LspClient {
     ) -> Result<(), RequestError> {
         let version = lsp_version(version);
         lock(&self.documents).insert(uri.clone(), version);
-        self.notify::<DidOpenTextDocument>(&DidOpenTextDocumentParams {
+        self.notify::<DidOpenTextDocumentNotification>(&DidOpenTextDocumentParams {
             text_document: TextDocumentItem {
                 uri,
-                language_id: language_id.to_owned(),
+                language_id: language_id.to_owned().into(),
                 version,
                 text,
             },
@@ -395,8 +411,11 @@ impl LspClient {
     ) -> Result<(), RequestError> {
         let version = lsp_version(version);
         lock(&self.documents).insert(uri.clone(), version);
-        self.notify::<DidChangeTextDocument>(&DidChangeTextDocumentParams {
-            text_document: VersionedTextDocumentIdentifier { uri, version },
+        self.notify::<DidChangeTextDocumentNotification>(&DidChangeTextDocumentParams {
+            text_document: VersionedTextDocumentIdentifier {
+                text_document_identifier: TextDocumentIdentifier { uri },
+                version,
+            },
             content_changes,
         })
     }
@@ -422,7 +441,7 @@ impl LspClient {
         let Some(policy) = self.save_policy() else {
             return Ok(());
         };
-        self.notify::<DidSaveTextDocument>(&DidSaveTextDocumentParams {
+        self.notify::<DidSaveTextDocumentNotification>(&DidSaveTextDocumentParams {
             text_document: TextDocumentIdentifier { uri },
             text: policy.include_text.then(|| text.to_string()),
         })
@@ -435,7 +454,7 @@ impl LspClient {
     /// [`RequestError::Closed`] if the connection is gone.
     pub fn did_close(&self, uri: Uri) -> Result<(), RequestError> {
         lock(&self.documents).remove(&uri);
-        self.notify::<DidCloseTextDocument>(&DidCloseTextDocumentParams {
+        self.notify::<DidCloseTextDocumentNotification>(&DidCloseTextDocumentParams {
             text_document: TextDocumentIdentifier { uri },
         })
     }
@@ -443,43 +462,19 @@ impl LspClient {
     /// Sends `shutdown` then `exit` and waits for the process, killing it
     /// after [`SHUTDOWN_TIMEOUT`].
     pub async fn shutdown(mut self) {
-        let polite = tokio::time::timeout(SHUTDOWN_TIMEOUT, self.request::<Shutdown>(())).await;
+        let polite =
+            tokio::time::timeout(SHUTDOWN_TIMEOUT, self.request::<ShutdownRequest>(())).await;
         if !matches!(polite, Ok(Ok(()))) {
-            tracing::debug!(target: "ruvi::lsp", "{}: shutdown not acknowledged", self.name);
+            log::debug!(target: "ruvi::lsp", "{}: shutdown not acknowledged", self.name);
         }
-        let _ = self.notify::<Exit>(&());
+        let _ = self.notify::<ExitNotification>(&());
         if let Some(mut child) = self.child.take()
             && tokio::time::timeout(SHUTDOWN_TIMEOUT, child.wait())
                 .await
                 .is_err()
         {
-            tracing::warn!(target: "ruvi::lsp", "{}: did not exit, killing it", self.name);
+            log::warn!(target: "ruvi::lsp", "{}: did not exit, killing it", self.name);
             let _ = child.kill().await;
         }
-    }
-}
-
-fn initialize_params(
-    root: &Path,
-    root_uri: Uri,
-    initialization_options: Option<Value>,
-) -> InitializeParams {
-    let folder_name = root.file_name().map_or_else(
-        || root.display().to_string(),
-        |n| n.to_string_lossy().into_owned(),
-    );
-    InitializeParams {
-        process_id: Some(std::process::id()),
-        initialization_options,
-        capabilities: client_capabilities(),
-        workspace_folders: Some(vec![WorkspaceFolder {
-            uri: root_uri,
-            name: folder_name,
-        }]),
-        client_info: Some(ClientInfo {
-            name: "ruvi".into(),
-            version: Some(crate::protocols_version().into()),
-        }),
-        ..InitializeParams::default()
     }
 }

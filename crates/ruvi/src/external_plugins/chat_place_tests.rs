@@ -30,9 +30,11 @@ impl Rig {
         ui.chats.open(&mut editor, tab, "harness", Some("demo-1"));
         let _ = editor.compute_tab_layout(WIDTH, HEIGHT);
         let block = |id, text: &str| ChatBlock {
+            subject: None,
             id,
             kind: wire::ChatBlockKind::Agent,
             text: text.to_owned(),
+            task: None,
         };
         let blocks = vec![block(1, "one"), block(2, "two")];
         let params = ChatAppendParams {
@@ -147,9 +149,11 @@ fn a_chat_has_the_minimap_of_the_map_tab() {
     let mut long = CellGrid::new(WIDTH, HEIGHT);
     let theme = UiTheme::default();
     let block = ChatBlock {
+        subject: None,
         id: 3,
         kind: wire::ChatBlockKind::Agent,
         text: "word ".repeat(400),
+        task: None,
     };
     let params = ChatAppendParams {
         tab: TabRef(rig.tab.0),

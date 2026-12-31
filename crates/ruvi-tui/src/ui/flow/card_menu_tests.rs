@@ -23,6 +23,9 @@ fn map(x: usize, y: usize) -> MapLayout {
         height: 4,
         selected: true,
         dimmed: false,
+        is_label: false,
+        mark: None,
+        style: ruvi_core::flow::FlowStyle::Default,
         card: None,
     };
     MapLayout {
@@ -66,9 +69,11 @@ fn it_opens_under_its_card_at_the_same_right_edge() {
     let rows = draw(&menu(3), &map(68, 0), AREA);
     // The card ends on row 5 of the screen, then one empty row.
     assert_eq!(row_with(&rows, "claude-6"), 7);
-    assert!(rows[8].contains("❯ Do thing 0  <CR> │"), "{}", rows[8]);
+    assert!(rows[8].contains("▎ ⏎  Do thing 0"), "{}", rows[8]);
+    assert!(rows.iter().all(|r| !r.contains('❯') && !r.contains('│')));
+    // Its right side, two blank columns included, is the card's.
     let end = rows[8].trim_end().chars().count();
-    assert_eq!(end, 98);
+    assert_eq!(end, 96);
 }
 
 #[test]
@@ -85,7 +90,9 @@ fn a_click_finds_the_line_drawn_there() {
     let placed = (&map, MapPlacement::default());
     let hit = |at| hit_test_card_menu(&menu, placed, "<CR>", AREA, at);
     assert_eq!(hit((90, row)), CardMenuHit::Row(2));
-    assert_eq!(hit((90, row + 1)), CardMenuHit::Border);
+    assert_eq!(hit((90, row + 1)), CardMenuHit::Outside);
+    // The title's row.
+    assert_eq!(hit((90, row - 3)), CardMenuHit::Border);
     assert_eq!(hit((10, row)), CardMenuHit::Outside);
 }
 
@@ -95,7 +102,8 @@ fn a_menu_taller_than_the_map_scrolls_with_its_selection() {
     let mut menu = menu(8);
     menu.selected = 7;
     let rows = draw(&menu, &map(0, 0), short);
-    assert!(rows.iter().any(|r| r.contains("❯ Do thing 7")), "{rows:?}");
+    assert!(rows.iter().any(|r| r.contains("7  Do thing 7")), "{rows:?}");
+    assert!(rows.iter().any(|r| r.contains(" of 8")), "{rows:?}");
     assert!(!rows.iter().any(|r| r.contains("Do thing 0")));
 }
 
@@ -130,4 +138,24 @@ fn a_heading_is_over_its_actions_and_does_nothing() {
     assert_eq!(hit(heading), CardMenuHit::Border);
     assert_eq!(hit(heading - 1), CardMenuHit::Border);
     assert_eq!(hit(heading + 1), CardMenuHit::Row(2));
+}
+
+#[test]
+fn the_selected_line_has_the_cursor_and_another_background() {
+    let (mut menu, map) = (menu(3), map(68, 0));
+    menu.selected = 1;
+    let theme = UiTheme::default();
+    let mut grid = CellGrid::new(100, 28);
+    render_card_menu(
+        &menu,
+        (&map, MapPlacement::default()),
+        "<CR>",
+        AREA,
+        &mut grid,
+        &theme,
+    );
+    let (row, col) = grid.cursor_pos().unwrap();
+    assert!(grid.row_text(row).contains("1  Do thing 1"));
+    assert_eq!(grid.get(row, col).unwrap().bg, theme.dialog_selected_bg);
+    assert_eq!(grid.get(row - 1, col).unwrap().bg, theme.block_bg());
 }

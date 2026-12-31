@@ -10,6 +10,7 @@ use crate::ui::render::UiTheme;
 
 fn view<'a>(input: &'a TextInput, prompt: &'a str) -> DockedInputView<'a> {
     DockedInputView {
+        subject: None,
         notes: &[],
         warnings: &[],
         prompt,
@@ -98,6 +99,7 @@ fn notes_and_warnings_render_below_input_with_distinct_roles() {
         focused: true,
         notes: &notes,
         warnings: &warnings,
+        subject: None,
     };
     let width = 60;
     let height = docked_input_rows(&v, width);

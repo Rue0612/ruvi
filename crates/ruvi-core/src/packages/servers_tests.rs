@@ -51,8 +51,17 @@ fn builtin_catalog_has_rues_servers_with_valid_downloads() {
         names,
         ["clangd", "jsonls", "lua_ls", "rust_analyzer", "taplo"]
     );
-    assert_eq!(catalog.for_language("cpp")[0].name, "clangd");
-    assert_eq!(catalog.for_language("rust")[0].program(), "rust-analyzer");
+    assert!(
+        catalog
+            .get("clangd")
+            .unwrap()
+            .languages
+            .iter()
+            .any(|l| l == "cpp")
+    );
+    let rust_analyzer = catalog.get("rust_analyzer").unwrap();
+    assert!(rust_analyzer.languages.iter().any(|l| l == "rust"));
+    assert_eq!(rust_analyzer.program(), "rust-analyzer");
     let jsonls = catalog.get("jsonls").unwrap();
     assert_eq!(jsonls.args(), ["--stdio"]);
     assert_eq!(
@@ -94,6 +103,8 @@ fn rejects_unsafe_catalog_entries() {
         download("https://e.invalid/x", &good_sha, "/usr/bin/x"),
         entry("[server.cargo]\ncrate = \"--evil\"\nversion = \"1\"\n"),
         "[[server]]\nname = \"a b\"\ncommand = [\"x\"]\nversion = \"1\"\n".into(),
+        "[[server]]\nname = \"-foo\"\ncommand = [\"x\"]\nversion = \"1\"\n".into(),
+        "[[server]]\nname = \"a.b\"\ncommand = [\"x\"]\nversion = \"1\"\n".into(),
         "[[server]]\nname = \"x\"\ncommand = []\nversion = \"1\"\n".into(),
         entry("unknown = 1\n"),
     ] {
@@ -156,7 +167,7 @@ fn installs_every_archive_kind_and_removes() {
     for (file, archive, bin) in cases {
         let servers = tmp.path().join(format!("servers-{archive}"));
         let catalog = catalog_for(&file, archive, bin);
-        let manifest = install_server_for(&catalog, &servers, "fake", PLATFORM).unwrap();
+        let manifest = install_server_pinned(&catalog, &servers, "fake", PLATFORM, None).unwrap();
         assert_eq!(manifest.version, "1.2.3");
         assert_eq!(manifest.bin, bin);
 
@@ -172,7 +183,7 @@ fn installs_every_archive_kind_and_removes() {
 
         // Reinstalling replaces the package and keeps the old one as the
         // previous version; no temporary directories remain.
-        install_server_for(&catalog, &servers, "fake", PLATFORM).unwrap();
+        install_server_pinned(&catalog, &servers, "fake", PLATFORM, None).unwrap();
         let mut leftovers: Vec<_> = std::fs::read_dir(&servers)
             .unwrap()
             .map(|e| e.unwrap().file_name())
@@ -203,7 +214,7 @@ fn an_archive_over_the_limit_keeps_the_installed_version() {
     let good = tmp.path().join("fake-ls");
     std::fs::write(&good, b"good").unwrap();
     let catalog = catalog_for(&good, "binary", "fake-ls");
-    install_server_for(&catalog, &servers, "fake", PLATFORM).unwrap();
+    install_server_pinned(&catalog, &servers, "fake", PLATFORM, None).unwrap();
 
     let holes: Vec<String> = (0..HOLES).map(|n| format!("hole-{n}")).collect();
     for hole in &holes {
@@ -221,7 +232,7 @@ fn an_archive_over_the_limit_keeps_the_installed_version() {
     assert!(packed.success());
 
     let catalog = catalog_for(&archive, "tar.gz", "fake-ls");
-    let err = install_server_for(&catalog, &servers, "fake", PLATFORM).unwrap_err();
+    let err = install_server_pinned(&catalog, &servers, "fake", PLATFORM, None).unwrap_err();
     assert!(err.to_string().contains("more than 1024 MiB"), "{err}");
     let installed = installed_server_bin(&servers, "fake").unwrap();
     assert_eq!(std::fs::read(installed).unwrap(), b"good");
@@ -237,7 +248,7 @@ fn checksum_mismatch_installs_nothing() {
     let catalog = catalog_for(&file, "binary", "fake-ls");
     std::fs::write(&file, b"tampered").unwrap();
     let servers = tmp.path().join("servers");
-    let err = install_server_for(&catalog, &servers, "fake", PLATFORM).unwrap_err();
+    let err = install_server_pinned(&catalog, &servers, "fake", PLATFORM, None).unwrap_err();
     assert!(err.to_string().contains("checksum mismatch"), "{err}");
     assert_eq!(installed_servers(&servers), [] as [_; 0]);
     assert_eq!(std::fs::read_dir(&servers).unwrap().count(), 0);
@@ -251,12 +262,12 @@ fn unknown_servers_and_platforms_are_reported() {
     let servers = tmp.path().join("servers");
 
     let catalog = catalog_for(&file, "binary", "fake-ls");
-    let err = install_server_for(&catalog, &servers, "fake", "sparc-plan9").unwrap_err();
+    let err = install_server_pinned(&catalog, &servers, "fake", "sparc-plan9", None).unwrap_err();
     assert!(matches!(err, PackageError::NotInstallable { .. }), "{err}");
     assert!(err.to_string().contains("system package manager"), "{err}");
     assert!(err.to_string().contains("$PATH"), "{err}");
 
-    let err = install_server_for(&catalog, &servers, "nope", PLATFORM).unwrap_err();
+    let err = install_server_pinned(&catalog, &servers, "nope", PLATFORM, None).unwrap_err();
     assert_eq!(err, PackageError::Unknown("nope".into()));
 }
 
@@ -363,4 +374,28 @@ fn system_hints_list_known_managers() {
     let message = catalog.get("x").unwrap().missing_message();
     assert!(message.contains("winget install Pkg.X"), "{message}");
     assert!(!message.contains("unknown-pm"), "{message}");
+}
+
+#[test]
+fn read_server_manifest_rejects_leading_hyphen_and_dot_names() {
+    let tmp = tempfile::tempdir().unwrap();
+    for bad in ["-foo", "a.b"] {
+        let dir = tmp.path().join(bad);
+        std::fs::create_dir_all(&dir).unwrap();
+        let manifest = ServerManifest {
+            name: bad.into(),
+            version: "1.0.0".into(),
+            bin: "bin".into(),
+            download: BTreeMap::new(),
+            cargo: None,
+        };
+        std::fs::write(
+            dir.join(SERVER_MANIFEST),
+            toml::to_string(&manifest).unwrap(),
+        )
+        .unwrap();
+        assert!(read_server_manifest(tmp.path(), bad).is_none(), "{bad}");
+    }
+    assert!(read_server_manifest(tmp.path(), ".").is_none());
+    assert!(read_server_manifest(tmp.path(), "..").is_none());
 }

@@ -8,7 +8,9 @@ mod view;
 
 /// Cells before a block's text, for frontends that draw the chat.
 pub mod layout_cols {
-    pub use super::layout::{GAP_ROWS, LEAD_COLS, MARK_COLS, text_col};
+    pub use super::layout::{
+        BRANCH_COLS, CARE_COLS, GAP_ROWS, LEAD_COLS, MARK_COLS, text_col, title_end,
+    };
 }
 
 pub use self::layout::{ChatLayout, ChatRow, ChatRowKind};
@@ -74,6 +76,10 @@ pub enum ChatBlockKind {
     Warning,
     /// A card of an image file.
     Image,
+    /// Work that goes on apart from the chat, on one line.
+    Task,
+    /// Such work, drawn as a branch of the message above it.
+    Subtask,
 }
 
 impl ChatBlockKind {
@@ -89,6 +95,73 @@ impl ChatBlockKind {
                 | Self::Permission
                 | Self::Image
         )
+    }
+
+    /// Whether the block is the line of a [`ChatTask`].
+    #[must_use]
+    pub const fn is_task(self) -> bool {
+        matches!(self, Self::Task | Self::Subtask)
+    }
+}
+
+/// How work that goes on apart from the chat is going.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ChatTaskState {
+    /// It goes on.
+    Working,
+    /// It waits for the user.
+    Waiting,
+    /// It ended well.
+    Done,
+    /// It ended with an error.
+    Failed,
+    /// Somebody stopped it.
+    Stopped,
+}
+
+/// What the line of a task shows beside its title, the block's text.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChatTask {
+    /// How it is going.
+    pub state: ChatTaskState,
+    /// Who does it.
+    pub name: String,
+    /// The state in words.
+    pub note: String,
+    /// What opening the block does.
+    pub open: String,
+}
+
+/// What a message of the user was about (decision 0141).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChatSubject {
+    /// What it is, in a word.
+    pub label: String,
+    /// Its name.
+    pub text: String,
+}
+
+/// A block to add to a chat.
+#[derive(Clone, Debug)]
+pub struct NewChatBlock {
+    /// The plugin's id for the block.
+    pub id: u64,
+    /// What the block is.
+    pub kind: ChatBlockKind,
+    /// Its text, as the plugin sent it.
+    pub text: String,
+    /// What the message was about.
+    pub subject: Option<ChatSubject>,
+}
+
+impl<S: AsRef<str>> From<(u64, ChatBlockKind, S)> for NewChatBlock {
+    fn from((id, kind, text): (u64, ChatBlockKind, S)) -> Self {
+        Self {
+            id,
+            kind,
+            text: text.as_ref().to_owned(),
+            subject: None,
+        }
     }
 }
 
@@ -117,6 +190,8 @@ pub struct ChatBlock {
     /// How many answers a question in the chat offers, one row each under
     /// the text (decision 0045); 0 when it waits for none.
     pub answers: usize,
+    /// What the message was about, in a row of its own over the text.
+    pub subject: Option<ChatSubject>,
 }
 
 /// Why a chat change was refused.
@@ -206,6 +281,7 @@ impl ChatLog {
             kind,
             text,
             answers: 0,
+            subject: None,
         });
         self.version += 1;
         Ok(ChatDelta::Appended { evicted, added: 1 })
@@ -214,21 +290,27 @@ impl ChatLog {
     /// Adds a batch of blocks atomically without cloning the existing log.
     /// Rejects the entire batch if any block has a duplicate id or exceeds
     /// [`MAX_BLOCK_CHARS`].
-    pub fn append_batch<S: AsRef<str>>(
+    pub fn append_batch<B: Into<NewChatBlock>>(
         &mut self,
-        blocks: impl IntoIterator<Item = (u64, ChatBlockKind, S)>,
+        blocks: impl IntoIterator<Item = B>,
     ) -> Result<ChatDelta, ChatError> {
         let mut evicted_existing = 0usize;
         let mut prepared: Vec<ChatBlock> = Vec::new();
         let mut prepared_start = 0usize;
 
-        for (id, kind, raw_text) in blocks {
+        for block in blocks {
+            let NewChatBlock {
+                id,
+                kind,
+                text,
+                subject,
+            } = block.into();
             if self.blocks[evicted_existing..].iter().any(|b| b.id == id)
                 || prepared[prepared_start..].iter().any(|b| b.id == id)
             {
                 return Err(ChatError::DuplicateBlock(id));
             }
-            let text = sanitize_text(raw_text.as_ref());
+            let text = sanitize_text(&text);
             if text.chars().count() > MAX_BLOCK_CHARS {
                 return Err(ChatError::TextTooLong);
             }
@@ -245,6 +327,7 @@ impl ChatLog {
                 kind,
                 text,
                 answers: 0,
+                subject,
             });
         }
 

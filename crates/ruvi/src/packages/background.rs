@@ -58,7 +58,7 @@ pub fn spawn_sync<E, P, M, G>(
     G: Fn(ProgressEvent) -> E + Send + 'static,
 {
     for problem in config_problems(config) {
-        tracing::warn!("{problem}");
+        log::warn!("{problem}");
     }
     let mut wanted = wanted(config);
     filter_unsandboxed(&mut wanted, Unsandboxed::current());
@@ -114,16 +114,16 @@ pub fn spawn_sync<E, P, M, G>(
                 Ok(report) => {
                     for change in &report.changes {
                         if matches!(change.outcome, Outcome::Failed(_) | Outcome::Missing(_)) {
-                            tracing::warn!("{change}");
+                            log::warn!("{change}");
                         } else {
-                            tracing::info!("{change}");
+                            log::info!("{change}");
                         }
                     }
                     for event in events_for(&report, &events) {
                         let _ = tx.send(event);
                     }
                 }
-                Err(e) => tracing::warn!("package sync failed: {e}"),
+                Err(e) => log::warn!("package sync failed: {e}"),
             }
         });
 }
@@ -138,9 +138,9 @@ pub(super) fn filter_unsandboxed(wanted: &mut Wanted, unsandboxed: Option<Unsand
         if os.check(spec.allow_unsandboxed, &spec.name).is_ok() {
             true
         } else {
-            tracing::debug!(
-                plugin = %spec.name,
-                "skipping background install: allow_unsandboxed is not set on this system"
+            log::debug!(
+                "{}: skipping background install: allow_unsandboxed is not set on this system",
+                spec.name
             );
             false
         }

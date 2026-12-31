@@ -81,7 +81,7 @@ impl RuviConfig {
         let path = paths.config_file();
         let (cfg, warnings) = Self::load_from_path_warnings(&path);
         for msg in &warnings {
-            tracing::warn!(path = %path.display(), "{msg}");
+            log::warn!("{}: {msg}", path.display());
         }
         (cfg, warnings)
     }
@@ -140,7 +140,7 @@ impl RuviConfig {
         usable(&path)?;
         let (cfg, warnings) = Self::load_from_path_warnings(&path);
         for msg in &warnings {
-            tracing::warn!(path = %path.display(), "{msg}");
+            log::warn!("{}: {msg}", path.display());
         }
         Ok((cfg, warnings))
     }
@@ -432,7 +432,7 @@ mod tests {
         )
         .unwrap();
         let (_cfg, theme, warning) = RuviConfig::load_with_theme(&paths);
-        assert_eq!(theme, crate::theme::builtin_catppuccin_mocha(true));
+        assert_eq!(theme, crate::theme::builtin_default(None));
         let warning = warning.expect("must report combined startup warnings");
         assert!(warning.contains("scroll_off"), "{warning}");
         assert!(warning.contains("(+1 more, see the log)"), "{warning}");

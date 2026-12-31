@@ -3,16 +3,18 @@
 
 use std::ffi::OsString;
 use std::fmt::Write as _;
-use std::fs::File;
-use std::io::{ErrorKind, PipeReader, Read as _, Write as _};
-use std::os::unix::fs::PermissionsExt as _;
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, ErrorKind, PipeReader, Read as _, Write as _};
+use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
 use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::io::Errno;
 use rustix::process::{Resource, Rlimit, getrlimit, setrlimit, setsid};
+use ruvi_core::persistence::write_private_transient;
 
 use super::answer::Answers;
 use super::peer::is_same_user;
@@ -20,10 +22,11 @@ use super::place::{Place, runtime_dir};
 use super::program::OwnCopy;
 use super::request::{MAX_LINE_BYTES, Request};
 use super::table::Table;
+use super::tray;
 use super::work::WorkLimits;
 use super::{Answer, Greeting, Hello, MAX_HELLO_BYTES, Speaker, State};
-use crate::config::{XdgPaths, write_secure_file};
-use crate::sandbox_exec::open_files::refuse_open_files;
+use crate::config::{RuviConfig, XdgPaths};
+use crate::sandbox_exec::open_files::close_open_files;
 
 /// Its name in a list of processes.
 const PROCESS_NAME: &str = "ruvi-services";
@@ -52,6 +55,8 @@ struct Limits {
     /// Until the first window, or it ends.
     first_window: Duration,
     work: WorkLimits,
+    /// Whether it shows an icon in the system's tray.
+    tray: bool,
 }
 
 impl Default for Limits {
@@ -60,6 +65,7 @@ impl Default for Limits {
             hello: Duration::from_secs(5),
             first_window: Duration::from_secs(10),
             work: WorkLimits::default(),
+            tray: false,
         }
     }
 }
@@ -69,8 +75,8 @@ impl Default for Limits {
 /// # Errors
 /// Why it can't run.
 pub(super) fn run() -> Result<(), String> {
-    // First of all: the files that this process opens would hide them.
-    refuse_open_files()?;
+    // First of all: later it would close the files that this process opens.
+    close_open_files()?;
     // The terminal and the project of the window must not hold it, nor it them.
     setsid().map_err(|err| format!("cannot leave the terminal: {err}"))?;
     std::env::set_current_dir("/").map_err(|err| err.to_string())?;
@@ -78,7 +84,12 @@ pub(super) fn run() -> Result<(), String> {
     let _ = std::fs::write(NAME_FILE, PROCESS_NAME);
 
     let paths = XdgPaths::resolve().map_err(|err| err.to_string())?;
-    run_at(&paths, runtime_dir(), Limits::default())
+    let (config, _) = RuviConfig::load_from_path(&paths.config_file());
+    let limits = Limits {
+        tray: config.tray_icon,
+        ..Limits::default()
+    };
+    run_at(&paths, runtime_dir(), limits)
 }
 
 fn run_at(paths: &XdgPaths, runtime: Option<OsString>, limits: Limits) -> Result<(), String> {
@@ -86,7 +97,10 @@ fn run_at(paths: &XdgPaths, runtime: Option<OsString>, limits: Limits) -> Result
     let Some(_lock) = place.lock()? else {
         return Ok(());
     };
-    write_secure_file(&place.log, b"")
+    // Truncate in place instead of atomic rename: `window.rs` already attached
+    // this file's open inode as `stderr`, so replacing it would unlink `stderr`
+    // and drop subsequent `note` output.
+    truncate_private_log(&place.log)
         .map_err(|err| format!("cannot write {}: {err}", place.log.display()))?;
     let version = Speaker::this().version_text();
     note(&format!(
@@ -96,6 +110,9 @@ fn run_at(paths: &XdgPaths, runtime: Option<OsString>, limits: Limits) -> Result
     raise_file_limit();
     let copy = OwnCopy::make(paths).map_err(|err| format!("cannot copy Ruvi's program: {err}"))?;
     let (table, woken) = Table::new().map_err(|err| err.to_string())?;
+    if limits.tray {
+        tray::show(Arc::clone(&table));
+    }
     let answers = Arc::new(Answers {
         paths: paths.clone(),
         sockets: place.services.clone(),
@@ -121,6 +138,18 @@ fn raise_file_limit() {
     }
 }
 
+/// Truncates `path` in place with `0o600` permissions while preserving its inode.
+fn truncate_private_log(path: &Path) -> io::Result<()> {
+    let file = OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(path)?;
+    file.set_permissions(fs::Permissions::from_mode(0o600))?;
+    Ok(())
+}
+
 /// Writes a line to the log. A full disk must not end the process, as
 /// `eprintln!` would.
 pub(super) fn note(line: &str) {
@@ -137,7 +166,7 @@ fn new_key(place: &Place) -> Result<String, String> {
         let _ = write!(key, "{byte:02x}");
         key
     });
-    write_secure_file(&place.key, key.as_bytes())
+    write_private_transient(&place.key, key.as_bytes())
         .map_err(|err| format!("cannot write {}: {err}", place.key.display()))?;
     Ok(key)
 }
@@ -258,6 +287,9 @@ impl Server {
     }
 
     fn is_done(&self) -> bool {
+        if self.answers.table.has_quit() {
+            return true;
+        }
         let waits = !self.had_window && self.started.elapsed() < self.limits.first_window;
         !waits && self.answers.table.is_idle() && self.windows() == 0
     }

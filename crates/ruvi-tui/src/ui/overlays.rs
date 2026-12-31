@@ -1,12 +1,15 @@
 //! Draws the work progress window of [`ruvi_core::overlays`] in the
 //! bottom-right corner, and the colored lines it shares with the dialog.
 
+use ruvi_core::layout::Rect;
 use ruvi_core::overlays::ProgressSnapshot;
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
+use crate::ui::block::{Block, RIGHT_PAD, TEXT_AT, draw_block};
+use crate::ui::block_row::BlockRow;
 use crate::ui::grid::{CellGrid, CellModifiers, Color, CursorShape};
-use crate::ui::render::{UiTheme, draw_rounded_box};
+use crate::ui::render::UiTheme;
 use crate::ui::sanitize::sanitize_text;
 
 /// Spinner frames (fidget.nvim's default `dots`).
@@ -15,26 +18,24 @@ const SPINNER: [&str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "�
 const DONE_ICON: &str = "✔";
 /// Columns between a progress message and the work title.
 const PROGRESS_GAP: usize = 2;
-/// Widest progress window, border included.
+/// Widest progress window.
 const PROGRESS_MAX_WIDTH: u16 = 60;
 /// Rows kept free under the progress window: the statusline and the
 /// command line.
 const PROGRESS_BOTTOM_ROWS: u16 = 2;
 /// Columns kept free right of the progress window.
 const PROGRESS_RIGHT_MARGIN: u16 = 1;
-/// The border's share of a box: one cell on each side.
-pub(super) const BORDER: u16 = 2;
 /// Marks text cut to fit.
 pub(super) const ELLIPSIS: &str = "…";
 
 /// One colored piece of a line.
-pub(super) type Span = (String, Color, CellModifiers);
+pub type Span = (String, Color, CellModifiers);
 
 pub(super) fn width(text: &str) -> usize {
     UnicodeWidthStr::width(text)
 }
 
-fn spans_width(spans: &[Span]) -> usize {
+pub(super) fn spans_width(spans: &[Span]) -> usize {
     spans
         .iter()
         .map(|(text, ..)| width(sanitize_text(text).as_ref()))
@@ -43,14 +44,7 @@ fn spans_width(spans: &[Span]) -> usize {
 
 /// Writes `spans` from `col` on `row`, cut at `max` columns (with an
 /// ellipsis when something was cut).
-pub(super) fn put_spans(
-    grid: &mut CellGrid,
-    row: u16,
-    col: u16,
-    spans: &[Span],
-    max: usize,
-    bg: Color,
-) {
+pub fn put_spans(grid: &mut CellGrid, row: u16, col: u16, spans: &[Span], max: usize, bg: Color) {
     let total = spans_width(spans);
     let limit = if total > max {
         max.saturating_sub(width(ELLIPSIS))
@@ -125,34 +119,25 @@ pub fn render_progress(progress: &ProgressSnapshot, grid: &mut CellGrid, theme: 
     let (cols, rows) = (grid.width(), grid.height());
     let max_width = PROGRESS_MAX_WIDTH.min(cols.saturating_sub(PROGRESS_RIGHT_MARGIN));
     let max_height = rows.saturating_sub(PROGRESS_BOTTOM_ROWS);
-    if max_width <= BORDER || max_height <= BORDER || lines.is_empty() {
+    let around = TEXT_AT + RIGHT_PAD;
+    if max_width <= around || max_height == 0 || lines.is_empty() {
         return;
     }
-    let text_rows = usize::from(max_height - BORDER);
-    let shown = &lines[lines.len().saturating_sub(text_rows)..];
-    let text_width = shown
-        .iter()
-        .map(|l| spans_width(l))
-        .max()
-        .unwrap_or(0)
-        .min(usize::from(max_width - BORDER));
-    let box_width = u16::try_from(text_width).unwrap_or(max_width) + BORDER;
-    let box_height = u16::try_from(shown.len()).unwrap_or(max_height) + BORDER;
-    let top = max_height - box_height;
-    let left = cols - PROGRESS_RIGHT_MARGIN - box_width;
-    draw_rounded_box(
-        grid,
-        top,
-        left,
-        box_width,
-        box_height,
-        None,
-        theme.float_border_fg,
-        theme.float_bg,
-    );
-    for (i, line) in shown.iter().enumerate() {
-        let row = top + 1 + u16::try_from(i).unwrap_or(0);
-        put_spans(grid, row, left + 1, line, text_width, theme.float_bg);
+    let shown = &lines[lines.len().saturating_sub(usize::from(max_height))..];
+    let text_width = shown.iter().map(|l| spans_width(l)).max().unwrap_or(0);
+    let block = Block::default();
+    let (wide, tall) = block.size(text_width, shown.len());
+    let (wide, tall) = (wide.min(max_width), tall.min(max_height));
+    let area = Rect {
+        row: max_height - tall,
+        col: cols - PROGRESS_RIGHT_MARGIN - wide,
+        width: wide,
+        height: tall,
+    };
+    let inner = draw_block(grid, area, &block, theme);
+    let room = usize::from(inner.width);
+    for (row, line) in (inner.row..).zip(shown) {
+        put_spans(grid, row, inner.col, line, room, theme.block_bg());
     }
 }
 
@@ -228,10 +213,11 @@ pub fn render_compact_fallback(grid: &mut CellGrid, label: &str, exit_hint: &str
     for r in 0..rows {
         fill_row(grid, r, theme.float_fg, theme.float_bg);
     }
-    let banner_bg = theme.dialog_selected_bg;
+    let banner = BlockRow::selected(theme);
+    let (text_fg, key_fg) = (banner.fg(theme.float_fg), banner.fg(theme.dialog_key_fg));
     let banner_rows = rows.min(2);
     for r in 0..banner_rows {
-        fill_row(grid, r, theme.float_fg, banner_bg);
+        fill_row(grid, r, text_fg, banner.bg);
     }
     let max_cols = usize::from(cols);
     let clean_label = sanitize_text(label);
@@ -249,8 +235,8 @@ pub fn render_compact_fallback(grid: &mut CellGrid, label: &str, exit_hint: &str
                 0,
                 max_cols,
                 clean_label.as_ref(),
-                theme.float_fg,
-                banner_bg,
+                text_fg,
+                banner.bg,
                 CellModifiers::BOLD,
             );
             let used = used
@@ -260,8 +246,8 @@ pub fn render_compact_fallback(grid: &mut CellGrid, label: &str, exit_hint: &str
                     u16::try_from(used).unwrap_or(u16::MAX),
                     max_cols.saturating_sub(used),
                     sep,
-                    theme.float_fg,
-                    banner_bg,
+                    text_fg,
+                    banner.bg,
                     CellModifiers::NONE,
                 );
             let _ = write_clamped(
@@ -270,8 +256,8 @@ pub fn render_compact_fallback(grid: &mut CellGrid, label: &str, exit_hint: &str
                 u16::try_from(used).unwrap_or(u16::MAX),
                 max_cols.saturating_sub(used),
                 clean_hint.as_ref(),
-                theme.dialog_key_fg,
-                banner_bg,
+                key_fg,
+                banner.bg,
                 CellModifiers::BOLD,
             );
         } else {
@@ -281,9 +267,9 @@ pub fn render_compact_fallback(grid: &mut CellGrid, label: &str, exit_hint: &str
                 clean_hint.as_ref()
             };
             let fg = if clean_hint.is_empty() {
-                theme.float_fg
+                text_fg
             } else {
-                theme.dialog_key_fg
+                key_fg
             };
             let _ = write_clamped(
                 grid,
@@ -292,7 +278,7 @@ pub fn render_compact_fallback(grid: &mut CellGrid, label: &str, exit_hint: &str
                 max_cols,
                 primary,
                 fg,
-                banner_bg,
+                banner.bg,
                 CellModifiers::BOLD,
             );
         }
@@ -303,8 +289,8 @@ pub fn render_compact_fallback(grid: &mut CellGrid, label: &str, exit_hint: &str
             0,
             max_cols,
             clean_label.as_ref(),
-            theme.float_fg,
-            banner_bg,
+            text_fg,
+            banner.bg,
             CellModifiers::BOLD,
         );
         let _ = write_clamped(
@@ -313,8 +299,8 @@ pub fn render_compact_fallback(grid: &mut CellGrid, label: &str, exit_hint: &str
             0,
             max_cols,
             clean_hint.as_ref(),
-            theme.dialog_key_fg,
-            banner_bg,
+            key_fg,
+            banner.bg,
             CellModifiers::BOLD,
         );
     }
@@ -349,25 +335,25 @@ mod tests {
         let theme = UiTheme::default();
         let mut grid = CellGrid::new(80, 24);
         render_progress(&progress(false), &mut grid, &theme);
-        // Two text rows plus the border end right above the statusline (22).
+        // Two text rows end right above the statusline (22).
         let bottom = 24 - PROGRESS_BOTTOM_ROWS - 1;
-        assert!(row_text(&grid, bottom).trim_end().ends_with('╯'));
-        assert!(row_text(&grid, bottom - 3).trim_end().ends_with('╮'));
-        let header = row_text(&grid, bottom - 2);
+        let header = row_text(&grid, bottom - 1);
         // frame 11 wraps to the second spinner frame.
-        assert!(header.contains("rust_analyzer ⠙"), "{header:?}");
-        let item = row_text(&grid, bottom - 1);
+        assert!(header.contains("▎ rust_analyzer ⠙"), "{header:?}");
+        let item = row_text(&grid, bottom);
         assert!(
-            item.contains("3/12: ruvi-core (25%)  cargo clippy"),
+            item.contains("▎ 3/12: ruvi-core (25%)  cargo clippy"),
             "{item:?}"
         );
-        // One free column at the right edge, rounded border.
-        assert_eq!(row_text(&grid, bottom).chars().last(), Some(' '));
-        assert!(row_text(&grid, bottom).contains('╰'));
+        // One free column at the right edge, after the block's padding.
+        let edge = grid.get(bottom, 80 - 1 - PROGRESS_RIGHT_MARGIN).unwrap();
+        assert_eq!(edge.bg, theme.block_bg());
+        assert_ne!(grid.get(bottom, 79).unwrap().bg, theme.block_bg());
+        assert_eq!(row_text(&grid, bottom - 2).trim(), "");
 
         let mut grid = CellGrid::new(80, 24);
         render_progress(&progress(true), &mut grid, &theme);
-        assert!(row_text(&grid, bottom - 2).contains("rust_analyzer ✔"));
+        assert!(row_text(&grid, bottom - 1).contains("rust_analyzer ✔"));
     }
 
     #[test]
@@ -376,11 +362,12 @@ mod tests {
         let mut grid = CellGrid::new(80, 24);
         render_progress(&progress(false), &mut grid, &theme);
         let bottom = 24 - PROGRESS_BOTTOM_ROWS - 1;
-        let header = row_text(&grid, bottom - 2);
-        let col = u16::try_from(header.find("rust_analyzer").unwrap()).unwrap();
-        let cell = grid.get(bottom - 2, col).unwrap();
+        let header = row_text(&grid, bottom - 1);
+        let byte = header.find("rust_analyzer").unwrap();
+        let col = u16::try_from(header[..byte].chars().count()).unwrap();
+        let cell = grid.get(bottom - 1, col).unwrap();
         assert_eq!(cell.fg, theme.progress_title_fg);
-        assert_eq!(cell.bg, theme.float_bg);
+        assert_eq!(cell.bg, theme.block_bg());
     }
 
     #[test]

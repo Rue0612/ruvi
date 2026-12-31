@@ -5,12 +5,13 @@ use std::ffi::OsStr;
 use std::fs::File;
 use std::io::{self, PipeReader, Read as _};
 use std::os::unix::net::UnixStream;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use ruvi_core::packages::PackageError;
 use ruvi_core::packages::manager::Manager;
+use ruvi_core::persistence::{create_private_dir, write_private_transient};
 use ruvi_core::plugin_env::plugin_env;
 use ruvi_core::sandbox::{
     BUBBLEWRAP_PROGRAM, SandboxLauncher, ServiceBubblewrap, ServiceGrants, Trampoline,
@@ -27,7 +28,7 @@ use super::request::{Reply, Request, StartParams, send};
 use super::server::note;
 use super::table::{Claim, Slot, Table};
 use super::work::{self, Failed, Job, WorkLimits};
-use crate::config::{XdgPaths, ensure_secure_dir, write_secure_file};
+use crate::config::XdgPaths;
 use crate::service::{Found, Services, explain, with_disk};
 
 /// How long after a service had to be gone Ruvi still waits for it.
@@ -102,9 +103,11 @@ impl Answers {
         loop {
             let (services, params) = (Services::new(self.paths.clone()), params.clone());
             let path_var = search_path(&env).map(OsStr::to_owned);
-            let found = with_disk(move || {
+            let (project, found) = with_disk(move || {
                 let opened = params.project()?;
-                services.find(&params.plugin, &opened, path_var.as_deref())
+                let project = folder_name(opened.real());
+                let found = services.find(&params.plugin, &opened, path_var.as_deref())?;
+                Ok((project, found))
             })?;
             let key = (plugin.to_owned(), found.access.folders.key().to_owned());
             let claim = self
@@ -118,10 +121,12 @@ impl Answers {
                     });
                 }
                 Claim::Held => return Err("its plugin is being removed".to_owned()),
+                Claim::Quitting => return Err("Ruvi is quitting its services".to_owned()),
                 // Then everything is read again: the wait can be long.
                 Claim::Busy if self.table.settle(&key, end) => {}
                 Claim::Busy => return Err("the one that ran before is still ending".to_owned()),
                 Claim::Free(slot, ends) => {
+                    slot.named(&project);
                     self.launch(found, env, slot, ends)?;
                     return Ok(ServiceStartResult {
                         state: ServiceState::Started,
@@ -178,6 +183,12 @@ impl Answers {
     }
 }
 
+/// The last part of `folder`, or all of it.
+fn folder_name(folder: &Path) -> String {
+    let name = folder.file_name().unwrap_or(folder.as_os_str());
+    name.to_string_lossy().into_owned()
+}
+
 /// Where a service starts.
 struct Start {
     sockets: PathBuf,
@@ -204,7 +215,7 @@ impl Start {
         let mut never = Vec::new();
         for folder in [&sockets.client, &sockets.inside].map(|socket| socket.parent()) {
             let folder = folder.ok_or("its sockets have no folder")?;
-            ensure_secure_dir(folder).map_err(|err| format!("{}: {err}", folder.display()))?;
+            create_private_dir(folder).map_err(|err| format!("{}: {err}", folder.display()))?;
             never.push(folder.to_path_buf());
         }
         let mut policy = found.prepare()?;
@@ -246,7 +257,7 @@ impl Start {
             self.paths
                 .state_dir
                 .join(format!("{}-{}-service.log", slot.plugin(), folders.key()));
-        let written = write_secure_file(&log, b"")
+        let written = write_private_transient(&log, b"")
             .and_then(|()| File::options().append(true).open(&log))
             .map_err(|err| format!("cannot write {}: {err}", log.display()))?;
         let job = Job {

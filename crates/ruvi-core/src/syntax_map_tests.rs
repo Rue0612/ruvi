@@ -121,7 +121,7 @@ fn edit_bytes(editor: &mut EditorState, id: BufferId, start: usize, end: usize, 
 #[test]
 fn zc_zo_za_zm_zr_follow_fold_ranges() {
     let (_tmp, registry) = registry();
-    let text = "[\n  1\n]\n{\n  \"a\": [\n    2\n  ]\n}\n";
+    let text = "[\n  1\n]\n{\n  \"a\": [\n    2\n  ]\n}\n\n";
     let (mut editor, _id) = editor_with(text, "/x/a.json");
     editor.set_grammar_registry(registry);
     editor.sync_syntax(BUDGET);
@@ -230,7 +230,7 @@ fn closed_folds_follow_edits() {
     editor
         .buffer_mut(id)
         .unwrap()
-        .replace_from_disk(Buffer::from_text("{\n}\n"));
+        .replace_from_disk(Buffer::from_text("{\n}\n"), None);
     editor.sync_syntax(BUDGET);
     assert_eq!(editor.closed_folds(), []);
 }
@@ -247,7 +247,7 @@ fn reload_reparses_from_scratch() {
     editor
         .buffer_mut(id)
         .unwrap()
-        .replace_from_disk(Buffer::from_text("[null]\n"));
+        .replace_from_disk(Buffer::from_text("[null]\n"), None);
     editor.sync_syntax(BUDGET);
     let row0 = groups_on_row(&editor, 0);
     assert!(

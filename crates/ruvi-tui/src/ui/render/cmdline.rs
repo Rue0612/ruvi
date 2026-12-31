@@ -1,13 +1,22 @@
 //! Drawing of the command line and its Ex completion popup.
 
-use compact_str::CompactString;
 use ruvi_core::visible_text::visible_grapheme;
 
 use super::*;
+use crate::ui::PluginRole;
+use crate::ui::block::{Block, TEXT_AT, draw_block};
+use crate::ui::block_row::{BlockRow, select_block_row};
+use crate::ui::overlays::width;
 
 /// Drawn in the last column when a double-width glyph does not fit there and
 /// wraps to the next row, as Vim and Neovim do.
 const WIDE_WRAP_FILLER: char = '>';
+
+/// Blank columns between a candidate and what it does.
+const DETAIL_GAP: usize = 2;
+
+/// Fewest columns of a screen that shows the completion popup.
+const MIN_POPUP_COLS: u16 = 8;
 
 /// Column of the first text cell, right after the one-cell prompt.
 const TEXT_START_COL: usize = 1;
@@ -22,7 +31,7 @@ struct PlacedGlyph {
     /// Byte offset of the grapheme in the command-line text.
     byte: usize,
     pos: LayoutPos,
-    glyph: CompactString,
+    glyph: String,
     width: usize,
 }
 
@@ -183,9 +192,8 @@ pub(super) fn render_cmdline(
 }
 
 /// Draws the Ex completion popup in the rows right above the command line
-/// (`cmd_row` is its top row), left-aligned with the word being completed,
-/// which starts at screen column `word_col`. Styled like the key hints
-/// panel: panel background, key-colored labels, muted details.
+/// (`cmd_row` is its top row): one block, its text in line with the word being
+/// completed, which starts at screen column `word_col`.
 fn render_cmdline_completion(
     completion: &ruvi_core::editor::CmdlineCompletionSnapshot,
     word_col: usize,
@@ -193,67 +201,50 @@ fn render_cmdline_completion(
     cmd_row: u16,
     theme: &UiTheme,
 ) {
-    let rows = u16::try_from(completion.items.len())
-        .unwrap_or(u16::MAX)
-        .min(cmd_row);
-    if rows == 0 || grid.width() < 8 {
+    let widest = |text: fn(&(String, String)) -> &str| {
+        let widths = completion.items.iter().map(text).map(width);
+        widths.max().unwrap_or(0)
+    };
+    let (label_width, detail_width) = (widest(|item| &item.0), widest(|item| &item.1));
+    let gap = if detail_width > 0 { DETAIL_GAP } else { 0 };
+    let block = Block::default();
+    let (wide, tall) = block.size(label_width + gap + detail_width, completion.items.len());
+    let (wide, tall) = (wide.min(grid.width()), tall.min(cmd_row));
+    if tall == 0 || grid.width() < MIN_POPUP_COLS {
         return;
     }
-    let label_width = completion
-        .items
-        .iter()
-        .map(|(l, _)| UnicodeWidthStr::width(sanitize_text(l).as_ref()))
-        .max()
-        .unwrap_or(0);
-    let detail_width = completion
-        .items
-        .iter()
-        .map(|(_, d)| UnicodeWidthStr::width(sanitize_text(d).as_ref()))
-        .max()
-        .unwrap_or(0);
-    let gap = if detail_width > 0 { 2 } else { 0 };
-    // One cell of padding on each side.
-    let wanted = label_width + gap + detail_width + 2;
-    let width = u16::try_from(wanted).unwrap_or(u16::MAX).min(grid.width());
-    let left = u16::try_from(word_col)
-        .unwrap_or(u16::MAX)
-        .min(grid.width().saturating_sub(width));
-    let first_row = cmd_row - rows;
-    for (i, (label, detail)) in completion.items.iter().take(usize::from(rows)).enumerate() {
-        let row = first_row + u16::try_from(i).unwrap_or(0);
-        let selected = completion.selected == Some(i);
-        let bg = if selected {
-            theme.cursorline_bg
+    let left = u16::try_from(word_col).unwrap_or(u16::MAX);
+    let area = Rect {
+        row: cmd_row - tall,
+        col: left.saturating_sub(TEXT_AT).min(grid.width() - wide),
+        width: wide,
+        height: tall,
+    };
+    let inner = draw_block(grid, area, &block, theme);
+    let room = usize::from(inner.width);
+    let muted = theme.plugin_fg(PluginRole::Muted);
+    for (index, (row, (label, detail))) in (inner.row..cmd_row).zip(&completion.items).enumerate() {
+        let selected = completion.selected == Some(index);
+        let (look, weight) = if selected {
+            (
+                select_block_row(grid, row, area, theme),
+                CellModifiers::BOLD,
+            )
         } else {
-            theme.float_bg
+            (BlockRow::plain(theme.block_bg()), CellModifiers::NONE)
         };
-        for c in left..left + width {
-            grid.set_cell_with_char(row, c, ' ', theme.float_fg, bg, None, CellModifiers::NONE);
-        }
-        let end = left + width;
-        let mut col = write_span(
-            grid,
-            row,
-            left + 1,
-            end,
-            sanitize_text(label).as_ref(),
-            theme.which_key_group_fg,
-            bg,
-            CellModifiers::NONE,
-        );
-        if !detail.is_empty() {
-            let detail_col = left + 1 + u16::try_from(label_width + gap).unwrap_or(0);
-            col = col.max(detail_col);
-            write_span(
-                grid,
-                row,
-                col,
-                end,
-                sanitize_text(detail).as_ref(),
-                theme.which_key_separator_fg,
-                bg,
-                CellModifiers::NONE,
-            );
-        }
+        let pad = " ".repeat(label_width + gap - width(label));
+        let spans = [
+            (label.clone(), theme.float_fg, weight),
+            (pad, muted, CellModifiers::NONE),
+            (detail.clone(), muted, CellModifiers::NONE),
+        ];
+        // Without a detail there is nothing after the label.
+        let spans = if detail.is_empty() {
+            &spans[..1]
+        } else {
+            &spans
+        };
+        look.put(grid, (row, inner.col), spans, room);
     }
 }

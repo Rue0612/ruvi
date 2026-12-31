@@ -19,13 +19,13 @@ use std::time::Duration;
 use tokio::sync::mpsc as async_mpsc;
 
 use super::connection::Incoming;
-use super::manager::{LspManager, ServerDefinition, WorkspaceTrust};
+use super::manager::{LspManager, ServerDefinition, ServerEvent, ServerKey, WorkspaceTrust};
 use super::progress;
 #[cfg(test)]
 pub(super) use super::sync_docs::Documents;
 #[cfg(not(test))]
 use super::sync_docs::Documents;
-use super::sync_pending::Question;
+use super::sync_pending::{Question, spawn_resolve};
 
 /// How long [`SyncHandle::shutdown`] waits for servers to exit.
 pub const SHUTDOWN_WAIT: Duration = Duration::from_secs(2);
@@ -173,7 +173,7 @@ fn run(
         .enable_all()
         .build()
     else {
-        tracing::warn!(target: "ruvi::lsp", "cannot start the async runtime");
+        log::warn!(target: "ruvi::lsp", "cannot start the async runtime");
         return;
     };
     runtime.block_on(async move {
@@ -188,8 +188,17 @@ fn run(
                     Some(Msg::Doc(SyncCommand::Nav(request))) => {
                         docs.ask(Question::Nav(request, notices.clone()));
                     }
+                    Some(Msg::Doc(SyncCommand::InlayHints(request))) => {
+                        docs.ask(Question::InlayHints(request, notices.clone()));
+                    }
                     Some(Msg::Doc(SyncCommand::Completion(request))) => {
                         docs.ask(Question::Completion(request, notices.clone()));
+                    }
+                    Some(Msg::Doc(SyncCommand::Find(request))) => {
+                        docs.ask(Question::Find(request, notices.clone()));
+                    }
+                    Some(Msg::Doc(SyncCommand::Resolve(request))) => {
+                        spawn_resolve(docs.attached_clients(&request.path), *request, notices);
                     }
                     Some(Msg::Doc(SyncCommand::Refactor(request))) => {
                         docs.ask(Question::Refactor(request, notices.clone()));
@@ -216,6 +225,13 @@ fn run(
                                 root: key.root,
                             });
                         }
+                        for (key, file) in docs.library_questions.drain(..) {
+                            notices.send(SyncNotice::Libraries {
+                                server: key.name,
+                                root: key.root,
+                                file,
+                            });
+                        }
                         for key in docs.off_limits.drain(..) {
                             notices.send(SyncNotice::OffLimits { root: key.root });
                         }
@@ -226,28 +242,39 @@ fn run(
                     docs.finish_start(finished);
                     publish(&docs);
                 }
-                Some((key, message)) = events.recv() => match &message {
-                    Incoming::Notification(note)
-                        if note.method == "textDocument/publishDiagnostics" =>
-                    {
-                        if let Some(update) = docs.diagnostics(&key, note.params.clone()) {
-                            notices.send(SyncNotice::Diagnostics(update));
+                Some((key, event)) = events.recv() => match event {
+                    ServerEvent::Message(message) => on_message(&mut docs, notices, &key, message),
+                    ServerEvent::Ended => {
+                        if docs.server_ended(&key) {
+                            publish(&docs);
+                            notices.send(SyncNotice::Stopped { server: key.name });
                         }
                     }
-                    Incoming::Notification(note) if note.method == "$/progress" => {
-                        if let Some(event) = progress::parse(&key.name, note.params.clone()) {
-                            notices.send(SyncNotice::Progress(event));
-                        }
-                    }
-                    Incoming::Request(req) => {
-                        tracing::debug!(target: "ruvi::lsp", "{}: unhandled request {}", key.name, req.method);
-                    }
-                    Incoming::Notification(_) => {}
                 },
             }
         }
         docs.manager.stop_all().await;
     });
+}
+
+/// Passes on what the server `key` sent.
+fn on_message(docs: &mut Documents, notices: &Notifier, key: &ServerKey, message: Incoming) {
+    match message {
+        Incoming::Notification(note) if note.method == "textDocument/publishDiagnostics" => {
+            if let Some(update) = docs.diagnostics(key, note.params) {
+                notices.send(SyncNotice::Diagnostics(update));
+            }
+        }
+        Incoming::Notification(note) if note.method == "$/progress" => {
+            if let Some(event) = progress::parse(&key.name, note.params) {
+                notices.send(SyncNotice::Progress(event));
+            }
+        }
+        Incoming::Request(req) => {
+            log::debug!(target: "ruvi::lsp", "{}: unhandled request {}", key.name, req.method);
+        }
+        Incoming::Notification(_) => {}
+    }
 }
 
 #[cfg(test)]

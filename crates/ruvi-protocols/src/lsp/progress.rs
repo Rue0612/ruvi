@@ -6,7 +6,11 @@
 //! percentage) and drops reports that are not work done progress (partial
 //! results reuse `$/progress` with other payloads).
 
-use lsp_types::{NumberOrString, ProgressParams, ProgressParamsValue, WorkDoneProgress};
+use lsp_types::{
+    ProgressParams, ProgressToken, WorkDoneProgressBegin, WorkDoneProgressEnd,
+    WorkDoneProgressReport,
+};
+use serde::Deserialize;
 use serde_json::Value;
 
 /// The highest percentage the protocol allows.
@@ -49,16 +53,25 @@ pub enum ProgressKind {
     },
 }
 
+/// The `value` of a work done progress; each type checks its own `kind`.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum WorkDoneProgress {
+    Begin(WorkDoneProgressBegin),
+    Report(WorkDoneProgressReport),
+    End(WorkDoneProgressEnd),
+}
+
 /// The [`ProgressEvent`] in the params of a `$/progress` notification from
 /// `server`; `None` when they are not work done progress.
 #[must_use]
 pub fn parse(server: &str, params: Option<Value>) -> Option<ProgressEvent> {
     let params: ProgressParams = serde_json::from_value(params?).ok()?;
     let token = match params.token {
-        NumberOrString::Number(n) => n.to_string(),
-        NumberOrString::String(s) => s,
+        ProgressToken::Int(n) => n.to_string(),
+        ProgressToken::String(s) => s,
     };
-    let ProgressParamsValue::WorkDone(progress) = params.value;
+    let progress: WorkDoneProgress = serde_json::from_value(params.value).ok()?;
     let kind = match progress {
         WorkDoneProgress::Begin(begin) => ProgressKind::Begin {
             title: begin.title,

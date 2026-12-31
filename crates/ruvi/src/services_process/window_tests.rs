@@ -7,6 +7,7 @@ use std::path::Path;
 use rustix::process::{Pid, Signal, kill_process};
 use tempfile::TempDir;
 
+use super::super::place::ServicesLock;
 use super::super::server::tests::{PROBE_MARK, user};
 use super::*;
 use crate::service::tests::needs::{Need, available};
@@ -17,7 +18,7 @@ const TICK: Duration = Duration::from_millis(5);
 /// A user without any process yet. `None` where the machine refuses sockets.
 fn new_user() -> Option<TempDir> {
     let tmp = available(&[Need::UnixSocket]).then(|| tempfile::tempdir().unwrap())?;
-    std::fs::create_dir(tmp.path().join("run")).unwrap();
+    ruvi_core::persistence::create_private_dir(&tmp.path().join("run")).unwrap();
     Some(tmp)
 }
 
@@ -53,15 +54,8 @@ pub(crate) fn impatient_window(home: &Path) -> ServicesProcess {
 }
 
 /// Makes the user's process look as if it ran, but it never listens.
-pub(crate) fn lock(home: &Path) -> std::fs::File {
-    // A program that another test starts has the file of an earlier lock open
-    // for a moment.
-    let mut lock = None;
-    until("no process runs", || {
-        lock = place(home).lock().unwrap();
-        lock.is_some()
-    });
-    lock.unwrap()
+pub(crate) fn lock(home: &Path) -> ServicesLock {
+    place(home).lock().unwrap().expect("no process runs")
 }
 
 /// A process that says the same to every request, and keeps what it was asked.

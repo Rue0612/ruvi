@@ -283,7 +283,7 @@ fn a_late_question_about_the_disk_is_answered_for_the_file_it_names() {
     session.editor.open_file(&other).unwrap();
     session.type_new();
 
-    assert_eq!(session.run(Action::NextTab(1)), Step::Stop);
+    assert_eq!(session.run(Action::NextTab(None)), Step::Stop);
     assert_eq!(session.on_disk("main.rs"), "theirs\n");
     session.editor.set_dialog(None);
     session.services.dialog = crate::app::dialog::DialogState::default();

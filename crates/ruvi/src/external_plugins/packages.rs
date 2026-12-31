@@ -22,7 +22,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 
-use ruvi_core::overlays::{DialogChoice, DialogSnapshot};
+use ruvi_core::overlays::{DialogChoice, DialogKind, DialogSnapshot};
 use ruvi_core::packages::manager::{Dirs, Kind, Manager, Outcome, Report, Wanted};
 use ruvi_core::packages::servers::ServerCatalog;
 use ruvi_core::packages::status::{self, Entry};
@@ -35,7 +35,7 @@ use ruvi_protocols::plugin::{
 use ruvi_protocols::plugin_host::HostCall;
 use serde_json::Value;
 
-use super::confirm::{build_prefixed_title, sanitize_line};
+use super::confirm::{asker, sanitize_line};
 use super::{invalid, to_value};
 use crate::config::XdgPaths;
 use crate::service::Services;
@@ -246,21 +246,17 @@ fn parse_run_params(params: &Value) -> Result<PackagesRunParams, ResponseError> 
             "`names` has more than {MAX_NAMES_PER_RUN} entries"
         )));
     }
-    if let Some(bad) = params.names.iter().find(|n| !valid_name(n)) {
+    if let Some(bad) = params
+        .names
+        .iter()
+        .find(|n| n.len() > MAX_NAME_LEN || !ruvi_core::packages::valid_name(n))
+    {
         return Err(invalid(format!(
-            "`{}` is not a package name (letters, digits, `.`, `_` and `-`, at most {MAX_NAME_LEN} bytes)",
+            "`{}` is not a package name (ASCII letters, digits, `_` and `-`, not starting with `-`, at most {MAX_NAME_LEN} bytes)",
             bad.escape_debug()
         )));
     }
     Ok(params)
-}
-
-fn valid_name(name: &str) -> bool {
-    !name.is_empty()
-        && name.len() <= MAX_NAME_LEN
-        && name
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
 }
 
 /// Removing anything, and any change to a plugin (which is code that runs),
@@ -283,7 +279,7 @@ fn confirm_dialog(plugin: &str, params: &PackagesRunParams) -> DialogSnapshot {
     );
     let names = params.names.join(", ");
     DialogSnapshot::new(
-        build_prefixed_title(plugin, CONFIRM_TITLE),
+        CONFIRM_TITLE,
         vec![header, names],
         vec![
             DialogChoice::new("Deny", Some('n')),
@@ -296,6 +292,8 @@ fn confirm_dialog(plugin: &str, params: &PackagesRunParams) -> DialogSnapshot {
         ],
         DENY_CHOICE,
     )
+    .asked_by(asker(plugin))
+    .of_kind(DialogKind::Caution)
 }
 
 const fn kind(kind: PackageKind) -> &'static str {

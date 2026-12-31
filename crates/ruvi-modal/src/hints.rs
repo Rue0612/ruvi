@@ -4,11 +4,13 @@
 //! (`<leader>`, `g`, `z`, `[`, `]`, `<C-w>`), an operator waiting for a motion
 //! (`d`, `y`, `c`, ...), a text object (`di`, `va`), a register (`"`) or a mark
 //! (`'`, `` ` ``). Bindings come from the [`crate::KeymapRegistry`] with their
-//! descriptions; Vim's built-in commands come from the tables below.
-
-use compact_str::CompactString;
+//! descriptions; Vim's built-in commands come from `hint_tables.rs`.
 
 use crate::grammar::LiteralArg;
+use crate::hint_tables::{
+    AI_TEXT_OBJECTS, CAPITAL_Z_KEYS, G_MOTIONS, G_NORMAL, G_VISUAL, MOTIONS, NEXT_KEYS, PREV_KEYS,
+    TEXT_OBJECTS, WINDOW_KEYS, Z_KEYS,
+};
 use crate::scopes::{
     KeyCode, KeyContinuation, KeyModifiers, KeyPress, ScopeContext, hint_key_order,
 };
@@ -129,6 +131,7 @@ impl ModalEngine {
                 }
             }
             [k] if *k == KeyPress::char('z') && normal_or_visual => Z_KEYS,
+            [k] if *k == KeyPress::char('Z') && self.mode == Mode::Normal => CAPITAL_Z_KEYS,
             [k] if *k == KeyPress::char(']') && normal_or_visual => NEXT_KEYS,
             [k] if *k == KeyPress::char('[') && normal_or_visual => PREV_KEYS,
             [k] if *k == KeyPress::ctrl('w') && normal_or_visual => WINDOW_KEYS,
@@ -216,12 +219,9 @@ impl ModalEngine {
             return String::new();
         }
         match self.grammar.pending_op.as_ref() {
-            Some(OperatorKind::Delete) => "d",
-            Some(OperatorKind::Change) => "c",
-            Some(OperatorKind::Yank) => "y",
-            Some(OperatorKind::Indent) => ">",
             Some(OperatorKind::Dedent) => "<lt>",
             Some(OperatorKind::Hook(_)) | None => "",
+            Some(op) => op.notation(),
         }
         .to_owned()
     }
@@ -274,7 +274,7 @@ fn builtin(key: &str, desc: &str, group: bool) -> KeyContinuation {
         .unwrap_or_else(|| KeyPress::char('?'));
     KeyContinuation {
         key,
-        description: CompactString::from(desc),
+        description: String::from(desc),
         group,
     }
 }
@@ -284,172 +284,6 @@ fn builtin(key: &str, desc: &str, group: bool) -> KeyContinuation {
 pub(crate) fn sort(hints: &mut [KeyContinuation]) {
     hints.sort_by_key(|h| (h.group, hint_key_order(h.key)));
 }
-
-/// Motions after an operator (`d`, `c`, `y`, ...).
-const MOTIONS: &[(&str, &str)] = &[
-    ("h", "Left"),
-    ("j", "Down"),
-    ("k", "Up"),
-    ("l", "Right"),
-    ("w", "Next word"),
-    ("W", "Next WORD"),
-    ("b", "Previous word"),
-    ("B", "Previous WORD"),
-    ("e", "Next end of word"),
-    ("E", "Next end of WORD"),
-    ("0", "Start of line"),
-    ("^", "First non-blank character"),
-    ("$", "End of line"),
-    ("_", "Current line"),
-    ("+", "First character of next line"),
-    ("-", "First character of previous line"),
-    ("|", "Screen column"),
-    ("G", "Last line"),
-    ("%", "Matching bracket"),
-    ("{", "Previous empty line"),
-    ("}", "Next empty line"),
-    ("(", "Previous sentence"),
-    (")", "Next sentence"),
-    ("f", "Move to next char"),
-    ("F", "Move to previous char"),
-    ("t", "Move before next char"),
-    ("T", "Move before previous char"),
-    (";", "Next ftFT"),
-    (",", "Previous ftFT"),
-    ("H", "Top of screen"),
-    ("M", "Middle of screen"),
-    ("L", "Bottom of screen"),
-    ("/", "Search forward"),
-    ("?", "Search backward"),
-    ("n", "Next search result"),
-    ("N", "Previous search result"),
-];
-
-/// Text objects after `i` / `a`.
-const TEXT_OBJECTS: &[(&str, &str)] = &[
-    ("w", "word"),
-    ("W", "WORD"),
-    ("s", "sentence"),
-    ("p", "paragraph"),
-    ("b", "[(]) block"),
-    ("(", "[(]) block"),
-    (")", "[(]) block"),
-    ("B", "[{}] block"),
-    ("{", "[{}] block"),
-    ("}", "[{}] block"),
-    ("[", "[] block"),
-    ("]", "[] block"),
-    ("<lt>", "<> block"),
-    (">", "<> block"),
-    ("\"", "\" string"),
-    ("'", "' string"),
-    ("`", "` string"),
-];
-
-/// Text objects after `i` / `a` with `mini.ai` on (last two: `n`, `l`).
-const AI_TEXT_OBJECTS: &[(&str, &str)] = &[
-    ("w", "word"),
-    ("W", "WORD"),
-    ("s", "sentence"),
-    ("p", "paragraph"),
-    ("b", ")]} block"),
-    ("(", "[(]) block"),
-    (")", "[(]) block with whitespace"),
-    ("B", "[{}] block"),
-    ("{", "[{}] block"),
-    ("}", "[{}] block with whitespace"),
-    ("[", "[] block"),
-    ("]", "[] block with whitespace"),
-    ("<lt>", "<> block"),
-    (">", "<> block with whitespace"),
-    ("\"", "\" string"),
-    ("'", "' string"),
-    ("`", "` string"),
-    ("q", "quote `\"'"),
-    ("a", "argument"),
-    ("f", "function call"),
-    ("t", "tag"),
-    ("_", "between _ (any punctuation)"),
-    ("n", "next textobject"),
-    ("l", "last textobject"),
-];
-
-/// `g` motions usable after an operator.
-const G_MOTIONS: &[(&str, &str)] = &[
-    ("g", "First line"),
-    ("j", "Down (screen line)"),
-    ("k", "Up (screen line)"),
-    ("0", "Start of screen line"),
-    ("^", "First non-blank of screen line"),
-    ("$", "End of screen line"),
-    ("_", "Last non-blank character"),
-    ("e", "Previous end of word"),
-    ("E", "Previous end of WORD"),
-];
-
-const G_VISUAL: &[(&str, &str)] = &[
-    ("g", "First line"),
-    ("j", "Down (screen line)"),
-    ("k", "Up (screen line)"),
-    ("0", "Start of screen line"),
-    ("^", "First non-blank of screen line"),
-    ("$", "End of screen line"),
-    ("_", "Last non-blank character"),
-    ("e", "Previous end of word"),
-    ("E", "Previous end of WORD"),
-    ("t", "Next tab"),
-    ("T", "Previous tab"),
-];
-
-const G_NORMAL: &[(&str, &str)] = &[
-    ("g", "First line"),
-    ("j", "Down (screen line)"),
-    ("k", "Up (screen line)"),
-    ("0", "Start of screen line"),
-    ("^", "First non-blank of screen line"),
-    ("$", "End of screen line"),
-    ("_", "Last non-blank character"),
-    ("e", "Previous end of word"),
-    ("E", "Previous end of WORD"),
-    ("t", "Next tab"),
-    ("T", "Previous tab"),
-    ("J", "Join lines without spaces"),
-    ("v", "Last visual selection"),
-    (";", "Older change"),
-    (",", "Newer change"),
-];
-
-const Z_KEYS: &[(&str, &str)] = &[
-    ("z", "Center this line"),
-    ("t", "Top this line"),
-    ("b", "Bottom this line"),
-    ("a", "Toggle fold under cursor"),
-    ("c", "Close fold under cursor"),
-    ("o", "Open fold under cursor"),
-    ("M", "Close all folds"),
-    ("R", "Open all folds"),
-];
-
-const NEXT_KEYS: &[(&str, &str)] = &[("c", "Next change"), ("d", "Next diagnostic")];
-
-const PREV_KEYS: &[(&str, &str)] = &[("c", "Previous change"), ("d", "Previous diagnostic")];
-
-const WINDOW_KEYS: &[(&str, &str)] = &[
-    ("c", "Close window"),
-    ("q", "Quit a window"),
-    ("o", "Close all other windows"),
-    ("h", "Go to the left window"),
-    ("j", "Go to the down window"),
-    ("k", "Go to the up window"),
-    ("l", "Go to the right window"),
-    ("w", "Switch windows"),
-    ("W", "Switch windows backwards"),
-    ("=", "Equally high and wide"),
-    ("<lt>", "Decrease width"),
-    (">", "Increase width"),
-    ("+", "Increase height"),
-    ("-", "Decrease height"),
-];
 
 #[cfg(test)]
 mod tests {
@@ -469,7 +303,7 @@ mod tests {
         hints
             .hints
             .iter()
-            .map(|h| (h.key.to_notation(), h.description.to_string(), h.group))
+            .map(|h| (h.key.to_notation(), h.description.clone(), h.group))
             .collect()
     }
 
@@ -538,6 +372,14 @@ mod tests {
             g.contains(&("g".into(), "First line".into(), false)),
             "{g:?}"
         );
+        assert!(
+            g.contains(&("c".into(), "Toggle comment".into(), false)),
+            "{g:?}"
+        );
+        press(&mut engine, "<Esc>");
+        press(&mut engine, "Z");
+        let quit = keys(&engine.key_hints().unwrap());
+        assert_eq!(quit[0], ("Q".into(), "Close without saving".into(), false));
         press(&mut engine, "<Esc>");
         press(&mut engine, "<C-w>");
         let w = keys(&engine.key_hints().unwrap());

@@ -284,7 +284,7 @@ fn a_view_names_the_line_of_its_cursor() {
         keys: vec![ViewKey {
             key: "i".to_owned(),
             action: "install".to_owned(),
-            desc: String::new(),
+            ..ViewKey::default()
         }],
         ..View::default()
     };
@@ -302,4 +302,32 @@ fn a_view_names_the_line_of_its_cursor() {
     assert_eq!(line(&mut views), Some(3), "an update keeps it");
     views.update("store", id, view(Some(9))).unwrap();
     assert_eq!(line(&mut views), Some(4), "never past the end");
+}
+
+#[test]
+fn a_view_is_told_its_room_once_each_time_it_changes() {
+    let mut views = PluginViews::new(SIZES);
+    views.set_screen(Some((100, 30)));
+    let list = ruvi_protocols::plugin::View {
+        list: true,
+        ..Default::default()
+    };
+    let id = views.open("demo", list).unwrap();
+    let (cols, _) = views.tell_room(id).expect("the screen is known");
+    // What it was told at `ui/open` is not said again.
+    views.set_screen(Some((100, 30)));
+    assert_eq!(views.take_outgoing().len(), 0);
+
+    views.set_screen(Some((60, 30)));
+    views.set_screen(Some((60, 30)));
+    let sent = views.take_outgoing();
+    let [Outgoing::Resized { params, .. }] = sent.as_slice() else {
+        panic!("one `ui/resized`, got {}", sent.len());
+    };
+    assert_eq!(params.view, id);
+    assert!(params.cols < cols, "{} < {cols}", params.cols);
+
+    // Too small to draw: nothing to lay out for.
+    views.set_screen(Some((10, 3)));
+    assert_eq!(views.take_outgoing().len(), 0);
 }

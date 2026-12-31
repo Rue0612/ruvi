@@ -3,9 +3,9 @@
 
 use ruvi_core::editor::EditorState;
 use ruvi_modal::{
-    Action, CommandId, DispatchOutcome, ExCommand, LSP_INFO_COMMAND, LSP_RESTART_COMMAND,
-    LSP_TRUST_COMMAND, ModalEngine, ModalError, PLUGIN_RESTART_COMMAND, PLUGINS_INFO_COMMAND,
-    parse_ex_command,
+    Action, CHECK_HEALTH_COMMAND, CommandId, DispatchOutcome, ExCommand, LSP_INFO_COMMAND,
+    LSP_RESTART_COMMAND, LSP_TRUST_COMMAND, ModalEngine, ModalError, PLUGIN_RESTART_COMMAND,
+    PLUGINS_INFO_COMMAND, parse_ex_command,
 };
 
 #[test]
@@ -16,6 +16,9 @@ fn lifecycle_ex_commands_parse_optional_and_no_arg_forms() {
         ExCommand::Trust(Some("/tmp/proj".to_owned()))
     );
     assert_eq!(parse_ex_command(":lspinfo").unwrap(), ExCommand::LspInfo);
+    for typed in [":checkhealth", ":CheckHealth", ":che"] {
+        assert_eq!(parse_ex_command(typed).unwrap(), ExCommand::CheckHealth);
+    }
     assert!(parse_ex_command(":lspinfo extra").is_err());
     assert_eq!(
         parse_ex_command(":lsprestart").unwrap(),
@@ -51,6 +54,7 @@ fn lifecycle_ex_commands_dispatch_expected_custom_command_ids() {
             ExCommand::Trust(Some("/tmp/p".into())),
             format!("{LSP_TRUST_COMMAND} /tmp/p"),
         ),
+        (ExCommand::CheckHealth, CHECK_HEALTH_COMMAND.to_owned()),
         (ExCommand::LspInfo, LSP_INFO_COMMAND.to_owned()),
         (ExCommand::LspRestart(None), LSP_RESTART_COMMAND.to_owned()),
         (

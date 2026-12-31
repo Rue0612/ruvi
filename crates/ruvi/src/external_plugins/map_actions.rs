@@ -9,7 +9,7 @@
 
 use ruvi_core::editor::EditorState;
 use ruvi_core::flow::map::{MapDirection, PAN_ROWS};
-use ruvi_core::flow::{FlowTarget, FlowViewMode};
+use ruvi_core::flow::{FlowLayout, FlowTarget, FlowViewMode};
 use ruvi_modal::keymap_spec::{DefaultBinding, MAP_CONTEXT, MAP_EDIT_CONTEXT};
 use ruvi_protocols::plugin::{ReviewFocusParams, ReviewId};
 
@@ -51,12 +51,14 @@ pub(crate) const ENTER: &str = "map.enter";
 pub(crate) const UP: &str = "map.up";
 /// Opens the menu of the selected card.
 pub(crate) const ACTIONS: &str = "map.actions";
+/// Goes to the next card that waits for the user.
+pub(crate) const NEXT_WAITING: &str = "map.next_waiting";
 /// Goes back from the map: to the review it belongs to, or out of a map of
 /// cards, which closes.
 pub(crate) const BACK: &str = "map.back";
-/// Shows the next layer filter.
+/// Shows the next layer filter, or the next view of a map of cards.
 pub(crate) const NEXT_FILTER: &str = "map.next_filter";
-/// Shows the previous layer filter.
+/// Shows the previous layer filter, or the view before.
 pub(crate) const PREV_FILTER: &str = "map.prev_filter";
 /// Switches between a flow's map tab and its code (the review's tab).
 pub(crate) const TOGGLE_MAP: &str = "review.toggle_map";
@@ -101,10 +103,19 @@ pub(crate) const KEYS: &[DefaultBinding] = &[
     key("[n", PREV_NODE, "Previous node in the lesson order"),
     key("<CR>", ENTER, "Enter the selected node"),
     key("a", ACTIONS, "Show what the selected card can do"),
+    key("<C-n>", NEXT_WAITING, "Next card that waits for you"),
     key("-", UP, "Go up one level"),
     key("q", BACK, "Go back"),
-    key("<Tab>", NEXT_FILTER, "Next layer filter"),
-    key("<S-Tab>", PREV_FILTER, "Previous layer filter"),
+    key(
+        "<Tab>",
+        NEXT_FILTER,
+        "Next view of the cards, or layer filter",
+    ),
+    key(
+        "<S-Tab>",
+        PREV_FILTER,
+        "Previous view of the cards, or layer filter",
+    ),
 ];
 
 /// Told when the code on the screen is of a file the review deletes.
@@ -149,6 +160,8 @@ pub(crate) fn is_map_command(id: &str) -> bool {
 
 /// Told when a map key runs outside a map tab.
 const NO_MAP: &str = "No map in this tab";
+/// Told when no card of the map waits for the user.
+const NOTHING_WAITS: &str = "Nothing here waits for you";
 /// Told when a map of cards has no chat to go back to.
 const NO_OPEN_CHAT: &str = "No chat open yet";
 
@@ -172,6 +185,17 @@ impl PluginUi {
         if id == ACTIONS {
             return self.open_card_menu(editor);
         }
+        if id == NEXT_WAITING {
+            let went = self.maps.next_waiting(&mut self.flows, editor);
+            return (!went).then(|| NOTHING_WAITS.to_owned());
+        }
+        if (id == NEXT_FILTER || id == PREV_FILTER)
+            && self
+                .maps
+                .cycle_view(id == NEXT_FILTER, &mut self.flows, editor)
+        {
+            return None;
+        }
         let coding = self.maps.code_in(editor.active_tab_id()).is_some();
         if coding && self.code_command(id, editor) {
             return None;
@@ -188,8 +212,11 @@ impl PluginUi {
         };
         match id {
             SELECT_LEFT | SELECT_DOWN | SELECT_UP | SELECT_RIGHT => {
+                let map = view.layout_cached(session, map_sizes);
                 let moved = view.select_toward(session, map_sizes, direction(id));
-                if !moved && is_cards(session) {
+                // The end of a row in a folder is not the end of the folder.
+                let has_edge = session.layout == FlowLayout::Around && map.open_folder().is_none();
+                if !moved && has_edge {
                     let _ = view.leave_group(session);
                 }
             }
@@ -213,7 +240,7 @@ impl PluginUi {
                 return None;
             }
             NEXT_NODE | PREV_NODE => {
-                let _ = view.select_in_lesson(session, id == NEXT_NODE);
+                let _ = view.select_in_lesson(session, map_sizes, id == NEXT_NODE);
             }
             UP => {
                 if !view.leave_group(session) && session.back && is_cards(session) {

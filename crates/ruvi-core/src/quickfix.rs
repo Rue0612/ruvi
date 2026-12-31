@@ -34,6 +34,8 @@ pub struct QuickfixEntry {
     pub text: String,
     /// Severity classification.
     pub severity: DiagSeverity,
+    /// Diagnostic code (`E0308`), if it has one.
+    pub code: Option<String>,
 }
 
 /// Ordered list of diagnostic/search locations with a current cursor index.
@@ -71,6 +73,11 @@ impl QuickfixList {
     #[must_use]
     pub fn entries(&self) -> &[QuickfixEntry] {
         &self.entries
+    }
+
+    /// All of them, to follow the text.
+    pub(crate) const fn entries_mut(&mut self) -> &mut [QuickfixEntry] {
+        self.entries.as_mut_slice()
     }
 
     /// Returns the number of entries in this list.

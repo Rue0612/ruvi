@@ -6,7 +6,7 @@
 use std::fmt::Write as _;
 use std::path::Path;
 
-use ruvi_core::overlays::{DialogChoice, DialogSnapshot};
+use ruvi_core::overlays::{DialogChoice, DialogKind, DialogSnapshot};
 
 use super::dialog::{DialogOwner, DialogResolution};
 use crate::external_plugins::review_runs::RunningFile;
@@ -79,15 +79,16 @@ pub(crate) fn run_command(
             files,
             going,
             unsaved,
-            after_last,
+            answers,
+            by_itself,
         } => {
             let owner = DialogOwner::ReviewFinish(review);
-            let dialog = finish_dialog(&files, &going, &unsaved, after_last);
+            let dialog = finish_dialog(&files, &going, &unsaved, answers);
             if services.dialog.is_open() {
                 modal.set_status_message(Some(OTHER_QUESTION.to_owned()));
                 return;
             }
-            if after_last.is_some() {
+            if by_itself {
                 // It opens by itself: a key meant for the code is not its answer.
                 services.questions.opened(Instant::now());
             }
@@ -160,10 +161,11 @@ fn accept_file_dialog(path: &str, unopened: usize) -> DialogSnapshot {
         KEEP_REVIEWING,
     )
     .select(KEEP_REVIEWING)
+    .of_kind(DialogKind::Caution)
 }
 
 /// What a review's answers were, in words.
-fn answers(tally: Tally) -> String {
+fn answers_text(tally: Tally) -> String {
     let mut text = format!("{} accepted, {} rejected", tally.accepted, tally.rejected);
     if tally.pending > 0 {
         let _ = write!(text, ", {} not answered", tally.pending);
@@ -173,15 +175,14 @@ fn answers(tally: Tally) -> String {
 
 /// The question before applying a review that writes `files`, which can run
 /// on their own, moves the ones `going` to the trash and saves the user's own
-/// changes of the ones `unsaved`. After the last answer it says what was
-/// answered.
+/// changes of the ones `unsaved`. `answers` is how the review was answered.
 fn finish_dialog(
     files: &[RunningFile],
     going: &[String],
     unsaved: &[String],
-    after_last: Option<Tally>,
+    answers: Option<Tally>,
 ) -> DialogSnapshot {
-    let mut body = Vec::from_iter(after_last.map(answers));
+    let mut body = Vec::from_iter(answers.map(answers_text));
     match files.len() {
         0 => {}
         1 => body.push("This file can run without you calling it:".to_owned()),
@@ -198,17 +199,28 @@ fn finish_dialog(
         body.push("This also saves your own unsaved changes in:".to_owned());
     }
     body.extend(unsaved.iter().cloned());
-    body.push("Apply the review?".to_owned());
+    let nothing = answers.is_some_and(|tally| tally.accepted == 0);
+    body.push(if nothing {
+        "Finish the review and apply nothing?".to_owned()
+    } else {
+        "Apply the review?".to_owned()
+    });
+    let kind = if files.is_empty() {
+        DialogKind::Plain
+    } else {
+        DialogKind::Caution
+    };
     DialogSnapshot::new(
         FINISH_TITLE,
         body,
         vec![
-            DialogChoice::approve("Apply"),
+            DialogChoice::approve(if nothing { "Finish" } else { "Apply" }),
             DialogChoice::new("Keep reviewing", Some('r')),
         ],
         KEEP_REVIEWING,
     )
     .select(KEEP_REVIEWING)
+    .of_kind(kind)
 }
 
 /// Carries out the answer to the question before applying `review`.

@@ -103,6 +103,7 @@ cargo test --quiet --locked -p ruvi --test file_size_limits
 step "Clippy"
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo clippy -p ruvi-plugin-sdk --all-targets --all-features --locked -- -D warnings
+cargo clippy -p ruvi-core -p ruvi-modal -p ruvi-protocols -p ruvi-tui --locked -- -D warnings
 
 if [ "$mode" = "fast" ]; then
   printf '\nFast checks passed.\n'
@@ -132,6 +133,9 @@ else
   printf 'Running workspace tests without the Neovim oracle...\n'
   ./scripts/only-standard-files.sh cargo test --workspace --locked
 fi
+
+step "Colors of real code (fetches grammars from GitHub)"
+cargo test -p ruvi-core --features treesitter --lib --locked catalog_grammars_color_real_code -- --ignored
 
 step "ruvi-plugin-sdk tests (--all-features)"
 cargo test -p ruvi-plugin-sdk --all-features --locked

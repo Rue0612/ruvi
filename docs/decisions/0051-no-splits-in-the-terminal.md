@@ -15,3 +15,5 @@ This changes 0004 and 0048, where `[windows]` could still ask for splits.
 **Rejected:**
 - Splits off by default, on with `[windows]` (0004): the option is not wanted in the terminal.
 - Removing the layout code: the graphical frontend and `:diffsplit` need it.
+
+**Fixed panels are not splits** (2026-12-29): the file tree's sidebar and the debugger's panel keep columns at the left (`ruvi_core::side_panel`), and the quickfix and location lists keep a strip under the code. Ruvi places them; the user does not arrange them.

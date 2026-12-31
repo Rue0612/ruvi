@@ -173,6 +173,7 @@ fn a_location_list_goes_on_in_the_file_it_led_to() {
         col: 0,
         text: String::new(),
         severity: crate::quickfix::DiagSeverity::Info,
+        code: None,
     };
     editor.active_loclist_mut().set_entries(vec![entry.clone()]);
     editor.jump_to_loclist_entry(owner, &entry).unwrap();

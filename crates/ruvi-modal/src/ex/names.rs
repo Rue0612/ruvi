@@ -2,7 +2,9 @@
 
 use std::borrow::Cow;
 
+use super::DirCommand;
 use crate::actions::{CommandId, ExCommand};
+use crate::ex_run::{CHANGE_DIR_COMMAND, PRINT_DIR_COMMAND};
 
 /// Vim's `:tabN` (previous tab) is not `:tabn` (next tab): the one name
 /// where the capital means something.
@@ -44,7 +46,15 @@ pub const EX_COMMAND_NAMES: &[&str] = &[
     "wa",
     "wall",
     "lsprename",
+    "cd",
+    "cd!",
+    "chd",
+    "chdir",
+    "pw",
+    "pwd",
     "trust",
+    "che",
+    "checkhealth",
     "lspinfo",
     "lsprestart",
     "plugins",
@@ -74,6 +84,18 @@ pub const EX_COMMAND_NAMES: &[&str] = &[
     "bdelete!",
     "mes",
     "messages",
+    "b",
+    "buffer",
+    "b!",
+    "buffer!",
+    "reg",
+    "registers",
+    "di",
+    "display",
+    "ea",
+    "earlier",
+    "lat",
+    "later",
     "ls",
     "buffers",
     "sp",
@@ -135,6 +157,28 @@ pub const EX_COMMAND_NAMES: &[&str] = &[
     "packages",
     "set",
     "se",
+    "d",
+    "delete",
+    "y",
+    "yank",
+    "m",
+    "move",
+    "t",
+    "co",
+    "copy",
+    "j",
+    "join",
+    "pu",
+    "put",
+    ">",
+    "<",
+    "norm",
+    "normal",
+    "sort",
+    "g",
+    "global",
+    "v",
+    "vglobal",
 ];
 
 /// Maps lifecycle Ex commands to their host custom [`CommandId`].
@@ -144,7 +188,10 @@ pub(crate) fn lifecycle_command_id(cmd: &ExCommand) -> Option<CommandId> {
         None => CommandId::new(base),
     };
     match cmd {
+        ExCommand::WorkingDir(DirCommand::Change(path)) => Some(with_opt(CHANGE_DIR_COMMAND, path)),
+        ExCommand::WorkingDir(DirCommand::Print) => Some(CommandId::new(PRINT_DIR_COMMAND)),
         ExCommand::Trust(path) => Some(with_opt(crate::LSP_TRUST_COMMAND, path)),
+        ExCommand::CheckHealth => Some(CommandId::new(crate::CHECK_HEALTH_COMMAND)),
         ExCommand::LspInfo => Some(CommandId::new(crate::LSP_INFO_COMMAND)),
         ExCommand::LspRestart(server) => Some(with_opt(crate::LSP_RESTART_COMMAND, server)),
         ExCommand::Plugins => Some(CommandId::new(crate::PLUGINS_INFO_COMMAND)),

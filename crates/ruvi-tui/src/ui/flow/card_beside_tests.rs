@@ -20,6 +20,9 @@ fn crowded() -> (MapLayout, [(usize, [usize; 2]); 6]) {
         height,
         selected: false,
         dimmed: false,
+        is_label: false,
+        mark: None,
+        style: ruvi_core::flow::FlowStyle::Default,
         card: None,
     };
     let places = [

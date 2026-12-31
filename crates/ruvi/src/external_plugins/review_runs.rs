@@ -1,8 +1,9 @@
-//! Which accepted files of a review can run without the user calling them
-//! (decision 0038). Ruvi looks for itself, so the question before a review
+//! Which files of a review can run without the user calling them: the
+//! accepted ones, asked about before it is applied (decision 0038), and those
+//! that still wait, marked on its map (decision 0130). Ruvi looks for itself, so the question before a review
 //! is applied doesn't depend on what a plugin says.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path, PathBuf};
 
 use ruvi_core::review::{HunkDecision, ReviewFile, ReviewSession};
@@ -80,13 +81,13 @@ pub(crate) fn running_files(session: &ReviewSession) -> Vec<RunningFile> {
                 .iter()
                 .any(|h| h.decision == HunkDecision::Accepted)
     };
-    let mut manifests = Manifests::new(session);
+    let mut manifests = Manifests::new(session, Text::Accepted);
     session
         .files
         .iter()
         .filter(accepted)
         .filter_map(|file| {
-            let inside = file.path.strip_prefix(&session.root).unwrap_or(&file.path);
+            let inside = inside(session, file);
             let when = when_by_path(inside)
                 .or_else(|| manifests.build_runs(&file.path).then_some(BUILD_CODE))?;
             Some(RunningFile {
@@ -95,6 +96,32 @@ pub(crate) fn running_files(session: &ReviewSession) -> Vec<RunningFile> {
             })
         })
         .collect()
+}
+
+/// The files of `session`, by index, with a change that waits for an answer
+/// and that can run on their own once it is accepted. A manifest that waits
+/// too counts both as it is and as it is proposed.
+pub(super) fn waiting_files(session: &ReviewSession) -> BTreeSet<usize> {
+    let mut as_is = Manifests::new(session, Text::Accepted);
+    let mut proposed = Manifests::new(session, Text::Proposed);
+    let files = session.files.iter().enumerate();
+    let waiting = files.filter(|(_, file)| !file.deletes() && waits(file));
+    let running = waiting.filter(|(_, file)| {
+        when_by_path(inside(session, file)).is_some()
+            || as_is.build_runs(&file.path)
+            || proposed.build_runs(&file.path)
+    });
+    running.map(|(index, _)| index).collect()
+}
+
+fn waits(file: &ReviewFile) -> bool {
+    let mut hunks = file.hunks.iter();
+    hunks.any(|h| h.decision == HunkDecision::Pending)
+}
+
+/// The path of `file` from the project's root.
+fn inside<'a>(session: &ReviewSession, file: &'a ReviewFile) -> &'a Path {
+    file.path.strip_prefix(&session.root).unwrap_or(&file.path)
 }
 
 /// What `path`, from the project's root, alone says about when it runs.
@@ -115,17 +142,28 @@ fn when_by_path(path: &Path) -> Option<&'static str> {
     folder.or_else(named).map(|(_, when)| *when)
 }
 
-/// The manifests around the reviewed files, as they will be once applied.
+/// Which text of a reviewed manifest counts.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Text {
+    /// With the accepted changes: what is applied.
+    Accepted,
+    /// With every change, while one of them waits.
+    Proposed,
+}
+
+/// The manifests around the reviewed files.
 struct Manifests<'a> {
     session: &'a ReviewSession,
+    text: Text,
     /// By folder; `None` where there is no manifest that can be read.
     read: BTreeMap<PathBuf, Option<Table>>,
 }
 
 impl<'a> Manifests<'a> {
-    const fn new(session: &'a ReviewSession) -> Self {
+    const fn new(session: &'a ReviewSession, text: Text) -> Self {
         Self {
             session,
+            text,
             read: BTreeMap::new(),
         }
     }
@@ -149,7 +187,7 @@ impl<'a> Manifests<'a> {
     }
 
     fn in_folder(&mut self, folder: &Path) -> Option<&Table> {
-        let session = self.session;
+        let (session, text) = (self.session, self.text);
         self.read
             .entry(folder.to_path_buf())
             .or_insert_with(|| {
@@ -157,6 +195,7 @@ impl<'a> Manifests<'a> {
                 let reviewed = session.files.iter().find(|file| file.path == path);
                 let text = match reviewed {
                     Some(file) if file.is_going() => return None,
+                    Some(file) if text == Text::Proposed && waits(file) => file.after_text(),
                     Some(file) => file.reconstruct_final_text(),
                     None => read_manifest(&path)?,
                 };

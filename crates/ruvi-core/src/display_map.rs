@@ -2,13 +2,14 @@
 
 use std::borrow::Cow;
 use std::ops::Range;
+use std::sync::Arc;
 
-use compact_str::CompactString;
 use ropey::{Rope, RopeSlice};
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use crate::coords::{BufferPoint, BufferRow, ByteIdx, DisplayCol, VisualPoint, VisualRow};
+use crate::file_lines::line_count;
 use crate::tx::InputEdit;
 
 /// Folded range of logical buffer lines (Stage 1 hook for M3 Tree-sitter folds).
@@ -28,7 +29,7 @@ pub struct InlaySpan {
     /// Byte offset in the buffer where this inlay appears.
     pub pos: ByteIdx,
     /// Virtual text rendered inline.
-    pub text: CompactString,
+    pub text: String,
 }
 
 /// Metadata describing a single visual row in [`DisplayMap`].
@@ -60,7 +61,7 @@ pub struct DisplayMap {
     rows: Vec<VisualRowEntry>,
     line_to_first_vrow: Vec<usize>,
     folds: Vec<FoldRegion>,
-    inlays: Vec<InlaySpan>,
+    inlays: Arc<Vec<InlaySpan>>,
     width: u16,
     wrap: bool,
     breakindent: bool,
@@ -116,10 +117,35 @@ impl DisplayMap {
         self.folds = folds;
     }
 
-    /// Returns the registered inlay spans (Stage 2 hook).
+    /// The inlay hints laid out, sorted by position.
     #[must_use]
     pub fn inlays(&self) -> &[InlaySpan] {
         &self.inlays
+    }
+
+    /// Sets the hints for future rebuilds; positions are in the rope given to
+    /// them.
+    pub fn set_inlays(&mut self, inlays: Arc<Vec<InlaySpan>>) {
+        self.inlays = inlays;
+    }
+
+    /// The hints of buffer row `row` (byte positions in the whole text), and
+    /// the byte where the row starts.
+    #[must_use]
+    pub fn row_inlays(&self, rope: &Rope, row: usize) -> (usize, &[InlaySpan]) {
+        if self.inlays.is_empty() || row >= line_count(rope) {
+            return (0, &[]);
+        }
+        let start = rope.line_to_byte(row);
+        let len = line_content_str(rope.line(row)).len();
+        (start, line_spans(&self.inlays, start, len))
+    }
+
+    /// Columns the hints before and at `bytes` of `row` add to them.
+    #[must_use]
+    pub fn inlay_width(&self, rope: &Rope, row: usize, bytes: Range<usize>) -> usize {
+        let (start, spans) = self.row_inlays(rope, row);
+        width_in(spans, start + bytes.start..start + bytes.end)
     }
 
     /// Returns the configured viewport width from the last rebuild.
@@ -209,16 +235,16 @@ impl DisplayMap {
         self.breakindent = layout.breakindent;
         self.tabstop = ts_u8;
 
-        let line_count = rope.len_lines().max(1);
+        let lines = line_count(rope);
         self.rows.clear();
         self.line_to_first_vrow.clear();
-        self.line_to_first_vrow.reserve(line_count);
+        self.line_to_first_vrow.reserve(lines);
 
-        let effective = effective_closed_folds(&self.folds, line_count);
+        let effective = effective_closed_folds(&self.folds, lines);
         let mut next_fold = 0usize;
         let mut fold_until: Option<usize> = None;
 
-        for row_idx in 0..line_count {
+        for row_idx in 0..lines {
             if let Some(end) = fold_until {
                 if row_idx <= end {
                     // Hidden row inside a closed fold: maps to the fold's visual row.
@@ -244,7 +270,7 @@ impl DisplayMap {
                 continue;
             }
             self.line_to_first_vrow.push(self.rows.len());
-            Self::layout_line(rope, row_idx, layout, &mut self.rows);
+            Self::layout_line(rope, row_idx, layout, &self.inlays, &mut self.rows);
         }
         self.built = Some(BuiltState {
             rope: rope.clone(),
@@ -264,8 +290,8 @@ impl DisplayMap {
         let Some(built) = self.built.as_ref() else {
             return false;
         };
-        let old_lines = built.rope.len_lines().max(1);
-        let new_lines = rope.len_lines().max(1);
+        let old_lines = line_count(&built.rope);
+        let new_lines = line_count(rope);
         if self.line_to_first_vrow.len() != old_lines {
             return false;
         }
@@ -311,8 +337,8 @@ impl DisplayMap {
             return false;
         }
         let old = &built.rope;
-        let old_lines = old.len_lines().max(1);
-        let new_lines = rope.len_lines().max(1);
+        let old_lines = line_count(old);
+        let new_lines = line_count(rope);
         if self.line_to_first_vrow.len() != old_lines {
             return false;
         }
@@ -332,8 +358,12 @@ impl DisplayMap {
             .byte_to_line(prefix)
             .min(rope.byte_to_line(prefix))
             .saturating_sub(1);
-        let old_end = old.byte_to_line((old_len - suffix + 1).min(old_len));
-        let new_end = rope.byte_to_line((new_len - suffix + 1).min(new_len));
+        let old_end = old
+            .byte_to_line((old_len - suffix + 1).min(old_len))
+            .min(old_lines - 1);
+        let new_end = rope
+            .byte_to_line((new_len - suffix + 1).min(new_len))
+            .min(new_lines - 1);
         if old_end < first || new_end < first || old_lines - old_end != new_lines - new_end {
             return false;
         }
@@ -389,7 +419,7 @@ impl DisplayMap {
                 continue;
             }
             new_firsts.push(vstart + new_rows.len());
-            Self::layout_line(rope, row_idx, layout, &mut new_rows);
+            Self::layout_line(rope, row_idx, layout, &self.inlays, &mut new_rows);
         }
 
         let old_vcount = vend - vstart;
@@ -433,9 +463,21 @@ impl DisplayMap {
     }
 
     /// Appends the visual rows of buffer row `row_idx` (no closed fold) to `out`.
-    fn layout_line(rope: &Rope, row_idx: usize, layout: LineLayout, out: &mut Vec<VisualRowEntry>) {
+    fn layout_line(
+        rope: &Rope,
+        row_idx: usize,
+        layout: LineLayout,
+        inlays: &[InlaySpan],
+        out: &mut Vec<VisualRowEntry>,
+    ) {
         let line_cow = line_content_str(rope.line(row_idx));
         let line = line_cow.as_ref();
+        let (start, hints) = if inlays.is_empty() {
+            (0, inlays)
+        } else {
+            let start = rope.line_to_byte(row_idx);
+            (start, line_spans(inlays, start, line.len()))
+        };
 
         if line.is_empty() {
             out.push(VisualRowEntry {
@@ -443,17 +485,17 @@ impl DisplayMap {
                 byte_range: 0..0,
                 breakindent_cols: 0,
                 is_continuation: false,
-                display_width: 0,
+                display_width: width_in(hints, start..start + 1),
                 fold_end: None,
             });
             return;
         }
 
         // Printable ASCII: every byte is one column, so rows are plain slices.
-        if line.bytes().all(|b| matches!(b, b' '..=b'~')) {
+        if hints.is_empty() && line.bytes().all(|b| matches!(b, b' '..=b'~')) {
             Self::layout_printable_ascii(line, row_idx, layout, out);
         } else {
-            Self::layout_graphemes(line, row_idx, layout, out);
+            Self::layout_graphemes(line, row_idx, layout, (start, hints), out);
         }
     }
 
@@ -462,6 +504,7 @@ impl DisplayMap {
         line: &str,
         row_idx: usize,
         layout: LineLayout,
+        (start, hints): (usize, &[InlaySpan]),
         out: &mut Vec<VisualRowEntry>,
     ) {
         let LineLayout {
@@ -472,10 +515,11 @@ impl DisplayMap {
             max_indent,
         } = layout;
         if !wrap {
-            let mut total_width = 0usize;
+            let mut text_width = 0usize;
             for (_, g) in line_graphemes(line) {
-                total_width += grapheme_width(g, total_width, ts);
+                text_width += grapheme_width(g, text_width, ts);
             }
+            let total_width = text_width + width_in(hints, start..start + line.len() + 1);
             out.push(VisualRowEntry {
                 buffer_row: BufferRow(row_idx),
                 byte_range: 0..line.len(),
@@ -503,8 +547,10 @@ impl DisplayMap {
 
         for (g_start, g) in line_graphemes(line) {
             let gw = grapheme_width(g, logical_col, ts);
+            // A hint stays on the row of the character it comes before.
+            let hint = width_in(hints, start + g_start..start + g_start + g.len());
 
-            if row_has_graphemes && row_width + gw > effective_width {
+            if row_has_graphemes && row_width + hint + gw > effective_width {
                 out.push(VisualRowEntry {
                     buffer_row: BufferRow(row_idx),
                     byte_range: row_byte_start..g_start,
@@ -519,7 +565,7 @@ impl DisplayMap {
                 row_width = row_indent;
             }
 
-            row_width += gw;
+            row_width += hint + gw;
             logical_col += gw;
             row_has_graphemes = true;
         }
@@ -529,7 +575,7 @@ impl DisplayMap {
             byte_range: row_byte_start..line.len(),
             breakindent_cols: row_indent,
             is_continuation,
-            display_width: row_width,
+            display_width: row_width + width_in(hints, start + line.len()..start + line.len() + 1),
             fold_end: None,
         });
     }
@@ -607,11 +653,11 @@ impl DisplayMap {
     /// Maps a buffer `(row, byte_col)` position to its [`VisualPoint`].
     #[must_use]
     pub fn buffer_to_visual(&self, row: BufferRow, byte_col: usize, rope: &Rope) -> VisualPoint {
-        if self.rows.is_empty() || rope.len_lines() == 0 {
+        if self.rows.is_empty() {
             return VisualPoint::default();
         }
 
-        let clamped_row = row.0.min(rope.len_lines().saturating_sub(1));
+        let clamped_row = row.0.min(line_count(rope).saturating_sub(1));
         let vrange = self.visual_rows_for_buffer_row(BufferRow(clamped_row));
         if vrange.is_empty() {
             return VisualPoint::default();
@@ -650,6 +696,10 @@ impl DisplayMap {
             col += gw;
             logical_col += gw;
         }
+        // The cursor sits after a hint in front of its character, and before
+        // one at the end of the line.
+        let after = (clamped_byte + 1).min(line.len());
+        col += self.inlay_width(rope, clamped_row, entry.byte_range.start..after);
 
         VisualPoint::new(VisualRow(target_vrow), DisplayCol(col))
     }
@@ -657,13 +707,13 @@ impl DisplayMap {
     /// Maps a visual `(vrow, vcol)` position back to its [`BufferPoint`].
     #[must_use]
     pub fn visual_to_buffer(&self, vrow: VisualRow, vcol: DisplayCol, rope: &Rope) -> BufferPoint {
-        if self.rows.is_empty() || rope.len_lines() == 0 {
+        if self.rows.is_empty() {
             return BufferPoint::default();
         }
 
         let clamped_vrow = vrow.0.min(self.rows.len() - 1);
         let entry = &self.rows[clamped_vrow];
-        let row_idx = entry.buffer_row.0.min(rope.len_lines().saturating_sub(1));
+        let row_idx = entry.buffer_row.0.min(line_count(rope).saturating_sub(1));
         let line_cow = line_content_str(rope.line(row_idx));
         let line = line_cow.as_ref();
 
@@ -680,14 +730,17 @@ impl DisplayMap {
 
         let mut col = 0usize;
         let mut last_g_start = seg_start;
+        let (line_start, hints) = self.row_inlays(rope, row_idx);
 
         for (rel_start, g) in seg.grapheme_indices(true) {
             last_g_start = seg_start + rel_start;
             let gw = grapheme_width(g, logical_col, ts);
-            if col + gw > target_content_col {
+            let at = line_start + last_g_start;
+            let hint = width_in(hints, at..at + g.len());
+            if col + hint + gw > target_content_col {
                 return BufferPoint::new(entry.buffer_row, last_g_start);
             }
-            col += gw;
+            col += hint + gw;
             logical_col += gw;
         }
 
@@ -722,6 +775,9 @@ fn line_content_str(slice: RopeSlice<'_>) -> Cow<'_, str> {
 
 #[path = "display_map_incremental.rs"]
 mod incremental;
+#[path = "display_map_inlays.rs"]
+mod inlays;
+use self::inlays::{line_spans, width_in};
 
 #[cfg(test)]
 use self::incremental::{byte_scan_calls, reset_byte_scan_calls};

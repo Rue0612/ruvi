@@ -26,6 +26,7 @@ use ruvi_protocols::plugin::{
 
 use super::editor::{MAX_EDITS_PER_CALL, byte_at};
 use super::invalid;
+use super::review_list::{ListKeys, check_files, close_unseen, list_name};
 use super::review_view::ReviewView;
 use super::roots::{Root, lead};
 
@@ -52,6 +53,9 @@ pub(crate) struct PluginReviews {
     trashed: Vec<PathBuf>,
     /// Buffers whose file a review wrote, until the event loop takes them.
     saved: Vec<BufferId>,
+    /// The keys shown under a list of texts, and the revision of the keymaps
+    /// they were read from.
+    pub(super) list_keys: Option<(u64, ListKeys)>,
 }
 
 impl PluginReviews {
@@ -68,12 +72,16 @@ impl PluginReviews {
         if params.changes.is_empty() {
             return Err(invalid("review/propose requires at least one file change"));
         }
+        let list = list_name(params)?;
         let files = params
             .changes
             .iter()
             .enumerate()
             .map(|(i, c)| prepare_review_file(i, c, &*editor, allowed_roots))
             .collect::<Result<Vec<_>, _>>()?;
+        if list.is_some() {
+            check_files(&files, editor)?;
+        }
         let title = params
             .title
             .as_deref()
@@ -89,6 +97,7 @@ impl PluginReviews {
                 .unwrap_or_default(),
             layout: from_proto_layout(params.layout),
             files,
+            list,
             ..ReviewSession::default()
         });
         self.open_view(editor, id);
@@ -141,6 +150,7 @@ impl PluginReviews {
             .store
             .get_mut(id)
             .ok_or_else(|| invalid(format!("no review {id}")))?;
+        let open: Vec<BufferId> = editor.buffer_ids().collect();
         let mut plans = plan_apply(session, editor)?;
         save_accepted(&mut plans, session, editor, &mut self.saved)?;
         // Last, so that code that moved is in its new file first.
@@ -152,11 +162,14 @@ impl PluginReviews {
             CoreDecision::Partial => ReviewDecision::Partial,
             CoreDecision::Rejected => ReviewDecision::Rejected,
         };
-        let applied = plans
+        let mut applied = plans
             .iter()
             .zip(&session.files)
             .map(|(p, file)| execute_apply(p, file, editor))
             .collect::<Result<Vec<_>, _>>()?;
+        if session.list.is_some() {
+            close_unseen(&mut applied, &mut self.saved, &open, editor);
+        }
         self.follow_accepted(&session.plugin, id, &applied, editor);
         Ok(ResolvedReview {
             plugin: session.plugin,
@@ -222,6 +235,10 @@ impl PluginReviews {
         std::mem::take(&mut self.saved)
     }
     #[must_use]
+    /// Whether an open review is a list of texts.
+    pub(super) fn has_list(&self) -> bool {
+        self.store.sessions().iter().any(|s| s.list.is_some())
+    }
     pub(crate) fn store(&self) -> &ReviewStore {
         &self.store
     }
@@ -382,10 +399,15 @@ fn refuse_git(name: &str, led: &Led) -> Result<(), ResponseError> {
 
 fn find_open_buffer_by_path(editor: &EditorState, target: &Path) -> Option<BufferId> {
     editor.buffer_ids().find(|&id| {
-        editor.buffer(id).is_some_and(|buf| {
-            buf.is_same_file(target) || buf.path().is_some_and(|path| path == target)
-        })
+        editor
+            .buffer(id)
+            .is_some_and(|buf| is_buffer_of(buf, target))
     })
+}
+
+/// Whether `buf` holds the file at `target`, by this or another name.
+pub(super) fn is_buffer_of(buf: &Buffer, target: &Path) -> bool {
+    buf.is_same_file(target) || buf.path().is_some_and(|path| path == target)
 }
 
 fn check_version(id: BufferId, buf: &Buffer, expected: Option<u64>) -> Result<(), ResponseError> {

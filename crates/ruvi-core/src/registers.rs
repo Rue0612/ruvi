@@ -131,6 +131,15 @@ pub struct RegisterStore {
     clipboard_star: Option<RegisterEntry>,
     last_local_clipboard_text: Option<String>,
     unnamedplus: bool,
+    /// While a command makes many changes, `unnamedplus` waits for its end.
+    held: Option<Held>,
+}
+
+/// Whether the clipboard owes the unnamed register's text once released.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Held {
+    Unchanged,
+    Changed,
 }
 
 impl RegisterStore {
@@ -149,6 +158,25 @@ impl RegisterStore {
     /// Enables or disables `unnamedplus` synchronization.
     pub const fn set_unnamedplus(&mut self, enabled: bool) {
         self.unnamedplus = enabled;
+    }
+
+    /// Keeps `unnamedplus` from writing to the system clipboard until
+    /// [`Self::release_clipboard`], so that `:g/x/d` writes it once and not
+    /// once for each line. Returns `false` when it is already held.
+    pub fn hold_clipboard(&mut self) -> bool {
+        let holds = self.held.is_none();
+        self.held.get_or_insert(Held::Unchanged);
+        holds
+    }
+
+    /// Writes the last yank or delete since [`Self::hold_clipboard`] to the
+    /// clipboard, if there was one.
+    pub fn release_clipboard(&mut self, clipboard: &mut dyn Clipboard) {
+        if self.held.take() == Some(Held::Changed)
+            && let Some(entry) = self.unnamed.clone()
+        {
+            self.sync_clipboard(RegisterName::Unnamed, &entry, clipboard, "command");
+        }
     }
 
     /// Returns a stored entry for direct inspection without querying external clipboards.
@@ -290,17 +318,20 @@ impl RegisterStore {
         clipboard: &mut dyn Clipboard,
         op_name: &str,
     ) {
-        if self.unnamedplus
-            || matches!(
-                target,
-                RegisterName::ClipboardPlus | RegisterName::ClipboardStar
-            )
-        {
+        let explicit = matches!(
+            target,
+            RegisterName::ClipboardPlus | RegisterName::ClipboardStar
+        );
+        if self.unnamedplus && !explicit && self.held.is_some() {
+            self.held = Some(Held::Changed);
+            return;
+        }
+        if self.unnamedplus || explicit {
             self.clipboard_plus = Some(effective.clone());
             self.clipboard_star = Some(effective.clone());
             self.last_local_clipboard_text = Some(effective.text.clone());
             if let Err(ClipboardError::Failed(msg)) = clipboard.set_text(&effective.text) {
-                tracing::debug!(error = %msg, op = op_name, "clipboard write failed");
+                log::debug!("clipboard write failed in {op_name}: {msg}");
             }
         }
     }
@@ -359,7 +390,7 @@ impl RegisterStore {
                 }
                 self.get(name).cloned()
             }
-            RegisterName::Unnamed if self.unnamedplus => {
+            RegisterName::Unnamed if self.unnamedplus && self.held != Some(Held::Changed) => {
                 if let Ok(text) = clipboard.get_text() {
                     if self.last_local_clipboard_text.as_deref() == Some(text.as_str())
                         && let Some(entry) = &self.unnamed

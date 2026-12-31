@@ -123,7 +123,7 @@ fn maps_ui_keys_and_ignores_releases() {
 
 #[test]
 fn maps_ctrl_shift_alternate_key_without_collapsing_shift() {
-    // Kitty REPORT_ALTERNATE_KEYS `CSI 97:65;6u` arrives from crossterm as Char('A') + CONTROL.
+    // Kitty REPORT_ALTERNATE_KEYS `CSI 97:65;6u` arrives from termina as Char('A') + CONTROL.
     let csi_alt = UiKeyEvent::new(UiKeyCode::Char('A'), UiKeyModifiers::CONTROL);
     let csi_plain = UiKeyEvent::new(
         UiKeyCode::Char('a'),
@@ -277,22 +277,20 @@ impl Frontend for MockFrontend {
     fn size(&self) -> Result<(u16, u16), UiError> {
         Ok((self.cols, self.rows))
     }
-
     fn poll_event(&mut self, _timeout: Duration) -> Result<Option<InputEvent>, UiError> {
         Ok(None)
     }
-
     fn render(&mut self, _grid: &CellGrid) -> Result<(), UiError> {
         self.renders += 1;
         Ok(())
     }
-
     fn invalidate_all(&mut self) {}
-
+    fn copy(&mut self, _text: &str) -> Result<(), UiError> {
+        Ok(())
+    }
     fn suspend_prepare(&mut self) -> Result<(), UiError> {
         Ok(())
     }
-
     fn resume_rearm(&mut self) -> Result<(), UiError> {
         Ok(())
     }

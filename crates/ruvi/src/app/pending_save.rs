@@ -46,25 +46,14 @@ pub(crate) fn wait(services: &RuntimeServices, now: Instant) -> Option<Duration>
 /// Whether `action` writes the active buffer (`:w`, `:wq`, `:x`, `ZZ`).
 #[must_use]
 pub(crate) fn writes_active_buffer(action: &Action, modal: &ModalEngine) -> bool {
-    let writes = |command: &ExCommand| {
-        matches!(
-            command,
-            ExCommand::Write(_)
-                | ExCommand::ForceWrite(_)
-                | ExCommand::WriteQuit
-                | ExCommand::ForceWriteQuit
-                | ExCommand::Exit
-                | ExCommand::ForceExit
-        )
-    };
     match action {
         Action::Write(_) | Action::WriteQuit => true,
-        Action::RunEx(command) => writes(command),
+        Action::RunEx(command) => command.writes_active_file(),
         Action::SubmitCommand => modal
             .cmdline_snapshot()
             .filter(|line| line.prompt == ':')
             .and_then(|line| ruvi_modal::parse_ex_command(&line.text).ok())
-            .is_some_and(|command| writes(&command)),
+            .is_some_and(|command| command.writes_active_file()),
         _ => false,
     }
 }
@@ -133,7 +122,7 @@ pub(crate) fn run_action(
     modal: &mut ModalEngine,
     config: &RuviConfig,
     grid: &mut CellGrid,
-    mut frontend: Option<&mut CrosstermFrontend>,
+    mut frontend: Option<&mut TerminalFrontend>,
     services: &mut RuntimeServices,
 ) -> Result<Step, UiError> {
     // Enter on a command line that covered a failed save only shows the error:
@@ -161,6 +150,32 @@ pub(crate) fn run_action(
     };
     let code = execute_single_action(action, editor, modal, config, grid, frontend, services)?;
     Ok(code.map_or(Step::Next, Step::Exit))
+}
+
+/// Runs the commands of a line that wait after a `|`, each once what the one
+/// before it asked for is done. `None` when there are none to run now.
+pub(crate) fn run_queued(
+    editor: &mut EditorState,
+    modal: &mut ModalEngine,
+    config: &RuviConfig,
+    grid: &mut CellGrid,
+    mut frontend: Option<&mut TerminalFrontend>,
+    services: &mut RuntimeServices,
+) -> Result<Option<Step>, UiError> {
+    let mut done = None;
+    while services.pending_save.is_none()
+        && !services.programs.is_running()
+        && !services.dialog.is_open()
+        && let Some(action) = modal.take_queued_ex()
+    {
+        let front = frontend.as_deref_mut();
+        let step = run_action(action, editor, modal, config, grid, front, services)?;
+        done = Some(step);
+        if step != Step::Next {
+            break;
+        }
+    }
+    Ok(done)
 }
 
 /// Starts async format-on-save and parks the write action in
@@ -231,7 +246,7 @@ pub(crate) fn flush(
     modal: &mut ModalEngine,
     config: &RuviConfig,
     grid: &mut CellGrid,
-    frontend: Option<&mut CrosstermFrontend>,
+    frontend: Option<&mut TerminalFrontend>,
     services: &mut RuntimeServices,
 ) -> Result<Step, UiError> {
     let Some(pending) = services.pending_save.take() else {
@@ -256,7 +271,7 @@ pub(crate) fn finish(
     services: &mut RuntimeServices,
 ) {
     if let Err(err) = flush(editor, modal, config, grid, None, services) {
-        tracing::error!(error = %err, "the waiting save failed");
+        log::error!("the waiting save failed: {err}");
     }
 }
 
@@ -268,7 +283,7 @@ pub(crate) fn tick(
     modal: &mut ModalEngine,
     config: &RuviConfig,
     grid: &mut CellGrid,
-    frontend: Option<&mut CrosstermFrontend>,
+    frontend: Option<&mut TerminalFrontend>,
     services: &mut RuntimeServices,
     needs_redraw: &mut bool,
 ) -> Result<Option<i32>, UiError> {
@@ -320,7 +335,7 @@ pub(crate) fn tick_with_lsp(
     modal: &mut ModalEngine,
     config: &RuviConfig,
     grid: &mut CellGrid,
-    frontend: Option<&mut CrosstermFrontend>,
+    mut frontend: Option<&mut TerminalFrontend>,
     services: &mut RuntimeServices,
     needs_redraw: &mut bool,
 ) -> Result<Option<i32>, UiError> {
@@ -330,10 +345,15 @@ pub(crate) fn tick_with_lsp(
         modal,
         config,
         grid,
-        frontend,
+        frontend.as_deref_mut(),
         services,
         needs_redraw,
     )? {
+        return Ok(Some(code));
+    }
+    let queued = run_queued(editor, modal, config, grid, frontend, services)?;
+    *needs_redraw |= queued.is_some();
+    if let Some(Step::Exit(code)) = queued {
         return Ok(Some(code));
     }
     *needs_redraw |= crate::app::services::externals_tick(editor, modal, services);
@@ -348,7 +368,7 @@ fn complete(
     modal: &mut ModalEngine,
     config: &RuviConfig,
     grid: &mut CellGrid,
-    frontend: Option<&mut CrosstermFrontend>,
+    frontend: Option<&mut TerminalFrontend>,
     services: &mut RuntimeServices,
 ) -> Result<Step, UiError> {
     if editor.buffer(pending.buffer_id).is_none() {
@@ -370,12 +390,12 @@ fn complete(
         editor.go_to_buffer(pending.buffer_id);
         without_quit(pending.action)
     };
-    tracing::debug!(
+    log::debug!(
         target: "ruvi::lsp",
-        buffer = ?pending.buffer_id,
-        started_version = ?pending.version,
-        current_version = ?editor.active_buffer().version(),
-        "completing deferred format-on-save write"
+        "completing deferred format-on-save write of {:?}, started at {:?}, now {:?}",
+        pending.buffer_id,
+        pending.version,
+        editor.active_buffer().version()
     );
     let buffer = pending.buffer_id;
     if let Some(code) =
@@ -399,9 +419,11 @@ fn complete(
     Ok(if saved { Step::Next } else { Step::Stop })
 }
 
-/// The same write, leaving every window open.
+/// The same write, leaving every window open. The commands after its `|` were
+/// for that window too, so they don't run.
 fn without_quit(action: Action) -> Action {
     match action {
+        Action::RunEx(ExCommand::Sequence { first, .. }) => without_quit(Action::RunEx(*first)),
         Action::WriteQuit => Action::Write(None),
         Action::RunEx(ExCommand::WriteQuit | ExCommand::Exit) => {
             Action::RunEx(ExCommand::Write(None))

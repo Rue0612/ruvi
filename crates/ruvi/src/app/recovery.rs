@@ -177,7 +177,7 @@ impl Recovery {
     ) -> Option<String> {
         let dir = self.dir.as_ref()?;
         let copies = recovery_copies_of(dir, path).unwrap_or_else(|err| {
-            tracing::warn!("cannot look for recovery copies: {err}");
+            log::warn!("cannot look for recovery copies: {err}");
             Vec::new()
         });
         let mut other_ruvi = None;
@@ -189,7 +189,7 @@ impl Recovery {
             let (record, liveness) = match read_recovery_record(&copy) {
                 Ok(read) => read,
                 Err(err) => {
-                    tracing::warn!(copy = %copy.display(), "cannot read a recovery copy: {err}");
+                    log::warn!("cannot read the recovery copy {}: {err}", copy.display());
                     continue;
                 }
             };
@@ -262,6 +262,15 @@ impl Recovery {
             }
             _ => None,
         }
+    }
+
+    /// Ruvi has to end now: writes the changes since the last copies and waits
+    /// for the disk.
+    pub(crate) fn write_now(&mut self, editor: &EditorState, enabled: bool) {
+        let now = Instant::now();
+        self.due = Some(now);
+        self.sync(editor, enabled, now);
+        self.writer.flush();
     }
 
     /// Ruvi is quitting on purpose: whatever is unsaved was given up.

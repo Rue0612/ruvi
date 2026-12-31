@@ -12,8 +12,8 @@ on:
     branches: [main]
   pull_request:
   # Merge queue: each queued PR is tested on top of the latest main before it
-  # lands, so PRs never need a manual "Update branch". Every job, including
-  # `ci-success`, runs here, which is what the queue waits for.
+  # lands, so PRs never need a manual "Update branch". Every Linux
+  # job, including `ci-success`, runs here, which is what the queue waits for.
   merge_group:
   # Weekly run: catches new RustSec advisories and new lints from the latest
   # stable toolchain even when nobody pushes.
@@ -80,6 +80,9 @@ jobs:
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Clippy (ruvi-plugin-sdk --all-features)
         run: cargo clippy -p ruvi-plugin-sdk --all-targets --all-features --locked -- -D warnings
+      # A workspace build turns on the `treesitter` feature of ruvi-core everywhere.
+      - name: Clippy (the crates that build without grammars)
+        run: cargo clippy -p ruvi-core -p ruvi-modal -p ruvi-protocols -p ruvi-tui --locked -- -D warnings
       # Runs after Clippy so it reuses the dependency metadata already built.
       - name: Rustdoc
         env:
@@ -135,6 +138,10 @@ jobs:
         env:
           RUVI_VIM_ORACLE: "1"
         run: ./scripts/only-standard-files.sh cargo test --workspace --locked
+      # Fetches the grammars at the catalog's commits, so a new commit whose
+      # highlights changed shows up here.
+      - name: Test the colors of real code
+        run: cargo test -p ruvi-core --features treesitter --lib --locked catalog_grammars_color_real_code -- --ignored
       - name: Test ruvi-plugin-sdk (--all-features)
         run: cargo test -p ruvi-plugin-sdk --all-features --locked
 
@@ -212,20 +219,13 @@ jobs:
           RUVI_REQUIRE_COLD_START: "1"
         run: cargo test --release --locked -p ruvi --test cold_start -- --nocapture --test-threads=1
 
-  # Portability: ruvi (library, binary and tests) must compile on Windows and
-  # macOS. Running the tests there is a follow-up: many unit tests assume Unix
-  # paths and a Unix sandbox. The oracle and the cold-start gate stay
-  # Linux-only.
-  #
-  # Windows stays in the PR gate (`ci-success`) because it finishes in ~45 s
-  # (faster than Tests and Release build) and exercises `#[cfg(windows)]`,
-  # `#[cfg(not(unix))]` and `#[cfg(not(target_os = "linux"))]`.
-  #
-  # macOS compilation runs separately in `.github/workflows/macos.yml` (daily
-  # off-peak + manual dispatch) so GitHub's hosted macOS arm64 runner capacity
-  # timeouts cannot fail `main` CI or block Linux releases.
+  # Only Linux is checked on every change for now (decision 0080). Ruvi
+  # (library, binary and tests) must still compile on Windows one day, so the
+  # job stays and runs by hand: Actions, CI, Run workflow. `ci-success` doesn't
+  # wait for it. macOS has the same in `macos.yml`.
   compile-windows:
     name: Compile (windows-latest)
+    if: github.event_name == 'workflow_dispatch'
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
@@ -245,7 +245,7 @@ jobs:
   ci-success:
     name: CI success
     if: always()
-    needs: [fmt, lint, test, msrv, deny, build, compile-windows]
+    needs: [fmt, lint, test, msrv, deny, build]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

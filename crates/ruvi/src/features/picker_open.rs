@@ -5,14 +5,22 @@ use std::path::Path;
 
 use ruvi_core::editor::{OpenTab, TabId};
 
-use super::Picker;
 use super::files::path_spans;
 use super::recent::shown_path;
-use super::source::{DisplayState, PickerSource, Role, Row, Span};
+use super::source::{DisplayState, PickerSource, Role, Row, Span, count_of};
+use super::{Picker, TABS_COMMAND};
+use crate::features::file_preview::Subject;
 use crate::file_index::Ranker;
 use crate::plugin::HostRequest;
+use ruvi_tui::ui::KeyHint;
 
-const OPEN_FOOTER: &str = "Enter go · d close · x save and close · / search · Esc leave";
+const OPEN_KEYS: &[KeyHint] = &[
+    ("Enter", "go"),
+    ("d", "close"),
+    ("x", "save and close"),
+    ("/", "search"),
+    ("Esc", "leave"),
+];
 
 impl Picker {
     /// The tab to show behind the list: the one selected in it.
@@ -32,7 +40,10 @@ impl Picker {
     /// Shows the picker over the open tabs, the one used last first.
     pub(crate) fn open_tabs(&mut self, tabs: Vec<OpenTab>) {
         self.worker.cancel_grep();
-        self.show(OpenSource::new(tabs, &self.root, self.have_nerd_font));
+        self.show(
+            TABS_COMMAND,
+            OpenSource::new(tabs, &self.root, self.have_nerd_font),
+        );
         self.refilter();
     }
 
@@ -97,11 +108,11 @@ impl OpenSource {
 
 impl PickerSource for OpenSource {
     fn title(&self) -> &'static str {
-        " Open Tabs "
+        "Open tabs"
     }
 
     fn count(&self) -> String {
-        format!("{}/{}", self.hits.len(), self.tabs.len())
+        count_of(self.hits.len(), self.tabs.len())
     }
 
     fn len(&self) -> usize {
@@ -112,8 +123,8 @@ impl PickerSource for OpenSource {
         DisplayState::Ready
     }
 
-    fn footer(&self) -> &'static str {
-        OPEN_FOOTER
+    fn keys(&self) -> &'static [KeyHint<'static>] {
+        OPEN_KEYS
     }
 
     fn filter(&mut self, query: &str) {
@@ -142,7 +153,7 @@ impl PickerSource for OpenSource {
                 let icon = self.have_nerd_font && tab.file.is_some();
                 let mut spans = path_spans(shown, query, &mut ranker, icon);
                 if tab.unsaved {
-                    spans.push(Span::new(" +", Role::Text));
+                    spans.push(Span::new(" ●", Role::Text));
                 }
                 Row {
                     spans,
@@ -165,8 +176,13 @@ impl PickerSource for OpenSource {
         self.entry(index).map(|(tab, _)| tab.id)
     }
 
-    fn fitted_rows(&self) -> Option<usize> {
-        Some(self.tabs.len())
+    fn previews(&self) -> bool {
+        true
+    }
+
+    fn preview(&self, index: usize) -> Option<Subject> {
+        let path = self.entry(index)?.0.file.clone()?;
+        Some(Subject::File { path, row: None })
     }
 
     fn reveal(&self, index: usize) -> Option<HostRequest> {

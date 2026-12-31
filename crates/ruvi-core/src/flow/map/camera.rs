@@ -2,7 +2,8 @@
 //! dragged freely with the mouse.
 
 use super::nav::{MapDirection, PAN_ROWS};
-use super::{MapLayout, MapView};
+use super::{MapLayout, MapView, grid, modules};
+use crate::flow::FlowLayout;
 
 /// Columns one pan step moves the view.
 const PAN_COLS: usize = 8;
@@ -67,6 +68,27 @@ impl MapPlacement {
     }
 }
 
+/// Rows at the top of the view that cover the cards that scroll under them.
+fn covered_rows(map: &MapLayout) -> usize {
+    if map.shape.is_board() {
+        map.head_rows()
+    } else {
+        0
+    }
+}
+
+/// The scroll nearest to `scroll` that shows `size` cells from `start` in a
+/// view of `view` cells, or their first ones when they don't fit.
+fn fit(scroll: usize, start: usize, size: usize, view: usize) -> usize {
+    if start < scroll {
+        start
+    } else if start + size > scroll + view {
+        (start + size).saturating_sub(view).min(start)
+    } else {
+        scroll
+    }
+}
+
 impl MapView {
     /// How `map` sits in a `cols` x `rows` view.
     #[must_use]
@@ -80,6 +102,9 @@ impl MapView {
                 y + to_y.cast_signed() - from.1.cast_signed(),
             ));
         }
+        if map.shape == FlowLayout::Grid && self.scrolled.is_none() {
+            return grid::framed(map, (cols, rows), None);
+        }
         let centered = map.middle.is_some() && self.scrolled.is_none();
         let from = self.scrolled.or(map.middle).unwrap_or_default();
         let to = map.middle.unwrap_or(from);
@@ -87,8 +112,20 @@ impl MapView {
         let middle = map.middle.unwrap_or((map.width / 2, map.height / 2));
         // Until the user moves it, a map larger than the view shows the part
         // around the selected box, from its start when it is larger still.
-        let around = map.selected().filter(|_| self.scrolled.is_none());
-        let around = around.map(|b| ((b.x, b.width), (b.y, b.height)));
+        let selected = map.selected_card().filter(|_| self.scrolled.is_none());
+        let is_folder = map.open_folder().is_some();
+        // An open folder shows from its top, as far down as the box needs.
+        let from_top = selected.filter(|_| is_folder).map(|b| {
+            let (top, height) = map.rows_in_folder(b);
+            fit(0, top, height, rows)
+        });
+        let around = selected.filter(|_| !is_folder);
+        let head = covered_rows(map);
+        let around = around.map(|b| {
+            // The same middle, from where nothing covers the box.
+            let rows = (b.y.saturating_sub(head), b.height + 2 * head);
+            ((b.x, b.width), rows)
+        });
         let axis = |size: usize, view: usize, scroll: usize, (middle, around)| {
             let half = view / 2;
             if size <= view {
@@ -111,7 +148,7 @@ impl MapView {
         let (pad_rows, scroll_y) = axis(
             map.height,
             rows,
-            moved(self.scroll.1, from.1, to.1),
+            from_top.unwrap_or_else(|| moved(self.scroll.1, from.1, to.1)),
             (middle.1, around.map(|at| at.1)),
         );
         MapPlacement {
@@ -151,16 +188,30 @@ impl MapView {
     /// Puts the selected box in the middle of the view, stopping at the
     /// map's edges, so near one the box is off the middle instead of empty
     /// space showing. A map that fits the view stays centered as a whole.
+    /// A [`FlowLayout::Grid`] map shows its links instead, and an open folder
+    /// or a map of [`FlowLayout::Modules`] moves as little as it can.
     pub fn center_selected(&mut self, map: &MapLayout, (cols, rows): (usize, usize)) {
-        let Some(b) = map.selected() else {
+        if map.shape == FlowLayout::Grid {
+            let now = self.scrolled.map(|_| self.placement(map, (cols, rows)));
+            let to = grid::framed(map, (cols, rows), now);
+            self.scroll = (to.scroll_x, to.scroll_y);
+            self.scrolled = Some((0, 0));
+            self.dragged = None;
             return;
+        }
+        if map.shape == FlowLayout::Modules || map.open_folder().is_some() {
+            return self.keep_visible(map, (cols, rows));
+        }
+        let Some(b) = map.selected_card() else {
+            // A folder is always on screen, and its cards show from the top.
+            return self.reframe();
         };
         let axis = |at: usize, view: usize, size: usize| {
             at.saturating_sub(view / 2).min(size.saturating_sub(view))
         };
         self.scroll = (
             axis(b.x + b.width / 2, cols, map.width),
-            axis(b.middle_row(), rows, map.height),
+            axis(b.middle_row(), rows, map.height).min(b.y.saturating_sub(covered_rows(map))),
         );
         self.scrolled = Some(map.middle.unwrap_or_default());
         self.dragged = None;
@@ -168,24 +219,28 @@ impl MapView {
 
     /// Scrolls as little as needed so the selected box is in the view.
     pub fn keep_visible(&mut self, map: &MapLayout, (cols, rows): (usize, usize)) {
-        let Some(b) = map.selected() else {
+        let Some(b) = map.selected_card() else {
+            // The open folder itself, whose name is at its top.
+            if map.selected().is_some() && map.open_folder().is_some() {
+                self.reframe();
+            }
             return;
         };
-        let fit = |scroll: usize, start: usize, size: usize, view: usize| {
-            if start < scroll {
-                start
-            } else if start + size > scroll + view {
-                (start + size).saturating_sub(view).min(start)
-            } else {
-                scroll
-            }
-        };
         let now = self.placement(map, (cols, rows));
+        let (top, height) = if map.open_folder().is_some() {
+            map.rows_in_folder(b)
+        } else if map.shape == FlowLayout::Modules {
+            let top = b.y.saturating_sub(modules::AIR);
+            (top, b.y + b.height - top)
+        } else {
+            (b.y, b.height)
+        };
         let wanted = (
             fit(now.scroll_x, b.x, b.width, cols),
-            fit(now.scroll_y, b.y, b.height, rows),
+            fit(now.scroll_y, top, height, rows),
         );
-        if self.scrolled.is_some() || wanted != (now.scroll_x, now.scroll_y) {
+        let is_there = wanted == (now.scroll_x, now.scroll_y) && map.open_folder().is_none();
+        if self.scrolled.is_some() || !is_there {
             self.scrolled = Some(map.middle.unwrap_or_default());
         }
         self.scroll = wanted;

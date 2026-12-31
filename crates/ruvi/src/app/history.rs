@@ -5,8 +5,10 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
+use ruvi_core::editor::EditorState;
 use ruvi_core::persistence::{
-    Keep, PersistencePaths, PersistentState, Stored, prune_undo_files, unix_now_secs,
+    BREAKPOINTS_EXTENSION, Keep, PersistencePaths, PersistentState, Stored, UNDO_EXTENSION,
+    load_breakpoints, prune_files, save_breakpoints, unix_now_secs,
 };
 
 use crate::config::history::{HistoryConfig, is_readable};
@@ -22,6 +24,8 @@ pub(crate) struct History {
     disk: Stored,
     /// Files opened or saved in this run.
     used: BTreeSet<PathBuf>,
+    /// The project whose breakpoints are kept.
+    project: PathBuf,
 }
 
 impl History {
@@ -42,6 +46,32 @@ impl History {
     /// The entries that were on disk, to start the session with.
     pub(crate) fn loaded(&self) -> PersistentState {
         self.disk.state.clone()
+    }
+
+    /// Gives `editor` the breakpoints saved for `project`.
+    pub(crate) fn restore_breakpoints(&mut self, project: &Path, editor: &mut EditorState) {
+        project.clone_into(&mut self.project);
+        let Some(paths) = self.breakpoint_paths() else {
+            return;
+        };
+        match load_breakpoints(paths, project) {
+            Ok(files) => editor.add_saved_breakpoints(files),
+            Err(err) => log::warn!("saved breakpoints not read: {err}"),
+        }
+    }
+
+    /// Writes the breakpoints of `editor`, if they are kept.
+    pub(crate) fn save_breakpoints(&self, editor: &EditorState) {
+        if let Some(paths) = self.breakpoint_paths()
+            && let Err(err) = save_breakpoints(paths, &self.project, &editor.breakpoints())
+        {
+            log::warn!("breakpoints not saved: {err}");
+        }
+    }
+
+    fn breakpoint_paths(&self) -> Option<&PersistencePaths> {
+        let on = self.known && self.keep.breakpoints.is_some();
+        self.paths.as_ref().filter(|_| on)
     }
 
     /// Takes the settings of a reloaded `config.toml`, and forgets in `state`
@@ -107,10 +137,19 @@ impl History {
             .disk
             .keeping(state, &self.used, &self.keep, unix_now_secs());
         if let Err(err) = next.write(paths, &self.disk) {
-            tracing::warn!("history not written: {err}");
+            log::warn!("history not written: {err}");
         }
-        if let Err(err) = prune_undo_files(&paths.undo_dir, self.keep.undo, SystemTime::now()) {
-            tracing::warn!("old undo history not erased: {err}");
+        for (dir, extension, keep) in [
+            (&paths.undo_dir, UNDO_EXTENSION, self.keep.undo),
+            (
+                &paths.breakpoints_dir,
+                BREAKPOINTS_EXTENSION,
+                self.keep.breakpoints,
+            ),
+        ] {
+            if let Err(err) = prune_files(dir, extension, keep, SystemTime::now()) {
+                log::warn!("what expired in {} not erased: {err}", dir.display());
+            }
         }
         self.disk = next;
     }

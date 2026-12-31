@@ -25,6 +25,7 @@ use serde::{Deserialize, Serialize};
 use super::git::git;
 use super::plugin_manifest::{MANIFEST_NAME, PluginManifestFile};
 use super::services::{self, InstalledService};
+pub use super::valid_name;
 use super::{GitSource, PackageError, store};
 use crate::plugin_api::Capability;
 use crate::plugin_env::valid_env_name;
@@ -32,6 +33,7 @@ use crate::site::Site;
 
 #[path = "plugin_config.rs"]
 mod project_config;
+pub(super) use project_config::expand_tilde;
 pub use project_config::{PluginProjectOverride, ResolvedPluginSpec, ServiceTable};
 #[path = "plugin_release.rs"]
 pub mod release;
@@ -219,15 +221,6 @@ impl PluginSpec {
 
 fn is_full_hash(s: &str) -> bool {
     s.len() == 40 && s.chars().all(|c| c.is_ascii_hexdigit())
-}
-
-/// Names are used as directory names, so they are restricted like the other packages'.
-#[must_use]
-pub fn valid_name(s: &str) -> bool {
-    !s.is_empty()
-        && !s.starts_with(['.', '-'])
-        && s.chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
 }
 
 /// The first 12 characters of a commit, as shown to the user.

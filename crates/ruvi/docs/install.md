@@ -6,17 +6,19 @@ The scripts download the executable for your platform, check its SHA-256 and ins
 |---|---|---|
 | Linux x86_64 | `ruvi-x86_64-linux.gz` | glibc 2.35 or newer |
 | Linux aarch64 | `ruvi-aarch64-linux.gz` | glibc 2.35 or newer |
-| macOS Apple silicon | `ruvi-aarch64-macos.gz` | less tested |
-| macOS Intel | `ruvi-x86_64-macos.gz` | less tested |
-| Windows x86_64 | `ruvi-x86_64-windows.exe.gz` | less tested |
+| macOS Apple silicon | `ruvi-aarch64-macos.gz` | only in v0.3.0 |
+| macOS Intel | `ruvi-x86_64-macos.gz` | only in v0.3.0 |
+| Windows x86_64 | `ruvi-x86_64-windows.exe.gz` | only in v0.3.0 |
 
-Windows on Arm is not supported.
+Releases are only for Linux for now. On macOS and Windows, pass the script the version `v0.3.0`, which is less tested, or build Ruvi from a clone. Windows on Arm is not supported.
 
 ## Linux and macOS
 
 ```sh
 curl -fsSL https://github.com/Rue0612/ruvi/releases/latest/download/install.sh | sh
 ```
+
+On macOS, end it with `| sh -s -- --version v0.3.0`.
 
 To read it first:
 
@@ -36,12 +38,6 @@ Flags go after `sh -s --` in the first form (`| sh -s -- --version v0.3.0`):
 ## Windows
 
 ```powershell
-irm https://github.com/Rue0612/ruvi/releases/latest/download/install.ps1 | iex
-```
-
-With flags:
-
-```powershell
 & ([scriptblock]::Create((irm https://github.com/Rue0612/ruvi/releases/latest/download/install.ps1))) -Version v0.3.0
 ```
 
@@ -55,7 +51,7 @@ With flags:
 - The checksum catches a broken download, not a compromised release.
 - If the checksum doesn't match, nothing is installed.
 - On macOS and Windows, plugins, the home screen too, start only with `allow_unsandboxed = true` in their table (`:help allow_unsandboxed`).
-- Grammars are built on your machine and need a C compiler (`cc`, or MSVC on Windows).
+- Grammars are built on your machine, which needs `git` and a C compiler (`cc`, or MSVC on Windows).
 
 ## Other ways
 

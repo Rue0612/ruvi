@@ -18,8 +18,8 @@ impl ReviewFile {
     /// same file before:
     /// - Their edits of the proposal. Where the new proposal changes the same
     ///   lines, theirs stay.
-    /// - Their decision and reason on each hunk that still does the same. Any
-    ///   other hunk waits for them again.
+    /// - Their decision and reason on each hunk that still does the same in
+    ///   the same place. Any other hunk waits for them again.
     ///
     /// An answer to a deletion is no answer to other text, or the other way
     /// round.
@@ -68,8 +68,8 @@ fn base_lines(hunk: &ReviewHunk) -> BaseLines {
     (hunk.diff.old_start, hunk.diff.old_count)
 }
 
-/// The hunks of `old` and `new` that do the same, as pairs of indices. Equal
-/// hunks pair up in order, and only when there are as many as before:
+/// The hunks of `old` and `new` that do the same in the same place, as pairs
+/// of indices. Equal hunks count only when there are as many as before:
 /// otherwise nobody can tell which one the user decided on.
 fn same_hunks(old: &ReviewFile, new: &ReviewFile) -> Vec<(usize, usize)> {
     let mut by_text: HashMap<HunkText<'_>, (Vec<usize>, Vec<usize>)> = HashMap::new();
@@ -79,8 +79,39 @@ fn same_hunks(old: &ReviewFile, new: &ReviewFile) -> Vec<(usize, usize)> {
     for (i, hunk) in new.hunks.iter().enumerate() {
         by_text.entry(new.hunk_text(hunk)).or_default().1.push(i);
     }
-    let paired = by_text.into_values().filter(|(a, b)| a.len() == b.len());
-    paired.flat_map(|(a, b)| a.into_iter().zip(b)).collect()
+    let moved = compute_hunks(&old.before_text(), &new.before_text());
+    let mut same = Vec::new();
+    for (from, to) in by_text.into_values().filter(|(a, b)| a.len() == b.len()) {
+        for i in from {
+            let places = places_now(&moved, base_lines(&old.hunks[i]));
+            let here = |at: &&usize| places.contains(&Some(new.hunks[**at].diff.old_start));
+            same.extend(to.iter().find(here).map(|at| (i, *at)));
+        }
+    }
+    same
+}
+
+/// Where the base lines `(start, count)` start now that `moved` changed the
+/// user's file: nowhere when it changed one of them or put others between
+/// them. Lines added right where a hunk only adds can end up on either side
+/// of it, so that has two places.
+fn places_now(moved: &[DiffHunk], (start, count): BaseLines) -> [Option<usize>; 2] {
+    let end = start + count;
+    let old_end = |hunk: &DiffHunk| hunk.old_start + hunk.old_count;
+    let inside = |hunk: &DiffHunk| hunk.old_start < end && old_end(hunk) > start;
+    if moved.iter().any(inside) {
+        return [None, None];
+    }
+    // The first line after the last change before `start`, and how far `start`
+    // is from it.
+    let after = |hunk: Option<&DiffHunk>| {
+        let (old, new) = hunk.map_or((0, 0), |h| (old_end(h), h.new_start + h.new_count));
+        Some(new + (start - old))
+    };
+    let last = after(moved.iter().rfind(|hunk| old_end(hunk) <= start));
+    let added_here = |hunk: &&DiffHunk| (hunk.old_start, hunk.old_count) == (start, 0);
+    let first = moved.iter().find(added_here).filter(|_| count == 0);
+    [last, first.map(|hunk| hunk.new_start)]
 }
 
 /// `fresh` with the user's edits, which turned `proposed` into `edited`.

@@ -9,6 +9,9 @@ use super::{Color, UiTheme};
 pub const PANEL_MIX_PERMILLE: u16 = 50;
 /// How far the selected block's background moves, in thousandths.
 pub const SELECTED_MIX_PERMILLE: u16 = 120;
+
+/// How far the ground of a card in a box is from the box to its text.
+const CARD_MIX_PERMILLE: u16 = 60;
 const PERMILLE: u16 = 1000;
 
 /// The chat colors a theme sets; `None` means derived.
@@ -18,6 +21,9 @@ pub struct ChatColors {
     pub panel_bg: Option<Color>,
     /// `transcript_selected_bg`: the selected block's background.
     pub selected_bg: Option<Color>,
+    /// `transcript_selected_fg`: the selected block's text; `None` keeps the
+    /// color of each text.
+    pub selected_fg: Option<Color>,
 }
 
 impl ChatColors {
@@ -25,6 +31,29 @@ impl ChatColors {
     pub const UNSET: Self = Self {
         panel_bg: None,
         selected_bg: None,
+        selected_fg: None,
+    };
+}
+
+/// The box colors a theme sets (decision 0131).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct BoxColors {
+    /// `dialog_bg`: the background of every box; `None` means mixed.
+    pub bg: Option<Color>,
+    /// `dialog_match_fg`: the letters a search found in a list; `None` keeps
+    /// the color of each list.
+    pub match_fg: Option<Color>,
+    /// `dialog_selected_fg`: the text of the selected row of a list, which
+    /// then is a full block of color (decision 0128).
+    pub selected_fg: Option<Color>,
+}
+
+impl BoxColors {
+    /// None of the colors set.
+    pub const UNSET: Self = Self {
+        bg: None,
+        match_fg: None,
+        selected_fg: None,
     };
 }
 
@@ -52,6 +81,34 @@ pub const fn mix(a: Color, b: Color, permille: u16) -> Color {
 }
 
 impl UiTheme {
+    /// A block's background: `dialog_bg`, or `float_bg` moved toward the
+    /// text, so that the block stands out from the text behind it without a
+    /// border.
+    #[must_use]
+    pub const fn block_bg(&self) -> Color {
+        match self.boxes.bg {
+            Some(color) => color,
+            None => mix(self.float_bg, self.fg, SELECTED_MIX_PERMILLE),
+        }
+    }
+
+    /// The ground of a card in a box, between the box's and the one of a
+    /// selected row.
+    #[must_use]
+    pub const fn card_bg(&self) -> Color {
+        mix(self.block_bg(), self.fg, CARD_MIX_PERMILLE)
+    }
+
+    /// The color of letters that a search found: `dialog_match_fg`, or `own`,
+    /// the one of that list.
+    #[must_use]
+    pub const fn found_fg(&self, own: Color) -> Color {
+        match self.boxes.match_fg {
+            Some(color) => color,
+            None => own,
+        }
+    }
+
     /// A chat panel's background: `transcript_panel_bg`, or mixed.
     #[must_use]
     pub const fn chat_panel_bg(&self) -> Color {

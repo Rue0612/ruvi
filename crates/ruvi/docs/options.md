@@ -12,16 +12,16 @@ Every key, with its type, default and use. Keys in a `[table]` are written `tabl
 - `mouse` — Bool, `true`. Click and scroll with the mouse
 - `showmode` — Bool, `false`. No effect; the statusline always shows the mode
 - `clipboard` — String, `"unnamedplus"`. Share yanks with the system clipboard; any other value doesn't
-- `history.commands.enabled`, `history.search.enabled`, `history.files.enabled`, `history.marks.enabled`, `history.cursors.enabled`, `history.undo.enabled` — Bool, `false`. Remember that history between sessions (`:help persistence`)
-- `history.commands.keep_days`, `history.search.keep_days`, `history.files.keep_days`, `history.marks.keep_days`, `history.cursors.keep_days`, `history.undo.keep_days` — Integer, `30`. Days an entry stays after its last use
+- `history.commands.enabled`, `history.search.enabled`, `history.files.enabled`, `history.marks.enabled`, `history.cursors.enabled`, `history.undo.enabled`, `history.breakpoints.enabled` — Bool, `false`. Remember that history between sessions (`:help persistence`)
+- `history.commands.keep_days`, `history.search.keep_days`, `history.files.keep_days`, `history.marks.keep_days`, `history.cursors.keep_days`, `history.undo.keep_days`, `history.breakpoints.keep_days` — Integer, `30`. Days an entry stays after its last use
 - `swapfile` — Bool, `true`. Keep a copy of unsaved changes, to recover them after a crash (`:help recovery`)
 - `confirm` — Bool, `true`. Ask what to do when quitting, or `:e` with no file, would lose unsaved changes; `false` makes them fail (`E37`). Closing one file always asks (`:help confirm`)
 - `autoread` — Bool, `true`. Reload files changed on disk when they have no unsaved changes
-- `updatetime` — Integer ms, `250`. Idle time before plugins get `CursorHold`
-- `timeoutlen` — Integer ms, `300`. Wait for the next key of a mapping, and before key hints show
-- `question_delay` — Integer ms, `500`. A question that opens by itself (from a plugin, a package change, a language server or a recovery copy) waits until you stopped typing for this long, and takes its first key or click only after the same time. `0` turns both off
-- `theme` — String, `"catppuccin-mocha"`. Theme name (`:help theme`). Built-in themes are `"catppuccin-mocha"` and `"high-contrast"`. Setting the `NO_COLOR` environment variable to a non-empty value suppresses all ANSI color codes while keeping bold, underline, undercurl, and reverse-video modifiers
-- `transparent_background` — Bool, `true`. Use the terminal's background
+- `updatetime` — Integer ms, `250`. Idle time before plugins get `CursorHold`, and before `highlight_word` lights the uses of a word
+- `timeoutlen` — Integer ms, `300`. Wait for the next key of a mapping, and before key hints show. Vim's own prefixes (`g`, `z`, `Z`, `[`, `]`, `<C-w>`) wait with no limit
+- `question_delay` — Integer ms, `500`. A question that opens by itself (from a plugin, a package change, a language server or a recovery copy) waits until you stopped typing for this long, and takes its first key or click only after the same time. A window of a plugin with a text field waits the same way. `0` turns this off
+- `theme` — String, `"ruvi-dark"`. Theme name (`:help theme`). Built-in themes are `"ruvi-dark"`, `"ruvi-light"`, `"catppuccin-mocha"` and `"high-contrast"`. Setting the `NO_COLOR` environment variable to a non-empty value suppresses all ANSI color codes while keeping bold, underline, undercurl, and reverse-video modifiers
+- `transparent_background` — Bool, unset. `true` uses the terminal's background, `false` the theme's. Unset, the theme decides: `ruvi-dark` and `ruvi-light` paint theirs, the other built-in themes use the terminal's
 - `home` — String, `""` (none). Plugin that draws the home screen when Ruvi starts with no file. It must also be listed as `[plugin.<name>]` with `allow = ["ui"]`. The `config.toml` Ruvi writes on the first start uses `"ruvi-home"`
 - `[images]` — `paste_key`, `paste`, `open` and `max_bytes`, for images sent to a chat (`:help images`)
 - `external_terminal` — Array of strings, `["alacritty", "--working-directory={dir}"]`. Command for `<leader>tt`; `{dir}` is the file's folder. `[]` turns the key off
@@ -44,6 +44,7 @@ Every key, with its type, default and use. Keys in a `[table]` are written `tabl
 - `max_minimaps` — Integer, `1`. Minimaps shown at once: `0`, `1` or `2`
 - `map_smooth_scroll` — Boolean, `true`. The map tab glides when its view or one of its cards moves, instead of jumping (`:help map-tab`)
 - `map_smooth_scroll_duration` — Integer, `150`. How long that glide takes, in milliseconds
+- `map_transition_duration` — Integer, `300`. How long the cards of a map take to go to their places in another view, map or folder, in milliseconds. `0` puts them there at once, and so does `map_smooth_scroll = false` (`:help map-board`)
 - `signcolumn` — String, `"yes"`. `"no"` hides the sign column
 - `foldcolumn` — Bool, `true`. Clickable fold markers (`▾` open, `▸` closed)
 - `foldlevel` — Integer, `99`. No effect; folds start open
@@ -57,12 +58,12 @@ Every key, with its type, default and use. Keys in a `[table]` are written `tabl
 - `showtabline` — Integer, `1`. `0` never, `1` with two or more tabs, `2` always
 - `tab_close_button` — String, `"hover"`. Tabs that show a close icon, with `mouse = true`: `"hover"` the one under the mouse, `"current"` also the current one, `"all"` or `"never"`. Tabs keep room for the icon, except with `"never"`
 - `tab_close_icon` — String, `""`. The close icon. Empty means `󰅖` with `have_nerd_font`, else `✕`
-- `tab_close_padding` — Integer, `2`. Blank columns before the close icon
+- `tab_close_padding` — Integer, `1`. Blank columns before the close icon
 - `tab_preview_animation` — Boolean, `true`. The preview tab types the word `preview`, then erases it. `false` keeps the word there (`:help preview-tab`)
 - `tab_preview_hold` — Integer, `2000`. Milliseconds the typed word stays before it is erased
 - `windows.open` — String, `"tab"`. Where new windows open. `"tab"` is the only value: the terminal never splits the screen (`:help window-placement`)
 - `windows.help` — String, follows `windows.open`. The same for `:help`
-- `windows.lists` — String, follows `windows.open`. The same for quickfix, location and LSP lists
+- `windows.lists` — String, `"panel"`. Quickfix, location and LSP lists open in a panel under the code, or in a tab with `"tab"` (`:help window-placement`)
 - `windows.split` — String, follows `windows.open`. The same for `:split`, `:vsplit`, `<C-w>s`, `<C-w>v` and plugins, which go to the file's tab
 - `windows.diff` — String, `"split"`. `:diffsplit` shows both files side by side; `"tab"` puts the second one in a tab
 
@@ -72,15 +73,24 @@ Every key, with its type, default and use. Keys in a `[table]` are written `tabl
 - `smartcase` — Bool, `true`. An uppercase letter makes the search case-sensitive
 - `hlsearch` — Bool, `true`. Highlight all matches
 - `wrapscan` — Bool, `true`. Search wraps around the file
-- `inccommand` — String, `"split"`. Preview `:s` in a split; `"nosplit"` turns the preview off
+- `inccommand` — String, `"split"`. Preview `:s` in a split and highlight what it replaces; `"nosplit"` turns the preview off
 - `yank_highlight` — Integer ms, `150`. Flash yanked text; `0` turns it off
 - `autopairs` — Bool, `true`. Close brackets and quotes (`:help autopairs`)
 - `guess_indent` — Bool, `true`. Detect the indent when a file opens
-- `which_key` — Bool, `true`. Key hints panel (`:help which-key`)
+- `syntax_indent` — Bool, `true`. Indent new lines by the grammar's syntax tree
+- `fixendofline` — Bool, `true`. A save ends the last line with a line break if it has none. An empty file stays empty, and `insert_final_newline` in `.editorconfig` wins
+- `which_key` — Bool, `true`. Key hints panel (`:help which-key`), and the letters in the preview of `:s`
+- `which_key_position` — `"bottom"` or `"corner"`, `"bottom"`. Where the key hints panel sits
+- `which_key_rows` — Number, `0`. Rows of keys in the panel; `0` is 4 at the bottom and 12 in the corner
 - `file_tree` — Bool, `true`. The `\` file tree
+- `tray_icon` — Bool, `true`. An icon in the system's tray while the services of plugins run (`:help tray-icon`). Linux only
+- `file_tree_layout` — Text, `"float"`. `"float"` is a box over the editor, `"preview"` a wider box with the selected file's text beside the list, `"sidebar"` a column at the left (`:help file_tree`)
+- `file_tree_width` — Number, `35`. Columns of the sidebar; at least 16, at most half the screen
+- `picker_layout` — String, `"palette"`. Where a search shows the text of the selected file: `"palette"` nowhere, `"side"` at the right, or `"stacked"` under the list (`:help search-preview`)
 
 ## Tables
 
+- `packages.details` — Bool, `true`. `:packages` opens with the details of the selected row (`<Tab>` hides and shows them)
 - `treesitter.ensure_installed` — Array of strings, `["rust"]`. Grammars installed when missing
 - `treesitter.disabled` — Array of strings, `[]`. Installed grammars to turn off
 - `servers.ensure_installed` — Array of strings, `["rust_analyzer", "taplo"]`. Servers installed when missing, unless already in `$PATH`
@@ -95,7 +105,12 @@ Every key, with its type, default and use. Keys in a `[table]` are written `tabl
 - `completion.enabled` — Bool, `true`. Completion menu in Insert mode (`:help lsp`)
 - `completion.max_items` — Integer, `10`. Rows shown at once
 - `completion.min_chars` — Integer, `1`. Letters typed before it opens (`0` counts as `1`); `.`, `::`, `->` and `<C-space>` always open it
+- `completion.paths` — Bool, `true`. List the folder of a file path as you type it
+- `completion.signature` — Bool, `true`. Show the signature of a call as you type its arguments (`:help lsp`)
 - `lsp` — Bool, `true`. Use language servers (`:help lsp`)
+- `highlight_word` — Bool, `true`. Light the uses of what the cursor rests on (`:help lsp`)
+- `diagnostic_style` — String, `"theme"`. Messages of errors, warnings, infos and hints: `"theme"` as the theme says, `"blocks"` on a filled block, or `"text"` plain text (`:help lsp`)
+- `inlay_hints` — Bool, `false`. Types and parameter names inside lines (`:help lsp`)
 - `lsp_progress.enabled` — Bool, `true`. Window with what a server or a package install is doing
 - `lsp_progress.linger_ms` — Integer, `3000`. How long finished work stays
 - `statuscolumn.marks` — Bool, `true`. Show marks in the sign column
@@ -105,7 +120,7 @@ Every key, with its type, default and use. Keys in a `[table]` are written `tabl
 - `git_signs.number` — Bool, `true`. Color the numbers of changed lines
 - `git_signs.line` — Bool, `false`. Color the background of changed lines
 - `git_signs.backline` — Bool, `false`. Color the background of their numbers and signs
-- `git_signs.chars.add`, `git_signs.chars.change`, `git_signs.chars.delete`, `git_signs.chars.topdelete`, `git_signs.chars.changedelete`, `git_signs.chars.untracked` — String, `"+"`, `"~"`, `"_"`, `"‾"`, `"~"`, `"┆"`. One cell each; `""` draws none
+- `git_signs.chars.add`, `git_signs.chars.change`, `git_signs.chars.delete`, `git_signs.chars.topdelete`, `git_signs.chars.changedelete`, `git_signs.chars.untracked` — String, `"+"`, `"~"`, `"_"`, `"‾"`, `"~"`, `""`. One cell each; `""` draws none
 - `textobjects.ai` — Bool, `true`. mini.ai text objects (`:help text-objects`)
 - `textobjects.n_lines` — Integer, `500`. Lines they search around the cursor
 - `surround.enabled` — Bool, `true`. The `sa`, `sd` and `sr` keys
@@ -127,17 +142,17 @@ How Ruvi runs plugins (`:help plugin-api`). Times are in milliseconds, view size
 - `plugin_host.startup_timeout_ms` — Integer, `10000`. Time to answer `initialize`
 - `plugin_host.shutdown_timeout_ms` — Integer, `2000`. Time to exit before it is killed
 - `plugin_host.request_timeout_ms` — Integer, `30000`. Time to finish a command or answer a call
-- `plugin_host.long_request_timeout_ms` — Integer, `600000`. The same for `packages/run`, which waits for you
+- `plugin_host.long_request_timeout_ms` — Integer, `600000`. The same for `ui/confirm`, `browser/open` and `packages/run`, which wait for you
 - `plugin_host.max_message_len` — Integer, `8388608`. Largest message in bytes; a bigger one ends the connection
 - `plugin_host.view_float_width` — Integer, `60`. Width of a float that doesn't set its own
-- `plugin_host.view_float_height` — Integer, `70`. Its height
+- `plugin_host.view_float_height` — Integer, `70`. The most it takes in height; a float is only as tall as its lines need
 - `plugin_host.view_panel_width` — Integer, `40`. Width of a right panel
 - `plugin_host.view_panel_height` — Integer, `40`. Height of a bottom panel
 
 ## Example
 
 ```toml
-theme = "catppuccin-mocha"
+theme = "ruvi-light"
 scrolloff = 8
 
 [statusline]

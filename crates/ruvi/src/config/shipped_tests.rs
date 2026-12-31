@@ -96,3 +96,22 @@ fn enable_unsandboxed_home_writes_opt_in_and_preserves_custom_configs() {
         );
     }
 }
+
+/// Why: the config folder may be a link into the user's dotfiles; writing
+/// there must not change who can open their folder.
+#[cfg(unix)]
+#[test]
+fn writing_the_config_leaves_a_linked_folder_as_it_is() {
+    use std::os::unix::fs::{PermissionsExt as _, symlink};
+
+    let tmp = tempfile::tempdir().unwrap();
+    let (dotfiles, link) = (tmp.path().join("dotfiles"), tmp.path().join("ruvi"));
+    std::fs::create_dir(&dotfiles).unwrap();
+    std::fs::set_permissions(&dotfiles, std::fs::Permissions::from_mode(0o755)).unwrap();
+    symlink(&dotfiles, &link).unwrap();
+
+    assert!(write_if_missing(&link.join("config.toml")).unwrap());
+
+    let mode = std::fs::metadata(&dotfiles).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o755);
+}

@@ -16,10 +16,11 @@ use thiserror::Error;
 
 use self::sites::service_sites;
 use super::PackageError;
+use super::config_files::{FileRefused, read_files};
 use super::plugins::{PluginSpec, ResolvedPluginSpec};
 use super::programs::programs_root;
 use super::service_ignore::{IgnoreRefused, users_rules};
-use super::services::service_dir;
+use super::services::{needed, service_dir};
 use super::sidecars::sidecars_root;
 use crate::plugin_api::{Capability, Grants};
 use crate::project::holds_home;
@@ -122,6 +123,9 @@ pub enum ServiceRefused {
     /// The user's Git ignore rules can't be read.
     #[error("cannot tell which files your Git ignores: {0}")]
     Ignore(#[from] IgnoreRefused),
+    /// A file that its table names can't be read.
+    #[error(transparent)]
+    File(#[from] FileRefused),
     /// A file for the service could not be written.
     #[error("cannot write {}: {reason}", .path.display())]
     Config {
@@ -148,10 +152,10 @@ pub struct ServiceRequest<'a> {
     pub requested: &'a [Capability],
     /// The sites the manifest lists.
     pub sites: &'a [Site],
-    /// The key of the plugin's config with its sidecars, whose own `sites`
+    /// The keys of the plugin's config with its sidecars, whose own `sites`
     /// count for the service
     /// ([`SidecarsDecl::config`](super::plugin_manifest::SidecarsDecl::config)).
-    pub sidecars: Option<&'a str>,
+    pub sidecars: &'a [String],
     /// Where plugins are installed.
     pub plugins_dir: &'a Path,
     /// The plugin's data directory, which exists.
@@ -220,7 +224,10 @@ impl ServiceAccess {
         let (project, git) = service_project(opened, home);
         check_project(request, &project, git.as_ref(), home)?;
 
-        let resolved = spec.resolved_for_project(&project);
+        let mut resolved = spec.resolved_for_project(&project);
+        let plugin_data = request.data_dir.parent().unwrap_or(request.data_dir);
+        let writable = [project.real(), plugin_data];
+        read_files(&mut resolved.config, Some(home), &writable)?;
         let granted = grant(request, &project, &resolved)?;
         let sites = service_sites(request, &project, &resolved)?;
         let access = Self {
@@ -350,21 +357,19 @@ fn grant(
     project: &ProjectRoot,
     resolved: &ResolvedPluginSpec,
 ) -> Result<Vec<Capability>, ServiceRefused> {
-    let table = request.spec.service_table(project, request.requested);
+    let needed = needed(request.requested);
+    let table = request.spec.service_table(project, &needed);
     let Some(service) = &resolved.service else {
-        return Err(ServiceRefused::Off(table.line(request.requested)));
+        return Err(ServiceRefused::Off(table.line(&needed)));
     };
-    let grants = Grants::resolve(request.requested, &service.allow);
+    let mut grants = Grants::resolve(request.requested, &service.allow);
+    grants.missing.retain(|c| needed.contains(c));
     if grants.missing.is_empty() {
         return Ok(grants.granted.into_iter().collect());
     }
     let words: Vec<_> = grants.missing.iter().map(|c| format!("`{c}`")).collect();
-    let all: Vec<_> = service
-        .allow
-        .iter()
-        .chain(&grants.missing)
-        .copied()
-        .collect();
+    let all = service.allow.iter().chain(&grants.missing);
+    let all: Vec<_> = all.copied().collect();
     Err(ServiceRefused::Missing {
         words: words.join(", "),
         line: table.line(&all),

@@ -20,6 +20,9 @@ pub const EDITOR_EVENT: &str = "editor/event";
 pub const UI_KEY: &str = "ui/key";
 /// Ruvi → plugin notification: the user closed a plugin view.
 pub const UI_CLOSED: &str = "ui/closed";
+/// Ruvi → plugin notification: the room of an open view changed.
+/// Params: [`UiResizedParams`](super::UiResizedParams).
+pub const UI_RESIZED: &str = "ui/resized";
 /// Ruvi → plugin notification: `config.toml`'s `home` names this plugin
 /// and Ruvi started without a file, so it may open a `home` view now.
 /// Params: [`HomeShowParams`](super::HomeShowParams).
@@ -31,6 +34,8 @@ pub const REVIEW_RESOLVED: &str = "review/resolved";
 pub const REVIEW_UNDONE: &str = "review/undone";
 /// Ruvi → plugin notification: the user triggered an action in a flow overlay.
 pub const UI_FLOW_ACTION: &str = "ui/flow/action";
+/// Ruvi → plugin notification: the user sent the text of a view's field.
+pub const UI_FIELD_SUBMIT: &str = "ui/field/submit";
 /// Ruvi → plugin notification: the user closed a flow overlay.
 pub const UI_FLOW_CLOSED: &str = "ui/flow/closed";
 /// Ruvi → plugin notification: the user sent the text of a docked input.
@@ -127,6 +132,8 @@ pub const HOME_ACTION: &str = "home/action";
 pub const UI_INPUT_RESTORE: &str = "ui/input/restore";
 /// Plugin → Ruvi request: say what the statusline shows for a tab input.
 pub const UI_INPUT_STATUS: &str = "ui/input/status";
+/// Plugin → Ruvi request: say what the messages of a tab input are about.
+pub const UI_INPUT_SUBJECT: &str = "ui/input/subject";
 /// Ruvi → plugin notification: the user pressed one of an input's keys.
 pub const UI_INPUT_KEY: &str = "ui/input/key";
 /// Plugin → Ruvi request: grammars, servers and plugins with their status.

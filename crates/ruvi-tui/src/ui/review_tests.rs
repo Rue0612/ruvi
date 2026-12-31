@@ -32,6 +32,7 @@ fn snapshot(title: &str) -> ReviewSnapshot {
         recommended: true,
         active_reason: None,
         note: Some("check the error path".to_owned()),
+        list: None,
     }
 }
 
@@ -89,6 +90,7 @@ fn a_rejected_hunk_shows_its_reason_in_the_bar() {
         recommended: false,
         active_reason: Some("breaks the parser".to_owned()),
         note: None,
+        list: None,
     };
     let mut grid = CellGrid::new(100, 1);
     let area = Rect {
@@ -170,6 +172,7 @@ fn realistic_review_snapshot() -> ReviewSnapshot {
         recommended: true,
         active_reason: None,
         note: Some("verify narrow reflow".to_owned()),
+        list: None,
     }
 }
 
@@ -381,4 +384,20 @@ fn narrow_bars_remain_readable_under_no_color() {
     assert!(map_out.contains("✓1 ✗0 ·2"), "{map_out:?}");
     assert!(map_out.contains("\x1b[1my\x1b[0m accept"), "{map_out:?}");
     assert!(map_out.contains("\x1b[1mn\x1b[0m reject"), "{map_out:?}");
+}
+
+/// As in the other lines of keys.
+#[test]
+fn the_keys_of_the_map_bar_are_in_the_color_of_keys() {
+    let keys = [("y".to_owned(), "accept")];
+    let bar = MapCodeBar {
+        node: "Read",
+        file: None,
+        counts: (0, 0, 1),
+        keys: &keys,
+    };
+    let grid = render_map_row(bar, 80);
+    let at = grid.row_text(0).chars().position(|c| c == 'y').unwrap();
+    let cell = grid.get(0, u16::try_from(at).unwrap()).unwrap();
+    assert_eq!(cell.fg, UiTheme::default().plugin_fg(PluginRole::Key));
 }

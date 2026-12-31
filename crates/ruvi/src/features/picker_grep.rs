@@ -1,15 +1,28 @@
-//! The picker's live text search over the project.
+//! The picker's live text search over the project (`<leader>sg`) or the open
+//! files (`<leader>s/`), after snacks.nvim's `grep` and `grep_buffers`.
 
+use std::collections::HashSet;
 use std::ops::Range;
+use std::path::Path;
 use std::sync::Arc;
 
-use super::Picker;
+use ruvi_core::editor::EditorState;
+
+use super::recent::shown_path;
 use super::source::{DisplayState, PickerSource, Role, Row, Span};
+use super::{OPEN_GREP_COMMAND, Picker};
+use crate::features::file_preview::Subject;
 use crate::file_index::FileIndex;
 use crate::grep::{GrepHit, GrepResults, Needle};
 use crate::plugin::HostRequest;
+use ruvi_tui::ui::KeyHint;
 
-const GREP_FOOTER: &str = "Enter open · Ctrl-n/p move · Ctrl-t tree · Ctrl-u/w clear · Esc close";
+const GREP_KEYS: &[KeyHint] = &[
+    ("Enter", "open"),
+    ("Ctrl-n/p", "move"),
+    ("Ctrl-t", "tree"),
+    ("Esc", "close"),
+];
 
 /// A background grep search queued by [`GrepSource::filter`].
 pub(crate) struct PendingGrep {
@@ -65,11 +78,21 @@ impl GrepSource {
         self
     }
 
+    /// The word it was opened with.
+    pub(crate) fn word(&self) -> Option<&str> {
+        self.word.as_deref()
+    }
+
     /// Installs a completed background scan and queues a grep if a query is typed.
     pub(crate) fn set_index(&mut self, index: Arc<FileIndex>, query: &str) {
         self.index = Some(index);
         self.scanning = false;
         self.filter(query);
+    }
+
+    /// Whether it searches the open files, not the project.
+    pub(crate) fn is_of_open_files(&self) -> bool {
+        self.index.as_deref().is_some_and(FileIndex::is_open_files)
     }
 
     /// Takes the next background grep request queued by [`Self::filter`].
@@ -171,10 +194,12 @@ fn push_line<'a>(hit: &'a GrepHit, len: usize, spans: &mut Vec<Span<'a>>) {
 
 impl PickerSource for GrepSource {
     fn title(&self) -> &'static str {
-        if self.index.as_deref().is_some_and(FileIndex::is_truncated) {
-            " Grep (first 100000 files) "
+        if self.is_of_open_files() {
+            "Grep open files"
+        } else if self.index.as_deref().is_some_and(FileIndex::is_truncated) {
+            "Grep (first 100000 files)"
         } else {
-            " Grep "
+            "Grep"
         }
     }
 
@@ -198,6 +223,9 @@ impl PickerSource for GrepSource {
     fn display_state(&self, query: &str) -> DisplayState {
         if self.index.is_none() {
             DisplayState::Indexing
+        } else if self.is_of_open_files() && self.index.as_deref().is_some_and(FileIndex::is_empty)
+        {
+            DisplayState::Empty("No open files")
         } else if query.is_empty() {
             DisplayState::IdlePrompt
         } else if self.searching {
@@ -207,8 +235,8 @@ impl PickerSource for GrepSource {
         }
     }
 
-    fn footer(&self) -> &'static str {
-        GREP_FOOTER
+    fn keys(&self) -> &'static [KeyHint<'static>] {
+        GREP_KEYS
     }
 
     fn filter(&mut self, query: &str) {
@@ -266,13 +294,52 @@ impl PickerSource for GrepSource {
         })
     }
 
+    fn previews(&self) -> bool {
+        true
+    }
+
+    fn preview(&self, index: usize) -> Option<Subject> {
+        let finished = self.finished.as_ref()?;
+        let hit = finished.results.hits.get(index)?;
+        let path = finished.index.path(hit.file)?;
+        let row = Some(hit.row);
+        Some(Subject::File { path, row })
+    }
+
     fn reveal(&self, index: usize) -> Option<HostRequest> {
         let (files, hit) = self.openable(index)?;
         files.path(hit.file).map(HostRequest::RevealInTree)
     }
 }
 
+/// The open files with their texts, as `:ls` lists them, the one used last
+/// first.
+fn open_files(editor: &EditorState, root: &Path) -> FileIndex {
+    let windows = editor.recent_windows().iter();
+    let used = windows.filter_map(|&id| Some(editor.window(id)?.buffer_id));
+    let listed: HashSet<_> = editor.listed_buffer_ids().collect();
+    let mut seen = HashSet::new();
+    let open = used
+        .chain(editor.listed_buffer_ids())
+        .filter(|id| listed.contains(id) && seen.insert(*id))
+        .filter_map(|id| {
+            let buffer = editor.buffer(id)?;
+            Some((shown_path(buffer.path()?, root), buffer.rope().clone()))
+        });
+    FileIndex::of_open(root, open.collect())
+}
+
 impl Picker {
+    /// Shows live text search over the open files, as they are in the editor.
+    pub(crate) fn open_grep_open(&mut self, editor: &EditorState) {
+        self.worker.cancel_grep();
+        let files = Arc::new(open_files(editor, &self.root));
+        self.show(
+            OPEN_GREP_COMMAND,
+            GrepSource::new(Some(files), false, self.have_nerd_font),
+        );
+    }
+
     /// `true` when showing the live text search.
     #[must_use]
     pub fn is_grep(&self) -> bool {
@@ -287,3 +354,7 @@ impl Picker {
             .unwrap_or_default()
     }
 }
+
+#[cfg(test)]
+#[path = "picker_grep_tests.rs"]
+mod tests;

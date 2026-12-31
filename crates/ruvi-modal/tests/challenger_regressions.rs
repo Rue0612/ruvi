@@ -55,17 +55,17 @@ fn run_ruvi(initial_text: &str, keys: &str) -> (Snap, Result<DispatchOutcome, Mo
     editor.open_text(initial_text, None);
     let ctx = ScopeContext::new(BufferId(1));
 
-    let seq = KeySequence::parse(keys).expect("valid Vim key notation");
     let mut last_outcome = Ok(DispatchOutcome::Continue);
-    for &kp in seq.as_slice() {
+    for &kp in KeySequence::parse(keys).expect("valid keys").as_slice() {
         for action in engine.handle_key(kp, &ctx) {
             last_outcome = engine.execute_action(action, &mut editor);
         }
     }
 
     let (row, byte_col) = editor.cursor_row_byte_col();
+    let buf = editor.active_buffer();
     let snap = Snap {
-        text: editor.active_buffer().rope().to_string(),
+        text: buf.rope().slice(..buf.text_end().0).to_string(),
         row: row.0,
         byte_col,
         mode: engine.mode().label(),

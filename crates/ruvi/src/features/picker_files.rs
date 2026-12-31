@@ -5,11 +5,18 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use super::Picker;
-use super::source::{DisplayState, PickerSource, Role, Row, Span};
+use super::source::{DisplayState, PickerSource, Role, Row, Span, count_of};
+use crate::features::file_preview::Subject;
 use crate::file_index::{FileIndex, Ranker};
 use crate::plugin::HostRequest;
+use ruvi_tui::ui::KeyHint;
 
-const FILES_FOOTER: &str = "Enter open · Ctrl-n/p move · Ctrl-t tree · Ctrl-u/w clear · Esc close";
+const FILES_KEYS: &[KeyHint] = &[
+    ("Enter", "open"),
+    ("Ctrl-n/p", "move"),
+    ("Ctrl-t", "tree"),
+    ("Esc", "close"),
+];
 
 /// The project's files, fuzzy-ranked.
 pub(crate) struct FilesSource {
@@ -38,10 +45,19 @@ impl FilesSource {
     }
 
     /// Installs a completed background scan and re-filters against `query`.
-    pub(crate) fn set_index(&mut self, index: Arc<FileIndex>, query: &str) {
+    /// Gives the row where the file of row `chosen` is now.
+    pub(crate) fn set_index(
+        &mut self,
+        index: Arc<FileIndex>,
+        query: &str,
+        chosen: usize,
+    ) -> Option<usize> {
+        let file = self.visible().get(chosen).map(|&file| file.to_owned());
         self.index = Some(index);
         self.scanning = false;
         self.filter(query);
+        let file = file?;
+        self.visible().iter().position(|&shown| shown == file)
     }
 
     /// Relative paths of the current matches, best first.
@@ -86,18 +102,20 @@ pub(super) fn path_spans<'a>(
 impl PickerSource for FilesSource {
     fn title(&self) -> &'static str {
         if self.index.as_deref().is_some_and(FileIndex::is_truncated) {
-            " Files (first 100000) "
+            "Files (first 100000)"
         } else {
-            " Files "
+            "Files"
         }
     }
 
     fn count(&self) -> String {
         match (self.index.as_deref(), self.scanning) {
             (None, true) => "scanning...".to_owned(),
-            (None, false) => "0/0".to_owned(),
-            (Some(index), true) => format!("{}/{} scanning...", self.hits.len(), index.len()),
-            (Some(index), false) => format!("{}/{}", self.hits.len(), index.len()),
+            (None, false) => "0".to_owned(),
+            (Some(index), true) => {
+                format!("{} scanning...", count_of(self.hits.len(), index.len()))
+            }
+            (Some(index), false) => count_of(self.hits.len(), index.len()),
         }
     }
 
@@ -116,8 +134,8 @@ impl PickerSource for FilesSource {
         }
     }
 
-    fn footer(&self) -> &'static str {
-        FILES_FOOTER
+    fn keys(&self) -> &'static [KeyHint<'static>] {
+        FILES_KEYS
     }
 
     fn filter(&mut self, query: &str) {
@@ -148,6 +166,15 @@ impl PickerSource for FilesSource {
 
     fn accept(&self, index: usize) -> Option<HostRequest> {
         self.path(index).map(HostRequest::OpenFile)
+    }
+
+    fn previews(&self) -> bool {
+        true
+    }
+
+    fn preview(&self, index: usize) -> Option<Subject> {
+        let path = self.path(index)?;
+        Some(Subject::File { path, row: None })
     }
 
     fn reveal(&self, index: usize) -> Option<HostRequest> {

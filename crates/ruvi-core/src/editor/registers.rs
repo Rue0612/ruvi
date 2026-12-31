@@ -1,6 +1,7 @@
 //! Registers, yanks and deletes into them, and the system clipboard link.
 
 use super::*;
+use crate::path_util::shown_from_cwd;
 
 impl EditorState {
     /// Returns a shared reference to the editor's [`RegisterStore`].
@@ -19,6 +20,16 @@ impl EditorState {
         self.registers.set_unnamedplus(enabled);
     }
 
+    /// See [`RegisterStore::hold_clipboard`].
+    pub fn hold_clipboard(&mut self) -> bool {
+        self.registers.hold_clipboard()
+    }
+
+    /// See [`RegisterStore::release_clipboard`].
+    pub fn release_clipboard(&mut self) {
+        self.registers.release_clipboard(&mut *self.clipboard);
+    }
+
     /// Builds a [`RegisterReadContext`] populated with current/alternate file names
     /// and caller-supplied modal register metadata.
     #[must_use]
@@ -28,13 +39,16 @@ impl EditorState {
         last_ex: Option<&'a str>,
         last_inserted: Option<&'a str>,
     ) -> RegisterReadContext<'a> {
-        let current_file = self.active_buffer().path().and_then(|p| p.to_str());
+        let current_file = self
+            .active_buffer()
+            .path()
+            .and_then(|p| shown_from_cwd(p).to_str());
         let alternate_file = self
             .active_window()
             .alternate_buffer
             .and_then(|id| self.buffers.get(&id))
             .and_then(|b| b.path())
-            .and_then(|p| p.to_str());
+            .and_then(|p| shown_from_cwd(p).to_str());
         RegisterReadContext {
             current_file,
             alternate_file,
@@ -94,14 +108,14 @@ impl EditorState {
             .buffers
             .get(&self.windows[&self.active_window].buffer_id)
             .and_then(|b| b.path())
-            .and_then(|p| p.to_str());
+            .and_then(|p| shown_from_cwd(p).to_str());
         let alternate_file = self
             .windows
             .get(&self.active_window)
             .and_then(|w| w.alternate_buffer)
             .and_then(|id| self.buffers.get(&id))
             .and_then(|b| b.path())
-            .and_then(|p| p.to_str());
+            .and_then(|p| shown_from_cwd(p).to_str());
         let ctx = RegisterReadContext {
             current_file,
             alternate_file,

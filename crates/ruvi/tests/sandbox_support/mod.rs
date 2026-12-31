@@ -29,6 +29,10 @@ pub const DENIED: i32 = 13;
 pub const UNREACHABLE: i32 = 2;
 /// Probe exit code: target already exists (e.g. `mkdir` on a masked mountpoint).
 pub const ALREADY_EXISTS: i32 = 17;
+/// Probe exit code: a hard link would leave its folder (`EXDEV`).
+pub const LEAVES_FOLDER: i32 = 18;
+/// Between the two paths of the `hard_link` probe.
+pub const LINK_TO: char = '>';
 /// Probe exit code: unexpected failure in the probe itself.
 pub const OTHER_ERROR: i32 = 1;
 /// Line printed by the `serve_unix` probe once listening.
@@ -53,6 +57,10 @@ pub fn run_probe() {
         "noop" => Ok(()),
         "read" => std::fs::read(arg).map(drop),
         "write" => std::fs::write(arg, b"x"),
+        "hard_link" => {
+            let (from, to) = arg.split_once(LINK_TO).expect("two paths");
+            std::fs::hard_link(from, to)
+        }
         "mkdir" => std::fs::create_dir(arg),
         "bind_unix" => UnixListener::bind(arg).map(drop),
         "connect_unix" => UnixStream::connect(arg).map(drop),
@@ -87,6 +95,7 @@ pub fn run_probe() {
             UNREACHABLE
         }
         Err(err) if err.kind() == ErrorKind::AlreadyExists => ALREADY_EXISTS,
+        Err(err) if err.kind() == ErrorKind::CrossesDevices => LEAVES_FOLDER,
         Err(err) => {
             eprintln!("probe {action}: {err}");
             OTHER_ERROR

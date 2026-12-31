@@ -16,10 +16,12 @@ use ruvi_modal::keymap_spec::{
 };
 use ruvi_modal::{KeyScope, KeymapRegistry, Mode};
 
+use crate::app::git_changes;
 use crate::config::{
     APPROVE_ACTION, DIALOG_CONTEXT, KeymapValue, KeymapsConfig, approve_letter, is_approve,
 };
 
+use crate::debugger;
 use crate::external_plugins::{KEY_TABLES, REVIEW_GROUPS};
 use crate::features::file_tree::{CONTEXT as FILE_TREE_CONTEXT, KEYS_GLOBAL, KEYS_POPUP};
 use crate::features::picker::choose::{
@@ -52,9 +54,16 @@ const TERMINAL: &[DefaultBinding] = &[row(
 const PICKER: &[DefaultBinding] = &[
     row(
         "normal",
-        "<leader>sr",
+        "<leader>ss",
+        "picker.searches",
+        "[S]earch and [S]elect a search",
+    ),
+    row("normal", "<leader>sr", "picker.resume", "[S]earch [R]esume"),
+    row(
+        "normal",
+        "<leader>sn",
         "picker.config",
-        "[S]earch [R]uvi config files",
+        "[S]earch Ruvi co[N]fig files",
     ),
     row("normal", "<leader>sh", "picker.help", "[S]earch [H]elp"),
     row(
@@ -75,8 +84,38 @@ const PICKER: &[DefaultBinding] = &[
         "picker.commands",
         "[S]earch [C]ommands",
     ),
+    row(
+        "normal",
+        "<leader>/",
+        "picker.lines",
+        "[/] Search the lines of this file",
+    ),
+    row(
+        "normal",
+        "gO",
+        "picker.symbols",
+        "LSP: Open Document Symbols",
+    ),
+    row(
+        "normal",
+        "gW",
+        "picker.project_symbols",
+        "LSP: Open Workspace Symbols",
+    ),
+    row(
+        "normal",
+        "<leader>sd",
+        "picker.problems",
+        "[S]earch [D]iagnostics",
+    ),
     row("normal", "<leader>sf", "picker.files", "[S]earch [F]iles"),
     row("normal", "<leader>sg", "picker.grep", "[S]earch by [G]rep"),
+    row(
+        "normal",
+        "<leader>s/",
+        "picker.grep_open",
+        "[S]earch [/] in Open Files",
+    ),
     row(
         "normal",
         "<leader>s.",
@@ -94,6 +133,12 @@ const PICKER: &[DefaultBinding] = &[
 /// Hover and "go to" keys.
 const LSP: &[DefaultBinding] = &[
     row("normal", "K", "lsp.hover", "LSP: Hover documentation"),
+    row(
+        "normal",
+        "<leader>uh",
+        "lsp.inlay_hints_toggle",
+        "LSP: Toggle Inlay [H]ints",
+    ),
     row(
         "normal",
         "grd",
@@ -173,6 +218,8 @@ fn all_tables() -> Vec<&'static [DefaultBinding]> {
         PICKER,
         LSP,
         KEYS_TAB_LIST,
+        git_changes::KEYS,
+        debugger::KEYS,
     ];
     own.into_iter().chain(KEY_TABLES).collect()
 }
@@ -203,6 +250,8 @@ pub fn register_feature_defaults(registry: &mut KeymapRegistry, features: Featur
         register_defaults(registry, table, &env);
     }
     register_groups(registry, REVIEW_GROUPS);
+    register_groups(registry, git_changes::GROUPS);
+    register_groups(registry, debugger::GROUPS);
     if features.file_tree.is_some() {
         register_defaults(registry, KEYS_GLOBAL, &env);
         register_defaults(registry, KEYS_POPUP, &env);
@@ -319,7 +368,7 @@ pub fn describe(registry: &KeymapRegistry, tree: Option<FloatId>) -> String {
         );
         // Visual scopes repeat for `v`, `V` and `<C-v>`; show one row.
         if !rows.iter().any(|(k, a, _)| *k == keys && *a == action) {
-            rows.push((keys, action, entry.description.to_string()));
+            rows.push((keys, action, entry.description.clone()));
         }
     }
     let leaders = registry.leaders();

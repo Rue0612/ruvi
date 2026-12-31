@@ -7,6 +7,9 @@ use super::*;
 #[cfg(feature = "treesitter")]
 const TODO_CONTEXT_ROWS: usize = 10;
 
+/// Row and byte range of the match a search is on.
+pub(super) type CurrentMatch = Option<(BufferRow, usize, usize)>;
+
 impl EditorState {
     /// Syntax highlights for the rows a window currently shows, plus (when
     /// `todo_comments` is enabled and the viewport starts below row 0) the
@@ -27,6 +30,9 @@ impl EditorState {
         BTreeMap<BufferRow, crate::highlight::RowHighlights>,
         BTreeMap<BufferRow, crate::highlight::RowHighlights>,
     ) {
+        if let Some(look) = buf.look() {
+            return (look.highlights.clone(), BTreeMap::new());
+        }
         #[cfg(feature = "treesitter")]
         {
             let mut ranges = visible_highlight_row_ranges(win, height);
@@ -85,6 +91,11 @@ impl EditorState {
             .fold_ranges_starting_in(win.buffer_id, buf.rope(), rows.clone())
         {
             markers.entry(BufferRow(f.start_row)).or_insert(false);
+        }
+        for &(start, _) in buf.look().map_or(&[][..], |look| &look.folds) {
+            if rows.contains(&start) {
+                markers.entry(BufferRow(start)).or_insert(false);
+            }
         }
         // A closed fold hides the markers of the folds inside it.
         markers
@@ -172,7 +183,7 @@ impl EditorState {
             return guides;
         }
         let rope = buf.rope();
-        let line_count = rope.len_lines();
+        let line_count = buf.len_lines();
         let rows = visible_buffer_rows(win, height);
         let last_visible = rows.end.saturating_sub(2).min(line_count.saturating_sub(1));
         let start = rows.start.saturating_sub(MARGIN);
@@ -245,7 +256,7 @@ impl EditorState {
             return out;
         }
         let rope = buf.rope();
-        let lines = rope.len_lines();
+        let lines = buf.len_lines();
         let ranges = visible_highlight_row_ranges(win, height);
         let Some(first_visible) = ranges.first().map(|r| r.start) else {
             return out;
@@ -325,6 +336,17 @@ impl EditorState {
         None
     }
 
+    /// The buffer rows the active window shows, without those hidden in a
+    /// closed fold.
+    #[must_use]
+    pub fn active_visible_rows(&self) -> Vec<std::ops::Range<usize>> {
+        self.windows
+            .get(&self.active_window)
+            .map_or_else(Vec::new, |win| {
+                visible_highlight_row_ranges(win, win.viewport.1)
+            })
+    }
+
     /// Sets search match highlights and the focused match projected into [`RenderSnapshot`].
     pub fn set_search_highlights(
         &mut self,
@@ -373,6 +395,21 @@ impl EditorState {
             self.search_match_starts = Arc::new(Vec::new());
         }
         self.current_search_match = None;
+    }
+
+    /// The match a search is on: the one at the cursor's row and byte, so none
+    /// between matches. What marks matches without their positions, such as
+    /// the questions of `:s///c`, names the current one itself.
+    pub(super) fn search_match_at(&self, row: BufferRow, byte_col: usize) -> CurrentMatch {
+        if self.search_match_starts.is_empty() {
+            return self.current_search_match;
+        }
+        let found = self.search_highlights.get(&row)?;
+        let holds = |&&(start, end): &&(usize, usize)| (start..end).contains(&byte_col);
+        found
+            .iter()
+            .find(holds)
+            .map(|&(start, end)| (row, start, end))
     }
 
     /// Search highlights intersecting the rows `win` currently shows.

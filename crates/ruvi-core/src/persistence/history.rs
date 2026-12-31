@@ -11,6 +11,7 @@ use std::time::{Duration, SystemTime};
 
 use serde::{Deserialize, Serialize};
 
+use super::limits::{Limits, read_saved};
 use super::{
     PersistencePaths, PersistentState, decode_standard_framed, encode_framed, write_secure_atomic,
 };
@@ -21,8 +22,13 @@ const AGES_MAGIC: [u8; 8] = *b"RUVIHIST";
 const AGES_FORMAT_VERSION: u32 = 1;
 /// Maximum permitted uncompressed payload size (`16 MiB`).
 const MAX_AGES_BYTES: usize = 16 * 1024 * 1024;
+/// What may be read from `history.bin`, whose lists are all short.
+const LIMITS: Limits = Limits {
+    payload: MAX_AGES_BYTES,
+    structure: 1024 * 1024,
+};
 /// Extension of the files of the undo folder.
-const UNDO_EXTENSION: &str = "undo";
+pub const UNDO_EXTENSION: &str = "undo";
 
 /// How long each history is kept after its last use; `None` keeps none.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -39,6 +45,8 @@ pub struct Keep {
     pub cursors: Option<Duration>,
     /// Undo history of each file.
     pub undo: Option<Duration>,
+    /// Breakpoints of each project.
+    pub breakpoints: Option<Duration>,
 }
 
 /// When each entry of `state.bin` was last used, in Unix seconds.
@@ -63,11 +71,10 @@ impl Stored {
     /// Reads what is on disk. A file that is absent or unreadable is empty.
     #[must_use]
     pub fn read(paths: &PersistencePaths) -> Self {
-        let ages = fs::read(&paths.ages_file)
+        let ages = read_saved(&paths.ages_file, LIMITS)
             .ok()
             .and_then(|bytes| {
-                decode_standard_framed(&bytes, &AGES_MAGIC, AGES_FORMAT_VERSION, MAX_AGES_BYTES)
-                    .ok()
+                decode_standard_framed(&bytes, &AGES_MAGIC, AGES_FORMAT_VERSION, LIMITS).ok()
             })
             .unwrap_or_default();
         Self {
@@ -188,21 +195,25 @@ fn lines(
     (kept, kept_ages)
 }
 
-fn remove(path: &Path) -> Result<(), super::PersistenceError> {
+pub(super) fn remove(path: &Path) -> Result<(), super::PersistenceError> {
     match fs::remove_file(path) {
         Err(err) if err.kind() != ErrorKind::NotFound => Err(err.into()),
         _ => Ok(()),
     }
 }
 
-/// Removes the undo files not written for `keep`, or all of them when `keep`
-/// is `None`. Other files in the folder are left alone.
-pub fn prune_undo_files(
-    undo_dir: &Path,
+/// Removes the files of `dir` with this `extension` that were not written for
+/// `keep`, or all of them when `keep` is `None`. Other files are left alone.
+///
+/// # Errors
+/// When the folder can't be read or a file can't be removed.
+pub fn prune_files(
+    dir: &Path,
+    extension: &str,
     keep: Option<Duration>,
     now: SystemTime,
 ) -> Result<(), super::PersistenceError> {
-    let entries = match fs::read_dir(undo_dir) {
+    let entries = match fs::read_dir(dir) {
         Ok(entries) => entries,
         Err(err) if err.kind() == ErrorKind::NotFound => return Ok(()),
         Err(err) => return Err(err.into()),
@@ -210,7 +221,7 @@ pub fn prune_undo_files(
     for entry in entries {
         let entry = entry?;
         let path = entry.path();
-        if path.extension().is_none_or(|ext| ext != UNDO_EXTENSION) {
+        if path.extension().is_none_or(|ext| ext != extension) {
             continue;
         }
         let expired = match keep {

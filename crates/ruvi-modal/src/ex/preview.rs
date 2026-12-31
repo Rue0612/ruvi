@@ -1,15 +1,18 @@
 //! Live `:substitute` preview calculation (`inccommand=split`) with exact
 //! replacement byte spans for highlighting and syntax-span projection.
 
+use std::borrow::Cow;
+use std::collections::BTreeMap;
+use std::ops::Range;
+
 use ruvi_core::buffer::Buffer;
 use ruvi_core::coords::BufferRow;
 use ruvi_core::editor::{
-    SubstitutePreviewRow, SubstitutePreviewSnapshot, SubstituteReplacementSpan,
+    SubstitutePreviewRow, SubstitutePreviewSnapshot, SubstituteReplacementSpan, TypedSubstitute,
 };
 
 use super::{
-    SubstituteSpec, compile_substitute_regex, line_content_str_and_start, resolve_line_range,
-    translate_vim_replacement,
+    SubstituteSpec, compile_substitute_regex, resolve_line_range, translate_vim_replacement,
 };
 use crate::search::SearchOptions;
 
@@ -35,6 +38,8 @@ pub struct SubstitutePreview {
     pub total_matches: usize,
     /// Total number of lines affected across the targeted range.
     pub affected_lines: usize,
+    /// The range goes on past what was read, so both totals are minimums.
+    pub more: bool,
 }
 
 impl SubstitutePreview {
@@ -42,6 +47,7 @@ impl SubstitutePreview {
     #[must_use]
     pub fn to_snapshot(&self) -> SubstitutePreviewSnapshot {
         SubstitutePreviewSnapshot {
+            command: TypedSubstitute::default(),
             lines: self
                 .lines
                 .iter()
@@ -55,6 +61,7 @@ impl SubstitutePreview {
                 .collect(),
             total_matches: self.total_matches,
             affected_lines: self.affected_lines,
+            more: self.more,
         }
     }
 }
@@ -74,7 +81,7 @@ pub fn compute_substitute_preview(
     compute_substitute_preview_at(buf, 0, spec, last_search, opts, max_preview_lines)
 }
 
-/// Cursor-aware read-only `inccommand=split` preview calculation.
+/// Cursor-aware read-only `inccommand=split` preview calculation over the whole range.
 #[must_use]
 pub fn compute_substitute_preview_at(
     buf: &Buffer,
@@ -84,71 +91,139 @@ pub fn compute_substitute_preview_at(
     opts: SearchOptions,
     max_preview_lines: usize,
 ) -> Option<SubstitutePreview> {
+    let limits = PreviewLimits {
+        lines: max_preview_lines,
+        bytes: usize::MAX,
+    };
+    live_substitute(buf, cursor_row, spec, last_search, opts, limits, &[])?.preview
+}
+
+/// How much of the range a preview may go through.
+#[derive(Clone, Copy)]
+pub(crate) struct PreviewLimits {
+    /// Most changed lines listed.
+    pub(crate) lines: usize,
+    /// Text read, from the start of the range, to list and count matches.
+    pub(crate) bytes: usize,
+}
+
+/// Everything shown while a `:s` command is typed.
+pub(crate) struct LiveSubstitute {
+    /// The preview pane's content; `None` when nothing matches.
+    pub(crate) preview: Option<SubstitutePreview>,
+    /// Byte ranges to be replaced on the marked rows.
+    pub(crate) matches: BTreeMap<BufferRow, Vec<(usize, usize)>>,
+}
+
+/// Previews `spec` within `limits`, and finds its matches on `marked_rows`.
+/// `None` when the pattern or the range is not valid yet.
+pub(crate) fn live_substitute(
+    buf: &Buffer,
+    cursor_row: usize,
+    spec: &SubstituteSpec,
+    last_search: Option<&str>,
+    opts: SearchOptions,
+    limits: PreviewLimits,
+    marked_rows: &[Range<usize>],
+) -> Option<LiveSubstitute> {
     let (_, regex) = compile_substitute_regex(spec, last_search, opts).ok()?;
-    let (start_row, end_row) = resolve_line_range(buf, spec.range, cursor_row).ok()?;
+    let (start_row, end_row) =
+        resolve_line_range(buf, spec.range.as_ref(), cursor_row, last_search, opts).ok()?;
     let rust_repl = translate_vim_replacement(&spec.replacement);
+    let per_line = if spec.flags.global { usize::MAX } else { 1 };
 
-    let mut lines = Vec::new();
-    let mut total_matches = 0usize;
-    let mut affected_lines = 0usize;
-
+    let mut preview = SubstitutePreview {
+        lines: Vec::new(),
+        total_matches: 0,
+        affected_lines: 0,
+        more: false,
+    };
+    let mut bytes_left = limits.bytes;
     for row in start_row..=end_row {
-        let (_, before) = line_content_str_and_start(buf, row);
-        let mut after = String::new();
-        let mut replacements = Vec::new();
-        let mut last_end = 0usize;
-        let mut line_matches = 0usize;
+        if bytes_left == 0 {
+            preview.more = true;
+            break;
+        }
+        bytes_left = bytes_left.saturating_sub(buf.rope().line(row).len_bytes().max(1));
+        let text = line_text(buf, row);
+        let found = regex.find_iter(&text).take(per_line).count();
+        if found == 0 {
+            continue;
+        }
+        preview.total_matches += found;
+        preview.affected_lines += 1;
+        if preview.lines.len() < limits.lines {
+            let line = preview_line(&regex, &rust_repl, BufferRow(row), &text, per_line);
+            preview.lines.push(line);
+        }
+    }
 
-        let mut apply_match = |caps: &regex::Captures<'_>| {
-            let Some(m) = caps.get(0) else {
-                return;
-            };
-            after.push_str(&before[last_end..m.start()]);
-            let after_start = after.len();
-            caps.expand(&rust_repl, &mut after);
-            let after_end = after.len();
-            replacements.push(SubstituteReplacementSpan {
-                before_start: m.start(),
-                before_end: m.end(),
-                after_start,
-                after_end,
-            });
-            last_end = m.end();
-            line_matches += 1;
+    let mut matches = BTreeMap::new();
+    let marked = marked_rows
+        .iter()
+        .flat_map(|rows| rows.start.max(start_row)..rows.end.min(end_row + 1));
+    for row in marked {
+        let text = line_text(buf, row);
+        let ranges: Vec<_> = regex
+            .find_iter(&text)
+            .take(per_line)
+            .map(|m| (m.start(), m.end()))
+            .collect();
+        if !ranges.is_empty() {
+            matches.insert(BufferRow(row), ranges);
+        }
+    }
+
+    let preview = (preview.total_matches > 0 || preview.more).then_some(preview);
+    Some(LiveSubstitute { preview, matches })
+}
+
+/// The text of `row` without its line ending, borrowed when the rope allows.
+fn line_text(buf: &Buffer, row: usize) -> Cow<'_, str> {
+    let slice = buf.rope().line(row);
+    let mut len = slice.len_bytes();
+    if len > 0 && slice.byte(len - 1) == b'\n' {
+        len -= 1;
+        if len > 0 && slice.byte(len - 1) == b'\r' {
+            len -= 1;
+        }
+    }
+    Cow::from(slice.byte_slice(..len))
+}
+
+/// `before` as it is and as the command would leave it.
+fn preview_line(
+    regex: &regex::Regex,
+    replacement: &str,
+    row: BufferRow,
+    before: &str,
+    per_line: usize,
+) -> SubstitutePreviewLine {
+    let mut after = String::new();
+    let mut replacements = Vec::new();
+    let mut last_end = 0;
+    for caps in regex.captures_iter(before).take(per_line) {
+        let Some(m) = caps.get(0) else {
+            continue;
         };
-
-        if spec.flags.global {
-            for caps in regex.captures_iter(&before) {
-                apply_match(&caps);
-            }
-        } else if let Some(caps) = regex.captures(&before) {
-            apply_match(&caps);
-        }
-
-        if line_matches > 0 {
-            after.push_str(&before[last_end..]);
-            total_matches += line_matches;
-            affected_lines += 1;
-            if lines.len() < max_preview_lines {
-                lines.push(SubstitutePreviewLine {
-                    row: BufferRow(row),
-                    before,
-                    after,
-                    replacements,
-                });
-            }
-        }
+        after.push_str(&before[last_end..m.start()]);
+        let after_start = after.len();
+        caps.expand(replacement, &mut after);
+        replacements.push(SubstituteReplacementSpan {
+            before_start: m.start(),
+            before_end: m.end(),
+            after_start,
+            after_end: after.len(),
+        });
+        last_end = m.end();
     }
-
-    if total_matches == 0 {
-        return None;
+    after.push_str(&before[last_end..]);
+    SubstitutePreviewLine {
+        row,
+        before: before.to_owned(),
+        after,
+        replacements,
     }
-
-    Some(SubstitutePreview {
-        lines,
-        total_matches,
-        affected_lines,
-    })
 }
 
 #[cfg(test)]
