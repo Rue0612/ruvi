@@ -65,6 +65,8 @@ Approved after the list below was written.
 | `T8.34` | Undone text stays reachable while the file is open: `g-`, `g+`, `:undo N`. |
 | `T8.35` | Maps with hundreds of cards draw without a pause. |
 | `T8.36` | The `:` commands still missing: `:r file`, `:w !command` and `!{motion}`. |
+| `T8.37` | Color one language inside another, so that links, bold and code blocks in Markdown have colors. |
+| `T8.38` | Say in the editor and in `:checkhealth` when a file's language isn't installed, with the command that installs it. |
 
 ## Beta 0.2
 
@@ -97,8 +99,6 @@ Approved after the list below was written.
 
 Seen while using or reviewing Ruvi. Each one needs a yes before it is built.
 
-- One language inside another has no colors, such as a code block in Markdown.
-- Nothing says in the editor that a file's language isn't installed. `ruvi --install-grammar` fixes it.
 - Saving a file that has hard links breaks them, and pasting a very big folder in the file tree stops the screen until it is copied.
 - One invalid line in `.editorconfig` turns the whole file off.
 - A file whose name isn't UTF-8 can't be opened from the command line.
