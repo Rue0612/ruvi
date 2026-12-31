@@ -77,6 +77,19 @@ fn frame_serializer_no_color_omits_color_sgr_and_preserves_modifiers() {
     assert!(text.contains('A') && text.contains('B'));
 }
 
+/// A crossed-out title ends with it, and doesn't cross what follows.
+#[test]
+fn crossed_text_is_turned_on_and_off() {
+    let mut grid = CellGrid::new(2, 1);
+    let color = Color::Indexed(1);
+    let crossed = CellModifiers::CROSSED;
+    grid.set_cell(0, 0, "A", color, color, None, crossed);
+    grid.set_cell(0, 1, "B", color, color, None, CellModifiers::NONE);
+    let mut serializer = FrameSerializer::with_no_color(true);
+    let text = String::from_utf8_lossy(serializer.serialize(&grid)).into_owned();
+    assert!(text.contains("\x1b[9mA\x1b[0mB"), "{text:?}");
+}
+
 /// Without colors a selection has only its background, which is not drawn.
 #[test]
 fn marked_cells_are_reversed_only_without_colors() {
@@ -92,7 +105,7 @@ fn marked_cells_are_reversed_only_without_colors() {
 
 #[test]
 fn marked_subtle_and_combined_modifiers_map_only_under_no_color() {
-    assert_eq!(std::mem::size_of::<CellModifiers>(), 1);
+    assert_eq!(std::mem::size_of::<CellModifiers>(), 2);
 
     let mut grid = CellGrid::new(4, 1);
     let (fg, bg) = (Color::Rgb(20, 30, 40), Color::Rgb(200, 180, 120));

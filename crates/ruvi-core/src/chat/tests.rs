@@ -425,3 +425,26 @@ mod prop_tests {
         }
     }
 }
+
+/// The text is the message alone, so search and copy don't find the subject.
+#[test]
+fn a_message_with_a_subject_has_a_row_for_it_over_its_text() {
+    let mut chat = ChatLog::default();
+    let block = NewChatBlock {
+        subject: Some(ChatSubject {
+            label: "GOAL".to_owned(),
+            text: "Save faster".to_owned(),
+        }),
+        ..(1, ChatBlockKind::User, "why?").into()
+    };
+    chat.append_batch([block]).unwrap();
+    let layout = ChatLayout::new(chat.blocks(), 40);
+    let kinds: Vec<ChatRowKind> = layout.rows.iter().map(|row| row.kind).collect();
+    let text = ChatRowKind::Text {
+        first: true,
+        start: 0,
+        end: 4,
+    };
+    let (pad, subject) = (ChatRowKind::Pad, ChatRowKind::Subject);
+    assert_eq!(kinds, [pad, subject, text, pad]);
+}

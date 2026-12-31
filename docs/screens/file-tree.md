@@ -1,6 +1,6 @@
 # File tree
 
-The files of the project, to open, create, rename and remove them. Pictures: default theme, 100×28 cells.
+The files of the project, to open, create, rename and remove them. Pictures: the `catppuccin-mocha` theme, 100×28 cells.
 
 ## What it is for
 

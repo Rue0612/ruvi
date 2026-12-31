@@ -424,9 +424,13 @@ impl ModalEngine {
                 self.execute_visual_swap_end(editor, horizontal_only_in_block);
                 Ok(DispatchOutcome::Continue)
             }
-            Action::VisualBlockInsert { after } => {
-                self.enter_visual_block_insert(editor, after)?;
-                Ok(DispatchOutcome::Continue)
+            Action::VisualInsert(pos, count) => {
+                if self.visual.is_some_and(|vis| vis.kind == VisualKind::Block) {
+                    self.enter_visual_block_insert(editor, pos == InsertPos::After)?;
+                    return Ok(DispatchOutcome::Continue);
+                }
+                self.leave_visual_to_insert(editor, pos);
+                self.dispatch_action(Action::EnterInsertCount(pos, count), editor)
             }
             Action::ReselectVisual => {
                 if let Some(last) = self.last_visual {

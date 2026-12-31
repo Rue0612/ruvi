@@ -10,9 +10,8 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use super::PackageError;
 use super::servers::{self, Download};
-use super::store;
+use super::{PackageError, store, valid_name};
 
 /// File name of the manifest inside an installed debugger.
 const MANIFEST: &str = "debugger.toml";
@@ -43,7 +42,7 @@ fn parse(text: &str) -> Result<Vec<DebuggerSpec>, PackageError> {
     let file: CatalogFile =
         toml::from_str(text).map_err(|e| PackageError::Catalog(e.to_string()))?;
     for spec in &file.debugger {
-        if !servers::valid_name(&spec.name) {
+        if !valid_name(&spec.name) {
             return Err(PackageError::Catalog(format!(
                 "debugger `{}`: invalid name",
                 spec.name
@@ -76,7 +75,7 @@ pub struct InstalledDebugger {
 /// The installed debugger `name` in `dir`, if there is one.
 #[must_use]
 pub fn installed(dir: &Path, name: &str) -> Option<InstalledDebugger> {
-    if !servers::valid_name(name) {
+    if !valid_name(name) {
         return None;
     }
     let text = std::fs::read_to_string(dir.join(name).join(MANIFEST)).ok()?;

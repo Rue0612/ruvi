@@ -8,6 +8,7 @@ use super::super::session::FlowSession;
 use super::around;
 use super::board;
 use super::modules;
+use super::open_folder;
 use super::place::{Density, layout};
 use super::placed;
 use super::{LayoutKey, MapBox, MapBoxKind, MapLayout, MapPlacement, MapSizes, MapView, MapZoom};
@@ -50,10 +51,13 @@ impl MapLayout {
             return MapView::opens_part(session, self);
         }
         if placed::is_placed(session) {
-            let opens = self
-                .selected()
-                .and_then(|b| placed::opened_by(session, &b.id));
-            return opens.is_some();
+            let Some(b) = self.selected() else {
+                return false;
+            };
+            let node = session.node_index(&b.id);
+            let is_there = !session.layout.is_board()
+                && node.is_some_and(|node| placed::opens_its_own(session, node));
+            return !is_there && placed::opened_by(session, &b.id).is_some();
         }
         self.can_enter_hub
     }
@@ -159,6 +163,10 @@ impl MapView {
             && let Some(moved) = self.toward_part(session, direction)
         {
             return moved;
+        }
+        if map.open_folder().is_some() {
+            let to = open_folder::toward(&map, direction);
+            return to.is_some_and(|id| self.select(session, &id));
         }
         let Some(from) = map.selected() else {
             return false;
@@ -272,7 +280,11 @@ impl MapView {
     /// node hidden in its group leaves the selection to the group.
     pub fn zoom_out(&mut self, session: &FlowSession) -> bool {
         match session.layout {
-            FlowLayout::Around => return placed::is_placed(session) && self.go_afar(),
+            FlowLayout::Around => {
+                let level = self.level.as_deref();
+                let is_folder = open_folder::of(session, level).is_some();
+                return placed::is_placed(session) && !is_folder && self.go_afar();
+            }
             FlowLayout::Columns | FlowLayout::Stages | FlowLayout::Modules | FlowLayout::Grid => {
                 return false;
             }

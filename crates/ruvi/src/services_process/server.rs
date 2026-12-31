@@ -3,16 +3,18 @@
 
 use std::ffi::OsString;
 use std::fmt::Write as _;
-use std::fs::File;
-use std::io::{ErrorKind, PipeReader, Read as _, Write as _};
-use std::os::unix::fs::PermissionsExt as _;
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, ErrorKind, PipeReader, Read as _, Write as _};
+use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
 use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::io::Errno;
 use rustix::process::{Resource, Rlimit, getrlimit, setrlimit, setsid};
+use ruvi_core::persistence::write_private_transient;
 
 use super::answer::Answers;
 use super::peer::is_same_user;
@@ -23,7 +25,7 @@ use super::table::Table;
 use super::tray;
 use super::work::WorkLimits;
 use super::{Answer, Greeting, Hello, MAX_HELLO_BYTES, Speaker, State};
-use crate::config::{RuviConfig, XdgPaths, write_secure_file};
+use crate::config::{RuviConfig, XdgPaths};
 use crate::sandbox_exec::open_files::close_open_files;
 
 /// Its name in a list of processes.
@@ -95,7 +97,10 @@ fn run_at(paths: &XdgPaths, runtime: Option<OsString>, limits: Limits) -> Result
     let Some(_lock) = place.lock()? else {
         return Ok(());
     };
-    write_secure_file(&place.log, b"")
+    // Truncate in place instead of atomic rename: `window.rs` already attached
+    // this file's open inode as `stderr`, so replacing it would unlink `stderr`
+    // and drop subsequent `note` output.
+    truncate_private_log(&place.log)
         .map_err(|err| format!("cannot write {}: {err}", place.log.display()))?;
     let version = Speaker::this().version_text();
     note(&format!(
@@ -133,6 +138,18 @@ fn raise_file_limit() {
     }
 }
 
+/// Truncates `path` in place with `0o600` permissions while preserving its inode.
+fn truncate_private_log(path: &Path) -> io::Result<()> {
+    let file = OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(path)?;
+    file.set_permissions(fs::Permissions::from_mode(0o600))?;
+    Ok(())
+}
+
 /// Writes a line to the log. A full disk must not end the process, as
 /// `eprintln!` would.
 pub(super) fn note(line: &str) {
@@ -149,7 +166,7 @@ fn new_key(place: &Place) -> Result<String, String> {
         let _ = write!(key, "{byte:02x}");
         key
     });
-    write_secure_file(&place.key, key.as_bytes())
+    write_private_transient(&place.key, key.as_bytes())
         .map_err(|err| format!("cannot write {}: {err}", place.key.display()))?;
     Ok(key)
 }

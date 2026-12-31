@@ -26,7 +26,7 @@ fn load(files: &[(&str, &str)], name: &str) -> UiTheme {
     for (file, body) in files {
         std::fs::write(dir.path().join(format!("{file}.toml")), body).unwrap();
     }
-    load_theme(name, dir.path(), true).unwrap()
+    load_theme(name, dir.path(), Some(true)).unwrap()
 }
 
 /// Built-in Mocha sets only the brand roles; derived, the others are its
@@ -99,7 +99,7 @@ fn load_reporting(files: &[(&str, &str)], name: &str) -> (UiTheme, Option<String
     for (file, body) in files {
         std::fs::write(dir.path().join(format!("{file}.toml")), body).unwrap();
     }
-    load_theme_reporting(name, dir.path(), true).unwrap()
+    load_theme_reporting(name, dir.path(), Some(true)).unwrap()
 }
 
 /// A complete `[plugin.<name>]` table wins for that plugin only; a child
@@ -195,5 +195,5 @@ fn unknown_role_in_a_plugin_table_is_an_error() {
         "[plugin.x]\nnope_fg = \"#000000\"\n",
     )
     .unwrap();
-    assert!(load_theme("bad", dir.path(), true).is_err());
+    assert!(load_theme("bad", dir.path(), Some(true)).is_err());
 }

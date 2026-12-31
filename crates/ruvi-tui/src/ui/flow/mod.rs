@@ -15,6 +15,7 @@ mod card_links;
 mod card_menu;
 mod card_more;
 mod card_moving;
+mod card_open_folder;
 mod card_pen;
 mod card_route;
 mod card_text;
@@ -26,6 +27,7 @@ mod layers;
 mod map;
 mod place;
 mod step_card;
+mod tree_box;
 mod views;
 
 use crate::ui::PluginRole;

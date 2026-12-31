@@ -43,7 +43,7 @@ impl FileTree {
             ..Block::default()
         };
         if !docked {
-            grid.dim();
+            grid.dim(theme);
         }
         draw_block(grid, layout.area, &block, theme);
         self.preview.draw(grid, layout.text, theme);

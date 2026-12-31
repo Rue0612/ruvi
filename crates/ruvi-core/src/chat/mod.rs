@@ -135,6 +135,39 @@ pub struct ChatTask {
     pub open: String,
 }
 
+/// What a message of the user was about (decision 0141).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChatSubject {
+    /// What it is, in a word.
+    pub label: String,
+    /// Its name.
+    pub text: String,
+}
+
+/// A block to add to a chat.
+#[derive(Clone, Debug)]
+pub struct NewChatBlock {
+    /// The plugin's id for the block.
+    pub id: u64,
+    /// What the block is.
+    pub kind: ChatBlockKind,
+    /// Its text, as the plugin sent it.
+    pub text: String,
+    /// What the message was about.
+    pub subject: Option<ChatSubject>,
+}
+
+impl<S: AsRef<str>> From<(u64, ChatBlockKind, S)> for NewChatBlock {
+    fn from((id, kind, text): (u64, ChatBlockKind, S)) -> Self {
+        Self {
+            id,
+            kind,
+            text: text.as_ref().to_owned(),
+            subject: None,
+        }
+    }
+}
+
 /// A search match in a chat: a byte range of one block's text.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ChatMatch {
@@ -160,6 +193,8 @@ pub struct ChatBlock {
     /// Answers a question in the chat offers, wrapped under the text
     /// (decision 0045); empty when it waits for none.
     pub answers: Vec<DialogChoice>,
+    /// What the message was about, in a row of its own over the text.
+    pub subject: Option<ChatSubject>,
 }
 
 /// Why a chat change was refused.
@@ -249,6 +284,7 @@ impl ChatLog {
             kind,
             text,
             answers: Vec::new(),
+            subject: None,
         });
         self.version += 1;
         Ok(ChatDelta::Appended { evicted, added: 1 })
@@ -257,21 +293,27 @@ impl ChatLog {
     /// Adds a batch of blocks atomically without cloning the existing log.
     /// Rejects the entire batch if any block has a duplicate id or exceeds
     /// [`MAX_BLOCK_CHARS`].
-    pub fn append_batch<S: AsRef<str>>(
+    pub fn append_batch<B: Into<NewChatBlock>>(
         &mut self,
-        blocks: impl IntoIterator<Item = (u64, ChatBlockKind, S)>,
+        blocks: impl IntoIterator<Item = B>,
     ) -> Result<ChatDelta, ChatError> {
         let mut evicted_existing = 0usize;
         let mut prepared: Vec<ChatBlock> = Vec::new();
         let mut prepared_start = 0usize;
 
-        for (id, kind, raw_text) in blocks {
+        for block in blocks {
+            let NewChatBlock {
+                id,
+                kind,
+                text,
+                subject,
+            } = block.into();
             if self.blocks[evicted_existing..].iter().any(|b| b.id == id)
                 || prepared[prepared_start..].iter().any(|b| b.id == id)
             {
                 return Err(ChatError::DuplicateBlock(id));
             }
-            let text = sanitize_text(raw_text.as_ref());
+            let text = sanitize_text(&text);
             if text.chars().count() > MAX_BLOCK_CHARS {
                 return Err(ChatError::TextTooLong);
             }
@@ -288,6 +330,7 @@ impl ChatLog {
                 kind,
                 text,
                 answers: Vec::new(),
+                subject,
             });
         }
 

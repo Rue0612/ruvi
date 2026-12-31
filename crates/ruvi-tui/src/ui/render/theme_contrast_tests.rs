@@ -89,6 +89,16 @@ fn audited_editor_text_pairs(theme: &UiTheme) -> Vec<(&'static str, Color, Color
         ("sign_fg on float_bg", t.sign_fg, fb),
         ("PluginRole::Muted on chat_panel_bg", muted, chat_panel),
         (
+            "PluginRole::Accent on chat_panel_bg",
+            t.plugin_fg(PluginRole::Accent),
+            chat_panel,
+        ),
+        (
+            "PluginRole::Key on chat_panel_bg",
+            t.plugin_fg(PluginRole::Key),
+            chat_panel,
+        ),
+        (
             "PluginRole::Muted on chat_selected_bg",
             muted,
             chat_selected,

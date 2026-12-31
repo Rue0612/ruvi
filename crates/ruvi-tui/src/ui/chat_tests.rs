@@ -1,6 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use ruvi_core::chat::{ChatBlockKind, ChatLayout, ChatLog, ChatMatch, ChatView};
+use ruvi_core::chat::{
+    ChatBlockKind, ChatLayout, ChatLog, ChatMatch, ChatSubject, ChatView, NewChatBlock,
+};
 use ruvi_core::layout::Rect;
 use ruvi_core::overlays::DialogChoice;
 
@@ -442,4 +444,25 @@ fn only_the_answer_stands_out_while_the_user_chooses() {
         assert_eq!(grid.get(row, 0).unwrap().fg, warn, "row {row}");
     }
     assert_eq!(inks(&grid, 1), [warn]);
+}
+
+#[test]
+fn a_message_says_what_it_was_about_over_its_text() {
+    let mut log = ChatLog::default();
+    let subject = Some(ChatSubject {
+        label: "GOAL".to_owned(),
+        text: "Save big files faster".to_owned(),
+    });
+    let block = NewChatBlock {
+        subject,
+        ..(1, ChatBlockKind::User, "why?").into()
+    };
+    log.append_batch([block]).unwrap();
+    let (grid, _) = draw(&log, ChatView::default(), 24, 4);
+    assert!(
+        grid.row_text(1).ends_with("GOAL Save big files f…"),
+        "{}",
+        grid.row_text(1)
+    );
+    assert!(grid.row_text(2).ends_with("why?"));
 }

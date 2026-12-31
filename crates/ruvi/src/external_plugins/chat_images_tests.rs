@@ -122,6 +122,7 @@ fn chat_append_confines_image_blocks_and_mirror_buffer() {
     std::fs::write(&outside_png, png_bytes(1280, 720)).unwrap();
 
     let image_block = |id, path: &Path| ChatBlock {
+        subject: None,
         id,
         kind: ChatBlockKind::Image,
         text: path.display().to_string(),
@@ -222,6 +223,7 @@ fn user_submitted_image_can_be_echoed_only_by_receiving_plugin() {
     let echo = ChatAppendParams {
         tab: TabRef(tab.0),
         blocks: vec![ChatBlock {
+            subject: None,
             id: 1,
             kind: ChatBlockKind::Image,
             text: attached.display().to_string(),
@@ -242,6 +244,7 @@ fn user_submitted_image_can_be_echoed_only_by_receiving_plugin() {
     let probe = ChatAppendParams {
         tab: TabRef(other_tab.0),
         blocks: vec![ChatBlock {
+            subject: None,
             id: 1,
             kind: ChatBlockKind::Image,
             text: attached.display().to_string(),

@@ -93,7 +93,10 @@ pub(super) fn spawn_fake_lsp(dir: &Path, delay_ms: u64) -> Option<(LspSync, mpsc
         let _ = wake_tx.try_send(());
     });
     let handle = SyncHandle::spawn_with_waker(setup, wake).unwrap();
-    Some((LspSync::for_tests(handle), wake_rx))
+    let mut sync = LspSync::for_tests(handle);
+    // Only the files of a trusted folder are formatted.
+    sync.trust(dir);
+    Some((sync, wake_rx))
 }
 
 pub(super) fn setup_editor_with_file(dir: &Path, name: &str, text: &str) -> (EditorState, PathBuf) {

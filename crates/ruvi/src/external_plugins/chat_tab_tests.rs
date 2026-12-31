@@ -15,6 +15,7 @@ fn editor_with_chat(chats: &mut ChatTabs) -> (EditorState, TabRef) {
 
 fn block(id: u64, kind: wire::ChatBlockKind, text: &str) -> ChatBlock {
     ChatBlock {
+        subject: None,
         id,
         kind,
         text: text.to_owned(),
