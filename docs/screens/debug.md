@@ -84,6 +84,12 @@ The first start shows all of them and asks, with "Leave them off" selected:
 
 ![The question about saved breakpoints](https://raw.githubusercontent.com/Rue0612/ruvi-media/6c7f253cc5148fafbce1f589a3a86ce74013c65d/ruvi/debugger-saved/ask.png)
 
+### 11. In the output
+
+The output takes the keys: its title says so and, when scrolled up, by how many lines.
+
+![The output with the keys](https://raw.githubusercontent.com/Rue0612/ruvi-media/ce38df80c0ee456fa45d5a664a15d40419ad27c6/ruvi/stitch-round-2026-12-31/599-saida-depois.png)
+
 ## Actions
 
 | `config.toml` name | Key | What it does |
@@ -94,6 +100,7 @@ The first start shows all of them and asks, with "Leave them off" selected:
 | `debug.restart` / `pause` / `stop` | `<leader>dr` / `dp` / `dq` | Run again, pause, end |
 | `debug.choose` | `<leader>dn` | Choose another program or test |
 | `debug.toggle_panel` / `focus_panel` | `<F7>` / `<leader>df` | Show or hide the panel and output, go to the panel |
+| `debug.focus_output` | `<leader>do` | Go to the output; `j`/`k`, `Ctrl-u`/`Ctrl-d`, `g`/`G` scroll, `Tab` goes to the panel |
 | `debug.value` | `<leader>dv` | Show the value at the cursor |
 | `debug.watch` | `<leader>dw` | Watch the variable at the cursor, or no longer; `w` in the panel |
 | `debug.evaluate` | `<leader>de` | Run an expression |
@@ -110,6 +117,7 @@ Everything takes the mouse too: the panel, the wheel over the output, the window
 | The line that runs next | `debug_stopped_fg`, `debug_stopped_bg` |
 | "this test" in the choices | `debug_log_fg` |
 | Values after the code | `debug_value_fg` |
+| Less important text: places in the panel, build output, key hints | `debug_faint_fg` |
 | A panic: its sign, its reason and the state | `diagnostic_error_fg` |
 | Changed since the last stop | `debug_changed_fg` |
 | Windows | the shared box (decision 0099) |
