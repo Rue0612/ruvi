@@ -7,6 +7,7 @@
 use ruvi_core::layout::Rect;
 use ruvi_core::overlays::DialogKind;
 
+use crate::ui::block_row::BlockRow;
 use crate::ui::grid::{CellGrid, CellModifiers, Color, CursorShape};
 use crate::ui::overlays::{Span, put_spans, width};
 use crate::ui::render::{PluginRole, UiTheme};
@@ -212,6 +213,18 @@ pub fn put_keys_on(
     bg: Color,
     theme: &UiTheme,
 ) {
+    put_keys_in(grid, (row, col), keys, room, BlockRow::plain(bg), theme);
+}
+
+/// [`put_keys`] in the colors of `look`.
+pub(super) fn put_keys_in(
+    grid: &mut CellGrid,
+    (row, col): (u16, u16),
+    keys: &[KeyHint],
+    room: usize,
+    look: BlockRow,
+    theme: &UiTheme,
+) {
     let words = keys_width(keys) <= room;
     let muted = theme.block_muted_fg();
     let mut spans: Vec<Span> = Vec::new();
@@ -225,7 +238,7 @@ pub fn put_keys_on(
             spans.push((format!(" {does}"), muted, CellModifiers::NONE));
         }
     }
-    put_spans(grid, row, col, &spans, room, bg);
+    look.put(grid, (row, col), &spans, room);
 }
 
 impl CellGrid {

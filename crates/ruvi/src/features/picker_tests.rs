@@ -408,7 +408,7 @@ fn selected_row_renders_marker_bold_text_and_keeps_match_color() {
     rig.open();
     rig.key(KeyPress::ctrl('n')); // select second item (docs/guide.md)
     let mut grid = CellGrid::new(100, 30);
-    let theme = UiTheme::default();
+    let mut theme = UiTheme::default();
     rig.host.render(&mut grid, &theme);
 
     let find_row = |needle: &str| -> u16 {
@@ -454,6 +454,9 @@ fn selected_row_renders_marker_bold_text_and_keeps_match_color() {
     assert!(lib_text.contains("▎ src/lib.rs"), "{lib_text:?}");
     let l_col = u16::try_from(lib_text.chars().position(|c| c == 'l').unwrap()).unwrap();
     assert_eq!(grid.get(row_lib, l_col).unwrap().fg, theme.block_match_fg());
+    theme.boxes.match_fg = Some(theme.fg);
+    rig.host.render(&mut grid, &theme);
+    assert_eq!(grid.get(row_lib, l_col).unwrap().fg, theme.fg);
 }
 
 /// The rows of the screen that the palette covers.

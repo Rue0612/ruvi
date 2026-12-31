@@ -94,3 +94,15 @@ fn a_block_without_room_draws_nothing_outside_its_area() {
         }
     }
 }
+
+#[test]
+fn a_theme_can_name_the_color_of_every_box() {
+    let mut theme = UiTheme::default();
+    let mixed = theme.block_bg();
+    assert_ne!(mixed, theme.float_bg);
+    let white = Color::Rgb(255, 255, 255);
+    theme.boxes.bg = Some(white);
+    assert_eq!(theme.block_bg(), white);
+    // The chat has keys of its own.
+    assert_eq!(theme.chat_selected_bg(), mixed);
+}

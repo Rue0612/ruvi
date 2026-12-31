@@ -12,17 +12,17 @@ To read and change files.
 
 With three tabs, one of them the preview tab, a mark, Git changes, folds and two problems. A file Git doesn't track has no signs, as all its lines are new.
 
-![Normal mode](https://raw.githubusercontent.com/Rue0612/ruvi-media/568ea0e1b8bf50e98c937e32579c4baf020d4a46/ruvi/tabs-one-mark/normal.png)
+![Normal mode](https://raw.githubusercontent.com/Rue0612/ruvi-media/43fbe175de9518124726c355dfba6159d943cca1/ruvi/statusline-mode-apart/normal.png)
 
 ### Visual mode
 
-![Lines selected](https://raw.githubusercontent.com/Rue0612/ruvi-media/568ea0e1b8bf50e98c937e32579c4baf020d4a46/ruvi/tabs-one-mark/visual.png)
+![Lines selected](https://raw.githubusercontent.com/Rue0612/ruvi-media/43fbe175de9518124726c355dfba6159d943cca1/ruvi/statusline-mode-apart/visual.png)
 
 ### Insert mode
 
-The `●` in the tab and `[+]` in the statusline say that the file has unsaved changes.
+The `●` in the tab and in the statusline says that the file has unsaved changes.
 
-![Insert mode](https://raw.githubusercontent.com/Rue0612/ruvi-media/568ea0e1b8bf50e98c937e32579c4baf020d4a46/ruvi/tabs-one-mark/insert.png)
+![Insert mode](https://raw.githubusercontent.com/Rue0612/ruvi-media/43fbe175de9518124726c355dfba6159d943cca1/ruvi/statusline-mode-apart/insert.png)
 
 ### Uses of a word
 
@@ -43,7 +43,7 @@ Only a comparison and a review show two files side by side ([diff.md](diff.md), 
 | Text | Syntax colors, indent guides, cursor line, and the messages of problems | `cursorline`, `scrolloff` |
 | Uses of a word | A background behind each use of what the cursor rests on; a selection or a search match covers it | `highlight_word`, `updatetime` |
 | Inside lines | Types and parameter names, off by default | `inlay_hints` |
-| Statusline | Mode, Git branch, number of problems, file, file type and `line:column` | `statusline.style` |
+| Statusline | Mode, set apart by a stripe and a gap; Git branch; file, `●` for unsaved changes, number of errors and warnings as blocks, changed lines; file type and `line:column` | `statusline.style` |
 
 Inlay hints are italic, so they differ from the code without depending on color:
 
@@ -72,6 +72,7 @@ A click opens a tab or a fold. Editing keys are in `:help keys` and `:help motio
 | Problems | [diagnostics.md](diagnostics.md#colors) |
 | Indent guides, the scope of the cursor | `indent_guide_fg`, `indent_scope_fg` |
 | Mode | `statusline_mode_fg` on `statusline_mode_bg`, `statusline_insert_bg`, `statusline_visual_bg`, `statusline_replace_bg`, `statusline_command_bg`, `statusline_other_bg` |
+| Counts in the statusline | `diagnostic_error_block_bg`, `diagnostic_warn_block_bg`, `git_add_fg`, `git_change_fg`, `git_delete_fg` |
 | Rest of the statusline | `statusline_fg`, `statusline_bg`, `statusline_devinfo_fg`, `statusline_devinfo_bg` |
 | Tabs | The `tabline_*` keys |
 

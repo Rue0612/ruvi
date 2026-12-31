@@ -173,9 +173,16 @@ browser = ["firefox", "{url}"]
 
 ## Statusline
 
-Works like mini.statusline: mode, Git branch, Git counts (`:help git-signs`), diagnostics, file name, file info, search count and `LINE:COL`. Narrow windows shorten it. The branch shows only for files of the project's repository, and other windows show only their path. `style = "classic"` is a simpler bar.
+From left to right:
 
-Theme keys: `statusline_mode_fg`, `statusline_mode_bg`, `statusline_insert_bg`, `statusline_visual_bg`, `statusline_replace_bg`, `statusline_command_bg`, `statusline_other_bg`, `statusline_devinfo_fg`, `statusline_devinfo_bg`, `statusline_fg`, `statusline_bg`, `statusline_inactive_fg`, `statusline_inactive_bg`.
+- **Mode:** a block in the mode's color, set apart by a stripe and a gap
+- **Git branch**
+- **File:** its path, `●` with unsaved changes, the number of errors and of warnings as small blocks, and the lines Git sees as added, changed and removed (`:help git-signs`)
+- **Search count, file type and `LINE:COL`,** at the right
+
+Infos and hints are counted as `I1` and `H1`. Without colors (`NO_COLOR`) errors and warnings also have their letter, `E2` and `W1`. Narrow windows shorten it. The branch shows only for files of the project's repository, and other windows show only their path. `style = "classic"` is a simpler bar.
+
+Theme keys: `statusline_mode_fg`, `statusline_mode_bg`, `statusline_insert_bg`, `statusline_visual_bg`, `statusline_replace_bg`, `statusline_command_bg`, `statusline_other_bg`, `statusline_devinfo_fg`, `statusline_devinfo_bg`, `statusline_fg`, `statusline_bg`, `statusline_inactive_fg`, `statusline_inactive_bg`. Errors and warnings have the colors of `diagnostic_error_block_bg` and `diagnostic_warn_block_bg`, and Git's counts those of `git_add_fg`, `git_change_fg` and `git_delete_fg`.
 
 ## Key Hints (`which-key`)
 

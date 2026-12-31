@@ -21,6 +21,8 @@ pub use self::theme_file::ThemeFile;
 mod theme_color;
 use self::theme_color::apply_color;
 pub use self::theme_color::parse_color;
+#[path = "theme_boxes.rs"]
+mod theme_boxes;
 #[path = "theme_debug.rs"]
 mod theme_debug;
 #[path = "theme_diagnostic.rs"]

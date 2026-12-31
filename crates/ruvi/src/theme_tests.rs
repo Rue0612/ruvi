@@ -321,7 +321,7 @@ fn the_selected_row_has_a_text_color_only_when_its_theme_names_it() {
     let dir = tempfile::tempdir().unwrap();
     let load = |name: &str, text: &str| {
         fs::write(dir.path().join(format!("{name}.toml")), text).unwrap();
-        load_theme(name, dir.path(), true).map(|theme| theme.dialog_selected_fg)
+        load_theme(name, dir.path(), true).map(|theme| theme.boxes.selected_fg)
     };
     let block = "dialog_selected_bg = \"#AEA798\"\ndialog_selected_fg = \"#151515\"";
     let night = Some(Color::Rgb(0x15, 0x15, 0x15));
@@ -331,4 +331,39 @@ fn the_selected_row_has_a_text_color_only_when_its_theme_names_it() {
     let other = child("dialog_selected_bg = \"#003634\"");
     assert_eq!(load("other", &other).unwrap(), None);
     assert!(load("wrong", "dialog_selected_fg = \"sand\"").is_err());
+}
+
+/// Why: a color picked for one background can be unreadable on another.
+#[test]
+fn a_color_of_the_boxes_goes_with_the_general_color_it_was_picked_for() {
+    let dir = tempfile::tempdir().unwrap();
+    let load = |name: &str, text: &str| {
+        fs::write(dir.path().join(format!("{name}.toml")), text).unwrap();
+        load_theme(name, dir.path(), true).unwrap()
+    };
+    let parent = load(
+        "parent",
+        "dialog_bg = \"#FFFFFF\"\ndialog_match_fg = \"#9A01A7\"\n\
+         transcript_panel_bg = \"#232323\"\ntranscript_selected_bg = \"#AEA798\"\n\
+         transcript_selected_fg = \"#151515\"",
+    );
+    let found = |theme: &UiTheme| {
+        let chat = theme.transcript.selected_fg;
+        (theme.boxes.bg, theme.boxes.match_fg, chat)
+    };
+    let white = Some(Color::Rgb(0xFF, 0xFF, 0xFF));
+    let purple = Some(Color::Rgb(0x9A, 0x01, 0xA7));
+    let night = Some(Color::Rgb(0x15, 0x15, 0x15));
+    assert_eq!(found(&parent), (white, purple, night));
+    assert_eq!(found(&UiTheme::default()), (None, None, None));
+
+    let child =
+        |name: &str, line: &str| found(&load(name, &format!("inherits = \"parent\"\n{line}")));
+    assert_eq!(child("same", ""), (white, purple, night));
+    let floats = child("floats", "float_bg = \"#102030\"");
+    assert_eq!(floats, (None, None, night));
+    let mode = child("mode", "statusline_mode_bg = \"#102030\"");
+    assert_eq!(mode, (white, None, night));
+    let chat = child("chat", "transcript_selected_bg = \"#102030\"");
+    assert_eq!(chat, (white, purple, None));
 }

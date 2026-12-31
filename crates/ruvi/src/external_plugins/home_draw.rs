@@ -333,13 +333,13 @@ fn draw_menu(layout: &HomeLayout, shown: &Shown<'_>, grid: &mut CellGrid, theme:
                 height: 1,
                 ..block
             };
-            if theme.dialog_selected_fg.is_some() {
+            if theme.boxes.selected_fg.is_some() {
                 look = select_block_row(grid, row, line, theme);
             } else {
-                let bg = theme.chat_selected_bg();
-                look = BlockRow::plain(bg);
-                fill(grid, line, theme, bg);
-                bar(layout, row, grid, home_color(content.accent, theme), bg);
+                look = BlockRow::message(theme);
+                fill(grid, line, theme, look.bg);
+                let accent = look.fg(home_color(content.accent, theme));
+                bar(layout, row, grid, accent, look.bg);
             }
         }
         let max = usize::from(text_width(block.width));

@@ -31,6 +31,8 @@ A motion takes a count: `[count]<motion>`. A text object follows an operator: `<
 - `<C-o>` / `<C-i>` — Older / newer jump
 - `g;` / `g,` — Older / newer change
 
+These places stay on their line when lines come or go above it.
+
 ## Text objects
 
 `i` is inner, `a` is around.

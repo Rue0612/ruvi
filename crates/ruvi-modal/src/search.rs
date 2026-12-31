@@ -591,19 +591,7 @@ impl SearchEngine {
     }
 
     /// Compiles and executes a committed search for `pattern` (or `last_pattern` if empty),
-    /// recording history, direction, and activating `hlsearch`.
-    pub fn execute_search(
-        &mut self,
-        buf: &Buffer,
-        from_byte: usize,
-        pattern: &str,
-        dir: SearchDirection,
-        count: usize,
-    ) -> Result<SearchJump, ModalError> {
-        self.execute_search_in(BufferId(0), buf, from_byte, pattern, dir, count)
-    }
-
-    /// Buffer-ID-keyed variant of [`Self::execute_search`] that populates and reuses the cache.
+    /// recording history, direction, and activating `hlsearch`. Reuses the cached matches.
     pub fn execute_search_in(
         &mut self,
         buffer_id: BufferId,
@@ -650,17 +638,6 @@ impl SearchEngine {
     }
 
     /// Evaluates a live `incsearch` preview without mutating history or `last_pattern`.
-    pub fn preview_incsearch(
-        &mut self,
-        buf: &Buffer,
-        origin_byte: usize,
-        pattern: &str,
-        dir: SearchDirection,
-    ) -> Result<SearchJump, ModalError> {
-        self.preview_incsearch_in(BufferId(0), buf, origin_byte, pattern, dir)
-    }
-
-    /// Buffer-ID-keyed variant of [`Self::preview_incsearch`] that populates the search cache.
     pub fn preview_incsearch_in(
         &mut self,
         buffer_id: BufferId,

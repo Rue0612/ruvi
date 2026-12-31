@@ -7,7 +7,7 @@ use ruvi_core::overlays::{DialogChoice, DialogKind, DialogSnapshot, DialogWindow
 use crate::ui::block::{
     CARE_MARK, KeyHint, RIGHT_PAD, TEXT_AT, fill_block, head_width, keys_width, put_head, put_keys,
 };
-use crate::ui::block_row::{BlockRow, select_block_row};
+use crate::ui::block_row::{BlockRow, select_care_row};
 use crate::ui::grid::{CellGrid, CellModifiers, CursorShape};
 use crate::ui::overlays::{put_spans, render_compact_fallback, width};
 use crate::ui::render::UiTheme;
@@ -456,7 +456,8 @@ fn draw_choice(
         (muted, muted)
     };
     let (look, state) = if answerable && index == dialog.selected {
-        let look = select_block_row(grid, row, layout.area, theme);
+        let care = theme.care_fg(dialog.kind);
+        let look = select_care_row(grid, row, layout.area, care, theme);
         (look, CellModifiers::BOLD | CellModifiers::MARKED)
     } else {
         (BlockRow::plain(theme.block_bg()), CellModifiers::NONE)

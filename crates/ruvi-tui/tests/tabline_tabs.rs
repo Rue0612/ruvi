@@ -163,9 +163,9 @@ fn the_preview_tab_is_dotted_and_italic() {
     let text = grid.row_text(0);
     assert!(text.starts_with("  a.rs   ┋ preview p.rs"), "{text}");
     let cell = |col| grid.get(0, col).unwrap();
-    // The stripe, on the bar, in the color of the other names: a block's own
-    // color can be too faint for dots.
-    assert_eq!(cell(9).fg, theme.tabline.fg);
+    // The stripe, on the bar. The block of this theme is too dark for dots,
+    // so they have the color of the name.
+    assert_eq!(cell(9).fg, theme.tabline.active_fg);
     assert_eq!(cell(9).bg, theme.tabline.fill_bg);
     assert_eq!(cell(10).bg, theme.tabline.active_bg);
     // The word is quieter than the name.
@@ -176,6 +176,19 @@ fn the_preview_tab_is_dotted_and_italic() {
         cell(19).modifiers,
         CellModifiers::BOLD | CellModifiers::ITALIC | CellModifiers::MARKED
     );
+}
+
+/// A block that is strong enough gives its color to the dots, so the current
+/// tab reads as one thing.
+#[test]
+fn a_light_block_colors_the_dots_of_its_preview_tab() {
+    let mut theme = UiTheme::default();
+    theme.tabline.active_bg = Color::Rgb(241, 237, 226);
+    theme.tabline.active_fg = Color::Rgb(21, 21, 21);
+    let snapshot = preview_editor().render_snapshot("NORMAL", None, None);
+    let mut grid = CellGrid::new(COLS, ROWS);
+    render_snapshot_to_grid(&snapshot, &mut grid, &theme);
+    assert_eq!(grid.get(0, 9).unwrap().fg, theme.tabline.active_bg);
 }
 
 /// Away from the current tab and the mouse, the dotted mark still tells the

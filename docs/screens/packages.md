@@ -55,7 +55,7 @@ The command is `packages.open` (`:packages`). The keys inside are fixed.
 
 | On screen | Theme key |
 | --- | --- |
-| Box | The shared block: `float_bg` mixed with `fg`, bar in `gutter_fg` |
+| Box | The shared block: `dialog_bg`, or `float_bg` mixed with `fg`, bar in `gutter_fg` |
 | Selected row | `dialog_selected_bg`, `dialog_selected_fg` if the theme sets it ([decision 0128](../decisions/0128-the-selected-row-can-be-a-full-block.md)), bar in `float_border_fg` |
 | Details panel | `float_bg`; its title in `float_title_fg` |
 | Text, quiet text, keys | `float_fg`, `gutter_fg`, `dialog_key_fg` |

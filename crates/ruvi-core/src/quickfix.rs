@@ -75,6 +75,11 @@ impl QuickfixList {
         &self.entries
     }
 
+    /// All of them, to follow the text.
+    pub(crate) const fn entries_mut(&mut self) -> &mut [QuickfixEntry] {
+        self.entries.as_mut_slice()
+    }
+
     /// Returns the number of entries in this list.
     #[must_use]
     pub fn len(&self) -> usize {

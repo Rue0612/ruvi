@@ -150,12 +150,12 @@ The lists open with the actions `picker.files`, `picker.grep`, `picker.word`, `p
 
 | On screen | Theme key |
 | --- | --- |
-| Box | `float_bg` mixed toward `fg` |
+| Box | `dialog_bg`, or `float_bg` mixed with `fg` |
 | Box's bar | `gutter_fg` |
 | Search field | `float_bg` |
 | Selected row and its bar | `dialog_selected_bg`, `dialog_selected_fg` if the theme sets it ([decision 0128](../decisions/0128-the-selected-row-can-be-a-full-block.md)), `float_border_fg` |
 | Text | `float_fg` |
-| Matched letters | `statusline_mode_bg` |
+| Matched letters | `dialog_match_fg`, or `statusline_mode_bg` |
 | Count, folders, what keys do | `plugin_muted_fg` (`sign_fg` when not set) |
 | Keys | `dialog_key_fg` |
 | File icons | `[file_icons]` of the theme |
