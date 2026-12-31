@@ -64,3 +64,14 @@ fn a_review_without_its_tab_ends_with_its_sending() {
         assert_eq!(params.pull_request.is_some(), arrived);
     }
 }
+
+#[test]
+fn a_review_that_did_not_arrive_stays_as_it_was() {
+    let mut rig = rig(GITHUB);
+    let sending = rig.sending();
+    rig.end(sending, Err("no network".to_owned()));
+    assert!(rig.is_open());
+    assert_eq!(rig.ui.resolved, []);
+    // It can be tried again.
+    let _ = rig.sending();
+}

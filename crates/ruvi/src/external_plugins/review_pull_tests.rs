@@ -108,6 +108,18 @@ impl Rig {
         self.ui.sending_ended(&end, &mut self.editor);
     }
 
+    /// Finishes the review, which offers no pull request.
+    fn change_only_the_files(&mut self) {
+        match self.command(FINISH, "") {
+            ReviewCommand::ConfirmFinish {
+                review, pull: None, ..
+            } => {
+                assert_eq!(self.ui.confirm_finish(review, &mut self.editor), None);
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
     fn is_open(&self) -> bool {
         !self.ui.reviews.store().sessions().is_empty()
     }
@@ -155,17 +167,6 @@ fn a_review_that_arrived_ends_and_leaves_the_files_alone() {
 }
 
 #[test]
-fn a_review_that_did_not_arrive_stays_as_it_was() {
-    let mut rig = rig(GITHUB);
-    let sending = rig.sending();
-    rig.end(sending, Err("no network".to_owned()));
-    assert!(rig.is_open());
-    assert_eq!(rig.ui.resolved, []);
-    // It can be tried again.
-    let _ = rig.sending();
-}
-
-#[test]
 fn the_title_is_the_users() {
     let mut rig = rig(GITHUB);
     assert_eq!(rig.asked(FINISH, "").1.title, "Review");
@@ -189,12 +190,12 @@ fn the_title_is_the_users() {
 fn other_reviews_only_change_the_files() {
     let applied = BEFORE.replace("one", "ONE");
     let mut elsewhere = rig("git@example.com:o/r.git");
-    assert_eq!(elsewhere.command(FINISH, ""), ReviewCommand::Done(None));
+    elsewhere.change_only_the_files();
     assert_eq!(elsewhere.on_disk(), applied);
 
     let mut off = rig(GITHUB);
     off.ui.reviews.pull_requests = false;
-    assert_eq!(off.command(FINISH, ""), ReviewCommand::Done(None));
+    off.change_only_the_files();
     assert_eq!(off.on_disk(), applied);
 
     // Neither text without a file nor a list of texts has a place in a commit,
@@ -429,7 +430,7 @@ fn an_update_can_bring_only_the_pull_request() {
     rig.update(json!({ "review": id, "pullRequest": plan }))
         .unwrap();
     assert!(rig.ui.pull_request(id).is_none());
-    assert_eq!(rig.command(FINISH, ""), ReviewCommand::Done(None));
+    rig.change_only_the_files();
     assert_eq!(rig.on_disk(), BEFORE.replace("one", "ONE"));
 }
 
