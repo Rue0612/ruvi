@@ -798,11 +798,9 @@ pub enum Action {
         /// `true` for `O` (horizontal swap only in `VisualKind::Block`).
         horizontal_only_in_block: bool,
     },
-    /// Enter multi-row Block Insert (`I`) or Append (`A`) from Visual mode.
-    VisualBlockInsert {
-        /// `true` for `A` (append), `false` for `I` (insert).
-        after: bool,
-    },
+    /// `I` ([`InsertPos::ColumnZero`]) or `A` ([`InsertPos::After`]) in Visual
+    /// mode, with its count. In a block they insert on every row.
+    VisualInsert(InsertPos, usize),
     /// Re-select the previous Visual selection (`gv`).
     ReselectVisual,
 

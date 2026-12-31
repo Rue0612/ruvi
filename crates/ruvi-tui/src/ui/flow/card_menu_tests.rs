@@ -23,6 +23,8 @@ fn map(x: usize, y: usize) -> MapLayout {
         height: 4,
         selected: true,
         dimmed: false,
+        mark: None,
+        style: ruvi_core::flow::FlowStyle::Default,
         card: None,
     };
     MapLayout {

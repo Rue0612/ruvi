@@ -472,7 +472,13 @@ impl ModalEngine {
                 };
                 let ins_char = rope.line_to_char(row) + ins_col;
                 let ins_byte = rope.char_to_byte(ins_char);
-                let new_cursor = CharIdx(ins_char + repeated_chars.saturating_sub(1));
+                // As in Vim: on the last character, or at the start of a text
+                // of more than one line.
+                let new_cursor = if repeated.contains('\n') {
+                    CharIdx(ins_char)
+                } else {
+                    CharIdx(ins_char + repeated_chars.saturating_sub(1))
+                };
                 let cs = ChangeSet::single(
                     Edit::new(ByteIdx(ins_byte), ByteIdx(ins_byte), repeated),
                     rope,

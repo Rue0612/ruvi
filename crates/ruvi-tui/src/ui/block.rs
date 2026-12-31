@@ -10,7 +10,7 @@ use ruvi_core::overlays::DialogKind;
 use crate::ui::block_row::BlockRow;
 use crate::ui::grid::{CellGrid, CellModifiers, Color, CursorShape};
 use crate::ui::overlays::{Span, put_spans, width};
-use crate::ui::render::{PluginRole, UiTheme};
+use crate::ui::render::{PluginRole, UiTheme, mix};
 
 /// The bar on the left of a block.
 pub(super) const BAR: &str = "\u{258e}";
@@ -25,6 +25,10 @@ const KEYS_GAP: &str = "   ";
 
 /// Fewest columns between a title and what is written beside it.
 pub(super) const BESIDE_GAP: usize = 2;
+
+/// How far a text behind a box moves toward its background, in thousandths:
+/// about as faint as terminals make faint text on a dark one.
+const FADE_PERMILLE: u16 = 340;
 
 /// A key and what it does.
 pub type KeyHint<'a> = (&'a str, &'a str);
@@ -237,12 +241,22 @@ pub(super) fn put_keys_in(
 }
 
 impl CellGrid {
-    /// Dims every cell drawn so far and hides the cursor, for a block that
-    /// takes the keyboard and is drawn on top next.
-    pub fn dim(&mut self) {
+    /// Fades every text drawn so far toward its background and hides the
+    /// cursor, for a block that takes the keyboard and is drawn on top next
+    /// (decision 0132). A color of the terminal's own is known only to it, so
+    /// there it makes the text faint, as it does without colors.
+    pub fn dim(&mut self, theme: &UiTheme) {
         for cell in &mut self.cells {
             cell.modifiers.remove(CellModifiers::BOLD);
-            cell.modifiers.insert(CellModifiers::DIM);
+            let known = |color: Color| matches!(color, Color::Rgb(..));
+            if !theme.no_color && known(cell.fg) && known(cell.bg) {
+                let underline = cell.underline_color.as_mut();
+                for color in std::iter::once(&mut cell.fg).chain(underline) {
+                    *color = mix(*color, cell.bg, FADE_PERMILLE);
+                }
+            } else {
+                cell.modifiers.insert(CellModifiers::DIM);
+            }
         }
         self.set_cursor(None, CursorShape::Block);
     }
