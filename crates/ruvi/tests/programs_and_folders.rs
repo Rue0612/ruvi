@@ -80,15 +80,21 @@ fn programs_filter_lines_show_their_output_and_stop_with_ctrl_c() {
     let (xdg, work) = (tempdir().unwrap(), tempdir().unwrap());
     let file = work.path().join("a.txt");
     fs::write(&file, "pear\napple\n").unwrap();
+    let folder = work.path().canonicalize().unwrap();
+    // The first folder of its path, as `tr` below writes it.
+    let first = folder.iter().nth(1).unwrap().to_str().unwrap();
+    let folder_read = format!("+{first}");
     let drawn = ruvi_in(
         work.path(),
         xdg.path(),
         &system_path(),
         &["a.txt"],
         &[
-            (b"apple", b":%!sort\r"),
-            (b"__IDLE__", b":$r !pwd\r"),
-            (b"__IDLE__", b":w\r"),
+            // Keys typed while a program runs are dropped, so each step waits
+            // for text that only the program before it writes.
+            (b"apple", b":%!sort | tr a-z A-Z\r"),
+            (b"PEAR", b":$r !pwd | tr / +\r"),
+            (folder_read.as_bytes(), b":w\r"),
             (b"written", b":!printf 'shown\\033[31m'; exit 4\r"),
             (b"ended with code 4", b":q\r"),
             (b"__IDLE__", b":!sleep 1000\r"),
@@ -99,10 +105,10 @@ fn programs_filter_lines_show_their_output_and_stop_with_ctrl_c() {
     );
     assert!(drawn.contains("shown"), "{drawn:?}");
     assert!(drawn.contains("<U+001B>"), "{drawn:?}");
-    let folder = work.path().canonicalize().unwrap();
+    let folder = folder.to_str().unwrap().replace('/', "+");
     assert_eq!(
         fs::read_to_string(&file).unwrap(),
-        format!("apple\npear\n{}\n", folder.display())
+        format!("APPLE\nPEAR\n{folder}\n")
     );
 }
 
