@@ -33,6 +33,9 @@ fn probe() {
 
 /// Keeps 40 MB: `tail` holds a line until it ends.
 const HOLD_40_MB: &str = "head -c 40000000 /dev/zero | tail";
+/// Two of these at once, which wait with the 40 MB each: a `tail` that has
+/// ended holds nothing, and the two might take turns.
+const HOLD_TWICE: &str = "(head -c 40000000 /dev/zero; sleep 2) | tail >/dev/null & (head -c 40000000 /dev/zero; sleep 2) | tail >/dev/null & wait";
 const MEMORY_MB: NonZeroU32 = NonZeroU32::new(64).unwrap();
 
 fn small() -> Limits {
@@ -70,8 +73,7 @@ fn the_memory_of_all_its_processes_counts() {
     assert_eq!(one.notices, [""; 0], "it has its limits");
     one.host.shutdown();
 
-    let hold = format!("({HOLD_40_MB}; sleep 2) >/dev/null");
-    let Some(mut two) = plugin(&format!("{hold} & {hold} & wait; say fits")) else {
+    let Some(mut two) = plugin(&format!("{HOLD_TWICE}; say fits")) else {
         return;
     };
     let answer = two.run();
@@ -138,8 +140,7 @@ fn a_service_that_took_too_much_is_told_with_the_next_start() {
     let mut talk = user.talk();
     let fits = talk.say(&format!("run {HOLD_40_MB} | wc -c"));
     assert!(fits.contains("40000000"), "{fits}");
-    let hold = format!("({HOLD_40_MB}; sleep 2) >/dev/null");
-    assert_eq!(talk.say(&format!("run {hold} & {hold} & wait")), "");
+    assert_eq!(talk.say(&format!("run {HOLD_TWICE}")), "");
     until("it is gone", || user.sockets("client.sock").is_empty());
     let answer = user.ask();
     assert!(answer.contains(r#""state":"started""#), "{answer}");
