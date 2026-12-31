@@ -98,6 +98,7 @@ fn every_ui_theme_color_can_be_set_from_a_theme_file() {
         fs::read_to_string(workspace_crates().join("ruvi-tui/src/ui/render/theme.rs")).unwrap();
     let theme_loader = [
         "ruvi/src/theme.rs",
+        "ruvi/src/theme_boxes.rs",
         "ruvi/src/theme_color.rs",
         "ruvi/src/theme_debug.rs",
         "ruvi/src/theme_diagnostic.rs",

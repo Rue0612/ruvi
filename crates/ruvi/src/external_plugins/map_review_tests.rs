@@ -129,7 +129,7 @@ fn a_yes_goes_to_the_next_change_and_then_asks_to_apply() {
     );
     rig.read();
     let ReviewCommand::ConfirmFinish {
-        review, after_last, ..
+        review, answers, ..
     } = rig.key(ACCEPT_HUNK)
     else {
         panic!("no question");
@@ -138,7 +138,7 @@ fn a_yes_goes_to_the_next_change_and_then_asks_to_apply() {
         accepted: 2,
         ..Tally::default()
     };
-    assert_eq!(after_last, Some(all));
+    assert_eq!(answers, Some(all));
     assert_eq!(
         rig.ui.reviews.store().sessions().len(),
         1,

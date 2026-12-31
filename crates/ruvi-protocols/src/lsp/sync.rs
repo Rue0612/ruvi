@@ -19,7 +19,7 @@ use std::time::Duration;
 use tokio::sync::mpsc as async_mpsc;
 
 use super::connection::Incoming;
-use super::manager::{LspManager, ServerDefinition, WorkspaceTrust};
+use super::manager::{LspManager, ServerDefinition, ServerEvent, ServerKey, WorkspaceTrust};
 use super::progress;
 #[cfg(test)]
 pub(super) use super::sync_docs::Documents;
@@ -235,28 +235,39 @@ fn run(
                     docs.finish_start(finished);
                     publish(&docs);
                 }
-                Some((key, message)) = events.recv() => match &message {
-                    Incoming::Notification(note)
-                        if note.method == "textDocument/publishDiagnostics" =>
-                    {
-                        if let Some(update) = docs.diagnostics(&key, note.params.clone()) {
-                            notices.send(SyncNotice::Diagnostics(update));
+                Some((key, event)) = events.recv() => match event {
+                    ServerEvent::Message(message) => on_message(&mut docs, notices, &key, message),
+                    ServerEvent::Ended => {
+                        if docs.server_ended(&key) {
+                            publish(&docs);
+                            notices.send(SyncNotice::Stopped { server: key.name });
                         }
                     }
-                    Incoming::Notification(note) if note.method == "$/progress" => {
-                        if let Some(event) = progress::parse(&key.name, note.params.clone()) {
-                            notices.send(SyncNotice::Progress(event));
-                        }
-                    }
-                    Incoming::Request(req) => {
-                        log::debug!(target: "ruvi::lsp", "{}: unhandled request {}", key.name, req.method);
-                    }
-                    Incoming::Notification(_) => {}
                 },
             }
         }
         docs.manager.stop_all().await;
     });
+}
+
+/// Passes on what the server `key` sent.
+fn on_message(docs: &mut Documents, notices: &Notifier, key: &ServerKey, message: Incoming) {
+    match message {
+        Incoming::Notification(note) if note.method == "textDocument/publishDiagnostics" => {
+            if let Some(update) = docs.diagnostics(key, note.params) {
+                notices.send(SyncNotice::Diagnostics(update));
+            }
+        }
+        Incoming::Notification(note) if note.method == "$/progress" => {
+            if let Some(event) = progress::parse(&key.name, note.params) {
+                notices.send(SyncNotice::Progress(event));
+            }
+        }
+        Incoming::Request(req) => {
+            log::debug!(target: "ruvi::lsp", "{}: unhandled request {}", key.name, req.method);
+        }
+        Incoming::Notification(_) => {}
+    }
 }
 
 #[cfg(test)]
