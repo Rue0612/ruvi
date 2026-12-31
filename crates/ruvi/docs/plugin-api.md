@@ -519,7 +519,7 @@ A view is a window Ruvi draws for the plugin, in the theme's colors:
 - `kind` — `float`, `panel-right`, `panel-bottom` or `home`
 - `title` — On the first row. Ruvi writes `Plugin <name>` beside it, and leaves out a title's own `Plugin <name>:` start
 - `width` / `height` — Percent of the screen. A `float` is only as tall as its lines need, and `height` is the most it takes
-- `style` / `bg` — Text and background: `normal`, `title`, `muted`, `accent`, `key`, `ok`, `warn`, `error`, `info`, `brand`, `brand-dark` or `background` (the screen's, for text on a color). Colors are refused
+- `style` / `bg` — Text and background: `normal`, `title`, `muted`, `accent`, `key`, `ok`, `warn`, `error`, `info`, `brand`, `brand-dark` or `background` (the screen's, for text on a color, or another of the theme's where that is hard to read). Colors are refused
 - `list` — `true` adds a cursor line, sent as `line` in `ui/key`
 - `cursor` — Line to move the cursor line to, from 0. Without it, a new view starts on the first line and an update keeps the line
 - `selectable` — Lines of a list the cursor may stop on, from 0, in rising order: the choices. Headings, notes and empty lines stay out; the view still scrolls to show them. Without it, every line. An older Ruvi ignores it

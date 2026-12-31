@@ -356,3 +356,15 @@ fn a_removed_file_has_its_color_and_a_warning_has_none() {
     let warn = tree_of(FlowStyle::Warn, &theme, &[]);
     assert_eq!(warn.cell("Second state", 0).fg, theme.fg);
 }
+
+/// The kind of a removed file, sent in the style of its card, was bold once
+/// the file had its answer.
+#[test]
+fn an_answered_removed_file_is_calm() {
+    let theme = blocks();
+    let marks = [("Second", FlowMark::Accepted)];
+    let drawn = tree_of(FlowStyle::Risk, &theme, &marks);
+    let kind = drawn.cell("Second state", 0);
+    assert_eq!(kind.fg, muted_on(theme.map.node_bg, &theme));
+    assert!(!kind.modifiers.contains(CellModifiers::BOLD));
+}
