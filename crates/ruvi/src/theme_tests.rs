@@ -185,6 +185,11 @@ fn file_icons_table_overrides_kinds() {
         Color::Rgb(1, 2, 3)
     );
     assert_eq!(theme.file_icons.get(FileIconKind::Markdown), default_md);
+    assert_eq!(theme.file_icons.folder, None);
+
+    let folder: ThemeFile = toml::from_str("[file_icons]\nfolder = \"#FFFFFF\"\n").unwrap();
+    apply_theme_file(&mut theme, &folder).unwrap();
+    assert_eq!(theme.file_icons.folder, Some(Color::Rgb(255, 255, 255)));
 
     let bad: ThemeFile = toml::from_str("[file_icons]\nnope = \"#000000\"\n").unwrap();
     assert_eq!(
@@ -261,6 +266,28 @@ fn map_colors_follow_a_theme_that_does_not_name_them() {
         "not set: inherited"
     );
     assert_eq!(theme.map.link_fg, Color::Rgb(0x9C, 0xA0, 0xB0));
+}
+
+#[test]
+fn a_theme_draws_cards_as_blocks_and_fills_the_one_that_waits() {
+    let dir = tempfile::tempdir().unwrap();
+    let write = |name: &str, text: &str| fs::write(dir.path().join(name), text).unwrap();
+    write(
+        "solid.toml",
+        "map_blocks = true\nmap_waiting_bg = \"#FEB100\"\n",
+    );
+    write(
+        "child.toml",
+        "inherits = \"solid\"\nplugin_warn_fg = \"#00D878\"\n",
+    );
+    write("plain.toml", "inherits = \"solid\"\nmap_blocks = false\n");
+    let map = |name: &str| load_theme(name, dir.path(), true).unwrap().map;
+    assert!(!builtin_catppuccin_mocha(true).map.blocks);
+    assert!(map("solid").blocks);
+    assert_eq!(map("solid").waiting_bg, Some(Color::Rgb(0xFE, 0xB1, 0x00)));
+    assert!(map("child").blocks, "inherited");
+    assert_eq!(map("child").waiting_bg, None, "follows its own warnings");
+    assert!(!map("plain").blocks);
 }
 
 #[test]

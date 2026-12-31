@@ -63,8 +63,8 @@ use ruvi_core::registers::{RegisterEntry, RegisterKind};
 use ruvi_core::statusline::read_git_head;
 use ruvi_core::treesitter::GrammarRegistry;
 use ruvi_core::watcher::{
-    DEFAULT_DEBOUNCE, DEFAULT_SELF_SAVE_SUPPRESS, FileChangeDecision, FileWatcher, WatchEvent,
-    evaluate_external_change, normalize_watch_path,
+    DEFAULT_DEBOUNCE, FileChangeDecision, FileWatcher, WatchEvent, evaluate_external_change,
+    normalize_watch_path,
 };
 use ruvi_modal::{
     Action, DispatchOutcome, KeyCode as ModalKeyCode, KeyHints, KeyModifiers as ModalKeyModifiers,

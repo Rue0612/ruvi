@@ -1,100 +1,108 @@
 //! Drawing one tab of the tabline.
 
+use ruvi_core::diagnostics::DiagnosticSeverity;
 use ruvi_core::editor::TabClose;
 
-use super::{CellGrid, CellModifiers, UiTheme, write_span};
-use crate::ui::tabline::TabSpan;
+use super::{CellGrid, CellModifiers, Color, UiTheme, write_span};
+use crate::ui::tabline::{LEAD_COLS, MarkKind, TabMark, TabSpan};
 
-/// The mark before a tab's label: the line in the middle of its column.
-const MARK: &str = "┃";
-/// The mark of the preview tab.
-const PREVIEW_MARK: &str = "┋";
+/// A line in the middle of its column. Drawn in the bar's color on a block's,
+/// it leaves a stripe at the left, a gap, and the start of the block.
+const GAP: &str = "┃";
+/// A stripe at the left of its column, for a bar without a color of its own.
+const STRIPE: &str = "▎";
+/// The dotted stripe of the preview tab.
+const PREVIEW_STRIPE: &str = "┋";
+/// What comes before a count of errors without colors.
+const ERROR_LETTER: &str = "E";
 
-/// Draws one tab. Every tab starts with `┃`, in the theme's
-/// `indicator_fg` on the current tab. That tab also carries
-/// [`CellModifiers::MARKED`] across its span, so it remains distinct under
-/// `NO_COLOR`, and its label is bold, as Neovim's `TabLineSel`. A tab under the mouse is lighter, and the
-/// close icon shows on the tabs [`TabClose::shows`] picks, in the room every
-/// tab keeps for it. The preview tab has a dotted mark (`┋`), gray also when
-/// current, the gray word `preview` while it shows, and an italic label.
+/// Text and background of a block that is set apart from its bar.
+#[derive(Clone, Copy)]
+struct Ink {
+    fg: Color,
+    bg: Color,
+    mods: CellModifiers,
+}
+
+/// Draws one tab. The current tab, and the one under the mouse in its own
+/// colors, is a block set apart by a stripe and a gap; the others are only
+/// their names. The current tab also carries [`CellModifiers::MARKED`] across
+/// its span, so it remains distinct under `NO_COLOR`, and its label is bold, as
+/// Neovim's `TabLineSel`. The preview tab has a dotted stripe in every state,
+/// the word `preview` while it shows, and an italic label. The close icon
+/// shows on the tabs [`TabClose::shows`] picks, unless a mark is there.
 pub(super) fn draw_tab(grid: &mut CellGrid, span: &TabSpan, tab_close: &TabClose, theme: &UiTheme) {
     let t = &theme.tabline;
-    let (fg, bg, label_mods, lead_fg) = if span.active {
-        (
-            t.active_fg,
-            t.active_bg,
-            CellModifiers::BOLD,
-            t.indicator_fg,
-        )
+    let (fg, bg, mods, mut label_mods) = if span.active {
+        let mods = CellModifiers::MARKED;
+        (t.active_fg, t.active_bg, mods, mods | CellModifiers::BOLD)
     } else if span.hovered {
-        (
-            t.active_fg,
-            t.hover_bg,
-            CellModifiers::NONE,
-            t.inactive_indicator_fg,
-        )
+        let mods = CellModifiers::NONE;
+        (t.hover_text(), t.hover_bg, mods, mods)
     } else {
-        (t.fg, t.bg, CellModifiers::NONE, t.inactive_indicator_fg)
+        (t.fg, t.bg, CellModifiers::NONE, CellModifiers::NONE)
     };
-    let base = if span.active {
-        CellModifiers::MARKED
-    } else {
-        CellModifiers::NONE
-    };
+    if span.preview {
+        label_mods |= CellModifiers::ITALIC;
+    }
+    let ink = Ink { fg, bg, mods };
     let (start, end) = (span.start, span.end);
-    let (mark, lead_fg, label_mods) = match (span.preview, span.active) {
-        (false, _) => (MARK, lead_fg, label_mods),
-        (true, true) => (
-            PREVIEW_MARK,
-            t.preview_gray(),
-            label_mods | CellModifiers::ITALIC,
-        ),
-        (true, false) => (PREVIEW_MARK, lead_fg, label_mods | CellModifiers::ITALIC),
+    let blank = " ".repeat(usize::from(end.saturating_sub(start)));
+    let _ = write_span(grid, 0, start, end, &blank, fg, bg, mods);
+    let apart = span.active || span.hovered;
+    if span.preview {
+        // Dots in a block's color can be too faint on the bar.
+        let bar = if apart { t.fill_bg } else { bg };
+        let _ = write_span(grid, 0, start, end, PREVIEW_STRIPE, t.fg, bar, mods);
+    } else if apart {
+        draw_stripe(grid, span, bg, t.fill_bg, mods);
+    }
+    let word_at = start.saturating_add(LEAD_COLS);
+    let gray = if span.active {
+        t.preview_gray()
+    } else if span.hovered {
+        t.hover_preview_gray()
+    } else {
+        fg
     };
-    let mut col = write_span(grid, 0, start, end, mark, lead_fg, bg, base);
-    if let Some(count) = &span.count {
-        col = write_span(
-            grid,
-            0,
-            col,
-            end,
-            count,
-            t.count_fg,
-            bg,
-            base | CellModifiers::BOLD,
-        );
-    }
-    if span.modified {
-        col = write_span(grid, 0, col, end, "+", fg, bg, base);
-    }
-    if span.count.is_some() || span.modified {
-        col = write_span(grid, 0, col, end, " ", fg, bg, base);
-    }
-    if !span.word.is_empty() {
-        // Gray like the mark; on other tabs, the gray of their labels.
-        let gray = if span.active || span.hovered {
-            t.preview_gray()
-        } else {
-            t.fg
-        };
-        col = write_span(grid, 0, col, end, span.word, gray, bg, base);
-        col = write_span(grid, 0, col, end, " ", fg, bg, base);
-    }
-    col = write_span(grid, 0, col, end, &span.label, fg, bg, base | label_mods);
-    let blank = " ".repeat(usize::from(end.saturating_sub(col)));
-    let _ = write_span(grid, 0, col, end, &blank, fg, bg, base);
-    if let Some(close_col) = span.close
+    let _ = write_span(grid, 0, word_at, end, span.word, gray, bg, mods);
+    let label_at = start.saturating_add(span.label_at);
+    let _ = write_span(grid, 0, label_at, end, &span.label, fg, bg, label_mods);
+    if let Some(mark) = &span.mark {
+        draw_mark(grid, mark, end, ink, theme);
+    } else if let Some(close_col) = span.close
         && tab_close.shows(span.active, span.hovered)
     {
-        let _ = write_span(
-            grid,
-            0,
-            close_col,
-            end,
-            &tab_close.icon,
-            t.close_fg,
-            bg,
-            base,
-        );
+        let icon = &tab_close.icon;
+        let _ = write_span(grid, 0, close_col, end, icon, t.close_fg, bg, mods);
+    }
+}
+
+/// The stripe and the gap that start a tab with the background `block`, on a
+/// bar with the background `bar`.
+fn draw_stripe(grid: &mut CellGrid, span: &TabSpan, block: Color, bar: Color, mods: CellModifiers) {
+    let (glyph, fg, bg) = if bar == Color::Reset {
+        // The terminal's own background can't be the color of a line.
+        (STRIPE, block, bar)
+    } else {
+        (GAP, bar, block)
+    };
+    let _ = write_span(grid, 0, span.start, span.end, glyph, fg, bg, mods);
+}
+
+/// The dot of an unsaved tab in the colors of its name, or its count of
+/// errors as a small block.
+fn draw_mark(grid: &mut CellGrid, mark: &TabMark, end: u16, tab: Ink, theme: &UiTheme) {
+    let Ink { fg, bg, mods } = tab;
+    let (fg, bg, mods) = match mark.kind {
+        MarkKind::Unsaved => (fg, bg, mods),
+        MarkKind::Errors => {
+            let (text, fill) = theme.diagnostic_block(DiagnosticSeverity::Error);
+            (text, fill, mods | CellModifiers::BOLD)
+        }
+    };
+    let _ = write_span(grid, 0, mark.start, end, &mark.text, fg, bg, mods);
+    if theme.no_color && mark.kind == MarkKind::Errors {
+        let _ = write_span(grid, 0, mark.start, end, ERROR_LETTER, fg, bg, mods);
     }
 }

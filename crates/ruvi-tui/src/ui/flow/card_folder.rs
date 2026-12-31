@@ -11,6 +11,7 @@ use crate::ui::grid::{CellGrid, CellModifiers, Color};
 use crate::ui::render::{UiTheme, mix};
 use crate::ui::sanitize::sanitize_text;
 
+use super::card_ink::Ink;
 use super::card_pen::Pen;
 use super::map::{Canvas, put};
 
@@ -25,7 +26,7 @@ const TIGHT: (usize, usize) = (1, 1);
 /// The slope at the right end of the tab.
 const TAB_END: &str = "▙";
 /// From the tab to the card's right end.
-const TAB_LINE: &str = "▁";
+pub(super) const TAB_LINE: &str = "▁";
 
 /// The background of the map. The terminal's own has no known color; a
 /// float's stands for it then.
@@ -119,6 +120,7 @@ pub(super) fn draw_plain(
             at: (b.x + TAB_BEFORE, b.y),
             end: b.x + tab.min(b.width),
             bg,
+            ink: Ink::Styled,
         };
         pen.write(&name, theme.fg, CellModifiers::BOLD);
     }

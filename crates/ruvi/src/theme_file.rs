@@ -109,17 +109,14 @@ pub struct ThemeFile {
     pub inlay_hint_bg: Option<String>,
     /// Tabline background after the last tab.
     pub tabline_fill_bg: Option<String>,
-    /// Tabline window-count color.
-    pub tabline_count_fg: Option<String>,
     /// Color of the counts of tabs that don't fit.
     pub tabline_hidden_fg: Option<String>,
-    pub tabline_preview_fg: Option<String>,
-    /// Mark before the current tab's label.
-    pub tabline_indicator_fg: Option<String>,
-    /// Mark before every other tab's label.
-    pub tabline_inactive_indicator_fg: Option<String>,
     /// Background of a tab under the mouse.
     pub tabline_hover_bg: Option<String>,
+    /// Text of a tab under the mouse.
+    pub tabline_hover_fg: Option<String>,
+    /// The word `preview` on the current tab.
+    pub tabline_preview_fg: Option<String>,
     /// Color of a tab's close icon.
     pub tabline_close_fg: Option<String>,
     /// Statusline mode color in Insert mode.
@@ -246,6 +243,10 @@ pub struct ThemeFile {
     pub map_group_fg: Option<String>,
     /// Map tab: the links between boxes.
     pub map_link_fg: Option<String>,
+    /// Maps of cards: cards are flat blocks (decision 0129).
+    pub map_blocks: Option<bool>,
+    /// Maps of cards: the fill of one that waits for the user, in blocks.
+    pub map_waiting_bg: Option<String>,
     /// Indent guide color (`IblIndent`).
     pub indent_guide_fg: Option<String>,
     /// Scope guide and underline color (`IblScope`).
@@ -338,6 +339,18 @@ impl ThemeFile {
                 *target = color;
             }
             apply_color(target, raw.as_deref(), field)?;
+        }
+        if let Some(blocks) = self.map_blocks {
+            map.blocks = blocks;
+        }
+        // The parent's fill stood for the parent's own warnings.
+        if self.plugin_warn_fg.is_some() {
+            map.waiting_bg = None;
+        }
+        if let Some(raw) = self.map_waiting_bg.as_deref() {
+            let mut fill = map.node_bg;
+            apply_color(&mut fill, Some(raw), "map_waiting_bg")?;
+            map.waiting_bg = Some(fill);
         }
         Ok(())
     }

@@ -116,19 +116,12 @@ fn audited_tabline_text_pairs(theme: &UiTheme) -> Vec<(&'static str, Color, Colo
     let active = tl.active_bg;
     vec![
         ("tabline.fg on tabline.bg", tl.fg, tl.bg),
-        ("tabline.fg on tabline.hover_bg", tl.fg, tl.hover_bg),
-        (
-            "tabline.active_fg on tabline.active_bg",
-            tl.active_fg,
-            active,
-        ),
-        ("tabline.count_fg on tabline.active_bg", tl.count_fg, active),
-        (
-            "tabline.hidden_fg on tabline.fill_bg",
-            tl.hidden_fg,
-            tl.fill_bg,
-        ),
-        ("tabline.close_fg on tabline.active_bg", tl.close_fg, active),
+        ("tabline.fg on tabline.fill_bg", tl.fg, tl.fill_bg),
+        ("tabline.preview_gray on active", tl.preview_gray(), active),
+        ("tabline.hover_text on hover", tl.hover_text(), tl.hover_bg),
+        ("tabline.active_fg on active", tl.active_fg, active),
+        ("tabline.hidden_fg on fill_bg", tl.hidden_fg, tl.fill_bg),
+        ("tabline.close_fg on active", tl.close_fg, active),
     ]
 }
 
@@ -252,12 +245,6 @@ fn audited_nontext_pairs(theme: &UiTheme) -> Vec<(&'static str, Color, Color)> {
         ("dialog_selected_bg on block_bg", sel, t.block_bg()),
         ("tabline.active_bg on tabline.bg", tl.active_bg, tl.bg),
         ("tabline.hover_bg on tabline.bg", tl.hover_bg, tl.bg),
-        ("tabline.indicator on active", tl.indicator_fg, tl.active_bg),
-        (
-            "tabline.inactive_ind on bg",
-            tl.inactive_indicator_fg,
-            tl.bg,
-        ),
         ("float_border_fg on bg", t.float_border_fg, t.bg),
         ("chat_selected_bg on float_bg", chat_sel, flt),
         ("chat_selected_bg on bg", chat_sel, t.bg),
@@ -345,7 +332,6 @@ fn high_contrast_meets_wcag_aa_and_aaa_targets() {
             t.statusline_mode_bg,
         ),
         ("tabline.active_fg on active", tl.active_fg, active),
-        ("tabline.count_fg on active", tl.count_fg, active),
         ("search_fg on search_bg", t.search_fg.unwrap(), t.search_bg),
         (
             "cursearch_fg on cursearch_bg",
@@ -367,12 +353,6 @@ fn high_contrast_meets_wcag_aa_and_aaa_targets() {
         ("map.link_fg on bg", t.map.link_fg, t.bg),
         ("float_border_fg on bg", t.float_border_fg, t.bg),
         ("tabline.active_bg on tabline.bg", active, tl.bg),
-        ("tabline.indicator_fg on active", tl.indicator_fg, active),
-        (
-            "tabline.inactive_indicator_fg on bg",
-            tl.inactive_indicator_fg,
-            tl.bg,
-        ),
     ];
     assert_min_contrast("high-contrast boundaries", &hc_boundaries, WCAG_HC_BOUNDARY);
 }

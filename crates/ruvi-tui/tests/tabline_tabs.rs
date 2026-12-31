@@ -1,11 +1,14 @@
-//! The tabline draws tabs that read as tabs: each tab has its own
-//! background and starts with a `┃` mark: gray on the other tabs, in its
-//! own color on the current tab, whose label is also bold.
+//! The current tab is a block set apart by a stripe and a gap; the others are
+//! loose names. A tab has at most one mark, after its name.
 
 use std::path::{Path, PathBuf};
 
+use ruvi_core::diagnostics::{Diagnostic, DiagnosticSeverity};
 use ruvi_core::editor::EditorState;
-use ruvi_tui::ui::{CellGrid, CellModifiers, UiTheme, gutter_width, render_snapshot_to_grid};
+use ruvi_core::tx::BufferVersion;
+use ruvi_tui::ui::{
+    CellGrid, CellModifiers, Color, UiTheme, gutter_width, render_snapshot_to_grid,
+};
 
 const COLS: u16 = 40;
 const ROWS: u16 = 6;
@@ -26,37 +29,93 @@ fn three_tabs(theme: &UiTheme) -> CellGrid {
     grid
 }
 
-/// Tabs `┃a.rs `, `┃b.rs ` and `┃c.rs ` take columns 0..6, 6..12 and 12..18:
-/// every tab starts with its 1-cell mark on its own background, gray on the
-/// tabs that are not current, and the current tab is bold and `MARKED`.
+/// The tabs take columns 0..9, 9..18 and 18..27. The current one starts with
+/// `┃` drawn in the bar's color on its own: a stripe, a gap and the block.
 #[test]
-fn tabs_are_separated_and_the_current_one_is_marked() {
+fn only_the_current_tab_is_set_apart() {
     let theme = UiTheme::default();
     let grid = three_tabs(&theme);
-    assert!(grid.row_text(0).starts_with("┃a.rs ┃b.rs ┃c.rs"));
+    assert!(grid.row_text(0).starts_with("  a.rs   ┃ b.rs     c.rs"));
     let cell = |col| grid.get(0, col).unwrap();
-    // The approved mark: the same line on every tab, told apart by its color.
-    for mark in [0, 6, 12] {
-        let glyph = grid.resolve_grapheme(&cell(mark).grapheme);
-        assert_eq!(glyph, "┃", "mark at {mark}");
-    }
-    for mark in [0, 12] {
-        assert_eq!(cell(mark).fg, theme.tabline.inactive_indicator_fg);
-        assert_eq!(cell(mark).bg, theme.tabline.bg, "mark at {mark}");
-        assert_eq!(cell(mark).modifiers, CellModifiers::NONE);
-    }
-    assert_eq!(cell(1).bg, theme.tabline.bg);
-    assert_eq!(cell(1).modifiers, CellModifiers::NONE);
-    assert_eq!(cell(6).fg, theme.tabline.indicator_fg);
-    assert_eq!(cell(6).bg, theme.tabline.active_bg);
-    assert_eq!(cell(6).modifiers, CellModifiers::MARKED);
-    assert_eq!(cell(7).bg, theme.tabline.active_bg);
+    assert_eq!(cell(9).fg, theme.tabline.fill_bg);
+    assert_eq!(cell(9).bg, theme.tabline.active_bg);
+    assert_eq!(cell(9).modifiers, CellModifiers::MARKED);
+    assert_eq!(cell(11).fg, theme.tabline.active_fg);
     assert_eq!(
-        cell(7).modifiers,
+        cell(11).modifiers,
         CellModifiers::BOLD | CellModifiers::MARKED
     );
-    assert_eq!(cell(11).modifiers, CellModifiers::MARKED);
+    for col in (0..9).chain(18..27) {
+        assert_eq!(cell(col).bg, theme.tabline.bg, "column {col}");
+        assert_eq!(cell(col).modifiers, CellModifiers::NONE, "column {col}");
+    }
     assert_eq!(cell(30).bg, theme.tabline.fill_bg);
+}
+
+/// The terminal's own background can't be a text color, so there the stripe
+/// is drawn, and not the gap.
+#[test]
+fn a_see_through_bar_keeps_the_stripe_and_the_gap() {
+    let mut theme = UiTheme::default();
+    theme.tabline.fill_bg = Color::Reset;
+    let grid = three_tabs(&theme);
+    let stripe = grid.get(0, 9).unwrap();
+    assert_eq!(grid.resolve_grapheme(&stripe.grapheme), "▎");
+    assert_eq!(
+        (stripe.fg, stripe.bg),
+        (theme.tabline.active_bg, Color::Reset)
+    );
+    assert_eq!(grid.get(0, 10).unwrap().bg, theme.tabline.active_bg);
+}
+
+/// Renders a tab with a file that is unsaved and has two errors.
+fn a_tab_with_errors(theme: &UiTheme) -> CellGrid {
+    let mut editor = EditorState::new();
+    let file = editor.open_text("ab", Some(PathBuf::from("a.rs")));
+    let error = |at: usize| Diagnostic {
+        range: at..at + 1,
+        severity: DiagnosticSeverity::Error,
+        message: "bad".to_owned(),
+        source: None,
+        code: None,
+        server: "ls".to_owned(),
+    };
+    assert!(editor.publish_diagnostics(
+        file,
+        "ls",
+        BufferVersion::default(),
+        vec![error(0), error(1)],
+    ));
+    let _ = editor.new_tab();
+    editor.open_text("b", Some(PathBuf::from("b.rs")));
+    editor.sync_visible_viewports(COLS, ROWS, gutter_width);
+    let snapshot = editor.render_snapshot("NORMAL", None, None);
+    let mut grid = CellGrid::new(COLS, ROWS);
+    render_snapshot_to_grid(&snapshot, &mut grid, theme);
+    grid
+}
+
+#[test]
+fn errors_are_a_small_block_after_the_name() {
+    let theme = UiTheme::default();
+    let grid = a_tab_with_errors(&theme);
+    assert!(grid.row_text(0).starts_with("  a.rs  2  ┃ b.rs"));
+    let (text, fill) = theme.diagnostic_block(DiagnosticSeverity::Error);
+    for col in 7..10 {
+        let cell = grid.get(0, col).unwrap();
+        assert_eq!((cell.fg, cell.bg), (text, fill), "column {col}");
+    }
+    assert_eq!(grid.get(0, 6).unwrap().bg, theme.tabline.bg);
+}
+
+#[test]
+fn without_colors_a_letter_says_that_the_count_is_of_errors() {
+    let theme = UiTheme {
+        no_color: true,
+        ..UiTheme::default()
+    };
+    let row = a_tab_with_errors(&theme).row_text(0);
+    assert!(row.starts_with("  a.rs E2  ┃ b.rs"), "{row:?}");
 }
 
 /// Under `NO_COLOR`, the active tab span is reversed (`SGR 7`) while inactive
@@ -72,9 +131,9 @@ fn active_tab_is_reversed_only_under_no_color() {
     let nc_out = String::from_utf8_lossy(no_color.serialize(&grid)).into_owned();
     assert!(!nc_out.contains("\x1b[38;"), "{nc_out:?}");
     assert!(!nc_out.contains("\x1b[48;"), "{nc_out:?}");
-    let pos_a = nc_out.find("┃a.rs").expect("inactive tab a");
-    let pos_b = nc_out.match_indices("┃").nth(1).expect("active tab mark").0;
-    let pos_c = nc_out.find("┃c.rs").expect("inactive tab c");
+    let pos_a = nc_out.find("a.rs").expect("inactive tab a");
+    let pos_b = nc_out.find('┃').expect("active tab stripe");
+    let pos_c = nc_out.find("c.rs").expect("inactive tab c");
     assert!(!nc_out[..pos_a].contains("\x1b[7m"), "{nc_out:?}");
     assert!(nc_out[pos_a..pos_b].contains("\x1b[7m"), "{nc_out:?}");
     assert!(nc_out[pos_b..pos_c].contains("\x1b[0m"), "{nc_out:?}");
@@ -84,29 +143,54 @@ fn active_tab_is_reversed_only_under_no_color() {
     assert!(!color_out.contains("\x1b[7m"), "{color_out:?}");
 }
 
-/// The preview tab has a dotted mark, the word `preview` and an italic label.
-/// Current, its mark and word are gray and not the current tab's color.
-#[test]
-fn the_preview_tab_is_dotted_and_italic() {
-    let theme = UiTheme::default();
+/// Two tabs, `a.rs` and the preview tab `p.rs`, which is current.
+fn preview_editor() -> EditorState {
     let mut editor = EditorState::new();
     editor.open_text("a", Some(PathBuf::from("a.rs")));
     // A file that is not on disk yet opens empty, and is a preview too.
     editor.open_file(Path::new("/nowhere/p.rs")).unwrap();
     editor.sync_visible_viewports(COLS, ROWS, gutter_width);
+    editor
+}
+
+/// The preview tab has a dotted stripe, the word `preview` and an italic name.
+#[test]
+fn the_preview_tab_is_dotted_and_italic() {
+    let theme = UiTheme::default();
+    let snapshot = preview_editor().render_snapshot("NORMAL", None, None);
+    let mut grid = CellGrid::new(COLS, ROWS);
+    render_snapshot_to_grid(&snapshot, &mut grid, &theme);
+    let text = grid.row_text(0);
+    assert!(text.starts_with("  a.rs   ┋ preview p.rs"), "{text}");
+    let cell = |col| grid.get(0, col).unwrap();
+    // The stripe, on the bar, in the color of the other names: a block's own
+    // color can be too faint for dots.
+    assert_eq!(cell(9).fg, theme.tabline.fg);
+    assert_eq!(cell(9).bg, theme.tabline.fill_bg);
+    assert_eq!(cell(10).bg, theme.tabline.active_bg);
+    // The word is quieter than the name.
+    assert_eq!(cell(11).fg, theme.tabline.preview_gray());
+    assert_eq!(cell(11).modifiers, CellModifiers::MARKED);
+    assert_eq!(cell(19).fg, theme.tabline.active_fg);
+    assert_eq!(
+        cell(19).modifiers,
+        CellModifiers::BOLD | CellModifiers::ITALIC | CellModifiers::MARKED
+    );
+}
+
+/// Away from the current tab and the mouse, the dotted mark still tells the
+/// preview tab, in the color of its name.
+#[test]
+fn a_preview_tab_in_the_background_keeps_its_dotted_mark() {
+    let theme = UiTheme::default();
+    let mut editor = preview_editor();
+    editor.prev_tab();
     let snapshot = editor.render_snapshot("NORMAL", None, None);
     let mut grid = CellGrid::new(COLS, ROWS);
     render_snapshot_to_grid(&snapshot, &mut grid, &theme);
-    assert!(grid.row_text(0).starts_with("┃a.rs ┋preview p.rs"));
-    let cell = |col| grid.get(0, col).unwrap();
-    for gray in [6, 7, 13] {
-        assert_eq!(cell(gray).fg, theme.tabline.preview_gray(), "column {gray}");
-    }
-    assert_eq!(cell(7).modifiers, CellModifiers::MARKED);
-    assert_eq!(
-        cell(15).modifiers,
-        CellModifiers::BOLD | CellModifiers::ITALIC | CellModifiers::MARKED
-    );
+    let mark = grid.get(0, 9).unwrap();
+    assert!(grid.row_text(0).contains("┋ preview p.rs"));
+    assert_eq!((mark.fg, mark.bg), (theme.tabline.fg, theme.tabline.bg));
 }
 
 /// The default theme keeps the current tab, the other tabs and the fill

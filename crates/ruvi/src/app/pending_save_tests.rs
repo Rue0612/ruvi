@@ -428,7 +428,7 @@ fn conflicting_action_flushes_pending_save_to_original_buffer() {
         Deferral::Parked
     );
 
-    assert!(conflicts(&Action::NextTab(1)));
+    assert!(conflicts(&Action::NextTab(None)));
     assert!(conflicts(&Action::Quit));
     assert!(conflicts(&Action::ConfirmKey(KeyPress::new(
         KeyCode::Char('y'),
