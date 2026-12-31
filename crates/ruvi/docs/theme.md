@@ -82,8 +82,8 @@ rust = "#fab387"
 - `statusline_replace_bg` — Mode background in Replace mode
 - `statusline_command_bg` — Mode background in Command mode
 - `statusline_other_bg` — Mode background in other modes
-- `statusline_devinfo_fg` — Git, diagnostics and file info text
-- `statusline_devinfo_bg` — Git, diagnostics and file info background
+- `statusline_devinfo_fg` — Git branch, search count and file info text
+- `statusline_devinfo_bg` — Git branch, search count and file info background
 - `undercurl_warn`, `undercurl_error`, `undercurl_info`, `undercurl_hint` — File tree badges, which nothing shows yet. Underlines in the text use `diagnostic_error_fg` and `diagnostic_warn_fg`
 - `visual_bg` — Selection background
 - `word_bg` — Uses of what the cursor rests on (`:help lsp`). Left out of a theme that sets `visual_bg`, it takes that color
