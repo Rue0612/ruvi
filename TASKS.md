@@ -21,8 +21,8 @@ Every task follows `AGENTS.md` and updates `:help` in the same PR. Code cites th
 
 ## Partly done
 
-- `T3.3` Pickers. Done: files, text search and recent files, open tabs, word, lines of the open file, diagnostics, help, keymaps and commands. Missing: Git status and themes with live preview. **In progress:** finding what is missing compared with Neovim, here and in `T4.2a` and `T4.2b`.
-- `T4.2a` LSP in the editor. Done: hover, go to, references, rename, code actions, diagnostics, trust dialog, inlay hints. Missing: symbols, semantic tokens in folds, diagnostics and LSP renames in the file tree.
+- `T3.3` Pickers. Done: files, text search and recent files, open tabs, word, lines of the open file, diagnostics, help, keymaps and commands. Missing: Git status and themes with live preview.
+- `T4.2a` LSP in the editor. Done: hover, go to, references, rename, code actions, diagnostics, trust dialog, inlay hints, symbols of the file (`gO`) and of the project (`gW`). Missing: semantic tokens in folds, diagnostics and LSP renames in the file tree.
 - `T4.2b` Completion and format. Done: completion menu, fields of snippets, file paths, automatic imports, signature while typing, format, format on save, work progress window. Missing: `markdownlint`.
 
 ## Now
@@ -31,26 +31,40 @@ Approved after the list below was written.
 
 | Task | What |
 | :--- | :--- |
-| `T8.1` | Accepting a review can end in a pull request on GitHub: Ruvi shows what leaves and, after your yes, commits only the accepted code and pushes it to a new branch with your own SSH key. It never merges. |
-| `T8.2` | A GitHub plugin, `ruvi-github`, in its own repository and sandbox: it signs in and opens that pull request, so no click is left on GitHub. Ruvi holds no GitHub token. Needs `T8.1`. |
+| `T8.1` | Accepting a review can end in a pull request on GitHub: Ruvi shows what leaves and, after your yes, commits only the accepted code and pushes it to a new branch with your own SSH key. It never merges. **In progress.** |
+| `T8.2` | A GitHub plugin, `ruvi-github`, in its own repository and sandbox: it signs in and opens that pull request, so no click is left on GitHub. Ruvi holds no GitHub token. Done: the sign-in. Needs `T8.1`. |
 | `T8.3` | "Just make the pull request": one question, without reading the review first. Files that can run by themselves still need the normal review. Off until you list a plugin for it. Needs `T8.1`. |
-| `T8.4` | Fewer and better kept libraries, one PR each. Every new library is researched before it is approved. |
+| `T8.4` | Fewer and better kept libraries, one PR each. Every new library is researched before it is approved. Done. |
 | `T8.5` | A page for every screen and each choice on it in `docs/screens/`, to help build a graphical Ruvi later. A PR that changes a screen updates its page and pictures. Done: the editor's screens, listed in `docs/screens/README.md`. The right-click menu has no page yet. |
-| `T8.6` | A tray icon while services run in the background: each project working or idle, and "Quit…". Done in Ruvi (decision 0087): until `ruvi-harness` says when it works, its projects show `running`. |
-| `T8.8` | One shared, better looking design for every card, dialog and popup, chosen from drawings before any code. The harness's windows follow the same look. The chosen look is direction A. **In progress.** Merged: the shared box, the key hints, the searches with their file preview, the diagnostics box, the file tree with its side bar and preview, the chat's cards, plugins' windows, the panel under the code for problems and other lists, the review map's boxes and the `:` suggestions. Still to come: long messages, errors, renaming, the `:s` question and the `:` line, drawn and not yet approved. |
+| `T8.6` | A tray icon while services run in the background: each project working or idle, and "Quit…". Done (decision 0087). |
+| `T8.8` | One shared, better looking design for every card, dialog and popup, chosen from drawings before any code. The harness's windows follow the same look. The chosen look is direction A (decision 0099). Done. |
 | `T8.10` | A text field in plugin windows, used for a second way to sign in to Antigravity: paste the code. Done in Ruvi. |
 | `T8.11` | Dialogs take the mouse, and their cursor stops only on choices. Done in Ruvi. |
 | `T8.12` | `:s` marks in the file what it would replace, while you type. Done. |
 | `T8.13` | The package screen shows only what is installed. Done. A store to find more is a separate plugin, only drawn for now. |
 | `T8.14` | Plugin windows get "Copy the address": Ruvi copies a visible text when you press that choice. Done. |
 | `T8.15` | Two plugin permissions, off by default: copying on its own, and reading the clipboard. After `T8.14`. |
-| `T8.16` | Claude's sign-in also offers "Paste a code instead". **In progress.** |
+| `T8.16` | Claude's sign-in also offers "Paste a code instead". The rest is in `ruvi-harness`. |
 | `T8.17` | Everyday keys that are missing compared with Neovim, such as `<C-w>`, `<C-u>` and `<C-r>` in Insert mode, `gcc`, `gU` and `<C-a>`, and `:` commands such as `:d`, `:g`, `:norm`, `:sort` and `:!`. Done. |
 | `T8.18` | The end of a file behaves as in Vim, with no extra empty last line, and saving adds a missing final line break, as Neovim does, with a `config.toml` option to turn it off (decisions 0110 and 0112). Done. |
 | `T8.19` | `:checkhealth` done. Later: `markdownlint` and a built-in terminal. |
 | `T8.20` | A columns layout for the map, to show a board (kanban): the same cards, actions and mouse, open to any plugin. Done. |
-| `T8.21` | Ruvi's part of the harness's tool plugins, the terminal one first: two pull requests. Done: both are merged. The screens are being redrawn: watching the agent opens a new terminal window. Testing a program together with the agent, in a shared terminal, comes after the terminal tool. |
+| `T8.21` | Ruvi's part of the harness's tool plugins, the terminal one first: two pull requests. Done. The tool is `ruvi-terminal`; what is left is in the `TASKS.md` of `ruvi-harness`. |
 | `T8.22` | Actions for a whole map, so a plugin can give the map itself a key, not only its cards (decision 0111). The harness's review map uses it first. Done in Ruvi. |
+| `T8.23` | Read a GitHub pull request on the review's map: `:pullrequest {number} [base]`. It shows and takes notes, and never answers on GitHub. Needs `T8.1`. Started in #441. |
+| `T8.24` | `:github pulls` lists the project's open pull requests, and `<CR>` reads one. Needs `T8.23` and `ruvi-github`. Started in #453 and in `ruvi-github` #3. |
+| `T8.25` | A pull request that its author explained is read along the path of its code, tests and help last. Needs `T8.24`. Started in #454. Then the same order for the harness's own reviews, and the notes sent as one comment. |
+| `T8.26` | Chat questions and warnings wrap in a narrow window. A permission card is still read whole before it takes an answer. Started in #348. |
+| `T8.27` | "Copy the address" in the question that opens a web page. It says "Copied" only when the terminal confirms it. Started in #352. |
+| `T8.28` | Ruvi says on screen when a plugin asked for a site that isn't allowed, without suggesting to allow it, and with a limit on how much it logs. Started in #406. |
+| `T8.29` | The right-click menu opens from the keyboard, at the cursor, and fits small windows. It gets its page in `docs/screens/`. Started in #354. |
+| `T8.30` | Take out the old operator hook of `ruvi-modal`, which no plugin uses. `sa/pattern<CR>` says why it does nothing. Started in #399. |
+| `T8.31` | One function that finds programs, used everywhere. Started in #588. |
+| `T8.32` | Say why an image could not be pasted or attached, on Linux. Started in #403. |
+| `T8.33` | Readable grays in the boxes of `catppuccin-mocha` and `high-contrast`. Ruvi's own two themes don't need it. Started in #548. |
+| `T8.34` | Undone text stays reachable while the file is open: `g-`, `g+`, `:undo N`. |
+| `T8.35` | Maps with hundreds of cards draw without a pause. |
+| `T8.36` | The `:` commands still missing: `:r file`, `:w !command` and `!{motion}`. |
 
 ## Beta 0.2
 
@@ -78,3 +92,16 @@ Approved after the list below was written.
 - `T9.7` In the graphical Ruvi only: a live picture-in-picture, inside Ruvi, of what an agent does in a program it is testing.
 - `T8.9` Much later: a plugin that changes how every screen looks.
 - `T7.7` Grammars that come already compiled, from a repository of our own, `ruvi-grammars`. Waits until other people use Ruvi: colors and folds are the same, and compiling on the user's machine works (decision 0062). Done in Ruvi: installing them, checked against a list that is still empty (decision 0083). Missing: the first release of `ruvi-grammars`, then the pull request that fills the list.
+
+## Known gaps, not decided
+
+Seen while using or reviewing Ruvi. Each one needs a yes before it is built.
+
+- One language inside another has no colors, such as a code block in Markdown.
+- Nothing says in the editor that a file's language isn't installed. `ruvi --install-grammar` fixes it.
+- Saving a file that has hard links breaks them, and pasting a very big folder in the file tree stops the screen until it is copied.
+- One invalid line in `.editorconfig` turns the whole file off.
+- A file whose name isn't UTF-8 can't be opened from the command line.
+- `/` uses the syntax of Rust's regex, so some Vim patterns are errors.
+- Warnings in Markdown: `markdownlint` needs Node, and no other tool was good enough yet.
+- `ruvi-plugin.toml` has no field for the lowest Ruvi a plugin needs.
