@@ -22,6 +22,8 @@ const INNER: u8 = 0x36;
 const OUTER: u8 = 0x5c;
 /// Between the parts of a ticket. A path that has one is left out of it.
 const BREAK: char = '\n';
+/// In place of a hash, for a file that was accepted as deleted.
+const DELETED: &str = "-";
 
 /// A pull request that gets more changes.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -31,8 +33,8 @@ pub struct Continued {
     pub branch: String,
     /// The last commit that was sent there.
     pub commit: String,
-    /// The hash of each text that was accepted, by its path in the
-    /// repository.
+    /// The hash of each text that was accepted, or [`DELETED`], by its path
+    /// in the repository.
     texts: BTreeMap<String, String>,
 }
 
@@ -60,14 +62,17 @@ impl Continued {
 
     /// Remembers that `path` was accepted with `text`, or without a file.
     pub fn accept(&mut self, path: String, text: Option<&str>) {
-        match text {
-            Some(text) if !path.contains(BREAK) => {
-                self.texts.insert(path, hex(&Sha256::digest(text)));
-            }
-            _ => {
-                self.texts.remove(&path);
-            }
+        if !path.contains(BREAK) {
+            let hash = text.map(|text| hex(&Sha256::digest(text)));
+            let hash = hash.unwrap_or_else(|| DELETED.to_owned());
+            self.texts.insert(path, hash);
         }
+    }
+
+    /// Whether the pull request has a change of `path`.
+    #[must_use]
+    pub fn changes(&self, path: &str) -> bool {
+        self.texts.contains_key(path)
     }
 
     /// Whether the user accepted `path` with `text`. No text is nobody's word:
@@ -235,6 +240,8 @@ mod tests {
         for (path, text) in [("a file", "two\n"), ("b", "one\n"), ("gone", "old\n")] {
             assert!(!opened.accepted(path, text), "{path}");
         }
+        assert!(opened.changes("a file") && opened.changes("gone"));
+        assert!(!opened.changes("b") && !opened.changes("odd\nname"));
 
         assert_eq!(tickets.open("b", &ticket), None);
         for (from, to) in [

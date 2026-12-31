@@ -72,6 +72,11 @@ pub(super) fn describe(pull: &PullRequest, body: &mut Body) {
             earlier.branch
         ),
     });
+    if pull.brings_newest {
+        body.say(format!(
+            "Brings the newest code of {base} into that branch."
+        ));
+    }
     if let Some(Identity { name, email }) = &to.identity {
         body.say("Commits as, which this project says:");
         body.list([email.clone(), name.clone()]);

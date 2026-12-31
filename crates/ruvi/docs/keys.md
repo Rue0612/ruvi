@@ -324,11 +324,15 @@ The commit is signed when your Git signs (`commit.gpgsign`), and the push uses y
 
 **A later review of the same chat** can go to the same pull request, when its plugin supports it. The question then says `Adds to:` with the branch, and shows only what is new. If that pull request was merged, a new one starts. Such a review can't be written to your files, because they don't have the first part.
 
+**When the pull request doesn't fit on the default branch any more,** its chat can solve it, when the plugin supports it. Run `git pull` and ask in the chat to join both. The review then starts from your file, so it shows what the pull request changes in the newest code. The question adds `Brings the newest code of main into that branch`: the commit joins the two, as `git merge` does, and GitHub can merge the pull request again. Files that nobody changed twice are joined without a review.
+
 The plugin can write the title and the description. Read them on GitHub's page before you create the pull request. A very long description is cut there. When newer code on GitHub was in a file that you reviewed, Ruvi joins your change to it, and the message names the file: read it again on GitHub.
 
 If something fails, nothing is sent, the message says why, and the review stays open to try again. That happens when:
 
 - the change doesn't fit on the newest code, such as two reviews of the same lines
+- another file of the pull request doesn't fit either, and the review leaves it out
+- somebody else changed, on the branch, a file that the review solves
 - the branch of the pull request was deleted or replaced before it was merged
 - a file is only on your own branch, or Git ignores it
 - a file goes through a Git filter, such as Git LFS or one that encrypts: commit it yourself

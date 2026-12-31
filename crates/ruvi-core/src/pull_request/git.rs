@@ -41,11 +41,11 @@ const KEY_HINT: &str = " (if your key is locked, unlock it with `ssh-add`)";
 const MERGE_FAILED: i32 = 128;
 
 /// What a commit has at a path.
-#[derive(Debug)]
+#[derive(Debug, PartialEq, Eq)]
 pub(super) struct Entry {
-    mode: String,
+    pub(super) mode: String,
     kind: String,
-    object: String,
+    pub(super) object: String,
 }
 
 /// A repository for one commit, deleted at the end. All that is in it comes
@@ -125,14 +125,17 @@ impl Scratch {
     }
 
     /// `git <args>` in the repository.
-    fn git(&self, args: &[&str]) -> Command {
+    pub(super) fn git(&self, args: &[&str]) -> Command {
         let mut command = self.command();
         command.arg("--git-dir").arg(self.repository()).args(args);
         command
     }
 
     /// What `command` prints and its status.
-    fn output(&self, command: Command) -> Result<(Option<i32>, Vec<u8>, String), String> {
+    pub(super) fn output(
+        &self,
+        command: Command,
+    ) -> Result<(Option<i32>, Vec<u8>, String), String> {
         self.output_by(command, self.deadline)
     }
 
@@ -155,7 +158,7 @@ impl Scratch {
     }
 
     /// What `command` prints, without the last line break.
-    fn run(&self, command: Command) -> Result<String, String> {
+    pub(super) fn run(&self, command: Command) -> Result<String, String> {
         let (status, said, errors) = self.output(command)?;
         if status != Some(0) {
             return Err(explain(&errors));
@@ -184,6 +187,28 @@ impl Scratch {
         commit: &str,
         paths: &[&str],
     ) -> Result<BTreeMap<String, Entry>, String> {
+        let found = self.listed(commit, paths)?;
+        let texts = found.values().filter(|entry| entry.kind == "blob");
+        let texts: Vec<_> = texts.map(|entry| entry.object.as_str()).collect();
+        if !texts.is_empty() {
+            // All of them are asked for: having none makes it one question.
+            let mut get = self.git(&["-c", "fetch.negotiationAlgorithm=noop", "fetch"]);
+            get.args(["--quiet", "--no-tags", "--no-write-fetch-head", NO_TEXTS])
+                .args(["--", REMOTE])
+                .args(texts);
+            self.run(get)?;
+        }
+        self.check_filters(commit, paths)?;
+        Ok(found)
+    }
+
+    /// What `files`, a commit or a tree, has at each of `paths`, and at the
+    /// attributes for them.
+    pub(super) fn listed(
+        &self,
+        files: &str,
+        paths: &[&str],
+    ) -> Result<BTreeMap<String, Entry>, String> {
         let mut asked: Vec<String> = paths.iter().map(|&path| path.to_owned()).collect();
         for path in paths {
             let folders = Path::new(path).ancestors().skip(1);
@@ -192,7 +217,7 @@ impl Scratch {
         asked.sort();
         asked.dedup();
         let mut list = self.git(&["--literal-pathspecs", "ls-tree", "-z", "--full-tree"]);
-        list.args([commit, "--"]).args(&asked);
+        list.args([files, "--"]).args(&asked);
         let mut found = BTreeMap::new();
         for line in self.run(list)?.split_terminator('\0') {
             // `<mode> <type> <object>\t<name>`
@@ -205,17 +230,6 @@ impl Scratch {
             };
             found.insert(name.to_owned(), Entry { mode, kind, object });
         }
-        let texts = found.values().filter(|entry| entry.kind == "blob");
-        let texts: Vec<_> = texts.map(|entry| entry.object.as_str()).collect();
-        if !texts.is_empty() {
-            // All of them are asked for: having none makes it one question.
-            let mut get = self.git(&["-c", "fetch.negotiationAlgorithm=noop", "fetch"]);
-            get.args(["--quiet", "--no-tags", "--no-write-fetch-head", NO_TEXTS])
-                .args(["--", REMOTE])
-                .args(texts);
-            self.run(get)?;
-        }
-        self.check_filters(commit, paths)?;
         Ok(found)
     }
 
@@ -231,9 +245,9 @@ impl Scratch {
         no_filter(&said)
     }
 
-    /// The next commit starts from the files of `commit`.
-    pub(super) fn start_from(&self, commit: &str) -> Result<(), String> {
-        self.run(self.git(&["read-tree", commit])).map(|_| ())
+    /// The next commit starts from `files`, those of a commit or a tree.
+    pub(super) fn start_from(&self, files: &str) -> Result<(), String> {
+        self.run(self.git(&["read-tree", files])).map(|_| ())
     }
 
     /// Whether `commit` is `tip` or one of those before it.
@@ -295,22 +309,30 @@ impl Scratch {
         let joined = matches!(outcome, Outcome::Joined(_));
         match outcome {
             Outcome::Same => {}
-            Outcome::Delete => {
-                // Git wants a folder of files for this, but reads nothing there.
-                let mut remove = self.git(&["--work-tree=."]);
-                remove.args(["update-index", "--force-remove", "--", path]);
-                self.run(remove)?;
-            }
+            Outcome::Delete => self.put(path, None)?,
             Outcome::Text(text) | Outcome::Joined(text) => {
                 let file = self.write("text", &text)?;
                 let mut hash = self.git(&["hash-object", "-w", "--no-filters", "--"]);
                 hash.arg(file);
                 let object = self.run(hash)?;
-                let args = ["update-index", "--add", "--cacheinfo", mode, &object, path];
-                self.run(self.git(&args))?;
+                self.put(path, Some((mode, &object)))?;
             }
         }
         Ok(joined)
+    }
+
+    /// The next commit has `file`, a mode and an object, at `path`; `None`
+    /// when it has none there.
+    pub(super) fn put(&self, path: &str, file: Option<(&str, &str)>) -> Result<(), String> {
+        let command = if let Some((mode, object)) = file {
+            self.git(&["update-index", "--add", "--cacheinfo", mode, object, path])
+        } else {
+            // Git wants a folder of files for this, but reads nothing there.
+            let mut remove = self.git(&["--work-tree=."]);
+            remove.args(["update-index", "--force-remove", "--", path]);
+            remove
+        };
+        self.run(command).map(|_| ())
     }
 
     fn write(&self, name: &str, text: &str) -> Result<PathBuf, String> {
@@ -349,16 +371,19 @@ impl Scratch {
         Ok(tree)
     }
 
-    /// Commits `tree` on `base` as `title`, signed when the user `signs`.
+    /// Commits `tree` on `parents` as `title`, signed when the user `signs`.
     pub(super) fn commit(
         &self,
-        base: &str,
+        parents: &[&str],
         tree: &str,
         title: &str,
         signs: bool,
     ) -> Result<String, String> {
         let message = self.write("message", &format!("{title}\n"))?;
-        let mut commit = self.git(&["commit-tree", tree, "-p", base]);
+        let mut commit = self.git(&["commit-tree", tree]);
+        for parent in parents {
+            commit.args(["-p", parent]);
+        }
         // It signs only when it is told to.
         if signs {
             commit.arg("-S");
@@ -420,7 +445,7 @@ const fn protocols() -> &'static str {
 }
 
 /// What went wrong, from what Git wrote to its standard error.
-fn explain(errors: &str) -> String {
+pub(super) fn explain(errors: &str) -> String {
     let told = |line: &&str| {
         ["fatal: ", "error: ", "remote: error: ", " ! "]
             .iter()

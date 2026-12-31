@@ -4,6 +4,8 @@ use std::process::Command;
 
 use tempfile::TempDir;
 
+#[path = "newest_tests.rs"]
+mod newest;
 #[path = "strict_tests.rs"]
 mod strict;
 
@@ -97,6 +99,7 @@ impl World {
             path: root.join(name),
             before: before.to_owned(),
             after: after.map(str::to_owned),
+            on_pull: false,
         }
     }
 
@@ -294,7 +297,7 @@ fn the_commit_is_signed_as_the_person_does() {
         let there = scratch.entries(&base, &["a.txt"]).unwrap();
         scratch.add(there.get("a.txt"), "a.txt", &change).unwrap();
         let tree = scratch.tree(&base).unwrap();
-        let commit = scratch.commit(&base, &tree, "T", settings.signs())?;
+        let commit = scratch.commit(&[&base], &tree, "T", settings.signs())?;
         scratch.push(&commit, "ruvi/t", "")?;
         Ok::<_, String>(world.git("remote", &["cat-file", "-p", &commit]))
     };
@@ -393,7 +396,8 @@ impl Later {
     }
 
     fn send(&self) -> Result<Sent, String> {
-        let change = self.world.change("a.txt", &self.first, Some(&self.second));
+        let mut change = self.world.change("a.txt", &self.first, Some(&self.second));
+        change.on_pull = true;
         self.to.send("Second", &[change], Some(&self.earlier))
     }
 

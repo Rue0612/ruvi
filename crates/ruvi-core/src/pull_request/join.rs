@@ -72,6 +72,7 @@ mod tests {
             path: "a".into(),
             before: before.to_owned(),
             after: after.map(str::to_owned),
+            on_pull: false,
         }
     }
 

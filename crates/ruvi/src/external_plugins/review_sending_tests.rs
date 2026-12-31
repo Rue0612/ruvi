@@ -75,3 +75,25 @@ fn a_review_that_did_not_arrive_stays_as_it_was() {
     // It can be tried again.
     let _ = rig.sending();
 }
+
+/// The user's file has the newest base by then, and the review starts there.
+#[test]
+fn a_file_of_the_pull_request_from_the_users_files_brings_the_base() {
+    let mut rig = rig(GITHUB);
+    let continues = rig.first();
+    let mut only_new = second(&continues);
+    only_new["changes"].as_array_mut().unwrap().remove(0);
+    rig.propose("agent", only_new).unwrap();
+    rig.accept_all();
+    assert!(!rig.asked(FINISH, "").1.brings_newest);
+
+    let mut solved = second(&continues);
+    solved["changes"][0].as_object_mut().unwrap().remove("base");
+    rig.propose("agent", solved).unwrap();
+    rig.accept_all();
+    let sending = rig.sending();
+    assert!(sending.pull.brings_newest && sending.pull.continued.is_some());
+    let from: Vec<_> = sending.changes.iter().map(|c| c.on_pull).collect();
+    assert_eq!(from, [false, true, true]);
+    assert_eq!(sending.changes[0].before, BEFORE);
+}

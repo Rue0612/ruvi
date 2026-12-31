@@ -57,6 +57,10 @@ fn each_answer_does_what_it_says() {
     );
     let said = described(&pull).paragraphs.join("\n");
     assert!(said.contains("Adds to: ruvi/first into main"), "{said}");
+    let newest = "Brings the newest code of main into that branch.";
+    assert!(!said.contains(newest));
+    pull.brings_newest = true;
+    assert!(described(&pull).paragraphs.iter().any(|row| row == newest));
     for pull in [a_pull_request(), pull] {
         assert_eq!(choices(&pull).last().unwrap().label, "Keep reviewing");
     }

@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 mod folder;
 mod git;
 mod join;
+mod newest;
 mod project;
 mod settings;
 mod ticket;
@@ -85,6 +86,8 @@ pub struct Change {
     pub before: String,
     /// What it holds with the accepted changes; `None` when it is deleted.
     pub after: Option<String>,
+    /// Whether `before` is a text of the pull request, not the user's file.
+    pub on_pull: bool,
 }
 
 /// What was sent.
@@ -159,7 +162,9 @@ impl Destination {
 
     /// Commits `changes` on the newest [`Self::base`] and pushes them to a new
     /// branch named after `title`, or adds them to the branch of `continued`
-    /// while that is not merged. Takes as long as the network does.
+    /// while that is not merged. A change of a file that is in there already,
+    /// but was made on the user's file, brings the newest base branch too.
+    /// Takes as long as the network does.
     ///
     /// # Errors
     /// Why nothing was sent, for the user.
@@ -179,8 +184,16 @@ impl Destination {
             .transpose()?
             .flatten();
         let start = open.as_ref().map_or(&newest, |(_, tip)| tip);
-        let there = scratch.entries(start, &paths)?;
-        scratch.start_from(start)?;
+        let solving = continued.filter(|earlier| {
+            let mut solved = changes.iter().zip(&paths);
+            open.is_some() && solved.any(|(c, path)| earlier.is_solved_by(path, c.on_pull))
+        });
+        let there = if let Some(earlier) = solving {
+            scratch.join_newest(earlier, (start, &newest), changes, &paths)?
+        } else {
+            scratch.start_from(start)?;
+            scratch.entries(start, &paths)?
+        };
         let mut joined = Vec::new();
         for (change, &path) in changes.iter().zip(&paths) {
             let added = scratch.add(there.get(path), path, change);
@@ -191,7 +204,8 @@ impl Destination {
         let tree = scratch.tree(start)?;
         // The changes can bring attributes too.
         scratch.check_filters(&tree, &paths)?;
-        let commit = scratch.commit(start, &tree, title, settings.signs())?;
+        let parents = scratch.parents(start, solving.map(|_| &*newest))?;
+        let commit = scratch.commit(&parents, &tree, title, settings.signs())?;
         let (branch, was) = match open {
             Some((branch, tip)) => (branch, tip),
             None => (free_name(&scratch, title)?, String::new()),

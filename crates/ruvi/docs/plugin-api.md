@@ -796,6 +796,7 @@ In a project on GitHub, the user can send what they accepted as a pull request (
 - **In `review/update`** it replaces what was said before, and `changes` can then be left out: files and answers stay.
 - **`continues`:** adds this review to an earlier pull request. Send back the `branch`, `commit` and `ticket` of its last `review/resolved`. A ticket works only for the plugin, repository, branch and commit it was made for, and holds which text of each file was accepted, in all the reviews of the pull request. It grows with the number of files. Ruvi may still start a new branch, when that one was merged: keep what the next `review/resolved` says.
 - **`base` of a change:** the user's files don't have the earlier code, so give the text the change starts from: the `text` of the last `review/resolved` for that file, as `"base": { "text": "…" }`. Any other text is refused with `-32012`. `"base": {}` means that there is no such file. It goes only by `path`, only with `continues`, and `edits` count in it. The review shows only what is new, and can't be written to the user's files.
+- **A pull request in conflict:** with `continues`, leave `base` out of a file that an earlier review of it changed. The change then starts from the user's file, and says what the file becomes on the newest default branch: Ruvi merges that branch into the pull request's, with this text for the file. The user has to have pulled it. Do so for every file that doesn't fit: Ruvi refuses to send while another one doesn't.
 
 ### Editor access
 
