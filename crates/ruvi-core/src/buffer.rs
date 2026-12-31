@@ -27,9 +27,11 @@ use crate::undo_cursor::cursor_after;
 
 mod reload;
 mod text_states;
+mod undo_tree;
 
 pub use text_states::StateDistance;
 use text_states::StateLog;
+pub use undo_tree::UndoStep;
 
 /// Line ending style detected on load and preserved on save.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -148,6 +150,8 @@ struct UndoEntry {
     state_before: u64,
     /// Clean/dirty state ID after this entry.
     state_after: u64,
+    /// Its place among the changes, as they were made: 1 is the first.
+    number: u64,
     /// When it was made, in seconds. `None` when it comes from an undo file.
     made: Option<u64>,
 }
@@ -188,6 +192,10 @@ pub struct Buffer {
     options: BufferOptions,
     undo_stack: Vec<UndoEntry>,
     redo_stack: Vec<UndoEntry>,
+    /// Undone changes that others took the place of.
+    branches: Vec<undo_tree::Branch>,
+    /// The number of the newest change, undone or not.
+    newest_change: u64,
     current_state_id: u64,
     saved_state_id: Option<u64>,
     next_state_id: u64,
@@ -351,6 +359,8 @@ impl Buffer {
             options: BufferOptions::default(),
             undo_stack: Vec::new(),
             redo_stack: Vec::new(),
+            branches: Vec::new(),
+            newest_change: 0,
             current_state_id: 0,
             saved_state_id: Some(0),
             next_state_id: 1,
@@ -775,9 +785,12 @@ impl Buffer {
     pub fn forget_undo(&mut self) {
         self.undo_stack.clear();
         self.redo_stack.clear();
+        self.branches.clear();
+        self.newest_change = 0;
+        self.states.forget_changes();
     }
 
-    /// Exports the buffer's complete undo/redo history for persistence (`undofile`).
+    /// Exports the changes that `u` and `<C-r>` reach, for persistence (`undofile`).
     #[must_use]
     pub fn export_undo_history(&self) -> UndoHistorySnapshot {
         let map_entry = |e: &UndoEntry| UndoEntrySnapshot {
@@ -791,11 +804,18 @@ impl Buffer {
             state_before: e.state_before,
             state_after: e.state_after,
         };
+        // The file saved may be one of the texts that this leaves out.
+        let kept = |saved: &u64| {
+            let mut entries = self.undo_stack.iter().chain(&self.redo_stack);
+            *saved == self.current_state_id
+                || entries.any(|e| [e.state_before, e.state_after].contains(saved))
+        };
+        let saved_state_id = self.saved_state_id.filter(kept);
         UndoHistorySnapshot {
             undo_stack: self.undo_stack.iter().map(map_entry).collect(),
             redo_stack: self.redo_stack.iter().map(map_entry).collect(),
             current_state_id: self.current_state_id,
-            saved_state_id: self.saved_state_id,
+            saved_state_id,
             next_state_id: self.next_state_id,
             next_undo_group: self.next_undo_group,
         }
@@ -821,8 +841,9 @@ impl Buffer {
             .max(history.saved_state_id.unwrap_or(0));
         let mut max_group = 0u64;
 
-        let map_entry = |e: UndoEntrySnapshot| -> UndoEntry {
+        let map_entry = |(number, e): (u64, UndoEntrySnapshot)| -> UndoEntry {
             UndoEntry {
+                number,
                 inverses: e.inverses,
                 extmarks_before: e.extmarks_before,
                 marks_before: e.marks_before,
@@ -843,8 +864,13 @@ impl Buffer {
             }
         }
 
-        self.undo_stack = history.undo_stack.into_iter().map(map_entry).collect();
-        self.redo_stack = history.redo_stack.into_iter().map(map_entry).collect();
+        self.forget_undo();
+        self.undo_stack = (1..).zip(history.undo_stack).map(map_entry).collect();
+        self.newest_change = (self.undo_stack.len() + history.redo_stack.len()) as u64;
+        // The first one to redo is the last of the stack.
+        let numbers = (1..=self.newest_change).rev();
+        let undone = numbers.zip(history.redo_stack);
+        self.redo_stack = undone.map(map_entry).collect();
         self.current_state_id = history.current_state_id;
         self.saved_state_id = history.saved_state_id;
         self.next_state_id = history.next_state_id.max(max_state.saturating_add(1));
@@ -864,7 +890,7 @@ impl Buffer {
     /// Marks the current buffer state as saved/clean.
     pub fn mark_saved(&mut self) {
         self.saved_state_id = Some(self.current_state_id);
-        self.states.save(self.current_state_id);
+        self.states.save(self.change_number());
     }
 
     /// Returns the total byte length of the buffer.
@@ -973,30 +999,20 @@ impl Buffer {
         self.follow_change(&tx.changes, &input_edits);
         self.version = self.version.next();
 
-        // Any redo history whose state_id matches saved_state_id is no longer reachable.
-        if let Some(saved) = self.saved_state_id
-            && self
-                .redo_stack
-                .iter()
-                .any(|e| e.state_before == saved || e.state_after == saved)
-            && saved != self.current_state_id
-        {
-            self.saved_state_id = None;
-        }
-        self.redo_stack.clear();
-
         let state_before = self.current_state_id;
         let state_after = self.next_state_id;
         self.next_state_id = self.next_state_id.saturating_add(1);
         self.current_state_id = state_after;
 
-        let can_coalesce = self.undo_stack.last().is_some_and(|top| {
-            let same_insert = tx.origin == TxOrigin::InsertGroup
-                && tx.group_id.is_some()
-                && top.origin == TxOrigin::InsertGroup
-                && top.group_id == tx.group_id;
-            same_insert || UndoBlock::joins(self.undo_block.as_ref(), top.state_after)
-        });
+        // Where something was undone, a new change is a step of its own.
+        let can_coalesce = self.redo_stack.is_empty()
+            && self.undo_stack.last().is_some_and(|top| {
+                let same_insert = tx.origin == TxOrigin::InsertGroup
+                    && tx.group_id.is_some()
+                    && top.origin == TxOrigin::InsertGroup
+                    && top.group_id == tx.group_id;
+                same_insert || UndoBlock::joins(self.undo_block.as_ref(), top.state_after)
+            });
         if let Some(block) = self.undo_block.as_mut() {
             block.note(state_after, &input_edits);
         }
@@ -1037,7 +1053,10 @@ impl Buffer {
             top.cursor_after = tx.cursor_after.or(top.cursor_after);
             top.state_after = state_after;
         } else {
+            self.set_undone_aside();
+            self.newest_change += 1;
             self.undo_stack.push(UndoEntry {
+                number: self.newest_change,
                 inverses: vec![inverse],
                 extmarks_before,
                 marks_before,
@@ -1074,8 +1093,7 @@ impl Buffer {
         if self.undo_stack.iter().any(|e| e.state_after == change) {
             return Some(true);
         }
-        let undone = self.redo_stack.iter().any(|e| e.state_before == change);
-        undone.then_some(false)
+        self.is_undone(change).then_some(false)
     }
 
     /// Undoes the most recent undo entry atomically (including coalesced Insert-mode groups)
@@ -1121,8 +1139,9 @@ impl Buffer {
             state_before: entry.state_after,
             state_after: entry.state_before,
             made: entry.made,
+            number: entry.number,
         });
-        self.states.step(entry.made);
+        self.states.step(entry.number, entry.made, true);
 
         self.syntax_journal.record(&all_edits);
         if let Some(block) = self.undo_block.as_mut() {
@@ -1181,8 +1200,9 @@ impl Buffer {
             state_before: entry.state_after,
             state_after: entry.state_before,
             made: entry.made,
+            number: entry.number,
         });
-        self.states.step(entry.made);
+        self.states.step(entry.number, entry.made, false);
 
         self.syntax_journal.record(&all_edits);
         if let Some(block) = self.undo_block.as_mut() {

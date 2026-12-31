@@ -56,13 +56,14 @@ The file type gives the comment style. In a kind of file without comments, or th
 
 ## Undo & Redo
 
-- `u` — Undo
-- `<C-r>` — Redo. The cursor goes where the change found it, or to the first line that changed
-- `:earlier [N]` / `:later [N]` — Go `N` changes back / forward
+- `u` — Undo (`:undo`)
+- `<C-r>` — Redo (`:redo`). The cursor goes where the change found it, or to the first line that changed
+- `g-` / `g+` — Go to the text before / after, in the order the changes were made. `:earlier [N]` / `:later [N]` do the same
+- `:undo {N}` — Go to the text that change `N` left; `:undo 0` is the oldest. The message of `g-` tells the numbers (`Change 3 of 5`)
 - `:earlier 10m` / `:later 10m` — Go by time, counted from the last change, to the change made closest to it: `s`, `m`, `h`, `d`
 - `:earlier 1f` / `:later 1f` — Go to the text of the previous / next save, or to the oldest / newest text when there is none
 
-A change typed after an undo replaces the ones undone, so `:later` can't reach those. The times are only in memory: changes kept by `history.undo` from another session count for `:earlier 3`, but not for `:earlier 10m`.
+A change made after an undo doesn't lose the ones undone: `u` and `<C-r>` no longer reach them, but `g-`, `:undo {N}` and `:earlier` do. They stay in memory until the file closes and are never saved: `history.undo` keeps only what `u` and `<C-r>` reach. Changes from another session have no time, so `:earlier 10m` doesn't count them.
 
 A whole `:s` is one undo step.
 

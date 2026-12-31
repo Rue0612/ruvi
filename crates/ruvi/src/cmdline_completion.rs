@@ -129,6 +129,8 @@ const COMMANDS: &[Command] = &[
     cmd("enew", &["ene"], "Open an empty tab", Args::None),
     cmd("enew!", &["ene!"], "Open an empty tab", Args::None),
     cmd("retab", &["ret"], "Rewrite tabs and spaces", Args::None),
+    cmd("undo", &["u", "un"], "Undo a change", Args::None),
+    cmd("redo", &["red"], "Redo a change", Args::None),
     cmd("earlier", &["ea"], "Go to an older text", Args::None),
     cmd("later", &["lat"], "Go to a newer text", Args::None),
     cmd("messages", &["mes"], "Show the message history", Args::None),

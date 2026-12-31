@@ -50,6 +50,7 @@ Every default key by mode. `<leader>` is Space. Any key here can be changed or d
 - `<C-w>=` / `<C-w><` / `<C-w>>` / `<C-w>+` / `<C-w>-` — Resize windows
 - `gt` / `gT` — Next / previous tab; `3gt` goes to the third tab, and `3gT` goes three back
 - `u` / `<C-r>` / `.` — Undo / redo / repeat
+- `g-` / `g+` — Go to the text before / after, also to one that was undone (`:help undo`)
 - `q{reg}` / `@{reg}` / `@@` — Record / replay a macro
 - `p` / `P` — Paste after / before
 - `sa` / `sd` / `sr` — Surround: add / delete / replace (`:help surround`)

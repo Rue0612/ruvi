@@ -182,16 +182,18 @@ fn reading_the_file_again_drops_unsaved_code() {
     assert_eq!(fx.told(), NOTHING, "the disk has it");
 }
 
-/// Undone and replaced by other text, then saved: it can't come back.
+/// Undone and replaced by other text, then saved: `g-` still finds it.
 #[test]
-fn code_that_can_not_come_back_is_not_followed() {
+fn code_undone_and_typed_over_is_told_when_it_comes_back() {
     let mut fx = Fixture::new();
+    let accepted = fx.editor.active_buffer().change_number();
     fx.undo();
     assert_eq!(fx.told(), [true]);
     fx.type_text();
     fx.save();
     assert_eq!(fx.told(), NOTHING);
-    assert_eq!(fx.reviews.accepted_owners().count(), 0);
+    fx.editor.go_to_change(accepted).unwrap();
+    assert_eq!(fx.told(), [false]);
 }
 
 #[test]

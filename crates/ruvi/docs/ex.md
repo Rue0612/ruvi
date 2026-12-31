@@ -149,6 +149,7 @@ When a save that was waiting for the formatter fails while you type a command, `
 
 - `:w` (`:write`), `:wq`, `:x` (`:xit`), `:wa` (`:wall`), `:wqa` (`:wqall`), `:q` (`:quit`), `:qa` (`:qall`), `:cq` (`:cquit`)
 - `:e` (`:edit`), `:ls` (`:buffers`), `:bn` (`:bnext`), `:bp` (`:bprev`, `:bprevious`), `:bd` (`:bdelete`), `:ene` (`:enew`), `:sav` (`:saveas`)
+- `:u` (`:undo`), `:red` (`:redo`), `:ea` (`:earlier`), `:lat` (`:later`) — `:help undo`
 - `:marks`, `:ju` (`:jumps`) — `:help marks`
 - `:mes` (`:messages`) — `:help :messages`
 - `:conf` (`:confirm`) — Ask about unsaved changes

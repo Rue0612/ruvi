@@ -1,5 +1,5 @@
-//! Parsing `:b`, `:reg`, `:marks`, `:jumps`, `:saveas`, `:enew`, `:earlier`
-//! and `:later`.
+//! Parsing `:b`, `:reg`, `:marks`, `:jumps`, `:saveas`, `:enew`, `:undo`,
+//! `:redo`, `:earlier` and `:later`.
 
 use ruvi_core::buffer::StateDistance;
 
@@ -24,6 +24,8 @@ pub(super) fn try_parse(cmd: &str, rest: &str) -> Option<Result<ExCommand, Modal
             })
             .ok_or_else(|| ModalError::InvalidCommandArgs("E471: Argument required".to_owned())),
         "ene" | "enew" | "ene!" | "enew!" => alone(rest, ExCommand::NewEmpty),
+        "u" | "un" | "undo" => undo(rest),
+        "red" | "redo" => alone(rest, ExCommand::Redo),
         "ea" | "earlier" => text_state(cmd, rest, true),
         "lat" | "later" => text_state(cmd, rest, false),
         // `:b2` and `:b#`, without a space.
@@ -52,6 +54,16 @@ fn alone(rest: &str, command: ExCommand) -> Result<ExCommand, ModalError> {
 
 fn is_number(text: &str) -> bool {
     !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit())
+}
+
+fn undo(rest: &str) -> Result<ExCommand, ModalError> {
+    if rest.is_empty() {
+        return Ok(ExCommand::Undo(None));
+    }
+    let number = rest.parse().ok().filter(|_| is_number(rest));
+    number
+        .map(|n| ExCommand::Undo(Some(n)))
+        .ok_or_else(|| ModalError::InvalidCommandArgs(format!("E488: Trailing characters: {rest}")))
 }
 
 fn text_state(cmd: &str, rest: &str, back: bool) -> Result<ExCommand, ModalError> {
@@ -120,6 +132,9 @@ mod tests {
             ("jumps x", "E488"),
             ("enew x", "E488"),
             ("saveas", "E471"),
+            ("undo x", "E488"),
+            ("undo -1", "E488"),
+            ("redo 2", "E488"),
             ("retab x", "E475"),
             ("retab -4", "E475"),
             ("retab 65", "E475"),
