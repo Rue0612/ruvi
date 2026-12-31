@@ -6,6 +6,7 @@ use std::cmp::Reverse;
 use std::ops::Range;
 use std::path::PathBuf;
 
+use ruvi_core::truncate::truncate_start;
 use ruvi_protocols::lsp::project_symbols::{FindReply, FoundSymbol};
 use ruvi_tui::ui::KeyHint;
 
@@ -76,12 +77,7 @@ fn name_in(query: &str) -> &str {
 /// `file:line`, cut at its start when long.
 fn place(file: &str, row: usize) -> String {
     let whole = format!("{file}:{}", row + 1);
-    let chars = whole.chars().count();
-    if chars <= MAX_PLACE_CHARS {
-        return whole;
-    }
-    let end = whole.chars().skip(chars + 1 - MAX_PLACE_CHARS);
-    std::iter::once('…').chain(end).collect()
+    truncate_start(&whole, MAX_PLACE_CHARS)
 }
 
 impl ProjectSymbolsSource {

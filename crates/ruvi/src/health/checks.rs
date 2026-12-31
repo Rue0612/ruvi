@@ -4,18 +4,22 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::env;
 use std::path::Path;
 
+use ruvi_core::packages::debuggers;
 use ruvi_core::packages::servers::{ServerLocation, find_program, locate_server};
-use ruvi_core::sandbox::{BUBBLEWRAP_PROGRAM, find_system_program};
+use ruvi_core::sandbox::{BUBBLEWRAP_PROGRAM, Unsandboxed, find_system_program};
 use ruvi_core::treesitter::GrammarRegistry;
 use ruvi_protocols::lsp::sync::LspStatus;
 use ruvi_protocols::plugin_host::{PluginState, PluginStatus};
 
 use super::{Part, Severity};
 use crate::config::{RuviConfig, XdgPaths};
+use crate::debuggers::debuggers_dir;
 use crate::servers::load_catalog;
 
+const CODELLDB: &str = "codelldb";
+
 /// The programs Ruvi starts, what for, and what is lost without each.
-const PROGRAMS: [(&str, &str, &str); 6] = [
+const PROGRAMS: [(&str, &str, &str); 7] = [
     (
         "git",
         "Git signs, blame and comparisons",
@@ -46,19 +50,63 @@ const PROGRAMS: [(&str, &str, &str); 6] = [
         "compiles the grammars",
         "Grammars can't be compiled, so new languages have no colors or folds.",
     ),
+    (
+        "gpgv",
+        "verifies signed plugin programs",
+        "Signed plugin sidecar programs can't be verified or installed.",
+    ),
 ];
 
 const INSTALL_FIX: &str = "Install it with your system's package manager";
 
+/// State of the pinned `codelldb` debugger adapter on disk.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) enum DebuggerState {
+    /// Installed at the pinned version with its executable present.
+    Installed(String),
+    /// Installed at a different version than the one this Ruvi pins.
+    Outdated { installed: String, expected: String },
+    /// Not installed, or its executable is missing.
+    #[default]
+    Missing,
+}
+
+impl DebuggerState {
+    pub(crate) fn gather(paths: Option<&XdgPaths>) -> Self {
+        let Some(paths) = paths else {
+            return Self::Missing;
+        };
+        let catalog = debuggers::catalog();
+        let Some(spec) = catalog.iter().find(|spec| spec.name == CODELLDB) else {
+            return Self::Missing;
+        };
+        let dir = debuggers_dir(paths);
+        match debuggers::installed(&dir, &spec.name) {
+            Some(_) if debuggers::program(&dir, spec).is_some() => {
+                Self::Installed(spec.version.clone())
+            }
+            Some(found) if found.version != spec.version => Self::Outdated {
+                installed: found.version,
+                expected: spec.version.clone(),
+            },
+            Some(_) | None => Self::Missing,
+        }
+    }
+}
+
 /// What the checks are about.
 #[derive(Debug, Default)]
 pub(crate) struct Facts {
+    /// `None` on Linux; `Some` on platforms without Ruvi's plugin sandbox.
+    pub platform: Option<Unsandboxed>,
     pub ruvi: RuviFacts,
     /// Programs of [`PROGRAMS`] that aren't there.
     pub missing: BTreeSet<&'static str>,
+    /// Status of the pinned `codelldb` debugger adapter.
+    pub codelldb: DebuggerState,
     pub languages: LanguageFacts,
     pub plugins: BTreeMap<String, PluginStatus>,
-    /// Whether the system has bubblewrap.
+    /// Whether the system has bubblewrap (Linux only).
     pub bubblewrap: bool,
 }
 
@@ -93,24 +141,28 @@ impl Facts {
         lsp: Option<LspStatus>,
         plugins: BTreeMap<String, PluginStatus>,
     ) -> Self {
+        let platform = Unsandboxed::current();
         let path_var = env::var_os("PATH");
         let missing = PROGRAMS.iter().map(|&(name, ..)| name);
         Self {
-            ruvi: RuviFacts::gather(paths),
+            platform,
+            ruvi: RuviFacts::gather(paths, platform),
             missing: missing
                 .filter(|name| find_program(name, &[]).is_none())
                 .collect(),
+            codelldb: DebuggerState::gather(paths),
             languages: paths.map_or_else(LanguageFacts::default, |paths| {
                 LanguageFacts::gather(paths, lsp)
             }),
             plugins,
-            bubblewrap: find_system_program(BUBBLEWRAP_PROGRAM, path_var.as_deref()).is_some(),
+            bubblewrap: platform.is_none()
+                && find_system_program(BUBBLEWRAP_PROGRAM, path_var.as_deref()).is_some(),
         }
     }
 }
 
 impl RuviFacts {
-    fn gather(paths: Option<&XdgPaths>) -> Self {
+    fn gather(paths: Option<&XdgPaths>, platform: Option<Unsandboxed>) -> Self {
         let set = |name| env::var_os(name).is_some_and(|value| !value.is_empty());
         let color = env::var("COLORTERM").unwrap_or_default();
         let file = paths.map(XdgPaths::config_file).filter(|p| p.is_file());
@@ -118,7 +170,7 @@ impl RuviFacts {
             config: file.as_deref().map(shown),
             config_problem: paths.and_then(|paths| RuviConfig::load_with_theme(paths).2),
             true_color: ["truecolor", "24bit"].contains(&color.as_str()),
-            desktop: set("WAYLAND_DISPLAY") || set("DISPLAY"),
+            desktop: platform.is_some() || set("WAYLAND_DISPLAY") || set("DISPLAY"),
         }
     }
 }
@@ -162,14 +214,14 @@ fn shown(path: &Path) -> String {
 /// The parts of Ruvi, each with what works and what doesn't.
 pub(crate) fn check(facts: &Facts) -> Vec<Part> {
     vec![
-        ruvi(&facts.ruvi),
-        programs(&facts.missing),
+        ruvi(&facts.ruvi, facts.platform),
+        programs(&facts.missing, &facts.codelldb),
         languages(&facts.languages),
-        plugins(&facts.plugins, facts.bubblewrap),
+        plugins(&facts.plugins, facts.platform, facts.bubblewrap),
     ]
 }
 
-fn ruvi(facts: &RuviFacts) -> Part {
+fn ruvi(facts: &RuviFacts, platform: Option<Unsandboxed>) -> Part {
     let mut part = Part::new("Ruvi");
     part.good("version", env!("CARGO_PKG_VERSION"));
     match (&facts.config_problem, &facts.config) {
@@ -192,7 +244,7 @@ fn ruvi(facts: &RuviFacts) -> Part {
             ("If it has them, start Ruvi with", "COLORTERM=truecolor"),
         );
     }
-    if facts.desktop {
+    if platform.is_some() || facts.desktop {
         part.good("clipboard", "of the desktop");
     } else {
         part.problem(
@@ -205,7 +257,7 @@ fn ruvi(facts: &RuviFacts) -> Part {
     part
 }
 
-fn programs(missing: &BTreeSet<&str>) -> Part {
+fn programs(missing: &BTreeSet<&str>, codelldb: &DebuggerState) -> Part {
     let mut part = Part::new("Programs");
     for (name, purpose, effect) in PROGRAMS {
         if missing.contains(name) {
@@ -213,6 +265,36 @@ fn programs(missing: &BTreeSet<&str>) -> Part {
             part.problem(Severity::Warning, title, effect, (INSTALL_FIX, name));
         } else {
             part.good(name, purpose);
+        }
+    }
+    match codelldb {
+        DebuggerState::Installed(version) => {
+            part.good(CODELLDB, format!("debugging ({version})"));
+        }
+        DebuggerState::Outdated {
+            installed,
+            expected,
+        } => {
+            part.problem(
+                Severity::Warning,
+                format!("{CODELLDB} {installed} is installed, this Ruvi uses {expected}"),
+                "Debugging won't start until it matches this Ruvi.",
+                (
+                    "Update it in a terminal",
+                    "ruvi --install-debugger codelldb",
+                ),
+            );
+        }
+        DebuggerState::Missing => {
+            part.problem(
+                Severity::Warning,
+                format!("{CODELLDB} not installed"),
+                "Debugging won't start without it.",
+                (
+                    "Install it in a terminal",
+                    "ruvi --install-debugger codelldb",
+                ),
+            );
         }
     }
     part
@@ -283,20 +365,32 @@ fn languages(facts: &LanguageFacts) -> Part {
     part
 }
 
-fn plugins(plugins: &BTreeMap<String, PluginStatus>, bubblewrap: bool) -> Part {
+fn plugins(
+    plugins: &BTreeMap<String, PluginStatus>,
+    platform: Option<Unsandboxed>,
+    bubblewrap: bool,
+) -> Part {
     let mut part = Part::new("Plugins");
     if plugins.is_empty() {
         return part;
     }
-    if bubblewrap {
-        part.good("sandbox", "bubblewrap");
-    } else {
-        part.problem(
+    match platform {
+        None if bubblewrap => part.good("sandbox", "bubblewrap"),
+        None => part.problem(
             Severity::Warning,
             "bubblewrap not found",
             "Plugins are less isolated, and their services don't start.",
             (INSTALL_FIX, "bubblewrap"),
-        );
+        ),
+        Some(Unsandboxed::Windows) => {
+            part.good(
+                "sandbox",
+                "none on Windows (run under WSL for the Linux sandbox)",
+            );
+        }
+        Some(Unsandboxed::Other) => {
+            part.good("sandbox", "none on this system yet");
+        }
     }
     for (name, status) in plugins {
         let why = status.last_error.as_deref().unwrap_or("it crashed");

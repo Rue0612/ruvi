@@ -9,8 +9,9 @@
 
 use std::borrow::Cow;
 
-use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
+
+use crate::word_wrap::{WrapOptions, wrap_line_into};
 
 /// Rows of the box besides the message: the keys, with an empty row around
 /// them and over the message.
@@ -211,27 +212,7 @@ impl MessagePager {
 /// cells wide, and inside a word that is wider. A grapheme wider than the
 /// screen gets a row to itself.
 fn wrap_into(line: &str, cols: usize, rows: &mut Vec<String>) {
-    let mut row = String::new();
-    // Where the last word of `row` starts, after the first word.
-    let mut word = None;
-    for grapheme in line.graphemes(true) {
-        if row.width() + grapheme.width() > cols && !row.is_empty() {
-            let rest = match word.take() {
-                _ if grapheme == " " => String::new(),
-                Some(at) => row.split_off(at),
-                None => String::new(),
-            };
-            rows.push(std::mem::replace(&mut row, rest).trim_end().to_owned());
-            if grapheme == " " {
-                continue;
-            }
-        }
-        row.push_str(grapheme);
-        if grapheme == " " && !row.trim_start().is_empty() {
-            word = Some(row.len());
-        }
-    }
-    rows.push(row);
+    wrap_line_into(line, cols, WrapOptions::default(), rows);
 }
 
 #[cfg(test)]

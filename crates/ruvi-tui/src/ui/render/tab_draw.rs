@@ -3,7 +3,7 @@
 use ruvi_core::diagnostics::DiagnosticSeverity;
 use ruvi_core::editor::TabClose;
 
-use super::{CellGrid, CellModifiers, Color, UiTheme, write_span};
+use super::{CellGrid, CellModifiers, Color, TablineTheme, UiTheme, write_span};
 use crate::ui::tabline::{LEAD_COLS, MarkKind, TabMark, TabSpan};
 
 /// A line in the middle of its column. Drawn in the bar's color on a block's,
@@ -77,8 +77,8 @@ pub(super) fn draw_tab(grid: &mut CellGrid, span: &TabSpan, tab_close: &TabClose
         && tab_close.shows(span.active, span.hovered)
     {
         let icon = &tab_close.icon;
-        let color = t.close_icon(bg, fg);
-        let _ = write_span(grid, 0, close_col, end, icon, color, bg, mods);
+        let close_fg = TablineTheme::readable_fg(t.close_fg, fg, bg);
+        let _ = write_span(grid, 0, close_col, end, icon, close_fg, bg, mods);
     }
 }
 
