@@ -6,6 +6,7 @@ use std::borrow::Cow;
 
 use ruvi_core::display_map::char_display_width;
 use ruvi_core::layout::Rect;
+use ruvi_core::word_wrap::{TrailingSpacePolicy, WrapOptions, wrap_line};
 use ruvi_protocols::plugin::{HomeItem, HomeItemKind, Span, Style};
 use ruvi_tui::ui::docked_input::{docked_input_rows, render_docked_input};
 use ruvi_tui::ui::{
@@ -91,29 +92,13 @@ fn keys_offset(message: &[String], menu: bool) -> u16 {
 
 /// `text` on rows of at most `width` columns, broken at spaces.
 fn wrap(text: &str, width: usize) -> Vec<String> {
-    let clean = sanitize_text(text).into_owned();
-    let mut rows = vec![String::new()];
-    let mut used = 0;
-    for word in clean.split_inclusive(' ') {
-        let cols: usize = word.trim_end().chars().map(char_display_width).sum();
-        if used > 0 && used + cols > width {
-            rows.push(String::new());
-            used = 0;
-        }
-        for ch in word.chars() {
-            let cols = char_display_width(ch);
-            if used + cols > width && ch != ' ' {
-                rows.push(String::new());
-                used = 0;
-            }
-            if let Some(row) = rows.last_mut() {
-                row.push(ch);
-            }
-            used += cols;
-        }
-    }
-    rows.truncate(MESSAGE_ROWS);
-    rows
+    let clean = sanitize_text(text);
+    let options = WrapOptions {
+        trailing_spaces: TrailingSpacePolicy::Retain,
+        max_lines: Some(MESSAGE_ROWS),
+        ..WrapOptions::default()
+    };
+    wrap_line(&clean, width, options)
 }
 
 impl HomeLayout {
