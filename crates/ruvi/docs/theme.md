@@ -1,10 +1,17 @@
 # Themes & Theme Keys
 
-A theme is `~/.config/ruvi/themes/<name>.toml`, chosen with `theme = "<name>"`. The built-in themes are `catppuccin-mocha` (default) and `high-contrast` (dark high-contrast palette). Themes reload when saved.
+A theme is `~/.config/ruvi/themes/<name>.toml`, chosen with `theme = "<name>"`. Themes reload when saved. These are built in:
+
+- `ruvi-dark` — The default: flat blocks of strong color on `#151515`.
+- `ruvi-light` — The same on white.
+- `catppuccin-mocha` — Catppuccin's dark palette.
+- `high-contrast` — White and strong colors on black.
+
+`ruvi-dark` and `ruvi-light` paint their own background. The other two leave the terminal's, unless `transparent_background = false`.
 
 When the `NO_COLOR` environment variable is set and non-empty (`NO_COLOR=1`), Ruvi omits foreground, background, and underline-color escape sequences and keeps text modifiers such as bold, underline, undercurl, and reverse video so the terminal's own colors control readability. Selected text and the current search match are then drawn in reverse video, and the other matches are underlined.
 
-Colors are `"#RRGGBB"`. `inherits = "<parent>"` starts from another theme, and keys you leave out keep the parent's color.
+Colors are `"#RRGGBB"`. `inherits = "<parent>"` starts from another theme, and keys you leave out keep the parent's color. Without `inherits`, a theme starts from `catppuccin-mocha`.
 
 ```toml
 inherits = "catppuccin-mocha"
@@ -21,7 +28,7 @@ rust = "#fab387"
 ## Top-level keys
 
 - `inherits` — Parent theme
-- `transparent_background` — Use the terminal's background
+- `transparent_background` — Use the terminal's background. Left out, it is what `config.toml` says, or else the parent theme
 - `fg` — Text
 - `bg` — Background
 - `cursorline_bg` — Cursor line background

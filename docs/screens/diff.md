@@ -1,6 +1,6 @@
 # Comparing two files
 
-Two files side by side, with their differences. A review of an agent's work has its own page ([review.md](review.md)). Pictures: Ruvi 0.3.3, default theme, 100×28 cells, in a terminal window frame.
+Two files side by side, with their differences. A review of an agent's work has its own page ([review.md](review.md)). Pictures: Ruvi 0.3.3, the `catppuccin-mocha` theme, 100×28 cells, in a terminal window frame.
 
 ## What it is for
 

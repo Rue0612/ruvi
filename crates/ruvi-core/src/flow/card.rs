@@ -90,6 +90,10 @@ pub enum FlowBorder {
     /// A folder: a tab with the card's label over a tinted body, no line
     /// around it.
     Folder,
+    /// The folder that fills the view, with the other cards of its map in it.
+    OpenFolder,
+    /// A line across an open folder, over the cards that are under it.
+    Heading,
 }
 
 /// A run of text with one style.
@@ -156,6 +160,8 @@ pub struct FlowCardState {
     /// The folder of the timeline it is in: the id of one of
     /// [`super::FlowSession::folders`].
     pub folder: Option<String>,
+    /// The heading of an open folder it stands under: the id of a node.
+    pub under: Option<String>,
     /// The nodes that have to end before this one starts.
     pub after: Vec<String>,
     /// Whether it waits for the user.
@@ -227,6 +233,7 @@ pub(super) fn validate_card(raw: FlowCardState) -> Result<FlowCardState, FlowErr
         return Err(FlowError::TooManyBefore);
     }
     let folder = raw.folder.as_deref().map(sanitize_single_line);
+    let under = raw.under.as_deref().map(sanitize_single_line);
     let after = raw.after.iter().map(|id| sanitize_single_line(id));
     let after = after.collect();
     let name = |raw: Option<String>, field, max| {
@@ -245,6 +252,7 @@ pub(super) fn validate_card(raw: FlowCardState) -> Result<FlowCardState, FlowErr
         opens: name(raw.opens, "card.opens", MAX_MAP_NAME_CHARS)?,
         stage: name(raw.stage, "card.stage", MAX_GROUP_CHARS)?,
         folder,
+        under,
         after,
         detail: validate_detail(raw.detail)?,
         ..raw

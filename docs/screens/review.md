@@ -1,6 +1,6 @@
 # Review
 
-Ruvi draws the review. A plugin sends the changes and the map; with [`ruvi-harness`](https://github.com/Rue0612/ruvi-harness), one opens at the end of each turn of an agent that changed files. Pictures: Ruvi at `454a991`, the map and the build script at `48e29890`, default theme, 100×28 cells, with a scripted test agent.
+Ruvi draws the review. A plugin sends the changes and the map; with [`ruvi-harness`](https://github.com/Rue0612/ruvi-harness), one opens at the end of each turn of an agent that changed files. Pictures: Ruvi at `454a991`, the map and the build script at `48e29890`, the `catppuccin-mocha` theme, 100×28 cells, with a scripted test agent.
 
 ## What it is for
 
