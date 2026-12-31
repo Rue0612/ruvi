@@ -27,6 +27,7 @@ fn schema_table() -> &'static toml::Table {
                 split: Some(WindowOpen::Tab),
                 diff: Some(WindowOpen::Split),
             },
+            transparent_background: Some(true),
             ..RuviConfig::default()
         };
         toml::Table::try_from(prototype)

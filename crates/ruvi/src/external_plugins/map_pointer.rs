@@ -53,9 +53,9 @@ impl Shot {
         let cell =
             |b: &ruvi_core::flow::map::MapBox| (b.x.cast_signed() - x, b.y.cast_signed() - y);
         let boxes = map.boxes.iter().map(|b| (b.id.clone(), cell(b)));
-        // On a board, or a map of parts, it is the map itself, under an id
-        // no card has.
-        let still = map.shape.is_board() || map.shape.is_code();
+        // On a board, a map of parts or an open folder, it is the map itself,
+        // under an id no card has.
+        let still = map.shape.is_board() || map.shape.is_code() || map.open_folder().is_some();
         let board = still.then(|| (String::new(), (-x, -y)));
         Self {
             tab,
