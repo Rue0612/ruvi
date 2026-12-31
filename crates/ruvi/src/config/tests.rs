@@ -53,8 +53,8 @@ fn layer1_defaults_match_rue_nvim_config() {
     assert_eq!(cfg.scrolloff, 10);
     assert!(cfg.confirm);
     assert!(cfg.autoread);
-    assert_eq!(cfg.theme, "catppuccin-mocha");
-    assert!(cfg.transparent_background);
+    assert_eq!(cfg.theme, "ruvi-dark");
+    assert_eq!(cfg.transparent_background, None);
     assert!(cfg.which_key);
     assert!(cfg.file_tree);
     assert!(cfg.lsp);
@@ -132,7 +132,7 @@ linger_ms = 500
     assert!(warn_ok.is_none());
     assert!(cfg_override.relativenumber);
     assert_eq!(cfg_override.timeoutlen, 450);
-    assert!(!cfg_override.transparent_background);
+    assert_eq!(cfg_override.transparent_background, Some(false));
     assert!(!cfg_override.file_tree);
     assert!(!cfg_override.lsp);
     assert_eq!(cfg_override.showtabline, 2);

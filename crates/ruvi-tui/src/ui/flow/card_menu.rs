@@ -1,7 +1,7 @@
 //! The menu of a card (`map.actions`), over the map next to its card.
 
-use ruvi_core::flow::map::{MapLayout, MapPlacement};
-use ruvi_core::flow::{CardMenu, CardMenuLine, CardMenuRow};
+use ruvi_core::flow::map::{MapBox, MapLayout, MapPlacement};
+use ruvi_core::flow::{CardMenu, CardMenuLine, CardMenuRow, FlowBorder};
 use ruvi_core::layout::Rect;
 
 use crate::ui::block::{Block, draw_block};
@@ -123,13 +123,27 @@ pub(super) fn beside_card(
         return None;
     }
     let (wide, tall) = (wide.min(cols), tall.min(rows));
-    let (right, top, bottom) = map.find(node).map_or((cols, 0, 0), |b| {
+    // A folder and its headings are as wide as the map, with their name at the
+    // left, and only the first row of the folder is its own.
+    let folder = map.open_folder().filter(|b| b.id == node);
+    let is_heading = |b: &MapBox| {
+        let card = b.card.as_ref();
+        card.is_some_and(|card| card.border == FlowBorder::Heading)
+    };
+    let boxes = folder.or_else(|| map.find(node)).map(|b| {
+        if folder.is_some() || is_heading(b) {
+            (b.x + wide, b.y, b.y + 1)
+        } else {
+            (b.x + b.width, b.y, b.y + b.height)
+        }
+    });
+    let (right, top, bottom) = boxes.map_or((cols, 0, 0), |(end, top, bottom)| {
         let on_screen = |at: usize, pad: usize, scroll: usize| (at + pad).saturating_sub(scroll);
         let row = |y| on_screen(y, placement.pad_rows, placement.scroll_y);
         (
-            on_screen(b.x + b.width, placement.pad_cols, placement.scroll_x),
-            row(b.y),
-            row(b.y + b.height),
+            on_screen(end, placement.pad_cols, placement.scroll_x),
+            row(top),
+            row(bottom),
         )
     });
     let below = bottom + CARD_GAP;

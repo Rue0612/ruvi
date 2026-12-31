@@ -10,9 +10,10 @@ use std::fs::{self, OpenOptions};
 use std::io::{self, ErrorKind, Write};
 use std::path::Path;
 
+use ruvi_core::persistence::create_private_dir;
 use ruvi_core::sandbox::Unsandboxed;
 
-use super::{RuviConfig, ensure_secure_dir};
+use super::RuviConfig;
 
 /// The text of the shipped `config.toml` on Linux (where the plugin sandbox
 /// is available).
@@ -169,7 +170,7 @@ pub fn write_if_missing(path: &Path) -> io::Result<bool> {
 
 fn write_text_if_missing(path: &Path, text: &str) -> io::Result<bool> {
     if let Some(dir) = path.parent() {
-        ensure_secure_dir(dir)?;
+        create_private_dir(dir)?;
     }
     let mut file = match OpenOptions::new().write(true).create_new(true).open(path) {
         Ok(file) => file,
@@ -190,7 +191,7 @@ fn write_text_if_missing(path: &Path, text: &str) -> io::Result<bool> {
 /// When the directory cannot be created or the file cannot be read or written.
 pub fn enable_unsandboxed_home(path: &Path, unsandboxed: Unsandboxed) -> io::Result<bool> {
     if let Some(dir) = path.parent() {
-        ensure_secure_dir(dir)?;
+        create_private_dir(dir)?;
     }
     let opted_in = unsandboxed_home_config_text(unsandboxed);
     match fs::read_to_string(path) {

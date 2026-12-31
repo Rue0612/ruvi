@@ -9,6 +9,9 @@ use super::{Color, UiTheme};
 pub const PANEL_MIX_PERMILLE: u16 = 50;
 /// How far the selected block's background moves, in thousandths.
 pub const SELECTED_MIX_PERMILLE: u16 = 120;
+
+/// How far the ground of a card in a box is from the box to its text.
+const CARD_MIX_PERMILLE: u16 = 60;
 const PERMILLE: u16 = 1000;
 
 /// The chat colors a theme sets; `None` means derived.
@@ -87,6 +90,13 @@ impl UiTheme {
             Some(color) => color,
             None => mix(self.float_bg, self.fg, SELECTED_MIX_PERMILLE),
         }
+    }
+
+    /// The ground of a card in a box, between the box's and the one of a
+    /// selected row.
+    #[must_use]
+    pub const fn card_bg(&self) -> Color {
+        mix(self.block_bg(), self.fg, CARD_MIX_PERMILLE)
     }
 
     /// The color of letters that a search found: `dialog_match_fg`, or `own`,

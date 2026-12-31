@@ -67,6 +67,17 @@ impl UiTheme {
         }
         readable_on(own, fill, least)
     }
+
+    /// The screen's background as the text on `fill`, or, where that doesn't
+    /// read, the theme's color that reads best on it.
+    #[must_use]
+    pub fn background_on(&self, fill: Color) -> Color {
+        if contrast(self.bg, fill).is_none_or(|found| found >= LEAST_CONTRAST) {
+            self.bg
+        } else {
+            self.text_on(fill, LEAST_CONTRAST)
+        }
+    }
 }
 
 #[cfg(test)]

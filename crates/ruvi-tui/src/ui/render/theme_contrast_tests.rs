@@ -81,6 +81,10 @@ fn audited_editor_text_pairs(theme: &UiTheme) -> Vec<(&'static str, Color, Color
         t.chat_panel_bg(),
         t.chat_selected_bg(),
     );
+    let (acc, key) = (
+        t.plugin_fg(PluginRole::Accent),
+        t.plugin_fg(PluginRole::Key),
+    );
     vec![
         ("fg on bg", t.fg, t.bg),
         ("fg on cursorline_bg", t.fg, cl),
@@ -91,6 +95,8 @@ fn audited_editor_text_pairs(theme: &UiTheme) -> Vec<(&'static str, Color, Color
         ("sign_fg on bg", t.sign_fg, t.bg),
         ("sign_fg on float_bg", t.sign_fg, fb),
         ("PluginRole::Muted on chat_panel_bg", muted, cp),
+        ("PluginRole::Accent on chat_panel_bg", acc, cp),
+        ("PluginRole::Key on chat_panel_bg", key, cp),
         ("PluginRole::Muted on chat_selected_bg", muted, cs),
         ("foldcolumn_fg on bg", t.foldcolumn_fg, t.bg),
         ("foldcolumn_fg on cursorline_bg", t.foldcolumn_fg, cl),

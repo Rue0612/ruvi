@@ -257,6 +257,28 @@ impl EditorState {
         self.tab_pages[&self.active_tab].root.window_ids().len()
     }
 
+    /// Returns `(buffer_id, start_line..end_line)` for each window in the active
+    /// tabpage, clamped to each buffer's line count.
+    #[must_use]
+    pub fn visible_buffer_ranges(&self) -> Vec<(BufferId, std::ops::Range<usize>)> {
+        let win_ids = self.tab_pages[&self.active_tab].root.window_ids();
+        let mut ranges = Vec::with_capacity(win_ids.len());
+        for win_id in win_ids {
+            let Some(win) = self.windows.get(&win_id) else {
+                continue;
+            };
+            let Some(buf) = self.buffers.get(&win.buffer_id) else {
+                continue;
+            };
+            let line_count = buf.rope().len_lines();
+            let raw = visible_buffer_rows(win, win.viewport.1);
+            let start = raw.start.min(line_count);
+            let end = raw.end.min(line_count).max(start);
+            ranges.push((win.buffer_id, start..end));
+        }
+        ranges
+    }
+
     /// The tabpage that holds window `id`.
     #[must_use]
     pub fn tab_of_window(&self, id: WindowId) -> Option<TabId> {

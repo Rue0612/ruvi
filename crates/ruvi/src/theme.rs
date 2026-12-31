@@ -1,5 +1,4 @@
-//! Theme loading: the built-in `catppuccin-mocha` and `high-contrast` palettes and `inherits`
-//! chains of `~/.config/ruvi/themes/<name>.toml` files, with cycles reported.
+//! Theme loading: the built-in themes and `inherits` chains of `~/.config/ruvi/themes/<name>.toml` files, with cycles reported.
 
 use std::fs;
 use std::io::ErrorKind;
@@ -12,7 +11,8 @@ use thiserror::Error;
 mod theme_builtin;
 use self::theme_builtin::catppuccin_mocha_base;
 pub use self::theme_builtin::{
-    builtin_catppuccin_mocha, builtin_high_contrast, builtin_theme, builtin_theme_or_default,
+    DEFAULT_THEME, builtin_catppuccin_mocha, builtin_default, builtin_high_contrast, builtin_theme,
+    builtin_theme_or_default,
 };
 #[path = "theme_file.rs"]
 mod theme_file;
@@ -107,7 +107,7 @@ pub enum ThemeError {
 fn load_theme_recursive(
     name: &str,
     themes_dir: &Path,
-    transparent_background: bool,
+    transparent_background: Option<bool>,
     visited: &mut Vec<String>,
 ) -> Result<UiTheme, ThemeError> {
     validate_theme_name(name)?;
@@ -145,14 +145,13 @@ fn load_theme_recursive(
         }
     };
 
-    let effective_transparent = parsed
-        .transparent_background
-        .unwrap_or(transparent_background);
+    let effective_transparent = parsed.transparent_background.or(transparent_background);
 
     let mut theme = if let Some(parent) = parsed.inherits.as_deref() {
         load_theme_recursive(parent, themes_dir, effective_transparent, visited)?
     } else {
-        builtin_catppuccin_mocha(effective_transparent)
+        // What a file leaves out has come from this theme since the first release.
+        builtin_catppuccin_mocha(effective_transparent.unwrap_or(true))
     };
 
     visited.pop();

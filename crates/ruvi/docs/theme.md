@@ -1,10 +1,17 @@
 # Themes & Theme Keys
 
-A theme is `~/.config/ruvi/themes/<name>.toml`, chosen with `theme = "<name>"`. The built-in themes are `catppuccin-mocha` (default) and `high-contrast` (dark high-contrast palette). Themes reload when saved.
+A theme is `~/.config/ruvi/themes/<name>.toml`, chosen with `theme = "<name>"`. Themes reload when saved. These are built in:
+
+- `ruvi-dark` — The default: flat blocks of strong color on `#151515`.
+- `ruvi-light` — The same on white.
+- `catppuccin-mocha` — Catppuccin's dark palette.
+- `high-contrast` — White and strong colors on black.
+
+`ruvi-dark` and `ruvi-light` paint their own background. The other two leave the terminal's, unless `transparent_background = false`.
 
 When the `NO_COLOR` environment variable is set and non-empty (`NO_COLOR=1`), Ruvi omits foreground, background, and underline-color escape sequences and keeps text modifiers such as bold, underline, undercurl, and reverse video so the terminal's own colors control readability. Selected text and the current search match are then drawn in reverse video, and the other matches are underlined.
 
-Colors are `"#RRGGBB"`. `inherits = "<parent>"` starts from another theme, and keys you leave out keep the parent's color.
+Colors are `"#RRGGBB"`. `inherits = "<parent>"` starts from another theme, and keys you leave out keep the parent's color. Without `inherits`, a theme starts from `catppuccin-mocha`.
 
 ```toml
 inherits = "catppuccin-mocha"
@@ -21,7 +28,7 @@ rust = "#fab387"
 ## Top-level keys
 
 - `inherits` — Parent theme
-- `transparent_background` — Use the terminal's background
+- `transparent_background` — Use the terminal's background. Left out, it is what `config.toml` says, or else the parent theme
 - `fg` — Text
 - `bg` — Background
 - `cursorline_bg` — Cursor line background
@@ -109,7 +116,7 @@ rust = "#fab387"
 - `packages_ok_fg`, `packages_outdated_fg`, `packages_failed_fg`, `packages_busy_fg` — `:packages`: installed, update available, failed, running
 - `map_node_bg`, `map_selected_bg`, `map_selected_fg`, `map_group_fg`, `map_link_fg` — Map tab: box, selected box, its line and title, groups, links. Left out of a theme, each takes a general color the theme sets: `cursorline_bg`, `visual_bg`, `float_border_fg`, `diagnostic_hint_fg` and `whitespace_fg`, in that order
 - `map_blocks` — `true` draws the cards of maps, boards and reviews as flat blocks: color is only in the bar at their left, in the tab over a column, in the kind of a change of a review that has no answer yet, and in the whole card when it waits for you. `map_selected_fg` is then the text of the selected card, except that kind. The built-in themes keep `false`
-- `map_waiting_bg` — With `map_blocks`, a card that waits for you, how many do, and a change of a review that can run and has no answer yet. Its text is the theme color that reads best on it. Unset, it is `plugin_warn_fg`
+- `map_waiting_bg` — With `map_blocks`, a card that waits for you and its bar, how many do, and a change of a review that can run and has no answer yet. Its text is the theme color that reads best on it. Unset, it is `plugin_warn_fg`
 - `map_accepted_bg`, `map_rejected_bg` — With `map_blocks`, `accepted` and `rejected` on a change of a review. Their text is the theme color that reads best on them. Unset, they are `plugin_ok_fg` and `plugin_error_fg`
 - `plugin_accent_fg`, `plugin_key_fg`, `plugin_muted_fg`, `plugin_ok_fg`, `plugin_warn_fg`, `plugin_error_fg`, `plugin_info_fg`, `plugin_brand_fg`, `plugin_brand_dark_fg` — Plugin styles, in windows, home, map and review: `accent`, `key`, `muted`, `ok`, `warn`, `error`, `info`, `brand`, `brand-dark`. `normal` and `title` use `float_fg` and `float_title_fg`. See "Plugin colors" below
 - `transcript_panel_bg`, `transcript_selected_bg` — Chat (`:help harness-chat`): panels, and the selected block. Set both or neither. With neither, they are `float_bg` moved 5% and 12% toward `fg`; with only one, Ruvi warns and ignores it

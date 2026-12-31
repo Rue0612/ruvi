@@ -137,3 +137,46 @@ fn a_full_block_leaves_the_bar_of_a_question_that_needs_care() {
     let gap = (theme.block_bg(), SAND, GAP.to_owned());
     assert_eq!(bar_of_choice(DialogKind::Plain), gap);
 }
+
+/// Every style a plugin can name reads on the ground of a card.
+#[test]
+fn a_card_reads_in_the_built_in_themes() {
+    for theme in [
+        UiTheme::catppuccin_mocha_transparent(),
+        UiTheme::high_contrast_transparent(),
+    ] {
+        let mut grid = box_in(&theme);
+        let look = card_block_row(&mut grid, 0, AREA, (false, true), &theme);
+        assert_ne!(look.bg, theme.block_bg(), "the card has its own ground");
+        let roles = [
+            PluginRole::Muted,
+            PluginRole::Accent,
+            PluginRole::Key,
+            PluginRole::Ok,
+            PluginRole::Warn,
+            PluginRole::Error,
+            PluginRole::Info,
+        ];
+        for role in roles {
+            let found = contrast(look.readable_fg(theme.plugin_fg(role)), look.bg).unwrap();
+            assert!(found >= LEAST_CONTRAST, "{role:?}: {found}");
+        }
+    }
+}
+
+/// Why: beside a full block, only the bar can still say that the card waits.
+#[test]
+fn the_chosen_card_keeps_the_bar_of_what_waits() {
+    let (theme, mut grid) = full_block();
+    let bar = |grid: &CellGrid| {
+        let cell = grid.get(0, AREA.col).unwrap();
+        (cell.fg, cell.bg)
+    };
+    let look = card_block_row(&mut grid, 0, AREA, (true, true), &theme);
+    assert_eq!(look.fg(theme.fg), NIGHT);
+    let waiting = theme.plugin_fg(PluginRole::Warn);
+    assert_eq!(bar(&grid), (waiting, theme.block_bg()));
+    let mut grid = box_in(&theme);
+    card_block_row(&mut grid, 0, AREA, (true, false), &theme);
+    assert_eq!(bar(&grid), (theme.block_bg(), SAND), "a gap, no color");
+}

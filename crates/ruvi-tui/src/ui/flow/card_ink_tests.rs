@@ -157,6 +157,19 @@ fn a_calm_card_has_color_only_in_its_bar() {
     assert_eq!(state.fg, muted_on(theme.map.node_bg, &theme));
 }
 
+/// The light theme writes warnings darker than it fills what waits.
+#[test]
+fn the_bar_of_a_card_that_waits_is_one_piece_with_its_block() {
+    let mut theme = blocks();
+    let fill = Color::Rgb(254, 177, 0);
+    theme.map.waiting_bg = Some(fill);
+    assert_ne!(theme.plugin_fg(PluginRole::Warn), fill);
+    assert_eq!(board(&theme, false).cell("Asks", 2).fg, fill);
+    let selected = board(&theme, true);
+    let bar = selected.cell("Picked", 2);
+    assert_eq!((bar.fg, bar.bg), (fill, GROUND), "it still says so");
+}
+
 #[test]
 fn a_card_that_waits_is_one_solid_block() {
     let theme = blocks();
@@ -355,4 +368,16 @@ fn a_removed_file_has_its_color_and_a_warning_has_none() {
     assert_eq!(risk.cell("Second state", 0).fg, expected);
     let warn = tree_of(FlowStyle::Warn, &theme, &[]);
     assert_eq!(warn.cell("Second state", 0).fg, theme.fg);
+}
+
+/// The kind of a removed file, sent in the style of its card, was bold once
+/// the file had its answer.
+#[test]
+fn an_answered_removed_file_is_calm() {
+    let theme = blocks();
+    let marks = [("Second", FlowMark::Accepted)];
+    let drawn = tree_of(FlowStyle::Risk, &theme, &marks);
+    let kind = drawn.cell("Second state", 0);
+    assert_eq!(kind.fg, muted_on(theme.map.node_bg, &theme));
+    assert!(!kind.modifiers.contains(CellModifiers::BOLD));
 }

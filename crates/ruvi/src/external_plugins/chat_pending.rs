@@ -36,7 +36,7 @@ pub(crate) struct PendingItem {
 }
 
 /// Refuses what doesn't fit in one line of the list.
-pub(super) fn check_text(text: &str) -> Result<(), ResponseError> {
+pub(in crate::external_plugins) fn check_text(text: &str) -> Result<(), ResponseError> {
     if text.chars().count() > MAX_TEXT || text.chars().any(char::is_control) {
         return Err(invalid(format!(
             "a text here is one line of at most {MAX_TEXT} characters"

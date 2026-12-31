@@ -647,13 +647,13 @@ pub struct RuviConfig {
     pub confirm: bool,
     /// Automatically reload externally modified clean buffers (`true`).
     pub autoread: bool,
-    /// Active theme name (`"catppuccin-mocha"`).
+    /// Active theme name (`"ruvi-dark"`).
     pub theme: String,
     /// Plugin that draws the home screen when Ruvi starts without a file
     /// (`""`: none; the shipped config sets `"ruvi-home"`).
     pub home: String,
-    /// Use `Color::Reset` for transparent terminal backgrounds (`true`).
-    pub transparent_background: bool,
+    /// Whether the terminal's background shows. Unset, the theme decides.
+    pub transparent_background: Option<bool>,
     /// Tree-sitter grammar packages (`[treesitter]`).
     pub treesitter: TreesitterConfig,
     /// Language servers kept installed (`[servers]`).
@@ -773,9 +773,9 @@ impl Default for RuviConfig {
             chat_block_max_height: DEFAULT_CHAT_BLOCK_MAX_HEIGHT,
             confirm: true,
             autoread: true,
-            theme: "catppuccin-mocha".to_owned(),
+            theme: crate::theme::DEFAULT_THEME.to_owned(),
             home: String::new(),
-            transparent_background: true,
+            transparent_background: None,
             treesitter: TreesitterConfig::default(),
             servers: ServersConfig::default(),
             packages: PackagesConfig::default(),
@@ -956,14 +956,12 @@ pub use self::statusline::StatuslineStyleName;
 mod log_file;
 mod lsp_progress;
 mod packages;
-mod secure_file;
 mod tab_close;
 mod trusted_roots;
 mod which_key;
 pub use self::log_file::{init_logging, init_logging_to_path};
 pub use self::lsp_progress::LspProgressConfig;
 pub use self::packages::{PackagesConfig, ServersConfig, TreesitterConfig};
-pub use self::secure_file::{ensure_secure_dir, write_secure_file};
 pub use self::tab_close::TabCloseButtonName;
 pub use self::trusted_roots::TrustedRoots;
 pub use self::which_key::WhichKeyPositionName;

@@ -199,6 +199,16 @@ pub enum SyncNotice {
         /// Workspace root the server would run in.
         root: PathBuf,
     },
+    /// A server named a library file that the user opened, and may answer
+    /// there too if the user lets it.
+    Libraries {
+        /// Server name.
+        server: String,
+        /// Folder of the project it runs in.
+        root: PathBuf,
+        /// The library file.
+        file: PathBuf,
+    },
     /// No server may run for a file, so nothing was started and there is
     /// nothing to ask.
     OffLimits {

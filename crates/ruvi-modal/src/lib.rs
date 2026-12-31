@@ -20,6 +20,7 @@ mod doubled;
 mod edit_commands;
 mod editing_kit;
 mod edits;
+mod errors;
 pub mod ex;
 mod ex_exec;
 pub mod ex_run;
