@@ -98,7 +98,7 @@ fn quitting_keeps_the_order_of_use() {
     rig.open("a.txt");
     rig.open("b.txt");
     rig.open("a.txt");
-    persist_state_on_exit(
+    crate::app::buffers::persist_state_on_exit(
         &rig.editor,
         &rig.modal,
         &mut rig.services,

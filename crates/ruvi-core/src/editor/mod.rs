@@ -13,6 +13,7 @@ mod diff;
 mod diff_tests;
 mod float;
 mod folds;
+mod follow_text;
 mod git_changes;
 mod git_signs;
 mod git_views;

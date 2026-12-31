@@ -20,6 +20,8 @@ pub(super) struct AcceptedFile {
     buffer: BufferId,
     /// The change that brought the code ([`ruvi_core::buffer::Buffer::last_change`]).
     change: u64,
+    /// [`ruvi_core::buffer::Buffer::reloads`] at that change.
+    reloads: u64,
     /// Whether the user's files have the code, as the plugin knows it.
     held: bool,
     /// Whether the file on disk has it: closing the buffer goes back to that.
@@ -33,21 +35,19 @@ impl AcceptedFile {
         let Some(buf) = editor.buffer(self.buffer) else {
             return (self.on_disk, false);
         };
-        match buf.holds_change(self.change) {
-            Some(held) => {
-                if !buf.is_dirty() {
-                    self.on_disk = held;
-                }
-                (held, true)
-            }
+        if buf.reloads() != self.reloads {
             // The file was read from the disk again.
-            None if self.held || !(buf.is_dirty() || buf.can_undo()) => (self.on_disk, false),
-            // The user undid it and typed something else.
-            None => {
-                self.on_disk &= buf.is_dirty();
-                (false, self.on_disk)
-            }
+            return (self.on_disk, false);
         }
+        let Some(held) = buf.holds_change(self.change) else {
+            // The user undid it and typed something else.
+            self.on_disk &= buf.is_dirty();
+            return (false, self.on_disk);
+        };
+        if !buf.is_dirty() {
+            self.on_disk = held;
+        }
+        (held, true)
     }
 }
 
@@ -75,6 +75,7 @@ impl PluginReviews {
                 path: file.path.clone().unwrap_or_default(),
                 buffer: id,
                 change,
+                reloads: buf.reloads(),
                 held: true,
                 on_disk: !buf.is_dirty(),
             });

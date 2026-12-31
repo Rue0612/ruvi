@@ -260,11 +260,13 @@ fn changes_since_drops_a_whole_version_when_evicting() {
 }
 
 #[test]
-fn changes_since_is_reset_by_a_reload_from_disk() {
+fn changes_since_is_reset_when_the_whole_text_is_replaced() {
     let mut buf = Buffer::from_text("one");
     let before = buf.version();
     edit(&mut buf, 3, 3, " two");
-    buf.replace_from_disk(Buffer::from_text("three"));
+    let mut binary = Buffer::from_text("three");
+    binary.set_binary_guard(true);
+    buf.replace_from_disk(binary, None);
 
     assert!(buf.changes_since(before).is_none());
     assert_eq!(buf.changes_since(buf.version()).unwrap().count(), 0);
