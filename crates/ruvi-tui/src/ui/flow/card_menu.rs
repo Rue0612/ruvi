@@ -1,10 +1,11 @@
 //! The menu of a card (`map.actions`), over the map next to its card.
 
-use ruvi_core::flow::map::{MapLayout, MapPlacement};
-use ruvi_core::flow::{CardMenu, CardMenuLine, CardMenuRow};
+use ruvi_core::flow::map::{MapBox, MapLayout, MapPlacement};
+use ruvi_core::flow::{CardMenu, CardMenuLine, CardMenuRow, FlowBorder};
 use ruvi_core::layout::Rect;
 
-use crate::ui::block::{Block, draw_block, select_block_row};
+use crate::ui::block::{Block, draw_block};
+use crate::ui::block_row::{BlockRow, select_block_row};
 use crate::ui::grid::{CellGrid, CellModifiers, CursorShape};
 use crate::ui::overlays::{put_spans, width};
 use crate::ui::render::{PluginRole, UiTheme};
@@ -122,13 +123,27 @@ pub(super) fn beside_card(
         return None;
     }
     let (wide, tall) = (wide.min(cols), tall.min(rows));
-    let (right, top, bottom) = map.find(node).map_or((cols, 0, 0), |b| {
+    // A folder and its headings are as wide as the map, with their name at the
+    // left, and only the first row of the folder is its own.
+    let folder = map.open_folder().filter(|b| b.id == node);
+    let is_heading = |b: &MapBox| {
+        let card = b.card.as_ref();
+        card.is_some_and(|card| card.border == FlowBorder::Heading)
+    };
+    let boxes = folder.or_else(|| map.find(node)).map(|b| {
+        if folder.is_some() || is_heading(b) {
+            (b.x + wide, b.y, b.y + 1)
+        } else {
+            (b.x + b.width, b.y, b.y + b.height)
+        }
+    });
+    let (right, top, bottom) = boxes.map_or((cols, 0, 0), |(end, top, bottom)| {
         let on_screen = |at: usize, pad: usize, scroll: usize| (at + pad).saturating_sub(scroll);
         let row = |y| on_screen(y, placement.pad_rows, placement.scroll_y);
         (
-            on_screen(b.x + b.width, placement.pad_cols, placement.scroll_x),
-            row(b.y),
-            row(b.y + b.height),
+            on_screen(end, placement.pad_cols, placement.scroll_x),
+            row(top),
+            row(bottom),
         )
     });
     let below = bottom + CARD_GAP;
@@ -172,12 +187,12 @@ pub fn render_card_menu(
             }
             CardMenuLine::Row(index) => {
                 let selected = index == menu.selected;
-                let (bg, weight) = if selected {
-                    let bg = select_block_row(grid, row, place.rect, theme);
+                let (look, weight) = if selected {
+                    let look = select_block_row(grid, row, place.rect, theme);
                     grid.set_cursor(Some((row, inner.col)), CursorShape::Block);
-                    (bg, CellModifiers::BOLD)
+                    (look, CellModifiers::BOLD)
                 } else {
-                    (theme.block_bg(), CellModifiers::NONE)
+                    (BlockRow::plain(theme.block_bg()), CellModifiers::NONE)
                 };
                 let line = &menu.rows[index];
                 let key = key_of(line, index, enter);
@@ -187,7 +202,7 @@ pub fn render_card_menu(
                     (pad, theme.float_fg, CellModifiers::NONE),
                     (line.label.clone(), theme.float_fg, weight),
                 ];
-                put_spans(grid, row, inner.col, &spans, text, bg);
+                look.put(grid, (row, inner.col), &spans, text);
             }
         }
     }

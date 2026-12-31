@@ -20,12 +20,12 @@ Every key, with its type, default and use. Keys in a `[table]` are written `tabl
 - `updatetime` — Integer ms, `250`. Idle time before plugins get `CursorHold`, and before `highlight_word` lights the uses of a word
 - `timeoutlen` — Integer ms, `300`. Wait for the next key of a mapping, and before key hints show. Vim's own prefixes (`g`, `z`, `Z`, `[`, `]`, `<C-w>`) wait with no limit
 - `question_delay` — Integer ms, `500`. A question that opens by itself (from a plugin, a package change, a language server or a recovery copy) waits until you stopped typing for this long, and takes its first key or click only after the same time. A window of a plugin with a text field waits the same way. `0` turns this off
-- `theme` — String, `"catppuccin-mocha"`. Theme name (`:help theme`). Built-in themes are `"catppuccin-mocha"` and `"high-contrast"`. Setting the `NO_COLOR` environment variable to a non-empty value suppresses all ANSI color codes while keeping bold, underline, undercurl, and reverse-video modifiers
-- `transparent_background` — Bool, `true`. Use the terminal's background
+- `theme` — String, `"ruvi-dark"`. Theme name (`:help theme`). Built-in themes are `"ruvi-dark"`, `"ruvi-light"`, `"catppuccin-mocha"` and `"high-contrast"`. Setting the `NO_COLOR` environment variable to a non-empty value suppresses all ANSI color codes while keeping bold, underline, undercurl, and reverse-video modifiers
+- `transparent_background` — Bool, unset. `true` uses the terminal's background, `false` the theme's. Unset, the theme decides: `ruvi-dark` and `ruvi-light` paint theirs, the other built-in themes use the terminal's
 - `home` — String, `""` (none). Plugin that draws the home screen when Ruvi starts with no file. It must also be listed as `[plugin.<name>]` with `allow = ["ui"]`. The `config.toml` Ruvi writes on the first start uses `"ruvi-home"`
 - `[images]` — `paste_key`, `paste`, `open` and `max_bytes`, for images sent to a chat (`:help images`)
-- `external_terminal` — Array of strings, `["alacritty", "--working-directory={dir}"]`. Command for `<leader>tt`; `{dir}` is the file's folder. `[]` turns the key off
-- `browser` — Array of strings, `["xdg-open", "{url}"]` (`"open"` on macOS). Command that opens a web page a plugin asks for, once you say yes; `{url}` is its address
+- `external_terminal` — Array of strings, `["alacritty", "--working-directory={dir}"]`. Command for `<leader>tt`; `{dir}` is the file's folder. The program is a name in `$PATH` or a full path. `[]` turns the key off
+- `browser` — Array of strings, `["xdg-open", "{url}"]` (`"open"` on macOS). Command that opens a web page that a plugin asks for or that `gx` finds, once you say yes; `{url}` is its address
 
 ## Windows & Display
 
@@ -45,6 +45,7 @@ Every key, with its type, default and use. Keys in a `[table]` are written `tabl
 - `map_smooth_scroll` — Boolean, `true`. The map tab glides when its view or one of its cards moves, instead of jumping (`:help map-tab`)
 - `map_smooth_scroll_duration` — Integer, `150`. How long that glide takes, in milliseconds
 - `map_transition_duration` — Integer, `300`. How long the cards of a map take to go to their places in another view, map or folder, in milliseconds. `0` puts them there at once, and so does `map_smooth_scroll = false` (`:help map-board`)
+- `map_folders_layout` — String, `"tabs"`. Where a map with several open projects has the closed ones (`:help map-cards`): `"tabs"` over the open one, in an order that never changes; `"side"` in a column beside it, with more about each. A window with fewer than 80 columns always has tabs
 - `signcolumn` — String, `"yes"`. `"no"` hides the sign column
 - `foldcolumn` — Bool, `true`. Clickable fold markers (`▾` open, `▸` closed)
 - `foldlevel` — Integer, `99`. No effect; folds start open
@@ -58,7 +59,7 @@ Every key, with its type, default and use. Keys in a `[table]` are written `tabl
 - `showtabline` — Integer, `1`. `0` never, `1` with two or more tabs, `2` always
 - `tab_close_button` — String, `"hover"`. Tabs that show a close icon, with `mouse = true`: `"hover"` the one under the mouse, `"current"` also the current one, `"all"` or `"never"`. Tabs keep room for the icon, except with `"never"`
 - `tab_close_icon` — String, `""`. The close icon. Empty means `󰅖` with `have_nerd_font`, else `✕`
-- `tab_close_padding` — Integer, `2`. Blank columns before the close icon
+- `tab_close_padding` — Integer, `1`. Blank columns before the close icon
 - `tab_preview_animation` — Boolean, `true`. The preview tab types the word `preview`, then erases it. `false` keeps the word there (`:help preview-tab`)
 - `tab_preview_hold` — Integer, `2000`. Milliseconds the typed word stays before it is erased
 - `windows.open` — String, `"tab"`. Where new windows open. `"tab"` is the only value: the terminal never splits the screen (`:help window-placement`)
@@ -152,7 +153,7 @@ How Ruvi runs plugins (`:help plugin-api`). Times are in milliseconds, view size
 ## Example
 
 ```toml
-theme = "catppuccin-mocha"
+theme = "ruvi-light"
 scrolloff = 8
 
 [statusline]

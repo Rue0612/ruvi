@@ -161,7 +161,6 @@ fn render_pane_statusline(
 
     let mut col = col_start;
     if pane.active {
-        let mode_clean = sanitize_text(&snapshot.mode);
         col = write_span(
             grid,
             row,
@@ -177,7 +176,7 @@ fn render_pane_statusline(
             row,
             col,
             left_limit,
-            mode_clean.as_ref(),
+            &snapshot.mode,
             theme.statusline_mode_fg,
             theme.statusline_mode_bg,
             CellModifiers::BOLD,
@@ -194,13 +193,12 @@ fn render_pane_statusline(
         );
         if let Some(reg) = snapshot.macro_recording {
             let rec_raw = format!(" REC @{reg} ");
-            let rec_clean = sanitize_text(&rec_raw);
             col = write_span(
                 grid,
                 row,
                 col,
                 left_limit,
-                rec_clean.as_ref(),
+                &rec_raw,
                 theme.statusline_mode_fg,
                 theme.statusline_replace_bg,
                 CellModifiers::BOLD,
@@ -217,14 +215,13 @@ fn render_pane_statusline(
             .and_then(|cwd| Path::new(name).strip_prefix(cwd).ok()?.to_str())
             .unwrap_or(name)
     });
-    let clean_name = sanitize_text(raw_name);
     col = write_span(grid, row, col, left_limit, " ", fg, bg, CellModifiers::NONE);
     col = write_span(
         grid,
         row,
         col,
         left_limit,
-        clean_name.as_ref(),
+        raw_name,
         fg,
         bg,
         CellModifiers::NONE,
@@ -313,6 +310,47 @@ fn write_debug_status(
     );
 }
 
+/// The mode's color on the statusline.
+fn mode_bg(kind: ModeKind, theme: &UiTheme) -> Color {
+    match kind {
+        ModeKind::Normal => theme.statusline_mode_bg,
+        ModeKind::Insert => theme.statusline_insert_bg,
+        ModeKind::Visual => theme.statusline_visual_bg,
+        ModeKind::Replace => theme.statusline_replace_bg,
+        ModeKind::Command => theme.statusline_command_bg,
+        ModeKind::Other => theme.statusline_other_bg,
+    }
+}
+
+/// Text, background and style of a piece of the modern statusline.
+fn role_ink(role: Role, theme: &UiTheme) -> (Color, Color, CellModifiers) {
+    let plain = CellModifiers::NONE;
+    let (mode_fg, bar) = (theme.statusline_mode_fg, theme.statusline_bg);
+    match role {
+        Role::Mode(kind) => (mode_fg, mode_bg(kind, theme), CellModifiers::BOLD),
+        Role::Stripe(kind) => (mode_bg(kind, theme), bar, plain),
+        Role::Recording => (mode_fg, theme.statusline_replace_bg, CellModifiers::BOLD),
+        Role::Devinfo | Role::Fileinfo => (
+            theme.statusline_devinfo_fg,
+            theme.statusline_devinfo_bg,
+            plain,
+        ),
+        Role::Problems(severity) => {
+            let (text, fill) = theme.diagnostic_block(severity);
+            (text, fill, CellModifiers::BOLD)
+        }
+        Role::Git(GitCount::Added) => (theme.git.added, bar, plain),
+        Role::Git(GitCount::Changed) => (theme.git.changed, bar, plain),
+        Role::Git(GitCount::Removed) => (theme.git.deleted, bar, plain),
+        Role::Filename | Role::Debug => (theme.statusline_fg, bar, plain),
+        Role::Inactive => (
+            theme.statusline_inactive_fg,
+            theme.statusline_inactive_bg,
+            plain,
+        ),
+    }
+}
+
 /// Draws one window's statusline in the `modern` style (see [`crate::ui::statusline`]).
 #[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
 pub(super) fn render_modern_statusline(
@@ -384,6 +422,7 @@ pub(super) fn render_modern_statusline(
         icons: settings.icons,
         git_head: settings.git_head.as_deref().filter(|_| in_repo),
         diagnostics: pane.diagnostic_counts,
+        letters: theme.no_color,
         git_counts: pane.git_counts,
         full_path: full_clean.as_deref(),
         relative_path: relative_clean.as_deref(),
@@ -410,42 +449,12 @@ pub(super) fn render_modern_statusline(
         let named = matches!(piece.role, Role::Filename | Role::Debug);
         let from = col;
         let (fg, bg, modifiers) = match piece.role {
-            Role::Mode(kind) => {
-                let bg = match kind {
-                    ModeKind::Normal => theme.statusline_mode_bg,
-                    ModeKind::Insert => theme.statusline_insert_bg,
-                    ModeKind::Visual => theme.statusline_visual_bg,
-                    ModeKind::Replace => theme.statusline_replace_bg,
-                    ModeKind::Command => theme.statusline_command_bg,
-                    ModeKind::Other => theme.statusline_other_bg,
-                };
-                (theme.statusline_mode_fg, bg, CellModifiers::BOLD)
-            }
-            Role::Recording => (
-                theme.statusline_mode_fg,
-                theme.statusline_replace_bg,
-                CellModifiers::BOLD,
-            ),
-            Role::Devinfo | Role::Fileinfo => (
-                theme.statusline_devinfo_fg,
-                theme.statusline_devinfo_bg,
-                CellModifiers::NONE,
-            ),
             Role::Debug => (
                 debug_status_fg(snapshot.debug.as_ref().map(|(view, _)| view), theme),
                 theme.statusline_bg,
                 CellModifiers::NONE,
             ),
-            Role::Filename => (
-                theme.statusline_fg,
-                theme.statusline_bg,
-                CellModifiers::NONE,
-            ),
-            Role::Inactive => (
-                theme.statusline_inactive_fg,
-                theme.statusline_inactive_bg,
-                CellModifiers::NONE,
-            ),
+            role => role_ink(role, theme),
         };
         col = write_span(grid, row, col, col_end, &piece.text, fg, bg, modifiers);
         if named {

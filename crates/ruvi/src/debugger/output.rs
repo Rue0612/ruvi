@@ -98,6 +98,11 @@ impl Output {
         (!message.is_empty()).then_some(message)
     }
 
+    /// How many lines the view is scrolled up from the end.
+    pub(super) const fn up(&self) -> usize {
+        self.up
+    }
+
     /// Scrolls the view, up when `lines` is positive.
     pub(super) fn scroll(&mut self, lines: isize) {
         let most = self.lines.len().saturating_sub(1);

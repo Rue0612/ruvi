@@ -6,11 +6,12 @@ use ruvi_core::chat::layout_cols::{BRANCH_COLS, LEAD_COLS, MARK_COLS, text_col};
 use ruvi_core::chat::{ChatBlockKind, ChatMatch, ChatRowKind, ChatTask, ChatTaskState};
 use ruvi_core::layout::Rect;
 
-use crate::ui::block::{KeyHint, put_keys_on};
+use crate::ui::block::{KeyHint, put_keys_in};
+use crate::ui::block_row::BlockRow;
 use crate::ui::chat::put_text;
 use crate::ui::grid::{CellGrid, CellModifiers};
-use crate::ui::overlays::{put_spans, width};
-use crate::ui::{Color, PluginRole, UiTheme};
+use crate::ui::overlays::width;
+use crate::ui::{PluginRole, UiTheme};
 
 /// The lines from the message above to a branch, and to the last one.
 const BRANCH: &str = "├─";
@@ -74,13 +75,13 @@ pub(super) fn render_task_row(
     (row, area): (u16, Rect),
     line: ChatRowKind,
     shown: &TaskRow<'_>,
-    bg: Color,
+    look: BlockRow,
     theme: &UiTheme,
 ) {
     match line {
         ChatRowKind::Text { start, end, .. } => {
-            put_branch(grid, (row, area), shown, bg, theme);
-            put_line(grid, (row, area), (start, end), shown, bg, theme);
+            put_branch(grid, (row, area), shown, look, theme);
+            put_line(grid, (row, area), (start, end), shown, look, theme);
         }
         ChatRowKind::Hint if shown.selected => {
             let (open, map) = (shown.keys.open.as_deref(), shown.keys.map.as_deref());
@@ -90,12 +91,12 @@ pub(super) fn render_task_row(
             keys.extend(map.map(|k| (k, MAP)));
             let lead = text_col(shown.kind);
             let room = usize::from(area.width.saturating_sub(lead));
-            put_keys_on(
+            put_keys_in(
                 grid,
                 (row, area.col.saturating_add(lead)),
                 &keys,
                 room,
-                bg,
+                look,
                 theme,
             );
         }
@@ -107,7 +108,7 @@ fn put_branch(
     grid: &mut CellGrid,
     (row, area): (u16, Rect),
     shown: &TaskRow<'_>,
-    bg: Color,
+    look: BlockRow,
     theme: &UiTheme,
 ) {
     if shown.kind != ChatBlockKind::Subtask {
@@ -117,14 +118,7 @@ fn put_branch(
     let muted = theme.plugin_fg(PluginRole::Muted);
     let room = usize::from(area.width.saturating_sub(LEAD_COLS).min(BRANCH_COLS));
     let span = [(line.to_owned(), muted, CellModifiers::NONE)];
-    put_spans(
-        grid,
-        row,
-        area.col.saturating_add(LEAD_COLS),
-        &span,
-        room,
-        bg,
-    );
+    look.put(grid, (row, area.col.saturating_add(LEAD_COLS)), &span, room);
 }
 
 /// The mark, the name, the title cut to the room left, and the note against
@@ -134,7 +128,7 @@ fn put_line(
     (row, area): (u16, Rect),
     (start, end): (usize, usize),
     shown: &TaskRow<'_>,
-    bg: Color,
+    look: BlockRow,
     theme: &UiTheme,
 ) {
     let task = shown.task;
@@ -149,9 +143,9 @@ fn put_line(
         return;
     }
     let sign = [(sign.to_owned(), theme.plugin_fg(role), CellModifiers::NONE)];
-    put_spans(grid, row, at(0).saturating_sub(MARK_COLS), &sign, 1, bg);
+    look.put(grid, (row, at(0).saturating_sub(MARK_COLS)), &sign, 1);
     let name = [(task.name.clone(), theme.fg, CellModifiers::BOLD)];
-    put_spans(grid, row, at(0), &name, room, bg);
+    look.put(grid, (row, at(0)), &name, room);
 
     // The note ends as far from the right side as the lines start from the left.
     let mut room = room.saturating_sub(usize::from(LEAD_COLS));
@@ -160,7 +154,7 @@ fn put_line(
     if note > 0 && named + note <= room {
         let fg = theme.plugin_fg(note_role(task.state));
         let span = [(task.note.clone(), fg, CellModifiers::NONE)];
-        put_spans(grid, row, at(room - note), &span, note, bg);
+        look.put(grid, (row, at(room - note)), &span, note);
         room -= note + GAP;
     }
     let room = room.saturating_sub(named);
@@ -171,12 +165,12 @@ fn put_line(
         (row, at(named)),
         (shown.text, start..end, shown.found),
         u16::try_from(shown_cells).unwrap_or(u16::MAX),
-        (theme.fg, bg, CellModifiers::NONE),
+        (look.fg(theme.fg), look.bg, CellModifiers::NONE),
         theme,
     );
     if cut && room > 0 {
         let span = [(ELLIPSIS.to_owned(), theme.fg, CellModifiers::NONE)];
-        put_spans(grid, row, at(named + used), &span, 1, bg);
+        look.put(grid, (row, at(named + used)), &span, 1);
     }
 }
 

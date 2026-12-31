@@ -2,11 +2,9 @@
 //! Who may run a program with `:!`, and what one that fails leaves behind.
 //! `oracle/ex_cases/programs.txt` compares the rest with Neovim.
 
-use std::sync::{Arc, Mutex};
-
 use ruvi_core::editor::{BufferId, EditorState};
 use ruvi_modal::ex_run::{
-    PROGRAM_OUTPUT_COMMAND, PROGRAM_START_COMMAND, ProgramEnd, ProgramOutput, ProgramRunner,
+    PROGRAM_OUTPUT_COMMAND, PROGRAM_START_COMMAND, ProgramEnd, ProgramOutput,
 };
 use ruvi_modal::keymap_spec::{BindEnv, resolve_action};
 use ruvi_modal::{
@@ -14,42 +12,27 @@ use ruvi_modal::{
     ScopeContext,
 };
 
-/// What ran, with what it was given to read.
-type Log = Arc<Mutex<Vec<(String, Option<String>)>>>;
-
-/// Runs nothing, and says that every program printed the same.
-struct Fake {
-    log: Log,
-    output: ProgramOutput,
-}
-
-impl ProgramRunner for Fake {
-    fn run(&self, command: &str, input: Option<String>) -> Result<ProgramOutput, String> {
-        self.log.lock().unwrap().push((command.to_owned(), input));
-        Ok(self.output.clone())
-    }
-}
-
 struct Session {
     editor: EditorState,
     modal: ModalEngine,
-    log: Log,
+    output: ProgramOutput,
+    log: Vec<(String, Option<String>)>,
 }
 
 impl Session {
     fn new(text: &str, printed: &[u8], ended: ProgramEnd) -> Self {
         let mut editor = EditorState::new();
         editor.open_text(text, None);
-        let mut modal = ModalEngine::new();
-        let log = Log::default();
-        modal.set_program_runner(Box::new(Fake {
-            log: Arc::clone(&log),
+        let modal = ModalEngine::new();
+        Self {
+            editor,
+            modal,
             output: ProgramOutput {
                 printed: printed.to_vec(),
                 ended,
             },
-        }));
-        Self { editor, modal, log }
+            log: Vec::new(),
+        }
     }
 
     /// A session whose programs print `out`.
@@ -58,7 +41,23 @@ impl Session {
     }
 
     fn run(&mut self, action: Action) -> Result<DispatchOutcome, ModalError> {
-        self.modal.execute_action(action, &mut self.editor)
+        let outcome = self.modal.execute_action(action, &mut self.editor)?;
+        if matches!(
+            &outcome,
+            DispatchOutcome::Custom(id) if id.as_str() == PROGRAM_START_COMMAND
+        ) {
+            let mut pending = self
+                .modal
+                .take_pending_program()
+                .expect("PROGRAM_START_COMMAND must park a PendingProgram");
+            let command = pending.command().to_owned();
+            let input = pending.take_input();
+            self.log.push((command, input));
+            return self
+                .modal
+                .finish_program(pending, Ok(self.output.clone()), &mut self.editor);
+        }
+        Ok(outcome)
     }
 
     fn keys(&mut self, keys: &str) -> Result<DispatchOutcome, ModalError> {
@@ -81,8 +80,10 @@ impl Session {
     }
 
     fn ran(&self) -> Vec<String> {
-        let log = self.log.lock().unwrap();
-        log.iter().map(|(command, _)| command.clone()).collect()
+        self.log
+            .iter()
+            .map(|(command, _)| command.clone())
+            .collect()
     }
 }
 
@@ -314,7 +315,6 @@ fn async_mode_parks_validated_program_and_applies_result_as_one_undo_step() {
     let mut editor = EditorState::new();
     editor.open_text("pear\napple\n", None);
     let mut modal = ModalEngine::new();
-    modal.enable_async_programs();
 
     let ctx = ScopeContext::new(editor.active_buffer_id());
     let mut outcome = Ok(DispatchOutcome::Continue);
@@ -354,7 +354,6 @@ fn async_finish_refuses_if_buffer_changed_and_drops_queued_commands_on_error() {
     let mut editor = EditorState::new();
     editor.open_text("one\ntwo\n", None);
     let mut modal = ModalEngine::new();
-    modal.enable_async_programs();
 
     let ctx = ScopeContext::new(editor.active_buffer_id());
     let mut outcome = Ok(DispatchOutcome::Continue);

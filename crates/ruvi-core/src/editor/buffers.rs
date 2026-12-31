@@ -1,8 +1,10 @@
 //! Opening, switching, saving and closing buffers, committing edits to them,
 //! and undo/redo.
 
+use super::follow_text::Place;
 use super::scratch::DRAFT_WRITE_ERROR;
 use super::*;
+use crate::io::WriteAs;
 
 impl EditorState {
     /// Whether buffer `id` holds nothing of the user's: it was loaded by
@@ -115,10 +117,15 @@ impl EditorState {
     }
 
     fn take_reloaded(&mut self, id: BufferId, reloaded: Buffer) {
-        if let Some(buf) = self.buffers.get_mut(&id) {
-            buf.replace_from_disk(reloaded);
+        let places = self.places(id, None);
+        let cursor = (self.active_buffer_id() == id).then(|| self.cursor());
+        let Some(buf) = self.buffers.get_mut(&id) else {
+            return;
+        };
+        match buf.replace_from_disk(reloaded, cursor) {
+            Some(edits) => self.sync_windows_with(id, &edits, &places),
+            None => self.sync_windows_for_buffer(id, BufferEdits::Reset),
         }
-        self.sync_windows_for_buffer(id, BufferEdits::Reset);
         self.invalidate_diff_cache_for_buffer(id);
     }
 
@@ -157,6 +164,31 @@ impl EditorState {
         path: Option<&Path>,
         force: bool,
     ) -> Result<PathBuf, IoError> {
+        self.write_buffer(bid, path, force, WriteAs::Copy)
+    }
+
+    /// Saves the active buffer to `path` and goes on in that file (`:saveas`).
+    ///
+    /// # Errors
+    /// Why it was not saved; the buffer keeps its file then.
+    pub fn save_active_as(&mut self, path: &Path, force: bool) -> Result<PathBuf, IoError> {
+        let bid = self.active_buffer_id();
+        let saved = self.write_buffer(bid, Some(path), force, WriteAs::NewName)?;
+        let path = self.buffers[&bid].path().cloned();
+        let marks = self.global_marks.values_mut();
+        for mark in marks.filter(|mark| mark.buffer_id == Some(bid)) {
+            mark.path.clone_from(&path);
+        }
+        Ok(saved)
+    }
+
+    fn write_buffer(
+        &mut self,
+        bid: BufferId,
+        path: Option<&Path>,
+        force: bool,
+        write_as: WriteAs,
+    ) -> Result<PathBuf, IoError> {
         if self.unsaved.scratch.contains(&bid) {
             return Err(IoError::Io(std::io::Error::other(
                 "E382: Cannot write, this is a scratch buffer",
@@ -168,10 +200,11 @@ impl EditorState {
         if let Some(path) = path.filter(|path| self.open_elsewhere(bid, path)) {
             return Err(IoError::OpenElsewhere(path.to_path_buf()));
         }
+        let places = self.places(bid, None);
         let buf = self.buffers.get_mut(&bid).ok_or(IoError::NoFileName)?;
-        let (path, edits) = io::save_and_complete(buf, path, force)?;
+        let (path, edits) = io::save_and_complete(buf, path, force, write_as)?;
         if !edits.is_empty() {
-            self.sync_windows_for_buffer(bid, BufferEdits::Incremental(&edits));
+            self.sync_windows_with(bid, &edits, &places);
             self.invalidate_diff_cache_for_buffer(bid);
         }
         Ok(path)
@@ -227,6 +260,7 @@ impl EditorState {
             self.undo_origin = None;
         }
         let cursor_after = tx.cursor_after;
+        let places = self.places(buffer_id, Some(self.active_window));
         let edits = {
             let buf = self
                 .buffers
@@ -245,7 +279,7 @@ impl EditorState {
             win.cursor = CharIdx(c.0.min(max_char));
         }
 
-        self.sync_windows_for_buffer(buffer_id, BufferEdits::Incremental(&edits));
+        self.sync_windows_with(buffer_id, &edits, &places);
         self.invalidate_diff_cache_for_buffer(buffer_id);
         if self.windows[&self.active_window].buffer_id == buffer_id {
             self.sync_scrollbind_from_active(old_top);
@@ -276,6 +310,7 @@ impl EditorState {
         if self.unsaved.scratch.contains(&bid) {
             return Err(TxError::NotModifiable);
         }
+        let places = self.places(bid, Some(self.active_window));
         let outcome = {
             let buf = self
                 .buffers
@@ -290,7 +325,7 @@ impl EditorState {
             {
                 win.cursor = CharIdx(c.0.min(max_char));
             }
-            self.sync_windows_for_buffer(bid, BufferEdits::Incremental(&out.input_edits));
+            self.sync_windows_with(bid, &out.input_edits, &places);
             self.invalidate_diff_cache_for_buffer(bid);
             self.sync_scrollbind_from_active(old_top);
         }
@@ -305,6 +340,7 @@ impl EditorState {
         if self.unsaved.scratch.contains(&bid) {
             return Err(TxError::NotModifiable);
         }
+        let places = self.places(bid, Some(self.active_window));
         let outcome = {
             let buf = self
                 .buffers
@@ -319,7 +355,7 @@ impl EditorState {
             {
                 win.cursor = CharIdx(c.0.min(max_char));
             }
-            self.sync_windows_for_buffer(bid, BufferEdits::Incremental(&out.input_edits));
+            self.sync_windows_with(bid, &out.input_edits, &places);
             self.invalidate_diff_cache_for_buffer(bid);
             self.sync_scrollbind_from_active(old_top);
         }
@@ -391,6 +427,15 @@ impl EditorState {
         ensure_cursor_visible_in_window(win, buf);
         self.sync_scrollbind_from_active(old_top);
         self.refresh_diff_cache();
+    }
+
+    /// Shows `edits` of `buffer_id` in its windows, with the cursors that were
+    /// at `places` still on their text.
+    fn sync_windows_with(&mut self, buffer_id: BufferId, edits: &[InputEdit], places: &[Place]) {
+        self.follow_text(places, edits);
+        self.follow_places(buffer_id, edits);
+        self.sync_windows_for_buffer(buffer_id, BufferEdits::Incremental(edits));
+        self.keep_heights(places);
     }
 
     pub(super) fn sync_windows_for_buffer(&mut self, buffer_id: BufferId, edits: BufferEdits<'_>) {

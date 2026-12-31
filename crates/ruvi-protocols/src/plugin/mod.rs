@@ -98,6 +98,7 @@ pub fn plugin_method_access(method: &str) -> Option<Access> {
         | m::HOME_UPDATE
         | m::HOME_CLOSE
         | m::UI_INPUT_RESTORE
+        | m::UI_INPUT_SUBJECT
         | m::UI_INPUT_STATUS => Access::Needs(UI),
         m::EDITOR_OPEN => Access::Needs(UI_AND_PROJECT_READ),
         m::EDITOR_STATE | m::EDITOR_TEXT | m::EDITOR_SUBSCRIBE | m::EDITOR_DIAGNOSTICS => {
@@ -165,6 +166,7 @@ pub const PLUGIN_METHODS: &[&str] = &[
     methods::HOME_UPDATE,
     methods::HOME_CLOSE,
     methods::UI_INPUT_RESTORE,
+    methods::UI_INPUT_SUBJECT,
     methods::UI_INPUT_STATUS,
     methods::PACKAGES_LIST,
     methods::PACKAGES_RUN,

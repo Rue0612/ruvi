@@ -3,11 +3,10 @@
 //! example.
 
 use ruvi_protocols::plugin::Span;
-use ruvi_tui::ui::{CellGrid, CellModifiers, UiTheme};
+use ruvi_tui::ui::{CellGrid, CellModifiers, CellStyle, UiTheme};
 
 use super::home::home_color;
 use super::view_style::span_modifiers;
-use crate::features::file_tree::write_sanitized_graphemes;
 
 /// Between the name of the tab and the status.
 const SEPARATOR: &str = " · ";
@@ -29,8 +28,9 @@ pub(crate) fn render(status: &[Span], row: u16, end: u16, grid: &mut CellGrid, t
     }
     let mut used = 0;
     let mut put = |text: &str, fg, modifiers| {
-        let bg = theme.statusline_bg;
-        used = write_sanitized_graphemes(grid, row, start, used, max, text, fg, bg, modifiers);
+        let col = start.saturating_add(u16::try_from(used).unwrap_or(u16::MAX));
+        let style = CellStyle::new(fg, theme.statusline_bg, modifiers);
+        used += grid.write_text(row, col, max.saturating_sub(used), text, style);
     };
     put(SEPARATOR, theme.statusline_fg, CellModifiers::NONE);
     for span in status {

@@ -43,12 +43,17 @@ A file keeps its tab once you edit it or pin it with `<leader>k`, `:pin` or a do
 - `:tabnew [file]` (`:tabe`) — New tab, or the tab the file already has
 - `:tabc` (`:tabclose`) — Close the tab and its files
 - `:pin` — Keep the preview tab (`:help preview-tab`)
-- `gt` / `:tabn` / `:bn` — Next tab
-- `gT` / `:tabp` / `:bp` — Previous tab
+- `gt` / `:tabn` / `:bn` — Next tab; `3gt` goes to the third tab
+- `gT` / `:tabp` / `:bp` — Previous tab; `3gT` goes three back
 
 With `mouse = true`, click a tab to open it. The tab under the mouse shows a close icon (`tab_close_button`), and clicking it closes that tab. Closing a tab closes its files (`:help open-files`).
 
-` 2+ main.rs ` means two windows (`2`), unsaved changes (`+`) and the file name. Files with the same name also show the folders that tell them apart: `core/lib.rs`, `tui/lib.rs`. Plugin tabs show the plugin's title. A mark starts each tab: a blue `┃` on the current one, a gray one on the others. The preview tab (`:help preview-tab`) has a gray dotted mark `┋` and an italic name. When the tabs don't fit, the bar shows the group with the current tab, and `‹3` and `5›` count the hidden ones on each side: click a count to go there. `showtabline`: `0` never, `1` with two or more tabs (default), `2` always. Theme keys: `tabline_fg`, `tabline_bg`, `tabline_active_fg`, `tabline_active_bg`, `tabline_indicator_fg`, `tabline_inactive_indicator_fg`, `tabline_fill_bg`, `tabline_count_fg`, `tabline_hidden_fg`, `tabline_hover_bg`, `tabline_close_fg`, `tabline_preview_fg`.
+The current tab stands apart: a thin stripe, a gap and a block in one color. The tab under the mouse has the same shape in its own color. Terminals don't say when the pointer leaves their window, so the color then stays until the next key or until the window loses the focus. After the name, a tab has one mark:
+
+- A small block with a number — Errors in the file (`9+` above nine)
+- `●` — Unsaved changes. A file with errors shows only their number; closing it still asks first
+
+Files with the same name also show the folders that tell them apart: `core/lib.rs`, `tui/lib.rs`. Plugin tabs show the plugin's title. The preview tab (`:help preview-tab`) has a dotted mark `┋` and an italic name. When the tabs don't fit, the bar shows the group with the current tab, and `‹3` and `5›` count the hidden ones on each side: click a count to go there. `showtabline`: `0` never, `1` with two or more tabs (default), `2` always. Theme keys: `tabline_fg`, `tabline_bg`, `tabline_active_fg`, `tabline_active_bg`, `tabline_fill_bg`, `tabline_hidden_fg`, `tabline_hover_fg`, `tabline_hover_bg`, `tabline_close_fg`, `tabline_preview_fg`. The number of errors has the colors of `diagnostic_error_block_bg`.
 
 ## Quickfix & Location Lists
 

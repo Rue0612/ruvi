@@ -3,7 +3,7 @@
 //! sends all of them at once, so it never hears where the cursor is.
 
 use ruvi_protocols::plugin::{Span, View, ViewDetail};
-use ruvi_tui::ui::{CellGrid, PluginRole, UiTheme};
+use ruvi_tui::ui::{BlockRow, CellGrid, PluginRole, UiTheme};
 
 use super::super::views::can_stop;
 use super::{Layout, Look, Shown, put_span, put_text, wrap_line};
@@ -62,20 +62,66 @@ pub(super) fn draw(shown: Shown<'_>, layout: &Layout, grid: &mut CellGrid, theme
     let rows: Vec<_> = lines.flat_map(|line| wrap_line(line, cols)).collect();
     let room = usize::from(area.height);
     let cut = rows.len() > room;
-    let fits = if cut { room - 1 } else { room };
-    for (row, segments) in (area.row..).zip(rows.into_iter().take(fits)) {
-        let mut off = 0;
-        for (text, (style, bg)) in segments {
-            let span = Span { text, style, bg };
-            let back = theme.block_bg();
-            let at = (row, area.col);
-            off = put_span(grid, at, off, cols, &span, back, Look::Plain, theme);
+    if cut && room == 1 {
+        if cols == 0 {
+            return;
         }
+        let off = if cols > 1 {
+            draw_segments(grid, (area.row, area.col), cols - 1, &rows[0], theme)
+        } else {
+            0
+        };
+        let col = area
+            .col
+            .saturating_add(u16::try_from(off).unwrap_or(u16::MAX));
+        put_text(grid, (area.row, col), cols - off, MORE, muted, theme);
+        return;
+    }
+    let fits = if cut { room - 1 } else { room };
+    for (row, segments) in (area.row..).zip(rows.iter().take(fits)) {
+        draw_segments(grid, (row, area.col), cols, segments, theme);
     }
     if cut {
         let last = area.row + area.height - 1;
         put_text(grid, (last, area.col), cols, MORE, muted, theme);
     }
+}
+
+/// Draws styled `segments` at `at` within `max_cols` columns, returning the
+/// columns written.
+fn draw_segments(
+    grid: &mut CellGrid,
+    at: (u16, u16),
+    max_cols: usize,
+    segments: &[(
+        String,
+        (
+            ruvi_protocols::plugin::Style,
+            Option<ruvi_protocols::plugin::Style>,
+        ),
+    )],
+    theme: &UiTheme,
+) -> usize {
+    let back = theme.block_bg();
+    let mut off = 0;
+    for (text, (style, bg)) in segments {
+        let span = Span {
+            text: text.clone(),
+            style: *style,
+            bg: *bg,
+        };
+        off = put_span(
+            grid,
+            at,
+            off,
+            max_cols,
+            &span,
+            BlockRow::plain(back),
+            Look::Plain,
+            theme,
+        );
+    }
+    off
 }
 
 #[cfg(test)]

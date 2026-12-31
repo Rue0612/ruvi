@@ -16,7 +16,7 @@
 //! (`ui/confirm`, `ui/flow/*`, `review/*`, `tab/open`, `editor/open`).
 
 mod arrivals;
-mod browser;
+pub(crate) mod browser;
 mod chat_actions;
 mod chat_images;
 mod chat_mirror;
@@ -29,6 +29,7 @@ mod dispatch;
 mod docked;
 mod docked_keys;
 pub(crate) mod docked_status;
+mod docked_subject;
 pub mod editor;
 pub(crate) mod flow;
 mod help_read;
@@ -36,6 +37,7 @@ pub(crate) mod home;
 mod home_actions;
 mod home_draw;
 mod home_tab;
+mod host_input;
 mod host_ui;
 mod key_hints;
 mod key_name;
@@ -43,6 +45,7 @@ mod keybind;
 mod load;
 pub(crate) use load::own_files;
 mod map_actions;
+mod map_answers;
 mod map_cards;
 mod map_code;
 mod map_marks;
@@ -217,9 +220,9 @@ impl Externals {
     pub fn apply_config(&mut self, config: &RuviConfig) {
         let options = map_minimap::MinimapOptions::of(config);
         self.ui.maps.set_minimap_options(options);
-        self.ui.maps.set_motion_options(config);
+        self.ui.maps.set_options(config);
         self.ui.browser.clone_from(&config.browser);
-        self.ui.docked.image_options.clone_from(&config.images);
+        self.ui.docked.set_image_options(&config.images);
         self.ui.chats.set_image_options(&config.images);
         self.ui.chats.options = chat_tab::ChatOptions::of(config);
     }

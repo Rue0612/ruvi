@@ -20,6 +20,7 @@
 
 use std::cell::RefCell;
 use std::collections::BTreeSet;
+use std::time::{Duration, Instant};
 
 use ruvi_modal::{KeyCode, KeyPress, KeySequence};
 use ruvi_protocols::plugin::{
@@ -138,6 +139,8 @@ struct OpenView {
     scroll: usize,
     /// How `view.lines` wrap, filled when first needed.
     wrapped: RefCell<Option<RowIndex>>,
+    /// How much of its cards was on the screen.
+    reading: RefCell<Reading>,
     /// The room the plugin was last told, as `(cols, rows)`.
     told: Option<(u16, u16)>,
 }
@@ -169,6 +172,9 @@ pub struct PluginViews {
     outbox: Vec<Outgoing>,
     /// What the user asked to copy, or why it can't be.
     to_copy: Option<HostRequest>,
+    /// How long a card must be on the screen before a key answers it
+    /// (`question_delay`).
+    delay: Duration,
 }
 
 impl PluginViews {
@@ -183,6 +189,8 @@ impl PluginViews {
             screen: None,
             outbox: Vec::new(),
             to_copy: None,
+            // Nothing is answered before the delay is known.
+            delay: Duration::MAX,
         }
     }
 
@@ -204,6 +212,7 @@ impl PluginViews {
         }
         field::check(view)?;
         copy::check(view)?;
+        cards::check(view)?;
         details::check(view)?;
         let mut keys = Vec::with_capacity(view.keys.len());
         for (index, key) in view.keys.iter().enumerate() {
@@ -249,6 +258,7 @@ impl PluginViews {
             copied: false,
             scroll: 0,
             wrapped: RefCell::default(),
+            reading: RefCell::default(),
             told: None,
         };
         self.views.insert(self.place_for(owner), open);
@@ -271,7 +281,11 @@ impl PluginViews {
     pub fn update(&mut self, owner: &str, id: ViewId, view: View) -> Result<(), String> {
         let keys = Self::prepare(&view)?;
         let open = self.find(owner, id)?;
-        open.cursor = line_in(&view, open.cursor);
+        let was = open.cursor;
+        open.cursor = line_in(&view, cards::followed(&open.view, was, &view));
+        let read = open.reading.take();
+        let read = read.carried((&open.view, was), (&view, open.cursor));
+        open.reading = RefCell::new(read);
         open.field = field::updated(open.field.take(), &open.view, &view);
         open.copied &= copy::text(&open.view) == copy::text(&view);
         if view.lines.is_empty() {
@@ -344,6 +358,11 @@ impl PluginViews {
 
     /// Handles a key for the topmost view.
     pub(crate) fn handle_key_inner(&mut self, key: KeyPress, term: (u16, u16)) {
+        self.key_at(key, term, Instant::now());
+    }
+
+    /// The same, for a key pressed at `now`.
+    fn key_at(&mut self, key: KeyPress, term: (u16, u16), now: Instant) {
         let key = key.normalized();
         // What is typed never goes into a field that isn't on the screen.
         if self.is_drawn(Some(term)) && self.field_key(key) {
@@ -361,15 +380,7 @@ impl PluginViews {
             return;
         }
         if let Some(&(_, index)) = top.keys.iter().find(|(press, _)| *press == key) {
-            let params = UiKeyParams {
-                view: top.id,
-                action: top.view.keys[index].action.clone(),
-                line: can_stop(&top.view, top.cursor).then_some(top.cursor),
-            };
-            self.outbox.push(Outgoing::Key {
-                plugin: top.owner.clone(),
-                params,
-            });
+            self.press(index, term, now);
             return;
         }
         let rows = self.layout_of(top, term).map_or(1, |l| l.rows());
@@ -464,8 +475,13 @@ mod cursor;
 pub(super) use cursor::can_stop;
 use cursor::line_in;
 
+#[path = "views_cards.rs"]
+pub(super) mod cards;
 #[path = "views_copy.rs"]
 pub(super) mod copy;
+#[path = "views_reading.rs"]
+mod reading;
+use reading::Reading;
 #[path = "views_field.rs"]
 pub(super) mod field;
 use field::Field;

@@ -302,6 +302,11 @@ pub struct UiFlowOpenParams {
     /// own with `folder`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub folders: Vec<String>,
+    /// The `open-folder` cards that stay on the screen while the user is on
+    /// the map of one of them, such as the projects that are open. The others
+    /// show closed, in this order. It says nothing with fewer than two.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub map_folders: Vec<String>,
     /// What the map is called beside the names of the other ways to see the
     /// flow; `Map` when left out.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -379,6 +384,9 @@ pub struct UiFlowUpdateParams {
     /// Replace the folders over the timeline when `Some`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub folders: Option<Vec<String>>,
+    /// Replace the open folders that stay on the screen when `Some`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub map_folders: Option<Vec<String>>,
     /// Replace the line over an `around` map when `Some`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub summary: Option<Vec<FlowSpan>>,

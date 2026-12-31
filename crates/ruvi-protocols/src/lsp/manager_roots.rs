@@ -24,6 +24,11 @@ pub(super) enum AttachState {
     Untrusted(ServerKey),
     /// Nothing may run for this file.
     OffLimits(ServerKey),
+    /// This server named the file, and the user has not said yet whether it
+    /// may answer in library files.
+    AskLibraries(ServerKey),
+    /// The user keeps servers out of the libraries of the project.
+    NoLibraries,
     /// Startup already failed and has not been forgotten.
     Failed,
 }

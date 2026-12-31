@@ -192,7 +192,7 @@ impl Plugin for RenameBox {
         match input_key(key) {
             InputKey::Submit => self.submit(cx),
             InputKey::Leave => self.open = None,
-            InputKey::Edit(edit) => edit(&mut open.field),
+            InputKey::Move(edit) | InputKey::Edit(edit) => edit(&mut open.field),
             InputKey::Insert('\n') | InputKey::Ignore => {}
             InputKey::Insert(ch) => {
                 let text = ch.encode_utf8(&mut [0; 4]).to_owned();
@@ -226,6 +226,7 @@ impl Plugin for RenameBox {
         let inner = draw_block(grid, area, &BLOCK, theme);
         tint_bar(grid, area, theme.float_border_fg, theme);
         let view = DockedInputView {
+            subject: None,
             prompt: "",
             placeholder: PLACEHOLDER,
             input: &open.field,

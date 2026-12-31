@@ -13,6 +13,7 @@ mod diff;
 mod diff_tests;
 mod float;
 mod folds;
+mod follow_text;
 mod git_changes;
 mod git_signs;
 mod git_views;
@@ -278,25 +279,6 @@ pub struct CmdlineCompletionSnapshot {
     pub total: usize,
 }
 
-/// Snapshot of a floating window overlay for rendering.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct FloatSnapshot {
-    /// Floating window identifier.
-    pub id: FloatId,
-    /// Optional border title.
-    pub title: Option<String>,
-    /// Text lines inside the float.
-    pub lines: Vec<String>,
-    /// Top-left terminal row.
-    pub row: u16,
-    /// Top-left terminal column.
-    pub col: u16,
-    /// Outer width in terminal cells.
-    pub width: u16,
-    /// Outer height in terminal cells.
-    pub height: u16,
-}
-
 /// Visual selection shape rendered for the active window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum VisualSelectionKind {
@@ -332,8 +314,8 @@ pub struct TabSnapshot {
     pub active: bool,
     /// `true` if any window in this tabpage displays a modified buffer.
     pub dirty: bool,
-    /// Number of windows in this tabpage (shown before the label when above 1).
-    pub window_count: usize,
+    /// Errors in the files of this tabpage, each file counted once.
+    pub errors: usize,
     /// `true` if the mouse is over this tab.
     pub hovered: bool,
     /// `true` if this is the preview tab, which the next file only looked
@@ -432,8 +414,6 @@ pub struct RenderSnapshot {
     pub status_msg_error: bool,
     /// First row of `status_msg` on its page.
     pub status_msg_top: usize,
-    /// Floating window overlays.
-    pub floats: Vec<FloatSnapshot>,
     /// Float anchored at the cursor of the active window, if any.
     pub cursor_float: Option<CursorFloatSnapshot>,
     /// The signature of the call being typed, above the cursor.
@@ -635,7 +615,6 @@ pub struct EditorState {
     completion_menu: Option<CursorFloatSnapshot>,
     /// The signature of the call being typed; it stays while typing too.
     signature: Option<CursorFloatSnapshot>,
-    floats: Vec<FloatSnapshot>,
     visual_selection: Option<VisualSelectionSnapshot>,
     search_highlights: Arc<SearchRows>,
     /// The buffer `search_highlights` are for.
@@ -754,7 +733,6 @@ impl EditorState {
             cursor_float: None,
             signature: None,
             completion_menu: None,
-            floats: Vec::new(),
             visual_selection: None,
             search_highlights: Arc::new(BTreeMap::new()),
             search_buffer: BufferId(0),
@@ -983,17 +961,6 @@ impl EditorState {
     /// Replaces the [`Clipboard`] backend (e.g., swapping in lazy `arboard` after Frame 1).
     pub fn set_clipboard(&mut self, clipboard: Box<dyn Clipboard>) {
         self.clipboard = clipboard;
-    }
-
-    /// Replaces the active floating window overlays.
-    pub fn set_floats(&mut self, floats: Vec<FloatSnapshot>) {
-        self.floats = floats;
-    }
-
-    /// Returns current floating window overlays.
-    #[must_use]
-    pub fn floats(&self) -> &[FloatSnapshot] {
-        &self.floats
     }
 
     /// Allocates a unique [`FloatId`] for a plugin or overlay float.
@@ -1361,7 +1328,7 @@ mod tests {
     }
 
     #[test]
-    fn tabline_shows_by_option_and_counts_windows() {
+    fn tabline_shows_by_option() {
         assert!(!tabline_visible(1, 1, 24));
         assert!(tabline_visible(1, 2, 24));
         assert!(tabline_visible(2, 1, 24));
@@ -1376,7 +1343,7 @@ mod tests {
         ed.split_active(SplitAxis::Vertical, true);
         let tabs = ed.tab_snapshots();
         assert_eq!(tabs[0].label, "lib.rs");
-        assert_eq!(tabs[0].window_count, 2);
+        assert_eq!(ed.active_tab_window_count(), 2);
 
         assert!(!ed.tabline_shown(24));
         ed.set_showtabline(2);

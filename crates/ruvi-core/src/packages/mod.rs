@@ -43,6 +43,16 @@ use crate::treesitter::{
 };
 use queries::ExtraQueries;
 
+/// Package names are used as directory names, so they are restricted to
+/// non-empty ASCII `[A-Za-z0-9_-]` without a leading `.` or `-`.
+#[must_use]
+pub fn valid_name(s: &str) -> bool {
+    !s.is_empty()
+        && !s.starts_with(['.', '-'])
+        && s.chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+}
+
 /// Errors from reading catalogs, fetching or installing packages.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum PackageError {
@@ -146,9 +156,7 @@ impl GitSource {
         std::fs::create_dir_all(dest).map_err(|e| git_err(e.to_string()))?;
         let git = |args: &[&str]| git::git_within(dest, &self.url, args, limits);
         git(&["init", "--quiet"])?;
-        git(&[
-            "fetch", "--quiet", "--depth", "1", "--", &self.url, &self.rev,
-        ])?;
+        git::fetch_within(dest, &self.url, &self.rev, limits)?;
         git(&["checkout", "--quiet", "--detach", "FETCH_HEAD"])?;
         let actual = git(&["rev-parse", "HEAD"])?;
         if !actual.eq_ignore_ascii_case(&self.rev) {
@@ -271,12 +279,7 @@ impl Catalog {
             ..Self::default()
         };
         for spec in file.grammar {
-            let valid = |s: &str| {
-                !s.is_empty()
-                    && s.chars()
-                        .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
-            };
-            if !valid(&spec.name) {
+            if !valid_name(&spec.name) {
                 return Err(PackageError::Catalog(format!(
                     "invalid name `{}`",
                     spec.name
@@ -321,6 +324,19 @@ impl Catalog {
     /// # Errors
     /// Returns [`PackageError::Unknown`] if any of them is not in the catalog.
     pub fn grammar_install_order(&self, name: &str) -> Result<Vec<&GrammarSpec>, PackageError> {
+        self.grammar_install_order_many(&[name])
+    }
+
+    /// Every grammar in `names` plus everything they inherit or require,
+    /// deduplicated and ordered with dependencies first.
+    ///
+    /// # Errors
+    /// Returns [`PackageError::Unknown`] if any grammar or dependency is not in
+    /// the catalog.
+    pub fn grammar_install_order_many(
+        &self,
+        names: &[&str],
+    ) -> Result<Vec<&GrammarSpec>, PackageError> {
         fn visit<'a>(
             catalog: &'a Catalog,
             name: &str,
@@ -344,7 +360,9 @@ impl Catalog {
             Ok(())
         }
         let mut order = Vec::new();
-        visit(self, name, &mut order)?;
+        for &name in names {
+            visit(self, name, &mut order)?;
+        }
         Ok(order)
     }
 }
@@ -370,15 +388,52 @@ pub fn install_grammar_pinned(
     name: &str,
     lock: Option<&lock::Lockfile>,
 ) -> Result<Vec<String>, PackageError> {
-    let order = catalog.grammar_install_order(name)?;
+    install_grammars_pinned(catalog, packages_dir, &[name], lock)
+}
+
+/// Batch version of [`install_grammar_pinned`]: installs every grammar in
+/// `names` and their transitive dependencies in one atomic staging batch,
+/// deduplicating shared dependencies and reusing a single shared query
+/// checkout across the batch.
+///
+/// # Errors
+/// Fails if any grammar is unknown, cannot be fetched, or does not compile.
+pub fn install_grammars_pinned(
+    catalog: &Catalog,
+    packages_dir: &Path,
+    names: &[&str],
+    lock: Option<&lock::Lockfile>,
+) -> Result<Vec<String>, PackageError> {
+    let Some(&first) = names.first() else {
+        return Ok(Vec::new());
+    };
+    let order = catalog.grammar_install_order_many(names)?;
     let io_err = |e: std::io::Error| PackageError::Install {
-        name: name.to_owned(),
+        name: first.to_owned(),
         message: e.to_string(),
     };
     let staging = store::staging_dir(packages_dir).map_err(io_err)?;
     let mut extra = ExtraQueries::new(catalog.query_source(), staging.path());
+    install_grammars_staged(
+        catalog,
+        packages_dir,
+        staging.path(),
+        &order,
+        lock,
+        &mut extra,
+    )
+}
+
+fn install_grammars_staged(
+    catalog: &Catalog,
+    packages_dir: &Path,
+    staging: &Path,
+    order: &[&GrammarSpec],
+    lock: Option<&lock::Lockfile>,
+    extra: &mut ExtraQueries<'_>,
+) -> Result<Vec<String>, PackageError> {
     let mut built = Vec::new();
-    for spec in order {
+    for &spec in order {
         let locked = lock.and_then(|l| l.grammar(&spec.name));
         let mut spec = spec.clone();
         if let Some(locked) = locked {
@@ -390,10 +445,10 @@ pub fn install_grammar_pinned(
         let download = known.as_ref().map(|k| k.download.clone());
         let download = download.unwrap_or_default();
         let (dir, queries_rev) = if let Some(here) = download.get(&servers::current_platform()) {
-            let dir = prebuilt::install(&spec, here, staging.path())?;
+            let dir = prebuilt::install(&spec, here, staging)?;
             (dir, known.and_then(|k| k.queries_rev))
         } else {
-            let dir = install_one(&spec, staging.path())?;
+            let dir = install_one(&spec, staging)?;
             let rev = locked.and_then(|l| l.queries_rev.as_deref());
             let queries_rev = extra.add_missing(&spec.name, &dir, rev)?;
             (dir, queries_rev)
@@ -403,7 +458,7 @@ pub fn install_grammar_pinned(
     }
     // Compile and open in the staging directory, so a grammar that does not
     // build or open is never installed.
-    let registry = GrammarRegistry::new(Some(staging.path().to_path_buf()));
+    let registry = GrammarRegistry::new(Some(staging.to_path_buf()));
     for built_name in &built {
         registry
             .load(built_name)
@@ -412,9 +467,8 @@ pub fn install_grammar_pinned(
                 message: e.to_string(),
             })?;
     }
-    drop(extra);
     for built_name in &built {
-        let staged = staging.path().join(built_name);
+        let staged = staging.join(built_name);
         drop_source(&staged)
             .and_then(|()| store::commit(packages_dir, built_name, &staged))
             // A version installed before sources were dropped still has one.
@@ -425,6 +479,41 @@ pub fn install_grammar_pinned(
             })?;
     }
     Ok(built)
+}
+
+/// Whether `<packages_dir>/<name>` holds a compiled package whose `grammar.toml`
+/// matches `catalog`'s current `url`, `rev`, [`PACKAGE_FORMAT`], and
+/// `queries_rev`.
+#[must_use]
+pub fn grammar_is_current(catalog: &Catalog, packages_dir: &Path, name: &str) -> bool {
+    let Some(spec) = catalog.grammar(name) else {
+        return false;
+    };
+    let dir = packages_dir.join(name);
+    let Ok(manifest) = read_manifest(&dir) else {
+        return false;
+    };
+    if manifest.name != spec.name
+        || manifest.format != PACKAGE_FORMAT
+        || manifest.url.as_deref() != Some(spec.git.url.as_str())
+        || manifest.rev.as_deref() != Some(spec.git.rev.as_str())
+    {
+        return false;
+    }
+    let queries_ok = match (manifest.queries_rev.as_deref(), catalog.query_source()) {
+        (Some(rev), Some(source)) => rev == source.git.rev,
+        (None, Some(source)) => source
+            .files
+            .iter()
+            .all(|f| dir.join("queries").join(f).is_file()),
+        (None, None) => true,
+        (Some(_), None) => false,
+    };
+    if !queries_ok {
+        return false;
+    }
+    std::fs::read_dir(dir.join("lib"))
+        .is_ok_and(|mut entries| entries.any(|e| e.is_ok_and(|e| e.path().is_file())))
 }
 
 /// Installed grammars that come from `catalog` but were installed with an

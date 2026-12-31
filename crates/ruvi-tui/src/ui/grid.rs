@@ -2,9 +2,34 @@
 
 use std::collections::HashMap;
 
+use unicode_segmentation::UnicodeSegmentation;
+use unicode_width::UnicodeWidthStr;
+
 pub use crate::ui::cell_modifiers::CellModifiers;
 use crate::ui::inline_text::InlineText;
-use crate::ui::sanitize::sanitize_grapheme;
+use crate::ui::sanitize::{sanitize_grapheme, sanitize_text};
+
+/// Marks text truncated to fit a bounded column width.
+pub(super) const ELLIPSIS: &str = "…";
+
+/// Styling applied when writing text into a [`CellGrid`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct CellStyle {
+    /// Foreground color.
+    pub fg: Color,
+    /// Background color (`Color::Reset` preserves terminal transparency).
+    pub bg: Color,
+    /// Text styling modifiers.
+    pub modifiers: CellModifiers,
+}
+
+impl CellStyle {
+    /// Creates a [`CellStyle`] from foreground color, background color, and modifiers.
+    #[must_use]
+    pub const fn new(fg: Color, bg: Color, modifiers: CellModifiers) -> Self {
+        Self { fg, bg, modifiers }
+    }
+}
 
 /// Terminal color value supporting transparent defaults (`Reset`), 24-bit RGB, and 256-color palette indices.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -145,6 +170,7 @@ pub struct CellGrid {
     interner: GraphemeInterner,
     cursor_pos: Option<(u16, u16)>,
     cursor_shape: CursorShape,
+    cursor_color: Option<Color>,
 }
 
 impl Default for CellGrid {
@@ -165,6 +191,7 @@ impl CellGrid {
             interner: GraphemeInterner::new(),
             cursor_pos: None,
             cursor_shape: CursorShape::Block,
+            cursor_color: None,
         }
     }
 
@@ -196,6 +223,17 @@ impl CellGrid {
     pub fn set_cursor(&mut self, pos: Option<(u16, u16)>, shape: CursorShape) {
         self.cursor_pos = pos.filter(|&(r, c)| r < self.height && c < self.width);
         self.cursor_shape = shape;
+    }
+
+    /// The color asked for the terminal's cursor; `None` leaves the terminal's own.
+    #[must_use]
+    pub const fn cursor_color(&self) -> Option<Color> {
+        self.cursor_color
+    }
+
+    /// Asks for a color of the terminal's cursor.
+    pub const fn set_cursor_color(&mut self, color: Option<Color>) {
+        self.cursor_color = color;
     }
 
     /// Returns a slice of all cells in row-major order.
@@ -234,6 +272,7 @@ impl CellGrid {
         }
         self.cursor_pos = None;
         self.cursor_shape = CursorShape::Block;
+        self.cursor_color = None;
     }
 
     /// Returns the cell at `(row, col)`, or `None` if out of bounds.
@@ -340,6 +379,95 @@ impl CellGrid {
         cell.is_continuation = true;
     }
 
+    /// Writes sanitized grapheme clusters of `text` starting at `(row, col)`,
+    /// hard-clipping at `max_cols` and the grid width.
+    ///
+    /// Returns the number of terminal columns written. Zero-width graphemes are
+    /// skipped, and width-2 graphemes mark their trailing cell as a continuation.
+    pub fn write_text(
+        &mut self,
+        row: u16,
+        col: u16,
+        max_cols: usize,
+        text: &str,
+        style: CellStyle,
+    ) -> usize {
+        if row >= self.height || col >= self.width || max_cols == 0 {
+            return 0;
+        }
+        let clean = sanitize_text(text);
+        self.write_sanitized(row, col, max_cols, clean.as_ref(), style)
+    }
+
+    /// Writes sanitized grapheme clusters of `text` starting at `(row, col)`,
+    /// truncating with an ellipsis (`…`) if `text` overflows `max_cols` or the
+    /// remaining grid width.
+    ///
+    /// Returns the number of terminal columns written (including any ellipsis).
+    pub fn write_text_truncated(
+        &mut self,
+        row: u16,
+        col: u16,
+        max_cols: usize,
+        text: &str,
+        style: CellStyle,
+    ) -> usize {
+        if row >= self.height || col >= self.width || max_cols == 0 {
+            return 0;
+        }
+        let budget = max_cols.min(usize::from(self.width - col));
+        let clean = sanitize_text(text);
+        let total: usize = clean.graphemes(true).map(UnicodeWidthStr::width).sum();
+        if total == 0 {
+            return 0;
+        }
+        let truncated = total > budget;
+        let ellipsis_w = UnicodeWidthStr::width(ELLIPSIS);
+        let limit = if truncated {
+            budget.saturating_sub(ellipsis_w)
+        } else {
+            budget
+        };
+        let mut used = self.write_sanitized(row, col, limit, clean.as_ref(), style);
+        if truncated && used.saturating_add(ellipsis_w) <= budget {
+            let c = col.saturating_add(u16::try_from(used).unwrap_or(u16::MAX));
+            self.set_cell(row, c, ELLIPSIS, style.fg, style.bg, None, style.modifiers);
+            used += ellipsis_w;
+        }
+        used
+    }
+
+    fn write_sanitized(
+        &mut self,
+        row: u16,
+        col: u16,
+        max_cols: usize,
+        clean: &str,
+        style: CellStyle,
+    ) -> usize {
+        if row >= self.height || col >= self.width || max_cols == 0 {
+            return 0;
+        }
+        let budget = max_cols.min(usize::from(self.width - col));
+        let mut used = 0usize;
+        for g in clean.graphemes(true) {
+            let gw = UnicodeWidthStr::width(g);
+            if gw == 0 {
+                continue;
+            }
+            if used.saturating_add(gw) > budget {
+                break;
+            }
+            let c = col.saturating_add(u16::try_from(used).unwrap_or(u16::MAX));
+            self.set_cell(row, c, g, style.fg, style.bg, None, style.modifiers);
+            if gw == 2 {
+                self.set_continuation(row, c + 1, style.fg, style.bg, None, style.modifiers);
+            }
+            used += gw;
+        }
+        used
+    }
+
     /// Resolves a [`CellGrapheme`] stored in this grid to its `&str` representation.
     #[must_use]
     pub fn resolve_grapheme<'a>(&'a self, grapheme: &'a CellGrapheme) -> &'a str {
@@ -427,138 +555,5 @@ impl CellGrid {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn grid_sanitizes_control_bytes_and_interns_long_graphemes() {
-        let mut grid = CellGrid::new(10, 2);
-        grid.set_cell(
-            0,
-            0,
-            "\x1b[31m",
-            Color::Reset,
-            Color::Reset,
-            None,
-            CellModifiers::NONE,
-        );
-        assert_eq!(
-            grid.resolve_grapheme(&grid.get(0, 0).unwrap().grapheme),
-            "[31m"
-        );
-
-        grid.set_cell(
-            0,
-            1,
-            "\x1b",
-            Color::Reset,
-            Color::Reset,
-            None,
-            CellModifiers::NONE,
-        );
-        assert_eq!(
-            grid.resolve_grapheme(&grid.get(0, 1).unwrap().grapheme),
-            " "
-        );
-
-        // Rare multi-codepoint grapheme cluster (family emoji + variation selectors)
-        let long_grapheme = "👨\u{200D}👩\u{200D}👧\u{200D}👦\u{FE0F}extra";
-        assert!(long_grapheme.len() > InlineText::CAPACITY);
-        grid.set_cell(
-            1,
-            0,
-            long_grapheme,
-            Color::Rgb(255, 0, 0),
-            Color::Reset,
-            None,
-            CellModifiers::BOLD,
-        );
-        assert_eq!(grid.interner().len(), 1);
-        assert!(matches!(
-            grid.get(1, 0).unwrap().grapheme,
-            CellGrapheme::Interned(_)
-        ));
-        assert_eq!(
-            grid.resolve_grapheme(&grid.get(1, 0).unwrap().grapheme),
-            long_grapheme
-        );
-
-        // Interning the same rare grapheme again reuses the existing ID
-        grid.set_cell(
-            1,
-            1,
-            long_grapheme,
-            Color::Reset,
-            Color::Reset,
-            None,
-            CellModifiers::NONE,
-        );
-        assert_eq!(grid.interner().len(), 1);
-    }
-
-    #[test]
-    fn grid_repairs_split_wide_grapheme_pairs() {
-        let mut grid = CellGrid::new(6, 1);
-        grid.set_cell(
-            0,
-            1,
-            "界",
-            Color::Reset,
-            Color::Reset,
-            None,
-            CellModifiers::NONE,
-        );
-        grid.set_continuation(0, 2, Color::Reset, Color::Reset, None, CellModifiers::NONE);
-
-        // Overwriting the trailing continuation cell clears the orphaned lead cell.
-        grid.set_cell_with_char(
-            0,
-            2,
-            '│',
-            Color::Reset,
-            Color::Reset,
-            None,
-            CellModifiers::NONE,
-        );
-        assert_eq!(
-            grid.resolve_grapheme(&grid.get(0, 1).unwrap().grapheme),
-            " "
-        );
-        assert!(!grid.get(0, 1).unwrap().is_continuation);
-        assert_eq!(
-            grid.resolve_grapheme(&grid.get(0, 2).unwrap().grapheme),
-            "│"
-        );
-        assert!(!grid.get(0, 2).unwrap().is_continuation);
-
-        // Overwriting the lead cell clears the orphaned continuation cell.
-        grid.set_cell(
-            0,
-            3,
-            "🦀",
-            Color::Reset,
-            Color::Reset,
-            None,
-            CellModifiers::NONE,
-        );
-        grid.set_continuation(0, 4, Color::Reset, Color::Reset, None, CellModifiers::NONE);
-        grid.set_cell_with_char(
-            0,
-            3,
-            'x',
-            Color::Reset,
-            Color::Reset,
-            None,
-            CellModifiers::NONE,
-        );
-        assert_eq!(
-            grid.resolve_grapheme(&grid.get(0, 3).unwrap().grapheme),
-            "x"
-        );
-        assert_eq!(
-            grid.resolve_grapheme(&grid.get(0, 4).unwrap().grapheme),
-            " "
-        );
-        assert!(!grid.get(0, 4).unwrap().is_continuation);
-    }
-}
+#[path = "grid_tests.rs"]
+mod tests;

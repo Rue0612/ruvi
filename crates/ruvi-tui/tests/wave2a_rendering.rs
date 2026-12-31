@@ -217,46 +217,46 @@ fn multi_tab_tabline_rendering_and_hit_test_consistency() {
     let mut grid = CellGrid::new(50, 8);
     render_snapshot_to_grid(&snap_multi, &mut grid, &theme);
 
-    // Neovim's built-in tabline: ` [count][+] label ` per tab, nothing after them.
+    // Each label between blanks, and the dot of the unsaved tab after its own.
     let tabline = grid.row_text(0);
-    assert_eq!(tabline, "┃alpha.rs ┃+ 日本語.rs ┃gamma.rs");
+    assert_eq!(tabline, "  alpha.rs   ┃ 日本語.rs ●   gamma.rs");
 
     // Inactive tabs use TabLine colors, the fill after the tabs its own color.
     assert_eq!(grid.get(0, 1).unwrap().bg, theme.tabline.bg);
-    assert_eq!(grid.get(0, 1).unwrap().fg, theme.tabline.fg);
+    assert_eq!(grid.get(0, 2).unwrap().fg, theme.tabline.fg);
     assert_eq!(grid.get(0, 40).unwrap().bg, theme.tabline.fill_bg);
     assert_eq!(grid.get(0, 49).unwrap().bg, theme.tabline.fill_bg);
 
-    // Tab 1: " alpha.rs " -> cols 0..10
-    // Tab 2: " + 日本語.rs " -> cols 10..23 (1 + 1 + 1 + 9 + 1 = 13 cols)
-    // Tab 3: " gamma.rs " -> cols 23..33
-    assert_eq!(grid.get(0, 11).unwrap().bg, theme.tabline.active_bg);
-    assert_eq!(grid.get(0, 11).unwrap().fg, theme.tabline.active_fg);
+    // Tab 1: 2 + 8 + 3 -> cols 0..13
+    // Tab 2: 2 + 9 + 3 -> cols 13..27
+    // Tab 3: 2 + 8 + 3 -> cols 27..40
+    assert_eq!(grid.get(0, 15).unwrap().bg, theme.tabline.active_bg);
+    assert_eq!(grid.get(0, 15).unwrap().fg, theme.tabline.active_fg);
 
     // Hit-test must match every single column of each tab span
     let tc = &snap_multi.tab_close;
-    for c in 0..10 {
+    for c in 0..13 {
         assert_eq!(
             tabline_hit_test(&snap_multi.tabs, tc, 50, c, 0),
             Some(snap_multi.tabs[0].id),
             "col {c}"
         );
     }
-    for c in 10..23 {
+    for c in 13..27 {
         assert_eq!(
             tabline_hit_test(&snap_multi.tabs, tc, 50, c, 0),
             Some(snap_multi.tabs[1].id),
             "col {c}"
         );
     }
-    for c in 23..33 {
+    for c in 27..40 {
         assert_eq!(
             tabline_hit_test(&snap_multi.tabs, tc, 50, c, 0),
             Some(snap_multi.tabs[2].id),
             "col {c}"
         );
     }
-    for c in 33..50 {
+    for c in 40..50 {
         assert_eq!(
             tabline_hit_test(&snap_multi.tabs, tc, 50, c, 0),
             None,

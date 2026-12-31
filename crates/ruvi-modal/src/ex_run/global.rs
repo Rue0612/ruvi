@@ -108,12 +108,15 @@ impl ModalEngine {
     ) -> Result<DispatchOutcome, ModalError> {
         let id = editor.active_buffer_id();
         let mut failed = None;
+        // As in Neovim, each row starts at its first column, but the column
+        // to go back to stays the one from before `:g`.
+        let want = self.column_to_keep(editor);
         // What this command line changed before `:g`.
         let _ = editor.buffer_mut(id).map(Buffer::take_undo_block_edits);
         while let Some(row) = rows.next() {
             self.ex_run.check_interrupt()?;
             set_cursor_row_char_col(editor, row, 0);
-            self.motion_state.curswant = None;
+            self.motion_state.curswant = Some(want);
             match self.run_ex_text(command, Typed::default(), editor) {
                 Ok(outcome) if leaves(&outcome) => return Ok(outcome),
                 // The answer to a question comes after this command.

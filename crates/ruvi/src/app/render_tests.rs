@@ -9,8 +9,10 @@ use ruvi_protocols::lsp::navigate::{NavKind, NavOutcome, SignatureLine};
 use ruvi_tui::ui::CellGrapheme;
 
 use super::*;
+use crate::app::questions::{show_windows, tests::with_views};
 use crate::features::packages;
 use crate::lsp::nav;
+use ruvi_protocols::plugin::View;
 
 const COLS: u16 = 60;
 const ROWS: u16 = 16;
@@ -162,6 +164,41 @@ fn a_long_question_is_allowed_only_after_the_frames_showed_all_of_it() {
         dialog.input(DialogInput::Next);
     }
     panic!("the question never took an answer");
+}
+
+/// Why: a plugin's card is answered only after real frames showed it, and
+/// not while a question hides it (decision 0142).
+#[test]
+fn a_card_is_answered_only_after_a_frame_showed_it() {
+    let mut screen = Screen::new();
+    let mut services = RuntimeServices::bare(with_views());
+    services.questions.set_delay(Duration::ZERO);
+    let view: View = serde_json::from_value(serde_json::json!({
+        "list": true,
+        "lines": [[{ "text": "cargo test" }]],
+        "cards": [{ "id": "ask", "first": 0, "last": 0, "waits": true }],
+        "keys": [{ "key": "y", "action": "allow", "reads": true }],
+    }))
+    .unwrap();
+    let views = services.plugins.get_mut::<PluginViews>().unwrap();
+    views.open("tools", view).unwrap();
+    show_windows(&screen.editor, &screen.modal, &mut services);
+    screen.services = Some(services);
+    let answered = |screen: &mut Screen| {
+        let plugins = &mut screen.services.as_mut().unwrap().plugins;
+        let registry = screen.modal.registry();
+        plugins.handle_key(KeyPress::char('y'), &screen.editor, registry, (COLS, ROWS));
+        let views = plugins.get_mut::<PluginViews>().unwrap();
+        !views.take_outgoing().is_empty()
+    };
+    assert!(!answered(&mut screen), "no frame yet");
+    assert!(screen.frame().contains("cargo test"));
+    assert!(answered(&mut screen));
+    let no = vec![DialogChoice::new("No", None)];
+    let question = DialogSnapshot::new("Quit?", Vec::new(), no, 0);
+    screen.editor.set_dialog(Some(question));
+    screen.frame();
+    assert!(!answered(&mut screen), "a question is over it");
 }
 
 /// Regression: the packages screen covered half of the progress window and

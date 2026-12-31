@@ -218,7 +218,7 @@ fn pinned_only_hot_reload_displays_restart_notice() {
 }
 
 /// Switching to an uninstalled theme during hot-reload falls back to
-/// `catppuccin-mocha` and shows a single-line warning naming both.
+/// the default theme and shows a single-line warning naming both.
 #[test]
 fn nonexistent_theme_on_hot_reload_shows_fallback_warning() {
     let (_tmp, mut cfg, mut editor, mut modal, mut services) =
@@ -238,7 +238,7 @@ fn nonexistent_theme_on_hot_reload_shows_fallback_warning() {
     assert!(invalidated);
     let msg = modal.status_message().expect("theme fallback warning");
     assert!(msg.contains("nonexistent"), "{msg}");
-    assert!(msg.contains("catppuccin-mocha"), "{msg}");
+    assert!(msg.contains(crate::theme::DEFAULT_THEME), "{msg}");
     assert!(!msg.contains('\n'), "{msg}");
 }
 

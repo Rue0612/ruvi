@@ -41,6 +41,8 @@ struct Inner {
     held: BTreeMap<String, usize>,
     /// The requests that aren't answered yet.
     requests: usize,
+    /// Why the last service ended, when the user should know and doesn't yet.
+    ends: BTreeMap<Key, String>,
     /// The user asked to quit: nothing starts, and no window keeps it.
     quitting: bool,
 }
@@ -198,6 +200,11 @@ impl Table {
         inner.quitting && inner.services.is_empty() && inner.requests == 0
     }
 
+    /// Why the last service of `key` ended, for the user, the first time only.
+    pub(super) fn take_end(&self, key: &Key) -> Option<String> {
+        self.lock().ends.remove(key)
+    }
+
     /// Waits until `key` is neither starting nor ending. Returns whether that
     /// happened before `end`.
     pub(super) fn settle(&self, key: &Key, end: Instant) -> bool {
@@ -268,7 +275,11 @@ fn projects_of(inner: &Inner) -> Vec<Project> {
 
 /// Whether both give a service the same.
 fn is_same(a: &ServiceAccess, b: &ServiceAccess) -> bool {
-    a.granted == b.granted && a.sites == b.sites && a.env == b.env && a.config == b.config
+    a.granted == b.granted
+        && a.sites == b.sites
+        && a.limits == b.limits
+        && a.env == b.env
+        && a.config == b.config
 }
 
 /// The place of one service in the table, until everything of it is gone.
@@ -291,6 +302,11 @@ impl Slot {
     /// Whether it is at work.
     pub(super) fn working(&self, working: bool) {
         self.update(|entry| entry.working = Some(working));
+    }
+
+    /// Keeps `why` it ended, for [`Table::take_end`].
+    pub(super) fn ended_for(&self, why: String) {
+        self.table.lock().ends.insert(self.key.clone(), why);
     }
 
     /// The service takes connections now.

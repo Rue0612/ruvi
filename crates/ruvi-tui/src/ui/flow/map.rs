@@ -4,31 +4,22 @@
 //! rule 4).
 
 use crate::ui::PluginRole;
-use ruvi_core::flow::FlowNodeKind;
 use ruvi_core::flow::FlowSnapshot;
-use ruvi_core::flow::FlowStyle;
-use ruvi_core::flow::map::{
-    GroupTone, MapBox, MapBoxKind, MapLayout, MapLink, MapPlacement, MapView, hidden_label,
-    text_width,
-};
+use ruvi_core::flow::map::{MapLayout, MapLink, MapPlacement, MapView, text_width};
 use ruvi_core::layout::Rect;
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
-use crate::ui::grid::{CellGrid, CellModifiers, Color};
+use crate::ui::grid::{CellGrid, CellModifiers, CellStyle, Color};
 use crate::ui::render::UiTheme;
 use crate::ui::sanitize::sanitize_text;
 
 use super::card_more::draw_more;
-use super::kind_color;
-use super::layers::{FlowMapHit, hit_test_filter_bar, render_filter_bar, style_color};
+use super::layers::{FlowMapHit, hit_test_filter_bar, render_filter_bar};
+use super::tree_box::draw_box;
 
 /// Rows of the tab above the map: the title and the filter pills.
 pub const MAP_HEADER_ROWS: u16 = 1;
-/// The solid line on the left edge of every active box.
-const BOX_LINE: &str = "┃";
-/// The dashed line on the left edge of a dimmed box (non-color cue).
-const BOX_LINE_DIMMED: &str = "┆";
 /// Where a link reaches a box.
 const LINK_ARROW: &str = "▸";
 /// Columns left of a box where the vertical part of its link runs.
@@ -37,8 +28,6 @@ const LINK_ELBOW_OFFSET: usize = 3;
 const TITLE_PILLS_GAP: usize = 2;
 /// Between the steps of the breadcrumb trail on a group's own map.
 const TRAIL_SEPARATOR: &str = " › ";
-/// Columns from a box's left line to its text.
-const TEXT_INSET: usize = 3;
 
 /// The part of `area` the map itself takes, under the header.
 #[must_use]
@@ -102,7 +91,7 @@ pub fn render_map_tab(
 ) {
     clear(grid, area, theme);
     let title = heading_text(snapshot, map);
-    let heading = (theme.map.selected_fg, theme.bg, CellModifiers::BOLD);
+    let heading = (heading_fg(theme), theme.bg, CellModifiers::BOLD);
     let title_w = put_text(grid, (area.row, area.col), &title, area.width, heading);
     if let Ok(offset) = u16::try_from(title_w + TITLE_PILLS_GAP)
         && offset < area.width
@@ -203,91 +192,13 @@ pub fn hit_test_map_tab<'a>(
     map.hit_test(x, y).map(FlowMapHit::Node)
 }
 
-fn box_styles(b: &MapBox, theme: &UiTheme) -> (Style, Style, Style) {
-    let bg = if b.selected {
-        theme.map.selected_bg
+/// The color of the tab's title. The selected box's isn't for the map's own
+/// background when boxes are blocks.
+const fn heading_fg(theme: &UiTheme) -> Color {
+    if theme.map.blocks {
+        theme.fg
     } else {
-        theme.map.node_bg
-    };
-    let mut base_mods = CellModifiers::NONE;
-    if b.selected {
-        base_mods.insert(CellModifiers::MARKED);
-    } else if b.dimmed {
-        base_mods.insert(CellModifiers::DIM);
-    }
-    // Most nodes only explain, so theirs is gray and a color means something.
-    // The line keeps the kind's color when the box is selected, so a risk
-    // or a proof keeps its color while it is read.
-    let line_fg = match b.kind {
-        _ if b.dimmed => theme.plugin_fg(PluginRole::Muted),
-        MapBoxKind::Group { tone, .. } => match tone {
-            GroupTone::Plain => theme.map.group_fg,
-            GroupTone::Ok => kind_color(FlowNodeKind::Tip, theme),
-            GroupTone::Risk => kind_color(FlowNodeKind::Risk, theme),
-        },
-        MapBoxKind::More | MapBoxKind::Open | MapBoxKind::Node(FlowNodeKind::Explain) => {
-            theme.plugin_fg(PluginRole::Muted)
-        }
-        MapBoxKind::Node(kind) => kind_color(kind, theme),
-    };
-    let title = if b.selected {
-        (
-            theme.map.selected_fg,
-            bg,
-            CellModifiers::BOLD | CellModifiers::MARKED,
-        )
-    } else {
-        // Bold tells the title from the line under it.
-        let bold = if b.note.is_empty() {
-            CellModifiers::NONE
-        } else {
-            CellModifiers::BOLD
-        };
-        (theme.fg, bg, base_mods | bold)
-    };
-    ((line_fg, bg, base_mods), title, (theme.fg, bg, base_mods))
-}
-
-fn draw_box(b: &MapBox, canvas: Canvas, grid: &mut CellGrid, theme: &UiTheme) {
-    let (line, title, body) = box_styles(b, theme);
-    let border = if b.dimmed { BOX_LINE_DIMMED } else { BOX_LINE };
-    for dy in 0..b.height {
-        for dx in 0..b.width {
-            put(grid, canvas, (b.x + dx, b.y + dy), " ", line);
-        }
-        put(grid, canvas, (b.x, b.y + dy), border, line);
-    }
-    let text_x = b.x + TEXT_INSET;
-    let end = put_map_text(grid, canvas, (text_x, b.y), &b.title, title);
-    if let MapBoxKind::Group { hidden, .. } = b.kind
-        && hidden > 0
-    {
-        let mut count_mods = CellModifiers::BOLD;
-        if b.selected {
-            count_mods.insert(CellModifiers::MARKED);
-        } else if b.dimmed {
-            count_mods.insert(CellModifiers::DIM);
-        }
-        let count = (theme.map.group_fg, line.1, count_mods);
-        let _ = put_map_text(grid, canvas, (end, b.y), &hidden_label(hidden), count);
-    }
-    let mut at = text_x;
-    for span in &b.note {
-        let fg = match span.style {
-            FlowStyle::Default => body.0,
-            style => style_color(style, theme),
-        };
-        at = put_map_text(
-            grid,
-            canvas,
-            (at, b.y + 1),
-            &span.text,
-            (fg, body.1, body.2),
-        );
-    }
-    let first = b.y + 1 + usize::from(!b.note.is_empty());
-    for (i, text) in b.body.iter().enumerate() {
-        let _ = put_map_text(grid, canvas, (text_x, first + i), text, body);
+        theme.map.selected_fg
     }
 }
 
@@ -439,18 +350,11 @@ pub(super) fn put_text(
     max: u16,
     style: Style,
 ) -> usize {
-    let mut used = 0usize;
-    for g in sanitize_text(text).graphemes(true) {
-        let w = UnicodeWidthStr::width(g);
-        if w == 0 {
-            continue;
-        }
-        if used + w > usize::from(max) {
-            break;
-        }
-        let c = col + u16::try_from(used).unwrap_or(u16::MAX);
-        grid.set_cell(row, c, g, style.0, style.1, None, style.2);
-        used += w;
-    }
-    used
+    grid.write_text(
+        row,
+        col,
+        usize::from(max),
+        text,
+        CellStyle::new(style.0, style.1, style.2),
+    )
 }

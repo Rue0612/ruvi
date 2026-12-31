@@ -102,7 +102,7 @@ fn close(tab: u64, save: bool) -> HostRequest {
 #[test]
 fn every_tab_is_listed_with_its_unsaved_mark() {
     let screen = Rig::new().screen();
-    assert!(screen.contains("/work/src/main.rs +"), "{screen}");
+    assert!(screen.contains("/work/src/main.rs ●"), "{screen}");
     assert!(screen.contains("Chat"), "{screen}");
 }
 

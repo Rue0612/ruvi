@@ -165,7 +165,7 @@ external_terminal = ["kitty", "--directory", "{dir}"]
 
 ## Web browser
 
-When a plugin wants to open a web page, such as a sign-in, Ruvi shows the site and the whole address, and opens it only if you say yes. The command is `browser`:
+When a plugin wants to open a web page, such as a sign-in, Ruvi shows the site and the whole address, and opens it only if you say yes. `gx` asks the same about an address in your text. The command is `browser`:
 
 ```toml
 browser = ["firefox", "{url}"]
@@ -173,9 +173,16 @@ browser = ["firefox", "{url}"]
 
 ## Statusline
 
-Works like mini.statusline: mode, Git branch, Git counts (`:help git-signs`), diagnostics, file name, file info, search count and `LINE:COL`. Narrow windows shorten it. The branch shows only for files of the project's repository, and other windows show only their path. `style = "classic"` is a simpler bar.
+From left to right:
 
-Theme keys: `statusline_mode_fg`, `statusline_mode_bg`, `statusline_insert_bg`, `statusline_visual_bg`, `statusline_replace_bg`, `statusline_command_bg`, `statusline_other_bg`, `statusline_devinfo_fg`, `statusline_devinfo_bg`, `statusline_fg`, `statusline_bg`, `statusline_inactive_fg`, `statusline_inactive_bg`.
+- **Mode:** a block in the mode's color, set apart by a stripe and a gap
+- **Git branch**
+- **File:** its path, `●` with unsaved changes, the number of errors and of warnings as small blocks, and the lines Git sees as added, changed and removed (`:help git-signs`)
+- **Search count, file type and `LINE:COL`,** at the right
+
+Infos and hints are counted as `I1` and `H1`. Without colors (`NO_COLOR`) errors and warnings also have their letter, `E2` and `W1`. Narrow windows shorten it. The branch shows only for files of the project's repository, and other windows show only their path. `style = "classic"` is a simpler bar.
+
+Theme keys: `statusline_mode_fg`, `statusline_mode_bg`, `statusline_insert_bg`, `statusline_visual_bg`, `statusline_replace_bg`, `statusline_command_bg`, `statusline_other_bg`, `statusline_devinfo_fg`, `statusline_devinfo_bg`, `statusline_fg`, `statusline_bg`, `statusline_inactive_fg`, `statusline_inactive_bg`. Errors and warnings have the colors of `diagnostic_error_block_bg` and `diagnostic_warn_block_bg`, and Git's counts those of `git_add_fg`, `git_change_fg` and `git_delete_fg`.
 
 ## Key Hints (`which-key`)
 
@@ -273,6 +280,10 @@ A server can run code from the project, such as build scripts. The first time, R
 
 Trust covers one Git repository. Ruvi asks again for another repository inside it, like a clone or a submodule, for each worktree, and for each folder that isn't in a repository. Trusting your home covers only the home itself.
 
+The files of a library, such as one that `gd` opens, are outside the project. Ruvi asks once per project whether the server already running for it can answer there too; no other server starts. `:trust libraries` asks again, to change the answer. After a no, `gd` still opens the file. Only files that this server led you to count, also with a yes.
+
+The edits of a server, such as a rename, apply only when all the files are in folders you trust.
+
 Servers never start in a plugin's folder (`~/.local/share/ruvi/plugin-data/`), where agents keep their worktrees, because nobody has reviewed that code yet. Accept the changes and the servers of your own project see them.
 
 Every dialog in Ruvi uses the same keys. Others are ignored while it is open:
@@ -297,7 +308,7 @@ A small window in the bottom-right corner shows what a server is doing, and whic
 
 ### Hover and go to
 
-- `K` — Documentation in a float; it closes when you move
+- `K` — Documentation in a float; it closes when you move. Links show their text, not their address
 - `<C-k>` in Insert mode — Shows or hides the signature of the call you are typing
 - `grd` / `gd` / `grD` / `grt` / `gri` — Definition, definition, declaration, type, implementation
 - `grr` — References

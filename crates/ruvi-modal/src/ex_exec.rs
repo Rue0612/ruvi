@@ -339,6 +339,7 @@ impl ModalEngine {
                 crate::LSP_RENAME_TO_PREFIX
             )))),
             cmd @ (ExCommand::Trust(_)
+            | ExCommand::CheckHealth
             | ExCommand::LspInfo
             | ExCommand::LspRestart(_)
             | ExCommand::Plugins
@@ -380,6 +381,17 @@ impl ModalEngine {
                 self.status_message.show(entries.join("\n"));
                 Ok(DispatchOutcome::Continue)
             }
+            ExCommand::Buffer(which) => self.go_to_open_file(which.as_deref(), editor),
+            ExCommand::OpenNamed { line } => self.open_named_file(line, editor),
+            ExCommand::Registers(names) => Ok(self.show_registers(&names, editor)),
+            ExCommand::Marks(names) => self.show_marks(&names, editor),
+            ExCommand::Jumps => Ok(self.show_jumps(editor)),
+            ExCommand::SaveAs { path, force } => self.save_as(&path, force, editor),
+            ExCommand::NewEmpty => Ok(self.open_empty(editor)),
+            ExCommand::CharCode => Ok(self.show_char_code(editor)),
+            ExCommand::FileInfo(count) => Ok(self.show_file_info(count, editor)),
+            ExCommand::OpenPage => Self::open_page(editor),
+            ExCommand::TextState { back, distance } => self.go_to_text(back, distance, editor),
             ExCommand::Substitute(spec) => self.execute_substitute_ex(spec, editor),
             ExCommand::Confirm(inner) => {
                 if crate::closing::needs_confirm_prompt(&inner, editor) {

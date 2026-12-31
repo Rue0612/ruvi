@@ -1,6 +1,6 @@
 # Packages
 
-`:packages` shows what Ruvi has installed (grammars, language servers and plugins) and updates, removes and rolls back. Pictures: the default theme, 100×28 cells, without a Nerd Font, in a terminal window frame.
+`:packages` shows what Ruvi has installed (grammars, language servers and plugins) and updates, removes and rolls back. Pictures: the `catppuccin-mocha` theme, 100×28 cells, without a Nerd Font, in a terminal window frame.
 
 ## What it is for
 
@@ -55,8 +55,8 @@ The command is `packages.open` (`:packages`). The keys inside are fixed.
 
 | On screen | Theme key |
 | --- | --- |
-| Box | The shared block: `float_bg` mixed with `fg`, bar in `gutter_fg` |
-| Selected row | `dialog_selected_bg`, bar in `float_border_fg` |
+| Box | The shared block: `dialog_bg`, or `float_bg` mixed with `fg`, bar in `gutter_fg` |
+| Selected row | `dialog_selected_bg`, `dialog_selected_fg` if the theme sets it ([decision 0128](../decisions/0128-the-selected-row-can-be-a-full-block.md)), bar in `float_border_fg` |
 | Details panel | `float_bg`; its title in `float_title_fg` |
 | Text, quiet text, keys | `float_fg`, `gutter_fg`, `dialog_key_fg` |
 | Installed, update available, failed, running | `packages_ok_fg`, `packages_outdated_fg`, `packages_failed_fg`, `packages_busy_fg` |

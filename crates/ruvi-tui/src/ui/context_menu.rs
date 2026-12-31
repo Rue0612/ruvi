@@ -4,19 +4,17 @@
 
 use ruvi_core::layout::Rect;
 use ruvi_core::overlays::{ContextMenu, MenuItem};
-use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
-use super::block::{RIGHT_PAD, TEXT_AT, fill_block, select_block_row};
+use super::block::{RIGHT_PAD, TEXT_AT, fill_block};
+use super::block_row::{BlockRow, select_block_row};
 use super::render::PluginRole;
-use super::{CellGrid, CellModifiers, Color, CursorShape, UiTheme, sanitize_text};
+use super::{CellGrid, CellModifiers, CellStyle, CursorShape, UiTheme, sanitize_text};
 
 /// The line between groups.
 const LINE: &str = "\u{2500}";
 /// What `<CR>` shows as.
 const ENTER_GLYPH: &str = "\u{23ce}";
-/// Marks truncated labels or group names.
-const ELLIPSIS: &str = "\u{2026}";
 /// Indicates additional rows scrolled above the visible window.
 const ARROW_UP: &str = "\u{25b2}";
 /// Indicates additional rows scrolled below the visible window.
@@ -29,13 +27,6 @@ const MIN_HEIGHT: u16 = 1;
 const KEY_GAP: usize = 2;
 /// Columns of blank and line left after a group's name.
 const AFTER_NAME: usize = 3;
-
-#[derive(Clone, Copy)]
-struct CellStyle {
-    fg: Color,
-    bg: Color,
-    modifiers: CellModifiers,
-}
 
 fn key_text(item: &MenuItem) -> &str {
     if item.key == "<CR>" {
@@ -166,38 +157,7 @@ fn put_truncated(
     style: CellStyle,
 ) -> u16 {
     let max = usize::from(end.saturating_sub(col));
-    if max == 0 {
-        return col;
-    }
-    let clean = sanitize_text(text);
-    let total: usize = clean.graphemes(true).map(UnicodeWidthStr::width).sum();
-    let truncated = total > max;
-    let limit = if truncated {
-        max.saturating_sub(ELLIPSIS.width())
-    } else {
-        max
-    };
-    let mut used = 0usize;
-    for g in clean.graphemes(true) {
-        let gw = g.width();
-        if gw == 0 {
-            continue;
-        }
-        if used + gw > limit {
-            break;
-        }
-        let c = col.saturating_add(u16::try_from(used).unwrap_or(u16::MAX));
-        grid.set_cell(row, c, g, style.fg, style.bg, None, style.modifiers);
-        if gw == 2 {
-            grid.set_continuation(row, c + 1, style.fg, style.bg, None, style.modifiers);
-        }
-        used += gw;
-    }
-    if truncated {
-        let c = col.saturating_add(u16::try_from(used).unwrap_or(u16::MAX));
-        grid.set_cell(row, c, ELLIPSIS, style.fg, style.bg, None, style.modifiers);
-        used += ELLIPSIS.width();
-    }
+    let used = grid.write_text_truncated(row, col, max, text, style);
     col.saturating_add(u16::try_from(used).unwrap_or(u16::MAX))
 }
 
@@ -266,21 +226,20 @@ fn draw_overflow_indicators(
     let end = area.left + area.width;
     let style_for = |row: u16| {
         if selected_row == Some(row) {
-            (
-                theme.dialog_selected_bg,
-                CellModifiers::BOLD | CellModifiers::MARKED,
-            )
+            let look = BlockRow::selected(theme);
+            let state = CellModifiers::BOLD | CellModifiers::MARKED;
+            (look.fg(theme.float_border_fg), look.bg, state)
         } else {
-            (theme.block_bg(), CellModifiers::NONE)
+            (theme.float_border_fg, theme.block_bg(), CellModifiers::NONE)
         }
     };
     if area.height == 1 && area.has_above() && area.has_below() {
-        let (bg, mods) = style_for(area.top);
+        let (fg, bg, mods) = style_for(area.top);
         grid.set_cell(
             area.top,
             end.saturating_sub(2),
             ARROW_UP,
-            theme.float_border_fg,
+            fg,
             bg,
             None,
             mods,
@@ -289,7 +248,7 @@ fn draw_overflow_indicators(
             area.top,
             end.saturating_sub(1),
             ARROW_DOWN,
-            theme.float_border_fg,
+            fg,
             bg,
             None,
             mods,
@@ -297,12 +256,12 @@ fn draw_overflow_indicators(
         return;
     }
     if area.has_above() {
-        let (bg, mods) = style_for(area.top);
+        let (fg, bg, mods) = style_for(area.top);
         grid.set_cell(
             area.top,
             end.saturating_sub(1),
             ARROW_UP,
-            theme.float_border_fg,
+            fg,
             bg,
             None,
             mods,
@@ -310,12 +269,12 @@ fn draw_overflow_indicators(
     }
     if area.has_below() {
         let bottom = area.top + area.height - 1;
-        let (bg, mods) = style_for(bottom);
+        let (fg, bg, mods) = style_for(bottom);
         grid.set_cell(
             bottom,
             end.saturating_sub(1),
             ARROW_DOWN,
-            theme.float_border_fg,
+            fg,
             bg,
             None,
             mods,
@@ -345,13 +304,12 @@ pub fn draw_context_menu(grid: &mut CellGrid, theme: &UiTheme, menu: &ContextMen
             continue;
         };
         let selected = index == menu.selected;
-        let (bg, text_mods) = if selected {
+        let (look, text_mods) = if selected {
             selected_row = Some(row);
-            select_block_row(grid, row, block, theme);
-            let state = CellModifiers::BOLD | CellModifiers::MARKED;
-            (theme.dialog_selected_bg, state)
+            let look = select_block_row(grid, row, block, theme);
+            (look, CellModifiers::BOLD | CellModifiers::MARKED)
         } else {
-            (theme.block_bg(), CellModifiers::NONE)
+            (BlockRow::plain(theme.block_bg()), CellModifiers::NONE)
         };
         let text_end = row_text_end(area, row);
         put_truncated(
@@ -361,8 +319,8 @@ pub fn draw_context_menu(grid: &mut CellGrid, theme: &UiTheme, menu: &ContextMen
             text_end,
             key_text(item),
             CellStyle {
-                fg: theme.dialog_key_fg,
-                bg,
+                fg: look.fg(theme.dialog_key_fg),
+                bg: look.bg,
                 modifiers: text_mods,
             },
         );
@@ -374,8 +332,8 @@ pub fn draw_context_menu(grid: &mut CellGrid, theme: &UiTheme, menu: &ContextMen
                 text_end,
                 &item.label,
                 CellStyle {
-                    fg: theme.float_fg,
-                    bg,
+                    fg: look.fg(theme.float_fg),
+                    bg: look.bg,
                     modifiers: text_mods,
                 },
             );
@@ -387,6 +345,9 @@ pub fn draw_context_menu(grid: &mut CellGrid, theme: &UiTheme, menu: &ContextMen
         grid.set_cursor(Some((row, key_at)), CursorShape::Block);
     }
 }
+
+#[cfg(test)]
+use super::grid::ELLIPSIS;
 
 #[cfg(test)]
 #[path = "context_menu_tests.rs"]

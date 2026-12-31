@@ -14,8 +14,6 @@ use std::time::{Duration, Instant};
 use rustix::process::{
     Pid, Signal, WaitId, WaitIdOptions, WaitIdStatus, kill_process_group, waitid,
 };
-#[cfg(test)]
-use ruvi_modal::ex_run::ProgramRunner;
 use ruvi_modal::ex_run::{ProgramEnd, ProgramOutput};
 
 use super::Shell;
@@ -24,6 +22,9 @@ use super::Shell;
 const CHECK: Duration = Duration::from_millis(20);
 /// How long a program has to end by itself after Ctrl-C.
 const GRACE: Duration = Duration::from_millis(500);
+/// How long nothing is printed before a program that ended counts as done,
+/// although one it left behind (`:!viewer file &`) could still print.
+const LEFT_BEHIND: Duration = Duration::from_millis(200);
 const CHUNK_BYTES: usize = 64 * 1024;
 /// Chunks read ahead of the editor.
 const CHUNKS_AHEAD: usize = 16;
@@ -60,15 +61,6 @@ impl Shell {
                 done(result);
             })?;
         Ok(())
-    }
-}
-
-#[cfg(test)]
-impl ProgramRunner for Shell {
-    fn run(&self, command: &str, input: Option<String>) -> Result<ProgramOutput, String> {
-        run_command(&self.path, self.max_printed, command, input, || {
-            self.interrupt.interrupted()
-        })
     }
 }
 
@@ -125,13 +117,23 @@ impl Running {
     /// Waits until the program and whatever else prints for it are done.
     fn follow(&mut self, interrupted: impl Fn() -> bool) -> std::io::Result<ProgramEnd> {
         let mut prints = true;
+        // Since when the program is over and nothing came from what it left behind.
+        let mut quiet_since = Instant::now();
         loop {
+            let status = self.child.try_wait()?;
+            let before = self.printed.len();
             if prints {
                 prints = self.take_chunk();
-            } else if let Some(status) = self.child.try_wait()? {
-                return Ok(status.code().map_or(ProgramEnd::Killed, ProgramEnd::Code));
             } else {
                 thread::sleep(CHECK);
+            }
+            if status.is_none() || self.printed.len() > before {
+                quiet_since = Instant::now();
+            }
+            if let Some(status) = status
+                && (!prints || quiet_since.elapsed() >= LEFT_BEHIND)
+            {
+                return Ok(status.code().map_or(ProgramEnd::Killed, ProgramEnd::Code));
             }
             let stop = if self.printed.len() > self.max_printed {
                 self.printed.truncate(self.max_printed);

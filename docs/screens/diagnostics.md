@@ -1,6 +1,6 @@
 # Diagnostics and the boxes at the cursor
 
-What a language server says about the code, and the small boxes that open at the cursor. `:help config`, under Diagnostics and Language servers, says what each key does. Pictures: default theme, 100×28 cells, with a scripted stand-in language server.
+What a language server says about the code, and the small boxes that open at the cursor. `:help config`, under Diagnostics and Language servers, says what each key does. Pictures: the `catppuccin-mocha` theme, 100×28 cells, with a scripted stand-in language server.
 
 ## What it is for
 
@@ -26,19 +26,19 @@ A plugin's message, or why a debugged program stopped, is under its line and wra
 
 ### A problem (`]d`, `[d`, `<C-w>d`)
 
-A box with a bar in the severity's color and the message, nothing else. Its first line is bold in that color.
+A box with a bar in the severity's color and the message, nothing else. Its first line is bold, in the color of ordinary text.
 
-![A problem](https://raw.githubusercontent.com/Rue0612/ruvi-media/07d9100d5b17e29b6bf896cca776940a112781e0/ruvi/diagnostics-cursor-box/1-diagnostic-f.png)
+![A problem](https://raw.githubusercontent.com/Rue0612/ruvi-media/05418c5dc28dee2be10506f795a3d3c796b4f97b/ruvi/box-colors/problem.png)
 
-Several problems come one under the other, an empty row between them, each with its own color. Long ones wrap at words.
+Several problems come one under the other, an empty row between them, each with its own bar. Long ones wrap at words.
 
-![Several problems](https://raw.githubusercontent.com/Rue0612/ruvi-media/07d9100d5b17e29b6bf896cca776940a112781e0/ruvi/diagnostics-cursor-box/6-several-f.png)
+![Several problems](https://raw.githubusercontent.com/Rue0612/ruvi-media/05418c5dc28dee2be10506f795a3d3c796b4f97b/ruvi/box-colors/several-problems.png)
 
 ### Documentation (`K`) and signature (`<C-k>`)
 
-The same box, with the bar in the accent color. Code in it has the colors of its language: the one its block names, or the file's.
+The same box, with the bar in the accent color. Code in it has the colors of its language: the one its block names, or the file's. A link is its text alone, without the address, since nothing in the box opens it.
 
-![Documentation](https://raw.githubusercontent.com/Rue0612/ruvi-media/d9e5bf29703742b203ae19b51365a154147176b1/ruvi/float-details/1-hover-f.png)
+![Documentation](https://raw.githubusercontent.com/Rue0612/ruvi-media/1b29eea01c04f2d3b8f1b62d9f85b8dbbae67d55/ruvi/doc-links/after.png)
 
 A box by the cursor with more lines than fit says which ones it shows and `C-d/C-u`, the keys that scroll it without entering it.
 
@@ -97,7 +97,7 @@ A box closes when the cursor or the text changes, or when its mode ends. The sig
 
 ## Colors
 
-`diagnostic_error_fg`, `diagnostic_warn_fg`, `diagnostic_info_fg`, `diagnostic_hint_fg`: the mark, the underline, the bar and the message, as its text or as its block. `diagnostic_*_block_bg`: a block of another color than the mark. Its text is the color of the theme that reads best on it, 4.5:1 or more. `float_border_fg`: the bar of the other boxes. `cursorline_bg`: the fill. `syntax.*`: code in a box. `statusline_mode_bg`: matched letters. `plugin_muted_fg`: types in completion. `dialog_selected_bg`: the selected row.
+`diagnostic_error_fg`, `diagnostic_warn_fg`, `diagnostic_info_fg`, `diagnostic_hint_fg`: the mark, the underline, the bar and the message beside the code, as its text or as its block. `float_fg`: the message in a box ([decision 0131](../decisions/0131-the-colors-of-boxes-have-keys.md)). `diagnostic_*_block_bg`: a block of another color than the mark. Its text is the color of the theme that reads best on it, 4.5:1 or more. `float_border_fg`: the bar of the other boxes. `cursorline_bg`: the fill. `syntax.*`: code in a box. `dialog_match_fg`, or `statusline_mode_bg`: matched letters. `plugin_muted_fg`: types in completion. `dialog_selected_bg`: the selected row.
 
 ## Idea or terminal
 

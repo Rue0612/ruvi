@@ -7,7 +7,8 @@ use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
 use crate::ui::block::{Block, RIGHT_PAD, TEXT_AT, draw_block};
-use crate::ui::grid::{CellGrid, CellModifiers, Color, CursorShape};
+use crate::ui::block_row::BlockRow;
+use crate::ui::grid::{CellGrid, CellModifiers, CellStyle, Color, CursorShape};
 use crate::ui::render::UiTheme;
 use crate::ui::sanitize::sanitize_text;
 
@@ -34,7 +35,7 @@ pub(super) fn width(text: &str) -> usize {
     UnicodeWidthStr::width(text)
 }
 
-fn spans_width(spans: &[Span]) -> usize {
+pub(super) fn spans_width(spans: &[Span]) -> usize {
     spans
         .iter()
         .map(|(text, ..)| width(sanitize_text(text).as_ref()))
@@ -52,22 +53,26 @@ pub fn put_spans(grid: &mut CellGrid, row: u16, col: u16, spans: &[Span], max: u
     };
     let mut used = 0usize;
     let mut last_fg = None;
-    'spans: for (text, fg, modifiers) in spans {
-        for g in sanitize_text(text).graphemes(true) {
-            let gw = width(g);
-            if gw == 0 {
-                continue;
-            }
-            if used + gw > limit {
-                break 'spans;
-            }
-            let c = col.saturating_add(u16::try_from(used).unwrap_or(u16::MAX));
-            grid.set_cell(row, c, g, *fg, bg, None, *modifiers);
-            if gw == 2 {
-                grid.set_continuation(row, c + 1, *fg, bg, None, *modifiers);
-            }
-            used += gw;
+    for (text, fg, modifiers) in spans {
+        let clean = sanitize_text(text);
+        let span_w: usize = clean.graphemes(true).map(width).sum();
+        if span_w == 0 {
+            continue;
+        }
+        let c = col.saturating_add(u16::try_from(used).unwrap_or(u16::MAX));
+        let written = grid.write_text(
+            row,
+            c,
+            limit.saturating_sub(used),
+            clean.as_ref(),
+            CellStyle::new(*fg, bg, *modifiers),
+        );
+        if written > 0 {
+            used += written;
             last_fg = Some(*fg);
+        }
+        if written < span_w {
+            break;
         }
     }
     if total > max
@@ -157,47 +162,21 @@ fn write_clamped(
     bg: Color,
     modifiers: CellModifiers,
 ) -> usize {
-    if max_cols == 0 || row >= grid.height() {
-        return 0;
-    }
-    let clean = sanitize_text(text);
-    let total = width(clean.as_ref());
-    if total == 0 {
-        return 0;
-    }
-    if max_cols == 1 && total > 1 {
-        let glyph = clean.graphemes(true).find(|g| width(g) == 1).unwrap_or("!");
-        grid.set_cell(row, start_col, glyph, fg, bg, None, modifiers);
-        return 1;
-    }
-    let truncated = total > max_cols;
-    let limit = if truncated {
-        max_cols.saturating_sub(width(ELLIPSIS))
-    } else {
-        max_cols
-    };
-    let mut used = 0usize;
-    for g in clean.graphemes(true) {
-        let gw = width(g);
-        if gw == 0 {
-            continue;
+    if max_cols == 1 && row < grid.height() && start_col < grid.width() {
+        let clean = sanitize_text(text);
+        if width(clean.as_ref()) > 1 {
+            let glyph = clean.graphemes(true).find(|g| width(g) == 1).unwrap_or("!");
+            grid.set_cell(row, start_col, glyph, fg, bg, None, modifiers);
+            return 1;
         }
-        if used + gw > limit {
-            break;
-        }
-        let c = start_col.saturating_add(u16::try_from(used).unwrap_or(u16::MAX));
-        grid.set_cell(row, c, g, fg, bg, None, modifiers);
-        if gw == 2 {
-            grid.set_continuation(row, c + 1, fg, bg, None, modifiers);
-        }
-        used += gw;
     }
-    if truncated && used < max_cols {
-        let c = start_col.saturating_add(u16::try_from(used).unwrap_or(u16::MAX));
-        grid.set_cell(row, c, ELLIPSIS, fg, bg, None, modifiers);
-        used += width(ELLIPSIS);
-    }
-    used
+    grid.write_text_truncated(
+        row,
+        start_col,
+        max_cols,
+        text,
+        CellStyle::new(fg, bg, modifiers),
+    )
 }
 
 /// Renders a borderless high-contrast fallback banner for a blocking overlay
@@ -212,10 +191,11 @@ pub fn render_compact_fallback(grid: &mut CellGrid, label: &str, exit_hint: &str
     for r in 0..rows {
         fill_row(grid, r, theme.float_fg, theme.float_bg);
     }
-    let banner_bg = theme.dialog_selected_bg;
+    let banner = BlockRow::selected(theme);
+    let (text_fg, key_fg) = (banner.fg(theme.float_fg), banner.fg(theme.dialog_key_fg));
     let banner_rows = rows.min(2);
     for r in 0..banner_rows {
-        fill_row(grid, r, theme.float_fg, banner_bg);
+        fill_row(grid, r, text_fg, banner.bg);
     }
     let max_cols = usize::from(cols);
     let clean_label = sanitize_text(label);
@@ -233,8 +213,8 @@ pub fn render_compact_fallback(grid: &mut CellGrid, label: &str, exit_hint: &str
                 0,
                 max_cols,
                 clean_label.as_ref(),
-                theme.float_fg,
-                banner_bg,
+                text_fg,
+                banner.bg,
                 CellModifiers::BOLD,
             );
             let used = used
@@ -244,8 +224,8 @@ pub fn render_compact_fallback(grid: &mut CellGrid, label: &str, exit_hint: &str
                     u16::try_from(used).unwrap_or(u16::MAX),
                     max_cols.saturating_sub(used),
                     sep,
-                    theme.float_fg,
-                    banner_bg,
+                    text_fg,
+                    banner.bg,
                     CellModifiers::NONE,
                 );
             let _ = write_clamped(
@@ -254,8 +234,8 @@ pub fn render_compact_fallback(grid: &mut CellGrid, label: &str, exit_hint: &str
                 u16::try_from(used).unwrap_or(u16::MAX),
                 max_cols.saturating_sub(used),
                 clean_hint.as_ref(),
-                theme.dialog_key_fg,
-                banner_bg,
+                key_fg,
+                banner.bg,
                 CellModifiers::BOLD,
             );
         } else {
@@ -265,9 +245,9 @@ pub fn render_compact_fallback(grid: &mut CellGrid, label: &str, exit_hint: &str
                 clean_hint.as_ref()
             };
             let fg = if clean_hint.is_empty() {
-                theme.float_fg
+                text_fg
             } else {
-                theme.dialog_key_fg
+                key_fg
             };
             let _ = write_clamped(
                 grid,
@@ -276,7 +256,7 @@ pub fn render_compact_fallback(grid: &mut CellGrid, label: &str, exit_hint: &str
                 max_cols,
                 primary,
                 fg,
-                banner_bg,
+                banner.bg,
                 CellModifiers::BOLD,
             );
         }
@@ -287,8 +267,8 @@ pub fn render_compact_fallback(grid: &mut CellGrid, label: &str, exit_hint: &str
             0,
             max_cols,
             clean_label.as_ref(),
-            theme.float_fg,
-            banner_bg,
+            text_fg,
+            banner.bg,
             CellModifiers::BOLD,
         );
         let _ = write_clamped(
@@ -297,8 +277,8 @@ pub fn render_compact_fallback(grid: &mut CellGrid, label: &str, exit_hint: &str
             0,
             max_cols,
             clean_hint.as_ref(),
-            theme.dialog_key_fg,
-            banner_bg,
+            key_fg,
+            banner.bg,
             CellModifiers::BOLD,
         );
     }

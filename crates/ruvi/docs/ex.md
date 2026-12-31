@@ -15,11 +15,13 @@ A command's name works in any case: `:packages` and `:Packages` are the same, an
 - `:wa` (`:wall`) — Save every changed file. One without a name can't be written: the others are, then an error says so (`:wqa` doesn't quit)
 - `:cq` / `:cquit` — Quit at once with exit code `1`, saving nothing
 - `:e [file]` — Open a file in its own tab, or go to the tab it has
-- `:e!` — Reload from disk, dropping unsaved changes
+- `:e!` — Reload from disk, dropping unsaved changes. `u` brings them back
 - `:lsprename {name}` — Rename the symbol under the cursor (`:help lsp`)
+- `:checkhealth` / `:che` — Find what doesn't work, and how to fix it. Problems come first, errors before warnings; what works is folded below, one line for each part of Ruvi (`za` opens it). It looks at your settings, terminal and clipboard, the programs Ruvi uses, language servers and plugins. It starts no program and uses no network
 - `:lspinfo` — Show the language servers: running, starting, failed, untrusted and off-limits
 - `:lsprestart [server]` — Stop and start the language servers (or one), also one that failed to start
 - `:trust [path]` — Trust the active workspace folder, or the existing folder `path`, so language servers can start
+- `:trust libraries` — Ask again whether this project's servers can answer in library files (`:trust ./libraries` is a folder)
 - `:plugins` — Show external plugin states, crash counts, and last errors
 - `:pluginrestart [name]` — Stop and start an external plugin, or all that ran, also one turned off after crashes
 - `:reviewrejecthunk {reason}` / `:reviewrejectfile {reason}` — Reject a change / a whole file in a plugin review, with the reason for its agent (`:help keys`)
@@ -33,6 +35,10 @@ Every open file has a tab (`:help open-files`).
 - `:bd` — Close the file and its windows; asks first with unsaved changes
 - `:bd!` — Close it and drop the changes
 - `:ls` / `:buffers` — List the open files, one on each row
+- `:b {name}` / `:buffer` — Go to the open file with that in its name. When several have it, it must start the name, end it, or be all of it
+- `:b {number}` — By the number in `:ls`; `:b #` goes to the file before this one
+- `:enew` — An empty text without a name, in a tab of its own
+- `:saveas {file}` — Save as another file and go on in it. `!` replaces a file that exists (`:help files`)
 
 ## Message History (`:messages`)
 
@@ -46,6 +52,7 @@ Ruvi keeps the last 500 messages, except questions.
 `:` opens a popup with matching commands, built-in ones first, then plugin ones (`:help plugin-commands`). The match is fuzzy; exact and prefix matches come first. It also completes:
 
 - files for `:e`, `:w`, `:sp`, `:vs`, `:tabnew`, `:diffsplit` (`~/` works; hidden files after a leading `.`)
+- open files for `:b`
 - `:help` tags, `:set` options, and commands after `:confirm`
 - arguments of plugin commands (`:help plugin-completion`)
 
@@ -68,6 +75,7 @@ They work as in Neovim, on the lines of a range or on the cursor's line. `u` und
 - `:pu[!] [reg]` — Put a register below the line, or above with `!`
 - `:norm[!] {keys}` — Type Normal mode keys, on each line when there is a range (`:%norm A;`). `!` leaves out your own shortcuts
 - `:sort[!] [i][u][n][f][x][o][b] [/pattern/ [r]]` — Sort lines, all of them without a range. `!` reverses, `i` ignores case, `u` drops repeated lines, `n` sorts by number, `f` by decimal, `x` / `o` / `b` by hexadecimal, octal or binary. It skips what the pattern matches, or sorts by it with `r`
+- `:retab[!] [N]` — Rewrite the blanks that have a tab in them, in the whole file without a range: as spaces with `expandtab`, else as tabs. `!` turns runs of spaces into tabs too. With `N`, that is the tab width from then on, and the text still lines up
 - `:g/pattern/command` — Run a command on every line that matches (`:g/TODO/d`)
 - `:v/pattern/command` or `:g!` — On every line that doesn't
 
@@ -93,6 +101,7 @@ A line you type at the `:` prompt can run a program. It takes the whole line, `|
 - `:!{command}` — Run it and show what it prints, errors included, in a read-only view
 - `:[range]!{command}` — Give it those lines and put what it prints in their place (`:%!sort`, `:'<,'>!column -t`)
 - `:[range]r !{command}` (`:read`) — Put what it prints below the line (`:r !date`, `:0r !cat header`)
+- `:!{command} &` — Leave it running and go on at once
 - `:!!` — Run the last one again; `:!! -l` adds to it
 
 It runs with `$SHELL -c`, or `/bin/sh` without one, in the working directory (`:pwd`). It is your own program, as in a terminal: outside the sandbox of plugins and agents, with your files, environment and network.
@@ -138,12 +147,13 @@ When a save that was waiting for the formatter fails while you type a command, `
 ## Full Command List
 
 - `:w` (`:write`), `:wq`, `:x` (`:xit`), `:wa` (`:wall`), `:wqa` (`:wqall`), `:q` (`:quit`), `:qa` (`:qall`), `:cq` (`:cquit`)
-- `:e` (`:edit`), `:ls` (`:buffers`), `:bn` (`:bnext`), `:bp` (`:bprev`, `:bprevious`), `:bd` (`:bdelete`)
+- `:e` (`:edit`), `:ls` (`:buffers`), `:bn` (`:bnext`), `:bp` (`:bprev`, `:bprevious`), `:bd` (`:bdelete`), `:ene` (`:enew`), `:sav` (`:saveas`)
+- `:marks`, `:ju` (`:jumps`) — `:help marks`
 - `:mes` (`:messages`) — `:help :messages`
 - `:conf` (`:confirm`) — Ask about unsaved changes
 - `:noh` (`:nohlsearch`) — Clear the search highlight
 - `:s` (`:substitute`), `:&`, `:&&`, `:~` — `:help search`; they take a range
-- `:d` (`:delete`), `:y` (`:yank`), `:m` (`:move`), `:t` (`:co`, `:copy`), `:>`, `:<`, `:j` (`:join`), `:pu` (`:put`), `:norm` (`:normal`), `:sor` (`:sort`), `:g` (`:global`), `:v` (`:vglobal`) — They take a range
+- `:d` (`:delete`), `:y` (`:yank`), `:m` (`:move`), `:t` (`:co`, `:copy`), `:>`, `:<`, `:j` (`:join`), `:pu` (`:put`), `:norm` (`:normal`), `:sor` (`:sort`), `:ret` (`:retab`), `:g` (`:global`), `:v` (`:vglobal`) — They take a range
 - `:!`, `:r !` (`:read`) — Run a program; they take a range
 - `:cd` (`:chd`, `:chdir`), `:pw` (`:pwd`) — The working directory
 - `:sp` (`:split`), `:vs` (`:vsplit`), `:clo` (`:close`), `:on` (`:only`)

@@ -2,8 +2,8 @@
 
 use ruvi_core::diagnostics::DiagnosticSeverity;
 
-use super::contrast::{LEAST_CONTRAST, contrast};
-use super::{Color, UiTheme, diagnostic_fg, mix};
+use super::contrast::{LEAST_CONTRAST, contrast, readable_on};
+use super::{Color, UiTheme, diagnostic_fg};
 
 /// Whether a theme draws messages as blocks, and the fills it sets for them
 /// (`diagnostic_*_block_bg` in theme files). One it leaves out is the
@@ -34,13 +34,6 @@ impl DiagnosticBlocks {
     };
 }
 
-/// The two ends text is moved toward when no color of the theme reads.
-const DARKEST: Color = Color::Rgb(u8::MIN, u8::MIN, u8::MIN);
-const LIGHTEST: Color = Color::Rgb(u8::MAX, u8::MAX, u8::MAX);
-/// How far each try goes toward an end, in thousandths.
-const STEP: usize = 50;
-const WHOLE: u16 = 1000;
-
 impl UiTheme {
     /// Text and fill of the block of a message.
     #[must_use]
@@ -53,7 +46,7 @@ impl UiTheme {
         };
         let fill = set.unwrap_or_else(|| diagnostic_fg(severity, self));
         let text = if matches!(fill, Color::Rgb(..)) {
-            self.text_on(fill)
+            self.text_on(fill, LEAST_CONTRAST)
         } else {
             // The terminal's own background, as behind a message with no fill.
             diagnostic_fg(severity, self)
@@ -63,27 +56,27 @@ impl UiTheme {
 
     /// The theme's color that reads best on `fill`: its text, its background
     /// or the text of the statusline's mode, which is on a fill too. When none
-    /// has enough contrast, that one moves toward black or white until it has.
-    fn text_on(&self, fill: Color) -> Color {
+    /// has `least` contrast, that one moves toward black or white until it has.
+    pub(in crate::ui::render) fn text_on(&self, fill: Color, least: f64) -> Color {
         let on_fill = |color: Color| contrast(color, fill).unwrap_or_default();
-        let best = |colors: &[Color]| {
-            let mut colors = colors.iter().copied();
-            let first = colors.next()?;
-            Some(colors.fold(first, |best, color| {
-                if on_fill(color) > on_fill(best) {
-                    color
-                } else {
-                    best
-                }
-            }))
-        };
-        let own = best(&[self.statusline_mode_fg, self.fg, self.bg]).unwrap_or(self.fg);
-        let end = best(&[DARKEST, LIGHTEST]).unwrap_or(own);
-        (0..=WHOLE)
-            .step_by(STEP)
-            .map(|share| mix(own, end, share))
-            .find(|&color| on_fill(color) >= LEAST_CONTRAST)
-            .unwrap_or(end)
+        let mut own = self.statusline_mode_fg;
+        for color in [self.fg, self.bg] {
+            if on_fill(color) > on_fill(own) {
+                own = color;
+            }
+        }
+        readable_on(own, fill, least)
+    }
+
+    /// The screen's background as the text on `fill`, or, where that doesn't
+    /// read, the theme's color that reads best on it.
+    #[must_use]
+    pub fn background_on(&self, fill: Color) -> Color {
+        if contrast(self.bg, fill).is_none_or(|found| found >= LEAST_CONTRAST) {
+            self.bg
+        } else {
+            self.text_on(fill, LEAST_CONTRAST)
+        }
     }
 }
 

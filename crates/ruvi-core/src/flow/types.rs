@@ -38,7 +38,7 @@ pub const MAX_INPUT_CHARS: usize = 512;
 pub const MAX_FLOW_FILTERS: usize = 12;
 /// Most columns a board may name.
 pub const MAX_FLOW_COLUMNS: usize = 12;
-/// Maximum folders over a timeline.
+/// Maximum folders over a timeline, and open folders that stay on screen.
 pub const MAX_FLOW_FOLDERS: usize = 32;
 /// Most layer tags allowed on a single node or edge.
 pub const MAX_FLOW_TAGS: usize = 8;
@@ -364,6 +364,8 @@ pub struct FlowOpenSpec {
     pub stages: Vec<FlowColumnState>,
     /// The nodes that are the folders over the timeline, in order.
     pub folders: Vec<String>,
+    /// The open folders that stay on screen, in order.
+    pub map_folders: Vec<String>,
     /// What the map is called beside the other views.
     pub map_name: Option<String>,
     /// The line over an [`FlowLayout::Around`] map.
@@ -407,6 +409,8 @@ pub struct FlowUpdateSpec {
     pub stages: Option<Vec<FlowColumnState>>,
     /// Replace the folders over the timeline when `Some`.
     pub folders: Option<Vec<String>>,
+    /// Replace the open folders that stay on screen when `Some`.
+    pub map_folders: Option<Vec<String>>,
     /// Replace the line over an [`FlowLayout::Around`] map when `Some`.
     pub summary: Option<Vec<FlowSpan>>,
     /// Replace the actions of the whole map when `Some`.

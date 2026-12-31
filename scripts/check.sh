@@ -103,6 +103,7 @@ cargo test --quiet --locked -p ruvi --test file_size_limits
 step "Clippy"
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo clippy -p ruvi-plugin-sdk --all-targets --all-features --locked -- -D warnings
+cargo clippy -p ruvi-core -p ruvi-modal -p ruvi-protocols -p ruvi-tui --locked -- -D warnings
 
 if [ "$mode" = "fast" ]; then
   printf '\nFast checks passed.\n'
@@ -133,8 +134,32 @@ else
   ./scripts/only-standard-files.sh cargo test --workspace --locked
 fi
 
-step "Colors of real code (fetches grammars from GitHub)"
-cargo test -p ruvi-core --features treesitter --lib --locked catalog_grammars_color_real_code -- --ignored
+step "Colors of real code (uses RUVI_TEST_GRAMMAR_CACHE)"
+grammar_cache="${RUVI_TEST_GRAMMAR_CACHE:-$repo_root/target/test-grammars}"
+if [ "$strict" -eq 1 ]; then
+  RUVI_TEST_GRAMMAR_CACHE="$grammar_cache" \
+    cargo test -p ruvi-core --features treesitter --lib --locked catalog_grammars_color_real_code -- --ignored
+else
+  grammar_log="$(mktemp)"
+  if RUVI_TEST_GRAMMAR_CACHE="$grammar_cache" \
+    cargo test -p ruvi-core --features treesitter --lib --locked catalog_grammars_color_real_code -- --ignored \
+    >"$grammar_log" 2>&1; then
+    cat "$grammar_log"
+    rm -f "$grammar_log"
+  else
+    status=$?
+    cat "$grammar_log"
+    if grep -q 'git failed for https://github.com/' "$grammar_log"; then
+      printf 'warning: could not reach GitHub to populate %s; skipping catalog grammar highlight test.\n' "$grammar_cache" >&2
+      printf '  Hint: run once with network access to warm %s; repeat runs work offline.\n' "$grammar_cache" >&2
+      record_missing_tool "GitHub access (grammar cache)"
+      rm -f "$grammar_log"
+    else
+      rm -f "$grammar_log"
+      exit "$status"
+    fi
+  fi
+fi
 
 step "ruvi-plugin-sdk tests (--all-features)"
 cargo test -p ruvi-plugin-sdk --all-features --locked

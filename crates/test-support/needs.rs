@@ -42,6 +42,8 @@ pub enum Need {
     /// See which files belong to root. In a sandbox without root, they seem to
     /// belong to nobody, and Ruvi rightly trusts none of them.
     RootOwner,
+    /// Ask the systemd of the user for a control group.
+    UserSystemd,
 }
 
 impl Need {
@@ -56,6 +58,7 @@ impl Need {
             Need::OtherDisk => "a second file system",
             Need::LargeFiles => "large files",
             Need::RootOwner => "files that belong to root",
+            Need::UserSystemd => "a systemd of the user",
         }
     }
 
@@ -74,6 +77,7 @@ impl Need {
             Need::OtherDisk => other_disk(),
             Need::LargeFiles => large_files(),
             Need::RootOwner => root_owner(),
+            Need::UserSystemd => user_systemd(),
         }
     }
 }
@@ -151,6 +155,14 @@ fn root_owner() -> io::Result<()> {
 #[cfg(not(unix))]
 fn root_owner() -> io::Result<()> {
     Ok(())
+}
+
+/// It runs when it has its socket in the user's runtime folder.
+fn user_systemd() -> io::Result<()> {
+    let folder = std::env::var_os("XDG_RUNTIME_DIR").map(std::path::PathBuf::from);
+    let socket = folder.map(|folder| folder.join("systemd/private"));
+    let found = socket.filter(|socket| socket.exists());
+    found.map(drop).ok_or(ErrorKind::PermissionDenied.into())
 }
 
 #[cfg(target_os = "linux")]

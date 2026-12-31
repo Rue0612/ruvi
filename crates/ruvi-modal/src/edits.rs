@@ -363,67 +363,15 @@ impl ModalEngine {
             return Ok(());
         };
 
-        // Visual-mode paste replaces selection with register contents (saving replaced text to "")
         if let Mode::Visual(vkind) = self.mode {
-            let Some((vis, cur)) = self.take_visual_selection(editor, Mode::Normal) else {
-                return Ok(());
-            };
-            if vkind == VisualKind::Block {
-                let tabstop = editor.active_window().options.tabstop;
-                let geom = compute_block_geometry(
-                    editor.active_buffer(),
-                    vis.anchor,
-                    cur,
-                    vis.block_want_eol,
-                    tabstop,
-                );
-                let deleted = extract_block_entry(editor.active_buffer(), &geom, tabstop);
-                self.delete_block(editor, &geom, tabstop, None)?;
-                editor.delete_to_register(None, deleted, geom.min_row < geom.max_row);
-                Self::paste_entry(editor, &entry, false, count)?;
-            } else {
-                let old_total_lines = editor.active_buffer().len_lines().max(1);
-                let range = visual_linear_range(editor.active_buffer(), vkind, vis.anchor, cur);
-                Self::delete_resolved_range(editor, None, range)?;
-                if vkind == VisualKind::Line && entry.kind == RegisterKind::Linewise {
-                    let deleted_all = range.start_row == 0 && range.end_row + 1 >= old_total_lines;
-                    let deleted_at_eof =
-                        range.end_row + 1 >= old_total_lines && range.start_row > 0;
-                    if deleted_all {
-                        let single_line = entry.text.strip_suffix('\n').unwrap_or(&entry.text);
-                        let mut repeated = String::new();
-                        for i in 0..count {
-                            if i > 0 {
-                                repeated.push('\n');
-                            }
-                            repeated.push_str(single_line);
-                        }
-                        let orig_cur = editor.cursor();
-                        let len_bytes = text_end_byte(editor.active_buffer().rope()).0;
-                        let cs = ChangeSet::single(
-                            Edit::new(ByteIdx(0), ByteIdx(len_bytes), repeated),
-                            editor.active_buffer().rope(),
-                        )?;
-                        let tx = Transaction::new(
-                            cs,
-                            Some(orig_cur),
-                            Some(CharIdx(0)),
-                            None,
-                            TxOrigin::User,
-                        );
-                        editor.commit_active(tx)?;
-                        let lg = LineGraphemes::for_line(editor.active_buffer(), 0);
-                        let g = lg.first_non_blank_normal_grapheme();
-                        let c = lg.grapheme_to_char_col(g, false);
-                        set_cursor_row_char_col(editor, 0, c);
-                    } else {
-                        Self::paste_entry(editor, &entry, deleted_at_eof, count)?;
-                    }
-                } else {
-                    Self::paste_entry(editor, &entry, false, count)?;
-                }
+            // One undo step for what goes and what comes.
+            let id = editor.active_buffer_id();
+            let opened = editor.buffer_mut(id).is_some_and(Buffer::begin_undo_block);
+            let pasted = self.paste_over_selection(editor, &entry, vkind, count);
+            if opened && let Some(buffer) = editor.buffer_mut(id) {
+                buffer.end_undo_block();
             }
-            return Ok(());
+            return pasted;
         }
 
         Self::paste_entry(editor, &entry, after, count)?;
@@ -433,6 +381,75 @@ impl ModalEngine {
                 after,
                 count,
             });
+        }
+        Ok(())
+    }
+
+    /// Visual-mode paste replaces the selection with the register's text, and
+    /// saves the replaced text to `""`.
+    fn paste_over_selection(
+        &mut self,
+        editor: &mut EditorState,
+        entry: &RegisterEntry,
+        vkind: VisualKind,
+        count: usize,
+    ) -> Result<(), ModalError> {
+        let Some((vis, cur)) = self.take_visual_selection(editor, Mode::Normal) else {
+            return Ok(());
+        };
+        if vkind == VisualKind::Block {
+            let tabstop = editor.active_window().options.tabstop;
+            let geom = compute_block_geometry(
+                editor.active_buffer(),
+                vis.anchor,
+                cur,
+                vis.block_want_eol,
+                tabstop,
+            );
+            let deleted = extract_block_entry(editor.active_buffer(), &geom, tabstop);
+            self.delete_block(editor, &geom, tabstop, None)?;
+            editor.delete_to_register(None, deleted, geom.min_row < geom.max_row);
+            Self::paste_entry(editor, entry, false, count)?;
+        } else {
+            let old_total_lines = editor.active_buffer().len_lines().max(1);
+            let range = visual_linear_range(editor.active_buffer(), vkind, vis.anchor, cur);
+            Self::delete_resolved_range(editor, None, range)?;
+            if vkind == VisualKind::Line && entry.kind == RegisterKind::Linewise {
+                let deleted_all = range.start_row == 0 && range.end_row + 1 >= old_total_lines;
+                let deleted_at_eof = range.end_row + 1 >= old_total_lines && range.start_row > 0;
+                if deleted_all {
+                    let single_line = entry.text.strip_suffix('\n').unwrap_or(&entry.text);
+                    let mut repeated = String::new();
+                    for i in 0..count {
+                        if i > 0 {
+                            repeated.push('\n');
+                        }
+                        repeated.push_str(single_line);
+                    }
+                    let orig_cur = editor.cursor();
+                    let len_bytes = text_end_byte(editor.active_buffer().rope()).0;
+                    let cs = ChangeSet::single(
+                        Edit::new(ByteIdx(0), ByteIdx(len_bytes), repeated),
+                        editor.active_buffer().rope(),
+                    )?;
+                    let tx = Transaction::new(
+                        cs,
+                        Some(orig_cur),
+                        Some(CharIdx(0)),
+                        None,
+                        TxOrigin::User,
+                    );
+                    editor.commit_active(tx)?;
+                    let lg = LineGraphemes::for_line(editor.active_buffer(), 0);
+                    let g = lg.first_non_blank_normal_grapheme();
+                    let c = lg.grapheme_to_char_col(g, false);
+                    set_cursor_row_char_col(editor, 0, c);
+                } else {
+                    Self::paste_entry(editor, entry, deleted_at_eof, count)?;
+                }
+            } else {
+                Self::paste_entry(editor, entry, false, count)?;
+            }
         }
         Ok(())
     }
@@ -472,7 +489,13 @@ impl ModalEngine {
                 };
                 let ins_char = rope.line_to_char(row) + ins_col;
                 let ins_byte = rope.char_to_byte(ins_char);
-                let new_cursor = CharIdx(ins_char + repeated_chars.saturating_sub(1));
+                // As in Vim: on the last character, or at the start of a text
+                // of more than one line.
+                let new_cursor = if repeated.contains('\n') {
+                    CharIdx(ins_char)
+                } else {
+                    CharIdx(ins_char + repeated_chars.saturating_sub(1))
+                };
                 let cs = ChangeSet::single(
                     Edit::new(ByteIdx(ins_byte), ByteIdx(ins_byte), repeated),
                     rope,

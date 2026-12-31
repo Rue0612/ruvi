@@ -33,9 +33,15 @@ pub(super) fn layout(session: &FlowSession, view: &MapView) -> MapLayout {
     let position = |id: &str| (0..cards.len()).find(|at| id_of(*at) == id);
     let wanted = [view.selected.as_deref(), Some(session.active_node.as_str())];
     let selected = wanted.into_iter().flatten().find_map(position).unwrap_or(0);
+    // A card over the first one or to its left moves all of them.
+    let first = |side: fn(&FlowPlace) -> i16| {
+        let sides = cards.iter().map(|(_, at)| side(at));
+        sides.fold(0, i16::min)
+    };
+    let (left, top) = (first(|at| at.column), first(|at| at.row));
     let cell = |at: FlowPlace| {
-        let from_start = |n: i16| usize::from(n.max(0).unsigned_abs());
-        (from_start(at.column), from_start(at.row))
+        let from = |start: i16, n: i16| usize::from(n.abs_diff(start));
+        (from(left, at.column), from(top, at.row))
     };
     let mut boxes: Vec<_> = cards
         .iter()

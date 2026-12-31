@@ -635,9 +635,10 @@ pub struct RuviConfig {
     pub map_smooth_scroll: bool,
     /// How long that glide takes, in milliseconds (`150`).
     pub map_smooth_scroll_duration: u64,
-    /// How long the cards of a map take to go to their places in another view
-    /// or map, in milliseconds. 0 puts them there at once.
+    /// How long cards take to go to another view or map, in ms (0 at once).
     pub map_transition_duration: u64,
+    /// Where the closed folders of a map stand (`"tabs"`).
+    pub map_folders_layout: ruvi_core::flow::map::MapFoldersLayout,
     /// How j and k move in a plugin's chat (`"mixed"`).
     pub chat_move: ChatMoveName,
     /// The tallest block j and k skip in one step with `"mixed"`, as a
@@ -647,13 +648,13 @@ pub struct RuviConfig {
     pub confirm: bool,
     /// Automatically reload externally modified clean buffers (`true`).
     pub autoread: bool,
-    /// Active theme name (`"catppuccin-mocha"`).
+    /// Active theme name (`"ruvi-dark"`).
     pub theme: String,
     /// Plugin that draws the home screen when Ruvi starts without a file
     /// (`""`: none; the shipped config sets `"ruvi-home"`).
     pub home: String,
-    /// Use `Color::Reset` for transparent terminal backgrounds (`true`).
-    pub transparent_background: bool,
+    /// Whether the terminal's background shows. Unset, the theme decides.
+    pub transparent_background: Option<bool>,
     /// Tree-sitter grammar packages (`[treesitter]`).
     pub treesitter: TreesitterConfig,
     /// Language servers kept installed (`[servers]`).
@@ -769,13 +770,14 @@ impl Default for RuviConfig {
             map_smooth_scroll: true,
             map_smooth_scroll_duration: 150,
             map_transition_duration: 300,
+            map_folders_layout: ruvi_core::flow::map::MapFoldersLayout::Tabs,
             chat_move: ChatMoveName::Mixed,
             chat_block_max_height: DEFAULT_CHAT_BLOCK_MAX_HEIGHT,
             confirm: true,
             autoread: true,
-            theme: "catppuccin-mocha".to_owned(),
+            theme: crate::theme::DEFAULT_THEME.to_owned(),
             home: String::new(),
-            transparent_background: true,
+            transparent_background: None,
             treesitter: TreesitterConfig::default(),
             servers: ServersConfig::default(),
             packages: PackagesConfig::default(),
@@ -956,14 +958,12 @@ pub use self::statusline::StatuslineStyleName;
 mod log_file;
 mod lsp_progress;
 mod packages;
-mod secure_file;
 mod tab_close;
 mod trusted_roots;
 mod which_key;
 pub use self::log_file::{init_logging, init_logging_to_path};
 pub use self::lsp_progress::LspProgressConfig;
 pub use self::packages::{PackagesConfig, ServersConfig, TreesitterConfig};
-pub use self::secure_file::{ensure_secure_dir, write_secure_file};
 pub use self::tab_close::TabCloseButtonName;
 pub use self::trusted_roots::TrustedRoots;
 pub use self::which_key::WhichKeyPositionName;

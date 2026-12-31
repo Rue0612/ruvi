@@ -7,7 +7,7 @@
 use std::collections::BTreeMap;
 
 use ruvi_core::buffer::Buffer;
-use ruvi_core::chat::{ChatBlock, ChatDelta, ChatMatch};
+use ruvi_core::chat::{ChatBlock, ChatDelta, ChatLayout, ChatMatch, ChatRowKind};
 use ruvi_core::coords::{BufferRow, ByteIdx, CharIdx};
 use ruvi_core::editor::{BufferId, EditorState};
 use ruvi_core::tx::{ChangeSet, Edit, TxOrigin};
@@ -249,25 +249,57 @@ impl ChatMirror {
         Some(CharIdx(rope.byte_to_char(byte)))
     }
 
-    /// The search matches of `editor` in this buffer, as ranges of block
-    /// text. Empty unless the buffer is the active one, the one search
-    /// matches are shown for.
-    fn matches(&self, editor: &EditorState) -> Vec<ChatMatch> {
-        if editor.active_buffer_id() != self.buffer {
-            return Vec::new();
-        }
-        let Some(buf) = editor.buffer(self.buffer) else {
-            return Vec::new();
-        };
-        let (rows, current) = editor.search_matches();
-        let mut out = Vec::new();
-        for (row, spans) in rows {
+    /// Projects `rows` of search matches in `buf` into block-keyed ranges,
+    /// marking `current` when matched.
+    fn project_rows<'a>(
+        &self,
+        buf: &Buffer,
+        rows: impl Iterator<Item = (&'a BufferRow, &'a Vec<(usize, usize)>)>,
+        current: Option<(BufferRow, usize, usize)>,
+    ) -> BTreeMap<usize, Vec<ChatMatch>> {
+        let mut out: BTreeMap<usize, Vec<ChatMatch>> = BTreeMap::new();
+        for (&row, spans) in rows {
             for &(start, end) in spans {
-                let is_current = current == Some((*row, start, end));
-                out.extend(self.span(buf, *row, start, end, is_current));
+                let is_current = current == Some((row, start, end));
+                if let Some(m) = self.span(buf, row, start, end, is_current) {
+                    out.entry(m.block).or_default().push(m);
+                }
             }
         }
         out
+    }
+
+    /// The scratch-buffer byte range `[start, end)` covered by visible text
+    /// rows in `layout.rows[top..top + height]`, or `None` when none exist.
+    fn visible_byte_range(
+        &self,
+        layout: &ChatLayout,
+        top: usize,
+        height: u16,
+    ) -> Option<(usize, usize)> {
+        let start_row = top.min(layout.rows.len());
+        let end_row = start_row
+            .saturating_add(usize::from(height))
+            .min(layout.rows.len());
+        let mut range: Option<(usize, usize)> = None;
+        for row in &layout.rows[start_row..end_row] {
+            let ChatRowKind::Text { start, end, .. } = row.kind else {
+                continue;
+            };
+            if start >= end {
+                continue;
+            }
+            let Some(&block_start) = self.starts.get(row.block) else {
+                continue;
+            };
+            let lo = block_start.saturating_add(start);
+            let hi = block_start.saturating_add(end);
+            range = Some(match range {
+                Some((min_lo, max_hi)) => (min_lo.min(lo), max_hi.max(hi)),
+                None => (lo, hi),
+            });
+        }
+        range
     }
 
     /// A match at bytes `start..end` of buffer row `row`, within one block.
@@ -300,13 +332,51 @@ impl ChatMirror {
         })
     }
 
-    /// Search matches by block, for drawing.
-    pub(crate) fn matches_by_block(&self, editor: &EditorState) -> BTreeMap<usize, Vec<ChatMatch>> {
-        let mut out: BTreeMap<usize, Vec<ChatMatch>> = BTreeMap::new();
-        for m in self.matches(editor) {
-            out.entry(m.block).or_default().push(m);
+    /// Search matches by block intersecting the visible viewport
+    /// `layout.rows[top..top + height]`, for drawing.
+    pub(crate) fn matches_by_block_in_view(
+        &self,
+        editor: &EditorState,
+        layout: &ChatLayout,
+        top: usize,
+        height: u16,
+    ) -> BTreeMap<usize, Vec<ChatMatch>> {
+        if editor.active_buffer_id() != self.buffer || height == 0 {
+            return BTreeMap::new();
         }
-        out
+        let (rows, current) = editor.search_matches();
+        if rows.is_empty() {
+            return BTreeMap::new();
+        }
+        let Some(buf) = editor.buffer(self.buffer) else {
+            return BTreeMap::new();
+        };
+        let Some((start_byte, end_byte)) = self.visible_byte_range(layout, top, height) else {
+            return BTreeMap::new();
+        };
+        let rope = buf.rope();
+        let len_bytes = rope.len_bytes();
+        if len_bytes == 0 || start_byte >= len_bytes {
+            return BTreeMap::new();
+        }
+        let first_line = rope.byte_to_line(start_byte);
+        let last_byte = end_byte.saturating_sub(1).min(len_bytes - 1);
+        let last_line = rope.byte_to_line(last_byte);
+        let visible_rows = rows.range(BufferRow(first_line)..=BufferRow(last_line));
+        self.project_rows(buf, visible_rows, current)
+    }
+
+    /// All search matches by block across the full buffer.
+    #[cfg(test)]
+    pub(crate) fn matches_by_block(&self, editor: &EditorState) -> BTreeMap<usize, Vec<ChatMatch>> {
+        if editor.active_buffer_id() != self.buffer {
+            return BTreeMap::new();
+        }
+        let Some(buf) = editor.buffer(self.buffer) else {
+            return BTreeMap::new();
+        };
+        let (rows, current) = editor.search_matches();
+        self.project_rows(buf, rows.iter(), current)
     }
 }
 

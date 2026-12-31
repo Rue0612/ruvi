@@ -1,6 +1,6 @@
 # 0035. Language servers and worktrees
 
-Accepted, 2026-12-23. Replaces the language server rule of [0013](./0013-plugin-api-v1-finalization.md).
+Accepted, 2026-12-23. Replaces the language server rule of [0013](./0013-plugin-api-v1-finalization.md). Changed for library files by [0136](./0136-a-server-answers-in-the-libraries-it-names.md).
 
 **Decision:**
 - No language server starts for a file in a plugin's folder (`plugin-data`), whatever way it was opened and whatever is trusted. Agents' worktrees are there. Ruvi says so once per folder.

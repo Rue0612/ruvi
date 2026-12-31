@@ -112,6 +112,12 @@ const PICKER: &[DefaultBinding] = &[
     row("normal", "<leader>sg", "picker.grep", "[S]earch by [G]rep"),
     row(
         "normal",
+        "<leader>s/",
+        "picker.grep_open",
+        "[S]earch [/] in Open Files",
+    ),
+    row(
+        "normal",
         "<leader>s.",
         "picker.recent",
         "[S]earch Recent Files (\".\" for repeat)",

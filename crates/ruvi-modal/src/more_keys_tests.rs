@@ -29,7 +29,7 @@ fn unknown_keys_never_edit_with_what_is_left_of_them() {
         "<leader>ux",
         "<leader>uD",
         "gy",
-        "gx",
+        "gz",
         "zx",
         "Zx",
         "]x",

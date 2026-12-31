@@ -1,8 +1,9 @@
-//! Viewport renderer, theme palette, and rounded floating box primitives.
+//! Viewport renderer and theme palette.
 
 mod bars;
 mod cmdline;
 pub(crate) mod contrast;
+mod cursor_color;
 mod cursor_float;
 mod debug_draw;
 mod diagnostic_draw;
@@ -10,12 +11,13 @@ mod gutter;
 mod inlay_draw;
 mod line_blame;
 mod list_draw;
+pub(crate) mod match_colors;
 pub(crate) mod message;
 mod numbers;
+mod oklab;
 mod pane;
 mod pane_ranges;
 mod pane_view;
-mod rounded_box;
 mod substitute_preview;
 mod tab_draw;
 mod text_list;
@@ -30,17 +32,17 @@ use self::cursor_float::{render_cursor_float, render_signature};
 use self::debug_draw::render_debug;
 pub use self::debug_draw::{debug_line_width, draw_debug_line};
 pub use self::diagnostic_draw::{diagnostic_fg, diagnostic_sign};
+use self::match_colors::MatchColors;
 use self::message::render_messages;
 use self::numbers::{format_cursor_pos, format_usize_to_buf};
 pub(crate) use self::pane::invisible_colors;
 use self::pane::{display_width_prefix, render_pane};
 use self::pane_view::PaneView;
-pub use self::rounded_box::draw_rounded_box;
 use self::substitute_preview::render_substitute_preview;
 pub(crate) use self::theme::mix;
 pub use self::theme::{
-    ChatColors, DiagnosticBlocks, DiffTheme, FileIconKind, FileIconPalette, MapTheme, PluginColors,
-    PluginRole, SyntaxPalette, SyntaxStyle, TablineTheme, UiTheme,
+    BoxColors, ChatColors, DiagnosticBlocks, DiffTheme, FileIconKind, FileIconPalette, MapTheme,
+    PluginColors, PluginRole, SyntaxPalette, SyntaxStyle, TablineTheme, UiTheme,
 };
 use self::virtual_rows::Between;
 
@@ -66,9 +68,9 @@ use ruvi_core::todo_comments::{TodoKind, TodoRow};
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
-use crate::ui::grid::{CellGrid, CellModifiers, Color, CursorShape};
+use crate::ui::grid::{CellGrid, CellModifiers, CellStyle, Color, CursorShape};
 use crate::ui::sanitize::{sanitize_char, sanitize_text};
-use crate::ui::statusline::{ModeKind, ModernInput, Role, modern_pieces};
+use crate::ui::statusline::{GitCount, ModeKind, ModernInput, Role, modern_pieces};
 use crate::ui::tabline::layout_tabline;
 
 /// Computes the gutter column width (`signcolumn` + line numbers + fold markers)
@@ -164,6 +166,7 @@ pub fn render_snapshot_with_panel(
     }
 
     let mut active_cursor_pos: Option<(u16, u16)> = None;
+    let mut debug_cursor: Option<(u16, u16)> = None;
     let mut focused = None;
 
     let show_tabline = tabline_visible(snapshot.showtabline, snapshot.tabs.len(), term_rows);
@@ -341,20 +344,20 @@ pub fn render_snapshot_with_panel(
 
         render_dividers(&snapshot.dividers, grid, theme);
         if let Some((view, areas)) = &snapshot.debug {
-            render_debug(view, *areas, grid, theme);
+            debug_cursor = render_debug(view, *areas, grid, theme);
         }
     }
     // Terminal cursor position and mode-appropriate shape.
     let mode_upper = snapshot.mode.trim();
-    let shape = if mode_upper.eq_ignore_ascii_case("INSERT")
+    let is_bar = mode_upper.eq_ignore_ascii_case("INSERT")
         || mode_upper.eq_ignore_ascii_case("COMMAND")
-        || snapshot.cmdline.is_some()
-    {
+        || snapshot.cmdline.is_some();
+    let shape = if is_bar && debug_cursor.is_none() {
         CursorShape::Bar
     } else {
         CursorShape::Block
     };
-    grid.set_cursor(active_cursor_pos, shape);
+    grid.set_cursor(debug_cursor.or(active_cursor_pos), shape);
     panel(grid);
     let (under_pos, under_shape) = (grid.cursor_pos(), grid.cursor_shape());
 
@@ -374,69 +377,6 @@ pub fn render_snapshot_with_panel(
             cmd_cursor = Some(render_cmdline(cmd, grid, row, theme));
         } else {
             boxed_message = render_messages(snapshot, grid, row, theme);
-        }
-    }
-
-    // Floating windows
-    for float in &snapshot.floats {
-        draw_rounded_box(
-            grid,
-            float.row,
-            float.col,
-            float.width,
-            float.height,
-            float.title.as_deref(),
-            theme.float_border_fg,
-            theme.float_bg,
-        );
-        if float.width >= 3 && float.height >= 3 {
-            let max_lines = usize::from(float.height - 2);
-            let max_cols = usize::from(float.width - 2);
-            for (idx, line) in float.lines.iter().take(max_lines).enumerate() {
-                let r = float
-                    .row
-                    .saturating_add(1 + u16::try_from(idx).unwrap_or(0));
-                if r >= grid.height() {
-                    break;
-                }
-                let clean = sanitize_text(line);
-                let mut col_offset = 0usize;
-                for g in clean.graphemes(true) {
-                    let gw = UnicodeWidthStr::width(g);
-                    if gw == 0 {
-                        continue;
-                    }
-                    if col_offset + gw > max_cols {
-                        break;
-                    }
-                    let c = float
-                        .col
-                        .saturating_add(1 + u16::try_from(col_offset).unwrap_or(0));
-                    if c >= grid.width() || (gw == 2 && c + 1 >= grid.width()) {
-                        break;
-                    }
-                    grid.set_cell(
-                        r,
-                        c,
-                        g,
-                        theme.float_fg,
-                        theme.float_bg,
-                        None,
-                        CellModifiers::NONE,
-                    );
-                    if gw == 2 {
-                        grid.set_continuation(
-                            r,
-                            c + 1,
-                            theme.float_fg,
-                            theme.float_bg,
-                            None,
-                            CellModifiers::NONE,
-                        );
-                    }
-                    col_offset += gw;
-                }
-            }
         }
     }
 
@@ -474,20 +414,13 @@ fn write_span(
     bg: Color,
     modifiers: CellModifiers,
 ) -> u16 {
-    let mut col = start_col;
-    for g in text.graphemes(true) {
-        let gw = UnicodeWidthStr::width(g);
-        if gw == 0 {
-            continue;
-        }
-        if col.saturating_add(u16::try_from(gw).unwrap_or(1)) > max_col {
-            break;
-        }
-        grid.set_cell(row, col, g, fg, bg, None, modifiers);
-        if gw == 2 {
-            grid.set_continuation(row, col + 1, fg, bg, None, modifiers);
-        }
-        col = col.saturating_add(u16::try_from(gw).unwrap_or(1));
-    }
-    col
+    let max_cols = usize::from(max_col.saturating_sub(start_col));
+    let used = grid.write_text(
+        row,
+        start_col,
+        max_cols,
+        text,
+        CellStyle::new(fg, bg, modifiers),
+    );
+    start_col.saturating_add(u16::try_from(used).unwrap_or(u16::MAX))
 }

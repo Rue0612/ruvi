@@ -6,16 +6,19 @@ use std::borrow::Cow;
 
 use ruvi_core::display_map::char_display_width;
 use ruvi_core::layout::Rect;
+use ruvi_core::word_wrap::{TrailingSpacePolicy, WrapOptions, wrap_line};
 use ruvi_protocols::plugin::{HomeItem, HomeItemKind, Span, Style};
 use ruvi_tui::ui::docked_input::{docked_input_rows, render_docked_input};
-use ruvi_tui::ui::{CellGrid, CellModifiers, Color, CursorShape, UiTheme, sanitize_text};
+use ruvi_tui::ui::{
+    BlockRow, CellGrid, CellModifiers, CellStyle, Color, CursorShape, UiTheme, sanitize_text,
+    select_block_row,
+};
 
 use super::docked::DockedInput;
 use super::home::{home_color, line_width};
 use super::home_tab::HomeTab;
 use super::key_name::key_name;
 use super::view_style::span_cell;
-use crate::features::file_tree::write_sanitized_graphemes;
 
 /// Widest the text box and the menu get.
 const BLOCK_WIDTH: u16 = 64;
@@ -89,29 +92,13 @@ fn keys_offset(message: &[String], menu: bool) -> u16 {
 
 /// `text` on rows of at most `width` columns, broken at spaces.
 fn wrap(text: &str, width: usize) -> Vec<String> {
-    let clean = sanitize_text(text).into_owned();
-    let mut rows = vec![String::new()];
-    let mut used = 0;
-    for word in clean.split_inclusive(' ') {
-        let cols: usize = word.trim_end().chars().map(char_display_width).sum();
-        if used > 0 && used + cols > width {
-            rows.push(String::new());
-            used = 0;
-        }
-        for ch in word.chars() {
-            let cols = char_display_width(ch);
-            if used + cols > width && ch != ' ' {
-                rows.push(String::new());
-                used = 0;
-            }
-            if let Some(row) = rows.last_mut() {
-                row.push(ch);
-            }
-            used += cols;
-        }
-    }
-    rows.truncate(MESSAGE_ROWS);
-    rows
+    let clean = sanitize_text(text);
+    let options = WrapOptions {
+        trailing_spaces: TrailingSpacePolicy::Retain,
+        max_lines: Some(MESSAGE_ROWS),
+        ..WrapOptions::default()
+    };
+    wrap_line(&clean, width, options)
 }
 
 impl HomeLayout {
@@ -194,8 +181,15 @@ struct Pen<'a> {
 
 impl Pen<'_> {
     fn put(&mut self, text: &str, fg: Color, modifiers: CellModifiers) {
-        self.used = write_sanitized_graphemes(
-            self.grid, self.row, self.col, self.used, self.max, text, fg, self.bg, modifiers,
+        let col = self
+            .col
+            .saturating_add(u16::try_from(self.used).unwrap_or(u16::MAX));
+        self.used += self.grid.write_text(
+            self.row,
+            col,
+            self.max.saturating_sub(self.used),
+            text,
+            CellStyle::new(fg, self.bg, modifiers),
         );
     }
 
@@ -322,18 +316,23 @@ fn draw_menu(layout: &HomeLayout, shown: &Shown<'_>, grid: &mut CellGrid, theme:
     let lines = content.menu.iter().enumerate().skip(layout.first);
     for (row, (index, item)) in (block.row..layout.under()).zip(lines) {
         let selected = index == shown.home.selected;
-        let mut bg = theme.bg;
+        let mut look = BlockRow::plain(theme.bg);
         let mut weight = CellModifiers::NONE;
         if selected {
-            bg = theme.chat_selected_bg();
             weight = CellModifiers::BOLD;
             let line = Rect {
                 row,
                 height: 1,
                 ..block
             };
-            fill(grid, line, theme, bg);
-            bar(layout, row, grid, home_color(content.accent, theme), bg);
+            if theme.boxes.selected_fg.is_some() {
+                look = select_block_row(grid, row, line, theme);
+            } else {
+                look = BlockRow::message(theme);
+                fill(grid, line, theme, look.bg);
+                let accent = look.fg(home_color(content.accent, theme));
+                bar(layout, row, grid, accent, look.bg);
+            }
         }
         let max = usize::from(text_width(block.width));
         let (note, style) = note(item, shown.pending);
@@ -344,18 +343,19 @@ fn draw_menu(layout: &HomeLayout, shown: &Shown<'_>, grid: &mut CellGrid, theme:
             col: block.col + PAD,
             max: note_at,
             used: 0,
-            bg,
+            bg: look.bg,
         };
         pen.put(
             &key_name(&item.key),
-            home_color(Style::Key, theme),
+            look.fg(home_color(Style::Key, theme)),
             CellModifiers::BOLD,
         );
         pen.used = pen.used.max(KEY_COLUMN);
-        pen.put(&item.desc, theme.fg, weight);
+        pen.put(&item.desc, look.fg(theme.fg), weight);
         pen.max = max;
         pen.used = note_at;
-        pen.put(&note, home_color(style, theme), CellModifiers::NONE);
+        let note_fg = look.fg(home_color(style, theme));
+        pen.put(&note, note_fg, look.weight(CellModifiers::NONE));
     }
 }
 
