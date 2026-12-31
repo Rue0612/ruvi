@@ -48,6 +48,7 @@ impl ReviewFile {
             .map(|h| ((h.diff.old_start, h.diff.old_count), h.decision))
             .collect();
         let before = self.before_text();
+        self.edits += 1;
         self.after_lines = after.lines().map(str::to_owned).collect();
         self.trailing_nl.1 = after.ends_with('\n');
         let hunks: Vec<ReviewHunk> = compute_hunks(&before, after)
@@ -67,6 +68,12 @@ impl ReviewFile {
         };
         self.reasons.retain(|range, _| kept(range));
         self.hunks = hunks;
+    }
+
+    /// How many times the user changed the proposed text.
+    #[must_use]
+    pub const fn edits(&self) -> u64 {
+        self.edits
     }
 
     /// Decides hunk `hunk`, with the reason of a rejection.

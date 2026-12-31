@@ -26,6 +26,7 @@ mod layers;
 mod map;
 mod place;
 mod step_card;
+mod tree_box;
 mod views;
 
 use crate::ui::PluginRole;
