@@ -92,6 +92,10 @@ impl BoxPen<'_> {
         if b.dimmed {
             return theme.plugin_fg(PluginRole::Muted);
         }
+        // The selected block hides the fill, so the bar says that it waits.
+        if theme.map.blocks && b.selected && mark_of(b) == Some(FlowMark::CanRun) {
+            return theme.waiting_block().1;
+        }
         if b.style != FlowStyle::Default {
             return style_color(b.style, theme);
         }

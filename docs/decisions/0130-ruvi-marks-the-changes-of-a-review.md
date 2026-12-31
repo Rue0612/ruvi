@@ -8,7 +8,7 @@ Accepted, 2026-12-30. Rue picked the look from drawings of the review map. That 
 - **What can run is never out of sight in a closed group:** the group takes the mark.
 - **From afar, and on the corner map,** a mark is its sign alone, after the title.
 - **With `map_blocks` ([0129](0129-a-strong-color-on-a-map-needs-you.md)),** a change that can run and waits is one whole block, and an answer is a small block in its box, also on the selected one: `map_waiting_bg`, `map_accepted_bg`, `map_rejected_bg`. Other themes write the same words in the colors `warn`, `ok` and `error`.
-- **The bar of a box takes the style of its card,** when the plugin gives it one, so that it says what kind of change it is.
+- **The bar of a box takes the style of its card,** when the plugin gives it one, so that it says what kind of change it is. With `map_blocks`, the bar of the selected box is in `map_waiting_bg` while it can run and waits, since its block hides that fill.
 
 The marks only show. What a yes applies, and what Ruvi asks before that, is the same as before.
 

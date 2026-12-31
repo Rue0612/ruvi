@@ -302,3 +302,14 @@ fn answers_and_what_can_run_stand_out_on_a_tree() {
     assert_eq!(second.bg, plain.map.node_bg, "no block in this theme");
     assert_eq!(second.fg, plain.plugin_fg(PluginRole::Warn));
 }
+
+/// The bar of the selected box says that it waits, whatever its card's style.
+#[test]
+fn the_selected_box_that_can_run_keeps_a_bar_in_the_waiting_color() {
+    let mut theme = blocks();
+    theme.map.waiting_bg = Some(Color::Rgb(254, 177, 0));
+    let drawn = tree(&theme, &[("First", FlowMark::CanRun)]);
+    assert_eq!(drawn.cell("First", 0).bg, CREAM);
+    let bar = drawn.cell("First", 2);
+    assert_eq!((bar.fg, bar.bg), (Color::Rgb(254, 177, 0), GROUND));
+}
