@@ -1,31 +1,26 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use ruvi_modal::InterruptSource;
-
 use super::*;
 
-/// A user who presses Ctrl-C once a file is there, or never.
-struct User(Option<PathBuf>);
+const TEST_MAX_PRINTED: usize = 1024 * 1024;
 
-impl InterruptSource for User {
-    fn reset(&self) {}
-
-    fn interrupted(&self) -> bool {
-        self.0.as_ref().is_some_and(|sign| sign.exists())
-    }
-}
-
-fn shell(ctrl_c_once: Option<&Path>) -> Shell {
-    Shell {
-        path: PathBuf::from("/bin/sh"),
-        interrupt: Arc::new(User(ctrl_c_once.map(Path::to_path_buf))),
-        max_printed: 1024 * 1024,
-    }
+fn run_with_interrupt(
+    command: &str,
+    input: Option<&str>,
+    ctrl_c_once: Option<&Path>,
+) -> Result<ProgramOutput, String> {
+    run_command(
+        Path::new("/bin/sh"),
+        TEST_MAX_PRINTED,
+        command,
+        input.map(str::to_owned),
+        || ctrl_c_once.is_some_and(Path::exists),
+    )
 }
 
 fn run(command: &str, input: Option<&str>) -> (String, ProgramEnd) {
-    let output = shell(None).run(command, input.map(str::to_owned)).unwrap();
+    let output = run_with_interrupt(command, input, None).unwrap();
     (String::from_utf8(output.printed).unwrap(), output.ended)
 }
 
@@ -88,7 +83,7 @@ fn ctrl_c_ends_it_with_what_it_started_and_keeps_what_it_printed() {
         "trap '' INT; sleep 1000 & echo $!; echo > {}; wait; sleep 1000",
         ready.display()
     );
-    let output = shell(Some(&ready)).run(&command, None).unwrap();
+    let output = run_with_interrupt(&command, None, Some(&ready)).unwrap();
     ended_soon(start);
     assert_eq!(output.ended, ProgramEnd::Stopped);
     let pid = String::from_utf8(output.printed).unwrap();
@@ -102,7 +97,7 @@ fn ctrl_c_also_ends_one_that_closed_its_output() {
     let dir = tempfile::tempdir().unwrap();
     let ready = dir.path().join("ready");
     let command = format!("exec >{} 2>&1; sleep 1000", ready.display());
-    let output = shell(Some(&ready)).run(&command, None).unwrap();
+    let output = run_with_interrupt(&command, None, Some(&ready)).unwrap();
     ended_soon(start);
     assert_eq!(output.ended, ProgramEnd::Stopped);
 }
@@ -116,17 +111,17 @@ fn it_can_clean_up_after_ctrl_c() {
         done.display(),
         ready.display()
     );
-    shell(Some(&ready)).run(&command, None).unwrap();
+    run_with_interrupt(&command, None, Some(&ready)).unwrap();
     assert!(done.exists());
 }
 
 #[test]
 fn endless_output_is_stopped_at_the_limit() {
     let start = Instant::now();
-    let output = shell(None).run("yes", None).unwrap();
+    let output = run_with_interrupt("yes", None, None).unwrap();
     ended_soon(start);
     assert_eq!(output.ended, ProgramEnd::TooMuch);
-    assert_eq!(output.printed.len(), 1024 * 1024);
+    assert_eq!(output.printed.len(), TEST_MAX_PRINTED);
 }
 
 #[test]
@@ -142,11 +137,14 @@ fn one_that_waits_for_the_keyboard_is_ended() {
 
 #[test]
 fn a_missing_shell_is_told() {
-    let missing = Shell {
-        path: PathBuf::from("/nowhere/sh"),
-        ..shell(None)
-    };
-    let told = missing.run("ls", None).unwrap_err();
+    let told = run_command(
+        Path::new("/nowhere/sh"),
+        TEST_MAX_PRINTED,
+        "ls",
+        None,
+        || false,
+    )
+    .unwrap_err();
     assert!(told.contains("/nowhere/sh"), "{told}");
 }
 
@@ -167,7 +165,11 @@ fn spawn_runs_on_a_worker_thread_and_stops_on_cancel_flag() {
     let cancel = Arc::new(AtomicBool::new(false));
     let (tx, rx) = std::sync::mpsc::channel();
     let command = format!("echo > {}; sleep 1000", ready.display());
-    shell(None)
+    let shell = Shell {
+        path: PathBuf::from("/bin/sh"),
+        max_printed: TEST_MAX_PRINTED,
+    };
+    shell
         .spawn(command, None, Arc::clone(&cancel), move |res| {
             let _ = tx.send(res);
         })

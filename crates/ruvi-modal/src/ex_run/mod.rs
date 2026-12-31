@@ -18,7 +18,6 @@ use crate::ex::Typed;
 
 pub use self::programs::{
     PROGRAM_OUTPUT_COMMAND, PROGRAM_START_COMMAND, PendingProgram, ProgramEnd, ProgramOutput,
-    ProgramRunner,
 };
 
 /// How often a long command looks for a `<C-c>`.
