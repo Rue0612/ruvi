@@ -88,7 +88,7 @@ The first start shows all of them and asks, with "Leave them off" selected:
 
 The output takes the keys: its title says so and, when scrolled up, by how many lines.
 
-![The output with the keys](https://raw.githubusercontent.com/Rue0612/ruvi-media/ce38df80c0ee456fa45d5a664a15d40419ad27c6/ruvi/stitch-round-2026-12-31/599-saida-depois.png)
+![The output with the keys](https://raw.githubusercontent.com/Rue0612/ruvi-media/129974c9007050ef783e40d71b894426274aec6d/ruvi/stitch-round-2026-12-31/599-saida-cursor.png)
 
 ## Actions
 
