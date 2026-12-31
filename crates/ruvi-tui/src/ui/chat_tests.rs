@@ -1,6 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use ruvi_core::chat::{ChatBlockKind, ChatLayout, ChatLog, ChatMatch, ChatView};
+use ruvi_core::chat::{
+    ChatBlockKind, ChatLayout, ChatLog, ChatMatch, ChatSubject, ChatView, NewChatBlock,
+};
 use ruvi_core::layout::Rect;
 use ruvi_core::overlays::DialogChoice;
 
@@ -53,6 +55,9 @@ fn draw_themed(
     render_chat(&mut grid, area, &frame, theme);
     grid
 }
+
+#[path = "chat_found_tests.rs"]
+mod found;
 
 #[test]
 fn panels_have_a_bar_and_plain_blocks_an_indent() {
@@ -445,37 +450,22 @@ fn only_the_answer_stands_out_while_the_user_chooses() {
 }
 
 #[test]
-fn put_text_cursor_handles_adjacent_utf8_and_dense_matches() {
-    use crate::tui::FrameSerializer;
-
-    let text = "éé🚀日本語foobarfoobar";
-    let (e1, e2, rocket, jp) = (2, 4, 8, 17);
-    let m = |start, end, current| ChatMatch {
-        block: 0,
-        start,
-        end,
-        current,
-    };
-    let found = vec![
-        m(0, e1, true),
-        m(e1, e2, false),
-        m(e2, rocket, false),
-        m(jp, jp + 3, false),
-        m(jp + 3, jp + 6, true),
-        m(jp + 9, jp + 12, false),
-    ];
+fn a_message_says_what_it_was_about_over_its_text() {
     let mut log = ChatLog::default();
-    log.append(1, ChatBlockKind::Agent, text).unwrap();
-    let matches = BTreeMap::from([(0, found)]);
-    let (grid, theme) = draw_found(&log, ChatView::default(), (16, 4), &matches);
-
-    assert_eq!(grid.get(0, 4).unwrap().bg, theme.cursearch_bg);
-    assert_eq!(grid.get(0, 5).unwrap().bg, theme.search_bg);
-    assert_eq!(grid.get(0, 6).unwrap().bg, theme.search_bg);
-    assert_eq!(grid.get(0, 8).unwrap().bg, theme.chat_selected_bg());
-
-    let mut no_color = FrameSerializer::with_no_color(true);
-    let nc_out = String::from_utf8_lossy(no_color.serialize(&grid)).into_owned();
-    assert!(nc_out.contains("\x1b[7m"), "current match uses REVERSE");
-    assert!(nc_out.contains("\x1b[4m"), "matches use UNDERLINE");
+    let subject = Some(ChatSubject {
+        label: "GOAL".to_owned(),
+        text: "Save big files faster".to_owned(),
+    });
+    let block = NewChatBlock {
+        subject,
+        ..(1, ChatBlockKind::User, "why?").into()
+    };
+    log.append_batch([block]).unwrap();
+    let (grid, _) = draw(&log, ChatView::default(), 24, 4);
+    assert!(
+        grid.row_text(1).ends_with("GOAL Save big files f…"),
+        "{}",
+        grid.row_text(1)
+    );
+    assert!(grid.row_text(2).ends_with("why?"));
 }

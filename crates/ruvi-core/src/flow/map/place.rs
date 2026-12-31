@@ -258,6 +258,7 @@ fn make_box(
         width: title_cells.max(note_cells) + BOX_FRAME_CELLS,
         selected: false,
         dimmed: false,
+        is_label: false,
         card: None,
     };
     made.height += usize::from(made.has_note());

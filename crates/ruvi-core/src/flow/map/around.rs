@@ -7,7 +7,7 @@
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 
-use super::super::card::{FlowBorder, FlowLayout};
+use super::super::card::{FlowBorder, FlowCardState, FlowLayout};
 use super::super::session::FlowSession;
 use super::{MapBox, MapBoxKind, MapLayout, MapLink, MapShape, MapSizes, MapView};
 use crate::flow::{FlowEdgeState, FlowStyle};
@@ -195,7 +195,7 @@ pub(super) fn first_to_see(session: &FlowSession, id: &str) -> String {
 pub(super) fn card_rows(session: &FlowSession, node: usize) -> usize {
     let card = session.nodes[node].card.as_ref();
     let frame = match card.map(|c| c.border) {
-        None | Some(FlowBorder::None) => 0,
+        None | Some(FlowBorder::None | FlowBorder::OpenFolder | FlowBorder::Heading) => 0,
         Some(FlowBorder::Folder) => 1,
         Some(_) => 2,
     };
@@ -331,6 +331,16 @@ pub(super) fn row_step(tallest: usize, sizes: MapSizes) -> usize {
     tallest + spare.clamp(ROW_GAPS.0, ROW_GAPS.1)
 }
 
+/// What `card` shows as a card. An open folder and its headings are only that
+/// on the map that is the folder ([`super::open_folder`]).
+fn card_state(card: Option<&FlowCardState>) -> FlowCardState {
+    let mut card = card.cloned().unwrap_or_default();
+    if matches!(card.border, FlowBorder::OpenFolder | FlowBorder::Heading) {
+        card.border = FlowBorder::None;
+    }
+    card
+}
+
 /// The card of `node`, with its corner at `(x, y)`.
 pub(super) fn card_box(
     session: &FlowSession,
@@ -351,9 +361,10 @@ pub(super) fn card_box(
         height: card_rows(session, node),
         selected: false,
         dimmed: false,
+        is_label: false,
         mark: None,
         style: FlowStyle::Default,
-        card: Some(state.card.clone().unwrap_or_default()),
+        card: Some(card_state(state.card.as_ref())),
     }
 }
 

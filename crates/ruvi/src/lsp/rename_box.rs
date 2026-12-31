@@ -226,6 +226,7 @@ impl Plugin for RenameBox {
         let inner = draw_block(grid, area, &BLOCK, theme);
         tint_bar(grid, area, theme.float_border_fg, theme);
         let view = DockedInputView {
+            subject: None,
             prompt: "",
             placeholder: PLACEHOLDER,
             input: &open.field,

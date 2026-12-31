@@ -365,6 +365,7 @@ mod select;
 
 #[path = "chat_pending.rs"]
 mod pending;
+pub(super) use self::pending::check_text;
 
 #[path = "chat_place.rs"]
 mod place;

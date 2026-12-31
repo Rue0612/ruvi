@@ -2,6 +2,8 @@
 //! line, `<CR>` sends, `<C-j>` adds a line, `<Up>`/`<Down>` recall, `<Esc>`
 //! goes to the transcript, and `i`, `a` or `<CR>` there come back.
 
+use std::time::Instant;
+
 use ruvi_core::editor::{EditorState, TabId};
 use ruvi_core::text_input::TextInput;
 use ruvi_modal::{KeyCode, KeyModifiers, KeyPress, KeySequence};
@@ -53,6 +55,12 @@ pub(crate) fn input_key(key: KeyPress) -> InputKey {
         KeyCode::Char(ch) if plain && !ch.is_control() => InputKey::Insert(ch),
         _ => InputKey::Ignore,
     }
+}
+
+/// Whether `key` deletes the character before the cursor.
+fn is_backspace(key: KeyPress) -> bool {
+    key.code == KeyCode::Backspace
+        || (key.code == KeyCode::Char('h') && key.modifiers == KeyModifiers::CTRL)
 }
 
 /// Whether `key` in the transcript focuses the box again (`i`, `a`, `<CR>`).
@@ -122,7 +130,11 @@ impl Docked {
             InputKey::Move(move_cursor) => move_cursor(&mut input.text),
             InputKey::Edit(edit) => {
                 let before = input.text.text().to_owned();
-                edit(&mut input.text);
+                if is_backspace(key) {
+                    input.backspace(Instant::now());
+                } else {
+                    edit(&mut input.text);
+                }
                 text_changed = input.text.text() != before;
             }
             InputKey::Insert(ch) => {

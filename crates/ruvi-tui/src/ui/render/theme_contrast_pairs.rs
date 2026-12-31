@@ -29,6 +29,16 @@ pub(super) fn audited_editor_text_pairs(theme: &UiTheme) -> Vec<(&'static str, C
             chat_panel,
         ),
         (
+            "PluginRole::Accent on chat_panel_bg",
+            theme.plugin_fg(PluginRole::Accent),
+            chat_panel,
+        ),
+        (
+            "PluginRole::Key on chat_panel_bg",
+            theme.plugin_fg(PluginRole::Key),
+            chat_panel,
+        ),
+        (
             "PluginRole::Muted on chat_selected_bg",
             theme.plugin_fg(PluginRole::Muted),
             chat_selected,

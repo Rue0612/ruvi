@@ -10,6 +10,7 @@ pub mod chat_task;
 mod context_menu;
 mod dialog;
 pub mod docked_input;
+pub mod docked_subject;
 mod file_text;
 pub mod flow;
 pub mod frontend;
