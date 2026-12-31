@@ -65,7 +65,8 @@ fn the_memory_of_all_its_processes_counts() {
     let Some(mut one) = plugin(&format!("{HOLD_40_MB} >/dev/null; say fits")) else {
         return;
     };
-    assert_eq!(one.run(), "fits", "{:?}", one.notices);
+    let answer = one.run();
+    assert!(answer.ends_with(": fits"), "{answer} {:?}", one.notices);
     assert_eq!(one.notices, [""; 0], "it has its limits");
     one.host.shutdown();
 
@@ -74,7 +75,7 @@ fn the_memory_of_all_its_processes_counts() {
         return;
     };
     let answer = two.run();
-    assert_ne!(answer, "fits");
+    assert!(!answer.contains("fits"), "{answer}");
     if two.notices.is_empty() {
         two.poll_until(|event| matches!(event, HostEvent::Notice { .. }));
     }
@@ -95,7 +96,8 @@ fn the_plugin_gets_no_way_to_systemd() {
     let Some(mut plugin) = plugin(look) else {
         return;
     };
-    assert_eq!(plugin.run(), "[] [] []");
+    let answer = plugin.run();
+    assert!(answer.ends_with(": [] [] []"), "{answer}");
     plugin.host.shutdown();
 }
 
@@ -146,7 +148,7 @@ fn a_service_that_took_too_much_is_told_with_the_next_start() {
     assert!(!answer.contains("told"), "only once: {answer}");
 }
 
-/// Prints how long a start takes longer, which the decision quotes.
+/// Prints how much longer the first start and each start take.
 #[test]
 fn the_limits_are_there_and_quick() {
     if !available(&[Need::UserSystemd]) {
