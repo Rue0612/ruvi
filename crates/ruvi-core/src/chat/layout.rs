@@ -5,8 +5,7 @@
 //! before it.
 
 use super::{ChatBlock, ChatBlockKind, ChatDelta};
-use crate::visible_text::visible_width;
-use unicode_segmentation::UnicodeSegmentation;
+use crate::word_wrap::{WidthMode, WrapOptions, wrap_line_ranges_into};
 
 /// Cells before a block's text: a panel's bar and a space, or the indent of
 /// plain text.
@@ -339,45 +338,15 @@ fn layout_task(block: &ChatBlock, index: usize, out: &mut Vec<ChatRow>) {
 /// space that fits, or mid-word when a word is wider than a row. An empty
 /// text still gives one empty row.
 fn wrap(text: &str, cells: usize) -> Vec<(usize, usize)> {
+    let options = WrapOptions {
+        width_mode: WidthMode::Visible,
+        ..WrapOptions::default()
+    };
     let mut out = Vec::new();
     let mut line_start = 0;
     for line in text.split('\n') {
-        wrap_line(line, line_start, cells, &mut out);
+        wrap_line_ranges_into(line, cells, options, line_start, &mut out);
         line_start += line.len() + 1;
     }
     out
-}
-
-fn wrap_line(line: &str, offset: usize, cells: usize, out: &mut Vec<(usize, usize)>) {
-    if line.is_empty() {
-        out.push((offset, offset));
-        return;
-    }
-    let mut row_start = 0;
-    let mut width = 0;
-    let mut last_space: Option<usize> = None;
-    for (at, grapheme) in line.grapheme_indices(true) {
-        let w = visible_width(grapheme);
-        if width + w > cells && at > row_start {
-            let cut = last_space.filter(|&s| s > row_start).unwrap_or(at);
-            out.push((offset + row_start, offset + cut));
-            row_start = if line[cut..].starts_with(' ') {
-                cut + 1
-            } else {
-                cut
-            };
-            if row_start > at {
-                width = 0;
-                last_space = None;
-                continue;
-            }
-            width = visible_width(&line[row_start..at]);
-            last_space = line[row_start..at].rfind(' ').map(|i| row_start + i);
-        }
-        if grapheme == " " {
-            last_space = Some(at);
-        }
-        width += w;
-    }
-    out.push((offset + row_start, offset + line.len()));
 }

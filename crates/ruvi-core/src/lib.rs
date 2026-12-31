@@ -75,6 +75,7 @@ pub mod view_look;
 pub mod visible_text;
 pub mod watcher;
 pub mod window_mru;
+pub mod word_wrap;
 
 #[cfg(test)]
 #[path = "../../test-support/needs.rs"]
