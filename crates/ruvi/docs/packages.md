@@ -41,7 +41,8 @@ allow   = ["ui"]
 - `sites` — Sites it may reach on the internet, such as `["api.example.com"]`; none by default (`:help plugin-sites`)
 - `env` — Environment variables to pass; none of your API keys by default (`:help plugin-env`)
 - `allow_unsandboxed` — `true` lets it run where Ruvi has no sandbox, such as macOS and Windows. Without it, the plugin doesn't start there (`:help allow_unsandboxed`)
-- `[plugin.<name>.service]` — Lets the plugin's service run, with its own `allow` (`:help plugin-service`)
+- `memory_mb`, `cpu_cores` — The most memory and processor it may use; `256` and `1` by default (`:help plugin-limits`)
+- `[plugin.<name>.service]` — Lets the plugin's service run, with its own `allow`, `memory_mb` and `cpu_cores` (`:help plugin-service`)
 - `[plugin.<name>.config.*]` — The plugin's own options. The text of one can be in a file: `rules = { file = "~/rules.md" }` (`:help plugin-config-file`)
 - `[[plugin.<name>.projects]]` — Overrides for one folder: `path` (absolute or `~/...`), and its own `allow`, `sites`, `env`, `config` and `service`. The longest matching path wins. Write the real path: through a link, except on the way to your home folder, it only takes permissions away. A project you open through a link in such a folder keeps the limits of that folder, and a link in a plugin's own folder brings no permissions
 

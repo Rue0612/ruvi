@@ -9,6 +9,7 @@
 use ruvi_core::coords::BufferRow;
 use ruvi_core::editor::{DocLine, EditorState, QfWindowKind};
 use ruvi_core::quickfix::{DiagSeverity, QuickfixEntry};
+use ruvi_core::word_wrap::{LongWordPolicy, WrapOptions, wrap_line_ranges};
 use ruvi_protocols::lsp::navigate::{NavKind, NavLocation, NavOutcome};
 
 use super::doc_links::{LinkNames, without_addresses};
@@ -138,22 +139,13 @@ const fn prose(text: String) -> DocLine {
 }
 
 fn wrap(line: &str, out: &mut Vec<DocLine>) {
-    if line.chars().count() <= HOVER_WIDTH {
-        out.push(prose(line.to_owned()));
-        return;
+    let options = WrapOptions {
+        long_words: LongWordPolicy::KeepWhole,
+        ..WrapOptions::default()
+    };
+    for (start, end) in wrap_line_ranges(line, HOVER_WIDTH, options) {
+        out.push(prose(line[start..end].to_owned()));
     }
-    let mut current = String::new();
-    for word in line.split(' ') {
-        let width = current.chars().count();
-        if width > 0 && width + 1 + word.chars().count() > HOVER_WIDTH {
-            out.push(prose(std::mem::take(&mut current)));
-        }
-        if !current.is_empty() {
-            current.push(' ');
-        }
-        current.push_str(word);
-    }
-    out.push(prose(current));
 }
 
 /// Applies an answer to the editor. Returns the message to show, if any.

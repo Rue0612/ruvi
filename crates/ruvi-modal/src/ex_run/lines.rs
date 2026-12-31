@@ -1,5 +1,5 @@
 //! The commands on a range of lines: `:d`, `:y`, `:m`, `:t`, `:>`, `:<`,
-//! `:j`, `:pu`, `:sort`, `:12`, and `:s` without a pattern.
+//! `:j`, `:pu`, `:sort`, `:ret`, `:12`, and `:s` without a pattern.
 
 use super::*;
 use crate::ex::sort::SortSpec;
@@ -7,7 +7,7 @@ use crate::ex::{Addresses, LineCommand, LineOp, RepeatSubstitute, last_text_row}
 use ruvi_core::file_lines::text_end_byte;
 
 /// Rows a command works on, first and last.
-type Rows = (usize, usize);
+pub(super) type Rows = (usize, usize);
 
 fn register_or_unnamed(register: Option<RegisterName>) -> RegisterName {
     register.unwrap_or(RegisterName::Unnamed)
@@ -131,6 +131,11 @@ impl ModalEngine {
                 let rows = self.rows_and_folds(range.or(Some(&whole)), editor)?;
                 self.sort_rows(rows, &spec, editor)?;
             }
+            LineOp::Retab { spaces, tabstop } => {
+                let whole = LineRange::WholeBuffer;
+                let rows = self.rows_and_folds(range.or(Some(&whole)), editor)?;
+                self.retab_rows(rows, spaces, tabstop, editor)?;
+            }
             LineOp::Global {
                 invert,
                 pattern,
@@ -222,7 +227,7 @@ impl ModalEngine {
     }
 
     /// Puts the cursor in the screen column `want` of `row`.
-    fn put_cursor(&mut self, row: usize, want: usize, editor: &mut EditorState) {
+    pub(super) fn put_cursor(&mut self, row: usize, want: usize, editor: &mut EditorState) {
         let row = row.min(last_text_row(editor.active_buffer()));
         let tabstop = editor.active_window().options.tabstop;
         let line = LineGraphemes::for_line(editor.active_buffer(), row);

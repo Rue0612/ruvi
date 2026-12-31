@@ -1,0 +1,212 @@
+# Rare selections: sentences and empty lines, `$` then `A`, and text objects in a
+# block.
+
+text A b.  C d.\n\n\nE f. G\nh i.\n\n  J k.\n\nL
+jvisd => A b.  C d.\nE f. G\nh i.\n\n  J k.\n\nL @1,0
+jvasd => A b.  C d.\nE f. G\nh i.\n\n  J k.\n\nL @1,0
+2jvisd => A b.  C d.\n\nE f. G\nh i.\n\n  J k.\n\nL @2,0
+2jvasd => A b.  C d.\n\n G\nh i.\n\n  J k.\n\nL @2,0
+jdis => A b.  C d.\n\nE f. G\nh i.\n\n  J k.\n\nL @2,0
+jdas => A b.  C d.\n\nE f. G\nh i.\n\n  J k.\n\nL @2,0
+2jdis => A b.  C d.\n\nE f. G\nh i.\n\n  J k.\n\nL @2,0
+2jdas => A b.  C d.\n\nE f. G\nh i.\n\n  J k.\n\nL @2,0
+jd2is => A b.  C d.\n\nE f. G\nh i.\n\n  J k.\n\nL @2,0
+jd2as => A b.  C d.\n\nG\nh i.\n\n  J k.\n\nL @2,0
+jcisX<Esc> => A b.  C d.\n\nX\nE f. G\nh i.\n\n  J k.\n\nL @2,0
+jcasX<Esc> => A b.  C d.\n\nX\nE f. G\nh i.\n\n  J k.\n\nL @2,0
+jyisP => A b.  C d.\n\n\n\nE f. G\nh i.\n\n  J k.\n\nL @2,0
+5jdis => A b.  C d.\n\n\nE f. G\nh i.\n  J k.\n\nL @5,2
+5jdas => A b.  C d.\n\n\nE f. G\nh i.\nJ k.\n\nL @5,0
+5jvisd => A b.  C d.\n\n\nE f. G\nh i.\nJ k.\n\nL @5,0
+5jvasd => A b.  C d.\n\n\nE f. G\nh i.\nJ k.\n\nL @5,0
+jvisisd => A b.  C d.\n G\nh i.\n\n  J k.\n\nL @1,0
+jvasasd => A b.  C d.\nG\nh i.\n\n  J k.\n\nL @1,0
+jv2isd => A b.  C d.\nE f. G\nh i.\n\n  J k.\n\nL @1,0
+jv2asd => A b.  C d.\n\nG\nh i.\n\n  J k.\n\nL @2,0
+3jvisisisd => A b.  C d.\n\n\n\n\n  J k.\n\nL @3,0
+3jvasasd => A b.  C d.\n\n\n\n\n  J k.\n\nL @3,0
+7jdis => A b.  C d.\n\n\nE f. G\nh i.\n\n  J k.\nL @7,0
+7jdas => A b.  C d.\n\n\nE f. G\nh i.\n\n  J k.\nL @7,0
+7j) => A b.  C d.\n\n\nE f. G\nh i.\n\n  J k.\n\nL @8,0
+7jd) => A b.  C d.\n\n\nE f. G\nh i.\n\n  J k.\nL @7,0
+7jlvasd => A b.  C d.\n\n\nE f. G\nh i.\n\n  J k.\n @7,0
+7jvisd => A b.  C d.\n\n\nE f. G\nh i.\n\n  J k.\nL @7,0
+vjisd => E f. G\nh i.\n\n  J k.\n\nL @0,0
+vjasd => E f. G\nh i.\n\n  J k.\n\nL @0,0
+vjjasd => G\nh i.\n\n  J k.\n\nL @0,0
+3jvjisd => A b.  C d.\n\n\n\n\n  J k.\n\nL @3,0
+jvjisd => A b.  C d.\n G\nh i.\n\n  J k.\n\nL @1,0
+
+text \n\na b.\n\n
+dis => \na b.\n\n @1,0
+das => \na b.\n\n @1,0
+visd => a b.\n\n @0,0
+vasd => a b.\n\n @0,0
+jdis => \na b.\n\n @1,0
+jdas => \na b.\n\n @1,0
+3jdis => \n\n\n @2,0
+3jdas => \n\n\n @2,0
+vjisd => \n\n @0,0
+
+text ab cd ef\ngh ij kl\n\nmn (op qr) st\nuv "wx y" z
+2jv$AX<Esc> => ab cd ef\ngh ij kl\nX\nmn (op qr) st\nuv "wx y" z @2,0
+2jvAX<Esc> => ab cd ef\ngh ij kl\nX\nmn (op qr) st\nuv "wx y" z @2,0
+v$IX<Esc> => Xab cd ef\ngh ij kl\n\nmn (op qr) st\nuv "wx y" z @0,0
+v$hAX<Esc> => ab cd efX\ngh ij kl\n\nmn (op qr) st\nuv "wx y" z @0,8
+vjj$AX<Esc> => ab cd ef\ngh ij kl\nX\nmn (op qr) st\nuv "wx y" z @2,0
+v$d => gh ij kl\n\nmn (op qr) st\nuv "wx y" z @0,0
+v$y$p => ab cd efab cd ef\n\ngh ij kl\n\nmn (op qr) st\nuv "wx y" z @0,8
+<C-v>iwd =>  cd ef\ngh ij kl\n\nmn (op qr) st\nuv "wx y" z @0,0
+<C-v>awd => cd ef\ngh ij kl\n\nmn (op qr) st\nuv "wx y" z @0,0
+w<C-v>iwd => ab  ef\ngh ij kl\n\nmn (op qr) st\nuv "wx y" z @0,3
+<C-v>jiwd =>  cd ef\n ij kl\n\nmn (op qr) st\nuv "wx y" z @0,0
+<C-v>jawd => cd ef\nij kl\n\nmn (op qr) st\nuv "wx y" z @0,0
+w<C-v>jiwd => ab  ef\ngh  kl\n\nmn (op qr) st\nuv "wx y" z @0,3
+w<C-v>jawd => ab ef\ngh kl\n\nmn (op qr) st\nuv "wx y" z @0,3
+<C-v>jiwAX<Esc> => abX cd ef\nghX ij kl\n\nmn (op qr) st\nuv "wx y" z @0,0
+<C-v>iwjd =>  cd ef\n ij kl\n\nmn (op qr) st\nuv "wx y" z @0,0
+<C-v>ipd => \nmn (op qr) st\nuv "wx y" z @0,0
+<C-v>apd => mn (op qr) st\nuv "wx y" z @0,0
+<C-v>jipd => b cd ef\nh ij kl\n\nmn (op qr) st\nuv "wx y" z @0,0
+<C-v>isd => \n\nmn (op qr) st\nuv "wx y" z @0,0
+3j4l<C-v>i(d => ab cd ef\ngh ij kl\n\nmn () st\nuv "wx y" z @3,4
+3j4l<C-v>a(d => ab cd ef\ngh ij kl\n\nmn  st\nuv "wx y" z @3,3
+4j4l<C-v>i"d => ab cd ef\ngh ij kl\n\nmn (op qr) st\nuv "" z @4,4
+4j4l<C-v>a"d => ab cd ef\ngh ij kl\n\nmn (op qr) st\nuv z @4,3
+w<C-v>jiWd => ab  ef\ngh  kl\n\nmn (op qr) st\nuv "wx y" z @0,3
+wj<C-v>kiwd => abd ef\nghj kl\n\nmn (op qr) st\nuv "wx y" z @0,2
+wj<C-v>kawd => d ef\nj kl\n\nmn (op qr) st\nuv "wx y" z @0,0
+jw<C-v>hiwd => ab cd ef\nj kl\n\nmn (op qr) st\nuv "wx y" z @1,0
+$<C-v>hhiwd => ab \ngh ij kl\n\nmn (op qr) st\nuv "wx y" z @0,2
+$<C-v>hhawd => ab\ngh ij kl\n\nmn (op qr) st\nuv "wx y" z @0,1
+<C-v>jiw<Esc>rX => ab cd ef\ngX ij kl\n\nmn (op qr) st\nuv "wx y" z @1,1
+3j<C-v>5lawd => ab cd ef\ngh ij kl\n\n) st\nuv "wx y" z @3,0
+3j<C-v>5li(d => ab cd ef\ngh ij kl\n\nmn () st\nuv "wx y" z @3,4
+
+# Selections that grow backwards.
+text Ab cd.  Ef gh. Ij\nkl mn.\n\n\nOp qr st.\nuv\n\n  Wx y. Z
+jwvbiwd => Ab cd.  Ef gh. n.\n\n\nOp qr st.\nuv\n\n  Wx y. Z @0,15
+jwvhawd => Ab cd.  Ef gh. Ij\nn.\n\n\nOp qr st.\nuv\n\n  Wx y. Z @1,0
+jwv0iwd => Ab cd.  Ef gh. n.\n\n\nOp qr st.\nuv\n\n  Wx y. Z @0,15
+jwv0aw2d => Ab cd.  Ef gh.n.\n\n\nOp qr st.\nuv\n\n  Wx y. Z @0,14
+jwvhaWd => Ab cd.  Ef gh. Ij\nn.\n\n\nOp qr st.\nuv\n\n  Wx y. Z @1,0
+4jwvhisd => Ab cd.  Ef gh. Ij\nkl mn.\n\n\nr st.\nuv\n\n  Wx y. Z @4,0
+4jwvhasd => Ab cd.  Ef gh. Ij\nkl mn.\n\n\nr st.\nuv\n\n  Wx y. Z @4,0
+4jwvh2isd => Ab cd.  Ef gh. Ij\nkl mn.\n\nr st.\nuv\n\n  Wx y. Z @3,0
+4jwvhisisd => Ab cd.  Ef gh. Ij\nkl mn.\n\nr st.\nuv\n\n  Wx y. Z @3,0
+4jwvhasasd => Ab cd.  Ef gh. Ij\nkl mn.\n\nr st.\nuv\n\n  Wx y. Z @3,0
+jwvhisd => Ab cd.  Ef gh. n.\n\n\nOp qr st.\nuv\n\n  Wx y. Z @0,15
+jwvhasd => Ab cd.  Ef gh.n.\n\n\nOp qr st.\nuv\n\n  Wx y. Z @0,14
+jwvhisisd => Ab cd.  Ef gh.n.\n\n\nOp qr st.\nuv\n\n  Wx y. Z @0,14
+7jwwvhisd => Ab cd.  Ef gh. Ij\nkl mn.\n\n\nOp qr st.\nuv\n\n  . Z @7,2
+7jwwvhasd => Ab cd.  Ef gh. Ij\nkl mn.\n\n\nOp qr st.\nuv\n\n. Z @7,0
+7jwwvhisisd => Ab cd.  Ef gh. Ij\nkl mn.\n\n\nOp qr st.\nuv\n\n. Z @7,0
+5jvkipd => Ab cd.  Ef gh. Ij\nkl mn.\nv\n\n  Wx y. Z @2,0
+5jvkapd => v\n\n  Wx y. Z @0,0
+5jvkip<Esc>iX<Esc> => Ab cd.  Ef gh. Ij\nkl mn.\nX\n\nOp qr st.\nuv\n\n  Wx y. Z @2,0
+5jVkipd => Ab cd.  Ef gh. Ij\nkl mn.\n\n  Wx y. Z @2,0
+4jvkasd => Ab cd.  Ef gh. p qr st.\nuv\n\n  Wx y. Z @0,15
+3jvkisd => Ab cd.  Ef gh. Ij\nkl mn.\n\nOp qr st.\nuv\n\n  Wx y. Z @3,0
+3jvkasd => Ab cd.  Ef gh. Ij\nkl mn.\n\nOp qr st.\nuv\n\n  Wx y. Z @3,0
+wwvhisd =>   Ef gh. Ij\nkl mn.\n\n\nOp qr st.\nuv\n\n  Wx y. Z @0,0
+wwvhasd =>   Ef gh. Ij\nkl mn.\n\n\nOp qr st.\nuv\n\n  Wx y. Z @0,0
+wwvh3iwd =>   Ef gh. Ij\nkl mn.\n\n\nOp qr st.\nuv\n\n  Wx y. Z @0,0
+jvbisd => Ab cd.  Ef gh.l mn.\n\n\nOp qr st.\nuv\n\n  Wx y. Z @0,14
+
+# Sentences without blanks between them, and what a paragraph leaves.
+text Ab cd.  Ef gh. Ij\nkl mn.\n\n\nOp qr st.\nuv\n\n  Wx y. Z
+d2is => Ef gh. Ij\nkl mn.\n\n\nOp qr st.\nuv\n\n  Wx y. Z @0,0
+d3is =>  Ij\nkl mn.\n\n\nOp qr st.\nuv\n\n  Wx y. Z @0,0
+d2as => Ij\nkl mn.\n\n\nOp qr st.\nuv\n\n  Wx y. Z @0,0
+d3as => \n\nOp qr st.\nuv\n\n  Wx y. Z @0,0
+wwd2is => Ef gh. Ij\nkl mn.\n\n\nOp qr st.\nuv\n\n  Wx y. Z @0,0
+6ld2is => Ab cd. Ij\nkl mn.\n\n\nOp qr st.\nuv\n\n  Wx y. Z @0,6
+6ldis => Ab cd.Ef gh. Ij\nkl mn.\n\n\nOp qr st.\nuv\n\n  Wx y. Z @0,6
+6ldas => Ab cd. Ij\nkl mn.\n\n\nOp qr st.\nuv\n\n  Wx y. Z @0,6
+7jdis => Ab cd.  Ef gh. Ij\nkl mn.\n\n\nOp qr st.\nuv\n\n   Z @7,2
+7jdas => Ab cd.  Ef gh. Ij\nkl mn.\n\n\nOp qr st.\nuv\n\n  Z @7,2
+7j) => Ab cd.  Ef gh. Ij\nkl mn.\n\n\nOp qr st.\nuv\n\n  Wx y. Z @7,8
+7jd) => Ab cd.  Ef gh. Ij\nkl mn.\n\n\nOp qr st.\nuv\n\nZ @7,0
+7jlvasd => Ab cd.  Ef gh. Ij\nkl mn.\n\n\nOp qr st.\nuv\n\n  Z @7,2
+7jd2is => Ab cd.  Ef gh. Ij\nkl mn.\n\n\nOp qr st.\nuv\n\n  Z @7,2
+5jdis => Ab cd.  Ef gh. Ij\nkl mn.\n\n\nOp qr st.\n\n  Wx y. Z @5,0
+5jdas => Ab cd.  Ef gh. Ij\nkl mn.\n\n\nOp qr st.\n\n  Wx y. Z @5,0
+5jd2as => Ab cd.  Ef gh. Ij\nkl mn.\n\n\nOp qr st.\nWx y. Z @5,0
+jd2is => Ab cd.  Ef gh. \n\n\nOp qr st.\nuv\n\n  Wx y. Z @0,14
+jwdis => Ab cd.  Ef gh. \n\n\nOp qr st.\nuv\n\n  Wx y. Z @0,14
+jwdas => Ab cd.  Ef gh.\n\n\nOp qr st.\nuv\n\n  Wx y. Z @0,13
+2jd3is => Ab cd.  Ef gh. Ij\nkl mn.\n\nuv\n\n  Wx y. Z @3,0
+vip<Esc>x => Ab cd.  Ef gh. Ij\nl mn.\n\n\nOp qr st.\nuv\n\n  Wx y. Z @1,0
+vjip<Esc>x => Ab cd.  Ef gh. Ij\nkl mn.\n\n\nOp qr st.\nuv\n\n  Wx y. Z @3,0
+vjipd => Op qr st.\nuv\n\n  Wx y. Z @0,0
+vjapd => v\n\n  Wx y. Z @0,0
+Vjipd => Op qr st.\nuv\n\n  Wx y. Z @0,0
+vipipd => Op qr st.\nuv\n\n  Wx y. Z @0,0
+vjisisd => Op qr st.\nuv\n\n  Wx y. Z @0,0
+wvisisd => Ef gh. Ij\nkl mn.\n\n\nOp qr st.\nuv\n\n  Wx y. Z @0,0
+wvasasd => Ij\nkl mn.\n\n\nOp qr st.\nuv\n\n  Wx y. Z @0,0
+6lvisd => Ab cd.Ef gh. Ij\nkl mn.\n\n\nOp qr st.\nuv\n\n  Wx y. Z @0,6
+6lvisisd => Ab cd. Ij\nkl mn.\n\n\nOp qr st.\nuv\n\n  Wx y. Z @0,6
+
+# The line break that `$` and `l` reach.
+text ab cd\nef gh\n\nij
+v$cX<Esc> => Xef gh\n\nij @0,0
+v$jd => \nij @0,0
+v$jyP => ab cd\nef gh\nab cd\nef gh\n\nij @0,0
+v$rX => XXXXX\nef gh\n\nij @0,0
+v$~ => AB CD\nef gh\n\nij @0,0
+v$J => ab cd ef gh\n\nij @0,5
+v$ohd => ef gh\n\nij @0,0
+v$od => ef gh\n\nij @0,0
+v$bd => d\nef gh\n\nij @0,0
+v$d. => \nij @0,0
+v$jjd => ij @0,0
+v$Gd =>  @0,0
+v$<Esc>x => ab c\nef gh\n\nij @0,3
+v$<Esc>gvd => ef gh\n\nij @0,0
+v20ld => ef gh\n\nij @0,0
+v4ld => \nef gh\n\nij @0,0
+v5ld => ef gh\n\nij @0,0
+v4llhd => \nef gh\n\nij @0,0
+v5lhd => \nef gh\n\nij @0,0
+jv$kd => ab cdf gh\n\nij @0,5
+jv$kod => ab cdf gh\n\nij @0,5
+v$ggd => ef gh\n\nij @0,0
+v$ed =>  gh\n\nij @0,0
+v$wd => f gh\n\nij @0,0
+v$iwd =>  gh\n\nij @0,0
+v$awd => gh\n\nij @0,0
+v$<C-v>jd => \n\n\nij @0,0
+v$Vd => ef gh\n\nij @0,4
+v$y$P => ab cab cd\nd\nef gh\n\nij @0,4
+v$x3p => eab cd\nab cd\nab cd\nf gh\n\nij @0,1
+v$s<Esc> => ef gh\n\nij @0,0
+v$C<Esc> => \nef gh\n\nij @0,0
+yiwv$pu => ab cd\nef gh\n\nij @0,0
+yiwvlpu => ab cd\nef gh\n\nij @0,0
+v$du => ab cd\nef gh\n\nij @0,0
+v$"_d => ef gh\n\nij @0,0
+v$U => AB CD\nef gh\n\nij @0,0
+v20lhAX<Esc> => ab cdX\nef gh\n\nij @0,5
+3jv$d => ab cd\nef gh\n\n @3,0
+3jv$y$p => ab cd\nef gh\n\nijij @3,3
+
+# At the ends of the text.
+text a b. c  \n\nd
+$dis => a b. c\n\nd @0,5
+$das => a b. c  \n\nd @0,6
+$casX<Esc> => a b. cX  \n\nd @0,6
+$yasP => a b. c  \n\nd @0,6
+$vasd => a b.  \n\nd @0,5
+G$vasd => a b. c  \n\n @2,0
+Gdis => a b. c  \n\n @2,0
+
+text \n\na b.\n\n
+3jvisd => \n\n\n\n @2,0
+3jvasd => \n\n\n\n @2,0
+
+# A paste over a selection is one undo step.
+text ab cd\nef gh\nij
+yiwjwviwpu => ab cd\nef gh\nij @1,3
+yyjVpu => ab cd\nef gh\nij @1,0
+yiwj<C-v>jpu => ab cd\nef gh\nij @1,0

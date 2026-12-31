@@ -3,14 +3,18 @@
 //! goes from its old place to its new one, one that is only on the new side
 //! comes out of the card that held it, and one that is only on the old side
 //! goes into the card that holds it. One with neither is just there, under an
-//! open folder that grows or shrinks over it.
+//! open folder that grows or shrinks over it. A closed folder that stays on
+//! screen around the open one holds the cards of its map.
 
 use std::sync::Arc;
 use std::time::Duration;
 
-use ruvi_core::flow::map::{MapBox, MapBoxKind, MapLayout, MapPlacement};
+use ruvi_core::flow::map::{FoldersPlace, MapBox, MapBoxKind, MapLayout, MapPlacement};
 use ruvi_core::flow::{FlowLayout, FlowNodeState, FlowSession};
 use ruvi_tui::ui::flow::MovingCard;
+
+/// Rows of the tabs over an open folder that are in it, down to the line.
+const LINE_ROWS: isize = 2;
 
 /// The whole way, in thousandths.
 const WHOLE: i64 = 1000;
@@ -59,7 +63,35 @@ impl Scene {
     fn folder_of(&self, node: &FlowNodeState) -> Option<Place> {
         let id = node.card.as_ref()?.folder.as_ref()?;
         let b = self.map.folders.boxes.iter().find(|b| b.id == *id)?;
-        Some([b.x, b.y, b.width, b.height].map(usize::cast_signed))
+        Some(in_view(b))
+    }
+
+    /// The closed folders and the tabs around the open one.
+    fn around(&self) -> &[MapBox] {
+        match self.map.folders.place {
+            FoldersPlace::Timeline => &[],
+            FoldersPlace::Tabs | FoldersPlace::Side => &self.map.folders.boxes,
+        }
+    }
+
+    fn has_tabs(&self) -> bool {
+        self.map.folders.place == FoldersPlace::Tabs && !self.around().is_empty()
+    }
+
+    /// Where the folder around the open one is whose map `node` is on.
+    fn project_of(&self, session: &FlowSession, node: usize) -> Option<Place> {
+        let map_of = |node: &FlowNodeState| node.card.as_ref().map(|card| card.map.clone());
+        let map = map_of(&session.nodes[node]);
+        let is_it = |b: &&MapBox| {
+            let folder = session.nodes.iter().find(|n| n.id == b.id);
+            folder.is_some_and(|folder| map_of(folder) == map)
+        };
+        let [x, y, width, height] = self.around().iter().find(is_it).map(in_view)?;
+        if self.has_tabs() {
+            // Its last row, which the line covers from edge to edge.
+            return Some([x, y + height - 1, width, 1]);
+        }
+        Some([x, y, width, height])
     }
 
     /// The folder that `node` comes out of, or goes into, on a map of parts:
@@ -98,7 +130,16 @@ impl Scene {
         holder
             .map(|b| self.place(b))
             .or_else(|| self.folder_of(&session.nodes[node]))
+            .or_else(|| {
+                let mut holders = session.holders(node);
+                holders.find_map(|at| self.project_of(session, at))
+            })
     }
+}
+
+/// The place of a box that doesn't move with the view.
+fn in_view(b: &MapBox) -> Place {
+    [b.x, b.y, b.width, b.height].map(usize::cast_signed)
 }
 
 /// One card and its way.
@@ -178,6 +219,15 @@ impl Travel {
             traveller.card.selected = !is_open && Some(&traveller.card.id) == top.as_ref();
         }
         cards.sort_by_key(|traveller| traveller.card.selected);
+        if after.has_tabs() {
+            // What goes into a tab, or out of it, passes under it and under
+            // the line.
+            let line = after.block().map(|(b, [x, _, width, _])| {
+                let top = after.map.folders.rows().cast_signed() - LINE_ROWS;
+                ground(b, [x, top, width, LINE_ROWS])
+            });
+            cards.extend(line.into_iter().chain(tabs(after)));
+        }
         Self(cards)
     }
 
@@ -221,6 +271,11 @@ fn folders(
         from,
         to,
     };
+    if before.has_tabs() && after.has_tabs() {
+        // One ground for all of them.
+        let ground = after.block().map(|(b, place)| ground(b, place));
+        return (ground.into_iter().collect(), Vec::new());
+    }
     let is = after.block();
     let left = before.block();
     let left = left.filter(|(was, _)| is.is_none_or(|(is, _)| is.id != was.id));
@@ -238,7 +293,60 @@ fn folders(
             still.push(Traveller::still(block, place));
         }
     }
-    (still, moving)
+    for traveller in still.iter_mut().chain(&mut moving) {
+        let has_tabs = |scene: &Scene| {
+            let block = scene.map.open_folder().filter(|_| scene.has_tabs());
+            block.is_some_and(|block| block.id == traveller.card.id)
+        };
+        if has_tabs(before) || has_tabs(after) {
+            *traveller = Traveller {
+                card: ground(&traveller.card, traveller.to).card,
+                ..traveller.clone()
+            };
+        }
+    }
+    if before.has_tabs() {
+        still.extend(tabs(before));
+    }
+    let mut beside = beside(before, after);
+    beside.append(&mut still);
+    (beside, moving)
+}
+
+/// The tabs of `scene`, which don't move.
+fn tabs(scene: &Scene) -> impl Iterator<Item = Traveller> {
+    let tabs = scene.around().iter();
+    tabs.map(|b| Traveller::still(b, in_view(b)))
+}
+
+/// The open folder `b` without its name, which its tab has.
+fn ground(b: &MapBox, place: Place) -> Traveller {
+    let mut ground = MovingCard::plain(b);
+    ground.title.clear();
+    ground.selected = false;
+    Traveller::still(&ground, place)
+}
+
+/// The folders that are closed beside the open one before and after.
+fn beside(before: &Scene, after: &Scene) -> Vec<Traveller> {
+    if before.has_tabs() || after.has_tabs() {
+        return Vec::new();
+    }
+    let was = before.around().iter();
+    let gone = was.filter(|b| after.map.folders.boxes.iter().all(|is| is.id != b.id));
+    let is_open = |b: &MapBox, scene: &Scene| scene.map.open_folder().is_some_and(|o| o.id == b.id);
+    let gone = gone.filter(|b| !is_open(b, after));
+    let gone = gone.map(|b| Traveller::still(b, in_view(b)));
+    let stay = after.around().iter().filter(|b| !is_open(b, before));
+    let stay = stay.map(|b| {
+        let was = before.around().iter().find(|was| was.id == b.id);
+        Traveller {
+            card: b.clone(),
+            from: was.map_or_else(|| in_view(b), in_view),
+            to: in_view(b),
+        }
+    });
+    gone.chain(stay).collect()
 }
 
 /// The one card that shows as selected on the way: the one the user was on

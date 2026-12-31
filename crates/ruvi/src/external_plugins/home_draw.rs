@@ -6,10 +6,12 @@ use std::borrow::Cow;
 
 use ruvi_core::display_map::char_display_width;
 use ruvi_core::layout::Rect;
+use ruvi_core::word_wrap::{TrailingSpacePolicy, WrapOptions, wrap_line};
 use ruvi_protocols::plugin::{HomeItem, HomeItemKind, Span, Style};
 use ruvi_tui::ui::docked_input::{docked_input_rows, render_docked_input};
 use ruvi_tui::ui::{
-    BlockRow, CellGrid, CellModifiers, Color, CursorShape, UiTheme, sanitize_text, select_block_row,
+    BlockRow, CellGrid, CellModifiers, CellStyle, Color, CursorShape, UiTheme, sanitize_text,
+    select_block_row,
 };
 
 use super::docked::DockedInput;
@@ -17,7 +19,6 @@ use super::home::{home_color, line_width};
 use super::home_tab::HomeTab;
 use super::key_name::key_name;
 use super::view_style::span_cell;
-use crate::features::file_tree::write_sanitized_graphemes;
 
 /// Widest the text box and the menu get.
 const BLOCK_WIDTH: u16 = 64;
@@ -91,29 +92,13 @@ fn keys_offset(message: &[String], menu: bool) -> u16 {
 
 /// `text` on rows of at most `width` columns, broken at spaces.
 fn wrap(text: &str, width: usize) -> Vec<String> {
-    let clean = sanitize_text(text).into_owned();
-    let mut rows = vec![String::new()];
-    let mut used = 0;
-    for word in clean.split_inclusive(' ') {
-        let cols: usize = word.trim_end().chars().map(char_display_width).sum();
-        if used > 0 && used + cols > width {
-            rows.push(String::new());
-            used = 0;
-        }
-        for ch in word.chars() {
-            let cols = char_display_width(ch);
-            if used + cols > width && ch != ' ' {
-                rows.push(String::new());
-                used = 0;
-            }
-            if let Some(row) = rows.last_mut() {
-                row.push(ch);
-            }
-            used += cols;
-        }
-    }
-    rows.truncate(MESSAGE_ROWS);
-    rows
+    let clean = sanitize_text(text);
+    let options = WrapOptions {
+        trailing_spaces: TrailingSpacePolicy::Retain,
+        max_lines: Some(MESSAGE_ROWS),
+        ..WrapOptions::default()
+    };
+    wrap_line(&clean, width, options)
 }
 
 impl HomeLayout {
@@ -196,8 +181,15 @@ struct Pen<'a> {
 
 impl Pen<'_> {
     fn put(&mut self, text: &str, fg: Color, modifiers: CellModifiers) {
-        self.used = write_sanitized_graphemes(
-            self.grid, self.row, self.col, self.used, self.max, text, fg, self.bg, modifiers,
+        let col = self
+            .col
+            .saturating_add(u16::try_from(self.used).unwrap_or(u16::MAX));
+        self.used += self.grid.write_text(
+            self.row,
+            col,
+            self.max.saturating_sub(self.used),
+            text,
+            CellStyle::new(fg, self.bg, modifiers),
         );
     }
 

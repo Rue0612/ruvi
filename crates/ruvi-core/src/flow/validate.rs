@@ -394,6 +394,9 @@ pub(super) fn apply_update(
         session.groups = validate_groups(groups)?;
     }
     apply_headings(session, spec.columns, spec.stages, spec.folders.as_deref())?;
+    if let Some(folders) = spec.map_folders {
+        session.map_folders = validate_folders(&folders)?;
+    }
     if let Some(summary) = spec.summary {
         session.summary = validate_line(summary, "summary")?;
     }

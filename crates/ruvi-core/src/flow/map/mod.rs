@@ -13,6 +13,7 @@ mod board;
 mod build;
 mod camera;
 mod columns;
+mod folder_row;
 mod folders;
 mod follow;
 mod grid;
@@ -32,7 +33,8 @@ use std::sync::Arc;
 pub use self::around::{CARD_COLUMN_GAP, around_layout_calls};
 pub use self::board::{BOARD_HEAD_ROWS, MapColumn, has_top_row};
 pub use self::camera::MapPlacement;
-pub use self::folders::MapFolders;
+pub use self::folder_row::MapFoldersLayout;
+pub use self::folders::{FoldersPlace, MapFolders};
 pub use self::nav::{MapDirection, PAN_ROWS};
 pub use self::one_part::{MapCaption, MapDetail};
 pub use self::place::hidden_label;
@@ -100,6 +102,12 @@ pub enum MapBoxKind {
     More,
     /// An open folder, around the cards of its parts.
     Open,
+    /// A closed folder as a tab over the open one.
+    Tab,
+    /// The tab of the open folder.
+    OpenTab,
+    /// A closed folder beside the open one.
+    Beside,
 }
 
 /// The color a group box gets from its nodes, never from the plugin, so a
@@ -242,7 +250,8 @@ pub struct MapLayout {
     pub level: Option<String>,
     /// The columns of a board, from left to right; empty on any other map.
     pub columns: Vec<MapColumn>,
-    /// The folders over a timeline, which stay on screen.
+    /// The folders over a timeline or beside an open one, which stay on
+    /// screen.
     pub folders: MapFolders,
     /// Whether the cards are a list: one row each, and no space between them.
     pub list: bool,
@@ -344,6 +353,7 @@ pub(super) struct LayoutKey {
     pub(super) level: Option<String>,
     pub(super) is_under: bool,
     pub(super) came: Vec<MapStep>,
+    pub(super) folders: MapFoldersLayout,
     pub(super) sizes: MapSizes,
 }
 
@@ -406,6 +416,8 @@ pub struct MapView {
     /// Whether the selected card is among those the part on screen uses. A
     /// part linked both ways is also among those that use it.
     pub is_under: bool,
+    /// Where the closed folders stand (`map_folders_layout`).
+    pub folders: MapFoldersLayout,
     /// Cached layout reused while flow revision, view state, and sizes match.
     pub cache: MapLayoutCache,
 }
@@ -419,6 +431,7 @@ impl PartialEq for MapView {
             && self.came == other.came
             && self.kept == other.kept
             && self.is_under == other.is_under
+            && self.folders == other.folders
             && self.scrolled == other.scrolled
             && self.dragged == other.dragged
     }

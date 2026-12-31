@@ -15,19 +15,19 @@ use ruvi_core::persistence::{create_private_dir, write_private_transient};
 use ruvi_core::plugin_env::plugin_env;
 use ruvi_core::sandbox::{
     BUBBLEWRAP_PROGRAM, SandboxLauncher, ServiceBubblewrap, ServiceGrants, Trampoline,
-    find_system_program,
+    find_system_program, limiter,
 };
 use ruvi_plugin_sdk::services::SERVICES_ENV;
 use ruvi_protocols::plugin::{ServiceStartResult, ServiceState};
 use ruvi_protocols::service_sandbox::SandboxBroker;
 use ruvi_protocols::sign_in_port::SignInPorts;
 
-use super::Env;
 use super::internet::Internet;
 use super::request::{Reply, Request, StartParams, send};
 use super::server::note;
 use super::table::{Claim, Slot, Table};
 use super::work::{self, Failed, Job, WorkLimits};
+use super::{Env, Started};
 use crate::config::XdgPaths;
 use crate::service::{Found, Services, explain, with_disk};
 
@@ -91,12 +91,12 @@ impl Answers {
 
     fn start(&self, params: &StartParams) -> Reply {
         match self.try_start(params) {
-            Ok(result) => Reply::Runs(result),
+            Ok(started) => Reply::Runs(started),
             Err(reason) => Reply::Refused(reason),
         }
     }
 
-    fn try_start(&self, params: &StartParams) -> Result<ServiceStartResult, String> {
+    fn try_start(&self, params: &StartParams) -> Result<Started, String> {
         let plugin = params.plugin.as_str();
         let end = Instant::now() + self.limits.end + self.limits.ready + MARGIN;
         let env = params.env();
@@ -115,9 +115,12 @@ impl Answers {
                 .claim(&key, &found.service.version, &found.access);
             match claim.map_err(|err| err.to_string())? {
                 Claim::Runs(update_pending) => {
-                    return Ok(ServiceStartResult {
-                        state: ServiceState::Running,
-                        update_pending,
+                    return Ok(Started {
+                        result: ServiceStartResult {
+                            state: ServiceState::Running,
+                            update_pending,
+                        },
+                        told: self.table.take_end(&key),
                     });
                 }
                 Claim::Held => return Err("its plugin is being removed".to_owned()),
@@ -127,10 +130,18 @@ impl Answers {
                 Claim::Busy => return Err("the one that ran before is still ending".to_owned()),
                 Claim::Free(slot, ends) => {
                     slot.named(&project);
-                    self.launch(found, env, slot, ends)?;
-                    return Ok(ServiceStartResult {
-                        state: ServiceState::Started,
-                        update_pending: false,
+                    let told = self.table.take_end(&key);
+                    let name = found.name();
+                    if let Err(why) = self.launch(found, env, slot, ends) {
+                        let exceeded = self.table.take_end(&key);
+                        return Err(exceeded.map_or(why, |what| format!("{name} {what}")));
+                    }
+                    return Ok(Started {
+                        result: ServiceStartResult {
+                            state: ServiceState::Started,
+                            update_pending: false,
+                        },
+                        told,
                     });
                 }
             }
@@ -235,6 +246,7 @@ impl Start {
             bubblewrap: Some(bubblewrap.path().to_path_buf()),
             // The trial made a sandbox with it.
             blocks_userns: true,
+            is_limited: true,
         };
         let command = &found.service.command;
         let mut line = launcher
@@ -260,9 +272,16 @@ impl Start {
         let written = write_private_transient(&log, b"")
             .and_then(|()| File::options().append(true).open(&log))
             .map_err(|err| format!("cannot write {}: {err}", log.display()))?;
+        let most = found.access.limits;
+        let scope = limiter().map(|limiter| limiter.scope(slot.plugin(), most, &found.access.env));
+        if let Err(why) = &scope {
+            note(&format!("{name}: no limit of memory and processor: {why}"));
+        }
         let job = Job {
             line,
             env,
+            most,
+            scope: scope.ok(),
             log: written,
             sockets,
             broker,

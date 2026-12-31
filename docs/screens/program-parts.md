@@ -48,7 +48,8 @@ A click selects a card or a view, a right click opens the card's menu, and dragg
 | On screen | Theme key |
 | --- | --- |
 | Card, selected card or view | `map_node_bg`, `map_selected_bg` |
-| Bar of a card, a mark on it, a heading of the explanation | The color of its style |
+| Bar of a card, a heading of the explanation | The color of its style |
+| A mark on a card, and in the key that goes to the next one | The color of its style; with `map_blocks`, the color of the card's text |
 | Names not in use | `plugin_muted_fg` |
 | Keys | `plugin_key_fg` |
 

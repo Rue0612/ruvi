@@ -224,12 +224,13 @@ impl ValueWindow {
         let rows = values.row..values.row + values.height;
         let lines = self.lines.iter().enumerate().skip(self.top);
         for (row, (at, (line, _))) in rows.zip(lines) {
-            let look = if self.selected == Some(at) {
+            let selected = self.selected == Some(at);
+            let look = if selected {
                 select_block_row(grid, row, area, theme)
             } else {
                 BlockRow::plain(bg)
             };
-            draw_debug_line(line, (row, start, end), look, grid, theme);
+            draw_debug_line(line, (row, start, end), look, selected, grid, theme);
         }
         if self.keys {
             let selected = self.selected.and_then(|at| at.checked_sub(self.top));

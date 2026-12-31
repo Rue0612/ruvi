@@ -1,0 +1,28 @@
+# Blanks to tabs and back. `:retab 4` sets the tab width too.
+
+text \tone\n    two\n        three  four\na\tb
+:set et<CR>:retab<CR> =>         one\n    two\n        three  four\na       b @0,7
+:set et<CR>:2,3retab<CR> => \tone\n    two\n        three  four\na\tb @0,0
+:set et<CR>:4retab<CR> => \tone\n    two\n        three  four\na       b @0,0
+:set noet<CR>:retab<CR> => \tone\n    two\n        three  four\na\tb @0,0
+:set noet<CR>:retab!<CR> => \tone\n    two\n\tthree  four\na\tb @0,0
+:set noet<CR>:retab 4<CR> => \t\tone\n    two\n        three  four\na\t\tb @0,1
+:set noet<CR>:retab! 4<CR> => \t\tone\n\ttwo\n\t\tthree  four\na\t\tb @0,1
+:set noet<CR>:ret! 4<CR> => \t\tone\n\ttwo\n\t\tthree  four\na\t\tb @0,1
+:set ts=4<CR>:set et<CR>:retab<CR> =>     one\n    two\n        three  four\na   b @0,3
+:set et<CR>:%ret 2<CR>u => \tone\n    two\n        three  four\na\tb @0,0
+:set et<CR>:g/b/retab<CR> =>         one\n    two\n        three  four\na       b @3,7
+
+text x \t y\n \t\n  \t  z
+:set et<CR>:retab<CR> => x        y\n        \n          z @0,0
+:set noet<CR>:retab<CR> => x\t y\n\t\n\t  z @0,0
+
+# Where the cursor goes.
+text a\tb\tc\nd
+$:set et<CR>:retab<CR> => a       b       c\nd @0,16
+fb:set et<CR>:retab<CR> => a       b       c\nd @0,8
+jk$:set noet<CR>:retab 4<CR> => a\t\tb\t\tc\nd @0,6
+
+# The new width stays: the text looks the same with it.
+text a\tb
+:set noet<CR>:retab 4<CR>:set et<CR>:retab<CR> => a       b @0,0
