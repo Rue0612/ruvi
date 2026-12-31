@@ -31,6 +31,8 @@ A motion takes a count: `[count]<motion>`. A text object follows an operator: `<
 - `<C-o>` / `<C-i>` — Older / newer jump
 - `g;` / `g,` — Older / newer change
 
+These places stay on their line when lines come or go above it.
+
 ## Text objects
 
 `i` is inner, `a` is around.
@@ -40,6 +42,8 @@ A motion takes a count: `[count]<motion>`. A text object follows an operator: `<
 - `ip` / `ap`, `is` / `as` — Paragraph, sentence
 - `i(` / `a(` (`ib`/`ab`), `i[` / `a[`, `i{` / `a{` (`iB`/`aB`), `i<` / `a<` — Brackets
 - `i"` / `a"`, `i'` / `a'`, `` i` `` / `` a` `` — Quotes
+
+A count takes more words, sentences or paragraphs (`d2aw`). In Visual mode, so does typing the object again (`vapap`).
 
 ## mini.ai Text Objects (`[textobjects] ai = true`, the default)
 

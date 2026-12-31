@@ -17,6 +17,7 @@ pub mod features;
 pub mod file_index;
 pub mod grammars;
 pub mod grep;
+mod health;
 pub mod help;
 mod ignore_rules;
 pub mod images;
@@ -62,8 +63,8 @@ use ruvi_core::registers::{RegisterEntry, RegisterKind};
 use ruvi_core::statusline::read_git_head;
 use ruvi_core::treesitter::GrammarRegistry;
 use ruvi_core::watcher::{
-    DEFAULT_DEBOUNCE, DEFAULT_SELF_SAVE_SUPPRESS, FileChangeDecision, FileWatcher, WatchEvent,
-    evaluate_external_change, normalize_watch_path,
+    DEFAULT_DEBOUNCE, FileChangeDecision, FileWatcher, WatchEvent, evaluate_external_change,
+    normalize_watch_path,
 };
 use ruvi_modal::{
     Action, DispatchOutcome, KeyCode as ModalKeyCode, KeyHints, KeyModifiers as ModalKeyModifiers,
@@ -80,9 +81,7 @@ use ruvi_tui::ui::{
 use crate::app::actions::{
     apply_host_requests, execute_actions, flush_plugin_events, note_key_hints, note_mode_change,
 };
-use crate::app::buffers::{
-    on_buffer_saved, persist_state_on_exit, process_watcher_events, sync_buffer_services,
-};
+use crate::app::buffers::{on_buffer_saved, process_watcher_events, sync_buffer_services};
 use crate::app::input::{
     build_scope_context, coalesce_events, input_to_app_event, map_ui_key_event,
 };
@@ -121,6 +120,8 @@ pub enum AppEvent {
     },
     /// Timer tick (disarmed at `0.0%` idle CPU when no animation/pending key is active).
     Tick,
+    /// The terminal closed, or the system asked Ruvi to end.
+    End,
     /// Explicit full-frame redraw request.
     Redraw,
     /// Filesystem watcher wakeup notification.
@@ -367,6 +368,7 @@ fn run(parsed_cli: &ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiEr
         )?;
     }
 
+    app::end_request::watch(event_tx.clone());
     let input = frontend.input_reader();
     let tty_tx = event_tx;
     let tty_stop_flag = Arc::clone(&tty_stop);
@@ -394,7 +396,10 @@ fn run(parsed_cli: &ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiEr
                             break;
                         }
                         Ok(None) => {}
-                        Err(_) => return,
+                        Err(_) => {
+                            let _ = tty_tx.send(AppEvent::End);
+                            return;
+                        }
                     }
                 }
             }
@@ -410,6 +415,9 @@ fn run(parsed_cli: &ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiEr
         &event_rx,
         &permits,
     );
+    if exit_code.is_err() {
+        services.recovery.write_now(&editor, config.swapfile);
+    }
     app::programs::cancel_pending(&mut services);
     app::pending_save::finish(&mut editor, &mut modal, &config, &mut grid, &mut services);
 
@@ -437,6 +445,8 @@ fn event_loop(
     let mut tty_permit_held = true;
     let mut cursor_hold_fired = false;
     let mut last_mode = modal.mode();
+    // The first turn waits for nothing: a question may be due already.
+    let mut first_turn = Some(Duration::ZERO);
 
     loop {
         raw_burst.clear();
@@ -461,13 +471,19 @@ fn event_loop(
             .progress
             .deadline(now)
             .map(|dl| dl.saturating_duration_since(now));
+        let hint_wait = services
+            .lsp
+            .as_ref()
+            .and_then(|lsp| lsp.next_hint_wait(modal.mode() == Mode::Insert, now));
         let wait_timeout = [
+            first_turn.take(),
             pending_wait,
             watcher_wait,
             syntax_wait,
             hold_wait,
             animation_wait,
             progress_wait,
+            hint_wait,
             app::pending_save::wait(services, now),
             services.lsp.as_ref().and_then(|lsp| lsp.accept_wait(now)),
             services.lsp.as_ref().and_then(|lsp| lsp.word_wait(now)),
@@ -517,6 +533,9 @@ fn event_loop(
                     AppEvent::Resize { cols, rows } => {
                         app::services::apply_resize(editor, grid, frontend, services, cols, rows);
                         needs_redraw = true;
+                    }
+                    AppEvent::End => {
+                        return Ok(app::end_request::finish(editor, modal, config, services));
                     }
                     AppEvent::Redraw | AppEvent::Tick => {
                         needs_redraw = true;

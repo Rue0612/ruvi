@@ -365,6 +365,7 @@ pub(super) fn render_pane(
     let virtual_view = VirtualView::of(pane.options, left_col);
     let mut cursor_rendered_row: Option<u16> = None;
     let mut highlight_cache = RowHighlightCache::default();
+    let mut matches = MatchColors::new(theme);
     let mut wrap_prefix: Option<(BufferRow, usize, usize)> = None;
     let mut cached_line: Option<(BufferRow, Cow<'_, str>)> = None;
 
@@ -713,7 +714,7 @@ pub(super) fn render_pane(
                                     is_inline,
                                     base_fg,
                                     base_text_bg,
-                                    theme,
+                                    &mut matches,
                                 );
                                 let sc =
                                     text_start_col + u16::try_from(vis_col - left_col).unwrap_or(0);
@@ -760,7 +761,7 @@ pub(super) fn render_pane(
                             is_inline,
                             theme.whitespace_fg,
                             base_text_bg,
-                            theme,
+                            &mut matches,
                         );
                         let sc = text_start_col + u16::try_from(vis_col - left_col).unwrap_or(0);
                         grid.set_cell_with_char(
@@ -795,7 +796,7 @@ pub(super) fn render_pane(
                             is_inline,
                             theme.whitespace_fg,
                             base_text_bg,
-                            theme,
+                            &mut matches,
                         );
                         let sc = text_start_col + u16::try_from(vis_col - left_col).unwrap_or(0);
                         grid.set_cell_with_char(
@@ -849,7 +850,7 @@ pub(super) fn render_pane(
                         is_inline && !is_code,
                         text_fg,
                         text_bg,
-                        theme,
+                        &mut matches,
                     );
                     let cell_mods = text_mods | hl_mods;
 
@@ -1129,24 +1130,15 @@ pub(super) fn resolve_highlight_colors(
     is_inline_diff: bool,
     base_fg: Color,
     base_bg: Color,
-    theme: &UiTheme,
+    matches: &mut MatchColors<'_>,
 ) -> (Color, Color, CellModifiers) {
+    let theme = matches.theme;
     if is_vis {
         (base_fg, theme.visual_bg, CellModifiers::MARKED)
     } else if is_yank {
         (theme.yank_fg, theme.yank_bg, CellModifiers::MARKED)
-    } else if is_cur_search {
-        (
-            theme.cursearch_fg,
-            theme.cursearch_bg,
-            CellModifiers::MARKED | CellModifiers::MARKED_SUBTLE,
-        )
-    } else if is_search {
-        (
-            theme.search_fg,
-            theme.search_bg,
-            CellModifiers::MARKED_SUBTLE,
-        )
+    } else if is_cur_search || is_search {
+        matches.of(is_cur_search, base_fg)
     } else if is_inline_diff {
         (base_fg, theme.diff.text_bg, CellModifiers::UNDERLINE)
     } else {

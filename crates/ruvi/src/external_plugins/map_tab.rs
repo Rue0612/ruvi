@@ -25,6 +25,7 @@ use ruvi_tui::ui::{CellGrid, UiTheme};
 
 use super::arrivals::review_of;
 use super::flow::PluginFlows;
+use super::map_answers::{self, MarkedAt};
 use super::map_cards::{self, CardKeys, is_cards};
 use super::map_code::{self, CODE_BAR_ROWS, MapCode};
 use super::map_minimap::{MinimapOptions, MinimapScope, render_minimaps};
@@ -51,6 +52,8 @@ pub(super) struct MapTab {
     pub(super) code: Option<MapCode>,
     /// The nodes of a review's map that were told yes, and to what.
     pub(super) answered: Answered,
+    /// What the marks on its nodes were made from.
+    pub(super) marked: Option<MarkedAt>,
     /// What of the shown code was on the screen.
     pub(super) read: RefCell<Reading>,
     /// What is open over the map, for one of its cards.
@@ -118,6 +121,7 @@ impl MapTabs {
         }
         for tab in &mut self.tabs {
             changed |= follow_mode(tab, flows, editor);
+            changed |= map_answers::sync(tab, flows, reviews);
             let session = flows.sessions().iter().find(|s| s.id == tab.flow);
             if let (Some(code), Some(session)) = (&mut tab.code, session) {
                 changed |= map_code::refresh(editor, tab.win, session, code, reviews);
@@ -440,6 +444,7 @@ pub(super) fn open_tab(
         view: MapView::opening(session),
         code: None,
         answered: Answered::new(),
+        marked: None,
         read: RefCell::default(),
         over: None,
         mode,

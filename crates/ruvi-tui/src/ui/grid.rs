@@ -145,6 +145,7 @@ pub struct CellGrid {
     interner: GraphemeInterner,
     cursor_pos: Option<(u16, u16)>,
     cursor_shape: CursorShape,
+    cursor_color: Option<Color>,
 }
 
 impl Default for CellGrid {
@@ -165,6 +166,7 @@ impl CellGrid {
             interner: GraphemeInterner::new(),
             cursor_pos: None,
             cursor_shape: CursorShape::Block,
+            cursor_color: None,
         }
     }
 
@@ -196,6 +198,17 @@ impl CellGrid {
     pub fn set_cursor(&mut self, pos: Option<(u16, u16)>, shape: CursorShape) {
         self.cursor_pos = pos.filter(|&(r, c)| r < self.height && c < self.width);
         self.cursor_shape = shape;
+    }
+
+    /// The color asked for the terminal's cursor; `None` leaves the terminal's own.
+    #[must_use]
+    pub const fn cursor_color(&self) -> Option<Color> {
+        self.cursor_color
+    }
+
+    /// Asks for a color of the terminal's cursor.
+    pub const fn set_cursor_color(&mut self, color: Option<Color>) {
+        self.cursor_color = color;
     }
 
     /// Returns a slice of all cells in row-major order.
@@ -234,6 +247,7 @@ impl CellGrid {
         }
         self.cursor_pos = None;
         self.cursor_shape = CursorShape::Block;
+        self.cursor_color = None;
     }
 
     /// Returns the cell at `(row, col)`, or `None` if out of bounds.

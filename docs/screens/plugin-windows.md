@@ -30,9 +30,9 @@ A list may have a text for each line. The one of the selected row shows under th
 
 ### With a text field
 
-The field is a darker panel under its label. It has the keyboard first, and the keys change with it. A mask hides the text.
+The field is a darker panel under its label. It has the keyboard first, and the keys change with it. A mask hides the text. The text is underlined, a long one scrolls sideways, and the thin bar on the left shows that the field has the keys.
 
-![A field with a code](https://raw.githubusercontent.com/Rue0612/ruvi-media/d0fd104c66483b26166e5c1a15d59b29010aad4b/ruvi/one-look/plugin-windows/field.png)
+![A field with a code](https://raw.githubusercontent.com/Rue0612/ruvi-media/3431a7ebb01938e580ec5c0dcff3b6806cb59631/ruvi/stitch-20261230-fixes/field-focused.png)
 
 ### Side and bottom panels
 
@@ -73,10 +73,10 @@ The keys are fixed. The plugin's own keys are listed in the window.
 
 | What | Theme key |
 | --- | --- |
-| Box | `float_bg` mixed with `fg` |
+| Box | `dialog_bg`, or `float_bg` mixed with `fg` |
 | Title, text | `float_fg` |
 | Bar | `gutter_fg` |
-| Selected row and its bar | `dialog_selected_bg`, `float_border_fg` |
+| Selected row and its bar | `dialog_selected_bg`, `dialog_selected_fg` if the theme sets it ([decision 0128](../decisions/0128-the-selected-row-can-be-a-full-block.md)), `float_border_fg` |
 | Field | `float_bg` |
 | Keys | `dialog_key_fg` |
 | The plugin's name, what a key does, which choices show, the rule over a detail | `plugin_muted_fg` |

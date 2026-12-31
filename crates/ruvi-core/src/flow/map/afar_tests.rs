@@ -32,6 +32,8 @@ fn with_status(
         height: 6,
         selected: false,
         dimmed: false,
+        mark: None,
+        style: FlowStyle::Default,
         card: Some(FlowCardState {
             label: "KIND".to_owned(),
             border,

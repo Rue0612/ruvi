@@ -161,6 +161,26 @@ fn silent_connections_make_room_for_a_window() {
     assert_eq!(first.read(&mut [0]).unwrap(), 0, "the oldest went first");
 }
 
+/// Why: `window.rs` attaches `place.log` as `stderr` before spawn, so truncating
+/// it on startup must keep the open inode intact and enforce `0o600` mode.
+#[test]
+fn truncate_private_log_keeps_open_inode_and_enforces_0600() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("services.log");
+    fs::write(&path, "stale log line\n").unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+
+    let mut attached_stderr = OpenOptions::new().append(true).open(&path).unwrap();
+    truncate_private_log(&path).unwrap();
+
+    let mode = fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o600);
+    assert_eq!(fs::read_to_string(&path).unwrap(), "");
+
+    writeln!(attached_stderr, "started: ruvi").unwrap();
+    assert_eq!(fs::read_to_string(&path).unwrap(), "started: ruvi\n");
+}
+
 /// Not a test of its own: the process that the tests of `window.rs` start.
 /// The two last arguments are the user's directory and [`super::super::window`]'s mark.
 #[test]

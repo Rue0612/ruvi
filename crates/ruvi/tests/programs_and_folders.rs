@@ -12,15 +12,49 @@ use std::process::Command;
 
 use tempfile::tempdir;
 
-#[path = "wave2b_e2e/pty.rs"]
-#[expect(dead_code, reason = "wave2b_e2e.rs uses the rest")]
-mod pty;
+#[expect(
+    dead_code,
+    reason = "each PTY test binary uses a subset of pty_support"
+)]
+mod pty_support;
 
-use pty::{PtyStep, run_ruvi_pty, run_ruvi_pty_steps};
+use pty_support::{E2E_V6_CONFIG, PtyOptions, PtyStep, SettleMode, run_program_steps};
 
 /// Starts Ruvi in a folder and with an environment of the test's own.
 const RUVI_BIN: &str = "env";
 const RUVI: &str = env!("CARGO_BIN_EXE_ruvi");
+
+fn run_ruvi_pty_steps(
+    args: &[&str],
+    xdg_root: &Path,
+    rows: u16,
+    cols: u16,
+    steps: &[PtyStep<'_>],
+) -> (i32, Vec<u8>) {
+    let options = PtyOptions {
+        rows,
+        cols,
+        default_config: E2E_V6_CONFIG,
+        stdin_pipe: None,
+        settle: SettleMode::DrainQuiet,
+    };
+    let output = run_program_steps(RUVI_BIN, args, xdg_root, &options, steps);
+    (output.exit_code, output.pty_bytes)
+}
+
+fn run_ruvi_pty(
+    args: &[&str],
+    xdg_root: &Path,
+    rows: u16,
+    cols: u16,
+    steps: &[(&[u8], &[u8])],
+) -> (i32, Vec<u8>) {
+    let steps: Vec<PtyStep<'_>> = steps
+        .iter()
+        .map(|&(wait, send)| PtyStep::WaitAndSend { wait, send })
+        .collect();
+    run_ruvi_pty_steps(args, xdg_root, rows, cols, &steps)
+}
 
 /// Runs Ruvi in `dir` with `args` and returns what it drew.
 fn ruvi_in(dir: &Path, xdg: &Path, path: &str, args: &[&str], steps: &[(&[u8], &[u8])]) -> String {

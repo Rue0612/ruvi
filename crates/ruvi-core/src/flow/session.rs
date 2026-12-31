@@ -1,9 +1,11 @@
 //! State and navigation for a single open [`FlowSession`].
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use super::card::{FlowColumnState, FlowLayout, FlowSpan};
 use super::map_actions::FlowMapActionState;
+use super::mark::FlowMark;
 use super::types::{
     CodeAnchor, FlowActionEvent, FlowBranch, FlowEdgeState, FlowFilterState, FlowGroupState,
     FlowInputState, FlowNodeState, FlowSnapshot, FlowTarget, FlowViewMode,
@@ -54,6 +56,8 @@ pub struct FlowSession {
     pub back: bool,
     /// What can be done with the whole map.
     pub map_actions: Vec<FlowMapActionState>,
+    /// Ruvi's own marks, by node id (see [`Self::set_marks`]).
+    pub(super) marks: BTreeMap<String, FlowMark>,
     /// Monotonic revision incremented on every state mutation.
     pub(crate) revision: u64,
 }
@@ -80,6 +84,7 @@ impl PartialEq for FlowSession {
             && self.summary == other.summary
             && self.back == other.back
             && self.map_actions == other.map_actions
+            && self.marks == other.marks
     }
 }
 
