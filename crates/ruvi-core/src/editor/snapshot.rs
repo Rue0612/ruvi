@@ -424,7 +424,6 @@ impl EditorState {
             status_msg: status_msg.map(str::to_owned),
             status_msg_error: false,
             status_msg_top: status_msg.map_or(0, |msg| self.message_pager.top_for(msg)),
-            floats: self.floats.clone(),
             cursor_float: self
                 .completion_menu
                 .clone()
