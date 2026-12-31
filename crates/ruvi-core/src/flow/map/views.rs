@@ -5,7 +5,7 @@
 
 use super::super::card::FlowLayout;
 use super::super::session::FlowSession;
-use super::{MapSizes, MapView, MapZoom, board, folders, modules, placed};
+use super::{MapSizes, MapView, MapZoom, board, folders, modules, open_folder, placed};
 
 impl FlowSession {
     /// The ways the user can see this flow, in the order they go through
@@ -66,7 +66,8 @@ impl FlowSession {
         if self.layout.is_board() {
             board::in_order(self, level)
         } else {
-            placed::nodes_on(self, level)
+            let nodes = open_folder::in_order(self, level);
+            nodes.unwrap_or_else(|| placed::nodes_on(self, level))
         }
     }
 
@@ -74,10 +75,17 @@ impl FlowSession {
     #[must_use]
     pub fn holder_of(&self, at: usize) -> Option<usize> {
         let map = self.nodes.get(at)?.card.as_ref()?.map.as_deref()?;
-        let opens = |n: &super::super::types::FlowNodeState| {
-            n.card.as_ref().and_then(|c| c.opens.as_deref()) == Some(map)
+        let opens = |at: &usize| {
+            let card = self.nodes[*at].card.as_ref();
+            card.and_then(|c| c.opens.as_deref()) == Some(map) && !placed::opens_its_own(self, *at)
         };
-        self.nodes.iter().position(opens)
+        (0..self.nodes.len()).find(opens)
+    }
+
+    /// The heading node `at` stands under in an open folder.
+    fn heading_of(&self, at: usize) -> Option<usize> {
+        let under = self.nodes[at].card.as_ref()?.under.as_deref()?;
+        self.node_index(under)
     }
 
     /// Node `at`, the card that holds it, the one that holds that, and so on.
@@ -111,6 +119,7 @@ impl FlowSession {
         before
             .filter(held)
             .or_else(|| shown.iter().copied().find(held))
+            .or_else(|| self.heading_of(from).filter(is_shown))
             .or_else(|| self.holders(from).find(is_shown))
             .or(other)
     }

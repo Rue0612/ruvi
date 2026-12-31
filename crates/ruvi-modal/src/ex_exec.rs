@@ -381,6 +381,10 @@ impl ModalEngine {
                 self.status_message.show(entries.join("\n"));
                 Ok(DispatchOutcome::Continue)
             }
+            ExCommand::Buffer(which) => self.go_to_open_file(which.as_deref(), editor),
+            ExCommand::OpenNamed { line } => self.open_named_file(line, editor),
+            ExCommand::Registers(names) => Ok(self.show_registers(&names, editor)),
+            ExCommand::TextState { back, distance } => self.go_to_text(back, distance, editor),
             ExCommand::Substitute(spec) => self.execute_substitute_ex(spec, editor),
             ExCommand::Confirm(inner) => {
                 if crate::closing::needs_confirm_prompt(&inner, editor) {

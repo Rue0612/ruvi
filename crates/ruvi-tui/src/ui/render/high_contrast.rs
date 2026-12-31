@@ -98,6 +98,8 @@ impl MapTheme {
             link_fg: Color::Rgb(176, 184, 204), // #B0B8CC (10.3:1 vs black)
             blocks: false,
             waiting_bg: None,
+            accepted_bg: None,
+            rejected_bg: None,
         }
     }
 }

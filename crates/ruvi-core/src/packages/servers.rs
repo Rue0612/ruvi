@@ -21,10 +21,10 @@ use std::path::{Component, Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use super::PackageError;
 pub use super::download::sha256_file;
 use super::download::{fetch, make_executable, run_in, run_to_file, verify_sha256};
 use super::limits::{self, PACKAGE_LIMITS};
+use super::{PackageError, valid_name};
 
 /// File name of the manifest inside an installed server package.
 pub const SERVER_MANIFEST: &str = "server.toml";
@@ -218,12 +218,6 @@ struct ServerCatalogFile {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ServerCatalog {
     servers: BTreeMap<String, ServerSpec>,
-}
-
-pub(super) fn valid_name(s: &str) -> bool {
-    !s.is_empty()
-        && s.chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
 }
 
 /// The command line that installs `package` with `manager`, for the message

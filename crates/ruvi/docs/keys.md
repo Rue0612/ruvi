@@ -186,6 +186,8 @@ There are three modes, named in the statusline: **Normal** moves over messages, 
 
 **Where a chat is:** the chat of an agent on a map has one line on top with the way to it, and the keys to the map and to the next thing that waits.
 
+**What a message is about:** a plugin can put a line over the text box that names a subject, such as a goal of the project. Your messages are about it until you drop it: press `<BS>` or `<C-h>` in the empty box. Holding the key to delete your text stops there; press it once more. A message you sent keeps its subject over its text. Search and copy take the text only.
+
 **Questions in the chat:** a plugin's question can show its answers under it, each with its key. It takes no key while you write or while another message is selected. Go to it (`<Esc>` leaves the text box), then:
 
 - An answer's letter picks it, unless `[keymaps.chat]` uses that key. `y` says yes (`[keymaps.dialog]`, `:help config`): on the selected question it wins over copying, and a started copy (`"+`, `3`, Visual mode) keeps its `y`. Numbers pick nothing.
@@ -236,11 +238,21 @@ Some plugins send a map with a project in the middle and its cards around it, su
 
 A card can have keys of its own. The last line shows every key that works on the selected card, or only `a` when they don't fit. The first line counts the cards that wait for you (`▲ 2 needs you`), those on other maps too. When cards are off the screen, each side says how many (`3 more ▸`).
 
+A project, or a team you went into, can be an open folder that fills the tab. Its cards, such as the teams of a project, stand in rows, and a line over some of them can name what they are for, such as a goal:
+
+- `h` / `l` — The card beside, in the same row. `j` / `k` — The nearest one in the row below or above
+- `k` from the first row — The folder itself, when it can do something, such as starting an agent
+- `<CR>` on a folder in it — That folder grows and fills the tab
+- `-` — Out of the folder. Moving past the edge stays in it, and `zo` does nothing there
+
+The lines are on the way of `j` and `k` when they can do something or wait for you. A click on one, or on the name of the folder, selects it.
+
 ### A board and a timeline (`map-board`)
 
 A map of cards can have a board too, with a column for each state, such as what waits, what is being done and what is done. It can also have a timeline, with a column for each step, such as what is being done now and what comes after. They are the same cards. The first line names the views, with the one on screen marked, and a click there changes it. The selected card stays the same, and the cards move to their new places (`map_transition_duration`, `:help options`).
 
 - `<Tab>` / `<S-Tab>` — Next / previous view
+- `<CR>` — Open the card. On a goal, that is the folder of its team, on the goal's agents
 - `<C-n>` — Next card that waits for you
 - `m` — To the chat of that plugin
 - `j` / `k` — The next or previous card of the column
@@ -275,7 +287,7 @@ A dashed line comes from a part that uses this one, and a solid line goes to a p
 
 ### Reviewing on the map (`map-review`)
 
-Each node of a review's map asks about its own changes. The bar at the bottom shows how many you accepted (`✓`) and rejected (`✗`) and how many wait (`·`), with the keys.
+Each node of a review's map asks about its own changes. The bar at the bottom shows how many you accepted (`✓`) and rejected (`✗`) and how many wait (`·`), with the keys. On the map, each box has its answer: `✓ accepted`, or `✗ rejected` with its title crossed out. `▲ can run` is on a change that has no answer yet, in a file that can run without you calling it. Ruvi finds these files itself. A closed group with one of them has `▲`.
 
 - `<CR>` on the first box — Start: shows the code of the first change that waits
 - `y` — Accept what this node is about, and go to the next node that waits
