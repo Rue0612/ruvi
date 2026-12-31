@@ -55,10 +55,23 @@ pub(super) fn span_cell(
 ) -> (Color, Color, CellModifiers) {
     let (fg, modifiers) = (color(span.style, theme), span_modifiers(span.style));
     let bg = span.bg.map_or(bg, |style| color(style, theme));
-    if span.style == Style::Background && fg == Color::Reset {
-        return (bg, Color::Reset, modifiers | CellModifiers::REVERSE);
+    if span.style == Style::Background {
+        return background_text(bg, theme, modifiers);
     }
     (fg, bg, modifiers)
+}
+
+/// Text in the screen's background color over `bg`, or in one that reads
+/// there: a light screen's is hard to read on a bright color.
+fn background_text(
+    bg: Color,
+    theme: &UiTheme,
+    modifiers: CellModifiers,
+) -> (Color, Color, CellModifiers) {
+    if theme.bg == Color::Reset {
+        return (bg, Color::Reset, modifiers | CellModifiers::REVERSE);
+    }
+    (theme.background_on(bg), bg, modifiers)
 }
 
 /// Like [`span_cell`], for a selected list row: promotes `Style::Muted` to an
@@ -76,8 +89,8 @@ pub(super) fn selected_span_cell(
     };
     let modifiers = span_modifiers(span.style) | CellModifiers::BOLD;
     let bg = span.bg.map_or(look.bg, |style| style_color(style, theme));
-    if span.style == Style::Background && fg == Color::Reset {
-        return (bg, Color::Reset, modifiers | CellModifiers::REVERSE);
+    if span.style == Style::Background {
+        return background_text(bg, theme, modifiers);
     }
     (fg, bg, modifiers)
 }
@@ -102,6 +115,23 @@ mod tests {
         theme.bg = Color::Reset;
         let cell = span_cell(&span, theme.bg, &theme, style_color);
         assert_eq!(cell, (brand, Color::Reset, CellModifiers::REVERSE));
+    }
+
+    /// The `h` in the name of a plugin, on the brand's orange.
+    #[test]
+    fn a_light_background_as_text_gives_way_to_a_color_that_reads() {
+        let mut theme = UiTheme::default();
+        let light = Color::Rgb(223, 226, 232);
+        let dark = Color::Rgb(21, 21, 21);
+        (theme.bg, theme.fg) = (light, dark);
+        (theme.statusline_mode_fg, theme.plugin.brand_fg) = (light, Some(Color::Rgb(226, 98, 42)));
+        let span = Span {
+            text: "h".into(),
+            style: Style::Background,
+            bg: Some(Style::Brand),
+        };
+        let (fg, ..) = span_cell(&span, theme.bg, &theme, style_color);
+        assert_eq!(fg, dark);
     }
 
     #[test]

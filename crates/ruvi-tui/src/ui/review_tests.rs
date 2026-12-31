@@ -385,3 +385,19 @@ fn narrow_bars_remain_readable_under_no_color() {
     assert!(map_out.contains("\x1b[1my\x1b[0m accept"), "{map_out:?}");
     assert!(map_out.contains("\x1b[1mn\x1b[0m reject"), "{map_out:?}");
 }
+
+/// As in the other lines of keys.
+#[test]
+fn the_keys_of_the_map_bar_are_in_the_color_of_keys() {
+    let keys = [("y".to_owned(), "accept")];
+    let bar = MapCodeBar {
+        node: "Read",
+        file: None,
+        counts: (0, 0, 1),
+        keys: &keys,
+    };
+    let grid = render_map_row(bar, 80);
+    let at = grid.row_text(0).chars().position(|c| c == 'y').unwrap();
+    let cell = grid.get(0, u16::try_from(at).unwrap()).unwrap();
+    assert_eq!(cell.fg, UiTheme::default().plugin_fg(PluginRole::Key));
+}
