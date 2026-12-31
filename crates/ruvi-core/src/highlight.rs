@@ -44,8 +44,10 @@ pub enum HighlightGroup {
     Type,
     /// Built-in types (`u8`, `int`).
     TypeBuiltin,
-    /// Constructors / enum variants.
+    /// Constructors.
     Constructor,
+    /// Enum variants (`None`, `Kind::Small`).
+    EnumVariant,
     /// Plain variables (usually left in the default color).
     Variable,
     /// Built-in variables (`self`, `this`).
@@ -56,6 +58,8 @@ pub enum HighlightGroup {
     Property,
     /// Attributes and annotations.
     Attribute,
+    /// The word `derive` in an attribute.
+    AttributeDerive,
     /// Labels and lifetimes.
     Label,
     /// Modules and namespaces.
@@ -82,7 +86,7 @@ pub enum HighlightGroup {
 
 impl HighlightGroup {
     /// Every group, in declaration order.
-    pub const ALL: [Self; 33] = [
+    pub const ALL: [Self; 35] = [
         Self::Comment,
         Self::Keyword,
         Self::Operator,
@@ -100,11 +104,13 @@ impl HighlightGroup {
         Self::Type,
         Self::TypeBuiltin,
         Self::Constructor,
+        Self::EnumVariant,
         Self::Variable,
         Self::VariableBuiltin,
         Self::Parameter,
         Self::Property,
         Self::Attribute,
+        Self::AttributeDerive,
         Self::Label,
         Self::Module,
         Self::Tag,
@@ -139,11 +145,13 @@ impl HighlightGroup {
             Self::Type => "type",
             Self::TypeBuiltin => "type_builtin",
             Self::Constructor => "constructor",
+            Self::EnumVariant => "enum_variant",
             Self::Variable => "variable",
             Self::VariableBuiltin => "variable_builtin",
             Self::Parameter => "parameter",
             Self::Property => "property",
             Self::Attribute => "attribute",
+            Self::AttributeDerive => "attribute_derive",
             Self::Label => "label",
             Self::Module => "module",
             Self::Tag => "tag",
@@ -164,16 +172,42 @@ impl HighlightGroup {
         Self::ALL.into_iter().find(|g| g.name() == name)
     }
 
+    /// The group whose color this one has in a theme that doesn't set it.
+    #[must_use]
+    pub const fn fallback(self) -> Option<Self> {
+        match self {
+            Self::EnumVariant => Some(Self::Constructor),
+            Self::AttributeDerive => Some(Self::Attribute),
+            _ => None,
+        }
+    }
+
     /// Maps a Tree-sitter capture name (e.g. `function.method.call`) to a group.
     ///
     /// The most specific known prefix wins. Returns `None` for captures that
-    /// should keep the default text color (such as `@none` or `@embedded`).
+    /// keep the default text color (such as `@none` or `@embedded`) and for
+    /// those that say nothing about color (such as `@spell`).
     #[must_use]
     pub fn from_capture(capture: &str) -> Option<Self> {
+        Self::known_capture(capture).flatten()
+    }
+
+    /// Whether a capture decides a color, even if it is the default text color.
+    #[cfg(feature = "treesitter")]
+    pub(crate) fn is_known(capture: &str) -> bool {
+        Self::known_capture(capture).is_some()
+    }
+
+    /// `Some(None)` means "known capture, no color"; `None` means "says nothing about color".
+    #[expect(
+        clippy::option_option,
+        reason = "the two levels mean different things, see above"
+    )]
+    fn known_capture(capture: &str) -> Option<Option<Self>> {
         let mut prefix = capture;
         loop {
             if let Some(group) = Self::exact_capture(prefix) {
-                return group;
+                return Some(group);
             }
             prefix = &prefix[..prefix.rfind('.')?];
         }
@@ -186,7 +220,7 @@ impl HighlightGroup {
     )]
     fn exact_capture(capture: &str) -> Option<Option<Self>> {
         let group = match capture {
-            "none" | "embedded" | "spell" | "nospell" => return Some(None),
+            "none" | "embedded" => return Some(None),
             "comment" => Self::Comment,
             "keyword" | "conditional" | "repeat" | "include" | "exception" | "storageclass"
             | "keyword.function" | "keyword.return" | "keyword.operator" => Self::Keyword,
@@ -205,11 +239,13 @@ impl HighlightGroup {
             "type" => Self::Type,
             "type.builtin" => Self::TypeBuiltin,
             "constructor" => Self::Constructor,
+            "type.enum.variant" => Self::EnumVariant,
             "variable" => Self::Variable,
             "variable.builtin" => Self::VariableBuiltin,
             "parameter" | "variable.parameter" => Self::Parameter,
             "property" | "field" | "variable.member" => Self::Property,
             "attribute" | "tag.attribute" => Self::Attribute,
+            "attribute.derive" => Self::AttributeDerive,
             "label" => Self::Label,
             "module" | "namespace" => Self::Module,
             "tag" => Self::Tag,
@@ -254,6 +290,7 @@ mod tests {
             ("none", None),
             ("embedded", None),
             ("totally.unknown", None),
+            ("spell", None),
         ];
         for (capture, expected) in cases {
             assert_eq!(HighlightGroup::from_capture(capture), expected, "{capture}");

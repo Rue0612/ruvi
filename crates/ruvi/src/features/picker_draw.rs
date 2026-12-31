@@ -4,8 +4,8 @@
 
 use ruvi_core::layout::Rect;
 use ruvi_tui::ui::{
-    CellGrid, CellModifiers, Color, CursorShape, PluginRole, Span as Cells, UiTheme, diagnostic_fg,
-    diagnostic_sign, draw_block, put_spans, select_block_row,
+    BlockRow, CellGrid, CellModifiers, Color, CursorShape, PluginRole, Span as Cells, UiTheme,
+    diagnostic_fg, diagnostic_sign, draw_block, put_spans, select_block_row,
 };
 
 use super::super::file_tree::display_width;
@@ -61,7 +61,8 @@ impl Text {
     }
 }
 
-fn row_texts(row: &Row<'_>, theme: &UiTheme, selected: bool) -> (Text, Option<Text>) {
+fn row_texts(row: &Row<'_>, theme: &UiTheme, look: BlockRow) -> (Text, Option<Text>) {
+    let selected = look.is_selected();
     let mark = if selected {
         CellModifiers::MARKED
     } else {
@@ -71,7 +72,7 @@ fn row_texts(row: &Row<'_>, theme: &UiTheme, selected: bool) -> (Text, Option<Te
         let (fg, bold) = match role {
             Role::Text => (theme.float_fg, selected),
             Role::Muted => (theme.plugin_fg(PluginRole::Muted), false),
-            Role::Match => (theme.statusline_mode_bg, true),
+            Role::Match => (theme.found_fg(theme.statusline_mode_bg), true),
             Role::Icon(kind) => (theme.file_icons.get(kind), false),
         };
         let bold = if bold {
@@ -79,12 +80,17 @@ fn row_texts(row: &Row<'_>, theme: &UiTheme, selected: bool) -> (Text, Option<Te
         } else {
             CellModifiers::NONE
         };
-        (fg, bold | mark)
+        let fg = match role {
+            Role::Match => look.found_fg(fg),
+            _ => look.fg(fg),
+        };
+        (fg, look.weight(bold | mark))
     };
     let mut text = Text::new();
     if let Some(severity) = row.severity {
         let sign = diagnostic_sign(severity, theme);
-        text.push(&format!("{sign}  "), diagnostic_fg(severity, theme), mark);
+        let fg = look.fg(diagnostic_fg(severity, theme));
+        text.push(&format!("{sign}  "), fg, look.weight(mark));
     }
     if let Some(label) = &row.label {
         let (fg, modifiers) = style(label.role);
@@ -167,7 +173,7 @@ impl Picker {
             PickerLayout::Palette
         };
         let places = places(layout, (cols, rows), source.len(), (source.title(), keys));
-        grid.dim();
+        grid.dim(theme);
         let inner = draw_block(grid, places.area, &places.block, theme);
         if inner.width == 0 || inner.height == 0 {
             return;
@@ -278,19 +284,19 @@ impl Picker {
         for (vis, row) in visible.iter().enumerate() {
             let y = list.row + u16::try_from(vis).unwrap_or(0);
             let selected = scroll + vis == self.selected;
-            let bg = if selected {
+            let look = if selected {
                 select_block_row(grid, y, area, theme)
             } else {
-                theme.block_bg()
+                BlockRow::plain(theme.block_bg())
             };
-            let (mut text, right) = row_texts(row, theme, selected);
+            let (mut text, right) = row_texts(row, theme, look);
             let right_at = right.as_ref().map(|r| cols.saturating_sub(r.width));
             let limit = right_at.map_or(cols, |at| at.saturating_sub(RIGHT_GAP));
             text.drop_squeezed(limit);
-            put_spans(grid, y, list.col, &text.cells, limit, bg);
+            put_spans(grid, y, list.col, &text.cells, limit, look.bg);
             if let (Some(right), Some(at)) = (right, right_at) {
                 let col = list.col + u16::try_from(at).unwrap_or(0);
-                put_spans(grid, y, col, &right.cells, right.width.min(cols), bg);
+                put_spans(grid, y, col, &right.cells, right.width.min(cols), look.bg);
             }
             if selected && self.chooses() && !self.choosing.searching {
                 grid.set_cursor(Some((y, list.col)), CursorShape::Bar);

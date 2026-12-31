@@ -61,10 +61,11 @@ fn read_at_most(file: File, most: u64) -> io::Result<Vec<u8>> {
     Ok(bytes)
 }
 
+/// Maximum length of a short untrusted text file (longer than any path).
+pub(crate) const MAX_UNTRUSTED_BYTES: u64 = 8 * 1024;
+
 /// Reads a short text file, never through a link.
 pub(super) fn read_untrusted(path: &Path) -> Option<String> {
-    /// Longer than any path.
-    const MAX_LEN: u64 = 8 * 1024;
     let file = open_plain(path, LastLink::Refuse).ok()?;
-    String::from_utf8(read_at_most(file, MAX_LEN).ok()?).ok()
+    String::from_utf8(read_at_most(file, MAX_UNTRUSTED_BYTES).ok()?).ok()
 }

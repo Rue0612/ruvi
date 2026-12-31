@@ -643,7 +643,7 @@ pub(crate) fn builtin_multi_key_sequence(
 
         if matches!(*mode, Mode::Normal | Mode::Visual(_)) {
             let tab_act = match k2.code {
-                KeyCode::Char('t') => Some(Action::NextTab(count.take().unwrap_or(1).max(1))),
+                KeyCode::Char('t') => Some(Action::NextTab(count.take())),
                 KeyCode::Char('T') => Some(Action::PrevTab(count.take().unwrap_or(1).max(1))),
                 _ => None,
             };
@@ -871,13 +871,13 @@ pub(crate) fn builtin_normal_single_key_or_substate(
                     grammar.literal_arg = Some(LiteralArg::TextObject { inner: false });
                     return Vec::new();
                 }
-                KeyCode::Char('I') if vkind == VisualKind::Block => {
-                    *count = None;
-                    return vec![Action::VisualBlockInsert { after: false }];
-                }
-                KeyCode::Char('A') if vkind == VisualKind::Block => {
-                    *count = None;
-                    return vec![Action::VisualBlockInsert { after: true }];
+                KeyCode::Char(key @ ('I' | 'A')) => {
+                    let pos = if key == 'I' {
+                        InsertPos::ColumnZero
+                    } else {
+                        InsertPos::After
+                    };
+                    return vec![Action::VisualInsert(pos, count.take().unwrap_or(1))];
                 }
                 KeyCode::Char('r') => {
                     grammar.literal_arg = Some(LiteralArg::ReplaceChar);

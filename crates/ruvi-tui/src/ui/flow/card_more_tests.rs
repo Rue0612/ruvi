@@ -25,6 +25,8 @@ fn screen(places: &[(usize, usize)], scroll: (usize, usize)) -> Vec<String> {
         height: 5,
         selected: false,
         dimmed: false,
+        mark: None,
+        style: FlowStyle::Default,
         card: None,
     });
     let map = MapLayout {

@@ -14,6 +14,7 @@ use tokio::sync::Notify;
 use super::client::{ClientOptions, LspClient};
 use super::complete::{self, CompletionOutcome, CompletionRequest};
 use super::format::FormatSettings;
+use super::library_files::LibraryFiles;
 use super::navigate::{self, NavKind, NavOutcome, NavRequest};
 use super::refactor::{self, RefactorOp, RefactorOutcome, RefactorRequest};
 use super::uri::path_to_uri;
@@ -249,6 +250,7 @@ async fn navigate_fallback_fans_out_concurrently() {
     let reply = navigate::run(
         vec![Arc::clone(&s0.client), Arc::clone(&s1.client)],
         nav_req(NavKind::Hover),
+        LibraryFiles::default(),
     )
     .await;
     let elapsed = start.elapsed();
@@ -288,6 +290,7 @@ async fn navigate_primary_wins_fast_and_cancels_secondary() {
     let reply = navigate::run(
         vec![Arc::clone(&s0.client), Arc::clone(&s1.client)],
         nav_req(NavKind::Hover),
+        LibraryFiles::default(),
     )
     .await;
     let elapsed = start.elapsed();
@@ -327,6 +330,7 @@ async fn navigate_and_complete_preserve_deterministic_order_when_secondary_is_fa
     let nav_reply = navigate::run(
         vec![Arc::clone(&nav0.client), Arc::clone(&nav1.client)],
         nav_req(NavKind::Hover),
+        LibraryFiles::default(),
     )
     .await;
     assert_eq!(nav_reply.outcome, NavOutcome::Hover("from-s0".into()));
@@ -405,6 +409,7 @@ async fn stale_error_aborts_secondary_and_sends_cancel() {
     let reply = navigate::run(
         vec![Arc::clone(&s0.client), Arc::clone(&s1.client)],
         nav_req(NavKind::Hover),
+        LibraryFiles::default(),
     )
     .await;
     let elapsed = start.elapsed();
@@ -429,7 +434,7 @@ async fn one_server_calling_its_answer_stale_leaves_the_others() {
             vec![Arc::clone(&stale.client), Arc::clone(&good.client)]
         };
         let clients = pair(json!({"contents": "good"})).await;
-        let hover = navigate::run(clients, nav_req(NavKind::Hover)).await;
+        let hover = navigate::run(clients, nav_req(NavKind::Hover), LibraryFiles::default()).await;
         assert_eq!(hover.outcome, NavOutcome::Hover("good".into()));
 
         let clients = pair(json!([{"label": "good"}])).await;
@@ -481,6 +486,7 @@ async fn fallback_outcome_precedence_is_preserved() {
     let nav_reply = navigate::run(
         vec![Arc::clone(&n0.client), Arc::clone(&n1.client)],
         nav_req(NavKind::Hover),
+        LibraryFiles::default(),
     )
     .await;
     assert!(matches!(nav_reply.outcome, NavOutcome::Failed(_)));

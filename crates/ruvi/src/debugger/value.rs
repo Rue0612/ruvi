@@ -11,8 +11,8 @@ use ruvi_core::list_scroll::list_scroll;
 use ruvi_core::visible_text::visible_width;
 use ruvi_modal::{KeyCode, KeyModifiers, KeyPress, Mode};
 use ruvi_tui::ui::{
-    Block, CellGrid, CellModifiers, CursorShape, KeyHint, MouseButton, MouseEvent, MouseKind,
-    UiTheme, debug_line_width, draw_block, draw_debug_line, put_spans, select_block_row,
+    Block, BlockRow, CellGrid, CellModifiers, CursorShape, KeyHint, MouseButton, MouseEvent,
+    MouseKind, UiTheme, debug_line_width, draw_block, draw_debug_line, put_spans, select_block_row,
 };
 
 use super::panel::{Entry, Lines, Panel};
@@ -224,12 +224,12 @@ impl ValueWindow {
         let rows = values.row..values.row + values.height;
         let lines = self.lines.iter().enumerate().skip(self.top);
         for (row, (at, (line, _))) in rows.zip(lines) {
-            let bg = if self.selected == Some(at) {
+            let look = if self.selected == Some(at) {
                 select_block_row(grid, row, area, theme)
             } else {
-                bg
+                BlockRow::plain(bg)
             };
-            draw_debug_line(line, (row, start, end), bg, grid, theme);
+            draw_debug_line(line, (row, start, end), look, grid, theme);
         }
         if self.keys {
             let selected = self.selected.and_then(|at| at.checked_sub(self.top));

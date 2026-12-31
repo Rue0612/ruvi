@@ -46,6 +46,20 @@ fn bubblewrap_with(mark: &str) -> u32 {
     marked.min().expect("bubblewrap")
 }
 
+/// What the kernel says of the session of the program with `mark` in its
+/// arguments.
+fn session_nice(mark: &str) -> String {
+    let entries = std::fs::read_dir("/proc").expect("/proc").flatten();
+    let dirs = entries.map(|entry| entry.path()).filter(|dir| {
+        let read = |name| std::fs::read(dir.join(name)).unwrap_or_default();
+        String::from_utf8_lossy(&read("cmdline")).contains(mark) && read("comm") == b"sh\n"
+    });
+    let said: Vec<String> = dirs
+        .map(|dir| std::fs::read_to_string(dir.join("autogroup")).expect("autogroup"))
+        .collect();
+    said.first().expect("the program").clone()
+}
+
 /// Text that only one test's processes have in their arguments.
 fn mark() -> String {
     static NEXT: AtomicU32 = AtomicU32::new(0);
@@ -300,6 +314,7 @@ fn limits_apply_and_never_raise() {
         file_bytes: Some(512 * 2048),
         open_files: Some(50),
         address_space_bytes: Some(1 << 30),
+        ..Limits::default()
     });
     assert_eq!(set, "9\n2048\n50\n1048576\n");
     let raised = limits(Limits {
@@ -307,6 +322,34 @@ fn limits_apply_and_never_raise() {
         ..Limits::default()
     });
     assert_eq!(raised, own);
+}
+
+/// The program can't read or change it, so the test looks from outside.
+#[test]
+fn a_sandbox_steps_back_as_asked() {
+    let Some(service) = Service::new() else {
+        return;
+    };
+    for (nice, seen) in [(None, 0), (Some(7), 7), (Some(u8::MAX), 19)] {
+        let (mut out, stdout) = pipe().unwrap();
+        let files = Files {
+            stdout: Some(stdout.into()),
+            ..Files::default()
+        };
+        let mark = mark();
+        let mut request = shell(&format!("nice; sleep 1000; : {mark}"));
+        request.limits.nice = nice;
+        let sandbox = service.start(request, &files).unwrap();
+        let mut said = vec![0; format!("{seen}\n").len()];
+        out.read_exact(&mut said).unwrap();
+        assert_eq!(String::from_utf8(said).unwrap(), format!("{seen}\n"));
+        // A kernel without it has no such file.
+        if std::path::Path::new("/proc/self/autogroup").exists() {
+            let session = session_nice(&mark);
+            assert!(session.ends_with(&format!(" nice {seen}\n")), "{session}");
+        }
+        sandbox.kill().unwrap();
+    }
 }
 
 /// The last look before the program starts, should a mount have gone wrong.

@@ -166,4 +166,9 @@ pub struct Limits {
     /// Address space.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub address_space_bytes: Option<u64>,
+    /// How far it steps back when others want the processor too: 0 for not at
+    /// all, up to 19. It never gets ahead of anything. A Ruvi from before this
+    /// option only accepts requests without it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nice: Option<u8>,
 }

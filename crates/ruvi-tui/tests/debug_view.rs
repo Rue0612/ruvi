@@ -126,7 +126,7 @@ fn each_window_of_a_split_keeps_its_statusline() {
 fn a_problem_shows_under_its_line_in_the_color_of_errors() {
     let mut editor = stopped();
     let mut view = editor.debug_view().unwrap().clone();
-    let problem = "panic: attempt to subtract with overflow\nleft: 1".to_owned();
+    let problem = "panic: attempt to add with overflow\nleft: 1".to_owned();
     view.stop.as_mut().unwrap().problem = Some(problem);
     editor.set_debug_view(Some(view));
     editor.sync_visible_viewports(COLS, ROWS, gutter_width);
@@ -134,7 +134,7 @@ fn a_problem_shows_under_its_line_in_the_color_of_errors() {
     let grid = draw(&mut editor);
     let text = rows(&grid);
     assert!(text[1].contains("    sum"), "{text:#?}");
-    let message = "    ╰─ panic: attempt to subtract with overflow";
+    let message = "    ╰─ panic: attempt to add with overflow";
     assert!(text[2].contains(message), "{text:#?}");
     assert!(text[3].contains("       left: 1"), "{text:#?}");
     let error = UiTheme::default().diagnostic_error_fg;

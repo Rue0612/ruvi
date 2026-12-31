@@ -8,8 +8,9 @@ use ruvi_core::quickfix::DiagSeverity;
 
 use super::diagnostic_draw::{diagnostic_fg, diagnostic_sign};
 use super::*;
-use crate::ui::block::{Block, KeyHint, draw_block, select_block_row};
-use crate::ui::overlays::{Span, put_spans};
+use crate::ui::block::{Block, KeyHint, draw_block};
+use crate::ui::block_row::{BlockRow, select_block_row};
+use crate::ui::overlays::Span;
 
 /// What the keys of a list do.
 const KEYS: &[KeyHint] = &[("Enter", "go"), ("j/k", "move"), ("Esc", "close")];
@@ -47,20 +48,13 @@ pub(super) fn render_list(
         .zip(&list.rows)
         .enumerate()
     {
-        let is_selected = index == selected;
-        let bg = if is_selected {
+        let look = if index == selected {
             cursor = pane.active.then_some((row, inner.col));
             select_block_row(grid, row, area, theme)
         } else {
-            theme.block_bg()
+            BlockRow::plain(theme.block_bg())
         };
-        put_row(
-            grid,
-            (row, inner),
-            entry,
-            (place_width, is_selected, bg),
-            theme,
-        );
+        put_row(grid, (row, inner), entry, (place_width, look), theme);
     }
     cursor
 }
@@ -70,11 +64,11 @@ fn put_row(
     grid: &mut CellGrid,
     (row, inner): (u16, Rect),
     entry: &ListRow,
-    (place_width, selected, bg): (usize, bool, Color),
+    (place_width, look): (usize, BlockRow),
     theme: &UiTheme,
 ) {
     let muted = theme.gutter_fg;
-    let bold = if selected {
+    let bold = if look.is_selected() {
         CellModifiers::BOLD | CellModifiers::MARKED
     } else {
         CellModifiers::NONE
@@ -109,10 +103,10 @@ fn put_row(
     // The code gives way when the row has little room for the text.
     let shows_code = code_width > 0 && code_width < room / 2;
     let text_room = if shows_code { room - code_width } else { room };
-    put_spans(grid, row, inner.col, &spans, text_room, bg);
+    look.put(grid, (row, inner.col), &spans, text_room);
     if shows_code {
         let at = u16::try_from(room - code.width()).unwrap_or(0);
         let span = [(code.into_owned(), muted, bold)];
-        put_spans(grid, row, inner.col + at, &span, room, bg);
+        look.put(grid, (row, inner.col + at), &span, room);
     }
 }

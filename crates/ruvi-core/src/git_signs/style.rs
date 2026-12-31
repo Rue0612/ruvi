@@ -17,11 +17,12 @@ pub struct GitSignChars {
     pub top_delete: Option<char>,
     /// A changed line, with more lines deleted than added.
     pub change_delete: Option<char>,
-    /// A line of an untracked file.
+    /// A line of an untracked file; all of them are new.
     pub untracked: Option<char>,
 }
 
-/// The characters of gitsigns.nvim as Rue's configuration has them.
+/// The characters of gitsigns.nvim as Rue's configuration has them, with none
+/// for an untracked file, to which gitsigns.nvim doesn't attach by default.
 impl Default for GitSignChars {
     fn default() -> Self {
         Self {
@@ -30,7 +31,7 @@ impl Default for GitSignChars {
             delete: Some('_'),
             top_delete: Some('\u{203e}'),
             change_delete: Some('~'),
-            untracked: Some('\u{2506}'),
+            untracked: None,
         }
     }
 }
@@ -90,7 +91,8 @@ impl Default for GitSignStyle {
 }
 
 impl GitSignStyle {
-    /// What a line with `sign` shows.
+    /// What a line with `sign` shows. All the lines of an untracked file are
+    /// new, so its numbers keep their color.
     #[must_use]
     pub const fn cell(&self, sign: GitSign) -> GitCell {
         GitCell {
@@ -100,7 +102,7 @@ impl GitSignStyle {
             } else {
                 None
             },
-            number: self.number,
+            number: self.number && !matches!(sign, GitSign::Untracked),
             line: self.line,
             backline: self.backline,
         }

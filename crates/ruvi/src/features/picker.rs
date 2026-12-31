@@ -75,6 +75,8 @@ pub const PLUGIN_NAME: &str = "picker";
 pub const FILES_COMMAND: &str = "picker.files";
 /// Command that opens the live text search.
 pub const GREP_COMMAND: &str = "picker.grep";
+/// Command that opens the live text search over the open files.
+pub(crate) const OPEN_GREP_COMMAND: &str = "picker.grep_open";
 /// Command that lists the lines of the active buffer.
 pub(crate) const LINES_COMMAND: &str = "picker.lines";
 /// Command that lists the problems of the open files.

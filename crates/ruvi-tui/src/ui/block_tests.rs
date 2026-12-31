@@ -1,4 +1,5 @@
 use super::*;
+use crate::ui::render::contrast::contrast;
 
 const AREA: Rect = Rect {
     row: 1,
@@ -93,4 +94,49 @@ fn a_block_without_room_draws_nothing_outside_its_area() {
             }
         }
     }
+}
+
+#[test]
+fn a_theme_can_name_the_color_of_every_box() {
+    let mut theme = UiTheme::default();
+    let mixed = theme.block_bg();
+    assert_ne!(mixed, theme.float_bg);
+    let white = Color::Rgb(255, 255, 255);
+    theme.boxes.bg = Some(white);
+    assert_eq!(theme.block_bg(), white);
+    // The chat has keys of its own.
+    assert_eq!(theme.chat_selected_bg(), mixed);
+}
+
+/// Why: a terminal makes faint text darker, which on a light background is
+/// stronger and not fainter.
+#[test]
+fn what_is_behind_a_box_fades_toward_its_background() {
+    let (ink, paper) = (Color::Rgb(20, 20, 20), Color::Rgb(220, 226, 232));
+    let theme = UiTheme::default();
+    let dimmed = |fg: Color, bg: Color, theme: &UiTheme| {
+        let mut grid = CellGrid::new(1, 1);
+        grid.set_cell(0, 0, "x", fg, bg, Some(fg), CellModifiers::BOLD);
+        grid.dim(theme);
+        let cell = grid.get(0, 0).unwrap();
+        (cell.fg, cell.bg, cell.underline_color, cell.modifiers)
+    };
+    for (fg, bg) in [(ink, paper), (paper, ink)] {
+        let faded = mix(fg, bg, FADE_PERMILLE);
+        let (now, behind) = (contrast(faded, bg).unwrap(), contrast(fg, bg).unwrap());
+        assert!(now < behind);
+        let expected = (faded, bg, Some(faded), CellModifiers::NONE);
+        assert_eq!(dimmed(fg, bg, &theme), expected);
+    }
+    // Only the terminal knows its own colors, so there it makes the text faint.
+    let own = Color::Reset;
+    for (fg, bg) in [(ink, own), (own, paper), (Color::Indexed(1), paper)] {
+        let expected = (fg, bg, Some(fg), CellModifiers::DIM);
+        assert_eq!(dimmed(fg, bg, &theme), expected);
+    }
+    let gray = UiTheme {
+        no_color: true,
+        ..UiTheme::default()
+    };
+    assert_eq!(dimmed(ink, paper, &gray).3, CellModifiers::DIM);
 }

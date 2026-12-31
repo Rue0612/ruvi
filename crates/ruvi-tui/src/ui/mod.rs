@@ -2,6 +2,7 @@
 
 mod beside;
 mod block;
+mod block_row;
 mod cell_modifiers;
 pub mod chat;
 pub mod chat_card;
@@ -26,7 +27,8 @@ mod statusline;
 mod tabline;
 
 pub use beside::{Beside, beside_area, split_beside};
-pub use block::{Block, KeyHint, draw_block, put_keys, put_keys_on, select_block_row, tint_bar};
+pub use block::{Block, KeyHint, draw_block, put_keys, put_keys_on, tint_bar};
+pub use block_row::{BlockRow, select_block_row};
 pub use context_menu::{MenuArea, context_menu_area, context_menu_item_at, draw_context_menu};
 pub use dialog::{dialog_hit_test, dialog_window, render_dialog};
 pub use file_text::{FileText, draw_file_text, draw_no_file_text, fill_file_text};
@@ -45,10 +47,11 @@ pub(crate) use pending_badge::draw_pending_badge;
 pub use pending_badge::pending_badge_width;
 pub use render::message::message_layout;
 pub use render::{
-    ChatColors, FileIconKind, FileIconPalette, PluginColors, PluginRole, SyntaxPalette,
-    SyntaxStyle, TablineTheme, UiTheme, debug_line_width, diagnostic_fg, diagnostic_sign,
-    draw_debug_line, draw_rounded_box, fold_marker_offset, gutter_parts, gutter_width,
-    render_snapshot_to_grid, render_snapshot_with_panel, viewport_text_size,
+    BoxColors, ChatColors, CursorFloatLayout, DiagnosticBlocks, FileIconKind, FileIconPalette,
+    PluginColors, PluginRole, SyntaxPalette, SyntaxStyle, TablineTheme, UiTheme,
+    cursor_float_layout, debug_line_width, diagnostic_fg, diagnostic_sign, draw_debug_line,
+    draw_rounded_box, fold_marker_offset, gutter_parts, gutter_width, render_snapshot_to_grid,
+    render_snapshot_with_panel, viewport_text_size,
 };
 pub use sanitize::{is_unsafe_control, sanitize_char, sanitize_grapheme, sanitize_text};
 pub use tabline::{tabline_hit_test, tabline_tab_close_hit};

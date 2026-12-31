@@ -10,91 +10,35 @@ mod needs;
 use needs::Need;
 use std::fs;
 use std::path::Path;
-use std::process::Command;
 
 use tempfile::tempdir;
 
-#[path = "wave2a_e2e/pty.rs"]
-mod pty;
+#[expect(
+    dead_code,
+    reason = "each PTY test binary uses a subset of pty_support"
+)]
+mod pty_support;
 
-use pty::run_ruvi_pty;
+use pty_support::{
+    AnsiScreen, CLASSIC_V6_CONFIG, PtyOptions, SettleMode, replay_ansi_screen, run_pty_pairs,
+};
 
-const RUVI_BIN: &str = env!("CARGO_BIN_EXE_ruvi");
-
-/// Reconstructs the 2D terminal screen from captured ANSI bytes.
-fn replay_ansi_screen(raw: &[u8], rows: usize, cols: usize) -> Vec<String> {
-    let mut screen = AnsiScreen::new(rows, cols);
-    screen.feed(raw);
-    screen.lines()
-}
-
-struct AnsiScreen {
-    rows: usize,
-    cols: usize,
-    grid: Vec<Vec<char>>,
-    r: usize,
-    c: usize,
-}
-
-impl AnsiScreen {
-    fn new(rows: usize, cols: usize) -> Self {
-        Self {
-            rows,
-            cols,
-            grid: vec![vec![' '; cols]; rows],
-            r: 0,
-            c: 0,
-        }
-    }
-
-    fn feed(&mut self, raw: &[u8]) {
-        let text = String::from_utf8_lossy(raw);
-        let chars: Vec<char> = text.chars().collect();
-        let mut i = 0usize;
-        while i < chars.len() {
-            if chars[i] == '\x1b' && i + 1 < chars.len() && chars[i + 1] == '[' {
-                let mut j = i + 2;
-                while j < chars.len()
-                    && (chars[j].is_ascii_digit() || matches!(chars[j], ';' | '?' | ':'))
-                {
-                    j += 1;
-                }
-                if j < chars.len()
-                    && (chars[j].is_ascii_alphabetic() || matches!(chars[j], '@' | '`'))
-                {
-                    if chars[j] == 'H' {
-                        let params: String = chars[i + 2..j].iter().collect();
-                        let mut parts = params.split(';');
-                        let row_1: usize = parts
-                            .next()
-                            .and_then(|s| s.parse().ok())
-                            .unwrap_or(1)
-                            .max(1);
-                        let col_1: usize = parts
-                            .next()
-                            .and_then(|s| s.parse().ok())
-                            .unwrap_or(1)
-                            .max(1);
-                        self.r = row_1 - 1;
-                        self.c = col_1 - 1;
-                    }
-                    i = j + 1;
-                    continue;
-                }
-            }
-            if !chars[i].is_control() {
-                if self.r < self.rows && self.c < self.cols {
-                    self.grid[self.r][self.c] = chars[i];
-                }
-                self.c += 1;
-            }
-            i += 1;
-        }
-    }
-
-    fn lines(&self) -> Vec<String> {
-        self.grid.iter().map(|row| row.iter().collect()).collect()
-    }
+fn run_ruvi_pty(
+    args: &[&str],
+    xdg_root: &Path,
+    rows: u16,
+    cols: u16,
+    steps: &[(&[u8], &[u8])],
+) -> (i32, Vec<u8>) {
+    let options = PtyOptions {
+        rows,
+        cols,
+        default_config: CLASSIC_V6_CONFIG,
+        stdin_pipe: None,
+        settle: SettleMode::DrainQuiet,
+    };
+    let output = run_pty_pairs(args, xdg_root, &options, steps);
+    (output.exit_code, output.pty_bytes)
 }
 
 fn find_subslice(haystack: &[u8], needle: &[u8]) -> Option<usize> {

@@ -354,7 +354,7 @@ One connection is one sandbox. The first line is the request, and the answers ar
 - `mounts` — `{ "source", "dest", "write" }` shows something at another path. Without `source`, `dest` is an empty folder, which hides everything there, other mounts too; `/dev/null` covers a file. List `dest` in `read`, `write` or `execute` too, or it can be seen but not used
 - `loopback` — `true` lets it use TCP with itself. It never reaches anything else
 - `terminals` — `true` lets it open terminals (`/dev/ptmx`), to run a program that needs one and read its screen. They are the sandbox's own: it never sees yours, and they end with it
-- `limits` — `cpuSeconds`, `fileBytes`, `openFiles`, `addressSpaceBytes`
+- `limits` — `cpuSeconds`, `fileBytes`, `openFiles`, `addressSpaceBytes`, and `nice`, from 0 to 19: how far the sandbox steps back when others want the processor too. 19 gets the least
 - `stdin`, `stdout`, `stderr` — `true` for each one sent beside the line, in this order, as `SCM_RIGHTS`: only pipes and plain files. The others are `/dev/null`
 
 A sandbox never has more than its service:
@@ -731,7 +731,7 @@ No text from `config.toml` is sent, because it can hold paths and secrets. A key
 
 `editor/diagnostics/set` replaces everything your plugin marked in one buffer; an empty list clears it. Another plugin's marks and the language server's stay.
 
-- Ruvi shows them like other diagnostics: a sign, an underline for errors and warnings, `]d`, `[d` and the float. The message is drawn under the line it is about, wrapped to the window, in up to 6 lines.
+- Ruvi shows them like other diagnostics: a sign, an underline for errors and warnings, `]d`, `[d` and the float. The message is drawn under the line it is about, wrapped to the window, in up to 6 lines. The theme and the user choose between plain text and a filled block (`diagnostic_style`).
 - `source` is your plugin's name. You can't set it.
 - Without `col`, the mark starts at the line's first non-blank; without `endCol`, it ends at the end of the line.
 - With `version`, positions must be for the buffer as it is now, or the call fails like `editor/edit`.

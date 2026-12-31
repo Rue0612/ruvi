@@ -33,6 +33,7 @@ zbus = { workspace = true }
 
 [target.'cfg(unix)'.dependencies]
 rustix = { workspace = true, features = ["event", "net", "process"] }
+signal-hook = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }

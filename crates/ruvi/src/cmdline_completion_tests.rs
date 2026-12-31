@@ -47,6 +47,7 @@ fn lifecycle_and_previously_missing_commands_complete_with_descriptions() {
     let c = ExCompleter::new();
     for (query, expected) in [
         ("LspRename", "lsprename"),
+        ("CheckHealth", "checkhealth"),
         ("LspInfo", "lspinfo"),
         ("LspRestart", "lsprestart"),
         ("Trust", "trust"),

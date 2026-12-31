@@ -1,4 +1,5 @@
-use ruvi_tui::ui::PluginRole;
+use ruvi_core::highlight::HighlightGroup;
+use ruvi_tui::ui::{CellModifiers, PluginRole};
 use tempfile::tempdir;
 
 use super::*;
@@ -184,6 +185,11 @@ fn file_icons_table_overrides_kinds() {
         Color::Rgb(1, 2, 3)
     );
     assert_eq!(theme.file_icons.get(FileIconKind::Markdown), default_md);
+    assert_eq!(theme.file_icons.folder, None);
+
+    let folder: ThemeFile = toml::from_str("[file_icons]\nfolder = \"#FFFFFF\"\n").unwrap();
+    apply_theme_file(&mut theme, &folder).unwrap();
+    assert_eq!(theme.file_icons.folder, Some(Color::Rgb(255, 255, 255)));
 
     let bad: ThemeFile = toml::from_str("[file_icons]\nnope = \"#000000\"\n").unwrap();
     assert_eq!(
@@ -214,6 +220,22 @@ fn plugin_brand_colors_come_from_the_theme_file() {
         builtin.plugin_fg(PluginRole::Brand),
         builtin.plugin_fg(PluginRole::BrandDark)
     );
+}
+
+/// Why: a light theme from before `word_bg` must not get a dark box in it.
+#[test]
+fn the_word_color_follows_the_selection_of_a_theme_that_does_not_name_it() {
+    let builtin = builtin_catppuccin_mocha(true);
+    assert_eq!(builtin.word_bg, builtin.visual_bg);
+    let dir = tempfile::tempdir().unwrap();
+    let load = |text: &str| {
+        fs::write(dir.path().join("mine.toml"), text).unwrap();
+        load_theme("mine", dir.path(), true).unwrap()
+    };
+    let light = Color::Rgb(0xAC, 0xB0, 0xBE);
+    assert_eq!(load("visual_bg = \"#ACB0BE\"").word_bg, light);
+    let both = load("visual_bg = \"#112233\"\nword_bg = \"#ACB0BE\"");
+    assert_eq!(both.word_bg, light);
 }
 
 /// The built-in map colors are general colors of the same theme, so a theme
@@ -247,6 +269,31 @@ fn map_colors_follow_a_theme_that_does_not_name_them() {
 }
 
 #[test]
+fn a_theme_draws_cards_as_blocks_and_fills_the_one_that_waits() {
+    let dir = tempfile::tempdir().unwrap();
+    let write = |name: &str, text: &str| fs::write(dir.path().join(name), text).unwrap();
+    write(
+        "solid.toml",
+        "map_blocks = true\nmap_waiting_bg = \"#FEB100\"\nmap_rejected_bg = \"#B43C45\"\n",
+    );
+    write(
+        "child.toml",
+        "inherits = \"solid\"\nplugin_warn_fg = \"#00D878\"\n",
+    );
+    write("plain.toml", "inherits = \"solid\"\nmap_blocks = false\n");
+    let map = |name: &str| load_theme(name, dir.path(), true).unwrap().map;
+    assert!(!builtin_catppuccin_mocha(true).map.blocks);
+    assert!(map("solid").blocks);
+    assert_eq!(map("solid").waiting_bg, Some(Color::Rgb(0xFE, 0xB1, 0x00)));
+    assert!(map("child").blocks, "inherited");
+    assert_eq!(map("child").waiting_bg, None, "follows its own warnings");
+    let wine = Some(Color::Rgb(0xB4, 0x3C, 0x45));
+    assert_eq!(map("child").rejected_bg, wine, "inherited");
+    assert_eq!(map("child").accepted_bg, None);
+    assert!(!map("plain").blocks);
+}
+
+#[test]
 fn builtin_high_contrast_loads_without_theme_file_and_supports_inherits() {
     let dir = tempdir().unwrap();
     let transparent = load_theme("high-contrast", dir.path(), true).unwrap();
@@ -269,4 +316,57 @@ fn builtin_high_contrast_loads_without_theme_file_and_supports_inherits() {
     assert_eq!(child.bg, Color::Rgb(0, 0, 0));
     assert_eq!(child.fg, Color::Rgb(255, 255, 255));
     assert_eq!(child.float_border_fg, Color::Rgb(0, 255, 0));
+}
+
+/// Why: a parent's text was chosen for the parent's background.
+#[test]
+fn the_selected_row_has_a_text_color_only_when_its_theme_names_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let load = |name: &str, text: &str| {
+        fs::write(dir.path().join(format!("{name}.toml")), text).unwrap();
+        load_theme(name, dir.path(), true).map(|theme| theme.boxes.selected_fg)
+    };
+    let block = "dialog_selected_bg = \"#AEA798\"\ndialog_selected_fg = \"#151515\"";
+    let night = Some(Color::Rgb(0x15, 0x15, 0x15));
+    assert_eq!(load("block", block).unwrap(), night);
+    let child = |rest: &str| format!("inherits = \"block\"\n{rest}");
+    assert_eq!(load("same", &child("")).unwrap(), night);
+    let other = child("dialog_selected_bg = \"#003634\"");
+    assert_eq!(load("other", &other).unwrap(), None);
+    assert!(load("wrong", "dialog_selected_fg = \"sand\"").is_err());
+}
+
+/// Why: a color picked for one background can be unreadable on another.
+#[test]
+fn a_color_of_the_boxes_goes_with_the_general_color_it_was_picked_for() {
+    let dir = tempfile::tempdir().unwrap();
+    let load = |name: &str, text: &str| {
+        fs::write(dir.path().join(format!("{name}.toml")), text).unwrap();
+        load_theme(name, dir.path(), true).unwrap()
+    };
+    let parent = load(
+        "parent",
+        "dialog_bg = \"#FFFFFF\"\ndialog_match_fg = \"#9A01A7\"\n\
+         transcript_panel_bg = \"#232323\"\ntranscript_selected_bg = \"#AEA798\"\n\
+         transcript_selected_fg = \"#151515\"",
+    );
+    let found = |theme: &UiTheme| {
+        let chat = theme.transcript.selected_fg;
+        (theme.boxes.bg, theme.boxes.match_fg, chat)
+    };
+    let white = Some(Color::Rgb(0xFF, 0xFF, 0xFF));
+    let purple = Some(Color::Rgb(0x9A, 0x01, 0xA7));
+    let night = Some(Color::Rgb(0x15, 0x15, 0x15));
+    assert_eq!(found(&parent), (white, purple, night));
+    assert_eq!(found(&UiTheme::default()), (None, None, None));
+
+    let child =
+        |name: &str, line: &str| found(&load(name, &format!("inherits = \"parent\"\n{line}")));
+    assert_eq!(child("same", ""), (white, purple, night));
+    let floats = child("floats", "float_bg = \"#102030\"");
+    assert_eq!(floats, (None, None, night));
+    let mode = child("mode", "statusline_mode_bg = \"#102030\"");
+    assert_eq!(mode, (white, None, night));
+    let chat = child("chat", "transcript_selected_bg = \"#102030\"");
+    assert_eq!(chat, (white, purple, None));
 }

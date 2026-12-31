@@ -43,6 +43,16 @@ use crate::treesitter::{
 };
 use queries::ExtraQueries;
 
+/// Package names are used as directory names, so they are restricted to
+/// non-empty ASCII `[A-Za-z0-9_-]` without a leading `.` or `-`.
+#[must_use]
+pub fn valid_name(s: &str) -> bool {
+    !s.is_empty()
+        && !s.starts_with(['.', '-'])
+        && s.chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+}
+
 /// Errors from reading catalogs, fetching or installing packages.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum PackageError {
@@ -271,12 +281,7 @@ impl Catalog {
             ..Self::default()
         };
         for spec in file.grammar {
-            let valid = |s: &str| {
-                !s.is_empty()
-                    && s.chars()
-                        .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
-            };
-            if !valid(&spec.name) {
+            if !valid_name(&spec.name) {
                 return Err(PackageError::Catalog(format!(
                     "invalid name `{}`",
                     spec.name
@@ -349,25 +354,13 @@ impl Catalog {
     }
 }
 
-/// Fetches, installs and compiles grammar `name` (and its dependencies) into `packages_dir`.
+/// Fetches, installs and compiles grammar `name` (and its dependencies) into
+/// `packages_dir`, taking each grammar's commit from `lock` when it has one
+/// (so a lockfile reproduces exact versions) and from the catalog otherwise.
 ///
 /// Returns the names that were installed, dependencies first. A grammar with
 /// no [`prebuilt`] package is compiled right away, so opening a file never
 /// waits on the C compiler.
-///
-/// # Errors
-/// Fails if a grammar is unknown, cannot be fetched, or does not compile.
-pub fn install_grammar(
-    catalog: &Catalog,
-    packages_dir: &Path,
-    name: &str,
-) -> Result<Vec<String>, PackageError> {
-    install_grammar_pinned(catalog, packages_dir, name, None)
-}
-
-/// [`install_grammar`], taking each grammar's commit from `lock` when it
-/// has one (so a lockfile reproduces exact versions) and from the catalog
-/// otherwise.
 ///
 /// Atomic: everything is fetched, checked, assembled and compiled in a staging
 /// directory first. Only when every grammar of the batch built does each one
@@ -437,46 +430,6 @@ pub fn install_grammar_pinned(
             })?;
     }
     Ok(built)
-}
-
-/// Reinstalls the installed grammars `names` (`all` = every installed
-/// catalog grammar) from the catalog, replacing their packages.
-///
-/// Returns the names that were reinstalled. Grammars that are not installed
-/// are reported as [`PackageError::NotInstalled`].
-///
-/// # Errors
-/// Fails on the first grammar that is not installed, unknown, or fails to install.
-pub fn update_grammars(
-    catalog: &Catalog,
-    packages_dir: &Path,
-    names: &[String],
-) -> Result<Vec<String>, PackageError> {
-    let targets: Vec<String> = if names.iter().any(|n| n == "all") {
-        installed_catalog_grammars(catalog, packages_dir)
-            .into_iter()
-            .map(|(name, _)| name)
-            .collect()
-    } else {
-        for name in names {
-            if read_manifest(&packages_dir.join(name)).is_err() {
-                return Err(PackageError::NotInstalled(name.clone()));
-            }
-        }
-        names.to_vec()
-    };
-    let mut updated: Vec<String> = Vec::new();
-    for name in &targets {
-        if updated.contains(name) {
-            continue; // already reinstalled as a dependency
-        }
-        for done in install_grammar(catalog, packages_dir, name)? {
-            if !updated.contains(&done) {
-                updated.push(done);
-            }
-        }
-    }
-    Ok(updated)
 }
 
 /// Installed grammars that come from `catalog` but were installed with an

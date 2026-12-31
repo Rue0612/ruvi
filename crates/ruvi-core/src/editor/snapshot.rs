@@ -82,6 +82,8 @@ pub struct WindowRenderSnapshot {
     pub search_match_count: Option<(usize, usize)>,
     /// Just-yanked text byte ranges `(start, end)` per buffer row (flash).
     pub yank_highlights: BTreeMap<BufferRow, Vec<(usize, usize)>>,
+    /// Uses of what is under the cursor: byte ranges `(start, end)` per visible row.
+    pub word_uses: BTreeMap<BufferRow, Vec<(usize, usize)>>,
     /// Focused search match `(row, start_byte, end_byte)` for `CurSearch` highlight.
     pub current_search_match: Option<(BufferRow, usize, usize)>,
     /// Tree-sitter highlight spans for the visible rows.
@@ -210,7 +212,7 @@ impl EditorState {
                     label,
                     active: *tid == self.active_tab,
                     dirty,
-                    window_count: tp.root.window_ids().len(),
+                    errors: self.tab_errors(tp),
                     hovered,
                     preview,
                     preview_word: if preview {
@@ -311,7 +313,7 @@ impl EditorState {
                 let (search_highlights, current_search_match, search_match_count) = if searched {
                     (
                         self.window_search_highlights(w, wr.rect.height),
-                        self.current_search_match,
+                        self.search_match_at(w_row, w_col),
                         self.window_search_match_count(w_row, w_col),
                     )
                 } else {
@@ -381,6 +383,7 @@ impl EditorState {
                     search_match_count,
                     current_search_match,
                     yank_highlights,
+                    word_uses: self.window_word_uses(w, b, wr.rect.height),
                     syntax_highlights,
                     fold_markers,
                     mark_signs,

@@ -1,15 +1,19 @@
 //! The text of a float at the cursor, and what colors it.
 
 use std::ops::Range;
+#[cfg(feature = "treesitter")]
 use std::time::Duration;
 
+#[cfg(feature = "treesitter")]
 use ropey::Rope;
 
 use super::EditorState;
 use crate::highlight::HighlightGroup;
+#[cfg(feature = "treesitter")]
 use crate::treesitter::Syntax;
 
 /// How long coloring the code of one float may take.
+#[cfg(feature = "treesitter")]
 const HIGHLIGHT_BUDGET: Duration = Duration::from_millis(8);
 
 /// What colors a line of a [`CursorFloatSnapshot`].
@@ -43,6 +47,8 @@ pub struct CursorFloatSnapshot {
     pub lines: Vec<(FloatInk, String)>,
     /// The line drawn as selected (the completion menu's choice).
     pub selected: Option<usize>,
+    /// First visible wrapped line index for non-selectable floats.
+    pub scroll_offset: usize,
     /// The parts of lines drawn unlike the rest of them.
     pub spans: Vec<FloatSpan>,
 }
@@ -135,6 +141,7 @@ impl EditorState {
             title: String::new(),
             lines: vec![text],
             selected: None,
+            scroll_offset: 0,
             spans,
         });
     }
@@ -158,7 +165,15 @@ impl EditorState {
         spans
     }
 
+    /// No colors: this build has no grammars.
+    #[cfg(not(feature = "treesitter"))]
+    #[expect(clippy::unused_self, reason = "the same call as with grammars")]
+    const fn block_spans(&self, _: &[DocLine], _: usize, _: &str) -> Vec<FloatSpan> {
+        Vec::new()
+    }
+
     /// The colors of the code `block`, whose first line is line `first`.
+    #[cfg(feature = "treesitter")]
     fn block_spans(&self, block: &[DocLine], first: usize, language: &str) -> Vec<FloatSpan> {
         let own = self.syntax_map.language(self.active_buffer_id());
         let name = Some(language).filter(|name| !name.is_empty()).or(own);

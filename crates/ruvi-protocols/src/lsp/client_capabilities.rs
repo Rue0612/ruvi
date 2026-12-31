@@ -6,8 +6,9 @@ use lsp_types::{
     ClientCompletionItemResolveOptions, ClientInfo, ClientSignatureInformationOptions,
     ClientSignatureParameterInformationOptions, CodeActionClientCapabilities, CodeActionKind,
     CompletionClientCapabilities, DeclarationClientCapabilities, DefinitionClientCapabilities,
-    DocumentSymbolClientCapabilities, GeneralClientCapabilities, HoverClientCapabilities,
-    ImplementationClientCapabilities, InitializeParams, InlayHintClientCapabilities, MarkupKind,
+    DocumentHighlightClientCapabilities, DocumentSymbolClientCapabilities,
+    GeneralClientCapabilities, HoverClientCapabilities, ImplementationClientCapabilities,
+    InitializeParams, InlayHintClientCapabilities, MarkupKind,
     PublishDiagnosticsClientCapabilities, ReferenceClientCapabilities, RenameClientCapabilities,
     SignatureHelpClientCapabilities, TextDocumentClientCapabilities,
     TextDocumentSyncClientCapabilities, TypeDefinitionClientCapabilities, Uri,
@@ -73,6 +74,7 @@ pub fn client_capabilities() -> ClientCapabilities {
                 hierarchical_document_symbol_support: Some(true),
                 ..DocumentSymbolClientCapabilities::default()
             }),
+            document_highlight: Some(DocumentHighlightClientCapabilities::default()),
             references: Some(ReferenceClientCapabilities::default()),
             rename: Some(RenameClientCapabilities {
                 dynamic_registration: Some(false),

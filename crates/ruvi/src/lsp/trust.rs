@@ -7,6 +7,7 @@ use std::sync::{Arc, RwLock};
 use ruvi_core::overlays::{DialogChoice, DialogKind, DialogSnapshot};
 use ruvi_protocols::lsp::WorkspaceTrust;
 
+use super::libraries::LibraryPrompt;
 use crate::config::{TrustedRoots, XdgPaths};
 
 /// Index of "Trust" in the trust dialog.
@@ -14,35 +15,50 @@ pub(super) const TRUST_CHOICE: usize = 0;
 /// Index of "Not now" in the trust dialog; cancelling picks it.
 pub(super) const NOT_NOW_CHOICE: usize = 1;
 
-/// A question about trusting one workspace root.
+/// A question about a workspace root.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct TrustPrompt {
-    pub(super) server: String,
-    pub(super) root: PathBuf,
+pub(super) enum TrustPrompt {
+    /// Whether it is trusted.
+    Folder { server: String, root: PathBuf },
+    /// Whether its servers may answer in library files.
+    Libraries(LibraryPrompt),
 }
 
 impl TrustPrompt {
     pub(super) fn dialog(&self) -> DialogSnapshot {
-        DialogSnapshot::new(
-            "Trust this folder?",
-            vec![
-                format!(
-                    "The language server {} wants to start in {}.",
-                    self.server,
-                    self.root.display()
-                ),
-                "It can run code from this folder (build scripts, macros). \
-                 Only trust projects you know."
-                    .to_owned(),
-            ],
-            vec![
-                DialogChoice::approve("Trust"),
-                DialogChoice::new("Not now", Some('n')),
-            ],
-            NOT_NOW_CHOICE,
-        )
-        .of_kind(DialogKind::Caution)
+        match self {
+            Self::Folder { server, root } => folder_dialog(server, root),
+            Self::Libraries(prompt) => prompt.dialog(),
+        }
     }
+
+    fn root(&self) -> &Path {
+        match self {
+            Self::Folder { root, .. } => root,
+            Self::Libraries(prompt) => &prompt.root,
+        }
+    }
+}
+
+fn folder_dialog(server: &str, root: &Path) -> DialogSnapshot {
+    DialogSnapshot::new(
+        "Trust this folder?",
+        vec![
+            format!(
+                "The language server {server} wants to start in {}.",
+                root.display()
+            ),
+            "It can run code from this folder (build scripts, macros). \
+                 Only trust projects you know."
+                .to_owned(),
+        ],
+        vec![
+            DialogChoice::approve("Trust"),
+            DialogChoice::new("Not now", Some('n')),
+        ],
+        NOT_NOW_CHOICE,
+    )
+    .of_kind(DialogKind::Caution)
 }
 
 /// The user's answer to a [`TrustPrompt`].
@@ -50,20 +66,35 @@ impl TrustPrompt {
 pub(super) enum TrustAnswer {
     Yes(PathBuf),
     No,
+    Libraries { root: PathBuf, allowed: bool },
 }
 
 /// Roots waiting for an answer. Each root is asked about once per session.
 #[derive(Debug, Default)]
 pub(super) struct TrustPrompts {
     asked: BTreeSet<PathBuf>,
+    asked_libraries: BTreeSet<PathBuf>,
     pub(super) queue: VecDeque<TrustPrompt>,
 }
 
 impl TrustPrompts {
     pub(super) fn push(&mut self, server: String, root: PathBuf) {
         if self.asked.insert(root.clone()) {
-            self.queue.push_back(TrustPrompt { server, root });
+            self.queue.push_back(TrustPrompt::Folder { server, root });
         }
+    }
+
+    /// Asks about the libraries of a project, once per session.
+    pub(super) fn push_libraries(&mut self, prompt: LibraryPrompt) {
+        if self.asked_libraries.insert(prompt.root.clone()) {
+            self.queue.push_back(TrustPrompt::Libraries(prompt));
+        }
+    }
+
+    /// Asks about them again, because the user wants to change the answer.
+    pub(super) fn ask_libraries_again(&mut self, root: PathBuf) {
+        self.asked_libraries.remove(&root);
+        self.push_libraries(LibraryPrompt { root, opened: None });
     }
 
     pub(super) fn current(&self) -> Option<&TrustPrompt> {
@@ -74,10 +105,13 @@ impl TrustPrompts {
     /// dialog's choices). `None` when there is no prompt.
     pub(super) fn answer(&mut self, choice: usize) -> Option<TrustAnswer> {
         let prompt = self.queue.pop_front()?;
-        Some(if choice == TRUST_CHOICE {
-            TrustAnswer::Yes(prompt.root)
-        } else {
-            TrustAnswer::No
+        let yes = choice == TRUST_CHOICE;
+        Some(match prompt {
+            TrustPrompt::Folder { root, .. } if yes => TrustAnswer::Yes(root),
+            TrustPrompt::Folder { .. } => TrustAnswer::No,
+            TrustPrompt::Libraries(LibraryPrompt { root, .. }) => {
+                TrustAnswer::Libraries { root, allowed: yes }
+            }
         })
     }
 
@@ -85,7 +119,7 @@ impl TrustPrompts {
     /// after the user runs `:trust`.
     pub(super) fn forget(&mut self, root: &Path) {
         self.asked.retain(|r| !r.starts_with(root));
-        self.queue.retain(|p| !p.root.starts_with(root));
+        self.queue.retain(|p| !p.root().starts_with(root));
     }
 
     /// Deepest previously asked workspace root that contains `file` (in the
@@ -124,6 +158,15 @@ impl ServerGate {
     }
 }
 
+impl ServerGate {
+    /// Whether a server's edits may change `file`: only in the folders the
+    /// user trusts, so never in a library (decision 0136).
+    pub(super) fn may_edit(&self, file: &Path) -> bool {
+        let file = real_path(file);
+        !self.is_off_limits(&file) && self.roots.read().is_ok_and(|roots| roots.holds_file(&file))
+    }
+}
+
 impl WorkspaceTrust for ServerGate {
     /// Only what the user answered for this repository or worktree counts.
     /// The trust of a worktree's main repository does not: someone else, like
@@ -136,6 +179,10 @@ impl WorkspaceTrust for ServerGate {
     /// an answer opens them.
     fn is_off_limits(&self, path: &Path) -> bool {
         real_path(path).starts_with(real_path(&self.plugin_data))
+    }
+
+    fn reads_libraries(&self, root: &Path) -> Option<bool> {
+        self.roots.read().ok()?.reads_libraries(root)
     }
 }
 
@@ -287,7 +334,7 @@ mod tests {
     fn trust_prompt_dialog_preselects_not_now_so_enter_refuses() {
         use ruvi_core::overlays::{DialogInput, DialogOutcome};
 
-        let prompt = TrustPrompt {
+        let prompt = TrustPrompt::Folder {
             server: "rust-analyzer".to_owned(),
             root: PathBuf::from("/tmp/untrusted"),
         };

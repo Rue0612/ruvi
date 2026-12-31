@@ -43,6 +43,7 @@ mod keybind;
 mod load;
 pub(crate) use load::own_files;
 mod map_actions;
+mod map_answers;
 mod map_cards;
 mod map_code;
 mod map_marks;

@@ -588,6 +588,10 @@ pub struct RuviConfig {
     pub lsp: bool,
     /// Show types and parameter names inside lines; `<leader>uh` flips one buffer (`false`).
     pub inlay_hints: bool,
+    /// Light the uses of what the cursor rests on (`true`).
+    pub highlight_word: bool,
+    /// The messages of diagnostics as blocks or as text (`"theme"`: as it says).
+    pub diagnostic_style: DiagnosticStyle,
     /// Command for `<leader>tt`; `{dir}` is the current file's directory (empty turns the key off).
     pub external_terminal: Vec<String>,
     /// Command that opens a web page; `{url}` is its address (`xdg-open`, or `open` on macOS).
@@ -732,6 +736,8 @@ impl Default for RuviConfig {
             picker_layout: PickerLayout::default(),
             lsp: true,
             inlay_hints: false,
+            highlight_word: true,
+            diagnostic_style: DiagnosticStyle::Theme,
             external_terminal: vec![
                 "alacritty".to_owned(),
                 "--working-directory={dir}".to_owned(),
@@ -856,6 +862,7 @@ impl RuviConfig {
             mark_signs: self.statuscolumn.marks,
             indent_guides: self.indent_guides.enabled,
             indent_scope: self.indent_guides.enabled && self.indent_guides.scope,
+            diagnostic_blocks: self.diagnostic_style.blocks(),
             todo_comments: self.todo_comments.enabled,
             git_style: self.git_signs.style(),
             scrolloff: self.scrolloff,
@@ -933,7 +940,7 @@ mod approve;
 mod choices;
 mod file_tree;
 mod statusline;
-pub use self::choices::{ChatMoveName, DefaultMinimap, PickerLayout};
+pub use self::choices::{ChatMoveName, DefaultMinimap, DiagnosticStyle, PickerLayout};
 pub use approve::{
     APPROVE_ACTION, DEFAULT_APPROVE_KEY, DIALOG_CONTEXT, approve_letter, is_approve,
 };
@@ -949,14 +956,12 @@ pub use self::statusline::StatuslineStyleName;
 mod log_file;
 mod lsp_progress;
 mod packages;
-mod secure_file;
 mod tab_close;
 mod trusted_roots;
 mod which_key;
 pub use self::log_file::{init_logging, init_logging_to_path};
 pub use self::lsp_progress::LspProgressConfig;
 pub use self::packages::{PackagesConfig, ServersConfig, TreesitterConfig};
-pub use self::secure_file::{ensure_secure_dir, write_secure_file};
 pub use self::tab_close::TabCloseButtonName;
 pub use self::trusted_roots::TrustedRoots;
 pub use self::which_key::WhichKeyPositionName;
