@@ -26,6 +26,10 @@ The bar and title have the warning color, and the title starts with `▲`.
 
 ![Trust this folder?](https://raw.githubusercontent.com/Rue0612/ruvi-media/d6eff46b332aa2c8f333fc460d0b748686f5f023/ruvi/one-look/trust.png)
 
+The question about the libraries that `gd` opens has "Don't allow" chosen from the start ([decision 0136](../decisions/0136-a-server-answers-in-the-libraries-it-names.md)).
+
+![Let the server read libraries?](https://raw.githubusercontent.com/Rue0612/ruvi-media/c4db5b6c2369beb2fe24b1e5151836ca2137d86f/ruvi/library-question/question.png)
+
 ### Can't be undone
 
 The error color, `▲`, and the words `Can't be undone` before the question.

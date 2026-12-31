@@ -17,6 +17,12 @@ use super::{ConfigError, XdgPaths};
 pub struct TrustedRoots {
     /// Canonicalized or normalized directory roots marked as trusted.
     pub roots: BTreeSet<PathBuf>,
+    /// Projects whose language servers may answer in library files.
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub libraries: BTreeSet<PathBuf>,
+    /// Projects where the user answered no to that.
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub no_libraries: BTreeSet<PathBuf>,
 }
 
 impl TrustedRoots {
@@ -52,7 +58,62 @@ impl TrustedRoots {
 
     /// Marks `root` as trusted (canonicalizing when the path exists).
     pub fn trust(&mut self, root: &Path) {
+        // An answer from before the trust was taken away doesn't come back.
+        self.forget_untrusted();
         self.roots.insert(normalize_trust_path(root));
+    }
+
+    /// Keeps whether the language servers of the project at `root` may answer
+    /// in library files.
+    pub fn set_libraries(&mut self, root: &Path, allowed: bool) {
+        self.forget_untrusted();
+        let root = normalize_trust_path(root);
+        let (list, other) = if allowed {
+            (&mut self.libraries, &mut self.no_libraries)
+        } else {
+            (&mut self.no_libraries, &mut self.libraries)
+        };
+        other.remove(&root);
+        list.insert(root);
+    }
+
+    /// The answer for the project at `root`: `None` until the user gives one,
+    /// and while the project isn't trusted.
+    #[must_use]
+    pub fn reads_libraries(&self, root: &Path) -> Option<bool> {
+        let root = normalize_trust_path(root);
+        let answer = if self.no_libraries.contains(&root) {
+            false
+        } else if self.libraries.contains(&root) {
+            true
+        } else {
+            return None;
+        };
+        self.is_trusted(&root).then_some(answer)
+    }
+
+    /// Whether `file` is in a trusted folder, and not in another repository
+    /// inside it.
+    #[must_use]
+    pub fn holds_file(&self, file: &Path) -> bool {
+        let file = normalize_trust_path(file);
+        let repository = repository_root(&file);
+        let home = etcetera::home_dir().ok();
+        self.roots.iter().any(|root| {
+            file.starts_with(root)
+                && repository_root(root) == repository
+                && !home.as_deref().is_some_and(|home| holds_home(root, home))
+        })
+    }
+
+    /// Drops the answers of projects that aren't trusted anymore.
+    fn forget_untrusted(&mut self) {
+        let mut answers = std::mem::take(&mut self.libraries);
+        answers.retain(|root| self.is_trusted(root));
+        self.libraries = answers;
+        let mut answers = std::mem::take(&mut self.no_libraries);
+        answers.retain(|root| self.is_trusted(root));
+        self.no_libraries = answers;
     }
 
     /// Returns `true` if `candidate` is a trusted root, or lies beneath one
@@ -85,4 +146,50 @@ pub(super) fn normalize_trust_path(path: &Path) -> PathBuf {
         return canon;
     }
     ruvi_core::path_util::lexical_normalize(path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_answer_about_libraries_goes_away_with_the_trust() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().join("project");
+        fs::create_dir(&project).unwrap();
+        let file = dir.path().join("trusted_roots.toml");
+        let mut roots = TrustedRoots::default();
+        roots.trust(&project);
+        assert_eq!(roots.reads_libraries(&project), None);
+        roots.set_libraries(&project, true);
+        assert_eq!(roots.reads_libraries(&project), Some(true));
+        roots.set_libraries(&project, false);
+        assert_eq!(roots.reads_libraries(&project), Some(false));
+        assert!(roots.libraries.is_empty());
+        roots.save_to_path(&file).unwrap();
+        assert_eq!(TrustedRoots::load_from_path(&file).unwrap(), roots);
+
+        roots.set_libraries(&project, true);
+        roots.roots.clear();
+        assert_eq!(roots.reads_libraries(&project), None);
+        roots.trust(&project);
+        assert_eq!(roots.reads_libraries(&project), None, "it came back");
+    }
+
+    #[test]
+    fn a_trusted_folder_holds_its_files_but_no_other_repository() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().join("project");
+        let clone = project.join("clone");
+        fs::create_dir_all(clone.join(".git")).unwrap();
+        let mut roots = TrustedRoots::default();
+        roots.trust(&project);
+        // Without Git, and then with it.
+        for _ in 0..2 {
+            assert!(roots.holds_file(&project.join("src/main.rs")));
+            assert!(!roots.holds_file(&clone.join("main.rs")));
+            assert!(!roots.holds_file(&dir.path().join("library/lib.rs")));
+            fs::create_dir_all(project.join(".git")).unwrap();
+        }
+    }
 }
