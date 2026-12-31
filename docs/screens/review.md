@@ -146,13 +146,13 @@ Options (`:help options`): `textwidth`, `default_minimap`, `max_minimaps`, `map_
 | List of texts: rule and `not kept yet`; heading; title | `plugin_muted_fg`; `fg`; `fg`, bold |
 | Diff | `diff_add_bg`, `diff_delete_bg`, `diff_change_bg`, `diff_text_bg`, `diff_filler_bg` |
 
-A theme with `map_blocks = true` draws the boxes of the map as flat blocks, as on [the board](board.md#colors) ([0129](../decisions/0129-a-strong-color-on-a-map-needs-you.md)): the color of a box is only in its bar, what warns is bold, and the selected box is one block in `map_selected_bg` and `map_selected_fg`.
+A theme with `map_blocks = true` draws the boxes of the map as flat blocks, as on [the board](board.md#colors) ([0129](../decisions/0129-a-strong-color-on-a-map-needs-you.md)): the color of a box is in its bar and in the words that say what kind of change it is, gray once it is answered. What warns is bold, and the selected box is one block in `map_selected_bg` and `map_selected_fg`.
 
 A change that can run and has no answer yet is one block in `map_waiting_bg`; the answers are blocks in `map_accepted_bg` and `map_rejected_bg`.
 
-![The map as blocks](https://raw.githubusercontent.com/Rue0612/ruvi-media/e049f13640761f3006ffce790552cc33e00b799d/ruvi/review-marks/review-map.png)
+![The map as blocks](https://raw.githubusercontent.com/Rue0612/ruvi-media/43377e6719aa4e0a9e43c0f9cd9c50cab167a2c7/ruvi/review-marks/review-map.png)
 
-![Closed groups](https://raw.githubusercontent.com/Rue0612/ruvi-media/e049f13640761f3006ffce790552cc33e00b799d/ruvi/review-marks/closed-groups.png)
+![Closed groups](https://raw.githubusercontent.com/Rue0612/ruvi-media/43377e6719aa4e0a9e43c0f9cd9c50cab167a2c7/ruvi/review-marks/closed-groups.png)
 
 ## Idea or terminal
 
