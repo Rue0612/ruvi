@@ -84,7 +84,7 @@ The cards go into their tab and the others come out of theirs. A team fills the 
 | Narrow window, folders | As many of 12 cells or more as fit, the open one among them; the others are named over them (`Decisions ▸`) |
 | Low window, folders | Under 18 rows, only their tab and title |
 | Folder selected | It is filled as a selected card, and `<CR>` goes to its first card |
-| Card in an open folder that waits | One block in the color of what waits, with no bar. Selected: as any card, with the bar in that color |
+| Card in an open folder that waits | One block in the color of what waits, with its bar in that color too, after a gap. Selected: as any card, with the same bar |
 | Heading of an open folder | A line of text. What waits on it, such as a plan, is a block after the text. Selected: the whole line is filled, and its bar goes on beside its cards |
 | Open folder selected | Only its first row is filled |
 | Narrow window, open folder | Fewer cards side by side, of 28 cells or more, so that a name fits beside its state; one alone takes the whole row; a heading loses its bar, then the end of its line, never what waits |
