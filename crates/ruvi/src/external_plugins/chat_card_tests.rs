@@ -64,6 +64,7 @@ impl Rig {
 
     fn append(&mut self, id: u64, kind: wire::ChatBlockKind) {
         let block = wire::ChatBlock {
+            subject: None,
             id,
             kind,
             text: "hi".to_owned(),

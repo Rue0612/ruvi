@@ -1,7 +1,7 @@
 //! How many cards of a map are off the screen on each side, at that side.
 
-use ruvi_core::flow::FlowStyle;
 use ruvi_core::flow::map::{MapBox, MapLayout};
+use ruvi_core::flow::{FlowBorder, FlowStyle};
 use ruvi_core::layout::Rect;
 use unicode_width::UnicodeWidthStr;
 
@@ -35,6 +35,12 @@ pub(super) fn on_canvas(b: &MapBox, canvas: Canvas) -> (isize, isize, isize, isi
     )
 }
 
+/// Whether `b` is a line over cards of an open folder, and no card itself.
+fn is_heading(b: &MapBox) -> bool {
+    let card = b.card.as_ref();
+    card.is_some_and(|card| card.border == FlowBorder::Heading)
+}
+
 /// Counts the cards whose middle is off the screen.
 fn hidden(map: &MapLayout, canvas: Canvas) -> Hidden {
     let (cols, rows) = (canvas.rect.width, canvas.rect.height);
@@ -43,7 +49,7 @@ fn hidden(map: &MapLayout, canvas: Canvas) -> Hidden {
         isize::from(rows.cast_signed()),
     );
     let mut hidden = Hidden::default();
-    for b in &map.boxes {
+    for b in map.boxes.iter().filter(|b| !is_heading(b)) {
         let (x, y, width, height) = on_canvas(b, canvas);
         let (x, y) = (x + width / 2, y + height / 2);
         let side = match (x, y) {
@@ -58,14 +64,20 @@ fn hidden(map: &MapLayout, canvas: Canvas) -> Hidden {
     hidden
 }
 
-/// Whether no card touches the `wide` cells at `(col, row)` of `canvas`.
-fn is_free(map: &MapLayout, canvas: Canvas, (col, row): (u16, u16), wide: u16) -> bool {
+/// Whether none of `boxes` touches the `wide` cells at `(col, row)` of
+/// `canvas`.
+fn is_free<'a>(
+    mut boxes: impl Iterator<Item = &'a MapBox>,
+    canvas: Canvas,
+    (col, row): (u16, u16),
+    wide: u16,
+) -> bool {
     let (col, row) = (
         isize::from(col.cast_signed()),
         isize::from(row.cast_signed()),
     );
     let (from, to) = (col - 1, col + isize::from(wide.cast_signed()) + 1);
-    !map.boxes.iter().any(|b| {
+    !boxes.any(|b| {
         let (x, y, width, height) = on_canvas(b, canvas);
         x < to && x + width > from && y <= row && row < y + height
     })
@@ -140,13 +152,22 @@ pub(super) fn draw_more(map: &MapLayout, canvas: Canvas, grid: &mut CellGrid, th
         if count == 0 || wide + 2 * GAP > rect.width {
             continue;
         }
-        let mut free = spots
-            .into_iter()
-            .filter(|at| is_free(map, canvas, *at, wide));
+        // A heading only takes the cells of its text, unless it is selected.
+        let solid = || {
+            let boxes = map.boxes.iter();
+            boxes.filter(|b| b.selected || !is_heading(b))
+        };
+        let is_blank = |at: &&(u16, u16)| is_blank(grid, rect, **at, wide);
         // Beside the lines between cards, or else over one.
-        let first = free.next();
-        let blank = |at: &(u16, u16)| is_blank(grid, rect, *at, wide);
-        if let Some((col, row)) = first.into_iter().chain(free).find(blank).or(first) {
+        let beside = spots
+            .iter()
+            .filter(|at| is_free(solid(), canvas, **at, wide))
+            .find(is_blank);
+        let over = || {
+            let mut spots = spots.iter();
+            spots.find(|at| is_free(map.boxes.iter(), canvas, **at, wide))
+        };
+        if let Some(&(col, row)) = beside.or_else(over) {
             let at = (rect.row + row, rect.col + col);
             put_text(grid, at, &text, wide, style);
         }
