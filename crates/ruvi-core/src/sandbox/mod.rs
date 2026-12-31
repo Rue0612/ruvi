@@ -83,7 +83,7 @@ pub use self::inside::{NotRead, read_inside};
 pub use self::own_files::OwnFiles;
 pub use self::places::{Place, ProjectRoot, Refused};
 pub use self::policy::{PluginSandbox, SandboxPolicy, check_grant};
-pub use self::programs::{find_program, script_interpreters};
+pub use self::programs::{find_program, script_interpreters, system_command};
 pub use self::report::{
     ALLOW_UNSANDBOXED_KEY, ERROR_MARK, NETWORK_MIN_LANDLOCK_ABI, REPORT_PREFIX, ReportLine,
     SandboxReport, Unsandboxed, error_line, refuse_sites,

@@ -35,6 +35,7 @@ use super::map_read::Reading;
 use super::map_review;
 use super::map_typing::OverCard;
 use super::review::PluginReviews;
+use super::review_runs::BuildFiles;
 
 /// What the label of a map tab starts with, before the review's title.
 const TAB_LABEL_PREFIX: &str = "map: ";
@@ -54,6 +55,9 @@ pub(super) struct MapTab {
     pub(super) answered: Answered,
     /// What the marks on its nodes were made from.
     pub(super) marked: Option<MarkedAt>,
+    /// What the project's manifests named for a build when the first marks
+    /// were made. The question before a review is applied reads them again.
+    pub(super) build_files: Option<BuildFiles>,
     /// What of the shown code was on the screen.
     pub(super) read: RefCell<Reading>,
     /// What is open over the map, for one of its cards.
@@ -445,6 +449,7 @@ pub(super) fn open_tab(
         code: None,
         answered: Answered::new(),
         marked: None,
+        build_files: None,
         read: RefCell::default(),
         over: None,
         mode,

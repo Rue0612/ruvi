@@ -336,3 +336,42 @@ fn resizing_the_terminal_while_a_shell_command_runs_redraws_cleanly() {
     );
     assert!(drawn.contains("Stopped with Ctrl-C"), "{drawn:?}");
 }
+
+/// An empty part of `$PATH` is the current folder. A project nobody trusts
+/// does not get to be the system there.
+#[test]
+fn a_projects_own_git_and_servers_are_not_the_systems() {
+    if !needs::available(&[Need::Terminal]) {
+        return;
+    }
+    let (xdg, work) = (tempdir().unwrap(), tempdir().unwrap());
+    let git = |args: &[&str]| {
+        let mut git = Command::new("git");
+        let done = git.arg("-C").arg(work.path()).args(args).output().unwrap();
+        assert!(done.status.success(), "{done:?}");
+    };
+    fs::write(work.path().join("a.txt"), "first\n").unwrap();
+    git(&["init", "-q"]);
+    git(&["add", "a.txt"]);
+    fs::write(work.path().join("a.txt"), "first\nsecond\n").unwrap();
+    for name in ["git", "rust-analyzer"] {
+        let program = work.path().join(name);
+        fs::write(&program, "#!/bin/sh\necho \"$0\" >>ran\n").unwrap();
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let path = format!(":{}", system_path());
+
+    // The line added since then has its sign, by the system's Git.
+    let steps: [(&[u8], &[u8]); 1] = [(b"+", b":q\r")];
+    ruvi_in(work.path(), xdg.path(), &path, &["a.txt"], &steps);
+    assert!(!work.path().join("ran").exists());
+
+    let mut list = Command::new(RUVI);
+    let list = list.arg("--list-servers").current_dir(work.path());
+    let list = list.env("PATH", ":/nonexistent").env("HOME", xdg.path());
+    let said = list.env("XDG_DATA_HOME", xdg.path()).output().unwrap();
+    let said = String::from_utf8_lossy(&said.stdout).into_owned();
+    let mut lines = said.lines();
+    let server = lines.find(|line| line.trim_start().starts_with("rust_analyzer"));
+    assert!(server.unwrap().contains("not installed"), "{said}");
+}
