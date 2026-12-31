@@ -130,3 +130,22 @@ fn a_deleted_file_runs_nothing() {
     }
     assert_eq!(paths(&session), ["src/lib.rs"]);
 }
+
+/// A file is marked before its yes when the manifest that makes it run waits
+/// too, and one that was answered or that goes is not.
+#[test]
+fn a_file_that_waits_counts_with_the_manifest_as_proposed() {
+    let dir = tempfile::tempdir().unwrap();
+    let files = [
+        (MANIFEST_NAME, MACRO, false),
+        ("src/lib.rs", "fn a() {}\n", false),
+        ("tests/a.rs", "fn a() {}\n", false),
+        ("build.rs", "fn main() {}\n", true),
+    ];
+    let mut session = review(dir.path(), &files);
+    assert_eq!(waiting_files(&session), BTreeSet::from([0, 1]));
+    assert_eq!(paths(&session), ["build.rs"], "the question is the same");
+
+    session.files[0].decide(0, HunkDecision::Rejected, None);
+    assert_eq!(waiting_files(&session), BTreeSet::new());
+}

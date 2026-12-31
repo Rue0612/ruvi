@@ -275,7 +275,7 @@ A dashed line comes from a part that uses this one, and a solid line goes to a p
 
 ### Reviewing on the map (`map-review`)
 
-Each node of a review's map asks about its own changes. The bar at the bottom shows how many you accepted (`✓`) and rejected (`✗`) and how many wait (`·`), with the keys.
+Each node of a review's map asks about its own changes. The bar at the bottom shows how many you accepted (`✓`) and rejected (`✗`) and how many wait (`·`), with the keys. On the map, each box has its answer: `✓ accepted`, or `✗ rejected` with its title crossed out. `▲ can run` is on a change that has no answer yet, in a file that can run without you calling it. Ruvi finds these files itself. A closed group with one of them has `▲`.
 
 - `<CR>` on the first box — Start: shows the code of the first change that waits
 - `y` — Accept what this node is about, and go to the next node that waits

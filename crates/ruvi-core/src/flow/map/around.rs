@@ -351,6 +351,8 @@ pub(super) fn card_box(
         height: card_rows(session, node),
         selected: false,
         dimmed: false,
+        mark: None,
+        style: FlowStyle::Default,
         card: Some(state.card.clone().unwrap_or_default()),
     }
 }
