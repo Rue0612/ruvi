@@ -1,0 +1,90 @@
+# Rare selections: sentences and empty lines, `$` then `A`, and text objects in a
+# block.
+
+text A b.  C d.\n\n\nE f. G\nh i.\n\n  J k.\n\nL
+jvisd => A b.  C d.\n\nE f. G\nh i.\n\n  J k.\n\nL @1,0
+jvasd => A b.  C d.\n G\nh i.\n\n  J k.\n\nL @1,0
+2jvisd => A b.  C d.\n\nE f. G\nh i.\n\n  J k.\n\nL @2,0
+2jvasd => A b.  C d.\n\n G\nh i.\n\n  J k.\n\nL @2,0
+jdis => A b.  C d.\n\nE f. G\nh i.\n\n  J k.\n\nL @1,0
+jdas => A b.  C d.\n G\nh i.\n\n  J k.\n\nL @1,0
+2jdis => A b.  C d.\n\nE f. G\nh i.\n\n  J k.\n\nL @2,0
+2jdas => A b.  C d.\n\n G\nh i.\n\n  J k.\n\nL @2,0
+jd2is => A b.  C d.\nE f. G\nh i.\n\n  J k.\n\nL @1,0
+jd2as => A b.  C d.\n\n\n  J k.\n\nL @1,0
+jcisX<Esc> => A b.  C d.\nX\nE f. G\nh i.\n\n  J k.\n\nL @1,0
+jcasX<Esc> => A b.  C d.\nX G\nh i.\n\n  J k.\n\nL @1,0
+jyisP => A b.  C d.\n\n\n\nE f. G\nh i.\n\n  J k.\n\nL @1,0
+5jdis => A b.  C d.\n\n\nE f. G\nh i.\n  J k.\n\nL @5,0
+5jdas => A b.  C d.\n\n\nE f. G\nh i.\n\n\nL @5,0
+5jvisd => A b.  C d.\n\n\nE f. G\nh i.\n  J k.\n\nL @5,0
+5jvasd => A b.  C d.\n\n\nE f. G\nh i.\n\n\nL @5,0
+jvisisd => A b.  C d.\n\nE f. G\nh i.\n\n  J k.\n\nL @1,0
+jvasasd => A b.  C d.\n\n\n  J k.\n\nL @1,0
+jv2isd => A b.  C d.\nE f. G\nh i.\n\n  J k.\n\nL @1,0
+jv2asd => A b.  C d.\n\n\n  J k.\n\nL @1,0
+3jvisisisd => A b.  C d.\n\n\n\n\n  J k.\n\nL @3,0
+3jvasasd => A b.  C d.\n\n\n\n\n  J k.\n\nL @3,0
+7jdis => A b.  C d.\n\n\nE f. G\nh i.\n\n  J k.\nL @7,0
+7jdas => A b.  C d.\n\n\nE f. G\nh i.\n\n  J k.\n @7,0
+7jvisd => A b.  C d.\n\n\nE f. G\nh i.\n\n  J k.\nL @7,0
+vjisd => E f. G\nh i.\n\n  J k.\n\nL @0,0
+vjasd => E f. G\nh i.\n\n  J k.\n\nL @0,0
+vjjasd => G\nh i.\n\n  J k.\n\nL @0,0
+3jvjisd => A b.  C d.\n\n\n\n\n  J k.\n\nL @3,0
+jvjisd => A b.  C d.\n G\nh i.\n\n  J k.\n\nL @1,0
+
+text \n\na b.\n\n
+dis => \na b.\n\n @0,0
+das => \n\n @0,0
+visd => \na b.\n\n @0,0
+vasd => \n\n @0,0
+jdis => \na b.\n\n @1,0
+jdas => \n\n\n @1,0
+3jdis => \n\na b.\n @3,0
+3jdas => \n\na b.\n\n @3,0
+vjisd => \n\n @0,0
+
+text ab cd ef\ngh ij kl\n\nmn (op qr) st\nuv "wx y" z
+v$AX<Esc> => ab cd efX\ngh ij kl\n\nmn (op qr) st\nuv "wx y" z @0,8
+wv$AX<Esc> => ab cd efX\ngh ij kl\n\nmn (op qr) st\nuv "wx y" z @0,8
+vj$AX<Esc> => ab cd ef\ngh ij klX\n\nmn (op qr) st\nuv "wx y" z @1,8
+$v$AX<Esc> => ab cd efX\ngh ij kl\n\nmn (op qr) st\nuv "wx y" z @0,8
+4jv$AX<Esc> => ab cd ef\ngh ij kl\n\nmn (op qr) st\nuv "wx y" zX @4,11
+2jv$AX<Esc> => ab cd ef\ngh ij kl\nX\nmn (op qr) st\nuv "wx y" z @2,0
+2jvAX<Esc> => ab cd ef\ngh ij kl\nX\nmn (op qr) st\nuv "wx y" z @2,0
+v$IX<Esc> => Xab cd ef\ngh ij kl\n\nmn (op qr) st\nuv "wx y" z @0,0
+V$AX<Esc> => ab cd efX\ngh ij kl\n\nmn (op qr) st\nuv "wx y" z @0,8
+v$hAX<Esc> => ab cd eXf\ngh ij kl\n\nmn (op qr) st\nuv "wx y" z @0,7
+vjj$AX<Esc> => ab cd ef\ngh ij kl\nX\nmn (op qr) st\nuv "wx y" z @2,0
+v$d => \ngh ij kl\n\nmn (op qr) st\nuv "wx y" z @0,0
+v$y$p => ab cd efab cd ef\ngh ij kl\n\nmn (op qr) st\nuv "wx y" z @0,15
+v2$AX<Esc> => ab cd ef\ngh ij klX\n\nmn (op qr) st\nuv "wx y" z @1,8
+v$AX<Esc>u => ab cd ef\ngh ij kl\n\nmn (op qr) st\nuv "wx y" z @0,0
+<C-v>iwd =>  cd ef\ngh ij kl\n\nmn (op qr) st\nuv "wx y" z @0,0
+<C-v>awd => cd ef\ngh ij kl\n\nmn (op qr) st\nuv "wx y" z @0,0
+w<C-v>iwd => ab  ef\ngh ij kl\n\nmn (op qr) st\nuv "wx y" z @0,3
+<C-v>jiwd =>  cd ef\n ij kl\n\nmn (op qr) st\nuv "wx y" z @0,0
+<C-v>jawd => cd ef\nij kl\n\nmn (op qr) st\nuv "wx y" z @0,0
+w<C-v>jiwd => ab  ef\ngh  kl\n\nmn (op qr) st\nuv "wx y" z @0,3
+w<C-v>jawd => ab ef\ngh kl\n\nmn (op qr) st\nuv "wx y" z @0,3
+<C-v>jiwAX<Esc> => abX cd ef\nghX ij kl\n\nmn (op qr) st\nuv "wx y" z @0,0
+<C-v>iwjd =>  cd ef\n ij kl\n\nmn (op qr) st\nuv "wx y" z @0,0
+<C-v>ipd => \nmn (op qr) st\nuv "wx y" z @0,0
+<C-v>apd => mn (op qr) st\nuv "wx y" z @0,0
+<C-v>jipd => mn (op qr) st\nuv "wx y" z @0,0
+<C-v>isd => \n\n\nmn (op qr) st\nuv "wx y" z @0,0
+3j4l<C-v>i(d => ab cd ef\ngh ij kl\n\nmn () st\nuv "wx y" z @3,4
+3j4l<C-v>a(d => ab cd ef\ngh ij kl\n\nmn  st\nuv "wx y" z @3,3
+4j4l<C-v>i"d => ab cd ef\ngh ij kl\n\nmn (op qr) st\nuv "" z @4,4
+4j4l<C-v>a"d => ab cd ef\ngh ij kl\n\nmn (op qr) st\nuv z @4,3
+w<C-v>jiWd => ab  ef\ngh  kl\n\nmn (op qr) st\nuv "wx y" z @0,3
+wj<C-v>kiwd => ab  ef\ngh ij kl\n\nmn (op qr) st\nuv "wx y" z @0,3
+wj<C-v>kawd => ab ef\ngh ij kl\n\nmn (op qr) st\nuv "wx y" z @0,3
+jw<C-v>hiwd => ab cd ef\nghij kl\n\nmn (op qr) st\nuv "wx y" z @1,2
+$<C-v>hhiwd => ab cdef\ngh ij kl\n\nmn (op qr) st\nuv "wx y" z @0,5
+$<C-v>hhawd => ab cd\ngh ij kl\n\nmn (op qr) st\nuv "wx y" z @0,4
+<C-v>jiw<Esc>rX => ab cd ef\ngX ij kl\n\nmn (op qr) st\nuv "wx y" z @1,1
+3j<C-v>5lawd => ab cd ef\ngh ij kl\n\n) st\nuv "wx y" z @3,0
+3j<C-v>5li(d => ab cd ef\ngh ij kl\n\nmn () st\nuv "wx y" z @3,4
+<C-v>j$iwd => b cd ef\nh ij kl\n\nmn (op qr) st\nuv "wx y" z @0,0
