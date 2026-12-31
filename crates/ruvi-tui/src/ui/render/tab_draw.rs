@@ -77,7 +77,8 @@ pub(super) fn draw_tab(grid: &mut CellGrid, span: &TabSpan, tab_close: &TabClose
         && tab_close.shows(span.active, span.hovered)
     {
         let icon = &tab_close.icon;
-        let _ = write_span(grid, 0, close_col, end, icon, t.close_fg, bg, mods);
+        let color = t.close_icon(bg, fg);
+        let _ = write_span(grid, 0, close_col, end, icon, color, bg, mods);
     }
 }
 

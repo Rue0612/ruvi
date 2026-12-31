@@ -77,6 +77,16 @@ impl TablineTheme {
             .unwrap_or(self.fg)
     }
 
+    /// Color of the close icon on a tab with the background `bg` and the text
+    /// `name`: `close_fg`, or the name's where that one doesn't read.
+    #[must_use]
+    pub fn close_icon(&self, bg: Color, name: Color) -> Color {
+        match contrast(self.close_fg, bg) {
+            Some(found) if found < LEAST_CONTRAST => name,
+            _ => self.close_fg,
+        }
+    }
+
     /// Color of the word `preview` on a tab under the mouse.
     #[must_use]
     pub fn hover_preview_gray(&self) -> Color {
@@ -140,6 +150,18 @@ mod tests {
         assert_eq!(theme.dots(dark, dark), theme.fg);
         theme.fill_bg = Color::Reset;
         assert_eq!(theme.dots(light, dark), theme.fg, "an unknown bar");
+    }
+
+    /// Regression: on a block of the close icon's own color, the icon was not
+    /// there to see.
+    #[test]
+    fn the_close_icon_reads_on_every_tab() {
+        let (light, dark) = (Color::Rgb(174, 167, 152), Color::Rgb(21, 21, 21));
+        let mut theme = TablineTheme::catppuccin_mocha();
+        theme.close_fg = light;
+        assert_eq!(theme.close_icon(dark, light), light, "the theme's color");
+        assert_eq!(theme.close_icon(light, dark), dark, "the color of the name");
+        assert_eq!(theme.close_icon(Color::Reset, dark), light, "unknown");
     }
 
     #[test]
