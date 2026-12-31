@@ -5,10 +5,11 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
+use ruvi_core::persistence::write_private_atomic;
 use ruvi_core::project::{holds_home, repository_root};
 use serde::{Deserialize, Serialize};
 
-use super::{ConfigError, XdgPaths, write_secure_file};
+use super::{ConfigError, XdgPaths};
 
 /// Persisted list of workspace directories trusted by the user (`trusted_roots.toml`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -45,7 +46,7 @@ impl TrustedRoots {
     /// Saves `self` atomically/securely to `path` with `0o700` parent dir and `0o600` file mode.
     pub fn save_to_path(&self, path: &Path) -> Result<(), ConfigError> {
         let serialized = toml::to_string_pretty(self)?;
-        write_secure_file(path, serialized.as_bytes())?;
+        write_private_atomic(path, serialized.as_bytes())?;
         Ok(())
     }
 

@@ -65,10 +65,19 @@ pub(super) struct PendingDoc {
 }
 
 impl PendingDoc {
-    /// Queues `question`. Only the newest completion question matters.
+    /// Queues `question`. Only the newest completion question matters. Hint
+    /// questions add up, one for each range of lines that shows: a newer one
+    /// replaces only the same range, or one about an older text.
     pub(super) fn queue(&mut self, question: Question) {
         if question.is_completion() {
             self.questions.retain(|q| !q.is_completion());
+        } else if let Question::InlayHints(new, _) = &question {
+            self.questions.retain(|q| match q {
+                Question::InlayHints(old, _) => {
+                    old.version == new.version && old.lines != new.lines
+                }
+                _ => true,
+            });
         }
         self.questions.push(question);
     }
