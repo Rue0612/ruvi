@@ -284,7 +284,7 @@ fn a_view_names_the_line_of_its_cursor() {
         keys: vec![ViewKey {
             key: "i".to_owned(),
             action: "install".to_owned(),
-            desc: String::new(),
+            ..ViewKey::default()
         }],
         ..View::default()
     };

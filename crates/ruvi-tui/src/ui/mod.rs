@@ -28,7 +28,7 @@ mod tabline;
 
 pub use beside::{Beside, beside_area, split_beside};
 pub use block::{Block, KeyHint, draw_block, put_keys, put_keys_on, tint_bar};
-pub use block_row::{BlockRow, select_block_row};
+pub use block_row::{BlockRow, card_block_row, select_block_row};
 pub use context_menu::{MenuArea, context_menu_area, context_menu_item_at, draw_context_menu};
 pub use dialog::{dialog_hit_test, dialog_window, render_dialog};
 pub use file_text::{FileText, draw_file_text, draw_no_file_text, fill_file_text};
