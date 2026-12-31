@@ -8,7 +8,7 @@ use unicode_width::UnicodeWidthStr;
 
 use crate::ui::block::{Block, RIGHT_PAD, TEXT_AT, draw_block};
 use crate::ui::block_row::BlockRow;
-use crate::ui::grid::{CellGrid, CellModifiers, Color, CursorShape};
+use crate::ui::grid::{CellGrid, CellModifiers, CellStyle, Color, CursorShape};
 use crate::ui::render::UiTheme;
 use crate::ui::sanitize::sanitize_text;
 
@@ -53,22 +53,26 @@ pub fn put_spans(grid: &mut CellGrid, row: u16, col: u16, spans: &[Span], max: u
     };
     let mut used = 0usize;
     let mut last_fg = None;
-    'spans: for (text, fg, modifiers) in spans {
-        for g in sanitize_text(text).graphemes(true) {
-            let gw = width(g);
-            if gw == 0 {
-                continue;
-            }
-            if used + gw > limit {
-                break 'spans;
-            }
-            let c = col.saturating_add(u16::try_from(used).unwrap_or(u16::MAX));
-            grid.set_cell(row, c, g, *fg, bg, None, *modifiers);
-            if gw == 2 {
-                grid.set_continuation(row, c + 1, *fg, bg, None, *modifiers);
-            }
-            used += gw;
+    for (text, fg, modifiers) in spans {
+        let clean = sanitize_text(text);
+        let span_w: usize = clean.graphemes(true).map(width).sum();
+        if span_w == 0 {
+            continue;
+        }
+        let c = col.saturating_add(u16::try_from(used).unwrap_or(u16::MAX));
+        let written = grid.write_text(
+            row,
+            c,
+            limit.saturating_sub(used),
+            clean.as_ref(),
+            CellStyle::new(*fg, bg, *modifiers),
+        );
+        if written > 0 {
+            used += written;
             last_fg = Some(*fg);
+        }
+        if written < span_w {
+            break;
         }
     }
     if total > max
@@ -158,47 +162,21 @@ fn write_clamped(
     bg: Color,
     modifiers: CellModifiers,
 ) -> usize {
-    if max_cols == 0 || row >= grid.height() {
-        return 0;
-    }
-    let clean = sanitize_text(text);
-    let total = width(clean.as_ref());
-    if total == 0 {
-        return 0;
-    }
-    if max_cols == 1 && total > 1 {
-        let glyph = clean.graphemes(true).find(|g| width(g) == 1).unwrap_or("!");
-        grid.set_cell(row, start_col, glyph, fg, bg, None, modifiers);
-        return 1;
-    }
-    let truncated = total > max_cols;
-    let limit = if truncated {
-        max_cols.saturating_sub(width(ELLIPSIS))
-    } else {
-        max_cols
-    };
-    let mut used = 0usize;
-    for g in clean.graphemes(true) {
-        let gw = width(g);
-        if gw == 0 {
-            continue;
+    if max_cols == 1 && row < grid.height() && start_col < grid.width() {
+        let clean = sanitize_text(text);
+        if width(clean.as_ref()) > 1 {
+            let glyph = clean.graphemes(true).find(|g| width(g) == 1).unwrap_or("!");
+            grid.set_cell(row, start_col, glyph, fg, bg, None, modifiers);
+            return 1;
         }
-        if used + gw > limit {
-            break;
-        }
-        let c = start_col.saturating_add(u16::try_from(used).unwrap_or(u16::MAX));
-        grid.set_cell(row, c, g, fg, bg, None, modifiers);
-        if gw == 2 {
-            grid.set_continuation(row, c + 1, fg, bg, None, modifiers);
-        }
-        used += gw;
     }
-    if truncated && used < max_cols {
-        let c = start_col.saturating_add(u16::try_from(used).unwrap_or(u16::MAX));
-        grid.set_cell(row, c, ELLIPSIS, fg, bg, None, modifiers);
-        used += width(ELLIPSIS);
-    }
-    used
+    grid.write_text_truncated(
+        row,
+        start_col,
+        max_cols,
+        text,
+        CellStyle::new(fg, bg, modifiers),
+    )
 }
 
 /// Renders a borderless high-contrast fallback banner for a blocking overlay

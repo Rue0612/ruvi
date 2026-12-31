@@ -39,7 +39,7 @@ pub(crate) fn execute_single_action(
     modal: &mut ModalEngine,
     config: &RuviConfig,
     grid: &mut CellGrid,
-    mut frontend: Option<&mut TerminalFrontend>,
+    frontend: Option<&mut TerminalFrontend>,
     services: &mut RuntimeServices,
 ) -> Result<Option<i32>, UiError> {
     let could_save = matches!(
@@ -67,11 +67,6 @@ pub(crate) fn execute_single_action(
     };
 
     let executed = modal.execute_action(action, editor);
-    if modal.take_program_ran()
-        && let Some(frontend) = &mut frontend
-    {
-        frontend.invalidate_all();
-    }
     if let Some((forward, before)) = diff_jump {
         super::review::after_diff_jump(before, forward, editor, services);
     }
@@ -153,6 +148,9 @@ pub(crate) fn execute_single_action(
                     if super::change_dir::is_command(cmd_id.as_str()) =>
                 {
                     super::change_dir::run_command(cmd_id.as_str(), editor, modal);
+                }
+                DispatchOutcome::Custom(cmd_id) if super::web_page::is_command(cmd_id.as_str()) => {
+                    super::web_page::ask(cmd_id.as_str(), editor, modal, services);
                 }
                 DispatchOutcome::Custom(cmd_id)
                     if super::lifecycle::is_lifecycle_command(cmd_id.as_str()) =>

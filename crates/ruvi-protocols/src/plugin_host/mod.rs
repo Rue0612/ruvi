@@ -29,6 +29,7 @@
 //! method on the editor side; this module does not change.
 
 mod actor;
+mod group;
 mod health;
 mod launch;
 mod options;

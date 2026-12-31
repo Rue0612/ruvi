@@ -31,7 +31,7 @@ The file type gives the comment style. In a kind of file without comments, or th
 
 ## Visual Mode
 
-- `v` — Characters
+- `v` — Characters. `$` and `l` at the end of a line take the line break too (`v$d` joins the next line)
 - `V` — Lines
 - `<C-v>` — Block (`I` / `A` insert on every row)
 - `d` `x` / `c` `s` / `y` — Delete / change / yank (`Y`, `S`: whole lines)

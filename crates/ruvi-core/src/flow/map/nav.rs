@@ -7,6 +7,7 @@ use super::super::card::FlowLayout;
 use super::super::session::FlowSession;
 use super::around;
 use super::board;
+use super::folder_row;
 use super::modules;
 use super::open_folder;
 use super::place::{Density, layout};
@@ -47,6 +48,9 @@ impl MapLayout {
         if self.folders.open().is_some_and(|open| open.selected) {
             return !self.boxes.is_empty();
         }
+        if self.is_on_folder() {
+            return self.boxes.iter().any(|b| !b.is_label);
+        }
         if session.layout.is_code() {
             return MapView::opens_part(session, self);
         }
@@ -78,6 +82,7 @@ impl MapView {
             level: self.level.clone(),
             is_under: self.is_under,
             came: self.came.clone(),
+            folders: self.folders,
             sizes,
         };
         self.cache.get_or_insert_with(key, || {
@@ -139,6 +144,7 @@ impl MapView {
         if self.selected.as_deref() == Some(id) {
             return false;
         }
+        self.show_folder(session, id);
         let _ = session.select_node(id);
         if board::is_task(session, id) {
             self.kept = Some(id.to_owned());
@@ -165,7 +171,8 @@ impl MapView {
             return moved;
         }
         if map.open_folder().is_some() {
-            let to = open_folder::toward(&map, direction);
+            let to = folder_row::toward(session, &map, direction);
+            let to = to.or_else(|| open_folder::toward(&map, direction));
             return to.is_some_and(|id| self.select(session, &id));
         }
         let Some(from) = map.selected() else {
@@ -416,6 +423,11 @@ impl MapView {
         let Some(hub) = map.selected().map(|b| b.id.clone()) else {
             return false;
         };
+        if map.is_on_folder() {
+            let first = open_folder::first_to_see(session, self.level.as_deref());
+            let first = first.map(|node| session.nodes[node].id.clone());
+            return first.is_some_and(|first| self.select(session, &first));
+        }
         if placed::is_placed(session) {
             return self.enter_placed(session, &hub);
         }
@@ -436,6 +448,9 @@ impl MapView {
             return self.leave_part(session);
         }
         if session.layout != FlowLayout::Tree && placed::is_placed(session) {
+            if let Some(folder) = folder_row::root(session, self.level.as_deref()) {
+                return self.select(session, &folder);
+            }
             return self.leave_placed(session) || self.leave_folder(session);
         }
         let Some(label) = self.level.take() else {

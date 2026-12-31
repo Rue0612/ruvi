@@ -16,7 +16,7 @@ fn it_starts_without_the_look_of_the_users_terminal() {
     assert!(refused.contains("needs `exec`,"), "{refused}");
     assert!(!refused.contains("terminal-look"), "{refused}");
     world.requested.pop();
-    let allowed = world.spec.service.replace(ServiceSpec { allow: vec![] });
+    let allowed = world.spec.service.replace(ServiceSpec::default());
     let line = world.refusal("work/repo");
     assert!(!line.contains("terminal-look"), "{line}");
 

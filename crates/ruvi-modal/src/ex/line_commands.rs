@@ -1,5 +1,5 @@
 //! Parsing the commands that work on lines: `:d`, `:y`, `:m`, `:t`, `:>`,
-//! `:<`, `:j`, `:pu`, `:norm`, `:sort`, `:g`, `:v`, `:&` and a range alone.
+//! `:<`, `:j`, `:pu`, `:norm`, `:sort`, `:ret`, `:g`, `:v`, `:&` and a range alone.
 
 use ruvi_core::registers::RegisterName;
 
@@ -89,6 +89,13 @@ pub enum LineOp {
     },
     /// `:sort`.
     Sort(SortSpec),
+    /// `:ret[!] [tab width]`.
+    Retab {
+        /// `!`: spaces too, not only blanks with a tab in them.
+        spaces: bool,
+        /// The tab width from now on.
+        tabstop: Option<usize>,
+    },
     /// `:g/pattern/command` and `:v/pattern/command`.
     Global {
         /// Run on the lines that don't match (`:v`, `:g!`).
@@ -113,6 +120,9 @@ pub struct RepeatSubstitute {
     pub flags: SubstituteFlags,
 }
 
+/// The widest tab that `tabstop` takes.
+const MAX_TABSTOP: usize = 64;
+
 /// Names with the fewest letters that stand for them.
 const NAMES: &[(&str, usize)] = &[
     ("delete", 1),
@@ -124,6 +134,7 @@ const NAMES: &[(&str, usize)] = &[
     ("put", 2),
     ("normal", 4),
     ("sort", 3),
+    ("retab", 3),
     ("global", 1),
     ("vglobal", 1),
 ];
@@ -175,7 +186,12 @@ pub(super) fn try_parse(body: &str) -> Option<Result<(ExCommand, &str), ModalErr
 fn parse_named<'a>(name: &str, args: &'a str) -> Result<(LineOp, &'a str), ModalError> {
     let bang = args.starts_with('!');
     let args = args.strip_prefix('!').unwrap_or(args);
-    if bang && !matches!(name, "join" | "put" | "normal" | "sort" | "global") {
+    if bang
+        && !matches!(
+            name,
+            "join" | "put" | "normal" | "sort" | "retab" | "global"
+        )
+    {
         return Err(invalid("E477: No ! allowed"));
     }
     match name {
@@ -208,6 +224,10 @@ fn parse_named<'a>(name: &str, args: &'a str) -> Result<(LineOp, &'a str), Modal
         "join" => LineOp::Join {
             keep_blanks: bang,
             count: parse_count(args)?,
+        },
+        "retab" => LineOp::Retab {
+            spaces: bang,
+            tabstop: parse_tabstop(args)?,
         },
         "put" => {
             let (register, args) = parse_register(args)?;
@@ -259,6 +279,20 @@ fn parse_count(args: &str) -> Result<Option<usize>, ModalError> {
     match args[..len].parse().unwrap_or(usize::MAX) {
         0 => Err(invalid("E939: Positive count required")),
         count => Ok(Some(count)),
+    }
+}
+
+/// The tab width of `:retab`; 0 keeps the one there is, as in Vim.
+fn parse_tabstop(args: &str) -> Result<Option<usize>, ModalError> {
+    if args.is_empty() {
+        return Ok(None);
+    }
+    match args.parse() {
+        Ok(0) => Ok(None),
+        Ok(width) if width <= MAX_TABSTOP => Ok(Some(width)),
+        _ => Err(ModalError::InvalidCommandArgs(format!(
+            "E475: Invalid argument: {args}"
+        ))),
     }
 }
 

@@ -30,6 +30,10 @@ The question about the libraries that `gd` opens has "Don't allow" chosen from t
 
 ![Let the server read libraries?](https://raw.githubusercontent.com/Rue0612/ruvi-media/c4db5b6c2369beb2fe24b1e5151836ca2137d86f/ruvi/library-question/question.png)
 
+`gx` asks before a page opens in the browser. "Open" is chosen from the start, as the user has just asked for it ([decision 0143](../decisions/0143-gx-asks-before-it-opens-a-page.md)).
+
+![Open this page in your browser?](https://raw.githubusercontent.com/Rue0612/ruvi-media/af22c30e65f76b3dc4fb2f9d97c58fb42be3d87e/ruvi/marks-jumps-pages/page.png)
+
 ### Can't be undone
 
 The error color, `▲`, and the words `Can't be undone` before the question.

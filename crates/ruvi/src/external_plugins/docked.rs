@@ -25,7 +25,7 @@ use ruvi_protocols::plugin::{
 use ruvi_tui::ui::docked_input::{DockedInputView, docked_input_rows};
 use ruvi_tui::ui::sanitize_text;
 
-use super::docked_keys::plugin_keys;
+use super::docked_keys::{plugin_keys, refresh_input_images};
 use super::docked_subject::Subject;
 use super::editor::check_not_draft;
 use super::host_ui::Notice;
@@ -260,12 +260,29 @@ impl Docked {
         plugin: &str,
         p: &UiInputRestoreParams,
     ) -> Result<(), ResponseError> {
+        let max = self.image_options.max_bytes;
         let input = self.own(plugin, p.input)?;
         if input.text.text().is_empty() {
             input.text.insert(&p.text);
+            if !input.text.text().is_empty() {
+                refresh_input_images(input, max);
+            }
         }
-        self.refresh_images();
         Ok(())
+    }
+
+    /// Takes the `[images]` settings, clearing cached image checks if the size
+    /// limit changed.
+    pub(crate) fn set_image_options(&mut self, options: &ImagesConfig) {
+        let limit_changed = self.image_options.max_bytes != options.max_bytes;
+        self.image_options.clone_from(options);
+        if limit_changed {
+            for input in self.inputs.values_mut() {
+                if let Some(images) = input.images.as_mut() {
+                    images.clear_cache();
+                }
+            }
+        }
     }
 
     /// Plugins that own an input or a transcript.
@@ -317,12 +334,13 @@ impl Docked {
 
     /// Queues `ui/input/submit` with what the box of `tab` held.
     pub(crate) fn submit(&mut self, tab: TabId, marked: &mut Vec<u64>) {
+        let max = self.image_options.max_bytes;
         if let Some(input) = self.inputs.get_mut(&tab) {
             let text = input.text.submit();
             let images = input
                 .images
                 .as_mut()
-                .map_or_else(Vec::new, Attachments::take);
+                .map_or_else(Vec::new, |attachments| attachments.take(max));
             if !images.is_empty() {
                 let allowed = self
                     .submitted_images

@@ -73,7 +73,7 @@ fn covered_rows(map: &MapLayout) -> usize {
     if map.shape.is_board() {
         map.head_rows()
     } else {
-        0
+        map.folders.rows()
     }
 }
 
@@ -87,6 +87,12 @@ fn fit(scroll: usize, start: usize, size: usize, view: usize) -> usize {
     } else {
         scroll
     }
+}
+
+/// [`fit`] under the first `covered` cells of the view.
+fn fit_under(covered: usize, scroll: usize, start: usize, size: usize, view: usize) -> usize {
+    let view = view.saturating_sub(covered);
+    fit(scroll + covered, start, size, view).saturating_sub(covered)
 }
 
 impl MapView {
@@ -117,7 +123,7 @@ impl MapView {
         // An open folder shows from its top, as far down as the box needs.
         let from_top = selected.filter(|_| is_folder).map(|b| {
             let (top, height) = map.rows_in_folder(b);
-            fit(0, top, height, rows)
+            fit_under(covered_rows(map), 0, top, height, rows)
         });
         let around = selected.filter(|_| !is_folder);
         let head = covered_rows(map);
@@ -227,7 +233,9 @@ impl MapView {
             return;
         };
         let now = self.placement(map, (cols, rows));
-        let (top, height) = if map.open_folder().is_some() {
+        let is_folder = map.open_folder().is_some();
+        let covered = if is_folder { covered_rows(map) } else { 0 };
+        let (top, height) = if is_folder {
             map.rows_in_folder(b)
         } else if map.shape == FlowLayout::Modules {
             let top = b.y.saturating_sub(modules::AIR);
@@ -237,7 +245,7 @@ impl MapView {
         };
         let wanted = (
             fit(now.scroll_x, b.x, b.width, cols),
-            fit(now.scroll_y, top, height, rows),
+            fit_under(covered, now.scroll_y, top, height, rows),
         );
         let is_there = wanted == (now.scroll_x, now.scroll_y) && map.open_folder().is_none();
         if self.scrolled.is_some() || !is_there {

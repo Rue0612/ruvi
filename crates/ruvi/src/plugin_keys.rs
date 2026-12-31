@@ -12,6 +12,15 @@ impl PluginHost {
         self.focused_index().is_some()
     }
 
+    /// `true` when the focused plugin [`Plugin::keeps_cursor`].
+    #[must_use]
+    pub fn keeps_cursor(&self) -> bool {
+        let focused = self
+            .focused_index()
+            .and_then(|idx| self.slots[idx].plugin());
+        focused.is_some_and(Plugin::keeps_cursor)
+    }
+
     /// The name of the plugin that [`Self::handle_key`] gives the keys to.
     #[must_use]
     pub fn focused(&self) -> Option<&'static str> {

@@ -68,7 +68,12 @@ pub(super) fn draw_folders(
 
 /// The names of the folders that don't fit, at the right end of the row over
 /// them.
-fn draw_names(folders: &MapFolders, canvas: Canvas, grid: &mut CellGrid, theme: &UiTheme) {
+pub(super) fn draw_names(
+    folders: &MapFolders,
+    canvas: Canvas,
+    grid: &mut CellGrid,
+    theme: &UiTheme,
+) {
     let mut parts = Vec::new();
     if !folders.before.is_empty() {
         parts.push(format!("◂ {}", folders.before.join(BETWEEN_NAMES)));

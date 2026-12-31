@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use ruvi_core::sandbox::{OwnFiles, ProjectRoot, SandboxLauncher};
+use ruvi_core::sandbox::{Limits, OwnFiles, ProjectRoot, SandboxLauncher};
 use serde_json::{Map, Value};
 
 use crate::plugin::Capability;
@@ -38,6 +38,9 @@ pub struct Launch {
     /// -- <command>`, inside bubblewrap when installed (`:help
     /// plugin-sandbox`). `None` runs the plugin directly, without a sandbox.
     pub sandbox: Option<SandboxLauncher>,
+    /// The most memory and processor it may use, when `sandbox` sets limits
+    /// (`:help plugin-limits`).
+    pub limits: Limits,
     /// Environment variables passed on top of
     /// [`ruvi_core::plugin_env::BASE_VARS`] (`[plugin.<name>] env`). Everything
     /// else in Ruvi's environment is withheld (`:help plugin-env`).
@@ -66,6 +69,7 @@ impl Default for Launch {
             sites: None,
             service_socket: None,
             sandbox: None,
+            limits: Limits::PLUGIN,
             env: Vec::new(),
             allow_unsandboxed: false,
             unsandboxed_warning: None,

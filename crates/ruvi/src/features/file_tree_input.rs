@@ -2,9 +2,11 @@
 //! sideways to keep the cursor in sight.
 
 use ruvi_core::display_map::grapheme_display_width;
-use ruvi_tui::ui::{CellGrid, CellModifiers, Color, CursorShape, UiTheme, sanitize_text};
+use ruvi_tui::ui::{
+    CellGrid, CellModifiers, CellStyle, Color, CursorShape, UiTheme, sanitize_text,
+};
 
-use super::{display_width, next_grapheme, write_sanitized_graphemes};
+use super::{display_width, next_grapheme};
 
 /// Overflow ellipsis for horizontally scrolled prompt input.
 const SCROLL_ELLIPSIS: &str = "…";
@@ -145,53 +147,19 @@ pub(super) fn render_text_prompt_row(
     bg: Color,
 ) {
     let win = visible_prompt_window(prefix, input, cursor, inner_cols);
-    let mut off = write_sanitized_graphemes(
-        grid,
-        row,
-        start_col,
-        0,
-        inner_cols,
-        prefix,
-        theme.cmdline_fg,
-        bg,
-        CellModifiers::NONE,
-    );
+    let mut off = 0usize;
+    let mut put = |text: &str, fg: Color| {
+        let col = start_col.saturating_add(u16::try_from(off).unwrap_or(u16::MAX));
+        let style = CellStyle::new(fg, bg, CellModifiers::NONE);
+        off += grid.write_text(row, col, inner_cols.saturating_sub(off), text, style);
+    };
+    put(prefix, theme.cmdline_fg);
     if win.has_left {
-        off = write_sanitized_graphemes(
-            grid,
-            row,
-            start_col,
-            off,
-            inner_cols,
-            SCROLL_ELLIPSIS,
-            theme.gutter_fg,
-            bg,
-            CellModifiers::NONE,
-        );
+        put(SCROLL_ELLIPSIS, theme.gutter_fg);
     }
-    off = write_sanitized_graphemes(
-        grid,
-        row,
-        start_col,
-        off,
-        inner_cols,
-        &win.visible,
-        theme.cmdline_fg,
-        bg,
-        CellModifiers::NONE,
-    );
+    put(&win.visible, theme.cmdline_fg);
     if win.has_right {
-        let _ = write_sanitized_graphemes(
-            grid,
-            row,
-            start_col,
-            off,
-            inner_cols,
-            SCROLL_ELLIPSIS,
-            theme.gutter_fg,
-            bg,
-            CellModifiers::NONE,
-        );
+        put(SCROLL_ELLIPSIS, theme.gutter_fg);
     }
     let cursor_col = start_col.saturating_add(u16::try_from(win.cursor_col).unwrap_or(0));
     grid.set_cursor(Some((row, cursor_col)), CursorShape::Bar);

@@ -507,6 +507,26 @@ pub enum ExCommand {
     },
     /// Show the registers, or only the named ones (`:reg [names]`).
     Registers(String),
+    /// Show the marks, or only the named ones (`:marks [names]`).
+    Marks(String),
+    /// Show the jump list (`:jumps`).
+    Jumps,
+    /// Write to another file and go on in it (`:saveas[!] {file}`).
+    SaveAs {
+        /// The new file.
+        path: String,
+        /// Replace a file that exists.
+        force: bool,
+    },
+    /// Show an empty text in a tab of its own (`:enew`).
+    NewEmpty,
+    /// Show the character under the cursor as numbers (`ga`).
+    CharCode,
+    /// Show the file's name, size and the place in it (`<C-g>`), with its
+    /// full path from 1 and the buffer's number from 2.
+    FileInfo(usize),
+    /// Open the web page whose address is under the cursor (`gx`).
+    OpenPage,
     /// Go to an older or a newer text (`:earlier`, `:later`).
     TextState {
         /// To an older one.
