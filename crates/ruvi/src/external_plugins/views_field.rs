@@ -340,7 +340,7 @@ impl PluginViews {
                     .input
                     .insert_line(ch.encode_utf8(&mut [0; 4]), MAX_FIELD_CHARS);
             }
-            InputKey::Edit(edit) => {
+            InputKey::Move(edit) | InputKey::Edit(edit) => {
                 field.scrolled_away = false;
                 edit(&mut field.input);
             }

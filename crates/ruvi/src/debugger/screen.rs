@@ -331,7 +331,7 @@ impl DebugScreen {
         match input_key(key) {
             InputKey::Submit => self.submit_expression(),
             InputKey::Leave => self.expression = None,
-            InputKey::Edit(edit) => edit(field),
+            InputKey::Move(edit) | InputKey::Edit(edit) => edit(field),
             InputKey::Insert('\n') | InputKey::Ignore => {}
             InputKey::Insert(ch) => field.insert(ch.encode_utf8(&mut [0; 4])),
         }
