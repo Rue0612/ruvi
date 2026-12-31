@@ -156,9 +156,11 @@ fn the_map_tab_and_its_flow_close_together() {
     let _ = ui.sync_maps(&mut editor);
     open_review(&mut ui, &mut editor, review);
     let tabs = editor.tab_order().len();
+    let map = editor.active_buffer_id();
     let _ = editor.close_tab();
     let _ = ui.sync_maps(&mut editor);
     assert_eq!(ui.flows.sessions(), []);
+    assert!(editor.buffer(map).is_none(), "its buffer stays");
     let closed = ui.flows.take_outgoing();
     assert!(matches!(closed.as_slice(), [FlowOutgoing::Closed { .. }]));
 
