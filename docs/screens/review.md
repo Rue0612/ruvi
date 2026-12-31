@@ -1,6 +1,6 @@
 # Review
 
-Ruvi draws the review. A plugin sends the changes and the map; with [`ruvi-harness`](https://github.com/Rue0612/ruvi-harness), one opens at the end of each turn of an agent that changed files. Pictures: Ruvi at `454a991`, default theme, 100×28 cells, with a scripted test agent.
+Ruvi draws the review. A plugin sends the changes and the map; with [`ruvi-harness`](https://github.com/Rue0612/ruvi-harness), one opens at the end of each turn of an agent that changed files. Pictures: Ruvi at `454a991`, the map and the build script at `48e29890`, default theme, 100×28 cells, with a scripted test agent.
 
 ## What it is for
 
@@ -26,7 +26,7 @@ The review opens in tabs behind the one you're in, so it never takes your typing
 
 A tree from left to right: the whole change, its groups, then each change. A box has a title and one line that says what kind of change it is, with warnings such as `no test`, then Ruvi's own mark ([0130](../decisions/0130-ruvi-marks-the-changes-of-a-review.md)): `▲ can run` while it has no answer and its file can run by itself, `✓ accepted`, or `✗ rejected` with the title crossed out. Only the selected box grows, to show the explanation. Text from the agent comes first and says whose it is; facts that were checked follow under `Checked, not from the agent`. Sides with hidden boxes say how many (`▾ 2 more`). On top: filters. At the bottom: the node, accepted `✓`, rejected `✗`, waiting `·`, and the next key.
 
-![Map](https://raw.githubusercontent.com/Rue0612/ruvi-media/99377dc91d2f2c15f80c779e0884d18b57d363c3/ruvi/screens-review-framed-2/02-map.png)
+![Map](https://raw.githubusercontent.com/Rue0612/ruvi-media/8067808b72a4d63e5b220c6b882d9a39ba3824eb/ruvi/review-keys/map.png)
 
 A plugin can add actions for the whole map ([0111](../decisions/0111-a-plugin-can-act-on-a-whole-map.md)). They are at the end of the bar and in the right-click menu, and their keys work from any box. The harness has one, `t` for "Test the tests"; its words in the bar change while it runs:
 
@@ -48,7 +48,7 @@ The whole file, with the changes marked and the note above its own lines. The co
 
 A change in a file that can run by itself has a red bar on its note, and the note says when it runs:
 
-![A build script](https://raw.githubusercontent.com/Rue0612/ruvi-media/99377dc91d2f2c15f80c779e0884d18b57d363c3/ruvi/screens-review-framed-2/05-file-that-runs.png)
+![A build script](https://raw.githubusercontent.com/Rue0612/ruvi-media/8067808b72a4d63e5b220c6b882d9a39ba3824eb/ruvi/review-keys/build-script.png)
 
 ### 4. More to read
 
