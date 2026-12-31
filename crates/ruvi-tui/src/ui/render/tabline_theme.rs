@@ -50,10 +50,36 @@ impl TablineTheme {
         }
     }
 
-    /// Text of a tab under the mouse that is not the current tab.
+    /// Text of a tab under the mouse that is not the current tab: explicit
+    /// `hover_fg`, or else `active_fg` when it reaches 4.5:1 on `hover_bg` (or
+    /// when contrast cannot be computed), falling back to `fg` when `fg` has
+    /// higher contrast on `hover_bg`.
     #[must_use]
     pub fn hover_text(&self) -> Color {
-        self.hover_fg.unwrap_or(self.active_fg)
+        if let Some(explicit) = self.hover_fg {
+            return explicit;
+        }
+        match contrast(self.active_fg, self.hover_bg) {
+            Some(active_ratio) if active_ratio < LEAST_CONTRAST => {
+                if contrast(self.fg, self.hover_bg).is_some_and(|fg_ratio| fg_ratio > active_ratio)
+                {
+                    self.fg
+                } else {
+                    self.active_fg
+                }
+            }
+            _ => self.active_fg,
+        }
+    }
+
+    /// Returns `preferred` when it reaches 4.5:1 on `bg` (or when either color
+    /// is non-RGB), and falls back to `fallback` otherwise.
+    #[must_use]
+    pub fn readable_fg(preferred: Color, fallback: Color, bg: Color) -> Color {
+        match contrast(preferred, bg) {
+            Some(ratio) if ratio < LEAST_CONTRAST => fallback,
+            _ => preferred,
+        }
     }
 
     /// Color of the word `preview` on the current tab: `preview_fg`, or else a
@@ -75,16 +101,6 @@ impl TablineTheme {
                 contrast(color, self.fill_bg).is_some_and(|found| found >= LEAST_CONTRAST)
             })
             .unwrap_or(self.fg)
-    }
-
-    /// Color of the close icon on a tab with the background `bg` and the text
-    /// `name`: `close_fg`, or the name's where that one doesn't read.
-    #[must_use]
-    pub fn close_icon(&self, bg: Color, name: Color) -> Color {
-        match contrast(self.close_fg, bg) {
-            Some(found) if found < LEAST_CONTRAST => name,
-            _ => self.close_fg,
-        }
     }
 
     /// Color of the word `preview` on a tab under the mouse.
@@ -152,25 +168,48 @@ mod tests {
         assert_eq!(theme.dots(light, dark), theme.fg, "an unknown bar");
     }
 
-    /// Regression: on a block of the close icon's own color, the icon was not
-    /// there to see.
-    #[test]
-    fn the_close_icon_reads_on_every_tab() {
-        let (light, dark) = (Color::Rgb(174, 167, 152), Color::Rgb(21, 21, 21));
-        let mut theme = TablineTheme::catppuccin_mocha();
-        theme.close_fg = light;
-        assert_eq!(theme.close_icon(dark, light), light, "the theme's color");
-        assert_eq!(theme.close_icon(light, dark), dark, "the color of the name");
-        assert_eq!(theme.close_icon(Color::Reset, dark), light, "unknown");
-    }
-
     #[test]
     fn a_theme_can_set_the_gray_and_non_rgb_colors_are_kept() {
         let mut theme = TablineTheme::catppuccin_mocha();
         theme.preview_fg = Some(Color::Rgb(1, 2, 3));
         assert_eq!(theme.preview_gray(), Color::Rgb(1, 2, 3));
+        // Explicit preview_fg applies only on active_bg, not hover_bg.
+        assert_eq!(theme.hover_preview_gray(), Color::Rgb(0xAE, 0xB5, 0xD1));
         theme.preview_fg = None;
         theme.active_bg = Color::Reset;
         assert_eq!(theme.preview_gray(), theme.active_fg);
+    }
+
+    #[test]
+    fn state_aware_helpers_fall_back_for_high_contrast_and_keep_non_rgb() {
+        let hc = TablineTheme::high_contrast();
+        assert_eq!(hc.hover_text(), hc.fg);
+        let mut hc_no_hover_fg = hc;
+        hc_no_hover_fg.hover_fg = None;
+        assert_eq!(hc_no_hover_fg.hover_text(), hc.fg);
+
+        assert_eq!(
+            TablineTheme::readable_fg(hc.close_fg, hc.active_fg, hc.active_bg),
+            hc.close_fg
+        );
+        assert_eq!(
+            TablineTheme::readable_fg(hc.close_fg, hc.hover_text(), hc.hover_bg),
+            hc.fg
+        );
+        assert_eq!(TablineTheme::readable_fg(hc.close_fg, hc.fg, hc.bg), hc.fg);
+        assert_eq!(hc.hover_preview_gray(), Color::Rgb(0xDD, 0xDE, 0xE2));
+
+        // Non-RGB backgrounds or foregrounds preserve the preferred color.
+        let mut non_rgb = hc_no_hover_fg;
+        non_rgb.hover_bg = Color::Reset;
+        assert_eq!(non_rgb.hover_text(), non_rgb.active_fg);
+        assert_eq!(
+            TablineTheme::readable_fg(hc.close_fg, hc.fg, Color::Reset),
+            hc.close_fg
+        );
+        assert_eq!(
+            TablineTheme::readable_fg(Color::Reset, hc.fg, hc.bg),
+            Color::Reset
+        );
     }
 }

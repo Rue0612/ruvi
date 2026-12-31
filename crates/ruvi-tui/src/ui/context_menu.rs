@@ -4,20 +4,17 @@
 
 use ruvi_core::layout::Rect;
 use ruvi_core::overlays::{ContextMenu, MenuItem};
-use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
 use super::block::{RIGHT_PAD, TEXT_AT, fill_block};
 use super::block_row::{BlockRow, select_block_row};
 use super::render::PluginRole;
-use super::{CellGrid, CellModifiers, Color, CursorShape, UiTheme, sanitize_text};
+use super::{CellGrid, CellModifiers, CellStyle, CursorShape, UiTheme, sanitize_text};
 
 /// The line between groups.
 const LINE: &str = "\u{2500}";
 /// What `<CR>` shows as.
 const ENTER_GLYPH: &str = "\u{23ce}";
-/// Marks truncated labels or group names.
-const ELLIPSIS: &str = "\u{2026}";
 /// Indicates additional rows scrolled above the visible window.
 const ARROW_UP: &str = "\u{25b2}";
 /// Indicates additional rows scrolled below the visible window.
@@ -30,13 +27,6 @@ const MIN_HEIGHT: u16 = 1;
 const KEY_GAP: usize = 2;
 /// Columns of blank and line left after a group's name.
 const AFTER_NAME: usize = 3;
-
-#[derive(Clone, Copy)]
-struct CellStyle {
-    fg: Color,
-    bg: Color,
-    modifiers: CellModifiers,
-}
 
 fn key_text(item: &MenuItem) -> &str {
     if item.key == "<CR>" {
@@ -167,38 +157,7 @@ fn put_truncated(
     style: CellStyle,
 ) -> u16 {
     let max = usize::from(end.saturating_sub(col));
-    if max == 0 {
-        return col;
-    }
-    let clean = sanitize_text(text);
-    let total: usize = clean.graphemes(true).map(UnicodeWidthStr::width).sum();
-    let truncated = total > max;
-    let limit = if truncated {
-        max.saturating_sub(ELLIPSIS.width())
-    } else {
-        max
-    };
-    let mut used = 0usize;
-    for g in clean.graphemes(true) {
-        let gw = g.width();
-        if gw == 0 {
-            continue;
-        }
-        if used + gw > limit {
-            break;
-        }
-        let c = col.saturating_add(u16::try_from(used).unwrap_or(u16::MAX));
-        grid.set_cell(row, c, g, style.fg, style.bg, None, style.modifiers);
-        if gw == 2 {
-            grid.set_continuation(row, c + 1, style.fg, style.bg, None, style.modifiers);
-        }
-        used += gw;
-    }
-    if truncated {
-        let c = col.saturating_add(u16::try_from(used).unwrap_or(u16::MAX));
-        grid.set_cell(row, c, ELLIPSIS, style.fg, style.bg, None, style.modifiers);
-        used += ELLIPSIS.width();
-    }
+    let used = grid.write_text_truncated(row, col, max, text, style);
     col.saturating_add(u16::try_from(used).unwrap_or(u16::MAX))
 }
 
@@ -386,6 +345,9 @@ pub fn draw_context_menu(grid: &mut CellGrid, theme: &UiTheme, menu: &ContextMen
         grid.set_cursor(Some((row, key_at)), CursorShape::Block);
     }
 }
+
+#[cfg(test)]
+use super::grid::ELLIPSIS;
 
 #[cfg(test)]
 #[path = "context_menu_tests.rs"]

@@ -2,8 +2,8 @@
 //! text wrapping (WCAG 2.2 SC 1.4.10, Reflow).
 
 use ruvi_core::display_map::grapheme_display_width;
+use ruvi_core::word_wrap::{WrapOptions, wrap_line};
 use unicode_segmentation::UnicodeSegmentation;
-use unicode_width::UnicodeWidthStr;
 
 use crate::ui::sanitize::sanitize_text;
 
@@ -97,31 +97,7 @@ pub fn wrap_text(text: &str, max: usize) -> Vec<String> {
     if max == 0 {
         return vec![text.to_owned()];
     }
-    let mut lines = Vec::new();
-    let mut line = String::new();
-    for word in text.split(' ') {
-        let sep = usize::from(!line.is_empty());
-        if !line.is_empty()
-            && UnicodeWidthStr::width(line.as_str()) + sep + UnicodeWidthStr::width(word) > max
-        {
-            lines.push(std::mem::take(&mut line));
-        }
-        if !line.is_empty() {
-            line.push(' ');
-        }
-        for g in word.graphemes(true) {
-            if !line.is_empty()
-                && UnicodeWidthStr::width(line.as_str()) + UnicodeWidthStr::width(g) > max
-            {
-                lines.push(std::mem::take(&mut line));
-            }
-            line.push_str(g);
-        }
-    }
-    if !line.is_empty() || lines.is_empty() {
-        lines.push(line);
-    }
-    lines
+    wrap_line(text, max, WrapOptions::default())
 }
 
 /// Appends `text` with `style` onto `row`, merging into the previous segment
@@ -298,6 +274,8 @@ pub fn wrapped_styled_row_count<S: Copy + Eq>(spans: &[(&str, S)], max_cols: usi
 
 #[cfg(test)]
 mod tests {
+    use unicode_width::UnicodeWidthStr;
+
     use super::*;
 
     #[test]

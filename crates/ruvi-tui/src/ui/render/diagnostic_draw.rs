@@ -134,16 +134,32 @@ struct AfterLine {
     fg: Color,
     /// The fill, for a message drawn as a block.
     fill: Option<Color>,
+    modifiers: CellModifiers,
+    /// Whether this note is separated by a space from the previous note.
+    separated: bool,
 }
 
 impl RowNotes<'_> {
     /// The texts after the end of the line: the values, then the first line
     /// of each message, worst first.
     fn after_line(&self, theme: &UiTheme) -> Vec<AfterLine> {
-        let values = self.values.iter().map(|(ink, text)| AfterLine {
-            text: sanitize_text(text).into_owned(),
-            fg: ink_fg(*ink, theme).0,
+        let inline_base = CellModifiers::ITALIC.union(CellModifiers::MARKED_SUBTLE);
+        let prefix = (theme.no_color && !self.values.is_empty()).then(|| AfterLine {
+            text: " \u{2502}  ".to_owned(),
+            fg: theme.debug.faint,
             fill: None,
+            modifiers: inline_base,
+            separated: false,
+        });
+        let values = self.values.iter().map(|(ink, text)| {
+            let (fg, mods) = ink_fg(*ink, theme);
+            AfterLine {
+                text: sanitize_text(text).into_owned(),
+                fg,
+                fill: None,
+                modifiers: mods | inline_base,
+                separated: false,
+            }
         });
         let messages = self.diagnostics.map_or(&[][..], |diag| &diag.virtual_text);
         let messages = messages.iter().map(|(severity, message)| {
@@ -161,9 +177,11 @@ impl RowNotes<'_> {
                 text,
                 fg: ink.fg,
                 fill: ink.filled.then_some(ink.bg),
+                modifiers: CellModifiers::NONE,
+                separated: true,
             }
         });
-        values.chain(messages).collect()
+        prefix.into_iter().chain(values).chain(messages).collect()
     }
 }
 
@@ -209,10 +227,10 @@ pub(super) fn render_row_notes(
             vcol -= usize::from(BLOCK_PAD);
         }
         // The values are pieces of one text.
-        if i > 0 && i >= notes.values.len() {
+        if i > 0 && note.separated {
             vcol += 1;
         }
-        let ink = (note.fg, note.fill);
+        let ink = (note.fg, note.fill, note.modifiers);
         for ch in note.text.chars() {
             let w = UnicodeWidthChar::width(ch).unwrap_or(0);
             if w == 0 {
@@ -232,7 +250,7 @@ pub(super) fn render_row_notes(
                 return;
             };
             if w == 2 {
-                grid.set_continuation(abs_row, sc + 1, note.fg, bg, None, CellModifiers::NONE);
+                grid.set_continuation(abs_row, sc + 1, note.fg, bg, None, note.modifiers);
             }
             last = Some((sc, ink));
             vcol += w;
@@ -240,16 +258,16 @@ pub(super) fn render_row_notes(
     }
 }
 
-/// Writes `ch` over a cell in a text color and a fill; with none, the cell
-/// keeps the background it has. Returns the background.
+/// Writes `ch` over a cell in a text color, fill, and modifiers; with no fill,
+/// the cell keeps the background it has. Returns the background.
 fn put_over(
     grid: &mut CellGrid,
     row: u16,
     col: u16,
     ch: char,
-    (fg, fill): (Color, Option<Color>),
+    (fg, fill, modifiers): (Color, Option<Color>, CellModifiers),
 ) -> Option<Color> {
     let bg = fill.or(grid.get(row, col).map(|cell| cell.bg))?;
-    grid.set_cell_with_char(row, col, ch, fg, bg, None, CellModifiers::NONE);
+    grid.set_cell_with_char(row, col, ch, fg, bg, None, modifiers);
     Some(bg)
 }

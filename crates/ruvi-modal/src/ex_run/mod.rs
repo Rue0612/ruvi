@@ -25,7 +25,6 @@ use crate::ex::Typed;
 
 pub use self::programs::{
     PROGRAM_OUTPUT_COMMAND, PROGRAM_START_COMMAND, PendingProgram, ProgramEnd, ProgramOutput,
-    ProgramRunner,
 };
 pub use self::web_page::OPEN_PAGE_COMMAND;
 

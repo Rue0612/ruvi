@@ -140,8 +140,22 @@ jobs:
         run: ./scripts/only-standard-files.sh cargo test --workspace --locked
       # Fetches the grammars at the catalog's commits, so a new commit whose
       # highlights changed shows up here.
+      - name: Restore test grammar cache
+        id: grammar-cache
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: ${{ runner.temp }}/ruvi-test-grammars
+          key: ruvi-test-grammars-${{ runner.os }}-${{ hashFiles('crates/ruvi-core/src/packages/catalog.toml') }}
       - name: Test the colors of real code
+        env:
+          RUVI_TEST_GRAMMAR_CACHE: ${{ runner.temp }}/ruvi-test-grammars
         run: cargo test -p ruvi-core --features treesitter --lib --locked catalog_grammars_color_real_code -- --ignored
+      - name: Save test grammar cache
+        if: github.ref == 'refs/heads/main' && steps.grammar-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: ${{ runner.temp }}/ruvi-test-grammars
+          key: ruvi-test-grammars-${{ runner.os }}-${{ hashFiles('crates/ruvi-core/src/packages/catalog.toml') }}
       - name: Test ruvi-plugin-sdk (--all-features)
         run: cargo test -p ruvi-plugin-sdk --all-features --locked
 
