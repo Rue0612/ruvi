@@ -1,4 +1,4 @@
-//! Viewport renderer, theme palette, and rounded floating box primitives.
+//! Viewport renderer and theme palette.
 
 mod bars;
 mod cmdline;
@@ -18,7 +18,6 @@ mod oklab;
 mod pane;
 mod pane_ranges;
 mod pane_view;
-mod rounded_box;
 mod substitute_preview;
 mod tab_draw;
 mod text_list;
@@ -39,7 +38,6 @@ use self::numbers::{format_cursor_pos, format_usize_to_buf};
 pub(crate) use self::pane::invisible_colors;
 use self::pane::{display_width_prefix, render_pane};
 use self::pane_view::PaneView;
-pub use self::rounded_box::draw_rounded_box;
 use self::substitute_preview::render_substitute_preview;
 pub(crate) use self::theme::mix;
 pub use self::theme::{
@@ -378,69 +376,6 @@ pub fn render_snapshot_with_panel(
             cmd_cursor = Some(render_cmdline(cmd, grid, row, theme));
         } else {
             boxed_message = render_messages(snapshot, grid, row, theme);
-        }
-    }
-
-    // Floating windows
-    for float in &snapshot.floats {
-        draw_rounded_box(
-            grid,
-            float.row,
-            float.col,
-            float.width,
-            float.height,
-            float.title.as_deref(),
-            theme.float_border_fg,
-            theme.float_bg,
-        );
-        if float.width >= 3 && float.height >= 3 {
-            let max_lines = usize::from(float.height - 2);
-            let max_cols = usize::from(float.width - 2);
-            for (idx, line) in float.lines.iter().take(max_lines).enumerate() {
-                let r = float
-                    .row
-                    .saturating_add(1 + u16::try_from(idx).unwrap_or(0));
-                if r >= grid.height() {
-                    break;
-                }
-                let clean = sanitize_text(line);
-                let mut col_offset = 0usize;
-                for g in clean.graphemes(true) {
-                    let gw = UnicodeWidthStr::width(g);
-                    if gw == 0 {
-                        continue;
-                    }
-                    if col_offset + gw > max_cols {
-                        break;
-                    }
-                    let c = float
-                        .col
-                        .saturating_add(1 + u16::try_from(col_offset).unwrap_or(0));
-                    if c >= grid.width() || (gw == 2 && c + 1 >= grid.width()) {
-                        break;
-                    }
-                    grid.set_cell(
-                        r,
-                        c,
-                        g,
-                        theme.float_fg,
-                        theme.float_bg,
-                        None,
-                        CellModifiers::NONE,
-                    );
-                    if gw == 2 {
-                        grid.set_continuation(
-                            r,
-                            c + 1,
-                            theme.float_fg,
-                            theme.float_bg,
-                            None,
-                            CellModifiers::NONE,
-                        );
-                    }
-                    col_offset += gw;
-                }
-            }
         }
     }
 

@@ -50,7 +50,7 @@ pub use render::{
     BoxColors, ChatColors, CursorFloatLayout, DiagnosticBlocks, FileIconKind, FileIconPalette,
     PluginColors, PluginRole, SyntaxPalette, SyntaxStyle, TablineTheme, UiTheme,
     cursor_float_layout, debug_line_width, diagnostic_fg, diagnostic_sign, draw_debug_line,
-    draw_rounded_box, fold_marker_offset, gutter_parts, gutter_width, render_snapshot_to_grid,
+    fold_marker_offset, gutter_parts, gutter_width, render_snapshot_to_grid,
     render_snapshot_with_panel, viewport_text_size,
 };
 pub use sanitize::{is_unsafe_control, sanitize_char, sanitize_grapheme, sanitize_text};
