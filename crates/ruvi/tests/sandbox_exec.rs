@@ -26,7 +26,6 @@ use std::net::TcpListener;
 use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
-use std::time::Duration;
 
 use ruvi_core::packages::services::service_dir;
 use ruvi_core::plugin_api::Capability;
@@ -35,9 +34,11 @@ use ruvi_core::sandbox::{
     SANDBOX_EXEC_FLAG, SandboxLauncher, SandboxReport, find_program,
 };
 
+mod plugin_support;
 #[path = "sandbox_exec/world.rs"]
 mod world;
 
+use plugin_support::ShellPlugin;
 use world::World;
 
 /// Environment variable that turns this test binary into the probe.
@@ -369,32 +370,10 @@ fn bad_arguments_fail_closed() {
     );
 }
 
-/// A minimal plugin in `sh`: answers `initialize`, `command/run` (with
-/// whether it could read `$1`) and `shutdown`.
-const SH_PLUGIN: &str = r#"
-send() { printf 'Content-Length: %d\r\n\r\n%s' "${#1}" "$1"; }
-while true; do
-  len=0
-  while IFS= read -r line; do
-    line=$(printf '%s' "$line" | tr -d '\r')
-    [ -z "$line" ] && break
-    case "$line" in Content-Length:*) len=${line#*: } ;; esac
-  done
-  [ "$len" -gt 0 ] || exit 0
-  MSG=$(head -c "$len")
-  id=$(printf '%s' "$MSG" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
-  case "$MSG" in
-    *'"method":"initialize"'*)
-      send "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":{\"protocolVersion\":1}}" ;;
-    *'"method":"command/run"'*)
-      if cat "$1" >/dev/null 2>&1; then seen=read; else seen=denied; fi
-      send "{\"jsonrpc\":\"2.0\",\"id\":$id,\"error\":{\"code\":-32000,\"message\":\"secret $seen env [${CARGO_PKG_NAME:-}]\"}}" ;;
-    *'"method":"shutdown"'*)
-      send "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":null}" ;;
-    *'"method":"exit"'*) exit 0 ;;
-  esac
-done
-"#;
+/// Says whether the plugin can read its argument, and one of Ruvi's variables.
+const TELL_SECRET: &str = r#"
+if cat "$1" >/dev/null 2>&1; then seen=read; else seen=denied; fi
+say "secret $seen env [${CARGO_PKG_NAME:-}]""#;
 
 /// The whole path a real plugin takes: the plugin host starts a shell
 /// plugin through the real trampoline, the handshake works inside the
@@ -424,61 +403,15 @@ fn a_real_plugin_runs_inside_the_sandbox() {
     }
 }
 
-/// Starts [`SH_PLUGIN`] through the plugin host with `launcher`, runs its
+/// Starts a shell plugin through the plugin host with `launcher`, runs its
 /// command and returns the plugin's answer.
 fn run_sh_plugin(launcher: SandboxLauncher) -> String {
-    use std::sync::Arc;
-    use std::time::Instant;
-
-    use ruvi_protocols::plugin::CommandRunParams;
-    use ruvi_protocols::plugin_host::{HostEvent, HostOptions, Launch, PluginDef, PluginHost};
-
-    /// How long the plugin may take to answer.
-    const ANSWER_TIMEOUT: Duration = Duration::from_secs(10);
-    /// Pause between polls of the host.
-    const POLL_INTERVAL: Duration = Duration::from_millis(10);
-
     let w = World::new();
-    let source = w.data.parent().expect("dir").join("source");
-    std::fs::create_dir(&source).expect("mkdir");
-    std::fs::write(source.join("run.sh"), SH_PLUGIN).expect("write");
     let secret = path(&w.outside.join("secret"));
-    let mut host = PluginHost::new(HostOptions::default(), Arc::new(|| {}));
-    host.register(PluginDef {
-        launch: Launch {
-            name: "demo".to_owned(),
-            command: vec!["sh".into(), "run.sh".into(), secret],
-            cwd: source,
-            data_dir: w.data.clone(),
-            root: Some(ProjectRoot::new(&w.project)),
-            // A shell plugin runs `sed`, `tr` and `head`.
-            granted: vec![Capability::Exec],
-            sandbox: Some(launcher),
-            ..Launch::default()
-        },
-        activation_events: std::collections::BTreeSet::default(),
-        missing: Vec::new(),
+    let mut plugin = ShellPlugin::new(TELL_SECRET, &[secret], |launch| {
+        launch.sandbox = Some(launcher);
     });
-    host.run_command(
-        "demo",
-        CommandRunParams {
-            name: "Demo".to_owned(),
-            args: String::new(),
-            range: None,
-        },
-    );
-    let deadline = Instant::now() + ANSWER_TIMEOUT;
-    let mut result = None;
-    while result.is_none() && Instant::now() < deadline {
-        for event in host.poll() {
-            if let HostEvent::CommandFinished { result: r, .. } = event {
-                result = Some(r);
-            }
-        }
-        std::thread::sleep(POLL_INTERVAL);
-    }
-    host.shutdown();
-    result
-        .expect("the plugin answered")
-        .expect_err("the fixture answers an error")
+    let answer = plugin.run();
+    plugin.host.shutdown();
+    answer
 }

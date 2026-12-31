@@ -4,6 +4,7 @@
 use super::follow_text::Place;
 use super::scratch::DRAFT_WRITE_ERROR;
 use super::*;
+use crate::io::WriteAs;
 
 impl EditorState {
     /// Whether buffer `id` holds nothing of the user's: it was loaded by
@@ -163,6 +164,31 @@ impl EditorState {
         path: Option<&Path>,
         force: bool,
     ) -> Result<PathBuf, IoError> {
+        self.write_buffer(bid, path, force, WriteAs::Copy)
+    }
+
+    /// Saves the active buffer to `path` and goes on in that file (`:saveas`).
+    ///
+    /// # Errors
+    /// Why it was not saved; the buffer keeps its file then.
+    pub fn save_active_as(&mut self, path: &Path, force: bool) -> Result<PathBuf, IoError> {
+        let bid = self.active_buffer_id();
+        let saved = self.write_buffer(bid, Some(path), force, WriteAs::NewName)?;
+        let path = self.buffers[&bid].path().cloned();
+        let marks = self.global_marks.values_mut();
+        for mark in marks.filter(|mark| mark.buffer_id == Some(bid)) {
+            mark.path.clone_from(&path);
+        }
+        Ok(saved)
+    }
+
+    fn write_buffer(
+        &mut self,
+        bid: BufferId,
+        path: Option<&Path>,
+        force: bool,
+        write_as: WriteAs,
+    ) -> Result<PathBuf, IoError> {
         if self.unsaved.scratch.contains(&bid) {
             return Err(IoError::Io(std::io::Error::other(
                 "E382: Cannot write, this is a scratch buffer",
@@ -176,7 +202,7 @@ impl EditorState {
         }
         let places = self.places(bid, None);
         let buf = self.buffers.get_mut(&bid).ok_or(IoError::NoFileName)?;
-        let (path, edits) = io::save_and_complete(buf, path, force)?;
+        let (path, edits) = io::save_and_complete(buf, path, force, write_as)?;
         if !edits.is_empty() {
             self.sync_windows_with(bid, &edits, &places);
             self.invalidate_diff_cache_for_buffer(bid);

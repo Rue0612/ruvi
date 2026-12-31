@@ -10,7 +10,9 @@ use super::super::session::FlowSession;
 use super::around::{ROWS, around_slot, behind, card_box, card_rows, row_step};
 use super::columns::Columns;
 use super::follow::way_to;
-use super::{MapLayout, MapLink, MapSizes, MapStep, MapView, MapZoom, afar, folders, open_folder};
+use super::{
+    MapLayout, MapLink, MapSizes, MapStep, MapView, MapZoom, afar, folder_row, folders, open_folder,
+};
 use crate::flow::FlowStyle;
 
 /// The middle of a map.
@@ -204,7 +206,8 @@ pub(super) fn layout(session: &FlowSession, view: &MapView, sizes: MapSizes) -> 
     let level = level.filter(|name| exists(session, Some(name)));
     if let Some(folder) = open_folder::of(session, level) {
         let mut map = open_folder::layout(session, folder, view, sizes);
-        if level.is_some() {
+        // The folders around one that has them say where the user is.
+        if level.is_some() && map.folders.boxes.is_empty() {
             map.trail = trail_to(session, view);
             map.level = map.trail.last().cloned();
         }
@@ -354,10 +357,15 @@ impl MapView {
     /// Goes to the outer map, on the card in its middle, or at the top of an
     /// open folder.
     pub(super) fn whole_placed(&mut self, session: &mut FlowSession) {
+        // The folder the user is in, among those that stay on screen.
+        let root = match self.came.first() {
+            Some(step) => step.map.clone(),
+            None => self.level.clone(),
+        };
+        self.level = root.filter(|map| folder_row::root(session, Some(map)).is_some());
         self.came.clear();
-        self.level = None;
         self.reframe();
-        let nodes = open_folder::in_order(session, None);
+        let nodes = open_folder::in_order(session, self.level.as_deref());
         let first = nodes.map(|nodes| nodes.first().copied());
         let first = first.unwrap_or_else(|| {
             let mut cards = cards_of(session, None).into_iter();

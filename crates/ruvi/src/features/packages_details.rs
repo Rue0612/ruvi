@@ -3,6 +3,7 @@
 use ruvi_core::layout::Rect;
 use ruvi_core::packages::manager::Kind;
 use ruvi_core::packages::status::{Entry, State};
+use ruvi_core::truncate::truncate_end;
 use ruvi_tui::ui::{CellGrid, CellModifiers, Color, UiTheme};
 
 use super::super::file_tree::display_width;
@@ -73,7 +74,7 @@ impl Panel {
         if width > 0 && visible_rows > 0 && self.pieces.len() > visible_rows {
             let first = clamped + 1;
             let last = (clamped + visible_rows).min(self.pieces.len());
-            let cue = cut(&format!("{first}–{last} of {}", self.pieces.len()), width);
+            let cue = truncate_end(&format!("{first}–{last} of {}", self.pieces.len()), width);
             let cue_w = u16::try_from(display_width(&cue)).unwrap_or(0);
             let col = end.saturating_sub(cue_w).max(left);
             put(grid, area.row, col, end, &cue, muted);
@@ -97,7 +98,7 @@ impl Panel {
                     put(grid, row, left, end, label, muted);
                     let at = left + u16::try_from(LABEL_WIDTH).unwrap_or(0);
                     let style = (theme.float_fg, bg, CellModifiers::NONE);
-                    let value = cut(value, usize::from(end.saturating_sub(at)));
+                    let value = truncate_end(value, usize::from(end.saturating_sub(at)));
                     put(grid, row, at, end, &value, style);
                 }
                 Piece::Text(text, style) => {
@@ -122,23 +123,6 @@ impl Panel {
         }
         (clamped, visible_rows)
     }
-}
-
-/// `text` in at most `width` columns, with `…` where it was cut.
-fn cut(text: &str, width: usize) -> String {
-    if display_width(text) <= width {
-        return text.to_owned();
-    }
-    let mut out = String::new();
-    for c in text.chars() {
-        out.push(c);
-        if display_width(&out) >= width {
-            out.pop();
-            break;
-        }
-    }
-    out.push('…');
-    out
 }
 
 /// The one line that sums up the row.

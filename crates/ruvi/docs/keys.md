@@ -245,6 +245,15 @@ A project, or a team you went into, can be an open folder that fills the tab. It
 - `<CR>` on a folder in it — That folder grows and fills the tab
 - `-` — Out of the folder. Moving past the edge stays in it, and `zo` does nothing there
 
+When several projects are open, one shows its cards and the others are closed: tabs over it, or folders beside it (`map_folders_layout`, `:help options`).
+
+- `k` from the first row — The open project itself. `-` from any card goes there too
+- `h` / `l` — On a project: open the one before or after it
+- `<CR>` or `j` — On a project: to its cards. `<CR>` starts on the first that waits for you
+- A click on a closed project opens it. `<C-n>` goes to the next card that waits for you in any of them
+
+Those that don't fit are named at the edge. A team fills the tab in any project, and `-` brings the others back.
+
 The lines are on the way of `j` and `k` when they can do something or wait for you. A click on one, or on the name of the folder, selects it.
 
 ### A board and a timeline (`map-board`)

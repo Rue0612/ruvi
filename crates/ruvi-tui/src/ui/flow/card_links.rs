@@ -14,6 +14,7 @@ use crate::ui::render::{UiTheme, mix};
 
 use super::card_beside::draw_beside;
 use super::card_joints::{Joints, Side};
+use super::card_route::ALL_LOOKS;
 use super::layers::style_color;
 use super::map::{Canvas, PIPE_DOWN, PIPE_GLYPHS, PIPE_LEFT, PIPE_RIGHT, PIPE_UP, put};
 
@@ -109,6 +110,8 @@ pub(super) struct Pipes<'a> {
     pub(super) detour: usize,
     /// Where a link meets a card.
     pub(super) joints: Joints,
+    /// How much more searching for paths there is time for.
+    pub(super) looks: usize,
 }
 
 impl<'a> Pipes<'a> {
@@ -121,6 +124,7 @@ impl<'a> Pipes<'a> {
             size: self.size,
             detour: self.detour,
             joints: self.joints.clone(),
+            looks: self.looks,
         }
     }
 
@@ -132,6 +136,7 @@ impl<'a> Pipes<'a> {
             size: (map.width, map.height),
             detour: map.line_detour,
             joints: Joints::default(),
+            looks: ALL_LOOKS,
         }
     }
 

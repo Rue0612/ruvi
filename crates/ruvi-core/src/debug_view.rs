@@ -99,6 +99,10 @@ pub struct DebugView {
     /// The lines of the output to show, oldest first. The last ones win when
     /// they don't all fit; [`OUTPUT_MAX_ROWS`] are always enough.
     pub output: Vec<OutputLine>,
+    /// Whether the output pane has keyboard focus.
+    pub output_focused: bool,
+    /// How many lines the output pane is scrolled up from the live tail.
+    pub output_scroll_up: usize,
     /// Where the program stopped; `None` while it runs.
     pub stop: Option<DebugStop>,
     /// What the debugger is doing, for the statusline.

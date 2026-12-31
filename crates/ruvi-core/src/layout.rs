@@ -518,6 +518,14 @@ pub struct JumpEntry {
     pub byte_col: usize,
 }
 
+impl JumpEntry {
+    /// Whether both are on the same line of the same buffer.
+    #[must_use]
+    pub fn is_on_line_of(&self, other: &Self) -> bool {
+        self.buffer_id == other.buffer_id && self.row == other.row
+    }
+}
+
 /// Bounded Vim jump list (`<C-o>` / `<C-i>`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct JumpList {
@@ -537,40 +545,27 @@ impl JumpList {
         self.entries.as_mut_slice()
     }
 
-    /// Records `entry` at the current position, truncating forward history and capping at [`MAX_JUMPS`].
+    /// Records `entry` as the newest jump. A line is in the list once, and
+    /// the jumps gone back from stay, as in Neovim.
     pub fn push(&mut self, entry: JumpEntry) {
-        if self.cursor < self.entries.len() {
-            self.entries.truncate(self.cursor);
-        }
-        if self.entries.last() == Some(&entry) {
-            return;
-        }
+        self.entries.retain(|old| !old.is_on_line_of(&entry));
         self.entries.push(entry);
-        if self.entries.len() > MAX_JUMPS {
-            let overflow = self.entries.len() - MAX_JUMPS;
-            self.entries.drain(..overflow);
-        }
+        let overflow = self.entries.len().saturating_sub(MAX_JUMPS);
+        self.entries.drain(..overflow);
         self.cursor = self.entries.len();
     }
 
     /// Moves backward (`<C-o>`), saving `current` if at the tail of the list.
     pub fn jump_back(&mut self, current: JumpEntry) -> Option<JumpEntry> {
-        if self.cursor == 0 {
-            return None;
-        }
         if self.cursor == self.entries.len() {
-            if self.entries.last() != Some(&current) {
-                self.entries.push(current);
-                if self.entries.len() > MAX_JUMPS {
-                    let overflow = self.entries.len() - MAX_JUMPS;
-                    self.entries.drain(..overflow);
-                }
-                self.cursor = self.entries.len().saturating_sub(1);
-            } else if self.cursor >= 2 {
+            self.entries.retain(|old| !old.is_on_line_of(&current));
+            self.cursor = self.entries.len();
+            if self.cursor > 0 {
+                self.push(current);
                 self.cursor -= 1;
             }
         }
-        self.cursor = self.cursor.saturating_sub(1);
+        self.cursor = self.cursor.checked_sub(1)?;
         self.entries.get(self.cursor).cloned()
     }
 
@@ -581,6 +576,13 @@ impl JumpList {
         }
         self.cursor += 1;
         self.entries.get(self.cursor).cloned()
+    }
+
+    /// The entry that `<C-o>` and `<C-i>` start from; [`Self::len`] after the
+    /// newest one.
+    #[must_use]
+    pub const fn position(&self) -> usize {
+        self.cursor
     }
 
     /// Returns all stored jump entries.

@@ -56,6 +56,7 @@ flowchart TD
 - Downloads use HTTPS and a SHA-256 check.
 - A plugin gets a capability only if it asks for it and the user allows it.
 - A plugin's service has its own list of capabilities and its own sandbox, one for each project ([0069](./docs/decisions/0069-the-sandbox-of-a-plugins-service.md)).
+- A plugin and its service have limits of memory and processor, in a control group ([0144](./docs/decisions/0144-plugins-have-limits-of-memory-and-processor.md)).
 - A sandbox that a plugin's service asks for never has more than the service ([0068](./docs/decisions/0068-a-service-asks-for-smaller-sandboxes.md)).
 - `cargo deny` runs in CI.
 

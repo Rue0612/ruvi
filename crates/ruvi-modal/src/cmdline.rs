@@ -446,19 +446,22 @@ impl ModalEngine {
         let target = path.map(Path::new);
         match editor.save_active(target, force) {
             Ok(saved_path) => {
-                let buf = editor.active_buffer();
-                let lines = buf.len_lines();
-                let bytes = buf.len_bytes();
-                self.status_message.show(format!(
-                    "\"{}\" {}L, {}B written",
-                    shown_from_cwd(&saved_path).display(),
-                    lines,
-                    bytes
-                ));
+                self.tell_written(&saved_path, editor);
                 Ok(())
             }
             Err(io_err) => Err(ModalError::Io(io_err)),
         }
+    }
+
+    /// Says that the active buffer was written to `path`.
+    pub(crate) fn tell_written(&mut self, path: &Path, editor: &EditorState) {
+        let buf = editor.active_buffer();
+        self.status_message.show(format!(
+            "\"{}\" {}L, {}B written",
+            shown_from_cwd(path).display(),
+            buf.len_lines(),
+            buf.len_bytes()
+        ));
     }
 
     pub(crate) fn open_file_and_warn(

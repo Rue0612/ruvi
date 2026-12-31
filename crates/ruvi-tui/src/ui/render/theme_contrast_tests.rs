@@ -8,6 +8,9 @@ use crate::ui::render::substitute_preview;
 mod pairs;
 use pairs::{audited_chrome_text_pairs, audited_editor_text_pairs, audited_syntax_pairs};
 
+#[path = "theme_debug_contrast_tests.rs"]
+mod debug_contrast;
+
 const WCAG_AA_TEXT: f64 = 4.5;
 const WCAG_AA_NON_TEXT: f64 = 3.0;
 const WCAG_AAA_TEXT: f64 = 7.0;
@@ -18,6 +21,7 @@ const WCAG_HC_BOUNDARY: f64 = 4.5;
 const STATE_CONTRAST: f64 = 1.3;
 const HC_STATE_CONTRAST: f64 = 2.0;
 
+const CATPPUCCIN_BASE: Color = Color::Rgb(30, 30, 46);
 const HIGH_CONTRAST_BASE: Color = Color::Rgb(0, 0, 0);
 const HIGH_CONTRAST_FOLDED_BG: Color = Color::Rgb(28, 36, 56);
 
@@ -203,7 +207,6 @@ fn a_selected_state_differs_from_the_state_around_it() {
 
 #[test]
 fn catppuccin_mocha_flow_map_meets_wcag_aa_contrast() {
-    const CATPPUCCIN_BASE: Color = Color::Rgb(30, 30, 46); // Base #1E1E2E
     let t = UiTheme::catppuccin_mocha_transparent();
     let (scope, map, sel) = (t.indent_scope_fg, &t.map, t.dialog_selected_bg);
     let text_pairs = [
@@ -249,6 +252,11 @@ fn high_contrast_meets_wcag_aa_and_aaa_targets() {
         WCAG_AA_TEXT,
     );
     assert_min_contrast(
+        "high-contrast debug text",
+        &debug_contrast::audited_debug_text_pairs(&t),
+        WCAG_AA_TEXT,
+    );
+    assert_min_contrast(
         "high-contrast syntax",
         &audited_syntax_pairs(&t),
         WCAG_AA_TEXT,
@@ -256,6 +264,11 @@ fn high_contrast_meets_wcag_aa_and_aaa_targets() {
     assert_min_contrast(
         "high-contrast non-text",
         &audited_nontext_pairs(&t),
+        WCAG_AA_NON_TEXT,
+    );
+    assert_min_contrast(
+        "high-contrast debug non-text",
+        &debug_contrast::audited_debug_nontext_pairs(&t),
         WCAG_AA_NON_TEXT,
     );
 
@@ -307,7 +320,6 @@ fn high_contrast_meets_wcag_aa_and_aaa_targets() {
 
 #[test]
 fn context_menu_meets_wcag_aa_contrast() {
-    const CATPPUCCIN_BASE: Color = Color::Rgb(30, 30, 46);
     for (name, t, base) in [
         (
             "catppuccin-mocha",
@@ -356,6 +368,22 @@ fn inlay_hints_meet_wcag_aa_contrast() {
             t.inlay_hint_fg,
             t.inlay_hint_bg,
         )];
+        assert_min_contrast(name, &pairs, WCAG_AA_TEXT);
+    }
+}
+
+#[test]
+fn line_blame_meets_wcag_aa_contrast() {
+    let mocha = UiTheme::catppuccin_mocha_transparent();
+    for (name, t, base) in [
+        ("catppuccin-mocha", mocha, CATPPUCCIN_BASE),
+        ("high-contrast", opaque_high_contrast(), HIGH_CONTRAST_BASE),
+    ] {
+        let fg = t.inlay_hint_fg;
+        let pairs = [
+            ("inlay_hint_fg on cursorline_bg", fg, t.cursorline_bg),
+            ("inlay_hint_fg on base", fg, base),
+        ];
         assert_min_contrast(name, &pairs, WCAG_AA_TEXT);
     }
 }
