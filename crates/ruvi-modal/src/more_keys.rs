@@ -328,7 +328,7 @@ impl ModalEngine {
                 | Action::EnterInsertCount(..)
                 | Action::SubstituteChars { .. }
                 | Action::SubstituteLines { .. }
-                | Action::VisualBlockInsert { .. }
+                | Action::VisualInsert(..)
                 | Action::RepeatLastChange(_)
                 | Action::ApplyOperator {
                     op: OperatorKind::Change,
