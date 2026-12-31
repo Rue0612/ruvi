@@ -10,10 +10,17 @@ use ruvi_core::review::{HunkDecision, ReviewFile, ReviewSession};
 use ruvi_core::sandbox::read_small;
 use toml::{Table, Value};
 
+use crate::file_index::walker;
+
 /// File name of a crate's manifest.
 const MANIFEST_NAME: &str = "Cargo.toml";
 /// Largest manifest read from disk, in bytes.
 const MAX_MANIFEST_BYTES: u64 = 256 * 1024;
+/// Most files and folders looked at for manifests, so that a huge project
+/// can't stop the editor.
+const MAX_ENTRIES: usize = 500_000;
+/// What `crate-type` says of a procedural macro.
+const MACRO_TYPE: &str = "proc-macro";
 /// Folders of a crate whose files a build never runs.
 const TEST_FOLDERS: &[&str] = &["tests", "benches", "examples"];
 
@@ -81,7 +88,8 @@ pub(crate) fn running_files(session: &ReviewSession) -> Vec<RunningFile> {
                 .iter()
                 .any(|h| h.decision == HunkDecision::Accepted)
     };
-    let mut manifests = Manifests::new(session, Text::Accepted);
+    let on_disk = BuildFiles::of_project(&session.root);
+    let mut manifests = Manifests::new(session, Text::Accepted, &on_disk);
     session
         .files
         .iter()
@@ -100,10 +108,11 @@ pub(crate) fn running_files(session: &ReviewSession) -> Vec<RunningFile> {
 
 /// The files of `session`, by index, with a change that waits for an answer
 /// and that can run on their own once it is accepted. A manifest that waits
-/// too counts both as it is and as it is proposed.
-pub(super) fn waiting_files(session: &ReviewSession) -> BTreeSet<usize> {
-    let mut as_is = Manifests::new(session, Text::Accepted);
-    let mut proposed = Manifests::new(session, Text::Proposed);
+/// too counts both as it is and as it is proposed. `on_disk` is what the
+/// project's own manifests name.
+pub(super) fn waiting_files(session: &ReviewSession, on_disk: &BuildFiles) -> BTreeSet<usize> {
+    let mut as_is = Manifests::new(session, Text::Accepted, on_disk);
+    let mut proposed = Manifests::new(session, Text::Proposed, on_disk);
     let files = session.files.iter().enumerate();
     let waiting = files.filter(|(_, file)| !file.deletes() && waits(file));
     let running = waiting.filter(|(_, file)| {
@@ -151,26 +160,78 @@ enum Text {
     Proposed,
 }
 
+/// The files that manifests name for a build to run, wherever they are.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) struct BuildFiles(BTreeMap<PathBuf, Vec<PathBuf>>);
+
+impl BuildFiles {
+    /// What the manifests on disk under `root` name, without those that Git
+    /// ignores.
+    pub(super) fn of_project(root: &Path) -> Self {
+        let mut walk = walker(root, true);
+        // Only what Git ignores is no part of the project.
+        let entries = walk.ignore(false).build().flatten().take(MAX_ENTRIES);
+        let manifests = entries.filter(|entry| entry.file_name() == MANIFEST_NAME);
+        let named = manifests.filter_map(|entry| {
+            let manifest = read_manifest(entry.path())?.parse().ok()?;
+            let files = named_files(entry.path().parent()?, &manifest);
+            (!files.is_empty()).then(|| (entry.into_path(), files))
+        });
+        Self(named.collect())
+    }
+
+    /// The same once the `text` of the manifests of `session` is on disk.
+    fn after(&self, session: &ReviewSession, text: Text) -> BTreeSet<PathBuf> {
+        let is_manifest = |file: &&ReviewFile| file.path.ends_with(MANIFEST_NAME);
+        let reviewed: Vec<_> = session.files.iter().filter(is_manifest).collect();
+        let kept = self.0.iter();
+        let kept = kept.filter(|(path, _)| !reviewed.iter().any(|file| file.path == **path));
+        let named = reviewed.iter().filter_map(|file| {
+            let manifest = reviewed_text(file, text)?.parse().ok()?;
+            Some(named_files(file.path.parent()?, &manifest))
+        });
+        let kept = kept.flat_map(|(_, files)| files.clone());
+        kept.chain(named.flatten()).collect()
+    }
+}
+
+/// The text of a reviewed manifest that counts; `None` when it goes.
+fn reviewed_text(file: &ReviewFile, text: Text) -> Option<String> {
+    if file.is_going() {
+        None
+    } else if text == Text::Proposed && waits(file) {
+        Some(file.after_text())
+    } else {
+        Some(file.reconstruct_final_text())
+    }
+}
+
 /// The manifests around the reviewed files.
 struct Manifests<'a> {
     session: &'a ReviewSession,
     text: Text,
+    /// What any manifest names for a build to run.
+    named: BTreeSet<PathBuf>,
     /// By folder; `None` where there is no manifest that can be read.
     read: BTreeMap<PathBuf, Option<Table>>,
 }
 
 impl<'a> Manifests<'a> {
-    const fn new(session: &'a ReviewSession, text: Text) -> Self {
+    fn new(session: &'a ReviewSession, text: Text, on_disk: &BuildFiles) -> Self {
         Self {
             session,
             text,
+            named: on_disk.after(session, text),
             read: BTreeMap::new(),
         }
     }
 
-    /// Whether cargo runs `path` while it builds: it is a build script the
-    /// manifest names, or a source of a procedural macro.
+    /// Whether cargo runs `path` while it builds: a manifest names it for
+    /// that, or it is a source of a procedural macro.
     fn build_runs(&mut self, path: &Path) -> bool {
+        if self.named.contains(path) {
+            return true;
+        }
         let root = self.session.root.clone();
         let folders = path.ancestors().skip(1);
         for folder in folders.take_while(|folder| folder.starts_with(&root)) {
@@ -181,7 +242,10 @@ impl<'a> Manifests<'a> {
             let is_test = inside.components().next().is_some_and(|first| {
                 matches!(first, Component::Normal(name) if TEST_FOLDERS.iter().any(|t| name == *t))
             });
-            return names_script(manifest, inside) || (is_macro(manifest) && !is_test);
+            let is_named = named_files(folder, manifest)
+                .iter()
+                .any(|file| file == path);
+            return is_named || (is_macro(manifest) && !is_test);
         }
         false
     }
@@ -194,12 +258,10 @@ impl<'a> Manifests<'a> {
                 let path = folder.join(MANIFEST_NAME);
                 let reviewed = session.files.iter().find(|file| file.path == path);
                 let text = match reviewed {
-                    Some(file) if file.is_going() => return None,
-                    Some(file) if text == Text::Proposed && waits(file) => file.after_text(),
-                    Some(file) => file.reconstruct_final_text(),
-                    None => read_manifest(&path)?,
+                    Some(file) => reviewed_text(file, text),
+                    None => read_manifest(&path),
                 };
-                text.parse().ok()
+                text?.parse().ok()
             })
             .as_ref()
     }
@@ -215,27 +277,45 @@ fn is_macro(manifest: &Table) -> bool {
     let Some(lib) = manifest.get("lib") else {
         return false;
     };
-    ["proc-macro", "proc_macro"]
-        .iter()
-        .any(|key| lib.get(key).and_then(Value::as_bool) == Some(true))
+    let is_on = |key| lib.get(key).and_then(Value::as_bool) == Some(true);
+    let is_type = |key| {
+        let types = lib.get(key).map_or(&[][..], one_or_more);
+        types.iter().any(|kind| kind.as_str() == Some(MACRO_TYPE))
+    };
+    ["proc-macro", "proc_macro"].into_iter().any(is_on)
+        || ["crate-type", "crate_type"].into_iter().any(is_type)
 }
 
-/// Whether `manifest` names `inside`, a path from its folder, as a build
-/// script.
-fn names_script(manifest: &Table, inside: &Path) -> bool {
-    let Some(build) = manifest.get("package").and_then(|p| p.get("build")) else {
-        return false;
-    };
-    let is_it = |script: &Value| {
-        // Comparing by components drops a leading `./`.
-        script.as_str().is_some_and(|script| {
-            let script = Path::new(script);
-            script.strip_prefix(".").unwrap_or(script) == inside
-        })
-    };
-    build
-        .as_array()
-        .map_or_else(|| is_it(build), |scripts| scripts.iter().any(is_it))
+/// The values of a key that takes one or a list.
+fn one_or_more(value: &Value) -> &[Value] {
+    let list = value.as_array().map(Vec::as_slice);
+    list.unwrap_or(std::slice::from_ref(value))
+}
+
+/// The files that the `manifest` in `folder` names for a build to run: build
+/// scripts, and the source of a procedural macro.
+fn named_files(folder: &Path, manifest: &Table) -> Vec<PathBuf> {
+    let scripts = manifest.get("package").and_then(|p| p.get("build"));
+    let source = manifest.get("lib").filter(|_| is_macro(manifest));
+    let source = source.and_then(|lib| lib.get("path"));
+    let named = scripts.into_iter().chain(source).flat_map(one_or_more);
+    let named = named.filter_map(Value::as_str);
+    named.map(|file| resolved(&folder.join(file))).collect()
+}
+
+/// `path` without `.` and `..`.
+fn resolved(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for part in path.components() {
+        match part {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                out.pop();
+            }
+            part => out.push(part),
+        }
+    }
+    out
 }
 
 #[cfg(test)]
