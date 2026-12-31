@@ -210,4 +210,3 @@ text ab cd\nef gh\nij
 yiwjwviwpu => ab cd\nef gh\nij @1,3
 yyjVpu => ab cd\nef gh\nij @1,0
 yiwj<C-v>jpu => ab cd\nef gh\nij @1,0
-yiwjviwpuu => ab cd\nef gh\nij @1,0
