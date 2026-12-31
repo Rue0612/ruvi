@@ -432,7 +432,7 @@ mod tests {
         )
         .unwrap();
         let (_cfg, theme, warning) = RuviConfig::load_with_theme(&paths);
-        assert_eq!(theme, crate::theme::builtin_catppuccin_mocha(true));
+        assert_eq!(theme, crate::theme::builtin_default(None));
         let warning = warning.expect("must report combined startup warnings");
         assert!(warning.contains("scroll_off"), "{warning}");
         assert!(warning.contains("(+1 more, see the log)"), "{warning}");
