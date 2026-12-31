@@ -104,6 +104,9 @@ pub(super) fn only_on_timeline(session: &FlowSession, at: usize) -> bool {
         .card
         .as_ref()
         .is_some_and(|card| card.folder.is_some() && card.map.is_none() && card.place.is_none());
+    if session.layout.is_code() {
+        return false;
+    }
     in_folder || session.folders.contains(&node.id)
 }
 

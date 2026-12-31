@@ -2,8 +2,8 @@
 
 use ruvi_core::git_signs::FileState;
 use ruvi_tui::ui::{
-    Block, CellGrid, CellModifiers, Color, CursorShape, Span, UiTheme, draw_block, file_icon,
-    put_spans, select_block_row,
+    Block, BlockRow, CellGrid, CellModifiers, Color, CursorShape, Span, UiTheme, draw_block,
+    file_icon, put_spans, select_block_row,
 };
 
 use super::layout::Layout;
@@ -70,14 +70,15 @@ impl FileTree {
         let shown = self.entries.iter().enumerate().skip(scroll);
         for (row, (index, entry)) in (list.row..list.row + list.height).zip(shown) {
             let selected = index == self.selected;
-            let bg = if selected {
-                let bg = select_block_row(grid, row, layout.row, theme);
+            let look = if selected {
+                let look = select_block_row(grid, row, layout.row, theme);
                 if self.prompt.is_none() && self.side.has_keys() {
-                    grid.set_cursor(Some((row, list.col)), CursorShape::Block);
+                    let name = self.name_col(entry).min(list.width.saturating_sub(1));
+                    grid.set_cursor(Some((row, list.col + name)), CursorShape::Block);
                 }
-                bg
+                look
             } else {
-                theme.block_bg()
+                BlockRow::plain(theme.block_bg())
             };
             let mark = self.marks.of(&entry.path).map(|state| match state {
                 FileState::Modified => ("M", theme.git.changed),
@@ -85,27 +86,35 @@ impl FileTree {
                 FileState::Untracked => ("?", theme.git.added),
             });
             let room = list.width.saturating_sub(mark.map_or(0, |_| MARK_COLS));
-            let spans = self.entry_spans(entry, selected, mark.map(|(_, color)| color), theme);
-            put_spans(grid, row, list.col, &spans, usize::from(room), bg);
+            let spans = self.entry_spans(entry, look, mark.map(|(_, color)| color), theme);
+            put_spans(grid, row, list.col, &spans, usize::from(room), look.bg);
             if let Some((letter, color)) = mark
                 && list.width >= MARK_COLS
             {
                 let span = [(letter.to_owned(), color, CellModifiers::BOLD)];
-                put_spans(grid, row, list.col + list.width - 1, &span, 1, bg);
+                look.put(grid, (row, list.col + list.width - 1), &span, 1);
             }
         }
+    }
+
+    /// Columns before the name of an entry. The cursor goes after them: an icon
+    /// may be drawn wider than its cell, and the cursor would cut it.
+    fn name_col(&self, entry: &FileTreeEntry) -> u16 {
+        let lines = entry.depth.saturating_mul(display_width(GUIDE));
+        let before = lines.saturating_add(display_width(&self.entry_icon(entry)));
+        u16::try_from(before).unwrap_or(u16::MAX)
     }
 
     /// The lines, icon and name of an entry, with what the filter found.
     fn entry_spans(
         &self,
         entry: &FileTreeEntry,
-        selected: bool,
+        look: BlockRow,
         mark_fg: Option<Color>,
         theme: &UiTheme,
     ) -> Vec<Span> {
         let icon_fg = if entry.is_dir {
-            theme.statusline_mode_bg
+            theme.file_icons.folder.unwrap_or(theme.statusline_mode_bg)
         } else {
             theme.file_icons.get(file_icon(&entry.name).1)
         };
@@ -114,6 +123,8 @@ impl FileTree {
         } else {
             mark_fg.unwrap_or(theme.float_fg)
         };
+        let (icon_fg, name_fg) = (look.fg(icon_fg), look.fg(name_fg));
+        let selected = look.is_selected();
         let mods = if selected {
             CellModifiers::BOLD | CellModifiers::MARKED
         } else if entry.is_dir {
@@ -127,15 +138,15 @@ impl FileTree {
             CellModifiers::NONE
         };
         let mut spans = vec![
-            (GUIDE.repeat(entry.depth), theme.gutter_fg, base),
-            (self.entry_icon(entry), icon_fg, base),
+            (GUIDE.repeat(entry.depth), look.fg(theme.gutter_fg), base),
+            (self.entry_icon(entry), icon_fg, look.weight(base)),
         ];
         match found(&entry.name, &self.filter_query) {
             Some((start, end)) => spans.extend([
                 (entry.name[..start].to_owned(), name_fg, mods),
                 (
                     entry.name[start..end].to_owned(),
-                    theme.float_border_fg,
+                    look.found_fg(theme.found_fg(theme.float_border_fg)),
                     mods | CellModifiers::BOLD,
                 ),
                 (entry.name[end..].to_owned(), name_fg, mods),

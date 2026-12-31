@@ -10,7 +10,7 @@ use crate::ui::PluginRole;
 use crate::ui::grid::{CellGrid, CellModifiers, Color};
 use crate::ui::render::UiTheme;
 
-use super::cards::{BAR, CardsFrame, EDGE, text_color, trail_runs};
+use super::cards::{BAR, CardsFrame, EDGE, TRAIL_SEPARATOR, text_color, trail_runs};
 use super::map::put_text;
 
 /// Marks what waits for the user.
@@ -95,7 +95,11 @@ fn draw_names(names: &ViewNames, area: Rect, grid: &mut CellGrid, theme: &UiThem
     for (layout, name, start, wide) in &places {
         let (bg, fg, bar, weight) = if *layout == names.shown {
             let weight = CellModifiers::BOLD | CellModifiers::MARKED;
-            (theme.map.selected_bg, theme.fg, BAR, weight)
+            if theme.map.blocks {
+                (theme.cursorline_bg, theme.fg, " ", weight)
+            } else {
+                (theme.map.selected_bg, theme.fg, BAR, weight)
+            }
         } else {
             let muted = theme.plugin_fg(PluginRole::Muted);
             (theme.bg, muted, " ", CellModifiers::NONE)
@@ -140,10 +144,12 @@ fn put(
 
 /// The cards that wait as the most that fits in `room` columns: with words
 /// and the key, without the key, or only the mark and the number.
-fn waiting_text(waiting: &WaitingCards, room: usize) -> Option<(String, &str)> {
-    let short = format!("{WAITS} {}", waiting.count);
+fn waiting_text(waiting: &WaitingCards, in_block: bool, room: usize) -> Option<(String, &str)> {
+    // A block has an empty column at both ends.
+    let (before, after) = if in_block { (" ", " ") } else { ("", "") };
+    let short = format!("{before}{WAITS} {}{after}", waiting.count);
     let verb = if waiting.count == 1 { "needs" } else { "need" };
-    let long = format!("{short} {verb} you");
+    let long = format!("{before}{WAITS} {} {verb} you{after}", waiting.count);
     let key = waiting.key.as_str();
     let with_key = [(long.clone(), key), (long, ""), (short, "")];
     with_key.into_iter().find(|(text, key)| {
@@ -170,7 +176,10 @@ pub(super) fn draw_first_row(
     // The way here gives up its room before the cards that wait do.
     let waiting = frame.waiting.filter(|waiting| waiting.count > 0);
     let after = room.saturating_sub(wide + GAP);
-    let notice = waiting.and_then(|w| waiting_text(w, after).or_else(|| waiting_text(w, room)));
+    let notice = waiting.and_then(|w| {
+        let text = |room| waiting_text(w, theme.map.blocks, room);
+        text(after).or_else(|| text(room))
+    });
     let taken = notice.as_ref().map_or(0, |(text, key)| {
         cells(text) + GAP + if key.is_empty() { 0 } else { cells(key) + 1 }
     });
@@ -192,8 +201,12 @@ pub(super) fn draw_first_row(
     if col > start {
         col += u16::try_from(GAP).unwrap_or(0);
     }
-    let warn = text_color(FlowStyle::Warn, theme);
-    let style = (warn, theme.bg, CellModifiers::BOLD);
+    let (fg, bg) = if theme.map.blocks {
+        theme.waiting_block()
+    } else {
+        (text_color(FlowStyle::Warn, theme), theme.bg)
+    };
+    let style = (fg, bg, CellModifiers::BOLD);
     col += put(grid, (area.row, col), &text, end.saturating_sub(col), style);
     let key_fg = theme.plugin_fg(PluginRole::Key);
     let style = (key_fg, theme.bg, CellModifiers::NONE);
@@ -206,22 +219,30 @@ pub(super) fn draw_first_row(
     );
 }
 
-/// The summary, or the way to the map on screen.
+/// The summary, or the way to the map on screen. On a map of a program's
+/// parts, the summary names the program and the way goes on to the card.
 fn path<'a>(map: &'a MapLayout, frame: CardsFrame<'a>, theme: &UiTheme) -> Vec<(&'a str, Color)> {
+    let summary = frame.summary.iter();
+    let summary = summary.map(|s| (s.text.as_str(), text_color(s.style, theme)));
+    if map.shape.is_code() {
+        let before = (TRAIL_SEPARATOR, theme.plugin_fg(PluginRole::Muted));
+        let steps = map.trail.iter().map(|step| (step.as_str(), theme.fg));
+        return summary
+            .chain(steps.flat_map(|step| [before, step]))
+            .collect();
+    }
     if map.trail.len() > 1 {
         return trail_runs(&map.trail, theme);
     }
     if let Some(level) = &map.level {
         let muted = theme.plugin_fg(PluginRole::Muted);
-        let title = [(frame.title, muted), (super::cards::TRAIL_SEPARATOR, muted)];
+        let title = [(frame.title, muted), (TRAIL_SEPARATOR, muted)];
         return title
             .into_iter()
             .chain([(level.as_str(), theme.fg)])
             .collect();
     }
-    let summary = frame.summary.iter();
-    let runs = summary.map(|s| (s.text.as_str(), text_color(s.style, theme)));
-    runs.collect()
+    summary.collect()
 }
 
 #[cfg(test)]

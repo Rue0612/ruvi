@@ -96,6 +96,20 @@ A click selects a card or a view, a right click opens the card's menu, and dragg
 | Line under the folders, arrow of the timeline | The color of `accent` |
 | What is off the screen | The color of `ok` |
 
+A theme with `map_blocks = true` draws the same cards as flat blocks ([0129](../decisions/0129-a-strong-color-on-a-map-needs-you.md)), so that a strong color means that something needs you. These differ:
+
+| On screen | Theme key |
+| --- | --- |
+| Card that waits, `▲ 2 need you` | `map_waiting_bg`, or the color of `warn` |
+| Selected card: all of it but its bar | `map_selected_bg`, `map_selected_fg` |
+| Text of any other card | `fg` for its title and what warns, which is bold; `plugin_muted_fg` for the rest |
+| Heading, and the line beside it | The color of its style |
+| View on screen | `cursorline_bg` |
+
+![The board as blocks](https://raw.githubusercontent.com/Rue0612/ruvi-media/d613c36dd0d0ee9295b0ec59b2ac34ac3939e31f/ruvi/map-blocks/board.png)
+
+![The timeline as blocks](https://raw.githubusercontent.com/Rue0612/ruvi-media/d613c36dd0d0ee9295b0ec59b2ac34ac3939e31f/ruvi/map-blocks/timeline.png)
+
 ## Idea or terminal
 
 - **Keep:** the same cards in every view and the selected one kept; that they move there, and that it can be turned off; the count in each heading; what waits for the user and what is off the screen are always said.
@@ -104,6 +118,7 @@ A click selects a card or a view, a right click opens the card's menu, and dragg
 ## Choices
 
 - Three views of one flow, and why `Tab`: [0116](../decisions/0116-one-flow-seen-three-ways.md).
+- Cards as flat blocks, and what a strong color means: [0129](../decisions/0129-a-strong-color-on-a-map-needs-you.md).
 - A layout of the map, not a screen of its own: [0107](../decisions/0107-a-map-can-be-a-board.md), on top of [0042](../decisions/0042-one-map-two-layouts.md).
 
 ## Not built yet

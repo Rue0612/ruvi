@@ -4,6 +4,16 @@
 use super::*;
 
 impl EditorState {
+    /// Monotonic revision advanced whenever the set of open buffers or their paths changes.
+    #[must_use]
+    pub const fn buffers_revision(&self) -> u64 {
+        self.buffers_revision
+    }
+
+    pub(super) const fn bump_buffers_revision(&mut self) {
+        self.buffers_revision = self.buffers_revision.wrapping_add(1);
+    }
+
     /// Opens `path` and takes the user to it, as [`Self::go_to_buffer`] does.
     ///
     /// # Errors

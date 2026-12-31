@@ -10,18 +10,20 @@ use ruvi_core::tx::BufferVersion;
 use tokio::sync::mpsc as async_mpsc;
 
 use super::LspClient;
-use super::manager::{
-    AttachState, LspManager, ServerDefinition, ServerKey, StartComplete, StartFinished,
-};
+use super::manager::{AttachState, LspManager, ServerKey, StartFinished};
 use super::refactor::{self, RefactorRequest};
 use super::sync::Notifier;
-use super::sync_pending::{PendingDoc, Question, spawn_completion, spawn_inlay_hints, spawn_nav};
+use super::sync_pending::{
+    PendingDoc, Question, spawn_completion, spawn_find, spawn_inlay_hints, spawn_nav,
+};
 use super::sync_status::LspStatus;
 use super::sync_types::{
     DiagnosticsUpdate, DocUpdate, SyncCommand, SyncNotice, absolute, content_changes,
     encode_did_change_full, encode_did_open, encode_did_save, latest_text_from_changes,
 };
 use super::uri::{path_to_uri, uri_to_path};
+
+mod servers;
 
 /// Open documents and the servers each one is attached to (or awaiting).
 pub(super) struct Documents {
@@ -99,65 +101,10 @@ impl Documents {
             | SyncCommand::Completion(_)
             | SyncCommand::Resolve(_)
             | SyncCommand::InlayHints(_)
+            | SyncCommand::Find(_)
             | SyncCommand::Refactor(_)
             | SyncCommand::Reload(_)
             | SyncCommand::Restart(_) => {}
-        }
-    }
-
-    /// Replaces server definitions, aborting in-flight startups and stopping
-    /// stale servers concurrently. Waiting questions stay until the editor
-    /// announces their files again.
-    pub(super) async fn reload(&mut self, definitions: Vec<ServerDefinition>) {
-        let stopped = self.manager.set_definitions(definitions).await;
-        self.forget_servers(&stopped);
-    }
-
-    /// Stops the server called `name` (all when `None`), also while it is
-    /// starting. Waiting questions stay, as in [`Self::reload`].
-    pub(super) async fn restart(&mut self, name: Option<&str>) {
-        let stopped = self
-            .manager
-            .stop_where(|key| name.is_none_or(|name| key.name == name))
-            .await;
-        self.forget_servers(&stopped);
-    }
-
-    fn forget_servers(&mut self, stopped: &[ServerKey]) {
-        for doc in self.pending.values_mut() {
-            doc.servers.clear();
-        }
-        self.open.retain(|_, keys| {
-            keys.retain(|key| !stopped.contains(key));
-            !keys.is_empty()
-        });
-        self.published
-            .retain(|(_, server), _| !stopped.iter().any(|key| key.name == *server));
-    }
-
-    /// Applies a completed background server startup: sends `didOpen` with
-    /// the newest text of every file that waited for it, and answers the
-    /// questions that no longer need to wait.
-    pub(super) fn finish_start(&mut self, finished: StartFinished) {
-        let (key, client) = match self.manager.finish_start(finished) {
-            StartComplete::Ignored => return,
-            StartComplete::Failed(key) => (key, None),
-            StartComplete::Attached(key, client) => (key, Some(client)),
-        };
-        let waiting: Vec<PathBuf> = self
-            .pending
-            .iter()
-            .filter(|(_, doc)| doc.servers.contains(&key))
-            .map(|(path, _)| path.clone())
-            .collect();
-        for path in waiting {
-            if let Some(client) = &client {
-                self.attach_started(&path, &key, client);
-            }
-            if let Some(doc) = self.pending.get_mut(&path) {
-                doc.servers.retain(|k| k != &key);
-            }
-            self.answer_ready(&path);
         }
     }
 
@@ -208,6 +155,9 @@ impl Documents {
                 }
                 Question::InlayHints(request, notices) => {
                     spawn_inlay_hints(clients.to_vec(), request, &notices);
+                }
+                Question::Find(request, notices) => {
+                    spawn_find(clients.to_vec(), request, &notices);
                 }
                 Question::Completion(request, notices) => {
                     spawn_completion(clients.to_vec(), request, &notices);

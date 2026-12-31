@@ -1,4 +1,6 @@
 use super::*;
+use crate::ui::PluginRole;
+use crate::ui::flow::card_folder::folder_tint;
 use crate::ui::flow::card_text::{PROGRESS_EMPTY, PROGRESS_FILLED};
 use crate::ui::grid::Cell;
 use ruvi_core::flow::map::{MapSizes, MapView};
@@ -298,7 +300,8 @@ fn a_muted_card_is_fainter_than_the_others() {
     let drawn = draw(&store, &MapView::default(), AREA, &[]);
     let theme = UiTheme::default();
     assert_eq!(drawn.color("claude-1"), theme.fg);
-    assert_eq!(drawn.color("claude-2"), theme.plugin_fg(PluginRole::Muted));
+    let bg = drawn.bg("claude-2");
+    assert_eq!(drawn.color("claude-2"), muted_on(bg, &theme));
 }
 
 #[test]

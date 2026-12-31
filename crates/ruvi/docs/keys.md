@@ -5,9 +5,14 @@ Every default key by mode. `<leader>` is Space. Any key here can be changed or d
 ## Normal mode
 
 - `<leader>sf` / `<leader>sg` — Find files / text (`:help picker`)
+- `<leader>sd` — Find a problem in the open files (`:help picker`)
+- `<leader>s/` — Find text in the open files (`:help picker`)
+- `<leader>/` — Find a line of this file (`:help picker`)
 - `<leader>sw` — Find the word under the cursor (`:help picker`)
 - `<leader>sh` / `<leader>sk` / `<leader>sc` — Find help / keys / commands (`:help picker`)
-- `<leader>sr` — Find files in Ruvi's config folder (`:help picker`)
+- `<leader>ss` — Choose among all the searches (`:help picker`)
+- `<leader>sr` — Open the last search again (`:help picker`)
+- `<leader>sn` — Find files in Ruvi's config folder (`:help picker`)
 - `<leader>s.` — Recent files (`:help picker`)
 - `<leader><leader>` — Open tabs (`:help picker`)
 - `\` — File tree (`:help file_tree`)
@@ -21,6 +26,8 @@ Every default key by mode. `<leader>` is Space. Any key here can be changed or d
 - `<leader>hp` — List what waits for you in the chats (`:help keys`, Chat tab)
 - `K` — Documentation (`:help lsp`)
 - `grd` / `gd` / `grD` / `grt` / `gri` / `grr` — Definition / definition / declaration / type / implementation / references (`:help lsp`)
+- `gO` — Find a function, type or other symbol of this file (`:help picker`)
+- `gW` — The same in the whole project (`:help picker`)
 - `grn` — Rename the symbol (`:help lsp`)
 - `<leader>uh` — Toggle inlay hints (`:help lsp`)
 - `gra` — Code actions, also in Visual mode (`:help lsp`)
@@ -41,7 +48,7 @@ Every default key by mode. `<leader>` is Space. Any key here can be changed or d
 - `<C-w>s` / `<C-w>v` — Only say the file is already open: there are no splits (`:help window-placement`)
 - `<C-w>w` / `<C-w>W` / `<C-w>h` / `<C-w>j` / `<C-w>k` / `<C-w>l` — Move between windows
 - `<C-w>=` / `<C-w><` / `<C-w>>` / `<C-w>+` / `<C-w>-` — Resize windows
-- `gt` / `gT` — Next / previous tab
+- `gt` / `gT` — Next / previous tab; `3gt` goes to the third tab, and `3gT` goes three back
 - `u` / `<C-r>` / `.` — Undo / redo / repeat
 - `q{reg}` / `@{reg}` / `@@` — Record / replay a macro
 - `p` / `P` — Paste after / before
@@ -142,7 +149,7 @@ When the review comes with a map, opening it shows the map, and you can answer f
 - `<leader>htv` — Next view: side by side, inline, recommended
 - `<leader>htm` — Switch between the map and the code; in the map tab's code, between browsing and editing (`:help map-code`)
 - `<leader>hto` — Switch the minimap between this level and the whole map (`:help map-minimap`)
-- `<leader>hf` — Finish: apply what you accepted. Asks first, naming the files, when one can run without you calling it: build scripts, macros and settings, git hooks, editor and AI agent settings, CI jobs. Also asks when files go to the trash, and names them. Every file you accepted changes in is saved, also the ones you have open. If one has unsaved changes of yours, they are saved too, and the question names the file first. Undo takes the change back in the file you have open: save to write that. Nothing is applied when a file changed on disk or is read-only
+- `<leader>hf` — Finish: apply what you accepted. Asks first, naming the files, when one can run without you calling it: build scripts, macros and settings, git hooks, editor and AI agent settings, CI jobs. Also asks when files go to the trash, and names them. While a change has no answer, it says how many have none and asks too, because the review ends for them. Every file you accepted changes in is saved, also the ones you have open. If one has unsaved changes of yours, they are saved too, and the question names the file first. Undo takes the change back in the file you have open: save to write that. Nothing is applied when a file changed on disk or is read-only
   - If a file with accepted changes is no longer what the review showed (changed, deleted, created, or now behind a link), nothing is applied and the review stays open. Reject that file to apply the rest
   - A deleted file also stays when it has unsaved changes, when Git ignores it (so has no copy of it), or when it can't be shown whole (binary or too large)
 - A plugin can update an open review when your files change, such as after you accept another one. Your answers stay on the changes that are still the same, and so do your edits. Any other change waits for you again
@@ -223,7 +230,7 @@ Some plugins send a map with a project in the middle and its cards around it, su
 - `-` on the outer map — Close a map that was opened from another one (the last line then shows `- out`)
 - `zo` / `zi` — See the map from afar, with narrower cards that say less, or close again. Only on a map that plugins divide into inner maps
 - `m` — Go to the chat of that plugin you were in last (`m` in a chat comes back to the map)
-- `<Tab>` / `<S-Tab>` — See the same cards as a board or a timeline, when the plugin has them (`:help map-board`)
+- `<Tab>` / `<S-Tab>` — See the same cards as a board or a timeline, when the plugin has them (`:help map-board`), or a program's parts in another way (`:help map-parts`)
 - `<C-n>` — Next card that waits for you, also on another map
 - `q` — Close the map
 
@@ -251,6 +258,21 @@ A timeline can have folders over it, such as the versions of a project. One is o
 
 A line joins the folders that follow one another. A folder whose cards have no step, such as one that is all done, shows them as a list. The cards a folder counts but doesn't show are done. `<C-n>` opens the folder of the card that waits for you. Folders that don't fit are named over the others.
 
+### A map of a program's parts (`map-parts`)
+
+Some plugins map the parts of a program, such as `:Harness code-map` of `ruvi-harness`. The first line names two ways to see them, and `<Tab>` goes from one to the other, on the same part.
+
+**By module** goes in one step at a time:
+
+- `<CR>` — On a folder: what is in it. On a part: that part alone, with those that use it over it, those it uses under it, and what the plugin says about it in a box beside it. On one of these: go to it
+- `-` — Back out, one step
+
+A dashed line comes from a part that uses this one, and a solid line goes to a part that it uses. A folder has a tab, and `/` after its name; a part has a bar on its left.
+
+**From above** shows every part, without the folders. Only the lines of the selected part show, and the view goes where most of them are. The last line says what the two kinds of line are, and how many of the cards they go to are off the screen (`+3 off screen`).
+
+`a`, `q`, the keys of a card and the mouse work as on a map of cards. There is no minimap, so `o` is free for the plugin.
+
 ### Reviewing on the map (`map-review`)
 
 Each node of a review's map asks about its own changes. The bar at the bottom shows how many you accepted (`✓`) and rejected (`✗`) and how many wait (`·`), with the keys.
@@ -258,7 +280,7 @@ Each node of a review's map asks about its own changes. The bar at the bottom sh
 - `<CR>` on the first box — Start: shows the code of the first change that waits
 - `y` — Accept what this node is about, and go to the next node that waits
 - `n` — Reject it; asks for a reason, as `<leader>hrh` does, and goes to the next
-- After the last answer, Ruvi asks whether to apply. `<leader>hf` finishes earlier and `<leader>hq` quits, applying nothing
+- After the last answer, Ruvi asks whether to apply. `<leader>hf` finishes earlier, after asking, and `<leader>hq` quits, applying nothing
 
 `y` counts only once the whole change was on the screen, for `question_delay` (`:help options`). If part of it is further down, `y` scrolls there instead, and you answer when you have read it. When the text of a change is different from what you read, you have to see it again.
 

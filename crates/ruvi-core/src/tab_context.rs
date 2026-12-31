@@ -7,27 +7,16 @@
 //! metadata from window layout operations.
 
 use std::collections::BTreeMap;
-use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use thiserror::Error;
 
 use crate::editor::TabId;
-use crate::sandbox::{lead_plugin, metadata_without_links, read_small};
+use crate::sandbox::{GIT_DIR, GitDirs, lead_plugin, metadata_without_links};
 
-/// Maximum number of bytes read from a `.git` file or worktree `gitdir` pointer.
-const MAX_GITFILE_BYTES: u64 = 4096;
 /// Maximum ancestor directories walked when searching for a worktree `.git` file.
 const MAX_ANCESTOR_DEPTH: usize = 128;
-/// Prefix of a git worktree `.git` pointer file.
-const GITDIR_PREFIX: &str = "gitdir:";
-/// Directory name of a Git metadata folder or pointer file.
-const DOT_GIT_NAME: &str = ".git";
-/// Directory name holding per-worktree metadata inside `<main>/.git/`.
-const WORKTREES_DIR_NAME: &str = "worktrees";
-/// Filename inside `<main>/.git/worktrees/<name>/` pointing back to `<wt>/.git`.
-const BACK_POINTER_NAME: &str = "gitdir";
 
 /// Root directory and metadata associated with a single editor tabpage.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -192,12 +181,15 @@ pub fn validate_tab_root(
 
 /// Resolves the canonical main repository root for a verified git worktree `dir`.
 ///
-/// Walks ancestors of `dir` to the nearest `.git` entry without spawning `git`.
-/// Returns `Some(main_repo_root)` only when:
+/// Walks ancestors of `dir` to the nearest `.git` entry without spawning `git`,
+/// then delegates verification to [`GitDirs`]. Returns `Some(main_repo_root)`
+/// (via [`GitDirs::repository`], supporting both standard and bare
+/// repositories) only when:
 /// 1. The nearest `.git` entry is a regular file (never a symlink) containing a
-///    valid `gitdir: <path>` pointing to `<main_repo>/.git/worktrees/<name>`.
-/// 2. `<main_repo>/.git` is a real directory.
-/// 3. `<main_repo>/.git/worktrees/<name>/gitdir` is a regular file pointing back
+///    valid `gitdir: <path>` pointing to `<common>/worktrees/<name>`.
+/// 2. `<common>` is a valid git directory (`HEAD` file, `objects` directory, and
+///    no `commondir` file) referenced by `<admin>/commondir`.
+/// 3. `<common>/worktrees/<name>/gitdir` is a regular file pointing back
 ///    to `<worktree_root>/.git` (bidirectional verification prevents a forged
 ///    `.git` file from spoofing a trusted main repository).
 ///
@@ -211,56 +203,8 @@ pub fn resolve_worktree_main_root(dir: &Path) -> Option<PathBuf> {
     }
 
     let wt_root = find_nearest_worktree_root(&canon_dir)?;
-    let dot_git = wt_root.join(DOT_GIT_NAME);
-    let gitdir_line = read_single_line_regular_file(&dot_git)?;
-    let target = gitdir_line.strip_prefix(GITDIR_PREFIX)?.trim();
-    if target.is_empty() {
-        return None;
-    }
-
-    let gitdir_path = resolve_relative_to(&wt_root, Path::new(target));
-    let canon_gitdir = fs::canonicalize(&gitdir_path).ok()?;
-    if !canon_gitdir.is_dir() {
-        return None;
-    }
-
-    // Must be `<main_repo>/.git/worktrees/<name>`.
-    let worktrees_dir = canon_gitdir.parent()?;
-    if worktrees_dir.file_name() != Some(OsStr::new(WORKTREES_DIR_NAME)) {
-        return None;
-    }
-    let main_dot_git = worktrees_dir.parent()?;
-    if main_dot_git.file_name() != Some(OsStr::new(DOT_GIT_NAME)) {
-        return None;
-    }
-    if !fs::symlink_metadata(main_dot_git)
-        .ok()?
-        .file_type()
-        .is_dir()
-    {
-        return None;
-    }
-    let main_root = main_dot_git.parent()?;
-    if !main_root.is_dir() {
-        return None;
-    }
-
-    // Bidirectional check: `<main_repo>/.git/worktrees/<name>/gitdir` must
-    // point back to `<wt_root>/.git`.
-    let back_file = canon_gitdir.join(BACK_POINTER_NAME);
-    let back_line = read_single_line_regular_file(&back_file)?;
-    let back_path = resolve_relative_to(&canon_gitdir, Path::new(&back_line));
-    if back_path.file_name() != Some(OsStr::new(DOT_GIT_NAME)) {
-        return None;
-    }
-    let back_parent = back_path.parent()?;
-    let canon_back_parent = fs::canonicalize(back_parent).ok()?;
-    let canon_wt_root = fs::canonicalize(&wt_root).ok()?;
-    if canon_back_parent != canon_wt_root {
-        return None;
-    }
-
-    fs::canonicalize(main_root).ok()
+    let git = GitDirs::find_linked_worktree(&wt_root)?;
+    Some(git.repository().to_path_buf())
 }
 
 /// Finds the nearest ancestor of `canon_dir` containing a regular `.git` file.
@@ -269,7 +213,7 @@ pub fn resolve_worktree_main_root(dir: &Path) -> Option<PathBuf> {
 /// or a symlink (refused for security).
 fn find_nearest_worktree_root(canon_dir: &Path) -> Option<PathBuf> {
     for ancestor in canon_dir.ancestors().take(MAX_ANCESTOR_DEPTH) {
-        let dot_git = ancestor.join(DOT_GIT_NAME);
+        let dot_git = ancestor.join(GIT_DIR);
         match fs::symlink_metadata(&dot_git) {
             Ok(meta) if meta.file_type().is_file() => return Some(ancestor.to_path_buf()),
             Ok(_) => return None,
@@ -280,46 +224,24 @@ fn find_nearest_worktree_root(canon_dir: &Path) -> Option<PathBuf> {
     None
 }
 
-/// Reads a small regular (non-symlink) UTF-8 file containing exactly one
-/// non-empty line and no NUL bytes.
-fn read_single_line_regular_file(path: &Path) -> Option<String> {
-    let meta = fs::symlink_metadata(path).ok()?;
-    if !meta.file_type().is_file() {
-        return None;
-    }
-    let bytes = read_small(path, MAX_GITFILE_BYTES).ok()?;
-    if bytes.contains(&0) {
-        return None;
-    }
-    let text = String::from_utf8(bytes).ok()?;
-    let mut non_empty = text
-        .lines()
-        .map(|line| line.trim_end_matches('\r'))
-        .filter(|line| !line.is_empty());
-    let first = non_empty.next()?.to_owned();
-    if non_empty.next().is_some() {
-        return None;
-    }
-    Some(first)
-}
-
-fn resolve_relative_to(base: &Path, target: &Path) -> PathBuf {
-    if target.is_relative() {
-        base.join(target)
-    } else {
-        target.to_path_buf()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sandbox::MAX_UNTRUSTED_BYTES;
     use tempfile::tempdir;
 
-    fn make_fake_worktree(main_repo: &Path, wt_dir: &Path, name: &str, write_back_ptr: bool) {
-        let wt_meta = main_repo.join(".git/worktrees").join(name);
+    fn make_fake_common_worktree(
+        common_git: &Path,
+        wt_dir: &Path,
+        name: &str,
+        write_back_ptr: bool,
+    ) {
+        fs::create_dir_all(common_git.join("objects")).unwrap();
+        fs::write(common_git.join("HEAD"), "ref: refs/heads/main\n").unwrap();
+        let wt_meta = common_git.join("worktrees").join(name);
         fs::create_dir_all(&wt_meta).unwrap();
         fs::create_dir_all(wt_dir).unwrap();
+        fs::write(wt_meta.join("commondir"), "../..\n").unwrap();
         fs::write(
             wt_dir.join(".git"),
             format!("gitdir: {}\n", wt_meta.display()),
@@ -329,6 +251,10 @@ mod tests {
             let back = wt_dir.join(".git");
             fs::write(wt_meta.join("gitdir"), format!("{}\n", back.display())).unwrap();
         }
+    }
+
+    fn make_fake_worktree(main_repo: &Path, wt_dir: &Path, name: &str, write_back_ptr: bool) {
+        make_fake_common_worktree(&main_repo.join(".git"), wt_dir, name, write_back_ptr);
     }
 
     #[test]
@@ -353,8 +279,44 @@ mod tests {
             "gitdir: ../main/.git/worktrees/wt-rel\n",
         )
         .unwrap();
+        fs::write(wt_meta.join("commondir"), "../..\n").unwrap();
         fs::write(wt_meta.join("gitdir"), "../../../../wt-rel/.git\n").unwrap();
         assert_eq!(resolve_worktree_main_root(&wt_rel), Some(expected));
+    }
+
+    #[test]
+    fn resolve_worktree_supports_bare_repository_and_requires_git_layout() {
+        let tmp = tempdir().unwrap();
+        let bare_repo = tmp.path().join("repo.git");
+        let wt = tmp.path().join("wt-bare");
+        let nested = wt.join("src");
+        make_fake_common_worktree(&bare_repo, &wt, "wt-bare", true);
+        fs::create_dir_all(&nested).unwrap();
+
+        let expected = fs::canonicalize(&bare_repo).unwrap();
+        assert_eq!(resolve_worktree_main_root(&wt), Some(expected.clone()));
+        assert_eq!(resolve_worktree_main_root(&nested), Some(expected.clone()));
+
+        let data = tmp.path().join("plugin-data");
+        fs::create_dir_all(&data).unwrap();
+        let canon_data = fs::canonicalize(&data).unwrap();
+        assert_eq!(
+            validate_tab_root(&wt, &expected, &canon_data, true).unwrap(),
+            fs::canonicalize(&wt).unwrap()
+        );
+
+        // Missing HEAD or objects on common directory is rejected.
+        let no_head = tmp.path().join("no-head.git");
+        let wt_no_head = tmp.path().join("wt-no-head");
+        make_fake_common_worktree(&no_head, &wt_no_head, "wt-no-head", true);
+        fs::remove_file(no_head.join("HEAD")).unwrap();
+        assert_eq!(resolve_worktree_main_root(&wt_no_head), None);
+
+        let no_objects = tmp.path().join("no-objects.git");
+        let wt_no_objects = tmp.path().join("wt-no-objects");
+        make_fake_common_worktree(&no_objects, &wt_no_objects, "wt-no-objects", true);
+        fs::remove_dir(no_objects.join("objects")).unwrap();
+        assert_eq!(resolve_worktree_main_root(&wt_no_objects), None);
     }
 
     #[test]
@@ -414,7 +376,7 @@ mod tests {
 
         let big = tmp.path().join("oversized");
         fs::create_dir_all(&big).unwrap();
-        let len = usize::try_from(MAX_GITFILE_BYTES).unwrap() + 1;
+        let len = usize::try_from(MAX_UNTRUSTED_BYTES).unwrap() + 1;
         let payload = format!("gitdir: {}\n", "a".repeat(len));
         fs::write(big.join(".git"), payload).unwrap();
         assert_eq!(resolve_worktree_main_root(&big), None);

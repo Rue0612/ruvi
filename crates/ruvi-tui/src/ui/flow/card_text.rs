@@ -8,8 +8,8 @@ use crate::ui::grid::CellModifiers;
 use crate::ui::render::UiTheme;
 use crate::ui::sanitize::sanitize_text;
 
+use super::card_ink::Ink;
 use super::card_pen::Pen;
-use super::cards::text_color;
 use super::layers::style_color;
 
 /// One filled cell of a progress bar.
@@ -25,18 +25,17 @@ pub(super) fn draw_line(pen: &mut Pen<'_>, spans: &[FlowSpan], theme: &UiTheme) 
         let free = pen.end.saturating_sub(pen.at.0 + after);
         if let Some(progress) = span.progress {
             let filled = progress.filled(free);
-            let done = style_color(FlowStyle::Ok, theme);
+            let (done, rest) = match pen.ink {
+                Ink::Block(ink) => (ink, ink),
+                _ => (style_color(FlowStyle::Ok, theme), theme.indent_scope_fg),
+            };
             pen.write(&PROGRESS_FILLED.repeat(filled), done, CellModifiers::BOLD);
             let left = PROGRESS_EMPTY.repeat(free - filled);
-            pen.write(&left, theme.indent_scope_fg, CellModifiers::NONE);
+            pen.write(&left, rest, CellModifiers::NONE);
         } else if span.right {
             pen.at.0 += free;
         }
-        pen.write(
-            &span.text,
-            text_color(span.style, theme),
-            CellModifiers::NONE,
-        );
+        pen.write_as(&span.text, span.style, theme);
     }
 }
 

@@ -80,6 +80,10 @@ After the last answer, or on `review.finish`, Ruvi may ask a question before it 
 
 ![Ended review](https://raw.githubusercontent.com/Rue0612/ruvi-media/99377dc91d2f2c15f80c779e0884d18b57d363c3/ruvi/screens-review-framed-2/11-ended.png)
 
+While a change has no answer, `review.finish` always asks, and says how many have none:
+
+![Question with one change not answered](https://raw.githubusercontent.com/Rue0612/ruvi-media/1754cd2a126e295a55394aeebd73d3baf6007f4c/ruvi/finish-asks/one-not-answered.png)
+
 ### 8. Narrow window
 
 At 70 cells the map keeps the selected box and says what is hidden to the side (`10 more ▸`). The bars drop words and cut titles before they drop the counts or keys.
@@ -141,10 +145,14 @@ Options (`:help options`): `textwidth`, `default_minimap`, `max_minimaps`, `map_
 | Accepted; rejected or risk; pending or editing; browsing | `plugin_ok_fg`, `plugin_error_fg`, `plugin_warn_fg`, `plugin_info_fg` |
 | `Review:` and `Map:` | `plugin_accent_fg` |
 | Bars | `statusline_fg`, `statusline_bg` |
-| Step card | `float_bg` mixed toward `fg`, `float_fg`, `dialog_key_fg`, `plugin_muted_fg`; its field `float_bg` |
+| Step card | `dialog_bg`, or `float_bg` mixed with `fg`, `float_fg`, `dialog_key_fg`, `plugin_muted_fg`; its field `float_bg` |
 | Step card: bar and kind | `plugin_info_fg`, `plugin_error_fg`, `plugin_warn_fg`, `plugin_ok_fg` |
 | List of texts: rule and `not kept yet`; heading; title | `plugin_muted_fg`; `fg`; `fg`, bold |
 | Diff | `diff_add_bg`, `diff_delete_bg`, `diff_change_bg`, `diff_text_bg`, `diff_filler_bg` |
+
+A theme with `map_blocks = true` draws the boxes of the map as flat blocks, as on [the board](board.md#colors) ([0129](../decisions/0129-a-strong-color-on-a-map-needs-you.md)): the color of a box is only in its bar, what warns is bold, and the selected box is one block in `map_selected_bg` and `map_selected_fg`.
+
+![The map as blocks](https://raw.githubusercontent.com/Rue0612/ruvi-media/d613c36dd0d0ee9295b0ec59b2ac34ac3939e31f/ruvi/map-blocks/review-map.png)
 
 ## Idea or terminal
 

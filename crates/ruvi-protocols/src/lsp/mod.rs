@@ -20,6 +20,8 @@
 //! - [`completion`]: menu entries, accepting items.
 //! - [`resolve`]: the import of an accepted entry.
 //! - [`snippet`]: a snippet's text and the places the cursor goes through.
+//! - [`symbols`]: what a file defines, for the `gO` list.
+//! - [`project_symbols`]: searching what a project defines, for the `gW` list.
 //! - [`encoding`]: `positionEncoding` negotiation and column conversion.
 //! - [`uri`]: `file://` URIs for local paths.
 //!
@@ -44,16 +46,19 @@ mod manager_roots;
 pub mod navigate;
 pub mod position;
 pub mod progress;
+pub mod project_symbols;
 pub mod refactor;
 pub mod resolve;
 pub mod signature;
 pub mod snippet;
+pub mod symbols;
 pub mod sync;
 mod sync_docs;
 mod sync_pending;
 mod sync_status;
 mod sync_types;
 pub mod uri;
+mod uses;
 
 #[cfg(test)]
 mod complete_tests;
@@ -71,4 +76,6 @@ pub use connection::{Connection, Incoming, RequestError};
 pub use encoding::PositionEncoding;
 pub use lsp_types;
 pub use mailbox::IncomingReceiver;
-pub use manager::{LspManager, ServerDefinition, ServerEvents, ServerKey, WorkspaceTrust};
+pub use manager::{
+    LspManager, ServerDefinition, ServerEvent, ServerEvents, ServerKey, WorkspaceTrust,
+};

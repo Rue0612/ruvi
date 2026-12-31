@@ -4,6 +4,7 @@
 use ruvi_core::debug_view::{DebugAreas, DebugInk, DebugLine, DebugView, OutputKind};
 
 use super::*;
+use crate::ui::block_row::BlockRow;
 
 const OUTPUT_TITLE: &str = " Output ";
 const BADGE: &str = " Debug ";
@@ -66,7 +67,8 @@ fn draw_panel(
         let style = CellModifiers::NONE;
         grid.set_cell_with_char(row, end, '│', theme.divider_fg, theme.bg, None, style);
         if let Some((_, line)) = line {
-            draw_debug_line(line, (row, area.col, end), bg, grid, theme);
+            let look = BlockRow::plain(bg);
+            draw_debug_line(line, (row, area.col, end), look, grid, theme);
         }
     }
 }
@@ -78,14 +80,16 @@ pub fn debug_line_width(line: &DebugLine) -> usize {
     texts.map(|text| text.width()).sum()
 }
 
-/// Draws `line` on `row`, from the column `start` to before `end`.
+/// Draws `line` on `row`, from the column `start` to before `end`, in the
+/// colors of `look`.
 pub fn draw_debug_line(
     line: &DebugLine,
     (row, start, end): (u16, u16, u16),
-    bg: Color,
+    look: BlockRow,
     grid: &mut CellGrid,
     theme: &UiTheme,
 ) {
+    let bg = look.bg;
     let right = sanitize_text(&line.right);
     let width = u16::try_from(right.width()).unwrap_or(u16::MAX);
     // Never more than half of the line: its name matters more.
@@ -93,8 +97,9 @@ pub fn draw_debug_line(
     let mut limit = end;
     if width > 0 {
         let at = end - 1 - width;
-        let fg = theme.gutter_fg;
-        write_span(grid, row, at, end - 1, &right, fg, bg, CellModifiers::NONE);
+        let fg = look.fg(theme.gutter_fg);
+        let style = look.weight(CellModifiers::NONE);
+        write_span(grid, row, at, end - 1, &right, fg, bg, style);
         limit = at - 1;
     }
     let mut col = start;
@@ -104,9 +109,10 @@ pub fn draw_debug_line(
             style |= CellModifiers::BOLD;
         }
         // The selected row of a window, which shows without colors too.
-        if bg == theme.dialog_selected_bg {
+        if look.is_selected() {
             style |= CellModifiers::BOLD | CellModifiers::MARKED;
         }
+        let fg = look.fg(fg);
         col = write_span(grid, row, col, limit, &sanitize_text(text), fg, bg, style);
     }
 }

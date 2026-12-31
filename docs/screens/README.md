@@ -9,6 +9,7 @@ A page doesn't repeat what [`docs/decisions/`](../decisions/README.md) and `:hel
 | Main window | [main-window.md](main-window.md) |
 | Command line and search | [command-line.md](command-line.md) |
 | Earlier messages, and what a program printed | [messages.md](messages.md) |
+| What doesn't work (`:checkhealth`) | [health.md](health.md) |
 | Comparing two files | [diff.md](diff.md) |
 | Questions, and the box every screen uses | [questions.md](questions.md) |
 | Windows of plugins, and the home screen | [plugin-windows.md](plugin-windows.md) |
@@ -19,6 +20,7 @@ A page doesn't repeat what [`docs/decisions/`](../decisions/README.md) and `:hel
 | Key hints | [key-hints.md](key-hints.md) |
 | Packages (`:packages`) | [packages.md](packages.md) |
 | A map of cards, its board and its timeline | [board.md](board.md) |
+| The parts of a program | [program-parts.md](program-parts.md) |
 | Search | [pickers.md](pickers.md) |
 | Messages, `:s` and rename | [messages-and-substitute.md](messages-and-substitute.md) |
 | Tray icon of the services | [tray-icon.md](tray-icon.md) |

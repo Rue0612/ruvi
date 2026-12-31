@@ -37,7 +37,9 @@ use super::snippet_fields::SnippetFields;
 use super::sync_accept::Accepting;
 use super::sync_actions::{OpenMenu, PendingNav, PendingRefactor};
 use super::sync_completion::CompletionState;
+use super::sync_symbols::SymbolAnswers;
 use super::trust::{ServerGate, TrustAnswer, TrustPrompts};
+use super::word_uses::WordState;
 use crate::config::{TrustedRoots, XdgPaths};
 use crate::path_completion::PathLister;
 use crate::servers::load_catalog;
@@ -83,6 +85,10 @@ pub struct LspSync {
     pub(super) snippets: SnippetFields,
     /// Which inlay hints were asked for.
     pub(super) hints: HintRequests,
+    /// The uses of what is under the cursor.
+    pub(super) word: WordState,
+    /// Symbols for the picker to list.
+    pub(super) symbols: SymbolAnswers,
     /// A message for the command line, taken by [`take_message`](Self::take_message).
     pub(super) message: Option<String>,
     /// `$/progress` notifications received since the last [`drain_progress`](Self::drain_progress).
@@ -128,6 +134,8 @@ impl LspSync {
             folders: lister,
             snippets: SnippetFields::default(),
             hints: HintRequests::default(),
+            word: WordState::default(),
+            symbols: SymbolAnswers::default(),
             message: None,
             pending_progress: Vec::new(),
         })
@@ -164,6 +172,8 @@ impl LspSync {
             folders: PathLister::new(false, Arc::new(|| {})),
             snippets: SnippetFields::default(),
             hints: HintRequests::default(),
+            word: WordState::default(),
+            symbols: SymbolAnswers::default(),
             message: None,
             pending_progress: Vec::new(),
         }
@@ -185,6 +195,11 @@ impl LspSync {
                         self.message = Some(OFF_LIMITS_MESSAGE.to_owned());
                     }
                 }
+                SyncNotice::Stopped { server } => {
+                    self.message = Some(format!(
+                        "{server} stopped by itself (:lsprestart starts it again)"
+                    ));
+                }
                 SyncNotice::Diagnostics(update) => {
                     self.pending_diagnostics
                         .retain(|old| old.path != update.path || old.server != update.server);
@@ -193,6 +208,7 @@ impl LspSync {
                 SyncNotice::Nav(reply) => changed |= self.finish_nav(editor, reply),
                 SyncNotice::Refactor(reply) => changed |= self.finish_refactor(editor, reply),
                 SyncNotice::Completion(reply) => changed |= self.finish_completion(editor, reply),
+                SyncNotice::Found(reply) => self.symbols.of_project = Some(reply),
                 SyncNotice::Resolved(reply) => {
                     self.accepting.answer(reply);
                 }
@@ -203,6 +219,7 @@ impl LspSync {
                     self.tracker.forget_all();
                     self.completion.forget_unsupported();
                     self.hints.forget();
+                    self.word = WordState::default();
                 }
                 SyncNotice::Progress(event) => {
                     self.hints.on_progress(&event);
@@ -430,3 +447,7 @@ fn expand_tilde(path: &str) -> PathBuf {
 #[cfg(test)]
 #[path = "sync_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "sync_symbols_tests.rs"]
+mod symbols_tests;

@@ -17,10 +17,20 @@ use super::sync_actions::NO_SERVER;
 
 /// A place in a text: what a question is about.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Place {
-    buffer: BufferId,
+pub(super) struct Place {
+    pub(super) buffer: BufferId,
     version: BufferVersion,
     at: CharIdx,
+}
+
+impl Place {
+    pub(super) fn of_cursor(editor: &EditorState) -> Self {
+        Self {
+            buffer: editor.active_buffer_id(),
+            version: editor.active_buffer().version(),
+            at: editor.cursor(),
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -88,11 +98,7 @@ impl LspSync {
             self.signature.pending = None;
             return None;
         }
-        let place = Place {
-            buffer: editor.active_buffer_id(),
-            version: editor.active_buffer().version(),
-            at: editor.cursor(),
-        };
+        let place = Place::of_cursor(editor);
         let asked = self.ask_signature(editor, NavKind::SignatureHelp, place, true);
         (!asked).then(|| NO_SERVER.to_owned())
     }
@@ -156,13 +162,11 @@ fn hide(editor: &mut EditorState) -> bool {
 
 /// The cursor, or the start of the selected field of a snippet.
 fn place_of(editor: &EditorState, modal: &ModalEngine) -> Place {
-    let cursor = editor.cursor();
-    let selection = modal.visual_selection_snapshot(editor);
-    Place {
-        buffer: editor.active_buffer_id(),
-        version: editor.active_buffer().version(),
-        at: selection.map_or(cursor, |selection| selection.anchor.min(cursor)),
+    let mut place = Place::of_cursor(editor);
+    if let Some(selection) = modal.visual_selection_snapshot(editor) {
+        place.at = place.at.min(selection.anchor);
     }
+    place
 }
 
 fn char_before(editor: &EditorState, at: CharIdx) -> Option<char> {

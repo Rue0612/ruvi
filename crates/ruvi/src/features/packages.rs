@@ -19,6 +19,7 @@
 //! outdated, `X` removes (with confirmation), `r` rolls back to the previous
 //! version, `/` filters, `q`/`<Esc>` closes.
 
+use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
@@ -172,6 +173,14 @@ pub struct Packages {
     details: bool,
     /// What `[packages] details` asks for.
     details_at_open: bool,
+    /// Vertical scroll offset inside the details panel.
+    details_scroll: Cell<usize>,
+    /// Visible content rows in the last rendered details panel.
+    details_page: Cell<usize>,
+    /// `true` while full-pane details mode is active on a small viewport.
+    details_full: Cell<bool>,
+    /// Whether the last rendered viewport could split list and details.
+    can_split: Cell<bool>,
     /// Active `/` filter query.
     filter: String,
     /// `true` while typing into the `/` filter input.
@@ -201,6 +210,10 @@ impl Packages {
             confirm: None,
             details: true,
             details_at_open: true,
+            details_scroll: Cell::new(0),
+            details_page: Cell::new(0),
+            details_full: Cell::new(false),
+            can_split: Cell::new(true),
             filter: String::new(),
             filtering: false,
         }
@@ -243,6 +256,9 @@ impl Packages {
         self.list.scroll.set(0);
         self.confirm = None;
         self.details = self.details_at_open;
+        self.details_scroll.set(0);
+        self.details_page.set(0);
+        self.details_full.set(false);
         self.filter.clear();
         self.filtering = false;
         self.refresh();
@@ -255,6 +271,8 @@ impl Packages {
         self.clear_notice();
         lock(&self.shared).removed.clear();
         self.confirm = None;
+        self.details_scroll.set(0);
+        self.details_full.set(false);
         self.filtering = false;
     }
 
@@ -332,23 +350,47 @@ impl Packages {
         self.visible_rows(&shared).len()
     }
 
+    fn select(&mut self, index: usize) {
+        if self.selected != index {
+            self.selected = index;
+            self.details_scroll.set(0);
+        }
+    }
+
     fn clamp_selection(&mut self) {
         let len = self.visible_len();
         if len == 0 {
-            self.selected = 0;
+            self.select(0);
             self.list.scroll.set(0);
+            self.details_full.set(false);
         } else {
-            self.selected = self.selected.min(len - 1);
+            self.select(self.selected.min(len - 1));
         }
     }
 
     fn move_selection(&mut self, delta: isize) {
         let len = self.visible_len();
         if len == 0 {
-            self.selected = 0;
+            self.select(0);
             return;
         }
-        self.selected = self.selected.saturating_add_signed(delta).min(len - 1);
+        let next = self.selected.saturating_add_signed(delta).min(len - 1);
+        self.select(next);
+    }
+
+    fn scroll_details(&self, delta: isize) {
+        let next = self.details_scroll.get().saturating_add_signed(delta);
+        self.details_scroll.set(next);
+    }
+
+    fn scroll_details_half_page(&self, dir: isize) {
+        let step = (self.details_page.get() / 2).max(1).cast_signed();
+        self.scroll_details(dir.saturating_mul(step));
+    }
+
+    fn scroll_details_page(&self, dir: isize) {
+        let step = self.details_page.get().max(1).cast_signed();
+        self.scroll_details(dir.saturating_mul(step));
     }
 
     fn selected_row(&self) -> Option<Row> {
@@ -434,3 +476,7 @@ mod job_tests;
 #[cfg(test)]
 #[path = "packages_render_tests.rs"]
 mod render_tests;
+
+#[cfg(test)]
+#[path = "packages_details_tests.rs"]
+mod details_tests;

@@ -537,9 +537,10 @@ pub enum ExCommand {
     /// Rename the symbol under the cursor through the language server
     /// (`:lsprename {name}`).
     LspRename(String),
-    /// Trust the active workspace root or an explicit folder for language servers
-    /// (`:trust [path]`).
+    /// Trust the active workspace root, or a folder (`:trust [path]`).
     Trust(Option<String>),
+    /// Say what doesn't work and how to fix it (`:checkhealth`).
+    CheckHealth,
     /// Show running, untrusted, off-limits, and failed language servers (`:lspinfo`).
     LspInfo,
     /// Restart language servers and clear failed-start records (`:lsprestart [server]`).
@@ -867,8 +868,8 @@ pub enum Action {
     SwitchRecentWindow,
     /// Keep the preview tab: make it a normal one (`<leader>k`, `:pin`).
     PinTab,
-    /// Switch to next tabpage (`gt`).
-    NextTab(usize),
+    /// Switch to the tabpage of this number, from 1, or to the next one (`gt`).
+    NextTab(Option<usize>),
     /// Switch to previous tabpage (`gT`).
     PrevTab(usize),
     /// Jump `count` diff hunks forward (`]c`) or backward (`[c`).

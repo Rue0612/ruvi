@@ -1,5 +1,5 @@
 //! What the gutter and the line show of Git, and the right part of the
-//! gutter as in snacks.nvim's statuscolumn: the fold marker, else the sign.
+//! gutter as in snacks.nvim's statuscolumn: the fold marker and the sign.
 
 use std::ops::Range;
 
@@ -61,9 +61,11 @@ pub(super) fn row_signs(
     ]
 }
 
+/// The color of a sign. A new file has it on every line, so there it is faint.
 const fn git_fg(sign: GitSign, theme: &UiTheme) -> Color {
     match sign {
-        GitSign::Add | GitSign::Untracked => theme.git.added,
+        GitSign::Add => theme.git.added,
+        GitSign::Untracked => theme.gutter_fg,
         GitSign::Change | GitSign::ChangeDelete => theme.git.changed,
         GitSign::Delete | GitSign::TopDelete => theme.git.deleted,
     }
@@ -120,10 +122,9 @@ pub(super) fn gutter_bg(
     bg
 }
 
-/// Draws a screen row of a line's right column. `widths` are those of
-/// the sign column, the line number and the fold column. When a fold
-/// marker and a Git sign share a row, both are shown if `fold_cols >= 2`;
-/// otherwise the Git sign falls back to the first blank gutter cell.
+/// Draws a screen row of a line's right column: the fold marker in its first
+/// cell and the Git sign in the second. `widths` are those of the sign column,
+/// the line number and the fold column.
 pub(super) fn draw_right_column(
     grid: &mut CellGrid,
     pane: &PaneView<'_>,
@@ -132,64 +133,41 @@ pub(super) fn draw_right_column(
     widths: (u16, u16, u16),
 ) {
     let (sign_cols, num_cols, fold_cols) = widths;
-    if at.continuation {
-        let start = at.col_start + sign_cols + num_cols;
-        for col in start..(start + fold_cols) {
-            put(grid, at, col, ' ', theme.foldcolumn_fg);
-        }
-        return;
-    }
-    let git = cell(pane, at.row).and_then(|c| Some((c.glyph?, git_fg(c.sign, theme))));
-    if fold_cols == 0 {
-        if let Some((ch, fg)) = git
-            && let Some(col) = fallback_git_col(grid, at, sign_cols, num_cols)
-        {
-            put(grid, at, col, ch, fg);
-        }
-        return;
-    }
     let start = at.col_start + sign_cols + num_cols;
-    let marker = pane
-        .fold_markers
-        .and_then(|m| m.get(&at.row))
-        .map(|&closed| if closed { '\u{25b8}' } else { '\u{25be}' });
     for col in start..(start + fold_cols) {
         put(grid, at, col, ' ', theme.foldcolumn_fg);
     }
-    match (marker, git) {
-        (Some(marker), Some((ch, fg))) => {
-            put(grid, at, start, marker, theme.foldcolumn_fg);
-            if fold_cols >= 2 {
-                put(grid, at, start + 1, ch, fg);
-            } else if let Some(col) = fallback_git_col(grid, at, sign_cols, num_cols) {
-                put(grid, at, col, ch, fg);
-            }
-        }
-        (Some(marker), None) => {
-            put(grid, at, start, marker, theme.foldcolumn_fg);
-        }
-        (None, Some((ch, fg))) => {
-            put(grid, at, start, ch, fg);
-        }
-        (None, None) => {}
+    if at.continuation {
+        return;
+    }
+    let marker = pane.fold_markers.and_then(|m| m.get(&at.row));
+    if let Some(&closed) = marker.filter(|_| fold_cols > 0) {
+        let marker = if closed { '\u{25b8}' } else { '\u{25be}' };
+        put(grid, at, start, marker, theme.foldcolumn_fg);
+    }
+    if let Some(cell) = cell(pane, at.row)
+        && let Some(sign) = cell.glyph
+        && let Some(col) = git_col(at.col_start, widths)
+        && is_blank(grid, at.screen_row, col)
+    {
+        put(grid, at, col, sign, git_fg(cell.sign, theme));
     }
 }
 
-fn fallback_git_col(
-    grid: &CellGrid,
-    at: &RightColumn,
-    sign_cols: u16,
-    num_cols: u16,
-) -> Option<u16> {
-    let candidates = [
-        (sign_cols > 1).then(|| at.col_start + 1),
-        (sign_cols > 0).then_some(at.col_start),
-        (num_cols > 0).then(|| at.col_start + sign_cols + num_cols - 1),
-    ];
-    candidates
-        .into_iter()
-        .flatten()
-        .find(|&col| is_blank(grid, at.screen_row, col))
+/// The one column of a window's Git signs, so that they never move between
+/// rows. Without room beside the fold marker it is the last cell of the sign
+/// column, where another sign of the line comes first, else the space after
+/// the number.
+const fn git_col(col_start: u16, (sign_cols, num_cols, fold_cols): (u16, u16, u16)) -> Option<u16> {
+    if fold_cols > 1 {
+        Some(col_start + sign_cols + num_cols + 1)
+    } else if sign_cols > 0 {
+        Some(col_start + sign_cols - 1)
+    } else if num_cols > 0 {
+        Some(col_start + num_cols - 1)
+    } else {
+        None
+    }
 }
 
 fn is_blank(grid: &CellGrid, row: u16, col: u16) -> bool {

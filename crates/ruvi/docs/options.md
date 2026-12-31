@@ -17,7 +17,7 @@ Every key, with its type, default and use. Keys in a `[table]` are written `tabl
 - `swapfile` — Bool, `true`. Keep a copy of unsaved changes, to recover them after a crash (`:help recovery`)
 - `confirm` — Bool, `true`. Ask what to do when quitting, or `:e` with no file, would lose unsaved changes; `false` makes them fail (`E37`). Closing one file always asks (`:help confirm`)
 - `autoread` — Bool, `true`. Reload files changed on disk when they have no unsaved changes
-- `updatetime` — Integer ms, `250`. Idle time before plugins get `CursorHold`
+- `updatetime` — Integer ms, `250`. Idle time before plugins get `CursorHold`, and before `highlight_word` lights the uses of a word
 - `timeoutlen` — Integer ms, `300`. Wait for the next key of a mapping, and before key hints show. Vim's own prefixes (`g`, `z`, `Z`, `[`, `]`, `<C-w>`) wait with no limit
 - `question_delay` — Integer ms, `500`. A question that opens by itself (from a plugin, a package change, a language server or a recovery copy) waits until you stopped typing for this long, and takes its first key or click only after the same time. A window of a plugin with a text field waits the same way. `0` turns this off
 - `theme` — String, `"catppuccin-mocha"`. Theme name (`:help theme`). Built-in themes are `"catppuccin-mocha"` and `"high-contrast"`. Setting the `NO_COLOR` environment variable to a non-empty value suppresses all ANSI color codes while keeping bold, underline, undercurl, and reverse-video modifiers
@@ -58,7 +58,7 @@ Every key, with its type, default and use. Keys in a `[table]` are written `tabl
 - `showtabline` — Integer, `1`. `0` never, `1` with two or more tabs, `2` always
 - `tab_close_button` — String, `"hover"`. Tabs that show a close icon, with `mouse = true`: `"hover"` the one under the mouse, `"current"` also the current one, `"all"` or `"never"`. Tabs keep room for the icon, except with `"never"`
 - `tab_close_icon` — String, `""`. The close icon. Empty means `󰅖` with `have_nerd_font`, else `✕`
-- `tab_close_padding` — Integer, `2`. Blank columns before the close icon
+- `tab_close_padding` — Integer, `1`. Blank columns before the close icon
 - `tab_preview_animation` — Boolean, `true`. The preview tab types the word `preview`, then erases it. `false` keeps the word there (`:help preview-tab`)
 - `tab_preview_hold` — Integer, `2000`. Milliseconds the typed word stays before it is erased
 - `windows.open` — String, `"tab"`. Where new windows open. `"tab"` is the only value: the terminal never splits the screen (`:help window-placement`)
@@ -108,6 +108,8 @@ Every key, with its type, default and use. Keys in a `[table]` are written `tabl
 - `completion.paths` — Bool, `true`. List the folder of a file path as you type it
 - `completion.signature` — Bool, `true`. Show the signature of a call as you type its arguments (`:help lsp`)
 - `lsp` — Bool, `true`. Use language servers (`:help lsp`)
+- `highlight_word` — Bool, `true`. Light the uses of what the cursor rests on (`:help lsp`)
+- `diagnostic_style` — String, `"theme"`. Messages of errors, warnings, infos and hints: `"theme"` as the theme says, `"blocks"` on a filled block, or `"text"` plain text (`:help lsp`)
 - `inlay_hints` — Bool, `false`. Types and parameter names inside lines (`:help lsp`)
 - `lsp_progress.enabled` — Bool, `true`. Window with what a server or a package install is doing
 - `lsp_progress.linger_ms` — Integer, `3000`. How long finished work stays
@@ -118,7 +120,7 @@ Every key, with its type, default and use. Keys in a `[table]` are written `tabl
 - `git_signs.number` — Bool, `true`. Color the numbers of changed lines
 - `git_signs.line` — Bool, `false`. Color the background of changed lines
 - `git_signs.backline` — Bool, `false`. Color the background of their numbers and signs
-- `git_signs.chars.add`, `git_signs.chars.change`, `git_signs.chars.delete`, `git_signs.chars.topdelete`, `git_signs.chars.changedelete`, `git_signs.chars.untracked` — String, `"+"`, `"~"`, `"_"`, `"‾"`, `"~"`, `"┆"`. One cell each; `""` draws none
+- `git_signs.chars.add`, `git_signs.chars.change`, `git_signs.chars.delete`, `git_signs.chars.topdelete`, `git_signs.chars.changedelete`, `git_signs.chars.untracked` — String, `"+"`, `"~"`, `"_"`, `"‾"`, `"~"`, `""`. One cell each; `""` draws none
 - `textobjects.ai` — Bool, `true`. mini.ai text objects (`:help text-objects`)
 - `textobjects.n_lines` — Integer, `500`. Lines they search around the cursor
 - `surround.enabled` — Bool, `true`. The `sa`, `sd` and `sr` keys

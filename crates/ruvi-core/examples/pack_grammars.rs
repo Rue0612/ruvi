@@ -13,7 +13,7 @@ use std::path::Path;
 
 use ruvi_core::packages::lock::{LockedGrammar, Lockfile};
 use ruvi_core::packages::servers::{current_platform, sha256_file};
-use ruvi_core::packages::{Catalog, install_grammar, prebuilt};
+use ruvi_core::packages::{Catalog, install_grammar_pinned, prebuilt};
 use ruvi_core::treesitter::{GrammarDownload, read_manifest};
 
 const HEADER: &str = "\
@@ -39,7 +39,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         let package = packages.path().join(name);
         // Already there when another grammar needed it.
         if !package.exists() {
-            install_grammar(&catalog, packages.path(), name)?;
+            install_grammar_pinned(&catalog, packages.path(), name, None)?;
         }
         let file = format!("{name}-{platform}.tar.gz");
         let manifest = read_manifest(&package)?;

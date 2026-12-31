@@ -10,7 +10,7 @@ use crate::ui::PluginRole;
 use crate::ui::grid::{CellGrid, CellModifiers};
 use crate::ui::render::UiTheme;
 
-use super::cards::{EDGE, draw_card, text_color};
+use super::cards::{CardPlace, EDGE, draw_card, text_color};
 use super::map::{Canvas, put, put_text};
 
 /// Between the names of two folders that are off the screen.
@@ -42,7 +42,7 @@ pub(super) fn draw_folders(
         CellModifiers::NONE,
     );
     for (at, folder) in folders.boxes.iter().enumerate() {
-        draw_card((folder, false), canvas, grid, theme);
+        draw_card((folder, CardPlace::Map), canvas, grid, theme);
         let next = folders.boxes.get(at + 1);
         let joined = folders.joined.get(at).is_some_and(|joined| *joined);
         if let Some(next) = next.filter(|_| joined) {

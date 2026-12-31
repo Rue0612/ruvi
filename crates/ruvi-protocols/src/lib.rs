@@ -14,6 +14,7 @@
 
 pub mod codec;
 pub mod dap;
+mod error_lines;
 #[cfg(unix)]
 mod http_head;
 pub mod jsonrpc;

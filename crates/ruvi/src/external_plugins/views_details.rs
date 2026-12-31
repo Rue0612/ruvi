@@ -3,7 +3,7 @@
 //! sends all of them at once, so it never hears where the cursor is.
 
 use ruvi_protocols::plugin::{Span, View, ViewDetail};
-use ruvi_tui::ui::{CellGrid, PluginRole, UiTheme};
+use ruvi_tui::ui::{BlockRow, CellGrid, PluginRole, UiTheme};
 
 use super::super::views::can_stop;
 use super::{Layout, Look, Shown, put_span, put_text, wrap_line};
@@ -69,7 +69,16 @@ pub(super) fn draw(shown: Shown<'_>, layout: &Layout, grid: &mut CellGrid, theme
             let span = Span { text, style, bg };
             let back = theme.block_bg();
             let at = (row, area.col);
-            off = put_span(grid, at, off, cols, &span, back, Look::Plain, theme);
+            off = put_span(
+                grid,
+                at,
+                off,
+                cols,
+                &span,
+                BlockRow::plain(back),
+                Look::Plain,
+                theme,
+            );
         }
     }
     if cut {
