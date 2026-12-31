@@ -192,4 +192,43 @@ mod tests {
             fs::create_dir_all(project.join(".git")).unwrap();
         }
     }
+
+    /// Why: the list may be a link into the user's dotfiles, which a save
+    /// must not turn into a plain file.
+    #[cfg(unix)]
+    #[test]
+    fn a_save_writes_through_a_link() {
+        let dir = tempfile::tempdir().unwrap();
+        let dotfiles = dir.path().join("dotfiles");
+        fs::create_dir(&dotfiles).unwrap();
+        fs::create_dir(dir.path().join("config")).unwrap();
+        let file = dir.path().join("config/trusted_roots.toml");
+        // Relative, and with nothing there yet the first time.
+        std::os::unix::fs::symlink("../dotfiles/trusted.toml", &file).unwrap();
+        let mut roots = TrustedRoots::default();
+        for project in ["one", "two"] {
+            roots.trust(&dir.path().join(project));
+            roots.save_to_path(&file).unwrap();
+            assert!(file.is_symlink(), "the link became a file");
+            let real = dotfiles.join("trusted.toml");
+            assert_eq!(TrustedRoots::load_from_path(&real).unwrap(), roots);
+        }
+    }
+
+    /// Why: a link may lead to what isn't the user's file.
+    #[cfg(unix)]
+    #[test]
+    fn a_save_refuses_a_link_to_what_is_not_a_file_of_the_user() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("trusted_roots.toml");
+        for target in ["/dev/null", "/proc/version", "trusted_roots.toml"] {
+            std::os::unix::fs::symlink(target, &file).unwrap();
+            assert!(
+                TrustedRoots::default().save_to_path(&file).is_err(),
+                "{target}"
+            );
+            assert_eq!(fs::read_link(&file).unwrap(), Path::new(target));
+            fs::remove_file(&file).unwrap();
+        }
+    }
 }
