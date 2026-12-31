@@ -33,6 +33,8 @@ mod scopes_and_bindings;
 mod search_and_ex;
 #[path = "oracle/splits_jumplist_diff.rs"]
 mod splits_jumplist_diff;
+#[path = "oracle/told.rs"]
+mod told;
 #[path = "oracle/visual_objects.rs"]
 mod visual_objects;
 #[path = "oracle/wanted_column.rs"]

@@ -40,7 +40,7 @@ impl ModalEngine {
 }
 
 /// `text` on one line, as Neovim writes it: `^J` is a line break, `^I` a tab.
-fn one_line(text: &str) -> String {
+pub(super) fn one_line(text: &str) -> String {
     let mut line = String::new();
     for (index, ch) in text.chars().enumerate() {
         if index == MAX_SHOWN_CHARS {

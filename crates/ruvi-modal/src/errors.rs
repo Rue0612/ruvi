@@ -59,7 +59,8 @@ pub enum ModalError {
     /// No fold under the cursor (`E490`).
     #[error("E490: No fold found")]
     NoFoldFound,
-    /// `:b` names no open file, or more than one; `gf` finds no file.
+    /// `:b` names no open file, or more than one; `gf` finds no file, `gx` no
+    /// address, `:marks` no mark.
     #[error("{0}")]
     NoSuchFile(String),
     /// A program was refused, failed or was stopped.
