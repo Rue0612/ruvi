@@ -26,6 +26,10 @@ use crate::undo_block::UndoBlock;
 use crate::undo_cursor::cursor_after;
 
 mod reload;
+mod text_states;
+
+pub use text_states::StateDistance;
+use text_states::StateLog;
 
 /// Line ending style detected on load and preserved on save.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -144,6 +148,8 @@ struct UndoEntry {
     state_before: u64,
     /// Clean/dirty state ID after this entry.
     state_after: u64,
+    /// When it was made, in seconds. `None` when it comes from an undo file.
+    made: Option<u64>,
 }
 
 /// `real` in the form the user and the watcher have it.
@@ -191,6 +197,7 @@ pub struct Buffer {
     breakpoints: Breakpoints,
     inlays: Inlays,
     undo_block: Option<UndoBlock>,
+    states: StateLog,
     pub(crate) look: Option<Box<crate::view_look::LookOfVersion>>,
 }
 
@@ -353,6 +360,7 @@ impl Buffer {
             breakpoints: Breakpoints::default(),
             inlays: Inlays::default(),
             undo_block: None,
+            states: StateLog::default(),
             look: None,
         }
     }
@@ -824,6 +832,7 @@ impl Buffer {
                 cursor_after: e.cursor_after,
                 state_before: e.state_before,
                 state_after: e.state_after,
+                made: None,
             }
         };
 
@@ -855,6 +864,7 @@ impl Buffer {
     /// Marks the current buffer state as saved/clean.
     pub fn mark_saved(&mut self) {
         self.saved_state_id = Some(self.current_state_id);
+        self.states.save(self.current_state_id);
     }
 
     /// Returns the total byte length of the buffer.
@@ -1021,6 +1031,7 @@ impl Buffer {
             }
         }
 
+        let made = self.states.change();
         if can_coalesce && let Some(top) = self.undo_stack.last_mut() {
             top.inverses.push(inverse);
             top.cursor_after = tx.cursor_after.or(top.cursor_after);
@@ -1036,6 +1047,7 @@ impl Buffer {
                 cursor_after: tx.cursor_after,
                 state_before,
                 state_after,
+                made: Some(made),
             });
         }
 
@@ -1108,7 +1120,9 @@ impl Buffer {
             cursor_after: entry.cursor_before,
             state_before: entry.state_after,
             state_after: entry.state_before,
+            made: entry.made,
         });
+        self.states.step(entry.made);
 
         self.syntax_journal.record(&all_edits);
         if let Some(block) = self.undo_block.as_mut() {
@@ -1166,7 +1180,9 @@ impl Buffer {
             cursor_after: entry.cursor_before,
             state_before: entry.state_after,
             state_after: entry.state_before,
+            made: entry.made,
         });
+        self.states.step(entry.made);
 
         self.syntax_journal.record(&all_edits);
         if let Some(block) = self.undo_block.as_mut() {

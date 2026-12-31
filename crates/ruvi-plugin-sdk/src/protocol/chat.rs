@@ -75,6 +75,15 @@ pub struct ChatTask {
     pub open: String,
 }
 
+/// What a [`ChatBlockKind::User`] message was about, in a line over its text.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChatSubject {
+    /// What it is, in up to 12 characters, such as `GOAL`.
+    pub label: String,
+    /// Its name, one line of up to 256 characters.
+    pub text: String,
+}
+
 /// One block a plugin adds.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ChatBlock {
@@ -89,6 +98,9 @@ pub struct ChatBlock {
     /// which only they have.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub task: Option<ChatTask>,
+    /// What the message was about, only for a [`ChatBlockKind::User`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subject: Option<ChatSubject>,
 }
 
 /// `chat/append` parameters: blocks added at the end of a tab's chat.

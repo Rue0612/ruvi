@@ -140,6 +140,8 @@ pub(crate) const G_NORMAL: &[(&str, &str)] = &[
     ("E", "Previous end of WORD"),
     ("t", "Next tab"),
     ("T", "Previous tab"),
+    ("f", "Open the file named here"),
+    ("F", "Open it at its line number"),
     ("J", "Join lines without spaces"),
     ("&", "Last :s again on the file"),
     ("v", "Last visual selection"),

@@ -108,14 +108,14 @@ impl EditorState {
             .buffers
             .get(&self.windows[&self.active_window].buffer_id)
             .and_then(|b| b.path())
-            .and_then(|p| p.to_str());
+            .and_then(|p| shown_from_cwd(p).to_str());
         let alternate_file = self
             .windows
             .get(&self.active_window)
             .and_then(|w| w.alternate_buffer)
             .and_then(|id| self.buffers.get(&id))
             .and_then(|b| b.path())
-            .and_then(|p| p.to_str());
+            .and_then(|p| shown_from_cwd(p).to_str());
         let ctx = RegisterReadContext {
             current_file,
             alternate_file,

@@ -29,6 +29,8 @@ pub enum ChatRowKind {
     Gap,
     /// A panel's empty row above or below its text.
     Pad,
+    /// What the message was about.
+    Subject,
     /// A piece of the block's text, as a byte range of it.
     Text {
         /// Whether this is the block's first text row (where a mark goes).
@@ -296,6 +298,12 @@ fn layout_block(block: &ChatBlock, index: usize, width: u16, out: &mut Vec<ChatR
             block: index,
             kind: ChatRowKind::Pad,
         });
+        if block.subject.is_some() {
+            out.push(ChatRow {
+                block: index,
+                kind: ChatRowKind::Subject,
+            });
+        }
     }
     let cells = usize::from(width.saturating_sub(text_col(block.kind)).max(1));
     layout_text(block, index, cells, out);

@@ -1,6 +1,6 @@
 # Diagnostics and the boxes at the cursor
 
-What a language server says about the code, and the small boxes that open at the cursor. `:help config`, under Diagnostics and Language servers, says what each key does. Pictures: default theme, 100×28 cells, with a scripted stand-in language server.
+What a language server says about the code, and the small boxes that open at the cursor. `:help config`, under Diagnostics and Language servers, says what each key does. Pictures: the `catppuccin-mocha` theme, 100×28 cells, with a scripted stand-in language server.
 
 ## What it is for
 

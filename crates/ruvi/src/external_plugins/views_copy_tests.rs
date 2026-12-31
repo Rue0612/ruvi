@@ -42,6 +42,7 @@ fn sign_in() -> View {
             key: "<CR>".to_owned(),
             action: "choose".to_owned(),
             desc: "choose".to_owned(),
+            ..ViewKey::default()
         }],
         copy: Some(ViewCopy {
             text: 1,

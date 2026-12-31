@@ -1,6 +1,6 @@
 # What doesn't work (`:checkhealth`)
 
-A read-only tab that says what doesn't work in Ruvi and how to fix it. Pictures: Ruvi 0.4.0, default theme, 100×28 cells, in a terminal window frame.
+A read-only tab that says what doesn't work in Ruvi and how to fix it. Pictures: Ruvi 0.4.0, the `catppuccin-mocha` theme, 100×28 cells, in a terminal window frame.
 
 ## What it is for
 
