@@ -1,6 +1,6 @@
 # Questions and the box they are in
 
-The standard dialog, and the box that every other screen is moving to ([0099](../decisions/0099-one-look-for-every-box.md)). Pictures: Ruvi 0.3.3 with that change, default theme, 100×28 cells, without a Nerd Font, in a terminal window frame.
+The standard dialog, and the box that every other screen is moving to ([0099](../decisions/0099-one-look-for-every-box.md)). Pictures: Ruvi 0.3.3 with that change, the `catppuccin-mocha` theme, 100×28 cells, without a Nerd Font, in a terminal window frame.
 
 ## What it is for
 

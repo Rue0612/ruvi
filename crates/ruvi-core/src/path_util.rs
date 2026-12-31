@@ -101,11 +101,14 @@ pub fn is_executable(path: &Path) -> bool {
     path.is_file()
 }
 
-/// Finds `program` in `extra_paths` (searched first) and then `path_var`.
+/// Finds `program` in absolute directories from `extra_paths` (searched first)
+/// and then `path_var`.
 ///
-/// A `program` containing a path separator (more than one path component) is
-/// returned as-is if it is an existing file. Returns `None` for an empty
-/// `program`.
+/// Relative directories in `extra_paths` or `path_var` (including empty
+/// `$PATH` entries) are ignored so an untrusted working directory cannot
+/// shadow system programs. A `program` containing a path separator (more than
+/// one path component) is returned as-is if it is an existing file. Returns
+/// `None` for an empty `program`.
 #[must_use]
 pub fn find_program_in_path(
     program: &str,
@@ -120,7 +123,12 @@ pub fn find_program_in_path(
         return as_path.is_file().then(|| as_path.to_path_buf());
     }
     let path_dirs = path_var.map(std::env::split_paths).into_iter().flatten();
-    let dirs = extra_paths.iter().cloned().chain(path_dirs);
+    let dirs = extra_paths
+        .iter()
+        .cloned()
+        .chain(path_dirs)
+        // A relative one could come from the project.
+        .filter(|dir| dir.is_absolute());
     let exts: &[&str] = if cfg!(windows) {
         &["", ".exe", ".cmd", ".bat"]
     } else {
@@ -315,7 +323,7 @@ mod tests {
         // Without path_var or extra_paths, nothing is found.
         assert_eq!(find_program_in_path("demo-tool", &[], None), None);
 
-        // Relative PATH entries are accepted for general lookup.
+        // Relative and empty PATH entries are ignored so untrusted projects cannot shadow tools.
         let cwd = std::env::current_dir().expect("current_dir");
         let mut rel_bin = PathBuf::new();
         for _ in cwd.components() {
@@ -325,8 +333,16 @@ mod tests {
         if is_executable(&rel_bin.join("sh")) {
             assert_eq!(
                 find_program_in_path("sh", &[], Some(OsStr::new(&rel_bin))),
-                Some(rel_bin.join("sh"))
+                None
+            );
+            assert_eq!(
+                find_program_in_path("sh", std::slice::from_ref(&rel_bin), None),
+                None
             );
         }
+        assert_eq!(
+            find_program_in_path("demo-tool", &[], Some(OsStr::new(":/nonexistent"))),
+            None
+        );
     }
 }

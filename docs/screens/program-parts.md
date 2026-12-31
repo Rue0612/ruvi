@@ -2,7 +2,7 @@
 
 What is in a program and what uses what, in two views. A plugin sends the parts; Ruvi draws them and does the moving.
 
-Pictures: the default theme, 100×28 cells, in a terminal window frame, with the code map of `ruvi-harness`. The names, the dots and `o organize` are the plugin's.
+Pictures: the `catppuccin-mocha` theme, 100×28 cells, in a terminal window frame, with the code map of `ruvi-harness`. The names, the dots and `o organize` are the plugin's.
 
 ## What it is for
 

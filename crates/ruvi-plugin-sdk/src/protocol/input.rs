@@ -54,6 +54,9 @@ pub struct UiInputSubmitParams {
     pub input: InputRef,
     /// What the user typed; lines are separated by `\n`.
     pub text: String,
+    /// The `id` of the [`InputSubject`] that was over the box.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subject: Option<String>,
     /// Ids of the chat blocks the user marked to reply to, in chat order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub marked: Vec<u64>,
@@ -91,4 +94,31 @@ pub struct UiInputStatusParams {
     /// One line of styled text, replacing the last one. Empty shows nothing.
     #[serde(default)]
     pub status: Vec<Span>,
+}
+
+/// What the next messages of a box are about, in a line over it, until the
+/// user drops it with `<BS>` in the empty box.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InputSubject {
+    /// The plugin's name for it, which each message sent brings back: 1 to
+    /// 128 characters.
+    pub id: String,
+    /// What it is, in up to 12 characters, such as `GOAL`.
+    pub label: String,
+    /// Its name, one line of up to 256 characters.
+    pub text: String,
+    /// What dropping it does, in up to 60 characters, such as `talk about the
+    /// whole project`. The line shows it with the key.
+    pub without: String,
+}
+
+/// `ui/input/subject` parameters (plugin → Ruvi): puts a line over the box,
+/// or replaces it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UiInputSubjectParams {
+    /// The input.
+    pub input: InputRef,
+    /// `None` takes the line away.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subject: Option<InputSubject>,
 }

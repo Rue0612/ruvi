@@ -1,6 +1,6 @@
 # Packages
 
-`:packages` shows what Ruvi has installed (grammars, language servers and plugins) and updates, removes and rolls back. Pictures: the default theme, 100×28 cells, without a Nerd Font, in a terminal window frame.
+`:packages` shows what Ruvi has installed (grammars, language servers and plugins) and updates, removes and rolls back. Pictures: the `catppuccin-mocha` theme, 100×28 cells, without a Nerd Font, in a terminal window frame.
 
 ## What it is for
 

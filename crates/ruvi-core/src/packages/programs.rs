@@ -12,7 +12,7 @@
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::path::{Component, Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 use semver::Version;
 use serde::{Deserialize, Serialize};
@@ -24,6 +24,7 @@ use super::programs_pinned::{self, Pinned, PinnedFile};
 use super::servers::current_platform;
 use super::sidecars::{BIN_DIR, SIDECAR_MANIFEST, SIDECARS_DIR, SidecarSpec};
 use super::{PackageError, store};
+use crate::sandbox::system_command;
 
 /// Directory, next to the plugins directory, that holds every program.
 pub const PROGRAMS_DIR: &str = "plugin-programs";
@@ -452,7 +453,7 @@ fn verify_signature(
         signature.as_os_str(),
         file.as_os_str(),
     ];
-    let output = Command::new(program)
+    let output = system_command(program)
         .args(args)
         .stdin(Stdio::null())
         .output()

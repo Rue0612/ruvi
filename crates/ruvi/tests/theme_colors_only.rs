@@ -1,7 +1,7 @@
 //! Rule (Rue, 2026-12-11): every color comes from the active theme.
 //!
 //! UI code never writes a color literal. Default values live only in the
-//! built-in Catppuccin Mocha theme, and every `UiTheme` field can be set from a
+//! built-in themes, and every `UiTheme` field can be set from a
 //! theme file.
 
 use std::fs;
