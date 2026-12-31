@@ -20,17 +20,11 @@ pub const PROGRAM_START_COMMAND: &str = "program.start";
 /// What the engine keeps for programs.
 #[derive(Default)]
 pub(super) struct Programs {
-    runner: Option<Box<dyn ProgramRunner>>,
-    /// When `true`, `run_program` parks a [`PendingProgram`] for the host
-    /// instead of blocking on `runner`.
-    async_host: bool,
     /// Validated program waiting for [`ModalEngine::take_pending_program`].
     pending: Option<PendingProgram>,
     /// The last command, for `:!!`.
     last: Option<String>,
     output: Option<String>,
-    /// Whether one ran since the host last asked.
-    ran: bool,
 }
 
 /// A validated `:!`, `:[range]!`, or `:r !` command ready for the host to run
@@ -70,16 +64,6 @@ enum ProgramTarget {
         version: BufferVersion,
         to: usize,
     },
-}
-
-/// Runs programs for the engine, which starts none itself.
-pub trait ProgramRunner: Send + Sync {
-    /// Runs `command` with the user's shell, waits for it and returns what it
-    /// printed. Without `input` the program reads nothing.
-    ///
-    /// # Errors
-    /// When the program could not start.
-    fn run(&self, command: &str, input: Option<String>) -> Result<ProgramOutput, String>;
 }
 
 /// What a program did.
@@ -156,19 +140,6 @@ fn printed_lines(output: ProgramOutput) -> Result<Option<String>, ModalError> {
 }
 
 impl ModalEngine {
-    /// Sets what runs programs synchronously. Without one (or
-    /// [`Self::enable_async_programs`]), `:!` is refused.
-    pub fn set_program_runner(&mut self, runner: Box<dyn ProgramRunner>) {
-        self.ex_run.programs.runner = Some(runner);
-    }
-
-    /// Tells the engine that the host runs validated programs asynchronously
-    /// via [`PROGRAM_START_COMMAND`], [`Self::take_pending_program`], and
-    /// [`Self::finish_program`].
-    pub const fn enable_async_programs(&mut self) {
-        self.ex_run.programs.async_host = true;
-    }
-
     /// Takes the validated program parked by [`PROGRAM_START_COMMAND`].
     pub fn take_pending_program(&mut self) -> Option<PendingProgram> {
         self.ex_run.programs.pending.take()
@@ -177,12 +148,6 @@ impl ModalEngine {
     /// What the last `:!` printed, for the host to show.
     pub fn take_program_output(&mut self) -> Option<String> {
         self.ex_run.programs.output.take()
-    }
-
-    /// Whether a program ran since the last call. It may have written on the
-    /// terminal, past what Ruvi keeps of its output.
-    pub fn take_program_ran(&mut self) -> bool {
-        std::mem::take(&mut self.ex_run.programs.ran)
     }
 
     /// Finishes an asynchronous program previously returned by
@@ -212,7 +177,7 @@ impl ModalEngine {
     pub(crate) fn run_program(
         &mut self,
         ProgramCommand { op, command, typed }: ProgramCommand,
-        editor: &mut EditorState,
+        editor: &EditorState,
     ) -> Result<DispatchOutcome, ModalError> {
         if !typed.yes() {
             return Err(ModalError::Program(
@@ -228,19 +193,10 @@ impl ModalEngine {
             }
             Err(err) => return Err(err),
         };
-        if self.ex_run.programs.async_host {
-            self.ex_run.programs.pending = Some(pending);
-            return Ok(DispatchOutcome::Custom(CommandId::new(
-                PROGRAM_START_COMMAND,
-            )));
-        }
-        let PendingProgram {
-            command,
-            input,
-            target,
-        } = pending;
-        let result = self.run_sync_program(&command, input);
-        self.finish_program_inner(&command, target, result, editor)
+        self.ex_run.programs.pending = Some(pending);
+        Ok(DispatchOutcome::Custom(CommandId::new(
+            PROGRAM_START_COMMAND,
+        )))
     }
 
     fn prepare_program(
@@ -340,20 +296,6 @@ impl ModalEngine {
         };
         self.ex_run.programs.last = Some(command.clone());
         Ok(command)
-    }
-
-    fn run_sync_program(
-        &mut self,
-        command: &str,
-        input: Option<String>,
-    ) -> Result<ProgramOutput, String> {
-        let programs = &mut self.ex_run.programs;
-        let runner = programs
-            .runner
-            .as_ref()
-            .ok_or_else(|| "Programs can't be run from here".to_owned())?;
-        programs.ran = true;
-        runner.run(command, input)
     }
 
     fn finish_show(&mut self, output: &ProgramOutput) -> Option<String> {

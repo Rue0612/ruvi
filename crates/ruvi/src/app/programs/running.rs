@@ -14,8 +14,6 @@ use std::time::{Duration, Instant};
 use rustix::process::{
     Pid, Signal, WaitId, WaitIdOptions, WaitIdStatus, kill_process_group, waitid,
 };
-#[cfg(test)]
-use ruvi_modal::ex_run::ProgramRunner;
 use ruvi_modal::ex_run::{ProgramEnd, ProgramOutput};
 
 use super::Shell;
@@ -63,15 +61,6 @@ impl Shell {
                 done(result);
             })?;
         Ok(())
-    }
-}
-
-#[cfg(test)]
-impl ProgramRunner for Shell {
-    fn run(&self, command: &str, input: Option<String>) -> Result<ProgramOutput, String> {
-        run_command(&self.path, self.max_printed, command, input, || {
-            self.interrupt.interrupted()
-        })
     }
 }
 
