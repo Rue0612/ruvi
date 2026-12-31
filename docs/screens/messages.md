@@ -20,6 +20,12 @@ To read again what Ruvi said, and to read what a program said.
 
 ![What a program printed](https://raw.githubusercontent.com/Rue0612/ruvi-media/a7da5d9a97d50e91b8167a2806aee2a9177d4b56/ruvi/screens-main-command-messages-2/n-program.png)
 
+### What the registers hold
+
+`:reg` shows them in the box of a long message, not in a tab ([decision 0138](../decisions/0138-registers-are-shown-and-not-kept.md)).
+
+![The registers](https://raw.githubusercontent.com/Rue0612/ruvi-media/34fd8729b57d73cf30ac731fd52e38a3a6b97026/ruvi/registers/reg.png)
+
 ## Actions
 
 Both are read-only tabs with the keys of any file. `:messages clear` empties the history. Colors are the editor's.

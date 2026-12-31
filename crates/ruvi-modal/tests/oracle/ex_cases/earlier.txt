@@ -1,0 +1,12 @@
+# {keys} => {text after} @{row},{column} {error}; `text` starts the ones below it.
+# Neovim's test counts loading the text as a change, so none goes before it.
+
+text 1\n2\n3\n4
+xjxjx:earlier<CR> => \n\n3\n4 @2,0
+xjxjx:earlier 2<CR> => \n2\n3\n4 @1,0
+xjxjx:earlier 3<CR> => 1\n2\n3\n4 @0,0
+xjxjx:earlier 0<CR> => \n\n\n4 @2,0
+xjxjx:earlier 3<CR>:later 2<CR> => \n\n3\n4 @1,0
+xjxjx:earlier 3<CR>:later 1h<CR> => \n\n\n4 @2,0
+xjxjx:earlier 3<CR>:later 1f<CR> => \n\n\n4 @2,0
+xjxjxuu:later<CR> => \n\n3\n4 @1,0
