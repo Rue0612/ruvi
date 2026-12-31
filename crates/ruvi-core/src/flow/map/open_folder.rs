@@ -6,7 +6,7 @@
 
 use super::super::card::{FlowBorder, FlowCardState};
 use super::super::session::FlowSession;
-use super::around::{MAX_CARD_WIDTH, MIN_CARD_WIDTH, card_box};
+use super::around::{MIN_CARD_WIDTH, card_box};
 use super::nav::MapDirection;
 use super::{MapBox, MapBoxKind, MapLayout, MapSizes, MapView, placed};
 use crate::flow::{FlowLayout, FlowStyle};
@@ -23,6 +23,9 @@ const HEAD_ROWS: usize = 2;
 const FOOT_ROWS: usize = 1;
 /// Empty columns between two cards.
 const COLUMN_GAP: usize = 2;
+/// Columns of the narrowest card beside another: a short name and its state
+/// fit in one row of it.
+const CARD_WIDTH: usize = 28;
 /// Empty rows between two rows of cards, without headings and with them.
 const ROW_GAPS: (usize, usize) = (2, 1);
 /// Columns a heading has before its text, for the bar of a selected one.
@@ -131,14 +134,11 @@ pub(super) fn first_under(session: &FlowSession, heading: usize) -> Option<usize
 }
 
 /// How many cards stand beside each other in `room` columns, and how wide
-/// they are: as few as can be without wider ones than on any other map.
+/// they are: as many as fit with their whole first row, sharing all the room.
 fn columns(room: usize) -> (usize, usize) {
     let room = room + COLUMN_GAP;
-    let wanted = room.div_ceil(MAX_CARD_WIDTH + COLUMN_GAP);
-    let fit = room / (MIN_CARD_WIDTH + COLUMN_GAP);
-    let count = wanted.min(fit).max(1);
-    let width = (room / count).saturating_sub(COLUMN_GAP);
-    (count, width.clamp(MIN_CARD_WIDTH, MAX_CARD_WIDTH))
+    let count = (room / (CARD_WIDTH + COLUMN_GAP)).max(1);
+    (count, (room / count).saturating_sub(COLUMN_GAP))
 }
 
 /// The box of `node`, the `folder` or a heading, which [`card_box`] makes a

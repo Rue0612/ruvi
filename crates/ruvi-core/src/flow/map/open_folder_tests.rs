@@ -161,14 +161,15 @@ fn a_card_under_no_known_heading_comes_first() {
 }
 
 #[test]
-fn as_many_cards_fit_beside_each_other_as_the_view_has_room_for() {
-    let counts = [30, 44, 60, 100, 120, 200].map(|cols| {
+fn cards_beside_each_other_keep_room_for_their_first_row() {
+    let counts = [30, 44, 60, 80, 100, 110, 120, 200].map(|cols| {
         let (count, width) = columns(cols - 6);
-        assert!((MIN_CARD_WIDTH..=MAX_CARD_WIDTH).contains(&width));
+        assert!(count == 1 || width >= CARD_WIDTH, "{width} of {cols}");
         assert!(count * (width + COLUMN_GAP) - COLUMN_GAP <= cols - 6);
         count
     });
-    assert_eq!(counts, [1, 1, 2, 3, 4, 7]);
+    assert_eq!(counts, [1, 1, 1, 2, 3, 3, 3, 6]);
+    assert_eq!(columns(94), (3, 30));
 }
 
 #[test]

@@ -73,7 +73,7 @@ A project without teams has its agents in its folder.
 | Card in an open folder that waits | One block in the color of what waits, with no bar. Selected: as any card, with the bar in that color |
 | Heading of an open folder | A line of text. What waits on it, such as a plan, is a block after the text. Selected: the whole line is filled, and its bar goes on beside its cards |
 | Open folder selected | Only its first row is filled |
-| Narrow window, open folder | Fewer cards side by side, of 20 cells or more; a heading loses its bar, then the end of its line, never what waits |
+| Narrow window, open folder | Fewer cards side by side, of 28 cells or more, so that a name fits beside its state; one alone takes the whole row; a heading loses its bar, then the end of its line, never what waits |
 | Low window, open folder | It scrolls as a whole. The heading of the selected card stays with it when both fit |
 | Empty open folder | Its tab and title; the folder is selected if it can do something |
 | `<CR>` on a goal, on the board or the timeline | The folder of its team, on the first of its agents that waits, or else the first |
@@ -87,7 +87,7 @@ A project without teams has its agents in its folder.
 
 ![A selected card that waits](https://raw.githubusercontent.com/Rue0612/ruvi-media/34e81c75cba3ff3eabc8c36949124307e29b0a72/ruvi/open-folder-in-project/dark-waits.png)
 
-![An open folder in a narrow window](https://raw.githubusercontent.com/Rue0612/ruvi-media/34e81c75cba3ff3eabc8c36949124307e29b0a72/ruvi/open-folder-in-project/dark-narrow.png)
+![An open folder in a narrow window](https://raw.githubusercontent.com/Rue0612/ruvi-media/879e9c89ed37819172162d10d5bd3069a885b91b/ruvi/open-folder-narrow/dark-narrow.png)
 
 ![Folders in a narrow window](https://raw.githubusercontent.com/Rue0612/ruvi-media/11e35d907f2740eed245f75771dc72ecd6fc7e82/ruvi/timeline-folders/narrow.png)
 
