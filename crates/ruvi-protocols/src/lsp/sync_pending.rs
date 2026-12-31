@@ -9,6 +9,7 @@ use ruvi_core::tx::BufferVersion;
 use super::LspClient;
 use super::complete::CompletionRequest;
 use super::inlay::InlayRequest;
+use super::library_files::LibraryFiles;
 use super::manager::ServerKey;
 use super::navigate::NavRequest;
 use super::project_symbols::FindRequest;
@@ -75,10 +76,15 @@ impl PendingDoc {
 }
 
 /// Asks `clients` for hover or a "go to" answer, in the background.
-pub(super) fn spawn_nav(clients: Vec<Arc<LspClient>>, request: NavRequest, notices: &Notifier) {
+pub(super) fn spawn_nav(
+    clients: Vec<Arc<LspClient>>,
+    request: NavRequest,
+    library: LibraryFiles,
+    notices: &Notifier,
+) {
     let notices = notices.clone();
     tokio::spawn(async move {
-        let reply = navigate::run(clients, request).await;
+        let reply = navigate::run(clients, request, library).await;
         notices.send(SyncNotice::Nav(reply));
     });
 }

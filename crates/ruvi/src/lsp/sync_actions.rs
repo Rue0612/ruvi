@@ -9,7 +9,7 @@ use ruvi_protocols::lsp::refactor::{RefactorOp, RefactorOutcome, RefactorReply, 
 use ruvi_protocols::lsp::sync::SyncCommand;
 
 use super::nav;
-use super::refactor::{self, ActionMenu, MenuKey};
+use super::refactor::{ActionMenu, MenuKey};
 use super::sync::LspSync;
 
 pub(super) const NO_SERVER: &str = "No language server for this buffer";
@@ -229,7 +229,7 @@ impl LspSync {
             }
             // Edits carry the versions they were made for, so moving the
             // cursor while the server worked does not matter.
-            RefactorOutcome::Edit(plan) => Some(match refactor::apply_plan(editor, &plan) {
+            RefactorOutcome::Edit(plan) => Some(match self.apply_edits(editor, &plan) {
                 Ok(done) => done.summary(&match &pending.kind {
                     RefactorKind::Rename(name) => format!("Renamed to {name}"),
                     RefactorKind::Run(title) => title.clone(),
