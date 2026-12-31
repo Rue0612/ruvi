@@ -1,7 +1,9 @@
 //! The blocks a plugin adds to its chat and changes there (decisions 0032 and
 //! 0114).
 
-use ruvi_core::chat::{ChatBlockKind, ChatDelta, ChatError, ChatTask, ChatTaskState};
+use ruvi_core::chat::{
+    ChatBlockKind, ChatDelta, ChatError, ChatSubject, ChatTask, ChatTaskState, NewChatBlock,
+};
 use ruvi_core::editor::EditorState;
 use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
 use ruvi_protocols::plugin as wire;
@@ -9,6 +11,7 @@ use ruvi_protocols::plugin as wire;
 use super::chat_images::{self, ChatImage};
 use super::pending::check_text;
 use super::{ChatTab, ChatTabs, chat_area};
+use crate::external_plugins::docked_subject::check_label;
 use crate::external_plugins::invalid;
 use crate::external_plugins::roots::Root;
 
@@ -65,6 +68,22 @@ fn checked(task: wire::ChatTask) -> Result<ChatTask, ResponseError> {
     })
 }
 
+/// What a message of `kind` was about. Only the user's messages have it.
+fn subject_of(
+    kind: ChatBlockKind,
+    subject: Option<wire::ChatSubject>,
+) -> Result<Option<ChatSubject>, ResponseError> {
+    let Some(wire::ChatSubject { label, text }) = subject else {
+        return Ok(None);
+    };
+    if kind != ChatBlockKind::User {
+        return Err(invalid("only a `user` block has a `subject`"));
+    }
+    check_label(&label)?;
+    check_text(&text)?;
+    Ok(Some(ChatSubject { label, text }))
+}
+
 impl ChatTabs {
     /// `chat/append`: all blocks or none.
     pub(crate) fn append(
@@ -93,7 +112,12 @@ impl ChatTabs {
                 }));
                 b.text = text;
             }
-            blocks.push((b.id, kind, b.text));
+            blocks.push(NewChatBlock {
+                id: b.id,
+                kind,
+                text: b.text,
+                subject: subject_of(kind, b.subject)?,
+            });
         }
         let delta = chat.log.append_batch(blocks).map_err(|err| bad(&err))?;
         chat.images.extend(images);
