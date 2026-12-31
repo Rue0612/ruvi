@@ -6,6 +6,7 @@
 use ruvi_core::editor::{
     SubstitutePreviewRow, SubstitutePreviewSnapshot, SubstituteReplacementSpan, TypedSubstitute,
 };
+use ruvi_core::truncate::truncate_end;
 
 use super::*;
 use crate::ui::file_text::{CHARS_PER_COL, fill_file_text, line_pieces, put_line};
@@ -330,7 +331,7 @@ fn render_change(
 /// ones that start alike leave that part out, since it doesn't change.
 fn fit(find: &str, with: Option<&str>, room: usize) -> (String, Option<String>) {
     let Some(with) = with else {
-        return (cut(find, room), None);
+        return (truncate_end(find, room), None);
     };
     let room = room.saturating_sub(width(BECOMES));
     if width(find) + width(with) <= room {
@@ -350,24 +351,9 @@ fn fit(find: &str, with: Option<&str>, room: usize) -> (String, Option<String>) 
     // A short one leaves the rest of its half to the other.
     let half = room / 2;
     let find_room = half.max(room.saturating_sub(width(&with)));
-    let find = cut(&find, find_room);
-    let with = cut(&with, room.saturating_sub(width(&find)));
+    let find = truncate_end(&find, find_room);
+    let with = truncate_end(&with, room.saturating_sub(width(&find)));
     (find, Some(with))
-}
-
-/// `text`, with an ellipsis at its end when it is wider than `room`.
-fn cut(text: &str, room: usize) -> String {
-    if width(text) <= room {
-        return text.to_owned();
-    }
-    let mut kept = String::new();
-    for grapheme in text.graphemes(true) {
-        if width(&kept) + width(grapheme) + width(ELLIPSIS) > room {
-            break;
-        }
-        kept.push_str(grapheme);
-    }
-    kept + ELLIPSIS
 }
 
 #[cfg(test)]
