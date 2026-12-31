@@ -25,7 +25,9 @@ use super::manager::ServerDefinition;
 use super::navigate::{NavReply, NavRequest};
 use super::position::byte_to_position;
 use super::progress::ProgressEvent;
+use super::project_symbols::{FindReply, FindRequest};
 use super::refactor::{RefactorReply, RefactorRequest};
+use super::resolve::{ResolveReply, ResolveRequest};
 use crate::jsonrpc::encode_notification;
 
 /// What changed in a document since the servers last saw it.
@@ -81,6 +83,11 @@ pub enum SyncCommand {
     /// Asks for completion at the cursor; answered with
     /// [`SyncNotice::Completion`].
     Completion(CompletionRequest),
+    /// Asks for the import of the completion entry being accepted; answered
+    /// with [`SyncNotice::Resolved`].
+    Resolve(Box<ResolveRequest>),
+    /// Searches the project's symbols; answered with [`SyncNotice::Found`].
+    Find(FindRequest),
     /// A rename or code action about the cursor; answered with
     /// [`SyncNotice::Refactor`]. The `diagnostics` and `versions` of the
     /// request are filled in by the sync thread.
@@ -198,6 +205,12 @@ pub enum SyncNotice {
         /// Workspace root a server would run in.
         root: PathBuf,
     },
+    /// A server stopped by itself. It stays off until a
+    /// [`SyncCommand::Restart`].
+    Stopped {
+        /// Server name.
+        server: String,
+    },
     /// A server published diagnostics for an open file.
     Diagnostics(DiagnosticsUpdate),
     /// The answer to a [`SyncCommand::Nav`].
@@ -206,6 +219,10 @@ pub enum SyncNotice {
     InlayHints(InlayReply),
     /// The answer to a [`SyncCommand::Completion`].
     Completion(CompletionReply),
+    /// The answer to a [`SyncCommand::Resolve`].
+    Resolved(ResolveReply),
+    /// The answer to a [`SyncCommand::Find`].
+    Found(FindReply),
     /// The answer to a [`SyncCommand::Refactor`].
     Refactor(RefactorReply),
     /// A [`SyncCommand::Reload`] was applied: announce every open file again.

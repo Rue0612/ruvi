@@ -1,8 +1,7 @@
 use super::*;
 use crate::flow::{
     FlowActionState, FlowCardState, FlowEdgeState, FlowError, FlowNodeKind, FlowNodeState,
-    FlowOpenSpec, FlowPlace, FlowSpan, FlowStore, FlowTarget, FlowUpdateSpec, FlowViewMode,
-    MAX_FLOW_COLUMNS,
+    FlowOpenSpec, FlowSpan, FlowStore, FlowTarget, FlowUpdateSpec, FlowViewMode, MAX_FLOW_COLUMNS,
 };
 
 /// The map's part of a terminal with 130 columns.
@@ -106,8 +105,8 @@ fn a_board_has_a_column_for_each_state_also_with_no_card() {
     ];
     assert_eq!(columns, expected);
     // Five columns of one width fill the view, and nothing links them.
-    assert!(map.columns.iter().all(|c| c.width == 25));
-    assert_eq!(map.columns[4].x, 104);
+    assert!(map.columns.iter().all(|c| c.width == 24));
+    assert_eq!((map.columns[0].x, map.columns[4].x), (1, 101));
     assert_eq!((map.width, map.height, map.links.len()), (130, 28, 0));
 }
 
@@ -119,8 +118,8 @@ fn cards_stand_one_under_the_other_in_the_order_of_the_flow() {
     assert_eq!(ids, ["T2", "T6", "T1", "T3", "T5", "T4"]);
     let (first, second) = (map.find("T1").unwrap(), map.find("T3").unwrap());
     // The label has a row of its own, then the title and one line.
-    assert_eq!((first.x, first.y, first.height), (52, 4, 3));
-    assert_eq!((second.x, second.y), (52, 8));
+    assert_eq!((first.x, first.y, first.height), (51, 4, 3));
+    assert_eq!((second.x, second.y), (51, 8));
     // The card in the middle of the map has no column.
     assert_eq!(map.find("plan"), None);
 }
@@ -130,12 +129,12 @@ fn a_narrow_board_scrolls_to_the_columns_that_do_not_fit() {
     let mut session = open(spec());
     let mut view = MapView::opening(&session);
     let map = view.layout(&session, NARROW);
-    assert_eq!((map.columns[0].width, map.columns[4].x), (21, 88));
+    assert_eq!((map.columns[0].width, map.columns[4].x), (20, 85));
     assert_eq!(view.placement(&map, NARROW.view).scroll_x, 0);
     assert!(view.select(&mut session, "T4"));
     let map = view.layout(&session, NARROW);
     view.center_selected(&map, NARROW.view);
-    assert_eq!(view.placement(&map, NARROW.view).scroll_x, 21);
+    assert_eq!(view.placement(&map, NARROW.view).scroll_x, 18);
 }
 
 #[test]
@@ -202,7 +201,7 @@ fn the_card_stays_selected_from_the_board_to_the_map_and_back() {
     let mut session = open(spec());
     let mut view = MapView::opening(&session);
     assert!(view.select(&mut session, "T5"));
-    assert!(session.has_map_and_board());
+    assert_eq!(session.views(), [FlowLayout::Around, FlowLayout::Columns]);
     assert!(view.show_as(&mut session, FlowLayout::Around, WIDE, WIDE.view));
     let map = view.layout(&session, WIDE);
     assert_eq!((map.shape, map.links.len()), (FlowLayout::Around, 6));
@@ -213,37 +212,11 @@ fn the_card_stays_selected_from_the_board_to_the_map_and_back() {
 }
 
 #[test]
-fn from_the_board_to_a_card_of_an_inner_map() {
-    let place = |column, row| Some(FlowPlace { column, row });
-    let mut spec = spec();
-    for (at, node) in spec.nodes.iter_mut().enumerate() {
-        let card = node.card.as_mut().expect("a card");
-        if at == 0 {
-            card.place = place(0, 0);
-            card.opens = Some("Now".to_owned());
-        } else {
-            card.place = place(i16::try_from(at).unwrap() - 1, 0);
-            card.map = Some("Now".to_owned());
-        }
-    }
-    let mut session = open(spec);
-    let mut view = MapView::opening(&session);
-    assert!(view.select(&mut session, "T3"));
-    assert!(view.show_as(&mut session, FlowLayout::Around, WIDE, WIDE.view));
-    assert_eq!(view.level.as_deref(), Some("Now"));
-    assert_eq!(selected(&view, &session), "T3");
-    // The board has no levels.
-    assert!(view.show_as(&mut session, FlowLayout::Columns, WIDE, WIDE.view));
-    assert_eq!((view.level.as_deref(), view.came.len()), (None, 0));
-    assert_eq!(selected(&view, &session), "T3");
-}
-
-#[test]
 fn a_flow_with_only_a_board_has_no_map() {
     let mut spec = spec();
     spec.edges.clear();
     let mut session = open(spec);
-    assert!(!session.has_map_and_board());
+    assert_eq!(session.views(), []);
     let mut view = MapView::opening(&session);
     assert!(!view.show_as(&mut session, FlowLayout::Around, WIDE, WIDE.view));
     assert_eq!(session.layout, FlowLayout::Columns);

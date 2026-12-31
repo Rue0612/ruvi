@@ -3,7 +3,8 @@
 
 use ruvi_core::layout::Rect;
 
-use super::cards::{EDGE, KEY_GAP, draw_keys_in, keys_cells, trail_runs};
+use super::card_keys::{draw_keys_in, keys_cells};
+use super::cards::{EDGE, KEY_GAP, trail_runs};
 use super::map::put_text;
 use crate::ui::grid::{CellGrid, CellModifiers};
 use crate::ui::render::UiTheme;

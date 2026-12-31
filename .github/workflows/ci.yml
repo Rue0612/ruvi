@@ -80,6 +80,9 @@ jobs:
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Clippy (ruvi-plugin-sdk --all-features)
         run: cargo clippy -p ruvi-plugin-sdk --all-targets --all-features --locked -- -D warnings
+      # A workspace build turns on the `treesitter` feature of ruvi-core everywhere.
+      - name: Clippy (the crates that build without grammars)
+        run: cargo clippy -p ruvi-core -p ruvi-modal -p ruvi-protocols -p ruvi-tui --locked -- -D warnings
       # Runs after Clippy so it reuses the dependency metadata already built.
       - name: Rustdoc
         env:
@@ -135,6 +138,10 @@ jobs:
         env:
           RUVI_VIM_ORACLE: "1"
         run: ./scripts/only-standard-files.sh cargo test --workspace --locked
+      # Fetches the grammars at the catalog's commits, so a new commit whose
+      # highlights changed shows up here.
+      - name: Test the colors of real code
+        run: cargo test -p ruvi-core --features treesitter --lib --locked catalog_grammars_color_real_code -- --ignored
       - name: Test ruvi-plugin-sdk (--all-features)
         run: cargo test -p ruvi-plugin-sdk --all-features --locked
 

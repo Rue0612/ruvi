@@ -45,10 +45,19 @@ impl FilesSource {
     }
 
     /// Installs a completed background scan and re-filters against `query`.
-    pub(crate) fn set_index(&mut self, index: Arc<FileIndex>, query: &str) {
+    /// Gives the row where the file of row `chosen` is now.
+    pub(crate) fn set_index(
+        &mut self,
+        index: Arc<FileIndex>,
+        query: &str,
+        chosen: usize,
+    ) -> Option<usize> {
+        let file = self.visible().get(chosen).map(|&file| file.to_owned());
         self.index = Some(index);
         self.scanning = false;
         self.filter(query);
+        let file = file?;
+        self.visible().iter().position(|&shown| shown == file)
     }
 
     /// Relative paths of the current matches, best first.

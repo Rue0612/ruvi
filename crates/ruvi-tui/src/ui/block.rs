@@ -7,9 +7,10 @@
 use ruvi_core::layout::Rect;
 use ruvi_core::overlays::DialogKind;
 
+use crate::ui::block_row::BlockRow;
 use crate::ui::grid::{CellGrid, CellModifiers, Color, CursorShape};
 use crate::ui::overlays::{Span, put_spans, width};
-use crate::ui::render::{PluginRole, UiTheme};
+use crate::ui::render::{PluginRole, UiTheme, mix};
 
 /// The bar on the left of a block.
 pub(super) const BAR: &str = "\u{258e}";
@@ -24,6 +25,10 @@ const KEYS_GAP: &str = "   ";
 
 /// Fewest columns between a title and what is written beside it.
 pub(super) const BESIDE_GAP: usize = 2;
+
+/// How far a text behind a box moves toward its background, in thousandths:
+/// about as faint as terminals make faint text on a dark one.
+const FADE_PERMILLE: u16 = 340;
 
 /// A key and what it does.
 pub type KeyHint<'a> = (&'a str, &'a str);
@@ -128,7 +133,11 @@ impl UiTheme {
 /// Fills `area` as an empty block whose bar is `bar`.
 pub(super) fn fill_block(grid: &mut CellGrid, area: Rect, bar: Color, theme: &UiTheme) {
     for row in area.row..area.row.saturating_add(area.height) {
-        fill_block_row(grid, row, area, bar, theme.block_bg(), theme);
+        let bg = theme.block_bg();
+        for col in area.col..area.col.saturating_add(area.width) {
+            grid.set_cell_with_char(row, col, ' ', theme.float_fg, bg, None, CellModifiers::NONE);
+        }
+        grid.set_cell(row, area.col, BAR, bar, bg, None, CellModifiers::NONE);
     }
 }
 
@@ -139,34 +148,6 @@ pub fn tint_bar(grid: &mut CellGrid, area: Rect, bar: Color, theme: &UiTheme) {
         let bg = theme.block_bg();
         grid.set_cell(row, area.col, BAR, bar, bg, None, CellModifiers::NONE);
     }
-}
-
-/// Fills `row` of the block in `area` as the selected one: another
-/// background, and the bar in the color of the keys. Without colors the row
-/// is in reverse video. Answers the background for the row's text.
-pub fn select_block_row(grid: &mut CellGrid, row: u16, area: Rect, theme: &UiTheme) -> Color {
-    let bar = theme.float_border_fg;
-    fill_block_row(grid, row, area, bar, theme.dialog_selected_bg, theme);
-    theme.dialog_selected_bg
-}
-
-fn fill_block_row(
-    grid: &mut CellGrid,
-    row: u16,
-    area: Rect,
-    bar: Color,
-    bg: Color,
-    theme: &UiTheme,
-) {
-    let modifiers = if bg == theme.dialog_selected_bg {
-        CellModifiers::MARKED
-    } else {
-        CellModifiers::NONE
-    };
-    for col in area.col..area.col.saturating_add(area.width) {
-        grid.set_cell_with_char(row, col, ' ', theme.float_fg, bg, None, modifiers);
-    }
-    grid.set_cell(row, area.col, BAR, bar, bg, None, modifiers);
 }
 
 /// Columns of [`put_head`] with nothing cut off.
@@ -223,12 +204,24 @@ pub fn put_keys(
 
 /// [`put_keys`] on a box that has a background of its own, such as a card
 /// of the chat.
-pub(super) fn put_keys_on(
+pub fn put_keys_on(
     grid: &mut CellGrid,
     (row, col): (u16, u16),
     keys: &[KeyHint],
     room: usize,
     bg: Color,
+    theme: &UiTheme,
+) {
+    put_keys_in(grid, (row, col), keys, room, BlockRow::plain(bg), theme);
+}
+
+/// [`put_keys`] in the colors of `look`.
+pub(super) fn put_keys_in(
+    grid: &mut CellGrid,
+    (row, col): (u16, u16),
+    keys: &[KeyHint],
+    room: usize,
+    look: BlockRow,
     theme: &UiTheme,
 ) {
     let words = keys_width(keys) <= room;
@@ -244,16 +237,26 @@ pub(super) fn put_keys_on(
             spans.push((format!(" {does}"), muted, CellModifiers::NONE));
         }
     }
-    put_spans(grid, row, col, &spans, room, bg);
+    look.put(grid, (row, col), &spans, room);
 }
 
 impl CellGrid {
-    /// Dims every cell drawn so far and hides the cursor, for a block that
-    /// takes the keyboard and is drawn on top next.
-    pub fn dim(&mut self) {
+    /// Fades every text drawn so far toward its background and hides the
+    /// cursor, for a block that takes the keyboard and is drawn on top next
+    /// (decision 0132). A color of the terminal's own is known only to it, so
+    /// there it makes the text faint, as it does without colors.
+    pub fn dim(&mut self, theme: &UiTheme) {
         for cell in &mut self.cells {
             cell.modifiers.remove(CellModifiers::BOLD);
-            cell.modifiers.insert(CellModifiers::DIM);
+            let known = |color: Color| matches!(color, Color::Rgb(..));
+            if !theme.no_color && known(cell.fg) && known(cell.bg) {
+                let underline = cell.underline_color.as_mut();
+                for color in std::iter::once(&mut cell.fg).chain(underline) {
+                    *color = mix(*color, cell.bg, FADE_PERMILLE);
+                }
+            } else {
+                cell.modifiers.insert(CellModifiers::DIM);
+            }
         }
         self.set_cursor(None, CursorShape::Block);
     }

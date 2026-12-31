@@ -32,24 +32,9 @@ pub(super) fn apply_tabline(theme: &mut UiTheme, file: &ThemeFile) -> Result<(),
         "tabline_fill_bg",
     )?;
     apply_color(
-        &mut theme.tabline.count_fg,
-        file.tabline_count_fg.as_deref(),
-        "tabline_count_fg",
-    )?;
-    apply_color(
         &mut theme.tabline.hidden_fg,
         file.tabline_hidden_fg.as_deref(),
         "tabline_hidden_fg",
-    )?;
-    apply_color(
-        &mut theme.tabline.indicator_fg,
-        file.tabline_indicator_fg.as_deref(),
-        "tabline_indicator_fg",
-    )?;
-    apply_color(
-        &mut theme.tabline.inactive_indicator_fg,
-        file.tabline_inactive_indicator_fg.as_deref(),
-        "tabline_inactive_indicator_fg",
     )?;
     apply_color(
         &mut theme.tabline.hover_bg,
@@ -61,6 +46,11 @@ pub(super) fn apply_tabline(theme: &mut UiTheme, file: &ThemeFile) -> Result<(),
         file.tabline_close_fg.as_deref(),
         "tabline_close_fg",
     )?;
+    if let Some(value) = file.tabline_hover_fg.as_deref() {
+        let mut color = theme.tabline.active_fg;
+        apply_color(&mut color, Some(value), "tabline_hover_fg")?;
+        theme.tabline.hover_fg = Some(color);
+    }
     if let Some(value) = file.tabline_preview_fg.as_deref() {
         let mut color = theme.tabline.active_fg;
         apply_color(&mut color, Some(value), "tabline_preview_fg")?;

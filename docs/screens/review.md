@@ -24,7 +24,7 @@ The review opens in tabs behind the one you're in, so it never takes your typing
 
 ### 2. Map
 
-A tree from left to right: the whole change, its groups, then each change. A box has a title and one line that says what kind of change it is, with warnings (`can run`, `no test`). Only the selected box grows, to show the explanation. Text from the agent comes first and says whose it is; facts that were checked follow under `Checked, not from the agent`. Sides with hidden boxes say how many (`▾ 2 more`). On top: filters. At the bottom: the node, accepted `✓`, rejected `✗`, waiting `·`, and the next key.
+A tree from left to right: the whole change, its groups, then each change. A box has a title and one line that says what kind of change it is, with warnings such as `no test`, then Ruvi's own mark ([0130](../decisions/0130-ruvi-marks-the-changes-of-a-review.md)): `▲ can run` while it has no answer and its file can run by itself, `✓ accepted`, or `✗ rejected` with the title crossed out. Only the selected box grows, to show the explanation. Text from the agent comes first and says whose it is; facts that were checked follow under `Checked, not from the agent`. Sides with hidden boxes say how many (`▾ 2 more`). On top: filters. At the bottom: the node, accepted `✓`, rejected `✗`, waiting `·`, and the next key.
 
 ![Map](https://raw.githubusercontent.com/Rue0612/ruvi-media/99377dc91d2f2c15f80c779e0884d18b57d363c3/ruvi/screens-review-framed-2/02-map.png)
 
@@ -36,7 +36,7 @@ A plugin can add actions for the whole map ([0111](../decisions/0111-a-plugin-ca
 
 The group `Not on the map` is made by Ruvi, for changes that the plugin's map leaves out. They need an answer too.
 
-Zoomed all the way out, only titles stay:
+Zoomed all the way out, only titles stay, each with the sign of its mark. A closed group has `▲` while one of its changes can run and waits:
 
 ![Whole map](https://raw.githubusercontent.com/Rue0612/ruvi-media/99377dc91d2f2c15f80c779e0884d18b57d363c3/ruvi/screens-review-framed-2/03-whole-map.png)
 
@@ -80,6 +80,10 @@ After the last answer, or on `review.finish`, Ruvi may ask a question before it 
 
 ![Ended review](https://raw.githubusercontent.com/Rue0612/ruvi-media/99377dc91d2f2c15f80c779e0884d18b57d363c3/ruvi/screens-review-framed-2/11-ended.png)
 
+While a change has no answer, `review.finish` always asks, and says how many have none:
+
+![Question with one change not answered](https://raw.githubusercontent.com/Rue0612/ruvi-media/1754cd2a126e295a55394aeebd73d3baf6007f4c/ruvi/finish-asks/one-not-answered.png)
+
 ### 8. Narrow window
 
 At 70 cells the map keeps the selected box and says what is hidden to the side (`10 more ▸`). The bars drop words and cut titles before they drop the counts or keys.
@@ -87,6 +91,16 @@ At 70 cells the map keeps the selected box and says what is hidden to the side (
 ![Narrow map](https://raw.githubusercontent.com/Rue0612/ruvi-media/99377dc91d2f2c15f80c779e0884d18b57d363c3/ruvi/screens-review-framed-2/12-narrow-map.png)
 
 ![Narrow code](https://raw.githubusercontent.com/Rue0612/ruvi-media/99377dc91d2f2c15f80c779e0884d18b57d363c3/ruvi/screens-review-framed-2/13-narrow-code.png)
+
+### 9. A list of texts
+
+A plugin can ask about texts and not code, such as notes that an agent wrote ([0118](../decisions/0118-a-review-can-be-a-list-of-texts.md)). There is no map and no diff: one window with plain text, which you edit as any text. A rule over each one has its heading, and says at its end `not kept yet`, `✓ kept` or `✗ left out`. The first line of a text is its title, in bold. The keys are at the bottom, with what they do now for the text under the cursor.
+
+![Two notes, one kept and one being changed](https://raw.githubusercontent.com/Rue0612/ruvi-media/94279b93725039265c3d3f852115123f84f1d3ae/ruvi/list-of-texts/notes.png)
+
+![A note left out](https://raw.githubusercontent.com/Rue0612/ruvi-media/94279b93725039265c3d3f852115123f84f1d3ae/ruvi/list-of-texts/left-out.png)
+
+Leaving one out asks for no reason. A text you change after your answer waits for one again. `review.finish` ends it with those you kept, and the others stay unanswered.
 
 ### When something is wrong
 
@@ -131,9 +145,18 @@ Options (`:help options`): `textwidth`, `default_minimap`, `max_minimaps`, `map_
 | Accepted; rejected or risk; pending or editing; browsing | `plugin_ok_fg`, `plugin_error_fg`, `plugin_warn_fg`, `plugin_info_fg` |
 | `Review:` and `Map:` | `plugin_accent_fg` |
 | Bars | `statusline_fg`, `statusline_bg` |
-| Step card | `float_bg` mixed toward `fg`, `float_fg`, `dialog_key_fg`, `plugin_muted_fg`; its field `float_bg` |
+| Step card | `dialog_bg`, or `float_bg` mixed with `fg`, `float_fg`, `dialog_key_fg`, `plugin_muted_fg`; its field `float_bg` |
 | Step card: bar and kind | `plugin_info_fg`, `plugin_error_fg`, `plugin_warn_fg`, `plugin_ok_fg` |
+| List of texts: rule and `not kept yet`; heading; title | `plugin_muted_fg`; `fg`; `fg`, bold |
 | Diff | `diff_add_bg`, `diff_delete_bg`, `diff_change_bg`, `diff_text_bg`, `diff_filler_bg` |
+
+A theme with `map_blocks = true` draws the boxes of the map as flat blocks, as on [the board](board.md#colors) ([0129](../decisions/0129-a-strong-color-on-a-map-needs-you.md)): the color of a box is in its bar and in the words that say what kind of change it is, gray once it is answered. What warns is bold, and the selected box is one block in `map_selected_bg` and `map_selected_fg`.
+
+A change that can run and has no answer yet is one block in `map_waiting_bg`; the answers are blocks in `map_accepted_bg` and `map_rejected_bg`.
+
+![The map as blocks](https://raw.githubusercontent.com/Rue0612/ruvi-media/43377e6719aa4e0a9e43c0f9cd9c50cab167a2c7/ruvi/review-marks/review-map.png)
+
+![Closed groups](https://raw.githubusercontent.com/Rue0612/ruvi-media/43377e6719aa4e0a9e43c0f9cd9c50cab167a2c7/ruvi/review-marks/closed-groups.png)
 
 ## Idea or terminal
 
@@ -166,6 +189,7 @@ Options (`:help options`): `textwidth`, `default_minimap`, `max_minimaps`, `map_
 | Never overwrite a changed file; never change Git's files | [0039](../decisions/0039-a-review-never-overwrites-a-changed-file.md), [0040](../decisions/0040-a-review-never-changes-git-files.md) |
 | Open behind; follow your files | [0047](../decisions/0047-reviews-open-behind.md), [0050](../decisions/0050-an-open-review-follows-your-files.md) |
 | Save open files too | [0063](../decisions/0063-a-review-saves-open-files-too.md) |
+| A review can be a list of texts | [0118](../decisions/0118-a-review-can-be-a-list-of-texts.md) |
 | Deleted files | [0029](../decisions/0029-review-file-deletion.md) |
 | The agent explains the review | [harness 0068](https://github.com/Rue0612/ruvi-harness/blob/main/docs/decisions/0068-the-agent-explains-its-review.md) |
 

@@ -5,7 +5,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use ruvi_core::flow::map::{CARD_COLUMN_GAP, MapBox, MapLayout, MapLink};
+use ruvi_core::flow::map::{CARD_COLUMN_GAP, MapBox, MapLayout, MapLink, MapShape};
 use ruvi_core::flow::{FlowBorder, FlowStyle};
 use unicode_width::UnicodeWidthStr;
 
@@ -19,13 +19,13 @@ use super::map::{Canvas, PIPE_DOWN, PIPE_GLYPHS, PIPE_LEFT, PIPE_RIGHT, PIPE_UP,
 
 /// How far the shapes behind a map are from its background to a card's, in
 /// thousandths.
-const SHADOW_STRENGTH: u16 = 560;
+pub(super) const SHADOW_STRENGTH: u16 = 560;
 
 /// How many rows a label may move down to be clear of lines.
 const LABEL_ROWS: usize = 3;
 
 /// The pipe glyphs of a link with a style, indexed like [`PIPE_GLYPHS`].
-const HEAVY_GLYPHS: [Option<&str>; 16] = [
+pub(super) const HEAVY_GLYPHS: [Option<&str>; 16] = [
     None,
     Some("┃"),
     Some("┃"),
@@ -442,12 +442,24 @@ pub(super) const fn faint(theme: &UiTheme, permille: u16) -> Color {
     mix(from, theme.map.node_bg, permille)
 }
 
-/// Draws the cards of the map behind this one as faint shapes.
+/// Whether `card` hides a part of `shape`. The rest of it would look like a
+/// piece of the card.
+fn is_under(shape: &MapShape, card: &MapBox) -> bool {
+    let (x, y) = (card.x.cast_signed(), card.y.cast_signed());
+    x < shape.x + shape.width.cast_signed()
+        && y < shape.y + shape.height.cast_signed()
+        && shape.x < x + card.width.cast_signed()
+        && shape.y < y + card.height.cast_signed()
+}
+
+/// Draws the cards of the map behind this one as faint shapes, without those
+/// that a card of this one is on.
 pub(super) fn draw_shapes(map: &MapLayout, canvas: Canvas, grid: &mut CellGrid, theme: &UiTheme) {
     let bg = faint(theme, SHADOW_STRENGTH);
     let (left, top) = canvas.origin();
     let rect = canvas.rect;
-    for shape in &map.behind {
+    let is_free = |shape: &&MapShape| !map.boxes.iter().any(|b| is_under(shape, b));
+    for shape in map.behind.iter().filter(is_free) {
         for row in 0..rect.height {
             for col in 0..rect.width {
                 let x = isize::from(col.cast_signed()) - left;

@@ -10,10 +10,17 @@ To get to a file, a line, a help topic, a key, a command or a tab by typing part
 | --- | --- | --- |
 | `<leader>sf` | Files of the project | Opens |
 | `<leader>sg`, `<leader>sw` | Text in the project, or the word under the cursor | Opens at the line |
+| `<leader>sd` | Problems of the open files, each with the mark of its severity | Goes to the place |
+| `<leader>s/` | Text in the open files, also what isn't saved | Goes to the match |
+| `<leader>/` | Lines of the open file, from the cursor's | Goes to the match |
+| `gO` | Symbols of the open file, indented by what holds them, each with its kind | Goes to the name |
+| `gW` | Symbols of the project, each with its kind, what holds it, its file and line | Goes to the name |
 | `<leader>sh` | Help topics | Opens the help |
 | `<leader>sk` | Keys | Runs the key, or says which to press |
 | `<leader>sc` | Commands | Puts the command on the command line |
-| `<leader>sr` | Ruvi's config files | Opens |
+| `<leader>ss` | All the searches, each with its key | Opens the search |
+| `<leader>sr` | The last search, with its text and row | As in that list |
+| `<leader>sn` | Ruvi's config files | Opens |
 | `<leader>s.` | Recent files, only with that history on | Opens |
 | `<leader><leader>` | Open tabs | Goes to the tab |
 | `<leader>hp` | What waits for you in the plugins' chats | Goes to it |
@@ -48,6 +55,10 @@ Text:
 
 ![Searching text](https://raw.githubusercontent.com/Rue0612/ruvi-media/16a9136825be923c4b7ab92b19684e792dca221f/ruvi/search-palette-2/grep.png)
 
+Text in the open files, also a line that isn't saved:
+
+![Searching text in the open files](https://raw.githubusercontent.com/Rue0612/ruvi-media/5889e721de070903832d11a32f840ef1a1b0f55d/ruvi/open-grep/open-files.png)
+
 Help:
 
 ![The help search](https://raw.githubusercontent.com/Rue0612/ruvi-media/16a9136825be923c4b7ab92b19684e792dca221f/ruvi/search-palette-2/help.png)
@@ -55,6 +66,30 @@ Help:
 Commands:
 
 ![The commands search](https://raw.githubusercontent.com/Rue0612/ruvi-media/16a9136825be923c4b7ab92b19684e792dca221f/ruvi/search-palette-2/commands.png)
+
+Lines of the open file:
+
+![The lines of the open file](https://raw.githubusercontent.com/Rue0612/ruvi-media/7e40bda6b85c26657b7a34a466458cec68d2ef4f/ruvi/search-keys/lines.png)
+
+Symbols of the open file, indented by what holds them:
+
+![The symbols of the open file](https://raw.githubusercontent.com/Rue0612/ruvi-media/f2dbc4fa1451f7007982de366ffe7505a6c3a7e3/ruvi/search-symbols/file.png)
+
+While searching, what holds each one is named beside its kind:
+
+![Searching the symbols of the open file](https://raw.githubusercontent.com/Rue0612/ruvi-media/f2dbc4fa1451f7007982de366ffe7505a6c3a7e3/ruvi/search-symbols/file-search.png)
+
+Symbols of the project:
+
+![The symbols of the project](https://raw.githubusercontent.com/Rue0612/ruvi-media/f2dbc4fa1451f7007982de366ffe7505a6c3a7e3/ruvi/search-symbols/project.png)
+
+Problems of the open files:
+
+![The problems of the open files](https://raw.githubusercontent.com/Rue0612/ruvi-media/7e40bda6b85c26657b7a34a466458cec68d2ef4f/ruvi/search-keys/problems.png)
+
+All the searches, with the key that opens each:
+
+![The list of searches](https://raw.githubusercontent.com/Rue0612/ruvi-media/f2dbc4fa1451f7007982de366ffe7505a6c3a7e3/ruvi/search-symbols/searches.png)
 
 A list longer than the room:
 
@@ -109,18 +144,18 @@ While the files are being listed or searched, the count says `scanning...` or `s
 
 The keys of the open tabs are under `[keymaps.tab_list]`: `<CR>`, `d`, `x`, `/`, `j`, `k`, `q`, `<Esc>`. A right click on a tab opens a menu with them.
 
-The lists open with the actions `picker.files`, `picker.grep`, `picker.word`, `picker.help`, `picker.keymaps`, `picker.commands`, `picker.config`, `picker.recent` and `picker.buffers`.
+The lists open with the actions `picker.files`, `picker.grep`, `picker.word`, `picker.lines`, `picker.symbols`, `picker.project_symbols`, `picker.problems`, `picker.help`, `picker.keymaps`, `picker.commands`, `picker.config`, `picker.searches`, `picker.resume`, `picker.recent` and `picker.buffers`.
 
 ## Colors
 
 | On screen | Theme key |
 | --- | --- |
-| Box | `float_bg` mixed toward `fg` |
+| Box | `dialog_bg`, or `float_bg` mixed with `fg` |
 | Box's bar | `gutter_fg` |
 | Search field | `float_bg` |
-| Selected row and its bar | `dialog_selected_bg`, `float_border_fg` |
+| Selected row and its bar | `dialog_selected_bg`, `dialog_selected_fg` if the theme sets it ([decision 0128](../decisions/0128-the-selected-row-can-be-a-full-block.md)), `float_border_fg` |
 | Text | `float_fg` |
-| Matched letters | `statusline_mode_bg` |
+| Matched letters | `dialog_match_fg`, or `statusline_mode_bg` |
 | Count, folders, what keys do | `plugin_muted_fg` (`sign_fg` when not set) |
 | Keys | `dialog_key_fg` |
 | File icons | `[file_icons]` of the theme |

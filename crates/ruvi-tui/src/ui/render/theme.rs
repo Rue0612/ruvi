@@ -6,6 +6,9 @@ use super::*;
 #[path = "debug_theme.rs"]
 mod debug_theme;
 pub use self::debug_theme::DebugTheme;
+#[path = "diagnostic_theme.rs"]
+mod diagnostic_theme;
+pub use self::diagnostic_theme::DiagnosticBlocks;
 #[path = "diff_theme.rs"]
 mod diff_theme;
 pub use self::diff_theme::DiffTheme;
@@ -18,13 +21,16 @@ pub use self::file_icons::{FileIconKind, FileIconPalette};
 #[path = "tabline_theme.rs"]
 mod tabline_theme;
 pub use self::tabline_theme::TablineTheme;
+#[path = "map_theme.rs"]
+mod map_theme;
+pub use self::map_theme::MapTheme;
 #[path = "plugin_colors.rs"]
 mod plugin_colors;
 pub use self::plugin_colors::{PluginColors, PluginRole};
 #[path = "chat_colors.rs"]
 mod chat_colors;
-pub use self::chat_colors::ChatColors;
 pub(crate) use self::chat_colors::mix;
+pub use self::chat_colors::{BoxColors, ChatColors};
 #[path = "high_contrast.rs"]
 mod high_contrast;
 
@@ -65,13 +71,17 @@ impl SyntaxPalette {
     /// A palette that leaves all text in the default color.
     pub const EMPTY: Self = Self([None; HighlightGroup::ALL.len()]);
 
-    /// Style for `group`, if the theme defines one.
+    /// Style for `group`, or for the group it follows when it has none.
     #[must_use]
     pub const fn get(&self, group: HighlightGroup) -> Option<SyntaxStyle> {
-        self.0[group as usize]
+        match (self.0[group as usize], group.fallback()) {
+            (None, Some(followed)) => self.0[followed as usize],
+            (style, _) => style,
+        }
     }
 
-    /// Sets (or clears) the style for `group`.
+    /// Sets (or clears) the style for `group`. Without one, a group that
+    /// follows another has that one's; any other has the default text color.
     pub const fn set(&mut self, group: HighlightGroup, style: Option<SyntaxStyle>) {
         self.0[group as usize] = style;
     }
@@ -156,36 +166,6 @@ impl SyntaxPalette {
     }
 }
 
-/// The colors of the map tab (decision 0031), `map_*` in theme files.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct MapTheme {
-    /// The background of a box (`map_node_bg`).
-    pub node_bg: Color,
-    /// The background of the selected box (`map_selected_bg`).
-    pub selected_bg: Color,
-    /// The selected box's line and title, and the tab's title
-    /// (`map_selected_fg`).
-    pub selected_fg: Color,
-    /// The line of a group box and its node count (`map_group_fg`).
-    pub group_fg: Color,
-    /// The links between boxes (`map_link_fg`).
-    pub link_fg: Color,
-}
-
-impl MapTheme {
-    /// The map colors of the built-in Catppuccin Mocha theme.
-    #[must_use]
-    pub const fn catppuccin_mocha() -> Self {
-        Self {
-            node_bg: Color::Rgb(49, 50, 68),        // Surface0 #313244
-            selected_bg: Color::Rgb(69, 71, 90),    // Surface1 #45475A
-            selected_fg: Color::Rgb(180, 190, 254), // Lavender #B4BEFE
-            group_fg: Color::Rgb(148, 226, 213),    // Teal #94E2D5
-            link_fg: Color::Rgb(108, 112, 134),     // Overlay0 #6C7086
-        }
-    }
-}
-
 /// Color palette used by [`render_snapshot_to_grid`] and UI chrome primitives.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UiTheme {
@@ -222,6 +202,8 @@ pub struct UiTheme {
     pub diagnostic_info_bg: Color,
     /// Hint virtual text background.
     pub diagnostic_hint_bg: Color,
+    /// Messages as blocks (`diagnostic_blocks`, `diagnostic_*_block_bg`).
+    pub diagnostic_blocks: DiagnosticBlocks,
     /// Text of inlay hints (types and parameter names inside lines).
     pub inlay_hint_fg: Color,
     /// Background of inlay hints.
@@ -260,6 +242,8 @@ pub struct UiTheme {
     pub undercurl_hint: Color,
     /// Active Visual selection highlight background color.
     pub visual_bg: Color,
+    /// Background of the other uses of what is under the cursor.
+    pub word_bg: Color,
     /// Split pane divider (`│` / `─`) foreground color.
     pub divider_fg: Color,
     /// Tabline colors.
@@ -274,14 +258,16 @@ pub struct UiTheme {
     pub git: GitTheme,
     /// The colors of the debugger, `debug_*` in theme files.
     pub debug: DebugTheme,
-    /// Search match foreground color (`Search`).
-    pub search_fg: Color,
+    /// Search match text; `None` keeps the hue of its code.
+    pub search_fg: Option<Color>,
     /// Search match background color (`Search`).
     pub search_bg: Color,
-    /// Current focused search match foreground color (`CurSearch`).
-    pub cursearch_fg: Color,
+    /// Current match text; `None` keeps the hue of its code.
+    pub cursearch_fg: Option<Color>,
     /// Current focused search match background color (`CurSearch`).
     pub cursearch_bg: Color,
+    /// The terminal's cursor (`cursor_bg`); `None` leaves it as it is.
+    pub cursor_bg: Option<Color>,
     /// Just-yanked text foreground (`IncSearch`, like `vim.hl.on_yank()`).
     pub yank_fg: Color,
     /// Just-yanked text background (`IncSearch`).
@@ -347,6 +333,8 @@ pub struct UiTheme {
     pub dialog_key_fg: Color,
     /// Choice dialog: background of the selected answer (`PmenuSel`).
     pub dialog_selected_bg: Color,
+    /// The colors of boxes that a theme may leave out.
+    pub boxes: BoxColors,
     /// Hit-enter and more prompts under a long message (`MoreMsg`).
     pub more_msg_fg: Color,
     /// Statusline mode color in Insert mode.
@@ -389,7 +377,8 @@ impl UiTheme {
             diagnostic_warn_bg: Color::Rgb(51, 49, 58),
             diagnostic_info_bg: Color::Rgb(40, 48, 64),
             diagnostic_hint_bg: Color::Rgb(41, 49, 62),
-            inlay_hint_fg: Color::Rgb(127, 132, 156),
+            diagnostic_blocks: DiagnosticBlocks::UNSET,
+            inlay_hint_fg: Color::Rgb(166, 173, 200), // Subtext0 #A6ADC8
             inlay_hint_bg: Color::Rgb(42, 43, 60),
             statusline_fg: Color::Rgb(205, 214, 244), // Text #CDD6F4
             statusline_bg: Color::Rgb(24, 24, 37),    // Mantle #181825
@@ -409,6 +398,7 @@ impl UiTheme {
             undercurl_info: Color::Rgb(137, 220, 235),  // Sky #89DCEB
             undercurl_hint: Color::Rgb(148, 226, 213),  // Teal #94E2D5
             visual_bg: Color::Rgb(69, 71, 90),          // Surface1 #45475A
+            word_bg: Color::Rgb(69, 71, 90),            // Surface1 #45475A
             divider_fg: Color::Rgb(69, 71, 90),         // Surface1 #45475A
             tabline: TablineTheme::catppuccin_mocha(),
             statusline_inactive_fg: Color::Rgb(137, 180, 250), // Blue #89B4FA
@@ -416,12 +406,13 @@ impl UiTheme {
             diff: DiffTheme::catppuccin_mocha(),
             git: GitTheme::catppuccin_mocha(),
             debug: DebugTheme::catppuccin_mocha(),
-            search_fg: Color::Rgb(205, 214, 244), // Text #CDD6F4
-            search_bg: Color::Rgb(62, 87, 103),   // Teal-tinted match bg
-            cursearch_fg: Color::Rgb(17, 17, 27), // Crust #11111B
-            cursearch_bg: Color::Rgb(250, 179, 135), // Peach #FAB387
-            yank_fg: Color::Rgb(24, 24, 37),      // Mantle #181825 (IncSearch)
-            yank_bg: Color::Rgb(126, 201, 216),   // Sky 90% over Base (IncSearch)
+            search_fg: Some(Color::Rgb(205, 214, 244)), // Text #CDD6F4
+            search_bg: Color::Rgb(62, 87, 103),         // Teal-tinted match bg
+            cursearch_fg: Some(Color::Rgb(17, 17, 27)), // Crust #11111B
+            cursearch_bg: Color::Rgb(250, 179, 135),    // Peach #FAB387
+            cursor_bg: None,
+            yank_fg: Color::Rgb(24, 24, 37), // Mantle #181825 (IncSearch)
+            yank_bg: Color::Rgb(126, 201, 216), // Sky 90% over Base (IncSearch)
             packages_ok_fg: Color::Rgb(166, 227, 161), // Green #A6E3A1
             packages_outdated_fg: Color::Rgb(249, 226, 175), // Yellow #F9E2AF
             packages_failed_fg: Color::Rgb(243, 139, 168), // Red #F38BA8
@@ -456,7 +447,8 @@ impl UiTheme {
             progress_done_fg: Color::Rgb(250, 179, 135), // Peach #FAB387 (Constant)
             dialog_key_fg: Color::Rgb(250, 179, 135), // Peach #FAB387
             dialog_selected_bg: Color::Rgb(69, 71, 90), // Surface1 #45475A (PmenuSel)
-            more_msg_fg: Color::Rgb(166, 227, 161),  // Green #A6E3A1 (MoreMsg)
+            boxes: BoxColors::UNSET,
+            more_msg_fg: Color::Rgb(166, 227, 161), // Green #A6E3A1 (MoreMsg)
             statusline_insert_bg: Color::Rgb(166, 227, 161), // Green #A6E3A1
             statusline_visual_bg: Color::Rgb(203, 166, 247), // Mauve #CBA6F7
             statusline_replace_bg: Color::Rgb(243, 139, 168), // Red #F38BA8

@@ -64,6 +64,28 @@ Theme keys: `float_bg` behind the text, `gutter_fg` for the numbers, and the syn
 
 The same window and keys, searching text as you type. The text is literal, not a regex, and an uppercase letter makes it case-sensitive. `<CR>` opens the file at the match. While a new search runs, the last matches stay in `gutter_fg` and can't be opened. It skips files over 1 MiB, binary files and files that aren't UTF-8, and stops at 1000 lines (`1000+`).
 
+## Text of the Open Files (`<leader>s/`)
+
+The same search over the open files only (those of `:ls`), the one you used last first. It searches the text as it is in the editor, so it finds what you haven't saved too, also in files over 1 MiB.
+
+## Lines of This File (`<leader>/`)
+
+The lines of the open file that aren't blank, also when it isn't saved, starting at the cursor's line. The match is fuzzy, and an uppercase letter makes it case-sensitive. `<CR>` goes to the match, and `<C-o>` goes back. Of a very long line, the first 1000 characters after its indent are searched.
+
+## Symbols of This File (`gO`)
+
+The functions, types and other names that the file defines, as its language server tells them, starting at the one the cursor is in. What is inside another symbol is indented under it; while you search, the right side names what holds each match. `<CR>` goes to the name, and `<C-o>` goes back. The list opens when the server answers, unless you moved or typed meanwhile, and holds up to 10,000 symbols.
+
+## Symbols of the Project (`gW`)
+
+The same over the whole project, from the language server of the open file. Type part of a name: the server searches as you type and decides what matches, and the best match of the name comes first. Beside it is what it is, what holds it, and its file and line. `<CR>` goes to the name.
+
+rust-analyzer finds types and modules only. End the text with `#` for functions too, with `*` to look in libraries too, or with `#*` for both.
+
+## Problems (`<leader>sd`)
+
+What the language servers and plugins found in the open files, the active file's first and then the worst. Type part of a message, a file or a code such as `E0308`; `<CR>` goes to the place. For the active file alone, `<leader>q` shows them in a panel (`:help lsp`).
+
 ## Word Under the Cursor (`<leader>sw`)
 
 The text search, already holding the word under the cursor and matching it as a whole word only. Once you edit the text, it searches as `<leader>sg` does.
@@ -76,7 +98,15 @@ The same window over a list, matching names first and then what they do:
 - `<leader>sk` lists the keys in effect, Normal mode first; keys that only work inside their own window are left out. `<CR>` runs a Normal mode key that runs a command, and for any other names the keys to press.
 - `<leader>sc` lists the `:` commands, plugin commands included; `<CR>` puts the command on the command line, where another `<CR>` runs it.
 
-## Config Files (`<leader>sr`)
+## All the Searches (`<leader>ss`)
+
+Every search with the key that opens it, for when you forget one. `<CR>` opens it.
+
+## The Last Search Again (`<leader>sr`)
+
+Opens the search you closed last, with its text and its row, and lists what is there now. It is only in memory: nothing is saved, and it is gone when Ruvi closes.
+
+## Config Files (`<leader>sn`)
 
 The file picker over Ruvi's config folder (`~/.config/ruvi` on Linux), where `config.toml` and your themes are. With no `config.toml` yet, it opens a new one instead.
 
@@ -86,7 +116,7 @@ The same window and keys, over the files used lately, the latest first. It needs
 
 ## Open Tabs (`<leader><leader>`)
 
-Every tab, chats and help included, the one used last first. The current tab is at the top. `+` marks unsaved changes, as on the tabline. It opens ready to choose, so keys act on the selected row instead of typing. The selected tab shows behind the list as you move; `<CR>` stays on it, and `<Esc>` leaves you on the tab you were on. Looking at a tab this way doesn't count as visiting it (`<S-Tab>`).
+Every tab, chats and help included, the one used last first. The current tab is at the top. `●` marks unsaved changes, as on the tabline. It opens ready to choose, so keys act on the selected row instead of typing. The selected tab shows behind the list as you move; `<CR>` stays on it, and `<Esc>` leaves you on the tab you were on. Looking at a tab this way doesn't count as visiting it (`<S-Tab>`).
 
 - `j` / `k`, `<Down>` / `<Up>`, `<C-n>` / `<C-p>` — Move
 - `<CR>` or a click — Go to the tab
@@ -124,6 +154,7 @@ keep_days = 90
 | `[history.marks]` | Marks `A`-`Z` and `0`-`9` |
 | `[history.cursors]` | Where the cursor was in each file |
 | `[history.undo]` | Undo history of each file, which holds text of the file. Used only if the file on disk hasn't changed since |
+| `[history.breakpoints]` | Breakpoints of each project (`:help breakpoints`). Its days count from the last time Ruvi closed in that project |
 
 Within one session they all work whether on or off. What is off is not written, and what was saved before is erased: at once in a running Ruvi, otherwise the next time it starts. What expired is erased when Ruvi starts or quits. While `config.toml` cannot be understood, nothing saved is read, written or erased.
 
@@ -133,7 +164,7 @@ Within one session they all work whether on or off. What is off is not written, 
 
 Everything is saved in Ruvi's own folders (`:help xdg`), private to your user. Nothing is written next to your files.
 
-With `swapfile = true` (the default), Ruvi keeps a copy of your unsaved changes, at most 2 seconds old, in case it or the computer stops. Saving, closing the file or quitting removes it. Files over 64 MiB and buffers without a file have none.
+With `swapfile = true` (the default), Ruvi keeps a copy of your unsaved changes, at most 2 seconds old, in case it or the computer stops. If the terminal closes or the computer's session ends, it is written at once. Saving, closing the file or quitting removes it. Files over 64 MiB and buffers without a file have none.
 
 When you open a file that has a copy, Ruvi asks what to do:
 
@@ -163,7 +194,8 @@ If a file's text on disk is no longer what Ruvi last read or wrote, `:w`, `:wq`,
 ## File Watcher & `.editorconfig`
 
 - **Watcher:** follows open files, `.git` and your themes, never whole folders such as `target/` or `node_modules/`.
-- **`autoread = true`:** reloads a file changed on disk; with unsaved changes it only warns. When a link now leads its path to another file, Ruvi says which one and keeps your text: `:e!` reads the other file.
+- **`autoread = true`:** reloads a file changed on disk, also right after you saved it (`:w | !cargo fmt`); with unsaved changes it only warns. The cursor and the marks stay on their text, and `u` brings back the text from before, also after `:e!`. When a link now leads its path to another file, Ruvi says which one and keeps your text: `:e!` reads the other file.
 - **`:w` asks for `!`** when a link now leads the path to another file than the one you opened, and says which one.
 - **`.editorconfig`:** `indent_style`, `indent_size`, `tab_width`, `end_of_line`, `charset`, `trim_trailing_whitespace` and `insert_final_newline`. Those around one file count up to 256 KiB together, the nearest first.
+- **`trim_trailing_whitespace = true`** (in `.editorconfig`): a save takes the spaces and tabs at the end of every line. `u` brings them back with your last edit. While there is something to redo, a save leaves them, because the redo would be lost.
 - **Guess indent** (`guess_indent = true`, the default): reads the first 1028 lines to pick tabs or spaces and their width. It sets `expandtab`, `shiftwidth` and `tabstop`. `.editorconfig` wins, and nothing changes without a clear majority.

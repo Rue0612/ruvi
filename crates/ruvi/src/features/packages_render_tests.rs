@@ -180,7 +180,7 @@ const LANGUAGE_CATALOG: &str = r#"
     version = "23.1.0"
 "#;
 
-fn languages() -> Rig {
+pub(super) fn languages() -> Rig {
     let mut rig = Rig::with_catalogs(Wanted::default(), LANGUAGE_CATALOG);
     install_server(&rig.dirs, "rust_analyzer", "2026-04-01");
     install_server(&rig.dirs, "clangd", "23.1.0");
@@ -188,7 +188,7 @@ fn languages() -> Rig {
     rig
 }
 
-fn screen(rig: &Rig, cols: u16, rows: u16) -> (CellGrid, String) {
+pub(super) fn screen(rig: &Rig, cols: u16, rows: u16) -> (CellGrid, String) {
     let mut grid = CellGrid::new(cols, rows);
     rig.screen.render_into_grid(&mut grid, &UiTheme::default());
     let text = (0..rows)

@@ -55,6 +55,8 @@ pub struct ReviewFile {
     /// Why the user rejected hunks, by the hunk's base lines
     /// `(first, count)` (decision 0031).
     pub reasons: BTreeMap<(usize, usize), String>,
+    /// How many times the user changed the proposed text.
+    pub(crate) edits: u64,
     /// The proposal as the plugin sent it, without the user's edits.
     proposed: String,
     trailing_nl: (bool, bool),
@@ -84,6 +86,7 @@ impl ReviewFile {
                 .map(|diff| ReviewHunk { diff, decision })
                 .collect(),
             reasons: BTreeMap::new(),
+            edits: 0,
             proposed: String::new(),
             trailing_nl: (before.ends_with('\n'), after.ends_with('\n')),
             deletion: None,
@@ -158,6 +161,8 @@ pub struct ReviewSnapshot {
     /// Why the user rejected the active hunk, when they did.
     pub active_reason: Option<String>,
     pub note: Option<String>,
+    /// What each text is called, when the review is a list of texts.
+    pub list: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -173,6 +178,10 @@ pub struct ReviewSession {
     pub active_file: usize,
     pub active_hunk: usize,
     pub note: Option<String>,
+    /// Set when the review is a list of texts to keep or leave out and not
+    /// a change: what one of them is called, such as `note`. The lines of
+    /// the base are their headings, and each hunk is the text under one.
+    pub list: Option<String>,
     /// Grows each time the plugin updates the review, so that a question
     /// about what it was is not taken for an answer about what it is.
     pub revision: u64,
@@ -313,6 +322,7 @@ impl ReviewSession {
             recommended: true,
             active_reason: active_reason.map(str::to_owned),
             note: self.note.clone(),
+            list: self.list.clone(),
         }
     }
     /// Makes hunk `hunk` of file `file` the active one. Returns `false`

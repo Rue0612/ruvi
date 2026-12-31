@@ -180,3 +180,26 @@ fn oracle_shift_rewrites_the_indent() {
         2,
     );
 }
+
+/// `j` after a shift starts at the cursor, not at the column from before.
+#[test]
+fn oracle_shift_forgets_the_column_of_j() {
+    check(
+        "shift_then_down",
+        SPACES,
+        "abcdef\nabcdef",
+        "4l>>j",
+        "    abcdef\nabcdef",
+        1,
+        4,
+    );
+    check(
+        "shift_forgets",
+        SPACES,
+        "    ab\nabcdef",
+        "5l<lt><lt>j",
+        "ab\nabcdef",
+        1,
+        1,
+    );
+}

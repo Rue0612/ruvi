@@ -25,6 +25,7 @@ use ruvi_tui::ui::{CellGrid, UiTheme};
 
 use super::arrivals::review_of;
 use super::flow::PluginFlows;
+use super::map_answers::{self, MarkedAt};
 use super::map_cards::{self, CardKeys, is_cards};
 use super::map_code::{self, CODE_BAR_ROWS, MapCode};
 use super::map_minimap::{MinimapOptions, MinimapScope, render_minimaps};
@@ -51,6 +52,8 @@ pub(super) struct MapTab {
     pub(super) code: Option<MapCode>,
     /// The nodes of a review's map that were told yes, and to what.
     pub(super) answered: Answered,
+    /// What the marks on its nodes were made from.
+    pub(super) marked: Option<MarkedAt>,
     /// What of the shown code was on the screen.
     pub(super) read: RefCell<Reading>,
     /// What is open over the map, for one of its cards.
@@ -73,6 +76,8 @@ pub(crate) struct MapTabs {
     pub(super) minimap: MinimapScope,
     /// The keys shown under a map of cards.
     pub(super) card_keys: CardKeys,
+    /// Whether a chat is open to go to from the map on screen.
+    pub(super) has_chat: bool,
     /// The glide and the drag of the map on screen.
     pub(super) motion: Motion,
     /// Active card-map tab and keymap registry revision last synced into `card_keys`.
@@ -116,6 +121,7 @@ impl MapTabs {
         }
         for tab in &mut self.tabs {
             changed |= follow_mode(tab, flows, editor);
+            changed |= map_answers::sync(tab, flows, reviews);
             let session = flows.sessions().iter().find(|s| s.id == tab.flow);
             if let (Some(code), Some(session)) = (&mut tab.code, session) {
                 changed |= map_code::refresh(editor, tab.win, session, code, reviews);
@@ -304,8 +310,9 @@ impl MapTabs {
         grid.set_cursor(None, grid.cursor_shape());
         if is_cards(session) {
             let cards = (session, &*map, tab.over.as_ref());
-            let placement = (placement, self.motion.gliding());
-            map_cards::render(cards, placement, &self.card_keys, editor, grid, &theme);
+            let placement = (placement, &self.motion);
+            let keys = (&self.card_keys, self.has_chat);
+            map_cards::render(cards, placement, keys, editor, grid, &theme);
         } else {
             render_map_tab(&session.snapshot(), &map, placement, area, grid, &theme);
             let keys = &self.card_keys;
@@ -437,6 +444,7 @@ pub(super) fn open_tab(
         view: MapView::opening(session),
         code: None,
         answered: Answered::new(),
+        marked: None,
         read: RefCell::default(),
         over: None,
         mode,

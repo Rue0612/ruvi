@@ -5,7 +5,8 @@ use ruvi_core::layout::Rect;
 use ruvi_protocols::plugin::{Span, Style, View, ViewKind};
 use ruvi_tui::ui::responsive::{wrap_styled_spans, wrap_text};
 use ruvi_tui::ui::{
-    Block, CellGrid, CellModifiers, Color, PluginRole, UiTheme, draw_block, select_block_row,
+    Block, BlockRow, CellGrid, CellModifiers, Color, PluginRole, UiTheme, draw_block,
+    select_block_row,
 };
 
 #[path = "views_rows.rs"]
@@ -17,6 +18,8 @@ use legend::{draw_legend, layout_legend};
 #[path = "views_layout.rs"]
 mod layout;
 pub(super) use layout::Layout;
+#[path = "views_details.rs"]
+pub(super) mod details;
 
 use super::view_style::{selected_span_cell, span_cell, style_color};
 use super::views::copy;
@@ -128,7 +131,7 @@ pub(super) fn draw_view(
     let view = shown.view;
     // A panel stands beside the text, which stays readable.
     if view.kind == ViewKind::Float {
-        grid.dim();
+        grid.dim(theme);
     }
     let title = layout::title(view);
     let block = Block {
@@ -151,6 +154,7 @@ pub(super) fn draw_view(
     let scroll = shown_scroll(shown, index, shown.scroll, layout.rows());
     draw_content(shown, index, scroll, layout, grid, theme);
     draw_field(shown, index, scroll, layout, grid, theme);
+    details::draw(shown, layout, grid, theme);
     let place = place(shown, index, scroll, layout.rows());
     let legend = layout_legend(view, shown.in_field(), layout.cols(), layout.key_rows);
     draw_legend(&legend, place.as_deref(), layout, grid, theme);
@@ -241,10 +245,10 @@ fn draw_content(
             let Some(row) = painted.and_then(|below| layout.row_of(below)) else {
                 continue;
             };
-            let bg = if is_selected {
+            let row_look = if is_selected {
                 select_block_row(grid, row, layout.area, theme)
             } else {
-                theme.block_bg()
+                BlockRow::plain(theme.block_bg())
             };
             let mut off = 0;
             for (text, (style, span_bg)) in segments {
@@ -254,7 +258,7 @@ fn draw_content(
                     bg: span_bg,
                 };
                 let at = (row, layout.text.col);
-                off = put_span(grid, at, off, layout.cols(), &span, bg, look, theme);
+                off = put_span(grid, at, off, layout.cols(), &span, row_look, look, theme);
             }
         }
     }
@@ -369,14 +373,19 @@ fn put_span(
     off: usize,
     max_cols: usize,
     span: &Span,
-    bg: Color,
+    row_look: BlockRow,
     look: Look,
     theme: &UiTheme,
 ) -> usize {
+    let bg = row_look.bg;
     let (fg, bg, modifiers) = match look {
         Look::Plain => span_cell(span, bg, theme, style_color),
-        Look::Selected => selected_span_cell(span, bg, theme),
-        Look::Copyable => (style_color(Style::Accent, theme), bg, CellModifiers::NONE),
+        Look::Selected => selected_span_cell(span, row_look, theme),
+        Look::Copyable => (
+            row_look.fg(style_color(Style::Accent, theme)),
+            bg,
+            row_look.weight(CellModifiers::NONE),
+        ),
         Look::Copied => (theme.float_fg, theme.visual_bg, CellModifiers::MARKED),
     };
     write_sanitized_graphemes(grid, row, col, off, max_cols, &span.text, fg, bg, modifiers)

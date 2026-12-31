@@ -256,6 +256,10 @@ pub struct CompletionConfig {
     /// Characters of a word typed before the menu opens by itself (`1`);
     /// `<C-space>` and `.` open it at any time.
     pub min_chars: usize,
+    /// List the folder of a file path that is being typed (`true`).
+    pub paths: bool,
+    /// Show the signature of a call while its arguments are typed (`true`).
+    pub signature: bool,
 }
 
 impl Default for CompletionConfig {
@@ -264,6 +268,8 @@ impl Default for CompletionConfig {
             enabled: true,
             max_items: DEFAULT_COMPLETION_ROWS,
             min_chars: DEFAULT_COMPLETION_MIN_CHARS,
+            paths: true,
+            signature: true,
         }
     }
 }
@@ -582,6 +588,10 @@ pub struct RuviConfig {
     pub lsp: bool,
     /// Show types and parameter names inside lines; `<leader>uh` flips one buffer (`false`).
     pub inlay_hints: bool,
+    /// Light the uses of what the cursor rests on (`true`).
+    pub highlight_word: bool,
+    /// The messages of diagnostics as blocks or as text (`"theme"`: as it says).
+    pub diagnostic_style: DiagnosticStyle,
     /// Command for `<leader>tt`; `{dir}` is the current file's directory (empty turns the key off).
     pub external_terminal: Vec<String>,
     /// Command that opens a web page; `{url}` is its address (`xdg-open`, or `open` on macOS).
@@ -625,6 +635,9 @@ pub struct RuviConfig {
     pub map_smooth_scroll: bool,
     /// How long that glide takes, in milliseconds (`150`).
     pub map_smooth_scroll_duration: u64,
+    /// How long the cards of a map take to go to their places in another view
+    /// or map, in milliseconds. 0 puts them there at once.
+    pub map_transition_duration: u64,
     /// How j and k move in a plugin's chat (`"mixed"`).
     pub chat_move: ChatMoveName,
     /// The tallest block j and k skip in one step with `"mixed"`, as a
@@ -723,6 +736,8 @@ impl Default for RuviConfig {
             picker_layout: PickerLayout::default(),
             lsp: true,
             inlay_hints: false,
+            highlight_word: true,
+            diagnostic_style: DiagnosticStyle::Theme,
             external_terminal: vec![
                 "alacritty".to_owned(),
                 "--working-directory={dir}".to_owned(),
@@ -753,6 +768,7 @@ impl Default for RuviConfig {
             max_minimaps: 1,
             map_smooth_scroll: true,
             map_smooth_scroll_duration: 150,
+            map_transition_duration: 300,
             chat_move: ChatMoveName::Mixed,
             chat_block_max_height: DEFAULT_CHAT_BLOCK_MAX_HEIGHT,
             confirm: true,
@@ -846,6 +862,7 @@ impl RuviConfig {
             mark_signs: self.statuscolumn.marks,
             indent_guides: self.indent_guides.enabled,
             indent_scope: self.indent_guides.enabled && self.indent_guides.scope,
+            diagnostic_blocks: self.diagnostic_style.blocks(),
             todo_comments: self.todo_comments.enabled,
             git_style: self.git_signs.style(),
             scrolloff: self.scrolloff,
@@ -923,7 +940,7 @@ mod approve;
 mod choices;
 mod file_tree;
 mod statusline;
-pub use self::choices::{ChatMoveName, DefaultMinimap, PickerLayout};
+pub use self::choices::{ChatMoveName, DefaultMinimap, DiagnosticStyle, PickerLayout};
 pub use approve::{
     APPROVE_ACTION, DEFAULT_APPROVE_KEY, DIALOG_CONTEXT, approve_letter, is_approve,
 };

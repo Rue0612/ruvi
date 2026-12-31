@@ -40,7 +40,8 @@ fn the_buffer_holds_each_block_and_a_blank_line() {
 fn search_matches_come_back_as_block_ranges() {
     let (mut editor, mirror, _) = chat();
     let rows = BTreeMap::from([(BufferRow(0), vec![(6, 11)]), (BufferRow(3), vec![(4, 7)])]);
-    editor.set_search_highlights(rows, Some((BufferRow(3), 4, 7)));
+    editor.set_search_highlights(rows, None);
+    editor.set_cursor(mirror.char_at(&editor, 1, 12).unwrap());
     let found = mirror.matches_by_block(&editor);
     assert_eq!(found[&0][0].start..found[&0][0].end, 6..11);
     assert!(!found[&0][0].current);
@@ -156,7 +157,9 @@ fn delta_mirror_matches_full_rebuild_across_mutations_and_evictions() {
         (BufferRow(3), vec![(5, 7)]),
         (BufferRow(999), vec![(0, 1)]),
     ]);
-    editor.set_search_highlights(rows, Some((BufferRow(3), 5, 7)));
+    editor.set_search_highlights(rows, None);
+    let last_block = editor.active_buffer().rope().line_to_char(3);
+    editor.set_cursor(CharIdx(last_block + 5));
     let found = mirror.matches_by_block(&editor);
     assert_eq!(found[&0].len(), 1);
     assert_eq!(found[&0][0].start..found[&0][0].end, 0..5);

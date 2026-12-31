@@ -217,46 +217,46 @@ fn multi_tab_tabline_rendering_and_hit_test_consistency() {
     let mut grid = CellGrid::new(50, 8);
     render_snapshot_to_grid(&snap_multi, &mut grid, &theme);
 
-    // Neovim's built-in tabline: ` [count][+] label ` per tab, nothing after them.
+    // Each label between blanks, and the dot of the unsaved tab after its own.
     let tabline = grid.row_text(0);
-    assert_eq!(tabline, "┃alpha.rs ┃+ 日本語.rs ┃gamma.rs");
+    assert_eq!(tabline, "  alpha.rs   ┃ 日本語.rs ●   gamma.rs");
 
     // Inactive tabs use TabLine colors, the fill after the tabs its own color.
     assert_eq!(grid.get(0, 1).unwrap().bg, theme.tabline.bg);
-    assert_eq!(grid.get(0, 1).unwrap().fg, theme.tabline.fg);
+    assert_eq!(grid.get(0, 2).unwrap().fg, theme.tabline.fg);
     assert_eq!(grid.get(0, 40).unwrap().bg, theme.tabline.fill_bg);
     assert_eq!(grid.get(0, 49).unwrap().bg, theme.tabline.fill_bg);
 
-    // Tab 1: " alpha.rs " -> cols 0..10
-    // Tab 2: " + 日本語.rs " -> cols 10..23 (1 + 1 + 1 + 9 + 1 = 13 cols)
-    // Tab 3: " gamma.rs " -> cols 23..33
-    assert_eq!(grid.get(0, 11).unwrap().bg, theme.tabline.active_bg);
-    assert_eq!(grid.get(0, 11).unwrap().fg, theme.tabline.active_fg);
+    // Tab 1: 2 + 8 + 3 -> cols 0..13
+    // Tab 2: 2 + 9 + 3 -> cols 13..27
+    // Tab 3: 2 + 8 + 3 -> cols 27..40
+    assert_eq!(grid.get(0, 15).unwrap().bg, theme.tabline.active_bg);
+    assert_eq!(grid.get(0, 15).unwrap().fg, theme.tabline.active_fg);
 
     // Hit-test must match every single column of each tab span
     let tc = &snap_multi.tab_close;
-    for c in 0..10 {
+    for c in 0..13 {
         assert_eq!(
             tabline_hit_test(&snap_multi.tabs, tc, 50, c, 0),
             Some(snap_multi.tabs[0].id),
             "col {c}"
         );
     }
-    for c in 10..23 {
+    for c in 13..27 {
         assert_eq!(
             tabline_hit_test(&snap_multi.tabs, tc, 50, c, 0),
             Some(snap_multi.tabs[1].id),
             "col {c}"
         );
     }
-    for c in 23..33 {
+    for c in 27..40 {
         assert_eq!(
             tabline_hit_test(&snap_multi.tabs, tc, 50, c, 0),
             Some(snap_multi.tabs[2].id),
             "col {c}"
         );
     }
-    for c in 33..50 {
+    for c in 40..50 {
         assert_eq!(
             tabline_hit_test(&snap_multi.tabs, tc, 50, c, 0),
             None,
@@ -593,15 +593,15 @@ fn closed_fold_renders_as_rues_foldtext_with_marker() {
     render_snapshot_to_grid(&snap, &mut grid, &theme);
 
     // Line numbers, then the fold marker (like snacks.nvim's statuscolumn).
-    assert_eq!(grid.row_text(0).trim_end(), "  1   a");
-    assert_eq!(grid.row_text(1).trim_end(), "  2 \u{25b8}   fn b() {...}");
-    assert_eq!(grid.row_text(2).trim_end(), "  5   d");
+    assert_eq!(grid.row_text(0).trim_end(), "  1    a");
+    assert_eq!(grid.row_text(1).trim_end(), "  2 \u{25b8}    fn b() {...}");
+    assert_eq!(grid.row_text(2).trim_end(), "  5    d");
     let cell = |col| grid.get(1, col).unwrap().clone();
     assert_eq!(cell(4).fg, theme.foldcolumn_fg);
-    assert_eq!(cell(8).fg, keyword.fg.unwrap(), "syntax color kept");
-    assert_eq!(cell(11).fg, theme.folded_fg, "plain text in Folded");
-    assert_eq!(cell(15).fg, comment.fg.unwrap(), "summary in Comment");
-    assert_eq!(cell(15).modifiers, comment.modifiers);
+    assert_eq!(cell(9).fg, keyword.fg.unwrap(), "syntax color kept");
+    assert_eq!(cell(12).fg, theme.folded_fg, "plain text in Folded");
+    assert_eq!(cell(16).fg, comment.fg.unwrap(), "summary in Comment");
+    assert_eq!(cell(16).modifiers, comment.modifiers);
     assert_eq!(
         grid.resolve_grapheme(&cell(29).grapheme),
         " ",
@@ -632,10 +632,10 @@ fn statuscolumn_shows_marks_then_numbers_then_fold_markers() {
     let theme = UiTheme::default();
     render_snapshot_to_grid(&snap, &mut grid, &theme);
 
-    // [mark sign 2][number 4][fold marker 2][text]
-    assert_eq!(grid.row_text(0).trim_end(), "q   1   a");
-    assert_eq!(grid.row_text(1).trim_end(), "    2 \u{25b8}   b {...}");
-    assert_eq!(grid.row_text(2).trim_end(), "B   5   d");
+    // [mark sign 2][number 4][fold marker, Git sign and space 3][text]
+    assert_eq!(grid.row_text(0).trim_end(), "q   1    a");
+    assert_eq!(grid.row_text(1).trim_end(), "    2 \u{25b8}    b {...}");
+    assert_eq!(grid.row_text(2).trim_end(), "B   5    d");
     assert_eq!(grid.get(0, 0).unwrap().fg, theme.mark_sign_fg);
     assert_eq!(grid.get(1, 6).unwrap().fg, theme.foldcolumn_fg);
 

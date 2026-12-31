@@ -43,7 +43,7 @@ pub(super) fn draw(field: &TextInput, grid: &mut CellGrid, theme: &UiTheme) {
         width,
         height,
     };
-    grid.dim();
+    grid.dim(theme);
     let inner = draw_block(grid, area, &FIELD_BLOCK, theme);
     let view = DockedInputView {
         prompt: "",
@@ -100,5 +100,5 @@ pub(super) fn ask(
     let dialog = dialog(question, stopped);
     services
         .dialog
-        .open_host_question(editor, crate::app::dialog::DialogOwner::Expression, dialog)
+        .open_host_question(editor, crate::app::dialog::DialogOwner::Debugger, dialog)
 }

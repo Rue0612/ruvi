@@ -23,12 +23,23 @@ pub(super) const MIN_COLS: u16 = 20;
 pub(super) const MIN_ROWS: u16 = 8;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Mode {
+    SideBySide,
+    Stacked,
+    FullDetails,
+    ListOnly,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Layout {
     pub(super) window: Rect,
     pub(super) list: Rect,
     pub(super) details: Option<Rect>,
     /// First row of the keys or message at the bottom.
     pub(super) footer_row: u16,
+    pub(super) mode: Mode,
+    /// Whether the viewport has room for side-by-side or stacked split.
+    pub(super) can_split: bool,
 }
 
 /// What the window holds, in cells.
@@ -38,6 +49,8 @@ pub(super) struct Content {
     pub(super) list_rows: u16,
     /// Rows the details take; `None` while they are hidden.
     pub(super) details_rows: Option<u16>,
+    /// `true` when full-pane details mode is active on a small viewport.
+    pub(super) details_full: bool,
     pub(super) footer_rows: u16,
 }
 
@@ -54,19 +67,23 @@ pub(super) fn side_width(cols: u16, list_width: u16) -> Option<u16> {
 
 pub(super) fn layout(cols: u16, rows: u16, content: Content) -> Layout {
     let list_width = inner_width(cols, content.list_width);
-    let side = content
-        .details_rows
-        .and_then(|_| side_width(cols, list_width));
+    let side_room = side_width(cols, list_width);
     let chrome = CHROME_ROWS + content.footer_rows;
     let room = rows.saturating_sub(chrome).max(1);
-    let below = content
-        .details_rows
-        .filter(|_| side.is_none() && room > STACKED_LIST_ROWS + STACKED_DETAILS_ROWS);
+    let can_below = side_room.is_none() && room > STACKED_LIST_ROWS + STACKED_DETAILS_ROWS;
+    let can_split = side_room.is_some() || can_below;
 
-    let body = match (side, below) {
-        (Some(_), _) => content.list_rows.max(content.details_rows.unwrap_or(0)),
-        (None, Some(details)) => content.list_rows.saturating_add(details).saturating_add(1),
-        (None, None) => content.list_rows,
+    let side = content.details_rows.and(side_room);
+    let below = content.details_rows.filter(|_| can_below);
+    let full = content
+        .details_rows
+        .filter(|_| !can_split && content.details_full);
+
+    let body = match (side, below, full) {
+        (Some(_), _, _) => content.list_rows.max(content.details_rows.unwrap_or(0)),
+        (None, Some(details), _) => content.list_rows.saturating_add(details).saturating_add(1),
+        (None, None, Some(details)) => details,
+        (None, None, None) => content.list_rows,
     }
     .clamp(1, room);
     let width = (BOX_COLS + list_width + side.map_or(0, |w| GAP + w)).min(cols);
@@ -83,13 +100,13 @@ pub(super) fn layout(cols: u16, rows: u16, content: Content) -> Layout {
         width: list_width,
         ..inner
     };
-    let (list, details) = if let Some(details_width) = side {
+    let (list, details, mode) = if let Some(details_width) = side {
         let details = Rect {
             col: inner.col + list_width + GAP,
             width: details_width,
             ..list
         };
-        (list, Some(details))
+        (list, Some(details), Mode::SideBySide)
     } else if let Some(wanted) = below {
         let height = content
             .list_rows
@@ -101,15 +118,19 @@ pub(super) fn layout(cols: u16, rows: u16, content: Content) -> Layout {
             height: wanted.min(body.saturating_sub(height + 1)),
             ..list
         };
-        (Rect { height, ..list }, Some(details))
+        (Rect { height, ..list }, Some(details), Mode::Stacked)
+    } else if full.is_some() {
+        (list, Some(list), Mode::FullDetails)
     } else {
-        (list, None)
+        (list, None, Mode::ListOnly)
     };
     Layout {
         window,
         list,
         details,
         footer_row: inner.row + body + 1,
+        mode,
+        can_split,
     }
 }
 

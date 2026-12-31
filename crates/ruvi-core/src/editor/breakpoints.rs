@@ -1,11 +1,12 @@
 //! The breakpoints of every file, open or closed (`:help debug`).
 
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use super::{BufferId, BufferRow, EditorState, WindowState, visible_buffer_rows};
-use crate::breakpoints::{Breakpoint, BreakpointKind};
+use crate::breakpoints::{Breakpoint, BreakpointKind, Breakpoints};
 use crate::buffer::Buffer;
+use crate::persistence::normalize_persistence_path;
 
 /// One breakpoint and where it is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -80,6 +81,37 @@ impl EditorState {
         all
     }
 
+    /// Whether some breakpoint waits for the user's yes to run code.
+    #[must_use]
+    pub fn has_waiting_breakpoints(&self) -> bool {
+        self.breakpoints().iter().any(|p| p.breakpoint.waiting)
+    }
+
+    /// The user's answer about the breakpoints that wait: turns them on, or
+    /// takes them away.
+    pub fn settle_waiting_breakpoints(&mut self, turn_on: bool) {
+        let open = self.buffers.values_mut().map(Buffer::breakpoints_mut);
+        for points in open.chain(self.closed_breakpoints.values_mut()) {
+            points.settle_waiting(turn_on);
+        }
+    }
+
+    /// Puts back the breakpoints of `files`, by their real paths, as they were
+    /// saved. A file that has some already keeps its own.
+    pub fn add_saved_breakpoints(&mut self, mut files: BTreeMap<PathBuf, Breakpoints>) {
+        for buffer in self.buffers.values_mut() {
+            let real = buffer.path().map(|path| normalize_persistence_path(path));
+            let saved = real.and_then(|real| files.remove(&real));
+            if let Some(mut points) = saved.filter(|_| buffer.breakpoints().is_empty()) {
+                points.clamp(buffer.rope().len_lines());
+                *buffer.breakpoints_mut() = points;
+            }
+        }
+        for (path, points) in files {
+            self.closed_breakpoints.entry(path).or_insert(points);
+        }
+    }
+
     /// Remembers the breakpoints of a file that is being closed.
     pub(super) fn keep_breakpoints(&mut self, id: BufferId) {
         if let Some(buffer) = self.buffers.get_mut(&id)
@@ -93,9 +125,17 @@ impl EditorState {
 
     /// Gives a file that is being opened the breakpoints it had when closed.
     pub(super) fn restore_breakpoints(&mut self, buffer: &mut Buffer) {
-        let points = buffer
-            .path()
-            .and_then(|path| self.closed_breakpoints.remove(path));
+        if self.closed_breakpoints.is_empty() {
+            return;
+        }
+        let Some(path) = buffer.path() else {
+            return;
+        };
+        let closed = &mut self.closed_breakpoints;
+        // Those that were saved have the file's real path.
+        let points = closed
+            .remove(path)
+            .or_else(|| closed.remove(&normalize_persistence_path(path)));
         if let Some(mut points) = points {
             points.clamp(buffer.len_lines());
             *buffer.breakpoints_mut() = points;

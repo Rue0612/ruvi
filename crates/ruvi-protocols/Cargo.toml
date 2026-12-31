@@ -19,7 +19,7 @@ log = { workspace = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 ruvi-plugin-sdk = { workspace = true, features = ["services"] }
-rustix = { workspace = true, features = ["event", "fs"] }
+rustix = { workspace = true, features = ["event", "fs", "net"] }
 
 [target.'cfg(unix)'.dependencies]
 tempfile = { workspace = true }

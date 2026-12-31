@@ -56,11 +56,13 @@ impl DebugTheme {
         }
     }
 
-    pub(crate) const fn sign_fg(&self, kind: BreakpointKind) -> Color {
+    /// The color of a sign; `off` is the one of a breakpoint that is off.
+    pub(crate) const fn sign_fg(&self, kind: BreakpointKind, off: Color) -> Color {
         match kind {
             BreakpointKind::Plain => self.breakpoint,
             BreakpointKind::Conditional => self.condition,
             BreakpointKind::Log => self.log,
+            BreakpointKind::ConditionalOff | BreakpointKind::LogOff => off,
         }
     }
 }

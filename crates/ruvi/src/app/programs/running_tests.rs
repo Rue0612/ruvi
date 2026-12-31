@@ -60,6 +60,17 @@ fn output_and_errors_come_in_order_with_the_exit_code() {
 }
 
 #[test]
+fn a_program_left_behind_goes_on_without_being_waited_for() {
+    let start = Instant::now();
+    let (printed, ended) = run("sleep 1000 & echo $!", None);
+    ended_soon(start);
+    assert_eq!(ended, ProgramEnd::Code(0));
+    assert!(is_alive(&printed));
+    let pid = printed.trim().parse().ok().and_then(Pid::from_raw).unwrap();
+    rustix::process::kill_process(pid, Signal::KILL).unwrap();
+}
+
+#[test]
 fn it_reads_its_input_and_nothing_without_one() {
     let long = "a line\n".repeat(100_000);
     assert_eq!(run("cat", Some(&long)), (long.clone(), ProgramEnd::Code(0)));
@@ -146,4 +157,39 @@ fn the_shell_is_a_full_path() {
     assert_eq!(path("./sh"), PathBuf::from("/bin/sh"));
     assert_eq!(path(""), PathBuf::from("/bin/sh"));
     assert_eq!(super::super::shell_path(None), PathBuf::from("/bin/sh"));
+}
+
+#[test]
+fn spawn_runs_on_a_worker_thread_and_stops_on_cancel_flag() {
+    let start = Instant::now();
+    let dir = tempfile::tempdir().unwrap();
+    let ready = dir.path().join("ready");
+    let cancel = Arc::new(AtomicBool::new(false));
+    let (tx, rx) = std::sync::mpsc::channel();
+    let command = format!("echo > {}; sleep 1000", ready.display());
+    shell(None)
+        .spawn(command, None, Arc::clone(&cancel), move |res| {
+            let _ = tx.send(res);
+        })
+        .unwrap();
+    while !ready.exists() {
+        assert!(start.elapsed() < SOON, "worker never started");
+        thread::sleep(CHECK);
+    }
+    cancel.store(true, Ordering::SeqCst);
+    let output = rx.recv_timeout(SOON).unwrap().unwrap();
+    ended_soon(start);
+    assert_eq!(output.ended, ProgramEnd::Stopped);
+}
+
+#[test]
+fn fit_status_shows_running_hint_and_truncates_long_commands() {
+    let short = super::super::fit_status("Running !", "sleep 10", " (Ctrl-C to stop)", 80);
+    assert_eq!(short, "Running !sleep 10 (Ctrl-C to stop)");
+
+    let long = "a".repeat(80);
+    let fitted = super::super::fit_status("Running !", &long, " (Ctrl-C to stop)", 40);
+    assert_eq!(fitted.chars().count(), 40);
+    assert!(fitted.starts_with("Running !"));
+    assert!(fitted.ends_with("… (Ctrl-C to stop)"));
 }

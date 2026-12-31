@@ -15,7 +15,9 @@ use super::inlay_draw::RowHints;
 use super::line_blame;
 use super::list_draw::render_list;
 use super::pane_ranges::RowHighlightCache;
-use super::virtual_rows::{RowCols, render_diff_filler_row, render_virtual_line};
+use super::text_list::render_list_row;
+use super::virtual_rows::{RowCols, VirtualView, render_diff_filler_row, render_virtual_line};
+use super::word_draw::draw_word_uses;
 use super::*;
 use crate::ui::draw_pending_badge;
 
@@ -360,9 +362,10 @@ pub(super) fn render_pane(
         text: text_start_col,
         end: col_end,
     };
-    let virtual_cols = (left_col, tabstop);
+    let virtual_view = VirtualView::of(pane.options, left_col);
     let mut cursor_rendered_row: Option<u16> = None;
     let mut highlight_cache = RowHighlightCache::default();
+    let mut matches = MatchColors::new(theme);
     let mut wrap_prefix: Option<(BufferRow, usize, usize)> = None;
     let mut cached_line: Option<(BufferRow, Cow<'_, str>)> = None;
 
@@ -376,7 +379,7 @@ pub(super) fn render_pane(
                 continue;
             }
             if let Some((line, rest)) = eof_virtual.split_first() {
-                render_virtual_line(grid, abs_row, row_cols, line, virtual_cols, theme);
+                render_virtual_line(grid, abs_row, row_cols, line, virtual_view, theme);
                 eof_virtual = rest;
                 screen_offset += 1;
                 continue;
@@ -410,7 +413,7 @@ pub(super) fn render_pane(
             continue;
         }
         if let Some((line, rest)) = pending_virtual.split_first() {
-            render_virtual_line(grid, abs_row, row_cols, line, virtual_cols, theme);
+            render_virtual_line(grid, abs_row, row_cols, line, virtual_view, theme);
             pending_virtual = rest;
             screen_offset += 1;
             continue;
@@ -711,7 +714,7 @@ pub(super) fn render_pane(
                                     is_inline,
                                     base_fg,
                                     base_text_bg,
-                                    theme,
+                                    &mut matches,
                                 );
                                 let sc =
                                     text_start_col + u16::try_from(vis_col - left_col).unwrap_or(0);
@@ -758,7 +761,7 @@ pub(super) fn render_pane(
                             is_inline,
                             theme.whitespace_fg,
                             base_text_bg,
-                            theme,
+                            &mut matches,
                         );
                         let sc = text_start_col + u16::try_from(vis_col - left_col).unwrap_or(0);
                         grid.set_cell_with_char(
@@ -793,7 +796,7 @@ pub(super) fn render_pane(
                             is_inline,
                             theme.whitespace_fg,
                             base_text_bg,
-                            theme,
+                            &mut matches,
                         );
                         let sc = text_start_col + u16::try_from(vis_col - left_col).unwrap_or(0);
                         grid.set_cell_with_char(
@@ -847,7 +850,7 @@ pub(super) fn render_pane(
                         is_inline && !is_code,
                         text_fg,
                         text_bg,
-                        theme,
+                        &mut matches,
                     );
                     let cell_mods = text_mods | hl_mods;
 
@@ -998,13 +1001,16 @@ pub(super) fn render_pane(
         }
 
         let notes = RowNotes {
+            blocks: pane.options.diagnostic_blocks,
             diagnostics: pane.diagnostics.and_then(|m| m.get(&entry.buffer_row)),
             values: pane
                 .stop
                 .and_then(|stop| stop.values.get(&entry.buffer_row))
                 .map_or(&[], Vec::as_slice),
         };
-        if (notes.diagnostics.is_some() || !notes.values.is_empty())
+        let has_notes = notes.diagnostics.is_some() || !notes.values.is_empty();
+        let uses = pane.word_uses.and_then(|m| m.get(&entry.buffer_row));
+        if (has_notes || uses.is_some())
             && entry.fold_end.is_none()
             && entry.buffer_row.0 < line_count(pane.rope)
         {
@@ -1012,23 +1018,22 @@ pub(super) fn render_pane(
             let seg_dcol = row_seg_dcol.unwrap_or_else(|| {
                 display_width_prefix(line, entry.byte_range.start.min(line.len()), tabstop)
             });
-            render_row_notes(
-                grid,
-                abs_row,
-                entry,
-                &notes,
-                line,
-                DiagnosticLayout {
-                    text_start_col,
-                    col_end,
-                    left_col,
-                    text_cols: text_cols_usize,
-                    tabstop,
-                    seg_dcol,
-                    hints: &hints,
-                },
-                theme,
-            );
+            let layout = DiagnosticLayout {
+                text_start_col,
+                col_end,
+                left_col,
+                text_cols: text_cols_usize,
+                tabstop,
+                seg_dcol,
+                hints: &hints,
+            };
+            if let Some(uses) = uses {
+                let colors = (base_text_bg, theme.word_bg);
+                draw_word_uses(grid, abs_row, entry, (line, uses), layout, colors);
+            }
+            if has_notes {
+                render_row_notes(grid, abs_row, entry, &notes, line, layout, theme);
+            }
         }
         if let Some((row, message)) = pane.line_blame
             && *row == entry.buffer_row
@@ -1042,6 +1047,10 @@ pub(super) fn render_pane(
                 end: col_end,
             };
             line_blame::render(grid, room, message, theme);
+        }
+
+        if let Some(row) = pane.between.list_row(entry.buffer_row) {
+            render_list_row(grid, abs_row, row_cols, row, entry.is_continuation, theme);
         }
 
         vrow_idx += 1;
@@ -1121,24 +1130,15 @@ pub(super) fn resolve_highlight_colors(
     is_inline_diff: bool,
     base_fg: Color,
     base_bg: Color,
-    theme: &UiTheme,
+    matches: &mut MatchColors<'_>,
 ) -> (Color, Color, CellModifiers) {
+    let theme = matches.theme;
     if is_vis {
         (base_fg, theme.visual_bg, CellModifiers::MARKED)
     } else if is_yank {
         (theme.yank_fg, theme.yank_bg, CellModifiers::MARKED)
-    } else if is_cur_search {
-        (
-            theme.cursearch_fg,
-            theme.cursearch_bg,
-            CellModifiers::MARKED | CellModifiers::MARKED_SUBTLE,
-        )
-    } else if is_search {
-        (
-            theme.search_fg,
-            theme.search_bg,
-            CellModifiers::MARKED_SUBTLE,
-        )
+    } else if is_cur_search || is_search {
+        matches.of(is_cur_search, base_fg)
     } else if is_inline_diff {
         (base_fg, theme.diff.text_bg, CellModifiers::UNDERLINE)
     } else {

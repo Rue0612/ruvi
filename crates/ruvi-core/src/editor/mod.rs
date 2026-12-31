@@ -13,6 +13,7 @@ mod diff;
 mod diff_tests;
 mod float;
 mod folds;
+mod follow_text;
 mod git_changes;
 mod git_signs;
 mod git_views;
@@ -41,6 +42,7 @@ pub use tab_label::OpenTab;
 mod viewport;
 mod virtual_lines;
 mod windows;
+mod word_uses;
 
 pub use self::breakpoints::PlacedBreakpoint;
 pub use self::debug_view::WindowStop;
@@ -62,7 +64,7 @@ use self::viewport::{
     ensure_cursor_visible_in_window, rebuild_window_display_map,
     rebuild_window_display_map_with_edits,
 };
-pub use self::virtual_lines::{VirtualLine, VirtualLineKind, WindowVirtualLines};
+pub use self::virtual_lines::{ListRow, VirtualLine, VirtualLineKind, WindowVirtualLines};
 
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
@@ -207,6 +209,9 @@ pub struct WindowOptions {
     pub indent_guides: bool,
     /// With `indent_guides`, highlight the tree-sitter scope around the cursor (`false`).
     pub indent_scope: bool,
+    /// Draw the messages of diagnostics as filled blocks. `None`: as the
+    /// theme says.
+    pub diagnostic_blocks: Option<bool>,
     /// Highlight `TODO:`, `FIXME:`, ... in comments like todo-comments.nvim (`false`).
     pub todo_comments: bool,
     /// How lines that differ from the Git index look.
@@ -238,6 +243,7 @@ impl Default for WindowOptions {
             mark_signs: false,
             indent_guides: false,
             indent_scope: false,
+            diagnostic_blocks: None,
             todo_comments: false,
             git_style: crate::git_signs::GitSignStyle::default(),
             scrolloff: 10,
@@ -327,8 +333,8 @@ pub struct TabSnapshot {
     pub active: bool,
     /// `true` if any window in this tabpage displays a modified buffer.
     pub dirty: bool,
-    /// Number of windows in this tabpage (shown before the label when above 1).
-    pub window_count: usize,
+    /// Errors in the files of this tabpage, each file counted once.
+    pub errors: usize,
     /// `true` if the mouse is over this tab.
     pub hovered: bool,
     /// `true` if this is the preview tab, which the next file only looked
@@ -431,6 +437,8 @@ pub struct RenderSnapshot {
     pub floats: Vec<FloatSnapshot>,
     /// Float anchored at the cursor of the active window, if any.
     pub cursor_float: Option<CursorFloatSnapshot>,
+    /// The signature of the call being typed, above the cursor.
+    pub signature: Option<CursorFloatSnapshot>,
     /// Current modal mode label (e.g., `"NORMAL"`, `"INSERT"`, `"COMMAND"`).
     pub mode: String,
     /// Open tabpages in display order.
@@ -626,6 +634,8 @@ pub struct EditorState {
     cursor_float: Option<diagnostics::CursorFloatState>,
     /// The completion menu; unlike `cursor_float` it stays while typing.
     completion_menu: Option<CursorFloatSnapshot>,
+    /// The signature of the call being typed; it stays while typing too.
+    signature: Option<CursorFloatSnapshot>,
     floats: Vec<FloatSnapshot>,
     visual_selection: Option<VisualSelectionSnapshot>,
     search_highlights: Arc<SearchRows>,
@@ -680,6 +690,7 @@ pub struct EditorState {
     inlay_hints_default: bool,
     /// Buffers toggled with `<leader>uh`.
     inlay_hint_toggles: BTreeMap<BufferId, bool>,
+    word_uses: Option<word_uses::WordUses>,
 }
 
 impl Default for EditorState {
@@ -724,6 +735,7 @@ impl EditorState {
             tabs,
             inlay_hints_default: false,
             inlay_hint_toggles: BTreeMap::new(),
+            word_uses: None,
             tab_pages,
             tab_order: vec![tab_id],
             active_window: win_id,
@@ -741,6 +753,7 @@ impl EditorState {
             quickfix: QuickfixList::new(),
             diagnostics: crate::diagnostics::DiagnosticStore::default(),
             cursor_float: None,
+            signature: None,
             completion_menu: None,
             floats: Vec::new(),
             visual_selection: None,
@@ -1349,7 +1362,7 @@ mod tests {
     }
 
     #[test]
-    fn tabline_shows_by_option_and_counts_windows() {
+    fn tabline_shows_by_option() {
         assert!(!tabline_visible(1, 1, 24));
         assert!(tabline_visible(1, 2, 24));
         assert!(tabline_visible(2, 1, 24));
@@ -1364,7 +1377,7 @@ mod tests {
         ed.split_active(SplitAxis::Vertical, true);
         let tabs = ed.tab_snapshots();
         assert_eq!(tabs[0].label, "lib.rs");
-        assert_eq!(tabs[0].window_count, 2);
+        assert_eq!(ed.active_tab_window_count(), 2);
 
         assert!(!ed.tabline_shown(24));
         ed.set_showtabline(2);

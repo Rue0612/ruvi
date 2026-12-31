@@ -8,6 +8,7 @@
 use std::path::{Path, PathBuf};
 
 use ignore::WalkBuilder;
+use ropey::Rope;
 
 use crate::ignore_rules::has_endless_rules;
 
@@ -48,9 +49,36 @@ pub struct FileIndex {
     root: PathBuf,
     files: Vec<String>,
     truncated: bool,
+    /// The texts of `files` in the editor, when these are the open files.
+    open: Option<Vec<Rope>>,
 }
 
 impl FileIndex {
+    /// The files open in the editor, by how each reads from `root`, with their
+    /// texts.
+    #[must_use]
+    pub fn of_open(root: &Path, open: Vec<(String, Rope)>) -> Self {
+        let (files, texts) = open.into_iter().unzip();
+        Self {
+            root: root.to_path_buf(),
+            files,
+            truncated: false,
+            open: Some(texts),
+        }
+    }
+
+    /// Whether these are the files open in the editor.
+    #[must_use]
+    pub const fn is_open_files(&self) -> bool {
+        self.open.is_some()
+    }
+
+    /// The text of file `idx` in the editor, when these are the open files.
+    #[must_use]
+    pub fn open_text(&self, idx: usize) -> Option<&Rope> {
+        self.open.as_ref()?.get(idx)
+    }
+
     /// Walks `root` and collects its files (not directories), sorted by path.
     #[must_use]
     pub fn scan(root: &Path, show_hidden: bool) -> Self {
@@ -94,6 +122,7 @@ impl FileIndex {
             root: root.to_path_buf(),
             files,
             truncated,
+            open: None,
         })
     }
 
@@ -161,6 +190,8 @@ const NEG: i32 = i32::MIN / 2;
 /// uppercase letter in the query makes the search case-sensitive.
 #[derive(Debug, Default)]
 pub struct Ranker {
+    /// The texts are lines, where a `/` is no folder.
+    lines: bool,
     hay: Vec<char>,
     folded: Vec<char>,
     bonus: Vec<i32>,
@@ -179,6 +210,15 @@ impl Ranker {
     #[must_use]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// A ranker of lines of text instead of paths.
+    #[must_use]
+    pub fn of_lines() -> Self {
+        Self {
+            lines: true,
+            ..Self::default()
+        }
     }
 
     /// Indices into `index` of the files matching `query`, best first. An empty
@@ -248,14 +288,15 @@ impl Ranker {
         let name_start = self
             .hay
             .iter()
-            .rposition(|&c| c == '/')
+            .rposition(|&c| c == '/' && !self.lines)
             .map_or(0, |i| i + 1);
         for (j, &c) in self.hay.iter().enumerate() {
             let prev = j.checked_sub(1).map(|p| self.hay[p]);
             let mut b = BASE;
             b += match prev {
-                None | Some('/') => COMPONENT_START,
-                Some('_' | '-' | '.' | ' ') => WORD_START,
+                None => COMPONENT_START,
+                Some('/') if !self.lines => COMPONENT_START,
+                Some('_' | '-' | '.' | ' ' | '/') => WORD_START,
                 Some(p) if p.is_lowercase() && c.is_uppercase() => WORD_START,
                 _ => 0,
             };

@@ -7,6 +7,7 @@ use super::super::card::FlowLayout;
 use super::super::session::FlowSession;
 use super::around;
 use super::board;
+use super::modules;
 use super::place::{Density, layout};
 use super::placed;
 use super::{LayoutKey, MapBox, MapBoxKind, MapLayout, MapPlacement, MapSizes, MapView, MapZoom};
@@ -39,11 +40,14 @@ fn center(b: &MapBox) -> (usize, usize) {
 
 impl MapLayout {
     /// Whether the selected card is a hub that opens its own map: on the
-    /// whole map, when there is more than one.
+    /// whole map, when there is more than one. Or a folder that has cards.
     #[must_use]
     pub fn goes_in(&self, session: &FlowSession) -> bool {
-        if session.layout == FlowLayout::Columns {
-            return false;
+        if self.folders.open().is_some_and(|open| open.selected) {
+            return !self.boxes.is_empty();
+        }
+        if session.layout.is_code() {
+            return MapView::opens_part(session, self);
         }
         if placed::is_placed(session) {
             let opens = self
@@ -68,6 +72,7 @@ impl MapView {
             zoom: self.zoom,
             selected: self.selected.clone(),
             level: self.level.clone(),
+            is_under: self.is_under,
             came: self.came.clone(),
             sizes,
         };
@@ -78,7 +83,10 @@ impl MapView {
                     placed::layout(session, self, sizes)
                 }
                 FlowLayout::Around => around::layout(session, self, sizes),
-                FlowLayout::Columns => board::layout(session, self, sizes),
+                FlowLayout::Columns | FlowLayout::Stages => board::layout(session, self, sizes),
+                FlowLayout::Modules | FlowLayout::Grid => {
+                    modules::layout_code(session, self, sizes)
+                }
             };
             MapLayout {
                 line_detour: sizes.line_detour,
@@ -128,6 +136,9 @@ impl MapView {
             return false;
         }
         let _ = session.select_node(id);
+        if board::is_task(session, id) {
+            self.kept = Some(id.to_owned());
+        }
         self.selected = Some(id.to_owned());
         true
     }
@@ -140,16 +151,21 @@ impl MapView {
         direction: MapDirection,
     ) -> bool {
         let map = self.layout_cached(session, sizes);
-        if session.layout == FlowLayout::Columns {
-            let to = board::toward(&map, direction);
+        if session.layout.is_board() {
+            let to = board::toward(session, &map, direction);
             return to.is_some_and(|id| self.select(session, &id));
+        }
+        if session.layout == FlowLayout::Modules
+            && let Some(moved) = self.toward_part(session, direction)
+        {
+            return moved;
         }
         let Some(from) = map.selected() else {
             return false;
         };
         // The boxes of a tree's column start at the same place, whatever their
         // width.
-        let cards = session.layout == FlowLayout::Around;
+        let cards = session.layout != FlowLayout::Tree;
         let place = |b: &MapBox| {
             if cards {
                 center(b)
@@ -186,11 +202,15 @@ impl MapView {
         sizes: MapSizes,
         forward: bool,
     ) -> bool {
-        if session.layout == FlowLayout::Columns {
+        if session.layout.is_board() {
             let to = board::step(&self.layout_cached(session, sizes), forward);
             return to.is_some_and(|id| self.select(session, &id));
         }
-        if session.layout == FlowLayout::Around && placed::is_placed(session) {
+        if session.layout.is_code() {
+            let map = self.layout_cached(session, sizes);
+            return self.step_part(session, &map, forward);
+        }
+        if session.layout != FlowLayout::Tree && placed::is_placed(session) {
             return self.step_placed(session, forward);
         }
         let selected = self
@@ -253,7 +273,9 @@ impl MapView {
     pub fn zoom_out(&mut self, session: &FlowSession) -> bool {
         match session.layout {
             FlowLayout::Around => return placed::is_placed(session) && self.go_afar(),
-            FlowLayout::Columns => return false,
+            FlowLayout::Columns | FlowLayout::Stages | FlowLayout::Modules | FlowLayout::Grid => {
+                return false;
+            }
             FlowLayout::Tree => {}
         }
         let Some(zoom) = self.zoom.further() else {
@@ -285,11 +307,15 @@ impl MapView {
     /// On an [`FlowLayout::Around`] map, selects the hub instead: all of it
     /// always shows. A board goes to its first card.
     pub fn whole(&mut self, session: &mut FlowSession, sizes: MapSizes, view: (usize, usize)) {
-        if session.layout == FlowLayout::Columns {
+        if session.layout.is_board() {
             return self.whole_board(session, sizes);
         }
         self.zoom = MapZoom::Titles;
-        if session.layout == FlowLayout::Around && placed::is_placed(session) {
+        if session.layout.is_code() {
+            while self.leave_part(session) {}
+            return self.reframe();
+        }
+        if session.layout != FlowLayout::Tree && placed::is_placed(session) {
             return self.whole_placed(session);
         }
         if session.layout == FlowLayout::Around {
@@ -341,7 +367,14 @@ impl MapView {
     pub fn enter_group(&mut self, session: &mut FlowSession, map: &MapLayout) -> bool {
         match session.layout {
             FlowLayout::Around => return self.enter_hub(session, map),
-            FlowLayout::Columns => return false,
+            FlowLayout::Modules | FlowLayout::Grid => return self.enter_part(session, map),
+            FlowLayout::Columns | FlowLayout::Stages => {
+                if self.enter_folder(session, map) {
+                    return true;
+                }
+                let card = map.selected().map(|b| b.id.clone());
+                return card.is_some_and(|card| self.enter_placed(session, &card));
+            }
             FlowLayout::Tree => {}
         }
         let Some(label) = map
@@ -387,8 +420,11 @@ impl MapView {
     /// Goes back from the own map of a group or hub to the whole map, with
     /// it selected. Returns whether there was a level to leave.
     pub fn leave_group(&mut self, session: &mut FlowSession) -> bool {
-        if session.layout == FlowLayout::Around && placed::is_placed(session) {
-            return self.leave_placed(session);
+        if session.layout.is_code() {
+            return self.leave_part(session);
+        }
+        if session.layout != FlowLayout::Tree && placed::is_placed(session) {
+            return self.leave_placed(session) || self.leave_folder(session);
         }
         let Some(label) = self.level.take() else {
             return false;

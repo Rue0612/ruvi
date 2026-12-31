@@ -1,6 +1,7 @@
 //! Operators (`d`, `c`, `y`, ...) over motions, text objects and Visual selections.
 
 use super::*;
+use crate::motion_edges::{deleted_range, motionless_range};
 use ruvi_core::file_lines::{text_end, text_end_byte};
 
 /// The text that `range` takes to a register. Whole lines end with a break,
@@ -43,7 +44,13 @@ impl ModalEngine {
                 Some(linewise_range(editor.active_buffer(), row, end))
             }
             OperatorTarget::Motion { motion, count: mc } => {
-                resolve_motion_range(*motion, *mc, op, editor, &mut self.motion_state)
+                let range = resolve_motion_range(*motion, *mc, op, editor, &mut self.motion_state)
+                    .or_else(|| motionless_range(editor, *motion, *mc, op));
+                if op == OperatorKind::Delete {
+                    range.map(|range| deleted_range(editor.active_buffer(), range))
+                } else {
+                    range
+                }
             }
             OperatorTarget::TextObject { spec, count: tc } => {
                 let n_lines = self.ai_n_lines();
@@ -102,10 +109,10 @@ impl ModalEngine {
                 self.yank_resolved_range(editor, register, range);
                 if range.shape == RangeShape::Linewise {
                     let row = range.start_row;
-                    let (cur_row, cur_col) = cursor_row_char_col(editor);
-                    if cur_row != row {
-                        set_cursor_row_char_col(editor, row, cur_col);
-                    }
+                    let (_, col) = cursor_row_char_col(editor);
+                    // `yk` keeps the column, `yip` goes to the text's start.
+                    let is_object = matches!(target, Some(OperatorTarget::TextObject { .. }));
+                    set_cursor_row_char_col(editor, row, if is_object { 0 } else { col });
                 } else {
                     editor.set_cursor(range.start);
                     clamp_cursor_to_normal_grapheme(editor);

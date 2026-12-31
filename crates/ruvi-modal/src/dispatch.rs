@@ -50,7 +50,7 @@ impl ModalEngine {
     }
 
     #[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
-    pub(crate) fn dispatch_action(
+    pub(crate) fn run_action(
         &mut self,
         action: Action,
         editor: &mut EditorState,
@@ -58,6 +58,7 @@ impl ModalEngine {
         Self::check_typing_allowed(&action, editor)?;
         let vkind = match self.mode {
             Mode::Visual(k) => Some(k),
+            Mode::Select => Some(VisualKind::Char),
             _ => None,
         };
         let allow_eol = self.mode == Mode::Insert;
@@ -423,9 +424,13 @@ impl ModalEngine {
                 self.execute_visual_swap_end(editor, horizontal_only_in_block);
                 Ok(DispatchOutcome::Continue)
             }
-            Action::VisualBlockInsert { after } => {
-                self.enter_visual_block_insert(editor, after)?;
-                Ok(DispatchOutcome::Continue)
+            Action::VisualInsert(pos, count) => {
+                if self.visual.is_some_and(|vis| vis.kind == VisualKind::Block) {
+                    self.enter_visual_block_insert(editor, pos == InsertPos::After)?;
+                    return Ok(DispatchOutcome::Continue);
+                }
+                self.leave_visual_to_insert(editor, pos);
+                self.dispatch_action(Action::EnterInsertCount(pos, count), editor)
             }
             Action::ReselectVisual => {
                 if let Some(last) = self.last_visual {
@@ -552,10 +557,19 @@ impl ModalEngine {
                 editor.switch_recent_window(Instant::now());
                 Ok(DispatchOutcome::Continue)
             }
-            Action::NextTab(count) => {
+            Action::NextTab(None) => {
                 self.exit_visual_on_focus_change();
-                for _ in 0..count.max(1) {
-                    editor.next_tab();
+                editor.next_tab();
+                Ok(DispatchOutcome::Continue)
+            }
+            Action::NextTab(Some(number)) => {
+                // As in Vim, a number without a tab does nothing.
+                let tab = number
+                    .checked_sub(1)
+                    .and_then(|i| editor.tab_order().get(i));
+                if let Some(&tab) = tab {
+                    self.exit_visual_on_focus_change();
+                    editor.switch_tab(tab);
                 }
                 Ok(DispatchOutcome::Continue)
             }
