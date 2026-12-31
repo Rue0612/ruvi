@@ -285,6 +285,7 @@ fn two_key_action(
             above: prefix == '[',
             count: take_count(count),
         }),
+        ('g', 'f' | 'F') => Action::RunEx(ExCommand::OpenNamed { line: key == 'F' }),
         ('Z', 'Z') => Action::RunEx(ExCommand::Exit),
         ('Z', 'Q') => Action::ForceQuit,
         _ => return None,

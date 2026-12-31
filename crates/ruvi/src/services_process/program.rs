@@ -10,9 +10,10 @@ use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::PathBuf;
 
 use ruvi_core::packages::services::services_root;
+use ruvi_core::persistence::create_private_dir;
 use ruvi_core::sandbox::sign_of_life;
 
-use crate::config::{XdgPaths, ensure_secure_dir};
+use crate::config::XdgPaths;
 
 /// This very program, also after its file was replaced.
 pub(super) const THIS_PROGRAM: &str = "/proc/self/exe";
@@ -39,7 +40,7 @@ impl OwnCopy {
     /// the process's lock may.
     pub(super) fn make(paths: &XdgPaths) -> io::Result<Self> {
         let dir = services_root(&paths.plugins_dir());
-        ensure_secure_dir(&dir)?;
+        create_private_dir(&dir)?;
         let new = Deleted(dir.join(NEW_NAME));
         match std::fs::remove_file(&new.0) {
             Err(err) if err.kind() != ErrorKind::NotFound => return Err(err),

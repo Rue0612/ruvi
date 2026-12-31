@@ -186,11 +186,16 @@ impl BoxPen<'_> {
     }
 
     /// The text of a note that is muted, or in its card's style, says the kind
-    /// of change, so it has the color of the bar.
+    /// of change, so it has the color of the bar. Where it has none, as once
+    /// answered, a removal isn't a warning either.
     fn note_style(&self, span: &FlowSpan) -> Style {
-        match self.kind_ink() {
-            Some(style) if [FlowStyle::Muted, self.b.style].contains(&span.style) => style,
-            _ => self.text_style(span.style),
+        let is_kind = [FlowStyle::Muted, self.b.style].contains(&span.style);
+        match (self.kind_ink(), span.style) {
+            (Some(style), _) if is_kind => style,
+            (None, FlowStyle::Risk) if is_kind && self.paint.ink == Ink::Calm => {
+                self.text_style(FlowStyle::Muted)
+            }
+            (_, style) => self.text_style(style),
         }
     }
 

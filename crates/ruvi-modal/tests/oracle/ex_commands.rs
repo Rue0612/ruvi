@@ -141,6 +141,11 @@ fn oracle_undo_and_redo_cursor() {
 }
 
 #[test]
+fn earlier_and_later() {
+    check(include_str!("ex_cases/earlier.txt"));
+}
+
+#[test]
 fn oracle_literal_keys() {
     check(include_str!("ex_cases/literal_keys.txt"));
 }

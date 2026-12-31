@@ -471,6 +471,10 @@ fn event_loop(
             .progress
             .deadline(now)
             .map(|dl| dl.saturating_duration_since(now));
+        let hint_wait = services
+            .lsp
+            .as_ref()
+            .and_then(|lsp| lsp.next_hint_wait(modal.mode() == Mode::Insert, now));
         let wait_timeout = [
             first_turn.take(),
             pending_wait,
@@ -479,6 +483,7 @@ fn event_loop(
             hold_wait,
             animation_wait,
             progress_wait,
+            hint_wait,
             app::pending_save::wait(services, now),
             services.lsp.as_ref().and_then(|lsp| lsp.accept_wait(now)),
             services.lsp.as_ref().and_then(|lsp| lsp.word_wait(now)),
