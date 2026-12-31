@@ -138,13 +138,15 @@ pub fn write_secure_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
 }
 
 /// Like [`write_secure_atomic`], but a folder that is there keeps its
-/// permissions: it may be the user's, such as a link into their dotfiles.
+/// permissions: it may be the user's, such as a link into their dotfiles. A
+/// `path` that is a link stays one, and the file it leads to is replaced.
 ///
 /// # Errors
-/// When the folder or the file can't be written.
+/// When the folder or the file can't be written, or `path` is a link to what
+/// is not a file of the user's.
 pub fn write_private_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     create_private_dir(parent_of(path))?;
-    replace_private(path, bytes, Sync::ToDisk)
+    replace_private(&linked_file(path)?, bytes, Sync::ToDisk)
 }
 
 /// Like [`write_private_atomic`], for a file that a crash may lose, such as the
@@ -169,6 +171,47 @@ fn parent_of(path: &Path) -> &Path {
     path.parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."))
+}
+
+/// The file that writing to `path` reaches: `path` itself, or what the links
+/// there lead to. Through a link, only a regular file of the user's is
+/// written, or a new one in a folder of theirs.
+fn linked_file(path: &Path) -> io::Result<PathBuf> {
+    /// As many as Linux follows in one path.
+    const MOST_LINKS: usize = 40;
+
+    let mut file = path.to_path_buf();
+    for _ in 0..=MOST_LINKS {
+        match fs::symlink_metadata(&file) {
+            Ok(found) if found.is_symlink() => {
+                file = parent_of(&file).join(fs::read_link(&file)?);
+                continue;
+            }
+            Err(err) if err.kind() != io::ErrorKind::NotFound => return Err(err),
+            _ if file == path => {}
+            Ok(found) => ensure_users(&found, found.is_file(), path)?,
+            Err(_) => ensure_users(&fs::metadata(parent_of(&file))?, true, path)?,
+        }
+        return Ok(file);
+    }
+    Err(io::Error::other("too many links"))
+}
+
+/// Refuses what the link at `path` leads to unless it `fits` and is the user's.
+fn ensure_users(found: &fs::Metadata, fits: bool, path: &Path) -> io::Result<()> {
+    #[cfg(unix)]
+    let fits = {
+        use std::os::unix::fs::MetadataExt as _;
+        // A file that was just made says who the user is.
+        fits && found.uid() == tempfile::tempfile_in(parent_of(path))?.metadata()?.uid()
+    };
+    if fits {
+        return Ok(());
+    }
+    Err(io::Error::new(
+        io::ErrorKind::PermissionDenied,
+        "the link does not lead to a file of yours",
+    ))
 }
 
 fn replace_private(path: &Path, bytes: &[u8], sync: Sync) -> io::Result<()> {

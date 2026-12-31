@@ -173,6 +173,7 @@ pub(crate) fn show_windows(
     let Some(views) = services.plugins.get_mut::<PluginViews>() else {
         return false;
     };
+    views.set_delay(services.questions.delay);
     let shown = (any || of.is_some()) && views.show_waiting(of.filter(|_| !any).as_deref());
     views.note_front(editor.dialog().is_none(), Instant::now());
     shown

@@ -132,6 +132,8 @@ pub const HOME_ACTION: &str = "home/action";
 pub const UI_INPUT_RESTORE: &str = "ui/input/restore";
 /// Plugin → Ruvi request: say what the statusline shows for a tab input.
 pub const UI_INPUT_STATUS: &str = "ui/input/status";
+/// Plugin → Ruvi request: say what the messages of a tab input are about.
+pub const UI_INPUT_SUBJECT: &str = "ui/input/subject";
 /// Ruvi → plugin notification: the user pressed one of an input's keys.
 pub const UI_INPUT_KEY: &str = "ui/input/key";
 /// Plugin → Ruvi request: grammars, servers and plugins with their status.

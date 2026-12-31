@@ -35,6 +35,7 @@ fn sign_in(mask: Option<FieldMask>) -> View {
             key: "<CR>".to_owned(),
             action: "choose".to_owned(),
             desc: "choose".to_owned(),
+            ..ViewKey::default()
         }],
         field: Some(ViewField {
             label: "Code".to_owned(),
@@ -122,6 +123,7 @@ fn tab_moves_to_the_choices_and_back_and_the_text_stays() {
         view,
         action: "choose".to_owned(),
         line: Some(4),
+        card: None,
     };
     let plugin = "tools".to_owned();
     assert_eq!(views.take_outgoing(), [Outgoing::Key { plugin, params }]);

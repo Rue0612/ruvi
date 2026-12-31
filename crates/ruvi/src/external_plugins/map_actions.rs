@@ -212,8 +212,11 @@ impl PluginUi {
         };
         match id {
             SELECT_LEFT | SELECT_DOWN | SELECT_UP | SELECT_RIGHT => {
+                let map = view.layout_cached(session, map_sizes);
                 let moved = view.select_toward(session, map_sizes, direction(id));
-                if !moved && session.layout == FlowLayout::Around {
+                // The end of a row in a folder is not the end of the folder.
+                let has_edge = session.layout == FlowLayout::Around && map.open_folder().is_none();
+                if !moved && has_edge {
                     let _ = view.leave_group(session);
                 }
             }

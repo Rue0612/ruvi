@@ -79,7 +79,8 @@ fn pty_file_tree_dir_launch_toggle_and_open_file() {
             // Post-Frame-1 opens the FileTree popup for directory launch.
             (b"beta.txt", b"\\"),
             (b"__IDLE__", b"\\"),
-            (b"alpha.txt", b"j\r"),
+            // Not its first letter: the cursor is on it, in a color of its own.
+            (b"lpha.txt", b"j\r"),
             (b"beta_body", b":q\r"),
         ],
     );
