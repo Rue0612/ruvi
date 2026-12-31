@@ -647,7 +647,7 @@ pub struct EditorState {
     closed_breakpoints: BTreeMap<PathBuf, Breakpoints>,
     default_options: WindowOptions,
     #[cfg(feature = "treesitter")]
-    syntax_map: crate::syntax_map::SyntaxMap,
+    pub(crate) syntax_map: crate::syntax_map::SyntaxMap,
     syntax_indent: bool,
     syntax_pending: bool,
     statusline: crate::statusline::StatuslineSettings,
