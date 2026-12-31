@@ -1,6 +1,6 @@
 # A map of cards, its board and its timeline
 
-The same cards seen three ways. A plugin sends them once; Ruvi draws them and does the moving. Pictures: the default theme, 88×26 cells (60×20 for the narrow one), in a terminal window frame, with a stand-in plugin and example data.
+The same cards seen three ways. A plugin sends them once; Ruvi draws them and does the moving. Pictures: the `catppuccin-mocha` theme, 88×26 cells (60×20 for the narrow one), in a terminal window frame, with a stand-in plugin and example data.
 
 ## What it is for
 
