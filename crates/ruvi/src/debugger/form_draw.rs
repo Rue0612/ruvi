@@ -56,6 +56,7 @@ pub(super) fn draw(open: &Open, grid: &mut CellGrid, theme: &UiTheme) {
         };
         line(grid, row, label, fg, current);
         let view = DockedInputView {
+            subject: None,
             prompt: "",
             placeholder,
             input: &open.fields[i],

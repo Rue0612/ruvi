@@ -186,6 +186,8 @@ There are three modes, named in the statusline: **Normal** moves over messages, 
 
 **Where a chat is:** the chat of an agent on a map has one line on top with the way to it, and the keys to the map and to the next thing that waits.
 
+**What a message is about:** a plugin can put a line over the text box that names a subject, such as a goal of the project. Your messages are about it until you drop it: press `<BS>` or `<C-h>` in the empty box. Holding the key to delete your text stops there; press it once more. A message you sent keeps its subject over its text. Search and copy take the text only.
+
 **Questions in the chat:** a plugin's question can show its answers under it, each with its key. It takes no key while you write or while another message is selected. Go to it (`<Esc>` leaves the text box), then:
 
 - An answer's letter picks it, unless `[keymaps.chat]` uses that key. `y` says yes (`[keymaps.dialog]`, `:help config`): on the selected question it wins over copying, and a started copy (`"+`, `3`, Visual mode) keeps its `y`. Numbers pick nothing.

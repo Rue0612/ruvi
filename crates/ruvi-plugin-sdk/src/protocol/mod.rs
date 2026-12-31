@@ -50,7 +50,8 @@ pub use self::capability::{
 };
 pub use self::chat::{
     ChatAppendParams, ChatBlock, ChatBlockKind, ChatBlockRef, ChatMapParams, ChatOpenParams,
-    ChatPendingParams, ChatPlaceParams, ChatTask, ChatTaskState, ChatUpdateParams, ChatWriteParams,
+    ChatPendingParams, ChatPlaceParams, ChatSubject, ChatTask, ChatTaskState, ChatUpdateParams,
+    ChatWriteParams,
 };
 pub use self::editor::{
     BufferInfo, BufferRef, DiagnosticSeverity, EditorDiagnosticsParams, EditorDiagnosticsResult,
@@ -72,8 +73,9 @@ pub use self::home::{
     HomeActionParams, HomeCloseParams, HomeContent, HomeItem, HomeItemKind, HomeUpdateParams,
 };
 pub use self::input::{
-    InputRef, UiInputKeyParams, UiInputOpenParams, UiInputOpenResult, UiInputRefParams,
-    UiInputRestoreParams, UiInputStatusParams, UiInputSubmitParams,
+    InputRef, InputSubject, UiInputKeyParams, UiInputOpenParams, UiInputOpenResult,
+    UiInputRefParams, UiInputRestoreParams, UiInputStatusParams, UiInputSubjectParams,
+    UiInputSubmitParams,
 };
 pub use self::packages::{
     PackageChange, PackageInfo, PackageKind, PackageOp, PackagesListResult, PackagesRunParams,
