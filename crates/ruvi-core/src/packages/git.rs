@@ -9,6 +9,7 @@ use super::PackageError;
 use super::download::{BYTES_PER_MIB, STALL_BYTES_PER_SEC, STALL_SECS};
 use super::limits::{self, Limits, PACKAGE_LIMITS};
 use crate::git_internals::REPOSITORY_ENV;
+use crate::sandbox::system_command;
 
 /// Maximum number of attempts for a `git fetch` call.
 const FETCH_ATTEMPTS: usize = 3;
@@ -141,14 +142,14 @@ fn retry_with_backoff<T>(
 #[cfg(unix)]
 fn git_command(limits: &Limits) -> Command {
     let blocks = limits.file_bytes / POSIX_BLOCK_BYTES;
-    let mut command = Command::new("sh");
+    let mut command = system_command("sh");
     command.args(["-c", WITH_FILE_LIMIT, &blocks.to_string(), "git"]);
     command
 }
 
 #[cfg(not(unix))]
 fn git_command(_limits: &Limits) -> Command {
-    Command::new("git")
+    system_command("git")
 }
 
 #[cfg(all(test, unix))]

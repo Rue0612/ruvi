@@ -528,6 +528,9 @@ fn event_loop(
             coalesce_events(&raw_burst, &mut coalesced);
 
             for event in coalesced.drain(..) {
+                if let AppEvent::Input(input) = &event {
+                    needs_redraw |= app::mouse::leave_tab(input, editor);
+                }
                 match event {
                     AppEvent::Resize { cols, rows } => {
                         app::services::apply_resize(editor, grid, frontend, services, cols, rows);

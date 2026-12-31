@@ -202,6 +202,7 @@ const TOPICS: &[HelpTopic] = &[
             "plugin-sandbox",
             "sandbox",
             "landlock",
+            "plugin-limits",
             "plugin-env",
             "plugin-config-file",
             "plugin-field",

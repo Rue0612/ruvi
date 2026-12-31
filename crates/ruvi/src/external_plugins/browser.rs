@@ -1,5 +1,6 @@
 //! `browser/open`: a plugin has no way to start programs, so Ruvi opens the
 //! web page, once the user has read the address and said yes (decision 0056).
+//! `gx` follows the same rules (`app/web_page.rs`).
 
 use std::path::Path;
 
@@ -29,7 +30,7 @@ const URL_PLACEHOLDER: &str = "{url}";
 /// starts in, and the project isn't trusted.
 const START_DIR: &str = "/";
 
-const TITLE: &str = "Open this page in your browser?";
+pub(crate) const TITLE: &str = "Open this page in your browser?";
 const OPEN: &str = "open";
 const CANCEL: &str = "cancel";
 
@@ -87,7 +88,7 @@ fn question(params: Value) -> Result<UiConfirmParams, ResponseError> {
 
 /// The site of `url`, or why Ruvi won't open it. Only plain `https`
 /// addresses whose site can't be mistaken for another pass.
-fn host_of(url: &str) -> Result<&str, String> {
+pub(crate) fn host_of(url: &str) -> Result<&str, String> {
     let rest = url
         .strip_prefix(SCHEME)
         .ok_or_else(|| format!("`url` must start with `{SCHEME}`"))?;
@@ -128,12 +129,15 @@ fn answer(reply: ConfirmReply<HostCall>, command: &[String]) {
 
 fn open(params: &Value, command: &[String]) -> Result<(), ResponseError> {
     let url = take_params::<BrowserOpenParams>(params.clone())?.url;
-    spawn_detached(command, (URL_PLACEHOLDER, &url), Path::new(START_DIR)).map_err(|err| {
+    start(&url, command).map_err(|err| ResponseError::new(error_codes::REQUEST_FAILED, err))
+}
+
+/// Opens `url`, which [`host_of`] accepted and the user agreed to, with the
+/// `browser` command.
+pub(crate) fn start(url: &str, command: &[String]) -> Result<(), String> {
+    spawn_detached(command, (URL_PLACEHOLDER, url), Path::new(START_DIR)).map_err(|err| {
         let program = command.first().map_or("browser", String::as_str);
-        ResponseError::new(
-            error_codes::REQUEST_FAILED,
-            format!("could not start `{program}`: {err}"),
-        )
+        format!("could not start `{program}`: {err}")
     })
 }
 

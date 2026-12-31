@@ -149,6 +149,9 @@ pub(crate) fn execute_single_action(
                 {
                     super::change_dir::run_command(cmd_id.as_str(), editor, modal);
                 }
+                DispatchOutcome::Custom(cmd_id) if super::web_page::is_command(cmd_id.as_str()) => {
+                    super::web_page::ask(cmd_id.as_str(), editor, modal, services);
+                }
                 DispatchOutcome::Custom(cmd_id)
                     if super::lifecycle::is_lifecycle_command(cmd_id.as_str()) =>
                 {

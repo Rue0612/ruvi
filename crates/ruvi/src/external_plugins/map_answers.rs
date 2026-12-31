@@ -13,11 +13,12 @@ use super::map_cards::is_cards;
 use super::map_owners::{Answered, Asking};
 use super::map_tab::MapTab;
 use super::review::PluginReviews;
-use super::review_runs::waiting_files;
+use super::review_runs::{BuildFiles, waiting_files};
 
 /// What the marks of a map were made from. They are made again only when it
 /// changes, since this reads manifests from the disk. One that another
-/// program changes meanwhile counts from the next answer or edit on.
+/// program changes meanwhile counts from the next answer or edit on, but the
+/// files it names in other folders only once the map is opened again.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct MarkedAt {
     flow: u64,
@@ -62,7 +63,9 @@ pub(super) fn sync(tab: &mut MapTab, flows: &mut PluginFlows, reviews: &PluginRe
         review,
         answered: &tab.answered,
     };
-    let marks = asking.marks(&waiting_files(review));
+    let find = || BuildFiles::of_project(&review.root);
+    let build_files = tab.build_files.get_or_insert_with(find);
+    let marks = asking.marks(&waiting_files(review, build_files));
     let changed = flow.set_marks(marks);
     tab.marked = Some(MarkedAt::new(flow, review, &tab.answered));
     changed

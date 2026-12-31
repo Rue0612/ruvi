@@ -4,6 +4,7 @@ use std::fs;
 use std::os::unix::fs::symlink;
 
 use super::*;
+use crate::sandbox::Limits;
 
 fn entry(path: &Path, allow: &[Capability]) -> PluginProjectOverride {
     PluginProjectOverride {
@@ -192,4 +193,32 @@ fn a_way_that_is_too_long_gives_nothing() {
     }
     let own = spec.resolved_for_project(&ProjectRoot::new(&project));
     assert_eq!(own.env, ["TOKEN"]);
+}
+
+/// Why: a table that is read wrong would leave a plugin with other limits than
+/// the user wrote.
+#[test]
+fn limits_come_from_the_plugins_own_tables() {
+    let read = |text: &str| -> PluginSpec { toml::from_str(text).unwrap() };
+    let base = "name = \"demo\"\nurl = \"/demo\"\nversion = \"1\"\n";
+    let spec = read(base);
+    assert_eq!(spec.limits(), Limits::PLUGIN);
+    assert_eq!(spec.service.unwrap_or_default().limits(), Limits::SERVICE);
+
+    let spec = read(&format!(
+        "{base}memory_mb = 512\n[service]\ncpu_cores = 4\nmemory_mb = 2048\n"
+    ));
+    assert_eq!(spec.limits().memory_mb.get(), 512);
+    assert_eq!(spec.limits().cpu_cores, Limits::PLUGIN.cpu_cores);
+    let service = spec.service.unwrap().limits();
+    assert_eq!(
+        (service.memory_mb.get(), service.cpu_cores.get()),
+        (2048, 4)
+    );
+
+    let none = toml::from_str::<PluginSpec>(&format!("{base}memory_mb = 0\n"));
+    assert!(none.is_err(), "nothing runs with no memory");
+    let project = format!("{base}[[projects]]\npath = \"/p\"\nservice = {{ memory_mb = 9 }}\n");
+    let refused = read(&project).validate().unwrap_err().to_string();
+    assert!(refused.contains("[plugin.demo.service]"), "{refused}");
 }

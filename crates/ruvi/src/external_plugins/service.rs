@@ -10,18 +10,18 @@ use std::sync::{Arc, mpsc};
 
 use ruvi_core::sandbox::ProjectRoot;
 use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
-use ruvi_protocols::plugin::{ServiceStartResult, methods};
+use ruvi_protocols::plugin::methods;
 use ruvi_protocols::plugin_host::HostCall;
 
 use super::to_value;
 use crate::service::Services;
-use crate::services_process::SERVICES_FLAG;
+use crate::services_process::{SERVICES_FLAG, Started};
 
 /// Name of the worker threads.
 const WORKER_THREAD: &str = "ruvi-plugin-service";
 
 /// What came of starting a plugin's service.
-type News = (String, Result<ServiceStartResult, String>);
+type News = (String, Result<Started, String>);
 
 /// Serves `service/start` for the plugins.
 pub(super) struct ServiceBridge {
@@ -134,7 +134,10 @@ impl ServiceBridge {
         while let Ok((plugin, started)) = self.news.try_recv() {
             let calls = self.waiting.remove(&plugin).unwrap_or_default();
             let answer = match started {
-                Ok(result) => Ok(to_value(&result)),
+                Ok(Started { result, told }) => {
+                    messages.extend(told.map(|why| format!("Plugin {plugin}: its service {why}")));
+                    Ok(to_value(&result))
+                }
                 Err(reason) => {
                     let failed = format!("Plugin {plugin}: its service did not start");
                     // Only the newest message stays on the screen, and the

@@ -5,7 +5,7 @@ use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use ruvi_core::sandbox::{ProjectRoot, ServiceFolders};
+use ruvi_core::sandbox::{Limits, ProjectRoot, ServiceFolders};
 
 use super::*;
 
@@ -21,6 +21,7 @@ pub(in super::super) fn access() -> ServiceAccess {
         git: None,
         granted: Vec::new(),
         sites: std::collections::BTreeSet::new(),
+        limits: Limits::SERVICE,
         env: Vec::new(),
         config_file: PathBuf::new(),
         ignore_file: None,

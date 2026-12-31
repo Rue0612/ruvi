@@ -30,7 +30,7 @@ impl Maker {
         let home = self.path(who);
         std::fs::create_dir_all(&home).unwrap();
         std::fs::set_permissions(&home, std::fs::Permissions::from_mode(0o700)).unwrap();
-        let out = Command::new("gpg")
+        let out = std::process::Command::new("gpg")
             .arg("--homedir")
             .arg(&home)
             .args(["--batch", "--yes", "--quiet", "--pinentry-mode", "loopback"])
