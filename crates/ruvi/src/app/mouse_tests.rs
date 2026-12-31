@@ -32,7 +32,7 @@ fn hover_then_click_on_the_icon_closes_that_tab() {
     let grid = CellGrid::new(COLS, ROWS);
     sync_viewport(&mut editor, COLS, ROWS);
 
-    // `┃a.rs  x ┃b.rs  x `: the first tab's icon is at column 7.
+    // `┃ a.rs x ┃ b.rs   `: the first tab's icon is at column 7.
     assert!(handle_mouse_event(
         mouse(MouseKind::Moved, 2),
         &mut editor,
@@ -75,9 +75,9 @@ fn the_icon_of_an_unsaved_file_asks_first() {
     });
     let grid = CellGrid::new(COLS, ROWS);
     sync_viewport(&mut editor, COLS, ROWS);
-    // `┃+ a.rs  x ┃`: the changes mark moves the icon two columns.
+    // `┃ a.rs x `: the icon is where the dot was.
     handle_mouse_event(mouse(MouseKind::Moved, 2), &mut editor, &mut modal, &grid);
-    let click = mouse(MouseKind::Down(MouseButton::Left), 9);
+    let click = mouse(MouseKind::Down(MouseButton::Left), 7);
     assert!(handle_mouse_event(click, &mut editor, &mut modal, &grid));
     assert_eq!(editor.active_tab_id(), first);
     assert_eq!(editor.tab_count(), 2);
@@ -102,7 +102,7 @@ fn a_double_click_keeps_the_preview_tab() {
     let grid = CellGrid::new(COLS, ROWS);
     sync_viewport(&mut editor, COLS, ROWS);
     assert!(editor.tab_snapshots()[1].preview);
-    // `┃[No Name]  ` takes the first columns, the file's tab follows.
+    // `  [No Name]  ` takes the first columns, the file's tab follows.
     let tab_close = editor.tab_close().clone();
     let tabs = editor.tab_snapshots();
     let column = (0..COLS)

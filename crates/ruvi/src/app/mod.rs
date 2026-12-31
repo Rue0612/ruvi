@@ -10,6 +10,7 @@ pub(crate) mod context_menu;
 pub(crate) mod copy;
 pub(crate) mod cursor_float;
 pub(crate) mod dialog;
+pub(crate) mod end_request;
 pub(crate) mod git_changes;
 pub(crate) mod history;
 mod host_requests;

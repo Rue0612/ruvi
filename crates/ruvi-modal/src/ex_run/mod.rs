@@ -4,9 +4,12 @@
 mod global;
 mod lines;
 mod marked_rows;
+mod named_files;
 mod normal;
 mod programs;
+mod registers;
 mod repeat_keys;
+mod text_states;
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};

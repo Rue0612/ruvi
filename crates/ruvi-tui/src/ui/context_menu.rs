@@ -7,7 +7,8 @@ use ruvi_core::overlays::{ContextMenu, MenuItem};
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
-use super::block::{RIGHT_PAD, TEXT_AT, fill_block, select_block_row};
+use super::block::{RIGHT_PAD, TEXT_AT, fill_block};
+use super::block_row::{BlockRow, select_block_row};
 use super::render::PluginRole;
 use super::{CellGrid, CellModifiers, Color, CursorShape, UiTheme, sanitize_text};
 
@@ -277,21 +278,20 @@ fn draw_overflow_indicators(
     let end = area.left + area.width;
     let style_for = |row: u16| {
         if selected_row == Some(row) {
-            (
-                theme.dialog_selected_bg,
-                CellModifiers::BOLD | CellModifiers::MARKED,
-            )
+            let look = BlockRow::selected(theme);
+            let state = CellModifiers::BOLD | CellModifiers::MARKED;
+            (look.fg(theme.float_border_fg), look.bg, state)
         } else {
-            (theme.block_bg(), CellModifiers::NONE)
+            (theme.float_border_fg, theme.block_bg(), CellModifiers::NONE)
         }
     };
     if area.height == 1 && area.has_above() && area.has_below() {
-        let (bg, mods) = style_for(area.top);
+        let (fg, bg, mods) = style_for(area.top);
         grid.set_cell(
             area.top,
             end.saturating_sub(2),
             ARROW_UP,
-            theme.float_border_fg,
+            fg,
             bg,
             None,
             mods,
@@ -300,7 +300,7 @@ fn draw_overflow_indicators(
             area.top,
             end.saturating_sub(1),
             ARROW_DOWN,
-            theme.float_border_fg,
+            fg,
             bg,
             None,
             mods,
@@ -308,12 +308,12 @@ fn draw_overflow_indicators(
         return;
     }
     if area.has_above() {
-        let (bg, mods) = style_for(area.top);
+        let (fg, bg, mods) = style_for(area.top);
         grid.set_cell(
             area.top,
             end.saturating_sub(1),
             ARROW_UP,
-            theme.float_border_fg,
+            fg,
             bg,
             None,
             mods,
@@ -321,12 +321,12 @@ fn draw_overflow_indicators(
     }
     if area.has_below() {
         let bottom = area.top + area.height - 1;
-        let (bg, mods) = style_for(bottom);
+        let (fg, bg, mods) = style_for(bottom);
         grid.set_cell(
             bottom,
             end.saturating_sub(1),
             ARROW_DOWN,
-            theme.float_border_fg,
+            fg,
             bg,
             None,
             mods,
@@ -357,13 +357,12 @@ pub fn draw_context_menu(grid: &mut CellGrid, theme: &UiTheme, menu: &ContextMen
             continue;
         };
         let selected = index == menu.selected;
-        let (bg, text_mods) = if selected {
+        let (look, text_mods) = if selected {
             selected_row = Some(row);
-            select_block_row(grid, row, block, theme);
-            let state = CellModifiers::BOLD | CellModifiers::MARKED;
-            (theme.dialog_selected_bg, state)
+            let look = select_block_row(grid, row, block, theme);
+            (look, CellModifiers::BOLD | CellModifiers::MARKED)
         } else {
-            (theme.block_bg(), CellModifiers::NONE)
+            (BlockRow::plain(theme.block_bg()), CellModifiers::NONE)
         };
         let text_end = row_text_end(area, row);
         put_truncated(
@@ -373,8 +372,8 @@ pub fn draw_context_menu(grid: &mut CellGrid, theme: &UiTheme, menu: &ContextMen
             text_end,
             key_text(item),
             CellStyle {
-                fg: theme.dialog_key_fg,
-                bg,
+                fg: look.fg(theme.dialog_key_fg),
+                bg: look.bg,
                 modifiers: text_mods,
             },
         );
@@ -386,8 +385,8 @@ pub fn draw_context_menu(grid: &mut CellGrid, theme: &UiTheme, menu: &ContextMen
                 text_end,
                 &item.label,
                 CellStyle {
-                    fg: theme.float_fg,
-                    bg,
+                    fg: look.fg(theme.float_fg),
+                    bg: look.bg,
                     modifiers: text_mods,
                 },
             );

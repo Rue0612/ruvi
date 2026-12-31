@@ -20,6 +20,7 @@ mod doubled;
 mod edit_commands;
 mod editing_kit;
 mod edits;
+mod errors;
 pub mod ex;
 mod ex_exec;
 pub mod ex_run;
@@ -41,6 +42,7 @@ pub(crate) mod lua_pattern;
 pub mod macros;
 mod messages;
 mod more_keys;
+mod motion_edges;
 pub mod motions;
 mod mouse;
 mod nohlsearch;
@@ -50,6 +52,7 @@ mod operators;
 mod overwrite;
 pub use overwrite::OverwriteAnswer;
 mod pending_cmd;
+mod prose;
 mod repeat;
 mod replace_mode;
 pub mod scopes;
@@ -61,6 +64,8 @@ mod substitute_live;
 mod text_operators;
 mod user_commands;
 mod visual;
+mod visual_objects;
+mod words;
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
@@ -219,7 +224,7 @@ impl ExCommand {
             }),
             Self::Close => Some(Action::CloseWindow),
             Self::Only => Some(Action::OnlyWindow),
-            Self::TabNext => Some(Action::NextTab(1)),
+            Self::TabNext => Some(Action::NextTab(None)),
             Self::TabPrev => Some(Action::PrevTab(1)),
             Self::ForceWrite(_) | Self::ForceWriteQuit | Self::Exit | Self::ForceExit => None,
             other => Some(Action::RunEx(other.clone())),

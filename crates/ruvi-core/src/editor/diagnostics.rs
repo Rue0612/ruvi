@@ -86,6 +86,26 @@ impl EditorState {
         }
     }
 
+    /// The errors in the files that `tab` shows, each file counted once.
+    pub(super) fn tab_errors(&self, tab: &TabPage) -> usize {
+        if self.diagnostics.is_empty() {
+            return 0;
+        }
+        let shown: BTreeSet<BufferId> = tab
+            .root
+            .window_ids()
+            .iter()
+            .filter_map(|id| self.windows.get(id))
+            .map(|window| window.buffer_id)
+            .collect();
+        shown
+            .iter()
+            .filter_map(|id| Some((*id, self.buffers.get(id)?)))
+            .map(|(id, buf)| self.diagnostics.counts_for_buffer(id, buf))
+            .map(|counts| counts[crate::diagnostics::DiagnosticSeverity::Error as usize])
+            .sum()
+    }
+
     /// The active buffer's diagnostics at its current text.
     #[must_use]
     pub fn active_diagnostics(&self) -> Vec<crate::diagnostics::Diagnostic> {

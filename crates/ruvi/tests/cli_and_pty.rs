@@ -13,12 +13,43 @@ use std::process::{Command, Stdio};
 
 use tempfile::tempdir;
 
-#[path = "cli_and_pty/pty.rs"]
-mod pty;
+#[expect(
+    dead_code,
+    reason = "each PTY test binary uses a subset of pty_support"
+)]
+mod pty_support;
 
-use pty::{run_ruvi_in_pty, run_ruvi_in_sized_pty};
+use pty_support::{CLASSIC_V6_CONFIG, PtyOptions, PtyRunOutput, SettleMode, run_pty_pairs};
 
 const RUVI_BIN: &str = env!("CARGO_BIN_EXE_ruvi");
+
+/// Runs `ruvi` in a terminal of 80 columns and 24 rows: see [`run_ruvi_in_sized_pty`].
+fn run_ruvi_in_pty(
+    args: &[&str],
+    xdg_root: &Path,
+    stdin_pipe: Option<&[u8]>,
+    interactions: &[(&[u8], &[u8])],
+) -> PtyRunOutput {
+    run_ruvi_in_sized_pty((80, 24), args, xdg_root, stdin_pipe, interactions)
+}
+
+/// Runs `ruvi` under a real PTY of `(cols, rows)`.
+fn run_ruvi_in_sized_pty(
+    (cols, rows): (u16, u16),
+    args: &[&str],
+    xdg_root: &Path,
+    stdin_pipe: Option<&[u8]>,
+    interactions: &[(&[u8], &[u8])],
+) -> PtyRunOutput {
+    let options = PtyOptions {
+        rows,
+        cols,
+        default_config: CLASSIC_V6_CONFIG,
+        stdin_pipe,
+        settle: SettleMode::None,
+    };
+    run_pty_pairs(args, xdg_root, &options, interactions)
+}
 
 #[test]
 fn help_and_version_succeed_even_when_stdout_is_piped() {

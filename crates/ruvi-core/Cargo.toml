@@ -63,3 +63,7 @@ harness = false
 [[bench]]
 name = "diagnostic_lines"
 harness = false
+
+[[bench]]
+name = "inlay_hints_viewport"
+harness = false

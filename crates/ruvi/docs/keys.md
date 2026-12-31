@@ -48,7 +48,7 @@ Every default key by mode. `<leader>` is Space. Any key here can be changed or d
 - `<C-w>s` / `<C-w>v` — Only say the file is already open: there are no splits (`:help window-placement`)
 - `<C-w>w` / `<C-w>W` / `<C-w>h` / `<C-w>j` / `<C-w>k` / `<C-w>l` — Move between windows
 - `<C-w>=` / `<C-w><` / `<C-w>>` / `<C-w>+` / `<C-w>-` — Resize windows
-- `gt` / `gT` — Next / previous tab
+- `gt` / `gT` — Next / previous tab; `3gt` goes to the third tab, and `3gT` goes three back
 - `u` / `<C-r>` / `.` — Undo / redo / repeat
 - `q{reg}` / `@{reg}` / `@@` — Record / replay a macro
 - `p` / `P` — Paste after / before
@@ -149,7 +149,7 @@ When the review comes with a map, opening it shows the map, and you can answer f
 - `<leader>htv` — Next view: side by side, inline, recommended
 - `<leader>htm` — Switch between the map and the code; in the map tab's code, between browsing and editing (`:help map-code`)
 - `<leader>hto` — Switch the minimap between this level and the whole map (`:help map-minimap`)
-- `<leader>hf` — Finish: apply what you accepted. Asks first, naming the files, when one can run without you calling it: build scripts, macros and settings, git hooks, editor and AI agent settings, CI jobs. Also asks when files go to the trash, and names them. Every file you accepted changes in is saved, also the ones you have open. If one has unsaved changes of yours, they are saved too, and the question names the file first. Undo takes the change back in the file you have open: save to write that. Nothing is applied when a file changed on disk or is read-only
+- `<leader>hf` — Finish: apply what you accepted. Asks first, naming the files, when one can run without you calling it: build scripts, macros and settings, git hooks, editor and AI agent settings, CI jobs. Also asks when files go to the trash, and names them. While a change has no answer, it says how many have none and asks too, because the review ends for them. Every file you accepted changes in is saved, also the ones you have open. If one has unsaved changes of yours, they are saved too, and the question names the file first. Undo takes the change back in the file you have open: save to write that. Nothing is applied when a file changed on disk or is read-only
   - If a file with accepted changes is no longer what the review showed (changed, deleted, created, or now behind a link), nothing is applied and the review stays open. Reject that file to apply the rest
   - A deleted file also stays when it has unsaved changes, when Git ignores it (so has no copy of it), or when it can't be shown whole (binary or too large)
 - A plugin can update an open review when your files change, such as after you accept another one. Your answers stay on the changes that are still the same, and so do your edits. Any other change waits for you again
@@ -275,12 +275,12 @@ A dashed line comes from a part that uses this one, and a solid line goes to a p
 
 ### Reviewing on the map (`map-review`)
 
-Each node of a review's map asks about its own changes. The bar at the bottom shows how many you accepted (`✓`) and rejected (`✗`) and how many wait (`·`), with the keys.
+Each node of a review's map asks about its own changes. The bar at the bottom shows how many you accepted (`✓`) and rejected (`✗`) and how many wait (`·`), with the keys. On the map, each box has its answer: `✓ accepted`, or `✗ rejected` with its title crossed out. `▲ can run` is on a change that has no answer yet, in a file that can run without you calling it. Ruvi finds these files itself. A closed group with one of them has `▲`.
 
 - `<CR>` on the first box — Start: shows the code of the first change that waits
 - `y` — Accept what this node is about, and go to the next node that waits
 - `n` — Reject it; asks for a reason, as `<leader>hrh` does, and goes to the next
-- After the last answer, Ruvi asks whether to apply. `<leader>hf` finishes earlier and `<leader>hq` quits, applying nothing
+- After the last answer, Ruvi asks whether to apply. `<leader>hf` finishes earlier, after asking, and `<leader>hq` quits, applying nothing
 
 `y` counts only once the whole change was on the screen, for `question_delay` (`:help options`). If part of it is further down, `y` scrolls there instead, and you answer when you have read it. When the text of a change is different from what you read, you have to see it again.
 

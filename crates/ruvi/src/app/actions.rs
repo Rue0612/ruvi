@@ -91,14 +91,8 @@ pub(crate) fn execute_single_action(
 
             match outcome {
                 DispatchOutcome::Quit => {
-                    persist_state_on_exit(editor, modal, services, config);
                     services.recovery.finish();
-                    if let Some(lsp) = services.lsp.take() {
-                        lsp.shutdown();
-                    }
-                    if let Some(mut externals) = services.externals.take() {
-                        externals.shutdown();
-                    }
+                    super::end_request::shut_down(editor, modal, services, config);
                     return Ok(Some(0));
                 }
                 DispatchOutcome::CQuit => {

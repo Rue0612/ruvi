@@ -106,7 +106,7 @@ pub fn action_names() -> Vec<(&'static str, Action)> {
         ("window.equalize", Action::EqualizeWindows),
         ("window.switch_recent", Action::SwitchRecentWindow),
         ("tab.pin", Action::PinTab),
-        ("tab.next", Action::NextTab(1)),
+        ("tab.next", Action::NextTab(None)),
         ("tab.prev", Action::PrevTab(1)),
         ("scroll.center", Action::ScrollCursorCenter),
         ("scroll.top", Action::ScrollCursorTop),

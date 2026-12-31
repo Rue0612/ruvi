@@ -43,7 +43,7 @@ pub(super) fn draw(field: &TextInput, grid: &mut CellGrid, theme: &UiTheme) {
         width,
         height,
     };
-    grid.dim();
+    grid.dim(theme);
     let inner = draw_block(grid, area, &FIELD_BLOCK, theme);
     let view = DockedInputView {
         prompt: "",

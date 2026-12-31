@@ -111,3 +111,94 @@ fn hints_wrap_with_their_character_and_leave_when_removed() {
     set(&mut ed, id, Vec::new());
     assert_eq!(rows(&ed), before);
 }
+
+#[test]
+fn visible_buffer_ranges_only_includes_active_tab_windows() {
+    let mut ed =
+        EditorState::with_options(WindowOptions::default(), Box::new(MemoryClipboard::new()));
+    let text = "line\n".repeat(200);
+    let b1 = ed.open_text(&text, Some(PathBuf::from("/work/b1.rs")));
+    let b2 = ed.open_text(&text, Some(PathBuf::from("/work/b2.rs")));
+    let b3 = ed.open_text(&text, Some(PathBuf::from("/work/b3.rs")));
+    ed.set_viewport(40, 10);
+
+    // Tab 1 shows b1 and b2 in two splits; b3 is hidden.
+    ed.switch_buffer(b1);
+    let _right = ed.split_active(crate::layout::SplitAxis::Vertical, true);
+    ed.switch_buffer(b2);
+    ed.set_viewport(40, 10);
+    ed.set_active_top_visual_row(VisualRow(50));
+
+    // Tab 2 shows b3 (inactive tab).
+    let tab1 = ed.active_tab_id();
+    let _tab2 = ed.new_tab();
+    ed.switch_buffer(b3);
+    ed.switch_tab(tab1);
+
+    let visible = ed.visible_buffer_ranges();
+    assert_eq!(visible.len(), 2);
+    assert!(
+        visible
+            .iter()
+            .any(|(id, r)| *id == b1 && r.start == 0 && r.end <= 20)
+    );
+    assert!(
+        visible
+            .iter()
+            .any(|(id, r)| *id == b2 && r.start == 50 && r.end <= 70)
+    );
+    assert!(visible.iter().all(|(id, _)| *id != b3));
+}
+
+#[test]
+fn merge_inlay_hints_preserves_other_splits_and_rebases_across_edits() {
+    let text = "let a = 1;\nlet b = 2;\nlet c = 3;\nlet d = 4;\nlet e = 5;\nlet f = 6;\n";
+    let (mut ed, id) = editor(text);
+    let v0 = ed.buffer(id).unwrap().version();
+    let rope = ed.buffer(id).unwrap().rope().clone();
+    let line_byte = |l: usize| rope.line_to_byte(l);
+
+    // Populate hints for lines 0..2.
+    assert!(ed.merge_inlay_hints(
+        id,
+        v0,
+        line_byte(0)..line_byte(2),
+        vec![hint(line_byte(0) + 5, ": i32")],
+    ));
+    let gen_after_first = ed.buffer(id).unwrap().inlays().generation();
+    assert_eq!(positions(&ed, id), [line_byte(0) + 5]);
+
+    // Populate hints for lines 4..6; hints on line 0 must remain.
+    assert!(ed.merge_inlay_hints(
+        id,
+        v0,
+        line_byte(4)..line_byte(6),
+        vec![hint(line_byte(4) + 5, ": u64")],
+    ));
+    assert_eq!(positions(&ed, id), [line_byte(0) + 5, line_byte(4) + 5]);
+    let gen_after_second = ed.buffer(id).unwrap().inlays().generation();
+    assert_eq!(gen_after_second, gen_after_first + 1);
+
+    // Re-merging identical hints for lines 4..6 must be a no-op (no generation bump).
+    assert!(!ed.merge_inlay_hints(
+        id,
+        v0,
+        line_byte(4)..line_byte(6),
+        vec![hint(line_byte(4) + 5, ": u64")],
+    ));
+    assert_eq!(
+        ed.buffer(id).unwrap().inlays().generation(),
+        gen_after_second
+    );
+
+    // Edit line 0, then merge a reply based on v0 for lines 4..6: both range and
+    // spans must rebase by +3 bytes while preserving the shifted line 0 hint.
+    edit(&mut ed, id, 0, 0, "// ");
+    assert!(ed.merge_inlay_hints(
+        id,
+        v0,
+        line_byte(4)..line_byte(6),
+        vec![hint(line_byte(5) + 5, ": f64")],
+    ));
+    assert_eq!(positions(&ed, id), [line_byte(0) + 8, line_byte(5) + 8]);
+}

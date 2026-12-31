@@ -2,7 +2,7 @@
 //! document versions and shutdown.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -23,7 +23,7 @@ use ropey::Rope;
 use ruvi_core::tx::BufferVersion;
 use serde_json::Value;
 use thiserror::Error;
-use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, BufReader};
+use tokio::io::{AsyncRead, AsyncWrite, BufReader};
 use tokio::process::{Child, Command};
 
 use super::capabilities::{self, Registrations, SavePolicy, save_policy};
@@ -32,6 +32,7 @@ use super::connection::{Connection, RequestError};
 use super::encoding::PositionEncoding;
 use super::mailbox::IncomingReceiver;
 use super::uri::path_to_uri;
+use crate::error_lines::log_error_lines;
 use crate::jsonrpc::{RequestId, ResponseError};
 
 /// How long `initialize` waits for the server to reply before giving up.
@@ -96,6 +97,7 @@ pub fn lsp_version(version: BufferVersion) -> i32 {
 #[derive(Debug)]
 pub struct LspClient {
     name: String,
+    root: PathBuf,
     conn: Connection,
     child: Option<Child>,
     capabilities: ServerCapabilities,
@@ -143,10 +145,10 @@ impl LspClient {
         if let Some(stderr) = child.stderr.take() {
             let name = options.server_name.clone();
             tokio::spawn(async move {
-                let mut lines = BufReader::new(stderr).lines();
-                while let Ok(Some(line)) = lines.next_line().await {
+                let log = |line: std::fmt::Arguments<'_>| {
                     log::debug!(target: "ruvi::lsp", "{name} stderr: {line}");
-                }
+                };
+                log_error_lines(BufReader::new(stderr), log).await;
             });
         }
         let (mut client, incoming) =
@@ -216,6 +218,7 @@ impl LspClient {
         );
         let client = Self {
             name: options.server_name,
+            root: options.root,
             conn,
             child: None,
             capabilities: result.capabilities,
@@ -225,6 +228,12 @@ impl LspClient {
             documents: Mutex::default(),
         };
         Ok((client, incoming))
+    }
+
+    /// The folder it runs in, from [`ClientOptions::root`].
+    #[must_use]
+    pub fn root(&self) -> &Path {
+        &self.root
     }
 
     /// Server name from [`ClientOptions::server_name`].

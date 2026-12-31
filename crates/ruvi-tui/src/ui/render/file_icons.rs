@@ -106,20 +106,25 @@ impl FileIconKind {
     }
 }
 
-/// Icon colors for every [`FileIconKind`], indexed by the kind.
+/// Icon colors for every [`FileIconKind`], and for folders.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct FileIconPalette([Color; FileIconKind::ALL.len()]);
+pub struct FileIconPalette {
+    /// Colors indexed by the kind.
+    kinds: [Color; FileIconKind::ALL.len()],
+    /// Color of a folder's icon. `None` is the color of Normal mode.
+    pub folder: Option<Color>,
+}
 
 impl FileIconPalette {
     /// Icon color for `kind`.
     #[must_use]
     pub const fn get(&self, kind: FileIconKind) -> Color {
-        self.0[kind as usize]
+        self.kinds[kind as usize]
     }
 
     /// Sets the icon color for `kind`.
     pub const fn set(&mut self, kind: FileIconKind, color: Color) {
-        self.0[kind as usize] = color;
+        self.kinds[kind as usize] = color;
     }
 
     /// Catppuccin Mocha icon colors (as the `catppuccin/nvim` devicons integration uses them).
@@ -137,7 +142,10 @@ impl FileIconPalette {
         const SUBTEXT0: Color = Color::Rgb(166, 173, 200);
         const OVERLAY1: Color = Color::Rgb(127, 132, 156);
 
-        let mut p = Self([SUBTEXT0; FileIconKind::ALL.len()]);
+        let mut p = Self {
+            kinds: [SUBTEXT0; FileIconKind::ALL.len()],
+            folder: None,
+        };
         p.set(FileIconKind::Rust, PEACH);
         p.set(FileIconKind::Config, MAROON);
         p.set(FileIconKind::Markdown, SKY);
@@ -172,7 +180,10 @@ impl FileIconPalette {
         const ORANGE: Color = Color::Rgb(255, 220, 176);
         const CORAL: Color = Color::Rgb(255, 206, 214);
 
-        let mut p = Self([WHITE; FileIconKind::ALL.len()]);
+        let mut p = Self {
+            kinds: [WHITE; FileIconKind::ALL.len()],
+            folder: None,
+        };
         p.set(FileIconKind::Rust, ORANGE);
         p.set(FileIconKind::Config, CORAL);
         p.set(FileIconKind::Markdown, CYAN);

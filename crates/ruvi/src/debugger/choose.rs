@@ -4,7 +4,7 @@ use ruvi_core::layout::Rect;
 use ruvi_core::list_scroll::list_scroll;
 use ruvi_modal::{KeyCode, KeyModifiers, KeyPress};
 use ruvi_tui::ui::{
-    Block, CellGrid, CellModifiers, Color, CursorShape, KeyHint, MouseButton, MouseEvent,
+    Block, BlockRow, CellGrid, CellModifiers, Color, CursorShape, KeyHint, MouseButton, MouseEvent,
     MouseKind, UiTheme, draw_block, put_spans, render_compact_fallback, select_block_row,
 };
 
@@ -138,7 +138,7 @@ impl Chooser {
         } else {
             String::new()
         };
-        grid.dim();
+        grid.dim(theme);
         draw_block(grid, area, &block(&beside), theme);
         let mut text = |row: u16, text: &str, fg: Color, style| {
             let spans = [(text.to_owned(), fg, style)];
@@ -169,15 +169,15 @@ impl Chooser {
         grid: &mut CellGrid,
         theme: &UiTheme,
     ) {
-        let (bg, style) = if index == self.selected {
-            let bg = select_block_row(grid, place.row, window, theme);
-            (bg, CellModifiers::BOLD | CellModifiers::MARKED)
+        let (look, style) = if index == self.selected {
+            let look = select_block_row(grid, place.row, window, theme);
+            (look, CellModifiers::BOLD | CellModifiers::MARKED)
         } else {
-            (theme.block_bg(), CellModifiers::NONE)
+            (BlockRow::plain(theme.block_bg()), CellModifiers::NONE)
         };
         let mut put = |col: u16, width: u16, text: String, fg: Color| {
             let spans = [(text, fg, style)];
-            put_spans(grid, place.row, place.col + col, &spans, width.into(), bg);
+            look.put(grid, (place.row, place.col + col), &spans, width.into());
         };
         let kind = place.width - KIND_COLS;
         put(0, kind - 1, target.name.clone(), theme.float_fg);

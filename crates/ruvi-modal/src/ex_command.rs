@@ -2,6 +2,7 @@
 
 use crate::ex::SubstituteSpec;
 use crate::set_options::SetOptionOp;
+use ruvi_core::buffer::StateDistance;
 
 /// Parsed Ex (`:`) command representation.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -131,6 +132,23 @@ pub enum ExCommand {
     },
     /// List open buffers (`:ls` / `:buffers`).
     BufList,
+    /// Go to an open file by its number or a part of its name (`:b`).
+    Buffer(Option<String>),
+    /// Open the file whose name is under the cursor (`gf`), at the line after
+    /// the name when `line` (`gF`).
+    OpenNamed {
+        /// Whether the line number counts.
+        line: bool,
+    },
+    /// Show the registers, or only the named ones (`:reg [names]`).
+    Registers(String),
+    /// Go to an older or a newer text (`:earlier`, `:later`).
+    TextState {
+        /// To an older one.
+        back: bool,
+        /// How far.
+        distance: StateDistance,
+    },
     /// Show the message history (`:messages`); `true` empties it (`:messages clear`).
     Messages(bool),
     /// Search-and-replace command (`:[range]s/.../.../[flags]`).

@@ -10,6 +10,8 @@
 #[cfg(target_os = "linux")]
 pub(crate) mod open_files;
 #[cfg(target_os = "linux")]
+mod priority;
+#[cfg(target_os = "linux")]
 mod seccomp;
 #[cfg(target_os = "linux")]
 mod site_bridge;
@@ -134,6 +136,10 @@ mod backend {
             }
         }
         no_core_dumps()?;
+        // Before the rules, which close `/proc`.
+        if let Some(nice) = policy.child.as_ref().and_then(|child| child.limits.nice) {
+            super::priority::step_back(nice);
+        }
         let all = AccessFs::from_all(TARGET_ABI);
         let execute: BitFlags<AccessFs> = AccessFs::Execute.into();
         let make_sock: BitFlags<AccessFs> = AccessFs::MakeSock.into();

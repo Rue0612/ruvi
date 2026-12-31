@@ -14,9 +14,10 @@ use crate::ui::render::UiTheme;
 use super::board::draw_headings;
 use super::card_contrast::muted_on;
 use super::card_detail::{draw_captions, draw_detail};
-use super::card_folder::{draw_plain, draw_tab, folder_tint};
+use super::card_folder::{draw_plain, draw_tab};
+use super::card_ink::{Ink, bar_color, card_paint, title_style};
 use super::card_keys::{draw_keys, draw_legend};
-use super::card_links::{draw_labels, draw_links, draw_shapes, faint};
+use super::card_links::{draw_labels, draw_links, draw_shapes};
 use super::card_more::draw_more;
 use super::card_moving::{MovingCard, draw_moving};
 use super::card_pen::Pen;
@@ -38,9 +39,6 @@ pub(super) const BAR: &str = "▎";
 pub(super) const TRAIL_SEPARATOR: &str = " › ";
 /// Empty columns between a title and the status at its right end.
 const STATUS_GAP: usize = 1;
-/// How far the background of a muted card is from the map's to a card's, in
-/// thousandths.
-const FAINT_CARD: u16 = 800;
 /// Column of the label in the top border.
 const LABEL_COL: usize = 2;
 
@@ -290,7 +288,8 @@ pub(super) fn draw_card(
     let border = glyphs(card.border);
     let folder = card.border == FlowBorder::Folder;
     let plain = folder && card.label.is_empty();
-    let muted_card = b.dimmed || card.style == FlowStyle::Muted;
+    let blocks = theme.map.blocks;
+    let muted_card = b.dimmed || (card.style == FlowStyle::Muted && !blocks);
     // A folder holds things, as a group box does: without a style it has
     // that box's color.
     let color = match card.style {
@@ -298,15 +297,13 @@ pub(super) fn draw_card(
         FlowStyle::Default if place == CardPlace::Code => theme.plugin_fg(PluginRole::Muted),
         style => style_color(style, theme),
     };
-    let bg = match (b.selected, border) {
-        (true, _) => theme.map.selected_bg,
-        (false, None) if b.kind == MapBoxKind::Open => faint(theme, FAINT_CARD),
-        (false, None) if folder && !plain => folder_tint(color, theme),
-        (false, None) if muted_card => faint(theme, FAINT_CARD),
-        (false, None) => theme.map.node_bg,
-        (false, Some(_)) => theme.bg,
+    let paint = card_paint(b, card, color, muted_card, theme);
+    let bg = paint.bg;
+    // The lines around a card are on its background, and its bar isn't.
+    let line = match (paint.ink, border) {
+        (Ink::Block(ink), Some(_)) => (ink, bg, CellModifiers::NONE),
+        _ => (color, bg, CellModifiers::NONE),
     };
-    let line = (color, bg, CellModifiers::NONE);
     if plain {
         draw_plain(b, bg, canvas, grid, theme);
         if b.kind == MapBoxKind::Open {
@@ -332,9 +329,12 @@ pub(super) fn draw_card(
     } else {
         let has_bar = b.kind != MapBoxKind::More;
         for dy in (0..b.height).filter(|_| has_bar) {
-            put(grid, canvas, (b.x, b.y + dy), BAR, line);
+            let bar = bar_color(card, color, theme);
+            let style = (bar, paint.bar_bg, CellModifiers::NONE);
+            put(grid, canvas, (b.x, b.y + dy), paint.bar, style);
         }
-        if is_tall { (2, spare) } else { (1, 0) }
+        let indent = if is_tall || blocks { 2 } else { 1 };
+        (indent, if is_tall { spare } else { 0 })
     };
     let left = b.x + indent;
     let mut pen = Pen {
@@ -348,6 +348,7 @@ pub(super) fn draw_card(
                 1
             },
         bg,
+        ink: paint.ink,
     };
     let end = pen.end;
     let has_top_row = is_board && has_top_row(b);
@@ -355,29 +356,18 @@ pub(super) fn draw_card(
         draw_on_border(&mut pen, b, card, line.0, theme);
     } else {
         let label = if folder { "" } else { &card.label };
-        let label_fg = if has_top_row {
-            muted_on(bg, theme)
+        let label_style = if has_top_row {
+            FlowStyle::Muted
         } else {
-            theme.fg
+            FlowStyle::Default
         };
-        draw_beside_title(&mut pen, card, (label, label_fg), theme);
+        draw_beside_title(&mut pen, card, (label, label_style), theme);
     }
     if has_top_row {
         top += 1;
         (pen.at, pen.end) = ((left, b.y + top), end);
     }
-    let title_fg = if muted_card {
-        muted_on(bg, theme)
-    } else {
-        theme.fg
-    };
-    // No marker: the card's background shows the selection, and without
-    // colors its title is in reverse video.
-    let title_weight = if b.selected {
-        CellModifiers::BOLD | CellModifiers::MARKED
-    } else {
-        CellModifiers::NONE
-    };
+    let (title_fg, title_weight) = title_style(b, paint, muted_card, theme);
     let title = title_rows(&b.title, card, end - left, pen.end.saturating_sub(pen.at.0));
     for (row, text) in (b.y + top..).zip(&title) {
         pen.write(text, title_fg, title_weight);
@@ -408,8 +398,7 @@ fn draw_on_border(pen: &mut Pen<'_>, b: &MapBox, card: &FlowCardState, fg: Color
         let text = format!(" {} ", status.text);
         let start = pen.end.saturating_sub(text.as_str().width());
         pen.at = (start.max(b.x + LABEL_COL), b.y);
-        let color = text_color(status.style, theme);
-        pen.write(&text, color, CellModifiers::NONE);
+        pen.write_as(&text, status.style, theme);
         pen.end = start;
     }
     if !card.label.is_empty() {
@@ -424,23 +413,19 @@ fn draw_on_border(pen: &mut Pen<'_>, b: &MapBox, card: &FlowCardState, fg: Color
 fn draw_beside_title(
     pen: &mut Pen<'_>,
     card: &FlowCardState,
-    (label, label_fg): (&str, Color),
+    (label, label_style): (&str, FlowStyle),
     theme: &UiTheme,
 ) {
     let (left, row) = pen.at;
     if let Some(status) = &card.status {
         let start = pen.end.saturating_sub(status.text.as_str().width());
         pen.at.0 = start.max(left);
-        let color = match status.style {
-            FlowStyle::Muted => muted_on(pen.bg, theme),
-            style => text_color(style, theme),
-        };
-        pen.write(&status.text, color, CellModifiers::NONE);
+        pen.write_as(&status.text, status.style, theme);
         pen.end = start.saturating_sub(STATUS_GAP).max(left);
         pen.at = (left, row);
     }
     if !label.is_empty() {
-        pen.write(&format!("{label} "), label_fg, CellModifiers::NONE);
+        pen.write_as(&format!("{label} "), label_style, theme);
     }
 }
 
