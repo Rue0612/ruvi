@@ -82,7 +82,7 @@ rust = "#fab387"
 - `tabline_hidden_fg` — Counts of the tabs that don't fit (`‹3`, `5›`)
 - `tabline_hover_bg` — Background of the tab under the mouse, unless it's the current one
 - `tabline_hover_fg` — Its text. Left out, it is `tabline_active_fg`
-- `tabline_close_fg` — Close icon of a tab
+- `tabline_close_fg` — Close icon of a tab. Where it doesn't read on the tab (under 4.5:1), the icon has the color of the name
 - `tabline_preview_fg` — The word `preview` on the current tab (`:help preview-tab`). Unset, it is `tabline_active_fg` faded toward `tabline_active_bg`, still readable
 - `statusline_insert_bg` — Mode background in Insert mode
 - `statusline_visual_bg` — Mode background in Visual modes
