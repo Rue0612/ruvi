@@ -11,6 +11,7 @@ use crate::ui::grid::{CellGrid, CellModifiers};
 use crate::ui::render::UiTheme;
 use crate::ui::sanitize::sanitize_text;
 
+use super::card_ink::beside_cards;
 use super::cards::{EDGE, KEY_GAP, KEYS_ROWS, text_color};
 use super::map::{MAP_HEADER_ROWS, put_text};
 
@@ -79,11 +80,8 @@ fn color_mark(desc: &str, (row, col): (u16, u16), grid: &mut CellGrid, theme: &U
         return;
     };
     let before = u16::try_from(desc.as_ref()[..at].width()).unwrap_or(0);
-    let style = (
-        text_color(FlowStyle::Warn, theme),
-        theme.bg,
-        CellModifiers::NONE,
-    );
+    let (fg, weight) = beside_cards(FlowStyle::Warn, theme);
+    let style = (fg, theme.bg, weight);
     let _ = put_text(grid, (row, col + before), CHANGED, 1, style);
 }
 
