@@ -67,6 +67,7 @@ pub mod todo_comments;
 pub mod trash;
 #[cfg(feature = "treesitter")]
 pub mod treesitter;
+pub mod truncate;
 pub mod tx;
 mod undo_block;
 mod undo_cursor;

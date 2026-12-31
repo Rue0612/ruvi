@@ -2,94 +2,26 @@
 //! review and map-code bars (WCAG 2.2 SC 1.4.10, Reflow).
 
 use ruvi_core::review::{HunkDecision, ReviewSnapshot};
-use unicode_segmentation::UnicodeSegmentation;
-use unicode_width::UnicodeWidthStr;
+pub(super) use ruvi_core::truncate::{display_width, truncate_end, truncate_start};
 
 use crate::ui::responsive::{BudgetItem, COMPACT_MAX_COLS, allocate_horizontal_budget};
 use crate::ui::sanitize::sanitize_text;
 
 use super::{
-    ACCEPTED_GLYPH, DELETED_SUFFIX, ELLIPSIS, LEAD, MAP_LEAD, NOTE_PREFIX_WIDTH, PENDING_GLYPH,
+    ACCEPTED_GLYPH, DELETED_SUFFIX, LEAD, MAP_LEAD, NOTE_PREFIX_WIDTH, PENDING_GLYPH,
     REASON_PREFIX, RECOMMENDED_SUFFIX, REJECTED_GLYPH, SEP_WIDTH, decision_word, layout_words,
 };
 
-const ELLIPSIS_WIDTH: usize = 1;
 const MIN_PATH_COLS: usize = 10;
 const MIN_TITLE_COLS: usize = 8;
 const MIN_REASON_COLS: usize = 10;
 const MIN_NOTE_COLS: usize = 10;
-
-/// Display columns a sanitized string occupies when written by `Pen::put`.
-pub(super) fn display_width(text: &str) -> usize {
-    text.graphemes(true).map(UnicodeWidthStr::width).sum()
-}
 
 /// Display width of `✓a ✗r ·p` without any leading separator.
 pub(super) fn counts_width((accepted, rejected, pending): (usize, usize, usize)) -> usize {
     display_width(&format!(
         "{ACCEPTED_GLYPH}{accepted} {REJECTED_GLYPH}{rejected} {PENDING_GLYPH}{pending}"
     ))
-}
-
-/// Truncates `text` from the end to at most `max_cols` display columns,
-/// appending `…` when truncated.
-pub(super) fn truncate_end(text: &str, max_cols: usize) -> String {
-    if display_width(text) <= max_cols {
-        return text.to_owned();
-    }
-    if max_cols == 0 {
-        return String::new();
-    }
-    if max_cols <= ELLIPSIS_WIDTH {
-        return ELLIPSIS.to_owned();
-    }
-    let limit = max_cols - ELLIPSIS_WIDTH;
-    let (mut out, mut used) = (String::new(), 0);
-    for g in text.graphemes(true) {
-        let w = g.width();
-        if w == 0 {
-            continue;
-        }
-        if used + w > limit {
-            break;
-        }
-        out.push_str(g);
-        used += w;
-    }
-    out.push_str(ELLIPSIS);
-    out
-}
-
-/// Truncates `text` from the start to at most `max_cols` display columns,
-/// prepending `…` to preserve the trailing filename when truncated.
-pub(super) fn truncate_start(text: &str, max_cols: usize) -> String {
-    if display_width(text) <= max_cols {
-        return text.to_owned();
-    }
-    if max_cols == 0 {
-        return String::new();
-    }
-    if max_cols <= ELLIPSIS_WIDTH {
-        return ELLIPSIS.to_owned();
-    }
-    let limit = max_cols - ELLIPSIS_WIDTH;
-    let (mut kept, mut used) = (Vec::new(), 0);
-    for g in text.graphemes(true).rev() {
-        let w = g.width();
-        if w == 0 {
-            continue;
-        }
-        if used + w > limit {
-            break;
-        }
-        kept.push(g);
-        used += w;
-    }
-    let mut out = String::from(ELLIPSIS);
-    for g in kept.into_iter().rev() {
-        out.push_str(g);
-    }
-    out
 }
 
 /// Splits `remaining` columns fairly between two expandable fields needing
