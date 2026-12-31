@@ -37,7 +37,7 @@ pub use frontend::{
     MouseKind, UiError,
 };
 pub use grid::{
-    Cell, CellGrapheme, CellGrid, CellModifiers, Color, CursorShape, GraphemeInterner,
+    Cell, CellGrapheme, CellGrid, CellModifiers, CellStyle, Color, CursorShape, GraphemeInterner,
     InternedGraphemeId,
 };
 pub use icons::file_icon;

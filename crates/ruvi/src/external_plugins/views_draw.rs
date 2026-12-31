@@ -5,7 +5,7 @@ use ruvi_core::layout::Rect;
 use ruvi_protocols::plugin::{Span, Style, View, ViewKind};
 use ruvi_tui::ui::responsive::{wrap_styled_spans, wrap_text};
 use ruvi_tui::ui::{
-    Block, BlockRow, CellGrid, CellModifiers, Color, PluginRole, UiTheme, draw_block,
+    Block, BlockRow, CellGrid, CellModifiers, CellStyle, Color, PluginRole, UiTheme, draw_block,
     select_block_row,
 };
 
@@ -25,7 +25,7 @@ use super::view_style::{selected_span_cell, span_cell, style_color};
 use super::views::copy;
 use super::views::field::{FIELD_ROWS, Field, lines_above};
 use super::views::{RESERVED_BOTTOM_ROWS, can_stop};
-use crate::features::file_tree::{display_width, write_sanitized_graphemes};
+use crate::features::file_tree::display_width;
 
 /// Full notice shown when the terminal is too small for the normal plugin view.
 pub(super) const TOO_SMALL_NOTICE: &str = "Too small: Esc/q closes";
@@ -193,7 +193,13 @@ fn put_text(
     theme: &UiTheme,
 ) {
     let bg = theme.block_bg();
-    write_sanitized_graphemes(grid, row, col, 0, cols, text, fg, bg, CellModifiers::NONE);
+    let _ = grid.write_text(
+        row,
+        col,
+        cols,
+        text,
+        CellStyle::new(fg, bg, CellModifiers::NONE),
+    );
 }
 
 /// Draws the rows of the view's field that are on the screen.
@@ -392,5 +398,12 @@ fn put_span(
         ),
         Look::Copied => (theme.float_fg, theme.visual_bg, CellModifiers::MARKED),
     };
-    write_sanitized_graphemes(grid, row, col, off, max_cols, &span.text, fg, bg, modifiers)
+    let start = col.saturating_add(u16::try_from(off).unwrap_or(u16::MAX));
+    off + grid.write_text(
+        row,
+        start,
+        max_cols.saturating_sub(off),
+        &span.text,
+        CellStyle::new(fg, bg, modifiers),
+    )
 }

@@ -113,7 +113,7 @@ pub fn draw_debug_line(
             style |= CellModifiers::BOLD | CellModifiers::MARKED;
         }
         let fg = look.fg(fg);
-        col = write_span(grid, row, col, limit, &sanitize_text(text), fg, bg, style);
+        col = write_span(grid, row, col, limit, text, fg, bg, style);
     }
 }
 
@@ -148,9 +148,8 @@ fn draw_output(view: &DebugView, area: Rect, grid: &mut CellGrid, theme: &UiThem
             OutputKind::Debugger => theme.debug.log,
             OutputKind::Build => theme.gutter_fg,
         };
-        let text = sanitize_text(&line.text);
         let col = area.col + OUTPUT_PAD;
-        write_span(grid, row, col, end, &text, fg, theme.bg, none);
+        write_span(grid, row, col, end, &line.text, fg, theme.bg, none);
     }
 }
 

@@ -5,7 +5,7 @@
 //! - Scoped [`KeyScope::Popup`] keymap resolution isolated from [`ruvi_modal::ModalEngine`]
 //! - Safe filesystem CRUD (`a` create, `r` rename, `d` trash delete, `c`/`x`/`p` copy/cut/paste,
 //!   `y` yank path, `H` toggle dotfiles, `/` incremental filter, `R` refresh)
-//! - Rounded floating window rendering into [`CellGrid`] with C0/C1/BiDi sanitization
+//! - Rounded floating window rendering into [`ruvi_tui::ui::CellGrid`] with C0/C1/BiDi sanitization
 
 use std::collections::BTreeSet;
 use std::fs::{self, OpenOptions};
@@ -23,9 +23,7 @@ use ruvi_modal::{Action, CommandId, KeyCode, KeyPress, KeyResolution, KeyScope, 
 /// Re-exported: the statusline uses the same file icons.
 pub use ruvi_tui::ui::file_icon;
 use ruvi_tui::ui::responsive::wrap_text;
-use ruvi_tui::ui::{
-    CellGrid, CellModifiers, Color, MouseButton, MouseEvent, MouseKind, sanitize_text,
-};
+use ruvi_tui::ui::{MouseButton, MouseEvent, MouseKind, sanitize_text};
 
 #[path = "file_tree_copy.rs"]
 mod copy;
@@ -1407,47 +1405,6 @@ impl FileTree {
             _ => None,
         }
     }
-}
-
-#[expect(
-    clippy::too_many_arguments,
-    reason = "grid writer takes explicit coordinates, column budget, text, and cell styling"
-)]
-pub(crate) fn write_sanitized_graphemes(
-    grid: &mut CellGrid,
-    row: u16,
-    base_col: u16,
-    start_offset: usize,
-    max_cols: usize,
-    raw: &str,
-    fg: Color,
-    bg: Color,
-    modifiers: CellModifiers,
-) -> usize {
-    let clean = sanitize_text(raw);
-    let mut off = start_offset;
-    let mut rest = clean.as_ref();
-    while let Some((grapheme, next)) = next_grapheme(rest) {
-        rest = next;
-        let gw = grapheme_display_width(grapheme, 0, 8);
-        if gw == 0 {
-            continue;
-        }
-        if off.saturating_add(gw) > max_cols {
-            break;
-        }
-        let col = base_col.saturating_add(u16::try_from(off).unwrap_or(0));
-        if col.saturating_add(u16::try_from(gw).unwrap_or(1)) > grid.width() {
-            break;
-        }
-        grid.set_cell(row, col, grapheme, fg, bg, None, modifiers);
-        for k in 1..gw {
-            let cont_col = col.saturating_add(u16::try_from(k).unwrap_or(0));
-            grid.set_continuation(row, cont_col, fg, bg, None, modifiers);
-        }
-        off += gw;
-    }
-    off
 }
 
 pub(crate) fn display_width(raw: &str) -> usize {

@@ -68,7 +68,7 @@ use ruvi_core::todo_comments::{TodoKind, TodoRow};
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
-use crate::ui::grid::{CellGrid, CellModifiers, Color, CursorShape};
+use crate::ui::grid::{CellGrid, CellModifiers, CellStyle, Color, CursorShape};
 use crate::ui::sanitize::{sanitize_char, sanitize_text};
 use crate::ui::statusline::{GitCount, ModeKind, ModernInput, Role, modern_pieces};
 use crate::ui::tabline::layout_tabline;
@@ -413,20 +413,13 @@ fn write_span(
     bg: Color,
     modifiers: CellModifiers,
 ) -> u16 {
-    let mut col = start_col;
-    for g in text.graphemes(true) {
-        let gw = UnicodeWidthStr::width(g);
-        if gw == 0 {
-            continue;
-        }
-        if col.saturating_add(u16::try_from(gw).unwrap_or(1)) > max_col {
-            break;
-        }
-        grid.set_cell(row, col, g, fg, bg, None, modifiers);
-        if gw == 2 {
-            grid.set_continuation(row, col + 1, fg, bg, None, modifiers);
-        }
-        col = col.saturating_add(u16::try_from(gw).unwrap_or(1));
-    }
-    col
+    let max_cols = usize::from(max_col.saturating_sub(start_col));
+    let used = grid.write_text(
+        row,
+        start_col,
+        max_cols,
+        text,
+        CellStyle::new(fg, bg, modifiers),
+    );
+    start_col.saturating_add(u16::try_from(used).unwrap_or(u16::MAX))
 }
