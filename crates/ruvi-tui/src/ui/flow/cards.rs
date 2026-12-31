@@ -15,7 +15,7 @@ use super::board::draw_headings;
 use super::card_contrast::muted_on;
 use super::card_detail::{draw_captions, draw_detail};
 use super::card_folder::{draw_plain, draw_tab};
-use super::card_ink::{Ink, card_paint, title_style};
+use super::card_ink::{Ink, bar_color, card_paint, title_style};
 use super::card_keys::{draw_keys, draw_legend};
 use super::card_links::{draw_labels, draw_links, draw_shapes};
 use super::card_more::draw_more;
@@ -329,7 +329,8 @@ pub(super) fn draw_card(
     } else {
         let has_bar = b.kind != MapBoxKind::More;
         for dy in (0..b.height).filter(|_| has_bar) {
-            let style = (color, paint.bar_bg, CellModifiers::NONE);
+            let bar = bar_color(card, color, theme);
+            let style = (bar, paint.bar_bg, CellModifiers::NONE);
             put(grid, canvas, (b.x, b.y + dy), paint.bar, style);
         }
         let indent = if is_tall || blocks { 2 } else { 1 };

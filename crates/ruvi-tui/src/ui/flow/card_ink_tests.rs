@@ -157,6 +157,19 @@ fn a_calm_card_has_color_only_in_its_bar() {
     assert_eq!(state.fg, muted_on(theme.map.node_bg, &theme));
 }
 
+/// The light theme writes warnings darker than it fills what waits.
+#[test]
+fn the_bar_of_a_card_that_waits_is_one_piece_with_its_block() {
+    let mut theme = blocks();
+    let fill = Color::Rgb(254, 177, 0);
+    theme.map.waiting_bg = Some(fill);
+    assert_ne!(theme.plugin_fg(PluginRole::Warn), fill);
+    assert_eq!(board(&theme, false).cell("Asks", 2).fg, fill);
+    let selected = board(&theme, true);
+    let bar = selected.cell("Picked", 2);
+    assert_eq!((bar.fg, bar.bg), (fill, GROUND), "it still says so");
+}
+
 #[test]
 fn a_card_that_waits_is_one_solid_block() {
     let theme = blocks();
