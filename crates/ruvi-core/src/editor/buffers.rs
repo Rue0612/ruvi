@@ -4,6 +4,7 @@
 use super::follow_text::Place;
 use super::scratch::DRAFT_WRITE_ERROR;
 use super::*;
+use crate::buffer::UndoStep;
 use crate::io::WriteAs;
 
 impl EditorState {
@@ -361,6 +362,20 @@ impl EditorState {
         }
         self.keep_draft_clean(bid);
         Ok(outcome)
+    }
+
+    /// Undoes and redoes until the active buffer has the text that change
+    /// `number` left ([`Buffer::change_number`]).
+    pub fn go_to_change(&mut self, number: u64) -> Result<(), TxError> {
+        let id = self.active_buffer_id();
+        let next = |buffer: &mut Buffer| buffer.step_to_change(number);
+        while let Some(step) = self.buffers.get_mut(&id).and_then(next) {
+            match step {
+                UndoStep::Undo => self.undo_active()?,
+                UndoStep::Redo => self.redo_active()?,
+            };
+        }
+        Ok(())
     }
 
     /// Allocates a new [`crate::tx::UndoGroupId`] on the active buffer.

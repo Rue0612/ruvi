@@ -40,7 +40,7 @@ impl AcceptedFile {
             return (self.on_disk, false);
         }
         let Some(held) = buf.holds_change(self.change) else {
-            // The user undid it and typed something else.
+            // The file's history starts after it.
             self.on_disk &= buf.is_dirty();
             return (false, self.on_disk);
         };

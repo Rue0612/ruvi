@@ -1,6 +1,7 @@
 //! The expected steps are what Neovim did with changes at the same times.
 
 use super::*;
+use crate::buffer::UndoStep;
 use crate::coords::ByteIdx;
 use crate::tx::{ChangeSet, Edit, Transaction, TxOrigin};
 
@@ -24,14 +25,12 @@ fn timed() -> Buffer {
 }
 
 fn go(buffer: &mut Buffer, back: bool, distance: StateDistance) -> String {
-    if back {
-        for _ in 0..buffer.changes_back(distance) {
-            buffer.undo().unwrap();
-        }
-    } else {
-        for _ in 0..buffer.changes_ahead(distance) {
-            buffer.redo().unwrap();
-        }
+    let number = buffer.change_at(back, distance);
+    while let Some(step) = number.and_then(|number| buffer.step_to_change(number)) {
+        match step {
+            UndoStep::Undo => buffer.undo().unwrap(),
+            UndoStep::Redo => buffer.redo().unwrap(),
+        };
     }
     buffer.rope().to_string()
 }

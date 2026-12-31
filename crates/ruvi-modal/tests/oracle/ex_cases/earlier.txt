@@ -10,3 +10,16 @@ xjxjx:earlier 3<CR>:later 2<CR> => \n\n3\n4 @1,0
 xjxjx:earlier 3<CR>:later 1h<CR> => \n\n\n4 @2,0
 xjxjx:earlier 3<CR>:later 1f<CR> => \n\n\n4 @2,0
 xjxjxuu:later<CR> => \n\n3\n4 @1,0
+
+# A change after an undo keeps the undone ones.
+text 1\n2\n3\n4
+xjxujxg- => \n\n3\n4 @1,0
+xjxujxg-g+ => \n2\n\n4 @2,0
+xjxujx3g- => 1\n2\n3\n4 @0,0
+xjxujx3g-3g+ => \n2\n\n4 @2,0
+xjxujxg-g-<C-r> => \n\n3\n4 @1,0
+xjxujxuu:later 3<CR> => \n2\n\n4 @2,0
+xjxujx:earlier<CR> => \n\n3\n4 @1,0
+xjx:undo<CR> => \n2\n3\n4 @1,0
+xjx:undo<CR>:redo<CR> => \n\n3\n4 @1,0
+xjx:u|red<CR> => \n\n3\n4 @1,0

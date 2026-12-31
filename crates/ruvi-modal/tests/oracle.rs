@@ -35,6 +35,8 @@ mod search_and_ex;
 mod splits_jumplist_diff;
 #[path = "oracle/told.rs"]
 mod told;
+#[path = "oracle/undo_tree.rs"]
+mod undo_tree;
 #[path = "oracle/visual_objects.rs"]
 mod visual_objects;
 #[path = "oracle/wanted_column.rs"]

@@ -527,7 +527,11 @@ pub enum ExCommand {
     FileInfo(usize),
     /// Open the web page whose address is under the cursor (`gx`).
     OpenPage,
-    /// Go to an older or a newer text (`:earlier`, `:later`).
+    /// Undo, or go to the text that a change left, by its number (`:undo`).
+    Undo(Option<u64>),
+    /// Redo (`:redo`).
+    Redo,
+    /// Go to an older or a newer text (`g-`, `g+`, `:earlier`, `:later`).
     TextState {
         /// To an older one.
         back: bool,

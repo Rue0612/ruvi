@@ -4,6 +4,7 @@
 use super::*;
 use crate::edit_commands::signed;
 use crate::grammar::{builtin_multi_key_sequence, builtin_normal_single_key_or_substate};
+use ruvi_core::buffer::StateDistance;
 
 /// The operators written with a key after `g` or `z`.
 fn prefixed_operator(prefix: char, key: char) -> Option<OperatorKind> {
@@ -295,6 +296,10 @@ fn two_key_action(
         ('g', 'f' | 'F') => Action::RunEx(ExCommand::OpenNamed { line: key == 'F' }),
         ('g', 'x') => Action::RunEx(ExCommand::OpenPage),
         ('g', 'a') => Action::RunEx(ExCommand::CharCode),
+        ('g', '-' | '+') => Action::RunEx(ExCommand::TextState {
+            back: key == '-',
+            distance: StateDistance::Changes(take_count(count)),
+        }),
         ('Z', 'Z') => Action::RunEx(ExCommand::Exit),
         ('Z', 'Q') => Action::ForceQuit,
         _ => return None,

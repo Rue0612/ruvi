@@ -391,6 +391,9 @@ impl ModalEngine {
             ExCommand::CharCode => Ok(self.show_char_code(editor)),
             ExCommand::FileInfo(count) => Ok(self.show_file_info(count, editor)),
             ExCommand::OpenPage => Self::open_page(editor),
+            ExCommand::Undo(None) => self.run_action(Action::Undo(1), editor),
+            ExCommand::Undo(Some(number)) => self.go_to_change(number, editor),
+            ExCommand::Redo => self.run_action(Action::Redo(1), editor),
             ExCommand::TextState { back, distance } => self.go_to_text(back, distance, editor),
             ExCommand::Substitute(spec) => self.execute_substitute_ex(spec, editor),
             ExCommand::Confirm(inner) => {
