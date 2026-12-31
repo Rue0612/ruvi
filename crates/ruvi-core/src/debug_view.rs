@@ -16,7 +16,9 @@ const PANEL_MAX_WIDTH: u16 = 44;
 /// The panel takes one column of this many.
 const PANEL_SHARE: u16 = 3;
 /// Fewest rows, over the command line, with room for the output.
-const OUTPUT_MIN_ROWS: u16 = 14;
+const OUTPUT_MIN_ROWS: u16 = 8;
+/// Fewest rows of the output itself, its title included.
+const OUTPUT_MIN_HEIGHT: u16 = 3;
 /// The output takes one row of this many.
 const OUTPUT_SHARE: u16 = 3;
 /// Most rows of the output, its title included.
@@ -87,6 +89,36 @@ pub struct DebugStop {
     pub problem: Option<String>,
 }
 
+/// Focus, wrapping, and scroll state of the output pane.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OutputView {
+    /// Whether the output pane has keyboard focus.
+    pub focused: bool,
+    /// Whether long lines soft-wrap to the pane width (`true` by default).
+    pub wrap: bool,
+    /// Horizontal scroll offset in display columns (used when `wrap` is `false`).
+    pub horizontal_offset: usize,
+    /// Total number of buffered output lines.
+    pub total_lines: usize,
+    /// Number of buffered lines hidden above the current slice.
+    pub hidden_above: usize,
+    /// Number of buffered lines hidden below the current slice.
+    pub hidden_below: usize,
+}
+
+impl Default for OutputView {
+    fn default() -> Self {
+        Self {
+            focused: false,
+            wrap: true,
+            horizontal_offset: 0,
+            total_lines: 0,
+            hidden_above: 0,
+            hidden_below: 0,
+        }
+    }
+}
+
 /// Everything the debugger shows.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DebugView {
@@ -99,6 +131,8 @@ pub struct DebugView {
     /// The lines of the output to show, oldest first. The last ones win when
     /// they don't all fit; [`OUTPUT_MAX_ROWS`] are always enough.
     pub output: Vec<OutputLine>,
+    /// Focus, wrapping, and scroll state of the output pane.
+    pub output_view: OutputView,
     /// Where the program stopped; `None` while it runs.
     pub stop: Option<DebugStop>,
     /// What the debugger is doing, for the statusline.
@@ -133,7 +167,7 @@ impl DebugView {
         }
         let mut panel_height = content.height;
         let output_height = (content.height >= OUTPUT_MIN_ROWS)
-            .then(|| (content.height / OUTPUT_SHARE).min(OUTPUT_MAX_ROWS));
+            .then(|| (content.height / OUTPUT_SHARE).clamp(OUTPUT_MIN_HEIGHT, OUTPUT_MAX_ROWS));
         if alone && output_height.is_some() {
             panel_height -= 1;
             areas.statusline = Some(Rect {
@@ -213,9 +247,31 @@ mod tests {
         assert_eq!(DebugView::default().split(SCREEN, true).0, SCREEN);
         let small = Rect {
             width: 50,
-            height: 10,
+            height: 7,
             ..SCREEN
         };
         assert_eq!(open().split(small, true).0, small);
+    }
+
+    #[test]
+    fn a_short_terminal_keeps_the_output_visible() {
+        for height in 8..=13 {
+            let short = Rect {
+                width: 70,
+                height,
+                ..SCREEN
+            };
+            let (windows, areas) = open().split(short, true);
+            let output = areas
+                .output
+                .expect("output should stay visible on short terminals");
+            assert!(output.height >= OUTPUT_MIN_HEIGHT, "height={height}");
+            assert!(
+                windows.height >= 4,
+                "code rows preserved at height={height}"
+            );
+            let status = areas.statusline.unwrap();
+            assert_eq!(output.row + output.height, status.row);
+        }
     }
 }

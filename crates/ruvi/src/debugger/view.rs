@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use ropey::Rope;
-use ruvi_core::debug_view::{DebugStop, DebugView};
+use ruvi_core::debug_view::{DebugStop, DebugView, OutputView};
 use ruvi_core::editor::EditorState;
 use ruvi_core::file_lines::line_count;
 use ruvi_modal::KeymapRegistry;
@@ -12,6 +12,7 @@ use ruvi_protocols::dap::types::Variable;
 
 use super::inline::{RowValues, inline_values};
 use super::output::Output;
+use super::output_keys::{Focus, output_text_rows};
 use super::panel::Entry;
 use super::run::Run;
 use super::stopped::{LOCAL, Stopped};
@@ -19,7 +20,10 @@ use super::{
     CONTINUE, PAUSE, STEP_INTO, STEP_OUT, STEP_OVER, STOP, TOGGLE_BREAKPOINT, TOGGLE_PANEL, key_of,
 };
 
-const PANEL_HINTS: &str = "j/k move · Enter open · w watch · Esc back to the code";
+const PANEL_HINTS: &str = "j/k move · Enter open · w watch · Tab output · Esc back";
+const OUTPUT_HINTS: &str = "j/k scroll · g/G top/end · w wrap · Tab panel · Esc back";
+const OUTPUT_UNWRAPPED_HINTS: &str =
+    "j/k scroll · h/l pan · g/G top/end · w wrap · Tab panel · Esc back";
 const PANIC: &str = "panic";
 const SEPARATOR: &str = " · ";
 /// How far over the stop a function's first line is looked for.
@@ -135,7 +139,9 @@ impl Run {
         &mut self,
         editor: &EditorState,
         registry: &KeymapRegistry,
-        focused: bool,
+        focus: Focus,
+        output_wrap: bool,
+        output_hscroll: usize,
     ) -> Option<(DebugView, Vec<Entry>)> {
         let shown = self.shown == Some(true);
         if !shown && !self.is_on() {
@@ -149,25 +155,46 @@ impl Run {
             self.read_parts(lines.wanted);
         }
         let (lines, entries) = lines.lines.into_iter().unzip();
+        let (output, output_view) = if shown {
+            let rows = output_text_rows(editor);
+            let slice = self.output.shown(rows);
+            let horizontal_offset = if output_wrap || slice.total_lines == 0 {
+                0
+            } else {
+                output_hscroll
+            };
+            (
+                slice.lines,
+                OutputView {
+                    focused: focus == Focus::Output,
+                    wrap: output_wrap,
+                    horizontal_offset,
+                    total_lines: slice.total_lines,
+                    hidden_above: slice.hidden_above,
+                    hidden_below: slice.hidden_below,
+                },
+            )
+        } else {
+            (Vec::new(), OutputView::default())
+        };
+        let hints = match focus {
+            Focus::Panel => PANEL_HINTS.to_owned(),
+            Focus::Output if output_wrap => OUTPUT_HINTS.to_owned(),
+            Focus::Output => OUTPUT_UNWRAPPED_HINTS.to_owned(),
+            Focus::None => self.hints(registry),
+        };
         let view = DebugView {
             panel: shown.then_some(lines),
             panel_top: 0,
             selected: None,
-            output: if shown {
-                self.output.shown()
-            } else {
-                Vec::new()
-            },
+            output,
+            output_view,
             stop: self
                 .stopped
                 .as_ref()
                 .and_then(|s| stop(s, &self.output, editor)),
             status: self.status.clone(),
-            hints: if focused {
-                PANEL_HINTS.to_owned()
-            } else {
-                self.hints(registry)
-            },
+            hints,
         };
         Some((view, entries))
     }

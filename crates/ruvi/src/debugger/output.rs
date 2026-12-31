@@ -2,7 +2,8 @@
 
 use std::collections::VecDeque;
 
-use ruvi_core::debug_view::{OUTPUT_MAX_ROWS, OutputKind, OutputLine};
+use ruvi_core::debug_view::{OutputKind, OutputLine};
+use ruvi_tui::ui::output_line_width;
 
 /// Most lines kept: a program can print for ever.
 const MAX_LINES: usize = 10_000;
@@ -21,6 +22,13 @@ pub(super) struct Output {
     new: usize,
 }
 
+/// A visible slice of buffered output together with scroll counts.
+pub(super) struct ShownOutput {
+    pub(super) lines: Vec<OutputLine>,
+    pub(super) total_lines: usize,
+    pub(super) hidden_above: usize,
+    pub(super) hidden_below: usize,
+}
 /// What a panic prints between its thread and its place.
 const PANICKED: &str = " panicked at ";
 /// What follows the message of a panic.
@@ -104,20 +112,67 @@ impl Output {
         self.up = self.up.saturating_add_signed(lines).min(most);
     }
 
-    /// The lines to show.
-    pub(super) fn shown(&self) -> Vec<OutputLine> {
-        let end = self.lines.len() - self.up;
-        let start = end.saturating_sub(usize::from(OUTPUT_MAX_ROWS));
-        self.lines.range(start..end).cloned().collect()
+    /// Scrolls the view within a pane of `rows` text lines, up when `lines` is positive.
+    pub(super) fn scroll_by(&mut self, lines: isize, rows: usize) {
+        let most = self.lines.len().saturating_sub(rows.max(1));
+        self.up = self.up.min(most).saturating_add_signed(lines).min(most);
+    }
+
+    /// Scrolls to the earliest buffered lines for a pane of `rows` text lines.
+    pub(super) fn scroll_to_top(&mut self, rows: usize) {
+        self.up = self.lines.len().saturating_sub(rows.max(1));
+    }
+
+    /// Scrolls to the latest buffered lines.
+    pub(super) const fn scroll_to_bottom(&mut self) {
+        self.up = 0;
+    }
+
+    /// The lines to show in a pane of `rows` text lines, plus scroll counts.
+    pub(super) fn shown(&self, rows: usize) -> ShownOutput {
+        let total_lines = self.lines.len();
+        let rows = rows.max(1);
+        let max_up = total_lines.saturating_sub(rows);
+        let hidden_below = self.up.min(max_up);
+        let end = total_lines - hidden_below;
+        let start = end.saturating_sub(rows);
+        let lines = self.lines.range(start..end).cloned().collect();
+        ShownOutput {
+            lines,
+            total_lines,
+            hidden_above: start,
+            hidden_below,
+        }
+    }
+
+    /// Display width of the widest line in the active slice.
+    pub(super) fn max_shown_width(&self, rows: usize) -> usize {
+        self.shown(rows)
+            .lines
+            .iter()
+            .map(|line| output_line_width(&line.text))
+            .max()
+            .unwrap_or(0)
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use ruvi_core::debug_view::OUTPUT_MAX_ROWS;
+
     use super::*;
 
     fn texts(output: &Output) -> Vec<String> {
-        output.shown().into_iter().map(|line| line.text).collect()
+        texts_in(output, usize::from(OUTPUT_MAX_ROWS))
+    }
+
+    fn texts_in(output: &Output, rows: usize) -> Vec<String> {
+        output
+            .shown(rows)
+            .lines
+            .into_iter()
+            .map(|line| line.text)
+            .collect()
     }
 
     #[test]
@@ -173,5 +228,59 @@ mod tests {
         assert_eq!(texts(&output), before);
         output.scroll(-100);
         assert_eq!(texts(&output).last().unwrap(), "new");
+    }
+
+    #[test]
+    fn shown_uses_active_pane_height_and_reports_hidden_counts() {
+        let mut output = Output::default();
+        for line in 0..20 {
+            output.line(OutputKind::Program, &format!("line {line}"));
+        }
+        let bottom = output.shown(5);
+        assert_eq!(bottom.lines.len(), 5);
+        assert_eq!(bottom.lines[0].text, "line 15");
+        assert_eq!(bottom.lines[4].text, "line 19");
+        assert_eq!(
+            (bottom.total_lines, bottom.hidden_above, bottom.hidden_below),
+            (20, 15, 0)
+        );
+
+        output.scroll_by(4, 5);
+        let mid = output.shown(5);
+        assert_eq!(mid.lines[0].text, "line 11");
+        assert_eq!(mid.lines[4].text, "line 15");
+        assert_eq!(
+            (mid.total_lines, mid.hidden_above, mid.hidden_below),
+            (20, 11, 4)
+        );
+
+        output.scroll_to_top(5);
+        let top = output.shown(5);
+        assert_eq!(top.lines[0].text, "line 0");
+        assert_eq!(top.lines[4].text, "line 4");
+        assert_eq!(
+            (top.total_lines, top.hidden_above, top.hidden_below),
+            (20, 0, 15)
+        );
+
+        // New lines preserve the scrolled view.
+        output.line(OutputKind::Program, "line 20");
+        let after = output.shown(5);
+        assert_eq!(
+            texts_in(&output, 5),
+            ["line 0", "line 1", "line 2", "line 3", "line 4"]
+        );
+        assert_eq!(
+            (after.total_lines, after.hidden_above, after.hidden_below),
+            (21, 0, 16)
+        );
+
+        output.scroll_to_bottom();
+        let end = output.shown(5);
+        assert_eq!(end.lines[4].text, "line 20");
+        assert_eq!(
+            (end.total_lines, end.hidden_above, end.hidden_below),
+            (21, 16, 0)
+        );
     }
 }

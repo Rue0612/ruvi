@@ -26,10 +26,11 @@ When the program panics, it stops on the line that caused it, with the reason un
 
 - `<F7>` — Show or hide the panel and the output (`debug.toggle_panel`)
 - `<leader>df` — Go to the panel (`debug.focus_panel`)
+- `<leader>do` — Go to the output (`debug.focus_output`)
 - `<leader>dw` — Watch the variable at the cursor, or no longer (`debug.watch`)
 - `<leader>dv` — Show the value of the variable at the cursor in a small window (`debug.value`). `<CR>` opens a part of it, `w` watches it and `<Esc>` closes the window. It also shows when the mouse rests on a variable
 
-In the panel, `j` and `k` move, `<CR>` opens what is selected `<Esc>` goes back to the code, and `:` does too, with the command line open. `l` and `h` open and close a variable. A click and the wheel work too, and a click on a key in the last line (`F2 over`) does the same as the key.
+In the panel, `j` and `k` move, `<CR>` opens what is selected, `<Tab>` switches to the output, `<Esc>` or `q` goes back to the code, and `:` does too, with the command line open. `l` and `h` open and close a variable. A click and the wheel work too, and a click on a key in the last line (`F2 over`) does the same as the key.
 
 - **Variables** — Those of the selected call. `▸` has parts inside
 - **Watch** — The variables you follow, in the call that shows. `w` on a variable adds it or takes it away, and so does a right click
@@ -40,7 +41,7 @@ A variable shown or watched this way is a name, a field or a numbered item, as i
 
 While the panel is open, the file tree opens in its box, not in the sidebar.
 
-The output, under the code, shows what Cargo, the program and the debugger print. The wheel scrolls it.
+The output, under the code, shows what Cargo, the program and the debugger print. Press `<leader>do`, click in the output, or press `<Tab>` from the panel to focus it. In the output, `j`/`k` (or `<Down>`/`<Up>`), `<C-d>`/`<C-u>`, `<PageDown>`/`<PageUp>`, and `g`/`G` (or `<Home>`/`<End>`) scroll through buffered lines, `w` toggles line wrapping (with `h`/`l`, `<Left>`/`<Right>`, `0`, and `$` panning horizontally when unwrapped), `<Tab>` switches back to the panel, and `<Esc>`, `q`, or `<C-c>` returns to the code (`:` opens the command line). The mouse wheel scrolls it too.
 
 ## Evaluate an expression (`evaluate`)
 

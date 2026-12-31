@@ -31,7 +31,7 @@ use self::cmdline::{cmdline_top_row, render_cmdline};
 pub use self::cursor_float::{CursorFloatLayout, cursor_float_layout};
 use self::cursor_float::{render_cursor_float, render_signature};
 use self::debug_draw::render_debug;
-pub use self::debug_draw::{debug_line_width, draw_debug_line};
+pub use self::debug_draw::{debug_line_width, draw_debug_line, output_line_width};
 pub use self::diagnostic_draw::{diagnostic_fg, diagnostic_sign};
 use self::match_colors::MatchColors;
 use self::message::render_messages;

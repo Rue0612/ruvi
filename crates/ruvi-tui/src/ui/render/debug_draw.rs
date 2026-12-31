@@ -1,7 +1,7 @@
 //! Draws the debugger's panel, the program's output and the debugger's part
 //! of the statusline ([`ruvi_core::debug_view`]).
 
-use ruvi_core::debug_view::{DebugAreas, DebugInk, DebugLine, DebugView, OutputKind};
+use ruvi_core::debug_view::{DebugAreas, DebugInk, DebugLine, DebugView, OutputKind, OutputView};
 
 use super::*;
 use crate::ui::block_row::BlockRow;
@@ -80,6 +80,12 @@ pub fn debug_line_width(line: &DebugLine) -> usize {
     texts.map(|text| text.width()).sum()
 }
 
+/// The display width of one sanitized output line, in terminal columns.
+#[must_use]
+pub fn output_line_width(text: &str) -> usize {
+    sanitize_text(text).width()
+}
+
 /// Draws `line` on `row`, from the column `start` to before `end`, in the
 /// colors of `look`.
 pub fn draw_debug_line(
@@ -117,40 +123,183 @@ pub fn draw_debug_line(
     }
 }
 
+const fn output_fg(kind: OutputKind, theme: &UiTheme) -> Color {
+    match kind {
+        OutputKind::Program => theme.fg,
+        OutputKind::Error => theme.diagnostic_error_fg,
+        OutputKind::Debugger => theme.debug.log,
+        OutputKind::Build => theme.gutter_fg,
+    }
+}
+
+fn output_indicator(meta: OutputView) -> String {
+    let mut parts = Vec::new();
+    match (meta.hidden_above > 0, meta.hidden_below > 0) {
+        (true, true) => parts.push(format!("↑{} ↓{}", meta.hidden_above, meta.hidden_below)),
+        (true, false) => parts.push(format!("↑{}", meta.hidden_above)),
+        (false, true) => parts.push(format!("↓{}", meta.hidden_below)),
+        (false, false) => {}
+    }
+    if !meta.wrap {
+        if meta.horizontal_offset > 0 {
+            parts.push(format!("nowrap +{}", meta.horizontal_offset));
+        } else {
+            parts.push("nowrap".to_owned());
+        }
+    }
+    if parts.is_empty() {
+        String::new()
+    } else {
+        format!(" {} ", parts.join(" · "))
+    }
+}
+
+fn wrap_slices(text: &str, width: usize) -> Vec<&str> {
+    if text.is_empty() || width == 0 {
+        return vec![""];
+    }
+    let mut out = Vec::new();
+    let mut start = 0;
+    let mut col = 0;
+    for (idx, g) in text.grapheme_indices(true) {
+        let gw = UnicodeWidthStr::width(g);
+        if gw == 0 {
+            continue;
+        }
+        if col > 0 && col + gw > width {
+            out.push(&text[start..idx]);
+            start = idx;
+            col = gw;
+        } else {
+            col += gw;
+        }
+    }
+    out.push(&text[start..]);
+    out
+}
+
+fn slice_from_col(text: &str, skip_cols: usize) -> (&str, u16) {
+    if skip_cols == 0 {
+        return (text, 0);
+    }
+    let mut col = 0;
+    for (idx, g) in text.grapheme_indices(true) {
+        let gw = UnicodeWidthStr::width(g);
+        if gw == 0 {
+            continue;
+        }
+        if col >= skip_cols {
+            let pad = u16::try_from(col - skip_cols).unwrap_or(0);
+            return (&text[idx..], pad);
+        }
+        if col + gw > skip_cols {
+            let pad = u16::try_from(col + gw - skip_cols).unwrap_or(0);
+            return (&text[idx + g.len()..], pad);
+        }
+        col += gw;
+    }
+    ("", 0)
+}
+
+fn draw_output_header(meta: OutputView, area: Rect, grid: &mut CellGrid, theme: &UiTheme) {
+    let end = area.col + area.width;
+    let rule_fg = if meta.focused {
+        theme.float_border_fg
+    } else {
+        theme.divider_fg
+    };
+    for col in area.col..end {
+        grid.set_cell_with_char(
+            area.row,
+            col,
+            '─',
+            rule_fg,
+            theme.bg,
+            None,
+            CellModifiers::NONE,
+        );
+    }
+    let (title_fg, title_bg) = if meta.focused {
+        (theme.statusline_mode_fg, theme.float_border_fg)
+    } else {
+        (theme.float_border_fg, theme.bg)
+    };
+    let title_col = area.col.saturating_add(OUTPUT_PAD).min(end);
+    let title_end = write_span(
+        grid,
+        area.row,
+        title_col,
+        end,
+        OUTPUT_TITLE,
+        title_fg,
+        title_bg,
+        CellModifiers::BOLD,
+    );
+    let indicator = output_indicator(meta);
+    if indicator.is_empty() {
+        return;
+    }
+    let ind_width = u16::try_from(indicator.width()).unwrap_or(u16::MAX);
+    let right_end = end.saturating_sub(OUTPUT_PAD);
+    if right_end > title_end.saturating_add(ind_width) {
+        let ind_col = right_end - ind_width;
+        let (ind_fg, ind_style) = if meta.focused {
+            (theme.float_border_fg, CellModifiers::BOLD)
+        } else {
+            (theme.gutter_fg, CellModifiers::NONE)
+        };
+        write_span(
+            grid, area.row, ind_col, right_end, &indicator, ind_fg, theme.bg, ind_style,
+        );
+    }
+}
+
 fn draw_output(view: &DebugView, area: Rect, grid: &mut CellGrid, theme: &UiTheme) {
     let end = area.col + area.width;
     let none = CellModifiers::NONE;
     for col in area.col..end {
-        grid.set_cell_with_char(area.row, col, '─', theme.divider_fg, theme.bg, None, none);
         for row in area.row + 1..area.row + area.height {
             grid.set_cell_with_char(row, col, ' ', theme.fg, theme.bg, None, none);
         }
     }
-    let title = (area.col + OUTPUT_PAD, theme.float_border_fg);
-    let bold = CellModifiers::BOLD;
-    write_span(
-        grid,
-        area.row,
-        title.0,
-        end,
-        OUTPUT_TITLE,
-        title.1,
-        theme.bg,
-        bold,
-    );
+    draw_output_header(view.output_view, area, grid, theme);
 
+    if area.height <= 1 || area.width <= OUTPUT_PAD {
+        return;
+    }
     let rows = usize::from(area.height - 1);
-    let first = view.output.len().saturating_sub(rows);
-    for (row, line) in (area.row + 1..).zip(&view.output[first..]) {
-        let fg = match line.kind {
-            OutputKind::Program => theme.fg,
-            OutputKind::Error => theme.diagnostic_error_fg,
-            OutputKind::Debugger => theme.debug.log,
-            OutputKind::Build => theme.gutter_fg,
+    let col = area.col + OUTPUT_PAD;
+    let text_width = usize::from(end - col);
+
+    if view.output_view.wrap {
+        let mut visual: Vec<(Color, String)> = Vec::new();
+        for line in &view.output {
+            let fg = output_fg(line.kind, theme);
+            let sanitized = sanitize_text(&line.text);
+            for seg in wrap_slices(&sanitized, text_width) {
+                visual.push((fg, seg.to_owned()));
+            }
+        }
+        let slice = if view.output_view.hidden_above == 0 && view.output_view.hidden_below > 0 {
+            &visual[..visual.len().min(rows)]
+        } else {
+            let first = visual.len().saturating_sub(rows);
+            &visual[first..]
         };
-        let text = sanitize_text(&line.text);
-        let col = area.col + OUTPUT_PAD;
-        write_span(grid, row, col, end, &text, fg, theme.bg, none);
+        for (row, (fg, seg)) in (area.row + 1..).zip(slice) {
+            write_span(grid, row, col, end, seg, *fg, theme.bg, none);
+        }
+    } else {
+        let first = view.output.len().saturating_sub(rows);
+        for (row, line) in (area.row + 1..).zip(&view.output[first..]) {
+            let fg = output_fg(line.kind, theme);
+            let sanitized = sanitize_text(&line.text);
+            let (slice, pad) = slice_from_col(&sanitized, view.output_view.horizontal_offset);
+            let start = col.saturating_add(pad);
+            if start < end {
+                write_span(grid, row, start, end, slice, fg, theme.bg, none);
+            }
+        }
     }
 }
 

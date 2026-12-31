@@ -4,7 +4,9 @@
 use std::path::PathBuf;
 
 use ruvi_core::breakpoints::Breakpoint;
-use ruvi_core::debug_view::{DebugInk, DebugLine, DebugStop, DebugView, OutputKind, OutputLine};
+use ruvi_core::debug_view::{
+    DebugInk, DebugLine, DebugStop, DebugView, OutputKind, OutputLine, OutputView,
+};
 use ruvi_core::editor::{EditorState, WindowOptions};
 use ruvi_core::layout::SplitAxis;
 use ruvi_tui::ui::{CellGrid, UiTheme, gutter_width, render_snapshot_to_grid};
@@ -149,4 +151,106 @@ fn a_problem_shows_under_its_line_in_the_color_of_errors() {
         let cell = grid.get(row, u16::try_from(at).unwrap()).unwrap();
         assert_eq!(cell.fg, error, "{ch}");
     }
+}
+
+#[test]
+fn focused_output_highlights_header_shows_scroll_indicator_and_wraps_long_lines() {
+    let mut editor = stopped();
+    let mut view = editor.debug_view().unwrap().clone();
+    let long_error = "error[E0308]: mismatched types in src/very/long/path/module.rs:42:9 expected `usize`, found `&str` 日本語テスト";
+    view.output = vec![OutputLine {
+        kind: OutputKind::Error,
+        text: long_error.to_owned(),
+    }];
+    view.output_view = OutputView {
+        focused: true,
+        wrap: true,
+        horizontal_offset: 0,
+        total_lines: 25,
+        hidden_above: 12,
+        hidden_below: 4,
+    };
+    editor.set_debug_view(Some(view));
+
+    let grid = draw(&mut editor);
+    let text = rows(&grid);
+    let theme = UiTheme::default();
+    let title_row = text
+        .iter()
+        .position(|row| row.contains(" Output "))
+        .unwrap();
+
+    // Focused title uses highlighted badge background and shows scroll counts.
+    let title_col = text[title_row].find(" Output ").unwrap();
+    let title_cell = grid
+        .get(
+            u16::try_from(title_row).unwrap(),
+            u16::try_from(title_col + 1).unwrap(),
+        )
+        .unwrap();
+    assert_eq!(title_cell.fg, theme.statusline_mode_fg);
+    assert_eq!(title_cell.bg, theme.float_border_fg);
+    assert!(
+        text[title_row].contains("↑12 ↓4"),
+        "expected scroll indicator in header: {}",
+        text[title_row]
+    );
+
+    // Long line wraps across multiple visual rows without losing trailing text.
+    let output_body: String = text[title_row + 1..usize::from(ROWS) - 2]
+        .iter()
+        .map(|row| {
+            row.split_once('│')
+                .map_or(row.as_str(), |(_, right)| right)
+                .trim()
+        })
+        .collect::<Vec<_>>()
+        .join("");
+    assert!(
+        output_body.contains("error[E0308]: mismatched types"),
+        "{text:#?}"
+    );
+    assert!(output_body.contains("found `&str`"), "{text:#?}");
+    assert!(output_body.contains("日本語テスト"), "{text:#?}");
+}
+
+#[test]
+fn unwrapped_output_scrolls_horizontally_and_shows_nowrap_indicator() {
+    let mut editor = stopped();
+    let mut view = editor.debug_view().unwrap().clone();
+    view.output = vec![OutputLine {
+        kind: OutputKind::Program,
+        text: "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ".to_owned(),
+    }];
+    view.output_view = OutputView {
+        focused: true,
+        wrap: false,
+        horizontal_offset: 10,
+        total_lines: 1,
+        hidden_above: 0,
+        hidden_below: 0,
+    };
+    editor.set_debug_view(Some(view));
+
+    let grid = draw(&mut editor);
+    let text = rows(&grid);
+    let title_row = text
+        .iter()
+        .position(|row| row.contains(" Output "))
+        .unwrap();
+    assert!(
+        text[title_row].contains("nowrap +10"),
+        "expected nowrap indicator: {}",
+        text[title_row]
+    );
+    assert!(
+        text[title_row + 1].contains("│ abcdefghij"),
+        "expected horizontal offset slice: {}",
+        text[title_row + 1]
+    );
+    assert!(
+        !text[title_row + 1].contains("0123456789"),
+        "prefix should be scrolled off left edge: {}",
+        text[title_row + 1]
+    );
 }

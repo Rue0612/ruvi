@@ -11,15 +11,16 @@ use ruvi_protocols::dap::{ExpressionQuestion, Step};
 use ruvi_tui::ui::{CellGrid, MouseButton, MouseEvent, MouseKind, UiTheme};
 
 use super::choose::Choice;
+use super::output_keys::Focus;
 use super::panel::Entry;
 use super::run::{Hooks, Run};
 use super::stopped::{Stopped, VariablePath};
 use super::value::{Did, Hover, ValueWindow};
 use super::watch::variable_of;
 use super::{
-    CHOOSE, CONTINUE, EVALUATE, FOCUS_PANEL, KEYS, Offered, PAUSE, RESTART, RUN_TO_CURSOR,
-    STEP_INTO, STEP_OUT, STEP_OVER, STOP, TOGGLE_PANEL, VALUE, WATCH, WATCH_SELECTED, evaluate,
-    key_of,
+    CHOOSE, CONTINUE, EVALUATE, FOCUS_OUTPUT, FOCUS_PANEL, KEYS, Offered, PAUSE, RESTART,
+    RUN_TO_CURSOR, STEP_INTO, STEP_OUT, STEP_OVER, STOP, TOGGLE_PANEL, VALUE, WATCH,
+    WATCH_SELECTED, evaluate, key_of,
 };
 use crate::app::mouse::rect_contains;
 use crate::external_plugins::{InputKey, input_key};
@@ -31,7 +32,7 @@ pub(crate) const PLUGIN_NAME: &str = "debugger";
 const NOT_STOPPED: &str = "Stop the program first, to evaluate an expression in it";
 /// Watches the selected variable, in the panel.
 const WATCH_KEY: char = 'w';
-const NO_PANEL: &str = "Nothing is being debugged";
+pub(super) const NO_PANEL: &str = "Nothing is being debugged";
 const NO_SOURCE: &str = "The source of this call is not on this computer";
 /// Lines of the panel or the output that a turn of the wheel moves.
 const WHEEL_LINES: isize = 3;
@@ -52,8 +53,12 @@ pub(crate) struct DebugScreen {
     pub(super) run: Run,
     /// What each line of the panel does, as last shown.
     entries: Vec<Entry>,
-    /// Whether the panel has the keys.
-    focused: bool,
+    /// Which part of the debugger has keyboard focus.
+    pub(super) focus: Focus,
+    /// Whether output lines soft-wrap to the pane width.
+    pub(super) output_wrap: bool,
+    /// Horizontal scroll offset of the output pane when unwrapped.
+    pub(super) output_hscroll: usize,
     selected: usize,
     /// First line of the panel on the screen.
     top: usize,
@@ -88,7 +93,9 @@ impl DebugScreen {
         Self {
             run: Run::new(hooks),
             entries: Vec::new(),
-            focused: false,
+            focus: Focus::None,
+            output_wrap: true,
+            output_hscroll: 0,
             selected: 0,
             top: 0,
             value: None,
@@ -121,6 +128,7 @@ impl DebugScreen {
             STOP => self.run.stop(),
             TOGGLE_PANEL => self.toggle_panel(),
             FOCUS_PANEL => self.focus_panel(),
+            FOCUS_OUTPUT => self.focus_output(),
             VALUE => self.value_at_cursor(editor),
             WATCH => self.watch_at_cursor(editor),
             WATCH_SELECTED => self.watch_selected(),
@@ -137,7 +145,7 @@ impl DebugScreen {
             None => self.run.message = Some(NO_PANEL.to_owned()),
             Some(shown) => self.run.shown = Some(!shown),
         }
-        self.focused = false;
+        self.focus = Focus::None;
     }
 
     pub(super) fn focus_panel(&mut self) {
@@ -146,7 +154,7 @@ impl DebugScreen {
             return;
         }
         self.run.shown = Some(true);
-        self.focused = true;
+        self.focus = Focus::Panel;
         if self
             .entries
             .get(self.selected)
@@ -162,8 +170,14 @@ impl DebugScreen {
         editor: &EditorState,
         registry: &KeymapRegistry,
     ) -> Option<DebugView> {
-        let Some((mut view, entries)) = self.run.view(editor, registry, self.focused) else {
-            self.focused = false;
+        let Some((mut view, entries)) = self.run.view(
+            editor,
+            registry,
+            self.focus,
+            self.output_wrap,
+            self.output_hscroll,
+        ) else {
+            self.focus = Focus::None;
             return None;
         };
         let before = std::mem::replace(&mut self.entries, entries);
@@ -178,13 +192,14 @@ impl DebugScreen {
         self.selected = self.selected.min(total.saturating_sub(1));
         let rows = editor.shown_debug_areas().panel;
         let rows = rows.map_or(total, |panel| usize::from(panel.height));
-        self.top = if self.focused {
+        let panel_focused = self.focus == Focus::Panel;
+        self.top = if panel_focused {
             list_scroll(self.top, self.selected, total, rows, 0)
         } else {
             self.top.min(total.saturating_sub(rows))
         };
         view.panel_top = self.top;
-        view.selected = self.focused.then_some(self.selected);
+        view.selected = panel_focused.then_some(self.selected);
         Some(view)
     }
 
@@ -205,7 +220,7 @@ impl DebugScreen {
                 self.run.order(Order::Frame(index));
             }
             Some(Entry::Breakpoint(path, row)) => {
-                self.focused = false;
+                self.focus = Focus::None;
                 cx.request(HostRequest::OpenFileAt { path, row, col: 0 });
             }
             Some(Entry::Text | Entry::Value(_)) | None => {}
@@ -258,7 +273,7 @@ impl DebugScreen {
         let line = self.top + usize::from(row - panel.row);
         if self.entries.get(line).is_some_and(|e| *e != Entry::Text) {
             self.selected = line;
-            self.focused = true;
+            self.focus = Focus::Panel;
         }
         let path = self.selected_variable().filter(|_| self.selected == line);
         let watched = path.map(|path| self.run.panel.is_watched(&path));
@@ -282,7 +297,7 @@ impl DebugScreen {
         match key.code {
             KeyCode::Char('d') if control => (0..half).for_each(|_| go(1)),
             KeyCode::Char('u') if control => (0..half).for_each(|_| go(-1)),
-            KeyCode::Char('c') if control => self.focused = false,
+            KeyCode::Char('c') if control => self.focus = Focus::None,
             KeyCode::Char('j') | KeyCode::Down => go(1),
             KeyCode::Char('k') | KeyCode::Up => go(-1),
             KeyCode::Char('g') | KeyCode::Home => {
@@ -295,14 +310,19 @@ impl DebugScreen {
             KeyCode::Char('h') | KeyCode::Left => self.open_variable(false),
             KeyCode::Char(WATCH_KEY) => self.watch_selected(),
             KeyCode::Enter | KeyCode::Char('o' | ' ') => self.enter(cx),
-            KeyCode::Esc | KeyCode::Char('q') => self.focused = false,
+            KeyCode::Tab => {
+                if cx.editor.shown_debug_areas().output.is_some() {
+                    self.focus = Focus::Output;
+                }
+            }
+            KeyCode::Esc | KeyCode::Char('q') => self.focus = Focus::None,
             KeyCode::Char(':') => cx.request(HostRequest::CommandLine(String::new())),
             _ => Self::debug_key(key, cx),
         }
     }
 
     /// The debugger's keys of one press, such as `<F5>`, work from the panel.
-    fn debug_key(key: KeyPress, cx: &mut PluginContext<'_>) {
+    pub(super) fn debug_key(key: KeyPress, cx: &mut PluginContext<'_>) {
         let pressed = key.to_notation();
         let is_pressed = |id| key_of(id, cx.registry).as_ref() == Some(&pressed);
         let found = KEYS.iter().find(|default| is_pressed(default.action));
@@ -361,13 +381,18 @@ impl DebugScreen {
         };
         let pressed = mouse.kind == MouseKind::Down(MouseButton::Left);
         let areas = cx.editor.shown_debug_areas();
-        if areas.output.as_ref().is_some_and(inside) {
-            self.run.output.scroll(-wheel);
+        if let Some(output) = areas.output.filter(inside) {
+            if wheel != 0 {
+                let rows = usize::from(output.height.saturating_sub(1)).max(1);
+                self.run.output.scroll_by(-wheel, rows);
+            } else if pressed {
+                self.focus = Focus::Output;
+            }
             return true;
         }
         let Some(panel) = areas.panel.filter(inside) else {
             if pressed {
-                self.focused = false;
+                self.focus = Focus::None;
             }
             return false;
         };
@@ -380,7 +405,7 @@ impl DebugScreen {
             let line = self.top + usize::from(mouse.row - panel.row);
             if self.entries.get(line).is_some_and(|e| *e != Entry::Text) {
                 self.selected = line;
-                self.focused = true;
+                self.focus = Focus::Panel;
                 self.enter(cx);
             }
         }
@@ -395,13 +420,16 @@ impl Plugin for DebugScreen {
 
     fn has_focus(&self) -> bool {
         let value = self.value.as_ref().is_some_and(|value| value.keys);
-        self.focused || value || self.expression.is_some() || self.run.chooser.is_some()
+        self.focus != Focus::None
+            || value
+            || self.expression.is_some()
+            || self.run.chooser.is_some()
     }
 
     fn release_keys(&mut self) -> bool {
         let asks = self.expression.is_some() || self.run.chooser.is_some();
         if !asks {
-            self.focused = false;
+            self.focus = Focus::None;
         }
         !asks
     }
@@ -418,6 +446,8 @@ impl Plugin for DebugScreen {
                 Self::debug_key(key, cx);
             }
             self.value_did(did);
+        } else if self.focus == Focus::Output {
+            self.output_key(key, cx);
         } else {
             self.panel_key(key, cx);
         }
