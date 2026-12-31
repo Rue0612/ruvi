@@ -10,6 +10,7 @@ use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
 use super::download::{BYTES_PER_MIB, MAX_FILE_BYTES, check, start_error};
+use crate::sandbox::system_command;
 
 /// What one tool may do in its directory.
 #[derive(Clone, Copy, Debug)]
@@ -45,7 +46,7 @@ pub(super) fn unpack(
     dir: &Path,
     limits: &Limits,
 ) -> Result<(), String> {
-    let output = run(Command::new(program).args(args), program, dir, limits)?;
+    let output = run(system_command(program).args(args), program, dir, limits)?;
     check(program, &output)
 }
 
