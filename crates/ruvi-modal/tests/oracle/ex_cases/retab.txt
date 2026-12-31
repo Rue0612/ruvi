@@ -1,17 +1,17 @@
 # Blanks to tabs and back. `:retab 4` sets the tab width too.
 
 text \tone\n    two\n        three  four\na\tb
-:set et<CR>:retab<CR> =>         one\n    two\n        three  four\na       b @0,0
+:set et<CR>:retab<CR> =>         one\n    two\n        three  four\na       b @0,7
 :set et<CR>:2,3retab<CR> => \tone\n    two\n        three  four\na\tb @0,0
 :set et<CR>:4retab<CR> => \tone\n    two\n        three  four\na       b @0,0
 :set noet<CR>:retab<CR> => \tone\n    two\n        three  four\na\tb @0,0
 :set noet<CR>:retab!<CR> => \tone\n    two\n\tthree  four\na\tb @0,0
-:set noet<CR>:retab 4<CR> => \t\tone\n    two\n        three  four\na\t\tb @0,0
-:set noet<CR>:retab! 4<CR> => \t\tone\n\ttwo\n\t\tthree  four\na\t\tb @0,0
-:set noet<CR>:ret! 4<CR> => \t\tone\n\ttwo\n\t\tthree  four\na\t\tb @0,0
-:set ts=4<CR>:set et<CR>:retab<CR> =>     one\n    two\n        three  four\na   b @0,0
+:set noet<CR>:retab 4<CR> => \t\tone\n    two\n        three  four\na\t\tb @0,1
+:set noet<CR>:retab! 4<CR> => \t\tone\n\ttwo\n\t\tthree  four\na\t\tb @0,1
+:set noet<CR>:ret! 4<CR> => \t\tone\n\ttwo\n\t\tthree  four\na\t\tb @0,1
+:set ts=4<CR>:set et<CR>:retab<CR> =>     one\n    two\n        three  four\na   b @0,3
 :set et<CR>:%ret 2<CR>u => \tone\n    two\n        three  four\na\tb @0,0
-:set et<CR>:g/b/retab<CR> =>         one\n    two\n        three  four\na       b @3,0
+:set et<CR>:g/b/retab<CR> =>         one\n    two\n        three  four\na       b @3,7
 
 text x \t y\n \t\n  \t  z
 :set et<CR>:retab<CR> => x        y\n        \n          z @0,0

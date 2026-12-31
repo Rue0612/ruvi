@@ -7,15 +7,17 @@ use ruvi_core::editor::EditorState;
 use crate::motions::{
     LineGraphemes, RangeShape, char_idx_to_row_char_col, line_content_char_len, resolve_text_object,
 };
-use crate::prose::{paragraph_after, sentences_after};
-use crate::words::words_after;
-use crate::{ModalEngine, TextObjectKind, TextObjectSpec, VisualKind};
+use crate::prose::{paragraph_after, paragraph_before};
+use crate::sentences::{Sentences, select_sentences};
+use crate::words::{words_after, words_before};
+use crate::{ModalEngine, Mode, TextObjectKind, TextObjectSpec, VisualKind};
 
 /// What a text object leaves selected.
 struct Selection {
     anchor: CharIdx,
     cursor: CharIdx,
-    shape: RangeShape,
+    /// `None` keeps the kind of Visual mode.
+    shape: Option<RangeShape>,
 }
 
 /// The letter at `col`, the last one past the line's end, or the start of an
@@ -61,10 +63,14 @@ impl ModalEngine {
             vis.block_want_eol = false;
             // As in Vim, `ip` in `v` selects lines, and `iw` in `V` letters.
             vis.kind = match (selection.shape, vis.kind) {
-                (RangeShape::Linewise, _) => VisualKind::Line,
-                (RangeShape::Charwise, VisualKind::Line) => VisualKind::Char,
-                (RangeShape::Charwise, kind) => kind,
+                (Some(RangeShape::Linewise), _) => VisualKind::Line,
+                (Some(RangeShape::Charwise), VisualKind::Line) => VisualKind::Char,
+                (_, kind) => kind,
             };
+            if spec.kind == TextObjectKind::Sentence {
+                vis.kind = VisualKind::Char;
+            }
+            self.mode = Mode::Visual(vis.kind);
         }
         editor.set_cursor(selection.cursor);
     }
@@ -85,12 +91,12 @@ impl ModalEngine {
                 RangeShape::Linewise => Selection {
                     anchor: CharIdx(buf.rope().line_to_char(range.start_row)),
                     cursor: last_letter(buf, range.end_row),
-                    shape: RangeShape::Linewise,
+                    shape: Some(RangeShape::Linewise),
                 },
                 RangeShape::Charwise => Selection {
                     anchor: range.start,
                     cursor: letter_before(buf, range.end).max(range.start),
-                    shape: RangeShape::Charwise,
+                    shape: Some(RangeShape::Charwise),
                 },
             })
         };
@@ -103,23 +109,39 @@ impl ModalEngine {
         match spec.kind {
             TextObjectKind::Word | TextObjectKind::BigWord if cursor > anchor => {
                 let end = words_after(buf, cursor, count, spec.inner, big)?;
-                Some(grown(letter_before(buf, end), RangeShape::Charwise))
+                Some(grown(letter_before(buf, end), Some(RangeShape::Charwise)))
             }
-            TextObjectKind::Sentence if cursor > anchor => {
-                let end = sentences_after(buf, cursor, count, spec.inner)?;
-                Some(grown(letter_before(buf, end), RangeShape::Charwise))
+            TextObjectKind::Word | TextObjectKind::BigWord if cursor < anchor => {
+                let start = words_before(buf, cursor, count, spec.inner, big)?;
+                Some(grown(start, Some(RangeShape::Charwise)))
+            }
+            TextObjectKind::Sentence => {
+                let shape = Some(RangeShape::Charwise);
+                Some(
+                    match select_sentences(spec.inner, count, buf, (anchor, cursor)) {
+                        Sentences::New(anchor, cursor) => Selection {
+                            anchor,
+                            cursor,
+                            shape,
+                        },
+                        Sentences::Grown(cursor) => grown(cursor, shape),
+                    },
+                )
             }
             TextObjectKind::Paragraph => {
                 let object = object()?;
                 let row_of = |at| char_idx_to_row_char_col(buf, at).0;
-                let (first, last) = (row_of(anchor), row_of(cursor));
+                let (from, to) = (row_of(anchor), row_of(cursor));
                 let selected = vis.kind == VisualKind::Line
-                    && (row_of(object.anchor), row_of(object.cursor)) == (first, last);
-                if last > first || selected {
-                    let end = paragraph_after(buf, last, count, spec.inner)?;
-                    return Some(grown(last_letter(buf, end), RangeShape::Linewise));
-                }
-                Some(object)
+                    && (row_of(object.anchor), row_of(object.cursor)) == (from, to);
+                let row = if to < from {
+                    paragraph_before(buf, to, count, spec.inner)?
+                } else if to > from || selected {
+                    paragraph_after(buf, to, count, spec.inner)?
+                } else {
+                    return Some(object);
+                };
+                Some(grown(CharIdx(buf.rope().line_to_char(row)), None))
             }
             _ => object(),
         }

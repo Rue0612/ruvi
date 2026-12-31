@@ -732,14 +732,8 @@ impl ModalEngine {
         allow_eol: bool,
         vkind: Option<VisualKind>,
     ) {
-        let _ = execute_motion(
-            kind,
-            count,
-            editor,
-            &mut self.motion_state,
-            allow_eol,
-            vkind,
-        );
+        let past_end = allow_eol || self.reaches_line_break(kind);
+        let _ = execute_motion(kind, count, editor, &mut self.motion_state, past_end, vkind);
         if self.mode == Mode::Insert {
             self.pending_autoindent_row = None;
             self.typing.moved();

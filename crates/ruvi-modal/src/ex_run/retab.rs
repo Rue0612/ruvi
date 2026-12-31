@@ -2,7 +2,7 @@
 
 use super::lines::{Rows, commit, replace_lines, text_of};
 use super::*;
-use crate::indent::{IndentOptions, is_blank, text_before_cursor};
+use crate::indent::{IndentOptions, is_blank};
 
 /// `line` with its runs of blanks written again. The columns are the ones of
 /// `old`; the blanks follow `new`. A run without a tab changes only when
@@ -39,8 +39,7 @@ impl ModalEngine {
     ) -> Result<(), ModalError> {
         let (row, _) = cursor_row_char_col(editor);
         let old = IndentOptions::of(editor);
-        let column = old.column_after(0, &text_before_cursor(editor));
-        let want = self.motion_state.curswant.unwrap_or(column);
+        let want = self.column_to_keep(editor);
         let new = IndentOptions {
             tabstop: tabstop.unwrap_or(old.tabstop),
             ..old

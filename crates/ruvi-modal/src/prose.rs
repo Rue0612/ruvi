@@ -5,7 +5,6 @@ use ruvi_core::buffer::Buffer;
 use ruvi_core::coords::CharIdx;
 use ruvi_core::editor::EditorState;
 
-use crate::motion_edges::range_as_moved;
 use crate::motions::{
     MotionState, ResolvedRange, char_idx_to_row_char_col, clamp_cursor_to_normal_grapheme,
     is_line_all_vim_blank, line_content_char_len, linewise_range, set_curswant_from_cursor,
@@ -66,6 +65,17 @@ fn block_end(buf: &Buffer, row: usize) -> usize {
         .unwrap_or(row)
 }
 
+/// The first row of those lines.
+fn block_start(buf: &Buffer, row: usize) -> usize {
+    let is_blank = |row: usize| is_line_all_vim_blank(buf, row);
+    let kind = is_blank(row);
+    (0..=row)
+        .rev()
+        .take_while(|&row| is_blank(row) == kind)
+        .last()
+        .unwrap_or(row)
+}
+
 /// The last row of the `count` paragraphs after `row`, for a selection that
 /// grows. `None` when the file ends before.
 pub(crate) fn paragraph_after(
@@ -88,6 +98,24 @@ pub(crate) fn paragraph_after(
     Some(end)
 }
 
+/// The first row of the `count` paragraphs before `row`, for a selection that
+/// grows backwards. `None` when the file starts after.
+pub(crate) fn paragraph_before(
+    buf: &Buffer,
+    row: usize,
+    count: usize,
+    inner: bool,
+) -> Option<usize> {
+    let mut start = row;
+    for _ in 0..count {
+        start = block_start(buf, start.checked_sub(1)?);
+        if !inner && start > 0 {
+            start = block_start(buf, start - 1);
+        }
+    }
+    Some(start)
+}
+
 /// `ip` and `ap`. Here a line with only blanks ends a paragraph too. `None`
 /// when the file has fewer paragraphs than `count` asks for.
 pub(crate) fn paragraph_object(
@@ -99,14 +127,7 @@ pub(crate) fn paragraph_object(
     let total = buf.len_lines().max(1);
     let is_blank = |row: usize| is_line_all_vim_blank(buf, row);
     let block_end = |row: usize| block_end(buf, row);
-    let block_start = |row: usize| {
-        let kind = is_blank(row);
-        (0..=row)
-            .rev()
-            .take_while(|&row| is_blank(row) == kind)
-            .last()
-            .unwrap_or(row)
-    };
+    let block_start = |row: usize| block_start(buf, row);
 
     let (row, _) = char_idx_to_row_char_col(buf, cursor);
     let mut start = block_start(row);
@@ -135,15 +156,14 @@ enum Kind {
     EmptyLine,
 }
 
-/// A piece of the text, from `start` to `end` (exclusive), in chars.
+/// A piece of the text, from the char at `start` to the next piece.
 #[derive(Clone, Copy, Debug)]
-struct Piece {
+pub(crate) struct Piece {
     kind: Kind,
     start: usize,
-    end: usize,
 }
 
-fn pieces(buf: &Buffer) -> Vec<Piece> {
+pub(crate) fn pieces(buf: &Buffer) -> Vec<Piece> {
     let chars: Vec<char> = buf.rope().slice(..buf.text_end().0).chars().collect();
     // The line break before an empty line, or before the end of the file.
     let ends_paragraph =
@@ -165,8 +185,7 @@ fn pieces(buf: &Buffer) -> Vec<Piece> {
             Kind::Sentence
         };
         if at > start {
-            let end = at;
-            found.push(Piece { kind, start, end });
+            found.push(Piece { kind, start });
         }
         // The line break after a sentence is of neither piece.
         if kind != Kind::EmptyLine && chars.get(at) == Some(&'\n') {
@@ -201,7 +220,17 @@ pub(crate) fn step_sentence(
     count: usize,
     forward: bool,
 ) -> Option<CharIdx> {
-    let pieces = pieces(buf);
+    step_over(&pieces(buf), buf.text_end().0, cursor, count, forward)
+}
+
+/// [`step_sentence`] in a text of `total` chars already cut in `pieces`.
+pub(crate) fn step_over(
+    pieces: &[Piece],
+    total: usize,
+    cursor: CharIdx,
+    count: usize,
+    forward: bool,
+) -> Option<CharIdx> {
     // Of some empty lines together, only the one next to the text before (or
     // after, going back) is a stop.
     let is_stop = |at: usize| match pieces[at].kind {
@@ -223,7 +252,7 @@ pub(crate) fn step_sentence(
         .map(|at| pieces[at].start);
     let (mut stops, edge): (Vec<usize>, usize) = if forward {
         let after = stops.filter(|&stop| stop > cursor.0);
-        (after.collect(), buf.text_end().0)
+        (after.collect(), total)
     } else {
         let before = stops.filter(|&stop| stop < cursor.0);
         (before.collect::<Vec<_>>().into_iter().rev().collect(), 0)
@@ -232,63 +261,4 @@ pub(crate) fn step_sentence(
         stops.push(edge);
     }
     stops.get(count - 1).copied().map(CharIdx)
-}
-
-/// `is` and `as`. `None` when the file has fewer sentences than `count` asks
-/// for.
-pub(crate) fn sentence_object(
-    inner: bool,
-    count: usize,
-    buf: &Buffer,
-    cursor: CharIdx,
-) -> Option<ResolvedRange> {
-    let pieces = pieces(buf);
-    let first = pieces.iter().position(|piece| cursor.0 < piece.end)?;
-    if inner {
-        let last = pieces.get(first + count - 1)?;
-        return range_as_moved(buf, CharIdx(pieces[first].start), CharIdx(last.end), false);
-    }
-    let is_gap = |at: usize| pieces.get(at).is_some_and(|piece| piece.kind == Kind::Gap);
-    // The next sentence starts on the line below: the break is what is between.
-    let goes_on = |at: usize| {
-        pieces
-            .get(at)
-            .is_some_and(|piece| piece.kind == Kind::Sentence)
-    };
-    let mut sentences = (first..pieces.len()).filter(|&at| pieces[at].kind == Kind::Sentence);
-    let mut last = sentences.nth(count - 1)?;
-    let mut start = first;
-    if pieces[first].kind == Kind::Sentence {
-        if is_gap(last + 1) {
-            last += 1;
-        } else if first > 0 && is_gap(first - 1) && !goes_on(last + 1) {
-            start -= 1;
-        }
-    }
-    let (start, end) = (pieces[start].start, pieces[last].end);
-    range_as_moved(buf, CharIdx(start), CharIdx(end), false)
-}
-
-/// Where the `count` sentences after `cursor` end, for a selection that grows.
-/// `None` when the file ends before.
-pub(crate) fn sentences_after(
-    buf: &Buffer,
-    cursor: CharIdx,
-    count: usize,
-    inner: bool,
-) -> Option<CharIdx> {
-    let pieces = pieces(buf);
-    let mut next = pieces.iter().position(|piece| cursor.0 + 1 < piece.end)?;
-    for left in (0..count).rev() {
-        let kind = pieces.get(next)?.kind;
-        // With `as`, a sentence and the blanks after it, or the other way round.
-        let pair = pieces.get(next + 1).map(|piece| piece.kind);
-        let takes_two = matches!(
-            (kind, pair),
-            (Kind::Sentence, Some(Kind::Gap)) | (Kind::Gap, Some(Kind::Sentence))
-        );
-        next += usize::from(!inner && takes_two);
-        next += usize::from(left > 0);
-    }
-    Some(CharIdx(pieces.get(next)?.end))
 }

@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 //! `gx`, `<C-g>`, `:marks` and `:jumps`: what `oracle/told.rs` can't compare
-//! with Neovim.
+//! with Neovim, or where Ruvi differs on purpose.
 
 use ruvi_core::editor::{BufferId, EditorState};
 use ruvi_modal::{DispatchOutcome, KeySequence, ModalEngine, OPEN_PAGE_COMMAND, ScopeContext};
@@ -122,4 +122,25 @@ fn marks_and_jumps_name_the_other_file_and_stay_out_of_the_history() {
 
     let error = rig.keys(":marks q<CR>").unwrap_err();
     assert!(error.contains("E283: No marks matching \"q\""), "{error}");
+}
+
+/// Neovim writes before the last letter here: decision 0143.
+#[test]
+fn append_after_dollar_goes_to_the_end_of_the_line() {
+    for (keys, want) in [
+        ("v$AX<Esc>", "ab cdX\nef\n"),
+        ("wv$AX<Esc>", "ab cdX\nef\n"),
+        ("$v$AX<Esc>", "ab cdX\nef\n"),
+        ("V$AX<Esc>", "ab cdX\nef\n"),
+        ("vj$AX<Esc>", "ab cd\nefX\n"),
+        ("v2$AX<Esc>", "ab cd\nefX\n"),
+    ] {
+        let mut rig = Rig::new("ab cd\nef\n");
+        rig.keys(keys).unwrap();
+        assert_eq!(
+            rig.editor.active_buffer().rope().to_string(),
+            want,
+            "{keys}"
+        );
+    }
 }

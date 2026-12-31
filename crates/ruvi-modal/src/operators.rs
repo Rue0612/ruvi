@@ -142,10 +142,14 @@ impl ModalEngine {
             }
             OperatorKind::Delete => {
                 // `d}` from a line's start takes whole lines too, but goes to the text.
-                let keeps_column = !matches!(
-                    target,
-                    Some(OperatorTarget::Motion { motion, .. }) if !motion.is_linewise()
-                );
+                // So does `dis` on an empty line.
+                let keeps_column = match target {
+                    Some(OperatorTarget::Motion { motion, .. }) => motion.is_linewise(),
+                    Some(OperatorTarget::TextObject { spec, .. }) => {
+                        spec.kind != TextObjectKind::Sentence
+                    }
+                    _ => true,
+                };
                 self.delete_and_place_cursor(editor, register, range, keeps_column)?;
                 if !self.replaying_dot
                     && let Some(t) = target

@@ -52,7 +52,7 @@ These places stay on their line when lines come or go above it.
 - `i(` / `a(` (`ib`/`ab`), `i[` / `a[`, `i{` / `a{` (`iB`/`aB`), `i<` / `a<` — Brackets
 - `i"` / `a"`, `i'` / `a'`, `` i` `` / `` a` `` — Quotes
 
-A count takes more words, sentences or paragraphs (`d2aw`). In Visual mode, so does typing the object again (`vapap`).
+A count takes more words, sentences or paragraphs (`d2aw`). In Visual mode, so does typing the object again (`vapap`), backwards when the cursor is at the start of the selection (`o`).
 
 ## mini.ai Text Objects (`[textobjects] ai = true`, the default)
 

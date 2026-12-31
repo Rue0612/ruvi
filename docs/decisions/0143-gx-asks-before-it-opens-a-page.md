@@ -8,6 +8,7 @@ Accepted, 2026-12-31.
 - **It opens web pages only.** A file is for `gf`.
 - `:marks` and `:jumps` are shown and not kept, like `:reg` ([0138](./0138-registers-are-shown-and-not-kept.md)).
 - `:enew` opens a tab, as every file has one ([0048](./0048-every-file-is-a-tab.md)), so it never asks about unsaved changes. The old file of `:saveas` doesn't stay in the list of open files.
+- **`A` after `$` in Visual mode appends at the end of the line** (`v$A`). Neovim 0.13 writes before the last letter there, which nobody asks for. The rest of `v$` is as in Neovim: it selects the line break too.
 
 **Why:** the text may be anyone's: a repository, a log, what an agent wrote. A link's text can name one site and its address another, and an address can carry data out. The question shows where the key really leads.
 
