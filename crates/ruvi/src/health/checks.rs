@@ -4,7 +4,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::env;
 use std::path::Path;
 
-use ruvi_core::packages::servers::{ServerLocation, find_program, locate_server};
+use ruvi_core::packages::servers::{ServerLocation, locate_server};
+use ruvi_core::path_util::find_program_in_path;
 use ruvi_core::sandbox::{BUBBLEWRAP_PROGRAM, find_system_program};
 use ruvi_core::treesitter::GrammarRegistry;
 use ruvi_protocols::lsp::sync::LspStatus;
@@ -98,7 +99,7 @@ impl Facts {
         Self {
             ruvi: RuviFacts::gather(paths),
             missing: missing
-                .filter(|name| find_program(name, &[]).is_none())
+                .filter(|name| find_program_in_path(name, &[], path_var.as_deref()).is_none())
                 .collect(),
             languages: paths.map_or_else(LanguageFacts::default, |paths| {
                 LanguageFacts::gather(paths, lsp)

@@ -4,7 +4,7 @@
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
-use super::programs::is_executable;
+use crate::path_util::is_executable;
 
 /// Where systems keep their programs, for a `$PATH` that leaves them out.
 const SYSTEM_PROGRAM_DIRS: &[&str] = &[

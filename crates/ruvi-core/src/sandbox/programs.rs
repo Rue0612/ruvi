@@ -5,6 +5,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use super::untrusted::{LastLink, open_plain};
+use crate::path_util::is_executable;
 
 /// Longest `#!` line read to find a script's interpreter.
 const MAX_SHEBANG_LEN: usize = 256;
@@ -26,19 +27,6 @@ pub fn find_program(program: &str, cwd: &Path, path_var: Option<&OsStr>) -> Opti
         .filter(|dir| dir.is_absolute())
         .map(|dir| dir.join(program))
         .find(|candidate| is_executable(candidate))
-}
-
-#[cfg(unix)]
-pub(super) fn is_executable(path: &Path) -> bool {
-    use std::os::unix::fs::PermissionsExt;
-    const ANY_EXECUTE_BITS: u32 = 0o111;
-    path.metadata()
-        .is_ok_and(|m| m.is_file() && m.permissions().mode() & ANY_EXECUTE_BITS != 0)
-}
-
-#[cfg(not(unix))]
-pub(super) fn is_executable(path: &Path) -> bool {
-    path.is_file()
 }
 
 /// The programs the kernel runs for a `#!` script: its interpreter and, for

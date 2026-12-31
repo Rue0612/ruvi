@@ -374,6 +374,23 @@ fn find_program_rules() {
         find_program("no-such-program-ruvi", cwd, Some(&path_var)),
         None
     );
+
+    // Relative PATH directories must be rejected so untrusted working
+    // directories cannot shadow binaries inside a sandbox.
+    let current = std::env::current_dir().expect("current_dir");
+    let mut rel_bin = PathBuf::new();
+    for _ in current.components() {
+        rel_bin.push("..");
+    }
+    rel_bin.push("bin");
+    assert!(
+        crate::path_util::is_executable(&rel_bin.join("sh")),
+        "relative path should reach /bin/sh"
+    );
+    assert_eq!(
+        find_program("sh", &current, Some(rel_bin.as_os_str())),
+        None
+    );
 }
 
 /// Native Windows has no plugin sandbox, so decision 0006 asks for an

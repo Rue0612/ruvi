@@ -9,7 +9,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use ruvi_core::sandbox::find_program;
+use ruvi_core::path_util::find_program_in_path;
 use ruvi_protocols::lsp::sync::Waker;
 use serde::Deserialize;
 
@@ -372,7 +372,7 @@ impl Job {
         read: impl FnOnce(&mut dyn BufRead) -> Result<JobNews, String> + Send + 'static,
     ) -> Result<Self, String> {
         let path = std::env::var_os("PATH");
-        let program = find_program(CARGO, dir, path.as_deref());
+        let program = find_program_in_path(CARGO, &[], path.as_deref());
         let program = program.ok_or("cargo was not found in $PATH")?;
         let mut command = Command::new(program);
         command

@@ -4,6 +4,8 @@ use std::process::{Command, Stdio};
 
 use sha2::{Digest, Sha256};
 
+use crate::path_util::{find_program_in_path, is_executable};
+
 fn sha256_hex(bytes: &[u8]) -> String {
     Sha256::digest(bytes)
         .iter()
@@ -279,22 +281,34 @@ fn finds_programs_in_extra_paths_before_path() {
     std::fs::create_dir_all(&bin).unwrap();
     let program = bin.join("ruvi-test-fake-ls");
     std::fs::write(&program, b"#!/bin/sh\n").unwrap();
+    let path_var = std::env::var_os("PATH");
     assert_eq!(
-        find_program("ruvi-test-fake-ls", std::slice::from_ref(&bin)),
+        find_program_in_path(
+            "ruvi-test-fake-ls",
+            std::slice::from_ref(&bin),
+            path_var.as_deref()
+        ),
         None,
         "not executable yet"
     );
     make_executable(&program).unwrap();
     assert_eq!(
-        find_program("ruvi-test-fake-ls", std::slice::from_ref(&bin)),
+        find_program_in_path(
+            "ruvi-test-fake-ls",
+            std::slice::from_ref(&bin),
+            path_var.as_deref()
+        ),
         Some(program.clone())
     );
-    assert_eq!(find_program("ruvi-test-fake-ls", &[]), None);
     assert_eq!(
-        find_program(program.to_str().unwrap(), &[]),
+        find_program_in_path("ruvi-test-fake-ls", &[], path_var.as_deref()),
+        None
+    );
+    assert_eq!(
+        find_program_in_path(program.to_str().unwrap(), &[], path_var.as_deref()),
         Some(program.clone())
     );
-    assert!(find_program("sh", &[]).is_some());
+    assert!(find_program_in_path("sh", &[], path_var.as_deref()).is_some());
 
     let spec = ServerSpec {
         name: "fake".into(),
