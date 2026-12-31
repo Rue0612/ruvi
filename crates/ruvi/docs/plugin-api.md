@@ -524,10 +524,11 @@ A view is a window Ruvi draws for the plugin, in the theme's colors:
 - `list` — `true` adds a cursor line, sent as `line` in `ui/key`
 - `cursor` — Line to move the cursor line to, from 0. Without it, a new view starts on the first line and an update keeps the line
 - `selectable` — Lines of a list the cursor may stop on, from 0, in rising order: the choices. Headings, notes and empty lines stay out; the view still scrolls to show them. Without it, every line. An older Ruvi ignores it
-- `keys` — One key each, such as `i`, `<CR>` or `<C-r>`; no sequences
+- `keys` — One key each, such as `i`, `<CR>` or `<C-r>`; no sequences. One with `"reads": true` works only on a card that the user could read (`:help plugin-cards`)
 - `field` — A box for one line of text (`:help plugin-field`)
 - `copy` — A line the user can copy whole (`:help plugin-copy`)
 - `details` — What shows under a list about the line the cursor is on (`:help plugin-details`)
+- `cards` — Lines of a list that are one choice, such as a question with its answers (`:help plugin-cards`)
 
 `cols` is how many columns a line has before it wraps and `rows` how many rows of content can show at once, above the keys. Lay lines out for them; without them, as from an older Ruvi, don't assume a size. A column is a terminal cell: a wide character, such as `漢`, takes two.
 
@@ -590,6 +591,28 @@ A list can show more about the line its cursor is on, such as the text that the 
 - `lines` — What it says, as the view's own `lines`. The cursor never goes there
 
 Ruvi shows them under the list, below a rule, and changes them as the cursor moves. You send them all with the view and aren't told where the cursor is. The longest one sets the room, so nothing moves, but a long list keeps half of the window. A longer one ends in `…`, and a window with too little room shows only the list. Their lines count for the 10,000 of the view. An older Ruvi ignores `details`.
+
+#### Lines that are one card (`plugin-cards`)
+
+A list can have cards: some lines that belong together and are chosen as one, such as a question, its reason and its answers.
+
+```json
+"cards": [{ "id": "ask-41", "first": 1, "last": 4, "waits": true }],
+"keys": [
+  { "key": "y", "action": "allow", "desc": "allow once", "reads": true },
+  { "key": "o", "action": "open", "desc": "open its chat" }
+]
+```
+
+- `id` — Your name for the card, no other card's. `ui/key` sends it back as `card`. Use it and not `line`: a key can be on its way while you send an update, and then the line is another card's
+- `first` / `last` — Its lines, from 0. Cards are in rising order and share no line
+- `waits` — The card needs the user, and its bar has the color for that. Say it in the text too
+
+Ruvi draws each card as a block with a bar. The cursor goes from card to card and nowhere else, so a view with `cards` can't have `selectable`, `field` or `copy`. `j` and `k` go to the next card, and `<C-d>` and `<C-u>` half a window of rows. A card taller than the window scrolls to its end first. A click anywhere on a card chooses it. After an update without `cursor`, the cursor stays on the card with the same `id`.
+
+A key with `"reads": true` answers the chosen card, so it works only once the user could read it: every row of the card was drawn, the last one `question_delay` ago, with nothing over the window. Until then you get no `ui/key`, and Ruvi scrolls to the first row that wasn't drawn. The user must read a card again when its text changes, or when an update puts it under the cursor in place of another. One that only moves must stand still for `question_delay`. Without a chosen card the key does nothing. Put all that the user has to know in the card: Ruvi doesn't check `details` or other lines.
+
+An older Ruvi ignores `cards` and `reads`, and sends the key at once. If an answer matters, require a Ruvi that has them.
 
 ### Home screen
 
