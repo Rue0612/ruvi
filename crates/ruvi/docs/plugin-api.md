@@ -378,6 +378,31 @@ There, a plugin can do everything you can, so it doesn't start unless its table 
 - **Windows:** use WSL to get the Linux sandbox.
 - **Linux:** only with neither Landlock nor bubblewrap. Otherwise the key changes nothing.
 
+## Limits of memory and processor (`plugin-limits`)
+
+Each plugin has a limit, and its service another. They count all of its processes together.
+
+| Key | For the plugin | For its service |
+| --- | --- | --- |
+| `memory_mb` | `256` | `1024` |
+| `cpu_cores` | `1` | `2` |
+
+```toml
+[plugin.my-plugin]
+memory_mb = 512
+
+[plugin.my-plugin.service]
+memory_mb = 2048
+cpu_cores = 4
+```
+
+- **Memory:** over the limit, all of its processes end. Ruvi says so, and the plugin starts again on its next use, as after any crash. For a service, it says so when the service starts again.
+- **Processor:** at the limit it gets slower, and nothing ends.
+- Both are whole numbers from 1. Only you can set them: a plugin that needs more has to say so in its README. An entry of `[[plugin.<name>.projects]]` can't change them. A change counts from the next start of Ruvi, or of the service.
+- The sandboxes that a service asks for don't count, such as the harness's agents and their builds. They have limits of their own (`:help plugin-service-sandboxes`).
+- A plugin also has at most 2048 processes and threads.
+- The user's systemd sets the limits. Where there is none, or it can't, plugins run without them and Ruvi says so. For a service, the reason is in the log of `ruvi --services`.
+
 ## Environment (`plugin-env`)
 
 A plugin doesn't inherit Ruvi's environment. API keys, tokens and the D-Bus and ssh agent addresses stay out. It gets only:
@@ -726,6 +751,12 @@ A flow is a graph of cards, for a tour or a review:
   - A heading can also be on the board or the timeline, with a `group` or a `stage`. With `opens` set to the map it is on, `<CR>` there goes to the first card under it that waits, or else the first. On its own map a card like that has nothing to enter, so `<CR>` runs its first action.
   - A folder grows out of the card with its id or, on another map, the one that `opens` its map.
   - On a board, a timeline or any other map, both borders are drawn as `none`. Ruvi 0.5.0 and older refuse a flow with either, so ask for a newer Ruvi in your manifest. They ignore `under`.
+- **Several open folders, optional, in `around`:** `mapFolders: [id]` names `open-folder` cards that stay on the screen together, in order, such as the projects that are open. Each is on a `map` of its own, and one of them can be on the outer map. The one the user is in is open; the others show closed, as tabs over it or in a column beside it (`map_folders_layout`, the user's choice).
+  - A closed one shows its title and `lines`. As a tab, it has the lines in one row, one after the other, up to the first run of text that has no room: put the short part first, such as `▲ 3` before ` need you`. In a column it has its `label` too. Its `status` shows only when it is open, in the `side` layout.
+  - The cursor goes on such a folder also when it can do nothing else. Without an `active`, the user starts on the first node, which may be the folder itself: send the card to start on.
+  - A map opened from a card inside one of them, such as a team, fills the tab, and the others come back on the way out.
+  - An id that is no open folder is left out, and fewer than two show as if there were none. When the open one goes away, the user is on the outer map again: put there the folder that never does.
+  - `ui/flow/update` replaces `mapFolders`. An older Ruvi ignores it and shows only the outer map.
 - **From afar (`zo`)**, a card with a `place` keeps its title, the bar and first lines, and any line with a `warn` or `risk` text.
 - **`status`** is on the top border of a card with one, else at the right end of its title.
 - **A card's title** that doesn't fit goes on in the empty lines (`[]`) at the top of `lines`.
@@ -733,7 +764,7 @@ A flow is a graph of cards, for a tour or a review:
 - **`back`, optional, for `around`:** `true` when there is something behind this map, such as another map it was opened from. `-` on the outer map then closes it, as `q` does, and the plugin gets `ui/flow/closed`; it shows what was behind. It is set on `ui/flow/open` only. An older Ruvi ignores it, and `q` still closes.
 - **Where a card shows:** a review's flow only in that review's tab, any other flow in every tab but a map.
 - **Keys of a card, in Normal mode:** `j`/`n`/`l`/`<Down>`/`<Right>` next, `k`/`p`/`h`/`<Up>`/`<Left>` previous (both in the order of `nodes`, whatever the edges say), `1`-`9` a branch, `m` the map, `q`/`<Esc>` close.
-- **Limits:** 8 flows per plugin, 64 nodes and 128 edges (512 and 1024 in any other layout than `tree`, over all its maps), 8 actions (16 on a card) and 8 tags per node, 8 actions of a whole map, 12 filters, 12 columns, 12 stages, 32 folders, 16 ids in `after`. Characters: title 80, body and typed text 512, action label, its hint, its section and group 48, edge label and tag 32, filter and count label 24, label of a column or stage 48, `mapName` 16. A card: 4 lines, 12 runs of text per line (and in `summary`) of up to 120 characters, label 24, name of a map 80, 8 texts in `detail` of up to 512.
+- **Limits:** 8 flows per plugin, 64 nodes and 128 edges (512 and 1024 in any other layout than `tree`, over all its maps), 8 actions (16 on a card) and 8 tags per node, 8 actions of a whole map, 12 filters, 12 columns, 12 stages, 32 `folders`, 32 `mapFolders`, 16 ids in `after`. Characters: title 80, body and typed text 512, action label, its hint, its section and group 48, edge label and tag 32, filter and count label 24, label of a column or stage 48, `mapName` 16. A card: 4 lines, 12 runs of text per line (and in `summary`) of up to 120 characters, label 24, name of a map 80, 8 texts in `detail` of up to 512.
 
 ### Reviews
 

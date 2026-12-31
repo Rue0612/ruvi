@@ -120,11 +120,27 @@ fn text_reads_in_both_themes() {
                 ),
                 ("tab", t.tabline.fg, t.tabline.bg),
                 ("current tab", t.tabline.active_fg, t.tabline.active_bg),
+                (
+                    "tab under the mouse",
+                    t.tabline.hover_text(),
+                    t.tabline.hover_bg,
+                ),
             ]);
         for (key, fg, bg) in pairs {
             let ratio = contrast(fg, bg);
             assert!(ratio >= TEXT_CONTRAST, "{name}: {key} is {ratio:.2}:1");
         }
+    }
+}
+
+/// Regression: the tab under the mouse had the background of the bar.
+#[test]
+fn the_tab_under_the_mouse_is_a_block_in_the_color_of_a_chosen_row() {
+    for (name, _) in FILES {
+        let t = painted(name);
+        assert_eq!(t.tabline.hover_bg, t.dialog_selected_bg, "{name}");
+        assert_ne!(t.tabline.hover_bg, t.tabline.fill_bg, "{name}");
+        assert_ne!(t.tabline.hover_bg, t.tabline.active_bg, "{name}");
     }
 }
 

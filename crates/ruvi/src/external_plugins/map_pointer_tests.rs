@@ -29,7 +29,7 @@ fn with_layout(layout: &str) -> (PluginUi, EditorState) {
         map_smooth_scroll_duration: 100,
         ..RuviConfig::default()
     };
-    ui.maps.set_motion_options(&config);
+    ui.maps.set_options(&config);
     (ui, editor)
 }
 
@@ -128,7 +128,7 @@ fn a_move_from_the_keys_glides_there_and_then_ruvi_is_idle() {
 #[test]
 fn without_smooth_scroll_the_map_jumps() {
     let (mut ui, editor) = with_map();
-    ui.maps.set_motion_options(&RuviConfig {
+    ui.maps.set_options(&RuviConfig {
         map_smooth_scroll: false,
         ..RuviConfig::default()
     });
@@ -163,7 +163,7 @@ fn with_a_moved_card(smooth: bool) -> (PluginUi, EditorState, Instant) {
         map_smooth_scroll_duration: 100,
         ..RuviConfig::default()
     };
-    ui.maps.set_motion_options(&config);
+    ui.maps.set_options(&config);
     let now = Instant::now();
     let update = |ui: &mut PluginUi, node| {
         let flow = ui.flows.sessions()[0].id;

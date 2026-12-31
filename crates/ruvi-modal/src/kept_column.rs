@@ -23,6 +23,19 @@ impl MotionKind {
     }
 }
 
+impl OperatorTarget {
+    /// Whether deleting whole lines with this keeps the column. `d}` from a
+    /// line's start takes whole lines too, but goes to the text. So does `dis`
+    /// on an empty line.
+    pub(crate) const fn keeps_column(&self) -> bool {
+        match self {
+            Self::Motion { motion, .. } => motion.is_linewise(),
+            Self::TextObject { spec, .. } => !matches!(spec.kind, TextObjectKind::Sentence),
+            _ => true,
+        }
+    }
+}
+
 impl Action {
     /// Whether a change of the text by this says nothing about the column: the
     /// commands that run others leave it to them, and `:` commands place the

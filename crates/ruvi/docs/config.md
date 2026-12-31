@@ -165,7 +165,7 @@ external_terminal = ["kitty", "--directory", "{dir}"]
 
 ## Web browser
 
-When a plugin wants to open a web page, such as a sign-in, Ruvi shows the site and the whole address, and opens it only if you say yes. It also opens GitHub's page when you send a review there (`:help review-pull-request`). The command is `browser`:
+When a plugin wants to open a web page, such as a sign-in, Ruvi shows the site and the whole address, and opens it only if you say yes. `gx` asks the same about an address in your text. It also opens GitHub's page when you send a review there (`:help review-pull-request`). The command is `browser`:
 
 ```toml
 browser = ["firefox", "{url}"]
@@ -308,7 +308,7 @@ A small window in the bottom-right corner shows what a server is doing, and whic
 
 ### Hover and go to
 
-- `K` — Documentation in a float; it closes when you move
+- `K` — Documentation in a float; it closes when you move. Links show their text, not their address
 - `<C-k>` in Insert mode — Shows or hides the signature of the call you are typing
 - `grd` / `gd` / `grD` / `grt` / `gri` — Definition, definition, declaration, type, implementation
 - `grr` — References

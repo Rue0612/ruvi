@@ -38,6 +38,8 @@ Every open file has a tab (`:help open-files`).
 - `:ls` / `:buffers` — List the open files, one on each row
 - `:b {name}` / `:buffer` — Go to the open file with that in its name. When several have it, it must start the name, end it, or be all of it
 - `:b {number}` — By the number in `:ls`; `:b #` goes to the file before this one
+- `:enew` — An empty text without a name, in a tab of its own
+- `:saveas {file}` — Save as another file and go on in it. `!` replaces a file that exists (`:help files`)
 
 ## Message History (`:messages`)
 
@@ -74,6 +76,7 @@ They work as in Neovim, on the lines of a range or on the cursor's line. `u` und
 - `:pu[!] [reg]` — Put a register below the line, or above with `!`
 - `:norm[!] {keys}` — Type Normal mode keys, on each line when there is a range (`:%norm A;`). `!` leaves out your own shortcuts
 - `:sort[!] [i][u][n][f][x][o][b] [/pattern/ [r]]` — Sort lines, all of them without a range. `!` reverses, `i` ignores case, `u` drops repeated lines, `n` sorts by number, `f` by decimal, `x` / `o` / `b` by hexadecimal, octal or binary. It skips what the pattern matches, or sorts by it with `r`
+- `:retab[!] [N]` — Rewrite the blanks that have a tab in them, in the whole file without a range: as spaces with `expandtab`, else as tabs. `!` turns runs of spaces into tabs too. With `N`, that is the tab width from then on, and the text still lines up
 - `:g/pattern/command` — Run a command on every line that matches (`:g/TODO/d`)
 - `:v/pattern/command` or `:g!` — On every line that doesn't
 
@@ -145,12 +148,13 @@ When a save that was waiting for the formatter fails while you type a command, `
 ## Full Command List
 
 - `:w` (`:write`), `:wq`, `:x` (`:xit`), `:wa` (`:wall`), `:wqa` (`:wqall`), `:q` (`:quit`), `:qa` (`:qall`), `:cq` (`:cquit`)
-- `:e` (`:edit`), `:ls` (`:buffers`), `:bn` (`:bnext`), `:bp` (`:bprev`, `:bprevious`), `:bd` (`:bdelete`)
+- `:e` (`:edit`), `:ls` (`:buffers`), `:bn` (`:bnext`), `:bp` (`:bprev`, `:bprevious`), `:bd` (`:bdelete`), `:ene` (`:enew`), `:sav` (`:saveas`)
+- `:marks`, `:ju` (`:jumps`) — `:help marks`
 - `:mes` (`:messages`) — `:help :messages`
 - `:conf` (`:confirm`) — Ask about unsaved changes
 - `:noh` (`:nohlsearch`) — Clear the search highlight
 - `:s` (`:substitute`), `:&`, `:&&`, `:~` — `:help search`; they take a range
-- `:d` (`:delete`), `:y` (`:yank`), `:m` (`:move`), `:t` (`:co`, `:copy`), `:>`, `:<`, `:j` (`:join`), `:pu` (`:put`), `:norm` (`:normal`), `:sor` (`:sort`), `:g` (`:global`), `:v` (`:vglobal`) — They take a range
+- `:d` (`:delete`), `:y` (`:yank`), `:m` (`:move`), `:t` (`:co`, `:copy`), `:>`, `:<`, `:j` (`:join`), `:pu` (`:put`), `:norm` (`:normal`), `:sor` (`:sort`), `:ret` (`:retab`), `:g` (`:global`), `:v` (`:vglobal`) — They take a range
 - `:!`, `:r !` (`:read`) — Run a program; they take a range
 - `:cd` (`:chd`, `:chdir`), `:pw` (`:pwd`) — The working directory
 - `:sp` (`:split`), `:vs` (`:vsplit`), `:clo` (`:close`), `:on` (`:only`)

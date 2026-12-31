@@ -25,7 +25,7 @@ Every key, with its type, default and use. Keys in a `[table]` are written `tabl
 - `home` — String, `""` (none). Plugin that draws the home screen when Ruvi starts with no file. It must also be listed as `[plugin.<name>]` with `allow = ["ui"]`. The `config.toml` Ruvi writes on the first start uses `"ruvi-home"`
 - `[images]` — `paste_key`, `paste`, `open` and `max_bytes`, for images sent to a chat (`:help images`)
 - `external_terminal` — Array of strings, `["alacritty", "--working-directory={dir}"]`. Command for `<leader>tt`; `{dir}` is the file's folder. The program is a name in `$PATH` or a full path. `[]` turns the key off
-- `browser` — Array of strings, `["xdg-open", "{url}"]` (`"open"` on macOS). Command that opens a web page a plugin asks for, once you say yes, and GitHub's page for a pull request; `{url}` is its address
+- `browser` — Array of strings, `["xdg-open", "{url}"]` (`"open"` on macOS). Command that opens a web page that a plugin asks for or that `gx` finds, once you say yes, and GitHub's page for a pull request; `{url}` is its address
 - `review_pull_request` — Bool, `true`. Finishing a review offers to send what you accepted to GitHub, as a pull request (`:help review-pull-request`). `false` always writes it to your files
 
 ## Windows & Display
@@ -46,6 +46,7 @@ Every key, with its type, default and use. Keys in a `[table]` are written `tabl
 - `map_smooth_scroll` — Boolean, `true`. The map tab glides when its view or one of its cards moves, instead of jumping (`:help map-tab`)
 - `map_smooth_scroll_duration` — Integer, `150`. How long that glide takes, in milliseconds
 - `map_transition_duration` — Integer, `300`. How long the cards of a map take to go to their places in another view, map or folder, in milliseconds. `0` puts them there at once, and so does `map_smooth_scroll = false` (`:help map-board`)
+- `map_folders_layout` — String, `"tabs"`. Where a map with several open projects has the closed ones (`:help map-cards`): `"tabs"` over the open one, in an order that never changes; `"side"` in a column beside it, with more about each. A window with fewer than 80 columns always has tabs
 - `signcolumn` — String, `"yes"`. `"no"` hides the sign column
 - `foldcolumn` — Bool, `true`. Clickable fold markers (`▾` open, `▸` closed)
 - `foldlevel` — Integer, `99`. No effect; folds start open

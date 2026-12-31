@@ -41,3 +41,30 @@ fn name_and_bytes_must_agree_and_the_size_must_fit() {
     assert_eq!(inspect(&png, 3), None);
     assert_eq!(inspect(dir.path(), 1024), None);
 }
+
+#[test]
+fn non_image_extensions_never_open_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let rs_file = dir.path().join("main.rs");
+    let svg_file = dir.path().join("icon.svg");
+    let no_ext = dir.path().join("README");
+    let disguised = dir.path().join("script.sh");
+    for path in [&rs_file, &svg_file, &no_ext, &disguised] {
+        std::fs::write(path, png_bytes(4, 5)).unwrap();
+    }
+
+    let ((), opens) = count_opens(|| {
+        for path in [&rs_file, &svg_file, &no_ext, &disguised] {
+            assert_eq!(inspect(path, 1024), None);
+        }
+        assert_eq!(inspect(dir.path(), 1024), None);
+    });
+    assert_eq!(opens, 0, "unsupported extensions must not open files");
+
+    // A mismatched supported extension still opens once and rejects on bytes.
+    let wrong_ext = dir.path().join("photo.JPEG");
+    std::fs::write(&wrong_ext, png_bytes(4, 5)).unwrap();
+    let (res, opens) = count_opens(|| inspect(&wrong_ext, 1024));
+    assert_eq!(res, None);
+    assert_eq!(opens, 1);
+}

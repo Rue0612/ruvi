@@ -8,7 +8,7 @@ use ruvi_core::pull_request::{Identity, branch_for};
 use super::dialog::DialogResolution;
 use super::review::Body;
 use crate::external_plugins::ReviewAt;
-use crate::external_plugins::browser::open_page;
+use crate::external_plugins::browser;
 use crate::external_plugins::confirm::sanitize_line;
 use crate::external_plugins::review_pull::{PullRequest, SendEnd};
 use crate::*;
@@ -171,7 +171,7 @@ pub(crate) fn ended(
                 let files: Vec<_> = sent.joined.iter().map(|file| sanitize_line(file)).collect();
                 format!(" Read again, newer code was there: {}.", files.join(", "))
             };
-            match open_page(&page, &config.browser) {
+            match browser::start(&page, &config.browser) {
                 Ok(()) => format!("{done} {branch}.{joined} {next}"),
                 Err(why) => format!("{done} {branch}.{joined} But {why}: {page}"),
             }

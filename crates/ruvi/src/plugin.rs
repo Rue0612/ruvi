@@ -143,6 +143,12 @@ pub trait Plugin: Any {
         false
     }
 
+    /// `true` while the plugin has the keys on a part of the editor's own
+    /// frame, so the cursor that the frame drew there stays.
+    fn keeps_cursor(&self) -> bool {
+        false
+    }
+
     /// Handles a key while the plugin has focus.
     fn handle_key(&mut self, _key: KeyPress, _cx: &mut PluginContext<'_>) {}
 

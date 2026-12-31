@@ -516,9 +516,10 @@ pub struct RuviConfig {
     pub map_smooth_scroll: bool,
     /// How long that glide takes, in milliseconds (`150`).
     pub map_smooth_scroll_duration: u64,
-    /// How long the cards of a map take to go to their places in another view
-    /// or map, in milliseconds. 0 puts them there at once.
+    /// How long cards take to go to another view or map, in ms (0 at once).
     pub map_transition_duration: u64,
+    /// Where the closed folders of a map stand (`"tabs"`).
+    pub map_folders_layout: ruvi_core::flow::map::MapFoldersLayout,
     /// How j and k move in a plugin's chat (`"mixed"`).
     pub chat_move: ChatMoveName,
     /// The tallest block j and k skip in one step with `"mixed"`, as a
@@ -651,6 +652,7 @@ impl Default for RuviConfig {
             map_smooth_scroll: true,
             map_smooth_scroll_duration: 150,
             map_transition_duration: 300,
+            map_folders_layout: ruvi_core::flow::map::MapFoldersLayout::Tabs,
             chat_move: ChatMoveName::Mixed,
             chat_block_max_height: DEFAULT_CHAT_BLOCK_MAX_HEIGHT,
             confirm: true,
@@ -787,17 +789,6 @@ impl RuviConfig {
         Duration::from_millis(self.question_delay)
     }
 
-    /// Converts search-related config fields into [`ruvi_modal::SearchOptions`].
-    #[must_use]
-    pub const fn to_search_options(&self) -> ruvi_modal::SearchOptions {
-        ruvi_modal::SearchOptions {
-            ignorecase: self.ignorecase,
-            smartcase: self.smartcase,
-            wrapscan: self.wrapscan,
-            hlsearch: self.hlsearch,
-        }
-    }
-
     /// Gives a new buffer the `expandtab`, `shiftwidth` and `fixendofline`
     /// defaults; an `.editorconfig` or the indent guess may still change them
     /// per file.
@@ -805,16 +796,6 @@ impl RuviConfig {
         options.expandtab = self.expandtab;
         options.shiftwidth = self.shiftwidth;
         options.insert_final_newline = self.fixendofline;
-    }
-
-    /// Converts `inccommand` string into [`ruvi_modal::IncCommandMode`].
-    #[must_use]
-    pub fn inccommand_mode(&self) -> ruvi_modal::IncCommandMode {
-        if self.inccommand.eq_ignore_ascii_case("nosplit") || self.inccommand.is_empty() {
-            ruvi_modal::IncCommandMode::NoSplit
-        } else {
-            ruvi_modal::IncCommandMode::Split
-        }
     }
 }
 
@@ -839,6 +820,7 @@ mod log_file;
 mod lsp_progress;
 mod packages;
 mod paths;
+mod search;
 mod tab_close;
 mod trusted_roots;
 mod which_key;

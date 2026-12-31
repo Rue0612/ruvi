@@ -7,8 +7,9 @@
 use super::super::card::{FlowBorder, FlowCardState};
 use super::super::session::FlowSession;
 use super::around::{MIN_CARD_WIDTH, card_box};
+use super::folders::MapFolders;
 use super::nav::MapDirection;
-use super::{MapBox, MapBoxKind, MapLayout, MapSizes, MapView, placed};
+use super::{MapBox, MapBoxKind, MapLayout, MapSizes, MapView, folder_row, placed};
 use crate::flow::{FlowLayout, FlowStyle};
 
 /// Empty columns at both sides of the folder.
@@ -52,13 +53,14 @@ fn is_frame(session: &FlowSession, node: usize, folder: usize) -> bool {
 }
 
 /// Whether the cursor can be on `node`. It skips a folder or a heading that
-/// has nothing to do or to answer.
+/// has nothing to do or to answer, unless other folders are around it.
 fn is_choosable(session: &FlowSession, node: usize, folder: usize) -> bool {
     let has_use =
         |card: &FlowCardState| card.waits || (card.opens.is_some() && card.opens != card.map);
     !is_frame(session, node, folder)
         || !session.nodes[node].actions.is_empty()
         || card(session, node).is_some_and(has_use)
+        || (node == folder && folder_row::holds(session, folder))
 }
 
 /// A heading and the cards under it.
@@ -159,14 +161,19 @@ fn frame_box(
 }
 
 /// The boxes in `folder`, from top to bottom, and the row after the last one.
-fn place(session: &FlowSession, folder: usize, room: usize) -> (Vec<MapBox>, usize) {
-    let left = EDGE + PAD;
+/// The first one stands at `(left, top)`.
+fn place(
+    session: &FlowSession,
+    folder: usize,
+    (left, top): (usize, usize),
+    room: usize,
+) -> (Vec<MapBox>, usize) {
     let (count, width) = columns(room);
     let groups = groups(session, folder);
     let has_headings = groups.iter().any(|group| group.heading.is_some());
     let gap = if has_headings { ROW_GAPS.1 } else { ROW_GAPS.0 };
     let mut boxes = Vec::new();
-    let (mut y, mut end) = (AIR + HEAD_ROWS, AIR + HEAD_ROWS);
+    let (mut y, mut end) = (top, top);
     for group in groups {
         if let Some(heading) = group.heading {
             let at = (left - HEADING_BAR, y);
@@ -232,24 +239,36 @@ pub(super) fn layout(
     view: &MapView,
     sizes: MapSizes,
 ) -> MapLayout {
-    let sides = 2 * (EDGE + PAD);
+    let beside = folder_row::lay_out(session, folder, view.folders, sizes);
+    let (folders, left, cols, rows) = beside.map_or_else(
+        || (MapFolders::default(), 0, 0, 0),
+        |beside| (beside.folders, beside.left, beside.cols, beside.rows),
+    );
+    let sides = 2 * (EDGE + PAD) + cols;
     let room = sizes.view.0.saturating_sub(sides).max(MIN_CARD_WIDTH);
-    let (boxes, end) = place(session, folder, room);
+    let (x, y) = (left + EDGE, rows + AIR);
+    let (boxes, end) = place(session, folder, (x + PAD, y + HEAD_ROWS), room);
     // Never smaller than the view, which it fills.
     let height = (end + FOOT_ROWS + AIR).max(sizes.view.1);
-    let mut block = frame_box(session, (folder, folder), (EDGE, AIR), room + 2 * PAD);
+    let mut block = frame_box(session, (folder, folder), (x, y), room + 2 * PAD);
     block.kind = MapBoxKind::Open;
-    block.height = height - 2 * AIR;
+    block.height = height - y - AIR;
     let mut map = MapLayout {
         width: room + sides,
         height,
         boxes,
         block: Some(block),
+        folders,
         shape: FlowLayout::Around,
         ..MapLayout::default()
     };
     let name = card(session, folder).and_then(|card| card.map.as_deref());
     mark(&mut map, session, view, first_to_see(session, name));
+    let is_on = map.is_on_folder();
+    let open = map.folders.open;
+    if let Some(tab) = map.folders.boxes.get_mut(open) {
+        tab.selected = is_on;
+    }
     map
 }
 

@@ -305,7 +305,9 @@ pub(crate) fn draw_layers(
             rename.open_at(grid.cursor_pos());
         }
         // The text box below no longer has the keyboard.
-        grid.set_cursor(None, CursorShape::Block);
+        if !plugins.keeps_cursor() {
+            grid.set_cursor(None, CursorShape::Block);
+        }
     }
     plugins.render(grid, theme);
     if let Some(ui) = ui.filter(|ui| ui.step_card_here(editor)) {
