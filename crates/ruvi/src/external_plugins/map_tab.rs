@@ -108,6 +108,7 @@ impl MapTabs {
             if let Some(code) = &gone.code {
                 map_code::drop_copy(editor, code);
             }
+            let _ = editor.delete_buffer(gone.buffer, true);
             changed = true;
         }
         self.tabs.retain(|t| open.contains(&t.tab));

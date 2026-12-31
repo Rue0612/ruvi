@@ -164,3 +164,23 @@ fn the_keys_go_to_the_card_beside() {
         assert_eq!(view.selected.as_deref(), Some(to));
     }
 }
+
+/// A card with no place takes one beside the first, which can be to its left:
+/// no two cards share a cell.
+#[test]
+fn a_card_with_no_place_has_a_cell_of_its_own() {
+    let mut session = session(&[], "0.0");
+    for id in ["new", "other"] {
+        let mut new = node(0, 0);
+        new.id = id.to_owned();
+        new.card.as_mut().unwrap().place = None;
+        session.nodes.push(new);
+    }
+    let map = MapView::default().layout(&session, SIZES);
+    let cells: std::collections::BTreeSet<_> = map.boxes.iter().map(|b| (b.x, b.y)).collect();
+    assert_eq!(cells.len(), session.nodes.len());
+    let ends = map.boxes.iter().map(|b| (b.x + b.width, b.y + b.height));
+    for (right, bottom) in ends {
+        assert!(right <= map.width && bottom <= map.height);
+    }
+}

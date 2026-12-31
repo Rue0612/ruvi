@@ -36,6 +36,12 @@ const CROSSING: usize = 12;
 /// Most cells a search looks at, so that a crowded map still draws at once.
 /// A line that would take more is as one with no way through.
 const MOST_LOOKS: usize = 100_000;
+/// The same for all the searches of a map together: a map of hundreds of
+/// linked cards would else hold the editor for seconds. Links after that
+/// take the usual path when nothing is in its way, and else are left out.
+pub(super) const ALL_LOOKS: usize = 1_000_000;
+/// Cells of a window that are as much work to set up as one look.
+const CELLS_A_LOOK: usize = 16;
 /// How far round its two cards a path may go, in columns and rows.
 const MARGIN: At = (40, 12);
 /// What `cells` cost to read: their length, and their corners.
@@ -59,6 +65,16 @@ fn direct(a: &MapBox, b: &MapBox) -> usize {
     gap(a.x, a.width, b.x, b.width) * COSTS.0 + gap(a.y, a.height, b.y, b.height) * COSTS.1
 }
 
+/// The least a way from `card` to `at` costs.
+fn gap(card: &MapBox, (x, y): At) -> usize {
+    let off = |start: usize, long: usize, at: usize| {
+        start
+            .saturating_sub(at)
+            .max(at.saturating_sub(start + long))
+    };
+    off(card.x, card.width, x) * COSTS.0 + off(card.y, card.height, y) * COSTS.1
+}
+
 /// The part of the map a search covers, and what is in each of its cells.
 struct Window<'a> {
     left: usize,
@@ -71,6 +87,10 @@ struct Window<'a> {
     own: &'a BTreeSet<At>,
     /// Whether no other card's line with a style may be crossed.
     apart: bool,
+    /// The two cards, and the longest a line between them may be when it has
+    /// to keep apart. No search goes where every way is longer.
+    ends: (&'a MapBox, &'a MapBox),
+    longest: usize,
 }
 
 impl Window<'_> {
@@ -82,7 +102,12 @@ impl Window<'_> {
     fn open(&self, at: At) -> bool {
         let styled = |pipe: &Pipe| pipe.rank != Rank::Plain;
         let shut = self.apart && !self.own.contains(&at) && self.lines.get(&at).is_some_and(styled);
-        !shut && self.index(at).is_some_and(|i| !self.card[i])
+        !shut && self.index(at).is_some_and(|i| !self.card[i]) && !self.is_far(at)
+    }
+
+    /// Whether every line through `at` would be too long.
+    fn is_far(&self, at: At) -> bool {
+        self.apart && gap(self.ends.0, at) + gap(self.ends.1, at) > self.longest
     }
 
     /// The arms of another card's line at `at`.
@@ -142,8 +167,9 @@ struct Path {
     enters: (Side, usize),
 }
 
-/// The cheapest path between two cards in `window`.
-fn search(window: &Window<'_>, from: &MapBox, to: &MapBox) -> Option<Path> {
+/// The cheapest path between two cards in `window`, with at most `left`
+/// looks, which goes down by those it took.
+fn search(window: &Window<'_>, from: &MapBox, to: &MapBox, left: &mut usize) -> Option<Path> {
     let states = window.card.len() * STEPS.len();
     let mut cost = vec![usize::MAX; states];
     let mut came: Vec<Option<(At, usize)>> = vec![None; states];
@@ -164,9 +190,10 @@ fn search(window: &Window<'_>, from: &MapBox, to: &MapBox) -> Option<Path> {
     let mut looks = 0;
     while let Some(Reverse((spent, at, step))) = next.pop() {
         looks += 1;
-        if looks > MOST_LOOKS {
+        if looks > MOST_LOOKS || *left == 0 {
             break;
         }
+        *left -= 1;
         if state(at, step).is_none_or(|s| cost[s] < spent) {
             continue;
         }
@@ -224,6 +251,11 @@ fn search(window: &Window<'_>, from: &MapBox, to: &MapBox) -> Option<Path> {
 }
 
 impl Pipes<'_> {
+    /// The longest a line may be that is `straight` with nothing in its way.
+    fn longest(&self, straight: usize) -> usize {
+        straight * 3 / 2 + self.detour * COSTS.0
+    }
+
     /// Draws one link from a card to another beside the middle. `own` has the
     /// cells of those drawn before it from the same card. With `apart`, draws
     /// it only if it crosses no other card's line and takes no long way
@@ -242,7 +274,7 @@ impl Pipes<'_> {
         if !self.is_clean(&usual, (from, to), (own, apart)) {
             if let Some(path) = self.around(from, to, (own, apart)) {
                 let cost = length(path.cells.iter().map(|c| c.1));
-                if apart && cost > straight * 3 / 2 + self.detour * COSTS.0 {
+                if apart && cost > self.longest(straight) {
                     return None;
                 }
                 self.follow(&path, (from, to), color, own);
@@ -318,7 +350,7 @@ impl Pipes<'_> {
 
     /// A path through the gaps from `from` to `to`.
     fn around(
-        &self,
+        &mut self,
         from: &MapBox,
         to: &MapBox,
         (own, apart): (&BTreeSet<At>, bool),
@@ -329,6 +361,11 @@ impl Pipes<'_> {
         let bottom = (from.y + from.height).max(to.y + to.height) + MARGIN.1;
         let (right, bottom) = (right.min(self.size.0), bottom.min(self.size.1));
         let (width, height) = (right.saturating_sub(left), bottom.saturating_sub(top));
+        let setup = width * height / CELLS_A_LOOK;
+        let Some(mut looks) = self.looks.checked_sub(setup) else {
+            self.looks = 0;
+            return None;
+        };
         let mut card = vec![false; width * height];
         for b in self.boxes {
             for y in b.y.max(top)..(b.y + b.height).min(bottom) {
@@ -346,8 +383,12 @@ impl Pipes<'_> {
             lines: &self.cells,
             own,
             apart,
+            ends: (from, to),
+            longest: self.longest(direct(from, to)),
         };
-        search(&window, from, to)
+        let path = search(&window, from, to, &mut looks);
+        self.looks = looks;
+        path
     }
 }
 
