@@ -37,7 +37,7 @@ rust = "#fab387"
 - `float_border_fg` — Float border
 - `float_title_fg` — Float title
 - `float_fg` — Float text
-- `float_bg` — Float background. Dialogs and menus mix a little of `fg` into it
+- `float_bg` — Float background, and that of text fields. Without `dialog_bg`, boxes mix a little of `fg` into it
 - `whitespace_fg` — Visible whitespace (`listchars`)
 - `tilde_fg` — `~` after the end of the file
 - `foldcolumn_fg` — Fold markers
@@ -51,6 +51,8 @@ rust = "#fab387"
 - `progress_running_fg` — Running job in the progress window
 - `progress_done_fg` — Finished job in the progress window
 - `dialog_key_fg` — Shortcut letters and keys in a dialog or menu
+- `dialog_bg` — Background of every box: dialogs, menus, lists and cards. Left out, it is `float_bg` moved 12% toward `fg`
+- `dialog_match_fg` — Letters that a search found in a list. Left out, `statusline_mode_bg`, and `float_border_fg` in the file tree
 - `more_msg_fg` — Which lines of a long question or window are shown
 - `dialog_selected_bg` — Selected row of a list, menu or dialog
 - `dialog_selected_fg` — Text of that row. With it the row is a full block of color, set apart by a stripe and a gap at its left: all its text is bold and in this color, and only the letters a search found keep their hue, made dark or light enough to read. Pick one with a contrast of 4.5:1 or more. Left out, as in the built-in themes, every text keeps its own color and the row has a thin bar
@@ -80,8 +82,8 @@ rust = "#fab387"
 - `statusline_replace_bg` — Mode background in Replace mode
 - `statusline_command_bg` — Mode background in Command mode
 - `statusline_other_bg` — Mode background in other modes
-- `statusline_devinfo_fg` — Git, diagnostics and file info text
-- `statusline_devinfo_bg` — Git, diagnostics and file info background
+- `statusline_devinfo_fg` — Git branch, search count and file info text
+- `statusline_devinfo_bg` — Git branch, search count and file info background
 - `undercurl_warn`, `undercurl_error`, `undercurl_info`, `undercurl_hint` — File tree badges, which nothing shows yet. Underlines in the text use `diagnostic_error_fg` and `diagnostic_warn_fg`
 - `visual_bg` — Selection background
 - `word_bg` — Uses of what the cursor rests on (`:help lsp`). Left out of a theme that sets `visual_bg`, it takes that color
@@ -110,6 +112,7 @@ rust = "#fab387"
 - `map_waiting_bg` — With `map_blocks`, a card that waits for you, and how many do. Its text is the theme color that reads best on it. Unset, it is `plugin_warn_fg`
 - `plugin_accent_fg`, `plugin_key_fg`, `plugin_muted_fg`, `plugin_ok_fg`, `plugin_warn_fg`, `plugin_error_fg`, `plugin_info_fg`, `plugin_brand_fg`, `plugin_brand_dark_fg` — Plugin styles, in windows, home, map and review: `accent`, `key`, `muted`, `ok`, `warn`, `error`, `info`, `brand`, `brand-dark`. `normal` and `title` use `float_fg` and `float_title_fg`. See "Plugin colors" below
 - `transcript_panel_bg`, `transcript_selected_bg` — Chat (`:help harness-chat`): panels, and the selected block. Set both or neither. With neither, they are `float_bg` moved 5% and 12% toward `fg`; with only one, Ruvi warns and ignores it
+- `transcript_selected_fg` — Text of the selected block of a chat. With it the block has one text color, and a stripe and a gap at its left, as a row with `dialog_selected_fg`. Set it together with `transcript_selected_bg`, with a contrast of 4.5:1 or more. Left out, every text keeps its own color
 - `indent_guide_fg` — Indent guides
 - `indent_scope_fg` — Guide and underline of the current scope
 - `todo_fix_fg`, `todo_todo_fg`, `todo_hack_fg`, `todo_warn_fg`, `todo_perf_fg`, `todo_test_fg`, `todo_note_fg`, `todo_keyword_fg` — Todo badges (`:help todo_comments`)

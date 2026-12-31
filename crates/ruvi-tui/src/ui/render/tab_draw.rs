@@ -51,9 +51,12 @@ pub(super) fn draw_tab(grid: &mut CellGrid, span: &TabSpan, tab_close: &TabClose
     let _ = write_span(grid, 0, start, end, &blank, fg, bg, mods);
     let apart = span.active || span.hovered;
     if span.preview {
-        // Dots in a block's color can be too faint on the bar.
-        let bar = if apart { t.fill_bg } else { bg };
-        let _ = write_span(grid, 0, start, end, PREVIEW_STRIPE, t.fg, bar, mods);
+        let (dots, bar) = if apart {
+            (t.dots(bg, fg), t.fill_bg)
+        } else {
+            (fg, bg)
+        };
+        let _ = write_span(grid, 0, start, end, PREVIEW_STRIPE, dots, bar, mods);
     } else if apart {
         draw_stripe(grid, span, bg, t.fill_bg, mods);
     }

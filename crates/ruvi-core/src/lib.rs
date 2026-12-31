@@ -39,6 +39,7 @@ mod layout_neighbor;
 pub mod list_panel;
 pub mod list_scroll;
 pub mod message_pager;
+mod moved_lines;
 pub(crate) mod no_links;
 pub mod overlays;
 #[cfg(feature = "treesitter")]

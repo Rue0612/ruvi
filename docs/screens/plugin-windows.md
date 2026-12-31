@@ -73,7 +73,7 @@ The keys are fixed. The plugin's own keys are listed in the window.
 
 | What | Theme key |
 | --- | --- |
-| Box | `float_bg` mixed with `fg` |
+| Box | `dialog_bg`, or `float_bg` mixed with `fg` |
 | Title, text | `float_fg` |
 | Bar | `gutter_fg` |
 | Selected row and its bar | `dialog_selected_bg`, `dialog_selected_fg` if the theme sets it ([decision 0128](../decisions/0128-the-selected-row-can-be-a-full-block.md)), `float_border_fg` |

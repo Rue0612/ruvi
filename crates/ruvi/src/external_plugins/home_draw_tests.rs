@@ -1,7 +1,7 @@
 use ruvi_core::editor::EditorState;
 use ruvi_core::layout::Rect;
 use ruvi_protocols::plugin::{HomeContent, HomeItem, HomeItemKind, Span, Style, TabRef};
-use ruvi_tui::ui::{CellGrid, Color, UiTheme};
+use ruvi_tui::ui::{BoxColors, CellGrid, Color, UiTheme};
 
 use super::{HomeHit, HomeLayout, Shown, render, wrap};
 use crate::external_plugins::home_tab::HomeTabs;
@@ -182,7 +182,10 @@ fn the_chosen_line_takes_the_text_color_of_the_theme() {
     let (sand, night) = (Color::Rgb(174, 167, 152), Color::Rgb(21, 21, 21));
     let theme = UiTheme {
         dialog_selected_bg: sand,
-        dialog_selected_fg: Some(night),
+        boxes: BoxColors {
+            selected_fg: Some(night),
+            ..BoxColors::UNSET
+        },
         ..UiTheme::default()
     };
     let (_, grid) = draw_with(AREA, content(3), &theme);

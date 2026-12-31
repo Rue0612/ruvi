@@ -10,6 +10,8 @@ use super::ModernInput;
 
 /// Width below which the full path switches to the relative path.
 const FILENAME_TRUNC: u16 = 140;
+/// After the name of a file with unsaved changes.
+const UNSAVED: &str = " ●";
 /// Search counts above this show as `>99`, like Neovim's `searchcount()` default.
 const SEARCH_MAX_COUNT: usize = 99;
 
@@ -76,16 +78,6 @@ pub(super) fn truncate_start(text: &str, max: usize) -> String {
     out
 }
 
-pub(super) fn format_diagnostics(counts: [usize; 4]) -> String {
-    ['E', 'W', 'I', 'H']
-        .iter()
-        .zip(counts)
-        .filter(|&(_, n)| n > 0)
-        .map(|(sign, n)| format!("{sign}{n}"))
-        .collect::<Vec<_>>()
-        .join(" ")
-}
-
 pub(super) fn format_fileinfo(input: &ModernInput<'_>, detailed: bool) -> String {
     let Some(ft) = input.filetype.filter(|ft| !ft.is_empty() && !input.view) else {
         return String::new();
@@ -119,7 +111,7 @@ pub(super) fn format_raw_filename(input: &ModernInput<'_>) -> String {
     };
     let mut name = path.unwrap_or("[No Name]").to_owned();
     if input.dirty {
-        name.push_str("[+]");
+        name.push_str(UNSAVED);
     }
     if input.readonly {
         name.push_str("[RO]");

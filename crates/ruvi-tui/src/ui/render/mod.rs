@@ -43,8 +43,8 @@ pub use self::rounded_box::draw_rounded_box;
 use self::substitute_preview::render_substitute_preview;
 pub(crate) use self::theme::mix;
 pub use self::theme::{
-    ChatColors, DiagnosticBlocks, DiffTheme, FileIconKind, FileIconPalette, MapTheme, PluginColors,
-    PluginRole, SyntaxPalette, SyntaxStyle, TablineTheme, UiTheme,
+    BoxColors, ChatColors, DiagnosticBlocks, DiffTheme, FileIconKind, FileIconPalette, MapTheme,
+    PluginColors, PluginRole, SyntaxPalette, SyntaxStyle, TablineTheme, UiTheme,
 };
 use self::virtual_rows::Between;
 
@@ -72,7 +72,7 @@ use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use crate::ui::grid::{CellGrid, CellModifiers, Color, CursorShape};
 use crate::ui::sanitize::{sanitize_char, sanitize_text};
-use crate::ui::statusline::{ModeKind, ModernInput, Role, modern_pieces};
+use crate::ui::statusline::{GitCount, ModeKind, ModernInput, Role, modern_pieces};
 use crate::ui::tabline::layout_tabline;
 
 /// Computes the gutter column width (`signcolumn` + line numbers + fold markers)

@@ -142,6 +142,7 @@ impl ChatColors {
         Self {
             panel_bg: Some(Color::Rgb(36, 40, 54)),     // #242836
             selected_bg: Some(Color::Rgb(82, 90, 124)), // #525A7C (2.2:1 vs panel_bg)
+            selected_fg: None,
         }
     }
 }
@@ -236,7 +237,7 @@ impl UiTheme {
             progress_done_fg: Color::Rgb(166, 255, 178),
             dialog_key_fg: Color::Rgb(255, 240, 128),
             dialog_selected_bg: Color::Rgb(82, 90, 124), // #525A7C (3.10:1 vs black)
-            dialog_selected_fg: None,
+            boxes: BoxColors::UNSET,
             more_msg_fg: Color::Rgb(166, 255, 178),
             statusline_insert_bg: Color::Rgb(166, 255, 178),
             statusline_visual_bg: Color::Rgb(245, 212, 255),

@@ -96,6 +96,17 @@ pub(super) fn audited_chrome_text_pairs(t: &UiTheme) -> Vec<(&'static str, Color
             t.statusline_mode_fg,
             t.statusline_mode_bg,
         ),
+        ("git.added on statusline_bg", t.git.added, t.statusline_bg),
+        (
+            "git.changed on statusline_bg",
+            t.git.changed,
+            t.statusline_bg,
+        ),
+        (
+            "git.deleted on statusline_bg",
+            t.git.deleted,
+            t.statusline_bg,
+        ),
         (
             "statusline_devinfo_fg on statusline_devinfo_bg",
             t.statusline_devinfo_fg,

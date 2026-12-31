@@ -90,6 +90,19 @@ impl TablineTheme {
             .unwrap_or_else(|| faded(self.active_fg, self.active_bg))
     }
 
+    /// Color of the dotted stripe beside a tab that is set apart, with the
+    /// background `block` and the text `name`: the first of the two that reads
+    /// on the bar, or else the quiet color of the other tabs' names.
+    #[must_use]
+    pub fn dots(&self, block: Color, name: Color) -> Color {
+        [block, name]
+            .into_iter()
+            .find(|&color| {
+                contrast(color, self.fill_bg).is_some_and(|found| found >= LEAST_CONTRAST)
+            })
+            .unwrap_or(self.fg)
+    }
+
     /// Color of the word `preview` on a tab under the mouse.
     #[must_use]
     pub fn hover_preview_gray(&self) -> Color {
@@ -142,6 +155,17 @@ mod tests {
             assert_ne!(hover, theme.hover_text());
             assert!(contrast(hover, theme.hover_bg).unwrap() >= LEAST_CONTRAST);
         }
+    }
+
+    #[test]
+    fn the_dots_take_the_first_color_that_reads_on_the_bar() {
+        let (light, dark) = (Color::Rgb(240, 240, 240), Color::Rgb(40, 40, 40));
+        let mut theme = TablineTheme::catppuccin_mocha();
+        assert_eq!(theme.dots(light, dark), light);
+        assert_eq!(theme.dots(dark, light), light);
+        assert_eq!(theme.dots(dark, dark), theme.fg);
+        theme.fill_bg = Color::Reset;
+        assert_eq!(theme.dots(light, dark), theme.fg, "an unknown bar");
     }
 
     #[test]

@@ -2,7 +2,7 @@
 //! from, and a size that follows the text.
 
 use ruvi_protocols::plugin::{Style, View, ViewField, ViewKind};
-use ruvi_tui::ui::{CellGrid, CellModifiers, Color, UiTheme};
+use ruvi_tui::ui::{BoxColors, CellGrid, CellModifiers, Color, UiTheme};
 
 use crate::plugin::Plugin as _;
 
@@ -152,7 +152,10 @@ fn the_selected_row_takes_the_text_color_of_the_theme() {
     let night = Color::Rgb(21, 21, 21);
     let theme = UiTheme {
         dialog_selected_bg: Color::Rgb(174, 167, 152),
-        dialog_selected_fg: Some(night),
+        boxes: BoxColors {
+            selected_fg: Some(night),
+            ..BoxColors::UNSET
+        },
         ..UiTheme::default()
     };
     let mut grid = CellGrid::new(80, 24);

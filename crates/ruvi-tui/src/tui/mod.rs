@@ -1,5 +1,6 @@
 //! Terminal backend on `termina`, DEC 2026 frame serializer, and `SIGTSTP`.
 
+mod doubtful_width;
 pub mod terminal;
 
 pub use terminal::{
