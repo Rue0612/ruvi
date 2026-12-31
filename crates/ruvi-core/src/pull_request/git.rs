@@ -12,6 +12,7 @@ use super::join::{Outcome, join};
 use super::project::no_filter;
 use super::settings::{Settings, env};
 use crate::git_internals::REPOSITORY_ENV;
+use crate::sandbox::system_command;
 use crate::timed::run_with_files;
 
 /// Most that a `git` may print, and the largest file that can be joined.
@@ -95,8 +96,8 @@ impl Scratch {
     }
 
     /// A `git` that knows nothing of the project.
-    fn command(&self) -> Command {
-        let mut command = Command::new("git");
+    pub(super) fn command(&self) -> Command {
+        let mut command = system_command("git");
         command.current_dir(self.dir.path());
         for name in REPOSITORY_ENV {
             command.env_remove(name);

@@ -2,6 +2,21 @@
 
 use super::*;
 
+/// Git, SSH and the signing program are never looked up in a folder that is
+/// relative to the current one, which can be the project.
+#[test]
+fn its_programs_are_the_systems() {
+    let world = World::new();
+    let end = Instant::now() + READ_LIMIT;
+    let scratch = Scratch::new(&world.to().address, &Settings::default(), false, end).unwrap();
+    let git = scratch.command();
+    assert!(Path::new(git.get_program()).is_absolute());
+    let mut set = git.get_envs();
+    let path = set.find_map(|(name, value)| (name == "PATH").then_some(value?));
+    let mut dirs = std::env::split_paths(path.unwrap());
+    assert!(dirs.all(|dir| dir.is_absolute()));
+}
+
 /// The objects of a project say nothing of what is on the remote.
 #[test]
 fn the_texts_come_from_the_remote() {
