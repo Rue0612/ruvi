@@ -131,7 +131,7 @@ pub(super) fn draw_view(
     let view = shown.view;
     // A panel stands beside the text, which stays readable.
     if view.kind == ViewKind::Float {
-        grid.dim();
+        grid.dim(theme);
     }
     let title = layout::title(view);
     let block = Block {

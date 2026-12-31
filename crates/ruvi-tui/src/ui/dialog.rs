@@ -359,7 +359,7 @@ pub fn render_dialog(dialog: &DialogSnapshot, grid: &mut CellGrid, theme: &UiThe
         render_compact_fallback(grid, label, "Esc", theme);
         return;
     };
-    grid.dim();
+    grid.dim(theme);
     let bar = theme.care_fg(dialog.kind).unwrap_or(theme.gutter_fg);
     fill_block(grid, layout.area, bar, theme);
     let title_fg = theme.care_fg(dialog.kind).unwrap_or(theme.float_fg);
