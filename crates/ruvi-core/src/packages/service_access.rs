@@ -25,7 +25,7 @@ use super::sidecars::sidecars_root;
 use crate::plugin_api::{Capability, Grants};
 use crate::project::holds_home;
 use crate::sandbox::{
-    GitDirs, OwnFiles, ProjectRoot, Refused, SandboxPolicy, ServiceFolders, ServiceSandbox,
+    GitDirs, Limits, OwnFiles, ProjectRoot, Refused, SandboxPolicy, ServiceFolders, ServiceSandbox,
     is_git_data, service_project,
 };
 use crate::site::Site;
@@ -191,6 +191,8 @@ pub struct ServiceAccess {
     /// Whether it may have a port for the browser's answer of a sign-in. It
     /// takes a site to sign in at, and a plugin that may send the user there.
     pub sign_in: bool,
+    /// The most that it may use.
+    pub limits: Limits,
     /// Names of the variables it gets besides the ones every plugin gets.
     pub env: Vec<String>,
     /// The file with its table, where no plugin and no service can write.
@@ -235,6 +237,7 @@ impl ServiceAccess {
             granted,
             sign_in: !sites.is_empty() && resolved.allow.contains(&Capability::OpenLinks),
             sites,
+            limits: spec.service.clone().unwrap_or_default().limits(),
             env: resolved.env.clone(),
             config_file: PathBuf::new(),
             ignore_file: None,
