@@ -30,9 +30,9 @@ A list may have a text for each line. The one of the selected row shows under th
 
 ### With a text field
 
-The field is a darker panel under its label. It has the keyboard first, and the keys change with it. A mask hides the text.
+The field is a darker panel under its label. It has the keyboard first, and the keys change with it. A mask hides the text. The text is underlined, a long one scrolls sideways, and the thin bar on the left shows that the field has the keys.
 
-![A field with a code](https://raw.githubusercontent.com/Rue0612/ruvi-media/d0fd104c66483b26166e5c1a15d59b29010aad4b/ruvi/one-look/plugin-windows/field.png)
+![A field with a code](https://raw.githubusercontent.com/Rue0612/ruvi-media/3431a7ebb01938e580ec5c0dcff3b6806cb59631/ruvi/stitch-20261230-fixes/field-focused.png)
 
 ### Side and bottom panels
 
