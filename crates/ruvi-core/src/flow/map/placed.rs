@@ -54,6 +54,12 @@ pub(super) fn opened_by<'a>(session: &'a FlowSession, id: &str) -> Option<&'a st
     exists(session, Some(opens)).then_some(opens)
 }
 
+/// Whether node `at` opens the map it is on: on a board that is the way to
+/// it, and on the map there is nothing to enter.
+pub(super) fn opens_its_own(session: &FlowSession, at: usize) -> bool {
+    card(session, at).is_some_and(|c| c.opens.is_some() && c.opens == c.map)
+}
+
 /// The nodes of map `name`, each in its place. One without a place, or whose
 /// place is taken, gets the free one nearest to the middle.
 pub(super) fn cards_of(session: &FlowSession, name: Option<&str>) -> Vec<(usize, FlowPlace)> {
@@ -292,16 +298,21 @@ impl MapView {
         let Some(name) = opened_by(session, card).map(str::to_owned) else {
             return false;
         };
-        if self.level.as_ref() == Some(&name) {
+        let is_board = session.layout.is_board();
+        let node = session.node_index(card);
+        let own = node.filter(|node| opens_its_own(session, *node));
+        if self.level.as_ref() == Some(&name) && (own.is_none() || !is_board) {
             return false;
         }
+        let first = own.and_then(|node| open_folder::first_under(session, node));
+        let first = first.map(|node| session.nodes[node].id.clone());
+        let first = first.or_else(|| first_to_see(session, Some(&name)));
         let known = |step: &MapStep| step.map.as_ref() == Some(&name);
         if let Some(at) = self.came.iter().position(known) {
             self.came.truncate(at + 1);
             return self.leave_placed(session);
         }
-        let first = first_to_see(session, Some(&name));
-        if session.layout.is_board() {
+        if is_board {
             // A board shows no map of its own for a card: the map does.
             session.layout = FlowLayout::Around;
             session.bump_revision();

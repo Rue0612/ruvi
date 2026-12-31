@@ -51,7 +51,8 @@ fn is_frame(session: &FlowSession, node: usize, folder: usize) -> bool {
 /// Whether the cursor can be on `node`. It skips a folder or a heading that
 /// has nothing to do or to answer.
 fn is_choosable(session: &FlowSession, node: usize, folder: usize) -> bool {
-    let has_use = |card: &FlowCardState| card.waits || card.opens.is_some();
+    let has_use =
+        |card: &FlowCardState| card.waits || (card.opens.is_some() && card.opens != card.map);
     !is_frame(session, node, folder)
         || !session.nodes[node].actions.is_empty()
         || card(session, node).is_some_and(has_use)
@@ -114,6 +115,19 @@ pub(super) fn first_to_see(session: &FlowSession, name: Option<&str>) -> Option<
     let needs = nodes.iter().find(|node| waits(node) || warns(node));
     let first = needs.or_else(|| nodes.iter().find(is_card));
     first.or_else(|| nodes.first()).copied()
+}
+
+/// The card to start on for `heading` of an open folder: the first under it
+/// that needs the user, else the first. Without cards, the heading itself.
+pub(super) fn first_under(session: &FlowSession, heading: usize) -> Option<usize> {
+    let name = card(session, heading)?.map.as_deref();
+    let folder = of(session, name)?;
+    let mut groups = groups(session, folder).into_iter();
+    let group = groups.find(|group| group.heading == Some(heading))?;
+    let waits = |node: &&usize| card(session, **node).is_some_and(|card| card.waits);
+    let needs = group.cards.iter().find(waits);
+    let first = needs.or_else(|| group.cards.first()).copied();
+    first.or_else(|| is_choosable(session, heading, folder).then_some(heading))
 }
 
 /// How many cards stand beside each other in `room` columns, and how wide

@@ -38,19 +38,21 @@ A card can open its own map. The first line then shows the way to it, and the ot
 
 ![Inside a team](https://raw.githubusercontent.com/Rue0612/ruvi-media/9eb168a3f6d08bb6ab797e06584f1db7e9aba083/ruvi/three-views/inside.png)
 
-That map can be the card's folder, open: it fills the tab, with its cards in rows and a line for each goal. The plugin's choice, for each map ([0140](../decisions/0140-a-map-can-be-an-open-folder.md)). These pictures have a theme with `map_blocks`, dark and light, and 100×27 cells.
+A map can be an open folder that fills the tab, with its cards in rows. The project is one, with its teams as folders in it. A team opened is another, with a line for each goal. The plugin's choice, for each map ([0140](../decisions/0140-a-map-can-be-an-open-folder.md)). These pictures have a theme with `map_blocks`, dark and light, and 100×27 cells.
 
-![A team opened](https://raw.githubusercontent.com/Rue0612/ruvi-media/a3465ed41c103753544899b127b367d73ab8c0d5/ruvi/open-folder/dark-team.png)
+![A project with its teams](https://raw.githubusercontent.com/Rue0612/ruvi-media/34e81c75cba3ff3eabc8c36949124307e29b0a72/ruvi/open-folder-in-project/dark-project-with-teams.png)
 
-![A team opened, in a light theme](https://raw.githubusercontent.com/Rue0612/ruvi-media/a3465ed41c103753544899b127b367d73ab8c0d5/ruvi/open-folder/light-team.png)
+![A team opened](https://raw.githubusercontent.com/Rue0612/ruvi-media/34e81c75cba3ff3eabc8c36949124307e29b0a72/ruvi/open-folder-in-project/dark-team.png)
 
-The folder grows out of the card and shrinks back into it.
+![A team opened, in a light theme](https://raw.githubusercontent.com/Rue0612/ruvi-media/34e81c75cba3ff3eabc8c36949124307e29b0a72/ruvi/open-folder-in-project/light-team.png)
 
-![A team growing into its folder, and back](https://raw.githubusercontent.com/Rue0612/ruvi-media/a3465ed41c103753544899b127b367d73ab8c0d5/ruvi/open-folder/dark-open.gif)
+The team's folder grows out of its card, over the project, and shrinks back into it.
 
-A project without teams is its own folder.
+![A team growing into its folder, and back](https://raw.githubusercontent.com/Rue0612/ruvi-media/34e81c75cba3ff3eabc8c36949124307e29b0a72/ruvi/open-folder-in-project/dark-open.gif)
 
-![A project without teams](https://raw.githubusercontent.com/Rue0612/ruvi-media/a3465ed41c103753544899b127b367d73ab8c0d5/ruvi/open-folder/dark-project.png)
+A project without teams has its agents in its folder.
+
+![A project without teams](https://raw.githubusercontent.com/Rue0612/ruvi-media/34e81c75cba3ff3eabc8c36949124307e29b0a72/ruvi/open-folder-in-project/dark-project.png)
 
 `▲ 1 needs you` counts the cards that wait for the user on every map. `Ctrl-n` goes to the next one, here from one team to another.
 
@@ -74,17 +76,18 @@ A project without teams is its own folder.
 | Narrow window, open folder | Fewer cards side by side, of 20 cells or more; a heading loses its bar, then the end of its line, never what waits |
 | Low window, open folder | It scrolls as a whole. The heading of the selected card stays with it when both fit |
 | Empty open folder | Its tab and title; the folder is selected if it can do something |
+| `<CR>` on a goal, on the board or the timeline | The folder of its team, on the first of its agents that waits, or else the first |
 | Only one view | The first line names none |
 | Nothing waits | The first line doesn't say so; `Ctrl-n` answers "Nothing here waits for you" |
 | On the way to another view | Each card is its box and its title. `map_transition_duration` is how long it takes. With `0`, or `map_smooth_scroll = false`, they are at once in their places |
 
 ![A narrow window](https://raw.githubusercontent.com/Rue0612/ruvi-media/9eb168a3f6d08bb6ab797e06584f1db7e9aba083/ruvi/three-views/narrow.png)
 
-![A goal selected](https://raw.githubusercontent.com/Rue0612/ruvi-media/a3465ed41c103753544899b127b367d73ab8c0d5/ruvi/open-folder/dark-goal.png)
+![A goal selected](https://raw.githubusercontent.com/Rue0612/ruvi-media/34e81c75cba3ff3eabc8c36949124307e29b0a72/ruvi/open-folder-in-project/dark-goal.png)
 
-![A selected card that waits](https://raw.githubusercontent.com/Rue0612/ruvi-media/a3465ed41c103753544899b127b367d73ab8c0d5/ruvi/open-folder/dark-waits.png)
+![A selected card that waits](https://raw.githubusercontent.com/Rue0612/ruvi-media/34e81c75cba3ff3eabc8c36949124307e29b0a72/ruvi/open-folder-in-project/dark-waits.png)
 
-![An open folder in a narrow window](https://raw.githubusercontent.com/Rue0612/ruvi-media/a3465ed41c103753544899b127b367d73ab8c0d5/ruvi/open-folder/dark-narrow.png)
+![An open folder in a narrow window](https://raw.githubusercontent.com/Rue0612/ruvi-media/34e81c75cba3ff3eabc8c36949124307e29b0a72/ruvi/open-folder-in-project/dark-narrow.png)
 
 ![Folders in a narrow window](https://raw.githubusercontent.com/Rue0612/ruvi-media/11e35d907f2740eed245f75771dc72ecd6fc7e82/ruvi/timeline-folders/narrow.png)
 

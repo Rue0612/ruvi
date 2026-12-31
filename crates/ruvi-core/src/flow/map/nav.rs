@@ -51,10 +51,13 @@ impl MapLayout {
             return MapView::opens_part(session, self);
         }
         if placed::is_placed(session) {
-            let opens = self
-                .selected()
-                .and_then(|b| placed::opened_by(session, &b.id));
-            return opens.is_some();
+            let Some(b) = self.selected() else {
+                return false;
+            };
+            let node = session.node_index(&b.id);
+            let is_there = !session.layout.is_board()
+                && node.is_some_and(|node| placed::opens_its_own(session, node));
+            return !is_there && placed::opened_by(session, &b.id).is_some();
         }
         self.can_enter_hub
     }

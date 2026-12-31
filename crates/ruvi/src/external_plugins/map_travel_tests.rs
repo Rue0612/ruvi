@@ -272,3 +272,32 @@ fn a_team_grows_into_its_folder_and_shrinks_back_into_its_card() {
     let (_, at, _) = moving[2];
     assert!(at.0.abs_diff(card.0) <= 2, "{at:?} {card:?}");
 }
+
+#[test]
+fn a_team_grows_over_the_open_folder_of_its_project() {
+    let mut screen = screen(true);
+    let params = json!({ "title": "Teams", "layout": "around", "active": "core", "nodes": [
+        { "id": "ruvi", "title": "ruvi", "card": { "border": "open-folder" } },
+        { "id": "core", "title": "Core", "card": { "border": "folder", "opens": "core" } },
+        { "id": "tui", "title": "Tui", "card": { "border": "folder" } },
+        { "id": "core.open", "title": "Core", "card": { "border": "open-folder", "map": "core" } },
+        { "id": "agent", "title": "agent", "card": { "map": "core" } }] });
+    let params: UiFlowOpenParams = serde_json::from_value(params).unwrap();
+    let _ = screen.ui.flows.handle_open("harness", params).unwrap();
+    let _ = screen.ui.sync_maps(&mut screen.editor);
+    let _ = screen.after(1000);
+    // The project stays under the team, with its teams in it, both ways.
+    for command in ["map.enter", "map.up"] {
+        let _ = screen.ui.map_command(command, &mut screen.editor);
+        let _ = screen.after(0);
+        let _ = screen.after(TRAVEL_MS / 2);
+        let moving = screen.moving();
+        let ids: Vec<_> = moving.iter().map(|(id, ..)| id.as_str()).collect();
+        assert_eq!(
+            ids,
+            ["ruvi", "core", "tui", "core.open", "agent"],
+            "{command}"
+        );
+        let _ = screen.after(1000);
+    }
+}

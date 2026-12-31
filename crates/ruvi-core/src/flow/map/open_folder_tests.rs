@@ -301,3 +301,71 @@ fn on_another_map_a_heading_is_a_card() {
     assert_eq!(border(&map, "second"), FlowBorder::None);
     assert_eq!(map.selected().unwrap().id, "second");
 }
+
+/// [`team`] on its board, with only its goals there. Each goal opens the
+/// folder it stands in.
+fn goals_on_a_board() -> (FlowSession, MapView) {
+    let (mut session, view) = team();
+    for id in ["save", "undo"] {
+        let at = session.node_index(id).unwrap();
+        session.nodes[at].group = Some("Working".to_owned());
+        session.nodes[at].card.as_mut().unwrap().opens = Some("team".to_owned());
+    }
+    session.columns = vec![crate::flow::FlowColumnState {
+        label: "Working".to_owned(),
+        style: FlowStyle::Info,
+    }];
+    session.layout = FlowLayout::Columns;
+    (session, view)
+}
+
+#[test]
+fn a_goal_on_a_board_goes_to_the_cards_under_it() {
+    for level in [None, Some("team".to_owned())] {
+        let (mut session, _) = goals_on_a_board();
+        let mut view = MapView {
+            level,
+            ..MapView::default()
+        };
+        assert!(view.select(&mut session, "undo"));
+        let map = view.layout(&session, SIZES);
+        assert!(map.goes_in(&session));
+        assert!(view.enter_group(&mut session, &map));
+        assert_eq!(session.layout, FlowLayout::Around);
+        assert_eq!(selected(&session, &view).unwrap(), "c");
+        // The team holds its agents, and not a goal that is there too.
+        assert!(view.leave_group(&mut session));
+        assert_eq!(selected(&session, &view).unwrap(), "project");
+    }
+}
+
+#[test]
+fn a_goal_goes_to_the_card_under_it_that_waits() {
+    let (mut session, mut view) = goals_on_a_board();
+    let at = session.node_index("b").unwrap();
+    session.nodes[at].card.as_mut().unwrap().waits = true;
+    let _ = view.select(&mut session, "save");
+    let map = view.layout(&session, SIZES);
+    assert!(view.enter_group(&mut session, &map));
+    assert_eq!(selected(&session, &view).unwrap(), "b");
+}
+
+#[test]
+fn in_its_folder_a_goal_has_nothing_to_enter() {
+    let (mut session, mut view) = goals_on_a_board();
+    session.layout = FlowLayout::Around;
+    let _ = view.select(&mut session, "undo");
+    let map = view.layout(&session, SIZES);
+    assert!(!map.goes_in(&session));
+    assert!(!view.enter_group(&mut session, &map));
+    assert_eq!(selected(&session, &view).unwrap(), "undo");
+}
+
+#[test]
+fn on_the_board_the_goal_stands_for_an_agent_that_is_not_there() {
+    let (mut session, mut view) = goals_on_a_board();
+    session.layout = FlowLayout::Around;
+    let _ = view.select(&mut session, "c");
+    assert!(view.show_as(&mut session, FlowLayout::Columns, SIZES, SIZES.view));
+    assert_eq!(selected(&session, &view).unwrap(), "undo");
+}
