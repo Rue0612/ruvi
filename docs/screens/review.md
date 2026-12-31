@@ -92,6 +92,10 @@ A later review from the same chat goes to the same pull request, and the questio
 
 ![The question of a second review](https://raw.githubusercontent.com/Rue0612/ruvi-media/0a57d855f3bb46a979b6b5a5af2f69c32a5c783a/ruvi/review-to-pull-request-2/4-same.png)
 
+When that review solves a conflict with the default branch, the question says that its newest code comes into the branch too:
+
+![The question of a review that solves a conflict](https://raw.githubusercontent.com/Rue0612/ruvi-media/510c67d6d1520aa45e47808bc6605e437d439a20/ruvi-harness/chat-solves-conflict/2-question.png)
+
 Then the review's tabs close, and the chat keeps what happened:
 
 ![Ended review](https://raw.githubusercontent.com/Rue0612/ruvi-media/99377dc91d2f2c15f80c779e0884d18b57d363c3/ruvi/screens-review-framed-2/11-ended.png)
