@@ -28,6 +28,18 @@ A list may have a text for each line. The one of the selected row shows under th
 
 ![The notes of a project in the harness](https://raw.githubusercontent.com/Rue0612/ruvi-media/45e5eab4eac7548512213ed7efb814a378aa8f16/ruvi/list-details/list.png)
 
+### With cards
+
+Lines that belong together are a card, one block with a bar at its left ([0142](../decisions/0142-a-list-can-have-cards-that-are-read-first.md)). The chosen one has the color of a selected row on all its lines. The bar of one that waits for you has the color of what needs you, also when it is chosen. A key that answers a card works only after all of it was on the screen for `question_delay`. A longer card scrolls to what is missing when you press it, and the last row of keys says which rows show.
+
+![Three requests and two lines that open](https://raw.githubusercontent.com/Rue0612/ruvi-media/ac2303e59ad34ab57830ef7859dc2167dd88f4f6/ruvi/view-cards/cards.png)
+
+![Two of them are answered](https://raw.githubusercontent.com/Rue0612/ruvi-media/ac2303e59ad34ab57830ef7859dc2167dd88f4f6/ruvi/view-cards/marked.png)
+
+![A card taller than the window](https://raw.githubusercontent.com/Rue0612/ruvi-media/ac2303e59ad34ab57830ef7859dc2167dd88f4f6/ruvi/view-cards/long.png)
+
+![In a theme with full blocks of color](https://raw.githubusercontent.com/Rue0612/ruvi-media/ac2303e59ad34ab57830ef7859dc2167dd88f4f6/ruvi/view-cards/blocks.png)
+
 ### With a text field
 
 The field is a darker panel under its label. It has the keyboard first, and the keys change with it. A mask hides the text. The text is underlined, a long one scrolls sideways, and the thin bar on the left shows that the field has the keys.
@@ -77,6 +89,8 @@ The keys are fixed. The plugin's own keys are listed in the window.
 | Title, text | `float_fg` |
 | Bar | `gutter_fg` |
 | Selected row and its bar | `dialog_selected_bg`, `dialog_selected_fg` if the theme sets it ([decision 0128](../decisions/0128-the-selected-row-can-be-a-full-block.md)), `float_border_fg` |
+| Card | `dialog_bg`, or what stands for it, mixed with `fg` |
+| Bar of a card that waits for you | `map_waiting_bg`, or `plugin_warn_fg` |
 | Field | `float_bg` |
 | Keys | `dialog_key_fg` |
 | The plugin's name, what a key does, which choices show, the rule over a detail | `plugin_muted_fg` |
@@ -94,4 +108,5 @@ Any front end keeps the plugin's name written by Ruvi, styles instead of colors,
 - A text field: [0098](../decisions/0098-a-plugins-window-can-have-a-text-field.md)
 - Text to copy: [0102](../decisions/0102-the-user-copies-text-from-a-plugins-window.md)
 - More about the chosen line: [0120](../decisions/0120-a-list-shows-more-about-its-line.md)
+- Cards, and keys that wait until one was read: [0142](../decisions/0142-a-list-can-have-cards-that-are-read-first.md)
 - The home screen is a plugin: [0019](../decisions/0019-home-screen-is-a-plugin.md), and a home you write in: [0041](../decisions/0041-a-home-tab-you-write-in.md)

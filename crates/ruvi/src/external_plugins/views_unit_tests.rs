@@ -30,6 +30,7 @@ fn list_view(rows: usize) -> View {
             key: "i".to_owned(),
             action: "install".to_owned(),
             desc: "install".to_owned(),
+            ..ViewKey::default()
         }],
         ..View::default()
     }
@@ -102,6 +103,7 @@ fn the_cursor_moves_on_j_and_k_and_keys_report_the_selected_line() {
                 view: id,
                 action: "install".to_owned(),
                 line: Some(1),
+                card: None,
             },
         }]
     );
@@ -308,6 +310,7 @@ fn key(k: &str, action: &str, desc: &str) -> ViewKey {
         key: k.to_owned(),
         action: action.to_owned(),
         desc: desc.to_owned(),
+        ..ViewKey::default()
     }
 }
 
@@ -372,6 +375,7 @@ fn narrow_views_soft_wrap_content_and_legend_and_keep_logical_line_indices() {
                 view: id,
                 action: "setup".to_owned(),
                 line: Some(1),
+                card: None,
             },
         }]
     );
@@ -446,3 +450,6 @@ mod pointer;
 
 #[path = "views_look_tests.rs"]
 mod look;
+
+#[path = "views_cards_tests.rs"]
+mod cards;

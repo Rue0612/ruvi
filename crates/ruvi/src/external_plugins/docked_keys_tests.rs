@@ -62,6 +62,7 @@ fn multi_tab_rig(root: &Path, count: usize) -> MultiTabRig {
                 key: "<Tab>".into(),
                 action: "cycle".into(),
                 desc: String::new(),
+                reads: false,
             }],
         };
         let input = docked.open(PLUGIN, input_params, &tabs).unwrap().input;
