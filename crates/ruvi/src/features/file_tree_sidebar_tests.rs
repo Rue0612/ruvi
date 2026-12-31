@@ -1,7 +1,7 @@
 use std::fs;
 
 use ruvi_core::editor::FloatId;
-use ruvi_tui::ui::{CellGrid, KeyModifiers, UiTheme};
+use ruvi_tui::ui::{CellGrid, Color, KeyModifiers, UiTheme};
 
 use super::super::FileTreeOutcome;
 use super::*;
@@ -198,4 +198,25 @@ fn the_command_line_leaves_a_sidebar_open_and_closes_the_box() {
     assert!(tree.has_focus());
     assert!(tree.release_keys());
     assert!(!tree.is_open());
+}
+
+#[test]
+fn a_theme_picks_the_color_of_the_letters_a_filter_found() {
+    let (_dir, mut tree) = sidebar(&["alpha.rs", "beta.rs"]);
+    tree.filter_query = "eta".to_owned();
+    tree.refresh();
+    let found_fg = |theme: &UiTheme| {
+        let mut grid = CellGrid::new(80, 24);
+        tree.render_into_grid(&mut grid, theme);
+        let row = (0..24).find(|&row| grid.row_text(row).contains("beta.rs"));
+        let row = row.unwrap();
+        let text = grid.row_text(row);
+        let col = text.chars().position(|c| c == 'e').unwrap();
+        grid.get(row, u16::try_from(col).unwrap()).unwrap().fg
+    };
+    let mut theme = UiTheme::default();
+    assert_eq!(found_fg(&theme), theme.float_border_fg);
+    let purple = Color::Rgb(0x9A, 0x01, 0xA7);
+    theme.boxes.match_fg = Some(purple);
+    assert_eq!(found_fg(&theme), purple);
 }
