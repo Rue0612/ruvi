@@ -259,7 +259,7 @@ fn the_boxes_of_a_tree_are_blocks_too() {
     let theme = blocks();
     let drawn = tree(&theme, &[]);
     assert_eq!(drawn.cell("Walkthrough", 0).fg, theme.fg);
-    let first = drawn.cell("First state", 0);
+    let first = drawn.cell("First", 0);
     assert_eq!((first.fg, first.bg), (DARK, CREAM));
     assert_eq!(drawn.cell("First", 2).bg, GROUND);
     let second = drawn.cell("Second state", 0);
@@ -312,4 +312,25 @@ fn the_selected_box_that_can_run_keeps_a_bar_in_the_waiting_color() {
     assert_eq!(drawn.cell("First", 0).bg, CREAM);
     let bar = drawn.cell("First", 2);
     assert_eq!((bar.fg, bar.bg), (Color::Rgb(254, 177, 0), GROUND));
+}
+
+/// On the selected box the note is in the color of the bar and of the mark,
+/// dark enough to read; its title isn't.
+#[test]
+fn the_note_of_the_selected_box_is_in_color() {
+    let theme = blocks();
+    let drawn = tree(&theme, &[("First", FlowMark::CanRun)]);
+    assert_eq!(drawn.cell("First", 0).fg, DARK);
+    for (text, color) in [
+        ("First state", theme.plugin_fg(PluginRole::Warn)),
+        ("can run", theme.waiting_block().1),
+    ] {
+        let cell = drawn.cell(text, 0);
+        assert_eq!((cell.fg, cell.bg), (theme.letter_on(color, CREAM), CREAM));
+        assert_ne!(cell.fg, DARK, "{text}");
+        assert!(contrast(cell.fg, CREAM).unwrap() >= 7.0, "{text}");
+        assert!(cell.modifiers.contains(CellModifiers::BOLD), "{text}");
+    }
+    let calm = drawn.cell("Second state", 0);
+    assert_eq!(calm.fg, theme.fg, "only the selected one");
 }

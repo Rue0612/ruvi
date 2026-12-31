@@ -179,24 +179,40 @@ impl BoxPen<'_> {
         let Some(mark) = self.b.mark.as_ref().filter(|m| m.on_note) else {
             return;
         };
-        let lead = FlowSpan {
-            style: FlowStyle::Muted,
-            ..FlowSpan::default()
-        };
-        at = put_map_text(
-            grid,
-            self.canvas,
-            (at, row),
-            mark.lead,
-            self.note_style(&lead),
-        );
+        let lead = self.text_style(FlowStyle::Muted);
+        at = put_map_text(grid, self.canvas, (at, row), mark.lead, lead);
         let style = self.mark_style(mark.mark);
         let _ = put_map_text(grid, self.canvas, (at, row), &mark.text, style);
     }
 
+    /// On the selected block the note is in color: its muted text says the
+    /// kind of change, so it has the color of the bar.
     fn note_style(&self, span: &FlowSpan) -> Style {
+        let style = match span.style {
+            FlowStyle::Muted => self.b.style,
+            style => style,
+        };
+        if self.is_selected_block() && style != FlowStyle::Default {
+            return self.colored(style_color(style, self.theme));
+        }
+        self.text_style(span.style)
+    }
+
+    fn is_selected_block(&self) -> bool {
+        self.b.selected && self.paint.ink != Ink::Styled
+    }
+
+    /// `color`, darker or lighter until it reads on the box, as on a match of
+    /// the search (decision 0126).
+    fn colored(&self, color: Color) -> Style {
+        let bg = self.paint.bg;
+        let fg = self.theme.letter_on(color, bg);
+        (fg, bg, self.mods | CellModifiers::BOLD)
+    }
+
+    fn text_style(&self, style: FlowStyle) -> Style {
         let (ink, bg, theme) = (self.paint.ink, self.paint.bg, self.theme);
-        let (fg, weight) = match (ink, span.style) {
+        let (fg, weight) = match (ink, style) {
             (Ink::Styled, FlowStyle::Default) => (theme.fg, CellModifiers::NONE),
             (Ink::Styled, style) => (style_color(style, theme), CellModifiers::NONE),
             (ink, style) => ink.of(style, bg, theme),
@@ -211,6 +227,9 @@ impl BoxPen<'_> {
         let bold = self.mods | CellModifiers::BOLD;
         match (ink, mark) {
             (Ink::Styled, _) => self.mark_text(mark),
+            (_, FlowMark::CanRun) if self.is_selected_block() => {
+                self.colored(theme.waiting_block().1)
+            }
             (ink, FlowMark::CanRun) => (ink.plain(theme), self.paint.bg, bold),
             (_, FlowMark::Accepted) => {
                 let (fg, bg) = theme.accepted_block();

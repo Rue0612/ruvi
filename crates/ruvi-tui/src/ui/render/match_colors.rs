@@ -64,7 +64,7 @@ impl UiTheme {
     /// `code`, darker or lighter until it reads on `block`. The normal text
     /// color has no hue to keep, so it gives way to the theme's color that
     /// reads best.
-    pub(super) fn letter_on(&self, code: Color, block: Color) -> Color {
+    pub(in crate::ui) fn letter_on(&self, code: Color, block: Color) -> Color {
         let on_block = |color: Color| contrast(color, block).unwrap_or_default();
         let (Color::Rgb(..), true) = (block, code != self.fg) else {
             return self.plain_letter_on(code, block);
