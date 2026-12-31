@@ -172,12 +172,15 @@ fn a_mark_in_a_key_has_the_color_it_has_on_the_cards() {
 
 /// The light theme writes warnings darker than it fills what waits.
 #[test]
-fn the_bar_of_a_card_that_waits_is_one_piece_with_its_block() {
+fn a_gap_sets_the_bar_of_a_card_that_waits_apart_from_its_block() {
     let mut theme = blocks();
     let fill = Color::Rgb(254, 177, 0);
     theme.map.waiting_bg = Some(fill);
     assert_ne!(theme.plugin_fg(PluginRole::Warn), fill);
-    assert_eq!(board(&theme, false).cell("Asks", 2).fg, fill);
+    let calm = board(&theme, false);
+    let bar = calm.cell("Asks", 2);
+    assert_eq!((bar.fg, bar.bg), (fill, GROUND));
+    assert_eq!(calm.cell("Asks", 1).bg, fill, "the block starts after it");
     let selected = board(&theme, true);
     let bar = selected.cell("Picked", 2);
     assert_eq!((bar.fg, bar.bg), (fill, GROUND), "it still says so");
@@ -314,6 +317,9 @@ fn answers_and_what_can_run_stand_out_on_a_tree() {
     for text in ["Second", "Second state", "can run"] {
         assert_eq!(drawn.cell(text, 0).bg, waiting, "{text}");
     }
+    let bar = drawn.cell("Second", 2);
+    let info = theme.plugin_fg(PluginRole::Info);
+    assert_eq!((bar.fg, bar.bg), (info, GROUND), "its kind, then a gap");
     let third = drawn.cell("Third", 0);
     assert_eq!(third.bg, theme.map.node_bg);
     assert!(third.modifiers.contains(CellModifiers::CROSSED));

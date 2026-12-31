@@ -93,7 +93,11 @@ impl Paint {
             bg,
             ink: if blocks { ink } else { Ink::Styled },
             bar: if blocks { BLOCK_BAR } else { BAR },
-            bar_bg: if blocks && selected { theme.bg } else { bg },
+            bar_bg: if blocks && (selected || waits) {
+                theme.bg
+            } else {
+                bg
+            },
         }
     }
 }
@@ -132,8 +136,7 @@ fn is_filled(card: &FlowCardState) -> bool {
 }
 
 /// The bar of `card` of `color`. In blocks, one that waits has the color of
-/// that block: it is one piece with it, and still says so when the card is
-/// selected.
+/// that block, also when the card is selected.
 pub(super) fn bar_color(card: &FlowCardState, color: Color, theme: &UiTheme) -> Color {
     if theme.map.blocks && is_filled(card) {
         return theme.waiting_block().1;
