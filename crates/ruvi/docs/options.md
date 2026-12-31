@@ -20,8 +20,8 @@ Every key, with its type, default and use. Keys in a `[table]` are written `tabl
 - `updatetime` — Integer ms, `250`. Idle time before plugins get `CursorHold`, and before `highlight_word` lights the uses of a word
 - `timeoutlen` — Integer ms, `300`. Wait for the next key of a mapping, and before key hints show. Vim's own prefixes (`g`, `z`, `Z`, `[`, `]`, `<C-w>`) wait with no limit
 - `question_delay` — Integer ms, `500`. A question that opens by itself (from a plugin, a package change, a language server or a recovery copy) waits until you stopped typing for this long, and takes its first key or click only after the same time. A window of a plugin with a text field waits the same way. `0` turns this off
-- `theme` — String, `"catppuccin-mocha"`. Theme name (`:help theme`). Built-in themes are `"catppuccin-mocha"` and `"high-contrast"`. Setting the `NO_COLOR` environment variable to a non-empty value suppresses all ANSI color codes while keeping bold, underline, undercurl, and reverse-video modifiers
-- `transparent_background` — Bool, `true`. Use the terminal's background
+- `theme` — String, `"ruvi-dark"`. Theme name (`:help theme`). Built-in themes are `"ruvi-dark"`, `"ruvi-light"`, `"catppuccin-mocha"` and `"high-contrast"`. Setting the `NO_COLOR` environment variable to a non-empty value suppresses all ANSI color codes while keeping bold, underline, undercurl, and reverse-video modifiers
+- `transparent_background` — Bool, unset. `true` uses the terminal's background, `false` the theme's. Unset, the theme decides: `ruvi-dark` and `ruvi-light` paint theirs, the other built-in themes use the terminal's
 - `home` — String, `""` (none). Plugin that draws the home screen when Ruvi starts with no file. It must also be listed as `[plugin.<name>]` with `allow = ["ui"]`. The `config.toml` Ruvi writes on the first start uses `"ruvi-home"`
 - `[images]` — `paste_key`, `paste`, `open` and `max_bytes`, for images sent to a chat (`:help images`)
 - `external_terminal` — Array of strings, `["alacritty", "--working-directory={dir}"]`. Command for `<leader>tt`; `{dir}` is the file's folder. `[]` turns the key off
@@ -152,7 +152,7 @@ How Ruvi runs plugins (`:help plugin-api`). Times are in milliseconds, view size
 ## Example
 
 ```toml
-theme = "catppuccin-mocha"
+theme = "ruvi-light"
 scrolloff = 8
 
 [statusline]

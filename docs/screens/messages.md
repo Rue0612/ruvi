@@ -1,6 +1,6 @@
 # Messages
 
-The list of earlier messages, and what a program printed. The message itself, an error, a long one and the question of `:s` are in [messages-and-substitute.md](messages-and-substitute.md). Questions and the progress window are in [questions.md](questions.md). Pictures: Ruvi 0.3.3, default theme, 100×28 cells, in a terminal window frame.
+The list of earlier messages, and what a program printed. The message itself, an error, a long one and the question of `:s` are in [messages-and-substitute.md](messages-and-substitute.md). Questions and the progress window are in [questions.md](questions.md). Pictures: Ruvi 0.3.3, the `catppuccin-mocha` theme, 100×28 cells, in a terminal window frame.
 
 ## What it is for
 

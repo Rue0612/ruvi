@@ -1,6 +1,6 @@
 # Debugger
 
-Runs a Rust program or its tests, stops it where the user asked, and shows its values. Pictures: default theme, 100×28 cells.
+Runs a Rust program or its tests, stops it where the user asked, and shows its values. Pictures: the `catppuccin-mocha` theme, 100×28 cells.
 
 ## What it is for
 

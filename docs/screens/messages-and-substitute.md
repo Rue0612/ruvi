@@ -1,6 +1,6 @@
 # Messages, `:s` and rename
 
-What Ruvi says on its last rows, what `:s` shows while it is typed and while it asks, and the box for a new name. `:help keys`, `:help search` and `:help config` say what the keys do. Pictures: Ruvi 0.4.0 with this change, default theme, 100×28 cells, in a terminal window frame.
+What Ruvi says on its last rows, what `:s` shows while it is typed and while it asks, and the box for a new name. `:help keys`, `:help search` and `:help config` say what the keys do. Pictures: Ruvi 0.4.0 with this change, the `catppuccin-mocha` theme, 100×28 cells, in a terminal window frame.
 
 ## What it is for
 

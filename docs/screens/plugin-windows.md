@@ -1,6 +1,6 @@
 # Windows of plugins
 
-What a plugin opens with `ui/open`: a list, a text, a form. The plugin sends lines and names styles; Ruvi draws the box. The questions of a plugin are in [questions.md](questions.md). Pictures: Ruvi 0.3.3 with this change, default theme, 100×28 cells, without a Nerd Font, in a terminal window frame. The windows of the harness are real; the others come from a stand-in plugin.
+What a plugin opens with `ui/open`: a list, a text, a form. The plugin sends lines and names styles; Ruvi draws the box. The questions of a plugin are in [questions.md](questions.md). Pictures: Ruvi 0.3.3 with this change, the `catppuccin-mocha` theme, 100×28 cells, without a Nerd Font, in a terminal window frame. The windows of the harness are real; the others come from a stand-in plugin.
 
 ## What it is for
 
