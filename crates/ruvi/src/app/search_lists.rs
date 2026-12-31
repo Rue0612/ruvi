@@ -1,8 +1,9 @@
 //! The picker's lists that need the editor or the modal engine: the word under
-//! the cursor (`<leader>sw`), the buffer's lines (`<leader>/`), the problems
-//! of the open files (`<leader>sd`), help (`<leader>sh`), keys (`<leader>sk`),
-//! commands (`<leader>sc`) and the searches themselves (`<leader>ss`), and what choosing from them does. Also the files of
-//! Ruvi's config folder (`<leader>sn`), as the host knows where it is.
+//! the cursor (`<leader>sw`), the text of the open files (`<leader>s/`), the
+//! buffer's lines (`<leader>/`), the problems of the open files
+//! (`<leader>sd`), help (`<leader>sh`), keys (`<leader>sk`), commands
+//! (`<leader>sc`) and the searches themselves (`<leader>ss`), and what
+//! choosing from them does. Also the files of Ruvi's config folder (`<leader>sn`), as the host knows where it is.
 
 use std::path::Path;
 
@@ -16,8 +17,9 @@ use crate::app::read_only_view::open_help_topic;
 use crate::cmdline_completion::listed_commands;
 use crate::external_plugins::PENDING;
 use crate::features::picker::{
-    self, FILES_COMMAND, GREP_COMMAND, LINES_COMMAND, ListItem, PROBLEMS_COMMAND,
-    PROJECT_SYMBOLS_COMMAND, Picker, RECENT_COMMAND, SYMBOLS_COMMAND, TABS_COMMAND,
+    self, FILES_COMMAND, GREP_COMMAND, LINES_COMMAND, ListItem, OPEN_GREP_COMMAND,
+    PROBLEMS_COMMAND, PROJECT_SYMBOLS_COMMAND, Picker, RECENT_COMMAND, SYMBOLS_COMMAND,
+    TABS_COMMAND,
 };
 use crate::*;
 
@@ -30,9 +32,10 @@ const COMMANDS: &str = "picker.commands";
 const CONFIG: &str = "picker.config";
 
 /// The searches `<leader>ss` lists, by command.
-const LISTED: [(&str, &str); 14] = [
+const LISTED: [(&str, &str); 15] = [
     (FILES_COMMAND, "Files of the project"),
     (GREP_COMMAND, "Text in the project"),
+    (OPEN_GREP_COMMAND, "Text in the open files"),
     (WORD, "Word under the cursor"),
     (LINES_COMMAND, "Lines of this file"),
     (SYMBOLS_COMMAND, "Symbols of this file"),
@@ -58,6 +61,7 @@ const NO_WORD: &str = "No word under the cursor";
 pub(crate) fn is_command(id: &str) -> bool {
     [
         WORD,
+        OPEN_GREP_COMMAND,
         LINES_COMMAND,
         PROBLEMS_COMMAND,
         SYMBOLS_COMMAND,
@@ -132,6 +136,7 @@ pub(crate) fn open(
             Some(word) => picker.open_word(word),
             None => modal.set_status_message(Some(NO_WORD.to_owned())),
         },
+        OPEN_GREP_COMMAND => picker.open_grep_open(editor),
         LINES_COMMAND => picker.open_lines(editor),
         PROJECT_SYMBOLS_COMMAND => picker.open_project_symbols(),
         PROBLEMS_COMMAND => picker.open_problems(editor),

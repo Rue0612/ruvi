@@ -8,7 +8,8 @@ use ruvi_core::layout::Rect;
 
 use super::pane::diagnostic_fg;
 use super::{FileIconKind, PluginRole, UiTheme};
-use crate::ui::block::{BAR, Block, RIGHT_PAD, TEXT_AT, draw_block, select_block_row};
+use crate::ui::block::{BAR, Block, RIGHT_PAD, TEXT_AT, draw_block};
+use crate::ui::block_row::{BlockRow, select_block_row};
 use crate::ui::grid::{CellGrid, CellModifiers, Color};
 use crate::ui::overlays::put_spans;
 use crate::ui::responsive::wrap_text;
@@ -359,7 +360,7 @@ fn put_line(
     selected: bool,
     theme: &UiTheme,
 ) {
-    let (mut fg, mut bg) = (theme.float_fg, theme.block_bg());
+    let (fg, mut bg) = (theme.float_fg, theme.block_bg());
     let mut modifiers = CellModifiers::NONE;
     let mut bar = Some(theme.float_border_fg);
     match line.ink {
@@ -368,15 +369,15 @@ fn put_line(
         FloatInk::Diagnostic { severity, head } => {
             bar = Some(diagnostic_fg(severity, theme));
             if head {
-                fg = diagnostic_fg(severity, theme);
                 modifiers = CellModifiers::BOLD;
             }
         }
         FloatInk::Added => bg = theme.diff.add_bg,
         FloatInk::Removed => bg = theme.diff.delete_bg,
     }
+    let mut look = BlockRow::plain(bg);
     if selected {
-        bg = select_block_row(grid, row, area, theme);
+        look = select_block_row(grid, row, area, theme);
         modifiers = CellModifiers::BOLD | CellModifiers::MARKED;
     } else {
         match bar {
@@ -387,15 +388,16 @@ fn put_line(
             grid.set_cell(row, col, " ", fg, bg, None, CellModifiers::NONE);
         }
     }
-    let spans = pieces(line, (fg, modifiers), theme);
+    let spans = pieces(line, (fg, modifiers), look, theme);
     let room = usize::from(inner.width);
-    put_spans(grid, row, inner.col, &spans, room, bg);
+    put_spans(grid, row, inner.col, &spans, room, look.bg);
 }
 
 /// The row cut where its marks start and end, each piece in its look.
 fn pieces(
     line: &Line<'_>,
     base: (Color, CellModifiers),
+    look: BlockRow,
     theme: &UiTheme,
 ) -> Vec<(String, Color, CellModifiers)> {
     // Marks count bytes of the whole line; move them into this row.
@@ -420,6 +422,7 @@ fn pieces(
     cuts.windows(2)
         .map(|pair| {
             let (mut fg, mut modifiers) = base;
+            let mut found = false;
             for &(start, end, style) in &marks {
                 if start > pair[0] || end < pair[1] {
                     continue;
@@ -435,7 +438,8 @@ fn pieces(
                         modifiers |= CellModifiers::UNDERLINE | CellModifiers::BOLD;
                     }
                     FloatStyle::Match => {
-                        fg = theme.statusline_mode_bg;
+                        fg = theme.found_fg(theme.statusline_mode_bg);
+                        found = true;
                         modifiers |= CellModifiers::BOLD;
                     }
                     FloatStyle::Muted => fg = theme.plugin_fg(PluginRole::Muted),
@@ -446,6 +450,11 @@ fn pieces(
                     FloatStyle::FolderIcon => fg = theme.statusline_mode_bg,
                 }
             }
+            let fg = if found {
+                look.found_fg(fg)
+            } else {
+                look.fg(fg)
+            };
             (line.text[pair[0]..pair[1]].to_owned(), fg, modifiers)
         })
         .collect()

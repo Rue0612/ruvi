@@ -196,6 +196,11 @@ impl LspSync {
                         self.message = Some(OFF_LIMITS_MESSAGE.to_owned());
                     }
                 }
+                SyncNotice::Stopped { server } => {
+                    self.message = Some(format!(
+                        "{server} stopped by itself (:lsprestart starts it again)"
+                    ));
+                }
                 SyncNotice::Diagnostics(update) => {
                     self.pending_diagnostics
                         .retain(|old| old.path != update.path || old.server != update.server);

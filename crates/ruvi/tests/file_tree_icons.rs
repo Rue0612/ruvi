@@ -18,7 +18,7 @@ mod plugin;
 
 use file_tree::{FileTree, file_icon};
 use ruvi_core::editor::FloatId;
-use ruvi_tui::ui::{CellGrid, CellModifiers, Color, FileIconKind, UiTheme};
+use ruvi_tui::ui::{BoxColors, CellGrid, CellModifiers, Color, FileIconKind, UiTheme};
 use tempfile::tempdir;
 
 /// Graphemes of `row`, one per grid column.
@@ -136,6 +136,28 @@ fn file_icons_use_theme_colors_per_type() {
     }
 }
 
+/// A folder's icon has the mode's color unless the theme gives it its own.
+#[test]
+fn a_theme_can_color_folders() {
+    let dir = tempdir().unwrap();
+    fs::create_dir(dir.path().join("src")).unwrap();
+    fs::create_dir(dir.path().join("tests")).unwrap();
+    for nerd in [true, false] {
+        let mut tree = FileTree::new(dir.path().to_path_buf(), FloatId(1), nerd);
+        tree.open(None);
+        let icon_fg = |theme: &UiTheme| {
+            let grid = render(&tree, theme);
+            let (row, col) = find_name(&grid, "tests");
+            let icon = if nerd { col - 3 } else { col - 2 };
+            grid.get(row, u16::try_from(icon).unwrap()).unwrap().fg
+        };
+        let mut theme = UiTheme::default();
+        assert_eq!(icon_fg(&theme), theme.statusline_mode_bg);
+        theme.file_icons.folder = Some(Color::Rgb(1, 2, 3));
+        assert_eq!(icon_fg(&theme), Color::Rgb(1, 2, 3));
+    }
+}
+
 #[test]
 fn special_file_names_and_extensions() {
     assert_eq!(file_icon("Cargo.toml").1, FileIconKind::Rust);
@@ -190,4 +212,35 @@ fn selected_directory_is_distinguished_from_unselected_directory_by_its_row() {
         let mut narrow = CellGrid::new(w, h);
         tree.render_into_grid(&mut narrow, &theme);
     }
+}
+
+/// Why: on a full block of one tone the colors of Git and of the kind of file
+/// can't be read, and the letter alone already says the state.
+#[test]
+fn the_selected_row_takes_the_text_color_of_the_theme() {
+    let dir = tempdir().unwrap();
+    fs::write(dir.path().join("a.rs"), "").unwrap();
+    fs::write(dir.path().join("b.rs"), "").unwrap();
+    let mut tree = FileTree::new(dir.path().to_path_buf(), FloatId(1), true);
+    tree.open(None);
+    let (sand, night) = (Color::Rgb(174, 167, 152), Color::Rgb(21, 21, 21));
+    let theme = UiTheme {
+        dialog_selected_bg: sand,
+        boxes: BoxColors {
+            selected_fg: Some(night),
+            ..BoxColors::UNSET
+        },
+        ..UiTheme::default()
+    };
+    let grid = render(&tree, &theme);
+    let (row, col) = find_name(&grid, "a.rs");
+    let (other, _) = find_name(&grid, "b.rs");
+    let fg = |row: u16, col: usize| grid.get(row, u16::try_from(col).unwrap()).unwrap().fg;
+    let icon = row_cells(&grid, row)[..col]
+        .iter()
+        .rposition(|text| text != " ")
+        .unwrap();
+    assert_eq!([fg(row, icon), fg(row, col)], [night, night]);
+    assert_eq!(fg(other, icon), theme.file_icons.get(FileIconKind::Rust));
+    assert_eq!(fg(other, col), theme.float_fg);
 }

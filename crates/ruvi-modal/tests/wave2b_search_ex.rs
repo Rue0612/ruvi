@@ -177,6 +177,7 @@ fn utf8_highlights_word_under_cursor_and_search_engine_lifecycle() {
     // Project highlights onto EditorState -> RenderSnapshot
     let (hl, cur) = engine.project_highlights(editor.active_buffer(), Some(j_star.match_info));
     editor.set_search_highlights(hl, cur);
+    editor.set_cursor(j_star.match_info.start_char);
     let snap = editor.render_snapshot("NORMAL", None, None);
     assert_eq!(snap.windows[0].search_highlights[&BufferRow(0)].len(), 1);
     assert_eq!(snap.windows[0].search_highlights[&BufferRow(1)].len(), 2);

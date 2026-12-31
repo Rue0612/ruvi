@@ -3,6 +3,7 @@
 mod bars;
 mod cmdline;
 pub(crate) mod contrast;
+mod cursor_color;
 mod cursor_float;
 mod debug_draw;
 mod diagnostic_draw;
@@ -10,8 +11,10 @@ mod gutter;
 mod inlay_draw;
 mod line_blame;
 mod list_draw;
+pub(crate) mod match_colors;
 pub(crate) mod message;
 mod numbers;
+mod oklab;
 mod pane;
 mod pane_ranges;
 mod pane_view;
@@ -30,6 +33,7 @@ use self::cursor_float::{render_cursor_float, render_signature};
 use self::debug_draw::render_debug;
 pub use self::debug_draw::{debug_line_width, draw_debug_line};
 pub use self::diagnostic_draw::{diagnostic_fg, diagnostic_sign};
+use self::match_colors::MatchColors;
 use self::message::render_messages;
 use self::numbers::{format_cursor_pos, format_usize_to_buf};
 pub(crate) use self::pane::invisible_colors;
@@ -39,8 +43,8 @@ pub use self::rounded_box::draw_rounded_box;
 use self::substitute_preview::render_substitute_preview;
 pub(crate) use self::theme::mix;
 pub use self::theme::{
-    ChatColors, DiagnosticBlocks, DiffTheme, FileIconKind, FileIconPalette, MapTheme, PluginColors,
-    PluginRole, SyntaxPalette, SyntaxStyle, TablineTheme, UiTheme,
+    BoxColors, ChatColors, DiagnosticBlocks, DiffTheme, FileIconKind, FileIconPalette, MapTheme,
+    PluginColors, PluginRole, SyntaxPalette, SyntaxStyle, TablineTheme, UiTheme,
 };
 use self::virtual_rows::Between;
 
@@ -68,7 +72,7 @@ use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use crate::ui::grid::{CellGrid, CellModifiers, Color, CursorShape};
 use crate::ui::sanitize::{sanitize_char, sanitize_text};
-use crate::ui::statusline::{ModeKind, ModernInput, Role, modern_pieces};
+use crate::ui::statusline::{GitCount, ModeKind, ModernInput, Role, modern_pieces};
 use crate::ui::tabline::layout_tabline;
 
 /// Computes the gutter column width (`signcolumn` + line numbers + fold markers)

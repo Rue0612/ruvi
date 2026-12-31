@@ -74,7 +74,14 @@ impl Drop for Rig {
     }
 }
 
-const WAYS: [&str; 5] = [":q<CR>", ":close<CR>", ":tabclose<CR>", ":bd<CR>", "<C-w>c"];
+const WAYS: [&str; 6] = [
+    ":q<CR>",
+    ":close<CR>",
+    ":tabclose<CR>",
+    ":bd<CR>",
+    "<C-w>c",
+    "<C-w>q",
+];
 
 #[test]
 fn every_way_of_closing_asks_and_cancel_keeps_the_file() {
@@ -90,6 +97,20 @@ fn every_way_of_closing_asks_and_cancel_keeps_the_file() {
         assert_eq!(rig.editor.tab_count(), 2, "{way}");
         assert_eq!(rig.on_disk("b"), "b", "{way}");
     }
+}
+
+/// A tab shows a count of errors in place of the dot of unsaved changes
+/// (decision 0127), so closing it from the mouse has to ask from any tab.
+#[test]
+fn closing_a_tab_in_the_background_goes_there_and_asks() {
+    let mut rig = Rig::new(&["a", "b"]);
+    let (b, tab) = (rig.editor.active_buffer_id(), rig.editor.active_tab_id());
+    rig.keys("A!<Esc>gT");
+    assert_ne!(rig.editor.active_tab_id(), tab);
+    rig.engine.close_tab(tab, &mut rig.editor).unwrap();
+    assert_eq!(rig.asked_about(), Some(b));
+    assert_eq!(rig.editor.active_tab_id(), tab);
+    assert!(rig.editor.active_buffer().is_dirty());
 }
 
 #[test]

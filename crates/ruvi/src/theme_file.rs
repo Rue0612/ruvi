@@ -73,6 +73,12 @@ pub struct ThemeFile {
     pub dialog_key_fg: Option<String>,
     /// Choice dialog background of the selected answer.
     pub dialog_selected_bg: Option<String>,
+    /// Background of every box.
+    pub dialog_bg: Option<String>,
+    /// Letters a search found in a list.
+    pub dialog_match_fg: Option<String>,
+    /// Text of the selected row of a list, which then is a full block.
+    pub dialog_selected_fg: Option<String>,
     /// Hit-enter and more prompts under a long message.
     pub more_msg_fg: Option<String>,
     /// Mark letters in the sign column.
@@ -107,17 +113,14 @@ pub struct ThemeFile {
     pub inlay_hint_bg: Option<String>,
     /// Tabline background after the last tab.
     pub tabline_fill_bg: Option<String>,
-    /// Tabline window-count color.
-    pub tabline_count_fg: Option<String>,
     /// Color of the counts of tabs that don't fit.
     pub tabline_hidden_fg: Option<String>,
-    pub tabline_preview_fg: Option<String>,
-    /// Mark before the current tab's label.
-    pub tabline_indicator_fg: Option<String>,
-    /// Mark before every other tab's label.
-    pub tabline_inactive_indicator_fg: Option<String>,
     /// Background of a tab under the mouse.
     pub tabline_hover_bg: Option<String>,
+    /// Text of a tab under the mouse.
+    pub tabline_hover_fg: Option<String>,
+    /// The word `preview` on the current tab.
+    pub tabline_preview_fg: Option<String>,
     /// Color of a tab's close icon.
     pub tabline_close_fg: Option<String>,
     /// Statusline mode color in Insert mode.
@@ -190,14 +193,16 @@ pub struct ThemeFile {
     pub debug_value_fg: Option<String>,
     /// Value of a variable that changed since the last stop.
     pub debug_changed_fg: Option<String>,
-    /// Search match foreground color (`Search`).
+    /// Search match text, or `"syntax"` to keep the hue of its code.
     pub search_fg: Option<String>,
     /// Search match background color (`Search`).
     pub search_bg: Option<String>,
-    /// Current focused search match foreground color (`CurSearch`).
+    /// Current match text, or `"syntax"` to keep the hue of its code.
     pub cursearch_fg: Option<String>,
     /// Current focused search match background color (`CurSearch`).
     pub cursearch_bg: Option<String>,
+    /// The terminal's cursor, or `"none"` for the terminal's own color.
+    pub cursor_bg: Option<String>,
     /// Just-yanked text foreground (`IncSearch`).
     pub yank_fg: Option<String>,
     /// Just-yanked text background (`IncSearch`).
@@ -232,6 +237,8 @@ pub struct ThemeFile {
     pub transcript_panel_bg: Option<String>,
     /// The harness chat's selected block background.
     pub transcript_selected_bg: Option<String>,
+    /// Chat: text of the selected block, which then is a full block.
+    pub transcript_selected_fg: Option<String>,
     /// Map tab: the background of a box.
     pub map_node_bg: Option<String>,
     /// Map tab: the background of the selected box.
@@ -242,6 +249,10 @@ pub struct ThemeFile {
     pub map_group_fg: Option<String>,
     /// Map tab: the links between boxes.
     pub map_link_fg: Option<String>,
+    /// Maps of cards: cards are flat blocks (decision 0129).
+    pub map_blocks: Option<bool>,
+    /// Maps of cards: the fill of one that waits for the user, in blocks.
+    pub map_waiting_bg: Option<String>,
     /// Indent guide color (`IblIndent`).
     pub indent_guide_fg: Option<String>,
     /// Scope guide and underline color (`IblScope`).
@@ -273,10 +284,11 @@ pub struct ThemeFile {
 
 impl ThemeFile {
     /// The plugin colors (`plugin_*_fg`, `[plugin.<name>]`, decision 0033),
-    /// `word_bg` and the colors of the map tab.
+    /// `word_bg`, the colors of boxes and the colors of the map tab.
     pub(super) fn apply_plugin_colors(&self, theme: &mut UiTheme) -> Result<(), ThemeError> {
         super::theme_plugin::apply_plugin_colors(theme, self)?;
         self.apply_word_color(theme)?;
+        super::theme_boxes::apply_boxes(theme, self)?;
         self.apply_map_colors(theme)
     }
 
@@ -322,6 +334,18 @@ impl ThemeFile {
                 *target = color;
             }
             apply_color(target, raw.as_deref(), field)?;
+        }
+        if let Some(blocks) = self.map_blocks {
+            map.blocks = blocks;
+        }
+        // The parent's fill stood for the parent's own warnings.
+        if self.plugin_warn_fg.is_some() {
+            map.waiting_bg = None;
+        }
+        if let Some(raw) = self.map_waiting_bg.as_deref() {
+            let mut fill = map.node_bg;
+            apply_color(&mut fill, Some(raw), "map_waiting_bg")?;
+            map.waiting_bg = Some(fill);
         }
         Ok(())
     }

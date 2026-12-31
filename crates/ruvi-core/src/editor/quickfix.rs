@@ -15,12 +15,6 @@ impl EditorState {
         &mut self.quickfix
     }
 
-    /// Returns a shared reference to the active window's location list.
-    #[must_use]
-    pub fn active_loclist(&self) -> &QuickfixList {
-        &self.windows[&self.active_window].loclist
-    }
-
     /// Returns a mutable reference to the active window's location list.
     pub fn active_loclist_mut(&mut self) -> &mut QuickfixList {
         &mut self

@@ -12,7 +12,7 @@ use crate::plugin::PluginHost;
 use ruvi_tui::ui::PluginRole;
 
 struct AsyncRig {
-    _dir: tempfile::TempDir,
+    dir: tempfile::TempDir,
     host: PluginHost,
     editor: EditorState,
     registry: KeymapRegistry,
@@ -40,7 +40,7 @@ impl AsyncRig {
             },
         ));
         Self {
-            _dir: dir,
+            dir,
             host,
             editor: EditorState::new(),
             registry: KeymapRegistry::new(),
@@ -104,6 +104,27 @@ fn files_open_shows_indexing_preserves_typing_and_wakes_on_completion() {
 
     assert_eq!(rig.picker().visible_files(), ["src/lib.rs"]);
     assert!(rig.wakes.load(Ordering::Relaxed) >= 1);
+}
+
+#[test]
+fn the_chosen_file_stays_chosen_when_a_scan_ends() {
+    let mut rig = AsyncRig::new();
+    rig.load_picker();
+    rig.dispatch(FILES_COMMAND);
+    rig.picker().wait_for_idle();
+    rig.picker().close();
+    rig.picker().invalidate_all();
+    fs::write(rig.dir.path().join("a.rs"), "").unwrap();
+
+    rig.picker().set_worker_paused(true);
+    rig.dispatch(FILES_COMMAND);
+    rig.picker().move_selection(1);
+    rig.picker().set_worker_paused(false);
+    rig.picker().wait_for_idle();
+
+    let files = ["a.rs", "src/lib.rs", "src/main.rs"];
+    assert_eq!(rig.picker().visible_files(), files);
+    assert_eq!(rig.picker().selected(), 2);
 }
 
 #[test]

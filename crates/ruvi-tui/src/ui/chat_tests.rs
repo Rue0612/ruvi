@@ -6,6 +6,7 @@ use ruvi_core::overlays::DialogChoice;
 
 use super::*;
 use crate::ui::chat_card::ChatCardState;
+use crate::ui::render::contrast::{LEAST_CONTRAST, contrast};
 
 fn draw(log: &ChatLog, view: ChatView, width: u16, height: u16) -> (CellGrid, UiTheme) {
     draw_found(log, view, (width, height), &BTreeMap::new())
@@ -18,6 +19,17 @@ fn draw_found(
     matches: &BTreeMap<usize, Vec<ChatMatch>>,
 ) -> (CellGrid, UiTheme) {
     let theme = UiTheme::default();
+    let grid = draw_themed(log, view, (width, height), matches, &theme);
+    (grid, theme)
+}
+
+fn draw_themed(
+    log: &ChatLog,
+    view: ChatView,
+    (width, height): (u16, u16),
+    matches: &BTreeMap<usize, Vec<ChatMatch>>,
+    theme: &UiTheme,
+) -> CellGrid {
     let layout = ChatLayout::new(log.blocks(), width);
     let mut view = view;
     view.settle(&layout, height);
@@ -38,8 +50,8 @@ fn draw_found(
         view: &view,
         matches,
     };
-    render_chat(&mut grid, area, &frame, &theme);
-    (grid, theme)
+    render_chat(&mut grid, area, &frame, theme);
+    grid
 }
 
 #[test]
@@ -244,6 +256,13 @@ fn narrow_chat_area_does_not_panic() {
 
 /// A waiting question of `kind`, the user choosing its first answer.
 fn waiting(kind: ChatBlockKind, width: u16) -> (CellGrid, UiTheme) {
+    let theme = UiTheme::default();
+    let grid = card_in(kind, width, ChatCardState::Choosing(0), &theme);
+    (grid, theme)
+}
+
+/// A question of `kind` in `state`, selected.
+fn card_in(kind: ChatBlockKind, width: u16, state: ChatCardState, theme: &UiTheme) -> CellGrid {
     let mut log = ChatLog::default();
     log.append(1, kind, "Allow Write?\nCHANGELOG.md").unwrap();
     log.set_answers(1, 2).unwrap();
@@ -253,9 +272,8 @@ fn waiting(kind: ChatBlockKind, width: u16) -> (CellGrid, UiTheme) {
     ];
     let card = ChatCard {
         choices: &choices,
-        state: ChatCardState::Choosing(0),
+        state,
     };
-    let theme = UiTheme::default();
     let layout = ChatLayout::new(log.blocks(), width);
     let mut grid = CellGrid::new(width, 12);
     let area = Rect {
@@ -274,8 +292,8 @@ fn waiting(kind: ChatBlockKind, width: u16) -> (CellGrid, UiTheme) {
         view: &ChatView::default(),
         matches: &BTreeMap::new(),
     };
-    render_chat(&mut grid, area, &frame, &theme);
-    (grid, theme)
+    render_chat(&mut grid, area, &frame, theme);
+    grid
 }
 
 #[test]
@@ -319,4 +337,109 @@ fn an_ordinary_question_is_gray_and_a_narrow_permission_keeps_its_title() {
     let text: String = (0..12).map(|r| grid.row_text(r)).collect();
     assert!(text.contains("▲ Allow"), "{text}");
     assert!(text.contains("Write?"), "{text}");
+}
+
+#[test]
+fn letters_of_a_match_read_when_the_theme_leaves_them_to_the_text() {
+    let mut log = ChatLog::default();
+    log.append(1, ChatBlockKind::Agent, "count words").unwrap();
+    let found = ChatMatch {
+        block: 0,
+        start: 0,
+        end: 5,
+        current: false,
+    };
+    let theme = UiTheme {
+        search_fg: None,
+        search_bg: Color::Rgb(241, 237, 226),
+        ..UiTheme::default()
+    };
+    let matches = BTreeMap::from([(0, vec![found])]);
+    let grid = draw_themed(&log, ChatView::default(), (40, 2), &matches, &theme);
+    let cell = grid.get(0, 4).unwrap();
+    assert_eq!(cell.bg, theme.search_bg);
+    assert!(contrast(cell.fg, cell.bg).unwrap() >= LEAST_CONTRAST);
+    assert!(cell.modifiers.contains(CellModifiers::BOLD));
+}
+
+const SAND: Color = Color::Rgb(174, 167, 152);
+const NIGHT: Color = Color::Rgb(21, 21, 21);
+
+/// A theme whose selected message and selected row are full blocks.
+fn full_blocks() -> UiTheme {
+    let mut theme = UiTheme {
+        bg: NIGHT,
+        dialog_selected_bg: SAND,
+        ..UiTheme::default()
+    };
+    theme.boxes.selected_fg = Some(NIGHT);
+    theme.transcript.panel_bg = Some(Color::Rgb(35, 35, 35));
+    theme.transcript.selected_bg = Some(SAND);
+    theme.transcript.selected_fg = Some(NIGHT);
+    theme
+}
+
+/// The colors of what is written on row `row`.
+fn inks(grid: &CellGrid, row: u16) -> Vec<Color> {
+    let cells = (1..grid.width()).map(|col| grid.get(row, col).unwrap());
+    let written = cells.filter(|cell| !grid.resolve_grapheme(&cell.grapheme).trim().is_empty());
+    let mut inks: Vec<Color> = written.map(|cell| cell.fg).collect();
+    inks.dedup();
+    inks
+}
+
+#[test]
+fn the_selected_message_takes_the_text_color_of_the_theme() {
+    let theme = full_blocks();
+    for kind in [
+        ChatBlockKind::User,
+        ChatBlockKind::Agent,
+        ChatBlockKind::Tool,
+        ChatBlockKind::Warning,
+        ChatBlockKind::TurnMeta,
+    ] {
+        let mut log = ChatLog::default();
+        log.append(1, kind, "one\ntwo").unwrap();
+        let grid = draw_themed(&log, ChatView::default(), (20, 6), &BTreeMap::new(), &theme);
+        let rows = (0..6).filter(|&row| grid.get(row, 5).unwrap().bg == SAND);
+        let written: Vec<Color> = rows.flat_map(|row| inks(&grid, row)).collect();
+        assert!(!written.is_empty(), "{kind:?}");
+        assert!(written.iter().all(|&ink| ink == NIGHT), "{kind:?}");
+        // The stripe and the gap of a selected row.
+        assert_eq!(
+            grid.row_text(0).chars().next(),
+            Some('\u{2503}'),
+            "{kind:?}"
+        );
+        assert_eq!(grid.get(0, 0).unwrap().fg, NIGHT, "{kind:?}");
+    }
+}
+
+#[test]
+fn a_question_on_the_selected_message_can_be_read() {
+    let theme = full_blocks();
+    let state = ChatCardState::Selected;
+    let grid = card_in(ChatBlockKind::Permission, 40, state, &theme);
+    for row in [1, 3, 5, 6, 8] {
+        assert_eq!(inks(&grid, row), [NIGHT], "row {row}");
+    }
+}
+
+/// Why: the answer and its message have the same color, and only one of them
+/// is what `Enter` takes.
+#[test]
+fn only_the_answer_stands_out_while_the_user_chooses() {
+    let theme = full_blocks();
+    let state = ChatCardState::Choosing(0);
+    let grid = card_in(ChatBlockKind::Permission, 40, state, &theme);
+    let bg = |row: u16| grid.get(row, 20).unwrap().bg;
+    assert_eq!(bg(5), SAND);
+    for row in [1, 3, 6, 8] {
+        assert_eq!(bg(row), theme.chat_panel_bg(), "row {row}");
+    }
+    let warn = theme.plugin_fg(PluginRole::Warn);
+    for row in 0..9 {
+        assert_eq!(grid.get(row, 0).unwrap().fg, warn, "row {row}");
+    }
+    assert_eq!(inks(&grid, 1), [warn]);
 }

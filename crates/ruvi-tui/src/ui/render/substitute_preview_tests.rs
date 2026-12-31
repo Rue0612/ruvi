@@ -117,7 +117,10 @@ fn what_is_found_has_the_colors_of_a_search() {
     let grid = draw(80, preview);
     let theme = UiTheme::catppuccin_mocha_transparent();
     let found = grid.get(ROWS - 5, 8 + 8).unwrap();
-    assert_eq!((found.fg, found.bg), (theme.search_fg, theme.search_bg));
+    assert_eq!(
+        (Some(found.fg), found.bg),
+        (theme.search_fg, theme.search_bg)
+    );
     let status = grid.row_text(ROWS - 2);
     assert!(
         status.contains(" word ") && !status.contains('→'),

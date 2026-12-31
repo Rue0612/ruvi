@@ -5,7 +5,8 @@ use ruvi_core::layout::Rect;
 use ruvi_protocols::plugin::{Span, Style, View, ViewKind};
 use ruvi_tui::ui::responsive::{wrap_styled_spans, wrap_text};
 use ruvi_tui::ui::{
-    Block, CellGrid, CellModifiers, Color, PluginRole, UiTheme, draw_block, select_block_row,
+    Block, BlockRow, CellGrid, CellModifiers, Color, PluginRole, UiTheme, draw_block,
+    select_block_row,
 };
 
 #[path = "views_rows.rs"]
@@ -248,10 +249,10 @@ fn draw_content(
             let Some(row) = painted.and_then(|below| layout.row_of(below)) else {
                 continue;
             };
-            let bg = if is_selected {
+            let row_look = if is_selected {
                 select_block_row(grid, row, layout.area, theme)
             } else {
-                theme.block_bg()
+                BlockRow::plain(theme.block_bg())
             };
             let mut off = 0;
             for (text, (style, span_bg)) in segments {
@@ -261,7 +262,7 @@ fn draw_content(
                     bg: span_bg,
                 };
                 let at = (row, layout.text.col);
-                off = put_span(grid, at, off, layout.cols(), &span, bg, look, theme);
+                off = put_span(grid, at, off, layout.cols(), &span, row_look, look, theme);
             }
         }
     }
@@ -376,14 +377,19 @@ fn put_span(
     off: usize,
     max_cols: usize,
     span: &Span,
-    bg: Color,
+    row_look: BlockRow,
     look: Look,
     theme: &UiTheme,
 ) -> usize {
+    let bg = row_look.bg;
     let (fg, bg, modifiers) = match look {
         Look::Plain => span_cell(span, bg, theme, style_color),
-        Look::Selected => selected_span_cell(span, bg, theme),
-        Look::Copyable => (style_color(Style::Accent, theme), bg, CellModifiers::NONE),
+        Look::Selected => selected_span_cell(span, row_look, theme),
+        Look::Copyable => (
+            row_look.fg(style_color(Style::Accent, theme)),
+            bg,
+            row_look.weight(CellModifiers::NONE),
+        ),
         Look::Copied => (theme.float_fg, theme.visual_bg, CellModifiers::MARKED),
     };
     write_sanitized_graphemes(grid, row, col, off, max_cols, &span.text, fg, bg, modifiers)

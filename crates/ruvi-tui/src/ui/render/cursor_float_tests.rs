@@ -46,7 +46,8 @@ fn a_diagnostic_box_is_a_bar_and_the_message_with_its_first_line_bold() {
     // Right below the cursor: no title row and no border.
     assert!(grid.row_text(2).contains("\u{258e} mismatched types"));
     let head = grid.get(2, 4).unwrap();
-    assert_eq!(head.fg, theme.diagnostic_error_fg);
+    // The bar has the color of the error, and the text one that can be read.
+    assert_eq!(head.fg, theme.float_fg);
     assert!(head.modifiers.contains(CellModifiers::BOLD));
     let body = grid.get(3, 4).unwrap();
     assert_eq!(body.fg, theme.float_fg);
@@ -307,4 +308,23 @@ fn a_signature_never_covers_the_menu() {
     // No row is left above the first one, where the menu is below.
     let grid = draw_signature((0, 2), Some(Side::Below), (40, 12));
     assert_eq!(row_of(&grid, "fn f("), None);
+}
+
+#[test]
+fn a_theme_picks_the_color_of_found_letters() {
+    use ruvi_core::editor::{FloatSpan, FloatStyle};
+
+    let purple = Color::Rgb(0x9A, 0x01, 0xA7);
+    let mut theme = UiTheme::default();
+    theme.boxes.match_fg = Some(purple);
+    let mut list = float("", &[(FloatInk::Plain, "alpha")], None);
+    list.spans = vec![FloatSpan {
+        line: 0,
+        bytes: 0..1,
+        style: FloatStyle::Match,
+    }];
+    let mut grid = CellGrid::new(40, 12);
+    render_cursor_float(&list, (1, 2), &mut grid, &theme);
+    assert_eq!(grid.get(2, 4).unwrap().fg, purple);
+    assert_eq!(grid.get(2, 5).unwrap().fg, theme.float_fg);
 }
