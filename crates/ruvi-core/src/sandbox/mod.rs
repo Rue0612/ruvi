@@ -42,6 +42,7 @@ mod child;
 mod folders;
 mod git;
 mod inside;
+mod limits;
 mod own_files;
 mod places;
 mod policy;
@@ -80,6 +81,7 @@ pub use self::git::GitDirs;
 #[cfg(feature = "treesitter")]
 pub(crate) use self::git::is_git_data;
 pub use self::inside::{NotRead, read_inside};
+pub use self::limits::{Limiter, Limits, Scope, limiter};
 pub use self::own_files::OwnFiles;
 pub use self::places::{Place, ProjectRoot, Refused};
 pub use self::policy::{PluginSandbox, SandboxPolicy, check_grant};

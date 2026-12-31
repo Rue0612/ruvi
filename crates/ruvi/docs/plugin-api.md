@@ -378,6 +378,31 @@ There, a plugin can do everything you can, so it doesn't start unless its table 
 - **Windows:** use WSL to get the Linux sandbox.
 - **Linux:** only with neither Landlock nor bubblewrap. Otherwise the key changes nothing.
 
+## Limits of memory and processor (`plugin-limits`)
+
+Each plugin has a limit, and its service another. They count all of its processes together.
+
+| Key | For the plugin | For its service |
+| --- | --- | --- |
+| `memory_mb` | `256` | `1024` |
+| `cpu_cores` | `1` | `2` |
+
+```toml
+[plugin.my-plugin]
+memory_mb = 512
+
+[plugin.my-plugin.service]
+memory_mb = 2048
+cpu_cores = 4
+```
+
+- **Memory:** over the limit, all of its processes end. Ruvi says so, and the plugin starts again on its next use, as after any crash. For a service, it says so when the service starts again.
+- **Processor:** at the limit it gets slower, and nothing ends.
+- Both are whole numbers from 1. Only you can set them: a plugin that needs more has to say so in its README. An entry of `[[plugin.<name>.projects]]` can't change them. A change counts from the next start of Ruvi, or of the service.
+- The sandboxes that a service asks for don't count, such as the harness's agents and their builds. They have limits of their own (`:help plugin-service-sandboxes`).
+- A plugin also has at most 2048 processes and threads.
+- The user's systemd sets the limits. Where there is none, or it can't, plugins run without them and Ruvi says so. For a service, the reason is in the log of `ruvi --services`.
+
 ## Environment (`plugin-env`)
 
 A plugin doesn't inherit Ruvi's environment. API keys, tokens and the D-Bus and ssh agent addresses stay out. It gets only:

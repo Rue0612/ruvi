@@ -50,6 +50,8 @@ pub struct SandboxLauncher {
     pub bubblewrap: Option<PathBuf>,
     /// Whether that `bwrap` can forbid user namespaces inside the sandbox.
     pub blocks_userns: bool,
+    /// Whether plugins get limits of memory and processor ([`super::limiter`]).
+    pub is_limited: bool,
 }
 
 impl SandboxLauncher {
@@ -65,6 +67,7 @@ impl SandboxLauncher {
             trampoline,
             bubblewrap,
             blocks_userns,
+            is_limited: true,
         }
     }
 
