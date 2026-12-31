@@ -19,6 +19,8 @@ fn small_map() -> MapLayout {
             height: 3,
             selected: true,
             dimmed: false,
+            mark: None,
+            style: crate::flow::FlowStyle::Default,
             card: None,
         }],
         ..MapLayout::default()

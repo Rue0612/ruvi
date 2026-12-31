@@ -138,7 +138,7 @@ impl Chooser {
         } else {
             String::new()
         };
-        grid.dim();
+        grid.dim(theme);
         draw_block(grid, area, &block(&beside), theme);
         let mut text = |row: u16, text: &str, fg: Color, style| {
             let spans = [(text.to_owned(), fg, style)];

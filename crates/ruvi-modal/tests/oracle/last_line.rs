@@ -1,17 +1,7 @@
 //! The last line of a file (decision 0110). The harness runs every case on a
 //! file that ends with a line break and on one that does not.
 
-use super::harness::{EditorOutcomeSnapshot, oracle_enabled, run_nvim, run_ruvi};
-
-/// Name, lines, keys, lines after, row, column. All end in Normal mode.
-type Case = (
-    &'static str,
-    &'static str,
-    &'static str,
-    &'static str,
-    usize,
-    usize,
-);
+use super::harness::{Case, assert_cases};
 
 const CASES: &[Case] = &[
     ("end_of_file", "a\nb", "G", "a\nb", 1, 0),
@@ -52,27 +42,7 @@ const CASES: &[Case] = &[
     ("move_last_line", "a\nb", ":2m0<CR>", "b\na", 0, 0),
 ];
 
-/// Tells every difference at once: only CI has the Neovim to compare with.
 #[test]
 fn oracle_last_line() {
-    let mut failures = Vec::new();
-    for &(name, lines, keys, want, row, col) in CASES {
-        let want = EditorOutcomeSnapshot {
-            text: want.to_owned(),
-            row,
-            byte_col: col,
-            mode: "NORMAL",
-        };
-        let (ruvi, _, _) = run_ruvi(lines, keys);
-        if ruvi != want {
-            failures.push(format!("{name}: want {want:?}\n  ruvi {ruvi:?}"));
-        }
-        if oracle_enabled() {
-            let nvim = run_nvim(lines, keys);
-            if nvim != want {
-                failures.push(format!("{name}: want {want:?}\n  nvim {nvim:?}"));
-            }
-        }
-    }
-    assert!(failures.is_empty(), "{}", failures.join("\n"));
+    assert_cases(CASES);
 }

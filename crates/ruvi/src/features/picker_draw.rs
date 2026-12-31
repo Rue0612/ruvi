@@ -173,7 +173,7 @@ impl Picker {
             PickerLayout::Palette
         };
         let places = places(layout, (cols, rows), source.len(), (source.title(), keys));
-        grid.dim();
+        grid.dim(theme);
         let inner = draw_block(grid, places.area, &places.block, theme);
         if inner.width == 0 || inner.height == 0 {
             return;
