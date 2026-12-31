@@ -185,29 +185,35 @@ impl BoxPen<'_> {
         let _ = put_map_text(grid, self.canvas, (at, row), &mark.text, style);
     }
 
-    /// On the selected block the note is in color: its muted text says the
-    /// kind of change, so it has the color of the bar.
+    /// The text of a note that is muted, or in its card's style, says the kind
+    /// of change, so it has the color of the bar.
     fn note_style(&self, span: &FlowSpan) -> Style {
-        let style = match span.style {
-            FlowStyle::Muted => self.b.style,
-            style => style,
-        };
-        if self.is_selected_block() && style != FlowStyle::Default {
-            return self.colored(style_color(style, self.theme));
+        match self.kind_ink() {
+            Some(style) if [FlowStyle::Muted, self.b.style].contains(&span.style) => style,
+            _ => self.text_style(span.style),
         }
-        self.text_style(span.style)
     }
 
-    fn is_selected_block(&self) -> bool {
-        self.b.selected && self.paint.ink != Ink::Styled
-    }
-
-    /// `color`, darker or lighter until it reads on the box, as on a match of
-    /// the search (decision 0126).
-    fn colored(&self, color: Color) -> Style {
-        let bg = self.paint.bg;
-        let fg = self.theme.letter_on(color, bg);
-        (fg, bg, self.mods | CellModifiers::BOLD)
+    /// The color of the bar for text, darker or lighter until it reads on the
+    /// box, as on a match of the search (decision 0126). An answered change is
+    /// calmer, on the fill of what waits the text is dark, and the color of a
+    /// warning is only for what waits.
+    fn kind_ink(&self) -> Option<Style> {
+        let (b, paint, theme) = (self.b, self.paint, self.theme);
+        let answered = matches!(mark_of(b), Some(FlowMark::Accepted | FlowMark::Rejected));
+        let weight = match paint.ink {
+            Ink::Block(_) if b.selected => CellModifiers::BOLD,
+            Ink::Calm if !answered && !b.dimmed => CellModifiers::NONE,
+            _ => return None,
+        };
+        if matches!(
+            b.style,
+            FlowStyle::Default | FlowStyle::Muted | FlowStyle::Warn
+        ) {
+            return None;
+        }
+        let fg = theme.letter_on(style_color(b.style, theme), paint.bg);
+        Some((fg, paint.bg, self.mods | weight))
     }
 
     fn text_style(&self, style: FlowStyle) -> Style {
@@ -227,9 +233,6 @@ impl BoxPen<'_> {
         let bold = self.mods | CellModifiers::BOLD;
         match (ink, mark) {
             (Ink::Styled, _) => self.mark_text(mark),
-            (_, FlowMark::CanRun) if self.is_selected_block() => {
-                self.colored(theme.waiting_block().1)
-            }
             (ink, FlowMark::CanRun) => (ink.plain(theme), self.paint.bg, bold),
             (_, FlowMark::Accepted) => {
                 let (fg, bg) = theme.accepted_block();

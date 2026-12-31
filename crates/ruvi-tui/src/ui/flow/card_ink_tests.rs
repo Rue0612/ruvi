@@ -226,7 +226,11 @@ fn without_blocks_each_text_keeps_the_color_of_its_style() {
 
 /// A map of `First`, selected, `Second` and `Third`, with Ruvi's `marks`.
 fn tree(theme: &UiTheme, marks: &[(&str, FlowMark)]) -> Drawn {
-    let mut nodes = ["First", "Second", "Third"].map(|t| node(t, "", FlowStyle::Warn, false));
+    tree_of(FlowStyle::Info, theme, marks)
+}
+
+fn tree_of(style: FlowStyle, theme: &UiTheme, marks: &[(&str, FlowMark)]) -> Drawn {
+    let mut nodes = ["First", "Second", "Third"].map(|t| node(t, "", style, false));
     for node in &mut nodes {
         node.group = None;
     }
@@ -263,10 +267,10 @@ fn the_boxes_of_a_tree_are_blocks_too() {
     assert_eq!((first.fg, first.bg), (DARK, CREAM));
     assert_eq!(drawn.cell("First", 2).bg, GROUND);
     let second = drawn.cell("Second state", 0);
-    assert_eq!((second.fg, second.bg), (theme.fg, theme.map.node_bg));
+    assert_eq!(second.bg, theme.map.node_bg);
     assert_eq!(drawn.glyph("Second", 2), BLOCK_BAR);
     let bar = drawn.cell("Second", 2).fg;
-    assert_eq!(bar, theme.plugin_fg(PluginRole::Warn), "its card's style");
+    assert_eq!(bar, theme.plugin_fg(PluginRole::Info), "its card's style");
 }
 
 /// What can run and waits is one block; an answer is a block in its card.
@@ -314,23 +318,41 @@ fn the_selected_box_that_can_run_keeps_a_bar_in_the_waiting_color() {
     assert_eq!((bar.fg, bar.bg), (Color::Rgb(254, 177, 0), GROUND));
 }
 
-/// On the selected box the note is in the color of the bar and of the mark,
-/// dark enough to read; its title isn't.
+/// The kind of a change has the color of its bar, dark enough to read on the
+/// selected box. What waits keeps dark text, and an answered change is calm.
 #[test]
-fn the_note_of_the_selected_box_is_in_color() {
+fn the_kind_of_a_change_has_the_color_of_its_bar() {
     let theme = blocks();
-    let drawn = tree(&theme, &[("First", FlowMark::CanRun)]);
-    assert_eq!(drawn.cell("First", 0).fg, DARK);
-    for (text, color) in [
-        ("First state", theme.plugin_fg(PluginRole::Warn)),
-        ("can run", theme.waiting_block().1),
-    ] {
-        let cell = drawn.cell(text, 0);
-        assert_eq!((cell.fg, cell.bg), (theme.letter_on(color, CREAM), CREAM));
-        assert_ne!(cell.fg, DARK, "{text}");
-        assert!(contrast(cell.fg, CREAM).unwrap() >= 7.0, "{text}");
-        assert!(cell.modifiers.contains(CellModifiers::BOLD), "{text}");
+    let info = theme.plugin_fg(PluginRole::Info);
+    let marks = [("First", FlowMark::CanRun), ("Third", FlowMark::Rejected)];
+    let drawn = tree(&theme, &marks);
+    let first = drawn.cell("First state", 0);
+    assert_eq!(first.fg, theme.letter_on(info, CREAM));
+    assert!(contrast(first.fg, CREAM).unwrap() >= 7.0);
+    assert!(first.modifiers.contains(CellModifiers::BOLD));
+    for text in ["First", "can run"] {
+        assert_eq!(drawn.cell(text, 0).fg, DARK, "{text}");
     }
-    let calm = drawn.cell("Second state", 0);
-    assert_eq!(calm.fg, theme.fg, "only the selected one");
+    let node_bg = theme.map.node_bg;
+    let second = drawn.cell("Second state", 0).fg;
+    assert_eq!(second, theme.letter_on(info, node_bg));
+    assert_eq!(drawn.cell("Third state", 0).fg, muted_on(node_bg, &theme));
+
+    let drawn = tree(&theme, &[("Second", FlowMark::CanRun)]);
+    let waiting = theme.waiting_block();
+    let second = drawn.cell("Second state", 0);
+    assert_eq!((second.fg, second.bg), waiting);
+}
+
+/// A removed file is in the color of its bar; yellow is only for what waits.
+#[test]
+fn a_removed_file_has_its_color_and_a_warning_has_none() {
+    let theme = blocks();
+    let node_bg = theme.map.node_bg;
+    let risk = tree_of(FlowStyle::Risk, &theme, &[]);
+    let error = theme.plugin_fg(PluginRole::Error);
+    let expected = theme.letter_on(error, node_bg);
+    assert_eq!(risk.cell("Second state", 0).fg, expected);
+    let warn = tree_of(FlowStyle::Warn, &theme, &[]);
+    assert_eq!(warn.cell("Second state", 0).fg, theme.fg);
 }
