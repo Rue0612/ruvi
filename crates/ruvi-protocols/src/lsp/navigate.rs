@@ -1,7 +1,7 @@
 //! Hover and "go to" requests (`K`, definition, declaration, type
 //! definition, implementation, references) for the editor.
 //!
-//! [`run`] asks every server that supports a request, in order, and takes the
+//! `run` asks every server that supports a request, in order, and takes the
 //! first answer that has something in it. Locations are converted to rows and
 //! byte columns here, off the editor thread, so the editor only has to jump
 //! or fill a list.
