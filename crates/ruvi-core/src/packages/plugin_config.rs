@@ -109,6 +109,11 @@ impl PluginProjectOverride {
         }
         if let Some(service) = &self.service {
             service.validate(plugin_name, "projects.service")?;
+            if service.memory_mb.is_some() || service.cpu_cores.is_some() {
+                return Err(bad(format!(
+                    "projects.service can't have memory_mb or cpu_cores: they go in [plugin.{plugin_name}.service]"
+                )));
+            }
         }
         if let Some(env) = &self.env
             && let Some(name) = env.iter().find(|name| !valid_env_name(name))

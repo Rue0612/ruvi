@@ -25,6 +25,21 @@ pub(crate) fn dialog_mouse(
     })
 }
 
+/// Forgets the tab under the mouse once `input` shows that the pointer is, or
+/// may be, elsewhere. Alacritty doesn't say when the pointer leaves its window,
+/// so the next key or the loss of the focus ends it. Returns `true` when a tab
+/// went dark.
+pub(crate) fn leave_tab(input: &InputEvent, editor: &mut EditorState) -> bool {
+    let left = match *input {
+        // Whatever is over the editor and takes the mouse.
+        InputEvent::Mouse(mouse) => mouse.kind == MouseKind::Moved && mouse.row != 0,
+        InputEvent::Key(key) => map_ui_key_event(key).is_some(),
+        InputEvent::Paste(_) | InputEvent::FocusLost => true,
+        InputEvent::FocusGained | InputEvent::Resize { .. } => false,
+    };
+    left && editor.set_hovered_tab(None)
+}
+
 #[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
 pub(crate) fn handle_mouse_event(
     mouse: MouseEvent,

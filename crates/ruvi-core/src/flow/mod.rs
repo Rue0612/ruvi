@@ -10,6 +10,7 @@ mod host_nodes;
 mod input;
 pub mod map;
 mod map_actions;
+mod mark;
 mod menu;
 mod session;
 #[cfg(test)]
@@ -18,7 +19,7 @@ mod types;
 mod typing;
 mod validate;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 pub use self::card::{
@@ -28,6 +29,7 @@ pub use self::card::{
 };
 pub use self::error::FlowError;
 pub use self::map_actions::FlowMapActionState;
+pub use self::mark::{BoxMark, FlowMark};
 pub use self::menu::{CardMenu, CardMenuLine, CardMenuRow};
 pub use self::session::FlowSession;
 pub use self::types::{
@@ -97,6 +99,7 @@ impl FlowStore {
         let columns = validate_columns(spec.columns)?;
         let stages = validate_columns(spec.stages)?;
         let folders = validate_folders(&spec.folders)?;
+        let map_folders = validate_folders(&spec.map_folders)?;
         let map_name = spec.map_name.unwrap_or_default();
         let map_name = sanitize_checked_single(&map_name, "mapName", MAX_VIEW_NAME_CHARS)?;
         let summary = validate_line(spec.summary, "summary")?;
@@ -133,11 +136,13 @@ impl FlowStore {
             columns,
             stages,
             folders,
+            map_folders,
             map_name,
             summary,
             revision: 1,
             back: spec.back,
             map_actions,
+            marks: BTreeMap::new(),
         });
         Ok(id)
     }

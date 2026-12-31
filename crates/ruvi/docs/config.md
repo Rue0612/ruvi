@@ -165,7 +165,7 @@ external_terminal = ["kitty", "--directory", "{dir}"]
 
 ## Web browser
 
-When a plugin wants to open a web page, such as a sign-in, Ruvi shows the site and the whole address, and opens it only if you say yes. The command is `browser`:
+When a plugin wants to open a web page, such as a sign-in, Ruvi shows the site and the whole address, and opens it only if you say yes. `gx` asks the same about an address in your text. The command is `browser`:
 
 ```toml
 browser = ["firefox", "{url}"]
@@ -280,6 +280,10 @@ A server can run code from the project, such as build scripts. The first time, R
 
 Trust covers one Git repository. Ruvi asks again for another repository inside it, like a clone or a submodule, for each worktree, and for each folder that isn't in a repository. Trusting your home covers only the home itself.
 
+The files of a library, such as one that `gd` opens, are outside the project. Ruvi asks once per project whether the server already running for it can answer there too; no other server starts. `:trust libraries` asks again, to change the answer. After a no, `gd` still opens the file. Only files that this server led you to count, also with a yes.
+
+The edits of a server, such as a rename, apply only when all the files are in folders you trust.
+
 Servers never start in a plugin's folder (`~/.local/share/ruvi/plugin-data/`), where agents keep their worktrees, because nobody has reviewed that code yet. Accept the changes and the servers of your own project see them.
 
 Every dialog in Ruvi uses the same keys. Others are ignored while it is open:
@@ -304,7 +308,7 @@ A small window in the bottom-right corner shows what a server is doing, and whic
 
 ### Hover and go to
 
-- `K` — Documentation in a float; it closes when you move
+- `K` — Documentation in a float; it closes when you move. Links show their text, not their address
 - `<C-k>` in Insert mode — Shows or hides the signature of the call you are typing
 - `grd` / `gd` / `grD` / `grt` / `gri` — Definition, definition, declaration, type, implementation
 - `grr` — References

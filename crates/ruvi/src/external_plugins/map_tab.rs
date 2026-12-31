@@ -15,7 +15,7 @@ use std::cell::RefCell;
 use std::sync::Arc;
 
 use ruvi_core::editor::{BufferId, EditorState, TabId, WindowId};
-use ruvi_core::flow::map::{MapLayout, MapSizes, MapView};
+use ruvi_core::flow::map::{MapFoldersLayout, MapLayout, MapSizes, MapView};
 use ruvi_core::flow::{FlowSession, FlowViewMode};
 use ruvi_core::layout::Rect;
 use ruvi_modal::keymap_spec::MAP_FILETYPE;
@@ -25,6 +25,7 @@ use ruvi_tui::ui::{CellGrid, UiTheme};
 
 use super::arrivals::review_of;
 use super::flow::PluginFlows;
+use super::map_answers::{self, MarkedAt};
 use super::map_cards::{self, CardKeys, is_cards};
 use super::map_code::{self, CODE_BAR_ROWS, MapCode};
 use super::map_minimap::{MinimapOptions, MinimapScope, render_minimaps};
@@ -34,6 +35,7 @@ use super::map_read::Reading;
 use super::map_review;
 use super::map_typing::OverCard;
 use super::review::PluginReviews;
+use super::review_runs::BuildFiles;
 
 /// What the label of a map tab starts with, before the review's title.
 const TAB_LABEL_PREFIX: &str = "map: ";
@@ -51,6 +53,11 @@ pub(super) struct MapTab {
     pub(super) code: Option<MapCode>,
     /// The nodes of a review's map that were told yes, and to what.
     pub(super) answered: Answered,
+    /// What the marks on its nodes were made from.
+    pub(super) marked: Option<MarkedAt>,
+    /// What the project's manifests named for a build when the first marks
+    /// were made. The question before a review is applied reads them again.
+    pub(super) build_files: Option<BuildFiles>,
     /// What of the shown code was on the screen.
     pub(super) read: RefCell<Reading>,
     /// What is open over the map, for one of its cards.
@@ -77,6 +84,8 @@ pub(crate) struct MapTabs {
     pub(super) has_chat: bool,
     /// The glide and the drag of the map on screen.
     pub(super) motion: Motion,
+    /// Where the closed folders of a map stand (`map_folders_layout`).
+    pub(super) folders: MapFoldersLayout,
     /// Active card-map tab and keymap registry revision last synced into `card_keys`.
     pub(super) card_keys_sync: Option<(TabId, u64)>,
 }
@@ -99,6 +108,7 @@ impl MapTabs {
             if let Some(code) = &gone.code {
                 map_code::drop_copy(editor, code);
             }
+            let _ = editor.delete_buffer(gone.buffer, true);
             changed = true;
         }
         self.tabs.retain(|t| open.contains(&t.tab));
@@ -111,31 +121,21 @@ impl MapTabs {
         self.tabs.retain(|t| live.contains(&t.flow));
         for session in flows.sessions() {
             if !self.tabs.iter().any(|t| t.flow == session.id) {
-                let tab = super::arrivals::open_map(editor, session, reviews);
+                let mut tab = super::arrivals::open_map(editor, session, reviews);
+                tab.view.folders = self.folders;
                 self.tabs.push(tab);
                 changed = true;
             }
         }
         for tab in &mut self.tabs {
             changed |= follow_mode(tab, flows, editor);
+            changed |= map_answers::sync(tab, flows, reviews);
             let session = flows.sessions().iter().find(|s| s.id == tab.flow);
             if let (Some(code), Some(session)) = (&mut tab.code, session) {
                 changed |= map_code::refresh(editor, tab.win, session, code, reviews);
             }
         }
         changed
-    }
-
-    /// Takes the minimap settings of `config.toml`, and shows the minimap
-    /// they pick first.
-    pub(crate) fn set_minimap_options(&mut self, options: MinimapOptions) {
-        self.options = options;
-        self.minimap = options.first;
-    }
-
-    /// `<leader>hto`: switches which minimap shows first.
-    pub(crate) fn toggle_minimap(&mut self) {
-        self.minimap = self.minimap.toggled();
     }
 
     /// The code shown in place of the map in tab `tab`, if any.
@@ -440,6 +440,8 @@ pub(super) fn open_tab(
         view: MapView::opening(session),
         code: None,
         answered: Answered::new(),
+        marked: None,
+        build_files: None,
         read: RefCell::default(),
         over: None,
         mode,
@@ -483,6 +485,9 @@ fn follow_mode(tab: &mut MapTab, flows: &mut PluginFlows, editor: &mut EditorSta
     changed
 }
 
+#[cfg(test)]
+#[path = "map_projects_tests.rs"]
+mod projects_tests;
 #[cfg(test)]
 #[path = "map_tab_tests.rs"]
 mod tests;

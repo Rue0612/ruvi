@@ -56,6 +56,7 @@ flowchart TD
 - Downloads use HTTPS and a SHA-256 check.
 - A plugin gets a capability only if it asks for it and the user allows it.
 - A plugin's service has its own list of capabilities and its own sandbox, one for each project ([0069](./docs/decisions/0069-the-sandbox-of-a-plugins-service.md)).
+- A plugin and its service have limits of memory and processor, in a control group ([0144](./docs/decisions/0144-plugins-have-limits-of-memory-and-processor.md)).
 - A sandbox that a plugin's service asks for never has more than the service ([0068](./docs/decisions/0068-a-service-asks-for-smaller-sandboxes.md)).
 - `cargo deny` runs in CI.
 
@@ -81,6 +82,6 @@ New decisions go in `docs/decisions/`. These came before it:
 
 - **Built from scratch:** no other editor joins a safe Rust TUI, a Vim grammar tested against Neovim and this workflow.
 - **RPC plugins in an OS sandbox, not WASM (the sandbox is decision 0009):** WASM adds 20 to 30 MB, breaks many crates and makes UI and async work harder.
-- **Every color comes from the theme:** the only defaults are in the built-in `catppuccin-mocha`.
+- **Every color comes from the theme:** the only defaults are in the built-in themes. The default one, `ruvi-dark`, is a theme file inside the executable (decision 0139).
 - **Core vs. plugins:** what every IDE user needs is core (file tree, picker, key hints, statusline, tabline, LSP, debugger, Git, grammars). Plugins are for optional and external tools.
 - **AI is a plugin:** it keeps HTTP and provider changes out of the core, and out of the startup time.

@@ -424,9 +424,13 @@ impl ModalEngine {
                 self.execute_visual_swap_end(editor, horizontal_only_in_block);
                 Ok(DispatchOutcome::Continue)
             }
-            Action::VisualBlockInsert { after } => {
-                self.enter_visual_block_insert(editor, after)?;
-                Ok(DispatchOutcome::Continue)
+            Action::VisualInsert(pos, count) => {
+                if self.visual.is_some_and(|vis| vis.kind == VisualKind::Block) {
+                    self.enter_visual_block_insert(editor, pos == InsertPos::After)?;
+                    return Ok(DispatchOutcome::Continue);
+                }
+                self.leave_visual_to_insert(editor, pos);
+                self.dispatch_action(Action::EnterInsertCount(pos, count), editor)
             }
             Action::ReselectVisual => {
                 if let Some(last) = self.last_visual {
@@ -434,7 +438,10 @@ impl ModalEngine {
                     let anchor = CharIdx(last.anchor.0.min(max_char));
                     let cursor = CharIdx(last.cursor.0.min(max_char));
                     editor.set_cursor(cursor);
-                    if last.kind != VisualKind::Line {
+                    let (row, col) = cursor_row_char_col(editor);
+                    let on_break = col >= line_content_char_len(editor.active_buffer(), row);
+                    let keeps_break = last.kind == VisualKind::Char && on_break;
+                    if last.kind != VisualKind::Line && !keeps_break {
                         clamp_cursor_to_normal_grapheme(editor);
                     }
                     self.mode = Mode::Visual(last.kind);
@@ -728,14 +735,8 @@ impl ModalEngine {
         allow_eol: bool,
         vkind: Option<VisualKind>,
     ) {
-        let _ = execute_motion(
-            kind,
-            count,
-            editor,
-            &mut self.motion_state,
-            allow_eol,
-            vkind,
-        );
+        let past_end = allow_eol || self.reaches_line_break(kind);
+        let _ = execute_motion(kind, count, editor, &mut self.motion_state, past_end, vkind);
         if self.mode == Mode::Insert {
             self.pending_autoindent_row = None;
             self.typing.moved();

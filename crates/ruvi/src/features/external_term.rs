@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use ruvi_core::editor::EditorState;
+use ruvi_core::sandbox::find_program;
 use ruvi_modal::CommandId;
 
 use crate::plugin::{HostRequest, LoadOn, Plugin, PluginContext, PluginSpec};
@@ -66,7 +67,12 @@ pub(crate) fn spawn_detached(
     let Some(program) = parts.next() else {
         return Err(std::io::Error::other("empty command"));
     };
-    let mut cmd = Command::new(program);
+    // The program keeps the user's `$PATH`; only Ruvi looks for it in none of
+    // the project's folders.
+    let path = std::env::var_os("PATH");
+    let found = find_program(&program, Path::new("/"), path.as_deref());
+    let missing = || std::io::Error::from(std::io::ErrorKind::NotFound);
+    let mut cmd = Command::new(found.ok_or_else(missing)?);
     cmd.args(parts)
         .current_dir(dir)
         .stdin(Stdio::null())
@@ -140,6 +146,19 @@ mod tests {
             text.starts_with(&format!("--working-directory={dir}|")),
             "{text}"
         );
+    }
+
+    /// The terminal starts in the folder of the file, which can be anyone's.
+    #[cfg(unix)]
+    #[test]
+    fn a_program_named_by_a_relative_path_does_not_start() {
+        const NOTHING: (&str, &str) = (DIR_PLACEHOLDER, "");
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let program = dir.path().join("term");
+        std::fs::write(&program, "#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(spawn_detached(&["./term".into()], NOTHING, dir.path()).is_err());
     }
 
     #[test]

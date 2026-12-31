@@ -46,6 +46,8 @@ pub(crate) enum DialogOwner {
     SaveChanges { can_save: bool },
     /// What the debugger may run as code (decision 0059).
     Debugger,
+    /// Opening the web page at this address (`gx`, decision 0143).
+    WebPage(String),
     /// First-run consent prompt to enable `ruvi-home` without a sandbox on
     /// macOS/Windows (decision 0006 & decision 0019).
     UnsandboxedHome(Unsandboxed),
@@ -202,20 +204,15 @@ impl DialogState {
         false
     }
 
-    /// Whether the open dialog is handled directly in `feed` (reviews,
-    /// recovery copies or first-run unsandboxed home consent).
+    /// Whether the open dialog is one of Ruvi's own, answered in `feed`.
     #[must_use]
     pub(crate) const fn is_host_question(&self) -> bool {
-        matches!(
+        !matches!(
             self.owner,
-            Some(
-                DialogOwner::ReviewAcceptFile(_)
-                    | DialogOwner::ReviewFinish(_)
-                    | DialogOwner::Recovery
-                    | DialogOwner::Overwrite
-                    | DialogOwner::SaveChanges { .. }
-                    | DialogOwner::Debugger
-                    | DialogOwner::UnsandboxedHome(_)
+            None | Some(
+                DialogOwner::LspTrust(_)
+                    | DialogOwner::PluginConfirm(_)
+                    | DialogOwner::PackageConfirm
             )
         )
     }
@@ -347,6 +344,7 @@ pub(crate) fn feed_with_state<R>(
             | DialogOwner::Overwrite
             | DialogOwner::SaveChanges { .. }
             | DialogOwner::Debugger
+            | DialogOwner::WebPage(_)
             | DialogOwner::UnsandboxedHome(_) => (true, None),
         },
     }
@@ -391,8 +389,7 @@ pub(crate) fn input_for_mouse(
 }
 
 /// Feeds `input` to the open dialog. When it is answered, closes it and
-/// hands the answer to its owner (the language server trust question or a
-/// plugin's `ui/confirm`). Returns whether the screen changed.
+/// hands the answer to its owner. Returns whether the screen changed.
 pub(crate) fn feed(
     input: DialogInput,
     editor: &mut EditorState,
@@ -428,6 +425,9 @@ pub(crate) fn feed(
                     }
                     DialogOwner::Debugger => {
                         debugger::answer(resolution, editor, &mut services.plugins);
+                    }
+                    DialogOwner::WebPage(url) => {
+                        super::web_page::answer(&url, resolution, &config.browser, modal);
                     }
                     DialogOwner::UnsandboxedHome(os) => {
                         super::unsandboxed_home::answer(

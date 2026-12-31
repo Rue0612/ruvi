@@ -127,6 +127,18 @@ fn corner(area: Rect, map: &MapLayout, above: u16) -> Option<Rect> {
 }
 
 impl MapTabs {
+    /// Takes the minimap settings of `config.toml`, and shows the minimap
+    /// they pick first.
+    pub(crate) fn set_minimap_options(&mut self, options: MinimapOptions) {
+        self.options = options;
+        self.minimap = options.first;
+    }
+
+    /// `<leader>hto`: switches which minimap shows first.
+    pub(crate) fn toggle_minimap(&mut self) {
+        self.minimap = self.minimap.toggled();
+    }
+
     /// Draws the same minimaps over a chat, from the `map` its plugin sent.
     /// One that would hide text goes: it could be of a call that waits for
     /// the user's yes.

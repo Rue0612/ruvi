@@ -10,9 +10,11 @@
 //! The protocol itself lives in [`ruvi_protocols::lsp`].
 
 pub mod diagnostics;
+mod doc_links;
 mod doc_tracker;
 pub mod format;
 pub mod hints;
+mod libraries;
 pub mod menu;
 pub mod nav;
 pub mod progress;

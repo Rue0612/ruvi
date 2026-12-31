@@ -7,7 +7,7 @@ use ruvi_core::chat::layout_cols::{CARE_COLS, LEAD_COLS, text_col, title_end};
 use std::collections::{BTreeMap, BTreeSet};
 
 use ruvi_core::chat::{
-    ChatBlock, ChatBlockKind, ChatLayout, ChatMatch, ChatRowKind, ChatTask, ChatView,
+    ChatBlock, ChatBlockKind, ChatLayout, ChatMatch, ChatRowKind, ChatSubject, ChatTask, ChatView,
 };
 use ruvi_core::layout::Rect;
 use unicode_segmentation::UnicodeSegmentation;
@@ -140,6 +140,9 @@ pub fn render_chat(grid: &mut CellGrid, area: Rect, frame: &ChatFrame<'_>, theme
             let look = (look, care.then(|| panel_bar(block.kind, theme)));
             render_card_row(grid, (row, area), line.kind, card, look, theme);
         }
+        if let (ChatRowKind::Subject, Some(subject)) = (line.kind, &block.subject) {
+            put_subject(grid, (row, area), subject, look, theme);
+        }
         if let ChatRowKind::Text { first, start, end } = line.kind {
             put_row(
                 grid,
@@ -150,6 +153,26 @@ pub fn render_chat(grid: &mut CellGrid, area: Rect, frame: &ChatFrame<'_>, theme
                 theme,
             );
         }
+    }
+}
+
+/// What a message was about, over its text.
+fn put_subject(
+    grid: &mut CellGrid,
+    (row, area): (u16, Rect),
+    subject: &ChatSubject,
+    look: BlockRow,
+    theme: &UiTheme,
+) {
+    let accent = look.fg(theme.plugin_fg(PluginRole::Accent));
+    let muted = look.fg(theme.plugin_fg(PluginRole::Muted));
+    let spans = [
+        (format!("{} ", subject.label), accent, CellModifiers::BOLD),
+        (subject.text.clone(), muted, CellModifiers::NONE),
+    ];
+    let room = usize::from(area.width.saturating_sub(LEAD_COLS));
+    if room > 0 {
+        put_spans(grid, row, area.col + LEAD_COLS, &spans, room, look.bg);
     }
 }
 
@@ -305,9 +328,13 @@ pub(super) fn put_text(
 ) -> usize {
     let mut used = 0usize;
     let mut search = MatchColors::new(theme);
+    let mut match_idx = found.partition_point(|m| m.end <= range.start);
     for (at, g) in text[range.clone()].grapheme_indices(true) {
         let at = range.start + at;
-        let hit = found.iter().find(|m| m.start <= at && at < m.end);
+        while found.get(match_idx).is_some_and(|m| m.end <= at) {
+            match_idx += 1;
+        }
+        let hit = found.get(match_idx).filter(|m| m.start <= at && at < m.end);
         let (colors, mods) = match hit {
             Some(m) => {
                 let (letter, block, marks) = search.of(m.current, fg);

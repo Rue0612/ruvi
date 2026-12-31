@@ -225,6 +225,13 @@ fn run(
                                 root: key.root,
                             });
                         }
+                        for (key, file) in docs.library_questions.drain(..) {
+                            notices.send(SyncNotice::Libraries {
+                                server: key.name,
+                                root: key.root,
+                                file,
+                            });
+                        }
                         for key in docs.off_limits.drain(..) {
                             notices.send(SyncNotice::OffLimits { root: key.root });
                         }

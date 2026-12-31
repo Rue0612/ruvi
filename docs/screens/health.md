@@ -1,6 +1,6 @@
 # What doesn't work (`:checkhealth`)
 
-A read-only tab that says what doesn't work in Ruvi and how to fix it. Pictures: Ruvi 0.4.0, default theme, 100×28 cells, in a terminal window frame.
+A read-only tab that says what doesn't work in Ruvi and how to fix it. Pictures: Ruvi 0.4.0, the `catppuccin-mocha` theme, 100×28 cells, in a terminal window frame.
 
 ## What it is for
 
@@ -17,6 +17,10 @@ How many problems there are, then each one, errors before warnings: what is wron
 ### A part opened
 
 ![The programs Ruvi uses](https://raw.githubusercontent.com/Rue0612/ruvi-media/7772e43430a13f13cecd91bc528b7e824dd01443/ruvi/health/part-open.png)
+
+A missing `gpgv` (checks signatures) or `codelldb` (the debugger) is a warning too:
+
+![Warnings of missing programs](https://raw.githubusercontent.com/Rue0612/ruvi-media/ce38df80c0ee456fa45d5a664a15d40419ad27c6/ruvi/stitch-round-2026-12-31/586-checkhealth-antes-depois.png)
 
 With nothing to fix, the first line is `No problems found` and only the parts follow.
 

@@ -22,6 +22,15 @@ pub enum FlowBorder {
     /// A folder: a tab with the card's label over a tinted body, no line
     /// around it.
     Folder,
+    /// The folder that fills the map: the other cards of its `map` stand
+    /// inside it in rows, in the order the plugin sent them. Their `place` is
+    /// not used, and no line is drawn. A second one on the same map is a card
+    /// like the others.
+    OpenFolder,
+    /// A line across an open folder: the card's label, its title, the first
+    /// of its lines and its status. The cursor skips one with no actions,
+    /// unless it waits for the user. On any other map it is a plain card.
+    Heading,
 }
 
 /// A run of text of a [`FlowCard`] with one style.
@@ -86,6 +95,11 @@ pub struct FlowCard {
     /// id of one of the flow's `folders`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub folder: Option<String>,
+    /// The `heading` of an open folder the card stands under: the id of its
+    /// node. A card without one, or with an id that is no heading there, comes
+    /// before them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub under: Option<String>,
     /// The nodes that have to end before this one can start: the arrows of
     /// the timeline. An id that is not there draws none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

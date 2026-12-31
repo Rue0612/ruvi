@@ -8,6 +8,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
+use std::time::Instant;
 
 use ruvi_core::editor::{BufferId, EditorState, TabId};
 use ruvi_core::layout::Rect;
@@ -24,7 +25,8 @@ use ruvi_protocols::plugin::{
 use ruvi_tui::ui::docked_input::{DockedInputView, docked_input_rows};
 use ruvi_tui::ui::sanitize_text;
 
-use super::docked_keys::plugin_keys;
+use super::docked_keys::{plugin_keys, refresh_input_images};
+use super::docked_subject::Subject;
 use super::editor::check_not_draft;
 use super::host_ui::Notice;
 use super::roots::Root;
@@ -47,6 +49,10 @@ pub(crate) struct DockedInput {
     pub(crate) keys: Vec<(KeyPress, ViewKey)>,
     /// Shown in the statusline, after the tab's name.
     pub(crate) status: Vec<Span>,
+    /// What its messages are about.
+    pub(super) subject: Option<Subject>,
+    /// When the user last deleted with `<BS>`.
+    pub(super) last_backspace: Option<Instant>,
     /// The images the box carries, when its plugin takes them.
     pub(crate) images: Option<Attachments>,
     /// Drawn inside the tab's home, so it takes no rows below the window.
@@ -57,6 +63,7 @@ impl DockedInput {
     /// What the frontend draws.
     pub(crate) fn view(&self) -> DockedInputView<'_> {
         DockedInputView {
+            subject: self.subject.as_ref().map(|s| &s.line),
             prompt: &self.prompt,
             placeholder: &self.placeholder,
             input: &self.text,
@@ -189,6 +196,8 @@ impl Docked {
             focused: true,
             keys,
             status: Vec::new(),
+            subject: None,
+            last_backspace: None,
             images: params.images.then(Attachments::default),
             floating: false,
         };
@@ -222,7 +231,11 @@ impl Docked {
     }
 
     /// The input `id` of `plugin`, or why there is none.
-    fn own(&mut self, plugin: &str, id: InputRef) -> Result<&mut DockedInput, ResponseError> {
+    pub(super) fn own(
+        &mut self,
+        plugin: &str,
+        id: InputRef,
+    ) -> Result<&mut DockedInput, ResponseError> {
         self.inputs
             .values_mut()
             .find(|i| i.id == id && i.plugin == plugin)
@@ -247,12 +260,29 @@ impl Docked {
         plugin: &str,
         p: &UiInputRestoreParams,
     ) -> Result<(), ResponseError> {
+        let max = self.image_options.max_bytes;
         let input = self.own(plugin, p.input)?;
         if input.text.text().is_empty() {
             input.text.insert(&p.text);
+            if !input.text.text().is_empty() {
+                refresh_input_images(input, max);
+            }
         }
-        self.refresh_images();
         Ok(())
+    }
+
+    /// Takes the `[images]` settings, clearing cached image checks if the size
+    /// limit changed.
+    pub(crate) fn set_image_options(&mut self, options: &ImagesConfig) {
+        let limit_changed = self.image_options.max_bytes != options.max_bytes;
+        self.image_options.clone_from(options);
+        if limit_changed {
+            for input in self.inputs.values_mut() {
+                if let Some(images) = input.images.as_mut() {
+                    images.clear_cache();
+                }
+            }
+        }
     }
 
     /// Plugins that own an input or a transcript.
@@ -304,12 +334,13 @@ impl Docked {
 
     /// Queues `ui/input/submit` with what the box of `tab` held.
     pub(crate) fn submit(&mut self, tab: TabId, marked: &mut Vec<u64>) {
+        let max = self.image_options.max_bytes;
         if let Some(input) = self.inputs.get_mut(&tab) {
             let text = input.text.submit();
             let images = input
                 .images
                 .as_mut()
-                .map_or_else(Vec::new, Attachments::take);
+                .map_or_else(Vec::new, |attachments| attachments.take(max));
             if !images.is_empty() {
                 let allowed = self
                     .submitted_images
@@ -329,6 +360,7 @@ impl Docked {
                     input: input.id,
                     text,
                     marked: std::mem::take(marked),
+                    subject: input.subject.as_ref().map(|s| s.id.clone()),
                     images,
                 }),
             });
@@ -385,4 +417,4 @@ impl Docked {
 
 #[cfg(test)]
 #[path = "docked_tests.rs"]
-mod tests;
+pub(super) mod tests;

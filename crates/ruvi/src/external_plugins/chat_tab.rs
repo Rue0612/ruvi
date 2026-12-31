@@ -330,11 +330,14 @@ impl ChatTabs {
         chat.reconcile(&mut view, editor, &layout);
         view.settle(&layout, area.height);
         let theme = theme.for_plugin(&chat.plugin);
+        let matches = chat
+            .mirror
+            .matches_by_block_in_view(editor, &layout, view.top, area.height);
         let frame = ChatFrame {
             blocks: chat.log.blocks(),
             layout: &layout,
             view: &view,
-            matches: &chat.mirror.matches_by_block(editor),
+            matches: &matches,
             marked: &chat.marked_blocks(),
             tasks: &chat.shown_tasks(),
             task_keys: &self.task_keys,
@@ -362,6 +365,7 @@ mod select;
 
 #[path = "chat_pending.rs"]
 mod pending;
+pub(super) use self::pending::check_text;
 
 #[path = "chat_place.rs"]
 mod place;

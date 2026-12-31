@@ -4,9 +4,16 @@
 mod global;
 mod lines;
 mod marked_rows;
+mod named_files;
 mod normal;
+mod places;
 mod programs;
+mod registers;
 mod repeat_keys;
+mod retab;
+mod saving_as;
+mod text_states;
+mod web_page;
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -18,8 +25,8 @@ use crate::ex::Typed;
 
 pub use self::programs::{
     PROGRAM_OUTPUT_COMMAND, PROGRAM_START_COMMAND, PendingProgram, ProgramEnd, ProgramOutput,
-    ProgramRunner,
 };
+pub use self::web_page::OPEN_PAGE_COMMAND;
 
 /// How often a long command looks for a `<C-c>`.
 const INTERRUPT_CHECK: Duration = Duration::from_millis(20);
@@ -275,6 +282,7 @@ impl ExCommand {
         match self {
             Self::Write(_)
             | Self::ForceWrite(_)
+            | Self::SaveAs { .. }
             | Self::WriteQuit
             | Self::ForceWriteQuit
             | Self::Exit

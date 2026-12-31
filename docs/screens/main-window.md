@@ -1,6 +1,6 @@
 # Main window
 
-The code, with the tabs above it, the gutter at its left and the statusline below. Pictures: Ruvi 0.3.3, default theme, 100×28 cells, in a terminal window frame, with a scripted stand-in language server.
+The code, with the tabs above it, the gutter at its left and the statusline below. Pictures: Ruvi 0.3.3, the `catppuccin-mocha` theme, 100×28 cells, in a terminal window frame, with a scripted stand-in language server.
 
 ## What it is for
 

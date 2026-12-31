@@ -1,6 +1,6 @@
 # Key hints
 
-The panel that lists the keys that can come next. It follows Rue's which-key setup in Neovim. Pictures: default theme, no Nerd Font.
+The panel that lists the keys that can come next. It follows Rue's which-key setup in Neovim. Pictures: the `catppuccin-mocha` theme, no Nerd Font.
 
 ## What it is for
 

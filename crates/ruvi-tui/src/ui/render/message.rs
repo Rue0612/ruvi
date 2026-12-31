@@ -120,7 +120,14 @@ pub(super) fn render_messages(
     }
 
     if let Some((view, _)) = snapshot.debug.as_ref().filter(|_| pending_slot.is_none()) {
-        render_message_row(&view.hints, theme.gutter_fg, grid, row, grid.width(), theme);
+        render_message_row(
+            &view.hints,
+            theme.debug.faint,
+            grid,
+            row,
+            grid.width(),
+            theme,
+        );
     }
     if let Some((text, start, end)) = pending_slot {
         clear_message_row(grid, row, theme);
@@ -273,7 +280,7 @@ fn render_message_row(
         row,
         0,
         max_col.min(grid.width()),
-        sanitize_text(text).as_ref(),
+        text,
         fg,
         theme.cmdline_bg,
         CellModifiers::NONE,

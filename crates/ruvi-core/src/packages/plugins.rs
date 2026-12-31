@@ -17,6 +17,7 @@
 //! rollback and `packages.lock` as every other package.
 
 use std::collections::BTreeMap;
+use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
 
 use semver::{Version, VersionReq};
@@ -25,15 +26,20 @@ use serde::{Deserialize, Serialize};
 use super::git::git;
 use super::plugin_manifest::{MANIFEST_NAME, PluginManifestFile};
 use super::services::{self, InstalledService};
+pub use super::valid_name;
 use super::{GitSource, PackageError, store};
 use crate::plugin_api::Capability;
 use crate::plugin_env::valid_env_name;
+use crate::sandbox::Limits;
 use crate::site::Site;
 
 #[path = "plugin_config.rs"]
 mod project_config;
 pub(super) use project_config::expand_tilde;
 pub use project_config::{PluginProjectOverride, ResolvedPluginSpec, ServiceTable};
+#[path = "plugin_service_spec.rs"]
+mod service_spec;
+pub use service_spec::ServiceSpec;
 #[path = "plugin_release.rs"]
 pub mod release;
 pub use release::{InstalledBinary, ReleaseTag};
@@ -91,6 +97,14 @@ pub struct PluginSpec {
     /// plugin-sandbox`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub allow_unsandboxed: bool,
+    /// The most memory it may use, in MB, in place of [`Limits::PLUGIN`]
+    /// (`:help plugin-limits`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memory_mb: Option<NonZeroU32>,
+    /// The most processor time it may use, in cores, in place of
+    /// [`Limits::PLUGIN`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cpu_cores: Option<NonZeroU32>,
     /// Plugin-specific configuration passed to the plugin on `initialize`
     /// as a JSON object (`{}` when empty).
     #[serde(default, skip_serializing_if = "toml::Table::is_empty")]
@@ -99,27 +113,6 @@ pub struct PluginSpec {
     /// (`[[plugin.<name>.projects]]`, decision 0013).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub projects: Vec<PluginProjectOverride>,
-}
-
-/// `[plugin.<name>.service]`: what the user gives the plugin's service. It is
-/// apart from what the plugin itself gets: neither has the other's.
-#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
-pub struct ServiceSpec {
-    /// Capabilities the service gets, among
-    /// [`services::SERVICE_CAPABILITIES`] and only those that its
-    /// `ruvi-plugin.toml` requests.
-    #[serde(default)]
-    pub allow: Vec<Capability>,
-}
-
-impl ServiceSpec {
-    fn validate(&self, plugin: &str, table: &str) -> Result<(), PackageError> {
-        services::check_capabilities(&self.allow).map_err(|e| PackageError::Plugin {
-            name: plugin.to_owned(),
-            message: format!("{table}.allow: {e}"),
-        })
-    }
 }
 
 /// What an installed plugin records about itself.
@@ -157,6 +150,12 @@ pub struct Resolved {
 }
 
 impl PluginSpec {
+    /// The most that the plugin itself may use.
+    #[must_use]
+    pub fn limits(&self) -> Limits {
+        Limits::PLUGIN.or(self.memory_mb, self.cpu_cores)
+    }
+
     /// Checks the entry before anything touches the network or the disk.
     ///
     /// # Errors
@@ -220,15 +219,6 @@ impl PluginSpec {
 
 fn is_full_hash(s: &str) -> bool {
     s.len() == 40 && s.chars().all(|c| c.is_ascii_hexdigit())
-}
-
-/// Names are used as directory names, so they are restricted like the other packages'.
-#[must_use]
-pub fn valid_name(s: &str) -> bool {
-    !s.is_empty()
-        && !s.starts_with(['.', '-'])
-        && s.chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
 }
 
 /// The first 12 characters of a commit, as shown to the user.

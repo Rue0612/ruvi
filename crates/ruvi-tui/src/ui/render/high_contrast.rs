@@ -98,6 +98,8 @@ impl MapTheme {
             link_fg: Color::Rgb(176, 184, 204), // #B0B8CC (10.3:1 vs black)
             blocks: false,
             waiting_bg: None,
+            accepted_bg: None,
+            rejected_bg: None,
         }
     }
 }
@@ -114,7 +116,7 @@ impl TablineTheme {
             fill_bg: Color::Rgb(0, 0, 0),              // #000000
             hidden_fg: Color::Rgb(255, 255, 255),      // #FFFFFF on fill_bg
             hover_bg: Color::Rgb(86, 90, 112),         // #565A70 (3.08:1 vs black)
-            close_fg: Color::Rgb(0, 0, 0),             // #000000 on active_bg
+            close_fg: Color::Rgb(0, 0, 0), // #000000 on active_bg; falls back to readable fg on dark inactive/hover surfaces (G174)
             hover_fg: Some(Color::Rgb(255, 255, 255)), // #FFFFFF (6.8:1 vs hover_bg)
             preview_fg: None,
         }

@@ -10,13 +10,12 @@ use std::time::Instant;
 use ruvi_core::text_input::TextInput;
 use ruvi_modal::{KeyCode, KeyPress};
 use ruvi_protocols::plugin::{FieldMask, Style, UiFieldSubmitParams, View, ViewField};
-use ruvi_tui::ui::{CellGrid, CellModifiers, CursorShape, UiTheme};
+use ruvi_tui::ui::{CellGrid, CellModifiers, CellStyle, CursorShape, UiTheme};
 
 use super::super::docked_keys::{InputKey, input_key};
 use super::super::view_style::style_color;
 use super::super::views_draw::fill_row;
 use super::{Outgoing, PluginViews};
-use crate::features::file_tree::write_sanitized_graphemes;
 
 /// Rows a field takes: its label and its box.
 pub(in crate::external_plugins) const FIELD_ROWS: usize = 2;
@@ -30,6 +29,12 @@ const START_CHARS: usize = 10;
 const START_PART: usize = 3;
 /// Blank columns on each side of the text in a field's box.
 const PADDING: usize = 1;
+/// Columns taken by the field's left bar and the blank after it.
+const PREFIX_COLS: usize = 2;
+/// Left prefix when the field has the keyboard.
+const FOCUSED_PREFIX: &str = "\u{258e} ";
+/// Left prefix when the field does not have the keyboard.
+const UNFOCUSED_PREFIX: &str = "  ";
 /// The keys of a field, as the view's legend names them.
 const SEND: (&str, &str) = ("Enter", "send");
 const MOVE: (&str, &str) = ("Tab", "move");
@@ -41,6 +46,8 @@ pub(in crate::external_plugins) struct Field {
     input: TextInput,
     /// The keys go to the lines below instead.
     left: bool,
+    /// The user manually scrolled away while the field still has the keyboard.
+    scrolled_away: bool,
     /// Since when it is in front of the user, until it takes a key.
     pub(super) seen: Option<Instant>,
     /// It took a key that was meant for it.
@@ -119,7 +126,11 @@ pub(super) fn updated(state: Option<Field>, old: &View, next: &View) -> Option<F
     let new = next.field.as_ref()?;
     let same = old.field.as_ref().map(asks) == Some(asks(new));
     let mut state = state.filter(|_| same).unwrap_or_default();
+    let had_left = state.left;
     state.left &= first_choice(next).is_some();
+    if had_left && !state.left {
+        state.scrolled_away = false;
+    }
     Some(state)
 }
 
@@ -129,9 +140,22 @@ impl Field {
         !self.left
     }
 
+    /// Whether the user manually scrolled away from the field.
+    pub(in crate::external_plugins) const fn is_scrolled_away(&self) -> bool {
+        self.scrolled_away
+    }
+
+    /// Sets whether the user manually scrolled away from the field.
+    pub(in crate::external_plugins) const fn set_scrolled_away(&mut self, away: bool) {
+        self.scrolled_away = away;
+    }
+
     /// Gives the keyboard to the field, or to the lines below it.
     pub(super) const fn focus(&mut self, on: bool) {
         self.left = !on;
+        if on {
+            self.scrolled_away = false;
+        }
     }
 
     /// Whether the user is in the middle of writing in it.
@@ -161,30 +185,70 @@ impl Field {
         grid: &mut CellGrid,
         theme: &UiTheme,
     ) {
-        let (text, style, bg, pad) = if row == 0 {
-            (field.label.clone(), Style::Muted, theme.block_bg(), 0)
-        } else {
-            let room = cols.saturating_sub(2 * PADDING);
-            let (text, cursor) = self.shown(field.mask, room);
-            if self.has_keys() {
-                let cursor = u16::try_from(PADDING + cursor).unwrap_or(u16::MAX);
-                let at = (screen_row, col.saturating_add(cursor));
-                grid.set_cursor(Some(at), CursorShape::Bar);
-            }
-            // A darker panel than the window around it.
-            (text, Style::Normal, theme.float_bg, PADDING)
-        };
+        if row == 0 {
+            let bg = theme.block_bg();
+            fill_row(grid, screen_row, col, cols, bg, theme);
+            let _ = grid.write_text(
+                screen_row,
+                col,
+                cols,
+                &field.label,
+                CellStyle::new(style_color(Style::Muted, theme), bg, CellModifiers::NONE),
+            );
+            return;
+        }
+        // A darker panel than the window around it. The bar of the field that
+        // has the keys and the underlined span survive `NO_COLOR`.
+        let bg = theme.float_bg;
         fill_row(grid, screen_row, col, cols, bg, theme);
-        write_sanitized_graphemes(
-            grid,
+        let input_end = cols.saturating_sub(PADDING);
+        let prefix = if self.has_keys() {
+            FOCUSED_PREFIX
+        } else {
+            UNFOCUSED_PREFIX
+        };
+        let prefix_col = col.saturating_add(u16::try_from(PADDING).unwrap_or(u16::MAX));
+        let _ = grid.write_text(
             screen_row,
-            col,
-            pad,
-            cols.saturating_sub(pad),
+            prefix_col,
+            input_end.saturating_sub(PADDING),
+            prefix,
+            CellStyle::new(theme.float_border_fg, bg, CellModifiers::NONE),
+        );
+        let input_start = PADDING + PREFIX_COLS;
+        let room = input_end.saturating_sub(input_start);
+        let fg = style_color(Style::Normal, theme);
+        if screen_row < grid.height() {
+            let width = grid.width();
+            for off in input_start..input_end {
+                let cell_col = col.saturating_add(u16::try_from(off).unwrap_or(u16::MAX));
+                if cell_col >= width {
+                    break;
+                }
+                grid.set_cell_with_char(
+                    screen_row,
+                    cell_col,
+                    ' ',
+                    fg,
+                    bg,
+                    None,
+                    CellModifiers::UNDERLINE,
+                );
+            }
+        }
+        let (text, cursor) = self.shown(field.mask, room);
+        if self.has_keys() && input_start < cols {
+            let cursor = u16::try_from(input_start + cursor).unwrap_or(u16::MAX);
+            let at = (screen_row, col.saturating_add(cursor));
+            grid.set_cursor(Some(at), CursorShape::Bar);
+        }
+        let text_col = col.saturating_add(u16::try_from(input_start).unwrap_or(u16::MAX));
+        let _ = grid.write_text(
+            screen_row,
+            text_col,
+            input_end.saturating_sub(input_start),
             &text,
-            style_color(style, theme),
-            bg,
-            CellModifiers::NONE,
+            CellStyle::new(fg, bg, CellModifiers::UNDERLINE),
         );
     }
 }
@@ -222,16 +286,33 @@ impl PluginViews {
             let up = matches!(key.code, KeyCode::Up)
                 || (key.modifiers.is_empty() && key.code == KeyCode::Char('k'));
             let back = is_move_key(key) || (up && Some(top.cursor) == first);
-            field.left = !back;
+            if back {
+                field.focus(true);
+            }
             return back;
         }
-        if is_move_key(key) || key.code == KeyCode::Down {
-            field.left = first.is_some();
+        if is_move_key(key) {
+            if first.is_some() {
+                field.focus(false);
+            } else {
+                field.scrolled_away = false;
+            }
             return true;
+        }
+        if key.code == KeyCode::Down {
+            if first.is_some() {
+                field.focus(false);
+                return true;
+            }
+            return false;
+        }
+        if matches!(key.code, KeyCode::PageUp | KeyCode::PageDown | KeyCode::Up) {
+            return false;
         }
         match input_key(key) {
             InputKey::Leave => self.close_top(),
             InputKey::Submit => {
+                field.scrolled_away = false;
                 if !field.input.text().trim().is_empty() {
                     self.outbox.push(Outgoing::Field {
                         plugin: top.owner.clone(),
@@ -243,13 +324,17 @@ impl PluginViews {
                 }
             }
             InputKey::Insert(ch) if ch != '\n' => {
+                field.scrolled_away = false;
                 field
                     .input
                     .insert_line(ch.encode_utf8(&mut [0; 4]), MAX_FIELD_CHARS);
             }
-            InputKey::Edit(edit) if key.code != KeyCode::Up => edit(&mut field.input),
+            InputKey::Move(edit) | InputKey::Edit(edit) => {
+                field.scrolled_away = false;
+                edit(&mut field.input);
+            }
             // One line and no history, so the keys for them do nothing.
-            InputKey::Insert(_) | InputKey::Edit(_) | InputKey::Ignore => {}
+            InputKey::Insert(_) | InputKey::Ignore => {}
         }
         true
     }
@@ -262,7 +347,7 @@ impl PluginViews {
             return false;
         };
         if shown {
-            field.left = false;
+            field.focus(true);
             field.input.insert_line(text, MAX_FIELD_CHARS);
         }
         shown

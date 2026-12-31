@@ -31,12 +31,13 @@ The file type gives the comment style. In a kind of file without comments, or th
 
 ## Visual Mode
 
-- `v` — Characters
+- `v` — Characters. `$` and `l` at the end of a line take the line break too (`v$d` joins the next line)
 - `V` — Lines
 - `<C-v>` — Block (`I` / `A` insert on every row)
 - `d` `x` / `c` `s` / `y` — Delete / change / yank (`Y`, `S`: whole lines)
 - `r{char}`, `~`, `J`, `>`, `<`, `p` — As in Normal mode, on the selection
 - `u` / `U`, `gc` — Lowercase / uppercase, comment
+- `I` / `A` — Insert at the start of the first line / after the cursor
 - `D` / `X`, `C` / `R` — Delete / change whole lines (`D` and `C` of a block reach the ends of its lines)
 - `<C-a>` / `<C-x>` — Add to / subtract from the first number of each line; `g<C-a>` / `g<C-x>` add one more on each line
 - `gn` / `gN` — Extend to the next / previous search match
@@ -47,6 +48,7 @@ The file type gives the comment style. In a kind of file without comments, or th
 
 - `"a`..`"z` — Named registers (`"A`..`"Z` append)
 - `""`, `"0`, `"1`..`"9`, `"+`, `"*`, `"_`, `"/`, `":`, `".`, `"%` — Special registers
+- `:reg [names]` — Show what the registers hold: all, or the named ones (`:reg ab`). `^J` is a line break and `^I` a tab. `:messages` doesn't keep it
 - `clipboard = "unnamedplus"` (default) — Yanks go to the system clipboard
 - `q{reg}` — Record a macro (`q` stops); `@{reg}` / `@@` replays it
 - A macro stops at the first command that fails, such as `j` on the last line or `f;` where there is no `;`, and its repeats stop with it. So `99@q` runs `@q` as far as it goes
@@ -56,6 +58,11 @@ The file type gives the comment style. In a kind of file without comments, or th
 
 - `u` — Undo
 - `<C-r>` — Redo. The cursor goes where the change found it, or to the first line that changed
+- `:earlier [N]` / `:later [N]` — Go `N` changes back / forward
+- `:earlier 10m` / `:later 10m` — Go by time, counted from the last change, to the change made closest to it: `s`, `m`, `h`, `d`
+- `:earlier 1f` / `:later 1f` — Go to the text of the previous / next save, or to the oldest / newest text when there is none
+
+A change typed after an undo replaces the ones undone, so `:later` can't reach those. The times are only in memory: changes kept by `history.undo` from another session count for `:earlier 3`, but not for `:earlier 10m`.
 
 A whole `:s` is one undo step.
 

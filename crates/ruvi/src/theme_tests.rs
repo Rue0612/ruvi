@@ -37,7 +37,7 @@ cursorline_bg = "#2E3440"
     )
     .unwrap();
 
-    let theme = load_theme("child", dir.path(), true).unwrap();
+    let theme = load_theme("child", dir.path(), Some(true)).unwrap();
     assert_eq!(theme.fg, Color::Rgb(0xEC, 0xEF, 0xF4));
     assert_eq!(theme.statusline_mode_bg, Color::Rgb(0xA3, 0xBE, 0x8C));
     assert_eq!(theme.cursorline_bg, Color::Rgb(0x2E, 0x34, 0x40));
@@ -50,17 +50,17 @@ fn detects_inheritance_cycles_without_recursing_infinitely() {
     fs::write(dir.path().join("a.toml"), "inherits = \"b\"\n").unwrap();
     fs::write(dir.path().join("b.toml"), "inherits = \"a\"\n").unwrap();
 
-    let err = load_theme("a", dir.path(), true).unwrap_err();
+    let err = load_theme("a", dir.path(), Some(true)).unwrap_err();
     assert_eq!(
         err,
         ThemeError::CycleDetected(vec!["a".to_owned(), "b".to_owned(), "a".to_owned()])
     );
 
     // Graceful fallback never panics and surfaces a one-line warning
-    let (theme, warning) = load_theme_or_default("a", dir.path(), true);
-    assert_eq!(theme, builtin_catppuccin_mocha(true));
+    let (theme, warning) = load_theme_or_default("a", dir.path(), Some(true));
+    assert_eq!(theme, builtin_default(Some(true)));
     let warning = warning.expect("cycle fallback should return a warning");
-    assert!(warning.contains("catppuccin-mocha"), "{warning}");
+    assert!(warning.contains(DEFAULT_THEME), "{warning}");
     assert!(!warning.contains('\n'), "{warning}");
 }
 
@@ -68,13 +68,13 @@ fn detects_inheritance_cycles_without_recursing_infinitely() {
 fn rejects_path_traversal_and_invalid_hex() {
     let dir = tempdir().unwrap();
     assert!(matches!(
-        load_theme("../evil", dir.path(), true),
+        load_theme("../evil", dir.path(), Some(true)),
         Err(ThemeError::InvalidName(_))
     ));
 
     fs::write(dir.path().join("bad.toml"), "fg = \"#GGGGGG\"\n").unwrap();
     assert!(matches!(
-        load_theme("bad", dir.path(), true),
+        load_theme("bad", dir.path(), Some(true)),
         Err(ThemeError::InvalidColor { field: "fg", .. })
     ));
 }
@@ -91,7 +91,7 @@ fg = "#E0E0E0"
 "##,
     )
     .unwrap();
-    let m1 = load_theme("m1_only", dir.path(), true).unwrap();
+    let m1 = load_theme("m1_only", dir.path(), Some(true)).unwrap();
     let defaults = builtin_catppuccin_mocha(true);
     assert_eq!(m1.fg, Color::Rgb(0xE0, 0xE0, 0xE0));
     assert_eq!(m1.visual_bg, defaults.visual_bg);
@@ -120,7 +120,7 @@ diff_text_bg = "#303050"
 "##,
     )
     .unwrap();
-    let ext = load_theme("wave2a", dir.path(), true).unwrap();
+    let ext = load_theme("wave2a", dir.path(), Some(true)).unwrap();
     assert_eq!(ext.fg, Color::Rgb(0xE0, 0xE0, 0xE0));
     assert_eq!(ext.visual_bg, Color::Rgb(0x11, 0x22, 0x33));
     assert_eq!(ext.divider_fg, Color::Rgb(0x22, 0x33, 0x44));
@@ -141,7 +141,7 @@ diff_text_bg = "#303050"
     )
     .unwrap();
     assert!(matches!(
-        load_theme("bad_diff", dir.path(), true),
+        load_theme("bad_diff", dir.path(), Some(true)),
         Err(ThemeError::InvalidColor {
             field: "diff_add_bg",
             ..
@@ -206,7 +206,7 @@ fn plugin_brand_colors_come_from_the_theme_file() {
         "plugin_brand_fg = \"#D4571F\"\nplugin_brand_dark_fg = \"#9C3A12\"\n",
     )
     .unwrap();
-    let theme = load_theme("brand", dir.path(), true).unwrap();
+    let theme = load_theme("brand", dir.path(), Some(true)).unwrap();
     assert_eq!(
         theme.plugin_fg(PluginRole::Brand),
         Color::Rgb(0xD4, 0x57, 0x1F)
@@ -230,7 +230,7 @@ fn the_word_color_follows_the_selection_of_a_theme_that_does_not_name_it() {
     let dir = tempfile::tempdir().unwrap();
     let load = |text: &str| {
         fs::write(dir.path().join("mine.toml"), text).unwrap();
-        load_theme("mine", dir.path(), true).unwrap()
+        load_theme("mine", dir.path(), Some(true)).unwrap()
     };
     let light = Color::Rgb(0xAC, 0xB0, 0xBE);
     assert_eq!(load("visual_bg = \"#ACB0BE\"").word_bg, light);
@@ -257,7 +257,7 @@ fn map_colors_follow_a_theme_that_does_not_name_them() {
          float_border_fg = \"#1E66F5\"\nmap_link_fg = \"#9CA0B0\"\n",
     )
     .unwrap();
-    let theme = load_theme("light", dir.path(), true).unwrap();
+    let theme = load_theme("light", dir.path(), Some(true)).unwrap();
     assert_eq!(theme.map.node_bg, Color::Rgb(0xE6, 0xE9, 0xEF));
     assert_eq!(theme.map.selected_bg, Color::Rgb(0xAC, 0xB0, 0xBE));
     assert_eq!(theme.map.selected_fg, Color::Rgb(0x1E, 0x66, 0xF5));
@@ -274,32 +274,35 @@ fn a_theme_draws_cards_as_blocks_and_fills_the_one_that_waits() {
     let write = |name: &str, text: &str| fs::write(dir.path().join(name), text).unwrap();
     write(
         "solid.toml",
-        "map_blocks = true\nmap_waiting_bg = \"#FEB100\"\n",
+        "map_blocks = true\nmap_waiting_bg = \"#FEB100\"\nmap_rejected_bg = \"#B43C45\"\n",
     );
     write(
         "child.toml",
         "inherits = \"solid\"\nplugin_warn_fg = \"#00D878\"\n",
     );
     write("plain.toml", "inherits = \"solid\"\nmap_blocks = false\n");
-    let map = |name: &str| load_theme(name, dir.path(), true).unwrap().map;
+    let map = |name: &str| load_theme(name, dir.path(), Some(true)).unwrap().map;
     assert!(!builtin_catppuccin_mocha(true).map.blocks);
     assert!(map("solid").blocks);
     assert_eq!(map("solid").waiting_bg, Some(Color::Rgb(0xFE, 0xB1, 0x00)));
     assert!(map("child").blocks, "inherited");
     assert_eq!(map("child").waiting_bg, None, "follows its own warnings");
+    let wine = Some(Color::Rgb(0xB4, 0x3C, 0x45));
+    assert_eq!(map("child").rejected_bg, wine, "inherited");
+    assert_eq!(map("child").accepted_bg, None);
     assert!(!map("plain").blocks);
 }
 
 #[test]
 fn builtin_high_contrast_loads_without_theme_file_and_supports_inherits() {
     let dir = tempdir().unwrap();
-    let transparent = load_theme("high-contrast", dir.path(), true).unwrap();
+    let transparent = load_theme("high-contrast", dir.path(), Some(true)).unwrap();
     assert_eq!(transparent, builtin_high_contrast(true));
     assert_eq!(transparent.bg, Color::Reset);
     assert_eq!(transparent.cmdline_bg, Color::Reset);
     assert_eq!(transparent.fg, Color::Rgb(255, 255, 255));
 
-    let opaque = load_theme("high-contrast", dir.path(), false).unwrap();
+    let opaque = load_theme("high-contrast", dir.path(), Some(false)).unwrap();
     assert_eq!(opaque, builtin_high_contrast(false));
     assert_eq!(opaque.bg, Color::Rgb(0, 0, 0));
     assert_eq!(opaque.cmdline_bg, Color::Rgb(0, 0, 0));
@@ -309,7 +312,7 @@ fn builtin_high_contrast_loads_without_theme_file_and_supports_inherits() {
         "inherits = \"high-contrast\"\nfloat_border_fg = \"#00FF00\"\n",
     )
     .unwrap();
-    let child = load_theme("custom_hc", dir.path(), false).unwrap();
+    let child = load_theme("custom_hc", dir.path(), Some(false)).unwrap();
     assert_eq!(child.bg, Color::Rgb(0, 0, 0));
     assert_eq!(child.fg, Color::Rgb(255, 255, 255));
     assert_eq!(child.float_border_fg, Color::Rgb(0, 255, 0));
@@ -321,7 +324,7 @@ fn the_selected_row_has_a_text_color_only_when_its_theme_names_it() {
     let dir = tempfile::tempdir().unwrap();
     let load = |name: &str, text: &str| {
         fs::write(dir.path().join(format!("{name}.toml")), text).unwrap();
-        load_theme(name, dir.path(), true).map(|theme| theme.boxes.selected_fg)
+        load_theme(name, dir.path(), Some(true)).map(|theme| theme.boxes.selected_fg)
     };
     let block = "dialog_selected_bg = \"#AEA798\"\ndialog_selected_fg = \"#151515\"";
     let night = Some(Color::Rgb(0x15, 0x15, 0x15));
@@ -339,7 +342,7 @@ fn a_color_of_the_boxes_goes_with_the_general_color_it_was_picked_for() {
     let dir = tempfile::tempdir().unwrap();
     let load = |name: &str, text: &str| {
         fs::write(dir.path().join(format!("{name}.toml")), text).unwrap();
-        load_theme(name, dir.path(), true).unwrap()
+        load_theme(name, dir.path(), Some(true)).unwrap()
     };
     let parent = load(
         "parent",

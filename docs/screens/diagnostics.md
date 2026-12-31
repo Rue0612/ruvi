@@ -1,6 +1,6 @@
 # Diagnostics and the boxes at the cursor
 
-What a language server says about the code, and the small boxes that open at the cursor. `:help config`, under Diagnostics and Language servers, says what each key does. Pictures: default theme, 100×28 cells, with a scripted stand-in language server.
+What a language server says about the code, and the small boxes that open at the cursor. `:help config`, under Diagnostics and Language servers, says what each key does. Pictures: the `catppuccin-mocha` theme, 100×28 cells, with a scripted stand-in language server.
 
 ## What it is for
 
@@ -36,9 +36,9 @@ Several problems come one under the other, an empty row between them, each with 
 
 ### Documentation (`K`) and signature (`<C-k>`)
 
-The same box, with the bar in the accent color. Code in it has the colors of its language: the one its block names, or the file's.
+The same box, with the bar in the accent color. Code in it has the colors of its language: the one its block names, or the file's. A link is its text alone, without the address, since nothing in the box opens it.
 
-![Documentation](https://raw.githubusercontent.com/Rue0612/ruvi-media/d9e5bf29703742b203ae19b51365a154147176b1/ruvi/float-details/1-hover-f.png)
+![Documentation](https://raw.githubusercontent.com/Rue0612/ruvi-media/1b29eea01c04f2d3b8f1b62d9f85b8dbbae67d55/ruvi/doc-links/after.png)
 
 A box by the cursor with more lines than fit says which ones it shows and `C-d/C-u`, the keys that scroll it without entering it.
 

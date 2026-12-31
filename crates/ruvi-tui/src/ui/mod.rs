@@ -10,6 +10,7 @@ pub mod chat_task;
 mod context_menu;
 mod dialog;
 pub mod docked_input;
+pub mod docked_subject;
 mod file_text;
 pub mod flow;
 pub mod frontend;
@@ -28,7 +29,7 @@ mod tabline;
 
 pub use beside::{Beside, beside_area, split_beside};
 pub use block::{Block, KeyHint, draw_block, put_keys, put_keys_on, tint_bar};
-pub use block_row::{BlockRow, select_block_row};
+pub use block_row::{BlockRow, card_block_row, select_block_row};
 pub use context_menu::{MenuArea, context_menu_area, context_menu_item_at, draw_context_menu};
 pub use dialog::{dialog_hit_test, dialog_window, render_dialog};
 pub use file_text::{FileText, draw_file_text, draw_no_file_text, fill_file_text};
@@ -37,7 +38,7 @@ pub use frontend::{
     MouseKind, UiError,
 };
 pub use grid::{
-    Cell, CellGrapheme, CellGrid, CellModifiers, Color, CursorShape, GraphemeInterner,
+    Cell, CellGrapheme, CellGrid, CellModifiers, CellStyle, Color, CursorShape, GraphemeInterner,
     InternedGraphemeId,
 };
 pub use icons::file_icon;
@@ -50,7 +51,7 @@ pub use render::{
     BoxColors, ChatColors, CursorFloatLayout, DiagnosticBlocks, FileIconKind, FileIconPalette,
     PluginColors, PluginRole, SyntaxPalette, SyntaxStyle, TablineTheme, UiTheme,
     cursor_float_layout, debug_line_width, diagnostic_fg, diagnostic_sign, draw_debug_line,
-    draw_rounded_box, fold_marker_offset, gutter_parts, gutter_width, render_snapshot_to_grid,
+    fold_marker_offset, gutter_parts, gutter_width, render_snapshot_to_grid,
     render_snapshot_with_panel, viewport_text_size,
 };
 pub use sanitize::{is_unsafe_control, sanitize_char, sanitize_grapheme, sanitize_text};

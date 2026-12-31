@@ -1,9 +1,11 @@
 //! State and navigation for a single open [`FlowSession`].
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use super::card::{FlowColumnState, FlowLayout, FlowSpan};
 use super::map_actions::FlowMapActionState;
+use super::mark::FlowMark;
 use super::types::{
     CodeAnchor, FlowActionEvent, FlowBranch, FlowEdgeState, FlowFilterState, FlowGroupState,
     FlowInputState, FlowNodeState, FlowSnapshot, FlowTarget, FlowViewMode,
@@ -45,6 +47,9 @@ pub struct FlowSession {
     pub stages: Vec<FlowColumnState>,
     /// The nodes that are the folders over the timeline, in order.
     pub folders: Vec<String>,
+    /// The open folders that stay on screen while the user is in one of them,
+    /// in order.
+    pub map_folders: Vec<String>,
     /// What the map is called beside the other views; empty for its usual
     /// name.
     pub map_name: String,
@@ -54,6 +59,8 @@ pub struct FlowSession {
     pub back: bool,
     /// What can be done with the whole map.
     pub map_actions: Vec<FlowMapActionState>,
+    /// Ruvi's own marks, by node id (see [`Self::set_marks`]).
+    pub(super) marks: BTreeMap<String, FlowMark>,
     /// Monotonic revision incremented on every state mutation.
     pub(crate) revision: u64,
 }
@@ -76,10 +83,12 @@ impl PartialEq for FlowSession {
             && self.columns == other.columns
             && self.stages == other.stages
             && self.folders == other.folders
+            && self.map_folders == other.map_folders
             && self.map_name == other.map_name
             && self.summary == other.summary
             && self.back == other.back
             && self.map_actions == other.map_actions
+            && self.marks == other.marks
     }
 }
 

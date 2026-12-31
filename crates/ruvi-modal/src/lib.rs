@@ -20,6 +20,7 @@ mod doubled;
 mod edit_commands;
 mod editing_kit;
 mod edits;
+mod errors;
 pub mod ex;
 mod ex_exec;
 pub mod ex_run;
@@ -41,6 +42,7 @@ pub(crate) mod lua_pattern;
 pub mod macros;
 mod messages;
 mod more_keys;
+mod motion_edges;
 pub mod motions;
 mod mouse;
 mod nohlsearch;
@@ -50,17 +52,21 @@ mod operators;
 mod overwrite;
 pub use overwrite::OverwriteAnswer;
 mod pending_cmd;
+mod prose;
 mod repeat;
 mod replace_mode;
 pub mod scopes;
 pub mod search;
 mod search_cache;
 mod select_mode;
+mod sentences;
 mod set_options;
 mod substitute_live;
 mod text_operators;
 mod user_commands;
 mod visual;
+mod visual_objects;
+mod words;
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
@@ -99,7 +105,7 @@ pub use ex::{
     compute_substitute_preview_at, execute_substitute, parse_ex_command, parse_live_substitute,
     parse_set_option, parse_substitute, resolve_line_range, translate_vim_replacement,
 };
-pub use ex_run::InterruptSource;
+pub use ex_run::{InterruptSource, OPEN_PAGE_COMMAND};
 pub use hints::{KeyHintKind, KeyHints, is_hint_trigger};
 use indent::IndentOptions;
 pub use insert_keys::{InsertKey, InsertPrefix};
@@ -726,8 +732,8 @@ fn visual_linear_range(
         VisualKind::Line => linewise_range(buf, sr, er),
         VisualKind::Char => {
             let lg = LineGraphemes::for_line(buf, er);
-            let end_char = if lg.is_empty() {
-                // Selecting an empty line in Visual Char includes its newline if not last line
+            let end_char = if ec >= line_content_char_len(buf, er) {
+                // On an empty line, or after `$`: the line break too, except the last one.
                 if er + 1 < line_count(rope) {
                     CharIdx(rope.line_to_char(er + 1))
                 } else {

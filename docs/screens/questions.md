@@ -1,6 +1,6 @@
 # Questions and the box they are in
 
-The standard dialog, and the box that every other screen is moving to ([0099](../decisions/0099-one-look-for-every-box.md)). Pictures: Ruvi 0.3.3 with that change, default theme, 100×28 cells, without a Nerd Font, in a terminal window frame.
+The standard dialog, and the box that every other screen is moving to ([0099](../decisions/0099-one-look-for-every-box.md)). Pictures: Ruvi 0.3.3 with that change, the `catppuccin-mocha` theme, 100×28 cells, without a Nerd Font, in a terminal window frame.
 
 ## What it is for
 
@@ -25,6 +25,14 @@ Ruvi writes the plugin's name at the right end of the title's row, so a plugin c
 The bar and title have the warning color, and the title starts with `▲`.
 
 ![Trust this folder?](https://raw.githubusercontent.com/Rue0612/ruvi-media/d6eff46b332aa2c8f333fc460d0b748686f5f023/ruvi/one-look/trust.png)
+
+The question about the libraries that `gd` opens has "Don't allow" chosen from the start ([decision 0136](../decisions/0136-a-server-answers-in-the-libraries-it-names.md)).
+
+![Let the server read libraries?](https://raw.githubusercontent.com/Rue0612/ruvi-media/c4db5b6c2369beb2fe24b1e5151836ca2137d86f/ruvi/library-question/question.png)
+
+`gx` asks before a page opens in the browser. "Open" is chosen from the start, as the user has just asked for it ([decision 0143](../decisions/0143-gx-asks-before-it-opens-a-page.md)).
+
+![Open this page in your browser?](https://raw.githubusercontent.com/Rue0612/ruvi-media/af22c30e65f76b3dc4fb2f9d97c58fb42be3d87e/ruvi/marks-jumps-pages/page.png)
 
 ### Can't be undone
 

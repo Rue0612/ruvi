@@ -1,6 +1,6 @@
 # Command line and search
 
-The bottom line, where `:`, `/` and `?` are typed, and what Ruvi shows while you type. What `:s` shows, and renaming, are in [messages-and-substitute.md](messages-and-substitute.md). `:help ex` and `:help search` say what can be typed. Pictures: Ruvi 0.3.3, default theme, 100×28 cells, in a terminal window frame.
+The bottom line, where `:`, `/` and `?` are typed, and what Ruvi shows while you type. What `:s` shows, and renaming, are in [messages-and-substitute.md](messages-and-substitute.md). `:help ex` and `:help search` say what can be typed. Pictures: Ruvi 0.3.3, the `catppuccin-mocha` theme, 100×28 cells, in a terminal window frame.
 
 ## What it is for
 

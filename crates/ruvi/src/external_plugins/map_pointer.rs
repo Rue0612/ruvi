@@ -53,9 +53,9 @@ impl Shot {
         let cell =
             |b: &ruvi_core::flow::map::MapBox| (b.x.cast_signed() - x, b.y.cast_signed() - y);
         let boxes = map.boxes.iter().map(|b| (b.id.clone(), cell(b)));
-        // On a board, or a map of parts, it is the map itself, under an id
-        // no card has.
-        let still = map.shape.is_board() || map.shape.is_code();
+        // On a board, a map of parts or an open folder, it is the map itself,
+        // under an id no card has.
+        let still = map.shape.is_board() || map.shape.is_code() || map.open_folder().is_some();
         let board = still.then(|| (String::new(), (-x, -y)));
         Self {
             tab,
@@ -310,9 +310,14 @@ fn left(from: Cells, passed: Duration, duration: Duration) -> Cells {
 }
 
 impl MapTabs {
-    /// Takes `map_smooth_scroll` and the durations from `config.toml`.
-    pub(crate) fn set_motion_options(&mut self, config: &RuviConfig) {
+    /// Takes `map_smooth_scroll`, the durations and `map_folders_layout` from
+    /// `config.toml`.
+    pub(crate) fn set_options(&mut self, config: &RuviConfig) {
         self.motion.set_options(config);
+        self.folders = config.map_folders_layout;
+        for tab in &mut self.tabs {
+            tab.view.folders = self.folders;
+        }
     }
 
     /// Moves the glide of the map on screen on to `now`, starting one when

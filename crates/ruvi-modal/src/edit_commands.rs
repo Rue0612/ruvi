@@ -134,8 +134,14 @@ impl ModalEngine {
         let Some(entry) = entry else {
             return Ok(());
         };
-        // `execute_paste` ends on the last character it pasted, or on the
-        // first line for lines and blocks.
+        // `execute_paste` ends on the last character it pasted, or at the
+        // start of what has more than one line.
+        if entry.kind == RegisterKind::Charwise && entry.text.contains('\n') {
+            let pasted = entry.text.chars().count() * count;
+            editor.set_cursor(CharIdx(editor.cursor().0 + pasted));
+            clamp_cursor_to_normal_grapheme(editor);
+            return Ok(());
+        }
         let (row, col) = cursor_row_char_col(editor);
         let lines = entry.text.lines().count();
         let (row, col) = match entry.kind {

@@ -39,7 +39,7 @@ fn probe() {
 /// project root).
 #[test]
 fn listen_local_controls_unix_socket_creation() {
-    if !needs::available(&[Need::UnixSocket]) {
+    if !needs::available(&[Need::UnixSocket, Need::NestedSandbox]) {
         return;
     }
     if landlock_abi().is_none() {
@@ -70,6 +70,9 @@ fn listen_local_controls_unix_socket_creation() {
 /// name in `data_dir`, where it writes.
 #[test]
 fn a_project_file_is_not_linked_into_the_data_directory() {
+    if !needs::available(&[Need::NestedSandbox]) {
+        return;
+    }
     if landlock_abi().is_none() {
         return;
     }
@@ -93,7 +96,7 @@ fn a_project_file_is_not_linked_into_the_data_directory() {
 /// outside `data_dir` remain invisible to the plugin.
 #[test]
 fn listen_local_allows_host_clients_while_hiding_host_sockets() {
-    if !needs::available(&[Need::UnixSocket]) {
+    if !needs::available(&[Need::UnixSocket, Need::NestedSandbox]) {
         return;
     }
     if landlock_abi().is_none() {

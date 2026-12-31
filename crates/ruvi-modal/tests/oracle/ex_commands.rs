@@ -121,6 +121,16 @@ fn oracle_sort() {
 }
 
 #[test]
+fn oracle_retab() {
+    check(include_str!("ex_cases/retab.txt"));
+}
+
+#[test]
+fn oracle_rare_selections() {
+    check(include_str!("ex_cases/rare_selections.txt"));
+}
+
+#[test]
 fn oracle_global() {
     check(include_str!("ex_cases/global.txt"));
 }
@@ -138,6 +148,11 @@ fn oracle_macros() {
 #[test]
 fn oracle_undo_and_redo_cursor() {
     check(include_str!("ex_cases/redo.txt"));
+}
+
+#[test]
+fn earlier_and_later() {
+    check(include_str!("ex_cases/earlier.txt"));
 }
 
 #[test]

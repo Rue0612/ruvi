@@ -15,13 +15,15 @@ use super::board::draw_headings;
 use super::card_contrast::muted_on;
 use super::card_detail::{draw_captions, draw_detail};
 use super::card_folder::{draw_plain, draw_tab};
-use super::card_ink::{Ink, card_paint, title_style};
+use super::card_ink::{Ink, bar_color, card_paint, title_style};
 use super::card_keys::{draw_keys, draw_legend};
 use super::card_links::{draw_labels, draw_links, draw_shapes};
 use super::card_more::draw_more;
 use super::card_moving::{MovingCard, draw_moving};
+use super::card_open_folder::{draw_heading, draw_in_folder, draw_open_folder};
 use super::card_pen::Pen;
 use super::card_text::{draw_line, title_rows};
+use super::folder_row::draw_tab_of_row;
 use super::grid_links::{draw_grid_links, draw_line_key, draw_part_links};
 use super::layers::style_color;
 use super::map::{Canvas, MAP_HEADER_ROWS, Style, clear, put};
@@ -46,7 +48,9 @@ const LABEL_COL: usize = 2;
 /// line of a border.
 const fn glyphs(border: FlowBorder) -> Option<[&'static str; 6]> {
     match border {
-        FlowBorder::None | FlowBorder::Folder => None,
+        FlowBorder::None | FlowBorder::Folder | FlowBorder::OpenFolder | FlowBorder::Heading => {
+            None
+        }
         FlowBorder::Double => Some(["╔", "╗", "╝", "╚", "═", "║"]),
         FlowBorder::Rounded => Some(["╭", "╮", "╯", "╰", "─", "│"]),
         FlowBorder::Dashed => Some(["┌", "┐", "┘", "└", "╌", "┆"]),
@@ -130,6 +134,9 @@ fn draw_at_rest(
     grid: &mut CellGrid,
     theme: &UiTheme,
 ) {
+    if let Some(folder) = map.open_folder() {
+        return draw_in_folder((map, folder), frame, canvas, grid, theme);
+    }
     match map.shape {
         FlowLayout::Grid => return draw_grid(map, frame, (canvas, area), grid, theme),
         FlowLayout::Modules => return draw_modules(map, frame, canvas, grid, theme),
@@ -206,7 +213,7 @@ fn draw_modules(
 }
 
 /// `canvas` as card `id` sees it while it glides.
-fn on_the_way(id: &str, gliding: &[GlidingCard], canvas: Canvas) -> Canvas {
+pub(super) fn on_the_way(id: &str, gliding: &[GlidingCard], canvas: Canvas) -> Canvas {
     let Some((_, way)) = gliding.iter().find(|(card, _)| card == id) else {
         return canvas;
     };
@@ -231,8 +238,14 @@ pub fn hit_test_cards(
         return None;
     }
     let at = (usize::from(at.0), usize::from(at.1));
-    if map.shape.is_board() && at.1 < map.head_rows() {
-        return map.folders.hit_test(at.0, at.1);
+    let head = if map.shape.is_board() {
+        map.head_rows()
+    } else {
+        map.folders.rows()
+    };
+    let folder = map.folders.hit_test(at.0, at.1);
+    if folder.is_some() || at.1 < head {
+        return folder;
     }
     let (x, y) = placement.to_map(at)?;
     map.hit_test(x, y)
@@ -284,6 +297,14 @@ pub(super) fn draw_card(
     let Some(card) = &b.card else {
         return;
     };
+    if matches!(b.kind, MapBoxKind::Tab | MapBoxKind::OpenTab) {
+        return draw_tab_of_row(b, card, canvas, grid, theme);
+    }
+    match card.border {
+        FlowBorder::OpenFolder => return draw_open_folder(b, card, canvas, grid, theme),
+        FlowBorder::Heading => return draw_heading(b, card, canvas, grid, theme),
+        _ => {}
+    }
     let is_board = place == CardPlace::Board;
     let border = glyphs(card.border);
     let folder = card.border == FlowBorder::Folder;
@@ -329,7 +350,8 @@ pub(super) fn draw_card(
     } else {
         let has_bar = b.kind != MapBoxKind::More;
         for dy in (0..b.height).filter(|_| has_bar) {
-            let style = (color, paint.bar_bg, CellModifiers::NONE);
+            let bar = bar_color(card, color, theme);
+            let style = (bar, paint.bar_bg, CellModifiers::NONE);
             put(grid, canvas, (b.x, b.y + dy), paint.bar, style);
         }
         let indent = if is_tall || blocks { 2 } else { 1 };

@@ -3,6 +3,7 @@
 //! list uses. [`super::layout`] says where each goes.
 
 use ruvi_core::layout::Rect;
+use ruvi_core::truncate::truncate_start_slice;
 use ruvi_tui::ui::{
     BlockRow, CellGrid, CellModifiers, Color, CursorShape, PluginRole, Span as Cells, UiTheme,
     diagnostic_fg, diagnostic_sign, draw_block, put_spans, select_block_row,
@@ -111,31 +112,6 @@ fn row_texts(row: &Row<'_>, theme: &UiTheme, look: BlockRow) -> (Text, Option<Te
     (text, right)
 }
 
-/// Returns `(scrolled, visible_tail)` fitting within `max_cols` display columns.
-/// When `scrolled` is `true`, one column is reserved for the leading `…`.
-fn visible_query_tail(query: &str, max_cols: usize) -> (bool, &str) {
-    if display_width(query) <= max_cols {
-        return (false, query);
-    }
-    if max_cols == 0 {
-        return (false, "");
-    }
-    if max_cols == 1 {
-        return (true, "");
-    }
-    let budget = max_cols - 1;
-    let mut start = query.len();
-    for (idx, ch) in query.char_indices().rev() {
-        if display_width(&query[idx..]) > budget {
-            break;
-        }
-        if display_width(&query[idx..idx + ch.len_utf8()]) > 0 {
-            start = idx;
-        }
-    }
-    (true, &query[start..])
-}
-
 fn empty_state_message(state: DisplayState, query: &str) -> String {
     match state {
         DisplayState::Indexing => "Indexing files...".to_owned(),
@@ -173,7 +149,7 @@ impl Picker {
             PickerLayout::Palette
         };
         let places = places(layout, (cols, rows), source.len(), (source.title(), keys));
-        grid.dim();
+        grid.dim(theme);
         let inner = draw_block(grid, places.area, &places.block, theme);
         if inner.width == 0 || inner.height == 0 {
             return;
@@ -230,7 +206,11 @@ impl Picker {
             room
         };
         // The cursor needs a column after the text.
-        let (scrolled, tail) = visible_query_tail(&self.query, query_room.saturating_sub(1));
+        let (scrolled, tail) = truncate_start_slice(
+            &self.query,
+            query_room.saturating_sub(1),
+            display_width(SCROLL_ELLIPSIS),
+        );
         let muted = theme.plugin_fg(PluginRole::Muted);
         let mut text = Vec::new();
         if scrolled {

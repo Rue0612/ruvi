@@ -6,11 +6,11 @@ use std::fmt::Write as _;
 use ruvi_core::layout::Rect;
 use ruvi_core::packages::status::{Entry, State};
 use ruvi_tui::ui::{
-    Block, CellGrid, CellModifiers, Color, CursorShape, UiTheme, draw_block, put_keys,
+    Block, CellGrid, CellModifiers, CellStyle, Color, CursorShape, UiTheme, draw_block, put_keys,
     render_compact_fallback, sanitize_text,
 };
 
-use super::super::file_tree::{display_width, write_sanitized_graphemes};
+use super::super::file_tree::display_width;
 use super::details::{self, Panel};
 use super::layout::{Content, Layout, MIN_COLS, MIN_ROWS, Mode, block, layout, side_width, wrap};
 use super::list::{EMPTY, lines, list_width};
@@ -31,17 +31,13 @@ pub(super) fn put(
     text: &str,
     (fg, bg, mods): (Color, Color, CellModifiers),
 ) {
-    if col < end && row < grid.height() {
-        write_sanitized_graphemes(
-            grid,
+    if col < end {
+        let _ = grid.write_text(
             row,
             col,
-            0,
             usize::from(end - col),
             text,
-            fg,
-            bg,
-            mods,
+            CellStyle::new(fg, bg, mods),
         );
     }
 }
@@ -247,7 +243,7 @@ impl Packages {
         }
         let shared = lock(&self.shared);
         let frame = self.frame(&shared, cols, rows, theme);
-        grid.dim();
+        grid.dim(theme);
         let beside = self.beside(&frame, &shared);
         let title = Block {
             beside: &beside,

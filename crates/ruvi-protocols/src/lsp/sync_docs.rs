@@ -40,6 +40,9 @@ pub(super) struct Documents {
     pub(super) untrusted: Vec<ServerKey>,
     /// Servers refused for off-limits files since the last drain.
     pub(super) off_limits: Vec<ServerKey>,
+    /// Questions about library files since the last drain: the server that
+    /// named the file, and the file.
+    pub(super) library_questions: Vec<(ServerKey, PathBuf)>,
     /// Every server refused for an untrusted root, for [`Self::status`].
     seen_untrusted: BTreeSet<ServerKey>,
     /// Every server refused for off-limits files, for [`Self::status`].
@@ -66,6 +69,7 @@ impl Documents {
             published: HashMap::new(),
             untrusted: Vec::new(),
             off_limits: Vec::new(),
+            library_questions: Vec::new(),
             seen_untrusted: BTreeSet::new(),
             seen_off_limits: BTreeSet::new(),
         }
@@ -151,7 +155,8 @@ impl Documents {
         for question in questions {
             match question {
                 Question::Nav(request, notices) => {
-                    spawn_nav(clients.to_vec(), request, &notices);
+                    let library = self.manager.library_files().clone();
+                    spawn_nav(clients.to_vec(), request, library, &notices);
                 }
                 Question::InlayHints(request, notices) => {
                     spawn_inlay_hints(clients.to_vec(), request, &notices);
@@ -291,7 +296,10 @@ impl Documents {
                     self.seen_off_limits.insert(key.clone());
                     self.off_limits.push(key);
                 }
-                AttachState::Failed => {}
+                AttachState::AskLibraries(key) => {
+                    self.library_questions.push((key, path.clone()));
+                }
+                AttachState::Failed | AttachState::NoLibraries => {}
             }
         }
         if !keys.is_empty() || !pending_keys.is_empty() {

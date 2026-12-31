@@ -5,12 +5,14 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::super::card::{FlowCardState, FlowLayout, FlowPlace};
+use super::super::card::{FlowBorder, FlowCardState, FlowLayout, FlowPlace};
 use super::super::session::FlowSession;
 use super::around::{ROWS, around_slot, behind, card_box, card_rows, row_step};
 use super::columns::Columns;
 use super::follow::way_to;
-use super::{MapLayout, MapLink, MapSizes, MapStep, MapView, MapZoom, afar, folders};
+use super::{
+    MapLayout, MapLink, MapSizes, MapStep, MapView, MapZoom, afar, folder_row, folders, open_folder,
+};
 use crate::flow::FlowStyle;
 
 /// The middle of a map.
@@ -28,7 +30,10 @@ pub(super) fn is_placed(session: &FlowSession) -> bool {
     let cards = session.nodes.iter().filter_map(|n| n.card.as_ref());
     let mut cards = cards;
     !session.folders.is_empty()
-        || cards.any(|c| c.map.is_some() || c.place.is_some() || c.opens.is_some())
+        || cards.any(|c| {
+            let is_open = c.border == FlowBorder::OpenFolder;
+            is_open || c.map.is_some() || c.place.is_some() || c.opens.is_some()
+        })
 }
 
 /// The nodes on map `name`; `None` is the outer one.
@@ -49,6 +54,12 @@ pub(super) fn exists(session: &FlowSession, name: Option<&str>) -> bool {
 pub(super) fn opened_by<'a>(session: &'a FlowSession, id: &str) -> Option<&'a str> {
     let opens = card(session, session.node_index(id)?)?.opens.as_deref()?;
     exists(session, Some(opens)).then_some(opens)
+}
+
+/// Whether node `at` opens the map it is on: on a board that is the way to
+/// it, and on the map there is nothing to enter.
+pub(super) fn opens_its_own(session: &FlowSession, at: usize) -> bool {
+    card(session, at).is_some_and(|c| c.opens.is_some() && c.opens == c.map)
 }
 
 /// The nodes of map `name`, each in its place. One without a place, or whose
@@ -86,6 +97,9 @@ pub(super) fn cards_of(session: &FlowSession, name: Option<&str>) -> Vec<(usize,
 /// The node to start on in map `name`: the first that needs attention, else
 /// the one in the middle.
 pub(super) fn first_to_see(session: &FlowSession, name: Option<&str>) -> Option<String> {
+    if let Some(first) = open_folder::first_to_see(session, name) {
+        return Some(session.nodes[first].id.clone());
+    }
     let cards = cards_of(session, name);
     let waits = |n: usize| card(session, n).is_some_and(|c| c.style == FlowStyle::Warn);
     let around = cards.iter().find(|(n, at)| *at != MIDDLE && waits(*n));
@@ -190,6 +204,15 @@ fn links(
 pub(super) fn layout(session: &FlowSession, view: &MapView, sizes: MapSizes) -> MapLayout {
     let level = view.level.as_deref();
     let level = level.filter(|name| exists(session, Some(name)));
+    if let Some(folder) = open_folder::of(session, level) {
+        let mut map = open_folder::layout(session, folder, view, sizes);
+        // The folders around one that has them say where the user is.
+        if level.is_some() && map.folders.boxes.is_empty() {
+            map.trail = trail_to(session, view);
+            map.level = map.trail.last().cloned();
+        }
+        return map;
+    }
     let from_afar = view.zoom == MapZoom::Groups;
     let (mut map, middle) = whole(session, level, sizes, from_afar);
     let selected = [view.selected.as_deref(), Some(session.active_node.as_str())];
@@ -218,8 +241,12 @@ pub(super) fn layout(session: &FlowSession, view: &MapView, sizes: MapSizes) -> 
     map
 }
 
-/// The title of the card in the middle of the map of `step`.
+/// The title of the card in the middle of the map of `step`, or of the open
+/// folder that it is.
 fn title_of(session: &FlowSession, step: &MapStep) -> Option<String> {
+    if let Some(folder) = open_folder::of(session, step.map.as_deref()) {
+        return Some(session.nodes[folder].title.clone());
+    }
     let cards = cards_of(session, step.map.as_deref());
     let (node, _) = cards.iter().find(|(_, at)| *at == MIDDLE)?;
     Some(session.nodes[*node].title.clone())
@@ -274,16 +301,21 @@ impl MapView {
         let Some(name) = opened_by(session, card).map(str::to_owned) else {
             return false;
         };
-        if self.level.as_ref() == Some(&name) {
+        let is_board = session.layout.is_board();
+        let node = session.node_index(card);
+        let own = node.filter(|node| opens_its_own(session, *node));
+        if self.level.as_ref() == Some(&name) && (own.is_none() || !is_board) {
             return false;
         }
+        let first = own.and_then(|node| open_folder::first_under(session, node));
+        let first = first.map(|node| session.nodes[node].id.clone());
+        let first = first.or_else(|| first_to_see(session, Some(&name)));
         let known = |step: &MapStep| step.map.as_ref() == Some(&name);
         if let Some(at) = self.came.iter().position(known) {
             self.came.truncate(at + 1);
             return self.leave_placed(session);
         }
-        let first = first_to_see(session, Some(&name));
-        if session.layout.is_board() {
+        if is_board {
             // A board shows no map of its own for a card: the map does.
             session.layout = FlowLayout::Around;
             session.bump_revision();
@@ -322,14 +354,24 @@ impl MapView {
         self.level.take().is_some()
     }
 
-    /// Goes to the outer map, on the card in its middle.
+    /// Goes to the outer map, on the card in its middle, or at the top of an
+    /// open folder.
     pub(super) fn whole_placed(&mut self, session: &mut FlowSession) {
+        // The folder the user is in, among those that stay on screen.
+        let root = match self.came.first() {
+            Some(step) => step.map.clone(),
+            None => self.level.clone(),
+        };
+        self.level = root.filter(|map| folder_row::root(session, Some(map)).is_some());
         self.came.clear();
-        self.level = None;
         self.reframe();
-        let cards = cards_of(session, None);
-        let middle = cards.iter().find(|(_, at)| *at == MIDDLE);
-        if let Some(id) = middle.map(|(n, _)| session.nodes[*n].id.clone()) {
+        let nodes = open_folder::in_order(session, self.level.as_deref());
+        let first = nodes.map(|nodes| nodes.first().copied());
+        let first = first.unwrap_or_else(|| {
+            let mut cards = cards_of(session, None).into_iter();
+            cards.find(|(_, at)| *at == MIDDLE).map(|(n, _)| n)
+        });
+        if let Some(id) = first.map(|n| session.nodes[n].id.clone()) {
             let _ = self.select(session, &id);
         }
     }
@@ -343,7 +385,9 @@ impl MapView {
     /// Selects the next card of this map in the order the flow lists them,
     /// or the previous one.
     pub(super) fn step_placed(&mut self, session: &mut FlowSession, forward: bool) -> bool {
-        let nodes = nodes_on(session, self.level.as_deref());
+        let level = self.level.as_deref();
+        let nodes = open_folder::in_order(session, level);
+        let nodes = nodes.unwrap_or_else(|| nodes_on(session, level));
         let selected = self.selected.as_deref();
         let selected = selected.unwrap_or(session.active_node.as_str());
         let at = nodes.iter().position(|n| session.nodes[*n].id == selected);

@@ -5,7 +5,7 @@ use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use ruvi_core::editor::{BufferId, EditorState};
-use ruvi_modal::ex_run::{ProgramEnd, ProgramOutput, ProgramRunner};
+use ruvi_modal::ex_run::{PROGRAM_START_COMMAND, ProgramEnd, ProgramOutput};
 use ruvi_modal::{DispatchOutcome, KeySequence, ModalEngine, ModalError, ScopeContext};
 
 /// RAII temporary directory isolated from the repository root.
@@ -109,7 +109,6 @@ pub fn run_ruvi_prepared(
 ) {
     let mut results = files_with_lines(initial_text).into_iter().map(|file| {
         let mut engine = ModalEngine::new();
-        engine.set_program_runner(Box::new(Sh));
         let mut editor = EditorState::new();
         editor.open_text(&file, None);
         prepare(&mut engine, &mut editor);
@@ -121,6 +120,17 @@ pub fn run_ruvi_prepared(
             let actions = engine.handle_key(kp, &ctx);
             for action in actions {
                 last_outcome = engine.execute_action(action, &mut editor);
+                if matches!(
+                    &last_outcome,
+                    Ok(DispatchOutcome::Custom(id)) if id.as_str() == PROGRAM_START_COMMAND
+                ) {
+                    let mut pending = engine
+                        .take_pending_program()
+                        .expect("PROGRAM_START_COMMAND must park a PendingProgram");
+                    let input = pending.take_input();
+                    let result = run_sh(pending.command(), input);
+                    last_outcome = engine.finish_program(pending, result, &mut editor);
+                }
             }
         }
 
@@ -150,26 +160,22 @@ pub fn run_nvim(initial_text: &str, keys: &str) -> EditorOutcomeSnapshot {
 }
 
 /// Runs programs as the Neovim of the oracle does, with `sh`.
-struct Sh;
-
-impl ProgramRunner for Sh {
-    fn run(&self, command: &str, input: Option<String>) -> Result<ProgramOutput, String> {
-        let mut child = Command::new("sh")
-            .args(["-c", command])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()
-            .map_err(|err| err.to_string())?;
-        // A program such as `true` ends without reading.
-        let mut stdin = child.stdin.take().expect("piped");
-        let _ = stdin.write_all(input.unwrap_or_default().as_bytes());
-        drop(stdin);
-        let output = child.wait_with_output().map_err(|err| err.to_string())?;
-        Ok(ProgramOutput {
-            printed: output.stdout,
-            ended: ProgramEnd::Code(output.status.code().unwrap_or(-1)),
-        })
-    }
+fn run_sh(command: &str, input: Option<String>) -> Result<ProgramOutput, String> {
+    let mut child = Command::new("sh")
+        .args(["-c", command])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .map_err(|err| err.to_string())?;
+    // A program such as `true` ends without reading.
+    let mut stdin = child.stdin.take().expect("piped");
+    let _ = stdin.write_all(input.unwrap_or_default().as_bytes());
+    drop(stdin);
+    let output = child.wait_with_output().map_err(|err| err.to_string())?;
+    Ok(ProgramOutput {
+        printed: output.stdout,
+        ended: ProgramEnd::Code(output.status.code().unwrap_or(-1)),
+    })
 }
 
 /// Like [`run_nvim`], with closed manual folds `(start_row, end_row)` (0-based)
@@ -281,6 +287,40 @@ out_f:close()
         byte_col,
         mode,
     }
+}
+
+/// Name, lines, keys, lines after, row, column. All end in Normal mode.
+pub type Case = (
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    usize,
+    usize,
+);
+
+/// Tells every difference at once: only CI has the Neovim to compare with.
+pub fn assert_cases(cases: &[Case]) {
+    let mut failures = Vec::new();
+    for &(name, lines, keys, want, row, col) in cases {
+        let want = EditorOutcomeSnapshot {
+            text: want.to_owned(),
+            row,
+            byte_col: col,
+            mode: "NORMAL",
+        };
+        let (ruvi, _, _) = run_ruvi(lines, keys);
+        if ruvi != want {
+            failures.push(format!("{name}: want {want:?}\n  ruvi {ruvi:?}"));
+        }
+        if oracle_enabled() {
+            let nvim = run_nvim(lines, keys);
+            if nvim != want {
+                failures.push(format!("{name}: want {want:?}\n  nvim {nvim:?}"));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
 /// Runs `ruvi-modal` deterministically against expected values AND, when `RUVI_VIM_ORACLE=1`,

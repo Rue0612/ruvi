@@ -21,10 +21,10 @@ use std::path::{Component, Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use super::PackageError;
 pub use super::download::sha256_file;
 use super::download::{fetch, make_executable, run_in, run_to_file, verify_sha256};
 use super::limits::{self, PACKAGE_LIMITS};
+use super::{PackageError, valid_name};
 
 /// File name of the manifest inside an installed server package.
 pub const SERVER_MANIFEST: &str = "server.toml";
@@ -220,12 +220,6 @@ pub struct ServerCatalog {
     servers: BTreeMap<String, ServerSpec>,
 }
 
-pub(super) fn valid_name(s: &str) -> bool {
-    !s.is_empty()
-        && s.chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
-}
-
 /// The command line that installs `package` with `manager`, for the message
 /// shown to the user. Unknown managers are not shown.
 fn system_install_command(manager: &str, package: &str) -> Option<String> {
@@ -417,14 +411,16 @@ pub fn find_program(program: &str, extra_paths: &[PathBuf]) -> Option<PathBuf> {
     let dirs = extra_paths
         .iter()
         .cloned()
-        .chain(std::env::split_paths(&path_var));
-    let exts: Vec<String> = if cfg!(windows) {
-        vec![String::new(), ".exe".into(), ".cmd".into(), ".bat".into()]
+        .chain(std::env::split_paths(&path_var))
+        // A relative one could come from the project.
+        .filter(|dir| dir.is_absolute());
+    let exts: &[&str] = if cfg!(windows) {
+        &["", ".exe", ".cmd", ".bat"]
     } else {
-        vec![String::new()]
+        &[""]
     };
     for dir in dirs {
-        for ext in &exts {
+        for ext in exts {
             let candidate = dir.join(format!("{program}{ext}"));
             if is_executable(&candidate) {
                 return Some(candidate);
