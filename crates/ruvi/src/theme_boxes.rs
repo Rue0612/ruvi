@@ -16,6 +16,12 @@ pub(super) fn apply_boxes(theme: &mut UiTheme, file: &ThemeFile) -> Result<(), T
     let keys = [
         (&mut theme.boxes.bg, &file.dialog_bg, floats, "dialog_bg"),
         (
+            &mut theme.boxes.card_bg,
+            &file.dialog_card_bg,
+            boxes,
+            "dialog_card_bg",
+        ),
+        (
             &mut theme.boxes.match_fg,
             &file.dialog_match_fg,
             matches,

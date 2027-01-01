@@ -75,6 +75,8 @@ pub struct ThemeFile {
     pub dialog_selected_bg: Option<String>,
     /// Background of every box.
     pub dialog_bg: Option<String>,
+    /// Background of a card inside a box.
+    pub dialog_card_bg: Option<String>,
     /// Letters a search found in a list.
     pub dialog_match_fg: Option<String>,
     /// Text of the selected row of a list, which then is a full block.

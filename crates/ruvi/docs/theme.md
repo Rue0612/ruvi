@@ -59,6 +59,7 @@ rust = "#fab387"
 - `progress_done_fg` — Finished job in the progress window
 - `dialog_key_fg` — Shortcut letters and keys in a dialog or menu
 - `dialog_bg` — Background of every box: dialogs, menus, lists and cards. Left out, it is `float_bg` moved 12% toward `fg`
+- `dialog_card_bg` — Background of a card inside a box. Left out, it is `dialog_bg` moved 6% toward `fg`
 - `dialog_match_fg` — Letters that a search found in a list. Left out, `statusline_mode_bg`, and `float_border_fg` in the file tree
 - `more_msg_fg` — Which lines of a long question or window are shown
 - `dialog_selected_bg` — Selected row of a list, menu or dialog

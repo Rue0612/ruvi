@@ -40,6 +40,8 @@ impl ChatColors {
 pub struct BoxColors {
     /// `dialog_bg`: the background of every box; `None` means mixed.
     pub bg: Option<Color>,
+    /// `dialog_card_bg`: the background of a card inside a box; `None` means mixed.
+    pub card_bg: Option<Color>,
     /// `dialog_match_fg`: the letters a search found in a list; `None` keeps
     /// the color of each list.
     pub match_fg: Option<Color>,
@@ -52,6 +54,7 @@ impl BoxColors {
     /// None of the colors set.
     pub const UNSET: Self = Self {
         bg: None,
+        card_bg: None,
         match_fg: None,
         selected_fg: None,
     };
@@ -96,7 +99,10 @@ impl UiTheme {
     /// selected row.
     #[must_use]
     pub const fn card_bg(&self) -> Color {
-        mix(self.block_bg(), self.fg, CARD_MIX_PERMILLE)
+        match self.boxes.card_bg {
+            Some(color) => color,
+            None => mix(self.block_bg(), self.fg, CARD_MIX_PERMILLE),
+        }
     }
 
     /// The color of letters that a search found: `dialog_match_fg`, or `own`,

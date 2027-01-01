@@ -328,3 +328,29 @@ fn a_theme_picks_the_color_of_found_letters() {
     assert_eq!(grid.get(2, 4).unwrap().fg, purple);
     assert_eq!(grid.get(2, 5).unwrap().fg, theme.float_fg);
 }
+
+#[test]
+fn folder_icon_uses_file_icons_folder_with_statusline_fallback() {
+    use ruvi_core::editor::{FloatSpan, FloatStyle};
+
+    let folder_color = Color::Rgb(0x00, 0x00, 0x00);
+    let mut theme = UiTheme::default();
+    theme.file_icons.folder = Some(folder_color);
+    let mut list = float("", &[(FloatInk::Plain, "D src")], None);
+    list.spans = vec![FloatSpan {
+        line: 0,
+        bytes: 0..1,
+        style: FloatStyle::FolderIcon,
+    }];
+    let mut grid = CellGrid::new(40, 12);
+    render_cursor_float(&list, (1, 2), &mut grid, &theme);
+    assert_eq!(grid.get(2, 4).unwrap().fg, folder_color);
+
+    theme.file_icons.folder = None;
+    let mut fallback_grid = CellGrid::new(40, 12);
+    render_cursor_float(&list, (1, 2), &mut fallback_grid, &theme);
+    assert_eq!(
+        fallback_grid.get(2, 4).unwrap().fg,
+        theme.statusline_mode_bg
+    );
+}

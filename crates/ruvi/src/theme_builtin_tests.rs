@@ -1,5 +1,6 @@
 use std::fs;
 
+use ruvi_tui::ui::PluginRole;
 use tempfile::tempdir;
 
 use super::super::load_theme;
@@ -8,6 +9,8 @@ use super::*;
 const FILES: [(&str, &str); 2] = [(RUVI_DARK, RUVI_DARK_FILE), (RUVI_LIGHT, RUVI_LIGHT_FILE)];
 /// Least contrast of text (WCAG 2.2, 1.4.3).
 const TEXT_CONTRAST: f64 = 4.5;
+/// Least contrast of UI components and graphical objects (WCAG 2.2, 1.4.11).
+const NON_TEXT_CONTRAST: f64 = 3.0;
 
 fn painted(name: &str) -> UiTheme {
     builtin_theme(name, None).unwrap()
@@ -99,6 +102,7 @@ fn text_reads_in_both_themes() {
             ("which_key_desc_fg", t.which_key_desc_fg),
             ("which_key_separator_fg", t.which_key_separator_fg),
         ];
+        let (badge_fg, badge_bg) = t.debug_badge_colors();
         let pairs = on_page
             .map(|(key, fg)| (key, fg, t.bg))
             .into_iter()
@@ -113,10 +117,16 @@ fn text_reads_in_both_themes() {
                 ("insert", t.statusline_mode_fg, t.statusline_insert_bg),
                 ("visual", t.statusline_mode_fg, t.statusline_visual_bg),
                 ("replace", t.statusline_mode_fg, t.statusline_replace_bg),
+                ("debug badge", badge_fg, badge_bg),
                 (
                     "chosen row",
                     t.boxes.selected_fg.unwrap(),
                     t.dialog_selected_bg,
+                ),
+                (
+                    "chosen message",
+                    t.transcript.selected_fg.unwrap(),
+                    t.chat_selected_bg(),
                 ),
                 ("tab", t.tabline.fg, t.tabline.bg),
                 ("current tab", t.tabline.active_fg, t.tabline.active_bg),
@@ -125,10 +135,168 @@ fn text_reads_in_both_themes() {
                     t.tabline.hover_text(),
                     t.tabline.hover_bg,
                 ),
+                ("card text", t.fg, t.card_bg()),
+                ("card float text", t.float_fg, t.card_bg()),
+                ("card title", t.float_title_fg, t.card_bg()),
             ]);
         for (key, fg, bg) in pairs {
             let ratio = contrast(fg, bg);
             assert!(ratio >= TEXT_CONTRAST, "{name}: {key} is {ratio:.2}:1");
+        }
+    }
+}
+
+#[test]
+fn diagnostics_debug_and_brand_text_read_in_both_themes() {
+    for (name, _) in FILES {
+        let t = painted(name);
+        let d = &t.debug;
+        let brand = t.plugin_fg(PluginRole::Brand);
+        let brand_dark = t.plugin_fg(PluginRole::BrandDark);
+        let pairs = [
+            ("diagnostic_error_fg on bg", t.diagnostic_error_fg, t.bg),
+            (
+                "diagnostic_error_fg on cursorline_bg",
+                t.diagnostic_error_fg,
+                t.cursorline_bg,
+            ),
+            (
+                "diagnostic_error_fg on debug_stopped_bg",
+                t.diagnostic_error_fg,
+                d.stopped_bg,
+            ),
+            (
+                "diagnostic_error_fg on diagnostic_error_bg",
+                t.diagnostic_error_fg,
+                t.diagnostic_error_bg,
+            ),
+            (
+                "diagnostic_warn_fg on diagnostic_warn_bg",
+                t.diagnostic_warn_fg,
+                t.diagnostic_warn_bg,
+            ),
+            (
+                "diagnostic_info_fg on diagnostic_info_bg",
+                t.diagnostic_info_fg,
+                t.diagnostic_info_bg,
+            ),
+            (
+                "diagnostic_hint_fg on diagnostic_hint_bg",
+                t.diagnostic_hint_fg,
+                t.diagnostic_hint_bg,
+            ),
+            ("plugin_brand_fg on bg", brand, t.bg),
+            ("plugin_brand_fg on float_bg", brand, t.float_bg),
+            ("plugin_brand_dark_fg on bg", brand_dark, t.bg),
+            ("plugin_brand_dark_fg on float_bg", brand_dark, t.float_bg),
+            ("debug.stopped_fg on bg", d.stopped_fg, t.bg),
+            (
+                "debug.stopped_fg on debug.stopped_bg",
+                d.stopped_fg,
+                d.stopped_bg,
+            ),
+            (
+                "debug.stopped_fg on statusline_bg",
+                d.stopped_fg,
+                t.statusline_bg,
+            ),
+            ("fg on debug.stopped_bg", t.fg, d.stopped_bg),
+            ("indent_scope_fg on bg", t.indent_scope_fg, t.bg),
+        ];
+        for (key, fg, bg) in pairs {
+            let ratio = contrast(fg, bg);
+            assert!(ratio >= TEXT_CONTRAST, "{name}: {key} is {ratio:.2}:1");
+        }
+        let debug_fgs = [
+            ("debug.breakpoint", d.breakpoint),
+            ("debug.condition", d.condition),
+            ("debug.log", d.log),
+            ("debug.value", d.value),
+            ("debug.changed", d.changed),
+            ("debug.faint", d.faint),
+        ];
+        let debug_bgs = [
+            ("bg", t.bg),
+            ("cursorline_bg", t.cursorline_bg),
+            ("visual_bg", t.visual_bg),
+            ("float_bg", t.float_bg),
+        ];
+        for (fg_name, fg) in debug_fgs {
+            for (bg_name, bg) in debug_bgs {
+                let ratio = contrast(fg, bg);
+                assert!(
+                    ratio >= TEXT_CONTRAST,
+                    "{name}: {fg_name} on {bg_name} is {ratio:.2}:1"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn ui_components_and_states_meet_nontext_contrast_in_both_themes() {
+    for (name, _) in FILES {
+        let t = painted(name);
+        let block_bg = t.block_bg();
+        let folder_icon = t.file_icons.folder.unwrap_or(t.statusline_mode_bg);
+        let pairs = [
+            (
+                "diagnostic_error_fg bar on block_bg",
+                t.diagnostic_error_fg,
+                block_bg,
+            ),
+            ("visual_bg on bg", t.visual_bg, t.bg),
+            ("debug.stopped_bg on bg", t.debug.stopped_bg, t.bg),
+            ("indent_guide_fg on bg", t.indent_guide_fg, t.bg),
+            ("indent_scope_fg on bg", t.indent_scope_fg, t.bg),
+            (
+                "indent_scope_fg on map.node_bg",
+                t.indent_scope_fg,
+                t.map.node_bg,
+            ),
+            (
+                "indent_scope_fg on map.selected_bg",
+                t.indent_scope_fg,
+                t.map.selected_bg,
+            ),
+            ("map.waiting_bg on bg", t.map.waiting_bg.unwrap(), t.bg),
+            ("map.accepted_bg on bg", t.map.accepted_bg.unwrap(), t.bg),
+            ("map.rejected_bg on bg", t.map.rejected_bg.unwrap(), t.bg),
+            (
+                "dialog_selected_bg on block_bg",
+                t.dialog_selected_bg,
+                block_bg,
+            ),
+            (
+                "dialog_selected_bg on float_bg",
+                t.dialog_selected_bg,
+                t.float_bg,
+            ),
+            (
+                "tabline.hover_bg on tabline.bg",
+                t.tabline.hover_bg,
+                t.tabline.bg,
+            ),
+            (
+                "chat_selected_bg on chat_panel_bg",
+                t.chat_selected_bg(),
+                t.chat_panel_bg(),
+            ),
+            (
+                "chat_selected_bg on float_bg",
+                t.chat_selected_bg(),
+                t.float_bg,
+            ),
+            ("chat_selected_bg on bg", t.chat_selected_bg(), t.bg),
+            ("card_bg on block_bg", t.card_bg(), block_bg),
+            ("folder icon on block_bg", folder_icon, block_bg),
+            ("divider_fg on bg", t.divider_fg, t.bg),
+            ("float_border_fg on bg", t.float_border_fg, t.bg),
+            ("float_border_fg on block_bg", t.float_border_fg, block_bg),
+        ];
+        for (key, a, b) in pairs {
+            let ratio = contrast(a, b);
+            assert!(ratio >= NON_TEXT_CONTRAST, "{name}: {key} is {ratio:.2}:1");
         }
     }
 }
@@ -152,6 +320,7 @@ fn code_reads_on_every_background_of_both_themes() {
             t.bg,
             t.cursorline_bg,
             t.visual_bg,
+            t.debug.stopped_bg,
             t.diff.add_bg,
             t.diff.delete_bg,
         ]

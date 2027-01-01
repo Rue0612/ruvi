@@ -20,6 +20,7 @@ pub(super) fn audited_debug_text_pairs(theme: &UiTheme) -> Vec<(&'static str, Co
         theme.float_bg,
         theme.cmdline_bg,
     );
+    let (badge_fg, badge_bg) = theme.debug_badge_colors();
     vec![
         ("debug.faint on bg", d.faint, bg),
         ("debug.faint on cursorline_bg", d.faint, cl),
@@ -63,11 +64,7 @@ pub(super) fn audited_debug_text_pairs(theme: &UiTheme) -> Vec<(&'static str, Co
             theme.diagnostic_error_fg,
             d.stopped_bg,
         ),
-        (
-            "statusline_mode_fg on debug.log",
-            theme.statusline_mode_fg,
-            d.log,
-        ),
+        ("debug_badge_fg on debug_badge_bg", badge_fg, badge_bg),
     ]
 }
 
@@ -127,6 +124,18 @@ fn debug_theme_meets_wcag_aa_contrast() {
     assert_min_contrast(
         "high-contrast syntax on debug.stopped_bg",
         &audited_debug_stopped_syntax_pairs(&hc),
+        WCAG_AA_TEXT,
+    );
+
+    let mut light = opaque_catppuccin_mocha();
+    light.bg = Color::Rgb(255, 255, 255);
+    light.fg = Color::Rgb(21, 21, 21);
+    light.statusline_mode_fg = Color::Rgb(21, 21, 21);
+    light.debug.log = Color::Rgb(21, 21, 21);
+    let (badge_fg, badge_bg) = light.debug_badge_colors();
+    assert_min_contrast(
+        "light debug badge",
+        &[("debug_badge_fg on debug_badge_bg", badge_fg, badge_bg)],
         WCAG_AA_TEXT,
     );
 }

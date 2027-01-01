@@ -447,7 +447,9 @@ fn pieces(
                         let kind = FileIconKind::from_name(kind).unwrap_or(FileIconKind::Default);
                         fg = theme.file_icons.get(kind);
                     }
-                    FloatStyle::FolderIcon => fg = theme.statusline_mode_bg,
+                    FloatStyle::FolderIcon => {
+                        fg = theme.file_icons.folder.unwrap_or(theme.statusline_mode_bg);
+                    }
                 }
             }
             let fg = if found {
