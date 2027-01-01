@@ -1,6 +1,6 @@
 # 0159. Names have the color the language server says
 
-Proposed, 2027-01-01. Waits for Rue to see the pictures: it changes the colors of open code too, and [0125](./0125-enum-variants-and-derive-have-colors.md) had rejected asking the server.
+Accepted, 2027-01-01. It changes the colors of open code too, and [0125](./0125-enum-variants-and-derive-have-colors.md) had rejected asking the server.
 
 **Decision:**
 - Ruvi asks the language server what each name on the screen is (LSP's semantic tokens) and paints it over the grammar's color. Names in the line of a closed fold keep the color they have when it is open.
