@@ -50,6 +50,30 @@ impl Externals {
         wake: Arc<dyn Fn() + Send + Sync>,
         on_packages_changed: OnChanged,
     ) -> (Option<Self>, Vec<String>) {
+        let has_bubblewrap = sandbox.is_some_and(|sandbox| sandbox.bubblewrap.is_some());
+        let mut externals = Self::empty(
+            config,
+            paths,
+            (root, has_bubblewrap),
+            wake,
+            on_packages_changed,
+        );
+        let (_, warnings) = externals.add_installed(config, paths, sandbox, None);
+        if externals.declared.is_empty() {
+            return (None, warnings);
+        }
+        (Some(externals), warnings)
+    }
+
+    /// No plugin yet, but all that shows their things, which Ruvi's own maps
+    /// use too. `root` comes with whether the system has bubblewrap.
+    pub fn empty(
+        config: &RuviConfig,
+        paths: &XdgPaths,
+        (root, has_bubblewrap): (Option<ProjectRoot>, bool),
+        wake: Arc<dyn Fn() + Send + Sync>,
+        on_packages_changed: OnChanged,
+    ) -> Self {
         let packages = PackageBridge::new(
             paths.clone(),
             crate::packages::wanted(config),
@@ -60,7 +84,7 @@ impl Externals {
         let services = ServiceBridge::new(
             Services::new(paths.clone()),
             project.clone(),
-            sandbox.is_some_and(|sandbox| sandbox.bubblewrap.is_some()),
+            has_bubblewrap,
             Arc::clone(&wake),
         );
         let host = PluginHost::new(config.plugin_host.host_options(), wake);
@@ -84,11 +108,7 @@ impl Externals {
         };
         externals.apply_config(config);
         externals.ui.reviews.tickets = Tickets::new(paths.pull_request_key());
-        let (_, warnings) = externals.add_installed(config, paths, sandbox, None);
-        if externals.declared.is_empty() {
-            return (None, warnings);
-        }
-        (Some(externals), warnings)
+        externals
     }
 
     /// Registers the installed plugins `config` lists that are not

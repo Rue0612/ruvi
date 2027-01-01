@@ -47,8 +47,6 @@ fn unknown_keys_never_edit_with_what_is_left_of_them() {
         "=ip",
         "==",
         "=G",
-        "!ip",
-        "!!",
         "zfip",
         "g@iw",
         "Vgq",

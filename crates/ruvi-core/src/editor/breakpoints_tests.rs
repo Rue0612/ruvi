@@ -75,6 +75,33 @@ fn breakpoints_outlive_a_closed_file_and_follow_a_rename() {
     assert_eq!(editor.breakpoint_at_cursor(), Some(&point));
 }
 
+/// Saving an open file of a renamed folder would make the old folder again.
+#[test]
+fn open_files_and_breakpoints_follow_a_renamed_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let (old, new) = (dir.path().join("src"), dir.path().join("lib"));
+    fs::create_dir(&old).unwrap();
+    for file in ["open.rs", "closed.rs"] {
+        fs::write(old.join(file), "a\nb\n").unwrap();
+    }
+    let mut editor = EditorState::new();
+    editor.open_file(&old.join("closed.rs")).unwrap();
+    let closed = editor.active_buffer_id();
+    editor.set_breakpoint(closed, 1, Some(Breakpoint::default()));
+    editor.drop_buffer(closed);
+    editor.open_file(&old.join("open.rs")).unwrap();
+    fs::rename(&old, &new).unwrap();
+    editor.rename_open_buffer_path(&old, &new);
+    assert_eq!(rows(&editor), [(new.join("closed.rs"), 1)]);
+    let path = editor.active_buffer().path().cloned();
+    assert_eq!(path, Some(new.join("open.rs")));
+    assert_eq!(
+        editor.save_active(None, false).unwrap(),
+        new.join("open.rs")
+    );
+    assert!(!old.exists());
+}
+
 #[test]
 fn a_window_shows_the_breakpoints_of_its_rows() {
     let mut editor = EditorState::new();

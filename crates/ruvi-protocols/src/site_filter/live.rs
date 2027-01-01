@@ -6,13 +6,29 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use ruvi_core::site::Site;
 
+#[cfg(unix)]
+use super::request::Target;
+
 /// Ends one open tunnel.
 type Close = Box<dyn Fn() + Send>;
+/// Tells the user what a plugin tried to reach.
+type Tell = Arc<dyn Fn(&str) + Send + Sync>;
+
+/// Most refusals the user is told about. The plugin picks what it asks for,
+/// and neither the messages nor the log may grow with it.
+#[cfg(unix)]
+const MAX_TOLD: usize = 32;
 
 #[derive(Default)]
 struct State {
     sites: BTreeSet<Site>,
     blocked: Option<String>,
+    /// The sites that `blocked` named when the plugin was registered.
+    named: BTreeSet<Site>,
+    tell: Option<Tell>,
+    /// What the user was told that the plugin tried to reach.
+    #[cfg(unix)]
+    told: BTreeSet<String>,
     /// No site comes back ([`LiveSites::close`]).
     closed: bool,
     tunnels: BTreeMap<u64, (Site, Close)>,
@@ -66,6 +82,42 @@ impl LiveSites {
         let mut state = self.lock();
         state.replace(BTreeSet::new(), None);
         state.closed = true;
+    }
+
+    /// Leaves out of what the user is told each `site` that the message about
+    /// blocked ones already names: that one says how to allow it.
+    pub fn already_named(&self, sites: BTreeSet<Site>) {
+        self.lock().named = sites;
+    }
+
+    /// Calls `tell` with what the filter turns away from now on.
+    pub fn on_refused(&self, tell: impl Fn(&str) + Send + Sync + 'static) {
+        self.lock().tell = Some(Arc::new(tell));
+    }
+
+    /// Tells the user once that the plugin tried to reach `target`, up to
+    /// [`MAX_TOLD`] times in all, also when the plugin starts again.
+    #[cfg(unix)]
+    pub(super) fn refused(&self, target: &Target) {
+        let (what, tell) = {
+            let mut state = self.lock();
+            let named = matches!(target, Target::Site(site) if state.named.contains(site));
+            let what = target.to_string();
+            let done = state.closed || named || state.told.len() >= MAX_TOLD;
+            if done || !state.told.insert(what.clone()) {
+                return;
+            }
+            let last = state.told.len() == MAX_TOLD;
+            let more = if last {
+                "; Ruvi won't list any more"
+            } else {
+                ""
+            };
+            (format!("{what}{more}"), state.tell.clone())
+        };
+        if let Some(tell) = tell {
+            tell(&what);
+        }
     }
 
     #[must_use]

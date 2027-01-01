@@ -64,7 +64,7 @@ impl Panel {
         let left = area.col + MARGIN;
         let end = area.col + area.width.saturating_sub(MARGIN);
         let width = usize::from(end.saturating_sub(left));
-        let muted = (theme.gutter_fg, bg, CellModifiers::NONE);
+        let muted = (theme.readable(theme.gutter_fg, bg), bg, CellModifiers::NONE);
         let bottom = area.row + area.height;
         // The last two rows are a blank line and the keys.
         let content_start = area.row + 1;

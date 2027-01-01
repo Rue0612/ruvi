@@ -9,9 +9,9 @@ use ruvi_core::plugin_api::EVENT_NAMES;
 use ruvi_modal::ModalEngine;
 use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
 use ruvi_protocols::plugin::{
-    BufferRef, CommandRegisterParams, EditorEventParams, MessageParams, StreamCloseParams,
-    StreamOpenParams, StreamWriteParams, SubscribeParams, UiOpenResult, UiUpdateParams, View,
-    ViewKind, ViewRef, methods,
+    BufferRef, CommandRegisterParams, EditorEventParams, EditorTextParams, EditorTextResult,
+    MessageParams, PERMISSION_DENIED, StreamCloseParams, StreamOpenParams, StreamWriteParams,
+    SubscribeParams, UiOpenResult, UiUpdateParams, View, ViewKind, ViewRef, methods,
 };
 use ruvi_protocols::plugin_host::HostCall;
 use serde::{Serialize, de::DeserializeOwned};
@@ -21,6 +21,9 @@ use super::home::HOME_VIEW;
 use super::views::PluginViews;
 use super::{Externals, diagnostics_set, editor, help_read, host_ui, invalid, to_value};
 use crate::plugin::PluginEvent;
+
+/// Why a plugin doesn't get the code of a pull request (decision 0090).
+const STRANGERS_CODE: &str = "this buffer shows a pull request, which plugins can't read";
 
 /// Whether `method` is served by [`Externals::serve_ui`].
 pub(super) fn is_ui_method(method: &str) -> bool {
@@ -218,7 +221,7 @@ impl Externals {
                 .and_then(|p| diagnostics_set::set(editor, &call.plugin, p))
                 .map(|()| Value::Null),
             methods::EDITOR_TEXT => take_params(params)
-                .and_then(|p| editor::text(editor, &p))
+                .and_then(|p| self.text(editor, &p))
                 .and_then(to_result),
             methods::HELP_TOPICS => to_result(help_read::topics()),
             methods::HELP_KEYS => {
@@ -227,6 +230,10 @@ impl Externals {
             methods::EDITOR_EDIT => take_params(params)
                 .and_then(|p| editor::edit(editor, &p))
                 .and_then(to_result),
+            methods::PULL_REQUEST_BROWSE => {
+                self.ui.pulls.browse(&call.plugin, editor);
+                Ok(Value::Null)
+            }
             methods::EDITOR_SUBSCRIBE => take_params::<SubscribeParams>(params).and_then(|p| {
                 self.subscribe(&call.plugin, p)?;
                 Ok(Value::Null)
@@ -250,6 +257,19 @@ impl Externals {
             )),
         };
         call.respond(result);
+    }
+
+    /// `editor/text`, but not of the code of a pull request.
+    fn text(
+        &self,
+        editor: &EditorState,
+        params: &EditorTextParams,
+    ) -> Result<EditorTextResult, ResponseError> {
+        let buffer = ruvi_core::editor::BufferId(params.buffer.0);
+        if self.ui.is_strangers_code(buffer) {
+            return Err(ResponseError::new(PERMISSION_DENIED, STRANGERS_CODE));
+        }
+        editor::text(editor, params)
     }
 
     /// Applies the queued stream writes and answers their calls.

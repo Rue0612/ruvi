@@ -7,7 +7,6 @@ use ruvi_core::flow::{FlowSpan, FlowStyle};
 use crate::ui::grid::{CellGrid, CellModifiers};
 use crate::ui::render::UiTheme;
 
-use super::card_contrast::muted_on;
 use super::card_ink::{Ink, Paint};
 use super::card_pen::Pen;
 use super::layers::style_color;
@@ -59,7 +58,7 @@ pub(super) fn draw_captions(map: &MapLayout, canvas: Canvas, grid: &mut CellGrid
             bg: theme.bg,
             ink: Ink::Styled,
         };
-        let color = muted_on(theme.bg, theme);
+        let color = theme.muted_on(theme.bg);
         pen.write(&caption.text, color, CellModifiers::NONE);
     }
 }

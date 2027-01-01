@@ -145,6 +145,10 @@ pub(crate) fn mouse(
         _ => None,
     };
     if let Some(rows) = wheel {
+        let step = move |at: usize, _| at.saturating_add_signed(rows.signum());
+        if externals.plugin_ui_mut().select_pull(editor, step) {
+            return true;
+        }
         return externals.plugin_ui_mut().chat_wheel(editor, rows);
     }
     let at = (mouse.column, mouse.row);
@@ -158,7 +162,8 @@ pub(crate) fn mouse(
                 let _ = super::pending::open_if_asked(editor, services);
                 return true;
             }
-            externals.plugin_ui_mut().chat_click(editor, at)
+            externals.plugin_ui_mut().pull_list_click(editor, at)
+                || externals.plugin_ui_mut().chat_click(editor, at)
                 || externals.plugin_ui_click(editor, at)
         }
         MouseKind::Drag(MouseButton::Left) if externals.plugin_ui_drag(editor, at) => true,
@@ -188,9 +193,16 @@ pub(crate) fn tick(
         dropped.cancel_all();
     }
     redraw |= externals.flush_plugin_ui(editor).redraw;
+    super::pull_list::tick(services);
+    let Some(externals) = services.externals.as_mut() else {
+        return redraw;
+    };
     externals
         .plugin_ui_mut()
         .sync_home_hints(editor, modal.registry());
+    externals
+        .plugin_ui_mut()
+        .sync_pull_hints(editor, modal.registry());
     let chats = &mut externals.plugin_ui_mut().chats;
     chats.sync_place_keys(editor, modal.registry());
     externals
@@ -286,6 +298,7 @@ pub(crate) fn draw_tab(ui: &PluginUi, editor: &EditorState, grid: &mut CellGrid,
     ui.home.render(grid, theme);
     render_chat_tab(ui, editor, grid, theme);
     ui.render_home(editor, grid, theme);
+    ui.render_pull_list(editor, grid, theme);
     if ui.in_map_tab(editor) {
         ui.maps.render(&ui.flows, &ui.reviews, editor, grid, theme);
     }

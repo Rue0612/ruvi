@@ -5,6 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use ruvi_core::editor::EditorState;
+use ruvi_core::flow::HOST_OWNER;
 use ruvi_core::sandbox::ProjectRoot;
 use ruvi_modal::KeyPress;
 use ruvi_protocols::plugin::methods;
@@ -73,12 +74,14 @@ impl Externals {
             .collect()
     }
 
+    /// Who may own something on the screen: the plugins that run, and Ruvi.
     pub(super) fn running(&self) -> BTreeSet<String> {
         self.host
             .status()
             .into_iter()
             .filter(|(_, status)| status.state == PluginState::Running)
             .map(|(name, _)| name)
+            .chain([HOST_OWNER.to_owned()])
             .collect()
     }
 
@@ -161,6 +164,8 @@ impl Externals {
         let mut redraw = self.ui.retain_running(editor, &running);
         redraw |= self.ui.sync_reviews(editor);
         redraw |= self.ui.sync_maps(editor);
+        self.ui.pulls.forget_closed(editor);
+        redraw |= self.ui.pulls.take_changed();
         for notice in self.ui.take_notices() {
             self.host
                 .notify(&notice.plugin, notice.method, notice.params);

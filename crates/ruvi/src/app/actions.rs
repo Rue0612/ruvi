@@ -110,7 +110,7 @@ pub(crate) fn execute_single_action(
                         render_frame_with_tree(
                             editor,
                             modal,
-                            &services.theme,
+                            services.theme.current(),
                             grid,
                             frontend,
                             Some(&*services),
@@ -124,7 +124,7 @@ pub(crate) fn execute_single_action(
                         render_frame_with_tree(
                             editor,
                             modal,
-                            &services.theme,
+                            services.theme.current(),
                             grid,
                             frontend,
                             Some(&*services),
@@ -213,7 +213,8 @@ pub(crate) fn execute_single_action(
                 DispatchOutcome::Custom(cmd_id)
                     if external_plugins::is_map_command(cmd_id.as_str())
                         || external_plugins::is_chat_command(cmd_id.as_str())
-                        || external_plugins::is_home_command(cmd_id.as_str()) =>
+                        || external_plugins::is_home_command(cmd_id.as_str())
+                        || external_plugins::is_pull_list_command(cmd_id.as_str()) =>
                 {
                     if cmd_id.as_str() == external_plugins::CLEAR_MARKS {
                         modal.clear_search_highlight(editor);
@@ -227,6 +228,11 @@ pub(crate) fn execute_single_action(
                     if external_plugins::is_review_command(cmd_id.as_str()) =>
                 {
                     super::review::run_command(cmd_id.as_str(), editor, modal, services, config);
+                }
+                DispatchOutcome::Custom(cmd_id)
+                    if super::pull_read::is_command(cmd_id.as_str()) =>
+                {
+                    super::pull_read::run_command(editor, modal, services);
                 }
                 DispatchOutcome::Custom(cmd_id)
                     if external_plugins::split_command_id(cmd_id.as_str()).is_some() =>
@@ -275,6 +281,10 @@ pub(crate) fn execute_single_action(
                     if super::open_list::is_command(cmd_id.as_str()) =>
                 {
                     super::open_list::open(editor, services);
+                }
+                DispatchOutcome::Custom(id) if id.as_str() == super::context_menu::OPEN => {
+                    let screen = (grid.width(), grid.height());
+                    super::context_menu::open_by_key(editor, modal, screen, services);
                 }
                 DispatchOutcome::Custom(cmd_id) => {
                     let term = (grid.width(), grid.height());
@@ -382,25 +392,18 @@ pub(crate) fn apply_host_requests(
             chosen @ (HostRequest::GoToLine { .. }
             | HostRequest::Help(_)
             | HostRequest::CommandLine(_)
+            | HostRequest::UseTheme(_)
             | HostRequest::Run(_)) => {
                 super::search_lists::accept(chosen, editor, modal, config, grid, services);
             }
-            HostRequest::PathRenamed { old_path, new_path } => {
-                editor.rename_open_buffer_path(&old_path, &new_path);
-                if let Some(ref mut w) = services.watcher {
-                    let _ = w.unwatch_buffer_file(&old_path);
-                    let _ = w.watch_buffer_file(&new_path);
-                }
-                sync_buffer_services(editor, modal, services, config);
-                crate::app::buffers::invalidate_picker_paths(services, &[&old_path, &new_path]);
-                services
-                    .plugin_events
-                    .push(PluginEvent::FileDidRename { old_path, new_path });
+            rename @ (HostRequest::RenamePath { .. } | HostRequest::PathRenamed { .. }) => {
+                super::path_rename::accept(rename, editor, modal, config, services);
             }
             HostRequest::PathRemoved(path) => {
                 if let Some(ref mut w) = services.watcher {
                     let _ = w.unwatch_buffer_file(&path);
                 }
+                super::tree::forget_problems(services, &path);
                 crate::app::buffers::invalidate_picker_paths(services, &[&path]);
             }
         }

@@ -15,6 +15,7 @@ use lsp_types::{
 };
 use ropey::Rope;
 use ruvi_core::buffer::BufferChange;
+use ruvi_core::diagnostics::DiagnosticSeverity;
 use ruvi_core::tx::BufferVersion;
 
 use super::PositionEncoding;
@@ -26,8 +27,9 @@ use super::navigate::{NavReply, NavRequest};
 use super::position::byte_to_position;
 use super::progress::ProgressEvent;
 use super::project_symbols::{FindReply, FindRequest};
-use super::refactor::{RefactorReply, RefactorRequest};
+use super::refactor::{RefactorOutcome, RefactorReply, RefactorRequest};
 use super::resolve::{ResolveReply, ResolveRequest};
+use super::will_rename::PathRename;
 use crate::jsonrpc::encode_notification;
 
 /// What changed in a document since the servers last saw it.
@@ -92,6 +94,9 @@ pub enum SyncCommand {
     /// [`SyncNotice::Refactor`]. The `diagnostics` and `versions` of the
     /// request are filled in by the sync thread.
     Refactor(Box<RefactorRequest>),
+    /// Asks what else changes with a rename that is about to happen; answered
+    /// with [`SyncNotice::WillRename`].
+    WillRename(PathRename),
     /// The installed servers changed (an install, update, removal or
     /// rollback): the new definitions replace the old ones, servers that
     /// differ stop, and [`SyncNotice::Reloaded`] asks the editor to announce
@@ -223,6 +228,8 @@ pub enum SyncNotice {
     },
     /// A server published diagnostics for an open file.
     Diagnostics(DiagnosticsUpdate),
+    /// A server said how a file that is not open is doing.
+    ClosedFile(ClosedFileProblems),
     /// The answer to a [`SyncCommand::Nav`].
     Nav(NavReply),
     /// The answer to a [`SyncCommand::InlayHints`].
@@ -235,6 +242,8 @@ pub enum SyncNotice {
     Found(FindReply),
     /// The answer to a [`SyncCommand::Refactor`].
     Refactor(RefactorReply),
+    /// The answer to a [`SyncCommand::WillRename`]: never a list of actions.
+    WillRename(PathRename, RefactorOutcome),
     /// A [`SyncCommand::Reload`] was applied: announce every open file again.
     Reloaded,
     /// A server reported work done progress (`$/progress`).
@@ -257,6 +266,18 @@ pub struct DiagnosticsUpdate {
     pub encoding: PositionEncoding,
     /// The complete new list; empty clears the file.
     pub items: Vec<lsp_types::Diagnostic>,
+}
+
+/// How a file of the project that is not open is doing, by a server that checks
+/// them all, such as `rust-analyzer` after a save.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ClosedFileProblems {
+    /// The file.
+    pub path: PathBuf,
+    /// Server name.
+    pub server: String,
+    /// Its worst problem; `None` when it has none any more.
+    pub worst: Option<DiagnosticSeverity>,
 }
 
 /// Computes the document text after the last [`BufferChange`] in `changes`.

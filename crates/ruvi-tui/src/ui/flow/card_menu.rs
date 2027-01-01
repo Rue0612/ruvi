@@ -8,7 +8,7 @@ use crate::ui::block::{Block, draw_block};
 use crate::ui::block_row::{BlockRow, select_block_row};
 use crate::ui::grid::{CellGrid, CellModifiers, CursorShape};
 use crate::ui::overlays::{put_spans, width};
-use crate::ui::render::{PluginRole, UiTheme};
+use crate::ui::render::UiTheme;
 
 use super::cards::cards_canvas;
 use super::{BORDER, PADDING};
@@ -216,7 +216,7 @@ fn put_heading(
     room: usize,
     theme: &UiTheme,
 ) {
-    let muted = theme.plugin_fg(PluginRole::Muted);
+    let muted = theme.muted_on(theme.block_bg());
     let line = LINE.repeat(room.saturating_sub(width(heading) + 1));
     let spans = [
         (format!("{heading} "), muted, CellModifiers::NONE),

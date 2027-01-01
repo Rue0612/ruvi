@@ -1,5 +1,5 @@
 #![forbid(unsafe_code)]
-//! `:!` and `:cd` in a real terminal (decision 0105).
+//! `:!`, `!{motion}`, `:w !` and `:cd` in a real terminal (decision 0105).
 
 #[path = "../../test-support/needs.rs"]
 mod needs;
@@ -113,6 +113,35 @@ fn programs_filter_lines_show_their_output_and_stop_with_ctrl_c() {
 }
 
 #[test]
+fn lines_go_to_a_program_by_key_and_by_write() {
+    if !needs::available(&[Need::Terminal]) {
+        return;
+    }
+    let (xdg, work) = (tempdir().unwrap(), tempdir().unwrap());
+    let file = work.path().join("a.txt");
+    fs::write(&file, "pear\napple\nfig\n").unwrap();
+    ruvi_in(
+        work.path(),
+        xdg.path(),
+        &system_path(),
+        &["a.txt"],
+        &[
+            (b"apple", b"!jsort | tr a-z A-Z\r"),
+            (b"PEAR", b":w !tr A-Z a-z >copy; echo copied | tr a-z A-Z\r"),
+            (b"COPIED", b":q\r"),
+            (b"__IDLE__", b":$r copy\r"),
+            (b"3L", b":wq\r"),
+        ],
+    );
+    let copy = fs::read_to_string(work.path().join("copy")).unwrap();
+    assert_eq!(copy, "apple\npear\nfig\n");
+    assert_eq!(
+        fs::read_to_string(&file).unwrap(),
+        format!("APPLE\nPEAR\nfig\n{copy}")
+    );
+}
+
+#[test]
 fn a_paste_with_line_breaks_runs_nothing() {
     if !needs::available(&[Need::Terminal]) {
         return;
@@ -222,19 +251,20 @@ fn cd_does_not_trust_the_folder() {
     fs::write(config.join("config.toml"), text).unwrap();
 
     let cd = format!(":cd {}\r", other.display());
-    let drawn = ruvi_in(
+    let key = |wait, send| PtyStep::WaitAndSend { wait, send };
+    let drawn = ruvi_in_steps(
         &trusted,
         xdg.path(),
         &format!("{}:{}", bin.display(), system_path()),
         &["a.toml"],
         &[
-            (b"name", b":lspinfo\r"),
-            (b"Starting", b":q\r"),
-            (b"__IDLE__", cd.as_bytes()),
-            (b"__IDLE__", b":e a.toml\r"),
-            (b"Trust", b"\x1b"),
-            (b"__IDLE__", b":lspinfo\r"),
-            (other.to_str().unwrap().as_bytes(), b":qa\r"),
+            // `:lspinfo` shows one moment, which can be before the start.
+            PtyStep::WaitForFile(&started),
+            key(b"__IDLE__", cd.as_bytes()),
+            key(b"__IDLE__", b":e a.toml\r"),
+            key(b"Trust", b"\x1b"),
+            key(b"__IDLE__", b":lspinfo\r"),
+            key(other.to_str().unwrap().as_bytes(), b":qa\r"),
         ],
     );
     assert!(drawn.contains("Trust"), "{drawn:?}");

@@ -133,6 +133,12 @@ impl ModalEngine {
                 let c = override_count.unwrap_or(count).max(1);
                 self.execute_toggle_case(editor, c)?;
             }
+            RepeatableEdit::Program => {
+                return Err(ModalError::Program(
+                    "`.` runs no program: use ! with a motion, then !<CR> for the last program"
+                        .to_owned(),
+                ));
+            }
             RepeatableEdit::Command(command) => {
                 self.repeat_edit_command(command, override_count, editor)?;
             }

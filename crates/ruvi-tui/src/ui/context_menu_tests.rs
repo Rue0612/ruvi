@@ -89,7 +89,7 @@ fn selected_row_is_bold_and_marked_and_no_color_emits_reverse() {
     assert_eq!(bar_cell.bg, theme.block_bg());
 
     let header_cell = grid.get(area.top + 2, marker_col).unwrap();
-    assert_eq!(header_cell.fg, theme.plugin_fg(PluginRole::Muted));
+    assert_eq!(header_cell.fg, theme.muted_on(theme.block_bg()));
     assert_eq!(header_cell.bg, theme.block_bg());
 
     let mut ser = FrameSerializer::with_no_color(true);
@@ -199,4 +199,19 @@ fn short_terminal_scrolls_selected_item_into_view_and_aligns_hit_test() {
         context_menu_item_at(&m, screen, (selected_screen_row - 2, area_end.left + 2)),
         Some(3)
     );
+}
+
+#[test]
+fn a_menu_leaves_the_row_it_was_asked_for_on_in_sight_when_it_can() {
+    let top = |row, rows| {
+        let mut menu = menu();
+        menu.at.0 = row;
+        let area = context_menu_area(&menu, 40, rows).unwrap();
+        (area.top, area.top + area.height)
+    };
+    assert_eq!(top(2, 20).0, 3, "under it");
+    assert_eq!(top(18, 20).1, 18, "over it, without room under it");
+    // No room on either side: it only stays on the screen.
+    let (start, end) = top(3, 5);
+    assert!(start < end && end <= 5);
 }

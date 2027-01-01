@@ -10,9 +10,9 @@ To find a file by where it is, and to change the folders without leaving Ruvi. `
 
 ### 1. Browsing
 
-A box over the dimmed editor, titled with the folder's name. Folders come first. A line runs down from each open folder to its entries. A file that differs from the last commit has a mark at the right and its name the same color.
+A box over the dimmed editor, titled with the folder's name. Folders come first. A line runs down from each open folder to its entries. A file that differs from the last commit has a mark at the right and its name the same color. A file with errors or warnings has a `•` before that mark, and a closed folder the worst one of what is in it.
 
-![The tree in its box](https://raw.githubusercontent.com/Rue0612/ruvi-media/91e56c6634940fd171987a8d9785a5fb2da45b49/ruvi/search-and-cursor/tree-box.png)
+![The tree in its box](https://raw.githubusercontent.com/Rue0612/ruvi-media/08c702f3ec64ddce4fa6de3143aad86667460de9/ruvi/file-tree-problems/open-folder.png)
 
 ### 2. Filtering
 
@@ -26,6 +26,10 @@ The field appears after `/` and is gone once it is cleared. It says how many ent
 
 ![Creating a file](https://raw.githubusercontent.com/Rue0612/ruvi-media/a3443a08bc9164e4bb8ca35748a69671a5dcf397/ruvi/file-tree-box-2/new.png)
 
+After a rename, the message line says what the language server changed in other files. They have tabs, and nothing is saved.
+
+![After a rename](https://raw.githubusercontent.com/Rue0612/ruvi-media/5bb48ff2eef61c7fc3b92a884deec2b3959f29c2/ruvi/file-tree-rename/renamed.png)
+
 ### 4. Moving to the trash
 
 ![Asking before the trash](https://raw.githubusercontent.com/Rue0612/ruvi-media/a3443a08bc9164e4bb8ca35748a69671a5dcf397/ruvi/file-tree-box-2/trash.png)
@@ -34,7 +38,7 @@ The field appears after `/` and is gone once it is cleared. It says how many ent
 
 With `file_tree_layout = "sidebar"` the tree is at the left, over the whole height, and nothing is dimmed. It stays while files are edited. Its keys show at the foot only while it has them, and then the cursor is in it, on the first letter of the selected name.
 
-![The sidebar](https://raw.githubusercontent.com/Rue0612/ruvi-media/91e56c6634940fd171987a8d9785a5fb2da45b49/ruvi/search-and-cursor/tree-sidebar.png)
+![The sidebar](https://raw.githubusercontent.com/Rue0612/ruvi-media/08c702f3ec64ddce4fa6de3143aad86667460de9/ruvi/file-tree-problems/sidebar.png)
 
 ![Filtering in the sidebar](https://raw.githubusercontent.com/Rue0612/ruvi-media/f7ff8ef946763f98a1ccb8f300923161007ac28d/ruvi/file-tree-sidebar/filter.png)
 
@@ -58,6 +62,7 @@ With `file_tree_layout = "preview"` the box takes most of the screen and stays a
 | `file_tree.activate` | `<CR>` | Open the file or folder |
 | `file_tree.create` / `rename` / `delete` | `a` / `r` / `d` | New, rename, move to the trash |
 | `file_tree.filter` | `/` | Filter |
+| `file_tree.menu` | `m` | Open the entry's [menu](context-menu.md) |
 | `file_tree.leave` | `<C-Right>`, `<C-w>l` | From the sidebar to the code |
 | `file_tree.command_line` | `:` | Open the command line: the box closes, the sidebar stays |
 | `file_tree.close` | `q` | Close |
@@ -74,6 +79,7 @@ A click opens an entry, a right click opens its menu, and a click beside the box
 | Folder names | `float_title_fg` |
 | Folder icons | `folder` in `[file_icons]`, or else `statusline_mode_bg` |
 | File icons | the `[file_icons]` table |
+| Errors, warnings | `diagnostic_error_fg`, `diagnostic_warn_fg` |
 | Changed, new | `git_change_fg`, `git_add_fg` |
 | Lines and count | `gutter_fg` |
 
@@ -86,9 +92,13 @@ Any front end keeps the box, the order, the marks and the field that is only the
 - Rue picked this box (2026-12-29) over one whose filter field is always there.
 - The marks don't come from `git status`, which runs the clean filters a repository configures. Ruvi hashes each file shown with `hash-object --no-filters`. So a file whose line endings Git converts may show `M`.
 
+- The mark of errors is the one beside the code, in a column of its own, so that the Git marks stay in line. It doesn't color the name, which says what Git knows.
+- It is there for files that are not open too, as their language server tells it. Infos and hints are left out: some servers have one in almost every file.
+
 - Rue picked the sidebar as an option beside the box, which is the default.
 - `<C-Left>` and `<C-w>h` enter the sidebar as if it were a window, and `<Esc>` leaves it without closing it.
 - It starts 35 columns wide, never takes more than half the screen, and under 60 columns the box shows instead.
 - It is not drawn beside a plugin's view, such as a chat. The debugger's panel takes its place while it is open, and the tree then opens in the box.
 - The preview is the one of the searches: the same shape of box, the same reading and limits (decision 0103).
+- A rename waits for the language servers before it touches the disk, since they answer about the files as they are. There is no question after the name: the edits wait unsaved, as those of `grn`.
 - It reads the folders again when a file is saved, when Git or an open file changes, and when the terminal gets the focus back. Any other change made outside Ruvi shows after `R`.

@@ -13,11 +13,13 @@ Every default key by mode. `<leader>` is Space. Any key here can be changed or d
 - `<leader>ss` — Choose among all the searches (`:help picker`)
 - `<leader>sr` — Open the last search again (`:help picker`)
 - `<leader>sn` — Find files in Ruvi's config folder (`:help picker`)
+- `<leader>st` — Choose a theme, seeing each one as you move (`:help picker`)
 - `<leader>s.` — Recent files (`:help picker`)
 - `<leader><leader>` — Open tabs (`:help picker`)
 - `\` — File tree (`:help file_tree`)
 - `<leader>q` — Diagnostics in the location list (`:help lsp`)
 - `<leader>f` — Format, also in Visual mode (`:help lsp`)
+- `<leader>m` — Open the menu of what is at the cursor, also in Visual mode (`:help right-click`)
 - `<leader>k` — Keep this tab (`:help preview-tab`)
 - `<leader>uw` — Toggle line wrap
 - `<leader>tt` — Open a terminal here (`:help external_terminal`)
@@ -36,6 +38,7 @@ Every default key by mode. `<leader>` is Space. Any key here can be changed or d
 - `]c` / `[c` — Next / previous Git change, or diff hunk in a diff (`:help git-signs`)
 - `<leader>gs` / `<leader>gr` / `<leader>gp` — Stage / reset / preview a Git change; the first two also in Visual mode (`:help git-signs`)
 - `<leader>gS` / `<leader>gR` / `<leader>gu` — Stage / reset every change of the file, undo the last stage
+- `<leader>gf` — List the changed files (`:help picker`)
 - `<leader>gb` / `<leader>ub` — Who changed this line, in a float / at the end of the cursor's line (`:help git-signs`)
 - `<leader>gd` / `<leader>gD` — Diff against the index / the last commit
 - `<leader>db` / `<leader>dB` — Put or take away a breakpoint / say when it stops (`:help debug`)
@@ -345,6 +348,40 @@ If the connection ends during the push, the message says that the code may have 
 Ruvi offers no pull request when its own files are in the project, as when you open your home folder, because plugins could read them there.
 
 `review_pull_request = false` turns this off (`:help options`). `browser` is the command that opens the page.
+
+### The list of pull requests (`pull-requests`)
+
+`:github pulls` lists the open pull requests of the project's repository on GitHub, the last changed first, and `<CR>` reads one on a map (`:help read-pull-request`). It needs the plugin [ruvi-github](https://github.com/Rue0612/ruvi-github), with `"pull-requests"` in its `allow`. The project's `origin` says which repository.
+
+- `j` / `k`, `gg` / `G` — Next and previous, first and last. The wheel moves too
+- `<CR>` — Read it: Ruvi gets its code and compares it with the branch it goes into, so you don't type the base. A click only selects
+- `o` — Open its page in your browser
+- `<Tab>` / `<S-Tab>` — Next and previous filter: `Ready`, `Drafts`, `Bots` (opened by a program) and `All`
+- `r` — Ask GitHub again. The list never does it by itself
+- `q` — Close the list
+
+Each one shows its number and title, who opened it and into which branch, when it last changed, and how much of it you read since Ruvi opened: `✓` looks good, `✗` needs a change, `·` waits. After new commits it says so. A branch that is not the default one is in the color of a warning.
+
+The keys are in `[keymaps.pull_requests]`, with the actions `pull_requests.next`, `prev`, `first`, `last`, `review`, `open_page`, `refresh`, `next_filter`, `prev_filter` and `close`.
+
+**The plugin only lists.** It learns the name of the repository, and gives titles, texts and branches. Ruvi gets the code from GitHub by itself, only from that repository, and no plugin sees it. The list works without a sign-in when the repository is public. It shows 100 at most, and says when there are more.
+
+### Reading a pull request (`read-pull-request`)
+
+`:pullrequest 426` gets pull request 426 from GitHub and shows it on a map in its own tab: each file it changes, grouped by folder. The project's `origin` says which repository. The code is compared with the default branch. When the pull request goes into another branch, type it too: `:pullrequest 426 dev`.
+
+- `<CR>` on the first box — Start: shows the first file that waits. On another box, shows that file
+- `y` — It looks good. Goes to the next file that waits, once the whole change was on the screen
+- `n` — It needs a change: asks why, and goes to the next
+- `q` — Back to the map, and from there closes the pull request
+- `<leader>hf` — Show your notes: how many files look good, which need a change and why. It opens by itself after the last file. Copy the notes, or open the pull request in your browser
+- `<leader>hq` — Close the pull request
+
+**You only read.** `y` and `n` approve nothing on GitHub: Ruvi sends nothing, merges nothing and changes none of your files. Your answers are only in memory. While Ruvi is open, the same command brings them back, and after new commits only the files that changed ask again.
+
+**Nothing in it runs.** Ruvi gets the code into a temporary repository of its own, which it deletes at once: your folder, your branches and your `.git` stay as they are. It runs no hook, filter or build, and no language server or plugin gets the code. Files that run without you calling them, such as build scripts and CI jobs, are marked `▲ can run`, their box says when, and the `Risks` filter shows only those. What the lines don't show is said in words: a link, a submodule, a file that is no text, a file that can now be run as a program.
+
+Ruvi uses no login for this, so a private repository can't be read yet. It gives up after a minute, and on a pull request of more than 500 files. A file of more than 1 MiB is named but not shown, and so is what comes after the first 32 MiB.
 
 ### Code in the map tab (`map-code`)
 

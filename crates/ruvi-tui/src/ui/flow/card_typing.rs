@@ -32,6 +32,7 @@ pub fn render_card_typing(
     let view = DockedInputView {
         subject: None,
         notes: &[],
+        warnings: &[],
         prompt: "",
         placeholder: &typing.placeholder,
         input: &typing.input,

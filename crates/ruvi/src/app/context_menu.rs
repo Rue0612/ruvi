@@ -1,10 +1,11 @@
-//! The menu of a right click on the editor, a tab, a chat or a map (the file
-//! tree and the list of open tabs hold their own).
+//! The menu of a right click on the editor, a tab, a chat or a map, which a
+//! key opens too (the file tree and the list of open tabs hold their own).
 
 use std::cell::Cell;
 
 use ruvi_core::editor::TabId;
 use ruvi_core::overlays::{ContextMenu, MenuGroup, MenuInput, MenuItem, MenuOutcome};
+use ruvi_modal::keymap_spec::DefaultBinding;
 use ruvi_modal::{CommandId, KeySequence};
 use ruvi_tui::ui::{context_menu_area, context_menu_item_at, draw_context_menu};
 
@@ -13,49 +14,34 @@ use crate::external_plugins::{MenuRun, Offer};
 use crate::plugin::{HostRequest, LoadOn, Plugin, PluginContext, PluginSpec};
 use crate::*;
 
+#[path = "context_menu_items.rs"]
+mod items;
+use items::{TAB, TextItems, TextRun, groups, text_groups};
+
 const PLUGIN_NAME: &str = "editor_menu";
 
-/// Label and keys of an editor action: taking it types the keys.
-type Typed = (&'static str, &'static str);
+/// Opens the menu at the cursor, or at what is selected in a chat or a map.
+pub(crate) const OPEN: &str = "context_menu.open";
+const OPEN_DESC: &str = "Open the [M]enu";
+/// Told when the key opened nothing.
+const NO_MENU: &str = "No menu here";
 
-/// A group's name and actions.
-type Group = (Option<&'static str>, &'static [Typed]);
-
-const SELECTION: &[Group] = &[(None, &[("Copy", "y"), ("Cut", "d"), ("Paste", "p")])];
-const TEXT: &[Group] = &[(None, &[("Paste", "p")])];
-/// Added where a language server may answer.
-const CODE: &[Group] = &[(
-    Some("LSP"),
-    &[
-        ("Go to definition", "gd"),
-        ("References", "grr"),
-        ("Rename", "grn"),
-        ("Code actions", "gra"),
-        ("Documentation", "K"),
-    ],
-)];
-
-/// A tab's actions.
-const TAB: &[Group] = &[
-    (None, &[("Go to tab", "<CR>")]),
-    (None, &[("Save and close", "x"), ("Close", "d")]),
-];
-
-fn groups(of: &[Group]) -> Vec<MenuGroup> {
-    of.iter()
-        .map(|&(name, items)| {
-            let items = items
-                .iter()
-                .map(|&(label, keys)| MenuItem::new(label, keys))
-                .collect();
-            MenuGroup::new(name, items)
-        })
-        .collect()
+const fn key(context: &'static str) -> DefaultBinding {
+    DefaultBinding {
+        context,
+        keys: "<leader>m",
+        action: OPEN,
+        desc: OPEN_DESC,
+    }
 }
+
+/// The default keys.
+pub(crate) const KEYS: &[DefaultBinding] = &[key("normal"), key("visual")];
 
 /// What the open menu acts on.
 #[derive(Clone, Copy, Default)]
 enum Target {
+    /// The text of a window, whose items do [`EditorMenu::text`].
     #[default]
     Text,
     Tab(TabId),
@@ -71,8 +57,10 @@ pub(crate) struct EditorMenu {
     target: Target,
     /// A right click still to be answered, at `(row, col)`.
     asked: Option<(u16, u16)>,
-    /// Keys of the chosen action, for the event loop to type.
-    typed: Option<String>,
+    /// What each item on the text does.
+    text: Vec<TextRun>,
+    /// The Vim key of the chosen action, for the event loop to run.
+    typed: Option<char>,
     /// What each item of a chat's or map's menu does.
     runs: Vec<MenuRun>,
     /// The command of each item of a line's menu.
@@ -85,9 +73,23 @@ pub(crate) struct EditorMenu {
     screen: Cell<Option<(u16, u16)>>,
     /// Set during render if the viewport shrank below the minimum menu size.
     dismissed: Cell<bool>,
+    /// Where the last frame had the cursor of the text.
+    text_cursor: Cell<Option<(u16, u16)>>,
 }
 
 impl EditorMenu {
+    /// Notes where the frame being drawn has the cursor of the text, before
+    /// what floats over it is drawn.
+    pub(crate) fn note_cursor(&self, at: Option<(u16, u16)>) {
+        self.text_cursor.set(at);
+    }
+
+    /// The open menu.
+    #[cfg(test)]
+    pub(crate) const fn menu(&self) -> Option<&ContextMenu> {
+        self.menu.as_ref()
+    }
+
     fn open(&mut self, target: Target, groups: Vec<MenuGroup>, at: (u16, u16)) {
         self.target = target;
         self.pending.clear();
@@ -111,6 +113,12 @@ impl EditorMenu {
             self.menu = None;
             self.dismissed.set(false);
         }
+    }
+
+    /// Opens the menu of a window's text.
+    fn open_text(&mut self, (runs, groups): TextItems, at: (u16, u16)) {
+        self.text = runs;
+        self.open(Target::Text, groups, at);
     }
 
     /// Opens the menu of a chat or a map.
@@ -161,10 +169,14 @@ impl EditorMenu {
                     }
                     Target::Debug => {
                         if let Some(&id) = self.commands.get(index) {
-                            cx.request(HostRequest::Run(Action::Custom(CommandId::new(id))));
+                            run_command(id, cx);
                         }
                     }
-                    Target::Text => self.typed = Some(keys),
+                    Target::Text => match self.text.get(index) {
+                        Some(&TextRun::Vim(key)) => self.typed = Some(key),
+                        Some(&TextRun::Command(id)) => run_command(id, cx),
+                        None => {}
+                    },
                     Target::Tab(tab) if keys == "<CR>" => cx.request(HostRequest::GoToTab(tab)),
                     Target::Tab(tab) => cx.request(HostRequest::CloseTab {
                         tab,
@@ -199,6 +211,10 @@ impl EditorMenu {
             _ => MenuInput::Key(typed),
         })
     }
+}
+
+fn run_command(id: &'static str, cx: &mut PluginContext<'_>) {
+    cx.request(HostRequest::Run(Action::Custom(CommandId::new(id))));
 }
 
 impl Plugin for EditorMenu {
@@ -291,8 +307,45 @@ pub(crate) fn right_click(mouse: MouseEvent, services: &mut RuntimeServices) -> 
     true
 }
 
-/// Opens the menu a right click asked for and types the keys of a chosen
-/// action. Returns the exit code when those keys quit.
+/// Opens the menu without the mouse: in a chat or a map, of what is selected
+/// there; in a window, of the text at its cursor.
+pub(crate) fn open_by_key(
+    editor: &mut EditorState,
+    modal: &mut ModalEngine,
+    screen: (u16, u16),
+    services: &mut RuntimeServices,
+) {
+    let lsp = services.lsp.is_some();
+    let offer = services.externals.as_mut().and_then(|externals| {
+        let ui = externals.plugin_ui_mut();
+        ui.selection_offer(editor, modal.registry())
+    });
+    let Some(plugin) = services.plugins.get_mut::<EditorMenu>() else {
+        return;
+    };
+    plugin.sync_viewport(screen);
+    if let Some((offer, at)) = offer {
+        plugin.offer(offer, at);
+    } else if let Some(items) = text_groups(editor, modal, lsp) {
+        let at = plugin.text_cursor.get();
+        let at = at.unwrap_or_else(|| window_start(editor, screen));
+        plugin.open_text(items, at);
+    }
+    if !plugin.has_focus() {
+        modal.set_status_message(Some(NO_MENU.to_owned()));
+    }
+}
+
+/// The first cell of the active window.
+fn window_start(editor: &EditorState, (cols, rows): (u16, u16)) -> (u16, u16) {
+    let (rects, _, _) = editor.compute_tab_layout(cols, rows);
+    let active = editor.active_window_id();
+    let window = rects.iter().find(|wr| wr.window_id == active);
+    window.map_or((0, 0), |wr| (wr.rect.row, wr.rect.col))
+}
+
+/// Opens the menu a right click asked for and runs the Vim key of a chosen
+/// action. Returns the exit code when that key quits.
 pub(crate) fn run(
     editor: &mut EditorState,
     modal: &mut ModalEngine,
@@ -339,16 +392,9 @@ pub(crate) fn run(
     let Some(typed) = plugin.typed.take() else {
         return Ok(None);
     };
-    for key in typed.chars() {
-        let key = KeyPress::new(ModalKeyCode::Char(key), ModalKeyModifiers::NONE);
-        let context = build_scope_context(editor);
-        let actions = modal.handle_key(key, &context);
-        let done = execute_actions(actions, editor, modal, config, grid, frontend, services)?;
-        if done.is_some() {
-            return Ok(done);
-        }
-    }
-    Ok(None)
+    let context = build_scope_context(editor);
+    let actions = modal.handle_vim_key(KeyPress::char(typed), &context);
+    execute_actions(actions, editor, modal, config, grid, frontend, services)
 }
 
 /// Opens the menu of what is at `(row, col)`: a tab of the tabline, or the
@@ -419,76 +465,11 @@ fn open_at(
             editor.set_cursor(at);
         }
     }
-    let buf = editor.active_buffer();
-    let code = lsp
-        && buf.path().is_some_and(|path| {
-            buf.filetype().is_some() || ruvi_core::statusline::guess_filetype(path).is_some()
-        });
-    let mut all = groups(if visual { SELECTION } else { TEXT });
-    if code && !visual {
-        all.extend(groups(CODE));
+    if let Some(items) = text_groups(editor, modal, lsp) {
+        plugin.open_text(items, (row, col));
     }
-    plugin.open(Target::Text, all, (row, col));
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn menu() -> EditorMenu {
-        let mut menu = EditorMenu::default();
-        menu.open(Target::Text, groups(CODE), (0, 0));
-        menu
-    }
-
-    fn typed(menu: &mut EditorMenu, key: char) -> Option<MenuInput> {
-        menu.read(KeyPress::new(
-            ModalKeyCode::Char(key),
-            ModalKeyModifiers::NONE,
-        ))
-    }
-
-    #[test]
-    fn a_long_key_waits_for_its_end_before_it_takes_an_item() {
-        let mut menu = menu();
-        assert_eq!(typed(&mut menu, 'g'), None);
-        assert_eq!(typed(&mut menu, 'r'), None);
-        assert_eq!(
-            typed(&mut menu, 'n'),
-            Some(MenuInput::Key("grn".to_owned()))
-        );
-    }
-
-    #[test]
-    fn j_and_k_move_and_capital_k_is_an_item() {
-        let mut menu = menu();
-        assert_eq!(typed(&mut menu, 'j'), Some(MenuInput::Down));
-        assert_eq!(typed(&mut menu, 'k'), Some(MenuInput::Up));
-        assert_eq!(typed(&mut menu, 'K'), Some(MenuInput::Key("K".to_owned())));
-    }
-
-    #[test]
-    fn degenerate_viewport_declines_and_clears_focus() {
-        let mut menu = EditorMenu::default();
-        let theme = UiTheme::default();
-
-        // Refuses to open on a sub-minimum viewport.
-        menu.sync_viewport((4, 10));
-        menu.open(Target::Text, groups(CODE), (0, 0));
-        assert!(!menu.has_focus());
-
-        // Opens normally on a usable viewport, then clears focus when shrunk.
-        menu.sync_viewport((80, 24));
-        menu.open(Target::Text, groups(CODE), (0, 0));
-        assert!(menu.has_focus());
-
-        let mut tiny = CellGrid::new(5, 10);
-        menu.render(&mut tiny, &theme);
-        assert!(!menu.has_focus());
-
-        // Stays dismissed even if the terminal later grows back.
-        let mut normal = CellGrid::new(80, 24);
-        menu.render(&mut normal, &theme);
-        assert!(!menu.has_focus());
-    }
-}
+#[path = "context_menu_tests.rs"]
+mod tests;

@@ -3,7 +3,7 @@
 //! sends all of them at once, so it never hears where the cursor is.
 
 use ruvi_protocols::plugin::{Span, View, ViewDetail};
-use ruvi_tui::ui::{BlockRow, CellGrid, PluginRole, UiTheme};
+use ruvi_tui::ui::{BlockRow, CellGrid, UiTheme};
 
 use super::super::views::can_stop;
 use super::{Layout, Look, Shown, put_span, put_text, wrap_line};
@@ -43,7 +43,7 @@ pub(super) fn draw(shown: Shown<'_>, layout: &Layout, grid: &mut CellGrid, theme
         return;
     };
     let cols = usize::from(area.width);
-    let muted = theme.plugin_fg(PluginRole::Muted);
+    let muted = theme.muted_on(theme.block_bg());
     let rule = area.row - layout.above_detail().div_ceil(2);
     put_text(
         grid,

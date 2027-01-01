@@ -12,9 +12,12 @@ A page doesn't repeat what [`docs/decisions/`](../decisions/README.md) and `:hel
 | What doesn't work (`:checkhealth`) | [health.md](health.md) |
 | Comparing two files | [diff.md](diff.md) |
 | Questions, and the box every screen uses | [questions.md](questions.md) |
+| Right-click menu | [context-menu.md](context-menu.md) |
 | Windows of plugins, and the home screen | [plugin-windows.md](plugin-windows.md) |
 | Chat of a plugin | [chat.md](chat.md) |
 | Review of an agent's work | [review.md](review.md) |
+| List of pull requests | [list-pull-requests.md](list-pull-requests.md) |
+| Reading a pull request | [read-pull-request.md](read-pull-request.md) |
 | File tree | [file-tree.md](file-tree.md) |
 | Diagnostics, documentation, signature, completion and lists | [diagnostics.md](diagnostics.md) |
 | Debugger | [debug.md](debug.md) |
@@ -40,7 +43,7 @@ A page doesn't repeat what [`docs/decisions/`](../decisions/README.md) and `:hel
 
 Rules for every screen, new or changed. They come from the preview of `:s`, which was hard to read until it followed them.
 
-- **Contrast:** 4.5:1 or more between any text and its background, text that is off or less important too. 3:1 for a line that parts two areas. Test it with the built-in themes (`theme_contrast_tests.rs`).
+- **Contrast:** 4.5:1 or more between any text and its background, text that is off or less important too. 3:1 for a line that parts two areas. `UiTheme::muted_on` and `UiTheme::readable` give a gray that reads on its box, and `BlockRow::fg` a text on the selected row. Test a new box as `theme_box_contrast_tests.rs` does.
 - **Not by color alone:** a state has a mark, bold text or a word besides its color. Look at the screen in grayscale.
 - **Same columns:** what belongs together lines up. Code shown near its file keeps the file's columns for numbers and text.
 - **Few backgrounds:** two in one area at most. Part things with an empty row or a line before adding another one.

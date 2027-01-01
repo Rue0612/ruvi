@@ -134,6 +134,25 @@ fn a_deleted_file_runs_nothing() {
     assert_eq!(paths(&session), ["src/lib.rs"]);
 }
 
+/// A pull request has no files on disk: its manifests come with it, and one
+/// can name a script outside its own folder (decision 0090).
+#[test]
+fn a_pull_request_brings_its_manifests() {
+    let manifests = [
+        ("m/Cargo.toml", MACRO),
+        ("x/Cargo.toml", "[package]\nname = \"x\"\n"),
+        ("y/Cargo.toml", "[package]\nbuild = \"../x/src/gen.rs\"\n"),
+    ];
+    let manifests = manifests.map(|(path, text)| (path.to_owned(), text.to_owned()));
+    let manifests = manifests.into_iter().collect();
+    let mut when = when_in(&manifests);
+    assert_eq!(when("m/src/lib.rs"), Some(BUILD_CODE));
+    assert_eq!(when("x/src/lib.rs"), None);
+    assert_eq!(when("x/src/gen.rs"), Some(BUILD_CODE));
+    assert_eq!(when("x/build.rs"), Some(BUILD_CODE));
+    assert_eq!(when(".github/workflows/ci.yml"), Some(CI));
+}
+
 /// A file is marked before its yes when the manifest that makes it run waits
 /// too, and one that was answered or that goes is not.
 #[test]

@@ -9,6 +9,7 @@ use std::ops::Range;
 
 use ruvi_core::diagnostics::DiagnosticSeverity;
 use ruvi_core::editor::TabId;
+use ruvi_core::git_signs::FileState;
 use ruvi_tui::ui::{FileIconKind, KeyHint, file_icon};
 
 use crate::features::file_preview::Subject;
@@ -68,6 +69,12 @@ pub(crate) trait PickerSource: Any {
         None
     }
 
+    /// Whether the list is of themes: the screen behind it shows the selected
+    /// one, in its full colors.
+    fn lists_themes(&self) -> bool {
+        false
+    }
+
     /// Whether the list is of things with a text to show beside it.
     fn previews(&self) -> bool {
         false
@@ -102,6 +109,8 @@ pub(crate) enum Role {
     /// What the query matched.
     Match,
     Icon(FileIconKind),
+    /// The mark of a file that differs from the last commit.
+    Change(FileState),
 }
 
 /// Text drawn in one role.

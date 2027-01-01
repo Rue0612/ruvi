@@ -1,15 +1,15 @@
 //! Draws the [`FileTree`] in the shared box (decision 0099).
 
-use ruvi_core::git_signs::FileState;
 use ruvi_tui::ui::{
-    Block, BlockRow, CellGrid, CellModifiers, Color, CursorShape, Span, UiTheme, draw_block,
-    file_icon, put_spans, select_block_row,
+    Block, BlockRow, CellGrid, CellModifiers, Color, CursorShape, Span, UiTheme, diagnostic_fg,
+    diagnostic_sign, draw_block, file_icon, file_state_fg, file_state_letter, put_spans,
+    select_block_row,
 };
 
 use super::layout::Layout;
 use super::{FileTree, FileTreeEntry, display_width, input};
 
-/// Columns of a row's Git mark, with the blank before it.
+/// Columns of each mark of a row, with the blank before it.
 const MARK_COLS: u16 = 2;
 /// One level of the lines that lead to a folder's entries.
 const GUIDE: &str = "\u{2502} ";
@@ -58,7 +58,7 @@ impl FileTree {
             if list.height > 0 {
                 let message = [(
                     self.empty_state_message(),
-                    theme.gutter_fg,
+                    theme.readable(theme.gutter_fg, theme.block_bg()),
                     CellModifiers::NONE,
                 )];
                 let width = usize::from(list.width);
@@ -80,12 +80,17 @@ impl FileTree {
             } else {
                 BlockRow::plain(theme.block_bg())
             };
-            let mark = self.marks.of(&entry.path).map(|state| match state {
-                FileState::Modified => ("M", theme.git.changed),
-                FileState::Added => ("A", theme.git.added),
-                FileState::Untracked => ("?", theme.git.added),
-            });
-            let room = list.width.saturating_sub(mark.map_or(0, |_| MARK_COLS));
+            let mark = self
+                .marks
+                .of(&entry.path)
+                .map(|state| (file_state_letter(state), file_state_fg(state, theme)));
+            let problem = self.problems.of(entry);
+            let marks = match (problem, mark) {
+                (Some(_), _) => 2,
+                (None, Some(_)) => 1,
+                (None, None) => 0,
+            };
+            let room = list.width.saturating_sub(marks * MARK_COLS);
             let spans = self.entry_spans(entry, look, mark.map(|(_, color)| color), theme);
             put_spans(grid, row, list.col, &spans, usize::from(room), look.bg);
             if let Some((letter, color)) = mark
@@ -94,12 +99,21 @@ impl FileTree {
                 let span = [(letter.to_owned(), color, CellModifiers::BOLD)];
                 look.put(grid, (row, list.col + list.width - 1), &span, 1);
             }
+            // Before the column of the Git marks, so that each kind is in line.
+            if let Some(severity) = problem
+                && list.width >= 2 * MARK_COLS
+            {
+                let sign = diagnostic_sign(severity, theme).to_string();
+                let span = [(sign, diagnostic_fg(severity, theme), CellModifiers::BOLD)];
+                let col = list.col + list.width - 1 - MARK_COLS;
+                look.put(grid, (row, col), &span, 1);
+            }
         }
     }
 
     /// Columns before the name of an entry. The cursor goes after them: an icon
     /// may be drawn wider than its cell, and the cursor would cut it.
-    fn name_col(&self, entry: &FileTreeEntry) -> u16 {
+    pub(super) fn name_col(&self, entry: &FileTreeEntry) -> u16 {
         let lines = entry.depth.saturating_mul(display_width(GUIDE));
         let before = lines.saturating_add(display_width(&self.entry_icon(entry)));
         u16::try_from(before).unwrap_or(u16::MAX)
@@ -138,7 +152,11 @@ impl FileTree {
             CellModifiers::NONE
         };
         let mut spans = vec![
-            (GUIDE.repeat(entry.depth), look.fg(theme.gutter_fg), base),
+            (
+                GUIDE.repeat(entry.depth),
+                look.line_fg(theme.gutter_fg),
+                base,
+            ),
             (self.entry_icon(entry), icon_fg, look.weight(base)),
         ];
         match found(&entry.name, &self.filter_query) {
@@ -174,7 +192,11 @@ impl FileTree {
         let count_cols = u16::try_from(display_width(&count)).unwrap_or(width);
         let room = width.saturating_sub(count_cols.saturating_add(2));
         let at = col + width.saturating_sub(count_cols + 1);
-        let span = [(count, theme.gutter_fg, CellModifiers::NONE)];
+        let span = [(
+            count,
+            theme.readable(theme.gutter_fg, theme.float_bg),
+            CellModifiers::NONE,
+        )];
         put_spans(
             grid,
             row,

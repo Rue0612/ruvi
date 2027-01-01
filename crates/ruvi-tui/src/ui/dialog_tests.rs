@@ -3,6 +3,7 @@
 use super::text::DIALOG_DANGER;
 use super::*;
 use crate::ui::block::BAR;
+use crate::ui::render::PluginRole;
 use ruvi_core::overlays::{DialogInput, DialogOutcome};
 
 fn row_text(grid: &CellGrid, row: u16) -> String {
@@ -282,7 +283,7 @@ fn answers_are_dimmed_until_they_work() {
     let cell = grid
         .get(u16::try_from(row).unwrap(), u16::try_from(col).unwrap())
         .unwrap();
-    assert_eq!(cell.fg, theme.plugin_fg(PluginRole::Muted));
+    assert_eq!(cell.fg, theme.muted_on(theme.block_bg()));
     assert_eq!(cell.bg, theme.block_bg());
 }
 

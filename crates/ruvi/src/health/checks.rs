@@ -2,16 +2,18 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::env;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use ruvi_core::packages::debuggers;
-use ruvi_core::packages::servers::{ServerLocation, find_program, locate_server};
-use ruvi_core::sandbox::{BUBBLEWRAP_PROGRAM, Unsandboxed, find_system_program};
+use ruvi_core::packages::servers::{ServerLocation, locate_server};
+use ruvi_core::sandbox::{BUBBLEWRAP_PROGRAM, Unsandboxed, find_system_program, find_user_program};
 use ruvi_core::treesitter::GrammarRegistry;
 use ruvi_protocols::lsp::sync::LspStatus;
 use ruvi_protocols::plugin_host::{PluginState, PluginStatus};
 
 use super::{Part, Severity};
+use crate::app::missing_language::install_command;
+use crate::app::services::grammar_registry;
 use crate::config::{RuviConfig, XdgPaths};
 use crate::debuggers::debuggers_dir;
 use crate::servers::load_catalog;
@@ -125,6 +127,8 @@ pub(crate) struct RuviFacts {
 #[derive(Debug, Default)]
 pub(crate) struct LanguageFacts {
     pub grammars: Vec<String>,
+    /// Languages of the open files that aren't installed.
+    pub without_grammar: BTreeSet<String>,
     /// The servers that were found: their name, their languages and where.
     pub servers: Vec<(String, Vec<String>, &'static str)>,
     /// Servers of `[servers] ensure_installed` that weren't found.
@@ -140,6 +144,7 @@ impl Facts {
         paths: Option<&XdgPaths>,
         lsp: Option<LspStatus>,
         plugins: BTreeMap<String, PluginStatus>,
+        open_files: &[PathBuf],
     ) -> Self {
         let platform = Unsandboxed::current();
         let path_var = env::var_os("PATH");
@@ -148,11 +153,11 @@ impl Facts {
             platform,
             ruvi: RuviFacts::gather(paths, platform),
             missing: missing
-                .filter(|name| find_program(name, &[]).is_none())
+                .filter(|name| find_user_program(name).is_none())
                 .collect(),
             codelldb: DebuggerState::gather(paths),
             languages: paths.map_or_else(LanguageFacts::default, |paths| {
-                LanguageFacts::gather(paths, lsp)
+                LanguageFacts::gather(paths, lsp, open_files)
             }),
             plugins,
             bubblewrap: platform.is_none()
@@ -176,7 +181,7 @@ impl RuviFacts {
 }
 
 impl LanguageFacts {
-    fn gather(paths: &XdgPaths, status: Option<LspStatus>) -> Self {
+    fn gather(paths: &XdgPaths, status: Option<LspStatus>, open_files: &[PathBuf]) -> Self {
         let config = RuviConfig::load_with_theme(paths).0;
         let catalog = load_catalog(paths, &mut std::io::sink());
         let dir = paths.servers_dir();
@@ -195,8 +200,17 @@ impl LanguageFacts {
             };
             servers.push((spec.name.clone(), spec.languages.clone(), place));
         }
+        // Scanned again, not the editor's: it may have been installed since.
+        let installed = grammar_registry(paths, &config);
+        let grammars = crate::grammars::load_catalog(paths, &mut std::io::sink());
+        let without_grammar = open_files
+            .iter()
+            .filter_map(|file| grammars.missing_for(file, &installed))
+            .map(str::to_owned)
+            .collect();
         Self {
             grammars: GrammarRegistry::new(Some(paths.grammars_dir())).available(),
+            without_grammar,
             servers,
             missing,
             status,
@@ -327,6 +341,17 @@ fn languages(facts: &LanguageFacts) -> Part {
             format!("{} waits for your trust", server.name),
             format!("It doesn't start in {}.", server.root.display()),
             ("If you trust the folder", ":trust"),
+        );
+    }
+    for name in &facts.without_grammar {
+        part.problem(
+            Severity::Warning,
+            format!("{name} not installed"),
+            format!("No colors or folds in {name} files."),
+            (
+                "Install it in a terminal, then open Ruvi again",
+                install_command(name),
+            ),
         );
     }
     for name in &facts.missing {

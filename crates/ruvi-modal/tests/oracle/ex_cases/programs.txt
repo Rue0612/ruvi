@@ -23,3 +23,9 @@ jj:r !echo hi<CR> =>   delta\n  bravo\n  charlie\nhi\n  alpha @3,0
 
 text a\nb\n
 :%!cat<CR> => a\nb\n @0,0
+
+# `:w !` gives lines and leaves the text and the cursor.
+text a\n  b\nc
+j:w !cat >/dev/null<CR> => a\n  b\nc @1,0
+:2w !cat >/dev/null<CR> => a\n  b\nc @0,0
+:9w !cat >/dev/null<CR> => a\n  b\nc @0,0 E16

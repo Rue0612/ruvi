@@ -3,7 +3,7 @@
 
 use ruvi_core::buffer::StateDistance;
 
-use super::{ExCommand, ModalError};
+use super::{ExCommand, ModalError, file_name};
 
 const SECONDS_PER_MINUTE: u64 = 60;
 const SECONDS_PER_HOUR: u64 = 60 * SECONDS_PER_MINUTE;
@@ -19,7 +19,7 @@ pub(super) fn try_parse(cmd: &str, rest: &str) -> Option<Result<ExCommand, Modal
         "ju" | "jumps" => alone(rest, ExCommand::Jumps),
         "sav" | "saveas" | "sav!" | "saveas!" => argument()
             .map(|path| ExCommand::SaveAs {
-                path,
+                path: file_name(&path),
                 force: cmd.ends_with('!'),
             })
             .ok_or_else(|| ModalError::InvalidCommandArgs("E471: Argument required".to_owned())),

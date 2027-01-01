@@ -12,7 +12,6 @@ use crate::ui::grid::{CellGrid, CellModifiers, Color};
 use crate::ui::render::UiTheme;
 
 use super::board::draw_headings;
-use super::card_contrast::muted_on;
 use super::card_detail::{draw_captions, draw_detail};
 use super::card_folder::{draw_plain, draw_tab};
 use super::card_ink::{Ink, bar_color, card_paint, title_style};
@@ -253,7 +252,7 @@ pub fn hit_test_cards(
 
 /// The steps of a trail, the last one bright.
 pub(super) fn trail_runs<'a>(trail: &'a [String], theme: &UiTheme) -> Vec<(&'a str, Color)> {
-    let muted = muted_on(theme.bg, theme);
+    let muted = theme.muted_on(theme.bg);
     let mut runs = Vec::new();
     if let Some((here, before)) = trail.split_last() {
         for title in before {

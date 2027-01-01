@@ -63,9 +63,14 @@ pub(super) fn sync(tab: &mut MapTab, flows: &mut PluginFlows, reviews: &PluginRe
         review,
         answered: &tab.answered,
     };
-    let find = || BuildFiles::of_project(&review.root);
-    let build_files = tab.build_files.get_or_insert_with(find);
-    let marks = asking.marks(&waiting_files(review, build_files));
+    let marks = if let Some(reading) = reviews.reading(review.id) {
+        let marks = asking.marks(&reading.running()).into_iter();
+        marks.map(|(id, mark)| (id, mark.as_read())).collect()
+    } else {
+        let find = || BuildFiles::of_project(&review.root);
+        let build_files = tab.build_files.get_or_insert_with(find);
+        asking.marks(&waiting_files(review, build_files))
+    };
     let changed = flow.set_marks(marks);
     tab.marked = Some(MarkedAt::new(flow, review, &tab.answered));
     changed

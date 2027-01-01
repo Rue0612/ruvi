@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use crate::external_plugins::confirm::without_asker;
 use ruvi_core::flow::{
     FlowActionEvent, FlowLayout, FlowLines, FlowOpenSpec, FlowSession, FlowSnapshot, FlowStore,
-    FlowUpdateSpec,
+    FlowUpdateSpec, HOST_OWNER,
 };
 use ruvi_modal::{KeyCode, KeyPress};
 use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
@@ -25,9 +25,8 @@ use ruvi_tui::ui::flow::render_flow;
 use ruvi_tui::ui::{CellGrid, UiTheme};
 
 use self::convert::{
-    flow_err_to_rpc, from_proto_filter_update, from_proto_layout, from_proto_mode,
-    jump_target_from, map_actions, map_columns, map_edges, map_ends, map_filters, map_groups,
-    map_nodes, map_spans,
+    flow_err_to_rpc, from_proto_filter_update, from_proto_mode, jump_target_from, map_actions,
+    map_columns, map_edges, map_ends, map_filters, map_groups, map_nodes, map_spans, open_spec,
 };
 
 /// Editor navigation target requested when a flow activates or switches nodes.
@@ -133,6 +132,16 @@ impl PluginFlows {
             .open(plugin, open_spec(params))
             .map_err(|e| flow_err_to_rpc(&e))?;
         Ok((UiFlowOpenResult { flow: FlowId(id) }, self.jump_of(id)))
+    }
+
+    /// Opens a map of Ruvi's own.
+    ///
+    /// # Errors
+    /// Why it can't open, for the user.
+    pub(super) fn open_own(&mut self, spec: FlowOpenSpec) -> Result<u64, String> {
+        self.store
+            .open(HOST_OWNER, spec)
+            .map_err(|err| err.to_string())
     }
 
     /// Handles `ui/flow/update` from `plugin` (full replace or incremental patch).
@@ -349,7 +358,8 @@ impl PluginFlows {
         let Some(plugin) = self.store.get(id).map(|s| s.plugin.clone()) else {
             return;
         };
-        if self.store.close(&plugin, id).is_ok() {
+        // Nobody is told about one of Ruvi's own.
+        if self.store.close(&plugin, id).is_ok() && plugin != HOST_OWNER {
             self.outbox.push(FlowOutgoing::Closed {
                 plugin,
                 params: UiFlowClosedParams { flow: FlowId(id) },
@@ -467,28 +477,6 @@ pub(super) fn session_of(
     session
         .map_err(|e| flow_err_to_rpc(&e))?
         .ok_or_else(|| ResponseError::new(error_codes::INVALID_PARAMS, "no map"))
-}
-
-fn open_spec(params: UiFlowOpenParams) -> FlowOpenSpec {
-    FlowOpenSpec {
-        title: params.title.as_deref().map(without_asker),
-        nodes: map_nodes(params.nodes),
-        edges: map_edges(params.edges),
-        active: params.active,
-        mode: from_proto_mode(params.mode),
-        filters: map_filters(params.filters),
-        groups: map_groups(params.groups),
-        active_filter: params.active_filter,
-        layout: from_proto_layout(params.layout),
-        columns: map_columns(params.columns),
-        stages: map_columns(params.stages),
-        folders: params.folders,
-        map_folders: params.map_folders,
-        map_name: params.map_name,
-        summary: map_spans(params.summary),
-        back: params.back,
-        map_actions: map_actions(params.actions),
-    }
 }
 
 #[cfg(test)]

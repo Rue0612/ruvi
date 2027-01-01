@@ -443,7 +443,7 @@ fn selected_row_renders_marker_bold_text_and_keeps_match_color() {
         CellModifiers::NONE
     );
 
-    // Fuzzy match highlights keep Role::Match color on the selected row.
+    // Fuzzy match highlights keep their hue on the selected row.
     rig.type_text("lib");
     let mut grid = CellGrid::new(100, 30);
     rig.host.render(&mut grid, &theme);
@@ -455,7 +455,7 @@ fn selected_row_renders_marker_bold_text_and_keeps_match_color() {
     let l_col = u16::try_from(lib_text.chars().position(|c| c == 'l').unwrap()).unwrap();
     assert_eq!(
         grid.get(row_lib, l_col).unwrap().fg,
-        theme.statusline_mode_bg
+        ruvi_tui::ui::BlockRow::selected(&theme).found_fg(theme.statusline_mode_bg)
     );
     theme.boxes.match_fg = Some(theme.fg);
     rig.host.render(&mut grid, &theme);
