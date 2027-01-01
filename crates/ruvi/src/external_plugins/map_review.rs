@@ -28,6 +28,7 @@ use super::pull_read::{ONLY_READ, nodes_of};
 use super::review::PluginReviews;
 use super::review_actions::{
     ACCEPT_HUNK, FINISH, QUIT, REJECT_HUNK, REJECT_HUNK_BECAUSE, ReviewCommand, SET_TITLE,
+    TOGGLE_VIEW,
 };
 use super::review_reasons::{NEEDS_REASON, REJECT_HUNK_PREFILL};
 
@@ -114,10 +115,15 @@ pub(super) fn render_map_bar(
         (true, _) => STARTS,
     };
     let mut shown = vec![(keys.enter.clone(), does)];
+    let look = review.and_then(|id| reviews.other_look(id));
+    shown.extend(look.map(|does| (keys.look.clone(), does)));
     shown.extend(bar_keys(session, &keys.kept));
     shown.retain(|(key, _)| !key.is_empty());
+    // A step stands for all its places: the bar names the selected one.
+    let mut nodes = session.nodes.iter();
+    let node = nodes.find(|node| session.paths.is_some() && node.id == selected.id);
     let bar = MapCodeBar {
-        node: &selected.title,
+        node: node.map_or(&selected.title, |node| &node.title),
         file: None,
         counts: review.map_or((0, 0, 0), |id| map_code::tally(id, reviews)),
         keys: &shown,
@@ -134,15 +140,16 @@ pub(super) fn sync_nodes(flows: &mut PluginFlows, reviews: &PluginReviews) -> bo
             let id = review_of(s)?;
             let review = reviews.store().sessions().iter().find(|r| r.id == id);
             let own = |review| nodes_of(review, reviews);
-            let nodes = review.map(|review| own(review).unwrap_or_else(|| rest_nodes(s, review)));
+            let nodes =
+                review.map(|review| own(review).unwrap_or_else(|| (rest_nodes(s, review), None)));
             Some((s.id, nodes))
         })
         .collect();
     let mut changed = false;
     for (flow, rest) in of_reviews {
-        if let Some(rest) = rest {
+        if let Some((rest, paths)) = rest {
             let session = flows.session_mut(flow);
-            changed |= session.is_some_and(|s| s.set_host_nodes(rest));
+            changed |= session.is_some_and(|s| s.set_host_paths(rest, paths));
         } else {
             flows.close_from_user(flow);
             changed = true;
@@ -194,6 +201,9 @@ impl PluginUi {
         let is_read = self.reviews.is_read_only(review);
         match id {
             FINISH => return self.ask_or_finish(review, editor, false),
+            TOGGLE_VIEW if is_read => {
+                return ReviewCommand::Done(self.switch_look(review, editor));
+            }
             QUIT if is_read => return ReviewCommand::Done(self.quit_reading(review, editor)),
             ACCEPT_HUNK | REJECT_HUNK | REJECT_HUNK_BECAUSE => {}
             _ if is_read => return ReviewCommand::Done(Some(ONLY_READ.to_owned())),

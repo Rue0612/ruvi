@@ -528,6 +528,8 @@ pub struct RuviConfig {
     pub map_transition_duration: u64,
     /// Where the closed folders of a map stand (`"tabs"`).
     pub map_folders_layout: ruvi_core::flow::map::MapFoldersLayout,
+    /// What the map of an explained pull request starts with (`"steps"`).
+    pub review_map: ReviewMap,
     /// How j and k move in a plugin's chat (`"mixed"`).
     pub chat_move: ChatMoveName,
     /// The tallest block j and k skip in one step with `"mixed"`, as a
@@ -661,6 +663,7 @@ impl Default for RuviConfig {
             map_smooth_scroll_duration: 150,
             map_transition_duration: 300,
             map_folders_layout: ruvi_core::flow::map::MapFoldersLayout::Tabs,
+            review_map: ReviewMap::Steps,
             chat_move: ChatMoveName::Mixed,
             chat_block_max_height: DEFAULT_CHAT_BLOCK_MAX_HEIGHT,
             confirm: true,
@@ -817,7 +820,7 @@ mod approve;
 mod choices;
 mod file_tree;
 mod statusline;
-pub use self::choices::{ChatMoveName, DefaultMinimap, DiagnosticStyle, PickerLayout};
+pub use self::choices::{ChatMoveName, DefaultMinimap, DiagnosticStyle, PickerLayout, ReviewMap};
 pub use approve::{
     APPROVE_ACTION, DEFAULT_APPROVE_KEY, DIALOG_CONTEXT, approve_letter, is_approve,
 };
@@ -825,10 +828,12 @@ mod git_signs;
 pub mod history;
 mod indent_guides;
 pub mod report;
+mod save_theme;
 pub mod shipped;
 pub use self::file_tree::{FILE_TREE_WIDTH, FileTreeLayout};
 pub use self::git_signs::GitSignsConfig;
 pub use self::indent_guides::IndentGuidesConfig;
+pub use self::save_theme::save_theme;
 pub use self::statusline::StatuslineStyleName;
 mod log_file;
 mod lsp_progress;

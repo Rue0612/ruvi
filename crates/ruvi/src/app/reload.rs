@@ -253,7 +253,7 @@ pub(crate) fn reload_config(
 
 /// Inner implementation of [`reload_config`] with an injectable frontend invalidator
 /// so unit tests can exercise the full reload path without a terminal.
-fn reload_config_with(
+pub(super) fn reload_config_with(
     config: &mut RuviConfig,
     editor: &mut EditorState,
     modal: &mut ModalEngine,
@@ -270,6 +270,9 @@ fn reload_config_with(
         }
         Ok(loaded) => loaded,
     };
+    if services.theme.take_saved_choice(&new.theme) {
+        config.theme.clone_from(&new.theme);
+    }
     let sites_changed = services
         .config_reload
         .note_sites(&config.plugin, &new.plugin);

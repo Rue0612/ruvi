@@ -4,7 +4,7 @@
 //! one on its own. So the default home screen comes from a pre-made file:
 //! when `config.toml` does not exist, Ruvi uses this text as its Layer 2 and,
 //! after Frame 1, writes it to disk, where the user sees and edits it like any
-//! config they wrote. An existing `config.toml` is never changed.
+//! config they wrote. An existing `config.toml` is never changed here.
 
 use std::fs::{self, OpenOptions};
 use std::io::{self, ErrorKind, Write};
@@ -22,8 +22,9 @@ pub const SHIPPED_CONFIG: &str = include_str!("../../assets/default-config.toml"
 /// The shipped `config.toml` on Windows (no native plugin sandbox, decision 0006).
 const SHIPPED_CONFIG_WINDOWS: &str = "\
 # Ruvi's settings. Ruvi wrote this file on its first start, because there was
-# none. Change anything here: Ruvi writes to this file again only to migrate
-# it to a newer format, and keeps the old text as config.toml.bak.
+# none. Change anything here: Ruvi writes to this file again only to save the
+# theme you choose in `<leader>st`, and to migrate it to a newer format, which
+# keeps the old text as config.toml.bak.
 #
 # Every option and its default: `:help options`. Plugins: `:help packages`.
 
@@ -47,8 +48,9 @@ home = \"\"
 /// The shipped `config.toml` on other systems without a sandbox yet (such as macOS).
 const SHIPPED_CONFIG_OTHER: &str = "\
 # Ruvi's settings. Ruvi wrote this file on its first start, because there was
-# none. Change anything here: Ruvi writes to this file again only to migrate
-# it to a newer format, and keeps the old text as config.toml.bak.
+# none. Change anything here: Ruvi writes to this file again only to save the
+# theme you choose in `<leader>st`, and to migrate it to a newer format, which
+# keeps the old text as config.toml.bak.
 #
 # Every option and its default: `:help options`. Plugins: `:help packages`.
 
@@ -73,8 +75,9 @@ home = \"\"
 /// unsandboxed on Windows.
 const OPTED_IN_CONFIG_WINDOWS: &str = "\
 # Ruvi's settings. Ruvi wrote this file on its first start, because there was
-# none. Change anything here: Ruvi writes to this file again only to migrate
-# it to a newer format, and keeps the old text as config.toml.bak.
+# none. Change anything here: Ruvi writes to this file again only to save the
+# theme you choose in `<leader>st`, and to migrate it to a newer format, which
+# keeps the old text as config.toml.bak.
 #
 # Every option and its default: `:help options`. Plugins: `:help packages`.
 
@@ -99,8 +102,9 @@ allow_unsandboxed = true
 /// unsandboxed on other systems without a sandbox yet (such as macOS).
 const OPTED_IN_CONFIG_OTHER: &str = "\
 # Ruvi's settings. Ruvi wrote this file on its first start, because there was
-# none. Change anything here: Ruvi writes to this file again only to migrate
-# it to a newer format, and keeps the old text as config.toml.bak.
+# none. Change anything here: Ruvi writes to this file again only to save the
+# theme you choose in `<leader>st`, and to migrate it to a newer format, which
+# keeps the old text as config.toml.bak.
 #
 # Every option and its default: `:help options`. Plugins: `:help packages`.
 
