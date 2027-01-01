@@ -326,7 +326,7 @@ sites = ["api.example.com"]
 - Saving `config.toml` applies the list at once. A removed site also loses the connections already open to it.
 - The plugin's service reaches the same sites, and those in `sites` of each sidecar's table (`[plugin.<name>.config.<key>.<sidecar>]`, with or without a `url`), which the plugin itself doesn't. While it runs, a site you remove closes at once, and a new one counts from its next start. An entry in `projects` with `sites = []` closes only the plugin's own: to close those of the sidecars in a folder, give the entry its own `config.<key>` too. It can't tell Ruvi which of its programs asks, so keeping them apart is its own work.
 - Write each name in full: `example.com` doesn't include `api.example.com`. `*`, addresses, ports, paths and names on your own network are refused.
-- The plugin has no network. Its only way out is a filter that Ruvi runs, which opens HTTPS (port 443) to the allowed sites and answers `403` to the rest. Programs it starts have the same limit.
+- The plugin has no network. Its only way out is a filter that Ruvi runs, which opens HTTPS (port 443) to the allowed sites and answers `403` to the rest. Ruvi says once what it turned away, in the message line and `:messages`, or in `services.log` for a service: up to 32 per run of Ruvi or of the service. Programs it starts have the same limit.
 - Ruvi gives the filter's address in `HTTPS_PROXY`. A program that ignores this variable doesn't connect. Plain HTTP, UDP, DNS and SSH never do.
 - The filter doesn't read what is sent, so an allowed site can receive anything the plugin can read.
 - It needs bubblewrap. Without it, and on macOS and Windows, a plugin that lists sites doesn't start, even with `allow_unsandboxed`.
