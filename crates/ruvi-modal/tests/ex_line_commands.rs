@@ -155,41 +155,65 @@ impl InterruptSource for StopsAfter {
     }
 }
 
-#[test]
-fn ctrl_c_stops_a_long_command_and_u_undoes_what_it_did() {
+/// Stops `line` later and later, until it stops between two changes.
+fn ctrl_c_stops_and_u_undoes(line: &str) {
     let text = numbered(20_000);
-    for line in ["g/line/s/line/x/", "%norm Ax"] {
-        // Later and later, until it stops between two changes.
-        let stopped_midway = (1..).find_map(|after| {
-            let mut session = Session::new(&text);
-            let asked = AtomicUsize::new(0);
-            let source = StopsAfter { asked, after };
-            session.modal.set_interrupt_source(Arc::new(source));
-            let result = session.command(line);
-            assert!(matches!(result, Err(ModalError::Interrupted)), "{result:?}");
-            assert_eq!(session.told(), "Interrupted");
-            (session.text() != text).then_some(session)
-        });
-        let mut session = stopped_midway.expect("a stop midway");
-        assert!(session.text().ends_with("line 19999\n"), ":{line}");
-        session.keys("u").unwrap();
-        assert!(session.text() == text, "one u undoes :{line}");
-    }
+    let stopped_midway = (1..).find_map(|after| {
+        let mut session = Session::new(&text);
+        let asked = AtomicUsize::new(0);
+        let source = StopsAfter { asked, after };
+        session.modal.set_interrupt_source(Arc::new(source));
+        let result = session.command(line);
+        assert!(matches!(result, Err(ModalError::Interrupted)), "{result:?}");
+        assert_eq!(session.told(), "Interrupted");
+        (session.text() != text).then_some(session)
+    });
+    let mut session = stopped_midway.expect("a stop midway");
+    assert!(session.text().ends_with("line 19999\n"), ":{line}");
+    session.keys("u").unwrap();
+    assert!(session.text() == text, "one u undoes :{line}");
 }
 
 #[test]
-fn global_on_a_big_file_is_fast() {
+fn ctrl_c_stops_a_long_global_and_u_undoes_what_it_did() {
+    ctrl_c_stops_and_u_undoes("g/line/s/line/x/");
+}
+
+#[test]
+fn ctrl_c_stops_a_long_normal_and_u_undoes_what_it_did() {
+    ctrl_c_stops_and_u_undoes("%norm Ax");
+}
+
+fn is_fast_on_a_big_file(line: &str) {
     // Generous for a debug build on a busy machine: a cost that grows with
     // the square of the lines takes minutes.
     const LIMIT: Duration = Duration::from_secs(20);
-    for line in ["g/7/m0", "g/7/d", "g/7/s/line/x/", "v/7/norm x"] {
-        let mut session = Session::new(&numbered(10_000));
-        let start = Instant::now();
-        session.command(line).unwrap();
-        let took = start.elapsed();
-        println!(":{line} took {took:?}");
-        assert!(took < LIMIT, ":{line} took {took:?}");
-    }
+    let mut session = Session::new(&numbered(10_000));
+    let start = Instant::now();
+    session.command(line).unwrap();
+    let took = start.elapsed();
+    println!(":{line} took {took:?}");
+    assert!(took < LIMIT, ":{line} took {took:?}");
+}
+
+#[test]
+fn global_move_on_a_big_file_is_fast() {
+    is_fast_on_a_big_file("g/7/m0");
+}
+
+#[test]
+fn global_delete_on_a_big_file_is_fast() {
+    is_fast_on_a_big_file("g/7/d");
+}
+
+#[test]
+fn global_substitute_on_a_big_file_is_fast() {
+    is_fast_on_a_big_file("g/7/s/line/x/");
+}
+
+#[test]
+fn global_normal_on_a_big_file_is_fast() {
+    is_fast_on_a_big_file("v/7/norm x");
 }
 
 #[test]
