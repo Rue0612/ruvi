@@ -18,6 +18,7 @@ pub(crate) mod input_permits;
 pub(crate) mod late_plugins;
 pub(crate) mod lifecycle;
 pub(crate) mod messages;
+pub(crate) mod missing_language;
 pub(crate) mod mouse;
 pub(crate) mod open_list;
 pub(crate) mod overwrite;

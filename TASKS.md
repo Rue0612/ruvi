@@ -66,7 +66,6 @@ Approved after the list below was written.
 | `T8.35` | Maps with hundreds of cards draw without a pause. |
 | `T8.36` | The `:` commands still missing: `:r file`, `:w !command` and `!{motion}`. |
 | `T8.37` | Color one language inside another, so that links, bold and code blocks in Markdown have colors. |
-| `T8.38` | Say in the editor and in `:checkhealth` when a file's language isn't installed, with the command that installs it. |
 
 ## Beta 0.2
 

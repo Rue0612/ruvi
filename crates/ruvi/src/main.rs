@@ -217,6 +217,8 @@ struct RuntimeServices {
     ec_applied: BTreeSet<BufferId>,
     /// The buffer noted last, to keep the recent files in order.
     last_used: app::recent::LastUsed,
+    /// Says when the language of a file isn't installed.
+    missing_language: app::missing_language::MissingLanguage,
     /// Keeps language servers in step with the open files (`lsp = false` turns it off).
     lsp: Option<lsp::sync::LspSync>,
     pending_save: Option<app::pending_save::PendingSave>,

@@ -56,6 +56,7 @@ pub(crate) fn lsp_tick(
     }
     redraw |= services.progress.update(editor, now);
     redraw |= super::git_changes::sync(config, editor, modal, services);
+    redraw |= (services.missing_language).tick(editor, modal, config, services.xdg_paths.as_ref());
     redraw
 }
 
@@ -411,6 +412,7 @@ pub(crate) fn init_post_frame1_services(
         known_buffers: BTreeMap::new(),
         ec_applied: BTreeSet::new(),
         last_used: app::recent::LastUsed::default(),
+        missing_language: app::missing_language::MissingLanguage::default(),
         lsp: None,
         pending_save: None,
         programs: app::programs::ProgramState::default(),
