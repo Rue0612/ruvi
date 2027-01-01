@@ -760,3 +760,83 @@ fn mouse_click_on_scrolled_list_hits_the_drawn_entry() {
     // The list did not jump: the same entry is still drawn on the same row.
     assert_eq!(rendered_row_of(&tree, "file_30.rs"), row);
 }
+
+#[test]
+fn uax29_grapheme_display_width_and_prompt_cursor_regression() {
+    use ruvi_core::display_map::grapheme_display_width;
+
+    // Hangul Jamo L+V+T sequence (각) is a single extended grapheme cluster.
+    let hangul_jamo = "\u{1100}\u{1161}\u{11A8}";
+    assert_eq!(
+        file_tree::display_width(hangul_jamo),
+        grapheme_display_width(hangul_jamo, 0, 8)
+    );
+    assert_eq!(file_tree::display_width(hangul_jamo), 2);
+
+    // Regional indicator pairs (flags) segment two indicators per cluster.
+    let flag_us = "\u{1F1FA}\u{1F1F8}";
+    let flags = "\u{1F1FA}\u{1F1F8}\u{1F1EF}\u{1F1F5}";
+    assert_eq!(
+        file_tree::display_width(flag_us),
+        grapheme_display_width(flag_us, 0, 8)
+    );
+    assert_eq!(
+        file_tree::display_width(flags),
+        grapheme_display_width(flag_us, 0, 8) + grapheme_display_width("\u{1F1EF}\u{1F1F5}", 0, 8)
+    );
+
+    // ZWJ emoji sequences remain single clusters.
+    let zwj_family = "👩\u{200D}👩\u{200D}👧\u{200D}👦";
+    let zwj_tech = "👨\u{200D}💻";
+    assert_eq!(
+        file_tree::display_width(zwj_family),
+        grapheme_display_width(zwj_family, 0, 8)
+    );
+    assert_eq!(
+        file_tree::display_width(zwj_tech),
+        grapheme_display_width(zwj_tech, 0, 8)
+    );
+
+    // Combining marks attach to their base character.
+    let combining = "a\u{0300}\u{0323}";
+    assert_eq!(file_tree::display_width(combining), 1);
+    assert_eq!(file_tree::display_width("cafe\u{0301}"), 4);
+
+    // CRLF is paired as a single UAX 29 grapheme cluster rather than CR + LF.
+    assert_eq!(
+        file_tree::display_width("\r\n"),
+        grapheme_display_width("\r\n", 0, 8)
+    );
+    assert_eq!(
+        file_tree::display_width("a\r\nb"),
+        2 + grapheme_display_width("\r\n", 0, 8)
+    );
+
+    // Tab semantics (`grapheme_display_width(g, 0, 8)`) remain preserved.
+    assert_eq!(file_tree::display_width("\t"), 8);
+
+    // Prompt cursor column aligns with `file_tree::display_width` for UAX 29 clusters.
+    let dir = tempdir().unwrap();
+    fs::write(dir.path().join("seed.rs"), "").unwrap();
+    let mut tree = FileTree::new(dir.path().to_path_buf(), FloatId(22), false);
+    tree.open(None);
+    let theme = UiTheme::default();
+    let mut grid = CellGrid::new(80, 24);
+
+    let _ = tree.handle_command(&CommandId::new("file_tree.create"));
+    tree.render_into_grid(&mut grid, &theme);
+    let (_, base_col) = grid.cursor_pos().expect("empty prompt cursor");
+
+    for sample in [hangul_jamo, flag_us, flags, zwj_family, zwj_tech, combining] {
+        let _ = tree.handle_prompt_key(KeyPress::ctrl('u'));
+        let _ = type_str(&mut tree, sample);
+        tree.render_into_grid(&mut grid, &theme);
+        let (_, col) = grid.cursor_pos().expect("prompt cursor after sample");
+        let expected = base_col + u16::try_from(file_tree::display_width(sample)).unwrap();
+        assert_eq!(
+            col, expected,
+            "prompt cursor column mismatch for UAX 29 sample {sample:?}"
+        );
+        assert_eq!(grid.cursor_shape(), CursorShape::Bar);
+    }
+}
