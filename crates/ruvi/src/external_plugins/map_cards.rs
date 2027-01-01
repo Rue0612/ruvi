@@ -70,6 +70,8 @@ pub(crate) struct CardKeys {
     chat: String,
     /// The keys that answer a review's node, and what they do.
     pub(super) answers: Vec<(String, &'static str)>,
+    /// The key that switches the look of a pull request.
+    pub(super) look: String,
     /// The characters no action of a whole map can have.
     pub(super) kept: Vec<char>,
 }
@@ -103,6 +105,13 @@ impl CardKeys {
             next_waiting: keys(&[NEXT_WAITING]),
             chat: keys_of(registry, MAP_FILETYPE, TOGGLE_KEYS, &[TOGGLE_MAP]).concat(),
             answers: map_review::answer_keys(registry),
+            look: keys_of(
+                registry,
+                MAP_FILETYPE,
+                TOGGLE_KEYS,
+                &[super::review_actions::TOGGLE_VIEW],
+            )
+            .concat(),
             kept: map_whole::kept_keys(registry),
         }
     }

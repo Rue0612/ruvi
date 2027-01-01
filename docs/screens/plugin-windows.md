@@ -109,4 +109,5 @@ Any front end keeps the plugin's name written by Ruvi, styles instead of colors,
 - Text to copy: [0102](../decisions/0102-the-user-copies-text-from-a-plugins-window.md)
 - More about the chosen line: [0120](../decisions/0120-a-list-shows-more-about-its-line.md)
 - Cards, and keys that wait until one was read: [0142](../decisions/0142-a-list-can-have-cards-that-are-read-first.md)
+- What a plugin hears when a text was read: [0154](../decisions/0154-a-window-says-when-its-text-was-read.md)
 - The home screen is a plugin: [0019](../decisions/0019-home-screen-is-a-plugin.md), and a home you write in: [0041](../decisions/0041-a-home-tab-you-write-in.md)

@@ -12,9 +12,11 @@ pub mod map;
 mod map_actions;
 mod mark;
 mod menu;
+mod paths;
 mod session;
 #[cfg(test)]
 mod test_parts;
+mod told_paths;
 mod types;
 mod typing;
 mod validate;
@@ -29,9 +31,11 @@ pub use self::card::{
 };
 pub use self::error::FlowError;
 pub use self::map_actions::FlowMapActionState;
-pub use self::mark::{BoxMark, FlowMark};
+pub use self::mark::{BoxMark, FlowMark, MarkPlace};
 pub use self::menu::{CardMenu, CardMenuLine, CardMenuRow};
+pub use self::paths::{FlowJoint, FlowPath, FlowPaths, FlowStep, JointMark};
 pub use self::session::FlowSession;
+pub use self::told_paths::{FlowLook, MAX_PATHS, MAX_STEPS, ToldPath, ToldStep};
 pub use self::types::{
     CodeAnchor, FLOW_TITLE_PREFIX, FlowActionEvent, FlowActionState, FlowBranch, FlowEdgeState,
     FlowFilterState, FlowFilterUpdate, FlowGroupState, FlowInputState, FlowLines, FlowNodeKind,
@@ -114,6 +118,7 @@ impl FlowStore {
             None => nodes[0].id.clone(),
         };
         let map_actions = validate_map_actions(spec.map_actions, spec.layout)?;
+        let told = told_paths::validate_paths(spec.paths)?;
         let id = self.next_id.max(1);
         self.next_id = id + 1;
         self.sessions.push(FlowSession {
@@ -132,6 +137,9 @@ impl FlowStore {
             filters,
             active_filter,
             groups,
+            paths: None,
+            told,
+            look: FlowLook::Unset,
             layout: spec.layout,
             columns,
             stages,

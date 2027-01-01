@@ -142,6 +142,12 @@ pub struct View {
     /// `field` or `copy`. An older Ruvi ignores it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub cards: Vec<ViewCard>,
+    /// Plugin-chosen name of the text that the view shows, without a `list`
+    /// or a `field`. Once the user could read all of it, `ui/key` and
+    /// `ui/closed` send it back as `read`. An older Ruvi ignores it, and
+    /// never says that anything was read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page: Option<String>,
 }
 
 /// Some lines of a [`View`] that are one choice, such as a question with its
@@ -297,7 +303,17 @@ pub struct UiUpdateParams {
     pub content: View,
 }
 
-/// `ui/close` parameters and `ui/closed` notification.
+/// `ui/closed` notification: the user closed the view.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UiClosedParams {
+    /// The view.
+    pub view: ViewId,
+    /// The [`View::page`] it showed, if the user could read all of it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub read: Option<String>,
+}
+
+/// `ui/close` parameters.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ViewRef {
     /// The view.
@@ -317,6 +333,10 @@ pub struct UiKeyParams {
     /// The `id` of the selected card ([`View::cards`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub card: Option<String>,
+    /// The [`View::page`] it showed when the key was pressed, if the user
+    /// could read all of it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub read: Option<String>,
 }
 
 /// Severity of `ui/notify` and `log`.

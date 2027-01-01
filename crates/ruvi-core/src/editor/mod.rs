@@ -1,9 +1,11 @@
 //! Editor state management, window options, clipboard abstraction, and immutable render snapshots.
 
+pub mod auto_save;
 mod background;
 mod breakpoints;
 mod buffers;
 mod close;
+mod close_old;
 mod debug_view;
 mod decorations;
 mod diagnostic_lines;

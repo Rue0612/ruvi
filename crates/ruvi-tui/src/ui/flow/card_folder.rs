@@ -90,6 +90,14 @@ pub(super) fn draw_tab(
 /// Columns of the tab of a folder with no label.
 const PLAIN_TAB: usize = 9;
 
+/// The row of the title of a folder with no label, whose lines leave it
+/// `free` rows: in the middle of what is under the tab, or higher when the
+/// lines would else go on under the folder.
+pub(super) fn plain_top(b: &MapBox, free: usize) -> usize {
+    let middle = 1 + b.height.saturating_sub(2) / 2;
+    middle.min(free).max(1)
+}
+
 /// Draws a folder with no label: a small tab over its body, both of `bg`. An
 /// open one has its name on the tab.
 pub(super) fn draw_plain(
@@ -125,3 +133,7 @@ pub(super) fn draw_plain(
         pen.write(&name, theme.fg, CellModifiers::BOLD);
     }
 }
+
+#[cfg(test)]
+#[path = "card_folder_tests.rs"]
+mod tests;

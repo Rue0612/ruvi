@@ -37,7 +37,7 @@ fn draw_themed(
     }
     let layout = ChatLayout::new(log.blocks(), width);
     let mut view = ChatView::default();
-    view.select_row(&layout, layout.starts[at]);
+    view.select_row(&layout, layout.starts[at], u16::MAX);
     let tasks = blocks.iter().enumerate();
     let tasks: BTreeMap<usize, &ChatTask> = tasks
         .filter_map(|(index, (_, _, task))| Some((index, task.as_ref()?)))

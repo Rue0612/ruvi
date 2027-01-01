@@ -28,6 +28,7 @@ use ruvi_protocols::plugin::{
 use super::editor::{MAX_EDITS_PER_CALL, byte_at};
 use super::invalid;
 use super::pull_read::PullReadings;
+use super::review_direct::DirectWay;
 use super::review_list::{ListKeys, check_files, close_unseen, list_name};
 use super::review_pull::check_bases;
 use super::review_view::ReviewView;
@@ -58,6 +59,8 @@ pub(crate) struct PluginReviews {
     saved: Vec<BufferId>,
     /// `review_pull_request` in `config.toml`.
     pub(super) pull_requests: bool,
+    /// What may go to one before it is read.
+    pub(super) direct: DirectWay,
     pub(super) tickets: Tickets,
     /// What the plugins said of the pull requests, by review id.
     pub(super) plans: BTreeMap<u64, ReviewPullRequestPlan>,
@@ -254,10 +257,6 @@ impl PluginReviews {
         std::mem::take(&mut self.saved)
     }
     #[must_use]
-    /// Whether an open review is a list of texts.
-    pub(super) fn has_list(&self) -> bool {
-        self.store.sessions().iter().any(|s| s.list.is_some())
-    }
     pub(crate) fn store(&self) -> &ReviewStore {
         &self.store
     }
