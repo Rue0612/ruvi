@@ -64,7 +64,7 @@ fn question(pull: &PullRequest) -> DialogSnapshot {
     let mut body = Body::default();
     body.say(format!("{UNREAD} {CHECKS}"));
     review_pull::describe(pull, &mut body);
-    let send = if pull.continued.is_some() {
+    let send = if pull.adds_to().is_some() {
         "Add to the pull request"
     } else {
         "Open a pull request"

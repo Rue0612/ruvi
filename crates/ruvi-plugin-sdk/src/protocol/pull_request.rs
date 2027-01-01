@@ -1,7 +1,9 @@
-//! The open pull requests of the project (`pull-request/*`, decision 0092).
+//! The pull requests of the project (`pull-request/*`).
 //!
-//! The plugin reads the list from GitHub and Ruvi draws it. Ruvi gets the code
-//! of a pull request by itself: a plugin gets none of it.
+//! The plugin reads the list from GitHub and Ruvi draws it (decision 0092). It
+//! also opens the one of a branch that Ruvi pushed (decision 0161), and sends the
+//! user's notes on one as a comment (decision 0162). Ruvi gets and sends the
+//! code by itself: a plugin gets none of it.
 
 use serde::{Deserialize, Serialize};
 
@@ -56,4 +58,78 @@ pub struct PullRequestInfo {
     /// When it last changed, in seconds since 1970 (UTC).
     #[serde(default)]
     pub updated_at: u64,
+}
+
+/// `pull-request/open` parameters (Ruvi → plugin), after the user's yes. It can
+/// come again for the same branch, whose pull request may be open already.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PullRequestOpenParams {
+    /// The repository on GitHub, as `owner/name`.
+    pub repository: String,
+    /// The branch it goes into.
+    pub base: String,
+    /// The branch that Ruvi pushed.
+    pub branch: String,
+    /// Its newest commit.
+    pub commit: String,
+    pub title: String,
+    /// Its description, in Markdown.
+    #[serde(default)]
+    pub body: String,
+}
+
+/// `pull-request/open` result.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PullRequestOpenResult {
+    /// The number of the one that is open now.
+    pub number: u32,
+}
+
+/// `pull-request/comment` parameters (Ruvi → plugin), after the user's yes to
+/// this text. Each one is a comment of its own.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PullRequestCommentParams {
+    /// The repository on GitHub, as `owner/name`.
+    pub repository: String,
+    /// The pull request that the user read.
+    pub number: u32,
+    /// What the user says about it, in Markdown.
+    pub body: String,
+}
+
+/// `pull-request/comment` result.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PullRequestCommentResult {
+    /// GitHub's id of the comment.
+    pub comment: u64,
+}
+
+/// `pull-request/state` parameters (Ruvi → plugin).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PullRequestStateParams {
+    /// The repository on GitHub, as `owner/name`.
+    pub repository: String,
+    /// The branch that Ruvi pushed.
+    pub branch: String,
+}
+
+/// How a pull request stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PullRequestState {
+    Open,
+    /// Closed without a merge.
+    Closed,
+    Merged,
+    /// The branch never had one.
+    None,
+}
+
+/// `pull-request/state` result.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PullRequestStateResult {
+    pub state: PullRequestState,
+    /// Absent when there is none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub number: Option<u32>,
 }

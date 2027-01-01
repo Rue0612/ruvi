@@ -118,66 +118,6 @@ impl Default for FormatConfig {
     }
 }
 
-/// Rows of the completion menu shown at once.
-const DEFAULT_COMPLETION_ROWS: usize = 10;
-
-/// Characters of a word typed before the completion menu opens by itself.
-const DEFAULT_COMPLETION_MIN_CHARS: usize = 1;
-
-/// Completion menu in Insert mode (`[completion]` in `config.toml`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct CompletionConfig {
-    /// Ask the language servers for completions while typing (`true`).
-    pub enabled: bool,
-    /// Rows of the menu shown at once (`10`).
-    pub max_items: usize,
-    /// Characters of a word typed before the menu opens by itself (`1`);
-    /// `<C-space>` and `.` open it at any time.
-    pub min_chars: usize,
-    /// List the folder of a file path that is being typed (`true`).
-    pub paths: bool,
-    /// Show the signature of a call while its arguments are typed (`true`).
-    pub signature: bool,
-}
-
-impl Default for CompletionConfig {
-    fn default() -> Self {
-        Self {
-            enabled: true,
-            max_items: DEFAULT_COMPLETION_ROWS,
-            min_chars: DEFAULT_COMPLETION_MIN_CHARS,
-            paths: true,
-            signature: true,
-        }
-    }
-}
-
-/// Ex command-line completion popup (`[cmdline_completion]` in `config.toml`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct CmdlineCompletionConfig {
-    /// Show the live completion popup on the `:` line (`true`).
-    pub enabled: bool,
-    /// Most candidates listed (`200`).
-    pub max_items: usize,
-    /// Rows of the popup shown at once (`10`).
-    pub visible_rows: usize,
-    /// Characters typed on the line before the popup opens (`0`).
-    pub min_chars: usize,
-}
-
-impl Default for CmdlineCompletionConfig {
-    fn default() -> Self {
-        Self {
-            enabled: true,
-            max_items: 200,
-            visible_rows: 10,
-            min_chars: 0,
-        }
-    }
-}
-
 /// How Ruvi runs external plugins (`[plugin_host]` in `config.toml`): restarts,
 /// timeouts and the size of plugin windows (decision 0023). The plugins
 /// themselves are `[plugin.<name>]` tables ([`RuviConfig::plugin`]).
@@ -473,8 +413,9 @@ pub struct RuviConfig {
     pub picker_layout: PickerLayout,
     /// Tell installed language servers about the open files (`true`).
     pub lsp: bool,
-    /// Show types and parameter names inside lines; `<leader>uh` flips one buffer (`false`).
-    pub inlay_hints: bool,
+    /// What language servers show inside the code.
+    #[serde(flatten)]
+    pub server_looks: ServerLooksConfig,
     /// Light the uses of what the cursor rests on (`true`).
     pub highlight_word: bool,
     /// The messages of diagnostics as blocks or as text (`"theme"`: as it says).
@@ -630,7 +571,7 @@ impl Default for RuviConfig {
             file_tree_width: FILE_TREE_WIDTH,
             picker_layout: PickerLayout::default(),
             lsp: true,
-            inlay_hints: false,
+            server_looks: ServerLooksConfig::default(),
             highlight_word: true,
             diagnostic_style: DiagnosticStyle::Theme,
             external_terminal: EXTERNAL_TERMINAL.map(str::to_owned).to_vec(),
@@ -813,9 +754,11 @@ impl RuviConfig {
 
 mod approve;
 mod choices;
+mod completion;
 mod file_tree;
 mod statusline;
 pub use self::choices::{ChatMoveName, DefaultMinimap, DiagnosticStyle, PickerLayout, ReviewMap};
+pub use self::completion::{CmdlineCompletionConfig, CompletionConfig};
 pub use approve::{
     APPROVE_ACTION, DEFAULT_APPROVE_KEY, DIALOG_CONTEXT, approve_letter, is_approve,
 };
@@ -836,6 +779,7 @@ mod packages;
 mod paths;
 mod pull_requests;
 mod search;
+mod server_looks;
 mod tab_close;
 mod trusted_roots;
 mod which_key;
@@ -844,6 +788,7 @@ pub use self::lsp_progress::LspProgressConfig;
 pub use self::packages::{PackagesConfig, ServersConfig, TreesitterConfig};
 pub use self::paths::XdgPaths;
 pub use self::pull_requests::PullRequestsConfig;
+pub use self::server_looks::ServerLooksConfig;
 pub use self::tab_close::TabCloseButtonName;
 pub use self::trusted_roots::TrustedRoots;
 pub use self::which_key::WhichKeyPositionName;

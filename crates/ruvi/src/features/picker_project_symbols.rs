@@ -11,7 +11,7 @@ use ruvi_protocols::lsp::project_symbols::{FindReply, FoundSymbol};
 use ruvi_tui::ui::KeyHint;
 
 use super::recent::shown_path;
-use super::source::{DisplayState, PickerSource, Role, Row, Span};
+use super::source::{DisplayState, PickerSource, Role, Row, Span, highlight_spans};
 use super::{PROJECT_SYMBOLS_COMMAND, Picker};
 use crate::features::file_preview::Subject;
 use crate::file_index::Ranker;
@@ -152,15 +152,7 @@ impl ProjectSymbolsSource {
         if self.have_nerd_font {
             spans.push(Span::file_icon(file.rsplit('/').next().unwrap_or(&file)));
         }
-        let matched = ranker.match_positions(&symbol.name, name_in(query));
-        let chars = symbol.name.char_indices().enumerate();
-        spans.extend(chars.map(|(i, (at, ch))| {
-            let role = match matched.binary_search(&i) {
-                Ok(_) => Role::Match,
-                Err(_) => Role::Text,
-            };
-            Span::new(&symbol.name[at..at + ch.len_utf8()], role)
-        }));
+        spans.extend(highlight_spans(&symbol.name, name_in(query), ranker));
         let about = if symbol.container.is_empty() {
             format!("  {}", symbol.kind)
         } else {

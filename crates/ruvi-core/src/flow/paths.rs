@@ -40,6 +40,8 @@ pub struct FlowStep {
     pub kind: FlowNodeKind,
     /// The ids of its nodes. It has at least one.
     pub nodes: Vec<String>,
+    /// Whether it only tells something: none of its nodes gets an answer.
+    pub only_tells: bool,
     /// Whether it is on a branch, beside the main way.
     pub is_side: bool,
     /// The lines between the box before and this one.

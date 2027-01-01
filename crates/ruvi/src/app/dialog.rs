@@ -44,6 +44,8 @@ pub(crate) enum DialogOwner {
     ReviewDirect(Box<super::review_direct::Asked>),
     /// What the user thinks of a pull request they read (decision 0090).
     ReadingEnd(Box<ReadingEnd>),
+    /// Whether its notes go to GitHub as a comment (decision 0162).
+    ReadingComment(Box<ReadingEnd>),
     /// A recovery copy an earlier session left (decision 0043).
     Recovery,
     /// Writing over a file that changed on disk since it was read.
@@ -357,6 +359,7 @@ pub(crate) fn feed_with_state<R>(
             | DialogOwner::ReviewFinish(_)
             | DialogOwner::ReviewDirect(_)
             | DialogOwner::ReadingEnd(_)
+            | DialogOwner::ReadingComment(_)
             | DialogOwner::Recovery
             | DialogOwner::Overwrite
             | DialogOwner::SaveChanges { .. }
@@ -394,7 +397,12 @@ pub(crate) fn feed(
                         super::review_direct::answer(*asked, resolution, editor, modal, services);
                     }
                     DialogOwner::ReadingEnd(end) => {
-                        super::pull_read::answer_end(&end, resolution, editor, modal, config);
+                        super::pull_read::answer_end(
+                            *end, resolution, editor, modal, config, services,
+                        );
+                    }
+                    DialogOwner::ReadingComment(end) => {
+                        super::pull_comment::answer(*end, resolution, editor, modal, services);
                     }
                     DialogOwner::Recovery => {
                         super::recovery::answer(resolution, editor, modal, services);

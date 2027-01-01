@@ -10,7 +10,7 @@ use super::startup_tests::{FAKE_SERVER, TIMED_SERVER};
 use super::tests::{python_def, which_python};
 use super::*;
 use crate::lsp::complete::{CompletionOutcome, CompletionRequest};
-use crate::lsp::inlay::InlayRequest;
+use crate::lsp::lines::LinesRequest;
 use crate::lsp::navigate::{NavKind, NavOutcome, NavRequest};
 use crate::lsp::sync_pending::{PendingDoc, Question};
 
@@ -132,7 +132,7 @@ fn waiting_hint_questions_keep_every_range_of_the_newest_text() {
         questions: Vec::new(),
     };
     let mut ask = |version: u64, lines: std::ops::Range<usize>| {
-        let request = InlayRequest {
+        let request = LinesRequest {
             path: PathBuf::from("a.rs"),
             version: BufferVersion(version),
             text: Rope::from_str(TEXT),
