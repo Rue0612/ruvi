@@ -59,7 +59,7 @@ Approved after the list below was written.
 | `T8.28` | Ruvi says on screen when a plugin asked for a site that isn't allowed, without suggesting to allow it, and with a limit on how much it logs. Started in #406. |
 | `T8.29` | The right-click menu opens from the keyboard, at the cursor, and fits small windows. It gets its page in `docs/screens/`. Started in #354. |
 | `T8.30` | Take out the old operator hook of `ruvi-modal`, which no plugin uses. `sa/pattern<CR>` says why it does nothing. Started in #399. |
-| `T8.31` | One function that finds programs, used everywhere. Started in #588. |
+| `T8.31` | One function that finds programs, used everywhere. Done. |
 | `T8.32` | Say why an image could not be pasted or attached, on Linux. Done. |
 | `T8.33` | Readable grays in the boxes of `catppuccin-mocha` and `high-contrast`. Ruvi's own two themes don't need it. Started in #548. |
 | `T8.34` | Undone text stays reachable while the file is open: `g-`, `g+`, `:undo N`. |

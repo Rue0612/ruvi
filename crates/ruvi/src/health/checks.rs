@@ -5,8 +5,8 @@ use std::env;
 use std::path::Path;
 
 use ruvi_core::packages::debuggers;
-use ruvi_core::packages::servers::{ServerLocation, find_program, locate_server};
-use ruvi_core::sandbox::{BUBBLEWRAP_PROGRAM, Unsandboxed, find_system_program};
+use ruvi_core::packages::servers::{ServerLocation, locate_server};
+use ruvi_core::sandbox::{BUBBLEWRAP_PROGRAM, Unsandboxed, find_system_program, find_user_program};
 use ruvi_core::treesitter::GrammarRegistry;
 use ruvi_protocols::lsp::sync::LspStatus;
 use ruvi_protocols::plugin_host::{PluginState, PluginStatus};
@@ -148,7 +148,7 @@ impl Facts {
             platform,
             ruvi: RuviFacts::gather(paths, platform),
             missing: missing
-                .filter(|name| find_program(name, &[]).is_none())
+                .filter(|name| find_user_program(name).is_none())
                 .collect(),
             codelldb: DebuggerState::gather(paths),
             languages: paths.map_or_else(LanguageFacts::default, |paths| {
