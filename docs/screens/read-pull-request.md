@@ -38,9 +38,9 @@ Words between two steps say what the order alone doesn't. In the color of a warn
 
 ![About the pull request](https://raw.githubusercontent.com/Rue0612/ruvi-media/93e63af51a073258e8263fad53d2bf6f0fc874a3/ruvi/explain-pull-request/2027-01-when-then/3-about.png)
 
-The note over the code of a step says where it comes from, the author's words, where it goes on, and what Ruvi found:
+The whole file shows, with a note over the step's code, in paragraphs with room between them: which place of the step it is, what Ruvi found that needs care, the author's words, and the steps before and after. It opens at the first change that does more than take a name from another file:
 
-![One step](https://raw.githubusercontent.com/Rue0612/ruvi-media/93e63af51a073258e8263fad53d2bf6f0fc874a3/ruvi/explain-pull-request/2027-01-when-then/4-one-step.png)
+![One step](https://raw.githubusercontent.com/Rue0612/ruvi-media/05595f938f7e17dde63ef6ae01378d738e4a60e5/ruvi/explain-pull-request/2027-01-step-card/after.png)
 
 On the map, a step has Ruvi's mark at the end of its row, for all of its places: `▲ can run` or `✗ needs a change` when one of them has it, and `✓ looks good` only when all of them do. Without room, an answer shows only its sign, but `▲ can run` always has its words:
 

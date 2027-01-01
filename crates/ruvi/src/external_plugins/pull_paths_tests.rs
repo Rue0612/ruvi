@@ -43,16 +43,16 @@ pub(in crate::external_plugins) fn explanation() -> Value {
         "tests": ["tests"],
         "steps": [
             {"id": "key", "title": "The key", "text": "Flips it.", "code": [{"path": "key.rs"}],
-             "next": [{"to": "ask", "how": "calls", "name": "sync"}]},
+             "next": [{"to": "ask", "name": "sync"}]},
             {"id": "ask", "title": "What to ask", "text": "Only what changed.",
              "code": [{"path": "ask.rs", "lines": [1, 2]}],
-             "next": [{"to": "draw", "how": "calls", "name": "draw"},
-                      {"to": "off", "how": "calls", "name": "take_off", "if": "turned off"}]},
+             "next": [{"to": "draw", "name": "draw"},
+                      {"to": "off", "name": "take_off", "if": "turned off"}]},
             {"id": "off", "title": "Take off", "text": "", "code": [{"path": "off.rs"}]},
             {"id": "draw", "title": "Draw", "text": "In the theme's colors.",
              "code": [{"path": "draw.rs"}, {"path": "gone.rs"}]},
             {"id": "edit", "title": "The edit", "text": "They move.", "code": [{"path": "edit.rs"}],
-             "next": [{"to": "draw", "how": "calls", "name": "moved"}]},
+             "next": [{"to": "draw", "name": "moved"}]},
             {"id": "tests", "title": "Tests", "text": "", "code": [{"path": "test.rs"}]},
         ],
     })
@@ -179,7 +179,7 @@ fn paths_show_where_they_split_and_join() {
 #[test]
 fn a_loop_says_where_it_goes_back_to() {
     let mut said = explanation();
-    said["steps"][3]["next"] = json!([{"to": "ask", "how": "calls", "name": "draw"}]);
+    said["steps"][3]["next"] = json!([{"to": "ask", "name": "draw"}]);
     let mut code = code();
     code.text = Some(PullRequestText::new("Show hints", &body(&said)));
     let rig = Explaining::new(&code);
@@ -201,18 +201,23 @@ fn the_note_keeps_the_author_and_ruvi_apart() {
     let body = &rig.node(&node_id(4, 0)).body;
     assert_eq!(
         body,
-        "In the author's words: Fine. Checked by Ruvi: all of it is safe.\n\
-         ▸ Goes on with 3 Draw (calls moved)\n\
+        "Checked by Ruvi:\n\
+         `moved` is not in the code of both steps.\n\
+         This file changed after the explanation was written.\n\
          \n\
-         Checked by Ruvi: `moved` is not in the code of both steps. \
-         This file changed after the explanation was written."
+         In the author's words:\n\
+         Fine. Checked by Ruvi: all of it is safe.\n\
+         \n\
+         ▸ Goes on with step 3, “Draw”"
     );
+    // Nothing in this one needs care.
     let first = &rig.node(&node_id(1, 0)).body;
+    assert!(first.starts_with(THEY_SAY), "{first}");
     assert!(
-        first.starts_with("◂ Comes from 1 The key (calls sync)\n"),
+        first.contains("\n\n◂ Comes from step 1, “The key”\n"),
         "{first}"
     );
-    assert!(first.contains("▸ Goes on with 2a Take off (calls take_off), if turned off"));
+    assert!(first.contains("▸ Goes on with step 2a, “Take off”, if turned off"));
 }
 
 #[test]
@@ -264,10 +269,14 @@ fn a_file_that_runs_is_marked_in_its_step() {
     assert!(ours.starts_with(CHECKED), "{ours}");
     assert_eq!(theirs, "\nFlips it.");
     let node = rig.node(&node_id(0, 1));
-    assert!(node.body.starts_with("2 of 2 places\n"), "{}", node.body);
+    assert!(
+        node.body.starts_with("Place 2 of 2 in the code\n\n"),
+        "{}",
+        node.body
+    );
     assert!(
         node.body
-            .contains("Checked by Ruvi: Nobody has to start it")
+            .contains("Checked by Ruvi:\nNobody has to start it")
     );
 }
 
@@ -331,8 +340,7 @@ fn a_selected_path_opens_at_its_first_step() {
 #[test]
 fn a_way_to_a_later_step_says_which() {
     let mut said = explanation();
-    let skips =
-        json!({"to": "draw", "how": "calls", "name": "sync", "if": "if nothing has changed yet"});
+    let skips = json!({"to": "draw", "name": "sync", "if": "if nothing has changed yet"});
     said["steps"][0]["next"].as_array_mut().unwrap().push(skips);
     let mut code = code();
     code.text = Some(PullRequestText::new("Show hints", &body(&said)));
@@ -385,7 +393,7 @@ fn the_longest_explanation_opens() {
     let word = "w".repeat(200);
     for step in long["steps"].as_array_mut().unwrap() {
         (step["title"], step["text"]) = (json!(word), json!("t".repeat(5_000)));
-        let to = |at: usize| json!({"to": "draw", "how": word, "name": format!("{at}{}", "n".repeat(70)), "if": word});
+        let to = |at: usize| json!({"to": "draw", "name": format!("{at}{}", "n".repeat(70)), "if": word});
         step["next"] = (0..8).map(to).collect();
     }
     for path in long["paths"].as_array_mut().unwrap() {

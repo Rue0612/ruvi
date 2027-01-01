@@ -16,13 +16,15 @@ use ruvi_core::review::{DiffSide, ReviewFile, ReviewSession};
 use ruvi_core::visible_text::cut_text;
 
 use super::map_code::MapCode;
-use super::map_owners::{HunkKey, first_hunk};
+use super::map_owners::{HunkKey, hunks_of};
 use super::map_read::Piece;
 use super::review_view::inline_lines;
 
-/// Cells a note takes beside its text: its left line, and one space of
+/// Cells a note takes beside its text: its left line, and two spaces of
 /// padding on each side.
-const NOTE_FRAME_CELLS: usize = 3;
+const NOTE_FRAME_CELLS: usize = 5;
+/// How a line starts that only brings in names from other files.
+const IMPORTS: [&str; 6] = ["use ", "pub use ", "import ", "from ", "#include", "using "];
 
 /// A node whose code shows.
 #[derive(Clone, Copy)]
@@ -54,7 +56,9 @@ impl<'a> Shown<'a> {
             _ => None,
         };
         let line = line.filter(|l| l.side == side);
-        let first = first_hunk(flow, review, index, node).and_then(start);
+        let hunks = hunks_of(flow, review, index, node);
+        let telling = hunks.iter().find(|h| !only_imports(file, **h));
+        let first = telling.or(hunks.first()).copied().and_then(start);
         let row = first.max(line.map(|l| l.first));
         let row = row.or_else(|| start(0)).unwrap_or(0);
         Some(Self { node, file, row })
@@ -72,6 +76,17 @@ pub(super) const fn own_rows(file: &ReviewFile, diff: DiffHunk) -> Range<usize> 
     start..start + count
 }
 
+/// Whether hunk `hunk` of `file` changes nothing but blank lines and the
+/// names that it takes from other files.
+fn only_imports(file: &ReviewFile, hunk: usize) -> bool {
+    let d = file.hunks[hunk].diff;
+    let old = file.before_lines.iter().skip(d.old_start).take(d.old_count);
+    let new = file.after_lines.iter().skip(d.new_start).take(d.new_count);
+    old.chain(new)
+        .map(|line| line.trim())
+        .all(|line| line.is_empty() || IMPORTS.iter().any(|start| line.starts_with(start)))
+}
+
 /// The inline diff of `file`, or, of a file that goes, its text as deleted.
 fn marked_lines(file: &ReviewFile) -> WindowVirtualLines {
     if !file.deletes() {
@@ -86,7 +101,8 @@ fn marked_lines(file: &ReviewFile) -> WindowVirtualLines {
 
 /// The note above the first row of a node's changes: its title and its explanation at
 /// the first column of that row, wrapped at `textwidth`, or narrower when
-/// the window's `cols` text columns leave less room.
+/// the window's `cols` text columns leave less room. Empty rows keep it
+/// apart from the code, and its title and text apart from its edges.
 fn note_lines(
     Shown { node, file, row }: Shown<'_>,
     (textwidth, cols): (usize, usize),
@@ -117,18 +133,24 @@ fn note_lines(
         .min(text_cells);
     let width = u16::try_from(widest + NOTE_FRAME_CELLS).unwrap_or(u16::MAX);
     let indent = u16::try_from(indent).unwrap_or(0);
-    std::iter::once((node.title.clone(), true))
-        .chain(body.into_iter().map(|l| (l, false)))
-        .map(|(text, title)| VirtualLine {
-            text,
-            kind: VirtualLineKind::Note {
-                indent,
-                width,
-                title,
-                kind: node.kind,
-            },
-        })
-        .collect()
+    let row = |text: String, width, title| VirtualLine {
+        text,
+        kind: VirtualLineKind::Note {
+            indent,
+            width,
+            title,
+            kind: node.kind,
+        },
+    };
+    let apart = || row(String::new(), 0, false);
+    let edge = || row(String::new(), width, false);
+    let mut lines = vec![apart(), edge(), row(node.title.clone(), width, true)];
+    if !node.body.is_empty() {
+        lines.push(edge());
+        lines.extend(body.into_iter().map(|text| row(text, width, false)));
+    }
+    lines.extend([edge(), apart()]);
+    lines
 }
 
 /// Display columns of the blanks `line` starts with.

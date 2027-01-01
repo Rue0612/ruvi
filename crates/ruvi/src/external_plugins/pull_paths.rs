@@ -76,14 +76,6 @@ fn row_title(step: &Step) -> String {
     format!("{:<2} {}", step.number, step.title)
 }
 
-/// How `link` leads to its step: `calls sync`.
-fn way(link: &Link) -> String {
-    let name = visible_text(&link.name);
-    let words = [link.how.as_str(), &name];
-    let words = words.into_iter().filter(|word| !word.is_empty());
-    words.collect::<Vec<_>>().join(" ")
-}
-
 /// The nodes of the steps and of what they leave out, in reading order, and
 /// the paths that they are on.
 pub(super) fn path_nodes(
@@ -142,7 +134,7 @@ impl Map<'_> {
     fn step(&self, at: usize, path: &PathOfSteps) -> FlowStep {
         let step = &self.explained.steps[at];
         let runs = step.parts.iter().find_map(|part| self.facts(part).runs);
-        let mut text = said(&step.text, "\n");
+        let mut text = said(&step.text);
         if let Some(when) = runs {
             // First, so that all after the author's line is the author's.
             text = format!("{CHECKED}\n{}\n{text}", on_its_own(when));
@@ -191,50 +183,55 @@ impl Map<'_> {
         }
     }
 
-    /// What is over the code of a part: where the step comes from, what the
-    /// author says, where it goes on, and what Ruvi found.
+    /// What is over the code of a part, a paragraph each: which place of the
+    /// step it is, what in it needs care, what the author says, and the
+    /// steps before and after.
     fn note(&self, at: usize, part_at: usize) -> String {
         let steps = &self.explained.steps;
         let step = &steps[at];
         let part = &step.parts[part_at];
         let mut lines = Vec::new();
         if step.parts.len() > 1 {
-            let places = format!("{} of {} places", part_at + 1, step.parts.len());
-            lines.push((From::Ruvi, places));
+            let place = format!("Place {} of {} in the code", part_at + 1, step.parts.len());
+            lines.extend([(From::Ruvi, place), (From::Ruvi, String::new())]);
         }
         let into = steps.iter().flat_map(|from| {
             let links = from.next.iter().filter(|link| link.to == at);
             links.map(move |link| (from, link))
         });
         let into: Vec<_> = into.collect();
+        let links = into.iter().map(|(_, link)| *link).chain(&step.next);
+        let care = self.needs_care(part, &links.collect::<Vec<_>>());
+        if !care.is_empty() {
+            lines.push((From::Ruvi, CHECKED.to_owned()));
+            lines.extend(care.into_iter().map(|line| (From::Ruvi, line)));
+            lines.push((From::Ruvi, String::new()));
+        }
+        lines.push((From::Author, said(&step.text)));
         let line = |words: &str, other: &Step, link: &Link| {
             let when = link.when.as_ref().map(|when| format!(", if {when}"));
-            let way = way(link);
-            let way = if way.is_empty() {
-                way
-            } else {
-                format!(" ({way})")
-            };
             let when = when.unwrap_or_default();
-            (From::Links, format!("{words} {}{way}{when}", name(other)))
+            let Step { number, title, .. } = other;
+            (
+                From::Links,
+                format!("{words} step {number}, “{title}”{when}"),
+            )
         };
-        let shown = into.iter().take(SHOWN_LINKS);
-        lines.extend(shown.map(|(from, link)| line("◂ Comes from", from, link)));
-        lines.push((From::Author, said(&step.text, " ")));
-        let onward = step.next.iter().take(SHOWN_LINKS);
-        lines.extend(onward.map(|link| line("▸ Goes on with", &steps[link.to], link)));
-        let links = into.iter().map(|(_, link)| *link).chain(&step.next);
-        let checked = self.checked(part, &links.collect::<Vec<_>>());
-        if !checked.is_empty() {
+        let before = into.iter().take(SHOWN_LINKS);
+        let before = before.map(|(from, link)| line("◂ Comes from", from, link));
+        let after = step.next.iter().take(SHOWN_LINKS);
+        let after = after.map(|link| line("▸ Goes on with", &steps[link.to], link));
+        let around: Vec<_> = before.chain(after).collect();
+        if !around.is_empty() {
             lines.push((From::Ruvi, String::new()));
-            let checked = format!("{CHECKED} {}", checked.join(" "));
-            lines.push((From::Ruvi, checked));
+            lines.extend(around);
         }
         in_body(&lines)
     }
 
-    /// What Ruvi found about a part and the links of its step.
-    fn checked(&self, part: &Part, links: &[&Link]) -> Vec<String> {
+    /// What Ruvi found that needs care in a part and in the links of its
+    /// step, a sentence each.
+    fn needs_care(&self, part: &Part, links: &[&Link]) -> Vec<String> {
         let facts = self.facts(part);
         let runs = facts.runs.map(on_its_own);
         let mut checked: Vec<String> = runs.into_iter().chain(facts.notes.clone()).collect();
@@ -251,9 +248,6 @@ impl Map<'_> {
         }
         if missing.contains("") {
             checked.push("A link has no name to look up.".to_owned());
-        }
-        if missing.is_empty() && !links.is_empty() {
-            checked.push("Each name is in the code of both steps.".to_owned());
         }
         match part.changed_since {
             Some(true) => {
@@ -313,12 +307,12 @@ impl Map<'_> {
     }
 }
 
-/// The author's words about a step, `gap` after whose they are.
-fn said(text: &str, gap: &str) -> String {
+/// The author's words about a step, after a line that says whose they are.
+fn said(text: &str) -> String {
     if text.is_empty() {
         "The author says nothing about it.".to_owned()
     } else {
-        format!("{THEY_SAY}{gap}{text}")
+        format!("{THEY_SAY}\n{text}")
     }
 }
 

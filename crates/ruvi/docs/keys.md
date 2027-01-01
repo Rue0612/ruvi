@@ -408,8 +408,8 @@ Whoever opens a pull request, usually an agent, can explain it for the map with 
       "id": "key", "title": "Ruvi sees that you pressed x", "text": "It only counts on the map, so typing an x in a file still works.",
       "code": [{ "path": "src/keys.rs", "lines": [10, 24] }],
       "next": [
-        { "to": "ask", "how": "calls", "name": "ask_server" },
-        { "to": "off", "how": "calls", "name": "clear", "if": "hints are off" }
+        { "to": "ask", "name": "ask_server" },
+        { "to": "off", "name": "clear", "if": "hints are off" }
       ]
     },
     { "id": "off", "title": "The old hint goes away", "code": [{ "path": "src/view.rs" }] },
@@ -439,11 +439,11 @@ Whoever opens a pull request, usually an agent, can explain it for the map with 
 | `Lay out the columns` | `Each step gets its place on the map` |
 | `A stranger wrote it: fixed limits, and one wrong thing refuses all of it.` | `Anyone can write one, so Ruvi is careful. If any part is wrong, it ignores the whole explanation.` |
 
-A title has 40 characters at most, a text 400, the words of a link 24 and its name 80. There are at most 64 steps, 256 places in the code, 8 links from a step and 16 paths and groups. Ruvi shows it only as text, and never does what it says.
+A title has 40 characters at most, a text 400, an `if` 24 and a `name` 80. There are at most 64 steps, 256 places in the code, 8 links from a step and 16 paths and groups. Ruvi shows it only as text, and never does what it says.
 
 ### Code in the map tab (`map-code`)
 
-`<CR>` on a node with code shows its file full screen, with the changes marked and the node's explanation in a note above its own lines. The bar below says whether you are browsing or editing.
+`<CR>` on a node with code shows its whole file full screen, with the changes marked and the node's explanation in a note above its own lines. It opens at the first change that does more than take a name from another file (`use`, `import`). The bar below says whether you are browsing or editing.
 
 - **Browsing:** the code is read-only, and the map's keys still work. Moving to another node shows its code. `zj` / `zk` scroll, `zz` goes back to the change, and `zo` or `gg` show the map again.
 - **Editing:** `<leader>htm` or `m` switches to the proposal itself, with Vim's keys, and back. The review's tab shows the same text. A deleted file shows its old text, with nothing to edit.
