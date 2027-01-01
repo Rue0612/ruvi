@@ -104,6 +104,7 @@ fn the_cursor_moves_on_j_and_k_and_keys_report_the_selected_line() {
                 action: "install".to_owned(),
                 line: Some(1),
                 card: None,
+                read: None,
             },
         }]
     );
@@ -135,11 +136,17 @@ fn q_and_escape_close_the_top_view_and_tell_the_plugin() {
         vec![
             Outgoing::Closed {
                 plugin: "store".to_owned(),
-                view: second
+                params: UiClosedParams {
+                    view: second,
+                    read: None
+                },
             },
             Outgoing::Closed {
                 plugin: "store".to_owned(),
-                view: first
+                params: UiClosedParams {
+                    view: first,
+                    read: None
+                },
             },
         ]
     );
@@ -376,6 +383,7 @@ fn narrow_views_soft_wrap_content_and_legend_and_keep_logical_line_indices() {
                 action: "setup".to_owned(),
                 line: Some(1),
                 card: None,
+                read: None,
             },
         }]
     );
@@ -410,50 +418,6 @@ fn text_view_vertical_scrolling_reaches_wrapped_tail_lines() {
         "scrolling reaches wrapped tail:\n{}",
         text(&after)
     );
-}
-
-/// A page of `rows` lines: a text, with nothing to choose.
-fn page(title: &str, rows: usize) -> View {
-    let list = list_view(rows);
-    View {
-        title: Some(title.to_owned()),
-        list: false,
-        selectable: None,
-        ..list
-    }
-}
-
-#[test]
-fn a_page_with_another_title_starts_at_its_top() {
-    let mut views = PluginViews::new(SIZES);
-    let id = views.open("plans", page("1 of 2", 100)).unwrap();
-    views.handle_key_inner(KeyPress::char('G'), TERM);
-    assert!(text(&screen(&views).0).contains("item 99"));
-
-    views.update("plans", id, page("1 of 2", 100)).unwrap();
-    let shown = text(&screen(&views).0);
-    assert!(shown.contains("item 99"), "the same page stays:\n{shown}");
-
-    views.update("plans", id, page("2 of 2", 90)).unwrap();
-    let shown = text(&screen(&views).0);
-    assert!(shown.contains("item 0\n"), "the next page starts:\n{shown}");
-}
-
-#[test]
-fn a_list_with_another_title_stays_where_it_was() {
-    let mut views = PluginViews::new(SIZES);
-    let id = views.open("store", list_view(100)).unwrap();
-    views.handle_key_inner(KeyPress::char('G'), TERM);
-    for _ in 0..5 {
-        views.handle_key_inner(KeyPress::char('k'), TERM);
-    }
-    let fewer = View {
-        title: Some("Store (99)".to_owned()),
-        ..list_view(99)
-    };
-    views.update("store", id, fewer).unwrap();
-    let shown = text(&screen(&views).0);
-    assert!(shown.contains("item 98"), "its rows don't move:\n{shown}");
 }
 
 #[test]

@@ -310,7 +310,7 @@ impl PluginViews {
             return false;
         }
         match input_key(key) {
-            InputKey::Leave => self.close_top(),
+            InputKey::Leave => self.close_top(Instant::now()),
             InputKey::Submit => {
                 field.scrolled_away = false;
                 if !field.input.text().trim().is_empty() {
