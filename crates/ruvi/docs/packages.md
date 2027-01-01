@@ -24,6 +24,16 @@ Versions change only when you ask: `ruvi --update-grammar all`, `ruvi --update-s
 
 A grammar is code that runs inside Ruvi. Ruvi fetches its source with `git`, at the commit in `packages.lock`, and compiles it on your machine. That needs `git` and a C compiler. No grammar comes already compiled for now.
 
+### One language inside another
+
+A part of a file in another language has the colors of that language: a code block in Markdown, or the scripts and styles of an HTML page.
+
+- The grammar of that language has to be installed. Coloring never installs or compiles one.
+- A code block names its language after the three backticks, by the grammar's name (`rust`) or a file extension (`rs`). `shell` and `golang` work too.
+- Links, bold text and code between backticks in Markdown come from the grammar `markdown_inline`, which `markdown` installs.
+- At most three languages deep, such as CSS in HTML in Markdown.
+- Folds and indentation follow the language of the file only.
+
 ## External plugins
 
 ```toml
@@ -86,6 +96,8 @@ It also lists what `config.toml` asks for and is missing, what failed, and what 
 ruvi --install-grammar lua
 ruvi --install-server lua_ls
 ```
+
+When you open a file whose language isn't installed and Ruvi has it in its catalog, a message says so with the command, once for each language until you quit. `:checkhealth` lists those of the open files. Ruvi installs nothing by itself. Run the command in a terminal, then open Ruvi again. To hear nothing about a language, add it to `treesitter.disabled`.
 
 Or add it to `ensure_installed` under `[treesitter]` or `[servers]`; Ruvi installs it at the next start.
 

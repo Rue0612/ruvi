@@ -36,8 +36,8 @@ pub use self::types::{
     CodeAnchor, FLOW_TITLE_PREFIX, FlowActionEvent, FlowActionState, FlowBranch, FlowEdgeState,
     FlowFilterState, FlowFilterUpdate, FlowGroupState, FlowInputState, FlowLines, FlowNodeKind,
     FlowNodeState, FlowOpenSpec, FlowReviewLayout, FlowSnapshot, FlowStyle, FlowTarget,
-    FlowUpdateSpec, FlowViewMode, HOST_NODE_PREFIX, MAX_ACTION_LABEL_CHARS, MAX_CARD_ACTIONS,
-    MAX_CARD_EDGES, MAX_CARD_NODES, MAX_COUNT_LABEL_CHARS, MAX_EDGE_LABEL_CHARS,
+    FlowUpdateSpec, FlowViewMode, HOST_NODE_PREFIX, HOST_OWNER, MAX_ACTION_LABEL_CHARS,
+    MAX_CARD_ACTIONS, MAX_CARD_EDGES, MAX_CARD_NODES, MAX_COUNT_LABEL_CHARS, MAX_EDGE_LABEL_CHARS,
     MAX_FILTER_LABEL_CHARS, MAX_FLOW_ACTIONS, MAX_FLOW_COLUMNS, MAX_FLOW_EDGES, MAX_FLOW_FILTERS,
     MAX_FLOW_FOLDERS, MAX_FLOW_NODES, MAX_FLOW_TAGS, MAX_FLOW_TITLE_CHARS, MAX_FLOWS_PER_PLUGIN,
     MAX_GROUP_CHARS, MAX_INPUT_CHARS, MAX_NODE_BODY_CHARS, MAX_NODE_TITLE_CHARS, MAX_TAG_CHARS,
@@ -54,10 +54,10 @@ use self::validate::{
 
 pub use self::typing::CardTyping;
 
-/// Whether `session` shows step cards. A map of cards lives only in its own
-/// tab.
+/// Whether `session` shows step cards. A map of cards and one of Ruvi's own
+/// live only in their tabs.
 fn has_steps(session: &FlowSession) -> bool {
-    session.layout == FlowLayout::Tree
+    session.layout == FlowLayout::Tree && session.plugin != HOST_OWNER
 }
 
 /// Store managing zero or more open plugin [`FlowSession`]s (topmost is active).

@@ -148,6 +148,8 @@ pub enum OperatorKind {
     Case(CaseChange),
     /// Comment lines out or back in (`gc`).
     Comment,
+    /// Type the program that the lines go through (`!`).
+    Filter,
     /// An operator of Vim that Ruvi doesn't have, by its keys: it takes its
     /// motion and only says so.
     Missing(&'static str),

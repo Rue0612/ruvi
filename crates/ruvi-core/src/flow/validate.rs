@@ -9,7 +9,7 @@ use super::map_actions::validate_map_actions;
 use super::session::FlowSession;
 use super::types::{
     FLOW_TITLE_PREFIX, FlowActionState, FlowEdgeState, FlowFilterState, FlowFilterUpdate,
-    FlowGroupState, FlowNodeState, FlowTarget, FlowUpdateSpec, HOST_NODE_PREFIX,
+    FlowGroupState, FlowNodeState, FlowTarget, FlowUpdateSpec, HOST_NODE_PREFIX, HOST_OWNER,
     MAX_ACTION_LABEL_CHARS, MAX_COUNT_LABEL_CHARS, MAX_EDGE_LABEL_CHARS, MAX_FILTER_LABEL_CHARS,
     MAX_FLOW_COLUMNS, MAX_FLOW_FILTERS, MAX_FLOW_FOLDERS, MAX_FLOW_TAGS, MAX_FLOW_TITLE_CHARS,
     MAX_GROUP_CHARS, MAX_NODE_BODY_CHARS, MAX_NODE_TITLE_CHARS, MAX_TAG_CHARS, limits, max_actions,
@@ -20,6 +20,9 @@ use super::types::{
 pub fn format_flow_title(plugin: &str, title: &str) -> String {
     let clean_plugin = sanitize_single_line(plugin);
     let clean_title = sanitize_single_line(title);
+    if plugin == HOST_OWNER {
+        return clean_title;
+    }
     if clean_title.is_empty() {
         format!("{FLOW_TITLE_PREFIX}{clean_plugin}")
     } else {

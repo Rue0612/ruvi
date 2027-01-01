@@ -160,7 +160,8 @@ impl ModalEngine {
                     });
                 }
             }
-            OperatorKind::Case(_) | OperatorKind::Comment | OperatorKind::Missing(_) => {
+            // The ones of `rewrites_text`.
+            _ => {
                 let target = target.unwrap_or(OperatorTarget::Linewise);
                 self.apply_text_operator(editor, op, count, target, range)?;
             }
@@ -264,7 +265,10 @@ impl ModalEngine {
                     });
                 }
             }
-            OperatorKind::Case(_) | OperatorKind::Comment | OperatorKind::Missing(_) => {
+            OperatorKind::Case(_)
+            | OperatorKind::Comment
+            | OperatorKind::Filter
+            | OperatorKind::Missing(_) => {
                 unreachable!("text operators returned above")
             }
         }
@@ -354,7 +358,10 @@ impl ModalEngine {
             OperatorKind::Dedent => {
                 self.shift_lines(editor, geom.min_row, geom.max_row, false, count)?;
             }
-            OperatorKind::Case(_) | OperatorKind::Comment | OperatorKind::Missing(_) => {
+            OperatorKind::Case(_)
+            | OperatorKind::Comment
+            | OperatorKind::Filter
+            | OperatorKind::Missing(_) => {
                 unreachable!("`execute_visual_operator` ran them")
             }
         }

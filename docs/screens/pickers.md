@@ -142,7 +142,7 @@ While the files are being listed or searched, the count says `scanning...` or `s
 | `<Esc>` / `<C-c>` | Close |
 | Mouse wheel | Over the text, moves the text; over the list, moves the selection |
 
-The keys of the open tabs are under `[keymaps.tab_list]`: `<CR>`, `d`, `x`, `/`, `j`, `k`, `q`, `<Esc>`. A right click on a tab opens a menu with them.
+The keys of the open tabs are under `[keymaps.tab_list]`: `<CR>`, `d`, `x`, `/`, `m`, `j`, `k`, `q`, `<Esc>`. `m` or a right click on a tab opens a [menu](context-menu.md) with them.
 
 The lists open with the actions `picker.files`, `picker.grep`, `picker.word`, `picker.lines`, `picker.symbols`, `picker.project_symbols`, `picker.problems`, `picker.help`, `picker.keymaps`, `picker.commands`, `picker.config`, `picker.searches`, `picker.resume`, `picker.recent` and `picker.buffers`.
 

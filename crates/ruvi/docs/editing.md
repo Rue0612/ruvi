@@ -26,8 +26,9 @@
 - `>` / `<` — Indent / dedent (`>>`, `<<`) by `shiftwidth`; in Visual mode a count gives the levels (`2>`)
 - `gu` / `gU` / `g~` — Lowercase / uppercase / toggle case (`guu`, `gUU`, `g~~` a line); `g?` is Rot13
 - `gc` — Comment or uncomment (`gcc` a line). After another operator, `gc` is the comment block around the cursor (`dgc`)
+- `!` — Pass the lines through a program that you type next (`!!` a line), such as `sort` (`:help :!`). `.` doesn't run it again
 
-The file type gives the comment style. In a kind of file without comments, or that Ruvi doesn't know, `gc` says so and changes nothing. Ruvi doesn't have `=`, `!`, `gq`, `gw`, `g@` and `zf` yet: they take their motion and say so.
+The file type gives the comment style. In a kind of file without comments, or that Ruvi doesn't know, `gc` says so and changes nothing. Ruvi doesn't have `=`, `gq`, `gw`, `g@` and `zf` yet: they take their motion and say so.
 
 ## Visual Mode
 
@@ -36,7 +37,7 @@ The file type gives the comment style. In a kind of file without comments, or th
 - `<C-v>` — Block (`I` / `A` insert on every row)
 - `d` `x` / `c` `s` / `y` — Delete / change / yank (`Y`, `S`: whole lines)
 - `r{char}`, `~`, `J`, `>`, `<`, `p` — As in Normal mode, on the selection
-- `u` / `U`, `gc` — Lowercase / uppercase, comment
+- `u` / `U`, `gc`, `!` — Lowercase / uppercase, comment, pass the lines through a program
 - `I` / `A` — Insert at the start of the first line / after the cursor
 - `D` / `X`, `C` / `R` — Delete / change whole lines (`D` and `C` of a block reach the ends of its lines)
 - `<C-a>` / `<C-x>` — Add to / subtract from the first number of each line; `g<C-a>` / `g<C-x>` add one more on each line

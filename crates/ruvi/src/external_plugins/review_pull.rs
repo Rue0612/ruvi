@@ -305,7 +305,7 @@ impl PluginUi {
             .store()
             .sessions()
             .iter()
-            .find(|s| s.id == id)?;
+            .find(|s| s.id == id && !s.read_only)?;
         // Its files are the plugin's own, and not code.
         if session.list.is_some() {
             return None;

@@ -16,7 +16,7 @@ use ruvi_modal::keymap_spec::{
 };
 use ruvi_modal::{KeyScope, KeymapRegistry, Mode};
 
-use crate::app::git_changes;
+use crate::app::{context_menu, git_changes};
 use crate::config::{
     APPROVE_ACTION, DIALOG_CONTEXT, KeymapValue, KeymapsConfig, approve_letter, is_approve,
 };
@@ -218,6 +218,7 @@ fn all_tables() -> Vec<&'static [DefaultBinding]> {
         PICKER,
         LSP,
         KEYS_TAB_LIST,
+        context_menu::KEYS,
         git_changes::KEYS,
         debugger::KEYS,
     ];

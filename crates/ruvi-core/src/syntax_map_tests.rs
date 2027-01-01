@@ -281,7 +281,7 @@ fn large_files_parse_across_several_syncs() {
     let items: Vec<String> = (0..60_000).map(|i| format!("{{\"k\": {i}}}")).collect();
     let text = format!("[\n{}\n]\n", items.join(",\n"));
     let (mut editor, _id) = editor_with(&text, "/x/big.json");
-    editor.set_grammar_registry(registry);
+    editor.set_grammar_registry(Arc::clone(&registry));
     let mut syncs = 0;
     while editor.sync_syntax(Duration::from_millis(1)) {
         syncs += 1;
@@ -469,15 +469,5 @@ fn todo_comments_reuses_shared_highlight_pass_for_context_above_viewport() {
     assert_eq!(todo.badge, None);
 }
 
-/// A frame never waits for colors: without time left, rows stay plain.
-#[test]
-fn rows_past_the_query_budget_stay_plain() {
-    let (_tmp, registry) = registry();
-    let (mut editor, _id) = editor_with("{ \"a\": 1 }\n", "/x/plain.json");
-    editor.set_grammar_registry(registry);
-    editor.sync_visible_viewports(80, 3, |_, _| 0);
-    while editor.sync_syntax(BUDGET) {}
-    assert_ne!(groups_on_row(&editor, 0), []);
-    editor.syntax_map.query_budget = Duration::ZERO;
-    assert_eq!(groups_on_row(&editor, 0), []);
-}
+#[path = "syntax_map_frames_tests.rs"]
+mod frames;

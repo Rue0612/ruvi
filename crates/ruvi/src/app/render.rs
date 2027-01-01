@@ -92,6 +92,9 @@ fn draw_frame<F: Frontend>(
         if let Some(externals) = services.externals.as_ref() {
             app::plugin_ui::draw_tab(externals.plugin_ui(), editor, grid, theme);
         }
+        if let Some(menu) = services.plugins.get::<app::context_menu::EditorMenu>() {
+            menu.note_cursor(grid.cursor_pos());
+        }
     });
     if let Some(services) = overlay {
         app::plugin_ui::render(services, editor, grid, theme);

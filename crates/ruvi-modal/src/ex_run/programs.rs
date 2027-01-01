@@ -1,11 +1,12 @@
-//! Running a program from the command line: `:!`, `:[range]!` and `:r !`.
+//! Running a program from the command line: `:!`, `:[range]!`, `:r !` and
+//! `:w !`.
 
 use ruvi_core::editor::BufferId;
 use ruvi_core::tx::{BufferVersion, TxError};
 
-use super::lines::{commit, insert_lines, remove_lines, replace_lines, text_of};
+use super::lines::{Rows, commit, insert_lines, remove_lines, replace_lines, text_of};
 use super::*;
-use crate::ex::{ProgramCommand, ProgramOp, names_file_with_percent};
+use crate::ex::{LineRange, ProgramCommand, ProgramOp, last_text_row, names_file_with_percent};
 
 /// Said when a `%` reached the program as it is.
 const PERCENT_NOTE: &str = "Ruvi doesn't put the file's name in place of %";
@@ -27,8 +28,8 @@ pub(super) struct Programs {
     output: Option<String>,
 }
 
-/// A validated `:!`, `:[range]!`, or `:r !` command ready for the host to run
-/// asynchronously. Can only be created by [`ModalEngine`] after `Typed`
+/// A validated `:!`, `:[range]!`, `:r !` or `:w !` command ready for the host to
+/// run asynchronously. Can only be created by [`ModalEngine`] after `Typed`
 /// validation (decision 0105).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PendingProgram {
@@ -44,7 +45,8 @@ impl PendingProgram {
         &self.command
     }
 
-    /// Takes the stdin text to feed to the program (`Some` for `:[range]!`).
+    /// Takes the stdin text to feed to the program (`Some` for `:[range]!` and
+    /// `:w !`).
     pub fn take_input(&mut self) -> Option<String> {
         self.input.take()
     }
@@ -122,13 +124,18 @@ fn printed_lines(output: ProgramOutput) -> Result<Option<String>, ModalError> {
             "The text was not changed. {problem}{said}"
         )));
     }
-    let mut text = String::from_utf8(output.printed).map_err(|_| {
+    let text = String::from_utf8(output.printed).map_err(|_| {
         ModalError::Program(
             "The text was not changed. The program printed something that is not text".to_owned(),
         )
     })?;
+    Ok(as_lines(text))
+}
+
+/// `text` as lines for the file, without the last newline. `None` for none.
+pub(super) fn as_lines(mut text: String) -> Option<String> {
     if text.is_empty() {
-        return Ok(None);
+        return None;
     }
     if text.split_terminator('\n').all(|line| line.ends_with('\r')) {
         text = text.replace("\r\n", "\n");
@@ -136,7 +143,7 @@ fn printed_lines(output: ProgramOutput) -> Result<Option<String>, ModalError> {
     if text.ends_with('\n') {
         text.pop();
     }
-    Ok(Some(text))
+    Some(text)
 }
 
 impl ModalEngine {
@@ -220,6 +227,12 @@ impl ModalEngine {
                         rows,
                     },
                 )
+            }
+            ProgramOp::Write(range) => {
+                let range = range.unwrap_or(LineRange::WholeBuffer);
+                let rows = self.rows_and_folds(Some(&range), editor)?;
+                let input = lines_to_write(rows, editor.active_buffer());
+                (Some(input), ProgramTarget::Show)
             }
             ProgramOp::Read(range) => {
                 refuse_scratch(editor)?;
@@ -367,8 +380,23 @@ fn check_target_buffer(
     refuse_scratch(editor)
 }
 
+/// The text of `rows` with a newline after each. The last line of the file
+/// gets one that it doesn't have only when a save adds it (decision 0112).
+fn lines_to_write(rows: Rows, buf: &Buffer) -> String {
+    let mut text = text_of(rows, buf);
+    let rope = buf.rope();
+    let stays_open = rows.1 == last_text_row(buf)
+        && !buf.options().insert_final_newline
+        && rope.len_bytes() > 0
+        && rope.byte(rope.len_bytes() - 1) != b'\n';
+    if !stays_open {
+        text.push('\n');
+    }
+    text
+}
+
 /// Fails before the program runs, not after.
-fn refuse_scratch(editor: &EditorState) -> Result<(), ModalError> {
+pub(super) fn refuse_scratch(editor: &EditorState) -> Result<(), ModalError> {
     if editor.is_scratch(editor.active_buffer_id()) {
         return Err(TxError::NotModifiable.into());
     }

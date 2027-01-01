@@ -15,6 +15,7 @@ use lsp_types::{
 };
 use ropey::Rope;
 use ruvi_core::buffer::BufferChange;
+use ruvi_core::diagnostics::DiagnosticSeverity;
 use ruvi_core::tx::BufferVersion;
 
 use super::PositionEncoding;
@@ -223,6 +224,8 @@ pub enum SyncNotice {
     },
     /// A server published diagnostics for an open file.
     Diagnostics(DiagnosticsUpdate),
+    /// A server said how a file that is not open is doing.
+    ClosedFile(ClosedFileProblems),
     /// The answer to a [`SyncCommand::Nav`].
     Nav(NavReply),
     /// The answer to a [`SyncCommand::InlayHints`].
@@ -257,6 +260,18 @@ pub struct DiagnosticsUpdate {
     pub encoding: PositionEncoding,
     /// The complete new list; empty clears the file.
     pub items: Vec<lsp_types::Diagnostic>,
+}
+
+/// How a file of the project that is not open is doing, by a server that checks
+/// them all, such as `rust-analyzer` after a save.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ClosedFileProblems {
+    /// The file.
+    pub path: PathBuf,
+    /// Server name.
+    pub server: String,
+    /// Its worst problem; `None` when it has none any more.
+    pub worst: Option<DiagnosticSeverity>,
 }
 
 /// Computes the document text after the last [`BufferChange`] in `changes`.
