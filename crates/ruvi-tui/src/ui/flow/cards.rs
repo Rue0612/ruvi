@@ -17,7 +17,7 @@ use super::card_folder::{draw_plain, draw_tab};
 use super::card_ink::{Ink, bar_color, card_paint, title_style};
 use super::card_keys::{draw_keys, draw_legend};
 use super::card_links::{draw_labels, draw_links, draw_shapes};
-use super::card_more::draw_more;
+use super::card_more::{draw_more, is_off};
 use super::card_moving::{MovingCard, draw_moving};
 use super::card_open_folder::{draw_heading, draw_in_folder, draw_open_folder};
 use super::card_pen::Pen;
@@ -302,6 +302,8 @@ pub(super) fn draw_card(
     match card.border {
         FlowBorder::OpenFolder => return draw_open_folder(b, card, canvas, grid, theme),
         FlowBorder::Heading => return draw_heading(b, card, canvas, grid, theme),
+        // Most cards of a big map. Their texts would take most of the time.
+        _ if is_off(b, canvas) => return,
         _ => {}
     }
     let is_board = place == CardPlace::Board;

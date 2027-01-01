@@ -17,6 +17,7 @@ mod card_moving;
 mod card_open_folder;
 mod card_pen;
 mod card_route;
+mod card_search;
 mod card_text;
 mod card_typing;
 mod cards;

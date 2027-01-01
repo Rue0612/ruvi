@@ -35,6 +35,19 @@ pub(super) fn on_canvas(b: &MapBox, canvas: Canvas) -> (isize, isize, isize, isi
     )
 }
 
+/// Whether nothing of `b` is on the screen. The lines of a folder with no
+/// label can go on under it.
+pub(super) fn is_off(b: &MapBox, canvas: Canvas) -> bool {
+    let (x, y, width, height) = on_canvas(b, canvas);
+    let lines = b.card.as_ref().map_or(0, |card| card.lines.len());
+    let height = height + lines.cast_signed();
+    let (cols, rows) = (canvas.rect.width, canvas.rect.height);
+    x + width <= 0
+        || y + height <= 0
+        || x >= isize::from(cols.cast_signed())
+        || y >= isize::from(rows.cast_signed())
+}
+
 /// Whether `b` is a line over cards of an open folder, and no card itself.
 fn is_heading(b: &MapBox) -> bool {
     let card = b.card.as_ref();
