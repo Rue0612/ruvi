@@ -348,7 +348,7 @@ fn quit_asks(modal: &mut ModalEngine, editor: &mut EditorState) -> bool {
 fn the_confirm_option_applies_at_startup_and_on_reload() {
     let (_tmp, mut cfg, mut editor, mut modal, mut services) =
         reload_harness("config_version = 6\n");
-    apply_live(&cfg, &mut editor, &mut modal);
+    apply_live(&cfg, &mut editor, &mut modal, None);
     let _ = modal.execute_action(
         Action::EnterInsert(ruvi_modal::InsertPos::Before),
         &mut editor,

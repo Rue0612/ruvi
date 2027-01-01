@@ -171,6 +171,8 @@ pub const EX_COMMAND_NAMES: &[&str] = &[
     "h",
     "help",
     "packages",
+    "colo",
+    "colorscheme",
     "set",
     "se",
     "d",
@@ -214,6 +216,105 @@ pub(crate) fn lifecycle_command_id(cmd: &ExCommand) -> Option<CommandId> {
         ExCommand::LspRestart(server) => Some(with_opt(crate::LSP_RESTART_COMMAND, server)),
         ExCommand::Plugins => Some(CommandId::new(crate::PLUGINS_INFO_COMMAND)),
         ExCommand::PluginRestart(name) => Some(with_opt(crate::PLUGIN_RESTART_COMMAND, name)),
+        ExCommand::ColorScheme { name, save } => Some(match (save, name) {
+            (true, Some(n)) => CommandId::new(format!("{} --save {n}", crate::COLORSCHEME_COMMAND)),
+            (_, Some(n)) => CommandId::new(format!("{} {n}", crate::COLORSCHEME_COMMAND)),
+            (_, None) => CommandId::new(crate::COLORSCHEME_COMMAND),
+        }),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::actions::ModalError;
+    use crate::ex::parse_ex_command;
+
+    #[test]
+    fn colorscheme_parses_query_apply_save_and_alias() {
+        assert_eq!(
+            parse_ex_command("colorscheme").unwrap(),
+            ExCommand::ColorScheme {
+                name: None,
+                save: false,
+            }
+        );
+        assert_eq!(
+            parse_ex_command("colo").unwrap(),
+            ExCommand::ColorScheme {
+                name: None,
+                save: false,
+            }
+        );
+        assert_eq!(
+            parse_ex_command("colorscheme ruvi-light").unwrap(),
+            ExCommand::ColorScheme {
+                name: Some("ruvi-light".to_owned()),
+                save: false,
+            }
+        );
+        assert_eq!(
+            parse_ex_command("COLO high-contrast").unwrap(),
+            ExCommand::ColorScheme {
+                name: Some("high-contrast".to_owned()),
+                save: false,
+            }
+        );
+        assert_eq!(
+            parse_ex_command("colorscheme --save ruvi-light").unwrap(),
+            ExCommand::ColorScheme {
+                name: Some("ruvi-light".to_owned()),
+                save: true,
+            }
+        );
+        assert_eq!(
+            parse_ex_command("colo --save custom-theme").unwrap(),
+            ExCommand::ColorScheme {
+                name: Some("custom-theme".to_owned()),
+                save: true,
+            }
+        );
+    }
+
+    #[test]
+    fn colorscheme_rejects_missing_or_extra_arguments() {
+        assert!(matches!(
+            parse_ex_command("colorscheme --save"),
+            Err(ModalError::InvalidCommandArgs(_))
+        ));
+        assert!(matches!(
+            parse_ex_command("colo --save a b"),
+            Err(ModalError::InvalidCommandArgs(_))
+        ));
+        assert!(matches!(
+            parse_ex_command("colorscheme a b"),
+            Err(ModalError::InvalidCommandArgs(_))
+        ));
+    }
+
+    #[test]
+    fn colorscheme_maps_to_lifecycle_command_ids() {
+        assert_eq!(
+            lifecycle_command_id(&ExCommand::ColorScheme {
+                name: None,
+                save: false,
+            }),
+            Some(CommandId::new("theme.colorscheme"))
+        );
+        assert_eq!(
+            lifecycle_command_id(&ExCommand::ColorScheme {
+                name: Some("ruvi-light".to_owned()),
+                save: false,
+            }),
+            Some(CommandId::new("theme.colorscheme ruvi-light"))
+        );
+        assert_eq!(
+            lifecycle_command_id(&ExCommand::ColorScheme {
+                name: Some("ruvi-light".to_owned()),
+                save: true,
+            }),
+            Some(CommandId::new("theme.colorscheme --save ruvi-light"))
+        );
     }
 }

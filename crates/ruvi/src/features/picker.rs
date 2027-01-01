@@ -67,6 +67,7 @@ use crate::plugin::TabRootFollower;
 use crate::plugin::{HostRequest, LoadOn, PluginContext, PluginSpec};
 
 pub(crate) use self::list::ListItem;
+pub(crate) use self::themes::THEMES_COMMAND;
 pub use self::worker::Hooks;
 
 /// Name of the plugin.
@@ -374,41 +375,45 @@ impl Picker {
         }
         let ctrl = key.modifiers.ctrl;
         match key.code {
-            KeyCode::Esc => self.close(),
-            KeyCode::Char('c') if ctrl => self.close(),
+            KeyCode::Esc => self.cancel(cx),
+            KeyCode::Char('c') if ctrl => self.cancel(cx),
             KeyCode::Enter => {
                 let request = self.source.as_ref().and_then(|s| s.accept(self.selected));
+                self.finish(request, cx);
+            }
+            KeyCode::Char('s') if ctrl => {
+                let request = self.source.as_ref().and_then(|s| s.save(self.selected));
                 self.finish(request, cx);
             }
             KeyCode::Char('t') if ctrl => {
                 let request = self.source.as_ref().and_then(|s| s.reveal(self.selected));
                 self.finish(request, cx);
             }
-            KeyCode::Down => self.move_selection(1),
-            KeyCode::Up => self.move_selection(-1),
-            KeyCode::Char('n' | 'j') if ctrl => self.move_selection(1),
-            KeyCode::Char('p' | 'k') if ctrl => self.move_selection(-1),
+            KeyCode::Down => self.move_and_notify(1, cx),
+            KeyCode::Up => self.move_and_notify(-1, cx),
+            KeyCode::Char('n' | 'j') if ctrl => self.move_and_notify(1, cx),
+            KeyCode::Char('p' | 'k') if ctrl => self.move_and_notify(-1, cx),
             KeyCode::Backspace => {
                 if self.query.pop().is_some() {
-                    self.refilter();
+                    self.refilter_and_notify(cx);
                 }
             }
             KeyCode::Char('u') if ctrl => {
                 if !self.query.is_empty() {
                     self.query.clear();
-                    self.refilter();
+                    self.refilter_and_notify(cx);
                 }
             }
             KeyCode::Char('w') if ctrl => {
                 let before = self.query.len();
                 self.delete_word();
                 if self.query.len() != before {
-                    self.refilter();
+                    self.refilter_and_notify(cx);
                 }
             }
             KeyCode::Char(ch) if !ctrl && !key.modifiers.alt && !ch.is_control() => {
                 self.query.push(ch);
-                self.refilter();
+                self.refilter_and_notify(cx);
             }
             _ => {}
         }
@@ -478,6 +483,8 @@ pub(crate) mod choose;
 
 #[path = "picker_recent.rs"]
 mod recent;
+#[path = "picker_themes.rs"]
+mod themes;
 
 #[cfg(test)]
 #[path = "picker_tests.rs"]

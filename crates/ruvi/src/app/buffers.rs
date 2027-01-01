@@ -261,7 +261,7 @@ pub(crate) fn process_watcher_events(
                 if let Some(ref xp) = services.xdg_paths {
                     let warning;
                     (services.theme, warning) = load_theme_or_default(
-                        &config.theme,
+                        &services.colorscheme.active,
                         &xp.themes_dir(),
                         config.transparent_background,
                     );
@@ -388,6 +388,37 @@ fn invalidate_picker_for_watch_event(services: &mut RuntimeServices, event: &Wat
         }
         WatchEvent::ThemeChanged(_) | WatchEvent::ConfigChanged(_) => {}
     }
+}
+
+/// Retargets open buffers, file watches, diagnostics, and picker caches after a disk rename.
+pub(crate) fn on_path_renamed(
+    old_path: PathBuf,
+    new_path: PathBuf,
+    editor: &mut EditorState,
+    modal: &mut ModalEngine,
+    config: &RuviConfig,
+    services: &mut RuntimeServices,
+) {
+    editor.rename_open_buffer_path(&old_path, &new_path);
+    if let Some(ref mut w) = services.watcher {
+        let _ = w.unwatch_buffer_file(&old_path);
+        let _ = w.watch_buffer_file(&new_path);
+    }
+    sync_buffer_services(editor, modal, services, config);
+    super::tree::forget_problems(services, &old_path);
+    invalidate_picker_paths(services, &[&old_path, &new_path]);
+    services
+        .plugin_events
+        .push(PluginEvent::FileDidRename { old_path, new_path });
+}
+
+/// Drops watches, diagnostics, and picker caches for a path removed from disk.
+pub(crate) fn on_path_removed(path: &std::path::Path, services: &mut RuntimeServices) {
+    if let Some(ref mut w) = services.watcher {
+        let _ = w.unwatch_buffer_file(path);
+    }
+    super::tree::forget_problems(services, path);
+    invalidate_picker_paths(services, &[path]);
 }
 
 /// The Git signs thread, which asks for a redraw when it has new marks.

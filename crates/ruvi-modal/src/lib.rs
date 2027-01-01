@@ -156,6 +156,9 @@ pub const LSP_RESTART_COMMAND: &str = "lsp.restart";
 pub const PLUGINS_INFO_COMMAND: &str = "plugins.info";
 /// Custom command id `:pluginrestart [name]` produces (`"plugins.restart"` or `"plugins.restart <name>"`).
 pub const PLUGIN_RESTART_COMMAND: &str = "plugins.restart";
+/// Custom command id `:colorscheme [--save] [name]` produces (`"theme.colorscheme"`,
+/// `"theme.colorscheme <name>"`, or `"theme.colorscheme --save <name>"`).
+pub const COLORSCHEME_COMMAND: &str = "theme.colorscheme";
 
 /// `mini.surround`'s default `n_lines`.
 pub const DEFAULT_SURROUND_N_LINES: usize = 20;

@@ -74,4 +74,15 @@ pub enum HostRequest {
         row: usize,
         breakpoint: Breakpoint,
     },
+    /// Live-preview this theme while the theme picker is open (never writes `config.toml`).
+    PreviewTheme(String),
+    /// Apply this theme for the session, optionally persisting `theme = "<name>"` in `config.toml`.
+    ApplyTheme {
+        /// Theme name.
+        name: String,
+        /// Whether to persist `theme = "<name>"` in `config.toml`.
+        save: bool,
+    },
+    /// Restore the theme that was active before the theme picker opened.
+    RestoreTheme,
 }

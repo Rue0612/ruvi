@@ -19,7 +19,7 @@ use crate::external_plugins::PENDING;
 use crate::features::picker::{
     self, FILES_COMMAND, GREP_COMMAND, LINES_COMMAND, ListItem, OPEN_GREP_COMMAND,
     PROBLEMS_COMMAND, PROJECT_SYMBOLS_COMMAND, Picker, RECENT_COMMAND, SYMBOLS_COMMAND,
-    TABS_COMMAND,
+    TABS_COMMAND, THEMES_COMMAND,
 };
 use crate::*;
 
@@ -32,7 +32,7 @@ const COMMANDS: &str = "picker.commands";
 const CONFIG: &str = "picker.config";
 
 /// The searches `<leader>ss` lists, by command.
-const LISTED: [(&str, &str); 15] = [
+const LISTED: [(&str, &str); 16] = [
     (FILES_COMMAND, "Files of the project"),
     (GREP_COMMAND, "Text in the project"),
     (OPEN_GREP_COMMAND, "Text in the open files"),
@@ -46,6 +46,7 @@ const LISTED: [(&str, &str); 15] = [
     (HELP, "Help"),
     (KEYMAPS, "Keys"),
     (COMMANDS, "Commands"),
+    (THEMES_COMMAND, "Themes"),
     (CONFIG, "Ruvi's config files"),
     (PENDING, "What waits for you in the chats"),
 ];
@@ -71,6 +72,7 @@ pub(crate) fn is_command(id: &str) -> bool {
         HELP,
         KEYMAPS,
         COMMANDS,
+        THEMES_COMMAND,
         CONFIG,
     ]
     .contains(&id)
@@ -113,6 +115,22 @@ pub(crate) fn open(
         services.plugins.load(picker::PLUGIN_NAME);
         if let Some(picker) = services.plugins.get_mut::<Picker>() {
             picker.open_in(CONFIG, paths.config_dir);
+        }
+        return;
+    }
+    if id == THEMES_COMMAND {
+        let entries = crate::theme::discover_themes(
+            services
+                .xdg_paths
+                .as_ref()
+                .map(XdgPaths::themes_dir)
+                .as_deref(),
+        );
+        let active = services.colorscheme.active.clone();
+        services.colorscheme.begin_preview(&services.theme);
+        services.plugins.load(picker::PLUGIN_NAME);
+        if let Some(picker) = services.plugins.get_mut::<Picker>() {
+            picker.open_themes(entries, &active);
         }
         return;
     }
@@ -365,6 +383,15 @@ pub(crate) fn accept(
             ) {
                 modal.show_error(err.to_string());
             }
+        }
+        HostRequest::PreviewTheme(name) => {
+            super::colorscheme::preview_theme(&name, modal, config, services);
+        }
+        HostRequest::ApplyTheme { name, save } => {
+            super::colorscheme::apply_theme(&name, save, modal, config, services);
+        }
+        HostRequest::RestoreTheme => {
+            super::colorscheme::restore_theme(services);
         }
         _ => {}
     }

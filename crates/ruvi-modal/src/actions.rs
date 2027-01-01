@@ -550,6 +550,13 @@ pub enum ExCommand {
     Help(Option<String>),
     /// Open the package manager screen (`:packages`).
     Packages,
+    /// Show, switch, or save the color theme (`:colorscheme [--save] [name]`).
+    ColorScheme {
+        /// Theme name to apply, or `None` to print the active theme name.
+        name: Option<String>,
+        /// Whether `--save` was passed to persist `theme = "<name>"` in `config.toml`.
+        save: bool,
+    },
     /// Configure a window/buffer/search option (`:set ...`).
     SetOption(SetOptionOp),
     /// A command on lines (`:d`, `:m`, `:g`, `:12`).

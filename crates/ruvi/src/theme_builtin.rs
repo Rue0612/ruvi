@@ -9,6 +9,16 @@ use super::{ThemeError, ThemeFile, apply_theme_file};
 pub const DEFAULT_THEME: &str = RUVI_DARK;
 const RUVI_DARK: &str = "ruvi-dark";
 const RUVI_LIGHT: &str = "ruvi-light";
+const CATPPUCCIN_MOCHA: &str = "catppuccin-mocha";
+const HIGH_CONTRAST: &str = "high-contrast";
+
+/// All built-in themes in display order, each with a short description.
+pub const BUILTIN_THEMES: &[(&str, &str)] = &[
+    (RUVI_DARK, "Built-in · dark on #151515"),
+    (RUVI_LIGHT, "Built-in · light on white"),
+    (CATPPUCCIN_MOCHA, "Built-in · Catppuccin Mocha"),
+    (HIGH_CONTRAST, "Built-in · high contrast"),
+];
 const RUVI_DARK_FILE: &str = include_str!("../assets/themes/ruvi-dark.toml");
 const RUVI_LIGHT_FILE: &str = include_str!("../assets/themes/ruvi-light.toml");
 

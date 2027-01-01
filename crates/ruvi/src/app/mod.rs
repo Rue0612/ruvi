@@ -6,6 +6,7 @@
 pub(crate) mod actions;
 pub(crate) mod buffers;
 mod change_dir;
+pub(crate) mod colorscheme;
 pub(crate) mod context_menu;
 pub(crate) mod copy;
 pub(crate) mod cursor_float;

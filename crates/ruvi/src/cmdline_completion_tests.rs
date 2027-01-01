@@ -281,3 +281,31 @@ fn b_completes_the_open_files() {
     assert_eq!(texts(c.complete("b ", &cx)).len(), 2);
     assert_eq!(texts(c.complete("e nothing-here", &cx)).len(), 0);
 }
+
+#[test]
+fn colorscheme_completes_builtins_custom_themes_and_save_flag() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("nord.toml"), "fg = \"#d8dee9\"\n").unwrap();
+    std::fs::write(dir.path().join("ruvi-dark.toml"), "fg = \"#ffffff\"\n").unwrap();
+    let c = ExCompleter::with_themes_dir(Some(dir.path().to_path_buf()));
+
+    let all = texts(c.complete_at("colorscheme ", 0, &none(), 10));
+    assert_eq!(
+        all,
+        vec![
+            "ruvi-dark",
+            "ruvi-light",
+            "catppuccin-mocha",
+            "high-contrast",
+            "nord",
+        ]
+    );
+
+    let alias = c.complete_at("colo ruvi-l", 0, &none(), 10).unwrap();
+    assert_eq!(alias.start, "colo ".len());
+    assert_eq!(alias.items[0].text, "ruvi-light");
+
+    let save = c.complete_at("colo --save no", 0, &none(), 10).unwrap();
+    assert_eq!(save.start, "colo --save ".len());
+    assert_eq!(save.items[0].text, "nord");
+}

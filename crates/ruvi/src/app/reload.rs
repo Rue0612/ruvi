@@ -34,6 +34,10 @@ pub(crate) struct ConfigReload {
     /// The `[plugin.*]` tables of the last save that changed `sites`. The
     /// running config keeps its own (see `pin_plugins`).
     pub(crate) latest_sites: Option<PluginTables>,
+    /// Theme name just persisted by `:colorscheme --save` or the theme picker,
+    /// so the resulting `WatchEvent::ConfigChanged` syncs `config.theme`
+    /// without reverting or emitting a duplicate reload notice.
+    saved_theme: Option<String>,
 }
 
 impl ConfigReload {
@@ -42,6 +46,22 @@ impl ConfigReload {
         Self {
             keymap_baseline,
             latest_sites: None,
+            saved_theme: None,
+        }
+    }
+
+    /// Records that Ruvi itself just saved `theme = "<name>"` to `config.toml`.
+    pub(crate) fn note_saved_theme(&mut self, name: &str) {
+        self.saved_theme = Some(name.to_owned());
+    }
+
+    /// Consumes a pending self-saved theme when the reloaded config matches it.
+    fn consume_saved_theme(&mut self, reloaded_theme: &str) -> bool {
+        if self.saved_theme.as_deref() == Some(reloaded_theme) {
+            self.saved_theme = None;
+            true
+        } else {
+            false
         }
     }
 
@@ -68,14 +88,19 @@ fn apply_sites(services: &mut RuntimeServices) {
 
 /// Gives the editor and the modal engine the settings of `config` that can change at any time.
 /// Used at startup and by every reload.
-pub(crate) fn apply_live(config: &RuviConfig, editor: &mut EditorState, modal: &mut ModalEngine) {
+pub(crate) fn apply_live(
+    config: &RuviConfig,
+    editor: &mut EditorState,
+    modal: &mut ModalEngine,
+    themes_dir: Option<PathBuf>,
+) {
     editor.set_unnamedplus(config.clipboard == "unnamedplus");
     editor.set_split_options(config.splitright, config.splitbelow);
     modal.set_timeoutlen(config.timeoutlen_duration());
     modal.set_key_hints_enabled(config.which_key);
     modal.set_cmdline_completion(
         config.cmdline_completion.enabled.then(|| {
-            std::sync::Arc::new(cmdline_completion::ExCompleter::new())
+            std::sync::Arc::new(cmdline_completion::ExCompleter::with_themes_dir(themes_dir))
                 as std::sync::Arc<dyn ruvi_modal::CmdlineCompleter>
         }),
         ruvi_modal::CmdlineCompletionSettings {
@@ -253,7 +278,7 @@ pub(crate) fn reload_config(
 
 /// Inner implementation of [`reload_config`] with an injectable frontend invalidator
 /// so unit tests can exercise the full reload path without a terminal.
-fn reload_config_with(
+pub(crate) fn reload_config_with(
     config: &mut RuviConfig,
     editor: &mut EditorState,
     modal: &mut ModalEngine,
@@ -274,6 +299,9 @@ fn reload_config_with(
         .config_reload
         .note_sites(&config.plugin, &new.plugin);
     apply_sites(services);
+    if services.config_reload.consume_saved_theme(&new.theme) {
+        config.theme.clone_from(&new.theme);
+    }
     let (pinned, newly_allowed) = pin_running(&mut new, config);
     if new == *config && warnings.is_empty() && pinned.is_empty() && !sites_changed {
         return false;
@@ -307,7 +335,8 @@ fn apply_changes(
     services: &mut RuntimeServices,
     invalidate_frontend: impl FnOnce(),
 ) -> Option<String> {
-    apply_live(new, editor, modal);
+    let themes_dir = services.xdg_paths.as_ref().map(XdgPaths::themes_dir);
+    apply_live(new, editor, modal, themes_dir);
     services.questions.set_delay(new.question_delay());
     services.dialog.approve_key = new.approve_key();
     super::side_panel::configure(new, &mut services.plugins);
@@ -336,6 +365,7 @@ fn apply_changes(
         }
     }
     if old.theme != new.theme || old.transparent_background != new.transparent_background {
+        services.colorscheme.note_reloaded(&new.theme);
         services.plugin_events.push(PluginEvent::ColorScheme);
         invalidate_frontend();
         if let Some(paths) = &services.xdg_paths {

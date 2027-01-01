@@ -1,6 +1,6 @@
 # Themes & Theme Keys
 
-A theme is `~/.config/ruvi/themes/<name>.toml`, chosen with `theme = "<name>"`. Themes reload when saved. These are built in:
+A theme is `~/.config/ruvi/themes/<name>.toml`, chosen with `theme = "<name>"` in `config.toml`, with `:colorscheme`, or interactively with the theme picker (`<leader>st` or `<leader>ss` -> **Themes**). Themes reload when saved. These are built in:
 
 - `ruvi-dark` — The default: flat blocks of strong color on `#151515`.
 - `ruvi-light` — The same on white.
@@ -8,6 +8,14 @@ A theme is `~/.config/ruvi/themes/<name>.toml`, chosen with `theme = "<name>"`. 
 - `high-contrast` — White and strong colors on black.
 
 `ruvi-dark` and `ruvi-light` paint their own background. The other two leave the terminal's, unless `transparent_background = false`.
+
+## Switching themes interactively
+
+- **Theme picker (`<leader>st`, or `<leader>ss` -> `Themes`):** lists all built-in themes and custom `*.toml` files in `~/.config/ruvi/themes/`. Moving the selection previews each theme live. Press `Enter` to apply for the current session, `Ctrl-s` to apply and save `theme = "<name>"` to `config.toml`, or `Esc` / `Ctrl-c` to cancel and restore the previous theme.
+- **`:colorscheme` / `:colo`:**
+  - `:colorscheme` — prints the active theme name on the status line.
+  - `:colorscheme <name>` — switches to `<name>` for the current session (with Tab completion for built-in and custom themes).
+  - `:colorscheme --save <name>` — switches to `<name>` and writes `theme = "<name>"` to `config.toml` while preserving existing comments and keys.
 
 When the `NO_COLOR` environment variable is set and non-empty (`NO_COLOR=1`), Ruvi omits foreground, background, and underline-color escape sequences and keeps text modifiers such as bold, underline, undercurl, and reverse video so the terminal's own colors control readability. Selected text and the current search match are then drawn in reverse video, and the other matches are underlined.
 

@@ -5,6 +5,7 @@
 //! help tags, `:set` options and the values of plugin command arguments. Matching uses the
 //! picker's in-house ranker, with exact and prefix matches first.
 
+use std::path::PathBuf;
 use std::sync::Mutex;
 
 use ruvi_modal::{
@@ -19,6 +20,7 @@ mod files;
 mod line_commands;
 mod listed;
 mod plugin_args;
+mod themes;
 
 use line_commands::all_commands;
 pub(crate) use listed::listed_commands;
@@ -32,6 +34,7 @@ enum Args {
     HelpTag,
     Option,
     Command,
+    Theme,
 }
 
 /// One Ex command: canonical name, shorter aliases, description, arguments.
@@ -222,6 +225,12 @@ const COMMANDS: &[Command] = &[
         Args::None,
     ),
     cmd("packages", &[], "Manage packages", Args::None),
+    cmd(
+        "colorscheme",
+        &["colo"],
+        "Show or switch the color theme",
+        Args::Theme,
+    ),
     cmd("set", &["se"], "Set an option", Args::Option),
 ];
 
@@ -266,6 +275,7 @@ pub struct ExCompleter {
     ranker: Mutex<Ranker>,
     help_tags: Mutex<Option<Vec<(String, &'static str)>>>,
     plugin_args: Mutex<plugin_args::Asked>,
+    themes_dir: Option<PathBuf>,
 }
 
 impl ExCompleter {
@@ -273,6 +283,15 @@ impl ExCompleter {
     #[must_use]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Creates the completer with a custom `themes_dir` for `:colorscheme` completion.
+    #[must_use]
+    pub fn with_themes_dir(themes_dir: Option<PathBuf>) -> Self {
+        Self {
+            themes_dir,
+            ..Self::default()
+        }
     }
 
     /// Ranks `(text, label, detail, extra_names)` entries against `query`:
@@ -466,6 +485,7 @@ impl ExCompleter {
                 let word_start = arg.rfind(char::is_whitespace).map_or(0, |i| i + 1);
                 self.options(&arg[word_start..], arg_start + word_start, max_items)
             }
+            Args::Theme => self.themes(arg, arg_start, max_items),
         }
     }
 }

@@ -344,7 +344,8 @@ impl ModalEngine {
             | ExCommand::LspRestart(_)
             | ExCommand::Plugins
             | ExCommand::PluginRestart(_)
-            | ExCommand::WorkingDir(_)) => Ok(DispatchOutcome::Custom(
+            | ExCommand::WorkingDir(_)
+            | ExCommand::ColorScheme { .. }) => Ok(DispatchOutcome::Custom(
                 ex::lifecycle_command_id(&cmd).unwrap_or_else(|| CommandId::new("")),
             )),
             ExCommand::WriteQuitAll => {

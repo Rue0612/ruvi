@@ -88,7 +88,7 @@ use crate::app::input::{
 use crate::app::input_permits::InputPermits;
 use crate::app::messages::PromptOutcome;
 use crate::app::mouse::{handle_mouse_event, rect_contains, window_click_to_char_idx};
-use crate::app::render::render_frame_with_tree;
+use crate::app::render::{key_hints_screen, render_frame_with_tree};
 use crate::app::services::{background_event, grammar_registry, init_post_frame1_services};
 use crate::cli::ParsedCli;
 use crate::clipboard::OsClipboard;
@@ -215,6 +215,7 @@ struct RuntimeServices {
     /// Key hints last sent to the plugins, to send only changes.
     key_hints: Option<KeyHints>,
     theme: UiTheme,
+    colorscheme: app::colorscheme::ThemeState,
     known_buffers: BTreeMap<BufferId, Option<PathBuf>>,
     ec_applied: BTreeSet<BufferId>,
     /// The buffer noted last, to keep the recent files in order.
@@ -262,7 +263,12 @@ fn run(parsed_cli: &ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiEr
     let mut editor =
         EditorState::with_options(config.to_window_options(), Box::new(MemoryClipboard::new()));
     let mut modal = ModalEngine::with_leaders(config.leaders());
-    app::reload::apply_live(&config, &mut editor, &mut modal);
+    app::reload::apply_live(
+        &config,
+        &mut editor,
+        &mut modal,
+        xdg_paths.as_ref().map(XdgPaths::themes_dir),
+    );
 
     let mut startup_error = config_error;
     if let Some(bytes) = stdin_bytes {
@@ -742,6 +748,7 @@ fn event_loop(
         if let Some(text) = services.copier.take_for_terminal() {
             frontend.copy(&text)?;
         }
+        needs_redraw |= services.colorscheme.flush_frontend(frontend);
         if needs_redraw {
             render_frame_with_tree(
                 editor,
@@ -789,15 +796,6 @@ fn viewports_need_sync(editor: &EditorState, term_cols: u16, term_rows: u16) -> 
 const SYNTAX_FRAME_BUDGET: Duration = Duration::from_millis(8);
 /// Delay before resuming an unfinished parse when no input arrives.
 const SYNTAX_RETRY_DELAY: Duration = Duration::from_millis(1);
-
-/// The screen as the key hints panel sees it.
-fn key_hints_screen(grid: &CellGrid) -> which_key::Screen {
-    which_key::Screen {
-        cols: grid.width(),
-        rows: grid.height(),
-        cursor: grid.cursor_pos(),
-    }
-}
 
 fn sync_viewport(editor: &mut EditorState, term_cols: u16, term_rows: u16) {
     editor.sync_visible_viewports(term_cols, term_rows, gutter_width);

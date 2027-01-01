@@ -83,6 +83,21 @@ pub(crate) trait PickerSource: Any {
     fn reveal(&self, _index: usize) -> Option<HostRequest> {
         None
     }
+
+    /// What highlighting the match at `index` asks the host to do (live preview).
+    fn on_select(&self, _index: usize) -> Option<HostRequest> {
+        None
+    }
+
+    /// What cancelling the picker (`<Esc>` / `<C-c>`) asks the host to do.
+    fn on_cancel(&self) -> Option<HostRequest> {
+        None
+    }
+
+    /// What `<C-s>` on the match at `index` asks the host to do (e.g. save).
+    fn save(&self, _index: usize) -> Option<HostRequest> {
+        None
+    }
 }
 
 /// `3 of 12`, or only `12` when nothing is left out.

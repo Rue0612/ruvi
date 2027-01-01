@@ -697,6 +697,7 @@ fn parse_plain_command(body: &str) -> Result<ExCommand, ModalError> {
             no_args("packages", rest)?;
             Ok(ExCommand::Packages)
         }
+        "colo" | "colorscheme" => parse_colorscheme_args(cmd, rest),
         "set" | "se" => {
             if rest.is_empty() {
                 return Err(ModalError::InvalidCommandArgs(
@@ -708,6 +709,41 @@ fn parse_plain_command(body: &str) -> Result<ExCommand, ModalError> {
         }
         _ => Err(ModalError::UnknownCommand(typed.to_owned())),
     }
+}
+
+fn parse_colorscheme_args(cmd: &str, rest: &str) -> Result<ExCommand, ModalError> {
+    let mut parts = rest.split_whitespace();
+    let Some(first) = parts.next() else {
+        return Ok(ExCommand::ColorScheme {
+            name: None,
+            save: false,
+        });
+    };
+    if first == "--save" {
+        let Some(name) = parts.next() else {
+            return Err(ModalError::InvalidCommandArgs(format!(
+                ":{cmd} --save requires a theme name"
+            )));
+        };
+        if parts.next().is_some() {
+            return Err(ModalError::InvalidCommandArgs(format!(
+                ":{cmd} takes [theme] or --save <theme>"
+            )));
+        }
+        return Ok(ExCommand::ColorScheme {
+            name: Some(name.to_owned()),
+            save: true,
+        });
+    }
+    if parts.next().is_some() {
+        return Err(ModalError::InvalidCommandArgs(format!(
+            ":{cmd} takes [theme] or --save <theme>"
+        )));
+    }
+    Ok(ExCommand::ColorScheme {
+        name: Some(first.to_owned()),
+        save: false,
+    })
 }
 
 /// Parses a `:set` argument (e.g. `nu`, `nonu`, `ic!`, `ts=4`, `inccommand=split`).

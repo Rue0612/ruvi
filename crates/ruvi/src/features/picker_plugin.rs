@@ -48,7 +48,7 @@ impl Plugin for Picker {
         };
         // Over the text, the wheel moves the text.
         if !self.preview.wheel(mouse, rows) {
-            self.move_selection(rows);
+            self.move_and_notify(rows, cx);
         }
         self.scrolloff = editor_scrolloff(cx.editor);
         true

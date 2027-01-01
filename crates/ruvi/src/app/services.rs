@@ -410,6 +410,7 @@ pub(crate) fn init_post_frame1_services(
         plugin_events: Vec::new(),
         key_hints: None,
         theme,
+        colorscheme: app::colorscheme::ThemeState::new(&config.theme),
         known_buffers: BTreeMap::new(),
         ec_applied: BTreeSet::new(),
         last_used: app::recent::LastUsed::default(),

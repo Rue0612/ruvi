@@ -153,6 +153,11 @@ pub(crate) fn execute_single_action(
                     super::web_page::ask(cmd_id.as_str(), editor, modal, services);
                 }
                 DispatchOutcome::Custom(cmd_id)
+                    if super::colorscheme::is_command(cmd_id.as_str()) =>
+                {
+                    super::colorscheme::run_command(cmd_id.as_str(), modal, config, services);
+                }
+                DispatchOutcome::Custom(cmd_id)
                     if super::lifecycle::is_lifecycle_command(cmd_id.as_str()) =>
                 {
                     super::lifecycle::run_command(cmd_id.as_str(), editor, modal, grid, services);
@@ -391,29 +396,18 @@ pub(crate) fn apply_host_requests(
             chosen @ (HostRequest::GoToLine { .. }
             | HostRequest::Help(_)
             | HostRequest::CommandLine(_)
-            | HostRequest::Run(_)) => {
+            | HostRequest::Run(_)
+            | HostRequest::PreviewTheme(_)
+            | HostRequest::ApplyTheme { .. }
+            | HostRequest::RestoreTheme) => {
                 super::search_lists::accept(chosen, editor, modal, config, grid, services);
             }
             HostRequest::PathRenamed { old_path, new_path } => {
-                editor.rename_open_buffer_path(&old_path, &new_path);
-                if let Some(ref mut w) = services.watcher {
-                    let _ = w.unwatch_buffer_file(&old_path);
-                    let _ = w.watch_buffer_file(&new_path);
-                }
-                sync_buffer_services(editor, modal, services, config);
-                super::tree::forget_problems(services, &old_path);
-                crate::app::buffers::invalidate_picker_paths(services, &[&old_path, &new_path]);
-                services
-                    .plugin_events
-                    .push(PluginEvent::FileDidRename { old_path, new_path });
+                super::buffers::on_path_renamed(
+                    old_path, new_path, editor, modal, config, services,
+                );
             }
-            HostRequest::PathRemoved(path) => {
-                if let Some(ref mut w) = services.watcher {
-                    let _ = w.unwatch_buffer_file(&path);
-                }
-                super::tree::forget_problems(services, &path);
-                crate::app::buffers::invalidate_picker_paths(services, &[&path]);
-            }
+            HostRequest::PathRemoved(path) => super::buffers::on_path_removed(&path, services),
         }
     }
 }

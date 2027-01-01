@@ -56,6 +56,35 @@ pub fn load_theme_or_default(
     }
 }
 
+/// Loads `name` for interactive switching (`:colorscheme`, theme picker).
+///
+/// Unlike [`load_theme_or_default`], failures return a single-line error message
+/// instead of silently falling back to [`DEFAULT_THEME`]. Every loaded theme is
+/// passed through [`for_this_terminal`] so `NO_COLOR` stays intact.
+pub fn load_theme_checked(
+    name: &str,
+    themes_dir: Option<&Path>,
+    transparent_background: Option<bool>,
+) -> Result<(UiTheme, Option<String>), String> {
+    let loaded = match themes_dir {
+        Some(dir) => load_theme_reporting(name, dir, transparent_background),
+        None => super::validate_theme_name(name).and_then(|()| {
+            super::builtin_theme(name, transparent_background)
+                .map(|theme| (theme, None))
+                .ok_or_else(|| ThemeError::NotFound(name.to_owned()))
+        }),
+    };
+    match loaded {
+        Ok((theme, warning)) => Ok((for_this_terminal(theme), warning)),
+        Err(ThemeError::NotFound(_)) => Err(format!("theme `{name}` not found")),
+        Err(err) => {
+            let detail = err.to_string();
+            let reason = detail.lines().next().unwrap_or_default();
+            Err(format!("theme `{name}`: {reason}"))
+        }
+    }
+}
+
 /// `theme` as this terminal shows it.
 pub(super) fn for_this_terminal(mut theme: UiTheme) -> UiTheme {
     theme.no_color = ruvi_tui::tui::no_color_enabled();

@@ -84,6 +84,7 @@ const PICKER: &[DefaultBinding] = &[
         "picker.commands",
         "[S]earch [C]ommands",
     ),
+    row("normal", "<leader>st", "picker.themes", "[S]earch [T]hemes"),
     row(
         "normal",
         "<leader>/",

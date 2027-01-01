@@ -8,6 +8,15 @@ use crate::features::packages::Packages;
 use crate::features::picker::Picker;
 use crate::*;
 
+/// The screen as the key hints panel sees it.
+pub(crate) fn key_hints_screen(grid: &CellGrid) -> which_key::Screen {
+    which_key::Screen {
+        cols: grid.width(),
+        rows: grid.height(),
+        cursor: grid.cursor_pos(),
+    }
+}
+
 pub(crate) fn render_frame_with_tree<F: Frontend>(
     editor: &mut EditorState,
     modal: &ModalEngine,

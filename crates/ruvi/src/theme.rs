@@ -11,9 +11,12 @@ use thiserror::Error;
 mod theme_builtin;
 use self::theme_builtin::catppuccin_mocha_base;
 pub use self::theme_builtin::{
-    DEFAULT_THEME, builtin_catppuccin_mocha, builtin_default, builtin_high_contrast, builtin_theme,
-    builtin_theme_or_default,
+    BUILTIN_THEMES, DEFAULT_THEME, builtin_catppuccin_mocha, builtin_default,
+    builtin_high_contrast, builtin_theme, builtin_theme_or_default,
 };
+#[path = "theme_list.rs"]
+mod theme_list;
+pub use self::theme_list::{ThemeEntry, discover_themes, save_theme_to_config};
 #[path = "theme_file.rs"]
 mod theme_file;
 pub use self::theme_file::ThemeFile;
@@ -44,7 +47,9 @@ mod theme_load;
 mod theme_plugin;
 #[path = "theme_search.rs"]
 mod theme_search;
-pub use self::theme_load::{load_theme, load_theme_or_default, load_theme_reporting};
+pub use self::theme_load::{
+    load_theme, load_theme_checked, load_theme_or_default, load_theme_reporting,
+};
 use self::theme_search::apply_search;
 #[path = "theme_syntax.rs"]
 mod theme_syntax;
