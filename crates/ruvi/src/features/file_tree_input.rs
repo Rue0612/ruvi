@@ -5,8 +5,9 @@ use ruvi_core::display_map::grapheme_display_width;
 use ruvi_tui::ui::{
     CellGrid, CellModifiers, CellStyle, Color, CursorShape, UiTheme, sanitize_text,
 };
+use unicode_segmentation::UnicodeSegmentation;
 
-use super::{display_width, next_grapheme};
+use super::display_width;
 
 /// Overflow ellipsis for horizontally scrolled prompt input.
 const SCROLL_ELLIPSIS: &str = "…";
@@ -19,9 +20,7 @@ struct PromptWindow {
 }
 
 fn collect_graphemes<'a>(s: &'a str, out: &mut Vec<(&'a str, usize)>) {
-    let mut rest = s;
-    while let Some((g, next)) = next_grapheme(rest) {
-        rest = next;
+    for g in s.graphemes(true) {
         let w = grapheme_display_width(g, 0, 8);
         if w > 0 {
             out.push((g, w));

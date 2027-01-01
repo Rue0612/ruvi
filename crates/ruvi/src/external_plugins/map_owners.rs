@@ -206,11 +206,11 @@ impl Asking<'_> {
     /// The first node that waits for an answer after `from`, in the order of
     /// the lesson, starting over at its end.
     pub(super) fn next_waiting(&self, from: &str) -> Option<String> {
-        let nodes = &self.flow.nodes;
-        let at = nodes.iter().position(|n| n.id == from);
-        let (before, after) = nodes.split_at(at.map_or(0, |i| i + 1));
+        let lesson = self.flow.lesson();
+        let at = lesson.iter().position(|id| *id == from);
+        let (before, after) = lesson.split_at(at.map_or(0, |i| i + 1));
         let mut order = after.iter().chain(before);
-        order.find(|n| self.waits(&n.id)).map(|n| n.id.clone())
+        order.find(|id| self.waits(id)).map(|id| (*id).to_owned())
     }
 }
 

@@ -71,7 +71,11 @@ pub(super) fn sync(tab: &mut MapTab, flows: &mut PluginFlows, reviews: &PluginRe
         let build_files = tab.build_files.get_or_insert_with(find);
         asking.marks(&waiting_files(review, build_files))
     };
-    let changed = flow.set_marks(marks);
+    let changed = flow.set_marks(marks) && {
+        // What is over the steps counts the files that can run.
+        let _ = flow.lay_told();
+        true
+    };
     tab.marked = Some(MarkedAt::new(flow, review, &tab.answered));
     changed
 }

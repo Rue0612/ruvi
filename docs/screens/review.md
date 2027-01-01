@@ -40,6 +40,14 @@ Zoomed all the way out, only titles stay, each with the sign of its mark. A clos
 
 ![Whole map](https://raw.githubusercontent.com/Rue0612/ruvi-media/99377dc91d2f2c15f80c779e0884d18b57d363c3/ruvi/screens-review-framed-2/03-whole-map.png)
 
+A plugin can also tell the changes as steps ([0160](../decisions/0160-a-plugin-tells-the-steps-of-its-review.md)), and then the map starts with them: "When" something happens, on the left, "Then" what follows, on the right. Only the selected step shows its text. Above them, Ruvi says that nothing changes until the review is finished, and how many files can run on their own. Each step keeps its warnings and Ruvi's marks:
+
+![Map in steps](https://raw.githubusercontent.com/Rue0612/ruvi-media/d9a5dd0a499ca16f9a9e2bfd03f86df26752e684/ruvi/review-steps/2-steps.png)
+
+`s` shows the groups instead, and `s` again the steps. The same change stays selected, and it answers nothing. What no step has is under `Not explained`, which Ruvi makes itself:
+
+![Changes that no step has](https://raw.githubusercontent.com/Rue0612/ruvi-media/d9a5dd0a499ca16f9a9e2bfd03f86df26752e684/ruvi/review-steps/5-not-explained.png)
+
 ### 3. One change
 
 The whole file, with the changes marked and the note above its own lines. The corner map marks where you are and the place in the order (`2/14`). The bar says `browsing` (read-only) or `editing`.
@@ -168,6 +176,7 @@ Names are for `[keymaps]`; `:help keymaps` lists the keys in effect.
 | Review tab | `review.accept_file`, `review.reject_file` | `<leader>haf`, `<leader>hrf` |
 | Review | `review.finish`, `review.quit` | `<leader>hf`, `<leader>hq` |
 | Review tab | `review.toggle_view` | `<leader>htv` |
+| Map with steps | `review.toggle_view` | `s`, or `<leader>htv` |
 | Review, map | `review.toggle_map`, `review.toggle_overview` | `<leader>htm` or `m`, `<leader>hto` or `o` |
 | Map | `map.select_left`, `_down`, `_up`, `_right` | `h` `j` `k` `l`, arrows |
 | Map | `map.pan_left`, `_down`, `_up`, `_right` | `zh` `zj` `zk` `zl`, Shift + arrows |

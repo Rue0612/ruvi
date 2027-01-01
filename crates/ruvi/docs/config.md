@@ -334,6 +334,10 @@ A change applies to all files or to none, as one undo step per file. Files that 
 
 When the cursor rests on a name for `updatetime`, every place where this file uses the same thing lights up, in Normal and Insert mode. It is the thing that counts, not its letters: another variable of the same name stays dark. Moving the cursor or changing the text puts the light out. With some servers other words light their partners too, such as `return` and the places where its function ends. To turn it off, set `highlight_word = false`.
 
+### Colors of names
+
+The language server says what each name is, and it gets that color: in `io::stdin()`, `io` is a module. Names in the line of a closed fold too. The rest of the code keeps the colors of its grammar, and so does a name you change until you leave Insert mode. The colors are the theme's (`:help syntax`). To turn it off, set `server_colors = false`.
+
 ### Inlay hints
 
 `<leader>uh` shows or hides, in this buffer, the types and parameter names the server infers, such as `let total`**`: u32`** `= add(`**`a:`** `1, 2)`. They aren't part of the file: the cursor skips them, and they are never saved or copied. To have them on from the start, set `inlay_hints = true`. They update when you leave Insert mode.

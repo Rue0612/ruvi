@@ -57,6 +57,9 @@ pub mod registers;
 pub mod review;
 pub mod sandbox;
 mod save_edits;
+pub mod server_colors;
+#[cfg(test)]
+mod server_colors_editor_tests;
 pub mod side_panel;
 pub mod site;
 pub mod statusline;

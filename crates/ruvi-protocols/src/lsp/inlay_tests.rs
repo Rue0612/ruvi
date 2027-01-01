@@ -1,4 +1,4 @@
-use lsp_types::{InlayHintLabelPart, Position};
+use lsp_types::{InlayHintLabelPart, Position, Range};
 
 use super::*;
 
@@ -188,7 +188,7 @@ fn queued_inlay_hints_ask_each_range_once_during_server_startup() {
 
     // Queue multiple inlay hint requests while the server is still initializing.
     for start in [0usize, 40, 0, 40] {
-        handle.send(SyncCommand::InlayHints(InlayRequest {
+        handle.send(SyncCommand::InlayHints(LinesRequest {
             path: file.clone(),
             version,
             text: text.clone(),

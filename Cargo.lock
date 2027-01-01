@@ -1109,6 +1109,7 @@ dependencies = [
  "thiserror",
  "toml",
  "toml_edit",
+ "unicode-segmentation",
  "zbus",
 ]
 
