@@ -42,7 +42,7 @@ Only a comparison and a review show two files side by side ([diff.md](diff.md), 
 | Gutter | Marks and problems, line numbers, folds, Git changes, each in its own column | `signcolumn`, `foldcolumn`, `statuscolumn.marks`, `git_signs.enabled` |
 | Text | Syntax colors, indent guides, cursor line, and the messages of problems | `cursorline`, `scrolloff` |
 | Uses of a word | A background behind each use of what the cursor rests on; a selection or a search match covers it | `highlight_word`, `updatetime` |
-| Names | The color of what the language server says each one is, in closed folds too (decision 0153) | `server_colors` |
+| Names | The color of what the language server says each one is, in closed folds too (decision 0159) | `server_colors` |
 | Inside lines | Types and parameter names, off by default | `inlay_hints` |
 | Statusline | Mode, set apart by a stripe and a gap; Git branch; file, `●` for unsaved changes, number of errors and warnings as blocks, changed lines; file type and `line:column` | `statusline.style` |
 
@@ -52,7 +52,7 @@ A part of a file in another language has that language's colors, as in Markdown 
 
 Names have the color of what they are, also in a closed fold: here `check` and `limit` are parameters and `io` is a module.
 
-![Two closed folds, with the names in their lines in color](https://raw.githubusercontent.com/Rue0612/ruvi-media/182a538be0188fa27090f36a91bbeeb1eb10fee4/ruvi/server-colors/folds-after.png)
+![Two closed folds, with the names in their lines in color](https://raw.githubusercontent.com/Rue0612/ruvi-media/e4a9d5771a3ed8d27a9a8296127a38a1617e3b6c/ruvi/server-colors-2/catppuccin-mocha-folds-after.png)
 
 Inlay hints are italic, so they differ from the code without depending on color:
 

@@ -23,7 +23,7 @@ Every task follows `AGENTS.md` and updates `:help` in the same PR. Code cites th
 
 ## Partly done
 
-- `T4.2a` LSP in the editor. Done: hover, go to, references, rename, code actions, diagnostics, trust dialog, inlay hints, symbols of the file (`gO`) and of the project (`gW`), diagnostics in the file tree, renames there that update the code, and names in the colors the server says, in closed folds too (decision 0153).
+- `T4.2a` LSP in the editor. Done: hover, go to, references, rename, code actions, diagnostics, trust dialog, inlay hints, symbols of the file (`gO`) and of the project (`gW`), diagnostics in the file tree, renames there that update the code, and names in the colors the server says, in closed folds too (decision 0159).
 - `T4.2b` Completion and format. Done: completion menu, fields of snippets, file paths, automatic imports, signature while typing, format, format on save, work progress window. Missing: `markdownlint`.
 
 ## Now

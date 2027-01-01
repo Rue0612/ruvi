@@ -1,5 +1,8 @@
 use super::*;
-use HighlightGroup::{Comment, Constant, Function, FunctionBuiltin, Macro, Module, Type, Variable};
+use HighlightGroup::{
+    AttributeDerive, Comment, Constant, Constructor, EnumVariant, Function, FunctionBuiltin, Macro,
+    Module, Type, Variable,
+};
 
 fn span(bytes: Range<usize>, group: HighlightGroup) -> ColorSpan {
     ColorSpan { bytes, group }
@@ -102,8 +105,18 @@ fn the_grammar_keeps_what_it_says_better() {
         (Comment, Type),
         (FunctionBuiltin, Function),
         (Constant, Variable),
+        (Constructor, Type),
+        (AttributeDerive, Macro),
     ] {
         let row = [(4, 6, found)];
         assert_eq!(painted(vec![span(104..106, server)], &row), row);
+    }
+}
+
+#[test]
+fn a_variant_that_looks_like_something_else_becomes_one() {
+    for found in [Constructor, Constant] {
+        let names = vec![span(104..106, EnumVariant)];
+        assert_eq!(painted(names, &[(4, 6, found)]), [(4, 6, EnumVariant)]);
     }
 }
