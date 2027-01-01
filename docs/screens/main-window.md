@@ -38,7 +38,7 @@ Only a comparison and a review show two files side by side ([diff.md](diff.md), 
 
 | Part | What it shows | Options |
 | --- | --- | --- |
-| Tabs | One per open file, with the folders that tell equal names apart. The current one stands apart behind a stripe and a gap, the preview tab has a dotted `┋` and an italic name. After the name: the number of errors, or else `●` for unsaved changes. `‹3` and `5›` count the tabs that don't fit | `showtabline`, `tab_close_button`, `tab_preview_animation` |
+| Tabs | One per open file, with the folders that tell equal names apart. The current one stands apart behind a stripe and a gap, the preview tab has a dotted `┋` and an italic name. After the name: the number of errors, or else `●` for unsaved changes. `‹3` and `5›` count the tabs that don't fit | `showtabline`, `max_file_tabs`, `tab_close_button`, `tab_preview_animation` |
 | Gutter | Marks and problems, line numbers, folds, Git changes, each in its own column | `signcolumn`, `foldcolumn`, `statuscolumn.marks`, `git_signs.enabled` |
 | Text | Syntax colors, indent guides, cursor line, and the messages of problems | `cursorline`, `scrolloff` |
 | Uses of a word | A background behind each use of what the cursor rests on; a selection or a search match covers it | `highlight_word`, `updatetime` |
@@ -58,7 +58,7 @@ Inlay hints are italic, so they differ from the code without depending on color:
 | Action | Default key |
 | --- | --- |
 | `tab.next`, `tab.prev` | `gt`, `gT` |
-| `tab.pin` | `<leader>k`: keep the preview tab, as a double click on it does |
+| `tab.pin` | `<leader>k`: keep this tab, as a double click on it does. It is no preview then, and stays when old files close (`max_file_tabs`) |
 | `window.switch_recent` | `<S-Tab>`: the last window used |
 | `fold.toggle` | `za` |
 

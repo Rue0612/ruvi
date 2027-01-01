@@ -5,6 +5,7 @@ mod background;
 mod breakpoints;
 mod buffers;
 mod close;
+mod close_old;
 mod debug_view;
 mod decorations;
 mod diagnostic_lines;

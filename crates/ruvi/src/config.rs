@@ -446,6 +446,8 @@ pub struct RuviConfig {
     pub syntax_indent: bool,
     /// End the last line with a line break on save (`true`, like Vim).
     pub fixendofline: bool,
+    /// Most tabs of files before those used longest ago close (`0`: no limit).
+    pub max_file_tabs: usize,
     /// Tabline: `0` never, `1` only with 2+ tabs, `2` always (`1`, like Vim).
     pub showtabline: u8,
     /// Which tabs show a close button after the label (`"hover"`).
@@ -635,6 +637,7 @@ impl Default for RuviConfig {
             review_pull_request: true,
             images: crate::images::config::ImagesConfig::default(),
             showtabline: 1,
+            max_file_tabs: 0,
             tab_close_button: TabCloseButtonName::Hover,
             tab_close_icon: String::new(),
             tab_close_padding: ruvi_core::editor::TAB_CLOSE_DEFAULT_PADDING,

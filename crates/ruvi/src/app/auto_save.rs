@@ -47,7 +47,11 @@ impl AutoSave {
 
 /// Whether nothing is half done: no text being written, no key pending, no
 /// question open and no command running.
-fn is_free(editor: &EditorState, modal: &ModalEngine, services: &RuntimeServices) -> bool {
+pub(super) fn is_free(
+    editor: &EditorState,
+    modal: &ModalEngine,
+    services: &RuntimeServices,
+) -> bool {
     modal.mode() == Mode::Normal
         && !modal.waits_for_key()
         && !modal.has_pending_confirm()
