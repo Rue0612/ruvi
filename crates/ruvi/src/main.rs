@@ -96,7 +96,7 @@ use crate::config::{RuviConfig, TrustedRoots, XdgPaths, init_logging};
 use crate::external_plugins::views::{self as plugin_views, PluginViews};
 use crate::features::{FileTree, WhichKey, file_tree, which_key};
 use crate::plugin::{EventKind, HostRequest, PluginEvent, PluginHost};
-use crate::theme::{builtin_theme_or_default, load_theme_or_default};
+use crate::theme::builtin_theme_or_default;
 
 const IDLE_POLL_TIMEOUT: Duration = Duration::from_secs(3600);
 const MAX_BURST_EVENTS: usize = 256;
@@ -212,7 +212,7 @@ struct RuntimeServices {
     plugin_events: Vec<PluginEvent>,
     /// Key hints last sent to the plugins, to send only changes.
     key_hints: Option<KeyHints>,
-    theme: UiTheme,
+    theme: app::theme_choice::Themes,
     known_buffers: BTreeMap<BufferId, Option<PathBuf>>,
     ec_applied: BTreeSet<BufferId>,
     /// The buffer noted last, to keep the recent files in order.
@@ -362,7 +362,7 @@ fn run(parsed_cli: &ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiEr
         render_frame_with_tree(
             &mut editor,
             &modal,
-            &services.theme,
+            services.theme.current(),
             &mut grid,
             &mut frontend,
             Some(&services),
@@ -717,6 +717,7 @@ fn event_loop(
             }
         }
         needs_redraw |= app::side_panel::follow_tab(editor, services);
+        app::theme_choice::follow(config, services);
         note_key_hints(last_mode, modal, services);
         note_mode_change(&mut last_mode, modal, services);
         needs_redraw |= flush_plugin_events(editor, modal, config, grid, services);
@@ -741,7 +742,7 @@ fn event_loop(
             render_frame_with_tree(
                 editor,
                 modal,
-                &services.theme,
+                services.theme.current(),
                 grid,
                 frontend,
                 Some(&*services),

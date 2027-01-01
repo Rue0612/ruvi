@@ -43,13 +43,13 @@ A fuzzy finder over the project's files. It follows `.gitignore`, `.ignore` and 
 - `<C-u>` / `<C-w>` — Clear the text / delete a word
 - `<Esc>` / `<C-c>` — Close
 
-Every search on this page opens in the same window: a palette near the top of the screen, only as tall as its results (`:help search-preview` for the ones with the file's text). The first row is the search field, with the list's name and count at its right; a longer list says which part is shown (`1–8 of 12`), and the last row says what the keys do. The code behind is dimmed.
+Every search on this page opens in the same window: a palette near the top of the screen, only as tall as its results (`:help search-preview` for the ones with the file's text). The first row is the search field, with the list's name and count at its right; a longer list says which part is shown (`1–8 of 12`), and the last row says what the keys do. The code behind is dimmed, except behind the themes.
 
 Theme keys: `float_bg` mixed toward `fg` for the window, `float_bg` for the search field, `dialog_selected_bg` and `float_border_fg` for the selected row and its bar, `dialog_key_fg` for the keys, `plugin_muted_fg` for the count, folders and what the keys do, `gutter_fg` for the window's bar, `statusline_mode_bg` for the matched letters.
 
 ## Preview in Searches (`search-preview`)
 
-`picker_layout = "side"` shows the text of the selected file at the right of the list, and `"stacked"` under it. The default, `"palette"`, shows no text and reads no file. With a preview the window takes most of the screen. Under 90 columns or 16 rows, `"side"` becomes `"stacked"`, and under 50 columns or 20 rows that becomes the palette. The searches of keys and commands, and what waits for you in chats, are always a palette.
+`picker_layout = "side"` shows the text of the selected file at the right of the list, and `"stacked"` under it. The default, `"palette"`, shows no text and reads no file. With a preview the window takes most of the screen. Under 90 columns or 16 rows, `"side"` becomes `"stacked"`, and under 50 columns or 20 rows that becomes the palette. The searches of keys, commands and themes, and what waits for you in chats, are always a palette.
 
 - The mouse wheel over the text moves the text; over the list it moves the selection.
 - The text search starts near the line it found, with `cursorline_bg` behind it. `<leader>sh` shows the help at the topic.
@@ -109,6 +109,10 @@ Opens the search you closed last, with its text and its row, and lists what is t
 ## Config Files (`<leader>sn`)
 
 The file picker over Ruvi's config folder (`~/.config/ruvi` on Linux), where `config.toml` and your themes are. With no `config.toml` yet, it opens a new one instead.
+
+## Themes (`<leader>st`)
+
+Every theme: the built-in ones, then the files of `~/.config/ruvi/themes`. The list opens on the one in use, and the whole screen shows the selected theme as you move, without dimming what is behind. `<Esc>` gives the old theme back. `<CR>` keeps the selected one until Ruvi closes or you change `theme` in `config.toml`; Ruvi doesn't write that file, and the message line says what to put there. A theme that can't load says so beside its name and changes nothing; `<CR>` on it says why.
 
 ## Recent Files (`<leader>s.`)
 

@@ -110,7 +110,7 @@ pub(crate) fn execute_single_action(
                         render_frame_with_tree(
                             editor,
                             modal,
-                            &services.theme,
+                            services.theme.current(),
                             grid,
                             frontend,
                             Some(&*services),
@@ -124,7 +124,7 @@ pub(crate) fn execute_single_action(
                         render_frame_with_tree(
                             editor,
                             modal,
-                            &services.theme,
+                            services.theme.current(),
                             grid,
                             frontend,
                             Some(&*services),
@@ -382,6 +382,7 @@ pub(crate) fn apply_host_requests(
             chosen @ (HostRequest::GoToLine { .. }
             | HostRequest::Help(_)
             | HostRequest::CommandLine(_)
+            | HostRequest::UseTheme(_)
             | HostRequest::Run(_)) => {
                 super::search_lists::accept(chosen, editor, modal, config, grid, services);
             }

@@ -65,6 +65,7 @@ const PICKER: &[DefaultBinding] = &[
         "picker.config",
         "[S]earch Ruvi co[N]fig files",
     ),
+    row("normal", "<leader>st", "picker.themes", "[S]earch [T]hemes"),
     row("normal", "<leader>sh", "picker.help", "[S]earch [H]elp"),
     row(
         "normal",

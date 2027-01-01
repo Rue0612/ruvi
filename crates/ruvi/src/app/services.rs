@@ -407,7 +407,7 @@ pub(crate) fn init_post_frame1_services(
         externals,
         plugin_events: Vec::new(),
         key_hints: None,
-        theme,
+        theme: super::theme_choice::Themes::new(theme),
         known_buffers: BTreeMap::new(),
         ec_applied: BTreeSet::new(),
         last_used: app::recent::LastUsed::default(),

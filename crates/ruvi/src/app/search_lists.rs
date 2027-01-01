@@ -2,7 +2,7 @@
 //! the cursor (`<leader>sw`), the text of the open files (`<leader>s/`), the
 //! buffer's lines (`<leader>/`), the problems of the open files
 //! (`<leader>sd`), help (`<leader>sh`), keys (`<leader>sk`), commands
-//! (`<leader>sc`) and the searches themselves (`<leader>ss`), and what
+//! (`<leader>sc`), themes (`<leader>st`) and the searches themselves (`<leader>ss`), and what
 //! choosing from them does. Also the files of Ruvi's config folder (`<leader>sn`), as the host knows where it is.
 
 use std::path::Path;
@@ -30,9 +30,10 @@ const HELP: &str = "picker.help";
 const KEYMAPS: &str = "picker.keymaps";
 const COMMANDS: &str = "picker.commands";
 const CONFIG: &str = "picker.config";
+const THEMES: &str = "picker.themes";
 
 /// The searches `<leader>ss` lists, by command.
-const LISTED: [(&str, &str); 15] = [
+const LISTED: [(&str, &str); 16] = [
     (FILES_COMMAND, "Files of the project"),
     (GREP_COMMAND, "Text in the project"),
     (OPEN_GREP_COMMAND, "Text in the open files"),
@@ -47,6 +48,7 @@ const LISTED: [(&str, &str); 15] = [
     (KEYMAPS, "Keys"),
     (COMMANDS, "Commands"),
     (CONFIG, "Ruvi's config files"),
+    (THEMES, "Themes"),
     (PENDING, "What waits for you in the chats"),
 ];
 
@@ -72,6 +74,7 @@ pub(crate) fn is_command(id: &str) -> bool {
         KEYMAPS,
         COMMANDS,
         CONFIG,
+        THEMES,
     ]
     .contains(&id)
 }
@@ -125,6 +128,14 @@ pub(crate) fn open(
             modal.set_status_message(Some(problem.to_owned()));
             return;
         }
+    }
+    if id == THEMES {
+        let (items, row) = super::theme_choice::items(services, config);
+        services.plugins.load(picker::PLUGIN_NAME);
+        if let Some(picker) = services.plugins.get_mut::<Picker>() {
+            picker.open_themes(THEMES, items, row);
+        }
+        return;
     }
     services.plugins.load(picker::PLUGIN_NAME);
     let Some(picker) = services.plugins.get_mut::<Picker>() else {
@@ -358,6 +369,7 @@ pub(crate) fn accept(
                 modal.open_command_line(&line, editor);
             }
         }
+        HostRequest::UseTheme(name) => super::theme_choice::choose(&name, config, modal, services),
         HostRequest::Run(action) => {
             // Only commands come here, and no command quits.
             if let Err(err) = super::actions::execute_single_action(

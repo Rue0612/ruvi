@@ -68,6 +68,12 @@ pub(crate) trait PickerSource: Any {
         None
     }
 
+    /// Whether the list is of themes: the screen behind it shows the selected
+    /// one, in its full colors.
+    fn lists_themes(&self) -> bool {
+        false
+    }
+
     /// Whether the list is of things with a text to show beside it.
     fn previews(&self) -> bool {
         false

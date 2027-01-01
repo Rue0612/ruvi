@@ -13,6 +13,7 @@ Every default key by mode. `<leader>` is Space. Any key here can be changed or d
 - `<leader>ss` — Choose among all the searches (`:help picker`)
 - `<leader>sr` — Open the last search again (`:help picker`)
 - `<leader>sn` — Find files in Ruvi's config folder (`:help picker`)
+- `<leader>st` — Choose a theme, seeing each one as you move (`:help picker`)
 - `<leader>s.` — Recent files (`:help picker`)
 - `<leader><leader>` — Open tabs (`:help picker`)
 - `\` — File tree (`:help file_tree`)
