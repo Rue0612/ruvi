@@ -4,7 +4,7 @@
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
-use super::programs::is_executable;
+use super::programs::programs_in;
 
 /// Where systems keep their programs, for a `$PATH` that leaves them out.
 const SYSTEM_PROGRAM_DIRS: &[&str] = &[
@@ -24,11 +24,10 @@ const SYSTEM_PROGRAM_DIRS: &[&str] = &[
 #[must_use]
 pub fn find_system_program(name: &str, path_var: Option<&OsStr>) -> Option<PathBuf> {
     let search = path_var.map(std::env::split_paths).into_iter().flatten();
-    search
-        .chain(SYSTEM_PROGRAM_DIRS.iter().map(PathBuf::from))
-        .filter(|dir| dir.is_absolute())
-        .filter_map(|dir| dir.join(name).canonicalize().ok())
-        .find(|program| is_executable(program) && belongs_to_system(program))
+    let dirs = search.chain(SYSTEM_PROGRAM_DIRS.iter().map(PathBuf::from));
+    programs_in(dirs, name)
+        .filter_map(|program| program.canonicalize().ok())
+        .find(|real| belongs_to_system(real))
 }
 
 /// Whether only root can change or replace `real`, a path without links.

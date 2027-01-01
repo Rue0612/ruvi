@@ -22,10 +22,7 @@ impl ModalEngine {
         }
         let keys: Vec<KeyPress> = keys.chars().map(key_for).collect();
         // `:norm!`: only the keys Vim has, not the shortcuts on top.
-        let shortcuts = (!remap).then(|| {
-            let builtin = KeymapRegistry::with_leaders(Leaders::DEFAULT);
-            std::mem::replace(&mut self.registry, builtin)
-        });
+        let shortcuts = (!remap).then(|| self.without_shortcuts());
         // Keys such as `gj` ask where lines are on the screen.
         let held = editor.release_layout();
         let was_feeding = std::mem::replace(&mut self.feeding_keys, true);

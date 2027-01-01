@@ -3,17 +3,22 @@
 //! file, and its answers stay in memory while Ruvi is open.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use ruvi_core::editor::{BufferId, EditorState, TabId};
-use ruvi_core::flow::HOST_OWNER;
-use ruvi_core::pull_request::{CodeChange, CodeFile, PullRequestCode};
+use ruvi_core::flow::map::GROUP_ID_PREFIX;
+use ruvi_core::flow::{FlowNodeState, FlowPaths, HOST_OWNER};
+use ruvi_core::pull_request::{CodeChange, CodeFile, PullRequestCode, PullRequestText};
 use ruvi_core::review::{HunkDecision, ReviewFile, ReviewSession};
 use ruvi_core::visible_text::visible_text;
 
 use super::host_ui::PluginUi;
+pub(crate) use super::pull_end::ReadingEnd;
+use super::pull_end::notes_of;
+use super::pull_explain::{explanations, introduction};
 use super::pull_nodes::{answer_of, file_nodes, map_of};
+use super::pull_paths::path_nodes;
+use super::pull_steps::Explained;
 use super::review::PluginReviews;
 use super::review_actions::Tally;
 use super::review_runs::when_in;
@@ -24,8 +29,11 @@ pub(crate) const READ: &str = "pull_request.read";
 pub(super) const ONLY_READ: &str = "Reading only: nothing here changes the code";
 /// Told on the first box when nothing waits.
 const ALL_READ: &str = "You read all of it: <leader>hf shows your notes";
-/// Characters of a commit's name that tell it from the others.
-const SHORT_COMMIT: usize = 7;
+/// Why explanations are of no use when none of their places changed.
+const ABOUT_OTHERS: &str = "they are about none of these changes";
+/// What the answers count.
+const FILE: &str = "file";
+const STEP: &str = "step";
 
 /// What Ruvi knows of a file of a pull request beside its text.
 #[derive(Clone, Debug)]
@@ -44,11 +52,20 @@ pub(super) struct PullReading {
     repository: String,
     pub(super) base: String,
     pub(super) is_usual_base: bool,
+    /// Its title, or what its first commit says when no list brought one.
     pub(super) subject: String,
     commit: String,
     page: String,
     /// One for each file of the review, in its order.
     pub(super) files: Vec<FileFacts>,
+    /// What its author says about it.
+    pub(super) text: Option<PullRequestText>,
+    /// The first of that.
+    pub(super) introduction: Option<String>,
+    /// Its steps, when its author's agent explained it (decision 0093).
+    pub(super) explained: Option<Explained>,
+    /// Why there are none, when there is an explanation.
+    pub(super) unreadable: Option<String>,
 }
 
 impl PullReading {
@@ -70,41 +87,8 @@ impl PullReading {
 pub(super) struct PullReadings {
     /// By review id.
     open: BTreeMap<u64, PullReading>,
-    /// By repository and number.
-    closed: BTreeMap<(String, u32), Vec<ReviewFile>>,
-}
-
-/// What the user thinks of a pull request.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct ReadingEnd {
-    pub(crate) number: u32,
-    pub(crate) page: String,
-    commit: String,
-    /// Its files, by answer.
-    pub(crate) tally: Tally,
-    /// Where a change is needed (`path:line`), and why.
-    pub(crate) notes: Vec<(String, String)>,
-    /// Whether it shows by itself after the last answer.
-    pub(crate) after_last: bool,
-}
-
-impl ReadingEnd {
-    /// The notes, to paste where the author reads.
-    pub(crate) fn text(&self) -> String {
-        let commit = self.commit.get(..SHORT_COMMIT).unwrap_or(&self.commit);
-        let mut text = format!("Notes on {} at {commit}:\n\n", self.page);
-        for (place, why) in &self.notes {
-            let _ = writeln!(text, "- `{place}`: {why}");
-        }
-        match self.tally.pending {
-            0 => {}
-            1 => text.push_str("\nNot read yet: 1 file.\n"),
-            n => {
-                let _ = writeln!(text, "\nNot read yet: {n} files.");
-            }
-        }
-        text
-    }
+    /// By repository and number, with the commit that was read.
+    closed: BTreeMap<(String, u32), (String, Tally, Vec<ReviewFile>)>,
 }
 
 /// The folder that the files of a pull request are shown in. There is none:
@@ -130,27 +114,6 @@ fn review_file(root: &Path, file: &CodeFile) -> ReviewFile {
     shown
 }
 
-/// Where a change is needed in `file`, and why: one note for each reason.
-fn notes_of(path: &str, file: &ReviewFile) -> Vec<(String, String)> {
-    let mut notes: Vec<(String, String)> = Vec::new();
-    for hunk in &file.hunks {
-        let diff = hunk.diff;
-        let why = file.reasons.get(&(diff.old_start, diff.old_count));
-        let Some(why) = why.filter(|_| hunk.decision == HunkDecision::Rejected) else {
-            continue;
-        };
-        if !notes.iter().any(|(_, known)| known == why) {
-            let line = if file.deletes() {
-                diff.old_start
-            } else {
-                diff.new_start
-            };
-            notes.push((format!("{path}:{}", line + 1), why.clone()));
-        }
-    }
-    notes
-}
-
 impl PluginReviews {
     /// Whether review `id` is only read.
     pub(super) fn is_read_only(&self, id: u64) -> bool {
@@ -161,6 +124,25 @@ impl PluginReviews {
     /// The pull request that review `id` reads.
     pub(super) fn reading(&self, id: u64) -> Option<&PullReading> {
         self.readings.open.get(&id)
+    }
+
+    /// What the answers to review `id` are about.
+    fn unit(&self, id: u64) -> &'static str {
+        let reading = self.reading(id);
+        let explained = reading.is_some_and(|reading| reading.explained.is_some());
+        if explained { STEP } else { FILE }
+    }
+
+    /// The answers to review `id` so far: of an explained pull request, one
+    /// for each step.
+    pub(super) fn tally(&self, id: u64) -> Tally {
+        let Some(session) = self.store().sessions().iter().find(|s| s.id == id) else {
+            return Tally::default();
+        };
+        match self.reading(id).and_then(|r| r.explained.as_ref()) {
+            Some(explained) => Tally::of_answers(explained.answers(session)),
+            None => Tally::of(session),
+        }
     }
 
     /// What the statusline calls file `file` of read review `id`.
@@ -176,12 +158,27 @@ impl PluginReviews {
         if !self.is_read_only(id) {
             return false;
         }
+        let tally = self.tally(id);
         let session = self.store.remove(id);
         if let Some((session, reading)) = session.zip(self.readings.open.remove(&id)) {
             let key = (reading.repository, reading.number);
-            self.readings.closed.insert(key, session.files);
+            self.readings
+                .closed
+                .insert(key, (reading.commit, tally, session.files));
         }
         true
+    }
+
+    /// The commit of pull request `number` of `repository` that the user read
+    /// last, and their answers. `None` when they opened none since Ruvi
+    /// started.
+    pub(super) fn progress(&self, repository: &str, number: u32) -> Option<(&str, Tally)> {
+        if let Some(id) = self.reads(repository, number) {
+            return Some((&self.reading(id)?.commit, self.tally(id)));
+        }
+        let key = (repository.to_owned(), number);
+        let (commit, tally, _) = self.readings.closed.get(&key)?;
+        Some((commit, *tally))
     }
 
     /// The review that reads pull request `number` of `repository`.
@@ -204,7 +201,11 @@ impl PluginUi {
     ) -> Option<String> {
         let (name, commit) = (format!("#{}", code.number), code.commit.clone());
         let open = self.reviews.reads(&code.repository, code.number);
-        let is_same = |r: &PullReading| r.commit == commit && r.base == code.base;
+        // What the author says can change without a commit.
+        let is_same = |r: &PullReading| {
+            let says_same = code.text.is_none() || r.text == code.text;
+            r.commit == commit && r.base == code.base && says_same
+        };
         if let Some(id) = open
             && self.reviews.reading(id).is_some_and(is_same)
         {
@@ -225,18 +226,27 @@ impl PluginUi {
         if let Some(back) = back {
             map.came_from = back;
         }
+        // Reading starts where something happens, not at what it is about.
+        let mut flows = self.flows.sessions().iter();
+        let paths = flows
+            .find(|f| f.id == map.flow)
+            .and_then(|f| f.paths.as_ref());
+        if let Some(first) = paths.and_then(|paths| paths.paths.first()) {
+            map.view.selected = Some(format!("{GROUP_ID_PREFIX}{}", first.label));
+        }
         if go {
             let _ = editor.switch_tab(tab);
             // The map is on the screen now, not only wanted there.
             let _ = self.sync_maps(editor);
         }
-        let tally = Tally::of(self.reviews.store.get_mut(review)?);
+        let tally = self.reviews.tally(review);
         let answered = tally.accepted + tally.rejected;
         if answered > 0 {
             let all = answered + tally.pending;
             return Some(format!(
-                "{name}: {} of {all} files wait for you",
-                tally.pending
+                "{name}: {} of {all} {}s wait for you",
+                tally.pending,
+                self.reviews.unit(review)
             ));
         }
         (!go).then(|| format!("{name} is ready in another tab"))
@@ -247,7 +257,8 @@ impl PluginUi {
         let root = shown_root(&code);
         let mut files: Vec<_> = code.files.iter().map(|f| review_file(&root, f)).collect();
         let key = (code.repository.clone(), code.number);
-        for old in self.reviews.readings.closed.get(&key).into_iter().flatten() {
+        let closed = self.reviews.readings.closed.get(&key);
+        for old in closed.into_iter().flat_map(|(.., files)| files) {
             if let Some(file) = files.iter_mut().find(|file| file.path == old.path) {
                 file.take_over(old);
             }
@@ -261,6 +272,19 @@ impl PluginUi {
             ..ReviewSession::default()
         });
         let page = code.page();
+        let sessions = self.reviews.store.sessions();
+        let session = sessions.iter().find(|s| s.id == review);
+        let session = session.expect("just inserted");
+        let body = code.text.as_ref().map(|text| text.body.as_str());
+        let introduction = body.and_then(introduction);
+        let (explained, unreadable) = match body.and_then(explanations) {
+            None => (None, None),
+            Some(Err(why)) => (None, Some(why)),
+            Some(Ok(said)) => match Explained::new(&said, session, &code) {
+                Some(explained) => (Some(explained), None),
+                None => (None, Some(ABOUT_OTHERS.to_owned())),
+            },
+        };
         let mut when = when_in(&code.manifests);
         let facts = code.files.into_iter().map(|file| FileFacts {
             // A file that goes runs no more.
@@ -277,13 +301,17 @@ impl PluginUi {
             repository: code.repository,
             base: code.base,
             is_usual_base: code.is_usual_base,
-            subject: code.subject,
+            subject: code
+                .text
+                .as_ref()
+                .map_or(code.subject, |text| text.title.clone()),
             commit: code.commit,
             page,
+            text: code.text.clone(),
+            introduction,
+            explained,
+            unreadable,
         };
-        let sessions = self.reviews.store.sessions();
-        let session = sessions.iter().find(|s| s.id == review);
-        let session = session.expect("just inserted");
         let opened = self.flows.open_own(map_of(session, &reading));
         self.reviews.readings.open.insert(review, reading);
         if let Err(why) = opened {
@@ -326,15 +354,13 @@ impl PluginUi {
 
     /// Closes the pull request that review `id` reads, and says how to go on.
     pub(super) fn quit_reading(&mut self, id: u64, editor: &mut EditorState) -> Option<String> {
-        let (number, all) = self
-            .reviews
-            .reading(id)
-            .map(|r| (r.number, r.files.len()))?;
-        let pending = Tally::of(self.reviews.store.get_mut(id)?).pending;
+        let number = self.reviews.reading(id)?.number;
+        let (tally, unit) = (self.reviews.tally(id), self.reviews.unit(id));
+        let all = tally.accepted + tally.rejected + tally.pending;
         let _ = self.close_map_of(id, editor);
-        let left = match pending {
+        let left = match tally.pending {
             0 => "all of it read".to_owned(),
-            n => format!("{n} of {all} files not read"),
+            n => format!("{n} of {all} {unit}s not read"),
         };
         Some(format!(
             "Closed #{number}, {left}. `:pullrequest {number}` opens it again with your answers"
@@ -367,7 +393,8 @@ impl PluginUi {
             number: reading.number,
             page: reading.page.clone(),
             commit: reading.commit.clone(),
-            tally: Tally::of(session),
+            tally: self.reviews.tally(id),
+            unit: self.reviews.unit(id),
             notes: files
                 .flat_map(|(facts, file)| notes_of(&facts.path, file))
                 .collect(),
@@ -392,10 +419,14 @@ impl PluginUi {
 
 impl Tally {
     /// The answers about the files of a pull request.
-    pub(super) fn of_files(session: &ReviewSession) -> Self {
+    pub(super) fn of_files(files: &[ReviewFile]) -> Self {
+        Self::of_answers(files.iter().map(answer_of))
+    }
+
+    fn of_answers(answers: impl IntoIterator<Item = HunkDecision>) -> Self {
         let mut tally = Self::default();
-        for file in &session.files {
-            *match answer_of(file) {
+        for answer in answers {
+            *match answer {
                 HunkDecision::Accepted => &mut tally.accepted,
                 HunkDecision::Rejected => &mut tally.rejected,
                 HunkDecision::Pending => &mut tally.pending,
@@ -405,12 +436,20 @@ impl Tally {
     }
 }
 
-/// The map's own nodes for the files of `session`, when it is only read.
+/// The map's own nodes for `session`, when it is only read, and the paths
+/// they are on when it is explained.
 pub(super) fn nodes_of(
     session: &ReviewSession,
     reviews: &PluginReviews,
-) -> Option<Vec<ruvi_core::flow::FlowNodeState>> {
-    Some(file_nodes(session, reviews.reading(session.id)?))
+) -> Option<(Vec<FlowNodeState>, Option<FlowPaths>)> {
+    let reading = reviews.reading(session.id)?;
+    Some(match &reading.explained {
+        Some(explained) => {
+            let (nodes, paths) = path_nodes(explained, session, reading);
+            (nodes, Some(paths))
+        }
+        None => (file_nodes(session, reading), None),
+    })
 }
 
 #[cfg(test)]

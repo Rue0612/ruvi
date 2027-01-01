@@ -14,13 +14,14 @@ A plugin can do nothing by default. It gets a capability only if its manifest re
 - `packages-write` — Change packages; Ruvi asks before any removal and any change to a plugin
 - `review` — Propose edits for the user to accept or reject; needs `project-read` too
 - `open-links` — Ask the user to open a web page in their browser; Ruvi shows the address and asks every time. It gives no way to a site, which is `sites` below
+- `pull-requests` — Answer Ruvi's list of the project's open pull requests (`:help pull-requests`). It learns the name of the repository, never its code
 - `project-read` — Read the project's files
 - `project-write` — Create and change the project's files
 - `exec` — Start other programs
 - `listen-local` — Listen on a Unix socket in its data directory
 - `terminal-look` — Read the settings of your terminal and your fonts, to make a picture that looks like it (`:help plugin-sandbox`)
 
-Ruvi checks the first eight on every call. The sandbox enforces the last five, on Linux only. None is for changing the project's `.git`. No capability gives the internet: see `:help plugin-sites`.
+Ruvi checks the first nine on every call. The sandbox enforces the last five, on Linux only. None is for changing the project's `.git`. No capability gives the internet: see `:help plugin-sites`.
 
 ## `ruvi-plugin.toml`
 
@@ -326,7 +327,7 @@ sites = ["api.example.com"]
 - Saving `config.toml` applies the list at once. A removed site also loses the connections already open to it.
 - The plugin's service reaches the same sites, and those in `sites` of each sidecar's table (`[plugin.<name>.config.<key>.<sidecar>]`, with or without a `url`), which the plugin itself doesn't. While it runs, a site you remove closes at once, and a new one counts from its next start. An entry in `projects` with `sites = []` closes only the plugin's own: to close those of the sidecars in a folder, give the entry its own `config.<key>` too. It can't tell Ruvi which of its programs asks, so keeping them apart is its own work.
 - Write each name in full: `example.com` doesn't include `api.example.com`. `*`, addresses, ports, paths and names on your own network are refused.
-- The plugin has no network. Its only way out is a filter that Ruvi runs, which opens HTTPS (port 443) to the allowed sites and answers `403` to the rest. Programs it starts have the same limit.
+- The plugin has no network. Its only way out is a filter that Ruvi runs, which opens HTTPS (port 443) to the allowed sites and answers `403` to the rest. Ruvi says once what it turned away, in the message line and `:messages`, or in `services.log` for a service: up to 32 per run of Ruvi or of the service. Programs it starts have the same limit.
 - Ruvi gives the filter's address in `HTTPS_PROXY`. A program that ignores this variable doesn't connect. Plain HTTP, UDP, DNS and SSH never do.
 - The filter doesn't read what is sent, so an allowed site can receive anything the plugin can read.
 - It needs bubblewrap. Without it, and on macOS and Windows, a plugin that lists sites doesn't start, even with `allow_unsandboxed`.
@@ -469,9 +470,10 @@ rules = { file = "~/rules.md" }
 - `home/action` — `{ "tab", "action" }`. The user chose a menu line of a home tab
 - `ui/input/closed` — `{ "input" }`. Its tab closed
 - `review/resolved` — `{ "review", "decision": "accepted"|"partial"|"rejected", "applied": [{ "path"?, "buffer"?, "version"?, "deleted"?, "acceptedHunks", "rejectedHunks", "rejectionReasons"?: [{ "baseLine", "baseLines", "reason" }], "text"? }], "pullRequest"?: { "repository", "base", "branch", "commit", "ticket" } }`. `baseLine` is the hunk's first line before the change (starting at 1), `baseLines` how many it replaces, and `reason` the user's words (1000 characters at most). `deleted: true` means the file went to the trash. With `pullRequest`, the accepted changes are in `commit`, on the new branch `branch` of `repository` (`owner/name`), and **not** in the user's files. `text` is then what the review accepted of each file, whole and with `\n` line ends, and `deleted: true` a deletion in the pull request (`Pull requests of a review` below)
+- `pull-request/list` (request) — `{ "repository" }`, as `owner/name`: the user looks at the list you asked for with `pull-request/browse`, or refreshes it. Answer within two minutes `{ "pulls": [{ "number", "title", "body"?, "bodyCut"?, "author", "bot"?, "base", "commit", "draft"?, "updatedAt"? }], "signedIn"?, "more"? }`: the open ones, the last changed first, 100 at most. `body` is its text in Markdown, `bodyCut` says that this is only the start of it, `base` the branch it goes into, `commit` its newest one, and `updatedAt` seconds since 1970. `more` says that there are others. The message of an error is shown in the list. Needs `pull-requests`
 - `review/undone` — `{ "review", "files": [{ "path", "buffer"?, "undone" }] }`. After `review/resolved`, accepted code left the user's files (`undone: true`: they undid it, or closed or reloaded the file unsaved) or came back (`false`: they redid it, or went back to that text). Without `buffer` the file is closed
 
-All but the first two are notifications. A plugin that isn't running misses them.
+All but the first two and `pull-request/list` are notifications. A plugin that isn't running misses them.
 
 ### Plugin → Ruvi
 
@@ -504,6 +506,7 @@ All but the first two are notifications. A plugin that isn't running misses them
 | `ui/pending` | `ui` | `{ "items": [{ "id", "kind", "text", "place"? }] }` → `null`. What waits for the user outside your open chats, replacing the last set (up to 200). `kind` is one word of up to 12 characters, and the others one line of up to 256. List nothing that `chat/pending` already has |
 | `tab/focus` | `ui` | `{ "tab", "block"? }` → `null`. `block` also selects that block of the tab's chat. Goes to a tab the plugin opened |
 | `browser/open` | `open-links` | `{ "url" }` → `{ "opened" }`. Asks the user to open a web page in their browser, showing the site and the address. `opened` is `false` when they say no or copy the address instead, and `true` once the browser's command started. Only `https://`, up to 1,000 characters, and the site is a plain host name: no user, port or IP in brackets |
+| `pull-request/browse` | `pull-requests` | → `null`. Shows the open pull requests of the project in a tab that Ruvi draws, with its own keys, and asks you for them with `pull-request/list` |
 | `service/start` | a `[plugin.<name>.service]` section | → `{ "state": "started"\|"running", "updatePending" }`. Starts the plugin's service if it isn't running (`:help plugin-service`). `updatePending` is `true` when the one that runs has another version or other permissions than a new one would |
 | `home/update` | `ui` | `{ "tab", "logo"?, "status"?, "accent"?, "message"?, "menu"? }` → `null`. Replaces what a home tab shows |
 | `home/close` | `ui` | `{ "tab" }` → `null` |
@@ -558,7 +561,7 @@ A view is a window Ruvi draws for the plugin, in the theme's colors:
 
 `cols` is how many columns a line has before it wraps and `rows` how many rows of content can show at once, above the keys. Lay lines out for them; without them, as from an older Ruvi, don't assume a size. A column is a terminal cell: a wide character, such as `漢`, takes two.
 
-Ruvi scrolls (`j`/`k`, arrows, `<C-d>`/`<C-u>`, `g`/`G`, wheel), closes with `q`/`<Esc>`, closes with `:` too and opens the command line (not a view with a `field`, nor one whose `keys` have `:`), lists the keys at the bottom (`<CR>` as `Enter`, `<C-r>` as `Ctrl-r`), and says which part of a long list shows. A left click on a line of a list that the cursor may stop on moves it there, and presses the view's `<CR>` key if it declares one. Panels cover the editor. The newest view has the keyboard. `ui/update` replaces everything. Control and invisible characters show their code (`:help invisible`). Limits: 8 views per plugin and 10,000 lines per view.
+Ruvi scrolls (`j`/`k`, arrows, `<C-d>`/`<C-u>`, `g`/`G`, wheel), closes with `q`/`<Esc>`, closes with `:` too and opens the command line (not a view with a `field`, nor one whose `keys` have `:`), lists the keys at the bottom (`<CR>` as `Enter`, `<C-r>` as `Ctrl-r`), and says which part of a long list shows. A left click on a line of a list that the cursor may stop on moves it there, and presses the view's `<CR>` key if it declares one. Panels cover the editor. The newest view has the keyboard. `ui/update` replaces everything. The cursor stays on its line while there is one. A view with nothing to choose stays scrolled where it was while its `title` is the same, and starts at the top with another one: give each page a title of its own. Control and invisible characters show their code (`:help invisible`). Limits: 8 views per plugin and 10,000 lines per view.
 
 #### A text field (`plugin-field`)
 

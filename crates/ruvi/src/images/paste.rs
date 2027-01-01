@@ -9,6 +9,8 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use ruvi_core::sandbox::find_user_program;
+
 use super::info::{self, Kind};
 
 /// Longest a clipboard program may take before the editor gives up.
@@ -92,17 +94,15 @@ fn read_clipboard(command: &[String], max_bytes: u64) -> Result<Vec<u8>, String>
     let Some((program, args)) = command.split_first() else {
         return Err("pasting images is off (`[images] paste`)".to_owned());
     };
-    let mut child = Command::new(program)
+    let found = find_user_program(program).ok_or_else(|| not_found(program))?;
+    let mut child = Command::new(found)
         .args(args)
         .current_dir(START_DIR)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|err| match err.kind() {
-            io::ErrorKind::NotFound => not_found(program),
-            _ => format!("could not start `{program}`: {err}"),
-        })?;
+        .map_err(|err| format!("could not start `{program}`: {err}"))?;
     let deadline = Instant::now() + PASTE_TIMEOUT;
     let written = read_on_thread(child.stdout.take(), max_bytes + 1, Rest::Leave);
     let said = read_on_thread(child.stderr.take(), MAX_SAID_BYTES, Rest::Discard);

@@ -294,6 +294,9 @@ fn a_failed_change_shows_a_clear_error_on_its_row() {
             s.failures.insert(key, error.unwrap());
         }
     }
+    crate::features::readable_tests::assert_reads("a failed package", |grid, theme| {
+        rig.screen.render_into_grid(grid, theme);
+    });
     let text = rig.text();
     assert!(text.contains("failed"), "{text}");
     assert!(text.contains("cargo is not installed"), "{text}");

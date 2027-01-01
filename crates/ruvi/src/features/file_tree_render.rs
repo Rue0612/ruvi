@@ -1,9 +1,9 @@
 //! Draws the [`FileTree`] in the shared box (decision 0099).
 
-use ruvi_core::git_signs::FileState;
 use ruvi_tui::ui::{
     Block, BlockRow, CellGrid, CellModifiers, Color, CursorShape, Span, UiTheme, diagnostic_fg,
-    diagnostic_sign, draw_block, file_icon, put_spans, select_block_row,
+    diagnostic_sign, draw_block, file_icon, file_state_fg, file_state_letter, put_spans,
+    select_block_row,
 };
 
 use super::layout::Layout;
@@ -58,7 +58,7 @@ impl FileTree {
             if list.height > 0 {
                 let message = [(
                     self.empty_state_message(),
-                    theme.gutter_fg,
+                    theme.readable(theme.gutter_fg, theme.block_bg()),
                     CellModifiers::NONE,
                 )];
                 let width = usize::from(list.width);
@@ -80,11 +80,10 @@ impl FileTree {
             } else {
                 BlockRow::plain(theme.block_bg())
             };
-            let mark = self.marks.of(&entry.path).map(|state| match state {
-                FileState::Modified => ("M", theme.git.changed),
-                FileState::Added => ("A", theme.git.added),
-                FileState::Untracked => ("?", theme.git.added),
-            });
+            let mark = self
+                .marks
+                .of(&entry.path)
+                .map(|state| (file_state_letter(state), file_state_fg(state, theme)));
             let problem = self.problems.of(entry);
             let marks = match (problem, mark) {
                 (Some(_), _) => 2,
@@ -153,7 +152,11 @@ impl FileTree {
             CellModifiers::NONE
         };
         let mut spans = vec![
-            (GUIDE.repeat(entry.depth), look.fg(theme.gutter_fg), base),
+            (
+                GUIDE.repeat(entry.depth),
+                look.line_fg(theme.gutter_fg),
+                base,
+            ),
             (self.entry_icon(entry), icon_fg, look.weight(base)),
         ];
         match found(&entry.name, &self.filter_query) {
@@ -189,7 +192,11 @@ impl FileTree {
         let count_cols = u16::try_from(display_width(&count)).unwrap_or(width);
         let room = width.saturating_sub(count_cols.saturating_add(2));
         let at = col + width.saturating_sub(count_cols + 1);
-        let span = [(count, theme.gutter_fg, CellModifiers::NONE)];
+        let span = [(
+            count,
+            theme.readable(theme.gutter_fg, theme.float_bg),
+            CellModifiers::NONE,
+        )];
         put_spans(
             grid,
             row,

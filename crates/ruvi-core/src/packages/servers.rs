@@ -25,6 +25,7 @@ pub use super::download::sha256_file;
 use super::download::{fetch, make_executable, run_in, run_to_file, verify_sha256};
 use super::limits::{self, PACKAGE_LIMITS};
 use super::{PackageError, valid_name};
+use crate::sandbox::{find_user_program, programs_in};
 
 /// File name of the manifest inside an installed server package.
 pub const SERVER_MANIFEST: &str = "server.toml";
@@ -183,7 +184,7 @@ impl ServerSpec {
             .collect();
         let present: Vec<&(&str, String)> = known
             .iter()
-            .filter(|(manager, _)| find_program(manager, &[]).is_some())
+            .filter(|(manager, _)| find_user_program(manager).is_some())
             .collect();
         let shown: Vec<&(&str, String)> = if present.is_empty() {
             known.iter().collect()
@@ -396,50 +397,19 @@ pub fn installed_server_bin(servers_dir: &Path, name: &str) -> Option<PathBuf> {
     bin.is_file().then_some(bin)
 }
 
-/// Finds `program` in `extra_paths` (searched first) and then `$PATH`.
-/// A `program` containing a path separator is returned as is if it exists.
-#[must_use]
-pub fn find_program(program: &str, extra_paths: &[PathBuf]) -> Option<PathBuf> {
-    if program.is_empty() {
-        return None;
-    }
+/// The executable of a server in `extra_paths` or else in `path_var`. One
+/// that the user gave as a path is taken as it is, if it exists.
+fn system_server_bin(
+    program: &str,
+    extra_paths: &[PathBuf],
+    path_var: Option<&OsStr>,
+) -> Option<PathBuf> {
     let as_path = Path::new(program);
     if as_path.components().count() > 1 {
         return as_path.is_file().then(|| as_path.to_path_buf());
     }
-    let path_var = std::env::var_os("PATH").unwrap_or_default();
-    let dirs = extra_paths
-        .iter()
-        .cloned()
-        .chain(std::env::split_paths(&path_var))
-        // A relative one could come from the project.
-        .filter(|dir| dir.is_absolute());
-    let exts: &[&str] = if cfg!(windows) {
-        &["", ".exe", ".cmd", ".bat"]
-    } else {
-        &[""]
-    };
-    for dir in dirs {
-        for ext in exts {
-            let candidate = dir.join(format!("{program}{ext}"));
-            if is_executable(&candidate) {
-                return Some(candidate);
-            }
-        }
-    }
-    None
-}
-
-#[cfg(unix)]
-fn is_executable(path: &Path) -> bool {
-    use std::os::unix::fs::PermissionsExt;
-    path.metadata()
-        .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
-}
-
-#[cfg(not(unix))]
-fn is_executable(path: &Path) -> bool {
-    path.is_file()
+    let dirs = path_var.map(std::env::split_paths).into_iter().flatten();
+    programs_in(extra_paths.iter().cloned().chain(dirs), program).next()
 }
 
 /// Where a server's executable was found.
@@ -471,7 +441,11 @@ pub fn locate_server(
 ) -> Option<ServerLocation> {
     installed_server_bin(servers_dir, &spec.name)
         .map(ServerLocation::Installed)
-        .or_else(|| find_program(spec.program(), extra_paths).map(ServerLocation::System))
+        .or_else(|| {
+            let path_var = std::env::var_os("PATH");
+            system_server_bin(spec.program(), extra_paths, path_var.as_deref())
+                .map(ServerLocation::System)
+        })
 }
 
 /// Downloads and installs server `name` from `catalog` into

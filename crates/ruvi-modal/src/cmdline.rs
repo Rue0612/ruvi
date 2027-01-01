@@ -6,6 +6,9 @@ use ruvi_core::project::shown_from_cwd;
 use super::*;
 use crate::ex::Typed;
 
+/// Said when `sa` got a search that came back to the cursor.
+const NOTHING_TO_SURROUND: &str = "Nothing to surround: the match is at the cursor";
+
 impl ModalEngine {
     pub(crate) fn on_cmdline_changed(&mut self, editor: &mut EditorState) {
         match self.cmdline_kind {
@@ -359,7 +362,7 @@ impl ModalEngine {
         jump: SearchJump,
         dir: SearchDirection,
     ) -> Result<DispatchOutcome, ModalError> {
-        if let Some(op) = self.grammar.pending_op.take() {
+        if let Some(pending) = self.grammar.pending_op.take() {
             let op_c = self.grammar.op_count.take().unwrap_or(1);
             let reg = self.grammar.pending_register.take();
             self.grammar.clear();
@@ -367,23 +370,30 @@ impl ModalEngine {
             self.mode = Mode::Normal;
 
             let target = jump.match_info.start_char;
-            let (start, end) = if target >= orig_cursor {
-                (orig_cursor, target)
-            } else {
-                (target, orig_cursor)
-            };
-            if start < end {
-                let buf = editor.active_buffer();
-                let (start_row, _) = char_idx_to_row_char_col(buf, start);
-                let (end_row, _) = char_idx_to_row_char_col(buf, end);
-                let range = ResolvedRange {
-                    start,
-                    end,
-                    start_row,
-                    end_row,
-                    shape: RangeShape::Charwise,
-                };
-                self.apply_resolved_range_operator(editor, &op, reg, op_c, None, range)?;
+            let (start, end) = (orig_cursor.min(target), orig_cursor.max(target));
+            match pending {
+                PendingOperator::Builtin(op) if start < end => {
+                    let buf = editor.active_buffer();
+                    let (start_row, _) = char_idx_to_row_char_col(buf, start);
+                    let (end_row, _) = char_idx_to_row_char_col(buf, end);
+                    let range = ResolvedRange {
+                        start,
+                        end,
+                        start_row,
+                        end_row,
+                        shape: RangeShape::Charwise,
+                    };
+                    self.apply_resolved_range_operator(editor, op, reg, op_c, None, range)?;
+                }
+                PendingOperator::SurroundAdd if start < end => {
+                    let span = OperatorTarget::Span { start, end };
+                    self.grammar.await_surround_char(span);
+                }
+                PendingOperator::SurroundAdd => {
+                    self.grammar.surround_count = None;
+                    self.show_error(NOTHING_TO_SURROUND.to_owned());
+                }
+                PendingOperator::Builtin(_) => {}
             }
             self.sync_search_highlights(editor, None);
             return Ok(DispatchOutcome::Continue);
@@ -412,11 +422,11 @@ impl ModalEngine {
         Ok(DispatchOutcome::Continue)
     }
 
-    /// Highlights the search in the file the user went to, if the matches on
-    /// record are another file's. Call before drawing.
+    /// Highlights the search in the text as it is now, if the matches on
+    /// record are of another file or from before a change. Call before drawing.
     pub fn follow_active_buffer(&mut self, editor: &mut EditorState) {
         self.follow_substitute_marks(editor);
-        if editor.search_buffer() != editor.active_buffer_id() {
+        if !editor.search_is_current() {
             self.sync_search_highlights(editor, None);
         }
     }

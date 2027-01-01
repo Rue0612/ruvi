@@ -5,7 +5,6 @@
 
 mod board;
 mod card_beside;
-mod card_contrast;
 mod card_detail;
 mod card_folder;
 mod card_ink;
@@ -24,8 +23,9 @@ mod cards;
 mod folder_row;
 mod folders;
 mod grid_links;
-mod layers;
-mod map;
+pub(super) mod layers;
+pub(super) mod map;
+mod path_joints;
 mod place;
 mod step_card;
 mod tree_box;

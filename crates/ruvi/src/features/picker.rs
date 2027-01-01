@@ -87,6 +87,8 @@ pub(crate) const SYMBOLS_COMMAND: &str = "picker.symbols";
 pub(crate) const PROJECT_SYMBOLS_COMMAND: &str = "picker.project_symbols";
 /// Command that lists the recently used files.
 pub(crate) const RECENT_COMMAND: &str = "picker.recent";
+/// Command that lists the files changed since the last commit.
+pub(crate) const CHANGES_COMMAND: &str = "picker.changes";
 /// Command that lists the open tabs.
 pub(crate) const TABS_COMMAND: &str = "picker.buffers";
 
@@ -443,6 +445,9 @@ mod worker;
 
 #[path = "picker_files.rs"]
 mod files;
+
+#[path = "picker_changes.rs"]
+mod changes;
 
 #[path = "picker_grep.rs"]
 mod grep;

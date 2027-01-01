@@ -1,6 +1,6 @@
 # Themes & Theme Keys
 
-A theme is `~/.config/ruvi/themes/<name>.toml`, chosen with `theme = "<name>"`. Themes reload when saved. These are built in:
+A theme is `~/.config/ruvi/themes/<name>.toml`, chosen with `theme = "<name>"`. Themes reload when saved. `<leader>st` lists them all and shows each one as you move (`:help picker`). These are built in:
 
 - `ruvi-dark` — The default: flat blocks of strong color on `#151515`.
 - `ruvi-light` — The same on white.
@@ -62,7 +62,7 @@ rust = "#fab387"
 - `dialog_match_fg` — Letters that a search found in a list. Left out, `statusline_mode_bg`, and `float_border_fg` in the file tree
 - `more_msg_fg` — Which lines of a long question or window are shown
 - `dialog_selected_bg` — Selected row of a list, menu or dialog
-- `dialog_selected_fg` — Text of that row. With it the row is a full block of color, set apart by a stripe and a gap at its left: all its text is bold and in this color, and only the letters a search found keep their hue, made dark or light enough to read. Pick one with a contrast of 4.5:1 or more. Left out, as in the built-in themes, every text keeps its own color and the row has a thin bar
+- `dialog_selected_fg` — Text of that row. With it the row is a full block of color, set apart by a stripe and a gap at its left: all its text is bold and in this color, and only the letters a search found keep their hue, made dark or light enough to read. Pick one with a contrast of 4.5:1 or more. Left out, as in `catppuccin-mocha` and `high-contrast`, every text keeps its own color, made light or dark enough to read, and the row has a thin bar
 - `mark_sign_fg` — Marks in the sign column
 - `git_add_fg`, `git_change_fg`, `git_delete_fg` — Git signs (`:help git-signs`)
 - `debug_breakpoint_fg`, `debug_condition_fg`, `debug_log_fg` — Breakpoints: plain, with a condition, that print (`:help debug`)
@@ -120,7 +120,7 @@ rust = "#fab387"
 - `map_accepted_bg`, `map_rejected_bg` — With `map_blocks`, `accepted` and `rejected` on a change of a review. Their text is the theme color that reads best on them. Unset, they are `plugin_ok_fg` and `plugin_error_fg`
 - `plugin_accent_fg`, `plugin_key_fg`, `plugin_muted_fg`, `plugin_ok_fg`, `plugin_warn_fg`, `plugin_error_fg`, `plugin_info_fg`, `plugin_brand_fg`, `plugin_brand_dark_fg` — Plugin styles, in windows, home, map and review: `accent`, `key`, `muted`, `ok`, `warn`, `error`, `info`, `brand`, `brand-dark`. `normal` and `title` use `float_fg` and `float_title_fg`. See "Plugin colors" below
 - `transcript_panel_bg`, `transcript_selected_bg` — Chat (`:help harness-chat`): panels, and the selected block. Set both or neither. With neither, they are `float_bg` moved 5% and 12% toward `fg`; with only one, Ruvi warns and ignores it
-- `transcript_selected_fg` — Text of the selected block of a chat. With it the block has one text color, and a stripe and a gap at its left, as a row with `dialog_selected_fg`. Set it together with `transcript_selected_bg`, with a contrast of 4.5:1 or more. Left out, every text keeps its own color
+- `transcript_selected_fg` — Text of the selected block of a chat. With it the block has one text color, and a stripe and a gap at its left, as a row with `dialog_selected_fg`. Set it together with `transcript_selected_bg`, with a contrast of 4.5:1 or more. Left out, every text keeps its own color, made light or dark enough to read
 - `indent_guide_fg` — Indent guides
 - `indent_scope_fg` — Guide and underline of the current scope
 - `todo_fix_fg`, `todo_todo_fg`, `todo_hack_fg`, `todo_warn_fg`, `todo_perf_fg`, `todo_test_fg`, `todo_note_fg`, `todo_keyword_fg` — Todo badges (`:help todo_comments`)
@@ -129,6 +129,7 @@ rust = "#fab387"
 
 - **Set all seven styles or none:** `accent`, `key`, `muted`, `ok`, `warn`, `error` and `info`. With only some, Ruvi warns which ones are missing and ignores them all.
 - **With none,** they come from the theme's own colors: `accent` = `keyword`, `key` = `number`, `muted` = `sign_fg`, `ok` = `string`, `warn` = `diagnostic_warn_fg`, `error` = `diagnostic_error_fg`, `info` = `function`.
+- **Gray text in a box stays readable.** Where `plugin_muted_fg`, `sign_fg`, `gutter_fg` or `which_key_separator_fg` has less than 4.5:1 on the box, Ruvi moves it toward `fg` just enough. A color that reads is used as it is.
 - **The brand colors are optional.** They draw the logo, and default to ruvi's orange (`#E2622A`, `#A8431A`).
 
 A `[plugin.<name>]` table styles one plugin alone. It follows the same rules, wins over the `plugin_*` keys, and adds to the parent theme's table:

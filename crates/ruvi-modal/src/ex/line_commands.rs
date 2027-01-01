@@ -7,7 +7,7 @@ use ruvi_core::registers::RegisterName;
 use super::range::{parse_leading_range, parse_line_addr};
 use super::sort::SortSpec;
 use super::{LineAddr, LineRange, SubstituteFlags, parse_substitute_flags};
-use super::{scan_delimited_segment, split_bar};
+use super::{file_name, scan_delimited_segment, split_bar};
 use crate::actions::{ExCommand, ModalError};
 
 /// A command on a range of lines.
@@ -233,7 +233,7 @@ fn parse_named<'a>(name: &str, args: &'a str) -> Result<(LineOp, &'a str), Modal
             spaces: bang,
             tabstop: parse_tabstop(args)?,
         },
-        "read" => LineOp::ReadFile((!args.is_empty()).then(|| args.to_owned())),
+        "read" => LineOp::ReadFile((!args.is_empty()).then(|| file_name(args))),
         "put" => {
             let (register, args) = parse_register(args)?;
             no_more(args)?;

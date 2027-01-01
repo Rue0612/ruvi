@@ -3,7 +3,7 @@
 use ruvi_core::layout::Rect;
 use ruvi_core::truncate::truncate_end;
 use ruvi_tui::ui::{
-    Block, CellGrid, CellModifiers, CellStyle, Color, PluginRole, UiTheme, draw_block, put_keys,
+    Block, CellGrid, CellModifiers, CellStyle, Color, UiTheme, draw_block, put_keys,
 };
 
 use super::entries::Entry;
@@ -146,7 +146,7 @@ fn draw_header(
             bold,
         );
     }
-    let dim = theme.plugin_fg(PluginRole::Muted);
+    let dim = theme.muted_on(bg);
     put(
         grid,
         (row, x + PART_GAP, end),
@@ -185,7 +185,7 @@ fn draw_entry(
     let fg = if entry.group {
         theme.which_key_group_fg
     } else if entry.value {
-        theme.which_key_separator_fg
+        theme.readable(theme.which_key_separator_fg, bg)
     } else {
         theme.which_key_desc_fg
     };

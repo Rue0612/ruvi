@@ -1,6 +1,6 @@
 # Reading a pull request
 
-`:pullrequest {number} [base]` shows a pull request from GitHub on the map of a [review](review.md). This page says only what is different there. Keys and limits: `:help read-pull-request`. Pictures: default theme, 100×28 cells, with real pull requests.
+`:pullrequest {number} [base]`, or a card of the [list](list-pull-requests.md), shows a pull request from GitHub on the map of a [review](review.md). This page says only what is different there. Keys and limits: `:help read-pull-request`. Pictures: default theme, 100×28 cells, with real pull requests.
 
 ## What it is for
 
@@ -14,7 +14,7 @@ A message says that Ruvi is asking GitHub, and you go on working. If you moved t
 
 ### 2. Map
 
-The first box has the subject of the first commit, how much changes and the base. A base that is not the default branch is in the color of a warning, and a sentence says so. Then come the folders, and a box for each file: new, changed or removed, with its lines. Ruvi makes this map, with nothing from the author but the names.
+The first box has the title of the pull request when it was opened from the [list](list-pull-requests.md), or the subject of its first commit, then how much changes and the base. A base that is not the default branch is in the color of a warning, and a sentence says so. Then come the folders, and a box for each file: new, changed or removed, with its lines. Ruvi makes this map, with nothing from the author but the names.
 
 ![Map by folder](https://raw.githubusercontent.com/Rue0612/ruvi-media/76c215e02db179a6a1ba494cf1d0962aeac67de9/ruvi/read-pull-request/2027-01/1-map.png)
 
@@ -22,7 +22,31 @@ A file that can run by itself has Ruvi's mark `▲ can run` until it has an answ
 
 ![Files that run by themselves](https://raw.githubusercontent.com/Rue0612/ruvi-media/76c215e02db179a6a1ba494cf1d0962aeac67de9/ruvi/read-pull-request/2027-01/2-risks.png)
 
-### 3. One file
+### 3. Map of an explained one
+
+When the text of the pull request has an explanation, the map has two columns. On the left, under "When", are the moments something happens. On the right, under "Then", is what happens next, one step per row, in order. Only the selected step shows its text, so the rest stays short. The first moment is selected when the map opens.
+
+![The steps of one moment](https://raw.githubusercontent.com/Rue0612/ruvi-media/93e63af51a073258e8263fad53d2bf6f0fc874a3/ruvi/explain-pull-request/2027-01-when-then/1-steps.png)
+
+Over the columns, the map says where the pull request goes and whether any file in it runs on its own, both in the color of a warning when they need care. Under "The other changes" are the changes that belong to no moment, and `Not explained`, for the files that nobody explained. Each row on the left counts the steps you answered, with `▲` while one of them can run.
+
+Words between two steps say what the order alone doesn't. In the color of a warning: "If …", where the path splits, and "Ruvi didn't find this link in the code", after a dashed line. In gray: "Also happens when …", where another moment arrives at the same step, and "Goes on with …", where the path goes on in another one. The box of a branch is beside its words, or under them without room.
+
+![A moment that joins another](https://raw.githubusercontent.com/Rue0612/ruvi-media/93e63af51a073258e8263fad53d2bf6f0fc874a3/ruvi/explain-pull-request/2027-01-when-then/2-second-start.png)
+
+"About this pull request" has what the author says about all of it, then what Ruvi checked, each after a line that says whose it is:
+
+![About the pull request](https://raw.githubusercontent.com/Rue0612/ruvi-media/93e63af51a073258e8263fad53d2bf6f0fc874a3/ruvi/explain-pull-request/2027-01-when-then/3-about.png)
+
+The note over the code of a step says where it comes from, the author's words, where it goes on, and what Ruvi found:
+
+![One step](https://raw.githubusercontent.com/Rue0612/ruvi-media/93e63af51a073258e8263fad53d2bf6f0fc874a3/ruvi/explain-pull-request/2027-01-when-then/4-one-step.png)
+
+On the map, a step has Ruvi's mark at the end of its row, for all of its places: `▲ can run` or `✗ needs a change` when one of them has it, and `✓ looks good` only when all of them do. Without room, an answer shows only its sign, but `▲ can run` always has its words:
+
+![Answered steps](https://raw.githubusercontent.com/Rue0612/ruvi-media/93e63af51a073258e8263fad53d2bf6f0fc874a3/ruvi/explain-pull-request/2027-01-when-then/5-answered.png)
+
+### 4. One file
 
 As one change of a review, but the bar says `reading`, and `y` and `n` say "looks good" and "needs a change". The statusline names the pull request and its base before the path. What the lines don't show, such as a file that can now be run, is in the note.
 
@@ -32,13 +56,13 @@ Back on the map, each file says what you think of it: `✓ looks good` or `✗ n
 
 ![Answered files on the map](https://raw.githubusercontent.com/Rue0612/ruvi-media/76c215e02db179a6a1ba494cf1d0962aeac67de9/ruvi/read-pull-request/2027-01/5-answered.png)
 
-### 4. The end
+### 5. The end
 
-After the last file, or on `review.finish`: how many files look good, need a change or were not read, then the notes, each with its place. You can copy them, open the page on GitHub, or keep reading.
+After the last file or step, or on `review.finish`: how many look good, need a change or were not read, then the notes, each with its place. You can copy them, open the page on GitHub, or keep reading.
 
 ![The notes at the end](https://raw.githubusercontent.com/Rue0612/ruvi-media/76c215e02db179a6a1ba494cf1d0962aeac67de9/ruvi/read-pull-request/2027-01/4-end.png)
 
-### 5. Again
+### 6. Again
 
 The same command brings the answers back while Ruvi is open. After new commits, only the files that changed wait again.
 
@@ -48,7 +72,7 @@ Names are for `[keymaps]`. The map's own keys are those of a review.
 
 | Action | Default key | Here |
 | --- | --- | --- |
-| `review.accept_hunk`, `review.reject_hunk` | `y`, `n` | Looks good; needs a change |
+| `review.accept_hunk`, `review.reject_hunk` | `y`, `n` | Looks good; needs a change: a file, or a whole step |
 | `review.finish` | `<leader>hf` | Shows the notes |
 | `review.quit` | `<leader>hq` | Closes it, and keeps the answers |
 | `map.back` | `q` | From the code to the map, and from there closes it |
@@ -63,7 +87,8 @@ Those of a review. On the boxes:
 | Bar of a new file, `✓ looks good` | `plugin_ok_fg` |
 | Bar of a changed file, a base that is not the default one, `▲ can run` | `plugin_warn_fg` |
 | Bar of a removed file, `✗ needs a change` | `plugin_error_fg` |
-| Counts | `plugin_muted_fg` |
+| Counts, most words between steps | `plugin_muted_fg` |
+| "If …", a link that Ruvi did not find, `Not explained` | `plugin_warn_fg` |
 
 ## Idea or terminal
 
@@ -72,6 +97,8 @@ Those of a review. On the boxes:
 - The base is always on the screen.
 - The words are not those of a review: a yes here approves nothing.
 - The end says that nothing is sent, merged or written.
+- The author's words and what Ruvi found are never in one sentence, and each says whose it is.
+- Files that no step explains always show.
 - There is no way to write or send the code, and no plugin or language server gets it.
 - Invisible characters in names show as their codes.
 
@@ -82,10 +109,9 @@ Those of a review. On the boxes:
 | Decided | Record |
 | --- | --- |
 | Read on the review's map, without a login, and only read | [0090](../decisions/0090-read-a-pull-request-on-the-map.md) |
+| Explanations follow the path of the code | [0093](../decisions/0093-explanations-follow-the-path-of-the-code.md) |
 | Answer on the map with `y` and `n` | [0061](../decisions/0061-a-review-is-answered-on-its-map.md) |
 
 ## Not built yet
 
-- The list of open pull requests, with title and text (`T8.24`).
-- Explanations along the path of the code (`T8.25`).
 - Sending the notes as a comment (`T8.25`).

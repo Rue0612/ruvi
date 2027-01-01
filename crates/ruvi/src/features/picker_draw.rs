@@ -5,8 +5,8 @@
 use ruvi_core::layout::Rect;
 use ruvi_core::truncate::truncate_start_slice;
 use ruvi_tui::ui::{
-    BlockRow, CellGrid, CellModifiers, Color, CursorShape, PluginRole, Span as Cells, UiTheme,
-    diagnostic_fg, diagnostic_sign, draw_block, put_spans, select_block_row,
+    BlockRow, CellGrid, CellModifiers, Color, CursorShape, Span as Cells, UiTheme, diagnostic_fg,
+    diagnostic_sign, draw_block, file_state_fg, put_spans, select_block_row,
 };
 
 use super::super::file_tree::display_width;
@@ -72,8 +72,9 @@ fn row_texts(row: &Row<'_>, theme: &UiTheme, look: BlockRow) -> (Text, Option<Te
     let style = |role: Role| {
         let (fg, bold) = match role {
             Role::Text => (theme.float_fg, selected),
-            Role::Muted => (theme.plugin_fg(PluginRole::Muted), false),
+            Role::Muted => (theme.muted_on(look.bg), false),
             Role::Match => (theme.found_fg(theme.statusline_mode_bg), true),
+            Role::Change(state) => (file_state_fg(state, theme), true),
             Role::Icon(kind) => (theme.file_icons.get(kind), false),
         };
         let bold = if bold {
@@ -149,7 +150,9 @@ impl Picker {
             PickerLayout::Palette
         };
         let places = places(layout, (cols, rows), source.len(), (source.title(), keys));
-        grid.dim(theme);
+        if !source.lists_themes() {
+            grid.dim(theme);
+        }
         let inner = draw_block(grid, places.area, &places.block, theme);
         if inner.width == 0 || inner.height == 0 {
             return;
@@ -211,7 +214,7 @@ impl Picker {
             query_room.saturating_sub(1),
             display_width(SCROLL_ELLIPSIS),
         );
-        let muted = theme.plugin_fg(PluginRole::Muted);
+        let muted = theme.muted_on(bg);
         let mut text = Vec::new();
         if scrolled {
             text.push((SCROLL_ELLIPSIS.to_owned(), muted, CellModifiers::NONE));
@@ -251,7 +254,7 @@ impl Picker {
             .list
             .set((list.row, area.col, usize::from(area.width), rows));
         let cols = usize::from(list.width);
-        let muted = theme.plugin_fg(PluginRole::Muted);
+        let muted = theme.muted_on(theme.block_bg());
         let visible = source.rows(scroll..scroll + rows, &self.query);
         if visible.is_empty() {
             let message = empty_state_message(source.display_state(&self.query), &self.query);
