@@ -3,6 +3,9 @@
 
 use std::ops::Range;
 
+/// Draws as a space and isn't one: the braille pattern without dots.
+pub const BLANK_PATTERN: char = '\u{2800}';
+
 /// The standard choice dialog: a centered window with a question and a
 /// list of answers, like `vim.ui.select` in a picker. One answer is
 /// selected; the user moves the selection (keys or mouse wheel), confirms

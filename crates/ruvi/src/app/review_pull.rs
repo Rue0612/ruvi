@@ -2,7 +2,7 @@
 //! question that shows all that leaves the computer, and sending it without
 //! stopping the editor.
 
-use ruvi_core::overlays::DialogChoice;
+use ruvi_core::overlays::{BLANK_PATTERN, DialogChoice};
 use ruvi_core::pull_request::{Identity, Standing, branch_for};
 
 use super::dialog::DialogResolution;
@@ -130,8 +130,29 @@ fn describe_text(pull: &PullRequest, body: &mut Body) {
     } else {
         "Description:"
     });
-    let lines = pull.body.lines().filter(|line| !line.trim().is_empty());
-    body.list(lines.map(str::to_owned));
+    body.list(with_single_gaps(&pull.body));
+}
+
+/// The lines of `text`, where any run of blank ones is one empty line between
+/// two others.
+fn with_single_gaps(text: &str) -> Vec<String> {
+    let is_blank = |line: &str| {
+        line.chars()
+            .all(|c| c.is_whitespace() || c == BLANK_PATTERN)
+    };
+    let mut lines: Vec<String> = Vec::new();
+    let mut gap = false;
+    for line in text.lines() {
+        if is_blank(line) {
+            gap = !lines.is_empty();
+            continue;
+        }
+        if std::mem::take(&mut gap) {
+            lines.push(String::new());
+        }
+        lines.push(line.to_owned());
+    }
+    lines
 }
 
 pub(super) fn choices(pull: &PullRequest) -> Vec<DialogChoice> {

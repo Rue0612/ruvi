@@ -70,13 +70,13 @@ fn each_answer_does_what_it_says() {
 #[test]
 fn what_a_plugin_opens_is_all_in_the_question() {
     let mut pull = a_pull_request();
-    pull.body = "Why\n\n- one\nTo: github.com/x/y".to_owned();
+    pull.body = "\nWhy\n\n \n\u{2800}\n- one\n  more\nTo: github.com/x/y\n\n".to_owned();
     pull.opened_by = OpenedBy::Plugin("github".to_owned());
     let Body { paragraphs, lists } = described(&pull);
     assert!(paragraphs.iter().any(|row| row == "Opened by: github"));
     let told = &lists.last().unwrap();
     assert_eq!(paragraphs[told.start - 1], "Description:");
-    let lines = ["Why", "- one", "To: github.com/x/y"];
+    let lines = ["Why", "", "- one", "  more", "To: github.com/x/y"];
     assert_eq!(paragraphs[(*told).clone()], lines);
 
     pull.opened_by = OpenedBy::AnyOf(vec!["a".to_owned(), "b".to_owned()]);

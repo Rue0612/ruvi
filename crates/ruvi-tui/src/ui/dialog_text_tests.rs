@@ -1,5 +1,6 @@
 use ruvi_core::overlays::{DialogChoice, DialogSnapshot};
 
+use super::question;
 use crate::ui::dialog::render_dialog;
 use crate::ui::grid::CellGrid;
 use crate::ui::render::UiTheme;
@@ -63,6 +64,31 @@ fn a_list_has_no_empty_rows_and_every_row_of_it_is_indented() {
     assert_eq!(row(2), format!("  {}", "x".repeat(8)));
     assert_eq!((row(3), row(4)), ("  b.rs", ""));
     assert_eq!((row(5), row(6)), ("One more:", "  c.rs"));
+}
+
+/// A description keeps its shape, and still never leaves the list.
+#[test]
+fn a_list_keeps_the_start_of_its_rows() {
+    let wide = format!("{}far", " ".repeat(60));
+    let body = ["- one", "  under it", "", "\u{2800} no", &wide, "  a b"];
+    let d = DialogSnapshot::new(
+        "A question",
+        body.map(String::from).into(),
+        vec![DialogChoice::new("No", None)],
+        0,
+    );
+    let rows: Vec<_> = question(&d.with_lists(vec![0..3, 3..6]), 7)
+        .into_iter()
+        .map(|line| line.text)
+        .collect();
+    let under = ["    und", "    er", "    it"];
+    assert_eq!(rows[..1], ["  - one"]);
+    assert_eq!(rows[1..4], under);
+    assert_eq!(rows[4..6], ["  ", "  no"]);
+    assert!(
+        rows[6..].iter().all(|row| row.starts_with("  ")),
+        "{rows:?}"
+    );
 }
 
 /// A title can have more than one row too.
