@@ -167,7 +167,7 @@ external_terminal = ["kitty", "--directory", "{dir}"]
 
 ## Web browser
 
-When a plugin wants to open a web page, such as a sign-in, Ruvi shows the site and the whole address, and opens it only if you say yes. `gx` asks the same about an address in your text. It also opens GitHub's page when you send a review there (`:help review-pull-request`). The command is `browser`:
+When a plugin wants to open a web page, such as a sign-in, Ruvi shows the site and the whole address, and opens it only if you say yes. `gx` asks the same about an address in your text. "Copy the address" copies it whole and opens nothing. Without a system clipboard, as over SSH, Ruvi asks the terminal to copy it and says so, as the terminal doesn't answer. It also opens GitHub's page when you send a review there (`:help review-pull-request`), or ask for the page of a pull request that you read (`:help read-pull-request`). The command is `browser`:
 
 ```toml
 browser = ["firefox", "{url}"]
@@ -236,6 +236,7 @@ Theme keys: `which_key_group_fg` (groups), `which_key_desc_fg`, `which_key_separ
 | --- | --- |
 | `picker.files` / `picker.grep` | Find files / text |
 | `file_tree.toggle` | Open or close the file tree |
+| `context_menu.open` | Open the menu of what is at the cursor (`:help right-click`) |
 | `external_term.open` | Open a terminal |
 | `lsp.hover` / `lsp.signature_help` / `lsp.definition` / `lsp.declaration` / `lsp.implementation` / `lsp.type_definition` / `lsp.references` / `lsp.rename` / `lsp.code_action` / `lsp.format` | Language server requests |
 | `diagnostics.to_loclist` / `diagnostics.float` | Diagnostics in the location list / in a float |
@@ -255,7 +256,7 @@ Theme keys: `which_key_group_fg` (groups), `which_key_desc_fg`, `which_key_separ
 | `cmdline.complete_next` / `complete_prev` | Next / previous `:` candidate |
 | `cmdline.complete_next_or_history` / `complete_prev_or_history` | The same, or history with no popup |
 | `cmdline.complete_dismiss` | Close the `:` popup |
-| `file_tree.close` / `down` / `up` / `top` / `bottom` / `activate` / `collapse_or_parent` / `create` / `rename` / `delete` / `copy` / `cut` / `paste` / `yank_path` / `toggle_hidden` / `filter` / `refresh` / `dismiss` / `leave` / `command_line` | File tree keys |
+| `file_tree.close` / `down` / `up` / `top` / `bottom` / `activate` / `collapse_or_parent` / `create` / `rename` / `delete` / `copy` / `cut` / `paste` / `yank_path` / `menu` / `toggle_hidden` / `filter` / `refresh` / `dismiss` / `leave` / `command_line` | File tree keys |
 | `review.accept_hunk` / `reject_hunk` / `accept_file` / `reject_file` / `finish` / `quit` / `toggle_view` / `toggle_map` | Plugin review |
 | `map.select_left` / `select_down` / `select_up` / `select_right` / `pan_left` / `pan_down` / `pan_up` / `pan_right` / `zoom_in` / `zoom_out` / `whole` / `frame` / `next_node` / `prev_node` / `enter` / `next_filter` / `prev_filter` / `next_waiting` | Map tab |
 | `none` | Nothing |
@@ -366,7 +367,7 @@ Words of the file aren't candidates. Options: `[completion]`.
 
 ### Diagnostics
 
-Each line shows a `•` beside the code in the color of its worst diagnostic, an underline for errors and warnings, and the message after the text, in the same color. New ones wait until you leave Insert mode. The statusline counts them. Without colors (`NO_COLOR`) the letter `E`, `W`, `I` or `H` stands for the `•`, and messages start with `E:`, `W:`, `I:` or `H:`.
+Each line shows a `•` beside the code in the color of its worst diagnostic, an underline for errors and warnings, and the message after the text, in the same color. New ones wait until you leave Insert mode. The statusline counts them, and the file tree marks the files with errors and warnings (`:help file-tree`). Without colors (`NO_COLOR`) the letter `E`, `W`, `I` or `H` stands for the `•`, and messages start with `E:`, `W:`, `I:` or `H:`.
 
 The theme says whether messages are plain text or on a filled block. `diagnostic_style = "blocks"` or `"text"` chooses one for every theme. It also changes the messages under a line: those of plugins, and why a debugged program stopped.
 

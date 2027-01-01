@@ -54,6 +54,8 @@ pub(super) struct Highlights {
     /// Whether each capture says something about color. Others only help a
     /// predicate (`@_name`) or mark text for a spell checker (`@spell`).
     colors: Vec<bool>,
+    /// The highlight group of each capture.
+    groups: Vec<Option<HighlightGroup>>,
 }
 
 impl Highlights {
@@ -64,10 +66,15 @@ impl Highlights {
             .collect();
         let names = query.capture_names();
         let colors = names.iter().map(|n| HighlightGroup::is_known(n)).collect();
+        let groups = names
+            .iter()
+            .map(|n| HighlightGroup::from_capture(n))
+            .collect();
         Ok(Self {
             query,
             priorities,
             colors,
+            groups,
         })
     }
 
@@ -80,6 +87,10 @@ impl Highlights {
             .get(pattern)
             .copied()
             .unwrap_or(DEFAULT_PRIORITY)
+    }
+
+    pub(super) fn group(&self, capture: u32) -> Option<HighlightGroup> {
+        self.groups.get(capture as usize).copied().flatten()
     }
 
     pub(super) fn is_color(&self, capture: u32) -> bool {

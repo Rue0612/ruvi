@@ -17,12 +17,13 @@ Every task follows `AGENTS.md` and updates `:help` in the same PR. Code cites th
 - `T7.2`: plugin supervisor and Linux sandbox
 - `T7.3`: package manager with prebuilt plugin releases, and `:packages`
 - `T7.6`: the official AI plugins `ruvi-mcp` and `ruvi-harness`, released in their own repositories. What is left of the harness is in its own `TASKS.md`
+- `T8.37`: one language inside another has its colors, such as links, bold text and code blocks in Markdown (decision 0148)
 - `T8.7`: a plugin setting in `config.toml` can take its text from a file, such as your own rules for agents (decision 0082)
 
 ## Partly done
 
 - `T3.3` Pickers. Done: files, text search and recent files, open tabs, word, lines of the open file, diagnostics, help, keymaps and commands. Missing: Git status and themes with live preview.
-- `T4.2a` LSP in the editor. Done: hover, go to, references, rename, code actions, diagnostics, trust dialog, inlay hints, symbols of the file (`gO`) and of the project (`gW`). Missing: semantic tokens in folds, diagnostics and LSP renames in the file tree.
+- `T4.2a` LSP in the editor. Done: hover, go to, references, rename, code actions, diagnostics, trust dialog, inlay hints, symbols of the file (`gO`) and of the project (`gW`), diagnostics in the file tree. Missing: semantic tokens in folds, LSP renames in the file tree.
 - `T4.2b` Completion and format. Done: completion menu, fields of snippets, file paths, automatic imports, signature while typing, format, format on save, work progress window. Missing: `markdownlint`.
 
 ## Now
@@ -51,22 +52,19 @@ Approved after the list below was written.
 | `T8.20` | A columns layout for the map, to show a board (kanban): the same cards, actions and mouse, open to any plugin. Done. |
 | `T8.21` | Ruvi's part of the harness's tool plugins, the terminal one first: two pull requests. Done. The tool is `ruvi-terminal`; what is left is in the `TASKS.md` of `ruvi-harness`. |
 | `T8.22` | Actions for a whole map, so a plugin can give the map itself a key, not only its cards (decision 0111). The harness's review map uses it first. Done in Ruvi. |
-| `T8.23` | Read a GitHub pull request on the review's map: `:pullrequest {number} [base]`. It shows and takes notes, and never answers on GitHub. Needs `T8.1`. Started in #441. |
+| `T8.23` | Read a GitHub pull request on the review's map: `:pullrequest {number} [base]`. It shows and takes notes, and never answers on GitHub (decision 0090). Done. |
 | `T8.24` | `:github pulls` lists the project's open pull requests, and `<CR>` reads one. Needs `T8.23` and `ruvi-github`. Started in #453 and in `ruvi-github` #3. |
 | `T8.25` | A pull request that its author explained is read along the path of its code, tests and help last. Needs `T8.24`. Started in #454. Then the same order for the harness's own reviews, and the notes sent as one comment. |
 | `T8.26` | Chat questions and warnings wrap in a narrow window. A permission card is still read whole before it takes an answer. Started in #348. |
-| `T8.27` | "Copy the address" in the question that opens a web page. It says "Copied" only when the terminal confirms it. Started in #352. |
+| `T8.27` | "Copy the address" in the question that opens a web page. It says "Copied" only when the text reached the system's clipboard; a terminal never confirms, so then it says only that it asked. Done (decision 0149). |
 | `T8.28` | Ruvi says on screen when a plugin asked for a site that isn't allowed, without suggesting to allow it, and with a limit on how much it logs. Started in #406. |
-| `T8.29` | The right-click menu opens from the keyboard, at the cursor, and fits small windows. It gets its page in `docs/screens/`. Started in #354. |
+| `T8.29` | The right-click menu opens from the keyboard, at the cursor, and fits small windows. Its page is `docs/screens/context-menu.md`. Done. |
 | `T8.30` | Take out the old operator hook of `ruvi-modal`, which no plugin uses. `sa/pattern<CR>` says why it does nothing. Started in #399. |
 | `T8.31` | One function that finds programs, used everywhere. Done. |
 | `T8.32` | Say why an image could not be pasted or attached, on Linux. Done. |
 | `T8.33` | Readable grays in the boxes of `catppuccin-mocha` and `high-contrast`. Ruvi's own two themes don't need it. Started in #548. |
 | `T8.34` | Undone text stays reachable while the file is open: `g-`, `g+`, `:undo N`. |
 | `T8.35` | Maps with hundreds of cards draw without a pause. |
-| `T8.36` | The `:` commands still missing: `:r file`, `:w !command` and `!{motion}`. |
-| `T8.37` | Color one language inside another, so that links, bold and code blocks in Markdown have colors. |
-| `T8.38` | Say in the editor and in `:checkhealth` when a file's language isn't installed, with the command that installs it. |
 
 ## Beta 0.2
 

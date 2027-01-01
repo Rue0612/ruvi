@@ -19,4 +19,4 @@ Accepted, 2026-12-29.
 - Changing the text when the program fails, like Vim: the lines would turn into an error message.
 - Letting shortcuts run programs: `config.toml` can come from copied dotfiles. It can be added when someone needs it.
 - A `shell` option: `$SHELL` is already that setting.
-- `:w !{command}` and `!{motion}`: not needed yet.
+- `:w !{command}` and `!{motion}`: not needed yet. [0151](./0151-more-ways-to-give-lines-to-a-program.md) adds them.

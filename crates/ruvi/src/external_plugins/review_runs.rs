@@ -89,7 +89,7 @@ pub(crate) fn running_files(session: &ReviewSession, root: &Path) -> Vec<Running
                 .any(|h| h.decision == HunkDecision::Accepted)
     };
     let on_disk = BuildFiles::of_project(root);
-    let mut manifests = Manifests::new(session, root, Text::Accepted, &on_disk);
+    let mut manifests = of_review(session, root, Text::Accepted, &on_disk);
     session
         .files
         .iter()
@@ -111,8 +111,8 @@ pub(crate) fn running_files(session: &ReviewSession, root: &Path) -> Vec<Running
 /// too counts both as it is and as it is proposed. `on_disk` is what the
 /// project's own manifests name.
 pub(super) fn waiting_files(session: &ReviewSession, on_disk: &BuildFiles) -> BTreeSet<usize> {
-    let mut as_is = Manifests::new(session, &session.root, Text::Accepted, on_disk);
-    let mut proposed = Manifests::new(session, &session.root, Text::Proposed, on_disk);
+    let mut as_is = of_review(session, &session.root, Text::Accepted, on_disk);
+    let mut proposed = of_review(session, &session.root, Text::Proposed, on_disk);
     let files = session.files.iter().enumerate();
     let waiting = files.filter(|(_, file)| !file.deletes() && waits(file));
     let running = waiting.filter(|(_, file)| {
@@ -206,29 +206,61 @@ fn reviewed_text(file: &ReviewFile, text: Text) -> Option<String> {
     }
 }
 
-/// The manifests around the reviewed files.
-struct Manifests<'a> {
-    session: &'a ReviewSession,
+/// The manifests around some files.
+struct Manifests<'a, F> {
+    /// The text of the manifest at a path, if there is one.
+    text: F,
     /// The project's folder; no manifest above it counts.
     root: &'a Path,
-    text: Text,
     /// What any manifest names for a build to run.
     named: BTreeSet<PathBuf>,
     /// By folder; `None` where there is no manifest that can be read.
     read: BTreeMap<PathBuf, Option<Table>>,
 }
 
-impl<'a> Manifests<'a> {
-    fn new(session: &'a ReviewSession, root: &'a Path, text: Text, on_disk: &BuildFiles) -> Self {
-        Self {
-            session,
-            root,
-            text,
-            named: on_disk.after(session, text),
-            read: BTreeMap::new(),
-        }
+/// Those around the files of `session`, whose own count as `text` says.
+fn of_review<'a>(
+    session: &'a ReviewSession,
+    root: &'a Path,
+    text: Text,
+    on_disk: &BuildFiles,
+) -> Manifests<'a, impl Fn(&Path) -> Option<String>> {
+    Manifests {
+        text: move |path: &Path| {
+            let reviewed = session.files.iter().find(|file| file.path == path);
+            match reviewed {
+                Some(file) => reviewed_text(file, text),
+                None => read_manifest(path),
+            }
+        },
+        root,
+        named: on_disk.after(session, text),
+        read: BTreeMap::new(),
     }
+}
 
+/// When a file of a pull request, by its path, runs on its own, if so.
+/// `manifests` are those of its code, by path from its root.
+pub(super) fn when_in(
+    manifests: &BTreeMap<String, String>,
+) -> impl FnMut(&str) -> Option<&'static str> {
+    let named = manifests.iter().filter_map(|(path, text)| {
+        let folder = Path::new(path).parent()?;
+        Some(named_files(folder, &text.parse().ok()?))
+    });
+    let mut around = Manifests {
+        text: |path: &Path| manifests.get(path.to_str()?).cloned(),
+        root: Path::new(""),
+        named: named.flatten().collect(),
+        read: BTreeMap::new(),
+    };
+    move |path| {
+        let path = Path::new(path);
+        when_by_path(path).or_else(|| around.build_runs(path).then_some(BUILD_CODE))
+    }
+}
+
+impl<F: Fn(&Path) -> Option<String>> Manifests<'_, F> {
     /// Whether cargo runs `path` while it builds: a manifest names it for
     /// that, or it is a source of a procedural macro.
     fn build_runs(&mut self, path: &Path) -> bool {
@@ -254,18 +286,10 @@ impl<'a> Manifests<'a> {
     }
 
     fn in_folder(&mut self, folder: &Path) -> Option<&Table> {
-        let (session, text) = (self.session, self.text);
+        let text = &self.text;
         self.read
             .entry(folder.to_path_buf())
-            .or_insert_with(|| {
-                let path = folder.join(MANIFEST_NAME);
-                let reviewed = session.files.iter().find(|file| file.path == path);
-                let text = match reviewed {
-                    Some(file) => reviewed_text(file, text),
-                    None => read_manifest(&path),
-                };
-                text?.parse().ok()
-            })
+            .or_insert_with(|| text(&folder.join(MANIFEST_NAME))?.parse().ok())
             .as_ref()
     }
 }
