@@ -12,7 +12,7 @@ use crate::*;
 /// The answers, by position.
 const SEND: usize = 0;
 const BACK: usize = 1;
-const ONLY_A_COMMENT: &str = "It is only a comment: it approves nothing and merges nothing. Who can see the pull request can read it.";
+const ONLY_A_COMMENT: &str = "It is only a comment: it approves nothing and merges nothing. Everyone who can see the pull request can read it.";
 
 /// Asks whether the notes of `end` go to GitHub.
 pub(super) fn ask(end: ReadingEnd, editor: &mut EditorState, services: &mut RuntimeServices) {
