@@ -18,7 +18,7 @@ The shared box ([0099](../decisions/0099-one-look-for-every-box.md)): the title,
 
 ### Longer than the window
 
-It scrolls, and the last row of keys says which choices show. A long text counts rows instead.
+It scrolls, and the last row of keys says which choices show. A long text counts rows instead. When the plugin puts another page in the same window, with a title of its own, that page starts at its top. A page that only changes stays where you scrolled it.
 
 ![A long list](https://raw.githubusercontent.com/Rue0612/ruvi-media/d0fd104c66483b26166e5c1a15d59b29010aad4b/ruvi/one-look/plugin-windows/list.png)
 

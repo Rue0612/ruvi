@@ -291,6 +291,8 @@ pub struct UiUpdateParams {
     /// View to replace.
     pub view: ViewId,
     /// New content. The cursor line stays where it was when it still exists.
+    /// A view with nothing to choose stays scrolled where it was, or starts at
+    /// the top when its title is another one.
     #[serde(flatten)]
     pub content: View,
 }
