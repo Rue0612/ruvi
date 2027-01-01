@@ -46,7 +46,7 @@ fn question(end: &ReadingEnd) -> Option<DialogSnapshot> {
     let title = format!("Comment on #{}", end.number);
     Some(
         DialogSnapshot::new(title, body.paragraphs, choices, BACK)
-            .with_lists(body.lists)
+            .with_parts(body.parts)
             .select(BACK),
     )
 }
