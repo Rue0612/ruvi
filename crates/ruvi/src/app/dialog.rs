@@ -434,7 +434,7 @@ pub(crate) fn feed(
                         debugger::answer(resolution, editor, &mut services.plugins);
                     }
                     DialogOwner::WebPage(url) => {
-                        super::web_page::answer(&url, resolution, &config.browser, modal);
+                        super::web_page::answer(url, resolution, &config.browser, services, modal);
                     }
                     DialogOwner::UnsandboxedHome(os) => {
                         super::unsandboxed_home::answer(
@@ -481,7 +481,7 @@ pub(crate) fn feed(
         confirms,
     );
     if let Some((ext, reply)) = services.externals.as_mut().zip(reply) {
-        ext.plugin_ui().answer(reply);
+        ext.plugin_ui().answer(reply, &mut services.copier, modal);
     }
     redraw
 }

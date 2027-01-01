@@ -1,4 +1,5 @@
-//! Copies what the user chose to copy in a plugin's window (decision 0102).
+//! Copies what the user chose to copy: a text in a plugin's window (decision
+//! 0102), or the address of a page.
 
 use ruvi_core::editor::Clipboard;
 
@@ -23,7 +24,7 @@ impl Default for Copier {
 }
 
 impl Copier {
-    fn new(system: Box<dyn Clipboard>) -> Self {
+    pub(crate) fn new(system: Box<dyn Clipboard>) -> Self {
         Self {
             system,
             for_terminal: None,
@@ -51,12 +52,12 @@ impl Copier {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use ruvi_core::editor::{ClipboardError, MemoryClipboard};
 
     use super::*;
 
-    struct NoClipboard;
+    pub(crate) struct NoClipboard;
 
     impl Clipboard for NoClipboard {
         fn get_text(&mut self) -> Result<String, ClipboardError> {

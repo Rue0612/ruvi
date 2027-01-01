@@ -165,7 +165,7 @@ external_terminal = ["kitty", "--directory", "{dir}"]
 
 ## Web browser
 
-When a plugin wants to open a web page, such as a sign-in, Ruvi shows the site and the whole address, and opens it only if you say yes. `gx` asks the same about an address in your text. It also opens GitHub's page when you send a review there (`:help review-pull-request`). The command is `browser`:
+When a plugin wants to open a web page, such as a sign-in, Ruvi shows the site and the whole address, and opens it only if you say yes. `gx` asks the same about an address in your text. "Copy the address" copies it whole and opens nothing. Without a system clipboard, as over SSH, Ruvi asks the terminal to copy it and says so, as the terminal doesn't answer. It also opens GitHub's page when you send a review there (`:help review-pull-request`). The command is `browser`:
 
 ```toml
 browser = ["firefox", "{url}"]

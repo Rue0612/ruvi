@@ -4,11 +4,14 @@
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
+use ruvi_core::editor::MemoryClipboard;
 use ruvi_core::overlays::DialogInput;
 use ruvi_modal::ExCommand;
 
 use super::*;
 use crate::app::actions::execute_single_action;
+use crate::app::copy::Copier;
+use crate::app::copy::tests::NoClipboard;
 use crate::app::dialog::{draw_for_test, feed};
 
 const URL: &str = "https://example.com/a?b=c&d=$HOME";
@@ -89,7 +92,7 @@ fn the_page_opens_once_the_user_says_yes() {
 fn a_no_opens_nothing() {
     for no in [
         &[DialogInput::Cancel][..],
-        &[DialogInput::Next, DialogInput::Confirm],
+        &[DialogInput::Prev, DialogInput::Confirm],
     ] {
         let mut rig = Rig::new(URL);
         // A browser that starts fails, and would say so.
@@ -100,6 +103,28 @@ fn a_no_opens_nothing() {
         assert!(rig.editor.dialog().is_none());
         assert_eq!(rig.modal.status_message().unwrap_or_default(), "");
     }
+}
+
+#[test]
+fn the_address_can_be_copied_instead() {
+    let copy = |copier| {
+        let mut rig = Rig::new(URL);
+        rig.services.copier = copier;
+        rig.answer(DialogInput::Next);
+        rig.answer(DialogInput::Confirm);
+        assert!(rig.editor.dialog().is_none());
+        assert!(!rig.opened().exists());
+        let told = rig.modal.status_message().unwrap().to_owned();
+        (told, rig.services.copier.take_for_terminal())
+    };
+    let (told, for_terminal) = copy(Copier::new(Box::new(MemoryClipboard::new())));
+    assert!(told.starts_with("Copied "), "{told}");
+    assert_eq!(for_terminal, None);
+
+    // The terminal doesn't answer, so nothing says that it copied.
+    let (told, for_terminal) = copy(Copier::new(Box::new(NoClipboard)));
+    assert!(!told.contains("Copied"), "{told}");
+    assert_eq!(for_terminal.as_deref(), Some(URL));
 }
 
 #[test]
