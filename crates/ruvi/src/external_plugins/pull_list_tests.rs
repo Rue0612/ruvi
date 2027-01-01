@@ -6,8 +6,10 @@ use std::time::Duration;
 use ruvi_modal::KeymapRegistry;
 use ruvi_modal::keymap_spec::{BindEnv, register_defaults};
 use ruvi_tui::ui::{CellGrid, UiTheme};
+use serde_json::{Value, json};
 
 use super::super::PluginUi;
+use super::super::pull_explain::tests::body;
 use super::super::pull_list_actions::{
     CLOSE, KEYS, LAST, NEXT, NEXT_FILTER, PREV_FILTER, PullListCommand, REFRESH, REVIEW,
 };
@@ -203,6 +205,21 @@ fn a_card_says_how_far_the_reading_is() {
     rig.find();
     rig.answer(Ok(newer));
     assert_eq!(rig.view().cards[0].reading, opened(true));
+}
+
+/// A block that can't be read is no explanation.
+#[test]
+fn a_card_says_in_how_many_steps_its_author_explains_it() {
+    let block = |steps: Value| json!({"version": 1, "commit": "abc", "steps": steps});
+    let step = json!({"id": "a", "title": "Ask", "text": "why", "code": []});
+    let mut rig = Rig::asked();
+    rig.find();
+    let mut list = answer();
+    list.pulls[0].body = body(&block(json!([step])));
+    list.pulls[3].body = body(&block(json!([])));
+    rig.answer(Ok(list));
+    let steps: Vec<_> = rig.view().cards.iter().map(|card| card.steps).collect();
+    assert_eq!(steps, [Some(1), None]);
 }
 
 #[test]

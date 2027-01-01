@@ -74,9 +74,18 @@ pub struct BoxMark {
     pub lead: &'static str,
     /// Its text. An answer has a cell of its own color at each end.
     pub text: String,
-    /// Whether it goes on with the second line of the box, not with its
-    /// title.
-    pub on_note: bool,
+    pub place: MarkPlace,
+}
+
+/// Where a box has its mark.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MarkPlace {
+    /// After the title.
+    Title,
+    /// It goes on with the second line.
+    Note,
+    /// At the right end of the title's line, on a row of a list.
+    End,
 }
 
 impl BoxMark {
@@ -86,7 +95,7 @@ impl BoxMark {
             mark,
             lead: " ",
             text: mark.sign().to_owned(),
-            on_note: false,
+            place: MarkPlace::Title,
         }
     }
 
@@ -100,7 +109,25 @@ impl BoxMark {
             mark,
             lead: if is_alone { "" } else { lead },
             text: format!("{pad}{} {}{pad}", mark.sign(), mark.words()),
-            on_note: true,
+            place: MarkPlace::Note,
+        }
+    }
+
+    /// The mark at the end of a row, as a block of its own.
+    pub(super) fn at_end(mark: FlowMark) -> Self {
+        Self {
+            mark,
+            lead: " ",
+            text: format!(" {} {} ", mark.sign(), mark.words()),
+            place: MarkPlace::End,
+        }
+    }
+
+    /// The mark at the end of a row with no room for its words: its sign.
+    pub(super) fn sign_at_end(mark: FlowMark) -> Self {
+        Self {
+            text: format!(" {} ", mark.sign()),
+            ..Self::at_end(mark)
         }
     }
 

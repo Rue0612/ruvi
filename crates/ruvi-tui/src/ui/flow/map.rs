@@ -16,6 +16,7 @@ use crate::ui::sanitize::sanitize_text;
 
 use super::card_more::draw_more;
 use super::layers::{FlowMapHit, hit_test_filter_bar, render_filter_bar};
+use super::path_joints::draw_joint;
 use super::tree_box::draw_box;
 
 /// Rows of the tab above the map: the title and the filter pills.
@@ -106,6 +107,9 @@ pub fn render_map_tab(
     for link in map.links.iter().filter(|l| l.tree) {
         draw_tree_link(link, map, canvas, grid, theme);
     }
+    for joint in &map.joints {
+        draw_joint(joint, canvas, grid, theme);
+    }
     for b in &map.boxes {
         draw_box(b, canvas, grid, theme);
     }
@@ -147,6 +151,9 @@ pub fn render_minimap(
     };
     for link in map.links.iter().filter(|l| l.tree) {
         draw_tree_link(link, map, canvas, grid, theme);
+    }
+    for joint in &map.joints {
+        draw_joint(joint, canvas, grid, theme);
     }
     for b in &map.boxes {
         draw_box(b, canvas, grid, theme);

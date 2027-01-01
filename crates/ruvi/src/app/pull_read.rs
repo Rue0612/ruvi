@@ -5,11 +5,12 @@ use std::path::Path;
 
 use ruvi_core::editor::TabId;
 use ruvi_core::overlays::{DialogChoice, DialogSnapshot};
-use ruvi_core::pull_request::{Destination, PullRequestCode};
+use ruvi_core::pull_request::{Destination, PullRequestCode, PullRequestText};
 use ruvi_core::registers::RegisterName;
 
 use super::dialog::{DialogOwner, DialogResolution};
 use crate::external_plugins::browser;
+use crate::external_plugins::pull_explain::written_for;
 use crate::external_plugins::pull_list_actions::WantedPull;
 use crate::external_plugins::pull_read::{READ, ReadingEnd};
 use crate::*;
@@ -95,7 +96,11 @@ pub(super) fn code_of(wanted: WantedPull, to: &Destination) -> Result<PullReques
             "the list is of {was}, and this project is {now} now"
         ));
     }
-    to.code(wanted.number, Some(&wanted.base), Some(wanted.text))
+    let text = PullRequestText {
+        written_for: written_for(&wanted.text.body),
+        ..wanted.text
+    };
+    to.code(wanted.number, Some(&wanted.base), Some(text))
 }
 
 /// Runs `get` with the project in the background; [`arrived`] shows the code.
