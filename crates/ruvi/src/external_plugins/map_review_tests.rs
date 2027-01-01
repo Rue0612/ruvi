@@ -405,3 +405,6 @@ fn a_deleted_file_is_read_and_answered_like_a_change() {
         assert_eq!(rig.decisions(), [HunkDecision::Rejected]);
     }
 }
+
+#[path = "map_told_tests.rs"]
+mod told;

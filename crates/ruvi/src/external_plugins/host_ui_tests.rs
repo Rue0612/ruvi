@@ -43,6 +43,7 @@ fn anchored_flow(path: &str) -> UiFlowOpenParams {
         stages: Vec::new(),
         folders: Vec::new(),
         map_folders: Vec::new(),
+        paths: Vec::new(),
         map_name: None,
         layout: ruvi_protocols::plugin::FlowLayout::default(),
         summary: Vec::new(),

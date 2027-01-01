@@ -517,7 +517,7 @@ All but the first two and `pull-request/list` are notifications. A plugin that i
 | `ui/input/close` | `ui` | `{ "input" }` → `null` |
 | `ui/confirm` | `ui` | `{ "title", "message", "choices": [{ "id", "label", "shortcut"? }], "kind"?, "cancelId"?, "defaultId"?, "approveId"?, "chat"?: { "tab", "block" } }` → `{ "choice" }` |
 | `ui/flow/open` | `ui` | a flow → `{ "flow" }` |
-| `ui/flow/update` | `ui` | `{ "flow", "title"?, "nodes"?, "edges"?, "upsertNodes"?, "upsertEdges"?, "removeNodes"?, "removeEdges"?: [{ "from", "to" }], "active"?, "mode"?, "filters"?, "activeFilter"?, "groups"?, "columns"?, "summary"? }` → `null` |
+| `ui/flow/update` | `ui` | `{ "flow", "title"?, "nodes"?, "edges"?, "upsertNodes"?, "upsertEdges"?, "removeNodes"?, "removeEdges"?: [{ "from", "to" }], "active"?, "mode"?, "filters"?, "activeFilter"?, "groups"?, "paths"?, "columns"?, "summary"? }` → `null` |
 | `ui/flow/focus` | `ui` | `{ "flow", "node"?, "mode"? }` → `null` |
 | `ui/flow/close` | `ui` | `{ "flow" }` → `null` |
 | `review/propose` | `review` + `project-read` | `{ "title"?, "description"?, "layout"?: "side_by_side"\|"inline", "list"?, "changes": [{ "path"? \| "buffer"?, "version"?, "edits": [...] } \| { "path", "delete": true }], "pullRequest"? }` → `{ "review" }` |
@@ -722,6 +722,22 @@ A flow is a graph of cards, for a tour or a review:
 - **Actions of a whole map, optional, for `tree`:** `actions: [{ id, label, hint?, key? }]` on the flow, for what is about the map and not one node, such as running its tests. They are in the bar under the map, with `hint` or else the label, and in its right-click menu, with the label. A `key` runs one from any node, but not over a node's code; it must be a letter or digit that `[keymaps.map]` doesn't use, else the action is only in the menu. `ui/flow/action` then has no `node`. `ui/flow/update` replaces the list, so a `hint` can say that it is running. A map of cards refuses them: give them to its cards. Ruvi 0.3.3 and older ignore them.
 - **Layers, optional:** nodes have `group` and `tags`; edges have `tags` and `style` (`default`, `accent`, `ok`, `info`, `warn`, `risk`); the flow has `filters: [{ id, label, style? }]` and `activeFilter` (`null` shows all).
 - **Group counts, optional:** `groups: [{ label, countLabel }]` makes a group's box read `Tests · 5/6 Red→Green`. Ruvi counts the nodes that aren't `risk`; the plugin only gives the label. The box is red with a `risk` in it, and green when it counts and has none. `ui/flow/update` replaces the list.
+- **Steps of a review's map, optional:** `paths` tells the changes in the order that they happen, as Ruvi shows an explained pull request (`:help read-pull-request`). `s` switches between the steps and your own groups (`:help map-steps`).
+
+  ```json
+  "paths": [
+    { "title": "You press the key twice", "steps": [
+      { "title": "The second key does nothing", "nodes": ["lib-1"] },
+      { "title": "A message says why", "when": "it still runs", "nodes": ["lib-2"] } ] },
+    { "title": "Tests and help", "group": true, "steps": [ { "title": "The tests press it twice", "nodes": ["test-1"] } ] }
+  ]
+  ```
+
+  - `title` completes "When …", or names a `group` of steps with no order between them. No two are the same. A step's `title` is a short, full sentence, at most 80 characters. `when` completes "If …", for a step beside the main way.
+  - `nodes` names nodes of the flow: a step only says where they are, and each keeps its own target, actions and answer. Name all nodes but the first, which is about the whole review. A selected step shows the `body` of its nodes, and the `warn` and `risk` texts of their cards are at the end of its row, so an update of a node changes its step too. A node is in the first step that names it. Ids of no node are left out, and so is a step with none.
+  - Ruvi puts changes that no step has in a group of its own, `Not explained`, and other nodes, such as what you checked, under their own `group`, or else in `Also on this map`.
+  - `ui/flow/update` replaces them, and an empty list takes them away. Steps that come once the user moved on the map don't change it until the user presses `s`.
+  - Limits: 16 paths and 64 steps. Only for a `tree` map of a review. Ruvi 0.6.0 and older ignore them.
 - **`layout`, optional:** `tree` (the default), `around`: each node no edge reaches in the middle of its map, with its nodes around it (`:help map-cards`), `columns`: a board, `stages`: a timeline (`:help map-board`), or `modules` and `grid`: the parts of a program (`:help map-parts`). A flow with any of them but `tree` is always a map, and only in its own tab, which `ui/flow/focus` goes to.
 - **A board:** `columns: [{ label, style? }]` names its columns from left to right, also the empty ones, and the `group` of a node is the label of its column. The cards of a column are in the order of `nodes`. A `group` that is no column gets one after them, and a node with no `group` is only on the map. Everything said here of the cards of an `around` map holds for those of a board, but edges and `place` are for the map only. While the user is on a card's `map`, the board shows the cards of that map. `ui/flow/update` replaces `columns`; send a node with another `group` to move its card.
 - **A timeline:** `stages: [{ label, style? }]` names its columns, and a card's `stage` is the label of its own. It works as a board does, and `ui/flow/update` replaces `stages`. `after` on a card lists the ids that have to end before it: Ruvi draws an arrow from each one that is on the timeline.

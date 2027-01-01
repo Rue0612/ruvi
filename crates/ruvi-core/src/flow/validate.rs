@@ -7,6 +7,7 @@ use super::card::{FlowColumnState, FlowLayout, validate_card, validate_line};
 use super::error::FlowError;
 use super::map_actions::validate_map_actions;
 use super::session::FlowSession;
+use super::told_paths::validate_paths;
 use super::types::{
     FLOW_TITLE_PREFIX, FlowActionState, FlowEdgeState, FlowFilterState, FlowFilterUpdate,
     FlowGroupState, FlowNodeState, FlowTarget, FlowUpdateSpec, HOST_NODE_PREFIX, HOST_OWNER,
@@ -313,6 +314,9 @@ pub(super) fn apply_update(
     let (max_nodes, max_edges) = limits(session.layout);
     if let Some(title) = spec.title {
         session.title = sanitize_checked_single(&title, "title", MAX_FLOW_TITLE_CHARS)?;
+    }
+    if let Some(paths) = spec.paths {
+        session.told = validate_paths(paths)?;
     }
     if let Some(nodes) = spec.nodes {
         session.nodes = validate_nodes(nodes, session.layout)?;

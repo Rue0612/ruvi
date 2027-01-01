@@ -168,15 +168,22 @@ impl Drawing<'_> {
         MapBoxKind::Group { hidden: 0, tone }
     }
 
-    /// The least cells that the steps of `path` need, with any mark.
-    pub(super) fn cells_of(path: &FlowPath) -> usize {
+    /// The least cells that the steps of `path` need.
+    pub(super) fn cells_of(self, path: &FlowPath) -> usize {
         let steps = path.steps.iter().filter(|step| !step.is_side);
-        steps.map(Self::least_cells).max().unwrap_or(0)
+        steps.map(|step| self.least_cells(step)).max().unwrap_or(0)
     }
 
-    fn least_cells(step: &FlowStep) -> usize {
-        // That it can run always fits in words, and an answer moves no box.
-        let mark = BoxMark::at_end(FlowMark::CanRun).cells();
+    fn least_cells(self, step: &FlowStep) -> usize {
+        // That it can run always fits in words, and an answer at least as its
+        // sign, so that a long title moves the map as little as it can.
+        let mark = if self.waits(step) {
+            BoxMark::at_end(FlowMark::CanRun).cells()
+        } else if step.only_tells {
+            0
+        } else {
+            BoxMark::sign_at_end(FlowMark::Accepted).cells()
+        };
         let note: usize = step.note.iter().map(|span| width(&span.text)).sum();
         width(&step.title) + note + mark + BOX_FRAME_CELLS
     }
@@ -200,7 +207,7 @@ impl Drawing<'_> {
             cut_title(&mut b, MINI_TITLE_CELLS);
             return b;
         }
-        b.width = Self::least_cells(step);
+        b.width = self.least_cells(step);
         b.row_end = Some(step.note.clone());
         b.mark = mark.map(BoxMark::at_end);
         if is_selected && self.says_more && !step.text.is_empty() {

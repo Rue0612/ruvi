@@ -4,6 +4,7 @@ use std::path::PathBuf;
 
 use super::card::{FlowCardState, FlowColumnState, FlowLayout, FlowSpan};
 use super::map_actions::FlowMapActionState;
+use super::told_paths::ToldPath;
 use crate::review::DiffSide;
 
 /// Most concurrent flows one plugin may keep open at once.
@@ -359,6 +360,8 @@ pub struct FlowOpenSpec {
     pub active_filter: Option<String>,
     /// What group boxes count.
     pub groups: Vec<FlowGroupState>,
+    /// Its steps, for the look that tells them.
+    pub paths: Vec<ToldPath>,
     /// How the map places the nodes.
     pub layout: FlowLayout,
     /// The columns of the board, from left to right.
@@ -406,6 +409,8 @@ pub struct FlowUpdateSpec {
     pub active_filter: FlowFilterUpdate,
     /// Replace what group boxes count when `Some`.
     pub groups: Option<Vec<FlowGroupState>>,
+    /// Replace the steps when `Some`.
+    pub paths: Option<Vec<ToldPath>>,
     /// Replace the columns of the board when `Some`.
     pub columns: Option<Vec<FlowColumnState>>,
     /// Replace the stages of the timeline when `Some`.
