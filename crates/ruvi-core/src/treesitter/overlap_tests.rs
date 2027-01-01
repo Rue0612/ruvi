@@ -2,7 +2,7 @@
 
 use std::ops::Range;
 use std::path::Path;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 
 use proptest::prelude::*;
@@ -57,8 +57,7 @@ fn reference_resolve_overlaps(
 }
 
 fn json_config() -> Arc<LanguageConfig> {
-    static JSON: OnceLock<(tempfile::TempDir, Arc<LanguageConfig>)> = OnceLock::new();
-    JSON.get_or_init(|| {
+    static JSON: LazyLock<(tempfile::TempDir, Arc<LanguageConfig>)> = LazyLock::new(|| {
         let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/grammars/json");
         let tmp = tempfile::tempdir().unwrap();
         let manifest = read_manifest(&fixture).unwrap();
@@ -67,9 +66,8 @@ fn json_config() -> Arc<LanguageConfig> {
             .load("json")
             .unwrap();
         (tmp, config)
-    })
-    .1
-    .clone()
+    });
+    Arc::clone(&JSON.1)
 }
 
 #[test]

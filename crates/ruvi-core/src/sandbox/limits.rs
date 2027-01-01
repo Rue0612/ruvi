@@ -9,7 +9,7 @@ use std::ffi::{OsStr, OsString};
 use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::OnceLock;
+use std::sync::LazyLock;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
@@ -104,14 +104,11 @@ pub struct Limiter {
 /// # Errors
 /// Why plugins have no limits here, for the user.
 pub fn limiter() -> Result<&'static Limiter, &'static str> {
-    static FOUND: OnceLock<Result<Limiter, String>> = OnceLock::new();
-    FOUND
-        .get_or_init(|| {
-            let path = std::env::var_os("PATH");
-            Limiter::find(path.as_deref(), std::env::var_os(RUNTIME_DIR_VAR))
-        })
-        .as_ref()
-        .map_err(String::as_str)
+    static FOUND: LazyLock<Result<Limiter, String>> = LazyLock::new(|| {
+        let path = std::env::var_os("PATH");
+        Limiter::find(path.as_deref(), std::env::var_os(RUNTIME_DIR_VAR))
+    });
+    FOUND.as_ref().map_err(String::as_str)
 }
 
 impl Limiter {
