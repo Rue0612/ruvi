@@ -97,6 +97,8 @@ ruvi --install-grammar lua
 ruvi --install-server lua_ls
 ```
 
+When you open a file whose language isn't installed and Ruvi has it in its catalog, a message says so with the command, once for each language until you quit. `:checkhealth` lists those of the open files. Ruvi installs nothing by itself. Run the command in a terminal, then open Ruvi again. To hear nothing about a language, add it to `treesitter.disabled`.
+
 Or add it to `ensure_installed` under `[treesitter]` or `[servers]`; Ruvi installs it at the next start.
 
 The marks:

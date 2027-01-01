@@ -195,29 +195,22 @@ impl GrammarRegistry {
     /// Disabled grammars are skipped.
     #[must_use]
     pub fn detect(&self, path: &Path) -> Option<String> {
-        let file_name = path.file_name()?.to_str()?;
-        let ext = path.extension().and_then(|e| e.to_str());
         let enabled = self
             .packages()
             .iter()
             .map(|p| &p.manifest)
             .filter(|m| !self.disabled.contains(&m.name));
-        let mut by_ext = None;
-        for manifest in enabled {
-            if manifest.file_names.iter().any(|n| n == file_name) {
-                return Some(manifest.name.clone());
-            }
-            if by_ext.is_none()
-                && let Some(ext) = ext
-                && manifest
-                    .file_types
-                    .iter()
-                    .any(|t| t.eq_ignore_ascii_case(ext))
-            {
-                by_ext = Some(manifest.name.clone());
-            }
-        }
-        by_ext
+        language_of(
+            path,
+            enabled.map(|m| (m.name.as_str(), &m.file_names[..], &m.file_types[..])),
+        )
+        .map(str::to_owned)
+    }
+
+    /// Whether `name` is installed, or turned off by the user.
+    #[must_use]
+    pub fn knows(&self, name: &str) -> bool {
+        self.disabled.contains(name) || self.packages().iter().any(|p| p.manifest.name == name)
     }
 
     /// The installed, enabled grammar for a language as people write it: its
@@ -298,6 +291,29 @@ impl GrammarRegistry {
             packages
         })
     }
+}
+
+/// The language of a file, among `(name, file names, extensions)`: by its
+/// exact name, then by its extension.
+pub(crate) fn language_of<'a>(
+    path: &Path,
+    languages: impl Iterator<Item = (&'a str, &'a [String], &'a [String])>,
+) -> Option<&'a str> {
+    let file_name = path.file_name()?.to_str()?;
+    let ext = path.extension().and_then(|e| e.to_str());
+    let mut by_ext = None;
+    for (name, file_names, file_types) in languages {
+        if file_names.iter().any(|n| n == file_name) {
+            return Some(name);
+        }
+        if by_ext.is_none()
+            && let Some(ext) = ext
+            && file_types.iter().any(|t| t.eq_ignore_ascii_case(ext))
+        {
+            by_ext = Some(name);
+        }
+    }
+    by_ext
 }
 
 /// Installs a grammar package into `packages_dir/<name>/` from a grammar's

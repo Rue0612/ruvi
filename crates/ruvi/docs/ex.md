@@ -17,7 +17,7 @@ A command's name works in any case: `:packages` and `:Packages` are the same, an
 - `:e [file]` — Open a file in its own tab, or go to the tab it has
 - `:e!` — Reload from disk, dropping unsaved changes. `u` brings them back
 - `:lsprename {name}` — Rename the symbol under the cursor (`:help lsp`)
-- `:checkhealth` / `:che` — Find what doesn't work, and how to fix it. Problems come first, errors before warnings; what works is folded below, one line for each part of Ruvi (`za` opens it). It looks at your settings, terminal and clipboard, the programs Ruvi uses, language servers and plugins. It starts no program and uses no network
+- `:checkhealth` / `:che` — Find what doesn't work, and how to fix it. Problems come first, errors before warnings; what works is folded below, one line for each part of Ruvi (`za` opens it). It looks at your settings, terminal and clipboard, the programs Ruvi uses, the languages of the open files, language servers and plugins. It starts no program and uses no network
 - `:lspinfo` — Show the language servers: running, starting, failed, untrusted and off-limits
 - `:lsprestart [server]` — Stop and start the language servers (or one), also one that failed to start
 - `:trust [path]` — Trust the active workspace folder, or the existing folder `path`, so language servers can start
