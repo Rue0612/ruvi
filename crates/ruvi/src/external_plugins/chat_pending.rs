@@ -230,7 +230,12 @@ impl ChatTabs {
         let mut view = chat.view;
         {
             let layout = chat.layout_for(area.width);
-            view.select_row(&layout, layout.starts[index]);
+            let start = layout.starts[index];
+            view.select_row(&layout, start, area.height);
+            if layout.height(index) > usize::from(area.height) {
+                // One that doesn't fit is read from its first row.
+                view.top = start;
+            }
             view.settle(&layout, area.height);
         }
         chat.view = view;

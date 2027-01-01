@@ -10,7 +10,7 @@ To talk with an agent, or about a project, and to see and answer what waits for 
 
 ### Following
 
-New blocks show at the end until you move. Your messages, reviews, questions and permission asks are panels with a bar. The agent's text, tools and turn ends start with a mark. The selected block has its own background.
+New blocks show at the end until you move. A last block taller than the window is read row by row, and the chat follows again once its end is on the screen. Your messages, reviews, questions and permission asks are panels with a bar. The agent's text, tools and turn ends start with a mark. The selected block has its own background.
 
 ### With a subject
 

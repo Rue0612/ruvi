@@ -189,3 +189,19 @@ fn a_chat_too_narrow_to_read_an_answer_takes_none() {
     }
     assert!(waits(&answered));
 }
+
+#[test]
+fn j_and_k_read_a_question_taller_than_the_window() {
+    let mut rig = sized(COLS, 8);
+    let answered = ask_long(&mut rig);
+    for _ in 0..TALL {
+        rig.read();
+        let _ = rig.ui.chats.step(&mut rig.editor, ChatStep::Up);
+    }
+    for _ in 0..TALL {
+        rig.read();
+        let _ = rig.ui.chats.step(&mut rig.editor, ChatStep::Down);
+    }
+    assert!(rig.press(ch('y')));
+    assert_eq!(choice(&answered), "allow");
+}

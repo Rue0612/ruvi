@@ -162,8 +162,9 @@ impl ChatTab {
     fn follow_again(&mut self, editor: &EditorState) {
         let mut view = self.view;
         {
-            let layout = self.layout_for(chat_area(editor).width);
-            view.select_row(&layout, view.cursor);
+            let area = self.area(editor);
+            let layout = self.layout_for(area.width);
+            view.select_row(&layout, view.cursor, area.height);
         }
         self.view = view;
     }
