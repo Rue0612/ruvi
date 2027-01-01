@@ -6,7 +6,8 @@ Proposed, 2027-01-01. Adds to [0122](./0122-an-accepted-review-becomes-a-pull-re
 
 - **Nothing is written to disk.** The text is a draft that Ruvi takes back.
 - **The question starts over after an edit,** so what goes to GitHub is read to its end before the yes, also when the user wrote it.
-- **The user's text stays** when the review changes after the edit, and the question then says that it is older.
+- **The user's text stays** when the review changes after the edit, and the question then says that it is older. It does so for a title and for a description, when the plugin says something else by then or other code is accepted. What the user saved without a change is still the plugin's.
+- **One text for each review.** Editing again goes to the one that is open. Those of other reviews stay open beside it, and each goes back to its own question.
 - **Editing and "Keep reviewing" don't wait for the end of the question.** They send and change nothing. `<CR>` still waits. Only Ruvi can mark such an answer: a plugin can't, so [0036](./0036-long-questions-scroll.md) stays as it is for their questions.
 - **Each answer says what happens,** and one that waits says for what.
 

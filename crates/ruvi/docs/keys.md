@@ -324,7 +324,7 @@ A plugin can tell its review as steps: "When" something happens, on the left, "T
 When the project's `origin` is on GitHub, finishing a review offers to open a pull request with what you accepted. The question shows the repository, the new branch, every file and the title:
 
 - `y` — Send it: Ruvi makes the branch (`ruvi/<title>`), the commit and the push, and opens GitHub's page with the pull request filled in. Create it there
-- `e` — Edit its title and description first, as one text: the first line is the title. `:w` goes back to the question with your text, `:q!` without it. Works before you read to the end. `:reviewtitle` changes only the title
+- `e` — Edit its title and description first, as one text: the first line is the title. `:w` goes back to the question with your text, `:q!` without it. Works before you read to the end. If it is open already, you go to it. `:reviewtitle` changes only the title
 - `f` — Write the changes to your files instead
 - `r` — Keep reviewing
 
@@ -338,9 +338,9 @@ The commit is signed when your Git signs (`commit.gpgsign`), and the push uses y
 
 **When the pull request doesn't fit on the default branch any more,** its chat can solve it, when the plugin supports it. Run `git pull` and ask in the chat to join both. The review then starts from your file, so it shows what the pull request changes in the newest code. The question adds `Brings the newest code of main into that branch`: the commit joins the two, as `git merge` does, and GitHub can merge the pull request again. Files that nobody changed twice are joined without a review.
 
-The plugin can write the title and the description. Read them on GitHub's page before you create the pull request. A very long description is cut there.
+The plugin can write the title and the description, and the question shows both whole. GitHub's page has them filled in, where a very long description is cut. When the review changed after you edited them, the question says so.
 
-**Without a click on GitHub** (`open-pull-request`): with one plugin that has `"pull-requests"` in its `allow`, such as [ruvi-github](https://github.com/Rue0612/ruvi-github), that plugin opens the pull request after your yes, once the code is there. The question then says `Opened by:` with its name, and shows the whole description, because there is no page to read it on. The message at the end has the number and the address.
+**Without a click on GitHub** (`open-pull-request`): with one plugin that has `"pull-requests"` in its `allow`, such as [ruvi-github](https://github.com/Rue0612/ruvi-github), that plugin opens the pull request after your yes, once the code is there. The question then says `Opened by:` with its name. The message at the end has the number and the address.
 
 - The plugin gets the repository, the branches, the commit's name, the title and the description. It never gets the code, and it can't push.
 - Before a later review of the same chat, Ruvi asks it how the earlier pull request stands. After a merge a new one starts from the newest code. After a close without a merge a new one starts too, with the changes of the closed one in it. The question says which.

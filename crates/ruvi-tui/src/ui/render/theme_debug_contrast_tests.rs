@@ -20,6 +20,7 @@ pub(super) fn audited_debug_text_pairs(theme: &UiTheme) -> Vec<(&'static str, Co
         theme.float_bg,
         theme.cmdline_bg,
     );
+    let (badge_fg, badge_bg) = theme.debug_badge_colors();
     vec![
         ("debug.faint on bg", d.faint, bg),
         ("debug.faint on cursorline_bg", d.faint, cl),
@@ -63,11 +64,7 @@ pub(super) fn audited_debug_text_pairs(theme: &UiTheme) -> Vec<(&'static str, Co
             theme.diagnostic_error_fg,
             d.stopped_bg,
         ),
-        (
-            "statusline_mode_fg on debug.log",
-            theme.statusline_mode_fg,
-            d.log,
-        ),
+        ("debug_badge_fg on debug_badge_bg", badge_fg, badge_bg),
     ]
 }
 

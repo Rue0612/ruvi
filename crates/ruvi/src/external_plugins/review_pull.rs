@@ -24,7 +24,7 @@ use super::review::{PluginReviews, ResolvedReview, decision_of, rejection_reason
 use super::review_actions::{NO_REVIEW, REVIEW_CHANGED, ReviewAt, ReviewCommand};
 use super::review_direct::all_accepted;
 use super::review_opener::OpenedBy;
-use super::review_text::PullText;
+use super::review_text::{Planned, PullText};
 use super::roots::Root;
 
 /// Told when a review that is on its way is asked for something.
@@ -49,7 +49,7 @@ pub(crate) struct PullRequest {
     /// Whether all of it goes before the user read it (decision 0155).
     pub(crate) unread: bool,
     pub(crate) opened_by: OpenedBy,
-    /// Whether the user wrote the description before the review changed.
+    /// Whether the user wrote some of its text before the review changed.
     pub(crate) text_is_older: bool,
 }
 
@@ -99,8 +99,17 @@ fn accepted(session: &ReviewSession) -> impl Iterator<Item = &ReviewFile> {
     session.files.iter().filter(|file| file.hunk_counts().0 > 0)
 }
 
+/// What `plan` and the accepted code of `session` make of a pull request.
+pub(super) fn planned(session: &ReviewSession, plan: &ReviewPullRequestPlan) -> Planned {
+    Planned {
+        title: one_line(plan.title.as_ref().unwrap_or(&session.title)),
+        body: body_of(session, &plan.body),
+        changes: accepted(session).map(change_of).collect(),
+    }
+}
+
 /// The parts of a description that are about something the user accepted.
-pub(super) fn body_of(session: &ReviewSession, parts: &[ReviewBodyPart]) -> String {
+fn body_of(session: &ReviewSession, parts: &[ReviewBodyPart]) -> String {
     let stays = |part: &&ReviewBodyPart| {
         let Some(target) = &part.target else {
             return true;
@@ -145,17 +154,18 @@ fn pull_of(
     let files: Vec<_> = accepted(session).filter_map(name).collect();
     let goes = accepted(session).filter(|file| file.deletes());
     let deleted = goes.filter_map(name).collect();
+    let planned = planned(session, plan);
+    let text_is_older = text.is_some_and(|text| text.is_older_than(&planned));
     let title = text.and_then(|text| text.title.as_ref());
-    let title = title.or(plan.title.as_ref()).unwrap_or(&session.title);
-    let title = one_line(title);
-    let planned = body_of(session, &plan.body);
-    let edited = text.and_then(|text| text.body.as_ref());
+    let title = title.map_or(planned.title, |title| Some(title.text.clone()));
+    let body = text.and_then(|text| text.body.as_ref());
+    let body = body.map_or(planned.body, |body| body.text.clone());
     Some(PullRequest {
         title: title.or_else(|| one_line(&format!("Update {}", files.first()?)))?,
         files,
         deleted,
-        body: fitted(edited.map_or_else(|| planned.clone(), |(body, _)| body.clone())),
-        text_is_older: edited.is_some_and(|(_, of)| *of != planned),
+        body: fitted(body),
+        text_is_older,
         continued: None,
         brings_newest: false,
         unread: false,

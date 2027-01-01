@@ -133,13 +133,18 @@ impl BlockRow {
     }
 
     /// The attributes of a text that has `own` in the other rows: all text on
-    /// the full block of a list is bold.
+    /// the full block of a list is bold, and any selected row is marked for
+    /// `NO_COLOR` reverse video.
     #[must_use]
     pub fn weight(self, own: CellModifiers) -> CellModifiers {
-        match self.ink {
+        let mut mods = match self.ink {
             Some(ink) if ink.bold => own | CellModifiers::BOLD,
             _ => own,
+        };
+        if self.selected {
+            mods |= CellModifiers::MARKED;
         }
+        mods
     }
 
     /// Writes `spans`, none of which a search found, in the row's colors.
@@ -227,7 +232,7 @@ pub fn card_block_row(
     };
     // Beside a full block, the bar stands on what is behind it.
     let bg = if look.is_full() { behind } else { look.bg };
-    grid.set_cell(row, area.col, BAR, bar, bg, None, CellModifiers::NONE);
+    grid.set_cell(row, area.col, BAR, bar, bg, None, mark);
     look
 }
 

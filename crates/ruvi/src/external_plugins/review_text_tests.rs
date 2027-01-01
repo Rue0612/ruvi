@@ -70,3 +70,40 @@ fn a_text_from_before_the_review_changed_is_told() {
     assert_eq!(now.body, mine.body);
     assert!(now.text_is_older);
 }
+
+/// A title is a text of the user too, whatever the plugin says by then.
+#[test]
+fn an_older_title_is_told() {
+    let mut rig = planned();
+    let mine = edit(&mut rig, |text| Some(text.replace("Count", "Mine")));
+    assert_eq!((&*mine.title, mine.text_is_older), ("Mine", false));
+    let plan = ReviewPullRequestPlan {
+        title: Some("Count all".to_owned()),
+        ..rig.ui.reviews.plans[&rig.review].clone()
+    };
+    rig.ui.reviews.plan(rig.review, Some(&plan));
+    let (_, now) = rig.asked(FINISH, "");
+    assert_eq!((&*now.title, now.text_is_older), ("Mine", true));
+}
+
+/// The plugin may say the same of other code.
+#[test]
+fn a_text_from_before_more_code_was_accepted_is_told() {
+    let mut rig = planned();
+    edit(&mut rig, |text| Some(text.replace("Why", "So")));
+    let session = rig.ui.reviews.store.get_mut(rig.review).unwrap();
+    session.files[0].hunks[1].decision = HunkDecision::Accepted;
+    let (_, now) = rig.asked(FINISH, "");
+    assert!(now.text_is_older);
+    let again = edit(&mut rig, |text| Some(text.to_owned()));
+    assert!(!again.text_is_older);
+}
+
+/// Saving it as it was leaves the text to the plugin.
+#[test]
+fn a_text_saved_without_a_change_is_still_the_plugins() {
+    let mut rig = planned();
+    edit(&mut rig, |text| Some(text.to_owned()));
+    let text = &rig.ui.reviews.texts[&rig.review];
+    assert_eq!(*text, PullText::default());
+}
