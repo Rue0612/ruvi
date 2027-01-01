@@ -22,10 +22,11 @@ fn prefixed_operator(prefix: char, key: char) -> Option<OperatorKind> {
     })
 }
 
-const fn missing_operator(key: char) -> Option<OperatorKind> {
+/// The operators with one key that `grammar.rs` doesn't have.
+const fn one_key_operator(key: char) -> Option<OperatorKind> {
     match key {
         '=' => Some(OperatorKind::Missing("=")),
-        '!' => Some(OperatorKind::Missing("!")),
+        '!' => Some(OperatorKind::Filter),
         _ => None,
     }
 }
@@ -44,6 +45,7 @@ impl OperatorKind {
             Self::Case(CaseChange::Toggle) => "g~",
             Self::Case(CaseChange::Rot13) => "g?",
             Self::Comment => "gc",
+            Self::Filter => "!",
             Self::Missing(keys) => keys,
             Self::Hook(id) if id.as_str() == grammar::SURROUND_ADD_HOOK => "sa",
             Self::Hook(id) => id.as_str(),
@@ -170,7 +172,7 @@ fn new_single_key(
         return Some(vec![Action::RunEx(ExCommand::FileInfo(count))]);
     }
     let ch = plain_char(key)?;
-    if let Some(op) = missing_operator(ch) {
+    if let Some(op) = one_key_operator(ch) {
         return Some(start_operator(op, mode, count, grammar));
     }
     if let Mode::Visual(kind) = *mode {

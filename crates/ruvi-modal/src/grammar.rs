@@ -83,6 +83,8 @@ pub(crate) enum VisualRepeatOp {
 /// Repeatable edit captured for Normal-mode `.` (dot-repeat).
 #[derive(Clone, Debug)]
 pub(crate) enum RepeatableEdit {
+    /// `!`, which `.` doesn't run again (decision 0105).
+    Program,
     NormalOperator {
         op: OperatorKind,
         register: Option<RegisterName>,

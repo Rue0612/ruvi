@@ -74,6 +74,7 @@ They work as in Neovim, on the lines of a range or on the cursor's line. `u` und
 - `:>` / `:<` — Indent / dedent; `:>>` goes two levels
 - `:j[!] [count]` — Join lines; `!` leaves the blanks alone
 - `:pu[!] [reg]` — Put a register below the line, or above with `!`
+- `:r [file]` — Put a text file below the line (`:0r header` above the first), or the one you are editing as it is on disk
 - `:norm[!] {keys}` — Type Normal mode keys, on each line when there is a range (`:%norm A;`). `!` leaves out your own shortcuts
 - `:sort[!] [i][u][n][f][x][o][b] [/pattern/ [r]]` — Sort lines, all of them without a range. `!` reverses, `i` ignores case, `u` drops repeated lines, `n` sorts by number, `f` by decimal, `x` / `o` / `b` by hexadecimal, octal or binary. It skips what the pattern matches, or sorts by it with `r`
 - `:retab[!] [N]` — Rewrite the blanks that have a tab in them, in the whole file without a range: as spaces with `expandtab`, else as tabs. `!` turns runs of spaces into tabs too. With `N`, that is the tab width from then on, and the text still lines up
@@ -102,12 +103,14 @@ A line you type at the `:` prompt can run a program. It takes the whole line, `|
 - `:!{command}` — Run it and show what it prints, errors included, in a read-only view
 - `:[range]!{command}` — Give it those lines and put what it prints in their place (`:%!sort`, `:'<,'>!column -t`)
 - `:[range]r !{command}` (`:read`) — Put what it prints below the line (`:r !date`, `:0r !cat header`)
+- `:[range]w !{command}` (`:write`) — Give it those lines, all of them without a range, and show what it prints (`:w !wc`). It saves nothing and leaves the text alone
+- `!{motion}`, `!!`, or `!` on a selection — Write the lines on the `:` line, where you type the program for them (`!ip` and then `sort<CR>`). Then `!` and `<CR>` is the last program again
 - `:!{command} &` — Leave it running and go on at once
 - `:!!` — Run the last one again; `:!! -l` adds to it
 
 It runs with `$SHELL -c`, or `/bin/sh` without one, in the working directory (`:pwd`). It is your own program, as in a terminal: outside the sandbox of plugins and agents, with your files, environment and network.
 
-- **Only what you type and confirm with `<CR>` runs.** A plugin, an agent, a shortcut, a macro, `:g` and `:norm` can't run a program, and a paste waits for your `<CR>`
+- **Only what you type and confirm with `<CR>` runs.** A plugin, an agent, a shortcut, a macro, `.`, `:g` and `:norm` can't run a program, and a paste waits for your `<CR>`
 - **`<C-c>` stops it** and what it started. Until then Ruvi waits for it
 - **It has no keyboard.** One that asks for it, such as `sudo` for a password, is stopped: use a terminal (`<leader>tt`)
 - **When it fails, is stopped or prints more than 64 MiB, `:%!` and `:r !` leave the text as it was** and say why. A search with no match also counts as failing: `:r !grep x file || true`
@@ -156,7 +159,8 @@ When a save that was waiting for the formatter fails while you type a command, `
 - `:noh` (`:nohlsearch`) — Clear the search highlight
 - `:s` (`:substitute`), `:&`, `:&&`, `:~` — `:help search`; they take a range
 - `:d` (`:delete`), `:y` (`:yank`), `:m` (`:move`), `:t` (`:co`, `:copy`), `:>`, `:<`, `:j` (`:join`), `:pu` (`:put`), `:norm` (`:normal`), `:sor` (`:sort`), `:ret` (`:retab`), `:g` (`:global`), `:v` (`:vglobal`) — They take a range
-- `:!`, `:r !` (`:read`) — Run a program; they take a range
+- `:!`, `:r !` (`:read`), `:w !` (`:write`) — Run a program; they take a range
+- `:r` (`:read`) — Put a file below the line; it takes a range
 - `:cd` (`:chd`, `:chdir`), `:pw` (`:pwd`) — The working directory
 - `:sp` (`:split`), `:vs` (`:vsplit`), `:clo` (`:close`), `:on` (`:only`)
 - `:tabnew` (`:tabe`, `:tabedit`), `:tabc` (`:tabclose`), `:tabn` (`:tabnext`), `:tabp` (`:tabprev`, `:tabprevious`, `:tabN`)
