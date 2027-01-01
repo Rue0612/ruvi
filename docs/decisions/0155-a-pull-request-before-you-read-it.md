@@ -6,7 +6,13 @@ Accepted, 2026-12-28 (Rue). Adds to [0122](./0122-an-accepted-review-becomes-a-p
 - **Off for every plugin** until `direct_pull_requests` in `config.toml` names it. Ruvi has no check for secrets of its own, so the user says which plugin they trust to have one.
 - **Only the user says yes.** The question is the one of 0122, with "You haven't read this code in Ruvi" first. It starts on "Read it first", and waits until the user stops typing.
 - **What can run by itself is always read.** Ruvi looks for the files of 0038 by itself, and here counts more: files that are deleted, and what a manifest named before the change as well as after it.
-- **Read too:** a review that solves a conflict, and one that goes on a pull request with a `Cargo.toml` in it, since nobody here knows what that one makes a build run. Ruvi says why.
+- **Read too,** and Ruvi says why:
+  - a review with a `.gitattributes`, in any folder: it chooses what GitHub shows
+  - one that solves a conflict
+  - one that goes on a pull request with a `Cargo.toml` or a `.gitattributes` in it, since nobody here knows what those say
+  - one that the user typed in: its plugin checked only its own text
+  - any review, when a `Cargo.toml` of the project can't be read or the search for them ends early
+- **The question says which files are deleted,** since nobody saw it in the review. So does the one of 0122.
 - **Once for each review.** It is asked again only after a sending that failed.
 - **Only for what the plugin checked.** An update of the changes that doesn't ask again takes it back, also with the question on the screen.
 - **Nothing counts as accepted** until it arrived. If the sending fails, the review has no answers, so finishing it can't write unread code to the user's files.

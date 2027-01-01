@@ -37,6 +37,8 @@ pub(crate) struct PullRequest {
     pub(crate) title: String,
     /// The accepted files, from the project's root, as Git writes them.
     pub(crate) files: Vec<String>,
+    /// Those of them that the change deletes.
+    pub(crate) deleted: Vec<String>,
     /// Its description, in Markdown.
     pub(crate) body: String,
     /// The earlier one that gets this review.
@@ -130,11 +132,14 @@ fn pull_of(
     }
     let name = |file: &ReviewFile| to.inside(&file.path).ok();
     let files: Vec<_> = accepted(session).filter_map(name).collect();
+    let goes = accepted(session).filter(|file| file.deletes());
+    let deleted = goes.filter_map(name).collect();
     let title = title.or(plan.title.as_ref()).unwrap_or(&session.title);
     let title = one_line(title);
     Some(PullRequest {
         title: title.or_else(|| one_line(&format!("Update {}", files.first()?)))?,
         files,
+        deleted,
         body: body_of(session, &plan.body),
         continued: None,
         brings_newest: false,

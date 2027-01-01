@@ -6,7 +6,7 @@
 use std::collections::BTreeSet;
 
 use ruvi_core::editor::EditorState;
-use ruvi_core::review::{HunkDecision, ReviewSession};
+use ruvi_core::review::{HunkDecision, ReviewFile, ReviewSession};
 
 use crate::config::PullRequestsConfig;
 
@@ -15,13 +15,23 @@ use super::host_ui::{PluginUi, not_applied};
 use super::review::PluginReviews;
 use super::review_actions::{ReviewAt, Tally, at};
 use super::review_pull::PullRequest;
-use super::review_runs::{MANIFEST_NAME, unread_running};
+use super::review_runs::{ATTRIBUTES_NAME, MANIFEST_NAME, unread_files};
 
 /// Before the reason why a review has to be read.
 const READ_IT: &str = "Read this review before it goes to GitHub";
 const NO_PULL_REQUEST: &str = "it can't become a pull request";
 const BRINGS_NEWEST: &str = "it solves a conflict";
-const EARLIER_MANIFEST: &str = "its pull request changed what a build runs";
+const USER_CHANGED: &str = "you changed it after its plugin checked it";
+const UNSURE: &str = "Ruvi couldn't read every Cargo.toml of the project";
+/// What an earlier review can have sent that nobody here can look at again,
+/// by file name.
+const EARLIER: &[(&str, &str)] = &[
+    (MANIFEST_NAME, "its pull request changed what a build runs"),
+    (
+        ATTRIBUTES_NAME,
+        "its pull request changed what GitHub shows",
+    ),
+];
 
 /// What reviews may go to GitHub before they are read.
 #[derive(Clone, Debug, Default)]
@@ -106,24 +116,32 @@ impl PluginUi {
             let plugin = &session.plugin;
             return Err(format!("`direct_pull_requests` doesn't name {plugin}"));
         }
+        if !session.files.iter().all(ReviewFile::is_as_proposed) {
+            return Err(USER_CHANGED.to_owned());
+        }
         let all = all_accepted(session);
         let mut pull = self.pull_request_of(&all).ok_or_else(no_pull)?;
         if pull.brings_newest {
             return Err(BRINGS_NEWEST.to_owned());
         }
-        // The folder lacks that manifest, so nobody here knows what it names.
-        let earlier = pull.continued.as_ref();
-        if earlier.is_some_and(|earlier| earlier.changes_any(MANIFEST_NAME)) {
-            return Err(EARLIER_MANIFEST.to_owned());
+        // The folder lacks those files, so nobody here knows what they say.
+        if let Some(earlier) = &pull.continued {
+            let mut sent = EARLIER.iter();
+            if let Some((_, why)) = sent.find(|(name, _)| earlier.changes_any(name)) {
+                return Err((*why).to_owned());
+            }
         }
-        let running = unread_running(session, pull.to.root());
-        if let Some(first) = running.first() {
-            let more = match running.len() - 1 {
+        let unread = unread_files(session, pull.to.root());
+        if let Some(first) = unread.files.first() {
+            let more = match unread.files.len() - 1 {
                 0 => String::new(),
                 more => format!(", and {more} more"),
             };
             let path = sanitize_line(&first.path);
             return Err(format!("{path} {}{more}", first.when));
+        }
+        if !unread.is_sure {
+            return Err(UNSURE.to_owned());
         }
         if pull.continued.is_none()
             && let Some(why) = self.reviews.blocked(id, editor)

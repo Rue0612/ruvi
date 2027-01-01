@@ -14,6 +14,8 @@ use crate::file_index::walker;
 
 /// File name of a crate's manifest.
 pub(super) const MANIFEST_NAME: &str = "Cargo.toml";
+/// File name of what tells Git and GitHub how to treat each file.
+pub(super) const ATTRIBUTES_NAME: &str = ".gitattributes";
 /// Largest manifest read from disk, in bytes.
 const MAX_MANIFEST_BYTES: u64 = 256 * 1024;
 /// Most files and folders looked at for manifests, so that a huge project
@@ -32,6 +34,8 @@ const CODE_EDITOR: &str = "can name commands for VS Code";
 const AGENT_SETTINGS: &str = "can name commands for AI agents";
 const AGENT_TEXT: &str = "AI agents take it as orders";
 const CI: &str = "runs on the CI server after a push";
+/// Said only of a review that nobody reads in Ruvi.
+const SHOWN: &str = "chooses what GitHub shows";
 
 /// File names, in lower case: file systems that ignore case load them in
 /// any.
@@ -50,6 +54,22 @@ const NAMES: &[(&str, &str)] = &[
     ("claude.md", AGENT_TEXT),
     ("claude.local.md", AGENT_TEXT),
     ("gemini.md", AGENT_TEXT),
+    ("action.yml", CI),
+    ("action.yaml", CI),
+    (".gitlab-ci.yml", CI),
+    (".travis.yml", CI),
+    (".drone.yml", CI),
+    (".cirrus.yml", CI),
+    (".cirrus.star", CI),
+    (".woodpecker.yml", CI),
+    (".woodpecker.yaml", CI),
+    (".build.yml", CI),
+    ("appveyor.yml", CI),
+    (".appveyor.yml", CI),
+    ("azure-pipelines.yml", CI),
+    ("azure-pipelines.yaml", CI),
+    ("bitbucket-pipelines.yml", CI),
+    ("jenkinsfile", CI),
 ];
 /// Folders, in lower case, whose files all count.
 const FOLDERS: &[(&str, &str)] = &[
@@ -66,7 +86,18 @@ const FOLDERS: &[(&str, &str)] = &[
     ("_agent", AGENT_SETTINGS),
 ];
 /// Folders of the project's root, in lower case, with CI jobs.
-const CI_FOLDERS: &[&str] = &[".github/workflows/", ".github/actions/"];
+const CI_FOLDERS: &[&str] = &[
+    ".github/workflows/",
+    ".github/actions/",
+    ".gitea/workflows/",
+    ".forgejo/workflows/",
+    ".circleci/",
+    ".buildkite/",
+    ".woodpecker/",
+    ".semaphore/",
+    ".builds/",
+    ".teamcity/",
+];
 
 /// An accepted file that can run on its own.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -106,24 +137,42 @@ pub(crate) fn running_files(session: &ReviewSession, root: &Path) -> Vec<Running
         .collect()
 }
 
+/// What a review that nobody reads in Ruvi holds.
+pub(super) struct Unread {
+    /// The files that have to be read, and why.
+    pub(super) files: Vec<RunningFile>,
+    /// Whether Ruvi read all that says which files run.
+    pub(super) is_sure: bool,
+}
+
 /// The files of `session` that count here when nobody reads them: those that
-/// can run on their own before or after the change, and those that go too, in
-/// the project at `root`.
-pub(super) fn unread_running(session: &ReviewSession, root: &Path) -> Vec<RunningFile> {
+/// can run on their own before or after the change, those that go too, and
+/// what changes how GitHub shows the others, in the project at `root`.
+pub(super) fn unread_files(session: &ReviewSession, root: &Path) -> Unread {
     let on_disk = BuildFiles::of_project(root);
     let mut as_is = of_review(session, root, Text::Accepted, &on_disk);
     let mut proposed = of_review(session, root, Text::Proposed, &on_disk);
     let changed = session.files.iter().filter(|file| !file.hunks.is_empty());
-    let running = changed.filter_map(|file| {
+    let files = changed.filter_map(|file| {
         let inside = inside(root, file);
         let mut built = || as_is.build_runs(&file.path) || proposed.build_runs(&file.path);
-        let when = when_by_path(inside).or_else(|| built().then_some(BUILD_CODE))?;
+        let when = when_by_path(inside)
+            .or_else(|| changes_view(inside).then_some(SHOWN))
+            .or_else(|| built().then_some(BUILD_CODE))?;
         Some(RunningFile {
             path: inside.display().to_string(),
             when,
         })
     });
-    running.collect()
+    Unread {
+        files: files.collect(),
+        is_sure: on_disk.is_whole,
+    }
+}
+
+fn changes_view(path: &Path) -> bool {
+    path.file_name()
+        .is_some_and(|name| name.eq_ignore_ascii_case(ATTRIBUTES_NAME))
 }
 
 /// The files of `session`, by index, with a change that waits for an answer
@@ -182,29 +231,61 @@ enum Text {
 
 /// The files that manifests name for a build to run, wherever they are.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(super) struct BuildFiles(BTreeMap<PathBuf, Vec<PathBuf>>);
+pub(super) struct BuildFiles {
+    /// By manifest.
+    named: BTreeMap<PathBuf, Vec<PathBuf>>,
+    /// Whether every manifest was found and read.
+    is_whole: bool,
+}
 
 impl BuildFiles {
     /// What the manifests on disk under `root` name, without those that Git
     /// ignores.
     pub(super) fn of_project(root: &Path) -> Self {
+        Self::of_first(root, MAX_ENTRIES)
+    }
+
+    /// The same of the first `most` files and folders.
+    fn of_first(root: &Path, most: usize) -> Self {
+        let mut found = Self {
+            named: BTreeMap::new(),
+            is_whole: true,
+        };
         let mut walk = walker(root, true);
         // Only what Git ignores is no part of the project.
-        let entries = walk.ignore(false).build().flatten().take(MAX_ENTRIES);
-        let manifests = entries.filter(|entry| entry.file_name() == MANIFEST_NAME);
-        let named = manifests.filter_map(|entry| {
-            let manifest = read_manifest(entry.path())?.parse().ok()?;
-            let files = named_files(entry.path().parent()?, &manifest);
-            (!files.is_empty()).then(|| (entry.into_path(), files))
-        });
-        Self(named.collect())
+        for (count, entry) in walk.ignore(false).build().enumerate() {
+            let Some(entry) = entry.ok().filter(|_| count < most) else {
+                found.is_whole = false;
+                if count < most {
+                    continue;
+                }
+                break;
+            };
+            let is_folder = entry.file_type().is_some_and(|kind| kind.is_dir());
+            if is_folder || entry.file_name() != MANIFEST_NAME {
+                continue;
+            }
+            let Some(text) = read_manifest(entry.path()) else {
+                found.is_whole = false;
+                continue;
+            };
+            // Cargo can't use one that is no TOML either.
+            let (Some(folder), Ok(manifest)) = (entry.path().parent(), text.parse()) else {
+                continue;
+            };
+            let files = named_files(folder, &manifest);
+            if !files.is_empty() {
+                found.named.insert(entry.into_path(), files);
+            }
+        }
+        found
     }
 
     /// The same once the `text` of the manifests of `session` is on disk.
     fn after(&self, session: &ReviewSession, text: Text) -> BTreeSet<PathBuf> {
         let is_manifest = |file: &&ReviewFile| file.path.ends_with(MANIFEST_NAME);
         let reviewed: Vec<_> = session.files.iter().filter(is_manifest).collect();
-        let kept = self.0.iter();
+        let kept = self.named.iter();
         let kept = kept.filter(|(path, _)| !reviewed.iter().any(|file| file.path == **path));
         let named = reviewed.iter().filter_map(|file| {
             let manifest = reviewed_text(file, text)?.parse().ok()?;
