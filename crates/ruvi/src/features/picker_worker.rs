@@ -165,6 +165,11 @@ impl PickerWorker {
         generation
     }
 
+    /// What asks the event loop to redraw.
+    pub(crate) fn wake(&self) -> Arc<dyn Fn() + Send + Sync> {
+        Arc::clone(&self.shared.wake)
+    }
+
     /// Cancels any in-flight or queued scan job.
     pub(crate) fn cancel_scan(&self) {
         self.shared.scan_gen.fetch_add(1, Ordering::AcqRel);

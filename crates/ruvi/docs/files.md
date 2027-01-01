@@ -114,6 +114,14 @@ The file picker over Ruvi's config folder (`~/.config/ruvi` on Linux), where `co
 
 Every theme: the built-in ones, then the files of `~/.config/ruvi/themes`. The list opens on the one in use, and the whole screen shows the selected theme as you move, without dimming what is behind. `<Esc>` gives the old theme back. `<CR>` keeps the selected one until Ruvi closes or you change `theme` in `config.toml`; Ruvi doesn't write that file, and the message line says what to put there. A theme that can't load says so beside its name and changes nothing; `<CR>` on it says why.
 
+## Changed Files (`<leader>gf`)
+
+The files of the project that differ from the last commit, staged or not, with the letters of the file tree: `M` changed, `A` added, `?` new to Git, `D` deleted. Ignored files are left out. `<CR>` opens the file, where `]c` goes to the next change (`:help git-signs`).
+
+The list is of what is saved. Git is asked in the background each time it opens, and nothing the repository configures runs for it, so a file that a filter rewrites (Git LFS, for one) or whose line endings Git converts can show `M`. Files over 10 MiB and links show only what is staged or deleted, and repositories inside this one are left out.
+
+Theme keys: `git_add_fg`, `git_change_fg`, `git_delete_fg`.
+
 ## Recent Files (`<leader>s.`)
 
 The same window and keys, over the files used lately, the latest first. It needs `[history.files]`, which is off by default (below). It leaves out the file being edited and files that no longer exist. A file inside the project is shown from the project's root. It keeps at most 200 files.

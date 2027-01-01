@@ -9,6 +9,7 @@ use std::ops::Range;
 
 use ruvi_core::diagnostics::DiagnosticSeverity;
 use ruvi_core::editor::TabId;
+use ruvi_core::git_signs::FileState;
 use ruvi_tui::ui::{FileIconKind, KeyHint, file_icon};
 
 use crate::features::file_preview::Subject;
@@ -108,6 +109,8 @@ pub(crate) enum Role {
     /// What the query matched.
     Match,
     Icon(FileIconKind),
+    /// The mark of a file that differs from the last commit.
+    Change(FileState),
 }
 
 /// Text drawn in one role.

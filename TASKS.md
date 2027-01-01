@@ -18,10 +18,10 @@ Every task follows `AGENTS.md` and updates `:help` in the same PR. Code cites th
 - `T7.3`: package manager with prebuilt plugin releases, and `:packages`
 - `T7.6`: the official AI plugins `ruvi-mcp` and `ruvi-harness`, released in their own repositories. What is left of the harness is in its own `TASKS.md`
 - `T8.7`: a plugin setting in `config.toml` can take its text from a file, such as your own rules for agents (decision 0082)
+- `T3.3`: pickers for files, text, recent files, open tabs, word, lines, symbols, diagnostics, help, keymaps, commands, themes with live preview and the files changed in Git
 
 ## Partly done
 
-- `T3.3` Pickers. Done: files, text search and recent files, open tabs, word, lines of the open file, diagnostics, help, keymaps, commands and themes with live preview. Missing: Git status.
 - `T4.2a` LSP in the editor. Done: hover, go to, references, rename, code actions, diagnostics, trust dialog, inlay hints, symbols of the file (`gO`) and of the project (`gW`). Missing: semantic tokens in folds, diagnostics and LSP renames in the file tree.
 - `T4.2b` Completion and format. Done: completion menu, fields of snippets, file paths, automatic imports, signature while typing, format, format on save, work progress window. Missing: `markdownlint`.
 

@@ -14,6 +14,7 @@ pub mod docked_subject;
 mod file_text;
 pub mod flow;
 pub mod frontend;
+mod git_mark;
 pub mod grid;
 pub mod icons;
 mod inline_text;
@@ -37,6 +38,7 @@ pub use frontend::{
     Frontend, InputEvent, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent,
     MouseKind, UiError,
 };
+pub use git_mark::{file_state_fg, file_state_letter};
 pub use grid::{
     Cell, CellGrapheme, CellGrid, CellModifiers, CellStyle, Color, CursorShape, GraphemeInterner,
     InternedGraphemeId,

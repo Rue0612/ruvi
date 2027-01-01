@@ -1,9 +1,8 @@
 //! Draws the [`FileTree`] in the shared box (decision 0099).
 
-use ruvi_core::git_signs::FileState;
 use ruvi_tui::ui::{
     Block, BlockRow, CellGrid, CellModifiers, Color, CursorShape, Span, UiTheme, draw_block,
-    file_icon, put_spans, select_block_row,
+    file_icon, file_state_fg, file_state_letter, put_spans, select_block_row,
 };
 
 use super::layout::Layout;
@@ -80,11 +79,10 @@ impl FileTree {
             } else {
                 BlockRow::plain(theme.block_bg())
             };
-            let mark = self.marks.of(&entry.path).map(|state| match state {
-                FileState::Modified => ("M", theme.git.changed),
-                FileState::Added => ("A", theme.git.added),
-                FileState::Untracked => ("?", theme.git.added),
-            });
+            let mark = self
+                .marks
+                .of(&entry.path)
+                .map(|state| (file_state_letter(state), file_state_fg(state, theme)));
             let room = list.width.saturating_sub(mark.map_or(0, |_| MARK_COLS));
             let spans = self.entry_spans(entry, look, mark.map(|(_, color)| color), theme);
             put_spans(grid, row, list.col, &spans, usize::from(room), look.bg);
