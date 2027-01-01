@@ -5,6 +5,7 @@ Accepted, 2026-12-29
 **Decision:** whoever opens a pull request, usually an agent, can write an explanation of it in its text. Ruvi shows it on the map of decision 0090, in the order in which the code runs.
 - **In the text of the pull request,** as one fenced `ruvi-review` block of JSON, with a version. It has steps with a title, a text, and the places in the code, never the code itself. The format is in `:help pull-request-explanations`.
 - **A path starts where something happens,** such as a key or an option, and ends where the user sees the result. After the paths come code that moved, other subjects, tests and help.
+- **It is written as one person tells another:** each step is a short, full sentence about who does what, without names from the code. The guidance for authors, with good and bad examples, is in `:help pull-request-explanations`.
 - **A path splits and joins.** Each step is on the map once. The first `next` of a step is the main way, below it. Another one goes one level to the right, or says to which step it goes. Where a second path arrives, the step says so.
 - **Its author is a stranger, so an explanation is only text.** It opens nothing, runs nothing and answers nothing. Invisible characters show as their codes, and what is too long is cut.
 - **What the author says and what Ruvi found never mix.** Each has a line that says whose it is. Without room for both, the author's words are cut.

@@ -24,7 +24,7 @@ const MAX_LINKS: usize = 8;
 /// Most paths, and groups of steps that are on none.
 const MAX_PATHS: usize = 16;
 /// Characters of a title, which stays on one line of the map.
-const TITLE_CHARS: usize = 26;
+const TITLE_CHARS: usize = 40;
 const TEXT_CHARS: usize = 400;
 /// Characters of the word between two steps, and of a condition.
 const WORD_CHARS: usize = 24;

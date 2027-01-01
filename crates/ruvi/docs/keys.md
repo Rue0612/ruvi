@@ -401,15 +401,15 @@ Whoever opens a pull request, usually an agent, can explain it for the map with 
   "tests": ["tests"],
   "steps": [
     {
-      "id": "key", "title": "Read the key", "text": "Why it is so.",
+      "id": "key", "title": "Ruvi sees that you pressed x", "text": "It only counts on the map, so typing an x in a file still works.",
       "code": [{ "path": "src/keys.rs", "lines": [10, 24] }],
       "next": [
         { "to": "ask", "how": "calls", "name": "ask_server" },
-        { "to": "off", "how": "calls", "name": "clear", "if": "turned off" }
+        { "to": "off", "how": "calls", "name": "clear", "if": "hints are off" }
       ]
     },
-    { "id": "off", "title": "Clear it", "code": [{ "path": "src/view.rs" }] },
-    { "id": "ask", "title": "Ask the server", "code": [{ "path": "src/ask.rs" }] },
+    { "id": "off", "title": "The old hint goes away", "code": [{ "path": "src/view.rs" }] },
+    { "id": "ask", "title": "Ruvi asks the server for hints", "code": [{ "path": "src/ask.rs" }] },
     { "id": "tests", "title": "Tests", "code": [{ "path": "tests/keys.rs" }] }
   ]
 }
@@ -421,7 +421,21 @@ Whoever opens a pull request, usually an agent, can explain it for the map with 
 - `moved`, `tests` — Steps that only move code, and tests and help
 - `other` — `[{ "title", "steps" }]`, for changes with no path, such as a rename
 
-A title has 26 characters at most, a text 400, the words of a link 24 and its name 80. There are at most 64 steps, 256 places in the code, 8 links from a step and 16 paths and groups. Ruvi shows it only as text, and never does what it says.
+**Write it as you would tell a colleague** who never saw this code. Before you open the pull request, read `When <start>, this happens: <title>, <title>…` aloud: it should sound like a person talking.
+
+- A title is a short, full sentence that says who does what: you, Ruvi, the server. Tell what is seen or what happens, not which part of the code does it
+- A `start` completes "When …": `You pick a pull request`
+- A `text` says why, in one or two everyday sentences. Names from the code belong in `name`, and only there
+- An `if` is a condition in words: `If something is wrong`
+
+| Don't write | Write |
+| --- | --- |
+| `Take the text of the list` | `Ruvi finds the author's explanation` |
+| `Check it with the code` | `Ruvi checks it against the real code` |
+| `Lay out the columns` | `Each step gets its place on the map` |
+| `A stranger wrote it: fixed limits, and one wrong thing refuses all of it.` | `Anyone can write one, so Ruvi is careful. If any part is wrong, it ignores the whole explanation.` |
+
+A title has 40 characters at most, a text 400, the words of a link 24 and its name 80. There are at most 64 steps, 256 places in the code, 8 links from a step and 16 paths and groups. Ruvi shows it only as text, and never does what it says.
 
 ### Code in the map tab (`map-code`)
 
