@@ -63,7 +63,7 @@ Approved after the list below was written.
 | `T8.31` | One function that finds programs, used everywhere. Done. |
 | `T8.32` | Say why an image could not be pasted or attached, on Linux. Done. |
 | `T8.33` | Readable grays in the boxes of `catppuccin-mocha` and `high-contrast`. Ruvi's own two themes didn't need it. Done. |
-| `T8.34` | Undone text stays reachable while the file is open: `g-`, `g+`, `:undo N`. |
+| `T8.34` | Undone text stays reachable while the file is open: `g-`, `g+`, `:undo N`. Done (decision 0146). |
 | `T8.35` | Maps with hundreds of cards draw without a pause. |
 
 ## Beta 0.2
