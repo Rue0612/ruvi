@@ -160,8 +160,8 @@ impl Page<'_> {
         look.put(self.grid, (row, self.area.col + col), spans, max);
     }
 
-    fn muted(&self) -> Color {
-        self.theme.plugin_fg(PluginRole::Muted)
+    fn muted(&self, look: BlockRow) -> Color {
+        self.theme.muted_on(look.bg)
     }
 
     /// The three rows of `card`, with its texts from column `text`.
@@ -190,15 +190,15 @@ impl Page<'_> {
             look,
         );
         if is_age_shown {
-            let age_span = [span(card.age.as_str(), self.muted())];
+            let age_span = [span(card.age.as_str(), self.muted(look))];
             self.put(row, (age, width_all), &age_span, look);
         }
-        self.put(row + 1, (text, width_all), &self.origin(card), look);
-        self.put(row + 2, (text, width_all), &self.progress(card), look);
+        self.put(row + 1, (text, width_all), &self.origin(card, look), look);
+        self.put(row + 2, (text, width_all), &self.progress(card, look), look);
     }
 
     /// Who made it, and where it goes.
-    fn origin(&self, card: &PullCard<'_>) -> Vec<Span> {
+    fn origin(&self, card: &PullCard<'_>, look: BlockRow) -> Vec<Span> {
         let base = if card.is_usual_base {
             span(card.base.as_ref(), self.theme.fg)
         } else {
@@ -207,16 +207,16 @@ impl Page<'_> {
             bold(format!("{}{OTHER_BASE}", card.base), warn)
         };
         let mut spans = vec![
-            span(format!("by {} into ", card.author), self.muted()),
+            span(format!("by {} into ", card.author), self.muted(look)),
             base,
         ];
         if let Some(kind) = card.kind {
-            spans.push(span(format!("{SEPARATOR}{kind}"), self.muted()));
+            spans.push(span(format!("{SEPARATOR}{kind}"), self.muted(look)));
         }
         spans
     }
 
-    fn progress(&self, card: &PullCard<'_>) -> Vec<Span> {
+    fn progress(&self, card: &PullCard<'_>, look: BlockRow) -> Vec<Span> {
         let fg = |role| self.theme.plugin_fg(role);
         let mut spans = Vec::new();
         if let Some(steps) = card.steps {
@@ -231,11 +231,11 @@ impl Page<'_> {
             has_new_commits,
         } = card.reading
         else {
-            spans.push(span("not opened yet", self.muted()));
+            spans.push(span("not opened yet", self.muted(look)));
             return spans;
         };
         spans.extend([
-            span("reading: ", self.muted()),
+            span("reading: ", self.muted(look)),
             span(format!("{ACCEPTED_GLYPH}{good} "), fg(PluginRole::Ok)),
             span(format!("{REJECTED_GLYPH}{bad} "), fg(PluginRole::Error)),
             span(format!("{PENDING_GLYPH}{left}"), fg(PluginRole::Warn)),
@@ -291,7 +291,7 @@ pub fn render_pull_list(view: &PullListView<'_>, area: Rect, grid: &mut CellGrid
     let more = (below > 0).then(|| format!("{below} more below"));
     let note = Some(&view.note).filter(|note| !note.is_empty()).cloned();
     let said: Vec<String> = more.into_iter().chain(note).collect();
-    let said = [span(said.join(SEPARATOR), page.muted())];
+    let said = [span(said.join(SEPARATOR), page.muted(plain))];
     page.put(next, (NUMBER_INSET, area.width), &said, plain);
 }
 
