@@ -21,6 +21,7 @@
 //! listing it in `disabled` turns it off without removing it.
 
 use super::highlights::{Highlights, additions_for};
+use super::injections::{self, Injections};
 use super::library;
 use super::manifest::{GrammarManifest, read_manifest, valid_ident, validate_manifest};
 use super::queries::Indents;
@@ -29,6 +30,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use tree_sitter::{Language, Query};
+
+use crate::highlight::HighlightGroup;
 
 /// Errors raised while finding, compiling or loading a grammar.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -65,6 +68,9 @@ pub enum GrammarError {
     },
 }
 
+/// Names of languages that are neither a grammar's name nor an extension.
+const OTHER_NAMES: [(&str, &str); 2] = [("golang", "go"), ("shell", "bash")];
+
 /// A grammar together with its compiled queries.
 #[derive(Debug)]
 pub struct LanguageConfig {
@@ -73,6 +79,7 @@ pub struct LanguageConfig {
     pub(super) highlights: Highlights,
     pub(super) folds: Option<Query>,
     pub(super) indents: Indents,
+    pub(super) injections: Injections,
 }
 
 impl LanguageConfig {
@@ -92,6 +99,7 @@ impl LanguageConfig {
             highlights,
             folds: None,
             indents: Indents::default(),
+            injections: Injections::default(),
         })
     }
 
@@ -111,6 +119,12 @@ impl LanguageConfig {
     #[must_use]
     pub const fn highlights(&self) -> &Query {
         self.highlights.query()
+    }
+
+    /// The highlight group of a capture of [`Self::highlights`].
+    #[must_use]
+    pub fn group(&self, capture: u32) -> Option<HighlightGroup> {
+        self.highlights.group(capture)
     }
 }
 
@@ -204,6 +218,28 @@ impl GrammarRegistry {
             }
         }
         by_ext
+    }
+
+    /// The installed, enabled grammar for a language as people write it: its
+    /// name, an extension of its files (`rs`) or one of [`OTHER_NAMES`].
+    #[must_use]
+    pub(super) fn named(&self, language: &str) -> Option<String> {
+        let language = OTHER_NAMES
+            .iter()
+            .find_map(|&(other, name)| (other == language).then_some(name))
+            .unwrap_or(language);
+        let enabled = || {
+            let manifests = self.packages().iter().map(|p| &p.manifest);
+            manifests.filter(|m| !self.disabled.contains(&m.name))
+        };
+        let by_extension = |m: &&GrammarManifest| {
+            let mut extensions = m.file_types.iter();
+            extensions.any(|t| t.eq_ignore_ascii_case(language))
+        };
+        enabled()
+            .find(|m| m.name == language)
+            .or_else(|| enabled().find(by_extension))
+            .map(|m| m.name.clone())
     }
 
     /// Loads (once) and returns the grammar called `name`.
@@ -373,7 +409,16 @@ fn load_package(package: &Package) -> Result<LanguageConfig, GrammarError> {
     Ok(with_additions(package, &language, &highlights)
         .map_or_else(|| LanguageConfig::new(name, language, &highlights), Ok)?
         .with_folds(&read_query("folds.scm"))
-        .with_indents(&read_query("indents.scm")))
+        .with_indents(&read_query("indents.scm"))
+        .with_injections(&format!(
+            "{}\n{}",
+            read_query("injections.scm"),
+            package
+                .manifest
+                .url
+                .as_deref()
+                .map_or("", |url| injections::additions_for(url, name))
+        )))
 }
 
 /// The highlights of a package. The last pattern of a node wins, so what the

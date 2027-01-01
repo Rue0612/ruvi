@@ -5,8 +5,11 @@
 //! the binary: every language is an installable grammar package, see
 //! [`GrammarRegistry`].
 
+mod captures;
+mod colors;
 mod highlights;
 mod indent;
+mod injections;
 mod language;
 mod library;
 mod manifest;
@@ -14,6 +17,7 @@ mod once;
 mod queries;
 mod syntax;
 
+pub(crate) use colors::{Colors, Source};
 pub(crate) use language::copy_dir;
 pub use language::{
     GrammarError, GrammarRegistry, LanguageConfig, install_package, remove_package,
