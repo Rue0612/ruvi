@@ -9,7 +9,9 @@ use ruvi_core::pull_request::{Destination, PullRequestCode, PullRequestText};
 use ruvi_core::registers::RegisterName;
 
 use super::dialog::{DialogOwner, DialogResolution};
+use super::pull_comment;
 use crate::external_plugins::browser;
+use crate::external_plugins::pull_comment::CommentWay;
 use crate::external_plugins::pull_explain::written_for;
 use crate::external_plugins::pull_list_actions::WantedPull;
 use crate::external_plugins::pull_read::{READ, ReadingEnd};
@@ -20,6 +22,13 @@ pub(super) const NO_PROJECT: &str = "Open a project first: this folder is not on
 pub(super) const NOT_ON_GITHUB: &str = "this project has no `origin` on GitHub";
 /// The numbers of pull requests start with it, here and on GitHub.
 const NUMBER_SIGN: char = '#';
+
+/// The last line of the end of a reading.
+const NOTHING_SENT: &str = "Ruvi sends nothing, merges nothing and changes none of your files.";
+const NOTHING_SENT_YET: &str =
+    "Nothing is sent before you see all of it. Nothing is merged, and your files stay as they are.";
+const SENT: &str = "You sent these notes to GitHub. Nothing else was sent or merged.";
+const TOO_LONG: &str = "The notes are too long for a comment on GitHub. Ruvi sends nothing.";
 
 /// The code of a pull request, or why there is none.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -33,6 +42,8 @@ pub struct Fetched {
 /// The answers at the end of a reading, in order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Answer {
+    /// Look at the comment first.
+    Comment,
     Copy,
     Page,
     KeepReading,
@@ -41,6 +52,13 @@ enum Answer {
 const fn answers(end: &ReadingEnd) -> &'static [Answer] {
     if end.notes.is_empty() {
         &[Answer::Page, Answer::KeepReading]
+    } else if matches!(end.comment_way, CommentWay::Plugin(_)) {
+        &[
+            Answer::Comment,
+            Answer::Copy,
+            Answer::Page,
+            Answer::KeepReading,
+        ]
     } else {
         &[Answer::Copy, Answer::Page, Answer::KeepReading]
     }
@@ -191,8 +209,17 @@ fn end_dialog(end: &ReadingEnd) -> DialogSnapshot {
     let notes = end.notes.iter();
     body.extend(notes.map(|(place, why)| format!("{place}: {why}")));
     let list = first..body.len();
-    body.push("Ruvi sends nothing, merges nothing and changes none of your files.".to_owned());
+    body.push(
+        match end.comment_way {
+            CommentWay::Nobody => NOTHING_SENT,
+            CommentWay::Plugin(_) => NOTHING_SENT_YET,
+            CommentWay::Sent => SENT,
+            CommentWay::TooLong => TOO_LONG,
+        }
+        .to_owned(),
+    );
     let choice = |answer: &Answer| match answer {
+        Answer::Comment => DialogChoice::new("Send the notes to GitHub…", Some('s')),
         Answer::Copy => DialogChoice::new("Copy the notes", Some('c')),
         Answer::Page => DialogChoice::new("Open it on GitHub", Some('g')),
         Answer::KeepReading => DialogChoice::new("Keep reading", Some('r')),
@@ -210,16 +237,18 @@ fn end_dialog(end: &ReadingEnd) -> DialogSnapshot {
 
 /// Does what the user chose at the end. The reading stays open.
 pub(super) fn answer_end(
-    end: &ReadingEnd,
+    end: ReadingEnd,
     resolution: DialogResolution,
     editor: &mut EditorState,
     modal: &mut ModalEngine,
     config: &RuviConfig,
+    services: &mut RuntimeServices,
 ) {
     let DialogResolution::Chosen(chosen) = resolution else {
         return;
     };
-    let message = match answers(end).get(chosen) {
+    let message = match answers(&end).get(chosen) {
+        Some(Answer::Comment) => return pull_comment::ask(end, editor, services),
         Some(Answer::Copy) => {
             let entry = RegisterEntry {
                 text: end.text(),

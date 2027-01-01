@@ -130,7 +130,7 @@ rust = "#fab387"
 - **Set all seven styles or none:** `accent`, `key`, `muted`, `ok`, `warn`, `error` and `info`. With only some, Ruvi warns which ones are missing and ignores them all.
 - **With none,** they come from the theme's own colors: `accent` = `keyword`, `key` = `number`, `muted` = `sign_fg`, `ok` = `string`, `warn` = `diagnostic_warn_fg`, `error` = `diagnostic_error_fg`, `info` = `function`.
 - **Gray text in a box stays readable.** Where `plugin_muted_fg`, `sign_fg`, `gutter_fg` or `which_key_separator_fg` has less than 4.5:1 on the box, Ruvi moves it toward `fg` just enough. A color that reads is used as it is.
-- **The brand colors are optional.** They draw the logo, and default to ruvi's orange (`#E2622A`, `#A8431A`).
+- **The brand colors are optional.** They draw the logo, and default to ruvi's purple (`#E285FE`, `#9A3FB8`).
 
 A `[plugin.<name>]` table styles one plugin alone. It follows the same rules, wins over the `plugin_*` keys, and adds to the parent theme's table:
 

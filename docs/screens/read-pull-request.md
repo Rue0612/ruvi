@@ -4,7 +4,7 @@
 
 ## What it is for
 
-To read what a pull request changes, and to note what is wrong with it. **It is only read:** nothing is approved, merged, sent or written.
+To read what a pull request changes, and to note what is wrong with it. **It is only read:** nothing is approved or merged, and your files stay as they are. The notes go to GitHub only after a yes of their own.
 
 ## States
 
@@ -66,7 +66,17 @@ After the last file or step, or on `review.finish`: how many look good, need a c
 
 ![The notes at the end](https://raw.githubusercontent.com/Rue0612/ruvi-media/76c215e02db179a6a1ba494cf1d0962aeac67de9/ruvi/read-pull-request/2027-01/4-end.png)
 
-### 6. Again
+With a plugin that sends comments, such as ruvi-github, the first answer is `Send the notes to GitHub…`, and the last line says that nothing goes before you see all of it. Once they were sent, it says so and doesn't offer the same notes again.
+
+![The notes, with a way to send them](https://raw.githubusercontent.com/Rue0612/ruvi-media/9f885597721b46bf1c8c81f295ca2fbbf8e35871/ruvi/read-pull-request/2027-01-comment/1-notes.png)
+
+### 6. The comment
+
+Where it goes, which plugin sends it, and the whole comment as the author gets it. The list scrolls when it is long. It starts on `Back to your notes`, so a second `<CR>` by habit sends nothing. After the yes, a message has the address of the comment, or says why it may not be there.
+
+![The comment, before it is sent](https://raw.githubusercontent.com/Rue0612/ruvi-media/9f885597721b46bf1c8c81f295ca2fbbf8e35871/ruvi/read-pull-request/2027-01-comment/2-question.png)
+
+### 7. Again
 
 The same command brings the answers back while Ruvi is open. After new commits, only the files that changed wait again.
 
@@ -101,10 +111,12 @@ Those of a review. On the boxes:
 
 - The base is always on the screen.
 - The words are not those of a review: a yes here approves nothing.
-- The end says that nothing is sent, merged or written.
+- The end says that nothing is merged or written, and what is sent.
+- The whole comment shows before the yes, which is never the answer it starts on.
+- A comment is never an approval, and there is no key that approves or merges on GitHub.
 - The author's words and what Ruvi found are never in one sentence, and each says whose it is.
 - Files that no step explains always show.
-- There is no way to write or send the code, and no plugin or language server gets it.
+- There is no way to write or send the code, and no plugin or language server gets it. The plugin that sends the comment gets its text.
 - Invisible characters in names show as their codes.
 
 **Only because of the terminal:** what [review.md](review.md) lists.
@@ -115,8 +127,5 @@ Those of a review. On the boxes:
 | --- | --- |
 | Read on the review's map, without a login, and only read | [0090](../decisions/0090-read-a-pull-request-on-the-map.md) |
 | Explanations follow the path of the code | [0093](../decisions/0093-explanations-follow-the-path-of-the-code.md) |
+| The notes go as one comment, never an approval | [0162](../decisions/0162-the-notes-go-to-github-as-one-comment.md) |
 | Answer on the map with `y` and `n` | [0061](../decisions/0061-a-review-is-answered-on-its-map.md) |
-
-## Not built yet
-
-- Sending the notes as a comment (`T8.25`).

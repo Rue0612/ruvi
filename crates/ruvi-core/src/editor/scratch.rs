@@ -8,7 +8,9 @@
 //!
 //! A draft buffer is the same, except that the user edits it like any other
 //! buffer: it holds text that is not the user's yet (a plugin's proposed
-//! change under review, decision 0031), so nothing writes it to a file.
+//! change under review, decision 0031), so nothing writes it to a file. One
+//! that is returned goes back to its owner when the user writes it, with
+//! [`EditorState::take_returned`]; until then it counts as not written.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -32,6 +34,10 @@ pub(super) struct Unsaved {
     pub(super) scratch: BTreeSet<BufferId>,
     /// Draft buffers: the user changes them, nothing writes them.
     pub(super) drafts: BTreeSet<BufferId>,
+    /// The drafts that writing returns to their owner.
+    pub(super) returned: BTreeSet<BufferId>,
+    /// The one of them that the user wrote, until its owner takes it.
+    pub(super) written: Option<BufferId>,
     /// What scratch and draft buffers show where a file name goes.
     pub(super) names: BTreeMap<BufferId, String>,
     /// Scratch buffers that stand for a view ruvi draws (a plugin's chat):
@@ -102,6 +108,33 @@ impl EditorState {
         true
     }
 
+    /// Makes buffer `id` a draft that `:w` gives back to its owner. Returns
+    /// `false` when there is no such buffer.
+    pub fn set_returned_draft(&mut self, id: BufferId) -> bool {
+        self.set_draft(id) && self.unsaved.returned.insert(id)
+    }
+
+    /// Whether `:w` gives buffer `id` back to its owner.
+    #[must_use]
+    pub fn is_returned_draft(&self, id: BufferId) -> bool {
+        self.unsaved.returned.contains(&id)
+    }
+
+    /// Takes the draft that the user wrote since the last call.
+    pub fn take_returned(&mut self) -> Option<BufferId> {
+        self.unsaved.written.take()
+    }
+
+    /// Notes that the user wrote draft `id`, when writing returns it.
+    pub(super) fn return_draft(&mut self, id: BufferId) -> bool {
+        let returned = self.unsaved.returned.contains(&id);
+        if returned && let Some(buf) = self.buffers.get_mut(&id) {
+            buf.mark_saved();
+            self.unsaved.written = Some(id);
+        }
+        returned
+    }
+
     /// Whether buffer `id` is a draft buffer.
     #[must_use]
     pub fn is_draft(&self, id: BufferId) -> bool {
@@ -159,6 +192,7 @@ impl EditorState {
     /// and no `:wall` ever tries to write it.
     pub(super) fn keep_draft_clean(&mut self, id: BufferId) {
         if self.unsaved.drafts.contains(&id)
+            && !self.unsaved.returned.contains(&id)
             && let Some(buf) = self.buffers.get_mut(&id)
         {
             buf.mark_saved();

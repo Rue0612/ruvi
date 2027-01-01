@@ -198,6 +198,9 @@ impl EditorState {
             )));
         }
         if self.unsaved.drafts.contains(&bid) {
+            if path.is_none() && self.return_draft(bid) {
+                return Ok(self.unsaved_name(bid).unwrap_or_default().into());
+            }
             return Err(IoError::Io(std::io::Error::other(DRAFT_WRITE_ERROR)));
         }
         if let Some(path) = path.filter(|path| self.open_elsewhere(bid, path)) {

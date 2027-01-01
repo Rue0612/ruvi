@@ -73,11 +73,11 @@ impl PluginUi {
             return false;
         };
         let row = match input_for_key(key.normalized()) {
-            Some(DialogInput::Next) => {
+            Some(DialogInput::Next | DialogInput::SelectNext) => {
                 menu.step(true);
                 None
             }
-            Some(DialogInput::Prev) => {
+            Some(DialogInput::Prev | DialogInput::SelectPrev) => {
                 menu.step(false);
                 None
             }

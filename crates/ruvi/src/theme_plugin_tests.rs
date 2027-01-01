@@ -43,7 +43,10 @@ fn mocha_keeps_its_plugin_colors_when_derived() {
         (PluginRole::Error, Color::Rgb(243, 139, 168)),
         (PluginRole::Info, Color::Rgb(137, 180, 250)),
     ];
-    assert_eq!(theme.plugin_fg(PluginRole::Brand), Color::Rgb(226, 98, 42));
+    assert_eq!(
+        theme.plugin_fg(PluginRole::Brand),
+        Color::Rgb(226, 133, 254)
+    );
     for (role, color) in expected {
         assert_eq!(theme.plugin.get(role), None, "{role:?} is set");
         assert_eq!(theme.plugin_fg(role), color, "{role:?}");
