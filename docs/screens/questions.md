@@ -30,9 +30,11 @@ The question about the libraries that `gd` opens has "Don't allow" chosen from t
 
 ![Let the server read libraries?](https://raw.githubusercontent.com/Rue0612/ruvi-media/c4db5b6c2369beb2fe24b1e5151836ca2137d86f/ruvi/library-question/question.png)
 
-`gx` asks before a page opens in the browser. "Open" is chosen from the start, as the user has just asked for it ([decision 0143](../decisions/0143-gx-asks-before-it-opens-a-page.md)).
+`gx` asks before a page opens in the browser. "Open" is chosen from the start, as the user has just asked for it ([decision 0143](../decisions/0143-gx-asks-before-it-opens-a-page.md)). When a plugin asks, "Don't open" is. "Copy the address" opens nothing and says in the message line what was copied ([decision 0149](../decisions/0149-the-question-copies-the-address.md)).
 
-![Open this page in your browser?](https://raw.githubusercontent.com/Rue0612/ruvi-media/af22c30e65f76b3dc4fb2f9d97c58fb42be3d87e/ruvi/marks-jumps-pages/page.png)
+![Open this page in your browser?](https://raw.githubusercontent.com/Rue0612/ruvi-media/2279df8c9a2b1a72efec8c1d7e0288406271557e/ruvi/copy-page-address/2-gx.png)
+
+![The same question from a plugin](https://raw.githubusercontent.com/Rue0612/ruvi-media/2279df8c9a2b1a72efec8c1d7e0288406271557e/ruvi/copy-page-address/1-plugin.png)
 
 ### Can't be undone
 

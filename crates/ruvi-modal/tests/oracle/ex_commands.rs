@@ -7,9 +7,12 @@ use super::harness::{oracle_enabled, run_nvim, run_ruvi};
 /// How many Neovims run at once.
 const AT_ONCE: usize = 8;
 
+/// What `{files}` stands for in a case: the files that `:r` reads.
+const FILES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/oracle/ex_cases/files");
+
 struct Case {
     text: String,
-    keys: &'static str,
+    keys: String,
     want: EditorOutcomeSnapshot,
     /// What the error of the last command holds; empty for none.
     error: &'static str,
@@ -26,7 +29,7 @@ fn parse_case(line: &'static str, text: &str) -> Case {
     let (row, column) = place.split_once(',').expect("row,column");
     Case {
         text: text.to_owned(),
-        keys,
+        keys: keys.replace("{files}", FILES),
         want: EditorOutcomeSnapshot {
             text: unescape(after),
             row: row.parse().expect("row"),
@@ -141,6 +144,16 @@ fn oracle_programs() {
 }
 
 #[test]
+fn oracle_operator_that_asks_for_a_program() {
+    check(include_str!("ex_cases/filter_key.txt"));
+}
+
+#[test]
+fn oracle_read_files() {
+    check(include_str!("ex_cases/read_files.txt"));
+}
+
+#[test]
 fn oracle_macros() {
     check(include_str!("ex_cases/macros.txt"));
 }
@@ -187,6 +200,18 @@ fn oracle_closed_folds() {
             5,
         ),
         (":g/two/d<CR>", "one\nthree\n\tfour\nfive", 1, 0),
+        (
+            "j!!sed s/$/x/<CR>",
+            "one\n  twox\nthreex\n\tfour\nfive",
+            1,
+            2,
+        ),
+        (
+            "!jsed s/$/x/<CR>",
+            "onex\n  twox\nthreex\n\tfour\nfive",
+            0,
+            0,
+        ),
         (":1m2<CR>", "  two\none\nthree\n\tfour\nfive", 1, 0),
     ] {
         assert_folds_match_oracle(keys, text, folds, keys, want, row, column, "NORMAL");

@@ -4,6 +4,7 @@ use ruvi_core::layout::Rect;
 use ruvi_core::text_input::TextInput;
 
 use super::{DockedInputView, INPUT_MAX_ROWS, docked_input_rows, render_docked_input};
+use crate::ui::PluginRole;
 use crate::ui::grid::CellGrid;
 use crate::ui::render::UiTheme;
 
@@ -11,6 +12,7 @@ fn view<'a>(input: &'a TextInput, prompt: &'a str) -> DockedInputView<'a> {
     DockedInputView {
         subject: None,
         notes: &[],
+        warnings: &[],
         prompt,
         placeholder: "Ask",
         input,
@@ -83,4 +85,35 @@ fn invisible_characters_show_their_code() {
     let (rows, cursor) = draw(&typed("a\u{200B}b"), "> ", 20);
     assert_eq!(rows[0], "> a<U+200B>b");
     assert_eq!(cursor, Some((0, 12)));
+}
+
+#[test]
+fn notes_and_then_warnings_go_under_the_text() {
+    let input = typed("look");
+    let notes = ["a.png · PNG".to_owned()];
+    let warnings = ["b.png · not sent: no such file".to_owned()];
+    let v = DockedInputView {
+        notes: &notes,
+        warnings: &warnings,
+        ..view(&input, "> ")
+    };
+    let (width, height) = (40, docked_input_rows(&v, 40));
+    assert_eq!(height, 3);
+    let mut grid = CellGrid::new(width, height);
+    let area = Rect {
+        row: 0,
+        col: 0,
+        width,
+        height,
+    };
+    let theme = UiTheme::default();
+    let cursor = render_docked_input(&v, area, &mut grid, &theme);
+    assert_eq!(cursor, Some((0, 6)));
+    for (row, text, role) in [
+        (1, "  a.png · PNG", PluginRole::Muted),
+        (2, "  b.png · not sent: no such file", PluginRole::Warn),
+    ] {
+        assert_eq!(grid.row_text(row), text);
+        assert_eq!(grid.get(row, 2).unwrap().fg, theme.plugin_fg(role));
+    }
 }

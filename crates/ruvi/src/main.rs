@@ -138,6 +138,8 @@ pub enum AppEvent {
     StatusMessage(String),
     /// A review was sent to GitHub, or it wasn't.
     ReviewSent(Box<external_plugins::review_pull::SendEnd>),
+    /// The code of a pull request arrived, or it didn't.
+    PullRequest(Arc<app::pull_read::Fetched>),
     /// Progress update for the shared bottom-right progress overlay.
     Progress(ruvi_protocols::lsp::progress::ProgressEvent),
     /// A foreground shell command (`:!`, `:[range]!`, `:r !`) finished running.
@@ -217,6 +219,8 @@ struct RuntimeServices {
     ec_applied: BTreeSet<BufferId>,
     /// The buffer noted last, to keep the recent files in order.
     last_used: app::recent::LastUsed,
+    /// Says when the language of a file isn't installed.
+    missing_language: app::missing_language::MissingLanguage,
     /// Keeps language servers in step with the open files (`lsp = false` turns it off).
     lsp: Option<lsp::sync::LspSync>,
     pending_save: Option<app::pending_save::PendingSave>,
@@ -554,6 +558,7 @@ fn event_loop(
                     | AppEvent::PluginsInstalled(_)
                     | AppEvent::StatusMessage(_)
                     | AppEvent::ReviewSent(_)
+                    | AppEvent::PullRequest(_)
                     | AppEvent::Progress(_) => {
                         needs_redraw |= background_event(event, editor, modal, config, services);
                     }

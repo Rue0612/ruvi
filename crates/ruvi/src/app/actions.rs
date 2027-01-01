@@ -229,6 +229,11 @@ pub(crate) fn execute_single_action(
                     super::review::run_command(cmd_id.as_str(), editor, modal, services, config);
                 }
                 DispatchOutcome::Custom(cmd_id)
+                    if super::pull_read::is_command(cmd_id.as_str()) =>
+                {
+                    super::pull_read::run_command(editor, modal, services);
+                }
+                DispatchOutcome::Custom(cmd_id)
                     if external_plugins::split_command_id(cmd_id.as_str()).is_some() =>
                 {
                     let args = modal.take_custom_args();
@@ -396,6 +401,7 @@ pub(crate) fn apply_host_requests(
                     let _ = w.watch_buffer_file(&new_path);
                 }
                 sync_buffer_services(editor, modal, services, config);
+                super::tree::forget_problems(services, &old_path);
                 crate::app::buffers::invalidate_picker_paths(services, &[&old_path, &new_path]);
                 services
                     .plugin_events
@@ -405,6 +411,7 @@ pub(crate) fn apply_host_requests(
                 if let Some(ref mut w) = services.watcher {
                     let _ = w.unwatch_buffer_file(&path);
                 }
+                super::tree::forget_problems(services, &path);
                 crate::app::buffers::invalidate_picker_paths(services, &[&path]);
             }
         }

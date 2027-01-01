@@ -4,6 +4,8 @@ use crate::app::buffers::redraw_wake;
 use crate::features::file_preview::{FilePreview, Subject};
 use crate::features::file_tree::preview::Pane;
 use crate::*;
+use ruvi_core::buffer::Buffer;
+use ruvi_core::diagnostics::DiagnosticSeverity;
 use ruvi_core::editor::FloatId;
 
 /// Registers the file tree with a way to ask for a redraw and to list files.
@@ -24,6 +26,40 @@ pub(crate) fn register(
             Box::new(FilePreview::new(redraw_wake(wake_tx.clone()))),
         ));
         super::side_panel::configure(config, plugins);
+    }
+}
+
+/// The worst problem of each file: what servers said of any file, and what
+/// else is marked in the open ones.
+pub(super) fn problems(
+    editor: &EditorState,
+    services: &RuntimeServices,
+) -> BTreeMap<PathBuf, DiagnosticSeverity> {
+    let mut files = BTreeMap::new();
+    let mut add = |path: PathBuf, severity: DiagnosticSeverity| {
+        let worst = files.entry(path).or_insert(severity);
+        *worst = severity.min(*worst);
+    };
+    if let Some(lsp) = services.lsp.as_ref() {
+        for (path, severity) in lsp.files.worst() {
+            add(path.to_path_buf(), severity);
+        }
+    }
+    for id in editor.buffer_ids() {
+        if let Some(severity) = editor.worst_problem(id)
+            && let Some(path) = editor.buffer(id).and_then(Buffer::path)
+            && let Ok(path) = std::path::absolute(path)
+        {
+            add(path, severity);
+        }
+    }
+    files
+}
+
+/// Forgets the problems of a file or folder that is not at `path` any more.
+pub(super) fn forget_problems(services: &mut RuntimeServices, path: &std::path::Path) {
+    if let Some(lsp) = services.lsp.as_mut() {
+        lsp.files.forget_path(path);
     }
 }
 

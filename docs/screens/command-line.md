@@ -24,6 +24,12 @@ Every match is highlighted, and the statusline says which one the cursor is on a
 
 ![Searching](https://raw.githubusercontent.com/Rue0612/ruvi-media/a7da5d9a97d50e91b8167a2806aee2a9177d4b56/ruvi/screens-main-command-messages-2/c-search.png)
 
+### Typing a program for some lines
+
+`!` with a motion, or on a selection, opens the line with those lines already written. What is typed after the `!` is the program.
+
+![Typing a program for a paragraph](https://raw.githubusercontent.com/Rue0612/ruvi-media/c6cbb107d1d01144eb607b342ab0839b796639b7/ruvi/programs-by-key/1-operator.png)
+
 While a `:!` line runs, the message line says so, and `<C-c>` stops it.
 
 ![A program running](https://raw.githubusercontent.com/Rue0612/ruvi-media/ca62c63929a1da6e3cef564f469e08ec0803e1c7/ruvi/stitch-20261230/549-depois.png)

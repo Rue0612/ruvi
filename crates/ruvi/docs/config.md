@@ -142,7 +142,9 @@ An agent's image shows as a card in the chat: its name, format, size in pixels a
 
 Ruvi shows an agent's image only from the project, the plugin's data folder, the folders of the tabs the plugin opened, and the images you sent to it. A file anywhere else, or behind a link that leads out of them, is shown as outside those folders.
 
-Under the text, one line for each image says what will be sent. Up to 8 go with one message.
+Under the text, one line for each image says what will be sent. Up to 8 go with one message. An image that the text names and that can't go has its own line with the reason: no such file, too large, another format, or a name that doesn't match its content. The message itself still goes.
+
+If `<C-v>` finds no image, the message line says why, in the words of the clipboard program when it gives any.
 
 ```toml
 [images]
@@ -165,7 +167,7 @@ external_terminal = ["kitty", "--directory", "{dir}"]
 
 ## Web browser
 
-When a plugin wants to open a web page, such as a sign-in, Ruvi shows the site and the whole address, and opens it only if you say yes. `gx` asks the same about an address in your text. It also opens GitHub's page when you send a review there (`:help review-pull-request`). The command is `browser`:
+When a plugin wants to open a web page, such as a sign-in, Ruvi shows the site and the whole address, and opens it only if you say yes. `gx` asks the same about an address in your text. "Copy the address" copies it whole and opens nothing. Without a system clipboard, as over SSH, Ruvi asks the terminal to copy it and says so, as the terminal doesn't answer. It also opens GitHub's page when you send a review there (`:help review-pull-request`), or ask for the page of a pull request that you read (`:help read-pull-request`). The command is `browser`:
 
 ```toml
 browser = ["firefox", "{url}"]
@@ -365,7 +367,7 @@ Words of the file aren't candidates. Options: `[completion]`.
 
 ### Diagnostics
 
-Each line shows a `•` beside the code in the color of its worst diagnostic, an underline for errors and warnings, and the message after the text, in the same color. New ones wait until you leave Insert mode. The statusline counts them. Without colors (`NO_COLOR`) the letter `E`, `W`, `I` or `H` stands for the `•`, and messages start with `E:`, `W:`, `I:` or `H:`.
+Each line shows a `•` beside the code in the color of its worst diagnostic, an underline for errors and warnings, and the message after the text, in the same color. New ones wait until you leave Insert mode. The statusline counts them, and the file tree marks the files with errors and warnings (`:help file-tree`). Without colors (`NO_COLOR`) the letter `E`, `W`, `I` or `H` stands for the `•`, and messages start with `E:`, `W:`, `I:` or `H:`.
 
 The theme says whether messages are plain text or on a filled block. `diagnostic_style = "blocks"` or `"text"` chooses one for every theme. It also changes the messages under a line: those of plugins, and why a debugged program stopped.
 

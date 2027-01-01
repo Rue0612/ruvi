@@ -827,9 +827,14 @@ impl EditorState {
         self.syntax_pending
     }
 
-    /// `true` when the last [`EditorState::sync_syntax`] left a parse unfinished.
+    /// `true` when the last frame left a parse unfinished or visible rows
+    /// without their colors, and another frame should be rendered soon.
     #[must_use]
     pub const fn syntax_pending(&self) -> bool {
+        #[cfg(feature = "treesitter")]
+        if self.syntax_map.colors_pending() {
+            return true;
+        }
         self.syntax_pending
     }
 

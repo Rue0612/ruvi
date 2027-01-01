@@ -48,6 +48,25 @@ fn a_plugin_cannot_use_a_reserved_id() {
     assert!(store(vec![node("a"), node("ruvi:x")]).is_err());
 }
 
+/// A map of Ruvi's own doesn't say "Plugin" and has no steps to follow. No
+/// plugin can own one: their names hold no colon.
+#[test]
+fn ruvis_own_map_is_not_a_plugins() {
+    let has_steps = |owner: &str| {
+        let mut store = FlowStore::new();
+        let spec = FlowOpenSpec {
+            nodes: vec![node("a")],
+            ..FlowOpenSpec::default()
+        };
+        store.open(owner, spec).unwrap();
+        has_steps(&store.sessions()[0])
+    };
+    assert_eq!(format_flow_title("agent", "Map"), "Plugin agent: Map");
+    assert!(has_steps("agent"));
+    assert_eq!(format_flow_title(HOST_OWNER, "Map"), "Map");
+    assert!(!has_steps(HOST_OWNER));
+}
+
 /// A flow always keeps a node of its plugin, so there is one to be on when
 /// Ruvi's go.
 #[test]
