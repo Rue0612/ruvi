@@ -70,7 +70,7 @@ Approved after the list below was written.
 
 | Task | What | Keys |
 | :--- | :--- | :--- |
-| `T3.7` | Options to save automatically and to close old files automatically, never one with unsaved changes. The rest is done: every open file is a tab, with a preview tab (decision 0048), and a picker for the open ones. | |
+| `T3.7` | An option to close old files automatically, never one with unsaved changes. The rest is done: saving automatically (decision 0157), every open file is a tab, with a preview tab (decision 0048), and a picker for the open ones. | |
 | `T5.3` | Local socket for other programs: `0700` directory, same user only, 8 MB messages, `debug.*` refused until approved. | a key to choose: `<leader>dp` pauses |
 | `T6.1` | Inspect other branches and worktrees without touching the working tree. | `<leader>gB`, `<leader>gw` |
 | `T6.3` | Animations that any key interrupts: smooth scroll, cursor, yank, jump, floats, tabs. No CPU use when idle. | |
