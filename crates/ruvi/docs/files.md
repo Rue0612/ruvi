@@ -116,7 +116,7 @@ The file picker over Ruvi's config folder (`~/.config/ruvi` on Linux), where `co
 
 ## Themes (`<leader>st`)
 
-Every theme: the built-in ones, then the files of `~/.config/ruvi/themes`. The list opens on the one in use, and the whole screen shows the selected theme as you move, without dimming what is behind. `<Esc>` gives the old theme back. `<CR>` keeps the selected one until Ruvi closes or you change `theme` in `config.toml`; Ruvi doesn't write that file, and the message line says what to put there. A theme that can't load says so beside its name and changes nothing; `<CR>` on it says why.
+Every theme: the built-in ones, then the files of `~/.config/ruvi/themes`. The list opens on the one in use, and the whole screen shows the selected theme as you move, without dimming what is behind. `<Esc>` gives the old theme back. `<CR>` keeps the selected one and writes it as `theme` in `config.toml`, where nothing else changes. If that file can't be written, the theme stays until Ruvi closes and the message line says why. A theme that can't load says so beside its name and changes nothing; `<CR>` on it says why.
 
 ## Changed Files (`<leader>gf`)
 
