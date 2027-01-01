@@ -200,3 +200,42 @@ fn the_chosen_line_takes_the_text_color_of_the_theme() {
     assert!(texts.len() > 5 && texts.iter().all(|&cell| cell == (night, sand)));
     assert!(line("Item p").iter().all(|cell| cell.1 != sand));
 }
+
+#[test]
+fn selected_home_menu_row_carries_marked_and_reverses_only_under_no_color() {
+    let full_theme = UiTheme {
+        dialog_selected_bg: Color::Rgb(174, 167, 152),
+        boxes: BoxColors {
+            selected_fg: Some(Color::Rgb(21, 21, 21)),
+            ..BoxColors::UNSET
+        },
+        ..UiTheme::default()
+    };
+    for theme in [UiTheme::default(), full_theme] {
+        let (layout, grid) = draw_with(AREA, content(3), &theme);
+        let sel_row = layout.block.row;
+        let other_row = sel_row + 1;
+        for col in layout.block.col..layout.block.col + layout.block.width {
+            let cell = grid.get(sel_row, col).unwrap();
+            assert!(
+                cell.modifiers.contains(ruvi_tui::ui::CellModifiers::MARKED),
+                "selected home menu cell at col {col} missing MARKED"
+            );
+        }
+        assert!(
+            !grid
+                .get(other_row, layout.block.col + 2)
+                .unwrap()
+                .modifiers
+                .contains(ruvi_tui::ui::CellModifiers::MARKED)
+        );
+
+        let mut no_color = ruvi_tui::tui::terminal::FrameSerializer::with_no_color(true);
+        let nc_out = String::from_utf8(no_color.serialize(&grid).to_vec()).unwrap();
+        assert!(nc_out.contains("\x1b[7m") || nc_out.contains(";7m"));
+
+        let mut color = ruvi_tui::tui::terminal::FrameSerializer::with_no_color(false);
+        let color_out = String::from_utf8(color.serialize(&grid).to_vec()).unwrap();
+        assert!(!color_out.contains("\x1b[7m") && !color_out.contains(";7m"));
+    }
+}

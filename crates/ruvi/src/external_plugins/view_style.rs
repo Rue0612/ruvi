@@ -88,7 +88,7 @@ pub(super) fn selected_span_cell(
     } else {
         style_color(span.style, theme)
     };
-    let modifiers = span_modifiers(span.style) | weight;
+    let modifiers = look.weight(span_modifiers(span.style) | weight);
     let bg = span.bg.map_or(look.bg, |style| style_color(style, theme));
     if span.style == Style::Background {
         return background_text(bg, theme, modifiers);
@@ -109,7 +109,7 @@ pub(super) fn card_span_cell(
     let (fg, bg, modifiers) = span_cell(span, look.bg, theme, style_color);
     let own_colors = span.bg.is_some() || span.style == Style::Background;
     let fg = if own_colors { fg } else { look.readable_fg(fg) };
-    (fg, bg, modifiers)
+    (fg, bg, look.weight(modifiers))
 }
 
 #[cfg(test)]
@@ -169,5 +169,48 @@ mod tests {
         assert_eq!(fg, theme.float_fg);
         assert_eq!(bg, theme.dialog_selected_bg);
         assert!(modifiers.contains(CellModifiers::BOLD));
+        assert!(modifiers.contains(CellModifiers::MARKED));
+    }
+
+    #[test]
+    fn selected_and_card_span_cells_mark_selected_rows_only() {
+        let theme = UiTheme::default();
+        let span = Span {
+            text: "card body".into(),
+            style: Style::Normal,
+            bg: None,
+        };
+        let selected = BlockRow::selected(&theme);
+        let (_, _, sel_mods) = selected_span_cell(&span, selected, CellModifiers::NONE, &theme);
+        assert_eq!(sel_mods, CellModifiers::MARKED);
+
+        let (_, _, card_sel_mods) = card_span_cell(&span, selected, &theme);
+        assert_eq!(card_sel_mods, CellModifiers::MARKED);
+
+        let plain = BlockRow::plain(theme.card_bg());
+        let (_, _, card_plain_mods) = card_span_cell(&span, plain, &theme);
+        assert_eq!(card_plain_mods, CellModifiers::NONE);
+
+        let bg_span = Span {
+            text: "h".into(),
+            style: Style::Background,
+            bg: Some(Style::Brand),
+        };
+        let brand = style_color(Style::Brand, &theme);
+        let (fg, bg, bg_mods) = selected_span_cell(&bg_span, selected, CellModifiers::NONE, &theme);
+        assert_eq!((fg, bg), (brand, Color::Reset));
+        assert_eq!(bg_mods, CellModifiers::MARKED | CellModifiers::REVERSE);
+
+        let mut opaque = theme;
+        opaque.bg = Color::Rgb(21, 21, 21);
+        let (fg, bg, bg_mods) = selected_span_cell(
+            &bg_span,
+            BlockRow::selected(&opaque),
+            CellModifiers::NONE,
+            &opaque,
+        );
+        assert_eq!(bg, brand);
+        assert_ne!(fg, bg);
+        assert_eq!(bg_mods, CellModifiers::MARKED);
     }
 }

@@ -203,6 +203,14 @@ fn draw_output(
     cursor
 }
 
+impl UiTheme {
+    /// Foreground and background of the active debug badge on the statusline.
+    #[must_use]
+    pub fn debug_badge_colors(&self) -> (Color, Color) {
+        self.block(self.debug.log)
+    }
+}
+
 /// Draws the badge that says a debug session runs at the right end of the
 /// statusline from `start` to `end` on `row`. Returns where the rest of the
 /// statusline ends.
@@ -216,7 +224,7 @@ pub(super) fn draw_debug_badge(
     if end - start <= width {
         return end;
     }
-    let (fg, bg) = (theme.statusline_mode_fg, theme.debug.log);
+    let (fg, bg) = theme.debug_badge_colors();
     write_span(
         grid,
         row,

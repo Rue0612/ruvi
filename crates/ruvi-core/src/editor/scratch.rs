@@ -36,8 +36,8 @@ pub(super) struct Unsaved {
     pub(super) drafts: BTreeSet<BufferId>,
     /// The drafts that writing returns to their owner.
     pub(super) returned: BTreeSet<BufferId>,
-    /// The one of them that the user wrote, until its owner takes it.
-    pub(super) written: Option<BufferId>,
+    /// Those of them that the user wrote, until their owner takes them.
+    pub(super) written: BTreeSet<BufferId>,
     /// What scratch and draft buffers show where a file name goes.
     pub(super) names: BTreeMap<BufferId, String>,
     /// Scratch buffers that stand for a view ruvi draws (a plugin's chat):
@@ -120,9 +120,9 @@ impl EditorState {
         self.unsaved.returned.contains(&id)
     }
 
-    /// Takes the draft that the user wrote since the last call.
+    /// Takes a draft that the user wrote, one at each call.
     pub fn take_returned(&mut self) -> Option<BufferId> {
-        self.unsaved.written.take()
+        self.unsaved.written.pop_first()
     }
 
     /// Notes that the user wrote draft `id`, when writing returns it.
@@ -130,7 +130,7 @@ impl EditorState {
         let returned = self.unsaved.returned.contains(&id);
         if returned && let Some(buf) = self.buffers.get_mut(&id) {
             buf.mark_saved();
-            self.unsaved.written = Some(id);
+            self.unsaved.written.insert(id);
         }
         returned
     }

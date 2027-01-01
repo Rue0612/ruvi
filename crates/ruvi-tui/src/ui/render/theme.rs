@@ -358,6 +358,12 @@ pub struct UiTheme {
 }
 
 impl UiTheme {
+    /// The color of a folder's icon, in the file tree and in lists.
+    #[must_use]
+    pub fn folder_icon_fg(&self) -> Color {
+        self.file_icons.folder.unwrap_or(self.statusline_mode_bg)
+    }
+
     /// Returns the built-in Catppuccin Mocha theme with transparent (`Color::Reset`) background.
     #[must_use]
     pub const fn catppuccin_mocha_transparent() -> Self {

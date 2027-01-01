@@ -99,6 +99,7 @@ fn text_reads_in_both_themes() {
             ("which_key_desc_fg", t.which_key_desc_fg),
             ("which_key_separator_fg", t.which_key_separator_fg),
         ];
+        let (badge_fg, badge_bg) = t.debug_badge_colors();
         let pairs = on_page
             .map(|(key, fg)| (key, fg, t.bg))
             .into_iter()
@@ -113,6 +114,7 @@ fn text_reads_in_both_themes() {
                 ("insert", t.statusline_mode_fg, t.statusline_insert_bg),
                 ("visual", t.statusline_mode_fg, t.statusline_visual_bg),
                 ("replace", t.statusline_mode_fg, t.statusline_replace_bg),
+                ("debug badge", badge_fg, badge_bg),
                 (
                     "chosen row",
                     t.boxes.selected_fg.unwrap(),
