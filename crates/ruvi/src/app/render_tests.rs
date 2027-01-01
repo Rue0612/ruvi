@@ -258,3 +258,78 @@ fn the_packages_screen_hides_the_progress_window() {
         "a part of the progress window is left"
     );
 }
+
+/// A screen of a file whose cursor is on the word of its second line.
+fn screen_with_menu() -> Screen {
+    use crate::app::context_menu;
+
+    let mut plugins = crate::plugin::PluginHost::default();
+    plugins.register(context_menu::plugin_spec());
+    plugins.load("editor_menu");
+    let mut screen = Screen::new();
+    screen.editor.open_text("one\n\tcall()\n", None);
+    screen.editor.set_cursor(ruvi_core::coords::CharIdx(7));
+    screen.services = Some(RuntimeServices::bare(plugins));
+    screen
+}
+
+/// Opens the menu as its key does. Returns where, and its labels.
+fn menu_by_key(screen: &mut Screen) -> Option<((u16, u16), Vec<String>)> {
+    use crate::app::context_menu::{EditorMenu, open_by_key};
+
+    let services = screen.services.as_mut().unwrap();
+    let size = (COLS, ROWS);
+    open_by_key(&mut screen.editor, &mut screen.modal, size, services);
+    let menu = services.plugins.get::<EditorMenu>().unwrap().menu()?;
+    let labels = menu.items.iter().map(|item| item.label.clone());
+    Some((menu.at, labels.collect()))
+}
+
+/// The menu's key opens it at the text's cursor, past the line numbers, also
+/// when the last frame showed the cursor on the command line.
+#[test]
+fn a_menu_opened_by_key_is_at_the_cursor_of_the_text() {
+    let mut screen = screen_with_menu();
+    let theme = crate::theme::builtin_catppuccin_mocha(true);
+    let mut grid = CellGrid::new(COLS, ROWS);
+    let mut draw = |screen: &mut Screen| {
+        let (editor, services) = (&mut screen.editor, screen.services.as_ref());
+        render_frame_with_tree(
+            editor,
+            &screen.modal,
+            &theme,
+            &mut grid,
+            &mut FixedSize,
+            services,
+        )
+        .unwrap();
+        grid.cursor_pos().unwrap()
+    };
+    let text = draw(&mut screen);
+    screen.press(KeyPress::char(':'));
+    assert_ne!(draw(&mut screen), text, "the command line has the cursor");
+    screen.press(KeyPress::new(ModalKeyCode::Esc, ModalKeyModifiers::NONE));
+    let (at, labels) = menu_by_key(&mut screen).unwrap();
+    assert_eq!((at, labels), (text, vec!["Paste".to_owned()]));
+}
+
+/// With text selected, the key offers what can be done with it, and keeps it
+/// selected.
+#[test]
+fn a_menu_opened_by_key_acts_on_the_selection() {
+    let mut screen = screen_with_menu();
+    screen.press(KeyPress::char('v'));
+    let (_, labels) = menu_by_key(&mut screen).unwrap();
+    assert_eq!(labels, ["Copy", "Cut", "Paste"]);
+    assert!(screen.modal.mode().is_visual());
+}
+
+/// A plugin's view that has no menu says so.
+#[test]
+fn a_key_with_no_menu_to_open_says_so() {
+    let mut screen = screen_with_menu();
+    let buffer = screen.editor.active_buffer_id();
+    assert!(screen.editor.set_scratch(buffer));
+    assert!(menu_by_key(&mut screen).is_none());
+    assert_eq!(screen.modal.status_message(), Some("No menu here"));
+}

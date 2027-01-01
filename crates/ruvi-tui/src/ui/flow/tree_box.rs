@@ -123,7 +123,8 @@ impl BoxPen<'_> {
     fn title_style(&self) -> Style {
         let (b, paint, theme) = (self.b, self.paint, self.theme);
         let mark = mark_of(b);
-        let is_done = paint.ink == Ink::Calm && mark == Some(FlowMark::Accepted);
+        let is_done = paint.ink == Ink::Calm
+            && matches!(mark, Some(FlowMark::Accepted | FlowMark::LooksGood));
         let fg = if b.selected {
             theme.map.selected_fg
         } else if is_done {
@@ -208,7 +209,7 @@ impl BoxPen<'_> {
     /// warning is only for what waits.
     fn kind_ink(&self) -> Option<Style> {
         let (b, paint, theme) = (self.b, self.paint, self.theme);
-        let answered = matches!(mark_of(b), Some(FlowMark::Accepted | FlowMark::Rejected));
+        let answered = mark_of(b).is_some_and(FlowMark::is_answer);
         let weight = match paint.ink {
             Ink::Block(_) if b.selected => CellModifiers::BOLD,
             Ink::Calm if !answered && !b.dimmed => CellModifiers::NONE,
@@ -242,11 +243,11 @@ impl BoxPen<'_> {
         match (ink, mark) {
             (Ink::Styled, _) => self.mark_text(mark),
             (ink, FlowMark::CanRun) => (ink.plain(theme), self.paint.bg, bold),
-            (_, FlowMark::Accepted) => {
+            (_, FlowMark::Accepted | FlowMark::LooksGood) => {
                 let (fg, bg) = theme.accepted_block();
                 (fg, bg, bold)
             }
-            (_, FlowMark::Rejected) => {
+            (_, FlowMark::Rejected | FlowMark::NeedsChange) => {
                 let (fg, bg) = theme.rejected_block();
                 (fg, bg, bold)
             }
@@ -257,8 +258,8 @@ impl BoxPen<'_> {
     fn mark_text(&self, mark: FlowMark) -> Style {
         let role = match mark {
             FlowMark::CanRun => PluginRole::Warn,
-            FlowMark::Accepted => PluginRole::Ok,
-            FlowMark::Rejected => PluginRole::Error,
+            FlowMark::Accepted | FlowMark::LooksGood => PluginRole::Ok,
+            FlowMark::Rejected | FlowMark::NeedsChange => PluginRole::Error,
         };
         let bold = self.mods | CellModifiers::BOLD;
         (self.theme.plugin_fg(role), self.paint.bg, bold)

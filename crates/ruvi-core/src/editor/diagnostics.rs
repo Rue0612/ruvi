@@ -106,6 +106,17 @@ impl EditorState {
             .sum()
     }
 
+    /// The worst severity of the diagnostics of the open buffer `id`.
+    #[must_use]
+    pub fn worst_problem(&self, id: BufferId) -> Option<crate::diagnostics::DiagnosticSeverity> {
+        use crate::diagnostics::DiagnosticSeverity::{Error, Hint, Info, Warn};
+        let buf = self.buffers.get(&id)?;
+        let counts = self.diagnostics.counts_for_buffer(id, buf);
+        let all = [Error, Warn, Info, Hint];
+        all.into_iter()
+            .find(|severity| counts[*severity as usize] > 0)
+    }
+
     /// The active buffer's diagnostics at its current text.
     #[must_use]
     pub fn active_diagnostics(&self) -> Vec<crate::diagnostics::Diagnostic> {

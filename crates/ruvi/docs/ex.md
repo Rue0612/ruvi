@@ -17,13 +17,14 @@ A command's name works in any case: `:packages` and `:Packages` are the same, an
 - `:e [file]` — Open a file in its own tab, or go to the tab it has
 - `:e!` — Reload from disk, dropping unsaved changes. `u` brings them back
 - `:lsprename {name}` — Rename the symbol under the cursor (`:help lsp`)
-- `:checkhealth` / `:che` — Find what doesn't work, and how to fix it. Problems come first, errors before warnings; what works is folded below, one line for each part of Ruvi (`za` opens it). It looks at your settings, terminal and clipboard, the programs Ruvi uses, language servers and plugins. It starts no program and uses no network
+- `:checkhealth` / `:che` — Find what doesn't work, and how to fix it. Problems come first, errors before warnings; what works is folded below, one line for each part of Ruvi (`za` opens it). It looks at your settings, terminal and clipboard, the programs Ruvi uses, the languages of the open files, language servers and plugins. It starts no program and uses no network
 - `:lspinfo` — Show the language servers: running, starting, failed, untrusted and off-limits
 - `:lsprestart [server]` — Stop and start the language servers (or one), also one that failed to start
 - `:trust [path]` — Trust the active workspace folder, or the existing folder `path`, so language servers can start
 - `:trust libraries` — Ask again whether this project's servers can answer in library files (`:trust ./libraries` is a folder)
 - `:plugins` — Show external plugin states, crash counts, and last errors
 - `:pluginrestart [name]` — Stop and start an external plugin, or all that ran, also one turned off after crashes
+- `:pullrequest {number} [base]` — Read a pull request of this project's repository on GitHub, against the default branch or another `base` (`:help read-pull-request`)
 - `:reviewrejecthunk {reason}` / `:reviewrejectfile {reason}` — Reject a change / a whole file in a plugin review, with the reason for its agent (`:help keys`)
 - `:reviewtitle {title}` — Name the pull request of a plugin review, and ask again about sending it (`:help review-pull-request`)
 

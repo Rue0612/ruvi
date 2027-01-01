@@ -57,7 +57,12 @@ pub(super) struct Indents {
     query: OnceLock<Option<Query>>,
 }
 
-fn optional_query(language: &Language, name: &str, file: &str, source: &str) -> Option<Query> {
+pub(super) fn optional_query(
+    language: &Language,
+    name: &str,
+    file: &str,
+    source: &str,
+) -> Option<Query> {
     if source.trim().is_empty() {
         return None;
     }

@@ -8,15 +8,18 @@
 //! picks it. A question longer than the screen is read line by line with the
 //! keys that move, and only cancelling answers it before its last line.
 
+mod input;
+
 use ruvi_core::overlays::{DialogInput, DialogOutcome, DialogSnapshot};
 use ruvi_core::sandbox::Unsandboxed;
-use ruvi_modal::{KeyCode, KeyPress};
-use ruvi_tui::ui::{MouseButton, MouseEvent, MouseKind, dialog_hit_test};
 
 use crate::external_plugins::confirm::{
     ActivePluginConfirm, ConfirmQueue, ConfirmReply, ConfirmToken, DroppedConfirms,
 };
+use crate::external_plugins::pull_read::ReadingEnd;
 use crate::*;
+
+pub(crate) use self::input::{input_for_key, input_for_mouse};
 
 /// Marker identifying an active language server workspace trust prompt.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -37,6 +40,8 @@ pub(crate) enum DialogOwner {
     /// How a review ends: applied, sent as a pull request, or not yet
     /// (decisions 0038 and 0122).
     ReviewFinish(super::review_pull::FinishTarget),
+    /// What the user thinks of a pull request they read (decision 0090).
+    ReadingEnd(Box<ReadingEnd>),
     /// A recovery copy an earlier session left (decision 0043).
     Recovery,
     /// Writing over a file that changed on disk since it was read.
@@ -348,6 +353,7 @@ pub(crate) fn feed_with_state<R>(
             DialogOwner::PackageConfirm
             | DialogOwner::ReviewAcceptFile(_)
             | DialogOwner::ReviewFinish(_)
+            | DialogOwner::ReadingEnd(_)
             | DialogOwner::Recovery
             | DialogOwner::Overwrite
             | DialogOwner::SaveChanges { .. }
@@ -355,44 +361,6 @@ pub(crate) fn feed_with_state<R>(
             | DialogOwner::WebPage(_)
             | DialogOwner::UnsandboxedHome(_) => (true, None),
         },
-    }
-}
-
-/// Decodes a key for the dialog. `None` for keys it ignores; the dialog
-/// still swallows them, because it blocks the editor while it is open.
-pub(crate) fn input_for_key(key: KeyPress) -> Option<DialogInput> {
-    let ctrl = key.modifiers.ctrl;
-    let plain = !ctrl && !key.modifiers.alt;
-    Some(match key.code {
-        KeyCode::Down | KeyCode::Tab => DialogInput::Next,
-        KeyCode::Up | KeyCode::BackTab => DialogInput::Prev,
-        KeyCode::Char('n') if ctrl => DialogInput::Next,
-        KeyCode::Char('p') if ctrl => DialogInput::Prev,
-        KeyCode::Char('c') if ctrl => DialogInput::Cancel,
-        KeyCode::Enter => DialogInput::Confirm,
-        KeyCode::Esc => DialogInput::Cancel,
-        KeyCode::Char('j') if plain => DialogInput::Next,
-        KeyCode::Char('k') if plain => DialogInput::Prev,
-        KeyCode::Char('q') if plain => DialogInput::Cancel,
-        KeyCode::Char(letter) if plain => DialogInput::Shortcut(letter),
-        _ => return None,
-    })
-}
-
-/// Decodes a mouse event for the dialog on a `cols` x `rows` screen.
-pub(crate) fn input_for_mouse(
-    dialog: &DialogSnapshot,
-    mouse: MouseEvent,
-    cols: u16,
-    rows: u16,
-) -> Option<DialogInput> {
-    match mouse.kind {
-        MouseKind::ScrollDown => Some(DialogInput::Next),
-        MouseKind::ScrollUp => Some(DialogInput::Prev),
-        MouseKind::Down(MouseButton::Left) => {
-            dialog_hit_test(dialog, cols, rows, mouse.row, mouse.column).map(DialogInput::Pick)
-        }
-        _ => None,
     }
 }
 
@@ -419,6 +387,9 @@ pub(crate) fn feed(
                             target, resolution, editor, modal, services, config,
                         );
                     }
+                    DialogOwner::ReadingEnd(end) => {
+                        super::pull_read::answer_end(&end, resolution, editor, modal, config);
+                    }
                     DialogOwner::Recovery => {
                         super::recovery::answer(resolution, editor, modal, services);
                     }
@@ -434,7 +405,7 @@ pub(crate) fn feed(
                         debugger::answer(resolution, editor, &mut services.plugins);
                     }
                     DialogOwner::WebPage(url) => {
-                        super::web_page::answer(&url, resolution, &config.browser, modal);
+                        super::web_page::answer(url, resolution, &config.browser, services, modal);
                     }
                     DialogOwner::UnsandboxedHome(os) => {
                         super::unsandboxed_home::answer(
@@ -481,7 +452,7 @@ pub(crate) fn feed(
         confirms,
     );
     if let Some((ext, reply)) = services.externals.as_mut().zip(reply) {
-        ext.plugin_ui().answer(reply);
+        ext.plugin_ui().answer(reply, &mut services.copier, modal);
     }
     redraw
 }
