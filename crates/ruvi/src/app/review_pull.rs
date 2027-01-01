@@ -96,18 +96,13 @@ pub(super) fn describe(pull: &PullRequest, answered: Option<String>, body: &mut 
         "What GitHub will show:"
     });
     let mut page = vec![pull.title.clone()];
-    // Whole when nobody shows it again before it is on GitHub.
-    let whole = matches!(pull.opened_by, OpenedBy::Plugin(_));
-    if whole && !pull.body.is_empty() {
+    if !pull.body.is_empty() {
         page.push(String::new());
         page.extend(with_single_gaps(&pull.body));
     }
     body.part(DialogLook::Page, page);
     if pull.text_is_older {
         body.say(OLDER_TEXT);
-    }
-    if !whole && !pull.body.is_empty() {
-        body.say("It has a description too: GitHub's page shows it.");
     }
     body.say("A pull request leaves your files and your branch as they are.");
 }

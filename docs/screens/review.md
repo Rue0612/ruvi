@@ -86,7 +86,7 @@ The bar says which file and change, whether it is accepted, rejected or pending,
 
 After the last answer, or on `review.finish`, Ruvi may ask a question before it writes. In a project on GitHub it offers a pull request, and shows all that would leave the computer: where it goes, the branch, every file, and last a card with the text that GitHub will show, apart from Ruvi's own, because others may have written it. Each answer says what it does. It starts on `Keep reviewing`.
 
-![The question at the end](https://raw.githubusercontent.com/Rue0612/ruvi-media/67d42e390c3bcd77ac85043de79d221727eb54b7/ruvi/question-guide/browser.png)
+![The question at the end](https://raw.githubusercontent.com/Rue0612/ruvi-media/50046732d952dd1842814acdd4875d823e66ac3f/ruvi/whole-description/start.png)
 
 Sent, a message names the branch, and your files are as they were:
 
@@ -96,7 +96,7 @@ If it can't be sent, nothing is, and the review stays open with the reason:
 
 ![The review stays open](https://raw.githubusercontent.com/Rue0612/ruvi-media/0a57d855f3bb46a979b6b5a5af2f69c32a5c783a/ruvi/review-to-pull-request-2/3-refused.png)
 
-With a plugin that opens pull requests, such as ruvi-github, the question names it and shows the whole description, because you don't pass by GitHub's page ([0161](../decisions/0161-a-plugin-opens-the-pull-request.md)):
+With a plugin that opens pull requests, such as ruvi-github, the question names it ([0161](../decisions/0161-a-plugin-opens-the-pull-request.md)):
 
 ![The question with a plugin that opens the pull request](https://raw.githubusercontent.com/Rue0612/ruvi-media/67d42e390c3bcd77ac85043de79d221727eb54b7/ruvi/question-guide/start.png)
 
