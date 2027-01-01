@@ -46,7 +46,7 @@ pub enum Style {
     Error,
     /// Neutral information.
     Info,
-    /// The brand color (ruvi's rust orange in the built-in theme).
+    /// The brand color (ruvi's purple in the built-in theme).
     Brand,
     /// The darker brand color, for shading next to [`Style::Brand`].
     BrandDark,

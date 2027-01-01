@@ -1,6 +1,7 @@
 //! Asking a plugin about pull requests: the open ones of a repository
-//! (`pull-request/list`, decision 0092), to open the one of a review, and how
-//! an earlier one stands (`pull-request/open` and `state`, decision 0161).
+//! (`pull-request/list`, decision 0092), to open the one of a review, how an
+//! earlier one stands (`pull-request/open` and `state`, decision 0161), and to
+//! comment on one (`pull-request/comment`, decision 0162).
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -12,15 +13,15 @@ use super::actor::Msg;
 use super::supervisor::{HostEvent, Out, PluginHost};
 use crate::lsp::connection::{Connection, RequestError};
 use crate::plugin::{
-    Capability, MAX_LISTED_PULLS, PullRequestListParams, PullRequestListResult,
-    PullRequestOpenParams, PullRequestOpenResult, PullRequestStateParams, PullRequestStateResult,
-    methods,
+    Capability, MAX_LISTED_PULLS, PullRequestCommentParams, PullRequestCommentResult,
+    PullRequestListParams, PullRequestListResult, PullRequestOpenParams, PullRequestOpenResult,
+    PullRequestStateParams, PullRequestStateResult, methods,
 };
 
 /// How long the plugin may take. It is longer than for other questions,
 /// because it may check a sign-in and renew it first, one call after another.
 const LIST_TIMEOUT: Duration = Duration::from_secs(2 * 60);
-/// The same for opening one. GitHub's page does it after that.
+/// The same for opening one, or a comment. GitHub's page does it after that.
 const OPEN_TIMEOUT: Duration = Duration::from_secs(30);
 /// The same for how one stands. The user waits for it, and Ruvi can go on
 /// without.
@@ -33,6 +34,15 @@ pub(super) enum Question {
     List(PullRequestListParams),
     Open(u64, PullRequestOpenParams),
     State(u64, PullRequestStateParams),
+    Comment(PullRequestCommentParams),
+}
+
+/// What came of a comment that a plugin was asked to send.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Commented {
+    pub params: PullRequestCommentParams,
+    /// GitHub's id of the comment, or why there is none, for the user.
+    pub result: Result<u64, String>,
 }
 
 impl PluginHost {
@@ -52,6 +62,12 @@ impl PluginHost {
     /// answer arrives as [`HostEvent::PullState`].
     pub fn ask_pull_state(&mut self, plugin: &str, review: u64, params: PullRequestStateParams) {
         self.ask_about_pulls(plugin, Question::State(review, params));
+    }
+
+    /// Asks `plugin` to send a comment on a pull request. The answer arrives as
+    /// [`HostEvent::PullCommented`].
+    pub fn comment_on_pull(&mut self, plugin: &str, params: PullRequestCommentParams) {
+        self.ask_about_pulls(plugin, Question::Comment(params));
     }
 
     /// A plugin without the permission isn't told anything.
@@ -85,6 +101,10 @@ impl Out {
                 params,
                 state: None,
             },
+            Question::Comment(params) => HostEvent::PullCommented(Commented {
+                params,
+                result: Err(why),
+            }),
         });
     }
 }
@@ -149,6 +169,14 @@ pub(super) async fn ask(name: String, conn: Arc<Connection>, question: Question,
                 params,
                 state: result.ok().map(|found: PullRequestStateResult| found.state),
             }
+        }
+        Question::Comment(params) => {
+            let method = methods::PULL_REQUEST_COMMENT;
+            let result = answer(&name, &conn, method, &params, OPEN_TIMEOUT).await;
+            HostEvent::PullCommented(Commented {
+                params,
+                result: result.map(|sent: PullRequestCommentResult| sent.comment),
+            })
         }
     });
 }

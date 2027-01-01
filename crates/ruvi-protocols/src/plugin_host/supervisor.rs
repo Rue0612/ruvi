@@ -173,6 +173,8 @@ pub enum HostEvent {
         /// `None` when the plugin can't tell.
         state: Option<PullRequestState>,
     },
+    /// The answer to [`PluginHost::comment_on_pull`].
+    PullCommented(super::pulls::Commented),
 }
 
 type StatusMap = Arc<Mutex<BTreeMap<String, PluginStatus>>>;

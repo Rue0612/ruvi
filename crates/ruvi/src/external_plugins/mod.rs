@@ -61,6 +61,7 @@ mod map_typing;
 mod map_whole;
 pub(crate) mod open;
 pub mod packages;
+pub(crate) mod pull_comment;
 mod pull_end;
 pub(crate) mod pull_explain;
 mod pull_filter;

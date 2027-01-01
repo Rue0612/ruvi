@@ -2,7 +2,8 @@
 
 use super::*;
 use crate::plugin::{
-    PullRequestListParams, PullRequestListResult, PullRequestOpenParams, PullRequestStateParams,
+    PullRequestCommentParams, PullRequestListParams, PullRequestListResult, PullRequestOpenParams,
+    PullRequestStateParams,
 };
 
 const REPOSITORY: &str = "o/r";
@@ -161,5 +162,40 @@ fn a_plugin_opens_a_pull_request_and_says_how_one_stands() {
     assert!(opened.unwrap_err().contains("pull-requests"));
     assert_eq!(state, "None");
     assert_eq!(super::state(&host, "c"), PluginState::Idle);
+    host.shutdown();
+}
+
+#[test]
+fn a_plugin_with_the_permission_sends_a_comment() {
+    let (mut host, _) = host();
+    let list = "pull-request/list";
+    let mut commenter = |name: &str, answer: &str, granted: &[Capability]| {
+        let mut def = lister(name, answer, granted);
+        def.launch.command[2] = def.launch.command[2].replace(list, "pull-request/comment");
+        host.register(def);
+        let params = PullRequestCommentParams {
+            repository: REPOSITORY.to_owned(),
+            number: 7,
+            body: "Notes".to_owned(),
+        };
+        host.comment_on_pull(name, params.clone());
+        let mut seen = Vec::new();
+        let commented = |e: &HostEvent| matches!(e, HostEvent::PullCommented(_));
+        assert!(wait_for(&mut host, &mut seen, commented), "{seen:?}");
+        let comment = seen.into_iter().find_map(|event| match event {
+            HostEvent::PullCommented(comment) => Some(comment),
+            _ => None,
+        });
+        let comment = comment.unwrap();
+        assert_eq!(comment.params, params);
+        comment.result
+    };
+    let may = [Capability::PullRequests];
+    assert_eq!(commenter("a", r#""result":{"comment":99}"#, &may), Ok(99));
+    let refused = r#""error":{"code":-32000,"message":"not signed in"}"#;
+    assert_eq!(commenter("b", refused, &may).unwrap_err(), "not signed in");
+    let why = commenter("c", r#""result":{"comment":99}"#, &[Capability::Ui]);
+    assert!(why.unwrap_err().contains("pull-requests"));
+    assert_eq!(state(&host, "c"), PluginState::Idle);
     host.shutdown();
 }
