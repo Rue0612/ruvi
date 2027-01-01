@@ -163,7 +163,7 @@ A plugin can also show a list of texts, such as notes that an agent wrote, for y
 
 ## Chat tab (`harness-chat`)
 
-A plugin's chat has its own tab, drawn by Ruvi. Your messages, reviews, questions and permission asks are panels; the agent's text, tools and turn ends start with a mark. Work that goes on apart from the chat, such as another agent, is one line with its state at the right: `●` goes on (in the warning color while it waits for you), `✓` ended, `✗` failed, `■` was stopped. It hangs from the answer that started it, or stands alone. The chat follows new blocks until you move. Sending a message goes back to the end, so the chat follows the answer. Keys are in `[keymaps.chat]`. The mouse wheel scrolls, a click selects a message (on a review or a task it also opens it), and a click in the text box writes there.
+A plugin's chat has its own tab, drawn by Ruvi. Your messages, reviews, questions and permission asks are panels; the agent's text, tools and turn ends start with a mark. Work that goes on apart from the chat, such as another agent, is one line with its state at the right: `●` goes on (in the warning color while it waits for you), `✓` ended, `✗` failed, `■` was stopped. It hangs from the answer that started it, or stands alone. The chat follows new blocks until you move. It follows again when you are back at the end. Sending a message goes back to the end, so the chat follows the answer. Keys are in `[keymaps.chat]`. The mouse wheel scrolls, a click selects a message (on a review or a task it also opens it), and a click in the text box writes there.
 
 There are three modes, named in the statusline: **Normal** moves over messages, **Insert** writes in the text box, and **Visual** has messages marked, which your next message replies to.
 
@@ -196,11 +196,11 @@ There are three modes, named in the statusline: **Normal** moves over messages, 
 
 - An answer's letter picks it, unless `[keymaps.chat]` uses that key. `y` says yes (`[keymaps.dialog]`, `:help config`): on the selected question it wins over copying, and a started copy (`"+`, `3`, Visual mode) keeps its `y`. Numbers pick nothing.
 - `<CR>` starts choosing: `j` and `k` move, `<CR>` picks and `<Esc>` goes back.
-- A click anywhere on an answer's row picks it.
+- A click anywhere on an answer's rows picks it.
 
-An answer's letter comes before it. A question that asks for a permission has a warning bar and `▲` before its title. The selected message has another background; a plain one also gets a bar.
+An answer's letter comes before it. A long answer takes more rows in a narrow window, and choosing it scrolls until you see it. In a window too narrow to read the answers, the question says so and takes none. A question that asks for a permission has a warning bar and `▲` before its title. The selected message has another background; a plain one also gets a bar.
 
-You can answer once the whole question was on the screen for `question_delay` (`:help options`).
+You can answer once the whole question, its answers included, was on the screen for `question_delay` (`:help options`).
 
 ## Map tab (`map-tab`)
 

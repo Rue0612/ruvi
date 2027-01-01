@@ -23,7 +23,7 @@ pub struct ChatView {
     pub cursor: usize,
     /// The first row on screen.
     pub top: usize,
-    /// Whether the view stays on the last block as blocks arrive.
+    /// Whether the view stays at the end as blocks arrive.
     pub follow: bool,
 }
 
@@ -56,8 +56,9 @@ impl ChatView {
         (f64::from(rows) * fraction.clamp(0.0, 1.0)).floor() as usize
     }
 
-    /// Moves one step down.
-    pub fn down(&mut self, layout: &ChatLayout, how: ChatMove, max_rows: usize) {
+    /// Moves one step down in a view of `rows` rows. It follows new blocks
+    /// once it is at the end.
+    pub fn down(&mut self, layout: &ChatLayout, how: ChatMove, max_rows: usize, rows: u16) {
         let Some(block) = self.selected(layout) else {
             return;
         };
@@ -71,7 +72,7 @@ impl ChatView {
         } else if block + 1 < layout.starts.len() {
             self.cursor = layout.starts[block + 1];
         }
-        self.follow = self.on_last(layout);
+        self.follow = self.on_end(layout, rows);
     }
 
     /// Moves one step up.
@@ -98,12 +99,12 @@ impl ChatView {
     }
 
     /// Moves to the first block.
-    pub fn first(&mut self, layout: &ChatLayout) {
+    pub fn first(&mut self, layout: &ChatLayout, rows: u16) {
         if let Some(&start) = layout.starts.first() {
             self.cursor = start;
             self.top = 0;
         }
-        self.follow = self.on_last(layout);
+        self.follow = self.on_end(layout, rows);
     }
 
     /// Moves to the last block and follows new ones.
@@ -115,23 +116,37 @@ impl ChatView {
     }
 
     /// Moves the cursor to `row` (a search match), following new blocks
-    /// when it is on the last one.
-    pub fn select_row(&mut self, layout: &ChatLayout, row: usize) {
+    /// when that is at the end.
+    pub fn select_row(&mut self, layout: &ChatLayout, row: usize, rows: u16) {
         if layout.block_at(row).is_some() {
             self.cursor = row;
-            self.follow = self.on_last(layout);
+            self.follow = self.on_end(layout, rows);
         }
     }
 
-    /// Scrolls `delta` rows (down when positive), keeping the cursor on
-    /// screen.
+    /// Scrolls `delta` rows (down when positive). A cursor that would leave
+    /// the screen, or pull the view back to show its whole block, goes to the
+    /// nearest row that does neither.
     pub fn scroll(&mut self, layout: &ChatLayout, delta: isize, rows: u16) {
-        let max_top = layout.rows.len().saturating_sub(usize::from(rows));
+        let rows = usize::from(rows);
+        let max_top = layout.rows.len().saturating_sub(rows);
         self.top = self.top.saturating_add_signed(delta).min(max_top);
-        let bottom = self.top + usize::from(rows);
-        if self.cursor < self.top || self.cursor >= bottom {
-            let row =
-                (self.top..bottom.min(layout.rows.len())).find(|&r| layout.block_at(r).is_some());
+        let top = self.top;
+        let shown = top..(top + rows).min(layout.rows.len());
+        let stays = |&row: &usize| {
+            layout.block_at(row).is_some_and(|block| {
+                let (start, end) = (layout.starts[block], layout.ends[block]);
+                end - start > rows || (start >= top && end <= top + rows)
+            })
+        };
+        if !shown.contains(&self.cursor) || !stays(&self.cursor) {
+            let nearest = if self.cursor < top || delta > 0 {
+                shown.clone().find(stays)
+            } else {
+                shown.clone().rfind(stays)
+            };
+            let on_a_block = |&row: &usize| layout.block_at(row).is_some();
+            let row = nearest.or_else(|| shown.clone().find(on_a_block));
             if let Some(row) = row {
                 self.cursor = row;
             }
@@ -150,7 +165,7 @@ impl ChatView {
             };
             return;
         }
-        if self.follow {
+        if self.follow && !self.on_last(layout) {
             self.cursor = *layout.starts.last().unwrap_or(&0);
         }
         self.cursor = self.cursor.min(layout.rows.len() - 1);
@@ -174,7 +189,19 @@ impl ChatView {
         }
         if self.follow {
             self.top = layout.rows.len().saturating_sub(rows);
+            // So that `k` goes on from what is on the screen.
+            self.cursor = self.cursor.max(self.top);
         }
+    }
+
+    /// Whether a view of `rows` rows is at the end, or gets there without
+    /// jumping over what the user is reading.
+    fn on_end(&self, layout: &ChatLayout, rows: u16) -> bool {
+        let (rows, len) = (usize::from(rows.max(1)), layout.rows.len());
+        let fits = layout.ends.last().zip(layout.starts.last());
+        let fits = fits.is_some_and(|(end, start)| end - start <= rows);
+        let there = self.top + rows >= len && self.cursor >= self.top;
+        self.on_last(layout) && (fits || there || self.cursor + 1 == len)
     }
 
     fn on_last(&self, layout: &ChatLayout) -> bool {

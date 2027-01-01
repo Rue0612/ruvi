@@ -168,7 +168,7 @@ impl ChatTabs {
         let index = {
             let layout = chat.layout_for(area.width);
             let index = layout.block_at(at)?;
-            view.select_row(&layout, at);
+            view.select_row(&layout, at, area.height);
             index
         };
         chat.view = view;
