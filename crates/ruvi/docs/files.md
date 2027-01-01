@@ -209,6 +209,20 @@ If a file's text on disk is no longer what Ruvi last read or wrote, `:w`, `:wq`,
 
 `:wa` and `:wqa` save the unchanged files before they ask. A skipped file keeps them from quitting. `:w!` writes without asking, `:e!` drops your changes and reads the file again. A deleted file is written without a question.
 
+## Saving by Itself (`auto-save`)
+
+With `auto_save = true` in `config.toml`, Ruvi saves every file with unsaved changes once no key was pressed for a second (`auto_save_delay`, in milliseconds). It waits for Normal mode, and while a command is half typed or a question is open. It is off by default.
+
+It saves as `:w` does, except that it doesn't format, and that the line you are on keeps the spaces at its end. `u` still goes back. Each save also tells the language server, which may check the project again.
+
+It never asks anything and never writes where `:w` would ask. Save these yourself, with `:w`; a message says once why a file was left:
+
+- A file that changed on disk, was deleted, or was never saved
+- A read-only file, or one that isn't plain text
+- A file with changes that aren't yours: from a plugin, or from a recovery copy, or after `u` went back past what someone else wrote to the file
+- A file outside the current folder (`:pwd`), or one of Git's own. A program that opens Ruvi for a text, as `git commit` does, would take the save as a yes
+- `config.toml`, because its changes take effect when it is saved
+
 ## File Watcher & `.editorconfig`
 
 - **Watcher:** follows open files, `.git` and your themes, never whole folders such as `target/` or `node_modules/`.

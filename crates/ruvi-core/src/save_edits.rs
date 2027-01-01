@@ -5,7 +5,7 @@
 use ropey::Rope;
 
 use crate::buffer::Buffer;
-use crate::coords::ByteIdx;
+use crate::coords::{ByteIdx, CharIdx};
 use crate::file_lines::text_end;
 use crate::tx::{ChangeSet, Edit, InputEdit, Transaction, TxOrigin};
 
@@ -36,7 +36,10 @@ impl Buffer {
     /// What a save has to change. Nothing in a file that isn't all text, and
     /// nothing while there is something to redo: a redo puts back text that
     /// was never changed.
-    pub(crate) fn save_edits(&self) -> ChangeSet {
+    ///
+    /// The line of `writing_at`, where the user is in the middle of something,
+    /// keeps its blanks.
+    pub(crate) fn save_edits(&self, writing_at: Option<CharIdx>) -> ChangeSet {
         let is_text = !(self.binary_guard() || self.encoding_lossy() || self.truncated());
         if !is_text || self.can_redo() {
             return ChangeSet::empty();
@@ -44,11 +47,22 @@ impl Buffer {
         let mut edits = Vec::new();
         if self.options().trim_trailing_whitespace {
             edits = trailing_blanks(self.rope());
+            if let Some(cursor) = writing_at {
+                let line = self.line_bytes(cursor);
+                edits.retain(|edit| !line.contains(&edit.start.0));
+            }
         }
         if self.options().insert_final_newline {
             self.end_last_line(&mut edits);
         }
         ChangeSet::from_sorted_edits(edits).unwrap_or_else(|_| ChangeSet::empty())
+    }
+
+    /// The bytes of the line `at` is in, with its line break.
+    fn line_bytes(&self, at: CharIdx) -> std::ops::RangeInclusive<usize> {
+        let text = self.rope();
+        let line = text.char_to_line(at.0.min(text.len_chars()));
+        text.line_to_byte(line)..=text.line_to_byte(line) + text.line(line).len_bytes()
     }
 
     /// Adds the break that the last line lacks, once `edits` are made.

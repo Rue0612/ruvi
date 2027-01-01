@@ -44,4 +44,4 @@ Files opened in the background:
 - A tab for every file, with no preview tab: tabs pile up while you only look around.
 
 **Open:**
-- The defaults of the two options in `T3.7`, saving automatically and closing old files, and what makes a file old.
+- What makes a file old, for the option in `T3.7` that closes old files. Saving automatically is in [0157](./0157-ruvi-can-save-by-itself.md).

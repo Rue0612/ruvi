@@ -21,7 +21,7 @@ mod chat_actions;
 mod chat_images;
 mod chat_mirror;
 mod chat_tab;
-mod commit;
+pub(crate) mod commit;
 mod complete;
 pub(crate) mod confirm;
 pub mod diagnostics_set;

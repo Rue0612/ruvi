@@ -242,6 +242,8 @@ impl Default for PluginHostConfig {
     }
 }
 
+/// Default `external_terminal`.
+const EXTERNAL_TERMINAL: [&str; 2] = ["alacritty", "--working-directory={dir}"];
 /// The system's own opener of web pages.
 const BROWSER_OPENER: &str = if cfg!(target_os = "macos") {
     "open"
@@ -412,6 +414,10 @@ pub struct RuviConfig {
     pub shiftwidth: u8,
     /// Keep recovery copies of unsaved changes (`true`).
     pub swapfile: bool,
+    /// Save your changes once the keyboard was still for a while (`false`).
+    pub auto_save: bool,
+    /// Milliseconds without a key before `auto_save` saves (`1000`).
+    pub auto_save_delay: u64,
     /// Case-insensitive search by default (`true`).
     pub ignorecase: bool,
     /// Case-sensitive search when pattern contains uppercase (`true`).
@@ -597,6 +603,8 @@ impl Default for RuviConfig {
             tabstop: 8,
             history: history::HistoryConfig::default(),
             swapfile: true,
+            auto_save: false,
+            auto_save_delay: 1000,
             ignorecase: true,
             smartcase: true,
             hlsearch: true,
@@ -622,10 +630,7 @@ impl Default for RuviConfig {
             inlay_hints: false,
             highlight_word: true,
             diagnostic_style: DiagnosticStyle::Theme,
-            external_terminal: vec![
-                "alacritty".to_owned(),
-                "--working-directory={dir}".to_owned(),
-            ],
+            external_terminal: EXTERNAL_TERMINAL.map(str::to_owned).to_vec(),
             browser: vec![BROWSER_OPENER.to_owned(), "{url}".to_owned()],
             review_pull_request: true,
             images: crate::images::config::ImagesConfig::default(),

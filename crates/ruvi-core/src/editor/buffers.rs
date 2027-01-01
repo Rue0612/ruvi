@@ -185,7 +185,7 @@ impl EditorState {
         Ok(saved)
     }
 
-    fn write_buffer(
+    pub(super) fn write_buffer(
         &mut self,
         bid: BufferId,
         path: Option<&Path>,
