@@ -161,7 +161,7 @@ impl Tally {
     }
 }
 
-const fn at(session: &ReviewSession) -> ReviewAt {
+pub(super) const fn at(session: &ReviewSession) -> ReviewAt {
     ReviewAt {
         id: session.id,
         revision: session.revision,

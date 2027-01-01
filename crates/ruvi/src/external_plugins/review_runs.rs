@@ -13,7 +13,7 @@ use toml::{Table, Value};
 use crate::file_index::walker;
 
 /// File name of a crate's manifest.
-const MANIFEST_NAME: &str = "Cargo.toml";
+pub(super) const MANIFEST_NAME: &str = "Cargo.toml";
 /// Largest manifest read from disk, in bytes.
 const MAX_MANIFEST_BYTES: u64 = 256 * 1024;
 /// Most files and folders looked at for manifests, so that a huge project
@@ -104,6 +104,26 @@ pub(crate) fn running_files(session: &ReviewSession, root: &Path) -> Vec<Running
             })
         })
         .collect()
+}
+
+/// The files of `session` that count here when nobody reads them: those that
+/// can run on their own before or after the change, and those that go too, in
+/// the project at `root`.
+pub(super) fn unread_running(session: &ReviewSession, root: &Path) -> Vec<RunningFile> {
+    let on_disk = BuildFiles::of_project(root);
+    let mut as_is = of_review(session, root, Text::Accepted, &on_disk);
+    let mut proposed = of_review(session, root, Text::Proposed, &on_disk);
+    let changed = session.files.iter().filter(|file| !file.hunks.is_empty());
+    let running = changed.filter_map(|file| {
+        let inside = inside(root, file);
+        let mut built = || as_is.build_runs(&file.path) || proposed.build_runs(&file.path);
+        let when = when_by_path(inside).or_else(|| built().then_some(BUILD_CODE))?;
+        Some(RunningFile {
+            path: inside.display().to_string(),
+            when,
+        })
+    });
+    running.collect()
 }
 
 /// The files of `session`, by index, with a change that waits for an answer

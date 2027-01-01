@@ -34,7 +34,7 @@ Approved after the list below was written.
 | :--- | :--- |
 | `T8.1` | Accepting a review can end in a pull request on GitHub: Ruvi shows what leaves and, after your yes, commits only the accepted code and pushes it to a new branch with your own SSH key. It never merges. **In progress.** |
 | `T8.2` | A GitHub plugin, `ruvi-github`, in its own repository and sandbox: it signs in and opens that pull request, so no click is left on GitHub. Ruvi holds no GitHub token. Done: the sign-in. Needs `T8.1`. |
-| `T8.3` | "Just make the pull request": one question, without reading the review first. Files that can run by themselves still need the normal review. Off until you list a plugin for it. Needs `T8.1`. |
+| `T8.3` | "Just make the pull request": one question, without reading the review first. Files that can run by themselves still need the normal review. Off until you list a plugin for it. Done in Ruvi (decision 0155). The agent's tool and the check for secrets are in `ruvi-harness`. |
 | `T8.4` | Fewer and better kept libraries, one PR each. Every new library is researched before it is approved. Done. |
 | `T8.5` | A page for every screen and each choice on it in `docs/screens/`, to help build a graphical Ruvi later. A PR that changes a screen updates its page and pictures. Done: the editor's screens, listed in `docs/screens/README.md`. The right-click menu has no page yet. |
 | `T8.6` | A tray icon while services run in the background: each project working or idle, and "Quit…". Done (decision 0087). |
@@ -63,14 +63,13 @@ Approved after the list below was written.
 | `T8.31` | One function that finds programs, used everywhere. Done. |
 | `T8.32` | Say why an image could not be pasted or attached, on Linux. Done. |
 | `T8.33` | Readable grays in the boxes of `catppuccin-mocha` and `high-contrast`. Ruvi's own two themes didn't need it. Done. |
-| `T8.34` | Undone text stays reachable while the file is open: `g-`, `g+`, `:undo N`. |
-| `T8.35` | Maps with hundreds of cards draw without a pause. |
+| `T8.34` | Undone text stays reachable while the file is open: `g-`, `g+`, `:undo N`. Done (decision 0146). |
+| `T8.35` | Maps with hundreds of cards draw without a pause. Done: a big map that changes took up to 0.2 s, and now about 0.03 s. |
 
 ## Beta 0.2
 
 | Task | What | Keys |
 | :--- | :--- | :--- |
-| `T3.7` | Options to save automatically and to close old files automatically, never one with unsaved changes. The rest is done: every open file is a tab, with a preview tab (decision 0048), and a picker for the open ones. | |
 | `T5.3` | Local socket for other programs: `0700` directory, same user only, 8 MB messages, `debug.*` refused until approved. | a key to choose: `<leader>dp` pauses |
 | `T6.1` | Inspect other branches and worktrees without touching the working tree. | `<leader>gB`, `<leader>gw` |
 | `T6.3` | Animations that any key interrupts: smooth scroll, cursor, yank, jump, floats, tabs. No CPU use when idle. | |

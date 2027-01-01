@@ -40,6 +40,8 @@ pub(crate) enum DialogOwner {
     /// How a review ends: applied, sent as a pull request, or not yet
     /// (decisions 0038 and 0122).
     ReviewFinish(super::review_pull::FinishTarget),
+    /// A review that can go to GitHub before it is read (decision 0155).
+    ReviewDirect(Box<super::review_direct::Asked>),
     /// What the user thinks of a pull request they read (decision 0090).
     ReadingEnd(Box<ReadingEnd>),
     /// A recovery copy an earlier session left (decision 0043).
@@ -353,6 +355,7 @@ pub(crate) fn feed_with_state<R>(
             DialogOwner::PackageConfirm
             | DialogOwner::ReviewAcceptFile(_)
             | DialogOwner::ReviewFinish(_)
+            | DialogOwner::ReviewDirect(_)
             | DialogOwner::ReadingEnd(_)
             | DialogOwner::Recovery
             | DialogOwner::Overwrite
@@ -386,6 +389,9 @@ pub(crate) fn feed(
                         super::review::answer_finish(
                             target, resolution, editor, modal, services, config,
                         );
+                    }
+                    DialogOwner::ReviewDirect(asked) => {
+                        super::review_direct::answer(*asked, resolution, editor, modal, services);
                     }
                     DialogOwner::ReadingEnd(end) => {
                         super::pull_read::answer_end(&end, resolution, editor, modal, config);

@@ -167,6 +167,7 @@ impl PluginViews {
             action: open.view.keys[index].action.clone(),
             line: can_stop(&open.view, at).then_some(at),
             card: open.view.card_at(at).map(|card| card.id.clone()),
+            read: open.read_page(delay, now),
         };
         self.outbox.push(Outgoing::Key {
             plugin: open.owner.clone(),

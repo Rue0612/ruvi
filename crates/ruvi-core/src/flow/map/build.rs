@@ -62,11 +62,7 @@ pub(super) fn build(
         ..Tree::default()
     };
     let group_item = add_items(&mut tree, nodes, collapse_groups);
-    let index: BTreeMap<&str, usize> = nodes
-        .iter()
-        .enumerate()
-        .map(|(i, n)| (n.id.as_str(), i))
-        .collect();
+    let sources = sources(nodes, edges);
     tree.parent = vec![None; tree.items.len()];
     tree.children = vec![Vec::new(); tree.items.len()];
     let mut placed = vec![false; tree.items.len()];
@@ -87,7 +83,7 @@ pub(super) fn build(
         if placed[item] {
             continue;
         }
-        let parent = group.unwrap_or_else(|| edge_parent(&tree, edges, &index, i, item));
+        let parent = group.unwrap_or_else(|| edge_parent(&tree, &sources[i], item));
         tree.parent[item] = Some(parent);
         tree.children[parent].push(item);
         placed[item] = true;
@@ -116,16 +112,12 @@ fn build_level(nodes: &[FlowNodeState], edges: &[FlowEdgeState], label: &str) ->
         tree.items.push(Item::Node(i));
         tree.node_item[i] = tree.items.len() - 1;
     }
-    let index: BTreeMap<&str, usize> = nodes
-        .iter()
-        .enumerate()
-        .map(|(i, n)| (n.id.as_str(), i))
-        .collect();
+    let sources = sources(nodes, edges);
     tree.parent = vec![None; tree.items.len()];
     tree.children = vec![Vec::new(); tree.items.len()];
     for &i in &members {
         let item = tree.node_item[i];
-        let parent = edge_parent(&tree, edges, &index, i, item);
+        let parent = edge_parent(&tree, &sources[i], item);
         tree.parent[item] = Some(parent);
         tree.children[parent].push(item);
     }
@@ -165,20 +157,26 @@ fn add_items<'a>(
     group_item
 }
 
-/// The item a node without a group hangs from: the one showing the source
-/// of its first incoming edge, unless that would close a loop, else the
-/// root.
-fn edge_parent(
-    tree: &Tree,
-    edges: &[FlowEdgeState],
-    index: &BTreeMap<&str, usize>,
-    node: usize,
-    item: usize,
-) -> usize {
-    edges
+/// The nodes with an edge to each node, in the order of the edges.
+fn sources(nodes: &[FlowNodeState], edges: &[FlowEdgeState]) -> Vec<Vec<usize>> {
+    let ids = nodes.iter().enumerate().map(|(i, n)| (n.id.as_str(), i));
+    let index: BTreeMap<&str, usize> = ids.collect();
+    let mut sources = vec![Vec::new(); nodes.len()];
+    for edge in edges {
+        let ends = (index.get(edge.from.as_str()), index.get(edge.to.as_str()));
+        if let (Some(&from), Some(&to)) = ends {
+            sources[to].push(from);
+        }
+    }
+    sources
+}
+
+/// The item a node without a group hangs from: the one showing the first of
+/// its `sources`, unless that would close a loop, else the root.
+fn edge_parent(tree: &Tree, sources: &[usize], item: usize) -> usize {
+    sources
         .iter()
-        .filter(|e| index.get(e.to.as_str()) == Some(&node))
-        .filter_map(|e| index.get(e.from.as_str()).map(|&from| tree.node_item[from]))
+        .map(|&from| tree.node_item[from])
         .find(|&candidate| candidate != item && !is_ancestor(tree, item, candidate))
         .unwrap_or(0)
 }

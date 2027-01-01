@@ -489,5 +489,7 @@ fn files_are_named_from_the_root_of_the_project() {
     assert_eq!(files[0].path, ".github/workflows/x.yml");
 }
 
+#[path = "review_direct_tests.rs"]
+mod direct;
 #[path = "review_sending_tests.rs"]
 mod sending;

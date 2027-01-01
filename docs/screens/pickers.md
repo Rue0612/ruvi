@@ -22,7 +22,7 @@ To get to a file, a line, a help topic, a key, a command, a theme or a tab by ty
 | `<leader>sr` | The last search, with its text and row | As in that list |
 | `<leader>sn` | Ruvi's config files | Opens |
 | `<leader>gf` | Files changed since the last commit, each with its letter at the right: `M`, `A`, `?` or `D` | Opens |
-| `<leader>st` | Themes, the built-in ones first. The screen shows the selected one | Keeps it until Ruvi closes |
+| `<leader>st` | Themes, the built-in ones first. The screen shows the selected one | Keeps it, and writes it in `config.toml` ([decision 0153](../decisions/0153-choosing-a-theme-saves-it.md)) |
 | `<leader>s.` | Recent files, only with that history on | Opens |
 | `<leader><leader>` | Open tabs | Goes to the tab |
 | `<leader>hp` | What waits for you in the plugins' chats | Goes to it |
@@ -100,6 +100,14 @@ Files changed since the last commit:
 Themes, where moving changes the whole screen:
 
 ![The list of themes, with `ruvi-light` selected](https://raw.githubusercontent.com/Rue0612/ruvi-media/3a81db8c17291605ec626c357c28ba97d4a8d089/ruvi/theme-picker/light.png)
+
+After `<CR>`, the message line says that the theme is saved:
+
+![The chosen theme, saved in `config.toml`](https://raw.githubusercontent.com/Rue0612/ruvi-media/817d5f5b0f2c1219f06555f5c517523c9124503e/ruvi/save-theme/saved.png)
+
+When `config.toml` can't be written, it says why, and the theme stays until Ruvi closes:
+
+![A theme that couldn't be saved](https://raw.githubusercontent.com/Rue0612/ruvi-media/817d5f5b0f2c1219f06555f5c517523c9124503e/ruvi/save-theme/failed.png)
 
 A theme that can't load says so, and the screen keeps the one in use:
 

@@ -167,7 +167,7 @@ pub(super) fn open_map(
 
 impl map_tab::MapTabs {
     /// The map tab that opening review `review` shows.
-    fn opened_by(&self, review: u64) -> Option<TabId> {
+    pub(super) fn opened_by(&self, review: u64) -> Option<TabId> {
         let mut tabs = self.tabs.iter();
         tabs.find(|t| t.opens == Some(review)).map(|t| t.tab)
     }

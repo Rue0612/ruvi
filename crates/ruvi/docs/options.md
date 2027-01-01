@@ -15,6 +15,8 @@ Every key, with its type, default and use. Keys in a `[table]` are written `tabl
 - `history.commands.enabled`, `history.search.enabled`, `history.files.enabled`, `history.marks.enabled`, `history.cursors.enabled`, `history.undo.enabled`, `history.breakpoints.enabled` — Bool, `false`. Remember that history between sessions (`:help persistence`)
 - `history.commands.keep_days`, `history.search.keep_days`, `history.files.keep_days`, `history.marks.keep_days`, `history.cursors.keep_days`, `history.undo.keep_days`, `history.breakpoints.keep_days` — Integer, `30`. Days an entry stays after its last use
 - `swapfile` — Bool, `true`. Keep a copy of unsaved changes, to recover them after a crash (`:help recovery`)
+- `auto_save` — Bool, `false`. Save your changes by itself once the keyboard was still for `auto_save_delay` (`:help auto-save`)
+- `auto_save_delay` — Integer ms, `1000`. That time
 - `confirm` — Bool, `true`. Ask what to do when quitting, or `:e` with no file, would lose unsaved changes; `false` makes them fail (`E37`). Closing one file always asks (`:help confirm`)
 - `autoread` — Bool, `true`. Reload files changed on disk when they have no unsaved changes
 - `updatetime` — Integer ms, `250`. Idle time before plugins get `CursorHold`, and before `highlight_word` lights the uses of a word
@@ -27,6 +29,7 @@ Every key, with its type, default and use. Keys in a `[table]` are written `tabl
 - `external_terminal` — Array of strings, `["alacritty", "--working-directory={dir}"]`. Command for `<leader>tt`; `{dir}` is the file's folder. The program is a name in `$PATH` or a full path. `[]` turns the key off
 - `browser` — Array of strings, `["xdg-open", "{url}"]` (`"open"` on macOS). Command that opens a web page that a plugin asks for or that `gx` finds, once you say yes, and GitHub's pages for pull requests; `{url}` is its address
 - `review_pull_request` — Bool, `true`. Finishing a review offers to send what you accepted to GitHub, as a pull request (`:help review-pull-request`). `false` always writes it to your files
+- `direct_pull_requests` — Array of strings, `[]` (none). Plugins that may ask you to send a review to GitHub before you read it, such as `["ruvi-harness"]` (`:help direct-pull-request`)
 
 ## Windows & Display
 
@@ -59,6 +62,7 @@ Every key, with its type, default and use. Keys in a `[table]` are written `tabl
 - `splitright` — Bool, `true`. `:diffsplit` opens the other file on the right
 - `splitbelow` — Bool, `true`. No effect: the terminal never splits one window above another
 - `showtabline` — Integer, `1`. `0` never, `1` with two or more tabs, `2` always
+- `max_file_tabs` — Integer, `0` (no limit). With more tabs of files than this, those used longest ago close, never one with unsaved changes (`:help close-old-files`)
 - `tab_close_button` — String, `"hover"`. Tabs that show a close icon, with `mouse = true`: `"hover"` the one under the mouse, `"current"` also the current one, `"all"` or `"never"`. Tabs keep room for the icon, except with `"never"`
 - `tab_close_icon` — String, `""`. The close icon. Empty means `󰅖` with `have_nerd_font`, else `✕`
 - `tab_close_padding` — Integer, `1`. Blank columns before the close icon

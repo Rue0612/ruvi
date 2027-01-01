@@ -4,6 +4,8 @@
 //! dialogs, flows, reviews and recovery copies.
 
 pub(crate) mod actions;
+pub(crate) mod auto_close;
+pub(crate) mod auto_save;
 pub(crate) mod buffers;
 mod change_dir;
 pub(crate) mod context_menu;
@@ -38,6 +40,7 @@ mod recovery_writer;
 pub(crate) mod reload;
 pub(crate) mod render;
 pub(crate) mod review;
+pub(crate) mod review_direct;
 pub(crate) mod review_pull;
 pub(crate) mod save_question;
 pub(crate) mod search_lists;

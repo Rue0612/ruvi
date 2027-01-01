@@ -4,7 +4,9 @@
 use ruvi_core::editor::EditorState;
 use ruvi_core::review::ReviewFile;
 use ruvi_protocols::jsonrpc::ResponseError;
-use ruvi_protocols::plugin::{ReviewBase, ReviewFileChange, ReviewUpdateParams};
+use ruvi_protocols::plugin::{
+    ReviewBase, ReviewFileChange, ReviewPullRequestPlan, ReviewUpdateParams,
+};
 
 use super::super::invalid;
 use super::super::review_list::{check_changes, check_files};
@@ -44,7 +46,12 @@ impl PluginReviews {
         if own.ok_or_else(unknown)?.list.is_some() && plan.is_some() {
             return Err(invalid("a `list` can't become a pull request"));
         }
-        let plan = plan.or(self.plans.get(&id)).cloned();
+        // Nobody said that it may still go unread.
+        let kept = self.plans.get(&id).map(|kept| ReviewPullRequestPlan {
+            direct: false,
+            ..kept.clone()
+        });
+        let plan = plan.cloned().or(kept);
         let earlier = self.earlier(plugin, allowed_roots, plan.as_ref())?;
         // The user's last edits count too.
         let _ = self.sync(editor);

@@ -1,0 +1,150 @@
+//! "Just make the pull request" (decision 0155): a review whose plugin asks to
+//! send all of it to GitHub before the user read it. Ruvi decides by itself
+//! whether the user may be asked, and a review that can't go that way stays as
+//! any other.
+
+use std::collections::BTreeSet;
+
+use ruvi_core::editor::EditorState;
+use ruvi_core::review::{HunkDecision, ReviewSession};
+
+use crate::config::PullRequestsConfig;
+
+use super::confirm::sanitize_line;
+use super::host_ui::{PluginUi, not_applied};
+use super::review::PluginReviews;
+use super::review_actions::{ReviewAt, Tally, at};
+use super::review_pull::PullRequest;
+use super::review_runs::{MANIFEST_NAME, unread_running};
+
+/// Before the reason why a review has to be read.
+const READ_IT: &str = "Read this review before it goes to GitHub";
+const NO_PULL_REQUEST: &str = "it can't become a pull request";
+const BRINGS_NEWEST: &str = "it solves a conflict";
+const EARLIER_MANIFEST: &str = "its pull request changed what a build runs";
+
+/// What reviews may go to GitHub before they are read.
+#[derive(Clone, Debug, Default)]
+pub(super) struct DirectWay {
+    /// `direct_pull_requests` in `config.toml`.
+    pub(super) listed: Vec<String>,
+    /// The reviews whose question was settled: each has one.
+    pub(super) asked: BTreeSet<u64>,
+}
+
+impl PluginReviews {
+    /// Takes the options about pull requests from `config.toml`.
+    pub(super) fn set_pull_requests(&mut self, config: &PullRequestsConfig) {
+        self.pull_requests = config.review_pull_request;
+        self.direct.listed.clone_from(&config.direct_pull_requests);
+    }
+}
+
+/// What comes of a plugin that asks for the direct way.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Direct {
+    /// Ask the user whether to send it.
+    Ask(ReviewAt, Box<PullRequest>),
+    /// Say why it has to be read.
+    Read(String),
+}
+
+/// `session` as if the user had accepted all of it.
+pub(super) fn all_accepted(session: &ReviewSession) -> ReviewSession {
+    let mut all = session.clone();
+    let hunks = all.files.iter_mut().flat_map(|file| &mut file.hunks);
+    hunks.for_each(|hunk| hunk.decision = HunkDecision::Accepted);
+    all
+}
+
+impl PluginUi {
+    /// The review whose plugin wants to skip the reading of it.
+    fn wants_direct(&self) -> Option<u64> {
+        let reviews = &self.reviews;
+        let settled = |id: &u64| reviews.direct.asked.contains(id) || reviews.is_being_sent(*id);
+        let mut plans = reviews.plans.iter();
+        plans
+            .find(|(id, plan)| plan.direct && !settled(id))
+            .map(|(id, _)| *id)
+    }
+
+    /// Settles what comes of the next review that a plugin wants to send
+    /// unread. Each review is settled once, so nobody is asked again and again.
+    pub(crate) fn next_direct(&mut self, editor: &mut EditorState) -> Option<Direct> {
+        let id = self.wants_direct()?;
+        self.reviews.direct.asked.insert(id);
+        if let Some(plan) = self.reviews.plans.get_mut(&id) {
+            plan.direct = false;
+        }
+        // The user's last edits count too.
+        let _ = self.sync_reviews(editor);
+        let mut sessions = self.reviews.store().sessions().iter();
+        let session = sessions.find(|s| s.id == id)?;
+        let Tally {
+            accepted, rejected, ..
+        } = Tally::of(session);
+        if accepted + rejected > 0 {
+            // They read it already, and answer there.
+            return None;
+        }
+        let review = at(session);
+        Some(match self.unread_pull(id, editor) {
+            Ok(pull) => Direct::Ask(review, Box::new(pull)),
+            Err(why) => Direct::Read(format!("{READ_IT}: {why}")),
+        })
+    }
+
+    /// The pull request with all of review `id`, which nobody read.
+    ///
+    /// # Errors
+    /// Why it has to be read, for the user.
+    fn unread_pull(&mut self, id: u64, editor: &EditorState) -> Result<PullRequest, String> {
+        let no_pull = || NO_PULL_REQUEST.to_owned();
+        let mut sessions = self.reviews.store().sessions().iter();
+        let session = sessions.find(|s| s.id == id).ok_or_else(no_pull)?;
+        if !self.reviews.direct.listed.contains(&session.plugin) {
+            let plugin = &session.plugin;
+            return Err(format!("`direct_pull_requests` doesn't name {plugin}"));
+        }
+        let all = all_accepted(session);
+        let mut pull = self.pull_request_of(&all).ok_or_else(no_pull)?;
+        if pull.brings_newest {
+            return Err(BRINGS_NEWEST.to_owned());
+        }
+        // The folder lacks that manifest, so nobody here knows what it names.
+        let earlier = pull.continued.as_ref();
+        if earlier.is_some_and(|earlier| earlier.changes_any(MANIFEST_NAME)) {
+            return Err(EARLIER_MANIFEST.to_owned());
+        }
+        let running = unread_running(session, pull.to.root());
+        if let Some(first) = running.first() {
+            let more = match running.len() - 1 {
+                0 => String::new(),
+                more => format!(", and {more} more"),
+            };
+            let path = sanitize_line(&first.path);
+            return Err(format!("{path} {}{more}", first.when));
+        }
+        if pull.continued.is_none()
+            && let Some(why) = self.reviews.blocked(id, editor)
+        {
+            return Err(not_applied(&why));
+        }
+        pull.unread = true;
+        Ok(pull)
+    }
+
+    /// Shows review `id`, or its map, as when the user opens it.
+    pub(crate) fn show_review(&mut self, review: ReviewAt, editor: &mut EditorState) {
+        let id = review.id();
+        let from = editor.active_tab_id();
+        let tab = self.maps.opened_by(id).or_else(|| self.reviews.tab_of(id));
+        let Some(tab) = tab.filter(|tab| *tab != from) else {
+            return;
+        };
+        if !self.is_viewing(id, editor) {
+            self.reviews.return_to(id, from);
+        }
+        let _ = editor.switch_tab(tab);
+    }
+}
