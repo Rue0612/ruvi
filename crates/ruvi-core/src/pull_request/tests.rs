@@ -6,6 +6,8 @@ use tempfile::TempDir;
 
 #[path = "address_tests.rs"]
 mod address;
+#[path = "batch_tests.rs"]
+mod batch;
 #[path = "code_tests.rs"]
 mod code;
 #[path = "newest_tests.rs"]
@@ -441,4 +443,49 @@ fn a_long_description_is_cut_at_a_line() {
     let page = to.page("ruvi/a", "A", &"a long line\n".repeat(1000));
     assert!(page.len() <= MAX_PAGE_BYTES);
     assert!(page.ends_with(&format!("a%20long%20line%0A%0A{}", encode(CUT))));
+}
+
+#[test]
+fn multi_file_send_handles_edits_additions_deletions_modes_spaces_and_ignores() {
+    let world = World::new();
+    fs::create_dir_all(world.dir.path().join("project/dir with spaces")).unwrap();
+    world.write("dir with spaces/keep me.txt", "before\n");
+    world.write("remove me.txt", "bye\n");
+    world.write(".gitignore", "secret.env\n");
+    world.git("project", &["add", "."]);
+    world.commit_and_push("seed");
+
+    let to = world.to();
+    let changes = [
+        world.change("a.txt", LINES, Some(&LINES.replace("one", "ONE"))),
+        world.change("run.sh", "true\n", Some("echo ok\n")),
+        world.change("dir with spaces/keep me.txt", "before\n", Some("after\n")),
+        world.change("dir with spaces/new file.txt", "", Some("fresh\n")),
+        world.change("remove me.txt", "bye\n", None),
+    ];
+    let sent = to.send("Multi file", &changes, None).unwrap();
+    assert_eq!(world.on(&sent.branch, "a.txt"), LINES.replace("one", "ONE"));
+    assert_eq!(world.on(&sent.branch, "run.sh"), "echo ok\n");
+    assert_eq!(
+        world.on(&sent.branch, "dir with spaces/keep me.txt"),
+        "after\n"
+    );
+    assert_eq!(
+        world.on(&sent.branch, "dir with spaces/new file.txt"),
+        "fresh\n"
+    );
+    let mode = world.git("remote", &["ls-tree", &sent.branch, "run.sh"]);
+    assert!(!cfg!(unix) || mode.starts_with("100755"), "{mode}");
+    let listed = world.git("remote", &["ls-tree", "-r", "--name-only", &sent.branch]);
+    assert!(
+        !listed.lines().any(|line| line == "remove me.txt"),
+        "{listed}"
+    );
+
+    let with_ignored = [
+        world.change("dir with spaces/keep me.txt", "before\n", Some("after\n")),
+        world.change("secret.env", "", Some("TOKEN=1\n")),
+    ];
+    let why = to.send("Ignored", &with_ignored, None).unwrap_err();
+    assert_eq!(why, "secret.env is ignored by Git, so it stays here");
 }

@@ -69,6 +69,24 @@ pub(crate) fn run_until(
     run(command, told, &Work::Reads, (most, deadline))
 }
 
+/// As [`run_until`], feeding `input` to its standard input.
+///
+/// # Errors
+/// As [`run_until`].
+pub(crate) fn run_until_with_input(
+    mut command: Command,
+    input: Vec<u8>,
+    most: u64,
+    deadline: Instant,
+) -> io::Result<(ExitStatus, Vec<u8>)> {
+    let (stdin, mut feed) = io::pipe()?;
+    let (told, stdout) = io::pipe()?;
+    command.stdin(stdin).stderr(Stdio::null()).stdout(stdout);
+    // It ends with the program, which has the only other end.
+    std::thread::spawn(move || feed.write_all(&input));
+    run(command, told, &Work::Reads, (most, deadline))
+}
+
 /// As [`run_until`]; it reads `input`, `errors` gets what it writes to its
 /// standard error, and no file that it writes may have more than `largest`
 /// bytes.
@@ -82,6 +100,24 @@ pub(crate) fn run_with_files(
     command.stdin(input).stderr(errors);
     let (told, stdout) = io::pipe()?;
     command.stdout(stdout);
+    run(command, told, &Work::Files(largest), (most, deadline))
+}
+
+/// As [`run_with_files`], feeding `input` to its standard input while keeping
+/// its standard error in `errors`.
+pub(crate) fn run_with_files_input(
+    mut command: Command,
+    input: Vec<u8>,
+    errors: Stdio,
+    largest: u64,
+    most: u64,
+    deadline: Instant,
+) -> io::Result<(ExitStatus, Vec<u8>)> {
+    let (stdin, mut feed) = io::pipe()?;
+    let (told, stdout) = io::pipe()?;
+    command.stdin(stdin).stderr(errors).stdout(stdout);
+    // It ends with the program, which has the only other end.
+    std::thread::spawn(move || feed.write_all(&input));
     run(command, told, &Work::Files(largest), (most, deadline))
 }
 

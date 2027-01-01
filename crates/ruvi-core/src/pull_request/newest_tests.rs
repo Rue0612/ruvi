@@ -161,3 +161,98 @@ fn a_file_of_the_pull_request_starts_from_the_merge() {
         .git("remote", &["log", "-1", "--format=%P", branch]);
     assert_eq!(parents.split_whitespace().count(), 1);
 }
+
+#[test]
+fn multiple_solved_conflicts_update_the_index_in_one_batch() {
+    let world = World::new();
+    world.write("b.txt", "alpha\nbeta\n");
+    world.write("c.txt", "remove\nme\n");
+    world.git("project", &["add", "."]);
+    world.commit_and_push("more files");
+
+    let to = world.to();
+    let first_a = LINES.replace("one", "ONE");
+    let first_b = "ALPHA\nbeta\n";
+    let first_c = "REMOVE\nme\n";
+    let sent = to
+        .send(
+            "Multi conflict",
+            &[
+                world.change("a.txt", LINES, Some(&first_a)),
+                world.change("b.txt", "alpha\nbeta\n", Some(first_b)),
+                world.change("c.txt", "remove\nme\n", Some(first_c)),
+            ],
+            None,
+        )
+        .unwrap();
+    let mut earlier = Continued::new(to.repository.clone(), sent.branch, sent.commit);
+    earlier.accept("a.txt".to_owned(), Some(&first_a));
+    earlier.accept("b.txt".to_owned(), Some(first_b));
+    earlier.accept("c.txt".to_owned(), Some(first_c));
+
+    let base_a = theirs();
+    let base_b = "uno\nbeta\n";
+    let base_c = "base\nme\n";
+    world.write("a.txt", &base_a);
+    world.write("b.txt", base_b);
+    world.write("c.txt", base_c);
+    world.commit_and_push("conflicting base");
+
+    let branch = &earlier.branch;
+    let (tip, main) = (
+        world
+            .git("remote", &["rev-parse", branch])
+            .trim_end()
+            .to_owned(),
+        world
+            .git("remote", &["rev-parse", "main"])
+            .trim_end()
+            .to_owned(),
+    );
+
+    // Solving only two of three conflicting files still rejects the unsolved third.
+    let partial = to
+        .send(
+            "Partial",
+            &[
+                world.change("a.txt", &base_a, Some(&both())),
+                world.change("b.txt", base_b, Some("uno ALPHA\nbeta\n")),
+            ],
+            Some(&earlier),
+        )
+        .unwrap_err();
+    assert!(
+        partial.contains("c.txt was changed there and in the pull request"),
+        "{partial}"
+    );
+
+    // Solving all three (two edits and one deletion) succeeds in one batched update.
+    let solved = to
+        .send(
+            "Solved all",
+            &[
+                world.change("a.txt", &base_a, Some(&both())),
+                world.change("b.txt", base_b, Some("uno ALPHA\nbeta\n")),
+                world.change("c.txt", base_c, None),
+            ],
+            Some(&earlier),
+        )
+        .unwrap();
+    assert_eq!(solved.branch, *branch);
+    assert_eq!(world.on(branch, "a.txt"), both());
+    assert_eq!(world.on(branch, "b.txt"), "uno ALPHA\nbeta\n");
+    let listed = world.git("remote", &["ls-tree", "--name-only", branch]);
+    assert!(!listed.lines().any(|line| line == "c.txt"), "{listed}");
+    assert_eq!(
+        world
+            .git("remote", &["rev-parse", &format!("{branch}^1")])
+            .trim_end(),
+        tip
+    );
+    assert_eq!(
+        world
+            .git("remote", &["rev-parse", &format!("{branch}^2")])
+            .trim_end(),
+        main
+    );
+}
