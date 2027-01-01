@@ -55,7 +55,7 @@ Approved after the list below was written.
 | `T8.23` | Read a GitHub pull request on the review's map: `:pullrequest {number} [base]`. It shows and takes notes, and never answers on GitHub (decision 0090). Done. |
 | `T8.24` | `:github pulls` lists the project's open pull requests, and `<CR>` reads one (decision 0092). Needs `ruvi-github`, which asks GitHub. Done in Ruvi. |
 | `T8.25` | A pull request that its author explained is read along the path of its code, tests and help last (decision 0093). Done in Ruvi. Later: a short rule in the `AGENTS.md` of each repository, so that agents write the explanations, the same order for the harness's own reviews, and the notes sent as one comment. |
-| `T8.26` | Chat questions and warnings wrap in a narrow window. A permission card is still read whole before it takes an answer. Started in #348. |
+| `T8.26` | Chat questions and warnings wrap in a narrow window. A permission card is still read whole before it takes an answer. Done. |
 | `T8.27` | "Copy the address" in the question that opens a web page. It says "Copied" only when the text reached the system's clipboard; a terminal never confirms, so then it says only that it asked. Done (decision 0149). |
 | `T8.28` | Ruvi says on screen when a plugin asked for a site that isn't allowed, without suggesting to allow it, and with a limit on how much it logs. Done (decision 0150). For a plugin's service it is in `services.log`. |
 | `T8.29` | The right-click menu opens from the keyboard, at the cursor, and fits small windows. Its page is `docs/screens/context-menu.md`. Done. |

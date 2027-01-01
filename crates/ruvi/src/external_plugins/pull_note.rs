@@ -37,7 +37,8 @@ pub(super) fn in_body(lines: &[(From, String)]) -> String {
         }
     }
     let fit: Vec<String> = fit.into_iter().flatten().collect();
-    fit.join("\n")
+    // The links may have been left out, but not the empty line before them.
+    fit.join("\n").trim_end().to_owned()
 }
 
 #[cfg(test)]

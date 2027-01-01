@@ -24,7 +24,7 @@ fn why_not(block: &Value) -> String {
 
 #[test]
 fn reads_steps_along_their_paths() {
-    let next = json!([{"to": "b", "how": "calls", "name": "go"}, {"to": "c", "if": "off"}]);
+    let next = json!([{"to": "b", "name": "go"}, {"to": "c", "if": "off"}]);
     let block = json!({
         "version": 1, "commit": "abc",
         "paths": [{"start": "You press x", "steps": ["a", "c", "b"]}],
@@ -44,7 +44,7 @@ fn reads_steps_along_their_paths() {
     let first = &said.steps[0];
     // From 1 on GitHub, from 0 here.
     assert_eq!(first.places[0].lines, Some((DiffSide::Proposed, 0, 1)));
-    assert_eq!((&*first.next[0].how, &*first.next[0].name), ("calls", "go"));
+    assert_eq!(first.next[0].name, "go");
     assert_eq!(first.next[1].when.as_deref(), Some("off"));
 }
 

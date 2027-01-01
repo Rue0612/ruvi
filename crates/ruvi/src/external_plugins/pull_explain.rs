@@ -81,8 +81,6 @@ pub(super) struct Place {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Link {
     pub(super) to: usize,
-    /// `calls`, `sends`.
-    pub(super) how: String,
     /// A name that the code of both has.
     pub(super) name: String,
     /// When it is taken, for one that is not always.
@@ -143,8 +141,6 @@ struct RawPlace {
 #[derive(Deserialize)]
 struct RawLink {
     to: String,
-    #[serde(default)]
-    how: String,
     #[serde(default)]
     name: String,
     #[serde(rename = "if")]
@@ -348,7 +344,6 @@ fn link(raw: &RawLink, ids: &BTreeMap<String, usize>) -> Option<Link> {
     let is_short = name.chars().count() <= NAME_CHARS && !name.contains(char::is_control);
     Some(Link {
         to: *ids.get(&raw.to)?,
-        how: clean(&raw.how, WORD_CHARS),
         name: if is_short { name } else { "" }.to_owned(),
         when: when.filter(|when| !when.is_empty()),
     })

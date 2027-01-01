@@ -66,7 +66,6 @@ pub(super) struct Part {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Link {
     pub(super) to: usize,
-    pub(super) how: String,
     pub(super) name: String,
     pub(super) when: Option<String>,
     /// Whether the code of both steps has the name.
@@ -340,7 +339,6 @@ fn in_order(
             let links = step.next.iter().filter_map(|link| {
                 Some(Link {
                     to: *new_place.get(&link.to)?,
-                    how: link.how.clone(),
                     name: link.name.clone(),
                     when: link.when.clone(),
                     is_found: lookup.has(at, &link.name) && lookup.has(link.to, &link.name),
