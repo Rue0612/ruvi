@@ -10,7 +10,8 @@ use crate::external_plugins::browser;
 use crate::*;
 
 const OPEN_CHOICE: usize = 0;
-const CANCEL_CHOICE: usize = 1;
+const COPY_CHOICE: usize = 1;
+const CANCEL_CHOICE: usize = 2;
 
 /// The address that `cmd` names, when it is a `gx`.
 fn address(cmd: &str) -> Option<&str> {
@@ -38,8 +39,9 @@ pub(super) fn ask(
         return;
     };
     let choices = vec![
-        DialogChoice::approve("Open"),
-        DialogChoice::new("Don't open", None),
+        DialogChoice::approve(browser::OPEN_LABEL),
+        DialogChoice::new(browser::COPY_LABEL, None),
+        DialogChoice::new(browser::CANCEL_LABEL, None),
     ];
     let text = vec![format!("Site: {host}"), url.to_owned()];
     // The user has just asked for it, so <CR> opens it.
@@ -50,18 +52,25 @@ pub(super) fn ask(
     services.dialog.open_host_question(editor, owner, question);
 }
 
-/// Opens `url` with the `browser` command when the user said yes.
+/// Opens `url` with the `browser` command when the user said yes, or copies it
+/// when they chose that.
 pub(super) fn answer(
-    url: &str,
+    url: String,
     resolution: DialogResolution,
     command: &[String],
+    services: &mut RuntimeServices,
     modal: &mut ModalEngine,
 ) {
-    if resolution != DialogResolution::Chosen(OPEN_CHOICE) {
-        return;
-    }
-    if let Err(err) = browser::start(url, command) {
-        modal.show_error(format!("The page was not opened: {err}"));
+    match resolution {
+        DialogResolution::Chosen(OPEN_CHOICE) => {
+            if let Err(err) = browser::start(&url, command) {
+                modal.show_error(browser::not_opened(&err));
+            }
+        }
+        DialogResolution::Chosen(COPY_CHOICE) => {
+            modal.set_status_message(Some(services.copier.copy(url)));
+        }
+        _ => {}
     }
 }
 
