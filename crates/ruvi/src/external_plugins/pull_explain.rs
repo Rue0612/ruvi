@@ -337,12 +337,12 @@ fn place(raw: &RawPlace) -> Option<Place> {
 }
 
 fn link(raw: &RawLink, ids: &BTreeMap<String, usize>) -> Option<Link> {
-    let when = raw.when.as_deref().map(|when| clean(when, WORD_CHARS));
     // Ruvi writes the "If" itself.
-    let when = when.map(|when| match when.split_once(' ') {
-        Some((first, rest)) if first.eq_ignore_ascii_case("if") => rest.to_owned(),
+    let when = raw.when.as_deref().map(|when| match when.split_once(' ') {
+        Some((first, rest)) if first.eq_ignore_ascii_case("if") => rest,
         _ => when,
     });
+    let when = when.map(|when| clean(when, WORD_CHARS));
     // A cut name would be another one.
     let name = raw.name.trim();
     let is_short = name.chars().count() <= NAME_CHARS && !name.contains(char::is_control);
