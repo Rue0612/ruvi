@@ -18,15 +18,15 @@ use crate::truncate::truncate_end;
 
 /// Cells a box takes beside its title: the left line, the cell of the
 /// selection marker, and one space of padding on each side of the text.
-const BOX_FRAME_CELLS: usize = 4;
+pub(super) const BOX_FRAME_CELLS: usize = 4;
 /// Between a group's label and what it counts.
 const COUNT_SEPARATOR: &str = " · ";
 /// Empty columns between two columns of boxes, where the links run.
 const COLUMN_GAP: usize = 6;
 /// Empty rows between two neighbors in one column while only titles show.
-const TITLE_ROW_GAP: usize = 0;
+pub(super) const TITLE_ROW_GAP: usize = 0;
 /// Empty rows between two neighbors in one column once boxes say more.
-const CARD_ROW_GAP: usize = 1;
+pub(super) const CARD_ROW_GAP: usize = 1;
 /// Empty columns between two columns of a minimap: room for a link's bend
 /// and arrow.
 const MINI_COLUMN_GAP: usize = 4;
@@ -70,7 +70,9 @@ pub(super) fn layout(
         .map(|item| make_box(session, &tree, item, with_notes, sizes))
         .collect();
     if density == Density::Mini {
-        boxes.iter_mut().for_each(cut_title);
+        for b in &mut boxes {
+            cut_title(b, MINI_TITLE_CELLS);
+        }
     }
     if let (true, Item::Node(node)) = (with_notes, &tree.items[selected]) {
         let cells = grown_cells(&tree.depth, &boxes, selected, sizes);
@@ -104,6 +106,7 @@ pub(super) fn layout(
     dim_by_filter(session, &tree, &mut boxes);
     let links = links(session, &tree, &boxes);
     MapLayout {
+        joints: Vec::new(),
         from_afar: false,
         behind: Vec::new(),
         trail: Vec::new(),
@@ -176,7 +179,7 @@ fn grown_cells(depths: &[usize], boxes: &[MapBox], selected: usize, sizes: MapSi
 }
 
 /// Grows `b` to hold `text`, wrapped at `cells`.
-fn grow(b: &mut MapBox, text: &str, cells: usize) {
+pub(super) fn grow(b: &mut MapBox, text: &str, cells: usize) {
     let lines = wrap(text, cells);
     let widest = lines.iter().map(|l| width(l)).max().unwrap_or(0);
     if !lines.is_empty() && b.has_note() {
@@ -308,7 +311,7 @@ fn group_note(session: &FlowSession, label: &str, members: &[usize]) -> Vec<Flow
 }
 
 /// Cuts a second line to `most` cells.
-fn cut_note(note: Vec<FlowSpan>, most: usize) -> Vec<FlowSpan> {
+pub(super) fn cut_note(note: Vec<FlowSpan>, most: usize) -> Vec<FlowSpan> {
     let mut left = most;
     let mut kept = Vec::new();
     for mut span in note {
@@ -349,12 +352,12 @@ fn group_title(session: &FlowSession, label: &str, members: &[usize]) -> (String
     (title, tone)
 }
 
-/// Cuts a box's title to [`MINI_TITLE_CELLS`] for a minimap.
-fn cut_title(b: &mut MapBox) {
-    if width(&b.title) <= MINI_TITLE_CELLS {
+/// Cuts a box's title to `most` cells for a minimap.
+pub(super) fn cut_title(b: &mut MapBox, most: usize) {
+    if width(&b.title) <= most {
         return;
     }
-    let cut = truncate_end(&b.title, MINI_TITLE_CELLS);
+    let cut = truncate_end(&b.title, most);
     let mark = b.mark.as_ref().filter(|mark| !mark.on_note);
     b.width = width(&cut) + mark.map_or(0, BoxMark::cells) + BOX_FRAME_CELLS;
     b.title = cut;

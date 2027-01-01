@@ -399,6 +399,7 @@ fn place(
         card_box(session, *n, at, width)
     });
     MapLayout {
+        joints: Vec::new(),
         width: (last - first).unsigned_abs() * column_step + width,
         height: 2 * above * row_step + tallest,
         boxes: boxes.collect(),

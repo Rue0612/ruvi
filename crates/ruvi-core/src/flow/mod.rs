@@ -12,6 +12,7 @@ pub mod map;
 mod map_actions;
 mod mark;
 mod menu;
+mod paths;
 mod session;
 #[cfg(test)]
 mod test_parts;
@@ -31,6 +32,7 @@ pub use self::error::FlowError;
 pub use self::map_actions::FlowMapActionState;
 pub use self::mark::{BoxMark, FlowMark};
 pub use self::menu::{CardMenu, CardMenuLine, CardMenuRow};
+pub use self::paths::{FlowJoint, FlowPath, FlowPaths, FlowStep, JointMark};
 pub use self::session::FlowSession;
 pub use self::types::{
     CodeAnchor, FLOW_TITLE_PREFIX, FlowActionEvent, FlowActionState, FlowBranch, FlowEdgeState,
@@ -132,6 +134,7 @@ impl FlowStore {
             filters,
             active_filter,
             groups,
+            paths: None,
             layout: spec.layout,
             columns,
             stages,

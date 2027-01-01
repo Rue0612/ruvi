@@ -35,16 +35,17 @@ const SEPARATOR: &str = " · ";
 /// Said after a base that is not the usual one.
 const OTHER_BASE: &str = ", not the default branch";
 
-/// How far the user is in reading a pull request.
+/// How far the user is in reading a pull request: the steps of an explained
+/// one, or the files.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PullProgress {
     NotOpened,
     Opened {
-        /// Files that look good.
+        /// They look good.
         good: usize,
-        /// Files that need a change.
+        /// They need a change.
         bad: usize,
-        /// Files not read.
+        /// Not read yet.
         left: usize,
         /// Whether it changed since.
         has_new_commits: bool,
@@ -65,6 +66,8 @@ pub struct PullCard<'a> {
     pub is_usual_base: bool,
     /// When it last changed.
     pub age: String,
+    /// The steps that its author explains it in.
+    pub steps: Option<usize>,
     pub reading: PullProgress,
 }
 
@@ -214,6 +217,13 @@ impl Page<'_> {
     }
 
     fn progress(&self, card: &PullCard<'_>) -> Vec<Span> {
+        let fg = |role| self.theme.plugin_fg(role);
+        let mut spans = Vec::new();
+        if let Some(steps) = card.steps {
+            let s = if steps == 1 { "" } else { "s" };
+            let text = format!("explained{SEPARATOR}{steps} step{s}    ");
+            spans.push(span(text, fg(PluginRole::Ok)));
+        }
         let PullProgress::Opened {
             good,
             bad,
@@ -221,15 +231,15 @@ impl Page<'_> {
             has_new_commits,
         } = card.reading
         else {
-            return vec![span("not opened yet", self.muted())];
+            spans.push(span("not opened yet", self.muted()));
+            return spans;
         };
-        let fg = |role| self.theme.plugin_fg(role);
-        let mut spans = vec![
+        spans.extend([
             span("reading: ", self.muted()),
             span(format!("{ACCEPTED_GLYPH}{good} "), fg(PluginRole::Ok)),
             span(format!("{REJECTED_GLYPH}{bad} "), fg(PluginRole::Error)),
             span(format!("{PENDING_GLYPH}{left}"), fg(PluginRole::Warn)),
-        ];
+        ]);
         if has_new_commits {
             spans.push(bold("  new commits", fg(PluginRole::Info)));
         }

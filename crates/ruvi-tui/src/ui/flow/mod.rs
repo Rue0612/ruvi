@@ -26,6 +26,7 @@ mod folders;
 mod grid_links;
 pub(super) mod layers;
 pub(super) mod map;
+mod path_joints;
 mod place;
 mod step_card;
 mod tree_box;
