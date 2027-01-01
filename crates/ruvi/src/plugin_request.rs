@@ -54,6 +54,8 @@ pub enum HostRequest {
     Help(String),
     /// Open the `:` command line holding this text.
     CommandLine(String),
+    /// Use the theme of this name until Ruvi closes.
+    UseTheme(String),
     /// Run this action, as its key would.
     Run(Action),
     /// Show this message on the command line.

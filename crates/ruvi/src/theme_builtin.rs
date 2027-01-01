@@ -9,6 +9,11 @@ use super::{ThemeError, ThemeFile, apply_theme_file};
 pub const DEFAULT_THEME: &str = RUVI_DARK;
 const RUVI_DARK: &str = "ruvi-dark";
 const RUVI_LIGHT: &str = "ruvi-light";
+const CATPPUCCIN_MOCHA: &str = "catppuccin-mocha";
+const HIGH_CONTRAST: &str = "high-contrast";
+/// The names [`builtin_theme`] knows, the default first.
+pub(super) const BUILT_IN_THEMES: [&str; 4] =
+    [RUVI_DARK, RUVI_LIGHT, CATPPUCCIN_MOCHA, HIGH_CONTRAST];
 const RUVI_DARK_FILE: &str = include_str!("../assets/themes/ruvi-dark.toml");
 const RUVI_LIGHT_FILE: &str = include_str!("../assets/themes/ruvi-light.toml");
 
@@ -64,8 +69,8 @@ pub fn builtin_theme(name: &str, transparent_background: Option<bool>) -> Option
     match name {
         RUVI_DARK => theme_from_file(RUVI_DARK_FILE, transparent_background).ok(),
         RUVI_LIGHT => theme_from_file(RUVI_LIGHT_FILE, transparent_background).ok(),
-        "catppuccin-mocha" => Some(builtin_catppuccin_mocha(transparent)),
-        "high-contrast" => Some(builtin_high_contrast(transparent)),
+        CATPPUCCIN_MOCHA => Some(builtin_catppuccin_mocha(transparent)),
+        HIGH_CONTRAST => Some(builtin_high_contrast(transparent)),
         _ => None,
     }
 }
