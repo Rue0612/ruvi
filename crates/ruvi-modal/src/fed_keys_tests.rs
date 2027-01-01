@@ -22,6 +22,24 @@ fn what_you_type_after_a_stopped_macro_still_runs() {
 }
 
 #[test]
+fn a_vim_key_ignores_the_shortcut_on_it_once() {
+    let mut engine = ModalEngine::new();
+    let mut editor = EditorState::new();
+    editor.open_text("ab", None);
+    let scope = KeyScope::Global(Mode::Normal);
+    let bound = engine
+        .registry_mut()
+        .bind_notation(scope, "x", Action::NoOp, "");
+    bound.unwrap();
+    let ctx = build_scope_ctx(&editor);
+    for action in engine.handle_vim_key(KeyPress::char('x'), &ctx) {
+        engine.execute_action(action, &mut editor).unwrap();
+    }
+    assert_eq!(editor.active_buffer().rope().to_string(), "b");
+    assert_eq!(engine.handle_key(KeyPress::char('x'), &ctx), [Action::NoOp]);
+}
+
+#[test]
 fn a_control_character_becomes_its_key_again() {
     let mut keys = vec![
         KeyPress::new(KeyCode::Esc, KeyModifiers::NONE),

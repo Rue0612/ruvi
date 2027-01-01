@@ -1,6 +1,7 @@
 //! Running command lines: several commands with `|`, one undo step for each
 //! line, and stopping a long one with `<C-c>`.
 
+mod filter_key;
 mod global;
 mod lines;
 mod marked_rows;
@@ -8,6 +9,7 @@ mod named_files;
 mod normal;
 mod places;
 mod programs;
+mod read_file;
 mod registers;
 mod repeat_keys;
 mod retab;

@@ -453,6 +453,12 @@ impl ExCompleter {
             // `open_files` has these: they need the editor.
             Args::None | Args::OpenFile => None,
             Args::Command => self.complete_at(arg, arg_start, user, max_items),
+            // `:w !` and `:r !` take a program.
+            Args::File
+                if arg.starts_with('!') && matches!(command.name, "write" | "write!" | "read") =>
+            {
+                None
+            }
             // Paths may hold spaces: the whole argument is the path.
             Args::File => self.files(arg, arg_start, max_items),
             Args::HelpTag => self.help_tags(arg, arg_start, max_items),

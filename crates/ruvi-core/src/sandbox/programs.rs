@@ -11,6 +11,12 @@ use super::untrusted::{LastLink, open_plain};
 const MAX_SHEBANG_LEN: usize = 256;
 /// Name of the program that `#!/usr/bin/env <program>` scripts go through.
 const ENV_PROGRAM: &str = "env";
+/// What a system adds to the name of a program.
+const NAME_ENDS: &[&str] = if cfg!(windows) {
+    &["", ".exe", ".cmd", ".bat"]
+} else {
+    &[""]
+};
 /// `$PATH` when the user's has no full path in it.
 const DEFAULT_PATH: &str = "/usr/bin:/bin";
 
@@ -25,10 +31,31 @@ pub fn find_program(program: &str, cwd: &Path, path_var: Option<&OsStr>) -> Opti
     if program.contains('/') {
         return Some(cwd.join(path));
     }
-    std::env::split_paths(path_var?)
-        .filter(|dir| dir.is_absolute())
-        .map(|dir| dir.join(program))
-        .find(|candidate| is_executable(candidate))
+    programs_in(std::env::split_paths(path_var?), program).next()
+}
+
+/// The program `name` of the user's `$PATH`. A `name` with a `/` has to be a
+/// full path.
+#[must_use]
+pub fn find_user_program(name: &str) -> Option<PathBuf> {
+    let found = find_program(name, Path::new("/"), std::env::var_os("PATH").as_deref());
+    found.filter(|program| is_executable(program))
+}
+
+/// Every program called `name` in `dirs`, in their order. All that Ruvi looks
+/// for by name is found here, and only in full paths: a relative one could be
+/// a folder of the project.
+pub(crate) fn programs_in(
+    dirs: impl Iterator<Item = PathBuf>,
+    name: &str,
+) -> impl Iterator<Item = PathBuf> {
+    dirs.filter(|dir| dir.is_absolute())
+        .flat_map(move |dir| {
+            NAME_ENDS
+                .iter()
+                .map(move |end| dir.join(format!("{name}{end}")))
+        })
+        .filter(|program| is_executable(program))
 }
 
 /// A command for the program `name` of the system, such as `git`. Neither it
@@ -58,7 +85,7 @@ fn full_paths(path_var: Option<&OsStr>) -> OsString {
 }
 
 #[cfg(unix)]
-pub(super) fn is_executable(path: &Path) -> bool {
+fn is_executable(path: &Path) -> bool {
     use std::os::unix::fs::PermissionsExt;
     const ANY_EXECUTE_BITS: u32 = 0o111;
     path.metadata()
@@ -66,7 +93,7 @@ pub(super) fn is_executable(path: &Path) -> bool {
 }
 
 #[cfg(not(unix))]
-pub(super) fn is_executable(path: &Path) -> bool {
+fn is_executable(path: &Path) -> bool {
     path.is_file()
 }
 

@@ -10,6 +10,7 @@ use ruvi_core::tx::BufferVersion;
 use tokio::sync::mpsc as async_mpsc;
 
 use super::LspClient;
+use super::diagnostics::severity_from_lsp;
 use super::manager::{AttachState, LspManager, ServerKey, StartFinished};
 use super::refactor::{self, RefactorRequest};
 use super::sync::Notifier;
@@ -18,10 +19,12 @@ use super::sync_pending::{
 };
 use super::sync_status::LspStatus;
 use super::sync_types::{
-    DiagnosticsUpdate, DocUpdate, SyncCommand, SyncNotice, absolute, content_changes,
-    encode_did_change_full, encode_did_open, encode_did_save, latest_text_from_changes,
+    ClosedFileProblems, DiagnosticsUpdate, DocUpdate, SyncCommand, SyncNotice, absolute,
+    content_changes, encode_did_change_full, encode_did_open, encode_did_save,
+    latest_text_from_changes,
 };
 use super::uri::{path_to_uri, uri_to_path};
+use super::will_rename::{self, PathRename};
 
 mod servers;
 
@@ -107,6 +110,7 @@ impl Documents {
             | SyncCommand::InlayHints(_)
             | SyncCommand::Find(_)
             | SyncCommand::Refactor(_)
+            | SyncCommand::WillRename(_)
             | SyncCommand::Reload(_)
             | SyncCommand::Restart(_) => {}
         }
@@ -210,6 +214,19 @@ impl Documents {
         });
     }
 
+    /// Asks every server whose folder holds the path, in the background.
+    pub(super) fn will_rename(&self, rename: PathRename, notices: &Notifier) {
+        let mut clients: Vec<_> = self.manager.clients().collect();
+        clients.retain(|(key, _)| rename.old.starts_with(&key.root));
+        clients.sort_by_key(|(key, _)| self.manager.definition_index(key));
+        let clients = clients.into_iter().map(|(_, c)| Arc::clone(c)).collect();
+        let (versions, notices) = (self.versions.clone(), notices.clone());
+        tokio::spawn(async move {
+            let outcome = will_rename::run(clients, &rename, versions).await;
+            notices.send(SyncNotice::WillRename(rename, outcome));
+        });
+    }
+
     pub(super) fn attached_clients(&self, path: &Path) -> Vec<Arc<LspClient>> {
         absolute(path)
             .and_then(|abs| self.open.get(&abs))
@@ -221,17 +238,37 @@ impl Documents {
             .unwrap_or_default()
     }
 
-    /// A `publishDiagnostics` from `key` for a file that is open.
-    pub(super) fn diagnostics(
+    /// A `publishDiagnostics` from `key`: in full for a file that is open, and
+    /// only the worst problem of any other file in the server's folder.
+    pub(super) fn published(
         &mut self,
         key: &ServerKey,
         params: Option<serde_json::Value>,
-    ) -> Option<DiagnosticsUpdate> {
+    ) -> Option<SyncNotice> {
         let params: PublishDiagnosticsParams = serde_json::from_value(params?).ok()?;
         let path = absolute(&uri_to_path(&params.uri)?)?;
-        if !self.open.get(&path).is_some_and(|keys| keys.contains(key)) {
-            return None;
+        if self.open.get(&path).is_some_and(|keys| keys.contains(key)) {
+            let update = self.diagnostics(key, path, params)?;
+            return Some(SyncNotice::Diagnostics(update));
         }
+        let severities = params.diagnostics.iter().map(|d| d.severity);
+        let worst = severities.map(severity_from_lsp).min();
+        path.starts_with(&key.root).then(|| {
+            SyncNotice::ClosedFile(ClosedFileProblems {
+                path,
+                server: key.name.clone(),
+                worst,
+            })
+        })
+    }
+
+    /// What `key` said about the open file `path`.
+    fn diagnostics(
+        &mut self,
+        key: &ServerKey,
+        path: PathBuf,
+        params: PublishDiagnosticsParams,
+    ) -> Option<DiagnosticsUpdate> {
         let version = match params.version {
             Some(v) => BufferVersion(u64::try_from(v).ok()?),
             None => *self.versions.get(&path)?,

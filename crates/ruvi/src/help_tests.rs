@@ -201,3 +201,11 @@ fn install_topic_documents_both_scripts() {
     let markdown = lookup_help(Some("install")).unwrap().markdown;
     assert!(markdown.contains("install.sh") && markdown.contains("install.ps1"));
 }
+
+/// `:help keys` sends the reader there for the menu.
+#[test]
+fn the_menu_has_an_entry_by_name_and_by_key() {
+    for query in ["right-click", "<leader>m"] {
+        assert_eq!(lookup_tag(query).unwrap().topic.name, "files", "{query}");
+    }
+}

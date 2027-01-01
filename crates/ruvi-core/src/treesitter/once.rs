@@ -2,10 +2,11 @@
 
 use std::path::Path;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use ropey::Rope;
 
+use super::colors::{Colors, Source};
 use super::language::{GrammarRegistry, LanguageConfig};
 use super::syntax::Syntax;
 use crate::highlight::HighlightGroup;
@@ -33,28 +34,23 @@ pub fn colors_of_text(
     if syntax.parse(text, budget).is_err() {
         return Vec::new();
     }
-    let groups = syntax.groups();
-    let spans = syntax.highlights(text, 0..text.len_bytes(), budget);
-    let color = |capture: u32| groups.get(capture as usize).copied().flatten();
-    spans
+    let source = Source {
+        registry,
+        syntax: &syntax,
+        rope: text,
+    };
+    let deadline = Instant::now() + budget;
+    let (paint, _) = Colors::default().find(source, 0..text.len_bytes(), deadline);
+    paint
         .into_iter()
-        .filter_map(|span| Some((span.start_byte, span.end_byte, color(span.capture)?)))
+        .filter_map(|(bytes, color)| Some((bytes.start, bytes.end, color?)))
         .collect()
-}
-
-impl Syntax {
-    /// The highlight group of each capture of the grammar's query.
-    pub(crate) fn groups(&self) -> Vec<Option<HighlightGroup>> {
-        let names = self.config().highlights().capture_names();
-        let group = |name: &&str| HighlightGroup::from_capture(name);
-        names.iter().map(group).collect()
-    }
 }
 
 impl GrammarRegistry {
     /// [`Self::load`], but only for a grammar that is loaded already or whose
     /// package holds nothing to compile.
-    fn load_built(&self, name: &str) -> Option<Arc<LanguageConfig>> {
+    pub(super) fn load_built(&self, name: &str) -> Option<Arc<LanguageConfig>> {
         let loaded = self
             .loaded
             .lock()

@@ -32,8 +32,10 @@ use ruvi_protocols::lsp::{ServerCommand, lsp_types};
 
 use super::diagnostics;
 pub use super::doc_tracker::DocTracker;
+use super::file_problems::FileProblems;
 use super::hints::HintRequests;
 use super::libraries::{LIBRARIES_ARG, LibraryPrompt};
+use super::path_rename::PendingPathRename;
 use super::signature::SignatureState;
 use super::snippet_fields::SnippetFields;
 use super::sync_accept::Accepting;
@@ -67,6 +69,10 @@ pub struct LspSync {
     /// Diagnostics that arrived while typing in Insert mode: the newest per
     /// file and server, shown when Insert mode ends (`update_in_insert = false`).
     pending_diagnostics: Vec<DiagnosticsUpdate>,
+    /// What the file tree marks.
+    pub(crate) files: FileProblems,
+    /// The rename in the file tree that waits for the servers.
+    pub(super) path_rename: PendingPathRename,
     /// The hover / go-to question in flight (a new one replaces it).
     pub(super) pending_nav: Option<PendingNav>,
     pub(super) next_nav_id: u64,
@@ -125,6 +131,8 @@ impl LspSync {
             off_limits: BTreeSet::new(),
             shown: false,
             pending_diagnostics: Vec::new(),
+            files: FileProblems::default(),
+            path_rename: PendingPathRename::default(),
             pending_nav: None,
             next_nav_id: 0,
             pending_refactor: None,
@@ -163,6 +171,8 @@ impl LspSync {
             off_limits: BTreeSet::new(),
             shown: false,
             pending_diagnostics: Vec::new(),
+            files: FileProblems::default(),
+            path_rename: PendingPathRename::default(),
             pending_nav: None,
             next_nav_id: 0,
             pending_refactor: None,
@@ -207,6 +217,7 @@ impl LspSync {
                     }
                 }
                 SyncNotice::Stopped { server } => {
+                    self.files.forget_server(Some(&server));
                     self.message = Some(format!(
                         "{server} stopped by itself (:lsprestart starts it again)"
                     ));
@@ -216,8 +227,10 @@ impl LspSync {
                         .retain(|old| old.path != update.path || old.server != update.server);
                     self.pending_diagnostics.push(update);
                 }
+                SyncNotice::ClosedFile(news) => changed |= self.files.record(news),
                 SyncNotice::Nav(reply) => changed |= self.finish_nav(editor, reply),
                 SyncNotice::Refactor(reply) => changed |= self.finish_refactor(editor, reply),
+                SyncNotice::WillRename(rename, out) => self.path_rename_answered(rename, out),
                 SyncNotice::Completion(reply) => changed |= self.finish_completion(editor, reply),
                 SyncNotice::Found(reply) => self.symbols.of_project = Some(reply),
                 SyncNotice::Resolved(reply) => {
@@ -228,6 +241,7 @@ impl LspSync {
                 }
                 SyncNotice::Reloaded => {
                     self.tracker.forget_all();
+                    self.files.forget_server(None);
                     self.completion.forget_unsupported();
                     self.hints.forget();
                     self.word = WordState::default();
@@ -241,6 +255,7 @@ impl LspSync {
         changed |= self.request_inlay_hints(editor, typing, Instant::now());
         if !typing {
             for update in std::mem::take(&mut self.pending_diagnostics) {
+                self.files.open_file(&update);
                 diagnostics::apply(editor, &update);
             }
         }
@@ -385,6 +400,7 @@ impl LspSync {
         self.handle
             .send(SyncCommand::Restart(server.map(str::to_owned)));
         self.tracker.forget_all();
+        self.files.forget_server(server);
         self.completion.forget_unsupported();
         self.hints.forget();
         match server {

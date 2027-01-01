@@ -16,7 +16,7 @@ use ruvi_modal::keymap_spec::{
 };
 use ruvi_modal::{KeyScope, KeymapRegistry, Mode};
 
-use crate::app::git_changes;
+use crate::app::{context_menu, git_changes};
 use crate::config::{
     APPROVE_ACTION, DIALOG_CONTEXT, KeymapValue, KeymapsConfig, approve_letter, is_approve,
 };
@@ -65,6 +65,7 @@ const PICKER: &[DefaultBinding] = &[
         "picker.config",
         "[S]earch Ruvi co[N]fig files",
     ),
+    row("normal", "<leader>st", "picker.themes", "[S]earch [T]hemes"),
     row("normal", "<leader>sh", "picker.help", "[S]earch [H]elp"),
     row(
         "normal",
@@ -107,6 +108,12 @@ const PICKER: &[DefaultBinding] = &[
         "<leader>sd",
         "picker.problems",
         "[S]earch [D]iagnostics",
+    ),
+    row(
+        "normal",
+        "<leader>gf",
+        "picker.changes",
+        "[G]it changed [F]iles",
     ),
     row("normal", "<leader>sf", "picker.files", "[S]earch [F]iles"),
     row("normal", "<leader>sg", "picker.grep", "[S]earch by [G]rep"),
@@ -218,6 +225,7 @@ fn all_tables() -> Vec<&'static [DefaultBinding]> {
         PICKER,
         LSP,
         KEYS_TAB_LIST,
+        context_menu::KEYS,
         git_changes::KEYS,
         debugger::KEYS,
     ];

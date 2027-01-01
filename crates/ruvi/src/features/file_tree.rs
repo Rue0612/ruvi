@@ -43,6 +43,10 @@ mod menu;
 mod plugin;
 #[path = "file_tree_preview.rs"]
 pub mod preview;
+#[path = "file_tree_problems.rs"]
+mod problems;
+#[path = "file_tree_rename.rs"]
+mod rename;
 #[path = "file_tree_render.rs"]
 mod render;
 #[path = "file_tree_sidebar.rs"]
@@ -80,9 +84,19 @@ pub enum FileTreeOutcome {
     OpenFile(PathBuf),
     /// User asked for the `:` command line.
     CommandLine,
+    /// User asked for the selected entry's menu.
+    OpenMenu,
     /// User yanked an entry's path (`y`) for clipboard/register storage.
     YankPath(String),
-    /// An entry was renamed or moved on disk.
+    /// User named an entry anew: the host renames it with
+    /// [`FileTree::rename_entry`], once it knows what else changes.
+    Rename {
+        /// The entry's path.
+        old_path: PathBuf,
+        /// The path it is to have.
+        new_path: PathBuf,
+    },
+    /// An entry was moved on disk.
     Renamed {
         /// Original filesystem path before rename/move.
         old_path: PathBuf,
@@ -200,6 +214,7 @@ pub(crate) const KEYS_POPUP: &[DefaultBinding] = &[
     row(CONTEXT, "x", "file_tree.cut", "Cut entry"),
     row(CONTEXT, "p", "file_tree.paste", "Paste entry"),
     row(CONTEXT, "y", "file_tree.yank_path", "Yank entry path"),
+    row(CONTEXT, "m", "file_tree.menu", "Open the entry's menu"),
     row(
         CONTEXT,
         "H",
@@ -233,11 +248,13 @@ pub struct FileTree {
     clipboard: Option<TreeClipboard>,
     status_message: Option<String>,
     status_is_error: bool,
-    /// The menu of a right click on an entry.
+    /// The menu of an entry.
     menu: Option<ContextMenu>,
     trash_backend: Box<dyn TrashBackend>,
     /// The Git mark of each file shown.
     marks: marks::Marks,
+    /// The worst problem of each file.
+    problems: problems::Problems,
     /// The browsing keys written at the foot.
     hints: hints::Hints,
     /// Entries shown before the filter narrowed them.
@@ -276,6 +293,7 @@ impl FileTree {
             menu: None,
             trash_backend: Box::new(OsTrashBackend),
             marks: marks::Marks::default(),
+            problems: problems::Problems::default(),
             hints: hints::default_hints(),
             unfiltered: 0,
             side: sidebar::Side::default(),
@@ -726,6 +744,7 @@ impl FileTree {
                 }
             }
             "file_tree.paste" => self.execute_paste(),
+            "file_tree.menu" => FileTreeOutcome::OpenMenu,
             "file_tree.yank_path" => {
                 if let Some(entry) = self.entries.get(self.selected) {
                     let path_str = entry.path.to_string_lossy().into_owned();
@@ -1123,13 +1142,8 @@ impl FileTree {
         if new_path.symlink_metadata().is_ok() {
             return Err(format!("Target already exists: {}", new_path.display()));
         }
-        fs::rename(&old_path, &new_path).map_err(|err| format!("Rename failed: {err}"))?;
-
-        self.remap_tracked_paths(&old_path, &new_path);
-        self.refresh();
-        self.select_path(&new_path);
-        self.set_notice(format!("Renamed to {new_name}"));
-        Ok(FileTreeOutcome::Renamed { old_path, new_path })
+        self.set_notice(format!("Renaming to {new_name}\u{2026}"));
+        Ok(FileTreeOutcome::Rename { old_path, new_path })
     }
 
     fn execute_delete(&mut self, target: PathBuf) -> FileTreeOutcome {

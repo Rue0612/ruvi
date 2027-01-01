@@ -417,6 +417,17 @@ fn missing_message(name: &str, missing: &[Capability], sites: Option<&str>) -> O
     (!parts.is_empty()).then(|| parts.join("\n"))
 }
 
+/// Tells the user what the filter of `plugin` turned away. It never says how
+/// to allow it: the plugin picked that name while running. For a site in its
+/// manifest, the message at the start does.
+fn tell_refused(sites: &LiveSites, plugin: String, out: Out) {
+    sites.on_refused(move |what| {
+        let message = format!("Plugin {plugin} tried to reach {what}. Ruvi blocked it");
+        log::warn!(target: "ruvi::plugin", "{message}");
+        out.notice(&plugin, message);
+    });
+}
+
 pub(super) async fn actor_main(
     def: PluginDef,
     options: HostOptions,
@@ -424,6 +435,9 @@ pub(super) async fn actor_main(
     inbox: async_mpsc::UnboundedSender<Msg>,
     out: Out,
 ) {
+    if let Some(sites) = &def.launch.sites {
+        tell_refused(sites, def.launch.name.clone(), out.clone());
+    }
     let mut actor = Actor {
         granted: Arc::new(def.launch.granted.iter().copied().collect()),
         health: Health::new(options.restart),

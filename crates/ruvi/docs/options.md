@@ -94,7 +94,7 @@ Every key, with its type, default and use. Keys in a `[table]` are written `tabl
 
 - `packages.details` — Bool, `true`. `:packages` opens with the details of the selected row (`<Tab>` hides and shows them)
 - `treesitter.ensure_installed` — Array of strings, `["rust"]`. Grammars installed when missing
-- `treesitter.disabled` — Array of strings, `[]`. Installed grammars to turn off
+- `treesitter.disabled` — Array of strings, `[]`. Grammars to turn off. Ruvi says nothing when one of them is missing (`:help packages`)
 - `servers.ensure_installed` — Array of strings, `["rust_analyzer", "taplo"]`. Servers installed when missing, unless already in `$PATH`
 - `statusline.style` — String, `"modern"`. Or `"classic"`: mode, file name, `row:col`
 - `cmdline_completion.enabled` — Bool, `true`. Completion popup for `:` (`:help cmdline-completion`)

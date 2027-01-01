@@ -1,5 +1,5 @@
 //! The commands on a range of lines: `:d`, `:y`, `:m`, `:t`, `:>`, `:<`,
-//! `:j`, `:pu`, `:sort`, `:ret`, `:12`, and `:s` without a pattern.
+//! `:j`, `:pu`, `:r`, `:sort`, `:ret`, `:12`, and `:s` without a pattern.
 
 use super::*;
 use crate::ex::sort::SortSpec;
@@ -119,6 +119,7 @@ impl ModalEngine {
                 self.join_rows(range, count, keep_blanks, editor)?;
             }
             LineOp::Put { above, register } => self.put_lines(range, register, above, editor)?,
+            LineOp::ReadFile(name) => self.read_file(range, name.as_deref(), editor)?,
             LineOp::Normal { keys, remap } => {
                 let rows = match range {
                     Some(range) => Some(self.rows_of(Some(range), editor)?),

@@ -83,6 +83,8 @@ pub(crate) enum VisualRepeatOp {
 /// Repeatable edit captured for Normal-mode `.` (dot-repeat).
 #[derive(Clone, Debug)]
 pub(crate) enum RepeatableEdit {
+    /// `!`, which `.` doesn't run again (decision 0105).
+    Program,
     NormalOperator {
         op: OperatorKind,
         register: Option<RegisterName>,
@@ -168,11 +170,18 @@ pub(crate) struct BlockInsertSession {
     pub keys: Vec<KeyPress>,
 }
 
+/// Operator waiting for a motion or text object (`d`/`c`/`y`/`>`/`<` or `sa`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PendingOperator {
+    Builtin(OperatorKind),
+    SurroundAdd,
+}
+
 /// Composable grammar parser state held inside [`crate::ModalEngine`].
 #[derive(Clone, Debug, Default)]
 pub(crate) struct GrammarState {
     pub literal_arg: Option<LiteralArg>,
-    pub pending_op: Option<OperatorKind>,
+    pub pending_op: Option<PendingOperator>,
     pub op_count: Option<usize>,
     pub pending_register: Option<RegisterName>,
     /// Count typed before `/` or `?` (`2/foo<CR>`), consumed when the search is submitted.
@@ -188,15 +197,42 @@ pub(crate) struct GrammarState {
     pub surround_count: Option<usize>,
 }
 
-/// Operator hook id that marks a pending `sa` (`mini.surround` add).
-pub(crate) const SURROUND_ADD_HOOK: &str = "ruvi.surround.add";
-
 impl GrammarState {
     pub(crate) fn clear(&mut self) {
         self.literal_arg = None;
         self.pending_op = None;
         self.op_count = None;
         self.pending_register = None;
+    }
+
+    /// `sa` has its text: the next key is what surrounds it.
+    pub(crate) fn await_surround_char(&mut self, target: OperatorTarget) {
+        self.surround_add = Some(target);
+        self.literal_arg = Some(LiteralArg::SurroundAddChar);
+    }
+
+    pub(crate) fn resolve_pending_op(
+        &mut self,
+        pending: PendingOperator,
+        mot_count: Option<usize>,
+        mode: &mut Mode,
+        make_target: impl FnOnce(Option<usize>, usize) -> OperatorTarget,
+    ) -> Vec<Action> {
+        let (op_c, register) = (self.op_count.take(), self.pending_register.take());
+        let count = op_c.unwrap_or(1).saturating_mul(mot_count.unwrap_or(1));
+        let count = count.clamp(1, 1_000_000);
+        *mode = Mode::Normal;
+        let target = make_target(op_c, count);
+        let PendingOperator::Builtin(op) = pending else {
+            self.await_surround_char(target);
+            return Vec::new();
+        };
+        vec![Action::ApplyOperator {
+            op,
+            register,
+            count,
+            target,
+        }]
     }
 }
 
@@ -437,18 +473,10 @@ pub(crate) fn resolve_literal_arg(
                 return Vec::new();
             };
             let spec = TextObjectSpec { inner, kind };
-            if let Some(op) = grammar.pending_op.take() {
-                let op_c = grammar.op_count.take().unwrap_or(1);
-                let mot_c = count.take().unwrap_or(1);
-                let total = op_c.saturating_mul(mot_c).clamp(1, 1_000_000);
-                let reg = grammar.pending_register.take();
-                *mode = Mode::Normal;
-                vec![Action::ApplyOperator {
-                    op,
-                    register: reg,
-                    count: total,
-                    target: OperatorTarget::TextObject { spec, count: total },
-                }]
+            if let Some(pending) = grammar.pending_op.take() {
+                grammar.resolve_pending_op(pending, count.take(), mode, |_, c| {
+                    OperatorTarget::TextObject { spec, count: c }
+                })
             } else if mode.is_visual() {
                 let n = count.take().unwrap_or(1).max(1);
                 vec![Action::SelectTextObject { spec, count: n }]
@@ -469,28 +497,15 @@ pub(crate) fn emit_motion_or_operator(
     grammar: &mut GrammarState,
 ) -> Vec<Action> {
     let raw_motion_count = explicit_count.or_else(|| count.take());
-    if let Some(op) = grammar.pending_op.take() {
-        let op_c = grammar.op_count.take();
-        let reg = grammar.pending_register.take();
-        *mode = Mode::Normal;
-        let final_motion = match motion {
-            MotionKind::BufferStart(_) => MotionKind::BufferStart(raw_motion_count.or(op_c)),
-            MotionKind::BufferEnd(_) => MotionKind::BufferEnd(raw_motion_count.or(op_c)),
-            other => other,
-        };
-        let total = op_c
-            .unwrap_or(1)
-            .saturating_mul(raw_motion_count.unwrap_or(1))
-            .clamp(1, 1_000_000);
-        return vec![Action::ApplyOperator {
-            op,
-            register: reg,
-            count: total,
-            target: OperatorTarget::Motion {
-                motion: final_motion,
-                count: total,
-            },
-        }];
+    if let Some(pending) = grammar.pending_op.take() {
+        return grammar.resolve_pending_op(pending, raw_motion_count, mode, |op_c, c| {
+            let motion = match motion {
+                MotionKind::BufferStart(_) => MotionKind::BufferStart(raw_motion_count.or(op_c)),
+                MotionKind::BufferEnd(_) => MotionKind::BufferEnd(raw_motion_count.or(op_c)),
+                other => other,
+            };
+            OperatorTarget::Motion { motion, count: c }
+        });
     }
 
     grammar.pending_register = None;
@@ -584,9 +599,7 @@ pub(crate) fn builtin_multi_key_sequence(
         match (seq[1].code, *mode) {
             (KeyCode::Char('a'), Mode::Normal) => {
                 grammar.surround_count = count.take();
-                grammar.pending_op = Some(OperatorKind::Hook(crate::actions::OperatorHookId::new(
-                    SURROUND_ADD_HOOK,
-                )));
+                grammar.pending_op = Some(PendingOperator::SurroundAdd);
                 grammar.op_count = None;
                 *mode = Mode::OperatorPending;
                 return Some(Vec::new());
@@ -1100,19 +1113,12 @@ pub(crate) fn builtin_normal_single_key_or_substate(
             return Vec::new();
         }
         if let Some(op2) = operator_from_key(key) {
-            if grammar.pending_op.as_ref() == Some(&op2) {
-                let op = grammar.pending_op.take().unwrap();
-                let op_c = grammar.op_count.take().unwrap_or(1);
-                let mot_c = count.take().unwrap_or(1);
-                let total = op_c.saturating_mul(mot_c).clamp(1, 1_000_000);
-                let reg = grammar.pending_register.take();
-                *mode = Mode::Normal;
-                return vec![Action::ApplyOperator {
-                    op,
-                    register: reg,
-                    count: total,
-                    target: OperatorTarget::Linewise,
-                }];
+            let pending = PendingOperator::Builtin(op2);
+            if grammar.pending_op == Some(pending) {
+                grammar.pending_op = None;
+                let mc = count.take();
+                return grammar
+                    .resolve_pending_op(pending, mc, mode, |_, _| OperatorTarget::Linewise);
             }
             grammar.clear();
             *count = None;
@@ -1203,7 +1209,7 @@ pub(crate) fn builtin_normal_single_key_or_substate(
 
     // 3. Normal mode
     if let Some(op) = operator_from_key(key) {
-        grammar.pending_op = Some(op);
+        grammar.pending_op = Some(PendingOperator::Builtin(op));
         grammar.op_count = count.take();
         *mode = Mode::OperatorPending;
         return Vec::new();

@@ -238,86 +238,6 @@ fn ui_confirm_answers_with_the_choice_the_user_picked() {
     assert!(message.contains("choice:no"), "{message}");
 }
 
-/// What the plugin gets when it asks for a page and the user gives `inputs`.
-/// The browser is a program that writes its address to a file.
-fn ask_for_a_page(url: &str, inputs: &[DialogInput]) -> (String, Rig) {
-    let request =
-        format!(r#"{{"jsonrpc":"2.0","id":7,"method":"browser/open","params":{{"url":"{url}"}}}}"#);
-    let mut rig = Rig::start_allowing(&request, false, &[Capability::OpenLinks]);
-    rig.externals.plugin_ui_mut().browser = ["sh", "-c", "printf %s \"$1\" > \"$0\""]
-        .map(str::to_owned)
-        .into_iter()
-        .chain([
-            rig.root.join("opened").display().to_string(),
-            "{url}".into(),
-        ])
-        .collect();
-    rig.until(|rig| rig.externals.plugin_ui().confirms.pending_len() == 1);
-    let mut services = RuntimeServices::bare(crate::PluginHost::new());
-    services.externals = Some(rig.externals);
-    let confirms = &mut services
-        .externals
-        .as_mut()
-        .unwrap()
-        .plugin_ui_mut()
-        .confirms;
-    assert!(
-        services
-            .dialog
-            .try_present_confirm(&mut rig.editor, confirms, None)
-    );
-    for input in inputs {
-        draw_for_test(&mut rig.editor);
-        crate::app::dialog::feed(
-            *input,
-            &mut rig.editor,
-            &mut rig.modal,
-            &mut RuviConfig::default(),
-            &mut services,
-        );
-    }
-    rig.externals = services.externals.unwrap();
-    rig.answer()
-}
-
-// Why: a plugin that can't start programs reaches the browser only through
-// a yes from the user, who read the address (decision 0056).
-#[test]
-fn a_page_opens_only_when_the_user_says_yes() {
-    const URL: &str = "https://example.com/a?b=c&d=$HOME";
-    let (message, rig) = ask_for_a_page(URL, &[DialogInput::Confirm]);
-    assert!(message.contains("opened:false"), "{message}");
-    assert!(!rig.root.join("opened").exists());
-
-    let (message, mut rig) = ask_for_a_page(URL, &[DialogInput::Prev, DialogInput::Confirm]);
-    assert!(message.contains("opened:true"), "{message}");
-    let opened = rig.root.join("opened");
-    rig.until(|_| std::fs::read_to_string(&opened).is_ok_and(|text| text == URL));
-}
-
-#[test]
-fn a_page_that_is_not_https_is_refused_without_a_question() {
-    let request =
-        r#"{"jsonrpc":"2.0","id":7,"method":"browser/open","params":{"url":"file:///etc/passwd"}}"#;
-    let (message, rig) = Rig::start_allowing(request, false, &[Capability::OpenLinks]).answer();
-    assert!(message.contains("must start with"), "{message}");
-    assert_eq!(rig.externals.plugin_ui().confirms.pending_len(), 0);
-}
-
-// Why: opening links is a permission of its own; neither windows nor
-// starting programs give it (decision 0056).
-#[test]
-fn a_page_needs_its_own_permission() {
-    let request = r#"{"jsonrpc":"2.0","id":7,"method":"browser/open","params":{"url":"https://example.com"}}"#;
-    let allow = [Capability::Ui, Capability::Exec];
-    let (message, rig) = Rig::start_allowing(request, false, &allow).answer();
-    assert!(
-        message.contains(&format!("code:{PERMISSION_DENIED}")),
-        "{message}"
-    );
-    assert_eq!(rig.externals.plugin_ui().confirms.pending_len(), 0);
-}
-
 // Why: an action key on a flow node must reach the plugin as
 // `ui/flow/action`.
 #[test]
@@ -467,6 +387,8 @@ fn a_card_opens_a_file_with_the_permissions_of_editor_open() {
     }
 }
 
+#[path = "plugin_ui_browser_tests.rs"]
+mod browser_tests;
 #[path = "plugin_ui_save_tests.rs"]
 mod save_tests;
 

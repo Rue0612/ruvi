@@ -1,0 +1,26 @@
+# `:r` with a file.
+
+text   d\n  b\n\n  c\n  a
+:r {files}/two.txt<CR> =>   d\nnew1\n  new2\n  b\n\n  c\n  a @1,0
+:0r {files}/two.txt<CR> => new1\n  new2\n  d\n  b\n\n  c\n  a @0,0
+:$read  {files}/two.txt <CR> =>   d\n  b\n\n  c\n  a\nnew1\n  new2 @5,0
+:2,4r {files}/two.txt<CR> =>   d\n  b\n\n  c\nnew1\n  new2\n  a @4,0
+:%r {files}/two.txt<CR> =>   d\n  b\n\n  c\n  a\nnew1\n  new2 @5,0
+:9r {files}/two.txt<CR> =>   d\n  b\n\n  c\n  a @0,0 E16
+:r {files}/none.txt<CR> =>   d\n  b\n\n  c\n  a @0,0 E484
+:r {files}<CR> =>   d\n  b\n\n  c\n  a @0,0 E484
+:r<CR> =>   d\n  b\n\n  c\n  a @0,0 E32
+:r {files}/open.txt<CR> =>   d\n  a|b\n  b\n\n  c\n  a @1,2
+:r {files}/crlf.txt<CR> =>   d\na\nb\n  b\n\n  c\n  a @1,0
+:r {files}/blank.txt<CR> =>   d\n\n\n  b\n\n  c\n  a @1,0
+:r {files}/bom.txt<CR> =>   d\nmark\n  b\n\n  c\n  a @1,0
+:r {files}/empty.txt<CR> =>   d\n  b\n\n  c\n  a @1,2
+:$r {files}/empty.txt<CR> =>   d\n  b\n\n  c\n  a @4,2
+:r {files}/two.txt|1d<CR> => new1\n  new2\n  b\n\n  c\n  a @0,0
+:r {files}/two.txt<CR>u =>   d\n  b\n\n  c\n  a @0,0
+:g/b/r {files}/two.txt<CR> =>   d\n  b\nnew1\n  new2\n\n  c\n  a @2,0
+:norm :r {files}/two.txt<C-v><CR><CR> =>   d\nnew1\n  new2\n  b\n\n  c\n  a @1,0
+
+text 
+:r {files}/two.txt<CR> => \nnew1\n  new2 @1,0
+:r {files}/empty.txt<CR> =>  @0,0

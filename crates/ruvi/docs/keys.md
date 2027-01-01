@@ -13,11 +13,13 @@ Every default key by mode. `<leader>` is Space. Any key here can be changed or d
 - `<leader>ss` — Choose among all the searches (`:help picker`)
 - `<leader>sr` — Open the last search again (`:help picker`)
 - `<leader>sn` — Find files in Ruvi's config folder (`:help picker`)
+- `<leader>st` — Choose a theme, seeing each one as you move (`:help picker`)
 - `<leader>s.` — Recent files (`:help picker`)
 - `<leader><leader>` — Open tabs (`:help picker`)
 - `\` — File tree (`:help file_tree`)
 - `<leader>q` — Diagnostics in the location list (`:help lsp`)
 - `<leader>f` — Format, also in Visual mode (`:help lsp`)
+- `<leader>m` — Open the menu of what is at the cursor, also in Visual mode (`:help right-click`)
 - `<leader>k` — Keep this tab (`:help preview-tab`)
 - `<leader>uw` — Toggle line wrap
 - `<leader>tt` — Open a terminal here (`:help external_terminal`)
@@ -36,6 +38,7 @@ Every default key by mode. `<leader>` is Space. Any key here can be changed or d
 - `]c` / `[c` — Next / previous Git change, or diff hunk in a diff (`:help git-signs`)
 - `<leader>gs` / `<leader>gr` / `<leader>gp` — Stage / reset / preview a Git change; the first two also in Visual mode (`:help git-signs`)
 - `<leader>gS` / `<leader>gR` / `<leader>gu` — Stage / reset every change of the file, undo the last stage
+- `<leader>gf` — List the changed files (`:help picker`)
 - `<leader>gb` / `<leader>ub` — Who changed this line, in a float / at the end of the cursor's line (`:help git-signs`)
 - `<leader>gd` / `<leader>gD` — Diff against the index / the last commit
 - `<leader>db` / `<leader>dB` — Put or take away a breakpoint / say when it stops (`:help debug`)
