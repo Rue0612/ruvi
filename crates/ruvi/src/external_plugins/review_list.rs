@@ -206,7 +206,14 @@ impl PluginUi {
     pub(crate) fn sync_list_keys(&mut self, registry: &KeymapRegistry) {
         let revision = registry.revision();
         let old = self.reviews.list_keys.as_ref().map(|(at, _)| *at);
-        if old != Some(revision) && self.reviews.has_list() {
+        if old != Some(revision)
+            && self
+                .reviews
+                .store
+                .sessions()
+                .iter()
+                .any(|s| s.list.is_some())
+        {
             self.reviews.list_keys = Some((revision, ListKeys::read(registry)));
         }
     }

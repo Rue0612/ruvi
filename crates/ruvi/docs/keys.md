@@ -349,6 +349,28 @@ Ruvi offers no pull request when its own files are in the project, as when you o
 
 `review_pull_request = false` turns this off (`:help options`). `browser` is the command that opens the page.
 
+### Just make the pull request (`direct-pull-request`)
+
+With `direct_pull_requests = ["ruvi-harness"]` in `config.toml`, a plugin can ask to send its work to GitHub before you read it. It is off for every plugin until you name it. Ruvi then asks one question, when you stop typing, with the repository, the branch, every file, which of them are deleted, and the title:
+
+- `y` — Send all of it, as it is in the review
+- `r` — Read it first: goes to the review, which ends as any other. The question starts here
+- `<Esc>` — Close the question. The review waits in its tab
+
+**You read the code on GitHub, before you merge.** Until then nobody has. It leaves with your yes: GitHub's checks can run it at once, with what they have access to, and in a public repository anyone can see it.
+
+**Some reviews always have to be read,** and then a message says why:
+
+- a file of it can run without you calling it, or is deleted and could: CI jobs, `build.rs`, `Cargo.toml`, procedural macros, `.cargo/`, Git hooks, and the settings and orders of AI agents
+- it solves a conflict of its pull request
+- it has a `.gitattributes`, which chooses what GitHub shows
+- it goes on a pull request that changes a `Cargo.toml` or a `.gitattributes`
+- you changed its text, which its plugin didn't check
+- a `Cargo.toml` of the project can't be read, or is larger than 256 KiB
+- it can't become a pull request, or a file of it changed on disk
+
+Each review is asked about once, and not when you answered a change of it. If the sending fails, the review stays open with no answers, and nothing counts as accepted.
+
 ### The list of pull requests (`pull-requests`)
 
 `:github pulls` lists the open pull requests of the project's repository on GitHub, the last changed first, and `<CR>` reads one on a map (`:help read-pull-request`). It needs the plugin [ruvi-github](https://github.com/Rue0612/ruvi-github), with `"pull-requests"` in its `allow`. The project's `origin` says which repository.

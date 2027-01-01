@@ -75,6 +75,14 @@ impl Continued {
         self.texts.contains_key(path)
     }
 
+    /// Whether the pull request has a change of a file called `name`, in any
+    /// folder and in any case.
+    #[must_use]
+    pub fn changes_any(&self, name: &str) -> bool {
+        let mut names = self.texts.keys().filter_map(|path| path.rsplit('/').next());
+        names.any(|known| known.eq_ignore_ascii_case(name))
+    }
+
     /// Whether the user accepted `path` with `text`. No text is nobody's word:
     /// it only fits where there is no file or an empty one.
     #[must_use]
@@ -265,6 +273,15 @@ mod tests {
         }
         fs::write(&file, "short").unwrap();
         assert!(tickets.issue("a", &sent).is_err());
+    }
+
+    #[test]
+    fn a_name_is_found_in_every_folder() {
+        let mut sent = Continued::new("o/r".to_owned(), "ruvi/x".to_owned(), "abc".to_owned());
+        sent.accept("src/cargo.toml.rs".to_owned(), Some("x"));
+        assert!(!sent.changes_any("cargo.toml"));
+        sent.accept("tools/Cargo.toml".to_owned(), None);
+        assert!(sent.changes_any("cargo.toml"));
     }
 
     #[test]

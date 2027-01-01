@@ -483,8 +483,9 @@ pub struct RuviConfig {
     pub external_terminal: Vec<String>,
     /// Command that opens a web page; `{url}` is its address (`xdg-open`, or `open` on macOS).
     pub browser: Vec<String>,
-    /// Offer a pull request on GitHub at the end of a review (`true`).
-    pub review_pull_request: bool,
+    /// Pull requests that a review opens.
+    #[serde(flatten)]
+    pub pull_requests: PullRequestsConfig,
     /// Images passed to a chat (`:help images`).
     pub images: crate::images::config::ImagesConfig,
     /// Idle update delay in milliseconds (`250`).
@@ -634,7 +635,7 @@ impl Default for RuviConfig {
             diagnostic_style: DiagnosticStyle::Theme,
             external_terminal: EXTERNAL_TERMINAL.map(str::to_owned).to_vec(),
             browser: vec![BROWSER_OPENER.to_owned(), "{url}".to_owned()],
-            review_pull_request: true,
+            pull_requests: PullRequestsConfig::default(),
             images: crate::images::config::ImagesConfig::default(),
             showtabline: 1,
             max_file_tabs: 0,
@@ -833,6 +834,7 @@ mod log_file;
 mod lsp_progress;
 mod packages;
 mod paths;
+mod pull_requests;
 mod search;
 mod tab_close;
 mod trusted_roots;
@@ -841,6 +843,7 @@ pub use self::log_file::{init_logging, init_logging_to_path};
 pub use self::lsp_progress::LspProgressConfig;
 pub use self::packages::{PackagesConfig, ServersConfig, TreesitterConfig};
 pub use self::paths::XdgPaths;
+pub use self::pull_requests::PullRequestsConfig;
 pub use self::tab_close::TabCloseButtonName;
 pub use self::trusted_roots::TrustedRoots;
 pub use self::which_key::WhichKeyPositionName;

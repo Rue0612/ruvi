@@ -20,3 +20,5 @@ Accepted, 2026-12-24
 - **Procedural macros:** `proc-macro = true` or the `proc-macro` crate type, and the source that `[lib]` names, wherever it is.
 - **When they are read:** each time before the question. The marks on the map ([0130](0130-ruvi-marks-the-changes-of-a-review.md)) use one reading per review, so that they never slow down typing. Manifests that Git ignores are not read, and a search ends after 500,000 files and folders.
 - **ruvi-harness uses the same list** for its own marks.
+
+**Amended, 2027-01-01:** CI jobs of more services than GitHub's count too, by the name of their file or folder: GitLab, CircleCI, Travis, Drone, Cirrus, Woodpecker, Buildkite, Semaphore, TeamCity, AppVeyor, Azure, Bitbucket, Jenkins, SourceHut, Gitea and Forgejo. So does an `action.yml` or `action.yaml` in any folder, which a job can call as an action. ruvi-harness still has only GitHub's in its own marks.
