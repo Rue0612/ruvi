@@ -28,7 +28,7 @@ use super::docked::Docked;
 use super::flow::{FlowJumpTarget, FlowOutgoing, PluginFlows};
 use super::home::{HOME_VIEW, HomeScreen};
 use super::home_tab::HomeTabs;
-use super::map_review::leave_ended_map;
+use super::manifest_cache::{ManifestCache, PendingFinish};
 use super::map_tab::MapTabs;
 use super::pull_list::PullLists;
 use super::review::{PluginReviews, ResolvedReview};
@@ -123,6 +123,10 @@ pub struct PluginUi {
     pub(super) announce: Option<String>,
     /// The last review that arrived, and what was said of it.
     pub(super) arrived: Option<(u64, String)>,
+    /// Shared per-root `Cargo.toml` build-file cache and background worker.
+    pub(super) manifests: ManifestCache,
+    /// Review finish waiting for a background manifest scan.
+    pub(super) pending_finish: Option<PendingFinish>,
 }
 
 /// What the user reads when a review stays open instead of being applied.
@@ -321,27 +325,6 @@ impl PluginUi {
         active(&self.flows) != before
     }
 
-    /// Finishes review `id`: applies the accepted hunks and queues
-    /// `review/resolved`. Returns the message to show when it cannot apply.
-    pub(crate) fn finish_review(&mut self, id: u64, editor: &mut EditorState) -> Option<String> {
-        let back = self.back_from_map(id, editor);
-        match self.reviews.finish(id, editor) {
-            Ok(resolved) => {
-                self.resolved.push(resolved);
-                leave_ended_map(back, editor);
-                None
-            }
-            Err(err) => Some(not_applied(&err)),
-        }
-    }
-
-    /// Cancels review `id`: nothing is applied.
-    pub(crate) fn cancel_review(&mut self, id: u64, editor: &mut EditorState) {
-        let back = self.back_from_map(id, editor);
-        self.resolved.extend(self.reviews.cancel(id, editor));
-        leave_ended_map(back, editor);
-    }
-
     /// Copies the user's edits and cursor into the open reviews, makes the
     /// flow node of the hunk under the cursor active, and cancels a review
     /// whose tab the user broke (nothing is applied). Returns whether the
@@ -417,6 +400,7 @@ impl PluginUi {
         tabs::prune_closed_tabs(&mut self.tabs, editor);
         let docked = self.docked.retain(editor, running);
         self.chats.retain(editor, &names);
+        self.evict_unused_manifests();
         !gone.is_empty() || self.tabs.len() != tabs_before || docked || unmarked
     }
 

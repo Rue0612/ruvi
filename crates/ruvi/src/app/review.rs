@@ -51,12 +51,20 @@ pub(crate) fn run_command(
     let args = modal.take_custom_args();
     // What an earlier answer said is no longer about what is on the screen.
     modal.set_status_message(None);
-    match externals.plugin_ui_mut().review_command(cmd, &args, editor) {
-        ReviewCommand::Done(message) => {
-            if message.is_some() {
-                modal.set_status_message(message);
-            }
-        }
+    let command = externals.plugin_ui_mut().review_command(cmd, &args, editor);
+    handle_command(command, editor, modal, services, config);
+}
+
+fn handle_command(
+    command: ReviewCommand,
+    editor: &mut EditorState,
+    modal: &mut ModalEngine,
+    services: &mut RuntimeServices,
+    config: &RuviConfig,
+) {
+    match command {
+        ReviewCommand::Done(message) if message.is_some() => modal.set_status_message(message),
+        ReviewCommand::Done(_) => {}
         ReviewCommand::EndReading(end) => {
             if !super::pull_read::show_end(*end, editor, services) {
                 modal.set_status_message(Some(OTHER_QUESTION.to_owned()));
@@ -74,16 +82,13 @@ pub(crate) fn run_command(
             path,
             unopened,
         } => {
-            let target = AcceptFileTarget { review, file };
+            let owner = DialogOwner::ReviewAcceptFile(AcceptFileTarget { review, file });
             let dialog = accept_file_dialog(&path, unopened);
-            let owner = DialogOwner::ReviewAcceptFile(target);
             if !services.dialog.open_host_question(editor, owner, dialog) {
                 modal.set_status_message(Some(OTHER_QUESTION.to_owned()));
             }
         }
-        finish @ ReviewCommand::ConfirmFinish { .. } => {
-            ask_finish(finish, editor, modal, services);
-        }
+        finish @ ReviewCommand::ConfirmFinish { .. } => ask_finish(finish, editor, modal, services),
     }
     note_saved(editor, services, config);
     tell_trashed(modal, services);
@@ -147,6 +152,28 @@ pub(crate) fn resume(
         finish => ask_finish(finish, editor, modal, services),
     }
     true
+}
+
+/// Applies a completed background manifest scan, updating map marks and
+/// resuming any still-current pending finish request.
+pub(crate) fn manifests_scanned(
+    result: crate::external_plugins::manifest_cache::ManifestScanResult,
+    editor: &mut EditorState,
+    modal: &mut ModalEngine,
+    services: &mut RuntimeServices,
+    config: &RuviConfig,
+) -> bool {
+    let Some(externals) = services.externals.as_mut() else {
+        return false;
+    };
+    let (redraw, command) = externals
+        .plugin_ui_mut()
+        .on_manifests_scanned(result, editor);
+    if let Some(command) = command {
+        modal.set_status_message(None);
+        handle_command(command, editor, modal, services, config);
+    }
+    redraw
 }
 
 /// Tells the services about each file a finished review wrote, as after `:w`:

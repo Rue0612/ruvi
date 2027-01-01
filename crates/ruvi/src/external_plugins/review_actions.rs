@@ -7,11 +7,13 @@ use ruvi_core::review::{HunkDecision, ReviewFile, ReviewSession};
 use ruvi_modal::keymap_spec::DefaultBinding;
 
 use super::host_ui::{PluginUi, not_applied};
+use super::manifest_cache::{CHECKING_MANIFESTS, PendingFinish};
+use super::map_review::leave_ended_map;
 use super::pull_read::ReadingEnd;
 use super::review::{going_files, unsaved_files};
 use super::review_list::LeftOut;
 use super::review_pull::PullRequest;
-use super::review_runs::{RunningFile, running_files};
+use super::review_runs::{RunningFile, needs_build_files_for_running, running_files_with};
 
 /// Accepts the hunk under the cursor.
 pub(crate) const ACCEPT_HUNK: &str = "review.accept_hunk";
@@ -273,16 +275,26 @@ impl PluginUi {
             let unsaved = unsaved_files(s, editor);
             // On GitHub the whole project counts.
             let root = pull.as_ref().map_or(&*s.root, |pull| pull.to.root());
-            (
-                at(s),
-                running_files(s, root),
-                going_files(s),
-                unsaved,
-                tally,
-            )
+            let files = if !needs_build_files_for_running(s, root) {
+                Some(running_files_with(s, root, None))
+            } else if let Some(on_disk) = self.manifests.get_or_request(root) {
+                Some(running_files_with(s, root, Some(on_disk)))
+            } else if self.manifests.has_event_tx() {
+                self.pending_finish = Some(PendingFinish {
+                    review: at(s),
+                    root: root.to_path_buf(),
+                    after_last,
+                });
+                None
+            } else {
+                let on_disk = self.manifests.get_or_scan_sync(root);
+                Some(running_files_with(s, root, Some(on_disk)))
+            };
+            (at(s), files, going_files(s), unsaved, tally)
         });
         match asked {
-            Some((review, files, going, unsaved, answers))
+            Some((_, None, _, _, _)) => ReviewCommand::Done(Some(CHECKING_MANIFESTS.to_owned())),
+            Some((review, Some(files), going, unsaved, answers))
                 if !(files.is_empty() && going.is_empty() && unsaved.is_empty())
                     || answers.is_some()
                     || pull.is_some() =>
@@ -372,6 +384,7 @@ impl PluginUi {
             && session.select(file, hunk)
         {
             session.accept_hunk();
+            self.clear_pending_finish(review);
         }
         None
     }
@@ -385,6 +398,42 @@ impl PluginUi {
         {
             f.hunks.iter_mut().for_each(|h| h.decision = decision);
             f.reasons.clear();
+            self.clear_pending_finish(review);
+        }
+    }
+
+    /// Finishes review `id`: applies the accepted hunks and queues
+    /// `review/resolved`. Returns the message to show when it cannot apply.
+    pub(crate) fn finish_review(&mut self, id: u64, editor: &mut EditorState) -> Option<String> {
+        let back = self.back_from_map(id, editor);
+        match self.reviews.finish(id, editor) {
+            Ok(resolved) => {
+                self.invalidate_manifest_paths(&resolved.params.applied);
+                self.resolved.push(resolved);
+                leave_ended_map(back, editor);
+                self.evict_unused_manifests();
+                None
+            }
+            Err(err) => Some(not_applied(&err)),
+        }
+    }
+
+    /// Cancels review `id`: nothing is applied.
+    pub(crate) fn cancel_review(&mut self, id: u64, editor: &mut EditorState) {
+        self.clear_pending_finish(id);
+        let back = self.back_from_map(id, editor);
+        self.resolved.extend(self.reviews.cancel(id, editor));
+        leave_ended_map(back, editor);
+        self.evict_unused_manifests();
+    }
+
+    pub(super) fn clear_pending_finish(&mut self, review: u64) {
+        if self
+            .pending_finish
+            .as_ref()
+            .is_some_and(|pending| pending.review.id() == review)
+        {
+            self.pending_finish = None;
         }
     }
 }

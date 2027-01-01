@@ -5,6 +5,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use ruvi_core::review::{HunkDecision, ReviewFile, ReviewSession};
 use ruvi_core::sandbox::read_small;
@@ -108,33 +109,54 @@ pub(crate) struct RunningFile {
     pub(crate) when: &'static str,
 }
 
-/// The files of `session` with an accepted change that can run on their
-/// own, in the project at `root`, which can be above the review's folder.
-pub(crate) fn running_files(session: &ReviewSession, root: &Path) -> Vec<RunningFile> {
-    // A deleted file runs no more.
-    let accepted = |file: &&ReviewFile| {
-        !file.deletes()
-            && file
-                .hunks
-                .iter()
-                .any(|h| h.decision == HunkDecision::Accepted)
-    };
-    let on_disk = BuildFiles::of_project(root);
-    let mut manifests = of_review(session, root, Text::Accepted, &on_disk);
+fn is_candidate(file: &ReviewFile, decision: HunkDecision) -> bool {
+    !file.deletes() && file.hunks.iter().any(|h| h.decision == decision)
+}
+
+fn needs_build_files(session: &ReviewSession, root: &Path, decision: HunkDecision) -> bool {
     session
         .files
         .iter()
-        .filter(accepted)
+        .filter(|file| is_candidate(file, decision))
+        .any(|file| when_by_path(inside(root, file)).is_none())
+}
+
+/// Whether `session` has any accepted non-deleted file not classified by [`when_by_path`].
+pub(super) fn needs_build_files_for_running(session: &ReviewSession, root: &Path) -> bool {
+    needs_build_files(session, root, HunkDecision::Accepted)
+}
+
+/// Accepted files of `session` that can run on their own, using `on_disk` when needed.
+pub(super) fn running_files_with(
+    session: &ReviewSession,
+    root: &Path,
+    on_disk: Option<&BuildFiles>,
+) -> Vec<RunningFile> {
+    let empty = BuildFiles::default();
+    let mut manifests = needs_build_files_for_running(session, root)
+        .then(|| of_review(session, root, Text::Accepted, on_disk.unwrap_or(&empty)));
+    session
+        .files
+        .iter()
+        .filter(|file| is_candidate(file, HunkDecision::Accepted))
         .filter_map(|file| {
             let inside = inside(root, file);
-            let when = when_by_path(inside)
-                .or_else(|| manifests.build_runs(&file.path).then_some(BUILD_CODE))?;
+            let mut built = || manifests.as_mut().is_some_and(|m| m.build_runs(&file.path));
+            let when = when_by_path(inside).or_else(|| built().then_some(BUILD_CODE))?;
             Some(RunningFile {
                 path: inside.display().to_string(),
                 when,
             })
         })
         .collect()
+}
+
+/// The files of `session` with an accepted change that can run on their own.
+#[cfg(test)]
+pub(crate) fn running_files(session: &ReviewSession, root: &Path) -> Vec<RunningFile> {
+    let on_disk =
+        needs_build_files_for_running(session, root).then(|| BuildFiles::of_project(root));
+    running_files_with(session, root, on_disk.as_ref())
 }
 
 /// What a review that nobody reads in Ruvi holds.
@@ -175,21 +197,32 @@ fn changes_view(path: &Path) -> bool {
         .is_some_and(|name| name.eq_ignore_ascii_case(ATTRIBUTES_NAME))
 }
 
-/// The files of `session`, by index, with a change that waits for an answer
-/// and that can run on their own once it is accepted. A manifest that waits
-/// too counts both as it is and as it is proposed. `on_disk` is what the
-/// project's own manifests name.
+/// Whether `session` has any pending non-deleted file not classified by [`when_by_path`].
+pub(super) fn needs_build_files_for_waiting(session: &ReviewSession) -> bool {
+    needs_build_files(session, &session.root, HunkDecision::Pending)
+}
+
+/// Pending files of `session`, by index, that can run on their own once accepted.
 pub(super) fn waiting_files(session: &ReviewSession, on_disk: &BuildFiles) -> BTreeSet<usize> {
-    let mut as_is = of_review(session, &session.root, Text::Accepted, on_disk);
-    let mut proposed = of_review(session, &session.root, Text::Proposed, on_disk);
-    let files = session.files.iter().enumerate();
-    let waiting = files.filter(|(_, file)| !file.deletes() && waits(file));
-    let running = waiting.filter(|(_, file)| {
-        when_by_path(inside(&session.root, file)).is_some()
-            || as_is.build_runs(&file.path)
-            || proposed.build_runs(&file.path)
+    let mut pair = needs_build_files_for_waiting(session).then(|| {
+        (
+            of_review(session, &session.root, Text::Accepted, on_disk),
+            of_review(session, &session.root, Text::Proposed, on_disk),
+        )
     });
-    running.map(|(index, _)| index).collect()
+    session
+        .files
+        .iter()
+        .enumerate()
+        .filter(|(_, file)| is_candidate(file, HunkDecision::Pending))
+        .filter(|(_, file)| {
+            when_by_path(inside(&session.root, file)).is_some()
+                || pair
+                    .as_mut()
+                    .is_some_and(|(a, p)| a.build_runs(&file.path) || p.build_runs(&file.path))
+        })
+        .map(|(index, _)| index)
+        .collect()
 }
 
 fn waits(file: &ReviewFile) -> bool {
@@ -239,21 +272,30 @@ pub(super) struct BuildFiles {
 }
 
 impl BuildFiles {
-    /// What the manifests on disk under `root` name, without those that Git
-    /// ignores.
+    /// What the manifests on disk under `root` name, without those that Git ignores.
     pub(super) fn of_project(root: &Path) -> Self {
         Self::of_first(root, MAX_ENTRIES)
     }
 
-    /// The same of the first `most` files and folders.
+    /// Cancellable variant of [`Self::of_project`] for background workers.
+    pub(super) fn of_project_cancellable(root: &Path, cancel: &AtomicBool) -> Option<Self> {
+        Self::of_first_cancellable(root, MAX_ENTRIES, cancel)
+    }
+
     fn of_first(root: &Path, most: usize) -> Self {
+        Self::of_first_cancellable(root, most, &AtomicBool::new(false)).unwrap_or_default()
+    }
+
+    fn of_first_cancellable(root: &Path, most: usize, cancel: &AtomicBool) -> Option<Self> {
         let mut found = Self {
             named: BTreeMap::new(),
             is_whole: true,
         };
         let mut walk = walker(root, true);
-        // Only what Git ignores is no part of the project.
         for (count, entry) in walk.ignore(false).build().enumerate() {
+            if count.trailing_zeros() >= 8 && cancel.load(Ordering::Relaxed) {
+                return None;
+            }
             let Some(entry) = entry.ok().filter(|_| count < most) else {
                 found.is_whole = false;
                 if count < most {
@@ -261,15 +303,15 @@ impl BuildFiles {
                 }
                 break;
             };
-            let is_folder = entry.file_type().is_some_and(|kind| kind.is_dir());
-            if is_folder || entry.file_name() != MANIFEST_NAME {
+            if entry.file_type().is_some_and(|kind| kind.is_dir())
+                || entry.file_name() != MANIFEST_NAME
+            {
                 continue;
             }
             let Some(text) = read_manifest(entry.path()) else {
                 found.is_whole = false;
                 continue;
             };
-            // Cargo can't use one that is no TOML either.
             let (Some(folder), Ok(manifest)) = (entry.path().parent(), text.parse()) else {
                 continue;
             };
@@ -278,7 +320,7 @@ impl BuildFiles {
                 found.named.insert(entry.into_path(), files);
             }
         }
-        found
+        Some(found)
     }
 
     /// The same once the `text` of the manifests of `session` is on disk.
@@ -293,6 +335,11 @@ impl BuildFiles {
         });
         let kept = kept.flat_map(|(_, files)| files.clone());
         kept.chain(named.flatten()).collect()
+    }
+
+    #[cfg(test)]
+    pub(super) const fn is_whole_for_test(&self) -> bool {
+        self.is_whole
     }
 }
 

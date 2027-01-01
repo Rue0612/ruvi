@@ -186,8 +186,11 @@ impl PluginUi {
     /// Returns whether the screen changed.
     pub(super) fn sync_maps(&mut self, editor: &mut EditorState) -> bool {
         self.choose_looks();
-        let synced = self.maps.sync(&mut self.flows, &self.reviews, editor);
+        let synced = self
+            .maps
+            .sync(&mut self.flows, &self.reviews, &mut self.manifests, editor);
         let dropped = self.drop_readings_without_map();
+        self.evict_unused_manifests();
         self.maps.follow_plugins(&mut self.flows, editor) || synced || dropped
     }
 

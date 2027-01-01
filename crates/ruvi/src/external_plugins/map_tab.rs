@@ -25,6 +25,7 @@ use ruvi_tui::ui::{CellGrid, UiTheme};
 
 use super::arrivals::review_of;
 use super::flow::PluginFlows;
+use super::manifest_cache::ManifestCache;
 use super::map_answers::{self, MarkedAt};
 use super::map_cards::{self, CardKeys, is_cards};
 use super::map_code::{self, CODE_BAR_ROWS, MapCode};
@@ -35,7 +36,6 @@ use super::map_read::Reading;
 use super::map_review;
 use super::map_typing::OverCard;
 use super::review::PluginReviews;
-use super::review_runs::BuildFiles;
 
 /// What the label of a map tab starts with, before the review's title.
 const TAB_LABEL_PREFIX: &str = "map: ";
@@ -55,9 +55,6 @@ pub(super) struct MapTab {
     pub(super) answered: Answered,
     /// What the marks on its nodes were made from.
     pub(super) marked: Option<MarkedAt>,
-    /// What the project's manifests named for a build when the first marks
-    /// were made. The question before a review is applied reads them again.
-    pub(super) build_files: Option<BuildFiles>,
     /// What of the shown code was on the screen.
     pub(super) read: RefCell<Reading>,
     /// What is open over the map, for one of its cards.
@@ -95,10 +92,11 @@ impl MapTabs {
     /// the tab of each flow that closed, closes the flow of each map tab
     /// the user closed, and moves to a flow's map tab when the flow
     /// switched to map mode. Returns whether anything changed.
-    pub(crate) fn sync(
+    pub(super) fn sync(
         &mut self,
         flows: &mut PluginFlows,
         reviews: &PluginReviews,
+        manifests: &mut ManifestCache,
         editor: &mut EditorState,
     ) -> bool {
         let mut changed = false;
@@ -129,7 +127,7 @@ impl MapTabs {
         }
         for tab in &mut self.tabs {
             changed |= follow_mode(tab, flows, editor);
-            changed |= map_answers::sync(tab, flows, reviews);
+            changed |= map_answers::sync(tab, flows, reviews, manifests);
             let session = flows.sessions().iter().find(|s| s.id == tab.flow);
             if let (Some(code), Some(session)) = (&mut tab.code, session) {
                 changed |= map_code::refresh(editor, tab.win, session, code, reviews);
@@ -448,7 +446,6 @@ pub(super) fn open_tab(
         code: None,
         answered: Answered::new(),
         marked: None,
-        build_files: None,
         read: RefCell::default(),
         over: None,
         mode,
