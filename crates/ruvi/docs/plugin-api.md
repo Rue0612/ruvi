@@ -457,7 +457,7 @@ rules = { file = "~/rules.md" }
 - `editor/event` (needs `editor-read`) — `{ "event", "buffer"?, "path"?, "oldPath"?, "version"?, "cursor"?, "mode"?, "selection"? }`
 - `ui/key` — `{ "view", "action", "line"? }`. A key of the view was pressed; `line` only in a `list`
 - `ui/field/submit` — `{ "view", "text" }`. The user pressed `<CR>` in the view's field. It may be a secret: don't log it
-- `ui/closed` — `{ "view" }`. The user closed the view
+- `ui/closed` — `{ "view", "read"? }`. The user closed the view (`read`: `:help plugin-page`)
 - `ui/resized` — `{ "view", "cols", "rows" }`. The room of an open view changed, because the terminal or the view did. Sent once for each new size, and not while the screen is too small to draw the view
 - `home/show` — `{ "commands": [{ "name", "desc" }], "cols"?, "rows"? }`. The plugin may open the home; lists every command the user can type and the available editor area (`cols`, `rows`), and is sent again if the terminal resizes while the home is open
 - `ui/flow/action` — `{ "flow", "node"?, "action", "text"? }`. An action was chosen; `text` only with `input: true`, and no `node` for an action of the whole map
@@ -469,7 +469,7 @@ rules = { file = "~/rules.md" }
 - `ui/input/key` — `{ "input", "action" }`. The user pressed one of the box's `keys`
 - `home/action` — `{ "tab", "action" }`. The user chose a menu line of a home tab
 - `ui/input/closed` — `{ "input" }`. Its tab closed
-- `review/resolved` — `{ "review", "decision": "accepted"|"partial"|"rejected", "applied": [{ "path"?, "buffer"?, "version"?, "deleted"?, "acceptedHunks", "rejectedHunks", "rejectionReasons"?: [{ "baseLine", "baseLines", "reason" }], "text"? }], "pullRequest"?: { "repository", "base", "branch", "commit", "ticket" } }`. `baseLine` is the hunk's first line before the change (starting at 1), `baseLines` how many it replaces, and `reason` the user's words (1000 characters at most). `deleted: true` means the file went to the trash. With `pullRequest`, the accepted changes are in `commit`, on the new branch `branch` of `repository` (`owner/name`), and **not** in the user's files. `text` is then what the review accepted of each file, whole and with `\n` line ends, and `deleted: true` a deletion in the pull request (`Pull requests of a review` below)
+- `review/resolved` — `{ "review", "decision": "accepted"|"partial"|"rejected", "applied": [{ "path"?, "buffer"?, "version"?, "deleted"?, "acceptedHunks", "rejectedHunks", "rejectionReasons"?: [{ "baseLine", "baseLines", "reason" }], "text"? }], "pullRequest"?: { "repository", "base", "branch", "commit", "ticket", "unread"? } }`. `baseLine` is the hunk's first line before the change (starting at 1), `baseLines` how many it replaces, and `reason` the user's words (1000 characters at most). `deleted: true` means the file went to the trash. With `pullRequest`, the accepted changes are in `commit`, on the new branch `branch` of `repository` (`owner/name`), and **not** in the user's files. `text` is then what the review accepted of each file, whole and with `\n` line ends, and `deleted: true` a deletion in the pull request (`Pull requests of a review` below). `unread: true`: the user sent it without reading it in Ruvi
 - `pull-request/list` (request) — `{ "repository" }`, as `owner/name`: the user looks at the list you asked for with `pull-request/browse`, or refreshes it. Answer within two minutes `{ "pulls": [{ "number", "title", "body"?, "bodyCut"?, "author", "bot"?, "base", "commit", "draft"?, "updatedAt"? }], "signedIn"?, "more"? }`: the open ones, the last changed first, 100 at most. `body` is its text in Markdown, `bodyCut` says that this is only the start of it, `base` the branch it goes into, `commit` its newest one, and `updatedAt` seconds since 1970. `more` says that there are others. The message of an error is shown in the list. Needs `pull-requests`
 - `review/undone` — `{ "review", "files": [{ "path", "buffer"?, "undone" }] }`. After `review/resolved`, accepted code left the user's files (`undone: true`: they undid it, or closed or reloaded the file unsaved) or came back (`false`: they redid it, or went back to that text). Without `buffer` the file is closed
 
@@ -517,7 +517,7 @@ All but the first two and `pull-request/list` are notifications. A plugin that i
 | `ui/input/close` | `ui` | `{ "input" }` → `null` |
 | `ui/confirm` | `ui` | `{ "title", "message", "choices": [{ "id", "label", "shortcut"? }], "kind"?, "cancelId"?, "defaultId"?, "approveId"?, "chat"?: { "tab", "block" } }` → `{ "choice" }` |
 | `ui/flow/open` | `ui` | a flow → `{ "flow" }` |
-| `ui/flow/update` | `ui` | `{ "flow", "title"?, "nodes"?, "edges"?, "upsertNodes"?, "upsertEdges"?, "removeNodes"?, "removeEdges"?: [{ "from", "to" }], "active"?, "mode"?, "filters"?, "activeFilter"?, "groups"?, "columns"?, "summary"? }` → `null` |
+| `ui/flow/update` | `ui` | `{ "flow", "title"?, "nodes"?, "edges"?, "upsertNodes"?, "upsertEdges"?, "removeNodes"?, "removeEdges"?: [{ "from", "to" }], "active"?, "mode"?, "filters"?, "activeFilter"?, "groups"?, "paths"?, "columns"?, "summary"? }` → `null` |
 | `ui/flow/focus` | `ui` | `{ "flow", "node"?, "mode"? }` → `null` |
 | `ui/flow/close` | `ui` | `{ "flow" }` → `null` |
 | `review/propose` | `review` + `project-read` | `{ "title"?, "description"?, "layout"?: "side_by_side"\|"inline", "list"?, "changes": [{ "path"? \| "buffer"?, "version"?, "edits": [...] } \| { "path", "delete": true }], "pullRequest"? }` → `{ "review" }` |
@@ -558,6 +558,7 @@ A view is a window Ruvi draws for the plugin, in the theme's colors:
 - `copy` — A line the user can copy whole (`:help plugin-copy`)
 - `details` — What shows under a list about the line the cursor is on (`:help plugin-details`)
 - `cards` — Lines of a list that are one choice, such as a question with its answers (`:help plugin-cards`)
+- `page` — Your name for a text, to hear when the user could read all of it (`:help plugin-page`)
 
 `cols` is how many columns a line has before it wraps and `rows` how many rows of content can show at once, above the keys. Lay lines out for them; without them, as from an older Ruvi, don't assume a size. A column is a terminal cell: a wide character, such as `漢`, takes two.
 
@@ -643,6 +644,21 @@ A key with `"reads": true` answers the chosen card, so it works only once the us
 
 An older Ruvi ignores `cards` and `reads`, and sends the key at once. If an answer matters, require a Ruvi that has them.
 
+#### A text that was read (`plugin-page`)
+
+Ruvi can tell you that the user could read all of a text, such as one page of a plan:
+
+```json
+"title": "Plan  2 of 4",
+"page": "sha256-of-this-page"
+```
+
+`page` is your name for the text, for example its hash. Once the user could read it, `ui/key` and `ui/closed` have `"read"` with that name. They could when every row was drawn, the last one `question_delay` ago, with nothing over the window. So a page longer than the window counts only after the user scrolled over all of it. Until then, `read` is left out.
+
+Go by the name in `read`, not by the page you sent last: a key can be on its way while you turn the page. The user must read a page again when its text or its name changes. A view with `page` can't have `list` or `field`. Ruvi knows that a row was on the screen, not that someone read it.
+
+An older Ruvi ignores `page` and never sends `read`.
+
 ### Home screen
 
 Only the plugin that `home` names can draw it, once, after `home/show`:
@@ -722,6 +738,22 @@ A flow is a graph of cards, for a tour or a review:
 - **Actions of a whole map, optional, for `tree`:** `actions: [{ id, label, hint?, key? }]` on the flow, for what is about the map and not one node, such as running its tests. They are in the bar under the map, with `hint` or else the label, and in its right-click menu, with the label. A `key` runs one from any node, but not over a node's code; it must be a letter or digit that `[keymaps.map]` doesn't use, else the action is only in the menu. `ui/flow/action` then has no `node`. `ui/flow/update` replaces the list, so a `hint` can say that it is running. A map of cards refuses them: give them to its cards. Ruvi 0.3.3 and older ignore them.
 - **Layers, optional:** nodes have `group` and `tags`; edges have `tags` and `style` (`default`, `accent`, `ok`, `info`, `warn`, `risk`); the flow has `filters: [{ id, label, style? }]` and `activeFilter` (`null` shows all).
 - **Group counts, optional:** `groups: [{ label, countLabel }]` makes a group's box read `Tests · 5/6 Red→Green`. Ruvi counts the nodes that aren't `risk`; the plugin only gives the label. The box is red with a `risk` in it, and green when it counts and has none. `ui/flow/update` replaces the list.
+- **Steps of a review's map, optional:** `paths` tells the changes in the order that they happen, as Ruvi shows an explained pull request (`:help read-pull-request`). `s` switches between the steps and your own groups (`:help map-steps`).
+
+  ```json
+  "paths": [
+    { "title": "You press the key twice", "steps": [
+      { "title": "The second key does nothing", "nodes": ["lib-1"] },
+      { "title": "A message says why", "when": "it still runs", "nodes": ["lib-2"] } ] },
+    { "title": "Tests and help", "group": true, "steps": [ { "title": "The tests press it twice", "nodes": ["test-1"] } ] }
+  ]
+  ```
+
+  - `title` completes "When …", or names a `group` of steps with no order between them. No two are the same. A step's `title` is a short, full sentence, at most 80 characters. `when` completes "If …", for a step beside the main way.
+  - `nodes` names nodes of the flow: a step only says where they are, and each keeps its own target, actions and answer. Name all nodes but the first, which is about the whole review. A selected step shows the `body` of its nodes, and the `warn` and `risk` texts of their cards are at the end of its row, so an update of a node changes its step too. A node is in the first step that names it. Ids of no node are left out, and so is a step with none.
+  - Ruvi puts changes that no step has in a group of its own, `Not explained`, and other nodes, such as what you checked, under their own `group`, or else in `Also on this map`.
+  - `ui/flow/update` replaces them, and an empty list takes them away. Steps that come once the user moved on the map don't change it until the user presses `s`.
+  - Limits: 16 paths and 64 steps. Only for a `tree` map of a review. Ruvi 0.6.0 and older ignore them.
 - **`layout`, optional:** `tree` (the default), `around`: each node no edge reaches in the middle of its map, with its nodes around it (`:help map-cards`), `columns`: a board, `stages`: a timeline (`:help map-board`), or `modules` and `grid`: the parts of a program (`:help map-parts`). A flow with any of them but `tree` is always a map, and only in its own tab, which `ui/flow/focus` goes to.
 - **A board:** `columns: [{ label, style? }]` names its columns from left to right, also the empty ones, and the `group` of a node is the label of its column. The cards of a column are in the order of `nodes`. A `group` that is no column gets one after them, and a node with no `group` is only on the map. Everything said here of the cards of an `around` map holds for those of a board, but edges and `place` are for the map only. While the user is on a card's `map`, the board shows the cards of that map. `ui/flow/update` replaces `columns`; send a node with another `group` to move its card.
 - **A timeline:** `stages: [{ label, style? }]` names its columns, and a card's `stage` is the label of its own. It works as a board does, and `ui/flow/update` replaces `stages`. `after` on a card lists the ids that have to end before it: Ruvi draws an arrow from each one that is on the timeline.
@@ -800,6 +832,7 @@ In a project on GitHub, the user can send what they accepted as a pull request (
 - **`continues`:** adds this review to an earlier pull request. Send back the `branch`, `commit` and `ticket` of its last `review/resolved`. A ticket works only for the plugin, repository, branch and commit it was made for, and holds which text of each file was accepted, in all the reviews of the pull request. It grows with the number of files. Ruvi may still start a new branch, when that one was merged: keep what the next `review/resolved` says.
 - **`base` of a change:** the user's files don't have the earlier code, so give the text the change starts from: the `text` of the last `review/resolved` for that file, as `"base": { "text": "…" }`. Any other text is refused with `-32012`. `"base": {}` means that there is no such file. It goes only by `path`, only with `continues`, and `edits` count in it. The review shows only what is new, and can't be written to the user's files.
 - **A pull request in conflict:** with `continues`, leave `base` out of a file that an earlier review of it changed. The change then starts from the user's file, and says what the file becomes on the newest default branch: Ruvi merges that branch into the pull request's, with this text for the file. The user has to have pulled it. Do so for every file that doesn't fit: Ruvi refuses to send while another one doesn't.
+- **`direct: true`** asks to send all of it before the user reads it, when they asked you for just the pull request. Check the code for secrets first: Ruvi doesn't. Send it when `title`, `body` and `changes` are final, since an update closes the way: one with `changes` and without `direct` takes it back, and any update makes the answer to an open question do nothing. Ruvi asks once for each review, and again only after a sending that failed. It only asks for a plugin in the user's `direct_pull_requests`, and never about files that can run by themselves (`:help direct-pull-request`). In every other case the review waits as always, and there is no error.
 
 ### Editor access
 

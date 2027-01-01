@@ -90,13 +90,13 @@ fn mixed_skips_short_blocks_and_walks_tall_ones() {
     let mut view = ChatView::default();
     view.settle(&layout, 10);
     let max = ChatView::max_block_rows(10, 0.5);
-    view.down(&layout, ChatMove::Mixed, max);
+    view.down(&layout, ChatMove::Mixed, max, 10);
     assert_eq!(view.cursor, layout.starts[1]);
     for _ in 0..5 {
-        view.down(&layout, ChatMove::Mixed, max);
+        view.down(&layout, ChatMove::Mixed, max, 10);
     }
     assert_eq!(view.cursor, layout.ends[1] - 1);
-    view.down(&layout, ChatMove::Mixed, max);
+    view.down(&layout, ChatMove::Mixed, max, 10);
     assert_eq!(view.selected(&layout), Some(2));
     assert!(view.follow, "on the last block");
     view.up(&layout, ChatMove::Mixed, max);
@@ -111,11 +111,11 @@ fn mixed_skips_short_blocks_and_walks_tall_ones() {
 fn block_and_line_moves() {
     let (_, layout) = three();
     let mut view = ChatView::default();
-    view.down(&layout, ChatMove::Block, 0);
-    view.down(&layout, ChatMove::Block, 0);
+    view.down(&layout, ChatMove::Block, 0, 10);
+    view.down(&layout, ChatMove::Block, 0, 10);
     assert_eq!(view.selected(&layout), Some(2));
-    view.first(&layout);
-    view.down(&layout, ChatMove::Line, 100);
+    view.first(&layout, 10);
+    view.down(&layout, ChatMove::Line, 100, 10);
     assert_eq!(view.cursor, 1, "the user panel's text row");
 }
 
@@ -126,7 +126,7 @@ fn settle_follows_and_keeps_the_block_on_screen() {
     view.settle(&layout, 4);
     assert_eq!(view.selected(&layout), Some(2));
     assert_eq!(view.top, layout.rows.len() - 4);
-    view.first(&layout);
+    view.first(&layout, 10);
     view.follow = false;
     view.settle(&layout, 4);
     assert_eq!(view.top, 0);
@@ -447,3 +447,6 @@ fn a_message_with_a_subject_has_a_row_for_it_over_its_text() {
     let (pad, subject) = (ChatRowKind::Pad, ChatRowKind::Subject);
     assert_eq!(kinds, [pad, subject, text, pad]);
 }
+
+#[path = "last_message_tests.rs"]
+mod last_message;

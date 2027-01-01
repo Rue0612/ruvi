@@ -23,7 +23,7 @@ Every task follows `AGENTS.md` and updates `:help` in the same PR. Code cites th
 
 ## Partly done
 
-- `T4.2a` LSP in the editor. Done: hover, go to, references, rename, code actions, diagnostics, trust dialog, inlay hints, symbols of the file (`gO`) and of the project (`gW`), diagnostics in the file tree, and renames there that update the code. Missing: semantic tokens in folds.
+- `T4.2a` LSP in the editor. Done: hover, go to, references, rename, code actions, diagnostics, trust dialog, inlay hints, symbols of the file (`gO`) and of the project (`gW`), diagnostics in the file tree, renames there that update the code, and names in the colors the server says, in closed folds too (decision 0159).
 - `T4.2b` Completion and format. Done: completion menu, fields of snippets, file paths, automatic imports, signature while typing, format, format on save, work progress window. Missing: `markdownlint`.
 
 ## Now
@@ -34,9 +34,9 @@ Approved after the list below was written.
 | :--- | :--- |
 | `T8.1` | Accepting a review can end in a pull request on GitHub: Ruvi shows what leaves and, after your yes, commits only the accepted code and pushes it to a new branch with your own SSH key. It never merges. **In progress.** |
 | `T8.2` | A GitHub plugin, `ruvi-github`, in its own repository and sandbox: it signs in and opens that pull request, so no click is left on GitHub. Ruvi holds no GitHub token. Done: the sign-in. Needs `T8.1`. |
-| `T8.3` | "Just make the pull request": one question, without reading the review first. Files that can run by themselves still need the normal review. Off until you list a plugin for it. Needs `T8.1`. |
+| `T8.3` | "Just make the pull request": one question, without reading the review first. Files that can run by themselves still need the normal review. Off until you list a plugin for it. Done in Ruvi (decision 0155). The agent's tool and the check for secrets are in `ruvi-harness`. |
 | `T8.4` | Fewer and better kept libraries, one PR each. Every new library is researched before it is approved. Done. |
-| `T8.5` | A page for every screen and each choice on it in `docs/screens/`, to help build a graphical Ruvi later. A PR that changes a screen updates its page and pictures. Done: the editor's screens, listed in `docs/screens/README.md`. The right-click menu has no page yet. |
+| `T8.5` | A page for every screen and each choice on it in `docs/screens/`, to help build a graphical Ruvi later. A PR that changes a screen updates its page and pictures. Done: the editor's screens, listed in `docs/screens/README.md`. |
 | `T8.6` | A tray icon while services run in the background: each project working or idle, and "Quit…". Done (decision 0087). |
 | `T8.8` | One shared, better looking design for every card, dialog and popup, chosen from drawings before any code. The harness's windows follow the same look. The chosen look is direction A (decision 0099). Done. |
 | `T8.10` | A text field in plugin windows, used for a second way to sign in to Antigravity: paste the code. Done in Ruvi. |
@@ -54,8 +54,8 @@ Approved after the list below was written.
 | `T8.22` | Actions for a whole map, so a plugin can give the map itself a key, not only its cards (decision 0111). The harness's review map uses it first. Done in Ruvi. |
 | `T8.23` | Read a GitHub pull request on the review's map: `:pullrequest {number} [base]`. It shows and takes notes, and never answers on GitHub (decision 0090). Done. |
 | `T8.24` | `:github pulls` lists the project's open pull requests, and `<CR>` reads one (decision 0092). Needs `ruvi-github`, which asks GitHub. Done in Ruvi. |
-| `T8.25` | A pull request that its author explained is read along the path of its code, tests and help last. Needs `T8.24`. Started in #454. Then the same order for the harness's own reviews, and the notes sent as one comment. |
-| `T8.26` | Chat questions and warnings wrap in a narrow window. A permission card is still read whole before it takes an answer. Started in #348. |
+| `T8.25` | A pull request that its author explained is read along the path of its code, tests and help last (decision 0093). Done in Ruvi. Later: a short rule in the `AGENTS.md` of each repository, so that agents write the explanations, the same order for the harness's own reviews, and the notes sent as one comment. |
+| `T8.26` | Chat questions and warnings wrap in a narrow window. A permission card is still read whole before it takes an answer. Done. |
 | `T8.27` | "Copy the address" in the question that opens a web page. It says "Copied" only when the text reached the system's clipboard; a terminal never confirms, so then it says only that it asked. Done (decision 0149). |
 | `T8.28` | Ruvi says on screen when a plugin asked for a site that isn't allowed, without suggesting to allow it, and with a limit on how much it logs. Done (decision 0150). For a plugin's service it is in `services.log`. |
 | `T8.29` | The right-click menu opens from the keyboard, at the cursor, and fits small windows. Its page is `docs/screens/context-menu.md`. Done. |
@@ -63,14 +63,13 @@ Approved after the list below was written.
 | `T8.31` | One function that finds programs, used everywhere. Done. |
 | `T8.32` | Say why an image could not be pasted or attached, on Linux. Done. |
 | `T8.33` | Readable grays in the boxes of `catppuccin-mocha` and `high-contrast`. Ruvi's own two themes didn't need it. Done. |
-| `T8.34` | Undone text stays reachable while the file is open: `g-`, `g+`, `:undo N`. |
-| `T8.35` | Maps with hundreds of cards draw without a pause. |
+| `T8.34` | Undone text stays reachable while the file is open: `g-`, `g+`, `:undo N`. Done (decision 0146). |
+| `T8.35` | Maps with hundreds of cards draw without a pause. Done: a big map that changes took up to 0.2 s, and now about 0.03 s. |
 
 ## Beta 0.2
 
 | Task | What | Keys |
 | :--- | :--- | :--- |
-| `T3.7` | Options to save automatically and to close old files automatically, never one with unsaved changes. The rest is done: every open file is a tab, with a preview tab (decision 0048), and a picker for the open ones. | |
 | `T5.3` | Local socket for other programs: `0700` directory, same user only, 8 MB messages, `debug.*` refused until approved. | a key to choose: `<leader>dp` pauses |
 | `T6.1` | Inspect other branches and worktrees without touching the working tree. | `<leader>gB`, `<leader>gw` |
 | `T6.3` | Animations that any key interrupts: smooth scroll, cursor, yank, jump, floats, tabs. No CPU use when idle. | |

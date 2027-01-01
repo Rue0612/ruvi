@@ -1,6 +1,8 @@
-//! The theme on the screen: the one in `config.toml`, the one chosen in
-//! `<leader>st` until Ruvi closes, or the one that list shows for a moment.
+//! The theme on the screen: the one in `config.toml`, the one just chosen in
+//! `<leader>st`, which Ruvi writes there, or the one that list shows for a
+//! moment.
 
+use crate::config::save_theme;
 use crate::features::picker::{ListItem, Picker};
 use crate::theme::{
     builtin_theme_or_default, load_for_terminal, load_theme_or_default, theme_names,
@@ -20,7 +22,8 @@ const IN_USE: &str = ", in use";
 pub(crate) struct Themes {
     /// The theme in use, which a preview never changes.
     used: UiTheme,
-    /// The name chosen in the list, over the one in `config.toml`.
+    /// The name chosen in the list, until Ruvi reads it in `config.toml`. It
+    /// stays when that file can't be written.
     chosen: Option<String>,
     preview: Option<Preview>,
 }
@@ -55,6 +58,16 @@ impl Themes {
     /// Goes back to the theme `config.toml` names.
     pub(crate) fn forget_choice(&mut self) {
         self.chosen = None;
+    }
+
+    /// Whether `config.toml` now names the chosen theme, which is in use
+    /// already. The choice is then the file's.
+    pub(crate) fn take_saved_choice(&mut self, saved: &str) -> bool {
+        let same = self.chosen.as_deref() == Some(saved);
+        if same {
+            self.forget_choice();
+        }
+        same
     }
 
     /// Loads the theme in use again. Returns the line to show when it fell
@@ -127,7 +140,8 @@ pub(crate) fn follow(config: &RuviConfig, services: &mut RuntimeServices) {
     services.theme.preview = Some(Preview { name, theme });
 }
 
-/// Uses the theme `name` until Ruvi closes or `config.toml` names another.
+/// Uses the theme `name` and writes it in `config.toml`. When that fails, it
+/// is in use until Ruvi closes.
 pub(crate) fn choose(
     name: &str,
     config: &RuviConfig,
@@ -140,15 +154,20 @@ pub(crate) fn choose(
             themes.used = theme;
             themes.preview = None;
             themes.chosen = (name != config.theme).then(|| name.to_owned());
-            let message = if themes.chosen.is_some() {
-                format!(
-                    "Theme {name} until Ruvi closes. To keep it: theme = {name:?} in config.toml"
-                )
-            } else {
-                format!("Theme {name}")
+            services.plugin_events.push(PluginEvent::ColorScheme);
+            let paths = services.xdg_paths.as_ref();
+            let saved = paths.map_or(Ok(false), |paths| save_theme(&paths.config_file(), name));
+            let message = match saved {
+                Ok(true) => format!("Theme {name}, saved in config.toml"),
+                Ok(false) => format!("Theme {name}"),
+                Err(reason) => {
+                    modal.show_error(format!(
+                        "Theme {name} until Ruvi closes: can't save config.toml: {reason}"
+                    ));
+                    return;
+                }
             };
             modal.set_status_message(Some(warning.unwrap_or(message)));
-            services.plugin_events.push(PluginEvent::ColorScheme);
         }
         Err(reason) => modal.show_error(format!("theme `{name}`: {reason}")),
     }

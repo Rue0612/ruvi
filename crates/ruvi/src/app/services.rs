@@ -24,6 +24,7 @@ pub(crate) fn lsp_tick(
     if let Some(lsp) = services.lsp.as_mut() {
         let typing = modal.mode() == Mode::Insert;
         redraw |= lsp.sync(editor, typing);
+        redraw |= lsp.colors_tick(editor, config.server_looks.server_colors, typing, now);
         redraw |= lsp.accept_tick(editor, modal, now);
         redraw |= lsp.update_snippets(editor, modal);
         redraw |= lsp.completion_tick(editor, &config.completion, typing);
@@ -177,6 +178,7 @@ pub(crate) fn externals_tick(
         redraw |= externals.flush_views(views);
     }
     redraw |= app::plugin_ui::tick(editor, modal, services);
+    redraw |= app::review_direct::tick(editor, modal, services);
     if let Some(externals) = services.externals.as_mut() {
         redraw |= app::plugin_ui::announce(externals.plugin_ui_mut(), editor, modal);
     }
@@ -417,6 +419,7 @@ pub(crate) fn init_post_frame1_services(
         missing_language: app::missing_language::MissingLanguage::default(),
         lsp: None,
         pending_save: None,
+        auto_save: app::auto_save::AutoSave::default(),
         programs: app::programs::ProgramState::default(),
         progress: lsp::progress::ProgressOverlay::new(
             Duration::from_millis(config.lsp_progress.linger_ms),

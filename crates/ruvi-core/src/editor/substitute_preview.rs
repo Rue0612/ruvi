@@ -168,21 +168,20 @@ impl EditorState {
         buf: &Buffer,
         line: &SubstitutePreviewRow,
     ) -> RowHighlights {
+        let rows = line.row.0..line.row.0.saturating_add(1);
         #[cfg(feature = "treesitter")]
-        {
-            let row_end = line.row.0.saturating_add(1);
-            let map =
-                self.syntax_map
-                    .row_highlights(win.buffer_id, buf.rope(), line.row.0..row_end);
-            map.get(&line.row)
-                .map(|spans| project_syntax_spans(spans, &line.replacements))
-                .unwrap_or_default()
-        }
+        let mut map = self
+            .syntax_map
+            .row_highlights(win.buffer_id, buf.rope(), rows.clone());
         #[cfg(not(feature = "treesitter"))]
-        {
-            let _ = (win, buf, line);
-            Vec::new()
-        }
+        let mut map = {
+            let _ = win;
+            std::collections::BTreeMap::new()
+        };
+        super::paint_server_colors(buf, std::slice::from_ref(&rows), &mut map);
+        map.get(&line.row)
+            .map(|spans| project_syntax_spans(spans, &line.replacements))
+            .unwrap_or_default()
     }
 }
 

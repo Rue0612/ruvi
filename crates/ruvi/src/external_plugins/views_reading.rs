@@ -1,6 +1,8 @@
 //! What of a window's cards was on the screen (decision 0142). A key that
 //! answers a card (`reads`) works only once every row of it was drawn, and the
 //! last one for `question_delay`, as a yes in a review does (decision 0061).
+//! The same rule says whether a text with a name (`page`) was read, which its
+//! plugin hears with the next key or when the window closes (decision 0154).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};
@@ -9,9 +11,17 @@ use ruvi_protocols::plugin::View;
 
 use super::super::views_draw::{Layout, RowIndex, row_index, shown_scroll};
 use super::cards::rows_of;
-use super::{OpenView, PluginViews};
+use super::{OpenView, Outgoing, PluginViews, UiClosedParams};
 
-/// How much of one card was drawn.
+/// Checks that what has a name to be read is only a text.
+pub(super) fn check(view: &View) -> Result<(), String> {
+    if view.page.is_some() && (view.list || view.field.is_some()) {
+        return Err("a view with `page` can't have `list` or `field`".to_owned());
+    }
+    Ok(())
+}
+
+/// How much of one card, or of a page, was drawn.
 #[derive(Clone, Debug, Default)]
 struct Seen {
     /// Its rows that were, counted from its first.
@@ -20,12 +30,40 @@ struct Seen {
     whole: Option<Instant>,
 }
 
+impl Seen {
+    /// Notes the rows `drawn` of what has `height` rows from `start` on.
+    fn note(
+        &mut self,
+        (start, height): (usize, usize),
+        drawn: &std::ops::Range<usize>,
+        now: Instant,
+    ) {
+        let shown = drawn.start.max(start)..drawn.end.min(start + height);
+        if shown.is_empty() {
+            self.whole = None;
+            return;
+        }
+        self.rows.extend(shown.map(|row| row - start));
+        if self.rows.len() == height {
+            self.whole = self.whole.or(Some(now));
+        }
+    }
+
+    /// Whether all of it was drawn, the last row `delay` before `now`.
+    fn is_read(&self, delay: Duration, now: Instant) -> bool {
+        self.whole
+            .is_some_and(|since| now.duration_since(since) >= delay)
+    }
+}
+
 /// How much of each card was drawn, in a window with `cols` columns of text.
 #[derive(Clone, Debug, Default)]
 pub(super) struct Reading {
     cols: usize,
     /// One for each of the view's cards.
     cards: Vec<Seen>,
+    /// All of the text, in a view with a `page`.
+    page: Seen,
 }
 
 impl Reading {
@@ -33,23 +71,17 @@ impl Reading {
     fn note(&mut self, view: &View, index: &RowIndex, drawn: std::ops::Range<usize>, now: Instant) {
         self.cards.resize_with(view.cards.len(), Seen::default);
         for (seen, card) in self.cards.iter_mut().zip(&view.cards) {
-            let (start, height) = rows_of(card, index);
-            let shown = drawn.start.max(start)..drawn.end.min(start + height);
-            if shown.is_empty() {
-                seen.whole = None;
-                continue;
-            }
-            seen.rows.extend(shown.map(|row| row - start));
-            if seen.rows.len() == height {
-                seen.whole = seen.whole.or(Some(now));
-            }
+            seen.note(rows_of(card, index), &drawn, now);
+        }
+        if view.page.is_some() {
+            self.page.note((0, index.total()), &drawn, now);
         }
     }
 
     /// Something covers the window: what was read has to be on the screen for
     /// a while again.
     fn cover(&mut self) {
-        for seen in &mut self.cards {
+        for seen in self.cards.iter_mut().chain([&mut self.page]) {
             seen.whole = None;
         }
     }
@@ -80,9 +112,12 @@ impl Reading {
             })
             .unwrap_or_default()
         });
+        let cards = cards.collect();
+        let same = old.page == new.page && old.lines == new.lines;
         Self {
             cols: self.cols,
-            cards: cards.collect(),
+            cards,
+            page: if same { self.page } else { Seen::default() },
         }
     }
 }
@@ -109,8 +144,14 @@ impl OpenView {
             self.scroll = start + missing.min(last);
             return false;
         }
-        let long = |since| now.duration_since(since) >= delay;
-        seen.whole.is_some_and(long)
+        seen.is_read(delay, now)
+    }
+
+    /// The name of its page, if the user could read all of it, the last row
+    /// `delay` before `now`.
+    pub(super) fn read_page(&self, delay: Duration, now: Instant) -> Option<String> {
+        let read = self.reading.borrow().page.is_read(delay, now);
+        self.view.page.clone().filter(|_| read)
     }
 }
 
@@ -120,12 +161,26 @@ impl PluginViews {
         self.delay = delay;
     }
 
+    /// Closes the topmost view at `now`, and tells its plugin.
+    pub(super) fn close_top(&mut self, now: Instant) {
+        if let Some(open) = self.views.pop() {
+            let params = UiClosedParams {
+                view: open.id,
+                read: open.read_page(self.delay, now),
+            };
+            self.outbox.push(Outgoing::Closed {
+                plugin: open.owner,
+                params,
+            });
+        }
+    }
+
     /// Notes what a frame of size `term` that reached the screen at `now`
     /// showed of the cards. `clear`: nothing is over the windows.
     pub(crate) fn note_shown(&self, term: (u16, u16), clear: bool, now: Instant) {
         let front = self.views.len().checked_sub(1).filter(|_| clear);
         for (at, open) in self.views.iter().enumerate() {
-            if open.view.cards.is_empty() {
+            if open.view.cards.is_empty() && open.view.page.is_none() {
                 continue;
             }
             let mut reading = open.reading.borrow_mut();
@@ -138,7 +193,7 @@ impl PluginViews {
                 // Lines wrap elsewhere now.
                 *reading = Reading {
                     cols: layout.cols(),
-                    cards: Vec::new(),
+                    ..Reading::default()
                 };
             }
             let mut wrapped = open.wrapped.borrow_mut();

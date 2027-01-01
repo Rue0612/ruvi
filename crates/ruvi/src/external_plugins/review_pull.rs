@@ -22,6 +22,7 @@ use super::map_owners::names;
 use super::map_review::leave_ended_map;
 use super::review::{PluginReviews, ResolvedReview, decision_of, rejection_reasons};
 use super::review_actions::{NO_REVIEW, REVIEW_CHANGED, ReviewAt, ReviewCommand};
+use super::review_direct::all_accepted;
 use super::roots::Root;
 
 /// Told when a review that is on its way is asked for something.
@@ -36,6 +37,8 @@ pub(crate) struct PullRequest {
     pub(crate) title: String,
     /// The accepted files, from the project's root, as Git writes them.
     pub(crate) files: Vec<String>,
+    /// Those of them that the change deletes.
+    pub(crate) deleted: Vec<String>,
     /// Its description, in Markdown.
     pub(crate) body: String,
     /// The earlier one that gets this review.
@@ -43,6 +46,8 @@ pub(crate) struct PullRequest {
     /// Whether it says what files of that one become on the newest base
     /// branch, which is joined into its branch then.
     pub(crate) brings_newest: bool,
+    /// Whether all of it goes before the user read it (decision 0155).
+    pub(crate) unread: bool,
 }
 
 /// A review on its way to GitHub.
@@ -127,14 +132,18 @@ fn pull_of(
     }
     let name = |file: &ReviewFile| to.inside(&file.path).ok();
     let files: Vec<_> = accepted(session).filter_map(name).collect();
+    let goes = accepted(session).filter(|file| file.deletes());
+    let deleted = goes.filter_map(name).collect();
     let title = title.or(plan.title.as_ref()).unwrap_or(&session.title);
     let title = one_line(title);
     Some(PullRequest {
         title: title.or_else(|| one_line(&format!("Update {}", files.first()?)))?,
         files,
+        deleted,
         body: body_of(session, &plan.body),
         continued: None,
         brings_newest: false,
+        unread: false,
         to,
     })
 }
@@ -194,6 +203,7 @@ impl PluginReviews {
         let open = |id: &u64| self.store.sessions().iter().any(|s| s.id == *id);
         self.titles.retain(|id, _| open(id));
         self.plans.retain(|id, _| open(id));
+        self.direct.asked.retain(open);
     }
 
     /// Keeps what its plugin said of the pull request of review `id`.
@@ -297,15 +307,16 @@ impl PluginUi {
 
     /// The pull request that review `id` can become (`review_pull_request`).
     pub(super) fn pull_request(&self, id: u64) -> Option<PullRequest> {
-        if !self.reviews.pull_requests {
+        let mut sessions = self.reviews.store().sessions().iter();
+        self.pull_request_of(sessions.find(|s| s.id == id)?)
+    }
+
+    /// The pull request that `session` can become with the answers it has.
+    pub(super) fn pull_request_of(&self, session: &ReviewSession) -> Option<PullRequest> {
+        if !self.reviews.pull_requests || session.read_only {
             return None;
         }
-        let session = self
-            .reviews
-            .store()
-            .sessions()
-            .iter()
-            .find(|s| s.id == id && !s.read_only)?;
+        let id = session.id;
         // Its files are the plugin's own, and not code.
         if session.list.is_some() {
             return None;
@@ -368,6 +379,9 @@ impl PluginUi {
         let session = sessions
             .find(|s| s.id == review.id())
             .ok_or_else(|| NO_REVIEW.to_owned())?;
+        // The review keeps its answers: if this fails, nothing was read.
+        let all = pull.unread.then(|| all_accepted(session));
+        let session = all.as_ref().unwrap_or(session);
         let changes = accepted(session).map(change_of).collect();
         let resolved = resolved(session);
         let review = session.id;
@@ -385,6 +399,8 @@ impl PluginUi {
             return;
         };
         let Ok(sent) = &end.result else {
+            // Its plugin may ask again.
+            self.reviews.direct.asked.remove(&end.review);
             return;
         };
         let back = self.back_from_map(end.review, editor);
@@ -416,6 +432,7 @@ impl PluginUi {
             commit: all.commit,
             // Without one the next review starts a pull request of its own.
             ticket: ticket.unwrap_or_default(),
+            unread: end.pull.unread,
         });
         self.resolved.push(resolved);
         leave_ended_map(back, editor);

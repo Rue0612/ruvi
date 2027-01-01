@@ -275,3 +275,61 @@ fn every_way_to_declare_a_procedural_macro_counts() {
     let files = [("shared.rs", "a\n", true), ("lib.rs", "a\n", true)];
     assert_eq!(paths(&review(root, &files)), ["shared.rs"]);
 }
+
+/// Nobody reads them, so a deletion counts too, and a manifest counts as it
+/// was and as it will be.
+#[test]
+fn a_review_that_is_not_read_counts_more() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    fs::create_dir_all(root.join("old")).unwrap();
+    fs::write(root.join("old/Cargo.toml"), MACRO).unwrap();
+    let plain = "[package]\nname = \"m\"\n";
+    let mut session = review(
+        root,
+        &[
+            ("new/Cargo.toml", MACRO, false),
+            ("new/src/lib.rs", "fn a() {}\n", false),
+            ("old/src/lib.rs", "fn a() {}\n", false),
+            ("src/lib.rs", "fn a() {}\n", false),
+        ],
+    );
+    let file = |path: &str, before: &str, after: &str| {
+        ReviewFile::from_texts(root.join(path), None, None, before, after)
+    };
+    let gone = root.join(".github/workflows/ci.yml");
+    let gone = ReviewFile::deletion_from(gone, "on: push\n");
+    session.files.push(file("old/Cargo.toml", MACRO, plain));
+    session.files.push(gone);
+    assert_eq!(paths(&session), [""; 0]);
+    let unread = unread_files(&session, root);
+    assert!(unread.is_sure);
+    let unread: Vec<_> = unread.files.iter().map(|file| &*file.path).collect();
+    assert_eq!(
+        unread,
+        [
+            "new/Cargo.toml",
+            "new/src/lib.rs",
+            "old/src/lib.rs",
+            "old/Cargo.toml",
+            ".github/workflows/ci.yml",
+        ]
+    );
+}
+
+/// A search that ended early, or a manifest that can't be read, says so.
+#[test]
+fn what_was_not_read_is_known() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    fs::write(root.join(MANIFEST_NAME), "[package]\n").unwrap();
+    fs::write(root.join("a.rs"), "").unwrap();
+    // The folder itself counts.
+    assert!(BuildFiles::of_first(root, 3).is_whole);
+    assert!(!BuildFiles::of_first(root, 2).is_whole);
+    fs::create_dir(root.join("b")).unwrap();
+    fs::write(root.join("b").join(MANIFEST_NAME), [0xff]).unwrap();
+    assert!(!BuildFiles::of_project(root).is_whole);
+    fs::write(root.join(".gitignore"), "b\n").unwrap();
+    assert!(BuildFiles::of_project(root).is_whole);
+}

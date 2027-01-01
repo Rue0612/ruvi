@@ -223,6 +223,7 @@ struct RuntimeServices {
     /// Keeps language servers in step with the open files (`lsp = false` turns it off).
     lsp: Option<lsp::sync::LspSync>,
     pending_save: Option<app::pending_save::PendingSave>,
+    auto_save: app::auto_save::AutoSave,
     /// Foreground shell command (`:!`, `:[range]!`, `:r !`) running on a worker thread.
     programs: app::programs::ProgramState,
     /// Shared bottom-right progress overlay for LSP servers and package jobs.
@@ -475,10 +476,10 @@ fn event_loop(
             .progress
             .deadline(now)
             .map(|dl| dl.saturating_duration_since(now));
-        let hint_wait = services
+        let view_wait = services
             .lsp
             .as_ref()
-            .and_then(|lsp| lsp.next_hint_wait(modal.mode() == Mode::Insert, now));
+            .and_then(|lsp| lsp.next_view_wait(modal.mode() == Mode::Insert, now));
         let wait_timeout = [
             first_turn.take(),
             pending_wait,
@@ -487,8 +488,9 @@ fn event_loop(
             hold_wait,
             animation_wait,
             progress_wait,
-            hint_wait,
+            view_wait,
             app::pending_save::wait(services, now),
+            app::auto_save::wait(editor, modal, config, services, now),
             services.lsp.as_ref().and_then(|lsp| lsp.accept_wait(now)),
             services.lsp.as_ref().and_then(|lsp| lsp.word_wait(now)),
             services.questions.wait(now),
@@ -599,11 +601,9 @@ fn event_loop(
                                     app::plugin_ui::key(kp, editor, modal, services)
                                 {
                                     needs_redraw |= redraw;
-                                } else if services
-                                    .plugins
-                                    .get_mut::<WhichKey>()
-                                    .is_some_and(|wk| wk.scroll_key(kp, key_hints_screen(grid)))
-                                {
+                                } else if services.plugins.get_mut::<WhichKey>().is_some_and(|wk| {
+                                    wk.scroll_key(kp, which_key::Screen::of(grid))
+                                }) {
                                     needs_redraw = true;
                                 } else if !app::questions::window_takes_input(services) {
                                     // Likely typed for something else.
@@ -655,7 +655,7 @@ fn event_loop(
                             } else if services
                                 .plugins
                                 .get_mut::<WhichKey>()
-                                .is_some_and(|wk| wk.wheel(mouse, key_hints_screen(grid)))
+                                .is_some_and(|wk| wk.wheel(mouse, which_key::Screen::of(grid)))
                             {
                                 needs_redraw = true;
                             } else if let Some(redraw) =
@@ -722,6 +722,8 @@ fn event_loop(
         }
         needs_redraw |= app::side_panel::follow_tab(editor, services);
         app::theme_choice::follow(config, services);
+        needs_redraw |= app::auto_save::tick(editor, modal, config, services);
+        needs_redraw |= app::auto_close::tick(editor, modal, config, grid, services);
         note_key_hints(last_mode, modal, services);
         note_mode_change(&mut last_mode, modal, services);
         needs_redraw |= flush_plugin_events(editor, modal, config, grid, services);
@@ -789,15 +791,6 @@ fn viewports_need_sync(editor: &EditorState, term_cols: u16, term_rows: u16) -> 
 const SYNTAX_FRAME_BUDGET: Duration = Duration::from_millis(8);
 /// Delay before resuming an unfinished parse when no input arrives.
 const SYNTAX_RETRY_DELAY: Duration = Duration::from_millis(1);
-
-/// The screen as the key hints panel sees it.
-fn key_hints_screen(grid: &CellGrid) -> which_key::Screen {
-    which_key::Screen {
-        cols: grid.width(),
-        rows: grid.height(),
-        cursor: grid.cursor_pos(),
-    }
-}
 
 fn sync_viewport(editor: &mut EditorState, term_cols: u16, term_rows: u16) {
     editor.sync_visible_viewports(term_cols, term_rows, gutter_width);

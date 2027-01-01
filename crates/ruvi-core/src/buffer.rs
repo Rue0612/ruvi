@@ -18,6 +18,7 @@ use crate::io::{IoError, identity_from_metadata};
 use crate::layout::ChangeList;
 use crate::moved_lines::follow_lines;
 use crate::sandbox::{Led, metadata_without_links, real_path, real_path_and_link};
+use crate::server_colors::ServerColors;
 use crate::tx::{
     BufferVersion, ChangeSet, Edit, InputEdit, Transaction, TxError, TxOrigin, UndoGroupId,
     apply_changeset_unchecked,
@@ -25,6 +26,7 @@ use crate::tx::{
 use crate::undo_block::UndoBlock;
 use crate::undo_cursor::cursor_after;
 
+mod held;
 mod reload;
 mod text_states;
 mod undo_tree;
@@ -204,8 +206,12 @@ pub struct Buffer {
     change_history: ChangeHistory,
     breakpoints: Breakpoints,
     inlays: Inlays,
+    /// What the language server says the names are.
+    server_colors: ServerColors,
     undo_block: Option<UndoBlock>,
     states: StateLog,
+    /// See [`Buffer::is_held`].
+    held: bool,
     pub(crate) look: Option<Box<crate::view_look::LookOfVersion>>,
 }
 
@@ -369,8 +375,10 @@ impl Buffer {
             change_history: ChangeHistory::default(),
             breakpoints: Breakpoints::default(),
             inlays: Inlays::default(),
+            server_colors: ServerColors::default(),
             undo_block: None,
             states: StateLog::default(),
+            held: false,
             look: None,
         }
     }
@@ -395,6 +403,7 @@ impl Buffer {
     fn record_steps(&mut self, steps: Vec<(Rope, ChangeSet)>) {
         for (pre_image, changes) in steps {
             self.inlays.apply(&changes);
+            self.server_colors.apply(&changes);
             self.breakpoints.follow(&changes, &pre_image);
             self.change_history.record(BufferChange {
                 version: self.version,
@@ -781,6 +790,16 @@ impl Buffer {
         self.inlays.replace(spans)
     }
 
+    /// What the language server says the names are, at the current text.
+    #[must_use]
+    pub const fn server_colors(&self) -> &ServerColors {
+        &self.server_colors
+    }
+
+    pub(crate) const fn server_colors_mut(&mut self) -> &mut ServerColors {
+        &mut self.server_colors
+    }
+
     /// Drops the undo and redo history; the text stays.
     pub fn forget_undo(&mut self) {
         self.undo_stack.clear();
@@ -890,6 +909,7 @@ impl Buffer {
     /// Marks the current buffer state as saved/clean.
     pub fn mark_saved(&mut self) {
         self.saved_state_id = Some(self.current_state_id);
+        self.held = false;
         self.states.save(self.change_number());
     }
 
@@ -987,6 +1007,7 @@ impl Buffer {
             return Ok(Vec::new());
         }
 
+        self.note_origin(tx.origin);
         let pre_image = self.rope.clone();
         let inverse = tx.invert(&pre_image)?;
         let input_edits = tx.compute_input_edits(&pre_image);
@@ -1071,6 +1092,7 @@ impl Buffer {
         }
 
         self.inlays.apply(&tx.changes);
+        self.server_colors.apply(&tx.changes);
         self.breakpoints.follow(&tx.changes, &pre_image);
         self.change_history.record(BufferChange {
             version: self.version,
@@ -1103,6 +1125,7 @@ impl Buffer {
             return Ok(None);
         };
 
+        self.note_origin(entry.origin);
         let extmarks_before_undo = self.extmarks.capture_snapshot();
         let marks_before_undo = self.local_marks.clone();
         let mut all_edits = Vec::new();
@@ -1160,6 +1183,7 @@ impl Buffer {
             return Ok(None);
         };
 
+        self.note_origin(entry.origin);
         let extmarks_before_redo = self.extmarks.capture_snapshot();
         let marks_before_redo = self.local_marks.clone();
         let before = self.rope.clone();

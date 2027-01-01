@@ -26,6 +26,12 @@ pub struct DocTracker {
 }
 
 impl DocTracker {
+    /// The buffer of the file at `path`.
+    pub(super) fn buffer_of(&self, path: &Path) -> Option<BufferId> {
+        let (id, _) = self.docs.iter().find(|(_, doc)| doc.path == path)?;
+        Some(*id)
+    }
+
     /// Events for everything that changed since the last call.
     pub fn poll(&mut self, editor: &EditorState) -> Vec<SyncCommand> {
         let mut out = Vec::new();

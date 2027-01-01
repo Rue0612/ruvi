@@ -262,9 +262,34 @@ fn the_note_is_above_the_nodes_own_lines() {
     assert!(rig.ui.show_node("two", &mut rig.editor));
     let win = rig.editor.active_window_id();
     let lines = rig.editor.window_virtual_lines(win).unwrap();
-    assert_eq!(lines.before[&BufferRow(2)][0].text, "two");
+    assert!(lines.before[&BufferRow(2)].iter().any(|l| l.text == "two"));
     assert!(lines.before[&BufferRow(0)].iter().all(|l| l.text != "two"));
     assert_eq!(rig.editor.cursor_row_byte_col().0, BufferRow(2));
+}
+
+/// A node opens at a change that says something, not at its imports, and a
+/// yes still waits until those showed too.
+#[test]
+fn a_node_opens_after_its_imports() {
+    let many = "same\n".repeat(LONG);
+    let after = format!("use b;\n{many}new\n");
+    let whole = json!({ "id": "all", "title": "all", "body": "",
+        "target": { "kind": "review", "review": 1, "file": "main.rs" } });
+    let mut rig = rig(&many, &after, &[whole]);
+    let _ = rig.ui.map_command(ENTER, &mut rig.editor);
+    assert_eq!(rig.editor.cursor_row_byte_col().0, BufferRow(LONG + 1));
+    rig.read();
+    assert_eq!(
+        rig.key(ACCEPT_HUNK),
+        ReviewCommand::Done(Some(MORE_TO_READ.to_owned()))
+    );
+    assert_eq!(rig.editor.cursor_row_byte_col().0, BufferRow(0));
+    rig.read();
+    let last = rig.key(ACCEPT_HUNK);
+    assert!(
+        matches!(last, ReviewCommand::ConfirmFinish { .. }),
+        "{last:?}"
+    );
 }
 
 /// `n` asks for a reason, and a rejection without one rejects nothing.
@@ -380,3 +405,6 @@ fn a_deleted_file_is_read_and_answered_like_a_change() {
         assert_eq!(rig.decisions(), [HunkDecision::Rejected]);
     }
 }
+
+#[path = "map_told_tests.rs"]
+mod told;

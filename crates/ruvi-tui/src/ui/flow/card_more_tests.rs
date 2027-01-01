@@ -25,6 +25,7 @@ fn screen(places: &[(usize, usize)], scroll: (usize, usize)) -> Vec<String> {
         height: 5,
         selected: false,
         dimmed: false,
+        row_end: None,
         is_label: false,
         mark: None,
         style: FlowStyle::Default,

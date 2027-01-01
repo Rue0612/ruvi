@@ -163,7 +163,7 @@ A plugin can also show a list of texts, such as notes that an agent wrote, for y
 
 ## Chat tab (`harness-chat`)
 
-A plugin's chat has its own tab, drawn by Ruvi. Your messages, reviews, questions and permission asks are panels; the agent's text, tools and turn ends start with a mark. Work that goes on apart from the chat, such as another agent, is one line with its state at the right: `●` goes on (in the warning color while it waits for you), `✓` ended, `✗` failed, `■` was stopped. It hangs from the answer that started it, or stands alone. The chat follows new blocks until you move. Sending a message goes back to the end, so the chat follows the answer. Keys are in `[keymaps.chat]`. The mouse wheel scrolls, a click selects a message (on a review or a task it also opens it), and a click in the text box writes there.
+A plugin's chat has its own tab, drawn by Ruvi. Your messages, reviews, questions and permission asks are panels; the agent's text, tools and turn ends start with a mark. Work that goes on apart from the chat, such as another agent, is one line with its state at the right: `●` goes on (in the warning color while it waits for you), `✓` ended, `✗` failed, `■` was stopped. It hangs from the answer that started it, or stands alone. The chat follows new blocks until you move. It follows again when you are back at the end. Sending a message goes back to the end, so the chat follows the answer. Keys are in `[keymaps.chat]`. The mouse wheel scrolls, a click selects a message (on a review or a task it also opens it), and a click in the text box writes there.
 
 There are three modes, named in the statusline: **Normal** moves over messages, **Insert** writes in the text box, and **Visual** has messages marked, which your next message replies to.
 
@@ -196,11 +196,11 @@ There are three modes, named in the statusline: **Normal** moves over messages, 
 
 - An answer's letter picks it, unless `[keymaps.chat]` uses that key. `y` says yes (`[keymaps.dialog]`, `:help config`): on the selected question it wins over copying, and a started copy (`"+`, `3`, Visual mode) keeps its `y`. Numbers pick nothing.
 - `<CR>` starts choosing: `j` and `k` move, `<CR>` picks and `<Esc>` goes back.
-- A click anywhere on an answer's row picks it.
+- A click anywhere on an answer's rows picks it.
 
-An answer's letter comes before it. A question that asks for a permission has a warning bar and `▲` before its title. The selected message has another background; a plain one also gets a bar.
+An answer's letter comes before it. A long answer takes more rows in a narrow window, and choosing it scrolls until you see it. In a window too narrow to read the answers, the question says so and takes none. A question that asks for a permission has a warning bar and `▲` before its title. The selected message has another background; a plain one also gets a bar.
 
-You can answer once the whole question was on the screen for `question_delay` (`:help options`).
+You can answer once the whole question, its answers included, was on the screen for `question_delay` (`:help options`).
 
 ## Map tab (`map-tab`)
 
@@ -311,6 +311,14 @@ Each node of a review's map asks about its own changes. The bar at the bottom sh
 
 Changes that the plugin's map doesn't explain are in the group `Not on the map`, which Ruvi makes itself. When two nodes are about the same change, it is accepted after a yes on both.
 
+#### The steps of a review (`map-steps`)
+
+A plugin can tell its review as steps: "When" something happens, on the left, "Then" what follows, on the right. Only the selected step shows its text. Changes that no step has are under `Not explained`, which Ruvi makes itself, and need an answer too. Above the steps, Ruvi says how many of the files that wait can run on their own.
+
+- `s` — Switch between the steps and the map in groups. The same change stays selected, and your answers stay. It answers nothing. `review_map` in `config.toml` says which comes first
+
+`y` and `n` still answer one change at a time, when a step has more than one. Steps that come after you started don't change the map until you press `s`.
+
 ### Sending a review to GitHub (`review-pull-request`)
 
 When the project's `origin` is on GitHub, finishing a review offers to open a pull request with what you accepted. The question shows the repository, the new branch, every file and the title:
@@ -349,6 +357,28 @@ Ruvi offers no pull request when its own files are in the project, as when you o
 
 `review_pull_request = false` turns this off (`:help options`). `browser` is the command that opens the page.
 
+### Just make the pull request (`direct-pull-request`)
+
+With `direct_pull_requests = ["ruvi-harness"]` in `config.toml`, a plugin can ask to send its work to GitHub before you read it. It is off for every plugin until you name it. Ruvi then asks one question, when you stop typing, with the repository, the branch, every file, which of them are deleted, and the title:
+
+- `y` — Send all of it, as it is in the review
+- `r` — Read it first: goes to the review, which ends as any other. The question starts here
+- `<Esc>` — Close the question. The review waits in its tab
+
+**You read the code on GitHub, before you merge.** Until then nobody has. It leaves with your yes: GitHub's checks can run it at once, with what they have access to, and in a public repository anyone can see it.
+
+**Some reviews always have to be read,** and then a message says why:
+
+- a file of it can run without you calling it, or is deleted and could: CI jobs, `build.rs`, `Cargo.toml`, procedural macros, `.cargo/`, Git hooks, and the settings and orders of AI agents
+- it solves a conflict of its pull request
+- it has a `.gitattributes`, which chooses what GitHub shows
+- it goes on a pull request that changes a `Cargo.toml` or a `.gitattributes`
+- you changed its text, which its plugin didn't check
+- a `Cargo.toml` of the project can't be read, or is larger than 256 KiB
+- it can't become a pull request, or a file of it changed on disk
+
+Each review is asked about once, and not when you answered a change of it. If the sending fails, the review stays open with no answers, and nothing counts as accepted.
+
 ### The list of pull requests (`pull-requests`)
 
 `:github pulls` lists the open pull requests of the project's repository on GitHub, the last changed first, and `<CR>` reads one on a map (`:help read-pull-request`). It needs the plugin [ruvi-github](https://github.com/Rue0612/ruvi-github), with `"pull-requests"` in its `allow`. The project's `origin` says which repository.
@@ -360,7 +390,7 @@ Ruvi offers no pull request when its own files are in the project, as when you o
 - `r` — Ask GitHub again. The list never does it by itself
 - `q` — Close the list
 
-Each one shows its number and title, who opened it and into which branch, when it last changed, and how much of it you read since Ruvi opened: `✓` looks good, `✗` needs a change, `·` waits. After new commits it says so. A branch that is not the default one is in the color of a warning.
+Each one shows its number and title, who opened it and into which branch, when it last changed, and how much of it you read since Ruvi opened: `✓` looks good, `✗` needs a change, `·` waits. `explained` says that its author explains it, and in how many steps (`:help pull-request-explanations`). After new commits it says so. A branch that is not the default one is in the color of a warning.
 
 The keys are in `[keymaps.pull_requests]`, with the actions `pull_requests.next`, `prev`, `first`, `last`, `review`, `open_page`, `refresh`, `next_filter`, `prev_filter` and `close`.
 
@@ -368,11 +398,12 @@ The keys are in `[keymaps.pull_requests]`, with the actions `pull_requests.next`
 
 ### Reading a pull request (`read-pull-request`)
 
-`:pullrequest 426` gets pull request 426 from GitHub and shows it on a map in its own tab: each file it changes, grouped by folder. The project's `origin` says which repository. The code is compared with the default branch. When the pull request goes into another branch, type it too: `:pullrequest 426 dev`.
+`:pullrequest 426` gets pull request 426 from GitHub and shows it on a map in its own tab: each file it changes, grouped by folder, or its author's explanation (below). The project's `origin` says which repository. The code is compared with the default branch. When the pull request goes into another branch, type it too: `:pullrequest 426 dev`.
 
 - `<CR>` on the first box — Start: shows the first file that waits. On another box, shows that file
 - `y` — It looks good. Goes to the next file that waits, once the whole change was on the screen
 - `n` — It needs a change: asks why, and goes to the next
+- `s` — With an explanation: switch between its steps and the files by folder. The same file stays open, and your answers stay. `review_map` in `config.toml` says which comes first
 - `q` — Back to the map, and from there closes the pull request
 - `<leader>hf` — Show your notes: how many files look good, which need a change and why. It opens by itself after the last file. Copy the notes, or open the pull request in your browser
 - `<leader>hq` — Close the pull request
@@ -381,11 +412,69 @@ The keys are in `[keymaps.pull_requests]`, with the actions `pull_requests.next`
 
 **Nothing in it runs.** Ruvi gets the code into a temporary repository of its own, which it deletes at once: your folder, your branches and your `.git` stay as they are. It runs no hook, filter or build, and no language server or plugin gets the code. Files that run without you calling them, such as build scripts and CI jobs, are marked `▲ can run`, their box says when, and the `Risks` filter shows only those. What the lines don't show is said in words: a link, a submodule, a file that is no text, a file that can now be run as a program.
 
+**With an explanation** (`:help pull-request-explanations`), the map follows the code instead, when you open it from the list (`:help pull-requests`), which brings the text. On the left, under `When`, are the moments something happens, such as a key you press. On the right, under `Then`, are the steps that follow, in the order the code runs, and the selected one shows its text. `h` and `l` go between the two sides. `y` and `n` answer a whole step. A step has the mark of its files: `▲ can run` or `✗` when one of them has it, and `✓` when all of them do.
+
+- `If …` — Another way leaves here. Its steps are to the right, or the line says at which step it goes on
+- `◂ Also happens when …` — Another moment arrives at the same step
+- `▸ Goes on with …` — The next step is in the list of another moment
+- `▲ Goes back to step …` — It goes back to an earlier step
+- `┆ Ruvi didn't find this link in the code` — The name that should link the two steps is not in the code of both. Read this part with care
+
+`In the author's words:` comes before what the author wrote, and `Checked by Ruvi:` before what Ruvi found by itself. The changes that no step explains are in `Not explained`, so an explanation can't hide one. If it can't be read, the first box says why, and the files are grouped by folder.
+
 Ruvi uses no login for this, so a private repository can't be read yet. It gives up after a minute, and on a pull request of more than 500 files. A file of more than 1 MiB is named but not shown, and so is what comes after the first 32 MiB.
+
+### Explaining a pull request (`pull-request-explanations`)
+
+Whoever opens a pull request, usually an agent, can explain it for the map with one fenced block in its text, best inside a closed `<details>`. After the three backticks comes `ruvi-review`, then the JSON:
+
+```json
+{
+  "version": 1,
+  "commit": "<full hash of the newest commit>",
+  "paths": [{ "start": "You press x", "steps": ["key", "off", "ask"] }],
+  "tests": ["tests"],
+  "steps": [
+    {
+      "id": "key", "title": "Ruvi sees that you pressed x", "text": "It only counts on the map, so typing an x in a file still works.",
+      "code": [{ "path": "src/keys.rs", "lines": [10, 24] }],
+      "next": [
+        { "to": "ask", "name": "ask_server" },
+        { "to": "off", "name": "clear", "if": "hints are off" }
+      ]
+    },
+    { "id": "off", "title": "The old hint goes away", "code": [{ "path": "src/view.rs" }] },
+    { "id": "ask", "title": "Ruvi asks the server for hints", "code": [{ "path": "src/ask.rs" }] },
+    { "id": "tests", "title": "Tests", "code": [{ "path": "tests/keys.rs" }] }
+  ]
+}
+```
+
+- `paths` — Each one starts where something happens and lists its steps in the order the code runs. List each step once: a path that joins another ends with a `next` to the step where they join
+- `next` — Where a step leads. The first is the main way, and the others are branches, with `if` saying when. Put the steps of a branch in the path too, right after the step where it leaves. `name` is a name that the code of both steps has: Ruvi looks it up
+- `code` — The files of a step. `lines` are the first and the last line in the new file, `old` the same in the old one, for lines that go. Without them, it is the whole file
+- `moved`, `tests` — Steps that only move code, and tests and help
+- `other` — `[{ "title", "steps" }]`, for changes with no path, such as a rename
+
+**Write it as you would tell a colleague** who never saw this code. Before you open the pull request, read `When <start>, then <title>, <title>…` aloud: it should sound like a person talking.
+
+- A title is a short, full sentence that says who does what: you, Ruvi, the server. Tell what is seen or what happens, not which part of the code does it
+- A `start` completes "When …": `You pick a pull request`
+- A `text` says why, in one or two everyday sentences. Names from the code belong in `name`, and only there
+- An `if` completes "If …": `something is wrong`
+
+| Don't write | Write |
+| --- | --- |
+| `Take the text of the list` | `Ruvi finds the author's explanation` |
+| `Check it with the code` | `Ruvi checks it against the real code` |
+| `Lay out the columns` | `Each step gets its place on the map` |
+| `A stranger wrote it: fixed limits, and one wrong thing refuses all of it.` | `Anyone can write one, so Ruvi is careful. If any part is wrong, it ignores the whole explanation.` |
+
+A title has 40 characters at most, a text 400, an `if` 24 and a `name` 80. There are at most 64 steps, 256 places in the code, 8 links from a step and 16 paths and groups. Ruvi shows it only as text, and never does what it says.
 
 ### Code in the map tab (`map-code`)
 
-`<CR>` on a node with code shows its file full screen, with the changes marked and the node's explanation in a note above its own lines. The bar below says whether you are browsing or editing.
+`<CR>` on a node with code shows its whole file full screen, with the changes marked and the node's explanation in a note above its own lines. It opens at the first change that does more than take a name from another file (`use`, `import`). The bar below says whether you are browsing or editing.
 
 - **Browsing:** the code is read-only, and the map's keys still work. Moving to another node shows its code. `zj` / `zk` scroll, `zz` goes back to the change, and `zo` or `gg` show the map again.
 - **Editing:** `<leader>htm` or `m` switches to the proposal itself, with Vim's keys, and back. The review's tab shows the same text. A deleted file shows its old text, with nothing to edit.
