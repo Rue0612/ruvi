@@ -52,7 +52,7 @@ pub(super) fn draw(open: &Open, grid: &mut CellGrid, theme: &UiTheme) {
         let fg = if current {
             theme.float_border_fg
         } else {
-            theme.gutter_fg
+            theme.readable(theme.gutter_fg, theme.block_bg())
         };
         line(grid, row, label, fg, current);
         let view = DockedInputView {
@@ -77,7 +77,13 @@ pub(super) fn draw(open: &Open, grid: &mut CellGrid, theme: &UiTheme) {
     }
     line(grid, WARNING_ROW, WARNING, theme.diagnostic_warn_fg, false);
     for (row, text) in (WARNING_ROW + 1..).zip(SOURCE) {
-        line(grid, row, text, theme.gutter_fg, false);
+        line(
+            grid,
+            row,
+            text,
+            theme.readable(theme.gutter_fg, theme.block_bg()),
+            false,
+        );
     }
     grid.set_cursor(cursor, CursorShape::Bar);
 }

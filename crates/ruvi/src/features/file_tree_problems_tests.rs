@@ -5,7 +5,7 @@ use std::path::Path;
 use ruvi_core::diagnostics::DiagnosticSeverity::{self, Error, Hint, Warn};
 use ruvi_core::editor::FloatId;
 use ruvi_modal::CommandId;
-use ruvi_tui::ui::{CellGrid, Color, UiTheme};
+use ruvi_tui::ui::{BlockRow, CellGrid, Color, UiTheme};
 
 use super::*;
 
@@ -85,7 +85,8 @@ fn a_closed_folder_has_the_worst_mark_of_what_is_in_it() {
     );
     assert_eq!(
         row(&tree, &theme, "src", "•").1,
-        Some(theme.diagnostic_error_fg)
+        Some(BlockRow::selected(&theme).fg(theme.diagnostic_error_fg)),
+        "the cursor is on it"
     );
     assert_eq!(row(&tree, &theme, "src.rs", "•").1, None);
 

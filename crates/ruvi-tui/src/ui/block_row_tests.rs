@@ -37,9 +37,9 @@ fn box_in(theme: &UiTheme) -> CellGrid {
     grid
 }
 
-/// Why: the look of the built-in themes was approved, and stays.
+/// Why: a text color that reads on the row was approved, and stays.
 #[test]
-fn without_a_text_color_a_row_keeps_the_colors_of_its_texts() {
+fn without_a_text_color_a_row_keeps_the_colors_that_read() {
     for theme in [
         UiTheme::catppuccin_mocha_transparent(),
         UiTheme::high_contrast_transparent(),
@@ -50,8 +50,14 @@ fn without_a_text_color_a_row_keeps_the_colors_of_its_texts() {
         let bar = grid.get(0, 1).unwrap();
         assert_eq!((bar.fg, bar.bg), (theme.float_border_fg, look.bg));
         assert_eq!(grid.row_text(0).trim(), BAR);
-        let own = Color::Rgb(1, 2, 3);
+        let own = theme.float_fg;
         assert_eq!((look.fg(own), look.found_fg(own)), (own, own));
+        assert_eq!(look.fg(Color::Reset), Color::Reset);
+        let faint = Color::Rgb(108, 112, 134);
+        assert_eq!(look.line_fg(faint), faint);
+        for found in [look.fg(faint), look.found_fg(faint)] {
+            assert!(contrast(found, look.bg).unwrap() >= LEAST_CONTRAST);
+        }
         assert_eq!(look.weight(CellModifiers::NONE), CellModifiers::MARKED);
         assert!(
             !look

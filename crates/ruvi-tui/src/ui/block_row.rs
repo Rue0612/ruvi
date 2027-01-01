@@ -9,7 +9,7 @@ use crate::ui::block::BAR;
 use crate::ui::grid::{CellGrid, CellModifiers, Color};
 use crate::ui::overlays::{Span, put_spans};
 use crate::ui::render::UiTheme;
-use crate::ui::render::contrast::{LEAST_CONTRAST, readable_on};
+use crate::ui::render::contrast::{LEAST_CONTRAST, contrast, readable_on};
 
 /// The gap between the stripe and the block of a selected row, drawn in the
 /// middle of the bar's column: what is left of it is the stripe, what is
@@ -93,9 +93,27 @@ impl BlockRow {
 
     /// The color of a text that is `own` in the other rows. A theme that sets
     /// `dialog_selected_fg` gives all of a selected row that color, so a
-    /// color must never be the only thing that says something.
+    /// color must never be the only thing that says something. Without it the
+    /// text is as light or dark as it takes to read it on the selected row.
     #[must_use]
-    pub const fn fg(self, own: Color) -> Color {
+    pub fn fg(self, own: Color) -> Color {
+        self.ink.map_or_else(|| self.own_fg(own), |ink| ink.text)
+    }
+
+    /// `own` on this row when it isn't a full block. The terminal's own color
+    /// isn't known, so it stays.
+    fn own_fg(self, own: Color) -> Color {
+        if self.selected && contrast(own, self.bg).is_some() {
+            readable_on(own, self.bg, LEAST_CONTRAST)
+        } else {
+            own
+        }
+    }
+
+    /// The color of a bar or a line that is `own` in the other rows: it says
+    /// nothing that must be read, so it can stay faint.
+    #[must_use]
+    pub const fn line_fg(self, own: Color) -> Color {
         match self.ink {
             Some(ink) => ink.text,
             None => own,
@@ -113,11 +131,8 @@ impl BlockRow {
     /// On a full block they keep the hue of found letters, as dark or light
     /// as it takes to read them.
     #[must_use]
-    pub const fn found_fg(self, own: Color) -> Color {
-        match self.ink {
-            Some(ink) => ink.found,
-            None => own,
-        }
+    pub fn found_fg(self, own: Color) -> Color {
+        self.ink.map_or_else(|| self.own_fg(own), |ink| ink.found)
     }
 
     /// The attributes of a text that has `own` in the other rows: all text on

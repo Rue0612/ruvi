@@ -52,7 +52,7 @@ It can't open on fewer than 6 columns. Where there is nothing to offer, such as 
 | `file_tree.menu` | `m` | Open it on the selected entry |
 | `tab_list.menu` | `m` | Open it on the selected tab |
 
-A right click opens it at the pointer: the cursor or the selection goes there first, unless text is selected. In the menu, the key beside an action runs it, and so does a click. `j` and `k` move, `<CR>` runs the selected one, and `<Esc>` or a click beside the menu closes it.
+A right click opens it at the pointer: the cursor or the selection goes there first, unless text is selected. In the menu, the key beside an action runs it, and so does a click. The keys are the user's from `[keymaps]`; on text, an action whose key the user took away stays, without one. `j` and `k` move, `<CR>` runs the selected one, and `<Esc>` or a click beside the menu closes it.
 
 ## Colors
 
@@ -80,4 +80,3 @@ A right click opens it at the pointer: the cursor or the selection goes there fi
 ## Not built yet
 
 - A key for the menu of a tab in the tabline, of a line's number and of the debugger's panel. `<leader><leader>` then `m` has the tab's actions, `<leader>db` sets a breakpoint, and `w` watches a variable.
-- On the text, the menu types Ruvi's default keys: it doesn't follow `[keymaps]` yet.

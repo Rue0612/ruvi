@@ -16,7 +16,7 @@ impl RuntimeServices {
             externals: None,
             plugin_events: Vec::new(),
             key_hints: None,
-            theme: UiTheme::default(),
+            theme: crate::app::theme_choice::Themes::new(UiTheme::default()),
             known_buffers: BTreeMap::new(),
             ec_applied: BTreeSet::new(),
             last_used: crate::app::recent::LastUsed::default(),

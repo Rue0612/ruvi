@@ -7,7 +7,8 @@
 
 use ruvi_modal::keymap_spec::{
     CHAT_CONTEXT, CHAT_FILETYPE, DefaultBinding, HOME_CONTEXT, HOME_FILETYPE, MAP_CONTEXT,
-    MAP_EDIT_CONTEXT, MAP_EDIT_FILETYPE, MAP_FILETYPE, name_of_action,
+    MAP_EDIT_CONTEXT, MAP_EDIT_FILETYPE, MAP_FILETYPE, PULLS_CONTEXT, PULLS_FILETYPE,
+    name_of_action,
 };
 use ruvi_modal::{
     KeyScope, KeySequence, KeymapEntry, KeymapRegistry, ModalEngine, UserCommands,
@@ -127,6 +128,7 @@ fn context_name(scope: &KeyScope) -> String {
             MAP_EDIT_FILETYPE => MAP_EDIT_CONTEXT,
             CHAT_FILETYPE => CHAT_CONTEXT,
             HOME_FILETYPE => HOME_CONTEXT,
+            PULLS_FILETYPE => PULLS_CONTEXT,
             _ => return scope_label(scope, None),
         },
         // The only two popups with keys of their own.
