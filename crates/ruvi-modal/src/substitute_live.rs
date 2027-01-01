@@ -58,8 +58,7 @@ impl ModalEngine {
     /// Highlights again when the screen moved under a `:s` being typed.
     pub(crate) fn follow_substitute_marks(&mut self, editor: &mut EditorState) {
         let moved = self.substitute_marked.as_ref().is_some_and(|marked| {
-            editor.search_buffer() != editor.active_buffer_id()
-                || *marked != editor.active_visible_rows()
+            !editor.search_is_current() || *marked != editor.active_visible_rows()
         });
         if moved {
             self.update_substitute_preview(editor);
