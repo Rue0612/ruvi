@@ -65,7 +65,6 @@ Approved after the list below was written.
 | `T8.33` | Readable grays in the boxes of `catppuccin-mocha` and `high-contrast`. Ruvi's own two themes don't need it. Started in #548. |
 | `T8.34` | Undone text stays reachable while the file is open: `g-`, `g+`, `:undo N`. |
 | `T8.35` | Maps with hundreds of cards draw without a pause. |
-| `T8.36` | The `:` commands still missing: `:r file`, `:w !command` and `!{motion}`. |
 
 ## Beta 0.2
 

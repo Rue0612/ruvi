@@ -41,7 +41,12 @@ const LINE_COMMANDS: &[Command] = &[
 /// Programs and the folder they run in.
 const HOST_COMMANDS: &[Command] = &[
     cmd("!", &[], "Run a program and show its output", Args::None),
-    cmd("read", &["r"], "Put a program's output below", Args::None),
+    cmd(
+        "read",
+        &["r"],
+        "Put a file or a program's output below",
+        Args::File,
+    ),
     cmd(
         "cd",
         &["cd!", "chdir", "chd"],
