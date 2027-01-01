@@ -301,7 +301,7 @@ fn a_muted_card_is_fainter_than_the_others() {
     let theme = UiTheme::default();
     assert_eq!(drawn.color("claude-1"), theme.fg);
     let bg = drawn.bg("claude-2");
-    assert_eq!(drawn.color("claude-2"), muted_on(bg, &theme));
+    assert_eq!(drawn.color("claude-2"), theme.muted_on(bg));
 }
 
 #[test]

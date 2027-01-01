@@ -148,7 +148,12 @@ impl Chooser {
         let question = targets.row - FIRST_ROW;
         text(question, QUESTION, theme.float_fg, CellModifiers::BOLD);
         let note = targets.row + targets.height + NOTE_ROWS - 1;
-        text(note, NOTE, theme.gutter_fg, CellModifiers::NONE);
+        text(
+            note,
+            NOTE,
+            theme.readable(theme.gutter_fg, theme.block_bg()),
+            CellModifiers::NONE,
+        );
 
         let shown = self.targets.iter().enumerate().skip(self.top);
         let rows = targets.row..targets.row + targets.height;
@@ -185,7 +190,7 @@ impl Chooser {
         let label_fg = if target.is_one_test() {
             theme.debug.log
         } else {
-            theme.gutter_fg
+            theme.readable(theme.gutter_fg, look.bg)
         };
         put(kind, KIND_COLS - NUMBER_COLS - 1, label, label_fg);
         if index < NUMBERED {

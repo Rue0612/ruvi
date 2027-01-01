@@ -217,7 +217,11 @@ impl ValueWindow {
             return;
         };
         let inner = draw_block(grid, area, &block(&written(&self.path)), theme);
-        let kind = [(self.kind.clone(), theme.gutter_fg, CellModifiers::NONE)];
+        let kind = [(
+            self.kind.clone(),
+            theme.readable(theme.gutter_fg, theme.block_bg()),
+            CellModifiers::NONE,
+        )];
         let bg = theme.block_bg();
         put_spans(grid, inner.row, inner.col, &kind, inner.width.into(), bg);
         let (start, end) = (values.col, values.col + values.width);

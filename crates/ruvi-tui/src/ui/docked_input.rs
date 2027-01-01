@@ -173,7 +173,7 @@ pub fn render_input_box(
     for (row, (line, role)) in
         (area.row + height..area.row + area.height).zip(notes.chain(warnings))
     {
-        let colors = (theme.plugin_fg(role), bg);
+        let colors = (theme.readable(theme.plugin_fg(role), bg), bg);
         let _ = put(
             grid,
             (row, text_col),
@@ -192,7 +192,7 @@ pub fn render_input_box(
             (area.row, text_col),
             end,
             &placeholder,
-            (theme.plugin_fg(PluginRole::Muted), bg),
+            (theme.muted_on(bg), bg),
             theme,
         );
     }

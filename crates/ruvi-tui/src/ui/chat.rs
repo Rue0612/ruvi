@@ -165,7 +165,7 @@ fn put_subject(
     theme: &UiTheme,
 ) {
     let accent = look.fg(theme.plugin_fg(PluginRole::Accent));
-    let muted = look.fg(theme.plugin_fg(PluginRole::Muted));
+    let muted = look.fg(theme.muted_on(look.bg));
     let spans = [
         (format!("{} ", subject.label), accent, CellModifiers::BOLD),
         (subject.text.clone(), muted, CellModifiers::NONE),
@@ -240,7 +240,7 @@ fn put_bar(
         } else {
             CellModifiers::NONE
         };
-        grid.set_cell(row, area.col, bar, look.fg(color), look.bg, None, mods);
+        grid.set_cell(row, area.col, bar, look.line_fg(color), look.bg, None, mods);
     }
 }
 

@@ -9,7 +9,7 @@ use unicode_segmentation::UnicodeSegmentation;
 
 use crate::ui::grid::{CellGrid, CellModifiers, Color};
 use crate::ui::overlays::{ELLIPSIS, Span, put_spans};
-use crate::ui::render::{PluginRole, UiTheme};
+use crate::ui::render::UiTheme;
 use crate::ui::shown_text::{cells, shown_cells};
 
 /// Blank columns at each side of the text and its numbers.
@@ -46,7 +46,7 @@ pub fn fill_file_text(grid: &mut CellGrid, area: Rect, theme: &UiTheme) {
 pub fn draw_no_file_text(grid: &mut CellGrid, area: Rect, why: &str, theme: &UiTheme) {
     fill_file_text(grid, area, theme);
     if area.height > 0 {
-        let muted = theme.plugin_fg(PluginRole::Muted);
+        let muted = theme.muted_on(theme.float_bg);
         let why: Span = (why.to_owned(), muted, CellModifiers::NONE);
         let room = usize::from(area.width.saturating_sub(2 * PAD));
         put_spans(grid, area.row, area.col + PAD, &[why], room, theme.float_bg);
@@ -66,7 +66,10 @@ pub fn draw_file_text(grid: &mut CellGrid, area: Rect, file: &FileText<'_>, them
         let (number_fg, bg) = if marked {
             (theme.gutter_active_fg, theme.cursorline_bg)
         } else {
-            (theme.gutter_fg, theme.float_bg)
+            (
+                theme.readable(theme.gutter_fg, theme.float_bg),
+                theme.float_bg,
+            )
         };
         if marked {
             fill_row(grid, row, area, bg, theme);
@@ -213,7 +216,7 @@ pub(super) fn put_line(
         end = at + width;
     }
     if cut {
-        let muted = theme.plugin_fg(PluginRole::Muted);
+        let muted = theme.muted_on(bg);
         let at = column(end.min(limit));
         grid.set_cell(row, at, ELLIPSIS, muted, bg, None, CellModifiers::NONE);
     }

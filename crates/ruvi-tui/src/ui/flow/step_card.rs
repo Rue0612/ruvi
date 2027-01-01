@@ -161,11 +161,8 @@ fn draw_field(input: &FlowInputState, area: Rect, grid: &mut CellGrid, theme: &U
     let empty = input.buffer.is_empty();
     let (text, color) = match (empty, input.placeholder.is_empty()) {
         (false, _) => (input.buffer.as_str(), fg),
-        (true, false) => (
-            input.placeholder.as_str(),
-            theme.plugin_fg(PluginRole::Muted),
-        ),
-        (true, true) => (PLACEHOLDER, theme.plugin_fg(PluginRole::Muted)),
+        (true, false) => (input.placeholder.as_str(), theme.muted_on(bg)),
+        (true, true) => (PLACEHOLDER, theme.muted_on(bg)),
     };
     let cursor = if empty { 0 } else { input.cursor };
     let at = text

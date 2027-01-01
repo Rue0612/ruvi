@@ -36,7 +36,7 @@ const KEY_GAP: usize = 2;
 pub(super) fn render_subject(line: &SubjectLine, area: Rect, grid: &mut CellGrid, theme: &UiTheme) {
     let bg = theme.chat_panel_bg();
     let accent = theme.plugin_fg(PluginRole::Accent);
-    let muted = theme.plugin_fg(PluginRole::Muted);
+    let muted = theme.muted_on(bg);
     for col in area.col..area.col + area.width {
         grid.set_cell(area.row, col, " ", theme.fg, bg, None, CellModifiers::NONE);
     }

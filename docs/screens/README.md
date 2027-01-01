@@ -43,7 +43,7 @@ A page doesn't repeat what [`docs/decisions/`](../decisions/README.md) and `:hel
 
 Rules for every screen, new or changed. They come from the preview of `:s`, which was hard to read until it followed them.
 
-- **Contrast:** 4.5:1 or more between any text and its background, text that is off or less important too. 3:1 for a line that parts two areas. Test it with the built-in themes (`theme_contrast_tests.rs`).
+- **Contrast:** 4.5:1 or more between any text and its background, text that is off or less important too. 3:1 for a line that parts two areas. `UiTheme::muted_on` and `UiTheme::readable` give a gray that reads on its box, and `BlockRow::fg` a text on the selected row. Test a new box as `theme_box_contrast_tests.rs` does.
 - **Not by color alone:** a state has a mark, bold text or a word besides its color. Look at the screen in grayscale.
 - **Same columns:** what belongs together lines up. Code shown near its file keeps the file's columns for numbers and text.
 - **Few backgrounds:** two in one area at most. Part things with an empty row or a line before adding another one.

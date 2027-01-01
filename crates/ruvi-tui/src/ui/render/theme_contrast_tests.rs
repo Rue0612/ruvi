@@ -11,6 +11,9 @@ use pairs::{audited_chrome_text_pairs, audited_editor_text_pairs, audited_syntax
 #[path = "theme_debug_contrast_tests.rs"]
 mod debug_contrast;
 
+#[path = "theme_box_contrast_tests.rs"]
+mod box_contrast;
+
 const WCAG_AA_TEXT: f64 = 4.5;
 const WCAG_AA_NON_TEXT: f64 = 3.0;
 const WCAG_AAA_TEXT: f64 = 7.0;

@@ -1,6 +1,6 @@
 //! How well one color reads on another.
 
-use super::{Color, mix};
+use super::{Color, PluginRole, UiTheme, mix};
 
 /// The least contrast of text and its background (WCAG 2.2, level AA).
 pub(crate) const LEAST_CONTRAST: f64 = 4.5;
@@ -54,6 +54,31 @@ pub(crate) fn readable_on(color: Color, bg: Color, least: f64) -> Color {
         .unwrap_or(end)
 }
 
+impl UiTheme {
+    /// `color`, nearer to the theme's text as far as it must be to be read on
+    /// `bg`. The terminal's own background isn't known, so there a card's
+    /// stands for it: that one is nearer to the text, so what reads on it
+    /// reads on the terminal's too.
+    #[must_use]
+    pub fn readable(&self, color: Color, bg: Color) -> Color {
+        let known = matches!(bg, Color::Rgb(..));
+        let bg = if known { bg } else { self.map.node_bg };
+        let reads = |color: &Color| contrast(*color, bg).is_none_or(|it| it >= LEAST_CONTRAST);
+        (0..=WHOLE)
+            .step_by(STEP)
+            .map(|share| mix(color, self.fg, share))
+            .find(reads)
+            .unwrap_or(color)
+    }
+
+    /// The theme's muted color on `bg`, as [`Self::readable`] has it: how
+    /// faint it is depends on what is behind it.
+    #[must_use]
+    pub fn muted_on(&self, bg: Color) -> Color {
+        self.readable(self.plugin_fg(PluginRole::Muted), bg)
+    }
+}
+
 /// The contrast of two colors; `None` when one is the terminal's own.
 pub(crate) fn contrast(a: Color, b: Color) -> Option<f64> {
     let (a, b) = (luminance(a)?, luminance(b)?);
@@ -70,6 +95,17 @@ mod tests {
         assert!((contrast(black, white).unwrap() - 21.0).abs() < 0.01);
         assert!((contrast(white, white).unwrap() - 1.0).abs() < 0.01);
         assert_eq!(contrast(Color::Reset, white), None);
+    }
+
+    #[test]
+    fn muted_text_reads_on_every_background_of_a_map() {
+        let theme = UiTheme::default();
+        for bg in [theme.map.node_bg, theme.map.selected_bg] {
+            let found = contrast(theme.muted_on(bg), bg).unwrap();
+            assert!(found >= LEAST_CONTRAST, "{found} on {bg:?}");
+        }
+        assert_eq!(theme.bg, Color::Reset);
+        assert_eq!(theme.muted_on(theme.bg), theme.muted_on(theme.map.node_bg));
     }
 
     #[test]
