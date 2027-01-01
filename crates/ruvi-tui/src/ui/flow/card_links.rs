@@ -4,6 +4,7 @@
 //! plain ones it shares a line with.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::rc::Rc;
 
 use ruvi_core::flow::map::{CARD_COLUMN_GAP, MapBox, MapLayout, MapLink, MapShape};
 use ruvi_core::flow::{FlowBorder, FlowStyle};
@@ -12,8 +13,8 @@ use unicode_width::UnicodeWidthStr;
 use crate::ui::grid::{CellGrapheme, CellGrid, CellModifiers, Color};
 use crate::ui::render::{UiTheme, mix};
 
-use super::card_beside::draw_beside;
 use super::card_joints::{Joints, Side};
+use super::card_links_cache::resolve_links;
 use super::card_route::ALL_LOOKS;
 use super::layers::style_color;
 use super::map::{Canvas, PIPE_DOWN, PIPE_GLYPHS, PIPE_LEFT, PIPE_RIGHT, PIPE_UP, put};
@@ -64,7 +65,7 @@ pub(super) struct Pipe {
 
 /// Where the columns of cards of a map start and end.
 #[derive(Clone)]
-struct Gaps {
+pub(super) struct Gaps {
     starts: BTreeSet<usize>,
     ends: BTreeSet<usize>,
 }
@@ -138,6 +139,30 @@ impl<'a> Pipes<'a> {
             joints: Joints::default(),
             looks: ALL_LOOKS,
         }
+    }
+
+    /// Rebuilds a [`Pipes`] handle from cached base state for routing
+    /// selected-card overlays without rescanning boxes or column gaps.
+    pub(super) fn from_cached(
+        map: &'a MapLayout,
+        cells: BTreeMap<(usize, usize), Pipe>,
+        joints: Joints,
+        gaps: Gaps,
+    ) -> Self {
+        Self {
+            cells,
+            gaps,
+            boxes: &map.boxes,
+            size: (map.width, map.height),
+            detour: map.line_detour,
+            joints,
+            looks: ALL_LOOKS,
+        }
+    }
+
+    /// Splits a populated [`Pipes`] into its reusable cached parts.
+    pub(super) fn into_parts(self) -> (BTreeMap<(usize, usize), Pipe>, Joints, Gaps) {
+        (self.cells, self.joints, self.gaps)
     }
 
     /// Adds `new` at map cell `at`. Links of one rank join there; else the
@@ -363,26 +388,9 @@ pub(super) fn draw_links(
     canvas: Canvas,
     grid: &mut CellGrid,
     theme: &UiTheme,
-) -> Joints {
-    let mut pipes = Pipes::new(map);
-    // Those with a style between two cards go last: they keep off the others.
-    let mut beside: BTreeMap<usize, Vec<&MapLink>> = BTreeMap::new();
-    for link in &map.links {
-        let Some((from, to)) = ends(map, link) else {
-            continue;
-        };
-        let rank = match link.style {
-            FlowStyle::Default | FlowStyle::Muted => Rank::Plain,
-            _ if !link.tree => {
-                beside.entry(link.from).or_default().push(link);
-                continue;
-            }
-            _ => Rank::Styled,
-        };
-        pipes.link(from, to, rank, link_color(link.style, theme));
-    }
-    draw_beside(&mut pipes, map, beside.into_values().collect(), theme);
-    for (at, pipe) in pipes.cells {
+) -> Rc<Joints> {
+    let (cells, joints) = resolve_links(map, theme);
+    for (&at, &pipe) in cells.as_ref() {
         let glyphs = if pipe.rank == Rank::Plain {
             PIPE_GLYPHS
         } else {
@@ -399,7 +407,7 @@ pub(super) fn draw_links(
             );
         }
     }
-    pipes.joints
+    joints
 }
 
 /// Writes the label of each link between two cards under its line, clear of
