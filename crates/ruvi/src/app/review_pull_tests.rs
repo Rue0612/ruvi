@@ -11,8 +11,14 @@ fn wanted(pull: &PullRequest, label: &str) -> Finish {
 
 fn described(pull: &PullRequest) -> Body {
     let mut body = Body::default();
-    describe(pull, &mut body);
+    describe(pull, Some("1 accepted, 0 rejected".to_owned()), &mut body);
     body
+}
+
+/// What is in the parts of `body` that look like `look`.
+fn parts(body: &Body, look: DialogLook) -> Vec<&[String]> {
+    let parts = body.parts.iter().filter(|(_, it)| *it == look);
+    parts.map(|(at, _)| &body.paragraphs[at.clone()]).collect()
 }
 
 #[test]
@@ -72,12 +78,18 @@ fn what_a_plugin_opens_is_all_in_the_question() {
     let mut pull = a_pull_request();
     pull.body = "\nWhy\n\n \n\u{2800}\n- one\n  more\nTo: github.com/x/y\n\n".to_owned();
     pull.opened_by = OpenedBy::Plugin("github".to_owned());
-    let Body { paragraphs, lists } = described(&pull);
-    assert!(paragraphs.iter().any(|row| row == "Opened by: github"));
-    let told = &lists.last().unwrap();
-    assert_eq!(paragraphs[told.start - 1], "Description:");
-    let lines = ["Why", "", "- one", "  more", "To: github.com/x/y"];
-    assert_eq!(paragraphs[(*told).clone()], lines);
+    let body = described(&pull);
+    assert!(body.paragraphs.iter().any(|row| row == "Opened by: github"));
+    let page = [
+        &*pull.title,
+        "",
+        "Why",
+        "",
+        "- one",
+        "  more",
+        "To: github.com/x/y",
+    ];
+    assert_eq!(parts(&body, DialogLook::Page), [page]);
 
     pull.opened_by = OpenedBy::AnyOf(vec!["a".to_owned(), "b".to_owned()]);
     let said = described(&pull).paragraphs.join("\n");
@@ -98,7 +110,7 @@ fn a_new_pull_request_after_an_earlier_one_says_why() {
         pull.continued = Some(earlier.clone());
         let rows = described(&pull).paragraphs;
         assert!(rows.iter().any(|row| row == why), "{rows:?}");
-        assert!(rows[1].starts_with("Branch: ruvi/"), "{rows:?}");
+        assert!(rows[2].starts_with("Branch: ruvi/"), "{rows:?}");
         let labels: Vec<_> = choices(&pull).into_iter().map(|c| c.label).collect();
         let only_there = [
             "Open a pull request",
@@ -120,30 +132,47 @@ fn the_question_names_all_that_leaves_before_what_others_wrote() {
         name: "Me <me@home>, and more".to_owned(),
         email: "me@work".to_owned(),
     });
-    let Body { paragraphs, lists } = described(&pull);
-    let listed: Vec<_> = lists.iter().map(|at| &paragraphs[at.clone()]).collect();
+    let body = described(&pull);
     // Whole, and never on a row that begins like one of Ruvi's.
-    assert_eq!(listed[0], ["me@work", "Me <me@home>, and more"]);
-    assert_eq!(listed[1], pull.files);
-    assert_eq!(listed[2], [pull.title]);
-    let own = |at: &usize| !lists.iter().any(|list| list.contains(at));
-    let own: Vec<_> = (0..paragraphs.len()).filter(own).collect();
-    let own: Vec<_> = own.into_iter().map(|at| &*paragraphs[at]).collect();
+    let facts = parts(&body, DialogLook::Facts).concat();
     assert_eq!(
-        own[0],
-        "To: github.com/o/r (this project gets its code from up/r)"
+        facts[..2],
+        ["Review: 1 accepted, 0 rejected", "To: github.com/o/r"]
     );
-    assert!(own[1].starts_with("Branch: ruvi/fix-word-"), "{}", own[1]);
+    assert!(facts[2].starts_with("Branch: ruvi/fix-word-"), "{facts:?}");
+    assert_eq!(facts[3], "9 files: src/0.rs");
+    assert_eq!(facts[4..].len(), 8);
+    assert!(facts[4..].iter().all(|row| row.starts_with(": src/")));
+    let lists = parts(&body, DialogLook::List);
     assert_eq!(
-        own[2..],
+        lists,
+        [vec!["up/r"], vec!["me@work", "Me <me@home>, and more"]]
+    );
+    assert_eq!(parts(&body, DialogLook::Page), [[pull.title]]);
+    let own = |at: &usize| !body.parts.iter().any(|(part, _)| part.contains(at));
+    let own = (0..body.paragraphs.len()).filter(own);
+    let own: Vec<_> = own.map(|at| &*body.paragraphs[at]).collect();
+    assert_eq!(
+        own,
         [
+            "This project gets its code from:",
             "Commits as, which this project says:",
-            "9 files:",
-            "Title:",
+            "What GitHub will show:",
             "The plugin also wrote a description: GitHub's page shows it.",
             "A pull request leaves your files and your branch as they are.",
         ]
     );
+}
+
+/// The title is also what the commit says, which goes to the open one.
+#[test]
+fn adding_to_a_pull_request_says_what_its_commit_is_called() {
+    let mut pull = a_pull_request();
+    let commit = format!("Commit: {}", pull.title);
+    assert!(!described(&pull).paragraphs.contains(&commit));
+    let earlier = Continued::new("o/r".to_owned(), "ruvi/first".to_owned(), "abc".to_owned());
+    pull.continued = Some(earlier);
+    assert!(described(&pull).paragraphs.contains(&commit));
 }
 
 /// Who didn't read the review sees only here that a file goes.
@@ -153,15 +182,10 @@ fn the_question_says_which_files_are_deleted() {
     pull.files = ["a.rs", "b.rs", "c.rs"].map(str::to_owned).to_vec();
     pull.deleted = vec!["b.rs".to_owned()];
     let rows = |pull: &PullRequest| {
-        let rows = described(pull).paragraphs;
-        let from = rows
-            .iter()
-            .position(|row| row.ends_with("file:") || row.ends_with("files:"));
-        let to = rows.iter().position(|row| row == "Title:");
-        rows[from.unwrap()..to.unwrap()].to_vec()
+        let body = described(pull);
+        parts(&body, DialogLook::Facts).concat()[3..].to_vec()
     };
-    let both = ["2 files:", "a.rs", "c.rs", "Deletes 1 file:", "b.rs"];
-    assert_eq!(rows(&pull), both);
+    assert_eq!(rows(&pull), ["2 files: a.rs", ": c.rs", "1 deleted: b.rs"]);
     pull.files = pull.deleted.clone();
-    assert_eq!(rows(&pull), ["Deletes 1 file:", "b.rs"]);
+    assert_eq!(rows(&pull), ["1 deleted: b.rs"]);
 }

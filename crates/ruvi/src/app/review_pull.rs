@@ -2,7 +2,7 @@
 //! question that shows all that leaves the computer, and sending it without
 //! stopping the editor.
 
-use ruvi_core::overlays::{BLANK_PATTERN, DialogChoice};
+use ruvi_core::overlays::{BLANK_PATTERN, DialogChoice, DialogLook};
 use ruvi_core::pull_request::{Identity, Standing, branch_for};
 
 use super::dialog::DialogResolution;
@@ -60,37 +60,81 @@ pub(super) enum Finish {
     Nothing,
 }
 
-/// Adds to `body` what leaves the computer and where it goes. What Ruvi knows
-/// comes before what others wrote, which is whole and in lists: a row of it
-/// can't look like one of Ruvi's.
-pub(super) fn describe(pull: &PullRequest, body: &mut Body) {
+/// Adds to `body` what leaves the computer and where it goes, after what was
+/// `answered` in the review. What Ruvi knows comes before what others wrote,
+/// which is whole and in parts: a row of it can't look like one of Ruvi's.
+pub(super) fn describe(pull: &PullRequest, answered: Option<String>, body: &mut Body) {
     let to = &pull.to;
     let base = &to.base;
-    let source = to.gets_from.as_ref();
-    let source = source.map(|from| format!(" (this project gets its code from {from})"));
-    let source = source.unwrap_or_default();
-    body.say(format!("To: github.com/{}{source}", to.repository));
-    body.say(match pull.adds_to() {
+    let mut facts: Vec<_> = answered
+        .map(|it| format!("Review: {it}"))
+        .into_iter()
+        .collect();
+    facts.push(format!("To: github.com/{}", to.repository));
+    facts.push(match pull.adds_to() {
         None => format!("Branch: {} into {base}", branch_for(&pull.title)),
-        Some(earlier) => format!(
-            "Adds to: {} into {base} (if merged: a new branch)",
-            earlier.branch
-        ),
+        Some(earlier) => format!("Adds to: {} into {base}", earlier.branch),
     });
+    if pull.adds_to().is_some() {
+        facts.push(format!("Commit: {}", pull.title));
+    }
+    if let OpenedBy::Plugin(plugin) = &pull.opened_by {
+        facts.push(format!("Opened by: {plugin}"));
+    }
+    let is_deleted = |file: &&String| pull.deleted.contains(file);
+    let (deleted, written): (Vec<_>, Vec<_>) = pull.files.iter().partition(is_deleted);
+    facts.extend(named_files(written, "file", "files"));
+    facts.extend(named_files(deleted, "deleted", "deleted"));
+    body.part(DialogLook::Facts, facts);
+    say_what_is_unusual(pull, body);
+    body.say(if pull.adds_to().is_some() {
+        "If the earlier one is merged first, a new one opens:"
+    } else {
+        "What GitHub will show:"
+    });
+    let mut page = vec![pull.title.clone()];
+    // Whole when nobody shows it again before it is on GitHub.
+    let whole = matches!(pull.opened_by, OpenedBy::Plugin(_));
+    if whole && !pull.body.is_empty() {
+        page.push(String::new());
+        page.extend(with_single_gaps(&pull.body));
+    }
+    body.part(DialogLook::Page, page);
+    if !whole && !pull.body.is_empty() {
+        body.say("The plugin also wrote a description: GitHub's page shows it.");
+    }
+    body.say("A pull request leaves your files and your branch as they are.");
+}
+
+/// How many `files` there are, and each of them, as one fact.
+fn named_files(files: Vec<&String>, one: &str, more: &str) -> Vec<String> {
+    let count = files.len();
+    let name = |(at, file): (usize, &String)| match (at, count) {
+        (0, 1) => format!("1 {one}: {file}"),
+        (0, _) => format!("{count} {more}: {file}"),
+        _ => format!(": {file}"),
+    };
+    files.into_iter().enumerate().map(name).collect()
+}
+
+/// Adds to `body` what most pull requests don't have.
+fn say_what_is_unusual(pull: &PullRequest, body: &mut Body) {
+    let to = &pull.to;
+    if let Some(from) = &to.gets_from {
+        body.say("This project gets its code from:");
+        body.list([from.clone()]);
+    }
     match pull.continued.as_ref().map(|earlier| earlier.standing) {
         Some(Standing::Merged) => body.say(MERGED),
         Some(Standing::Closed) => body.say(CLOSED),
         Some(Standing::Open) | None => {}
     }
-    match &pull.opened_by {
-        OpenedBy::User => {}
-        OpenedBy::Plugin(plugin) => body.say(format!("Opened by: {plugin}")),
-        OpenedBy::AnyOf(plugins) => {
-            body.say("Opened by: you, on GitHub's page. More than one plugin could:");
-            body.list(plugins.iter().cloned());
-        }
+    if let OpenedBy::AnyOf(plugins) = &pull.opened_by {
+        body.say("You open it on GitHub's page. More than one plugin could:");
+        body.list(plugins.iter().cloned());
     }
     if pull.brings_newest {
+        let base = &to.base;
         body.say(format!(
             "Brings the newest code of {base} into that branch."
         ));
@@ -99,38 +143,6 @@ pub(super) fn describe(pull: &PullRequest, body: &mut Body) {
         body.say("Commits as, which this project says:");
         body.list([email.clone(), name.clone()]);
     }
-    let is_deleted = |file: &&String| pull.deleted.contains(file);
-    let (deleted, written): (Vec<_>, Vec<_>) = pull.files.iter().partition(is_deleted);
-    for (does, files) in [("", written), ("Deletes ", deleted)] {
-        match files.len() {
-            0 => continue,
-            1 => body.say(format!("{does}1 file:")),
-            n => body.say(format!("{does}{n} files:")),
-        }
-        body.list(files.into_iter().cloned());
-    }
-    body.say("Title:");
-    body.list([pull.title.clone()]);
-    describe_text(pull, body);
-    body.say("A pull request leaves your files and your branch as they are.");
-}
-
-/// Adds the description to `body`: whole when nobody shows it again before it
-/// is on GitHub.
-fn describe_text(pull: &PullRequest, body: &mut Body) {
-    if pull.body.is_empty() {
-        return;
-    }
-    if !matches!(pull.opened_by, OpenedBy::Plugin(_)) {
-        body.say("The plugin also wrote a description: GitHub's page shows it.");
-        return;
-    }
-    body.say(if pull.adds_to().is_some() {
-        "Description, if it opens a new one:"
-    } else {
-        "Description:"
-    });
-    body.list(with_single_gaps(&pull.body));
 }
 
 /// The lines of `text`, where any run of blank ones is one empty line between

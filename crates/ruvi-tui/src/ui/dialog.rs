@@ -15,10 +15,8 @@ use crate::ui::responsive::wrap_text as wrap;
 
 #[path = "dialog_text.rs"]
 mod text;
-use text::{Line, plain, question};
+use text::{Line, MAX_TEXT_WIDTH, draw_line, plain, question};
 
-/// Widest dialog text, without the block's edges.
-const DIALOG_MAX_TEXT_WIDTH: usize = 64;
 /// Columns between a shortcut letter and its answer.
 const DIALOG_SHORTCUT_GAP: usize = 2;
 /// The dialog's last line: the keys every choice dialog reads.
@@ -155,7 +153,7 @@ fn dialog_rows(
     let answers = dialog.choices.len();
     let lines = question.len();
     let separator = usize::from(lines > 0);
-    let readable = question.iter().all(|line| width(&line.text) <= text_width);
+    let readable = question.iter().all(|line| line.width() <= text_width);
     if !readable || room == 0 {
         return (vec![DialogRow::TooSmall], None);
     }
@@ -240,16 +238,14 @@ fn dialog_layout(dialog: &DialogSnapshot, cols: u16, rows: u16) -> Option<Dialog
     let key_cols = key_cols(&dialog.choices);
     let title = marked_title(dialog);
     let asker = asker(dialog);
-    let longest = dialog
-        .body
-        .iter()
-        .map(|p| text::widest(p))
-        .chain(dialog.choices.iter().map(|c| key_cols + width(&c.label)))
+    let answers = dialog.choices.iter().map(|c| key_cols + width(&c.label));
+    let longest = answers
         .chain([keys_width(&DIALOG_KEYS), head_width(&title, &asker)])
         .max()
-        .unwrap_or(0);
+        .unwrap_or(0)
+        .min(MAX_TEXT_WIDTH);
     let text_width = longest
-        .min(DIALOG_MAX_TEXT_WIDTH)
+        .max(text::widest(dialog))
         .min(usize::from(cols - edges));
     let question = question(dialog, text_width);
     let screen = usize::from(rows);
@@ -415,15 +411,10 @@ fn draw_row(
             let text = DIALOG_TOO_SMALL.to_owned();
             (text, theme.more_msg_fg, CellModifiers::NONE, true)
         }
-        DialogRow::Text(line) => match theme.care_fg(dialog.kind).filter(|_| line.warns) {
-            Some(fg) => (line.text.clone(), fg, CellModifiers::BOLD, false),
-            None => (
-                line.text.clone(),
-                theme.float_fg,
-                CellModifiers::NONE,
-                false,
-            ),
-        },
+        DialogRow::Text(line) => {
+            draw_line(line, dialog.kind, at, layout.text_width, grid, theme);
+            return false;
+        }
     };
     let span = [(text, fg, modifiers)];
     put_spans(grid, row, at.1, &span, layout.text_width, theme.block_bg());

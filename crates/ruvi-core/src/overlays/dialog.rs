@@ -27,8 +27,8 @@ pub struct DialogSnapshot {
     pub kind: DialogKind,
     /// Paragraphs of the question; the renderer wraps them.
     pub body: Vec<String>,
-    /// Which paragraphs are lists, each under the one before it.
-    pub lists: Vec<Range<usize>>,
+    /// Which paragraphs are more than a paragraph, in order.
+    pub parts: Vec<DialogPart>,
     /// The answers, in order. Never empty.
     pub choices: Vec<DialogChoice>,
     /// Index of the selected answer.
@@ -38,6 +38,22 @@ pub struct DialogSnapshot {
     /// How much of the question the user could read so far.
     reading: Reading,
 }
+
+/// What some paragraphs of a question are together. None of their rows can
+/// look like a paragraph of the question's own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DialogLook {
+    /// A list, under the paragraph before it.
+    List,
+    /// Facts, one per paragraph: a name, `: ` and what it is. One without a
+    /// name goes on with the fact before it.
+    Facts,
+    /// A page as others will see it: its title, and then Markdown.
+    Page,
+}
+
+/// The paragraphs in the range, and what they are.
+pub type DialogPart = (Range<usize>, DialogLook);
 
 /// How careful the answer to a [`DialogSnapshot`] needs to be. A frontend
 /// shows it with a mark and words, never with color alone.
@@ -270,7 +286,7 @@ impl DialogSnapshot {
             asker: None,
             kind: DialogKind::Plain,
             body,
-            lists: Vec::new(),
+            parts: Vec::new(),
             choices,
             selected: cancel,
             cancel,
@@ -280,8 +296,15 @@ impl DialogSnapshot {
 
     /// The same dialog with the paragraphs of each of `lists` as a list.
     #[must_use]
-    pub fn with_lists(mut self, lists: Vec<Range<usize>>) -> Self {
-        self.lists = lists;
+    pub fn with_lists(self, lists: Vec<Range<usize>>) -> Self {
+        let lists = lists.into_iter().map(|list| (list, DialogLook::List));
+        self.with_parts(lists.collect())
+    }
+
+    /// The same dialog with `parts`, which don't overlap.
+    #[must_use]
+    pub fn with_parts(mut self, parts: Vec<DialogPart>) -> Self {
+        self.parts = parts;
         self
     }
 

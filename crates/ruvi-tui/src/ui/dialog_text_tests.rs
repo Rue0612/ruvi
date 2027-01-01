@@ -1,6 +1,7 @@
-use ruvi_core::overlays::{DialogChoice, DialogSnapshot};
+use ruvi_core::overlays::{DialogChoice, DialogLook, DialogSnapshot};
 
-use super::question;
+use super::{Ink, Line, question};
+use crate::ui::block::BAR;
 use crate::ui::dialog::render_dialog;
 use crate::ui::grid::CellGrid;
 use crate::ui::render::UiTheme;
@@ -9,6 +10,18 @@ fn screen(grid: &CellGrid) -> Vec<String> {
     (0..grid.height())
         .map(|row| grid.row_raw_text(row))
         .collect()
+}
+
+fn text_of(line: &Line) -> String {
+    line.spans.iter().map(|(text, _)| text.as_str()).collect()
+}
+
+/// The lines of a question that is only `body`, which looks like `look`.
+fn lines_of(body: &[&str], look: DialogLook, width: usize) -> Vec<Line> {
+    let whole = 0..body.len();
+    let body = body.iter().map(ToString::to_string).collect();
+    let d = DialogSnapshot::new("A question", body, vec![DialogChoice::new("No", None)], 0);
+    question(&d.with_parts(vec![(whole, look)]), width)
 }
 
 /// Each paragraph follows an empty row, so what one begins in the middle of
@@ -79,7 +92,7 @@ fn a_list_keeps_the_start_of_its_rows() {
     );
     let rows: Vec<_> = question(&d.with_lists(vec![0..3, 3..6]), 7)
         .into_iter()
-        .map(|line| line.text)
+        .map(|line| text_of(&line))
         .collect();
     let under = ["    und", "    er", "    it"];
     assert_eq!(rows[..1], ["  - one"]);
@@ -127,4 +140,117 @@ fn blanks_do_not_make_rows_in_the_title() {
     let text = screen(&grid).join("\n");
     assert!(text.contains("Open it? Nothing else"), "{text}");
     assert!(text.contains("Plugin a b"), "{text}");
+}
+
+/// What others wrote never starts where a name of Ruvi's does.
+#[test]
+fn facts_are_beside_their_names() {
+    let long = format!(": To: {}", "x".repeat(40));
+    let body = ["To: github.com/o/r", "2 files: a: b.rs", &long];
+    let lines = lines_of(&body, DialogLook::Facts, 40);
+    let rows: Vec<_> = lines.iter().map(text_of).collect();
+    assert_eq!(rows[..2], ["To       github.com/o/r", "2 files  a: b.rs"]);
+    assert!(rows[2..].len() > 1);
+    assert!(rows[2..].iter().all(|row| row.starts_with(&" ".repeat(9))));
+    assert_eq!(lines[0].spans[0], ("To".to_owned(), Ink::Name));
+}
+
+/// On a narrow screen a fact goes under its name.
+#[test]
+fn facts_need_no_wide_screen() {
+    let lines = lines_of(&["Opened by: github", ": more"], DialogLook::Facts, 20);
+    let rows: Vec<_> = lines.iter().map(text_of).collect();
+    assert_eq!(rows, ["Opened by", "  github", "  more"]);
+}
+
+#[test]
+fn a_page_shows_its_marks_as_looks() {
+    let body = [
+        "# Not `code`",
+        "",
+        "## Changes",
+        "",
+        "- Saves it all",
+        "  `save` in a.rs",
+    ];
+    let lines = lines_of(&body, DialogLook::Page, 18);
+    assert!(lines.iter().all(|line| line.on_page));
+    let rows: Vec<_> = lines.iter().map(text_of).collect();
+    let expected = [
+        "",
+        "# Not `code`",
+        "",
+        "Changes",
+        "",
+        "• Saves it all",
+        "  save in a.rs",
+        "",
+    ];
+    assert_eq!(rows, expected);
+    let has = |row: usize, text: &str, ink| lines[row].spans.contains(&(text.to_owned(), ink));
+    assert!(has(1, "# Not `code`", Ink::Title), "{lines:?}");
+    assert!(has(3, "Changes", Ink::Heading), "{lines:?}");
+    assert!(has(6, "save", Ink::Code), "{lines:?}");
+}
+
+/// What GitHub hides, or makes something else of, is there to read.
+#[test]
+fn a_page_keeps_every_other_mark() {
+    for line in [
+        "[a](https://x.example)",
+        "<!-- hidden -->",
+        "**bold** ~~gone~~",
+        "> quote",
+        "#12",
+        "####### seven",
+        "    # code",
+        "&commat;rue",
+    ] {
+        let rows = lines_of(&["Title", line], DialogLook::Page, 60);
+        assert_eq!(text_of(&rows[2]).trim(), line.trim());
+    }
+    let rows = lines_of(&["Title", "a\u{200b}b"], DialogLook::Page, 60);
+    assert_eq!(text_of(&rows[2]), "a<U+200B>b");
+}
+
+/// Backticks that could pair with those of another line leave all marks: a
+/// heading inside a block of code is none.
+#[test]
+fn a_page_with_unsure_marks_keeps_all_of_them() {
+    for unsure in ["```", "~~~", "one ` only", "\\`a`", "``a``"] {
+        let body = ["Title", unsure, "# x", "- `y`"];
+        let rows = lines_of(&body, DialogLook::Page, 60);
+        let rows: Vec<_> = rows[2..5].iter().map(text_of).collect();
+        assert_eq!(rows, [unsure, "# x", "- `y`"]);
+    }
+}
+
+/// Every row of a page has its background and its bar, so none of it looks
+/// like the question's own.
+#[test]
+fn a_page_is_apart_from_the_question() {
+    let theme = UiTheme::default();
+    let body = ["Ruvi says:", "Title", "Text", "Ruvi says more."].map(String::from);
+    let no = DialogChoice::new("No", None);
+    let d = DialogSnapshot::new("A question", body.into(), vec![no], 0);
+    let mut grid = CellGrid::new(60, 30);
+    render_dialog(
+        &d.with_parts(vec![(1..3, DialogLook::Page)]),
+        &mut grid,
+        &theme,
+    );
+    let text = screen(&grid);
+    let row_of = |has: &str| text.iter().position(|row| row.contains(has)).unwrap();
+    let first = row_of("Ruvi says:");
+    let col = text[first].chars().take_while(|c| *c != 'R').count();
+    let cell = |row: usize| {
+        let (row, col) = (u16::try_from(row).unwrap(), u16::try_from(col).unwrap());
+        grid.cells()[usize::from(row * grid.width() + col)].clone()
+    };
+    let bar = BAR.chars().next().unwrap();
+    for row in first + 2..row_of("Ruvi says more.") - 1 {
+        assert_eq!(text[row].chars().nth(col), Some(bar), "{text:#?}");
+        assert_eq!(cell(row).bg, theme.page_bg());
+    }
+    assert_eq!(cell(first).bg, theme.block_bg());
 }
