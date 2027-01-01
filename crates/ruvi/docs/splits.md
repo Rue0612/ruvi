@@ -30,19 +30,31 @@ Every open file has a tab, and no file stays open out of sight.
 - Closing the last window of a file closes the file. With unsaved changes, Ruvi asks first: save, close without saving, or cancel
 - Files changed in the background, such as by a rename, get tabs at the end of the bar, unsaved. You stay where you are, and `:wa` saves them all
 
+## Closing Old Files (`close-old-files`)
+
+With `max_file_tabs = 10` in `config.toml`, opening an eleventh file closes the one you used longest ago. `0`, the default, closes none. It happens in Normal mode, never while a command is half typed or a question is open.
+
+These stay open, even if more than the limit are left:
+
+- The current tab, and a tab that shows two files side by side
+- A file with unsaved changes, or whose text on disk changed or is gone
+- A file you keep with `<leader>k`, `:pin`, a double click on its tab or `:tabnew`, or that you named on the command line
+
+Tabs without a file, such as a plugin's, don't count. A file closes as with `:tabc`: `u` no longer goes back after you open it again, unless `[history.undo]` is on (`:help persistence`).
+
 ## Preview Tab (`preview-tab`)
 
 A file you only look at shares one tab: the next file you open takes it over, and the one there closes. Its mark is dotted (`┋`) and its name italic.
 
 When a file enters it, the tab types the word `preview` next to the mark, and erases it after 2 seconds (`tab_preview_hold`, in milliseconds). Any key skips it, and the mouse over the tab shows it again. With `tab_preview_animation = false` in `config.toml` the word stays.
 
-A file keeps its tab once you edit it or pin it with `<leader>k`, `:pin` or a double click on the tab. Files named on the command line or with `:tabnew` keep theirs from the start. The action is `tab.pin`.
+A file keeps its tab once you edit it or pin it with `<leader>k`, `:pin` or a double click on the tab. Files named on the command line or with `:tabnew` keep theirs from the start. It then also stays when old files close (`:help close-old-files`). The action is `tab.pin`.
 
 ## Tabpages
 
 - `:tabnew [file]` (`:tabe`) — New tab, or the tab the file already has
 - `:tabc` (`:tabclose`) — Close the tab and its files
-- `:pin` — Keep the preview tab (`:help preview-tab`)
+- `:pin` — Keep this tab: it is no preview, and it stays when old files close (`:help preview-tab`)
 - `gt` / `:tabn` / `:bn` — Next tab; `3gt` goes to the third tab
 - `gT` / `:tabp` / `:bp` — Previous tab; `3gT` goes three back
 

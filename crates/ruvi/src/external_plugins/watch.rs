@@ -4,7 +4,7 @@
 use ruvi_core::editor::EditorState;
 use ruvi_core::plugin_api::STATE_EVENT_NAMES;
 use ruvi_modal::ModalEngine;
-use ruvi_protocols::plugin::{ViewRef, methods};
+use ruvi_protocols::plugin::methods;
 use ruvi_protocols::plugin_host::PluginState;
 
 use super::views::{Outgoing, PluginViews};
@@ -84,12 +84,9 @@ impl Externals {
                     self.host
                         .notify(&plugin, methods::UI_RESIZED, super::to_value(&params));
                 }
-                Outgoing::Closed { plugin, view } => {
-                    self.host.notify(
-                        &plugin,
-                        methods::UI_CLOSED,
-                        super::to_value(&ViewRef { view }),
-                    );
+                Outgoing::Closed { plugin, params } => {
+                    self.host
+                        .notify(&plugin, methods::UI_CLOSED, super::to_value(&params));
                 }
             }
         }

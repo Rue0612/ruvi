@@ -60,12 +60,13 @@ impl ChatTab {
     /// Moves the selection to the cursor when a search moved it in the
     /// chat's buffer since the selection last matched it.
     fn reconcile(&self, view: &mut ChatView, editor: &EditorState, layout: &ChatLayout) {
+        let rows = self.area(editor).height;
         if editor.active_buffer_id() != self.mirror.buffer || editor.cursor() == self.mirror.cursor
         {
             return;
         }
         if let Some(row) = self.row_at_cursor(editor, layout) {
-            view.select_row(layout, row);
+            view.select_row(layout, row, rows);
         }
     }
 
@@ -281,9 +282,9 @@ impl ChatTabs {
         {
             let layout = chat.layout_for(area.width);
             match step {
-                ChatStep::Down => view.down(&layout, options.how, max),
+                ChatStep::Down => view.down(&layout, options.how, max, area.height),
                 ChatStep::Up => view.up(&layout, options.how, max),
-                ChatStep::First => view.first(&layout),
+                ChatStep::First => view.first(&layout, area.height),
                 ChatStep::Last => view.last(&layout),
                 ChatStep::Scroll(rows) => view.scroll(&layout, rows, area.height),
                 ChatStep::HalfPage(down) => {
