@@ -25,7 +25,6 @@ fn input(width: u16) -> ModernInput<'static> {
         icons: false,
         git_head: Some("main"),
         diagnostics: [0; 4],
-        letters: false,
         full_path: Some("/home/rue/ruvi/src/main.rs"),
         relative_path: Some("src/main.rs"),
         view: false,
@@ -62,18 +61,46 @@ fn problems_are_blocks_after_the_name() {
     i.diagnostics = [2, 1, 3, 0];
     let pieces = modern_pieces(&i);
     let text = line(&pieces);
-    assert!(text.contains("/main.rs  2   1  I3 "), "{text:?}");
+    assert!(text.contains("/main.rs  E2   W1  I3 "), "{text:?}");
     assert_eq!(
         roles(&pieces, Role::Problems(DiagnosticSeverity::Error)),
-        [" 2 "]
+        [" E2 "]
     );
     assert_eq!(
         roles(&pieces, Role::Problems(DiagnosticSeverity::Warn)),
-        [" 1 "]
+        [" W1 "]
     );
-    i.letters = true;
-    let text = line(&modern_pieces(&i));
-    assert!(text.contains("/main.rs  E2   W1  I3 "), "{text:?}");
+}
+
+#[test]
+fn single_severity_problems_keep_their_letter_prefix() {
+    let mut errors_only = input(150);
+    errors_only.diagnostics = [2, 0, 0, 0];
+    let pieces = modern_pieces(&errors_only);
+    let text = line(&pieces);
+    assert!(text.contains("/main.rs  E2  "), "{text:?}");
+    assert_eq!(
+        roles(&pieces, Role::Problems(DiagnosticSeverity::Error)),
+        [" E2 "]
+    );
+    assert_eq!(
+        roles(&pieces, Role::Problems(DiagnosticSeverity::Warn)),
+        [""; 0]
+    );
+
+    let mut warns_only = input(150);
+    warns_only.diagnostics = [0, 3, 0, 0];
+    let pieces = modern_pieces(&warns_only);
+    let text = line(&pieces);
+    assert!(text.contains("/main.rs  W3  "), "{text:?}");
+    assert_eq!(
+        roles(&pieces, Role::Problems(DiagnosticSeverity::Error)),
+        [""; 0]
+    );
+    assert_eq!(
+        roles(&pieces, Role::Problems(DiagnosticSeverity::Warn)),
+        [" W3 "]
+    );
 }
 
 #[test]
@@ -141,7 +168,7 @@ fn narrow_windows_keep_problems_and_search_counts() {
         i.search = Some((3, 7));
         let text = line(&modern_pieces(&i));
         assert_eq!(text_width(&text), usize::from(width), "{width}: {text:?}");
-        assert!(text.contains(" 2   1  "), "{width}: {text:?}");
+        assert!(text.contains(" E2   W1  "), "{width}: {text:?}");
         assert!(text.contains(" 3/7 "), "{width}: {text:?}");
         assert!(text.ends_with(" 12:5  "), "{width}: {text:?}");
     }

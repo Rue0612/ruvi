@@ -100,8 +100,6 @@ pub(crate) struct ModernInput<'a> {
     pub git_counts: GitCounts,
     /// Diagnostics of the buffer by severity (`E`, `W`, `I`, `H`).
     pub diagnostics: [usize; 4],
-    /// There are no colors: letters say the severity of a count.
-    pub letters: bool,
     /// Absolute path (`%F`), `None` for an unnamed buffer.
     pub full_path: Option<&'a str>,
     /// Path relative to the working directory (`%f`).
@@ -228,7 +226,7 @@ fn select_modern_sections(input: &ModernInput<'_>) -> ModernSections {
     let (long, short, kind) = mode_info(input.mode);
     let (mode_short, mode_long) = (group(&[short]), group(&[long]));
     let macro_rec_full = format_macro_recording(input.macro_recording);
-    let problems = problem_pieces(input.diagnostics, input.letters);
+    let problems = problem_pieces(input.diagnostics);
     let git_prefix = if input.icons { "\u{e725} " } else { "Git " };
     let git_head = input.git_head.map(|h| if h.is_empty() { "-" } else { h });
     let git_full = git_head

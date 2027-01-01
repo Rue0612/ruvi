@@ -6,10 +6,10 @@ use ruvi_core::git_signs::GitCounts;
 
 use super::{GitCount, Piece, Role};
 
-/// The counts of errors and warnings as blocks, and those of infos and hints
-/// as text (`I1 H2`), without the zeros. `letters` says the severity in the
-/// blocks too. What comes before ends in a blank, and so does this.
-pub(super) fn problem_pieces(counts: [usize; 4], letters: bool) -> Vec<Piece> {
+/// The counts of errors and warnings as blocks (`E2`, `W1`), and those of infos
+/// and hints as text (`I1 H2`), without the zeros. What comes before ends in a
+/// blank, and so does this.
+pub(super) fn problem_pieces(counts: [usize; 4]) -> Vec<Piece> {
     let [errors, warnings, infos, hints] = counts;
     let mut pieces = Vec::new();
     for (count, letter, severity) in [
@@ -17,7 +17,6 @@ pub(super) fn problem_pieces(counts: [usize; 4], letters: bool) -> Vec<Piece> {
         (warnings, "W", DiagnosticSeverity::Warn),
     ] {
         if count > 0 {
-            let letter = if letters { letter } else { "" };
             pieces.push(Piece {
                 text: format!(" {letter}{count} "),
                 role: Role::Problems(severity),
