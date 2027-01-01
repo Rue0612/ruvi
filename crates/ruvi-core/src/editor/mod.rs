@@ -1,9 +1,11 @@
 //! Editor state management, window options, clipboard abstraction, and immutable render snapshots.
 
+pub mod auto_save;
 mod background;
 mod breakpoints;
 mod buffers;
 mod close;
+mod close_old;
 mod debug_view;
 mod decorations;
 mod diagnostic_lines;
@@ -33,6 +35,7 @@ mod preview_word;
 mod quickfix;
 mod registers;
 mod scratch;
+mod server_colors;
 mod side_panel;
 mod snapshot;
 mod substitute_preview;
@@ -57,6 +60,7 @@ use self::diff::map_diff_row;
 use self::folds::{BufferEdits, live_closed_folds, outermost_closed_fold, shift_closed_folds};
 pub use self::indent::IndentWidths;
 pub use self::key_hints::{KeyHintsPanel, KeyHintsPosition};
+use self::server_colors::paint_server_colors;
 pub use self::tab_close::{
     TAB_CLOSE_DEFAULT_PADDING, TAB_CLOSE_ICON_NERD, TAB_CLOSE_ICON_PLAIN, TabClose, TabCloseButton,
 };
@@ -619,6 +623,8 @@ pub struct EditorState {
     search_highlights: Arc<SearchRows>,
     /// The buffer `search_highlights` are for.
     search_buffer: BufferId,
+    /// The version of its text that they are for.
+    search_version: BufferVersion,
     search_match_starts: Arc<Vec<(BufferRow, usize)>>,
     current_search_match: Option<(BufferRow, usize, usize)>,
     yank_flash: Option<YankFlash>,
@@ -736,6 +742,7 @@ impl EditorState {
             visual_selection: None,
             search_highlights: Arc::new(BTreeMap::new()),
             search_buffer: BufferId(0),
+            search_version: BufferVersion::default(),
             search_match_starts: Arc::new(Vec::new()),
             current_search_match: None,
             yank_flash: None,

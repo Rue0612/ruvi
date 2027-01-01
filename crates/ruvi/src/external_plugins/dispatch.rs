@@ -230,6 +230,10 @@ impl Externals {
             methods::EDITOR_EDIT => take_params(params)
                 .and_then(|p| editor::edit(editor, &p))
                 .and_then(to_result),
+            methods::PULL_REQUEST_BROWSE => {
+                self.ui.pulls.browse(&call.plugin, editor);
+                Ok(Value::Null)
+            }
             methods::EDITOR_SUBSCRIBE => take_params::<SubscribeParams>(params).and_then(|p| {
                 self.subscribe(&call.plugin, p)?;
                 Ok(Value::Null)

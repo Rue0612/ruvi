@@ -13,6 +13,7 @@ use crate::diff::{compute_hunks, diff_line_count};
 
 mod base;
 pub mod blame;
+mod changed;
 mod counts;
 mod files;
 mod git;
@@ -22,10 +23,11 @@ mod style;
 mod worker;
 
 #[cfg(all(test, target_os = "linux"))]
-pub(crate) use base::{Base, read as read_base};
+pub(crate) use base::{Base, read_within as read_base_within};
 pub(crate) use git::safe_git;
 
 pub use blame::{Blame, BlameCommit};
+pub use changed::{Untold, changed_files};
 pub use counts::GitCounts;
 pub use files::{FileState, file_states};
 pub use hunks::GitPick;

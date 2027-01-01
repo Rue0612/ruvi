@@ -17,14 +17,16 @@ mod join;
 mod newest;
 mod project;
 mod settings;
+mod standing;
 mod ticket;
 
-pub use code::{CodeChange, CodeFile, PullRequestCode};
+pub use code::{CodeChange, CodeFile, PullRequestCode, PullRequestText, page_of};
 pub use folder::discard_all;
 use git::Scratch;
 use project::{check_filters, is_ignored, project_git};
 pub use settings::Identity;
 use settings::Settings;
+pub use standing::Standing;
 pub use ticket::{Continued, Tickets};
 
 /// The remote that gets the branch.
@@ -52,6 +54,8 @@ const SEND_LIMIT: Duration = Duration::from_secs(180);
 const MAX_REPOSITORY_CHARS: usize = 100;
 /// Longest address of a page; GitHub refuses much longer ones.
 const MAX_PAGE_BYTES: usize = 6000;
+/// Ends a description that is longer than GitHub takes.
+const CUT_HERE: &str = "\n\n_The rest didn't fit here._\n";
 /// Last line of a description that was too long for the page's address.
 const CUT: &str = "_The rest of this description was too long to fill in._";
 /// How the addresses of repositories on GitHub begin.
@@ -97,8 +101,9 @@ pub struct Change {
 pub struct Sent {
     pub branch: String,
     pub commit: String,
-    /// The files that newer code there was joined into, by their path in the
-    /// repository. The review didn't show that code.
+    /// The files with code that no review showed, by their path in the
+    /// repository: newer code there was joined into them, or they are somebody
+    /// else's work on a pull request that was closed.
     pub joined: Vec<String>,
 }
 
@@ -164,7 +169,8 @@ impl Destination {
 
     /// Commits `changes` on the newest [`Self::base`] and pushes them to a new
     /// branch named after `title`, or adds them to the branch of `continued`
-    /// while that is not merged. A change of a file that is in there already,
+    /// while that is not merged. When it was closed, the new branch starts
+    /// from what was sent there before. A change of a file that is in there already,
     /// but was made on the user's file, brings the newest base branch too.
     /// Takes as long as the network does.
     ///
@@ -181,14 +187,23 @@ impl Destination {
         let deadline = Instant::now() + SEND_LIMIT;
         let scratch = Scratch::new(&self.address, &settings, continued.is_some(), deadline)?;
         let newest = scratch.fetch(&format!("refs/heads/{}", self.base))?;
-        let open = continued
-            .map(|earlier| self.still_open(&scratch, earlier, &newest))
-            .transpose()?
-            .flatten();
-        let start = open.as_ref().map_or(&newest, |(_, tip)| tip);
+        let open = match continued {
+            Some(earlier) if earlier.standing == Standing::Open => {
+                self.still_open(&scratch, earlier, &newest)?
+            }
+            _ => None,
+        };
+        let closed = match continued {
+            Some(earlier) if earlier.standing == Standing::Closed => {
+                scratch.not_in(earlier, &newest)?
+            }
+            _ => None,
+        };
+        let tip = open.as_ref().map(|(_, tip)| tip).or(closed.as_ref());
+        let start = tip.unwrap_or(&newest);
         let solving = continued.filter(|earlier| {
             let mut solved = changes.iter().zip(&paths);
-            open.is_some() && solved.any(|(c, path)| earlier.is_solved_by(path, c.on_pull))
+            tip.is_some() && solved.any(|(c, path)| earlier.is_solved_by(path, c.on_pull))
         });
         let there = if let Some(earlier) = solving {
             scratch.join_newest(earlier, (start, &newest), changes, &paths)?
@@ -196,10 +211,15 @@ impl Destination {
             scratch.start_from(start)?;
             scratch.entries(start, &paths)?
         };
-        let mut joined = Vec::new();
+        let mut joined = match (continued, &closed) {
+            (Some(earlier), Some(sent)) => scratch.never_reviewed(earlier, sent, &newest)?,
+            _ => Vec::new(),
+        };
         for (change, &path) in changes.iter().zip(&paths) {
             let added = scratch.add(there.get(path), path, change);
-            if added.map_err(|why| format!("{path} {why}"))? {
+            if added.map_err(|why| format!("{path} {why}"))?
+                && !joined.iter().any(|known| known == path)
+            {
                 joined.push(path.to_owned());
             }
         }
@@ -252,11 +272,8 @@ impl Destination {
         earlier: &Continued,
         newest: &str,
     ) -> Result<Option<(String, String)>, String> {
-        let Continued { branch, commit, .. } = earlier;
-        // Nothing but a commit may get to Git.
-        if !commit.bytes().all(|byte| byte.is_ascii_hexdigit()) || commit.is_empty() {
-            return Err("the last commit of the pull request is not known".to_owned());
-        }
+        let Continued { branch, .. } = earlier;
+        let commit = earlier.known_commit()?;
         let there = scratch.branches(branch)?.contains_key(branch);
         let tip = there
             .then(|| scratch.fetch(&format!("refs/heads/{branch}")))
@@ -310,6 +327,23 @@ impl Destination {
         }
         page + &end
     }
+}
+
+/// `body` as it fits in a pull request: cut at the end of a line when it is
+/// longer than GitHub takes, and then it says so.
+#[must_use]
+pub fn fitted(body: String) -> String {
+    if body.chars().nth(code::MAX_BODY_CHARS).is_none() {
+        return body;
+    }
+    let room = code::MAX_BODY_CHARS - CUT_HERE.chars().count();
+    let end = body
+        .char_indices()
+        .nth(room)
+        .map_or(body.len(), |(at, _)| at);
+    let start = &body[..end];
+    let start = start.rfind('\n').map_or(start, |line| &start[..line]);
+    format!("{}{CUT_HERE}", start.trim_end())
 }
 
 /// The root of the project that `folder` is in, without links. `None` when its

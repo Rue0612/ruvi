@@ -285,7 +285,7 @@ impl Recovery {
 
 /// The path and text of buffer `id` when it is a file with changes a normal
 /// save would write.
-fn unsaved_file(editor: &EditorState, id: BufferId) -> Option<(&PathBuf, &Buffer)> {
+pub(super) fn unsaved_file(editor: &EditorState, id: BufferId) -> Option<(&PathBuf, &Buffer)> {
     let buffer = editor.buffer(id)?;
     let partial = buffer.encoding_lossy() || buffer.truncated();
     if !buffer.is_dirty() || partial || editor.is_scratch(id) || editor.is_draft(id) {
@@ -316,6 +316,9 @@ fn recover(left: &LeftCopy, editor: &mut EditorState) -> Result<(), ruvi_core::t
     let before = (editor.active_buffer_id() == left.buffer).then(|| editor.cursor());
     let tx = Transaction::new(changes, before, None, None, TxOrigin::User);
     editor.commit_buffer(left.buffer, tx)?;
+    if let Some(buffer) = editor.buffer_mut(left.buffer) {
+        buffer.hold();
+    }
     if before.is_some() {
         editor.set_cursor(CharIdx(left.record.cursor_char));
     }
@@ -354,7 +357,7 @@ fn question(copy: &LeftCopy, buffer: &Buffer, now_secs: u64) -> DialogSnapshot {
 }
 
 /// How long ago, in the largest whole unit.
-fn age(secs: u64) -> String {
+pub(crate) fn age(secs: u64) -> String {
     const MINUTE: u64 = 60;
     const HOUR: u64 = 60 * MINUTE;
     const DAY: u64 = 24 * HOUR;

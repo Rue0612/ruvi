@@ -26,7 +26,8 @@ use ruvi_tui::ui::{CellGrid, UiTheme};
 
 use self::convert::{
     flow_err_to_rpc, from_proto_filter_update, from_proto_mode, jump_target_from, map_actions,
-    map_columns, map_edges, map_ends, map_filters, map_groups, map_nodes, map_spans, open_spec,
+    map_columns, map_edges, map_ends, map_filters, map_groups, map_nodes, map_paths, map_spans,
+    open_spec,
 };
 
 /// Editor navigation target requested when a flow activates or switches nodes.
@@ -167,6 +168,7 @@ impl PluginFlows {
             filters: params.filters.map(map_filters),
             active_filter: from_proto_filter_update(params.active_filter),
             groups: params.groups.map(map_groups),
+            paths: params.paths.map(map_paths),
             columns: params.columns.map(map_columns),
             stages: params.stages.map(map_columns),
             folders: params.folders,

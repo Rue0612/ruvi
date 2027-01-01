@@ -9,6 +9,7 @@ use tokio::sync::{mpsc as async_mpsc, oneshot};
 
 use super::health::{Gate, Health, Verdict};
 use super::options::HostOptions;
+use super::pulls;
 use super::pump::{Pump, pump};
 use super::session::Session;
 use super::supervisor::{HostEvent, Out, PluginDef, PluginState};
@@ -27,6 +28,8 @@ pub(super) enum Msg {
     Run(CommandRunParams),
     /// `command/complete`, only to a running plugin: never starts it.
     Complete(CommandCompleteParams),
+    /// A question about pull requests.
+    Pulls(pulls::Question),
     Event {
         event: String,
         params: Value,
@@ -229,6 +232,7 @@ impl Actor {
         match msg {
             Msg::Run(params) => self.run_command(params).await,
             Msg::Complete(params) => self.complete(params).await,
+            Msg::Pulls(question) => self.ask_about_pulls(question).await,
             Msg::Event { event, params } => self.deliver_event(&event, &params).await,
             Msg::Activate => {
                 self.start_and_tell().await;
@@ -323,6 +327,16 @@ impl Actor {
         });
     }
 
+    async fn ask_about_pulls(&mut self, question: pulls::Question) {
+        let (name, out) = (self.name().to_owned(), self.out.clone());
+        match self.ensure_started().await {
+            Ok(conn) => {
+                tokio::spawn(pulls::ask(name, conn, question, out));
+            }
+            Err(refusal) => out.no_answer(&name, question, refusal.message(&name)),
+        }
+    }
+
     /// Asks a running plugin for completions. A plugin that is not running,
     /// fails or is too slow answers with no items, so the asker never waits
     /// for an answer that does not come.
@@ -404,6 +418,17 @@ fn missing_message(name: &str, missing: &[Capability], sites: Option<&str>) -> O
     (!parts.is_empty()).then(|| parts.join("\n"))
 }
 
+/// Tells the user what the filter of `plugin` turned away. It never says how
+/// to allow it: the plugin picked that name while running. For a site in its
+/// manifest, the message at the start does.
+fn tell_refused(sites: &LiveSites, plugin: String, out: Out) {
+    sites.on_refused(move |what| {
+        let message = format!("Plugin {plugin} tried to reach {what}. Ruvi blocked it");
+        log::warn!(target: "ruvi::plugin", "{message}");
+        out.notice(&plugin, message);
+    });
+}
+
 pub(super) async fn actor_main(
     def: PluginDef,
     options: HostOptions,
@@ -411,6 +436,9 @@ pub(super) async fn actor_main(
     inbox: async_mpsc::UnboundedSender<Msg>,
     out: Out,
 ) {
+    if let Some(sites) = &def.launch.sites {
+        tell_refused(sites, def.launch.name.clone(), out.clone());
+    }
     let mut actor = Actor {
         granted: Arc::new(def.launch.granted.iter().copied().collect()),
         health: Health::new(options.restart),

@@ -223,7 +223,7 @@ Theme keys: `which_key_group_fg` (groups), `which_key_desc_fg`, `which_key_separ
 "A" = "dialog.approve"                              # say yes with `A`, not `y`
 ```
 
-- **Tables:** `normal`, `insert`, `visual`, `command`, `operator_pending`, `select`, `file_tree`, `map` (`:help map-tab`), `map_edit` (`:help map-code`), `chat` (`:help harness-chat`), `home` (a plugin's home tab, `:help plugin-api`), `dialog` (questions) and `filetype.<filetype>.<mode>`.
+- **Tables:** `normal`, `insert`, `visual`, `command`, `operator_pending`, `select`, `file_tree`, `map` (`:help map-tab`), `map_edit` (`:help map-code`), `chat` (`:help harness-chat`), `home` (a plugin's home tab, `:help plugin-api`), `pull_requests` (`:help pull-requests`), `dialog` (questions) and `filetype.<filetype>.<mode>`.
 - **Keys:** Vim notation: `<leader>sf`, `<C-Left>`, `<CR>`, `gd`, `<Bslash>`.
 - **Actions:** a name below, `":command"`, or a plugin's command (`plugin.<name>.<Command>`).
 - **Priority:** popup, then filetype, then mode, then the built-in Vim keys. Yours win over the defaults.
@@ -299,7 +299,7 @@ Every dialog in Ruvi uses the same keys. Others are ignored while it is open:
 | `y` | Say yes: the answer that shows it |
 | `<Esc>`, `q`, `<C-c>` | Cancel |
 
-A question longer than the window shows which lines you see (`Lines 1-10 of 20`). The keys that move read on, and `k` on the first answer goes back up. The answers stay dimmed until you reach the last line; only cancelling works before. If the window is too small for the question, enlarge it to answer.
+A question longer than the window says how many more lines it has where it is cut, and which key goes on. There `j` `k`, the arrows and the wheel only read, so a key too many at the end doesn't change the selected answer. The answers stay dimmed until you reach the last line. Before that only cancelling works, and the answers that do nothing of what the question is about, by their letter or a click: they are not dimmed. Then `<Tab>` `<S-Tab>` or `<C-n>` `<C-p>` select one. If the window is too small for the question, enlarge it to answer.
 
 Theme keys: `float_fg`, `float_bg`, `float_border_fg`, `dialog_selected_bg`, `dialog_key_fg`, `more_msg_fg`, `gutter_fg`, `plugin_muted_fg`, `plugin_warn_fg`, `plugin_error_fg`.
 
@@ -333,6 +333,10 @@ A change applies to all files or to none, as one undo step per file. Files that 
 ### Uses of a word
 
 When the cursor rests on a name for `updatetime`, every place where this file uses the same thing lights up, in Normal and Insert mode. It is the thing that counts, not its letters: another variable of the same name stays dark. Moving the cursor or changing the text puts the light out. With some servers other words light their partners too, such as `return` and the places where its function ends. To turn it off, set `highlight_word = false`.
+
+### Colors of names
+
+The language server says what each name is, and it gets that color: in `io::stdin()`, `io` is a module. Names in the line of a closed fold too. The rest of the code keeps the colors of its grammar, and so does a name you change until you leave Insert mode. The colors are the theme's (`:help syntax`). To turn it off, set `server_colors = false`.
 
 ### Inlay hints
 

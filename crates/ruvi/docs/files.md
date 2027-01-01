@@ -24,7 +24,7 @@ A file with errors or warnings has the `•` of the editor before that mark, in 
 - `<CR>` / `l` / `o` — Open a file or folder
 - `h` / `<BS>` — Close the folder, or go to its parent
 - `a` — Create a file (a folder when the name ends with `/`)
-- `r` — Rename; open buffers follow
+- `r` — Rename; open buffers follow, and so does the code that names the file (below)
 - `d` — Move to the trash (`y` confirms, `<CR>` cancels). A file that can't go there stays where it is, and a message says why: Ruvi never deletes it for good. Only Linux for now
 - `c` / `x` / `p` — Copy / cut / paste
 - `y` — Copy the full path
@@ -34,6 +34,8 @@ A file with errors or warnings has the `•` of the editor before that mark, in 
 - `\` / `q` — Close
 - `<Esc>` — Clear the filter or the message; with neither, leave the sidebar or close the box
 - `m` or a right click — A menu with these actions for that entry
+
+`r` first asks the language servers that run in the project what else changes, such as the `mod` lines and paths of a Rust module. Then it renames the file or folder and makes their edits as `grn` does (`:help lsp`): in the open files and in new tabs, not saved until you write them, with a message that counts them. Nothing is edited outside the folders you trust. When a server fails or takes over 10 seconds, the file is renamed all the same, and the message says that the code is as before. Moving with `x` and `p` only moves.
 
 ## File Picker (`<leader>sf`)
 
@@ -45,13 +47,13 @@ A fuzzy finder over the project's files. It follows `.gitignore`, `.ignore` and 
 - `<C-u>` / `<C-w>` — Clear the text / delete a word
 - `<Esc>` / `<C-c>` — Close
 
-Every search on this page opens in the same window: a palette near the top of the screen, only as tall as its results (`:help search-preview` for the ones with the file's text). The first row is the search field, with the list's name and count at its right; a longer list says which part is shown (`1–8 of 12`), and the last row says what the keys do. The code behind is dimmed.
+Every search on this page opens in the same window: a palette near the top of the screen, only as tall as its results (`:help search-preview` for the ones with the file's text). The first row is the search field, with the list's name and count at its right; a longer list says which part is shown (`1–8 of 12`), and the last row says what the keys do. The code behind is dimmed, except behind the themes.
 
 Theme keys: `float_bg` mixed toward `fg` for the window, `float_bg` for the search field, `dialog_selected_bg` and `float_border_fg` for the selected row and its bar, `dialog_key_fg` for the keys, `plugin_muted_fg` for the count, folders and what the keys do, `gutter_fg` for the window's bar, `statusline_mode_bg` for the matched letters.
 
 ## Preview in Searches (`search-preview`)
 
-`picker_layout = "side"` shows the text of the selected file at the right of the list, and `"stacked"` under it. The default, `"palette"`, shows no text and reads no file. With a preview the window takes most of the screen. Under 90 columns or 16 rows, `"side"` becomes `"stacked"`, and under 50 columns or 20 rows that becomes the palette. The searches of keys and commands, and what waits for you in chats, are always a palette.
+`picker_layout = "side"` shows the text of the selected file at the right of the list, and `"stacked"` under it. The default, `"palette"`, shows no text and reads no file. With a preview the window takes most of the screen. Under 90 columns or 16 rows, `"side"` becomes `"stacked"`, and under 50 columns or 20 rows that becomes the palette. The searches of keys, commands and themes, and what waits for you in chats, are always a palette.
 
 - The mouse wheel over the text moves the text; over the list it moves the selection.
 - The text search starts near the line it found, with `cursorline_bg` behind it. `<leader>sh` shows the help at the topic.
@@ -112,6 +114,18 @@ Opens the search you closed last, with its text and its row, and lists what is t
 
 The file picker over Ruvi's config folder (`~/.config/ruvi` on Linux), where `config.toml` and your themes are. With no `config.toml` yet, it opens a new one instead.
 
+## Themes (`<leader>st`)
+
+Every theme: the built-in ones, then the files of `~/.config/ruvi/themes`. The list opens on the one in use, and the whole screen shows the selected theme as you move, without dimming what is behind. `<Esc>` gives the old theme back. `<CR>` keeps the selected one and writes it as `theme` in `config.toml`, where nothing else changes. If that file can't be written, the theme stays until Ruvi closes and the message line says why. A theme that can't load says so beside its name and changes nothing; `<CR>` on it says why.
+
+## Changed Files (`<leader>gf`)
+
+The files of the project that differ from the last commit, staged or not, with the letters of the file tree: `M` changed, `A` added, `?` new to Git, `D` deleted. Ignored files are left out. `<CR>` opens the file, where `]c` goes to the next change (`:help git-signs`).
+
+The list is of what is saved. Git is asked in the background each time it opens, and nothing the repository configures runs for it, so a file that a filter rewrites (Git LFS, for one) or whose line endings Git converts can show `M`. Files over 10 MiB and links show only what is staged or deleted, and repositories inside this one are left out.
+
+Theme keys: `git_add_fg`, `git_change_fg`, `git_delete_fg`.
+
 ## Recent Files (`<leader>s.`)
 
 The same window and keys, over the files used lately, the latest first. It needs `[history.files]`, which is off by default (below). It leaves out the file being edited and files that no longer exist. A file inside the project is shown from the project's root. It keeps at most 200 files.
@@ -136,7 +150,7 @@ A right click opens a menu of actions at the pointer, on a file tree entry, a ta
 
 Without the mouse, `<leader>m` in Normal and Visual mode opens the same menu at the cursor, or at the message or card selected in a chat or a map. In the file tree and the open tabs the key is `m`. The commands are `context_menu.open`, `file_tree.menu` and `tab_list.menu` (`:help config`, Keymaps). The menu opens under that row, or over it when there is no room. On a small screen, long labels are cut, and a menu that is taller than the screen scrolls: `▲` and `▼` say that there is more.
 
-With the mouse, in a window, the cursor first goes where you clicked, unless text is selected. The actions on text type their keys: `p` pastes, `y` and `d` copy and cut a selection. A file with a language also lists `gd`, `grr`, `grn`, `gra` and `K`. In a chat, the message you click is selected and the menu lists what its keys do: open, copy and mark it, then write, show it on the map and what waits for you. On the text box or an empty part of the chat only the second group is there.
+With the mouse, in a window, the cursor first goes where you clicked, unless text is selected. On text, `p` pastes, and `y` and `d` copy and cut a selection. A file with a language also lists `gd`, `grr`, `grn`, `gra` and `K`. If you changed one of these keys in `[keymaps]`, the menu shows yours and does the same. An action left without a key stays in the menu, for the mouse and `<CR>`. In a chat, the message you click is selected and the menu lists what its keys do: open, copy and mark it, then write, show it on the map and what waits for you. On the text box or an empty part of the chat only the second group is there.
 
 On a map, the card you click is selected and the menu lists its actions, under the headings the plugin gives them, then the map's own (go up, show the whole map, go back). The keys are yours from `[keymaps.chat]` and `[keymaps.map]`; a command with no key is left out.
 
@@ -194,6 +208,20 @@ If a file's text on disk is no longer what Ruvi last read or wrote, `:w`, `:wq`,
 - `s` **Skip this file** — Offered when `:wa` or `:wqa` has other changed files to ask about: keep this one and go on
 
 `:wa` and `:wqa` save the unchanged files before they ask. A skipped file keeps them from quitting. `:w!` writes without asking, `:e!` drops your changes and reads the file again. A deleted file is written without a question.
+
+## Saving by Itself (`auto-save`)
+
+With `auto_save = true` in `config.toml`, Ruvi saves every file with unsaved changes once no key was pressed for a second (`auto_save_delay`, in milliseconds). It waits for Normal mode, and while a command is half typed or a question is open. It is off by default.
+
+It saves as `:w` does, except that it doesn't format, and that the line you are on keeps the spaces at its end. `u` still goes back. Each save also tells the language server, which may check the project again.
+
+It never asks anything and never writes where `:w` would ask. Save these yourself, with `:w`; a message says once why a file was left:
+
+- A file that changed on disk, was deleted, or was never saved
+- A read-only file, or one that isn't plain text
+- A file with changes that aren't yours: from a plugin, or from a recovery copy, or after `u` went back past what someone else wrote to the file
+- A file outside the current folder (`:pwd`), or one of Git's own. A program that opens Ruvi for a text, as `git commit` does, would take the save as a yes
+- `config.toml`, because its changes take effect when it is saved
 
 ## File Watcher & `.editorconfig`
 

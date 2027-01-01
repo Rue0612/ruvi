@@ -118,66 +118,6 @@ impl Default for FormatConfig {
     }
 }
 
-/// Rows of the completion menu shown at once.
-const DEFAULT_COMPLETION_ROWS: usize = 10;
-
-/// Characters of a word typed before the completion menu opens by itself.
-const DEFAULT_COMPLETION_MIN_CHARS: usize = 1;
-
-/// Completion menu in Insert mode (`[completion]` in `config.toml`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct CompletionConfig {
-    /// Ask the language servers for completions while typing (`true`).
-    pub enabled: bool,
-    /// Rows of the menu shown at once (`10`).
-    pub max_items: usize,
-    /// Characters of a word typed before the menu opens by itself (`1`);
-    /// `<C-space>` and `.` open it at any time.
-    pub min_chars: usize,
-    /// List the folder of a file path that is being typed (`true`).
-    pub paths: bool,
-    /// Show the signature of a call while its arguments are typed (`true`).
-    pub signature: bool,
-}
-
-impl Default for CompletionConfig {
-    fn default() -> Self {
-        Self {
-            enabled: true,
-            max_items: DEFAULT_COMPLETION_ROWS,
-            min_chars: DEFAULT_COMPLETION_MIN_CHARS,
-            paths: true,
-            signature: true,
-        }
-    }
-}
-
-/// Ex command-line completion popup (`[cmdline_completion]` in `config.toml`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct CmdlineCompletionConfig {
-    /// Show the live completion popup on the `:` line (`true`).
-    pub enabled: bool,
-    /// Most candidates listed (`200`).
-    pub max_items: usize,
-    /// Rows of the popup shown at once (`10`).
-    pub visible_rows: usize,
-    /// Characters typed on the line before the popup opens (`0`).
-    pub min_chars: usize,
-}
-
-impl Default for CmdlineCompletionConfig {
-    fn default() -> Self {
-        Self {
-            enabled: true,
-            max_items: 200,
-            visible_rows: 10,
-            min_chars: 0,
-        }
-    }
-}
-
 /// How Ruvi runs external plugins (`[plugin_host]` in `config.toml`): restarts,
 /// timeouts and the size of plugin windows (decision 0023). The plugins
 /// themselves are `[plugin.<name>]` tables ([`RuviConfig::plugin`]).
@@ -242,6 +182,8 @@ impl Default for PluginHostConfig {
     }
 }
 
+/// Default `external_terminal`.
+const EXTERNAL_TERMINAL: [&str; 2] = ["alacritty", "--working-directory={dir}"];
 /// The system's own opener of web pages.
 const BROWSER_OPENER: &str = if cfg!(target_os = "macos") {
     "open"
@@ -412,6 +354,10 @@ pub struct RuviConfig {
     pub shiftwidth: u8,
     /// Keep recovery copies of unsaved changes (`true`).
     pub swapfile: bool,
+    /// Save your changes once the keyboard was still for a while (`false`).
+    pub auto_save: bool,
+    /// Milliseconds without a key before `auto_save` saves (`1000`).
+    pub auto_save_delay: u64,
     /// Case-insensitive search by default (`true`).
     pub ignorecase: bool,
     /// Case-sensitive search when pattern contains uppercase (`true`).
@@ -440,6 +386,8 @@ pub struct RuviConfig {
     pub syntax_indent: bool,
     /// End the last line with a line break on save (`true`, like Vim).
     pub fixendofline: bool,
+    /// Most tabs of files before those used longest ago close (`0`: no limit).
+    pub max_file_tabs: usize,
     /// Tabline: `0` never, `1` only with 2+ tabs, `2` always (`1`, like Vim).
     pub showtabline: u8,
     /// Which tabs show a close button after the label (`"hover"`).
@@ -465,8 +413,9 @@ pub struct RuviConfig {
     pub picker_layout: PickerLayout,
     /// Tell installed language servers about the open files (`true`).
     pub lsp: bool,
-    /// Show types and parameter names inside lines; `<leader>uh` flips one buffer (`false`).
-    pub inlay_hints: bool,
+    /// What language servers show inside the code.
+    #[serde(flatten)]
+    pub server_looks: ServerLooksConfig,
     /// Light the uses of what the cursor rests on (`true`).
     pub highlight_word: bool,
     /// The messages of diagnostics as blocks or as text (`"theme"`: as it says).
@@ -475,8 +424,9 @@ pub struct RuviConfig {
     pub external_terminal: Vec<String>,
     /// Command that opens a web page; `{url}` is its address (`xdg-open`, or `open` on macOS).
     pub browser: Vec<String>,
-    /// Offer a pull request on GitHub at the end of a review (`true`).
-    pub review_pull_request: bool,
+    /// Pull requests that a review opens.
+    #[serde(flatten)]
+    pub pull_requests: PullRequestsConfig,
     /// Images passed to a chat (`:help images`).
     pub images: crate::images::config::ImagesConfig,
     /// Idle update delay in milliseconds (`250`).
@@ -520,6 +470,8 @@ pub struct RuviConfig {
     pub map_transition_duration: u64,
     /// Where the closed folders of a map stand (`"tabs"`).
     pub map_folders_layout: ruvi_core::flow::map::MapFoldersLayout,
+    /// What the map of an explained pull request starts with (`"steps"`).
+    pub review_map: ReviewMap,
     /// How j and k move in a plugin's chat (`"mixed"`).
     pub chat_move: ChatMoveName,
     /// The tallest block j and k skip in one step with `"mixed"`, as a
@@ -595,6 +547,8 @@ impl Default for RuviConfig {
             tabstop: 8,
             history: history::HistoryConfig::default(),
             swapfile: true,
+            auto_save: false,
+            auto_save_delay: 1000,
             ignorecase: true,
             smartcase: true,
             hlsearch: true,
@@ -617,17 +571,15 @@ impl Default for RuviConfig {
             file_tree_width: FILE_TREE_WIDTH,
             picker_layout: PickerLayout::default(),
             lsp: true,
-            inlay_hints: false,
+            server_looks: ServerLooksConfig::default(),
             highlight_word: true,
             diagnostic_style: DiagnosticStyle::Theme,
-            external_terminal: vec![
-                "alacritty".to_owned(),
-                "--working-directory={dir}".to_owned(),
-            ],
+            external_terminal: EXTERNAL_TERMINAL.map(str::to_owned).to_vec(),
             browser: vec![BROWSER_OPENER.to_owned(), "{url}".to_owned()],
-            review_pull_request: true,
+            pull_requests: PullRequestsConfig::default(),
             images: crate::images::config::ImagesConfig::default(),
             showtabline: 1,
+            max_file_tabs: 0,
             tab_close_button: TabCloseButtonName::Hover,
             tab_close_icon: String::new(),
             tab_close_padding: ruvi_core::editor::TAB_CLOSE_DEFAULT_PADDING,
@@ -653,6 +605,7 @@ impl Default for RuviConfig {
             map_smooth_scroll_duration: 150,
             map_transition_duration: 300,
             map_folders_layout: ruvi_core::flow::map::MapFoldersLayout::Tabs,
+            review_map: ReviewMap::Steps,
             chat_move: ChatMoveName::Mixed,
             chat_block_max_height: DEFAULT_CHAT_BLOCK_MAX_HEIGHT,
             confirm: true,
@@ -801,9 +754,11 @@ impl RuviConfig {
 
 mod approve;
 mod choices;
+mod completion;
 mod file_tree;
 mod statusline;
-pub use self::choices::{ChatMoveName, DefaultMinimap, DiagnosticStyle, PickerLayout};
+pub use self::choices::{ChatMoveName, DefaultMinimap, DiagnosticStyle, PickerLayout, ReviewMap};
+pub use self::completion::{CmdlineCompletionConfig, CompletionConfig};
 pub use approve::{
     APPROVE_ACTION, DEFAULT_APPROVE_KEY, DIALOG_CONTEXT, approve_letter, is_approve,
 };
@@ -811,16 +766,20 @@ mod git_signs;
 pub mod history;
 mod indent_guides;
 pub mod report;
+mod save_theme;
 pub mod shipped;
 pub use self::file_tree::{FILE_TREE_WIDTH, FileTreeLayout};
 pub use self::git_signs::GitSignsConfig;
 pub use self::indent_guides::IndentGuidesConfig;
+pub use self::save_theme::save_theme;
 pub use self::statusline::StatuslineStyleName;
 mod log_file;
 mod lsp_progress;
 mod packages;
 mod paths;
+mod pull_requests;
 mod search;
+mod server_looks;
 mod tab_close;
 mod trusted_roots;
 mod which_key;
@@ -828,6 +787,8 @@ pub use self::log_file::{init_logging, init_logging_to_path};
 pub use self::lsp_progress::LspProgressConfig;
 pub use self::packages::{PackagesConfig, ServersConfig, TreesitterConfig};
 pub use self::paths::XdgPaths;
+pub use self::pull_requests::PullRequestsConfig;
+pub use self::server_looks::ServerLooksConfig;
 pub use self::tab_close::TabCloseButtonName;
 pub use self::trusted_roots::TrustedRoots;
 pub use self::which_key::WhichKeyPositionName;

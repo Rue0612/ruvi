@@ -2,6 +2,7 @@
 
 use std::path::Path;
 use std::sync::Arc;
+use std::time::Duration;
 
 use super::git;
 use crate::git_internals::is_git_internal;
@@ -37,6 +38,11 @@ pub(crate) enum Base {
 
 /// What the index holds for the file at `path`.
 pub(crate) fn read(path: &Path) -> Base {
+    read_within(path, git::LIMIT)
+}
+
+/// [`read`] when each call of `git` may take `limit`.
+pub(crate) fn read_within(path: &Path, limit: Duration) -> Base {
     // A link into a repository is compared as the file it leads to.
     let resolved = path.canonicalize();
     let path = resolved.as_deref().unwrap_or(path);
@@ -46,7 +52,8 @@ pub(crate) fn read(path: &Path) -> Base {
     let (Some(dir), Some(name)) = (path.parent(), path.file_name().and_then(|n| n.to_str())) else {
         return Base::Nothing;
     };
-    let Some(staged) = git::read(dir, &["ls-files", "--stage", "-z", "--", name]) else {
+    let Some(staged) = git::read_within(dir, &["ls-files", "--stage", "-z", "--", name], limit)
+    else {
         return Base::Nothing;
     };
     if staged.is_empty() {
@@ -58,7 +65,7 @@ pub(crate) fn read(path: &Path) -> Base {
             "--",
             name,
         ];
-        return match git::read(dir, &args) {
+        return match git::read_within(dir, &args, limit) {
             Some(listed) if !listed.is_empty() => Base::Untracked,
             _ => Base::Nothing,
         };
@@ -66,7 +73,7 @@ pub(crate) fn read(path: &Path) -> Base {
     let Some(entry) = parse_entry(&staged) else {
         return Base::Nothing;
     };
-    match git::read(dir, &["cat-file", "blob", &entry.object]) {
+    match git::read_within(dir, &["cat-file", "blob", &entry.object], limit) {
         Some(blob) => {
             let text = String::from_utf8_lossy(&blob);
             Base::Indexed {

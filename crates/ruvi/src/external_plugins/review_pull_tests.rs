@@ -11,18 +11,19 @@ use ruvi_protocols::plugin::{
 use serde_json::{Value, json};
 
 use super::super::review_actions::{ACCEPT_HUNK, FINISH, QUIT, SET_TITLE};
+use super::super::review_text::NEEDS_TITLE;
 use super::*;
 
 const BEFORE: &str = "one\ntwo\nthree\nfour\nfive\n";
 const AFTER: &str = "ONE\ntwo\nthree\nfour\nFIVE\n";
 
-struct Rig {
+pub(crate) struct Rig {
     dir: tempfile::TempDir,
     /// What makes the tickets, outside the project.
     key: tempfile::TempDir,
-    ui: PluginUi,
-    editor: EditorState,
-    review: u64,
+    pub(crate) ui: PluginUi,
+    pub(crate) editor: EditorState,
+    pub(crate) review: u64,
 }
 
 fn git(dir: &Path, args: &[&str]) {
@@ -38,7 +39,7 @@ fn git(dir: &Path, args: &[&str]) {
 
 /// A review of one file in a project whose remote is `remote`: its first
 /// change accepted and the second one not.
-fn rig(remote: &str) -> Rig {
+pub(crate) fn rig(remote: &str) -> Rig {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
     let path = root.join("a.txt");
@@ -76,14 +77,14 @@ fn rig(remote: &str) -> Rig {
     }
 }
 
-const GITHUB: &str = "git@github.com:o/r.git";
+pub(crate) const GITHUB: &str = "git@github.com:o/r.git";
 
 impl Rig {
     fn command(&mut self, id: &str, args: &str) -> ReviewCommand {
         self.ui.review_command(id, args, &mut self.editor)
     }
 
-    fn asked(&mut self, id: &str, args: &str) -> (ReviewAt, PullRequest) {
+    pub(crate) fn asked(&mut self, id: &str, args: &str) -> (ReviewAt, PullRequest) {
         match self.command(id, args) {
             ReviewCommand::ConfirmFinish {
                 review,
@@ -173,7 +174,7 @@ fn the_title_is_the_users() {
     assert_eq!(pull.title, "Count <U+202E>the lines");
     assert_eq!(rig.asked(FINISH, "").1.title, pull.title);
     // A plugin's title is one readable line too.
-    rig.ui.reviews.titles.clear();
+    rig.ui.reviews.texts.clear();
     let session = rig.ui.reviews.store.get_mut(rig.review).unwrap();
     session.title = " two\nlines\u{202e} ".to_owned();
     assert_eq!(rig.asked(FINISH, "").1.title, "two<U+000A>lines<U+202E>");
@@ -489,5 +490,9 @@ fn files_are_named_from_the_root_of_the_project() {
     assert_eq!(files[0].path, ".github/workflows/x.yml");
 }
 
+#[path = "review_direct_tests.rs"]
+mod direct;
+#[path = "review_opener_tests.rs"]
+mod opener;
 #[path = "review_sending_tests.rs"]
 mod sending;

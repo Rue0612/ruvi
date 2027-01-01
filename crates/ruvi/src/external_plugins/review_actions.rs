@@ -35,8 +35,6 @@ pub(crate) const REJECT_HUNK_BECAUSE: &str = "review.reject_hunk_because";
 pub(crate) const REJECT_FILE_BECAUSE: &str = "review.reject_file_because";
 /// Names the pull request of the review (`:reviewtitle {title}`).
 pub(crate) const SET_TITLE: &str = "review.set_title";
-/// What the command line starts with for it.
-pub(crate) const SET_TITLE_PREFILL: &str = "reviewtitle ";
 
 const fn key(keys: &'static str, action: &'static str, desc: &'static str) -> DefaultBinding {
     DefaultBinding {
@@ -150,7 +148,7 @@ impl Tally {
     /// The answers of `session` so far.
     pub(super) fn of(session: &ReviewSession) -> Self {
         if session.read_only {
-            return Self::of_files(session);
+            return Self::of_files(&session.files);
         }
         let counts = session.files.iter().map(ReviewFile::hunk_counts);
         counts.fold(Self::default(), |sum, (accepted, rejected, pending)| Self {
@@ -161,7 +159,7 @@ impl Tally {
     }
 }
 
-const fn at(session: &ReviewSession) -> ReviewAt {
+pub(super) const fn at(session: &ReviewSession) -> ReviewAt {
     ReviewAt {
         id: session.id,
         revision: session.revision,
@@ -243,12 +241,29 @@ impl PluginUi {
         editor: &mut EditorState,
         after_last: bool,
     ) -> ReviewCommand {
+        // How an earlier pull request stood the last time is old by now.
+        self.reviews.openers.forget_known(review);
+        self.ask_again(review, editor, after_last)
+    }
+
+    /// The same, with what is known already of an earlier pull request.
+    pub(super) fn ask_again(
+        &mut self,
+        review: u64,
+        editor: &mut EditorState,
+        after_last: bool,
+    ) -> ReviewCommand {
         if let Some(end) = self.end_of_reading(review, after_last) {
             return ReviewCommand::EndReading(Box::new(end));
         }
         // The user's last edits count too.
         let _ = self.sync_reviews(editor);
         let pull = self.pull_request(review).map(Box::new);
+        if let Some(pull) = &pull
+            && let Some(wait) = self.wait_for_standing(review, pull, after_last)
+        {
+            return wait;
+        }
         let only_there = pull.as_ref().is_some_and(|pull| pull.continued.is_some());
         if !only_there && let Some(why) = self.reviews.blocked(review, editor) {
             return ReviewCommand::Done(Some(not_applied(&why)));

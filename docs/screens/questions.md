@@ -44,7 +44,9 @@ The error color, `▲`, and the words `Can't be undone` before the question.
 
 ### Longer than the screen
 
-The rows between question and answers say `Lines 1-10 of 20`. The answers are muted until the last line was on the screen; only cancelling works before ([0036](../decisions/0036-long-questions-scroll.md)). A small screen drops the empty rows first, then the keys.
+The row between question and answers says how many more lines there are, and which key goes on. The answers are muted until the last line was on the screen ([0036](../decisions/0036-long-questions-scroll.md)). Before that only cancelling works, and the answers that Ruvi knows to change nothing, which are not muted ([0164](../decisions/0164-the-user-edits-the-text-of-a-pull-request.md)). The keys that read never move the selection ([0163](../decisions/0163-reading-a-question-selects-nothing.md)). A small screen drops the empty rows first, then the keys.
+
+![A question that goes on](https://raw.githubusercontent.com/Rue0612/ruvi-media/67d42e390c3bcd77ac85043de79d221727eb54b7/ruvi/question-guide/start.png)
 
 ### Right-click menu
 
@@ -59,6 +61,20 @@ A plugin's question can be asked in a block of its chat instead ([0045](../decis
 ![Question in the chat](https://raw.githubusercontent.com/Rue0612/ruvi-media/598ccafde9256066577bf32dd6b173a83c411c03/ruvi/map-menu-progress/chat-question.png)
 
 ![The other blocks](https://raw.githubusercontent.com/Rue0612/ruvi-media/598ccafde9256066577bf32dd6b173a83c411c03/ruvi/map-menu-progress/chat-rest.png)
+
+In a narrow window a long answer takes more rows, under its own start, and the chosen one is filled on all of them. Choosing an answer scrolls until it is on the screen. The keys keep only their names.
+
+![A long answer on two rows](https://raw.githubusercontent.com/Rue0612/ruvi-media/0276b8f1360cfa514a504661a58dac45c28b7926/ruvi/chat-narrow/after.png)
+
+![The chosen answer on two rows](https://raw.githubusercontent.com/Rue0612/ruvi-media/0276b8f1360cfa514a504661a58dac45c28b7926/ruvi/chat-narrow/choosing.png)
+
+A question whose start wasn't on the screen says so, and takes no answer yet.
+
+![Read it all](https://raw.githubusercontent.com/Rue0612/ruvi-media/0276b8f1360cfa514a504661a58dac45c28b7926/ruvi/chat-narrow/unread.png)
+
+With fewer than 8 cells for an answer that needs more, it says `Widen` and takes none.
+
+![Too narrow](https://raw.githubusercontent.com/Rue0612/ruvi-media/0276b8f1360cfa514a504661a58dac45c28b7926/ruvi/chat-narrow/too-narrow.png)
 
 ### Card menu on the map
 

@@ -21,7 +21,7 @@ mod chat_actions;
 mod chat_images;
 mod chat_mirror;
 mod chat_tab;
-mod commit;
+pub(crate) mod commit;
 mod complete;
 pub(crate) mod confirm;
 pub mod diagnostics_set;
@@ -61,15 +61,29 @@ mod map_typing;
 mod map_whole;
 pub(crate) mod open;
 pub mod packages;
+pub(crate) mod pull_comment;
+mod pull_end;
+pub(crate) mod pull_explain;
+mod pull_filter;
+mod pull_joints;
+pub(crate) mod pull_list;
+pub(crate) mod pull_list_actions;
+mod pull_look;
 mod pull_nodes;
+mod pull_note;
+mod pull_paths;
 pub(crate) mod pull_read;
+mod pull_steps;
 pub(crate) mod review;
 pub(crate) mod review_actions;
+pub(crate) mod review_direct;
 mod review_list;
+pub(crate) mod review_opener;
 pub(crate) mod review_pull;
 mod review_reasons;
 pub(crate) mod review_runs;
-pub(crate) mod review_view;
+pub(crate) mod review_text;
+mod review_view;
 mod right_click;
 mod roots;
 mod service;
@@ -106,6 +120,7 @@ pub(crate) use self::key_hints::keys_in;
 pub use self::keybind::{COMMAND_PREFIX, command_id, split_command_id};
 pub(crate) use self::map_actions::is_map_command;
 use self::packages::PackageBridge;
+pub(crate) use self::pull_list_actions::is_pull_list_command;
 pub(crate) use self::review_actions::{
     GROUPS as REVIEW_GROUPS, ReviewAt, ReviewCommand, Tally, is_review_command,
 };
@@ -120,13 +135,14 @@ use crate::config::XdgPaths;
 use crate::plugin::PluginEvent;
 
 /// The default keys of what plugins show.
-pub(crate) const KEY_TABLES: [&[DefaultBinding]; 6] = [
+pub(crate) const KEY_TABLES: [&[DefaultBinding]; 7] = [
     review_actions::KEYS,
     map_actions::TOGGLE_KEYS,
     map_actions::KEYS,
     map_review::KEYS,
     chat_actions::KEYS,
     home_actions::KEYS,
+    pull_list_actions::KEYS,
 ];
 
 fn invalid(message: impl Into<String>) -> ResponseError {
@@ -225,7 +241,8 @@ impl Externals {
         self.ui.maps.set_minimap_options(options);
         self.ui.maps.set_options(config);
         self.ui.browser.clone_from(&config.browser);
-        self.ui.reviews.pull_requests = config.review_pull_request;
+        self.ui.reviews.set_pull_requests(&config.pull_requests);
+        self.ui.reviews.readings.set_look(config.review_map);
         self.ui.docked.set_image_options(&config.images);
         self.ui.chats.set_image_options(&config.images);
         self.ui.chats.options = chat_tab::ChatOptions::of(config);
@@ -368,6 +385,7 @@ impl Externals {
                 } => update
                     .completions
                     .push(complete::answer(&plugin, params, &items)),
+                answer => update.messages.extend(self.take_pull_answer(answer)),
             }
         }
         self.flush_streams(editor);

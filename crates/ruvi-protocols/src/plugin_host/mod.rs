@@ -33,6 +33,7 @@ mod group;
 mod health;
 mod launch;
 mod options;
+mod pulls;
 mod pump;
 mod session;
 #[cfg_attr(not(unix), path = "site_gate_absent.rs")]
@@ -46,6 +47,7 @@ pub use options::{
     DEFAULT_RESTART_WINDOW, DEFAULT_SHUTDOWN_TIMEOUT, DEFAULT_STARTUP_TIMEOUT, HostOptions,
     RestartPolicy,
 };
+pub use pulls::Commented;
 pub use session::{Session, StartError};
 pub use supervisor::{HostCall, HostEvent, PluginDef, PluginHost, PluginState, PluginStatus};
 

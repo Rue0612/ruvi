@@ -104,6 +104,7 @@ fn the_cursor_moves_on_j_and_k_and_keys_report_the_selected_line() {
                 action: "install".to_owned(),
                 line: Some(1),
                 card: None,
+                read: None,
             },
         }]
     );
@@ -135,11 +136,17 @@ fn q_and_escape_close_the_top_view_and_tell_the_plugin() {
         vec![
             Outgoing::Closed {
                 plugin: "store".to_owned(),
-                view: second
+                params: UiClosedParams {
+                    view: second,
+                    read: None
+                },
             },
             Outgoing::Closed {
                 plugin: "store".to_owned(),
-                view: first
+                params: UiClosedParams {
+                    view: first,
+                    read: None
+                },
             },
         ]
     );
@@ -376,6 +383,7 @@ fn narrow_views_soft_wrap_content_and_legend_and_keep_logical_line_indices() {
                 action: "setup".to_owned(),
                 line: Some(1),
                 card: None,
+                read: None,
             },
         }]
     );

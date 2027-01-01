@@ -4,14 +4,12 @@
 //! `]c` / `[c` going on to the next or previous file.
 
 use std::fmt::Write as _;
-use std::ops::Range;
 use std::path::Path;
 
-use ruvi_core::overlays::{DialogChoice, DialogKind, DialogSnapshot};
+use ruvi_core::overlays::{DialogChoice, DialogKind, DialogLook, DialogPart, DialogSnapshot};
 
 use super::dialog::{DialogOwner, DialogResolution};
 use super::review_pull::{self, Finish, FinishTarget};
-use crate::external_plugins::review_actions::SET_TITLE_PREFILL;
 use crate::external_plugins::review_pull::PullRequest;
 use crate::external_plugins::review_runs::RunningFile;
 use crate::external_plugins::{ReviewAt, ReviewCommand, Tally};
@@ -83,32 +81,72 @@ pub(crate) fn run_command(
                 modal.set_status_message(Some(OTHER_QUESTION.to_owned()));
             }
         }
-        ReviewCommand::ConfirmFinish {
-            review,
-            files,
-            going,
-            unsaved,
-            answers,
-            by_itself,
-            pull,
-        } => {
-            let dialog = finish_dialog(&files, &going, &unsaved, answers, pull.as_deref());
-            let owner = DialogOwner::ReviewFinish(FinishTarget { review, pull });
-            if services.dialog.is_open() {
-                modal.set_status_message(Some(OTHER_QUESTION.to_owned()));
-                return;
-            }
-            if by_itself {
-                // It opens by itself: a key meant for the code is not its answer.
-                services.questions.opened(Instant::now());
-            }
-            if !services.dialog.open_host_question(editor, owner, dialog) {
-                modal.set_status_message(Some(OTHER_QUESTION.to_owned()));
-            }
+        finish @ ReviewCommand::ConfirmFinish { .. } => {
+            ask_finish(finish, editor, modal, services);
         }
     }
     note_saved(editor, services, config);
     tell_trashed(modal, services);
+}
+
+/// Asks about the end of a review, as `command` says.
+pub(super) fn ask_finish(
+    command: ReviewCommand,
+    editor: &mut EditorState,
+    modal: &mut ModalEngine,
+    services: &mut RuntimeServices,
+) {
+    let ReviewCommand::ConfirmFinish {
+        review,
+        files,
+        going,
+        unsaved,
+        answers,
+        by_itself,
+        pull,
+    } = command
+    else {
+        return;
+    };
+    let dialog = finish_dialog(&files, &going, &unsaved, answers, pull.as_deref());
+    let owner = DialogOwner::ReviewFinish(FinishTarget { review, pull });
+    if services.dialog.is_open() {
+        modal.set_status_message(Some(OTHER_QUESTION.to_owned()));
+        return;
+    }
+    if by_itself {
+        // It opens by itself: a key meant for the code is not its answer.
+        services.questions.opened(Instant::now());
+    }
+    if !services.dialog.open_host_question(editor, owner, dialog) {
+        modal.set_status_message(Some(OTHER_QUESTION.to_owned()));
+    }
+}
+
+/// Goes on with the end of a review that waited for a plugin to say how its
+/// earlier pull request stands, when a question may open. Returns whether the
+/// screen changed.
+pub(crate) fn resume(
+    editor: &mut EditorState,
+    modal: &mut ModalEngine,
+    services: &mut RuntimeServices,
+) -> bool {
+    if !super::questions::may_open(editor, modal, services) {
+        return false;
+    }
+    let Some(externals) = services.externals.as_mut() else {
+        return false;
+    };
+    let Some(command) = externals.plugin_ui_mut().resume_finish(editor) else {
+        return false;
+    };
+    // It said that it waits.
+    modal.set_status_message(None);
+    match command {
+        ReviewCommand::Done(message) => modal.set_status_message(message),
+        finish => ask_finish(finish, editor, modal, services),
+    }
+    true
 }
 
 /// Tells the services about each file a finished review wrote, as after `:w`:
@@ -180,15 +218,15 @@ fn answers_text(tally: Tally) -> String {
     if tally.pending > 0 {
         let _ = write!(text, ", {} not answered", tally.pending);
     }
-    text + "."
+    text
 }
 
-/// The text of a question: Ruvi's own paragraphs, and lists of what others
-/// wrote, such as the names of files.
+/// The text of a question: Ruvi's own paragraphs, and the parts that hold what
+/// others wrote, such as the names of files.
 #[derive(Debug, Default)]
 pub(super) struct Body {
     pub(super) paragraphs: Vec<String>,
-    pub(super) lists: Vec<Range<usize>>,
+    pub(super) parts: Vec<DialogPart>,
 }
 
 impl Body {
@@ -198,9 +236,14 @@ impl Body {
 
     /// Adds `items` as a list under the last paragraph.
     pub(super) fn list(&mut self, items: impl IntoIterator<Item = String>) {
+        self.part(DialogLook::List, items);
+    }
+
+    /// Adds `items` together as a part that looks like `look`.
+    pub(super) fn part(&mut self, look: DialogLook, items: impl IntoIterator<Item = String>) {
         let first = self.paragraphs.len();
         self.paragraphs.extend(items);
-        self.lists.push(first..self.paragraphs.len());
+        self.parts.push((first..self.paragraphs.len(), look));
     }
 }
 
@@ -216,11 +259,11 @@ fn finish_dialog(
     pull: Option<&PullRequest>,
 ) -> DialogSnapshot {
     let mut body = Body::default();
-    if let Some(tally) = answers {
-        body.say(answers_text(tally));
-    }
+    let answers_text = answers.map(answers_text);
     if let Some(pull) = pull {
-        review_pull::describe(pull, &mut body);
+        review_pull::describe(pull, answers_text, &mut body);
+    } else if let Some(text) = answers_text {
+        body.say(format!("{text}."));
     }
     match files.len() {
         0 => {}
@@ -246,7 +289,7 @@ fn finish_dialog(
         // The last one keeps reviewing: a stray `<CR>` sends nothing.
         let keep = choices.len() - 1;
         return DialogSnapshot::new(FINISH_TITLE, body.paragraphs, choices, keep)
-            .with_lists(body.lists)
+            .with_parts(body.parts)
             .select(keep)
             .of_kind(DialogKind::Caution);
     }
@@ -270,7 +313,7 @@ fn finish_dialog(
         ],
         KEEP_REVIEWING,
     )
-    .with_lists(body.lists)
+    .with_parts(body.parts)
     .select(KEEP_REVIEWING)
     .of_kind(kind)
 }
@@ -294,9 +337,7 @@ pub(crate) fn answer_finish(
     match wanted {
         Finish::Nothing => return,
         Finish::Send(pull) => return review_pull::send(review, *pull, modal, services),
-        Finish::Retitle(title) => {
-            return modal.open_command_line(&format!("{SET_TITLE_PREFILL}{title}"), editor);
-        }
+        Finish::Edit => return super::pull_text::open(review, editor, services),
         Finish::Files => {}
     }
     if let Some(externals) = services.externals.as_mut()

@@ -62,3 +62,14 @@ fn names_and_addresses_have_only_plain_characters() {
         "https://github.com/o/r/compare/main...ruvi/a?quick_pull=1&title=A%20%26%20b%3D%C3%A7"
     );
 }
+
+#[test]
+fn a_description_over_githubs_limit_is_cut_at_a_line() {
+    let most = crate::pull_request::code::MAX_BODY_CHARS;
+    let fits = "é".repeat(most);
+    assert_eq!(fitted(fits.clone()), fits);
+    let cut = fitted("a line 🦀\r\n".repeat(most));
+    assert!(cut.chars().count() <= most && cut.chars().count() > most - 50);
+    assert!(cut.ends_with(&format!("🦀{CUT_HERE}")));
+    assert_eq!(fitted("x".repeat(most + 1)).chars().count(), most);
+}

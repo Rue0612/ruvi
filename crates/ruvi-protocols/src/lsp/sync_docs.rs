@@ -15,7 +15,7 @@ use super::manager::{AttachState, LspManager, ServerKey, StartFinished};
 use super::refactor::{self, RefactorRequest};
 use super::sync::Notifier;
 use super::sync_pending::{
-    PendingDoc, Question, spawn_completion, spawn_find, spawn_inlay_hints, spawn_nav,
+    PendingDoc, Question, spawn_colors, spawn_completion, spawn_find, spawn_inlay_hints, spawn_nav,
 };
 use super::sync_status::LspStatus;
 use super::sync_types::{
@@ -24,6 +24,7 @@ use super::sync_types::{
     latest_text_from_changes,
 };
 use super::uri::{path_to_uri, uri_to_path};
+use super::will_rename::{self, PathRename};
 
 mod servers;
 
@@ -107,8 +108,10 @@ impl Documents {
             | SyncCommand::Completion(_)
             | SyncCommand::Resolve(_)
             | SyncCommand::InlayHints(_)
+            | SyncCommand::Colors(_)
             | SyncCommand::Find(_)
             | SyncCommand::Refactor(_)
+            | SyncCommand::WillRename(_)
             | SyncCommand::Reload(_)
             | SyncCommand::Restart(_) => {}
         }
@@ -163,6 +166,9 @@ impl Documents {
                 Question::InlayHints(request, notices) => {
                     spawn_inlay_hints(clients.to_vec(), request, &notices);
                 }
+                Question::Colors(request, notices) => {
+                    spawn_colors(clients.to_vec(), request, &notices);
+                }
                 Question::Find(request, notices) => {
                     spawn_find(clients.to_vec(), request, &notices);
                 }
@@ -209,6 +215,19 @@ impl Documents {
         tokio::spawn(async move {
             let reply = refactor::run(clients, *request).await;
             notices.send(SyncNotice::Refactor(reply));
+        });
+    }
+
+    /// Asks every server whose folder holds the path, in the background.
+    pub(super) fn will_rename(&self, rename: PathRename, notices: &Notifier) {
+        let mut clients: Vec<_> = self.manager.clients().collect();
+        clients.retain(|(key, _)| rename.old.starts_with(&key.root));
+        clients.sort_by_key(|(key, _)| self.manager.definition_index(key));
+        let clients = clients.into_iter().map(|(_, c)| Arc::clone(c)).collect();
+        let (versions, notices) = (self.versions.clone(), notices.clone());
+        tokio::spawn(async move {
+            let outcome = will_rename::run(clients, &rename, versions).await;
+            notices.send(SyncNotice::WillRename(rename, outcome));
         });
     }
 

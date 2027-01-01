@@ -123,6 +123,21 @@ pub(crate) struct Fed {
 }
 
 impl ModalEngine {
+    /// The actions of `key` as Vim has it, whatever shortcut the registry
+    /// puts on that key.
+    pub fn handle_vim_key(&mut self, key: KeyPress, ctx: &ScopeContext) -> Vec<Action> {
+        let shortcuts = self.without_shortcuts();
+        let actions = self.handle_key(key, ctx);
+        self.registry = shortcuts;
+        actions
+    }
+
+    /// Leaves only the keys Vim has, and returns the shortcuts to put back.
+    pub(crate) fn without_shortcuts(&mut self) -> KeymapRegistry {
+        let builtin = KeymapRegistry::with_leaders(Leaders::DEFAULT);
+        std::mem::replace(&mut self.registry, builtin)
+    }
+
     /// Runs `action` with `run` and tells whether it failed. A macro inside
     /// it that stopped counts too.
     pub(crate) fn feed_action(

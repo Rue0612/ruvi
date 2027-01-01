@@ -12,13 +12,12 @@ use crate::ui::grid::{CellGrid, CellModifiers, Color};
 use crate::ui::render::UiTheme;
 
 use super::board::draw_headings;
-use super::card_contrast::muted_on;
 use super::card_detail::{draw_captions, draw_detail};
-use super::card_folder::{draw_plain, draw_tab};
+use super::card_folder::{draw_plain, draw_tab, plain_top};
 use super::card_ink::{Ink, bar_color, card_paint, title_style};
 use super::card_keys::{draw_keys, draw_legend};
 use super::card_links::{draw_labels, draw_links, draw_shapes};
-use super::card_more::draw_more;
+use super::card_more::{draw_more, is_off};
 use super::card_moving::{MovingCard, draw_moving};
 use super::card_open_folder::{draw_heading, draw_in_folder, draw_open_folder};
 use super::card_pen::Pen;
@@ -253,7 +252,7 @@ pub fn hit_test_cards(
 
 /// The steps of a trail, the last one bright.
 pub(super) fn trail_runs<'a>(trail: &'a [String], theme: &UiTheme) -> Vec<(&'a str, Color)> {
-    let muted = muted_on(theme.bg, theme);
+    let muted = theme.muted_on(theme.bg);
     let mut runs = Vec::new();
     if let Some((here, before)) = trail.split_last() {
         for title in before {
@@ -303,6 +302,8 @@ pub(super) fn draw_card(
     match card.border {
         FlowBorder::OpenFolder => return draw_open_folder(b, card, canvas, grid, theme),
         FlowBorder::Heading => return draw_heading(b, card, canvas, grid, theme),
+        // Most cards of a big map. Their texts would take most of the time.
+        _ if is_off(b, canvas) => return,
         _ => {}
     }
     let is_board = place == CardPlace::Board;
@@ -342,8 +343,7 @@ pub(super) fn draw_card(
         draw_border(b, glyphs, canvas, grid, line);
         (2, 1)
     } else if plain {
-        // In the middle of what is under the tab.
-        (2, 1 + b.height.saturating_sub(2) / 2)
+        (2, plain_top(b, under))
     } else if folder {
         draw_tab(b, card, color, canvas, grid, theme);
         (2, 1)

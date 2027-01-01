@@ -7,8 +7,8 @@ use lsp_types::{
     ClientSignatureParameterInformationOptions, CodeActionClientCapabilities, CodeActionKind,
     CompletionClientCapabilities, DeclarationClientCapabilities, DefinitionClientCapabilities,
     DocumentHighlightClientCapabilities, DocumentSymbolClientCapabilities,
-    GeneralClientCapabilities, HoverClientCapabilities, ImplementationClientCapabilities,
-    InitializeParams, InlayHintClientCapabilities, MarkupKind,
+    FileOperationClientCapabilities, GeneralClientCapabilities, HoverClientCapabilities,
+    ImplementationClientCapabilities, InitializeParams, InlayHintClientCapabilities, MarkupKind,
     PublishDiagnosticsClientCapabilities, ReferenceClientCapabilities, RenameClientCapabilities,
     SignatureHelpClientCapabilities, TextDocumentClientCapabilities,
     TextDocumentSyncClientCapabilities, TypeDefinitionClientCapabilities, Uri,
@@ -20,7 +20,7 @@ use std::path::Path;
 
 use serde_json::Value;
 
-use super::PositionEncoding;
+use super::{PositionEncoding, name_colors};
 
 /// The same answer for each of the four "go to" capabilities, whose types
 /// differ only in name.
@@ -66,6 +66,7 @@ pub fn client_capabilities() -> ClientCapabilities {
             }),
             completion: Some(completion()),
             inlay_hint: Some(InlayHintClientCapabilities::default()),
+            semantic_tokens: Some(name_colors::capabilities()),
             definition: Some(goto!(DefinitionClientCapabilities)),
             declaration: Some(goto!(DeclarationClientCapabilities)),
             type_definition: Some(goto!(TypeDefinitionClientCapabilities)),
@@ -123,6 +124,11 @@ pub fn client_capabilities() -> ClientCapabilities {
                 document_changes: Some(true),
                 resource_operations: Some(Vec::new()),
                 ..WorkspaceEditClientCapabilities::default()
+            }),
+            file_operations: Some(FileOperationClientCapabilities {
+                dynamic_registration: Some(false),
+                will_rename: Some(true),
+                ..FileOperationClientCapabilities::default()
             }),
             ..WorkspaceClientCapabilities::default()
         }),

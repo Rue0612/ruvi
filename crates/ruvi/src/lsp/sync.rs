@@ -33,8 +33,8 @@ use ruvi_protocols::lsp::{ServerCommand, lsp_types};
 use super::diagnostics;
 pub use super::doc_tracker::DocTracker;
 use super::file_problems::FileProblems;
-use super::hints::HintRequests;
 use super::libraries::{LIBRARIES_ARG, LibraryPrompt};
+use super::path_rename::PendingPathRename;
 use super::signature::SignatureState;
 use super::snippet_fields::SnippetFields;
 use super::sync_accept::Accepting;
@@ -42,6 +42,7 @@ use super::sync_actions::{OpenMenu, PendingNav, PendingRefactor};
 use super::sync_completion::CompletionState;
 use super::sync_symbols::SymbolAnswers;
 use super::trust::{ServerGate, TrustAnswer, TrustPrompts};
+use super::view_requests::Views;
 use super::word_uses::WordState;
 use crate::config::{ConfigError, TrustedRoots, XdgPaths};
 use crate::path_completion::PathLister;
@@ -70,6 +71,8 @@ pub struct LspSync {
     pending_diagnostics: Vec<DiagnosticsUpdate>,
     /// What the file tree marks.
     pub(crate) files: FileProblems,
+    /// The rename in the file tree that waits for the servers.
+    pub(super) path_rename: PendingPathRename,
     /// The hover / go-to question in flight (a new one replaces it).
     pub(super) pending_nav: Option<PendingNav>,
     pub(super) next_nav_id: u64,
@@ -88,8 +91,8 @@ pub struct LspSync {
     pub(super) folders: PathLister,
     /// The snippets being filled in.
     pub(super) snippets: SnippetFields,
-    /// Which inlay hints were asked for.
-    pub(super) hints: HintRequests,
+    /// What was asked about the lines on the screen.
+    pub(super) views: Views,
     /// The uses of what is under the cursor.
     pub(super) word: WordState,
     /// Symbols for the picker to list.
@@ -129,6 +132,7 @@ impl LspSync {
             shown: false,
             pending_diagnostics: Vec::new(),
             files: FileProblems::default(),
+            path_rename: PendingPathRename::default(),
             pending_nav: None,
             next_nav_id: 0,
             pending_refactor: None,
@@ -139,7 +143,7 @@ impl LspSync {
             signature: SignatureState::default(),
             folders: lister,
             snippets: SnippetFields::default(),
-            hints: HintRequests::default(),
+            views: Views::default(),
             word: WordState::default(),
             symbols: SymbolAnswers::default(),
             message: None,
@@ -168,6 +172,7 @@ impl LspSync {
             shown: false,
             pending_diagnostics: Vec::new(),
             files: FileProblems::default(),
+            path_rename: PendingPathRename::default(),
             pending_nav: None,
             next_nav_id: 0,
             pending_refactor: None,
@@ -178,7 +183,7 @@ impl LspSync {
             signature: SignatureState::default(),
             folders: PathLister::new(false, Arc::new(|| {})),
             snippets: SnippetFields::default(),
-            hints: HintRequests::default(),
+            views: Views::default(),
             word: WordState::default(),
             symbols: SymbolAnswers::default(),
             message: None,
@@ -225,6 +230,7 @@ impl LspSync {
                 SyncNotice::ClosedFile(news) => changed |= self.files.record(news),
                 SyncNotice::Nav(reply) => changed |= self.finish_nav(editor, reply),
                 SyncNotice::Refactor(reply) => changed |= self.finish_refactor(editor, reply),
+                SyncNotice::WillRename(rename, out) => self.path_rename_answered(rename, out),
                 SyncNotice::Completion(reply) => changed |= self.finish_completion(editor, reply),
                 SyncNotice::Found(reply) => self.symbols.of_project = Some(reply),
                 SyncNotice::Resolved(reply) => {
@@ -233,15 +239,16 @@ impl LspSync {
                 SyncNotice::InlayHints(reply) => {
                     changed |= self.finish_inlay_hints(editor, reply);
                 }
+                SyncNotice::Colors(reply) => changed |= self.finish_colors(editor, reply),
                 SyncNotice::Reloaded => {
                     self.tracker.forget_all();
                     self.files.forget_server(None);
                     self.completion.forget_unsupported();
-                    self.hints.forget();
+                    self.views.forget();
                     self.word = WordState::default();
                 }
                 SyncNotice::Progress(event) => {
-                    self.hints.on_progress(&event);
+                    self.views.on_progress(&event);
                     self.pending_progress.push(event);
                 }
             }
@@ -257,11 +264,11 @@ impl LspSync {
         changed
     }
 
-    /// Time until the next debounced scroll or coalesced progress inlay hint
-    /// refresh is due, or `None` when none is scheduled.
+    /// Time until hints or colors are due for lines that were scrolled to, or
+    /// again after a server's work, or `None` when none are.
     #[must_use]
-    pub fn next_hint_wait(&self, typing: bool, now: Instant) -> Option<Duration> {
-        self.hints.next_wait(typing, now)
+    pub fn next_view_wait(&self, typing: bool, now: Instant) -> Option<Duration> {
+        self.views.next_wait(typing, now)
     }
 
     /// A server was installed, updated, removed or rolled back: reads the
@@ -396,7 +403,7 @@ impl LspSync {
         self.tracker.forget_all();
         self.files.forget_server(server);
         self.completion.forget_unsupported();
-        self.hints.forget();
+        self.views.forget();
         match server {
             Some(name) => format!("Restarting language server {name}"),
             None => "Restarting language servers".to_owned(),
@@ -407,7 +414,7 @@ impl LspSync {
         let saved = self.change_trust(|roots| roots.trust(root));
         self.tracker.forget_under(root);
         self.completion.forget_unsupported();
-        self.hints.forget();
+        self.views.forget();
         match saved {
             Ok(()) => format!("Trusted {}", root.display()),
             Err(err) => format!("Trusted {} for this session only: {err}", root.display()),

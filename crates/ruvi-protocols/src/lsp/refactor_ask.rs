@@ -124,7 +124,12 @@ async fn list_all_actions(
     RefactorOutcome::Actions(actions)
 }
 
-fn fold_fallback(acc: RefactorOutcome, step: RefactorOutcome) -> RefactorOutcome {
+/// The outcome to tell when no server had edits: the first failure, unless one
+/// answered that there is nothing.
+pub(in crate::lsp) fn fold_fallback(
+    acc: RefactorOutcome,
+    step: RefactorOutcome,
+) -> RefactorOutcome {
     match step {
         RefactorOutcome::Nothing => RefactorOutcome::Nothing,
         RefactorOutcome::Failed(why) if matches!(acc, RefactorOutcome::Unsupported) => {

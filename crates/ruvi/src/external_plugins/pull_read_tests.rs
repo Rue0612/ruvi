@@ -7,6 +7,8 @@ use ruvi_core::flow::{FlowMark, FlowNodeState};
 
 use super::super::map_actions::{BACK, ENTER, TOGGLE_MAP};
 use super::super::map_review::SHOW_CODE_FIRST;
+use super::super::pull_comment::CommentWay;
+use super::super::pull_end::notes_of;
 use super::super::review_actions::{
     ACCEPT_FILE, ACCEPT_HUNK, FINISH, QUIT, REJECT_HUNK_BECAUSE, ReviewCommand,
 };
@@ -28,13 +30,15 @@ fn file(path: &str, change: CodeChange, before: &str, after: &str) -> CodeFile {
 }
 
 /// #426: a changed file, one that goes and one that runs by itself.
-fn code() -> PullRequestCode {
+pub(crate) fn code() -> PullRequestCode {
     PullRequestCode {
         number: 426,
         repository: "o/r".to_owned(),
         base: "main".to_owned(),
         is_usual_base: true,
         subject: "Do it".to_owned(),
+        text: None,
+        changed_since: None,
         commit: COMMIT.to_owned(),
         files: vec![
             file("build.rs", CodeChange::Added, "", "fn main() {}\n"),
@@ -48,6 +52,7 @@ fn code() -> PullRequestCode {
 /// What the end of a reading of [`code`] is, with one note.
 pub(crate) fn an_end() -> ReadingEnd {
     ReadingEnd {
+        repository: code().repository,
         number: 426,
         page: code().page(),
         commit: COMMIT.to_owned(),
@@ -56,8 +61,10 @@ pub(crate) fn an_end() -> ReadingEnd {
             rejected: 1,
             pending: 1,
         },
+        unit: FILE,
         notes: vec![("src/a.rs:1".to_owned(), "say why".to_owned())],
         after_last: false,
+        comment_way: CommentWay::Nobody,
     }
 }
 
@@ -325,4 +332,23 @@ fn a_reason_for_a_whole_file_is_one_note() {
     }
     let notes = notes_of("src/a.rs", &session.files[1]);
     assert_eq!(notes, [("src/a.rs:1".to_owned(), "no".to_owned())]);
+}
+
+/// Git knows only the commits. The title comes with the list.
+#[test]
+fn a_title_from_github_names_the_map_instead_of_the_first_commit() {
+    let mut rig = rig();
+    let text = PullRequestText::new("Show \u{202e}hints", "Why");
+    let listed = PullRequestCode {
+        number: 427,
+        text: Some(text),
+        ..code()
+    };
+    assert_eq!(rig.open(listed), None);
+    let flows = rig.ui.flows.sessions();
+    let titles = flows.iter().map(|flow| flow.title.as_str());
+    let titles: Vec<_> = titles.collect();
+    assert_eq!(titles[0], "GitHub #426: Do it");
+    assert!(titles[1].starts_with("GitHub #427: Show "), "{titles:?}");
+    assert!(!titles[1].contains('\u{202e}'), "{titles:?}");
 }

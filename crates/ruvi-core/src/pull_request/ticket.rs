@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 
 use sha2::{Digest as _, Sha256};
 
+use super::standing::Standing;
 use crate::persistence::create_private_dir;
 
 /// Where the system gives random bytes.
@@ -33,6 +34,8 @@ pub struct Continued {
     pub branch: String,
     /// The last commit that was sent there.
     pub commit: String,
+    /// What GitHub said of it. It is not part of the ticket.
+    pub standing: Standing,
     /// The hash of each text that was accepted, or [`DELETED`], by its path
     /// in the repository.
     texts: BTreeMap<String, String>,
@@ -46,6 +49,7 @@ impl Continued {
             repository,
             branch,
             commit,
+            standing: Standing::Open,
             texts: BTreeMap::new(),
         }
     }
@@ -56,6 +60,7 @@ impl Continued {
         Self {
             branch,
             commit,
+            standing: Standing::Open,
             ..self
         }
     }
@@ -63,9 +68,7 @@ impl Continued {
     /// Remembers that `path` was accepted with `text`, or without a file.
     pub fn accept(&mut self, path: String, text: Option<&str>) {
         if !path.contains(BREAK) {
-            let hash = text.map(|text| hex(&Sha256::digest(text)));
-            let hash = hash.unwrap_or_else(|| DELETED.to_owned());
-            self.texts.insert(path, hash);
+            self.texts.insert(path, hash_of(text));
         }
     }
 
@@ -73,6 +76,25 @@ impl Continued {
     #[must_use]
     pub fn changes(&self, path: &str) -> bool {
         self.texts.contains_key(path)
+    }
+
+    /// Whether the pull request has a change of a file called `name`, in any
+    /// folder and in any case.
+    #[must_use]
+    pub fn changes_any(&self, name: &str) -> bool {
+        let mut names = self.texts.keys().filter_map(|path| path.rsplit('/').next());
+        names.any(|known| known.eq_ignore_ascii_case(name))
+    }
+
+    /// The files that the pull request has a change of.
+    pub(super) fn paths(&self) -> impl Iterator<Item = &str> {
+        self.texts.keys().map(String::as_str)
+    }
+
+    /// Whether `path` was last accepted with just this `text`, or without a
+    /// file.
+    pub(super) fn has_last(&self, path: &str, text: Option<&str>) -> bool {
+        self.texts.get(path) == Some(&hash_of(text))
     }
 
     /// Whether the user accepted `path` with `text`. No text is nobody's word:
@@ -105,6 +127,7 @@ impl Continued {
             repository,
             branch,
             commit,
+            standing: Standing::Open,
             texts: lines.map(text).collect::<Option<_>>()?,
         })
     }
@@ -188,6 +211,11 @@ fn seal(key: &[u8], plugin: &str, written: &str) -> String {
     hex(&hmac(key, [plugin, written].join("\0").as_bytes()))
 }
 
+/// What a ticket keeps of an accepted text, or of a deleted file.
+fn hash_of(text: Option<&str>) -> String {
+    text.map_or_else(|| DELETED.to_owned(), |text| hex(&Sha256::digest(text)))
+}
+
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
@@ -265,6 +293,15 @@ mod tests {
         }
         fs::write(&file, "short").unwrap();
         assert!(tickets.issue("a", &sent).is_err());
+    }
+
+    #[test]
+    fn a_name_is_found_in_every_folder() {
+        let mut sent = Continued::new("o/r".to_owned(), "ruvi/x".to_owned(), "abc".to_owned());
+        sent.accept("src/cargo.toml.rs".to_owned(), Some("x"));
+        assert!(!sent.changes_any("cargo.toml"));
+        sent.accept("tools/Cargo.toml".to_owned(), None);
+        assert!(sent.changes_any("cargo.toml"));
     }
 
     #[test]

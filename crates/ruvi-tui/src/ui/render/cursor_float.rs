@@ -7,7 +7,7 @@ use ruvi_core::editor::{CursorFloatSnapshot, FloatInk, FloatSpan, FloatStyle};
 use ruvi_core::layout::Rect;
 
 use super::pane::diagnostic_fg;
-use super::{FileIconKind, PluginRole, UiTheme};
+use super::{FileIconKind, UiTheme};
 use crate::ui::block::{BAR, Block, RIGHT_PAD, TEXT_AT, draw_block};
 use crate::ui::block_row::{BlockRow, select_block_row};
 use crate::ui::grid::{CellGrid, CellModifiers, Color};
@@ -323,8 +323,10 @@ fn put_lines(
         put_bar(grid, (row, area.col), theme.float_border_fg, theme);
         let at = room.saturating_sub(count.width());
         let col = inner.col + u16::try_from(at).unwrap_or(0);
-        let span = [(count, theme.gutter_fg, CellModifiers::NONE)];
-        put_spans(grid, row, col, &span, room, theme.block_bg());
+        let bg = theme.block_bg();
+        let gray = theme.readable(theme.gutter_fg, bg);
+        let span = [(count, gray, CellModifiers::NONE)];
+        put_spans(grid, row, col, &span, room, bg);
     }
 }
 
@@ -442,7 +444,7 @@ fn pieces(
                         found = true;
                         modifiers |= CellModifiers::BOLD;
                     }
-                    FloatStyle::Muted => fg = theme.plugin_fg(PluginRole::Muted),
+                    FloatStyle::Muted => fg = theme.muted_on(look.bg),
                     FloatStyle::FileIcon(kind) => {
                         let kind = FileIconKind::from_name(kind).unwrap_or(FileIconKind::Default);
                         fg = theme.file_icons.get(kind);
@@ -463,15 +465,8 @@ fn pieces(
 }
 
 fn put_bar(grid: &mut CellGrid, (row, col): (u16, u16), fg: Color, theme: &UiTheme) {
-    grid.set_cell(
-        row,
-        col,
-        BAR,
-        fg,
-        theme.block_bg(),
-        None,
-        CellModifiers::NONE,
-    );
+    let bg = theme.block_bg();
+    grid.set_cell(row, col, BAR, fg, bg, None, CellModifiers::NONE);
 }
 
 /// Computes the first visible row index for the cursor float viewport.

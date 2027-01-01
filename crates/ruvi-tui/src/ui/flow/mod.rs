@@ -5,7 +5,6 @@
 
 mod board;
 mod card_beside;
-mod card_contrast;
 mod card_detail;
 mod card_folder;
 mod card_ink;
@@ -18,14 +17,16 @@ mod card_moving;
 mod card_open_folder;
 mod card_pen;
 mod card_route;
+mod card_search;
 mod card_text;
 mod card_typing;
 mod cards;
 mod folder_row;
 mod folders;
 mod grid_links;
-mod layers;
-mod map;
+pub(super) mod layers;
+pub(super) mod map;
+mod path_joints;
 mod place;
 mod step_card;
 mod tree_box;

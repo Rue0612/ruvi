@@ -83,6 +83,12 @@ pub struct ReviewPullRequestPlan {
     /// The earlier pull request that gets this review too.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub continues: Option<ReviewContinues>,
+    /// Asks the user, once, whether to send all of it now, before they read
+    /// it. Only for a plugin that `direct_pull_requests` names, and never when
+    /// a file of it can run on its own: then they read it as always. An update
+    /// of the changes without this takes it back.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub direct: bool,
 }
 
 const fn offered() -> bool {
@@ -96,6 +102,7 @@ impl Default for ReviewPullRequestPlan {
             title: None,
             body: Vec::new(),
             continues: None,
+            direct: false,
         }
     }
 }
@@ -311,6 +318,24 @@ pub struct ReviewPullRequest {
     /// Shows Ruvi later that it made this branch for this plugin. Its text
     /// means nothing else.
     pub ticket: String,
+    /// Whether the user sent it without reading it in Ruvi.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unread: bool,
+}
+
+/// `review/pull-request` notification (Ruvi → Plugin): the pull request of a
+/// finished review is open. It comes after `review/resolved`, or never: the
+/// user may open it on GitHub's page instead.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReviewPullRequestParams {
+    /// The finished review.
+    pub review: ReviewId,
+    /// `owner/name` on GitHub.
+    pub repository: String,
+    pub branch: String,
+    pub number: u32,
+    /// Its page, which Ruvi made from the repository and the number.
+    pub url: String,
 }
 
 /// `review/undone` notification (Ruvi → Plugin): the user undid code they

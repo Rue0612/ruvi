@@ -215,8 +215,9 @@ fn a_theme_picks_the_color_of_the_letters_a_filter_found() {
         grid.get(row, u16::try_from(col).unwrap()).unwrap().fg
     };
     let mut theme = UiTheme::default();
-    assert_eq!(found_fg(&theme), theme.float_border_fg);
+    let on_row = |theme: &UiTheme, own| ruvi_tui::ui::BlockRow::selected(theme).found_fg(own);
+    assert_eq!(found_fg(&theme), on_row(&theme, theme.float_border_fg));
     let purple = Color::Rgb(0x9A, 0x01, 0xA7);
     theme.boxes.match_fg = Some(purple);
-    assert_eq!(found_fg(&theme), purple);
+    assert_eq!(found_fg(&theme), on_row(&theme, purple));
 }

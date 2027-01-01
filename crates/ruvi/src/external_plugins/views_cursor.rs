@@ -31,6 +31,13 @@ pub(super) fn line_in(view: &View, now: usize) -> usize {
         .unwrap_or(wanted)
 }
 
+/// Whether `new` shows another text than `old`, by its title, and so starts at
+/// its top. What has a choice follows its cursor instead.
+pub(super) fn is_another_text(old: &View, new: &View) -> bool {
+    let has_choice = (0..new.lines.len()).any(|line| can_stop(new, line));
+    !has_choice && old.title != new.title
+}
+
 /// What a click landed on.
 enum Hit {
     Field,
@@ -160,6 +167,7 @@ impl PluginViews {
             action: open.view.keys[index].action.clone(),
             line: can_stop(&open.view, at).then_some(at),
             card: open.view.card_at(at).map(|card| card.id.clone()),
+            read: open.read_page(delay, now),
         };
         self.outbox.push(Outgoing::Key {
             plugin: open.owner.clone(),

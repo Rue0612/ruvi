@@ -15,6 +15,8 @@ pub mod picker;
 pub mod which_key;
 
 #[cfg(test)]
+mod readable_tests;
+#[cfg(test)]
 mod scrolloff_tests;
 #[cfg(test)]
 mod tab_root_tests;

@@ -28,8 +28,10 @@ use ruvi_protocols::plugin::{
 use super::editor::{MAX_EDITS_PER_CALL, byte_at};
 use super::invalid;
 use super::pull_read::PullReadings;
+use super::review_direct::DirectWay;
 use super::review_list::{ListKeys, check_files, close_unseen, list_name};
 use super::review_pull::check_bases;
+use super::review_text::PullText;
 use super::review_view::ReviewView;
 use super::roots::{Root, lead};
 
@@ -58,17 +60,19 @@ pub(crate) struct PluginReviews {
     saved: Vec<BufferId>,
     /// `review_pull_request` in `config.toml`.
     pub(super) pull_requests: bool,
+    /// What may go to one before it is read.
+    pub(super) direct: DirectWay,
     pub(super) tickets: Tickets,
+    pub(super) openers: super::review_opener::Openers,
     /// What the plugins said of the pull requests, by review id.
     pub(super) plans: BTreeMap<u64, ReviewPullRequestPlan>,
-    /// What each review on its way to GitHub will be, by review id.
+    /// What each review on its way to GitHub will be.
     pub(super) sending: BTreeMap<u64, ResolvedReview>,
-    /// What the user called the pull requests, by review id.
-    pub(super) titles: BTreeMap<u64, String>,
+    /// What the user wrote for the pull requests, by review id.
+    pub(super) texts: BTreeMap<u64, PullText>,
     /// The pull requests that are read here.
     pub(super) readings: PullReadings,
-    /// The keys shown under a list of texts, and the revision of the keymaps
-    /// they were read from.
+    /// The keys shown under a list of texts, and the keymaps' revision.
     pub(super) list_keys: Option<(u64, ListKeys)>,
 }
 
@@ -254,10 +258,6 @@ impl PluginReviews {
         std::mem::take(&mut self.saved)
     }
     #[must_use]
-    /// Whether an open review is a list of texts.
-    pub(super) fn has_list(&self) -> bool {
-        self.store.sessions().iter().any(|s| s.list.is_some())
-    }
     pub(crate) fn store(&self) -> &ReviewStore {
         &self.store
     }

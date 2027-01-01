@@ -447,3 +447,20 @@ fn transcript_tab_and_docked_input_round_trip() {
     let closed: UiInputRefParams = serde_json::from_value(json!({ "input": 1 })).unwrap();
     assert_eq!(closed.input, InputRef(1));
 }
+
+#[test]
+fn only_a_plugin_that_may_list_pull_requests_shows_them() {
+    assert_eq!(
+        plugin_method_access(methods::PULL_REQUEST_BROWSE),
+        Some(Access::Needs(&[Capability::PullRequests]))
+    );
+    // Ruvi asks for the list; no plugin asks Ruvi.
+    // Only Ruvi starts these, after the user's yes.
+    for ours in [
+        methods::PULL_REQUEST_LIST,
+        methods::PULL_REQUEST_OPEN,
+        methods::PULL_REQUEST_STATE,
+    ] {
+        assert_eq!(plugin_method_access(ours), None, "{ours}");
+    }
+}

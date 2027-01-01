@@ -259,12 +259,7 @@ pub(crate) fn process_watcher_events(
         match ev {
             WatchEvent::ThemeChanged(_) => {
                 if let Some(ref xp) = services.xdg_paths {
-                    let warning;
-                    (services.theme, warning) = load_theme_or_default(
-                        &config.theme,
-                        &xp.themes_dir(),
-                        config.transparent_background,
-                    );
+                    let warning = services.theme.reload(config, Some(xp));
                     if warning.is_some() {
                         modal.set_status_message(warning);
                     }

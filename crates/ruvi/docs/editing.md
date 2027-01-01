@@ -102,7 +102,7 @@ Works like nvim-autopairs, in Insert mode:
 
 Works like mini.surround. `s` alone still replaces, after `timeoutlen` or another key.
 
-- `sa` / `sa{motion}{char}` — Add: `saiw)` gives `(word)`. In Visual mode, `sa{char}`. A count repeats it (`2saiw)`).
+- `sa` / `sa{motion}{char}` — Add: `saiw)` gives `(word)`. Any motion works, a search too: `sa/end<CR>)` surrounds up to the next `end`, and `.` doesn't repeat that one. In Visual mode, `sa{char}`. A count repeats it (`2saiw)`).
 - `sd` / `sd{char}` — Delete: `sd)`, `sd"`, `sdf` (function call), `sdt` (tag). `sdn{char}` / `sdl{char}` use the next / previous one.
 - `sr` / `sr{old}{new}` — Replace: `sr)]`. `srn` / `srl` use the next / previous one.
 - `(` `[` `{` `<` — Add or remove inner spaces; `)` `]` `}` `>` and `b` don't. `q` is any quote. Any other character surrounds with itself.

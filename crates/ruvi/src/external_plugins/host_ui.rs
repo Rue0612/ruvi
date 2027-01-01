@@ -30,6 +30,7 @@ use super::home::{HOME_VIEW, HomeScreen};
 use super::home_tab::HomeTabs;
 use super::map_review::leave_ended_map;
 use super::map_tab::MapTabs;
+use super::pull_list::PullLists;
 use super::review::{PluginReviews, ResolvedReview};
 use super::roots::Root;
 use super::{open, tabs, take_params, to_value};
@@ -108,8 +109,12 @@ pub struct PluginUi {
     pub(crate) chats: ChatTabs,
     /// The home tabs plugins opened (decision 0041).
     pub(crate) homes: HomeTabs,
+    /// The list of pull requests (decision 0092).
+    pub(crate) pulls: PullLists,
     /// `review/resolved` notifications waiting to be sent.
     pub(super) resolved: Vec<ResolvedReview>,
+    /// `review/pull-request` notifications, which come after those.
+    pub(super) opened: Vec<Notice>,
     /// Where the cursor was when anchors were last looked up.
     anchor_probe: Option<(PathBuf, usize)>,
     /// A served call changed what is on screen.
@@ -463,6 +468,7 @@ impl PluginUi {
             method: methods::REVIEW_RESOLVED,
             params: to_value(&r.params),
         });
+        let reviews = reviews.chain(self.opened.drain(..));
         let home = self.home.take_outgoing().into_iter().map(|closed| Notice {
             plugin: closed.plugin,
             method: methods::UI_CLOSED,

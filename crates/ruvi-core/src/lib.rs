@@ -18,6 +18,7 @@ pub mod display_map;
 pub mod editor;
 mod editorconfig;
 mod editorconfig_glob;
+pub use editorconfig_glob::glob_matches;
 pub mod extmarks;
 pub mod file_lines;
 pub mod flow;
@@ -56,6 +57,9 @@ pub mod registers;
 pub mod review;
 pub mod sandbox;
 mod save_edits;
+pub mod server_colors;
+#[cfg(test)]
+mod server_colors_editor_tests;
 pub mod side_panel;
 pub mod site;
 pub mod statusline;

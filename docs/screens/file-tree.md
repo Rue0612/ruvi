@@ -26,6 +26,10 @@ The field appears after `/` and is gone once it is cleared. It says how many ent
 
 ![Creating a file](https://raw.githubusercontent.com/Rue0612/ruvi-media/a3443a08bc9164e4bb8ca35748a69671a5dcf397/ruvi/file-tree-box-2/new.png)
 
+After a rename, the message line says what the language server changed in other files. They have tabs, and nothing is saved.
+
+![After a rename](https://raw.githubusercontent.com/Rue0612/ruvi-media/5bb48ff2eef61c7fc3b92a884deec2b3959f29c2/ruvi/file-tree-rename/renamed.png)
+
 ### 4. Moving to the trash
 
 ![Asking before the trash](https://raw.githubusercontent.com/Rue0612/ruvi-media/a3443a08bc9164e4bb8ca35748a69671a5dcf397/ruvi/file-tree-box-2/trash.png)
@@ -96,4 +100,5 @@ Any front end keeps the box, the order, the marks and the field that is only the
 - It starts 35 columns wide, never takes more than half the screen, and under 60 columns the box shows instead.
 - It is not drawn beside a plugin's view, such as a chat. The debugger's panel takes its place while it is open, and the tree then opens in the box.
 - The preview is the one of the searches: the same shape of box, the same reading and limits (decision 0103).
+- A rename waits for the language servers before it touches the disk, since they answer about the files as they are. There is no question after the name: the edits wait unsaved, as those of `grn`.
 - It reads the folders again when a file is saved, when Git or an open file changes, and when the terminal gets the focus back. Any other change made outside Ruvi shows after `R`.

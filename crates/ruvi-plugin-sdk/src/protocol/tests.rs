@@ -241,3 +241,88 @@ fn initialize_names_the_service_socket_only_when_services_run() {
         params
     );
 }
+
+/// A plugin written in any language reads and writes these exact names.
+#[test]
+fn a_list_of_pull_requests_has_these_names() {
+    let list = json!({
+        "pulls": [{
+            "number": 426,
+            "title": "Show inlay hints inside lines",
+            "body": "Text",
+            "bodyCut": true,
+            "author": "Rue0612",
+            "bot": false,
+            "base": "main",
+            "commit": "0123",
+            "draft": false,
+            "updatedAt": 1_767_000_000_u64,
+        }],
+        "signedIn": false,
+        "more": true,
+    });
+    let read: PullRequestListResult = serde_json::from_value(list.clone()).unwrap();
+    assert_eq!(read.pulls[0].updated_at, 1_767_000_000);
+    assert!(read.more && !read.signed_in);
+    assert_eq!(serde_json::to_value(&read).unwrap(), list);
+    let ask = PullRequestListParams {
+        repository: "o/r".to_owned(),
+    };
+    assert_eq!(
+        serde_json::to_value(&ask).unwrap(),
+        json!({ "repository": "o/r" })
+    );
+}
+
+#[test]
+fn opening_a_pull_request_has_these_names() {
+    let open = json!({
+        "repository": "o/r", "base": "main", "branch": "ruvi/x", "commit": "abc",
+        "title": "T", "body": "B"
+    });
+    let read: PullRequestOpenParams = serde_json::from_value(open.clone()).unwrap();
+    assert_eq!(serde_json::to_value(&read).unwrap(), open);
+    for (state, name) in [
+        (PullRequestState::Open, "open"),
+        (PullRequestState::Closed, "closed"),
+        (PullRequestState::Merged, "merged"),
+        (PullRequestState::None, "none"),
+    ] {
+        let answer = json!({ "state": name });
+        let read: PullRequestStateResult = serde_json::from_value(answer.clone()).unwrap();
+        assert_eq!((read.state, read.number), (state, None));
+        assert_eq!(serde_json::to_value(read).unwrap(), answer);
+    }
+    let told = ReviewPullRequestParams {
+        review: ReviewId(3),
+        repository: "o/r".to_owned(),
+        branch: "ruvi/x".to_owned(),
+        number: 7,
+        url: "https://github.com/o/r/pull/7".to_owned(),
+    };
+    let names = json!({
+        "review": 3, "repository": "o/r", "branch": "ruvi/x", "number": 7,
+        "url": "https://github.com/o/r/pull/7"
+    });
+    assert_eq!(serde_json::to_value(told).unwrap(), names);
+}
+
+#[test]
+fn a_comment_on_a_pull_request_has_these_names() {
+    let comment = json!({ "repository": "o/r", "number": 7, "body": "B" });
+    let read: PullRequestCommentParams = serde_json::from_value(comment.clone()).unwrap();
+    assert_eq!(serde_json::to_value(read).unwrap(), comment);
+    let answer = json!({ "comment": 5_000_000_000_u64 });
+    let read: PullRequestCommentResult = serde_json::from_value(answer.clone()).unwrap();
+    assert_eq!(serde_json::to_value(read).unwrap(), answer);
+}
+
+/// Only what tells one from the others is needed.
+#[test]
+fn what_a_pull_request_leaves_out_has_a_default() {
+    let pull = json!({ "number": 1, "title": "T", "author": "a", "base": "main", "commit": "0" });
+    let read: PullRequestListResult = serde_json::from_value(json!({ "pulls": [pull] })).unwrap();
+    let pull = &read.pulls[0];
+    assert!(!pull.bot && !pull.draft && !pull.body_cut && pull.body.is_empty());
+    assert_eq!(pull.updated_at, 0);
+}

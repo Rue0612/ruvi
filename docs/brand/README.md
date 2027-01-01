@@ -31,7 +31,7 @@ Inspired by the Toyota emblem, which hides every letter of its name.
 - **Cursor:** it is the block the terminal really draws in normal mode, so the icon and the editor match.
 - **V:** it hints at a cut ruby. A full gem would point to Ruby on Rails.
 - **Dark corners:** the cursor stays the brightest thing, as on screen.
-- **Orange:** close to Rust's, the language ruvi is written in, but not the same. No gear, because it is a trademark.
+- **Purple:** normal mode's color in ruvi's own themes, so the cursor is in normal mode in the icon too. It is darker on a light background, where the theme's own shade is hard to see. The first color was an orange, and with it the icon looked like that of another product for terminal users.
 - **JetBrains Mono:** its r has no foot, so it stays simple next to the cursor.
 - **Lowercase "ruvi":** that is the whole name. "IDE" only fits in a tagline.
 
@@ -51,8 +51,8 @@ Flat only. Nothing is lighter than the cursor.
 |---|---|---|---|
 | Background | <img alt="" src="./guide/swatch-background-light.svg" width="20"> `#F4F2EC` | <img alt="" src="./guide/swatch-background-dark.svg" width="20"> `#17181C` | icon tile, terminal |
 | Text | <img alt="" src="./guide/swatch-text-light.svg" width="20"> `#1D1E22` | <img alt="" src="./guide/swatch-text-dark.svg" width="20"> `#ECE9E2` | the r, the name |
-| Cursor | <img alt="" src="./guide/swatch-cursor-light.svg" width="20"> `#D4571F` | <img alt="" src="./guide/swatch-cursor-dark.svg" width="20"> `#E2622A` | cursor, V, harness dots |
-| Corners | <img alt="" src="./guide/swatch-corners-light.svg" width="20"> `#9C3A12` | <img alt="" src="./guide/swatch-corners-dark.svg" width="20"> `#A8431A` | dark corners of the V |
+| Cursor | <img alt="" src="./guide/swatch-cursor-light.svg" width="20"> `#B03AD6` | <img alt="" src="./guide/swatch-cursor-dark.svg" width="20"> `#E285FE` | cursor, V, harness dots |
+| Corners | <img alt="" src="./guide/swatch-corners-light.svg" width="20"> `#74208F` | <img alt="" src="./guide/swatch-corners-dark.svg" width="20"> `#9A3FB8` | dark corners of the V |
 | Muted | <img alt="" src="./guide/swatch-muted-light.svg" width="20"> `#8E8B83` | <img alt="" src="./guide/swatch-muted-dark.svg" width="20"> `#6B6A66` | hints |
 
 They are for marks, icons and docs. In the editor, colors come from the theme.

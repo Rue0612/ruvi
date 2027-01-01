@@ -10,10 +10,12 @@ pub(crate) fn input_for_key(key: KeyPress) -> Option<DialogInput> {
     let ctrl = key.modifiers.ctrl;
     let plain = !ctrl && !key.modifiers.alt;
     Some(match key.code {
-        KeyCode::Down | KeyCode::Tab => DialogInput::Next,
-        KeyCode::Up | KeyCode::BackTab => DialogInput::Prev,
-        KeyCode::Char('n') if ctrl => DialogInput::Next,
-        KeyCode::Char('p') if ctrl => DialogInput::Prev,
+        KeyCode::Down => DialogInput::Next,
+        KeyCode::Up => DialogInput::Prev,
+        KeyCode::Tab => DialogInput::SelectNext,
+        KeyCode::BackTab => DialogInput::SelectPrev,
+        KeyCode::Char('n') if ctrl => DialogInput::SelectNext,
+        KeyCode::Char('p') if ctrl => DialogInput::SelectPrev,
         KeyCode::Char('c') if ctrl => DialogInput::Cancel,
         KeyCode::Enter => DialogInput::Confirm,
         KeyCode::Esc => DialogInput::Cancel,

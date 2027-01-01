@@ -134,14 +134,15 @@ mod tests {
         assert_eq!(cell, (brand, Color::Reset, CellModifiers::REVERSE));
     }
 
-    /// The `h` in the name of a plugin, on the brand's orange.
+    /// The `h` in the name of a plugin, on the brand's purple.
     #[test]
     fn a_light_background_as_text_gives_way_to_a_color_that_reads() {
         let mut theme = UiTheme::default();
         let light = Color::Rgb(223, 226, 232);
         let dark = Color::Rgb(21, 21, 21);
         (theme.bg, theme.fg) = (light, dark);
-        (theme.statusline_mode_fg, theme.plugin.brand_fg) = (light, Some(Color::Rgb(226, 98, 42)));
+        (theme.statusline_mode_fg, theme.plugin.brand_fg) =
+            (light, Some(Color::Rgb(226, 133, 254)));
         let span = Span {
             text: "h".into(),
             style: Style::Background,

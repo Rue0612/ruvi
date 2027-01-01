@@ -14,7 +14,7 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
 use crate::plugin::{EventKind, LoadOn, PluginContext, PluginSpec};
-use ruvi_core::display_map::{char_display_width, grapheme_display_width};
+use ruvi_core::display_map::grapheme_display_width;
 use ruvi_core::editor::FloatId;
 use ruvi_core::list_scroll::{default_scrolloff, editor_scrolloff, list_scroll};
 use ruvi_core::overlays::ContextMenu;
@@ -24,6 +24,7 @@ use ruvi_modal::{Action, CommandId, KeyCode, KeyPress, KeyResolution, KeyScope, 
 pub use ruvi_tui::ui::file_icon;
 use ruvi_tui::ui::responsive::wrap_text;
 use ruvi_tui::ui::{MouseButton, MouseEvent, MouseKind, sanitize_text};
+use unicode_segmentation::UnicodeSegmentation;
 
 #[path = "file_tree_copy.rs"]
 mod copy;
@@ -45,6 +46,8 @@ mod plugin;
 pub mod preview;
 #[path = "file_tree_problems.rs"]
 mod problems;
+#[path = "file_tree_rename.rs"]
+mod rename;
 #[path = "file_tree_render.rs"]
 mod render;
 #[path = "file_tree_sidebar.rs"]
@@ -86,7 +89,15 @@ pub enum FileTreeOutcome {
     OpenMenu,
     /// User yanked an entry's path (`y`) for clipboard/register storage.
     YankPath(String),
-    /// An entry was renamed or moved on disk.
+    /// User named an entry anew: the host renames it with
+    /// [`FileTree::rename_entry`], once it knows what else changes.
+    Rename {
+        /// The entry's path.
+        old_path: PathBuf,
+        /// The path it is to have.
+        new_path: PathBuf,
+    },
+    /// An entry was moved on disk.
     Renamed {
         /// Original filesystem path before rename/move.
         old_path: PathBuf,
@@ -1132,13 +1143,8 @@ impl FileTree {
         if new_path.symlink_metadata().is_ok() {
             return Err(format!("Target already exists: {}", new_path.display()));
         }
-        fs::rename(&old_path, &new_path).map_err(|err| format!("Rename failed: {err}"))?;
-
-        self.remap_tracked_paths(&old_path, &new_path);
-        self.refresh();
-        self.select_path(&new_path);
-        self.set_notice(format!("Renamed to {new_name}"));
-        Ok(FileTreeOutcome::Renamed { old_path, new_path })
+        self.set_notice(format!("Renaming to {new_name}\u{2026}"));
+        Ok(FileTreeOutcome::Rename { old_path, new_path })
     }
 
     fn execute_delete(&mut self, target: PathBuf) -> FileTreeOutcome {
@@ -1417,64 +1423,9 @@ impl FileTree {
 }
 
 pub(crate) fn display_width(raw: &str) -> usize {
-    let mut total = 0usize;
-    let mut rest = raw;
-    while let Some((grapheme, next)) = next_grapheme(rest) {
-        rest = next;
-        total = total.saturating_add(grapheme_display_width(grapheme, 0, 8));
-    }
-    total
-}
-
-fn next_grapheme(s: &str) -> Option<(&str, &str)> {
-    let mut chars = s.char_indices();
-    let (_, first) = chars.next()?;
-    let mut end = first.len_utf8();
-
-    if is_regional_indicator(first) {
-        if let Some((idx, ch)) = chars.next()
-            && is_regional_indicator(ch)
-        {
-            end = idx + ch.len_utf8();
-        }
-        return Some((&s[..end], &s[end..]));
-    }
-
-    let mut after_zwj = false;
-    for (idx, ch) in chars {
-        if ch == '\u{200D}' {
-            end = idx + ch.len_utf8();
-            after_zwj = true;
-            continue;
-        }
-        if after_zwj {
-            end = idx + ch.len_utf8();
-            after_zwj = false;
-            continue;
-        }
-        if is_grapheme_extend(ch) {
-            end = idx + ch.len_utf8();
-            continue;
-        }
-        break;
-    }
-
-    Some((&s[..end], &s[end..]))
-}
-
-fn is_regional_indicator(ch: char) -> bool {
-    ('\u{1F1E6}'..='\u{1F1FF}').contains(&ch)
-}
-
-fn is_grapheme_extend(ch: char) -> bool {
-    char_display_width(ch) == 0
-        || matches!(
-            ch,
-            '\u{FE00}'..='\u{FE0F}'
-                | '\u{E0100}'..='\u{E01EF}'
-                | '\u{1F3FB}'..='\u{1F3FF}'
-                | '\u{20E3}'
-        )
+    raw.graphemes(true).fold(0usize, |total, grapheme| {
+        total.saturating_add(grapheme_display_width(grapheme, 0, 8))
+    })
 }
 
 /// Lifecycle spec for the file tree: loaded on its first `file_tree.*` command.

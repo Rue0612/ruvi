@@ -14,13 +14,6 @@ impl EditorState {
     /// Syntax highlights for the rows a window currently shows, plus (when
     /// `todo_comments` is enabled and the viewport starts below row 0) the
     /// highlight context for the 10 rows above the viewport.
-    #[cfg_attr(
-        not(feature = "treesitter"),
-        expect(
-            clippy::unused_self,
-            reason = "method signature stays consistent when treesitter feature is disabled"
-        )
-    )]
     pub(super) fn window_syntax_highlights(
         &self,
         win: &WindowState,
@@ -33,9 +26,31 @@ impl EditorState {
         if let Some(look) = buf.look() {
             return (look.highlights.clone(), BTreeMap::new());
         }
+        let ranges = visible_highlight_row_ranges(win, height);
+        let (mut visible, above) = self.grammar_highlights(win, buf, ranges.clone());
+        paint_server_colors(buf, &ranges, &mut visible);
+        (visible, above)
+    }
+
+    /// The part of [`Self::window_syntax_highlights`] that the grammar finds.
+    #[cfg_attr(
+        not(feature = "treesitter"),
+        expect(
+            clippy::unused_self,
+            reason = "method signature stays consistent when treesitter feature is disabled"
+        )
+    )]
+    fn grammar_highlights(
+        &self,
+        win: &WindowState,
+        buf: &Buffer,
+        mut ranges: Vec<std::ops::Range<usize>>,
+    ) -> (
+        BTreeMap<BufferRow, crate::highlight::RowHighlights>,
+        BTreeMap<BufferRow, crate::highlight::RowHighlights>,
+    ) {
         #[cfg(feature = "treesitter")]
         {
-            let mut ranges = visible_highlight_row_ranges(win, height);
             let Some(first_visible) = ranges.first().map(|r| r.start) else {
                 return (BTreeMap::new(), BTreeMap::new());
             };
@@ -58,7 +73,7 @@ impl EditorState {
         }
         #[cfg(not(feature = "treesitter"))]
         {
-            let _ = (win, buf, height);
+            let _ = (win, buf, &mut ranges);
             (BTreeMap::new(), BTreeMap::new())
         }
     }
@@ -360,7 +375,7 @@ impl EditorState {
         if !starts.is_sorted() {
             starts.sort_unstable();
         }
-        self.search_buffer = self.active_buffer_id();
+        self.note_search_text();
         self.search_highlights = Arc::new(highlights);
         self.search_match_starts = Arc::new(starts);
         self.current_search_match = current_match;
@@ -373,21 +388,29 @@ impl EditorState {
         match_starts: Arc<Vec<(BufferRow, usize)>>,
         current_match: Option<(BufferRow, usize, usize)>,
     ) {
-        self.search_buffer = self.active_buffer_id();
+        self.note_search_text();
         self.search_highlights = highlights;
         self.search_match_starts = match_starts;
         self.current_search_match = current_match;
     }
 
-    /// The buffer the search highlights were last set for.
+    /// Notes the text that the search highlights are for.
+    fn note_search_text(&mut self) {
+        self.search_buffer = self.active_buffer_id();
+        self.search_version = self.active_buffer().version();
+    }
+
+    /// Whether the search highlights were set for the active buffer as its
+    /// text is now.
     #[must_use]
-    pub const fn search_buffer(&self) -> BufferId {
-        self.search_buffer
+    pub fn search_is_current(&self) -> bool {
+        self.search_buffer == self.active_buffer_id()
+            && self.search_version == self.active_buffer().version()
     }
 
     /// Clears all search match highlights from [`RenderSnapshot`].
     pub fn clear_search_highlights(&mut self) {
-        self.search_buffer = self.active_buffer_id();
+        self.note_search_text();
         if !self.search_highlights.is_empty() {
             self.search_highlights = Arc::new(BTreeMap::new());
         }

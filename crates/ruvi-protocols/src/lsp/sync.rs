@@ -191,6 +191,9 @@ fn run(
                     Some(Msg::Doc(SyncCommand::InlayHints(request))) => {
                         docs.ask(Question::InlayHints(request, notices.clone()));
                     }
+                    Some(Msg::Doc(SyncCommand::Colors(request))) => {
+                        docs.ask(Question::Colors(request, notices.clone()));
+                    }
                     Some(Msg::Doc(SyncCommand::Completion(request))) => {
                         docs.ask(Question::Completion(request, notices.clone()));
                     }
@@ -202,6 +205,9 @@ fn run(
                     }
                     Some(Msg::Doc(SyncCommand::Refactor(request))) => {
                         docs.ask(Question::Refactor(request, notices.clone()));
+                    }
+                    Some(Msg::Doc(SyncCommand::WillRename(rename))) => {
+                        docs.will_rename(rename, notices);
                     }
                     Some(Msg::Doc(SyncCommand::Reload(definitions))) => {
                         docs.reload(definitions).await;
@@ -279,7 +285,7 @@ fn on_message(docs: &mut Documents, notices: &Notifier, key: &ServerKey, message
 
 #[cfg(test)]
 #[path = "sync_tests.rs"]
-mod tests;
+pub(super) mod tests;
 
 #[cfg(test)]
 #[path = "sync_startup_tests.rs"]

@@ -187,3 +187,24 @@ fn a_rewritten_draft_keeps_the_cursor_on_its_line() {
     editor.rewrite_unsaved(draft, "").unwrap();
     assert_eq!(editor.cursor(), CharIdx(0));
 }
+
+/// `:w` gives such a draft back instead of writing a file. Until then the
+/// user's changes count as unsaved.
+#[test]
+fn a_returned_draft_goes_back_to_its_owner() {
+    let mut editor = EditorState::new();
+    let draft = editor.add_unsaved("a\n");
+    assert!(editor.set_returned_draft(draft));
+    assert!(editor.set_unsaved_name(draft, Some("A text".to_owned())));
+    assert!(editor.switch_buffer(draft));
+    editor.commit_active(insert(&editor, "b")).unwrap();
+    assert!(editor.active_buffer().is_dirty());
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("b");
+    assert!(editor.save_active(Some(&file), false).is_err() && !file.exists());
+    assert_eq!(editor.take_returned(), None);
+    editor.save_active(None, false).unwrap();
+    assert!(!editor.active_buffer().is_dirty());
+    assert_eq!(editor.take_returned(), Some(draft));
+    assert_eq!(editor.take_returned(), None);
+}

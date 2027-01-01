@@ -10,21 +10,27 @@ use crate::ui::block::{
 use crate::ui::block_row::{BlockRow, select_care_row};
 use crate::ui::grid::{CellGrid, CellModifiers, CursorShape};
 use crate::ui::overlays::{put_spans, render_compact_fallback, width};
-use crate::ui::render::{PluginRole, UiTheme};
+use crate::ui::render::UiTheme;
 use crate::ui::responsive::wrap_text as wrap;
 
 #[path = "dialog_text.rs"]
 mod text;
-use text::{Line, plain, question};
+use text::{Line, MAX_TEXT_WIDTH, draw_line, plain, position_text, question};
 
-/// Widest dialog text, without the block's edges.
-const DIALOG_MAX_TEXT_WIDTH: usize = 64;
 /// Columns between a shortcut letter and its answer.
 const DIALOG_SHORTCUT_GAP: usize = 2;
+/// Columns between the longest answer and what the answers say they do.
+const NOTE_GAP: usize = 3;
+/// Beside an answer that has to wait.
+const WAITS_NOTE: &str = "once you read to the end";
 /// The dialog's last line: the keys every choice dialog reads.
 const DIALOG_KEYS: [KeyHint<'static>; 2] = [("Enter", "choose"), ("Esc", "cancel")];
-/// The dialog's last line while the question goes on below.
-const DIALOG_READ_KEYS: [KeyHint<'static>; 2] = [("j", "read on"), ("Esc", "cancel")];
+/// The same at the end of a question longer than the screen, where `j` only
+/// reads.
+const DIALOG_END_KEYS: [KeyHint<'static>; 3] = [("Tab", "next"), DIALOG_KEYS[0], DIALOG_KEYS[1]];
+/// The dialog's last line while the question goes on below, which is said
+/// where it is cut.
+const DIALOG_READ_KEYS: [KeyHint<'static>; 1] = [DIALOG_KEYS[1]];
 /// Shown only when a glyph cannot physically fit in the inner text width.
 const DIALOG_TOO_SMALL: &str = "Esc cancels · enlarge the window to answer";
 /// Rows under the answers: an empty one and the keys.
@@ -33,6 +39,10 @@ const DIALOG_FOOTER_ROWS: usize = 2;
 const POSITION_ROWS: usize = 1;
 /// Empty rows of a dialog: at its top, under its title and at its bottom.
 const DIALOG_AIR_ROWS: usize = 3;
+/// Empty rows around the line count: one over it and one under it.
+const POSITION_AIR_ROWS: usize = 2;
+/// Fewest lines of a question to leave on the screen for those rows.
+const LEAST_LINES_WITH_AIR: usize = 10;
 /// A screen with fewer rows has no empty rows around a question that doesn't
 /// fit it.
 const DIALOG_AIRY_SCREEN_ROWS: usize = 20;
@@ -45,8 +55,8 @@ enum DialogRow {
     Blank,
     /// The answer at this index.
     Choice(usize),
-    /// Which lines of a long question these are.
-    Position(DialogWindow),
+    /// How a long question goes on, on the page that it cuts or not.
+    Position(DialogWindow, bool),
     /// The line that names the keys.
     Hint,
     /// All there is when the screen has no room for the dialog.
@@ -148,7 +158,7 @@ fn dialog_rows(
     let answers = dialog.choices.len();
     let lines = question.len();
     let separator = usize::from(lines > 0);
-    let readable = question.iter().all(|line| width(&line.text) <= text_width);
+    let readable = question.iter().all(|line| line.width() <= text_width);
     if !readable || room == 0 {
         return (vec![DialogRow::TooSmall], None);
     }
@@ -164,6 +174,8 @@ fn dialog_rows(
         room.saturating_sub(POSITION_ROWS + answers + footer_rows)
             .min(lines)
     };
+    let air = !whole && visible >= LEAST_LINES_WITH_AIR + POSITION_AIR_ROWS;
+    let visible = visible - if air { POSITION_AIR_ROWS } else { 0 };
 
     if visible == 0 && !whole {
         let mut unified: Vec<DialogRow> = question.into_iter().map(DialogRow::Text).collect();
@@ -184,7 +196,7 @@ fn dialog_rows(
         };
         let mut rows: Vec<DialogRow> = unified.into_iter().skip(first).take(content_rows).collect();
         if show_status {
-            rows.push(DialogRow::Position(window));
+            rows.push(DialogRow::Position(window, false));
         }
         return (rows, Some(window));
     }
@@ -202,9 +214,17 @@ fn dialog_rows(
         .take(visible)
         .map(DialogRow::Text)
         .collect();
+    let cuts_page = matches!(rows.last(), Some(DialogRow::Text(line)) if line.on_page);
+    if air {
+        rows.push(DialogRow::Text(Line {
+            on_page: cuts_page,
+            ..Line::default()
+        }));
+    }
     if !whole {
-        rows.push(DialogRow::Position(window));
-    } else if separator > 0 {
+        rows.push(DialogRow::Position(window, cuts_page));
+    }
+    if air || (whole && separator > 0) {
         rows.push(DialogRow::Blank);
     }
     rows.extend((0..answers).map(DialogRow::Choice));
@@ -227,16 +247,18 @@ fn dialog_layout(dialog: &DialogSnapshot, cols: u16, rows: u16) -> Option<Dialog
     let key_cols = key_cols(&dialog.choices);
     let title = marked_title(dialog);
     let asker = asker(dialog);
-    let longest = dialog
-        .body
-        .iter()
-        .map(|p| text::widest(p))
-        .chain(dialog.choices.iter().map(|c| key_cols + width(&c.label)))
+    let notes = dialog.choices.iter().map(|c| width(&c.note));
+    let notes = notes.max().filter(|widest| *widest > 0);
+    let notes = notes.map_or(0, |widest| NOTE_GAP + widest.max(width(WAITS_NOTE)));
+    let answers = dialog.choices.iter();
+    let answers = answers.map(|c| key_cols + width(&c.label) + notes);
+    let longest = answers
         .chain([keys_width(&DIALOG_KEYS), head_width(&title, &asker)])
         .max()
-        .unwrap_or(0);
+        .unwrap_or(0)
+        .min(MAX_TEXT_WIDTH);
     let text_width = longest
-        .min(DIALOG_MAX_TEXT_WIDTH)
+        .max(text::widest(dialog))
         .min(usize::from(cols - edges));
     let question = question(dialog, text_width);
     let screen = usize::from(rows);
@@ -301,35 +323,11 @@ pub fn dialog_hit_test(
     }
 }
 
-/// `Lines 1-9 of 30`, and that the rest has to be read first. `None` once
-/// only answers are on the screen, where the keys go instead.
-fn position_text(window: DialogWindow, answerable: bool, text_width: usize) -> Option<String> {
-    if window.first >= window.lines {
-        return None;
-    }
-    let q_end = (window.first + window.visible).min(window.lines);
-    let (first, last) = (window.first + 1, q_end.max(window.first + 1));
-    let rest = if answerable {
-        ""
-    } else {
-        " · read to the end to answer"
-    };
-    let full = format!("Lines {first}-{last} of {}{rest}", window.lines);
-    if width(&full) <= text_width {
-        return Some(full);
-    }
-    Some(if answerable {
-        format!("{first}-{last}/{} · j/k", window.lines)
-    } else {
-        format!("{first}-{last}/{} · j scroll", window.lines)
-    })
-}
-
 /// Draws the standard choice dialog centered on the screen, over what is
 /// already there, dimmed: who asks, the question, the answers (the selected
 /// one highlighted, each after its shortcut), and a line that names the keys.
-/// A question that does not fit shows which lines are on the screen, and its
-/// answers stay muted until the last one was.
+/// A question that does not fit says how much is below, and its answers stay
+/// muted until the last line was on the screen, but for the early ones.
 pub fn render_dialog(dialog: &DialogSnapshot, grid: &mut CellGrid, theme: &UiTheme) {
     let Some(layout) = dialog_layout(dialog, grid.width(), grid.height()) else {
         let label = if dialog.title.trim().is_empty() {
@@ -352,15 +350,17 @@ pub fn render_dialog(dialog: &DialogSnapshot, grid: &mut CellGrid, theme: &UiThe
 
     let answerable = layout.window.is_some_and(|w| dialog.answerable_with(w));
     // The cursor marks the selected answer, or else the last status line.
-    let mut cursor_row = layout.rows_top;
+    let mut cursor = (layout.rows_top, layout.text_col());
     for (i, line) in layout.rows.iter().enumerate() {
         let row = layout.rows_top + u16::try_from(i).unwrap_or(0);
         let on_cursor = draw_row(dialog, line, answerable, &layout, row, grid, theme);
         if on_cursor {
-            cursor_row = row;
+            let on_page = matches!(line, DialogRow::Position(_, true));
+            let edge = if on_page { TEXT_AT } else { 0 };
+            cursor = (row, layout.text_col() + edge);
         }
     }
-    grid.set_cursor(Some((cursor_row, layout.text_col())), CursorShape::Block);
+    grid.set_cursor(Some(cursor), CursorShape::Block);
 }
 
 /// Draws `line` on `row`. Whether the cursor goes there, unless a later row
@@ -374,10 +374,11 @@ fn draw_row(
     grid: &mut CellGrid,
     theme: &UiTheme,
 ) -> bool {
-    let keys: &[KeyHint] = if answerable {
-        &DIALOG_KEYS
-    } else {
-        &DIALOG_READ_KEYS
+    let reads = layout.window.is_some_and(|w| w.visible < w.total);
+    let keys: &[KeyHint] = match (answerable, reads) {
+        (false, _) => &DIALOG_READ_KEYS,
+        (true, true) => &DIALOG_END_KEYS,
+        (true, false) => &DIALOG_KEYS,
     };
     let at = (row, layout.text_col());
     let (text, fg, modifiers, on_cursor) = match line {
@@ -390,26 +391,26 @@ fn draw_row(
             draw_choice(dialog, *index, answerable, layout, row, grid, theme);
             return answerable && *index == dialog.selected;
         }
-        DialogRow::Position(window) => {
-            let Some(text) = position_text(*window, answerable, layout.text_width) else {
+        DialogRow::Position(window, on_page) => {
+            let Some(spans) = position_text(*window, answerable, layout.text_width) else {
                 put_keys(grid, at, keys, layout.text_width, theme);
                 return false;
             };
-            (text, theme.more_msg_fg, CellModifiers::NONE, true)
+            let line = Line {
+                spans,
+                on_page: *on_page,
+            };
+            draw_line(&line, dialog.kind, at, layout.text_width, grid, theme);
+            return true;
         }
         DialogRow::TooSmall => {
             let text = DIALOG_TOO_SMALL.to_owned();
             (text, theme.more_msg_fg, CellModifiers::NONE, true)
         }
-        DialogRow::Text(line) => match theme.care_fg(dialog.kind).filter(|_| line.warns) {
-            Some(fg) => (line.text.clone(), fg, CellModifiers::BOLD, false),
-            None => (
-                line.text.clone(),
-                theme.float_fg,
-                CellModifiers::NONE,
-                false,
-            ),
-        },
+        DialogRow::Text(line) => {
+            draw_line(line, dialog.kind, at, layout.text_width, grid, theme);
+            return false;
+        }
     };
     let span = [(text, fg, modifiers)];
     put_spans(grid, row, at.1, &span, layout.text_width, theme.block_bg());
@@ -428,11 +429,12 @@ fn draw_choice(
     theme: &UiTheme,
 ) {
     let choice = &dialog.choices[index];
-    let (label_fg, key_fg) = if answerable {
-        (theme.float_fg, theme.dialog_key_fg)
-    } else {
-        let muted = theme.plugin_fg(PluginRole::Muted);
+    let muted = theme.muted_on(theme.block_bg());
+    let waits = !answerable && !choice.early;
+    let (label_fg, key_fg) = if waits {
         (muted, muted)
+    } else {
+        (theme.float_fg, theme.dialog_key_fg)
     };
     let (look, state) = if answerable && index == dialog.selected {
         let care = theme.care_fg(dialog.kind);
@@ -443,11 +445,18 @@ fn draw_choice(
     };
     let key = choice.shortcut.map(String::from).unwrap_or_default();
     let gap = layout.key_cols.saturating_sub(width(&key));
-    let spans = [
+    let mut spans = vec![
         (key, key_fg, state | CellModifiers::BOLD),
         (" ".repeat(gap), label_fg, state),
         (choice.label.clone(), label_fg, state),
     ];
+    let note = if waits { WAITS_NOTE } else { &choice.note };
+    let labels = dialog.choices.iter().map(|c| width(&c.label));
+    let note_at = labels.max().unwrap_or(0) + NOTE_GAP;
+    if !choice.note.is_empty() && layout.key_cols + note_at + width(note) <= layout.text_width {
+        let gap = " ".repeat(note_at - width(&choice.label));
+        spans.push((format!("{gap}{note}"), muted, CellModifiers::NONE));
+    }
     look.put(grid, (row, layout.text_col()), &spans, layout.text_width);
 }
 

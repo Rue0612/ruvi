@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use super::flow_card::{FlowCard, FlowSpan};
 use super::flow_layout::{FlowColumn, FlowLayout, FlowMapAction};
+use super::flow_paths::FlowPath;
 use super::review::{ReviewId, ReviewLayout, ReviewSide};
 use super::ui::ViewId;
 
@@ -285,6 +286,11 @@ pub struct UiFlowOpenParams {
     /// Optional counts shown on group boxes in `Map` mode.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub groups: Vec<FlowGroup>,
+    /// The same map told as steps, for a `tree` map: "When" something
+    /// happens, "Then" these steps. The user switches between the two looks.
+    /// A node that no step has shows in a group of Ruvi's own.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub paths: Vec<FlowPath>,
     /// How the map places the nodes.
     #[serde(default)]
     pub layout: FlowLayout,
@@ -375,6 +381,9 @@ pub struct UiFlowUpdateParams {
     /// Replace the counts on group boxes when `Some`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub groups: Option<Vec<FlowGroup>>,
+    /// Replace the steps when `Some`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paths: Option<Vec<FlowPath>>,
     /// Replace the columns of the board when `Some`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub columns: Option<Vec<FlowColumn>>,

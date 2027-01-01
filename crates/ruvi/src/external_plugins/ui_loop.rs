@@ -164,6 +164,10 @@ impl Externals {
         let mut redraw = self.ui.retain_running(editor, &running);
         redraw |= self.ui.sync_reviews(editor);
         redraw |= self.ui.sync_maps(editor);
+        self.ui.pulls.forget_closed(editor);
+        redraw |= self.ui.pulls.take_changed();
+        self.ask_openers();
+        self.send_comments();
         for notice in self.ui.take_notices() {
             self.host
                 .notify(&notice.plugin, notice.method, notice.params);

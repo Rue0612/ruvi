@@ -32,6 +32,10 @@ pub const REVIEW_RESOLVED: &str = "review/resolved";
 /// Ruvi → plugin notification: code the user accepted in a finished review
 /// left their files, or came back.
 pub const REVIEW_UNDONE: &str = "review/undone";
+/// Ruvi → plugin notification: another plugin opened the pull request of a
+/// finished review. Params:
+/// [`ReviewPullRequestParams`](super::ReviewPullRequestParams).
+pub const REVIEW_PULL_REQUEST: &str = "review/pull-request";
 /// Ruvi → plugin notification: the user triggered an action in a flow overlay.
 pub const UI_FLOW_ACTION: &str = "ui/flow/action";
 /// Ruvi → plugin notification: the user sent the text of a view's field.
@@ -100,6 +104,27 @@ pub const TAB_OPEN: &str = "tab/open";
 pub const TAB_FOCUS: &str = "tab/focus";
 /// Plugin → Ruvi request: ask the user to open a web page in their browser.
 pub const BROWSER_OPEN: &str = "browser/open";
+/// Plugin → Ruvi request: show the open pull requests of the project. Ruvi
+/// then asks this plugin for them with [`PULL_REQUEST_LIST`]. No params.
+pub const PULL_REQUEST_BROWSE: &str = "pull-request/browse";
+/// Ruvi → plugin request: the open pull requests of a repository on GitHub.
+/// Params: [`PullRequestListParams`](super::PullRequestListParams). Result:
+/// [`PullRequestListResult`](super::PullRequestListResult).
+pub const PULL_REQUEST_LIST: &str = "pull-request/list";
+/// Ruvi → plugin request: open the pull request of a branch that Ruvi pushed,
+/// or answer with the one that is open. Params:
+/// [`PullRequestOpenParams`](super::PullRequestOpenParams). Result:
+/// [`PullRequestOpenResult`](super::PullRequestOpenResult).
+pub const PULL_REQUEST_OPEN: &str = "pull-request/open";
+/// Ruvi → plugin request: send what the user says about a pull request as a
+/// comment. Params:
+/// [`PullRequestCommentParams`](super::PullRequestCommentParams). Result:
+/// [`PullRequestCommentResult`](super::PullRequestCommentResult).
+pub const PULL_REQUEST_COMMENT: &str = "pull-request/comment";
+/// Ruvi → plugin request: how the newest pull request of a branch stands.
+/// Params: [`PullRequestStateParams`](super::PullRequestStateParams). Result:
+/// [`PullRequestStateResult`](super::PullRequestStateResult).
+pub const PULL_REQUEST_STATE: &str = "pull-request/state";
 /// Plugin → Ruvi request: start the service of the plugin's `[service]`, if
 /// it isn't running. No params. Result:
 /// [`ServiceStartResult`](super::ServiceStartResult).

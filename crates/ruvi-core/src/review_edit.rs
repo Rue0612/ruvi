@@ -70,6 +70,12 @@ impl ReviewFile {
         self.hunks = hunks;
     }
 
+    /// Whether the text is the one the plugin sent, without edits of the user.
+    #[must_use]
+    pub fn is_as_proposed(&self) -> bool {
+        self.after_text() == self.proposed
+    }
+
     /// How many times the user changed the proposed text.
     #[must_use]
     pub const fn edits(&self) -> u64 {

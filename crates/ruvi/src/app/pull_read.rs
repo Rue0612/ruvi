@@ -5,19 +5,30 @@ use std::path::Path;
 
 use ruvi_core::editor::TabId;
 use ruvi_core::overlays::{DialogChoice, DialogSnapshot};
-use ruvi_core::pull_request::{Destination, PullRequestCode};
+use ruvi_core::pull_request::{Destination, PullRequestCode, PullRequestText};
 use ruvi_core::registers::RegisterName;
 
 use super::dialog::{DialogOwner, DialogResolution};
+use super::pull_comment;
 use crate::external_plugins::browser;
+use crate::external_plugins::pull_comment::CommentWay;
+use crate::external_plugins::pull_explain::written_for;
+use crate::external_plugins::pull_list_actions::WantedPull;
 use crate::external_plugins::pull_read::{READ, ReadingEnd};
 use crate::*;
 
 const USAGE: &str = "Type its number, and another base if it has one: `:pullrequest 426 main`";
-const NO_PROJECT: &str = "Open a project first: this folder is not one";
-const NOT_ON_GITHUB: &str = "this project has no `origin` on GitHub";
+pub(super) const NO_PROJECT: &str = "Open a project first: this folder is not one";
+pub(super) const NOT_ON_GITHUB: &str = "this project has no `origin` on GitHub";
 /// The numbers of pull requests start with it, here and on GitHub.
 const NUMBER_SIGN: char = '#';
+
+/// The last line of the end of a reading.
+const NOTHING_SENT: &str = "Ruvi sends nothing, merges nothing and changes none of your files.";
+const NOTHING_SENT_YET: &str =
+    "Nothing is sent before you see all of it. Nothing is merged, and your files stay as they are.";
+const SENT: &str = "You sent these notes to GitHub. Nothing else was sent or merged.";
+const TOO_LONG: &str = "The notes are too long for a comment on GitHub. Ruvi sends nothing.";
 
 /// The code of a pull request, or why there is none.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -31,6 +42,8 @@ pub struct Fetched {
 /// The answers at the end of a reading, in order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Answer {
+    /// Look at the comment first.
+    Comment,
     Copy,
     Page,
     KeepReading,
@@ -39,6 +52,13 @@ enum Answer {
 const fn answers(end: &ReadingEnd) -> &'static [Answer] {
     if end.notes.is_empty() {
         &[Answer::Page, Answer::KeepReading]
+    } else if matches!(end.comment_way, CommentWay::Plugin(_)) {
+        &[
+            Answer::Comment,
+            Answer::Copy,
+            Answer::Page,
+            Answer::KeepReading,
+        ]
     } else {
         &[Answer::Copy, Answer::Page, Answer::KeepReading]
     }
@@ -71,14 +91,51 @@ pub(crate) fn run_command(
     let Some((number, base)) = parse(&args) else {
         return modal.set_status_message(Some(USAGE.to_owned()));
     };
-    let Some(folder) = services.late_plugins.folder().map(Path::to_path_buf) else {
-        return modal.set_status_message(Some(NO_PROJECT.to_owned()));
+    let get = move |to: Destination| to.code(number, base.as_deref(), None);
+    modal.set_status_message(Some(get_code(number, get, editor, services)));
+}
+
+/// Gets the code of a pull request chosen in a list. Returns what to say
+/// meanwhile.
+pub(super) fn get_listed(
+    wanted: WantedPull,
+    editor: &EditorState,
+    services: &RuntimeServices,
+) -> String {
+    let number = wanted.number;
+    get_code(number, |to| code_of(wanted, &to), editor, services)
+}
+
+/// The code of `wanted`, while the project is still the one of the list.
+pub(super) fn code_of(wanted: WantedPull, to: &Destination) -> Result<PullRequestCode, String> {
+    if to.repository != wanted.repository {
+        let (was, now) = (&wanted.repository, &to.repository);
+        return Err(format!(
+            "the list is of {was}, and this project is {now} now"
+        ));
+    }
+    let text = PullRequestText {
+        written_for: written_for(&wanted.text.body),
+        ..wanted.text
     };
-    modal.set_status_message(Some(format!("Getting pull request #{number} from GitHub…")));
+    to.code(wanted.number, Some(&wanted.base), Some(text))
+}
+
+/// Runs `get` with the project in the background; [`arrived`] shows the code.
+/// Returns what to say meanwhile.
+fn get_code(
+    number: u32,
+    get: impl FnOnce(Destination) -> Result<PullRequestCode, String> + Send + 'static,
+    editor: &EditorState,
+    services: &RuntimeServices,
+) -> String {
+    let Some(folder) = services.late_plugins.folder().map(Path::to_path_buf) else {
+        return NO_PROJECT.to_owned();
+    };
     let (events, from) = (services.event_tx.clone(), editor.active_tab_id());
     std::thread::spawn(move || {
         let to = Destination::find(&folder).ok_or_else(|| NOT_ON_GITHUB.to_owned());
-        let result = to.and_then(|to| to.code(number, base.as_deref()));
+        let result = to.and_then(get);
         let fetched = Fetched {
             number,
             result,
@@ -87,6 +144,7 @@ pub(crate) fn run_command(
         // It fails only when Ruvi is closing.
         let _ = events.send(AppEvent::PullRequest(Arc::new(fetched)));
     });
+    format!("Getting pull request #{number} from GitHub…")
 }
 
 /// Shows the code that arrived. The user goes there only if they still wait
@@ -151,8 +209,17 @@ fn end_dialog(end: &ReadingEnd) -> DialogSnapshot {
     let notes = end.notes.iter();
     body.extend(notes.map(|(place, why)| format!("{place}: {why}")));
     let list = first..body.len();
-    body.push("Ruvi sends nothing, merges nothing and changes none of your files.".to_owned());
+    body.push(
+        match end.comment_way {
+            CommentWay::Nobody => NOTHING_SENT,
+            CommentWay::Plugin(_) => NOTHING_SENT_YET,
+            CommentWay::Sent => SENT,
+            CommentWay::TooLong => TOO_LONG,
+        }
+        .to_owned(),
+    );
     let choice = |answer: &Answer| match answer {
+        Answer::Comment => DialogChoice::new("Send the notes to GitHub…", Some('s')),
         Answer::Copy => DialogChoice::new("Copy the notes", Some('c')),
         Answer::Page => DialogChoice::new("Open it on GitHub", Some('g')),
         Answer::KeepReading => DialogChoice::new("Keep reading", Some('r')),
@@ -170,16 +237,18 @@ fn end_dialog(end: &ReadingEnd) -> DialogSnapshot {
 
 /// Does what the user chose at the end. The reading stays open.
 pub(super) fn answer_end(
-    end: &ReadingEnd,
+    end: ReadingEnd,
     resolution: DialogResolution,
     editor: &mut EditorState,
     modal: &mut ModalEngine,
     config: &RuviConfig,
+    services: &mut RuntimeServices,
 ) {
     let DialogResolution::Chosen(chosen) = resolution else {
         return;
     };
-    let message = match answers(end).get(chosen) {
+    let message = match answers(&end).get(chosen) {
+        Some(Answer::Comment) => return pull_comment::ask(end, editor, services),
         Some(Answer::Copy) => {
             let entry = RegisterEntry {
                 text: end.text(),
