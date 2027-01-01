@@ -100,6 +100,13 @@ pub const TAB_OPEN: &str = "tab/open";
 pub const TAB_FOCUS: &str = "tab/focus";
 /// Plugin → Ruvi request: ask the user to open a web page in their browser.
 pub const BROWSER_OPEN: &str = "browser/open";
+/// Plugin → Ruvi request: show the open pull requests of the project. Ruvi
+/// then asks this plugin for them with [`PULL_REQUEST_LIST`]. No params.
+pub const PULL_REQUEST_BROWSE: &str = "pull-request/browse";
+/// Ruvi → plugin request: the open pull requests of a repository on GitHub.
+/// Params: [`PullRequestListParams`](super::PullRequestListParams). Result:
+/// [`PullRequestListResult`](super::PullRequestListResult).
+pub const PULL_REQUEST_LIST: &str = "pull-request/list";
 /// Plugin → Ruvi request: start the service of the plugin's `[service]`, if
 /// it isn't running. No params. Result:
 /// [`ServiceStartResult`](super::ServiceStartResult).

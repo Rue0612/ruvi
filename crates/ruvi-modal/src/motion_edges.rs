@@ -50,7 +50,7 @@ pub(crate) fn motionless_range(
     editor: &EditorState,
     motion: MotionKind,
     count: usize,
-    op: &OperatorKind,
+    op: OperatorKind,
 ) -> Option<ResolvedRange> {
     let cursor = editor.cursor();
     let allowed = match motion {

@@ -707,23 +707,6 @@ impl ModalEngine {
 
             // --- Extensibility ---
             Action::Custom(id) => Ok(DispatchOutcome::Custom(id)),
-            Action::OperatorHook(id) => {
-                let Some(hook) = self.operator_hooks.get(&id).cloned() else {
-                    return Err(ModalError::HookError(format!(
-                        "unregistered operator hook: {}",
-                        id.as_str()
-                    )));
-                };
-                let mut ctx = OperatorContext {
-                    buffer_id: editor.active_buffer_id(),
-                    editor,
-                    range: None,
-                    count: 1,
-                    register: None,
-                };
-                hook.execute(&mut ctx)?;
-                Ok(DispatchOutcome::Continue)
-            }
         }
     }
 

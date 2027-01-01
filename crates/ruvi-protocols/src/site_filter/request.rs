@@ -1,6 +1,7 @@
 //! The one request the filter takes: `CONNECT site:443`.
 
 use std::collections::BTreeSet;
+use std::fmt;
 use std::io::Read;
 
 use ruvi_core::site::Site;
@@ -10,14 +11,50 @@ use crate::http_head::{HEAD_END, MAX_HEAD_LEN, find_end, parse_header};
 const CHUNK_LEN: usize = 1024;
 /// Only HTTPS goes through: the target must end in this.
 const HTTPS_SUFFIX: &str = ":443";
+const HTTPS_PORT: u16 = 443;
 
 /// Why a request is turned away.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Refusal {
     /// Not a well-formed `CONNECT` request.
     Malformed,
     /// A site or a port the user did not allow.
-    Denied,
+    Denied(Target),
+}
+
+/// What a denied request was for. It holds no text that the plugin wrote
+/// freely, because the user reads it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum Target {
+    /// A site, on the port for HTTPS.
+    Site(Site),
+    /// A site on another port.
+    Port(Site, u16),
+    /// What no list of sites can hold, such as an IP address.
+    NoSite,
+}
+
+impl Target {
+    fn of(target: &str) -> Self {
+        let Some((name, port)) = target.rsplit_once(':') else {
+            return Self::NoSite;
+        };
+        match (name.parse(), port.parse()) {
+            (Ok(site), Ok(HTTPS_PORT)) => Self::Site(site),
+            (Ok(site), Ok(port)) => Self::Port(site, port),
+            _ => Self::NoSite,
+        }
+    }
+}
+
+impl fmt::Display for Target {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Site(site) => write!(f, "{site}"),
+            Self::Port(site, port) => write!(f, "port {port} of {site}"),
+            Self::NoSite => f.write_str("an address that isn't a site's name"),
+        }
+    }
 }
 
 /// An accepted request.
@@ -46,7 +83,7 @@ pub(super) fn read_connect(
         if name.eq_ignore_ascii_case("host") {
             // A second or different `Host` is how parsers are made to disagree.
             if named || allowed_site(value, allowed).as_ref() != Ok(&site) {
-                return Err(Refusal::Denied);
+                return Err(Refusal::Denied(Target::of(value)));
             }
             named = true;
         }
@@ -90,13 +127,11 @@ fn parse_request_line(line: &str) -> Result<&str, Refusal> {
 
 /// The site of `name:443`, when the user allowed it.
 fn allowed_site(target: &str, allowed: &BTreeSet<Site>) -> Result<Site, Refusal> {
-    let name = target.strip_suffix(HTTPS_SUFFIX).ok_or(Refusal::Denied)?;
-    let site: Site = name.parse().map_err(|_| Refusal::Denied)?;
-    if allowed.contains(&site) {
-        Ok(site)
-    } else {
-        Err(Refusal::Denied)
-    }
+    target
+        .strip_suffix(HTTPS_SUFFIX)
+        .and_then(|name| name.parse().ok())
+        .filter(|site| allowed.contains(site))
+        .ok_or_else(|| Refusal::Denied(Target::of(target)))
 }
 
 #[cfg(test)]

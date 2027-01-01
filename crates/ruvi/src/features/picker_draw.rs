@@ -6,7 +6,7 @@ use ruvi_core::layout::Rect;
 use ruvi_core::truncate::truncate_start_slice;
 use ruvi_tui::ui::{
     BlockRow, CellGrid, CellModifiers, Color, CursorShape, Span as Cells, UiTheme, diagnostic_fg,
-    diagnostic_sign, draw_block, put_spans, select_block_row,
+    diagnostic_sign, draw_block, file_state_fg, put_spans, select_block_row,
 };
 
 use super::super::file_tree::display_width;
@@ -74,6 +74,7 @@ fn row_texts(row: &Row<'_>, theme: &UiTheme, look: BlockRow) -> (Text, Option<Te
             Role::Text => (theme.float_fg, selected),
             Role::Muted => (theme.muted_on(look.bg), false),
             Role::Match => (theme.found_fg(theme.statusline_mode_bg), true),
+            Role::Change(state) => (file_state_fg(state, theme), true),
             Role::Icon(kind) => (theme.file_icons.get(kind), false),
         };
         let bold = if bold {
@@ -149,7 +150,9 @@ impl Picker {
             PickerLayout::Palette
         };
         let places = places(layout, (cols, rows), source.len(), (source.title(), keys));
-        grid.dim(theme);
+        if !source.lists_themes() {
+            grid.dim(theme);
+        }
         let inner = draw_block(grid, places.area, &places.block, theme);
         if inner.width == 0 || inner.height == 0 {
             return;
