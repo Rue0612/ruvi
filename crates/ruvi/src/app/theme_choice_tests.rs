@@ -10,6 +10,9 @@ use crate::theme::builtin_theme;
 const OWN_THEME: &str = "transparent_background = false\nfg = \"#010203\"\n";
 const OWN_FG: Color = Color::Rgb(1, 2, 3);
 
+/// The user's `config.toml`.
+const CONFIG: &str = "config_version = 6\n# mine\nnumber = true\n";
+
 struct Rig {
     editor: EditorState,
     modal: ModalEngine,
@@ -32,6 +35,7 @@ impl Rig {
         std::fs::create_dir_all(paths.themes_dir()).unwrap();
         std::fs::write(paths.themes_dir().join("mine.toml"), OWN_THEME).unwrap();
         std::fs::write(paths.themes_dir().join("zz.toml"), "fg = [unclosed\n").unwrap();
+        std::fs::write(paths.config_file(), CONFIG).unwrap();
         let mut host = PluginHost::new();
         let layout = PickerLayout::default();
         let spec = plugin_spec(dir.path().into(), false, layout, Hooks::default());
@@ -89,6 +93,23 @@ impl Rig {
         }
     }
 
+    /// Reads `config.toml` again, as when it is saved.
+    fn reload(&mut self) -> bool {
+        crate::app::reload::reload_config_with(
+            &mut self.config,
+            &mut self.editor,
+            &mut self.modal,
+            &mut self.services,
+            || {},
+        )
+    }
+
+    /// The text of `config.toml`.
+    fn saved(&self) -> String {
+        let paths = self.services.xdg_paths.as_ref().unwrap();
+        std::fs::read_to_string(paths.config_file()).unwrap()
+    }
+
     fn shown(&self) -> &UiTheme {
         self.services.theme.current()
     }
@@ -118,8 +139,10 @@ fn a_chosen_theme_stays_and_the_list_opens_on_it() {
     rig.find("mine");
     rig.press(KeyCode::Enter);
     assert_eq!(rig.shown().fg, OWN_FG);
-    let message = rig.modal.status_message().unwrap();
-    assert!(message.contains("theme = \"mine\""), "{message}");
+    let message = rig.modal.status_message();
+    assert_eq!(message, Some("Theme mine, saved in config.toml"));
+    let saved = format!("{CONFIG}theme = \"mine\"\n");
+    assert_eq!(rig.saved(), saved);
     rig.open();
     let picker = rig.services.plugins.get::<Picker>().unwrap();
     assert_eq!(picker.selected_theme(), Some("mine"));
@@ -158,5 +181,47 @@ fn a_theme_that_cannot_load_says_why_and_changes_nothing() {
     assert!(rig.modal.message_is_error());
     let message = rig.modal.status_message().unwrap();
     assert!(message.contains("failed to parse theme"), "{message}");
+    assert_eq!(rig.shown().bg, built_in("ruvi-dark").bg);
+}
+
+/// Why: looking at themes must not write the user's file.
+#[test]
+fn only_enter_writes_the_file() {
+    let mut rig = Rig::new();
+    rig.find("mine");
+    rig.press(KeyCode::Esc);
+    assert_eq!(rig.saved(), CONFIG);
+}
+
+#[test]
+fn a_file_that_cannot_be_written_keeps_the_choice_and_says_why() {
+    let mut rig = Rig::new();
+    let paths = rig.services.xdg_paths.clone().unwrap();
+    std::fs::write(paths.config_file(), "theme = [").unwrap();
+    rig.find("mine");
+    rig.press(KeyCode::Enter);
+    assert_eq!(rig.shown().fg, OWN_FG);
+    assert!(rig.modal.message_is_error());
+    let message = rig.modal.status_message().unwrap();
+    assert!(message.contains("until Ruvi closes"), "{message}");
+    assert_eq!(rig.saved(), "theme = [");
+}
+
+/// Why: Ruvi reads its own write like any save, and must not draw and report
+/// again what is already on the screen.
+#[test]
+fn reading_the_saved_choice_changes_nothing() {
+    let mut rig = Rig::new();
+    let paths = rig.services.xdg_paths.clone().unwrap();
+    rig.config = RuviConfig::load_from_path(&paths.config_file()).0;
+    rig.find("mine");
+    rig.press(KeyCode::Enter);
+    assert!(!rig.reload());
+    assert_eq!(rig.config.theme, "mine");
+    assert_eq!(rig.shown().fg, OWN_FG);
+    let message = rig.modal.status_message();
+    assert_eq!(message, Some("Theme mine, saved in config.toml"));
+    std::fs::write(paths.config_file(), CONFIG).unwrap();
+    assert!(rig.reload());
     assert_eq!(rig.shown().bg, built_in("ruvi-dark").bg);
 }
