@@ -61,6 +61,7 @@ mod sync_status;
 mod sync_types;
 pub mod uri;
 mod uses;
+pub mod will_rename;
 
 #[cfg(test)]
 mod complete_tests;

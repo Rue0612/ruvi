@@ -24,7 +24,7 @@ A file with errors or warnings has the `•` of the editor before that mark, in 
 - `<CR>` / `l` / `o` — Open a file or folder
 - `h` / `<BS>` — Close the folder, or go to its parent
 - `a` — Create a file (a folder when the name ends with `/`)
-- `r` — Rename; open buffers follow
+- `r` — Rename; open buffers follow, and so does the code that names the file (below)
 - `d` — Move to the trash (`y` confirms, `<CR>` cancels). A file that can't go there stays where it is, and a message says why: Ruvi never deletes it for good. Only Linux for now
 - `c` / `x` / `p` — Copy / cut / paste
 - `y` — Copy the full path
@@ -34,6 +34,8 @@ A file with errors or warnings has the `•` of the editor before that mark, in 
 - `\` / `q` — Close
 - `<Esc>` — Clear the filter or the message; with neither, leave the sidebar or close the box
 - A right click — A menu with these actions for that entry
+
+`r` first asks the language servers that run in the project what else changes, such as the `mod` lines and paths of a Rust module. Then it renames the file or folder and makes their edits as `grn` does (`:help lsp`): in the open files and in new tabs, not saved until you write them, with a message that counts them. Nothing is edited outside the folders you trust. When a server fails or takes over 10 seconds, the file is renamed all the same, and the message says that the code is as before. Moving with `x` and `p` only moves.
 
 ## File Picker (`<leader>sf`)
 

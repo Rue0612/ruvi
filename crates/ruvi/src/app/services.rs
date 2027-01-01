@@ -42,6 +42,7 @@ pub(crate) fn lsp_tick(
             redraw = true;
         }
     }
+    redraw |= app::path_rename::tick(editor, modal, config, services);
     redraw |= app::search_lists::show_symbols(editor, modal, services);
     redraw |= app::search_lists::find_symbols(editor, modal, services);
     if app::questions::may_open(editor, modal, services)

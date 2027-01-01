@@ -58,6 +58,14 @@ pub enum HostRequest {
     Run(Action),
     /// Show this message on the command line.
     Message(String),
+    /// Rename this path in the file tree, after asking the language servers
+    /// what else changes.
+    RenamePath {
+        /// The path now.
+        old_path: PathBuf,
+        /// The path it is to have.
+        new_path: PathBuf,
+    },
     /// A path was renamed on disk: retarget open buffers and file watches.
     PathRenamed {
         /// Path before the rename.

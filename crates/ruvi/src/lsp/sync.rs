@@ -35,6 +35,7 @@ pub use super::doc_tracker::DocTracker;
 use super::file_problems::FileProblems;
 use super::hints::HintRequests;
 use super::libraries::{LIBRARIES_ARG, LibraryPrompt};
+use super::path_rename::PendingPathRename;
 use super::signature::SignatureState;
 use super::snippet_fields::SnippetFields;
 use super::sync_accept::Accepting;
@@ -70,6 +71,8 @@ pub struct LspSync {
     pending_diagnostics: Vec<DiagnosticsUpdate>,
     /// What the file tree marks.
     pub(crate) files: FileProblems,
+    /// The rename in the file tree that waits for the servers.
+    pub(super) path_rename: PendingPathRename,
     /// The hover / go-to question in flight (a new one replaces it).
     pub(super) pending_nav: Option<PendingNav>,
     pub(super) next_nav_id: u64,
@@ -129,6 +132,7 @@ impl LspSync {
             shown: false,
             pending_diagnostics: Vec::new(),
             files: FileProblems::default(),
+            path_rename: PendingPathRename::default(),
             pending_nav: None,
             next_nav_id: 0,
             pending_refactor: None,
@@ -168,6 +172,7 @@ impl LspSync {
             shown: false,
             pending_diagnostics: Vec::new(),
             files: FileProblems::default(),
+            path_rename: PendingPathRename::default(),
             pending_nav: None,
             next_nav_id: 0,
             pending_refactor: None,
@@ -225,6 +230,7 @@ impl LspSync {
                 SyncNotice::ClosedFile(news) => changed |= self.files.record(news),
                 SyncNotice::Nav(reply) => changed |= self.finish_nav(editor, reply),
                 SyncNotice::Refactor(reply) => changed |= self.finish_refactor(editor, reply),
+                SyncNotice::WillRename(rename, out) => self.path_rename_answered(rename, out),
                 SyncNotice::Completion(reply) => changed |= self.finish_completion(editor, reply),
                 SyncNotice::Found(reply) => self.symbols.of_project = Some(reply),
                 SyncNotice::Resolved(reply) => {

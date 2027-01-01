@@ -6,6 +6,7 @@ use super::scratch::DRAFT_WRITE_ERROR;
 use super::*;
 use crate::buffer::UndoStep;
 use crate::io::WriteAs;
+use crate::path_util::moved_path;
 
 impl EditorState {
     /// Whether buffer `id` holds nothing of the user's: it was loaded by
@@ -130,22 +131,23 @@ impl EditorState {
         self.invalidate_diff_cache_for_buffer(id);
     }
 
-    /// Updates open buffer path and file identity when a file is renamed on disk.
+    /// Updates open buffer paths and file identities when a file, or a folder
+    /// that they are in, is renamed on disk.
     pub fn rename_open_buffer_path(&mut self, old_path: &Path, new_path: &Path) {
-        let new_identity = io::file_identity(new_path);
+        let moved = |path: &Path| moved_path(path, old_path, new_path);
         for buf in self.buffers.values_mut() {
-            if buf.path().is_some_and(|p| p == old_path) {
-                buf.set_path(Some(new_path.to_path_buf()));
-                buf.set_file_identity(new_identity);
+            if let Some(path) = buf.path().and_then(|path| moved(path)) {
+                buf.set_file_identity(io::file_identity(&path));
+                buf.set_path(Some(path));
             }
         }
-        if let Some(points) = self.closed_breakpoints.remove(old_path) {
-            self.closed_breakpoints
-                .insert(new_path.to_path_buf(), points);
-        }
+        self.closed_breakpoints = std::mem::take(&mut self.closed_breakpoints)
+            .into_iter()
+            .map(|(path, points)| (moved(&path).unwrap_or(path), points))
+            .collect();
         for gm in self.global_marks.values_mut() {
-            if gm.path.as_deref() == Some(old_path) {
-                gm.path = Some(new_path.to_path_buf());
+            if let Some(path) = gm.path.as_deref().and_then(moved) {
+                gm.path = Some(path);
             }
         }
     }

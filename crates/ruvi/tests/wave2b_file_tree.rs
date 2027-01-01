@@ -351,7 +351,7 @@ fn crud_create_rename_and_validation() {
     assert_eq!(fs::read_to_string(&existing).unwrap(), "keep me");
     let _ = tree.handle_prompt_key(esc);
 
-    // 4. Rename succeeds and emits FileTreeOutcome::Renamed
+    // 4. Rename is left to the host, which may ask the language servers
     select_name(&mut tree, modal.registry(), "existing.rs");
     let _ = tree.handle_popup_key(KeyPress::char('r'), modal.registry());
     let _ = tree.handle_prompt_key(KeyPress::ctrl('u'));
@@ -359,11 +359,13 @@ fn crud_create_rename_and_validation() {
     let renamed = tree.handle_prompt_key(enter);
     assert_eq!(
         renamed,
-        FileTreeOutcome::Renamed {
+        FileTreeOutcome::Rename {
             old_path: existing.clone(),
             new_path: renamed_path.clone(),
         }
     );
+    assert!(existing.exists());
+    tree.rename_entry(&existing, &renamed_path).unwrap();
     assert!(!existing.exists());
     assert!(renamed_path.exists());
 }

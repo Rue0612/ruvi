@@ -45,6 +45,8 @@ mod plugin;
 pub mod preview;
 #[path = "file_tree_problems.rs"]
 mod problems;
+#[path = "file_tree_rename.rs"]
+mod rename;
 #[path = "file_tree_render.rs"]
 mod render;
 #[path = "file_tree_sidebar.rs"]
@@ -84,7 +86,15 @@ pub enum FileTreeOutcome {
     CommandLine,
     /// User yanked an entry's path (`y`) for clipboard/register storage.
     YankPath(String),
-    /// An entry was renamed or moved on disk.
+    /// User named an entry anew: the host renames it with
+    /// [`FileTree::rename_entry`], once it knows what else changes.
+    Rename {
+        /// The entry's path.
+        old_path: PathBuf,
+        /// The path it is to have.
+        new_path: PathBuf,
+    },
+    /// An entry was moved on disk.
     Renamed {
         /// Original filesystem path before rename/move.
         old_path: PathBuf,
@@ -1128,13 +1138,8 @@ impl FileTree {
         if new_path.symlink_metadata().is_ok() {
             return Err(format!("Target already exists: {}", new_path.display()));
         }
-        fs::rename(&old_path, &new_path).map_err(|err| format!("Rename failed: {err}"))?;
-
-        self.remap_tracked_paths(&old_path, &new_path);
-        self.refresh();
-        self.select_path(&new_path);
-        self.set_notice(format!("Renamed to {new_name}"));
-        Ok(FileTreeOutcome::Renamed { old_path, new_path })
+        self.set_notice(format!("Renaming to {new_name}\u{2026}"));
+        Ok(FileTreeOutcome::Rename { old_path, new_path })
     }
 
     fn execute_delete(&mut self, target: PathBuf) -> FileTreeOutcome {

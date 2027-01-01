@@ -23,6 +23,9 @@ impl FileTree {
                 cx.request(HostRequest::Message(format!("Yanked {path}")));
                 cx.request(HostRequest::Yank(path));
             }
+            FileTreeOutcome::Rename { old_path, new_path } => {
+                cx.request(HostRequest::RenamePath { old_path, new_path });
+            }
             FileTreeOutcome::Renamed { old_path, new_path } => {
                 cx.request(HostRequest::PathRenamed { old_path, new_path });
             }
