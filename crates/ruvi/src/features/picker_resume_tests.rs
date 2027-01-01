@@ -7,7 +7,7 @@ use crate::plugin::HostRequest;
 fn item(name: &str) -> ListItem {
     ListItem {
         name: name.to_owned(),
-        about: String::new(),
+        about: "what it does".to_owned(),
         request: HostRequest::Help(name.to_owned()),
     }
 }
@@ -99,4 +99,15 @@ fn a_list_that_only_searches_does_not_start_choosing() {
     list(&mut picker);
     picker.restore(&last);
     assert!(!picker.choosing.searching);
+}
+
+#[test]
+fn a_search_reads_on_every_row_in_every_theme() {
+    let mut picker = picker(PathBuf::from("/p"));
+    list(&mut picker);
+    picker.query = "a".to_owned();
+    picker.refilter();
+    crate::features::readable_tests::assert_reads("a search", |grid, theme| {
+        picker.render_into_grid(grid, theme);
+    });
 }

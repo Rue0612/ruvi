@@ -8,7 +8,6 @@ use unicode_width::UnicodeWidthStr;
 
 use super::block::{RIGHT_PAD, TEXT_AT, fill_block};
 use super::block_row::{BlockRow, select_block_row};
-use super::render::PluginRole;
 use super::{CellGrid, CellModifiers, CellStyle, CursorShape, UiTheme, sanitize_text};
 
 /// The line between groups.
@@ -178,7 +177,7 @@ fn draw_dividers(grid: &mut CellGrid, theme: &UiTheme, menu: &ContextMenu, area:
         modifiers: CellModifiers::NONE,
     };
     let title_style = CellStyle {
-        fg: theme.plugin_fg(PluginRole::Muted),
+        fg: theme.muted_on(theme.block_bg()),
         bg: theme.block_bg(),
         modifiers: CellModifiers::NONE,
     };

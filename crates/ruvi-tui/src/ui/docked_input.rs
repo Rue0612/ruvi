@@ -163,7 +163,7 @@ pub fn render_input_box(
     let notes = u16::try_from(view.notes.len()).unwrap_or(u16::MAX);
     let height = area.height.saturating_sub(notes).max(1);
     for (row, note) in (area.row + height..area.row + area.height).zip(view.notes) {
-        let colors = (theme.plugin_fg(PluginRole::Muted), bg);
+        let colors = (theme.muted_on(bg), bg);
         let note = sanitize_text(note);
         let _ = put(grid, (row, text_col), end, &note, colors, theme);
     }
@@ -176,7 +176,7 @@ pub fn render_input_box(
             (area.row, text_col),
             end,
             &placeholder,
-            (theme.plugin_fg(PluginRole::Muted), bg),
+            (theme.muted_on(bg), bg),
             theme,
         );
     }

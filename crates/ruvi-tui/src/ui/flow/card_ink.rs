@@ -10,7 +10,6 @@ use ruvi_core::flow::{FlowBorder, FlowCardState, FlowStyle};
 use crate::ui::grid::{CellModifiers, Color};
 use crate::ui::render::UiTheme;
 
-use super::card_contrast::muted_on;
 use super::card_folder::folder_tint;
 use super::card_links::faint;
 use super::cards::{BAR, text_color};
@@ -47,11 +46,11 @@ impl Ink {
         let warns = matches!(style, FlowStyle::Warn | FlowStyle::Risk);
         let color = match (self, style) {
             (Self::Block(ink), _) => ink,
-            (_, FlowStyle::Muted) => muted_on(bg, theme),
+            (_, FlowStyle::Muted) => theme.muted_on(bg),
             (Self::Styled, style) => text_color(style, theme),
             (Self::Calm, FlowStyle::Default) => theme.fg,
             (Self::Calm, _) if warns => theme.fg,
-            (Self::Calm, _) => muted_on(bg, theme),
+            (Self::Calm, _) => theme.muted_on(bg),
         };
         let weight = if warns && self != Self::Styled {
             CellModifiers::BOLD

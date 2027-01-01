@@ -473,3 +473,11 @@ fn tiny_viewports_render_compact_fallback_and_remain_dismissible() {
     rig.press('q');
     assert!(!rig.screen.is_open());
 }
+
+#[test]
+fn the_list_and_the_details_read_in_every_theme() {
+    let rig = languages();
+    crate::features::readable_tests::assert_reads("the packages", |grid, theme| {
+        rig.screen.render_into_grid(grid, theme);
+    });
+}

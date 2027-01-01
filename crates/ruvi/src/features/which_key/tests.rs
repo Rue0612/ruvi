@@ -64,6 +64,9 @@ fn band_has_four_rows_of_keys_above_the_command_line() {
 #[test]
 fn leader_lists_groups_last_and_names_the_key() {
     let wk = hints("<leader>", KeyHintsPanel::default());
+    crate::features::readable_tests::assert_reads("the key hints", |grid, theme| {
+        wk.render(grid, theme);
+    });
     let text = drawn(&wk, 140, 30).join("\n");
     assert!(text.contains("<leader>  "), "{text}");
     assert!(text.contains("u  +[U]I toggle"), "{text}");

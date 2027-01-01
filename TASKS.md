@@ -61,7 +61,7 @@ Approved after the list below was written.
 | `T8.30` | Take out the old operator hook of `ruvi-modal`, which no plugin uses. `sa/pattern<CR>` says why it does nothing. Started in #399. |
 | `T8.31` | One function that finds programs, used everywhere. Started in #588. |
 | `T8.32` | Say why an image could not be pasted or attached, on Linux. Started in #403. |
-| `T8.33` | Readable grays in the boxes of `catppuccin-mocha` and `high-contrast`. Ruvi's own two themes don't need it. Started in #548. |
+| `T8.33` | Readable grays in the boxes of `catppuccin-mocha` and `high-contrast`. Ruvi's own two themes didn't need it. Done. |
 | `T8.34` | Undone text stays reachable while the file is open: `g-`, `g+`, `:undo N`. |
 | `T8.35` | Maps with hundreds of cards draw without a pause. |
 | `T8.36` | The `:` commands still missing: `:r file`, `:w !command` and `!{motion}`. |

@@ -10,7 +10,7 @@ use crate::ui::block::{KeyHint, put_keys_in};
 use crate::ui::block_row::{BlockRow, select_care_row};
 use crate::ui::grid::{CellGrid, CellModifiers};
 use crate::ui::overlays::width;
-use crate::ui::{Color, PluginRole, UiTheme};
+use crate::ui::{Color, UiTheme};
 
 /// Cells between a key and its answer.
 const KEY_GAP: usize = 2;
@@ -68,7 +68,7 @@ pub(super) fn render_card_row(
 ) {
     let room = usize::from(area.width.saturating_sub(LEAD_COLS));
     let col = area.col.saturating_add(LEAD_COLS);
-    let muted = theme.plugin_fg(PluginRole::Muted);
+    let muted = theme.muted_on(look.bg);
     let fits = chat_card_fits(card.choices, area.width);
     match kind {
         ChatRowKind::Hint => {

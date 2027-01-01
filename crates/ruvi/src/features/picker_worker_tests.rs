@@ -5,11 +5,10 @@ use std::time::Duration;
 
 use ruvi_core::editor::EditorState;
 use ruvi_modal::{CommandId, KeyCode, KeyModifiers, KeyPress, KeymapRegistry};
-use ruvi_tui::ui::{CellGrid, UiTheme};
+use ruvi_tui::ui::{BlockRow, CellGrid, UiTheme};
 
 use super::*;
 use crate::plugin::PluginHost;
-use ruvi_tui::ui::PluginRole;
 
 struct AsyncRig {
     dir: tempfile::TempDir,
@@ -185,7 +184,7 @@ fn files_zero_matches_renders_muted_message() {
     let col = u16::try_from(row_text.chars().position(|c| c == 'N').unwrap()).unwrap();
     assert_eq!(
         grid.get(msg_row, col).unwrap().fg,
-        theme.plugin_fg(PluginRole::Muted)
+        theme.muted_on(theme.block_bg())
     );
 }
 
@@ -287,7 +286,8 @@ fn old_grep_results_stay_muted_and_closed_to_enter_until_the_new_ones_arrive() {
 
     rig.picker().set_worker_paused(true);
     rig.type_raw("h");
-    let muted = UiTheme::default().plugin_fg(PluginRole::Muted);
+    let muted = BlockRow::selected(&UiTheme::default()).bg;
+    let muted = UiTheme::default().muted_on(muted);
     let colors = |rig: &AsyncRig| {
         let (grid, screen) = rig.render_screen(100, 30);
         let row = (0..30)
