@@ -1,4 +1,6 @@
 use super::*;
+use crate::ui::block::BAR;
+use crate::ui::render::contrast::{LEAST_CONTRAST, contrast};
 
 const AREA: Rect = Rect {
     row: 1,
@@ -177,5 +179,41 @@ fn a_tiny_room_draws_nothing_outside_it() {
                 assert!(inside || text == " " || text.is_empty(), "{width}x{height}");
             }
         }
+    }
+}
+
+#[test]
+fn every_text_of_a_card_reads_in_the_built_in_themes() {
+    let mut view = view();
+    view.cards[0].kind = Some("draft");
+    view.cards[1].reading = PullProgress::Opened {
+        good: 2,
+        bad: 1,
+        left: 3,
+        has_new_commits: true,
+    };
+    for theme in [
+        UiTheme::catppuccin_mocha_transparent(),
+        UiTheme::high_contrast_transparent(),
+    ] {
+        let mut grid = CellGrid::new(80, 24);
+        render_pull_list(&view, AREA, &mut grid, &theme);
+        let grounds = [theme.card_bg(), theme.dialog_selected_bg];
+        let cells = (0..24).flat_map(|row| (0..80).map(move |col| (row, col)));
+        let mut texts = 0;
+        for (row, col) in cells {
+            let cell = grid.get(row, col).unwrap();
+            let text = text_at(&grid, row, col);
+            if !grounds.contains(&cell.bg) || ["", " ", BAR].contains(&text) {
+                continue;
+            }
+            texts += 1;
+            let found = contrast(cell.fg, cell.bg).unwrap();
+            assert!(
+                found >= LEAST_CONTRAST,
+                "{text:?} at {row}:{col}: {found:.2}"
+            );
+        }
+        assert!(texts > 0);
     }
 }
