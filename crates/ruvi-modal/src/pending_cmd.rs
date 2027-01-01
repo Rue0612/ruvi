@@ -44,7 +44,7 @@ fn format_pending_command(
     } else if let Some(surround_count) = grammar.surround_count {
         let _ = write!(out, "{surround_count}");
     }
-    if let Some(ref op) = grammar.pending_op {
+    if let Some(op) = grammar.pending_op {
         out.push_str(op.notation());
     }
     if let Some(n) = count {

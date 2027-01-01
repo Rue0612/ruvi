@@ -699,7 +699,7 @@ pub(crate) fn execute_motion(
 pub(crate) fn resolve_motion_range(
     motion: MotionKind,
     count: usize,
-    op: &OperatorKind,
+    op: OperatorKind,
     editor: &EditorState,
     state: &mut MotionState,
 ) -> Option<ResolvedRange> {
@@ -1016,7 +1016,7 @@ fn resolve_operator_word_forward(
     orig_char_col: usize,
     count: usize,
     big: bool,
-    op: &OperatorKind,
+    op: OperatorKind,
 ) -> Option<ResolvedRange> {
     let rope = buf.rope();
     let num_lines = buf.len_lines().max(1);
@@ -1027,7 +1027,7 @@ fn resolve_operator_word_forward(
 
     // Special `cw` / `cW` rule: when starting on non-whitespace, change ends at the end of
     // the word (like `ce`/`cE`) rather than eating trailing whitespace.
-    if *op == OperatorKind::Change {
+    if op == OperatorKind::Change {
         let on_non_ws = !orig_lg.is_empty()
             && orig_g < orig_lg.len()
             && orig_lg.class_at(orig_g) != CharClass::Whitespace;
@@ -1065,7 +1065,7 @@ fn resolve_operator_word_forward(
                 break;
             }
             if is_last_step && r == orig_row && count == 1 {
-                if *op == OperatorKind::Change {
+                if op == OperatorKind::Change {
                     // `cw` on an empty line has no word to change.
                     return None;
                 }

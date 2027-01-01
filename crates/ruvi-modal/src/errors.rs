@@ -32,9 +32,6 @@ pub enum ModalError {
     /// Underlying file I/O error (e.g. `:w` failure).
     #[error(transparent)]
     Io(#[from] IoError),
-    /// Error returned by a custom [`OperatorHook`](crate::OperatorHook).
-    #[error("operator hook error: {0}")]
-    HookError(String),
     /// Invalid register name (`E354`).
     #[error("E354: Invalid register name: '{0}'")]
     InvalidRegister(char),
