@@ -96,13 +96,9 @@ fn enter_shows_the_code_with_its_note() {
             VirtualLineKind::Deleted | VirtualLineKind::Diagnostic { .. } => None,
         })
         .collect();
-    assert_eq!(
-        notes,
-        [
-            ("Bump a", CHANGED_INDENT, true),
-            ("Starts from two now.", CHANGED_INDENT, false)
-        ]
-    );
+    let rows = ["", "", "Bump a", "", "Starts from two now.", "", ""];
+    let rows = rows.map(|text| (text, CHANGED_INDENT, text == "Bump a"));
+    assert_eq!(notes, rows, "room around the note, and inside it");
     assert!(
         before
             .iter()

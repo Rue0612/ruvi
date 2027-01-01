@@ -253,7 +253,7 @@ fn empty_directory_and_zero_match_filter_render_muted_placeholders() {
     let empty_row = find_text_row(&grid, "Empty directory").expect("empty placeholder rendered");
     assert_eq!(
         row_fg_for_substring(&grid, empty_row, "Empty"),
-        Some(theme.gutter_fg)
+        Some(theme.readable(theme.gutter_fg, theme.block_bg()))
     );
 
     // Non-empty directory filtered to zero matches (including unsafe control char in query).
@@ -269,7 +269,7 @@ fn empty_directory_and_zero_match_filter_render_muted_placeholders() {
         .expect("zero-match placeholder rendered");
     assert_eq!(
         row_fg_for_substring(&grid, no_match_row, "No matches"),
-        Some(theme.gutter_fg)
+        Some(theme.readable(theme.gutter_fg, theme.block_bg()))
     );
     for r in 0..grid.height() {
         assert!(!grid.row_text(r).chars().any(is_unsafe_control));

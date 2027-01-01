@@ -58,7 +58,7 @@ impl FileTree {
             if list.height > 0 {
                 let message = [(
                     self.empty_state_message(),
-                    theme.gutter_fg,
+                    theme.readable(theme.gutter_fg, theme.block_bg()),
                     CellModifiers::NONE,
                 )];
                 let width = usize::from(list.width);
@@ -152,7 +152,11 @@ impl FileTree {
             CellModifiers::NONE
         };
         let mut spans = vec![
-            (GUIDE.repeat(entry.depth), look.fg(theme.gutter_fg), base),
+            (
+                GUIDE.repeat(entry.depth),
+                look.line_fg(theme.gutter_fg),
+                base,
+            ),
             (self.entry_icon(entry), icon_fg, look.weight(base)),
         ];
         match found(&entry.name, &self.filter_query) {
@@ -188,7 +192,11 @@ impl FileTree {
         let count_cols = u16::try_from(display_width(&count)).unwrap_or(width);
         let room = width.saturating_sub(count_cols.saturating_add(2));
         let at = col + width.saturating_sub(count_cols + 1);
-        let span = [(count, theme.gutter_fg, CellModifiers::NONE)];
+        let span = [(
+            count,
+            theme.readable(theme.gutter_fg, theme.float_bg),
+            CellModifiers::NONE,
+        )];
         put_spans(
             grid,
             row,

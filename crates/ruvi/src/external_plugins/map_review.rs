@@ -116,8 +116,11 @@ pub(super) fn render_map_bar(
     let mut shown = vec![(keys.enter.clone(), does)];
     shown.extend(bar_keys(session, &keys.kept));
     shown.retain(|(key, _)| !key.is_empty());
+    // A step stands for all its places: the bar names the selected one.
+    let mut nodes = session.nodes.iter();
+    let node = nodes.find(|node| session.paths.is_some() && node.id == selected.id);
     let bar = MapCodeBar {
-        node: &selected.title,
+        node: node.map_or(&selected.title, |node| &node.title),
         file: None,
         counts: review.map_or((0, 0, 0), |id| map_code::tally(id, reviews)),
         keys: &shown,
@@ -134,15 +137,16 @@ pub(super) fn sync_nodes(flows: &mut PluginFlows, reviews: &PluginReviews) -> bo
             let id = review_of(s)?;
             let review = reviews.store().sessions().iter().find(|r| r.id == id);
             let own = |review| nodes_of(review, reviews);
-            let nodes = review.map(|review| own(review).unwrap_or_else(|| rest_nodes(s, review)));
+            let nodes =
+                review.map(|review| own(review).unwrap_or_else(|| (rest_nodes(s, review), None)));
             Some((s.id, nodes))
         })
         .collect();
     let mut changed = false;
     for (flow, rest) in of_reviews {
-        if let Some(rest) = rest {
+        if let Some((rest, paths)) = rest {
             let session = flows.session_mut(flow);
-            changed |= session.is_some_and(|s| s.set_host_nodes(rest));
+            changed |= session.is_some_and(|s| s.set_host_paths(rest, paths));
         } else {
             flows.close_from_user(flow);
             changed = true;

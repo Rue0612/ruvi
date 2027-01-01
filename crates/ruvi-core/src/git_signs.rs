@@ -23,7 +23,7 @@ mod style;
 mod worker;
 
 #[cfg(all(test, target_os = "linux"))]
-pub(crate) use base::{Base, read as read_base};
+pub(crate) use base::{Base, read_within as read_base_within};
 pub(crate) use git::safe_git;
 
 pub use blame::{Blame, BlameCommit};

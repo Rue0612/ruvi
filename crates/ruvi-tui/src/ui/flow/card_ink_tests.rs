@@ -155,7 +155,7 @@ fn a_calm_card_has_color_only_in_its_bar() {
     assert_eq!(bar.bg, theme.map.node_bg);
     assert_eq!(drawn.cell("Calm", 0).fg, theme.fg);
     let state = drawn.cell("Calm state", 0);
-    assert_eq!(state.fg, muted_on(theme.map.node_bg, &theme));
+    assert_eq!(state.fg, theme.muted_on(theme.map.node_bg));
 }
 
 /// In the key that goes to the next one, a mark looks as it does on a card.
@@ -368,7 +368,7 @@ fn the_kind_of_a_change_has_the_color_of_its_bar() {
     let node_bg = theme.map.node_bg;
     let second = drawn.cell("Second state", 0).fg;
     assert_eq!(second, theme.letter_on(info, node_bg));
-    assert_eq!(drawn.cell("Third state", 0).fg, muted_on(node_bg, &theme));
+    assert_eq!(drawn.cell("Third state", 0).fg, theme.muted_on(node_bg));
 
     let drawn = tree(&theme, &[("Second", FlowMark::CanRun)]);
     let waiting = theme.waiting_block();
@@ -397,6 +397,6 @@ fn an_answered_removed_file_is_calm() {
     let marks = [("Second", FlowMark::Accepted)];
     let drawn = tree_of(FlowStyle::Risk, &theme, &marks);
     let kind = drawn.cell("Second state", 0);
-    assert_eq!(kind.fg, muted_on(theme.map.node_bg, &theme));
+    assert_eq!(kind.fg, theme.muted_on(theme.map.node_bg));
     assert!(!kind.modifiers.contains(CellModifiers::BOLD));
 }

@@ -6,7 +6,7 @@ Accepted, 2026-12-30. Rue picked the look from pictures of the real screens. Add
 - **One text color.** The icon, the folder part, muted text, keys, Git's marks and the signs of diagnostics all take `dialog_selected_fg`, in bold. The letters `M`, `A`, `?` and the signs still say the state.
 - **Found letters keep their hue.** They are `statusline_mode_bg`, moved toward black or white until they reach 4.5:1 on the row.
 - **A stripe and a gap at the left** set the block apart, in the one column where the bar is. The stripe has the row's color, and the gap shows what is behind the row. No text moves.
-- **Without the key nothing changes.** The built-in themes keep their thin bar and the colors of each text. A theme that sets only `dialog_selected_bg` doesn't keep the text color of its parent.
+- **Without the key nothing changes.** The built-in themes keep their thin bar and the colors of each text. Since 2027-01-01 a text that has less than 4.5:1 on the row is moved toward black or white until it reads; bars and lines stay faint. A theme that sets only `dialog_selected_bg` doesn't keep the text color of its parent.
 - **One place draws it:** `ruvi-tui/src/ui/block_row.rs`. A list asks it for the row and gets a `BlockRow`, which gives the colors of its texts.
 
 It holds for every list, menu and question, the file tree, the start screen's menu and the lists in plugins' windows. The boxes of a map and the blocks of a chat are not rows of a list: they keep `map_selected_bg`, `map_selected_fg` and `transcript_selected_bg`.

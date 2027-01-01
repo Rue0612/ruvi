@@ -178,7 +178,7 @@ pub(super) fn put_head(
     };
     let title = [(title.to_owned(), fg, CellModifiers::BOLD)];
     put_spans(grid, row, col, &title, title_room, bg);
-    let muted = theme.plugin_fg(PluginRole::Muted);
+    let muted = theme.muted_on(bg);
     let beside = [(beside.to_owned(), muted, CellModifiers::NONE)];
     let at = col.saturating_add(u16::try_from(beside_at).unwrap_or(u16::MAX));
     put_spans(grid, row, at, &beside, room, bg);
@@ -225,7 +225,7 @@ pub(super) fn put_keys_in(
     theme: &UiTheme,
 ) {
     let words = keys_width(keys) <= room;
-    let muted = theme.plugin_fg(PluginRole::Muted);
+    let muted = theme.muted_on(look.bg);
     let mut spans: Vec<Span> = Vec::new();
     for (index, (key, does)) in keys.iter().enumerate() {
         if index > 0 {

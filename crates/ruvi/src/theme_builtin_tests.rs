@@ -195,3 +195,16 @@ fn a_file_that_inherits_a_painted_theme_keeps_its_background() {
     let theme = load_theme("b", dir.path(), None).unwrap();
     assert_eq!(theme.bg, Color::Reset);
 }
+
+/// Why: their grays were chosen by hand, and read in every box as they are.
+#[test]
+fn the_grays_of_ruvis_own_themes_stay_as_they_are() {
+    for name in [RUVI_DARK, RUVI_LIGHT] {
+        let theme = painted(name);
+        let muted = theme.plugin_fg(ruvi_tui::ui::PluginRole::Muted);
+        for bg in [theme.block_bg(), theme.float_bg, theme.chat_panel_bg()] {
+            assert_eq!(theme.muted_on(bg), muted, "{name}");
+            assert_eq!(theme.readable(theme.gutter_fg, bg), theme.gutter_fg);
+        }
+    }
+}

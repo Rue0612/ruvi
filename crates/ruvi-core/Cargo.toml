@@ -5,10 +5,15 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
+# One program for all of them: `tests/all.rs`.
+autotests = false
 
 [features]
 default = []
 treesitter = ["dep:tree-sitter", "dep:tree-sitter-loader", "dep:toml", "dep:semver", "dep:serde_json"]
+
+[[test]]
+name = "all"
 
 [dependencies]
 lz4_flex = { workspace = true }

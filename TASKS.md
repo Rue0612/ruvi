@@ -54,7 +54,7 @@ Approved after the list below was written.
 | `T8.22` | Actions for a whole map, so a plugin can give the map itself a key, not only its cards (decision 0111). The harness's review map uses it first. Done in Ruvi. |
 | `T8.23` | Read a GitHub pull request on the review's map: `:pullrequest {number} [base]`. It shows and takes notes, and never answers on GitHub (decision 0090). Done. |
 | `T8.24` | `:github pulls` lists the project's open pull requests, and `<CR>` reads one (decision 0092). Needs `ruvi-github`, which asks GitHub. Done in Ruvi. |
-| `T8.25` | A pull request that its author explained is read along the path of its code, tests and help last. Needs `T8.24`. Started in #454. Then the same order for the harness's own reviews, and the notes sent as one comment. |
+| `T8.25` | A pull request that its author explained is read along the path of its code, tests and help last (decision 0093). Done in Ruvi. Later: a short rule in the `AGENTS.md` of each repository, so that agents write the explanations, the same order for the harness's own reviews, and the notes sent as one comment. |
 | `T8.26` | Chat questions and warnings wrap in a narrow window. A permission card is still read whole before it takes an answer. Done. |
 | `T8.27` | "Copy the address" in the question that opens a web page. It says "Copied" only when the text reached the system's clipboard; a terminal never confirms, so then it says only that it asked. Done (decision 0149). |
 | `T8.28` | Ruvi says on screen when a plugin asked for a site that isn't allowed, without suggesting to allow it, and with a limit on how much it logs. Done (decision 0150). For a plugin's service it is in `services.log`. |
@@ -62,7 +62,7 @@ Approved after the list below was written.
 | `T8.30` | Take out the old operator hook of `ruvi-modal`, which no plugin uses. `sa/pattern<CR>` surrounds the text up to the match, as any motion does, and says so when there is none. Done. |
 | `T8.31` | One function that finds programs, used everywhere. Done. |
 | `T8.32` | Say why an image could not be pasted or attached, on Linux. Done. |
-| `T8.33` | Readable grays in the boxes of `catppuccin-mocha` and `high-contrast`. Ruvi's own two themes don't need it. Started in #548. |
+| `T8.33` | Readable grays in the boxes of `catppuccin-mocha` and `high-contrast`. Ruvi's own two themes didn't need it. Done. |
 | `T8.34` | Undone text stays reachable while the file is open: `g-`, `g+`, `:undo N`. |
 | `T8.35` | Maps with hundreds of cards draw without a pause. |
 

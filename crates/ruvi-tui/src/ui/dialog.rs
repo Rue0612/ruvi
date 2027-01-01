@@ -10,7 +10,7 @@ use crate::ui::block::{
 use crate::ui::block_row::{BlockRow, select_care_row};
 use crate::ui::grid::{CellGrid, CellModifiers, CursorShape};
 use crate::ui::overlays::{put_spans, render_compact_fallback, width};
-use crate::ui::render::{PluginRole, UiTheme};
+use crate::ui::render::UiTheme;
 use crate::ui::responsive::wrap_text as wrap;
 
 #[path = "dialog_text.rs"]
@@ -431,7 +431,7 @@ fn draw_choice(
     let (label_fg, key_fg) = if answerable {
         (theme.float_fg, theme.dialog_key_fg)
     } else {
-        let muted = theme.plugin_fg(PluginRole::Muted);
+        let muted = theme.muted_on(theme.block_bg());
         (muted, muted)
     };
     let (look, state) = if answerable && index == dialog.selected {

@@ -3,7 +3,7 @@
 use std::borrow::Cow;
 
 use ruvi_protocols::plugin::View;
-use ruvi_tui::ui::{CellGrid, KeyHint, PluginRole, UiTheme, put_keys};
+use ruvi_tui::ui::{CellGrid, KeyHint, UiTheme, put_keys};
 
 use super::super::key_name::key_name;
 use super::super::views::copy::copy_legend;
@@ -88,7 +88,7 @@ pub(super) fn draw_legend(
     if row_width(last) + LEGEND_GAP.len() <= at {
         let rows = u16::try_from(legend.len()).unwrap_or(1);
         let col = col.saturating_add(u16::try_from(at).unwrap_or(u16::MAX));
-        let muted = theme.plugin_fg(PluginRole::Muted);
+        let muted = theme.muted_on(theme.block_bg());
         put_text(
             grid,
             (layout.keys + rows - 1, col),
