@@ -5,17 +5,21 @@
 //! conversions, extmarks, display mapping, editor state, and safe file I/O
 //! without any terminal or async-runtime dependencies.
 
+pub mod breakpoints;
 pub mod buffer;
 pub mod chat;
 pub mod coords;
+pub mod debug_view;
 pub mod diagnostics;
 pub mod diff;
 pub mod disk_base;
 pub mod disk_stamp;
 pub mod display_map;
 pub mod editor;
+mod editorconfig;
 mod editorconfig_glob;
 pub mod extmarks;
+pub mod file_lines;
 pub mod flow;
 pub mod foldtext;
 pub mod git_ignored;
@@ -31,13 +35,16 @@ pub mod inlay;
 mod inlay_tests;
 pub mod io;
 pub mod layout;
+mod layout_neighbor;
+pub mod list_panel;
 pub mod list_scroll;
 pub mod message_pager;
+mod moved_lines;
 pub(crate) mod no_links;
 pub mod overlays;
 #[cfg(feature = "treesitter")]
 pub mod packages;
-pub(crate) mod path_util;
+pub mod path_util;
 pub mod persistence;
 pub mod placement;
 pub mod plugin_api;
@@ -48,6 +55,8 @@ pub mod quickfix;
 pub mod registers;
 pub mod review;
 pub mod sandbox;
+mod save_edits;
+pub mod side_panel;
 pub mod site;
 pub mod statusline;
 #[cfg(feature = "treesitter")]
@@ -59,10 +68,15 @@ pub mod todo_comments;
 pub mod trash;
 #[cfg(feature = "treesitter")]
 pub mod treesitter;
+pub mod truncate;
 pub mod tx;
+mod undo_block;
+mod undo_cursor;
+pub mod view_look;
 pub mod visible_text;
 pub mod watcher;
 pub mod window_mru;
+pub mod word_wrap;
 
 #[cfg(test)]
 #[path = "../../test-support/needs.rs"]

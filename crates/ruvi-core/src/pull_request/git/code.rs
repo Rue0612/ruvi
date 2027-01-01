@@ -15,6 +15,8 @@ const HEAD: &str = "refs/ruvi/head";
 const BASE: &str = "refs/ruvi/base";
 /// Nothing but this is needed to read what is public.
 const READS_BY: &str = if cfg!(test) { "file" } else { "https" };
+/// The tree without files, which Git knows by itself.
+const NO_FILES: &str = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 /// What Git says of a branch or a pull request that isn't there.
 const NOT_THERE: &str = "couldn't find remote ref ";
 /// What Git says when GitHub wants a login to go on.
@@ -149,37 +151,31 @@ impl Scratch {
         from: &str,
         to: &str,
     ) -> Result<Vec<Raw>, String> {
+        self.differences_at(from, to, &[])
+    }
+
+    /// Every file called `name` that `commit` has, in any folder.
+    pub(in crate::pull_request) fn files_called(
+        &self,
+        name: &str,
+        commit: &str,
+    ) -> Result<Vec<Raw>, String> {
+        let everywhere = format!(":(glob)**/{name}");
+        self.differences_at(NO_FILES, commit, &[&everywhere])
+    }
+
+    /// The differences at `paths`, or at all when there are none.
+    fn differences_at(&self, from: &str, to: &str, paths: &[&str]) -> Result<Vec<Raw>, String> {
         let args = ["diff-tree", "-r", "-z", "--raw", "--no-abbrev"];
         let mut diff = self.git(&args);
         diff.args(["--no-renames", "--no-ext-diff", "--no-textconv"])
-            .args(["--ignore-submodules=none", from, to, "--"]);
+            .args(["--ignore-submodules=none", from, to, "--"])
+            .args(paths);
         let (status, said, errors) = self.output(diff)?;
         if status != Some(0) {
             return Err(explain(&errors));
         }
         parse(&said).ok_or_else(|| "Git's list of changes can't be read".to_owned())
-    }
-
-    /// The objects of the files at `paths` that `commit` has, by path.
-    pub(in crate::pull_request) fn objects(
-        &self,
-        commit: &str,
-        paths: &[String],
-    ) -> Result<BTreeMap<String, String>, String> {
-        if paths.is_empty() {
-            return Ok(BTreeMap::new());
-        }
-        let mut list = self.git(&["--literal-pathspecs", "ls-tree", "-z", "--full-tree"]);
-        list.args([commit, "--"]).args(paths);
-        let said = self.run(list)?;
-        let file = |line: &str| {
-            // `<mode> <type> <object>\t<name>`
-            let (what, name) = line.split_once('\t')?;
-            let mut fields = what.split(' ').skip(1);
-            let is_file = fields.next()? == "blob";
-            is_file.then_some((name.to_owned(), fields.next()?.to_owned()))
-        };
-        Ok(said.split_terminator('\0').filter_map(file).collect())
     }
 
     /// Gets the texts `objects` from the remote.

@@ -41,6 +41,8 @@ mod bwrap_trial;
 mod child;
 mod folders;
 mod git;
+mod inside;
+mod limits;
 mod own_files;
 mod places;
 mod policy;
@@ -76,11 +78,14 @@ pub use self::child::{
     ServiceGrants, Trampoline, TrampolineError, sign_of_life, starter_lives,
 };
 pub use self::git::GitDirs;
+#[cfg(feature = "treesitter")]
 pub(crate) use self::git::is_git_data;
+pub use self::inside::{NotRead, read_inside};
+pub use self::limits::{Limiter, Limits, Scope, limiter};
 pub use self::own_files::OwnFiles;
 pub use self::places::{Place, ProjectRoot, Refused};
 pub use self::policy::{PluginSandbox, SandboxPolicy, check_grant};
-pub use self::programs::{find_program, script_interpreters};
+pub use self::programs::{find_program, script_interpreters, system_command};
 pub use self::report::{
     ALLOW_UNSANDBOXED_KEY, ERROR_MARK, NETWORK_MIN_LANDLOCK_ABI, REPORT_PREFIX, ReportLine,
     SandboxReport, Unsandboxed, error_line, refuse_sites,
@@ -89,6 +94,8 @@ pub use self::service::{
     ServiceFolders, ServiceSandbox, ServiceSockets, SocketTooLong, service_project,
 };
 pub use self::trusted::find_system_program;
+#[cfg(test)]
+pub(crate) use self::untrusted::MAX_UNTRUSTED_BYTES;
 pub use self::untrusted::{LastLink, open_plain, read_small};
 pub(crate) use self::way::real_path_and_link;
 pub(crate) use self::way::through_process;
@@ -164,6 +171,14 @@ pub const DEVICE_WRITE_PATHS: &[&str] = &["/dev/null"];
 /// which keeps that pid when it runs the program). Other processes' `/proc`
 /// entries, with their environment, stay hidden.
 pub const PROC_SELF: &str = "/proc/self";
+/// What `terminal-look` lets a plugin read under `$HOME`: the settings of the
+/// terminals Ruvi knows, and the user's fonts with how they are chosen.
+pub const HOME_LOOK_DIRS: [&str; 4] = [
+    ".config/alacritty",
+    ".config/fontconfig",
+    ".local/share/fonts",
+    ".fonts",
+];
 /// Toolchain directories under `$HOME` readable and runnable with the `exec`
 /// grant, so agents can build (`cargo` is a `rustup` proxy that reads both).
 /// Not all of `.cargo`: its `credentials.toml` and `config.toml` can hold

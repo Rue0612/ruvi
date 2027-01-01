@@ -6,17 +6,16 @@ use ruvi_core::chat::layout_cols::LEAD_COLS;
 use ruvi_core::layout::Rect;
 use ruvi_core::overlays::DialogChoice;
 
+use crate::ui::block::{KeyHint, put_keys_in};
+use crate::ui::block_row::{BlockRow, select_care_row};
 use crate::ui::grid::{CellGrid, CellModifiers};
-use crate::ui::overlays::{put_spans, width};
-use crate::ui::selection::{SELECTION_MARKER, SELECTION_MARKER_WIDTH, SELECTION_PADDING};
+use crate::ui::overlays::width;
 use crate::ui::{Color, PluginRole, UiTheme};
 
-/// Cells between an answer and its key, and after the key.
-const KEY_GAP: usize = 4;
-/// Cells after the key.
-const END_PAD: usize = 1;
-const HINT_ENTER: &str = "Enter answer";
-const HINT_ENTERED: &str = "j/k move · Enter choose · Esc back";
+/// Cells between a key and its answer.
+const KEY_GAP: usize = 2;
+const KEYS_IDLE: &[KeyHint] = &[("Enter", "answer")];
+const KEYS_CHOOSING: &[KeyHint] = &[("j/k", "move"), ("Enter", "choose"), ("Esc", "back")];
 const HINT_UNREAD: &str = "Read it from the top to answer";
 const HINT_NARROW: &str = "Widen the window to answer";
 
@@ -42,34 +41,29 @@ pub struct ChatCard<'a> {
     pub state: ChatCardState,
 }
 
-/// Cells an answer's row takes: the widest answer, its marker and its key.
-fn row_width(choices: &[DialogChoice]) -> usize {
-    let label = choices.iter().map(|c| width(&c.label)).max().unwrap_or(0);
+/// Columns of the widest key.
+fn key_cols(choices: &[DialogChoice]) -> usize {
     let key = |c: &DialogChoice| c.shortcut.map_or(0, |s| width(&s.to_string()));
-    let key = choices.iter().map(key).max().unwrap_or(0);
-    SELECTION_MARKER_WIDTH + label + KEY_GAP + key + END_PAD
+    choices.iter().map(key).max().unwrap_or(0)
 }
 
 /// Whether a chat `cols` cells wide shows every answer whole.
 #[must_use]
 pub fn chat_card_fits(choices: &[DialogChoice], cols: u16) -> bool {
-    row_width(choices) <= usize::from(cols.saturating_sub(LEAD_COLS))
+    let label = choices.iter().map(|c| width(&c.label)).max().unwrap_or(0);
+    key_cols(choices) + KEY_GAP + label <= usize::from(cols.saturating_sub(LEAD_COLS))
 }
 
-/// Whether column `col` of a chat, counted from its left edge, is on an answer.
-#[must_use]
-pub fn chat_card_hit(choices: &[DialogChoice], col: u16) -> bool {
-    let from = usize::from(LEAD_COLS);
-    (from..from + row_width(choices)).contains(&usize::from(col))
-}
-
-/// Draws `kind`, a row of `card` at screen row `row` of the chat's `area`.
+/// Draws `kind`, a row of `card` at screen row `row` of the chat's `area`:
+/// each key before its answer, and the chosen row filled across the chat.
+/// `look` has the colors of the message, and `care` is its bar when the
+/// question needs care.
 pub(super) fn render_card_row(
     grid: &mut CellGrid,
     (row, area): (u16, Rect),
     kind: ChatRowKind,
     card: &ChatCard<'_>,
-    bg: Color,
+    (look, care): (BlockRow, Option<Color>),
     theme: &UiTheme,
 ) {
     let room = usize::from(area.width.saturating_sub(LEAD_COLS));
@@ -78,14 +72,18 @@ pub(super) fn render_card_row(
     let fits = chat_card_fits(card.choices, area.width);
     match kind {
         ChatRowKind::Hint => {
-            let hint = match card.state {
+            let said = match card.state {
                 _ if !fits => HINT_NARROW,
                 ChatCardState::Unread => HINT_UNREAD,
-                ChatCardState::Idle | ChatCardState::Selected => HINT_ENTER,
-                ChatCardState::Choosing(_) => HINT_ENTERED,
+                ChatCardState::Idle | ChatCardState::Selected => {
+                    return put_keys_in(grid, (row, col), KEYS_IDLE, room, look, theme);
+                }
+                ChatCardState::Choosing(_) => {
+                    return put_keys_in(grid, (row, col), KEYS_CHOOSING, room, look, theme);
+                }
             };
-            let hint = [(hint.to_owned(), muted, CellModifiers::NONE)];
-            put_spans(grid, row, col, &hint, room, bg);
+            let said = [(said.to_owned(), muted, CellModifiers::NONE)];
+            look.put(grid, (row, col), &said, room);
         }
         ChatRowKind::Answer(index) => {
             let Some(choice) = card.choices.get(index) else {
@@ -101,27 +99,25 @@ pub(super) fn render_card_row(
             } else {
                 (muted, muted)
             };
-            let chosen = live && card.state == ChatCardState::Choosing(index);
-            let (marker, mods, bg) = if chosen {
-                (
-                    SELECTION_MARKER,
-                    CellModifiers::BOLD,
-                    theme.dialog_selected_bg,
-                )
+            let (look, mods) = if live && card.state == ChatCardState::Choosing(index) {
+                let line = Rect {
+                    row,
+                    height: 1,
+                    ..area
+                };
+                let chosen = select_care_row(grid, row, line, care, theme);
+                (chosen, CellModifiers::BOLD)
             } else {
-                (SELECTION_PADDING, CellModifiers::NONE, bg)
+                (look, CellModifiers::NONE)
             };
             let key = choice.shortcut.map(String::from).unwrap_or_default();
-            let used = SELECTION_MARKER_WIDTH + width(&choice.label) + width(&key) + END_PAD;
-            let gap = row_width(card.choices).saturating_sub(used);
+            let pad = key_cols(card.choices).saturating_sub(width(&key)) + KEY_GAP;
             let spans = [
-                (marker.to_owned(), theme.dialog_key_fg, mods),
-                (choice.label.clone(), fg, mods),
-                (" ".repeat(gap), fg, CellModifiers::NONE),
                 (key, key_fg, CellModifiers::BOLD),
-                (" ".repeat(END_PAD), fg, CellModifiers::NONE),
+                (" ".repeat(pad), fg, CellModifiers::NONE),
+                (choice.label.clone(), fg, mods),
             ];
-            put_spans(grid, row, col, &spans, room, bg);
+            look.put(grid, (row, col), &spans, room);
         }
         _ => {}
     }

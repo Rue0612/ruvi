@@ -1,9 +1,11 @@
 use std::fs;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use ruvi_core::editor::{BufferId, EditorState};
+use ruvi_modal::ex_run::{PROGRAM_START_COMMAND, ProgramEnd, ProgramOutput};
 use ruvi_modal::{DispatchOutcome, KeySequence, ModalEngine, ModalError, ScopeContext};
 
 /// RAII temporary directory isolated from the repository root.
@@ -59,6 +61,24 @@ pub fn run_ruvi(
     run_ruvi_with_folds(initial_text, &[], keys)
 }
 
+/// The two files whose lines are `lines` (joined by `\n`, as Neovim's buffer
+/// holds them): one that ends with a line break, and one that does not. A last
+/// empty line only exists in a file that ends with a break.
+fn files_with_lines(lines: &str) -> Vec<String> {
+    let with_break = format!("{lines}\n");
+    if lines.ends_with('\n') {
+        vec![with_break]
+    } else {
+        vec![lines.to_owned(), with_break]
+    }
+}
+
+/// The lines of `editor`'s active buffer, joined by `\n` as Neovim's are.
+fn lines_of(editor: &EditorState) -> String {
+    let buf = editor.active_buffer();
+    buf.rope().slice(..buf.text_end().0).to_string()
+}
+
 /// Like [`run_ruvi`], with closed folds `(start_row, end_row)` (0-based) made first.
 pub fn run_ruvi_with_folds(
     initial_text: &str,
@@ -69,37 +89,93 @@ pub fn run_ruvi_with_folds(
     Result<DispatchOutcome, ModalError>,
     bool,
 ) {
-    let mut engine = ModalEngine::new();
-    let mut editor = EditorState::new();
-    editor.open_text(initial_text, None);
-    for &(start, end) in folds {
-        editor.close_fold_range(start, end);
-    }
-    let ctx = ScopeContext::new(BufferId(1));
-
-    let seq = KeySequence::parse(keys).expect("valid Vim key notation");
-    let mut last_outcome = Ok(DispatchOutcome::Continue);
-    for &kp in seq.as_slice() {
-        let actions = engine.handle_key(kp, &ctx);
-        for action in actions {
-            last_outcome = engine.execute_action(action, &mut editor);
+    run_ruvi_prepared(initial_text, keys, |_, editor| {
+        for &(start, end) in folds {
+            editor.close_fold_range(start, end);
         }
-    }
+    })
+}
 
-    let (buf_row, byte_col) = editor.cursor_row_byte_col();
-    let snap = EditorOutcomeSnapshot {
-        text: editor.active_buffer().rope().to_string(),
-        row: buf_row.0,
-        byte_col,
-        mode: engine.mode().label(),
-    };
-    (snap, last_outcome, editor.any_dirty())
+/// Like [`run_ruvi`], after `prepare`. Runs on every file that has these
+/// lines ([`files_with_lines`]); all must end the same.
+pub fn run_ruvi_prepared(
+    initial_text: &str,
+    keys: &str,
+    prepare: impl Fn(&mut ModalEngine, &mut EditorState),
+) -> (
+    EditorOutcomeSnapshot,
+    Result<DispatchOutcome, ModalError>,
+    bool,
+) {
+    let mut results = files_with_lines(initial_text).into_iter().map(|file| {
+        let mut engine = ModalEngine::new();
+        let mut editor = EditorState::new();
+        editor.open_text(&file, None);
+        prepare(&mut engine, &mut editor);
+        let ctx = ScopeContext::new(BufferId(1));
+
+        let seq = KeySequence::parse(keys).expect("valid Vim key notation");
+        let mut last_outcome = Ok(DispatchOutcome::Continue);
+        for &kp in seq.as_slice() {
+            let actions = engine.handle_key(kp, &ctx);
+            for action in actions {
+                last_outcome = engine.execute_action(action, &mut editor);
+                if matches!(
+                    &last_outcome,
+                    Ok(DispatchOutcome::Custom(id)) if id.as_str() == PROGRAM_START_COMMAND
+                ) {
+                    let mut pending = engine
+                        .take_pending_program()
+                        .expect("PROGRAM_START_COMMAND must park a PendingProgram");
+                    let input = pending.take_input();
+                    let result = run_sh(pending.command(), input);
+                    last_outcome = engine.finish_program(pending, result, &mut editor);
+                }
+            }
+        }
+
+        let (buf_row, byte_col) = editor.cursor_row_byte_col();
+        let snap = EditorOutcomeSnapshot {
+            text: lines_of(&editor),
+            row: buf_row.0,
+            byte_col,
+            mode: engine.mode().label(),
+        };
+        (snap, last_outcome, editor.any_dirty())
+    });
+    let first = results.next().expect("a file");
+    for (snap, _, _) in results {
+        assert_eq!(
+            first.0, snap,
+            "{keys:?} on {initial_text:?}: without a last line break (left) and with one"
+        );
+    }
+    first
 }
 
 /// Runs headless Neovim (`nvim --headless --clean -u NONE -i NONE -n`) completely
 /// isolated in a temporary directory so no `nvim.log` or state ever touches the repo.
 pub fn run_nvim(initial_text: &str, keys: &str) -> EditorOutcomeSnapshot {
     run_nvim_with_folds(initial_text, &[], keys)
+}
+
+/// Runs programs as the Neovim of the oracle does, with `sh`.
+fn run_sh(command: &str, input: Option<String>) -> Result<ProgramOutput, String> {
+    let mut child = Command::new("sh")
+        .args(["-c", command])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .map_err(|err| err.to_string())?;
+    // A program such as `true` ends without reading.
+    let mut stdin = child.stdin.take().expect("piped");
+    let _ = stdin.write_all(input.unwrap_or_default().as_bytes());
+    drop(stdin);
+    let output = child.wait_with_output().map_err(|err| err.to_string())?;
+    Ok(ProgramOutput {
+        printed: output.stdout,
+        ended: ProgramEnd::Code(output.status.code().unwrap_or(-1)),
+    })
 }
 
 /// Like [`run_nvim`], with closed manual folds `(start_row, end_row)` (0-based)
@@ -141,7 +217,7 @@ vim.api.nvim_buf_set_lines(0, 0, -1, false, init_lines)
 vim.api.nvim_win_set_cursor(0, {{1, 0}})
 vim.o.foldmethod = "manual"
 {fold_cmds}
-local termcodes = vim.api.nvim_replace_termcodes(keys_raw, true, false, true)
+local termcodes = vim.api.nvim_replace_termcodes(keys_raw, true, true, true)
 vim.api.nvim_feedkeys(termcodes, "tx", false)
 
 local out_lines = vim.api.nvim_buf_get_lines(0, 0, -1, false)
@@ -175,6 +251,7 @@ out_f:close()
         .arg("qa!")
         .current_dir(dir.path())
         .env("NVIM_LOG_FILE", &log_path)
+        .env("SHELL", "/bin/sh")
         .env("XDG_STATE_HOME", dir.path())
         .env("XDG_DATA_HOME", dir.path())
         .env("XDG_CONFIG_HOME", dir.path())
@@ -210,6 +287,40 @@ out_f:close()
         byte_col,
         mode,
     }
+}
+
+/// Name, lines, keys, lines after, row, column. All end in Normal mode.
+pub type Case = (
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    usize,
+    usize,
+);
+
+/// Tells every difference at once: only CI has the Neovim to compare with.
+pub fn assert_cases(cases: &[Case]) {
+    let mut failures = Vec::new();
+    for &(name, lines, keys, want, row, col) in cases {
+        let want = EditorOutcomeSnapshot {
+            text: want.to_owned(),
+            row,
+            byte_col: col,
+            mode: "NORMAL",
+        };
+        let (ruvi, _, _) = run_ruvi(lines, keys);
+        if ruvi != want {
+            failures.push(format!("{name}: want {want:?}\n  ruvi {ruvi:?}"));
+        }
+        if oracle_enabled() {
+            let nvim = run_nvim(lines, keys);
+            if nvim != want {
+                failures.push(format!("{name}: want {want:?}\n  nvim {nvim:?}"));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
 /// Runs `ruvi-modal` deterministically against expected values AND, when `RUVI_VIM_ORACLE=1`,

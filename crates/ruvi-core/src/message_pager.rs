@@ -1,8 +1,7 @@
-//! The message area under the windows, like Vim's (`:help hit-enter`,
-//! `:help more-prompt`). A status or error message that fits on the command
-//! row stays there; a longer one wraps over as many rows as it needs and grows
-//! upward over the windows, with the hit-enter prompt under it. A message
-//! taller than the screen is shown a page at a time above the more prompt.
+//! The message area under the windows (decision 0099). A status or error
+//! message that fits on the command row stays there; a longer one opens a box
+//! over the rows above it, with the keys that go on. A message taller than
+//! the screen is shown a page at a time (`:help more-prompt`).
 //!
 //! Frontend- and mode-agnostic: it lays a message out in cells and scrolls it.
 //! Drawing and turning keys into [`PagerScroll`] steps stay with the frontend
@@ -10,26 +9,28 @@
 
 use std::borrow::Cow;
 
-use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
-/// Prompt under a message that takes more than the command row.
-pub const HIT_ENTER_PROMPT: &str = "Press ENTER or type command to continue";
-/// Prompt under each page of a message taller than the screen.
-pub const MORE_PROMPT: &str = "-- More --";
-/// Rows the more prompt takes under a page.
-const MORE_PROMPT_ROWS: usize = 1;
-/// Fewest screen rows that leave room for a message row above a prompt.
+use crate::word_wrap::{WrapOptions, wrap_line_into};
+
+/// Rows of the box besides the message: the keys, with an empty row around
+/// them and over the message.
+const AIRY_ROWS: usize = 4;
+/// The same on a short screen: only the keys.
+const TIGHT_ROWS: usize = 1;
+/// Fewest screen rows for the empty rows.
+const MIN_AIRY_SCREEN_ROWS: usize = 12;
+/// Fewest screen rows that leave room for a message row above the keys.
 const MIN_PROMPT_SCREEN_ROWS: usize = 2;
 
-/// The prompt shown under a message.
+/// What the box under a message waits for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MessagePrompt {
-    /// The message fits on the command row: no prompt, keys go to the editor.
+    /// The message fits on the command row: no box, keys go to the editor.
     None,
-    /// The whole message (or its tail) above [`HIT_ENTER_PROMPT`].
+    /// The whole message, or its last page: a key closes it.
     HitEnter,
-    /// One page of the message above [`MORE_PROMPT`].
+    /// One page of the message, with more under it.
     More,
 }
 
@@ -38,49 +39,58 @@ pub enum MessagePrompt {
 pub struct MessageView<'a> {
     /// Message rows, top to bottom.
     pub rows: &'a [String],
-    /// Prompt rows under `rows`; empty when `prompt` is [`MessagePrompt::None`].
-    pub prompt_rows: &'a [String],
-    /// Which prompt `prompt_rows` holds.
+    /// What the box waits for.
     pub prompt: MessagePrompt,
+    /// Whether the box has empty rows around the message and the keys.
+    pub airy: bool,
 }
 
-impl MessageView<'_> {
-    /// Screen rows the message area takes, counted up from the bottom row.
-    #[must_use]
-    pub const fn height(&self) -> usize {
-        self.rows.len() + self.prompt_rows.len()
-    }
-}
-
-/// A message wrapped to a screen width, with the hit-enter prompt wrapped the
-/// same way.
+/// A message wrapped to its place: the command row, or the box.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MessageLayout {
     rows: Vec<String>,
-    hit_enter_rows: Vec<String>,
-    more_rows: Vec<String>,
     fits_command_row: bool,
 }
 
+/// Rows of the box besides the message, on a screen `screen_rows` high.
+const fn rows_around(screen_rows: usize) -> usize {
+    if screen_rows < MIN_AIRY_SCREEN_ROWS {
+        TIGHT_ROWS
+    } else {
+        AIRY_ROWS
+    }
+}
+
 impl MessageLayout {
-    /// Wraps `message` to `cols` cells. `sanitize` removes terminal control
+    /// Lays `message` out on a screen `cols` cells wide, where the box takes
+    /// `edges` of them for itself. `sanitize` removes terminal control
     /// characters from each line before it is measured, so the layout matches
     /// what is drawn. Embedded newlines start new rows; trailing newlines are
-    /// dropped so a message ending in one does not ask for the hit-enter prompt.
+    /// dropped so a message ending in one does not open the box.
     #[must_use]
-    pub fn new(message: &str, cols: usize, sanitize: impl Fn(&str) -> Cow<'_, str>) -> Self {
-        let mut rows = Vec::new();
-        for line in message.trim_end_matches(['\n', '\r']).split('\n') {
-            let line = line.strip_suffix('\r').unwrap_or(line);
-            wrap_into(&sanitize(line), cols, &mut rows);
-        }
+    pub fn new(
+        message: &str,
+        cols: usize,
+        edges: usize,
+        sanitize: impl Fn(&str) -> Cow<'_, str>,
+    ) -> Self {
+        let lines = message.trim_end_matches(['\n', '\r']).split('\n');
+        let lines: Vec<Cow<'_, str>> = lines
+            .map(|line| sanitize(line.strip_suffix('\r').unwrap_or(line)))
+            .collect();
         // Like Vim, a message must leave the last column free to stay on the
-        // command row. A zero-width screen has no room for a prompt either.
-        let fits_command_row = cols == 0 || (rows.len() == 1 && rows[0].width() < cols);
+        // command row. A zero-width screen has no room for a box either.
+        let fits_command_row = cols == 0 || (lines.len() == 1 && lines[0].width() < cols);
+        let mut rows = Vec::new();
+        for line in &lines {
+            if fits_command_row {
+                rows.push(line.to_string());
+            } else {
+                wrap_into(line, cols.saturating_sub(edges).max(1), &mut rows);
+            }
+        }
         Self {
             rows,
-            hit_enter_rows: wrapped(HIT_ENTER_PROMPT, cols),
-            more_rows: vec![MORE_PROMPT.to_owned()],
             fits_command_row,
         }
     }
@@ -91,44 +101,39 @@ impl MessageLayout {
         &self.rows
     }
 
-    /// What a screen `screen_rows` high shows when the more prompt's page
-    /// starts at message row `top`.
+    /// What a screen `screen_rows` high shows when the page starts at message
+    /// row `top`.
     #[must_use]
     pub fn view(&self, top: usize, screen_rows: usize) -> MessageView<'_> {
         let total = self.rows.len();
         if self.fits_command_row || screen_rows < MIN_PROMPT_SCREEN_ROWS {
             return MessageView {
                 rows: &self.rows[..total.min(1)],
-                prompt_rows: &[],
                 prompt: MessagePrompt::None,
+                airy: false,
             };
         }
-        let prompt_rows = &self.hit_enter_rows[..self.hit_enter_rows.len().min(screen_rows - 1)];
-        let page = screen_rows - MORE_PROMPT_ROWS;
-        if total + prompt_rows.len() > screen_rows && top + page < total {
-            return MessageView {
-                rows: &self.rows[top..top + page],
-                prompt_rows: &self.more_rows,
-                prompt: MessagePrompt::More,
-            };
-        }
-        // Everything fits, or the last page: the tail of the message, the
-        // way Vim scrolls the top rows away once the prompt is drawn.
-        let shown = total.min(screen_rows - prompt_rows.len());
+        let page = Self::page(screen_rows);
+        let first = top.min(total.saturating_sub(page));
+        let end = total.min(first + page);
         MessageView {
-            rows: &self.rows[total - shown..],
-            prompt_rows,
-            prompt: MessagePrompt::HitEnter,
+            rows: &self.rows[first..end],
+            prompt: if end < total {
+                MessagePrompt::More
+            } else {
+                MessagePrompt::HitEnter
+            },
+            airy: rows_around(screen_rows) == AIRY_ROWS,
         }
     }
 
-    /// Rows per more-prompt page on a screen `screen_rows` high.
+    /// Message rows of a page on a screen `screen_rows` high.
     fn page(screen_rows: usize) -> usize {
-        screen_rows.saturating_sub(MORE_PROMPT_ROWS).max(1)
+        screen_rows.saturating_sub(rows_around(screen_rows)).max(1)
     }
 }
 
-/// One scroll step at the more prompt.
+/// One scroll step of a message taller than the screen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PagerScroll {
     /// One row down (`j`, `<CR>`, `<Down>`).
@@ -203,28 +208,11 @@ impl MessagePager {
     }
 }
 
-/// `text` wrapped to `cols` cells.
-fn wrapped(text: &str, cols: usize) -> Vec<String> {
-    let mut rows = Vec::new();
-    wrap_into(text, cols, &mut rows);
-    rows
-}
-
-/// Appends `line` to `rows`, broken into rows at most `cols` cells wide. A
-/// grapheme wider than the screen gets a row to itself.
+/// Appends `line` to `rows`, broken at its spaces into rows at most `cols`
+/// cells wide, and inside a word that is wider. A grapheme wider than the
+/// screen gets a row to itself.
 fn wrap_into(line: &str, cols: usize, rows: &mut Vec<String>) {
-    let mut row = String::new();
-    let mut row_width = 0;
-    for grapheme in line.graphemes(true) {
-        let width = grapheme.width();
-        if row_width + width > cols && !row.is_empty() {
-            rows.push(std::mem::take(&mut row));
-            row_width = 0;
-        }
-        row.push_str(grapheme);
-        row_width += width;
-    }
-    rows.push(row);
+    wrap_line_into(line, cols, WrapOptions::default(), rows);
 }
 
 #[cfg(test)]

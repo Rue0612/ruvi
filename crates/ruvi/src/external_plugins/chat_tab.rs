@@ -8,25 +8,22 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use compact_str::CompactString;
-use ruvi_core::chat::{
-    ChatBlockKind, ChatDelta, ChatError, ChatLayout, ChatLog, ChatMove, ChatRowKind, ChatView,
-};
+use ruvi_core::chat::{ChatLayout, ChatLog, ChatMove, ChatRowKind, ChatTask, ChatView};
 use ruvi_core::editor::{BufferId, EditorState, TabId};
 use ruvi_core::flow::FlowSession;
 use ruvi_core::flow::map::MapView;
 use ruvi_core::layout::Rect;
 use ruvi_modal::keymap_spec::CHAT_FILETYPE;
-use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
+use ruvi_protocols::jsonrpc::ResponseError;
 use ruvi_protocols::plugin::{self as wire, PERMISSION_DENIED};
 use ruvi_tui::ui::chat::{ChatFrame, render_chat};
+use ruvi_tui::ui::chat_task::ChatTaskKeys;
 use ruvi_tui::ui::{CellGrid, UiTheme};
 
 use super::chat_images::{self, ChatImage};
 use super::chat_mirror::ChatMirror;
 use super::host_ui::Notice;
 use super::map_tab::map_area;
-use super::roots::Root;
 use crate::config::{ChatMoveName, RuviConfig};
 use crate::images::config::ImagesConfig;
 
@@ -47,6 +44,8 @@ struct ChatTab {
     cards: Vec<Card>,
     /// The file of each image card.
     pub(super) images: Vec<ChatImage>,
+    /// The line of each task, by its block's id.
+    tasks: BTreeMap<u64, ChatTask>,
     /// The chat's name, as its tab shows it.
     title: String,
     /// The way to the chat on its plugin's map, when it has one.
@@ -180,6 +179,8 @@ pub(crate) struct ChatTabs {
     items: BTreeMap<String, Vec<wire::UiPendingItem>>,
     /// Keys and what they do, on the line that says where a chat is.
     place_keys: Vec<(String, String)>,
+    /// The keys under the line of a task.
+    task_keys: ChatTaskKeys,
 }
 
 /// A move in the chat of the active tab.
@@ -201,26 +202,6 @@ pub(crate) enum ChatStep {
 
 fn denied(message: impl Into<String>) -> ResponseError {
     ResponseError::new(PERMISSION_DENIED, message.into())
-}
-
-fn bad(err: &ChatError) -> ResponseError {
-    ResponseError::new(error_codes::INVALID_PARAMS, err.to_string())
-}
-
-const fn kind(kind: wire::ChatBlockKind) -> ChatBlockKind {
-    match kind {
-        wire::ChatBlockKind::User => ChatBlockKind::User,
-        wire::ChatBlockKind::Agent => ChatBlockKind::Agent,
-        wire::ChatBlockKind::Tool => ChatBlockKind::Tool,
-        wire::ChatBlockKind::TurnMeta => ChatBlockKind::TurnMeta,
-        wire::ChatBlockKind::Review => ChatBlockKind::Review,
-        wire::ChatBlockKind::ReviewEnded => ChatBlockKind::ReviewEnded,
-        wire::ChatBlockKind::Question => ChatBlockKind::Question,
-        wire::ChatBlockKind::Permission => ChatBlockKind::Permission,
-        wire::ChatBlockKind::Notice => ChatBlockKind::Notice,
-        wire::ChatBlockKind::Warning => ChatBlockKind::Warning,
-        wire::ChatBlockKind::Image => ChatBlockKind::Image,
-    }
 }
 
 /// The chat's area: the tab's window above its statusline.
@@ -258,6 +239,7 @@ impl ChatTabs {
             pending: Vec::new(),
             cards: Vec::new(),
             images: Vec::new(),
+            tasks: BTreeMap::new(),
             title: title.unwrap_or(CHAT_FILETYPE).to_owned(),
             trail: Vec::new(),
             name: String::new(),
@@ -270,97 +252,6 @@ impl ChatTabs {
             .iter_mut()
             .find(|t| t.tab.0 == tab.0 && t.plugin == plugin)
             .ok_or_else(|| denied(format!("tab {} has no chat of this plugin", tab.0)))
-    }
-
-    /// `chat/append`: all blocks or none.
-    pub(crate) fn append(
-        &mut self,
-        editor: &mut EditorState,
-        plugin: &str,
-        p: wire::ChatAppendParams,
-        allowed_roots: &[Root],
-    ) -> Result<(), ResponseError> {
-        let options = self.images.clone();
-        let chat = self.own(plugin, p.tab)?;
-        chat.take_search(editor);
-        let prev_version = chat.log.version();
-        let mut images = Vec::new();
-        let blocks = p.blocks.into_iter().map(|mut b| {
-            if b.kind == wire::ChatBlockKind::Image {
-                let (text, found) = chat_images::card(&b.text, allowed_roots, &options);
-                images.extend(found.map(|(path, root)| ChatImage {
-                    block: b.id,
-                    path,
-                    root,
-                }));
-                b.text = text;
-            }
-            (b.id, kind(b.kind), b.text)
-        });
-        let delta = chat.log.append_batch(blocks).map_err(|err| bad(&err))?;
-        chat.images.extend(images);
-        Self::changed(chat, editor, prev_version, delta)
-    }
-
-    /// Writes the chat's new text to its buffer, keeping the cursor on the
-    /// last block while the chat follows new ones.
-    fn changed(
-        chat: &mut ChatTab,
-        editor: &mut EditorState,
-        prev_version: u64,
-        delta: ChatDelta,
-    ) -> Result<(), ResponseError> {
-        chat.mirror.apply_delta(editor, chat.log.blocks(), delta)?;
-        // The oldest blocks go when the chat is full, and their marks with them.
-        if matches!(delta, ChatDelta::Appended { evicted, .. } if evicted > 0) {
-            let log = &chat.log;
-            chat.marked.retain(|id| log.has(*id));
-            chat.pending.retain(|id| log.has(*id));
-            chat.cards.retain(|card| log.has(card.block));
-            chat.images.retain(|img| log.has(img.block));
-        }
-        let width = chat_area(editor).width;
-        chat.update_layout_for_delta(width, prev_version, delta);
-        if chat.view.follow {
-            let cursor = chat.layout_for(width).starts.last().copied().unwrap_or(0);
-            chat.view.cursor = cursor;
-            chat.place_cursor(editor, width);
-        }
-        Ok(())
-    }
-
-    /// `chat/write`.
-    pub(crate) fn write(
-        &mut self,
-        editor: &mut EditorState,
-        plugin: &str,
-        p: &wire::ChatWriteParams,
-    ) -> Result<(), ResponseError> {
-        let chat = self.own(plugin, p.tab)?;
-        chat.take_search(editor);
-        chat.end_question(p.block, editor);
-        // Other text: no longer the card of that file.
-        chat.images.retain(|img| img.block != p.block);
-        let prev_version = chat.log.version();
-        let delta = chat.log.write(p.block, &p.text).map_err(|err| bad(&err))?;
-        Self::changed(chat, editor, prev_version, delta)
-    }
-
-    /// `chat/update`.
-    pub(crate) fn update(
-        &mut self,
-        editor: &mut EditorState,
-        plugin: &str,
-        p: &wire::ChatUpdateParams,
-    ) -> Result<(), ResponseError> {
-        let chat = self.own(plugin, p.tab)?;
-        chat.take_search(editor);
-        chat.end_question(p.block, editor);
-        // Other text: no longer the card of that file.
-        chat.images.retain(|img| img.block != p.block);
-        let prev_version = chat.log.version();
-        let delta = chat.log.update(p.block, &p.text).map_err(|err| bad(&err))?;
-        Self::changed(chat, editor, prev_version, delta)
     }
 
     /// Forgets the chats of closed tabs and of plugins not in `running`.
@@ -439,12 +330,17 @@ impl ChatTabs {
         chat.reconcile(&mut view, editor, &layout);
         view.settle(&layout, area.height);
         let theme = theme.for_plugin(&chat.plugin);
+        let matches = chat
+            .mirror
+            .matches_by_block_in_view(editor, &layout, view.top, area.height);
         let frame = ChatFrame {
             blocks: chat.log.blocks(),
             layout: &layout,
             view: &view,
-            matches: &chat.mirror.matches_by_block(editor),
+            matches: &matches,
             marked: &chat.marked_blocks(),
+            tasks: &chat.shown_tasks(),
+            task_keys: &self.task_keys,
             cards: &chat.shown_cards(view.selected(&layout), input_focused),
         };
         render_chat(grid, area, &frame, &theme);
@@ -454,6 +350,9 @@ impl ChatTabs {
         }
     }
 }
+
+#[path = "chat_blocks.rs"]
+mod blocks;
 
 #[path = "chat_card.rs"]
 mod card;
@@ -466,6 +365,7 @@ mod select;
 
 #[path = "chat_pending.rs"]
 mod pending;
+pub(super) use self::pending::check_text;
 
 #[path = "chat_place.rs"]
 mod place;
@@ -478,10 +378,10 @@ pub(crate) use self::pending::{PendingItem, PendingTarget};
 /// Makes `buffer` the chat's empty scratch buffer, named `title`.
 fn chat_buffer(editor: &mut EditorState, buffer: BufferId, title: Option<&str>) {
     let _ = editor.set_scratch(buffer);
-    let _ = editor.set_unsaved_name(buffer, title.map(CompactString::from));
+    let _ = editor.set_unsaved_name(buffer, title.map(String::from));
     let _ = editor.set_view_buffer(buffer);
     if let Some(buf) = editor.buffer_mut(buffer) {
-        buf.set_filetype(Some(CompactString::new(CHAT_FILETYPE)));
+        buf.set_filetype(Some(String::from(CHAT_FILETYPE)));
     }
 }
 

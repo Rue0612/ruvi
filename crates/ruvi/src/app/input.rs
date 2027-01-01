@@ -59,11 +59,13 @@ pub fn coalesce_events(raw: &[AppEvent], out: &mut Vec<AppEvent>) {
                 }
             }
             AppEvent::Input(_)
+            | AppEvent::End
             | AppEvent::StatusMessage(_)
             | AppEvent::ReviewSent(_)
             | AppEvent::PullRequest(_)
             | AppEvent::PluginsInstalled(_)
-            | AppEvent::Progress(_) => {
+            | AppEvent::Progress(_)
+            | AppEvent::ProgramFinished { .. } => {
                 out.push(ev.clone());
             }
         }

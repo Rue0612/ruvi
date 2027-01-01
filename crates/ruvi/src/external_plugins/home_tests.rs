@@ -46,7 +46,7 @@ fn a_home_takes_no_keys_and_no_cursor_line() {
     keyed.keys = vec![ViewKey {
         key: "q".to_owned(),
         action: "quit".to_owned(),
-        desc: String::new(),
+        ..ViewKey::default()
     }];
     assert!(home.open(OWNER, keyed).is_err());
     let mut list = home_view(Vec::new());

@@ -14,7 +14,7 @@ fn texts(r: Option<CompletionResult>) -> Vec<String> {
 
 #[test]
 fn every_listed_command_and_alias_is_known_to_the_parser() {
-    for c in COMMANDS {
+    for c in all_commands() {
         for name in std::iter::once(&c.name).chain(c.aliases.iter()) {
             let known = !matches!(parse_ex_command(name), Err(ModalError::UnknownCommand(_)));
             assert!(known, "`:{name}` is listed but the parser rejects it");
@@ -47,6 +47,7 @@ fn lifecycle_and_previously_missing_commands_complete_with_descriptions() {
     let c = ExCompleter::new();
     for (query, expected) in [
         ("LspRename", "lsprename"),
+        ("CheckHealth", "checkhealth"),
         ("LspInfo", "lspinfo"),
         ("LspRestart", "lsprestart"),
         ("Trust", "trust"),
@@ -251,4 +252,32 @@ fn plugins_are_asked_once_per_argument_and_answers_merge() {
     c.reset();
     assert!(c.complete_at("Harness open cl", 0, &user, 10).is_none());
     assert!(c.take_query().is_some(), "asked again after reset");
+}
+
+#[test]
+fn b_completes_the_open_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut editor = ruvi_core::editor::EditorState::new();
+    for name in ["main.rs", "other.txt"] {
+        let path = dir.path().join(name);
+        std::fs::write(&path, "x\n").unwrap();
+        let id = editor.open_file(&path).unwrap();
+        editor.pin(id);
+    }
+    let users = none();
+    let cx = CompletionContext {
+        editor: &editor,
+        user_commands: &users,
+        max_items: 10,
+    };
+    let c = ExCompleter::new();
+    let got = c.complete("b  main", &cx).unwrap();
+    assert_eq!(got.start, "b  ".len());
+    let names = texts(Some(got));
+    assert!(
+        names.len() == 1 && names[0].ends_with("main.rs"),
+        "{names:?}"
+    );
+    assert_eq!(texts(c.complete("b ", &cx)).len(), 2);
+    assert_eq!(texts(c.complete("e nothing-here", &cx)).len(), 0);
 }

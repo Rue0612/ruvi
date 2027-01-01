@@ -33,15 +33,42 @@ pub struct SubstitutePreviewRow {
     pub syntax: RowHighlights,
 }
 
+/// The `:s` command as typed so far.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TypedSubstitute {
+    /// What it looks for.
+    pub find: String,
+    /// What it writes instead; `None` until the pattern is closed.
+    pub with: Option<String>,
+    /// Whether the lines show the new text, and not yet what was found.
+    pub replaces: bool,
+    /// Whether the pattern and the range make sense, so that the totals count.
+    pub counted: bool,
+    /// The range is the whole file (`%`).
+    pub whole_file: bool,
+    /// Every match of a line, not only the first (`g`).
+    pub every_match: bool,
+    /// Ask before each one (`c`).
+    pub ask_first: bool,
+    /// Upper and lower case are the same (`i`).
+    pub any_case: bool,
+    /// Whether to show those letters (`which_key`).
+    pub hints: bool,
+}
+
 /// Live preview snapshot for `inccommand=split` (`:substitute`).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SubstitutePreviewSnapshot {
+    /// The command it previews.
+    pub command: TypedSubstitute,
     /// Preview rows (capped for display).
     pub lines: Vec<SubstitutePreviewRow>,
     /// Total number of matches across the targeted range.
     pub total_matches: usize,
     /// Total number of lines modified by the substitution.
     pub affected_lines: usize,
+    /// The range goes on past what was counted, so both totals are minimums.
+    pub more: bool,
 }
 
 /// Projects sorted, disjoint Tree-sitter syntax spans from a row's original
@@ -123,9 +150,11 @@ impl EditorState {
             })
             .collect();
         Some(SubstitutePreviewSnapshot {
+            command: preview.command.clone(),
             lines,
             total_matches: preview.total_matches,
             affected_lines: preview.affected_lines,
+            more: preview.more,
         })
     }
 

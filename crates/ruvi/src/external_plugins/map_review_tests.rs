@@ -3,10 +3,12 @@
 
 use std::time::Duration;
 
-use ruvi_core::coords::BufferRow;
+use ruvi_core::coords::{BufferRow, ByteIdx};
 use ruvi_core::disk_base::DiskBase;
+use ruvi_core::flow::FlowMark;
 use ruvi_core::layout::Rect;
 use ruvi_core::review::{ReviewFile, ReviewSession};
+use ruvi_core::tx::{ChangeSet, Edit, Transaction, TxOrigin};
 use ruvi_protocols::plugin::{UiFlowOpenParams, methods};
 use serde_json::{Value, json};
 
@@ -128,7 +130,7 @@ fn a_yes_goes_to_the_next_change_and_then_asks_to_apply() {
     );
     rig.read();
     let ReviewCommand::ConfirmFinish {
-        review, after_last, ..
+        review, answers, ..
     } = rig.key(ACCEPT_HUNK)
     else {
         panic!("no question");
@@ -137,7 +139,7 @@ fn a_yes_goes_to_the_next_change_and_then_asks_to_apply() {
         accepted: 2,
         ..Tally::default()
     };
-    assert_eq!(after_last, Some(all));
+    assert_eq!(answers, Some(all));
     assert_eq!(
         rig.ui.reviews.store().sessions().len(),
         1,
@@ -148,6 +150,23 @@ fn a_yes_goes_to_the_next_change_and_then_asks_to_apply() {
     assert_eq!(rig.editor.active_tab_id(), home);
     let saved = std::fs::read_to_string(rig.dir.path().join("main.rs")).unwrap();
     assert_eq!(saved, "A\nb\nC\n");
+}
+
+/// The map shows each answer as soon as it is given.
+#[test]
+fn the_map_marks_what_was_answered() {
+    let mut rig = two_changes();
+    let _ = rig.ui.map_command(ENTER, &mut rig.editor);
+    rig.read();
+    assert_eq!(rig.key(ACCEPT_HUNK), ReviewCommand::Done(None));
+    assert!(rig.ui.sync_maps(&mut rig.editor), "drawn again");
+    assert!(!rig.ui.sync_maps(&mut rig.editor), "once");
+    let flow = &rig.ui.flows.sessions()[0];
+    let sizes = super::super::map_tab::sizes(&rig.editor);
+    let map = rig.ui.maps.tabs[0].view.layout(flow, sizes);
+    let mark = |id: &str| map.find(id).unwrap().mark.as_ref().map(|m| m.mark);
+    assert_eq!(mark("one"), Some(FlowMark::Accepted));
+    assert_eq!(mark("two"), None);
 }
 
 /// A yes to code that no frame drew, or that only just came up, accepts
@@ -190,6 +209,30 @@ fn a_long_change_is_read_to_its_end_before_a_yes_counts() {
     let mut deleted = rig(&format!("{}x\n", long("old")), "x\n", &nodes);
     let _ = deleted.ui.map_command(ENTER, &mut deleted.editor);
     assert!(presses(&mut deleted) > LONG / usize::from(ROWS));
+}
+
+/// Rows that were read are left out of their own change only: an edit can
+/// put another change in its place, which shows from its first row.
+#[test]
+fn rows_already_read_are_not_left_out_of_another_change() {
+    let before = format!("top\nkeep\n{}x\n", long("old"));
+    let mut rig = rig(&before, "top\nkeep\nx\n", &[node("one", 0, LONG)]);
+    let _ = rig.ui.map_command(ENTER, &mut rig.editor);
+    rig.read();
+    assert_eq!(rig.key(ACCEPT_HUNK), told(MORE_TO_READ));
+    let passed = |rig: &Rig| rig.ui.maps.tabs[0].code.as_ref().unwrap().passed;
+    assert!(passed(&rig).is_some_and(|(hunk, rows)| hunk == 0 && rows > 0));
+
+    let _ = rig.ui.map_command(TOGGLE_MAP, &mut rig.editor);
+    assert!(passed(&rig).is_some(), "the same change");
+    let top = Edit::new(ByteIdx(0), ByteIdx("top\n".len()), "");
+    let changes = ChangeSet::single(top, rig.editor.active_buffer().rope()).unwrap();
+    let tx = Transaction::new(changes, None, None, None, TxOrigin::User);
+    rig.editor.commit_active(tx).unwrap();
+    let _ = rig.ui.sync_reviews(&mut rig.editor);
+    let _ = rig.ui.sync_maps(&mut rig.editor);
+    assert_eq!(rig.decisions().len(), 2);
+    assert_eq!(passed(&rig), None);
 }
 
 /// Two nodes of one hunk: it is accepted once both said yes.

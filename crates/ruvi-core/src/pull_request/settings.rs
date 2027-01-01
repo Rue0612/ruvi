@@ -22,12 +22,19 @@ fn is_the_users(key: &str) -> bool {
         || key.starts_with("gpg.")
 }
 
+/// Who commits, by the project's own configuration.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Identity {
+    pub name: String,
+    pub email: String,
+}
+
 /// Settings read in the project, for a repository without any.
 #[derive(Debug, Default)]
 pub(super) struct Settings {
     pub(super) pairs: Vec<(String, String)>,
     /// The name and address that the project gives to the user's commits.
-    pub(super) identity: Option<String>,
+    pub(super) identity: Option<Identity>,
     /// The user's own [`IGNORES`], when the project puts another in its place.
     pub(super) hidden_ignores: Option<String>,
 }
@@ -83,11 +90,10 @@ impl Settings {
         }
         if named {
             let (name, email) = (settings.last(NAME), settings.last(EMAIL));
-            settings.identity = Some(format!(
-                "{} <{}>",
-                name.unwrap_or_default(),
-                email.unwrap_or_default()
-            ));
+            settings.identity = Some(Identity {
+                name: name.unwrap_or_default().to_owned(),
+                email: email.unwrap_or_default().to_owned(),
+            });
         }
         settings.hidden_ignores = hidden.then(|| ignores.unwrap_or_else(usual_ignores));
         Ok(settings)
@@ -171,7 +177,8 @@ mod tests {
         assert_eq!((settings.identity, settings.hidden_ignores), (None, None));
         let theirs = format!("{mine}local\0user.email\nme@work\0local\0core.excludesfile\n/x\0");
         let settings = Settings::parse(&theirs).unwrap();
-        assert_eq!(settings.identity.as_deref(), Some("Me <me@work>"));
+        let identity = settings.identity.unwrap();
+        assert_eq!((&*identity.name, &*identity.email), ("Me", "me@work"));
         assert_eq!(settings.hidden_ignores.as_deref(), Some("~/mine"));
     }
 }

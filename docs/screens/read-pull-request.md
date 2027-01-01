@@ -82,6 +82,6 @@ Those of a review. On the boxes:
 
 ## Not built yet
 
-- The list of open pull requests, with title and text (`T6.6`).
-- Explanations along the path of the code (`T6.7`).
-- Sending the notes as a comment (`T6.9`).
+- The list of open pull requests, with title and text (`T8.24`).
+- Explanations along the path of the code (`T8.25`).
+- Sending the notes as a comment (`T8.25`).

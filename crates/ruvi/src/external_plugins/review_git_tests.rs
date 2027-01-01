@@ -53,6 +53,7 @@ fn propose(
         layout: ReviewLayout::SideBySide,
         changes,
         pull_request: None,
+        list: None,
     };
     let mut reviews = PluginReviews::default();
     let answer = reviews.propose(

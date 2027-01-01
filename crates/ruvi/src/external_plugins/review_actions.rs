@@ -9,6 +9,7 @@ use ruvi_modal::keymap_spec::DefaultBinding;
 use super::host_ui::{PluginUi, not_applied};
 use super::pull_read::ReadingEnd;
 use super::review::{going_files, unsaved_files};
+use super::review_list::LeftOut;
 use super::review_pull::PullRequest;
 use super::review_runs::{RunningFile, running_files};
 
@@ -113,7 +114,8 @@ pub(crate) enum ReviewCommand {
     },
     /// Applying the review waits for the user to confirm it, because
     /// `files` were accepted and can run on their own (decision 0038), files
-    /// go to the trash, or unsaved changes of the user are saved too.
+    /// go to the trash, unsaved changes of the user are saved too, or changes
+    /// have no answer: finishing ends the review for them too.
     ConfirmFinish {
         review: ReviewAt,
         files: Vec<RunningFile>,
@@ -121,11 +123,13 @@ pub(crate) enum ReviewCommand {
         going: Vec<String>,
         /// The files with unsaved changes of the user (decision 0063).
         unsaved: Vec<String>,
-        /// How the review was answered, when the question opens by itself
-        /// after the last answer (decision 0061).
-        after_last: Option<Tally>,
+        /// How the review was answered, after the last answer (decision 0061)
+        /// and while changes have none.
+        answers: Option<Tally>,
+        /// Whether no key asked for the question.
+        by_itself: bool,
         /// What the review can become instead of a change of the user's
-        /// files (decision 0086). It leaves the computer, so this is always
+        /// files (decision 0122). It leaves the computer, so this is always
         /// asked about.
         pull: Option<Box<PullRequest>>,
     },
@@ -194,7 +198,13 @@ impl PluginUi {
                 return ReviewCommand::Done(None);
             }
             ACCEPT_HUNK => return ReviewCommand::Done(self.accept_hunk_here(editor, review)),
-            REJECT_HUNK | REJECT_FILE => return self.ask_reason(id, editor),
+            REJECT_HUNK | REJECT_FILE => {
+                return match self.leave_out(id, editor) {
+                    Some(LeftOut::Done) => ReviewCommand::Done(None),
+                    Some(LeftOut::NoText) => ReviewCommand::Done(Some(NO_HUNK.to_owned())),
+                    None => self.ask_reason(id, editor),
+                };
+            }
             REJECT_HUNK_BECAUSE | REJECT_FILE_BECAUSE => {
                 let file = id == REJECT_FILE_BECAUSE;
                 return ReviewCommand::Done(self.reject_because(editor, review, file, args));
@@ -224,8 +234,9 @@ impl PluginUi {
     }
 
     /// Applies review `review`, or asks first: when an accepted file can run
-    /// on its own or goes to the trash, when the review can become a pull
-    /// request, and always `after_last`, when no key asked to finish.
+    /// on its own or goes to the trash, when a change has no answer, when the
+    /// review can become a pull request, and always `after_last`, when no key
+    /// asked to finish.
     pub(super) fn ask_or_finish(
         &mut self,
         review: u64,
@@ -243,7 +254,7 @@ impl PluginUi {
             return ReviewCommand::Done(Some(not_applied(&why)));
         }
         let asked = self.reviews.store.get_mut(review).map(|s| {
-            let tally = after_last.then(|| Tally::of(s));
+            let tally = Some(Tally::of(s)).filter(|tally| after_last || tally.pending > 0);
             let unsaved = unsaved_files(s, editor);
             // On GitHub the whole project counts.
             let root = pull.as_ref().map_or(&*s.root, |pull| pull.to.root());
@@ -256,9 +267,9 @@ impl PluginUi {
             )
         });
         match asked {
-            Some((review, files, going, unsaved, after_last))
+            Some((review, files, going, unsaved, answers))
                 if !(files.is_empty() && going.is_empty() && unsaved.is_empty())
-                    || after_last.is_some()
+                    || answers.is_some()
                     || pull.is_some() =>
             {
                 ReviewCommand::ConfirmFinish {
@@ -266,7 +277,8 @@ impl PluginUi {
                     files,
                     going,
                     unsaved,
-                    after_last,
+                    answers,
+                    by_itself: after_last,
                     pull,
                 }
             }
@@ -281,6 +293,7 @@ impl PluginUi {
         review: ReviewAt,
         editor: &mut EditorState,
     ) -> Option<String> {
+        let _ = self.sync_reviews(editor);
         if !self.is_current(review) {
             return Some(REVIEW_CHANGED.to_owned());
         }
@@ -302,7 +315,7 @@ impl PluginUi {
         None
     }
 
-    /// `]c` / `[c` at the last / first change of a file in a review tab go
+    /// `]c` / `[c` in the inline view, and at the last / first change of a file in a review tab go
     /// on to the first change of the next file with changes, or the last
     /// change of the previous one. Returns whether it moved.
     pub(crate) fn review_step_file(&mut self, editor: &mut EditorState, forward: bool) -> bool {
@@ -310,6 +323,10 @@ impl PluginUi {
             return false;
         };
         let (review, shown) = (session.id, view.shown());
+        if let Some(hunk) = view.inline_step(editor, session, forward) {
+            self.reviews.show(editor, review, shown, Some(hunk));
+            return true;
+        }
         let has_hunks = |i: &usize| session.files.get(*i).is_some_and(|f| !f.hunks.is_empty());
         let target = if forward {
             (shown + 1..session.files.len()).find(has_hunks)

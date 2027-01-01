@@ -3,14 +3,16 @@
 use std::collections::BTreeSet;
 use std::path::{Component, Path};
 
-use super::card::{FlowLayout, validate_card, validate_line};
+use super::card::{FlowColumnState, FlowLayout, validate_card, validate_line};
+use super::error::FlowError;
+use super::map_actions::validate_map_actions;
 use super::session::FlowSession;
 use super::types::{
-    FLOW_TITLE_PREFIX, FlowActionState, FlowEdgeState, FlowError, FlowFilterState,
-    FlowFilterUpdate, FlowGroupState, FlowNodeState, FlowTarget, FlowUpdateSpec, HOST_NODE_PREFIX,
-    HOST_OWNER, MAX_ACTION_LABEL_CHARS, MAX_COUNT_LABEL_CHARS, MAX_EDGE_LABEL_CHARS,
-    MAX_FILTER_LABEL_CHARS, MAX_FLOW_FILTERS, MAX_FLOW_TAGS, MAX_FLOW_TITLE_CHARS, MAX_GROUP_CHARS,
-    MAX_NODE_BODY_CHARS, MAX_NODE_TITLE_CHARS, MAX_TAG_CHARS, limits, max_actions,
+    FLOW_TITLE_PREFIX, FlowActionState, FlowEdgeState, FlowFilterState, FlowFilterUpdate,
+    FlowGroupState, FlowNodeState, FlowTarget, FlowUpdateSpec, HOST_NODE_PREFIX, HOST_OWNER,
+    MAX_ACTION_LABEL_CHARS, MAX_COUNT_LABEL_CHARS, MAX_EDGE_LABEL_CHARS, MAX_FILTER_LABEL_CHARS,
+    MAX_FLOW_COLUMNS, MAX_FLOW_FILTERS, MAX_FLOW_FOLDERS, MAX_FLOW_TAGS, MAX_FLOW_TITLE_CHARS,
+    MAX_GROUP_CHARS, MAX_NODE_BODY_CHARS, MAX_NODE_TITLE_CHARS, MAX_TAG_CHARS, limits, max_actions,
 };
 
 /// Formats the anti-spoofing flow title (`Plugin <plugin>: <title>`).
@@ -188,6 +190,42 @@ pub(super) fn validate_groups(raw: Vec<FlowGroupState>) -> Result<Vec<FlowGroupS
     Ok(out)
 }
 
+/// Checks the columns of a board or timeline: each has a heading of its own.
+pub(super) fn validate_columns(
+    raw: Vec<FlowColumnState>,
+) -> Result<Vec<FlowColumnState>, FlowError> {
+    if raw.len() > MAX_FLOW_COLUMNS {
+        return Err(FlowError::TooManyColumns);
+    }
+    let mut seen = BTreeSet::new();
+    let mut out = Vec::with_capacity(raw.len());
+    for column in raw {
+        let label = sanitize_checked_single(&column.label, "column.label", MAX_GROUP_CHARS)?;
+        if label.is_empty() || !seen.insert(label.clone()) {
+            return Err(FlowError::InvalidId(label));
+        }
+        out.push(FlowColumnState { label, ..column });
+    }
+    Ok(out)
+}
+
+/// Checks the folders over a timeline: each once. One that is no node of the
+/// flow doesn't show until it is.
+pub(super) fn validate_folders(raw: &[String]) -> Result<Vec<String>, FlowError> {
+    if raw.len() > MAX_FLOW_FOLDERS {
+        return Err(FlowError::TooManyFolders);
+    }
+    let mut seen = BTreeSet::new();
+    let ids = raw.iter().map(|id| sanitize_single_line(id));
+    let checked = ids.map(|id| {
+        if id.is_empty() || !seen.insert(id.clone()) {
+            return Err(FlowError::InvalidId(id));
+        }
+        Ok(id)
+    });
+    checked.collect()
+}
+
 pub(super) fn validate_active_filter(
     raw: Option<String>,
     filters: &[FlowFilterState],
@@ -263,6 +301,11 @@ pub(super) fn validate_edges(
     raw.into_iter().map(|e| validate_edge(e, nodes)).collect()
 }
 
+/// Whether `node` is the plugin's, not one that Ruvi added.
+fn is_sent(node: &FlowNodeState) -> bool {
+    !node.id.starts_with(HOST_NODE_PREFIX)
+}
+
 pub(super) fn apply_update(
     session: &mut FlowSession,
     spec: FlowUpdateSpec,
@@ -288,8 +331,7 @@ pub(super) fn apply_update(
         if let Some(existing) = session.nodes.iter_mut().find(|n| n.id == node.id) {
             *existing = node;
         } else {
-            let sent = |n: &&FlowNodeState| !n.id.starts_with(HOST_NODE_PREFIX);
-            if session.nodes.iter().filter(sent).count() >= max_nodes {
+            if session.nodes.iter().filter(|n| is_sent(n)).count() >= max_nodes {
                 return Err(FlowError::TooManyNodes(max_nodes));
             }
             session.nodes.push(node);
@@ -302,7 +344,8 @@ pub(super) fn apply_update(
             .map(|id| sanitize_single_line(&id))
             .collect();
         session.nodes.retain(|n| !removed.contains(&n.id));
-        if session.nodes.is_empty() {
+        // Ruvi's own nodes come and go with the plugin's.
+        if !session.nodes.iter().any(is_sent) {
             return Err(FlowError::EmptyNodes);
         }
         session
@@ -353,8 +396,35 @@ pub(super) fn apply_update(
     if let Some(groups) = spec.groups {
         session.groups = validate_groups(groups)?;
     }
+    apply_headings(session, spec.columns, spec.stages, spec.folders.as_deref())?;
+    if let Some(folders) = spec.map_folders {
+        session.map_folders = validate_folders(&folders)?;
+    }
     if let Some(summary) = spec.summary {
         session.summary = validate_line(summary, "summary")?;
+    }
+    if let Some(actions) = spec.map_actions {
+        session.map_actions = validate_map_actions(actions, session.layout)?;
+    }
+    Ok(())
+}
+
+/// Replaces the columns of the board, and the stages and folders of the
+/// timeline.
+fn apply_headings(
+    session: &mut FlowSession,
+    columns: Option<Vec<FlowColumnState>>,
+    stages: Option<Vec<FlowColumnState>>,
+    folders: Option<&[String]>,
+) -> Result<(), FlowError> {
+    if let Some(columns) = columns {
+        session.columns = validate_columns(columns)?;
+    }
+    if let Some(stages) = stages {
+        session.stages = validate_columns(stages)?;
+    }
+    if let Some(folders) = folders {
+        session.folders = validate_folders(folders)?;
     }
     Ok(())
 }

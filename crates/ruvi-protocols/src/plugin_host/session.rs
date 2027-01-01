@@ -17,9 +17,11 @@ use thiserror::Error;
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::{Child, ChildStderr, Command};
 
+use super::group::Group;
 use super::launch::Launch;
 use super::options::HostOptions;
 use super::site_gate::SiteGate;
+use crate::error_lines::log_error_lines;
 use crate::lsp::connection::{Connection, ConnectionOptions, RequestError};
 use crate::lsp::mailbox::IncomingReceiver;
 use crate::plugin::{
@@ -82,6 +84,9 @@ pub enum StartError {
     /// The sandbox could not be set up; the plugin did not run.
     #[error("sandbox: {0}")]
     Sandbox(String),
+    /// It ended while it started, for its limit of memory.
+    #[error("it {0}")]
+    OutOfMemory(String),
     /// The plugin speaks another protocol version.
     #[error("the plugin speaks protocol {found}, Ruvi speaks {PROTOCOL_VERSION}")]
     Version {
@@ -96,7 +101,9 @@ pub struct Session {
     /// The JSON-RPC connection to the plugin.
     pub conn: Arc<Connection>,
     child: Child,
-    /// Editor events the plugin asked for in `initialize`.
+    group: Group,
+    /// Editor events the plugin asked for, in `initialize` or, later, with
+    /// `editor/subscribe`.
     pub subscribed: BTreeSet<String>,
     /// What the user should know about the sandbox (none, or weaker than
     /// asked), when the kernel could not enforce all of it.
@@ -130,7 +137,12 @@ fn set_env(command: &mut Command, launch: &Launch) {
 
 /// Builds the command for `launch`: the program itself, or the sandbox
 /// trampoline that runs it.
-fn spawn_command(launch: &Launch, program: &str, args: &[String]) -> Result<Spawn, StartError> {
+fn spawn_command(
+    launch: &Launch,
+    group: &Group,
+    program: &str,
+    args: &[String],
+) -> Result<Spawn, StartError> {
     let sites = SiteGate::open(launch)?;
     let Some(launcher) = &launch.sandbox else {
         let mut command = Command::new(resolve_program(program, &launch.cwd));
@@ -176,11 +188,15 @@ fn spawn_command(launch: &Launch, program: &str, args: &[String]) -> Result<Spaw
         path: tmp.clone(),
         source,
     })?;
-    let line = launcher.command_line(&policy, &resolved);
+    let line = group.wrap(launcher.command_line(&policy, &resolved));
     let (executable, rest) = line.split_first().ok_or(StartError::NoCommand)?;
     let mut command = Command::new(executable);
     set_env(&mut command, launch);
-    command.args(rest).args(args).env("TMPDIR", &tmp);
+    command
+        .args(rest)
+        .args(args)
+        .env("TMPDIR", &tmp)
+        .envs(group.var());
     Ok(Spawn {
         command,
         sandbox: Some(Sandboxed {
@@ -261,6 +277,21 @@ impl Session {
         launch: &Launch,
         options: &HostOptions,
     ) -> Result<(Self, IncomingReceiver), StartError> {
+        let group = Group::of(launch).await;
+        match Self::start_in(group.clone(), launch, options).await {
+            Err(err) => Err(match group.exceeded().await {
+                Some(what) => StartError::OutOfMemory(what),
+                None => err,
+            }),
+            started => started,
+        }
+    }
+
+    async fn start_in(
+        group: Group,
+        launch: &Launch,
+        options: &HostOptions,
+    ) -> Result<(Self, IncomingReceiver), StartError> {
         let Some((program, args)) = launch.command.split_first() else {
             return Err(StartError::NoCommand);
         };
@@ -269,7 +300,7 @@ impl Session {
             mut command,
             sandbox,
             sites,
-        } = spawn_command(launch, program, args)?;
+        } = spawn_command(launch, &group, program, args)?;
         let mut child = command
             .current_dir(&launch.cwd)
             .stdin(Stdio::piped())
@@ -301,10 +332,10 @@ impl Session {
             }
             let name = launch.name.clone();
             tokio::spawn(async move {
-                let mut lines = stderr.lines();
-                while let Ok(Some(line)) = lines.next_line().await {
+                let log = |line: std::fmt::Arguments<'_>| {
                     log::info!(target: "ruvi::plugin", "{name}: {line}");
-                }
+                };
+                log_error_lines(stderr, log).await;
             });
         }
         let (conn, incoming) = Connection::start_with(
@@ -353,7 +384,11 @@ impl Session {
             conn: Arc::new(conn),
             child,
             subscribed,
-            sandbox_warning,
+            sandbox_warning: match (sandbox_warning, group.warning.clone()) {
+                (Some(sandbox), Some(limits)) => Some(format!("{sandbox}; it {limits}")),
+                (sandbox, limits) => sandbox.or(limits),
+            },
+            group,
             _sites: sites,
         };
         Ok((session, incoming))
@@ -378,8 +413,10 @@ impl Session {
     }
 
     /// Kills the process at once (it already broke the protocol or died).
-    pub async fn kill(mut self) {
+    /// Returns what it did when it went over its memory.
+    pub async fn kill(mut self) -> Option<String> {
         let _ = self.child.kill().await;
+        self.group.exceeded().await
     }
 }
 
@@ -424,7 +461,8 @@ mod tests {
                 allow_unsandboxed,
                 ..Launch::default()
             };
-            let spawn = spawn_command(&launch, "/bin/sh", &[]).expect("a command");
+            let group = Group::without(launch.limits);
+            let spawn = spawn_command(&launch, &group, "/bin/sh", &[]).expect("a command");
             let mut args = spawn.command.as_std().get_args();
             args.any(|arg| arg == REQUIRE_LANDLOCK_FLAG)
         };

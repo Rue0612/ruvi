@@ -22,12 +22,14 @@ impl RuntimeServices {
             last_used: crate::app::recent::LastUsed::default(),
             lsp: None,
             pending_save: None,
+            programs: app::programs::ProgramState::default(),
             progress: lsp::progress::ProgressOverlay::new(
                 Duration::from_millis(crate::config::LspProgressConfig::default().linger_ms),
                 Instant::now(),
             ),
             tree_float: None,
             dialog: app::dialog::DialogState::default(),
+            copier: app::copy::Copier::default(),
             questions: app::questions::Questions::new(
                 RuviConfig::default().question_delay(),
                 Instant::now(),

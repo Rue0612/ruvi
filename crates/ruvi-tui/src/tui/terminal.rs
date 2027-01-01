@@ -4,6 +4,7 @@ use std::io::Write;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
+use termina::escape::osc::{Osc, Selection};
 use termina::event::{
     Event as TermEvent, KeyCode as TermKeyCode, KeyEventKind as TermKeyEventKind,
     Modifiers as TermModifiers, MouseButton as TermMouseButton,
@@ -12,6 +13,7 @@ use termina::event::{
 use termina::{EventReader, PlatformTerminal, Terminal};
 use unicode_width::UnicodeWidthStr;
 
+use super::doubtful_width;
 use crate::ui::frontend::{
     Frontend, InputEvent, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent,
     MouseKind, UiError,
@@ -19,6 +21,8 @@ use crate::ui::frontend::{
 use crate::ui::grid::{Cell, CellGrid, CellModifiers, Color, CursorShape};
 
 static TERMINAL_ARMED: AtomicBool = AtomicBool::new(false);
+/// Whether the terminal's cursor may have a color of ours.
+static CURSOR_COLORED: AtomicBool = AtomicBool::new(false);
 
 /// Alternate screen, bracketed paste, focus events, mouse (clicks, drags, moves, with SGR
 /// coordinates) and the Kitty keyboard flags for unambiguous escape codes, event types and
@@ -31,6 +35,28 @@ const ENTER_MODES: &[u8] = b"\x1b[?1049h\x1b[?2004h\x1b[?1004h\
 const LEAVE_MODES: &[u8] = b"\x1b[?2026l\x1b[0m\x1b[0 q\x1b[?25h\
 \x1b[<1u\x1b[?1006l\x1b[?1015l\x1b[?1003l\x1b[?1002l\x1b[?1000l\
 \x1b[?1004l\x1b[?2004l\x1b[?1049l";
+
+/// Gives the cursor the terminal's own color again (OSC 112).
+const RESET_CURSOR_COLOR: &[u8] = b"\x1b]112\x1b\\";
+
+/// What turns each modifier on.
+const MODIFIER_SGR: &[(CellModifiers, &[u8])] = &[
+    (CellModifiers::BOLD, b"\x1b[1m"),
+    (CellModifiers::DIM, b"\x1b[2m"),
+    (CellModifiers::ITALIC, b"\x1b[3m"),
+    (CellModifiers::UNDERLINE, b"\x1b[4m"),
+    (CellModifiers::UNDERCURL, b"\x1b[4:3m"),
+    (CellModifiers::REVERSE, b"\x1b[7m"),
+    (CellModifiers::CROSSED, b"\x1b[9m"),
+];
+
+/// Undoes [`ENTER_MODES`], and the cursor's color if it was changed.
+fn write_leave(out: &mut impl Write, colored: bool) -> std::io::Result<()> {
+    if colored {
+        out.write_all(RESET_CURSOR_COLOR)?;
+    }
+    out.write_all(LEAVE_MODES)
+}
 
 /// Converts a `termina` event into a terminal-agnostic [`InputEvent`].
 ///
@@ -173,6 +199,7 @@ pub struct FrameSerializer {
     prev_grid: CellGrid,
     invalidated: bool,
     last_shape: Option<CursorShape>,
+    cursor_color: Option<Color>,
     no_color: bool,
     buf: Vec<u8>,
 }
@@ -199,6 +226,7 @@ impl FrameSerializer {
             prev_grid: CellGrid::new(0, 0),
             invalidated: true,
             last_shape: None,
+            cursor_color: None,
             no_color,
             buf: Vec::with_capacity(16 * 1024),
         }
@@ -224,6 +252,21 @@ impl FrameSerializer {
         }
         mods.remove(CellModifiers::MARKED | CellModifiers::MARKED_SUBTLE);
         mods
+    }
+
+    /// Asks for the cursor's color when it changed, and again on a full
+    /// redraw, since the terminal may have its own back.
+    fn push_cursor_color(&mut self, color: Option<Color>, full_redraw: bool) {
+        let color = color.filter(|color| !self.no_color && matches!(color, Color::Rgb(..)));
+        let changed = self.cursor_color != color;
+        self.cursor_color = color;
+        if let Some(Color::Rgb(red, green, blue)) = color {
+            if changed || full_redraw {
+                let _ = write!(self.buf, "\x1b]12;#{red:02x}{green:02x}{blue:02x}\x1b\\");
+            }
+        } else if changed {
+            self.buf.extend_from_slice(RESET_CURSOR_COLOR);
+        }
     }
 
     /// Forces the next [`Self::serialize`] call to emit every cell regardless of prior state.
@@ -262,12 +305,15 @@ impl FrameSerializer {
         let height = grid.height();
 
         for row in 0..height {
+            // Cells before this column are written whatever they held.
+            let mut spoiled = 0;
             for col in 0..width {
                 let Some(cell) = grid.get(row, col) else {
                     continue;
                 };
 
                 if !full_redraw
+                    && col >= spoiled
                     && let Some(prev) = self.prev_grid.get(row, col)
                     && cells_equal(grid, cell, &self.prev_grid, prev)
                 {
@@ -284,18 +330,7 @@ impl FrameSerializer {
                 }
 
                 let mods = self.shown_modifiers(cell.modifiers);
-                let need_full_reset = (cur_mods.contains(CellModifiers::BOLD)
-                    && !mods.contains(CellModifiers::BOLD))
-                    || (cur_mods.contains(CellModifiers::DIM)
-                        && !mods.contains(CellModifiers::DIM))
-                    || (cur_mods.contains(CellModifiers::ITALIC)
-                        && !mods.contains(CellModifiers::ITALIC))
-                    || (cur_mods.contains(CellModifiers::UNDERLINE)
-                        && !mods.contains(CellModifiers::UNDERLINE))
-                    || (cur_mods.contains(CellModifiers::UNDERCURL)
-                        && !mods.contains(CellModifiers::UNDERCURL))
-                    || (cur_mods.contains(CellModifiers::REVERSE)
-                        && !mods.contains(CellModifiers::REVERSE))
+                let need_full_reset = !mods.contains(cur_mods)
                     || (!self.no_color && cur_ul.is_some() && cell.underline_color.is_none());
 
                 if need_full_reset {
@@ -307,32 +342,10 @@ impl FrameSerializer {
                 }
 
                 if mods != cur_mods {
-                    if mods.contains(CellModifiers::BOLD) && !cur_mods.contains(CellModifiers::BOLD)
-                    {
-                        self.buf.extend_from_slice(b"\x1b[1m");
-                    }
-                    if mods.contains(CellModifiers::DIM) && !cur_mods.contains(CellModifiers::DIM) {
-                        self.buf.extend_from_slice(b"\x1b[2m");
-                    }
-                    if mods.contains(CellModifiers::ITALIC)
-                        && !cur_mods.contains(CellModifiers::ITALIC)
-                    {
-                        self.buf.extend_from_slice(b"\x1b[3m");
-                    }
-                    if mods.contains(CellModifiers::UNDERLINE)
-                        && !cur_mods.contains(CellModifiers::UNDERLINE)
-                    {
-                        self.buf.extend_from_slice(b"\x1b[4m");
-                    }
-                    if mods.contains(CellModifiers::UNDERCURL)
-                        && !cur_mods.contains(CellModifiers::UNDERCURL)
-                    {
-                        self.buf.extend_from_slice(b"\x1b[4:3m");
-                    }
-                    if mods.contains(CellModifiers::REVERSE)
-                        && !cur_mods.contains(CellModifiers::REVERSE)
-                    {
-                        self.buf.extend_from_slice(b"\x1b[7m");
+                    for (modifier, sgr) in MODIFIER_SGR {
+                        if mods.contains(*modifier) && !cur_mods.contains(*modifier) {
+                            self.buf.extend_from_slice(sgr);
+                        }
                     }
                     cur_mods = mods;
                     sgr_dirty = true;
@@ -361,6 +374,11 @@ impl FrameSerializer {
                 }
 
                 let text = grid.resolve_grapheme(&cell.grapheme);
+                if let Some(end) = doubtful_width::put(&mut self.buf, (row, col), width, text) {
+                    spoiled = end;
+                    cursor_at = None;
+                    continue;
+                }
                 self.buf.extend_from_slice(text.as_bytes());
                 let w = u16::try_from(UnicodeWidthStr::width(text)).unwrap_or(1);
                 if w == 0 || col.saturating_add(w) >= width {
@@ -386,6 +404,8 @@ impl FrameSerializer {
             self.last_shape = Some(shape);
         }
 
+        self.push_cursor_color(grid.cursor_color(), full_redraw);
+
         if let Some((cr, cc)) = grid.cursor_pos() {
             push_cup(&mut self.buf, cr, cc);
             self.buf.extend_from_slice(b"\x1b[?25h");
@@ -409,7 +429,7 @@ fn cells_equal(a_grid: &CellGrid, a: &Cell, b_grid: &CellGrid, b: &Cell) -> bool
         && a_grid.resolve_grapheme(&a.grapheme) == b_grid.resolve_grapheme(&b.grapheme)
 }
 
-fn push_cup(buf: &mut Vec<u8>, row: u16, col: u16) {
+pub(super) fn push_cup(buf: &mut Vec<u8>, row: u16, col: u16) {
     buf.extend_from_slice(b"\x1b[");
     push_u16(buf, row.saturating_add(1));
     buf.push(b';');
@@ -537,7 +557,8 @@ impl TerminalFrontend {
         // `termina` restores the line settings itself after this.
         terminal.set_panic_hook(|out| {
             if TERMINAL_ARMED.swap(false, Ordering::SeqCst) {
-                let _ = out.write_all(LEAVE_MODES).and_then(|()| out.flush());
+                let colored = CURSOR_COLORED.swap(false, Ordering::SeqCst);
+                let _ = write_leave(out, colored).and_then(|()| out.flush());
             }
         });
 
@@ -574,7 +595,8 @@ impl TerminalFrontend {
         }
         self.armed = false;
         TERMINAL_ARMED.store(false, Ordering::SeqCst);
-        let written = self.write_now(LEAVE_MODES);
+        let colored = CURSOR_COLORED.swap(false, Ordering::SeqCst);
+        let written = write_leave(&mut self.terminal, colored).and_then(|()| self.terminal.flush());
         let cooked = self.terminal.enter_cooked_mode();
         written?;
         cooked?;
@@ -605,6 +627,9 @@ impl Frontend for TerminalFrontend {
 
     fn render(&mut self, grid: &CellGrid) -> Result<(), UiError> {
         let payload = self.serializer.serialize(grid);
+        if grid.cursor_color().is_some() {
+            CURSOR_COLORED.store(true, Ordering::SeqCst);
+        }
         self.terminal.write_all(payload)?;
         self.terminal.flush()?;
         Ok(())
@@ -612,6 +637,12 @@ impl Frontend for TerminalFrontend {
 
     fn invalidate_all(&mut self) {
         self.serializer.invalidate_all();
+    }
+
+    fn copy(&mut self, text: &str) -> Result<(), UiError> {
+        write!(self.terminal, "{}", copy_command(text))?;
+        self.terminal.flush()?;
+        Ok(())
     }
 
     fn suspend_prepare(&mut self) -> Result<(), UiError> {
@@ -623,6 +654,12 @@ impl Frontend for TerminalFrontend {
         self.invalidate_all();
         Ok(())
     }
+}
+
+/// What asks the terminal to copy `text` (OSC 52). In base64, so nothing in it
+/// can end the command.
+const fn copy_command(text: &str) -> Osc<'_> {
+    Osc::SetSelection(Selection::CLIPBOARD, text)
 }
 
 fn poll_event_with<P, R>(

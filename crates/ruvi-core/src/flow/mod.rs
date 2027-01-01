@@ -5,45 +5,57 @@
 //! any terminal or protocol crate.
 
 mod card;
+mod error;
 mod host_nodes;
+mod input;
 pub mod map;
+mod map_actions;
+mod mark;
 mod menu;
 mod session;
+#[cfg(test)]
+mod test_parts;
 mod types;
 mod typing;
 mod validate;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 pub use self::card::{
-    FlowBorder, FlowCardState, FlowLayout, FlowPlace, FlowProgress, FlowSpan, MAX_CARD_LABEL_CHARS,
-    MAX_CARD_LINES, MAX_LINE_SPANS, MAX_MAP_NAME_CHARS, MAX_PLACE, MAX_SPAN_CHARS,
+    FlowBorder, FlowCardState, FlowColumnState, FlowDetail, FlowLayout, FlowPlace, FlowProgress,
+    FlowSpan, MAX_CARD_AFTER, MAX_CARD_LABEL_CHARS, MAX_CARD_LINES, MAX_LINE_SPANS,
+    MAX_MAP_NAME_CHARS, MAX_PLACE, MAX_SPAN_CHARS, MAX_VIEW_NAME_CHARS,
 };
+pub use self::error::FlowError;
+pub use self::map_actions::FlowMapActionState;
+pub use self::mark::{BoxMark, FlowMark};
 pub use self::menu::{CardMenu, CardMenuLine, CardMenuRow};
 pub use self::session::FlowSession;
 pub use self::types::{
     CodeAnchor, FLOW_TITLE_PREFIX, FlowActionEvent, FlowActionState, FlowBranch, FlowEdgeState,
-    FlowError, FlowFilterState, FlowFilterUpdate, FlowGroupState, FlowInputState, FlowLines,
-    FlowNodeKind, FlowNodeState, FlowOpenSpec, FlowReviewLayout, FlowSnapshot, FlowStyle,
-    FlowTarget, FlowUpdateSpec, FlowViewMode, HOST_NODE_PREFIX, HOST_OWNER, MAX_ACTION_LABEL_CHARS,
+    FlowFilterState, FlowFilterUpdate, FlowGroupState, FlowInputState, FlowLines, FlowNodeKind,
+    FlowNodeState, FlowOpenSpec, FlowReviewLayout, FlowSnapshot, FlowStyle, FlowTarget,
+    FlowUpdateSpec, FlowViewMode, HOST_NODE_PREFIX, HOST_OWNER, MAX_ACTION_LABEL_CHARS,
     MAX_CARD_ACTIONS, MAX_CARD_EDGES, MAX_CARD_NODES, MAX_COUNT_LABEL_CHARS, MAX_EDGE_LABEL_CHARS,
-    MAX_FILTER_LABEL_CHARS, MAX_FLOW_ACTIONS, MAX_FLOW_EDGES, MAX_FLOW_FILTERS, MAX_FLOW_NODES,
-    MAX_FLOW_TAGS, MAX_FLOW_TITLE_CHARS, MAX_FLOWS_PER_PLUGIN, MAX_GROUP_CHARS, MAX_INPUT_CHARS,
-    MAX_NODE_BODY_CHARS, MAX_NODE_TITLE_CHARS, MAX_TAG_CHARS,
+    MAX_FILTER_LABEL_CHARS, MAX_FLOW_ACTIONS, MAX_FLOW_COLUMNS, MAX_FLOW_EDGES, MAX_FLOW_FILTERS,
+    MAX_FLOW_FOLDERS, MAX_FLOW_NODES, MAX_FLOW_TAGS, MAX_FLOW_TITLE_CHARS, MAX_FLOWS_PER_PLUGIN,
+    MAX_GROUP_CHARS, MAX_INPUT_CHARS, MAX_NODE_BODY_CHARS, MAX_NODE_TITLE_CHARS, MAX_TAG_CHARS,
 };
 pub use self::validate::format_flow_title;
 
 use self::card::validate_line;
+use self::map_actions::validate_map_actions;
 use self::validate::{
     apply_update, sanitize_checked_single, sanitize_single_line, validate_active_filter,
-    validate_edges, validate_filters, validate_groups, validate_nodes,
+    validate_columns, validate_edges, validate_filters, validate_folders, validate_groups,
+    validate_nodes,
 };
 
 pub use self::typing::CardTyping;
 
-/// Whether `session` shows step cards. An [`FlowLayout::Around`] map and one
-/// of Ruvi's own live only in their tabs.
+/// Whether `session` shows step cards. A map of cards and one of Ruvi's own
+/// live only in their tabs.
 fn has_steps(session: &FlowSession) -> bool {
     session.layout == FlowLayout::Tree && session.plugin != HOST_OWNER
 }
@@ -84,6 +96,12 @@ impl FlowStore {
         let filters = validate_filters(spec.filters)?;
         let active_filter = validate_active_filter(spec.active_filter, &filters)?;
         let groups = validate_groups(spec.groups)?;
+        let columns = validate_columns(spec.columns)?;
+        let stages = validate_columns(spec.stages)?;
+        let folders = validate_folders(&spec.folders)?;
+        let map_folders = validate_folders(&spec.map_folders)?;
+        let map_name = spec.map_name.unwrap_or_default();
+        let map_name = sanitize_checked_single(&map_name, "mapName", MAX_VIEW_NAME_CHARS)?;
         let summary = validate_line(spec.summary, "summary")?;
         let active_node = match spec.active {
             Some(id) => {
@@ -95,6 +113,7 @@ impl FlowStore {
             }
             None => nodes[0].id.clone(),
         };
+        let map_actions = validate_map_actions(spec.map_actions, spec.layout)?;
         let id = self.next_id.max(1);
         self.next_id = id + 1;
         self.sessions.push(FlowSession {
@@ -107,16 +126,23 @@ impl FlowStore {
             asked: None,
             mode: match spec.layout {
                 FlowLayout::Tree => spec.mode,
-                FlowLayout::Around => FlowViewMode::Map,
+                _ => FlowViewMode::Map,
             },
             input: None,
             filters,
             active_filter,
             groups,
             layout: spec.layout,
+            columns,
+            stages,
+            folders,
+            map_folders,
+            map_name,
             summary,
             revision: 1,
             back: spec.back,
+            map_actions,
+            marks: BTreeMap::new(),
         });
         Ok(id)
     }

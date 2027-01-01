@@ -21,24 +21,38 @@ A motion takes a count: `[count]<motion>`. A text object follows an operator: `<
 - `{` / `}` — Previous / next paragraph
 - `(` / `)` — Previous / next sentence
 - `%` — Matching bracket; `{count}%` goes to that percentage of the file
-- `gg` / `G` — First / last line, or line `[count]`
+- `gg` / `G` — First / last line, or line `[count]`. The line break at the end of a file starts no line, as in Vim
 - `H` / `M` / `L` — Top, middle, bottom of the window
 
 ## Marks and jumps
 
 - `m{a-z}` — Set a mark in the buffer; `m{A-Z}` sets a global one
 - `'{mark}` / `` `{mark} `` — Go to the line / exact place of a mark
-- `<C-o>` / `<C-i>` — Older / newer jump
+- `:marks [names]` — Show the marks with their line, column (from 0) and text, or their file: all, or the named ones (`:marks aB`)
+- `<C-o>` / `<C-i>` — Older / newer jump. A line is in the list once
+- `:jumps` — Show the list. The number is how many `<C-o>` go to a place above the `>`, or `<C-i>` to one below it
 - `g;` / `g,` — Older / newer change
+- `gf` — Open the file whose name is under the cursor, or the next one on the line. Ruvi looks beside the open file, then in the working directory; `~/` works. `<C-o>` comes back
+- `gF` — The same, at the line after the name (`src/main.rs:12`)
+- `gx` — Open the web page whose address is under the cursor, or the next one on the line, in your browser. Ruvi shows the site and the whole address first, and opens it when you say yes. Only `https://` pages of a site with a plain name (`:help browser`)
+- `<C-g>` — Show the file's name, its lines and how far down you are. `1<C-g>` shows the full path, `2<C-g>` the buffer's number too
+- `ga` — Show the codes of the character under the cursor: decimal, hexadecimal and octal
+
+`:messages` doesn't keep `:marks` and `:jumps`: they quote your text.
+
+These places stay on their line when lines come or go above it.
 
 ## Text objects
 
 `i` is inner, `a` is around.
 
+- `gn` / `gN` — The next / previous search match (`cgn`, then `.` changes the one after). In Normal mode it selects the match
 - `iw` / `aw`, `iW` / `aW` — Word
 - `ip` / `ap`, `is` / `as` — Paragraph, sentence
 - `i(` / `a(` (`ib`/`ab`), `i[` / `a[`, `i{` / `a{` (`iB`/`aB`), `i<` / `a<` — Brackets
 - `i"` / `a"`, `i'` / `a'`, `` i` `` / `` a` `` — Quotes
+
+A count takes more words, sentences or paragraphs (`d2aw`). In Visual mode, so does typing the object again (`vapap`), backwards when the cursor is at the start of the selection (`o`).
 
 ## mini.ai Text Objects (`[textobjects] ai = true`, the default)
 

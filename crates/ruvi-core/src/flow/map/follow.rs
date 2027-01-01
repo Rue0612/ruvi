@@ -1,18 +1,21 @@
-//! Going to the card a plugin asks for ([`FlowSession::asked`]) on an
-//! [`FlowLayout::Around`] map, also
-//! when it is on another of the flow's maps.
+//! Going to the card a plugin asks for ([`FlowSession::asked`]) on a map of
+//! cards, also when it is on another of the flow's maps.
 
 use std::collections::{BTreeSet, VecDeque};
 
 use super::super::card::FlowLayout;
 use super::super::session::FlowSession;
-use super::{MapSizes, MapStep, MapView, MapZoom, around, placed};
+use super::{MapSizes, MapStep, MapView, MapZoom, around, board, folder_row, placed};
 
-/// The cards to open, one after the other, to get from the outer map to map
-/// `name`. Empty when no cards lead there.
-fn way_to(session: &FlowSession, name: &str) -> Vec<MapStep> {
+/// The cards to open, one after the other, to get from the outer map, or from
+/// that of a folder that stays on screen, to map `name`. Empty when no cards
+/// lead there.
+pub(super) fn way_to(session: &FlowSession, name: &str) -> Vec<MapStep> {
     let mut seen: BTreeSet<&str> = BTreeSet::new();
-    let mut next: VecDeque<(Option<&str>, Vec<MapStep>)> = VecDeque::from([(None, Vec::new())]);
+    let folders = folder_row::maps(session).into_iter();
+    let starts = std::iter::once(None).chain(folders.flatten().map(Some));
+    let mut next: VecDeque<(Option<&str>, Vec<MapStep>)> =
+        starts.map(|map| (map, Vec::new())).collect();
     while let Some((map, way)) = next.pop_front() {
         for node in placed::nodes_on(session, map) {
             let id = &session.nodes[node].id;
@@ -42,7 +45,7 @@ impl MapView {
     /// says what each node is about.
     #[must_use]
     pub fn opening(session: &FlowSession) -> Self {
-        let cards = session.layout == FlowLayout::Around;
+        let cards = session.layout != FlowLayout::Tree;
         Self {
             selected: cards.then(|| session.active_node.clone()),
             zoom: if cards {
@@ -68,9 +71,22 @@ impl MapView {
         let Some(node) = session.node_index(&id) else {
             return false;
         };
-        let level = if placed::is_placed(session) {
-            let card = session.nodes[node].card.as_ref();
-            card.and_then(|c| c.map.clone())
+        if !board::can_follow(session, &id) {
+            return false;
+        }
+        if session.layout == FlowLayout::Modules {
+            self.show_part(session, node);
+            let map = self.layout_cached(session, sizes);
+            self.center_selected(&map, view);
+            return true;
+        }
+        let card = session.nodes[node].card.as_ref();
+        let map = card.and_then(|c| c.map.clone());
+        let level = if session.layout.is_board() {
+            // The whole board has every card.
+            self.level.as_ref().and(map)
+        } else if placed::is_placed(session) {
+            map
         } else {
             let hub = around::hub_id(session, &id);
             self.level

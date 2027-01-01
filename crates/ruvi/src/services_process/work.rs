@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::io::Errno;
-use ruvi_core::sandbox::ServiceSockets;
+use ruvi_core::sandbox::{Limits, Scope, ServiceSockets};
 use ruvi_plugin_sdk::services::{Line, Lines, ServiceRequest, Wait};
 use ruvi_protocols::service_sandbox::{MAX_SANDBOXES, Running, SandboxBroker};
 use ruvi_protocols::sign_in_port::SignInPorts;
@@ -63,6 +63,10 @@ pub(super) struct Job {
     /// Its command, which begins with bubblewrap.
     pub line: Vec<OsString>,
     pub env: Vec<(OsString, OsString)>,
+    /// The most that it may use, and the group for that. The group is `None`
+    /// where the system can't set limits.
+    pub most: Limits,
+    pub scope: Option<Scope>,
     pub log: File,
     /// Their folders are there.
     pub sockets: ServiceSockets,
@@ -105,6 +109,8 @@ fn run(job: Job, tell: &Sender<Result<(), Failed>>) {
     let Job {
         line,
         env,
+        most,
+        scope,
         log,
         sockets,
         broker,
@@ -114,8 +120,8 @@ fn run(job: Job, tell: &Sender<Result<(), Failed>>) {
         ends,
         limits,
     } = job;
-    let started =
-        listen(&sockets.inside).and_then(|inside| Ok((inside, Running::service(&line, env, log)?)));
+    let started = listen(&sockets.inside)
+        .and_then(|inside| Ok((inside, Running::service(&line, env, scope.as_ref(), log)?)));
     let result = match started {
         Ok((inside, running)) => {
             let work = Work {
@@ -129,6 +135,7 @@ fn run(job: Job, tell: &Sender<Result<(), Failed>>) {
                 tell,
                 limits,
                 silent: Vec::new(),
+                busy: None,
                 windows: Windows::Untaken,
                 end_by: Instant::now() + limits.ready,
                 asked_to_end: false,
@@ -147,6 +154,10 @@ fn run(job: Job, tell: &Sender<Result<(), Failed>>) {
     broker.close();
     sign_ins.close();
     let plugin = slot.plugin().to_owned();
+    let ran_out = scope.is_some_and(|scope| scope.ran_out_of_memory());
+    if ran_out {
+        slot.ended_for(most.exceeded());
+    }
     drop(slot);
     match &result {
         Ok(status) => note(&format!("{plugin}: ended, {status}")),
@@ -186,6 +197,8 @@ struct Work<'a> {
     limits: WorkLimits,
     /// The service's connections that haven't said what they are for.
     silent: Vec<(Lines, Instant)>,
+    /// Open while the service says that it is at work.
+    busy: Option<Lines>,
     windows: Windows,
     /// When Ruvi ends it, unless it takes the connections and keeps them.
     end_by: Instant,
@@ -200,6 +213,7 @@ struct Woken {
     taker: bool,
     window: bool,
     silent: Vec<bool>,
+    busy: bool,
 }
 
 impl Work<'_> {
@@ -249,6 +263,11 @@ impl Work<'_> {
                 } else {
                     self.end_by = Instant::now();
                 }
+            }
+            if woken.busy {
+                // It says nothing after its first line, so it closed.
+                self.busy = None;
+                self.slot.working(false);
             }
             if woken.taker {
                 // It says nothing after its first line, so it closed.
@@ -302,6 +321,9 @@ impl Work<'_> {
         }
         let taken_end = fds.len();
         fds.extend(ends_flags);
+        // Last, so that the places of the others stay.
+        let busy = self.busy.as_ref().map(Lines::stream);
+        fds.extend(busy.map(|stream| PollFd::new(stream, PollFlags::IN)));
         match poll(&mut fds, left.as_ref()) {
             Ok(_) | Err(Errno::INTR) => {}
             Err(err) => return Err(err.into()),
@@ -314,7 +336,9 @@ impl Work<'_> {
             silent: happened[2..silent_end].to_vec(),
             taker: taken.first().copied().unwrap_or_default(),
             window: taken.get(1).copied().unwrap_or_default(),
-            asked_to_end: happened.get(taken_end).copied().unwrap_or_default(),
+            asked_to_end: !self.asked_to_end
+                && happened.get(taken_end).copied().unwrap_or_default(),
+            busy: self.busy.is_some() && happened.last().copied().unwrap_or_default(),
         })
     }
 
@@ -369,6 +393,12 @@ impl Work<'_> {
                 let ports = Arc::clone(&self.sign_ins);
                 let thread = std::thread::Builder::new().name("service-sign-in".to_owned());
                 let _ = thread.spawn(move || ports.serve(&lines, &asked));
+            }
+            Ok(ServiceRequest::Work {}) if line.descriptors.is_empty() => {
+                if lines.stream().set_nonblocking(true).is_ok() {
+                    self.busy = Some(lines);
+                    self.slot.working(true);
+                }
             }
             Ok(ServiceRequest::TakeConnections) if line.descriptors.is_empty() => self.take(lines),
             _ => {}

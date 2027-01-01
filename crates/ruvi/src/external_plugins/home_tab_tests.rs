@@ -2,6 +2,7 @@ use crate::external_plugins::roots::Root;
 use std::path::Path;
 
 use ruvi_core::editor::{EditorState, TabId};
+use ruvi_core::layout::Rect;
 use ruvi_modal::keymap_spec::HOME_FILETYPE;
 use ruvi_modal::{KeyCode, KeyModifiers, KeyPress};
 use ruvi_protocols::jsonrpc::ResponseError;
@@ -10,6 +11,7 @@ use ruvi_protocols::plugin::{
     TabOpenParams, TabOpenResult, TabRef, UiInputOpenParams, UiInputRestoreParams, ViewKey,
     methods,
 };
+use ruvi_tui::ui::{CellGrid, UiTheme};
 use serde_json::json;
 
 use super::MAX_MENU_ITEMS;
@@ -67,7 +69,7 @@ fn input_params(tab: TabRef, keys: &[&str]) -> UiInputOpenParams {
     let key = |k: &&str| ViewKey {
         key: (*k).into(),
         action: format!("key-{k}"),
-        desc: String::new(),
+        ..ViewKey::default()
     };
     UiInputOpenParams {
         images: false,
@@ -258,6 +260,32 @@ fn the_box_tells_the_plugin_its_keys() {
         sent[0].params,
         json!({ "input": r.input.0, "action": "key-<Tab>" })
     );
+}
+
+#[test]
+fn the_keys_under_the_box_read_as_people_say_them() {
+    let mut r = rig();
+    r.ui.docked.inputs.clear();
+    let mut params = input_params(r.tab, &["<Tab>", "<C-a>"]);
+    for (key, desc) in params.keys.iter_mut().zip(["mode", "model"]) {
+        key.desc = desc.into();
+    }
+    r.ui.open_input(&mut r.editor, PLUGIN, params).unwrap();
+    r.editor.set_last_layout_area(Rect {
+        row: 0,
+        col: 0,
+        width: 80,
+        height: 24,
+    });
+    let mut grid = CellGrid::new(80, 24);
+    r.ui.render_home(&r.editor, &mut grid, &UiTheme::default());
+    let text = |row| -> String {
+        let cells = (0..80).filter_map(|col| grid.get(row, col));
+        cells.map(|c| grid.resolve_grapheme(&c.grapheme)).collect()
+    };
+    let hints = (0..24).map(text).find(|row| row.contains("model"));
+    let hints = hints.expect("the keys are under the box");
+    assert_eq!(hints.trim(), "Tab mode   Ctrl-a model   Esc menu");
 }
 
 #[test]

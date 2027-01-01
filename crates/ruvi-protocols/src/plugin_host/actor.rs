@@ -95,10 +95,10 @@ impl Actor {
     }
 
     /// The connection of the running plugin, noticing one that already died.
-    fn running(&mut self) -> Option<Arc<Connection>> {
+    async fn running(&mut self) -> Option<Arc<Connection>> {
         let closed = self.live.as_ref()?.session.conn.is_closed();
         if closed {
-            self.on_ended();
+            self.on_ended().await;
             return None;
         }
         self.live.as_ref().map(|l| Arc::clone(&l.session.conn))
@@ -106,7 +106,7 @@ impl Actor {
 
     /// Starts the plugin unless it runs, backing off or quarantined.
     async fn ensure_started(&mut self) -> Result<Arc<Connection>, Refusal> {
-        if let Some(conn) = self.running() {
+        if let Some(conn) = self.running().await {
             return Ok(conn);
         }
         match self.health.gate(Instant::now()) {
@@ -218,30 +218,27 @@ impl Actor {
     }
 
     /// The running plugin's output ended without our asking: a crash.
-    fn on_ended(&mut self) {
+    async fn on_ended(&mut self) {
         if let Some(live) = self.live.take() {
-            tokio::spawn(live.session.kill());
-            self.crashed("stopped unexpectedly");
+            let exceeded = live.session.kill().await;
+            self.crashed(exceeded.as_deref().unwrap_or("stopped unexpectedly"));
         }
     }
 
     async fn handle(&mut self, msg: Msg) -> bool {
         match msg {
             Msg::Run(params) => self.run_command(params).await,
-            Msg::Complete(params) => self.complete(params),
+            Msg::Complete(params) => self.complete(params).await,
             Msg::Event { event, params } => self.deliver_event(&event, &params).await,
             Msg::Activate => {
                 self.start_and_tell().await;
             }
             Msg::Notify { method, params } => {
-                if let Some(conn) = self.running() {
+                if let Some(conn) = self.running().await {
                     let _ = conn.notify(method, Some(&params));
                 }
             }
-            Msg::Subscribe(events) => {
-                let name = self.name().to_owned();
-                self.out.update(&name, |s| s.subscribed = events);
-            }
+            Msg::Subscribe(events) => self.subscribe(events),
             Msg::Reset => {
                 self.health.reset();
                 let name = self.name().to_owned();
@@ -261,7 +258,7 @@ impl Actor {
                     .as_ref()
                     .is_some_and(|l| l.generation == generation)
                 {
-                    self.on_ended();
+                    self.on_ended().await;
                 }
             }
             Msg::Shutdown(ack) => {
@@ -273,6 +270,15 @@ impl Actor {
             }
         }
         true
+    }
+
+    /// Replaces what the running plugin subscribed to. One that ended meanwhile
+    /// subscribes again when it starts.
+    fn subscribe(&mut self, events: BTreeSet<String>) {
+        let Some(live) = &mut self.live else { return };
+        live.session.subscribed.clone_from(&events);
+        self.out
+            .update(&self.def.launch.name, |s| s.subscribed = events);
     }
 
     async fn run_command(&mut self, params: CommandRunParams) {
@@ -320,10 +326,10 @@ impl Actor {
     /// Asks a running plugin for completions. A plugin that is not running,
     /// fails or is too slow answers with no items, so the asker never waits
     /// for an answer that does not come.
-    fn complete(&mut self, params: CommandCompleteParams) {
+    async fn complete(&mut self, params: CommandCompleteParams) {
         let plugin = self.name().to_owned();
         let out = self.out.clone();
-        let Some(conn) = self.running() else {
+        let Some(conn) = self.running().await else {
             out.send(HostEvent::Completed {
                 plugin,
                 params,
@@ -353,6 +359,8 @@ impl Actor {
         });
     }
 
+    /// Starts the plugin if `event` activates it, and sends it the event if
+    /// it may read the editor. Every `editor/event` goes through here.
     async fn deliver_event(&mut self, event: &str, params: &Value) {
         let activates = self.def.activation_events.contains(event);
         let conn = if activates {
@@ -362,9 +370,15 @@ impl Actor {
                 .live
                 .as_ref()
                 .is_some_and(|l| l.session.subscribed.contains(event));
-            if subscribed { self.running() } else { None }
+            if subscribed {
+                self.running().await
+            } else {
+                None
+            }
         };
-        if let Some(conn) = conn {
+        if let Some(conn) = conn
+            && self.granted.contains(&Capability::EditorRead)
+        {
             let _ = conn.notify(methods::EDITOR_EVENT, Some(params));
         }
     }

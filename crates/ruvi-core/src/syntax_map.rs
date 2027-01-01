@@ -15,7 +15,7 @@ use ropey::Rope;
 
 use crate::buffer::{Buffer, SyntaxEdits};
 use crate::coords::BufferRow;
-use crate::editor::BufferId;
+use crate::editor::{BufferId, IndentWidths};
 use crate::highlight::{HighlightGroup, RowHighlights};
 use crate::treesitter::{FoldRange, GrammarRegistry, Syntax, SyntaxError};
 
@@ -36,13 +36,29 @@ struct Entry {
     folds_dirty: bool,
 }
 
+/// The longest that finding the colors of a buffer's visible rows may hold up a
+/// frame. Rows it does not get to stay plain in that frame.
+const QUERY_BUDGET: Duration = Duration::from_millis(4);
+
 /// Syntax state for every buffer, driven by a [`GrammarRegistry`].
-#[derive(Default)]
 pub struct SyntaxMap {
     registry: Option<Arc<GrammarRegistry>>,
     entries: BTreeMap<BufferId, Entry>,
     /// Edits drained from buffers by the last [`SyntaxMap::sync`] calls.
     drained: Vec<(BufferId, SyntaxEdits)>,
+    /// [`QUERY_BUDGET`], or more in tests, which can't count on 4 ms.
+    pub(crate) query_budget: Duration,
+}
+
+impl Default for SyntaxMap {
+    fn default() -> Self {
+        Self {
+            registry: None,
+            entries: BTreeMap::new(),
+            drained: Vec::new(),
+            query_budget: QUERY_BUDGET,
+        }
+    }
 }
 
 impl std::fmt::Debug for SyntaxMap {
@@ -54,6 +70,11 @@ impl std::fmt::Debug for SyntaxMap {
 }
 
 impl SyntaxMap {
+    /// Where the grammars come from.
+    pub(crate) const fn registry(&self) -> Option<&Arc<GrammarRegistry>> {
+        self.registry.as_ref()
+    }
+
     /// Uses `registry` to find grammars; all buffers are re-detected.
     pub fn set_registry(&mut self, registry: Arc<GrammarRegistry>) {
         self.registry = Some(registry);
@@ -139,7 +160,7 @@ impl SyntaxMap {
     }
 
     /// Highlight spans for disjoint row `ranges` of buffer `id`, keyed by row,
-    /// sharing a single 4 ms query budget across all segments.
+    /// sharing a single query budget across all segments.
     #[must_use]
     pub fn row_highlights_ranges(
         &self,
@@ -147,7 +168,6 @@ impl SyntaxMap {
         rope: &Rope,
         ranges: &[std::ops::Range<usize>],
     ) -> BTreeMap<BufferRow, RowHighlights> {
-        const BUDGET: Duration = Duration::from_millis(4);
         let mut out: BTreeMap<BufferRow, RowHighlights> = BTreeMap::new();
         let Some(entry) = self.entries.get(&id) else {
             return out;
@@ -163,7 +183,7 @@ impl SyntaxMap {
             if first >= last {
                 continue;
             }
-            let remaining = BUDGET.saturating_sub(started.elapsed());
+            let remaining = self.query_budget.saturating_sub(started.elapsed());
             if remaining.is_zero() {
                 break;
             }
@@ -268,6 +288,22 @@ impl SyntaxMap {
         None
     }
 
+    /// [`Syntax::indent_columns`] for row `row` of buffer `id`.
+    #[must_use]
+    pub fn indent_columns(
+        &self,
+        id: BufferId,
+        rope: &Rope,
+        row: usize,
+        widths: IndentWidths,
+    ) -> Option<usize> {
+        self.entries
+            .get(&id)?
+            .syntax
+            .as_ref()?
+            .indent_columns(rope, row, widths)
+    }
+
     /// Grammar name attached to buffer `id`, if any.
     #[must_use]
     pub fn language(&self, id: BufferId) -> Option<&str> {
@@ -310,14 +346,7 @@ fn new_entry(registry: &GrammarRegistry, path: Option<PathBuf>, filetype: Option
             }
         })
         .and_then(|config| Syntax::new(config).ok());
-    let groups = syntax.as_ref().map_or_else(Vec::new, |s| {
-        s.config()
-            .highlights()
-            .capture_names()
-            .iter()
-            .map(|name| HighlightGroup::from_capture(name))
-            .collect()
-    });
+    let groups = syntax.as_ref().map_or_else(Vec::new, Syntax::groups);
     Entry {
         path,
         filetype,

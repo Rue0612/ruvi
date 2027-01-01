@@ -23,8 +23,8 @@ use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
 use ruvi_protocols::plugin::{
     BufferInfo, BufferRef, DEFAULT_MAX_MESSAGE_LEN, DiagnosticSeverity, EditorDiagnosticsParams,
     EditorDiagnosticsResult, EditorEditParams, EditorEditResult, EditorEventParams,
-    EditorStateResult, EditorTextParams, EditorTextResult, PluginDiagnostic, PluginSelection,
-    Position, STALE_VERSION, TextEdit,
+    EditorStateResult, EditorTextParams, EditorTextResult, PERMISSION_DENIED, PluginDiagnostic,
+    PluginSelection, Position, STALE_VERSION, TextEdit,
 };
 
 /// Room kept free in a message for the JSON around a text result.
@@ -301,10 +301,26 @@ pub(crate) fn byte_at(buf: &Buffer, pos: Position) -> Result<usize, String> {
     Ok(rope.char_to_byte(rope.line_to_char(pos.line) + pos.col))
 }
 
+/// The proposed text of a review is edited by the user alone, so that what is
+/// applied is what they read.
+///
+/// # Errors
+/// `PERMISSION_DENIED` when `id` is one.
+pub(super) fn check_not_draft(editor: &EditorState, id: BufferId) -> Result<(), ResponseError> {
+    if editor.is_draft(id) {
+        return Err(ResponseError::new(
+            PERMISSION_DENIED,
+            "the text of a review is the user's: propose it again with `review/update`",
+        ));
+    }
+    Ok(())
+}
+
 /// `editor/edit`: applies every edit as one undoable change.
 ///
 /// # Errors
-/// `STALE_VERSION` when the buffer changed since `version`; `INVALID_PARAMS`
+/// `PERMISSION_DENIED` for the text of a review; `STALE_VERSION` when the
+/// buffer changed since `version`; `INVALID_PARAMS`
 /// for an unknown buffer, a position outside the text or overlapping edits.
 /// Nothing is changed on error.
 pub fn edit(
@@ -317,6 +333,7 @@ pub fn edit(
         )));
     }
     let id = BufferId(params.buffer.0);
+    check_not_draft(editor, id)?;
     let changes = {
         let buf = editor.buffer(id).ok_or_else(|| no_buffer(params.buffer))?;
         if buf.version().0 != params.version {

@@ -1,6 +1,7 @@
 //! Pure text formatting helpers for the modern statusline layout.
 
 use ruvi_core::buffer::LineEnding;
+use ruvi_core::truncate::truncate_start_with;
 use unicode_width::UnicodeWidthStr;
 
 use crate::ui::icons::file_icon;
@@ -10,6 +11,8 @@ use super::ModernInput;
 
 /// Width below which the full path switches to the relative path.
 const FILENAME_TRUNC: u16 = 140;
+/// After the name of a file with unsaved changes.
+const UNSAVED: &str = " ●";
 /// Search counts above this show as `>99`, like Neovim's `searchcount()` default.
 const SEARCH_MAX_COUNT: usize = 99;
 
@@ -55,35 +58,7 @@ pub(super) fn group(strings: &[String]) -> String {
 /// Keeps the end of `text` within `max` columns, marking the cut with `<`
 /// like Neovim's `%<`.
 pub(super) fn truncate_start(text: &str, max: usize) -> String {
-    if text_width(text) <= max {
-        return text.to_owned();
-    }
-    if max == 0 {
-        return String::new();
-    }
-    let mut kept: Vec<char> = Vec::new();
-    let mut used = 1; // the `<` marker
-    for ch in text.chars().rev() {
-        let w = text_width(ch.encode_utf8(&mut [0; 4]));
-        if used + w > max {
-            break;
-        }
-        used += w;
-        kept.push(ch);
-    }
-    let mut out = String::from("<");
-    out.extend(kept.into_iter().rev());
-    out
-}
-
-pub(super) fn format_diagnostics(counts: [usize; 4]) -> String {
-    ['E', 'W', 'I', 'H']
-        .iter()
-        .zip(counts)
-        .filter(|&(_, n)| n > 0)
-        .map(|(sign, n)| format!("{sign}{n}"))
-        .collect::<Vec<_>>()
-        .join(" ")
+    truncate_start_with(text, max, "<")
 }
 
 pub(super) fn format_fileinfo(input: &ModernInput<'_>, detailed: bool) -> String {
@@ -119,7 +94,7 @@ pub(super) fn format_raw_filename(input: &ModernInput<'_>) -> String {
     };
     let mut name = path.unwrap_or("[No Name]").to_owned();
     if input.dirty {
-        name.push_str("[+]");
+        name.push_str(UNSAVED);
     }
     if input.readonly {
         name.push_str("[RO]");

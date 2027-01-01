@@ -9,25 +9,39 @@
 
 mod afar;
 mod around;
+mod board;
 mod build;
 mod camera;
+mod columns;
+mod folder_row;
+mod folders;
 mod follow;
+mod grid;
+mod modules;
 mod nav;
+mod one_part;
+mod open_folder;
 mod place;
 mod placed;
 mod tidy;
+mod views;
 mod wrap;
 
 use std::cell::RefCell;
 use std::sync::Arc;
 
 pub use self::around::{CARD_COLUMN_GAP, around_layout_calls};
+pub use self::board::{BOARD_HEAD_ROWS, MapColumn, has_top_row};
 pub use self::camera::MapPlacement;
+pub use self::folder_row::MapFoldersLayout;
+pub use self::folders::{FoldersPlace, MapFolders};
 pub use self::nav::{MapDirection, PAN_ROWS};
+pub use self::one_part::{MapCaption, MapDetail};
 pub use self::place::hidden_label;
 pub use self::wrap::{width as text_width, wrap as wrap_text};
 
 use super::card::{FlowCardState, FlowLayout, FlowSpan};
+use super::mark::BoxMark;
 use super::types::{FlowNodeKind, FlowStyle};
 
 /// The id of the box Ruvi draws for group `label` starts with this, so it
@@ -84,6 +98,16 @@ pub enum MapBoxKind {
         /// The color its nodes give it.
         tone: GroupTone,
     },
+    /// A card that counts those a row has no room for.
+    More,
+    /// An open folder, around the cards of its parts.
+    Open,
+    /// A closed folder as a tab over the open one.
+    Tab,
+    /// The tab of the open folder.
+    OpenTab,
+    /// A closed folder beside the open one.
+    Beside,
 }
 
 /// The color a group box gets from its nodes, never from the plugin, so a
@@ -109,6 +133,11 @@ pub struct MapBox {
     /// The second line: what changed, or how much a group holds. Empty when
     /// there is nothing to say, or only titles show.
     pub note: Vec<FlowSpan>,
+    /// Ruvi's own mark on it. A group has one while a node that is hidden in
+    /// it can run.
+    pub mark: Option<BoxMark>,
+    /// Theme role of its bar, when the plugin gave it one.
+    pub style: FlowStyle,
     /// The explanation lines under those, wrapped (empty unless the box
     /// grew). An empty first line parts them from [`Self::note`].
     pub body: Vec<String>,
@@ -126,15 +155,28 @@ pub struct MapBox {
     pub selected: bool,
     /// Whether the active layer filter leaves the box out.
     pub dimmed: bool,
+    /// Whether the cursor skips it: it only says what is around or under it.
+    pub is_label: bool,
     /// What the box shows as a card of an [`FlowLayout::Around`] map.
     pub card: Option<FlowCardState>,
 }
 
 impl MapBox {
+    /// Whether it has a line between its title and its explanation.
+    #[must_use]
+    pub fn has_note(&self) -> bool {
+        !self.note.is_empty() || self.mark.as_ref().is_some_and(|m| m.on_note)
+    }
+
     /// The row at the middle of the box, where links meet it.
     #[must_use]
     pub const fn middle_row(&self) -> usize {
         self.y + self.height.saturating_sub(1) / 2
+    }
+
+    /// Whether cell `(col, row)` is in the box.
+    const fn holds(&self, col: usize, row: usize) -> bool {
+        col >= self.x && col < self.x + self.width && row >= self.y && row < self.y + self.height
     }
 }
 
@@ -196,7 +238,8 @@ pub struct MapLayout {
     /// the hub is behind itself.
     pub behind: Vec<MapShape>,
     /// The titles of the maps on the way to this one, itself last, on a map
-    /// whose cards say where they go.
+    /// whose cards say where they go. On a map of a program's parts, the
+    /// folder of the selected card and that card.
     pub trail: Vec<String>,
     /// The cell the view centers on while the user has not moved it. It
     /// depends only on the cards next to the middle, so one that comes
@@ -205,6 +248,13 @@ pub struct MapLayout {
     /// The group or hub whose own map this is, for the breadcrumb trail;
     /// `None` on the whole flow's map.
     pub level: Option<String>,
+    /// The columns of a board, from left to right; empty on any other map.
+    pub columns: Vec<MapColumn>,
+    /// The folders over a timeline or beside an open one, which stay on
+    /// screen.
+    pub folders: MapFolders,
+    /// Whether the cards are a list: one row each, and no space between them.
+    pub list: bool,
     /// Whether it is a map of cards seen from afar.
     pub from_afar: bool,
     /// How the boxes are placed, and so how the links run.
@@ -214,16 +264,24 @@ pub struct MapLayout {
     /// The columns a link between two cards may go round, beyond half as
     /// long again as the straight way, before it is left out.
     pub line_detour: usize,
+    /// The folder around the cards: the one whose parts they are, or the
+    /// open one that the map is.
+    pub block: Option<MapBox>,
+    /// The explanation beside the card of the one part the map is of. That
+    /// card is the first one.
+    pub detail: Option<MapDetail>,
+    /// What the cards over and under that one are; empty on any other map.
+    pub captions: Vec<MapCaption>,
 }
 
 impl MapLayout {
     /// The id of the box at map cell `(col, row)`.
     #[must_use]
     pub fn hit_test(&self, col: usize, row: usize) -> Option<&str> {
-        self.boxes
-            .iter()
-            .find(|b| col >= b.x && col < b.x + b.width && row >= b.y && row < b.y + b.height)
-            .map(|b| b.id.as_str())
+        let hit = self.boxes.iter().find(|b| b.holds(col, row));
+        let hit = hit.filter(|b| !b.is_label);
+        let hit = hit.or_else(|| self.folder_at((col, row)));
+        hit.map(|b| b.id.as_str())
     }
 
     /// The box with id `id`.
@@ -232,10 +290,31 @@ impl MapLayout {
         self.boxes.iter().find(|b| b.id == id)
     }
 
-    /// The selected box.
+    /// The selected box, or the selected folder: one over a timeline, or the
+    /// open one around the cards.
     #[must_use]
     pub fn selected(&self) -> Option<&MapBox> {
+        let folders = self.folders.boxes.iter();
+        let boxes = self.boxes.iter().chain(folders).chain(&self.block);
+        boxes.into_iter().find(|b| b.selected)
+    }
+
+    /// The selected box, unless it is a folder, which is always on screen.
+    pub(super) fn selected_card(&self) -> Option<&MapBox> {
         self.boxes.iter().find(|b| b.selected)
+    }
+
+    /// Rows at the top of a board that stay on screen while its cards scroll
+    /// under them: the folders and the headings.
+    #[must_use]
+    pub fn head_rows(&self) -> usize {
+        self.folders.rows() + BOARD_HEAD_ROWS
+    }
+
+    /// Whether the label and status of a card can have a row of their own.
+    #[must_use]
+    pub const fn has_top_rows(&self) -> bool {
+        self.shape.is_board() && !self.list
     }
 }
 
@@ -272,7 +351,9 @@ pub(super) struct LayoutKey {
     pub(super) zoom: MapZoom,
     pub(super) selected: Option<String>,
     pub(super) level: Option<String>,
+    pub(super) is_under: bool,
     pub(super) came: Vec<MapStep>,
+    pub(super) folders: MapFoldersLayout,
     pub(super) sizes: MapSizes,
 }
 
@@ -329,6 +410,14 @@ pub struct MapView {
     /// The map cell at the view's top left after the user dragged the map,
     /// which may be off the map. It holds until the view is framed again.
     pub dragged: Option<(isize, isize)>,
+    /// The last selected card that is on the board or timeline, to go back to
+    /// from the card that holds it.
+    pub kept: Option<String>,
+    /// Whether the selected card is among those the part on screen uses. A
+    /// part linked both ways is also among those that use it.
+    pub is_under: bool,
+    /// Where the closed folders stand (`map_folders_layout`).
+    pub folders: MapFoldersLayout,
     /// Cached layout reused while flow revision, view state, and sizes match.
     pub cache: MapLayoutCache,
 }
@@ -340,6 +429,9 @@ impl PartialEq for MapView {
             && self.scroll == other.scroll
             && self.level == other.level
             && self.came == other.came
+            && self.kept == other.kept
+            && self.is_under == other.is_under
+            && self.folders == other.folders
             && self.scrolled == other.scrolled
             && self.dragged == other.dragged
     }

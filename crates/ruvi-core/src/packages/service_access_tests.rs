@@ -9,6 +9,8 @@ use crate::needs::{Need, available};
 mod ignore;
 #[path = "service_links_tests.rs"]
 mod links;
+#[path = "service_look_tests.rs"]
+mod look;
 #[path = "service_sites_tests.rs"]
 mod reached_sites;
 
@@ -74,7 +76,7 @@ impl World {
             program: &self.at("data/plugin-services/demo/1.0.0/daemon"),
             requested: &self.requested,
             sites: &["api.example.com", "blocked.example.com"].map(|s| s.parse().unwrap()),
-            sidecars: Some("agents"),
+            sidecars: &["agents", "tools"].map(str::to_owned),
             plugins_dir: &self.at("data/plugins"),
             data_dir: &self.at("data/plugin-data/demo"),
             private: &[&self.at("config/ruvi/config.toml"), &self.at("state")],

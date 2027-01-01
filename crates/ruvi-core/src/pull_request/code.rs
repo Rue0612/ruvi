@@ -24,7 +24,6 @@ const SHORT_OBJECT: usize = 12;
 const LFS: &str = "version https://git-lfs.github.com/spec/";
 /// The manifest that says what cargo runs while it builds.
 const MANIFEST: &str = "Cargo.toml";
-const RUST: &str = "rs";
 
 const NO_FILE: &str = "000000";
 const PROGRAM: &str = "100755";
@@ -80,7 +79,7 @@ pub struct PullRequestCode {
     pub commit: String,
     /// The files, in the order of their paths.
     pub files: Vec<CodeFile>,
-    /// The cargo manifests above its Rust files, as they are in it.
+    /// Its cargo manifests, by path: any of them can name a file to run.
     pub manifests: BTreeMap<String, String>,
 }
 
@@ -155,15 +154,16 @@ impl Destination {
                 "it has {files} files, more than the {MAX_FILES} shown here"
             ));
         }
-        let manifests = scratch.objects(&head, &manifests_above(&raw))?;
-        let held = Held::get(&scratch, &raw, manifests.values())?;
+        let manifests = scratch.files_called(MANIFEST, &head)?;
+        let held = Held::get(&scratch, &manifests, &raw)?;
         let text = |object: &String| match held.0.get(object) {
             Some(Content::Text(text)) => Some(text.clone()),
             _ => None,
         };
-        let manifests = manifests
-            .iter()
-            .filter_map(|(path, object)| Some((path.clone(), text(object)?)));
+        let manifests = manifests.iter().filter_map(|manifest| {
+            let path = String::from_utf8(manifest.path.clone()).ok()?;
+            Some((path, text(&manifest.after.object)?))
+        });
         Ok(PullRequestCode {
             number,
             repository: repository.clone(),
@@ -178,22 +178,6 @@ impl Destination {
             commit: head,
         })
     }
-}
-
-/// Where a manifest of a changed Rust file can be.
-fn manifests_above(raw: &[Raw]) -> Vec<String> {
-    let mut paths = BTreeSet::new();
-    for raw in raw {
-        let Ok(path) = std::str::from_utf8(&raw.path) else {
-            continue;
-        };
-        let path = Path::new(path);
-        if path.extension().is_some_and(|extension| extension == RUST) {
-            let above = path.ancestors().skip(1).map(|folder| folder.join(MANIFEST));
-            paths.extend(above.filter_map(|path| path.to_str().map(str::to_owned)));
-        }
-    }
-    paths.into_iter().collect()
 }
 
 /// What an object holds.
@@ -211,20 +195,16 @@ enum Content {
 struct Held(BTreeMap<String, Content>);
 
 impl Held {
-    fn get<'a>(
-        scratch: &Scratch,
-        raw: &'a [Raw],
-        others: impl Iterator<Item = &'a String>,
-    ) -> Result<Self, String> {
-        let sides = raw.iter().flat_map(|raw| [&raw.before, &raw.after]);
+    /// The contents of `first` get their room before those of `rest`, which
+    /// could be made large to leave none.
+    fn get(scratch: &Scratch, first: &[Raw], rest: &[Raw]) -> Result<Self, String> {
+        let mut known = BTreeSet::new();
+        let sides = first.iter().chain(rest);
+        let sides = sides.flat_map(|raw| [&raw.before, &raw.after]);
         // The commit of another repository is not in this one.
         let files = sides.filter(|side| ![NO_FILE, MODULE].contains(&&*side.mode));
-        let objects = files.map(|side| &side.object).chain(others);
-        let objects: Vec<&str> = objects
-            .map(String::as_str)
-            .collect::<BTreeSet<_>>()
-            .into_iter()
-            .collect();
+        let objects = files.map(|side| &*side.object);
+        let objects: Vec<&str> = objects.filter(|object| known.insert(*object)).collect();
         scratch.get(&objects)?;
         let sizes = scratch.sizes(&objects)?;
         let (mut held, mut left) = (BTreeMap::new(), MAX_TEXTS);

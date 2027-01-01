@@ -9,7 +9,7 @@ use ruvi_core::pull_request::{Destination, PullRequestCode};
 use ruvi_core::registers::RegisterName;
 
 use super::dialog::{DialogOwner, DialogResolution};
-use crate::external_plugins::browser::open_page;
+use crate::external_plugins::browser;
 use crate::external_plugins::pull_read::{READ, ReadingEnd};
 use crate::*;
 
@@ -164,7 +164,7 @@ fn end_dialog(end: &ReadingEnd) -> DialogSnapshot {
         _ => format!("Reading #{}", end.number),
     };
     DialogSnapshot::new(title, body, choices, keep)
-        .with_list(list)
+        .with_lists(vec![list])
         .select(0)
 }
 
@@ -192,7 +192,7 @@ pub(super) fn answer_end(
             let _ = editor.take_yank_event();
             "Copied your notes. `<leader>hq` closes the pull request".to_owned()
         }
-        Some(Answer::Page) => match open_page(&end.page, &config.browser) {
+        Some(Answer::Page) => match browser::start(&end.page, &config.browser) {
             Ok(()) => "Its page is in your browser".to_owned(),
             Err(why) => format!("{why}: {}", end.page),
         },

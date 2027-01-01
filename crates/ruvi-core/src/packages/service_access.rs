@@ -20,12 +20,12 @@ use super::config_files::{FileRefused, read_files};
 use super::plugins::{PluginSpec, ResolvedPluginSpec};
 use super::programs::programs_root;
 use super::service_ignore::{IgnoreRefused, users_rules};
-use super::services::service_dir;
+use super::services::{needed, service_dir};
 use super::sidecars::sidecars_root;
 use crate::plugin_api::{Capability, Grants};
 use crate::project::holds_home;
 use crate::sandbox::{
-    GitDirs, OwnFiles, ProjectRoot, Refused, SandboxPolicy, ServiceFolders, ServiceSandbox,
+    GitDirs, Limits, OwnFiles, ProjectRoot, Refused, SandboxPolicy, ServiceFolders, ServiceSandbox,
     is_git_data, service_project,
 };
 use crate::site::Site;
@@ -152,10 +152,10 @@ pub struct ServiceRequest<'a> {
     pub requested: &'a [Capability],
     /// The sites the manifest lists.
     pub sites: &'a [Site],
-    /// The key of the plugin's config with its sidecars, whose own `sites`
+    /// The keys of the plugin's config with its sidecars, whose own `sites`
     /// count for the service
     /// ([`SidecarsDecl::config`](super::plugin_manifest::SidecarsDecl::config)).
-    pub sidecars: Option<&'a str>,
+    pub sidecars: &'a [String],
     /// Where plugins are installed.
     pub plugins_dir: &'a Path,
     /// The plugin's data directory, which exists.
@@ -191,6 +191,8 @@ pub struct ServiceAccess {
     /// Whether it may have a port for the browser's answer of a sign-in. It
     /// takes a site to sign in at, and a plugin that may send the user there.
     pub sign_in: bool,
+    /// The most that it may use.
+    pub limits: Limits,
     /// Names of the variables it gets besides the ones every plugin gets.
     pub env: Vec<String>,
     /// The file with its table, where no plugin and no service can write.
@@ -235,6 +237,7 @@ impl ServiceAccess {
             granted,
             sign_in: !sites.is_empty() && resolved.allow.contains(&Capability::OpenLinks),
             sites,
+            limits: spec.service.clone().unwrap_or_default().limits(),
             env: resolved.env.clone(),
             config_file: PathBuf::new(),
             ignore_file: None,
@@ -357,21 +360,19 @@ fn grant(
     project: &ProjectRoot,
     resolved: &ResolvedPluginSpec,
 ) -> Result<Vec<Capability>, ServiceRefused> {
-    let table = request.spec.service_table(project, request.requested);
+    let needed = needed(request.requested);
+    let table = request.spec.service_table(project, &needed);
     let Some(service) = &resolved.service else {
-        return Err(ServiceRefused::Off(table.line(request.requested)));
+        return Err(ServiceRefused::Off(table.line(&needed)));
     };
-    let grants = Grants::resolve(request.requested, &service.allow);
+    let mut grants = Grants::resolve(request.requested, &service.allow);
+    grants.missing.retain(|c| needed.contains(c));
     if grants.missing.is_empty() {
         return Ok(grants.granted.into_iter().collect());
     }
     let words: Vec<_> = grants.missing.iter().map(|c| format!("`{c}`")).collect();
-    let all: Vec<_> = service
-        .allow
-        .iter()
-        .chain(&grants.missing)
-        .copied()
-        .collect();
+    let all = service.allow.iter().chain(&grants.missing);
+    let all: Vec<_> = all.copied().collect();
     Err(ServiceRefused::Missing {
         words: words.join(", "),
         line: table.line(&all),

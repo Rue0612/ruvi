@@ -9,6 +9,7 @@ use ruvi_core::diff::{DiffHunk, DiffRowKind};
 use ruvi_core::editor::{
     BufferId, EditorState, VirtualLine, VirtualLineKind, WindowId, WindowVirtualLines,
 };
+use ruvi_core::file_lines::line_count;
 use ruvi_core::flow::map::{text_width, wrap_text};
 use ruvi_core::flow::{FlowNodeState, FlowSession, FlowTarget};
 use ruvi_core::review::{DiffSide, ReviewFile, ReviewSession};
@@ -180,9 +181,13 @@ impl MapCode {
         self.deleted.clear();
         let hunks = file.hunks.iter().map(|h| h.diff);
         self.added = hunks.map(|d| own_rows(file, d)).collect();
-        self.keys = (0..file.hunks.len())
+        let keys: Vec<_> = (0..file.hunks.len())
             .map(|hunk| HunkKey::of(self.file, file, hunk))
             .collect();
+        // Nothing was read of a change that an edit made or moved there.
+        let same = |hunk: usize| self.keys.get(hunk) == keys.get(hunk);
+        self.passed = self.passed.filter(|&(hunk, _)| same(hunk));
+        self.keys = keys;
         let first = BufferRow(shown.row);
         if self.passed.is_none() {
             let note = note_lines(shown, (textwidth, cols), tabstop);
@@ -240,7 +245,7 @@ impl MapCode {
         let top = VisualRow(map.visual_rows_for_buffer_row(BufferRow(row)).start + part);
         let start = map.visual_row(top).map_or(0, |e| e.byte_range.start);
         let rope = editor.active_buffer().rope();
-        let line = row.min(rope.len_lines().saturating_sub(1));
+        let line = row.min(line_count(rope).saturating_sub(1));
         let at = rope.byte_to_char(rope.line_to_byte(line) + start);
         editor.set_cursor(CharIdx(at));
         let _ = editor.set_active_top_visual_row(top);

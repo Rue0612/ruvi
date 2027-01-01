@@ -1,20 +1,29 @@
 #![forbid(unsafe_code)]
 //! Golden `CellGrid` snapshot tests for `ruvi-tui` viewport rendering,
-//! rounded floating boxes, wide graphemes, and rare grapheme interning.
+//! wide graphemes, and rare grapheme interning.
 
 use std::path::PathBuf;
 
 use ruvi_core::coords::{ByteIdx, CharIdx};
-use ruvi_core::editor::{CmdlineSnapshot, EditorState, FloatId, FloatSnapshot, WindowOptions};
+use ruvi_core::editor::{CmdlineSnapshot, EditorState, WindowOptions};
 use ruvi_core::tx::{ChangeSet, Edit, Transaction, TxOrigin};
 use ruvi_tui::ui::{
-    CellGrapheme, CellGrid, CellModifiers, Color, CursorShape, UiTheme, draw_rounded_box,
-    gutter_width, render_snapshot_to_grid, viewport_text_size,
+    CellGrapheme, CellGrid, CellModifiers, Color, CursorShape, UiTheme, gutter_width,
+    render_snapshot_to_grid, viewport_text_size,
 };
+
+/// An editor that names files from the working directory, as Ruvi does.
+fn editor_in_cwd() -> EditorState {
+    let mut editor = EditorState::new();
+    let mut statusline = editor.statusline_settings().clone();
+    statusline.cwd = std::env::current_dir().ok();
+    editor.set_statusline_settings(statusline);
+    editor
+}
 
 #[test]
 fn golden_gutter_cursorline_listchars_tilde_and_statusline() {
-    let mut editor = EditorState::new();
+    let mut editor = editor_in_cwd();
     let opts = WindowOptions {
         number: true,
         relativenumber: true,
@@ -98,7 +107,7 @@ fn golden_gutter_cursorline_listchars_tilde_and_statusline() {
 
 #[test]
 fn golden_relativenumber_only_shows_zero_on_cursor_line() {
-    let mut editor = EditorState::new();
+    let mut editor = editor_in_cwd();
     let opts = WindowOptions {
         number: false,
         relativenumber: true,
@@ -124,7 +133,7 @@ fn golden_relativenumber_only_shows_zero_on_cursor_line() {
 
 #[test]
 fn golden_soft_wrap_and_breakindent_continuation_rows() {
-    let mut editor = EditorState::new();
+    let mut editor = editor_in_cwd();
     let opts = WindowOptions {
         number: true,
         relativenumber: false,
@@ -160,7 +169,7 @@ fn golden_soft_wrap_and_breakindent_continuation_rows() {
 
 #[test]
 fn golden_dirty_readonly_insert_and_cmdline_modes() {
-    let mut editor = EditorState::new();
+    let mut editor = editor_in_cwd();
     let opts = WindowOptions::default();
     let bid = editor.open_text("hello", Some(PathBuf::from("notes.txt")));
 
@@ -242,77 +251,14 @@ fn golden_dirty_readonly_insert_and_cmdline_modes() {
             .contains(" wrap      Soft-wrap")
     );
     assert!(grid.row_text(term_rows - 2).contains(" wrapscan"));
-    assert_eq!(grid.get(term_rows - 2, 5).unwrap().bg, theme.cursorline_bg);
-    assert_eq!(grid.get(term_rows - 3, 5).unwrap().bg, theme.float_bg);
-}
-
-#[test]
-fn golden_floating_window_overlay_and_draw_rounded_box() {
-    let mut editor = EditorState::new();
-    editor.open_text("line one\nline two\nline three", None);
-    let opts = WindowOptions::default();
-    let (vcols, vrows) = viewport_text_size(30, 10, 3, &opts);
-    editor.set_viewport(vcols, vrows);
-
-    editor.set_floats(vec![FloatSnapshot {
-        id: FloatId(1),
-        title: Some("Help".to_owned()),
-        lines: vec!["Press q".to_owned(), "to close".to_owned()],
-        row: 1,
-        col: 6,
-        width: 14,
-        height: 4,
-    }]);
-
-    let snap = editor.render_snapshot("NORMAL", None, None);
-    let mut grid = CellGrid::new(30, 10);
-    let theme = UiTheme::default();
-    render_snapshot_to_grid(&snap, &mut grid, &theme);
-
-    assert_eq!(grid.row_text(1), "    2 ╭ Help ──────╮");
-    assert_eq!(grid.row_text(2), "    3 │Press q     │");
-    assert_eq!(grid.row_text(3), "      │to close    │");
-    assert_eq!(grid.row_text(4), "      ╰────────────╯");
-
-    // Float interior and border use float palette colors
-    assert_eq!(grid.get(1, 6).unwrap().fg, theme.float_border_fg);
-    assert_eq!(grid.get(1, 6).unwrap().bg, theme.float_bg);
-    assert_eq!(grid.get(2, 7).unwrap().fg, theme.float_fg);
-    assert_eq!(grid.get(2, 7).unwrap().bg, theme.float_bg);
-
-    // Direct draw_rounded_box smoke check with out-of-bounds clipping
-    let mut box_grid = CellGrid::new(10, 4);
-    draw_rounded_box(
-        &mut box_grid,
-        0,
-        0,
-        10,
-        4,
-        Some("Box"),
-        Color::Rgb(10, 20, 30),
-        Color::Rgb(1, 2, 3),
-    );
-    assert_eq!(box_grid.row_text(0), "╭ Box ───╮");
-    assert_eq!(box_grid.row_text(1), "│        │");
-    assert_eq!(box_grid.row_text(2), "│        │");
-    assert_eq!(box_grid.row_text(3), "╰────────╯");
-
-    // Out-of-bounds coordinates clip safely without panicking
-    draw_rounded_box(
-        &mut box_grid,
-        8,
-        8,
-        5,
-        5,
-        Some("OOB"),
-        Color::Reset,
-        Color::Reset,
-    );
+    let bg = |row| grid.get(row, 5).unwrap().bg;
+    assert_eq!(bg(term_rows - 2), theme.dialog_selected_bg);
+    assert_eq!(bg(term_rows - 3), theme.block_bg());
 }
 
 #[test]
 fn wide_graphemes_continuations_and_rare_grapheme_interning() {
-    let mut editor = EditorState::new();
+    let mut editor = editor_in_cwd();
     let opts = WindowOptions {
         number: false,
         signcolumn: false,
@@ -400,7 +346,7 @@ fn wide_graphemes_continuations_and_rare_grapheme_interning() {
 
 #[test]
 fn wrapped_exact_text_cols_eol_insert_keeps_bar_cursor_visible() {
-    let mut editor = EditorState::new();
+    let mut editor = editor_in_cwd();
     let opts = WindowOptions {
         number: true,
         signcolumn: true,
@@ -436,7 +382,7 @@ fn wrapped_exact_text_cols_eol_insert_keeps_bar_cursor_visible() {
 fn a_docked_box_leaves_the_statusline_of_a_single_window() {
     const ROWS: u16 = 10;
     const DOCKED: u16 = 2;
-    let mut editor = EditorState::new();
+    let mut editor = editor_in_cwd();
     let mut grid = CellGrid::new(40, ROWS);
     let theme = UiTheme::default();
     for docked in [0, DOCKED] {

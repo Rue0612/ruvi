@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn all_topics_are_embedded_and_non_empty() {
     let topics = all_topics();
-    assert_eq!(topics.len(), 16);
+    assert_eq!(topics.len(), 17);
     for topic in topics {
         assert_ne!(topic.name, "");
         assert_ne!(topic.title, "");
@@ -21,9 +21,11 @@ fn lookup_resolves_default_aliases_case_insensitively_and_reports_e149() {
     assert_eq!(lookup_help(Some("inccommand")).unwrap().name, "search");
     assert_eq!(lookup_help(Some(":s")).unwrap().name, "search");
     assert_eq!(lookup_help(Some("cquit")).unwrap().name, "ex");
+    assert_eq!(lookup_help(Some("checkhealth")).unwrap().name, "ex");
     assert_eq!(lookup_help(Some("quickfix")).unwrap().name, "splits");
     assert_eq!(lookup_help(Some("file_tree")).unwrap().name, "files");
     assert_eq!(lookup_help(Some("themes")).unwrap().name, "config");
+    assert_eq!(lookup_help(Some("codelldb")).unwrap().name, "cli");
 
     let err = lookup_help(Some("nonexistent_topic")).unwrap_err();
     assert_eq!(err, "E149: Sorry, no help for nonexistent_topic");

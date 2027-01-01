@@ -27,6 +27,7 @@ fn schema_table() -> &'static toml::Table {
                 split: Some(WindowOpen::Tab),
                 diff: Some(WindowOpen::Split),
             },
+            transparent_background: Some(true),
             ..RuviConfig::default()
         };
         toml::Table::try_from(prototype)
@@ -142,6 +143,8 @@ bogus = 1
 bogus = 1
 [servers]
 bogus = 1
+[packages]
+bogus = 1
 [statusline]
 bogus = 1
 [statuscolumn]
@@ -176,6 +179,7 @@ bogus = 1
             "listchars.bogus",
             "treesitter.bogus",
             "servers.bogus",
+            "packages.bogus",
             "statusline.bogus",
             "statuscolumn.bogus",
             "cmdline_completion.bogus",

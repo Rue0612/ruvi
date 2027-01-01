@@ -12,6 +12,7 @@ use crate::ui::render::UiTheme;
 
 use super::card_joints::Joints;
 use super::card_links::{Pipe, Pipes, ends, link_color};
+use super::card_route::ALL_LOOKS;
 
 /// How many more times the groups are drawn, another one first each time,
 /// when a link is left out or goes a long way round.
@@ -76,7 +77,7 @@ impl Try {
 }
 
 impl Pipes<'_> {
-    fn try_order(&self, groups: &[Vec<Link<'_>>], order: Vec<usize>) -> Try {
+    fn try_order(&mut self, groups: &[Vec<Link<'_>>], order: Vec<usize>) -> Try {
         let mut pipes = self.copy();
         let mut longer = vec![0; groups.len()];
         let mut own = vec![BTreeSet::new(); groups.len()];
@@ -89,6 +90,7 @@ impl Pipes<'_> {
                 }
             }
         }
+        self.looks = pipes.looks;
         let found = Found {
             cells: pipes.cells,
             joints: pipes.joints,
@@ -105,10 +107,13 @@ impl Pipes<'_> {
     /// Draws every link that can keep apart. A line drawn early can be in the
     /// way of others, so the cards with links left out or far round go first
     /// in the next tries, and the best try stays.
-    fn all_apart(&self, groups: &[Vec<Link<'_>>]) -> Found {
+    fn all_apart(&mut self, groups: &[Vec<Link<'_>>]) -> Found {
         let mut best = self.try_order(groups, (0..groups.len()).collect());
         let mut tried = vec![false; groups.len()];
         for _ in 0..MORE_TRIES {
+            if self.looks == 0 {
+                break;
+            }
             let Some(first) = best.worst(&tried) else {
                 break;
             };
@@ -190,6 +195,8 @@ pub(super) fn draw_beside(
     // whatever they cross.
     let selected = map.boxes.iter().position(|b| b.selected);
     let mut own = found.own;
+    // Counted apart: these are the same whether `found` was kept or not.
+    pipes.looks = ALL_LOOKS;
     for (group, at) in found.left_out {
         let link = beside[group][at];
         if selected == Some(link.from) || selected == Some(link.to) {

@@ -23,7 +23,7 @@ pub const DEFAULT_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(2);
 /// Default time Ruvi waits for a plugin to answer a request (`command/run`).
 pub const DEFAULT_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 /// Default time Ruvi takes to answer a call that waits for the user or for a
-/// long job (`packages/run`).
+/// long job (`ui/confirm`, `browser/open`, `packages/run`).
 pub const DEFAULT_LONG_REQUEST_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 
 /// When a crashing plugin is restarted and when it is given up on.
@@ -63,7 +63,7 @@ pub struct HostOptions {
     /// Time allowed for a plugin to answer a request from Ruvi.
     pub request_timeout: Duration,
     /// Time Ruvi has to answer a call that waits for the user or runs long
-    /// (`packages/run`).
+    /// (`ui/confirm`, `browser/open`, `packages/run`).
     pub long_request_timeout: Duration,
     /// Largest message accepted from a plugin, in bytes.
     pub max_message_len: usize,

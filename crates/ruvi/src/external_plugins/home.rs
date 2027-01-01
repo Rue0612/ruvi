@@ -15,11 +15,10 @@ use ruvi_core::packages::plugin_manifest::CommandDecl;
 use ruvi_protocols::plugin::{
     HomeCommand, HomeShowParams, Span, Style, View, ViewId, ViewKind, methods,
 };
-use ruvi_tui::ui::{CellGrid, CellModifiers, Color, UiTheme, sanitize_text};
+use ruvi_tui::ui::{CellGrid, CellModifiers, CellStyle, Color, UiTheme, sanitize_text};
 
 use super::view_style::{span_cell, style_color};
 use super::views::MAX_VIEW_LINES;
-use crate::features::file_tree::write_sanitized_graphemes;
 
 /// The id of the home view. Window ids start at 1, so it never names one.
 pub const HOME_VIEW: ViewId = ViewId(0);
@@ -65,7 +64,7 @@ impl HomeScreen {
         if view.kind != ViewKind::Home {
             return Err("the home view stays a home view".to_owned());
         }
-        if !view.keys.is_empty() || view.list {
+        if !view.keys.is_empty() || view.list || view.field.is_some() || view.copy.is_some() {
             return Err("a home view takes no keys and has no cursor line".to_owned());
         }
         if view.lines.len() > MAX_VIEW_LINES {
@@ -208,8 +207,13 @@ impl HomeScreen {
             let mut off = 0;
             for span in line {
                 let (fg, bg, modifiers) = span_cell(span, theme.bg, theme, home_color);
-                off = write_sanitized_graphemes(
-                    grid, row, left, off, width, &span.text, fg, bg, modifiers,
+                let col = left.saturating_add(u16::try_from(off).unwrap_or(u16::MAX));
+                off += grid.write_text(
+                    row,
+                    col,
+                    width.saturating_sub(off),
+                    &span.text,
+                    CellStyle::new(fg, bg, modifiers),
                 );
             }
         }

@@ -1,11 +1,15 @@
-use super::tests::Rig;
+use super::tests::{Rig, both_wanted};
 use super::*;
+use crate::packages::PROGRESS_GROUP;
+use ruvi_core::packages::status::State;
+use ruvi_modal::KeyCode;
 use ruvi_modal::KeyModifiers;
-use ruvi_tui::ui::{CellModifiers, SELECTION_GLYPH};
+use ruvi_protocols::lsp::progress::ProgressKind;
+use ruvi_tui::ui::{CellModifiers, MouseButton, MouseKind};
 
 #[test]
 fn an_installed_plugin_missing_from_config_is_labelled_and_not_reinstallable() {
-    let mut rig = Rig::new(Wanted::default());
+    let mut rig = Rig::new(both_wanted());
     let pkg = rig.dirs.plugins.join("old");
     std::fs::create_dir_all(&pkg).unwrap();
     std::fs::write(
@@ -18,8 +22,8 @@ fn an_installed_plugin_missing_from_config_is_labelled_and_not_reinstallable() {
     .unwrap();
     rig.open();
     assert_eq!(rig.state_of("old"), State::Unlisted);
-    assert!(rig.text().contains("not in config"));
     rig.press('G');
+    assert!(rig.text().contains("not in config"));
     rig.press('i');
     let notice = rig.screen.notice().unwrap();
     assert!(notice.contains("[plugin.<name>]"), "{notice}");
@@ -29,61 +33,117 @@ fn an_installed_plugin_missing_from_config_is_labelled_and_not_reinstallable() {
 }
 
 #[test]
-fn selected_package_renders_marker_bold_name_and_aligned_columns() {
-    let mut rig = Rig::new(Wanted::default());
-    rig.open();
+fn the_selected_row_is_filled_and_bold_without_a_marker() {
+    let rig = languages();
     let theme = UiTheme::default();
-    let mut grid = CellGrid::new(110, 30);
-    rig.screen.render_into_grid(&mut grid, &theme);
+    let (grid, text) = screen(&rig, 110, 30);
+    assert!(!text.contains('❯'), "{text}");
+    let (row, col) = grid.cursor_pos().unwrap();
+    assert!(grid.row_text(row).contains("C and C++"), "{text}");
+    let cell = grid.get(row, col).unwrap();
+    assert_eq!(cell.bg, theme.dialog_selected_bg);
+    assert!(cell.modifiers.contains(CellModifiers::BOLD));
+    // The fill stops at the list: the details keep their own color.
+    assert_eq!(grid.get(row, 100).map(|c| c.bg), Some(theme.float_bg));
+}
 
-    let find_row = |needle: &str| -> u16 {
-        (0..30)
-            .find(|&r| grid.row_text(r).contains(needle))
-            .unwrap_or_else(|| panic!("{needle} not found"))
+#[test]
+fn a_language_is_one_row_with_its_server_and_the_details_beside() {
+    let rig = languages();
+    let (_, text) = screen(&rig, 110, 30);
+    for want in [
+        "Languages",
+        "C and C++",
+        "✓ clangd",
+        "Rust",
+        "✓ rust_analyzer",
+        "Errors, completion, docs and rename.",
+        "Version  23.1.0",
+        "crates.io: clangd",
+        "X remove",
+        "Tab hide details",
+    ] {
+        assert!(text.contains(want), "{want}:\n{text}");
+    }
+}
+
+#[test]
+fn tab_hides_the_details_and_the_window_narrows_to_the_list() {
+    let mut rig = languages();
+    let (_, with) = screen(&rig, 110, 30);
+    rig.screen
+        .handle_key_inner(KeyPress::new(KeyCode::Tab, KeyModifiers::NONE));
+    let (_, without) = screen(&rig, 110, 30);
+    assert!(!without.contains("Errors, completion"), "{without}");
+    for want in ["Tab show details", "X remove", "r go back"] {
+        assert!(without.contains(want), "{want}:\n{without}");
+    }
+    let left = |text: &str| text.lines().find_map(|l| l.find('▎')).unwrap();
+    assert!(left(&without) > left(&with), "{with}\n{without}");
+
+    // Opening again follows `[packages] details`.
+    rig.screen.close();
+    rig.open();
+    assert!(screen(&rig, 110, 30).1.contains("Errors, completion"));
+    rig.screen.details_at_open = false;
+    rig.open();
+    assert!(!screen(&rig, 110, 30).1.contains("Errors, completion"));
+}
+
+#[test]
+fn a_narrow_window_puts_the_details_under_the_list() {
+    let rig = languages();
+    let (_, text) = screen(&rig, 70, 30);
+    let row_of = |needle: &str| text.lines().position(|l| l.contains(needle));
+    assert!(
+        row_of("Errors, completion") > row_of("✓ rust_analyzer"),
+        "{text}"
+    );
+}
+
+#[test]
+fn removing_a_server_of_two_languages_names_them_and_keeps_the_row() {
+    let mut rig = languages();
+    rig.press('X');
+    let (_, prompt) = screen(&rig, 110, 30);
+    assert!(
+        prompt.contains("Remove server clangd? C and C++ lose it."),
+        "{prompt}"
+    );
+    rig.press('y');
+    rig.wait_idle();
+    // Still listed, so `r` can bring it back, until the screen closes.
+    assert!(screen(&rig, 110, 30).1.contains("C and C++"));
+    rig.press('r');
+    rig.wait_idle();
+    assert_eq!(rig.state_of("clangd"), State::Installed);
+    rig.press('X');
+    rig.press('y');
+    rig.wait_idle();
+    rig.screen.close();
+    rig.open();
+    assert!(!screen(&rig, 110, 30).1.contains("C and C++"));
+}
+
+#[test]
+fn a_click_on_a_row_selects_it_and_elsewhere_does_nothing() {
+    let mut rig = languages();
+    let (_, text) = screen(&rig, 110, 30);
+    let row = text
+        .lines()
+        .position(|l| l.contains("✓ rust_analyzer"))
+        .unwrap();
+    let line = text.lines().nth(row).unwrap();
+    let col = line.chars().position(|c| c == 'R').unwrap();
+    let click = |row: usize, column: usize| MouseEvent {
+        kind: MouseKind::Down(MouseButton::Left),
+        row: u16::try_from(row).unwrap(),
+        column: u16::try_from(column).unwrap(),
+        modifiers: ruvi_tui::ui::KeyModifiers::default(),
     };
-    let row_sel = find_row("alpha");
-    let row_unsel = find_row("omega");
-    let text_sel = grid.row_text(row_sel);
-    let text_unsel = grid.row_text(row_unsel);
-
-    assert!(text_sel.contains("│❯ alpha"), "{text_sel:?}");
-    assert!(text_unsel.contains("│  omega"), "{text_unsel:?}");
-
-    let marker_col = u16::try_from(text_sel.chars().position(|c| c == '❯').unwrap()).unwrap();
-    let marker = grid.get(row_sel, marker_col).unwrap();
-    assert_eq!(grid.resolve_grapheme(&marker.grapheme), SELECTION_GLYPH);
-    assert_eq!(marker.fg, theme.dialog_key_fg);
-    assert_eq!(marker.bg, theme.cursorline_bg);
-    assert!(marker.modifiers.contains(CellModifiers::BOLD));
-
-    // Name is bold on selected row, non-bold on unselected row, and aligned.
-    let alpha_col = u16::try_from(text_sel.find("alpha").unwrap()).unwrap();
-    let omega_col = u16::try_from(text_unsel.find("omega").unwrap()).unwrap();
-    assert_eq!(
-        text_sel[..usize::from(alpha_col)].chars().count(),
-        text_unsel[..usize::from(omega_col)].chars().count()
-    );
-    let alpha_cell_col = u16::try_from(text_sel[..usize::from(alpha_col)].chars().count()).unwrap();
-    assert!(
-        grid.get(row_sel, alpha_cell_col)
-            .unwrap()
-            .modifiers
-            .contains(CellModifiers::BOLD)
-    );
-    assert_eq!(
-        grid.get(row_unsel, alpha_cell_col).unwrap().modifiers,
-        CellModifiers::NONE
-    );
-
-    // Kind and state columns do not overlap the name.
-    assert!(
-        text_sel.contains("server") && text_sel.contains("not installed"),
-        "{text_sel:?}"
-    );
-    assert!(
-        text_unsel.contains("server") && text_unsel.contains("no build for this platform"),
-        "{text_unsel:?}"
-    );
+    assert!(!rig.screen.mouse(click(0, 0)));
+    assert!(rig.screen.mouse(click(row, col)));
+    assert_eq!(rig.screen.selected(), 1);
 }
 
 fn install_server(dirs: &Dirs, name: &str, version: &str) {
@@ -100,63 +160,42 @@ fn install_server(dirs: &Dirs, name: &str, version: &str) {
     .unwrap();
 }
 
-const NARROW_CATALOG: &str = r#"
-    [[server]]
-    name = "typescript_language_server"
-    command = ["ruvi-test-no-such-tsls"]
-    version = "0.3.2100-alpha.1"
-    [server.cargo]
-    crate = "tsls"
-    version = "0.3.2100-alpha.1"
-
+const LANGUAGE_CATALOG: &str = r#"
     [[server]]
     name = "rust_analyzer"
+    languages = ["rust"]
     command = ["ruvi-test-no-such-ra"]
-    version = "2026-04-01-dev"
+    version = "2026-04-01"
     [server.cargo]
     crate = "ra"
-    version = "2026-04-01-dev"
+    version = "2026-04-01"
 
     [[server]]
-    name = "omega"
-    command = ["ruvi-test-no-such-omega"]
-    version = "1.0.0"
+    name = "clangd"
+    languages = ["c", "cpp"]
+    command = ["ruvi-test-no-such-clangd"]
+    version = "23.1.0"
+    [server.cargo]
+    crate = "clangd"
+    version = "23.1.0"
 "#;
 
-#[test]
-fn narrow_80x24_layout_reserves_version_columns_without_overlap_or_border_clip() {
-    let mut rig = Rig::with_catalogs(Wanted::default(), NARROW_CATALOG);
-    install_server(&rig.dirs, "typescript_language_server", "0.3.2100-alpha.1");
-    install_server(&rig.dirs, "rust_analyzer", "2026-04-01-dev");
+pub(super) fn languages() -> Rig {
+    let mut rig = Rig::with_catalogs(Wanted::default(), LANGUAGE_CATALOG);
+    install_server(&rig.dirs, "rust_analyzer", "2026-04-01");
+    install_server(&rig.dirs, "clangd", "23.1.0");
     rig.open();
+    rig
+}
 
-    let mut grid = CellGrid::new(80, 24);
+pub(super) fn screen(rig: &Rig, cols: u16, rows: u16) -> (CellGrid, String) {
+    let mut grid = CellGrid::new(cols, rows);
     rig.screen.render_into_grid(&mut grid, &UiTheme::default());
-    let rows: Vec<String> = (0..24).map(|r| grid.row_text(r)).collect();
-
-    let tsls_row = rows
-        .iter()
-        .find(|r| r.contains("typescript_language_server"))
-        .unwrap_or_else(|| panic!("tsls row missing:\n{}", rows.join("\n")));
-    assert!(tsls_row.contains("srv"), "{tsls_row:?}");
-    assert!(tsls_row.contains("installed"), "{tsls_row:?}");
-    // At least 12 characters of the 16-char version string must be visible.
-    assert!(tsls_row.contains("0.3.2100-alp"), "{tsls_row:?}");
-    // Right border box-drawing character must remain intact (not overwritten).
-    assert_eq!(
-        tsls_row.trim_end().chars().last(),
-        Some('│'),
-        "{tsls_row:?}"
-    );
-
-    let ra_row = rows
-        .iter()
-        .find(|r| r.contains("rust_analyzer"))
-        .unwrap_or_else(|| panic!("ra row missing:\n{}", rows.join("\n")));
-    assert!(ra_row.contains("srv"), "{ra_row:?}");
-    assert!(ra_row.contains("installed"), "{ra_row:?}");
-    assert!(ra_row.contains("2026-04-01-d"), "{ra_row:?}");
-    assert_eq!(ra_row.trim_end().chars().last(), Some('│'), "{ra_row:?}");
+    let text = (0..rows)
+        .map(|r| grid.row_text(r))
+        .collect::<Vec<_>>()
+        .join("\n");
+    (grid, text)
 }
 
 #[test]
@@ -171,12 +210,12 @@ fn empty_catalog_transitions_from_loading_to_empty_state() {
     rig.open();
     let empty = rig.text();
     assert!(!empty.contains("Reading packages..."), "{empty}");
-    assert!(empty.contains("No packages found."), "{empty}");
+    assert!(empty.contains("No packages installed."), "{empty}");
 }
 
 #[test]
 fn remove_requires_inline_confirmation_and_cancels_on_enter() {
-    let mut rig = Rig::new(Wanted::default());
+    let mut rig = Rig::new(both_wanted());
     install_server(&rig.dirs, "alpha", "1.0.0");
     rig.open();
 
@@ -232,7 +271,7 @@ fn remove_requires_inline_confirmation_and_cancels_on_enter() {
 
 #[test]
 fn cursor_movement_preserves_notice_until_new_action_or_dismiss() {
-    let mut rig = Rig::new(Wanted::default());
+    let mut rig = Rig::new(both_wanted());
     install_server(&rig.dirs, "alpha", "1.0.0");
     rig.open();
 
@@ -276,6 +315,7 @@ fn slash_filter_narrows_rows_by_name_kind_or_status_and_clamps_selection() {
             rev: None,
             ..Default::default()
         }],
+        servers: vec!["omega".to_owned()],
         ..Wanted::default()
     };
     let mut rig = Rig::new(wanted);
@@ -292,7 +332,7 @@ fn slash_filter_narrows_rows_by_name_kind_or_status_and_clamps_selection() {
     assert_eq!(rig.screen.selected(), 0);
     let text = rig.text();
     assert!(text.contains("alpha"), "{text}");
-    assert!(!text.contains("omega"), "{text}");
+    assert!(!text.contains("Omega"), "{text}");
     assert!(!text.contains("toy"), "{text}");
     assert!(text.contains("[/alpha: 1/3]"), "{text}");
 
@@ -302,7 +342,7 @@ fn slash_filter_narrows_rows_by_name_kind_or_status_and_clamps_selection() {
     assert!(rig.text().contains("[/alpha: 1/3]"));
     rig.screen
         .handle_key_inner(KeyPress::new(KeyCode::Esc, KeyModifiers::NONE));
-    assert!(rig.text().contains("omega"));
+    assert!(rig.text().contains("Omega"));
 
     // Filter by kind ("plugin").
     rig.press('/');
@@ -322,12 +362,12 @@ fn slash_filter_narrows_rows_by_name_kind_or_status_and_clamps_selection() {
     }
     let by_status = rig.text();
     assert!(by_status.contains("alpha"), "{by_status}");
-    assert!(!by_status.contains("omega"), "{by_status}");
+    assert!(!by_status.contains("Omega"), "{by_status}");
 }
 
 #[test]
 fn closing_screen_keeps_interactive_job_progress_events_flowing() {
-    let mut rig = Rig::new(Wanted::default());
+    let mut rig = Rig::new(both_wanted());
     install_server(&rig.dirs, "alpha", "1.0.0");
     rig.open();
 
@@ -344,116 +384,67 @@ fn closing_screen_keeps_interactive_job_progress_events_flowing() {
     assert!(matches!(events[1].kind, ProgressKind::End { .. }));
 }
 
-/// Regression: a 40-column window cut every name to 4 letters to show the
-/// version, so `markdown` and `markdown_inline` looked the same.
-#[test]
-fn narrow_windows_drop_the_version_and_the_kind_before_cutting_names() {
-    let mut rig = Rig::with_catalogs(Wanted::default(), NARROW_CATALOG);
-    rig.open();
-    let row_at = |cols: u16| {
-        let mut grid = CellGrid::new(cols, 20);
-        rig.screen.render_into_grid(&mut grid, &UiTheme::default());
-        (0..20)
-            .map(|r| grid.row_text(r))
-            .find(|r| r.contains("rust_an"))
-            .unwrap_or_else(|| panic!("no rust_analyzer at {cols} columns"))
-    };
-    let wide = row_at(60);
-    for text in ["rust_analyzer", "srv", "available", "2026-04-01-d"] {
-        assert!(wide.contains(text), "{wide:?}");
-    }
-    let medium = row_at(40);
-    assert!(
-        medium.contains("rust_analyzer srv  available"),
-        "{medium:?}"
-    );
-    assert!(!medium.contains("2026"), "{medium:?}");
-    let narrow = row_at(28);
-    assert!(narrow.contains("rust_an available"), "{narrow:?}");
-    assert!(!narrow.contains("srv"), "{narrow:?}");
-}
-
 #[test]
 fn filter_mode_sets_bar_cursor_and_restores_block_cursor_on_exit_and_confirm() {
-    let mut rig = Rig::new(Wanted::default());
+    let mut rig = Rig::new(both_wanted());
     install_server(&rig.dirs, "alpha", "1.0.0");
     rig.open();
-    let theme = UiTheme::default();
+    let cursor = |rig: &Rig| {
+        let (grid, _) = screen(rig, 80, 24);
+        let (row, col) = grid.cursor_pos().unwrap();
+        (row, col, grid.cursor_shape(), grid.row_text(row))
+    };
+    let block = ruvi_tui::ui::CursorShape::Block;
+    let bar = ruvi_tui::ui::CursorShape::Bar;
 
-    // List browsing parks a Block cursor on the selected row and tracks movement.
-    let mut grid = CellGrid::new(80, 24);
-    rig.screen.render_into_grid(&mut grid, &theme);
-    let alpha_row = (0..24)
-        .find(|&r| grid.row_text(r).contains("❯ alpha"))
-        .unwrap();
-    let marker_col = u16::try_from(
-        grid.row_text(alpha_row)
-            .chars()
-            .position(|c| c == '❯')
-            .unwrap(),
-    )
-    .unwrap();
-    assert_eq!(grid.cursor_pos(), Some((alpha_row, marker_col)));
-    assert_eq!(grid.cursor_shape(), ruvi_tui::ui::CursorShape::Block);
-
+    // Browsing parks a Block cursor on the selected row and follows it.
+    let (alpha_row, left, shape, line) = cursor(&rig);
+    assert!(line.contains("Alpha") && shape == block, "{line}");
     rig.press('j');
-    rig.screen.render_into_grid(&mut grid, &theme);
-    let omega_row = (0..24)
-        .find(|&r| grid.row_text(r).contains("❯ omega"))
-        .unwrap();
-    assert_eq!(grid.cursor_pos(), Some((omega_row, marker_col)));
-    assert_eq!(grid.cursor_shape(), ruvi_tui::ui::CursorShape::Block);
+    let (_, col, shape, line) = cursor(&rig);
+    assert!(line.contains("Omega") && shape == block, "{line}");
+    assert_eq!(col, left);
+    rig.press('k');
 
-    // `/` switches to a Bar cursor right after `/` in the footer and tracks wide chars.
+    // `/` puts a Bar cursor right after it, past wide characters too.
     rig.press('/');
-    rig.screen.render_into_grid(&mut grid, &theme);
-    let footer_row = (0..24)
-        .find(|&r| grid.row_text(r).contains("/  (Enter keep"))
-        .unwrap();
-    assert_eq!(grid.cursor_pos(), Some((footer_row, marker_col + 1)));
-    assert_eq!(grid.cursor_shape(), ruvi_tui::ui::CursorShape::Bar);
-
+    let (footer, col, shape, _) = cursor(&rig);
+    assert_eq!((col, shape), (left, bar));
     for ch in ['a', '日'] {
         rig.press(ch);
     }
-    rig.screen.render_into_grid(&mut grid, &theme);
-    // `/` (1) + `a` (1) + `日` (2) = 4 columns from base_col.
-    assert_eq!(grid.cursor_pos(), Some((footer_row, marker_col + 4)));
-    assert_eq!(grid.cursor_shape(), ruvi_tui::ui::CursorShape::Bar);
-
+    assert_eq!(cursor(&rig).1, left + 3);
     rig.screen
         .handle_key_inner(KeyPress::new(KeyCode::Backspace, KeyModifiers::NONE));
-    rig.screen.render_into_grid(&mut grid, &theme);
-    assert_eq!(grid.cursor_pos(), Some((footer_row, marker_col + 2)));
-    assert_eq!(grid.cursor_shape(), ruvi_tui::ui::CursorShape::Bar);
+    assert_eq!(cursor(&rig).1, left + 1);
 
-    // `Enter` exits filter mode back to a Block cursor on the selected list row.
-    rig.screen
-        .handle_key_inner(KeyPress::new(KeyCode::Enter, KeyModifiers::NONE));
-    rig.screen.render_into_grid(&mut grid, &theme);
-    assert_eq!(grid.cursor_shape(), ruvi_tui::ui::CursorShape::Block);
-    assert_eq!(grid.cursor_pos(), Some((alpha_row, marker_col)));
+    // `Enter` and `Esc` go back to the row.
+    for key in [KeyCode::Enter, KeyCode::Esc] {
+        rig.screen
+            .handle_key_inner(KeyPress::new(key, KeyModifiers::NONE));
+        let (row, col, shape, _) = cursor(&rig);
+        assert_eq!((row, col, shape), (alpha_row, left, block));
+        rig.press('/');
+    }
 
-    // `Esc` from filter mode also restores Block cursor.
-    rig.press('/');
     rig.screen
         .handle_key_inner(KeyPress::new(KeyCode::Esc, KeyModifiers::NONE));
-    rig.screen.render_into_grid(&mut grid, &theme);
-    assert_eq!(grid.cursor_shape(), ruvi_tui::ui::CursorShape::Block);
-    assert_eq!(grid.cursor_pos(), Some((alpha_row, marker_col)));
 
-    // `X` remove confirmation parks Block cursor on the footer prompt.
+    // A question parks the Block cursor on itself.
     rig.press('X');
-    rig.screen.render_into_grid(&mut grid, &theme);
-    assert_eq!(grid.cursor_pos(), Some((footer_row, marker_col)));
-    assert_eq!(grid.cursor_shape(), ruvi_tui::ui::CursorShape::Block);
+    let (row, col, shape, line) = cursor(&rig);
+    assert!(
+        row >= footer - 1 && line.contains("Remove server alpha?"),
+        "{line}"
+    );
+    assert_eq!((col, shape), (left - 1, block));
 }
 
 #[test]
 fn tiny_viewports_render_compact_fallback_and_remain_dismissible() {
     let theme = UiTheme::default();
     for (w, h, expected) in [(19, 7, "Esc/q"), (12, 4, "Esc/q"), (4, 2, "Esc")] {
-        let mut rig = Rig::new(Wanted::default());
+        let mut rig = Rig::new(both_wanted());
         rig.open();
         let mut grid = CellGrid::new(w, h);
         rig.screen.render_into_grid(&mut grid, &theme);
@@ -472,7 +463,7 @@ fn tiny_viewports_render_compact_fallback_and_remain_dismissible() {
         );
     }
 
-    let mut rig = Rig::new(Wanted::default());
+    let mut rig = Rig::new(both_wanted());
     rig.open();
     let mut tiny = CellGrid::new(1, 1);
     rig.screen.render_into_grid(&mut tiny, &theme);

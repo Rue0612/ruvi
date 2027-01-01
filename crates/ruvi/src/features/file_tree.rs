@@ -5,14 +5,15 @@
 //! - Scoped [`KeyScope::Popup`] keymap resolution isolated from [`ruvi_modal::ModalEngine`]
 //! - Safe filesystem CRUD (`a` create, `r` rename, `d` trash delete, `c`/`x`/`p` copy/cut/paste,
 //!   `y` yank path, `H` toggle dotfiles, `/` incremental filter, `R` refresh)
-//! - Rounded floating window rendering into [`CellGrid`] with C0/C1/BiDi sanitization
+//! - Rounded floating window rendering into [`ruvi_tui::ui::CellGrid`] with C0/C1/BiDi sanitization
 
 use std::collections::BTreeSet;
 use std::fs::{self, OpenOptions};
 use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
+use std::sync::Arc;
 
-use crate::plugin::{LoadOn, PluginContext, PluginSpec};
+use crate::plugin::{EventKind, LoadOn, PluginContext, PluginSpec};
 use ruvi_core::display_map::{char_display_width, grapheme_display_width};
 use ruvi_core::editor::FloatId;
 use ruvi_core::list_scroll::{default_scrolloff, editor_scrolloff, list_scroll};
@@ -21,20 +22,34 @@ use ruvi_modal::keymap_spec::DefaultBinding;
 use ruvi_modal::{Action, CommandId, KeyCode, KeyPress, KeyResolution, KeyScope, KeymapRegistry};
 /// Re-exported: the statusline uses the same file icons.
 pub use ruvi_tui::ui::file_icon;
-use ruvi_tui::ui::{
-    CellGrid, CellModifiers, Color, MouseButton, MouseEvent, MouseKind, sanitize_text,
-};
+use ruvi_tui::ui::responsive::wrap_text;
+use ruvi_tui::ui::{MouseButton, MouseEvent, MouseKind, sanitize_text};
 
+#[path = "file_tree_copy.rs"]
+mod copy;
+#[path = "file_tree_found.rs"]
+mod found;
+#[path = "file_tree_hints.rs"]
+mod hints;
+#[path = "file_tree_input.rs"]
+mod input;
+#[path = "file_tree_layout.rs"]
+mod layout;
+#[path = "file_tree_marks.rs"]
+mod marks;
 #[path = "file_tree_menu.rs"]
 mod menu;
 #[path = "file_tree_plugin.rs"]
 mod plugin;
+#[path = "file_tree_preview.rs"]
+pub mod preview;
 #[path = "file_tree_render.rs"]
 mod render;
+#[path = "file_tree_sidebar.rs"]
+pub mod sidebar;
+pub use found::Lister;
+pub use marks::Wake;
 
-const MAX_RENDER_WIDTH: u16 = 64;
-const MIN_RENDER_WIDTH: u16 = 30;
-const MIN_RENDER_HEIGHT: u16 = 10;
 /// Entries moved per mouse wheel notch inside the tree.
 const MOUSE_WHEEL_ENTRIES: usize = 3;
 
@@ -63,6 +78,8 @@ pub enum FileTreeOutcome {
     Close,
     /// User activated a file to open in the active editor window.
     OpenFile(PathBuf),
+    /// User asked for the `:` command line.
+    CommandLine,
     /// User yanked an entry's path (`y`) for clipboard/register storage.
     YankPath(String),
     /// An entry was renamed or moved on disk.
@@ -138,6 +155,8 @@ const fn row(
 const TREE_OPEN: &str = "Open file or toggle folder";
 const TREE_PARENT: &str = "Collapse folder or go to parent";
 const TREE_CLOSE: &str = "Close file tree";
+const TREE_LEAVE: &str = "Go from the sidebar to the code";
+const TREE_COMMAND: &str = "Open the command line";
 const TREE_DOWN: &str = "Move down";
 const TREE_UP: &str = "Move up";
 
@@ -153,11 +172,15 @@ pub(crate) const KEYS_GLOBAL: &[DefaultBinding] = &[row(
 pub(crate) const KEYS_POPUP: &[DefaultBinding] = &[
     row(CONTEXT, "<Bslash>", "file_tree.close", TREE_CLOSE),
     row(CONTEXT, "q", "file_tree.close", TREE_CLOSE),
+    row(CONTEXT, "<C-Right>", "file_tree.leave", TREE_LEAVE),
+    row(CONTEXT, "<C-w>l", "file_tree.leave", TREE_LEAVE),
+    row(CONTEXT, "<C-w>w", "file_tree.leave", TREE_LEAVE),
+    row(CONTEXT, ":", "file_tree.command_line", TREE_COMMAND),
     row(
         CONTEXT,
         "<Esc>",
         "file_tree.dismiss",
-        "Clear filter or close file tree",
+        "Clear filter, then leave the sidebar or close",
     ),
     row(CONTEXT, "j", "file_tree.down", TREE_DOWN),
     row(CONTEXT, "<Down>", "file_tree.down", TREE_DOWN),
@@ -213,6 +236,18 @@ pub struct FileTree {
     /// The menu of a right click on an entry.
     menu: Option<ContextMenu>,
     trash_backend: Box<dyn TrashBackend>,
+    /// The Git mark of each file shown.
+    marks: marks::Marks,
+    /// The browsing keys written at the foot.
+    hints: hints::Hints,
+    /// Entries shown before the filter narrowed them.
+    unfiltered: usize,
+    /// The tree as a sidebar (`file_tree_layout`).
+    side: sidebar::Side,
+    /// The files of closed folders, for the filter.
+    search: found::Search,
+    /// The selected file's text (`file_tree_layout = "preview"`).
+    preview: preview::Preview,
 }
 
 impl FileTree {
@@ -240,7 +275,24 @@ impl FileTree {
             status_is_error: false,
             menu: None,
             trash_backend: Box::new(OsTrashBackend),
+            marks: marks::Marks::default(),
+            hints: hints::default_hints(),
+            unfiltered: 0,
+            side: sidebar::Side::default(),
+            search: found::Search::default(),
+            preview: preview::Preview::default(),
         }
+    }
+
+    /// Shows Git marks, and calls `wake` when new ones are ready.
+    pub fn set_wake(&mut self, wake: Wake) {
+        self.marks.set_wake(wake);
+    }
+
+    /// Lets the filter search closed folders, with `lister` run on a thread
+    /// that calls `wake` when it is done.
+    pub fn set_search(&mut self, lister: Lister, wake: Wake) {
+        self.search.set_host(lister, wake);
     }
 
     /// Returns `true` when the file tree popup is open.
@@ -255,6 +307,7 @@ impl FileTree {
             self.set_root_internal(new_root);
         }
         self.open = true;
+        self.side.focused = true;
         self.pending_keys.clear();
         self.prompt = None;
         self.clear_status();
@@ -281,11 +334,14 @@ impl FileTree {
         self.prompt = None;
         self.clear_status();
         self.menu = None;
+        self.preview.clear();
     }
 
     /// Toggles the file tree open or closed.
     pub fn toggle(&mut self, root: Option<PathBuf>) {
-        if self.open {
+        if self.open && !self.side.has_keys() {
+            self.focus();
+        } else if self.open {
             if let Some(new_root) = root
                 && new_root != self.root
             {
@@ -299,11 +355,17 @@ impl FileTree {
         }
     }
 
-    /// Re-roots the tree when the active tab's root changed.
-    pub fn follow_tab_root(&mut self, tab_root: Option<&Path>) {
-        if let Some(root) = self.tab_root.follow(tab_root) {
-            self.set_root_internal(root);
+    /// Re-roots the tree when the active tab's root changed, and says whether
+    /// it did.
+    pub fn follow_tab_root(&mut self, tab_root: Option<&Path>) -> bool {
+        let Some(root) = self.tab_root.follow(tab_root) else {
+            return false;
+        };
+        self.set_root_internal(root);
+        if self.open {
+            self.refresh();
         }
+        true
     }
 
     /// Returns the [`FloatId`] associated with this file tree popup.
@@ -399,7 +461,13 @@ impl FileTree {
                     self.refresh();
                     return FileTreeOutcome::None;
                 }
-                if apply_text_edit_key(input, cursor, key) {
+                if key.modifiers.ctrl && matches!(key.code, KeyCode::Char('n' | 'p')) {
+                    self.selected = if key.code == KeyCode::Char('n') {
+                        (self.selected + 1).min(self.entries.len().saturating_sub(1))
+                    } else {
+                        self.selected.saturating_sub(1)
+                    };
+                } else if apply_text_edit_key(input, cursor, key) {
                     self.filter_query.clone_from(input);
                     self.refresh();
                     self.select_first_direct_match();
@@ -542,11 +610,21 @@ impl FileTree {
                 } else if self.status_message.is_some() {
                     self.clear_status();
                     FileTreeOutcome::None
+                } else if self.side.is_docked() {
+                    self.leave();
+                    FileTreeOutcome::None
                 } else {
                     self.close();
                     FileTreeOutcome::Close
                 }
             }
+            "file_tree.leave" => {
+                if self.side.is_docked() {
+                    self.leave();
+                }
+                FileTreeOutcome::None
+            }
+            "file_tree.command_line" => FileTreeOutcome::CommandLine,
             "file_tree.down" => {
                 self.clear_status();
                 if !self.entries.is_empty() && self.selected + 1 < self.entries.len() {
@@ -669,11 +747,15 @@ impl FileTree {
                 let cursor = input.len();
                 self.pending_keys.clear();
                 self.prompt = Some(PromptState::Filter { input, cursor });
+                self.search.list(&self.root, self.show_hidden);
                 FileTreeOutcome::None
             }
             "file_tree.refresh" => {
                 self.clear_status();
-                self.refresh();
+                if !self.filter_query.is_empty() {
+                    self.search.list(&self.root, self.show_hidden);
+                }
+                self.reread();
                 FileTreeOutcome::None
             }
             _ => FileTreeOutcome::None,
@@ -703,14 +785,14 @@ impl FileTree {
             return self.menu_mouse(mouse, (term_cols, term_rows));
         }
         self.menu = None;
-        let geom = compute_float_geometry(term_cols, term_rows);
-        let inside = mouse.column >= geom.col
-            && mouse.column < geom.col.saturating_add(geom.width)
-            && mouse.row >= geom.row
-            && mouse.row < geom.row.saturating_add(geom.height);
+        let area = self.layout(term_cols, term_rows).area;
+        let inside = mouse.column >= area.col
+            && mouse.column < area.col.saturating_add(area.width)
+            && mouse.row >= area.row
+            && mouse.row < area.row.saturating_add(area.height);
 
         match mouse.kind {
-            MouseKind::Down(MouseButton::Left) if !inside => {
+            MouseKind::Down(MouseButton::Left) if !inside && !self.side.is_docked() => {
                 self.close();
                 Some(FileTreeOutcome::Close)
             }
@@ -730,6 +812,16 @@ impl FileTree {
                 Some(FileTreeOutcome::None)
             }
             MouseKind::ScrollDown | MouseKind::ScrollUp if inside => {
+                // Over the file's text, the wheel moves the text.
+                let lines = MOUSE_WHEEL_ENTRIES.cast_signed();
+                let lines = if mouse.kind == MouseKind::ScrollDown {
+                    lines
+                } else {
+                    -lines
+                };
+                if self.preview.wheel(mouse, lines) {
+                    return Some(FileTreeOutcome::None);
+                }
                 if self.entries.is_empty() {
                     return None;
                 }
@@ -749,11 +841,9 @@ impl FileTree {
         }
     }
 
-    /// Number of entry rows the popup shows on a `term_cols` x `term_rows` screen.
+    /// Number of entry rows the box shows on a `term_cols` x `term_rows` screen.
     fn list_rows(&self, term_cols: u16, term_rows: u16) -> usize {
-        let geom = compute_float_geometry(term_cols, term_rows);
-        let inner_rows = usize::from(geom.height.saturating_sub(2));
-        inner_rows.saturating_sub(self.bottom_bar_rows(inner_rows))
+        usize::from(self.layout(term_cols, term_rows).list.height)
     }
 
     /// First visible entry when the list shows `list_rows` entries.
@@ -779,15 +869,13 @@ impl FileTree {
     /// Maps a screen cell to the index of the entry drawn there, if any. Also pins the
     /// current scroll so selecting a visible entry never makes the list jump.
     fn entry_at(&mut self, col: u16, row: u16, term_cols: u16, term_rows: u16) -> Option<usize> {
-        let geom = compute_float_geometry(term_cols, term_rows);
-        let inner_left = geom.col.saturating_add(1);
-        let inner_right = geom.col.saturating_add(geom.width).saturating_sub(1);
-        let first_row = geom.row.saturating_add(1);
-        if col < inner_left || col >= inner_right || row < first_row {
+        let layout = self.layout(term_cols, term_rows);
+        let (area, list) = (layout.row, layout.list);
+        if col < area.col || col >= area.col.saturating_add(area.width) || row < list.row {
             return None;
         }
-        let list_rows = self.list_rows(term_cols, term_rows);
-        let rel = usize::from(row - first_row);
+        let list_rows = usize::from(list.height);
+        let rel = usize::from(row - list.row);
         if rel >= list_rows {
             return None;
         }
@@ -811,7 +899,14 @@ impl FileTree {
         }
     }
 
-    fn refresh(&mut self) {
+    /// Reads the open folders and the marks again, since files may have changed.
+    pub fn reread(&mut self) {
+        self.marks.forget();
+        self.refresh();
+    }
+
+    /// Reads the open folders again.
+    pub fn refresh(&mut self) {
         let prev_selected = self.entries.get(self.selected).map(|e| e.path.clone());
         let mut rebuilt = Vec::new();
         let mut visited = BTreeSet::new();
@@ -822,6 +917,17 @@ impl FileTree {
         let query_lower = self.filter_query.to_lowercase();
         self.collect_dir_entries(&self.root, 0, &query_lower, &mut visited, &mut rebuilt);
         self.entries = rebuilt;
+        if query_lower.is_empty() {
+            self.unfiltered = self.entries.len();
+        } else {
+            self.search.list_once(&self.root, self.show_hidden);
+            self.add_found(&query_lower);
+        }
+        let files = self.entries.iter().filter(|e| !e.is_dir);
+        let files = files.map(|e| e.path.clone()).collect();
+        // While the filter is typed, what was read is still good.
+        self.marks
+            .request(&self.root, files, self.filter_query.is_empty());
 
         if let Some(prev) = prev_selected
             && let Some(idx) = self.entries.iter().position(|e| e.path == prev)
@@ -924,7 +1030,12 @@ impl FileTree {
             return FileTreeOutcome::None;
         };
         if entry.is_dir {
-            if self.expanded_dirs.contains(&entry.path) {
+            // In what the filter found, a folder is opened for good.
+            if !self.filter_query.is_empty() {
+                self.filter_query.clear();
+                self.expand_ancestors(&entry.path);
+                self.expanded_dirs.insert(entry.path.clone());
+            } else if self.expanded_dirs.contains(&entry.path) {
                 self.expanded_dirs.remove(&entry.path);
             } else {
                 self.expanded_dirs.insert(entry.path.clone());
@@ -941,7 +1052,7 @@ impl FileTree {
         let Some(entry) = self.entries.get(self.selected).cloned() else {
             return;
         };
-        if entry.is_dir && entry.expanded {
+        if entry.is_dir && entry.expanded && self.filter_query.is_empty() {
             self.expanded_dirs.remove(&entry.path);
             self.refresh();
             self.select_path(&entry.path);
@@ -1068,7 +1179,7 @@ impl FileTree {
         if is_cut {
             if let Err(err) = fs::rename(&src, &dest) {
                 if err.kind() == ErrorKind::CrossesDevices {
-                    if let Err(copy_err) = copy_entry_safely(&src, &dest, src_meta.is_dir()) {
+                    if let Err(copy_err) = copy::copy_entry(&src, &dest) {
                         return self.set_error(format!("Move failed: {copy_err}"));
                     }
                     let rm_res = if src_meta.is_dir() {
@@ -1094,7 +1205,7 @@ impl FileTree {
                 new_path: dest,
             }
         } else {
-            if let Err(err) = copy_entry_safely(&src, &dest, src_meta.is_dir()) {
+            if let Err(err) = copy::copy_entry(&src, &dest) {
                 return self.set_error(format!("Copy failed: {err}"));
             }
             self.expand_ancestors(&dest);
@@ -1161,40 +1272,32 @@ impl FileTree {
         }
     }
 
-    /// Arrow column + icon (+ trailing space) drawn before an entry's name.
-    ///
-    /// Files get a blank placeholder as wide as a folder's expand arrow, so file icons
-    /// line up with sibling folder icons (like `neo-tree`/`nvim-tree`).
+    /// Icon (+ blanks) drawn before an entry's name: two after a Nerd Font
+    /// icon, which many terminals draw wider than its cell. Without a Nerd
+    /// Font an arrow stands for a folder, and files are indented as much.
     fn entry_icon(&self, entry: &FileTreeEntry) -> String {
-        if self.have_nerd_font {
-            if entry.is_dir {
-                if entry.expanded {
-                    "\u{25BE} \u{e5fe} ".to_owned()
-                } else {
-                    "\u{25B8} \u{e5ff} ".to_owned()
-                }
-            } else {
-                format!("  {} ", file_icon(&entry.name).0)
-            }
-        } else if entry.is_dir {
-            if entry.expanded {
-                "v ".to_owned()
-            } else {
-                "> ".to_owned()
-            }
-        } else {
-            "  ".to_owned()
+        match (self.have_nerd_font, entry.is_dir, entry.expanded) {
+            (true, true, true) => "\u{e5fe}  ".to_owned(),
+            (true, true, false) => "\u{e5ff}  ".to_owned(),
+            (true, false, _) => format!("{}  ", file_icon(&entry.name).0),
+            (false, true, true) => "v ".to_owned(),
+            (false, true, false) => "> ".to_owned(),
+            (false, false, _) => "  ".to_owned(),
         }
     }
 
     fn box_title(&self) -> String {
-        let name = self
-            .root
+        self.root
             .file_name()
             .and_then(|n| n.to_str())
             .filter(|s| !s.is_empty())
-            .unwrap_or("File Tree");
-        format!("Files: {name}")
+            .unwrap_or("File Tree")
+            .to_owned()
+    }
+
+    /// Whether the filter field is shown: only once it is asked for.
+    fn shows_filter(&self) -> bool {
+        matches!(self.prompt, Some(PromptState::Filter { .. })) || !self.filter_query.is_empty()
     }
 
     fn clear_status(&mut self) {
@@ -1225,29 +1328,53 @@ impl FileTree {
     fn empty_state_message(&self) -> String {
         if self.filter_query.is_empty() {
             "Empty directory".to_owned()
+        } else if self.search.is_listing() {
+            "Searching\u{2026}".to_owned()
         } else {
             format!("No matches for \"{}\"", sanitize_text(&self.filter_query))
         }
     }
 
-    fn has_bottom_bar(&self) -> bool {
-        self.prompt.is_some() || !self.filter_query.is_empty() || self.status_message.is_some()
-    }
-
-    fn bottom_bar_rows(&self, inner_rows: usize) -> usize {
-        if !self.has_bottom_bar() || inner_rows < 2 {
-            0
-        } else if self.prompt_error().is_some() && inner_rows >= 3 {
-            2
+    /// How much the filter found, out of how much it searched.
+    fn filter_count(&self) -> String {
+        // With the list of files, only files count: it holds no folders.
+        let listed = self.search.files(&self.root).map(<[String]>::len);
+        let found = self
+            .entries
+            .iter()
+            .filter(|e| e.direct_match && (listed.is_none() || !e.is_dir))
+            .count();
+        let total = listed.unwrap_or(self.unfiltered);
+        let more = if found >= found::MOST_FOUND { "+" } else { "" };
+        let listing = if self.search.is_listing() {
+            "\u{2026}"
         } else {
-            1
-        }
+            ""
+        };
+        format!("{found}{more} of {total}{listing}")
     }
 
-    fn format_bottom_bar_text(&self) -> String {
+    /// Rows under the entries, `width` columns wide: a prompt or a message,
+    /// and its error.
+    fn note_rows(&self, width: u16) -> u16 {
+        let rows = match &self.prompt {
+            Some(PromptState::Filter { .. }) => 0,
+            Some(_) if self.prompt_error().is_some() => 2,
+            Some(PromptState::DeleteConfirm { .. }) => self.note_lines(width).len(),
+            Some(_) => 1,
+            None if self.status_message.is_some() => self.note_lines(width).len(),
+            None => 0,
+        };
+        u16::try_from(rows).unwrap_or(u16::MAX)
+    }
+
+    /// The message, wrapped: a name about to be trashed is never cut off.
+    fn note_lines(&self, width: u16) -> Vec<String> {
+        wrap_text(&sanitize_text(&self.note_text()), usize::from(width.max(1)))
+    }
+
+    fn note_text(&self) -> String {
         match &self.prompt {
-            Some(PromptState::Create { input, .. }) => format!("Create: {input}"),
-            Some(PromptState::Rename { input, .. }) => format!("Rename: {input}"),
             Some(PromptState::DeleteConfirm { target, is_dir }) => {
                 let name = target.file_name().map_or_else(
                     || target.to_string_lossy().into_owned(),
@@ -1256,20 +1383,11 @@ impl FileTree {
                 let suffix = if *is_dir { "/" } else { "" };
                 format!("Trash {name}{suffix}? [y/N]")
             }
-            Some(PromptState::Filter { input, .. }) => format!("/{input}"),
-            None => {
-                if let Some(msg) = &self.status_message {
-                    sanitize_text(msg).into_owned()
-                } else if !self.filter_query.is_empty() {
-                    format!("Filter: {}", sanitize_text(&self.filter_query))
-                } else {
-                    String::new()
-                }
-            }
+            _ => self.status_message.clone().unwrap_or_default(),
         }
     }
 
-    fn active_text_prompt(&self) -> Option<(&'static str, &str, usize)> {
+    fn path_prompt(&self) -> Option<(&'static str, &str, usize)> {
         match &self.prompt {
             Some(PromptState::Create { input, cursor, .. }) => {
                 Some(("Create: ", input.as_str(), *cursor))
@@ -1277,90 +1395,16 @@ impl FileTree {
             Some(PromptState::Rename { input, cursor, .. }) => {
                 Some(("Rename: ", input.as_str(), *cursor))
             }
-            Some(PromptState::Filter { input, cursor }) => Some(("/", input.as_str(), *cursor)),
-            Some(PromptState::DeleteConfirm { .. }) | None => None,
+            _ => None,
         }
     }
-}
 
-struct FloatGeometry {
-    row: u16,
-    col: u16,
-    width: u16,
-    height: u16,
-}
-
-fn compute_float_geometry(term_cols: u16, term_rows: u16) -> FloatGeometry {
-    let scaled_w = u16::try_from(u32::from(term_cols) * 70 / 100).unwrap_or(MAX_RENDER_WIDTH);
-    let max_w = MAX_RENDER_WIDTH.min(term_cols);
-    let min_w = MIN_RENDER_WIDTH.min(max_w);
-    let width = scaled_w.clamp(min_w, max_w);
-
-    let max_h = term_rows.saturating_sub(4).max(4).min(term_rows);
-    let min_h = MIN_RENDER_HEIGHT.min(max_h);
-    let scaled_h = u16::try_from(u32::from(term_rows) * 75 / 100).unwrap_or(max_h);
-    let height = scaled_h.clamp(min_h, max_h);
-
-    let row = term_rows.saturating_sub(height) / 2;
-    let col = term_cols.saturating_sub(width) / 2;
-
-    FloatGeometry {
-        row,
-        col,
-        width,
-        height,
+    fn filter_prompt(&self) -> Option<(&'static str, &str, usize)> {
+        match &self.prompt {
+            Some(PromptState::Filter { input, cursor }) => Some(("", input.as_str(), *cursor)),
+            _ => None,
+        }
     }
-}
-
-fn fill_row(grid: &mut CellGrid, row: u16, start_col: u16, cols: usize, fg: Color, bg: Color) {
-    for offset in 0..cols {
-        let c = start_col.saturating_add(u16::try_from(offset).unwrap_or(u16::MAX));
-        if c >= grid.width() {
-            break;
-        }
-        grid.set_cell_with_char(row, c, ' ', fg, bg, None, CellModifiers::NONE);
-    }
-}
-
-#[expect(
-    clippy::too_many_arguments,
-    reason = "grid writer takes explicit coordinates, column budget, text, and cell styling"
-)]
-pub(crate) fn write_sanitized_graphemes(
-    grid: &mut CellGrid,
-    row: u16,
-    base_col: u16,
-    start_offset: usize,
-    max_cols: usize,
-    raw: &str,
-    fg: Color,
-    bg: Color,
-    modifiers: CellModifiers,
-) -> usize {
-    let clean = sanitize_text(raw);
-    let mut off = start_offset;
-    let mut rest = clean.as_ref();
-    while let Some((grapheme, next)) = next_grapheme(rest) {
-        rest = next;
-        let gw = grapheme_display_width(grapheme, 0, 8);
-        if gw == 0 {
-            continue;
-        }
-        if off.saturating_add(gw) > max_cols {
-            break;
-        }
-        let col = base_col.saturating_add(u16::try_from(off).unwrap_or(0));
-        if col.saturating_add(u16::try_from(gw).unwrap_or(1)) > grid.width() {
-            break;
-        }
-        grid.set_cell(row, col, grapheme, fg, bg, None, modifiers);
-        for k in 1..gw {
-            let cont_col = col.saturating_add(u16::try_from(k).unwrap_or(0));
-            grid.set_continuation(row, cont_col, fg, bg, None, modifiers);
-        }
-        off += gw;
-    }
-    off
 }
 
 pub(crate) fn display_width(raw: &str) -> usize {
@@ -1426,13 +1470,26 @@ fn is_grapheme_extend(ch: char) -> bool {
 
 /// Lifecycle spec for the file tree: loaded on its first `file_tree.*` command.
 #[must_use]
-pub fn plugin_spec(root: PathBuf, float_id: FloatId, have_nerd_font: bool) -> PluginSpec {
+pub fn plugin_spec(
+    root: PathBuf,
+    float_id: FloatId,
+    have_nerd_font: bool,
+    wake: Wake,
+    lister: Lister,
+    pane: Box<dyn preview::Pane>,
+) -> PluginSpec {
     PluginSpec {
         name: PLUGIN_NAME,
         load_on: LoadOn::Lazy,
-        events: &[],
+        events: &[EventKind::BufWritePost],
         command_prefix: Some("file_tree"),
-        factory: Box::new(move || Box::new(FileTree::new(root, float_id, have_nerd_font))),
+        factory: Box::new(move || {
+            let mut tree = FileTree::new(root, float_id, have_nerd_font);
+            tree.set_search(lister, Arc::clone(&wake));
+            tree.set_wake(wake);
+            tree.set_pane(pane);
+            Box::new(tree)
+        }),
     }
 }
 
@@ -1580,47 +1637,34 @@ fn is_self_or_descendant(src_dir: &Path, dest_dir: &Path) -> bool {
     {
         return true;
     }
-    let norm_src = lexical_normalize(src_dir);
-    let norm_dest = lexical_normalize(dest_dir);
+    let norm_src = ruvi_core::path_util::lexical_normalize(src_dir);
+    let norm_dest = ruvi_core::path_util::lexical_normalize(dest_dir);
     norm_dest == norm_src || norm_dest.starts_with(&norm_src)
 }
 
-fn lexical_normalize(path: &Path) -> PathBuf {
-    let mut out = PathBuf::new();
-    for comp in path.components() {
-        match comp {
-            Component::CurDir => {}
-            Component::ParentDir => {
-                if !out.pop() {
-                    out.push(comp.as_os_str());
-                }
-            }
-            other => out.push(other.as_os_str()),
-        }
-    }
-    out
-}
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
 
-fn copy_entry_safely(src: &Path, dest: &Path, is_dir: bool) -> std::io::Result<()> {
-    if !is_dir {
-        fs::copy(src, dest)?;
-        return Ok(());
-    }
+    use super::is_self_or_descendant;
 
-    fs::create_dir_all(dest)?;
-    for entry_res in fs::read_dir(src)? {
-        let entry = entry_res?;
-        let child_src = entry.path();
-        let child_meta = fs::symlink_metadata(&child_src)?;
-        if child_meta.file_type().is_symlink() {
-            continue;
-        }
-        let child_dest = dest.join(entry.file_name());
-        if child_meta.is_dir() {
-            copy_entry_safely(&child_src, &child_dest, true)?;
-        } else if child_meta.is_file() {
-            fs::copy(&child_src, &child_dest)?;
-        }
+    #[test]
+    fn is_self_or_descendant_clamps_root_parent_traversal() {
+        assert!(is_self_or_descendant(
+            Path::new("/nonexistent_ruvi_src"),
+            Path::new("/../nonexistent_ruvi_src/child"),
+        ));
+        assert!(is_self_or_descendant(
+            Path::new("/nonexistent_ruvi_src/../.."),
+            Path::new("/nonexistent_ruvi_other"),
+        ));
+        assert!(is_self_or_descendant(
+            Path::new("/.."),
+            Path::new("/nonexistent_ruvi_other"),
+        ));
+        assert!(!is_self_or_descendant(
+            Path::new("/../nonexistent_ruvi_a"),
+            Path::new("/../nonexistent_ruvi_b"),
+        ));
     }
-    Ok(())
 }

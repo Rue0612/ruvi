@@ -6,17 +6,16 @@ mod needs;
 
 use needs::Need;
 use std::fs;
-use std::path::Path;
-use std::process::Command;
 
 use tempfile::tempdir;
 
-#[path = "challenger_regressions/pty.rs"]
-mod pty;
+#[expect(
+    dead_code,
+    reason = "each PTY test binary uses a subset of pty_support"
+)]
+mod pty_support;
 
-use pty::run_ruvi_pty_screen;
-
-const RUVI_BIN: &str = env!("CARGO_BIN_EXE_ruvi");
+use pty_support::run_pty_screen as run_ruvi_pty_screen;
 
 #[test]
 fn pty_theme_cycle_missing_parent_and_malformed_config_fall_back_gracefully() {
@@ -38,7 +37,7 @@ fn pty_theme_cycle_missing_parent_and_malformed_config_fall_back_gracefully() {
     // open over the statusline row when the screen is captured.
     assert!(scr1[8].contains("[No Name]") || scr1[..9].iter().any(|row| row.contains("quit")));
 
-    // Valid config pointing at cyclic theme -> falls back to builtin catppuccin-mocha
+    // Valid config pointing at cyclic theme -> falls back to the default theme
     fs::write(
         cfg_dir.join("config.toml"),
         "config_version = 2\ntheme = \"a\"\n[cmdline_completion]\nenabled = false\n",
@@ -355,6 +354,7 @@ fn wave2a_layout_degenerate_diff_scrollbind_and_sanitization() {
         col: 0,
         text: "qf\x1b[31m\u{009B}msg\u{202E}".to_owned(),
         severity: DiagSeverity::Error,
+        code: None,
     }]);
     let _qf_w = ed_sec.open_quickfix_window(QfWindowKind::Quickfix);
     ed_sec.sync_visible_viewports(100, 30, gutter_width);

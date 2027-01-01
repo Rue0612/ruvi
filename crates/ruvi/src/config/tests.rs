@@ -1,6 +1,9 @@
+use std::path::PathBuf;
+
 use tempfile::tempdir;
 
 use super::*;
+use std::fs;
 
 #[test]
 fn packages_run_gets_its_own_longer_timeout() {
@@ -52,8 +55,8 @@ fn layer1_defaults_match_rue_nvim_config() {
     assert_eq!(cfg.scrolloff, 10);
     assert!(cfg.confirm);
     assert!(cfg.autoread);
-    assert_eq!(cfg.theme, "catppuccin-mocha");
-    assert!(cfg.transparent_background);
+    assert_eq!(cfg.theme, "ruvi-dark");
+    assert_eq!(cfg.transparent_background, None);
     assert!(cfg.which_key);
     assert!(cfg.file_tree);
     assert!(cfg.lsp);
@@ -131,7 +134,7 @@ linger_ms = 500
     assert!(warn_ok.is_none());
     assert!(cfg_override.relativenumber);
     assert_eq!(cfg_override.timeoutlen, 450);
-    assert!(!cfg_override.transparent_background);
+    assert_eq!(cfg_override.transparent_background, Some(false));
     assert!(!cfg_override.file_tree);
     assert!(!cfg_override.lsp);
     assert_eq!(cfg_override.showtabline, 2);
@@ -261,9 +264,15 @@ fn search_and_indent_settings_come_from_config_toml() {
     assert!(!cfg.to_search_options().hlsearch);
     assert!(!cfg.to_search_options().wrapscan);
     let mut options = BufferOptions::default();
-    cfg.apply_indent_defaults(&mut options);
+    cfg.apply_buffer_defaults(&mut options);
     assert!(!options.expandtab);
     assert_eq!(options.shiftwidth, 2);
+
+    for (toml, ends_last_line) in [("", true), ("fixendofline = false", false)] {
+        let cfg: RuviConfig = toml::from_str(toml).unwrap();
+        cfg.apply_buffer_defaults(&mut options);
+        assert_eq!(options.insert_final_newline, ends_last_line, "{toml:?}");
+    }
 }
 
 /// New buffers get the config.toml indent, and a later `:set` on a buffer is
@@ -464,4 +473,20 @@ inccommand = "bogus"
     let summary = summary.unwrap();
     assert!(summary.contains("(+3 more, see the log)"), "{summary}");
     assert!(!summary.contains('\n'), "{summary}");
+}
+
+#[test]
+fn normalize_trust_path_clamps_root_parent_traversal() {
+    assert_eq!(
+        trusted_roots::normalize_trust_path(Path::new("/..")),
+        PathBuf::from("/")
+    );
+    assert_eq!(
+        trusted_roots::normalize_trust_path(Path::new("/nonexistent_ruvi_root/../..")),
+        PathBuf::from("/")
+    );
+    assert_eq!(
+        trusted_roots::normalize_trust_path(Path::new("/../nonexistent_ruvi_dir")),
+        PathBuf::from("/nonexistent_ruvi_dir")
+    );
 }

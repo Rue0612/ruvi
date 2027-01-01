@@ -8,6 +8,7 @@ use ruvi_tui::ui::{
 
 use super::super::{Hooks, PLUGIN_NAME, plugin_spec};
 use super::*;
+use crate::config::PickerLayout;
 use crate::keymaps::{Features, register_feature_defaults};
 use crate::plugin::PluginHost;
 
@@ -28,7 +29,12 @@ struct Rig {
 impl Rig {
     fn new() -> Self {
         let mut host = PluginHost::new();
-        host.register(plugin_spec(std::env::temp_dir(), false, Hooks::default()));
+        host.register(plugin_spec(
+            std::env::temp_dir(),
+            false,
+            PickerLayout::default(),
+            Hooks::default(),
+        ));
         assert!(host.load(PLUGIN_NAME));
         let picker = host.get_mut::<Picker>().unwrap();
         picker.open_tabs(vec![
@@ -96,7 +102,7 @@ fn close(tab: u64, save: bool) -> HostRequest {
 #[test]
 fn every_tab_is_listed_with_its_unsaved_mark() {
     let screen = Rig::new().screen();
-    assert!(screen.contains("/work/src/main.rs +"), "{screen}");
+    assert!(screen.contains("/work/src/main.rs ●"), "{screen}");
     assert!(screen.contains("Chat"), "{screen}");
 }
 

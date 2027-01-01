@@ -5,30 +5,21 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::super::card::{FlowCardState, FlowLayout, FlowPlace};
+use super::super::card::{FlowBorder, FlowCardState, FlowLayout, FlowPlace};
 use super::super::session::FlowSession;
-use super::around::{
-    CARD_COLUMN_GAP, MAX_CARD_WIDTH, MIN_CARD_WIDTH, ROWS, around_slot, behind, card_box,
-    card_rows, row_step,
+use super::around::{ROWS, around_slot, behind, card_box, card_rows, row_step};
+use super::columns::Columns;
+use super::follow::way_to;
+use super::{
+    MapLayout, MapLink, MapSizes, MapStep, MapView, MapZoom, afar, folder_row, folders, open_folder,
 };
-use super::{MapBox, MapLayout, MapLink, MapSizes, MapStep, MapView, MapZoom, afar};
 use crate::flow::FlowStyle;
 
 /// The middle of a map.
 const MIDDLE: FlowPlace = FlowPlace { column: 0, row: 0 };
-/// Columns of cards that share the view: the middle and one on each side.
-const COLUMNS: usize = 3;
-/// Width of a further column whose cards link to no more than the cards
-/// before them, such as the other team of a goal.
-const BEYOND_WIDTH: usize = 13;
-/// The least width that fits an agent's name beside what it is doing.
-const COMFORTABLE_WIDTH: usize = 24;
-/// The gaps between columns, and beside a narrow one, when room is short.
-const TIGHT_GAP: usize = 2;
 /// Free columns and rows round the outer map, where a line can go round its
 /// cards.
 const LANE: usize = 4;
-const BEYOND_GAP: usize = 1;
 
 fn card(session: &FlowSession, node: usize) -> Option<&FlowCardState> {
     session.nodes[node].card.as_ref()
@@ -38,13 +29,20 @@ fn card(session: &FlowSession, node: usize) -> Option<&FlowCardState> {
 pub(super) fn is_placed(session: &FlowSession) -> bool {
     let cards = session.nodes.iter().filter_map(|n| n.card.as_ref());
     let mut cards = cards;
-    cards.any(|c| c.map.is_some() || c.place.is_some() || c.opens.is_some())
+    !session.folders.is_empty()
+        || cards.any(|c| {
+            let is_open = c.border == FlowBorder::OpenFolder;
+            is_open || c.map.is_some() || c.place.is_some() || c.opens.is_some()
+        })
 }
 
 /// The nodes on map `name`; `None` is the outer one.
 pub(super) fn nodes_on(session: &FlowSession, name: Option<&str>) -> Vec<usize> {
     let on = |n: &usize| card(session, *n).and_then(|c| c.map.as_deref()) == name;
-    (0..session.nodes.len()).filter(on).collect()
+    let nodes = (0..session.nodes.len()).filter(on);
+    nodes
+        .filter(|n| !folders::only_on_timeline(session, *n))
+        .collect()
 }
 
 /// Whether map `name` has cards.
@@ -58,9 +56,15 @@ pub(super) fn opened_by<'a>(session: &'a FlowSession, id: &str) -> Option<&'a st
     exists(session, Some(opens)).then_some(opens)
 }
 
+/// Whether node `at` opens the map it is on: on a board that is the way to
+/// it, and on the map there is nothing to enter.
+pub(super) fn opens_its_own(session: &FlowSession, at: usize) -> bool {
+    card(session, at).is_some_and(|c| c.opens.is_some() && c.opens == c.map)
+}
+
 /// The nodes of map `name`, each in its place. One without a place, or whose
 /// place is taken, gets the free one nearest to the middle.
-fn cards_of(session: &FlowSession, name: Option<&str>) -> Vec<(usize, FlowPlace)> {
+pub(super) fn cards_of(session: &FlowSession, name: Option<&str>) -> Vec<(usize, FlowPlace)> {
     let nodes = nodes_on(session, name);
     let mut taken = BTreeSet::new();
     let mut placed = BTreeMap::new();
@@ -93,152 +97,15 @@ fn cards_of(session: &FlowSession, name: Option<&str>) -> Vec<(usize, FlowPlace)
 /// The node to start on in map `name`: the first that needs attention, else
 /// the one in the middle.
 pub(super) fn first_to_see(session: &FlowSession, name: Option<&str>) -> Option<String> {
+    if let Some(first) = open_folder::first_to_see(session, name) {
+        return Some(session.nodes[first].id.clone());
+    }
     let cards = cards_of(session, name);
     let waits = |n: usize| card(session, n).is_some_and(|c| c.style == FlowStyle::Warn);
     let around = cards.iter().find(|(n, at)| *at != MIDDLE && waits(*n));
     let middle = || cards.iter().find(|(_, at)| *at == MIDDLE);
     let first = around.or_else(middle).or_else(|| cards.first());
     first.map(|(n, _)| session.nodes[*n].id.clone())
-}
-
-/// How wide the columns of a map and the gaps between them are.
-struct Widths {
-    middle: usize,
-    card: usize,
-    gap: usize,
-    beyond_gap: usize,
-}
-
-impl Widths {
-    /// For a map seen from afar, whose columns are all alike.
-    fn from_afar(view: usize) -> Self {
-        let room = view.saturating_sub(afar::COLUMN_GAP * (afar::COLUMNS - 1));
-        let card = (room / afar::COLUMNS).clamp(afar::WIDTHS.0, afar::WIDTHS.1);
-        Self {
-            middle: card,
-            card,
-            gap: afar::COLUMN_GAP,
-            beyond_gap: afar::COLUMN_GAP,
-        }
-    }
-
-    /// For `beyond` narrow columns around the three that share the view.
-    /// When those would get too thin for what an agent's card says, the gaps
-    /// and the middle give their room to the cards.
-    fn new(beyond: usize, view: usize) -> Self {
-        let taken = CARD_COLUMN_GAP * (COLUMNS - 1) + beyond * (BEYOND_WIDTH + CARD_COLUMN_GAP);
-        let card = view.saturating_sub(taken) / COLUMNS;
-        if beyond == 0 || card >= COMFORTABLE_WIDTH {
-            let card = card.clamp(MIN_CARD_WIDTH, MAX_CARD_WIDTH);
-            return Self {
-                middle: card,
-                card,
-                gap: CARD_COLUMN_GAP,
-                beyond_gap: CARD_COLUMN_GAP,
-            };
-        }
-        let sides = COLUMNS - 1;
-        let taken = MIN_CARD_WIDTH + TIGHT_GAP * sides + beyond * (BEYOND_WIDTH + BEYOND_GAP);
-        let card = view.saturating_sub(taken) / sides;
-        Self {
-            middle: MIN_CARD_WIDTH,
-            card: card.clamp(MIN_CARD_WIDTH, MAX_CARD_WIDTH),
-            gap: TIGHT_GAP,
-            beyond_gap: BEYOND_GAP,
-        }
-    }
-}
-
-/// Where each column of a map starts and how wide it is.
-struct Columns {
-    first: i16,
-    /// Free columns and rows round the cards.
-    lane: usize,
-    /// Start and width, from the leftmost column.
-    at: Vec<(usize, usize)>,
-}
-
-impl Columns {
-    fn new(
-        cards: &[(usize, FlowPlace)],
-        beyond: &BTreeSet<usize>,
-        view: usize,
-        from_afar: bool,
-        lane: usize,
-    ) -> Self {
-        let columns = || cards.iter().map(|(_, at)| at.column);
-        let first = columns().min().unwrap_or(0).min(-1);
-        let last = columns().max().unwrap_or(0).max(1);
-        let narrow = |column: i16| {
-            let mut here = cards
-                .iter()
-                .filter(|(_, at)| at.column == column)
-                .peekable();
-            !from_afar
-                && column.abs() > 1
-                && here.peek().is_some()
-                && here.all(|(n, _)| beyond.contains(n))
-        };
-        let narrowed = (first..=last).filter(|c| narrow(*c)).count();
-        // Narrow columns beyond the three may leave no room for a lane.
-        let with_lane = Widths::new(narrowed, view.saturating_sub(2 * lane));
-        let lane = if narrowed == 0 || with_lane.gap == CARD_COLUMN_GAP {
-            lane
-        } else {
-            0
-        };
-        let view = view.saturating_sub(2 * lane);
-        let widths = if from_afar {
-            Widths::from_afar(view)
-        } else {
-            Widths::new(narrowed, view)
-        };
-        let mut x = lane;
-        let mut before = None;
-        let at = (first..=last).map(|column| {
-            let beyond = narrow(column);
-            if let Some(before) = before.replace(beyond) {
-                x += if before || beyond {
-                    widths.beyond_gap
-                } else {
-                    widths.gap
-                };
-            }
-            let start = x;
-            let width = match column {
-                _ if beyond => BEYOND_WIDTH,
-                0 => widths.middle,
-                _ => widths.card,
-            };
-            x += width;
-            (start, width)
-        });
-        Self {
-            first,
-            lane,
-            at: at.collect(),
-        }
-    }
-
-    /// The middle of the columns that show together: the middle one, one on
-    /// each side, and the narrow ones next to those.
-    fn view_middle(&self) -> usize {
-        let is_narrow = |column: i16| self.of(column).1 == BEYOND_WIDTH;
-        let first = if is_narrow(-2) { -2 } else { -1 };
-        let last = if is_narrow(2) { 2 } else { 1 };
-        let (start, _) = self.of(first);
-        let (end, width) = self.of(last);
-        usize::midpoint(start, end + width)
-    }
-
-    fn of(&self, column: i16) -> (usize, usize) {
-        let index = usize::try_from(column - self.first).unwrap_or(0);
-        self.at.get(index).copied().unwrap_or_default()
-    }
-
-    fn width(&self) -> usize {
-        self.at.last().map_or(0, |(start, width)| start + width)
-    }
 }
 
 /// The boxes and links of map `name`, with nothing selected, and the index of
@@ -337,6 +204,15 @@ fn links(
 pub(super) fn layout(session: &FlowSession, view: &MapView, sizes: MapSizes) -> MapLayout {
     let level = view.level.as_deref();
     let level = level.filter(|name| exists(session, Some(name)));
+    if let Some(folder) = open_folder::of(session, level) {
+        let mut map = open_folder::layout(session, folder, view, sizes);
+        // The folders around one that has them say where the user is.
+        if level.is_some() && map.folders.boxes.is_empty() {
+            map.trail = trail_to(session, view);
+            map.level = map.trail.last().cloned();
+        }
+        return map;
+    }
     let from_afar = view.zoom == MapZoom::Groups;
     let (mut map, middle) = whole(session, level, sizes, from_afar);
     let selected = [view.selected.as_deref(), Some(session.active_node.as_str())];
@@ -354,7 +230,7 @@ pub(super) fn layout(session: &FlowSession, view: &MapView, sizes: MapSizes) -> 
             .map_or_else(Vec::new, |(here, there)| {
                 behind(&map.boxes[here], there, &outer)
             });
-        map.trail = trail(session, view, middle.map(|at| &map.boxes[at]));
+        map.trail = trail_to(session, view);
         map.level = map.trail.last().cloned();
     }
     // On the outer map the cursor hides nothing: every card stays within
@@ -365,15 +241,26 @@ pub(super) fn layout(session: &FlowSession, view: &MapView, sizes: MapSizes) -> 
     map
 }
 
-/// The titles in the middle of each map on the way to this one.
-fn trail(session: &FlowSession, view: &MapView, middle: Option<&MapBox>) -> Vec<String> {
-    let title = |step: &MapStep| {
-        let cards = cards_of(session, step.map.as_deref());
-        let middle = cards.iter().find(|(_, at)| *at == MIDDLE)?;
-        Some(session.nodes[middle.0].title.clone())
+/// The title of the card in the middle of the map of `step`, or of the open
+/// folder that it is.
+fn title_of(session: &FlowSession, step: &MapStep) -> Option<String> {
+    if let Some(folder) = open_folder::of(session, step.map.as_deref()) {
+        return Some(session.nodes[folder].title.clone());
+    }
+    let cards = cards_of(session, step.map.as_deref());
+    let (node, _) = cards.iter().find(|(_, at)| *at == MIDDLE)?;
+    Some(session.nodes[*node].title.clone())
+}
+
+/// The titles in the middle of each map on the way to the one `view` is on,
+/// itself last.
+pub(super) fn trail_to(session: &FlowSession, view: &MapView) -> Vec<String> {
+    let step = MapStep {
+        map: view.level.clone(),
+        card: String::new(),
     };
-    let here = middle.map(|b| b.title.clone());
-    view.came.iter().filter_map(title).chain(here).collect()
+    let steps = view.came.iter().chain([&step]);
+    steps.filter_map(|step| title_of(session, step)).collect()
 }
 
 /// Leaves out what the selected card has nothing to do with, when it is one
@@ -414,19 +301,32 @@ impl MapView {
         let Some(name) = opened_by(session, card).map(str::to_owned) else {
             return false;
         };
-        if self.level.as_ref() == Some(&name) {
+        let is_board = session.layout.is_board();
+        let node = session.node_index(card);
+        let own = node.filter(|node| opens_its_own(session, *node));
+        if self.level.as_ref() == Some(&name) && (own.is_none() || !is_board) {
             return false;
         }
+        let first = own.and_then(|node| open_folder::first_under(session, node));
+        let first = first.map(|node| session.nodes[node].id.clone());
+        let first = first.or_else(|| first_to_see(session, Some(&name)));
         let known = |step: &MapStep| step.map.as_ref() == Some(&name);
         if let Some(at) = self.came.iter().position(known) {
             self.came.truncate(at + 1);
             return self.leave_placed(session);
         }
-        let first = first_to_see(session, Some(&name));
-        self.came.push(MapStep {
-            map: self.level.replace(name),
-            card: card.to_owned(),
-        });
+        if is_board {
+            // A board shows no map of its own for a card: the map does.
+            session.layout = FlowLayout::Around;
+            session.bump_revision();
+            self.came = way_to(session, &name);
+            self.level = Some(name);
+        } else {
+            self.came.push(MapStep {
+                map: self.level.replace(name),
+                card: card.to_owned(),
+            });
+        }
         self.reframe();
         first.is_none_or(|first| self.select(session, &first)) || self.level.is_some()
     }
@@ -444,6 +344,8 @@ impl MapView {
             let card = card.or_else(|| first_to_see(session, step.map.as_deref()));
             self.level = step.map;
             self.reframe();
+            // The wider board has the selected card too.
+            let card = card.filter(|_| !session.layout.is_board());
             if let Some(card) = card {
                 let _ = self.select(session, &card);
             }
@@ -452,14 +354,24 @@ impl MapView {
         self.level.take().is_some()
     }
 
-    /// Goes to the outer map, on the card in its middle.
+    /// Goes to the outer map, on the card in its middle, or at the top of an
+    /// open folder.
     pub(super) fn whole_placed(&mut self, session: &mut FlowSession) {
+        // The folder the user is in, among those that stay on screen.
+        let root = match self.came.first() {
+            Some(step) => step.map.clone(),
+            None => self.level.clone(),
+        };
+        self.level = root.filter(|map| folder_row::root(session, Some(map)).is_some());
         self.came.clear();
-        self.level = None;
         self.reframe();
-        let cards = cards_of(session, None);
-        let middle = cards.iter().find(|(_, at)| *at == MIDDLE);
-        if let Some(id) = middle.map(|(n, _)| session.nodes[*n].id.clone()) {
+        let nodes = open_folder::in_order(session, self.level.as_deref());
+        let first = nodes.map(|nodes| nodes.first().copied());
+        let first = first.unwrap_or_else(|| {
+            let mut cards = cards_of(session, None).into_iter();
+            cards.find(|(_, at)| *at == MIDDLE).map(|(n, _)| n)
+        });
+        if let Some(id) = first.map(|n| session.nodes[n].id.clone()) {
             let _ = self.select(session, &id);
         }
     }
@@ -473,7 +385,9 @@ impl MapView {
     /// Selects the next card of this map in the order the flow lists them,
     /// or the previous one.
     pub(super) fn step_placed(&mut self, session: &mut FlowSession, forward: bool) -> bool {
-        let nodes = nodes_on(session, self.level.as_deref());
+        let level = self.level.as_deref();
+        let nodes = open_folder::in_order(session, level);
+        let nodes = nodes.unwrap_or_else(|| nodes_on(session, level));
         let selected = self.selected.as_deref();
         let selected = selected.unwrap_or(session.active_node.as_str());
         let at = nodes.iter().position(|n| session.nodes[*n].id == selected);

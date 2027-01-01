@@ -1,7 +1,7 @@
 //! Rule (Rue, 2026-12-11): every color comes from the active theme.
 //!
 //! UI code never writes a color literal. Default values live only in the
-//! built-in Catppuccin Mocha theme, and every `UiTheme` field can be set from a
+//! built-in themes, and every `UiTheme` field can be set from a
 //! theme file.
 
 use std::fs;
@@ -98,12 +98,17 @@ fn every_ui_theme_color_can_be_set_from_a_theme_file() {
         fs::read_to_string(workspace_crates().join("ruvi-tui/src/ui/render/theme.rs")).unwrap();
     let theme_loader = [
         "ruvi/src/theme.rs",
+        "ruvi/src/theme_boxes.rs",
+        "ruvi/src/theme_color.rs",
+        "ruvi/src/theme_debug.rs",
+        "ruvi/src/theme_diagnostic.rs",
         "ruvi/src/theme_diff.rs",
         "ruvi/src/theme_git.rs",
         "ruvi/src/theme_inlay.rs",
         "ruvi/src/theme_file.rs",
         "ruvi/src/theme_plugin.rs",
         "ruvi/src/theme_load.rs",
+        "ruvi/src/theme_search.rs",
         "ruvi/src/theme_tabline.rs",
     ]
     .map(|file| fs::read_to_string(workspace_crates().join(file)).unwrap())

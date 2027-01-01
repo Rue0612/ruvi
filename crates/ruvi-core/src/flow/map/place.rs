@@ -8,10 +8,13 @@ use super::build::{Item, Tree, build};
 use super::tidy::{TidyTree, tidy_rows};
 use super::wrap::{width, wrap};
 use super::{
-    GROUP_ID_PREFIX, GroupTone, MapBox, MapBoxKind, MapLayout, MapLink, MapSizes, MapView, MapZoom,
+    GROUP_ID_PREFIX, GroupTone, MapBox, MapBoxKind, MapFolders, MapLayout, MapLink, MapSizes,
+    MapView, MapZoom,
 };
 use crate::flow::card::FlowSpan;
+use crate::flow::mark::{BoxMark, FlowMark};
 use crate::flow::{FlowLayout, FlowNodeKind, FlowStyle, FlowTarget, HOST_OWNER};
+use crate::truncate::truncate_end;
 
 /// Cells a box takes beside its title: the left line, the cell of the
 /// selection marker, and one space of padding on each side of the text.
@@ -32,8 +35,6 @@ const MINI_TITLE_CELLS: usize = 12;
 /// The narrowest a growing box wraps its explanation, in cells: below it,
 /// the map is wider than the view instead.
 const MIN_GROWN_CELLS: usize = 32;
-/// What ends a title a minimap cuts.
-const CUT_MARK: char = '…';
 
 /// How tightly a map is laid out.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -112,9 +113,15 @@ pub(super) fn layout(
         boxes,
         links,
         level: level.map(str::to_owned),
+        columns: Vec::new(),
+        folders: MapFolders::default(),
+        list: false,
         shape: FlowLayout::Tree,
         line_detour: sizes.line_detour,
         can_enter_hub: false,
+        block: None,
+        detail: None,
+        captions: Vec::new(),
     }
 }
 
@@ -172,7 +179,7 @@ fn grown_cells(depths: &[usize], boxes: &[MapBox], selected: usize, sizes: MapSi
 fn grow(b: &mut MapBox, text: &str, cells: usize) {
     let lines = wrap(text, cells);
     let widest = lines.iter().map(|l| width(l)).max().unwrap_or(0);
-    if !lines.is_empty() && !b.note.is_empty() {
+    if !lines.is_empty() && b.has_note() {
         b.body.push(String::new());
     }
     b.body.extend(lines);
@@ -206,24 +213,44 @@ fn make_box(
             (title, MapBoxKind::Group { hidden, tone }, note)
         }
     };
+    let mark = mark_of(session, &tree.items[item]);
+    let mark = mark.map(|mark| {
+        if with_note {
+            BoxMark::on_note(mark, note.is_empty())
+        } else {
+            BoxMark::after_title(mark)
+        }
+    });
+    let mark_cells = mark.as_ref().map_or(0, BoxMark::cells);
     let note = if with_note {
-        let most = sizes.textwidth.saturating_sub(BOX_FRAME_CELLS).max(1);
-        cut_note(note, most)
+        let most = sizes.textwidth.saturating_sub(BOX_FRAME_CELLS + mark_cells);
+        cut_note(note, most.max(1))
     } else {
         Vec::new()
     };
-    let title_cells = match kind {
+    let mut title_cells = match kind {
         MapBoxKind::Group { hidden, .. } if hidden > 0 => {
             width(&title) + width(&hidden_label(hidden))
         }
         _ => width(&title),
     };
-    let note_cells: usize = note.iter().map(|span| width(&span.text)).sum();
-    MapBox {
+    let mut note_cells: usize = note.iter().map(|span| width(&span.text)).sum();
+    if with_note {
+        note_cells += mark_cells;
+    } else {
+        title_cells += mark_cells;
+    }
+    let style = match &tree.items[item] {
+        Item::Node(i) => session.nodes[*i].card.as_ref().map(|card| card.style),
+        Item::Group { .. } => None,
+    };
+    let mut made = MapBox {
         id: item_id(session, &tree.items[item]),
         title,
-        height: 1 + usize::from(!note.is_empty()),
+        height: 1,
         note,
+        mark,
+        style: style.unwrap_or_default(),
         body: Vec::new(),
         kind,
         x: 0,
@@ -231,7 +258,28 @@ fn make_box(
         width: title_cells.max(note_cells) + BOX_FRAME_CELLS,
         selected: false,
         dimmed: false,
+        is_label: false,
         card: None,
+    };
+    made.height += usize::from(made.has_note());
+    made
+}
+
+/// Ruvi's own mark on `item`. One that can run is never out of sight: a group
+/// that hides it takes the mark.
+fn mark_of(session: &FlowSession, item: &Item) -> Option<FlowMark> {
+    let of = |i: &usize| session.marks.get(&session.nodes[*i].id).copied();
+    match item {
+        Item::Node(i) => of(i),
+        Item::Group {
+            members,
+            collapsed: true,
+            ..
+        } => members
+            .iter()
+            .filter_map(of)
+            .find(|m| *m == FlowMark::CanRun),
+        Item::Group { .. } => None,
     }
 }
 
@@ -265,7 +313,7 @@ fn cut_note(note: Vec<FlowSpan>, most: usize) -> Vec<FlowSpan> {
     let mut kept = Vec::new();
     for mut span in note {
         if width(&span.text) > left {
-            span.text = cut(&span.text, left);
+            span.text = truncate_end(&span.text, left);
             kept.push(span);
             break;
         }
@@ -273,19 +321,6 @@ fn cut_note(note: Vec<FlowSpan>, most: usize) -> Vec<FlowSpan> {
         kept.push(span);
     }
     kept
-}
-
-/// `text` cut to `most` cells, with a mark at its end.
-fn cut(text: &str, most: usize) -> String {
-    let mut cut = String::new();
-    for ch in text.chars() {
-        if width(&cut) + width(&ch.to_string()) >= most {
-            break;
-        }
-        cut.push(ch);
-    }
-    cut.push(CUT_MARK);
-    cut
 }
 
 /// A group box's title and color, both from its nodes: with a count label
@@ -319,8 +354,9 @@ fn cut_title(b: &mut MapBox) {
     if width(&b.title) <= MINI_TITLE_CELLS {
         return;
     }
-    let cut = cut(&b.title, MINI_TITLE_CELLS);
-    b.width = width(&cut) + BOX_FRAME_CELLS;
+    let cut = truncate_end(&b.title, MINI_TITLE_CELLS);
+    let mark = b.mark.as_ref().filter(|mark| !mark.on_note);
+    b.width = width(&cut) + mark.map_or(0, BoxMark::cells) + BOX_FRAME_CELLS;
     b.title = cut;
 }
 

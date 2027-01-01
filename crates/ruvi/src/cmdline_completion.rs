@@ -5,7 +5,6 @@
 //! help tags, `:set` options and the values of plugin command arguments. Matching uses the
 //! picker's in-house ranker, with exact and prefix matches first.
 
-use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use ruvi_modal::{
@@ -16,9 +15,12 @@ use ruvi_modal::{
 use crate::file_index::Ranker;
 use crate::help;
 
+mod files;
+mod line_commands;
 mod listed;
 mod plugin_args;
 
+use line_commands::all_commands;
 pub(crate) use listed::listed_commands;
 
 /// What a command takes after its name.
@@ -26,6 +28,7 @@ pub(crate) use listed::listed_commands;
 enum Args {
     None,
     File,
+    OpenFile,
     HelpTag,
     Option,
     Command,
@@ -53,7 +56,7 @@ const fn cmd(
     }
 }
 
-/// Every Ex command the parser knows (a test keeps this in step with it).
+/// The Ex commands, but for the ones that work on lines.
 const COMMANDS: &[Command] = &[
     cmd("quit", &["q"], "Close the window or quit", Args::None),
     cmd("quit!", &["q!"], "Quit, discarding changes", Args::None),
@@ -106,6 +109,30 @@ const COMMANDS: &[Command] = &[
         Args::None,
     ),
     cmd("buffers", &["ls"], "List the open files", Args::None),
+    cmd("buffer", &["b"], "Go to an open file", Args::OpenFile),
+    cmd("buffer!", &["b!"], "Go to an open file", Args::OpenFile),
+    cmd(
+        "registers",
+        &["reg", "di", "display"],
+        "Show what the registers hold",
+        Args::None,
+    ),
+    cmd("marks", &[], "Show the marks", Args::None),
+    cmd("jumps", &["ju"], "Show the jump list", Args::None),
+    cmd("saveas", &["sav"], "Save as another file", Args::File),
+    cmd(
+        "saveas!",
+        &["sav!"],
+        "Save as another file, replacing it",
+        Args::File,
+    ),
+    cmd("enew", &["ene"], "Open an empty tab", Args::None),
+    cmd("enew!", &["ene!"], "Open an empty tab", Args::None),
+    cmd("retab", &["ret"], "Rewrite tabs and spaces", Args::None),
+    cmd("undo", &["u", "un"], "Undo a change", Args::None),
+    cmd("redo", &["red"], "Redo a change", Args::None),
+    cmd("earlier", &["ea"], "Go to an older text", Args::None),
+    cmd("later", &["lat"], "Go to a newer text", Args::None),
     cmd("messages", &["mes"], "Show the message history", Args::None),
     cmd("split", &["sp"], "Go to a file's tab", Args::File),
     cmd("vsplit", &["vs"], "Go to a file's tab", Args::File),
@@ -178,6 +205,12 @@ const COMMANDS: &[Command] = &[
     ),
     cmd("help", &["h"], "Open the help", Args::HelpTag),
     cmd("lsprename", &[], "Rename symbol under cursor", Args::None),
+    cmd(
+        "checkhealth",
+        &["che"],
+        "Find what doesn't work",
+        Args::None,
+    ),
     cmd("lspinfo", &[], "Show language server status", Args::None),
     cmd("lsprestart", &[], "Restart language servers", Args::None),
     cmd("trust", &[], "Trust workspace for LSP", Args::File),
@@ -195,7 +228,7 @@ const COMMANDS: &[Command] = &[
 /// Every built-in command name and alias, with its description (the home
 /// screen's `home/show`, decision 0024).
 pub(crate) fn builtin_commands() -> impl Iterator<Item = (&'static str, &'static str)> {
-    COMMANDS.iter().flat_map(|c| {
+    all_commands().flat_map(|c| {
         std::iter::once(c.name)
             .chain(c.aliases.iter().copied())
             .map(|name| (name, c.desc))
@@ -226,9 +259,6 @@ pub(crate) const OPTIONS: &[(&str, &str, &str)] = &[
     ("shiftwidth", "sw", "Indent width"),
     ("scrolloff", "so", "Lines kept around the cursor"),
 ];
-
-/// Most entries read from one directory while completing a path.
-const MAX_DIR_ENTRIES: usize = 5000;
 
 /// The completion source installed in the modal engine.
 #[derive(Default)]
@@ -309,7 +339,7 @@ impl ExCompleter {
         user: &UserCommands,
         max_items: usize,
     ) -> Option<CompletionResult> {
-        let builtin = COMMANDS.iter().map(|c| {
+        let builtin = all_commands().map(|c| {
             let detail = if c.aliases.is_empty() {
                 c.desc.to_owned()
             } else {
@@ -365,71 +395,18 @@ impl ExCompleter {
         let items = self.rank(word, entries, max_items);
         (!items.is_empty()).then_some(CompletionResult { start, items })
     }
-
-    fn files(&self, arg: &str, start: usize, max_items: usize) -> Option<CompletionResult> {
-        let (dir_part, name_part) = match arg.rfind('/') {
-            Some(i) => (&arg[..=i], &arg[i + 1..]),
-            None => ("", arg),
-        };
-        let dir = expand_dir(dir_part);
-        let show_hidden = name_part.starts_with('.');
-        let mut entries: Vec<(String, String, String, Vec<String>)> = Vec::new();
-        for entry in std::fs::read_dir(&dir)
-            .ok()?
-            .flatten()
-            .take(MAX_DIR_ENTRIES)
-        {
-            let mut name = entry.file_name().to_string_lossy().into_owned();
-            if !show_hidden && name.starts_with('.') {
-                continue;
-            }
-            let is_dir = entry.file_type().is_ok_and(|t| t.is_dir())
-                || (entry.file_type().is_ok_and(|t| t.is_symlink()) && entry.path().is_dir());
-            let detail = if is_dir { "directory" } else { "" };
-            if is_dir {
-                name.push('/');
-            }
-            entries.push((name, String::new(), detail.to_owned(), Vec::new()));
-        }
-        // Directories first when nothing narrows the list.
-        if name_part.is_empty() {
-            entries.sort_by(|a, b| {
-                (a.2.is_empty(), a.0.to_lowercase()).cmp(&(b.2.is_empty(), b.0.to_lowercase()))
-            });
-        }
-        let name_start = start + dir_part.len();
-        let items = self.rank(name_part, entries.into_iter(), max_items);
-        (!items.is_empty()).then_some(CompletionResult {
-            start: name_start,
-            items,
-        })
-    }
-}
-
-/// The directory a typed path prefix points at (`~/` is the home directory).
-fn expand_dir(dir_part: &str) -> PathBuf {
-    if dir_part.is_empty() {
-        return PathBuf::from(".");
-    }
-    if let Some(rest) = dir_part.strip_prefix("~/")
-        && let Some(home) = std::env::var_os("HOME")
-    {
-        return Path::new(&home).join(rest);
-    }
-    PathBuf::from(dir_part)
 }
 
 /// Looks a typed command name up, by name or alias.
 pub(crate) fn find_command(name: &str) -> Option<&'static Command> {
     let name = &*canonical_ex_name(name);
-    COMMANDS
-        .iter()
-        .find(|c| c.name == name || c.aliases.contains(&name))
+    all_commands().find(|c| c.name == name || c.aliases.contains(&name))
 }
 
 impl CmdlineCompleter for ExCompleter {
     fn complete(&self, line: &str, cx: &CompletionContext<'_>) -> Option<CompletionResult> {
-        self.complete_at(line, 0, cx.user_commands, cx.max_items)
+        self.open_files(line, cx)
+            .or_else(|| self.complete_at(line, 0, cx.user_commands, cx.max_items))
     }
 
     fn take_query(&self) -> Option<CompletionQuery> {
@@ -473,7 +450,8 @@ impl ExCompleter {
             return self.plugin_args(name, command, arg, arg_start, max_items);
         };
         match command.args {
-            Args::None => None,
+            // `open_files` has these: they need the editor.
+            Args::None | Args::OpenFile => None,
             Args::Command => self.complete_at(arg, arg_start, user, max_items),
             // Paths may hold spaces: the whole argument is the path.
             Args::File => self.files(arg, arg_start, max_items),

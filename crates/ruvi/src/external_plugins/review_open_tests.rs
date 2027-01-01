@@ -235,3 +235,19 @@ fn a_file_open_through_a_link_in_the_project_is_saved_behind_it() {
     assert_eq!(review.read("a.rs"), DONE);
     assert!(!review.editor.any_dirty());
 }
+
+/// The file of a list is the plugin's, which may delete it right away: the
+/// user hears nothing about a file they never opened.
+#[test]
+fn the_file_of_a_list_is_saved_and_not_left_open() {
+    let mut review = Accepted::new(&["a.rs"], &["a.rs"]);
+    let session = review.reviews.store_mut().active_mut().unwrap();
+    session.list = Some("note".to_owned());
+    let applied = review.finish();
+    assert_eq!((applied.accepted_hunks, applied.buffer), (1, None));
+    assert_eq!(review.read("a.rs"), DONE);
+    assert_eq!(review.reviews.take_saved(), []);
+    let at = review.path("a.rs");
+    let mut open = review.editor.buffer_ids();
+    assert!(open.all(|id| review.editor.buffer(id).unwrap().path() != Some(&at)));
+}

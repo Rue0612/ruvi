@@ -7,11 +7,18 @@ use ruvi_protocols::jsonrpc::ResponseError;
 use ruvi_protocols::plugin::{ReviewBase, ReviewFileChange, ReviewUpdateParams};
 
 use super::super::invalid;
+use super::super::review_list::{check_changes, check_files};
 use super::super::review_pull::check_bases;
 use super::super::roots::Root;
 use super::{PluginReviews, prepare_review_file};
 
 impl PluginReviews {
+    /// Whether review `id` shows a list of texts.
+    pub(crate) fn is_list(&self, id: u64) -> bool {
+        let mut sessions = self.store.sessions().iter();
+        sessions.any(|s| s.id == id && s.list.is_some())
+    }
+
     /// Serves `review/update`: proposes the review again in its own tab, with
     /// the user's edits and answers kept. A file `params` leaves out stays,
     /// with nothing proposed, so files keep their place.
@@ -33,8 +40,9 @@ impl PluginReviews {
         let id = params.review.0;
         let unknown = || invalid(format!("no review {id} owned by plugin `{plugin}`"));
         let mut sessions = self.store.sessions().iter();
-        if !sessions.any(|s| s.id == id && s.plugin == plugin) {
-            return Err(unknown());
+        let own = sessions.find(|s| s.id == id && s.plugin == plugin);
+        if own.ok_or_else(unknown)?.list.is_some() && plan.is_some() {
+            return Err(invalid("a `list` can't become a pull request"));
         }
         let plan = plan.or(self.plans.get(&id)).cloned();
         let earlier = self.earlier(plugin, allowed_roots, plan.as_ref())?;
@@ -48,10 +56,16 @@ impl PluginReviews {
             self.plan(id, plan.as_ref());
             return Ok(());
         }
+        if session.list.is_some() {
+            check_changes(&params.changes)?;
+        }
         let changes = params.changes.iter().enumerate();
         let mut fresh = changes
             .map(|(i, change)| prepare_review_file(i, change, editor, allowed_roots))
             .collect::<Result<Vec<ReviewFile>, _>>()?;
+        if session.list.is_some() {
+            check_files(&fresh, editor)?;
+        }
         let (mut files, mut same) = (Vec::new(), Vec::new());
         for old in &session.files {
             let again = fresh.iter().position(|f| f.path == old.path);

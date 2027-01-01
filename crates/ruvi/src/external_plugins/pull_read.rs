@@ -6,7 +6,6 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-use compact_str::CompactString;
 use ruvi_core::editor::{BufferId, EditorState, TabId};
 use ruvi_core::flow::HOST_OWNER;
 use ruvi_core::pull_request::{CodeChange, CodeFile, PullRequestCode};
@@ -255,10 +254,11 @@ impl PluginUi {
             ..ReviewSession::default()
         });
         let page = code.page();
+        let mut when = when_in(&code.manifests);
         let facts = code.files.into_iter().map(|file| FileFacts {
             // A file that goes runs no more.
             runs: (file.change != CodeChange::Removed)
-                .then(|| when_in(&file.path, &code.manifests))
+                .then(|| when(&file.path))
                 .flatten(),
             path: file.path,
             change: file.change,
@@ -297,7 +297,7 @@ impl PluginUi {
     fn name_map(&self, tab: TabId, review: u64, editor: &mut EditorState) {
         let map = self.maps.tabs.iter().find(|map| map.tab == tab);
         if let Some((map, reading)) = map.zip(self.reviews.reading(review)) {
-            let name = CompactString::from(reading.name());
+            let name = reading.name();
             let _ = editor.set_unsaved_name(map.buffer, Some(name));
         }
     }

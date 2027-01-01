@@ -8,16 +8,18 @@
 //! picks it. A question longer than the screen is read line by line with the
 //! keys that move, and only cancelling answers it before its last line.
 
+mod input;
+
 use ruvi_core::overlays::{DialogInput, DialogOutcome, DialogSnapshot};
 use ruvi_core::sandbox::Unsandboxed;
-use ruvi_modal::{KeyCode, KeyPress};
-use ruvi_tui::ui::{MouseButton, MouseEvent, MouseKind, dialog_hit_test};
 
 use crate::external_plugins::confirm::{
     ActivePluginConfirm, ConfirmQueue, ConfirmReply, ConfirmToken, DroppedConfirms,
 };
 use crate::external_plugins::pull_read::ReadingEnd;
 use crate::*;
+
+pub(crate) use self::input::{input_for_key, input_for_mouse};
 
 /// Marker identifying an active language server workspace trust prompt.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -36,7 +38,7 @@ pub(crate) enum DialogOwner {
     /// never opened (decision 0031).
     ReviewAcceptFile(super::review::AcceptFileTarget),
     /// How a review ends: applied, sent as a pull request, or not yet
-    /// (decisions 0038 and 0086).
+    /// (decisions 0038 and 0122).
     ReviewFinish(super::review_pull::FinishTarget),
     /// What the user thinks of a pull request they read (decision 0090).
     ReadingEnd(Box<ReadingEnd>),
@@ -47,6 +49,10 @@ pub(crate) enum DialogOwner {
     /// Closing a file, or quitting, with unsaved changes. `can_save` says the
     /// question offered to save them.
     SaveChanges { can_save: bool },
+    /// What the debugger may run as code (decision 0059).
+    Debugger,
+    /// Opening the web page at this address (`gx`, decision 0143).
+    WebPage(String),
     /// First-run consent prompt to enable `ruvi-home` without a sandbox on
     /// macOS/Windows (decision 0006 & decision 0019).
     UnsandboxedHome(Unsandboxed),
@@ -120,7 +126,6 @@ impl DialogState {
         self.owner.is_some()
     }
 
-    #[cfg(test)]
     /// Current dialog owner, if any.
     #[must_use]
     pub(crate) const fn owner(&self) -> Option<&DialogOwner> {
@@ -204,34 +209,31 @@ impl DialogState {
         false
     }
 
-    /// Whether the open dialog is handled directly in `feed` (reviews,
-    /// recovery copies or first-run unsandboxed home consent).
+    /// Whether the open dialog is one of Ruvi's own, answered in `feed`.
     #[must_use]
     pub(crate) const fn is_host_question(&self) -> bool {
-        matches!(
+        !matches!(
             self.owner,
-            Some(
-                DialogOwner::ReviewAcceptFile(_)
-                    | DialogOwner::ReviewFinish(_)
-                    | DialogOwner::ReadingEnd(_)
-                    | DialogOwner::Recovery
-                    | DialogOwner::Overwrite
-                    | DialogOwner::SaveChanges { .. }
-                    | DialogOwner::UnsandboxedHome(_)
+            None | Some(
+                DialogOwner::LspTrust(_)
+                    | DialogOwner::PluginConfirm(_)
+                    | DialogOwner::PackageConfirm
             )
         )
     }
 
-    /// Presents the next queued plugin confirm dialog if no dialog is open.
+    /// Presents the next queued plugin confirm dialog, of the plugin `of` when
+    /// given, if no dialog is open.
     pub(crate) fn try_present_confirm<R>(
         &mut self,
         editor: &mut EditorState,
         queue: &mut ConfirmQueue<R>,
+        of: Option<&str>,
     ) -> bool {
         if self.is_open() || editor.dialog().is_some() {
             return false;
         }
-        let Some((active, snapshot)) = queue.activate_next() else {
+        let Some((active, snapshot)) = queue.activate_next(of) else {
             return false;
         };
         self.open_plugin_confirm(editor, active, snapshot)
@@ -355,52 +357,15 @@ pub(crate) fn feed_with_state<R>(
             | DialogOwner::Recovery
             | DialogOwner::Overwrite
             | DialogOwner::SaveChanges { .. }
+            | DialogOwner::Debugger
+            | DialogOwner::WebPage(_)
             | DialogOwner::UnsandboxedHome(_) => (true, None),
         },
     }
 }
 
-/// Decodes a key for the dialog. `None` for keys it ignores; the dialog
-/// still swallows them, because it blocks the editor while it is open.
-pub(crate) fn input_for_key(key: KeyPress) -> Option<DialogInput> {
-    let ctrl = key.modifiers.ctrl;
-    let plain = !ctrl && !key.modifiers.alt;
-    Some(match key.code {
-        KeyCode::Down | KeyCode::Tab => DialogInput::Next,
-        KeyCode::Up | KeyCode::BackTab => DialogInput::Prev,
-        KeyCode::Char('n') if ctrl => DialogInput::Next,
-        KeyCode::Char('p') if ctrl => DialogInput::Prev,
-        KeyCode::Char('c') if ctrl => DialogInput::Cancel,
-        KeyCode::Enter => DialogInput::Confirm,
-        KeyCode::Esc => DialogInput::Cancel,
-        KeyCode::Char('j') if plain => DialogInput::Next,
-        KeyCode::Char('k') if plain => DialogInput::Prev,
-        KeyCode::Char('q') if plain => DialogInput::Cancel,
-        KeyCode::Char(letter) if plain => DialogInput::Shortcut(letter),
-        _ => return None,
-    })
-}
-
-/// Decodes a mouse event for the dialog on a `cols` x `rows` screen.
-pub(crate) fn input_for_mouse(
-    dialog: &DialogSnapshot,
-    mouse: MouseEvent,
-    cols: u16,
-    rows: u16,
-) -> Option<DialogInput> {
-    match mouse.kind {
-        MouseKind::ScrollDown => Some(DialogInput::Next),
-        MouseKind::ScrollUp => Some(DialogInput::Prev),
-        MouseKind::Down(MouseButton::Left) => {
-            dialog_hit_test(dialog, cols, rows, mouse.row, mouse.column).map(DialogInput::Pick)
-        }
-        _ => None,
-    }
-}
-
 /// Feeds `input` to the open dialog. When it is answered, closes it and
-/// hands the answer to its owner (the language server trust question or a
-/// plugin's `ui/confirm`). Returns whether the screen changed.
+/// hands the answer to its owner. Returns whether the screen changed.
 pub(crate) fn feed(
     input: DialogInput,
     editor: &mut EditorState,
@@ -435,6 +400,12 @@ pub(crate) fn feed(
                     DialogOwner::SaveChanges { can_save } => {
                         let answer = super::save_question::answer(resolution, can_save);
                         services.dialog.answered = Some(answer);
+                    }
+                    DialogOwner::Debugger => {
+                        debugger::answer(resolution, editor, &mut services.plugins);
+                    }
+                    DialogOwner::WebPage(url) => {
+                        super::web_page::answer(&url, resolution, &config.browser, modal);
                     }
                     DialogOwner::UnsandboxedHome(os) => {
                         super::unsandboxed_home::answer(

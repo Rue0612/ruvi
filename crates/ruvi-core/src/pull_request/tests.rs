@@ -4,8 +4,12 @@ use std::process::Command;
 
 use tempfile::TempDir;
 
+#[path = "address_tests.rs"]
+mod address;
 #[path = "code_tests.rs"]
 mod code;
+#[path = "newest_tests.rs"]
+mod newest;
 #[path = "strict_tests.rs"]
 mod strict;
 
@@ -86,7 +90,10 @@ impl World {
             repository: "o/r".to_owned(),
             base: "main".to_owned(),
             gets_from: None,
-            identity: Some("T <t@t>".to_owned()),
+            identity: Some(Identity {
+                name: "T".to_owned(),
+                email: "t@t".to_owned(),
+            }),
         }
     }
 
@@ -96,6 +103,7 @@ impl World {
             path: root.join(name),
             before: before.to_owned(),
             after: after.map(str::to_owned),
+            on_pull: false,
         }
     }
 
@@ -293,7 +301,7 @@ fn the_commit_is_signed_as_the_person_does() {
         let there = scratch.entries(&base, &["a.txt"]).unwrap();
         scratch.add(there.get("a.txt"), "a.txt", &change).unwrap();
         let tree = scratch.tree(&base).unwrap();
-        let commit = scratch.commit(&base, &tree, "T", settings.signs())?;
+        let commit = scratch.commit(&[&base], &tree, "T", settings.signs())?;
         scratch.push(&commit, "ruvi/t", "")?;
         Ok::<_, String>(world.git("remote", &["cat-file", "-p", &commit]))
     };
@@ -302,67 +310,6 @@ fn the_commit_is_signed_as_the_person_does() {
     assert!(why.contains("ssh-add") || why.contains("sign"), "{why}");
     let commit = signed(sign).unwrap();
     assert!(commit.contains("gpgsig SIGNED"), "{commit}");
-}
-
-#[test]
-fn a_destination_needs_a_remote_on_github() {
-    let world = World::new();
-    let project = world.dir.path().join("project");
-    assert_eq!(Destination::find(&project), None);
-    let remote = "git@github.com:Rue0612/ruvi.git";
-    world.git("project", &["remote", "set-url", "origin", remote]);
-    let found = Destination::find(&project).unwrap();
-    assert_eq!(found.repository, "Rue0612/ruvi");
-    assert_eq!(found.base, "main");
-    assert!(found.holds(&project.canonicalize().unwrap().join("a.txt")));
-    assert!(!found.holds(world.dir.path()));
-    // The address that the user pushes to is the one with their login.
-    let theirs = "ssh://git@ssh.github.com:443/Rue0612/ruvi.git";
-    world.git(
-        "project",
-        &["remote", "set-url", "--push", "origin", theirs],
-    );
-    assert_eq!(Destination::find(&project).unwrap().address, theirs);
-
-    for (address, name) in [
-        ("https://github.com/a/b", Some("a/b")),
-        ("https://github.com/a/b.git/", Some("a/b")),
-        ("ssh://git@github.com/a/b.c.git", Some("a/b.c")),
-        ("https://github.com.evil.com/a/b", None),
-        ("https://user:pass@github.com/a/b", None),
-        ("git@github.com:a/b/c", None),
-        ("git@github.com:a/..", None),
-        ("git@github.com:a/b?x=1", None),
-        ("ext::sh -c evil", None),
-        ("/srv/a/b", None),
-    ] {
-        assert_eq!(on_github(address), name, "{address}");
-    }
-}
-
-#[test]
-fn names_and_addresses_have_only_plain_characters() {
-    assert_eq!(branch_for("Count the lines"), "ruvi/count-the-lines");
-    assert!(is_own_branch("ruvi/count-the-lines-2"));
-    for other in ["main", "ruvi/", "ruvi/a/b", "ruvi/*", "ruvi/a b", ""] {
-        assert!(!is_own_branch(other), "{other}");
-    }
-    assert_eq!(branch_for("  --upload-pack=x ..~^:"), "ruvi/upload-pack-x");
-    assert_eq!(branch_for("ação"), "ruvi/a-o");
-    assert_eq!(branch_for("日本"), "ruvi/change");
-    assert!(branch_for(&"ab ".repeat(90)).len() <= MAX_NAME_CHARS + BRANCH_PREFIX.len());
-    let to = Destination {
-        root: PathBuf::new(),
-        address: String::new(),
-        repository: "o/r".to_owned(),
-        base: "main".to_owned(),
-        gets_from: None,
-        identity: None,
-    };
-    assert_eq!(
-        to.page("ruvi/a", "A & b=ç", ""),
-        "https://github.com/o/r/compare/main...ruvi/a?quick_pull=1&title=A%20%26%20b%3D%C3%A7"
-    );
 }
 
 /// A project with a first pull request, and the change that comes after it.
@@ -392,7 +339,8 @@ impl Later {
     }
 
     fn send(&self) -> Result<Sent, String> {
-        let change = self.world.change("a.txt", &self.first, Some(&self.second));
+        let mut change = self.world.change("a.txt", &self.first, Some(&self.second));
+        change.on_pull = true;
         self.to.send("Second", &[change], Some(&self.earlier))
     }
 

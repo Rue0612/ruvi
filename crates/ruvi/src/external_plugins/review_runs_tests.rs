@@ -134,20 +134,144 @@ fn a_deleted_file_runs_nothing() {
     assert_eq!(paths(&session), ["src/lib.rs"]);
 }
 
-/// A pull request has no files on disk: what is around them comes with it
-/// (decision 0090).
+/// A pull request has no files on disk: its manifests come with it, and one
+/// can name a script outside its own folder (decision 0090).
 #[test]
-fn a_pull_request_brings_the_manifests_around_its_files() {
+fn a_pull_request_brings_its_manifests() {
     let manifests = [
-        ("m/Cargo.toml".to_owned(), MACRO.to_owned()),
-        (
-            "x/Cargo.toml".to_owned(),
-            "[package]\nname = \"x\"\n".to_owned(),
-        ),
+        ("m/Cargo.toml", MACRO),
+        ("x/Cargo.toml", "[package]\nname = \"x\"\n"),
+        ("y/Cargo.toml", "[package]\nbuild = \"../x/src/gen.rs\"\n"),
     ];
+    let manifests = manifests.map(|(path, text)| (path.to_owned(), text.to_owned()));
     let manifests = manifests.into_iter().collect();
-    assert_eq!(when_in("m/src/lib.rs", &manifests), Some(BUILD_CODE));
-    assert_eq!(when_in("x/src/lib.rs", &manifests), None);
-    assert_eq!(when_in("x/build.rs", &manifests), Some(BUILD_CODE));
-    assert_eq!(when_in(".github/workflows/ci.yml", &manifests), Some(CI));
+    let mut when = when_in(&manifests);
+    assert_eq!(when("m/src/lib.rs"), Some(BUILD_CODE));
+    assert_eq!(when("x/src/lib.rs"), None);
+    assert_eq!(when("x/src/gen.rs"), Some(BUILD_CODE));
+    assert_eq!(when("x/build.rs"), Some(BUILD_CODE));
+    assert_eq!(when(".github/workflows/ci.yml"), Some(CI));
+}
+
+/// A file is marked before its yes when the manifest that makes it run waits
+/// too, and one that was answered or that goes is not.
+#[test]
+fn a_file_that_waits_counts_with_the_manifest_as_proposed() {
+    let dir = tempfile::tempdir().unwrap();
+    let files = [
+        (MANIFEST_NAME, MACRO, false),
+        ("src/lib.rs", "fn a() {}\n", false),
+        ("tests/a.rs", "fn a() {}\n", false),
+        ("build.rs", "fn main() {}\n", true),
+    ];
+    let mut session = review(dir.path(), &files);
+    let waiting = |session: &_| waiting_files(session, &BuildFiles::of_project(dir.path()));
+    assert_eq!(waiting(&session), BTreeSet::from([0, 1]));
+    assert_eq!(paths(&session), ["build.rs"], "the question is the same");
+
+    session.files[0].decide(0, HunkDecision::Rejected, None);
+    assert_eq!(waiting(&session), BTreeSet::new());
+}
+
+/// A manifest can name a script outside its own folder, on disk or in the
+/// review, and the nearest manifest above the script says nothing of it.
+#[test]
+fn a_build_script_of_another_folder_runs_at_the_build() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let names = |script: &str| format!("[package]\nname = \"a\"\nbuild = {script}\n");
+    for (folder, script) in [
+        ("a", "\"../tools/gen.rs\"".to_owned()),
+        ("b", "[\"one.rs\", \"./../tools/./x/../two.rs\"]".to_owned()),
+        ("c", format!("{:?}", root.join("tools/whole.rs"))),
+        ("d", "[\n  \"../tools/three.rs\",\n]".to_owned()),
+        ("tools", "false".to_owned()),
+    ] {
+        fs::create_dir(root.join(folder)).unwrap();
+        fs::write(root.join(folder).join(MANIFEST_NAME), names(&script)).unwrap();
+    }
+    let new = names("\"../tools/new.rs\"");
+    let mut files = vec![
+        ("tools/gen.rs", "fn main() {}\n", true),
+        ("tools/two.rs", "fn main() {}\n", true),
+        ("tools/whole.rs", "fn main() {}\n", true),
+        ("tools/three.rs", "fn main() {}\n", true),
+        ("tools/other.rs", "fn main() {}\n", true),
+        ("new/Cargo.toml", &*new, true),
+        ("tools/new.rs", "fn main() {}\n", true),
+    ];
+    let run = [
+        "tools/gen.rs",
+        "tools/two.rs",
+        "tools/whole.rs",
+        "tools/three.rs",
+        "new/Cargo.toml",
+        "tools/new.rs",
+    ];
+    assert_eq!(paths(&review(root, &files)), run);
+
+    // On the map, a manifest that waits counts as proposed too.
+    for file in &mut files {
+        file.2 = false;
+    }
+    let session = review(root, &files);
+    let waiting = waiting_files(&session, &BuildFiles::of_project(root));
+    assert_eq!(waiting, BTreeSet::from([0, 1, 2, 3, 5, 6]));
+}
+
+/// What a manifest on disk names stops counting when the review changes or
+/// deletes it.
+#[test]
+fn a_reviewed_manifest_replaces_the_one_on_disk() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    fs::create_dir(root.join("a")).unwrap();
+    let path = root.join("a").join(MANIFEST_NAME);
+    fs::write(&path, "[package]\nbuild = \"../gen.rs\"\n").unwrap();
+    let files = [
+        ("a/Cargo.toml", "[package]\nbuild = false\n", true),
+        ("gen.rs", "fn main() {}\n", true),
+    ];
+    let mut session = review(root, &files);
+    assert_eq!(paths(&session), ["a/Cargo.toml"]);
+    let on_disk = ruvi_core::io::load_file(&path).unwrap();
+    session.files[0] = ReviewFile::deletion_of(path, &on_disk);
+    assert_eq!(paths(&session), ["gen.rs"], "the deletion still waits");
+    session.files[0].hunks[0].decision = HunkDecision::Accepted;
+    assert_eq!(paths(&session), [""; 0]);
+}
+
+/// Cargo knows a macro crate by its type too, and its source can be outside.
+#[test]
+fn every_way_to_declare_a_procedural_macro_counts() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    for (folder, lib, is_macro) in [
+        ("list", "crate-type = [\"proc-macro\"]", true),
+        ("old", "crate_type = [\n  \"proc-macro\",\n]", true),
+        ("text", "crate-type = \"proc-macro\"", true),
+        ("quoted", "\"proc-macro\" = true", true),
+        (
+            "outside",
+            "proc-macro = true\npath = \"../shared.rs\"",
+            true,
+        ),
+        (
+            "plain",
+            "crate-type = [\"rlib\"]\npath = \"../lib.rs\"",
+            false,
+        ),
+    ] {
+        fs::create_dir(root.join(folder)).unwrap();
+        fs::write(
+            root.join(folder).join(MANIFEST_NAME),
+            format!("[package]\nname = \"m\"\n[lib]\n{lib}\n"),
+        )
+        .unwrap();
+        let source = format!("{folder}/src/lib.rs");
+        let session = review(root, &[(&source, "fn a() {}\n", true)]);
+        assert_eq!(!paths(&session).is_empty(), is_macro, "{folder}");
+    }
+    let files = [("shared.rs", "a\n", true), ("lib.rs", "a\n", true)];
+    assert_eq!(paths(&review(root, &files)), ["shared.rs"]);
 }

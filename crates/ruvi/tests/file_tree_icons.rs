@@ -18,7 +18,7 @@ mod plugin;
 
 use file_tree::{FileTree, file_icon};
 use ruvi_core::editor::FloatId;
-use ruvi_tui::ui::{CellGrid, Color, FileIconKind, UiTheme};
+use ruvi_tui::ui::{BoxColors, CellGrid, CellModifiers, Color, FileIconKind, UiTheme};
 use tempfile::tempdir;
 
 /// Graphemes of `row`, one per grid column.
@@ -73,11 +73,9 @@ fn files_line_up_with_sibling_folders() {
             let (row, col) = find_name(&grid, file);
             assert_eq!(col, folder_col, "{file} name misaligned (nerd={nerd})");
             if nerd {
-                // Icon sits two columns before the name, in the folder-icon column;
-                // the folder's arrow column stays blank for files.
+                // Icon sits three columns before the name, in the folder-icon column.
                 let cells = row_cells(&grid, row);
-                assert_ne!(cells[col - 2], " ", "{file} has no icon");
-                assert_eq!(cells[col - 4], " ", "{file} drew in the arrow column");
+                assert_ne!(cells[col - 3], " ", "{file} has no icon");
             }
         }
     }
@@ -102,7 +100,7 @@ fn file_icons_use_theme_colors_per_type() {
 
     let icon_fg = |name: &str| {
         let (row, col) = find_name(&grid, name);
-        grid.get(row, u16::try_from(col - 2).unwrap()).unwrap().fg
+        grid.get(row, u16::try_from(col - 3).unwrap()).unwrap().fg
     };
     assert_eq!(icon_fg("main.rs"), Color::Rgb(1, 2, 3));
     assert_eq!(
@@ -138,6 +136,28 @@ fn file_icons_use_theme_colors_per_type() {
     }
 }
 
+/// A folder's icon has the mode's color unless the theme gives it its own.
+#[test]
+fn a_theme_can_color_folders() {
+    let dir = tempdir().unwrap();
+    fs::create_dir(dir.path().join("src")).unwrap();
+    fs::create_dir(dir.path().join("tests")).unwrap();
+    for nerd in [true, false] {
+        let mut tree = FileTree::new(dir.path().to_path_buf(), FloatId(1), nerd);
+        tree.open(None);
+        let icon_fg = |theme: &UiTheme| {
+            let grid = render(&tree, theme);
+            let (row, col) = find_name(&grid, "tests");
+            let icon = if nerd { col - 3 } else { col - 2 };
+            grid.get(row, u16::try_from(icon).unwrap()).unwrap().fg
+        };
+        let mut theme = UiTheme::default();
+        assert_eq!(icon_fg(&theme), theme.statusline_mode_bg);
+        theme.file_icons.folder = Some(Color::Rgb(1, 2, 3));
+        assert_eq!(icon_fg(&theme), Color::Rgb(1, 2, 3));
+    }
+}
+
 #[test]
 fn special_file_names_and_extensions() {
     assert_eq!(file_icon("Cargo.toml").1, FileIconKind::Rust);
@@ -161,9 +181,7 @@ fn file_icon_kind_names_round_trip() {
 }
 
 #[test]
-fn selected_directory_is_distinguished_from_unselected_directory_by_marker() {
-    use ruvi_tui::ui::{CellModifiers, SELECTION_GLYPH};
-
+fn selected_directory_is_distinguished_from_unselected_directory_by_its_row() {
     let dir = tempdir().unwrap();
     fs::create_dir(dir.path().join("alpha_dir")).unwrap();
     fs::create_dir(dir.path().join("beta_dir")).unwrap();
@@ -177,36 +195,52 @@ fn selected_directory_is_distinguished_from_unselected_directory_by_marker() {
     let (row_unsel, col_unsel) = find_name(&grid, "beta_dir");
     assert_eq!(col_sel, col_unsel, "directory names stay aligned");
 
-    // Both directories are bold, so the leading marker distinguishes selection.
-    assert!(
-        grid.get(row_sel, u16::try_from(col_sel).unwrap())
-            .unwrap()
-            .modifiers
-            .contains(CellModifiers::BOLD)
-    );
-    assert!(
-        grid.get(row_unsel, u16::try_from(col_unsel).unwrap())
-            .unwrap()
-            .modifiers
-            .contains(CellModifiers::BOLD)
-    );
-
-    let sel_text = grid.row_text(row_sel);
-    let unsel_text = grid.row_text(row_unsel);
-    assert!(sel_text.contains("│❯ "), "{sel_text:?}");
-    assert!(unsel_text.contains("│  "), "{unsel_text:?}");
-    assert!(!unsel_text.contains(SELECTION_GLYPH), "{unsel_text:?}");
-
-    let marker_col = u16::try_from(sel_text.chars().position(|c| c == '❯').unwrap()).unwrap();
-    let marker = grid.get(row_sel, marker_col).unwrap();
-    assert_eq!(grid.resolve_grapheme(&marker.grapheme), SELECTION_GLYPH);
-    assert_eq!(marker.fg, theme.dialog_key_fg);
-    assert_eq!(marker.bg, theme.cursorline_bg);
-    assert!(marker.modifiers.contains(CellModifiers::BOLD));
+    // Color and bold, not a marker, show the selection.
+    let selected = grid.get(row_sel, u16::try_from(col_sel).unwrap()).unwrap();
+    let other = grid
+        .get(row_unsel, u16::try_from(col_unsel).unwrap())
+        .unwrap();
+    assert_eq!(selected.bg, theme.dialog_selected_bg);
+    assert_eq!(other.bg, theme.block_bg());
+    assert!(selected.modifiers.contains(CellModifiers::MARKED));
+    assert!(!other.modifiers.contains(CellModifiers::MARKED));
+    assert!(!grid.row_text(row_sel).contains('\u{276f}'));
+    assert_eq!(grid.cursor_pos().map(|(row, _)| row), Some(row_sel));
 
     // Narrow terminals render without panicking.
     for (w, h) in [(10, 6), (16, 8), (19, 10)] {
         let mut narrow = CellGrid::new(w, h);
         tree.render_into_grid(&mut narrow, &theme);
     }
+}
+
+/// Why: on a full block of one tone the colors of Git and of the kind of file
+/// can't be read, and the letter alone already says the state.
+#[test]
+fn the_selected_row_takes_the_text_color_of_the_theme() {
+    let dir = tempdir().unwrap();
+    fs::write(dir.path().join("a.rs"), "").unwrap();
+    fs::write(dir.path().join("b.rs"), "").unwrap();
+    let mut tree = FileTree::new(dir.path().to_path_buf(), FloatId(1), true);
+    tree.open(None);
+    let (sand, night) = (Color::Rgb(174, 167, 152), Color::Rgb(21, 21, 21));
+    let theme = UiTheme {
+        dialog_selected_bg: sand,
+        boxes: BoxColors {
+            selected_fg: Some(night),
+            ..BoxColors::UNSET
+        },
+        ..UiTheme::default()
+    };
+    let grid = render(&tree, &theme);
+    let (row, col) = find_name(&grid, "a.rs");
+    let (other, _) = find_name(&grid, "b.rs");
+    let fg = |row: u16, col: usize| grid.get(row, u16::try_from(col).unwrap()).unwrap().fg;
+    let icon = row_cells(&grid, row)[..col]
+        .iter()
+        .rposition(|text| text != " ")
+        .unwrap();
+    assert_eq!([fg(row, icon), fg(row, col)], [night, night]);
+    assert_eq!(fg(other, icon), theme.file_icons.get(FileIconKind::Rust));
+    assert_eq!(fg(other, col), theme.float_fg);
 }

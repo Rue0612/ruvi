@@ -84,9 +84,9 @@ fn insert_group_coalescing_version_extmarks_and_dirty_tracking() {
     assert_eq!(buf.extmarks().get(mark_id).unwrap().start, ByteIdx(6));
     assert_eq!(buf.extmarks().get(mark_id).unwrap().end, Some(ByteIdx(11)));
 
-    // Single redo restores entire coalesced group, cursor, extmarks, and dirty state
+    // Single redo restores entire coalesced group, the cursor before it, extmarks, and dirty state
     let redone = buf.redo().unwrap().unwrap();
-    assert_eq!(redone.cursor, Some(CharIdx(7)));
+    assert_eq!(redone.cursor, Some(CharIdx(5)));
     assert_eq!(buf.rope().to_string(), "hello!? world");
     assert_eq!(buf.version(), BufferVersion(4));
     assert!(buf.is_dirty());
@@ -260,11 +260,13 @@ fn changes_since_drops_a_whole_version_when_evicting() {
 }
 
 #[test]
-fn changes_since_is_reset_by_a_reload_from_disk() {
+fn changes_since_is_reset_when_the_whole_text_is_replaced() {
     let mut buf = Buffer::from_text("one");
     let before = buf.version();
     edit(&mut buf, 3, 3, " two");
-    buf.replace_from_disk(Buffer::from_text("three"));
+    let mut binary = Buffer::from_text("three");
+    binary.set_binary_guard(true);
+    buf.replace_from_disk(binary, None);
 
     assert!(buf.changes_since(before).is_none());
     assert_eq!(buf.changes_since(buf.version()).unwrap().count(), 0);
@@ -376,4 +378,40 @@ mod history_props {
             prop_assert!(available >= 1);
         }
     }
+}
+
+#[test]
+fn a_relative_path_is_kept_whole() {
+    let mut buffer = Buffer::from_text("a");
+    buffer.set_path(Some(PathBuf::from("src/a.rs")));
+    let whole = std::env::current_dir().unwrap().join("src/a.rs");
+    assert_eq!(buffer.path(), Some(&whole));
+}
+
+/// Regression: undo gave marks back their old places, which one added after
+/// the change doesn't have: it stayed on text that has nothing to do with it.
+#[test]
+fn a_mark_added_after_a_change_follows_its_undo_and_redo() {
+    let mut buf = Buffer::from_text("world");
+    let insert = Edit::new(ByteIdx(0), ByteIdx(0), "hello ");
+    let changes = ChangeSet::single(insert, buf.rope()).unwrap();
+    let tx = Transaction::new(changes, None, None, None, TxOrigin::User);
+    buf.commit(tx).unwrap();
+    let mark = |buf: &mut Buffer, start, end| {
+        let (left, right) = (Gravity::Left, Gravity::Right);
+        let (start, end) = (ByteIdx(start), Some(ByteIdx(end)));
+        buf.extmarks_mut()
+            .add(NamespaceId(1), start, end, left, right, None, None)
+    };
+    let world = mark(&mut buf, 6, 11);
+    let hello = mark(&mut buf, 0, 5);
+    let range = |buf: &Buffer, id| {
+        let mark = buf.extmarks().get(id).unwrap();
+        (mark.start.0, mark.end.unwrap().0)
+    };
+    buf.undo().unwrap();
+    assert_eq!(range(&buf, world), (0, 5));
+    assert_eq!(range(&buf, hello), (0, 0));
+    buf.redo().unwrap();
+    assert_eq!(range(&buf, world), (6, 11));
 }

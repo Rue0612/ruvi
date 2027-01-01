@@ -62,6 +62,19 @@ impl GitDirs {
         } else {
             linked_common_dir(root, &dot_git)?
         };
+        Self::from_common(common)
+    }
+
+    /// The git directories of a linked worktree whose canonical root is `root`,
+    /// or `None` when `root/.git` is not a verified linked-worktree pointer.
+    #[must_use]
+    pub(crate) fn find_linked_worktree(root: &Path) -> Option<Self> {
+        let dot_git = root.join(GIT_DIR);
+        let common = linked_common_dir(root, &dot_git)?;
+        Self::from_common(common)
+    }
+
+    fn from_common(common: PathBuf) -> Option<Self> {
         let is_git_dir = common.join(GIT_HEAD_FILE).is_file()
             && common.join(GIT_OBJECTS_DIR).is_dir()
             && !common.join(COMMONDIR_FILE).exists();
@@ -191,10 +204,24 @@ fn has_open_link(root: &Path, dir: &Path, kept: Option<&Path>) -> bool {
     }
 }
 
+/// The single non-empty line of a pointer file, refusing NUL bytes and extra
+/// non-empty lines.
+fn single_line(text: &str) -> Option<&str> {
+    if text.contains('\0') {
+        return None;
+    }
+    let mut non_empty = text
+        .lines()
+        .map(|line| line.trim_end_matches('\r'))
+        .filter(|line| !line.is_empty());
+    let first = non_empty.next()?;
+    non_empty.next().is_none().then_some(first)
+}
+
 /// Where the text of a `.git` file points.
 fn pointed(text: &str) -> Option<&str> {
-    let first = text.lines().next()?;
-    Some(first.strip_prefix(GITDIR_PREFIX)?.trim())
+    let target = single_line(text)?.strip_prefix(GITDIR_PREFIX)?.trim();
+    (!target.is_empty()).then_some(target)
 }
 
 /// Applies `project-read` and `project-write` for `project`, whose repository
@@ -242,10 +269,11 @@ fn linked_common_dir(root: &Path, dot_git: &Path) -> Option<PathBuf> {
     agrees.then_some(common)
 }
 
-/// The first line of a git pointer file (`commondir`, `gitdir`), trimmed.
+/// The single non-empty line of a git pointer file (`commondir`, `gitdir`),
+/// trimmed.
 fn read_pointer(file: &Path) -> Option<PathBuf> {
     let content = read_untrusted(file)?;
-    let line = content.lines().next()?.trim();
+    let line = single_line(&content)?.trim();
     (!line.is_empty()).then(|| PathBuf::from(line))
 }
 

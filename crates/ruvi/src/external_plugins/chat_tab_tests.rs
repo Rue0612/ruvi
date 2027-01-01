@@ -15,9 +15,11 @@ fn editor_with_chat(chats: &mut ChatTabs) -> (EditorState, TabRef) {
 
 fn block(id: u64, kind: wire::ChatBlockKind, text: &str) -> ChatBlock {
     ChatBlock {
+        subject: None,
         id,
         kind,
         text: text.to_owned(),
+        task: None,
     }
 }
 
@@ -66,8 +68,9 @@ fn only_the_owner_changes_its_chat() {
         .update(
             &mut editor,
             "harness",
-            &ChatUpdateParams {
+            ChatUpdateParams {
                 tab,
+                task: None,
                 block: 1,
                 text: "Done".into(),
             },

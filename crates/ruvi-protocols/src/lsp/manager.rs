@@ -20,12 +20,16 @@ use serde_json::Value;
 use tokio::sync::mpsc as async_mpsc;
 
 use super::client::{ClientOptions, INITIALIZE_TIMEOUT, LspClient, ServerCommand};
-use super::connection::Incoming;
-use super::mailbox::{self, IncomingKey, IncomingReceiver};
+use super::library_files::LibraryFiles;
+use super::mailbox;
 use super::manager_roots::{ResolvedRoot, StartingServer, resolve_roots, shutdown_all_concurrent};
 
 pub(super) use super::manager_roots::{AttachState, StartComplete, StartFinished};
 pub use super::manager_roots::{default_response, find_root};
+
+mod events;
+use events::EventSender;
+pub use events::{ServerEvent, ServerEvents};
 
 /// How to start one kind of server (built from Ruvi's server catalog).
 #[derive(Clone, Debug, PartialEq)]
@@ -68,6 +72,12 @@ pub trait WorkspaceTrust: Send + Sync {
     fn is_off_limits(&self, _path: &Path) -> bool {
         false
     }
+
+    /// Whether the servers of the project at `root` may answer in the library
+    /// files they name. `None` until the user says.
+    fn reads_libraries(&self, _root: &Path) -> Option<bool> {
+        None
+    }
 }
 
 impl<F: Fn(&Path) -> bool + Send + Sync> WorkspaceTrust for F {
@@ -75,11 +85,6 @@ impl<F: Fn(&Path) -> bool + Send + Sync> WorkspaceTrust for F {
         self(root)
     }
 }
-
-/// Messages from every running server, tagged with the server they came from.
-pub type ServerEvents = mailbox::Receiver<(ServerKey, IncomingKey), (ServerKey, Incoming)>;
-
-type EventSender = mailbox::Sender<(ServerKey, IncomingKey), (ServerKey, Incoming)>;
 
 /// Outcome of driving [`LspManager::start_attach`] and [`LspManager::finish_start`]
 /// to completion in tests.
@@ -107,6 +112,7 @@ pub struct LspManager {
     next_start_id: u64,
     initialize_timeout: Duration,
     failed: HashMap<ServerKey, String>,
+    library: LibraryFiles,
     events: EventSender,
 }
 
@@ -137,6 +143,7 @@ impl LspManager {
             next_start_id: 0,
             initialize_timeout: INITIALIZE_TIMEOUT,
             failed: HashMap::new(),
+            library: LibraryFiles::default(),
             events,
         };
         (manager, rx)
@@ -225,7 +232,8 @@ impl LspManager {
                 continue;
             }
             if !self.trust.is_trusted(&key.root) {
-                outcomes.push(AttachState::Untrusted(key));
+                let library = self.attach_library(file, &def.name);
+                outcomes.push(library.unwrap_or(AttachState::Untrusted(key)));
                 continue;
             }
             if self.failed.contains_key(&key) {
@@ -240,6 +248,28 @@ impl LspManager {
             outcomes.push(AttachState::Starting(key));
         }
         outcomes
+    }
+
+    /// Attaches a library file to the server that named it, when the user lets
+    /// it. `None` for any other file. It never starts a server.
+    fn attach_library(&self, file: &Path, name: &str) -> Option<AttachState> {
+        let key = self.library.named_by(file, name)?;
+        if !self.trust.is_trusted(&key.root) {
+            return None;
+        }
+        Some(match self.trust.reads_libraries(&key.root) {
+            None => AttachState::AskLibraries(key),
+            Some(false) => AttachState::NoLibraries,
+            Some(true) => match self.clients.get(&key) {
+                Some(client) => AttachState::Attached(key, Arc::clone(client)),
+                None if self.starting.contains_key(&key) => AttachState::Starting(key),
+                None => AttachState::Failed,
+            },
+        })
+    }
+
+    pub(super) const fn library_files(&self) -> &LibraryFiles {
+        &self.library
     }
 
     async fn resolve_for(&self, file: &Path, language: &str) -> Vec<ResolvedRoot> {
@@ -355,6 +385,9 @@ impl LspManager {
                 AttachState::Attached(key, client) => StartOutcome::Attached(key, client),
                 AttachState::Untrusted(key) => StartOutcome::Untrusted(key),
                 AttachState::OffLimits(key) => StartOutcome::OffLimits(key),
+                AttachState::AskLibraries(_) | AttachState::NoLibraries => {
+                    unreachable!("no server named a library file")
+                }
                 AttachState::Failed => StartOutcome::CachedFailure,
                 AttachState::Starting(key) => match completed.get(&key) {
                     Some(StartComplete::Attached(k, client)) => {
@@ -374,62 +407,6 @@ impl LspManager {
                 },
             })
             .collect()
-    }
-
-    /// Adds an already started client (a TCP server, or a test double),
-    /// sends it `settings` and starts routing its messages.
-    pub fn insert_client(
-        &mut self,
-        key: ServerKey,
-        client: LspClient,
-        incoming: IncomingReceiver,
-        settings: Option<Value>,
-    ) -> Arc<LspClient> {
-        if let Some(settings) = &settings {
-            let _ = client.notify::<lsp_types::notification::DidChangeConfiguration>(
-                &lsp_types::DidChangeConfigurationParams {
-                    settings: settings.clone(),
-                },
-            );
-        }
-        let client = Arc::new(client);
-        self.forward(key.clone(), Arc::clone(&client), incoming, settings);
-        self.clients.insert(key, Arc::clone(&client));
-        client
-    }
-
-    fn forward(
-        &self,
-        key: ServerKey,
-        client: Arc<LspClient>,
-        mut incoming: IncomingReceiver,
-        settings: Option<Value>,
-    ) {
-        let events = self.events.clone();
-        // Holds only a weak handle so a stopped server's client can drop.
-        let weak = Arc::downgrade(&client);
-        drop(client);
-        tokio::spawn(async move {
-            while let Some(message) = incoming.recv().await {
-                if let Incoming::Request(req) = &message {
-                    let client = weak.upgrade();
-                    let answer = client
-                        .as_ref()
-                        .and_then(|c| c.handle_registration(&req.method, req.params.as_ref()))
-                        .or_else(|| default_response(req, settings.as_ref()));
-                    if let Some(answer) = answer {
-                        if let Some(client) = client {
-                            let _ = client.respond(&req.id, answer.as_ref());
-                        }
-                        continue;
-                    }
-                }
-                let delivery = mailbox::delivery(&message).map(|k| (key.clone(), k));
-                if events.send(delivery, (key.clone(), message)).is_err() {
-                    break;
-                }
-            }
-        });
     }
 
     /// Replaces the server definitions (a server was installed, updated,

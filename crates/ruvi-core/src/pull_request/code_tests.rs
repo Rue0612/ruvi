@@ -70,6 +70,28 @@ fn reads_a_pull_request_and_the_project_stays() {
     assert!(manifest.contains("proc-macro"));
 }
 
+/// One that didn't change can name a changed file, from any folder.
+#[test]
+fn every_manifest_comes_with_it() {
+    let world = World::new();
+    world.pull(11, || {
+        let other = "[package]\nbuild = \"../gen.rs\"\n";
+        fs::create_dir_all(world.folder().join("other")).unwrap();
+        world.write("other/Cargo.toml", other);
+        world.write("Cargo.toml", "[workspace]\n");
+        world.write("not-Cargo.toml", "x\n");
+        world.git("project", &["add", "-A"]);
+        world.git("project", &["commit", "-qm", "manifests"]);
+        let base = "HEAD:refs/heads/with-manifests";
+        world.git("project", &["push", "-q", "origin", base]);
+        world.write("gen.rs", "fn main() {}\n");
+    });
+    let code = world.to().code(11, Some("with-manifests")).unwrap();
+    assert_eq!(code.files.len(), 1);
+    let manifests: Vec<_> = code.manifests.keys().collect();
+    assert_eq!(manifests, ["Cargo.toml", "other/Cargo.toml"]);
+}
+
 #[test]
 fn another_branch_can_be_the_base() {
     let world = World::new();

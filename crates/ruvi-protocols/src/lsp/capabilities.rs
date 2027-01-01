@@ -14,8 +14,8 @@
 use std::collections::HashMap;
 
 use lsp_types::{
-    Registration, RegistrationParams, ServerCapabilities, TextDocumentSaveRegistrationOptions,
-    TextDocumentSyncCapability, TextDocumentSyncKind, TextDocumentSyncSaveOptions,
+    Registration, RegistrationParams, Save, ServerCapabilities,
+    TextDocumentSaveRegistrationOptions, TextDocumentSync, TextDocumentSyncKind,
     UnregistrationParams,
 };
 use serde_json::Value;
@@ -89,11 +89,11 @@ fn parse<T: serde::de::DeserializeOwned>(params: Option<&Value>) -> Result<T, Re
 #[must_use]
 pub fn change_kind(server: &ServerCapabilities) -> TextDocumentSyncKind {
     match &server.text_document_sync {
-        Some(TextDocumentSyncCapability::Kind(kind)) => *kind,
-        Some(TextDocumentSyncCapability::Options(options)) => {
-            options.change.unwrap_or(TextDocumentSyncKind::NONE)
+        Some(TextDocumentSync::Kind(kind)) => *kind,
+        Some(TextDocumentSync::Options(options)) => {
+            options.change.unwrap_or(TextDocumentSyncKind::None)
         }
-        None => TextDocumentSyncKind::NONE,
+        None => TextDocumentSyncKind::None,
     }
 }
 
@@ -110,15 +110,13 @@ pub struct SavePolicy {
 #[must_use]
 pub fn save_policy(server: &ServerCapabilities, dynamic: &Registrations) -> Option<SavePolicy> {
     let static_save = match &server.text_document_sync {
-        Some(TextDocumentSyncCapability::Options(options)) => match &options.save {
-            Some(TextDocumentSyncSaveOptions::Supported(true)) => Some(false),
-            Some(TextDocumentSyncSaveOptions::SaveOptions(save)) => {
-                Some(save.include_text.unwrap_or(false))
-            }
-            Some(TextDocumentSyncSaveOptions::Supported(false)) | None => None,
+        Some(TextDocumentSync::Options(options)) => match &options.save {
+            Some(Save::Bool(true)) => Some(false),
+            Some(Save::SaveOptions(save)) => Some(save.include_text.unwrap_or(false)),
+            Some(Save::Bool(false)) | None => None,
         },
         // A bare sync kind says nothing about saves.
-        Some(TextDocumentSyncCapability::Kind(_)) | None => None,
+        Some(TextDocumentSync::Kind(_)) | None => None,
     };
     let dynamic_save = dynamic
         .for_method(DID_SAVE)
@@ -126,7 +124,7 @@ pub fn save_policy(server: &ServerCapabilities, dynamic: &Registrations) -> Opti
             r.register_options
                 .clone()
                 .and_then(|o| serde_json::from_value::<TextDocumentSaveRegistrationOptions>(o).ok())
-                .and_then(|o| o.include_text)
+                .and_then(|o| o.save_options.include_text)
                 .unwrap_or(false)
         })
         .reduce(|a, b| a || b);
@@ -145,14 +143,12 @@ mod tests {
 
     use super::*;
 
-    fn with_save(save: Option<TextDocumentSyncSaveOptions>) -> ServerCapabilities {
+    fn with_save(save: Option<Save>) -> ServerCapabilities {
         ServerCapabilities {
-            text_document_sync: Some(TextDocumentSyncCapability::Options(
-                TextDocumentSyncOptions {
-                    save,
-                    ..TextDocumentSyncOptions::default()
-                },
-            )),
+            text_document_sync: Some(TextDocumentSync::Options(TextDocumentSyncOptions {
+                save,
+                ..TextDocumentSyncOptions::default()
+            })),
             ..ServerCapabilities::default()
         }
     }
@@ -203,23 +199,21 @@ mod tests {
     #[test]
     fn change_kind_reads_bare_kind_and_options() {
         let bare = ServerCapabilities {
-            text_document_sync: Some(TextDocumentSyncCapability::Kind(TextDocumentSyncKind::FULL)),
+            text_document_sync: Some(TextDocumentSync::Kind(TextDocumentSyncKind::Full)),
             ..ServerCapabilities::default()
         };
-        assert_eq!(change_kind(&bare), TextDocumentSyncKind::FULL);
+        assert_eq!(change_kind(&bare), TextDocumentSyncKind::Full);
         let options = ServerCapabilities {
-            text_document_sync: Some(TextDocumentSyncCapability::Options(
-                TextDocumentSyncOptions {
-                    change: Some(TextDocumentSyncKind::INCREMENTAL),
-                    ..TextDocumentSyncOptions::default()
-                },
-            )),
+            text_document_sync: Some(TextDocumentSync::Options(TextDocumentSyncOptions {
+                change: Some(TextDocumentSyncKind::Incremental),
+                ..TextDocumentSyncOptions::default()
+            })),
             ..ServerCapabilities::default()
         };
-        assert_eq!(change_kind(&options), TextDocumentSyncKind::INCREMENTAL);
+        assert_eq!(change_kind(&options), TextDocumentSyncKind::Incremental);
         assert_eq!(
             change_kind(&ServerCapabilities::default()),
-            TextDocumentSyncKind::NONE
+            TextDocumentSyncKind::None
         );
     }
 
@@ -228,9 +222,7 @@ mod tests {
         let none = Registrations::default();
         assert_eq!(save_policy(&ServerCapabilities::default(), &none), None);
         let kind_only = ServerCapabilities {
-            text_document_sync: Some(TextDocumentSyncCapability::Kind(
-                TextDocumentSyncKind::INCREMENTAL,
-            )),
+            text_document_sync: Some(TextDocumentSync::Kind(TextDocumentSyncKind::Incremental)),
             ..ServerCapabilities::default()
         };
         assert_eq!(save_policy(&kind_only, &none), None);

@@ -205,6 +205,7 @@ impl Externals {
                     sites,
                     service_socket,
                     sandbox: sandbox.cloned(),
+                    limits: spec.limits(),
                     env: resolved.env,
                     allow_unsandboxed: spec.allow_unsandboxed,
                     unsandboxed_warning,

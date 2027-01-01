@@ -48,6 +48,67 @@ fn equal_hunks_wait_again_when_one_is_gone() {
     assert_eq!(decisions(&one), [Pending]);
 }
 
+/// An answer is for the place the user read it in: the same line added, or
+/// taken out, elsewhere in the file waits for them.
+#[test]
+fn the_same_change_elsewhere_waits_again() {
+    let base = "a\n}\nb\n}\n";
+    let cases = [
+        ("a\nx\n}\nb\n}\n", "a\n}\nb\nx\n}\n"),
+        ("a\nb\n}\n", "a\n}\nb\n"),
+    ];
+    for (first, second) in cases {
+        for decision in [Accepted, Rejected] {
+            let mut old = file(base, first);
+            old.decide(0, decision, Some("why".to_owned()));
+            let mut moved = file(base, second);
+            assert_eq!(moved.take_over(&old), []);
+            assert_eq!(decisions(&moved), [Pending]);
+            assert!(moved.reasons.is_empty());
+
+            let mut still = file(base, first);
+            still.take_over(&old);
+            assert_eq!(decisions(&still), [decision]);
+        }
+    }
+}
+
+/// The place follows the user's file: lines that came or went around it, also
+/// right beside it, and other changes of the same proposal, ask nothing again.
+#[test]
+fn a_place_follows_the_file() {
+    let mut old = file("a\nb\nc\n", "a\nx\nb\nc\n");
+    old.hunks[0].decision = Accepted;
+    let kept = |before, after, expected: &[HunkDecision]| {
+        let mut new = file(before, after);
+        new.take_over(&old);
+        assert_eq!(decisions(&new), expected, "{before:?}");
+    };
+    kept("0\n1\na\nb\n", "0\n1\na\nx\nb\n", &[Accepted]);
+    kept("b\nc\n", "x\nb\nc\n", &[Accepted]);
+    kept("a\nB\nc\n", "a\nx\nB\nc\n", &[Accepted]);
+    // Lines came right where `x` goes: it can be on either side of them.
+    kept("a\n1\n2\nb\nc\n", "a\nx\n1\n2\nb\nc\n", &[Accepted]);
+    kept("a\n1\n2\nb\nc\n", "a\n1\n2\nx\nb\nc\n", &[Accepted]);
+    kept("a\n1\n2\nb\nc\n", "a\n1\nx\n2\nb\nc\n", &[Pending]);
+    // The agent also changes other lines, above and below.
+    kept(
+        "a\nb\nc\n",
+        "0\na\nx\nb\nC\n",
+        &[Pending, Accepted, Pending],
+    );
+}
+
+/// Lines added between the ones a change takes out are not what it was.
+#[test]
+fn lines_between_those_of_a_change_wait_again() {
+    let mut old = file("a\nb\nc\n", "c\n");
+    old.hunks[0].decision = Accepted;
+    let mut new = file("a\nnew\nb\nc\n", "c\n");
+    new.take_over(&old);
+    assert_eq!(decisions(&new), [Pending]);
+}
+
 /// The last line without a new line is not the same as with one.
 #[test]
 fn the_end_of_the_file_counts() {

@@ -13,6 +13,8 @@ use super::super::ArgsError;
 pub(in crate::sandbox) const CHILD_FLAG: &str = "--child";
 /// Trampoline option: TCP stays open, in a network that has nothing else.
 const LOOPBACK_FLAG: &str = "--loopback";
+/// Trampoline option: the sandbox's own terminals are open.
+const TERMINALS_FLAG: &str = "--terminals";
 /// Trampoline option: a variable of the program, `NAME=value`.
 const ENV_FLAG: &str = "--env";
 /// Trampoline option: a path that must be there and be read-only.
@@ -22,6 +24,7 @@ const CPU_FLAG: &str = "--limit-cpu";
 const FILE_FLAG: &str = "--limit-file";
 const OPEN_FILES_FLAG: &str = "--limit-open-files";
 const ADDRESS_SPACE_FLAG: &str = "--limit-address-space";
+const NICE_FLAG: &str = "--nice";
 
 /// Rules that only a sandbox made for a service has. The trampoline then also
 /// says nothing when all is well: the program's stderr belongs to the service.
@@ -32,6 +35,9 @@ pub struct ChildRules {
     /// Whether TCP is open. Only safe inside bubblewrap, whose network
     /// namespace leads nowhere.
     pub loopback: bool,
+    /// Whether the program may open terminals. Only safe inside bubblewrap,
+    /// whose `/dev/pts` has none of the computer's.
+    pub terminals: bool,
     /// Variables for the program. They go through the arguments because the
     /// trampoline itself must not see them: `LD_PRELOAD` would run in it.
     pub env: BTreeMap<String, String>,
@@ -46,12 +52,16 @@ impl ChildRules {
         if self.loopback {
             args.push(LOOPBACK_FLAG.into());
         }
+        if self.terminals {
+            args.push(TERMINALS_FLAG.into());
+        }
         let limits = &self.limits;
         for (flag, limit) in [
             (CPU_FLAG, limits.cpu_seconds),
             (FILE_FLAG, limits.file_bytes),
             (OPEN_FILES_FLAG, limits.open_files),
             (ADDRESS_SPACE_FLAG, limits.address_space_bytes),
+            (NICE_FLAG, limits.nice.map(u64::from)),
         ] {
             if let Some(limit) = limit {
                 args.extend([flag.into(), limit.to_string().into()]);
@@ -77,6 +87,10 @@ impl ChildRules {
             self.loopback = true;
             return Ok(true);
         }
+        if flag == TERMINALS_FLAG {
+            self.terminals = true;
+            return Ok(true);
+        }
         if flag == READ_ONLY_FLAG {
             let path = next().ok_or_else(|| ArgsError::MissingPath(flag.to_owned()))?;
             self.read_only.push(path.into());
@@ -87,6 +101,7 @@ impl ChildRules {
             FILE_FLAG,
             OPEN_FILES_FLAG,
             ADDRESS_SPACE_FLAG,
+            NICE_FLAG,
             ENV_FLAG,
         ]
         .contains(&flag)
@@ -99,6 +114,10 @@ impl ChildRules {
         if flag == ENV_FLAG {
             let (name, value) = value.split_once('=').ok_or_else(bad)?;
             self.env.insert(name.to_owned(), value.to_owned());
+            return Ok(true);
+        }
+        if flag == NICE_FLAG {
+            self.limits.nice = Some(value.parse().map_err(|_| bad())?);
             return Ok(true);
         }
         let limit = Some(value.parse().map_err(|_| bad())?);
@@ -126,8 +145,10 @@ mod tests {
                 file_bytes: Some(2),
                 open_files: Some(3),
                 address_space_bytes: Some(4),
+                nice: Some(5),
             },
             loopback: true,
+            terminals: true,
             env: env.map(|(k, v)| (k.to_owned(), v.to_owned())).into(),
             read_only: vec!["/a b/.git".into()],
         };

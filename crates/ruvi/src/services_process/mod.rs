@@ -34,6 +34,8 @@ mod server;
 #[cfg(target_os = "linux")]
 mod table;
 #[cfg(target_os = "linux")]
+mod tray;
+#[cfg(target_os = "linux")]
 mod window;
 #[cfg(target_os = "linux")]
 mod work;
@@ -41,12 +43,10 @@ mod work;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
-#[cfg(target_os = "linux")]
 use serde::{Deserialize, Serialize};
 
 #[cfg(not(target_os = "linux"))]
 use ruvi_core::sandbox::ProjectRoot;
-#[cfg(not(target_os = "linux"))]
 use ruvi_protocols::plugin::ServiceStartResult;
 
 use crate::config::XdgPaths;
@@ -58,6 +58,17 @@ type Env = Vec<(OsString, OsString)>;
 pub use window::ServicesProcess;
 #[cfg(all(test, target_os = "linux"))]
 pub(crate) use window::tests;
+
+/// What came of asking for a service.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Started {
+    /// The answer to the plugin.
+    #[serde(flatten)]
+    pub result: ServiceStartResult,
+    /// Why the one before it ended, after its name, when the user should know.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub told: Option<String>,
+}
 
 /// First argument that selects this mode.
 pub const SERVICES_FLAG: &str = "--services";
@@ -251,12 +262,7 @@ impl ServicesProcess {
     ///
     /// # Errors
     /// That this system has no services.
-    pub fn run(
-        &self,
-        _plugin: &str,
-        _opened: &ProjectRoot,
-        _env: Env,
-    ) -> Result<ServiceStartResult, String> {
+    pub fn run(&self, _plugin: &str, _opened: &ProjectRoot, _env: Env) -> Result<Started, String> {
         Err(UNSUPPORTED.to_owned())
     }
 

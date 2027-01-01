@@ -3,6 +3,7 @@
 
 use std::sync::OnceLock;
 
+use super::breakpoints::window_breakpoints;
 use super::virtual_lines::shown_virtual_lines;
 use super::*;
 
@@ -25,6 +26,9 @@ pub struct WindowRenderSnapshot {
     pub buffer_id: BufferId,
     /// Outer terminal-cell rectangle allocated to this window (including statusline row).
     pub rect: Rect,
+    /// The row of its statusline when that is under a list's panel rather
+    /// than in `rect`.
+    pub statusline_below: Option<u16>,
     /// `O(1)` shared snapshot of the buffer's [`ropey::Rope`].
     pub rope: ropey::Rope,
     /// Buffer version at snapshot time.
@@ -55,12 +59,17 @@ pub struct WindowRenderSnapshot {
     pub file_name: Option<String>,
     /// Whether the buffer stands for a view ruvi draws (only its name shows).
     pub view: bool,
+    /// The panel of a quickfix or location-list window, drawn in place of
+    /// its text.
+    pub list: Option<Arc<crate::list_panel::ListPanel>>,
     /// Whether this window is the currently focused window.
     pub active: bool,
     /// Per-row diff classification when paired in diff mode or with virtual lines.
     pub diff_highlights: Arc<BTreeMap<BufferRow, DiffRowKind>>,
     /// Virtual lines drawn before each visible buffer row.
     pub virtual_lines: BTreeMap<BufferRow, Vec<VirtualLine>>,
+    /// The headings and titles of a list of texts.
+    pub list_rows: BTreeMap<BufferRow, ListRow>,
     /// Per-row inline changed byte ranges `(start, end)` for visible modified rows in diff mode.
     pub diff_inline: BTreeMap<BufferRow, Vec<(usize, usize)>>,
     /// Number of virtual filler rows inserted immediately before each buffer row.
@@ -73,6 +82,8 @@ pub struct WindowRenderSnapshot {
     pub search_match_count: Option<(usize, usize)>,
     /// Just-yanked text byte ranges `(start, end)` per buffer row (flash).
     pub yank_highlights: BTreeMap<BufferRow, Vec<(usize, usize)>>,
+    /// Uses of what is under the cursor: byte ranges `(start, end)` per visible row.
+    pub word_uses: BTreeMap<BufferRow, Vec<(usize, usize)>>,
     /// Focused search match `(row, start_byte, end_byte)` for `CurSearch` highlight.
     pub current_search_match: Option<(BufferRow, usize, usize)>,
     /// Tree-sitter highlight spans for the visible rows.
@@ -81,8 +92,16 @@ pub struct WindowRenderSnapshot {
     pub fold_markers: BTreeMap<BufferRow, bool>,
     /// Visible rows holding a mark (`a`-`z`, `A`-`Z`) when `mark_signs` is on.
     pub mark_signs: BTreeMap<BufferRow, char>,
+    /// Visible rows with a breakpoint (`:help debug`).
+    pub breakpoints: BTreeMap<BufferRow, crate::breakpoints::BreakpointKind>,
+    /// Where the debugged program stopped, and the values next to the code.
+    pub stop: WindowStop,
     /// Visible rows that differ from the Git index (`git_signs`).
     pub git_signs: BTreeMap<BufferRow, crate::git_signs::GitCell>,
+    /// Lines of the buffer added, changed and removed since the index.
+    pub git_counts: crate::git_signs::GitCounts,
+    /// Who last changed the cursor's row, to show after its text.
+    pub line_blame: Option<(BufferRow, String)>,
     /// Indent guide cells per visible row (`indent_guides`), drawn over the
     /// line from display column 0.
     pub indent_guides: BTreeMap<BufferRow, crate::indent_guides::GuideRow>,
@@ -99,6 +118,21 @@ pub struct WindowRenderSnapshot {
 }
 
 impl EditorState {
+    /// The screen between the tabline and the command line, without what is
+    /// kept free for a docked box.
+    pub(super) fn screen_content(&self, term_cols: u16, term_rows: u16) -> Rect {
+        let cmdline_rows: u16 = u16::from(term_rows >= 2);
+        let tabline_rows: u16 = u16::from(self.tabline_shown(term_rows));
+        Rect {
+            row: tabline_rows,
+            col: 0,
+            width: term_cols,
+            height: term_rows
+                .saturating_sub(tabline_rows + cmdline_rows)
+                .saturating_sub(self.tab_dock_rows(self.active_tab)),
+        }
+    }
+
     /// Computes window rectangles, dividers, and the content rectangle for the active tabpage.
     #[must_use]
     pub fn compute_tab_layout(
@@ -106,20 +140,14 @@ impl EditorState {
         term_cols: u16,
         term_rows: u16,
     ) -> (Vec<WindowRect>, Vec<Divider>, Rect) {
-        let cmdline_rows: u16 = u16::from(term_rows >= 2);
-        let tabline_rows: u16 = u16::from(self.tabline_shown(term_rows));
-        let content_area = Rect {
-            row: tabline_rows,
-            col: 0,
-            width: term_cols,
-            height: term_rows
-                .saturating_sub(tabline_rows + cmdline_rows)
-                .saturating_sub(self.tab_dock_rows(self.active_tab)),
+        let content = self.screen_content(term_cols, term_rows);
+        let content_area = if self.debug_panel_open() {
+            self.debug_areas(content).0
+        } else {
+            self.split_side_panel(content).0
         };
         let active_tab = &self.tab_pages[&self.active_tab];
-        let (rects, dividers) = active_tab
-            .root
-            .compute_layout_for_active(content_area, active_tab.active_window);
+        let (rects, dividers) = self.windows_layout(&active_tab.root, content_area);
         (rects, dividers, content_area)
     }
 
@@ -133,7 +161,11 @@ impl EditorState {
     ) {
         let (rects, _, content_area) = self.compute_tab_layout(term_cols, term_rows);
         self.last_layout_area = content_area;
+        self.last_debug_areas = self
+            .debug_areas(self.screen_content(term_cols, term_rows))
+            .1;
         let old_active_top = self.windows[&self.active_window].top_visual_row;
+        let below = self.window_above_panels(&self.tab_pages[&self.active_tab].root);
 
         for wr in rects {
             let Some(win) = self.windows.get_mut(&wr.window_id) else {
@@ -144,11 +176,8 @@ impl EditorState {
             };
             let gutter = gutter_fn(buf.len_lines(), &win.options);
             let text_cols = wr.rect.width.saturating_sub(gutter).max(1);
-            let text_rows = if wr.rect.height >= 2 {
-                wr.rect.height - 1
-            } else {
-                1
-            };
+            win.statusline_below = below == Some(wr.window_id);
+            let text_rows = win.text_rows(wr.rect.height);
             win.viewport = (text_cols, text_rows);
             rebuild_window_display_map(win, buf);
             ensure_cursor_visible_in_window(win, buf);
@@ -183,7 +212,7 @@ impl EditorState {
                     label,
                     active: *tid == self.active_tab,
                     dirty,
-                    window_count: tp.root.window_ids().len(),
+                    errors: self.tab_errors(tp),
                     hovered,
                     preview,
                     preview_word: if preview {
@@ -214,10 +243,8 @@ impl EditorState {
 
         let tabs = self.tab_snapshots();
 
-        let active_tab = &self.tab_pages[&self.active_tab];
-        let (rects, dividers) = active_tab
-            .root
-            .compute_layout_for_active(self.last_layout_area, active_tab.active_window);
+        let root = &self.tab_pages[&self.active_tab].root;
+        let (rects, dividers) = self.windows_layout(root, self.last_layout_area);
 
         let diff_cache = self.active_diff_cache();
         let diff_ref = diff_cache.as_deref();
@@ -286,7 +313,7 @@ impl EditorState {
                 let (search_highlights, current_search_match, search_match_count) = if searched {
                     (
                         self.window_search_highlights(w, wr.rect.height),
-                        self.current_search_match,
+                        self.search_match_at(w_row, w_col),
                         self.window_search_match_count(w_row, w_col),
                     )
                 } else {
@@ -303,7 +330,11 @@ impl EditorState {
                     self.window_syntax_highlights(w, b, wr.rect.height);
                 let fold_markers = self.window_fold_markers(w, b, wr.rect.height);
                 let mark_signs = self.window_mark_signs(w, b, wr.rect.height);
+                let breakpoints = window_breakpoints(w, b, wr.rect.height);
+                let stop = self.window_stop(w, b, wr.rect.height);
                 let git_signs = self.window_git_signs(w, wr.rect.height);
+                let git_counts = self.git_counts(w);
+                let line_blame = is_active_win.then(|| self.line_blame(w)).flatten();
                 let indent_guides = self.window_indent_guides(w, b, wr.rect.height);
                 let todo_comments = self.window_todo_comments(
                     w,
@@ -320,6 +351,7 @@ impl EditorState {
                 };
 
                 Some(WindowRenderSnapshot {
+                    statusline_below: w.statusline_below.then(|| self.statusline_row()),
                     window_id: wr.window_id,
                     buffer_id: w.buffer_id,
                     rect: wr.rect,
@@ -338,9 +370,12 @@ impl EditorState {
                     encoding_lossy: b.encoding_lossy(),
                     file_name: self.shown_file_name(w.buffer_id),
                     view: self.is_view_buffer(w.buffer_id),
+                    list: self.list_panel(w, wr.rect.height).map(Arc::new),
                     active: is_active_win,
                     diff_highlights,
                     virtual_lines,
+                    list_rows: shown_virtual_lines(w)
+                        .map_or_else(BTreeMap::new, |lines| lines.list_rows.clone()),
                     diff_inline,
                     diff_filler_before,
                     diff_filler_eof,
@@ -348,10 +383,15 @@ impl EditorState {
                     search_match_count,
                     current_search_match,
                     yank_highlights,
+                    word_uses: self.window_word_uses(w, b, wr.rect.height),
                     syntax_highlights,
                     fold_markers,
                     mark_signs,
+                    breakpoints,
+                    stop,
                     git_signs,
+                    git_counts,
+                    line_blame,
                     indent_guides,
                     todo_comments,
                     diagnostics,
@@ -382,12 +422,13 @@ impl EditorState {
             view: self.is_view_buffer(win.buffer_id),
             cmdline,
             status_msg: status_msg.map(str::to_owned),
+            status_msg_error: false,
             status_msg_top: status_msg.map_or(0, |msg| self.message_pager.top_for(msg)),
-            floats: self.floats.clone(),
             cursor_float: self
                 .completion_menu
                 .clone()
                 .or_else(|| self.cursor_float.as_ref().map(|f| f.float.clone())),
+            signature: self.signature.clone(),
             mode: mode.to_owned(),
             tabs,
             windows,
@@ -395,11 +436,16 @@ impl EditorState {
             visual_selection: self.visual_selection.clone(),
             substitute_preview: self.substitute_preview_snapshot(win, buf),
             confirm_prompt: self.confirm_prompt.clone(),
+            replace_question: self.replace_question.clone(),
             progress: self.progress.clone(),
             dialog: self.dialog.clone(),
             statusline: self.statusline.clone(),
             showtabline: self.showtabline,
             dock_rows: self.tab_dock_rows(self.active_tab),
+            side_panel: self.side_panel_shown(),
+            debug: self
+                .shown_debug_view()
+                .map(|view| (view.clone(), self.last_debug_areas)),
             tab_close: self.tab_close.clone(),
             macro_recording: None,
             pending_cmd: None,

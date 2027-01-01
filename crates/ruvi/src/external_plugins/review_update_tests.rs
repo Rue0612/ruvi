@@ -74,6 +74,7 @@ impl Fixture {
             layout: ruvi_protocols::plugin::ReviewLayout::SideBySide,
             changes: vec![change(&fx.file("x.rs"), BEFORE, AFTER)],
             pull_request: None,
+            list: None,
         };
         let roots = [Root::at_real(fx.root.clone())];
         fx.ui
@@ -141,9 +142,28 @@ fn an_updated_review_applies_to_the_changed_file() {
     fx.move_file();
     assert_eq!(fx.decisions(0), [Accepted, Pending]);
     assert!(fx.ui.take_announcement().is_some());
-    assert_eq!(fx.run(FINISH), ReviewCommand::Done(None));
+    let ReviewCommand::ConfirmFinish { review, .. } = fx.run(FINISH) else {
+        panic!("one change has no answer");
+    };
+    assert_eq!(fx.ui.confirm_finish(review, &mut fx.editor), None);
     let applied = std::fs::read_to_string(&path).unwrap();
     assert_eq!(applied, "top\nA\nb\nc\nd\ne\n");
+}
+
+/// What the user accepted goes only where they read it.
+#[test]
+fn an_accepted_line_is_not_applied_elsewhere() {
+    let mut fx = Fixture::new();
+    let path = fx.file("x.rs");
+    fx.update(vec![change(&path, BEFORE, "a\nnew\nb\nc\nd\ne\n")])
+        .unwrap();
+    fx.go_to_review();
+    fx.cursor_to(1);
+    assert_eq!(fx.run(ACCEPT_HUNK), ReviewCommand::Done(None));
+    assert_eq!(fx.decisions(0), [Accepted]);
+    fx.update(vec![change(&path, BEFORE, "a\nb\nc\nd\nnew\ne\n")])
+        .unwrap();
+    assert_eq!(fx.decisions(0), [Pending]);
 }
 
 /// The tab, the windows and the line under the cursor stay; the old text is

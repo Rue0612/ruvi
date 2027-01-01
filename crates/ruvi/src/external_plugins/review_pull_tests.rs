@@ -108,6 +108,18 @@ impl Rig {
         self.ui.sending_ended(&end, &mut self.editor);
     }
 
+    /// Finishes the review, which offers no pull request.
+    fn change_only_the_files(&mut self) {
+        match self.command(FINISH, "") {
+            ReviewCommand::ConfirmFinish {
+                review, pull: None, ..
+            } => {
+                assert_eq!(self.ui.confirm_finish(review, &mut self.editor), None);
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
     fn is_open(&self) -> bool {
         !self.ui.reviews.store().sessions().is_empty()
     }
@@ -125,7 +137,6 @@ fn a_review_that_arrived_ends_and_leaves_the_files_alone() {
     assert_eq!(sending.pull.to.base, "main");
     assert_eq!(sending.pull.files, ["a.txt"]);
     // Only what was accepted leaves.
-    assert_eq!(sending.pull.waiting, 1);
     assert_eq!(sending.changes.len(), 1);
     assert_eq!(sending.changes[0].before, BEFORE);
     let after = BEFORE.replace("one", "ONE");
@@ -155,17 +166,6 @@ fn a_review_that_arrived_ends_and_leaves_the_files_alone() {
 }
 
 #[test]
-fn a_review_that_did_not_arrive_stays_as_it_was() {
-    let mut rig = rig(GITHUB);
-    let sending = rig.sending();
-    rig.end(sending, Err("no network".to_owned()));
-    assert!(rig.is_open());
-    assert_eq!(rig.ui.resolved, []);
-    // It can be tried again.
-    let _ = rig.sending();
-}
-
-#[test]
 fn the_title_is_the_users() {
     let mut rig = rig(GITHUB);
     assert_eq!(rig.asked(FINISH, "").1.title, "Review");
@@ -184,38 +184,31 @@ fn the_title_is_the_users() {
     assert_eq!(empty, ReviewCommand::Done(Some(NEEDS_TITLE.to_owned())));
 }
 
-#[test]
-fn a_question_about_an_older_review_sends_nothing() {
-    let mut rig = rig(GITHUB);
-    let (review, pull) = rig.asked(FINISH, "");
-    rig.ui.reviews.store.get_mut(rig.review).unwrap().revision += 1;
-    let refused = rig.ui.start_sending(review, pull);
-    assert_eq!(refused, Err(REVIEW_CHANGED.to_owned()));
-}
-
 /// Without a place on GitHub, a review ends as it always did.
 #[test]
 fn other_reviews_only_change_the_files() {
     let applied = BEFORE.replace("one", "ONE");
     let mut elsewhere = rig("git@example.com:o/r.git");
-    assert_eq!(elsewhere.command(FINISH, ""), ReviewCommand::Done(None));
+    elsewhere.change_only_the_files();
     assert_eq!(elsewhere.on_disk(), applied);
 
     let mut off = rig(GITHUB);
     off.ui.reviews.pull_requests = false;
-    assert_eq!(off.command(FINISH, ""), ReviewCommand::Done(None));
+    off.change_only_the_files();
     assert_eq!(off.on_disk(), applied);
 
-    // Text without a file has no place in a commit.
-    let mut draft = rig(GITHUB);
-    let session = draft.ui.reviews.store.get_mut(draft.review).unwrap();
-    session.files[0].disk = None;
-    assert!(draft.ui.pull_request(draft.review).is_none());
-
-    let mut none = rig(GITHUB);
-    let session = none.ui.reviews.store.get_mut(none.review).unwrap();
-    session.files[0].hunks[0].decision = HunkDecision::Rejected;
-    assert_eq!(none.command(FINISH, ""), ReviewCommand::Done(None));
+    // Neither text without a file nor a list of texts has a place in a commit,
+    // and nothing accepted makes none.
+    let odd: [fn(&mut ReviewSession); 3] = [
+        |session| session.files[0].disk = None,
+        |session| session.list = Some("note".to_owned()),
+        |session| session.files[0].hunks[0].decision = HunkDecision::Rejected,
+    ];
+    for change in odd {
+        let mut draft = rig(GITHUB);
+        change(draft.ui.reviews.store.get_mut(draft.review).unwrap());
+        assert!(draft.ui.pull_request(draft.review).is_none());
+    }
 }
 
 /// The pull request of a finished review.
@@ -436,7 +429,7 @@ fn an_update_can_bring_only_the_pull_request() {
     rig.update(json!({ "review": id, "pullRequest": plan }))
         .unwrap();
     assert!(rig.ui.pull_request(id).is_none());
-    assert_eq!(rig.command(FINISH, ""), ReviewCommand::Done(None));
+    rig.change_only_the_files();
     assert_eq!(rig.on_disk(), BEFORE.replace("one", "ONE"));
 }
 
@@ -495,3 +488,6 @@ fn files_are_named_from_the_root_of_the_project() {
     assert_eq!(pull.unwrap().files, [".github/workflows/x.yml"]);
     assert_eq!(files[0].path, ".github/workflows/x.yml");
 }
+
+#[path = "review_sending_tests.rs"]
+mod sending;

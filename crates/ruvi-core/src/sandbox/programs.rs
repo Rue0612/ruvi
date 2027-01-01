@@ -1,8 +1,9 @@
 //! Finding the programs that something runs.
 
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 use super::untrusted::{LastLink, open_plain};
 
@@ -10,6 +11,8 @@ use super::untrusted::{LastLink, open_plain};
 const MAX_SHEBANG_LEN: usize = 256;
 /// Name of the program that `#!/usr/bin/env <program>` scripts go through.
 const ENV_PROGRAM: &str = "env";
+/// `$PATH` when the user's has no full path in it.
+const DEFAULT_PATH: &str = "/usr/bin:/bin";
 
 /// Finds `program` like the OS does: a name without `/` is looked up in
 /// `path_var`; a relative path with a `/` is relative to `cwd`.
@@ -26,6 +29,32 @@ pub fn find_program(program: &str, cwd: &Path, path_var: Option<&OsStr>) -> Opti
         .filter(|dir| dir.is_absolute())
         .map(|dir| dir.join(program))
         .find(|candidate| is_executable(candidate))
+}
+
+/// A command for the program `name` of the system, such as `git`. Neither it
+/// nor what it starts by name is looked up in a folder relative to the
+/// current one, which can be a project nobody trusts.
+#[must_use]
+pub fn system_command(name: &str) -> Command {
+    command_in(name, std::env::var_os("PATH").as_deref())
+}
+
+fn command_in(name: &str, path_var: Option<&OsStr>) -> Command {
+    let path = full_paths(path_var);
+    let found = find_program(name, Path::new("/"), Some(&path));
+    let mut command = Command::new(found.unwrap_or_else(|| PathBuf::from(name)));
+    // One that was not found is looked up there again, and fails.
+    command.env("PATH", path);
+    command
+}
+
+/// The folders of `path_var` that are full paths. Never empty: that would
+/// mean the current folder.
+fn full_paths(path_var: Option<&OsStr>) -> OsString {
+    let dirs = path_var.into_iter().flat_map(std::env::split_paths);
+    let full = std::env::join_paths(dirs.filter(|dir| dir.is_absolute()));
+    let full = full.ok().filter(|path| !path.is_empty());
+    full.unwrap_or_else(|| OsString::from(DEFAULT_PATH))
 }
 
 #[cfg(unix)]
@@ -78,3 +107,7 @@ fn shebang(program: &Path) -> Option<String> {
     let end = rest.iter().position(|&b| b == b'\n').unwrap_or(rest.len());
     Some(String::from_utf8_lossy(&rest[..end]).trim().to_owned())
 }
+
+#[cfg(all(test, unix))]
+#[path = "programs_tests.rs"]
+mod tests;

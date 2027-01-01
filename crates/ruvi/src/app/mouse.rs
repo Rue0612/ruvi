@@ -2,7 +2,24 @@
 
 use std::time::Instant;
 
+use ruvi_core::breakpoints::Breakpoint;
+
 use crate::*;
+
+/// Forgets the tab under the mouse once `input` shows that the pointer is, or
+/// may be, elsewhere. Alacritty doesn't say when the pointer leaves its window,
+/// so the next key or the loss of the focus ends it. Returns `true` when a tab
+/// went dark.
+pub(crate) fn leave_tab(input: &InputEvent, editor: &mut EditorState) -> bool {
+    let left = match *input {
+        // Whatever is over the editor and takes the mouse.
+        InputEvent::Mouse(mouse) => mouse.kind == MouseKind::Moved && mouse.row != 0,
+        InputEvent::Key(key) => map_ui_key_event(key).is_some(),
+        InputEvent::Paste(_) | InputEvent::FocusLost => true,
+        InputEvent::FocusGained | InputEvent::Resize { .. } => false,
+    };
+    left && editor.set_hovered_tab(None)
+}
 
 #[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
 pub(crate) fn handle_mouse_event(
@@ -18,6 +35,9 @@ pub(crate) fn handle_mouse_event(
             } else {
                 -MOUSE_SCROLL_LINES.cast_signed()
             };
+            if app::cursor_float::handle_mouse_scroll(mouse, editor, modal, grid, delta) {
+                return true;
+            }
             let (rects, _, _) = editor.compute_tab_layout(grid.width(), grid.height());
             let target_win = rects
                 .iter()
@@ -55,6 +75,9 @@ pub(crate) fn handle_mouse_event(
             if let Some(row) = fold_marker_hit(editor, wr.rect, mouse.column, mouse.row)
                 && editor.toggle_fold_starting_at(row)
             {
+                return true;
+            }
+            if click_breakpoint(editor, wr.rect, mouse.column, mouse.row) {
                 return true;
             }
 
@@ -202,16 +225,47 @@ pub(crate) fn fold_marker_hit(
     let line_count = editor.buffer(win.buffer_id)?.len_lines();
     let offset = fold_marker_offset(line_count, &win.options)?;
     let gutter = gutter_width(line_count, &win.options).min(rect.width.saturating_sub(1));
-    if win.diff_mode || offset >= gutter || col != rect.col + offset || row < rect.row {
+    if offset >= gutter || col != rect.col + offset {
+        return None;
+    }
+    gutter_row(win, rect, row)
+}
+
+/// The line whose signs or number are at `(col, row)`, in the active window
+/// at `rect`, when it can have a breakpoint.
+pub(crate) fn breakpoint_row_at(
+    editor: &EditorState,
+    rect: Rect,
+    col: u16,
+    row: u16,
+) -> Option<usize> {
+    let win = editor.active_window();
+    let lines = editor.active_buffer().len_lines();
+    let (signs, number, _) = gutter_parts(lines, &win.options);
+    let inside = (rect.col..rect.col + (signs + number).min(rect.width)).contains(&col);
+    let can = win.options.signcolumn && editor.takes_breakpoints(win.buffer_id);
+    (inside && can).then(|| gutter_row(win, rect, row))?
+}
+
+/// Puts or takes away the breakpoint of the line whose signs or number are
+/// at `(col, row)`. Returns whether there is such a line.
+fn click_breakpoint(editor: &mut EditorState, rect: Rect, col: u16, row: u16) -> bool {
+    let id = editor.active_buffer_id();
+    let Some(row) = breakpoint_row_at(editor, rect, col, row) else {
+        return false;
+    };
+    let new = editor.active_buffer().breakpoints().get(row).is_none();
+    editor.set_breakpoint(id, row, new.then(Breakpoint::default));
+    true
+}
+
+/// The line that starts at the screen's `row` in the window at `rect`.
+fn gutter_row(win: &WindowState, rect: Rect, row: u16) -> Option<usize> {
+    if win.diff_mode || row < rect.row {
         return None;
     }
     let rel_row = usize::from(row - rect.row);
-    let text_rows = if rect.height >= 2 {
-        rect.height - 1
-    } else {
-        rect.height
-    };
-    if rel_row >= usize::from(text_rows) {
+    if rel_row >= usize::from(win.text_rows(rect.height)) {
         return None;
     }
     let entry = win
@@ -233,13 +287,15 @@ pub(crate) fn window_click_to_char_idx(
         return None;
     }
 
-    let rel_row = mouse_row - win_rect.row;
-    let rel_col = mouse_col - win_rect.col;
-    let text_rows = if win_rect.height >= 2 {
-        win_rect.height - 1
+    // A list's entries start under its panel's title; a click takes the row.
+    let (above, below) = win.rows_around(win_rect.height);
+    let rel_row = (mouse_row - win_rect.row).checked_sub(above)?;
+    let rel_col = if win.qf_kind.is_some() {
+        0
     } else {
-        win_rect.height
+        mouse_col - win_rect.col
     };
+    let text_rows = win_rect.height.saturating_sub(above + below);
     if rel_row >= text_rows {
         return None;
     }

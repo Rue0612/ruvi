@@ -122,9 +122,11 @@ fn chat_append_confines_image_blocks_and_mirror_buffer() {
     std::fs::write(&outside_png, png_bytes(1280, 720)).unwrap();
 
     let image_block = |id, path: &Path| ChatBlock {
+        subject: None,
         id,
         kind: ChatBlockKind::Image,
         text: path.display().to_string(),
+        task: None,
     };
     let mut blocks = vec![image_block(1, &inside_png), image_block(2, &outside_png)];
     #[cfg(unix)]
@@ -221,9 +223,11 @@ fn user_submitted_image_can_be_echoed_only_by_receiving_plugin() {
     let echo = ChatAppendParams {
         tab: TabRef(tab.0),
         blocks: vec![ChatBlock {
+            subject: None,
             id: 1,
             kind: ChatBlockKind::Image,
             text: attached.display().to_string(),
+            task: None,
         }],
     };
     ui.append_chat(&mut editor, "harness", echo, &scope)
@@ -240,9 +244,11 @@ fn user_submitted_image_can_be_echoed_only_by_receiving_plugin() {
     let probe = ChatAppendParams {
         tab: TabRef(other_tab.0),
         blocks: vec![ChatBlock {
+            subject: None,
             id: 1,
             kind: ChatBlockKind::Image,
             text: attached.display().to_string(),
+            task: None,
         }],
     };
     ui.append_chat(&mut editor, "other", probe, &scope).unwrap();

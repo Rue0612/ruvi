@@ -10,6 +10,7 @@ use std::process::{Command, ExitStatus};
 use std::time::{Duration, Instant};
 
 use crate::git_internals::REPOSITORY_ENV;
+use crate::sandbox::system_command;
 use crate::timed::{run_until, run_writer_until};
 
 /// The largest output read, and so the largest indexed file with signs.
@@ -39,7 +40,7 @@ const NO_REASON: &str = "git failed";
 /// A `git` in `dir` with these settings. The config of the repository can make
 /// it wait for ever, so it needs a limit ([`run_until`]).
 pub fn safe_git(dir: &Path) -> Command {
-    let mut command = Command::new("git");
+    let mut command = system_command("git");
     command.arg("-C").arg(dir).args(SAFE_CONFIG).envs(SAFE_ENV);
     for name in REPOSITORY_ENV {
         command.env_remove(name);

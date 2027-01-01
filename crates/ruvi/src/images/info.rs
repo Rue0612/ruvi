@@ -29,19 +29,21 @@ impl Kind {
         }
     }
 
-    /// Whether `path` is named as this format is. A viewer may be picked by
-    /// name, so the name and the bytes must agree.
-    fn is_named(self, path: &Path) -> bool {
-        let Some(extension) = path.extension().and_then(|e| e.to_str()) else {
-            return false;
-        };
-        let names: &[&str] = match self {
-            Self::Png => &["png"],
-            Self::Jpeg => &["jpg", "jpeg"],
-            Self::Gif => &["gif"],
-            Self::Webp => &["webp"],
-        };
-        names.iter().any(|n| extension.eq_ignore_ascii_case(n))
+    /// The format `path`'s extension names, if Ruvi takes it. A viewer may be
+    /// picked by name, so the name and the bytes must agree.
+    fn from_path(path: &Path) -> Option<Self> {
+        let extension = path.extension()?.to_str()?;
+        if extension.eq_ignore_ascii_case("png") {
+            Some(Self::Png)
+        } else if extension.eq_ignore_ascii_case("jpg") || extension.eq_ignore_ascii_case("jpeg") {
+            Some(Self::Jpeg)
+        } else if extension.eq_ignore_ascii_case("gif") {
+            Some(Self::Gif)
+        } else if extension.eq_ignore_ascii_case("webp") {
+            Some(Self::Webp)
+        } else {
+            None
+        }
     }
 }
 
@@ -82,17 +84,27 @@ fn shown_size(bytes: u64) -> String {
 /// whose bytes and name say the same format.
 #[must_use]
 pub fn inspect(path: &Path, max_bytes: u64) -> Option<Info> {
-    inspect_file(open_plain(path, LastLink::Follow).ok()?, path, max_bytes)
+    let expected = Kind::from_path(path)?;
+    #[cfg(test)]
+    OPEN_COUNT.with(|count| count.set(count.get() + 1));
+    inspect_file(
+        open_plain(path, LastLink::Follow).ok()?,
+        expected,
+        max_bytes,
+    )
 }
 
 /// Like [`inspect`], for a resolved path without links. Nothing is read behind
 /// a link.
 #[must_use]
 pub fn inspect_without_links(real: &Path, max_bytes: u64) -> Option<Info> {
-    inspect_file(open_without_links(real).ok()?, real, max_bytes)
+    let expected = Kind::from_path(real)?;
+    #[cfg(test)]
+    OPEN_COUNT.with(|count| count.set(count.get() + 1));
+    inspect_file(open_without_links(real).ok()?, expected, max_bytes)
 }
 
-fn inspect_file(file: File, path: &Path, max_bytes: u64) -> Option<Info> {
+fn inspect_file(file: File, expected: Kind, max_bytes: u64) -> Option<Info> {
     let meta = file.metadata().ok()?;
     if meta.len() > max_bytes {
         return None;
@@ -100,13 +112,12 @@ fn inspect_file(file: File, path: &Path, max_bytes: u64) -> Option<Info> {
     let mut head = Vec::new();
     file.take(HEADER_BYTES).read_to_end(&mut head).ok()?;
     let (kind, width, height) = parse(&head)?;
-    let info = Info {
+    (kind == expected).then_some(Info {
         kind,
         width,
         height,
         bytes: meta.len(),
-    };
-    kind.is_named(path).then_some(info)
+    })
 }
 
 /// The format and size that the first bytes of a file declare.
@@ -185,6 +196,21 @@ fn webp(head: &[u8]) -> Option<(u32, u32)> {
         }
         _ => None,
     }
+}
+
+#[cfg(test)]
+thread_local! {
+    static OPEN_COUNT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Runs `action` and returns its result alongside the number of `open_plain`
+/// calls `inspect` made on this thread.
+#[cfg(test)]
+pub(crate) fn count_opens<R>(action: impl FnOnce() -> R) -> (R, usize) {
+    let before = OPEN_COUNT.with(std::cell::Cell::get);
+    let result = action();
+    let after = OPEN_COUNT.with(std::cell::Cell::get);
+    (result, after - before)
 }
 
 #[cfg(test)]

@@ -1,17 +1,15 @@
 //! What the editor asks the process, each on a connection of its own.
 
-use std::fs::File;
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use ruvi_core::sandbox::{ProjectRoot, ServiceFolders};
-use ruvi_protocols::plugin::ServiceStartResult;
 
-use super::Env;
-use super::place::Place;
+use super::place::{Place, ServicesLock};
 use super::request::{Reply, Request, StartParams, receive, send};
 use super::window::{POLL_EVERY, ServicesProcess, Try};
+use super::{Env, Started};
 
 /// The most a request takes. Longer than all the limits of the process
 /// together: 105 s for an old service that ends, and 10 s each to find the new
@@ -32,7 +30,7 @@ enum By {
     /// The process, while this connection is open.
     Process(UnixStream),
     /// Its lock: it doesn't run, and can't start.
-    Nobody(File),
+    Nobody(ServicesLock),
 }
 
 impl ServicesProcess {
@@ -42,12 +40,7 @@ impl ServicesProcess {
     ///
     /// # Errors
     /// Why it doesn't run, for the user.
-    pub fn run(
-        &self,
-        plugin: &str,
-        opened: &ProjectRoot,
-        env: Env,
-    ) -> Result<ServiceStartResult, String> {
+    pub fn run(&self, plugin: &str, opened: &ProjectRoot, env: Env) -> Result<Started, String> {
         let place = Place::find(&self.paths, self.runtime.clone())?;
         let request = Request::Start(StartParams::new(plugin, opened, env));
         let end = Instant::now() + self.limit;

@@ -26,6 +26,10 @@ struct Entry {
     phase: Phase,
     version: String,
     access: ServiceAccess,
+    /// The name of the project's folder.
+    project: String,
+    /// Whether it is at work. `None` until it said so once.
+    working: Option<bool>,
     /// The service has to end once this is closed.
     end: Option<PipeWriter>,
 }
@@ -37,6 +41,26 @@ struct Inner {
     held: BTreeMap<String, usize>,
     /// The requests that aren't answered yet.
     requests: usize,
+    /// Why the last service ended, when the user should know and doesn't yet.
+    ends: BTreeMap<Key, String>,
+    /// The user asked to quit: nothing starts, and no window keeps it.
+    quitting: bool,
+}
+
+/// What a project with a service is at.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Project {
+    pub name: String,
+    pub state: ProjectState,
+}
+
+/// From the least to the most that must not be missed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum ProjectState {
+    Idle,
+    /// A service that never says whether it works.
+    Running,
+    Working,
 }
 
 /// Every service of this process, and who waits for what.
@@ -60,6 +84,8 @@ pub(super) enum Claim {
     Busy,
     /// Its plugin is being removed.
     Held,
+    /// The user asked to quit.
+    Quitting,
 }
 
 impl Table {
@@ -109,6 +135,9 @@ impl Table {
         access: &ServiceAccess,
     ) -> io::Result<Claim> {
         let mut inner = self.lock();
+        if inner.quitting {
+            return Ok(Claim::Quitting);
+        }
         if inner.held.contains_key(&key.0) {
             return Ok(Claim::Held);
         }
@@ -125,6 +154,8 @@ impl Table {
             phase: Phase::Starting,
             version: version.to_owned(),
             access: access.clone(),
+            project: String::new(),
+            working: None,
             end: Some(end),
         };
         inner.services.insert(key.clone(), entry);
@@ -133,6 +164,45 @@ impl Table {
             key: key.clone(),
         };
         Ok(Claim::Free(slot, ends))
+    }
+
+    /// The projects with a service that takes connections, one row each.
+    pub(super) fn projects(&self) -> Vec<Project> {
+        projects_of(&self.lock())
+    }
+
+    /// Waits until [`Self::projects`] is no longer `seen`, and returns it.
+    pub(super) fn next_projects(&self, seen: &[Project]) -> Vec<Project> {
+        let mut inner = self.lock();
+        loop {
+            let now = projects_of(&inner);
+            if now != seen {
+                return now;
+            }
+            let waited = self.changed.wait(inner);
+            inner = waited.unwrap_or_else(PoisonError::into_inner);
+        }
+    }
+
+    /// Ends every service, and lets none start.
+    pub(super) fn quit(&self) {
+        self.change(|inner| {
+            inner.quitting = true;
+            for entry in inner.services.values_mut() {
+                entry.end = None;
+            }
+        });
+    }
+
+    /// Whether [`Self::quit`] was called and nothing is left.
+    pub(super) fn has_quit(&self) -> bool {
+        let inner = self.lock();
+        inner.quitting && inner.services.is_empty() && inner.requests == 0
+    }
+
+    /// Why the last service of `key` ended, for the user, the first time only.
+    pub(super) fn take_end(&self, key: &Key) -> Option<String> {
+        self.lock().ends.remove(key)
     }
 
     /// Waits until `key` is neither starting nor ending. Returns whether that
@@ -181,9 +251,35 @@ impl Table {
     }
 }
 
+fn projects_of(inner: &Inner) -> Vec<Project> {
+    let mut projects = BTreeMap::<(&str, &str), ProjectState>::new();
+    let ready = inner
+        .services
+        .iter()
+        .filter(|(_, e)| e.phase == Phase::Ready);
+    for ((_, key), entry) in ready {
+        let state = match entry.working {
+            Some(true) => ProjectState::Working,
+            Some(false) => ProjectState::Idle,
+            None => ProjectState::Running,
+        };
+        let row = projects.entry((&entry.project, key)).or_insert(state);
+        *row = (*row).max(state);
+    }
+    let rows = projects.into_iter().map(|((name, _), state)| Project {
+        name: name.to_owned(),
+        state,
+    });
+    rows.collect()
+}
+
 /// Whether both give a service the same.
 fn is_same(a: &ServiceAccess, b: &ServiceAccess) -> bool {
-    a.granted == b.granted && a.sites == b.sites && a.env == b.env && a.config == b.config
+    a.granted == b.granted
+        && a.sites == b.sites
+        && a.limits == b.limits
+        && a.env == b.env
+        && a.config == b.config
 }
 
 /// The place of one service in the table, until everything of it is gone.
@@ -198,6 +294,21 @@ impl Slot {
         &self.key.0
     }
 
+    /// The name of its project's folder.
+    pub(super) fn named(&self, project: &str) {
+        self.update(|entry| project.clone_into(&mut entry.project));
+    }
+
+    /// Whether it is at work.
+    pub(super) fn working(&self, working: bool) {
+        self.update(|entry| entry.working = Some(working));
+    }
+
+    /// Keeps `why` it ended, for [`Table::take_end`].
+    pub(super) fn ended_for(&self, why: String) {
+        self.table.lock().ends.insert(self.key.clone(), why);
+    }
+
     /// The service takes connections now.
     pub(super) fn ready(&self) {
         self.set(Phase::Ready);
@@ -209,9 +320,13 @@ impl Slot {
     }
 
     fn set(&self, phase: Phase) {
+        self.update(|entry| entry.phase = phase);
+    }
+
+    fn update(&self, update: impl FnOnce(&mut Entry)) {
         self.table.change(|inner| {
             if let Some(entry) = inner.services.get_mut(&self.key) {
-                entry.phase = phase;
+                update(entry);
             }
         });
     }

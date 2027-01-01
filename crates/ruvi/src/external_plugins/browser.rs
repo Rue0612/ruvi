@@ -1,12 +1,13 @@
 //! `browser/open`: a plugin has no way to start programs, so Ruvi opens the
 //! web page, once the user has read the address and said yes (decision 0056).
+//! `gx` follows the same rules (`app/web_page.rs`).
 
 use std::path::Path;
 
 use ruvi_core::editor::EditorState;
 use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
 use ruvi_protocols::plugin::{
-    BrowserOpenParams, BrowserOpenResult, ConfirmChoice, UiConfirmParams, methods,
+    BrowserOpenParams, BrowserOpenResult, ConfirmChoice, ConfirmKind, UiConfirmParams, methods,
 };
 use ruvi_protocols::plugin_host::HostCall;
 use serde_json::Value;
@@ -29,7 +30,7 @@ const URL_PLACEHOLDER: &str = "{url}";
 /// starts in, and the project isn't trusted.
 const START_DIR: &str = "/";
 
-const TITLE: &str = "Open this page in your browser?";
+pub(crate) const TITLE: &str = "Open this page in your browser?";
 const OPEN: &str = "open";
 const CANCEL: &str = "cancel";
 
@@ -78,16 +79,16 @@ fn question(params: Value) -> Result<UiConfirmParams, ResponseError> {
         title: TITLE.to_owned(),
         message: format!("Site: {host}\n{url}"),
         choices: vec![choice(OPEN, "Open"), choice(CANCEL, "Don't open")],
+        kind: ConfirmKind::Caution,
         cancel_id: Some(CANCEL.to_owned()),
-        default_id: None,
         approve_id: Some(OPEN.to_owned()),
-        chat: None,
+        ..UiConfirmParams::default()
     })
 }
 
 /// The site of `url`, or why Ruvi won't open it. Only plain `https`
 /// addresses whose site can't be mistaken for another pass.
-fn host_of(url: &str) -> Result<&str, String> {
+pub(crate) fn host_of(url: &str) -> Result<&str, String> {
     let rest = url
         .strip_prefix(SCHEME)
         .ok_or_else(|| format!("`url` must start with `{SCHEME}`"))?;
@@ -128,14 +129,12 @@ fn answer(reply: ConfirmReply<HostCall>, command: &[String]) {
 
 fn open(params: &Value, command: &[String]) -> Result<(), ResponseError> {
     let url = take_params::<BrowserOpenParams>(params.clone())?.url;
-    open_page(&url, command).map_err(|why| ResponseError::new(error_codes::REQUEST_FAILED, why))
+    start(&url, command).map_err(|err| ResponseError::new(error_codes::REQUEST_FAILED, err))
 }
 
-/// Opens `url` with `command`, once the user said yes.
-///
-/// # Errors
-/// Why the browser didn't start.
-pub(crate) fn open_page(url: &str, command: &[String]) -> Result<(), String> {
+/// Opens `url`, which [`host_of`] accepted and the user agreed to, with the
+/// `browser` command.
+pub(crate) fn start(url: &str, command: &[String]) -> Result<(), String> {
     spawn_detached(command, (URL_PLACEHOLDER, url), Path::new(START_DIR)).map_err(|err| {
         let program = command.first().map_or("browser", String::as_str);
         format!("could not start `{program}`: {err}")

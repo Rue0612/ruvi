@@ -1,0 +1,7 @@
+# The compiled packages of the grammars in `catalog.toml`, in the format of
+# `packages.lock` (decision 0083).
+#
+# Written by the `pack_grammars` example of `ruvi-core`; never edit it by hand.
+# A grammar whose commit isn't here is compiled on the user's machine.
+
+version = 1

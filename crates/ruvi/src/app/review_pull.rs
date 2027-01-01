@@ -1,16 +1,14 @@
-//! A finished review that becomes a pull request (decision 0086): the
+//! A finished review that becomes a pull request (decision 0122): the
 //! question that shows all that leaves the computer, and sending it without
 //! stopping the editor.
 
-use std::ops::Range;
-
 use ruvi_core::overlays::DialogChoice;
-use ruvi_core::pull_request::branch_for;
-use ruvi_core::visible_text::cut_text;
+use ruvi_core::pull_request::{Identity, branch_for};
 
 use super::dialog::DialogResolution;
+use super::review::Body;
 use crate::external_plugins::ReviewAt;
-use crate::external_plugins::browser::open_page;
+use crate::external_plugins::browser;
 use crate::external_plugins::confirm::sanitize_line;
 use crate::external_plugins::review_pull::{PullRequest, SendEnd};
 use crate::*;
@@ -39,10 +37,6 @@ const fn answers(pull: &PullRequest) -> &'static [Answer] {
     }
 }
 
-/// Columns that a text of the plugin or the project gets in the question, so
-/// that it has no row of its own.
-const MAX_TEXT_COLS: usize = 48;
-
 /// The review that a question is about, and what it can become.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct FinishTarget {
@@ -61,62 +55,43 @@ pub(super) enum Finish {
     Nothing,
 }
 
-/// The lines that say what leaves the computer and where it goes, and which
-/// of them are the files. What Ruvi knows comes before what others wrote.
-pub(super) fn describe(pull: &PullRequest) -> (Vec<String>, Range<usize>) {
+/// Adds to `body` what leaves the computer and where it goes. What Ruvi knows
+/// comes before what others wrote, which is whole and in lists: a row of it
+/// can't look like one of Ruvi's.
+pub(super) fn describe(pull: &PullRequest, body: &mut Body) {
     let to = &pull.to;
     let base = &to.base;
     let source = to.gets_from.as_ref();
     let source = source.map(|from| format!(" (this project gets its code from {from})"));
-    let mut lines = vec![
-        format!(
-            "To: github.com/{}{}",
-            to.repository,
-            source.unwrap_or_default()
+    let source = source.unwrap_or_default();
+    body.say(format!("To: github.com/{}{source}", to.repository));
+    body.say(match &pull.continued {
+        None => format!("Branch: {} into {base}", branch_for(&pull.title)),
+        Some(earlier) => format!(
+            "Adds to: {} into {base} (if merged: a new branch)",
+            earlier.branch
         ),
-        match &pull.continued {
-            None => format!("Branch: {} into {base}", branch_for(&pull.title)),
-            Some(earlier) => format!(
-                "Adds to: {} into {base} (if merged: a new branch)",
-                earlier.branch
-            ),
-        },
-    ];
-    if let Some(identity) = &to.identity {
-        let identity = short(identity);
-        lines.push(format!("Commits as: {identity}, which this project says"));
+    });
+    if pull.brings_newest {
+        body.say(format!(
+            "Brings the newest code of {base} into that branch."
+        ));
     }
-    lines.push(match pull.files.len() {
+    if let Some(Identity { name, email }) = &to.identity {
+        body.say("Commits as, which this project says:");
+        body.list([email.clone(), name.clone()]);
+    }
+    body.say(match pull.files.len() {
         1 => "1 file:".to_owned(),
         n => format!("{n} files:"),
     });
-    let first = lines.len();
-    lines.extend(pull.files.iter().cloned());
-    let files = first..lines.len();
-    match pull.waiting {
-        0 => {}
-        1 => lines.push("Left out: 1 change without an answer".to_owned()),
-        n => lines.push(format!("Left out: {n} changes without an answer")),
-    }
-    lines.push(format!("Title: {}", short(&pull.title)));
+    body.list(pull.files.iter().cloned());
+    body.say("Title:");
+    body.list([pull.title.clone()]);
     if !pull.body.is_empty() {
-        lines.push("The plugin also wrote a description: GitHub's page shows it.".to_owned());
+        body.say("The plugin also wrote a description: GitHub's page shows it.");
     }
-    lines.push("A pull request leaves your files and your branch as they are.".to_owned());
-    (lines, files)
-}
-
-/// The beginning of `text`, on a part of one row.
-fn short(text: &str) -> String {
-    let words: Vec<_> = text.split_whitespace().collect();
-    let text = sanitize_line(&words.join(" "));
-    let mut rows = cut_text(&text, MAX_TEXT_COLS, 1).into_iter();
-    let row = rows.next().unwrap_or_default();
-    if rows.next().is_some() {
-        format!("{row}…")
-    } else {
-        row
-    }
+    body.say("A pull request leaves your files and your branch as they are.");
 }
 
 pub(super) fn choices(pull: &PullRequest) -> Vec<DialogChoice> {
@@ -201,7 +176,7 @@ pub(crate) fn ended(
                 let files: Vec<_> = sent.joined.iter().map(|file| sanitize_line(file)).collect();
                 format!(" Read again, newer code was there: {}.", files.join(", "))
             };
-            match open_page(&page, &config.browser) {
+            match browser::start(&page, &config.browser) {
                 Ok(()) => format!("{done} {branch}.{joined} {next}"),
                 Err(why) => format!("{done} {branch}.{joined} But {why}: {page}"),
             }

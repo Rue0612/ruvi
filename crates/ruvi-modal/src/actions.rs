@@ -1,72 +1,17 @@
 //! Typed modal editing modes, actions, Ex commands, errors, and extensible operator hooks.
 
+use crate::case::CaseChange;
+use crate::edit_commands::EditCommand;
+pub use crate::errors::ModalError;
 use crate::ex::SubstituteSpec;
+use crate::insert_keys::InsertKey;
 use crate::scopes::KeyPress;
 use crate::search::SearchDirection;
-use compact_str::CompactString;
+use ruvi_core::buffer::StateDistance;
 use ruvi_core::coords::CharIdx;
 use ruvi_core::editor::{BufferId, EditorState};
-use ruvi_core::io::IoError;
-use ruvi_core::layout::{LayoutError, SplitAxis};
+use ruvi_core::layout::SplitAxis;
 use ruvi_core::registers::RegisterName;
-use ruvi_core::tx::TxError;
-use thiserror::Error;
-
-/// Errors produced by keymap parsing, command execution, or modal operations.
-#[derive(Debug, Error)]
-pub enum ModalError {
-    /// Failed to parse a key notation string (e.g. unclosed `<...>` or unknown key name).
-    #[error("invalid key notation: {0}")]
-    InvalidKeyNotation(String),
-    /// Unknown Ex command in Command mode.
-    #[error("E492: Not an editor command: {0}")]
-    UnknownCommand(String),
-    /// Invalid or missing arguments for an Ex command.
-    #[error("invalid command arguments: {0}")]
-    InvalidCommandArgs(String),
-    /// Refused to quit because one or more buffers have unsaved modifications.
-    #[error("E37: No write since last change (add ! to override)")]
-    DirtyBuffer,
-    /// Refused to close the final remaining window (`E444`).
-    #[error("E444: Cannot close last window")]
-    CannotCloseLastWindow,
-    /// Layout operation error.
-    #[error("{0}")]
-    Layout(#[from] LayoutError),
-    /// Underlying transaction error while mutating a buffer.
-    #[error("transaction failed: {0}")]
-    Tx(#[from] TxError),
-    /// Underlying file I/O error (e.g. `:w` failure).
-    #[error("I/O error: {0}")]
-    Io(#[from] IoError),
-    /// Error returned by a custom [`OperatorHook`].
-    #[error("operator hook error: {0}")]
-    HookError(String),
-    /// Invalid register name (`E354`).
-    #[error("E354: Invalid register name: '{0}'")]
-    InvalidRegister(char),
-    /// Macro recursion depth or step limit exceeded.
-    #[error("macro execution limit exceeded")]
-    MacroLimitExceeded,
-    /// Quickfix or location list has no matching entry (`E42` / `E553`).
-    #[error("E42: No Errors")]
-    NoQuickfixEntry,
-    /// Invalid regular expression in search or `:substitute`.
-    #[error("invalid regex pattern: {0}")]
-    InvalidRegex(String),
-    /// Search pattern was not found in the buffer (`E486`).
-    #[error("E486: Pattern not found: {0}")]
-    PatternNotFound(String),
-    /// Backward search hit the top of the buffer with `nowrapscan` (`E384`).
-    #[error("E384: search hit TOP without match")]
-    HitTop,
-    /// Forward search hit the bottom of the buffer with `nowrapscan` (`E385`).
-    #[error("E385: search hit BOTTOM without match")]
-    HitBottom,
-    /// No fold under the cursor (`E490`).
-    #[error("E490: No fold found")]
-    NoFoldFound,
-}
 
 /// Visual selection sub-mode.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -122,12 +67,12 @@ impl Mode {
 
 /// Identifier for a host-handled custom command bound in [`crate::scopes::KeymapRegistry`].
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct CommandId(pub CompactString);
+pub struct CommandId(pub String);
 
 impl CommandId {
     /// Creates a new [`CommandId`].
     #[must_use]
-    pub fn new(id: impl Into<CompactString>) -> Self {
+    pub fn new(id: impl Into<String>) -> Self {
         Self(id.into())
     }
 
@@ -140,12 +85,12 @@ impl CommandId {
 
 /// Identifier for an extensible [`OperatorHook`].
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct OperatorHookId(pub CompactString);
+pub struct OperatorHookId(pub String);
 
 impl OperatorHookId {
     /// Creates a new [`OperatorHookId`].
     #[must_use]
-    pub fn new(id: impl Into<CompactString>) -> Self {
+    pub fn new(id: impl Into<String>) -> Self {
         Self(id.into())
     }
 
@@ -171,6 +116,12 @@ pub enum InsertPos {
     NewLineBelow,
     /// Open a new line above the current line (`O`).
     NewLineAbove,
+    /// Insert at the start of the line, before its indent (`gI`).
+    ColumnZero,
+    /// Insert where the last insert ended (`gi`).
+    LastInsert,
+    /// Replace the characters from the cursor on (`R`).
+    Replace,
 }
 
 /// Cardinal direction for window focus navigation.
@@ -212,6 +163,13 @@ pub enum OperatorKind {
     Indent,
     /// Shift left (`<`).
     Dedent,
+    /// Change the case (`gu`, `gU`, `g~`, `g?`).
+    Case(CaseChange),
+    /// Comment lines out or back in (`gc`).
+    Comment,
+    /// An operator of Vim that Ruvi doesn't have, by its keys: it takes its
+    /// motion and only says so.
+    Missing(&'static str),
     /// Host/plugin-defined [`OperatorHook`].
     Hook(OperatorHookId),
 }
@@ -400,6 +358,13 @@ pub enum OperatorTarget {
     },
     /// Active Visual mode selection (`v`/`V`/`<C-v>` + operator).
     VisualSelection,
+    /// The comment lines around the cursor (`dgc`).
+    CommentLines,
+    /// The search match at the cursor or the next one (`dgn`, `dgN`).
+    SearchMatch {
+        /// `true` for `gn`, `false` for `gN`.
+        forward: bool,
+    },
 }
 
 pub use crate::set_options::{BoolOption, IncCommandMode, NumberOption, SetOptionOp};
@@ -509,9 +474,10 @@ pub enum ExCommand {
     /// Rename the symbol under the cursor through the language server
     /// (`:lsprename {name}`).
     LspRename(String),
-    /// Trust the active workspace root or an explicit folder for language servers
-    /// (`:trust [path]`).
+    /// Trust the active workspace root, or a folder (`:trust [path]`).
     Trust(Option<String>),
+    /// Say what doesn't work and how to fix it (`:checkhealth`).
+    CheckHealth,
     /// Show running, untrusted, off-limits, and failed language servers (`:lspinfo`).
     LspInfo,
     /// Restart language servers and clear failed-start records (`:lsprestart [server]`).
@@ -531,6 +497,47 @@ pub enum ExCommand {
     },
     /// List open buffers (`:ls` / `:buffers`).
     BufList,
+    /// Go to an open file by its number or a part of its name (`:b`).
+    Buffer(Option<String>),
+    /// Open the file whose name is under the cursor (`gf`), at the line after
+    /// the name when `line` (`gF`).
+    OpenNamed {
+        /// Whether the line number counts.
+        line: bool,
+    },
+    /// Show the registers, or only the named ones (`:reg [names]`).
+    Registers(String),
+    /// Show the marks, or only the named ones (`:marks [names]`).
+    Marks(String),
+    /// Show the jump list (`:jumps`).
+    Jumps,
+    /// Write to another file and go on in it (`:saveas[!] {file}`).
+    SaveAs {
+        /// The new file.
+        path: String,
+        /// Replace a file that exists.
+        force: bool,
+    },
+    /// Show an empty text in a tab of its own (`:enew`).
+    NewEmpty,
+    /// Show the character under the cursor as numbers (`ga`).
+    CharCode,
+    /// Show the file's name, size and the place in it (`<C-g>`), with its
+    /// full path from 1 and the buffer's number from 2.
+    FileInfo(usize),
+    /// Open the web page whose address is under the cursor (`gx`).
+    OpenPage,
+    /// Undo, or go to the text that a change left, by its number (`:undo`).
+    Undo(Option<u64>),
+    /// Redo (`:redo`).
+    Redo,
+    /// Go to an older or a newer text (`g-`, `g+`, `:earlier`, `:later`).
+    TextState {
+        /// To an older one.
+        back: bool,
+        /// How far.
+        distance: StateDistance,
+    },
     /// Show the message history (`:messages`); `true` empties it (`:messages clear`).
     Messages(bool),
     /// Search-and-replace command (`:[range]s/.../.../[flags]`).
@@ -543,6 +550,21 @@ pub enum ExCommand {
     Packages,
     /// Configure a window/buffer/search option (`:set ...`).
     SetOption(SetOptionOp),
+    /// A command on lines (`:d`, `:m`, `:g`, `:12`).
+    Lines(Box<crate::ex::LineCommand>),
+    /// Runs a program (`:!`, `:%!sort`, `:r !date`).
+    Program(Box<crate::ex::ProgramCommand>),
+    /// Change or show the working directory (`:cd [folder]`, `:pwd`).
+    WorkingDir(crate::ex::DirCommand),
+    /// Commands with `|` between them. The rest is parsed after the first ran.
+    Sequence {
+        /// The command that runs first.
+        first: Box<ExCommand>,
+        /// The text after the `|`.
+        rest: String,
+        /// Whether they may run programs.
+        typed: crate::ex::Typed,
+    },
 }
 
 /// Typed editor actions dispatched by [`crate::ModalEngine`] and [`crate::scopes::KeymapRegistry`].
@@ -754,13 +776,17 @@ pub enum Action {
         /// `true` for `O` (horizontal swap only in `VisualKind::Block`).
         horizontal_only_in_block: bool,
     },
-    /// Enter multi-row Block Insert (`I`) or Append (`A`) from Visual mode.
-    VisualBlockInsert {
-        /// `true` for `A` (append), `false` for `I` (insert).
-        after: bool,
-    },
+    /// `I` ([`InsertPos::ColumnZero`]) or `A` ([`InsertPos::After`]) in Visual
+    /// mode, with its count. In a block they insert on every row.
+    VisualInsert(InsertPos, usize),
     /// Re-select the previous Visual selection (`gv`).
     ReselectVisual,
+
+    // --- One-edit commands and Insert mode's control keys ---
+    /// `<C-a>`, `gp`, `gn`, `]<Space>`.
+    Edit(EditCommand),
+    /// `<C-w>`, `<C-r>`, `<C-o>` and the other control keys of Insert mode.
+    InsertKey(InsertKey),
 
     // --- Marks, JumpList, ChangeList, Macros ---
     /// Set local or global mark (`m{mark}`).
@@ -818,8 +844,8 @@ pub enum Action {
     SwitchRecentWindow,
     /// Keep the preview tab: make it a normal one (`<leader>k`, `:pin`).
     PinTab,
-    /// Switch to next tabpage (`gt`).
-    NextTab(usize),
+    /// Switch to the tabpage of this number, from 1, or to the next one (`gt`).
+    NextTab(Option<usize>),
     /// Switch to previous tabpage (`gT`).
     PrevTab(usize),
     /// Jump `count` diff hunks forward (`]c`) or backward (`[c`).

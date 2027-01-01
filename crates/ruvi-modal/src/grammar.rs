@@ -6,6 +6,7 @@ use crate::actions::{
     Action, AiSearch, Direction, FindCharKind, InsertPos, ModalError, Mode, MotionKind,
     OperatorKind, OperatorTarget, TextObjectKind, TextObjectSpec, VisualKind,
 };
+use crate::edit_commands::EditCommand;
 use crate::scopes::{KeyCode, KeyModifiers, KeyPress, KeyResolution, KeyScope, KeymapRegistry};
 use crate::search::SearchDirection;
 use ruvi_core::layout::SplitAxis;
@@ -57,7 +58,11 @@ pub(crate) enum VisualRepeatOp {
     Delete,
     Indent(usize),
     Dedent(usize),
-    ToggleCase,
+    Text(OperatorKind),
+    AddToNumber {
+        amount: i64,
+        progressive: bool,
+    },
     Join {
         preserve_spaces: bool,
     },
@@ -123,6 +128,7 @@ pub(crate) enum RepeatableEdit {
         preserve_spaces: bool,
     },
     ToggleCaseChar(usize),
+    Command(EditCommand),
     VisualEdit {
         kind: VisualKind,
         row_span: usize,
@@ -205,20 +211,12 @@ pub(crate) fn count_digit_for(key: KeyPress, has_pending_count: bool) -> Option<
     }
 }
 
-pub(crate) fn is_builtin_prefix(key: KeyPress, mode: Mode, has_pending_op: bool) -> bool {
-    if key.modifiers == KeyModifiers::CTRL && key.code == KeyCode::Char('w') && !has_pending_op {
-        return matches!(mode, Mode::Normal | Mode::Visual(_));
-    }
-    if !key.modifiers.is_empty() {
-        return false;
-    }
-    match key.code {
-        KeyCode::Char('g') => true,
-        KeyCode::Char('z' | ']' | '[') => {
-            !has_pending_op && matches!(mode, Mode::Normal | Mode::Visual(_))
-        }
-        _ => false,
-    }
+/// Keys that need another key. An operator waits for that one too, so that the
+/// second key of `dz` or `d[` doesn't run by itself.
+pub(crate) fn is_builtin_prefix(key: KeyPress, mode: Mode) -> bool {
+    let normal = matches!(mode, Mode::Normal | Mode::Visual(_) | Mode::OperatorPending);
+    let prefix = matches!(key.code, KeyCode::Char('g' | 'z' | 'Z' | ']' | '['));
+    normal && (key == KeyPress::ctrl('w') || (prefix && key.modifiers.is_empty()))
 }
 
 pub(crate) fn parse_text_object_char(ch: char) -> Option<TextObjectKind> {
@@ -281,17 +279,7 @@ pub(crate) fn resolve_literal_arg(
         return Vec::new();
     }
 
-    let arg_char = match key.code {
-        KeyCode::Char(ch) if !key.modifiers.ctrl && !key.modifiers.alt => Some(ch),
-        KeyCode::Enter
-            if lit == LiteralArg::ReplaceChar && !key.modifiers.ctrl && !key.modifiers.alt =>
-        {
-            Some('\n')
-        }
-        _ => None,
-    };
-
-    let Some(ch) = arg_char else {
+    let Some(ch) = lit.char_of(key) else {
         let was_visual = mode.is_visual();
         grammar.clear();
         *count = None;
@@ -655,7 +643,7 @@ pub(crate) fn builtin_multi_key_sequence(
 
         if matches!(*mode, Mode::Normal | Mode::Visual(_)) {
             let tab_act = match k2.code {
-                KeyCode::Char('t') => Some(Action::NextTab(count.take().unwrap_or(1).max(1))),
+                KeyCode::Char('t') => Some(Action::NextTab(count.take())),
                 KeyCode::Char('T') => Some(Action::PrevTab(count.take().unwrap_or(1).max(1))),
                 _ => None,
             };
@@ -883,13 +871,13 @@ pub(crate) fn builtin_normal_single_key_or_substate(
                     grammar.literal_arg = Some(LiteralArg::TextObject { inner: false });
                     return Vec::new();
                 }
-                KeyCode::Char('I') if vkind == VisualKind::Block => {
-                    *count = None;
-                    return vec![Action::VisualBlockInsert { after: false }];
-                }
-                KeyCode::Char('A') if vkind == VisualKind::Block => {
-                    *count = None;
-                    return vec![Action::VisualBlockInsert { after: true }];
+                KeyCode::Char(key @ ('I' | 'A')) => {
+                    let pos = if key == 'I' {
+                        InsertPos::ColumnZero
+                    } else {
+                        InsertPos::After
+                    };
+                    return vec![Action::VisualInsert(pos, count.take().unwrap_or(1))];
                 }
                 KeyCode::Char('r') => {
                     grammar.literal_arg = Some(LiteralArg::ReplaceChar);

@@ -19,16 +19,16 @@ use super::Docked;
 use crate::external_plugins::stream::Streams;
 use crate::external_plugins::tabs::{self, TabOpenScope};
 
-const PLUGIN: &str = "harness";
+pub(in crate::external_plugins) const PLUGIN: &str = "harness";
 
-struct Rig {
-    editor: EditorState,
+pub(in crate::external_plugins) struct Rig {
+    pub(in crate::external_plugins) editor: EditorState,
     tabs: TabContextMap,
-    docked: Docked,
-    tab: TabId,
+    pub(in crate::external_plugins) docked: Docked,
+    pub(in crate::external_plugins) tab: TabId,
 }
 
-fn rig(root: &Path) -> Rig {
+pub(in crate::external_plugins) fn rig(root: &Path) -> Rig {
     let mut editor = EditorState::new();
     let mut tabs = TabContextMap::default();
     let scope = TabOpenScope {
@@ -70,7 +70,7 @@ fn key(code: KeyCode) -> KeyPress {
     KeyPress::new(code, KeyModifiers::default())
 }
 
-fn open_input(rig: &mut Rig) -> InputRef {
+pub(in crate::external_plugins) fn open_input(rig: &mut Rig) -> InputRef {
     let params = UiInputOpenParams {
         images: false,
         tab: ruvi_protocols::plugin::TabRef(rig.tab.0),
@@ -122,6 +122,11 @@ fn only_the_owner_streams_into_its_transcript() {
         Err(PERMISSION_DENIED)
     );
     assert!(rig.docked.may_stream(e, "spy", other, &write).is_ok());
+    rig.editor.set_draft(other);
+    assert_eq!(
+        denied(rig.docked.may_stream(&rig.editor, "spy", other, &write)),
+        Err(PERMISSION_DENIED)
+    );
 
     // The stream lands although the user cannot edit the buffer, and the
     // buffer stays clean so `:q` never asks to save it.

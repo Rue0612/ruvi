@@ -29,6 +29,10 @@ pub enum ServiceRequest {
     /// service has to end.
     #[serde(rename = "connections/take")]
     TakeConnections,
+    /// The service is at work, such as on a task of an agent, for as long as
+    /// this connection is open. Ruvi shows it beside the project.
+    #[serde(rename = "service/work")]
+    Work {},
 }
 
 /// What Ruvi says after [`ServiceRequest::TakeConnections`].
@@ -110,6 +114,11 @@ pub struct SandboxRequest {
     /// network.
     #[serde(default)]
     pub loopback: bool,
+    /// It may open terminals: those of its own sandbox, which nobody outside
+    /// sees, and never one of the computer. A Ruvi from before this option
+    /// only accepts requests without it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub terminals: bool,
     /// Resource limits of each of its processes.
     #[serde(default)]
     pub limits: Limits,
@@ -157,4 +166,9 @@ pub struct Limits {
     /// Address space.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub address_space_bytes: Option<u64>,
+    /// How far it steps back when others want the processor too: 0 for not at
+    /// all, up to 19. It never gets ahead of anything. A Ruvi from before this
+    /// option only accepts requests without it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nice: Option<u8>,
 }

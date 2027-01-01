@@ -16,6 +16,7 @@ use super::key_hints::keys_of;
 use super::map_actions as map;
 use super::map_cards::{self, is_bound, is_cards};
 use super::map_tab::{canvas_size, layout_here, map_area};
+use super::map_whole::{self, kept_keys};
 
 /// What taking an action of the menu does.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -30,6 +31,8 @@ pub(crate) enum MenuRun {
         node: String,
         action: String,
     },
+    /// An action of the whole map of flow `flow`.
+    OnMap { flow: u64, action: String },
 }
 
 /// One action of the menu: its label, its key (none for some card actions)
@@ -166,10 +169,17 @@ impl PluginUi {
         if let Some(id) = &node {
             groups.extend(node_groups(session, &layout, id, &commands));
         }
+        groups.extend(map_whole::menu_group(session, &kept_keys(registry)));
         let cards = is_cards(session);
         let mut whole = Vec::new();
         if layout.level.is_some() || (session.back && cards) {
             whole.push(("Go up", map::UP));
+        }
+        if !session.views().is_empty() {
+            whole.push(("Show the next view", map::NEXT_FILTER));
+        }
+        if session.waiting() > 0 {
+            whole.push(("Next that needs you", map::NEXT_WAITING));
         }
         whole.push(("Show the whole map", map::WHOLE));
         if node.is_some() && !cards {
@@ -214,6 +224,10 @@ impl PluginUi {
         match run {
             MenuRun::Chat(id) => self.chat_command(id, editor),
             MenuRun::Map(id) => self.map_command(id, editor),
+            MenuRun::OnMap { flow, action } => {
+                self.flows.trigger_on_map(*flow, action);
+                None
+            }
             MenuRun::Card { flow, node, action } => {
                 let session = self.flows.session_mut(*flow);
                 let offered = session.is_some_and(|session| {

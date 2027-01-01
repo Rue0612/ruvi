@@ -1,4 +1,4 @@
-//! Sends accepted code to GitHub, on a branch of its own (decision 0086).
+//! Sends accepted code to GitHub, on a branch of its own (decision 0122).
 //!
 //! The project's repository is only read, and none of its objects. The commit
 //! is made in a repository that lasts as long as the sending, gets what it
@@ -14,6 +14,7 @@ mod code;
 mod folder;
 mod git;
 mod join;
+mod newest;
 mod project;
 mod settings;
 mod ticket;
@@ -22,6 +23,7 @@ pub use code::{CodeChange, CodeFile, PullRequestCode};
 pub use folder::discard_all;
 use git::Scratch;
 use project::{check_filters, is_ignored, project_git};
+pub use settings::Identity;
 use settings::Settings;
 pub use ticket::{Continued, Tickets};
 
@@ -74,7 +76,7 @@ pub struct Destination {
     /// Where the project gets its code from, when it is not `repository`.
     pub gets_from: Option<String>,
     /// Who the project says that the user is.
-    pub identity: Option<String>,
+    pub identity: Option<Identity>,
 }
 
 /// One accepted file.
@@ -86,6 +88,8 @@ pub struct Change {
     pub before: String,
     /// What it holds with the accepted changes; `None` when it is deleted.
     pub after: Option<String>,
+    /// Whether `before` is a text of the pull request, not the user's file.
+    pub on_pull: bool,
 }
 
 /// What was sent.
@@ -160,7 +164,9 @@ impl Destination {
 
     /// Commits `changes` on the newest [`Self::base`] and pushes them to a new
     /// branch named after `title`, or adds them to the branch of `continued`
-    /// while that is not merged. Takes as long as the network does.
+    /// while that is not merged. A change of a file that is in there already,
+    /// but was made on the user's file, brings the newest base branch too.
+    /// Takes as long as the network does.
     ///
     /// # Errors
     /// Why nothing was sent, for the user.
@@ -180,8 +186,16 @@ impl Destination {
             .transpose()?
             .flatten();
         let start = open.as_ref().map_or(&newest, |(_, tip)| tip);
-        let there = scratch.entries(start, &paths)?;
-        scratch.start_from(start)?;
+        let solving = continued.filter(|earlier| {
+            let mut solved = changes.iter().zip(&paths);
+            open.is_some() && solved.any(|(c, path)| earlier.is_solved_by(path, c.on_pull))
+        });
+        let there = if let Some(earlier) = solving {
+            scratch.join_newest(earlier, (start, &newest), changes, &paths)?
+        } else {
+            scratch.start_from(start)?;
+            scratch.entries(start, &paths)?
+        };
         let mut joined = Vec::new();
         for (change, &path) in changes.iter().zip(&paths) {
             let added = scratch.add(there.get(path), path, change);
@@ -192,7 +206,8 @@ impl Destination {
         let tree = scratch.tree(start)?;
         // The changes can bring attributes too.
         scratch.check_filters(&tree, &paths)?;
-        let commit = scratch.commit(start, &tree, title, settings.signs())?;
+        let parents = scratch.parents(start, solving.map(|_| &*newest))?;
+        let commit = scratch.commit(&parents, &tree, title, settings.signs())?;
         let (branch, was) = match open {
             Some((branch, tip)) => (branch, tip),
             None => (free_name(&scratch, title)?, String::new()),
@@ -298,8 +313,9 @@ impl Destination {
 }
 
 /// The root of the project that `folder` is in, without links. `None` when its
-/// configuration puts the files anywhere but beside its repository: the paths
-/// in the commit would not be those that the user knows.
+/// configuration puts the files anywhere but beside its repository, or in a
+/// place without `folder`: the paths in the commit would not be those that the
+/// user knows.
 fn root_of(folder: &Path, deadline: Instant) -> Option<PathBuf> {
     let git_dir = |dir: &Path| project_git(dir, &["rev-parse", "--absolute-git-dir"], deadline);
     let root = PathBuf::from(project_git(
@@ -308,6 +324,9 @@ fn root_of(folder: &Path, deadline: Instant) -> Option<PathBuf> {
         deadline,
     )?);
     let root = root.canonicalize().ok()?;
+    if !folder.canonicalize().ok()?.starts_with(&root) {
+        return None;
+    }
     let beside = root.join(".git").exists() && git_dir(&root)? == git_dir(folder)?;
     beside.then_some(root)
 }

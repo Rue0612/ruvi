@@ -288,11 +288,8 @@ pub(super) fn map_of(session: &ReviewSession, reading: &PullReading) -> FlowOpen
             filter(REMOVED, "Removed", FlowStyle::Risk),
             filter(RISKS, "Risks", FlowStyle::Risk),
         ],
-        active_filter: None,
-        groups: Vec::new(),
         layout: FlowLayout::Tree,
-        summary: Vec::new(),
-        back: false,
+        ..FlowOpenSpec::default()
     }
 }
 

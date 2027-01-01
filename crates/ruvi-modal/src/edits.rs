@@ -1,6 +1,7 @@
 //! Single-command edits: `s`/`S`, `r`, paste, `>`/`<`, `J` and case toggles.
 
 use super::*;
+use ruvi_core::file_lines::{text_end, text_end_byte};
 
 impl ModalEngine {
     pub(crate) fn execute_substitute_chars(
@@ -185,8 +186,8 @@ impl ModalEngine {
         let orig_cursor = editor.cursor();
         let buf = editor.active_buffer();
         let rope = buf.rope();
-        let s = range.start.0.min(rope.len_chars());
-        let e = range.end.0.min(rope.len_chars());
+        let s = range.start.0.min(text_end(rope).0);
+        let e = range.end.0.min(text_end(rope).0);
         if s >= e {
             return Ok(());
         }
@@ -354,12 +355,7 @@ impl ModalEngine {
         count: usize,
     ) -> Result<(), ModalError> {
         let reg_name = register.unwrap_or(RegisterName::Unnamed);
-        let entry = editor.read_register_with(
-            reg_name,
-            self.last_search.as_deref(),
-            self.last_ex.as_deref(),
-            self.last_inserted.as_deref(),
-        );
+        let entry = self.read_register(editor, reg_name);
         let Some(entry) = entry else {
             if self.mode.is_visual() {
                 self.finish_visual_to_normal(editor);
@@ -367,67 +363,15 @@ impl ModalEngine {
             return Ok(());
         };
 
-        // Visual-mode paste replaces selection with register contents (saving replaced text to "")
         if let Mode::Visual(vkind) = self.mode {
-            let Some((vis, cur)) = self.take_visual_selection(editor, Mode::Normal) else {
-                return Ok(());
-            };
-            if vkind == VisualKind::Block {
-                let tabstop = editor.active_window().options.tabstop;
-                let geom = compute_block_geometry(
-                    editor.active_buffer(),
-                    vis.anchor,
-                    cur,
-                    vis.block_want_eol,
-                    tabstop,
-                );
-                let deleted = extract_block_entry(editor.active_buffer(), &geom, tabstop);
-                self.delete_block(editor, &geom, tabstop, None)?;
-                editor.delete_to_register(None, deleted, geom.min_row < geom.max_row);
-                Self::paste_entry(editor, &entry, false, count)?;
-            } else {
-                let old_total_lines = editor.active_buffer().len_lines().max(1);
-                let range = visual_linear_range(editor.active_buffer(), vkind, vis.anchor, cur);
-                Self::delete_resolved_range(editor, None, range)?;
-                if vkind == VisualKind::Line && entry.kind == RegisterKind::Linewise {
-                    let deleted_all = range.start_row == 0 && range.end_row + 1 >= old_total_lines;
-                    let deleted_at_eof =
-                        range.end_row + 1 >= old_total_lines && range.start_row > 0;
-                    if deleted_all {
-                        let single_line = entry.text.strip_suffix('\n').unwrap_or(&entry.text);
-                        let mut repeated = String::new();
-                        for i in 0..count {
-                            if i > 0 {
-                                repeated.push('\n');
-                            }
-                            repeated.push_str(single_line);
-                        }
-                        let orig_cur = editor.cursor();
-                        let len_bytes = editor.active_buffer().len_bytes();
-                        let cs = ChangeSet::single(
-                            Edit::new(ByteIdx(0), ByteIdx(len_bytes), repeated),
-                            editor.active_buffer().rope(),
-                        )?;
-                        let tx = Transaction::new(
-                            cs,
-                            Some(orig_cur),
-                            Some(CharIdx(0)),
-                            None,
-                            TxOrigin::User,
-                        );
-                        editor.commit_active(tx)?;
-                        let lg = LineGraphemes::for_line(editor.active_buffer(), 0);
-                        let g = lg.first_non_blank_normal_grapheme();
-                        let c = lg.grapheme_to_char_col(g, false);
-                        set_cursor_row_char_col(editor, 0, c);
-                    } else {
-                        Self::paste_entry(editor, &entry, deleted_at_eof, count)?;
-                    }
-                } else {
-                    Self::paste_entry(editor, &entry, false, count)?;
-                }
+            // One undo step for what goes and what comes.
+            let id = editor.active_buffer_id();
+            let opened = editor.buffer_mut(id).is_some_and(Buffer::begin_undo_block);
+            let pasted = self.paste_over_selection(editor, &entry, vkind, count);
+            if opened && let Some(buffer) = editor.buffer_mut(id) {
+                buffer.end_undo_block();
             }
-            return Ok(());
+            return pasted;
         }
 
         Self::paste_entry(editor, &entry, after, count)?;
@@ -437,6 +381,75 @@ impl ModalEngine {
                 after,
                 count,
             });
+        }
+        Ok(())
+    }
+
+    /// Visual-mode paste replaces the selection with the register's text, and
+    /// saves the replaced text to `""`.
+    fn paste_over_selection(
+        &mut self,
+        editor: &mut EditorState,
+        entry: &RegisterEntry,
+        vkind: VisualKind,
+        count: usize,
+    ) -> Result<(), ModalError> {
+        let Some((vis, cur)) = self.take_visual_selection(editor, Mode::Normal) else {
+            return Ok(());
+        };
+        if vkind == VisualKind::Block {
+            let tabstop = editor.active_window().options.tabstop;
+            let geom = compute_block_geometry(
+                editor.active_buffer(),
+                vis.anchor,
+                cur,
+                vis.block_want_eol,
+                tabstop,
+            );
+            let deleted = extract_block_entry(editor.active_buffer(), &geom, tabstop);
+            self.delete_block(editor, &geom, tabstop, None)?;
+            editor.delete_to_register(None, deleted, geom.min_row < geom.max_row);
+            Self::paste_entry(editor, entry, false, count)?;
+        } else {
+            let old_total_lines = editor.active_buffer().len_lines().max(1);
+            let range = visual_linear_range(editor.active_buffer(), vkind, vis.anchor, cur);
+            Self::delete_resolved_range(editor, None, range)?;
+            if vkind == VisualKind::Line && entry.kind == RegisterKind::Linewise {
+                let deleted_all = range.start_row == 0 && range.end_row + 1 >= old_total_lines;
+                let deleted_at_eof = range.end_row + 1 >= old_total_lines && range.start_row > 0;
+                if deleted_all {
+                    let single_line = entry.text.strip_suffix('\n').unwrap_or(&entry.text);
+                    let mut repeated = String::new();
+                    for i in 0..count {
+                        if i > 0 {
+                            repeated.push('\n');
+                        }
+                        repeated.push_str(single_line);
+                    }
+                    let orig_cur = editor.cursor();
+                    let len_bytes = text_end_byte(editor.active_buffer().rope()).0;
+                    let cs = ChangeSet::single(
+                        Edit::new(ByteIdx(0), ByteIdx(len_bytes), repeated),
+                        editor.active_buffer().rope(),
+                    )?;
+                    let tx = Transaction::new(
+                        cs,
+                        Some(orig_cur),
+                        Some(CharIdx(0)),
+                        None,
+                        TxOrigin::User,
+                    );
+                    editor.commit_active(tx)?;
+                    let lg = LineGraphemes::for_line(editor.active_buffer(), 0);
+                    let g = lg.first_non_blank_normal_grapheme();
+                    let c = lg.grapheme_to_char_col(g, false);
+                    set_cursor_row_char_col(editor, 0, c);
+                } else {
+                    Self::paste_entry(editor, entry, deleted_at_eof, count)?;
+                }
+            } else {
+                Self::paste_entry(editor, entry, false, count)?;
+            }
         }
         Ok(())
     }
@@ -476,7 +489,13 @@ impl ModalEngine {
                 };
                 let ins_char = rope.line_to_char(row) + ins_col;
                 let ins_byte = rope.char_to_byte(ins_char);
-                let new_cursor = CharIdx(ins_char + repeated_chars.saturating_sub(1));
+                // As in Vim: on the last character, or at the start of a text
+                // of more than one line.
+                let new_cursor = if repeated.contains('\n') {
+                    CharIdx(ins_char)
+                } else {
+                    CharIdx(ins_char + repeated_chars.saturating_sub(1))
+                };
                 let cs = ChangeSet::single(
                     Edit::new(ByteIdx(ins_byte), ByteIdx(ins_byte), repeated),
                     rope,
@@ -577,7 +596,7 @@ impl ModalEngine {
                     }
                 }
                 if !eof_append.is_empty() {
-                    let eof_b = rope.len_bytes();
+                    let eof_b = text_end_byte(rope).0;
                     edits.push(Edit::new(ByteIdx(eof_b), ByteIdx(eof_b), eof_append));
                 }
                 if !edits.is_empty() {
@@ -638,12 +657,7 @@ impl ModalEngine {
             TxOrigin::User,
         );
         editor.commit_active(tx)?;
-        let lg = LineGraphemes::for_line(editor.active_buffer(), start_row);
-        let tabstop = editor.active_window().options.tabstop;
-        let g = lg.display_col_to_grapheme(want, tabstop);
-        let c = lg.grapheme_to_char_col(g.min(lg.max_normal_grapheme()), false);
-        set_cursor_row_char_col(editor, start_row, c);
-        self.motion_state.curswant = Some(want);
+        self.go_to_kept_column(editor, start_row, want);
         Ok(())
     }
 
@@ -761,78 +775,14 @@ impl ModalEngine {
         Ok(())
     }
 
-    #[expect(clippy::too_many_lines, reason = "legacy, see AGENTS.md rule 9")]
     pub(crate) fn execute_toggle_case(
         &mut self,
         editor: &mut EditorState,
         count: usize,
     ) -> Result<(), ModalError> {
-        if let Mode::Visual(vkind) = self.mode {
-            let Some((vis, cur)) = self.take_visual_selection(editor, Mode::Normal) else {
-                return Ok(());
-            };
-            if vkind == VisualKind::Block {
-                let tabstop = editor.active_window().options.tabstop;
-                let geom = compute_block_geometry(
-                    editor.active_buffer(),
-                    vis.anchor,
-                    cur,
-                    vis.block_want_eol,
-                    tabstop,
-                );
-                let buf = editor.active_buffer();
-                let rope = buf.rope();
-                let mut edits = Vec::new();
-                for row in geom.min_row..=geom.max_row {
-                    let lg = LineGraphemes::for_line(buf, row);
-                    if let Some((sb, eb)) =
-                        block_row_byte_span(&lg, geom.min_dcol, geom.max_dcol, tabstop)
-                    {
-                        let line_b = rope.line_to_byte(row);
-                        let orig_str = &lg.line_text[sb..eb];
-                        let toggled = toggle_case_str(orig_str);
-                        edits.push(Edit::new(
-                            ByteIdx(line_b + sb),
-                            ByteIdx(line_b + eb),
-                            toggled,
-                        ));
-                    }
-                }
-                if !edits.is_empty() {
-                    let cs = ChangeSet::from_edits(edits, rope)?;
-                    let tx = Transaction::new(cs, Some(cur), Some(cur), None, TxOrigin::User);
-                    editor.commit_active(tx)?;
-                }
-                let lg = LineGraphemes::for_line(editor.active_buffer(), geom.min_row);
-                let g = lg.display_col_to_grapheme(geom.min_dcol, tabstop);
-                set_cursor_row_char_col(editor, geom.min_row, lg.grapheme_to_char_col(g, false));
-                return Ok(());
-            }
-            let range = visual_linear_range(editor.active_buffer(), vkind, vis.anchor, cur);
-            let buf = editor.active_buffer();
-            let rope = buf.rope();
-            let s_char = range.start.0.min(rope.len_chars());
-            let e_char = range.end.0.min(rope.len_chars());
-            if s_char < e_char {
-                let sb = rope.char_to_byte(s_char);
-                let eb = rope.char_to_byte(e_char);
-                let orig = rope.slice(s_char..e_char).to_string();
-                let toggled = toggle_case_str(&orig);
-                let cs = ChangeSet::single(Edit::new(ByteIdx(sb), ByteIdx(eb), toggled), rope)?;
-                let tx =
-                    Transaction::new(cs, Some(cur), Some(CharIdx(s_char)), None, TxOrigin::User);
-                editor.commit_active(tx)?;
-                clamp_cursor_to_normal_grapheme(editor);
-            }
-            if !self.replaying_dot {
-                self.last_change = Some(RepeatableEdit::VisualEdit {
-                    kind: vkind,
-                    row_span: range.end_row.saturating_sub(range.start_row),
-                    col_span: range.end.0.saturating_sub(range.start.0),
-                    op: VisualRepeatOp::ToggleCase,
-                });
-            }
-            return Ok(());
+        if self.mode.is_visual() {
+            let op = OperatorKind::Case(CaseChange::Toggle);
+            return self.apply_visual_text_operator(editor, op);
         }
 
         let (row, char_col) = cursor_row_char_col(editor);
@@ -852,7 +802,7 @@ impl ModalEngine {
         let line_start_char = rope.line_to_char(row);
         let (sb, _) = lg.grapheme_byte_range(g);
         let (_, eb) = lg.grapheme_byte_range(g + n - 1);
-        let toggled = toggle_case_str(&lg.line_text[sb..eb]);
+        let toggled = CaseChange::Toggle.apply(&lg.line_text[sb..eb]);
         let end_g = (g + n).min(lg.max_normal_grapheme());
         let new_cursor = CharIdx(line_start_char + lg.grapheme_to_char_col(end_g, false));
         let cs = ChangeSet::single(

@@ -18,6 +18,7 @@ use ruvi_protocols::plugin::{BufferRef, RejectionReason, ReviewAppliedFile};
 
 use super::super::editor::commit;
 use super::super::pull_read::ONLY_READ;
+use super::super::review_list::{OPEN_ELSEWHERE, is_open_elsewhere};
 use super::{check_version, delete, find_open_buffer_by_path, req_failed, stale};
 
 /// Told when a review that continues a pull request can't be sent.
@@ -73,6 +74,11 @@ pub(super) fn plan_apply(
         if file.deletes() {
             let why = delete::blocked(session, index, editor, deadline);
             changed.extend(why.map(|why| format!("{} {why}", name(session, &file.path))));
+        } else if accepted_hunks > 0
+            && session.list.is_some()
+            && is_open_elsewhere(&file.path, editor)
+        {
+            changed.push(format!("{} {OPEN_ELSEWHERE}", name(session, &file.path)));
         } else if accepted_hunks > 0
             && let Err(why) = plan_file(&mut plan, session, file, editor)?
         {

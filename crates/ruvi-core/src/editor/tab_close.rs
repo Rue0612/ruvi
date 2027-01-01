@@ -12,7 +12,7 @@ pub const TAB_CLOSE_ICON_PLAIN: &str = "✕";
 /// Close icon used with a Nerd Font (`nf-md-close`).
 pub const TAB_CLOSE_ICON_NERD: &str = "\u{F0156}";
 /// Default blank columns between a tab's label and its close icon.
-pub const TAB_CLOSE_DEFAULT_PADDING: u16 = 2;
+pub const TAB_CLOSE_DEFAULT_PADDING: u16 = 1;
 
 /// Longest time between the two clicks of a double click on a tab.
 const TAB_DOUBLE_CLICK: Duration = Duration::from_millis(500);

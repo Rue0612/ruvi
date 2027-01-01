@@ -2,13 +2,13 @@
 //! for `ui/flow` `Map` mode (ADR 0018, AGENTS.md rules 4 and 10).
 
 use crate::ui::PluginRole;
+use crate::ui::block_row::BlockRow;
 use ruvi_core::flow::{FlowSnapshot, FlowStyle};
 use unicode_width::UnicodeWidthStr;
 
 use crate::ui::grid::{CellGrid, CellModifiers, Color};
 use crate::ui::overlays::put_spans;
 use crate::ui::render::UiTheme;
-use crate::ui::selection::{SELECTION_GLYPH, SELECTION_MARKER_WIDTH};
 
 use super::styled;
 
@@ -60,13 +60,7 @@ pub(super) fn build_filter_pills(snapshot: &FlowSnapshot, max_width: usize) -> V
     let mut col = 0usize;
 
     let all_selected = snapshot.active_filter.is_none();
-    let all_w = UnicodeWidthStr::width(ALL_FILTER_LABEL)
-        + PILL_FRAME_WIDTH
-        + if all_selected {
-            SELECTION_MARKER_WIDTH
-        } else {
-            0
-        };
+    let all_w = UnicodeWidthStr::width(ALL_FILTER_LABEL) + PILL_FRAME_WIDTH;
     if all_w <= max_width {
         pills.push(FilterPill {
             id: None,
@@ -80,9 +74,7 @@ pub(super) fn build_filter_pills(snapshot: &FlowSnapshot, max_width: usize) -> V
 
     for filter in &snapshot.filters {
         let selected = snapshot.active_filter.as_deref() == Some(filter.id.as_str());
-        let w = UnicodeWidthStr::width(filter.label.as_str())
-            + PILL_FRAME_WIDTH
-            + if selected { SELECTION_MARKER_WIDTH } else { 0 };
+        let w = UnicodeWidthStr::width(filter.label.as_str()) + PILL_FRAME_WIDTH;
         if col + w > max_width {
             break;
         }
@@ -110,22 +102,16 @@ pub(super) fn render_filter_bar(
     for pill in build_filter_pills(snapshot, max_width) {
         let x = col.saturating_add(u16::try_from(pill.start).unwrap_or(0));
         let width = pill.end - pill.start;
-        if pill.selected {
+        let (fg, bg, mods) = if pill.selected {
             let mods = CellModifiers::BOLD | CellModifiers::MARKED;
-            let spans = [
-                styled("[", theme.fg, mods),
-                styled(SELECTION_GLYPH, theme.dialog_key_fg, mods),
-                styled(format!(" {}]", pill.label), theme.fg, mods),
-            ];
-            put_spans(grid, row, x, &spans, width, theme.dialog_selected_bg);
+            let look = BlockRow::selected(theme);
+            (look.fg(theme.fg), look.bg, mods)
         } else {
-            let span = [styled(
-                format!("[{}]", pill.label),
-                theme.plugin_fg(PluginRole::Muted),
-                CellModifiers::NONE,
-            )];
-            put_spans(grid, row, x, &span, width, theme.float_bg);
-        }
+            let muted = theme.plugin_fg(PluginRole::Muted);
+            (muted, theme.float_bg, CellModifiers::NONE)
+        };
+        let span = [styled(format!("[{}]", pill.label), fg, mods)];
+        put_spans(grid, row, x, &span, width, bg);
     }
 }
 

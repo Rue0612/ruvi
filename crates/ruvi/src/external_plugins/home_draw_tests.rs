@@ -1,7 +1,7 @@
 use ruvi_core::editor::EditorState;
 use ruvi_core::layout::Rect;
 use ruvi_protocols::plugin::{HomeContent, HomeItem, HomeItemKind, Span, Style, TabRef};
-use ruvi_tui::ui::{CellGrid, UiTheme};
+use ruvi_tui::ui::{BoxColors, CellGrid, Color, UiTheme};
 
 use super::{HomeHit, HomeLayout, Shown, render, wrap};
 use crate::external_plugins::home_tab::HomeTabs;
@@ -51,17 +51,7 @@ fn homes(content: HomeContent) -> (EditorState, HomeTabs) {
 }
 
 fn draw(area: Rect, content: HomeContent) -> (HomeLayout, Vec<String>) {
-    let (editor, homes) = homes(content);
-    let home = homes.here(&editor).unwrap();
-    let layout = HomeLayout::new(area, home, None);
-    let shown = Shown {
-        home,
-        input: None,
-        hints: &[("j k".to_owned(), "move"), ("q".to_owned(), "close")],
-        pending: 2,
-    };
-    let mut grid = CellGrid::new(100, 26);
-    render(&layout, &shown, &mut grid, &UiTheme::default());
+    let (layout, grid) = draw_with(area, content, &UiTheme::default());
     let rows = (0..grid.height())
         .map(|row| {
             (0..grid.width())
@@ -73,6 +63,21 @@ fn draw(area: Rect, content: HomeContent) -> (HomeLayout, Vec<String>) {
         })
         .collect();
     (layout, rows)
+}
+
+fn draw_with(area: Rect, content: HomeContent, theme: &UiTheme) -> (HomeLayout, CellGrid) {
+    let (editor, homes) = homes(content);
+    let home = homes.here(&editor).unwrap();
+    let layout = HomeLayout::new(area, home, None);
+    let shown = Shown {
+        home,
+        input: None,
+        hints: &[("j k".to_owned(), "move"), ("q".to_owned(), "close")],
+        pending: 2,
+    };
+    let mut grid = CellGrid::new(100, 26);
+    render(&layout, &shown, &mut grid, theme);
+    (layout, grid)
 }
 
 fn row_of(rows: &[String], text: &str) -> Option<usize> {
@@ -105,7 +110,7 @@ fn the_box_takes_the_menus_place_without_one() {
         row_of(&rows, "Build"),
         Some(usize::from(boxed.block.row) + 3)
     );
-    assert!(row_of(&rows, "<Esc> menu").is_some());
+    assert!(row_of(&rows, "Esc menu").is_some());
 }
 
 #[test]
@@ -169,4 +174,29 @@ fn a_message_shows_under_the_block_and_wraps() {
 fn wrapping_breaks_at_spaces_and_inside_long_words() {
     assert_eq!(wrap("one two", 5), ["one ", "two"]);
     assert_eq!(wrap("abcdefgh", 3), ["abc", "def", "gh"]);
+}
+
+/// Why: the menu is a list too, and its chosen line looks like any other.
+#[test]
+fn the_chosen_line_takes_the_text_color_of_the_theme() {
+    let (sand, night) = (Color::Rgb(174, 167, 152), Color::Rgb(21, 21, 21));
+    let theme = UiTheme {
+        dialog_selected_bg: sand,
+        boxes: BoxColors {
+            selected_fg: Some(night),
+            ..BoxColors::UNSET
+        },
+        ..UiTheme::default()
+    };
+    let (_, grid) = draw_with(AREA, content(3), &theme);
+    let line = |needle: &str| {
+        let row = (0..grid.height()).find(|&row| grid.row_text(row).contains(needle));
+        let cells = (0..grid.width()).filter_map(|col| grid.get(row?, col));
+        let written = cells.filter(|cell| grid.resolve_grapheme(&cell.grapheme) != " ");
+        written.map(|cell| (cell.fg, cell.bg)).collect::<Vec<_>>()
+    };
+    let (gap, texts) = (line("Item m")[0], line("Item m").split_off(1));
+    assert_eq!(gap.1, sand);
+    assert!(texts.len() > 5 && texts.iter().all(|&cell| cell == (night, sand)));
+    assert!(line("Item p").iter().all(|cell| cell.1 != sand));
 }

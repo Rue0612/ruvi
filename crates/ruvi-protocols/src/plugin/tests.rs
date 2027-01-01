@@ -429,6 +429,7 @@ fn transcript_tab_and_docked_input_round_trip() {
     let submit = UiInputSubmitParams {
         images: Vec::new(),
         marked: Vec::new(),
+        subject: None,
         input: InputRef(1),
         text: "a\nb".to_owned(),
     };
@@ -438,6 +439,11 @@ fn transcript_tab_and_docked_input_round_trip() {
         serde_json::from_value::<UiInputSubmitParams>(wire).unwrap(),
         submit
     );
+    let about: UiInputSubmitParams =
+        serde_json::from_value(json!({ "input": 1, "text": "a", "subject": "goal-3" })).unwrap();
+    assert_eq!(about.subject.as_deref(), Some("goal-3"));
+    let gone: UiInputSubjectParams = serde_json::from_value(json!({ "input": 1 })).unwrap();
+    assert_eq!(gone.subject, None);
     let closed: UiInputRefParams = serde_json::from_value(json!({ "input": 1 })).unwrap();
     assert_eq!(closed.input, InputRef(1));
 }

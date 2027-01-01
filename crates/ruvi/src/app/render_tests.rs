@@ -5,12 +5,14 @@ use ruvi_core::overlays::{
     ProgressSnapshot,
 };
 use ruvi_core::packages::manager::Wanted;
-use ruvi_protocols::lsp::navigate::{NavKind, NavOutcome};
+use ruvi_protocols::lsp::navigate::{NavKind, NavOutcome, SignatureLine};
 use ruvi_tui::ui::CellGrapheme;
 
 use super::*;
+use crate::app::questions::{show_windows, tests::with_views};
 use crate::features::packages;
 use crate::lsp::nav;
+use ruvi_protocols::plugin::View;
 
 const COLS: u16 = 60;
 const ROWS: u16 = 16;
@@ -29,6 +31,10 @@ impl Frontend for FixedSize {
         Ok(())
     }
     fn invalidate_all(&mut self) {}
+
+    fn copy(&mut self, _text: &str) -> Result<(), UiError> {
+        Ok(())
+    }
     fn suspend_prepare(&mut self) -> Result<(), UiError> {
         Ok(())
     }
@@ -62,7 +68,15 @@ impl Screen {
     }
 
     fn answer(&mut self, kind: NavKind, text: &str) {
-        nav::show(&mut self.editor, kind, NavOutcome::Hover(text.to_owned()));
+        let answer = if kind == NavKind::SignatureHelp {
+            NavOutcome::Signature(SignatureLine {
+                label: text.to_owned(),
+                current: None,
+            })
+        } else {
+            NavOutcome::Hover(text.to_owned())
+        };
+        nav::show(&mut self.editor, kind, answer);
     }
 
     /// Draws two frames, as the main loop does, and returns the second as text.
@@ -83,23 +97,22 @@ impl Screen {
         (0..ROWS)
             .flat_map(|row| (0..COLS).map(move |col| (row, col)))
             .map(|(row, col)| match &grid.get(row, col).unwrap().grapheme {
-                CellGrapheme::Inline(text) => text.to_string(),
+                CellGrapheme::Inline(text) => text.as_str().to_owned(),
                 CellGrapheme::Interned(_) => String::new(),
             })
             .collect()
     }
 }
 
-/// The signature stays on screen while the user is in Insert mode, and typing
-/// closes it.
+/// The signature stays on screen while the user types the arguments.
 #[test]
-fn signature_help_is_drawn_in_insert_mode_until_the_text_changes() {
+fn signature_help_stays_while_typing() {
     let mut screen = Screen::new();
     screen.press(KeyPress::char('i'));
     screen.answer(NavKind::SignatureHelp, "fn call(first: u8)");
     assert!(screen.frame().contains("fn call(first: u8)"));
     screen.press(KeyPress::char('x'));
-    assert!(!screen.frame().contains("fn call(first: u8)"));
+    assert!(screen.frame().contains("fn call(first: u8)"));
 }
 
 /// Leaving Insert mode closes the signature even when the cursor stays put
@@ -153,6 +166,41 @@ fn a_long_question_is_allowed_only_after_the_frames_showed_all_of_it() {
     panic!("the question never took an answer");
 }
 
+/// Why: a plugin's card is answered only after real frames showed it, and
+/// not while a question hides it (decision 0142).
+#[test]
+fn a_card_is_answered_only_after_a_frame_showed_it() {
+    let mut screen = Screen::new();
+    let mut services = RuntimeServices::bare(with_views());
+    services.questions.set_delay(Duration::ZERO);
+    let view: View = serde_json::from_value(serde_json::json!({
+        "list": true,
+        "lines": [[{ "text": "cargo test" }]],
+        "cards": [{ "id": "ask", "first": 0, "last": 0, "waits": true }],
+        "keys": [{ "key": "y", "action": "allow", "reads": true }],
+    }))
+    .unwrap();
+    let views = services.plugins.get_mut::<PluginViews>().unwrap();
+    views.open("tools", view).unwrap();
+    show_windows(&screen.editor, &screen.modal, &mut services);
+    screen.services = Some(services);
+    let answered = |screen: &mut Screen| {
+        let plugins = &mut screen.services.as_mut().unwrap().plugins;
+        let registry = screen.modal.registry();
+        plugins.handle_key(KeyPress::char('y'), &screen.editor, registry, (COLS, ROWS));
+        let views = plugins.get_mut::<PluginViews>().unwrap();
+        !views.take_outgoing().is_empty()
+    };
+    assert!(!answered(&mut screen), "no frame yet");
+    assert!(screen.frame().contains("cargo test"));
+    assert!(answered(&mut screen));
+    let no = vec![DialogChoice::new("No", None)];
+    let question = DialogSnapshot::new("Quit?", Vec::new(), no, 0);
+    screen.editor.set_dialog(Some(question));
+    screen.frame();
+    assert!(!answered(&mut screen), "a question is over it");
+}
+
 /// Regression: the packages screen covered half of the progress window and
 /// left the rest beside it.
 #[test]
@@ -167,6 +215,7 @@ fn the_packages_screen_hides_the_progress_window() {
     plugins.register(packages::plugin_spec(
         paths,
         Wanted::default(),
+        true,
         packages::Hooks {
             wake: Arc::new(|| {}),
             on_changed: Arc::new(|_| {}),

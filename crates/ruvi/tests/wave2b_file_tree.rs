@@ -144,7 +144,7 @@ fn backslash_toggle_close_and_popup_isolation_from_modal_engine() {
     );
     assert_eq!(
         tree.handle_popup_key(KeyPress::char(':'), modal.registry()),
-        FileTreeOutcome::None
+        FileTreeOutcome::CommandLine
     );
     assert_eq!(modal.mode(), Mode::Normal);
     assert_eq!(modal.count(), None);
@@ -536,6 +536,13 @@ fn os_trash_backend_deletes_into_isolated_xdg_trash() {
     assert!(status.success());
 }
 
+/// What the cell under the cursor shows.
+fn under_cursor(grid: &CellGrid) -> String {
+    let (row, col) = grid.cursor_pos().expect("a cursor");
+    let cell = grid.get(row, col).unwrap();
+    grid.resolve_grapheme(&cell.grapheme).to_owned()
+}
+
 #[test]
 fn rendering_and_control_bidi_sanitization_in_cell_grid() {
     let dir = tempdir().unwrap();
@@ -550,10 +557,10 @@ fn rendering_and_control_bidi_sanitization_in_cell_grid() {
 
     let theme = UiTheme::default();
 
-    // Direct FileTree::render_into_grid: cursor hidden when browsing
+    // Direct FileTree::render_into_grid: the cursor is on the selected row
     let mut direct_grid = CellGrid::new(80, 24);
     tree.render_into_grid(&mut direct_grid, &theme);
-    assert_eq!(direct_grid.cursor_pos(), None);
+    assert_eq!(under_cursor(&direct_grid), "s", "of the folder `src`");
     assert_eq!(direct_grid.cursor_shape(), CursorShape::Block);
 
     for r in 0..direct_grid.height() {
@@ -597,6 +604,7 @@ fn rendering_and_control_bidi_sanitization_in_cell_grid() {
     let nerd_text = nerd_grid.snapshot_text();
     assert!(nerd_text.contains("file_24.rs"));
     assert!(!nerd_text.contains("file_00.rs"));
+    assert_eq!(under_cursor(&nerd_grid), "f", "not on the icon");
 
     let _ = nerd_tree.handle_command(&CommandId::new("file_tree.filter"));
     let _ = type_str(&mut nerd_tree, "24");

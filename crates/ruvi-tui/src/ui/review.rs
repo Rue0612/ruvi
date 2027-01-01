@@ -234,7 +234,8 @@ pub struct MapCodeBar<'a> {
 }
 
 fn put_keys(pen: &mut Pen<'_>, keys: &[(String, String)], mode: KeysMode, theme: &UiTheme) {
-    let (fg, muted) = (theme.statusline_fg, theme.plugin_fg(PluginRole::Muted));
+    let key_fg = theme.plugin_fg(PluginRole::Key);
+    let muted = theme.plugin_fg(PluginRole::Muted);
     let gap = if mode == KeysMode::DoubleSpace {
         "  "
     } else {
@@ -244,7 +245,7 @@ fn put_keys(pen: &mut Pen<'_>, keys: &[(String, String)], mode: KeysMode, theme:
         if idx > 0 {
             pen.put(gap, muted, CellModifiers::NONE);
         }
-        pen.put(key, fg, CellModifiers::BOLD);
+        pen.put(key, key_fg, CellModifiers::BOLD);
         if mode != KeysMode::KeyOnly {
             pen.put(&format!(" {does}"), muted, CellModifiers::NONE);
         }

@@ -82,8 +82,7 @@ impl Picker {
                     if let Some(grep) = self.source_as_mut::<GrepSource>()
                         && grep.apply_results(needle, results, generation)
                     {
-                        self.selected = 0;
-                        self.scroll.set(0);
+                        self.select_first();
                         changed = true;
                     }
                 }
@@ -94,13 +93,19 @@ impl Picker {
 
     fn apply_scanned_index(&mut self, index: Arc<FileIndex>) -> bool {
         let query = self.query.clone();
+        let chosen = self.selected;
         if let Some(files) = self.source_as_mut::<FilesSource>() {
-            files.set_index(index, &query);
-            self.selected = 0;
-            self.scroll.set(0);
+            let row = files.set_index(index, &query, chosen);
+            // On the first row nothing was chosen yet: the best match stays there.
+            match row.filter(|_| chosen > 0 && self.restoring.is_none()) {
+                Some(row) => self.selected = row,
+                None => self.select_first(),
+            }
             return true;
         }
-        if let Some(grep) = self.source_as_mut::<GrepSource>() {
+        if let Some(grep) = self.source_as_mut::<GrepSource>()
+            && !grep.is_of_open_files()
+        {
             grep.set_index(index, &query);
             self.dispatch_pending_grep(true);
             return true;

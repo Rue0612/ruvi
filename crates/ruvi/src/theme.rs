@@ -1,19 +1,18 @@
-//! Theme loading: the built-in `catppuccin-mocha` and `high-contrast` palettes and `inherits`
-//! chains of `~/.config/ruvi/themes/<name>.toml` files, with cycles reported.
+//! Theme loading: the built-in themes and `inherits` chains of `~/.config/ruvi/themes/<name>.toml` files, with cycles reported.
 
 use std::fs;
 use std::io::ErrorKind;
 use std::path::Path;
 
-use ruvi_core::highlight::HighlightGroup;
-use ruvi_tui::ui::{CellModifiers, Color, FileIconKind, SyntaxStyle, UiTheme};
+use ruvi_tui::ui::{Color, FileIconKind, UiTheme};
 use thiserror::Error;
 
 #[path = "theme_builtin.rs"]
 mod theme_builtin;
 use self::theme_builtin::catppuccin_mocha_base;
 pub use self::theme_builtin::{
-    builtin_catppuccin_mocha, builtin_high_contrast, builtin_theme, builtin_theme_or_default,
+    DEFAULT_THEME, builtin_catppuccin_mocha, builtin_default, builtin_high_contrast, builtin_theme,
+    builtin_theme_or_default,
 };
 #[path = "theme_file.rs"]
 mod theme_file;
@@ -22,12 +21,20 @@ pub use self::theme_file::ThemeFile;
 mod theme_color;
 use self::theme_color::apply_color;
 pub use self::theme_color::parse_color;
+#[path = "theme_boxes.rs"]
+mod theme_boxes;
+#[path = "theme_debug.rs"]
+mod theme_debug;
+#[path = "theme_diagnostic.rs"]
+mod theme_diagnostic;
 #[path = "theme_diff.rs"]
 mod theme_diff;
 #[path = "theme_git.rs"]
 mod theme_git;
 #[path = "theme_inlay.rs"]
 mod theme_inlay;
+use self::theme_debug::apply_debug;
+use self::theme_diagnostic::apply_diagnostics;
 use self::theme_diff::apply_diff;
 use self::theme_git::apply_git;
 use self::theme_inlay::apply_inlay;
@@ -35,11 +42,19 @@ use self::theme_inlay::apply_inlay;
 mod theme_load;
 #[path = "theme_plugin.rs"]
 mod theme_plugin;
+#[path = "theme_search.rs"]
+mod theme_search;
 pub use self::theme_load::{load_theme, load_theme_or_default, load_theme_reporting};
+use self::theme_search::apply_search;
+#[path = "theme_syntax.rs"]
+mod theme_syntax;
 #[path = "theme_tabline.rs"]
 mod theme_tabline;
+use self::theme_syntax::apply_syntax;
 use self::theme_tabline::apply_tabline;
 
+/// The key of folders in the `[file_icons]` table, beside the kinds of files.
+const FOLDER_ICON: &str = "folder";
 const MAX_INHERIT_DEPTH: usize = 32;
 
 /// Errors produced while loading or resolving a theme file.
@@ -92,7 +107,7 @@ pub enum ThemeError {
 fn load_theme_recursive(
     name: &str,
     themes_dir: &Path,
-    transparent_background: bool,
+    transparent_background: Option<bool>,
     visited: &mut Vec<String>,
 ) -> Result<UiTheme, ThemeError> {
     validate_theme_name(name)?;
@@ -130,14 +145,13 @@ fn load_theme_recursive(
         }
     };
 
-    let effective_transparent = parsed
-        .transparent_background
-        .unwrap_or(transparent_background);
+    let effective_transparent = parsed.transparent_background.or(transparent_background);
 
     let mut theme = if let Some(parent) = parsed.inherits.as_deref() {
         load_theme_recursive(parent, themes_dir, effective_transparent, visited)?
     } else {
-        builtin_catppuccin_mocha(effective_transparent)
+        // What a file leaves out has come from this theme since the first release.
+        builtin_catppuccin_mocha(effective_transparent.unwrap_or(true))
     };
 
     visited.pop();
@@ -182,7 +196,10 @@ fn apply_theme_file(theme: &mut UiTheme, file: &ThemeFile) -> Result<(), ThemeEr
     apply_tabline(theme, file)?;
     apply_diff(theme, file)?;
     apply_git(theme, file)?;
+    apply_debug(theme, file)?;
     apply_inlay(theme, file)?;
+    apply_search(theme, file)?;
+    apply_diagnostics(theme, file)?;
     apply_color(&mut theme.fg, file.fg.as_deref(), "fg")?;
     apply_color(&mut theme.bg, file.bg.as_deref(), "bg")?;
     apply_color(
@@ -308,46 +325,6 @@ fn apply_theme_file(theme: &mut UiTheme, file: &ThemeFile) -> Result<(), ThemeEr
         "mark_sign_fg",
     )?;
     apply_color(
-        &mut theme.diagnostic_error_fg,
-        file.diagnostic_error_fg.as_deref(),
-        "diagnostic_error_fg",
-    )?;
-    apply_color(
-        &mut theme.diagnostic_warn_fg,
-        file.diagnostic_warn_fg.as_deref(),
-        "diagnostic_warn_fg",
-    )?;
-    apply_color(
-        &mut theme.diagnostic_info_fg,
-        file.diagnostic_info_fg.as_deref(),
-        "diagnostic_info_fg",
-    )?;
-    apply_color(
-        &mut theme.diagnostic_hint_fg,
-        file.diagnostic_hint_fg.as_deref(),
-        "diagnostic_hint_fg",
-    )?;
-    apply_color(
-        &mut theme.diagnostic_error_bg,
-        file.diagnostic_error_bg.as_deref(),
-        "diagnostic_error_bg",
-    )?;
-    apply_color(
-        &mut theme.diagnostic_warn_bg,
-        file.diagnostic_warn_bg.as_deref(),
-        "diagnostic_warn_bg",
-    )?;
-    apply_color(
-        &mut theme.diagnostic_info_bg,
-        file.diagnostic_info_bg.as_deref(),
-        "diagnostic_info_bg",
-    )?;
-    apply_color(
-        &mut theme.diagnostic_hint_bg,
-        file.diagnostic_hint_bg.as_deref(),
-        "diagnostic_hint_bg",
-    )?;
-    apply_color(
         &mut theme.statusline_insert_bg,
         file.statusline_insert_bg.as_deref(),
         "statusline_insert_bg",
@@ -417,18 +394,6 @@ fn apply_theme_file(theme: &mut UiTheme, file: &ThemeFile) -> Result<(), ThemeEr
         &mut theme.statusline_inactive_bg,
         file.statusline_inactive_bg.as_deref(),
         "statusline_inactive_bg",
-    )?;
-    apply_color(&mut theme.search_fg, file.search_fg.as_deref(), "search_fg")?;
-    apply_color(&mut theme.search_bg, file.search_bg.as_deref(), "search_bg")?;
-    apply_color(
-        &mut theme.cursearch_fg,
-        file.cursearch_fg.as_deref(),
-        "cursearch_fg",
-    )?;
-    apply_color(
-        &mut theme.cursearch_bg,
-        file.cursearch_bg.as_deref(),
-        "cursearch_bg",
     )?;
     apply_color(&mut theme.yank_fg, file.yank_fg.as_deref(), "yank_fg")?;
     apply_color(&mut theme.yank_bg, file.yank_bg.as_deref(), "yank_bg")?;
@@ -503,21 +468,14 @@ fn apply_theme_file(theme: &mut UiTheme, file: &ThemeFile) -> Result<(), ThemeEr
         file.todo_keyword_fg.as_deref(),
         "todo_keyword_fg",
     )?;
-    for (name, value) in file.syntax.iter().flatten() {
-        let group = HighlightGroup::from_name(name)
-            .ok_or_else(|| ThemeError::UnknownSyntaxGroup(name.clone()))?;
-        let style = if value.trim().eq_ignore_ascii_case("none") {
-            None
-        } else {
-            let modifiers = theme
-                .syntax
-                .get(group)
-                .map_or(CellModifiers::NONE, |st| st.modifiers);
-            Some(SyntaxStyle::with(parse_color(value, "syntax")?, modifiers))
-        };
-        theme.syntax.set(group, style);
+    if let Some(syntax) = &file.syntax {
+        apply_syntax(&mut theme.syntax, syntax)?;
     }
     for (name, value) in file.file_icons.iter().flatten() {
+        if name == FOLDER_ICON {
+            theme.file_icons.folder = Some(parse_color(value, "file_icons")?);
+            continue;
+        }
         let kind = FileIconKind::from_name(name)
             .ok_or_else(|| ThemeError::UnknownFileIconKind(name.clone()))?;
         theme

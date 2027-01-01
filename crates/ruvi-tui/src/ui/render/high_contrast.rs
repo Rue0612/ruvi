@@ -96,6 +96,10 @@ impl MapTheme {
             selected_fg: Color::Rgb(255, 255, 255), // #FFFFFF
             group_fg: Color::Rgb(186, 255, 232), // #BAFFE8
             link_fg: Color::Rgb(176, 184, 204), // #B0B8CC (10.3:1 vs black)
+            blocks: false,
+            waiting_bg: None,
+            accepted_bg: None,
+            rejected_bg: None,
         }
     }
 }
@@ -105,17 +109,15 @@ impl TablineTheme {
     #[must_use]
     pub const fn high_contrast() -> Self {
         Self {
-            fg: Color::Rgb(255, 255, 255),                    // #FFFFFF
-            bg: Color::Rgb(0, 0, 0),                          // #000000
-            active_fg: Color::Rgb(0, 0, 0),                   // #000000
-            active_bg: Color::Rgb(255, 255, 255),             // #FFFFFF (21:1)
-            fill_bg: Color::Rgb(0, 0, 0),                     // #000000
-            count_fg: Color::Rgb(0, 0, 0),                    // #000000 on active_bg
-            hidden_fg: Color::Rgb(255, 255, 255),             // #FFFFFF on fill_bg
-            indicator_fg: Color::Rgb(0, 0, 0),                // #000000 on active_bg
-            inactive_indicator_fg: Color::Rgb(176, 184, 204), // #B0B8CC (10.3:1 vs black)
-            hover_bg: Color::Rgb(86, 90, 112),                // #565A70 (3.08:1 vs black)
-            close_fg: Color::Rgb(0, 0, 0),                    // #000000 on active_bg
+            fg: Color::Rgb(255, 255, 255),             // #FFFFFF
+            bg: Color::Rgb(0, 0, 0),                   // #000000
+            active_fg: Color::Rgb(0, 0, 0),            // #000000
+            active_bg: Color::Rgb(255, 255, 255),      // #FFFFFF (21:1)
+            fill_bg: Color::Rgb(0, 0, 0),              // #000000
+            hidden_fg: Color::Rgb(255, 255, 255),      // #FFFFFF on fill_bg
+            hover_bg: Color::Rgb(86, 90, 112),         // #565A70 (3.08:1 vs black)
+            close_fg: Color::Rgb(0, 0, 0), // #000000 on active_bg; falls back to readable fg on dark inactive/hover surfaces (G174)
+            hover_fg: Some(Color::Rgb(255, 255, 255)), // #FFFFFF (6.8:1 vs hover_bg)
             preview_fg: None,
         }
     }
@@ -131,6 +133,18 @@ impl DiffTheme {
             change_bg: Color::Rgb(16, 32, 64),
             text_bg: Color::Rgb(42, 62, 108),
             filler_bg: Color::Rgb(24, 24, 32),
+        }
+    }
+}
+
+impl ChatColors {
+    /// The chat's colors in the high contrast theme.
+    #[must_use]
+    pub const fn high_contrast() -> Self {
+        Self {
+            panel_bg: Some(Color::Rgb(36, 40, 54)),     // #242836
+            selected_bg: Some(Color::Rgb(82, 90, 124)), // #525A7C (2.2:1 vs panel_bg)
+            selected_fg: None,
         }
     }
 }
@@ -155,6 +169,7 @@ impl UiTheme {
             diagnostic_warn_bg: Color::Rgb(58, 44, 0),
             diagnostic_info_bg: Color::Rgb(0, 42, 58),
             diagnostic_hint_bg: Color::Rgb(0, 48, 36),
+            diagnostic_blocks: DiagnosticBlocks::UNSET,
             inlay_hint_fg: Color::Rgb(208, 208, 208),
             inlay_hint_bg: Color::Rgb(32, 32, 32),
             statusline_fg: Color::Rgb(255, 255, 255), // #FFFFFF
@@ -163,29 +178,33 @@ impl UiTheme {
             statusline_mode_bg: Color::Rgb(0, 229, 255), // #00E5FF (14.2:1)
             cmdline_fg: Color::Rgb(255, 255, 255),    // #FFFFFF
             cmdline_bg: Color::Reset,                 // Transparent terminal bg
+            no_color: false,
             float_border_fg: Color::Rgb(255, 255, 255), // #FFFFFF (21:1)
-            float_title_fg: Color::Rgb(255, 240, 128), // #FFF080
-            float_fg: Color::Rgb(255, 255, 255),      // #FFFFFF
-            float_bg: Color::Rgb(0, 0, 0),            // #000000
-            whitespace_fg: Color::Rgb(176, 184, 204), // #B0B8CC (10.3:1)
-            tilde_fg: Color::Rgb(176, 184, 204),      // #B0B8CC (10.3:1)
+            float_title_fg: Color::Rgb(255, 240, 128),  // #FFF080
+            float_fg: Color::Rgb(255, 255, 255),        // #FFFFFF
+            float_bg: Color::Rgb(0, 0, 0),              // #000000
+            whitespace_fg: Color::Rgb(176, 184, 204),   // #B0B8CC (10.3:1)
+            tilde_fg: Color::Rgb(176, 184, 204),        // #B0B8CC (10.3:1)
             undercurl_warn: Color::Rgb(255, 240, 128),
             undercurl_error: Color::Rgb(255, 196, 208),
             undercurl_info: Color::Rgb(166, 248, 255),
             undercurl_hint: Color::Rgb(186, 255, 232),
             visual_bg: Color::Rgb(82, 90, 124), // #525A7C (3.10:1 vs black)
+            word_bg: Color::Rgb(82, 90, 124),   // #525A7C (3.10:1 vs black)
             divider_fg: Color::Rgb(255, 255, 255), // #FFFFFF (21:1)
             tabline: TablineTheme::high_contrast(),
             statusline_inactive_fg: Color::Rgb(224, 230, 240), // #E0E6F0
             statusline_inactive_bg: Color::Rgb(0, 0, 0),       // #000000
             diff: DiffTheme::high_contrast(),
             git: GitTheme::high_contrast(),
-            search_fg: Color::Rgb(0, 0, 0),          // #000000
+            debug: DebugTheme::high_contrast(),
+            search_fg: Some(Color::Rgb(0, 0, 0)),    // #000000
             search_bg: Color::Rgb(166, 248, 255),    // #A6F8FF (17.5:1)
-            cursearch_fg: Color::Rgb(0, 0, 0),       // #000000
+            cursearch_fg: Some(Color::Rgb(0, 0, 0)), // #000000
             cursearch_bg: Color::Rgb(255, 240, 128), // #FFF080 (18.6:1)
-            yank_fg: Color::Rgb(0, 0, 0),            // #000000
-            yank_bg: Color::Rgb(166, 255, 178),      // #A6FFB2 (17.4:1)
+            cursor_bg: None,
+            yank_fg: Color::Rgb(0, 0, 0),       // #000000
+            yank_bg: Color::Rgb(166, 255, 178), // #A6FFB2 (17.4:1)
             packages_ok_fg: Color::Rgb(166, 255, 178),
             packages_outdated_fg: Color::Rgb(255, 240, 128),
             packages_failed_fg: Color::Rgb(255, 196, 208),
@@ -196,10 +215,7 @@ impl UiTheme {
                 ..PluginColors::UNSET
             },
             plugin_themes: BTreeMap::new(),
-            transcript: ChatColors {
-                panel_bg: Some(Color::Rgb(36, 40, 54)),     // #242836
-                selected_bg: Some(Color::Rgb(82, 90, 124)), // #525A7C (2.2:1 vs panel_bg)
-            },
+            transcript: ChatColors::high_contrast(),
             map: MapTheme::high_contrast(),
             indent_guide_fg: Color::Rgb(176, 184, 204), // #B0B8CC (10.3:1)
             indent_scope_fg: Color::Rgb(255, 255, 255), // #FFFFFF (21:1)
@@ -223,6 +239,7 @@ impl UiTheme {
             progress_done_fg: Color::Rgb(166, 255, 178),
             dialog_key_fg: Color::Rgb(255, 240, 128),
             dialog_selected_bg: Color::Rgb(82, 90, 124), // #525A7C (3.10:1 vs black)
+            boxes: BoxColors::UNSET,
             more_msg_fg: Color::Rgb(166, 255, 178),
             statusline_insert_bg: Color::Rgb(166, 255, 178),
             statusline_visual_bg: Color::Rgb(245, 212, 255),

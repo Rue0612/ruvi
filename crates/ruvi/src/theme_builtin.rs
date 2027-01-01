@@ -1,6 +1,16 @@
-//! Built-in themes (`catppuccin-mocha` and `high-contrast`).
+//! Built-in themes. `ruvi-dark` and `ruvi-light` are files like the ones a user
+//! writes, inside the executable; `catppuccin-mocha` and `high-contrast` are code.
 
 use ruvi_tui::ui::{Color, UiTheme};
+
+use super::{ThemeError, ThemeFile, apply_theme_file};
+
+/// The theme of a `config.toml` without `theme`, and of one that can't load.
+pub const DEFAULT_THEME: &str = RUVI_DARK;
+const RUVI_DARK: &str = "ruvi-dark";
+const RUVI_LIGHT: &str = "ruvi-light";
+const RUVI_DARK_FILE: &str = include_str!("../assets/themes/ruvi-dark.toml");
+const RUVI_LIGHT_FILE: &str = include_str!("../assets/themes/ruvi-light.toml");
 
 const CATPPUCCIN_MOCHA_BASE: Color = Color::Rgb(0x1E, 0x1E, 0x2E);
 /// Catppuccin Mocha Surface1 (`#45475A`), the `Folded` background when not transparent.
@@ -44,19 +54,55 @@ pub const fn builtin_high_contrast(transparent_background: bool) -> UiTheme {
     theme
 }
 
-/// Resolves a built-in theme by name (`"catppuccin-mocha"` or `"high-contrast"`).
+/// Resolves a built-in theme by name.
+///
+/// `transparent_background` is what the user asked for. With `None`, `ruvi-dark`
+/// and `ruvi-light` paint their background, and the others leave the terminal's.
 #[must_use]
-pub fn builtin_theme(name: &str, transparent_background: bool) -> Option<UiTheme> {
+pub fn builtin_theme(name: &str, transparent_background: Option<bool>) -> Option<UiTheme> {
+    let transparent = transparent_background.unwrap_or(true);
     match name {
-        "catppuccin-mocha" => Some(builtin_catppuccin_mocha(transparent_background)),
-        "high-contrast" => Some(builtin_high_contrast(transparent_background)),
+        RUVI_DARK => theme_from_file(RUVI_DARK_FILE, transparent_background).ok(),
+        RUVI_LIGHT => theme_from_file(RUVI_LIGHT_FILE, transparent_background).ok(),
+        "catppuccin-mocha" => Some(builtin_catppuccin_mocha(transparent)),
+        "high-contrast" => Some(builtin_high_contrast(transparent)),
         _ => None,
     }
 }
 
-/// Resolves a built-in theme by name, falling back to `catppuccin-mocha`.
-#[must_use]
-pub fn builtin_theme_or_default(name: &str, transparent_background: bool) -> UiTheme {
-    builtin_theme(name, transparent_background)
-        .unwrap_or_else(|| builtin_catppuccin_mocha(transparent_background))
+/// The theme a built-in `file` describes. It sets every color, so what it
+/// starts from doesn't show.
+fn theme_from_file(
+    file: &str,
+    transparent_background: Option<bool>,
+) -> Result<UiTheme, ThemeError> {
+    let file: ThemeFile = toml::from_str(file).map_err(|err| ThemeError::Parse {
+        name: "built-in".to_owned(),
+        reason: err.to_string(),
+    })?;
+    let mut theme = builtin_catppuccin_mocha(false);
+    apply_theme_file(&mut theme, &file)?;
+    if transparent_background == Some(true) {
+        theme.bg = Color::Reset;
+        theme.cmdline_bg = Color::Reset;
+    }
+    Ok(theme)
 }
+
+/// [`DEFAULT_THEME`], as [`builtin_theme`] resolves it.
+#[must_use]
+pub fn builtin_default(transparent_background: Option<bool>) -> UiTheme {
+    builtin_theme(DEFAULT_THEME, transparent_background).unwrap_or_default()
+}
+
+/// Resolves a built-in theme by name, falling back to [`DEFAULT_THEME`].
+#[must_use]
+pub fn builtin_theme_or_default(name: &str, transparent_background: Option<bool>) -> UiTheme {
+    let theme = builtin_theme(name, transparent_background)
+        .unwrap_or_else(|| builtin_default(transparent_background));
+    super::theme_load::for_this_terminal(theme)
+}
+
+#[cfg(test)]
+#[path = "theme_builtin_tests.rs"]
+mod tests;

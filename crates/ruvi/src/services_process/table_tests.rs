@@ -5,7 +5,7 @@ use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use ruvi_core::sandbox::{ProjectRoot, ServiceFolders};
+use ruvi_core::sandbox::{Limits, ProjectRoot, ServiceFolders};
 
 use super::*;
 
@@ -21,6 +21,7 @@ pub(in super::super) fn access() -> ServiceAccess {
         git: None,
         granted: Vec::new(),
         sites: std::collections::BTreeSet::new(),
+        limits: Limits::SERVICE,
         env: Vec::new(),
         config_file: PathBuf::new(),
         ignore_file: None,
@@ -79,4 +80,45 @@ fn a_service_that_does_not_end_is_not_held() {
     assert!(matches!(claim(&table), Claim::Held));
     drop(second);
     assert!(matches!(claim(&table), Claim::Free(..)));
+}
+
+fn row(state: ProjectState) -> Project {
+    Project {
+        name: "ruvi".to_owned(),
+        state,
+    }
+}
+
+#[test]
+fn a_ready_service_is_a_row_with_what_it_says() {
+    let (table, _woken) = Table::new().unwrap();
+    let Claim::Free(slot, _ends) = claim(&table) else {
+        panic!("nobody has it");
+    };
+    slot.named("ruvi");
+    assert_eq!(table.projects(), [], "it takes no connections yet");
+    slot.ready();
+    assert_eq!(table.projects(), [row(ProjectState::Running)]);
+    slot.working(true);
+    assert_eq!(table.projects(), [row(ProjectState::Working)]);
+    slot.working(false);
+    let seen = [row(ProjectState::Working)];
+    assert_eq!(table.next_projects(&seen), [row(ProjectState::Idle)]);
+    drop(slot);
+    assert_eq!(table.projects(), []);
+}
+
+#[test]
+fn quitting_asks_every_service_to_end_and_starts_none() {
+    let (table, _woken) = Table::new().unwrap();
+    let Claim::Free(slot, mut ends) = claim(&table) else {
+        panic!("nobody has it");
+    };
+    slot.ready();
+    table.quit();
+    assert_eq!(ends.read(&mut [0]).unwrap(), 0, "it was asked to end");
+    assert!(!table.has_quit(), "it is still there");
+    drop(slot);
+    assert!(table.has_quit());
+    assert!(matches!(claim(&table), Claim::Quitting));
 }

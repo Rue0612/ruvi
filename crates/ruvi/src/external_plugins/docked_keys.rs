@@ -2,28 +2,33 @@
 //! line, `<CR>` sends, `<C-j>` adds a line, `<Up>`/`<Down>` recall, `<Esc>`
 //! goes to the transcript, and `i`, `a` or `<CR>` there come back.
 
-use ruvi_core::editor::EditorState;
+use std::time::Instant;
+
+use ruvi_core::editor::{EditorState, TabId};
 use ruvi_core::text_input::TextInput;
 use ruvi_modal::{KeyCode, KeyModifiers, KeyPress, KeySequence};
 use ruvi_protocols::jsonrpc::ResponseError;
 use ruvi_protocols::plugin::{UiInputKeyParams, ViewKey, methods};
 
-use super::docked::Docked;
+use super::docked::{Docked, DockedInput};
 use super::host_ui::Notice;
 use super::{invalid, to_value};
 
 /// What a key does in a text box.
 #[derive(Clone, Copy, Debug)]
-pub(super) enum InputKey {
+pub(crate) enum InputKey {
     Submit,
     Leave,
+    /// Cursor movement that never changes the text.
+    Move(fn(&mut TextInput)),
+    /// Edits or history recall that may change the text.
     Edit(fn(&mut TextInput)),
     Insert(char),
     /// Keys the box takes and ignores, so they never reach the window.
     Ignore,
 }
 
-pub(super) fn input_key(key: KeyPress) -> InputKey {
+pub(crate) fn input_key(key: KeyPress) -> InputKey {
     let m = key.modifiers;
     let plain = !m.ctrl && !m.alt;
     match key.code {
@@ -37,19 +42,25 @@ pub(super) fn input_key(key: KeyPress) -> InputKey {
         KeyCode::Char('u') if m == KeyModifiers::CTRL => {
             InputKey::Edit(TextInput::delete_to_line_start)
         }
-        KeyCode::Char('b') if m == KeyModifiers::CTRL => InputKey::Edit(TextInput::home),
-        KeyCode::Char('e') if m == KeyModifiers::CTRL => InputKey::Edit(TextInput::end),
+        KeyCode::Char('b') if m == KeyModifiers::CTRL => InputKey::Move(TextInput::home),
+        KeyCode::Char('e') if m == KeyModifiers::CTRL => InputKey::Move(TextInput::end),
         KeyCode::Backspace => InputKey::Edit(TextInput::backspace),
         KeyCode::Delete => InputKey::Edit(TextInput::delete),
-        KeyCode::Left => InputKey::Edit(TextInput::left),
-        KeyCode::Right => InputKey::Edit(TextInput::right),
-        KeyCode::Home => InputKey::Edit(TextInput::home),
-        KeyCode::End => InputKey::Edit(TextInput::end),
+        KeyCode::Left => InputKey::Move(TextInput::left),
+        KeyCode::Right => InputKey::Move(TextInput::right),
+        KeyCode::Home => InputKey::Move(TextInput::home),
+        KeyCode::End => InputKey::Move(TextInput::end),
         KeyCode::Up => InputKey::Edit(TextInput::older),
         KeyCode::Down => InputKey::Edit(TextInput::newer),
         KeyCode::Char(ch) if plain && !ch.is_control() => InputKey::Insert(ch),
         _ => InputKey::Ignore,
     }
+}
+
+/// Whether `key` deletes the character before the cursor.
+fn is_backspace(key: KeyPress) -> bool {
+    key.code == KeyCode::Backspace
+        || (key.code == KeyCode::Char('h') && key.modifiers == KeyModifiers::CTRL)
 }
 
 /// Whether `key` in the transcript focuses the box again (`i`, `a`, `<CR>`).
@@ -112,11 +123,24 @@ impl Docked {
         let Some(input) = self.inputs.get_mut(&tab) else {
             return false;
         };
+        let mut text_changed = false;
         match input_key(key) {
             InputKey::Submit => self.submit(tab, marked),
             InputKey::Leave => input.focused = false,
-            InputKey::Edit(edit) => edit(&mut input.text),
-            InputKey::Insert(ch) => input.text.insert(ch.encode_utf8(&mut [0; 4])),
+            InputKey::Move(move_cursor) => move_cursor(&mut input.text),
+            InputKey::Edit(edit) => {
+                let before = input.text.text().to_owned();
+                if is_backspace(key) {
+                    input.backspace(Instant::now());
+                } else {
+                    edit(&mut input.text);
+                }
+                text_changed = input.text.text() != before;
+            }
+            InputKey::Insert(ch) => {
+                input.text.insert(ch.encode_utf8(&mut [0; 4]));
+                text_changed = true;
+            }
             InputKey::Ignore => {
                 let key = key.normalized();
                 if let Some((_, wanted)) = input.keys.iter().find(|(k, _)| *k == key) {
@@ -131,7 +155,9 @@ impl Docked {
                 }
             }
         }
-        self.refresh_images();
+        if text_changed {
+            self.refresh_tab_images(tab);
+        }
         let _ = self.sync_rows(editor);
         true
     }
@@ -144,7 +170,8 @@ impl Docked {
     /// Puts the copied image in the focused box of the active tab, or says
     /// why not. A box that takes no images ignores the key.
     fn paste_image(&mut self, editor: &mut EditorState) {
-        let Some(input) = self.inputs.get_mut(&editor.active_tab_id()) else {
+        let tab = editor.active_tab_id();
+        let Some(input) = self.inputs.get_mut(&tab) else {
             return;
         };
         let Some(images) = input.images.as_mut() else {
@@ -152,36 +179,52 @@ impl Docked {
         };
         let options = &self.image_options;
         match self.pasted.save(&options.paste, options.max_bytes) {
-            Ok(path) => input.text.insert(&images.add_pasted(path)),
+            Ok(path) => {
+                input.text.insert(&images.add_pasted(path));
+                refresh_input_images(input, options.max_bytes);
+            }
             Err(problem) => self.notice = Some(format!("WARN image: {problem}")),
         }
-        self.refresh_images();
         let _ = self.sync_rows(editor);
     }
 
-    /// Looks again at the images each box carries.
-    pub(super) fn refresh_images(&mut self) {
-        let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
+    /// Looks again at the images carried by the single box of `tab`.
+    pub(super) fn refresh_tab_images(&mut self, tab: TabId) {
         let max = self.image_options.max_bytes;
-        for input in self.inputs.values_mut() {
-            if let Some(images) = input.images.as_mut() {
-                images.refresh(input.text.text(), home.as_deref(), max);
-            }
+        if let Some(input) = self.inputs.get_mut(&tab) {
+            refresh_input_images(input, max);
         }
     }
 
     /// Pastes `text` into the focused input of the active tab. Returns
     /// whether it took the paste.
     pub(crate) fn paste(&mut self, text: &str, editor: &mut EditorState) -> bool {
-        let Some(input) = self.inputs.get_mut(&editor.active_tab_id()) else {
+        let tab = editor.active_tab_id();
+        let Some(input) = self.inputs.get_mut(&tab) else {
             return false;
         };
         if !input.focused {
             return false;
         }
+        let before_len = input.text.text().len();
         input.text.insert(text);
-        self.refresh_images();
+        if input.text.text().len() != before_len {
+            self.refresh_tab_images(tab);
+        }
         let _ = self.sync_rows(editor);
         true
     }
 }
+
+/// Looks again at the images carried by one docked input.
+pub(super) fn refresh_input_images(input: &mut DockedInput, max_bytes: u64) {
+    let Some(images) = input.images.as_mut() else {
+        return;
+    };
+    let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
+    images.refresh(input.text.text(), home.as_deref(), max_bytes);
+}
+
+#[cfg(test)]
+#[path = "docked_keys_tests.rs"]
+mod tests;

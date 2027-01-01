@@ -15,6 +15,11 @@ fn names_are_checked_before_anything_runs() {
     assert!(parse_run_params(&params("install", "server", &["taplo", "rust_analyzer"])).is_ok());
     for bad in [
         "",
+        ".",
+        "..",
+        "...",
+        "a.b",
+        "-flag",
         "../x",
         "a b",
         "a/b",
@@ -23,6 +28,13 @@ fn names_are_checked_before_anything_runs() {
     ] {
         let err = parse_run_params(&params("install", "server", &[bad])).unwrap_err();
         assert_eq!(err.code, error_codes::INVALID_PARAMS, "{bad:?}");
+        assert!(
+            err.message.contains("not a package name"),
+            "{bad:?}: {}",
+            err.message
+        );
+        let (_, rule) = err.message.split_once("not a package name").unwrap();
+        assert!(!rule.contains("`.`"), "{bad:?}: {}", err.message);
     }
     assert!(parse_run_params(&params("install", "server", &[])).is_err());
     let many = vec!["a"; MAX_NAMES_PER_RUN + 1];
@@ -52,7 +64,8 @@ fn removing_anything_and_any_plugin_change_needs_a_yes() {
 fn the_dialog_names_the_plugin_the_change_and_every_package_and_defaults_to_deny() {
     let p = parse_run_params(&params("rollback", "plugin", &["a", "b"])).unwrap();
     let mut dialog = confirm_dialog("store", &p);
-    assert_eq!(dialog.title, "Plugin store: Allow package change?");
+    assert_eq!(dialog.asker.as_deref(), Some("Plugin store"));
+    assert_eq!(dialog.title, "Allow package change?");
     assert_eq!(dialog.body[0], "Plugin store wants to roll back plugin:");
     assert_eq!(dialog.body[1], "a, b");
     assert_eq!(dialog.selected, DENY_CHOICE);
@@ -72,10 +85,12 @@ fn the_dialog_names_the_plugin_the_change_and_every_package_and_defaults_to_deny
 fn a_plugin_name_with_control_characters_cannot_forge_the_dialog() {
     let p = parse_run_params(&params("remove", "server", &["a"])).unwrap();
     let dialog = confirm_dialog("x\n\u{202E}Plugin ok wants nothing", &p);
-    assert!(dialog.title.starts_with("Plugin "));
-    assert!(!dialog.title.contains('\n'), "{}", dialog.title);
+    let asker = dialog.asker.as_deref().unwrap();
+    assert!(asker.starts_with("Plugin x"), "{asker}");
+    assert!(!asker.contains('\n'), "{asker}");
+    assert_eq!(dialog.title, "Allow package change?");
     assert!(dialog.body.iter().all(|line| !line.contains('\n')));
-    assert!(!dialog.title.contains('\u{202E}'));
+    assert!(!asker.contains('\u{202E}'));
 }
 
 #[test]

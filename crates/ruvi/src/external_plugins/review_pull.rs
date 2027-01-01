@@ -1,5 +1,5 @@
 //! Accepted code that goes to a pull request instead of the user's files
-//! (decision 0086): what is sent, what the question about it needs, and the
+//! (decision 0122): what is sent, what the question about it needs, and the
 //! end of a review that was sent.
 
 use std::path::Path;
@@ -40,8 +40,9 @@ pub(crate) struct PullRequest {
     pub(crate) body: String,
     /// The earlier one that gets this review.
     pub(crate) continued: Option<Continued>,
-    /// Changes without an answer, which are left out.
-    pub(crate) waiting: usize,
+    /// Whether it says what files of that one become on the newest base
+    /// branch, which is joined into its branch then.
+    pub(crate) brings_newest: bool,
 }
 
 /// A review on its way to GitHub.
@@ -133,7 +134,7 @@ fn pull_of(
         files,
         body: body_of(session, &plan.body),
         continued: None,
-        waiting: session.files.iter().map(|file| file.hunk_counts().2).sum(),
+        brings_newest: false,
         to,
     })
 }
@@ -151,6 +152,7 @@ fn change_of(file: &ReviewFile) -> Change {
         path: file.path.clone(),
         before: file.before_text(),
         after: (!file.deletes()).then(|| file.reconstruct_final_text()),
+        on_pull: file.given_base,
     }
 }
 
@@ -304,6 +306,10 @@ impl PluginUi {
             .sessions()
             .iter()
             .find(|s| s.id == id && !s.read_only)?;
+        // Its files are the plugin's own, and not code.
+        if session.list.is_some() {
+            return None;
+        }
         let planned = self.reviews.plans.get(&id).cloned().unwrap_or_default();
         if !planned.offer {
             return None;
@@ -319,6 +325,11 @@ impl PluginUi {
             if !same || !starts_from(&session.files, &pull.to, &sent) {
                 return None;
             }
+            let solves = |file: &ReviewFile| {
+                let path = pull.to.inside(&file.path);
+                path.is_ok_and(|path| sent.is_solved_by(&path, file.given_base))
+            };
+            pull.brings_newest = accepted(session).any(solves);
             pull.continued = Some(sent);
         }
         Some(pull)
