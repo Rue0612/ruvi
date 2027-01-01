@@ -18,6 +18,7 @@ fn card(number: u32, title: &'static str) -> PullCard<'static> {
         base: "main".into(),
         is_usual_base: true,
         age: "14 minutes ago".to_owned(),
+        steps: None,
         reading: PullProgress::NotOpened,
     }
 }
@@ -61,6 +62,7 @@ fn a_card_says_what_it_is_and_how_far_the_reading_is() {
         has_new_commits: true,
     };
     view.cards[1].kind = Some("draft");
+    view.cards[1].steps = Some(12);
     let rows = draw(&view, AREA);
     assert_eq!(
         rows[0],
@@ -78,7 +80,7 @@ fn a_card_says_what_it_is_and_how_far_the_reading_is() {
     assert_eq!(rows[5], "");
     assert!(rows[6].starts_with("▎ #431  Add docs"), "{}", rows[6]);
     assert_eq!(rows[7], "▎       by Rue0612 into main · draft");
-    assert_eq!(rows[8], "▎       not opened yet");
+    assert_eq!(rows[8], "▎       explained · 12 steps    not opened yet");
     assert_eq!(rows[10], "  Read from GitHub 1 minute ago");
 }
 

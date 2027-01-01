@@ -1,8 +1,8 @@
 //! One box of a tree map: its bar, its title, the line under it with Ruvi's
 //! own mark (decision 0130), and its explanation.
 
-use ruvi_core::flow::map::{GroupTone, MapBox, MapBoxKind, hidden_label};
-use ruvi_core::flow::{FlowMark, FlowNodeKind, FlowSpan, FlowStyle};
+use ruvi_core::flow::map::{GroupTone, MapBox, MapBoxKind, hidden_label, text_width};
+use ruvi_core::flow::{FlowMark, FlowNodeKind, FlowSpan, FlowStyle, MarkPlace};
 
 use crate::ui::PluginRole;
 use crate::ui::grid::{CellGrid, CellModifiers, Color};
@@ -33,6 +33,10 @@ struct BoxPen<'a> {
 }
 
 pub(super) fn draw_box(b: &MapBox, canvas: Canvas, grid: &mut CellGrid, theme: &UiTheme) {
+    if b.is_label {
+        draw_heading(b, canvas, grid, theme);
+        return;
+    }
     let mods = if b.selected {
         CellModifiers::MARKED
     } else if b.dimmed {
@@ -51,6 +55,20 @@ pub(super) fn draw_box(b: &MapBox, canvas: Canvas, grid: &mut CellGrid, theme: &
     pen.draw(grid);
 }
 
+/// Words on the map's own background, with the text under them.
+fn draw_heading(b: &MapBox, canvas: Canvas, grid: &mut CellGrid, theme: &UiTheme) {
+    let (fg, weight) = match b.style {
+        FlowStyle::Default => (theme.fg, CellModifiers::BOLD),
+        style => (style_color(style, theme), CellModifiers::NONE),
+    };
+    let _ = put_map_text(grid, canvas, (b.x, b.y), &b.title, (fg, theme.bg, weight));
+    let plain = (theme.fg, theme.bg, CellModifiers::NONE);
+    let first = b.y + usize::from(!b.title.is_empty());
+    for (i, text) in b.body.iter().enumerate() {
+        let _ = put_map_text(grid, canvas, (b.x, first + i), text, plain);
+    }
+}
+
 fn mark_of(b: &MapBox) -> Option<FlowMark> {
     b.mark.as_ref().map(|m| m.mark)
 }
@@ -66,21 +84,35 @@ impl BoxPen<'_> {
         let bar = if b.dimmed { BOX_LINE_DIMMED } else { bar };
         let bar_fg = self.bar_fg();
         let plain = (self.paint.ink.plain(self.theme), bg, self.mods);
+        // Only the title of a row is a block: its text reads as the others'.
+        let text = if b.row_end.is_some() {
+            let own = Paint::new(false, false, self.theme.map.node_bg, self.theme);
+            (own.ink.plain(self.theme), own.bg, CellModifiers::NONE)
+        } else {
+            plain
+        };
         for y in b.y..b.y + b.height {
+            let fill = if y == b.y { plain } else { text };
             for x in b.x..b.x + b.width {
-                put(grid, self.canvas, (x, y), " ", plain);
+                put(grid, self.canvas, (x, y), " ", fill);
             }
-            let style = (bar_fg, self.paint.bar_bg, self.mods);
+            let bar_bg = if y > b.y && b.row_end.is_some() {
+                text.1
+            } else {
+                self.paint.bar_bg
+            };
+            let style = (bar_fg, bar_bg, self.mods);
             put(grid, self.canvas, (b.x, y), bar, style);
         }
         let left = b.x + inset;
         self.draw_title(left, grid);
+        self.draw_row_end(grid);
         if b.has_note() {
             self.draw_note(left, grid);
         }
         let first = b.y + 1 + usize::from(b.has_note());
-        for (i, text) in b.body.iter().enumerate() {
-            let _ = put_map_text(grid, self.canvas, (left, first + i), text, plain);
+        for (i, line) in b.body.iter().enumerate() {
+            let _ = put_map_text(grid, self.canvas, (left, first + i), line, text);
         }
     }
 
@@ -134,7 +166,7 @@ impl BoxPen<'_> {
         };
         let mut mods = self.mods;
         // Bold tells the title from the line under it.
-        if b.selected || (b.has_note() && !is_done) {
+        if b.selected || ((b.has_note() || b.row_end.is_some()) && !is_done) {
             mods |= CellModifiers::BOLD;
         }
         if mark == Some(FlowMark::Rejected) {
@@ -157,7 +189,7 @@ impl BoxPen<'_> {
             let count = (fg, self.paint.bg, self.mods | CellModifiers::BOLD);
             at = put_map_text(grid, self.canvas, (at, b.y), &hidden_label(hidden), count);
         }
-        if let Some(mark) = b.mark.as_ref().filter(|m| !m.on_note) {
+        if let Some(mark) = b.mark.as_ref().filter(|m| m.place == MarkPlace::Title) {
             let plain = (self.paint.ink.plain(theme), self.paint.bg, self.mods);
             at = put_map_text(grid, self.canvas, (at, b.y), mark.lead, plain);
             let style = match self.paint.ink {
@@ -165,6 +197,27 @@ impl BoxPen<'_> {
                 _ => plain,
             };
             let _ = put_map_text(grid, self.canvas, (at, b.y), &mark.text, style);
+        }
+    }
+
+    /// What is at the right end of a row, from the end: Ruvi's mark, then the
+    /// words before it.
+    fn draw_row_end(&self, grid: &mut CellGrid) {
+        let b = self.b;
+        let Some(words) = &b.row_end else {
+            return;
+        };
+        let mut end = b.x + b.width;
+        if let Some(mark) = b.mark.as_ref().filter(|m| m.place == MarkPlace::End) {
+            end = end.saturating_sub(text_width(&mark.text));
+            let style = self.mark_style(mark.mark);
+            let _ = put_map_text(grid, self.canvas, (end, b.y), &mark.text, style);
+        }
+        let cells: usize = words.iter().map(|span| text_width(&span.text)).sum();
+        let mut at = end.saturating_sub(cells + 1);
+        for span in words {
+            let style = self.text_style(span.style);
+            at = put_map_text(grid, self.canvas, (at, b.y), &span.text, style);
         }
     }
 
@@ -180,7 +233,7 @@ impl BoxPen<'_> {
                 self.note_style(span),
             );
         }
-        let Some(mark) = self.b.mark.as_ref().filter(|m| m.on_note) else {
+        let Some(mark) = self.b.mark.as_ref().filter(|m| m.place == MarkPlace::Note) else {
             return;
         };
         let lead = self.text_style(FlowStyle::Muted);

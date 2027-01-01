@@ -73,6 +73,10 @@ pub struct PullRequestText {
     pub title: String,
     /// Markdown.
     pub body: String,
+    /// Whether it is only the start of it.
+    pub is_cut: bool,
+    /// The commit that the explanations in it are about, as they say.
+    pub written_for: Option<String>,
 }
 
 impl PullRequestText {
@@ -82,6 +86,8 @@ impl PullRequestText {
         Self {
             title: title.chars().take(MAX_TITLE_CHARS).collect(),
             body: body.chars().take(MAX_BODY_CHARS).collect(),
+            is_cut: body.chars().nth(MAX_BODY_CHARS).is_some(),
+            written_for: None,
         }
     }
 }
@@ -102,6 +108,9 @@ pub struct PullRequestCode {
     pub text: Option<PullRequestText>,
     /// Its newest commit.
     pub commit: String,
+    /// The paths that changed after the commit its text was written for.
+    /// `None` when that isn't one of its commits.
+    pub changed_since: Option<BTreeSet<String>>,
     /// The files, in the order of their paths.
     pub files: Vec<CodeFile>,
     /// Its cargo manifests, by path: any of them can name a file to run.
@@ -205,8 +214,14 @@ impl Destination {
             let path = String::from_utf8(manifest.path.clone()).ok()?;
             Some((path, text_of(&manifest.after.object)?))
         });
+        let written_for = text.as_ref().and_then(|text| text.written_for.as_deref());
+        let changed_since = match written_for {
+            Some(commit) => scratch.changed_after(commit, (&start, &head))?,
+            None => None,
+        };
         Ok(PullRequestCode {
             number,
+            changed_since,
             repository: repository.to_owned(),
             is_usual_base: base == self.base,
             base: base.to_owned(),
