@@ -222,19 +222,20 @@ fn cd_does_not_trust_the_folder() {
     fs::write(config.join("config.toml"), text).unwrap();
 
     let cd = format!(":cd {}\r", other.display());
-    let drawn = ruvi_in(
+    let key = |wait, send| PtyStep::WaitAndSend { wait, send };
+    let drawn = ruvi_in_steps(
         &trusted,
         xdg.path(),
         &format!("{}:{}", bin.display(), system_path()),
         &["a.toml"],
         &[
-            (b"name", b":lspinfo\r"),
-            (b"Starting", b":q\r"),
-            (b"__IDLE__", cd.as_bytes()),
-            (b"__IDLE__", b":e a.toml\r"),
-            (b"Trust", b"\x1b"),
-            (b"__IDLE__", b":lspinfo\r"),
-            (other.to_str().unwrap().as_bytes(), b":qa\r"),
+            // `:lspinfo` shows one moment, which can be before the start.
+            PtyStep::WaitForFile(&started),
+            key(b"__IDLE__", cd.as_bytes()),
+            key(b"__IDLE__", b":e a.toml\r"),
+            key(b"Trust", b"\x1b"),
+            key(b"__IDLE__", b":lspinfo\r"),
+            key(other.to_str().unwrap().as_bytes(), b":qa\r"),
         ],
     );
     assert!(drawn.contains("Trust"), "{drawn:?}");
