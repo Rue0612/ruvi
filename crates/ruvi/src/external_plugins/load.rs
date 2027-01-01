@@ -190,12 +190,7 @@ impl Externals {
                 .unwrap_or_else(|_| serde_json::Value::Object(serde_json::Map::new()));
             self.data_dirs
                 .insert(spec.name.clone(), Root::resolve(&data_dir));
-            if grants.granted.contains(&Capability::ProjectRead) {
-                self.project_readers.insert(spec.name.clone());
-            }
-            if grants.granted.contains(&Capability::PullRequests) {
-                self.ui.reviews.openers.plugins.insert(spec.name.clone());
-            }
+            self.remember_grants(&spec.name, &grants);
             self.host.register(PluginDef {
                 launch: Launch {
                     name: spec.name.clone(),
@@ -229,6 +224,16 @@ impl Externals {
             self.services.join();
         }
         (added, warnings)
+    }
+
+    /// Keeps the names of the plugins that are looked up by what they may do.
+    fn remember_grants(&mut self, name: &str, grants: &Grants) {
+        if grants.granted.contains(&Capability::ProjectRead) {
+            self.project_readers.insert(name.to_owned());
+        }
+        if grants.granted.contains(&Capability::PullRequests) {
+            self.ui.reviews.openers.plugins.insert(name.to_owned());
+        }
     }
 
     /// Starts those of `names` that ask for it (`startup = true`), for

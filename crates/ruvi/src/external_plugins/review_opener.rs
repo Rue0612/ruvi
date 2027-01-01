@@ -4,6 +4,7 @@
 //! the push. It never gets code, and nobody else can ask it.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
 use std::time::SystemTime;
 
 use ruvi_core::editor::EditorState;
@@ -216,7 +217,7 @@ impl SendEnd {
         if !sent.joined.is_empty() {
             let files: Vec<_> = sent.joined.iter().map(|file| sanitize_line(file)).collect();
             let files = files.join(", ");
-            said.push_str(&format!(" Read again, newer code was there: {files}."));
+            let _ = write!(said, " Read again, newer code was there: {files}.");
         }
         said
     }
