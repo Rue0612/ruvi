@@ -40,6 +40,14 @@ Zoomed all the way out, only titles stay, each with the sign of its mark. A clos
 
 ![Whole map](https://raw.githubusercontent.com/Rue0612/ruvi-media/99377dc91d2f2c15f80c779e0884d18b57d363c3/ruvi/screens-review-framed-2/03-whole-map.png)
 
+A plugin can also tell the changes as steps ([0160](../decisions/0160-a-plugin-tells-the-steps-of-its-review.md)), and then the map starts with them: "When" something happens, on the left, "Then" what follows, on the right. Only the selected step shows its text. Above them, Ruvi says that nothing changes until the review is finished, and how many files can run on their own. Each step keeps its warnings and Ruvi's marks:
+
+![Map in steps](https://raw.githubusercontent.com/Rue0612/ruvi-media/d9a5dd0a499ca16f9a9e2bfd03f86df26752e684/ruvi/review-steps/2-steps.png)
+
+`s` shows the groups instead, and `s` again the steps. The same change stays selected, and it answers nothing. What no step has is under `Not explained`, which Ruvi makes itself:
+
+![Changes that no step has](https://raw.githubusercontent.com/Rue0612/ruvi-media/d9a5dd0a499ca16f9a9e2bfd03f86df26752e684/ruvi/review-steps/5-not-explained.png)
+
 ### 3. One change
 
 The whole file, with the changes marked and the note above its own lines. The corner map marks where you are and the place in the order (`2/14`). The bar says `browsing` (read-only) or `editing`.
@@ -88,9 +96,25 @@ If it can't be sent, nothing is, and the review stays open with the reason:
 
 ![The review stays open](https://raw.githubusercontent.com/Rue0612/ruvi-media/0a57d855f3bb46a979b6b5a5af2f69c32a5c783a/ruvi/review-to-pull-request-2/3-refused.png)
 
+With a plugin that opens pull requests, such as ruvi-github, the question names it and shows the whole description, because you don't pass by GitHub's page ([0161](../decisions/0161-a-plugin-opens-the-pull-request.md)):
+
+![The question with a plugin that opens the pull request](https://raw.githubusercontent.com/Rue0612/ruvi-media/eda5a9d54f09558b2e82d3886763fc62c2b6aa99/ruvi/plugin-opens-pull-request/1-question.png)
+
+After your yes, the message has the number and the address:
+
+![The pull request is open](https://raw.githubusercontent.com/Rue0612/ruvi-media/eda5a9d54f09558b2e82d3886763fc62c2b6aa99/ruvi/plugin-opens-pull-request/2-opened.png)
+
+When the plugin can't open it, the message says why, and GitHub's page opens filled in:
+
+![Nobody is signed in](https://raw.githubusercontent.com/Rue0612/ruvi-media/eda5a9d54f09558b2e82d3886763fc62c2b6aa99/ruvi/plugin-opens-pull-request/5-signed-out.png)
+
 A later review from the same chat goes to the same pull request, and the question says so:
 
 ![The question of a second review](https://raw.githubusercontent.com/Rue0612/ruvi-media/0a57d855f3bb46a979b6b5a5af2f69c32a5c783a/ruvi/review-to-pull-request-2/4-same.png)
+
+When the earlier pull request was closed or merged, the plugin knows, and the question says that this is a new one:
+
+![The earlier pull request was closed](https://raw.githubusercontent.com/Rue0612/ruvi-media/eda5a9d54f09558b2e82d3886763fc62c2b6aa99/ruvi/plugin-opens-pull-request/4-earlier-closed.png)
 
 When that review solves a conflict with the default branch, the question says that its newest code comes into the branch too:
 
@@ -152,6 +176,7 @@ Names are for `[keymaps]`; `:help keymaps` lists the keys in effect.
 | Review tab | `review.accept_file`, `review.reject_file` | `<leader>haf`, `<leader>hrf` |
 | Review | `review.finish`, `review.quit` | `<leader>hf`, `<leader>hq` |
 | Review tab | `review.toggle_view` | `<leader>htv` |
+| Map with steps | `review.toggle_view` | `s`, or `<leader>htv` |
 | Review, map | `review.toggle_map`, `review.toggle_overview` | `<leader>htm` or `m`, `<leader>hto` or `o` |
 | Map | `map.select_left`, `_down`, `_up`, `_right` | `h` `j` `k` `l`, arrows |
 | Map | `map.pan_left`, `_down`, `_up`, `_right` | `zh` `zj` `zk` `zl`, Shift + arrows |
@@ -220,6 +245,7 @@ A change that can run and has no answer yet is one block in `map_waiting_bg`, af
 | Open behind; follow your files | [0047](../decisions/0047-reviews-open-behind.md), [0050](../decisions/0050-an-open-review-follows-your-files.md) |
 | Save open files too | [0063](../decisions/0063-a-review-saves-open-files-too.md) |
 | Accepted code can go to a pull request, and only there | [0122](../decisions/0122-an-accepted-review-becomes-a-pull-request.md) |
+| A plugin opens that pull request | [0161](../decisions/0161-a-plugin-opens-the-pull-request.md) |
 | A review can be a list of texts | [0118](../decisions/0118-a-review-can-be-a-list-of-texts.md) |
 | Deleted files | [0029](../decisions/0029-review-file-deletion.md) |
 | The agent explains the review | [harness 0068](https://github.com/Rue0612/ruvi-harness/blob/main/docs/decisions/0068-the-agent-explains-its-review.md) |

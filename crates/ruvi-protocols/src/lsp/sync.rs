@@ -191,6 +191,9 @@ fn run(
                     Some(Msg::Doc(SyncCommand::InlayHints(request))) => {
                         docs.ask(Question::InlayHints(request, notices.clone()));
                     }
+                    Some(Msg::Doc(SyncCommand::Colors(request))) => {
+                        docs.ask(Question::Colors(request, notices.clone()));
+                    }
                     Some(Msg::Doc(SyncCommand::Completion(request))) => {
                         docs.ask(Question::Completion(request, notices.clone()));
                     }

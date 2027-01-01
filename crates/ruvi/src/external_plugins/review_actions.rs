@@ -243,12 +243,29 @@ impl PluginUi {
         editor: &mut EditorState,
         after_last: bool,
     ) -> ReviewCommand {
+        // How an earlier pull request stood the last time is old by now.
+        self.reviews.openers.forget_known(review);
+        self.ask_again(review, editor, after_last)
+    }
+
+    /// The same, with what is known already of an earlier pull request.
+    pub(super) fn ask_again(
+        &mut self,
+        review: u64,
+        editor: &mut EditorState,
+        after_last: bool,
+    ) -> ReviewCommand {
         if let Some(end) = self.end_of_reading(review, after_last) {
             return ReviewCommand::EndReading(Box::new(end));
         }
         // The user's last edits count too.
         let _ = self.sync_reviews(editor);
         let pull = self.pull_request(review).map(Box::new);
+        if let Some(pull) = &pull
+            && let Some(wait) = self.wait_for_standing(review, pull, after_last)
+        {
+            return wait;
+        }
         let only_there = pull.as_ref().is_some_and(|pull| pull.continued.is_some());
         if !only_there && let Some(why) = self.reviews.blocked(review, editor) {
             return ReviewCommand::Done(Some(not_applied(&why)));

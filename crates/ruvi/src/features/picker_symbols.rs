@@ -10,7 +10,7 @@ use ruvi_core::editor::{BufferId, EditorState};
 use ruvi_protocols::lsp::symbols::Symbol;
 use ruvi_tui::ui::KeyHint;
 
-use super::source::{DisplayState, PickerSource, Role, Row, Span, count_of};
+use super::source::{DisplayState, PickerSource, Role, Row, Span, count_of, highlight_spans};
 use super::{Picker, SYMBOLS_COMMAND};
 use crate::features::file_preview::Subject;
 use crate::file_index::Ranker;
@@ -88,15 +88,7 @@ fn row<'a>(symbol: &'a Symbol, query: &str, ranker: &mut Ranker) -> Row<'a> {
     if !searching && symbol.depth > 0 {
         spans.push(Span::new(INDENT.repeat(symbol.depth), Role::Text));
     }
-    let matched = ranker.match_positions(&symbol.name, query);
-    let chars = symbol.name.char_indices().enumerate();
-    spans.extend(chars.map(|(i, (at, ch))| {
-        let role = match matched.binary_search(&i) {
-            Ok(_) => Role::Match,
-            Err(_) => Role::Text,
-        };
-        Span::new(&symbol.name[at..at + ch.len_utf8()], role)
-    }));
+    spans.extend(highlight_spans(&symbol.name, query, ranker));
     if !symbol.detail.is_empty() {
         spans.push(Span::new(GAP, Role::Text));
         spans.push(Span::new(symbol.detail.as_str(), Role::Muted));

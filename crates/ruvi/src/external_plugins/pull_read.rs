@@ -102,6 +102,16 @@ impl PullReadings {
         self.by_folder = look == ReviewMap::Folders;
     }
 
+    /// Whether the next map shows by folder.
+    pub(super) const fn by_folder(&self) -> bool {
+        self.by_folder
+    }
+
+    /// Opens the next map as the user left the last one.
+    pub(super) const fn keep_look(&mut self, by_folder: bool) {
+        self.by_folder = by_folder;
+    }
+
     /// Gives the map of review `id` its other look.
     pub(super) fn switch(&mut self, id: u64) {
         if let Some(reading) = self.open.get_mut(&id) {

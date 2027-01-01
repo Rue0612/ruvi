@@ -5,7 +5,7 @@
 use std::ops::Range;
 
 use super::Picker;
-use super::source::{DisplayState, PickerSource, Role, Row, Span, count_of};
+use super::source::{DisplayState, PickerSource, Role, Row, Span, count_of, highlight_spans};
 use crate::features::file_preview::Subject;
 use crate::file_index::Ranker;
 use crate::plugin::HostRequest;
@@ -50,19 +50,7 @@ impl ListSource {
     }
 
     fn row<'a>(&self, item: &'a ListItem, query: &str, ranker: &mut Ranker) -> Row<'a> {
-        let matched = ranker.match_positions(&item.name, query);
-        let mut spans: Vec<Span<'a>> = item
-            .name
-            .char_indices()
-            .enumerate()
-            .map(|(i, (at, ch))| {
-                let role = match matched.binary_search(&i) {
-                    Ok(_) => Role::Match,
-                    Err(_) => Role::Text,
-                };
-                Span::new(&item.name[at..at + ch.len_utf8()], role)
-            })
-            .collect();
+        let mut spans = highlight_spans(&item.name, query, ranker);
         let pad = self.name_cols.saturating_sub(item.name.chars().count()) + NAME_GAP;
         spans.push(Span::new(" ".repeat(pad), Role::Text));
         spans.push(Span::new(item.about.as_str(), Role::Muted));

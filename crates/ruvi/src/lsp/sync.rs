@@ -33,7 +33,6 @@ use ruvi_protocols::lsp::{ServerCommand, lsp_types};
 use super::diagnostics;
 pub use super::doc_tracker::DocTracker;
 use super::file_problems::FileProblems;
-use super::hints::HintRequests;
 use super::libraries::{LIBRARIES_ARG, LibraryPrompt};
 use super::path_rename::PendingPathRename;
 use super::signature::SignatureState;
@@ -43,6 +42,7 @@ use super::sync_actions::{OpenMenu, PendingNav, PendingRefactor};
 use super::sync_completion::CompletionState;
 use super::sync_symbols::SymbolAnswers;
 use super::trust::{ServerGate, TrustAnswer, TrustPrompts};
+use super::view_requests::Views;
 use super::word_uses::WordState;
 use crate::config::{ConfigError, TrustedRoots, XdgPaths};
 use crate::path_completion::PathLister;
@@ -91,8 +91,8 @@ pub struct LspSync {
     pub(super) folders: PathLister,
     /// The snippets being filled in.
     pub(super) snippets: SnippetFields,
-    /// Which inlay hints were asked for.
-    pub(super) hints: HintRequests,
+    /// What was asked about the lines on the screen.
+    pub(super) views: Views,
     /// The uses of what is under the cursor.
     pub(super) word: WordState,
     /// Symbols for the picker to list.
@@ -143,7 +143,7 @@ impl LspSync {
             signature: SignatureState::default(),
             folders: lister,
             snippets: SnippetFields::default(),
-            hints: HintRequests::default(),
+            views: Views::default(),
             word: WordState::default(),
             symbols: SymbolAnswers::default(),
             message: None,
@@ -183,7 +183,7 @@ impl LspSync {
             signature: SignatureState::default(),
             folders: PathLister::new(false, Arc::new(|| {})),
             snippets: SnippetFields::default(),
-            hints: HintRequests::default(),
+            views: Views::default(),
             word: WordState::default(),
             symbols: SymbolAnswers::default(),
             message: None,
@@ -239,15 +239,16 @@ impl LspSync {
                 SyncNotice::InlayHints(reply) => {
                     changed |= self.finish_inlay_hints(editor, reply);
                 }
+                SyncNotice::Colors(reply) => changed |= self.finish_colors(editor, reply),
                 SyncNotice::Reloaded => {
                     self.tracker.forget_all();
                     self.files.forget_server(None);
                     self.completion.forget_unsupported();
-                    self.hints.forget();
+                    self.views.forget();
                     self.word = WordState::default();
                 }
                 SyncNotice::Progress(event) => {
-                    self.hints.on_progress(&event);
+                    self.views.on_progress(&event);
                     self.pending_progress.push(event);
                 }
             }
@@ -263,11 +264,11 @@ impl LspSync {
         changed
     }
 
-    /// Time until the next debounced scroll or coalesced progress inlay hint
-    /// refresh is due, or `None` when none is scheduled.
+    /// Time until hints or colors are due for lines that were scrolled to, or
+    /// again after a server's work, or `None` when none are.
     #[must_use]
-    pub fn next_hint_wait(&self, typing: bool, now: Instant) -> Option<Duration> {
-        self.hints.next_wait(typing, now)
+    pub fn next_view_wait(&self, typing: bool, now: Instant) -> Option<Duration> {
+        self.views.next_wait(typing, now)
     }
 
     /// A server was installed, updated, removed or rolled back: reads the
@@ -402,7 +403,7 @@ impl LspSync {
         self.tracker.forget_all();
         self.files.forget_server(server);
         self.completion.forget_unsupported();
-        self.hints.forget();
+        self.views.forget();
         match server {
             Some(name) => format!("Restarting language server {name}"),
             None => "Restarting language servers".to_owned(),
@@ -413,7 +414,7 @@ impl LspSync {
         let saved = self.change_trust(|roots| roots.trust(root));
         self.tracker.forget_under(root);
         self.completion.forget_unsupported();
-        self.hints.forget();
+        self.views.forget();
         match saved {
             Ok(()) => format!("Trusted {}", root.display()),
             Err(err) => format!("Trusted {} for this session only: {err}", root.display()),

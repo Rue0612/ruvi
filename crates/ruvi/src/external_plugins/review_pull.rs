@@ -6,7 +6,7 @@ use std::path::Path;
 
 use ruvi_core::editor::EditorState;
 use ruvi_core::pull_request::{
-    Change, Continued, Destination, MAX_TITLE_CHARS, Sent, is_own_branch,
+    Change, Continued, Destination, MAX_TITLE_CHARS, Sent, Standing, fitted, is_own_branch,
 };
 use ruvi_core::review::{DiffSide, HunkDecision, ReviewFile, ReviewSession};
 use ruvi_protocols::jsonrpc::ResponseError;
@@ -23,6 +23,7 @@ use super::map_review::leave_ended_map;
 use super::review::{PluginReviews, ResolvedReview, decision_of, rejection_reasons};
 use super::review_actions::{NO_REVIEW, REVIEW_CHANGED, ReviewAt, ReviewCommand};
 use super::review_direct::all_accepted;
+use super::review_opener::OpenedBy;
 use super::roots::Root;
 
 /// Told when a review that is on its way is asked for something.
@@ -48,6 +49,15 @@ pub(crate) struct PullRequest {
     pub(crate) brings_newest: bool,
     /// Whether all of it goes before the user read it (decision 0155).
     pub(crate) unread: bool,
+    pub(crate) opened_by: OpenedBy,
+}
+
+impl PullRequest {
+    /// The earlier one that it adds to, while that one is open.
+    pub(crate) fn adds_to(&self) -> Option<&Continued> {
+        let earlier = self.continued.as_ref();
+        earlier.filter(|earlier| earlier.standing == Standing::Open)
+    }
 }
 
 /// A review on its way to GitHub.
@@ -140,10 +150,11 @@ fn pull_of(
         title: title.or_else(|| one_line(&format!("Update {}", files.first()?)))?,
         files,
         deleted,
-        body: body_of(session, &plan.body),
+        body: fitted(body_of(session, &plan.body)),
         continued: None,
         brings_newest: false,
         unread: false,
+        opened_by: OpenedBy::User,
         to,
     })
 }
@@ -204,11 +215,13 @@ impl PluginReviews {
         self.titles.retain(|id, _| open(id));
         self.plans.retain(|id, _| open(id));
         self.direct.asked.retain(open);
+        self.openers.keep_only(open);
     }
 
     /// Keeps what its plugin said of the pull request of review `id`.
     pub(super) fn plan(&mut self, id: u64, plan: Option<&ReviewPullRequestPlan>) {
         self.forget_ended();
+        self.openers.forget(id);
         if let Some(plan) = plan {
             self.plans.insert(id, plan.clone());
         }
@@ -330,19 +343,23 @@ impl PluginUi {
             return None;
         }
         if let Some(earlier) = &planned.continues {
-            let sent = self.reviews.sent(&session.plugin, earlier)?;
+            let mut sent = self.reviews.sent(&session.plugin, earlier)?;
             // The project can have another `origin` by now.
             let same = sent.repository == pull.to.repository;
             if !same || !starts_from(&session.files, &pull.to, &sent) {
                 return None;
             }
+            sent.standing = self.reviews.openers.standing(id);
             let solves = |file: &ReviewFile| {
                 let path = pull.to.inside(&file.path);
                 path.is_ok_and(|path| sent.is_solved_by(&path, file.given_base))
             };
-            pull.brings_newest = accepted(session).any(solves);
+            // After a merge the new one starts from the newest code anyway.
+            let is_merged = sent.standing == Standing::Merged;
+            pull.brings_newest = !is_merged && accepted(session).any(solves);
             pull.continued = Some(sent);
         }
+        pull.opened_by = self.reviews.openers.opened_by();
         Some(pull)
     }
 
@@ -359,7 +376,7 @@ impl PluginUi {
         };
         self.reviews.forget_ended();
         self.reviews.titles.insert(review, title);
-        self.ask_or_finish(review, editor, false)
+        self.ask_again(review, editor, false)
     }
 
     /// Takes review `review` as the user said yes to it, to send it as `pull`.
@@ -403,6 +420,7 @@ impl PluginUi {
             self.reviews.direct.asked.remove(&end.review);
             return;
         };
+        self.reviews.openers.open(&resolved.plugin, end, sent);
         let back = self.back_from_map(end.review, editor);
         // Its plugin may have ended meanwhile, and the review with it.
         if self.reviews.store.remove(end.review).is_none() {

@@ -10,6 +10,8 @@ mod address;
 mod code;
 #[path = "newest_tests.rs"]
 mod newest;
+#[path = "standing_tests.rs"]
+mod standing;
 #[path = "strict_tests.rs"]
 mod strict;
 

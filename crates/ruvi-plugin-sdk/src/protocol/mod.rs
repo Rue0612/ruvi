@@ -29,6 +29,7 @@ mod editor;
 mod flow;
 mod flow_card;
 mod flow_layout;
+mod flow_paths;
 mod help;
 mod home;
 mod input;
@@ -69,6 +70,7 @@ pub use self::flow::{
 };
 pub use self::flow_card::{FlowBorder, FlowCard, FlowDetail, FlowPlace, FlowProgress, FlowSpan};
 pub use self::flow_layout::{FlowColumn, FlowLayout, FlowMapAction};
+pub use self::flow_paths::{FlowPath, FlowPathStep};
 pub use self::help::{HelpCommand, HelpKey, HelpKeysResult, HelpTopic, HelpTopicsResult};
 pub use self::home::{
     HomeActionParams, HomeCloseParams, HomeContent, HomeItem, HomeItemKind, HomeUpdateParams,
@@ -85,13 +87,15 @@ pub use self::packages::{
 pub use self::pending::{UiPendingItem, UiPendingOpenParams, UiPendingParams};
 pub use self::pull_request::{
     MAX_LISTED_PULLS, PullRequestInfo, PullRequestListParams, PullRequestListResult,
+    PullRequestOpenParams, PullRequestOpenResult, PullRequestState, PullRequestStateParams,
+    PullRequestStateResult,
 };
 pub use self::review::{
     MAX_LIST_NAME, RejectionReason, ReviewAppliedFile, ReviewBase, ReviewBodyPart,
     ReviewBodyTarget, ReviewContinues, ReviewDecision, ReviewFileChange, ReviewFocusParams,
     ReviewId, ReviewLayout, ReviewProposeParams, ReviewProposeResult, ReviewPullRequest,
-    ReviewPullRequestPlan, ReviewResolvedParams, ReviewSide, ReviewUndoneFile, ReviewUndoneParams,
-    ReviewUpdateParams,
+    ReviewPullRequestParams, ReviewPullRequestPlan, ReviewResolvedParams, ReviewSide,
+    ReviewUndoneFile, ReviewUndoneParams, ReviewUpdateParams,
 };
 pub use self::service::{ServiceStartResult, ServiceState};
 pub use self::ui::{
