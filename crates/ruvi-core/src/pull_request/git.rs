@@ -6,16 +6,15 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use super::Change;
 use super::folder;
-use super::join::{Outcome, join};
 use super::project::no_filter;
 use super::settings::{Settings, env};
 use crate::git_internals::REPOSITORY_ENV;
 use crate::sandbox::system_command;
-use crate::timed::run_with_files;
+use crate::timed::{run_with_files, run_with_files_input};
 
 pub(super) mod code;
+pub(super) mod stage;
 
 /// Most that a `git` may print, and the largest file that can be joined.
 pub(super) const MAX_BYTES: u64 = 10 * 1024 * 1024;
@@ -166,6 +165,34 @@ impl Scratch {
         Ok((status.code(), said, errors))
     }
 
+    /// What `command` prints and its status, feeding `input` to its standard
+    /// input and allowing up to `most` bytes of output.
+    pub(super) fn output_with_input(
+        &self,
+        command: Command,
+        input: Vec<u8>,
+        most: u64,
+    ) -> Result<(Option<i32>, Vec<u8>, String), String> {
+        let not_run = |err: std::io::Error| format!("git: {err}");
+        let errors = self.dir.path().join("errors");
+        let file = Stdio::from(File::create(&errors).map_err(not_run)?);
+        let (status, said) = run_with_files_input(
+            command,
+            input,
+            file,
+            LARGEST_FILE,
+            most.saturating_add(1),
+            self.deadline,
+        )
+        .map_err(not_run)?;
+        if said.len() as u64 > most {
+            return Err("is too large".to_owned());
+        }
+        let errors = crate::sandbox::read_small(&errors, MAX_BYTES).unwrap_or_default();
+        let errors = String::from_utf8_lossy(&errors).into_owned();
+        Ok((status.code(), said, errors))
+    }
+
     /// What `command` prints, without the last line break.
     pub(super) fn run(&self, command: Command) -> Result<String, String> {
         let said = self.run_raw(command)?;
@@ -302,57 +329,6 @@ impl Scratch {
             Some(1) => Ok(false),
             _ => Err(explain(&errors)),
         }
-    }
-
-    /// Joins `change` into the file `path`, which is `there` in the commit it
-    /// starts from. Returns whether it was joined with other code.
-    pub(super) fn add(
-        &self,
-        there: Option<&Entry>,
-        path: &str,
-        change: &Change,
-    ) -> Result<bool, String> {
-        let text = match there {
-            Some(entry) if entry.kind == "blob" && FILE_MODES.contains(&&*entry.mode) => {
-                let (status, text, errors) =
-                    self.output(self.git(&["cat-file", "blob", &entry.object]))?;
-                if status != Some(0) {
-                    return Err(explain(&errors));
-                }
-                Some(String::from_utf8(text).map_err(|_| "is not text there")?)
-            }
-            Some(_) => return Err("is not a file there".to_owned()),
-            None => None,
-        };
-        let mode = there.map_or(NEW_FILE, |entry| &entry.mode);
-        let outcome = join(text.as_deref(), change, |a, b, c| self.merge(a, b, c))?;
-        let joined = matches!(outcome, Outcome::Joined(_));
-        match outcome {
-            Outcome::Same => {}
-            Outcome::Delete => self.put(path, None)?,
-            Outcome::Text(text) | Outcome::Joined(text) => {
-                let file = self.write("text", &text)?;
-                let mut hash = self.git(&["hash-object", "-w", "--no-filters", "--"]);
-                hash.arg(file);
-                let object = self.run(hash)?;
-                self.put(path, Some((mode, &object)))?;
-            }
-        }
-        Ok(joined)
-    }
-
-    /// The next commit has `file`, a mode and an object, at `path`; `None`
-    /// when it has none there.
-    pub(super) fn put(&self, path: &str, file: Option<(&str, &str)>) -> Result<(), String> {
-        let command = if let Some((mode, object)) = file {
-            self.git(&["update-index", "--add", "--cacheinfo", mode, object, path])
-        } else {
-            // Git wants a folder of files for this, but reads nothing there.
-            let mut remove = self.git(&["--work-tree=."]);
-            remove.args(["update-index", "--force-remove", "--", path]);
-            remove
-        };
-        self.run(command).map(|_| ())
     }
 
     fn write(&self, name: &str, text: &str) -> Result<PathBuf, String> {

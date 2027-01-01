@@ -23,7 +23,9 @@ mod ticket;
 pub use code::{CodeChange, CodeFile, PullRequestCode, PullRequestText, page_of};
 pub use folder::discard_all;
 use git::Scratch;
-use project::{check_filters, is_ignored, project_git};
+#[cfg(test)]
+use project::is_ignored;
+use project::{check_filters, check_ignored, project_git};
 pub use settings::Identity;
 use settings::Settings;
 pub use standing::Standing;
@@ -215,12 +217,9 @@ impl Destination {
             (Some(earlier), Some(sent)) => scratch.never_reviewed(earlier, sent, &newest)?,
             _ => Vec::new(),
         };
-        for (change, &path) in changes.iter().zip(&paths) {
-            let added = scratch.add(there.get(path), path, change);
-            if added.map_err(|why| format!("{path} {why}"))?
-                && !joined.iter().any(|known| known == path)
-            {
-                joined.push(path.to_owned());
+        for path in scratch.add_all(&there, &paths, changes)? {
+            if !joined.iter().any(|known| known == &path) {
+                joined.push(path);
             }
         }
         let tree = scratch.tree(start)?;
@@ -250,15 +249,13 @@ impl Destination {
         }
         let mut paths = Vec::with_capacity(changes.len());
         for change in changes {
-            let path = self.inside(&change.path)?;
-            let ignored = is_ignored(&self.root, &path, &settings, deadline);
-            // As `git add` does: it is often where secrets are.
-            if ignored.map_err(|why| format!("{path} {why}"))? {
-                return Err(format!("{path} is ignored by Git, so it stays here"));
-            }
-            paths.push(path);
+            paths.push(self.inside(&change.path)?);
         }
         let all: Vec<_> = paths.iter().map(String::as_str).collect();
+        // As `git add` does: it is often where secrets are.
+        if let Some(path) = check_ignored(&self.root, &all, &settings, deadline)? {
+            return Err(format!("{path} is ignored by Git, so it stays here"));
+        }
         check_filters(&self.root, &all, deadline)?;
         Ok((settings, paths))
     }

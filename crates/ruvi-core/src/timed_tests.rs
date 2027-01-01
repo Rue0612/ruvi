@@ -1,8 +1,9 @@
+use std::fs::File;
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use super::{run_until, run_writer_until};
+use super::{run_until, run_until_with_input, run_with_files_input, run_writer_until};
 
 /// Whether the process `id` still runs. One that nobody waited for doesn't.
 fn runs(id: &str) -> bool {
@@ -85,4 +86,30 @@ fn a_writer_that_takes_too_long_removes_its_lock() {
     let stubborn = shell("trap '' TERM; while :; do sleep 0.01; done");
     assert!(run_writer_until(stubborn, Vec::new(), 10, end).is_err());
     assert!(Instant::now() < end + Duration::from_secs(5));
+}
+
+#[test]
+fn stdin_helpers_pipe_input_and_keep_stderr_separate() {
+    let end = Instant::now() + Duration::from_secs(20);
+    let input = b"alpha\0beta\0".to_vec();
+    let (status, said) =
+        run_until_with_input(shell("cat; echo noise >&2"), input.clone(), 1024, end).unwrap();
+    assert!(status.success());
+    assert_eq!(said, input);
+
+    let dir = tempfile::tempdir().unwrap();
+    let err_path = dir.path().join("errors");
+    let err_file = File::create(&err_path).unwrap();
+    let (status, said) = run_with_files_input(
+        shell("cat; echo oops >&2; exit 2"),
+        input.clone(),
+        Stdio::from(err_file),
+        1024 * 1024,
+        1024,
+        end,
+    )
+    .unwrap();
+    assert_eq!(status.code(), Some(2));
+    assert_eq!(said, input);
+    assert_eq!(std::fs::read_to_string(&err_path).unwrap(), "oops\n");
 }

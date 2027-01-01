@@ -61,13 +61,20 @@ impl Scratch {
         let mut there = self.listed(&files, paths)?;
         self.check_filters(&files, paths)?;
         let mut theirs = self.entries(newest, &solved)?;
-        for path in solved {
+        for &path in &solved {
             there.remove(path);
-            let entry = theirs.remove(path);
-            let file = entry.as_ref().map(|entry| (&*entry.mode, &*entry.object));
-            self.put(path, file)?;
-            there.extend(entry.map(|entry| (path.to_owned(), entry)));
+            if let Some(entry) = theirs.remove(path) {
+                there.insert(path.to_owned(), entry);
+            }
         }
+        let updates: Vec<_> = solved
+            .iter()
+            .map(|&path| {
+                let file = there.get(path).map(|entry| (&*entry.mode, &*entry.object));
+                (path, file)
+            })
+            .collect();
+        self.put_all(&updates)?;
         Ok(there)
     }
 
