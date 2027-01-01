@@ -281,7 +281,8 @@ fn a_click_on_an_answer_picks_it() {
     let chat = &rig.ui.chats.tabs[0];
     let layout = chat.layout_for(area.width);
     let kinds = layout.rows.iter().map(|r| r.kind);
-    let at = kinds.take_while(|k| *k != ChatRowKind::Answer(1)).count();
+    let before = |k: &_| !matches!(k, ChatRowKind::Answer { index: 1, .. });
+    let at = kinds.take_while(before).count();
     let row = area.row + u16::try_from(at - chat.view.top).unwrap();
     drop(layout);
     let mut click = |col| {
@@ -308,7 +309,7 @@ fn a_question_that_leaves_the_chat_is_cancelled() {
         .update(&mut rig.editor, PLUGIN, params)
         .unwrap();
     assert!(cancelled(&answered), "its text changed");
-    assert_eq!(rig.ui.chats.tabs[0].log.blocks()[1].answers, 0);
+    assert_eq!(rig.ui.chats.tabs[0].log.blocks()[1].answers, []);
 
     let answered = rig.ask(QUESTION, "wc");
     rig.ui.chats.retain(&rig.editor, &[]);
@@ -339,3 +340,6 @@ fn a_new_question_does_not_take_the_place_of_the_one_being_answered() {
     assert_eq!(choice(&first), "allow");
     assert!(waits(&second));
 }
+
+#[path = "chat_card_narrow_tests.rs"]
+mod narrow;

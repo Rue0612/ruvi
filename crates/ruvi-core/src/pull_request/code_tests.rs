@@ -250,6 +250,38 @@ fn the_text_of_a_pull_request_has_a_limit() {
     let text = PullRequestText::new(&long, &long);
     assert_eq!(text.title.chars().count(), MAX_TITLE_CHARS);
     assert_eq!(text.body.chars().count(), MAX_BODY_CHARS);
+    assert!(text.is_cut);
     let short = PullRequestText::new("A title", "Why\n\nHow");
+    assert!(!short.is_cut);
     assert_eq!((&*short.title, &*short.body), ("A title", "Why\n\nHow"));
+}
+
+/// Notes about a file that changed since they were written may be wrong.
+#[test]
+fn says_what_changed_after_the_text_was_written() {
+    let world = World::new();
+    let mut first = String::new();
+    world.pull(13, || {
+        world.write("a.txt", "one\n");
+        world.write("b.txt", "one\n");
+        world.git("project", &["add", "-A"]);
+        world.git("project", &["commit", "-qm", "first"]);
+        first = world
+            .git("project", &["rev-parse", "HEAD"])
+            .trim()
+            .to_owned();
+        world.write("b.txt", "two\n");
+    });
+    let to = world.to();
+    let since = |commit: &str| {
+        let mut text = PullRequestText::new("Title", "Body");
+        text.written_for = Some(commit.to_owned());
+        to.code(13, None, Some(text)).unwrap().changed_since
+    };
+    let changed = since(&first).unwrap();
+    assert_eq!(changed.into_iter().collect::<Vec<_>>(), ["b.txt"]);
+    let other = "0".repeat(first.len());
+    for unknown in [&*other, &first[..7], "--all", "HEAD", "", "main"] {
+        assert_eq!(since(unknown), None, "{unknown}");
+    }
 }
