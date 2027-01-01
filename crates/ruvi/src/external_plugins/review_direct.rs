@@ -8,8 +8,11 @@ use std::collections::BTreeSet;
 use ruvi_core::editor::EditorState;
 use ruvi_core::review::{HunkDecision, ReviewSession};
 
+use crate::config::PullRequestsConfig;
+
 use super::confirm::sanitize_line;
 use super::host_ui::{PluginUi, not_applied};
+use super::review::PluginReviews;
 use super::review_actions::{ReviewAt, Tally, at};
 use super::review_pull::PullRequest;
 use super::review_runs::{MANIFEST_NAME, unread_running};
@@ -27,6 +30,14 @@ pub(super) struct DirectWay {
     pub(super) listed: Vec<String>,
     /// The reviews whose question was settled: each has one.
     pub(super) asked: BTreeSet<u64>,
+}
+
+impl PluginReviews {
+    /// Takes the options about pull requests from `config.toml`.
+    pub(super) fn set_pull_requests(&mut self, config: &PullRequestsConfig) {
+        self.pull_requests = config.review_pull_request;
+        self.direct.listed.clone_from(&config.direct_pull_requests);
+    }
 }
 
 /// What comes of a plugin that asks for the direct way.

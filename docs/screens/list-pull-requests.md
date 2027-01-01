@@ -18,7 +18,8 @@ At the top, the plugin, the repository and the filters, each with how many it ha
 
 - the number and the title, and when it last changed;
 - who opened it and into which branch, which stands out when it is not the default one. Under `All` it also says `draft` or `bot`;
-- `not opened yet`, or how many files look good, need a change and wait. After new commits it says so.
+- `explained` and in how many steps, when its author [explains it](read-pull-request.md);
+- `not opened yet`, or how many files (or steps) look good, need a change and wait. After new commits it says so.
 
 Below the cards: how many more there are, how old the list is, and whether it was read with a sign-in.
 
@@ -65,7 +66,7 @@ A click selects a card or a filter, and the wheel moves the selection.
 | Heading | The color of text |
 | Number | `dialog_key_fg` |
 | A branch that is not the default one, which is also said in words, and files that wait | `plugin_warn_fg` |
-| Files that look good, that need a change | `plugin_ok_fg`, `plugin_error_fg` |
+| `explained`, files or steps that look good, that need a change | `plugin_ok_fg`, `plugin_error_fg` |
 | Author, age and the line below | `plugin_muted_fg` |
 
 ## Idea or terminal
@@ -84,7 +85,3 @@ A click selects a card or a filter, and the wheel moves the selection.
 | Decided | Record |
 | --- | --- |
 | The plugin lists, and Ruvi draws and gets the code | [0092](../decisions/0092-a-plugin-lists-and-ruvi-draws-pull-requests.md) |
-
-## Not built yet
-
-- How many explained steps each one has (`T8.25`).

@@ -457,7 +457,7 @@ rules = { file = "~/rules.md" }
 - `editor/event` (needs `editor-read`) — `{ "event", "buffer"?, "path"?, "oldPath"?, "version"?, "cursor"?, "mode"?, "selection"? }`
 - `ui/key` — `{ "view", "action", "line"? }`. A key of the view was pressed; `line` only in a `list`
 - `ui/field/submit` — `{ "view", "text" }`. The user pressed `<CR>` in the view's field. It may be a secret: don't log it
-- `ui/closed` — `{ "view" }`. The user closed the view
+- `ui/closed` — `{ "view", "read"? }`. The user closed the view (`read`: `:help plugin-page`)
 - `ui/resized` — `{ "view", "cols", "rows" }`. The room of an open view changed, because the terminal or the view did. Sent once for each new size, and not while the screen is too small to draw the view
 - `home/show` — `{ "commands": [{ "name", "desc" }], "cols"?, "rows"? }`. The plugin may open the home; lists every command the user can type and the available editor area (`cols`, `rows`), and is sent again if the terminal resizes while the home is open
 - `ui/flow/action` — `{ "flow", "node"?, "action", "text"? }`. An action was chosen; `text` only with `input: true`, and no `node` for an action of the whole map
@@ -558,6 +558,7 @@ A view is a window Ruvi draws for the plugin, in the theme's colors:
 - `copy` — A line the user can copy whole (`:help plugin-copy`)
 - `details` — What shows under a list about the line the cursor is on (`:help plugin-details`)
 - `cards` — Lines of a list that are one choice, such as a question with its answers (`:help plugin-cards`)
+- `page` — Your name for a text, to hear when the user could read all of it (`:help plugin-page`)
 
 `cols` is how many columns a line has before it wraps and `rows` how many rows of content can show at once, above the keys. Lay lines out for them; without them, as from an older Ruvi, don't assume a size. A column is a terminal cell: a wide character, such as `漢`, takes two.
 
@@ -642,6 +643,21 @@ Ruvi draws each card as a block with a bar. The cursor goes from card to card an
 A key with `"reads": true` answers the chosen card, so it works only once the user could read it: every row of the card was drawn, the last one `question_delay` ago, with nothing over the window. Until then you get no `ui/key`, and Ruvi scrolls to the first row that wasn't drawn. The user must read a card again when its text changes, or when an update puts it under the cursor in place of another. One that only moves must stand still for `question_delay`. Without a chosen card the key does nothing. Put all that the user has to know in the card: Ruvi doesn't check `details` or other lines.
 
 An older Ruvi ignores `cards` and `reads`, and sends the key at once. If an answer matters, require a Ruvi that has them.
+
+#### A text that was read (`plugin-page`)
+
+Ruvi can tell you that the user could read all of a text, such as one page of a plan:
+
+```json
+"title": "Plan  2 of 4",
+"page": "sha256-of-this-page"
+```
+
+`page` is your name for the text, for example its hash. Once the user could read it, `ui/key` and `ui/closed` have `"read"` with that name. They could when every row was drawn, the last one `question_delay` ago, with nothing over the window. So a page longer than the window counts only after the user scrolled over all of it. Until then, `read` is left out.
+
+Go by the name in `read`, not by the page you sent last: a key can be on its way while you turn the page. The user must read a page again when its text or its name changes. A view with `page` can't have `list` or `field`. Ruvi knows that a row was on the screen, not that someone read it.
+
+An older Ruvi ignores `page` and never sends `read`.
 
 ### Home screen
 

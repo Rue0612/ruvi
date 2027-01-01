@@ -116,7 +116,7 @@ The file picker over Ruvi's config folder (`~/.config/ruvi` on Linux), where `co
 
 ## Themes (`<leader>st`)
 
-Every theme: the built-in ones, then the files of `~/.config/ruvi/themes`. The list opens on the one in use, and the whole screen shows the selected theme as you move, without dimming what is behind. `<Esc>` gives the old theme back. `<CR>` keeps the selected one until Ruvi closes or you change `theme` in `config.toml`; Ruvi doesn't write that file, and the message line says what to put there. A theme that can't load says so beside its name and changes nothing; `<CR>` on it says why.
+Every theme: the built-in ones, then the files of `~/.config/ruvi/themes`. The list opens on the one in use, and the whole screen shows the selected theme as you move, without dimming what is behind. `<Esc>` gives the old theme back. `<CR>` keeps the selected one and writes it as `theme` in `config.toml`, where nothing else changes. If that file can't be written, the theme stays until Ruvi closes and the message line says why. A theme that can't load says so beside its name and changes nothing; `<CR>` on it says why.
 
 ## Changed Files (`<leader>gf`)
 
@@ -208,6 +208,20 @@ If a file's text on disk is no longer what Ruvi last read or wrote, `:w`, `:wq`,
 - `s` **Skip this file** — Offered when `:wa` or `:wqa` has other changed files to ask about: keep this one and go on
 
 `:wa` and `:wqa` save the unchanged files before they ask. A skipped file keeps them from quitting. `:w!` writes without asking, `:e!` drops your changes and reads the file again. A deleted file is written without a question.
+
+## Saving by Itself (`auto-save`)
+
+With `auto_save = true` in `config.toml`, Ruvi saves every file with unsaved changes once no key was pressed for a second (`auto_save_delay`, in milliseconds). It waits for Normal mode, and while a command is half typed or a question is open. It is off by default.
+
+It saves as `:w` does, except that it doesn't format, and that the line you are on keeps the spaces at its end. `u` still goes back. Each save also tells the language server, which may check the project again.
+
+It never asks anything and never writes where `:w` would ask. Save these yourself, with `:w`; a message says once why a file was left:
+
+- A file that changed on disk, was deleted, or was never saved
+- A read-only file, or one that isn't plain text
+- A file with changes that aren't yours: from a plugin, or from a recovery copy, or after `u` went back past what someone else wrote to the file
+- A file outside the current folder (`:pwd`), or one of Git's own. A program that opens Ruvi for a text, as `git commit` does, would take the save as a yes
+- `config.toml`, because its changes take effect when it is saved
 
 ## File Watcher & `.editorconfig`
 

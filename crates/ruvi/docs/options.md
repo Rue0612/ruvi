@@ -15,6 +15,8 @@ Every key, with its type, default and use. Keys in a `[table]` are written `tabl
 - `history.commands.enabled`, `history.search.enabled`, `history.files.enabled`, `history.marks.enabled`, `history.cursors.enabled`, `history.undo.enabled`, `history.breakpoints.enabled` — Bool, `false`. Remember that history between sessions (`:help persistence`)
 - `history.commands.keep_days`, `history.search.keep_days`, `history.files.keep_days`, `history.marks.keep_days`, `history.cursors.keep_days`, `history.undo.keep_days`, `history.breakpoints.keep_days` — Integer, `30`. Days an entry stays after its last use
 - `swapfile` — Bool, `true`. Keep a copy of unsaved changes, to recover them after a crash (`:help recovery`)
+- `auto_save` — Bool, `false`. Save your changes by itself once the keyboard was still for `auto_save_delay` (`:help auto-save`)
+- `auto_save_delay` — Integer ms, `1000`. That time
 - `confirm` — Bool, `true`. Ask what to do when quitting, or `:e` with no file, would lose unsaved changes; `false` makes them fail (`E37`). Closing one file always asks (`:help confirm`)
 - `autoread` — Bool, `true`. Reload files changed on disk when they have no unsaved changes
 - `updatetime` — Integer ms, `250`. Idle time before plugins get `CursorHold`, and before `highlight_word` lights the uses of a word
@@ -48,6 +50,7 @@ Every key, with its type, default and use. Keys in a `[table]` are written `tabl
 - `map_smooth_scroll_duration` — Integer, `150`. How long that glide takes, in milliseconds
 - `map_transition_duration` — Integer, `300`. How long the cards of a map take to go to their places in another view, map or folder, in milliseconds. `0` puts them there at once, and so does `map_smooth_scroll = false` (`:help map-board`)
 - `map_folders_layout` — String, `"tabs"`. Where a map with several open projects has the closed ones (`:help map-cards`): `"tabs"` over the open one, in an order that never changes; `"side"` in a column beside it, with more about each. A window with fewer than 80 columns always has tabs
+- `review_map` — String, `"steps"`. What the map of an explained pull request starts with (`:help read-pull-request`): `"steps"` shows when something happens, then what follows; `"folders"` shows its files by folder. `s` on the map switches
 - `signcolumn` — String, `"yes"`. `"no"` hides the sign column
 - `foldcolumn` — Bool, `true`. Clickable fold markers (`▾` open, `▸` closed)
 - `foldlevel` — Integer, `99`. No effect; folds start open
@@ -59,6 +62,7 @@ Every key, with its type, default and use. Keys in a `[table]` are written `tabl
 - `splitright` — Bool, `true`. `:diffsplit` opens the other file on the right
 - `splitbelow` — Bool, `true`. No effect: the terminal never splits one window above another
 - `showtabline` — Integer, `1`. `0` never, `1` with two or more tabs, `2` always
+- `max_file_tabs` — Integer, `0` (no limit). With more tabs of files than this, those used longest ago close, never one with unsaved changes (`:help close-old-files`)
 - `tab_close_button` — String, `"hover"`. Tabs that show a close icon, with `mouse = true`: `"hover"` the one under the mouse, `"current"` also the current one, `"all"` or `"never"`. Tabs keep room for the icon, except with `"never"`
 - `tab_close_icon` — String, `""`. The close icon. Empty means `󰅖` with `have_nerd_font`, else `✕`
 - `tab_close_padding` — Integer, `1`. Blank columns before the close icon

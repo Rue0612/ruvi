@@ -94,8 +94,14 @@ fn all_of_it_goes_after_one_yes() {
 /// Off until the user names the plugin.
 #[test]
 fn only_a_plugin_that_the_user_names_may_ask() {
-    let config = crate::RuviConfig::default();
+    let config = crate::RuviConfig::default().pull_requests;
     assert_eq!(config.direct_pull_requests, [""; 0]);
+    let text = "direct_pull_requests = [\"agent\"]";
+    let config: crate::RuviConfig = toml::from_str(text).unwrap();
+    let mut rig = listed();
+    rig.ui.reviews.set_pull_requests(&config.pull_requests);
+    assert_eq!(rig.ui.reviews.direct.listed, ["agent"]);
+    assert!(rig.ui.reviews.pull_requests);
     for named in [&[][..], &["other"]] {
         let mut rig = listed();
         rig.ui.reviews.direct.listed = named.iter().map(|&name| name.to_owned()).collect();

@@ -10,6 +10,7 @@ use super::board;
 use super::folder_row;
 use super::modules;
 use super::open_folder;
+use super::paths;
 use super::place::{Density, layout};
 use super::placed;
 use super::{LayoutKey, MapBox, MapBoxKind, MapLayout, MapPlacement, MapSizes, MapView, MapZoom};
@@ -87,6 +88,9 @@ impl MapView {
         };
         self.cache.get_or_insert_with(key, || {
             let map = match session.layout {
+                FlowLayout::Tree if session.paths.is_some() => {
+                    paths::layout(session, self, sizes, Density::Full)
+                }
                 FlowLayout::Tree => layout(session, self, sizes, Density::Full),
                 FlowLayout::Around if placed::is_placed(session) => {
                     placed::layout(session, self, sizes)
@@ -119,6 +123,9 @@ impl MapView {
             level: if whole { None } else { self.level.clone() },
             ..self.clone()
         };
+        if session.paths.is_some() {
+            return paths::layout(session, &mini, sizes, Density::Mini);
+        }
         layout(session, &mini, sizes, Density::Mini)
     }
 
@@ -160,6 +167,10 @@ impl MapView {
         sizes: MapSizes,
         direction: MapDirection,
     ) -> bool {
+        if let Some(paths) = &session.paths {
+            let id = paths::toward(session, paths, self, direction);
+            return id.is_some_and(|id| self.select(session, &id));
+        }
         let map = self.layout_cached(session, sizes);
         if session.layout.is_board() {
             let to = board::toward(session, &map, direction);
@@ -382,7 +393,8 @@ impl MapView {
     }
 
     /// Opens the own map of the selected group box, with its first node
-    /// selected, or of the selected hub. Returns whether one was entered.
+    /// selected, or of the selected hub. Returns whether one was entered. A
+    /// path has none: its first step is selected, to be opened.
     pub fn enter_group(&mut self, session: &mut FlowSession, map: &MapLayout) -> bool {
         match session.layout {
             FlowLayout::Around => return self.enter_hub(session, map),
@@ -395,6 +407,11 @@ impl MapView {
                 return card.is_some_and(|card| self.enter_placed(session, &card));
             }
             FlowLayout::Tree => {}
+        }
+        if let Some(first) = paths::first_in(session, self) {
+            // Its steps show already: the first one takes its place.
+            let _ = self.go_to(session, &first);
+            return false;
         }
         let Some(label) = map
             .selected()

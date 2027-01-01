@@ -21,6 +21,8 @@ mod modules;
 mod nav;
 mod one_part;
 mod open_folder;
+mod path_steps;
+mod paths;
 mod place;
 mod placed;
 mod tidy;
@@ -41,7 +43,8 @@ pub use self::place::hidden_label;
 pub use self::wrap::{width as text_width, wrap as wrap_text};
 
 use super::card::{FlowCardState, FlowLayout, FlowSpan};
-use super::mark::BoxMark;
+use super::mark::{BoxMark, MarkPlace};
+use super::paths::JointMark;
 use super::types::{FlowNodeKind, FlowStyle};
 
 /// The id of the box Ruvi draws for group `label` starts with this, so it
@@ -155,6 +158,9 @@ pub struct MapBox {
     pub selected: bool,
     /// Whether the active layer filter leaves the box out.
     pub dimmed: bool,
+    /// What is at the right end of its title's line, on a box that is a row of
+    /// a list, as on the map of paths.
+    pub row_end: Option<Vec<FlowSpan>>,
     /// Whether the cursor skips it: it only says what is around or under it.
     pub is_label: bool,
     /// What the box shows as a card of an [`FlowLayout::Around`] map.
@@ -165,7 +171,11 @@ impl MapBox {
     /// Whether it has a line between its title and its explanation.
     #[must_use]
     pub fn has_note(&self) -> bool {
-        !self.note.is_empty() || self.mark.as_ref().is_some_and(|m| m.on_note)
+        !self.note.is_empty()
+            || self
+                .mark
+                .as_ref()
+                .is_some_and(|m| m.place == MarkPlace::Note)
     }
 
     /// The row at the middle of the box, where links meet it.
@@ -196,6 +206,28 @@ pub struct MapLink {
     pub style: FlowStyle,
     /// Whether the active layer filter leaves the link out.
     pub dimmed: bool,
+}
+
+/// A line between two boxes of a path.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MapJoint {
+    /// Column of its mark.
+    pub x: usize,
+    /// Its row.
+    pub y: usize,
+    pub mark: MapMark,
+    pub text: String,
+}
+
+/// What a line between two boxes starts with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MapMark {
+    /// As the path says.
+    Path(JointMark),
+    /// The main way, going on beside a branch.
+    Way,
+    /// A branch that leaves where the main way ends.
+    LastFork,
 }
 
 /// The shape of a card of the map behind a hub's own map, in the cells of
@@ -234,6 +266,8 @@ pub struct MapLayout {
     pub boxes: Vec<MapBox>,
     /// Every link.
     pub links: Vec<MapLink>,
+    /// The lines between the boxes of a path.
+    pub joints: Vec<MapJoint>,
     /// The cards of the whole map, seen behind a hub's own: moved so that
     /// the hub is behind itself.
     pub behind: Vec<MapShape>,

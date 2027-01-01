@@ -101,7 +101,7 @@ fn from_afar_a_mark_is_its_sign_after_the_title() {
     let before = MapView::default().layout(&session, SIZES);
     let _ = session.set_marks(marks(&[("script", FlowMark::Rejected)]));
     let shown = mark(&session, MapZoom::Titles, "script").unwrap();
-    assert_eq!((shown.text.as_str(), shown.on_note), ("✗", false));
+    assert_eq!((shown.text.as_str(), shown.place), ("✗", MarkPlace::Title));
     let map = MapView::default().layout(&session, SIZES);
     let width = |map: &crate::flow::map::MapLayout| map.find("script").unwrap().width;
     assert_eq!(width(&map), width(&before) + shown.cells());
