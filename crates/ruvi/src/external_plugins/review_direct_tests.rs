@@ -1,5 +1,8 @@
 //! Reviews whose plugin asks to send them unread (decision 0155).
 
+use ruvi_core::coords::ByteIdx;
+use ruvi_core::tx::{ChangeSet, Edit, Transaction, TxOrigin};
+
 use super::super::super::review_direct::Direct;
 use super::*;
 
@@ -119,6 +122,11 @@ fn what_can_run_by_itself_is_read() {
         "Cargo.toml",
         "AGENTS.md",
         ".cargo/config.toml",
+        ".circleci/config.yml",
+        ".gitlab-ci.yml",
+        "tools/a/action.yml",
+        ".gitattributes",
+        "docs/.gitattributes",
     ] {
         let mut rig = listed();
         let file = rig.dir.path().join(path);
@@ -136,10 +144,14 @@ fn what_can_run_by_itself_is_read() {
     }
 }
 
-/// Nobody can say what a manifest names that only the pull request has.
+/// Nobody can say what files hold that only the pull request has.
 #[test]
-fn a_pull_request_with_a_manifest_goes_on_only_after_reading() {
-    for (earlier, asks) in [("notes.txt", true), ("x/Cargo.toml", false)] {
+fn a_pull_request_with_such_files_goes_on_only_after_reading() {
+    for (earlier, must) in [
+        ("notes.txt", None),
+        ("x/Cargo.toml", Some("what a build runs")),
+        ("x/.gitattributes", Some("what GitHub shows")),
+    ] {
         let mut rig = rig(GITHUB);
         rig.ui.reviews.direct.listed = vec!["agent".to_owned()];
         let mut continues = rig.first();
@@ -151,11 +163,11 @@ fn a_pull_request_with_a_manifest_goes_on_only_after_reading() {
         let mut more = second(&continues);
         more["pullRequest"]["direct"] = json!(true);
         rig.propose("agent", more).unwrap();
-        if asks {
-            assert!(rig.ask().1.continued.is_some());
-        } else {
+        if let Some(must) = must {
             let why = rig.must_read();
-            assert!(why.contains("what a build runs"), "{why}");
+            assert!(why.contains(must), "{why}");
+        } else {
+            assert!(rig.ask().1.continued.is_some());
         }
     }
 }
@@ -218,6 +230,46 @@ fn other_changes_take_it_back() {
     rig.update(json!({ "review": id, "pullRequest": plan }))
         .unwrap();
     assert_eq!(rig.next(), None);
+}
+
+/// Its plugin checked its own text only.
+#[test]
+fn what_the_user_typed_is_read() {
+    let mut rig = listed();
+    let id = direct_review(&mut rig);
+    let draft = rig.ui.reviews.draft_of(id, 0).unwrap();
+    let rope = rig.editor.buffer(draft).unwrap().rope();
+    let edit = Edit::new(ByteIdx(0), ByteIdx(3), "mine");
+    let changes = ChangeSet::single(edit, rope).unwrap();
+    let tx = Transaction::new(changes, None, None, None, TxOrigin::User);
+    rig.editor.commit_buffer(draft, tx).unwrap();
+    let why = rig.must_read();
+    assert!(why.contains("you changed it"), "{why}");
+}
+
+/// What can't be looked at is no proof that nothing runs.
+#[test]
+fn a_manifest_that_cannot_be_read_means_reading() {
+    let mut rig = listed();
+    fs::create_dir(rig.dir.path().join("big")).unwrap();
+    let manifest = rig.dir.path().join("big/Cargo.toml");
+    fs::write(manifest, "#".repeat(300 * 1024)).unwrap();
+    let _ = direct_review(&mut rig);
+    let why = rig.must_read();
+    assert!(why.contains("every Cargo.toml"), "{why}");
+}
+
+#[test]
+fn the_question_knows_what_is_deleted() {
+    let mut rig = listed();
+    let gone = json!({ "pullRequest": { "direct": true },
+        "changes": [{ "path": "a.txt", "delete": true }] });
+    rig.propose("agent", gone).unwrap();
+    let pull = rig.ask().1;
+    assert_eq!(
+        (&*pull.files, &*pull.deleted),
+        (&["a.txt".to_owned()][..], &["a.txt".to_owned()][..])
+    );
 }
 
 #[test]
