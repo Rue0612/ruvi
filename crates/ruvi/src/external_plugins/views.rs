@@ -273,7 +273,8 @@ impl PluginViews {
     }
 
     /// Replaces the content of a view. The cursor line stays where it was
-    /// when it still exists, unless the view names another.
+    /// when it still exists, unless the view names another. A text stays
+    /// scrolled where it was, unless it is another one.
     ///
     /// # Errors
     /// A message for the plugin when the view is not open (or not its own)
@@ -288,7 +289,7 @@ impl PluginViews {
         open.reading = RefCell::new(read);
         open.field = field::updated(open.field.take(), &open.view, &view);
         open.copied &= copy::text(&open.view) == copy::text(&view);
-        if view.lines.is_empty() {
+        if view.lines.is_empty() || is_another_text(&open.view, &view) {
             open.scroll = 0;
         }
         open.view = view;
@@ -473,7 +474,7 @@ impl Plugin for PluginViews {
 #[path = "views_cursor.rs"]
 mod cursor;
 pub(super) use cursor::can_stop;
-use cursor::line_in;
+use cursor::{is_another_text, line_in};
 
 #[path = "views_cards.rs"]
 pub(super) mod cards;
