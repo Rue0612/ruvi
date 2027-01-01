@@ -62,6 +62,7 @@ pub fn coalesce_events(raw: &[AppEvent], out: &mut Vec<AppEvent>) {
             | AppEvent::End
             | AppEvent::StatusMessage(_)
             | AppEvent::ReviewSent(_)
+            | AppEvent::DestinationFound(_)
             | AppEvent::PullRequest(_)
             | AppEvent::PluginsInstalled(_)
             | AppEvent::Progress(_)

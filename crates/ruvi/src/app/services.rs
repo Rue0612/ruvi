@@ -92,6 +92,9 @@ pub(crate) fn background_event(
             true
         }
         AppEvent::ReviewSent(end) => app::review_pull::ended(&end, editor, modal, services, config),
+        AppEvent::DestinationFound(found) => {
+            app::review_pull::destination_found(*found, editor, modal, services, config)
+        }
         AppEvent::PullRequest(got) => app::pull_read::arrived(got, editor, modal, config, services),
         AppEvent::Progress(progress_event) if config.lsp_progress.enabled => {
             let now = Instant::now();
@@ -179,8 +182,9 @@ pub(crate) fn externals_tick(
     }
     redraw |= app::plugin_ui::tick(editor, modal, services);
     redraw |= app::review_direct::tick(editor, modal, services);
-    redraw |= app::review::resume(editor, modal, services);
+    redraw |= app::review::resume(editor, modal, services, None);
     redraw |= app::pull_text::tick(editor, modal, services);
+    app::review_pull::spawn_probes(services);
     if let Some(externals) = services.externals.as_mut() {
         redraw |= app::plugin_ui::announce(externals.plugin_ui_mut(), editor, modal);
     }

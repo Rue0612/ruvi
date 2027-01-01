@@ -9,6 +9,7 @@ use super::dialog::DialogResolution;
 use super::review::Body;
 use crate::external_plugins::ReviewAt;
 use crate::external_plugins::browser;
+use crate::external_plugins::review_destination::DestinationFound;
 use crate::external_plugins::review_opener::OpenedBy;
 use crate::external_plugins::review_pull::{PullRequest, SendEnd};
 use crate::*;
@@ -226,6 +227,44 @@ pub(super) fn send(
         // It fails only when Ruvi is closing.
         let _ = events.send(AppEvent::ReviewSent(Box::new(sending.run())));
     });
+}
+
+/// Spawns background destination probes for any canonical roots queued by
+/// review RPCs or commands; [`destination_found`] receives each result.
+pub(crate) fn spawn_probes(services: &mut RuntimeServices) {
+    let Some(externals) = services.externals.as_mut() else {
+        return;
+    };
+    let probes = externals.plugin_ui_mut().take_destination_probes();
+    for probe in probes {
+        let events = services.event_tx.clone();
+        std::thread::spawn(move || {
+            // It fails only when Ruvi is closing.
+            let _ = events.send(AppEvent::DestinationFound(Box::new(probe.run())));
+        });
+    }
+}
+
+/// Applies a completed background destination probe: updates the cache, resumes
+/// deferred review RPCs, and opens any waiting finish dialog (or finishes
+/// locally) if the review is still current. Returns whether the screen changed.
+pub(crate) fn destination_found(
+    found: DestinationFound,
+    editor: &mut EditorState,
+    modal: &mut ModalEngine,
+    services: &mut RuntimeServices,
+    config: &RuviConfig,
+) -> bool {
+    let Some(externals) = services.externals.as_mut() else {
+        return false;
+    };
+    externals.plugin_ui_mut().destination_found(found, editor);
+    let mut redraw = super::review::resume(editor, modal, services, Some(config));
+    if let Some(externals) = services.externals.as_mut() {
+        redraw |= super::plugin_ui::announce(externals.plugin_ui_mut(), editor, modal);
+    }
+    spawn_probes(services);
+    redraw
 }
 
 /// Ends a review that arrived, and opens GitHub's page for its pull request

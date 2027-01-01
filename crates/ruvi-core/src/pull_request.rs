@@ -23,7 +23,7 @@ mod ticket;
 pub use code::{CodeChange, CodeFile, PullRequestCode, PullRequestText, page_of};
 pub use folder::discard_all;
 use git::Scratch;
-use project::{check_filters, is_ignored, project_git};
+use project::{base_of, check_filters, is_ignored, project_git, root_of};
 pub use settings::Identity;
 use settings::Settings;
 pub use standing::Standing;
@@ -114,26 +114,28 @@ impl Destination {
     pub fn find(folder: &Path) -> Option<Self> {
         let deadline = Instant::now() + FIND_LIMIT;
         let ask = |args: &[&str]| project_git(folder, args, deadline);
-        let root = root_of(folder, deadline)?;
-        // Where the user pushes, which can be written in another way.
-        let address = ask(&["remote", "get-url", "--push", REMOTE])?;
+        let (root, git_dir) = root_of(folder, deadline)?;
+        // Read config once for both identity and origin URLs; fall back to
+        // `git remote get-url` when URL rewrite rules or non-config remotes apply.
+        let (settings, urls) = Settings::read_with_remotes(&root, deadline);
+        let (address, source) = if !urls.has_rewrites
+            && let Some(fetch) = urls.fetch
+        {
+            let push = urls.push.unwrap_or_else(|| fetch.clone());
+            (push, fetch)
+        } else {
+            // Where the user pushes, which can be written in another way.
+            let address = ask(&["remote", "get-url", "--push", REMOTE])?;
+            let source = ask(&["remote", "get-url", REMOTE])?;
+            (address, source)
+        };
         let repository = on_github(&address)?.to_owned();
-        let source = ask(&["remote", "get-url", REMOTE])?;
         // An address elsewhere can hold a password, so it isn't shown.
         let source = on_github(&source).unwrap_or("outside GitHub");
         let gets_from = (source != repository).then(|| source.to_owned());
-        let tracked = format!("refs/remotes/{REMOTE}/");
-        let head = ask(&["symbolic-ref", "--quiet", &format!("{tracked}HEAD")]);
-        let known = head.and_then(|head| head.strip_prefix(&tracked).map(str::to_owned));
-        let base = known.or_else(|| {
-            let there = |name: &&str| {
-                let branch = format!("{tracked}{name}");
-                ask(&["rev-parse", "--verify", "--quiet", &branch]).is_some()
-            };
-            USUAL_BASES.into_iter().find(there).map(str::to_owned)
-        })?;
+        let base = base_of(folder, &git_dir, deadline)?;
         // It says why when the user sends.
-        let settings = Settings::read(&root, deadline).unwrap_or_default();
+        let settings = settings.unwrap_or_default();
         is_plain(&base).then_some(Self {
             gets_from,
             identity: settings.identity,
@@ -344,25 +346,6 @@ pub fn fitted(body: String) -> String {
     let start = &body[..end];
     let start = start.rfind('\n').map_or(start, |line| &start[..line]);
     format!("{}{CUT_HERE}", start.trim_end())
-}
-
-/// The root of the project that `folder` is in, without links. `None` when its
-/// configuration puts the files anywhere but beside its repository, or in a
-/// place without `folder`: the paths in the commit would not be those that the
-/// user knows.
-fn root_of(folder: &Path, deadline: Instant) -> Option<PathBuf> {
-    let git_dir = |dir: &Path| project_git(dir, &["rev-parse", "--absolute-git-dir"], deadline);
-    let root = PathBuf::from(project_git(
-        folder,
-        &["rev-parse", "--show-toplevel"],
-        deadline,
-    )?);
-    let root = root.canonicalize().ok()?;
-    if !folder.canonicalize().ok()?.starts_with(&root) {
-        return None;
-    }
-    let beside = root.join(".git").exists() && git_dir(&root)? == git_dir(folder)?;
-    beside.then_some(root)
 }
 
 /// The first name after `title` that no branch of the remote has.

@@ -32,6 +32,7 @@ use super::map_review::leave_ended_map;
 use super::map_tab::MapTabs;
 use super::pull_list::PullLists;
 use super::review::{PluginReviews, ResolvedReview};
+use super::review_destination::DeferredReviewCall;
 use super::roots::Root;
 use super::{open, tabs, take_params, to_value};
 
@@ -91,6 +92,8 @@ pub(crate) struct Notice {
 pub struct PluginUi {
     /// Queued and active `ui/confirm` questions.
     pub(crate) confirms: ConfirmQueue<HostCall>,
+    /// `review/propose` and `review/update` calls waiting on a destination probe.
+    pub(super) deferred_reviews: Vec<DeferredReviewCall>,
     /// The command that opens a web page (`browser` in `config.toml`).
     pub(super) browser: Vec<String>,
     /// Open `ui/flow` overlays.
@@ -144,7 +147,10 @@ impl PluginUi {
     /// and `browser/open` are answered later, when the user picks a choice.
     pub(super) fn serve(&mut self, call: HostCall, editor: &mut EditorState, scope: &CallScope) {
         self.dirty = true;
-        let Some(mut call) = self.ask_user(editor, call) else {
+        let Some(call) = self.ask_user(editor, call) else {
+            return;
+        };
+        let Some(mut call) = self.serve_or_defer_review(call, editor, scope) else {
             return;
         };
         let params = std::mem::take(&mut call.params);
@@ -385,6 +391,7 @@ impl PluginUi {
             .chain(self.reviews.accepted_owners())
             .chain(self.home.owner())
             .chain(self.docked.owners())
+            .chain(self.deferred_reviews.iter().map(|d| d.plugin.as_str()))
             .map(str::to_owned)
             .collect()
     }
@@ -405,6 +412,7 @@ impl PluginUi {
         let unmarked = editor.retain_plugin_diagnostics(running);
         for plugin in &gone {
             self.confirms.drop_plugin(plugin).cancel_all();
+            self.drop_deferred_reviews(plugin);
             self.flows.drop_plugin(plugin);
             self.reviews.drop_plugin(plugin, editor);
             tabs::drop_plugin_tabs(&mut self.tabs, plugin);
