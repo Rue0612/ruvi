@@ -67,6 +67,7 @@ mod pull_nodes;
 pub(crate) mod pull_read;
 pub(crate) mod review;
 pub(crate) mod review_actions;
+pub(crate) mod review_direct;
 mod review_list;
 pub(crate) mod review_pull;
 mod review_reasons;
@@ -230,6 +231,8 @@ impl Externals {
         self.ui.maps.set_options(config);
         self.ui.browser.clone_from(&config.browser);
         self.ui.reviews.pull_requests = config.review_pull_request;
+        let listed = &config.direct_pull_requests;
+        self.ui.reviews.direct.listed.clone_from(listed);
         self.ui.docked.set_image_options(&config.images);
         self.ui.chats.set_image_options(&config.images);
         self.ui.chats.options = chat_tab::ChatOptions::of(config);

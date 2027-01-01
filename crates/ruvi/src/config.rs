@@ -477,6 +477,8 @@ pub struct RuviConfig {
     pub browser: Vec<String>,
     /// Offer a pull request on GitHub at the end of a review (`true`).
     pub review_pull_request: bool,
+    /// Plugins that may ask to open one before you read its code (none).
+    pub direct_pull_requests: Vec<String>,
     /// Images passed to a chat (`:help images`).
     pub images: crate::images::config::ImagesConfig,
     /// Idle update delay in milliseconds (`250`).
@@ -626,6 +628,7 @@ impl Default for RuviConfig {
             ],
             browser: vec![BROWSER_OPENER.to_owned(), "{url}".to_owned()],
             review_pull_request: true,
+            direct_pull_requests: Vec::new(),
             images: crate::images::config::ImagesConfig::default(),
             showtabline: 1,
             tab_close_button: TabCloseButtonName::Hover,

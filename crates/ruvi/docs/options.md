@@ -27,6 +27,7 @@ Every key, with its type, default and use. Keys in a `[table]` are written `tabl
 - `external_terminal` — Array of strings, `["alacritty", "--working-directory={dir}"]`. Command for `<leader>tt`; `{dir}` is the file's folder. The program is a name in `$PATH` or a full path. `[]` turns the key off
 - `browser` — Array of strings, `["xdg-open", "{url}"]` (`"open"` on macOS). Command that opens a web page that a plugin asks for or that `gx` finds, once you say yes, and GitHub's pages for pull requests; `{url}` is its address
 - `review_pull_request` — Bool, `true`. Finishing a review offers to send what you accepted to GitHub, as a pull request (`:help review-pull-request`). `false` always writes it to your files
+- `direct_pull_requests` — Array of strings, `[]` (none). Plugins that may ask you to send a review to GitHub before you read it, such as `["ruvi-harness"]` (`:help direct-pull-request`)
 
 ## Windows & Display
 
