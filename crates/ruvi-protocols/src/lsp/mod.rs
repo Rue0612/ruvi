@@ -13,7 +13,7 @@
 //! - [`refactor`]: rename and code actions, as edit plans for the editor.
 //! - [`position`]: LSP positions to rope byte offsets and back.
 //! - [`edits`]: `TextEdit` application, format-on-save.
-//! - [`diagnostics`]: published diagnostics per file and server.
+//! - [`diagnostics`]: LSP-to-core diagnostic conversion helpers.
 //! - [`hover`]: hover contents as Markdown.
 //! - [`inlay`]: inlay hints of a file.
 //! - [`name_colors`]: what each name is, for its color (semantic tokens).
