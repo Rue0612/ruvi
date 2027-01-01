@@ -210,8 +210,8 @@ impl UiTheme {
             packages_failed_fg: Color::Rgb(255, 196, 208),
             packages_busy_fg: Color::Rgb(166, 248, 255),
             plugin: PluginColors {
-                brand_fg: Some(Color::Rgb(255, 160, 96)), // High-contrast orange #FFA060
-                brand_dark_fg: Some(Color::Rgb(255, 196, 140)), // High-contrast light orange #FFC48C
+                brand_fg: Some(Color::Rgb(233, 160, 255)), // High-contrast purple #E9A0FF
+                brand_dark_fg: Some(Color::Rgb(242, 196, 255)), // High-contrast light purple #F2C4FF
                 ..PluginColors::UNSET
             },
             plugin_themes: BTreeMap::new(),
