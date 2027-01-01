@@ -8,7 +8,8 @@ mod dialog;
 
 pub use context_menu::{ContextMenu, MenuGroup, MenuInput, MenuItem, MenuLine, MenuOutcome};
 pub use dialog::{
-    DialogChoice, DialogInput, DialogKind, DialogOutcome, DialogSnapshot, DialogWindow,
+    BLANK_PATTERN, DialogChoice, DialogInput, DialogKind, DialogLook, DialogOutcome, DialogPart,
+    DialogSnapshot, DialogWindow,
 };
 
 /// The progress window: one group per source (a language server), oldest

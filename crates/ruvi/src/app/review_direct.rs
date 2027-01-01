@@ -63,7 +63,7 @@ pub(crate) fn tick(
 fn question(pull: &PullRequest) -> DialogSnapshot {
     let mut body = Body::default();
     body.say(format!("{UNREAD} {CHECKS}"));
-    review_pull::describe(pull, &mut body);
+    review_pull::describe(pull, None, &mut body);
     let send = if pull.adds_to().is_some() {
         "Add to the pull request"
     } else {
@@ -78,7 +78,7 @@ fn question(pull: &PullRequest) -> DialogSnapshot {
         ],
         READ,
     )
-    .with_lists(body.lists)
+    .with_parts(body.parts)
     .select(READ)
     .of_kind(DialogKind::Caution)
 }

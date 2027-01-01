@@ -324,7 +324,7 @@ A plugin can tell its review as steps: "When" something happens, on the left, "T
 When the project's `origin` is on GitHub, finishing a review offers to open a pull request with what you accepted. The question shows the repository, the new branch, every file and the title:
 
 - `y` — Send it: Ruvi makes the branch (`ruvi/<title>`), the commit and the push, and opens GitHub's page with the pull request filled in. Create it there
-- `e` — Change its title first (`:reviewtitle`)
+- `e` — Edit its title and description first, as one text: the first line is the title. `:w` goes back to the question with your text, `:q!` without it. Works before you read to the end. `:reviewtitle` changes only the title
 - `f` — Write the changes to your files instead
 - `r` — Keep reviewing
 

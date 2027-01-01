@@ -44,7 +44,9 @@ The error color, `▲`, and the words `Can't be undone` before the question.
 
 ### Longer than the screen
 
-The rows between question and answers say `Lines 1-10 of 20`. The answers are muted until the last line was on the screen; only cancelling works before ([0036](../decisions/0036-long-questions-scroll.md)). A small screen drops the empty rows first, then the keys.
+The row between question and answers says how many more lines there are, and which key goes on. The answers are muted until the last line was on the screen ([0036](../decisions/0036-long-questions-scroll.md)). Before that only cancelling works, and the answers that Ruvi knows to change nothing, which are not muted ([0164](../decisions/0164-the-user-edits-the-text-of-a-pull-request.md)). The keys that read never move the selection ([0163](../decisions/0163-reading-a-question-selects-nothing.md)). A small screen drops the empty rows first, then the keys.
+
+![A question that goes on](https://raw.githubusercontent.com/Rue0612/ruvi-media/67d42e390c3bcd77ac85043de79d221727eb54b7/ruvi/question-guide/start.png)
 
 ### Right-click menu
 

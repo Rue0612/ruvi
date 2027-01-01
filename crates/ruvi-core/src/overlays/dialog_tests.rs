@@ -57,13 +57,45 @@ fn a_question_takes_answers_only_after_its_last_line_was_drawn() {
     draw(&mut d, 5, 3);
     assert!(takes_answers(&d));
     assert_eq!(d.selected, 1, "reading does not move the selection");
-    // Going back up from the first answer scrolls the question and keeps it answerable.
-    d.input(DialogInput::Prev);
-    assert_eq!(d.selected, 0);
+    // Going back up keeps it answerable.
     d.input(DialogInput::Prev);
     draw(&mut d, 5, 3);
     assert_eq!(d.first_line(40, 5, 3), 1);
     assert!(takes_answers(&d));
+}
+
+/// Regression: a key too many at the end of a long question went from
+/// "Keep reviewing" to the yes, and Enter then sent a pull request.
+#[test]
+fn reading_a_long_question_never_moves_the_selection() {
+    for draw_part in [|d: &mut DialogSnapshot| draw(d, 5, 3), draw_unified] {
+        let mut d = yes_no();
+        draw_part(&mut d);
+        for input in [DialogInput::Next, DialogInput::Prev, DialogInput::Next] {
+            for _ in 0..13 {
+                d.input(input);
+                draw_part(&mut d);
+                assert_eq!(d.selected, 1, "{input:?}");
+            }
+        }
+        assert_eq!(d.input(DialogInput::Confirm), DialogOutcome::Chosen(1));
+    }
+}
+
+/// Before its end, the keys that select do nothing: they are not for reading.
+#[test]
+fn the_keys_that_select_work_at_the_end_of_a_long_question() {
+    let mut d = yes_no();
+    draw(&mut d, 4, 3);
+    d.input(DialogInput::SelectNext);
+    draw(&mut d, 4, 3);
+    assert_eq!((d.selected, d.first_line(40, 4, 3)), (1, 0));
+    d.input(DialogInput::Next);
+    draw(&mut d, 4, 3);
+    d.input(DialogInput::SelectNext);
+    assert_eq!(d.selected, 0);
+    d.input(DialogInput::SelectPrev);
+    assert_eq!(d.selected, 1);
 }
 
 #[test]
@@ -190,7 +222,8 @@ fn answers_below_the_question_work_only_after_they_were_drawn() {
     }
     assert!(takes_answers(&d), "both answers were drawn");
     assert_eq!(d.selected, 1, "cancel is selected first");
-    d.input(DialogInput::Next);
+    d.input(DialogInput::SelectNext);
+    draw_unified(&mut d);
     assert_eq!(d.selected, 0);
     assert_eq!(d.input(DialogInput::Confirm), DialogOutcome::Chosen(0));
 }
@@ -212,4 +245,23 @@ fn confirming_an_answer_scrolled_away_only_brings_it_back() {
         d.input(DialogInput::Confirm),
         DialogOutcome::Chosen(d.selected)
     );
+}
+
+/// An early answer does nothing that the question is about, so its letter and
+/// a click work at once. `<CR>` is never one of them.
+#[test]
+fn an_early_answer_needs_no_reading() {
+    let mut d = yes_no();
+    d.choices.push(DialogChoice::new("Edit", Some('e')).early());
+    d.selected = 2;
+    draw(&mut d, 5, 3);
+    for (input, outcome) in [
+        (DialogInput::Shortcut('e'), DialogOutcome::Chosen(2)),
+        (DialogInput::Pick(2), DialogOutcome::Chosen(2)),
+        (DialogInput::Confirm, DialogOutcome::Open),
+        (DialogInput::Shortcut('y'), DialogOutcome::Open),
+        (DialogInput::Pick(0), DialogOutcome::Open),
+    ] {
+        assert_eq!(d.clone().input(input), outcome, "{input:?}");
+    }
 }

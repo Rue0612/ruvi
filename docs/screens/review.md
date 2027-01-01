@@ -84,9 +84,9 @@ The bar says which file and change, whether it is accepted, rejected or pending,
 
 ### 7. Finish
 
-After the last answer, or on `review.finish`, Ruvi may ask a question before it writes. In a project on GitHub it offers a pull request, and shows all that would leave the computer: where it goes, the branch, every file, and the title last, because others may have written it. It starts on `Keep reviewing`.
+After the last answer, or on `review.finish`, Ruvi may ask a question before it writes. In a project on GitHub it offers a pull request, and shows all that would leave the computer: where it goes, the branch, every file, and last a card with the text that GitHub will show, apart from Ruvi's own, because others may have written it. Each answer says what it does. It starts on `Keep reviewing`.
 
-![The question at the end](https://raw.githubusercontent.com/Rue0612/ruvi-media/0a57d855f3bb46a979b6b5a5af2f69c32a5c783a/ruvi/review-to-pull-request-2/1-question.png)
+![The question at the end](https://raw.githubusercontent.com/Rue0612/ruvi-media/67d42e390c3bcd77ac85043de79d221727eb54b7/ruvi/question-guide/browser.png)
 
 Sent, a message names the branch, and your files are as they were:
 
@@ -98,7 +98,15 @@ If it can't be sent, nothing is, and the review stays open with the reason:
 
 With a plugin that opens pull requests, such as ruvi-github, the question names it and shows the whole description, because you don't pass by GitHub's page ([0161](../decisions/0161-a-plugin-opens-the-pull-request.md)):
 
-![The question with a plugin that opens the pull request](https://raw.githubusercontent.com/Rue0612/ruvi-media/eda5a9d54f09558b2e82d3886763fc62c2b6aa99/ruvi/plugin-opens-pull-request/1-question.png)
+![The question with a plugin that opens the pull request](https://raw.githubusercontent.com/Rue0612/ruvi-media/67d42e390c3bcd77ac85043de79d221727eb54b7/ruvi/question-guide/start.png)
+
+`e` opens the title and the description as one text, with Ruvi's own keys and a box that says how to go back ([0164](../decisions/0164-the-user-edits-the-text-of-a-pull-request.md)):
+
+![Editing the title and the description](https://raw.githubusercontent.com/Rue0612/ruvi-media/67d42e390c3bcd77ac85043de79d221727eb54b7/ruvi/question-guide/editing.png)
+
+`:w` goes back to the question, which starts over with the new text. At its end, the answers work:
+
+![The end of the question, after editing](https://raw.githubusercontent.com/Rue0612/ruvi-media/67d42e390c3bcd77ac85043de79d221727eb54b7/ruvi/question-guide/end.png)
 
 After your yes, the message has the number and the address:
 
@@ -110,11 +118,11 @@ When the plugin can't open it, the message says why, and GitHub's page opens fil
 
 A later review from the same chat goes to the same pull request, and the question says so:
 
-![The question of a second review](https://raw.githubusercontent.com/Rue0612/ruvi-media/0a57d855f3bb46a979b6b5a5af2f69c32a5c783a/ruvi/review-to-pull-request-2/4-same.png)
+![The question of a second review](https://raw.githubusercontent.com/Rue0612/ruvi-media/67d42e390c3bcd77ac85043de79d221727eb54b7/ruvi/question-guide/same.png)
 
 When the earlier pull request was closed or merged, the plugin knows, and the question says that this is a new one:
 
-![The earlier pull request was closed](https://raw.githubusercontent.com/Rue0612/ruvi-media/eda5a9d54f09558b2e82d3886763fc62c2b6aa99/ruvi/plugin-opens-pull-request/4-earlier-closed.png)
+![The earlier pull request was closed](https://raw.githubusercontent.com/Rue0612/ruvi-media/67d42e390c3bcd77ac85043de79d221727eb54b7/ruvi/question-guide/earlier-closed.png)
 
 When that review solves a conflict with the default branch, the question says that its newest code comes into the branch too:
 

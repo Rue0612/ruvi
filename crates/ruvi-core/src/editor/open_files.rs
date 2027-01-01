@@ -216,7 +216,8 @@ impl EditorState {
     }
 
     /// Whether a window shows buffer `id`.
-    pub(super) fn is_shown(&self, id: BufferId) -> bool {
+    #[must_use]
+    pub fn is_shown(&self, id: BufferId) -> bool {
         self.windows.values().any(|win| win.buffer_id == id)
     }
 

@@ -2,7 +2,7 @@
 //! question that shows all that leaves the computer, and sending it without
 //! stopping the editor.
 
-use ruvi_core::overlays::DialogChoice;
+use ruvi_core::overlays::{BLANK_PATTERN, DialogChoice, DialogLook};
 use ruvi_core::pull_request::{Identity, Standing, branch_for};
 
 use super::dialog::DialogResolution;
@@ -18,11 +18,14 @@ const MERGED: &str = "The earlier pull request was merged, so this is a new one.
 const CLOSED: &str =
     "The earlier pull request was closed. This is a new one, with its changes too.";
 
+/// Said of a text that may describe what is not in the review any more.
+const OLDER_TEXT: &str = "You wrote this text before the review changed. Read it again.";
+
 /// An answer to the question about a review that can become a pull request.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Answer {
     Send,
-    Retitle,
+    Edit,
     OnlyFiles,
     KeepReviewing,
 }
@@ -31,11 +34,11 @@ enum Answer {
 /// the user's files, which lack what it is made on.
 const fn answers(pull: &PullRequest) -> &'static [Answer] {
     if pull.continued.is_some() {
-        &[Answer::Send, Answer::Retitle, Answer::KeepReviewing]
+        &[Answer::Send, Answer::Edit, Answer::KeepReviewing]
     } else {
         &[
             Answer::Send,
-            Answer::Retitle,
+            Answer::Edit,
             Answer::OnlyFiles,
             Answer::KeepReviewing,
         ]
@@ -55,42 +58,89 @@ pub(super) enum Finish {
     Files,
     /// Send it to GitHub.
     Send(Box<PullRequest>),
-    /// Type another title first.
-    Retitle(String),
+    /// Edit its title and its description first.
+    Edit,
     Nothing,
 }
 
-/// Adds to `body` what leaves the computer and where it goes. What Ruvi knows
-/// comes before what others wrote, which is whole and in lists: a row of it
-/// can't look like one of Ruvi's.
-pub(super) fn describe(pull: &PullRequest, body: &mut Body) {
+/// Adds to `body` what leaves the computer and where it goes, after what was
+/// `answered` in the review. What Ruvi knows comes before what others wrote,
+/// which is whole and in parts: a row of it can't look like one of Ruvi's.
+pub(super) fn describe(pull: &PullRequest, answered: Option<String>, body: &mut Body) {
     let to = &pull.to;
     let base = &to.base;
-    let source = to.gets_from.as_ref();
-    let source = source.map(|from| format!(" (this project gets its code from {from})"));
-    let source = source.unwrap_or_default();
-    body.say(format!("To: github.com/{}{source}", to.repository));
-    body.say(match pull.adds_to() {
+    let mut facts: Vec<_> = answered
+        .map(|it| format!("Review: {it}"))
+        .into_iter()
+        .collect();
+    facts.push(format!("To: github.com/{}", to.repository));
+    facts.push(match pull.adds_to() {
         None => format!("Branch: {} into {base}", branch_for(&pull.title)),
-        Some(earlier) => format!(
-            "Adds to: {} into {base} (if merged: a new branch)",
-            earlier.branch
-        ),
+        Some(earlier) => format!("Adds to: {} into {base}", earlier.branch),
     });
+    if pull.adds_to().is_some() {
+        facts.push(format!("Commit: {}", pull.title));
+    }
+    if let OpenedBy::Plugin(plugin) = &pull.opened_by {
+        facts.push(format!("Opened by: {plugin}"));
+    }
+    let is_deleted = |file: &&String| pull.deleted.contains(file);
+    let (deleted, written): (Vec<_>, Vec<_>) = pull.files.iter().partition(is_deleted);
+    facts.extend(named_files(written, "file", "files"));
+    facts.extend(named_files(deleted, "deleted", "deleted"));
+    body.part(DialogLook::Facts, facts);
+    say_what_is_unusual(pull, body);
+    body.say(if pull.adds_to().is_some() {
+        "If the earlier one is merged first, a new one opens:"
+    } else {
+        "What GitHub will show:"
+    });
+    let mut page = vec![pull.title.clone()];
+    // Whole when nobody shows it again before it is on GitHub.
+    let whole = matches!(pull.opened_by, OpenedBy::Plugin(_));
+    if whole && !pull.body.is_empty() {
+        page.push(String::new());
+        page.extend(with_single_gaps(&pull.body));
+    }
+    body.part(DialogLook::Page, page);
+    if pull.text_is_older {
+        body.say(OLDER_TEXT);
+    }
+    if !whole && !pull.body.is_empty() {
+        body.say("It has a description too: GitHub's page shows it.");
+    }
+    body.say("A pull request leaves your files and your branch as they are.");
+}
+
+/// How many `files` there are, and each of them, as one fact.
+fn named_files(files: Vec<&String>, one: &str, more: &str) -> Vec<String> {
+    let count = files.len();
+    let name = |(at, file): (usize, &String)| match (at, count) {
+        (0, 1) => format!("1 {one}: {file}"),
+        (0, _) => format!("{count} {more}: {file}"),
+        _ => format!(": {file}"),
+    };
+    files.into_iter().enumerate().map(name).collect()
+}
+
+/// Adds to `body` what most pull requests don't have.
+fn say_what_is_unusual(pull: &PullRequest, body: &mut Body) {
+    let to = &pull.to;
+    if let Some(from) = &to.gets_from {
+        body.say("This project gets its code from:");
+        body.list([from.clone()]);
+    }
     match pull.continued.as_ref().map(|earlier| earlier.standing) {
         Some(Standing::Merged) => body.say(MERGED),
         Some(Standing::Closed) => body.say(CLOSED),
         Some(Standing::Open) | None => {}
     }
-    match &pull.opened_by {
-        OpenedBy::User => {}
-        OpenedBy::Plugin(plugin) => body.say(format!("Opened by: {plugin}")),
-        OpenedBy::AnyOf(plugins) => {
-            body.say("Opened by: you, on GitHub's page. More than one plugin could:");
-            body.list(plugins.iter().cloned());
-        }
+    if let OpenedBy::AnyOf(plugins) = &pull.opened_by {
+        body.say("You open it on GitHub's page. More than one plugin could:");
+        body.list(plugins.iter().cloned());
     }
     if pull.brings_newest {
+        let base = &to.base;
         body.say(format!(
             "Brings the newest code of {base} into that branch."
         ));
@@ -99,50 +149,47 @@ pub(super) fn describe(pull: &PullRequest, body: &mut Body) {
         body.say("Commits as, which this project says:");
         body.list([email.clone(), name.clone()]);
     }
-    let is_deleted = |file: &&String| pull.deleted.contains(file);
-    let (deleted, written): (Vec<_>, Vec<_>) = pull.files.iter().partition(is_deleted);
-    for (does, files) in [("", written), ("Deletes ", deleted)] {
-        match files.len() {
-            0 => continue,
-            1 => body.say(format!("{does}1 file:")),
-            n => body.say(format!("{does}{n} files:")),
-        }
-        body.list(files.into_iter().cloned());
-    }
-    body.say("Title:");
-    body.list([pull.title.clone()]);
-    describe_text(pull, body);
-    body.say("A pull request leaves your files and your branch as they are.");
 }
 
-/// Adds the description to `body`: whole when nobody shows it again before it
-/// is on GitHub.
-fn describe_text(pull: &PullRequest, body: &mut Body) {
-    if pull.body.is_empty() {
-        return;
+/// The lines of `text`, where any run of blank ones is one empty line between
+/// two others.
+fn with_single_gaps(text: &str) -> Vec<String> {
+    let is_blank = |line: &str| {
+        line.chars()
+            .all(|c| c.is_whitespace() || c == BLANK_PATTERN)
+    };
+    let mut lines: Vec<String> = Vec::new();
+    let mut gap = false;
+    for line in text.lines() {
+        if is_blank(line) {
+            gap = !lines.is_empty();
+            continue;
+        }
+        if std::mem::take(&mut gap) {
+            lines.push(String::new());
+        }
+        lines.push(line.to_owned());
     }
-    if !matches!(pull.opened_by, OpenedBy::Plugin(_)) {
-        body.say("The plugin also wrote a description: GitHub's page shows it.");
-        return;
-    }
-    body.say(if pull.adds_to().is_some() {
-        "Description, if it opens a new one:"
-    } else {
-        "Description:"
-    });
-    let lines = pull.body.lines().filter(|line| !line.trim().is_empty());
-    body.list(lines.map(str::to_owned));
+    lines
 }
 
 pub(super) fn choices(pull: &PullRequest) -> Vec<DialogChoice> {
     let choice = |answer: &Answer| match answer {
         Answer::Send if pull.adds_to().is_some() => {
-            DialogChoice::approve("Add to the pull request")
+            DialogChoice::approve("Add to the pull request").noted("sends the code to GitHub")
         }
-        Answer::Send => DialogChoice::approve("Open a pull request"),
-        Answer::Retitle => DialogChoice::new("Change its title first", Some('e')),
-        Answer::OnlyFiles => DialogChoice::new("Only change my files", Some('f')),
-        Answer::KeepReviewing => DialogChoice::new("Keep reviewing", Some('r')),
+        Answer::Send => {
+            DialogChoice::approve("Open a pull request").noted("sends the code to GitHub")
+        }
+        Answer::Edit => DialogChoice::new("Edit title and description", Some('e'))
+            .noted("then you come back here")
+            .early(),
+        Answer::OnlyFiles => {
+            DialogChoice::new("Only change my files", Some('f')).noted("nothing goes to GitHub")
+        }
+        Answer::KeepReviewing => DialogChoice::new("Keep reviewing", Some('r'))
+            .noted("nothing is sent or changed")
+            .early(),
     };
     answers(pull).iter().map(choice).collect()
 }
@@ -154,7 +201,7 @@ pub(super) fn answer(pull: PullRequest, resolution: DialogResolution) -> Finish 
     };
     match answers(&pull).get(chosen) {
         Some(Answer::Send) => Finish::Send(Box::new(pull)),
-        Some(Answer::Retitle) => Finish::Retitle(pull.title),
+        Some(Answer::Edit) => Finish::Edit,
         Some(Answer::OnlyFiles) => Finish::Files,
         Some(Answer::KeepReviewing) | None => Finish::Nothing,
     }

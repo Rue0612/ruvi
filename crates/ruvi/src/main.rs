@@ -224,6 +224,8 @@ struct RuntimeServices {
     lsp: Option<lsp::sync::LspSync>,
     pending_save: Option<app::pending_save::PendingSave>,
     auto_save: app::auto_save::AutoSave,
+    /// The text of a pull request that the user edits.
+    pull_text: Option<app::pull_text::Editing>,
     /// Foreground shell command (`:!`, `:[range]!`, `:r !`) running on a worker thread.
     programs: app::programs::ProgramState,
     /// Shared bottom-right progress overlay for LSP servers and package jobs.

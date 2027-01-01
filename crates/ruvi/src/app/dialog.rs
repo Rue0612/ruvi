@@ -5,8 +5,9 @@
 //! `<C-n>` / `<C-p>` and `<Tab>` / `<S-Tab>` move, `<CR>` chooses, an
 //! answer's shortcut letter picks it (the yes has the approve key), and
 //! `<Esc>`, `q` or `<C-c>` cancel. Numbers pick nothing. The mouse wheel moves and a click on an answer
-//! picks it. A question longer than the screen is read line by line with the
-//! keys that move, and only cancelling answers it before its last line.
+//! picks it. A question longer than the screen is read line by line with `j` /
+//! `k`, the arrows and the wheel, which don't select there, and only cancelling
+//! answers it before its last line (decision 0163).
 
 mod input;
 

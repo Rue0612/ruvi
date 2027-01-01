@@ -3,6 +3,9 @@
 
 use std::ops::Range;
 
+/// Draws as a space and isn't one: the braille pattern without dots.
+pub const BLANK_PATTERN: char = '\u{2800}';
+
 /// The standard choice dialog: a centered window with a question and a
 /// list of answers, like `vim.ui.select` in a picker. One answer is
 /// selected; the user moves the selection (keys or mouse wheel), confirms
@@ -12,8 +15,8 @@ use std::ops::Range;
 ///
 /// Nothing but cancelling answers it until the whole question was on the
 /// screen ([`DialogSnapshot::shown`]), and every answer too when they scroll
-/// with it. A question longer than the screen scrolls with the keys that move
-/// the selection.
+/// with it. A question longer than the screen has keys that only read it, and
+/// others that select (decision 0163).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DialogSnapshot {
     /// The question in a few words.
@@ -24,8 +27,8 @@ pub struct DialogSnapshot {
     pub kind: DialogKind,
     /// Paragraphs of the question; the renderer wraps them.
     pub body: Vec<String>,
-    /// Which paragraphs are lists, each under the one before it.
-    pub lists: Vec<Range<usize>>,
+    /// Which paragraphs are more than a paragraph, in order.
+    pub parts: Vec<DialogPart>,
     /// The answers, in order. Never empty.
     pub choices: Vec<DialogChoice>,
     /// Index of the selected answer.
@@ -35,6 +38,22 @@ pub struct DialogSnapshot {
     /// How much of the question the user could read so far.
     reading: Reading,
 }
+
+/// What some paragraphs of a question are together. None of their rows can
+/// look like a paragraph of the question's own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DialogLook {
+    /// A list, under the paragraph before it.
+    List,
+    /// Facts, one per paragraph: a name, `: ` and what it is. One without a
+    /// name goes on with the fact before it.
+    Facts,
+    /// A page as others will see it: its title, and then Markdown.
+    Page,
+}
+
+/// The paragraphs in the range, and what they are.
+pub type DialogPart = (Range<usize>, DialogLook);
 
 /// How careful the answer to a [`DialogSnapshot`] needs to be. A frontend
 /// shows it with a mark and words, never with color alone.
@@ -125,19 +144,18 @@ impl Reading {
         }
     }
 
-    /// Moves one row down. `false` at the end of the scrollable region.
-    /// Never past a row that was not drawn, however many keys come before a
-    /// frame.
-    fn down(&mut self) -> bool {
+    /// Moves one row down, never past a row that was not drawn, however
+    /// many keys come before a frame.
+    fn down(&mut self) {
         let Some(window) = self.window else {
-            return false;
+            return;
         };
         let next = DialogWindow {
             first: self.top,
             ..window
         };
         if next.at_end() {
-            return false;
+            return;
         }
         let limit = if self.done {
             window.scroll_total().saturating_sub(window.visible)
@@ -145,14 +163,11 @@ impl Reading {
             self.seen
         };
         self.top = (self.top + 1).min(limit);
-        true
     }
 
-    /// Moves one row up. `false` at the start of the scrollable region.
-    fn up(&mut self) -> bool {
-        let moved = self.top > 0;
+    /// Moves one row up.
+    fn up(&mut self) {
         self.top = self.top.saturating_sub(1);
-        moved
     }
 
     /// Adjusts `top` so `row` is visible inside the last drawn window.
@@ -184,6 +199,12 @@ pub struct DialogChoice {
     /// Says yes: the host shows the approve key on it
     /// ([`DialogSnapshot::bind_approve`]).
     pub approve: bool,
+    /// What happens then, in a few words beside the label; empty for a label
+    /// that says it all.
+    pub note: String,
+    /// Whether its letter and a click pick it before the whole question was
+    /// on the screen: only for one that does nothing the question is about.
+    pub early: bool,
 }
 
 impl DialogChoice {
@@ -194,7 +215,23 @@ impl DialogChoice {
             label: label.into(),
             shortcut,
             approve: false,
+            note: String::new(),
+            early: false,
         }
+    }
+
+    /// The same answer, which says what happens then.
+    #[must_use]
+    pub fn noted(mut self, note: impl Into<String>) -> Self {
+        self.note = note.into();
+        self
+    }
+
+    /// The same answer, before the question was read too.
+    #[must_use]
+    pub const fn early(mut self) -> Self {
+        self.early = true;
+        self
     }
 
     /// The answer the approve key picks: the yes of a question.
@@ -224,12 +261,16 @@ impl DialogChoice {
 /// the mouse by the host.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DialogInput {
-    /// Read the next line of a long question, or select the next answer
-    /// (wraps around) at its end.
+    /// Read the next line of a question longer than the screen; in any other,
+    /// the same as [`DialogInput::SelectNext`].
     Next,
-    /// Select the previous answer (wraps around), or read the previous line
-    /// of a long question from the first answer.
+    /// Read the previous line of a question longer than the screen; in any
+    /// other, the same as [`DialogInput::SelectPrev`].
     Prev,
+    /// Select the next answer (wraps around).
+    SelectNext,
+    /// Select the previous answer (wraps around).
+    SelectPrev,
     /// Answer with the selected choice.
     Confirm,
     /// Answer with the cancel choice.
@@ -267,7 +308,7 @@ impl DialogSnapshot {
             asker: None,
             kind: DialogKind::Plain,
             body,
-            lists: Vec::new(),
+            parts: Vec::new(),
             choices,
             selected: cancel,
             cancel,
@@ -277,8 +318,15 @@ impl DialogSnapshot {
 
     /// The same dialog with the paragraphs of each of `lists` as a list.
     #[must_use]
-    pub fn with_lists(mut self, lists: Vec<Range<usize>>) -> Self {
-        self.lists = lists;
+    pub fn with_lists(self, lists: Vec<Range<usize>>) -> Self {
+        let lists = lists.into_iter().map(|list| (list, DialogLook::List));
+        self.with_parts(lists.collect())
+    }
+
+    /// The same dialog with `parts`, which don't overlap.
+    #[must_use]
+    pub fn with_parts(mut self, parts: Vec<DialogPart>) -> Self {
+        self.parts = parts;
         self
     }
 
@@ -367,16 +415,14 @@ impl DialogSnapshot {
         if len == 0 {
             return DialogOutcome::Open;
         }
-        let answers = matches!(
-            input,
-            DialogInput::Confirm | DialogInput::Pick(_) | DialogInput::Shortcut(_)
-        );
-        if answers && !self.reading.done {
+        if !self.reading.done && !self.may_come_early(input) {
             return DialogOutcome::Open;
         }
         match input {
-            DialogInput::Next => self.step_next(len),
-            DialogInput::Prev => self.step_prev(len),
+            DialogInput::Next if self.reads() => self.reading.down(),
+            DialogInput::Prev if self.reads() => self.reading.up(),
+            DialogInput::Next | DialogInput::SelectNext => self.select_step(1),
+            DialogInput::Prev | DialogInput::SelectPrev => self.select_step(len - 1),
             DialogInput::Confirm => {
                 let selected = self.selected.min(len - 1);
                 if self.selected_on_screen(selected) {
@@ -396,6 +442,18 @@ impl DialogSnapshot {
         DialogOutcome::Open
     }
 
+    /// Whether `input` works before the whole question was on the screen: one
+    /// that reads or cancels does, and one that picks an early answer.
+    fn may_come_early(&self, input: DialogInput) -> bool {
+        let early = |choice: Option<&DialogChoice>| choice.is_some_and(|it| it.early);
+        match input {
+            DialogInput::Confirm => false,
+            DialogInput::Pick(index) => early(self.choices.get(index)),
+            DialogInput::Shortcut(key) => early(self.choices.iter().find(|it| it.takes(key))),
+            _ => true,
+        }
+    }
+
     /// Whether the last frame drew the answer at `selected`; if not, scrolls
     /// to it. Answers outside the scrollable region are always drawn.
     fn selected_on_screen(&mut self, selected: usize) -> bool {
@@ -408,50 +466,24 @@ impl DialogSnapshot {
         shown
     }
 
-    fn step_next(&mut self, len: usize) {
-        if !self.reading.done {
-            let _ = self.reading.down();
-            return;
-        }
-        if let Some(window) = self.reading.window.filter(|w| w.is_unified()) {
-            let choice_row = |idx: usize| window.scroll_total().saturating_sub(len) + idx;
-            let cur_row = choice_row(self.selected);
-            if cur_row >= self.reading.top + window.visible {
-                let _ = self.reading.down();
-            } else {
-                self.selected = (self.selected + 1) % len;
-                self.reading.follow_row(choice_row(self.selected));
-            }
-            return;
-        }
-        if !self.reading.down() {
-            self.selected = (self.selected + 1) % len;
-        }
+    /// Whether the keys that move read the question: it is longer than the
+    /// screen, or was not drawn yet. They never select there, because a key
+    /// too many at its end would leave the safe answer.
+    fn reads(&self) -> bool {
+        let whole = |window: DialogWindow| window.visible >= window.scroll_total();
+        !self.reading.window.is_some_and(whole)
     }
 
-    fn step_prev(&mut self, len: usize) {
+    /// Selects the answer `by` places on, once the question was read.
+    fn select_step(&mut self, by: usize) {
         if !self.reading.done {
-            let _ = self.reading.up();
             return;
         }
+        let len = self.choices.len();
+        self.selected = (self.selected + by) % len;
         if let Some(window) = self.reading.window.filter(|w| w.is_unified()) {
-            let choice_row = |idx: usize| window.scroll_total().saturating_sub(len) + idx;
-            let cur_row = choice_row(self.selected);
-            if self.selected == 0 {
-                if !self.reading.up() {
-                    self.selected = len - 1;
-                    self.reading.follow_row(choice_row(self.selected));
-                }
-            } else if cur_row >= self.reading.top + window.visible {
-                let _ = self.reading.up();
-            } else {
-                self.selected -= 1;
-                self.reading.follow_row(choice_row(self.selected));
-            }
-            return;
-        }
-        if self.selected > 0 || !self.reading.up() {
-            self.selected = (self.selected + len - 1) % len;
+            let first = window.scroll_total().saturating_sub(len);
+            self.reading.follow_row(first + self.selected);
         }
     }
 }
