@@ -7,6 +7,7 @@ use ruvi_core::layout::Rect;
 use unicode_width::UnicodeWidthStr;
 
 use super::*;
+use crate::tui::FrameSerializer;
 use crate::ui::PluginRole;
 use crate::ui::flow::{
     CardsFrame, WaitingCards, cards_canvas, map_canvas, render_cards, render_map_tab,
@@ -250,7 +251,8 @@ fn without_blocks_each_text_keeps_the_color_of_its_style() {
     let state = drawn.cell("Asks state", 0);
     assert_eq!(state.fg, theme.plugin_fg(PluginRole::Warn));
     assert_eq!(state.bg, theme.map.node_bg);
-    assert_eq!(drawn.glyph("Asks", 1), BAR);
+    assert_eq!(drawn.glyph("Asks", 1), WAITING_BAR);
+    assert_eq!(drawn.glyph("Calm", 1), BAR);
 }
 
 /// A map of `First`, selected, `Second` and `Third`, with Ruvi's `marks`.
@@ -399,4 +401,48 @@ fn an_answered_removed_file_is_calm() {
     let kind = drawn.cell("Second state", 0);
     assert_eq!(kind.fg, muted_on(theme.map.node_bg, &theme));
     assert!(!kind.modifiers.contains(CellModifiers::BOLD));
+}
+
+#[test]
+fn waiting_cards_and_styled_warnings_have_non_color_markers() {
+    for (theme, left, calm_bar) in [(blocks(), 2, BLOCK_BAR), (UiTheme::default(), 1, BAR)] {
+        let drawn = board(&theme, false);
+        assert_eq!(drawn.glyph("Asks", left), WAITING_BAR);
+        assert_eq!(drawn.glyph("Calm", left), calm_bar);
+
+        let waiting = drawn.cell("Asks", 0).modifiers;
+        assert!(waiting.contains(CellModifiers::UNDERLINE | CellModifiers::MARKED_SUBTLE));
+        assert!(!waiting.contains(CellModifiers::MARKED));
+
+        let selected = drawn.cell("Picked", 0).modifiers;
+        assert!(selected.contains(CellModifiers::BOLD | CellModifiers::MARKED));
+
+        let calm = drawn.cell("Calm", 0).modifiers;
+        assert!(!calm.contains(CellModifiers::UNDERLINE));
+        assert!(!calm.contains(CellModifiers::MARKED));
+
+        assert!(
+            drawn
+                .cell("Asks state", 0)
+                .modifiers
+                .contains(CellModifiers::BOLD)
+        );
+
+        let mut no_color = FrameSerializer::with_no_color(true);
+        let out = std::str::from_utf8(no_color.serialize(&drawn.0)).unwrap();
+        assert!(out.contains(WAITING_BAR), "missing waiting bar in NO_COLOR");
+        assert!(
+            out.contains(";4m") || out.contains("\x1b[4m"),
+            "no underline"
+        );
+        assert!(out.contains(";7m") || out.contains("\x1b[7m"), "no reverse");
+    }
+
+    let plain = UiTheme::default();
+    let (_, warn_mod) = Ink::Styled.of(FlowStyle::Warn, plain.map.node_bg, &plain);
+    let (_, risk_mod) = Ink::Styled.of(FlowStyle::Risk, plain.map.node_bg, &plain);
+    let (_, info_mod) = Ink::Styled.of(FlowStyle::Info, plain.map.node_bg, &plain);
+    assert_eq!(warn_mod, CellModifiers::BOLD);
+    assert_eq!(risk_mod, CellModifiers::BOLD);
+    assert_eq!(info_mod, CellModifiers::NONE);
 }

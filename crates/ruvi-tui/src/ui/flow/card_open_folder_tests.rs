@@ -6,6 +6,8 @@ use ruvi_core::flow::{
 use ruvi_core::layout::Rect;
 
 use super::*;
+use crate::tui::FrameSerializer;
+use crate::ui::flow::card_ink::WAITING_BAR;
 use crate::ui::flow::{cards_canvas, render_cards};
 use crate::ui::grid::Cell;
 use crate::ui::render::contrast::{LEAST_CONTRAST, contrast};
@@ -277,5 +279,63 @@ fn every_text_of_a_folder_reads_in_both_kinds_of_theme() {
                 assert!(found >= LEAST_CONTRAST, "{text} with {on}: {found}");
             }
         }
+    }
+}
+
+#[test]
+fn waiting_heading_bars_have_distinct_glyph_and_modifiers() {
+    let mut nodes = team();
+    nodes.push(agent("three", "Marks"));
+
+    for (theme, calm_bar) in [(blocks(), BLOCK_BAR), (UiTheme::default(), BAR)] {
+        let calm = Drawn::new(nodes.clone(), "Save", area(100, 24), &theme);
+        let save_row = calm.at("Save").0;
+        for row in [save_row, save_row + 1] {
+            let cell = calm.0.get(row, 2).unwrap();
+            assert_eq!(calm.0.resolve_grapheme(&cell.grapheme), calm_bar);
+            assert_eq!(cell.modifiers, CellModifiers::NONE);
+        }
+
+        let waiting = Drawn::new(nodes.clone(), "Marks", area(100, 24), &theme);
+        let marks_row = waiting.at("Marks").0;
+        for row in [marks_row, marks_row + 1] {
+            let cell = waiting.0.get(row, 2).unwrap();
+            assert_eq!(waiting.0.resolve_grapheme(&cell.grapheme), WAITING_BAR);
+            assert_eq!(
+                cell.modifiers,
+                CellModifiers::BOLD | CellModifiers::UNDERLINE
+            );
+        }
+
+        let mut no_color = FrameSerializer::with_no_color(true);
+        let out = std::str::from_utf8(no_color.serialize(&waiting.0)).unwrap();
+        assert!(out.contains(WAITING_BAR), "missing waiting heading bar");
+    }
+
+    let base_themes = [
+        (
+            "default",
+            UiTheme {
+                bg: Color::Rgb(30, 30, 46),
+                ..UiTheme::default()
+            },
+        ),
+        (
+            "high-contrast",
+            UiTheme {
+                bg: Color::Rgb(0, 0, 0),
+                ..UiTheme::high_contrast_transparent()
+            },
+        ),
+    ];
+    for (name, theme) in base_themes {
+        let waiting = Drawn::new(nodes.clone(), "Marks", area(100, 24), &theme);
+        let marks_row = waiting.at("Marks").0;
+        let bar = waiting.0.get(marks_row, 2).unwrap();
+        let ratio = contrast(bar.fg, bar.bg).unwrap();
+        assert!(
+            ratio >= 3.0,
+            "{name} waiting heading bar contrast was {ratio:.2}:1"
+        );
     }
 }

@@ -17,6 +17,8 @@ use super::cards::{BAR, text_color};
 
 /// The bar of a card in blocks, half a cell wide.
 pub(super) const BLOCK_BAR: &str = "▌";
+/// The bar of a card that waits for the user (non-color cue).
+pub(super) const WAITING_BAR: &str = "║";
 
 /// How far the background of a muted card is from the map's to a card's, in
 /// thousandths.
@@ -53,7 +55,7 @@ impl Ink {
             (Self::Calm, _) if warns => theme.fg,
             (Self::Calm, _) => muted_on(bg, theme),
         };
-        let weight = if warns && self != Self::Styled {
+        let weight = if warns {
             CellModifiers::BOLD
         } else {
             CellModifiers::NONE
@@ -73,6 +75,8 @@ pub(super) struct Paint {
     /// What is behind the bar. Behind half a cell, the map's own background
     /// is a gap between the bar and the block.
     pub(super) bar_bg: Color,
+    /// Whether the card waits for the user.
+    pub(super) waits: bool,
 }
 
 impl Paint {
@@ -89,15 +93,23 @@ impl Paint {
         } else {
             (Ink::Calm, own)
         };
+        let bar = if waits {
+            WAITING_BAR
+        } else if blocks {
+            BLOCK_BAR
+        } else {
+            BAR
+        };
         Self {
             bg,
             ink: if blocks { ink } else { Ink::Styled },
-            bar: if blocks { BLOCK_BAR } else { BAR },
+            bar,
             bar_bg: if blocks && (selected || waits) {
                 theme.bg
             } else {
                 bg
             },
+            waits,
         }
     }
 }
@@ -158,11 +170,14 @@ pub(super) fn title_style(
     } else {
         paint.ink.plain(theme)
     };
-    let weight = match paint.ink {
+    let mut weight = match paint.ink {
         _ if b.selected => CellModifiers::BOLD | CellModifiers::MARKED,
         Ink::Styled => CellModifiers::NONE,
         Ink::Calm | Ink::Block(_) => CellModifiers::BOLD,
     };
+    if !b.selected && paint.waits {
+        weight |= CellModifiers::UNDERLINE | CellModifiers::MARKED_SUBTLE;
+    }
     (color, weight)
 }
 

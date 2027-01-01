@@ -11,7 +11,7 @@ use crate::ui::render::UiTheme;
 use crate::ui::sanitize::sanitize_text;
 
 use super::card_folder::folder_tint;
-use super::card_ink::{BLOCK_BAR, Ink};
+use super::card_ink::{BLOCK_BAR, Ink, WAITING_BAR};
 use super::card_links::faint;
 use super::card_more::draw_more;
 use super::card_pen::Pen;
@@ -91,9 +91,9 @@ fn draw_mine(map: &MapLayout, canvas: Canvas, grid: &mut CellGrid, theme: &UiThe
     };
     let mine = boxes.take_while(|b| self::heading(b).is_none());
     let end = mine.map(|b| b.y + b.height).max().unwrap_or(0);
-    let style = (bar_color(card, theme), theme.bg, CellModifiers::NONE);
+    let (glyph, style) = bar_of(card, theme);
     for y in heading.y + 1..end {
-        put(grid, canvas, (heading.x, y), bar(theme), style);
+        put(grid, canvas, (heading.x, y), glyph, style);
     }
 }
 
@@ -103,8 +103,22 @@ fn heading(b: &MapBox) -> Option<(&MapBox, &FlowCardState)> {
     (card.border == FlowBorder::Heading).then_some((b, card))
 }
 
-const fn bar(theme: &UiTheme) -> &'static str {
-    if theme.map.blocks { BLOCK_BAR } else { BAR }
+/// The glyph and style of a heading's bar. A waiting heading uses a distinct
+/// bar glyph and bold underline so its state is clear without color.
+fn bar_of(card: &FlowCardState, theme: &UiTheme) -> (&'static str, Style) {
+    let glyph = if card.waits {
+        WAITING_BAR
+    } else if theme.map.blocks {
+        BLOCK_BAR
+    } else {
+        BAR
+    };
+    let mods = if card.waits {
+        CellModifiers::BOLD | CellModifiers::UNDERLINE
+    } else {
+        CellModifiers::NONE
+    };
+    (glyph, (bar_color(card, theme), theme.bg, mods))
 }
 
 /// The color of the bar of a heading, which says that it waits.
@@ -184,8 +198,8 @@ pub(super) fn draw_heading(
         let selected = theme.map.selected_bg;
         let style = (theme.fg, selected, CellModifiers::NONE);
         fill((b.x..b.x + b.width, b.y), " ", style, canvas, grid);
-        let style = (bar_color(card, theme), theme.bg, CellModifiers::NONE);
-        put(grid, canvas, (b.x, b.y), bar(theme), style);
+        let (glyph, style) = bar_of(card, theme);
+        put(grid, canvas, (b.x, b.y), glyph, style);
         (Ink::Block(theme.map.selected_fg), selected)
     } else {
         (Ink::Styled, theme.bg)

@@ -6,8 +6,10 @@ use ruvi_core::flow::{
 use ruvi_core::layout::Rect;
 use unicode_width::UnicodeWidthStr;
 
+use crate::tui::FrameSerializer;
+use crate::ui::flow::folder_row::OPEN_TAB_MARK;
 use crate::ui::flow::{CardsFrame, cards_canvas, hit_test_cards, render_cards};
-use crate::ui::grid::{Cell, CellGrid, Color};
+use crate::ui::grid::{Cell, CellGrid, CellModifiers, Color};
 use crate::ui::render::UiTheme;
 
 const CYAN: Color = Color::Rgb(47, 212, 255);
@@ -170,7 +172,7 @@ const SIDE: MapFoldersLayout = MapFoldersLayout::Side;
 fn the_open_folder_is_the_tab_joined_to_its_ground() {
     let drawn = Drawn::new("harness agent 0", TABS, (100, 24));
     let titles =
-        "   ruvi                     harness                  github                   terminal";
+        "   ruvi                     ● harness                github                   terminal";
     assert_eq!(drawn.row(2), titles);
     // Nothing is cut in the middle of a word: what has no room is left out.
     let lines = "   4 teams  ▲ 3             4 teams  ▲ 3             4 teams  ▲ 3             4 teams  ▲ 3";
@@ -252,4 +254,36 @@ fn the_folders_that_do_not_fit_are_named_over_the_others() {
     assert!(drawn.row(1).ends_with("terminal ▸"), "{}", drawn.row(1));
     let drawn = Drawn::new("harness agent 0", SIDE, (100, 14));
     assert!(drawn.row(1).contains("terminal ▸"), "{}", drawn.row(1));
+}
+
+#[test]
+fn unfocused_open_tab_has_marker_and_underline_while_selected_keeps_marked() {
+    let unfocused = Drawn::new("harness agent 0", TABS, (100, 24));
+    let open_mark = unfocused.cell(&format!("{OPEN_TAB_MARK} harness"));
+    let open_title = unfocused.cell("harness");
+    let expected_open =
+        CellModifiers::BOLD | CellModifiers::UNDERLINE | CellModifiers::MARKED_SUBTLE;
+    assert_eq!(open_mark.modifiers, expected_open);
+    assert_eq!(open_title.modifiers, expected_open);
+    assert!(!open_title.modifiers.contains(CellModifiers::MARKED));
+
+    let closed = unfocused.cell("ruvi");
+    assert_eq!(closed.modifiers, CellModifiers::BOLD);
+    assert!(!unfocused.row(2).contains(&format!("{OPEN_TAB_MARK} ruvi")));
+
+    let mut no_color = FrameSerializer::with_no_color(true);
+    let out = std::str::from_utf8(no_color.serialize(&unfocused.grid)).unwrap();
+    assert!(out.contains(&format!("{OPEN_TAB_MARK} harness")));
+
+    let selected = Drawn::new("harness", TABS, (100, 24));
+    let sel_title = selected.cell("harness");
+    assert_eq!(
+        sel_title.modifiers,
+        CellModifiers::BOLD | CellModifiers::MARKED
+    );
+    assert!(
+        !selected
+            .row(2)
+            .contains(&format!("{OPEN_TAB_MARK} harness"))
+    );
 }

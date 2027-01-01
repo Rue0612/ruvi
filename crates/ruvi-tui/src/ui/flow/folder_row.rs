@@ -22,6 +22,8 @@ use super::map::{Canvas, put};
 const TAB_PAD: usize = 2;
 /// Between two lines of a card, which a tab has in one row.
 const BETWEEN_LINES: &str = "  ";
+/// Non-color active indicator for an unfocused open folder tab.
+pub(super) const OPEN_TAB_MARK: &str = "●";
 
 /// The part of `canvas` where the open folder scrolls, which nothing around
 /// it covers.
@@ -114,12 +116,19 @@ pub(super) fn draw_tab_of_row(
         bg,
         ink,
     };
+    let is_unfocused_open = !b.selected && b.kind == MapBoxKind::OpenTab;
     let marked = if b.selected {
         CellModifiers::BOLD | CellModifiers::MARKED
+    } else if is_unfocused_open {
+        CellModifiers::BOLD | CellModifiers::UNDERLINE | CellModifiers::MARKED_SUBTLE
     } else {
         CellModifiers::BOLD
     };
-    pen.write(&b.title, plain, marked);
+    if is_unfocused_open {
+        pen.write(&format!("{OPEN_TAB_MARK} {}", b.title), plain, marked);
+    } else {
+        pen.write(&b.title, plain, marked);
+    }
     pen.at = (b.x + TAB_PAD, b.y + 1);
     draw_lines(&mut pen, card, theme);
 }

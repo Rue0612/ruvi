@@ -1,5 +1,9 @@
 use super::*;
+use crate::tui::FrameSerializer;
+use crate::ui::flow::card_ink::WAITING_BAR;
 use crate::ui::flow::card_text::{PROGRESS_EMPTY, PROGRESS_FILLED};
+use crate::ui::flow::folder_row::OPEN_TAB_MARK;
+use ruvi_core::flow::map::MapFoldersLayout;
 
 fn linearize(channel: u8) -> f64 {
     let s = f64::from(channel) / 255.0;
@@ -224,5 +228,156 @@ fn default_and_muted_link_labels_meet_wcag_aa_text_contrast() {
                 "{theme_name} {case_name} contrast was {ratio:.2}:1, expected >= 4.5:1"
             );
         }
+    }
+}
+
+fn waiting_agent(id: &str) -> FlowNodeState {
+    let card = FlowCardState {
+        label: "AGENT".to_owned(),
+        style: FlowStyle::Warn,
+        waits: true,
+        status: Some(span("▲ needs you", FlowStyle::Warn)),
+        lines: vec![vec![
+            span("● c-1 ", FlowStyle::Info),
+            span("▲ c-2 ", FlowStyle::Warn),
+        ]],
+        ..FlowCardState::default()
+    };
+    node(id, id, card)
+}
+
+fn calm_agent(id: &str) -> FlowNodeState {
+    let card = FlowCardState {
+        label: "AGENT".to_owned(),
+        style: FlowStyle::Info,
+        lines: vec![vec![span("● c-3 ", FlowStyle::Info)]],
+        ..FlowCardState::default()
+    };
+    node(id, id, card)
+}
+
+#[test]
+fn waiting_cards_and_status_symbols_meet_contrast_and_no_color_distinction() {
+    const CATPPUCCIN_BASE: Color = Color::Rgb(30, 30, 46);
+    const HIGH_CONTRAST_BASE: Color = Color::Rgb(0, 0, 0);
+
+    let store = store(
+        vec![
+            project("hub"),
+            waiting_agent("wait-card"),
+            calm_agent("calm-card"),
+        ],
+        "hub",
+    );
+    let themes = [
+        ("default", UiTheme::default(), CATPPUCCIN_BASE),
+        (
+            "high-contrast",
+            UiTheme::high_contrast_transparent(),
+            HIGH_CONTRAST_BASE,
+        ),
+    ];
+
+    for (name, base_theme, base_bg) in themes {
+        for blocks in [false, true] {
+            let mut theme = base_theme.clone();
+            theme.map.blocks = blocks;
+            let drawn = draw_with_theme(&store, &MapView::default(), AREA, &[], &theme);
+
+            let bar_cell = drawn.cell(WAITING_BAR);
+            let bar_bg = match bar_cell.bg {
+                Color::Reset => base_bg,
+                c => c,
+            };
+            let bar_ratio = contrast_ratio(bar_cell.fg, bar_bg);
+            assert!(
+                bar_ratio >= 3.0,
+                "{name} (blocks={blocks}) waiting bar contrast was {bar_ratio:.2}:1"
+            );
+
+            let wait_title = drawn.cell("wait-card");
+            assert!(
+                wait_title
+                    .modifiers
+                    .contains(CellModifiers::UNDERLINE | CellModifiers::MARKED_SUBTLE)
+            );
+            assert!(!wait_title.modifiers.contains(CellModifiers::MARKED));
+
+            let calm_title = drawn.cell("calm-card");
+            assert!(!calm_title.modifiers.contains(CellModifiers::UNDERLINE));
+            assert!(!calm_title.modifiers.contains(CellModifiers::MARKED));
+
+            for symbol in ["▲ c-2", "● c-3"] {
+                let sym = drawn.cell(symbol);
+                let sym_bg = match sym.bg {
+                    Color::Reset => base_bg,
+                    c => c,
+                };
+                let ratio = contrast_ratio(sym.fg, sym_bg);
+                assert!(
+                    ratio >= 3.0,
+                    "{name} (blocks={blocks}) {symbol} contrast was {ratio:.2}:1"
+                );
+            }
+            assert!(
+                drawn.cell("▲ c-2").modifiers.contains(CellModifiers::BOLD),
+                "{name} (blocks={blocks}) warn span must be bold"
+            );
+
+            let mut no_color = FrameSerializer::with_no_color(true);
+            let out = std::str::from_utf8(no_color.serialize(&drawn.grid)).unwrap();
+            assert!(out.contains(WAITING_BAR), "{name} missing waiting bar");
+            assert!(out.contains("▲ c-2"), "{name} missing warn symbol");
+            assert!(out.contains("● c-3"), "{name} missing info symbol");
+        }
+    }
+}
+
+#[test]
+fn unfocused_open_tab_marker_meets_non_text_contrast() {
+    let mut nodes = Vec::new();
+    for (at, id) in ["ruvi", "harness"].iter().enumerate() {
+        let map = (at > 0).then(|| (*id).to_owned());
+        let folder = FlowCardState {
+            label: "PROJECT".to_owned(),
+            border: FlowBorder::OpenFolder,
+            map: map.clone(),
+            ..FlowCardState::default()
+        };
+        nodes.push(node(id, id, folder));
+        let child = FlowCardState {
+            map,
+            style: FlowStyle::Info,
+            ..FlowCardState::default()
+        };
+        nodes.push(node(&format!("{id}-child"), &format!("{id}-child"), child));
+    }
+    let spec = FlowOpenSpec {
+        map_folders: vec!["ruvi".to_owned(), "harness".to_owned()],
+        nodes,
+        layout: FlowLayout::Around,
+        ..FlowOpenSpec::default()
+    };
+    let mut store = FlowStore::new();
+    let id = store.open("p", spec).unwrap();
+    let session = store.get_mut(id).unwrap();
+    let mut view = MapView {
+        folders: MapFoldersLayout::Tabs,
+        ..MapView::default()
+    };
+    let _ = view.select(session, "harness");
+    let _ = view.select(session, "harness-child");
+
+    for (name, theme) in [
+        ("default", UiTheme::default()),
+        ("high-contrast", UiTheme::high_contrast_transparent()),
+    ] {
+        let drawn = draw_with_theme(&store, &view, AREA, &[], &theme);
+        let marker = drawn.cell(&format!("{OPEN_TAB_MARK} harness"));
+        let ratio = contrast_ratio(marker.fg, marker.bg);
+        assert!(
+            ratio >= 3.0,
+            "{name} open-tab marker contrast was {ratio:.2}:1, expected >= 3.0:1"
+        );
     }
 }
