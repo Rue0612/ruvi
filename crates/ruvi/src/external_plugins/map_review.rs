@@ -28,6 +28,7 @@ use super::pull_read::{ONLY_READ, nodes_of};
 use super::review::PluginReviews;
 use super::review_actions::{
     ACCEPT_HUNK, FINISH, QUIT, REJECT_HUNK, REJECT_HUNK_BECAUSE, ReviewCommand, SET_TITLE,
+    TOGGLE_VIEW,
 };
 use super::review_reasons::{NEEDS_REASON, REJECT_HUNK_PREFILL};
 
@@ -114,6 +115,8 @@ pub(super) fn render_map_bar(
         (true, _) => STARTS,
     };
     let mut shown = vec![(keys.enter.clone(), does)];
+    let look = review.and_then(|id| reviews.other_look(id));
+    shown.extend(look.map(|does| (keys.look.clone(), does)));
     shown.extend(bar_keys(session, &keys.kept));
     shown.retain(|(key, _)| !key.is_empty());
     // A step stands for all its places: the bar names the selected one.
@@ -198,6 +201,9 @@ impl PluginUi {
         let is_read = self.reviews.is_read_only(review);
         match id {
             FINISH => return self.ask_or_finish(review, editor, false),
+            TOGGLE_VIEW if is_read => {
+                return ReviewCommand::Done(self.switch_look(review, editor));
+            }
             QUIT if is_read => return ReviewCommand::Done(self.quit_reading(review, editor)),
             ACCEPT_HUNK | REJECT_HUNK | REJECT_HUNK_BECAUSE => {}
             _ if is_read => return ReviewCommand::Done(Some(ONLY_READ.to_owned())),

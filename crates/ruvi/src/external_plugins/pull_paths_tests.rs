@@ -88,8 +88,8 @@ pub(in crate::external_plugins) fn code() -> PullRequestCode {
 
 /// An explained pull request on the screen.
 pub(in crate::external_plugins) struct Explaining {
-    ui: PluginUi,
-    editor: EditorState,
+    pub(in crate::external_plugins) ui: PluginUi,
+    pub(in crate::external_plugins) editor: EditorState,
 }
 
 impl Explaining {
@@ -105,7 +105,7 @@ impl Explaining {
         self.ui.reviews.reading(self.review()).unwrap()
     }
 
-    fn review(&self) -> u64 {
+    pub(in crate::external_plugins) fn review(&self) -> u64 {
         self.ui.reviews.store().sessions()[0].id
     }
 
@@ -117,25 +117,25 @@ impl Explaining {
         self.ui.flows.sessions()[0].paths.as_ref().unwrap()
     }
 
-    fn root(&self) -> &FlowNodeState {
+    pub(in crate::external_plugins) fn root(&self) -> &FlowNodeState {
         &self.ui.flows.sessions()[0].nodes[0]
     }
 
-    fn node(&self, id: &str) -> &FlowNodeState {
+    pub(in crate::external_plugins) fn node(&self, id: &str) -> &FlowNodeState {
         let mut nodes = self.ui.flows.sessions()[0].nodes.iter();
         nodes.find(|node| node.id == id).unwrap()
     }
 
-    fn enter(&mut self) {
+    pub(in crate::external_plugins) fn enter(&mut self) {
         assert_eq!(self.ui.map_command(ENTER, &mut self.editor), None);
     }
 
-    fn shown(&self) -> &str {
+    pub(in crate::external_plugins) fn shown(&self) -> &str {
         let code = self.ui.maps.code_in(self.editor.active_tab_id()).unwrap();
         &self.node(&code.node).title
     }
 
-    fn answer(&mut self, id: &str, args: &str) -> ReviewCommand {
+    pub(in crate::external_plugins) fn answer(&mut self, id: &str, args: &str) -> ReviewCommand {
         let long_ago = Instant::now().checked_sub(Duration::from_secs(5)).unwrap();
         self.ui.note_code_shown(&self.editor, long_ago);
         self.ui.review_command(id, args, &mut self.editor)

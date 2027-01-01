@@ -14,6 +14,17 @@ pub enum DefaultMinimap {
     WholeMap,
 }
 
+/// What the map of an explained pull request starts with (`review_map`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReviewMap {
+    /// When something happens, then its steps.
+    #[default]
+    Steps,
+    /// Its files by folder.
+    Folders,
+}
+
 /// How j and k move in a plugin's chat (`chat_move`, decision 0032).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

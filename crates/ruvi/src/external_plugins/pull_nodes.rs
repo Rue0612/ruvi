@@ -259,7 +259,7 @@ pub(super) fn map_of(session: &ReviewSession, reading: &PullReading) -> FlowOpen
     let sums = session.files.iter().map(line_counts);
     let (added, removed) = sums.fold((0, 0), |sum, file| (sum.0 + file.0, sum.1 + file.1));
     let files = session.files.len();
-    let counts = match &reading.explained {
+    let counts = match reading.steps() {
         Some(explained) => format!(
             "{}, {} changed",
             counted(explained.steps.len(), "step"),
@@ -271,9 +271,9 @@ pub(super) fn map_of(session: &ReviewSession, reading: &PullReading) -> FlowOpen
             reading.base
         ),
     };
-    // An explained one has its title over the map, and where it goes.
-    let is_explained = reading.explained.is_some();
-    let subject = if is_explained {
+    // With steps, its title is over the map, and where it goes.
+    let has_steps = reading.steps().is_some();
+    let subject = if has_steps {
         ABOUT.to_owned()
     } else {
         start_of(&reading.subject, SUBJECT_CHARS)
@@ -284,7 +284,7 @@ pub(super) fn map_of(session: &ReviewSession, reading: &PullReading) -> FlowOpen
     let base = (!reading.is_usual_base).then_some(OTHER_BASE);
     let ours = base.into_iter().chain([ONLY_READING]);
     let ours = ours.map(|line| (From::Ruvi, line.to_owned()));
-    let count = is_explained.then(|| (From::Ruvi, counts.clone()));
+    let count = has_steps.then(|| (From::Ruvi, counts.clone()));
     let body = rest.into_iter().chain(count).chain(about(reading));
     let body: Vec<_> = body.chain(ours).collect();
     let title = start_of(&reading.subject, SUBJECT_CHARS);

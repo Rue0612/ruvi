@@ -373,6 +373,7 @@ The keys are in `[keymaps.pull_requests]`, with the actions `pull_requests.next`
 - `<CR>` on the first box — Start: shows the first file that waits. On another box, shows that file
 - `y` — It looks good. Goes to the next file that waits, once the whole change was on the screen
 - `n` — It needs a change: asks why, and goes to the next
+- `s` — With an explanation: switch between its steps and the files by folder. The same file stays open, and your answers stay. `review_map` in `config.toml` says which comes first
 - `q` — Back to the map, and from there closes the pull request
 - `<leader>hf` — Show your notes: how many files look good, which need a change and why. It opens by itself after the last file. Copy the notes, or open the pull request in your browser
 - `<leader>hq` — Close the pull request

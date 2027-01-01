@@ -22,6 +22,7 @@ use super::pull_steps::Explained;
 use super::review::PluginReviews;
 use super::review_actions::Tally;
 use super::review_runs::when_in;
+use crate::config::ReviewMap;
 
 /// The command that gets one (`:pullrequest {number} [base]`).
 pub(crate) const READ: &str = "pull_request.read";
@@ -64,6 +65,8 @@ pub(super) struct PullReading {
     pub(super) introduction: Option<String>,
     /// Its steps, when its author's agent explained it (decision 0093).
     pub(super) explained: Option<Explained>,
+    /// Whether the map shows its files by folder, and not its steps.
+    pub(super) by_folder: bool,
     /// Why there are none, when there is an explanation.
     pub(super) unreadable: Option<String>,
 }
@@ -89,6 +92,23 @@ pub(super) struct PullReadings {
     open: BTreeMap<u64, PullReading>,
     /// By repository and number, with the commit that was read.
     closed: BTreeMap<(String, u32), (String, Tally, Vec<ReviewFile>)>,
+    /// How the map of the next one shows: as the last one did.
+    by_folder: bool,
+}
+
+impl PullReadings {
+    /// Takes `review_map` from `config.toml`.
+    pub(super) fn set_look(&mut self, look: ReviewMap) {
+        self.by_folder = look == ReviewMap::Folders;
+    }
+
+    /// Gives the map of review `id` its other look.
+    pub(super) fn switch(&mut self, id: u64) {
+        if let Some(reading) = self.open.get_mut(&id) {
+            reading.by_folder = !reading.by_folder;
+            self.by_folder = reading.by_folder;
+        }
+    }
 }
 
 /// The folder that the files of a pull request are shown in. There is none:
@@ -129,18 +149,28 @@ impl PluginReviews {
     /// What the answers to review `id` are about.
     fn unit(&self, id: u64) -> &'static str {
         let reading = self.reading(id);
-        let explained = reading.is_some_and(|reading| reading.explained.is_some());
-        if explained { STEP } else { FILE }
+        let steps = reading.and_then(PullReading::steps);
+        if steps.is_some() { STEP } else { FILE }
     }
 
-    /// The answers to review `id` so far: of an explained pull request, one
-    /// for each step.
+    /// The answers to review `id` so far: one for each step when its map
+    /// shows steps.
     pub(super) fn tally(&self, id: u64) -> Tally {
+        self.tally_of(id, self.reading(id).and_then(PullReading::steps))
+    }
+
+    /// The answers to review `id` so far, one for each step when it has any,
+    /// however its map shows: the list counts steps.
+    fn tally_in_list(&self, id: u64) -> Tally {
+        self.tally_of(id, self.reading(id).and_then(|r| r.explained.as_ref()))
+    }
+
+    fn tally_of(&self, id: u64, steps: Option<&Explained>) -> Tally {
         let Some(session) = self.store().sessions().iter().find(|s| s.id == id) else {
             return Tally::default();
         };
-        match self.reading(id).and_then(|r| r.explained.as_ref()) {
-            Some(explained) => Tally::of_answers(explained.answers(session)),
+        match steps {
+            Some(steps) => Tally::of_answers(steps.answers(session)),
             None => Tally::of(session),
         }
     }
@@ -158,7 +188,7 @@ impl PluginReviews {
         if !self.is_read_only(id) {
             return false;
         }
-        let tally = self.tally(id);
+        let tally = self.tally_in_list(id);
         let session = self.store.remove(id);
         if let Some((session, reading)) = session.zip(self.readings.open.remove(&id)) {
             let key = (reading.repository, reading.number);
@@ -174,7 +204,7 @@ impl PluginReviews {
     /// started.
     pub(super) fn progress(&self, repository: &str, number: u32) -> Option<(&str, Tally)> {
         if let Some(id) = self.reads(repository, number) {
-            return Some((&self.reading(id)?.commit, self.tally(id)));
+            return Some((&self.reading(id)?.commit, self.tally_in_list(id)));
         }
         let key = (repository.to_owned(), number);
         let (commit, tally, _) = self.readings.closed.get(&key)?;
@@ -310,6 +340,7 @@ impl PluginUi {
             text: code.text.clone(),
             introduction,
             explained,
+            by_folder: self.reviews.readings.by_folder,
             unreadable,
         };
         let opened = self.flows.open_own(map_of(session, &reading));
@@ -437,13 +468,13 @@ impl Tally {
 }
 
 /// The map's own nodes for `session`, when it is only read, and the paths
-/// they are on when it is explained.
+/// they are on when it shows steps.
 pub(super) fn nodes_of(
     session: &ReviewSession,
     reviews: &PluginReviews,
 ) -> Option<(Vec<FlowNodeState>, Option<FlowPaths>)> {
     let reading = reviews.reading(session.id)?;
-    Some(match &reading.explained {
+    Some(match reading.steps() {
         Some(explained) => {
             let (nodes, paths) = path_nodes(explained, session, reading);
             (nodes, Some(paths))
