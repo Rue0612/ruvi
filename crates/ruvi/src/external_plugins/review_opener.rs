@@ -321,6 +321,7 @@ impl Externals {
                 None
             }
             HostEvent::PullOpened { review, result, .. } => self.ui.pull_opened(review, result),
+            HostEvent::PullCommented(comment) => Some(self.ui.reviews.commented(comment)),
             _ => None,
         }
     }

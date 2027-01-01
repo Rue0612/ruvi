@@ -30,6 +30,7 @@ pub(crate) mod pending;
 pub(crate) mod pending_save;
 pub(crate) mod plugin_ui;
 pub(crate) mod programs;
+pub(crate) mod pull_comment;
 mod pull_list;
 pub(crate) mod pull_read;
 pub(crate) mod questions;

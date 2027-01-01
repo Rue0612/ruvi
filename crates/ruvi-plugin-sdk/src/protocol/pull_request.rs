@@ -1,8 +1,9 @@
 //! The pull requests of the project (`pull-request/*`).
 //!
 //! The plugin reads the list from GitHub and Ruvi draws it (decision 0092). It
-//! also opens the one of a branch that Ruvi pushed (decision 0161). Ruvi gets
-//! and sends the code by itself: a plugin gets none of it.
+//! also opens the one of a branch that Ruvi pushed (decision 0161), and sends the
+//! user's notes on one as a comment (decision 0162). Ruvi gets and sends the
+//! code by itself: a plugin gets none of it.
 
 use serde::{Deserialize, Serialize};
 
@@ -82,6 +83,25 @@ pub struct PullRequestOpenParams {
 pub struct PullRequestOpenResult {
     /// The number of the one that is open now.
     pub number: u32,
+}
+
+/// `pull-request/comment` parameters (Ruvi → plugin), after the user's yes to
+/// this text. Each one is a comment of its own.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PullRequestCommentParams {
+    /// The repository on GitHub, as `owner/name`.
+    pub repository: String,
+    /// The pull request that the user read.
+    pub number: u32,
+    /// What the user says about it, in Markdown.
+    pub body: String,
+}
+
+/// `pull-request/comment` result.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PullRequestCommentResult {
+    /// GitHub's id of the comment.
+    pub comment: u64,
 }
 
 /// `pull-request/state` parameters (Ruvi → plugin).

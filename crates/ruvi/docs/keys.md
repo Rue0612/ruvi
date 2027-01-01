@@ -403,7 +403,7 @@ Each one shows its number and title, who opened it and into which branch, when i
 
 The keys are in `[keymaps.pull_requests]`, with the actions `pull_requests.next`, `prev`, `first`, `last`, `review`, `open_page`, `refresh`, `next_filter`, `prev_filter` and `close`.
 
-**For this list the plugin only reads.** It learns the name of the repository, and gives titles, texts and branches. Ruvi gets the code from GitHub by itself, only from that repository, and no plugin sees it. The list works without a sign-in when the repository is public. It shows 100 at most, and says when there are more.
+**For this list the plugin only reads.** It learns the name of the repository, and gives titles, texts and branches. It writes only when you say yes to a comment (`:help read-pull-request`) or to a pull request of your own (`:help open-pull-request`). Ruvi gets the code from GitHub by itself, only from that repository, and no plugin sees it. The list works without a sign-in when the repository is public. It shows 100 at most, and says when there are more.
 
 ### Reading a pull request (`read-pull-request`)
 
@@ -414,10 +414,12 @@ The keys are in `[keymaps.pull_requests]`, with the actions `pull_requests.next`
 - `n` — It needs a change: asks why, and goes to the next
 - `s` — With an explanation: switch between its steps and the files by folder. The same file stays open, and your answers stay. `review_map` in `config.toml` says which comes first
 - `q` — Back to the map, and from there closes the pull request
-- `<leader>hf` — Show your notes: how many files look good, which need a change and why. It opens by itself after the last file. Copy the notes, or open the pull request in your browser
+- `<leader>hf` — Show your notes: how many files look good, which need a change and why. It opens by itself after the last file. Copy the notes, open the pull request in your browser, or send the notes to GitHub as one comment
 - `<leader>hq` — Close the pull request
 
-**You only read.** `y` and `n` approve nothing on GitHub: Ruvi sends nothing, merges nothing and changes none of your files. Your answers are only in memory. While Ruvi is open, the same command brings them back, and after new commits only the files that changed ask again.
+**You only read.** `y` and `n` approve nothing on GitHub, and nothing is merged or sent without you. None of your files change. Your answers are only in memory. While Ruvi is open, the same command brings them back, and after new commits only the files that changed ask again.
+
+**Your notes can go to GitHub as one comment,** when the plugin [ruvi-github](https://github.com/Rue0612/ruvi-github) is there and signed in. `Send the notes to GitHub…` first shows all of the comment and where it goes, and nothing is sent before you say yes. It has your notes, each with its file and line, how much you did not read, and the commit you read. It is only a comment: it never approves the pull request or asks for changes. Everyone who can see the pull request can read it, and the plugin gets its text. Ruvi doesn't offer the same notes twice while it is open. If no answer comes, look at the page on GitHub before you send them again.
 
 **Nothing in it runs.** Ruvi gets the code into a temporary repository of its own, which it deletes at once: your folder, your branches and your `.git` stay as they are. It runs no hook, filter or build, and no language server or plugin gets the code. Files that run without you calling them, such as build scripts and CI jobs, are marked `▲ can run`, their box says when, and the `Risks` filter shows only those. What the lines don't show is said in words: a link, a submodule, a file that is no text, a file that can now be run as a program.
 
