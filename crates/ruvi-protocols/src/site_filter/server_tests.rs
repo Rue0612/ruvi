@@ -3,7 +3,7 @@ use std::io::{self, Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
@@ -269,4 +269,48 @@ fn a_thread_that_panics_gives_its_place_back() {
     });
     assert!(ended.join().is_err());
     assert_eq!(Place::take(&open).taken, 1);
+}
+
+/// What the user is told after the plugin asks for each of `hosts`.
+fn told(sites: &LiveSites, hosts: impl Iterator<Item = String>) -> Vec<String> {
+    let dir = tempfile::tempdir().unwrap();
+    let socket = dir.path().join("filter.sock");
+    let told: Arc<Mutex<Vec<String>>> = Arc::default();
+    let record = Arc::clone(&told);
+    sites.on_refused(move |what| record.lock().unwrap().push(what.to_owned()));
+    let _filter = start_with(&socket, sites.clone());
+    for host in hosts {
+        let reply = exchange(&socket, &format!("CONNECT {host}:443 HTTP/1.1\r\n\r\n"));
+        assert!(reply.starts_with("HTTP/1.1 403 "), "{host}: {reply}");
+    }
+    told.lock().unwrap().clone()
+}
+
+// Why: a plugin picks what it asks for, so telling every try would fill the
+// messages and the log, also through one restart after another.
+#[test]
+fn a_refused_site_is_told_once_and_only_so_many_are() {
+    if !needs::available(&[Need::UnixSocket]) {
+        return;
+    }
+    let sites = listed();
+    let evil = || std::iter::repeat_n("evil.example.com".to_owned(), 3);
+    assert_eq!(told(&sites, evil()), ["evil.example.com"]);
+    let more = told(&sites, (0..50).map(|n| format!("h{n}.example.com")));
+    assert_eq!(more.len(), 31);
+    assert_eq!(more[30], "h30.example.com; Ruvi won't list any more");
+    assert_eq!(told(&sites, evil()), Vec::<String>::new());
+}
+
+// Why: the message at the start says how to allow these, and another one
+// would take its place on the screen.
+#[test]
+fn a_site_that_was_named_at_the_start_is_not_told_again() {
+    if !needs::available(&[Need::UnixSocket]) {
+        return;
+    }
+    let sites = listed();
+    sites.already_named(["named.example.com".parse().unwrap()].into());
+    let asked = ["named.example.com", "other.example.com"].map(str::to_owned);
+    assert_eq!(told(&sites, asked.into_iter()), ["other.example.com"]);
 }
