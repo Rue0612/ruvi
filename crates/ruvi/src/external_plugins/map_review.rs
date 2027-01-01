@@ -24,6 +24,7 @@ use super::map_marks::Shown;
 use super::map_owners::{Asked, Asking, HunkKey, rest_nodes};
 use super::map_tab::{MapTab, bar_area};
 use super::map_whole::bar_keys;
+use super::pull_read::{ONLY_READ, nodes_of};
 use super::review::PluginReviews;
 use super::review_actions::{
     ACCEPT_HUNK, FINISH, QUIT, REJECT_HUNK, REJECT_HUNK_BECAUSE, ReviewCommand, SET_TITLE,
@@ -48,10 +49,11 @@ pub(crate) const KEYS: &[DefaultBinding] = &[
 
 /// What `<CR>` does on the map's first box, and on the others.
 const STARTS: &str = "start the review";
+const STARTS_READING: &str = "start reading";
 const OPENS: &str = "open";
 
 /// Told when a node is answered before its code shows.
-const SHOW_CODE_FIRST: &str = "Open the code first: <CR> shows it";
+pub(super) const SHOW_CODE_FIRST: &str = "Open the code first: <CR> shows it";
 /// Told when part of the change was not on the screen; it is now.
 const MORE_TO_READ: &str = "There is more of this change: read it, then answer again";
 /// Told when the whole change has only just come up.
@@ -64,9 +66,25 @@ pub(super) fn is_answer(action: &Action) -> bool {
     matches!(action, Action::Custom(id) if KEYS.iter().any(|k| k.action == id.as_str()))
 }
 
+/// What the keys that answer do, in a review and to code that is only read.
+const ACCEPTS: &str = "accept";
+const REJECTS: &str = "reject";
+const LOOKS_GOOD: &str = "looks good";
+const NEEDS_CHANGE: &str = "needs a change";
+
+/// `keys`, of [`answer_keys`], for code that is only read.
+pub(super) fn reading_keys(keys: &[(String, &'static str)]) -> Vec<(String, &'static str)> {
+    let does = |does: &'static str| match does {
+        ACCEPTS => LOOKS_GOOD,
+        REJECTS => NEEDS_CHANGE,
+        other => other,
+    };
+    keys.iter().map(|(key, d)| (key.clone(), does(d))).collect()
+}
+
 /// The user's keys that answer a node, and what they do.
 pub(super) fn answer_keys(registry: &KeymapRegistry) -> Vec<(String, &'static str)> {
-    let answers = [(ACCEPT_HUNK, "accept"), (REJECT_HUNK, "reject")];
+    let answers = [(ACCEPT_HUNK, ACCEPTS), (REJECT_HUNK, REJECTS)];
     let key = |id| keys_of(registry, MAP_FILETYPE, KEYS, &[id]).pop();
     let shown = answers.into_iter();
     shown
@@ -89,14 +107,19 @@ pub(super) fn render_map_bar(
         return;
     };
     let is_first = session.nodes.first().is_some_and(|n| n.id == selected.id);
-    let does = if is_first { STARTS } else { OPENS };
+    let review = review_of(session);
+    let does = match (is_first, review) {
+        (false, _) => OPENS,
+        (true, Some(id)) if reviews.is_read_only(id) => STARTS_READING,
+        (true, _) => STARTS,
+    };
     let mut shown = vec![(keys.enter.clone(), does)];
     shown.extend(bar_keys(session, &keys.kept));
     shown.retain(|(key, _)| !key.is_empty());
     let bar = MapCodeBar {
         node: &selected.title,
         file: None,
-        counts: review_of(session).map_or((0, 0, 0), |id| map_code::tally(id, reviews)),
+        counts: review.map_or((0, 0, 0), |id| map_code::tally(id, reviews)),
         keys: &shown,
     };
     render_map_code_bar(bar, bar_area(editor), grid, theme);
@@ -110,7 +133,9 @@ pub(super) fn sync_nodes(flows: &mut PluginFlows, reviews: &PluginReviews) -> bo
         .filter_map(|s| {
             let id = review_of(s)?;
             let review = reviews.store().sessions().iter().find(|r| r.id == id);
-            Some((s.id, review.map(|review| rest_nodes(s, review))))
+            let own = |review| nodes_of(review, reviews);
+            let nodes = review.map(|review| own(review).unwrap_or_else(|| rest_nodes(s, review)));
+            Some((s.id, nodes))
         })
         .collect();
     let mut changed = false;
@@ -134,6 +159,14 @@ pub(super) fn leave_ended_map(back: Option<TabId>, editor: &mut EditorState) {
 }
 
 impl PluginUi {
+    /// Opens and closes the map tabs with their flows (decision 0031).
+    /// Returns whether the screen changed.
+    pub(super) fn sync_maps(&mut self, editor: &mut EditorState) -> bool {
+        let synced = self.maps.sync(&mut self.flows, &self.reviews, editor);
+        let dropped = self.drop_readings_without_map();
+        self.maps.follow_plugins(&mut self.flows, editor) || synced || dropped
+    }
+
     /// The review whose map is the active tab.
     pub(super) fn review_of_map(&self, editor: &EditorState) -> Option<u64> {
         let flow = self.maps.flow_in(editor.active_tab_id())?;
@@ -158,14 +191,17 @@ impl PluginUi {
         if let Some(refused) = self.refuse_while_sent(review) {
             return refused;
         }
+        let is_read = self.reviews.is_read_only(review);
         match id {
             FINISH => return self.ask_or_finish(review, editor, false),
+            QUIT if is_read => return ReviewCommand::Done(self.quit_reading(review, editor)),
+            ACCEPT_HUNK | REJECT_HUNK | REJECT_HUNK_BECAUSE => {}
+            _ if is_read => return ReviewCommand::Done(Some(ONLY_READ.to_owned())),
             SET_TITLE => return self.title_review(review, args, editor),
             QUIT => {
                 self.cancel_review(review, editor);
                 return ReviewCommand::Done(None);
             }
-            ACCEPT_HUNK | REJECT_HUNK | REJECT_HUNK_BECAUSE => {}
             _ => return ReviewCommand::Done(Some(ONLY_IN_REVIEW_TAB.to_owned())),
         }
         // The user's last edits count too, and change what was read.

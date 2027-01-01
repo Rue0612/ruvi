@@ -90,6 +90,7 @@ pub(crate) fn background_event(
             true
         }
         AppEvent::ReviewSent(end) => app::review_pull::ended(&end, editor, modal, services, config),
+        AppEvent::PullRequest(got) => app::pull_read::arrived(got, editor, modal, config, services),
         AppEvent::Progress(progress_event) if config.lsp_progress.enabled => {
             let now = Instant::now();
             services.progress.apply(progress_event, now);

@@ -52,7 +52,7 @@ Approved after the list below was written.
 | `T8.20` | A columns layout for the map, to show a board (kanban): the same cards, actions and mouse, open to any plugin. Done. |
 | `T8.21` | Ruvi's part of the harness's tool plugins, the terminal one first: two pull requests. Done. The tool is `ruvi-terminal`; what is left is in the `TASKS.md` of `ruvi-harness`. |
 | `T8.22` | Actions for a whole map, so a plugin can give the map itself a key, not only its cards (decision 0111). The harness's review map uses it first. Done in Ruvi. |
-| `T8.23` | Read a GitHub pull request on the review's map: `:pullrequest {number} [base]`. It shows and takes notes, and never answers on GitHub. Needs `T8.1`. Started in #441. |
+| `T8.23` | Read a GitHub pull request on the review's map: `:pullrequest {number} [base]`. It shows and takes notes, and never answers on GitHub (decision 0090). Done. |
 | `T8.24` | `:github pulls` lists the project's open pull requests, and `<CR>` reads one. Needs `T8.23` and `ruvi-github`. Started in #453 and in `ruvi-github` #3. |
 | `T8.25` | A pull request that its author explained is read along the path of its code, tests and help last. Needs `T8.24`. Started in #454. Then the same order for the harness's own reviews, and the notes sent as one comment. |
 | `T8.26` | Chat questions and warnings wrap in a narrow window. A permission card is still read whole before it takes an answer. Started in #348. |

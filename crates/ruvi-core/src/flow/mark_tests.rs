@@ -80,6 +80,21 @@ fn a_mark_goes_on_with_the_second_line() {
     assert_eq!(silent.height, 2, "the mark has a line of its own");
 }
 
+/// Reading accepts and rejects nothing, so its marks don't say it.
+#[test]
+fn code_that_is_only_read_has_its_own_words() {
+    let mut session = session();
+    for (mark_of, words) in [
+        (FlowMark::Accepted, " ✓ looks good "),
+        (FlowMark::Rejected, " ✗ needs a change "),
+        (FlowMark::CanRun, "▲ can run"),
+    ] {
+        let _ = session.set_marks(marks(&[("script", mark_of.as_read())]));
+        let shown = mark(&session, MapZoom::Part, "script").unwrap();
+        assert_eq!(shown.text, words);
+    }
+}
+
 #[test]
 fn from_afar_a_mark_is_its_sign_after_the_title() {
     let mut session = session();
