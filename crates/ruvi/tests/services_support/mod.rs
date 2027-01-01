@@ -32,7 +32,8 @@ impl User {
     /// `None` where the machine refuses Unix sockets.
     pub fn new() -> Option<Self> {
         let user = available(&[Need::UnixSocket]).then(|| Self {
-            tmp: tempfile::tempdir().unwrap(),
+            // A random name had "KEY" in it once: see `window`.
+            tmp: tempfile::Builder::new().prefix(".KEY").tempdir().unwrap(),
             started: Vec::new(),
             program: RUVI.into(),
         })?;
@@ -102,8 +103,10 @@ impl User {
     /// when the process hung up.
     pub fn window(&self, hello: &str) -> (UnixStream, String) {
         let mut stream = self.connect();
-        let hello = hello.replace("CONFIG", &self.config());
+        // The key goes first: it is hexadecimal, while the config directory can
+        // have "KEY" in its name.
         let hello = hello.replace("KEY", &self.key());
+        let hello = hello.replace("CONFIG", &self.config());
         let _ = stream.write_all(hello.as_bytes());
         let answer = read_line(&stream);
         (stream, answer)
