@@ -44,6 +44,7 @@ mod key_name;
 mod keybind;
 mod load;
 pub(crate) use load::own_files;
+pub(crate) mod manifest_cache;
 mod map_actions;
 mod map_answers;
 mod map_cards;

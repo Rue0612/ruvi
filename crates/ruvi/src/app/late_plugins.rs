@@ -155,6 +155,8 @@ fn adopt<'a>(
     if let Some(tables) = &services.config_reload.latest_sites {
         ext.set_sites(tables);
     }
+    ext.plugin_ui_mut()
+        .set_manifest_event_tx(services.event_tx.clone());
     let sizes = plugin_views::ViewSizes::from(&config.plugin_host);
     services.plugins.register(plugin_views::plugin_spec(sizes));
     services.externals.insert(ext)

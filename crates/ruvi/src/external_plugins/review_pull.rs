@@ -441,8 +441,10 @@ impl PluginUi {
             ticket: ticket.unwrap_or_default(),
             unread: end.pull.unread,
         });
+        self.clear_pending_finish(end.review);
         self.resolved.push(resolved);
         leave_ended_map(back, editor);
+        self.evict_unused_manifests();
     }
 }
 
