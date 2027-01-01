@@ -217,7 +217,10 @@ impl SendEnd {
         if !sent.joined.is_empty() {
             let files: Vec<_> = sent.joined.iter().map(|file| sanitize_line(file)).collect();
             let files = files.join(", ");
-            let _ = write!(said, " Read again, newer code was there: {files}.");
+            let _ = write!(
+                said,
+                " It also has changes that no review showed you: {files}. Read them on GitHub."
+            );
         }
         said
     }

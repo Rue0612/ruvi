@@ -75,3 +75,46 @@ fn a_closed_one_whose_code_is_in_starts_from_the_base() {
     later.send_other(Standing::Closed).unwrap();
     assert_eq!(later.head("ruvi/second^"), later.head("main"));
 }
+
+/// Somebody's work from before Ruvi's last commit is among those it starts
+/// from. The user hears of each file that is not as they accepted it.
+#[test]
+fn a_closed_one_names_what_no_review_showed() {
+    let mut later = Later::new();
+    later.earlier.accept("a.txt".to_owned(), Some(&later.first));
+    let branch = later.earlier.branch.clone();
+    later.elsewhere(
+        &branch,
+        &[
+            &["rm", "-q", "run.sh"],
+            &["mv", "a.txt", "moved.txt"],
+            &["commit", "-qm", "theirs"],
+            &["push", "-q"],
+        ],
+    );
+    let sent = later.send_other(Standing::Open).unwrap();
+    later.earlier = later.earlier.moved(sent.branch, sent.commit);
+    later.earlier.accept("b.txt".to_owned(), Some("new\n"));
+    later.earlier.standing = Standing::Closed;
+    let change = later.world.change("c.txt", "", Some("more\n"));
+    let third = later.to.send("Third", &[change], Some(&later.earlier));
+    assert_eq!(third.unwrap().joined, ["a.txt", "moved.txt", "run.sh"]);
+}
+
+/// A text with other line ends, a deleted file and newer code of the base
+/// branch are all as the user knows them.
+#[test]
+fn a_closed_one_with_only_accepted_code_names_nothing() {
+    let mut later = Later::new();
+    later.earlier.accept("a.txt".to_owned(), Some(&later.first));
+    let gone = later.world.change("run.sh", "true\n", None);
+    let sent = later.to.send("Gone", &[gone], Some(&later.earlier));
+    let sent = sent.unwrap();
+    later.earlier = later.earlier.moved(sent.branch, sent.commit);
+    later.earlier.accept("run.sh".to_owned(), None);
+    later.world.write("newer.txt", "newer\n");
+    later.world.git("project", &["add", "newer.txt"]);
+    later.world.commit_and_push("newer");
+    let sent = later.send_other(Standing::Closed).unwrap();
+    assert_eq!(sent.joined, [""; 0]);
+}

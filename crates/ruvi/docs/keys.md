@@ -339,7 +339,7 @@ The plugin can write the title and the description. Read them on GitHub's page b
 - If it isn't signed in, fails, or takes over 30 seconds, GitHub's page opens filled in, and the message says why. Nothing is lost: the code is there already. If it can't say how the earlier one stands within 10 seconds, Ruvi takes it as open, unless its code is merged.
 - With two such plugins Ruvi uses neither, and says so. Take `"pull-requests"` out of one.
 
-When newer code on GitHub was in a file that you reviewed, Ruvi joins your change to it, and the message names the file: read it again on GitHub.
+When newer code on GitHub was in a file that you reviewed, Ruvi joins your change to it, and the message names the file: read it again on GitHub. After a close without a merge, it also names the files on the new branch that others changed.
 
 If something fails, nothing is sent, the message says why, and the review stays open to try again. That happens when:
 

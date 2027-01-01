@@ -6,7 +6,7 @@ use std::path::Path;
 
 use ruvi_core::editor::EditorState;
 use ruvi_core::pull_request::{
-    Change, Continued, Destination, MAX_TITLE_CHARS, Sent, Standing, is_own_branch,
+    Change, Continued, Destination, MAX_TITLE_CHARS, Sent, Standing, fitted, is_own_branch,
 };
 use ruvi_core::review::{DiffSide, HunkDecision, ReviewFile, ReviewSession};
 use ruvi_protocols::jsonrpc::ResponseError;
@@ -145,7 +145,7 @@ fn pull_of(
     Some(PullRequest {
         title: title.or_else(|| one_line(&format!("Update {}", files.first()?)))?,
         files,
-        body: body_of(session, &plan.body),
+        body: fitted(body_of(session, &plan.body)),
         continued: None,
         brings_newest: false,
         unread: false,

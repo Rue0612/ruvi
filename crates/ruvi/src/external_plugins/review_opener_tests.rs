@@ -86,7 +86,8 @@ fn the_plugin_is_asked_after_the_push_and_the_review_hears_the_number() {
     let said = rig.ui.pull_opened(review, Ok(7)).unwrap();
     assert_eq!(
         said,
-        "Sent to ruvi/review. Read again, newer code was there: b.txt. \
+        "Sent to ruvi/review. It also has changes that no review showed you: \
+         b.txt. Read them on GitHub. \
          Pull request #7: https://github.com/o/r/pull/7"
     );
     let notices = rig.ui.take_notices();
@@ -226,4 +227,16 @@ fn an_unread_review_waits_for_the_state_too() {
     };
     assert_eq!(pull.continued.unwrap().standing, Standing::Closed);
     assert!(pull.unread);
+}
+
+/// The question shows all that goes out, and no more than GitHub takes.
+#[test]
+fn a_description_is_cut_before_the_question() {
+    let mut rig = with(&[OPENER]);
+    let plan = json!({ "body": [{ "text": "a line\n".repeat(20_000) }] });
+    rig.update(json!({ "review": rig.review, "pullRequest": plan }))
+        .unwrap();
+    rig.accept_all();
+    let body = rig.asked(FINISH, "").1.body;
+    assert!(body.len() <= 65_536 && body.ends_with("didn't fit here._\n"));
 }
