@@ -214,16 +214,17 @@ impl Asking<'_> {
     }
 }
 
-/// The first hunk node `node` of `flow` asks about in file `index`.
-pub(super) fn first_hunk(
+/// The hunks node `node` of `flow` asks about in file `index`, in order.
+pub(super) fn hunks_of(
     flow: &FlowSession,
     review: &ReviewSession,
     index: usize,
     node: &FlowNodeState,
-) -> Option<usize> {
+) -> Vec<usize> {
     let owners = owners(flow.nodes.iter(), review, index);
-    let mut owners = owners.iter();
-    owners.position(|nodes| nodes.iter().any(|n| n.id == node.id))
+    let owners = owners.iter().enumerate();
+    let mine = owners.filter(|(_, nodes)| nodes.iter().any(|n| n.id == node.id));
+    mine.map(|(hunk, _)| hunk).collect()
 }
 
 /// The nodes for the changes of `review` that no node of the plugin in

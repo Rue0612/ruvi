@@ -60,6 +60,20 @@ A plugin's question can be asked in a block of its chat instead ([0045](../decis
 
 ![The other blocks](https://raw.githubusercontent.com/Rue0612/ruvi-media/598ccafde9256066577bf32dd6b173a83c411c03/ruvi/map-menu-progress/chat-rest.png)
 
+In a narrow window a long answer takes more rows, under its own start, and the chosen one is filled on all of them. Choosing an answer scrolls until it is on the screen. The keys keep only their names.
+
+![A long answer on two rows](https://raw.githubusercontent.com/Rue0612/ruvi-media/0276b8f1360cfa514a504661a58dac45c28b7926/ruvi/chat-narrow/after.png)
+
+![The chosen answer on two rows](https://raw.githubusercontent.com/Rue0612/ruvi-media/0276b8f1360cfa514a504661a58dac45c28b7926/ruvi/chat-narrow/choosing.png)
+
+A question whose start wasn't on the screen says so, and takes no answer yet.
+
+![Read it all](https://raw.githubusercontent.com/Rue0612/ruvi-media/0276b8f1360cfa514a504661a58dac45c28b7926/ruvi/chat-narrow/unread.png)
+
+With fewer than 8 cells for an answer that needs more, it says `Widen` and takes none.
+
+![Too narrow](https://raw.githubusercontent.com/Rue0612/ruvi-media/0276b8f1360cfa514a504661a58dac45c28b7926/ruvi/chat-narrow/too-narrow.png)
+
 ### Card menu on the map
 
 What the selected card of a map can do (`map.actions`, `a`): the card's title, then each key before its action, under the card or above it. A heading has a line after it. The screen behind isn't dimmed. A menu taller than the map scrolls with its selection, and the title's row says `1–10 of 24`.

@@ -59,6 +59,10 @@ pub(crate) fn commit_with(
             format!("the edit was refused: {err}"),
         )
     })?;
+    // Its plugin may be allowed to change buffers, but not files.
+    if let Some(buffer) = editor.buffer_mut(id) {
+        buffer.hold();
+    }
     if let Some(byte) = moved {
         let rope = editor.active_buffer().rope();
         let byte = byte.min(rope.len_bytes());

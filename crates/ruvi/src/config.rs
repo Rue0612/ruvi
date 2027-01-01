@@ -242,6 +242,8 @@ impl Default for PluginHostConfig {
     }
 }
 
+/// Default `external_terminal`.
+const EXTERNAL_TERMINAL: [&str; 2] = ["alacritty", "--working-directory={dir}"];
 /// The system's own opener of web pages.
 const BROWSER_OPENER: &str = if cfg!(target_os = "macos") {
     "open"
@@ -412,6 +414,10 @@ pub struct RuviConfig {
     pub shiftwidth: u8,
     /// Keep recovery copies of unsaved changes (`true`).
     pub swapfile: bool,
+    /// Save your changes once the keyboard was still for a while (`false`).
+    pub auto_save: bool,
+    /// Milliseconds without a key before `auto_save` saves (`1000`).
+    pub auto_save_delay: u64,
     /// Case-insensitive search by default (`true`).
     pub ignorecase: bool,
     /// Case-sensitive search when pattern contains uppercase (`true`).
@@ -440,6 +446,8 @@ pub struct RuviConfig {
     pub syntax_indent: bool,
     /// End the last line with a line break on save (`true`, like Vim).
     pub fixendofline: bool,
+    /// Most tabs of files before those used longest ago close (`0`: no limit).
+    pub max_file_tabs: usize,
     /// Tabline: `0` never, `1` only with 2+ tabs, `2` always (`1`, like Vim).
     pub showtabline: u8,
     /// Which tabs show a close button after the label (`"hover"`).
@@ -520,6 +528,8 @@ pub struct RuviConfig {
     pub map_transition_duration: u64,
     /// Where the closed folders of a map stand (`"tabs"`).
     pub map_folders_layout: ruvi_core::flow::map::MapFoldersLayout,
+    /// What the map of an explained pull request starts with (`"steps"`).
+    pub review_map: ReviewMap,
     /// How j and k move in a plugin's chat (`"mixed"`).
     pub chat_move: ChatMoveName,
     /// The tallest block j and k skip in one step with `"mixed"`, as a
@@ -595,6 +605,8 @@ impl Default for RuviConfig {
             tabstop: 8,
             history: history::HistoryConfig::default(),
             swapfile: true,
+            auto_save: false,
+            auto_save_delay: 1000,
             ignorecase: true,
             smartcase: true,
             hlsearch: true,
@@ -620,14 +632,12 @@ impl Default for RuviConfig {
             inlay_hints: false,
             highlight_word: true,
             diagnostic_style: DiagnosticStyle::Theme,
-            external_terminal: vec![
-                "alacritty".to_owned(),
-                "--working-directory={dir}".to_owned(),
-            ],
+            external_terminal: EXTERNAL_TERMINAL.map(str::to_owned).to_vec(),
             browser: vec![BROWSER_OPENER.to_owned(), "{url}".to_owned()],
             review_pull_request: true,
             images: crate::images::config::ImagesConfig::default(),
             showtabline: 1,
+            max_file_tabs: 0,
             tab_close_button: TabCloseButtonName::Hover,
             tab_close_icon: String::new(),
             tab_close_padding: ruvi_core::editor::TAB_CLOSE_DEFAULT_PADDING,
@@ -653,6 +663,7 @@ impl Default for RuviConfig {
             map_smooth_scroll_duration: 150,
             map_transition_duration: 300,
             map_folders_layout: ruvi_core::flow::map::MapFoldersLayout::Tabs,
+            review_map: ReviewMap::Steps,
             chat_move: ChatMoveName::Mixed,
             chat_block_max_height: DEFAULT_CHAT_BLOCK_MAX_HEIGHT,
             confirm: true,
@@ -803,7 +814,7 @@ mod approve;
 mod choices;
 mod file_tree;
 mod statusline;
-pub use self::choices::{ChatMoveName, DefaultMinimap, DiagnosticStyle, PickerLayout};
+pub use self::choices::{ChatMoveName, DefaultMinimap, DiagnosticStyle, PickerLayout, ReviewMap};
 pub use approve::{
     APPROVE_ACTION, DEFAULT_APPROVE_KEY, DIALOG_CONTEXT, approve_letter, is_approve,
 };
@@ -811,10 +822,12 @@ mod git_signs;
 pub mod history;
 mod indent_guides;
 pub mod report;
+mod save_theme;
 pub mod shipped;
 pub use self::file_tree::{FILE_TREE_WIDTH, FileTreeLayout};
 pub use self::git_signs::GitSignsConfig;
 pub use self::indent_guides::IndentGuidesConfig;
+pub use self::save_theme::save_theme;
 pub use self::statusline::StatuslineStyleName;
 mod log_file;
 mod lsp_progress;

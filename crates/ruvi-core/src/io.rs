@@ -8,6 +8,7 @@ use ropey::Rope;
 use thiserror::Error;
 
 use crate::buffer::{Buffer, FileIdentity, LineEnding};
+use crate::coords::CharIdx;
 use crate::disk_stamp::DiskStamp;
 use crate::no_links::Folder;
 use crate::sandbox::{real_path_and_link, through_process};
@@ -362,6 +363,9 @@ pub(crate) enum WriteAs {
     Copy,
     /// The buffer goes on in the new file (`:saveas`).
     NewName,
+    /// The buffer's own file, by Ruvi itself and not at the user's word. The
+    /// cursor is given when the user is in this buffer.
+    ByItself(Option<CharIdx>),
 }
 
 /// [`save_file`], with the edits that made `buffer` what its file now holds.
@@ -441,7 +445,11 @@ fn write_to(
         return Err(IoError::ChangedOnDisk(target_arg));
     }
 
-    let changes = buffer.save_edits();
+    let writing_at = match write_as {
+        WriteAs::ByItself(cursor) => cursor,
+        WriteAs::Copy | WriteAs::NewName => None,
+    };
+    let changes = buffer.save_edits(writing_at);
     let mut text = buffer.rope().clone();
     apply_changeset_unchecked(&mut text, &changes);
     let (temp, stamp) = write_temp(buffer, &text, &target)?;

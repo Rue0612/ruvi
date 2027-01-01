@@ -132,7 +132,7 @@ pub(super) fn plan(raw: &str) -> Upgrade {
 
 /// The file's version: [`FIRST_CONFIG_VERSION`] when the key is missing, an
 /// error message when it is newer than this Ruvi or not a valid version.
-fn version_of(doc: &DocumentMut) -> Result<u32, String> {
+pub(super) fn version_of(doc: &DocumentMut) -> Result<u32, String> {
     let Some(item) = doc.get(CONFIG_VERSION_KEY) else {
         return Ok(FIRST_CONFIG_VERSION);
     };
@@ -167,13 +167,21 @@ fn run_migrators(doc: &mut DocumentMut, from: u32) -> Result<(), String> {
 /// first line of the file.
 fn with_current_version(mut doc: DocumentMut) -> String {
     let current = i64::from(CURRENT_CONFIG_VERSION);
-    let Some(value) = doc.get_mut(CONFIG_VERSION_KEY).and_then(Item::as_value_mut) else {
-        return format!("{VERSION_COMMENT}{CONFIG_VERSION_KEY} = {current}\n\n{doc}");
+    if set_value(&mut doc, CONFIG_VERSION_KEY, Value::from(current)) {
+        return doc.to_string();
+    }
+    format!("{VERSION_COMMENT}{CONFIG_VERSION_KEY} = {current}\n\n{doc}")
+}
+
+/// Puts `new` in the place of the value of the top-level `key`, keeping its
+/// comment. Returns `false` when `doc` has no such value.
+pub(super) fn set_value(doc: &mut DocumentMut, key: &str, mut new: Value) -> bool {
+    let Some(value) = doc.get_mut(key).and_then(Item::as_value_mut) else {
+        return false;
     };
-    let decor = value.decor().clone();
-    *value = Value::from(current);
-    *value.decor_mut() = decor;
-    doc.to_string()
+    *new.decor_mut() = value.decor().clone();
+    *value = new;
+    true
 }
 
 /// Saves `old` as the backup, then writes `new` to `path`. Returns the line
@@ -204,7 +212,7 @@ fn save(path: &Path, backup: &Path, old: &str, new: &str) -> io::Result<()> {
 /// Puts `text` in the place of the file at `path` in one step: another Ruvi
 /// reads the old text or the new one, never a part. A link stays and what it
 /// leads to changes, with the same permissions.
-fn replace(path: &Path, text: &str) -> io::Result<()> {
+pub(super) fn replace(path: &Path, text: &str) -> io::Result<()> {
     /// Two threads of one Ruvi never write the same file.
     static WRITES: AtomicU32 = AtomicU32::new(0);
     let real = path.canonicalize()?;
