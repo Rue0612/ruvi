@@ -6,7 +6,7 @@ use ruvi_core::flow::{
     FlowActionState, FlowBorder, FlowCardState, FlowColumnState, FlowDetail, FlowEdgeState,
     FlowError, FlowFilterState, FlowFilterUpdate, FlowGroupState, FlowLayout, FlowLines,
     FlowMapActionState, FlowNodeKind, FlowNodeState, FlowOpenSpec, FlowPlace, FlowProgress,
-    FlowReviewLayout, FlowSpan, FlowStyle, FlowTarget, FlowViewMode,
+    FlowReviewLayout, FlowSpan, FlowStyle, FlowTarget, FlowViewMode, ToldPath, ToldStep,
 };
 use ruvi_core::review::DiffSide;
 use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
@@ -15,9 +15,10 @@ use ruvi_protocols::plugin::{
     FlowColumn, FlowDetail as ProtoFlowDetail, FlowEdge as ProtoFlowEdge, FlowEdgeEnds,
     FlowFilter as ProtoFlowFilter, FlowFilterUpdate as ProtoFlowFilterUpdate,
     FlowGroup as ProtoFlowGroup, FlowLayout as ProtoFlowLayout, FlowMapAction,
-    FlowNode as ProtoFlowNode, FlowNodeKind as ProtoFlowNodeKind, FlowSpan as ProtoFlowSpan,
-    FlowStyle as ProtoFlowStyle, FlowTarget as ProtoFlowTarget, FlowViewMode as ProtoFlowViewMode,
-    ReviewId, ReviewLayout, ReviewSide, UiFlowOpenParams, ViewId,
+    FlowNode as ProtoFlowNode, FlowNodeKind as ProtoFlowNodeKind, FlowPath, FlowPathStep,
+    FlowSpan as ProtoFlowSpan, FlowStyle as ProtoFlowStyle, FlowTarget as ProtoFlowTarget,
+    FlowViewMode as ProtoFlowViewMode, ReviewId, ReviewLayout, ReviewSide, UiFlowOpenParams,
+    ViewId,
 };
 
 use super::FlowJumpTarget;
@@ -295,6 +296,7 @@ pub(super) fn open_spec(params: UiFlowOpenParams) -> FlowOpenSpec {
         mode: from_proto_mode(params.mode),
         filters: map_filters(params.filters),
         groups: map_groups(params.groups),
+        paths: map_paths(params.paths),
         active_filter: params.active_filter,
         layout: from_proto_layout(params.layout),
         columns: map_columns(params.columns),
@@ -306,4 +308,18 @@ pub(super) fn open_spec(params: UiFlowOpenParams) -> FlowOpenSpec {
         back: params.back,
         map_actions: map_actions(params.actions),
     }
+}
+
+pub(super) fn map_paths(paths: Vec<FlowPath>) -> Vec<ToldPath> {
+    let step = |step: FlowPathStep| ToldStep {
+        title: step.title,
+        when: step.when,
+        nodes: step.nodes,
+    };
+    let path = |path: FlowPath| ToldPath {
+        title: path.title,
+        is_group: path.group,
+        steps: path.steps.into_iter().map(step).collect(),
+    };
+    paths.into_iter().map(path).collect()
 }

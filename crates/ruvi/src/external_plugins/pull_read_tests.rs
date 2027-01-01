@@ -7,6 +7,8 @@ use ruvi_core::flow::{FlowMark, FlowNodeState};
 
 use super::super::map_actions::{BACK, ENTER, TOGGLE_MAP};
 use super::super::map_review::SHOW_CODE_FIRST;
+use super::super::pull_comment::CommentWay;
+use super::super::pull_end::notes_of;
 use super::super::review_actions::{
     ACCEPT_FILE, ACCEPT_HUNK, FINISH, QUIT, REJECT_HUNK_BECAUSE, ReviewCommand,
 };
@@ -50,6 +52,7 @@ pub(crate) fn code() -> PullRequestCode {
 /// What the end of a reading of [`code`] is, with one note.
 pub(crate) fn an_end() -> ReadingEnd {
     ReadingEnd {
+        repository: code().repository,
         number: 426,
         page: code().page(),
         commit: COMMIT.to_owned(),
@@ -61,6 +64,7 @@ pub(crate) fn an_end() -> ReadingEnd {
         unit: FILE,
         notes: vec![("src/a.rs:1".to_owned(), "say why".to_owned())],
         after_last: false,
+        comment_way: CommentWay::Nobody,
     }
 }
 

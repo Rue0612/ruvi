@@ -20,7 +20,7 @@ use std::path::Path;
 
 use serde_json::Value;
 
-use super::PositionEncoding;
+use super::{PositionEncoding, name_colors};
 
 /// The same answer for each of the four "go to" capabilities, whose types
 /// differ only in name.
@@ -66,6 +66,7 @@ pub fn client_capabilities() -> ClientCapabilities {
             }),
             completion: Some(completion()),
             inlay_hint: Some(InlayHintClientCapabilities::default()),
+            semantic_tokens: Some(name_colors::capabilities()),
             definition: Some(goto!(DefinitionClientCapabilities)),
             declaration: Some(goto!(DeclarationClientCapabilities)),
             type_definition: Some(goto!(TypeDefinitionClientCapabilities)),

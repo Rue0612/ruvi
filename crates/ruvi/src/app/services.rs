@@ -24,6 +24,7 @@ pub(crate) fn lsp_tick(
     if let Some(lsp) = services.lsp.as_mut() {
         let typing = modal.mode() == Mode::Insert;
         redraw |= lsp.sync(editor, typing);
+        redraw |= lsp.colors_tick(editor, config.server_looks.server_colors, typing, now);
         redraw |= lsp.accept_tick(editor, modal, now);
         redraw |= lsp.update_snippets(editor, modal);
         redraw |= lsp.completion_tick(editor, &config.completion, typing);
@@ -178,6 +179,7 @@ pub(crate) fn externals_tick(
     }
     redraw |= app::plugin_ui::tick(editor, modal, services);
     redraw |= app::review_direct::tick(editor, modal, services);
+    redraw |= app::review::resume(editor, modal, services);
     if let Some(externals) = services.externals.as_mut() {
         redraw |= app::plugin_ui::announce(externals.plugin_ui_mut(), editor, modal);
     }
