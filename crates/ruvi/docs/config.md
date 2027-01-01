@@ -142,7 +142,9 @@ An agent's image shows as a card in the chat: its name, format, size in pixels a
 
 Ruvi shows an agent's image only from the project, the plugin's data folder, the folders of the tabs the plugin opened, and the images you sent to it. A file anywhere else, or behind a link that leads out of them, is shown as outside those folders.
 
-Under the text, one line for each image says what will be sent. Up to 8 go with one message.
+Under the text, one line for each image says what will be sent. Up to 8 go with one message. An image that the text names and that can't go has its own line with the reason: no such file, too large, another format, or a name that doesn't match its content. The message itself still goes.
+
+If `<C-v>` finds no image, the message line says why, in the words of the clipboard program when it gives any.
 
 ```toml
 [images]

@@ -37,9 +37,9 @@ fn name_and_bytes_must_agree_and_the_size_must_fit() {
     std::fs::write(&disguised, png_bytes(4, 5)).unwrap();
     let info = inspect(&png, 1024).unwrap();
     assert_eq!(info.summary(), "PNG · 4×5 · 1 KB");
-    assert_eq!(inspect(&disguised, 1024), None);
-    assert_eq!(inspect(&png, 3), None);
-    assert_eq!(inspect(dir.path(), 1024), None);
+    assert_eq!(inspect(&disguised, 1024), Err(Problem::OtherName));
+    assert_eq!(inspect(&png, 3), Err(Problem::TooLarge { most: 3 }));
+    assert_eq!(inspect(dir.path(), 1024), Err(Problem::OtherName));
 }
 
 #[test]
@@ -54,10 +54,11 @@ fn non_image_extensions_never_open_files() {
     }
 
     let ((), opens) = count_opens(|| {
-        for path in [&rs_file, &svg_file, &no_ext, &disguised] {
-            assert_eq!(inspect(path, 1024), None);
+        for path in [&rs_file, &no_ext, &disguised] {
+            assert_eq!(inspect(path, 1024), Err(Problem::OtherName));
         }
-        assert_eq!(inspect(dir.path(), 1024), None);
+        assert_eq!(inspect(&svg_file, 1024), Err(Problem::OtherFormat));
+        assert_eq!(inspect(dir.path(), 1024), Err(Problem::OtherName));
     });
     assert_eq!(opens, 0, "unsupported extensions must not open files");
 
@@ -65,6 +66,40 @@ fn non_image_extensions_never_open_files() {
     let wrong_ext = dir.path().join("photo.JPEG");
     std::fs::write(&wrong_ext, png_bytes(4, 5)).unwrap();
     let (res, opens) = count_opens(|| inspect(&wrong_ext, 1024));
-    assert_eq!(res, None);
+    assert_eq!(res, Err(Problem::WrongName(Kind::Png)));
     assert_eq!(opens, 1);
+}
+
+#[test]
+fn each_problem_says_why() {
+    let dir = tempfile::tempdir().unwrap();
+    let at = |name: &str| dir.path().join(name);
+    std::fs::write(at("text.png"), "text").unwrap();
+    std::fs::write(at("large.png"), png_bytes(4, 5)).unwrap();
+    std::fs::write(at("photo.jpg"), png_bytes(4, 5)).unwrap();
+    std::fs::create_dir(at("folder.png")).unwrap();
+    let why = |name: &str, most| inspect(&at(name), most).unwrap_err().to_string();
+    assert_eq!(why("gone.png", 1024), "no such file");
+    assert_eq!(why("text.png/gone.png", 1024), "no such file");
+    assert_eq!(why("folder.png", 1024), "not a plain file");
+    assert_eq!(
+        why("large.png", 3),
+        "larger than 1 KB (`[images] max_bytes`)"
+    );
+    assert_eq!(
+        why("drawing.svg", 1024),
+        "only PNG, JPEG, GIF and WebP images can go"
+    );
+    assert_eq!(
+        why("text.png", 1024),
+        "its content is not a PNG, JPEG, GIF or WebP image"
+    );
+    assert_eq!(
+        why("photo.jpg", 1024),
+        "its content is PNG, so its name must end in .png"
+    );
+    assert_eq!(
+        Problem::Unreadable(ErrorKind::PermissionDenied).to_string(),
+        "permission denied"
+    );
 }
