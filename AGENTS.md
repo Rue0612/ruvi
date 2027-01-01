@@ -30,6 +30,7 @@ Read `ARCHITECTURE.md` and `docs/decisions/` before changing an area. Code cites
 - Keymaps read as English sentences. Keep `:help` current.
 - Unknown keys do nothing: keys that are no command never run or type their leftovers (decision 0106).
 - A PR that changes a screen updates its page in `docs/screens/` and the pictures that changed (`docs/screens/README.md`).
+- Explain every PR that changes code, so that it reads as steps in Ruvi: put a `ruvi-review` block in its description, as `:help pull-request-explanations` says. After each push, bring it up to date, its `commit` too. A change that nobody explained still shows, as `Not explained`.
 - Sign every commit. Hand over a PR only when CI is green.
 
 ## Checks
