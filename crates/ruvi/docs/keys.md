@@ -378,14 +378,15 @@ The keys are in `[keymaps.pull_requests]`, with the actions `pull_requests.next`
 
 **Nothing in it runs.** Ruvi gets the code into a temporary repository of its own, which it deletes at once: your folder, your branches and your `.git` stay as they are. It runs no hook, filter or build, and no language server or plugin gets the code. Files that run without you calling them, such as build scripts and CI jobs, are marked `▲ can run`, their box says when, and the `Risks` filter shows only those. What the lines don't show is said in words: a link, a submodule, a file that is no text, a file that can now be run as a program.
 
-**With an explanation** (`:help pull-request-explanations`), the map follows the code instead, when you open it from the list (`:help pull-requests`), which brings the text. Each path starts where something happens, such as a key you press, and beside the selected one are its steps in the order the code runs. `y` and `n` then answer a whole step. A step has the mark of its files: `▲ can run` or `✗` when one of them has it, and `✓` when all of them do.
+**With an explanation** (`:help pull-request-explanations`), the map follows the code instead, when you open it from the list (`:help pull-requests`), which brings the text. On the left, under `When`, are the moments something happens, such as a key you press. On the right, under `Then`, are the steps that follow, in the order the code runs, and the selected one shows its text. `h` and `l` go between the two sides. `y` and `n` answer a whole step. A step has the mark of its files: `▲ can run` or `✗` when one of them has it, and `✓` when all of them do.
 
-- `▼` — The step leads to the one below, and the words say how. `also when …` names another path that arrives there
-- `├` — Another way leaves here. Its steps are one level to the right, up to `ends here` or the step where it goes on
-- `▲` — It goes back to an earlier step
-- `┆` — The name that should link the two steps is not in the code of both. Read this part with care
+- `If …` — Another way leaves here. Its steps are to the right, or the line says at which step it goes on
+- `◂ Also happens when …` — Another moment arrives at the same step
+- `▸ Goes on with …` — The next step is in the list of another moment
+- `▲ Goes back to step …` — It goes back to an earlier step
+- `┆ Ruvi didn't find this link in the code` — The name that should link the two steps is not in the code of both. Read this part with care
 
-`The pull request says:` comes before the author's words, and `Checked by Ruvi:` before what Ruvi found by itself. The changes that no step explains are in `Not on the map`, so an explanation can't hide one. If it can't be read, the first box says why, and the files are grouped by folder.
+`In the author's words:` comes before what the author wrote, and `Checked by Ruvi:` before what Ruvi found by itself. The changes that no step explains are in `Not explained`, so an explanation can't hide one. If it can't be read, the first box says why, and the files are grouped by folder.
 
 Ruvi uses no login for this, so a private repository can't be read yet. It gives up after a minute, and on a pull request of more than 500 files. A file of more than 1 MiB is named but not shown, and so is what comes after the first 32 MiB.
 
@@ -421,12 +422,12 @@ Whoever opens a pull request, usually an agent, can explain it for the map with 
 - `moved`, `tests` — Steps that only move code, and tests and help
 - `other` — `[{ "title", "steps" }]`, for changes with no path, such as a rename
 
-**Write it as you would tell a colleague** who never saw this code. Before you open the pull request, read `When <start>, this happens: <title>, <title>…` aloud: it should sound like a person talking.
+**Write it as you would tell a colleague** who never saw this code. Before you open the pull request, read `When <start>, then <title>, <title>…` aloud: it should sound like a person talking.
 
 - A title is a short, full sentence that says who does what: you, Ruvi, the server. Tell what is seen or what happens, not which part of the code does it
 - A `start` completes "When …": `You pick a pull request`
 - A `text` says why, in one or two everyday sentences. Names from the code belong in `name`, and only there
-- An `if` is a condition in words: `If something is wrong`
+- An `if` completes "If …": `something is wrong`
 
 | Don't write | Write |
 | --- | --- |

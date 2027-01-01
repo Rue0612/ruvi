@@ -12,7 +12,7 @@ use super::{
     MapView, MapZoom,
 };
 use crate::flow::card::FlowSpan;
-use crate::flow::mark::{BoxMark, FlowMark};
+use crate::flow::mark::{BoxMark, FlowMark, MarkPlace};
 use crate::flow::{FlowLayout, FlowNodeKind, FlowStyle, FlowTarget, HOST_OWNER};
 use crate::truncate::truncate_end;
 
@@ -24,7 +24,7 @@ const COUNT_SEPARATOR: &str = " · ";
 /// Empty columns between two columns of boxes, where the links run.
 const COLUMN_GAP: usize = 6;
 /// Empty rows between two neighbors in one column while only titles show.
-pub(super) const TITLE_ROW_GAP: usize = 0;
+const TITLE_ROW_GAP: usize = 0;
 /// Empty rows between two neighbors in one column once boxes say more.
 pub(super) const CARD_ROW_GAP: usize = 1;
 /// Empty columns between two columns of a minimap: room for a link's bend
@@ -261,6 +261,7 @@ fn make_box(
         width: title_cells.max(note_cells) + BOX_FRAME_CELLS,
         selected: false,
         dimmed: false,
+        row_end: None,
         is_label: false,
         card: None,
     };
@@ -311,7 +312,7 @@ fn group_note(session: &FlowSession, label: &str, members: &[usize]) -> Vec<Flow
 }
 
 /// Cuts a second line to `most` cells.
-pub(super) fn cut_note(note: Vec<FlowSpan>, most: usize) -> Vec<FlowSpan> {
+fn cut_note(note: Vec<FlowSpan>, most: usize) -> Vec<FlowSpan> {
     let mut left = most;
     let mut kept = Vec::new();
     for mut span in note {
@@ -358,7 +359,10 @@ pub(super) fn cut_title(b: &mut MapBox, most: usize) {
         return;
     }
     let cut = truncate_end(&b.title, most);
-    let mark = b.mark.as_ref().filter(|mark| !mark.on_note);
+    let mark = b
+        .mark
+        .as_ref()
+        .filter(|mark| mark.place == MarkPlace::Title);
     b.width = width(&cut) + mark.map_or(0, BoxMark::cells) + BOX_FRAME_CELLS;
     b.title = cut;
 }

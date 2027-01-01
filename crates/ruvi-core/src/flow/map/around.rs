@@ -361,6 +361,7 @@ pub(super) fn card_box(
         height: card_rows(session, node),
         selected: false,
         dimmed: false,
+        row_end: None,
         is_label: false,
         mark: None,
         style: FlowStyle::Default,

@@ -4,23 +4,16 @@
 use ruvi_core::flow::map::text_width;
 use ruvi_core::flow::{FlowJoint, JointMark};
 
-use super::pull_paths::{Map, NOTE_COLS, inside, name, start_in, way};
+use super::pull_paths::{LINE_COLS, Map, start_in};
 use super::pull_steps::{Link, PathOfSteps};
 
-pub(super) const NOT_FOUND: &str = "not found in the code";
+pub(super) const NOT_FOUND: &str = "Ruvi didn't find this link in the code";
 
 impl Map<'_> {
     /// The last step of the main way of `path`.
     fn last_of(&self, path: &PathOfSteps) -> Option<usize> {
         let mut steps = path.steps.clone().rev();
         steps.find(|step| !self.explained.steps[*step].is_side)
-    }
-
-    /// The step of another path that `path` goes on to.
-    pub(super) fn goes_to(&self, path: &PathOfSteps) -> Option<usize> {
-        let last = &self.explained.steps[self.last_of(path)?];
-        let to = last.next.first()?.to;
-        (!path.steps.contains(&to)).then_some(to)
     }
 
     /// The lines after the last step: where the main way goes on.
@@ -33,21 +26,19 @@ impl Map<'_> {
             lines.extend(self.other_ways(last, path));
         }
         let step = &self.explained.steps[last];
-        lines.extend(step.next.first().and_then(|link| {
-            let to = &self.explained.steps[link.to];
-            let (mark, text) = if !path.steps.contains(&link.to) {
-                (JointMark::Next, format!("then {}", name(to)))
-            } else if link.to <= last {
-                (JointMark::Back, format!("back to {}", to.number))
-            } else {
-                return None;
-            };
-            Some(if link.is_found {
-                FlowJoint { mark, text }
-            } else {
-                unsure(&text)
-            })
-        }));
+        let Some(link) = step.next.first() else {
+            return lines;
+        };
+        let to = &self.explained.steps[link.to];
+        let (mark, text) = if !path.steps.contains(&link.to) {
+            (JointMark::Next, format!("▸ Goes on with “{}”", to.title))
+        } else if link.to <= last {
+            (JointMark::Back, format!("Goes back to step {}", to.number))
+        } else {
+            return lines;
+        };
+        lines.extend(unsure(link));
+        lines.push(line(mark, &text));
         lines
     }
 
@@ -57,11 +48,21 @@ impl Map<'_> {
         let steps = &self.explained.steps;
         let links = steps[at].next.iter().skip(1);
         let links = links.filter(|link| !(path.steps.contains(&link.to) && steps[link.to].is_side));
-        let line = |link: &Link| FlowJoint {
-            mark: JointMark::Fork,
-            text: format!("to {} {}", steps[link.to].number, condition(link)),
-        };
-        links.map(line).collect()
+        let ways = links.map(|link| {
+            let goes = format!("goes on at step {}", steps[link.to].number);
+            let words = match condition(link) {
+                Some(when) => {
+                    // What it does comes whole: a long condition is cut.
+                    let room = LINE_COLS - text_width(&goes) - text_width(", it ");
+                    format!("{}, it {goes}", in_cols(&when, room))
+                }
+                None => format!("It also {goes}"),
+            };
+            unsure(link)
+                .into_iter()
+                .chain([line(JointMark::Fork, &words)])
+        });
+        ways.flatten().collect()
     }
 
     /// The lines over step `at` of `path`.
@@ -76,39 +77,36 @@ impl Map<'_> {
             .find(|step| !steps[*step].is_side);
         let link = |from: usize| steps[from].next.iter().find(|link| link.to == at);
         if steps[at].is_side {
-            let leaves = main.and_then(link).map(|link| FlowJoint {
-                mark: JointMark::Fork,
-                text: if link.is_found {
-                    condition(link)
-                } else {
-                    format!("{}, {NOT_FOUND}", condition(link))
-                },
+            let leaves = main.and_then(link).map(|link| {
+                let words = condition(link).unwrap_or_else(|| "Also".to_owned());
+                (link, words)
             });
             // One that follows on the same branch has its own line.
-            let follows = at.checked_sub(1).and_then(link).map(|link| FlowJoint {
-                mark: JointMark::Fork,
-                text: format!("then {}", way(link)),
-            });
-            return leaves.or(follows).into_iter().collect();
+            let follows = at.checked_sub(1).and_then(link);
+            let follows = follows.map(|link| (link, "Then".to_owned()));
+            let Some((link, words)) = leaves.or(follows) else {
+                return Vec::new();
+            };
+            let way = line(JointMark::Fork, &words);
+            return unsure(link).into_iter().chain([way]).collect();
         }
         let mut lines = Vec::new();
         if let Some(main) = main.filter(|main| main + 1 == at) {
             lines.extend(self.other_ways(main, path));
         }
         let joins = self.joins(at, path);
-        lines.extend(match (main.map(link), joins) {
-            (None, None) => None,
-            (None, Some(joins)) => Some(FlowJoint {
-                mark: JointMark::None,
-                text: joins,
-            }),
-            (Some(Some(link)), None) if !link.is_found => Some(unsure(&way(link))),
-            (Some(Some(link)), Some(joins)) if !link.is_found => Some(unsure(&joins)),
-            (Some(link), joins) => Some(FlowJoint {
-                mark: JointMark::Next,
-                text: joins.or_else(|| link.map(way)).unwrap_or_default(),
-            }),
-        });
+        let Some(main) = main else {
+            lines.extend(joins.map(|joins| line(JointMark::None, &joins)));
+            return lines;
+        };
+        let missing = link(main).and_then(unsure);
+        match joins {
+            None if missing.is_some() => lines.extend(missing),
+            joins => {
+                lines.extend(missing);
+                lines.push(line(JointMark::Next, &joins.unwrap_or_default()));
+            }
+        }
         lines
     }
 
@@ -124,51 +122,40 @@ impl Map<'_> {
                 && steps.any(|step| step.next.iter().any(|link| link.to == at))
         });
         let others: Vec<usize> = others.map(|(index, _)| index).collect();
-        let first = inside(&self.labels[*others.first()?]);
-        Some(match others.len() {
-            1 => format!("also when {first}"),
-            more => format!("also when {first} (+{})", more - 1),
-        })
+        let first = &self.labels[*others.first()?];
+        let more = match others.len() {
+            1 => String::new(),
+            n => format!(" (and {} more)", n - 1),
+        };
+        let words = "◂ Also happens when “";
+        let room = LINE_COLS - text_width(words) - text_width(&more) - 1;
+        Some(format!("{words}{}”{more}", in_cols(first, room)))
     }
 }
 
-/// `line` in the width of the boxes. What Ruvi found is never cut: it goes
-/// on a line of its own.
-pub(super) fn in_room(line: FlowJoint) -> Vec<FlowJoint> {
-    if text_width(&line.text) <= NOTE_COLS {
-        return vec![line];
-    }
-    let found = line.text.strip_suffix(NOT_FOUND);
-    let text = found.map_or(&*line.text, |text| text.trim_end_matches(", "));
-    let text = if text_width(text) > NOTE_COLS {
-        start_in(text, NOTE_COLS - 1)
+fn in_cols(text: &str, cols: usize) -> String {
+    if text_width(text) > cols {
+        start_in(text, cols - 1)
     } else {
         text.to_owned()
-    };
-    let more = found.map(|_| FlowJoint {
-        mark: JointMark::None,
-        text: NOT_FOUND.to_owned(),
-    });
-    let first = FlowJoint { text, ..line };
-    std::iter::once(first).chain(more).collect()
+    }
 }
 
-fn unsure(text: &str) -> FlowJoint {
-    let text = if text.is_empty() {
-        NOT_FOUND.to_owned()
-    } else {
-        format!("{text}, {NOT_FOUND}")
-    };
+fn line(mark: JointMark, text: &str) -> FlowJoint {
     FlowJoint {
-        mark: JointMark::Unsure,
-        text,
+        mark,
+        text: in_cols(text, LINE_COLS),
     }
+}
+
+/// What Ruvi says about a link that is not in the code of both its steps. It
+/// has a line of its own, so that nothing cuts it.
+fn unsure(link: &Link) -> Option<FlowJoint> {
+    (!link.is_found).then(|| line(JointMark::Unsure, NOT_FOUND))
 }
 
 /// When a way beside the main one is taken.
-fn condition(link: &Link) -> String {
-    match &link.when {
-        Some(when) => format!("if {when}"),
-        None => format!("also {}", way(link)),
-    }
+fn condition(link: &Link) -> Option<String> {
+    let when = link.when.as_deref()?;
+    Some(format!("If {when}"))
 }

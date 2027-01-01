@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use ruvi_core::editor::{BufferId, EditorState, TabId};
+use ruvi_core::flow::map::GROUP_ID_PREFIX;
 use ruvi_core::flow::{FlowNodeState, FlowPaths, HOST_OWNER};
 use ruvi_core::pull_request::{CodeChange, CodeFile, PullRequestCode, PullRequestText};
 use ruvi_core::review::{HunkDecision, ReviewFile, ReviewSession};
@@ -224,6 +225,14 @@ impl PluginUi {
         let map = self.maps.tabs.iter_mut().find(|map| map.tab == tab)?;
         if let Some(back) = back {
             map.came_from = back;
+        }
+        // Reading starts where something happens, not at what it is about.
+        let mut flows = self.flows.sessions().iter();
+        let paths = flows
+            .find(|f| f.id == map.flow)
+            .and_then(|f| f.paths.as_ref());
+        if let Some(first) = paths.and_then(|paths| paths.paths.first()) {
+            map.view.selected = Some(format!("{GROUP_ID_PREFIX}{}", first.label));
         }
         if go {
             let _ = editor.switch_tab(tab);

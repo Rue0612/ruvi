@@ -116,8 +116,11 @@ pub(super) fn render_map_bar(
     let mut shown = vec![(keys.enter.clone(), does)];
     shown.extend(bar_keys(session, &keys.kept));
     shown.retain(|(key, _)| !key.is_empty());
+    // A step stands for all its places: the bar names the selected one.
+    let mut nodes = session.nodes.iter();
+    let node = nodes.find(|node| session.paths.is_some() && node.id == selected.id);
     let bar = MapCodeBar {
-        node: &selected.title,
+        node: node.map_or(&selected.title, |node| &node.title),
         file: None,
         counts: review.map_or((0, 0, 0), |id| map_code::tally(id, reviews)),
         keys: &shown,

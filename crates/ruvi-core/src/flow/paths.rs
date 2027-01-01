@@ -4,13 +4,15 @@
 
 use super::card::FlowSpan;
 use super::session::FlowSession;
-use super::types::{FlowNodeKind, FlowNodeState};
+use super::types::{FlowNodeKind, FlowNodeState, FlowStyle};
 
 /// The paths of a flow, in reading order. Every node but the first is in one
 /// step, and the nodes are in the order of the steps.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FlowPaths {
     pub paths: Vec<FlowPath>,
+    /// What is over the map, on the left and on the right.
+    pub over: (FlowSpan, FlowSpan),
 }
 
 /// One path, or a group of steps with no order between them.
@@ -18,8 +20,10 @@ pub struct FlowPaths {
 pub struct FlowPath {
     /// Its title, which is also the group of its nodes. No two are the same.
     pub label: String,
-    /// The line under the title.
-    pub note: Vec<FlowSpan>,
+    /// Whether it starts where something happens. The others are groups.
+    pub is_start: bool,
+    /// The style of its bar and of its count.
+    pub style: FlowStyle,
     pub steps: Vec<FlowStep>,
     /// Where it goes on after the last step.
     pub end: Vec<FlowJoint>,
@@ -29,7 +33,7 @@ pub struct FlowPath {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FlowStep {
     pub title: String,
-    /// The line under the title.
+    /// What is at the end of the title's line, before Ruvi's mark.
     pub note: Vec<FlowSpan>,
     /// What the box says once it is selected.
     pub text: String,

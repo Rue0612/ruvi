@@ -30,7 +30,7 @@ pub use self::card::{
 };
 pub use self::error::FlowError;
 pub use self::map_actions::FlowMapActionState;
-pub use self::mark::{BoxMark, FlowMark};
+pub use self::mark::{BoxMark, FlowMark, MarkPlace};
 pub use self::menu::{CardMenu, CardMenuLine, CardMenuRow};
 pub use self::paths::{FlowJoint, FlowPath, FlowPaths, FlowStep, JointMark};
 pub use self::session::FlowSession;

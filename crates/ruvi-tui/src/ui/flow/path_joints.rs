@@ -9,17 +9,16 @@ use crate::ui::grid::{CellGrid, CellModifiers};
 use crate::ui::render::UiTheme;
 
 /// Columns from a mark to its text.
-const TEXT_COLS: usize = 2;
+const TEXT_COLS: usize = 3;
 
 const fn glyph(mark: MapMark) -> &'static str {
     match mark {
         MapMark::Path(JointMark::None) => "",
-        MapMark::Path(JointMark::Next) => "▼",
+        MapMark::Path(JointMark::Next) | MapMark::Way => "│",
         MapMark::Path(JointMark::Unsure) => "┆",
-        MapMark::Path(JointMark::Fork) => "├",
+        MapMark::Path(JointMark::Fork) => "├─",
         MapMark::Path(JointMark::Back) => "▲",
-        MapMark::Way => "│",
-        MapMark::LastFork => "└",
+        MapMark::LastFork => "└─",
     }
 }
 
@@ -28,7 +27,7 @@ pub(super) fn draw_joint(joint: &MapJoint, canvas: Canvas, grid: &mut CellGrid, 
     let mark = match joint.mark {
         // What nobody could confirm has the color of a warning too.
         MapMark::Path(JointMark::Unsure) => style_color(FlowStyle::Warn, theme),
-        MapMark::Path(JointMark::Next | JointMark::Back) => style_color(FlowStyle::Ok, theme),
+        MapMark::Path(JointMark::Back) => style_color(FlowStyle::Ok, theme),
         _ => theme.map.link_fg,
     };
     let style = |fg| (fg, theme.bg, CellModifiers::NONE);
@@ -39,7 +38,12 @@ pub(super) fn draw_joint(joint: &MapJoint, canvas: Canvas, grid: &mut CellGrid, 
         glyph(joint.mark),
         style(mark),
     );
-    let text = style(style_color(FlowStyle::Muted, theme));
+    // What decides between two ways stands out from what only follows.
+    let words = match joint.mark {
+        MapMark::Path(JointMark::Fork | JointMark::Unsure) | MapMark::LastFork => FlowStyle::Warn,
+        _ => FlowStyle::Muted,
+    };
+    let text = style(style_color(words, theme));
     let at = (joint.x + TEXT_COLS, joint.y);
     let _ = put_map_text(grid, canvas, at, &joint.text, text);
 }

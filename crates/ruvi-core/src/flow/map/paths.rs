@@ -1,39 +1,37 @@
-//! The map of a flow that has paths (decision 0093): what the flow is about
-//! on the left, its paths in the next column, and beside them the steps of
-//! the selected path, from top to bottom, with what leads from one to the
-//! next on the lines between them. A branch is one level in.
+//! The map of a flow that has paths (decision 0093), in two columns: on the
+//! left when something happens, and on the right what happens then, step by
+//! step. What the flow is about is the last row on the left.
 
-use super::super::mark::{BoxMark, FlowMark};
-use super::super::paths::{FlowPath, FlowPaths, FlowStep, JointMark};
+use super::super::paths::{FlowPath, FlowPaths};
 use super::super::session::FlowSession;
-use super::super::types::{FlowNodeKind, FlowStyle};
+use super::super::types::FlowStyle;
 use super::nav::MapDirection;
-use super::place::{
-    BOX_FRAME_CELLS, CARD_ROW_GAP, Density, TITLE_ROW_GAP, cut_note, cut_title, grow,
-};
+use super::path_steps::{Column, Drawing};
+use super::place::{BOX_FRAME_CELLS, Density, grow};
 use super::wrap::width;
-use super::{
-    GROUP_ID_PREFIX, GroupTone, MapBox, MapBoxKind, MapJoint, MapLayout, MapLink, MapMark,
-    MapSizes, MapView, MapZoom,
-};
+use super::{GROUP_ID_PREFIX, MapBox, MapLayout, MapSizes, MapView, MapZoom};
 use crate::flow::{FlowLayout, FlowSpan};
 
-/// Empty columns between two columns of boxes.
-const COLUMN_GAP: usize = 4;
-/// Columns from the left of a step's box to the line under it.
-const JOINT_INSET: usize = 3;
-/// How far a branch is moved to the right.
-const SIDE_INDENT: usize = JOINT_INSET + 2;
-/// The narrowest that the first box wraps its text, in cells.
-const ROOT_CELLS: usize = 26;
-/// The widest a title gets in a minimap, in cells: it has one column.
-const MINI_TITLE_CELLS: usize = 20;
-/// Between the mark of a line and its text.
-const JOINT_TEXT: usize = 2;
+/// Empty columns between the two columns.
+const COLUMN_GAP: usize = 3;
+/// The narrowest that the left column is, in cells.
+const LIST_CELLS: usize = 33;
+/// Rows from a heading to what is under it, and from a list to the next
+/// heading.
+const HEADING_ROWS: usize = 2;
+/// Rows from one path to the next.
+const LIST_ROWS: usize = 2;
+
+/// Over the starts, and over the steps of one.
+const WHEN: &str = "When";
+const THEN: &str = "Then";
+/// Over the groups, and over what is in one.
+const OTHERS: &str = "The other changes";
+const CHANGES: &str = "What changes";
 
 /// What is selected.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Place {
+pub(super) enum Place {
     Whole,
     Path(usize),
     Step(usize, usize),
@@ -51,10 +49,10 @@ impl Place {
     }
 
     /// The path whose steps show.
-    const fn path(self) -> usize {
+    const fn path(self) -> Option<usize> {
         match self {
-            Self::Whole => 0,
-            Self::Path(path) | Self::Step(path, _) => path,
+            Self::Whole => None,
+            Self::Path(path) | Self::Step(path, _) => Some(path),
         }
     }
 }
@@ -78,11 +76,11 @@ pub(super) fn toward(
     };
     let first = || session.nodes.first().map(|node| node.id.clone());
     match (place, direction) {
-        (Place::Whole, MapDirection::Right) => path_at(0),
-        (Place::Whole, _) => None,
-        (Place::Path(_), MapDirection::Left) => first(),
+        // What the flow is about is the last row of the list.
+        (Place::Whole, MapDirection::Up) => path_at(paths.paths.len().checked_sub(1)?),
+        (Place::Whole, _) | (Place::Path(_), MapDirection::Left) => None,
         (Place::Path(at), MapDirection::Up) => at.checked_sub(1).and_then(path_at),
-        (Place::Path(at), MapDirection::Down) => path_at(at + 1),
+        (Place::Path(at), MapDirection::Down) => path_at(at + 1).or_else(first),
         // Zoomed out, the steps don't show.
         (Place::Path(_), MapDirection::Right) if view.zoom == MapZoom::Groups => None,
         (Place::Path(at), MapDirection::Right) => step_at(at, 0),
@@ -112,302 +110,191 @@ pub(super) fn layout(
     sizes: MapSizes,
     density: Density,
 ) -> MapLayout {
-    let (Some(paths), Some(first)) = (&session.paths, session.nodes.first()) else {
+    let (Some(paths), Some(about)) = (&session.paths, session.nodes.first()) else {
         return MapLayout::default();
     };
     let place = Place::of(session, paths, view);
-    let says_more = view.zoom == MapZoom::Part;
-    let shows_steps = view.zoom != MapZoom::Groups;
     let drawing = Drawing {
         session,
         selected: view.selected.as_deref().unwrap_or(&session.active_node),
-        says_more,
-        sizes,
+        says_more: view.zoom == MapZoom::Part,
+        is_mini: density == Density::Mini,
     };
-    let steps = |(at, path): (usize, &FlowPath)| drawing.steps((at, path), place);
-    let columns = paths.paths.iter().enumerate().filter(|_| shows_steps);
-    let open = columns.clone().nth(place.path());
-    if density == Density::Mini {
-        let mut column = open.map(steps).unwrap_or_default();
-        for b in &mut column.boxes {
-            cut_title(b, MINI_TITLE_CELLS);
+    let open = place.path().and_then(|at| Some((at, paths.paths.get(at)?)));
+    if drawing.is_mini {
+        let open = open.or_else(|| paths.paths.first().map(|path| (0, path)));
+        let column = open.map(|open| drawing.steps(open, place, 0));
+        return column.unwrap_or_default().into_map(sizes);
+    }
+    let top = over_rows(paths);
+    let (mut boxes, rows) = drawing.list(paths, &about.title, place, top);
+    let list = boxes.iter().map(|b| b.x + b.width).max().unwrap_or(0);
+    let left = list + COLUMN_GAP;
+    let mut column = Column::default();
+    if view.zoom != MapZoom::Groups {
+        let room = sizes.view.0.saturating_sub(left);
+        // Of all the paths, so that going from one to another moves nothing.
+        let needs = paths.paths.iter().map(Drawing::cells_of).max();
+        let cells = room.min(sizes.textwidth).max(needs.unwrap_or(0));
+        let heading = match open {
+            Some((_, path)) if path.is_start => THEN,
+            Some(_) => CHANGES,
+            None => &about.title,
+        };
+        if let Some(open) = open {
+            column = drawing.steps(open, place, cells);
+        } else if drawing.says_more {
+            column.boxes.push(text_box(&about.body, cells));
+            column.height = column.boxes[0].height;
         }
-        return column.into_map(sizes);
+        column.shift(left, top + HEADING_ROWS);
+        boxes.push(heading_box(heading, (left, top), FlowStyle::Default));
     }
-    let mut boxes = drawing.paths(paths, place);
-    let widest = |boxes: &[MapBox]| boxes.iter().map(|b| b.x + b.width).max().unwrap_or(0);
-    let paths_width = widest(&boxes);
-    // Of all the paths, so that going from one to another moves nothing.
-    let steps_width = columns.map(|path| widest(&steps(path).boxes)).max();
-    let others = paths_width + COLUMN_GAP + steps_width.map_or(0, |width| width + COLUMN_GAP);
-    let line = first.card.as_ref().and_then(|card| card.lines.first());
-    let mut root = drawing.new_box(
-        (first.id.clone(), &first.title),
-        line.map_or(&[], Vec::as_slice),
-        MapBoxKind::Node(first.kind),
-    );
-    if says_more {
-        let most = sizes.textwidth.saturating_sub(BOX_FRAME_CELLS).max(1);
-        let left = sizes.view.0.saturating_sub(others + BOX_FRAME_CELLS);
-        grow(&mut root, &first.body, left.max(ROOT_CELLS).min(most));
-    }
-    root.selected = place == Place::Whole;
-    let left = root.width + COLUMN_GAP;
-    for b in &mut boxes {
-        b.x += left;
-    }
-    boxes.insert(0, root);
-    let mut links: Vec<MapLink> = (1..boxes.len()).map(|to| link(&boxes, 0, to)).collect();
-    let mut joints = Vec::new();
-    if let Some(mut column) = open.map(steps).filter(|column| !column.boxes.is_empty()) {
-        let from = 1 + place.path();
-        let height = boxes.iter().map(|b| b.y + b.height).max().unwrap_or(0);
-        let top = boxes[from].y.min(height.saturating_sub(column.height));
-        column.shift(left + paths_width + COLUMN_GAP, top);
-        let to = boxes.len() + column.first;
-        boxes.extend(column.boxes);
-        joints = column.joints;
-        links.push(link(&boxes, from, to));
-    }
+    boxes.extend(column.boxes);
+    let right = boxes.iter().map(|b| b.x + b.width).max().unwrap_or(0);
+    let joints = column.joints.iter();
+    let right = joints.map(Column::end_of).fold(right, usize::max);
+    let bottom = rows.max(top + HEADING_ROWS + column.height);
+    boxes.extend(over(paths, right));
     MapLayout {
-        joints,
-        width: widest(&boxes),
-        height: boxes.iter().map(|b| b.y + b.height).max().unwrap_or(0),
+        joints: column.joints,
+        width: boxes.iter().map(|b| b.x + b.width).fold(right, usize::max),
+        // As high as the view: a box that grows moves nothing above it.
+        height: bottom.max(sizes.view.1),
         boxes,
-        links,
         shape: FlowLayout::Tree,
         line_detour: sizes.line_detour,
         ..MapLayout::default()
     }
-    .with_room_for_joints()
 }
 
-fn link(boxes: &[MapBox], from: usize, to: usize) -> MapLink {
-    MapLink {
-        from,
-        to,
-        tree: true,
-        label: None,
-        style: FlowStyle::Default,
-        dimmed: boxes[to].dimmed,
+/// Rows that what is over the map takes.
+fn over_rows(paths: &FlowPaths) -> usize {
+    let (left, right) = &paths.over;
+    if left.text.is_empty() && right.text.is_empty() {
+        0
+    } else {
+        HEADING_ROWS
     }
 }
 
-impl MapLayout {
-    /// Makes the map as large as its lines need.
-    fn with_room_for_joints(mut self) -> Self {
-        for joint in &self.joints {
-            let end = joint.x + JOINT_TEXT + width(&joint.text);
-            self.width = self.width.max(end);
-            self.height = self.height.max(joint.y + 1);
-        }
-        self
+/// What is over the map, which ends at column `right`. Without room for both
+/// on one row, the second is under the first.
+fn over(paths: &FlowPaths, right: usize) -> impl Iterator<Item = MapBox> {
+    let (first, second) = &paths.over;
+    let start = right.saturating_sub(width(&second.text) + 1);
+    let at = if start > width(&first.text) + COLUMN_GAP {
+        (start, 0)
+    } else {
+        (0, 1)
+    };
+    let all = [(first, (0, 0)), (second, at)].into_iter();
+    all.filter(|(span, _)| !span.text.is_empty())
+        .map(|(span, at)| heading_box(&span.text, at, span.style))
+}
+
+/// Words with no box around them.
+fn heading_box(text: &str, (x, y): (usize, usize), style: FlowStyle) -> MapBox {
+    MapBox {
+        title: text.to_owned(),
+        x,
+        y,
+        width: width(text) + 1,
+        style,
+        is_label: true,
+        ..MapBox::row(String::new())
     }
 }
 
-/// The steps of one path, placed from the first row and column.
-#[derive(Debug, Default)]
-struct Column {
-    boxes: Vec<MapBox>,
-    joints: Vec<MapJoint>,
-    height: usize,
-    /// The box that the path starts with.
-    first: usize,
-}
-
-impl Column {
-    fn shift(&mut self, x: usize, y: usize) {
-        for b in &mut self.boxes {
-            (b.x, b.y) = (b.x + x, b.y + y);
-        }
-        for joint in &mut self.joints {
-            (joint.x, joint.y) = (joint.x + x, joint.y + y);
-        }
-    }
-
-    fn into_map(self, sizes: MapSizes) -> MapLayout {
-        // Its lines have no text: there is no room for it.
-        let joints = self.joints.into_iter().map(|joint| MapJoint {
-            text: String::new(),
-            ..joint
-        });
-        MapLayout {
-            joints: joints.collect(),
-            width: self.boxes.iter().map(|b| b.x + b.width).max().unwrap_or(0),
-            height: self.height,
-            boxes: self.boxes,
-            shape: FlowLayout::Tree,
-            line_detour: sizes.line_detour,
-            ..MapLayout::default()
-        }
-    }
-}
-
-/// What the boxes of a map have in common.
-#[derive(Clone, Copy)]
-struct Drawing<'a> {
-    session: &'a FlowSession,
-    /// The id of the selected box or node.
-    selected: &'a str,
-    /// Whether a box has more than its title.
-    says_more: bool,
-    sizes: MapSizes,
+/// `text` on its own, wrapped at `cells`.
+fn text_box(text: &str, cells: usize) -> MapBox {
+    let mut b = heading_box("", (0, 0), FlowStyle::Default);
+    b.height = 0;
+    grow(&mut b, text, cells.saturating_sub(BOX_FRAME_CELLS));
+    b.width = cells;
+    b
 }
 
 impl Drawing<'_> {
-    fn new_box(self, (id, title): (String, &str), note: &[FlowSpan], kind: MapBoxKind) -> MapBox {
-        let note = if self.says_more { note } else { &[] };
-        let cells: usize = note.iter().map(|span| width(&span.text)).sum();
-        MapBox {
-            id,
-            title: title.to_owned(),
-            note: note.to_vec(),
-            body: Vec::new(),
-            kind,
-            x: 0,
-            y: 0,
-            width: width(title).max(cells) + BOX_FRAME_CELLS,
-            height: 1 + usize::from(!note.is_empty()),
-            selected: false,
-            dimmed: false,
-            mark: None,
-            style: FlowStyle::default(),
-            is_label: false,
-            card: None,
-        }
-    }
-
-    /// Puts Ruvi's mark on `b`, the box of `step`. Its line gives the mark
-    /// its room, so that an answer moves no box.
-    fn mark(self, b: &mut MapBox, step: &FlowStep) {
-        let Some(mark) = self.mark_of(step) else {
-            return;
+    /// The left column from row `top`, and the rows it takes with what is
+    /// over it: the starts, the groups, and `about`.
+    fn list(
+        self,
+        paths: &FlowPaths,
+        about: &str,
+        place: Place,
+        top: usize,
+    ) -> (Vec<MapBox>, usize) {
+        let all = || paths.paths.iter().enumerate();
+        let rows = |is_start: bool| {
+            let rows = all().filter(move |(_, path)| path.is_start == is_start);
+            rows.map(|(at, path)| self.path_row((at, path), place))
         };
-        if !self.says_more {
-            let mark = BoxMark::after_title(mark);
-            b.width += mark.cells();
-            b.mark = Some(mark);
-            return;
-        }
-        let mark = BoxMark::on_note(mark, b.note.is_empty());
-        let room = b.width.saturating_sub(BOX_FRAME_CELLS + mark.cells());
-        let count = b.note.first().map_or(0, |span| width(&span.text));
-        b.note = cut_note(std::mem::take(&mut b.note), room.max(count));
-        let cells: usize = b.note.iter().map(|span| width(&span.text)).sum();
-        b.width = b.width.max(cells + mark.cells() + BOX_FRAME_CELLS);
-        b.mark = Some(mark);
-        b.height = 1 + usize::from(b.has_note());
-    }
-
-    /// What can run or needs a change in any part of `step`, or that all of
-    /// them have the same answer.
-    fn mark_of(self, step: &FlowStep) -> Option<FlowMark> {
-        let marks = step.nodes.iter().map(|id| self.session.marks.get(id));
-        let marks: Vec<Option<FlowMark>> = marks.map(Option::<&_>::copied).collect();
-        let any = |wanted| marks.contains(&Some(wanted)).then_some(wanted);
-        let first = marks.first().copied().flatten();
-        any(FlowMark::CanRun)
-            .or_else(|| any(FlowMark::NeedsChange))
-            .or_else(|| first.filter(|_| marks.iter().all(|mark| *mark == first)))
-    }
-
-    /// Whether the active filter leaves out all the nodes of `step`.
-    fn is_dimmed(self, step: &FlowStep) -> bool {
-        let Some(tag) = self.session.active_filter.as_deref() else {
-            return false;
+        let first = self.session.nodes.first().map_or("", |node| &node.id);
+        let about = MapBox {
+            title: about.to_owned(),
+            width: width(about) + BOX_FRAME_CELLS,
+            selected: place == Place::Whole,
+            ..MapBox::row(first.to_owned())
         };
-        let mut nodes = self.session.nodes.iter();
-        !nodes.any(|n| step.nodes.contains(&n.id) && n.tags.iter().any(|t| t == tag))
+        let starts: Vec<MapBox> = rows(true).collect();
+        let others: Vec<MapBox> = rows(false).chain([about]).collect();
+        let (mut boxes, mut y) = (Vec::new(), top);
+        for (heading, style, list) in [
+            (WHEN, FlowStyle::Default, starts),
+            (OTHERS, FlowStyle::Muted, others),
+        ] {
+            if list.is_empty() {
+                continue;
+            }
+            if y > top {
+                y += 1;
+            }
+            boxes.push(heading_box(heading, (0, y), style));
+            y += HEADING_ROWS;
+            for b in list {
+                boxes.push(MapBox { y, ..b });
+                y += LIST_ROWS;
+            }
+        }
+        let widest = boxes.iter().map(|b| b.width).max().unwrap_or(0);
+        for b in boxes.iter_mut().filter(|b| !b.is_label) {
+            b.width = widest.max(LIST_CELLS);
+        }
+        (boxes, y)
     }
 
-    /// The column of the paths, from the first row and column.
-    fn paths(self, paths: &FlowPaths, place: Place) -> Vec<MapBox> {
-        let gap = if self.says_more {
-            CARD_ROW_GAP
+    /// The row of `path` on the left: how many of its steps have an answer,
+    /// and whether one of them can run.
+    fn path_row(self, (at, path): (usize, &FlowPath), place: Place) -> MapBox {
+        let waits = path.steps.iter().any(|step| self.waits(step));
+        let (sign, style) = if waits {
+            ("▲ ", FlowStyle::Warn)
         } else {
-            TITLE_ROW_GAP
+            ("", FlowStyle::Muted)
         };
-        let mut y = 0;
-        let boxes = paths.paths.iter().enumerate().map(|(at, path)| {
-            let is_risk = path.steps.iter().any(|s| s.kind == FlowNodeKind::Risk);
-            let tone = if is_risk {
-                GroupTone::Risk
-            } else {
-                GroupTone::Plain
-            };
-            let kind = MapBoxKind::Group { hidden: 0, tone };
-            let mut b = self.new_box((path_id(path), &path.label), &path.note, kind);
-            b.y = y;
-            b.selected = place == Place::Path(at);
-            b.dimmed = path.steps.iter().all(|step| self.is_dimmed(step));
-            y += b.height + gap;
-            b
+        let done = path.steps.iter().filter(|step| self.is_answered(step));
+        let count = format!("{sign}{} of {}", done.count(), path.steps.len());
+        // The steps on the right are those of this one.
+        let is_open = place.path() == Some(at);
+        let open = if is_open { " ▸" } else { "  " };
+        let end = [(count, style), (open.to_owned(), FlowStyle::Muted)];
+        let end = end.map(|(text, style)| FlowSpan {
+            text,
+            style,
+            ..FlowSpan::default()
         });
-        boxes.collect()
-    }
-
-    /// The column of the steps of `path`.
-    fn steps(self, (path_at, path): (usize, &FlowPath), place: Place) -> Column {
-        let mut column = Column::default();
-        for (at, step) in path.steps.iter().enumerate() {
-            let goes_on = path.steps[at..].iter().any(|step| !step.is_side);
-            for joint in &step.before {
-                let mark = match joint.mark {
-                    JointMark::Fork if !goes_on => MapMark::LastFork,
-                    mark => MapMark::Path(mark),
-                };
-                column.joint(mark, &joint.text);
-            }
-            if at == 0 {
-                column.first = column.boxes.len();
-            }
-            let kind = MapBoxKind::Node(step.kind);
-            let is_selected = place == Place::Step(path_at, at);
-            let own = step.nodes.first().map_or("", String::as_str);
-            let id = if is_selected { self.selected } else { own };
-            let mut b = self.new_box((id.to_owned(), &step.title), &step.note, kind);
-            b.selected = is_selected;
-            b.dimmed = self.is_dimmed(step);
-            self.mark(&mut b, step);
-            if b.selected && self.says_more {
-                let cells = b.width.saturating_sub(BOX_FRAME_CELLS).max(ROOT_CELLS);
-                grow(&mut b, &step.text, cells.min(self.sizes.textwidth));
-            }
-            b.y = column.height;
-            if step.is_side {
-                b.x = SIDE_INDENT;
-                let rows = (0..b.height).filter(|_| goes_on);
-                column.joints.extend(rows.map(|row| MapJoint {
-                    x: JOINT_INSET,
-                    y: b.y + row,
-                    mark: MapMark::Way,
-                    text: String::new(),
-                }));
-            }
-            column.height += b.height;
-            column.boxes.push(b);
+        let cells: usize = end.iter().map(|span| width(&span.text)).sum();
+        MapBox {
+            title: path.label.clone(),
+            width: width(&path.label) + 1 + cells + BOX_FRAME_CELLS,
+            row_end: Some(end.to_vec()),
+            style: path.style,
+            selected: place == Place::Path(at),
+            dimmed: path.steps.iter().all(|step| self.is_dimmed(step)),
+            kind: Self::kind_of(path),
+            ..MapBox::row(path_id(path))
         }
-        for (at, end) in path.end.iter().enumerate() {
-            let mark = match end.mark {
-                JointMark::Fork if at + 1 == path.end.len() => MapMark::LastFork,
-                mark => MapMark::Path(mark),
-            };
-            column.joint(mark, &end.text);
-        }
-        column
-    }
-}
-
-impl Column {
-    /// Adds a line under what is there.
-    fn joint(&mut self, mark: MapMark, text: &str) {
-        self.joints.push(MapJoint {
-            x: JOINT_INSET,
-            y: self.height,
-            mark,
-            text: text.to_owned(),
-        });
-        self.height += 1;
     }
 }
 

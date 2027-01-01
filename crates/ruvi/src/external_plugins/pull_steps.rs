@@ -118,12 +118,6 @@ impl Step {
         }
         all
     }
-
-    /// How many files it is about.
-    pub(super) fn file_count(&self) -> usize {
-        let files: BTreeSet<_> = self.parts.iter().map(|part| part.file).collect();
-        files.len()
-    }
 }
 
 impl Explained {

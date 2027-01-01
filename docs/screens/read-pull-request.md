@@ -24,21 +24,27 @@ A file that can run by itself has Ruvi's mark `▲ can run` until it has an answ
 
 ### 3. Map of an explained one
 
-When the text of the pull request has an explanation, the map has three columns: the first box, the paths, and the steps of the selected path. The first box has what the author says, then what Ruvi checked, each after a line that says whose it is. A path says how many steps it has and where it goes on. `Not on the map`, always last, has the files that no step explains.
+When the text of the pull request has an explanation, the map has two columns. On the left, under "When", are the moments something happens. On the right, under "Then", is what happens next, one step per row, in order. Only the selected step shows its text, so the rest stays short. The first moment is selected when the map opens.
 
-![Paths and steps](https://raw.githubusercontent.com/Rue0612/ruvi-media/009bbd2e5cfaac51fd8abf9246aa278fa0b0c360/ruvi/explain-pull-request/2027-01/2-split-and-join.png)
+![The steps of one moment](https://raw.githubusercontent.com/Rue0612/ruvi-media/93e63af51a073258e8263fad53d2bf6f0fc874a3/ruvi/explain-pull-request/2027-01-when-then/1-steps.png)
 
-Between two steps, `▼` and words say how one leads to the next. Where the path splits, `├` says when, and the branch is one level to the right. Where another path joins, the line says `also when …`. A dashed line, `┆`, is a link that Ruvi did not find in the code. A second path has only its own steps, then the step where it joins the first:
+Over the columns, the map says where the pull request goes and whether any file in it runs on its own, both in the color of a warning when they need care. Under "The other changes" are the changes that belong to no moment, and `Not explained`, for the files that nobody explained. Each row on the left counts the steps you answered, with `▲` while one of them can run.
 
-![A path that joins another](https://raw.githubusercontent.com/Rue0612/ruvi-media/009bbd2e5cfaac51fd8abf9246aa278fa0b0c360/ruvi/explain-pull-request/2027-01/3-second-path.png)
+Words between two steps say what the order alone doesn't. In the color of a warning: "If …", where the path splits, and "Ruvi didn't find this link in the code", after a dashed line. In gray: "Also happens when …", where another moment arrives at the same step, and "Goes on with …", where the path goes on in another one. The box of a branch is beside its words, or under them without room.
+
+![A moment that joins another](https://raw.githubusercontent.com/Rue0612/ruvi-media/93e63af51a073258e8263fad53d2bf6f0fc874a3/ruvi/explain-pull-request/2027-01-when-then/2-second-start.png)
+
+"About this pull request" has what the author says about all of it, then what Ruvi checked, each after a line that says whose it is:
+
+![About the pull request](https://raw.githubusercontent.com/Rue0612/ruvi-media/93e63af51a073258e8263fad53d2bf6f0fc874a3/ruvi/explain-pull-request/2027-01-when-then/3-about.png)
 
 The note over the code of a step says where it comes from, the author's words, where it goes on, and what Ruvi found:
 
-![One step](https://raw.githubusercontent.com/Rue0612/ruvi-media/009bbd2e5cfaac51fd8abf9246aa278fa0b0c360/ruvi/explain-pull-request/2027-01/4-one-step.png)
+![One step](https://raw.githubusercontent.com/Rue0612/ruvi-media/93e63af51a073258e8263fad53d2bf6f0fc874a3/ruvi/explain-pull-request/2027-01-when-then/4-one-step.png)
 
-On the map, a step has Ruvi's mark for all of its places: `▲ can run` or `✗ needs a change` when one of them has it, and `✓ looks good` only when all of them do. The author's words give it room, and the number of files stays:
+On the map, a step has Ruvi's mark at the end of its row, for all of its places: `▲ can run` or `✗ needs a change` when one of them has it, and `✓ looks good` only when all of them do. Without room, an answer shows only its sign, but `▲ can run` always has its words:
 
-![Answered steps](https://raw.githubusercontent.com/Rue0612/ruvi-media/009bbd2e5cfaac51fd8abf9246aa278fa0b0c360/ruvi/explain-pull-request/2027-01/5-answered-steps.png)
+![Answered steps](https://raw.githubusercontent.com/Rue0612/ruvi-media/93e63af51a073258e8263fad53d2bf6f0fc874a3/ruvi/explain-pull-request/2027-01-when-then/5-answered.png)
 
 ### 4. One file
 
@@ -81,7 +87,8 @@ Those of a review. On the boxes:
 | Bar of a new file, `✓ looks good` | `plugin_ok_fg` |
 | Bar of a changed file, a base that is not the default one, `▲ can run` | `plugin_warn_fg` |
 | Bar of a removed file, `✗ needs a change` | `plugin_error_fg` |
-| Counts, words between steps | `plugin_muted_fg` |
+| Counts, most words between steps | `plugin_muted_fg` |
+| "If …", a link that Ruvi did not find, `Not explained` | `plugin_warn_fg` |
 
 ## Idea or terminal
 

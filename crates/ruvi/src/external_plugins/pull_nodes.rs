@@ -14,13 +14,14 @@ use ruvi_core::review::{HunkDecision, ReviewFile, ReviewSession};
 use ruvi_core::visible_text::visible_text;
 
 use super::pull_note::{From, in_body};
-use super::pull_paths::{CHECKED, THEY_SAY, found_in_all};
+use super::pull_paths::{CHECKED, THEY_SAY, counted, found_in_all};
 use super::pull_read::PullReading;
 
 /// Characters of what the first commit says that fit on the first box, and
 /// above the map beside its filters.
 const SUBJECT_CHARS: usize = 44;
-const EXPLAINED_SUBJECT_CHARS: usize = 30;
+/// The title of the box that says what an explained pull request is about.
+const ABOUT: &str = "About this pull request";
 /// The first box, which is about the whole pull request.
 const ROOT: &str = "pull-request";
 /// Group of the files that are in no folder.
@@ -257,36 +258,34 @@ fn about(reading: &PullReading) -> Vec<(From, String)> {
 pub(super) fn map_of(session: &ReviewSession, reading: &PullReading) -> FlowOpenSpec {
     let sums = session.files.iter().map(line_counts);
     let (added, removed) = sums.fold((0, 0), |sum, file| (sum.0 + file.0, sum.1 + file.1));
-    let (files, base) = (session.files.len(), &reading.base);
-    let lines = format!(
-        "{files} file{} · +{added} -{removed}",
-        if files == 1 { "" } else { "s" }
-    );
-    let into = format!("into {base}");
-    let (counts, into) = match &reading.explained {
-        // The columns beside it need the room.
-        Some(explained) => {
-            let steps = explained.steps.len();
-            let s = if steps == 1 { "" } else { "s" };
-            (format!("{steps} step{s} · {files} files"), Some(into))
-        }
-        None => (format!("{lines} · {into}"), None),
+    let files = session.files.len();
+    let counts = match &reading.explained {
+        Some(explained) => format!(
+            "{}, {} changed",
+            counted(explained.steps.len(), "step"),
+            counted(files, "file")
+        ),
+        None => format!(
+            "{} · +{added} -{removed} · into {}",
+            counted(files, "file"),
+            reading.base
+        ),
     };
-    let base = (!reading.is_usual_base).then_some(OTHER_BASE);
-    let most = if into.is_some() {
-        EXPLAINED_SUBJECT_CHARS
+    // An explained one has its title over the map, and where it goes.
+    let is_explained = reading.explained.is_some();
+    let subject = if is_explained {
+        ABOUT.to_owned()
     } else {
-        SUBJECT_CHARS
+        start_of(&reading.subject, SUBJECT_CHARS)
     };
-    let subject = start_of(&reading.subject, most);
     let whole = start_of(&reading.subject, MAX_FLOW_TITLE_CHARS);
     // All of it, when the title had no room.
-    let rest = (whole != subject).then_some(&*whole);
-    let rest = rest.map(|rest| (From::Author, rest.to_owned()));
-    let into = into.map(|into| (From::Ruvi, into));
+    let rest = (whole != subject).then_some((From::Author, whole));
+    let base = (!reading.is_usual_base).then_some(OTHER_BASE);
     let ours = base.into_iter().chain([ONLY_READING]);
     let ours = ours.map(|line| (From::Ruvi, line.to_owned()));
-    let body = into.into_iter().chain(rest).chain(about(reading));
+    let count = is_explained.then(|| (From::Ruvi, counts.clone()));
+    let body = rest.into_iter().chain(count).chain(about(reading));
     let body: Vec<_> = body.chain(ours).collect();
     let title = start_of(&reading.subject, SUBJECT_CHARS);
     let title = format!("GitHub #{}: {title}", reading.number);

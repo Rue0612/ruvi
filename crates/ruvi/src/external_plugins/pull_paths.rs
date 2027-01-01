@@ -12,43 +12,29 @@ use ruvi_core::flow::{
 use ruvi_core::review::ReviewSession;
 use ruvi_core::visible_text::visible_text;
 
-use super::pull_joints::in_room;
 use super::pull_nodes::{RISKS, change_tag, end_of, span};
 use super::pull_note::{From, in_body};
 use super::pull_read::{FileFacts, PullReading};
 use super::pull_steps::{Explained, Link, Part, PathOfSteps, Step};
 
 /// What comes before anything the author wrote, and before what Ruvi found.
-pub(super) const THEY_SAY: &str = "The pull request says:";
+pub(super) const THEY_SAY: &str = "In the author's words:";
 pub(super) const CHECKED: &str = "Checked by Ruvi:";
 
 /// Group of what no step is about. Ruvi makes it.
-const LEFT: &str = "Not on the map";
-const LEFT_BODY: &str = "No step explains these changes.";
-/// Columns that the line under a step's title takes at most.
-pub(super) const NOTE_COLS: usize = 30;
-/// Fewer of them on a branch, which is one level in.
-const SIDE_NOTE_COLS: usize = 25;
+const LEFT: &str = "Not explained";
+/// After the name of a base that is not the default branch.
+const NOT_USUAL: &str = ", not the default branch";
+const LEFT_BODY: &str = "Nobody explained these changes.";
+/// Columns that the path of a file takes at most, as a title.
+const FILE_COLS: usize = 40;
+/// Columns that the words on a line between two steps take at most.
+pub(super) const LINE_COLS: usize = 56;
 /// Links of one step that the note over its code names, each way.
 const SHOWN_LINKS: usize = 4;
-const SEPARATOR: &str = " · ";
 
-fn counted(n: usize, what: &str) -> String {
+pub(super) fn counted(n: usize, what: &str) -> String {
     format!("{n} {what}{}", if n == 1 { "" } else { "s" })
-}
-
-/// A title in the middle of a sentence: `you press`.
-pub(super) fn inside(title: &str) -> String {
-    let mut chars = title.chars();
-    let first = chars.next().map(|ch| ch.to_lowercase().to_string());
-    // A name in capitals stays as it is.
-    if chars.clone().next().is_some_and(char::is_uppercase) {
-        return title.to_owned();
-    }
-    first
-        .into_iter()
-        .chain([chars.as_str().to_owned()])
-        .collect()
 }
 
 /// The titles of the paths, each once: they are how the map tells paths
@@ -85,8 +71,13 @@ pub(super) fn name(step: &Step) -> String {
     format!("{} {}", step.number, step.title)
 }
 
+/// Its title on the map, with all the titles under each other.
+fn row_title(step: &Step) -> String {
+    format!("{:<2} {}", step.number, step.title)
+}
+
 /// How `link` leads to its step: `calls sync`.
-pub(super) fn way(link: &Link) -> String {
+fn way(link: &Link) -> String {
     let name = visible_text(&link.name);
     let words = [link.how.as_str(), &name];
     let words = words.into_iter().filter(|word| !word.is_empty());
@@ -120,7 +111,8 @@ pub(super) fn path_nodes(
         nodes.extend(map.left_nodes());
         paths.push(map.left_path());
     }
-    (nodes, FlowPaths { paths })
+    let over = over(reading);
+    (nodes, FlowPaths { paths, over })
 }
 
 pub(super) struct Map<'a> {
@@ -136,60 +128,35 @@ impl Map<'_> {
     }
 
     fn path(&self, path: &PathOfSteps, label: &str) -> FlowPath {
-        let count = counted(path.steps.len(), "step");
         let steps = path.steps.clone().map(|step| self.step(step, path));
-        let end = self.end(path).into_iter().flat_map(in_room).collect();
-        let goes_to = self.goes_to(path);
-        let note = match goes_to {
-            _ if !path.has_order => format!("{count}, no path"),
-            Some(to) => format!("{count}, then {}", self.explained.steps[to].number),
-            None => count,
-        };
         FlowPath {
             label: label.to_owned(),
-            note: vec![span(note, FlowStyle::Muted)],
+            is_start: path.has_order,
+            style: FlowStyle::Default,
             steps: steps.collect(),
-            end,
+            end: self.end(path),
         }
     }
 
     /// The box of step `at` of `path`.
     fn step(&self, at: usize, path: &PathOfSteps) -> FlowStep {
         let step = &self.explained.steps[at];
-        let mut note = Vec::new();
         let runs = step.parts.iter().find_map(|part| self.facts(part).runs);
-        note.push(span(counted(step.file_count(), "file"), FlowStyle::Muted));
-        if step.is_side {
-            let end = match step.next.first() {
-                None => "ends here".to_owned(),
-                Some(link) => format!("then {}", self.explained.steps[link.to].number),
-            };
-            note.push(span(end, FlowStyle::Muted));
-        }
-        if !step.text.is_empty() {
-            note.push(span(step.text.clone(), FlowStyle::Default));
+        let mut text = said(&step.text, "\n");
+        if let Some(when) = runs {
+            // First, so that all after the author's line is the author's.
+            text = format!("{CHECKED}\n{}\n{text}", on_its_own(when));
         }
         FlowStep {
-            title: name(step),
-            note: in_a_line(
-                note,
-                if step.is_side {
-                    SIDE_NOTE_COLS
-                } else {
-                    NOTE_COLS
-                },
-            ),
-            text: format!("{THEY_SAY} {}", said(&step.text)),
+            title: row_title(step),
+            note: Vec::new(),
+            text,
             kind: kind(runs.is_some()),
             nodes: (0..step.parts.len())
                 .map(|part| node_id(at, part))
                 .collect(),
             is_side: step.is_side,
-            before: self
-                .before(at, path)
-                .into_iter()
-                .flat_map(in_room)
-                .collect(),
+            before: self.before(at, path),
         }
     }
 
@@ -240,23 +207,22 @@ impl Map<'_> {
             links.map(move |link| (from, link))
         });
         let into: Vec<_> = into.collect();
-        let line = |mark: &str, other: &Step, link: &Link| {
+        let line = |words: &str, other: &Step, link: &Link| {
             let when = link.when.as_ref().map(|when| format!(", if {when}"));
             let way = way(link);
             let way = if way.is_empty() {
                 way
             } else {
-                format!(": {way}")
+                format!(" ({way})")
             };
             let when = when.unwrap_or_default();
-            (From::Links, format!("{mark} {}{way}{when}", name(other)))
+            (From::Links, format!("{words} {}{way}{when}", name(other)))
         };
         let shown = into.iter().take(SHOWN_LINKS);
-        lines.extend(shown.map(|(from, link)| line("◂ from", from, link)));
-        let says = format!("{THEY_SAY} {}", said(&step.text));
-        lines.push((From::Author, says));
+        lines.extend(shown.map(|(from, link)| line("◂ Comes from", from, link)));
+        lines.push((From::Author, said(&step.text, " ")));
         let onward = step.next.iter().take(SHOWN_LINKS);
-        lines.extend(onward.map(|link| line("▸ then", &steps[link.to], link)));
+        lines.extend(onward.map(|link| line("▸ Goes on with", &steps[link.to], link)));
         let links = into.iter().map(|(_, link)| *link).chain(&step.next);
         let checked = self.checked(part, &links.collect::<Vec<_>>());
         if !checked.is_empty() {
@@ -270,9 +236,7 @@ impl Map<'_> {
     /// What Ruvi found about a part and the links of its step.
     fn checked(&self, part: &Part, links: &[&Link]) -> Vec<String> {
         let facts = self.facts(part);
-        let runs = facts
-            .runs
-            .map(|when| format!("Nobody has to start it: {when}."));
+        let runs = facts.runs.map(on_its_own);
         let mut checked: Vec<String> = runs.into_iter().chain(facts.notes.clone()).collect();
         let missing = links.iter().filter(|link| !link.is_found);
         let missing: BTreeSet<&str> = missing.map(|link| link.name.as_str()).collect();
@@ -304,14 +268,12 @@ impl Map<'_> {
     fn left_nodes(&self) -> impl Iterator<Item = FlowNodeState> {
         self.explained.left.iter().map(|left| {
             let facts = &self.reading.files[left.file];
-            let runs = facts
-                .runs
-                .map(|when| format!("Nobody has to start it: {when}."));
+            let runs = facts.runs.map(on_its_own);
             let mut body = vec![LEFT_BODY.to_owned()];
             body.extend(runs.into_iter().chain(facts.notes.clone()));
             FlowNodeState {
                 id: left_id(left.file),
-                title: end_of(&facts.path, NOTE_COLS),
+                title: end_of(&facts.path, FILE_COLS),
                 body: in_body(&[(From::Ruvi, body.join(" "))]),
                 kind: kind(facts.runs.is_some()),
                 target: self.target(left.file, None),
@@ -324,15 +286,15 @@ impl Map<'_> {
     }
 
     fn left_path(&self) -> FlowPath {
-        let left = &self.explained.left;
-        let steps = left.iter().enumerate().map(|(at, left)| {
+        let steps = self.explained.left.iter().enumerate().map(|(at, left)| {
             let facts = &self.reading.files[left.file];
-            let changes = span(counted(left.hunks.len(), "change"), FlowStyle::Muted);
+            let runs = facts.runs.map(on_its_own);
+            let found = runs.iter().chain(&facts.notes).map(String::as_str);
             FlowStep {
-                title: end_of(&facts.path, NOTE_COLS),
-                note: in_a_line(vec![changes], NOTE_COLS),
+                title: end_of(&facts.path, FILE_COLS),
+                note: Vec::new(),
                 text: std::iter::once(LEFT_BODY)
-                    .chain(facts.notes.iter().map(String::as_str))
+                    .chain(found)
                     .collect::<Vec<_>>()
                     .join(" "),
                 kind: kind(facts.runs.is_some()),
@@ -343,19 +305,56 @@ impl Map<'_> {
         });
         FlowPath {
             label: LEFT.to_owned(),
-            note: vec![span(counted(left.len(), "file"), FlowStyle::Warn)],
+            is_start: false,
+            style: FlowStyle::Warn,
             steps: steps.collect(),
             end: Vec::new(),
         }
     }
 }
 
-/// The author's words about a step, or that there are none.
-fn said(text: &str) -> &str {
+/// The author's words about a step, `gap` after whose they are.
+fn said(text: &str, gap: &str) -> String {
     if text.is_empty() {
-        "nothing about it."
+        "The author says nothing about it.".to_owned()
     } else {
-        text
+        format!("{THEY_SAY}{gap}{text}")
+    }
+}
+
+/// What Ruvi says about a file that runs `when` nobody starts it.
+fn on_its_own(when: &str) -> String {
+    format!("Nobody has to start it: it {when}.")
+}
+
+/// Where the pull request goes, and whether anything in it runs by itself.
+fn over(reading: &PullReading) -> (FlowSpan, FlowSpan) {
+    let into = format!("It goes into {}", visible_text(&reading.base));
+    let into = if reading.is_usual_base {
+        span(into, FlowStyle::Muted)
+    } else {
+        span(format!("{into}{NOT_USUAL}"), FlowStyle::Warn)
+    };
+    let runs = running(reading);
+    let style = if runs == 0 {
+        FlowStyle::Muted
+    } else {
+        FlowStyle::Warn
+    };
+    (into, span(running_words(runs), style))
+}
+
+/// How many files run by themselves.
+fn running(reading: &PullReading) -> usize {
+    let files = reading.files.iter();
+    files.filter(|file| file.runs.is_some()).count()
+}
+
+fn running_words(files: usize) -> String {
+    match files {
+        0 => "No file in it runs on its own".to_owned(),
+        1 => "1 file in it can run on its own".to_owned(),
+        n => format!("{n} files in it can run on their own"),
     }
 }
 
@@ -384,54 +383,22 @@ pub(super) fn start_in(text: &str, cols: usize) -> String {
     format!("{}…", fits.trim_end())
 }
 
-/// `parts` on one line of `cols` columns, with dots between them.
-fn in_a_line(parts: Vec<FlowSpan>, cols: usize) -> Vec<FlowSpan> {
-    let mut left = cols;
-    let mut line: Vec<FlowSpan> = Vec::new();
-    for mut part in parts {
-        if !line.is_empty() {
-            if left <= SEPARATOR.len() {
-                break;
-            }
-            line.push(span(SEPARATOR, FlowStyle::Muted));
-            left = left.saturating_sub(text_width(SEPARATOR));
-        }
-        let cut = text_width(&part.text) > left;
-        if cut {
-            part.text = start_in(&part.text, left - 1);
-        }
-        left -= text_width(&part.text);
-        line.push(part);
-        if cut {
-            break;
-        }
-    }
-    line
-}
-
 /// What Ruvi found about all of it, for the first box, a sentence each.
 pub(super) fn found_in_all(explained: &Explained, reading: &PullReading) -> Vec<String> {
     let mut found = Vec::new();
-    let runs = reading
-        .files
-        .iter()
-        .filter(|file| file.runs.is_some())
-        .count();
-    found.push(match runs {
-        0 => "No file that runs by itself.".to_owned(),
-        1 => "1 file runs by itself.".to_owned(),
-        n => format!("{n} files run by themselves."),
-    });
+    found.push(format!("{}.", running_words(running(reading))));
     let (known, all) = explained.found_links();
     if all > 0 {
-        found.push(format!(
-            "{known} of {} between steps found in the code.",
-            counted(all, "link")
-        ));
+        let links = counted(all, "link");
+        found.push(if known == all {
+            format!("Every link between steps is in the code ({links}).")
+        } else {
+            format!("Ruvi found {known} of the {links} between steps in the code.")
+        });
     }
     match explained.left.len() {
-        0 => found.push("Every change is in a step.".to_owned()),
-        n => found.push(format!("{} not explained.", counted(n, "file"))),
+        0 => found.push("Every change is explained.".to_owned()),
+        n => found.push(format!("Nobody explained {}.", counted(n, "file"))),
     }
     match explained.empty + explained.lost {
         0 => {}
@@ -440,7 +407,7 @@ pub(super) fn found_in_all(explained: &Explained, reading: &PullReading) -> Vec<
     }
     let parts = explained.steps.iter().flat_map(|step| &step.parts);
     if parts.clone().any(|part| part.changed_since.is_none()) {
-        found.push("Written for another commit.".to_owned());
+        found.push("The explanation was written for another commit.".to_owned());
     } else if parts.clone().any(|part| part.changed_since == Some(true)) {
         found.push("Some files changed after it was written.".to_owned());
     }

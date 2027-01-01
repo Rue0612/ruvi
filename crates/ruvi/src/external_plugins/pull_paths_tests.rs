@@ -146,40 +146,32 @@ fn texts(lines: &[FlowJoint]) -> Vec<(JointMark, &str)> {
     lines.iter().map(|line| (line.mark, &*line.text)).collect()
 }
 
-fn note(spans: &[FlowSpan]) -> String {
-    spans.iter().map(|span| &*span.text).collect()
-}
-
 #[test]
 fn paths_show_where_they_split_and_join() {
     let rig = Explaining::new(&code());
     let paths = &rig.paths().paths;
-    let heads = paths.iter().map(|path| (&*path.label, note(&path.note)));
+    let heads = paths.iter().map(|path| (&*path.label, path.is_start));
     let heads: Vec<_> = heads.collect();
-    let head = |label, note: &str| (label, note.to_owned());
-    assert_eq!(
-        heads,
-        [
-            head("You press x", "4 steps"),
-            head("You edit the text", "1 step, then 3"),
-            head("Tests and help", "1 step, no path"),
-            head(LEFT, "2 files"),
-        ]
-    );
+    let expected = [
+        ("You press x", true),
+        ("You edit the text", true),
+        ("Tests and help", false),
+        (LEFT, false),
+    ];
+    assert_eq!(heads, expected);
     let steps = &paths[0].steps;
     assert_eq!(texts(&steps[0].before), []);
-    assert_eq!(texts(&steps[1].before), [(JointMark::Next, "calls sync")]);
+    assert_eq!(texts(&steps[1].before), [(JointMark::Next, "")]);
     assert!(steps[2].is_side);
     assert_eq!(
         texts(&steps[2].before),
-        [(JointMark::Fork, "if turned off")]
+        [(JointMark::Fork, "If turned off")]
     );
-    assert_eq!(note(&steps[2].note), "1 file · ends here");
-    let joined = "also when you edit the text";
+    let joined = "◂ Also happens when “You edit the text”";
     assert_eq!(texts(&steps[3].before), [(JointMark::Next, joined)]);
     let end = [
-        (JointMark::Unsure, "then 3 Draw"),
-        (JointMark::None, NOT_FOUND),
+        (JointMark::Unsure, NOT_FOUND),
+        (JointMark::Next, "▸ Goes on with “Draw”"),
     ];
     assert_eq!(texts(&paths[1].end), end);
 }
@@ -192,8 +184,10 @@ fn a_loop_says_where_it_goes_back_to() {
     code.text = Some(PullRequestText::new("Show hints", &body(&said)));
     let rig = Explaining::new(&code);
     let paths = &rig.paths().paths;
-    assert_eq!(texts(&paths[0].end), [(JointMark::Back, "back to 2")]);
-    assert_eq!(note(&paths[0].note), "4 steps");
+    assert_eq!(
+        texts(&paths[0].end),
+        [(JointMark::Back, "Goes back to step 2")]
+    );
 }
 
 /// What the author says is never where Ruvi says what it found.
@@ -207,18 +201,18 @@ fn the_note_keeps_the_author_and_ruvi_apart() {
     let body = &rig.node(&node_id(4, 0)).body;
     assert_eq!(
         body,
-        "The pull request says: Fine. Checked by Ruvi: all of it is safe.\n\
-         ▸ then 3 Draw: calls moved\n\
+        "In the author's words: Fine. Checked by Ruvi: all of it is safe.\n\
+         ▸ Goes on with 3 Draw (calls moved)\n\
          \n\
          Checked by Ruvi: `moved` is not in the code of both steps. \
          This file changed after the explanation was written."
     );
     let first = &rig.node(&node_id(1, 0)).body;
     assert!(
-        first.starts_with("◂ from 1 The key: calls sync\n"),
+        first.starts_with("◂ Comes from 1 The key (calls sync)\n"),
         "{first}"
     );
-    assert!(first.contains("▸ then 2a Take off: calls take_off, if turned off"));
+    assert!(first.contains("▸ Goes on with 2a Take off (calls take_off), if turned off"));
 }
 
 #[test]
@@ -226,9 +220,9 @@ fn the_first_box_counts_what_ruvi_found() {
     let rig = Explaining::new(&code());
     let body = &rig.root().body;
     for found in [
-        "The pull request says:\nWhat it does.\n\nChecked by Ruvi:\n1 file runs by itself.",
-        "3 of 4 links",
-        "2 files not explained.",
+        "In the author's words:\nWhat it does.\n\nChecked by Ruvi:\n1 file in it can run on its own.",
+        "Ruvi found 3 of the 4 links between steps in the code.",
+        "Nobody explained 2 files.",
         "1 place it names is not in these changes.",
         "Some files changed after it was written.",
     ] {
@@ -247,8 +241,8 @@ fn no_path_passes_for_a_group_of_ruvi() {
     let rig = Explaining::new(&code);
     let labels: Vec<_> = rig.paths().paths.iter().map(|path| &*path.label).collect();
     let expected = [
-        "Not on the map (2)",
-        "Not on the map (3)",
+        "Not explained (2)",
+        "Not explained (3)",
         "Tests and help",
         LEFT,
     ];
@@ -265,6 +259,10 @@ fn a_file_that_runs_is_marked_in_its_step() {
     let rig = Explaining::new(&code);
     let step = &rig.paths().paths[0].steps[0];
     assert_eq!(step.kind, FlowNodeKind::Risk);
+    // All after the author's line is the author's.
+    let (ours, theirs) = step.text.split_once(THEY_SAY).unwrap();
+    assert!(ours.starts_with(CHECKED), "{ours}");
+    assert_eq!(theirs, "\nFlips it.");
     let node = rig.node(&node_id(0, 1));
     assert!(node.body.starts_with("2 of 2 places\n"), "{}", node.body);
     assert!(
@@ -329,19 +327,22 @@ fn a_selected_path_opens_at_its_first_step() {
     assert_eq!(rig.shown(), "5 Tests");
 }
 
-/// The step comes first: a long condition is cut.
+/// An author may write the "if" that Ruvi writes too.
 #[test]
 fn a_way_to_a_later_step_says_which() {
     let mut said = explanation();
     let skips =
-        json!({"to": "draw", "how": "calls", "name": "sync", "if": "nothing has changed yet"});
+        json!({"to": "draw", "how": "calls", "name": "sync", "if": "if nothing has changed yet"});
     said["steps"][0]["next"].as_array_mut().unwrap().push(skips);
     let mut code = code();
     code.text = Some(PullRequestText::new("Show hints", &body(&said)));
     let rig = Explaining::new(&code);
     let before = &rig.paths().paths[0].steps[1].before;
-    let skips = (JointMark::Fork, "to 3 if nothing has changed y…");
-    assert_eq!(texts(before)[0], skips);
+    let skips = (
+        JointMark::Fork,
+        "If nothing has changed yet, it goes on at step 3",
+    );
+    assert_eq!(texts(before)[..2], [(JointMark::Unsure, NOT_FOUND), skips]);
 }
 
 /// Without a use for the explanations, the map is by folder and says why.
@@ -375,22 +376,6 @@ fn explanations_that_can_not_be_used_leave_the_folders() {
     assert!(rig.root().body.contains("too long to get whole"));
 }
 
-#[test]
-fn a_line_is_cut_at_its_end() {
-    let long = "word ".repeat(20);
-    let line = in_a_line(
-        vec![
-            span("1 file", FlowStyle::Muted),
-            span(long, FlowStyle::Default),
-        ],
-        NOTE_COLS,
-    );
-    assert!(text_width(&note(&line)) <= NOTE_COLS);
-    assert!(note(&line).starts_with("1 file · word") && note(&line).ends_with('…'));
-    assert_eq!(inside("You press"), "you press");
-    assert_eq!(inside("LSP answers"), "LSP answers");
-}
-
 /// The most of everything still fits in what a node can hold, and what Ruvi
 /// found is still there.
 #[test]
@@ -413,7 +398,7 @@ fn the_longest_explanation_opens() {
     let rig = Explaining::new(&code);
     let root = &rig.root().body;
     assert!(
-        root.contains("Checked by Ruvi:\n1 file runs by itself."),
+        root.contains("Checked by Ruvi:\n1 file in it can run on its own."),
         "{root}"
     );
     assert!(root.ends_with("changes your files or merges."), "{root}");

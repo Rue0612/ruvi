@@ -21,6 +21,7 @@ mod modules;
 mod nav;
 mod one_part;
 mod open_folder;
+mod path_steps;
 mod paths;
 mod place;
 mod placed;
@@ -42,7 +43,7 @@ pub use self::place::hidden_label;
 pub use self::wrap::{width as text_width, wrap as wrap_text};
 
 use super::card::{FlowCardState, FlowLayout, FlowSpan};
-use super::mark::BoxMark;
+use super::mark::{BoxMark, MarkPlace};
 use super::paths::JointMark;
 use super::types::{FlowNodeKind, FlowStyle};
 
@@ -157,6 +158,9 @@ pub struct MapBox {
     pub selected: bool,
     /// Whether the active layer filter leaves the box out.
     pub dimmed: bool,
+    /// What is at the right end of its title's line, on a box that is a row of
+    /// a list, as on the map of paths.
+    pub row_end: Option<Vec<FlowSpan>>,
     /// Whether the cursor skips it: it only says what is around or under it.
     pub is_label: bool,
     /// What the box shows as a card of an [`FlowLayout::Around`] map.
@@ -167,7 +171,11 @@ impl MapBox {
     /// Whether it has a line between its title and its explanation.
     #[must_use]
     pub fn has_note(&self) -> bool {
-        !self.note.is_empty() || self.mark.as_ref().is_some_and(|m| m.on_note)
+        !self.note.is_empty()
+            || self
+                .mark
+                .as_ref()
+                .is_some_and(|m| m.place == MarkPlace::Note)
     }
 
     /// The row at the middle of the box, where links meet it.
