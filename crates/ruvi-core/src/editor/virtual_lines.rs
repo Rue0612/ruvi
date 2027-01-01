@@ -33,7 +33,8 @@ pub enum VirtualLineKind {
         /// Display columns from the start of the text to the note's left
         /// line: the first column of the code it explains.
         indent: u16,
-        /// Width of the note in cells, its left line included.
+        /// Width of the note in cells, its left line included. 0 is an
+        /// empty row that keeps the note apart from the code.
         width: u16,
         /// Whether this is the note's first line, its title.
         title: bool,

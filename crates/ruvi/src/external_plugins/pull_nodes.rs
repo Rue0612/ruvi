@@ -13,11 +13,15 @@ use ruvi_core::pull_request::CodeChange;
 use ruvi_core::review::{HunkDecision, ReviewFile, ReviewSession};
 use ruvi_core::visible_text::visible_text;
 
+use super::pull_note::{From, in_body};
+use super::pull_paths::{CHECKED, THEY_SAY, counted, found_in_all};
 use super::pull_read::PullReading;
 
 /// Characters of what the first commit says that fit on the first box, and
 /// above the map beside its filters.
 const SUBJECT_CHARS: usize = 44;
+/// The title of the box that says what an explained pull request is about.
+const ABOUT: &str = "About this pull request";
 /// The first box, which is about the whole pull request.
 const ROOT: &str = "pull-request";
 /// Group of the files that are in no folder.
@@ -31,9 +35,13 @@ const MANY_FILES: usize = 20;
 const ADDED: &str = "added";
 const CHANGED: &str = "changed";
 const REMOVED: &str = "removed";
-const RISKS: &str = "risks";
+pub(super) const RISKS: &str = "risks";
 
 const NO_EXPLANATIONS: &str = "This pull request has no explanations. Grouped by folder.";
+/// Without the text, nobody knows whether it has any.
+const NO_TEXT: &str = "Its text comes only with the list. Grouped by folder.";
+const CUT_TEXT: &str =
+    "Its text is too long to get whole, so any explanations are missing. Grouped by folder.";
 const ONLY_READING: &str = "Reading only: nothing here changes your files or merges.";
 const OTHER_BASE: &str = "Compared with a branch that is not the usual one.";
 
@@ -49,7 +57,7 @@ pub(super) fn answer_of(file: &ReviewFile) -> HunkDecision {
 
 /// `text` with its invisible characters as codes, in at most `max`
 /// characters. The end of a path says more than its start.
-fn end_of(text: &str, max: usize) -> String {
+pub(super) fn end_of(text: &str, max: usize) -> String {
     let text = visible_text(text);
     let chars = text.chars().count();
     if chars <= max {
@@ -67,7 +75,7 @@ fn start_of(text: &str, max: usize) -> String {
     text.chars().take(max - 1).chain(['…']).collect()
 }
 
-fn span(text: impl Into<String>, style: FlowStyle) -> FlowSpan {
+pub(super) fn span(text: impl Into<String>, style: FlowStyle) -> FlowSpan {
     FlowSpan {
         text: text.into(),
         style,
@@ -147,17 +155,22 @@ pub(super) fn file_nodes(session: &ReviewSession, reading: &PullReading) -> Vec<
     nodes
 }
 
+/// The filter that shows files with `change`, and its color.
+pub(super) const fn change_tag(change: CodeChange) -> (&'static str, FlowStyle) {
+    match change {
+        CodeChange::Added => (ADDED, FlowStyle::Ok),
+        CodeChange::Changed => (CHANGED, FlowStyle::Warn),
+        CodeChange::Removed => (REMOVED, FlowStyle::Risk),
+    }
+}
+
 fn file_node(
     (session, index): (&ReviewSession, usize),
     reading: &PullReading,
     (group, title): (&str, &str),
 ) -> FlowNodeState {
     let (file, facts) = (&session.files[index], &reading.files[index]);
-    let (tag, style) = match facts.change {
-        CodeChange::Added => (ADDED, FlowStyle::Ok),
-        CodeChange::Changed => (CHANGED, FlowStyle::Warn),
-        CodeChange::Removed => (REMOVED, FlowStyle::Risk),
-    };
+    let (tag, style) = change_tag(facts.change);
     let line = vec![span(what_changes(file, facts.change), style)];
     let runs = facts
         .runs
@@ -215,23 +228,67 @@ fn what_changes(file: &ReviewFile, change: CodeChange) -> String {
     }
 }
 
+/// What the author says about all of it and what Ruvi found, always apart.
+fn about(reading: &PullReading) -> Vec<(From, String)> {
+    let mut lines = Vec::new();
+    let mut found = |line: &str| lines.push((From::Ruvi, line.to_owned()));
+    match (&reading.explained, &reading.unreadable) {
+        (Some(explained), _) => {
+            found(CHECKED);
+            for line in found_in_all(explained, reading) {
+                found(&line);
+            }
+            found("");
+        }
+        _ if reading.text.as_ref().is_some_and(|text| text.is_cut) => found(CUT_TEXT),
+        (None, Some(why)) => found(&format!(
+            "Its explanations can't be read: {why}. Grouped by folder."
+        )),
+        (None, None) if reading.text.is_none() => found(NO_TEXT),
+        (None, None) => found(NO_EXPLANATIONS),
+    }
+    if let Some(introduction) = &reading.introduction {
+        let says = format!("\n{THEY_SAY}\n{introduction}");
+        lines.splice(0..0, [(From::Author, says), (From::Ruvi, String::new())]);
+    }
+    lines
+}
+
 /// The map of `session`, on which [`file_nodes`] go.
 pub(super) fn map_of(session: &ReviewSession, reading: &PullReading) -> FlowOpenSpec {
     let sums = session.files.iter().map(line_counts);
     let (added, removed) = sums.fold((0, 0), |sum, file| (sum.0 + file.0, sum.1 + file.1));
-    let (files, base) = (session.files.len(), &reading.base);
-    let counts = format!(
-        "{files} file{} · +{added} -{removed} · into {base}",
-        if files == 1 { "" } else { "s" }
-    );
-    let base = (!reading.is_usual_base).then_some(OTHER_BASE);
-    let subject = start_of(&reading.subject, SUBJECT_CHARS);
+    let files = session.files.len();
+    let counts = match &reading.explained {
+        Some(explained) => format!(
+            "{}, {} changed",
+            counted(explained.steps.len(), "step"),
+            counted(files, "file")
+        ),
+        None => format!(
+            "{} · +{added} -{removed} · into {}",
+            counted(files, "file"),
+            reading.base
+        ),
+    };
+    // An explained one has its title over the map, and where it goes.
+    let is_explained = reading.explained.is_some();
+    let subject = if is_explained {
+        ABOUT.to_owned()
+    } else {
+        start_of(&reading.subject, SUBJECT_CHARS)
+    };
     let whole = start_of(&reading.subject, MAX_FLOW_TITLE_CHARS);
     // All of it, when the title had no room.
-    let rest = (whole != subject).then_some(&*whole);
-    let body = rest.into_iter().chain([NO_EXPLANATIONS]).chain(base);
-    let body = body.chain([ONLY_READING]);
-    let title = format!("GitHub #{}: {subject}", reading.number);
+    let rest = (whole != subject).then_some((From::Author, whole));
+    let base = (!reading.is_usual_base).then_some(OTHER_BASE);
+    let ours = base.into_iter().chain([ONLY_READING]);
+    let ours = ours.map(|line| (From::Ruvi, line.to_owned()));
+    let count = is_explained.then(|| (From::Ruvi, counts.clone()));
+    let body = rest.into_iter().chain(count).chain(about(reading));
+    let body: Vec<_> = body.chain(ours).collect();
+    let title = start_of(&reading.subject, SUBJECT_CHARS);
+    let title = format!("GitHub #{}: {title}", reading.number);
     let filter = |id: &str, label: &str, style| FlowFilterState {
         id: id.to_owned(),
         label: label.to_owned(),
@@ -242,7 +299,7 @@ pub(super) fn map_of(session: &ReviewSession, reading: &PullReading) -> FlowOpen
         nodes: vec![FlowNodeState {
             id: ROOT.to_owned(),
             title: subject.clone(),
-            body: body.collect::<Vec<_>>().join("\n"),
+            body: in_body(&body),
             kind: FlowNodeKind::Explain,
             target: FlowTarget::Review {
                 review: session.id,

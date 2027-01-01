@@ -4,7 +4,7 @@
 //! What the plugin sends is shown as text and never trusted.
 
 use std::borrow::Cow;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::mpsc::Receiver;
 use std::time::SystemTime;
 
@@ -15,6 +15,8 @@ use ruvi_modal::keymap_spec::PULLS_FILETYPE;
 use ruvi_protocols::plugin::{PullRequestInfo, PullRequestListParams, PullRequestListResult};
 use ruvi_tui::ui::pull_list::{PullCard, PullListView, PullProgress};
 
+use super::pull_explain::explained_steps;
+use super::pull_filter::Filter;
 use super::review::PluginReviews;
 use crate::app::recovery::age;
 
@@ -39,54 +41,6 @@ pub(crate) struct Project {
 /// Where the project of a list comes from: a thread, because Git answers.
 pub(crate) type Finding = Receiver<Result<Project, String>>;
 
-/// Which pull requests show.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(super) enum Filter {
-    #[default]
-    Ready,
-    Drafts,
-    Bots,
-    All,
-}
-
-impl Filter {
-    pub(super) const ORDER: [Self; 4] = [Self::Ready, Self::Drafts, Self::Bots, Self::All];
-
-    const fn name(self) -> &'static str {
-        match self {
-            Self::Ready => "Ready",
-            Self::Drafts => "Drafts",
-            Self::Bots => "Bots",
-            Self::All => "All",
-        }
-    }
-
-    /// Said when it shows none.
-    const fn none(self) -> &'static str {
-        match self {
-            Self::Ready => "No pull request is ready to read",
-            Self::Drafts => "No drafts",
-            Self::Bots => "None from a bot",
-            Self::All => "No open pull requests",
-        }
-    }
-
-    const fn has(self, pull: &PullRequestInfo) -> bool {
-        match self {
-            Self::Ready => !pull.bot && !pull.draft,
-            Self::Drafts => !pull.bot && pull.draft,
-            Self::Bots => pull.bot,
-            Self::All => true,
-        }
-    }
-
-    /// The filter `steps` after this one, around the end.
-    pub(super) fn after(self, steps: usize) -> Self {
-        let at = Self::ORDER.iter().position(|f| *f == self);
-        Self::ORDER[(at.unwrap_or(0) + steps) % Self::ORDER.len()]
-    }
-}
-
 /// What a list waits for.
 #[derive(Debug)]
 enum Waiting {
@@ -102,6 +56,8 @@ enum Waiting {
 #[derive(Debug)]
 struct Listed {
     answer: PullRequestListResult,
+    /// The steps of each that is explained, by number.
+    steps: BTreeMap<u32, usize>,
     at: SystemTime,
 }
 
@@ -235,6 +191,10 @@ impl PullList {
         }
     }
 
+    fn steps_of(&self, number: u32) -> Option<usize> {
+        self.listed.as_ref()?.steps.get(&number).copied()
+    }
+
     fn card<'a>(
         &'a self,
         pull: &'a PullRequestInfo,
@@ -257,6 +217,7 @@ impl PullList {
             kind: kind.filter(|_| self.filter == Filter::All),
             base: visible_text(&pull.base),
             is_usual_base: project.is_some_and(|p| p.base == pull.base),
+            steps: self.steps_of(pull.number),
             age: updated.map(|then| age_at(then, now)).unwrap_or_default(),
             reading: read.map_or(PullProgress::NotOpened, |(commit, tally)| {
                 PullProgress::Opened {
@@ -410,12 +371,16 @@ impl PullLists {
         for pull in &mut answer.pulls {
             let text = PullRequestText::new(&pull.title, &pull.body);
             (pull.title, pull.body) = (text.title, text.body);
+            pull.body_cut |= text.is_cut;
             pull.author = short(std::mem::take(&mut pull.author));
             pull.base = short(std::mem::take(&mut pull.base));
         }
         list.waiting = Waiting::Nothing;
         list.problem = None;
-        list.listed = Some(Listed { answer, at: now });
+        let steps = answer.pulls.iter();
+        let steps = steps.filter_map(|p| Some((p.number, explained_steps(&p.body)?)));
+        let (steps, at) = (steps.collect(), now);
+        list.listed = Some(Listed { answer, steps, at });
     }
 
     /// Closes the list and goes back to where the user was.

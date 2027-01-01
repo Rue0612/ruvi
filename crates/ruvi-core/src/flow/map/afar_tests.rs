@@ -32,6 +32,7 @@ fn with_status(
         height: 6,
         selected: false,
         dimmed: false,
+        row_end: None,
         is_label: false,
         mark: None,
         style: FlowStyle::Default,
