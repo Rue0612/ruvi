@@ -83,32 +83,72 @@ pub(crate) fn run_command(
                 modal.set_status_message(Some(OTHER_QUESTION.to_owned()));
             }
         }
-        ReviewCommand::ConfirmFinish {
-            review,
-            files,
-            going,
-            unsaved,
-            answers,
-            by_itself,
-            pull,
-        } => {
-            let dialog = finish_dialog(&files, &going, &unsaved, answers, pull.as_deref());
-            let owner = DialogOwner::ReviewFinish(FinishTarget { review, pull });
-            if services.dialog.is_open() {
-                modal.set_status_message(Some(OTHER_QUESTION.to_owned()));
-                return;
-            }
-            if by_itself {
-                // It opens by itself: a key meant for the code is not its answer.
-                services.questions.opened(Instant::now());
-            }
-            if !services.dialog.open_host_question(editor, owner, dialog) {
-                modal.set_status_message(Some(OTHER_QUESTION.to_owned()));
-            }
+        finish @ ReviewCommand::ConfirmFinish { .. } => {
+            ask_finish(finish, editor, modal, services);
         }
     }
     note_saved(editor, services, config);
     tell_trashed(modal, services);
+}
+
+/// Asks about the end of a review, as `command` says.
+fn ask_finish(
+    command: ReviewCommand,
+    editor: &mut EditorState,
+    modal: &mut ModalEngine,
+    services: &mut RuntimeServices,
+) {
+    let ReviewCommand::ConfirmFinish {
+        review,
+        files,
+        going,
+        unsaved,
+        answers,
+        by_itself,
+        pull,
+    } = command
+    else {
+        return;
+    };
+    let dialog = finish_dialog(&files, &going, &unsaved, answers, pull.as_deref());
+    let owner = DialogOwner::ReviewFinish(FinishTarget { review, pull });
+    if services.dialog.is_open() {
+        modal.set_status_message(Some(OTHER_QUESTION.to_owned()));
+        return;
+    }
+    if by_itself {
+        // It opens by itself: a key meant for the code is not its answer.
+        services.questions.opened(Instant::now());
+    }
+    if !services.dialog.open_host_question(editor, owner, dialog) {
+        modal.set_status_message(Some(OTHER_QUESTION.to_owned()));
+    }
+}
+
+/// Goes on with the end of a review that waited for a plugin to say how its
+/// earlier pull request stands, when a question may open. Returns whether the
+/// screen changed.
+pub(crate) fn resume(
+    editor: &mut EditorState,
+    modal: &mut ModalEngine,
+    services: &mut RuntimeServices,
+) -> bool {
+    if !super::questions::may_open(editor, modal, services) {
+        return false;
+    }
+    let Some(externals) = services.externals.as_mut() else {
+        return false;
+    };
+    let Some(command) = externals.plugin_ui_mut().resume_finish(editor) else {
+        return false;
+    };
+    // It said that it waits.
+    modal.set_status_message(None);
+    match command {
+        ReviewCommand::Done(message) => modal.set_status_message(message),
+        finish => ask_finish(finish, editor, modal, services),
+    }
+    true
 }
 
 /// Tells the services about each file a finished review wrote, as after `:w`:

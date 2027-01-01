@@ -62,6 +62,7 @@ pub(crate) struct PluginReviews {
     /// What may go to one before it is read.
     pub(super) direct: DirectWay,
     pub(super) tickets: Tickets,
+    pub(super) openers: super::review_opener::Openers,
     /// What the plugins said of the pull requests, by review id.
     pub(super) plans: BTreeMap<u64, ReviewPullRequestPlan>,
     /// What each review on its way to GitHub will be, by review id.

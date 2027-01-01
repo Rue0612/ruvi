@@ -16,7 +16,7 @@ use super::supervisor::{HostEvent, Out, PluginDef, PluginState};
 use crate::lsp::connection::Connection;
 use crate::plugin::{
     Capability, CommandCompleteParams, CommandCompleteResult, CommandRunParams, MAX_COMPLETE_ITEMS,
-    PullRequestListParams, methods,
+    methods,
 };
 use crate::site_filter::LiveSites;
 
@@ -28,7 +28,8 @@ pub(super) enum Msg {
     Run(CommandRunParams),
     /// `command/complete`, only to a running plugin: never starts it.
     Complete(CommandCompleteParams),
-    ListPulls(PullRequestListParams),
+    /// A question about pull requests.
+    Pulls(pulls::Question),
     Event {
         event: String,
         params: Value,
@@ -231,7 +232,7 @@ impl Actor {
         match msg {
             Msg::Run(params) => self.run_command(params).await,
             Msg::Complete(params) => self.complete(params).await,
-            Msg::ListPulls(params) => self.list_pulls(params).await,
+            Msg::Pulls(question) => self.ask_about_pulls(question).await,
             Msg::Event { event, params } => self.deliver_event(&event, &params).await,
             Msg::Activate => {
                 self.start_and_tell().await;
@@ -326,13 +327,13 @@ impl Actor {
         });
     }
 
-    async fn list_pulls(&mut self, params: PullRequestListParams) {
+    async fn ask_about_pulls(&mut self, question: pulls::Question) {
         let (name, out) = (self.name().to_owned(), self.out.clone());
         match self.ensure_started().await {
             Ok(conn) => {
-                tokio::spawn(pulls::ask(name, conn, params, out));
+                tokio::spawn(pulls::ask(name, conn, question, out));
             }
-            Err(refusal) => out.pulls(&name, params, Err(refusal.message(&name))),
+            Err(refusal) => out.no_answer(&name, question, refusal.message(&name)),
         }
     }
 

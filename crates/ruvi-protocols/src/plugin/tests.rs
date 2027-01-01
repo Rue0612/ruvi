@@ -455,5 +455,12 @@ fn only_a_plugin_that_may_list_pull_requests_shows_them() {
         Some(Access::Needs(&[Capability::PullRequests]))
     );
     // Ruvi asks for the list; no plugin asks Ruvi.
-    assert_eq!(plugin_method_access(methods::PULL_REQUEST_LIST), None);
+    // Only Ruvi starts these, after the user's yes.
+    for ours in [
+        methods::PULL_REQUEST_LIST,
+        methods::PULL_REQUEST_OPEN,
+        methods::PULL_REQUEST_STATE,
+    ] {
+        assert_eq!(plugin_method_access(ours), None, "{ours}");
+    }
 }

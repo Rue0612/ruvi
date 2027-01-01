@@ -1,7 +1,9 @@
 //! Asking a plugin for the open pull requests of a repository.
 
 use super::*;
-use crate::plugin::{PullRequestListParams, PullRequestListResult};
+use crate::plugin::{
+    PullRequestListParams, PullRequestListResult, PullRequestOpenParams, PullRequestStateParams,
+};
 
 const REPOSITORY: &str = "o/r";
 
@@ -71,5 +73,93 @@ fn a_plugin_without_the_permission_is_not_asked() {
     assert!(why.contains("pull-requests"), "{why}");
     assert_eq!(state(&host, "a"), PluginState::Idle);
     assert!(ask(&mut host, "nobody").is_err());
+    host.shutdown();
+}
+
+/// Each of the other two questions, and its answer in words.
+fn other_answers(host: &mut PluginHost, plugin: &str) -> (Result<u32, String>, String) {
+    let (repository, branch) = (REPOSITORY.to_owned(), "ruvi/x".to_owned());
+    let params = PullRequestOpenParams {
+        repository: repository.clone(),
+        base: "main".to_owned(),
+        branch: branch.clone(),
+        commit: "abc".to_owned(),
+        title: "T".to_owned(),
+        body: String::new(),
+    };
+    host.open_pull(plugin, 3, params);
+    host.ask_pull_state(plugin, 4, PullRequestStateParams { repository, branch });
+    let (mut opened, mut state) = (None, None);
+    let mut seen = Vec::new();
+    while opened.is_none() || state.is_none() {
+        let wanted = |e: &HostEvent| {
+            matches!(
+                e,
+                HostEvent::PullOpened { .. } | HostEvent::PullState { .. }
+            )
+        };
+        assert!(wait_for(host, &mut seen, wanted), "{seen:?}");
+        for event in seen.drain(..) {
+            match event {
+                HostEvent::PullOpened { review, result, .. } => {
+                    assert_eq!(review, 3);
+                    opened = Some(result);
+                }
+                HostEvent::PullState {
+                    review,
+                    params,
+                    state: said,
+                } => {
+                    assert_eq!((review, &*params.branch), (4, "ruvi/x"));
+                    state = Some(format!("{said:?}"));
+                }
+                _ => {}
+            }
+        }
+    }
+    (opened.unwrap(), state.unwrap())
+}
+
+/// As [`lister`], for the questions about one pull request.
+fn opener(name: &str, open: &str, state: &str, granted: &[Capability]) -> PluginDef {
+    let mut def = lister(name, open, granted);
+    let list = "pull-request/list";
+    let script = def.launch.command[2].replace(list, "pull-request/open");
+    let asked = lister(name, state, granted).launch.command[2].replace(list, "pull-request/state");
+    let at = asked
+        .find("    *'\"method\":\"pull-request/state\"")
+        .unwrap();
+    let end = at + asked[at..].find(";;\n").unwrap() + ";;\n".len();
+    let shutdown = r#"    *'"method":"shutdown"'*)"#;
+    def.launch.command[2] = script.replace(shutdown, &format!("{}{shutdown}", &asked[at..end]));
+    def
+}
+
+#[test]
+fn a_plugin_opens_a_pull_request_and_says_how_one_stands() {
+    let (mut host, _) = host();
+    let may = [Capability::PullRequests];
+    let number = r#""result":{"number":7}"#;
+    let merged = r#""result":{"state":"merged","number":7}"#;
+    host.register(opener("a", number, merged, &may));
+    assert_eq!(
+        other_answers(&mut host, "a"),
+        (Ok(7), "Some(Merged)".to_owned())
+    );
+
+    let refused = r#""error":{"code":-32000,"message":"not signed in"}"#;
+    host.register(opener("b", refused, refused, &may));
+    let (opened, state) = other_answers(&mut host, "b");
+    assert_eq!(
+        (opened.unwrap_err().as_str(), state.as_str()),
+        ("not signed in", "None")
+    );
+
+    // Not granted, so it isn't started.
+    host.register(opener("c", number, merged, &[Capability::Ui]));
+    let (opened, state) = other_answers(&mut host, "c");
+    assert!(opened.unwrap_err().contains("pull-requests"));
+    assert_eq!(state, "None");
+    assert_eq!(super::state(&host, "c"), PluginState::Idle);
     host.shutdown();
 }

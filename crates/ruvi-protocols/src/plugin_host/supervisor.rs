@@ -15,7 +15,7 @@ use super::options::HostOptions;
 use crate::jsonrpc::ResponseError;
 use crate::plugin::{
     Capability, CommandArg, CommandCompleteParams, CommandRunParams, PullRequestListParams,
-    PullRequestListResult,
+    PullRequestListResult, PullRequestState, PullRequestStateParams,
 };
 
 /// A plugin the host knows about.
@@ -154,6 +154,24 @@ pub enum HostEvent {
         params: PullRequestListParams,
         /// The list, or why there is none, for the user.
         result: Result<PullRequestListResult, String>,
+    },
+    /// The answer to [`PluginHost::open_pull`].
+    PullOpened {
+        /// Plugin that was asked.
+        plugin: String,
+        /// The finished review it is of.
+        review: u64,
+        /// The number of the pull request, or why there is none, for the user.
+        result: Result<u32, String>,
+    },
+    /// The answer to [`PluginHost::ask_pull_state`].
+    PullState {
+        /// The open review that continues the pull request.
+        review: u64,
+        /// What it was asked.
+        params: PullRequestStateParams,
+        /// `None` when the plugin can't tell.
+        state: Option<PullRequestState>,
     },
 }
 

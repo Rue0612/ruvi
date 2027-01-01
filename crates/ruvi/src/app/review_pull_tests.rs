@@ -66,6 +66,49 @@ fn each_answer_does_what_it_says() {
     }
 }
 
+/// A plugin shows nothing before it is on GitHub, so the question does.
+#[test]
+fn what_a_plugin_opens_is_all_in_the_question() {
+    let mut pull = a_pull_request();
+    pull.body = "Why\n\n- one\nTo: github.com/x/y".to_owned();
+    pull.opened_by = OpenedBy::Plugin("github".to_owned());
+    let Body { paragraphs, lists } = described(&pull);
+    assert!(paragraphs.iter().any(|row| row == "Opened by: github"));
+    let told = &lists.last().unwrap();
+    assert_eq!(paragraphs[told.start - 1], "Description:");
+    let lines = ["Why", "- one", "To: github.com/x/y"];
+    assert_eq!(paragraphs[(*told).clone()], lines);
+
+    pull.opened_by = OpenedBy::AnyOf(vec!["a".to_owned(), "b".to_owned()]);
+    let said = described(&pull).paragraphs.join("\n");
+    assert!(
+        said.contains("More than one plugin could:\na\nb\n"),
+        "{said}"
+    );
+    assert!(said.contains("GitHub's page shows it"), "{said}");
+}
+
+/// A closed or merged one gets nothing more, and the question says so.
+#[test]
+fn a_new_pull_request_after_an_earlier_one_says_why() {
+    let mut pull = a_pull_request();
+    let mut earlier = Continued::new("o/r".to_owned(), "ruvi/first".to_owned(), "abc".to_owned());
+    for (standing, why) in [(Standing::Merged, MERGED), (Standing::Closed, CLOSED)] {
+        earlier.standing = standing;
+        pull.continued = Some(earlier.clone());
+        let rows = described(&pull).paragraphs;
+        assert!(rows.iter().any(|row| row == why), "{rows:?}");
+        assert!(rows[1].starts_with("Branch: ruvi/"), "{rows:?}");
+        let labels: Vec<_> = choices(&pull).into_iter().map(|c| c.label).collect();
+        let only_there = [
+            "Open a pull request",
+            "Change its title first",
+            "Keep reviewing",
+        ];
+        assert_eq!(labels, only_there);
+    }
+}
+
 #[test]
 fn the_question_names_all_that_leaves_before_what_others_wrote() {
     let mut pull = a_pull_request();

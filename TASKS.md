@@ -33,7 +33,7 @@ Approved after the list below was written.
 | Task | What |
 | :--- | :--- |
 | `T8.1` | Accepting a review can end in a pull request on GitHub: Ruvi shows what leaves and, after your yes, commits only the accepted code and pushes it to a new branch with your own SSH key. It never merges. **In progress.** |
-| `T8.2` | A GitHub plugin, `ruvi-github`, in its own repository and sandbox: it signs in and opens that pull request, so no click is left on GitHub. Ruvi holds no GitHub token. Done: the sign-in. Needs `T8.1`. |
+| `T8.2` | A GitHub plugin, `ruvi-github`, in its own repository and sandbox: it signs in and opens that pull request, so no click is left on GitHub. Ruvi holds no GitHub token. Done in Ruvi (decision 0161) and in the plugin. Left: a test with the real GitHub before its first release. Needs `T8.1`. |
 | `T8.3` | "Just make the pull request": one question, without reading the review first. Files that can run by themselves still need the normal review. Off until you list a plugin for it. Done in Ruvi (decision 0155). The agent's tool and the check for secrets are in `ruvi-harness`. |
 | `T8.4` | Fewer and better kept libraries, one PR each. Every new library is researched before it is approved. Done. |
 | `T8.5` | A page for every screen and each choice on it in `docs/screens/`, to help build a graphical Ruvi later. A PR that changes a screen updates its page and pictures. Done: the editor's screens, listed in `docs/screens/README.md`. |

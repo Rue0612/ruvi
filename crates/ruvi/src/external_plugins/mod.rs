@@ -77,6 +77,7 @@ pub(crate) mod review;
 pub(crate) mod review_actions;
 pub(crate) mod review_direct;
 mod review_list;
+pub(crate) mod review_opener;
 pub(crate) mod review_pull;
 mod review_reasons;
 pub(crate) mod review_runs;
@@ -382,15 +383,7 @@ impl Externals {
                 } => update
                     .completions
                     .push(complete::answer(&plugin, params, &items)),
-                HostEvent::PullsListed {
-                    plugin,
-                    params,
-                    result,
-                } => {
-                    let now = std::time::SystemTime::now();
-                    let pulls = &mut self.ui.pulls;
-                    pulls.listed(&plugin, &params.repository, result, now);
-                }
+                answer => update.messages.extend(self.take_pull_answer(answer)),
             }
         }
         self.flush_streams(editor);

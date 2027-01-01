@@ -14,6 +14,7 @@ use super::confirm::sanitize_line;
 use super::host_ui::{PluginUi, not_applied};
 use super::review::PluginReviews;
 use super::review_actions::{ReviewAt, Tally, at};
+use super::review_opener::Then;
 use super::review_pull::PullRequest;
 use super::review_runs::{ATTRIBUTES_NAME, MANIFEST_NAME, unread_files};
 
@@ -71,7 +72,11 @@ impl PluginUi {
     /// The review whose plugin wants to skip the reading of it.
     fn wants_direct(&self) -> Option<u64> {
         let reviews = &self.reviews;
-        let settled = |id: &u64| reviews.direct.asked.contains(id) || reviews.is_being_sent(*id);
+        let settled = |id: &u64| {
+            reviews.direct.asked.contains(id)
+                || reviews.is_being_sent(*id)
+                || reviews.openers.is_asked(*id)
+        };
         let mut plans = reviews.plans.iter();
         plans
             .find(|(id, plan)| plan.direct && !settled(id))
@@ -99,6 +104,12 @@ impl PluginUi {
         }
         let review = at(session);
         Some(match self.unread_pull(id, editor) {
+            Ok(pull) if self.reviews.openers.waits(id, &pull, Then::AskUnread) => {
+                // It is not settled: this goes on with the answer.
+                self.reviews.direct.asked.remove(&id);
+                self.reviews.plans.get_mut(&id)?.direct = true;
+                return None;
+            }
             Ok(pull) => Direct::Ask(review, Box::new(pull)),
             Err(why) => Direct::Read(format!("{READ_IT}: {why}")),
         })

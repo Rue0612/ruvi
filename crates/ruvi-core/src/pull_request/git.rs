@@ -29,7 +29,7 @@ const REMOTE: &str = "ruvi-pull-request";
 const LOOK_LIMIT: Duration = Duration::from_secs(15);
 const ATTRIBUTES: &str = ".gitattributes";
 /// Mode of a new file.
-const NEW_FILE: &str = "100644";
+pub(super) const NEW_FILE: &str = "100644";
 const FILE_MODES: [&str; 2] = [NEW_FILE, "100755"];
 /// Ways to the network. Another, such as `ext::`, could run a program.
 const PROTOCOLS: &str = "https:ssh";
@@ -168,12 +168,17 @@ impl Scratch {
 
     /// What `command` prints, without the last line break.
     pub(super) fn run(&self, command: Command) -> Result<String, String> {
+        let said = self.run_raw(command)?;
+        Ok(said.strip_suffix('\n').unwrap_or(&said).to_owned())
+    }
+
+    /// All that `command` prints.
+    pub(super) fn run_raw(&self, command: Command) -> Result<String, String> {
         let (status, said, errors) = self.output(command)?;
         if status != Some(0) {
             return Err(explain(&errors));
         }
-        let said = String::from_utf8(said).map_err(|_| "is not text".to_owned())?;
-        Ok(said.strip_suffix('\n').unwrap_or(&said).to_owned())
+        String::from_utf8(said).map_err(|_| "is not text".to_owned())
     }
 
     /// Gets `what`, a branch or a commit, from the remote: its commit.
@@ -197,7 +202,14 @@ impl Scratch {
         paths: &[&str],
     ) -> Result<BTreeMap<String, Entry>, String> {
         let found = self.listed(commit, paths)?;
-        let texts = found.values().filter(|entry| entry.kind == "blob");
+        self.get_texts(&found)?;
+        self.check_filters(commit, paths)?;
+        Ok(found)
+    }
+
+    /// Gets the texts of `files` at once.
+    pub(super) fn get_texts(&self, files: &BTreeMap<String, Entry>) -> Result<(), String> {
+        let texts = files.values().filter(|entry| entry.kind == "blob");
         let texts: Vec<_> = texts.map(|entry| entry.object.as_str()).collect();
         if !texts.is_empty() {
             // All of them are asked for: having none makes it one question.
@@ -207,8 +219,7 @@ impl Scratch {
                 .args(texts);
             self.run(get)?;
         }
-        self.check_filters(commit, paths)?;
-        Ok(found)
+        Ok(())
     }
 
     /// What `files`, a commit or a tree, has at each of `paths`, and at the

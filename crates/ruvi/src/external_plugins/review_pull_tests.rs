@@ -491,5 +491,7 @@ fn files_are_named_from_the_root_of_the_project() {
 
 #[path = "review_direct_tests.rs"]
 mod direct;
+#[path = "review_opener_tests.rs"]
+mod opener;
 #[path = "review_sending_tests.rs"]
 mod sending;
