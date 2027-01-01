@@ -19,6 +19,7 @@ impl FileTree {
             FileTreeOutcome::CommandLine => {
                 cx.request(HostRequest::CommandLine(String::new()));
             }
+            FileTreeOutcome::OpenMenu => self.open_menu_by_key(cx.term_size),
             FileTreeOutcome::YankPath(path) => {
                 cx.request(HostRequest::Message(format!("Yanked {path}")));
                 cx.request(HostRequest::Yank(path));

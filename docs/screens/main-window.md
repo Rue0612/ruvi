@@ -45,6 +45,10 @@ Only a comparison and a review show two files side by side ([diff.md](diff.md), 
 | Inside lines | Types and parameter names, off by default | `inlay_hints` |
 | Statusline | Mode, set apart by a stripe and a gap; Git branch; file, `●` for unsaved changes, number of errors and warnings as blocks, changed lines; file type and `line:column` | `statusline.style` |
 
+A part of a file in another language has that language's colors, as in Markdown (decision 0148):
+
+![Markdown with links, bold text and code blocks in color](https://raw.githubusercontent.com/Rue0612/ruvi-media/5a2dffef24ad96c97452fa977c36006d967ff8c2/ruvi/language-inside-another/after.png)
+
 Inlay hints are italic, so they differ from the code without depending on color:
 
 ![Inlay hints](https://raw.githubusercontent.com/Rue0612/ruvi-media/ca62c63929a1da6e3cef564f469e08ec0803e1c7/ruvi/stitch-20261230/545-depois.png)

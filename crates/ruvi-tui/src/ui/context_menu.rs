@@ -80,7 +80,20 @@ fn key_cols(menu: &ContextMenu) -> usize {
     widths.max().unwrap_or(0)
 }
 
-/// Below and at the pointer, clamped and scrolled as needed to stay on a
+/// The first row of a menu of `height` rows asked for on row `at`: under it,
+/// else over it, else wherever it fits, which hides that row.
+const fn top_row(at: u16, height: u16, rows: u16) -> u16 {
+    let under = at.saturating_add(1);
+    if height <= rows.saturating_sub(under) {
+        under
+    } else if height <= at {
+        at - height
+    } else {
+        rows - height
+    }
+}
+
+/// Below and at the pointer, or above it, clamped and scrolled as needed to stay on a
 /// `cols` x `rows` screen. `None` when the menu is empty or the screen is below
 /// the minimum renderable dimensions (`6` columns by `1` row).
 #[must_use]
@@ -119,7 +132,7 @@ pub fn context_menu_area(menu: &ContextMenu, cols: u16, rows: u16) -> Option<Men
     let first_row = (selected_vrow + 1).saturating_sub(visible);
 
     Some(MenuArea {
-        top: menu.at.0.saturating_add(1).min(rows - height),
+        top: top_row(menu.at.0.min(rows), height, rows),
         left: menu.at.1.min(cols - width),
         width,
         height,

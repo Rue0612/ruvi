@@ -30,6 +30,8 @@ pub struct DockedInputView<'a> {
     pub focused: bool,
     /// Lines under the text, such as the images it carries.
     pub notes: &'a [String],
+    /// Lines under the notes, in the color of a warning.
+    pub warnings: &'a [String],
     /// The line over the box, only for [`render_docked_input`].
     pub subject: Option<&'a SubjectLine>,
 }
@@ -38,6 +40,11 @@ pub struct DockedInputView<'a> {
 fn prompt_width(prompt: &str, width: u16) -> u16 {
     let w = u16::try_from(UnicodeWidthStr::width(prompt)).unwrap_or(u16::MAX);
     w.min(width.saturating_sub(1))
+}
+
+/// Rows for the lines under the text.
+fn rows_below(view: &DockedInputView<'_>) -> u16 {
+    u16::try_from(view.notes.len() + view.warnings.len()).unwrap_or(u16::MAX)
 }
 
 /// Rows the box needs at `width` columns: one per wrapped row, at least
@@ -50,7 +57,7 @@ pub fn docked_input_rows(view: &DockedInputView<'_>, width: u16) -> u16 {
     u16::try_from(rows)
         .unwrap_or(u16::MAX)
         .clamp(1, INPUT_MAX_ROWS)
-        .saturating_add(u16::try_from(view.notes.len()).unwrap_or(u16::MAX))
+        .saturating_add(rows_below(view))
         .saturating_add(u16::from(view.subject.is_some()))
 }
 
@@ -160,12 +167,21 @@ pub fn render_input_box(
         (theme.plugin_fg(PluginRole::Accent), bg),
         theme,
     );
-    let notes = u16::try_from(view.notes.len()).unwrap_or(u16::MAX);
-    let height = area.height.saturating_sub(notes).max(1);
-    for (row, note) in (area.row + height..area.row + area.height).zip(view.notes) {
-        let colors = (theme.muted_on(bg), bg);
-        let note = sanitize_text(note);
-        let _ = put(grid, (row, text_col), end, &note, colors, theme);
+    let height = area.height.saturating_sub(rows_below(view)).max(1);
+    let notes = view.notes.iter().map(|line| (line, PluginRole::Muted));
+    let warnings = view.warnings.iter().map(|line| (line, PluginRole::Warn));
+    for (row, (line, role)) in
+        (area.row + height..area.row + area.height).zip(notes.chain(warnings))
+    {
+        let colors = (theme.readable(theme.plugin_fg(role), bg), bg);
+        let _ = put(
+            grid,
+            (row, text_col),
+            end,
+            &sanitize_text(line),
+            colors,
+            theme,
+        );
     }
     let layout = view.input.layout(usize::from(end - text_col));
     let text = view.input.text();

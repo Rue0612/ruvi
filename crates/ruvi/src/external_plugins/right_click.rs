@@ -1,4 +1,5 @@
-//! What a right click offers in a plugin's chat and map (`:help right-click`).
+//! What the menu of a right click, or of its key, offers in a plugin's chat
+//! and map (`:help right-click`).
 //! The menu itself is [`crate::app::context_menu`]'s.
 
 use ruvi_core::editor::{EditorState, TabId};
@@ -6,7 +7,7 @@ use ruvi_core::flow::map::MapLayout;
 use ruvi_core::flow::{FlowActionState, FlowSession};
 use ruvi_modal::KeymapRegistry;
 use ruvi_modal::keymap_spec::{CHAT_FILETYPE, DefaultBinding, MAP_FILETYPE};
-use ruvi_tui::ui::flow::{FlowMapHit, hit_test_map_tab};
+use ruvi_tui::ui::flow::{FlowMapHit, cards_canvas, hit_test_map_tab, map_canvas};
 
 use super::chat_actions as chat;
 use super::chat_tab::chat_area;
@@ -102,6 +103,29 @@ impl PluginUi {
         Some(Offer { tab, groups })
     }
 
+    /// The menu of the message or node selected in the active tab, and its
+    /// place on the screen, when the tab is a chat or a map.
+    pub(crate) fn selection_offer(
+        &mut self,
+        editor: &mut EditorState,
+        registry: &KeymapRegistry,
+    ) -> Option<(Offer, (u16, u16))> {
+        let tab = editor.active_tab_id();
+        if self.chats.here(editor) {
+            let area = chat_area(editor);
+            let row = self.chats.selected_row(editor).unwrap_or(area.row);
+            let at = (row, area.col);
+            return Some((self.right_click_offer(editor, registry, at)?, at));
+        }
+        if !self.map_takes_menu(editor) {
+            return None;
+        }
+        self.close_card_menu(editor);
+        let (node, at) = self.selected_node(editor)?;
+        let groups = self.map_groups(editor, registry, node.as_deref())?;
+        Some((Offer { tab, groups }, at))
+    }
+
     fn chat_offer(
         &mut self,
         editor: &mut EditorState,
@@ -147,17 +171,31 @@ impl PluginUi {
         registry: &KeymapRegistry,
         at: (u16, u16),
     ) -> Option<Vec<OfferedGroup>> {
-        let tab = editor.active_tab_id();
-        // Code in place of the map, or a box for text, keeps the mouse.
-        if self.maps.code_in(tab).is_some()
-            || self.typing_here(editor)
-            || !contains(map_area(editor), at)
-        {
+        if !self.map_takes_menu(editor) || !contains(map_area(editor), at) {
             return None;
         }
         // The menu of a card opened by its key gives way to this one.
         self.close_card_menu(editor);
         let node = self.select_node_at(editor, at);
+        self.map_groups(editor, registry, node.as_deref())
+    }
+
+    /// Whether the active tab shows a map, and not code in its place or a box
+    /// for text, which keep the mouse and the keys.
+    fn map_takes_menu(&mut self, editor: &EditorState) -> bool {
+        let tab = editor.active_tab_id();
+        self.maps.flow_in(tab).is_some()
+            && self.maps.code_in(tab).is_none()
+            && !self.typing_here(editor)
+    }
+
+    /// The actions of `node`, when there is one, and of the map around it.
+    fn map_groups(
+        &mut self,
+        editor: &EditorState,
+        registry: &KeymapRegistry,
+        node: Option<&str>,
+    ) -> Option<Vec<OfferedGroup>> {
         let (_, session, layout) = layout_here(&mut self.maps, &mut self.flows, editor)?;
         let commands = Commands {
             registry,
@@ -166,7 +204,7 @@ impl PluginUi {
             run: MenuRun::Map,
         };
         let mut groups = Vec::new();
-        if let Some(id) = &node {
+        if let Some(id) = node {
             groups.extend(node_groups(session, &layout, id, &commands));
         }
         groups.extend(map_whole::menu_group(session, &kept_keys(registry)));
@@ -188,6 +226,26 @@ impl PluginUi {
         whole.push(("Go back", map::BACK));
         groups.push((Some("Map".to_owned()), commands.offer(&whole)));
         Some(groups)
+    }
+
+    /// The node selected on the map, if any, and the `(row, col)` of its first
+    /// cell, or of the map's when that one is not on screen.
+    fn selected_node(&mut self, editor: &EditorState) -> Option<(Option<String>, (u16, u16))> {
+        let area = map_area(editor);
+        let (view, session, layout) = layout_here(&mut self.maps, &mut self.flows, editor)?;
+        let size = canvas_size(area, session);
+        let canvas = if is_cards(session) {
+            cards_canvas(area)
+        } else {
+            map_canvas(area)
+        };
+        let node = layout.selected();
+        let (col, row) = node
+            .and_then(|b| view.placement(&layout, size).to_view((b.x, b.y), size))
+            .unwrap_or_default();
+        let cell = |start: u16, offset| start.saturating_add(u16::try_from(offset).unwrap_or(0));
+        let at = (cell(canvas.row, row), cell(canvas.col, col));
+        Some((node.map(|b| b.id.clone()), at))
     }
 
     /// Selects the node drawn at screen `at`, if there is one.

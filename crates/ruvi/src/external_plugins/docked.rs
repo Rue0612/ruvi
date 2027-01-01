@@ -31,7 +31,7 @@ use super::editor::check_not_draft;
 use super::host_ui::Notice;
 use super::roots::Root;
 use super::{invalid, to_value};
-use crate::images::attach::Attachments;
+use crate::images::attach::{Attachments, Taken};
 use crate::images::config::ImagesConfig;
 use crate::images::paste::Pasted;
 
@@ -69,6 +69,7 @@ impl DockedInput {
             input: &self.text,
             focused: self.focused,
             notes: self.images.as_ref().map_or(&[], Attachments::notes),
+            warnings: self.images.as_ref().map_or(&[], Attachments::problems),
         }
     }
 }
@@ -91,7 +92,7 @@ pub struct Docked {
     pub(crate) pasted: Pasted,
     /// Roots of images the user submitted to each plugin via `ui/input/submit`.
     submitted_images: BTreeMap<String, Vec<Root>>,
-    /// Why the last paste failed, for the message line.
+    /// Why an image was not pasted or sent, for the message line.
     pub(crate) notice: Option<String>,
 }
 
@@ -337,10 +338,14 @@ impl Docked {
         let max = self.image_options.max_bytes;
         if let Some(input) = self.inputs.get_mut(&tab) {
             let text = input.text.submit();
-            let images = input
-                .images
-                .as_mut()
-                .map_or_else(Vec::new, |attachments| attachments.take(max));
+            let taken = input.images.as_mut().map(|images| images.take(max));
+            let Taken {
+                files: images,
+                dropped,
+            } = taken.unwrap_or_default();
+            if !dropped.is_empty() {
+                self.notice = Some(format!("WARN {}", dropped.join("; ")));
+            }
             if !images.is_empty() {
                 let allowed = self
                     .submitted_images

@@ -14,6 +14,12 @@ Errors have `▲` and the error color. Other messages have the color of the comm
 
 ![An error](https://raw.githubusercontent.com/Rue0612/ruvi-media/72bba9a9408ee0194630105413626c7cf205c566/ruvi/messages-and-substitute/err.png)
 
+### A language that isn't installed
+
+Why the file has no colors, and the command that installs its language. Once for each language, gone with another file ([decision 0147](../decisions/0147-a-missing-language-is-said-with-its-command.md)).
+
+![A file without colors](https://raw.githubusercontent.com/Rue0612/ruvi-media/20a40c270f650459481c3ac82a611064267d8c37/ruvi/missing-language/editor.png)
+
 ### Longer than the line
 
 A box over the bottom rows, as wide as the screen, with the keys that close it. It goes over a chat, a map or a start screen too. A list such as `:ls` has one entry per row, and an error has the bar in the error color. One taller than the screen has pages: the box takes the screen, and says which lines are shown.

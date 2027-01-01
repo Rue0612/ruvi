@@ -10,6 +10,8 @@ fn the_question_names_the_site_and_shows_the_whole_address() {
     let question = question(json!({ "url": url })).unwrap();
     assert_eq!(question.message, format!("Site: claude.com\n{url}"));
     assert_eq!(question.cancel_id.as_deref(), Some(CANCEL));
+    let labels: Vec<_> = question.choices.iter().map(|c| c.label.as_str()).collect();
+    assert_eq!(labels, ["Open", "Copy the address", "Don't open"]);
 }
 
 #[test]

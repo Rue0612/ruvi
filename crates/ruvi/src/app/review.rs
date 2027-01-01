@@ -59,6 +59,11 @@ pub(crate) fn run_command(
                 modal.set_status_message(message);
             }
         }
+        ReviewCommand::EndReading(end) => {
+            if !super::pull_read::show_end(*end, editor, services) {
+                modal.set_status_message(Some(OTHER_QUESTION.to_owned()));
+            }
+        }
         ReviewCommand::AskReason { prefill } => {
             let typed = prefill.chars().map(Action::CommandInput);
             for action in std::iter::once(Action::EnterCommand).chain(typed) {

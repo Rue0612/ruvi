@@ -189,6 +189,9 @@ pub struct ReviewSession {
     /// Grows each time the plugin updates the review or its text changes, so that a question
     /// about what it was is not taken for an answer about what it is.
     pub revision: u64,
+    /// Whether it is only read, as the code of a pull request is: its end
+    /// changes no file (decision 0090).
+    pub read_only: bool,
 }
 
 impl ReviewSession {
