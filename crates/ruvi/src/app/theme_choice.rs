@@ -2,7 +2,9 @@
 //! `<leader>st` until Ruvi closes, or the one that list shows for a moment.
 
 use crate::features::picker::{ListItem, Picker};
-use crate::theme::{load_for_terminal, load_theme_or_default, theme_names};
+use crate::theme::{
+    builtin_theme_or_default, load_for_terminal, load_theme_or_default, theme_names,
+};
 use crate::*;
 
 /// What is shown beside a theme that comes with Ruvi.

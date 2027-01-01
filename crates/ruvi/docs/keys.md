@@ -38,6 +38,7 @@ Every default key by mode. `<leader>` is Space. Any key here can be changed or d
 - `]c` / `[c` — Next / previous Git change, or diff hunk in a diff (`:help git-signs`)
 - `<leader>gs` / `<leader>gr` / `<leader>gp` — Stage / reset / preview a Git change; the first two also in Visual mode (`:help git-signs`)
 - `<leader>gS` / `<leader>gR` / `<leader>gu` — Stage / reset every change of the file, undo the last stage
+- `<leader>gf` — List the changed files (`:help picker`)
 - `<leader>gb` / `<leader>ub` — Who changed this line, in a float / at the end of the cursor's line (`:help git-signs`)
 - `<leader>gd` / `<leader>gD` — Diff against the index / the last commit
 - `<leader>db` / `<leader>dB` — Put or take away a breakpoint / say when it stops (`:help debug`)

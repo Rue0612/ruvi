@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use super::git;
 
 /// Files named in one call, well under the system's limit of arguments.
-const FILES_AT_ONCE: usize = 500;
+pub(super) const FILES_AT_ONCE: usize = 500;
 /// Larger files are not read, so they get no state.
 const MAX_HASHED_BYTES: u64 = 10 * 1024 * 1024;
 
@@ -19,6 +19,8 @@ pub enum FileState {
     Modified,
     /// Staged, and not in the last commit.
     Added,
+    /// In the last commit, and not in the folder any more.
+    Deleted,
     /// Git doesn't track it and doesn't ignore it.
     Untracked,
 }
@@ -70,7 +72,7 @@ fn add_states(root: &Path, files: &[&str], states: &mut BTreeMap<PathBuf, FileSt
 }
 
 /// Whether `path` is a regular file, not a link, and small enough to read.
-fn is_small_file(path: &Path) -> bool {
+pub(super) fn is_small_file(path: &Path) -> bool {
     path.symlink_metadata()
         .is_ok_and(|meta| meta.is_file() && meta.len() <= MAX_HASHED_BYTES)
 }
@@ -82,16 +84,16 @@ fn listed(root: &Path, command: &[&str], files: &[&str]) -> Option<Vec<u8>> {
     git::read(root, &args)
 }
 
-fn names(output: &[u8]) -> impl Iterator<Item = String> + '_ {
+pub(super) fn names(output: &[u8]) -> impl Iterator<Item = String> + '_ {
     output
         .split(|byte| *byte == 0)
         .filter(|name| !name.is_empty())
         .map(|name| String::from_utf8_lossy(name).into_owned())
 }
 
-/// `name -> object` of what `ls-files --stage` or `ls-tree` printed, where the
+/// `name -> object` of what `ls-files` or `ls-tree` printed, where the
 /// object is field `object_at` before the tab.
-fn entries(output: &[u8], object_at: usize) -> HashMap<String, String> {
+pub(super) fn entries(output: &[u8], object_at: usize) -> HashMap<String, String> {
     names(output)
         .filter_map(|line| {
             let (fields, name) = line.split_once('\t')?;
@@ -103,7 +105,7 @@ fn entries(output: &[u8], object_at: usize) -> HashMap<String, String> {
 
 /// The object name the text of each of `files` would have, in their order.
 /// Empty when Git can't read one of them.
-fn hashes(root: &Path, files: &[&str]) -> Vec<String> {
+pub(super) fn hashes(root: &Path, files: &[&str]) -> Vec<String> {
     if files.is_empty() {
         return Vec::new();
     }

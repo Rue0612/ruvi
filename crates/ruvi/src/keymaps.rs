@@ -109,6 +109,12 @@ const PICKER: &[DefaultBinding] = &[
         "picker.problems",
         "[S]earch [D]iagnostics",
     ),
+    row(
+        "normal",
+        "<leader>gf",
+        "picker.changes",
+        "[G]it changed [F]iles",
+    ),
     row("normal", "<leader>sf", "picker.files", "[S]earch [F]iles"),
     row("normal", "<leader>sg", "picker.grep", "[S]earch by [G]rep"),
     row(

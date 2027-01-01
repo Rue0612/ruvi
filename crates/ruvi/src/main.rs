@@ -96,7 +96,6 @@ use crate::config::{RuviConfig, TrustedRoots, XdgPaths, init_logging};
 use crate::external_plugins::views::{self as plugin_views, PluginViews};
 use crate::features::{FileTree, WhichKey, file_tree, which_key};
 use crate::plugin::{EventKind, HostRequest, PluginEvent, PluginHost};
-use crate::theme::builtin_theme_or_default;
 
 const IDLE_POLL_TIMEOUT: Duration = Duration::from_secs(3600);
 const MAX_BURST_EVENTS: usize = 256;
@@ -254,7 +253,7 @@ fn run(parsed_cli: &ParsedCli, stdin_bytes: Option<Vec<u8>>) -> Result<i32, UiEr
             (Some(paths), cfg, theme, trust, error)
         } else {
             let cfg = RuviConfig::default();
-            let theme = builtin_theme_or_default(&cfg.theme, cfg.transparent_background);
+            let theme = theme::builtin_theme_or_default(&cfg.theme, cfg.transparent_background);
             (None, cfg, theme, TrustedRoots::default(), None)
         };
 

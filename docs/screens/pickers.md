@@ -21,6 +21,7 @@ To get to a file, a line, a help topic, a key, a command, a theme or a tab by ty
 | `<leader>ss` | All the searches, each with its key | Opens the search |
 | `<leader>sr` | The last search, with its text and row | As in that list |
 | `<leader>sn` | Ruvi's config files | Opens |
+| `<leader>gf` | Files changed since the last commit, each with its letter at the right: `M`, `A`, `?` or `D` | Opens |
 | `<leader>st` | Themes, the built-in ones first. The screen shows the selected one | Keeps it until Ruvi closes |
 | `<leader>s.` | Recent files, only with that history on | Opens |
 | `<leader><leader>` | Open tabs | Goes to the tab |
@@ -92,6 +93,10 @@ All the searches, with the key that opens each:
 
 ![The list of searches](https://raw.githubusercontent.com/Rue0612/ruvi-media/f2dbc4fa1451f7007982de366ffe7505a6c3a7e3/ruvi/search-symbols/searches.png)
 
+Files changed since the last commit:
+
+![The changed files](https://raw.githubusercontent.com/Rue0612/ruvi-media/89eebe82580174831d270d67b43af76c4e04a75a/ruvi/changed-files/list.png)
+
 Themes, where moving changes the whole screen:
 
 ![The list of themes, with `ruvi-light` selected](https://raw.githubusercontent.com/Rue0612/ruvi-media/3a81db8c17291605ec626c357c28ba97d4a8d089/ruvi/theme-picker/light.png)
@@ -153,7 +158,7 @@ While the files are being listed or searched, the count says `scanning...` or `s
 
 The keys of the open tabs are under `[keymaps.tab_list]`: `<CR>`, `d`, `x`, `/`, `m`, `j`, `k`, `q`, `<Esc>`. `m` or a right click on a tab opens a [menu](context-menu.md) with them.
 
-The lists open with the actions `picker.files`, `picker.grep`, `picker.word`, `picker.lines`, `picker.symbols`, `picker.project_symbols`, `picker.problems`, `picker.help`, `picker.keymaps`, `picker.commands`, `picker.config`, `picker.themes`, `picker.searches`, `picker.resume`, `picker.recent` and `picker.buffers`.
+The lists open with the actions `picker.files`, `picker.grep`, `picker.word`, `picker.lines`, `picker.symbols`, `picker.project_symbols`, `picker.problems`, `picker.changes`, `picker.help`, `picker.keymaps`, `picker.commands`, `picker.config`, `picker.themes`, `picker.searches`, `picker.resume`, `picker.recent` and `picker.buffers`.
 
 ## Colors
 
@@ -167,6 +172,7 @@ The lists open with the actions `picker.files`, `picker.grep`, `picker.word`, `p
 | Matched letters | `dialog_match_fg`, or `statusline_mode_bg` |
 | Count, folders, what keys do | `plugin_muted_fg` (`sign_fg` when not set) |
 | Keys | `dialog_key_fg` |
+| Letter of a changed file | `git_add_fg`, `git_change_fg`, `git_delete_fg` |
 | File icons | `[file_icons]` of the theme |
 | Behind the file's text | `float_bg` |
 | Line that was found | `cursorline_bg` |

@@ -7,8 +7,29 @@ use ruvi_protocols::lsp::will_rename::PathRename;
 
 use crate::*;
 
+/// Takes what the file tree asks for, or says it already did.
+pub(crate) fn accept(
+    request: HostRequest,
+    editor: &mut EditorState,
+    modal: &mut ModalEngine,
+    config: &RuviConfig,
+    services: &mut RuntimeServices,
+) {
+    match request {
+        HostRequest::RenamePath {
+            old_path: old,
+            new_path: new,
+        } => ask(&PathRename { old, new }, editor, modal, config, services),
+        HostRequest::PathRenamed {
+            old_path: old,
+            new_path: new,
+        } => follow(PathRename { old, new }, editor, modal, config, services),
+        _ => {}
+    }
+}
+
 /// Asks the servers about `rename`, or renames right away without one.
-pub(crate) fn ask(
+fn ask(
     rename: &PathRename,
     editor: &mut EditorState,
     modal: &mut ModalEngine,
@@ -75,7 +96,7 @@ fn finish(
 
 /// Takes open files and what else names them along, after a rename or move
 /// on disk.
-pub(crate) fn follow(
+fn follow(
     moved: PathRename,
     editor: &mut EditorState,
     modal: &mut ModalEngine,
