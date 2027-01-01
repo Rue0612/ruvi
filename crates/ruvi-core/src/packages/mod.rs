@@ -23,6 +23,7 @@ mod licenses;
 mod limits;
 pub mod lock;
 pub mod manager;
+mod missing;
 pub mod plugin_manifest;
 pub mod plugins;
 pub mod prebuilt;

@@ -30,6 +30,7 @@ fn healthy() -> Facts {
                 server("rust_analyzer", "rust", "in $PATH"),
                 server("taplo", "toml", "installed by Ruvi"),
             ],
+            without_grammar: BTreeSet::new(),
             missing: Vec::new(),
             status: Some(LspStatus {
                 running: vec![(key("rust_analyzer"), 1)],
@@ -117,6 +118,20 @@ All good
     assert!(text.starts_with(expected), "{text}");
     let good = &text[expected.len()..];
     assert!(!good.contains("unzip") && !good.contains("taplo"), "{good}");
+}
+
+#[test]
+fn the_language_of_an_open_file_that_is_not_installed_is_a_warning() {
+    let mut facts = healthy();
+    facts.languages.without_grammar = BTreeSet::from(["markdown".to_owned()]);
+    let expected = "1 warning
+
+▲ markdown not installed
+  No colors or folds in markdown files.
+  Install it in a terminal, then open Ruvi again: ruvi --install-grammar markdown
+";
+    let text = text(&facts);
+    assert!(text.starts_with(expected), "{text}");
 }
 
 #[test]
