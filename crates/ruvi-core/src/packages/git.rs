@@ -16,6 +16,10 @@ const FETCH_ATTEMPTS: usize = 3;
 /// Base delay between `git fetch` retry attempts (doubles on each retry).
 const FETCH_BACKOFF: Duration = Duration::from_millis(250);
 
+/// What `git` says when there is no repository at an address. Asking again
+/// gives the same answer.
+const NO_REPOSITORY: &str = "does not appear to be a git repository";
+
 /// Settings that win over every config file: no hooks and no `ext::`
 /// transport, which runs commands.
 const SAFE_CONFIG: [&str; 8] = [
@@ -112,6 +116,7 @@ fn is_non_transient(err: &PackageError) -> bool {
                 || message.contains("it printed too much")
                 || message.contains("is not installed")
                 || message.contains("is not a full commit hash")
+                || message.contains(NO_REPOSITORY)
         }
         _ => false,
     }

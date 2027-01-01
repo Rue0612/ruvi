@@ -52,6 +52,9 @@ impl DiskStamp {
     }
 
     fn hash(file: File, most: u64) -> std::io::Result<Self> {
+        if file.metadata()?.len() > most {
+            return Err(ErrorKind::FileTooLarge.into());
+        }
         let mut hasher = Sha256::new();
         let mut chunk = vec![0; CHUNK_BYTES];
         let mut len = 0;

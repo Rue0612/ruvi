@@ -159,3 +159,17 @@ fn size_limit_and_rev_mismatch_errors_are_not_retried() {
     assert_eq!(mismatch_attempts, 1);
     assert!(matches!(mismatch, PackageError::RevMismatch { .. }));
 }
+
+/// Why: an address without a repository was asked three times, with waits.
+#[test]
+fn an_address_without_a_repository_is_asked_once() {
+    let tmp = tempfile::tempdir().unwrap();
+    let url = tmp.path().join("gone").display().to_string();
+    let mut attempts = 0;
+    let err = retry_with_backoff(FETCH_ATTEMPTS, Duration::ZERO, || {
+        attempts += 1;
+        git(tmp.path(), &url, &["ls-remote", "--", &url])
+    })
+    .unwrap_err();
+    assert_eq!(attempts, 1, "{err}");
+}
