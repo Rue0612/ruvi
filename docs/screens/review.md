@@ -98,7 +98,7 @@ If it can't be sent, nothing is, and the review stays open with the reason:
 
 With a plugin that opens pull requests, such as ruvi-github, the question names it and shows the whole description, because you don't pass by GitHub's page ([0161](../decisions/0161-a-plugin-opens-the-pull-request.md)):
 
-![The question with a plugin that opens the pull request](https://raw.githubusercontent.com/Rue0612/ruvi-media/543e6fd06ff2108f70353b928de5d09fc29f624c/ruvi/question-keeps-lines/after-start.png)
+![The question with a plugin that opens the pull request](https://raw.githubusercontent.com/Rue0612/ruvi-media/3036fdee3d7caa41d08d8f0aa02fa285f18aebe9/ruvi/question-selects/after-start.png)
 
 After your yes, the message has the number and the address:
 
@@ -114,7 +114,7 @@ A later review from the same chat goes to the same pull request, and the questio
 
 When the earlier pull request was closed or merged, the plugin knows, and the question says that this is a new one:
 
-![The earlier pull request was closed](https://raw.githubusercontent.com/Rue0612/ruvi-media/543e6fd06ff2108f70353b928de5d09fc29f624c/ruvi/question-keeps-lines/earlier-closed.png)
+![The earlier pull request was closed](https://raw.githubusercontent.com/Rue0612/ruvi-media/3036fdee3d7caa41d08d8f0aa02fa285f18aebe9/ruvi/question-selects/earlier-closed.png)
 
 When that review solves a conflict with the default branch, the question says that its newest code comes into the branch too:
 
