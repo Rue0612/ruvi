@@ -11,7 +11,7 @@ use tempfile::{TempDir, tempdir};
 
 use crate::disk_stamp::DiskStamp;
 use crate::git_ignored::is_ignored;
-use crate::git_signs::{Base, read_base};
+use crate::git_signs::{Base, read_base_within};
 use crate::needs::{Need, available};
 use crate::project::resolve_editorconfig;
 use crate::statusline::read_git_head;
@@ -76,8 +76,18 @@ fn a_git_that_never_answers_is_ended() {
     let dir = repository_that_holds_git();
     let file = dir.path().join("a.rs");
     assert_eq!(in_time(move || is_ignored(&file, soon())), None);
+}
+
+#[test]
+fn a_git_that_never_answers_gives_no_signs() {
+    // Ruvi's own limit only makes this wait longer.
+    const LIMIT: Duration = Duration::from_secs(1);
+    let dir = repository_that_holds_git();
     let file = dir.path().join("a.rs");
-    assert_eq!(in_time(move || read_base(&file)), Base::Nothing);
+    let start = Instant::now();
+    let base = in_time(move || read_base_within(&file, LIMIT));
+    assert_eq!(base, Base::Nothing);
+    assert!(start.elapsed() >= LIMIT, "Git was held until the limit");
 }
 
 #[test]

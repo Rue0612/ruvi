@@ -171,6 +171,7 @@ impl EditorState {
         self.unsaved.names.remove(&id);
         self.unsaved.views.remove(&id);
         self.unsaved.unseen.remove(&id);
+        self.unsaved.kept.remove(&id);
     }
 }
 

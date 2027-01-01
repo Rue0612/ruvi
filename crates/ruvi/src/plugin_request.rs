@@ -54,7 +54,7 @@ pub enum HostRequest {
     Help(String),
     /// Open the `:` command line holding this text.
     CommandLine(String),
-    /// Use the theme of this name until Ruvi closes.
+    /// Use the theme of this name and write it in `config.toml`.
     UseTheme(String),
     /// Run this action, as its key would.
     Run(Action),

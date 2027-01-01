@@ -329,6 +329,7 @@ fn an_older_plugin_sends_no_cards_and_gets_none_back() {
         action: "go".to_owned(),
         line: None,
         card: None,
+        read: None,
     };
     assert!(!serde_json::to_string(&key).unwrap().contains("card"));
 }
@@ -375,3 +376,6 @@ fn selected_cards_carry_marked_and_waiting_cards_show_non_color_cue() {
     let color_out = String::from_utf8(color.serialize(&grid).to_vec()).unwrap();
     assert!(!color_out.contains("\x1b[7m") && !color_out.contains(";7m"));
 }
+
+#[path = "views_page_tests.rs"]
+mod page;

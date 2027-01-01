@@ -1,6 +1,7 @@
 # Ruvi's settings. Ruvi wrote this file on its first start, because there was
-# none. Change anything here: Ruvi writes to this file again only to migrate
-# it to a newer format, and keeps the old text as config.toml.bak.
+# none. Change anything here: Ruvi writes to this file again only to save the
+# theme you choose in `<leader>st`, and to migrate it to a newer format, which
+# keeps the old text as config.toml.bak.
 #
 # Every option and its default: `:help options`. Plugins: `:help packages`.
 

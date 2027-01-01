@@ -58,6 +58,8 @@ fn draw_themed(
 
 #[path = "chat_found_tests.rs"]
 mod found;
+#[path = "chat_narrow_tests.rs"]
+mod narrow;
 
 #[test]
 fn panels_have_a_bar_and_plain_blocks_an_indent() {
@@ -270,11 +272,11 @@ fn waiting(kind: ChatBlockKind, width: u16) -> (CellGrid, UiTheme) {
 fn card_in(kind: ChatBlockKind, width: u16, state: ChatCardState, theme: &UiTheme) -> CellGrid {
     let mut log = ChatLog::default();
     log.append(1, kind, "Allow Write?\nCHANGELOG.md").unwrap();
-    log.set_answers(1, 2).unwrap();
     let choices = [
         DialogChoice::new("Deny", Some('d')),
         DialogChoice::new("Allow once", Some('y')),
     ];
+    log.set_answers(1, choices.to_vec()).unwrap();
     let card = ChatCard {
         choices: &choices,
         state,

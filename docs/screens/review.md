@@ -96,6 +96,16 @@ When that review solves a conflict with the default branch, the question says th
 
 ![The question of a review that solves a conflict](https://raw.githubusercontent.com/Rue0612/ruvi-media/510c67d6d1520aa45e47808bc6605e437d439a20/ruvi-harness/chat-solves-conflict/2-question.png)
 
+A plugin you named in `direct_pull_requests` can ask to send a review before you read it ([0155](../decisions/0155-a-pull-request-before-you-read-it.md)). The question comes by itself, in front of what you were doing, and starts on `Read it first`, which shows the review:
+
+![The question before reading](https://raw.githubusercontent.com/Rue0612/ruvi-media/325a889e7ee6aecff53816cd8750606b648464d5/ruvi/direct-pull-request/1-question.png)
+
+Files that the change deletes have a list of their own there, under `Deletes 1 file:`.
+
+When a file can run by itself, a message says which, and the review waits in its tab:
+
+![A review that has to be read](https://raw.githubusercontent.com/Rue0612/ruvi-media/325a889e7ee6aecff53816cd8750606b648464d5/ruvi/direct-pull-request/2-has-to-be-read.png)
+
 Then the review's tabs close, and the chat keeps what happened:
 
 ![Ended review](https://raw.githubusercontent.com/Rue0612/ruvi-media/99377dc91d2f2c15f80c779e0884d18b57d363c3/ruvi/screens-review-framed-2/11-ended.png)
@@ -153,7 +163,7 @@ Names are for `[keymaps]`; `:help keymaps` lists the keys in effect.
 
 The mouse selects a box, filters, and drags the map.
 
-Options (`:help options`): `textwidth`, `default_minimap`, `max_minimaps`, `map_smooth_scroll`, `map_smooth_scroll_duration`, `question_delay`, `review_pull_request`. The harness has `explain_reviews`.
+Options (`:help options`): `textwidth`, `default_minimap`, `max_minimaps`, `map_smooth_scroll`, `map_smooth_scroll_duration`, `question_delay`, `review_pull_request`, `direct_pull_requests`. The harness has `explain_reviews`.
 
 ## Colors
 

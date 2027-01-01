@@ -24,7 +24,7 @@ use std::time::{Duration, Instant};
 
 use ruvi_modal::{KeyCode, KeyPress, KeySequence};
 use ruvi_protocols::plugin::{
-    UiFieldSubmitParams, UiKeyParams, UiResizedParams, View, ViewId, ViewKind,
+    UiClosedParams, UiFieldSubmitParams, UiKeyParams, UiResizedParams, View, ViewId, ViewKind,
 };
 use ruvi_tui::ui::{CellGrid, MouseButton, MouseEvent, MouseKind, UiTheme};
 
@@ -101,8 +101,8 @@ pub enum Outgoing {
     Closed {
         /// Plugin that owns the view.
         plugin: String,
-        /// The view.
-        view: ViewId,
+        /// Body of the notification.
+        params: UiClosedParams,
     },
     /// `ui/resized` for `plugin`.
     Resized {
@@ -213,6 +213,7 @@ impl PluginViews {
         field::check(view)?;
         copy::check(view)?;
         cards::check(view)?;
+        reading::check(view)?;
         details::check(view)?;
         let mut keys = Vec::with_capacity(view.keys.len());
         for (index, key) in view.keys.iter().enumerate() {
@@ -273,7 +274,8 @@ impl PluginViews {
     }
 
     /// Replaces the content of a view. The cursor line stays where it was
-    /// when it still exists, unless the view names another.
+    /// when it still exists, unless the view names another. A text stays
+    /// scrolled where it was, unless it is another one.
     ///
     /// # Errors
     /// A message for the plugin when the view is not open (or not its own)
@@ -288,7 +290,7 @@ impl PluginViews {
         open.reading = RefCell::new(read);
         open.field = field::updated(open.field.take(), &open.view, &view);
         open.copied &= copy::text(&open.view) == copy::text(&view);
-        if view.lines.is_empty() {
+        if view.lines.is_empty() || is_another_text(&open.view, &view) {
             open.scroll = 0;
         }
         open.view = view;
@@ -338,15 +340,6 @@ impl PluginViews {
         std::mem::take(&mut self.outbox)
     }
 
-    fn close_top(&mut self) {
-        if let Some(open) = self.views.pop() {
-            self.outbox.push(Outgoing::Closed {
-                plugin: open.owner,
-                view: open.id,
-            });
-        }
-    }
-
     /// Whether `key` is the `:` of the editor: not one the plugin has given
     /// to the view, nor a character for a field.
     fn opens_command_line(&self, key: KeyPress) -> bool {
@@ -376,7 +369,7 @@ impl PluginViews {
         };
         let plain = !key.modifiers.ctrl && !key.modifiers.alt;
         if key.code == KeyCode::Esc || (plain && key.code == KeyCode::Char('q')) {
-            self.close_top();
+            self.close_top(now);
             return;
         }
         if let Some(&(_, index)) = top.keys.iter().find(|(press, _)| *press == key) {
@@ -421,7 +414,7 @@ impl Plugin for PluginViews {
         // A window with a field asks for something: only `q` or `<Esc>` closes it.
         let asks = self.views.iter().any(|open| open.view.field.is_some());
         while !asks && self.has_open() {
-            self.close_top();
+            self.close_top(Instant::now());
         }
         !asks
     }
@@ -473,7 +466,7 @@ impl Plugin for PluginViews {
 #[path = "views_cursor.rs"]
 mod cursor;
 pub(super) use cursor::can_stop;
-use cursor::line_in;
+use cursor::{is_another_text, line_in};
 
 #[path = "views_cards.rs"]
 pub(super) mod cards;

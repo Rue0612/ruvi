@@ -20,7 +20,7 @@ use super::chat_tab::chat_area;
 use super::host_ui::PluginUi;
 use super::key_hints::keys_of;
 use super::map_tab::bar_area;
-use super::pull_list::Filter;
+use super::pull_filter::Filter;
 
 /// Selects the next pull request.
 pub(super) const NEXT: &str = "pull_requests.next";
@@ -155,7 +155,10 @@ impl PluginUi {
             number: pull.number,
             repository: list.project.as_ref()?.repository.clone(),
             base: pull.base.clone(),
-            text: PullRequestText::new(&pull.title, &pull.body),
+            text: PullRequestText {
+                is_cut: pull.body_cut,
+                ..PullRequestText::new(&pull.title, &pull.body)
+            },
         })
     }
 
