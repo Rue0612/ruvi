@@ -45,6 +45,19 @@ pub(crate) fn resolve_against_cwd(path: &Path) -> PathBuf {
     }
 }
 
+/// Where `path` is after a rename of `old` to `new`; `None` when it is neither
+/// `old` nor inside it.
+#[must_use]
+pub fn moved_path(path: &Path, old: &Path, new: &Path) -> Option<PathBuf> {
+    let inside = path.strip_prefix(old).ok()?;
+    // Joining nothing would end the path in a `/`.
+    Some(if inside.as_os_str().is_empty() {
+        new.to_path_buf()
+    } else {
+        new.join(inside)
+    })
+}
+
 /// `path` as the user is told of it: short when it is under the working
 /// directory.
 #[must_use]
@@ -86,7 +99,8 @@ mod tests {
     use std::path::{Path, PathBuf};
 
     use super::{
-        lexical_normalize, resolve_against_cwd, shown_from_cwd, strip_windows_verbatim_str,
+        lexical_normalize, moved_path, resolve_against_cwd, shown_from_cwd,
+        strip_windows_verbatim_str,
     };
 
     #[test]
@@ -96,6 +110,14 @@ mod tests {
         for whole in [cwd.as_path(), Path::new("/"), Path::new("a.rs")] {
             assert_eq!(shown_from_cwd(whole), whole);
         }
+    }
+
+    #[test]
+    fn what_is_in_a_renamed_folder_moves_along() {
+        let moved = |path| moved_path(Path::new(path), Path::new("/w/src"), Path::new("/w/lib"));
+        assert_eq!(moved("/w/src/a.rs"), Some("/w/lib/a.rs".into()));
+        assert_eq!(moved("/w/src").unwrap().as_os_str(), "/w/lib");
+        assert_eq!(moved("/w/src.rs"), None);
     }
 
     #[test]

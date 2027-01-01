@@ -1,5 +1,5 @@
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use ruvi_core::coords::BufferRow;
 
@@ -416,38 +416,6 @@ fn user_commands_dispatch_custom_with_their_arguments() {
         .execute_action(Action::SubmitCommand, &mut editor)
         .unwrap();
     assert_eq!(engine.take_custom_args(), "");
-}
-
-#[test]
-fn operator_hook_registration_and_dispatch() {
-    struct DummyHook(OperatorHookId, Arc<AtomicUsize>);
-    impl OperatorHook for DummyHook {
-        fn id(&self) -> &OperatorHookId {
-            &self.0
-        }
-        fn execute(&self, ctx: &mut OperatorContext<'_>) -> Result<(), ModalError> {
-            self.1.fetch_add(ctx.count, Ordering::SeqCst);
-            Ok(())
-        }
-    }
-
-    let mut engine = ModalEngine::new();
-    let mut editor = editor_with("hello");
-    let hits = Arc::new(AtomicUsize::new(0));
-    let hook_id = OperatorHookId::new("surround.add");
-    engine.register_operator_hook(Arc::new(DummyHook(hook_id.clone(), Arc::clone(&hits))));
-
-    let out = engine
-        .execute_action(Action::OperatorHook(hook_id.clone()), &mut editor)
-        .unwrap();
-    assert_eq!(out, DispatchOutcome::Continue);
-    assert_eq!(hits.load(Ordering::SeqCst), 1);
-
-    assert!(engine.unregister_operator_hook(&hook_id).is_some());
-    let err = engine
-        .execute_action(Action::OperatorHook(hook_id), &mut editor)
-        .unwrap_err();
-    assert!(matches!(err, ModalError::HookError(_)));
 }
 
 #[test]

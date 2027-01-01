@@ -1,12 +1,13 @@
 //! Parsing the commands that work on lines: `:d`, `:y`, `:m`, `:t`, `:>`,
-//! `:<`, `:j`, `:pu`, `:norm`, `:sort`, `:ret`, `:g`, `:v`, `:&` and a range alone.
+//! `:<`, `:j`, `:pu`, `:r`, `:norm`, `:sort`, `:ret`, `:g`, `:v`, `:&` and a range
+//! alone.
 
 use ruvi_core::registers::RegisterName;
 
 use super::range::{parse_leading_range, parse_line_addr};
 use super::sort::SortSpec;
 use super::{LineAddr, LineRange, SubstituteFlags, parse_substitute_flags};
-use super::{scan_delimited_segment, split_bar};
+use super::{file_name, scan_delimited_segment, split_bar};
 use crate::actions::{ExCommand, ModalError};
 
 /// A command on a range of lines.
@@ -80,6 +81,8 @@ pub enum LineOp {
         /// The register, or the unnamed one.
         register: Option<RegisterName>,
     },
+    /// `:r [file]`: put a file below the line; `None` is the one being edited.
+    ReadFile(Option<String>),
     /// `:norm[!] {keys}`.
     Normal {
         /// The keys, one for each character.
@@ -132,6 +135,7 @@ const NAMES: &[(&str, usize)] = &[
     ("copy", 2),
     ("join", 1),
     ("put", 2),
+    ("read", 1),
     ("normal", 4),
     ("sort", 3),
     ("retab", 3),
@@ -229,6 +233,7 @@ fn parse_named<'a>(name: &str, args: &'a str) -> Result<(LineOp, &'a str), Modal
             spaces: bang,
             tabstop: parse_tabstop(args)?,
         },
+        "read" => LineOp::ReadFile((!args.is_empty()).then(|| file_name(args))),
         "put" => {
             let (register, args) = parse_register(args)?;
             no_more(args)?;

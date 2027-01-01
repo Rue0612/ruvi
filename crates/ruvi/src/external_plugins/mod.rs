@@ -61,6 +61,10 @@ mod map_typing;
 mod map_whole;
 pub(crate) mod open;
 pub mod packages;
+pub(crate) mod pull_list;
+pub(crate) mod pull_list_actions;
+mod pull_nodes;
+pub(crate) mod pull_read;
 pub(crate) mod review;
 pub(crate) mod review_actions;
 mod review_list;
@@ -104,6 +108,7 @@ pub(crate) use self::key_hints::keys_in;
 pub use self::keybind::{COMMAND_PREFIX, command_id, split_command_id};
 pub(crate) use self::map_actions::is_map_command;
 use self::packages::PackageBridge;
+pub(crate) use self::pull_list_actions::is_pull_list_command;
 pub(crate) use self::review_actions::{
     GROUPS as REVIEW_GROUPS, ReviewAt, ReviewCommand, Tally, is_review_command,
 };
@@ -118,13 +123,14 @@ use crate::config::XdgPaths;
 use crate::plugin::PluginEvent;
 
 /// The default keys of what plugins show.
-pub(crate) const KEY_TABLES: [&[DefaultBinding]; 6] = [
+pub(crate) const KEY_TABLES: [&[DefaultBinding]; 7] = [
     review_actions::KEYS,
     map_actions::TOGGLE_KEYS,
     map_actions::KEYS,
     map_review::KEYS,
     chat_actions::KEYS,
     home_actions::KEYS,
+    pull_list_actions::KEYS,
 ];
 
 fn invalid(message: impl Into<String>) -> ResponseError {
@@ -366,6 +372,15 @@ impl Externals {
                 } => update
                     .completions
                     .push(complete::answer(&plugin, params, &items)),
+                HostEvent::PullsListed {
+                    plugin,
+                    params,
+                    result,
+                } => {
+                    let now = std::time::SystemTime::now();
+                    let pulls = &mut self.ui.pulls;
+                    pulls.listed(&plugin, &params.repository, result, now);
+                }
             }
         }
         self.flush_streams(editor);

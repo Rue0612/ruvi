@@ -128,12 +128,16 @@ fn nothing_but_a_typed_line_runs_a_program() {
         ":%norm :%!ls<C-v><CR><CR>",
         ":g/a/norm :!ls<C-v><CR><CR>",
         "qq:norm :!ls<C-v><CR><CR>q@q",
+        ":g/a/w !ls<CR>",
+        ":norm :w !ls<C-v><CR><CR>",
+        ":norm !!ls<C-v><CR><CR>",
+        ":g/a/norm !!ls<C-v><CR><CR>",
     ] {
         let mut session = Session::printing("a");
         let _ = session.keys(keys);
         assert!(session.ran().is_empty(), "{keys}");
     }
-    for line in ["!ls", "%!ls", "r !ls", "1|!ls", "confirm !ls"] {
+    for line in ["!ls", "%!ls", "r !ls", "w !ls", "1|!ls", "confirm !ls"] {
         let mut session = Session::printing("a");
         let command = ExCommand::parse(line).unwrap();
         let refused = session.run(Action::RunEx(command)).unwrap_err();
@@ -155,11 +159,13 @@ fn neither_a_macro_nor_a_shortcut_runs_a_program() {
     let _ = session.keys("3@q");
     assert_eq!(session.ran().len(), 1);
 
-    let fed = KeySequence::parse(":!ls<CR>").unwrap();
-    let keys = fed.as_slice().to_vec();
-    let refused = session.run(Action::FeedKeys(keys)).unwrap_err();
-    assert!(refused.to_string().contains("you type"), "{refused}");
-    assert_eq!(session.ran().len(), 1);
+    for shortcut in [":!ls<CR>", ":w !ls<CR>", "!!ls<CR>", "V!ls<CR>"] {
+        let fed = KeySequence::parse(shortcut).unwrap();
+        let keys = fed.as_slice().to_vec();
+        let refused = session.run(Action::FeedKeys(keys)).unwrap_err();
+        assert!(refused.to_string().contains("you type"), "{refused}");
+        assert_eq!(session.ran().len(), 1, "{shortcut}");
+    }
 }
 
 #[test]
@@ -282,7 +288,7 @@ fn a_shortcut_that_runs_a_program_is_refused_by_the_config() {
         popup: &|_| None,
         is_command: None,
     };
-    for line in [":!ls", ":%!sort", ":!ls | wc"] {
+    for line in [":!ls", ":%!sort", ":!ls | wc", ":w !ls"] {
         let why = resolve_action(line, &env).unwrap_err();
         assert!(why.contains("runs a program"), "{why}");
     }

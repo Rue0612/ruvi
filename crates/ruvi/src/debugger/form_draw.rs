@@ -62,6 +62,7 @@ pub(super) fn draw(open: &Open, grid: &mut CellGrid, theme: &UiTheme) {
             input: &open.fields[i],
             focused: current,
             notes: &[],
+            warnings: &[],
         };
         let field = Rect {
             row: inner.row + row,

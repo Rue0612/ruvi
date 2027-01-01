@@ -1,4 +1,5 @@
-//! Operators that rewrite text in place: `gu`, `gU`, `g~`, `g?` and `gc`.
+//! Operators that rewrite text in place: `gu`, `gU`, `g~`, `g?` and `gc`, and
+//! `!`, which asks for the program that does.
 //! The operators of Vim that Ruvi doesn't have end here too, so that they
 //! take their motion and say so, instead of leaving the motion's keys to run.
 
@@ -14,8 +15,11 @@ type Spans = Vec<(usize, usize)>;
 
 impl OperatorKind {
     /// `true` for the operators that [`ModalEngine::apply_text_operator`] runs.
-    pub(crate) const fn rewrites_text(&self) -> bool {
-        matches!(self, Self::Case(_) | Self::Comment | Self::Missing(_))
+    pub(crate) const fn rewrites_text(self) -> bool {
+        matches!(
+            self,
+            Self::Case(_) | Self::Comment | Self::Filter | Self::Missing(_)
+        )
     }
 }
 
@@ -24,11 +28,14 @@ impl ModalEngine {
     pub(crate) fn apply_text_operator(
         &mut self,
         editor: &mut EditorState,
-        op: &OperatorKind,
+        op: OperatorKind,
         count: usize,
         target: OperatorTarget,
         range: ResolvedRange,
     ) -> Result<(), ModalError> {
+        if op == OperatorKind::Filter {
+            return self.ask_program_for(editor, &target, count, range);
+        }
         let (row, col) = operator_cursor(editor, &target, count, range);
         if !self.rewrite_range(editor, op, range)? {
             return Ok(());
@@ -38,7 +45,7 @@ impl ModalEngine {
         self.motion_state.curswant = Some(current_display_col(editor));
         if !self.replaying_dot {
             self.last_change = Some(RepeatableEdit::NormalOperator {
-                op: op.clone(),
+                op,
                 register: None,
                 count,
                 target,
@@ -61,8 +68,15 @@ impl ModalEngine {
             return Ok(());
         };
         let range = visual_linear_range(editor.active_buffer(), vis.kind, vis.anchor, cur);
+        if op == OperatorKind::Filter {
+            let start = match vis.kind {
+                VisualKind::Line => range.start,
+                _ => vis.anchor.min(cur),
+            };
+            return self.ask_program_for_selection(editor, start);
+        }
         let start = vis.anchor.min(cur);
-        if self.rewrite_range(editor, &op, range)? {
+        if self.rewrite_range(editor, op, range)? {
             let col = match vis.kind {
                 VisualKind::Line => 0,
                 _ => char_idx_to_row_char_col(editor.active_buffer(), start).1,
@@ -162,7 +176,7 @@ impl ModalEngine {
     fn rewrite_range(
         &mut self,
         editor: &mut EditorState,
-        op: &OperatorKind,
+        op: OperatorKind,
         range: ResolvedRange,
     ) -> Result<bool, ModalError> {
         match op {
@@ -219,7 +233,7 @@ impl ModalEngine {
 
 /// Where Neovim leaves the cursor: at the start of what the operator took. The
 /// keys that take whole lines go through the first character of the line.
-fn operator_cursor(
+pub(crate) fn operator_cursor(
     editor: &EditorState,
     target: &OperatorTarget,
     count: usize,

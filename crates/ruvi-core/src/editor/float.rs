@@ -191,10 +191,9 @@ impl EditorState {
         if syntax.parse(&rope, HIGHLIGHT_BUDGET).is_err() {
             return Vec::new();
         }
-        let groups = syntax.groups();
         let mut spans = Vec::new();
         for found in syntax.highlights(&rope, 0..rope.len_bytes(), HIGHLIGHT_BUDGET) {
-            let Some(group) = groups.get(found.capture as usize).copied().flatten() else {
+            let Some(group) = syntax.config().group(found.capture) else {
                 continue;
             };
             // A span over several lines is cut at each of them.

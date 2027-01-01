@@ -7,8 +7,8 @@ use lsp_types::{
     ClientSignatureParameterInformationOptions, CodeActionClientCapabilities, CodeActionKind,
     CompletionClientCapabilities, DeclarationClientCapabilities, DefinitionClientCapabilities,
     DocumentHighlightClientCapabilities, DocumentSymbolClientCapabilities,
-    GeneralClientCapabilities, HoverClientCapabilities, ImplementationClientCapabilities,
-    InitializeParams, InlayHintClientCapabilities, MarkupKind,
+    FileOperationClientCapabilities, GeneralClientCapabilities, HoverClientCapabilities,
+    ImplementationClientCapabilities, InitializeParams, InlayHintClientCapabilities, MarkupKind,
     PublishDiagnosticsClientCapabilities, ReferenceClientCapabilities, RenameClientCapabilities,
     SignatureHelpClientCapabilities, TextDocumentClientCapabilities,
     TextDocumentSyncClientCapabilities, TypeDefinitionClientCapabilities, Uri,
@@ -123,6 +123,11 @@ pub fn client_capabilities() -> ClientCapabilities {
                 document_changes: Some(true),
                 resource_operations: Some(Vec::new()),
                 ..WorkspaceEditClientCapabilities::default()
+            }),
+            file_operations: Some(FileOperationClientCapabilities {
+                dynamic_registration: Some(false),
+                will_rename: Some(true),
+                ..FileOperationClientCapabilities::default()
             }),
             ..WorkspaceClientCapabilities::default()
         }),

@@ -34,6 +34,13 @@ enum Part {
     Close,
 }
 
+/// Whether the glob `pattern` names `path`, as in an `.editorconfig`: `*`, `**`,
+/// `?`, `[a-z]` and `{one,two}`.
+#[must_use]
+pub fn glob_matches(pattern: &str, path: &Path) -> bool {
+    Target::new(path).matches(pattern)
+}
+
 /// A path to match, from the folder of the `.editorconfig`.
 pub(crate) struct Target(Vec<char>);
 

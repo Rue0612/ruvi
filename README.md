@@ -34,6 +34,7 @@ ruvi
 
 - [ruvi-home](https://github.com/Rue0612/ruvi-home): the start screen. The default config already lists it.
 - [ruvi-harness](https://github.com/Rue0612/ruvi-harness): AI agents, each in its own sandbox and Git worktree. Its [Claude Code driver](https://github.com/Rue0612/ruvi-harness-claude-driver) runs Claude Code as an agent.
+- [ruvi-github](https://github.com/Rue0612/ruvi-github): lists the open pull requests of the project, for you to read them in Ruvi. No release yet.
 - [ruvi-mcp](https://github.com/Rue0612/ruvi-mcp): lets any MCP agent read the editor and propose edits for review.
 
 List a plugin in `~/.config/ruvi/config.toml`, then run `ruvi --sync` or `:packages`:

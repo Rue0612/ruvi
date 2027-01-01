@@ -232,6 +232,7 @@ impl Plugin for RenameBox {
             input: &open.field,
             focused: true,
             notes: &[],
+            warnings: &[],
         };
         let cursor = render_field(&view, inner, grid, theme);
         open.drawn.set(Some(inner));

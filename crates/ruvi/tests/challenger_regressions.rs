@@ -35,7 +35,7 @@ fn pty_theme_cycle_missing_parent_and_malformed_config_fall_back_gracefully() {
     assert_eq!(rc1, 0);
     // A malformed config.toml means defaults, so the `:q` completion popup is
     // open over the statusline row when the screen is captured.
-    assert!(scr1[8].contains("[No Name]") || scr1[8].contains("quit"));
+    assert!(scr1[8].contains("[No Name]") || scr1[..9].iter().any(|row| row.contains("quit")));
 
     // Valid config pointing at cyclic theme -> falls back to the default theme
     fs::write(

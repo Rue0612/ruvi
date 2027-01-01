@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 pub struct TreesitterConfig {
     /// Grammars installed automatically when missing (`["rust"]`).
     pub ensure_installed: Vec<String>,
-    /// Installed grammars to keep turned off (`[]`).
+    /// Grammars to keep turned off, and not to report as missing (`[]`).
     pub disabled: Vec<String>,
 }
 

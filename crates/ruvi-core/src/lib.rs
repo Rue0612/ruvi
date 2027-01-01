@@ -18,6 +18,7 @@ pub mod display_map;
 pub mod editor;
 mod editorconfig;
 mod editorconfig_glob;
+pub use editorconfig_glob::glob_matches;
 pub mod extmarks;
 pub mod file_lines;
 pub mod flow;

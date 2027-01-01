@@ -1,6 +1,6 @@
 # Themes & Theme Keys
 
-A theme is `~/.config/ruvi/themes/<name>.toml`, chosen with `theme = "<name>"`. Themes reload when saved. These are built in:
+A theme is `~/.config/ruvi/themes/<name>.toml`, chosen with `theme = "<name>"`. Themes reload when saved. `<leader>st` lists them all and shows each one as you move (`:help picker`). These are built in:
 
 - `ruvi-dark` — The default: flat blocks of strong color on `#151515`.
 - `ruvi-light` — The same on white.

@@ -8,6 +8,7 @@ use ruvi_core::editor::BufferId;
 use ruvi_core::project::shown_from_cwd;
 
 use super::*;
+use crate::ex::in_home;
 
 /// Characters of a file name besides letters and digits (Vim's `isfname`).
 const NAME_SYMBOLS: &str = "/.-_+,#$%~=";
@@ -82,10 +83,8 @@ impl ModalEngine {
 /// Where a file called `name` may be: beside the open file, then in the
 /// working directory.
 fn places_of(name: &str, editor: &EditorState) -> Vec<PathBuf> {
-    if let Some(rest) = name.strip_prefix("~/")
-        && let Some(home) = std::env::var_os("HOME")
-    {
-        return vec![PathBuf::from(home).join(rest)];
+    if let Some(path) = in_home(name) {
+        return vec![PathBuf::from(path)];
     }
     let beside = editor.active_buffer().path().and_then(|path| path.parent());
     beside

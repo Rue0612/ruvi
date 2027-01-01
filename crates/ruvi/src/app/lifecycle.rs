@@ -28,6 +28,12 @@ pub(crate) fn is_lifecycle_command(cmd: &str) -> bool {
         || matches_cmd(cmd, PLUGIN_RESTART_COMMAND).is_some()
 }
 
+/// The paths of the open files.
+fn open_files(editor: &EditorState) -> Vec<PathBuf> {
+    let buffers = editor.buffer_ids().filter_map(|id| editor.buffer(id));
+    buffers.filter_map(|buf| buf.path().cloned()).collect()
+}
+
 /// Executes a lifecycle Ex command without blocking the editor thread.
 pub(crate) fn run_command(
     cmd: &str,
@@ -54,6 +60,7 @@ pub(crate) fn run_command(
             services.xdg_paths.as_ref(),
             lsp,
             plugins.unwrap_or_default(),
+            &open_files(editor),
         );
         open_health(&page(&check(&facts)), editor, grid);
         return;

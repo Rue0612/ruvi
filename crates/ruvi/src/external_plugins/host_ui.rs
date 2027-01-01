@@ -30,6 +30,7 @@ use super::home::{HOME_VIEW, HomeScreen};
 use super::home_tab::HomeTabs;
 use super::map_review::leave_ended_map;
 use super::map_tab::MapTabs;
+use super::pull_list::PullLists;
 use super::review::{PluginReviews, ResolvedReview};
 use super::roots::Root;
 use super::{open, tabs, take_params, to_value};
@@ -108,6 +109,8 @@ pub struct PluginUi {
     pub(crate) chats: ChatTabs,
     /// The home tabs plugins opened (decision 0041).
     pub(crate) homes: HomeTabs,
+    /// The list of pull requests (decision 0092).
+    pub(crate) pulls: PullLists,
     /// `review/resolved` notifications waiting to be sent.
     pub(super) resolved: Vec<ResolvedReview>,
     /// Where the cursor was when anchors were last looked up.
@@ -413,13 +416,6 @@ impl PluginUi {
         let docked = self.docked.retain(editor, running);
         self.chats.retain(editor, &names);
         !gone.is_empty() || self.tabs.len() != tabs_before || docked || unmarked
-    }
-
-    /// Opens and closes the map tabs with their flows (decision 0031).
-    /// Returns whether the screen changed.
-    pub(super) fn sync_maps(&mut self, editor: &mut EditorState) -> bool {
-        let synced = self.maps.sync(&mut self.flows, &self.reviews, editor);
-        self.maps.follow_plugins(&mut self.flows, editor) || synced
     }
 
     /// Whether the active tab is a flow's map tab.

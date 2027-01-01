@@ -6,7 +6,7 @@ use crate::features::file_tree::{self, sidebar::SidebarMouse};
 use crate::*;
 
 /// Keeps the sidebar's columns for the frame being drawn and tells the tree
-/// where it is.
+/// where it is, and which files have problems.
 pub(crate) fn place(
     editor: &mut EditorState,
     services: &RuntimeServices,
@@ -16,6 +16,9 @@ pub(crate) fn place(
     editor.set_side_panel(tree.and_then(FileTree::sidebar_width));
     if let Some(tree) = tree {
         tree.place(editor.side_panel(cols, rows));
+        if tree.is_open() {
+            tree.show_problems(super::tree::problems(editor, services));
+        }
     }
 }
 

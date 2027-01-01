@@ -50,7 +50,7 @@ impl Picker {
 
     /// Drains completed background scan and grep jobs; returns `true` if UI state changed.
     pub fn poll(&mut self) -> bool {
-        let mut changed = false;
+        let mut changed = self.take_changes();
         for result in self.worker.take_results() {
             match result {
                 WorkerResult::Scanned {

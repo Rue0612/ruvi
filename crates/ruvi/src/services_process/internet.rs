@@ -52,6 +52,10 @@ impl Internet {
             return Ok(None);
         }
         let live = LiveSites::new(sites, None);
+        let name = found.name();
+        live.on_refused(move |what| {
+            note(&format!("{name} tried to reach {what}. Ruvi blocked it"));
+        });
         let (runs, ends) = mpsc::channel();
         let watch = Watch {
             paths: paths.clone(),

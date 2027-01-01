@@ -4,6 +4,7 @@
 
 use std::ops::Range;
 
+use super::Picker;
 use super::source::{DisplayState, PickerSource, Role, Row, Span, count_of};
 use crate::features::file_preview::Subject;
 use crate::file_index::Ranker;
@@ -44,6 +45,10 @@ impl ListSource {
         }
     }
 
+    fn item(&self, index: usize) -> Option<&ListItem> {
+        self.items.get(*self.hits.get(index)?)
+    }
+
     fn row<'a>(&self, item: &'a ListItem, query: &str, ranker: &mut Ranker) -> Row<'a> {
         let matched = ranker.match_positions(&item.name, query);
         let mut spans: Vec<Span<'a>> = item
@@ -64,6 +69,34 @@ impl ListSource {
         Row {
             spans,
             ..Row::default()
+        }
+    }
+}
+
+impl Picker {
+    /// Shows the picker over the themes, on the row of the one in use.
+    pub(crate) fn open_themes(&mut self, command: &'static str, items: Vec<ListItem>, row: usize) {
+        self.open_list(command, "Themes", items);
+        // No text is typed yet, so the rows are in the list's own order.
+        self.selected = row;
+    }
+
+    /// The theme selected in the list of themes, for the screen to show.
+    pub(crate) fn selected_theme(&self) -> Option<&str> {
+        match &self.source_as::<ListSource>()?.item(self.selected)?.request {
+            HostRequest::UseTheme(name) => Some(name),
+            _ => None,
+        }
+    }
+
+    /// Says `about` beside the selected row of a fixed list.
+    pub(crate) fn describe_selected(&mut self, about: String) {
+        let selected = self.selected;
+        let Some(list) = self.source_as_mut::<ListSource>() else {
+            return;
+        };
+        if let Some(&item) = list.hits.get(selected) {
+            list.items[item].about = about;
         }
     }
 }
@@ -128,8 +161,12 @@ impl PickerSource for ListSource {
     }
 
     fn accept(&self, index: usize) -> Option<HostRequest> {
-        let item = self.items.get(*self.hits.get(index)?)?;
-        Some(item.request.clone())
+        self.item(index).map(|item| item.request.clone())
+    }
+
+    fn lists_themes(&self) -> bool {
+        let first = self.items.first();
+        first.is_some_and(|item| matches!(item.request, HostRequest::UseTheme(_)))
     }
 
     /// Only the help has a text; a key and a command are all in their row.
@@ -139,7 +176,7 @@ impl PickerSource for ListSource {
     }
 
     fn preview(&self, index: usize) -> Option<Subject> {
-        match &self.items.get(*self.hits.get(index)?)?.request {
+        match &self.item(index)?.request {
             HostRequest::Help(tag) => Some(Subject::Help(tag.clone())),
             _ => None,
         }

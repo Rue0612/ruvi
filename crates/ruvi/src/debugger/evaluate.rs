@@ -52,6 +52,7 @@ pub(super) fn draw(field: &TextInput, grid: &mut CellGrid, theme: &UiTheme) {
         input: field,
         focused: true,
         notes: &[],
+        warnings: &[],
     };
     let cursor = render_field(&view, inner, grid, theme);
     grid.set_cursor(cursor, CursorShape::Bar);

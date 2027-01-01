@@ -619,6 +619,8 @@ pub struct EditorState {
     search_highlights: Arc<SearchRows>,
     /// The buffer `search_highlights` are for.
     search_buffer: BufferId,
+    /// The version of its text that they are for.
+    search_version: BufferVersion,
     search_match_starts: Arc<Vec<(BufferRow, usize)>>,
     current_search_match: Option<(BufferRow, usize, usize)>,
     yank_flash: Option<YankFlash>,
@@ -736,6 +738,7 @@ impl EditorState {
             visual_selection: None,
             search_highlights: Arc::new(BTreeMap::new()),
             search_buffer: BufferId(0),
+            search_version: BufferVersion::default(),
             search_match_starts: Arc::new(Vec::new()),
             current_search_match: None,
             yank_flash: None,
@@ -827,9 +830,14 @@ impl EditorState {
         self.syntax_pending
     }
 
-    /// `true` when the last [`EditorState::sync_syntax`] left a parse unfinished.
+    /// `true` when the last frame left a parse unfinished or visible rows
+    /// without their colors, and another frame should be rendered soon.
     #[must_use]
     pub const fn syntax_pending(&self) -> bool {
+        #[cfg(feature = "treesitter")]
+        if self.syntax_map.colors_pending() {
+            return true;
+        }
         self.syntax_pending
     }
 
