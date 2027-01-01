@@ -5,6 +5,11 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
+# One program for all of them: `tests/all.rs`.
+autotests = false
+
+[[test]]
+name = "all"
 
 [dependencies]
 regex = { workspace = true }

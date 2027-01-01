@@ -75,16 +75,25 @@ fn gap(card: &MapBox, (x, y): At) -> usize {
     off(card.x, card.width, x) * COSTS.0 + off(card.y, card.height, y) * COSTS.1
 }
 
+/// What a search finds in a cell. It is worked out once: a search comes to
+/// the same cell many times.
+#[derive(Clone, Copy, Default)]
+struct Cell {
+    /// Whether no path may go through it.
+    shut: bool,
+    /// Whether it has a line from the same card, which a path may share.
+    own: bool,
+    /// The arms of another card's line there, or none.
+    taken: u8,
+}
+
 /// The part of the map a search covers, and what is in each of its cells.
 struct Window<'a> {
     left: usize,
     top: usize,
     width: usize,
     height: usize,
-    card: Vec<bool>,
-    lines: &'a BTreeMap<At, Pipe>,
-    /// Cells of lines from the same card, which a path may share.
-    own: &'a BTreeSet<At>,
+    cells: Vec<Cell>,
     /// Whether no other card's line with a style may be crossed.
     apart: bool,
     /// The two cards, and the longest a line between them may be when it has
@@ -99,25 +108,42 @@ impl Window<'_> {
         (x < self.width && y < self.height).then(|| y * self.width + x)
     }
 
-    fn open(&self, at: At) -> bool {
-        let styled = |pipe: &Pipe| pipe.rank != Rank::Plain;
-        let shut = self.apart && !self.own.contains(&at) && self.lines.get(&at).is_some_and(styled);
-        !shut && self.index(at).is_some_and(|i| !self.card[i]) && !self.is_far(at)
+    /// The cell at `at`, when a path may go through it.
+    fn open(&self, at: At) -> Option<Cell> {
+        let cell = self.cells[self.index(at)?];
+        (!cell.shut && !self.is_far(at)).then_some(cell)
+    }
+
+    /// Shuts the cells of `card`.
+    fn shut(&mut self, card: &MapBox) {
+        let (right, bottom) = (self.left + self.width, self.top + self.height);
+        for y in card.y.max(self.top)..(card.y + card.height).min(bottom) {
+            for x in card.x.max(self.left)..(card.x + card.width).min(right) {
+                self.cells[(y - self.top) * self.width + x - self.left].shut = true;
+            }
+        }
+    }
+
+    /// Puts in the cells what is drawn there. `own` are those of lines from
+    /// the same card.
+    fn put(&mut self, lines: &BTreeMap<At, Pipe>, own: &BTreeSet<At>) {
+        for x in self.left..self.left + self.width {
+            let column = (x, self.top)..(x, self.top + self.height);
+            for (&at, line) in lines.range(column) {
+                let Some(i) = self.index(at) else { continue };
+                let own = own.contains(&at);
+                let cell = &mut self.cells[i];
+                cell.own = own;
+                cell.shut |= self.apart && !own && line.rank != Rank::Plain;
+                // A path may run along its own, not along what that covers.
+                cell.taken = line.under | if own { 0 } else { line.arms };
+            }
+        }
     }
 
     /// Whether every line through `at` would be too long.
     fn is_far(&self, at: At) -> bool {
         self.apart && gap(self.ends.0, at) + gap(self.ends.1, at) > self.longest
-    }
-
-    /// The arms of another card's line at `at`.
-    fn taken(&self, at: At) -> Option<u8> {
-        let line = self.lines.get(&at)?;
-        if self.own.contains(&at) {
-            // A path may run along its own, not along what that one covers.
-            return (line.under != 0).then_some(line.under);
-        }
-        Some(line.arms | line.under)
     }
 }
 
@@ -170,7 +196,7 @@ struct Path {
 /// The cheapest path between two cards in `window`, with at most `left`
 /// looks, which goes down by those it took.
 fn search(window: &Window<'_>, from: &MapBox, to: &MapBox, left: &mut usize) -> Option<Path> {
-    let states = window.card.len() * STEPS.len();
+    let states = window.cells.len() * STEPS.len();
     let mut cost = vec![usize::MAX; states];
     let mut came: Vec<Option<(At, usize)>> = vec![None; states];
     let state = |at: At, step: usize| window.index(at).map(|i| i * STEPS.len() + step);
@@ -178,7 +204,7 @@ fn search(window: &Window<'_>, from: &MapBox, to: &MapBox, left: &mut usize) -> 
     // Of two ways that cost the same, the one under the cards and from the
     // middle of a side.
     for (at, step, side) in doors(from) {
-        if let Some(s) = state(at, step).filter(|_| window.open(at)) {
+        if let Some(s) = state(at, step).filter(|_| window.open(at).is_some()) {
             let middle = from.x + from.width / 2;
             let up_or_down = matches!(side, Side::Above | Side::Below);
             let off = usize::from(up_or_down && at.0 != middle);
@@ -187,6 +213,7 @@ fn search(window: &Window<'_>, from: &MapBox, to: &MapBox, left: &mut usize) -> 
             next.push(Reverse((spent, at, step)));
         }
     }
+    let into: Vec<_> = doors(to).collect();
     let mut looks = 0;
     while let Some(Reverse((spent, at, step))) = next.pop() {
         looks += 1;
@@ -197,11 +224,13 @@ fn search(window: &Window<'_>, from: &MapBox, to: &MapBox, left: &mut usize) -> 
         if state(at, step).is_none_or(|s| cost[s] < spent) {
             continue;
         }
-        let taken = window.taken(at);
-        let crosses = |step: usize| taken.is_none_or(|a| a & (STEPS[step].2 | STEPS[step].3) == 0);
+        let taken = window.index(at).map_or(0, |i| window.cells[i].taken);
+        let crosses = |step: usize| taken & (STEPS[step].2 | STEPS[step].3) == 0;
         // The way into a card is against the way out of its side.
-        let door = doors(to).find(|&(d, out, _)| d == at && STEPS[out].2 == STEPS[step].3);
-        if let Some((_, _, enters)) = door.filter(|_| crosses(step)) {
+        let door = into
+            .iter()
+            .find(|&&(d, out, _)| d == at && STEPS[out].2 == STEPS[step].3);
+        if let Some(&(_, _, enters)) = door.filter(|_| crosses(step)) {
             let mut cells = vec![(at, STEPS[step].2 | STEPS[step].3)];
             let mut back = (at, step);
             while let Some(before) = state(back.0, back.1).and_then(|s| came[s]) {
@@ -219,26 +248,19 @@ fn search(window: &Window<'_>, from: &MapBox, to: &MapBox, left: &mut usize) -> 
         }
         for (turn, &(dx, dy, ..)) in STEPS.iter().enumerate() {
             // Never back, and over another line only straight across it.
-            if STEPS[turn].2 == STEPS[step].3
-                || (taken.is_some() && (turn != step || !crosses(step)))
-            {
+            if STEPS[turn].2 == STEPS[step].3 || (taken != 0 && (turn != step || !crosses(step))) {
                 continue;
             }
             let (Some(x), Some(y)) = (at.0.checked_add_signed(dx), at.1.checked_add_signed(dy))
             else {
                 continue;
             };
-            let Some(s) = state((x, y), turn).filter(|_| window.open((x, y))) else {
+            let (Some(s), Some(cell)) = (state((x, y), turn), window.open((x, y))) else {
                 continue;
             };
-            let near = window.own.contains(&(x, y));
             let across = if dy == 0 { COSTS.0 } else { COSTS.1 };
-            let mut new = spent + if near { 1 } else { across };
-            new += if window.taken((x, y)).is_some() {
-                CROSSING
-            } else {
-                0
-            };
+            let mut new = spent + if cell.own { 1 } else { across };
+            new += if cell.taken == 0 { 0 } else { CROSSING };
             new += if turn == step { 0 } else { CORNER };
             if new < cost[s] {
                 cost[s] = new;
@@ -366,26 +388,20 @@ impl Pipes<'_> {
             self.looks = 0;
             return None;
         };
-        let mut card = vec![false; width * height];
-        for b in self.boxes {
-            for y in b.y.max(top)..(b.y + b.height).min(bottom) {
-                for x in b.x.max(left)..(b.x + b.width).min(right) {
-                    card[(y - top) * width + x - left] = true;
-                }
-            }
-        }
-        let window = Window {
+        let mut window = Window {
             left,
             top,
             width,
             height,
-            card,
-            lines: &self.cells,
-            own,
+            cells: vec![Cell::default(); width * height],
             apart,
             ends: (from, to),
             longest: self.longest(direct(from, to)),
         };
+        for card in self.boxes {
+            window.shut(card);
+        }
+        window.put(&self.cells, own);
         let path = search(&window, from, to, &mut looks);
         self.looks = looks;
         path
