@@ -42,6 +42,7 @@ pub(crate) fn lsp_tick(
             redraw = true;
         }
     }
+    redraw |= app::path_rename::tick(editor, modal, config, services);
     redraw |= app::search_lists::show_symbols(editor, modal, services);
     redraw |= app::search_lists::find_symbols(editor, modal, services);
     if app::questions::may_open(editor, modal, services)
@@ -409,7 +410,7 @@ pub(crate) fn init_post_frame1_services(
         externals,
         plugin_events: Vec::new(),
         key_hints: None,
-        theme,
+        theme: super::theme_choice::Themes::new(theme),
         known_buffers: BTreeMap::new(),
         ec_applied: BTreeSet::new(),
         last_used: app::recent::LastUsed::default(),

@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use ruvi_core::editor::EditorState;
-use ruvi_core::sandbox::find_program;
+use ruvi_core::sandbox::find_user_program;
 use ruvi_modal::CommandId;
 
 use crate::plugin::{HostRequest, LoadOn, Plugin, PluginContext, PluginSpec};
@@ -69,8 +69,7 @@ pub(crate) fn spawn_detached(
     };
     // The program keeps the user's `$PATH`; only Ruvi looks for it in none of
     // the project's folders.
-    let path = std::env::var_os("PATH");
-    let found = find_program(&program, Path::new("/"), path.as_deref());
+    let found = find_user_program(&program);
     let missing = || std::io::Error::from(std::io::ErrorKind::NotFound);
     let mut cmd = Command::new(found.ok_or_else(missing)?);
     cmd.args(parts)

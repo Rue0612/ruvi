@@ -144,8 +144,15 @@ fn spawn_command(
     args: &[String],
 ) -> Result<Spawn, StartError> {
     let sites = SiteGate::open(launch)?;
+    let path_var = std::env::var_os("PATH");
+    let resolved = find_program(program, &launch.cwd, path_var.as_deref()).ok_or_else(|| {
+        StartError::Spawn {
+            program: program.to_owned(),
+            source: std::io::Error::from(std::io::ErrorKind::NotFound),
+        }
+    })?;
     let Some(launcher) = &launch.sandbox else {
-        let mut command = Command::new(resolve_program(program, &launch.cwd));
+        let mut command = Command::new(resolved);
         command.args(args);
         set_env(&mut command, launch);
         return Ok(Spawn {
@@ -154,14 +161,7 @@ fn spawn_command(
             sites,
         });
     };
-    let path_var = std::env::var_os("PATH");
     let home = std::env::var_os("HOME").map(PathBuf::from);
-    let resolved = find_program(program, &launch.cwd, path_var.as_deref()).ok_or_else(|| {
-        StartError::Spawn {
-            program: program.to_owned(),
-            source: std::io::Error::from(std::io::ErrorKind::NotFound),
-        }
-    })?;
     let refused = |refused: Refused| StartError::Sandbox(refused.to_string());
     let mut policy = PluginSandbox {
         source: &launch.cwd,
@@ -236,16 +236,6 @@ async fn read_report(
             "unexpected first line: {}",
             line.trim_end()
         ))),
-    }
-}
-
-/// Resolves the program: a relative path with a `/` is relative to `cwd`.
-fn resolve_program(program: &str, cwd: &Path) -> PathBuf {
-    let path = Path::new(program);
-    if path.is_relative() && program.contains('/') {
-        cwd.join(path)
-    } else {
-        path.to_path_buf()
     }
 }
 

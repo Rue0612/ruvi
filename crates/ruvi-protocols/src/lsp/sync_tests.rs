@@ -17,7 +17,7 @@ use crate::lsp::navigate::{self, NavRequest};
 use crate::lsp::progress::ProgressKind;
 use crate::lsp::refactor::RefactorRequest;
 
-pub(super) fn python_def(
+pub(in crate::lsp) fn python_def(
     name: &str,
     python: &Path,
     script: &Path,
@@ -351,7 +351,7 @@ fn rename_and_code_actions_round_trip() {
     assert_eq!(plan.files[0].edits[0].new_text, "// ");
     handle.shutdown();
 }
-pub(super) fn which_python() -> Result<PathBuf, ()> {
+pub(in crate::lsp) fn which_python() -> Result<PathBuf, ()> {
     ["/usr/bin/python3", "/usr/local/bin/python3", "/bin/python3"]
         .iter()
         .map(PathBuf::from)

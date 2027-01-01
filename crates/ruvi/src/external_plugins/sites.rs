@@ -69,7 +69,10 @@ impl Externals {
         let latest = self.site_tables.as_ref();
         let spec = latest.map_or_else(|| spec.clone(), |tables| table_of(tables, &spec.name));
         let (sites, blocked) = resolve(&spec, requested, root);
+        let named = requested.iter().filter(|site| !sites.contains(site));
+        let named = named.cloned().collect();
         let live = LiveSites::new(sites, blocked);
+        live.already_named(named);
         let listed = Listed {
             requested: requested.to_vec(),
             live: live.clone(),

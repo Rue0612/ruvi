@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use super::git::Scratch;
 use super::git::code::{MAX_ASKED, NoEnds, Raw, Side};
-use super::{Destination, is_plain};
+use super::{Destination, MAX_TITLE_CHARS, is_plain};
 
 /// How long getting all of it may take.
 const CODE_LIMIT: Duration = Duration::from_secs(60);
@@ -18,6 +18,8 @@ const MAX_FILES: usize = 500;
 const MAX_TEXT: u64 = 1024 * 1024;
 /// The most text of one pull request.
 const MAX_TEXTS: u64 = 32 * 1024 * 1024;
+/// Most characters of what the author says about it, as GitHub takes them.
+pub(super) const MAX_BODY_CHARS: usize = 65_536;
 /// The first characters of an object's name, enough to tell two apart.
 const SHORT_OBJECT: usize = 12;
 /// How a file starts that Git LFS keeps elsewhere.
@@ -63,6 +65,27 @@ pub struct CodeFile {
     pub notes: Vec<String>,
 }
 
+/// What the author says about a pull request. Git doesn't know it: a plugin
+/// that lists pull requests brings it, as GitHub has it, so it can hold
+/// anything.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PullRequestText {
+    pub title: String,
+    /// Markdown.
+    pub body: String,
+}
+
+impl PullRequestText {
+    /// Keeps as much of both as GitHub takes.
+    #[must_use]
+    pub fn new(title: &str, body: &str) -> Self {
+        Self {
+            title: title.chars().take(MAX_TITLE_CHARS).collect(),
+            body: body.chars().take(MAX_BODY_CHARS).collect(),
+        }
+    }
+}
+
 /// A pull request with its code.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PullRequestCode {
@@ -75,6 +98,8 @@ pub struct PullRequestCode {
     pub is_usual_base: bool,
     /// The first line of its first commit. Git doesn't know its title.
     pub subject: String,
+    /// What the author says about it, when a list brought it.
+    pub text: Option<PullRequestText>,
     /// Its newest commit.
     pub commit: String,
     /// The files, in the order of their paths.
@@ -87,11 +112,14 @@ impl PullRequestCode {
     /// Its page on GitHub.
     #[must_use]
     pub fn page(&self) -> String {
-        format!(
-            "https://github.com/{}/pull/{}",
-            self.repository, self.number
-        )
+        page_of(&self.repository, self.number)
     }
+}
+
+/// The page on GitHub of pull request `number` of `repository`.
+#[must_use]
+pub fn page_of(repository: &str, number: u32) -> String {
+    format!("https://github.com/{repository}/pull/{number}")
 }
 
 impl Destination {
@@ -104,20 +132,34 @@ impl Destination {
         format!("https://github.com/{}.git", self.repository)
     }
 
+    /// The repository, `owner/name`, whose pull requests can be read here.
+    ///
+    /// # Errors
+    /// Why none can, for the user.
+    pub fn readable(&self) -> Result<&str, String> {
+        // A pull request of one is not told apart from one of the other.
+        match &self.gets_from {
+            Some(from) => Err(format!(
+                "this project gets its code from {from} and sends it to {}",
+                self.repository
+            )),
+            None => Ok(&self.repository),
+        }
+    }
+
     /// Gets the code of pull request `number` of the project, compared with
-    /// where it left `base`, or [`Self::base`]. Takes as long as the network
-    /// does.
+    /// where it left `base`, or [`Self::base`]. `text` is what the author
+    /// says about it, if known. Takes as long as the network does.
     ///
     /// # Errors
     /// Why it can't be read, for the user.
-    pub fn code(&self, number: u32, base: Option<&str>) -> Result<PullRequestCode, String> {
-        // It is not told apart from a pull request of the other one.
-        if let Some(from) = &self.gets_from {
-            return Err(format!(
-                "this project gets its code from {from} and sends it to {}",
-                self.repository
-            ));
-        }
+    pub fn code(
+        &self,
+        number: u32,
+        base: Option<&str>,
+        text: Option<PullRequestText>,
+    ) -> Result<PullRequestCode, String> {
+        let repository = self.readable()?;
         let base = base.unwrap_or(&self.base);
         if !is_plain(base) || base.is_empty() {
             return Err(format!(
@@ -131,7 +173,6 @@ impl Destination {
             format!("refs/pull/{number}/head"),
             format!("refs/heads/{base}"),
         );
-        let repository = &self.repository;
         let ends = scratch.ends(&wanted.0, &wanted.1);
         let (head, tip) = ends.map_err(|why| match why {
             NoEnds::NoHead => format!("{repository} has no pull request {number}"),
@@ -156,20 +197,21 @@ impl Destination {
         }
         let manifests = scratch.files_called(MANIFEST, &head)?;
         let held = Held::get(&scratch, &manifests, &raw)?;
-        let text = |object: &String| match held.0.get(object) {
+        let text_of = |object: &String| match held.0.get(object) {
             Some(Content::Text(text)) => Some(text.clone()),
             _ => None,
         };
         let manifests = manifests.iter().filter_map(|manifest| {
             let path = String::from_utf8(manifest.path.clone()).ok()?;
-            Some((path, text(&manifest.after.object)?))
+            Some((path, text_of(&manifest.after.object)?))
         });
         Ok(PullRequestCode {
             number,
-            repository: repository.clone(),
+            repository: repository.to_owned(),
             is_usual_base: base == self.base,
             base: base.to_owned(),
             subject: scratch.first_subject(&start, &head)?,
+            text,
             manifests: manifests.collect(),
             files: raw
                 .iter()

@@ -88,6 +88,11 @@ fn launcher() -> Option<SandboxLauncher> {
 /// Starts the plugin with [`ALLOWED_SITE`] when `with_site`, and returns what
 /// `script` printed inside the sandbox, or why the plugin did not start.
 fn run(launcher: SandboxLauncher, with_site: bool, script: &str) -> String {
+    run_and_tell(launcher, with_site, script).0
+}
+
+/// The same, and what the user was told meanwhile.
+fn run_and_tell(launcher: SandboxLauncher, with_site: bool, script: &str) -> (String, Vec<String>) {
     let world = World::new();
     let source: PathBuf = world.outside.join("source");
     std::fs::create_dir(&source).unwrap();
@@ -118,10 +123,14 @@ fn run(launcher: SandboxLauncher, with_site: bool, script: &str) -> String {
         },
     );
     let deadline = Instant::now() + ANSWER_TIMEOUT;
-    let mut answer = None;
+    let (mut answer, mut told) = (None, Vec::new());
     while answer.is_none() && Instant::now() < deadline {
         answer = host.poll().into_iter().find_map(|event| match event {
             HostEvent::CommandFinished { result, .. } => result.err(),
+            HostEvent::Notice { message, .. } => {
+                told.push(message);
+                None
+            }
             _ => None,
         });
         std::thread::sleep(POLL_INTERVAL);
@@ -130,7 +139,7 @@ fn run(launcher: SandboxLauncher, with_site: bool, script: &str) -> String {
     let answer = answer.expect("the plugin answered");
     // Ruvi names the plugin and the command before what it answered.
     let printed = answer.split_once(PLUGIN_ERROR).map(|(_, text)| text);
-    printed.unwrap_or(&answer).to_owned()
+    (printed.unwrap_or(&answer).to_owned(), told)
 }
 
 /// Also from a program the plugin starts, which inherits the proxy.
@@ -146,9 +155,13 @@ fn only_a_listed_site_gets_through_the_filter() {
          child = 'import os; print(os.environ[\"https_proxy\"] == os.environ[\"HTTPS_PROXY\"])'\n\
          print(subprocess.run([sys.executable, '-c', child], capture_output=True, text=True).stdout)"
     );
-    let printed = run(launcher, true, &script);
+    let (printed, told) = run_and_tell(launcher, true, &script);
     let words: Vec<&str> = printed.split_whitespace().collect();
     assert_eq!(words, ["502", "403", "403", "True"], "{printed}");
+    let blocked = |what: &str| format!("Plugin demo tried to reach {what}. Ruvi blocked it");
+    let told: Vec<_> = told.iter().filter(|m| m.contains("tried")).collect();
+    let port = format!("port 22 of {ALLOWED_SITE}");
+    assert_eq!(told, [&blocked("other.invalid"), &blocked(&port)]);
 }
 
 /// Why: a program that ignores the proxy must find no other way out.

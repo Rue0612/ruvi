@@ -89,7 +89,7 @@ impl ModalEngine {
             self.active_insert_keys.push(key);
         }
 
-        let actions = match self.mode {
+        let mut actions = match self.mode {
             Mode::Normal | Mode::Visual(_) | Mode::OperatorPending => {
                 self.handle_normal_key(key, ctx)
             }
@@ -97,7 +97,6 @@ impl ModalEngine {
             Mode::Select => self.handle_simple_mode_key(key, ctx, select_single_key),
             Mode::Command => self.command_mode_key(key, ctx),
         };
-        let mut actions = self.take_surround_add_target(actions);
         if self.typing.normal_once.is_some() && !self.replaying_dot && !self.feeding_keys {
             actions.push(Action::InsertKey(InsertKey::Resume));
         }

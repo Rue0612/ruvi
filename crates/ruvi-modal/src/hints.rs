@@ -6,7 +6,7 @@
 //! (`'`, `` ` ``). Bindings come from the [`crate::KeymapRegistry`] with their
 //! descriptions; Vim's built-in commands come from `hint_tables.rs`.
 
-use crate::grammar::LiteralArg;
+use crate::grammar::{LiteralArg, PendingOperator};
 use crate::hint_tables::{
     AI_TEXT_OBJECTS, CAPITAL_Z_KEYS, G_MOTIONS, G_NORMAL, G_VISUAL, MOTIONS, NEXT_KEYS, PREV_KEYS,
     TEXT_OBJECTS, WINDOW_KEYS, Z_KEYS,
@@ -218,10 +218,10 @@ impl ModalEngine {
         if self.mode != Mode::OperatorPending {
             return String::new();
         }
-        match self.grammar.pending_op.as_ref() {
-            Some(OperatorKind::Dedent) => "<lt>",
-            Some(OperatorKind::Hook(_)) | None => "",
-            Some(op) => op.notation(),
+        match self.grammar.pending_op {
+            Some(PendingOperator::Builtin(OperatorKind::Dedent)) => "<lt>",
+            Some(PendingOperator::Builtin(op)) => op.notation(),
+            Some(PendingOperator::SurroundAdd) | None => "",
         }
         .to_owned()
     }

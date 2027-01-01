@@ -24,7 +24,7 @@ A command's name works in any case: `:packages` and `:Packages` are the same, an
 - `:trust libraries` — Ask again whether this project's servers can answer in library files (`:trust ./libraries` is a folder)
 - `:plugins` — Show external plugin states, crash counts, and last errors
 - `:pluginrestart [name]` — Stop and start an external plugin, or all that ran, also one turned off after crashes
-- `:pullrequest {number} [base]` — Read a pull request of this project's repository on GitHub, against the default branch or another `base` (`:help read-pull-request`)
+- `:pullrequest {number} [base]` — Read a pull request of this project's repository on GitHub, against the default branch or another `base` (`:help read-pull-request`). `:github pulls` lists them (`:help pull-requests`)
 - `:reviewrejecthunk {reason}` / `:reviewrejectfile {reason}` — Reject a change / a whole file in a plugin review, with the reason for its agent (`:help keys`)
 - `:reviewtitle {title}` — Name the pull request of a plugin review, and ask again about sending it (`:help review-pull-request`)
 
@@ -53,7 +53,7 @@ Ruvi keeps the last 500 messages, except questions.
 
 `:` opens a popup with matching commands, built-in ones first, then plugin ones (`:help plugin-commands`). The match is fuzzy; exact and prefix matches come first. It also completes:
 
-- files for `:e`, `:w`, `:sp`, `:vs`, `:tabnew`, `:diffsplit` (`~/` works; hidden files after a leading `.`)
+- files for `:e`, `:w`, `:sp`, `:vs`, `:tabnew`, `:diffsplit`, `:saveas`, `:r` (`~/` works; hidden files after a leading `.`)
 - open files for `:b`
 - `:help` tags, `:set` options, and commands after `:confirm`
 - arguments of plugin commands (`:help plugin-completion`)
