@@ -182,6 +182,27 @@ impl HighlightGroup {
         }
     }
 
+    /// Whether a name the grammar gave this group takes `server`, what the
+    /// language server says it is. Comments and attributes keep their own
+    /// colors, and so does a built-in name or a constant that the server
+    /// calls by the plainer word. What looks like a constructor can only turn
+    /// out to be a variant (decisions 0125 and 0159).
+    pub(crate) const fn yields_to(self, server: Self) -> bool {
+        if matches!(self, Self::Constructor) {
+            return matches!(server, Self::EnumVariant);
+        }
+        !matches!(
+            (self, server),
+            (Self::Comment | Self::Attribute | Self::AttributeDerive, _)
+                | (Self::FunctionBuiltin, Self::Function)
+                | (Self::TypeBuiltin, Self::Type)
+                | (
+                    Self::VariableBuiltin | Self::Constant | Self::ConstantBuiltin,
+                    Self::Variable
+                )
+        )
+    }
+
     /// Maps a Tree-sitter capture name (e.g. `function.method.call`) to a group.
     ///
     /// The most specific known prefix wins. Returns `None` for captures that

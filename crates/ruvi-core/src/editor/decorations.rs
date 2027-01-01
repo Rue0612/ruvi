@@ -14,13 +14,6 @@ impl EditorState {
     /// Syntax highlights for the rows a window currently shows, plus (when
     /// `todo_comments` is enabled and the viewport starts below row 0) the
     /// highlight context for the 10 rows above the viewport.
-    #[cfg_attr(
-        not(feature = "treesitter"),
-        expect(
-            clippy::unused_self,
-            reason = "method signature stays consistent when treesitter feature is disabled"
-        )
-    )]
     pub(super) fn window_syntax_highlights(
         &self,
         win: &WindowState,
@@ -33,9 +26,31 @@ impl EditorState {
         if let Some(look) = buf.look() {
             return (look.highlights.clone(), BTreeMap::new());
         }
+        let ranges = visible_highlight_row_ranges(win, height);
+        let (mut visible, above) = self.grammar_highlights(win, buf, ranges.clone());
+        paint_server_colors(buf, &ranges, &mut visible);
+        (visible, above)
+    }
+
+    /// The part of [`Self::window_syntax_highlights`] that the grammar finds.
+    #[cfg_attr(
+        not(feature = "treesitter"),
+        expect(
+            clippy::unused_self,
+            reason = "method signature stays consistent when treesitter feature is disabled"
+        )
+    )]
+    fn grammar_highlights(
+        &self,
+        win: &WindowState,
+        buf: &Buffer,
+        mut ranges: Vec<std::ops::Range<usize>>,
+    ) -> (
+        BTreeMap<BufferRow, crate::highlight::RowHighlights>,
+        BTreeMap<BufferRow, crate::highlight::RowHighlights>,
+    ) {
         #[cfg(feature = "treesitter")]
         {
-            let mut ranges = visible_highlight_row_ranges(win, height);
             let Some(first_visible) = ranges.first().map(|r| r.start) else {
                 return (BTreeMap::new(), BTreeMap::new());
             };
@@ -58,7 +73,7 @@ impl EditorState {
         }
         #[cfg(not(feature = "treesitter"))]
         {
-            let _ = (win, buf, height);
+            let _ = (win, buf, &mut ranges);
             (BTreeMap::new(), BTreeMap::new())
         }
     }

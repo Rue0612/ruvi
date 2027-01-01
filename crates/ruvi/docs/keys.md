@@ -311,6 +311,14 @@ Each node of a review's map asks about its own changes. The bar at the bottom sh
 
 Changes that the plugin's map doesn't explain are in the group `Not on the map`, which Ruvi makes itself. When two nodes are about the same change, it is accepted after a yes on both.
 
+#### The steps of a review (`map-steps`)
+
+A plugin can tell its review as steps: "When" something happens, on the left, "Then" what follows, on the right. Only the selected step shows its text. Changes that no step has are under `Not explained`, which Ruvi makes itself, and need an answer too. Above the steps, Ruvi says how many of the files that wait can run on their own.
+
+- `s` — Switch between the steps and the map in groups. The same change stays selected, and your answers stay. It answers nothing. `review_map` in `config.toml` says which comes first
+
+`y` and `n` still answer one change at a time, when a step has more than one. Steps that come after you started don't change the map until you press `s`.
+
 ### Sending a review to GitHub (`review-pull-request`)
 
 When the project's `origin` is on GitHub, finishing a review offers to open a pull request with what you accepted. The question shows the repository, the new branch, every file and the title:

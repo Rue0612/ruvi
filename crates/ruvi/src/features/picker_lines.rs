@@ -9,7 +9,7 @@ use ruvi_core::coords::CharIdx;
 use ruvi_core::editor::{BufferId, EditorState};
 use ruvi_tui::ui::KeyHint;
 
-use super::source::{DisplayState, PickerSource, Role, Row, Span, count_of};
+use super::source::{DisplayState, PickerSource, Role, Row, Span, count_of, highlight_spans};
 use crate::features::file_preview::Subject;
 use crate::file_index::Ranker;
 use crate::plugin::HostRequest;
@@ -89,14 +89,7 @@ impl LinesSource {
             format!("{:>digits$}  ", line.row + 1),
             Role::Muted,
         )];
-        let matched = ranker.match_positions(&line.text, query);
-        spans.extend(line.text.char_indices().enumerate().map(|(i, (at, ch))| {
-            let role = match matched.binary_search(&i) {
-                Ok(_) => Role::Match,
-                Err(_) => Role::Text,
-            };
-            Span::new(&line.text[at..at + ch.len_utf8()], role)
-        }));
+        spans.extend(highlight_spans(&line.text, query, ranker));
         Row {
             spans,
             ..Row::default()

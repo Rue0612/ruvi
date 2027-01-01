@@ -243,13 +243,12 @@ impl MapView {
             .selected
             .as_deref()
             .unwrap_or(session.active_node.as_str());
-        let at = session.nodes.iter().position(|n| n.id == selected);
+        let lesson = session.lesson();
+        let at = lesson.iter().position(|id| *id == selected);
         let first_member = || {
             let label = selected.strip_prefix(super::GROUP_ID_PREFIX)?;
-            session
-                .nodes
-                .iter()
-                .position(|n| n.group.as_deref() == Some(label))
+            let mut lesson = lesson.iter();
+            lesson.position(|id| session.group_of(id) == Some(label))
         };
         let next = match (at, forward) {
             (Some(i), true) => Some(i + 1),
@@ -257,10 +256,7 @@ impl MapView {
             (None, true) => first_member(),
             (None, false) => first_member().and_then(|i| i.checked_sub(1)),
         };
-        let Some(id) = next
-            .and_then(|i| session.nodes.get(i))
-            .map(|n| n.id.clone())
-        else {
+        let Some(id) = next.and_then(|i| lesson.get(i)).map(|id| (*id).to_owned()) else {
             return false;
         };
         self.go_to(session, &id)
@@ -269,11 +265,7 @@ impl MapView {
     /// Selects node `id` wherever it is: the map shows titles when its
     /// group was collapsed, and leaves another group's own map.
     pub fn go_to(&mut self, session: &mut FlowSession, id: &str) -> bool {
-        let group = session
-            .nodes
-            .iter()
-            .find(|n| n.id == id)
-            .and_then(|n| n.group.clone());
+        let group = session.group_of(id).map(str::to_owned);
         if self.zoom == MapZoom::Groups && group.is_some() {
             self.zoom = MapZoom::Part;
         }
@@ -318,11 +310,7 @@ impl MapView {
                 .selected
                 .as_deref()
                 .unwrap_or(session.active_node.as_str());
-            if let Some(group) = session
-                .nodes
-                .iter()
-                .find(|n| n.id == selected)
-                .and_then(|n| n.group.as_deref())
+            if let Some(group) = session.group_of(selected)
                 && session.nodes.first().is_none_or(|root| root.id != selected)
             {
                 self.selected = Some(format!("{}{group}", super::GROUP_ID_PREFIX));
@@ -422,11 +410,9 @@ impl MapView {
         else {
             return false;
         };
-        let first = session
-            .nodes
-            .iter()
-            .find(|n| n.group.as_deref() == Some(label.as_str()))
-            .map(|n| n.id.clone());
+        let mut lesson = session.lesson().into_iter();
+        let first = lesson.find(|id| session.group_of(id) == Some(&label));
+        let first = first.map(str::to_owned);
         self.level = Some(label);
         self.zoom = MapZoom::Part;
         self.reframe();

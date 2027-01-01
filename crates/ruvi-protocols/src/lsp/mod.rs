@@ -16,6 +16,8 @@
 //! - [`diagnostics`]: published diagnostics per file and server.
 //! - [`hover`]: hover contents as Markdown.
 //! - [`inlay`]: inlay hints of a file.
+//! - [`name_colors`]: what each name is, for its color (semantic tokens).
+//! - [`lines`]: questions about a range of lines.
 //! - [`complete`]: the completion request sent while typing.
 //! - [`completion`]: menu entries, accepting items.
 //! - [`resolve`]: the import of an accepted entry.
@@ -41,9 +43,11 @@ pub mod format;
 pub mod hover;
 pub mod inlay;
 mod library_files;
+pub mod lines;
 pub mod mailbox;
 pub mod manager;
 mod manager_roots;
+pub mod name_colors;
 pub mod navigate;
 mod places;
 pub mod position;

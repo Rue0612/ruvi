@@ -264,7 +264,8 @@ fn the_arrows_go_between_the_columns_and_along_the_path() {
         assert!(view.select_toward(&mut session, SIZES, direction));
         assert_eq!(view.selected.as_ref(), Some(to));
     }
-    assert!(!view.select_toward(&mut session, SIZES, MapDirection::Down));
+    assert!(view.select_toward(&mut session, SIZES, MapDirection::Down));
+    assert_eq!(view.selected.as_ref(), Some(&one), "around to the first");
 }
 
 #[test]

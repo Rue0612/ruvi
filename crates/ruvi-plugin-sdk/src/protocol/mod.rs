@@ -29,6 +29,7 @@ mod editor;
 mod flow;
 mod flow_card;
 mod flow_layout;
+mod flow_paths;
 mod help;
 mod home;
 mod input;
@@ -69,6 +70,7 @@ pub use self::flow::{
 };
 pub use self::flow_card::{FlowBorder, FlowCard, FlowDetail, FlowPlace, FlowProgress, FlowSpan};
 pub use self::flow_layout::{FlowColumn, FlowLayout, FlowMapAction};
+pub use self::flow_paths::{FlowPath, FlowPathStep};
 pub use self::help::{HelpCommand, HelpKey, HelpKeysResult, HelpTopic, HelpTopicsResult};
 pub use self::home::{
     HomeActionParams, HomeCloseParams, HomeContent, HomeItem, HomeItemKind, HomeUpdateParams,

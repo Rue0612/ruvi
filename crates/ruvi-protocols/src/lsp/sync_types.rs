@@ -21,8 +21,10 @@ use ruvi_core::tx::BufferVersion;
 use super::PositionEncoding;
 use super::client::lsp_version;
 use super::complete::{CompletionReply, CompletionRequest};
-use super::inlay::{InlayReply, InlayRequest};
+use super::inlay::InlayReply;
+use super::lines::LinesRequest;
 use super::manager::ServerDefinition;
+use super::name_colors::ColorsReply;
 use super::navigate::{NavReply, NavRequest};
 use super::position::byte_to_position;
 use super::progress::ProgressEvent;
@@ -81,7 +83,10 @@ pub enum SyncCommand {
     Nav(NavRequest),
     /// Asks for the inlay hints of a file; answered with
     /// [`SyncNotice::InlayHints`].
-    InlayHints(InlayRequest),
+    InlayHints(LinesRequest),
+    /// Asks what the names of a file are; answered with
+    /// [`SyncNotice::Colors`].
+    Colors(LinesRequest),
     /// Asks for completion at the cursor; answered with
     /// [`SyncNotice::Completion`].
     Completion(CompletionRequest),
@@ -234,6 +239,8 @@ pub enum SyncNotice {
     Nav(NavReply),
     /// The answer to a [`SyncCommand::InlayHints`].
     InlayHints(InlayReply),
+    /// The answer to a [`SyncCommand::Colors`].
+    Colors(ColorsReply),
     /// The answer to a [`SyncCommand::Completion`].
     Completion(CompletionReply),
     /// The answer to a [`SyncCommand::Resolve`].

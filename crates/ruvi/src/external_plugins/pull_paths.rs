@@ -147,6 +147,7 @@ impl Map<'_> {
             nodes: (0..step.parts.len())
                 .map(|part| node_id(at, part))
                 .collect(),
+            only_tells: false,
             is_side: step.is_side,
             before: self.before(at, path),
         }
@@ -293,6 +294,7 @@ impl Map<'_> {
                     .join(" "),
                 kind: kind(facts.runs.is_some()),
                 nodes: vec![left_id(left.file)],
+                only_tells: false,
                 is_side: false,
                 before: (at > 0).then(FlowJoint::default).into_iter().collect(),
             }
