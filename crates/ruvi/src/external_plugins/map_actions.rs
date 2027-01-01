@@ -17,6 +17,7 @@ use super::host_ui::PluginUi;
 use super::map_cards::is_cards;
 use super::map_tab::{canvas_size, layout_here, map_area, sizes};
 use super::pull_read::ONLY_READ;
+use super::review_actions::TOGGLE_VIEW;
 
 /// Selects the nearest box to the left (toward the root).
 pub(crate) const SELECT_LEFT: &str = "map.select_left";
@@ -129,7 +130,8 @@ const TOGGLE_DESC: &str = "Switch to the code, or from cards to the chat";
 /// every tab, and `m` in the map tab, also while its code is edited (there
 /// it takes the place of "set mark"; unmap it to get the mark back). Then
 /// the keys that switch the minimap: `<leader>hto`, and `o` in the map tab
-/// while its code is browsed.
+/// while its code is browsed. Last, the key that switches the look of a pull
+/// request.
 pub(crate) const TOGGLE_KEYS: &[DefaultBinding] = &[
     DefaultBinding {
         context: "normal",
@@ -151,6 +153,7 @@ pub(crate) const TOGGLE_KEYS: &[DefaultBinding] = &[
         desc: "[H]arness [T]oggle [O]verview",
     },
     key("o", TOGGLE_OVERVIEW, OVERVIEW_DESC),
+    key("s", TOGGLE_VIEW, "Switch between steps and folders"),
 ];
 
 /// Whether `id` is one of the map commands.

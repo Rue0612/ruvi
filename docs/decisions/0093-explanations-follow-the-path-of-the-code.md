@@ -16,6 +16,7 @@ Accepted, 2026-12-29
   - which files changed after the explanation was written.
 - **It can't hide a change.** What no step has goes to `Not explained`, which only Ruvi can make. A step with a file that runs by itself has Ruvi's mark `▲ can run` until it has an answer.
 - **`y` and `n` answer a step,** all of its changes together, once they were on the screen. A change in two steps has one answer.
+- **The files by folder are one key away** (`s`, 2027-01-01): a reader may want the whole of each file, not the story. The answers are about the changes, so they are the same in both, and `review_map` says which comes first.
 - **A block that can't be read is not used at all.** The first box says why, and the map groups the files by folder.
 - **Limits:** 64 steps, 256 places, 8 links from a step, 16 paths, and 512 KiB of each step's code to look a name up in.
 

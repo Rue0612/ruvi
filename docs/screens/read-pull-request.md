@@ -46,6 +46,10 @@ On the map, a step has Ruvi's mark at the end of its row, for all of its places:
 
 ![Answered steps](https://raw.githubusercontent.com/Rue0612/ruvi-media/93e63af51a073258e8263fad53d2bf6f0fc874a3/ruvi/explain-pull-request/2027-01-when-then/5-answered.png)
 
+`s` shows the files by folder instead, as without an explanation, and `s` again the steps. The same file stays selected or open, and the answers stay. The bar says what the key does:
+
+![Steps, then folders, then steps, on the map and over the code](https://raw.githubusercontent.com/Rue0612/ruvi-media/f84cfac74d3d9e2a1a3dbffe69da7d290623621e/ruvi/explain-pull-request/2027-01-look-switch/switch.gif)
+
 ### 4. One file
 
 As one change of a review, but the bar says `reading`, and `y` and `n` say "looks good" and "needs a change". The statusline names the pull request and its base before the path. What the lines don't show, such as a file that can now be run, is in the note.
@@ -76,6 +80,7 @@ Names are for `[keymaps]`. The map's own keys are those of a review.
 | `review.finish` | `<leader>hf` | Shows the notes |
 | `review.quit` | `<leader>hq` | Closes it, and keeps the answers |
 | `map.back` | `q` | From the code to the map, and from there closes it |
+| `review.toggle_view` | `s`, or `<leader>htv` | Switches between the steps and the files by folder (`review_map` says which comes first) |
 | `review.toggle_map` | `<leader>htm` or `m` | Refused: there is nothing to edit |
 
 ## Colors
