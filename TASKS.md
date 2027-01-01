@@ -17,6 +17,7 @@ Every task follows `AGENTS.md` and updates `:help` in the same PR. Code cites th
 - `T7.2`: plugin supervisor and Linux sandbox
 - `T7.3`: package manager with prebuilt plugin releases, and `:packages`
 - `T7.6`: the official AI plugins `ruvi-mcp` and `ruvi-harness`, released in their own repositories. What is left of the harness is in its own `TASKS.md`
+- `T8.37`: one language inside another has its colors, such as links, bold text and code blocks in Markdown (decision 0148)
 - `T8.7`: a plugin setting in `config.toml` can take its text from a file, such as your own rules for agents (decision 0082)
 
 ## Partly done
@@ -65,7 +66,6 @@ Approved after the list below was written.
 | `T8.34` | Undone text stays reachable while the file is open: `g-`, `g+`, `:undo N`. |
 | `T8.35` | Maps with hundreds of cards draw without a pause. |
 | `T8.36` | The `:` commands still missing: `:r file`, `:w !command` and `!{motion}`. |
-| `T8.37` | Color one language inside another, so that links, bold and code blocks in Markdown have colors. |
 
 ## Beta 0.2
 
