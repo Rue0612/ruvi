@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use ruvi_core::coords::{ByteIdx, CharIdx};
 use ruvi_core::tx::{ChangeSet, Edit, Transaction, TxOrigin};
-use ruvi_protocols::plugin::ReviewLayout;
+use ruvi_protocols::plugin::{ReviewId, ReviewLayout, ReviewPullRequestPlan, ReviewUpdateParams};
 
 use super::*;
 use crate::external_plugins::review_actions::{ReviewCommand, TOGGLE_VIEW};
@@ -200,7 +200,9 @@ fn a_list_needs_a_name_and_deletes_nothing() {
             version: None,
             edits: Vec::new(),
             delete,
+            base: None,
         }],
+        pull_request: None,
     };
     assert_eq!(
         list_name(&params(" note ", false)).unwrap().unwrap(),
@@ -209,6 +211,32 @@ fn a_list_needs_a_name_and_deletes_nothing() {
     assert!(list_name(&params(" ", false)).is_err());
     assert!(list_name(&params(&"n".repeat(MAX_LIST_NAME + 1), false)).is_err());
     assert!(list_name(&params("note", true)).is_err());
+}
+
+/// Its files are the plugin's own: none of them leaves the computer.
+#[test]
+fn a_list_never_becomes_a_pull_request() {
+    let (mut ui, mut editor, id) = open();
+    let plan = ReviewPullRequestPlan::default();
+    let update = ReviewUpdateParams {
+        review: ReviewId(id),
+        description: None,
+        changes: Vec::new(),
+        pull_request: Some(plan.clone()),
+    };
+    assert!(
+        ui.update_review("agent", &update, &mut editor, &[])
+            .is_err()
+    );
+    let propose = ReviewProposeParams {
+        title: None,
+        description: None,
+        layout: ReviewLayout::Inline,
+        list: Some("note".to_owned()),
+        changes: Vec::new(),
+        pull_request: Some(plan),
+    };
+    assert!(list_name(&propose).is_err());
 }
 
 /// `]c` and `[c` move between the texts, though no diff is open.

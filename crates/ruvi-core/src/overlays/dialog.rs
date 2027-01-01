@@ -1,6 +1,8 @@
 //! The standard choice dialog: its question, its answers and what the user
 //! could read of it.
 
+use std::ops::Range;
+
 /// The standard choice dialog: a centered window with a question and a
 /// list of answers, like `vim.ui.select` in a picker. One answer is
 /// selected; the user moves the selection (keys or mouse wheel), confirms
@@ -22,6 +24,8 @@ pub struct DialogSnapshot {
     pub kind: DialogKind,
     /// Paragraphs of the question; the renderer wraps them.
     pub body: Vec<String>,
+    /// Which paragraphs are lists, each under the one before it.
+    pub lists: Vec<Range<usize>>,
     /// The answers, in order. Never empty.
     pub choices: Vec<DialogChoice>,
     /// Index of the selected answer.
@@ -263,11 +267,19 @@ impl DialogSnapshot {
             asker: None,
             kind: DialogKind::Plain,
             body,
+            lists: Vec::new(),
             choices,
             selected: cancel,
             cancel,
             reading: Reading::default(),
         }
+    }
+
+    /// The same dialog with the paragraphs of each of `lists` as a list.
+    #[must_use]
+    pub fn with_lists(mut self, lists: Vec<Range<usize>>) -> Self {
+        self.lists = lists;
+        self
     }
 
     /// The same dialog with the answer at `selected` selected first.

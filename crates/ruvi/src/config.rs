@@ -6,10 +6,9 @@
 //!   files (`trusted_roots.toml`, `ruvi.log`) written with `0o600`.
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::Duration;
 
-use etcetera::{BaseStrategy, choose_base_strategy};
 use ruvi_core::buffer::BufferOptions;
 use ruvi_core::editor::{ListChars, WindowOptions};
 use ruvi_core::packages::plugins::PluginSpec;
@@ -33,126 +32,6 @@ pub enum ConfigError {
     /// TOML deserialization failure.
     #[error("TOML parse error: {0}")]
     TomlDeserialize(#[from] toml::de::Error),
-}
-
-/// Resolved XDG directories used by Ruvi.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct XdgPaths {
-    /// `~/.config/ruvi`
-    pub config_dir: PathBuf,
-    /// `~/.local/share/ruvi`
-    pub data_dir: PathBuf,
-    /// `~/.local/state/ruvi`
-    pub state_dir: PathBuf,
-}
-
-impl XdgPaths {
-    /// Resolves XDG directories for Ruvi via [`etcetera::choose_base_strategy`].
-    pub fn resolve() -> Result<Self, ConfigError> {
-        let strategy = choose_base_strategy().map_err(|e| ConfigError::Xdg(e.to_string()))?;
-        let config_dir = strategy.config_dir().join("ruvi");
-        let data_dir = strategy.data_dir().join("ruvi");
-        let state_dir = strategy
-            .state_dir()
-            .unwrap_or_else(|| strategy.data_dir())
-            .join("ruvi");
-        Ok(Self {
-            config_dir,
-            data_dir,
-            state_dir,
-        })
-    }
-
-    /// Constructs [`XdgPaths`] from explicit root directories (useful for tests).
-    #[must_use]
-    pub const fn from_dirs(config_dir: PathBuf, data_dir: PathBuf, state_dir: PathBuf) -> Self {
-        Self {
-            config_dir,
-            data_dir,
-            state_dir,
-        }
-    }
-
-    /// Path to `~/.config/ruvi/config.toml`.
-    #[must_use]
-    pub fn config_file(&self) -> PathBuf {
-        self.config_dir.join("config.toml")
-    }
-
-    /// Path to `~/.config/ruvi/themes`.
-    #[must_use]
-    pub fn themes_dir(&self) -> PathBuf {
-        self.config_dir.join("themes")
-    }
-
-    /// Path to `~/.local/share/ruvi/trusted_roots.toml`.
-    #[must_use]
-    pub fn trusted_roots_file(&self) -> PathBuf {
-        self.data_dir.join("trusted_roots.toml")
-    }
-
-    /// Path to `~/.local/share/ruvi/grammars` (installed Tree-sitter grammar packages).
-    #[must_use]
-    pub fn grammars_dir(&self) -> PathBuf {
-        self.data_dir.join("grammars")
-    }
-
-    /// Path to `~/.config/ruvi/grammars.toml` (user additions to the grammar catalog).
-    #[must_use]
-    pub fn grammar_catalog_file(&self) -> PathBuf {
-        self.config_dir.join("grammars.toml")
-    }
-
-    /// Path to `~/.local/share/ruvi/servers` (language servers installed by Ruvi).
-    #[must_use]
-    pub fn servers_dir(&self) -> PathBuf {
-        self.data_dir.join("servers")
-    }
-
-    /// Path to `~/.local/share/ruvi/plugins` (external plugins fetched by Ruvi).
-    #[must_use]
-    pub fn plugins_dir(&self) -> PathBuf {
-        self.data_dir.join("plugins")
-    }
-
-    /// Directory an external plugin owns for its own state
-    /// (`~/.local/share/ruvi/plugin-data/<name>`). It is separate from the
-    /// plugin's source, so updating or reinstalling the plugin keeps it.
-    #[must_use]
-    pub fn plugin_data_dir(&self, name: &str) -> PathBuf {
-        self.plugin_data_root().join(name)
-    }
-
-    /// Directory with every plugin's own directory. Plugins write here
-    /// freely, so nothing in it runs outside the sandbox.
-    #[must_use]
-    pub fn plugin_data_root(&self) -> PathBuf {
-        self.data_dir.join("plugin-data")
-    }
-
-    /// Path to `~/.config/ruvi/packages.lock` (exact versions of installed packages).
-    #[must_use]
-    pub fn lock_file(&self) -> PathBuf {
-        self.config_dir.join("packages.lock")
-    }
-
-    /// Path of the file locked while packages are being changed.
-    #[must_use]
-    pub fn packages_guard_file(&self) -> PathBuf {
-        self.data_dir.join(".packages.guard")
-    }
-
-    /// Path to `~/.config/ruvi/servers.toml` (user additions to the server catalog).
-    #[must_use]
-    pub fn server_catalog_file(&self) -> PathBuf {
-        self.config_dir.join("servers.toml")
-    }
-
-    /// Path to `~/.local/state/ruvi/ruvi.log`.
-    #[must_use]
-    pub fn log_file(&self) -> PathBuf {
-        self.state_dir.join("ruvi.log")
-    }
 }
 
 /// Invisible-whitespace glyphs rendered when `list = true`.
@@ -596,6 +475,8 @@ pub struct RuviConfig {
     pub external_terminal: Vec<String>,
     /// Command that opens a web page; `{url}` is its address (`xdg-open`, or `open` on macOS).
     pub browser: Vec<String>,
+    /// Offer a pull request on GitHub at the end of a review (`true`).
+    pub review_pull_request: bool,
     /// Images passed to a chat (`:help images`).
     pub images: crate::images::config::ImagesConfig,
     /// Idle update delay in milliseconds (`250`).
@@ -744,6 +625,7 @@ impl Default for RuviConfig {
                 "--working-directory={dir}".to_owned(),
             ],
             browser: vec![BROWSER_OPENER.to_owned(), "{url}".to_owned()],
+            review_pull_request: true,
             images: crate::images::config::ImagesConfig::default(),
             showtabline: 1,
             tab_close_button: TabCloseButtonName::Hover,
@@ -907,17 +789,6 @@ impl RuviConfig {
         Duration::from_millis(self.question_delay)
     }
 
-    /// Converts search-related config fields into [`ruvi_modal::SearchOptions`].
-    #[must_use]
-    pub const fn to_search_options(&self) -> ruvi_modal::SearchOptions {
-        ruvi_modal::SearchOptions {
-            ignorecase: self.ignorecase,
-            smartcase: self.smartcase,
-            wrapscan: self.wrapscan,
-            hlsearch: self.hlsearch,
-        }
-    }
-
     /// Gives a new buffer the `expandtab`, `shiftwidth` and `fixendofline`
     /// defaults; an `.editorconfig` or the indent guess may still change them
     /// per file.
@@ -925,16 +796,6 @@ impl RuviConfig {
         options.expandtab = self.expandtab;
         options.shiftwidth = self.shiftwidth;
         options.insert_final_newline = self.fixendofline;
-    }
-
-    /// Converts `inccommand` string into [`ruvi_modal::IncCommandMode`].
-    #[must_use]
-    pub fn inccommand_mode(&self) -> ruvi_modal::IncCommandMode {
-        if self.inccommand.eq_ignore_ascii_case("nosplit") || self.inccommand.is_empty() {
-            ruvi_modal::IncCommandMode::NoSplit
-        } else {
-            ruvi_modal::IncCommandMode::Split
-        }
     }
 }
 
@@ -958,12 +819,15 @@ pub use self::statusline::StatuslineStyleName;
 mod log_file;
 mod lsp_progress;
 mod packages;
+mod paths;
+mod search;
 mod tab_close;
 mod trusted_roots;
 mod which_key;
 pub use self::log_file::{init_logging, init_logging_to_path};
 pub use self::lsp_progress::LspProgressConfig;
 pub use self::packages::{PackagesConfig, ServersConfig, TreesitterConfig};
+pub use self::paths::XdgPaths;
 pub use self::tab_close::TabCloseButtonName;
 pub use self::trusted_roots::TrustedRoots;
 pub use self::which_key::WhichKeyPositionName;

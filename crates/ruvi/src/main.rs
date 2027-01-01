@@ -136,6 +136,8 @@ pub enum AppEvent {
     /// A message from a background job, shown on the command line (e.g. a
     /// language server Ruvi cannot install).
     StatusMessage(String),
+    /// A review was sent to GitHub, or it wasn't.
+    ReviewSent(Box<external_plugins::review_pull::SendEnd>),
     /// Progress update for the shared bottom-right progress overlay.
     Progress(ruvi_protocols::lsp::progress::ProgressEvent),
     /// A foreground shell command (`:!`, `:[range]!`, `:r !`) finished running.
@@ -186,7 +188,7 @@ fn main() {
             1
         }
     };
-    ruvi_core::timed::end_all();
+    app::end_request::leave_nothing();
 
     if code != 0 {
         std::process::exit(code);
@@ -551,6 +553,7 @@ fn event_loop(
                     | AppEvent::ServersChanged
                     | AppEvent::PluginsInstalled(_)
                     | AppEvent::StatusMessage(_)
+                    | AppEvent::ReviewSent(_)
                     | AppEvent::Progress(_) => {
                         needs_redraw |= background_event(event, editor, modal, config, services);
                     }

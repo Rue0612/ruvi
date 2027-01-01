@@ -109,7 +109,7 @@ pub struct PluginUi {
     /// The home tabs plugins opened (decision 0041).
     pub(crate) homes: HomeTabs,
     /// `review/resolved` notifications waiting to be sent.
-    resolved: Vec<ResolvedReview>,
+    pub(super) resolved: Vec<ResolvedReview>,
     /// Where the cursor was when anchors were last looked up.
     anchor_probe: Option<(PathBuf, usize)>,
     /// A served call changed what is on screen.

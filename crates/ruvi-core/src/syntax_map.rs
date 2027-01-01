@@ -36,13 +36,29 @@ struct Entry {
     folds_dirty: bool,
 }
 
+/// The longest that finding the colors of a buffer's visible rows may hold up a
+/// frame. Rows it does not get to stay plain in that frame.
+const QUERY_BUDGET: Duration = Duration::from_millis(4);
+
 /// Syntax state for every buffer, driven by a [`GrammarRegistry`].
-#[derive(Default)]
 pub struct SyntaxMap {
     registry: Option<Arc<GrammarRegistry>>,
     entries: BTreeMap<BufferId, Entry>,
     /// Edits drained from buffers by the last [`SyntaxMap::sync`] calls.
     drained: Vec<(BufferId, SyntaxEdits)>,
+    /// [`QUERY_BUDGET`], or more in tests, which can't count on 4 ms.
+    pub(crate) query_budget: Duration,
+}
+
+impl Default for SyntaxMap {
+    fn default() -> Self {
+        Self {
+            registry: None,
+            entries: BTreeMap::new(),
+            drained: Vec::new(),
+            query_budget: QUERY_BUDGET,
+        }
+    }
 }
 
 impl std::fmt::Debug for SyntaxMap {
@@ -144,7 +160,7 @@ impl SyntaxMap {
     }
 
     /// Highlight spans for disjoint row `ranges` of buffer `id`, keyed by row,
-    /// sharing a single 4 ms query budget across all segments.
+    /// sharing a single query budget across all segments.
     #[must_use]
     pub fn row_highlights_ranges(
         &self,
@@ -152,7 +168,6 @@ impl SyntaxMap {
         rope: &Rope,
         ranges: &[std::ops::Range<usize>],
     ) -> BTreeMap<BufferRow, RowHighlights> {
-        const BUDGET: Duration = Duration::from_millis(4);
         let mut out: BTreeMap<BufferRow, RowHighlights> = BTreeMap::new();
         let Some(entry) = self.entries.get(&id) else {
             return out;
@@ -168,7 +183,7 @@ impl SyntaxMap {
             if first >= last {
                 continue;
             }
-            let remaining = BUDGET.saturating_sub(started.elapsed());
+            let remaining = self.query_budget.saturating_sub(started.elapsed());
             if remaining.is_zero() {
                 break;
             }

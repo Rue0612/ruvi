@@ -66,7 +66,22 @@ pub(crate) fn run_until(
     command.stdin(Stdio::null()).stderr(Stdio::null());
     let (told, stdout) = io::pipe()?;
     command.stdout(stdout);
-    run(command, told, false, (most, deadline))
+    run(command, told, &Work::Reads, (most, deadline))
+}
+
+/// As [`run_until`]; `errors` gets what it writes to its standard error, and
+/// no file that it writes may have more than `largest` bytes.
+pub(crate) fn run_with_files(
+    mut command: Command,
+    errors: Stdio,
+    largest: u64,
+    most: u64,
+    deadline: Instant,
+) -> io::Result<(ExitStatus, Vec<u8>)> {
+    command.stdin(Stdio::null()).stderr(errors);
+    let (told, stdout) = io::pipe()?;
+    command.stdout(stdout);
+    run(command, told, &Work::Files(largest), (most, deadline))
 }
 
 /// [`run_until`] for a program that writes in the project and reads `input`.
@@ -89,20 +104,29 @@ pub(crate) fn run_writer_until(
         .stdout(stdout);
     // It ends with the program, which has the only other end.
     std::thread::spawn(move || feed.write_all(&input));
-    run(command, told, true, (most, deadline))
+    run(command, told, &Work::Project, (most, deadline))
+}
+
+/// What a program may write.
+#[derive(Debug)]
+enum Work {
+    Reads,
+    /// Files outside the project, each of at most this many bytes.
+    Files(u64),
+    Project,
 }
 
 /// Runs `command`, whose output comes from `told`.
 fn run(
     mut command: Command,
     told: io::PipeReader,
-    writes: bool,
+    work: &Work,
     (most, deadline): (u64, Instant),
 ) -> io::Result<(ExitStatus, Vec<u8>)> {
     // A group of its own, to end what it starts with it.
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut command, 0);
-    let id = start(&mut command, writes)?;
+    let id = start(&mut command, work)?;
     // It has the other end of the pipe.
     drop(command);
     let (say, said) = mpsc::channel();
@@ -123,7 +147,7 @@ fn late() -> io::Error {
     io::Error::other("it didn't answer")
 }
 
-fn start(command: &mut Command, writes: bool) -> io::Result<u32> {
+fn start(command: &mut Command, work: &Work) -> io::Result<u32> {
     let mut running = running();
     if running.closed {
         return Err(io::Error::other("Ruvi is closing"));
@@ -135,22 +159,34 @@ fn start(command: &mut Command, writes: bool) -> io::Result<u32> {
         command.spawn()?
     };
     #[cfg(target_os = "linux")]
-    limit_memory(&child);
+    limit(&child, work);
     let id = child.id();
-    running.children.insert(id, Program { child, writes });
+    running.children.insert(
+        id,
+        Program {
+            child,
+            writes: matches!(work, Work::Project),
+        },
+    );
     Ok(id)
 }
 
 /// Files that it only maps don't count, so a large repository still fits.
 #[cfg(target_os = "linux")]
-fn limit_memory(child: &Child) {
+fn limit(child: &Child, work: &Work) {
     use rustix::process::{Pid, Resource, Rlimit, prlimit};
-    let most = Rlimit {
-        current: Some(MOST_MEMORY),
-        maximum: Some(MOST_MEMORY),
+    let set = |what: Resource, most: u64| {
+        let most = Rlimit {
+            current: Some(most),
+            maximum: Some(most),
+        };
+        // It fails only for one that has ended.
+        let _ = prlimit(Some(Pid::from_child(child)), what, most);
     };
-    // It fails only for one that has ended.
-    let _ = prlimit(Some(Pid::from_child(child)), Resource::Data, most);
+    set(Resource::Data, MOST_MEMORY);
+    if let Work::Files(largest) = work {
+        set(Resource::Fsize, *largest);
+    }
 }
 
 /// Whether `child` has ended. It is not waited for yet, so that its number

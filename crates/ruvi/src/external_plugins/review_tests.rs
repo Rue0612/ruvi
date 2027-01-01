@@ -38,6 +38,7 @@ fn propose_never_mutates_rope_and_validates_inputs_and_boundaries() {
         description: None,
         layout: ReviewLayout::SideBySide,
         changes: vec![],
+        pull_request: None,
         list: None,
     };
     let err = reviews
@@ -56,7 +57,9 @@ fn propose_never_mutates_rope_and_validates_inputs_and_boundaries() {
             version: None,
             delete: false,
             edits: vec![],
+            base: None,
         }],
+        pull_request: None,
         list: None,
     };
     let err = reviews
@@ -75,7 +78,9 @@ fn propose_never_mutates_rope_and_validates_inputs_and_boundaries() {
             version: Some(99),
             delete: false,
             edits: vec![edit(0, 0, 0, 3, "ONE")],
+            base: None,
         }],
+        pull_request: None,
         list: None,
     };
     let err = reviews
@@ -94,7 +99,9 @@ fn propose_never_mutates_rope_and_validates_inputs_and_boundaries() {
             version: Some(editor.buffer(bid).unwrap().version().0),
             delete: false,
             edits: vec![edit(0, 0, 0, 3, "ONE"), edit(2, 0, 2, 5, "THREE")],
+            base: None,
         }],
+        pull_request: None,
         list: None,
     };
     let res = reviews
@@ -131,7 +138,9 @@ fn apply_commits_single_undoable_transaction_across_multiple_hunks() {
             version: Some(base_ver),
             delete: false,
             edits: vec![edit(0, 0, 0, 5, "ALPHA"), edit(3, 0, 3, 5, "DELTA")],
+            base: None,
         }],
+        pull_request: None,
         list: None,
     };
     let res = reviews
@@ -180,7 +189,9 @@ fn stale_version_guard_refuses_apply_when_buffer_modified_mid_review() {
             version: None,
             delete: false,
             edits: vec![edit(0, 0, 0, 5, "HELLO")],
+            base: None,
         }],
+        pull_request: None,
         list: None,
     };
     let res = reviews
@@ -232,6 +243,7 @@ fn review_focus_updates_file_hunk_layout_note_and_enforces_owner() {
                 version: None,
                 delete: false,
                 edits: vec![edit(0, 0, 0, 2, "A1"), edit(2, 0, 2, 2, "A3")],
+                base: None,
             },
             ReviewFileChange {
                 path: Some("b.rs".into()),
@@ -239,8 +251,10 @@ fn review_focus_updates_file_hunk_layout_note_and_enforces_owner() {
                 version: None,
                 delete: false,
                 edits: vec![edit(0, 0, 0, 2, "B1")],
+                base: None,
             },
         ],
+        pull_request: None,
         list: None,
     };
     let res = reviews
@@ -311,6 +325,7 @@ fn disk_change(edit: TextEdit) -> ReviewFileChange {
         version: None,
         delete: false,
         edits: vec![edit],
+        base: None,
     }
 }
 
@@ -341,7 +356,9 @@ fn cancel_unopened_file_save_and_plugin_drop() {
                     version: None,
                     delete: false,
                     edits: vec![edit(0, 0, 0, 4, "CHANGED")],
+                    base: None,
                 }],
+                pull_request: None,
                 list: None,
             },
             &mut editor,
@@ -364,6 +381,7 @@ fn cancel_unopened_file_save_and_plugin_drop() {
                 description: None,
                 layout: ReviewLayout::Inline,
                 changes: vec![disk_change(edit(0, 0, 0, 3, "NEW"))],
+                pull_request: None,
                 list: None,
             },
             &mut editor,
@@ -385,6 +403,7 @@ fn cancel_unopened_file_save_and_plugin_drop() {
                 description: None,
                 layout: ReviewLayout::SideBySide,
                 changes: vec![disk_change(edit(0, 0, 0, 3, "X"))],
+                pull_request: None,
                 list: None,
             },
             &mut editor,
@@ -399,6 +418,7 @@ fn cancel_unopened_file_save_and_plugin_drop() {
                 description: None,
                 layout: ReviewLayout::SideBySide,
                 changes: vec![disk_change(edit(0, 0, 0, 3, "Y"))],
+                pull_request: None,
                 list: None,
             },
             &mut editor,

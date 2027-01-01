@@ -25,6 +25,7 @@ A command's name works in any case: `:packages` and `:Packages` are the same, an
 - `:plugins` — Show external plugin states, crash counts, and last errors
 - `:pluginrestart [name]` — Stop and start an external plugin, or all that ran, also one turned off after crashes
 - `:reviewrejecthunk {reason}` / `:reviewrejectfile {reason}` — Reject a change / a whole file in a plugin review, with the reason for its agent (`:help keys`)
+- `:reviewtitle {title}` — Name the pull request of a plugin review, and ask again about sending it (`:help review-pull-request`)
 
 ## Open Files
 
@@ -148,6 +149,7 @@ When a save that was waiting for the formatter fails while you type a command, `
 
 - `:w` (`:write`), `:wq`, `:x` (`:xit`), `:wa` (`:wall`), `:wqa` (`:wqall`), `:q` (`:quit`), `:qa` (`:qall`), `:cq` (`:cquit`)
 - `:e` (`:edit`), `:ls` (`:buffers`), `:bn` (`:bnext`), `:bp` (`:bprev`, `:bprevious`), `:bd` (`:bdelete`), `:ene` (`:enew`), `:sav` (`:saveas`)
+- `:u` (`:undo`), `:red` (`:redo`), `:ea` (`:earlier`), `:lat` (`:later`) — `:help undo`
 - `:marks`, `:ju` (`:jumps`) — `:help marks`
 - `:mes` (`:messages`) — `:help :messages`
 - `:conf` (`:confirm`) — Ask about unsaved changes

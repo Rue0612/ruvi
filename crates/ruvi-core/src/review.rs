@@ -62,6 +62,9 @@ pub struct ReviewFile {
     trailing_nl: (bool, bool),
     /// Set when the change deletes the file (decision 0029).
     pub deletion: Option<Deletion>,
+    /// Whether it starts from a text of a pull request, not from the user's
+    /// file, which then never gets it (decision 0122).
+    pub given_base: bool,
 }
 
 impl ReviewFile {
@@ -90,6 +93,7 @@ impl ReviewFile {
             proposed: String::new(),
             trailing_nl: (before.ends_with('\n'), after.ends_with('\n')),
             deletion: None,
+            given_base: false,
         };
         file.proposed = file.after_text();
         file
@@ -182,7 +186,7 @@ pub struct ReviewSession {
     /// a change: what one of them is called, such as `note`. The lines of
     /// the base are their headings, and each hunk is the text under one.
     pub list: Option<String>,
-    /// Grows each time the plugin updates the review, so that a question
+    /// Grows each time the plugin updates the review or its text changes, so that a question
     /// about what it was is not taken for an answer about what it is.
     pub revision: u64,
 }

@@ -35,6 +35,7 @@ fn change(path: &Path, old: &str, new: &str) -> ReviewFileChange {
             end,
             text: new.to_owned(),
         }],
+        base: None,
     }
 }
 
@@ -43,6 +44,7 @@ fn update(changes: Vec<ReviewFileChange>) -> ReviewUpdateParams {
         review: ReviewId(1),
         description: None,
         changes,
+        pull_request: None,
     }
 }
 
@@ -71,6 +73,7 @@ impl Fixture {
             description: None,
             layout: ruvi_protocols::plugin::ReviewLayout::SideBySide,
             changes: vec![change(&fx.file("x.rs"), BEFORE, AFTER)],
+            pull_request: None,
             list: None,
         };
         let roots = [Root::at_real(fx.root.clone())];

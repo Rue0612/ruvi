@@ -22,6 +22,7 @@ use super::{Declared, Externals, PluginUi};
 use crate::config::{RuviConfig, XdgPaths};
 use crate::service::Services;
 use crate::services_process::is_reached_from;
+use ruvi_core::pull_request::Tickets;
 
 impl Declared {
     fn by(manifest: PluginManifestFile) -> Self {
@@ -82,6 +83,7 @@ impl Externals {
             screen: None,
         };
         externals.apply_config(config);
+        externals.ui.reviews.tickets = Tickets::new(paths.pull_request_key());
         let (_, warnings) = externals.add_installed(config, paths, sandbox, None);
         if externals.declared.is_empty() {
             return (None, warnings);

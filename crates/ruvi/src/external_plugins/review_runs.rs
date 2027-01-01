@@ -78,8 +78,8 @@ pub(crate) struct RunningFile {
 }
 
 /// The files of `session` with an accepted change that can run on their
-/// own.
-pub(crate) fn running_files(session: &ReviewSession) -> Vec<RunningFile> {
+/// own, in the project at `root`, which can be above the review's folder.
+pub(crate) fn running_files(session: &ReviewSession, root: &Path) -> Vec<RunningFile> {
     // A deleted file runs no more.
     let accepted = |file: &&ReviewFile| {
         !file.deletes()
@@ -88,14 +88,14 @@ pub(crate) fn running_files(session: &ReviewSession) -> Vec<RunningFile> {
                 .iter()
                 .any(|h| h.decision == HunkDecision::Accepted)
     };
-    let on_disk = BuildFiles::of_project(&session.root);
-    let mut manifests = Manifests::new(session, Text::Accepted, &on_disk);
+    let on_disk = BuildFiles::of_project(root);
+    let mut manifests = Manifests::new(session, root, Text::Accepted, &on_disk);
     session
         .files
         .iter()
         .filter(accepted)
         .filter_map(|file| {
-            let inside = inside(session, file);
+            let inside = inside(root, file);
             let when = when_by_path(inside)
                 .or_else(|| manifests.build_runs(&file.path).then_some(BUILD_CODE))?;
             Some(RunningFile {
@@ -111,12 +111,12 @@ pub(crate) fn running_files(session: &ReviewSession) -> Vec<RunningFile> {
 /// too counts both as it is and as it is proposed. `on_disk` is what the
 /// project's own manifests name.
 pub(super) fn waiting_files(session: &ReviewSession, on_disk: &BuildFiles) -> BTreeSet<usize> {
-    let mut as_is = Manifests::new(session, Text::Accepted, on_disk);
-    let mut proposed = Manifests::new(session, Text::Proposed, on_disk);
+    let mut as_is = Manifests::new(session, &session.root, Text::Accepted, on_disk);
+    let mut proposed = Manifests::new(session, &session.root, Text::Proposed, on_disk);
     let files = session.files.iter().enumerate();
     let waiting = files.filter(|(_, file)| !file.deletes() && waits(file));
     let running = waiting.filter(|(_, file)| {
-        when_by_path(inside(session, file)).is_some()
+        when_by_path(inside(&session.root, file)).is_some()
             || as_is.build_runs(&file.path)
             || proposed.build_runs(&file.path)
     });
@@ -128,9 +128,9 @@ fn waits(file: &ReviewFile) -> bool {
     hunks.any(|h| h.decision == HunkDecision::Pending)
 }
 
-/// The path of `file` from the project's root.
-fn inside<'a>(session: &ReviewSession, file: &'a ReviewFile) -> &'a Path {
-    file.path.strip_prefix(&session.root).unwrap_or(&file.path)
+/// The path of `file` from the project's `root`.
+fn inside<'a>(root: &Path, file: &'a ReviewFile) -> &'a Path {
+    file.path.strip_prefix(root).unwrap_or(&file.path)
 }
 
 /// What `path`, from the project's root, alone says about when it runs.
@@ -209,6 +209,8 @@ fn reviewed_text(file: &ReviewFile, text: Text) -> Option<String> {
 /// The manifests around the reviewed files.
 struct Manifests<'a> {
     session: &'a ReviewSession,
+    /// The project's folder; no manifest above it counts.
+    root: &'a Path,
     text: Text,
     /// What any manifest names for a build to run.
     named: BTreeSet<PathBuf>,
@@ -217,9 +219,10 @@ struct Manifests<'a> {
 }
 
 impl<'a> Manifests<'a> {
-    fn new(session: &'a ReviewSession, text: Text, on_disk: &BuildFiles) -> Self {
+    fn new(session: &'a ReviewSession, root: &'a Path, text: Text, on_disk: &BuildFiles) -> Self {
         Self {
             session,
+            root,
             text,
             named: on_disk.after(session, text),
             read: BTreeMap::new(),
@@ -232,9 +235,9 @@ impl<'a> Manifests<'a> {
         if self.named.contains(path) {
             return true;
         }
-        let root = self.session.root.clone();
+        let root = self.root;
         let folders = path.ancestors().skip(1);
-        for folder in folders.take_while(|folder| folder.starts_with(&root)) {
+        for folder in folders.take_while(|folder| folder.starts_with(root)) {
             let Some(manifest) = self.in_folder(folder) else {
                 continue;
             };

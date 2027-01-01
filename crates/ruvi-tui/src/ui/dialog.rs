@@ -13,12 +13,14 @@ use crate::ui::overlays::{put_spans, render_compact_fallback, width};
 use crate::ui::render::{PluginRole, UiTheme};
 use crate::ui::responsive::wrap_text as wrap;
 
+#[path = "dialog_text.rs"]
+mod text;
+use text::{Line, plain, question};
+
 /// Widest dialog text, without the block's edges.
 const DIALOG_MAX_TEXT_WIDTH: usize = 64;
 /// Columns between a shortcut letter and its answer.
 const DIALOG_SHORTCUT_GAP: usize = 2;
-/// What a [`DialogKind::Danger`] question says before its text.
-const DIALOG_DANGER: &str = "Can't be undone";
 /// The dialog's last line: the keys every choice dialog reads.
 const DIALOG_KEYS: [KeyHint<'static>; 2] = [("Enter", "choose"), ("Esc", "cancel")];
 /// The dialog's last line while the question goes on below.
@@ -49,13 +51,6 @@ enum DialogRow {
     Hint,
     /// All there is when the screen has no room for the dialog.
     TooSmall,
-}
-
-/// One line of the question.
-struct Line {
-    text: String,
-    /// Part of [`DIALOG_DANGER`], which has the color of the title.
-    warns: bool,
 }
 
 /// One row of the dialog's title.
@@ -100,14 +95,19 @@ fn marked_title(dialog: &DialogSnapshot) -> String {
         DialogKind::Plain => "",
         DialogKind::Caution | DialogKind::Danger => CARE_MARK,
     };
-    format!("{mark}{}", dialog.title)
+    format!("{mark}{}", plain(&dialog.title))
+}
+
+/// Who asks, or nothing when Ruvi does.
+fn asker(dialog: &DialogSnapshot) -> String {
+    dialog.asker.as_deref().map(plain).unwrap_or_default()
 }
 
 /// The rows of the title. Who asks is never cut off: without room beside the
 /// title it comes first, on its own row when the dialog is `airy`.
 fn head(dialog: &DialogSnapshot, text_width: usize, airy: bool) -> Vec<HeadRow> {
     let title = marked_title(dialog);
-    let asker = dialog.asker.clone().unwrap_or_default();
+    let asker = asker(dialog);
     if head_width(&title, &asker) <= text_width {
         return vec![HeadRow { title, asker }];
     }
@@ -133,25 +133,6 @@ fn head(dialog: &DialogSnapshot, text_width: usize, airy: bool) -> Vec<HeadRow> 
     }
     rows.extend(wrap(&title, text_width).into_iter().map(whole));
     rows
-}
-
-/// The lines of the question, wrapped at `text_width`; an empty one
-/// separates two paragraphs.
-fn question(dialog: &DialogSnapshot, text_width: usize) -> Vec<Line> {
-    let danger = (dialog.kind == DialogKind::Danger).then_some((DIALOG_DANGER, true));
-    let body = dialog.body.iter().map(|text| (text.as_str(), false));
-    let mut lines = Vec::new();
-    for (paragraph, warns) in danger.into_iter().chain(body) {
-        if !lines.is_empty() {
-            lines.push(Line {
-                text: String::new(),
-                warns: false,
-            });
-        }
-        let wrapped = wrap(paragraph, text_width).into_iter();
-        lines.extend(wrapped.map(|text| Line { text, warns }));
-    }
-    lines
 }
 
 /// The dialog's inner rows for `room` rows, and the part of the question
@@ -245,13 +226,13 @@ fn dialog_layout(dialog: &DialogSnapshot, cols: u16, rows: u16) -> Option<Dialog
     }
     let key_cols = key_cols(&dialog.choices);
     let title = marked_title(dialog);
-    let asker = dialog.asker.as_deref().unwrap_or_default();
+    let asker = asker(dialog);
     let longest = dialog
         .body
         .iter()
-        .map(|p| width(p))
+        .map(|p| text::widest(p))
         .chain(dialog.choices.iter().map(|c| key_cols + width(&c.label)))
-        .chain([keys_width(&DIALOG_KEYS), head_width(&title, asker)])
+        .chain([keys_width(&DIALOG_KEYS), head_width(&title, &asker)])
         .max()
         .unwrap_or(0);
     let text_width = longest

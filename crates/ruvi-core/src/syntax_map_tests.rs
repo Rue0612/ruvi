@@ -29,6 +29,7 @@ fn registry() -> (tempfile::TempDir, Arc<GrammarRegistry>) {
 
 fn editor_with(text: &str, path: &str) -> (EditorState, BufferId) {
     let mut editor = EditorState::new();
+    editor.syntax_map.query_budget = BUDGET;
     let id = editor.open_text(text, Some(PathBuf::from(path)));
     editor.switch_buffer(id);
     (editor, id)
@@ -297,6 +298,7 @@ fn large_files_parse_across_several_syncs() {
 fn a_buffer_with_no_file_goes_by_its_filetype() {
     let (_tmp, registry) = registry();
     let mut editor = EditorState::new();
+    editor.syntax_map.query_budget = BUDGET;
     let id = editor.open_text("{\"a\": 1}\n", None);
     editor.set_grammar_registry(registry);
     assert!(!editor.sync_syntax(BUDGET));
@@ -465,4 +467,17 @@ fn todo_comments_reuses_shared_highlight_pass_for_context_above_viewport() {
         .expect("visible continuation row should carry TodoRow");
     assert_eq!(todo.kind, TodoKind::Todo);
     assert_eq!(todo.badge, None);
+}
+
+/// A frame never waits for colors: without time left, rows stay plain.
+#[test]
+fn rows_past_the_query_budget_stay_plain() {
+    let (_tmp, registry) = registry();
+    let (mut editor, _id) = editor_with("{ \"a\": 1 }\n", "/x/plain.json");
+    editor.set_grammar_registry(registry);
+    editor.sync_visible_viewports(80, 3, |_, _| 0);
+    while editor.sync_syntax(BUDGET) {}
+    assert_ne!(groups_on_row(&editor, 0), []);
+    editor.syntax_map.query_budget = Duration::ZERO;
+    assert_eq!(groups_on_row(&editor, 0), []);
 }

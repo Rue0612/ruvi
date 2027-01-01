@@ -51,6 +51,91 @@ pub struct ReviewFileChange {
     /// Deletes the file at `path`; `edits` is empty and `buffer` absent then.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub delete: bool,
+    /// What `edits` or `delete` start from, instead of the user's file. Only
+    /// with `path`, in a review that continues a pull request.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base: Option<ReviewBase>,
+}
+
+/// The text a file starts from in a review that continues a pull request: what
+/// `review/resolved` said was accepted before.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReviewBase {
+    /// Absent when there is no file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+}
+
+/// What a review says of the pull request it can become.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReviewPullRequestPlan {
+    /// Whether the user may send it as one (`true` by default). When not, the
+    /// accepted code goes to their files.
+    #[serde(default = "offered")]
+    pub offer: bool,
+    /// Its title; without one, the review's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// Its description, in parts with an empty line between them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub body: Vec<ReviewBodyPart>,
+    /// The earlier pull request that gets this review too.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub continues: Option<ReviewContinues>,
+}
+
+const fn offered() -> bool {
+    true
+}
+
+impl Default for ReviewPullRequestPlan {
+    fn default() -> Self {
+        Self {
+            offer: offered(),
+            title: None,
+            body: Vec::new(),
+            continues: None,
+        }
+    }
+}
+
+/// One part of a pull request's description.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReviewBodyPart {
+    /// Markdown.
+    pub text: String,
+    /// The code it is about. The part is left out when none of it was
+    /// accepted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<ReviewBodyTarget>,
+}
+
+/// Code of a review that a part of the description is about, as in a flow
+/// node of kind `review`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReviewBodyTarget {
+    /// File path in the review.
+    pub file: String,
+    /// First line (0-based); without one, the whole file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line: Option<usize>,
+    /// Last line (0-based, inclusive); without one, `line`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end_line: Option<usize>,
+    /// The text the lines are of.
+    #[serde(default)]
+    pub side: ReviewSide,
+}
+
+/// The pull request of an earlier review, as `review/resolved` named it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReviewContinues {
+    pub branch: String,
+    pub commit: String,
+    /// Without the one Ruvi gave, it refuses.
+    pub ticket: String,
 }
 
 /// Most characters of [`ReviewProposeParams::list`].
@@ -78,6 +163,9 @@ pub struct ReviewProposeParams {
     pub list: Option<String>,
     /// Per-file edit proposals (at least one).
     pub changes: Vec<ReviewFileChange>,
+    /// The pull request the review can become.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pull_request: Option<ReviewPullRequestPlan>,
 }
 
 /// `review/propose` result.
@@ -98,9 +186,15 @@ pub struct ReviewUpdateParams {
     /// New summary of the proposed change; without one the old one stays.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
-    /// Per-file edit proposals (at least one). A file of the review that is
-    /// left out stays in it, with nothing proposed.
+    /// Per-file edit proposals. A file of the review that is left out stays in
+    /// it, with nothing proposed. With `pull_request` it may be empty, and then
+    /// every file stays as it is.
+    #[serde(default)]
     pub changes: Vec<ReviewFileChange>,
+    /// Replaces what the review said of its pull request; without it that
+    /// stays.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pull_request: Option<ReviewPullRequestPlan>,
 }
 
 /// `review/focus` parameters (Plugin → Ruvi): move the active review view to a
@@ -149,8 +243,12 @@ pub struct ReviewAppliedFile {
     /// Buffer version after applying accepted hunks.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub version: Option<u64>,
-    /// Whether the file went to the trash, because the user accepted its
-    /// deletion.
+    /// What the review accepted, whole and with `\n` line ends, when it went to
+    /// a pull request and not to the user's file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    /// Whether the user accepted the file's deletion: it went to the trash, or
+    /// is deleted in the pull request.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub deleted: bool,
     /// Number of hunks accepted in this file.
@@ -191,6 +289,28 @@ pub struct ReviewResolvedParams {
     /// Per-file breakdown of accepted and rejected hunks.
     #[serde(default)]
     pub applied: Vec<ReviewAppliedFile>,
+    /// Where the accepted code went, when it didn't go to the user's files:
+    /// those are as they were.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pull_request: Option<ReviewPullRequest>,
+}
+
+/// The branch on GitHub that holds a review's accepted code, for a pull
+/// request.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReviewPullRequest {
+    /// `owner/name` on GitHub.
+    pub repository: String,
+    /// The branch the pull request is for.
+    pub base: String,
+    /// The new branch.
+    pub branch: String,
+    /// Its commit.
+    pub commit: String,
+    /// Shows Ruvi later that it made this branch for this plugin. Its text
+    /// means nothing else.
+    pub ticket: String,
 }
 
 /// `review/undone` notification (Ruvi → Plugin): the user undid code they

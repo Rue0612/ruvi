@@ -36,7 +36,8 @@ const NEXT_KEY: &str = "]c";
 pub(super) const OPEN_ELSEWHERE: &str = "is open as another file: a `list` can't change it";
 
 /// The name of one text in `params`, when they are a list. Refuses a name
-/// that can't be shown, and the changes of [`check_changes`].
+/// that can't be shown, the changes of [`check_changes`], and a plan for a pull
+/// request.
 pub(super) fn list_name(params: &ReviewProposeParams) -> Result<Option<String>, ResponseError> {
     let Some(name) = params.list.as_deref() else {
         return Ok(None);
@@ -49,6 +50,9 @@ pub(super) fn list_name(params: &ReviewProposeParams) -> Result<Option<String>, 
         )));
     }
     check_changes(&params.changes)?;
+    if params.pull_request.is_some() {
+        return Err(invalid("a `list` can't become a pull request"));
+    }
     Ok(Some(shown.to_owned()))
 }
 

@@ -9,6 +9,7 @@ use ruvi_modal::keymap_spec::DefaultBinding;
 use super::host_ui::{PluginUi, not_applied};
 use super::review::{going_files, unsaved_files};
 use super::review_list::LeftOut;
+use super::review_pull::PullRequest;
 use super::review_runs::{RunningFile, running_files};
 
 /// Accepts the hunk under the cursor.
@@ -31,6 +32,10 @@ pub(crate) const REJECT_HUNK_BECAUSE: &str = "review.reject_hunk_because";
 /// Rejects the file on screen with the reason that follows
 /// (`:reviewrejectfile {reason}`).
 pub(crate) const REJECT_FILE_BECAUSE: &str = "review.reject_file_because";
+/// Names the pull request of the review (`:reviewtitle {title}`).
+pub(crate) const SET_TITLE: &str = "review.set_title";
+/// What the command line starts with for it.
+pub(crate) const SET_TITLE_PREFILL: &str = "reviewtitle ";
 
 const fn key(keys: &'static str, action: &'static str, desc: &'static str) -> DefaultBinding {
     DefaultBinding {
@@ -69,7 +74,8 @@ pub(super) const NO_HUNK: &str = "No change under the cursor (]c goes to the nex
 /// Whether `id` is one of the review commands.
 #[must_use]
 pub(crate) fn is_review_command(id: &str) -> bool {
-    KEYS.iter().any(|k| k.action == id) || [REJECT_HUNK_BECAUSE, REJECT_FILE_BECAUSE].contains(&id)
+    KEYS.iter().any(|k| k.action == id)
+        || [REJECT_HUNK_BECAUSE, REJECT_FILE_BECAUSE, SET_TITLE].contains(&id)
 }
 
 /// A review as it was when a question about it opened. An update in between
@@ -80,8 +86,14 @@ pub(crate) struct ReviewAt {
     revision: u64,
 }
 
+impl ReviewAt {
+    pub(super) const fn id(self) -> u64 {
+        self.id
+    }
+}
+
 /// Told when the answered question was about an older state of the review.
-const REVIEW_CHANGED: &str = "The review changed meanwhile: look at it again";
+pub(super) const REVIEW_CHANGED: &str = "The review changed meanwhile: look at it again";
 
 /// What a review command needs from the host after it ran.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -115,6 +127,10 @@ pub(crate) enum ReviewCommand {
         answers: Option<Tally>,
         /// Whether no key asked for the question.
         by_itself: bool,
+        /// What the review can become instead of a change of the user's
+        /// files (decision 0122). It leaves the computer, so this is always
+        /// asked about.
+        pull: Option<Box<PullRequest>>,
     },
 }
 
@@ -160,8 +176,12 @@ impl PluginUi {
         let Some(review) = self.reviews.in_tab(editor.active_tab_id()) else {
             return ReviewCommand::Done(Some(NO_REVIEW.to_owned()));
         };
+        if let Some(refused) = self.refuse_while_sent(review) {
+            return refused;
+        }
         match id {
             FINISH => return self.ask_or_finish(review, editor, false),
+            SET_TITLE => return self.title_review(review, args, editor),
             QUIT => {
                 self.cancel_review(review, editor);
                 return ReviewCommand::Done(None);
@@ -206,9 +226,10 @@ impl PluginUi {
         ReviewCommand::Done(None)
     }
 
-    /// Applies review `review`, or asks first when an accepted file can run
-    /// on its own or goes to the trash, when a change has no answer, and
-    /// always `after_last`, when no key asked to finish.
+    /// Applies review `review`, or asks first: when an accepted file can run
+    /// on its own or goes to the trash, when a change has no answer, when the
+    /// review can become a pull request, and always `after_last`, when no key
+    /// asked to finish.
     pub(super) fn ask_or_finish(
         &mut self,
         review: u64,
@@ -217,18 +238,29 @@ impl PluginUi {
     ) -> ReviewCommand {
         // The user's last edits count too.
         let _ = self.sync_reviews(editor);
-        if let Some(why) = self.reviews.blocked(review, editor) {
+        let pull = self.pull_request(review).map(Box::new);
+        let only_there = pull.as_ref().is_some_and(|pull| pull.continued.is_some());
+        if !only_there && let Some(why) = self.reviews.blocked(review, editor) {
             return ReviewCommand::Done(Some(not_applied(&why)));
         }
         let asked = self.reviews.store.get_mut(review).map(|s| {
             let tally = Some(Tally::of(s)).filter(|tally| after_last || tally.pending > 0);
             let unsaved = unsaved_files(s, editor);
-            (at(s), running_files(s), going_files(s), unsaved, tally)
+            // On GitHub the whole project counts.
+            let root = pull.as_ref().map_or(&*s.root, |pull| pull.to.root());
+            (
+                at(s),
+                running_files(s, root),
+                going_files(s),
+                unsaved,
+                tally,
+            )
         });
         match asked {
             Some((review, files, going, unsaved, answers))
                 if !(files.is_empty() && going.is_empty() && unsaved.is_empty())
-                    || answers.is_some() =>
+                    || answers.is_some()
+                    || pull.is_some() =>
             {
                 ReviewCommand::ConfirmFinish {
                     review,
@@ -237,6 +269,7 @@ impl PluginUi {
                     unsaved,
                     answers,
                     by_itself: after_last,
+                    pull,
                 }
             }
             _ => ReviewCommand::Done(self.finish_review(review, editor)),
@@ -250,13 +283,14 @@ impl PluginUi {
         review: ReviewAt,
         editor: &mut EditorState,
     ) -> Option<String> {
+        let _ = self.sync_reviews(editor);
         if !self.is_current(review) {
             return Some(REVIEW_CHANGED.to_owned());
         }
         self.finish_review(review.id, editor)
     }
 
-    fn is_current(&self, review: ReviewAt) -> bool {
+    pub(super) fn is_current(&self, review: ReviewAt) -> bool {
         let mut sessions = self.reviews.store().sessions().iter();
         sessions.any(|s| at(s) == review)
     }

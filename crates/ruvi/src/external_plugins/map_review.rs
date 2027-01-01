@@ -26,7 +26,7 @@ use super::map_tab::{MapTab, bar_area};
 use super::map_whole::bar_keys;
 use super::review::PluginReviews;
 use super::review_actions::{
-    ACCEPT_HUNK, FINISH, QUIT, REJECT_HUNK, REJECT_HUNK_BECAUSE, ReviewCommand,
+    ACCEPT_HUNK, FINISH, QUIT, REJECT_HUNK, REJECT_HUNK_BECAUSE, ReviewCommand, SET_TITLE,
 };
 use super::review_reasons::{NEEDS_REASON, REJECT_HUNK_PREFILL};
 
@@ -155,8 +155,12 @@ impl PluginUi {
         review: u64,
         editor: &mut EditorState,
     ) -> ReviewCommand {
+        if let Some(refused) = self.refuse_while_sent(review) {
+            return refused;
+        }
         match id {
             FINISH => return self.ask_or_finish(review, editor, false),
+            SET_TITLE => return self.title_review(review, args, editor),
             QUIT => {
                 self.cancel_review(review, editor);
                 return ReviewCommand::Done(None);

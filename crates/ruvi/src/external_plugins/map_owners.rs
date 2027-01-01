@@ -77,7 +77,7 @@ pub(super) struct Asking<'a> {
 
 /// Whether `target` names file `path` of a review, in full or from the
 /// project's folder.
-fn names(target: &Path, path: &Path) -> bool {
+pub(super) fn names(target: &Path, path: &Path) -> bool {
     path == target || path.ends_with(target)
 }
 

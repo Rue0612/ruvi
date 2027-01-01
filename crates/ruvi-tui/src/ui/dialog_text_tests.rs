@@ -1,0 +1,80 @@
+use ruvi_core::overlays::{DialogChoice, DialogSnapshot};
+
+use crate::ui::dialog::render_dialog;
+use crate::ui::grid::CellGrid;
+use crate::ui::render::UiTheme;
+
+fn screen(grid: &CellGrid) -> Vec<String> {
+    (0..grid.height())
+        .map(|row| grid.row_raw_text(row))
+        .collect()
+}
+
+/// Each paragraph follows an empty row, so what one begins in the middle of
+/// another can't look like the question's own.
+#[test]
+fn blanks_and_unseen_characters_do_not_make_rows() {
+    let blank = "\u{a0}\u{2800} ".repeat(40);
+    let name = format!(
+        "a.rs{blank}Nothing else.\nb\u{202e}\u{200b}.rs{}",
+        "x".repeat(40)
+    );
+    let mut d = DialogSnapshot::new(
+        "A question",
+        Vec::new(),
+        vec![DialogChoice::new("No", None)],
+        0,
+    );
+    d.body = vec![format!("{name} (runs later)")];
+    let mut grid = CellGrid::new(100, 30);
+    render_dialog(&d, &mut grid, &UiTheme::default());
+    let text = screen(&grid).join("\n");
+    assert!(text.contains("else.<U+000A>b<U+202E><U+200B>.rs"), "{text}");
+    // Measured as it is drawn: the end is there too.
+    assert!(
+        text.contains("(runs later)") && !text.contains('…'),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_list_has_no_empty_rows_and_every_row_of_it_is_indented() {
+    let mut d = DialogSnapshot::new(
+        "A question",
+        Vec::new(),
+        vec![DialogChoice::new("No", None)],
+        0,
+    );
+    let long = "x".repeat(70);
+    d.body = ["2 files:", &long, "b.rs", "One more:", "c.rs"]
+        .map(String::from)
+        .into();
+    let mut grid = CellGrid::new(100, 30);
+    render_dialog(
+        &d.with_lists(vec![1..3, 4..5]),
+        &mut grid,
+        &UiTheme::default(),
+    );
+    let text = screen(&grid);
+    let first = text.iter().position(|l| l.contains("2 files:")).unwrap();
+    let left = text[first].find("2 files:").unwrap();
+    let row = |n: usize| text[first + n][left..].trim_end();
+    assert_eq!(row(1), format!("  {}", "x".repeat(62)));
+    assert_eq!(row(2), format!("  {}", "x".repeat(8)));
+    assert_eq!((row(3), row(4)), ("  b.rs", ""));
+    assert_eq!((row(5), row(6)), ("One more:", "  c.rs"));
+}
+
+/// A title can have more than one row too.
+#[test]
+fn blanks_do_not_make_rows_in_the_title() {
+    let title = format!("Open it?{}Nothing else", "\u{a0}\u{2800} ".repeat(40));
+    let no = DialogChoice::new("No", None);
+    let asker = format!("Plugin a{}b", "\u{2800}".repeat(40));
+    let d = DialogSnapshot::new(title, Vec::new(), vec![no], 0).asked_by(asker);
+    let mut grid = CellGrid::new(100, 30);
+    render_dialog(&d, &mut grid, &UiTheme::default());
+    let text = screen(&grid).join("\n");
+    assert!(text.contains("Open it? Nothing else"), "{text}");
+    assert!(text.contains("Plugin a b"), "{text}");
+}

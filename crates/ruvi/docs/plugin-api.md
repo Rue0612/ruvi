@@ -447,6 +447,7 @@ rules = { file = "~/rules.md" }
 - `-32803` — The request failed, or is busy
 - `-32010` — Capability not granted, or the user said no
 - `-32011` — The buffer changed since `version`: read it again
+- `-32012` — The review can't continue that pull request: propose it against the user's files
 
 ### Ruvi → plugin
 
@@ -467,8 +468,8 @@ rules = { file = "~/rules.md" }
 - `ui/input/key` — `{ "input", "action" }`. The user pressed one of the box's `keys`
 - `home/action` — `{ "tab", "action" }`. The user chose a menu line of a home tab
 - `ui/input/closed` — `{ "input" }`. Its tab closed
-- `review/resolved` — `{ "review", "decision": "accepted"|"partial"|"rejected", "applied": [{ "path"?, "buffer"?, "version"?, "deleted"?, "acceptedHunks", "rejectedHunks", "rejectionReasons"?: [{ "baseLine", "baseLines", "reason" }] }] }`. `baseLine` is the hunk's first line before the change (starting at 1), `baseLines` how many it replaces, and `reason` the user's words (1000 characters at most). `deleted: true` means the file went to the trash
-- `review/undone` — `{ "review", "files": [{ "path", "buffer"?, "undone" }] }`. After `review/resolved`, accepted code left the user's files (`undone: true`: they undid it, or closed or reloaded the file unsaved) or came back (`false`: they redid it). Without `buffer` the file is closed
+- `review/resolved` — `{ "review", "decision": "accepted"|"partial"|"rejected", "applied": [{ "path"?, "buffer"?, "version"?, "deleted"?, "acceptedHunks", "rejectedHunks", "rejectionReasons"?: [{ "baseLine", "baseLines", "reason" }], "text"? }], "pullRequest"?: { "repository", "base", "branch", "commit", "ticket" } }`. `baseLine` is the hunk's first line before the change (starting at 1), `baseLines` how many it replaces, and `reason` the user's words (1000 characters at most). `deleted: true` means the file went to the trash. With `pullRequest`, the accepted changes are in `commit`, on the new branch `branch` of `repository` (`owner/name`), and **not** in the user's files. `text` is then what the review accepted of each file, whole and with `\n` line ends, and `deleted: true` a deletion in the pull request (`Pull requests of a review` below)
+- `review/undone` — `{ "review", "files": [{ "path", "buffer"?, "undone" }] }`. After `review/resolved`, accepted code left the user's files (`undone: true`: they undid it, or closed or reloaded the file unsaved) or came back (`false`: they redid it, or went back to that text). Without `buffer` the file is closed
 
 All but the first two are notifications. A plugin that isn't running misses them.
 
@@ -516,8 +517,8 @@ All but the first two are notifications. A plugin that isn't running misses them
 | `ui/flow/update` | `ui` | `{ "flow", "title"?, "nodes"?, "edges"?, "upsertNodes"?, "upsertEdges"?, "removeNodes"?, "removeEdges"?: [{ "from", "to" }], "active"?, "mode"?, "filters"?, "activeFilter"?, "groups"?, "columns"?, "summary"? }` → `null` |
 | `ui/flow/focus` | `ui` | `{ "flow", "node"?, "mode"? }` → `null` |
 | `ui/flow/close` | `ui` | `{ "flow" }` → `null` |
-| `review/propose` | `review` + `project-read` | `{ "title"?, "description"?, "layout"?: "side_by_side"\|"inline", "list"?, "changes": [{ "path"? \| "buffer"?, "version"?, "edits": [...] } \| { "path", "delete": true }] }` → `{ "review" }` |
-| `review/update` | `review` + `project-read` | `{ "review", "description"?, "changes": [...] }` → `null`. Proposes an open review again, against the user's files as they are now. Edits of the proposal stay, and so does the answer to each change that still does the same in the same place; the others wait again. A file left out stays, with nothing proposed |
+| `review/propose` | `review` + `project-read` | `{ "title"?, "description"?, "layout"?: "side_by_side"\|"inline", "list"?, "changes": [{ "path"? \| "buffer"?, "version"?, "edits": [...] } \| { "path", "delete": true }], "pullRequest"? }` → `{ "review" }` |
+| `review/update` | `review` + `project-read` | `{ "review", "description"?, "changes"?: [...], "pullRequest"? }` → `null`. Proposes an open review again, against the user's files as they are now. Edits of the proposal stay, and so does the answer to each change that still does the same in the same place; the others wait again. A file left out stays, with nothing proposed |
 | `review/focus` | `review` | `{ "review", "file"?, "hunk"?, "layout"?, "note"? }` → `null` |
 | `packages/list` | `packages-read` | → `{ "packages": [{ "kind", "name", "status", "installed"?, "wanted"? }] }` |
 | `packages/run` | `packages-write` | `{ "op": "install"\|"update"\|"remove"\|"rollback", "kind": "grammar"\|"server"\|"plugin", "names": [...] }` → `{ "changes": [{ "name", "ok", "message" }] }` |
@@ -767,11 +768,35 @@ A flow is a graph of cards, for a tour or a review:
 
 ### Reviews
 
-`review/propose` shows edits as a diff in its own tab, which opens behind the current one: a message says so, and the user goes there when they want (`review/focus` takes them when they open it). The user accepts or rejects each change, and can edit the proposal first; nothing is written until they finish, and nothing at all while a file with accepted changes is no longer what it was at `review/propose`, or is read-only. Finishing writes every file with accepted changes, also the ones the user has open. If one has unsaved changes of the user, Ruvi asks first and saves them too. Only a buffer without a file, or with one outside those folders, is left for the user to save. Keys: `:help keys`, Plugin review. Paths must be in the project, the data directory or a tab the plugin opened. A change to Git's own files (anything in `.git`, or in a repository's data under another name) refuses the whole review with `-32010`, also by `buffer`. A change with `"delete": true` deletes a file: it has no `edits` or `buffer`, its path can't go through a link, and the file can't have unsaved changes. The user reads its old text and answers it like any change, and it goes to the trash only when they finish. A rename is a new file and a deletion. `layout` is the view it opens in. A `ui/flow/open` that points into a review doesn't move the user either. The plugin then gets `review/resolved`, and `review/undone` each time the user undoes or redoes what they accepted.
+`review/propose` shows edits as a diff in its own tab, which opens behind the current one: a message says so, and the user goes there when they want (`review/focus` takes them when they open it). The user accepts or rejects each change, and can edit the proposal first; nothing is written until they finish, and nothing at all while a file with accepted changes is no longer what it was at `review/propose`, or is read-only. In a project on GitHub, the user can send the accepted changes there as a pull request instead, and their files stay as they are. Otherwise, finishing writes every file with accepted changes, also the ones the user has open. If one has unsaved changes of the user, Ruvi asks first and saves them too. Only a buffer without a file, or with one outside those folders, is left for the user to save. Keys: `:help keys`, Plugin review. Paths must be in the project, the data directory or a tab the plugin opened. A change to Git's own files (anything in `.git`, or in a repository's data under another name) refuses the whole review with `-32010`, also by `buffer`. A change with `"delete": true` deletes a file: it has no `edits` or `buffer`, its path can't go through a link, and the file can't have unsaved changes. The user reads its old text and answers it like any change, and it goes to the trash only when they finish. A rename is a new file and a deletion. `layout` is the view it opens in. A `ui/flow/open` that points into a review doesn't move the user either. The plugin then gets `review/resolved`, and `review/undone` each time the user undoes or redoes what they accepted.
 
 The proposed text on screen is the user's: `editor/edit` and `editor/stream/open` answer `-32010` on it. A plugin changes its proposal with `review/update`.
 
-With `list`, the changes are texts to keep or leave out, such as notes, and not code. `list` is what one is called, in the singular and at most 24 characters (`"note"`). The lines the file has already are the headings, and the text added under each is one item: a file with `Note 1 of 2` and `Note 2 of 2`, with a note added under each. Ruvi shows plain text the user can edit, with no diff: each heading is a rule that says `✓ kept`, `✗ left out` or `not kept yet`, the first line under it is bold, and the keys are at the bottom. Leaving one out asks for no reason: `rejectionReasons` in `review/resolved` names each one left out by its line, with an empty `reason`. One that is neither kept nor left out isn't there, nor is any when the user quits. The user can edit or delete a heading too, and its text then waits for an answer again, so check what comes back. The file isn't left open once the review finishes, so you may delete it. An older Ruvi ignores `list` and shows a diff. It can't delete files. Its files are in your data directory and named by `path`: any other file needs a review with its diff, and so does one that is open by another name of the same file on disk.
+With `list`, the changes are texts to keep or leave out, such as notes, and not code. `list` is what one is called, in the singular and at most 24 characters (`"note"`). The lines the file has already are the headings, and the text added under each is one item: a file with `Note 1 of 2` and `Note 2 of 2`, with a note added under each. Ruvi shows plain text the user can edit, with no diff: each heading is a rule that says `✓ kept`, `✗ left out` or `not kept yet`, the first line under it is bold, and the keys are at the bottom. Leaving one out asks for no reason: `rejectionReasons` in `review/resolved` names each one left out by its line, with an empty `reason`. One that is neither kept nor left out isn't there, nor is any when the user quits. The user can edit or delete a heading too, and its text then waits for an answer again, so check what comes back. The file isn't left open once the review finishes, so you may delete it. An older Ruvi ignores `list` and shows a diff. It can't delete files or become a pull request. Its files are in your data directory and named by `path`: any other file needs a review with its diff, and so does one that is open by another name of the same file on disk.
+
+### Pull requests of a review (`review-pull-request-api`)
+
+In a project on GitHub, the user can send what they accepted as a pull request (`:help review-pull-request`). `review/propose` and `review/update` say what goes in it:
+
+```json
+"pullRequest": {
+  "offer": true,
+  "title": "Count words split by any space",
+  "body": [
+    { "text": "Tabs and line breaks count too." },
+    { "text": "`count_words` uses `split_whitespace`.",
+      "target": { "file": "src/lib.rs", "line": 2, "endLine": 4, "side": "new" } }
+  ],
+  "continues": { "branch": "ruvi/count-words", "commit": "…", "ticket": "…" }
+}
+```
+
+- **All of it is optional.** `offer: false` never offers one, so the accepted code always goes to the user's files. Without `title` it is the review's, and the user can change it.
+- **`body`:** parts in Markdown, with an empty line between them. A part whose `target` meets no accepted change is left out.
+- **In `review/update`** it replaces what was said before, and `changes` can then be left out: files and answers stay.
+- **`continues`:** adds this review to an earlier pull request. Send back the `branch`, `commit` and `ticket` of its last `review/resolved`. A ticket works only for the plugin, repository, branch and commit it was made for, and holds which text of each file was accepted, in all the reviews of the pull request. It grows with the number of files. Ruvi may still start a new branch, when that one was merged: keep what the next `review/resolved` says.
+- **`base` of a change:** the user's files don't have the earlier code, so give the text the change starts from: the `text` of the last `review/resolved` for that file, as `"base": { "text": "…" }`. Any other text is refused with `-32012`. `"base": {}` means that there is no such file. It goes only by `path`, only with `continues`, and `edits` count in it. The review shows only what is new, and can't be written to the user's files.
+- **A pull request in conflict:** with `continues`, leave `base` out of a file that an earlier review of it changed. The change then starts from the user's file, and says what the file becomes on the newest default branch: Ruvi merges that branch into the pull request's, with this text for the file. The user has to have pulled it. Do so for every file that doesn't fit: Ruvi refuses to send while another one doesn't.
 
 ### Editor access
 

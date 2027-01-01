@@ -96,3 +96,9 @@ mod unix {
         let _ = emulate_default_handler(SIGTERM);
     }
 }
+
+/// Ends the programs that still run, and deletes what they worked on.
+pub(crate) fn leave_nothing() {
+    ruvi_core::timed::end_all();
+    ruvi_core::pull_request::discard_all();
+}

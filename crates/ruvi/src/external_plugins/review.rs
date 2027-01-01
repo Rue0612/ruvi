@@ -11,6 +11,7 @@ use ruvi_core::disk_base::DiskBase;
 use ruvi_core::editor::{BufferId, EditorState};
 use ruvi_core::git_internals::is_git_internal;
 use ruvi_core::io;
+use ruvi_core::pull_request::Tickets;
 use ruvi_core::review::{
     ReviewDecision as CoreDecision, ReviewFile, ReviewLayout as CoreLayout, ReviewSession,
     ReviewStore,
@@ -21,12 +22,13 @@ use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
 use ruvi_protocols::plugin::{
     BufferRef, PERMISSION_DENIED, ReviewAppliedFile, ReviewDecision, ReviewFileChange,
     ReviewFocusParams, ReviewId, ReviewLayout, ReviewProposeParams, ReviewProposeResult,
-    ReviewResolvedParams, STALE_VERSION, TextEdit,
+    ReviewPullRequestPlan, ReviewResolvedParams, STALE_VERSION, TextEdit,
 };
 
 use super::editor::{MAX_EDITS_PER_CALL, byte_at};
 use super::invalid;
 use super::review_list::{ListKeys, check_files, close_unseen, list_name};
+use super::review_pull::check_bases;
 use super::review_view::ReviewView;
 use super::roots::{Root, lead};
 
@@ -53,6 +55,15 @@ pub(crate) struct PluginReviews {
     trashed: Vec<PathBuf>,
     /// Buffers whose file a review wrote, until the event loop takes them.
     saved: Vec<BufferId>,
+    /// `review_pull_request` in `config.toml`.
+    pub(super) pull_requests: bool,
+    pub(super) tickets: Tickets,
+    /// What the plugins said of the pull requests, by review id.
+    pub(super) plans: BTreeMap<u64, ReviewPullRequestPlan>,
+    /// What each review on its way to GitHub will be, by review id.
+    pub(super) sending: BTreeMap<u64, ResolvedReview>,
+    /// What the user called the pull requests, by review id.
+    pub(super) titles: BTreeMap<u64, String>,
     /// The keys shown under a list of texts, and the revision of the keymaps
     /// they were read from.
     pub(super) list_keys: Option<(u64, ListKeys)>,
@@ -72,6 +83,7 @@ impl PluginReviews {
         if params.changes.is_empty() {
             return Err(invalid("review/propose requires at least one file change"));
         }
+        let earlier = self.earlier(plugin, allowed_roots, params.pull_request.as_ref())?;
         let list = list_name(params)?;
         let files = params
             .changes
@@ -82,6 +94,7 @@ impl PluginReviews {
         if list.is_some() {
             check_files(&files, editor)?;
         }
+        check_bases(&files, earlier.as_ref())?;
         let title = params
             .title
             .as_deref()
@@ -100,6 +113,7 @@ impl PluginReviews {
             list,
             ..ReviewSession::default()
         });
+        self.plan(id, params.pull_request.as_ref());
         self.open_view(editor, id);
         Ok(ReviewProposeResult {
             review: ReviewId(id),
@@ -157,11 +171,7 @@ impl PluginReviews {
         trash_accepted(session, self.trash, editor, &mut self.trashed)?;
         let session = self.store.remove(id).expect("session just validated");
         self.close_view(editor, id);
-        let decision = match session.summary_decision() {
-            CoreDecision::Accepted => ReviewDecision::Accepted,
-            CoreDecision::Partial => ReviewDecision::Partial,
-            CoreDecision::Rejected => ReviewDecision::Rejected,
-        };
+        let decision = decision_of(&session);
         let mut applied = plans
             .iter()
             .zip(&session.files)
@@ -177,6 +187,7 @@ impl PluginReviews {
                 review: ReviewId(session.id),
                 decision,
                 applied,
+                pull_request: None,
             },
         })
     }
@@ -195,6 +206,7 @@ impl PluginReviews {
                 accepted_hunks: 0,
                 rejected_hunks: f.hunks.len(),
                 rejection_reasons: Vec::new(),
+                text: None,
             })
             .collect();
         Some(ResolvedReview {
@@ -203,6 +215,7 @@ impl PluginReviews {
                 review: ReviewId(session.id),
                 decision: ReviewDecision::Rejected,
                 applied,
+                pull_request: None,
             },
         })
     }
@@ -258,6 +271,9 @@ fn prepare_review_file(
     editor: &EditorState,
     allowed_roots: &[Root],
 ) -> Result<ReviewFile, ResponseError> {
+    if let Some(base) = &change.base {
+        return base::prepare(idx, change, base, allowed_roots);
+    }
     if change.delete {
         return delete::prepare(idx, change, editor, allowed_roots);
     }
@@ -430,6 +446,15 @@ const fn from_proto_layout(layout: ReviewLayout) -> CoreLayout {
     }
 }
 
+/// The decision on the whole of `session`, as `review/resolved` says it.
+pub(super) fn decision_of(session: &ReviewSession) -> ReviewDecision {
+    match session.summary_decision() {
+        CoreDecision::Accepted => ReviewDecision::Accepted,
+        CoreDecision::Partial => ReviewDecision::Partial,
+        CoreDecision::Rejected => ReviewDecision::Rejected,
+    }
+}
+
 fn stale(msg: impl Into<String>) -> ResponseError {
     ResponseError::new(STALE_VERSION, msg)
 }
@@ -445,9 +470,11 @@ use undone::AcceptedFile;
 
 #[path = "review_apply.rs"]
 mod apply;
-pub(super) use apply::unsaved_files;
 use apply::{execute_apply, plan_apply, save_accepted};
+pub(super) use apply::{rejection_reasons, unsaved_files};
 
+#[path = "review_base.rs"]
+mod base;
 #[path = "review_delete.rs"]
 mod delete;
 pub(super) use delete::going_files;

@@ -4,10 +4,11 @@
 use ruvi_core::editor::EditorState;
 use ruvi_core::review::ReviewFile;
 use ruvi_protocols::jsonrpc::ResponseError;
-use ruvi_protocols::plugin::{ReviewFileChange, ReviewUpdateParams};
+use ruvi_protocols::plugin::{ReviewBase, ReviewFileChange, ReviewUpdateParams};
 
 use super::super::invalid;
 use super::super::review_list::{check_changes, check_files};
+use super::super::review_pull::check_bases;
 use super::super::roots::Root;
 use super::{PluginReviews, prepare_review_file};
 
@@ -32,17 +33,29 @@ impl PluginReviews {
         editor: &mut EditorState,
         allowed_roots: &[Root],
     ) -> Result<(), ResponseError> {
-        if params.changes.is_empty() {
+        let plan = params.pull_request.as_ref();
+        if params.changes.is_empty() && plan.is_none() {
             return Err(invalid("review/update requires at least one file change"));
         }
+        let id = params.review.0;
+        let unknown = || invalid(format!("no review {id} owned by plugin `{plugin}`"));
+        let mut sessions = self.store.sessions().iter();
+        let own = sessions.find(|s| s.id == id && s.plugin == plugin);
+        if own.ok_or_else(unknown)?.list.is_some() && plan.is_some() {
+            return Err(invalid("a `list` can't become a pull request"));
+        }
+        let plan = plan.or(self.plans.get(&id)).cloned();
+        let earlier = self.earlier(plugin, allowed_roots, plan.as_ref())?;
         // The user's last edits count too.
         let _ = self.sync(editor);
-        let id = params.review.0;
-        let session = self
-            .store
-            .get_mut(id)
-            .filter(|s| s.plugin == plugin)
-            .ok_or_else(|| invalid(format!("no review {id} owned by plugin `{plugin}`")))?;
+        let session = self.store.get_mut(id).ok_or_else(unknown)?;
+        if params.changes.is_empty() {
+            check_bases(&session.files, earlier.as_ref())?;
+            // A question on screen may show what it was.
+            session.revision += 1;
+            self.plan(id, plan.as_ref());
+            return Ok(());
+        }
         if session.list.is_some() {
             check_changes(&params.changes)?;
         }
@@ -66,6 +79,7 @@ impl PluginReviews {
             files.push(file);
         }
         files.append(&mut fresh);
+        check_bases(&files, earlier.as_ref())?;
         session.files = files;
         session.revision += 1;
         if params.description.is_some() {
@@ -74,6 +88,7 @@ impl PluginReviews {
         if let Some(view) = self.views.get_mut(&id) {
             view.update(editor, session, &same)?;
         }
+        self.plan(id, plan.as_ref());
         let _ = self.sync(editor);
         Ok(())
     }
@@ -87,6 +102,9 @@ fn nothing(old: &ReviewFile) -> ReviewFileChange {
         version: None,
         edits: Vec::new(),
         delete: false,
+        base: old.given_base.then(|| ReviewBase {
+            text: Some(old.before_text()),
+        }),
     }
 }
 

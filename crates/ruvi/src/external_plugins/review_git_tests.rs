@@ -25,6 +25,7 @@ fn change(path: Option<&str>, buffer: Option<u64>) -> ReviewFileChange {
             end: Position { line: 0, col: 0 },
             text: "NEW\n".to_owned(),
         }],
+        base: None,
     }
 }
 
@@ -51,6 +52,7 @@ fn propose(
         description: None,
         layout: ReviewLayout::SideBySide,
         changes,
+        pull_request: None,
         list: None,
     };
     let mut reviews = PluginReviews::default();

@@ -1,5 +1,6 @@
 //! Tests for how the choice dialog is drawn, and which of it the user saw.
 
+use super::text::DIALOG_DANGER;
 use super::*;
 use crate::ui::block::BAR;
 use ruvi_core::overlays::{DialogInput, DialogOutcome};
