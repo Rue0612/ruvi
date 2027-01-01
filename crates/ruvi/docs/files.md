@@ -33,7 +33,7 @@ A file with errors or warnings has the `•` of the editor before that mark, in 
 - `R` — Refresh
 - `\` / `q` — Close
 - `<Esc>` — Clear the filter or the message; with neither, leave the sidebar or close the box
-- A right click — A menu with these actions for that entry
+- `m` or a right click — A menu with these actions for that entry
 
 ## File Picker (`<leader>sf`)
 
@@ -126,15 +126,17 @@ Every tab, chats and help included, the one used last first. The current tab is 
 - `x` — Save and close the tab
 - `/` — Search. `<Esc>` goes back to choosing
 - `q` / `<Esc>` / `<C-c>` — Close the list
-- A right click — A menu with these actions for that tab
+- `m` or a right click — A menu with these actions for that tab
 
-The keys that choose can be changed under `[keymaps.tab_list]` (`:help config`, Keymaps), with the commands `tab_list.go`, `tab_list.close`, `tab_list.save_close`, `tab_list.search`, `tab_list.down`, `tab_list.up` and `tab_list.leave`.
+The keys that choose can be changed under `[keymaps.tab_list]` (`:help config`, Keymaps), with the commands `tab_list.go`, `tab_list.close`, `tab_list.save_close`, `tab_list.search`, `tab_list.menu`, `tab_list.down`, `tab_list.up` and `tab_list.leave`.
 
-## Right Click
+## Right Click (`right-click`, `<leader>m`)
 
-A right click opens a menu at the pointer on a file tree entry, a tab of the tabline, a row of the open tabs, the text of a window, a plugin's chat or a map. Press the key shown beside an action, click it, or move with `j` / `k` and `<CR>`. `<Esc>` or a click beside the menu leaves it.
+A right click opens a menu of actions at the pointer, on a file tree entry, a tab of the tabline, a row of the open tabs, the text of a window, a plugin's chat or a map. Press the key shown beside an action, click it, or move with `j` / `k` and `<CR>`. `<Esc>` or a click beside the menu leaves it.
 
-In a window, the cursor first goes where you clicked, unless text is selected. The actions on text type their keys: `p` pastes, `y` and `d` copy and cut a selection. A file with a language also lists `gd`, `grr`, `grn`, `gra` and `K`. In a chat, the message you click is selected and the menu lists what its keys do: open, copy and mark it, then write, show it on the map and what waits for you. On the text box or an empty part of the chat only the second group is there.
+Without the mouse, `<leader>m` in Normal and Visual mode opens the same menu at the cursor, or at the message or card selected in a chat or a map. In the file tree and the open tabs the key is `m`. The commands are `context_menu.open`, `file_tree.menu` and `tab_list.menu` (`:help config`, Keymaps). The menu opens under that row, or over it when there is no room. On a small screen, long labels are cut, and a menu that is taller than the screen scrolls: `▲` and `▼` say that there is more.
+
+With the mouse, in a window, the cursor first goes where you clicked, unless text is selected. The actions on text type their keys: `p` pastes, `y` and `d` copy and cut a selection. A file with a language also lists `gd`, `grr`, `grn`, `gra` and `K`. In a chat, the message you click is selected and the menu lists what its keys do: open, copy and mark it, then write, show it on the map and what waits for you. On the text box or an empty part of the chat only the second group is there.
 
 On a map, the card you click is selected and the menu lists its actions, under the headings the plugin gives them, then the map's own (go up, show the whole map, go back). The keys are yours from `[keymaps.chat]` and `[keymaps.map]`; a command with no key is left out.
 

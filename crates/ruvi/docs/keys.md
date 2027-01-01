@@ -18,6 +18,7 @@ Every default key by mode. `<leader>` is Space. Any key here can be changed or d
 - `\` — File tree (`:help file_tree`)
 - `<leader>q` — Diagnostics in the location list (`:help lsp`)
 - `<leader>f` — Format, also in Visual mode (`:help lsp`)
+- `<leader>m` — Open the menu of what is at the cursor, also in Visual mode (`:help right-click`)
 - `<leader>k` — Keep this tab (`:help preview-tab`)
 - `<leader>uw` — Toggle line wrap
 - `<leader>tt` — Open a terminal here (`:help external_terminal`)

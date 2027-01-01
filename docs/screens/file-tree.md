@@ -58,6 +58,7 @@ With `file_tree_layout = "preview"` the box takes most of the screen and stays a
 | `file_tree.activate` | `<CR>` | Open the file or folder |
 | `file_tree.create` / `rename` / `delete` | `a` / `r` / `d` | New, rename, move to the trash |
 | `file_tree.filter` | `/` | Filter |
+| `file_tree.menu` | `m` | Open the entry's [menu](context-menu.md) |
 | `file_tree.leave` | `<C-Right>`, `<C-w>l` | From the sidebar to the code |
 | `file_tree.command_line` | `:` | Open the command line: the box closes, the sidebar stays |
 | `file_tree.close` | `q` | Close |

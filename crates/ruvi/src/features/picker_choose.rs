@@ -1,6 +1,5 @@
 //! A list that opens ready to choose (the open tabs): its keys, set under
-//! `[keymaps.tab_list]`, the search that `/` starts, and the menu of a right
-//! click.
+//! `[keymaps.tab_list]`, the search that `/` starts, and the menu of a row.
 
 use std::cell::Cell;
 
@@ -32,6 +31,7 @@ const GO: &str = "tab_list.go";
 const CLOSE: &str = "tab_list.close";
 const SAVE_CLOSE: &str = "tab_list.save_close";
 const SEARCH: &str = "tab_list.search";
+const OPEN_MENU: &str = "tab_list.menu";
 const DOWN: &str = "tab_list.down";
 const UP: &str = "tab_list.up";
 const LEAVE: &str = "tab_list.leave";
@@ -42,7 +42,7 @@ type Group = (
     &'static [(&'static str, &'static str, &'static str)],
 );
 
-/// What the menu of a right click offers.
+/// What the menu of a row offers.
 const MENU: [Group; 2] = [
     (None, &[("Go to tab", "<CR>", GO)]),
     (
@@ -79,6 +79,7 @@ pub(crate) const KEYS: &[DefaultBinding] = &[
     row("<C-x>", CLOSE, "Close the tab"),
     row("x", SAVE_CLOSE, "Save and close the tab"),
     row("/", SEARCH, "Search the list"),
+    row("m", OPEN_MENU, "Open the tab's menu"),
     row("j", DOWN, "Move down"),
     row("<Down>", DOWN, "Move down"),
     row("<C-n>", DOWN, "Move down"),
@@ -188,11 +189,28 @@ impl Picker {
                 }
             }
             SEARCH => self.choosing.searching = true,
+            OPEN_MENU => self.open_menu(self.selected_at(), cx.term_size),
             DOWN => self.move_selection(1),
             UP => self.move_selection(-1),
             LEAVE => self.close(),
             _ => {}
         }
+    }
+
+    /// Opens the menu of the selected row at `(row, col)`, when there is a row
+    /// and the screen has room.
+    fn open_menu(&mut self, at: (u16, u16), screen: (u16, u16)) {
+        let menu = ContextMenu::new(menu_groups(), at);
+        let fits = context_menu_area(&menu, screen.0, screen.1).is_some();
+        self.choosing.menu = (fits && self.selected < self.len()).then_some(menu);
+    }
+
+    /// The first cell of the selected row, as `(row, col)`.
+    fn selected_at(&self) -> (u16, u16) {
+        let (top, left, _, rows) = self.choosing.list.get();
+        let offset = self.selected.saturating_sub(self.scroll.get());
+        let offset = offset.min(rows.saturating_sub(1));
+        (top + u16::try_from(offset).unwrap_or(0), left)
     }
 
     /// The row of the list under the mouse.
@@ -228,10 +246,7 @@ impl Picker {
                 if let Some(index) = self.row_at(mouse) {
                     self.selected = index;
                     self.choosing.searching = false;
-                    let menu = ContextMenu::new(menu_groups(), at);
-                    if context_menu_area(&menu, cx.term_size.0, cx.term_size.1).is_some() {
-                        self.choosing.menu = Some(menu);
-                    }
+                    self.open_menu(at, cx.term_size);
                 }
                 true
             }

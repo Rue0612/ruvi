@@ -146,6 +146,15 @@ impl ChatTabs {
         Some(chat.marked_blocks().contains(&index))
     }
 
+    /// The screen row of the selection in the chat of the active tab.
+    pub(crate) fn selected_row(&mut self, editor: &mut EditorState) -> Option<u16> {
+        let chat = self.active_mut(editor)?;
+        let _ = chat.selected(editor)?;
+        let area = chat.area(editor);
+        let row = u16::try_from(chat.view.cursor.checked_sub(chat.view.top)?).ok()?;
+        (row < area.height).then_some(area.row + row)
+    }
+
     /// Selects the message on screen row `row` and returns its index.
     fn select_row(&mut self, editor: &mut EditorState, row: u16) -> Option<usize> {
         let chat = self.active_mut(editor)?;

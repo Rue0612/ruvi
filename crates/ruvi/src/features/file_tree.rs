@@ -82,6 +82,8 @@ pub enum FileTreeOutcome {
     OpenFile(PathBuf),
     /// User asked for the `:` command line.
     CommandLine,
+    /// User asked for the selected entry's menu.
+    OpenMenu,
     /// User yanked an entry's path (`y`) for clipboard/register storage.
     YankPath(String),
     /// An entry was renamed or moved on disk.
@@ -202,6 +204,7 @@ pub(crate) const KEYS_POPUP: &[DefaultBinding] = &[
     row(CONTEXT, "x", "file_tree.cut", "Cut entry"),
     row(CONTEXT, "p", "file_tree.paste", "Paste entry"),
     row(CONTEXT, "y", "file_tree.yank_path", "Yank entry path"),
+    row(CONTEXT, "m", "file_tree.menu", "Open the entry's menu"),
     row(
         CONTEXT,
         "H",
@@ -235,7 +238,7 @@ pub struct FileTree {
     clipboard: Option<TreeClipboard>,
     status_message: Option<String>,
     status_is_error: bool,
-    /// The menu of a right click on an entry.
+    /// The menu of an entry.
     menu: Option<ContextMenu>,
     trash_backend: Box<dyn TrashBackend>,
     /// The Git mark of each file shown.
@@ -731,6 +734,7 @@ impl FileTree {
                 }
             }
             "file_tree.paste" => self.execute_paste(),
+            "file_tree.menu" => FileTreeOutcome::OpenMenu,
             "file_tree.yank_path" => {
                 if let Some(entry) = self.entries.get(self.selected) {
                     let path_str = entry.path.to_string_lossy().into_owned();
