@@ -242,6 +242,7 @@ fn visible_matches_from(
 #[test]
 fn viewport_sliced_matches_equal_full_projection_on_visible_rows() {
     use ruvi_core::chat::{ChatLayout, ChatRowKind};
+    use ruvi_core::overlays::DialogChoice;
 
     let mut editor =
         EditorState::with_options(WindowOptions::default(), Box::new(MemoryClipboard::new()));
@@ -264,7 +265,8 @@ fn viewport_sliced_matches_equal_full_projection_on_visible_rows() {
     mirror
         .apply_delta(&mut editor, log.blocks(), delta)
         .unwrap();
-    log.set_answers(3, 2).unwrap();
+    let answers = ["No", "Yes"].map(|label| DialogChoice::new(label, None));
+    log.set_answers(3, answers.to_vec()).unwrap();
 
     editor.set_search_highlights(find_all_rows(&editor, "alpha"), None);
     editor.set_cursor(mirror.char_at(&editor, 1, 39).unwrap());

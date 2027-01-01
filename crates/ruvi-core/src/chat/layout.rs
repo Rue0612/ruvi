@@ -4,6 +4,7 @@
 //! keys, which is the gap after it. A branch of the message above has no gap
 //! before it.
 
+use super::answers::answer_rows;
 use super::{ChatBlock, ChatBlockKind, ChatDelta};
 use crate::word_wrap::{WidthMode, WrapOptions, wrap_line_ranges_into};
 
@@ -39,8 +40,17 @@ pub enum ChatRowKind {
         /// End byte in the block's text.
         end: usize,
     },
-    /// The answer at this index of a question.
-    Answer(usize),
+    /// A piece of an answer of a question, as a byte range of its label.
+    Answer {
+        /// Which answer.
+        index: usize,
+        /// Whether this is its first row (where its key goes).
+        first: bool,
+        /// Start byte in its label.
+        start: usize,
+        /// End byte in its label.
+        end: usize,
+    },
     /// The keys that answer a question, or those of a task.
     Hint,
 }
@@ -243,7 +253,7 @@ fn layout_text(block: &ChatBlock, index: usize, cells: usize, out: &mut Vec<Chat
     // layout spaces blocks itself.
     let shown = block.text.trim_matches('\n');
     let skipped = block.text.len() - block.text.trim_start_matches('\n').len();
-    let waits = block.answers > 0;
+    let waits = !block.answers.is_empty();
     let title = if waits {
         title_end(&block.text)
             .saturating_sub(skipped)
@@ -306,10 +316,10 @@ fn layout_block(block: &ChatBlock, index: usize, width: u16, out: &mut Vec<ChatR
     }
     let cells = usize::from(width.saturating_sub(text_col(block.kind)).max(1));
     layout_text(block, index, cells, out);
-    if block.answers > 0 {
+    if !block.answers.is_empty() {
         let row = |kind| ChatRow { block: index, kind };
         out.push(row(ChatRowKind::Pad));
-        out.extend((0..block.answers).map(|i| row(ChatRowKind::Answer(i))));
+        out.extend(answer_rows(&block.answers, width).map(row));
         out.extend([row(ChatRowKind::Pad), row(ChatRowKind::Hint)]);
     }
     if panel {
@@ -345,7 +355,7 @@ fn layout_task(block: &ChatBlock, index: usize, out: &mut Vec<ChatRow>) {
 /// Byte ranges of `text` wrapped to `cells`: at newlines, and at the last
 /// space that fits, or mid-word when a word is wider than a row. An empty
 /// text still gives one empty row.
-fn wrap(text: &str, cells: usize) -> Vec<(usize, usize)> {
+pub(super) fn wrap(text: &str, cells: usize) -> Vec<(usize, usize)> {
     let options = WrapOptions {
         width_mode: WidthMode::Visible,
         ..WrapOptions::default()

@@ -39,6 +39,18 @@ pub struct Screen {
     pub cursor: Option<(u16, u16)>,
 }
 
+impl Screen {
+    /// The screen `grid` draws.
+    #[must_use]
+    pub fn of(grid: &ruvi_tui::ui::CellGrid) -> Self {
+        Self {
+            cols: grid.width(),
+            rows: grid.height(),
+            cursor: grid.cursor_pos(),
+        }
+    }
+}
+
 /// A placed panel.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Panel {

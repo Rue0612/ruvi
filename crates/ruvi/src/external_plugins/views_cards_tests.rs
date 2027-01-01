@@ -329,6 +329,10 @@ fn an_older_plugin_sends_no_cards_and_gets_none_back() {
         action: "go".to_owned(),
         line: None,
         card: None,
+        read: None,
     };
     assert!(!serde_json::to_string(&key).unwrap().contains("card"));
 }
+
+#[path = "views_page_tests.rs"]
+mod page;

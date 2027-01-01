@@ -43,5 +43,4 @@ Files opened in the background:
 - Hidden buffers, as in Neovim: files stay open with nothing on screen to show it.
 - A tab for every file, with no preview tab: tabs pile up while you only look around.
 
-**Open:**
-- The defaults of the two options in `T3.7`, saving automatically and closing old files, and what makes a file old.
+Saving automatically is in [0157](./0157-ruvi-can-save-by-itself.md), and closing old files in [0158](./0158-the-oldest-files-can-close.md).

@@ -322,7 +322,7 @@ fn render_message_line(
 /// The solid line on the left edge of a note, as on a map box.
 const NOTE_LINE: &str = "┃";
 /// Columns from a note's left line to its text.
-const NOTE_TEXT_INSET: u16 = 2;
+const NOTE_TEXT_INSET: u16 = 3;
 
 /// Where a note line sits and which line it is.
 #[derive(Clone, Copy)]
@@ -449,14 +449,14 @@ mod tests {
             text: "why".to_owned(),
             kind: VirtualLineKind::Note {
                 indent: 2,
-                width: 6,
+                width: 8,
                 title: true,
                 kind: FlowNodeKind::Risk,
             },
         };
         let theme = UiTheme::default();
         render_virtual_line(&mut grid, 0, COLS, &line, view(0), &theme);
-        assert_eq!(grid.row_text(0), "     ┃ why");
+        assert_eq!(grid.row_text(0), "     ┃  why");
         assert_eq!(
             grid.get(0, 5).unwrap().fg,
             theme.plugin_fg(PluginRole::Error),

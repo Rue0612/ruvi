@@ -3,11 +3,15 @@
 //! Frontend-agnostic: the layout counts rows and cells, a frontend draws
 //! them (AGENTS.md rule 10).
 
+mod answers;
 mod layout;
 mod view;
 
+use crate::overlays::DialogChoice;
+
 /// Cells before a block's text, for frontends that draw the chat.
 pub mod layout_cols {
+    pub use super::answers::{answer_indent, answers_fit};
     pub use super::layout::{
         BRANCH_COLS, CARE_COLS, GAP_ROWS, LEAD_COLS, MARK_COLS, text_col, title_end,
     };
@@ -187,9 +191,9 @@ pub struct ChatBlock {
     pub kind: ChatBlockKind,
     /// Plain text, control characters removed.
     pub text: String,
-    /// How many answers a question in the chat offers, one row each under
-    /// the text (decision 0045); 0 when it waits for none.
-    pub answers: usize,
+    /// The answers a question in the chat offers, under the text (decision
+    /// 0045); empty when it waits for none.
+    pub answers: Vec<DialogChoice>,
     /// What the message was about, in a row of its own over the text.
     pub subject: Option<ChatSubject>,
 }
@@ -280,7 +284,7 @@ impl ChatLog {
             id,
             kind,
             text,
-            answers: 0,
+            answers: Vec::new(),
             subject: None,
         });
         self.version += 1;
@@ -326,7 +330,7 @@ impl ChatLog {
                 id,
                 kind,
                 text,
-                answers: 0,
+                answers: Vec::new(),
                 subject,
             });
         }
@@ -374,8 +378,12 @@ impl ChatLog {
         Ok(ChatDelta::Updated { index, old_len })
     }
 
-    /// Gives block `id` rows for `answers` answers, or takes them away with 0.
-    pub fn set_answers(&mut self, id: u64, answers: usize) -> Result<ChatDelta, ChatError> {
+    /// Gives block `id` rows for `answers`, or takes them away when empty.
+    pub fn set_answers(
+        &mut self,
+        id: u64,
+        answers: Vec<DialogChoice>,
+    ) -> Result<ChatDelta, ChatError> {
         let index = self.block_index(id)?;
         let block = &mut self.blocks[index];
         block.answers = answers;

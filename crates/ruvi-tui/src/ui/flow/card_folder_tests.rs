@@ -30,6 +30,7 @@ fn rows(height: u16, lines: &[&str]) -> Vec<String> {
         mark: None,
         style: FlowStyle::Default,
         body: Vec::new(),
+        row_end: None,
         kind: MapBoxKind::Beside,
         x: 0,
         y: 0,

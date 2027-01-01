@@ -14,6 +14,7 @@ fn card((x, y): At, (width, height): (usize, usize)) -> MapBox {
         mark: None,
         style: ruvi_core::flow::FlowStyle::Default,
         body: Vec::new(),
+        row_end: None,
         kind: ruvi_core::flow::map::MapBoxKind::More,
         x,
         y,

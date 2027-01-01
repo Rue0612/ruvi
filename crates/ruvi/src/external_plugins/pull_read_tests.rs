@@ -11,7 +11,6 @@ use super::super::review_actions::{
     ACCEPT_FILE, ACCEPT_HUNK, FINISH, QUIT, REJECT_HUNK_BECAUSE, ReviewCommand,
 };
 use super::*;
-use ruvi_core::pull_request::PullRequestText;
 
 const COLS: u16 = 80;
 const ROWS: u16 = 24;
@@ -37,6 +36,7 @@ pub(crate) fn code() -> PullRequestCode {
         is_usual_base: true,
         subject: "Do it".to_owned(),
         text: None,
+        changed_since: None,
         commit: COMMIT.to_owned(),
         files: vec![
             file("build.rs", CodeChange::Added, "", "fn main() {}\n"),
@@ -58,6 +58,7 @@ pub(crate) fn an_end() -> ReadingEnd {
             rejected: 1,
             pending: 1,
         },
+        unit: FILE,
         notes: vec![("src/a.rs:1".to_owned(), "say why".to_owned())],
         after_last: false,
     }
