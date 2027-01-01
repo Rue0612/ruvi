@@ -64,7 +64,7 @@ Approved after the list below was written.
 | `T8.32` | Say why an image could not be pasted or attached, on Linux. Done. |
 | `T8.33` | Readable grays in the boxes of `catppuccin-mocha` and `high-contrast`. Ruvi's own two themes didn't need it. Done. |
 | `T8.34` | Undone text stays reachable while the file is open: `g-`, `g+`, `:undo N`. Done (decision 0146). |
-| `T8.35` | Maps with hundreds of cards draw without a pause. |
+| `T8.35` | Maps with hundreds of cards draw without a pause. Done: a big map that changes took up to 0.2 s, and now about 0.03 s. |
 
 ## Beta 0.2
 

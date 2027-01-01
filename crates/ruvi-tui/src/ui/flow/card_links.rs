@@ -228,7 +228,11 @@ impl<'a> Pipes<'a> {
 }
 
 /// Whether card `b` has a cell in these columns and rows.
-fn covers(b: &MapBox, (left, right): (usize, usize), (top, bottom): (usize, usize)) -> bool {
+pub(super) fn covers(
+    b: &MapBox,
+    (left, right): (usize, usize),
+    (top, bottom): (usize, usize),
+) -> bool {
     b.x <= right && left < b.x + b.width && b.y <= bottom && top < b.y + b.height
 }
 
