@@ -13,9 +13,8 @@ use ruvi_core::review::{HunkDecision, ReviewFile, ReviewSession};
 use ruvi_core::visible_text::visible_text;
 
 use super::host_ui::PluginUi;
-use super::pull_comment::{CommentWay, Comments};
+use super::pull_comment::Comments;
 pub(crate) use super::pull_end::ReadingEnd;
-use super::pull_end::notes_of;
 use super::pull_explain::{explanations, introduction};
 use super::pull_nodes::{answer_of, file_nodes, map_of};
 use super::pull_paths::path_nodes;
@@ -51,13 +50,13 @@ pub(super) struct FileFacts {
 #[derive(Clone, Debug)]
 pub(super) struct PullReading {
     pub(super) number: u32,
-    repository: String,
+    pub(super) repository: String,
     pub(super) base: String,
     pub(super) is_usual_base: bool,
     /// Its title, or what its first commit says when no list brought one.
     pub(super) subject: String,
-    commit: String,
-    page: String,
+    pub(super) commit: String,
+    pub(super) page: String,
     /// One for each file of the review, in its order.
     pub(super) files: Vec<FileFacts>,
     /// What its author says about it.
@@ -102,6 +101,16 @@ impl PullReadings {
     /// Takes `review_map` from `config.toml`.
     pub(super) fn set_look(&mut self, look: ReviewMap) {
         self.by_folder = look == ReviewMap::Folders;
+    }
+
+    /// Whether the next map shows by folder.
+    pub(super) const fn by_folder(&self) -> bool {
+        self.by_folder
+    }
+
+    /// Opens the next map as the user left the last one.
+    pub(super) const fn keep_look(&mut self, by_folder: bool) {
+        self.by_folder = by_folder;
     }
 
     /// Gives the map of review `id` its other look.
@@ -149,7 +158,7 @@ impl PluginReviews {
     }
 
     /// What the answers to review `id` are about.
-    fn unit(&self, id: u64) -> &'static str {
+    pub(super) fn unit(&self, id: u64) -> &'static str {
         let reading = self.reading(id);
         let steps = reading.and_then(PullReading::steps);
         if steps.is_some() { STEP } else { FILE }
@@ -410,34 +419,6 @@ impl PluginUi {
             self.reviews.close_reading(*id);
         }
         !gone.is_empty()
-    }
-
-    /// What the user thinks of the pull request that review `id` reads.
-    pub(super) fn end_of_reading(&self, id: u64, after_last: bool) -> Option<ReadingEnd> {
-        let reading = self.reviews.reading(id)?;
-        let session = self
-            .reviews
-            .store()
-            .sessions()
-            .iter()
-            .find(|s| s.id == id)?;
-        let files = reading.files.iter().zip(&session.files);
-        let mut end = ReadingEnd {
-            repository: reading.repository.clone(),
-            number: reading.number,
-            page: reading.page.clone(),
-            commit: reading.commit.clone(),
-            tally: self.reviews.tally(id),
-            unit: self.reviews.unit(id),
-            notes: files
-                .flat_map(|(facts, file)| notes_of(&facts.path, file))
-                .collect(),
-            after_last,
-            comment_way: CommentWay::Nobody,
-        };
-        let (repository, comment) = (&reading.repository, end.comment());
-        end.comment_way = (self.reviews).comment_way(repository, end.number, &comment);
-        Some(end)
     }
 
     /// Whether `buffer` shows the code of a pull request, which no plugin

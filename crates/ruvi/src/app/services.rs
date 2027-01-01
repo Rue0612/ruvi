@@ -24,6 +24,7 @@ pub(crate) fn lsp_tick(
     if let Some(lsp) = services.lsp.as_mut() {
         let typing = modal.mode() == Mode::Insert;
         redraw |= lsp.sync(editor, typing);
+        redraw |= lsp.colors_tick(editor, config.server_looks.server_colors, typing, now);
         redraw |= lsp.accept_tick(editor, modal, now);
         redraw |= lsp.update_snippets(editor, modal);
         redraw |= lsp.completion_tick(editor, &config.completion, typing);

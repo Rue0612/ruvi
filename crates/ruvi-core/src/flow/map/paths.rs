@@ -78,6 +78,8 @@ pub(super) fn toward(
     match (place, direction) {
         // What the flow is about is the last row of the list.
         (Place::Whole, MapDirection::Up) => path_at(paths.paths.len().checked_sub(1)?),
+        // It is selected when the map opens, so down goes to the first path.
+        (Place::Whole, MapDirection::Down) => path_at(0),
         (Place::Whole, _) | (Place::Path(_), MapDirection::Left) => None,
         (Place::Path(at), MapDirection::Up) => at.checked_sub(1).and_then(path_at),
         (Place::Path(at), MapDirection::Down) => path_at(at + 1).or_else(first),
@@ -134,7 +136,7 @@ pub(super) fn layout(
     if view.zoom != MapZoom::Groups {
         let room = sizes.view.0.saturating_sub(left);
         // Of all the paths, so that going from one to another moves nothing.
-        let needs = paths.paths.iter().map(Drawing::cells_of).max();
+        let needs = paths.paths.iter().map(|path| drawing.cells_of(path)).max();
         let cells = room.min(sizes.textwidth).max(needs.unwrap_or(0));
         let heading = match open {
             Some((_, path)) if path.is_start => THEN,
@@ -273,8 +275,12 @@ impl Drawing<'_> {
         } else {
             ("", FlowStyle::Muted)
         };
-        let done = path.steps.iter().filter(|step| self.is_answered(step));
-        let count = format!("{sign}{} of {}", done.count(), path.steps.len());
+        let asks: Vec<_> = path.steps.iter().filter(|step| !step.only_tells).collect();
+        let done = asks.iter().filter(|step| self.is_answered(step));
+        let count = match asks.len() {
+            0 => String::new(),
+            steps => format!("{sign}{} of {steps}", done.count()),
+        };
         // The steps on the right are those of this one.
         let is_open = place.path() == Some(at);
         let open = if is_open { " ▸" } else { "  " };

@@ -5,6 +5,7 @@ use std::fmt::Write as _;
 use ruvi_core::review::{HunkDecision, ReviewFile};
 
 use super::confirm::sanitize_line;
+use super::host_ui::PluginUi;
 use super::pull_comment::CommentWay;
 use super::review_actions::Tally;
 
@@ -68,6 +69,36 @@ impl ReadingEnd {
             }
         }
         text
+    }
+}
+
+impl PluginUi {
+    /// What the user thinks of the pull request that review `id` reads.
+    pub(super) fn end_of_reading(&self, id: u64, after_last: bool) -> Option<ReadingEnd> {
+        let reading = self.reviews.reading(id)?;
+        let session = self
+            .reviews
+            .store()
+            .sessions()
+            .iter()
+            .find(|s| s.id == id)?;
+        let files = reading.files.iter().zip(&session.files);
+        let mut end = ReadingEnd {
+            repository: reading.repository.clone(),
+            number: reading.number,
+            page: reading.page.clone(),
+            commit: reading.commit.clone(),
+            tally: self.reviews.tally(id),
+            unit: self.reviews.unit(id),
+            notes: files
+                .flat_map(|(facts, file)| notes_of(&facts.path, file))
+                .collect(),
+            after_last,
+            comment_way: CommentWay::Nobody,
+        };
+        let (repository, comment) = (&reading.repository, end.comment());
+        end.comment_way = (self.reviews).comment_way(repository, end.number, &comment);
+        Some(end)
     }
 }
 

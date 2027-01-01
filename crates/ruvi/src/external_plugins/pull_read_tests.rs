@@ -7,6 +7,8 @@ use ruvi_core::flow::{FlowMark, FlowNodeState};
 
 use super::super::map_actions::{BACK, ENTER, TOGGLE_MAP};
 use super::super::map_review::SHOW_CODE_FIRST;
+use super::super::pull_comment::CommentWay;
+use super::super::pull_end::notes_of;
 use super::super::review_actions::{
     ACCEPT_FILE, ACCEPT_HUNK, FINISH, QUIT, REJECT_HUNK_BECAUSE, ReviewCommand,
 };

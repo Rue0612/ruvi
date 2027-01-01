@@ -44,7 +44,6 @@ pub use self::theme::{
     BoxColors, ChatColors, DiagnosticBlocks, DiffTheme, FileIconKind, FileIconPalette, MapTheme,
     PluginColors, PluginRole, SyntaxPalette, SyntaxStyle, TablineTheme, UiTheme,
 };
-use self::virtual_rows::Between;
 
 use std::borrow::Cow;
 use std::collections::BTreeMap;
@@ -59,7 +58,6 @@ use ruvi_core::editor::{
     VisualSelectionSnapshot, WindowOptions, tabline_visible,
 };
 use ruvi_core::file_lines::line_count;
-use ruvi_core::git_signs::GitCounts;
 use ruvi_core::highlight::HighlightGroup;
 use ruvi_core::indent_guides::GuideColor;
 use ruvi_core::layout::Rect;
@@ -179,55 +177,13 @@ pub fn render_snapshot_with_panel(
         } else {
             text_rows
         };
-        let win0 = snapshot.windows.first();
-        let pane = PaneView {
-            rect: Rect {
-                row: 0,
-                col: 0,
-                width: term_cols,
-                height: pane_height.saturating_sub(snapshot.dock_rows),
-            },
-            rope: &snapshot.rope,
-            display_map: &snapshot.display_map,
-            top_visual_row: snapshot.top_visual_row,
-            left_col: snapshot.left_col,
-            cursor: snapshot.cursor,
-            options: &snapshot.options,
-            dirty: snapshot.dirty,
-            readonly: snapshot.readonly,
-            truncated: snapshot.truncated,
-            large_file_guard: snapshot.large_file_guard,
-            binary_guard: snapshot.binary_guard,
-            encoding_lossy: snapshot.encoding_lossy,
-            file_name: snapshot.file_name.as_deref(),
-            instead_of_name: None,
-            view: snapshot.view,
-            list: win0.and_then(|w| w.list.as_deref()),
-            active: true,
-            diff_highlights: win0.map(|w| w.diff_highlights.as_ref()),
-            diff_inline: win0.map(|w| &w.diff_inline),
-            between: win0.map_or(Between::NONE, Between::of),
-            statusline_below: None,
-            search_highlights: win0.map(|w| &w.search_highlights),
-            search_match_count: win0.and_then(|w| w.search_match_count),
-            yank_highlights: win0.map(|w| &w.yank_highlights),
-            word_uses: win0.map(|w| &w.word_uses),
-            current_search_match: win0.and_then(|w| w.current_search_match),
-            syntax_highlights: win0.map(|w| &w.syntax_highlights),
-            fold_markers: win0.map(|w| &w.fold_markers),
-            mark_signs: win0.map(|w| &w.mark_signs),
-            breakpoints: win0.map(|w| &w.breakpoints),
-            stop: win0.map(|w| &w.stop),
-            git_signs: win0.map(|w| &w.git_signs),
-            indent_guides: win0.map(|w| &w.indent_guides),
-            todo_comments: win0.map(|w| &w.todo_comments),
-            diagnostics: win0.map(|w| &w.diagnostics),
-            diagnostic_counts: win0.map_or([0; 4], |w| w.diagnostic_counts),
-            git_counts: win0.map_or_else(GitCounts::default, |w| w.git_counts),
-            line_blame: win0.and_then(|w| w.line_blame.as_ref()),
-            filetype: win0.and_then(|w| w.filetype.as_deref()),
-            line_ending: win0.map_or(LineEnding::Lf, |w| w.line_ending),
+        let rect = Rect {
+            row: 0,
+            col: 0,
+            width: term_cols,
+            height: pane_height.saturating_sub(snapshot.dock_rows),
         };
+        let pane = PaneView::from_snapshot(snapshot, rect, snapshot.windows.first());
         active_cursor_pos = render_pane(&pane, snapshot, grid, theme);
         focused = Some(pane);
     } else {
@@ -239,101 +195,18 @@ pub fn render_snapshot_with_panel(
             let top_row: u16 = u16::from(show_tabline);
             let cmd_rows: u16 = u16::from(term_rows >= 2);
             let pane_height = term_rows.saturating_sub(top_row + cmd_rows);
-            let pane = PaneView {
-                rect: Rect {
-                    row: top_row,
-                    col: 0,
-                    width: term_cols,
-                    height: pane_height,
-                },
-                rope: &snapshot.rope,
-                display_map: &snapshot.display_map,
-                top_visual_row: snapshot.top_visual_row,
-                left_col: snapshot.left_col,
-                cursor: snapshot.cursor,
-                options: &snapshot.options,
-                dirty: snapshot.dirty,
-                readonly: snapshot.readonly,
-                truncated: snapshot.truncated,
-                large_file_guard: snapshot.large_file_guard,
-                binary_guard: snapshot.binary_guard,
-                encoding_lossy: snapshot.encoding_lossy,
-                file_name: snapshot.file_name.as_deref(),
-                instead_of_name: None,
-                view: snapshot.view,
-                list: None,
-                active: true,
-                diff_highlights: None,
-                diff_inline: None,
-                between: Between::NONE,
-                statusline_below: None,
-                search_highlights: None,
-                search_match_count: None,
-                yank_highlights: None,
-                word_uses: None,
-                current_search_match: None,
-                syntax_highlights: None,
-                fold_markers: None,
-                mark_signs: None,
-                breakpoints: None,
-                stop: None,
-                git_signs: None,
-                indent_guides: None,
-                todo_comments: None,
-                diagnostics: None,
-                diagnostic_counts: [0; 4],
-                git_counts: GitCounts::default(),
-                line_blame: None,
-                filetype: None,
-                line_ending: LineEnding::Lf,
+            let rect = Rect {
+                row: top_row,
+                col: 0,
+                width: term_cols,
+                height: pane_height,
             };
+            let pane = PaneView::from_snapshot(snapshot, rect, None);
             active_cursor_pos = render_pane(&pane, snapshot, grid, theme);
             focused = Some(pane);
         } else {
             for win in &snapshot.windows {
-                let pane = PaneView {
-                    rect: win.rect,
-                    rope: &win.rope,
-                    display_map: &win.display_map,
-                    top_visual_row: win.top_visual_row,
-                    left_col: win.left_col,
-                    cursor: win.cursor,
-                    options: &win.options,
-                    dirty: win.dirty,
-                    readonly: win.readonly,
-                    truncated: win.truncated,
-                    large_file_guard: win.large_file_guard,
-                    binary_guard: win.binary_guard,
-                    encoding_lossy: win.encoding_lossy,
-                    file_name: win.file_name.as_deref(),
-                    instead_of_name: None,
-                    view: win.view,
-                    list: win.list.as_deref(),
-                    active: win.active,
-                    diff_highlights: Some(&win.diff_highlights),
-                    diff_inline: Some(&win.diff_inline),
-                    between: Between::of(win),
-                    statusline_below: win.statusline_below,
-                    search_highlights: Some(&win.search_highlights),
-                    search_match_count: win.search_match_count,
-                    yank_highlights: Some(&win.yank_highlights),
-                    word_uses: Some(&win.word_uses),
-                    current_search_match: win.current_search_match,
-                    syntax_highlights: Some(&win.syntax_highlights),
-                    fold_markers: Some(&win.fold_markers),
-                    mark_signs: Some(&win.mark_signs),
-                    breakpoints: Some(&win.breakpoints),
-                    stop: Some(&win.stop),
-                    git_signs: Some(&win.git_signs),
-                    indent_guides: Some(&win.indent_guides),
-                    todo_comments: Some(&win.todo_comments),
-                    diagnostics: Some(&win.diagnostics),
-                    diagnostic_counts: win.diagnostic_counts,
-                    git_counts: win.git_counts,
-                    line_blame: win.line_blame.as_ref(),
-                    filetype: win.filetype.as_deref(),
-                    line_ending: win.line_ending,
-                };
+                let pane = PaneView::from_window(win);
                 let pos = render_pane(&pane, snapshot, grid, theme);
                 if win.active {
                     active_cursor_pos = pos;

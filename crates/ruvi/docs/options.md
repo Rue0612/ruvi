@@ -50,7 +50,7 @@ Every key, with its type, default and use. Keys in a `[table]` are written `tabl
 - `map_smooth_scroll_duration` — Integer, `150`. How long that glide takes, in milliseconds
 - `map_transition_duration` — Integer, `300`. How long the cards of a map take to go to their places in another view, map or folder, in milliseconds. `0` puts them there at once, and so does `map_smooth_scroll = false` (`:help map-board`)
 - `map_folders_layout` — String, `"tabs"`. Where a map with several open projects has the closed ones (`:help map-cards`): `"tabs"` over the open one, in an order that never changes; `"side"` in a column beside it, with more about each. A window with fewer than 80 columns always has tabs
-- `review_map` — String, `"steps"`. What the map of an explained pull request starts with (`:help read-pull-request`): `"steps"` shows when something happens, then what follows; `"folders"` shows its files by folder. `s` on the map switches
+- `review_map` — String, `"steps"`. What the map of an explained pull request (`:help read-pull-request`), or of a review with steps (`:help map-steps`), starts with: `"steps"` shows when something happens, then what follows; `"folders"` shows its files by folder, or the groups of the review. `s` on the map switches
 - `signcolumn` — String, `"yes"`. `"no"` hides the sign column
 - `foldcolumn` — Bool, `true`. Clickable fold markers (`▾` open, `▸` closed)
 - `foldlevel` — Integer, `99`. No effect; folds start open
@@ -117,6 +117,7 @@ Every key, with its type, default and use. Keys in a `[table]` are written `tabl
 - `lsp` — Bool, `true`. Use language servers (`:help lsp`)
 - `highlight_word` — Bool, `true`. Light the uses of what the cursor rests on (`:help lsp`)
 - `diagnostic_style` — String, `"theme"`. Messages of errors, warnings, infos and hints: `"theme"` as the theme says, `"blocks"` on a filled block, or `"text"` plain text (`:help lsp`)
+- `server_colors` — Bool, `true`. Color names by what the language server says they are (`:help lsp`)
 - `inlay_hints` — Bool, `false`. Types and parameter names inside lines (`:help lsp`)
 - `lsp_progress.enabled` — Bool, `true`. Window with what a server or a package install is doing
 - `lsp_progress.linger_ms` — Integer, `3000`. How long finished work stays

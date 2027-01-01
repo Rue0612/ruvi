@@ -23,7 +23,7 @@ Every task follows `AGENTS.md` and updates `:help` in the same PR. Code cites th
 
 ## Partly done
 
-- `T4.2a` LSP in the editor. Done: hover, go to, references, rename, code actions, diagnostics, trust dialog, inlay hints, symbols of the file (`gO`) and of the project (`gW`), diagnostics in the file tree, and renames there that update the code. Missing: semantic tokens in folds.
+- `T4.2a` LSP in the editor. Done: hover, go to, references, rename, code actions, diagnostics, trust dialog, inlay hints, symbols of the file (`gO`) and of the project (`gW`), diagnostics in the file tree, renames there that update the code, and names in the colors the server says, in closed folds too (decision 0159).
 - `T4.2b` Completion and format. Done: completion menu, fields of snippets, file paths, automatic imports, signature while typing, format, format on save, work progress window. Missing: `markdownlint`.
 
 ## Now
@@ -36,7 +36,7 @@ Approved after the list below was written.
 | `T8.2` | A GitHub plugin, `ruvi-github`, in its own repository and sandbox: it signs in and opens that pull request, so no click is left on GitHub. Ruvi holds no GitHub token. Done in Ruvi (decision 0161) and in the plugin. Left: a test with the real GitHub before its first release. Needs `T8.1`. |
 | `T8.3` | "Just make the pull request": one question, without reading the review first. Files that can run by themselves still need the normal review. Off until you list a plugin for it. Done in Ruvi (decision 0155). The agent's tool and the check for secrets are in `ruvi-harness`. |
 | `T8.4` | Fewer and better kept libraries, one PR each. Every new library is researched before it is approved. Done. |
-| `T8.5` | A page for every screen and each choice on it in `docs/screens/`, to help build a graphical Ruvi later. A PR that changes a screen updates its page and pictures. Done: the editor's screens, listed in `docs/screens/README.md`. The right-click menu has no page yet. |
+| `T8.5` | A page for every screen and each choice on it in `docs/screens/`, to help build a graphical Ruvi later. A PR that changes a screen updates its page and pictures. Done: the editor's screens, listed in `docs/screens/README.md`. |
 | `T8.6` | A tray icon while services run in the background: each project working or idle, and "Quit…". Done (decision 0087). |
 | `T8.8` | One shared, better looking design for every card, dialog and popup, chosen from drawings before any code. The harness's windows follow the same look. The chosen look is direction A (decision 0099). Done. |
 | `T8.10` | A text field in plugin windows, used for a second way to sign in to Antigravity: paste the code. Done in Ruvi. |

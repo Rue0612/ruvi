@@ -6,8 +6,8 @@
 use std::time::Instant;
 
 use ruvi_core::editor::{EditorState, TabId};
-use ruvi_core::flow::FlowSession;
 use ruvi_core::flow::map::MapLayout;
+use ruvi_core::flow::{FlowNodeState, FlowPaths, FlowSession};
 use ruvi_core::review::{HunkDecision, clean_reason};
 use ruvi_modal::keymap_spec::{DefaultBinding, MAP_CONTEXT, MAP_FILETYPE};
 use ruvi_modal::{Action, KeymapRegistry};
@@ -115,7 +115,7 @@ pub(super) fn render_map_bar(
         (true, _) => STARTS,
     };
     let mut shown = vec![(keys.enter.clone(), does)];
-    let look = review.and_then(|id| reviews.other_look(id));
+    let look = review.and_then(|id| reviews.other_look(id, session));
     shown.extend(look.map(|does| (keys.look.clone(), does)));
     shown.extend(bar_keys(session, &keys.kept));
     shown.retain(|(key, _)| !key.is_empty());
@@ -131,6 +131,14 @@ pub(super) fn render_map_bar(
     render_map_code_bar(bar, bar_area(editor), grid, theme);
 }
 
+/// What a map of a review gets from Ruvi.
+enum Rest {
+    /// All of a map of Ruvi's own.
+    Own((Vec<FlowNodeState>, Option<FlowPaths>)),
+    /// What the plugin left out of its map.
+    Plugin(Vec<FlowNodeState>),
+}
+
 /// Closes the map of each review that ended, and gives each other one the
 /// nodes for what its plugin left out. Returns whether anything changed.
 pub(super) fn sync_nodes(flows: &mut PluginFlows, reviews: &PluginReviews) -> bool {
@@ -139,20 +147,28 @@ pub(super) fn sync_nodes(flows: &mut PluginFlows, reviews: &PluginReviews) -> bo
         .filter_map(|s| {
             let id = review_of(s)?;
             let review = reviews.store().sessions().iter().find(|r| r.id == id);
-            let own = |review| nodes_of(review, reviews);
-            let nodes =
-                review.map(|review| own(review).unwrap_or_else(|| (rest_nodes(s, review), None)));
-            Some((s.id, nodes))
+            let rest = review.map(|review| {
+                let own = nodes_of(review, reviews);
+                own.map_or_else(|| Rest::Plugin(rest_nodes(s, review)), Rest::Own)
+            });
+            Some((s.id, rest))
         })
         .collect();
     let mut changed = false;
     for (flow, rest) in of_reviews {
-        if let Some((rest, paths)) = rest {
-            let session = flows.session_mut(flow);
-            changed |= session.is_some_and(|s| s.set_host_paths(rest, paths));
-        } else {
-            flows.close_from_user(flow);
-            changed = true;
+        let session = flows.session_mut(flow);
+        match (rest, session) {
+            (Some(Rest::Own((nodes, paths))), Some(session)) => {
+                changed |= session.set_host_paths(nodes, paths);
+            }
+            (Some(Rest::Plugin(nodes)), Some(session)) => {
+                changed |= session.set_host_nodes(nodes);
+                changed |= session.lay_told();
+            }
+            _ => {
+                flows.close_from_user(flow);
+                changed = true;
+            }
         }
     }
     changed
@@ -169,6 +185,7 @@ impl PluginUi {
     /// Opens and closes the map tabs with their flows (decision 0031).
     /// Returns whether the screen changed.
     pub(super) fn sync_maps(&mut self, editor: &mut EditorState) -> bool {
+        self.choose_looks();
         let synced = self.maps.sync(&mut self.flows, &self.reviews, editor);
         let dropped = self.drop_readings_without_map();
         self.maps.follow_plugins(&mut self.flows, editor) || synced || dropped
@@ -201,7 +218,7 @@ impl PluginUi {
         let is_read = self.reviews.is_read_only(review);
         match id {
             FINISH => return self.ask_or_finish(review, editor, false),
-            TOGGLE_VIEW if is_read => {
+            TOGGLE_VIEW => {
                 return ReviewCommand::Done(self.switch_look(review, editor));
             }
             QUIT if is_read => return ReviewCommand::Done(self.quit_reading(review, editor)),

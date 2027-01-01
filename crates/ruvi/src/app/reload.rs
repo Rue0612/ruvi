@@ -98,7 +98,7 @@ pub(crate) fn apply_live(config: &RuviConfig, editor: &mut EditorState, modal: &
     let hold = Duration::from_millis(config.tab_preview_hold);
     editor.set_preview_word(config.tab_preview_animation, hold);
     editor.set_window_placement(config.windows);
-    editor.set_inlay_hints_default(config.inlay_hints);
+    editor.set_inlay_hints_default(config.server_looks.inlay_hints);
     let mut statusline = editor.statusline_settings().clone();
     statusline.style = config.statusline.style.into();
     statusline.icons = config.have_nerd_font;
