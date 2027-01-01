@@ -5,7 +5,7 @@
 //! such as a review's draft), feeds pending edits to their trees, and
 //! parses within a time budget. Large files finish over several frames.
 
-use std::cell::OnceCell;
+use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -16,8 +16,8 @@ use ropey::Rope;
 use crate::buffer::{Buffer, SyntaxEdits};
 use crate::coords::BufferRow;
 use crate::editor::{BufferId, IndentWidths};
-use crate::highlight::{HighlightGroup, RowHighlights};
-use crate::treesitter::{FoldRange, GrammarRegistry, Syntax, SyntaxError};
+use crate::highlight::RowHighlights;
+use crate::treesitter::{Colors, FoldRange, GrammarRegistry, Source, Syntax, SyntaxError};
 
 struct Entry {
     /// Path the grammar was detected from (re-detected when it changes).
@@ -26,8 +26,8 @@ struct Entry {
     filetype: Option<String>,
     /// `None` when no grammar applies to this buffer.
     syntax: Option<Syntax>,
-    /// Capture index → highlight group for this grammar's query.
-    groups: Vec<Option<HighlightGroup>>,
+    /// The colors found for the current tree.
+    colors: RefCell<Colors>,
     /// Fold ranges of the current tree, computed on first use: querying
     /// `folds.scm` over a whole big file costs milliseconds, too much to
     /// repeat after every keystroke when nothing asks for the folds.
@@ -37,7 +37,7 @@ struct Entry {
 }
 
 /// The longest that finding the colors of a buffer's visible rows may hold up a
-/// frame. Rows it does not get to stay plain in that frame.
+/// frame. Rows it does not get to are colored in the next ones.
 const QUERY_BUDGET: Duration = Duration::from_millis(4);
 
 /// Syntax state for every buffer, driven by a [`GrammarRegistry`].
@@ -46,6 +46,8 @@ pub struct SyntaxMap {
     entries: BTreeMap<BufferId, Entry>,
     /// Edits drained from buffers by the last [`SyntaxMap::sync`] calls.
     drained: Vec<(BufferId, SyntaxEdits)>,
+    /// Some visible rows have no colors yet, because the time ran out.
+    colors_pending: Cell<bool>,
     /// [`QUERY_BUDGET`], or more in tests, which can't count on 4 ms.
     pub(crate) query_budget: Duration,
 }
@@ -56,6 +58,7 @@ impl Default for SyntaxMap {
             registry: None,
             entries: BTreeMap::new(),
             drained: Vec::new(),
+            colors_pending: Cell::new(false),
             query_budget: QUERY_BUDGET,
         }
     }
@@ -91,6 +94,7 @@ impl SyntaxMap {
         visible: &[BufferId],
         budget: Duration,
     ) -> bool {
+        self.colors_pending.set(false);
         self.entries.retain(|id, _| buffers.contains_key(id));
         let Some(registry) = self.registry.clone() else {
             return false;
@@ -120,13 +124,20 @@ impl SyntaxMap {
                 continue;
             };
             match &edits {
-                SyntaxEdits::Incremental(edits) => syntax.edit(edits),
-                SyntaxEdits::Reset => syntax.invalidate(),
+                SyntaxEdits::Incremental(edits) => {
+                    syntax.edit(edits);
+                    entry.colors.get_mut().edit(edits);
+                }
+                SyntaxEdits::Reset => {
+                    syntax.invalidate();
+                    entry.colors.get_mut().reset();
+                }
             }
             record(&mut self.drained, id, edits);
             let needs_parse = syntax.tree().is_none() || syntax.is_paused() || stale_tree(syntax);
             if needs_parse {
                 entry.folds_dirty = true;
+                entry.colors.get_mut().forget();
                 let left = budget.saturating_sub(start.elapsed());
                 if matches!(syntax.parse(buf.rope(), left), Err(SyntaxError::Timeout)) {
                     pending = true;
@@ -140,6 +151,12 @@ impl SyntaxMap {
             }
         }
         pending
+    }
+
+    /// `true` when rows asked for since the last [`SyntaxMap::sync`] have no
+    /// colors yet, and another frame would find them.
+    pub(crate) const fn colors_pending(&self) -> bool {
+        self.colors_pending.get()
     }
 
     /// Takes the buffer edits that [`SyntaxMap::sync`] consumed since the last
@@ -169,48 +186,21 @@ impl SyntaxMap {
         ranges: &[std::ops::Range<usize>],
     ) -> BTreeMap<BufferRow, RowHighlights> {
         let mut out: BTreeMap<BufferRow, RowHighlights> = BTreeMap::new();
-        let Some(entry) = self.entries.get(&id) else {
+        let (Some(registry), Some(entry)) = (self.registry.as_deref(), self.entries.get(&id))
+        else {
             return out;
         };
         let Some(syntax) = entry.syntax.as_ref() else {
             return out;
         };
-        let lines = rope.len_lines();
-        let started = Instant::now();
-        for rows in ranges {
-            let first = rows.start.min(lines);
-            let last = rows.end.min(lines);
-            if first >= last {
-                continue;
-            }
-            let remaining = self.query_budget.saturating_sub(started.elapsed());
-            if remaining.is_zero() {
-                break;
-            }
-            let start_byte = rope.line_to_byte(first);
-            let end_byte = rope.line_to_byte(last);
-            let spans = syntax.highlights(rope, start_byte..end_byte, remaining);
-            for span in spans {
-                let Some(group) = entry.groups.get(span.capture as usize).copied().flatten() else {
-                    continue;
-                };
-                // Split multi-line spans (block comments, strings) per row.
-                let mut row = rope.byte_to_line(span.start_byte);
-                let mut from = span.start_byte;
-                while from < span.end_byte && row < last {
-                    let row_start = rope.line_to_byte(row);
-                    let row_end = rope.line_to_byte(row + 1).min(span.end_byte);
-                    if row_end > from {
-                        out.entry(BufferRow(row)).or_default().push((
-                            from - row_start,
-                            row_end - row_start,
-                            group,
-                        ));
-                    }
-                    from = row_end;
-                    row += 1;
-                }
-            }
+        let source = Source {
+            registry,
+            syntax,
+            rope,
+        };
+        let mut colors = entry.colors.borrow_mut();
+        if !colors.rows(source, ranges, self.query_budget, &mut out) {
+            self.colors_pending.set(true);
         }
         out
     }
@@ -346,12 +336,11 @@ fn new_entry(registry: &GrammarRegistry, path: Option<PathBuf>, filetype: Option
             }
         })
         .and_then(|config| Syntax::new(config).ok());
-    let groups = syntax.as_ref().map_or_else(Vec::new, Syntax::groups);
     Entry {
         path,
         filetype,
         syntax,
-        groups,
+        colors: RefCell::default(),
         folds: OnceCell::new(),
         folds_dirty: true,
     }

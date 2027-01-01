@@ -5,6 +5,7 @@
 use std::path::Path;
 
 use ruvi_core::editor::EditorState;
+use ruvi_modal::ModalEngine;
 use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
 use ruvi_protocols::plugin::{
     BrowserOpenParams, BrowserOpenResult, ConfirmChoice, ConfirmKind, UiConfirmParams, methods,
@@ -17,6 +18,7 @@ use super::confirm::ConfirmReply;
 use super::host_ui::PluginUi;
 use super::take_params;
 use super::{invalid, to_value};
+use crate::app::copy::Copier;
 use crate::features::external_term::spawn_detached;
 
 /// Longest address, so the question fits on a small screen.
@@ -31,7 +33,11 @@ const URL_PLACEHOLDER: &str = "{url}";
 const START_DIR: &str = "/";
 
 pub(crate) const TITLE: &str = "Open this page in your browser?";
+pub(crate) const OPEN_LABEL: &str = "Open";
+pub(crate) const COPY_LABEL: &str = "Copy the address";
+pub(crate) const CANCEL_LABEL: &str = "Don't open";
 const OPEN: &str = "open";
+const COPY: &str = "copy";
 const CANCEL: &str = "cancel";
 
 impl PluginUi {
@@ -56,10 +62,16 @@ impl PluginUi {
         None
     }
 
-    /// Gives a plugin the user's answer to its question.
-    pub(crate) fn answer(&self, reply: ConfirmReply<HostCall>) {
+    /// Gives a plugin the user's answer to its question. What the user has to
+    /// know about it goes to the message line.
+    pub(crate) fn answer(
+        &self,
+        reply: ConfirmReply<HostCall>,
+        copier: &mut Copier,
+        modal: &mut ModalEngine,
+    ) {
         if reply.request_id.method == methods::BROWSER_OPEN {
-            answer(reply, &self.browser);
+            answer(reply, &self.browser, copier, modal);
         } else {
             reply.respond();
         }
@@ -78,7 +90,11 @@ fn question(params: Value) -> Result<UiConfirmParams, ResponseError> {
     Ok(UiConfirmParams {
         title: TITLE.to_owned(),
         message: format!("Site: {host}\n{url}"),
-        choices: vec![choice(OPEN, "Open"), choice(CANCEL, "Don't open")],
+        choices: vec![
+            choice(OPEN, OPEN_LABEL),
+            choice(COPY, COPY_LABEL),
+            choice(CANCEL, CANCEL_LABEL),
+        ],
         kind: ConfirmKind::Caution,
         cancel_id: Some(CANCEL.to_owned()),
         approve_id: Some(OPEN.to_owned()),
@@ -115,21 +131,34 @@ pub(crate) fn host_of(url: &str) -> Result<&str, String> {
 }
 
 /// Answers a `browser/open` whose question the user answered, opening the
-/// page with `command` when they said yes.
-fn answer(reply: ConfirmReply<HostCall>, command: &[String]) {
+/// page with `command` when they said yes. The plugin isn't told that they
+/// copied the address: for it, the page was not opened.
+fn answer(
+    reply: ConfirmReply<HostCall>,
+    command: &[String],
+    copier: &mut Copier,
+    modal: &mut ModalEngine,
+) {
     let call = reply.request_id;
-    let opened = reply.result.choice.as_deref() == Some(OPEN);
-    let result = if opened {
-        open(&call.params, command)
-    } else {
-        Ok(())
-    };
-    call.respond(result.map(|()| to_value(&BrowserOpenResult { opened })));
+    let choice = reply.result.choice.as_deref();
+    let result = take_params::<BrowserOpenParams>(call.params.clone()).and_then(|params| {
+        match choice {
+            Some(OPEN) => start(&params.url, command).map_err(|err| {
+                modal.show_error(not_opened(&err));
+                ResponseError::new(error_codes::REQUEST_FAILED, err)
+            })?,
+            Some(COPY) => modal.set_status_message(Some(copier.copy(params.url))),
+            _ => {}
+        }
+        let opened = choice == Some(OPEN);
+        Ok(to_value(&BrowserOpenResult { opened }))
+    });
+    call.respond(result);
 }
 
-fn open(params: &Value, command: &[String]) -> Result<(), ResponseError> {
-    let url = take_params::<BrowserOpenParams>(params.clone())?.url;
-    start(&url, command).map_err(|err| ResponseError::new(error_codes::REQUEST_FAILED, err))
+/// What the user reads when the browser didn't start because of `err`.
+pub(crate) fn not_opened(err: &str) -> String {
+    format!("The page was not opened: {err}")
 }
 
 /// Opens `url`, which [`host_of`] accepted and the user agreed to, with the

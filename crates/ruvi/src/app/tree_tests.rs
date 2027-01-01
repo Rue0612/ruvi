@@ -130,3 +130,56 @@ fn the_wheel_over_the_text_scrolls_it_and_a_click_there_selects_nothing() {
         selected
     );
 }
+
+/// A frame marks what is wrong in the open files and in those that only a
+/// server knows about, and a file that went takes its mark along.
+#[test]
+fn a_frame_marks_the_problems_of_open_and_closed_files() {
+    use ruvi_core::diagnostics::{Diagnostic, DiagnosticSeverity::Error};
+    use ruvi_protocols::lsp::sync::{ClosedFileProblems, SyncHandle};
+
+    let (dir, tree, mut editor) = tree();
+    let root = dir.path().to_path_buf();
+    let mut plugins = PluginHost::new();
+    plugins.register(crate::plugin::PluginSpec {
+        name: file_tree::PLUGIN_NAME,
+        load_on: crate::plugin::LoadOn::Lazy,
+        events: &[],
+        command_prefix: None,
+        factory: Box::new(move || Box::new(tree)),
+    });
+    assert!(plugins.load(file_tree::PLUGIN_NAME));
+    let mut services = RuntimeServices::bare(plugins);
+    let setup = Box::new(|| (Vec::new(), Arc::new(|_: &std::path::Path| true) as Arc<_>));
+    let mut lsp = crate::lsp::sync::LspSync::for_tests(SyncHandle::spawn(setup).unwrap());
+    lsp.files.record(ClosedFileProblems {
+        path: root.join("src/deep.rs"),
+        server: "ls".into(),
+        worst: Some(Error),
+    });
+    services.lsp = Some(lsp);
+    let id = editor.open_text("alpha\n", Some(root.join("a.txt")));
+    let base = editor.buffer(id).unwrap().version();
+    let item = Diagnostic {
+        range: 0..5,
+        severity: Error,
+        message: "wrong".into(),
+        source: None,
+        code: None,
+        server: "plugin".into(),
+    };
+    assert!(editor.publish_diagnostics(id, "plugin", base, vec![item]));
+
+    let marked = |editor: &mut EditorState, services: &RuntimeServices| {
+        crate::app::side_panel::place(editor, services, SCREEN);
+        let lines = screen(services.plugins.get::<FileTree>().unwrap(), SCREEN);
+        ["src", "a.txt", "b.txt"].map(|name| {
+            let (row, _) = find(&lines, name).unwrap();
+            lines[usize::from(row)].contains('\u{2022}')
+        })
+    };
+    assert_eq!(marked(&mut editor, &services), [true, true, false]);
+
+    forget_problems(&mut services, &root.join("src"));
+    assert_eq!(marked(&mut editor, &services), [false, true, false]);
+}

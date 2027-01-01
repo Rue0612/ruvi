@@ -22,6 +22,10 @@ A missing `gpgv` (checks signatures) or `codelldb` (the debugger) is a warning t
 
 ![Warnings of missing programs](https://raw.githubusercontent.com/Rue0612/ruvi-media/ce38df80c0ee456fa45d5a664a15d40419ad27c6/ruvi/stitch-round-2026-12-31/586-checkhealth-antes-depois.png)
 
+The language of an open file that isn't installed is one too ([decision 0147](../decisions/0147-a-missing-language-is-said-with-its-command.md)):
+
+![A language that isn't installed](https://raw.githubusercontent.com/Rue0612/ruvi-media/20a40c270f650459481c3ac82a611064267d8c37/ruvi/missing-language/checkhealth.png)
+
 With nothing to fix, the first line is `No problems found` and only the parts follow.
 
 ## Actions

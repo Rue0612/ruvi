@@ -1,5 +1,5 @@
 #![forbid(unsafe_code)]
-//! `:!` and `:cd` in a real terminal (decision 0105).
+//! `:!`, `!{motion}`, `:w !` and `:cd` in a real terminal (decision 0105).
 
 #[path = "../../test-support/needs.rs"]
 mod needs;
@@ -109,6 +109,35 @@ fn programs_filter_lines_show_their_output_and_stop_with_ctrl_c() {
     assert_eq!(
         fs::read_to_string(&file).unwrap(),
         format!("APPLE\nPEAR\n{folder}\n")
+    );
+}
+
+#[test]
+fn lines_go_to_a_program_by_key_and_by_write() {
+    if !needs::available(&[Need::Terminal]) {
+        return;
+    }
+    let (xdg, work) = (tempdir().unwrap(), tempdir().unwrap());
+    let file = work.path().join("a.txt");
+    fs::write(&file, "pear\napple\nfig\n").unwrap();
+    ruvi_in(
+        work.path(),
+        xdg.path(),
+        &system_path(),
+        &["a.txt"],
+        &[
+            (b"apple", b"!jsort | tr a-z A-Z\r"),
+            (b"PEAR", b":w !tr A-Z a-z >copy; echo copied | tr a-z A-Z\r"),
+            (b"COPIED", b":q\r"),
+            (b"__IDLE__", b":$r copy\r"),
+            (b"3L", b":wq\r"),
+        ],
+    );
+    let copy = fs::read_to_string(work.path().join("copy")).unwrap();
+    assert_eq!(copy, "apple\npear\nfig\n");
+    assert_eq!(
+        fs::read_to_string(&file).unwrap(),
+        format!("APPLE\nPEAR\nfig\n{copy}")
     );
 }
 

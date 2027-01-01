@@ -40,7 +40,7 @@ pub(crate) struct MapCode {
     pub(super) review: u64,
     pub(super) file: usize,
     /// The read-only copy of the proposal shown while browsing.
-    copy: BufferId,
+    pub(super) copy: BufferId,
     /// The proposal's version the copy and the marks were made from.
     drawn: BufferVersion,
     /// The window's text columns the note was wrapped for.
@@ -85,21 +85,46 @@ fn shown<'a>(
     Shown::new(session, review, code.file, &code.node)
 }
 
+/// Where the text of a proposal is.
+#[derive(Clone, Copy)]
+enum Source {
+    /// In a buffer that the user may edit.
+    Draft(BufferId),
+    /// Only in the review, which is read (decision 0090).
+    Review,
+}
+
+impl Source {
+    fn of(reviews: &PluginReviews, review: u64, file: usize) -> Option<Self> {
+        if reviews.is_read_only(review) {
+            return Some(Self::Review);
+        }
+        reviews.draft_of(review, file).map(Self::Draft)
+    }
+
+    fn version(self, editor: &EditorState) -> Option<BufferVersion> {
+        match self {
+            Self::Draft(draft) => editor.buffer(draft).map(ruvi_core::buffer::Buffer::version),
+            Self::Review => Some(BufferVersion::default()),
+        }
+    }
+}
+
 /// Opens a read-only copy of the proposal of `file`, or of the text that
 /// goes with a deleted file, in the active window.
 fn open_copy(
     editor: &mut EditorState,
-    draft: BufferId,
+    source: Source,
     file: &ReviewFile,
 ) -> (BufferId, BufferVersion) {
-    let (text, version) = editor
-        .buffer(draft)
-        .map(|b| (b.rope().to_string(), b.version()))
-        .unwrap_or_default();
-    let text = if file.deletes() {
-        file.before_text()
-    } else {
-        text
+    let version = source.version(editor).unwrap_or_default();
+    let text = match source {
+        _ if file.deletes() => file.before_text(),
+        Source::Review => file.after_text(),
+        Source::Draft(draft) => {
+            let draft = editor.buffer(draft);
+            draft.map(|b| b.rope().to_string()).unwrap_or_default()
+        }
     };
     let copy = editor.open_text(&text, None);
     let _ = editor.set_scratch(copy);
@@ -166,13 +191,16 @@ pub(crate) fn show(
 ) -> Option<MapCode> {
     let node = session.nodes.iter().find(|n| n.id == node_id)?;
     let (review, file) = code_target(node, reviews)?;
-    let draft = reviews.draft_of(review, file)?;
+    let source = Source::of(reviews, review, file)?;
     let (reviewed, _) = review_file(reviews, review, file)?;
     let shown = Shown::new(session, reviewed, file, node_id)?;
     if !editor.focus_window(win) {
         return None;
     }
-    let (copy, drawn) = open_copy(editor, draft, shown.file);
+    let (copy, drawn) = open_copy(editor, source, shown.file);
+    if let Some(name) = reviews.name_of_read(review, file) {
+        let _ = editor.set_unsaved_name(copy, Some(name));
+    }
     let _ = editor.set_window_key_layer(win, Some(String::from(MAP_FILETYPE)));
     // A line cut at the window's edge would hide part of a change.
     editor.window_options_mut().wrap = true;
@@ -232,7 +260,7 @@ pub(crate) fn toggle_editing(
     let row = editor.cursor_row_byte_col().0.0;
     if code.editing {
         let old = code.copy;
-        (code.copy, code.drawn) = open_copy(editor, draft, shown.file);
+        (code.copy, code.drawn) = open_copy(editor, Source::Draft(draft), shown.file);
         let _ = editor.delete_buffer(old, true);
         let _ = editor.set_window_key_layer(win, Some(String::from(MAP_FILETYPE)));
         code.draw_marks(editor, (win, code.copy), shown);
@@ -255,13 +283,11 @@ pub(crate) fn refresh(
     code: &mut MapCode,
     reviews: &PluginReviews,
 ) -> bool {
-    let Some(draft) = reviews.draft_of(code.review, code.file) else {
+    let Some(source) = Source::of(reviews, code.review, code.file) else {
         return false;
     };
-    let (Some(shown), Some(version)) = (
-        shown(code, session, reviews),
-        editor.buffer(draft).map(ruvi_core::buffer::Buffer::version),
-    ) else {
+    let (Some(shown), Some(version)) = (shown(code, session, reviews), source.version(editor))
+    else {
         return false;
     };
     let back = editor.active_window().id;
@@ -273,13 +299,16 @@ pub(crate) fn refresh(
     if edited && !code.editing {
         let row = editor.cursor_row_byte_col().0.0;
         let old = code.copy;
-        (code.copy, code.drawn) = open_copy(editor, draft, shown.file);
+        (code.copy, code.drawn) = open_copy(editor, source, shown.file);
         let _ = editor.delete_buffer(old, true);
         put_cursor_on_row(editor, row);
     }
     let changed = edited || cols != code.cols;
     if changed {
-        let buffer = if code.editing { draft } else { code.copy };
+        let buffer = match source {
+            Source::Draft(draft) if code.editing => draft,
+            _ => code.copy,
+        };
         code.draw_marks(editor, (win, buffer), shown);
         code.drawn = version;
     }

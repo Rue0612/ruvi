@@ -139,6 +139,16 @@ fn a_right_click_opens_the_menu_of_that_row() {
 }
 
 #[test]
+fn a_key_opens_the_menu_of_the_selected_row() {
+    let mut rig = Rig::new();
+    let (row, _) = rig.find("Chat");
+    rig.press(KeyCode::Char('j'));
+    assert_eq!(rig.press(KeyCode::Char('m')), []);
+    assert_eq!(rig.find("Go to tab").0, row + 1);
+    assert_eq!(rig.press(KeyCode::Char('d')), [close(2, false)]);
+}
+
+#[test]
 fn the_menu_takes_the_keys_and_escape_closes_only_it() {
     let mut rig = Rig::new();
     let (row, column) = rig.find("main.rs");
