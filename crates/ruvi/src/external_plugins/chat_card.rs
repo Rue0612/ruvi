@@ -350,11 +350,11 @@ impl ChatTabs {
             {
                 return false;
             }
-            (Some(at), Some(DialogInput::Next)) => {
+            (Some(at), Some(DialogInput::Next | DialogInput::SelectNext)) => {
                 card.choosing = Some((at + 1) % count);
                 None
             }
-            (Some(at), Some(DialogInput::Prev)) => {
+            (Some(at), Some(DialogInput::Prev | DialogInput::SelectPrev)) => {
                 card.choosing = Some((at + count - 1) % count);
                 None
             }

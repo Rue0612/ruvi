@@ -23,6 +23,9 @@ const DIALOG_MAX_TEXT_WIDTH: usize = 64;
 const DIALOG_SHORTCUT_GAP: usize = 2;
 /// The dialog's last line: the keys every choice dialog reads.
 const DIALOG_KEYS: [KeyHint<'static>; 2] = [("Enter", "choose"), ("Esc", "cancel")];
+/// The same at the end of a question longer than the screen, where `j` only
+/// reads.
+const DIALOG_END_KEYS: [KeyHint<'static>; 3] = [("Tab", "next"), DIALOG_KEYS[0], DIALOG_KEYS[1]];
 /// The dialog's last line while the question goes on below.
 const DIALOG_READ_KEYS: [KeyHint<'static>; 2] = [("j", "read on"), ("Esc", "cancel")];
 /// Shown only when a glyph cannot physically fit in the inner text width.
@@ -33,6 +36,10 @@ const DIALOG_FOOTER_ROWS: usize = 2;
 const POSITION_ROWS: usize = 1;
 /// Empty rows of a dialog: at its top, under its title and at its bottom.
 const DIALOG_AIR_ROWS: usize = 3;
+/// Empty rows around the line count: one over it and one under it.
+const POSITION_AIR_ROWS: usize = 2;
+/// Fewest lines of a question to leave on the screen for those rows.
+const LEAST_LINES_WITH_AIR: usize = 10;
 /// A screen with fewer rows has no empty rows around a question that doesn't
 /// fit it.
 const DIALOG_AIRY_SCREEN_ROWS: usize = 20;
@@ -164,6 +171,8 @@ fn dialog_rows(
         room.saturating_sub(POSITION_ROWS + answers + footer_rows)
             .min(lines)
     };
+    let air = !whole && visible >= LEAST_LINES_WITH_AIR + POSITION_AIR_ROWS;
+    let visible = visible - if air { POSITION_AIR_ROWS } else { 0 };
 
     if visible == 0 && !whole {
         let mut unified: Vec<DialogRow> = question.into_iter().map(DialogRow::Text).collect();
@@ -202,9 +211,13 @@ fn dialog_rows(
         .take(visible)
         .map(DialogRow::Text)
         .collect();
+    if air {
+        rows.push(DialogRow::Blank);
+    }
     if !whole {
         rows.push(DialogRow::Position(window));
-    } else if separator > 0 {
+    }
+    if air || (whole && separator > 0) {
         rows.push(DialogRow::Blank);
     }
     rows.extend((0..answers).map(DialogRow::Choice));
@@ -374,10 +387,11 @@ fn draw_row(
     grid: &mut CellGrid,
     theme: &UiTheme,
 ) -> bool {
-    let keys: &[KeyHint] = if answerable {
-        &DIALOG_KEYS
-    } else {
-        &DIALOG_READ_KEYS
+    let reads = layout.window.is_some_and(|w| w.visible < w.total);
+    let keys: &[KeyHint] = match (answerable, reads) {
+        (false, _) => &DIALOG_READ_KEYS,
+        (true, true) => &DIALOG_END_KEYS,
+        (true, false) => &DIALOG_KEYS,
     };
     let at = (row, layout.text_col());
     let (text, fg, modifiers, on_cursor) = match line {

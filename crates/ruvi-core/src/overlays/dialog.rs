@@ -15,8 +15,8 @@ pub const BLANK_PATTERN: char = '\u{2800}';
 ///
 /// Nothing but cancelling answers it until the whole question was on the
 /// screen ([`DialogSnapshot::shown`]), and every answer too when they scroll
-/// with it. A question longer than the screen scrolls with the keys that move
-/// the selection.
+/// with it. A question longer than the screen has keys that only read it, and
+/// others that select (decision 0162).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DialogSnapshot {
     /// The question in a few words.
@@ -128,19 +128,18 @@ impl Reading {
         }
     }
 
-    /// Moves one row down. `false` at the end of the scrollable region.
-    /// Never past a row that was not drawn, however many keys come before a
-    /// frame.
-    fn down(&mut self) -> bool {
+    /// Moves one row down, never past a row that was not drawn, however
+    /// many keys come before a frame.
+    fn down(&mut self) {
         let Some(window) = self.window else {
-            return false;
+            return;
         };
         let next = DialogWindow {
             first: self.top,
             ..window
         };
         if next.at_end() {
-            return false;
+            return;
         }
         let limit = if self.done {
             window.scroll_total().saturating_sub(window.visible)
@@ -148,14 +147,11 @@ impl Reading {
             self.seen
         };
         self.top = (self.top + 1).min(limit);
-        true
     }
 
-    /// Moves one row up. `false` at the start of the scrollable region.
-    fn up(&mut self) -> bool {
-        let moved = self.top > 0;
+    /// Moves one row up.
+    fn up(&mut self) {
         self.top = self.top.saturating_sub(1);
-        moved
     }
 
     /// Adjusts `top` so `row` is visible inside the last drawn window.
@@ -227,12 +223,16 @@ impl DialogChoice {
 /// the mouse by the host.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DialogInput {
-    /// Read the next line of a long question, or select the next answer
-    /// (wraps around) at its end.
+    /// Read the next line of a question longer than the screen; in any other,
+    /// the same as [`DialogInput::SelectNext`].
     Next,
-    /// Select the previous answer (wraps around), or read the previous line
-    /// of a long question from the first answer.
+    /// Read the previous line of a question longer than the screen; in any
+    /// other, the same as [`DialogInput::SelectPrev`].
     Prev,
+    /// Select the next answer (wraps around).
+    SelectNext,
+    /// Select the previous answer (wraps around).
+    SelectPrev,
     /// Answer with the selected choice.
     Confirm,
     /// Answer with the cancel choice.
@@ -378,8 +378,10 @@ impl DialogSnapshot {
             return DialogOutcome::Open;
         }
         match input {
-            DialogInput::Next => self.step_next(len),
-            DialogInput::Prev => self.step_prev(len),
+            DialogInput::Next if self.reads() => self.reading.down(),
+            DialogInput::Prev if self.reads() => self.reading.up(),
+            DialogInput::Next | DialogInput::SelectNext => self.select_step(1),
+            DialogInput::Prev | DialogInput::SelectPrev => self.select_step(len - 1),
             DialogInput::Confirm => {
                 let selected = self.selected.min(len - 1);
                 if self.selected_on_screen(selected) {
@@ -411,50 +413,24 @@ impl DialogSnapshot {
         shown
     }
 
-    fn step_next(&mut self, len: usize) {
-        if !self.reading.done {
-            let _ = self.reading.down();
-            return;
-        }
-        if let Some(window) = self.reading.window.filter(|w| w.is_unified()) {
-            let choice_row = |idx: usize| window.scroll_total().saturating_sub(len) + idx;
-            let cur_row = choice_row(self.selected);
-            if cur_row >= self.reading.top + window.visible {
-                let _ = self.reading.down();
-            } else {
-                self.selected = (self.selected + 1) % len;
-                self.reading.follow_row(choice_row(self.selected));
-            }
-            return;
-        }
-        if !self.reading.down() {
-            self.selected = (self.selected + 1) % len;
-        }
+    /// Whether the keys that move read the question: it is longer than the
+    /// screen, or was not drawn yet. They never select there, because a key
+    /// too many at its end would leave the safe answer.
+    fn reads(&self) -> bool {
+        let whole = |window: DialogWindow| window.visible >= window.scroll_total();
+        !self.reading.window.is_some_and(whole)
     }
 
-    fn step_prev(&mut self, len: usize) {
+    /// Selects the answer `by` places on, once the question was read.
+    fn select_step(&mut self, by: usize) {
         if !self.reading.done {
-            let _ = self.reading.up();
             return;
         }
+        let len = self.choices.len();
+        self.selected = (self.selected + by) % len;
         if let Some(window) = self.reading.window.filter(|w| w.is_unified()) {
-            let choice_row = |idx: usize| window.scroll_total().saturating_sub(len) + idx;
-            let cur_row = choice_row(self.selected);
-            if self.selected == 0 {
-                if !self.reading.up() {
-                    self.selected = len - 1;
-                    self.reading.follow_row(choice_row(self.selected));
-                }
-            } else if cur_row >= self.reading.top + window.visible {
-                let _ = self.reading.up();
-            } else {
-                self.selected -= 1;
-                self.reading.follow_row(choice_row(self.selected));
-            }
-            return;
-        }
-        if self.selected > 0 || !self.reading.up() {
-            self.selected = (self.selected + len - 1) % len;
+            let first = window.scroll_total().saturating_sub(len);
+            self.reading.follow_row(first + self.selected);
         }
     }
 }

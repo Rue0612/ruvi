@@ -345,10 +345,10 @@ fn narrow_dialogs_scroll_to_completion_confirm_and_hit_test_accurately() {
             assert!(steps < 200, "{cols}x{rows}: never reached end:\n{text}");
         }
 
-        // Scroll until the second choice ("Always allow") is visible and selected.
+        // Select until the second choice ("Always allow") is visible and selected.
         let mut guard = 0;
         while d.selected != 1 || !text.contains("Always allow") {
-            d.input(DialogInput::Next);
+            d.input(DialogInput::SelectNext);
             text = frame(&mut d, cols, rows);
             guard += 1;
             assert!(guard < 50, "{cols}x{rows}: choice 1 not reachable:\n{text}");

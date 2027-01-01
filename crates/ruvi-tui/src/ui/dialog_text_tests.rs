@@ -91,6 +91,30 @@ fn a_list_keeps_the_start_of_its_rows() {
     );
 }
 
+/// A screen with room keeps the line count apart from the text and the
+/// answers; a low one uses those rows for the text.
+#[test]
+fn the_line_count_has_empty_rows_around_it_when_they_fit() {
+    let body = (1..=40)
+        .map(|n| format!("line {n} {}", "x".repeat(50)))
+        .collect();
+    let d = DialogSnapshot::new("A question", body, vec![DialogChoice::new("No", None)], 0);
+    let d = d.with_lists(vec![0..20, 20..40]);
+    for (rows, around) in [(30, ["", ""]), (14, ["line", "No"])] {
+        let mut grid = CellGrid::new(80, rows);
+        render_dialog(&d, &mut grid, &UiTheme::default());
+        let text = screen(&grid);
+        let at = text.iter().position(|l| l.contains("Lines 1-")).unwrap();
+        for (row, has) in [(at - 1, around[0]), (at + 1, around[1])] {
+            let inner = text[row].trim_matches(|c: char| !c.is_alphanumeric());
+            assert!(
+                inner.starts_with(has) && inner.is_empty() == has.is_empty(),
+                "{text:#?}"
+            );
+        }
+    }
+}
+
 /// A title can have more than one row too.
 #[test]
 fn blanks_do_not_make_rows_in_the_title() {
