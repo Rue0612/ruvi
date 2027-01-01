@@ -2,7 +2,7 @@
 //! the cursor (`<leader>sw`), the text of the open files (`<leader>s/`), the
 //! buffer's lines (`<leader>/`), the problems of the open files
 //! (`<leader>sd`), help (`<leader>sh`), keys (`<leader>sk`), commands
-//! (`<leader>sc`) and the searches themselves (`<leader>ss`), and what
+//! (`<leader>sc`), themes (`<leader>st`) and the searches themselves (`<leader>ss`), and what
 //! choosing from them does. Also the files of Ruvi's config folder (`<leader>sn`), as the host knows where it is.
 
 use std::path::Path;
@@ -17,9 +17,9 @@ use crate::app::read_only_view::open_help_topic;
 use crate::cmdline_completion::listed_commands;
 use crate::external_plugins::PENDING;
 use crate::features::picker::{
-    self, FILES_COMMAND, GREP_COMMAND, LINES_COMMAND, ListItem, OPEN_GREP_COMMAND,
+    self, CHANGES_COMMAND, FILES_COMMAND, GREP_COMMAND, LINES_COMMAND, ListItem, OPEN_GREP_COMMAND,
     PROBLEMS_COMMAND, PROJECT_SYMBOLS_COMMAND, Picker, RECENT_COMMAND, SYMBOLS_COMMAND,
-    TABS_COMMAND, THEMES_COMMAND,
+    TABS_COMMAND,
 };
 use crate::*;
 
@@ -30,9 +30,10 @@ const HELP: &str = "picker.help";
 const KEYMAPS: &str = "picker.keymaps";
 const COMMANDS: &str = "picker.commands";
 const CONFIG: &str = "picker.config";
+const THEMES: &str = "picker.themes";
 
 /// The searches `<leader>ss` lists, by command.
-const LISTED: [(&str, &str); 16] = [
+const LISTED: [(&str, &str); 17] = [
     (FILES_COMMAND, "Files of the project"),
     (GREP_COMMAND, "Text in the project"),
     (OPEN_GREP_COMMAND, "Text in the open files"),
@@ -41,13 +42,14 @@ const LISTED: [(&str, &str); 16] = [
     (SYMBOLS_COMMAND, "Symbols of this file"),
     (PROJECT_SYMBOLS_COMMAND, "Symbols of the project"),
     (PROBLEMS_COMMAND, "Problems of the open files"),
+    (CHANGES_COMMAND, "Files changed since the last commit"),
     (TABS_COMMAND, "Open tabs"),
     (RECENT_COMMAND, "Recent files"),
     (HELP, "Help"),
     (KEYMAPS, "Keys"),
     (COMMANDS, "Commands"),
-    (THEMES_COMMAND, "Themes"),
     (CONFIG, "Ruvi's config files"),
+    (THEMES, "Themes"),
     (PENDING, "What waits for you in the chats"),
 ];
 
@@ -64,6 +66,7 @@ pub(crate) fn is_command(id: &str) -> bool {
         WORD,
         OPEN_GREP_COMMAND,
         LINES_COMMAND,
+        CHANGES_COMMAND,
         PROBLEMS_COMMAND,
         SYMBOLS_COMMAND,
         PROJECT_SYMBOLS_COMMAND,
@@ -72,8 +75,8 @@ pub(crate) fn is_command(id: &str) -> bool {
         HELP,
         KEYMAPS,
         COMMANDS,
-        THEMES_COMMAND,
         CONFIG,
+        THEMES,
     ]
     .contains(&id)
 }
@@ -118,22 +121,6 @@ pub(crate) fn open(
         }
         return;
     }
-    if id == THEMES_COMMAND {
-        let entries = crate::theme::discover_themes(
-            services
-                .xdg_paths
-                .as_ref()
-                .map(XdgPaths::themes_dir)
-                .as_deref(),
-        );
-        let active = services.colorscheme.active.clone();
-        services.colorscheme.begin_preview(&services.theme);
-        services.plugins.load(picker::PLUGIN_NAME);
-        if let Some(picker) = services.plugins.get_mut::<Picker>() {
-            picker.open_themes(entries, &active);
-        }
-        return;
-    }
     if id == PROJECT_SYMBOLS_COMMAND {
         let problem = match services.lsp.as_mut() {
             Some(lsp) => lsp.cannot_find_symbols(editor),
@@ -143,6 +130,14 @@ pub(crate) fn open(
             modal.set_status_message(Some(problem.to_owned()));
             return;
         }
+    }
+    if id == THEMES {
+        let (items, row) = super::theme_choice::items(services, config);
+        services.plugins.load(picker::PLUGIN_NAME);
+        if let Some(picker) = services.plugins.get_mut::<Picker>() {
+            picker.open_themes(THEMES, items, row);
+        }
+        return;
     }
     services.plugins.load(picker::PLUGIN_NAME);
     let Some(picker) = services.plugins.get_mut::<Picker>() else {
@@ -157,6 +152,7 @@ pub(crate) fn open(
         OPEN_GREP_COMMAND => picker.open_grep_open(editor),
         LINES_COMMAND => picker.open_lines(editor),
         PROJECT_SYMBOLS_COMMAND => picker.open_project_symbols(),
+        CHANGES_COMMAND => picker.open_changes(),
         PROBLEMS_COMMAND => picker.open_problems(editor),
         SEARCHES => picker.open_list(SEARCHES, "Searches", search_items(modal.registry())),
         HELP => picker.open_list(HELP, "Help", help_items()),
@@ -376,6 +372,10 @@ pub(crate) fn accept(
                 modal.open_command_line(&line, editor);
             }
         }
+        HostRequest::UseTheme(name) => super::theme_choice::choose(&name, config, modal, services),
+        HostRequest::ApplyTheme { name, save } => {
+            super::colorscheme::apply_theme(&name, save, modal, config, services);
+        }
         HostRequest::Run(action) => {
             // Only commands come here, and no command quits.
             if let Err(err) = super::actions::execute_single_action(
@@ -383,15 +383,6 @@ pub(crate) fn accept(
             ) {
                 modal.show_error(err.to_string());
             }
-        }
-        HostRequest::PreviewTheme(name) => {
-            super::colorscheme::preview_theme(&name, modal, config, services);
-        }
-        HostRequest::ApplyTheme { name, save } => {
-            super::colorscheme::apply_theme(&name, save, modal, config, services);
-        }
-        HostRequest::RestoreTheme => {
-            super::colorscheme::restore_theme(services);
         }
         _ => {}
     }

@@ -4,7 +4,7 @@ One palette for every search: type to filter, move, and choose. Pictures: the `c
 
 ## What it is for
 
-To get to a file, a line, a help topic, a key, a command or a tab by typing part of it.
+To get to a file, a line, a help topic, a key, a command, a theme or a tab by typing part of it.
 
 | Key | List | `<CR>` |
 | --- | --- | --- |
@@ -18,10 +18,11 @@ To get to a file, a line, a help topic, a key, a command or a tab by typing part
 | `<leader>sh` | Help topics | Opens the help |
 | `<leader>sk` | Keys | Runs the key, or says which to press |
 | `<leader>sc` | Commands | Puts the command on the command line |
-| `<leader>st` | Themes (live preview; `<C-s>` saves to `config.toml`) | Applies the theme for the session |
 | `<leader>ss` | All the searches, each with its key | Opens the search |
 | `<leader>sr` | The last search, with its text and row | As in that list |
 | `<leader>sn` | Ruvi's config files | Opens |
+| `<leader>gf` | Files changed since the last commit, each with its letter at the right: `M`, `A`, `?` or `D` | Opens |
+| `<leader>st` | Themes, the built-in ones first. The screen shows the selected one (`<C-s>` saves to `config.toml`) | Keeps it until Ruvi closes |
 | `<leader>s.` | Recent files, only with that history on | Opens |
 | `<leader><leader>` | Open tabs | Goes to the tab |
 | `<leader>hp` | What waits for you in the plugins' chats | Goes to it |
@@ -34,7 +35,7 @@ Near the top and centered, three fifths of the screen wide (64 to 100 columns), 
 2. **The list.** When it doesn't fit, a row says which part is shown (`1–8 of 12`).
 3. **The keys,** and what each does.
 
-The code behind is dimmed. On a small screen the empty rows go first, then the keys.
+The code behind is dimmed, except behind the themes, whose colors it shows. On a small screen the empty rows go first, then the keys.
 
 `picker_layout` in `config.toml` adds the text of the selected file ([decision 0103](../decisions/0103-a-search-can-show-the-selected-file.md)):
 
@@ -44,7 +45,7 @@ The code behind is dimmed. On a small screen the empty rows go first, then the k
 | `"side"` | At the right of the list | 90×16 cells, or else it is stacked |
 | `"stacked"` | Under the list | 50×20 cells, or else it is the palette |
 
-With a text, the window takes most of the screen, and the list's name is the window's title. Keys, commands and what waits in chats have no text: they are always a palette.
+With a text, the window takes most of the screen, and the list's name is the window's title. Keys, commands, themes and what waits in chats have no text: they are always a palette.
 
 ## States
 
@@ -91,6 +92,18 @@ Problems of the open files:
 All the searches, with the key that opens each:
 
 ![The list of searches](https://raw.githubusercontent.com/Rue0612/ruvi-media/f2dbc4fa1451f7007982de366ffe7505a6c3a7e3/ruvi/search-symbols/searches.png)
+
+Files changed since the last commit:
+
+![The changed files](https://raw.githubusercontent.com/Rue0612/ruvi-media/89eebe82580174831d270d67b43af76c4e04a75a/ruvi/changed-files/list.png)
+
+Themes, where moving changes the whole screen:
+
+![The list of themes, with `ruvi-light` selected](https://raw.githubusercontent.com/Rue0612/ruvi-media/3a81db8c17291605ec626c357c28ba97d4a8d089/ruvi/theme-picker/light.png)
+
+A theme that can't load says so, and the screen keeps the one in use:
+
+![A theme that can't load](https://raw.githubusercontent.com/Rue0612/ruvi-media/3a81db8c17291605ec626c357c28ba97d4a8d089/ruvi/theme-picker/broken.png)
 
 A list longer than the room:
 
@@ -145,7 +158,7 @@ While the files are being listed or searched, the count says `scanning...` or `s
 
 The keys of the open tabs are under `[keymaps.tab_list]`: `<CR>`, `d`, `x`, `/`, `m`, `j`, `k`, `q`, `<Esc>`. `m` or a right click on a tab opens a [menu](context-menu.md) with them.
 
-The lists open with the actions `picker.files`, `picker.grep`, `picker.word`, `picker.lines`, `picker.symbols`, `picker.project_symbols`, `picker.problems`, `picker.help`, `picker.keymaps`, `picker.commands`, `picker.themes`, `picker.config`, `picker.searches`, `picker.resume`, `picker.recent` and `picker.buffers`.
+The lists open with the actions `picker.files`, `picker.grep`, `picker.word`, `picker.lines`, `picker.symbols`, `picker.project_symbols`, `picker.problems`, `picker.changes`, `picker.help`, `picker.keymaps`, `picker.commands`, `picker.config`, `picker.themes`, `picker.searches`, `picker.resume`, `picker.recent` and `picker.buffers`.
 
 ## Colors
 
@@ -159,6 +172,7 @@ The lists open with the actions `picker.files`, `picker.grep`, `picker.word`, `p
 | Matched letters | `dialog_match_fg`, or `statusline_mode_bg` |
 | Count, folders, what keys do | `plugin_muted_fg` (`sign_fg` when not set) |
 | Keys | `dialog_key_fg` |
+| Letter of a changed file | `git_add_fg`, `git_change_fg`, `git_delete_fg` |
 | File icons | `[file_icons]` of the theme |
 | Behind the file's text | `float_bg` |
 | Line that was found | `cursorline_bg` |
@@ -181,6 +195,7 @@ The lists open with the actions `picker.files`, `picker.grep`, `picker.word`, `p
 ## Choices
 
 - The box is the one of every card, list and menu (`ruvi-tui/src/ui/block.rs`), with no border, no marker on the selected row, and the code behind dimmed.
+- The list of themes doesn't dim the screen: its colors are what you choose. A preview never replaces the theme in use, so every way out of the list gives it back.
 - Rejected: a large float, and a small one at the bottom for the open tabs.
 
 ## Not built yet

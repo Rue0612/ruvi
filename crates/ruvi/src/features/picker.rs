@@ -67,7 +67,6 @@ use crate::plugin::TabRootFollower;
 use crate::plugin::{HostRequest, LoadOn, PluginContext, PluginSpec};
 
 pub(crate) use self::list::ListItem;
-pub(crate) use self::themes::THEMES_COMMAND;
 pub use self::worker::Hooks;
 
 /// Name of the plugin.
@@ -88,6 +87,8 @@ pub(crate) const SYMBOLS_COMMAND: &str = "picker.symbols";
 pub(crate) const PROJECT_SYMBOLS_COMMAND: &str = "picker.project_symbols";
 /// Command that lists the recently used files.
 pub(crate) const RECENT_COMMAND: &str = "picker.recent";
+/// Command that lists the files changed since the last commit.
+pub(crate) const CHANGES_COMMAND: &str = "picker.changes";
 /// Command that lists the open tabs.
 pub(crate) const TABS_COMMAND: &str = "picker.buffers";
 
@@ -375,8 +376,8 @@ impl Picker {
         }
         let ctrl = key.modifiers.ctrl;
         match key.code {
-            KeyCode::Esc => self.cancel(cx),
-            KeyCode::Char('c') if ctrl => self.cancel(cx),
+            KeyCode::Esc => self.close(),
+            KeyCode::Char('c') if ctrl => self.close(),
             KeyCode::Enter => {
                 let request = self.source.as_ref().and_then(|s| s.accept(self.selected));
                 self.finish(request, cx);
@@ -389,31 +390,31 @@ impl Picker {
                 let request = self.source.as_ref().and_then(|s| s.reveal(self.selected));
                 self.finish(request, cx);
             }
-            KeyCode::Down => self.move_and_notify(1, cx),
-            KeyCode::Up => self.move_and_notify(-1, cx),
-            KeyCode::Char('n' | 'j') if ctrl => self.move_and_notify(1, cx),
-            KeyCode::Char('p' | 'k') if ctrl => self.move_and_notify(-1, cx),
+            KeyCode::Down => self.move_selection(1),
+            KeyCode::Up => self.move_selection(-1),
+            KeyCode::Char('n' | 'j') if ctrl => self.move_selection(1),
+            KeyCode::Char('p' | 'k') if ctrl => self.move_selection(-1),
             KeyCode::Backspace => {
                 if self.query.pop().is_some() {
-                    self.refilter_and_notify(cx);
+                    self.refilter();
                 }
             }
             KeyCode::Char('u') if ctrl => {
                 if !self.query.is_empty() {
                     self.query.clear();
-                    self.refilter_and_notify(cx);
+                    self.refilter();
                 }
             }
             KeyCode::Char('w') if ctrl => {
                 let before = self.query.len();
                 self.delete_word();
                 if self.query.len() != before {
-                    self.refilter_and_notify(cx);
+                    self.refilter();
                 }
             }
             KeyCode::Char(ch) if !ctrl && !key.modifiers.alt && !ch.is_control() => {
                 self.query.push(ch);
-                self.refilter_and_notify(cx);
+                self.refilter();
             }
             _ => {}
         }
@@ -428,63 +429,46 @@ impl Picker {
     }
 }
 
-#[path = "picker_plugin.rs"]
-mod plugin;
-
+#[path = "picker_changes.rs"]
+mod changes;
+#[path = "picker_choose.rs"]
+pub(crate) mod choose;
 #[path = "picker_draw.rs"]
 mod draw;
-
-#[path = "picker_layout.rs"]
-mod layout;
-
-#[path = "picker_preview.rs"]
-mod preview;
-
-#[path = "picker_source.rs"]
-mod source;
-
-#[path = "picker_worker.rs"]
-mod worker;
-
 #[path = "picker_files.rs"]
 mod files;
-
 #[path = "picker_grep.rs"]
 mod grep;
-
-#[path = "picker_list.rs"]
-mod list;
-
+#[path = "picker_jobs.rs"]
+mod jobs;
+#[path = "picker_layout.rs"]
+mod layout;
 #[path = "picker_lines.rs"]
 mod lines;
-
+#[path = "picker_list.rs"]
+mod list;
+#[path = "picker_open.rs"]
+mod open;
 #[path = "picker_pending.rs"]
 mod pending;
-
-#[path = "picker_symbols.rs"]
-mod symbols;
-
+#[path = "picker_plugin.rs"]
+mod plugin;
+#[path = "picker_preview.rs"]
+mod preview;
 #[path = "picker_problems.rs"]
 mod problems;
 #[path = "picker_project_symbols.rs"]
 mod project_symbols;
-
-#[path = "picker_open.rs"]
-mod open;
-
-#[path = "picker_resume.rs"]
-mod resume;
-
-#[path = "picker_jobs.rs"]
-mod jobs;
-
-#[path = "picker_choose.rs"]
-pub(crate) mod choose;
-
 #[path = "picker_recent.rs"]
 mod recent;
-#[path = "picker_themes.rs"]
-mod themes;
+#[path = "picker_resume.rs"]
+mod resume;
+#[path = "picker_source.rs"]
+mod source;
+#[path = "picker_symbols.rs"]
+mod symbols;
+#[path = "picker_worker.rs"]
+mod worker;
 
 #[cfg(test)]
 #[path = "picker_tests.rs"]

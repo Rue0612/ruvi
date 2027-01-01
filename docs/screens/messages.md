@@ -14,6 +14,12 @@ To read again what Ruvi said, and to read what a program said.
 
 ![The message history](https://raw.githubusercontent.com/Rue0612/ruvi-media/0960e2d2e5bf287e26f5ccfecd8d82e1989e3c91/ruvi/message-fixes/m-messages.png)
 
+### A plugin's site that Ruvi blocked
+
+The message line says which site a plugin tried to reach, once for each, and never how to allow it ([decision 0150](../decisions/0150-ruvi-says-which-site-it-blocked.md)).
+
+![A blocked site](https://raw.githubusercontent.com/Rue0612/ruvi-media/7cbbd221090f412e38e91a9411a867cb23b104fc/ruvi/blocked-site/1-blocked.png)
+
 ### What a program printed
 
 `:!` shows it in a read-only tab too, errors included.

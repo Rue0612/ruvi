@@ -203,6 +203,9 @@ fn run(
                     Some(Msg::Doc(SyncCommand::Refactor(request))) => {
                         docs.ask(Question::Refactor(request, notices.clone()));
                     }
+                    Some(Msg::Doc(SyncCommand::WillRename(rename))) => {
+                        docs.will_rename(rename, notices);
+                    }
                     Some(Msg::Doc(SyncCommand::Reload(definitions))) => {
                         docs.reload(definitions).await;
                         publish(&docs);
@@ -279,7 +282,7 @@ fn on_message(docs: &mut Documents, notices: &Notifier, key: &ServerKey, message
 
 #[cfg(test)]
 #[path = "sync_tests.rs"]
-mod tests;
+pub(super) mod tests;
 
 #[cfg(test)]
 #[path = "sync_startup_tests.rs"]

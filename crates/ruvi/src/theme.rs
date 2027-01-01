@@ -9,7 +9,7 @@ use thiserror::Error;
 
 #[path = "theme_builtin.rs"]
 mod theme_builtin;
-use self::theme_builtin::catppuccin_mocha_base;
+use self::theme_builtin::{BUILT_IN_THEMES, catppuccin_mocha_base};
 pub use self::theme_builtin::{
     BUILTIN_THEMES, DEFAULT_THEME, builtin_catppuccin_mocha, builtin_default,
     builtin_high_contrast, builtin_theme, builtin_theme_or_default,
@@ -48,7 +48,8 @@ mod theme_plugin;
 #[path = "theme_search.rs"]
 mod theme_search;
 pub use self::theme_load::{
-    load_theme, load_theme_checked, load_theme_or_default, load_theme_reporting,
+    ThemeName, load_for_terminal, load_theme, load_theme_checked, load_theme_or_default,
+    load_theme_reporting, theme_names,
 };
 use self::theme_search::apply_search;
 #[path = "theme_syntax.rs"]

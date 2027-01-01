@@ -110,7 +110,7 @@ pub(crate) fn execute_single_action(
                         render_frame_with_tree(
                             editor,
                             modal,
-                            &services.theme,
+                            services.theme.current(),
                             grid,
                             frontend,
                             Some(&*services),
@@ -124,7 +124,7 @@ pub(crate) fn execute_single_action(
                         render_frame_with_tree(
                             editor,
                             modal,
-                            &services.theme,
+                            services.theme.current(),
                             grid,
                             frontend,
                             Some(&*services),
@@ -218,7 +218,8 @@ pub(crate) fn execute_single_action(
                 DispatchOutcome::Custom(cmd_id)
                     if external_plugins::is_map_command(cmd_id.as_str())
                         || external_plugins::is_chat_command(cmd_id.as_str())
-                        || external_plugins::is_home_command(cmd_id.as_str()) =>
+                        || external_plugins::is_home_command(cmd_id.as_str())
+                        || external_plugins::is_pull_list_command(cmd_id.as_str()) =>
                 {
                     if cmd_id.as_str() == external_plugins::CLEAR_MARKS {
                         modal.clear_search_highlight(editor);
@@ -396,16 +397,13 @@ pub(crate) fn apply_host_requests(
             chosen @ (HostRequest::GoToLine { .. }
             | HostRequest::Help(_)
             | HostRequest::CommandLine(_)
-            | HostRequest::Run(_)
-            | HostRequest::PreviewTheme(_)
+            | HostRequest::UseTheme(_)
             | HostRequest::ApplyTheme { .. }
-            | HostRequest::RestoreTheme) => {
+            | HostRequest::Run(_)) => {
                 super::search_lists::accept(chosen, editor, modal, config, grid, services);
             }
-            HostRequest::PathRenamed { old_path, new_path } => {
-                super::buffers::on_path_renamed(
-                    old_path, new_path, editor, modal, config, services,
-                );
+            rename @ (HostRequest::RenamePath { .. } | HostRequest::PathRenamed { .. }) => {
+                super::path_rename::accept(rename, editor, modal, config, services);
             }
             HostRequest::PathRemoved(path) => super::buffers::on_path_removed(&path, services),
         }

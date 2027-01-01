@@ -33,7 +33,7 @@ const fn one_key_operator(key: char) -> Option<OperatorKind> {
 
 impl OperatorKind {
     /// The operator as it is typed.
-    pub(crate) fn notation(&self) -> &str {
+    pub(crate) const fn notation(self) -> &'static str {
         match self {
             Self::Delete => "d",
             Self::Change => "c",
@@ -47,8 +47,16 @@ impl OperatorKind {
             Self::Comment => "gc",
             Self::Filter => "!",
             Self::Missing(keys) => keys,
-            Self::Hook(id) if id.as_str() == grammar::SURROUND_ADD_HOOK => "sa",
-            Self::Hook(id) => id.as_str(),
+        }
+    }
+}
+
+impl PendingOperator {
+    /// The pending operator as it is typed.
+    pub(crate) const fn notation(self) -> &'static str {
+        match self {
+            Self::Builtin(op) => op.notation(),
+            Self::SurroundAdd => "sa",
         }
     }
 }
@@ -83,7 +91,7 @@ fn start_operator(
         *count = None;
         return vec![on_selection(op, grammar)];
     }
-    grammar.pending_op = Some(op);
+    grammar.pending_op = Some(PendingOperator::Builtin(op));
     grammar.op_count = count.take();
     *mode = Mode::OperatorPending;
     Vec::new()
@@ -96,20 +104,8 @@ fn finish_operator(
     count: &mut Option<usize>,
     grammar: &mut GrammarState,
 ) -> Option<Vec<Action>> {
-    let op = grammar.pending_op.take()?;
-    let total = grammar
-        .op_count
-        .take()
-        .unwrap_or(1)
-        .saturating_mul(count.take().unwrap_or(1))
-        .clamp(1, 1_000_000);
-    *mode = Mode::Normal;
-    Some(vec![Action::ApplyOperator {
-        op,
-        register: grammar.pending_register.take(),
-        count: total,
-        target,
-    }])
+    let pending = grammar.pending_op.take()?;
+    Some(grammar.resolve_pending_op(pending, count.take(), mode, |_, _| target))
 }
 
 const fn plain_char(key: KeyPress) -> Option<char> {
@@ -148,7 +144,9 @@ fn new_single_key(
 ) -> Option<Vec<Action>> {
     if *mode == Mode::OperatorPending {
         // The last key again takes whole lines: `guu`, `gcc`.
-        let op = grammar.pending_op.as_ref()?;
+        let Some(PendingOperator::Builtin(op)) = grammar.pending_op else {
+            return None;
+        };
         let doubled = op.rewrites_text() && op.notation().chars().last() == plain_char(key);
         return doubled
             .then(|| finish_operator(OperatorTarget::Linewise, mode, count, grammar))
@@ -246,7 +244,7 @@ fn new_multi_key(
         }
         let target = if op == OperatorKind::Comment {
             OperatorTarget::CommentLines
-        } else if grammar.pending_op.as_ref() == Some(&op) {
+        } else if grammar.pending_op == Some(PendingOperator::Builtin(op)) {
             OperatorTarget::Linewise
         } else {
             return None;
@@ -361,7 +359,7 @@ impl ModalEngine {
     pub(crate) fn drop_unknown_keys(&mut self, keys: &KeySequence) {
         let mut typed = String::new();
         if self.mode == Mode::OperatorPending {
-            if let Some(op) = &self.grammar.pending_op {
+            if let Some(op) = self.grammar.pending_op {
                 typed.push_str(op.notation());
             }
             self.mode = Mode::Normal;

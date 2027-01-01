@@ -60,7 +60,7 @@ pub(super) fn build_filter_pills(snapshot: &FlowSnapshot, max_width: usize) -> V
     let mut col = 0usize;
 
     let all_selected = snapshot.active_filter.is_none();
-    let all_w = UnicodeWidthStr::width(ALL_FILTER_LABEL) + PILL_FRAME_WIDTH;
+    let all_w = pill_width(ALL_FILTER_LABEL);
     if all_w <= max_width {
         pills.push(FilterPill {
             id: None,
@@ -74,7 +74,7 @@ pub(super) fn build_filter_pills(snapshot: &FlowSnapshot, max_width: usize) -> V
 
     for filter in &snapshot.filters {
         let selected = snapshot.active_filter.as_deref() == Some(filter.id.as_str());
-        let w = UnicodeWidthStr::width(filter.label.as_str()) + PILL_FRAME_WIDTH;
+        let w = pill_width(&filter.label);
         if col + w > max_width {
             break;
         }
@@ -101,18 +101,33 @@ pub(super) fn render_filter_bar(
 ) {
     for pill in build_filter_pills(snapshot, max_width) {
         let x = col.saturating_add(u16::try_from(pill.start).unwrap_or(0));
-        let width = pill.end - pill.start;
-        let (fg, bg, mods) = if pill.selected {
-            let mods = CellModifiers::BOLD | CellModifiers::MARKED;
-            let look = BlockRow::selected(theme);
-            (look.fg(theme.fg), look.bg, mods)
-        } else {
-            let muted = theme.plugin_fg(PluginRole::Muted);
-            (muted, theme.float_bg, CellModifiers::NONE)
-        };
-        let span = [styled(format!("[{}]", pill.label), fg, mods)];
-        put_spans(grid, row, x, &span, width, bg);
+        render_pill(grid, (row, x), pill.label, pill.selected, theme);
     }
+}
+
+/// Columns that a pill takes.
+pub(in crate::ui) fn pill_width(label: &str) -> usize {
+    UnicodeWidthStr::width(label) + PILL_FRAME_WIDTH
+}
+
+/// Draws one pill, whole, from `(row, col)`.
+pub(in crate::ui) fn render_pill(
+    grid: &mut CellGrid,
+    (row, col): (u16, u16),
+    label: &str,
+    is_selected: bool,
+    theme: &UiTheme,
+) {
+    let (fg, bg, mods) = if is_selected {
+        let mods = CellModifiers::BOLD | CellModifiers::MARKED;
+        let look = BlockRow::selected(theme);
+        (look.fg(theme.fg), look.bg, mods)
+    } else {
+        let muted = theme.plugin_fg(PluginRole::Muted);
+        (muted, theme.float_bg, CellModifiers::NONE)
+    };
+    let span = [styled(format!("[{label}]"), fg, mods)];
+    put_spans(grid, row, col, &span, pill_width(label), bg);
 }
 
 /// Hit-tests `rel_x` (offset from `inner_left`) on the filter bar row.

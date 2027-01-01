@@ -70,6 +70,15 @@ def read_until(needle, start_pos, timeout=5.0):
         captured.extend(chunk)
 
 
+def wait_for_file(path, timeout=5.0):
+    """Waits until a program that Ruvi runs wrote something to `path`."""
+    deadline = time.monotonic() + timeout
+    while not (os.path.exists(path) and os.path.getsize(path) > 0):
+        if time.monotonic() >= deadline:
+            raise TimeoutError(f"timed out waiting for the file {path!r}")
+        drain_quiet(0.02, 0.05)
+
+
 def drain_quiet(quiet_sec=0.08, max_wait=1.5):
     end_by = time.monotonic() + max_wait
     while time.monotonic() < end_by:
@@ -115,6 +124,8 @@ for step in steps:
             fh.write(content)
             fh.flush()
             os.fsync(fh.fileno())
+    elif kind == "wait_file":
+        wait_for_file(step["path"])
     elif kind == "resize":
         size = struct.pack("HHHH", step["rows"], step["cols"], 0, 0)
         fcntl.ioctl(master, termios.TIOCSWINSZ, size)

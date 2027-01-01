@@ -60,6 +60,7 @@ done
 
 mod events;
 mod notices;
+mod pulls;
 
 fn fast_options() -> HostOptions {
     HostOptions {

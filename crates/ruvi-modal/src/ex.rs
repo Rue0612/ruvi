@@ -1,6 +1,7 @@
 //! Ex command parsing, `:substitute` with `inccommand=split`, `:confirm`, and `:set` (`T2.4`).
 
 mod bars;
+mod home;
 mod line_commands;
 mod names;
 mod preview;
@@ -11,6 +12,8 @@ mod text_and_files;
 mod typed_substitute;
 
 pub(crate) use self::bars::{split_bar, without_colons};
+use self::home::file_name;
+pub(crate) use self::home::in_home;
 pub use self::line_commands::{LineCommand, LineOp, RepeatSubstitute};
 pub(crate) use self::names::lifecycle_command_id;
 pub use self::names::{EX_COMMAND_NAMES, canonical_ex_name};
@@ -442,6 +445,8 @@ fn parse_plain_command(body: &str) -> Result<ExCommand, ModalError> {
         }
     };
 
+    let opt_file = |rest_str: &str| opt_arg(rest_str).map(|name| file_name(&name));
+
     match cmd {
         "conf" | "confirm" => {
             if rest.is_empty() {
@@ -468,8 +473,8 @@ fn parse_plain_command(body: &str) -> Result<ExCommand, ModalError> {
             no_args(cmd, rest)?;
             Ok(ExCommand::ForceQuitAll)
         }
-        "w" | "write" => Ok(ExCommand::Write(opt_arg(rest))),
-        "w!" | "write!" => Ok(ExCommand::ForceWrite(opt_arg(rest))),
+        "w" | "write" => Ok(ExCommand::Write(opt_file(rest))),
+        "w!" | "write!" => Ok(ExCommand::ForceWrite(opt_file(rest))),
         "wq" => {
             no_args(cmd, rest)?;
             Ok(ExCommand::WriteQuit)
@@ -533,8 +538,8 @@ fn parse_plain_command(body: &str) -> Result<ExCommand, ModalError> {
             no_args(cmd, rest)?;
             Ok(ExCommand::NoHighlight)
         }
-        "e" | "edit" => Ok(ExCommand::Edit(opt_arg(rest))),
-        "e!" | "edit!" => Ok(ExCommand::EditForce(opt_arg(rest))),
+        "e" | "edit" => Ok(ExCommand::Edit(opt_file(rest))),
+        "e!" | "edit!" => Ok(ExCommand::EditForce(opt_file(rest))),
         "bn" | "bnext" => {
             no_args(cmd, rest)?;
             Ok(ExCommand::BufNext)
@@ -564,8 +569,8 @@ fn parse_plain_command(body: &str) -> Result<ExCommand, ModalError> {
             no_args(cmd, rest)?;
             Ok(ExCommand::BufList)
         }
-        "sp" | "split" => Ok(ExCommand::Split(opt_arg(rest))),
-        "vs" | "vsplit" => Ok(ExCommand::VSplit(opt_arg(rest))),
+        "sp" | "split" => Ok(ExCommand::Split(opt_file(rest))),
+        "vs" | "vsplit" => Ok(ExCommand::VSplit(opt_file(rest))),
         "clo" | "close" => {
             no_args(cmd, rest)?;
             Ok(ExCommand::Close)
@@ -574,7 +579,7 @@ fn parse_plain_command(body: &str) -> Result<ExCommand, ModalError> {
             no_args(cmd, rest)?;
             Ok(ExCommand::Only)
         }
-        "tabnew" | "tabe" | "tabedit" => Ok(ExCommand::TabNew(opt_arg(rest))),
+        "tabnew" | "tabe" | "tabedit" => Ok(ExCommand::TabNew(opt_file(rest))),
         "pin" => {
             no_args(cmd, rest)?;
             Ok(ExCommand::Pin)
@@ -679,7 +684,7 @@ fn parse_plain_command(body: &str) -> Result<ExCommand, ModalError> {
                     ":{cmd} requires a file path"
                 )));
             }
-            Ok(ExCommand::DiffSplit(rest.to_owned()))
+            Ok(ExCommand::DiffSplit(file_name(rest)))
         }
         "windo" => {
             if rest.is_empty() {

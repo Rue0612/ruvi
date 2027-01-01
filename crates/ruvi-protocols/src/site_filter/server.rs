@@ -145,7 +145,10 @@ fn serve(mut client: UnixStream, rules: &Rules) {
     };
     let request = match read_connect(&mut request, || rules.sites.allowed()) {
         Ok(request) => request,
-        Err(Refusal::Denied) => return refuse(client, "403 Forbidden"),
+        Err(Refusal::Denied(target)) => {
+            rules.sites.refused(&target);
+            return refuse(client, "403 Forbidden");
+        }
         Err(Refusal::Malformed) => return refuse(client, "400 Bad Request"),
     };
     let Ok(mut site) = (rules.dial)(&request.site) else {

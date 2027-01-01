@@ -13,6 +13,7 @@ Every default key by mode. `<leader>` is Space. Any key here can be changed or d
 - `<leader>ss` — Choose among all the searches (`:help picker`)
 - `<leader>sr` — Open the last search again (`:help picker`)
 - `<leader>sn` — Find files in Ruvi's config folder (`:help picker`)
+- `<leader>st` — Choose a theme, seeing each one as you move (`:help picker`)
 - `<leader>s.` — Recent files (`:help picker`)
 - `<leader><leader>` — Open tabs (`:help picker`)
 - `\` — File tree (`:help file_tree`)
@@ -37,6 +38,7 @@ Every default key by mode. `<leader>` is Space. Any key here can be changed or d
 - `]c` / `[c` — Next / previous Git change, or diff hunk in a diff (`:help git-signs`)
 - `<leader>gs` / `<leader>gr` / `<leader>gp` — Stage / reset / preview a Git change; the first two also in Visual mode (`:help git-signs`)
 - `<leader>gS` / `<leader>gR` / `<leader>gu` — Stage / reset every change of the file, undo the last stage
+- `<leader>gf` — List the changed files (`:help picker`)
 - `<leader>gb` / `<leader>ub` — Who changed this line, in a float / at the end of the cursor's line (`:help git-signs`)
 - `<leader>gd` / `<leader>gD` — Diff against the index / the last commit
 - `<leader>db` / `<leader>dB` — Put or take away a breakpoint / say when it stops (`:help debug`)
@@ -346,6 +348,23 @@ If the connection ends during the push, the message says that the code may have 
 Ruvi offers no pull request when its own files are in the project, as when you open your home folder, because plugins could read them there.
 
 `review_pull_request = false` turns this off (`:help options`). `browser` is the command that opens the page.
+
+### The list of pull requests (`pull-requests`)
+
+`:github pulls` lists the open pull requests of the project's repository on GitHub, the last changed first, and `<CR>` reads one on a map (`:help read-pull-request`). It needs the plugin [ruvi-github](https://github.com/Rue0612/ruvi-github), with `"pull-requests"` in its `allow`. The project's `origin` says which repository.
+
+- `j` / `k`, `gg` / `G` — Next and previous, first and last. The wheel moves too
+- `<CR>` — Read it: Ruvi gets its code and compares it with the branch it goes into, so you don't type the base. A click only selects
+- `o` — Open its page in your browser
+- `<Tab>` / `<S-Tab>` — Next and previous filter: `Ready`, `Drafts`, `Bots` (opened by a program) and `All`
+- `r` — Ask GitHub again. The list never does it by itself
+- `q` — Close the list
+
+Each one shows its number and title, who opened it and into which branch, when it last changed, and how much of it you read since Ruvi opened: `✓` looks good, `✗` needs a change, `·` waits. After new commits it says so. A branch that is not the default one is in the color of a warning.
+
+The keys are in `[keymaps.pull_requests]`, with the actions `pull_requests.next`, `prev`, `first`, `last`, `review`, `open_page`, `refresh`, `next_filter`, `prev_filter` and `close`.
+
+**The plugin only lists.** It learns the name of the repository, and gives titles, texts and branches. Ruvi gets the code from GitHub by itself, only from that repository, and no plugin sees it. The list works without a sign-in when the repository is public. It shows 100 at most, and says when there are more.
 
 ### Reading a pull request (`read-pull-request`)
 

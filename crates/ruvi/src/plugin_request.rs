@@ -54,10 +54,20 @@ pub enum HostRequest {
     Help(String),
     /// Open the `:` command line holding this text.
     CommandLine(String),
+    /// Use the theme of this name until Ruvi closes.
+    UseTheme(String),
     /// Run this action, as its key would.
     Run(Action),
     /// Show this message on the command line.
     Message(String),
+    /// Rename this path in the file tree, after asking the language servers
+    /// what else changes.
+    RenamePath {
+        /// The path now.
+        old_path: PathBuf,
+        /// The path it is to have.
+        new_path: PathBuf,
+    },
     /// A path was renamed on disk: retarget open buffers and file watches.
     PathRenamed {
         /// Path before the rename.
@@ -74,8 +84,6 @@ pub enum HostRequest {
         row: usize,
         breakpoint: Breakpoint,
     },
-    /// Live-preview this theme while the theme picker is open (never writes `config.toml`).
-    PreviewTheme(String),
     /// Apply this theme for the session, optionally persisting `theme = "<name>"` in `config.toml`.
     ApplyTheme {
         /// Theme name.
@@ -83,6 +91,4 @@ pub enum HostRequest {
         /// Whether to persist `theme = "<name>"` in `config.toml`.
         save: bool,
     },
-    /// Restore the theme that was active before the theme picker opened.
-    RestoreTheme,
 }

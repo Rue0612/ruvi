@@ -7,6 +7,7 @@ use tempfile::tempdir;
 use super::*;
 use crate::app::actions::{apply_host_requests, execute_single_action};
 use crate::app::reload::reload_config_with;
+use crate::app::theme_choice::{self, Themes};
 use crate::config::PickerLayout;
 use crate::features::picker::{self, Hooks, Picker};
 use crate::theme::{DEFAULT_THEME, builtin_theme};
@@ -47,8 +48,7 @@ impl TestRig {
         ));
         let mut services = RuntimeServices::bare(plugins);
         services.xdg_paths = Some(xdg);
-        services.theme = theme;
-        services.colorscheme = ThemeState::new(&config.theme);
+        services.theme = Themes::new(theme);
         Self {
             _dir: dir,
             editor: EditorState::new(),
@@ -75,7 +75,7 @@ impl TestRig {
 
     fn open_theme_picker(&mut self) {
         execute_single_action(
-            Action::Custom(CommandId::new(picker::THEMES_COMMAND)),
+            Action::Custom(CommandId::new("picker.themes")),
             &mut self.editor,
             &mut self.modal,
             &self.config,
@@ -84,6 +84,7 @@ impl TestRig {
             &mut self.services,
         )
         .unwrap();
+        theme_choice::follow(&self.config, &mut self.services);
     }
 
     fn picker_key(&mut self, code: KeyCode, ctrl: bool) {
@@ -104,6 +105,7 @@ impl TestRig {
                 &mut self.services,
             );
         }
+        theme_choice::follow(&self.config, &mut self.services);
     }
 
     fn themes_dir(&self) -> PathBuf {
@@ -113,20 +115,24 @@ impl TestRig {
     fn config_file(&self) -> PathBuf {
         self.services.xdg_paths.as_ref().unwrap().config_file()
     }
+
+    fn active_theme_name(&self) -> &str {
+        self.services.theme.name(&self.config)
+    }
 }
 
 #[test]
 fn colorscheme_query_and_session_switch_emit_event_without_writing_config() {
     let mut rig = TestRig::new(None);
-    assert_eq!(rig.services.colorscheme.active, DEFAULT_THEME);
+    assert_eq!(rig.active_theme_name(), DEFAULT_THEME);
 
     rig.run_ex("colorscheme");
     assert_eq!(rig.modal.status_message(), Some(DEFAULT_THEME));
 
     rig.run_ex("colo ruvi-light");
-    assert_eq!(rig.services.colorscheme.active, "ruvi-light");
+    assert_eq!(rig.active_theme_name(), "ruvi-light");
     assert_eq!(
-        rig.services.theme,
+        *rig.services.theme.current(),
         builtin_theme("ruvi-light", None).unwrap()
     );
     assert!(
@@ -149,7 +155,7 @@ fn colorscheme_save_persists_and_coordinates_with_config_reload() {
     let mut rig = TestRig::new(Some(initial));
 
     rig.run_ex("colorscheme --save ruvi-light");
-    assert_eq!(rig.services.colorscheme.active, "ruvi-light");
+    assert_eq!(rig.active_theme_name(), "ruvi-light");
     let saved = fs::read_to_string(rig.config_file()).unwrap();
     assert!(saved.contains("# Header comment"), "{saved}");
     assert!(saved.contains("theme = \"ruvi-light\""), "{saved}");
@@ -171,7 +177,7 @@ fn colorscheme_save_persists_and_coordinates_with_config_reload() {
     );
     assert!(!invalidated);
     assert_eq!(rig.config.theme, "ruvi-light");
-    assert_eq!(rig.services.colorscheme.active, "ruvi-light");
+    assert_eq!(rig.active_theme_name(), "ruvi-light");
     assert_eq!(rig.services.plugin_events, Vec::<PluginEvent>::new());
 }
 
@@ -181,11 +187,11 @@ fn colorscheme_malformed_custom_theme_reports_single_line_error_and_keeps_prior(
     fs::create_dir_all(rig.themes_dir()).unwrap();
     fs::write(rig.themes_dir().join("broken.toml"), "fg = [unclosed\n").unwrap();
 
-    let before = rig.services.theme.clone();
+    let before = rig.services.theme.current().clone();
     rig.run_ex("colorscheme --save broken");
 
-    assert_eq!(rig.services.theme, before);
-    assert_eq!(rig.services.colorscheme.active, DEFAULT_THEME);
+    assert_eq!(*rig.services.theme.current(), before);
+    assert_eq!(rig.active_theme_name(), DEFAULT_THEME);
     assert!(!rig.config_file().exists());
     let msg = rig.modal.status_message().expect("error message");
     assert!(msg.contains("broken"), "{msg}");
@@ -195,7 +201,7 @@ fn colorscheme_malformed_custom_theme_reports_single_line_error_and_keeps_prior(
 #[test]
 fn picker_live_previews_and_restores_on_esc_and_ctrl_c() {
     let mut rig = TestRig::new(None);
-    let original = rig.services.theme.clone();
+    let original = rig.services.theme.current().clone();
 
     rig.open_theme_picker();
     assert!(rig.services.plugins.get::<Picker>().unwrap().is_open());
@@ -204,7 +210,7 @@ fn picker_live_previews_and_restores_on_esc_and_ctrl_c() {
     // Move down to `ruvi-light`: live preview updates theme immediately, no event, no file write.
     rig.picker_key(KeyCode::Down, false);
     assert_eq!(
-        rig.services.theme,
+        *rig.services.theme.current(),
         builtin_theme("ruvi-light", None).unwrap()
     );
     assert_eq!(rig.services.plugin_events, Vec::<PluginEvent>::new());
@@ -213,19 +219,19 @@ fn picker_live_previews_and_restores_on_esc_and_ctrl_c() {
     // Esc closes picker and restores original theme cleanly.
     rig.picker_key(KeyCode::Esc, false);
     assert!(!rig.services.plugins.get::<Picker>().unwrap().is_open());
-    assert_eq!(rig.services.theme, original);
-    assert_eq!(rig.services.colorscheme.active, DEFAULT_THEME);
+    assert_eq!(*rig.services.theme.current(), original);
+    assert_eq!(rig.active_theme_name(), DEFAULT_THEME);
 
     // Repeat and cancel with Ctrl-c.
     rig.open_theme_picker();
     rig.picker_key(KeyCode::Char('n'), true);
     assert_eq!(
-        rig.services.theme,
+        *rig.services.theme.current(),
         builtin_theme("ruvi-light", None).unwrap()
     );
     rig.picker_key(KeyCode::Char('c'), true);
     assert!(!rig.services.plugins.get::<Picker>().unwrap().is_open());
-    assert_eq!(rig.services.theme, original);
+    assert_eq!(*rig.services.theme.current(), original);
     assert!(!rig.config_file().exists());
 }
 
@@ -237,7 +243,7 @@ fn picker_enter_applies_and_ctrl_s_saves_theme() {
     rig.picker_key(KeyCode::Down, false);
     rig.picker_key(KeyCode::Enter, false);
     assert!(!rig.services.plugins.get::<Picker>().unwrap().is_open());
-    assert_eq!(rig.services.colorscheme.active, "ruvi-light");
+    assert_eq!(rig.active_theme_name(), "ruvi-light");
     assert!(
         rig.services
             .plugin_events
@@ -252,7 +258,7 @@ fn picker_enter_applies_and_ctrl_s_saves_theme() {
     rig.picker_key(KeyCode::Down, false);
     rig.picker_key(KeyCode::Char('s'), true);
     assert!(!rig.services.plugins.get::<Picker>().unwrap().is_open());
-    assert_eq!(rig.services.colorscheme.active, "catppuccin-mocha");
+    assert_eq!(rig.active_theme_name(), "catppuccin-mocha");
     let saved = fs::read_to_string(rig.config_file()).unwrap();
     assert!(saved.contains("theme = \"catppuccin-mocha\""), "{saved}");
 }

@@ -1,7 +1,7 @@
 //! Operators (`d`, `c`, `y`, ...) over motions, text objects and Visual selections.
 
 use super::*;
-use crate::motion_edges::{deleted_range, motionless_range};
+use crate::motion_edges::{charwise_range, deleted_range, motionless_range};
 use ruvi_core::file_lines::{text_end, text_end_byte};
 
 /// The text that `range` takes to a register. Whole lines end with a break,
@@ -44,8 +44,8 @@ impl ModalEngine {
                 Some(linewise_range(editor.active_buffer(), row, end))
             }
             OperatorTarget::Motion { motion, count: mc } => {
-                let range = resolve_motion_range(*motion, *mc, &op, editor, &mut self.motion_state)
-                    .or_else(|| motionless_range(editor, *motion, *mc, &op));
+                let range = resolve_motion_range(*motion, *mc, op, editor, &mut self.motion_state)
+                    .or_else(|| motionless_range(editor, *motion, *mc, op));
                 if op == OperatorKind::Delete {
                     range.map(|range| deleted_range(editor.active_buffer(), range))
                 } else {
@@ -86,6 +86,9 @@ impl ModalEngine {
                 range
             }
             OperatorTarget::CommentLines => Self::comment_lines_range(editor),
+            OperatorTarget::Span { start, end } => {
+                charwise_range(editor.active_buffer(), *start, *end, false)
+            }
             OperatorTarget::SearchMatch { forward } => self.search_match_range(editor, *forward)?,
             OperatorTarget::VisualSelection => unreachable!(),
         };
@@ -95,40 +98,18 @@ impl ModalEngine {
         };
         let range = motions::extend_range_over_folds(editor, range);
 
-        self.apply_resolved_range_operator(editor, &op, register, count, Some(target), range)
+        self.apply_resolved_range_operator(editor, op, register, count, Some(target), range)
     }
 
     pub(crate) fn apply_resolved_range_operator(
         &mut self,
         editor: &mut EditorState,
-        op: &OperatorKind,
+        op: OperatorKind,
         register: Option<RegisterName>,
         count: usize,
         target: Option<OperatorTarget>,
         range: ResolvedRange,
     ) -> Result<(), ModalError> {
-        if let OperatorKind::Hook(hook_id) = &op {
-            let Some(hook) = self.operator_hooks.get(hook_id).cloned() else {
-                return Err(ModalError::HookError(format!(
-                    "unregistered operator hook: {}",
-                    hook_id.as_str()
-                )));
-            };
-            let reg_char = register.and_then(|r| match r {
-                RegisterName::Named(c) => Some(c),
-                _ => None,
-            });
-            let mut ctx = OperatorContext {
-                buffer_id: editor.active_buffer_id(),
-                editor,
-                range: Some((range.start, range.end)),
-                count,
-                register: reg_char,
-            };
-            hook.execute(&mut ctx)?;
-            return Ok(());
-        }
-
         match op {
             OperatorKind::Yank => {
                 self.yank_resolved_range(editor, register, range);
@@ -166,22 +147,23 @@ impl ModalEngine {
                 }
             }
             OperatorKind::Indent | OperatorKind::Dedent => {
-                let deeper = *op == OperatorKind::Indent;
+                let deeper = op == OperatorKind::Indent;
                 self.shift_lines(editor, range.start_row, range.end_row, deeper, 1)?;
                 if !self.replaying_dot
                     && let Some(t) = target
                 {
                     self.last_change = Some(RepeatableEdit::NormalOperator {
-                        op: op.clone(),
+                        op,
                         register,
                         count,
                         target: t,
                     });
                 }
             }
-            OperatorKind::Hook(_) => unreachable!(),
-            // The ones of `rewrites_text`.
-            _ => {
+            OperatorKind::Case(_)
+            | OperatorKind::Comment
+            | OperatorKind::Filter
+            | OperatorKind::Missing(_) => {
                 let target = target.unwrap_or(OperatorTarget::Linewise);
                 self.apply_text_operator(editor, op, count, target, range)?;
             }
@@ -291,22 +273,6 @@ impl ModalEngine {
             | OperatorKind::Missing(_) => {
                 unreachable!("text operators returned above")
             }
-            OperatorKind::Hook(hook_id) => {
-                let Some(hook) = self.operator_hooks.get(&hook_id).cloned() else {
-                    return Err(ModalError::HookError(format!(
-                        "unregistered operator hook: {}",
-                        hook_id.as_str()
-                    )));
-                };
-                let mut ctx = OperatorContext {
-                    buffer_id: editor.active_buffer_id(),
-                    editor,
-                    range: Some((range.start, range.end)),
-                    count,
-                    register: None,
-                };
-                hook.execute(&mut ctx)?;
-            }
         }
         Ok(())
     }
@@ -399,22 +365,6 @@ impl ModalEngine {
             | OperatorKind::Filter
             | OperatorKind::Missing(_) => {
                 unreachable!("`execute_visual_operator` ran them")
-            }
-            OperatorKind::Hook(hook_id) => {
-                let Some(hook) = self.operator_hooks.get(&hook_id).cloned() else {
-                    return Err(ModalError::HookError(format!(
-                        "unregistered operator hook: {}",
-                        hook_id.as_str()
-                    )));
-                };
-                let mut ctx = OperatorContext {
-                    buffer_id: editor.active_buffer_id(),
-                    editor,
-                    range: Some((anchor.min(cursor), anchor.max(cursor))),
-                    count,
-                    register: None,
-                };
-                hook.execute(&mut ctx)?;
             }
         }
         Ok(())
