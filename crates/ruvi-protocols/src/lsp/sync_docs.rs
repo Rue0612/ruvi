@@ -15,7 +15,7 @@ use super::manager::{AttachState, LspManager, ServerKey, StartFinished};
 use super::refactor::{self, RefactorRequest};
 use super::sync::Notifier;
 use super::sync_pending::{
-    PendingDoc, Question, spawn_completion, spawn_find, spawn_inlay_hints, spawn_nav,
+    PendingDoc, Question, spawn_colors, spawn_completion, spawn_find, spawn_inlay_hints, spawn_nav,
 };
 use super::sync_status::LspStatus;
 use super::sync_types::{
@@ -108,6 +108,7 @@ impl Documents {
             | SyncCommand::Completion(_)
             | SyncCommand::Resolve(_)
             | SyncCommand::InlayHints(_)
+            | SyncCommand::Colors(_)
             | SyncCommand::Find(_)
             | SyncCommand::Refactor(_)
             | SyncCommand::WillRename(_)
@@ -164,6 +165,9 @@ impl Documents {
                 }
                 Question::InlayHints(request, notices) => {
                     spawn_inlay_hints(clients.to_vec(), request, &notices);
+                }
+                Question::Colors(request, notices) => {
+                    spawn_colors(clients.to_vec(), request, &notices);
                 }
                 Question::Find(request, notices) => {
                     spawn_find(clients.to_vec(), request, &notices);

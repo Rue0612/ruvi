@@ -66,6 +66,7 @@ impl Buffer {
         self.version = self.version.next();
         self.change_history.reset(self.version);
         self.inlays.replace(Vec::new());
+        self.server_colors.clear();
         self.breakpoints.clamp(self.len_lines());
     }
 }

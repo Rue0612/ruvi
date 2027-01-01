@@ -33,6 +33,7 @@ mod preview_word;
 mod quickfix;
 mod registers;
 mod scratch;
+mod server_colors;
 mod side_panel;
 mod snapshot;
 mod substitute_preview;
@@ -57,6 +58,7 @@ use self::diff::map_diff_row;
 use self::folds::{BufferEdits, live_closed_folds, outermost_closed_fold, shift_closed_folds};
 pub use self::indent::IndentWidths;
 pub use self::key_hints::{KeyHintsPanel, KeyHintsPosition};
+use self::server_colors::paint_server_colors;
 pub use self::tab_close::{
     TAB_CLOSE_DEFAULT_PADDING, TAB_CLOSE_ICON_NERD, TAB_CLOSE_ICON_PLAIN, TabClose, TabCloseButton,
 };

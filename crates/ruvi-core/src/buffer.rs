@@ -18,6 +18,7 @@ use crate::io::{IoError, identity_from_metadata};
 use crate::layout::ChangeList;
 use crate::moved_lines::follow_lines;
 use crate::sandbox::{Led, metadata_without_links, real_path, real_path_and_link};
+use crate::server_colors::ServerColors;
 use crate::tx::{
     BufferVersion, ChangeSet, Edit, InputEdit, Transaction, TxError, TxOrigin, UndoGroupId,
     apply_changeset_unchecked,
@@ -204,6 +205,8 @@ pub struct Buffer {
     change_history: ChangeHistory,
     breakpoints: Breakpoints,
     inlays: Inlays,
+    /// What the language server says the names are.
+    server_colors: ServerColors,
     undo_block: Option<UndoBlock>,
     states: StateLog,
     pub(crate) look: Option<Box<crate::view_look::LookOfVersion>>,
@@ -369,6 +372,7 @@ impl Buffer {
             change_history: ChangeHistory::default(),
             breakpoints: Breakpoints::default(),
             inlays: Inlays::default(),
+            server_colors: ServerColors::default(),
             undo_block: None,
             states: StateLog::default(),
             look: None,
@@ -395,6 +399,7 @@ impl Buffer {
     fn record_steps(&mut self, steps: Vec<(Rope, ChangeSet)>) {
         for (pre_image, changes) in steps {
             self.inlays.apply(&changes);
+            self.server_colors.apply(&changes);
             self.breakpoints.follow(&changes, &pre_image);
             self.change_history.record(BufferChange {
                 version: self.version,
@@ -781,6 +786,16 @@ impl Buffer {
         self.inlays.replace(spans)
     }
 
+    /// What the language server says the names are, at the current text.
+    #[must_use]
+    pub const fn server_colors(&self) -> &ServerColors {
+        &self.server_colors
+    }
+
+    pub(crate) const fn server_colors_mut(&mut self) -> &mut ServerColors {
+        &mut self.server_colors
+    }
+
     /// Drops the undo and redo history; the text stays.
     pub fn forget_undo(&mut self) {
         self.undo_stack.clear();
@@ -1071,6 +1086,7 @@ impl Buffer {
         }
 
         self.inlays.apply(&tx.changes);
+        self.server_colors.apply(&tx.changes);
         self.breakpoints.follow(&tx.changes, &pre_image);
         self.change_history.record(BufferChange {
             version: self.version,

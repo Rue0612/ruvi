@@ -467,6 +467,8 @@ pub struct RuviConfig {
     pub lsp: bool,
     /// Show types and parameter names inside lines; `<leader>uh` flips one buffer (`false`).
     pub inlay_hints: bool,
+    /// Color names by what the language server says they are (`true`).
+    pub server_colors: bool,
     /// Light the uses of what the cursor rests on (`true`).
     pub highlight_word: bool,
     /// The messages of diagnostics as blocks or as text (`"theme"`: as it says).
@@ -618,6 +620,7 @@ impl Default for RuviConfig {
             picker_layout: PickerLayout::default(),
             lsp: true,
             inlay_hints: false,
+            server_colors: true,
             highlight_word: true,
             diagnostic_style: DiagnosticStyle::Theme,
             external_terminal: vec![
