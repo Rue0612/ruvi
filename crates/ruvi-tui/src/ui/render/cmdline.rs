@@ -3,7 +3,6 @@
 use ruvi_core::visible_text::visible_grapheme;
 
 use super::*;
-use crate::ui::PluginRole;
 use crate::ui::block::{Block, TEXT_AT, draw_block};
 use crate::ui::block_row::{BlockRow, select_block_row};
 use crate::ui::overlays::width;
@@ -222,7 +221,7 @@ fn render_cmdline_completion(
     };
     let inner = draw_block(grid, area, &block, theme);
     let room = usize::from(inner.width);
-    let muted = theme.plugin_fg(PluginRole::Muted);
+    let muted = theme.muted_on(theme.block_bg());
     for (index, (row, (label, detail))) in (inner.row..cmd_row).zip(&completion.items).enumerate() {
         let selected = completion.selected == Some(index);
         let (look, weight) = if selected {

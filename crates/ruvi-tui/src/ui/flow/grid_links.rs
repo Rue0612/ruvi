@@ -20,7 +20,6 @@ use crate::ui::grid::{CellGrid, CellModifiers, Color};
 use crate::ui::render::UiTheme;
 use crate::ui::sanitize::sanitize_text;
 
-use super::card_contrast::muted_on;
 use super::card_keys::keys_cells;
 use super::card_links::HEAVY_GLYPHS;
 use super::card_more::on_canvas;
@@ -271,7 +270,7 @@ pub(super) fn draw_line_key(
     off.dedup();
     let name = sanitize_text(&card.title);
     let line = style_color(FlowStyle::Info, theme);
-    let muted = muted_on(theme.bg, theme);
+    let muted = theme.muted_on(theme.bg);
     let texts = |name: &str| {
         let mut parts: Vec<KeyPart> = Vec::new();
         if !into.is_empty() {

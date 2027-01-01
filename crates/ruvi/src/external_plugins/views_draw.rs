@@ -5,8 +5,8 @@ use ruvi_core::layout::Rect;
 use ruvi_protocols::plugin::{Span, Style, View, ViewKind};
 use ruvi_tui::ui::responsive::{wrap_styled_spans, wrap_text};
 use ruvi_tui::ui::{
-    Block, BlockRow, CellGrid, CellModifiers, CellStyle, Color, PluginRole, UiTheme,
-    card_block_row, draw_block, select_block_row,
+    Block, BlockRow, CellGrid, CellModifiers, CellStyle, Color, UiTheme, card_block_row,
+    draw_block, select_block_row,
 };
 
 #[path = "views_rows.rs"]
@@ -154,7 +154,7 @@ pub(super) fn draw_view(
     };
     draw_block(grid, layout.area, &block, theme);
     if let Some(row) = layout.asker {
-        let muted = theme.plugin_fg(PluginRole::Muted);
+        let muted = theme.muted_on(theme.block_bg());
         let at = (row, layout.text.col);
         put_text(grid, at, layout.cols(), shown.asker, muted, theme);
     }

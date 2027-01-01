@@ -67,7 +67,7 @@ fn put_row(
     (place_width, look): (usize, BlockRow),
     theme: &UiTheme,
 ) {
-    let muted = theme.gutter_fg;
+    let muted = theme.readable(theme.gutter_fg, look.bg);
     let bold = if look.is_selected() {
         CellModifiers::BOLD | CellModifiers::MARKED
     } else {
