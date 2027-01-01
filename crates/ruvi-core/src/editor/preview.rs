@@ -12,9 +12,10 @@ impl EditorState {
         self.unsaved.preview == Some(id) && self.is_as_read(id)
     }
 
-    /// Makes the file of buffer `id` keep its tab. Returns `false` when it
-    /// was not the preview.
+    /// Makes the file of buffer `id` keep its tab, also when old files close
+    /// ([`Self::close_old_files`]). Returns `false` when it was not the preview.
     pub fn pin(&mut self, id: BufferId) -> bool {
+        self.unsaved.kept.insert(id);
         let was_preview = self.is_preview(id);
         if was_preview {
             self.unsaved.preview = None;

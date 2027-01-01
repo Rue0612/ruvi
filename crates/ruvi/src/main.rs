@@ -723,6 +723,7 @@ fn event_loop(
         needs_redraw |= app::side_panel::follow_tab(editor, services);
         app::theme_choice::follow(config, services);
         needs_redraw |= app::auto_save::tick(editor, modal, config, services);
+        needs_redraw |= app::auto_close::tick(editor, modal, config, grid, services);
         note_key_hints(last_mode, modal, services);
         note_mode_change(&mut last_mode, modal, services);
         needs_redraw |= flush_plugin_events(editor, modal, config, grid, services);

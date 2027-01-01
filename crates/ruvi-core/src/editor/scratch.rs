@@ -42,6 +42,8 @@ pub(super) struct Unsaved {
     /// The file opened last to be looked at, in the preview tab
     /// ([`EditorState::is_preview`]).
     pub(super) preview: Option<BufferId>,
+    /// Files the user asked to keep open ([`EditorState::pin`]).
+    pub(super) kept: BTreeSet<BufferId>,
 }
 
 /// Why a draft buffer cannot be written.

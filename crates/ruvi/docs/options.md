@@ -60,6 +60,7 @@ Every key, with its type, default and use. Keys in a `[table]` are written `tabl
 - `splitright` — Bool, `true`. `:diffsplit` opens the other file on the right
 - `splitbelow` — Bool, `true`. No effect: the terminal never splits one window above another
 - `showtabline` — Integer, `1`. `0` never, `1` with two or more tabs, `2` always
+- `max_file_tabs` — Integer, `0` (no limit). With more tabs of files than this, those used longest ago close, never one with unsaved changes (`:help close-old-files`)
 - `tab_close_button` — String, `"hover"`. Tabs that show a close icon, with `mouse = true`: `"hover"` the one under the mouse, `"current"` also the current one, `"all"` or `"never"`. Tabs keep room for the icon, except with `"never"`
 - `tab_close_icon` — String, `""`. The close icon. Empty means `󰅖` with `have_nerd_font`, else `✕`
 - `tab_close_padding` — Integer, `1`. Blank columns before the close icon
