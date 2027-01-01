@@ -1,5 +1,7 @@
 //! Tests of the two looks of an explained pull request.
 
+use ruvi_core::flow::map::MapZoom;
+
 use super::super::map_actions::NEXT_NODE;
 use super::super::pull_paths::tests::{Explaining, code};
 use super::super::review_actions::{ACCEPT_HUNK, ReviewCommand, TOGGLE_VIEW};
@@ -39,6 +41,8 @@ fn a_key_switches_between_steps_and_folders() {
     assert_eq!(rig.shown(), "build.rs");
     switch(&mut rig);
     assert!(has_steps(&rig));
+    let (_, view) = rig.ui.maps.view_mut(rig.editor.active_tab_id()).unwrap();
+    assert_eq!(view.zoom, MapZoom::Part, "the selected step has its text");
     assert_eq!(rig.root().title, "About this pull request");
     assert_eq!(rig.shown(), "build.rs");
     assert_eq!(accepted(&rig), (1, 7));

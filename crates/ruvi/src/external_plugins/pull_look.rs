@@ -70,7 +70,7 @@ impl PluginUi {
         let session = self.flows.session_mut(flow)?;
         *view = MapView {
             folders: view.folders,
-            ..MapView::default()
+            ..MapView::opening(session)
         };
         let same = session.nodes.iter();
         let same = same
