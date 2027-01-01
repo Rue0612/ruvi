@@ -18,6 +18,8 @@ On a screen under 60 columns, and in a plugin's view, `\` shows the box.
 
 A file that differs from the last commit has a mark at the right, and its name the same color: `M` changed, `A` staged and new, `?` not tracked by Git. The marks never run the repository's filters, so a file whose line endings Git converts may show `M`.
 
+A file with errors or warnings has the `•` of the editor before that mark, in the color of its worst one (`E` or `W` without colors). Files that are not open have it too, when their language server checks the whole project: `rust_analyzer` does after each save. A closed folder has the worst mark of what is in it. Infos and hints have no mark here.
+
 - `j` / `k`, `gg` / `G` — Move
 - `<CR>` / `l` / `o` — Open a file or folder
 - `h` / `<BS>` — Close the folder, or go to its parent
