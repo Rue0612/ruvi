@@ -8,15 +8,16 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::time::{Duration, Instant};
 
+use ruvi_core::chat::layout_cols::answers_fit;
 use ruvi_core::chat::{ChatLayout, ChatRowKind};
 use ruvi_core::editor::EditorState;
-use ruvi_core::overlays::DialogInput;
+use ruvi_core::overlays::{DialogChoice, DialogInput};
 use ruvi_modal::keymap_spec::CHAT_FILETYPE;
 use ruvi_modal::{KeyPress, KeymapRegistry};
 use ruvi_protocols::jsonrpc::{ResponseError, error_codes};
 use ruvi_protocols::plugin::{ChatBlockRef, UiConfirmParams};
 use ruvi_protocols::plugin_host::HostCall;
-use ruvi_tui::ui::chat_card::{ChatCard, ChatCardState, chat_card_fits};
+use ruvi_tui::ui::chat_card::{ChatCard, ChatCardState};
 use serde_json::Value;
 
 use super::blocks::bad;
@@ -112,11 +113,11 @@ impl ChatTab {
     /// Takes the question in `block` away, if there is one.
     pub(super) fn end_question(&mut self, block: u64, editor: &EditorState) -> Option<Card> {
         let index = self.cards.iter().position(|c| c.block == block)?;
-        self.set_answers(block, 0, editor);
+        self.set_answers(block, Vec::new(), editor);
         Some(self.cards.remove(index))
     }
 
-    fn set_answers(&mut self, block: u64, answers: usize, editor: &EditorState) {
+    fn set_answers(&mut self, block: u64, answers: Vec<DialogChoice>, editor: &EditorState) {
         let before = self.log.version();
         if let Ok(delta) = self.log.set_answers(block, answers) {
             self.update_layout_for_delta(chat_area(editor).width, before, delta);
@@ -130,6 +131,31 @@ impl ChatTab {
             card.reply.send(Ok(to_value(&result)));
         }
         self.follow_again(editor);
+    }
+
+    /// Scrolls until the highlighted answer of the question in `block` is on
+    /// the screen: `<CR>` must never pick one the user doesn't see.
+    fn show_choice(&mut self, block: u64, editor: &mut EditorState) {
+        let card = self.cards.iter().find(|c| c.block == block);
+        let Some(choice) = card.and_then(|c| c.choosing) else {
+            return;
+        };
+        let area = self.area(editor);
+        let mut view = self.view;
+        {
+            let layout = self.layout_for(area.width);
+            let Some(rows) = self.rows_of(block, &layout) else {
+                return;
+            };
+            let chosen = |&row: &usize| matches!(layout.rows[row].kind, ChatRowKind::Answer { index, .. } if index == choice);
+            let (first, last) = (rows.clone().find(chosen), rows.rev().find(chosen));
+            for row in [last, first].into_iter().flatten() {
+                view.cursor = row;
+                view.settle(&layout, area.height);
+            }
+        }
+        self.view = view;
+        self.place_cursor(editor, area.width);
     }
 
     /// Follows new blocks again if the selection is on the last one.
@@ -191,7 +217,7 @@ impl ChatTab {
             if first <= read.rows {
                 read.rows = read.rows.max(end);
             }
-            let fits = chat_card_fits(card.question.choices(), area.width);
+            let fits = answers_fit(card.question.choices(), area.width);
             if fits && read.rows >= rows.len() {
                 read.whole = read.whole.or(Some(now));
             }
@@ -251,7 +277,7 @@ impl ChatTabs {
         let before = chat.log.version();
         let delta = chat.log.update(block, &question.chat_text());
         Self::changed(chat, editor, before, delta.map_err(|err| bad(&err))?)?;
-        chat.set_answers(block, question.choices().len(), editor);
+        chat.set_answers(block, question.choices().to_vec(), editor);
         Ok((chat, block, question))
     }
 
@@ -313,6 +339,7 @@ impl ChatTabs {
                     card.choosing = Some(card.question.first_choice());
                     // What comes meanwhile must not move the selection.
                     chat.view.follow = false;
+                    chat.show_choice(block, editor);
                 }
                 return true;
             }
@@ -341,6 +368,8 @@ impl ChatTabs {
         let ready = card.takes_answer(now, delay);
         if let Some(choice) = answered.filter(|_| ready) {
             chat.answer(block, choice, editor);
+        } else {
+            chat.show_choice(block, editor);
         }
         true
     }
@@ -367,7 +396,9 @@ impl ChatTabs {
         chat.settle(editor, area);
         let at = chat.view.top + usize::from(row.saturating_sub(area.row));
         let line = chat.layout_for(area.width).rows.get(at).copied();
-        let Some((index, ChatRowKind::Answer(choice))) = line.map(|l| (l.block, l.kind)) else {
+        let Some((index, ChatRowKind::Answer { index: choice, .. })) =
+            line.map(|l| (l.block, l.kind))
+        else {
             return false;
         };
         let block = chat.log.blocks()[index].id;

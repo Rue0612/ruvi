@@ -1,8 +1,9 @@
 //! The answers of a question asked in the chat (decision 0045), under its
-//! text: one row each, with its key, and the keys that answer it.
+//! text: each after its key, in as many rows as it needs, and the keys that
+//! answer it.
 
 use ruvi_core::chat::ChatRowKind;
-use ruvi_core::chat::layout_cols::LEAD_COLS;
+use ruvi_core::chat::layout_cols::{LEAD_COLS, answer_indent, answers_fit};
 use ruvi_core::layout::Rect;
 use ruvi_core::overlays::DialogChoice;
 
@@ -12,12 +13,11 @@ use crate::ui::grid::{CellGrid, CellModifiers};
 use crate::ui::overlays::width;
 use crate::ui::{Color, PluginRole, UiTheme};
 
-/// Cells between a key and its answer.
-const KEY_GAP: usize = 2;
 const KEYS_IDLE: &[KeyHint] = &[("Enter", "answer")];
 const KEYS_CHOOSING: &[KeyHint] = &[("j/k", "move"), ("Enter", "choose"), ("Esc", "back")];
-const HINT_UNREAD: &str = "Read it from the top to answer";
-const HINT_NARROW: &str = "Widen the window to answer";
+/// What to do before it takes an answer, and the same in few cells.
+const HINT_UNREAD: [&str; 2] = ["Read it from the top to answer", "Read it all"];
+const HINT_NARROW: [&str; 2] = ["Widen the window to answer", "Widen"];
 
 /// What the user can do with a question in the chat.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -41,21 +41,9 @@ pub struct ChatCard<'a> {
     pub state: ChatCardState,
 }
 
-/// Columns of the widest key.
-fn key_cols(choices: &[DialogChoice]) -> usize {
-    let key = |c: &DialogChoice| c.shortcut.map_or(0, |s| width(&s.to_string()));
-    choices.iter().map(key).max().unwrap_or(0)
-}
-
-/// Whether a chat `cols` cells wide shows every answer whole.
-#[must_use]
-pub fn chat_card_fits(choices: &[DialogChoice], cols: u16) -> bool {
-    let label = choices.iter().map(|c| width(&c.label)).max().unwrap_or(0);
-    key_cols(choices) + KEY_GAP + label <= usize::from(cols.saturating_sub(LEAD_COLS))
-}
-
 /// Draws `kind`, a row of `card` at screen row `row` of the chat's `area`:
-/// each key before its answer, and the chosen row filled across the chat.
+/// each key before its answer, and the rows of the chosen one filled across
+/// the chat.
 /// `look` has the colors of the message, and `care` is its bar when the
 /// question needs care.
 pub(super) fn render_card_row(
@@ -69,7 +57,7 @@ pub(super) fn render_card_row(
     let room = usize::from(area.width.saturating_sub(LEAD_COLS));
     let col = area.col.saturating_add(LEAD_COLS);
     let muted = theme.plugin_fg(PluginRole::Muted);
-    let fits = chat_card_fits(card.choices, area.width);
+    let fits = answers_fit(card.choices, area.width);
     match kind {
         ChatRowKind::Hint => {
             let said = match card.state {
@@ -82,11 +70,21 @@ pub(super) fn render_card_row(
                     return put_keys_in(grid, (row, col), KEYS_CHOOSING, room, look, theme);
                 }
             };
+            let [long, short] = said;
+            let said = if width(long) <= room { long } else { short };
             let said = [(said.to_owned(), muted, CellModifiers::NONE)];
             look.put(grid, (row, col), &said, room);
         }
-        ChatRowKind::Answer(index) => {
+        ChatRowKind::Answer {
+            index,
+            first,
+            start,
+            end,
+        } => {
             let Some(choice) = card.choices.get(index) else {
+                return;
+            };
+            let Some(piece) = choice.label.get(start..end) else {
                 return;
             };
             let live = fits
@@ -110,12 +108,13 @@ pub(super) fn render_card_row(
             } else {
                 (look, CellModifiers::NONE)
             };
-            let key = choice.shortcut.map(String::from).unwrap_or_default();
-            let pad = key_cols(card.choices).saturating_sub(width(&key)) + KEY_GAP;
+            let key = choice.shortcut.filter(|_| first).map(String::from);
+            let key = key.unwrap_or_default();
+            let pad = answer_indent(card.choices).saturating_sub(width(&key));
             let spans = [
                 (key, key_fg, CellModifiers::BOLD),
                 (" ".repeat(pad), fg, CellModifiers::NONE),
-                (choice.label.clone(), fg, mods),
+                (piece.to_owned(), fg, mods),
             ];
             look.put(grid, (row, col), &spans, room);
         }

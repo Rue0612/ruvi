@@ -193,11 +193,11 @@ There are three modes, named in the statusline: **Normal** moves over messages, 
 
 - An answer's letter picks it, unless `[keymaps.chat]` uses that key. `y` says yes (`[keymaps.dialog]`, `:help config`): on the selected question it wins over copying, and a started copy (`"+`, `3`, Visual mode) keeps its `y`. Numbers pick nothing.
 - `<CR>` starts choosing: `j` and `k` move, `<CR>` picks and `<Esc>` goes back.
-- A click anywhere on an answer's row picks it.
+- A click anywhere on an answer's rows picks it.
 
-An answer's letter comes before it. A question that asks for a permission has a warning bar and `▲` before its title. The selected message has another background; a plain one also gets a bar.
+An answer's letter comes before it. A long answer takes more rows in a narrow window, and choosing it scrolls until you see it. In a window too narrow to read the answers, the question says so and takes none. A question that asks for a permission has a warning bar and `▲` before its title. The selected message has another background; a plain one also gets a bar.
 
-You can answer once the whole question was on the screen for `question_delay` (`:help options`).
+You can answer once the whole question, its answers included, was on the screen for `question_delay` (`:help options`).
 
 ## Map tab (`map-tab`)
 
