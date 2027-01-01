@@ -127,8 +127,8 @@ fn lines_go_to_a_program_by_key_and_by_write() {
         &["a.txt"],
         &[
             (b"apple", b"!jsort | tr a-z A-Z\r"),
-            (b"PEAR", b":w !tr A-Z a-z >copy; echo copied\r"),
-            (b"copied", b":q\r"),
+            (b"PEAR", b":w !tr A-Z a-z >copy; echo copied | tr a-z A-Z\r"),
+            (b"COPIED", b":q\r"),
             (b"__IDLE__", b":$r copy\r"),
             (b"3L", b":wq\r"),
         ],
