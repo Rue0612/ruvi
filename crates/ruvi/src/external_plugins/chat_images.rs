@@ -56,11 +56,11 @@ pub(super) fn card(
         return (format!("{name}\n{OUTSIDE}"), None);
     };
     match info::inspect_without_links(&real, options.max_bytes) {
-        Some(found) => {
+        Ok(found) => {
             let text = format!("{name} · {}\n{HINT}", found.summary());
             (text, Some((real, root)))
         }
-        None => (format!("{name}\n{NOT_AN_IMAGE}"), None),
+        Err(_) => (format!("{name}\n{NOT_AN_IMAGE}"), None),
     }
 }
 
@@ -71,7 +71,7 @@ pub(super) fn open(path: &Path, allowed_roots: &[Root], options: &ImagesConfig) 
     let Some((real, _)) = confined(path, allowed_roots) else {
         return Some(format!("WARN {OUTSIDE}"));
     };
-    if info::inspect_without_links(&real, options.max_bytes).is_none() {
+    if info::inspect_without_links(&real, options.max_bytes).is_err() {
         return Some(format!("WARN {NOT_AN_IMAGE}"));
     }
     let filled = (PATH_PLACEHOLDER, &*real.to_string_lossy());

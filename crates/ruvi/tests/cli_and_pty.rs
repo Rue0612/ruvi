@@ -129,9 +129,9 @@ fn pty_leader_shows_key_hints_and_escape_closes_them() {
         "config_version = 2\nfoldcolumn = false\nhave_nerd_font = false\n[statusline]\nstyle = \"classic\"\n",
     )
     .unwrap();
-    // 120 columns, so the whole `<leader>` list fits in the four rows.
+    // 140 columns, so the whole `<leader>` list fits in the four rows.
     let res = run_ruvi_in_sized_pty(
-        (120, 24),
+        (140, 24),
         &[],
         xdg.path(),
         None,

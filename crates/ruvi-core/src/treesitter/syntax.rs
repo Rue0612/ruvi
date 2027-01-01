@@ -7,9 +7,10 @@ use std::time::{Duration, Instant};
 
 use ropey::Rope;
 use tree_sitter::{
-    Node, ParseOptions, Parser, Point, QueryCursor, QueryCursorOptions, StreamingIterator, Tree,
+    Node, ParseOptions, Parser, Point, QueryCursor, Range as TextRange, StreamingIterator, Tree,
 };
 
+use super::captures::captures_within;
 use super::highlights::{Found, resolve_overlaps};
 use super::language::LanguageConfig;
 use crate::tx::InputEdit;
@@ -151,6 +152,38 @@ impl Syntax {
         }
     }
 
+    /// [`Syntax::edit`] for edits that change none of this tree's text, only
+    /// where it is, so the tree stays right.
+    pub(super) fn move_by(&mut self, edits: &[InputEdit]) {
+        let edited = self.edited;
+        self.edit(edits);
+        self.edited = edited;
+    }
+
+    /// [`Syntax::parse`] of only the `ranges` of `rope`, in order, unless the
+    /// tree is right already.
+    pub(super) fn parse_ranges(
+        &mut self,
+        rope: &Rope,
+        ranges: &[TextRange],
+        budget: Duration,
+    ) -> Result<(), SyntaxError> {
+        let same_tree = |tree: &Tree| tree.included_ranges() == ranges;
+        if !self.edited && !self.paused && self.tree.as_ref().is_some_and(same_tree) {
+            return Ok(());
+        }
+        if self.parser.included_ranges() != ranges {
+            self.parser.reset();
+            self.paused = false;
+            if self.parser.set_included_ranges(ranges).is_err() {
+                // They are in order, so this can't happen. No tree, no colors.
+                self.tree = None;
+                return Ok(());
+            }
+        }
+        self.parse(rope, budget)
+    }
+
     /// Re-parses `rope`, reusing the previous tree, and pauses after `budget`.
     ///
     /// Large files can be parsed across several frames: when the budget runs
@@ -205,38 +238,30 @@ impl Syntax {
         range: Range<usize>,
         budget: Duration,
     ) -> Vec<HighlightSpan> {
-        let Some(tree) = self.tree.as_ref() else {
-            return Vec::new();
-        };
+        self.highlights_until(rope, range, Instant::now() + budget)
+            .0
+    }
+
+    /// [`Syntax::highlights`] until `deadline`, and the byte up to which they
+    /// are all found.
+    pub(super) fn highlights_until(
+        &self,
+        rope: &Rope,
+        range: Range<usize>,
+        deadline: Instant,
+    ) -> (Vec<HighlightSpan>, usize) {
         let range = range.start.min(rope.len_bytes())..range.end.min(rope.len_bytes());
-        if range.is_empty() {
-            return Vec::new();
-        }
-
-        let query = self.config.highlights();
-        let mut cursor = QueryCursor::new();
-        cursor.set_byte_range(range.clone());
-        let text = |node: Node<'_>| {
-            rope.byte_slice(node.byte_range())
-                .chunks()
-                .map(str::as_bytes)
+        let Some(tree) = self.tree.as_ref().filter(|_| !range.is_empty()) else {
+            return (Vec::new(), range.end);
         };
-        let start = Instant::now();
-        let mut timed_out = |_: &tree_sitter::QueryCursorState| {
-            if start.elapsed() > budget {
-                ControlFlow::Break(())
-            } else {
-                ControlFlow::Continue(())
-            }
-        };
-        let options = QueryCursorOptions::new().progress_callback(&mut timed_out);
-        let mut captures = cursor.captures_with_options(query, tree.root_node(), text, options);
 
+        let highlights = &self.config.highlights;
         let mut found: Vec<Found> = Vec::new();
-        while let Some((query_match, capture_ix)) = captures.next() {
-            let capture = query_match.captures()[*capture_ix];
-            if !self.config.highlights.is_color(capture.index) {
-                continue;
+        let query = highlights.query();
+        let source = (tree, rope);
+        let reached = captures_within(query, source, range.clone(), deadline, |by, capture| {
+            if !highlights.is_color(capture.index) {
+                return;
             }
             let node_range = capture.node.byte_range();
             let start = node_range.start.max(range.start);
@@ -245,14 +270,14 @@ impl Syntax {
                 found.push(Found {
                     start,
                     end,
-                    priority: self.config.highlights.priority(query_match.pattern_index),
+                    priority: highlights.priority(by.pattern_index),
                     node_len: node_range.len(),
-                    pattern: query_match.pattern_index,
+                    pattern: by.pattern_index,
                     capture: capture.index,
                 });
             }
-        }
-        resolve_overlaps(found)
+        });
+        (resolve_overlaps(found), reached)
     }
 }
 

@@ -32,7 +32,7 @@ pub const SHUTDOWN_WAIT: Duration = Duration::from_secs(2);
 
 pub use super::sync_status::LspStatus;
 pub use super::sync_types::{
-    DiagnosticsUpdate, DocUpdate, SyncCommand, SyncNotice, content_changes,
+    ClosedFileProblems, DiagnosticsUpdate, DocUpdate, SyncCommand, SyncNotice, content_changes,
 };
 
 /// Sends [`SyncCommand`]s to the sync thread.
@@ -261,8 +261,8 @@ fn run(
 fn on_message(docs: &mut Documents, notices: &Notifier, key: &ServerKey, message: Incoming) {
     match message {
         Incoming::Notification(note) if note.method == "textDocument/publishDiagnostics" => {
-            if let Some(update) = docs.diagnostics(key, note.params) {
-                notices.send(SyncNotice::Diagnostics(update));
+            if let Some(notice) = docs.published(key, note.params) {
+                notices.send(notice);
             }
         }
         Incoming::Notification(note) if note.method == "$/progress" => {
@@ -292,3 +292,7 @@ mod pending_tests;
 #[cfg(test)]
 #[path = "sync_lifecycle_tests.rs"]
 mod lifecycle_tests;
+
+#[cfg(test)]
+#[path = "sync_closed_files_tests.rs"]
+pub(super) mod closed_files_tests;

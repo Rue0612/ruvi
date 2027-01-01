@@ -16,6 +16,7 @@ fn draw(name: &str, width: u16) -> (Vec<String>, Option<(u16, u16)>) {
         input: &input,
         focused: true,
         notes: &[],
+        warnings: &[],
         subject: Some(&line),
     };
     let height = docked_input_rows(&view, width);

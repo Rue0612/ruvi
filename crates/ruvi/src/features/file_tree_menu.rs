@@ -1,5 +1,5 @@
-//! The file tree's menu of a right click: the entry's actions, each with the
-//! tree's key for it.
+//! The file tree's menu of a right click or of its key: the entry's actions,
+//! each with the tree's key for it.
 
 use ruvi_core::overlays::{ContextMenu, MenuGroup, MenuInput, MenuItem, MenuOutcome};
 use ruvi_modal::{Action, KeymapRegistry};
@@ -37,8 +37,8 @@ const MENU: [Group; 4] = [
 ];
 
 impl FileTree {
-    /// Opens the menu of the selected entry at the pointer's `(row, col)` if
-    /// the terminal is large enough to render it.
+    /// Opens the menu of the selected entry at `(row, col)` if the terminal is
+    /// large enough to render it.
     pub(super) fn open_menu(&mut self, at: (u16, u16), screen: (u16, u16)) {
         let groups = MENU
             .iter()
@@ -52,6 +52,19 @@ impl FileTree {
             .collect();
         let menu = ContextMenu::new(groups, at);
         self.menu = context_menu_area(&menu, screen.0, screen.1).map(|_| menu);
+    }
+
+    /// Opens the menu of the selected entry at its name.
+    pub(super) fn open_menu_by_key(&mut self, screen: (u16, u16)) {
+        let Some(entry) = self.entries.get(self.selected) else {
+            return;
+        };
+        let list = self.layout(screen.0, screen.1).list;
+        let name = self.name_col(entry).min(list.width.saturating_sub(1));
+        let scroll = self.scroll_for(usize::from(list.height));
+        let row = u16::try_from(self.selected.saturating_sub(scroll)).unwrap_or(0);
+        self.clear_status();
+        self.open_menu((list.row + row, list.col + name), screen);
     }
 
     /// Closes an open context menu if the terminal has shrunk below its
@@ -188,6 +201,23 @@ mod tests {
         let outside = tree.handle_mouse(mouse(MouseKind::Down(MouseButton::Left), 2, 1), 80, 24);
         assert_eq!(outside, Some(FileTreeOutcome::Close));
         assert!(!tree.is_open());
+    }
+
+    #[test]
+    fn its_key_opens_the_menu_under_the_selected_entry() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("alpha.rs"), "").unwrap();
+        fs::write(dir.path().join("beta.rs"), "").unwrap();
+        let mut tree = FileTree::new(dir.path().to_path_buf(), FloatId(1), false);
+        tree.open_menu_by_key((80, 24));
+        assert!(tree.menu().is_none(), "a closed tree has no entry");
+        tree.open(None);
+        tree.handle_command(&CommandId::new("file_tree.down"));
+        let row = row_of(&tree, "beta.rs");
+        let outcome = tree.handle_command(&CommandId::new("file_tree.menu"));
+        assert_eq!(outcome, FileTreeOutcome::OpenMenu);
+        tree.open_menu_by_key((80, 24));
+        assert_eq!(tree.menu().map(|menu| menu.at.0), Some(row));
     }
 
     #[test]

@@ -69,16 +69,17 @@ pub(crate) fn run_until(
     run(command, told, &Work::Reads, (most, deadline))
 }
 
-/// As [`run_until`]; `errors` gets what it writes to its standard error, and
-/// no file that it writes may have more than `largest` bytes.
+/// As [`run_until`]; it reads `input`, `errors` gets what it writes to its
+/// standard error, and no file that it writes may have more than `largest`
+/// bytes.
 pub(crate) fn run_with_files(
     mut command: Command,
-    errors: Stdio,
+    (input, errors): (Stdio, Stdio),
     largest: u64,
     most: u64,
     deadline: Instant,
 ) -> io::Result<(ExitStatus, Vec<u8>)> {
-    command.stdin(Stdio::null()).stderr(errors);
+    command.stdin(input).stderr(errors);
     let (told, stdout) = io::pipe()?;
     command.stdout(stdout);
     run(command, told, &Work::Files(largest), (most, deadline))

@@ -1,4 +1,4 @@
-//! Parsing the commands that run a program: `:!`, `:[range]!` and `:r !`,
+//! Parsing the commands that run a program: `:!`, `:[range]!`, `:r !` and `:w !`,
 //! and what `:cd` and `:pwd` parse to.
 
 use super::range::parse_leading_range;
@@ -46,6 +46,8 @@ pub(crate) enum ProgramOp {
     Filter(LineRange),
     /// `:[range]r !`: put it below the line.
     Read(Option<LineRange>),
+    /// `:[range]w !`: give it these lines, or all, and show what it prints.
+    Write(Option<LineRange>),
 }
 
 impl ExCommand {
@@ -87,15 +89,23 @@ pub(super) fn try_parse(body: &str) -> Option<Result<ExCommand, ModalError>> {
     } else {
         let len = rest.bytes().take_while(u8::is_ascii_alphabetic).count();
         let name = rest[..len].to_ascii_lowercase();
-        if name.is_empty() || !"read".starts_with(&name) {
+        let args = &rest[len..];
+        if name.is_empty() {
+            return None;
+        } else if "read".starts_with(&name) {
+            let command = args.trim_start().strip_prefix('!')?;
+            (ProgramOp::Read(range), command)
+        } else if "write".starts_with(&name) {
+            // `:w!cmd` forces a save, so the `!` of a program comes after it.
+            let forced = args.strip_prefix('!');
+            if forced.is_none() && !args.starts_with(char::is_whitespace) {
+                return None;
+            }
+            let command = forced.unwrap_or(args).trim_start().strip_prefix('!')?;
+            (ProgramOp::Write(range), command)
+        } else {
             return None;
         }
-        let Some(command) = rest[len..].trim_start().strip_prefix('!') else {
-            return Some(Err(ModalError::InvalidCommandArgs(
-                "`:r` reads only what a program prints, as in `:r !date`".to_owned(),
-            )));
-        };
-        (ProgramOp::Read(range), command)
     };
     let command = command.trim();
     if command.is_empty() {
@@ -134,8 +144,32 @@ mod tests {
     }
 
     #[test]
+    fn a_save_is_told_from_a_program() {
+        for line in ["w", "w!", "w a!", "w! a", "write a", "r a", "wa", "wq!"] {
+            assert!(!ExCommand::parse(line).unwrap().runs_program(), "{line}");
+        }
+        for line in ["w !", "w!!", "r !", "!"] {
+            let error = ExCommand::parse(line).unwrap_err().to_string();
+            assert!(error.contains("E471"), "{line}: {error}");
+        }
+        assert!(ExCommand::parse("w!wc").is_err());
+    }
+
+    #[test]
     fn nothing_parsed_from_text_may_run_a_program() {
-        for line in ["!ls", "%!sort", "r !date", "confirm !ls"] {
+        for line in [
+            "!ls",
+            "%!sort",
+            "r !date",
+            "r!date",
+            "w !wc",
+            "2w !wc",
+            "w! !wc",
+            "w!!wc",
+            "WRITE !wc",
+            "confirm !ls",
+            "confirm w !wc",
+        ] {
             let command = ExCommand::parse(line).unwrap();
             assert!(command.runs_program(), "{line}");
             assert_eq!(command, command.clone().typed(Typed::default()), "{line}");

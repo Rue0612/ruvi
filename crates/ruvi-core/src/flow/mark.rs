@@ -20,6 +20,11 @@ pub enum FlowMark {
     Accepted,
     /// The user rejected some of it.
     Rejected,
+    /// The user read all of it and finds it good, which accepts nothing
+    /// (decision 0090).
+    LooksGood,
+    /// The user read it and wants a change.
+    NeedsChange,
 }
 
 impl FlowMark {
@@ -28,8 +33,8 @@ impl FlowMark {
     pub const fn sign(self) -> &'static str {
         match self {
             Self::CanRun => "▲",
-            Self::Accepted => "✓",
-            Self::Rejected => "✗",
+            Self::Accepted | Self::LooksGood => "✓",
+            Self::Rejected | Self::NeedsChange => "✗",
         }
     }
 
@@ -38,7 +43,25 @@ impl FlowMark {
             Self::CanRun => "can run",
             Self::Accepted => "accepted",
             Self::Rejected => "rejected",
+            Self::LooksGood => "looks good",
+            Self::NeedsChange => "needs a change",
         }
+    }
+
+    /// The same answer about code that is only read.
+    #[must_use]
+    pub const fn as_read(self) -> Self {
+        match self {
+            Self::Accepted => Self::LooksGood,
+            Self::Rejected => Self::NeedsChange,
+            other => other,
+        }
+    }
+
+    /// Whether it says that the user is done with the node.
+    #[must_use]
+    pub const fn is_answer(self) -> bool {
+        !matches!(self, Self::CanRun)
     }
 }
 
@@ -71,7 +94,7 @@ impl BoxMark {
     pub(super) fn on_note(mark: FlowMark, is_alone: bool) -> Self {
         let (lead, pad) = match mark {
             FlowMark::CanRun => (GOES_ON, ""),
-            FlowMark::Accepted | FlowMark::Rejected => (" ", " "),
+            _ => (" ", " "),
         };
         Self {
             mark,

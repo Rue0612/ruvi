@@ -271,6 +271,29 @@ fn paste_image_refreshes_only_the_active_tab() {
     assert_eq!(rig.docked.notice, None);
 }
 
+/// An image shown as going that is gone by the time of sending is told.
+#[test]
+fn an_image_lost_before_sending_is_told() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut rig = multi_tab_rig(dir.path(), 1);
+    let png = dir.path().join("lost.png");
+    write_large_png(&png);
+    assert!(
+        rig.docked
+            .paste(&png.display().to_string(), &mut rig.editor)
+    );
+    fs::remove_file(&png).unwrap();
+    let enter = plain(KeyCode::Enter);
+    assert!(
+        rig.docked
+            .key(enter, &mut rig.editor, true, &mut Vec::new())
+    );
+    assert_eq!(
+        rig.docked.notice.as_deref(),
+        Some("WARN lost.png · not sent: no such file")
+    );
+}
+
 /// Benchmarks 100 keystrokes across 4 tabs populated with pasted images and
 /// non-image paths, asserting zero disk opens after initial path entry.
 #[test]

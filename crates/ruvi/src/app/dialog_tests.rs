@@ -1,9 +1,10 @@
 //! Tests for dialog key decoding and `DialogState` ownership transitions.
 
 use ruvi_core::overlays::DialogChoice;
-use ruvi_modal::KeyModifiers;
+use ruvi_modal::{KeyCode, KeyModifiers, KeyPress};
 
 use super::*;
+
 fn press(code: KeyCode) -> KeyPress {
     KeyPress::new(code, KeyModifiers::default())
 }

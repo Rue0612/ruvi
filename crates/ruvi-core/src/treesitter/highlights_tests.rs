@@ -2,10 +2,11 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use ropey::Rope;
 
+use super::colors::{Colors, Paint, Source};
 use super::highlights::additions_for;
 use super::{GrammarRegistry, LanguageConfig, Syntax, install_package, read_manifest};
 use crate::highlight::HighlightGroup;
@@ -27,6 +28,22 @@ fn colors(config: Arc<LanguageConfig>, text: &str) -> Vec<(String, &'static str)
             Some((word, group.name()))
         })
         .collect()
+}
+
+/// [`colors`], with those of the languages inside `name` too.
+fn all_colors(registry: &GrammarRegistry, name: &str, text: &str) -> Vec<(String, &'static str)> {
+    let rope = Rope::from_str(text);
+    let mut syntax = Syntax::new(registry.load(name).unwrap()).unwrap();
+    syntax.parse(&rope, BUDGET).unwrap();
+    let source = Source {
+        registry,
+        syntax: &syntax,
+        rope: &rope,
+    };
+    let all = 0..rope.len_bytes();
+    let (paint, _) = Colors::default().find(source, all, Instant::now() + BUDGET);
+    let word = |(bytes, color): Paint| Some((rope.byte_slice(bytes).to_string(), color?.name()));
+    paint.into_iter().filter_map(word).collect()
 }
 
 /// A folder with the JSON grammar under each `name`, with its own highlights
@@ -144,7 +161,7 @@ fn ruvis_patterns_that_do_not_fit_the_grammar_are_left_out() {
 type Word = (&'static str, &'static str);
 
 /// Real code of a language, with the color some of its words must have.
-const CODE: [(&str, &str, &[Word]); 14] = [
+const CODE: [(&str, &str, &[Word]); 19] = [
     (
         "rust",
         "fn f() { let v = Some(self.size.max(n)); go(v); Kind::new(); Kind::Big(v); }",
@@ -297,6 +314,48 @@ const CODE: [(&str, &str, &[Word]); 14] = [
         "; text\n((a) @b (#eq? @b \"c\"))\n",
         &[("; text", "comment"), ("eq", "function")],
     ),
+    (
+        "markdown",
+        "# A `b`\n\nGo **far** and *wide*, see [the docs](https://a.b/c) or `code`.\n",
+        &[
+            ("A ", "heading"),
+            ("b", "raw"),
+            ("far", "strong"),
+            ("wide", "emphasis"),
+            ("the docs", "link"),
+            ("https://a.b/c", "link"),
+            ("code", "raw"),
+        ],
+    ),
+    (
+        "markdown",
+        "> ```rs,ignore\n> let a = \"x\n> y\";\n> ```\n\n```none\nlet\n```\n\n- a\n\n  ```json\n  [7]\n  ```\n",
+        &[
+            ("let", "keyword"),
+            ("7", "number"),
+            ("> ", "punctuation_special"),
+        ],
+    ),
+    (
+        "markdown",
+        "---\nname: 5\n---\n\n| a | b |\n| - | - |\n| **far** | [x](y) |\n",
+        &[
+            ("name", "property"),
+            ("5", "number"),
+            ("far", "strong"),
+            ("x", "link"),
+        ],
+    ),
+    (
+        "markdown",
+        "<style>\na { color: red }\n</style>\n",
+        &[("style", "tag"), ("color", "property")],
+    ),
+    (
+        "html",
+        "<p title=\"x\">a</p><script>let a = 1;</script>",
+        &[("p", "tag"), ("let", "keyword"), ("1", "number")],
+    ),
 ];
 
 /// Needs the network and a C compiler: CI runs it in a step of its own.
@@ -336,7 +395,7 @@ fn catalog_grammars_color_real_code() {
         if let Some(additions) = additions_for(&catalog.grammar(name).unwrap().git.url) {
             LanguageConfig::new(name, config.language().clone(), additions).unwrap();
         }
-        let colors = colors(config, code);
+        let colors = all_colors(&registry, name, code);
         for &(word, color) in words {
             let found: Vec<_> = colors.iter().filter(|(w, _)| w == word).collect();
             assert!(!found.is_empty(), "{name}: no `{word}` in {colors:?}");

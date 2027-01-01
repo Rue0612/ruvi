@@ -114,6 +114,11 @@ impl PluginLoader {
         }
     }
 
+    /// The folder of the project; `None` in the home directory.
+    pub(crate) fn folder(&self) -> Option<&Path> {
+        self.root.as_deref()
+    }
+
     /// Remembers to ask `home` for the home screen when its plugin arrives:
     /// Ruvi started without a file and the plugin is not installed yet.
     pub(crate) fn wait_for_home(
@@ -139,6 +144,40 @@ impl PluginLoader {
     pub(crate) const fn waits_for_home(&self) -> bool {
         self.waiting_home.is_some()
     }
+}
+
+/// Keeps `ext`, the first in this session, and gives it back.
+fn adopt<'a>(
+    mut ext: external_plugins::Externals,
+    config: &RuviConfig,
+    services: &'a mut RuntimeServices,
+) -> &'a mut external_plugins::Externals {
+    if let Some(tables) = &services.config_reload.latest_sites {
+        ext.set_sites(tables);
+    }
+    let sizes = plugin_views::ViewSizes::from(&config.plugin_host);
+    services.plugins.register(plugin_views::plugin_spec(sizes));
+    services.externals.insert(ext)
+}
+
+/// Makes sure that there is a place for maps when no plugin runs. Ruvi shows
+/// its own there too (decision 0090).
+pub(crate) fn without_plugins(config: &RuviConfig, services: &mut RuntimeServices) {
+    if services.externals.is_some() {
+        return;
+    }
+    let Some(paths) = services.xdg_paths.clone() else {
+        return;
+    };
+    let loader = &services.late_plugins;
+    let ext = external_plugins::Externals::empty(
+        config,
+        &paths,
+        (loader.project(), false),
+        Arc::clone(&loader.wake),
+        Arc::clone(&loader.on_packages_changed),
+    );
+    let _ = adopt(ext, config, services);
 }
 
 /// The background sync installed the plugins `names`: registers them, binds
@@ -171,18 +210,11 @@ pub(crate) fn plugins_installed(
     } else {
         let (loaded, skipped) = services.late_plugins.load(config, &paths);
         warnings = skipped;
-        if let Some(mut ext) = loaded {
-            if let Some(tables) = &services.config_reload.latest_sites {
-                ext.set_sites(tables);
-            }
+        if let Some(ext) = loaded {
+            let term_size = services.late_plugins.term_size;
+            let ext = adopt(ext, config, services);
             warnings.extend(ext.bind(modal));
-            ext.start_startup_plugins(None, services.late_plugins.term_size);
-            services
-                .plugins
-                .register(plugin_views::plugin_spec(plugin_views::ViewSizes::from(
-                    &config.plugin_host,
-                )));
-            services.externals = Some(ext);
+            ext.start_startup_plugins(None, term_size);
         }
     }
     if let Some(ext) = services.externals.as_mut()
