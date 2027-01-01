@@ -86,7 +86,7 @@ pub(crate) struct ReviewAt {
 }
 
 impl ReviewAt {
-    pub(super) const fn id(self) -> u64 {
+    pub(crate) const fn id(self) -> u64 {
         self.id
     }
 }

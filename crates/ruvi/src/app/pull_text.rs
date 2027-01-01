@@ -4,6 +4,7 @@
 
 use ruvi_tui::ui::{Block, BlockRow, CellModifiers, KeyHint, draw_block};
 
+use crate::external_plugins::review_text::Planned;
 use crate::external_plugins::{ReviewAt, ReviewCommand, dock_area};
 use crate::*;
 
@@ -25,17 +26,23 @@ const HELP: Block<'static> = Block {
     airy: false,
 };
 
-/// The text that is open, and the review it is about.
+/// A text that is open, and the review it is about.
 #[derive(Debug)]
 pub(crate) struct Editing {
     buffer: BufferId,
     review: ReviewAt,
-    /// The description it was made of.
-    planned: String,
+    /// What it was made for.
+    planned: Planned,
 }
 
-/// Opens the text of the pull request of `review` in a tab.
+/// Opens the text of the pull request of `review` in a tab, or goes to it when
+/// it is open.
 pub(super) fn open(review: ReviewAt, editor: &mut EditorState, services: &mut RuntimeServices) {
+    let mut texts = services.pull_texts.iter();
+    if let Some(open) = texts.find(|open| open.review.id() == review.id()) {
+        editor.go_to_tab_of(open.buffer);
+        return;
+    }
     let Some(externals) = services.externals.as_mut() else {
         return;
     };
@@ -53,7 +60,7 @@ pub(super) fn open(review: ReviewAt, editor: &mut EditorState, services: &mut Ru
     if let Some(buf) = editor.buffer_mut(buffer) {
         buf.set_filetype(Some("markdown".to_owned()));
     }
-    services.pull_text = Some(Editing {
+    services.pull_texts.push(Editing {
         buffer,
         review,
         planned,
@@ -68,8 +75,7 @@ pub(super) fn render(
     theme: &UiTheme,
 ) {
     let here = editor.active_buffer_id();
-    let open = services.pull_text.as_ref();
-    if open.is_none_or(|open| open.buffer != here) {
+    if !services.pull_texts.iter().any(|open| open.buffer == here) {
         return;
     }
     let content = draw_block(grid, dock_area(editor), &HELP, theme);
@@ -80,31 +86,52 @@ pub(super) fn render(
     }
 }
 
-/// Asks about the pull request again once the user wrote its text or closed
-/// it. Returns whether the screen changed.
+/// Asks about a pull request again once the user wrote its text or closed it. Returns whether the screen changed.
 pub(crate) fn tick(
     editor: &mut EditorState,
     modal: &mut ModalEngine,
     services: &mut RuntimeServices,
 ) -> bool {
-    let Some(buffer) = services.pull_text.as_ref().map(|open| open.buffer) else {
-        return false;
-    };
-    let is_written = editor.take_returned() == Some(buffer);
-    if !is_written && editor.is_shown(buffer) {
-        return false;
+    let mut changed = false;
+    while let Some((open, is_written)) = ended(editor, &mut services.pull_texts) {
+        go_back(open, is_written, editor, modal, services);
+        changed = true;
     }
-    let Some(Editing {
-        review, planned, ..
-    }) = services.pull_text.take()
-    else {
-        return false;
-    };
+    changed
+}
+
+/// Takes one of `texts` that the user wrote or closed, and whether they wrote
+/// it.
+fn ended(editor: &mut EditorState, texts: &mut Vec<Editing>) -> Option<(Editing, bool)> {
+    while let Some(written) = editor.take_returned() {
+        if let Some(at) = texts.iter().position(|open| open.buffer == written) {
+            return Some((texts.remove(at), true));
+        }
+    }
+    let closed = texts
+        .iter()
+        .position(|open| !editor.is_shown(open.buffer))?;
+    Some((texts.remove(closed), false))
+}
+
+/// Closes the text and asks about its pull request again.
+fn go_back(
+    open: Editing,
+    is_written: bool,
+    editor: &mut EditorState,
+    modal: &mut ModalEngine,
+    services: &mut RuntimeServices,
+) {
+    let Editing {
+        buffer,
+        review,
+        planned,
+    } = open;
     let text = editor.buffer(buffer).filter(|_| is_written);
     let text = text.map(|buf| buf.rope().to_string());
     editor.close_file(buffer);
     let Some(externals) = services.externals.as_mut() else {
-        return true;
+        return;
     };
     modal.set_status_message(None);
     let ui = externals.plugin_ui_mut();
@@ -113,5 +140,8 @@ pub(crate) fn tick(
         ReviewCommand::Done(message) => modal.set_status_message(message),
         finish => super::review::ask_finish(finish, editor, modal, services),
     }
-    true
 }
+
+#[cfg(test)]
+#[path = "pull_text_tests.rs"]
+mod tests;

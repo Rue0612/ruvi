@@ -97,7 +97,7 @@ fn what_a_plugin_opens_is_all_in_the_question() {
         said.contains("More than one plugin could:\na\nb\n"),
         "{said}"
     );
-    assert!(said.contains("GitHub's page shows it"), "{said}");
+    assert!(said.contains("\nWhy\n"), "{said}");
 }
 
 /// A closed or merged one gets nothing more, and the question says so.
@@ -148,7 +148,7 @@ fn the_question_names_all_that_leaves_before_what_others_wrote() {
         lists,
         [vec!["up/r"], vec!["me@work", "Me <me@home>, and more"]]
     );
-    assert_eq!(parts(&body, DialogLook::Page), [[pull.title]]);
+    assert_eq!(parts(&body, DialogLook::Page), [[&*pull.title, "", "Why"]]);
     let own = |at: &usize| !body.parts.iter().any(|(part, _)| part.contains(at));
     let own = (0..body.paragraphs.len()).filter(own);
     let own: Vec<_> = own.map(|at| &*body.paragraphs[at]).collect();
@@ -158,7 +158,6 @@ fn the_question_names_all_that_leaves_before_what_others_wrote() {
             "This project gets its code from:",
             "Commits as, which this project says:",
             "What GitHub will show:",
-            "It has a description too: GitHub's page shows it.",
             "A pull request leaves your files and your branch as they are.",
         ]
     );

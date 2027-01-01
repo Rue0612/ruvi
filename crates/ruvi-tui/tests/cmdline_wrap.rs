@@ -133,3 +133,49 @@ fn completion_popup_sits_above_the_grown_area() {
     assert_eq!(grid.row_text(4), "  \u{258e} wrap");
     assert_eq!(grid.row_text(5), "  \u{258e} wrapscan");
 }
+
+#[test]
+fn selected_completion_row_carries_marked_and_reverses_only_under_no_color() {
+    let completion = CmdlineCompletionSnapshot {
+        start_byte: 0,
+        items: vec![
+            ("write".to_owned(), "save".to_owned()),
+            ("wq".to_owned(), "quit".to_owned()),
+        ],
+        selected: Some(0),
+        total: 2,
+    };
+    let grid = render(ROWS, "w", 1, Some(completion));
+    let sel_row = (0..ROWS)
+        .find(|&row| grid.row_text(row).contains("write"))
+        .unwrap();
+    let other_row = (0..ROWS)
+        .find(|&row| grid.row_text(row).contains("wq"))
+        .unwrap();
+    let row_text = grid.row_text(sel_row);
+    let start = row_text.find("write").unwrap();
+    let end = row_text.find("save").unwrap() + "save".len();
+    for col in start..end {
+        let cell = grid.get(sel_row, u16::try_from(col).unwrap()).unwrap();
+        assert!(
+            cell.modifiers.contains(ruvi_tui::ui::CellModifiers::MARKED),
+            "selected completion cell at col {col} missing MARKED"
+        );
+    }
+    let other_col = u16::try_from(grid.row_text(other_row).find("wq").unwrap()).unwrap();
+    assert!(
+        !grid
+            .get(other_row, other_col)
+            .unwrap()
+            .modifiers
+            .contains(ruvi_tui::ui::CellModifiers::MARKED)
+    );
+
+    let mut no_color = ruvi_tui::tui::terminal::FrameSerializer::with_no_color(true);
+    let nc_out = String::from_utf8(no_color.serialize(&grid).to_vec()).unwrap();
+    assert!(nc_out.contains("\x1b[7m") || nc_out.contains(";7m"));
+
+    let mut color = ruvi_tui::tui::terminal::FrameSerializer::with_no_color(false);
+    let color_out = String::from_utf8(color.serialize(&grid).to_vec()).unwrap();
+    assert!(!color_out.contains("\x1b[7m") && !color_out.contains(";7m"));
+}

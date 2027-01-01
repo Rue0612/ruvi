@@ -128,7 +128,7 @@ impl FileTree {
         theme: &UiTheme,
     ) -> Vec<Span> {
         let icon_fg = if entry.is_dir {
-            theme.file_icons.folder.unwrap_or(theme.statusline_mode_bg)
+            theme.folder_icon_fg()
         } else {
             theme.file_icons.get(file_icon(&entry.name).1)
         };

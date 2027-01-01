@@ -58,7 +58,12 @@ fn without_a_text_color_a_row_keeps_the_colors_that_read() {
         for found in [look.fg(faint), look.found_fg(faint)] {
             assert!(contrast(found, look.bg).unwrap() >= LEAST_CONTRAST);
         }
-        assert_eq!(look.weight(CellModifiers::NONE), CellModifiers::NONE);
+        assert_eq!(look.weight(CellModifiers::NONE), CellModifiers::MARKED);
+        assert!(
+            !look
+                .weight(CellModifiers::NONE)
+                .contains(CellModifiers::BOLD)
+        );
         assert!(look.is_selected());
     }
 }
@@ -185,4 +190,43 @@ fn the_chosen_card_keeps_the_bar_of_what_waits() {
     let mut grid = box_in(&theme);
     card_block_row(&mut grid, 0, AREA, (true, false), &theme);
     assert_eq!(bar(&grid), (theme.block_bg(), SAND), "a gap, no color");
+}
+
+#[test]
+fn weight_marks_selected_rows_without_forcing_bold_when_selected_fg_is_none() {
+    let plain = BlockRow::plain(NIGHT);
+    assert_eq!(plain.weight(CellModifiers::NONE), CellModifiers::NONE);
+    assert_eq!(plain.weight(CellModifiers::BOLD), CellModifiers::BOLD);
+
+    let default_theme = UiTheme::default();
+    assert_eq!(default_theme.boxes.selected_fg, None);
+    let selected_none = BlockRow::selected(&default_theme);
+    assert_eq!(
+        selected_none.weight(CellModifiers::NONE),
+        CellModifiers::MARKED
+    );
+    assert_eq!(
+        selected_none.weight(CellModifiers::BOLD),
+        CellModifiers::BOLD | CellModifiers::MARKED
+    );
+
+    let (full_theme, _) = full_block();
+    let selected_full = BlockRow::selected(&full_theme);
+    assert_eq!(
+        selected_full.weight(CellModifiers::NONE),
+        CellModifiers::BOLD | CellModifiers::MARKED
+    );
+}
+
+#[test]
+fn the_bar_of_a_chosen_card_is_marked_like_its_row() {
+    let theme = UiTheme::default();
+    for chosen in [false, true] {
+        let mut grid = box_in(&theme);
+        card_block_row(&mut grid, 0, AREA, (chosen, true), &theme);
+        for col in [AREA.col, AREA.col + 1] {
+            let cell = grid.get(0, col).unwrap();
+            assert_eq!(cell.modifiers.contains(CellModifiers::MARKED), chosen);
+        }
+    }
 }

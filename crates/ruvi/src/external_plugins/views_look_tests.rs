@@ -164,3 +164,50 @@ fn the_selected_row_takes_the_text_color_of_the_theme() {
     assert_eq!(grid.get(chosen.0, chosen.1).unwrap().fg, night);
     assert_ne!(grid.get(other.0, other.1).unwrap().fg, night);
 }
+
+#[test]
+fn selected_list_rows_carry_marked_and_reverse_only_under_no_color() {
+    let full_theme = UiTheme {
+        dialog_selected_bg: Color::Rgb(174, 167, 152),
+        boxes: BoxColors {
+            selected_fg: Some(Color::Rgb(21, 21, 21)),
+            ..BoxColors::UNSET
+        },
+        ..UiTheme::default()
+    };
+    for theme in [UiTheme::default(), full_theme] {
+        let views = opened(list_view(3));
+        let mut grid = CellGrid::new(80, 24);
+        views.render(&mut grid, &theme);
+        let (chosen, other) = (find(&grid, "item 0"), find(&grid, "item 1"));
+        for offset in 0..u16::try_from("item 0".len()).unwrap() {
+            let cell = grid.get(chosen.0, chosen.1 + offset).unwrap();
+            assert!(
+                cell.modifiers.contains(CellModifiers::MARKED),
+                "selected text cell at col {} missing MARKED",
+                chosen.1 + offset
+            );
+        }
+        assert!(
+            !grid
+                .get(other.0, other.1)
+                .unwrap()
+                .modifiers
+                .contains(CellModifiers::MARKED)
+        );
+
+        let mut no_color = ruvi_tui::tui::terminal::FrameSerializer::with_no_color(true);
+        let nc_out = String::from_utf8(no_color.serialize(&grid).to_vec()).unwrap();
+        assert!(
+            nc_out.contains("\x1b[7m") || nc_out.contains(";7m"),
+            "expected SGR 7 under NO_COLOR"
+        );
+
+        let mut color = ruvi_tui::tui::terminal::FrameSerializer::with_no_color(false);
+        let color_out = String::from_utf8(color.serialize(&grid).to_vec()).unwrap();
+        assert!(
+            !color_out.contains("\x1b[7m") && !color_out.contains(";7m"),
+            "unexpected SGR 7 in color mode"
+        );
+    }
+}
