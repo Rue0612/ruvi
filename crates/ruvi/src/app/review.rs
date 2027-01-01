@@ -10,7 +10,6 @@ use ruvi_core::overlays::{DialogChoice, DialogKind, DialogLook, DialogPart, Dial
 
 use super::dialog::{DialogOwner, DialogResolution};
 use super::review_pull::{self, Finish, FinishTarget};
-use crate::external_plugins::review_actions::SET_TITLE_PREFILL;
 use crate::external_plugins::review_pull::PullRequest;
 use crate::external_plugins::review_runs::RunningFile;
 use crate::external_plugins::{ReviewAt, ReviewCommand, Tally};
@@ -91,7 +90,7 @@ pub(crate) fn run_command(
 }
 
 /// Asks about the end of a review, as `command` says.
-fn ask_finish(
+pub(super) fn ask_finish(
     command: ReviewCommand,
     editor: &mut EditorState,
     modal: &mut ModalEngine,
@@ -338,9 +337,7 @@ pub(crate) fn answer_finish(
     match wanted {
         Finish::Nothing => return,
         Finish::Send(pull) => return review_pull::send(review, *pull, modal, services),
-        Finish::Retitle(title) => {
-            return modal.open_command_line(&format!("{SET_TITLE_PREFILL}{title}"), editor);
-        }
+        Finish::Edit => return super::pull_text::open(review, editor, services),
         Finish::Files => {}
     }
     if let Some(externals) = services.externals.as_mut()

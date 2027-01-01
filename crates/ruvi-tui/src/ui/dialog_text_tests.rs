@@ -117,7 +117,7 @@ fn the_line_count_has_empty_rows_around_it_when_they_fit() {
         let mut grid = CellGrid::new(80, rows);
         render_dialog(&d, &mut grid, &UiTheme::default());
         let text = screen(&grid);
-        let at = text.iter().position(|l| l.contains("Lines 1-")).unwrap();
+        let at = text.iter().position(|l| l.contains("Press j")).unwrap();
         for (row, has) in [(at - 1, around[0]), (at + 1, around[1])] {
             let inner = text[row].trim_matches(|c: char| !c.is_alphanumeric());
             assert!(
@@ -253,4 +253,48 @@ fn a_page_is_apart_from_the_question() {
         assert_eq!(cell(row).bg, theme.page_bg());
     }
     assert_eq!(cell(first).bg, theme.block_bg());
+}
+
+/// Where a page is cut, it goes on under the row that says so.
+#[test]
+fn a_cut_page_says_so_on_itself() {
+    let theme = UiTheme::default();
+    let body = (0..40)
+        .map(|n| format!("line {n} {}", "x".repeat(50)))
+        .collect();
+    let d = DialogSnapshot::new("A question", body, vec![DialogChoice::new("No", None)], 0);
+    let mut grid = CellGrid::new(80, 30);
+    render_dialog(
+        &d.with_parts(vec![(0..40, DialogLook::Page)]),
+        &mut grid,
+        &theme,
+    );
+    let (row, col) = grid.cursor_pos().unwrap();
+    assert!(screen(&grid)[usize::from(row)].contains("to read on: "));
+    let cell = &grid.cells()[usize::from(row * grid.width() + col)];
+    assert_eq!(cell.bg, theme.page_bg());
+}
+
+/// An answer that waits says for what, and one that doesn't what it does.
+#[test]
+fn answers_say_what_they_do_or_wait_for() {
+    let choices = vec![
+        DialogChoice::approve("Send").noted("it leaves"),
+        DialogChoice::new("Edit", Some('e'))
+            .noted("and back")
+            .early(),
+    ];
+    let body = (0..40).map(|n| format!("line {n}")).collect();
+    let mut d = DialogSnapshot::new("A question", body, choices, 1);
+    d.parts = vec![(0..40, DialogLook::List)];
+    let mut grid = CellGrid::new(80, 30);
+    render_dialog(&d, &mut grid, &UiTheme::default());
+    let text = screen(&grid).join("\n");
+    assert!(text.contains("Send   once you read to the end"), "{text}");
+    assert!(text.contains("Edit   and back"), "{text}");
+    d.body.truncate(3);
+    let mut grid = CellGrid::new(80, 30);
+    render_dialog(&d, &mut grid, &UiTheme::default());
+    let text = screen(&grid).join("\n");
+    assert!(text.contains("Send   it leaves"), "{text}");
 }

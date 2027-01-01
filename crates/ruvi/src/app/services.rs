@@ -180,6 +180,7 @@ pub(crate) fn externals_tick(
     redraw |= app::plugin_ui::tick(editor, modal, services);
     redraw |= app::review_direct::tick(editor, modal, services);
     redraw |= app::review::resume(editor, modal, services);
+    redraw |= app::pull_text::tick(editor, modal, services);
     if let Some(externals) = services.externals.as_mut() {
         redraw |= app::plugin_ui::announce(externals.plugin_ui_mut(), editor, modal);
     }
@@ -420,6 +421,7 @@ pub(crate) fn init_post_frame1_services(
         missing_language: app::missing_language::MissingLanguage::default(),
         lsp: None,
         pending_save: None,
+        pull_text: None,
         auto_save: app::auto_save::AutoSave::default(),
         programs: app::programs::ProgramState::default(),
         progress: lsp::progress::ProgressOverlay::new(

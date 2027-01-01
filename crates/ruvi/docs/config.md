@@ -299,7 +299,7 @@ Every dialog in Ruvi uses the same keys. Others are ignored while it is open:
 | `y` | Say yes: the answer that shows it |
 | `<Esc>`, `q`, `<C-c>` | Cancel |
 
-A question longer than the window shows which lines you see (`Lines 1-10 of 20`). There `j` `k`, the arrows and the wheel only read, so a key too many at the end doesn't change the selected answer. The answers stay dimmed until you reach the last line; only cancelling works before. Then `<Tab>` `<S-Tab>` or `<C-n>` `<C-p>` select one. If the window is too small for the question, enlarge it to answer.
+A question longer than the window says how many more lines it has where it is cut, and which key goes on. There `j` `k`, the arrows and the wheel only read, so a key too many at the end doesn't change the selected answer. The answers stay dimmed until you reach the last line. Before that only cancelling works, and the answers that do nothing of what the question is about, by their letter or a click: they are not dimmed. Then `<Tab>` `<S-Tab>` or `<C-n>` `<C-p>` select one. If the window is too small for the question, enlarge it to answer.
 
 Theme keys: `float_fg`, `float_bg`, `float_border_fg`, `dialog_selected_bg`, `dialog_key_fg`, `more_msg_fg`, `gutter_fg`, `plugin_muted_fg`, `plugin_warn_fg`, `plugin_error_fg`.
 

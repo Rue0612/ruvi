@@ -32,6 +32,7 @@ pub(crate) mod plugin_ui;
 pub(crate) mod programs;
 mod pull_list;
 pub(crate) mod pull_read;
+pub(crate) mod pull_text;
 pub(crate) mod questions;
 pub(crate) mod read_only_view;
 pub(crate) mod recent;

@@ -16,7 +16,7 @@ pub const BLANK_PATTERN: char = '\u{2800}';
 /// Nothing but cancelling answers it until the whole question was on the
 /// screen ([`DialogSnapshot::shown`]), and every answer too when they scroll
 /// with it. A question longer than the screen has keys that only read it, and
-/// others that select (decision 0162).
+/// others that select (decision 0163).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DialogSnapshot {
     /// The question in a few words.
@@ -199,6 +199,12 @@ pub struct DialogChoice {
     /// Says yes: the host shows the approve key on it
     /// ([`DialogSnapshot::bind_approve`]).
     pub approve: bool,
+    /// What happens then, in a few words beside the label; empty for a label
+    /// that says it all.
+    pub note: String,
+    /// Whether its letter and a click pick it before the whole question was
+    /// on the screen: only for one that does nothing the question is about.
+    pub early: bool,
 }
 
 impl DialogChoice {
@@ -209,7 +215,23 @@ impl DialogChoice {
             label: label.into(),
             shortcut,
             approve: false,
+            note: String::new(),
+            early: false,
         }
+    }
+
+    /// The same answer, which says what happens then.
+    #[must_use]
+    pub fn noted(mut self, note: impl Into<String>) -> Self {
+        self.note = note.into();
+        self
+    }
+
+    /// The same answer, before the question was read too.
+    #[must_use]
+    pub const fn early(mut self) -> Self {
+        self.early = true;
+        self
     }
 
     /// The answer the approve key picks: the yes of a question.
@@ -393,11 +415,7 @@ impl DialogSnapshot {
         if len == 0 {
             return DialogOutcome::Open;
         }
-        let answers = matches!(
-            input,
-            DialogInput::Confirm | DialogInput::Pick(_) | DialogInput::Shortcut(_)
-        );
-        if answers && !self.reading.done {
+        if !self.reading.done && !self.may_come_early(input) {
             return DialogOutcome::Open;
         }
         match input {
@@ -422,6 +440,18 @@ impl DialogSnapshot {
             }
         }
         DialogOutcome::Open
+    }
+
+    /// Whether `input` works before the whole question was on the screen: one
+    /// that reads or cancels does, and one that picks an early answer.
+    fn may_come_early(&self, input: DialogInput) -> bool {
+        let early = |choice: Option<&DialogChoice>| choice.is_some_and(|it| it.early);
+        match input {
+            DialogInput::Confirm => false,
+            DialogInput::Pick(index) => early(self.choices.get(index)),
+            DialogInput::Shortcut(key) => early(self.choices.iter().find(|it| it.takes(key))),
+            _ => true,
+        }
     }
 
     /// Whether the last frame drew the answer at `selected`; if not, scrolls

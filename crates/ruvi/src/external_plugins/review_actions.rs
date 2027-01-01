@@ -35,8 +35,6 @@ pub(crate) const REJECT_HUNK_BECAUSE: &str = "review.reject_hunk_because";
 pub(crate) const REJECT_FILE_BECAUSE: &str = "review.reject_file_because";
 /// Names the pull request of the review (`:reviewtitle {title}`).
 pub(crate) const SET_TITLE: &str = "review.set_title";
-/// What the command line starts with for it.
-pub(crate) const SET_TITLE_PREFILL: &str = "reviewtitle ";
 
 const fn key(keys: &'static str, action: &'static str, desc: &'static str) -> DefaultBinding {
     DefaultBinding {

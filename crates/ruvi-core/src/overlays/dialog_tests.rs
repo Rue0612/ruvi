@@ -246,3 +246,22 @@ fn confirming_an_answer_scrolled_away_only_brings_it_back() {
         DialogOutcome::Chosen(d.selected)
     );
 }
+
+/// An early answer does nothing that the question is about, so its letter and
+/// a click work at once. `<CR>` is never one of them.
+#[test]
+fn an_early_answer_needs_no_reading() {
+    let mut d = yes_no();
+    d.choices.push(DialogChoice::new("Edit", Some('e')).early());
+    d.selected = 2;
+    draw(&mut d, 5, 3);
+    for (input, outcome) in [
+        (DialogInput::Shortcut('e'), DialogOutcome::Chosen(2)),
+        (DialogInput::Pick(2), DialogOutcome::Chosen(2)),
+        (DialogInput::Confirm, DialogOutcome::Open),
+        (DialogInput::Shortcut('y'), DialogOutcome::Open),
+        (DialogInput::Pick(0), DialogOutcome::Open),
+    ] {
+        assert_eq!(d.clone().input(input), outcome, "{input:?}");
+    }
+}

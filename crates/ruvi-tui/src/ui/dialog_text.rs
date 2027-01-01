@@ -1,6 +1,6 @@
 //! The text of a choice dialog, as its rows show it.
 
-use ruvi_core::overlays::{BLANK_PATTERN, DialogKind, DialogLook, DialogSnapshot};
+use ruvi_core::overlays::{BLANK_PATTERN, DialogKind, DialogLook, DialogSnapshot, DialogWindow};
 
 use crate::ui::block::{RIGHT_PAD, TEXT_AT, fill_page_row};
 use crate::ui::grid::{CellGrid, CellModifiers};
@@ -58,6 +58,9 @@ pub(super) enum Ink {
     Title,
     Heading,
     Code,
+    /// How the question goes on, and the keys that go there.
+    More,
+    Key,
 }
 
 /// A text and what it is.
@@ -255,6 +258,8 @@ pub(super) fn draw_line(
         Ink::Name => (theme.plugin_fg(PluginRole::Muted), CellModifiers::NONE),
         Ink::Title => (theme.float_fg, CellModifiers::BOLD),
         Ink::Heading => (theme.plugin_fg(PluginRole::Accent), CellModifiers::BOLD),
+        Ink::More => (theme.more_msg_fg, CellModifiers::NONE),
+        Ink::Key => (theme.dialog_key_fg, CellModifiers::BOLD),
         Ink::Code => (theme.plugin_fg(PluginRole::Info), CellModifiers::NONE),
     };
     let spans = line.spans.iter().map(|(text, ink)| {
@@ -264,6 +269,50 @@ pub(super) fn draw_line(
     let spans: Vec<_> = spans.collect();
     let room = room.saturating_sub(usize::from(start));
     put_spans(grid, row, col + start, &spans, room, bg);
+}
+
+/// How much of the question is still below, and the keys that go there. `None`
+/// once only answers are on the screen, where the keys go instead.
+pub(super) fn position_text(
+    window: DialogWindow,
+    answerable: bool,
+    text_width: usize,
+) -> Option<Vec<Span>> {
+    if window.first >= window.lines {
+        return None;
+    }
+    let below = window.lines.saturating_sub(window.first + window.visible);
+    let lines = if below == 1 { "line" } else { "lines" };
+    let (arrow, key_name, other) = match below {
+        0 => ("\u{25b2} ", "k", "\u{2191}"),
+        _ => ("\u{25bc} ", "j", "\u{2193}"),
+    };
+    let then = if answerable { "" } else { ", then answer" };
+    let (ask, does) = match below {
+        0 => ("That is all of it. Press ", " to go back up".to_owned()),
+        _ => ("Press ", format!(" to read on: {below} more {lines}{then}")),
+    };
+    let more = |text: &str| (text.to_owned(), Ink::More);
+    let key = |text: &str| (text.to_owned(), Ink::Key);
+    let long = vec![
+        more(arrow),
+        more(ask),
+        key(key_name),
+        more(" or "),
+        key(other),
+        more(&does),
+    ];
+    let fits = long.iter().map(|(text, _)| width(text)).sum::<usize>() <= text_width;
+    let count = if below == 0 {
+        String::new()
+    } else {
+        format!(" {below}")
+    };
+    Some(if fits {
+        long
+    } else {
+        vec![more(arrow), key(key_name), more(&count)]
+    })
 }
 
 #[cfg(test)]

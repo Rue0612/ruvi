@@ -29,8 +29,8 @@ fn each_answer_does_what_it_says() {
         Finish::Send(_)
     ));
     assert!(matches!(
-        wanted(&pull, "Change its title first"),
-        Finish::Retitle(_)
+        wanted(&pull, "Edit title and description"),
+        Finish::Edit
     ));
     assert!(matches!(
         wanted(&pull, "Only change my files"),
@@ -114,7 +114,7 @@ fn a_new_pull_request_after_an_earlier_one_says_why() {
         let labels: Vec<_> = choices(&pull).into_iter().map(|c| c.label).collect();
         let only_there = [
             "Open a pull request",
-            "Change its title first",
+            "Edit title and description",
             "Keep reviewing",
         ];
         assert_eq!(labels, only_there);
@@ -158,7 +158,7 @@ fn the_question_names_all_that_leaves_before_what_others_wrote() {
             "This project gets its code from:",
             "Commits as, which this project says:",
             "What GitHub will show:",
-            "The plugin also wrote a description: GitHub's page shows it.",
+            "It has a description too: GitHub's page shows it.",
             "A pull request leaves your files and your branch as they are.",
         ]
     );

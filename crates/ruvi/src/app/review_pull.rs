@@ -18,11 +18,14 @@ const MERGED: &str = "The earlier pull request was merged, so this is a new one.
 const CLOSED: &str =
     "The earlier pull request was closed. This is a new one, with its changes too.";
 
+/// Said of a text that may describe what is not in the review any more.
+const OLDER_TEXT: &str = "You wrote this text before the review changed. Read it again.";
+
 /// An answer to the question about a review that can become a pull request.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Answer {
     Send,
-    Retitle,
+    Edit,
     OnlyFiles,
     KeepReviewing,
 }
@@ -31,11 +34,11 @@ enum Answer {
 /// the user's files, which lack what it is made on.
 const fn answers(pull: &PullRequest) -> &'static [Answer] {
     if pull.continued.is_some() {
-        &[Answer::Send, Answer::Retitle, Answer::KeepReviewing]
+        &[Answer::Send, Answer::Edit, Answer::KeepReviewing]
     } else {
         &[
             Answer::Send,
-            Answer::Retitle,
+            Answer::Edit,
             Answer::OnlyFiles,
             Answer::KeepReviewing,
         ]
@@ -55,8 +58,8 @@ pub(super) enum Finish {
     Files,
     /// Send it to GitHub.
     Send(Box<PullRequest>),
-    /// Type another title first.
-    Retitle(String),
+    /// Edit its title and its description first.
+    Edit,
     Nothing,
 }
 
@@ -100,8 +103,11 @@ pub(super) fn describe(pull: &PullRequest, answered: Option<String>, body: &mut 
         page.extend(with_single_gaps(&pull.body));
     }
     body.part(DialogLook::Page, page);
+    if pull.text_is_older {
+        body.say(OLDER_TEXT);
+    }
     if !whole && !pull.body.is_empty() {
-        body.say("The plugin also wrote a description: GitHub's page shows it.");
+        body.say("It has a description too: GitHub's page shows it.");
     }
     body.say("A pull request leaves your files and your branch as they are.");
 }
@@ -170,12 +176,20 @@ fn with_single_gaps(text: &str) -> Vec<String> {
 pub(super) fn choices(pull: &PullRequest) -> Vec<DialogChoice> {
     let choice = |answer: &Answer| match answer {
         Answer::Send if pull.adds_to().is_some() => {
-            DialogChoice::approve("Add to the pull request")
+            DialogChoice::approve("Add to the pull request").noted("sends the code to GitHub")
         }
-        Answer::Send => DialogChoice::approve("Open a pull request"),
-        Answer::Retitle => DialogChoice::new("Change its title first", Some('e')),
-        Answer::OnlyFiles => DialogChoice::new("Only change my files", Some('f')),
-        Answer::KeepReviewing => DialogChoice::new("Keep reviewing", Some('r')),
+        Answer::Send => {
+            DialogChoice::approve("Open a pull request").noted("sends the code to GitHub")
+        }
+        Answer::Edit => DialogChoice::new("Edit title and description", Some('e'))
+            .noted("then you come back here")
+            .early(),
+        Answer::OnlyFiles => {
+            DialogChoice::new("Only change my files", Some('f')).noted("nothing goes to GitHub")
+        }
+        Answer::KeepReviewing => DialogChoice::new("Keep reviewing", Some('r'))
+            .noted("nothing is sent or changed")
+            .early(),
     };
     answers(pull).iter().map(choice).collect()
 }
@@ -187,7 +201,7 @@ pub(super) fn answer(pull: PullRequest, resolution: DialogResolution) -> Finish 
     };
     match answers(&pull).get(chosen) {
         Some(Answer::Send) => Finish::Send(Box::new(pull)),
-        Some(Answer::Retitle) => Finish::Retitle(pull.title),
+        Some(Answer::Edit) => Finish::Edit,
         Some(Answer::OnlyFiles) => Finish::Files,
         Some(Answer::KeepReviewing) | None => Finish::Nothing,
     }
