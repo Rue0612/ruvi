@@ -99,7 +99,7 @@ impl FileTree {
 
     /// Columns before the name of an entry. The cursor goes after them: an icon
     /// may be drawn wider than its cell, and the cursor would cut it.
-    fn name_col(&self, entry: &FileTreeEntry) -> u16 {
+    pub(super) fn name_col(&self, entry: &FileTreeEntry) -> u16 {
         let lines = entry.depth.saturating_mul(display_width(GUIDE));
         let before = lines.saturating_add(display_width(&self.entry_icon(entry)));
         u16::try_from(before).unwrap_or(u16::MAX)

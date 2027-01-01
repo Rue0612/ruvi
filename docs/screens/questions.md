@@ -46,9 +46,7 @@ The rows between question and answers say `Lines 1-10 of 20`. The answers are mu
 
 ### Right-click menu
 
-The same box without a title or keys, at the pointer. The screen behind isn't dimmed. A line with a name separates groups.
-
-![Right-click menu](https://raw.githubusercontent.com/Rue0612/ruvi-media/d6eff46b332aa2c8f333fc460d0b748686f5f023/ruvi/one-look/menu.png)
+The same box without a title or keys, at the pointer or the cursor: [its own page](context-menu.md).
 
 ### In the chat
 

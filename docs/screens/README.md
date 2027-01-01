@@ -12,6 +12,7 @@ A page doesn't repeat what [`docs/decisions/`](../decisions/README.md) and `:hel
 | What doesn't work (`:checkhealth`) | [health.md](health.md) |
 | Comparing two files | [diff.md](diff.md) |
 | Questions, and the box every screen uses | [questions.md](questions.md) |
+| Right-click menu | [context-menu.md](context-menu.md) |
 | Windows of plugins, and the home screen | [plugin-windows.md](plugin-windows.md) |
 | Chat of a plugin | [chat.md](chat.md) |
 | Review of an agent's work | [review.md](review.md) |

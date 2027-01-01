@@ -276,6 +276,10 @@ pub(crate) fn execute_single_action(
                 {
                     super::open_list::open(editor, services);
                 }
+                DispatchOutcome::Custom(id) if id.as_str() == super::context_menu::OPEN => {
+                    let screen = (grid.width(), grid.height());
+                    super::context_menu::open_by_key(editor, modal, screen, services);
+                }
                 DispatchOutcome::Custom(cmd_id) => {
                     let term = (grid.width(), grid.height());
                     sync_tab_root(editor, services);
