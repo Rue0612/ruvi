@@ -2,16 +2,21 @@
 //! search for them is kept between frames: it runs again only when the map
 //! changes, so that moving the cursor stays fast.
 
+#[cfg(test)]
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 
 use ruvi_core::flow::map::{MapBox, MapLayout, MapLink};
 
 use crate::ui::grid::Color;
+#[cfg(test)]
 use crate::ui::render::UiTheme;
 
 use super::card_joints::Joints;
-use super::card_links::{Pipe, Pipes, ends, link_color};
+#[cfg(test)]
+use super::card_links::link_color;
+use super::card_links::{Pipe, Pipes, ends};
+#[cfg(test)]
 use super::card_route::ALL_LOOKS;
 
 /// How many more times the groups are drawn, another one first each time,
@@ -21,11 +26,12 @@ const MORE_TRIES: usize = 3;
 /// order is worth a try.
 const SHORT_ENOUGH: usize = 40;
 
-type Link<'a> = (&'a MapBox, &'a MapBox, Color);
-type Cells = BTreeMap<(usize, usize), Pipe>;
+pub(super) type Link<'a> = (&'a MapBox, &'a MapBox, Color);
+pub(super) type Cells = BTreeMap<(usize, usize), Pipe>;
 
 /// All that the lines depend on: the size, the cards, what is already drawn
 /// and the groups.
+#[cfg(test)]
 #[derive(PartialEq, Eq)]
 struct Key {
     size: (usize, usize),
@@ -38,13 +44,14 @@ struct Key {
 /// The lines that kept apart, the cells of those of each group, and the
 /// links left out, by group and place in it.
 #[derive(Clone)]
-struct Found {
-    cells: Cells,
-    joints: Joints,
-    own: Vec<BTreeSet<(usize, usize)>>,
-    left_out: Vec<(usize, usize)>,
+pub(super) struct Found {
+    pub(super) cells: Cells,
+    pub(super) joints: Joints,
+    pub(super) own: Vec<BTreeSet<(usize, usize)>>,
+    pub(super) left_out: Vec<(usize, usize)>,
 }
 
+#[cfg(test)]
 thread_local! {
     static LAST: RefCell<Option<(Key, Found)>> = const { RefCell::new(None) };
 }
@@ -107,7 +114,7 @@ impl Pipes<'_> {
     /// Draws every link that can keep apart. A line drawn early can be in the
     /// way of others, so the cards with links left out or far round go first
     /// in the next tries, and the best try stays.
-    fn all_apart(&mut self, groups: &[Vec<Link<'_>>]) -> Found {
+    pub(super) fn all_apart(&mut self, groups: &[Vec<Link<'_>>]) -> Found {
         let mut best = self.try_order(groups, (0..groups.len()).collect());
         let mut tried = vec![false; groups.len()];
         for _ in 0..MORE_TRIES {
@@ -129,8 +136,21 @@ impl Pipes<'_> {
     }
 }
 
+/// Orders beside-link groups shortest first so a long line drawn first does
+/// not get in the way of several shorter ones.
+pub(super) fn sort_beside(map: &MapLayout, beside: &mut [Vec<&MapLink>]) {
+    let length = |link: &&MapLink| {
+        ends(map, link).map_or(0, |(a, b)| {
+            (a.x + a.width / 2).abs_diff(b.x + b.width / 2)
+                + a.middle_row().abs_diff(b.middle_row())
+        })
+    };
+    beside.sort_by_key(|links| links.iter().map(length).sum::<usize>());
+}
+
 /// Draws the groups of `beside`, the links of one card each, over the lines
 /// `pipes` has.
+#[cfg(test)]
 pub(super) fn draw_beside(
     pipes: &mut Pipes<'_>,
     map: &MapLayout,
@@ -140,14 +160,7 @@ pub(super) fn draw_beside(
     if beside.is_empty() {
         return;
     }
-    // Short ones first: a long line drawn first can be in the way of several.
-    let length = |link: &&MapLink| {
-        ends(map, link).map_or(0, |(a, b)| {
-            (a.x + a.width / 2).abs_diff(b.x + b.width / 2)
-                + a.middle_row().abs_diff(b.middle_row())
-        })
-    };
-    beside.sort_by_key(|links| links.iter().map(length).sum::<usize>());
+    sort_beside(map, &mut beside);
     let groups: Vec<Vec<Link<'_>>> = beside
         .iter()
         .map(|links| {
