@@ -9,13 +9,14 @@ use tokio::sync::{mpsc as async_mpsc, oneshot};
 
 use super::health::{Gate, Health, Verdict};
 use super::options::HostOptions;
+use super::pulls;
 use super::pump::{Pump, pump};
 use super::session::Session;
 use super::supervisor::{HostEvent, Out, PluginDef, PluginState};
 use crate::lsp::connection::Connection;
 use crate::plugin::{
     Capability, CommandCompleteParams, CommandCompleteResult, CommandRunParams, MAX_COMPLETE_ITEMS,
-    methods,
+    PullRequestListParams, methods,
 };
 use crate::site_filter::LiveSites;
 
@@ -27,6 +28,7 @@ pub(super) enum Msg {
     Run(CommandRunParams),
     /// `command/complete`, only to a running plugin: never starts it.
     Complete(CommandCompleteParams),
+    ListPulls(PullRequestListParams),
     Event {
         event: String,
         params: Value,
@@ -229,6 +231,7 @@ impl Actor {
         match msg {
             Msg::Run(params) => self.run_command(params).await,
             Msg::Complete(params) => self.complete(params).await,
+            Msg::ListPulls(params) => self.list_pulls(params).await,
             Msg::Event { event, params } => self.deliver_event(&event, &params).await,
             Msg::Activate => {
                 self.start_and_tell().await;
@@ -321,6 +324,16 @@ impl Actor {
                 out.notice(&name, message);
             }
         });
+    }
+
+    async fn list_pulls(&mut self, params: PullRequestListParams) {
+        let (name, out) = (self.name().to_owned(), self.out.clone());
+        match self.ensure_started().await {
+            Ok(conn) => {
+                tokio::spawn(pulls::ask(name, conn, params, out));
+            }
+            Err(refusal) => out.pulls(&name, params, Err(refusal.message(&name))),
+        }
     }
 
     /// Asks a running plugin for completions. A plugin that is not running,

@@ -22,7 +22,7 @@ Every task follows `AGENTS.md` and updates `:help` in the same PR. Code cites th
 
 ## Partly done
 
-- `T3.3` Pickers. Done: files, text search and recent files, open tabs, word, lines of the open file, diagnostics, help, keymaps and commands. Missing: Git status and themes with live preview.
+- `T3.3` Pickers. Done: files, text search and recent files, open tabs, word, lines of the open file, diagnostics, help, keymaps, commands and themes with live preview. Missing: Git status.
 - `T4.2a` LSP in the editor. Done: hover, go to, references, rename, code actions, diagnostics, trust dialog, inlay hints, symbols of the file (`gO`) and of the project (`gW`), diagnostics in the file tree, and renames there that update the code. Missing: semantic tokens in folds.
 - `T4.2b` Completion and format. Done: completion menu, fields of snippets, file paths, automatic imports, signature while typing, format, format on save, work progress window. Missing: `markdownlint`.
 
@@ -53,7 +53,7 @@ Approved after the list below was written.
 | `T8.21` | Ruvi's part of the harness's tool plugins, the terminal one first: two pull requests. Done. The tool is `ruvi-terminal`; what is left is in the `TASKS.md` of `ruvi-harness`. |
 | `T8.22` | Actions for a whole map, so a plugin can give the map itself a key, not only its cards (decision 0111). The harness's review map uses it first. Done in Ruvi. |
 | `T8.23` | Read a GitHub pull request on the review's map: `:pullrequest {number} [base]`. It shows and takes notes, and never answers on GitHub (decision 0090). Done. |
-| `T8.24` | `:github pulls` lists the project's open pull requests, and `<CR>` reads one. Needs `T8.23` and `ruvi-github`. Started in #453 and in `ruvi-github` #3. |
+| `T8.24` | `:github pulls` lists the project's open pull requests, and `<CR>` reads one (decision 0092). Needs `ruvi-github`, which asks GitHub. Done in Ruvi. |
 | `T8.25` | A pull request that its author explained is read along the path of its code, tests and help last. Needs `T8.24`. Started in #454. Then the same order for the harness's own reviews, and the notes sent as one comment. |
 | `T8.26` | Chat questions and warnings wrap in a narrow window. A permission card is still read whole before it takes an answer. Started in #348. |
 | `T8.27` | "Copy the address" in the question that opens a web page. It says "Copied" only when the text reached the system's clipboard; a terminal never confirms, so then it says only that it asked. Done (decision 0149). |

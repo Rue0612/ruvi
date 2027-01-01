@@ -13,7 +13,10 @@ use super::actor::{Msg, actor_main};
 use super::launch::Launch;
 use super::options::HostOptions;
 use crate::jsonrpc::ResponseError;
-use crate::plugin::{Capability, CommandArg, CommandCompleteParams, CommandRunParams};
+use crate::plugin::{
+    Capability, CommandArg, CommandCompleteParams, CommandRunParams, PullRequestListParams,
+    PullRequestListResult,
+};
 
 /// A plugin the host knows about.
 #[derive(Clone, Debug, PartialEq)]
@@ -143,6 +146,15 @@ pub enum HostEvent {
         /// The values it gave.
         items: Vec<CommandArg>,
     },
+    /// The answer to [`PluginHost::list_pulls`].
+    PullsListed {
+        /// Plugin that was asked.
+        plugin: String,
+        /// What it was asked.
+        params: PullRequestListParams,
+        /// The list, or why there is none, for the user.
+        result: Result<PullRequestListResult, String>,
+    },
 }
 
 type StatusMap = Arc<Mutex<BTreeMap<String, PluginStatus>>>;
@@ -257,7 +269,7 @@ struct Running {
 /// Nothing runs (not even the supervisor thread) until a plugin is used.
 pub struct PluginHost {
     options: HostOptions,
-    out: Out,
+    pub(super) out: Out,
     events: Receiver<HostEvent>,
     defs: Vec<PluginDef>,
     activation: BTreeSet<String>,
@@ -359,59 +371,54 @@ impl PluginHost {
         }
     }
 
+    pub(super) fn tell(&mut self, plugin: &str, msg: Msg) {
+        self.send(Cmd::To {
+            plugin: plugin.to_owned(),
+            msg,
+        });
+    }
+
+    /// Whether `plugin` is registered with `capability`.
+    pub(super) fn is_granted(&self, plugin: &str, capability: Capability) -> bool {
+        let mut defs = self.defs.iter().map(|def| &def.launch);
+        defs.any(|launch| launch.name == plugin && launch.granted.contains(&capability))
+    }
+
     /// Runs one of the plugin's commands, starting the plugin if needed. The
     /// outcome arrives as [`HostEvent::CommandFinished`].
     pub fn run_command(&mut self, plugin: &str, params: CommandRunParams) {
-        self.send(Cmd::To {
-            plugin: plugin.to_owned(),
-            msg: Msg::Run(params),
-        });
+        self.tell(plugin, Msg::Run(params));
     }
 
     /// Asks `plugin` for the values of the argument being typed
     /// (`command/complete`). Never starts the plugin. The answer arrives as
     /// [`HostEvent::Completed`].
     pub fn complete(&mut self, plugin: &str, params: CommandCompleteParams) {
-        self.send(Cmd::To {
-            plugin: plugin.to_owned(),
-            msg: Msg::Complete(params),
-        });
+        self.tell(plugin, Msg::Complete(params));
     }
 
     /// Starts the plugin now (`startup = true`, or a filetype it handles).
     pub fn activate(&mut self, plugin: &str) {
-        self.send(Cmd::To {
-            plugin: plugin.to_owned(),
-            msg: Msg::Activate,
-        });
+        self.tell(plugin, Msg::Activate);
     }
 
     /// Sends a notification (`ui/key`, `ui/closed`) to `plugin` if it is
     /// running. A plugin that is not running misses it: it is never started
     /// for a notification.
     pub fn notify(&mut self, plugin: &str, method: &'static str, params: Value) {
-        self.send(Cmd::To {
-            plugin: plugin.to_owned(),
-            msg: Msg::Notify { method, params },
-        });
+        self.tell(plugin, Msg::Notify { method, params });
     }
 
     /// Replaces the events a running plugin receives besides its activation events
     /// (`editor/subscribe`).
     pub fn set_subscription(&mut self, plugin: &str, events: BTreeSet<String>) {
-        self.send(Cmd::To {
-            plugin: plugin.to_owned(),
-            msg: Msg::Subscribe(events),
-        });
+        self.tell(plugin, Msg::Subscribe(events));
     }
 
     /// Stops the plugin if it runs and forgets its crashes, so that a
     /// quarantined (or backing-off) one can start again.
     pub fn reset(&mut self, plugin: &str) {
-        self.send(Cmd::To {
-            plugin: plugin.to_owned(),
-            msg: Msg::Reset,
-        });
+        self.tell(plugin, Msg::Reset);
     }
 
     /// Whether some plugin would act on `event`: it activates on it, or a
