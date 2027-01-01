@@ -173,7 +173,10 @@ fn installs_every_archive_kind_and_removes() {
 
         let installed = installed_server_bin(&servers, "fake").unwrap();
         assert_eq!(std::fs::read(&installed).unwrap(), script, "{archive}");
-        assert!(is_executable(&installed), "{archive}");
+        assert!(
+            find_user_program(installed.to_str().unwrap()).is_some(),
+            "{archive}"
+        );
         assert_eq!(installed_servers(&servers), vec![manifest.clone()]);
         let spec = catalog.get("fake").unwrap();
         assert_eq!(
@@ -279,22 +282,24 @@ fn finds_programs_in_extra_paths_before_path() {
     std::fs::create_dir_all(&bin).unwrap();
     let program = bin.join("ruvi-test-fake-ls");
     std::fs::write(&program, b"#!/bin/sh\n").unwrap();
+    let extra = std::slice::from_ref(&bin);
+    let find = |name: &str, extra: &[PathBuf], path_var: &str| {
+        system_server_bin(name, extra, Some(path_var.as_ref()))
+    };
     assert_eq!(
-        find_program("ruvi-test-fake-ls", std::slice::from_ref(&bin)),
+        find("ruvi-test-fake-ls", extra, ""),
         None,
         "not executable yet"
     );
     make_executable(&program).unwrap();
+    assert_eq!(find("ruvi-test-fake-ls", extra, ""), Some(program.clone()));
+    assert_eq!(find("ruvi-test-fake-ls", &[], "/bin"), None);
     assert_eq!(
-        find_program("ruvi-test-fake-ls", std::slice::from_ref(&bin)),
+        find(program.to_str().unwrap(), &[], ""),
         Some(program.clone())
     );
-    assert_eq!(find_program("ruvi-test-fake-ls", &[]), None);
-    assert_eq!(
-        find_program(program.to_str().unwrap(), &[]),
-        Some(program.clone())
-    );
-    assert!(find_program("sh", &[]).is_some());
+    assert!(find("sh", extra, "/bin:/usr/bin").is_some());
+    assert_eq!(find("", extra, "/bin"), None);
 
     let spec = ServerSpec {
         name: "fake".into(),
