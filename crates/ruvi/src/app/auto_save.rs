@@ -68,7 +68,8 @@ pub(crate) fn wait(
     let waits = config.auto_save
         && is_free(editor, modal, services)
         && !services.auto_save.due(editor).is_empty();
-    waits.then(|| services.questions.idle_in(config.auto_save_delay(), now))
+    let delay = Duration::from_millis(config.auto_save_delay);
+    waits.then(|| services.questions.idle_in(delay, now))
 }
 
 /// Saves what is due. Returns whether the screen changed.
