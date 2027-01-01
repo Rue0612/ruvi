@@ -794,12 +794,6 @@ impl RuviConfig {
         Duration::from_millis(self.timeoutlen)
     }
 
-    /// Returns `auto_save_delay` as a [`Duration`].
-    #[must_use]
-    pub const fn auto_save_delay(&self) -> Duration {
-        Duration::from_millis(self.auto_save_delay)
-    }
-
     /// Returns `question_delay` as a [`Duration`].
     #[must_use]
     pub const fn question_delay(&self) -> Duration {
