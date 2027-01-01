@@ -3,6 +3,8 @@
 
 use std::time::{Duration, Instant};
 
+use ruvi_core::flow::{FlowMark, FlowNodeState};
+
 use super::super::map_actions::{BACK, ENTER, TOGGLE_MAP};
 use super::super::map_review::SHOW_CODE_FIRST;
 use super::super::review_actions::{
@@ -65,6 +67,10 @@ struct Rig {
 }
 
 fn rig() -> Rig {
+    rig_of(code())
+}
+
+fn rig_of(code: PullRequestCode) -> Rig {
     let mut editor = EditorState::new();
     editor.open_text("mine\n", None);
     editor.set_viewport(COLS, ROWS);
@@ -72,7 +78,7 @@ fn rig() -> Rig {
         ui: PluginUi::default(),
         editor,
     };
-    assert_eq!(rig.open(code()), None);
+    assert_eq!(rig.open(code), None);
     rig
 }
 
@@ -135,6 +141,47 @@ fn each_file_is_answered_in_turn_and_the_end_shows_the_notes() {
     assert!(end.after_last);
     assert_eq!(end.tally.pending, 0);
     assert_eq!(end.notes, [("src/a.rs:1".to_owned(), "say why".to_owned())]);
+}
+
+/// The marks count the manifests of the pull request, and a yes there accepts
+/// nothing.
+#[test]
+fn the_map_marks_what_runs_and_what_was_read() {
+    let mut code = code();
+    let named = "[package]\nbuild = \"../src/a.rs\"\n";
+    code.manifests
+        .insert("x/Cargo.toml".to_owned(), named.to_owned());
+    let mut rig = rig_of(code);
+    rig.start();
+    let marks = |rig: &mut Rig| {
+        let _ = rig.ui.sync_maps(&mut rig.editor);
+        let sizes = super::super::map_tab::sizes(&rig.editor);
+        let (flow, tab) = (&rig.ui.flows.sessions()[0], &rig.ui.maps.tabs[0]);
+        let map = tab.view.layout(flow, sizes);
+        let mark = |node: &FlowNodeState| Some((node.title.clone(), map.find(&node.id)?));
+        let boxes = flow.nodes.iter().filter_map(mark);
+        let marks = boxes.filter_map(|(name, shown)| Some((name, shown.mark.as_ref()?.mark)));
+        marks.collect::<BTreeMap<_, _>>()
+    };
+    let has = |pairs: &[(&str, FlowMark)]| {
+        let owned = pairs.iter().map(|(name, mark)| ((*name).to_owned(), *mark));
+        owned.collect::<BTreeMap<_, _>>()
+    };
+    let can_run = FlowMark::CanRun;
+    assert_eq!(
+        marks(&mut rig),
+        has(&[("a.rs", can_run), ("build.rs", can_run)])
+    );
+    let _ = rig.answer(REJECT_HUNK_BECAUSE, "say why");
+    let _ = rig.answer(ACCEPT_HUNK, "");
+    assert_eq!(
+        marks(&mut rig),
+        has(&[
+            ("a.rs", FlowMark::NeedsChange),
+            ("build.rs", can_run),
+            ("old.rs", FlowMark::LooksGood),
+        ])
+    );
 }
 
 /// The end can be asked for with files left, and nothing there applies,

@@ -16,23 +16,27 @@ A message says that Ruvi is asking GitHub, and you go on working. If you moved t
 
 The first box has the subject of the first commit, how much changes and the base. A base that is not the default branch is in the color of a warning, and a sentence says so. Then come the folders, and a box for each file: new, changed or removed, with its lines. Ruvi makes this map, with nothing from the author but the names.
 
-![Map by folder](https://raw.githubusercontent.com/Rue0612/ruvi-media/54a5aeb121fe43410e40b83cc752fe0c3a62a462/ruvi/read-pull-request/1-map.png)
+![Map by folder](https://raw.githubusercontent.com/Rue0612/ruvi-media/76c215e02db179a6a1ba494cf1d0962aeac67de9/ruvi/read-pull-request/2027-01/1-map.png)
 
-A file that can run by itself has a red bar and says when it runs:
+A file that can run by itself has Ruvi's mark `▲ can run` until it has an answer, as in a review ([0130](../decisions/0130-ruvi-marks-the-changes-of-a-review.md)). The selected box says when it runs:
 
-![Files that run by themselves](https://raw.githubusercontent.com/Rue0612/ruvi-media/54a5aeb121fe43410e40b83cc752fe0c3a62a462/ruvi/read-pull-request/2-risks.png)
+![Files that run by themselves](https://raw.githubusercontent.com/Rue0612/ruvi-media/76c215e02db179a6a1ba494cf1d0962aeac67de9/ruvi/read-pull-request/2027-01/2-risks.png)
 
 ### 3. One file
 
 As one change of a review, but the bar says `reading`, and `y` and `n` say "looks good" and "needs a change". The statusline names the pull request and its base before the path. What the lines don't show, such as a file that can now be run, is in the note.
 
-![One file](https://raw.githubusercontent.com/Rue0612/ruvi-media/54a5aeb121fe43410e40b83cc752fe0c3a62a462/ruvi/read-pull-request/3-code.png)
+![One file](https://raw.githubusercontent.com/Rue0612/ruvi-media/76c215e02db179a6a1ba494cf1d0962aeac67de9/ruvi/read-pull-request/2027-01/3-code.png)
+
+Back on the map, each file says what you think of it: `✓ looks good` or `✗ needs a change`. These are not the words of a review, and no title is crossed out.
+
+![Answered files on the map](https://raw.githubusercontent.com/Rue0612/ruvi-media/76c215e02db179a6a1ba494cf1d0962aeac67de9/ruvi/read-pull-request/2027-01/5-answered.png)
 
 ### 4. The end
 
 After the last file, or on `review.finish`: how many files look good, need a change or were not read, then the notes, each with its place. You can copy them, open the page on GitHub, or keep reading.
 
-![The notes at the end](https://raw.githubusercontent.com/Rue0612/ruvi-media/54a5aeb121fe43410e40b83cc752fe0c3a62a462/ruvi/read-pull-request/4-end.png)
+![The notes at the end](https://raw.githubusercontent.com/Rue0612/ruvi-media/76c215e02db179a6a1ba494cf1d0962aeac67de9/ruvi/read-pull-request/2027-01/4-end.png)
 
 ### 5. Again
 
@@ -56,9 +60,9 @@ Those of a review. On the boxes:
 
 | On screen | Theme key |
 | --- | --- |
-| New file, looks good | `plugin_ok_fg` |
-| Changed file, a base that is not the default one | `plugin_warn_fg` |
-| Removed file, needs a change, a file that runs | `plugin_error_fg` |
+| Bar of a new file, `✓ looks good` | `plugin_ok_fg` |
+| Bar of a changed file, a base that is not the default one, `▲ can run` | `plugin_warn_fg` |
+| Bar of a removed file, `✗ needs a change` | `plugin_error_fg` |
 | Counts | `plugin_muted_fg` |
 
 ## Idea or terminal

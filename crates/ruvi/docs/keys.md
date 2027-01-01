@@ -359,7 +359,7 @@ Ruvi offers no pull request when its own files are in the project, as when you o
 
 **You only read.** `y` and `n` approve nothing on GitHub: Ruvi sends nothing, merges nothing and changes none of your files. Your answers are only in memory. While Ruvi is open, the same command brings them back, and after new commits only the files that changed ask again.
 
-**Nothing in it runs.** Ruvi gets the code into a temporary repository of its own, which it deletes at once: your folder, your branches and your `.git` stay as they are. It runs no hook, filter or build, and no language server or plugin gets the code. Files that run without you calling them, such as build scripts and CI jobs, have a red mark that says when, and the `Risks` filter shows only those. What the lines don't show is said in words: a link, a submodule, a file that is no text, a file that can now be run as a program.
+**Nothing in it runs.** Ruvi gets the code into a temporary repository of its own, which it deletes at once: your folder, your branches and your `.git` stay as they are. It runs no hook, filter or build, and no language server or plugin gets the code. Files that run without you calling them, such as build scripts and CI jobs, are marked `▲ can run`, their box says when, and the `Risks` filter shows only those. What the lines don't show is said in words: a link, a submodule, a file that is no text, a file that can now be run as a program.
 
 Ruvi uses no login for this, so a private repository can't be read yet. It gives up after a minute, and on a pull request of more than 500 files. A file of more than 1 MiB is named but not shown, and so is what comes after the first 32 MiB.
 

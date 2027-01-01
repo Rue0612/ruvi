@@ -37,9 +37,6 @@ const NO_EXPLANATIONS: &str = "This pull request has no explanations. Grouped by
 const ONLY_READING: &str = "Reading only: nothing here changes your files or merges.";
 const OTHER_BASE: &str = "Compared with a branch that is not the usual one.";
 
-const LOOKS_GOOD: &str = "✓ looks good";
-const NEEDS_CHANGE: &str = "✗ needs a change";
-
 /// The user's answer about a file: a "no" to any of its changes, a "yes" to
 /// all of them, or none yet.
 pub(super) fn answer_of(file: &ReviewFile) -> HunkDecision {
@@ -161,15 +158,7 @@ fn file_node(
         CodeChange::Changed => (CHANGED, FlowStyle::Warn),
         CodeChange::Removed => (REMOVED, FlowStyle::Risk),
     };
-    let mut line = vec![span(what_changes(file, facts.change), style)];
-    if let Some(when) = facts.runs {
-        line.push(span(format!(" · {when}"), FlowStyle::Risk));
-    }
-    let answer = match answer_of(file) {
-        HunkDecision::Accepted => Some(span(LOOKS_GOOD, FlowStyle::Ok)),
-        HunkDecision::Rejected => Some(span(NEEDS_CHANGE, FlowStyle::Risk)),
-        HunkDecision::Pending => None,
-    };
+    let line = vec![span(what_changes(file, facts.change), style)];
     let runs = facts
         .runs
         .map(|when| format!("Nobody has to start it: {when}."));
@@ -199,9 +188,7 @@ fn file_node(
         group: Some(end_of(group, MAX_GROUP_CHARS)),
         tags: std::iter::once(tag.to_owned()).chain(risk).collect(),
         card: Some(FlowCardState {
-            lines: std::iter::once(line)
-                .chain(answer.map(|answer| vec![answer]))
-                .collect(),
+            lines: vec![line],
             border: FlowBorder::None,
             style,
             ..FlowCardState::default()

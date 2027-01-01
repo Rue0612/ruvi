@@ -2,7 +2,7 @@
 //! is Ruvi's own and only read: it has no tab with drafts, its end writes no
 //! file, and its answers stay in memory while Ruvi is open.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
@@ -55,6 +55,13 @@ impl PullReading {
     /// What it compares: `#426 → main`.
     fn name(&self) -> String {
         format!("#{} → {}", self.number, self.base)
+    }
+
+    /// The files that run by themselves, by index.
+    pub(super) fn running(&self) -> BTreeSet<usize> {
+        let files = self.files.iter().enumerate();
+        let runs = files.filter(|(_, file)| file.runs.is_some());
+        runs.map(|(index, _)| index).collect()
     }
 }
 
