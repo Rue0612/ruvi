@@ -116,6 +116,8 @@ A plugin you named in `direct_pull_requests` can ask to send a review before you
 
 ![The question before reading](https://raw.githubusercontent.com/Rue0612/ruvi-media/325a889e7ee6aecff53816cd8750606b648464d5/ruvi/direct-pull-request/1-question.png)
 
+Files that the change deletes have a list of their own there, under `Deletes 1 file:`.
+
 When a file can run by itself, a message says which, and the review waits in its tab:
 
 ![A review that has to be read](https://raw.githubusercontent.com/Rue0612/ruvi-media/325a889e7ee6aecff53816cd8750606b648464d5/ruvi/direct-pull-request/2-has-to-be-read.png)

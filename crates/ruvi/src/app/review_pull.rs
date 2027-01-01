@@ -99,11 +99,16 @@ pub(super) fn describe(pull: &PullRequest, body: &mut Body) {
         body.say("Commits as, which this project says:");
         body.list([email.clone(), name.clone()]);
     }
-    body.say(match pull.files.len() {
-        1 => "1 file:".to_owned(),
-        n => format!("{n} files:"),
-    });
-    body.list(pull.files.iter().cloned());
+    let is_deleted = |file: &&String| pull.deleted.contains(file);
+    let (deleted, written): (Vec<_>, Vec<_>) = pull.files.iter().partition(is_deleted);
+    for (does, files) in [("", written), ("Deletes ", deleted)] {
+        match files.len() {
+            0 => continue,
+            1 => body.say(format!("{does}1 file:")),
+            n => body.say(format!("{does}{n} files:")),
+        }
+        body.list(files.into_iter().cloned());
+    }
     body.say("Title:");
     body.list([pull.title.clone()]);
     describe_text(pull, body);

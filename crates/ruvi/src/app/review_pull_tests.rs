@@ -145,3 +145,23 @@ fn the_question_names_all_that_leaves_before_what_others_wrote() {
         ]
     );
 }
+
+/// Who didn't read the review sees only here that a file goes.
+#[test]
+fn the_question_says_which_files_are_deleted() {
+    let mut pull = a_pull_request();
+    pull.files = ["a.rs", "b.rs", "c.rs"].map(str::to_owned).to_vec();
+    pull.deleted = vec!["b.rs".to_owned()];
+    let rows = |pull: &PullRequest| {
+        let rows = described(pull).paragraphs;
+        let from = rows
+            .iter()
+            .position(|row| row.ends_with("file:") || row.ends_with("files:"));
+        let to = rows.iter().position(|row| row == "Title:");
+        rows[from.unwrap()..to.unwrap()].to_vec()
+    };
+    let both = ["2 files:", "a.rs", "c.rs", "Deletes 1 file:", "b.rs"];
+    assert_eq!(rows(&pull), both);
+    pull.files = pull.deleted.clone();
+    assert_eq!(rows(&pull), ["Deletes 1 file:", "b.rs"]);
+}

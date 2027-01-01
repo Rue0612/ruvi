@@ -360,7 +360,7 @@ Ruvi offers no pull request when its own files are in the project, as when you o
 
 ### Just make the pull request (`direct-pull-request`)
 
-With `direct_pull_requests = ["ruvi-harness"]` in `config.toml`, a plugin can ask to send its work to GitHub before you read it. It is off for every plugin until you name it. Ruvi then asks one question, when you stop typing, with the repository, the branch, every file and the title:
+With `direct_pull_requests = ["ruvi-harness"]` in `config.toml`, a plugin can ask to send its work to GitHub before you read it. It is off for every plugin until you name it. Ruvi then asks one question, when you stop typing, with the repository, the branch, every file, which of them are deleted, and the title:
 
 - `y` — Send all of it, as it is in the review
 - `r` — Read it first: goes to the review, which ends as any other. The question starts here
@@ -372,7 +372,10 @@ With `direct_pull_requests = ["ruvi-harness"]` in `config.toml`, a plugin can as
 
 - a file of it can run without you calling it, or is deleted and could: CI jobs, `build.rs`, `Cargo.toml`, procedural macros, `.cargo/`, Git hooks, and the settings and orders of AI agents
 - it solves a conflict of its pull request
-- it goes on a pull request that changes a `Cargo.toml`
+- it has a `.gitattributes`, which chooses what GitHub shows
+- it goes on a pull request that changes a `Cargo.toml` or a `.gitattributes`
+- you changed its text, which its plugin didn't check
+- a `Cargo.toml` of the project can't be read, or is larger than 256 KiB
 - it can't become a pull request, or a file of it changed on disk
 
 Each review is asked about once, and not when you answered a change of it. If the sending fails, the review stays open with no answers, and nothing counts as accepted.

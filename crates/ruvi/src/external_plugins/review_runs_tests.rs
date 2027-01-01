@@ -302,8 +302,9 @@ fn a_review_that_is_not_read_counts_more() {
     session.files.push(file("old/Cargo.toml", MACRO, plain));
     session.files.push(gone);
     assert_eq!(paths(&session), [""; 0]);
-    let unread = unread_running(&session, root);
-    let unread: Vec<_> = unread.iter().map(|file| &*file.path).collect();
+    let unread = unread_files(&session, root);
+    assert!(unread.is_sure);
+    let unread: Vec<_> = unread.files.iter().map(|file| &*file.path).collect();
     assert_eq!(
         unread,
         [
@@ -314,4 +315,21 @@ fn a_review_that_is_not_read_counts_more() {
             ".github/workflows/ci.yml",
         ]
     );
+}
+
+/// A search that ended early, or a manifest that can't be read, says so.
+#[test]
+fn what_was_not_read_is_known() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    fs::write(root.join(MANIFEST_NAME), "[package]\n").unwrap();
+    fs::write(root.join("a.rs"), "").unwrap();
+    // The folder itself counts.
+    assert!(BuildFiles::of_first(root, 3).is_whole);
+    assert!(!BuildFiles::of_first(root, 2).is_whole);
+    fs::create_dir(root.join("b")).unwrap();
+    fs::write(root.join("b").join(MANIFEST_NAME), [0xff]).unwrap();
+    assert!(!BuildFiles::of_project(root).is_whole);
+    fs::write(root.join(".gitignore"), "b\n").unwrap();
+    assert!(BuildFiles::of_project(root).is_whole);
 }
