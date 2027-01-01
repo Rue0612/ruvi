@@ -118,6 +118,11 @@ pub fn draw_block(grid: &mut CellGrid, area: Rect, block: &Block, theme: &UiThem
 }
 
 impl UiTheme {
+    /// Behind a page inside a block: what is behind the files.
+    pub(super) const fn page_bg(&self) -> Color {
+        self.bg
+    }
+
     /// The color of the mark, title and bar of a question of `kind`; `None`
     /// for an ordinary one.
     #[must_use]
@@ -139,6 +144,22 @@ pub(super) fn fill_block(grid: &mut CellGrid, area: Rect, bar: Color, theme: &Ui
         }
         grid.set_cell(row, area.col, BAR, bar, bg, None, CellModifiers::NONE);
     }
+}
+
+/// Fills `width` columns of a row in a block as part of a page inside it: the
+/// background of the files, with a bar of its own.
+pub(super) fn fill_page_row(
+    grid: &mut CellGrid,
+    (row, col): (u16, u16),
+    width: u16,
+    theme: &UiTheme,
+) {
+    let (fg, bg) = (theme.float_fg, theme.page_bg());
+    for col in col..col.saturating_add(width) {
+        grid.set_cell_with_char(row, col, ' ', fg, bg, None, CellModifiers::NONE);
+    }
+    let bar = theme.gutter_fg;
+    grid.set_cell(row, col, BAR, bar, bg, None, CellModifiers::NONE);
 }
 
 /// Colors the bar of the block drawn in `area`, for a box whose bar says more

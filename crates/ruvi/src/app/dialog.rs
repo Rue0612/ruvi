@@ -5,8 +5,9 @@
 //! `<C-n>` / `<C-p>` and `<Tab>` / `<S-Tab>` move, `<CR>` chooses, an
 //! answer's shortcut letter picks it (the yes has the approve key), and
 //! `<Esc>`, `q` or `<C-c>` cancel. Numbers pick nothing. The mouse wheel moves and a click on an answer
-//! picks it. A question longer than the screen is read line by line with the
-//! keys that move, and only cancelling answers it before its last line.
+//! picks it. A question longer than the screen is read line by line with `j` /
+//! `k`, the arrows and the wheel, which don't select there, and only cancelling
+//! answers it before its last line (decision 0163).
 
 mod input;
 
@@ -44,6 +45,8 @@ pub(crate) enum DialogOwner {
     ReviewDirect(Box<super::review_direct::Asked>),
     /// What the user thinks of a pull request they read (decision 0090).
     ReadingEnd(Box<ReadingEnd>),
+    /// Whether its notes go to GitHub as a comment (decision 0162).
+    ReadingComment(Box<ReadingEnd>),
     /// A recovery copy an earlier session left (decision 0043).
     Recovery,
     /// Writing over a file that changed on disk since it was read.
@@ -357,6 +360,7 @@ pub(crate) fn feed_with_state<R>(
             | DialogOwner::ReviewFinish(_)
             | DialogOwner::ReviewDirect(_)
             | DialogOwner::ReadingEnd(_)
+            | DialogOwner::ReadingComment(_)
             | DialogOwner::Recovery
             | DialogOwner::Overwrite
             | DialogOwner::SaveChanges { .. }
@@ -394,7 +398,12 @@ pub(crate) fn feed(
                         super::review_direct::answer(*asked, resolution, editor, modal, services);
                     }
                     DialogOwner::ReadingEnd(end) => {
-                        super::pull_read::answer_end(&end, resolution, editor, modal, config);
+                        super::pull_read::answer_end(
+                            *end, resolution, editor, modal, config, services,
+                        );
+                    }
+                    DialogOwner::ReadingComment(end) => {
+                        super::pull_comment::answer(*end, resolution, editor, modal, services);
                     }
                     DialogOwner::Recovery => {
                         super::recovery::answer(resolution, editor, modal, services);

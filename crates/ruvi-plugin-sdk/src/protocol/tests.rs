@@ -274,7 +274,6 @@ fn a_list_of_pull_requests_has_these_names() {
     );
 }
 
-/// Only what tells one from the others is needed.
 #[test]
 fn opening_a_pull_request_has_these_names() {
     let open = json!({
@@ -308,6 +307,17 @@ fn opening_a_pull_request_has_these_names() {
     assert_eq!(serde_json::to_value(told).unwrap(), names);
 }
 
+#[test]
+fn a_comment_on_a_pull_request_has_these_names() {
+    let comment = json!({ "repository": "o/r", "number": 7, "body": "B" });
+    let read: PullRequestCommentParams = serde_json::from_value(comment.clone()).unwrap();
+    assert_eq!(serde_json::to_value(read).unwrap(), comment);
+    let answer = json!({ "comment": 5_000_000_000_u64 });
+    let read: PullRequestCommentResult = serde_json::from_value(answer.clone()).unwrap();
+    assert_eq!(serde_json::to_value(read).unwrap(), answer);
+}
+
+/// Only what tells one from the others is needed.
 #[test]
 fn what_a_pull_request_leaves_out_has_a_default() {
     let pull = json!({ "number": 1, "title": "T", "author": "a", "base": "main", "commit": "0" });

@@ -24,12 +24,11 @@ use super::review::{PluginReviews, ResolvedReview, decision_of, rejection_reason
 use super::review_actions::{NO_REVIEW, REVIEW_CHANGED, ReviewAt, ReviewCommand};
 use super::review_direct::all_accepted;
 use super::review_opener::OpenedBy;
+use super::review_text::PullText;
 use super::roots::Root;
 
 /// Told when a review that is on its way is asked for something.
 const IS_BEING_SENT: &str = "This review is being sent to GitHub";
-/// Told when the title is empty.
-const NEEDS_TITLE: &str = "A pull request needs a title: type it after the command";
 
 /// The pull request that a review can become.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -50,6 +49,8 @@ pub(crate) struct PullRequest {
     /// Whether all of it goes before the user read it (decision 0155).
     pub(crate) unread: bool,
     pub(crate) opened_by: OpenedBy,
+    /// Whether the user wrote the description before the review changed.
+    pub(crate) text_is_older: bool,
 }
 
 impl PullRequest {
@@ -99,7 +100,7 @@ fn accepted(session: &ReviewSession) -> impl Iterator<Item = &ReviewFile> {
 }
 
 /// The parts of a description that are about something the user accepted.
-fn body_of(session: &ReviewSession, parts: &[ReviewBodyPart]) -> String {
+pub(super) fn body_of(session: &ReviewSession, parts: &[ReviewBodyPart]) -> String {
     let stays = |part: &&ReviewBodyPart| {
         let Some(target) = &part.target else {
             return true;
@@ -123,12 +124,12 @@ fn body_of(session: &ReviewSession, parts: &[ReviewBodyPart]) -> String {
     parts.collect::<Vec<_>>().join("\n\n")
 }
 
-/// The pull request that `session` can become, called `title`, as its plugin
-/// planned it. `None` when nothing was accepted, or some of it isn't in a
+/// The pull request that `session` can become, with the `text` of the user, as
+/// its plugin planned it. `None` when nothing was accepted, or some of it isn't in a
 /// project on GitHub.
 fn pull_of(
     session: &ReviewSession,
-    title: Option<&String>,
+    text: Option<&PullText>,
     plan: &ReviewPullRequestPlan,
 ) -> Option<PullRequest> {
     accepted(session).next()?;
@@ -144,13 +145,17 @@ fn pull_of(
     let files: Vec<_> = accepted(session).filter_map(name).collect();
     let goes = accepted(session).filter(|file| file.deletes());
     let deleted = goes.filter_map(name).collect();
+    let title = text.and_then(|text| text.title.as_ref());
     let title = title.or(plan.title.as_ref()).unwrap_or(&session.title);
     let title = one_line(title);
+    let planned = body_of(session, &plan.body);
+    let edited = text.and_then(|text| text.body.as_ref());
     Some(PullRequest {
         title: title.or_else(|| one_line(&format!("Update {}", files.first()?)))?,
         files,
         deleted,
-        body: fitted(body_of(session, &plan.body)),
+        body: fitted(edited.map_or_else(|| planned.clone(), |(body, _)| body.clone())),
+        text_is_older: edited.is_some_and(|(_, of)| *of != planned),
         continued: None,
         brings_newest: false,
         unread: false,
@@ -160,7 +165,7 @@ fn pull_of(
 }
 
 /// `text` as a title: one line, with nothing in it that can't be seen.
-fn one_line(text: &str) -> Option<String> {
+pub(super) fn one_line(text: &str) -> Option<String> {
     let line: String = sanitize_line(text).chars().take(MAX_TITLE_CHARS).collect();
     let line = line.trim();
     (!line.is_empty()).then(|| line.to_owned())
@@ -210,9 +215,9 @@ impl PluginReviews {
     }
 
     /// Drops what is known of the reviews that ended.
-    fn forget_ended(&mut self) {
+    pub(super) fn forget_ended(&mut self) {
         let open = |id: &u64| self.store.sessions().iter().any(|s| s.id == *id);
-        self.titles.retain(|id, _| open(id));
+        self.texts.retain(|id, _| open(id));
         self.plans.retain(|id, _| open(id));
         self.direct.asked.retain(open);
         self.openers.keep_only(open);
@@ -338,7 +343,7 @@ impl PluginUi {
         if !planned.offer {
             return None;
         }
-        let mut pull = pull_of(session, self.reviews.titles.get(&id), &planned)?;
+        let mut pull = pull_of(session, self.reviews.texts.get(&id), &planned)?;
         if !self.reviews.serves(&pull.to) {
             return None;
         }
@@ -361,22 +366,6 @@ impl PluginUi {
         }
         pull.opened_by = self.reviews.openers.opened_by();
         Some(pull)
-    }
-
-    /// `:reviewtitle {title}`: what the pull request of `review` is called.
-    /// Asks about the end of the review again, with it.
-    pub(super) fn title_review(
-        &mut self,
-        review: u64,
-        typed: &str,
-        editor: &mut EditorState,
-    ) -> ReviewCommand {
-        let Some(title) = one_line(typed) else {
-            return ReviewCommand::Done(Some(NEEDS_TITLE.to_owned()));
-        };
-        self.reviews.forget_ended();
-        self.reviews.titles.insert(review, title);
-        self.ask_again(review, editor, false)
     }
 
     /// Takes review `review` as the user said yes to it, to send it as `pull`.

@@ -1,6 +1,5 @@
 //! The question about unsaved changes before a file closes or Ruvi quits.
 
-use ruvi_core::buffer::Buffer;
 use ruvi_core::overlays::{DialogChoice, DialogSnapshot};
 use ruvi_core::project::shown_from_cwd;
 use ruvi_modal::{ConfirmChoice, ExCommand};
@@ -9,6 +8,8 @@ use super::dialog::{DialogOwner, DialogResolution};
 use crate::*;
 
 const TITLE: &str = "Save changes?";
+/// A file without a name, in a list of them.
+const NO_NAME: &str = "[No Name]";
 /// What each answer does, in the order the question shows them. A file
 /// without a name is not offered the first.
 const ANSWERS: [ConfirmChoice; 3] = [
@@ -33,33 +34,31 @@ fn dialog(text: Vec<String>, can_save: bool) -> DialogSnapshot {
     DialogSnapshot::new(TITLE, text, choices, cancel).select(first)
 }
 
-/// The file as the question names it, short when it is under the folder.
-fn name(buf: &Buffer) -> String {
-    let Some(path) = buf.path() else {
-        return "[No Name]".to_owned();
-    };
-    shown_from_cwd(path).display().to_string()
+/// What the question is about: a file's path, short when it is under the
+/// folder, or the name of a text that saving gives back to its owner. `None`
+/// for a file without a name, which has nowhere to go.
+fn place(id: BufferId, editor: &EditorState) -> Option<String> {
+    let path = editor.buffer(id)?.path();
+    let path = path.map(|path| shown_from_cwd(path).display().to_string());
+    path.or_else(|| {
+        let name = editor.unsaved_name(id)?;
+        editor.is_returned_draft(id).then(|| name.to_owned())
+    })
 }
 
 /// The paragraphs of the question. Several files are all named, so the answer
 /// is not given blind.
-fn text(files: &[&Buffer]) -> Vec<String> {
-    let nameless = files.iter().any(|buf| buf.path().is_none());
+fn text(files: &[Option<String>]) -> Vec<String> {
+    let nameless = files.iter().any(Option::is_none);
     if let [file] = files {
-        return vec![if nameless {
-            "This file has no name. To keep it, cancel and use :w {file}.".to_owned()
-        } else {
-            format!("{} has unsaved changes.", name(file))
-        }];
+        return vec![file.as_ref().map_or_else(
+            || "This file has no name. To keep it, cancel and use :w {file}.".to_owned(),
+            |name| format!("{name} has unsaved changes."),
+        )];
     }
     let mut text = vec![format!("{} files have unsaved changes:", files.len())];
-    text.push(
-        files
-            .iter()
-            .map(|buf| name(buf))
-            .collect::<Vec<_>>()
-            .join(", "),
-    );
+    let name = |file: &Option<String>| file.as_deref().unwrap_or(NO_NAME).to_owned();
+    text.push(files.iter().map(name).collect::<Vec<_>>().join(", "));
     if nameless {
         text.push("To keep one with no name, cancel and use :w {file}.".to_owned());
     }
@@ -80,8 +79,8 @@ pub(crate) fn ask(
         return;
     }
     let ids = modal.save_question_files(editor);
-    let files: Vec<&Buffer> = ids.iter().filter_map(|&id| editor.buffer(id)).collect();
-    let can_save = files.iter().all(|buf| buf.path().is_some());
+    let files: Vec<_> = ids.iter().map(|&id| place(id, editor)).collect();
+    let can_save = files.iter().all(Option::is_some);
     let question = dialog(text(&files), can_save);
     if services
         .dialog
@@ -116,9 +115,9 @@ mod tests {
         editor.open_text("a", Some("/nowhere/main.rs".into()));
         editor.open_text("b", None);
         let ids = editor.buffer_ids();
-        let files: Vec<&Buffer> = ids
-            .filter_map(|id| editor.buffer(id))
-            .filter(|buf| buf.len_bytes() > 0)
+        let files: Vec<_> = ids
+            .filter(|&id| editor.buffer(id).is_some_and(|buf| buf.len_bytes() > 0))
+            .map(|id| place(id, &editor))
             .collect();
         assert_eq!(
             text(&files),

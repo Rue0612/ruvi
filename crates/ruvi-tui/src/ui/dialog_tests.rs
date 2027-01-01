@@ -247,11 +247,10 @@ fn a_question_that_does_not_fit_is_answered_after_its_last_line() {
     let mut read = String::new();
     let mut text = frame(&mut d, 100, 16);
     assert!(
-        text.contains("Lines 1-10 of 20 · read to the end to answer"),
+        text.contains("Press j or ↓ to read on: 10 more lines, then answer"),
         "{text}"
     );
-    assert!(text.contains("j read on   Esc cancel"), "{text}");
-    while text.contains("read to the end") {
+    while text.contains("then answer") {
         assert!(!allows(&d), "{text}");
         read.push_str(&text);
         d.input(DialogInput::Next);
@@ -260,7 +259,7 @@ fn a_question_that_does_not_fit_is_answered_after_its_last_line() {
     read.push_str(&text);
     assert!(allows(&d));
     assert!(
-        text.contains("Lines 11-20 of 20") && text.contains("Enter choose"),
+        text.contains("That is all of it") && text.contains("Enter choose"),
         "{text}"
     );
     for n in 0..20 {
@@ -345,10 +344,10 @@ fn narrow_dialogs_scroll_to_completion_confirm_and_hit_test_accurately() {
             assert!(steps < 200, "{cols}x{rows}: never reached end:\n{text}");
         }
 
-        // Scroll until the second choice ("Always allow") is visible and selected.
+        // Select until the second choice ("Always allow") is visible and selected.
         let mut guard = 0;
         while d.selected != 1 || !text.contains("Always allow") {
-            d.input(DialogInput::Next);
+            d.input(DialogInput::SelectNext);
             text = frame(&mut d, cols, rows);
             guard += 1;
             assert!(guard < 50, "{cols}x{rows}: choice 1 not reachable:\n{text}");
@@ -417,12 +416,8 @@ fn render_dialog_parks_cursor_on_position_row_while_scrolling_long_question() {
     let mut grid = CellGrid::new(100, 16);
     render_dialog(&d, &mut grid, &theme);
     let text = screen(&grid);
-    let pos_row = u16::try_from(
-        text.iter()
-            .position(|l| l.contains("read to the end to answer"))
-            .unwrap(),
-    )
-    .unwrap();
+    let pos_row =
+        u16::try_from(text.iter().position(|l| l.contains("then answer")).unwrap()).unwrap();
     let (cur_row, _cur_col) = grid.cursor_pos().expect("cursor set on scroll status");
     assert_eq!(cur_row, pos_row);
     assert_eq!(grid.cursor_shape(), CursorShape::Block);

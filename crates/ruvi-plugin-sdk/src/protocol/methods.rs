@@ -116,6 +116,11 @@ pub const PULL_REQUEST_LIST: &str = "pull-request/list";
 /// [`PullRequestOpenParams`](super::PullRequestOpenParams). Result:
 /// [`PullRequestOpenResult`](super::PullRequestOpenResult).
 pub const PULL_REQUEST_OPEN: &str = "pull-request/open";
+/// Ruvi → plugin request: send what the user says about a pull request as a
+/// comment. Params:
+/// [`PullRequestCommentParams`](super::PullRequestCommentParams). Result:
+/// [`PullRequestCommentResult`](super::PullRequestCommentResult).
+pub const PULL_REQUEST_COMMENT: &str = "pull-request/comment";
 /// Ruvi → plugin request: how the newest pull request of a branch stands.
 /// Params: [`PullRequestStateParams`](super::PullRequestStateParams). Result:
 /// [`PullRequestStateResult`](super::PullRequestStateResult).

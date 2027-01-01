@@ -424,8 +424,8 @@ impl UiTheme {
             packages_failed_fg: Color::Rgb(243, 139, 168), // Red #F38BA8
             packages_busy_fg: Color::Rgb(137, 180, 250), // Blue #89B4FA
             plugin: PluginColors {
-                brand_fg: Some(Color::Rgb(226, 98, 42)), // ruvi brand cursor #E2622A
-                brand_dark_fg: Some(Color::Rgb(168, 67, 26)), // ruvi brand corners #A8431A
+                brand_fg: Some(Color::Rgb(226, 133, 254)), // ruvi brand cursor #E285FE
+                brand_dark_fg: Some(Color::Rgb(154, 63, 184)), // ruvi brand corners #9A3FB8
                 ..PluginColors::UNSET
             },
             plugin_themes: BTreeMap::new(),

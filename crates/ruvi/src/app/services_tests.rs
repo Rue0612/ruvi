@@ -23,6 +23,7 @@ impl RuntimeServices {
             missing_language: app::missing_language::MissingLanguage::default(),
             lsp: None,
             pending_save: None,
+            pull_text: None,
             auto_save: app::auto_save::AutoSave::default(),
             programs: app::programs::ProgramState::default(),
             progress: lsp::progress::ProgressOverlay::new(
