@@ -338,14 +338,10 @@ fn apply_changes(
     if old.theme != new.theme || old.transparent_background != new.transparent_background {
         services.plugin_events.push(PluginEvent::ColorScheme);
         invalidate_frontend();
-        if let Some(paths) = &services.xdg_paths {
-            let warning;
-            (services.theme, warning) =
-                load_theme_or_default(&new.theme, &paths.themes_dir(), new.transparent_background);
-            return warning;
+        if old.theme != new.theme {
+            services.theme.forget_choice();
         }
-        services.theme =
-            crate::theme::builtin_theme_or_default(&new.theme, new.transparent_background);
+        return services.theme.reload(new, services.xdg_paths.as_ref());
     }
     None
 }

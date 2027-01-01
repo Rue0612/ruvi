@@ -1,5 +1,6 @@
 //! Reading the code of a pull request (decision 0090).
 
+use super::super::code::MAX_BODY_CHARS;
 use super::*;
 
 impl World {
@@ -47,7 +48,10 @@ fn reads_a_pull_request_and_the_project_stays() {
     let to = world.to();
     let before = world.state();
 
-    let code = to.code(7, None).unwrap();
+    let code = to
+        .code(7, None, Some(PullRequestText::new("Title", "Body")))
+        .unwrap();
+    assert_eq!(code.text.as_ref().unwrap().title, "Title");
 
     assert_eq!(world.state(), before);
     assert_eq!((code.number, &*code.repository), (7, "o/r"));
@@ -86,7 +90,7 @@ fn every_manifest_comes_with_it() {
         world.git("project", &["push", "-q", "origin", base]);
         world.write("gen.rs", "fn main() {}\n");
     });
-    let code = world.to().code(11, Some("with-manifests")).unwrap();
+    let code = world.to().code(11, Some("with-manifests"), None).unwrap();
     assert_eq!(code.files.len(), 1);
     let manifests: Vec<_> = code.manifests.keys().collect();
     assert_eq!(manifests, ["Cargo.toml", "other/Cargo.toml"]);
@@ -105,8 +109,8 @@ fn another_branch_can_be_the_base() {
     );
     world.pull(8, || world.write("above.txt", "above\n"));
     let to = world.to();
-    assert_eq!(to.code(8, None).unwrap().files.len(), 2);
-    let code = to.code(8, Some("below")).unwrap();
+    assert_eq!(to.code(8, None, None).unwrap().files.len(), 2);
+    let code = to.code(8, Some("below"), None).unwrap();
     assert_eq!((&*code.base, code.is_usual_base), ("below", false));
     assert_eq!(code.files.len(), 1);
 }
@@ -116,7 +120,7 @@ fn says_why_it_reads_nothing() {
     let world = World::new();
     world.pull(9, || world.write("a.txt", "x\n"));
     let to = world.to();
-    let why = |number, base| to.code(number, base).unwrap_err();
+    let why = |number, base| to.code(number, base, None).unwrap_err();
     assert_eq!(why(10, None), "o/r has no pull request 10");
     assert_eq!(why(9, Some("nope")), "o/r has no branch nope");
     for bad in ["", "a:b", "x y", "+main", "a\nb"] {
@@ -129,7 +133,7 @@ fn says_why_it_reads_nothing() {
         gets_from: Some("outside GitHub".to_owned()),
         ..to.clone()
     };
-    let why = elsewhere.code(9, None).unwrap_err();
+    let why = elsewhere.code(9, None, None).unwrap_err();
     assert!(why.contains("gets its code from outside GitHub"), "{why}");
 }
 
@@ -162,7 +166,7 @@ fn what_lines_do_not_show_is_said() {
         );
         fs::create_dir(folder.join("vendor")).unwrap();
     });
-    let code = world.to().code(11, None).unwrap();
+    let code = world.to().code(11, None, None).unwrap();
     let shows = |path: &str, words: &str| {
         let file = file(&code, path);
         assert!(file.after.starts_with(words), "{path}: {}", file.after);
@@ -220,7 +224,7 @@ fn nothing_that_the_code_names_runs() {
     };
     // The hook ran for the test's own `git`.
     let _ = fs::remove_file(&ran);
-    let code = to.code(12, None).unwrap();
+    let code = to.code(12, None, None).unwrap();
     assert_eq!(file(&code, "a.txt").after, "as it is\n");
     assert!(!Path::new(&ran).exists());
 }
@@ -237,4 +241,15 @@ fn leaves_no_folder() {
     assert!(Path::new(&folder).is_dir());
     drop(scratch);
     assert!(!Path::new(&folder).exists());
+}
+
+/// It is a stranger's, and a plugin brings it.
+#[test]
+fn the_text_of_a_pull_request_has_a_limit() {
+    let long = "é".repeat(MAX_BODY_CHARS + 1);
+    let text = PullRequestText::new(&long, &long);
+    assert_eq!(text.title.chars().count(), MAX_TITLE_CHARS);
+    assert_eq!(text.body.chars().count(), MAX_BODY_CHARS);
+    let short = PullRequestText::new("A title", "Why\n\nHow");
+    assert_eq!((&*short.title, &*short.body), ("A title", "Why\n\nHow"));
 }

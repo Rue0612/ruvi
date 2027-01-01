@@ -34,6 +34,8 @@ pub enum PtyStep<'a> {
     SleepMs(u64),
     /// Write `content` to `path` with `fsync` to trigger file watchers.
     WriteFile { path: &'a Path, content: &'a str },
+    /// Wait until a program that Ruvi runs wrote something to this file.
+    WaitForFile(&'a Path),
     /// Give the terminal a new size.
     Resize { rows: u16, cols: u16 },
 }
@@ -70,6 +72,7 @@ enum WireStep<'a> {
     WaitSend { wait: String, send: String },
     Sleep { ms: u64 },
     WriteFile { path: &'a str, content: &'a str },
+    WaitFile { path: &'a str },
     Resize { rows: u16, cols: u16 },
 }
 
@@ -85,6 +88,9 @@ fn encode_steps_json(steps: &[PtyStep<'_>]) -> String {
             PtyStep::WriteFile { path, content } => WireStep::WriteFile {
                 path: path.to_str().expect("utf8 path"),
                 content,
+            },
+            PtyStep::WaitForFile(path) => WireStep::WaitFile {
+                path: path.to_str().expect("utf8 path"),
             },
             PtyStep::Resize { rows, cols } => WireStep::Resize { rows, cols },
         })

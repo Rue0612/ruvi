@@ -1,6 +1,7 @@
 //! Glue for the editing kit: `mini.ai` Visual selection, `mini.surround` and autopairs.
 
 use super::*;
+use crate::motion_edges::charwise_range;
 use ruvi_core::file_lines::text_end;
 
 impl ModalEngine {
@@ -53,26 +54,6 @@ impl ModalEngine {
         self.motion_state
             .ai_n_lines
             .unwrap_or(motions::DEFAULT_AI_N_LINES)
-    }
-
-    /// `sa{motion}`: the operator resolved its target; now wait for the
-    /// surrounding char instead of applying it.
-    pub(crate) fn take_surround_add_target(&mut self, actions: Vec<Action>) -> Vec<Action> {
-        let mut out = Vec::with_capacity(actions.len());
-        for action in actions {
-            match action {
-                Action::ApplyOperator {
-                    op: OperatorKind::Hook(ref id),
-                    target,
-                    ..
-                } if id.as_str() == grammar::SURROUND_ADD_HOOK => {
-                    self.grammar.surround_add = Some(target);
-                    self.grammar.literal_arg = Some(grammar::LiteralArg::SurroundAddChar);
-                }
-                other => out.push(other),
-            }
-        }
-        out
     }
 
     /// `s` waits for `a`/`d`/`r` when `mini.surround` keys are on.
@@ -285,7 +266,15 @@ impl ModalEngine {
             } => self.surround_change(editor, *input, Some(*output), *search, *count)?,
             _ => false,
         };
-        if done && !self.replaying_dot {
+        // A search's text is a place in the file: nothing to repeat elsewhere.
+        let in_place = matches!(
+            action,
+            Action::SurroundAdd {
+                target: OperatorTarget::Span { .. },
+                ..
+            }
+        );
+        if done && !in_place && !self.replaying_dot {
             // A Visual `sa` repeats on the same-size text, like Vim's `.` after Visual ops.
             self.last_change = Some(RepeatableEdit::Surround(Box::new(action)));
         }
@@ -325,10 +314,13 @@ impl ModalEngine {
             }
             other => {
                 let range = match other {
-                    OperatorTarget::Motion { motion, count } => {
-                        let op = &OperatorKind::Yank;
-                        resolve_motion_range(*motion, *count, op, editor, &mut self.motion_state)
-                    }
+                    OperatorTarget::Motion { motion, count } => resolve_motion_range(
+                        *motion,
+                        *count,
+                        OperatorKind::Yank,
+                        editor,
+                        &mut self.motion_state,
+                    ),
                     OperatorTarget::TextObject { spec, count } => {
                         let (n_lines, buf) = (self.ai_n_lines(), editor.active_buffer());
                         resolve_text_object(*spec, *count, n_lines, buf, editor.cursor())
@@ -337,6 +329,9 @@ impl ModalEngine {
                         self.search_match_range(editor, *forward)?
                     }
                     OperatorTarget::CommentLines => Self::comment_lines_range(editor),
+                    OperatorTarget::Span { start, end } => {
+                        charwise_range(editor.active_buffer(), *start, *end, false)
+                    }
                     OperatorTarget::Linewise | OperatorTarget::VisualSelection => None,
                 };
                 let Some(range) = range.filter(|range| range.end > range.start) else {

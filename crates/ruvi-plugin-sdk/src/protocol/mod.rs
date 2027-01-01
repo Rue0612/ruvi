@@ -35,6 +35,7 @@ mod input;
 pub mod methods;
 mod packages;
 mod pending;
+mod pull_request;
 mod review;
 mod service;
 mod ui;
@@ -82,6 +83,9 @@ pub use self::packages::{
     PackagesRunResult,
 };
 pub use self::pending::{UiPendingItem, UiPendingOpenParams, UiPendingParams};
+pub use self::pull_request::{
+    MAX_LISTED_PULLS, PullRequestInfo, PullRequestListParams, PullRequestListResult,
+};
 pub use self::review::{
     MAX_LIST_NAME, RejectionReason, ReviewAppliedFile, ReviewBase, ReviewBodyPart,
     ReviewBodyTarget, ReviewContinues, ReviewDecision, ReviewFileChange, ReviewFocusParams,
