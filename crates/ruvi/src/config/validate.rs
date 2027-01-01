@@ -4,7 +4,7 @@
 //! discarding valid sibling settings. Plugin-owned `[plugin.<name>.config]`
 //! tables and user-defined `[keymaps]` context subtables are skipped.
 
-use std::sync::OnceLock;
+use std::sync::LazyLock;
 
 use ruvi_core::placement::{WindowOpen, WindowPlacement};
 
@@ -17,8 +17,7 @@ const FREEFORM_TABLES: &[&str] = &["keymaps", "plugin"];
 /// Returns the reference TOML table containing every known Ruvi config key
 /// across `RuviConfig` and all nested Ruvi tables.
 fn schema_table() -> &'static toml::Table {
-    static SCHEMA: OnceLock<toml::Table> = OnceLock::new();
-    SCHEMA.get_or_init(|| {
+    static SCHEMA: LazyLock<toml::Table> = LazyLock::new(|| {
         let prototype = RuviConfig {
             windows: WindowPlacement {
                 open: WindowOpen::Tab,
@@ -32,7 +31,8 @@ fn schema_table() -> &'static toml::Table {
         };
         toml::Table::try_from(prototype)
             .expect("RuviConfig schema prototype must serialize to a TOML table")
-    })
+    });
+    &SCHEMA
 }
 
 /// Validates raw TOML text and the parsed `cfg`, appending one-line warnings

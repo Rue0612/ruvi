@@ -1,20 +1,20 @@
 //! Layout of the active tab and the immutable [`RenderSnapshot`] the
 //! frontend draws.
 
-use std::sync::OnceLock;
+use std::sync::LazyLock;
 
 use super::breakpoints::window_breakpoints;
 use super::virtual_lines::shown_virtual_lines;
 use super::*;
 
 fn empty_diff_highlights() -> Arc<BTreeMap<BufferRow, DiffRowKind>> {
-    static EMPTY: OnceLock<Arc<BTreeMap<BufferRow, DiffRowKind>>> = OnceLock::new();
-    Arc::clone(EMPTY.get_or_init(Arc::default))
+    static EMPTY: LazyLock<Arc<BTreeMap<BufferRow, DiffRowKind>>> = LazyLock::new(Arc::default);
+    Arc::clone(&EMPTY)
 }
 
 fn empty_diff_filler_before() -> Arc<BTreeMap<BufferRow, u16>> {
-    static EMPTY: OnceLock<Arc<BTreeMap<BufferRow, u16>>> = OnceLock::new();
-    Arc::clone(EMPTY.get_or_init(Arc::default))
+    static EMPTY: LazyLock<Arc<BTreeMap<BufferRow, u16>>> = LazyLock::new(Arc::default);
+    Arc::clone(&EMPTY)
 }
 
 /// Immutable per-window snapshot inside [`RenderSnapshot`] for multi-pane rendering.

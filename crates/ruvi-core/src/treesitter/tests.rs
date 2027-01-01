@@ -1,5 +1,5 @@
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
 use ropey::Rope;
@@ -32,14 +32,12 @@ fn packages_with_json() -> (tempfile::TempDir, PathBuf) {
 
 /// The JSON grammar, compiled once for the whole test binary.
 fn json() -> Arc<LanguageConfig> {
-    static JSON: OnceLock<(tempfile::TempDir, Arc<LanguageConfig>)> = OnceLock::new();
-    JSON.get_or_init(|| {
+    static JSON: LazyLock<(tempfile::TempDir, Arc<LanguageConfig>)> = LazyLock::new(|| {
         let (tmp, packages) = packages_with_json();
         let config = GrammarRegistry::new(Some(packages)).load("json").unwrap();
         (tmp, config)
-    })
-    .1
-    .clone()
+    });
+    Arc::clone(&JSON.1)
 }
 
 fn json_syntax() -> Syntax {

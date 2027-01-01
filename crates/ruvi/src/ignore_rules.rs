@@ -27,10 +27,11 @@ struct Endless;
 #[cfg(unix)]
 fn null_rdev() -> Option<u64> {
     use std::os::unix::fs::MetadataExt as _;
-    use std::sync::OnceLock;
+    use std::sync::LazyLock;
 
-    static NULL_RDEV: OnceLock<Option<u64>> = OnceLock::new();
-    *NULL_RDEV.get_or_init(|| Path::new("/dev/null").metadata().ok().map(|m| m.rdev()))
+    static NULL_RDEV: LazyLock<Option<u64>> =
+        LazyLock::new(|| Path::new("/dev/null").metadata().ok().map(|m| m.rdev()));
+    *NULL_RDEV
 }
 
 /// Whether `meta` refers to `/dev/null`.
