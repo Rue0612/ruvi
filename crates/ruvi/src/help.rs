@@ -209,6 +209,7 @@ const TOPICS: &[HelpTopic] = &[
             "plugin-copy",
             "plugin-details",
             "plugin-cards",
+            "plugin-page",
             "plugin-sites",
             "sites",
             "plugin-keys",
