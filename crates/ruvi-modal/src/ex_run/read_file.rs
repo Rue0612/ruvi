@@ -8,7 +8,6 @@ use ruvi_core::project::shown_from_cwd;
 use ruvi_core::sandbox::read_small;
 
 use super::lines::{commit, insert_lines};
-use super::named_files::in_home;
 use super::programs::{as_lines, refuse_scratch};
 use super::*;
 use crate::ex::LineRange;
@@ -45,7 +44,7 @@ impl ModalEngine {
         refuse_scratch(editor)?;
         let to = self.row_below(range, editor)?;
         let path = match name {
-            Some(name) => in_home(name).unwrap_or_else(|| PathBuf::from(name)),
+            Some(name) => PathBuf::from(name),
             None => editor
                 .active_buffer()
                 .path()
