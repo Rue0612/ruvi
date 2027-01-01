@@ -33,7 +33,7 @@ impl ModalEngine {
         target: OperatorTarget,
         range: ResolvedRange,
     ) -> Result<(), ModalError> {
-        if *op == OperatorKind::Filter {
+        if op == OperatorKind::Filter {
             return self.ask_program_for(editor, &target, count, range);
         }
         let (row, col) = operator_cursor(editor, &target, count, range);

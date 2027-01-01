@@ -160,9 +160,10 @@ impl ModalEngine {
                     });
                 }
             }
-            OperatorKind::Hook(_) => unreachable!(),
-            // The ones of `rewrites_text`.
-            _ => {
+            OperatorKind::Case(_)
+            | OperatorKind::Comment
+            | OperatorKind::Filter
+            | OperatorKind::Missing(_) => {
                 let target = target.unwrap_or(OperatorTarget::Linewise);
                 self.apply_text_operator(editor, op, count, target, range)?;
             }
