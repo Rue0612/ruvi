@@ -422,11 +422,11 @@ impl ModalEngine {
         Ok(DispatchOutcome::Continue)
     }
 
-    /// Highlights the search in the file the user went to, if the matches on
-    /// record are another file's. Call before drawing.
+    /// Highlights the search in the text as it is now, if the matches on
+    /// record are of another file or from before a change. Call before drawing.
     pub fn follow_active_buffer(&mut self, editor: &mut EditorState) {
         self.follow_substitute_marks(editor);
-        if editor.search_buffer() != editor.active_buffer_id() {
+        if !editor.search_is_current() {
             self.sync_search_highlights(editor, None);
         }
     }
