@@ -204,10 +204,10 @@ impl Pen<'_> {
     }
 }
 
-fn fill(grid: &mut CellGrid, area: Rect, theme: &UiTheme, bg: Color) {
+fn fill(grid: &mut CellGrid, area: Rect, theme: &UiTheme, bg: Color, modifiers: CellModifiers) {
     for row in area.row..area.row + area.height {
         for col in area.col..area.col + area.width {
-            grid.set_cell_with_char(row, col, ' ', theme.fg, bg, None, CellModifiers::NONE);
+            grid.set_cell_with_char(row, col, ' ', theme.fg, bg, None, modifiers);
         }
     }
 }
@@ -219,7 +219,7 @@ pub(crate) fn render(layout: &HomeLayout, shown: &Shown<'_>, grid: &mut CellGrid
     if area.width == 0 || area.height == 0 {
         return;
     }
-    fill(grid, area, theme, theme.bg);
+    fill(grid, area, theme, theme.bg, CellModifiers::NONE);
     let under = grid.cursor_pos();
     if under.is_some_and(|(row, col)| crate::rect_contains(area, col, row)) {
         grid.set_cursor(None, grid.cursor_shape());
@@ -254,18 +254,32 @@ fn draw_logo(layout: &HomeLayout, shown: &Shown<'_>, grid: &mut CellGrid, theme:
 }
 
 /// The bar at the left edge of `row` of the block.
-fn bar(layout: &HomeLayout, row: u16, grid: &mut CellGrid, color: Color, bg: Color) {
+fn bar(
+    layout: &HomeLayout,
+    row: u16,
+    grid: &mut CellGrid,
+    color: Color,
+    bg: Color,
+    modifiers: CellModifiers,
+) {
     let col = layout.block.col;
-    grid.set_cell(row, col, BAR, color, bg, None, CellModifiers::NONE);
+    grid.set_cell(row, col, BAR, color, bg, None, modifiers);
 }
 
 fn draw_box(layout: &HomeLayout, shown: &Shown<'_>, grid: &mut CellGrid, theme: &UiTheme) {
     let block = layout.block;
     let content = &shown.home.content;
     let panel = theme.chat_panel_bg();
-    fill(grid, block, theme, panel);
+    fill(grid, block, theme, panel, CellModifiers::NONE);
     for row in block.row..layout.under() {
-        bar(layout, row, grid, home_color(content.accent, theme), panel);
+        bar(
+            layout,
+            row,
+            grid,
+            home_color(content.accent, theme),
+            panel,
+            CellModifiers::NONE,
+        );
     }
     let text = Rect {
         row: block.row + 1,
@@ -329,9 +343,9 @@ fn draw_menu(layout: &HomeLayout, shown: &Shown<'_>, grid: &mut CellGrid, theme:
                 look = select_block_row(grid, row, line, theme);
             } else {
                 look = BlockRow::message(theme);
-                fill(grid, line, theme, look.bg);
+                fill(grid, line, theme, look.bg, CellModifiers::MARKED);
                 let accent = look.fg(home_color(content.accent, theme));
-                bar(layout, row, grid, accent, look.bg);
+                bar(layout, row, grid, accent, look.bg, CellModifiers::MARKED);
             }
         }
         let max = usize::from(text_width(block.width));
@@ -348,10 +362,10 @@ fn draw_menu(layout: &HomeLayout, shown: &Shown<'_>, grid: &mut CellGrid, theme:
         pen.put(
             &key_name(&item.key),
             look.fg(home_color(Style::Key, theme)),
-            CellModifiers::BOLD,
+            look.weight(CellModifiers::BOLD),
         );
         pen.used = pen.used.max(KEY_COLUMN);
-        pen.put(&item.desc, look.fg(theme.fg), weight);
+        pen.put(&item.desc, look.fg(theme.fg), look.weight(weight));
         pen.max = max;
         pen.used = note_at;
         let note_fg = look.fg(home_color(style, theme));

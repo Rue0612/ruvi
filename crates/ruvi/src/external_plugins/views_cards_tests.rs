@@ -332,3 +332,46 @@ fn an_older_plugin_sends_no_cards_and_gets_none_back() {
     };
     assert!(!serde_json::to_string(&key).unwrap().contains("card"));
 }
+
+#[test]
+fn selected_cards_carry_marked_and_waiting_cards_show_non_color_cue() {
+    let mut view = asks(&[2, 2]);
+    view.cards[1].waits = false;
+    let rig = Rig::new(view);
+    let (grid, _) = screen(&rig.views);
+
+    let (a0_row, a0_col) = find(&grid, "a0");
+    let (a1_row, a1_col) = find(&grid, "a1");
+    let (b0_row, b0_col) = find(&grid, "b0");
+    for (row, col) in [(a0_row, a0_col), (a1_row, a1_col)] {
+        assert!(
+            grid.row_text(row).contains('\u{25b2}'),
+            "waiting card row should contain ▲: {}",
+            grid.row_text(row)
+        );
+        for offset in 0..2u16 {
+            assert!(
+                grid.get(row, col + offset)
+                    .unwrap()
+                    .modifiers
+                    .contains(ruvi_tui::ui::CellModifiers::MARKED)
+            );
+        }
+    }
+    assert!(!grid.row_text(b0_row).contains('\u{25b2}'));
+    assert!(
+        !grid
+            .get(b0_row, b0_col)
+            .unwrap()
+            .modifiers
+            .contains(ruvi_tui::ui::CellModifiers::MARKED)
+    );
+
+    let mut no_color = ruvi_tui::tui::terminal::FrameSerializer::with_no_color(true);
+    let nc_out = String::from_utf8(no_color.serialize(&grid).to_vec()).unwrap();
+    assert!(nc_out.contains("\x1b[7m") || nc_out.contains(";7m"));
+
+    let mut color = ruvi_tui::tui::terminal::FrameSerializer::with_no_color(false);
+    let color_out = String::from_utf8(color.serialize(&grid).to_vec()).unwrap();
+    assert!(!color_out.contains("\x1b[7m") && !color_out.contains(";7m"));
+}

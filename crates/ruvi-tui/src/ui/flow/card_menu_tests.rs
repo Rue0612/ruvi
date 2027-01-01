@@ -159,3 +159,44 @@ fn the_selected_line_has_the_cursor_and_another_background() {
     assert_eq!(grid.get(row, col).unwrap().bg, theme.dialog_selected_bg);
     assert_eq!(grid.get(row - 1, col).unwrap().bg, theme.block_bg());
 }
+
+#[test]
+fn selected_card_menu_row_carries_marked_and_reverses_only_under_no_color() {
+    let (mut menu, map) = (menu(3), map(68, 0));
+    menu.selected = 1;
+    let theme = UiTheme::default();
+    let mut grid = CellGrid::new(100, 28);
+    render_card_menu(
+        &menu,
+        (&map, MapPlacement::default()),
+        "<CR>",
+        AREA,
+        &mut grid,
+        &theme,
+    );
+    let (row, col) = grid.cursor_pos().unwrap();
+    let span_len = u16::try_from("1  Do thing 1".len()).unwrap();
+    for offset in 0..span_len {
+        let cell = grid.get(row, col + offset).unwrap();
+        assert!(
+            cell.modifiers.contains(CellModifiers::MARKED),
+            "selected card menu cell at col {} missing MARKED",
+            col + offset
+        );
+    }
+    assert!(
+        !grid
+            .get(row - 1, col)
+            .unwrap()
+            .modifiers
+            .contains(CellModifiers::MARKED)
+    );
+
+    let mut no_color = crate::tui::terminal::FrameSerializer::with_no_color(true);
+    let nc_out = String::from_utf8(no_color.serialize(&grid).to_vec()).unwrap();
+    assert!(nc_out.contains("\x1b[7m") || nc_out.contains(";7m"));
+
+    let mut color = crate::tui::terminal::FrameSerializer::with_no_color(false);
+    let color_out = String::from_utf8(color.serialize(&grid).to_vec()).unwrap();
+    assert!(!color_out.contains("\x1b[7m") && !color_out.contains(";7m"));
+}

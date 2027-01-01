@@ -52,7 +52,12 @@ fn without_a_text_color_a_row_keeps_the_colors_of_its_texts() {
         assert_eq!(grid.row_text(0).trim(), BAR);
         let own = Color::Rgb(1, 2, 3);
         assert_eq!((look.fg(own), look.found_fg(own)), (own, own));
-        assert_eq!(look.weight(CellModifiers::NONE), CellModifiers::NONE);
+        assert_eq!(look.weight(CellModifiers::NONE), CellModifiers::MARKED);
+        assert!(
+            !look
+                .weight(CellModifiers::NONE)
+                .contains(CellModifiers::BOLD)
+        );
         assert!(look.is_selected());
     }
 }
@@ -179,4 +184,63 @@ fn the_chosen_card_keeps_the_bar_of_what_waits() {
     let mut grid = box_in(&theme);
     card_block_row(&mut grid, 0, AREA, (true, false), &theme);
     assert_eq!(bar(&grid), (theme.block_bg(), SAND), "a gap, no color");
+}
+
+#[test]
+fn weight_marks_selected_rows_without_forcing_bold_when_selected_fg_is_none() {
+    let plain = BlockRow::plain(NIGHT);
+    assert_eq!(plain.weight(CellModifiers::NONE), CellModifiers::NONE);
+    assert_eq!(plain.weight(CellModifiers::BOLD), CellModifiers::BOLD);
+
+    let default_theme = UiTheme::default();
+    assert_eq!(default_theme.boxes.selected_fg, None);
+    let selected_none = BlockRow::selected(&default_theme);
+    assert_eq!(
+        selected_none.weight(CellModifiers::NONE),
+        CellModifiers::MARKED
+    );
+    assert_eq!(
+        selected_none.weight(CellModifiers::BOLD),
+        CellModifiers::BOLD | CellModifiers::MARKED
+    );
+
+    let (full_theme, _) = full_block();
+    let selected_full = BlockRow::selected(&full_theme);
+    assert_eq!(
+        selected_full.weight(CellModifiers::NONE),
+        CellModifiers::BOLD | CellModifiers::MARKED
+    );
+}
+
+#[test]
+fn card_block_row_marks_chosen_bar_and_renders_waiting_cue() {
+    let theme = UiTheme::default();
+    let mut waiting_unselected = box_in(&theme);
+    card_block_row(&mut waiting_unselected, 0, AREA, (false, true), &theme);
+    let bar = waiting_unselected.get(0, AREA.col).unwrap();
+    let cue = waiting_unselected.get(0, AREA.col + 1).unwrap();
+    assert_eq!(waiting_unselected.resolve_grapheme(&bar.grapheme), BAR);
+    assert!(!bar.modifiers.contains(CellModifiers::MARKED));
+    assert_eq!(
+        waiting_unselected.resolve_grapheme(&cue.grapheme),
+        WAIT_MARK
+    );
+    assert!(!cue.modifiers.contains(CellModifiers::MARKED));
+
+    let mut waiting_chosen = box_in(&theme);
+    card_block_row(&mut waiting_chosen, 0, AREA, (true, true), &theme);
+    let bar = waiting_chosen.get(0, AREA.col).unwrap();
+    let cue = waiting_chosen.get(0, AREA.col + 1).unwrap();
+    assert_eq!(waiting_chosen.resolve_grapheme(&bar.grapheme), BAR);
+    assert!(bar.modifiers.contains(CellModifiers::MARKED));
+    assert_eq!(waiting_chosen.resolve_grapheme(&cue.grapheme), WAIT_MARK);
+    assert!(cue.modifiers.contains(CellModifiers::MARKED));
+
+    let mut chosen_plain = box_in(&theme);
+    card_block_row(&mut chosen_plain, 0, AREA, (true, false), &theme);
+    let bar = chosen_plain.get(0, AREA.col).unwrap();
+    let pad = chosen_plain.get(0, AREA.col + 1).unwrap();
+    assert!(bar.modifiers.contains(CellModifiers::MARKED));
+    assert_eq!(chosen_plain.resolve_grapheme(&pad.grapheme), " ");
+    assert!(pad.modifiers.contains(CellModifiers::MARKED));
 }

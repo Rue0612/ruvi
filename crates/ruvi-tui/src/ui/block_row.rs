@@ -15,6 +15,9 @@ use crate::ui::render::contrast::{LEAST_CONTRAST, readable_on};
 /// middle of the bar's column: what is left of it is the stripe, what is
 /// right of it is where the block starts.
 const GAP: &str = "\u{2503}";
+/// The non-color waiting cue placed beside the left bar of a waiting card,
+/// matching the `▲` convention of [`crate::ui::block::CARE_MARK`].
+const WAIT_MARK: &str = "\u{25b2}";
 
 /// The text of a selected row that is a full block of color.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -118,13 +121,18 @@ impl BlockRow {
     }
 
     /// The attributes of a text that has `own` in the other rows: all text on
-    /// the full block of a list is bold.
+    /// the full block of a list is bold, and any selected row is marked for
+    /// `NO_COLOR` reverse video.
     #[must_use]
     pub fn weight(self, own: CellModifiers) -> CellModifiers {
-        match self.ink {
+        let mut mods = match self.ink {
             Some(ink) if ink.bold => own | CellModifiers::BOLD,
             _ => own,
+        };
+        if self.selected {
+            mods |= CellModifiers::MARKED;
         }
+        mods
     }
 
     /// Writes `spans`, none of which a search found, in the row's colors.
@@ -212,7 +220,19 @@ pub fn card_block_row(
     };
     // Beside a full block, the bar stands on what is behind it.
     let bg = if look.is_full() { behind } else { look.bg };
-    grid.set_cell(row, area.col, BAR, bar, bg, None, CellModifiers::NONE);
+    grid.set_cell(row, area.col, BAR, bar, bg, None, mark);
+    if waits && area.width > 1 {
+        let fg = look.readable_fg(bar);
+        grid.set_cell(
+            row,
+            area.col.saturating_add(1),
+            WAIT_MARK,
+            fg,
+            look.bg,
+            None,
+            mark,
+        );
+    }
     look
 }
 
